@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Engine, type EngineStatus } from './engine';
+import { describeStatus, Engine, type EngineStatus } from './engine';
 import { fakeFrames, fakeGpu } from './testing/fake-gpu';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -193,6 +193,29 @@ describe('Engine', () => {
     expect(f.pendingCount).toBe(0);
   });
 
+  it('after device loss, applies resolve disposed with the loss reason (in flight and later)', async () => {
+    const { g, engine } = setup();
+    await engine.init(g.canvas);
+    engine.start();
+    const inFlight = engine.applyCompute('/* alt */', 1);
+    await flush(); // staged, waiting for a frame
+    g.lose('unknown');
+    await flush();
+    const lost = { reason: 'unknown', message: 'gone' };
+    expect(await inFlight).toMatchObject({ status: 'disposed', deviceLost: lost });
+    expect(await engine.applyCompute('/* later */', 2)).toMatchObject({
+      status: 'disposed',
+      deviceLost: lost,
+    });
+  });
+
+  it('describes device loss with a restart hint', () => {
+    const text = describeStatus({ state: 'device-lost', reason: 'unknown', message: 'gone' });
+    expect(text).toBe('GPU device lost: unknown (gone) — restart the app');
+    expect(describeStatus({ state: 'running' })).toBe('running');
+    expect(describeStatus({ state: 'error', message: 'x' })).toBe('error: x');
+  });
+
   it('reports a missing WebGPU as an error status', async () => {
     const engine = new Engine({ initialComputeWgsl: INITIAL, gpu: undefined, log: quietLog });
     const canvas = fakeGpu().canvas;
@@ -207,7 +230,7 @@ describe('Engine', () => {
     const applying = engine.applyCompute('/* alt */', 1);
     await flush();
     engine.dispose();
-    expect((await applying).status).toBe('disposed');
+    expect(await applying).toMatchObject({ status: 'disposed', deviceLost: null });
     expect(g.device.destroy).toHaveBeenCalled();
     expect(engine.getStatus().state).toBe('disposed');
   });

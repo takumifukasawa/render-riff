@@ -40,6 +40,28 @@ export type EngineStatus =
 
 export type ShaderKind = 'compute' | 'render';
 
+export interface DeviceLost {
+  reason: string;
+  message: string;
+}
+
+/** User-facing text for a lost device (status line and the diagnostics panel). */
+export function deviceLostText(lost: DeviceLost): string {
+  return `GPU device lost: ${lost.reason}${lost.message ? ` (${lost.message})` : ''} — restart the app`;
+}
+
+/** Status line text (EngineView). */
+export function describeStatus(s: EngineStatus): string {
+  switch (s.state) {
+    case 'error':
+      return `error: ${s.message}`;
+    case 'device-lost':
+      return deviceLostText(s);
+    default:
+      return s.state;
+  }
+}
+
 export interface ApplyTimings extends BuildTimings {
   /** `now()` right after submitting the first frame that used the new pipeline; else null. */
   firstFrameAt: number | null;
@@ -52,13 +74,15 @@ export interface ApplyResult {
    * applied: swapped in at a frame boundary. failed: latest revision did not
    * build, last good pipeline keeps running. stale: superseded by a newer
    * revision (diagnostics must be discarded by the caller). disposed: engine
-   * disposed or device lost before the swap.
+   * disposed or device lost before the swap (`deviceLost` tells which).
    */
   status: 'applied' | 'failed' | 'stale' | 'disposed';
   /** getCompilationInfo() messages, unchanged (offset/length in UTF-16 units of the WGSL). */
   messages: ShaderMessage[];
   pipelineError: PipelineError | null;
   timings: ApplyTimings;
+  /** Set when status is 'disposed' because the GPU device was lost (not on dispose()). */
+  deviceLost: DeviceLost | null;
 }
 
 export interface EngineStats {
@@ -128,6 +152,7 @@ export class Engine {
   private canvas: HTMLCanvasElement | null = null;
   private gpu: Gpu | null = null;
   private dead = false; // disposed or device lost
+  private lost: DeviceLost | null = null;
 
   private wantRunning = false;
   private frameHandle: number | null = null;
@@ -296,7 +321,7 @@ export class Engine {
   private async apply(kind: ShaderKind, code: string, revision: number): Promise<ApplyResult> {
     const result = (
       status: ApplyResult['status'],
-      extra: Partial<Omit<ApplyResult, 'kind' | 'revision' | 'status'>> = {},
+      extra: Partial<Omit<ApplyResult, 'kind' | 'revision' | 'status' | 'deviceLost'>> = {},
     ): ApplyResult => ({
       kind,
       revision,
@@ -305,6 +330,8 @@ export class Engine {
       pipelineError: null,
       timings: { ...NO_TIMINGS },
       ...extra,
+      // Read when the result is built (waiters resolve after onDeviceLost set it).
+      deviceLost: status === 'disposed' ? this.lost : null,
     });
     if (this.dead) return result('disposed');
     if (!this.initPromise) {
@@ -529,10 +556,14 @@ export class Engine {
     };
   }
 
+  // No recovery: the engine stays dead and every apply resolves 'disposed' with
+  // `deviceLost` (shown as "restart the app"). Re-creating the device, buffers
+  // and pipelines is tracked in docs/tech-debt.md (GPU device-loss recovery).
   private onDeviceLost(info: GPUDeviceLostInfo): void {
     if (this.status.state === 'disposed') return; // device.destroy() from dispose()
     this.log.error(`[engine] device lost (${info.reason}): ${info.message}`);
     this.dead = true;
+    this.lost = { reason: info.reason, message: info.message };
     this.wantRunning = false;
     if (this.frameHandle !== null) this.cancelFrame(this.frameHandle);
     this.frameHandle = null;

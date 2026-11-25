@@ -78,6 +78,7 @@ const engineResult = (
     pipelineMs: 1,
     firstFrameAt: status === 'applied' ? 50 : null,
   },
+  deviceLost: null,
   ...extra,
 });
 
@@ -314,6 +315,44 @@ describe('apply controller', () => {
     expect(o1.status).toBe('stale');
     expect(o1.diagnostics).toBeNull();
     expect(deps0.shown).toHaveLength(1);
+  });
+
+  it('device lost: replaces stale diagnostics with a positionless restart hint', async () => {
+    const { ctl, compiles, applies, shown, metrics } = setup();
+    const p1 = ctl.apply('bad');
+    await tick();
+    compiles[0]!.d.resolve(response(compiles[0]!.req, nagaFail()));
+    await p1;
+    const p2 = ctl.apply('code');
+    await tick();
+    compiles[1]!.d.resolve(response(compiles[1]!.req, okResult()));
+    await tick();
+    applies[0]!.d.resolve(
+      engineResult(2, 'disposed', { deviceLost: { reason: 'unknown', message: 'gone' } }),
+    );
+    const out = await p2;
+    expect(out.status).toBe('disposed');
+    expect(out.diagnostics).toEqual([
+      {
+        path: 'sketches/default/acceleration.glsl',
+        stage: 'WebGPU',
+        message: 'GPU device lost: unknown (gone) — restart the app',
+        range: null,
+      },
+    ]);
+    expect(shown.at(-1)).toEqual(out.diagnostics); // the Naga error is gone
+    expect(metrics.samples().at(-1)).toMatchObject({ revision: 2, outcome: 'disposed' });
+  });
+
+  it('engine disposed (no device loss): nothing shown', async () => {
+    const { ctl, compiles, applies, shown } = setup();
+    const p = ctl.apply('code');
+    await tick();
+    compiles[0]!.d.resolve(response(compiles[0]!.req, okResult()));
+    await tick();
+    applies[0]!.d.resolve(engineResult(1, 'disposed'));
+    expect((await p).diagnostics).toBeNull();
+    expect(shown).toEqual([]);
   });
 
   it('substitution test: engine gets the mutated WGSL, diagnostics are labelled', async () => {

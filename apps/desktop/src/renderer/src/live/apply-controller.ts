@@ -15,7 +15,7 @@ import type { CompileResult } from '@render-riff/shader-compiler-wasm';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
 import { RevisionGate } from '../../../shared/revision-gate';
 import { fromCompilerDiagnostic, type EditorDiagnostic } from '../editor/diagnostics';
-import type { ApplyResult } from '../engine/engine';
+import { deviceLostText, type ApplyResult } from '../engine/engine';
 import { ApplyMetrics, type ApplyOutcomeStatus, type ApplySample } from './apply-metrics';
 import { backmapWebGpuMessage } from './wgsl-backmap';
 import { substituteWgsl, type Substitution, type SubstitutionKind } from './wgsl-substitution';
@@ -204,7 +204,12 @@ export function createApplyController(deps: ApplyControllerDeps) {
       case 'stale':
         return finish('stale', null);
       case 'disposed':
-        return finish('disposed', null);
+        // Device lost: say so and drop the stale list (the engine cannot recover).
+        // Plain dispose (app teardown): nothing to show.
+        if (!r.deviceLost) return finish('disposed', null);
+        return finish('disposed', [
+          { path, stage: 'WebGPU', message: deviceLostText(r.deviceLost), range: null },
+        ]);
       case 'failed': {
         const list = webGpuDiagnostics(r, { wgsl, map: compiled.map }, path, fragmentId);
         if (list.length === 0) {
