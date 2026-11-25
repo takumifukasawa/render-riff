@@ -7,10 +7,9 @@ import { EngineView } from './engine/EngineView';
 import { getEngine } from './engine';
 import { createApplyController, type ApplyController } from './live/apply-controller';
 import { ApplyMetrics } from './live/apply-metrics';
-import { runSelftest } from './live/dev-selftest';
 import { MEASURE_COUNT, runMeasure } from './live/measure';
 import type { ApplySample } from './live/apply-metrics';
-import { installTestHooks, SELFTEST_ENABLED, TEST_HOOKS_ENABLED } from './live/test-hooks';
+import type {} from './live/test-hooks'; // Window.__renderRiffTest typing only (erased)
 import { Stage } from './layout/Stage';
 import { useLook } from './look/useLook';
 import { LoadScreen, StatusBar } from './ui/StatusBar';
@@ -18,6 +17,10 @@ import { useSketchFile } from './ui/useSketchFile';
 
 const SKETCH = 'default';
 const SKETCH_PATH = `sketches/${SKETCH}/acceleration.glsl`;
+// Build-time switches. The hook and self-test modules are only reachable through dynamic imports
+// behind these constants, so a production build (flags unset) contains no `__renderRiffTest`.
+const SELFTEST = import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
+const TEST_HOOKS = import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' || SELFTEST;
 const EMPTY: readonly EditorDiagnostic[] = [];
 
 /** One controller per app (outside React state so StrictMode cannot duplicate it). */
@@ -58,19 +61,38 @@ export function App() {
   }, []);
 
   const loaded = doc !== null;
+  const docRef = useRef(doc);
+  useEffect(() => {
+    docRef.current = doc;
+  });
+  const selftestStarted = useRef(false);
   useEffect(() => {
     const ctl = getController();
-    if (!TEST_HOOKS_ENABLED || !ctl || !loaded) return;
-    const uninstall = installTestHooks({
-      apply: (text, opts) => {
-        adopt(text);
-        return ctl.apply(text, opts);
-      },
-      diagnostics: () => ctl.diagnostics(),
-      engine: getEngine(),
-      metrics: () => ctl.metrics.samples(),
+    if (!TEST_HOOKS || !ctl || !loaded) return;
+    let live = true;
+    let uninstall = () => {};
+    void import('./live/test-hooks').then(async ({ installTestHooks }) => {
+      if (!live) return;
+      uninstall = installTestHooks({
+        apply: (text, opts) => {
+          adopt(text);
+          return ctl.apply(text, opts);
+        },
+        diagnostics: () => ctl.diagnostics(),
+        engine: getEngine(),
+        metrics: () => ctl.metrics.samples(),
+      });
+      const hook = window.__renderRiffTest;
+      if (SELFTEST && hook && docRef.current !== null && !selftestStarted.current) {
+        selftestStarted.current = true;
+        const { runSelftest } = await import('./live/dev-selftest');
+        void runSelftest(hook, docRef.current);
+      }
     });
-    return uninstall;
+    return () => {
+      live = false;
+      uninstall();
+    };
   }, [loaded, adopt]);
 
   const [samples, setSamples] = useState<readonly ApplySample[]>([]);
@@ -103,14 +125,6 @@ export function App() {
       MEASURE_COUNT,
     );
   }, [loaded]);
-
-  const selftestStarted = useRef(false);
-  useEffect(() => {
-    const hook = window.__renderRiffTest;
-    if (!SELFTEST_ENABLED || !hook || doc === null || selftestStarted.current) return;
-    selftestStarted.current = true;
-    void runSelftest(hook, doc);
-  }, [doc]);
 
   if (doc === null)
     return (

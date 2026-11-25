@@ -5,13 +5,16 @@
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
+    "predev": "bash ../../scripts/ensure-wasm.sh",
     "dev": "electron-vite dev",
+    "predev:bg": "bash ../../scripts/ensure-wasm.sh",
     "dev:bg": "RENDER_RIFF_BACKGROUND=1 electron-vite dev",
     "build": "electron-vite build",
     "build:e2e": "VITE_RENDER_RIFF_TEST_HOOKS=1 electron-vite build",
+    "pretest:e2e": "bash ../../scripts/ensure-wasm.sh",
     "test:e2e": "npm run build:e2e && RENDER_RIFF_BACKGROUND=1 playwright test",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json",
-    "package:dir": "electron-vite build && electron-builder --dir --mac --arm64 --config electron-builder.yml -c.electronVersion=$(node -p \"require('electron/package.json').version\")"
+    "package:dir": "bash ../../scripts/package-dir.sh"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.1",
