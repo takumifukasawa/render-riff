@@ -18,7 +18,9 @@ export function App() {
     void api.load(SKETCH).then((t) => live && setDoc(t));
     // External edits reload the text only; applying stays an explicit Cmd/Ctrl+Enter.
     const off = api.onExternalChange((c) => {
-      if (c.name === SKETCH) setDoc(c.text);
+      if (c.name !== SKETCH) return;
+      console.info('[sketch] external change reloaded', c.text.length);
+      setDoc(c.text);
     });
     return () => {
       live = false;
