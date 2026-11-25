@@ -7,8 +7,11 @@
  *   with exponential backoff until `disconnect()` or a new `connect()`.
  * - Wired preferred: while on Wi-Fi under `auto`, `devicesChanged()` tries USB and switches.
  * - Duplicates: a frame whose id is not newer than the last forwarded one is dropped (overlap
- *   during a link switch, a device resending after reconnect). An id more than
- *   `RESTART_GAP` below the last one means the phone app restarted its session: accepted.
+ *   during a link switch, a device resending after reconnect). Restart detection: if frames carry
+ *   `meta.sessionId`, a changed sessionId is a new phone session and resets the id sequence; the
+ *   same sessionId never restarts (any id <= last is a duplicate). Without a sessionId (older
+ *   phone app) the heuristic applies: an id more than `RESTART_GAP` below the last one means the
+ *   phone app restarted its session: accepted.
  * - Clock: ping on connect and every `pingIntervalMs`; `estimateClockOffset` over the last pongs.
  */
 import {
@@ -18,11 +21,13 @@ import {
   type ClockEstimate,
   type ClockSample,
   type ErrorMessage,
+  type FrameMeta,
   type RawMessage,
   type StatusMessage,
 } from '@render-riff/frame-format';
 import {
   emptyCaptureStats,
+  type CaptureInputKind,
   type CaptureState,
   type CaptureStatus,
   type CaptureTarget,
@@ -35,6 +40,10 @@ const MAX_CLOCK_SAMPLES = 16;
 
 export interface ForwardedFrame {
   frameId: number;
+  /** `timestamps.arkit` (seconds), for recording. */
+  arkit?: number;
+  /** Which input produced the frame (default live). */
+  source?: CaptureInputKind;
   /** The frame message payload (frame-format §2). May be a view into a socket chunk. */
   payload: Uint8Array;
   /** Mac clock, ms. */
@@ -112,6 +121,7 @@ export class CaptureSession {
   private samples: ClockSample[] = [];
   private clock: ClockEstimate | null = null;
   private lastFrameId: number | null = null;
+  private lastSessionId: string | undefined;
   private frameTimes: number[] = [];
   private device: CaptureStatus['device'] = null;
   private readonly stats = emptyCaptureStats();
@@ -335,7 +345,7 @@ export class CaptureSession {
     }
     switch (msg.kind) {
       case 'frame':
-        this.onFrameMessage(msg.frame.meta.frameId, msg.frame.meta.timestamps.sentAt, raw, t);
+        this.onFrameMessage(msg.frame.meta, raw, t);
         return;
       case 'pong':
         this.samples.push({ t0: msg.t0, t1: msg.t1, t2: msg.t2, t3: t });
@@ -361,11 +371,20 @@ export class CaptureSession {
     }
   }
 
-  private onFrameMessage(id: number, sentAt: number, raw: RawMessage, t: number): void {
+  private onFrameMessage(meta: FrameMeta, raw: RawMessage, t: number): void {
+    const id = meta.frameId;
+    const sentAt = meta.timestamps.sentAt;
     const last = this.lastFrameId;
-    if (last !== null && id <= last && last - id <= RESTART_GAP) {
-      this.stats.duplicatesDropped++;
-      return;
+    const sid = meta.sessionId;
+    if (sid !== undefined && sid !== this.lastSessionId) {
+      // A new phone session (or the first one with a sessionId): the id sequence starts over.
+      this.lastSessionId = sid;
+    } else if (last !== null && id <= last) {
+      const restarted = sid === undefined && last - id > RESTART_GAP;
+      if (!restarted) {
+        this.stats.duplicatesDropped++;
+        return;
+      }
     }
     this.lastFrameId = id;
     this.stats.framesReceived++;
@@ -373,6 +392,12 @@ export class CaptureSession {
     if (this.frameTimes.length > 240) this.frameTimes.shift();
     const offset = this.clock?.offset ?? null;
     this.stats.latencyMs = offset === null ? null : t - (sentAt - offset);
-    this.deps.onFrame({ frameId: id, payload: raw.payload, receivedAt: t, clockOffsetMs: offset });
+    this.deps.onFrame({
+      frameId: id,
+      arkit: meta.timestamps.arkit,
+      payload: raw.payload,
+      receivedAt: t,
+      clockOffsetMs: offset,
+    });
   }
 }

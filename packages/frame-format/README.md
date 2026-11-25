@@ -79,6 +79,7 @@ between, none after the last). Readers only require `offset + length <= payload 
   },
   "trackingState": "normal",         // normal | limited | notAvailable
   "trackingReason": "initializing",  // optional (ARKit limited reason)
+  "sessionId": "9F2C...",            // optional string, constant per phone-app capture session; a new value = frame ids restarted
   "sections": [ { "name", "format", "width", "height", "rowStride", "offset", "length" }, ... ]
 }
 ```
@@ -169,6 +170,36 @@ Regenerate after an intended format change (then commit both sides' files):
 UPDATE_FIXTURES=1 npx vitest run packages/frame-format     # TS-owned files
 (cd packages/frame-format-swift && UPDATE_FIXTURES=1 swift test)   # swift-* files
 ```
+
+## Recording (.rrclip)
+
+A recording is the wire stream of `frame` messages saved to a file: each message is stored
+**verbatim** (same bytes as received: section 1 header + section 2 payload), so playback runs
+the normal decoder. The Mac records only `frame` messages (no control traffic). All integers are
+little-endian. Extension `.rrclip`; the app writes `<userData>/recordings/<timestamp>.rrclip`.
+
+```
+[ file header, 16 bytes ][ message ]*  [ index: N x 40 bytes ][ trailer, 20 bytes ]
+```
+
+File header: `"RRCL"` (4) · `u16 version = 1` · `u16 headerLength = 16` · 8 reserved zero bytes.
+
+Index entry (40 bytes, in file order, one per frame): `u64 offset` (of the message header) ·
+`u32 size` (message header + payload) · `u32 reserved = 0` · `u64 frameId` · `f64 arkit`
+(`timestamps.arkit`, seconds) · `f64 receivedAt` (Mac clock ms at receive time).
+
+Trailer (last 20 bytes): `"RRCX"` (4) · `u32 count` · `u64 indexOffset` · `u32 entrySize = 40`.
+The index is valid when the trailer magic matches, `entrySize = 40`, and
+`indexOffset + 40 * count + 20 = fileSize`.
+
+**Interrupted recordings** (app killed, disk full) have no trailer. Readers detect that and
+rebuild the index by walking the messages from offset 16 until the data ends (a partial last
+message is ignored); `receivedAt` then falls back to `timestamps.sentAt`. The index is an
+optimisation for random access and fast listing, never the source of truth.
+
+TS: `ClipWriter` (sequential, over a `ClipSink`), `openClip(ByteSource)` -> `ClipReader`
+(`entries`, `count`, `recovered`, `durationSeconds`, `readFrame(i)`, `frames(from)`),
+`bytesSource(bytes)`.
 
 ## API (TS)
 

@@ -3,8 +3,12 @@
 // `capture-dev-log` plugin in electron.vite.config.ts only when the flag is set.
 //
 //   VITE_CAPTURE_LOG=1 VITE_CAPTURE_TARGET=127.0.0.1:47800 ELECTRON_ENABLE_LOGGING=1 npm run dev:bg
+//
+// With VITE_CAPTURE_RECORD_SECONDS=N it also records N seconds once frames flow, then plays the
+// clip back in a loop and logs the `recorded` source (same port, same decode path) separately.
 import type { CaptureStatus } from '../../../shared/capture';
-import { createLiveCaptureSource, windowFramePorts } from './capture-source';
+import type { CaptureSource } from './capture-source';
+import { getCaptureSource } from './shared-sources';
 import { parseCaptureTarget } from './target';
 
 function run(): void {
@@ -14,7 +18,8 @@ function run(): void {
     return;
   }
   const target = parseCaptureTarget(import.meta.env.VITE_CAPTURE_TARGET as string | undefined);
-  const source = createLiveCaptureSource(windowFramePorts(api));
+  const source = getCaptureSource('live')!;
+  const recorded = getCaptureSource('recorded')!;
   let frames = 0;
   let windowFrames = 0;
   let lastId: number | null = null;
@@ -28,6 +33,7 @@ function run(): void {
     const names = f.sections.map((s) => s.name);
     sectionsOk &&= names.includes('rgb') && names.includes('depth');
   });
+  const rec = trackRecorded(recorded);
   let status: CaptureStatus | null = null;
   api.onStatus((s) => (status = s));
   const fmt = (n: number | null | undefined, d = 1) => (n == null ? '-' : n.toFixed(d));
@@ -42,11 +48,65 @@ function run(): void {
         ` reconnects=${s?.stats.reconnects ?? '-'} err=${s?.lastError ?? '-'}`,
     );
     windowFrames = 0;
+    rec.log();
   }, 1000);
+  const seconds = Number(import.meta.env.VITE_CAPTURE_RECORD_SECONDS ?? 0);
+  if (seconds > 0) void recordThenLoop(api, () => frames, seconds);
   console.log(`[capture] dev log: connecting to ${JSON.stringify(target)}`);
   void api
     .connect(target)
     .catch((e: unknown) => console.error(`[capture] connect failed: ${String(e)}`));
+}
+
+/** Per-second summary of the recorded source: ids per pass repeat when the clip loops. */
+function trackRecorded(source: CaptureSource) {
+  let count = 0;
+  let windowCount = 0;
+  let lastId: number | null = null;
+  let wraps = 0;
+  const ids: number[] = [];
+  source.onFrame((f) => {
+    count++;
+    windowCount++;
+    if (lastId !== null && f.meta.frameId < lastId) wraps++;
+    lastId = f.meta.frameId;
+    if (ids.length < 400) ids.push(f.meta.frameId);
+  });
+  return {
+    log() {
+      if (count === 0) return;
+      console.log(
+        `[capture] recorded source: frames=${count} fps=${windowCount} lastId=${lastId ?? '-'}` +
+          ` loopWraps=${wraps} source=${source.kind}`,
+      );
+      windowCount = 0;
+    },
+  };
+}
+
+async function recordThenLoop(
+  api: NonNullable<Window['api']>['capture'],
+  frames: () => number,
+  seconds: number,
+): Promise<void> {
+  try {
+    while (frames() < 5) await new Promise((r) => setTimeout(r, 200));
+    console.log(`[capture] recording ${seconds} s`);
+    await api.startRecording({ maxSeconds: seconds + 5 });
+    await new Promise((r) => setTimeout(r, seconds * 1000));
+    const st = await api.stopRecording();
+    console.log(
+      `[capture] recording done: file=${st.file} frames=${st.frames} bytes=${st.bytes} droppedToDisk=${st.droppedToDisk} err=${st.error ?? '-'}`,
+    );
+    const clips = await api.listRecordings();
+    console.log(`[capture] clips: ${clips.map((c) => `${c.file}(${c.frames}fr)`).join(', ')}`);
+    const clip = clips[0];
+    if (!clip) return;
+    const p = await api.play({ file: clip.file, loop: true });
+    console.log(`[capture] playing ${clip.file} loop=${p.loop} count=${p.count}`);
+  } catch (e) {
+    console.error(`[capture] record/play failed: ${String(e)}`);
+  }
 }
 
 run();

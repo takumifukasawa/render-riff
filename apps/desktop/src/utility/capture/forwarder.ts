@@ -112,6 +112,7 @@ export class FrameForwarder {
         port.postMessage({
           type: 'frame',
           frameId: f.frameId,
+          source: f.source ?? 'live',
           receivedAt: f.receivedAt,
           clockOffsetMs: f.clockOffsetMs,
           payload: ownedCopy(f.payload),

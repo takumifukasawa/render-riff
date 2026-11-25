@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_CODE_BYTES,
   assertCaptureTarget,
+  assertFrameIndex,
+  assertMaxSeconds,
+  assertRecordingFile,
   assertCompileRequest,
   assertSketchSave,
   isTrustedSenderUrl,
@@ -98,5 +101,32 @@ describe('assertCaptureTarget', () => {
       host: 'h',
       port: 2,
     });
+  });
+});
+
+describe('recording validation', () => {
+  it('accepts plain clip names only', () => {
+    expect(assertRecordingFile('2026-11-26T01-02-03-456Z.rrclip')).toBe(
+      '2026-11-26T01-02-03-456Z.rrclip',
+    );
+    for (const bad of [
+      '../a.rrclip',
+      'a/b.rrclip',
+      '.rrclip',
+      'a.txt',
+      '',
+      5,
+      null,
+      'a\\b.rrclip',
+    ]) {
+      expect(() => assertRecordingFile(bad)).toThrow();
+    }
+  });
+  it('bounds maxSeconds and index', () => {
+    expect(assertMaxSeconds(undefined)).toBeUndefined();
+    expect(assertMaxSeconds(5)).toBe(5);
+    for (const bad of [0, -1, 1e9, NaN, '5']) expect(() => assertMaxSeconds(bad)).toThrow();
+    expect(assertFrameIndex(0)).toBe(0);
+    for (const bad of [-1, 1.5, '1', undefined]) expect(() => assertFrameIndex(bad)).toThrow();
   });
 });
