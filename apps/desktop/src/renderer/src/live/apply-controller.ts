@@ -83,6 +83,7 @@ export function createApplyController(deps: ApplyControllerDeps) {
   const target = `${deps.sketchPath}\u0000${fragmentId}`;
   const path = deps.displayPath;
   let shown: readonly EditorDiagnostic[] = [];
+  let applyCount = 0;
 
   async function apply(text: string, opts: ApplyOptions = {}): Promise<ApplyOutcome> {
     const pressedAt = now();
@@ -91,6 +92,7 @@ export function createApplyController(deps: ApplyControllerDeps) {
     const sample: ApplySample = {
       revision,
       outcome: 'stale',
+      phase: applyCount++ === 0 ? 'first' : 'continuous',
       substitution,
       pressedAt,
       compileSentAt: pressedAt,

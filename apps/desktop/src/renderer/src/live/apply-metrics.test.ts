@@ -4,6 +4,7 @@ import { ApplyMetrics, formatSample, type ApplySample } from './apply-metrics';
 const sample = (revision: number): ApplySample => ({
   revision,
   outcome: 'applied',
+  phase: 'continuous',
   substitution: null,
   pressedAt: 0,
   compileSentAt: 0,
@@ -33,5 +34,15 @@ describe('ApplyMetrics', () => {
     expect(formatSample({ ...sample(1), substitution: 'no-entry-point' })).toContain(
       'SUBSTITUTION TEST: no-entry-point',
     );
+  });
+
+  it('notifies subscribers after each record until unsubscribed', () => {
+    const m = new ApplyMetrics();
+    let n = 0;
+    const off = m.subscribe(() => n++);
+    m.record(sample(1));
+    off();
+    m.record(sample(2));
+    expect(n).toBe(1);
   });
 });
