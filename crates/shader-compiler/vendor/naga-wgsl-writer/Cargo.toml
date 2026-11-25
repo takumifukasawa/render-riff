@@ -1,0 +1,12 @@
+[package]
+name = "naga-wgsl-writer"
+version = "30.0.2"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "Vendored copy of naga 30.0.2 back::wgsl with an IR-span -> WGSL output range recorder"
+
+[dependencies]
+naga = { version = "=30.0.2", features = ["wgsl-out"] }
+bitflags = "2.9"
+thiserror = { version = "2", default-features = false }
