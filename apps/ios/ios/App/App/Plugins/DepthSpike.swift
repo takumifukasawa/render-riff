@@ -40,7 +40,7 @@ final class DepthSpike: NSObject, ARSessionDelegate {
         var r: [String: Bool] = [:]
         for (n, s) in combos { r[n] = ARWorldTrackingConfiguration.supportsFrameSemantics(s) }
         support = r
-        NSLog("[spike] supportsFrameSemantics %@", String(describing: r))
+        spikeLog("[spike] supportsFrameSemantics \(r)")
         return r
     }
 
@@ -238,16 +238,16 @@ private final class Phase {
             CVPixelBufferLockBaseAddress(est, .readOnly)
             defer { CVPixelBufferUnlockBaseAddress(est, .readOnly) }
             let ew = CVPixelBufferGetWidth(est), eh = CVPixelBufferGetHeight(est), eb = CVPixelBufferGetBytesPerRow(est)
-            if let ep = CVPixelBufferGetBaseAddress(est), CVPixelBufferGetPixelFormatType(est) == kCVPixelFormatType_DepthFloat16 {
+            if let ep = CVPixelBufferGetBaseAddress(est), CVPixelBufferGetPixelFormatType(est) == kCVPixelFormatType_DepthFloat32 {
                 let ex = min(ew - 1, Int(u * Double(ew))), ey = min(eh - 1, Int(v * Double(eh)))
-                let h = ep.load(fromByteOffset: ey * eb + ex * 2, as: Float16.self)
+                let h = ep.load(fromByteOffset: ey * eb + ex * 4, as: Float.self)
                 sample["estimatedDepthAtSameUV"] = Double(h)
                 sample["estimatedSize"] = [ew, eh]
                 // Fraction of mask pixels that also have non-zero estimatedDepth (same-grid check when sizes match).
                 if ew == sw && eh == sh {
                     var both = 0, tot = 0
                     for y in stride(from: 0, to: sh, by: 2) { for x in stride(from: 0, to: sw, by: 2) where m(x, y) > 127 {
-                        tot += 1; if ep.load(fromByteOffset: y * eb + x * 2, as: Float16.self) > 0 { both += 1 }
+                        tot += 1; if ep.load(fromByteOffset: y * eb + x * 4, as: Float.self) > 0 { both += 1 }
                     } }
                     sample["maskPixelsWithEstimatedDepth"] = tot > 0 ? Double(both) / Double(tot) : 0
                 }
@@ -256,4 +256,14 @@ private final class Phase {
         out["sample"] = sample
         return out
     }
+}
+
+/// Debug breadcrumbs: devicectl --console does not show NSLog/os_log, so also append to Documents/spike.log.
+func spikeLog(_ line: String) {
+    print(line); fflush(stdout)
+    NSLog("%@", line)
+    guard let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+    let url = dir.appendingPathComponent("spike.log")
+    let data = (line + "\n").data(using: .utf8)!
+    if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(data); try? h.close() } else { try? data.write(to: url) }
 }

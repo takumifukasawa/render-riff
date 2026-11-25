@@ -26,7 +26,7 @@ export interface RcamCapturePlugin {
     mode: 'depth' | 'depthPerson';
     seconds?: number;
   }): Promise<{ started: boolean }>;
-  getReport(): Promise<{ json: string; progress: string }>;
+  getReport(): Promise<{ json: string; progress: string; autoRequested?: boolean }>;
   addListener(
     eventName: 'report',
     listener: (e: SpikeReportEvent) => void,

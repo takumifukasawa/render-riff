@@ -26,6 +26,13 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
     private var spikeBusy = false
     private var spikeProgress = "idle"
 
+    public func autoStartIfRequested() {
+        spikeLog("[spike] autoStart args=\(ProcessInfo.processInfo.arguments)")
+        if ProcessInfo.processInfo.arguments.contains("--spike-auto") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.runAuto(seconds: 10) }
+        }
+    }
+
     private var statusPayload: [String: Any] {
         [
             "capturing": capturing,
@@ -73,12 +80,6 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
 
 // MARK: - S02 device spike (temporary; removed once the real capture pipeline lands in S05)
 extension RcamCapturePlugin {
-    override public func load() {
-        if ProcessInfo.processInfo.arguments.contains("--spike-auto") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.runAuto(seconds: 10) }
-        }
-    }
-
     private func reportPayload() -> [String: Any] {
         let dev = UIDevice.current
         var sys = utsname(); uname(&sys)
@@ -96,7 +97,7 @@ extension RcamCapturePlugin {
         if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
            let text = String(data: data, encoding: .utf8) {
             if final {
-                NSLog("[spike-report] %@", text)
+                spikeLog("[spike-report] \(text)")
                 if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
                     try? text.write(to: dir.appendingPathComponent("spike-report.json"), atomically: true, encoding: .utf8)
                 }
@@ -105,7 +106,7 @@ extension RcamCapturePlugin {
         }
     }
 
-    private func runAuto(seconds: Double) {
+    fileprivate func runAuto(seconds: Double) {
         guard !spikeBusy else { return }
         spikeBusy = true
         _ = spike.probeSupport()
@@ -160,7 +161,9 @@ extension RcamCapturePlugin {
     @objc func getReport(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             if let data = try? JSONSerialization.data(withJSONObject: self.reportPayload(), options: [.sortedKeys]) {
-                call.resolve(["json": String(data: data, encoding: .utf8) ?? "{}", "progress": self.spikeProgress])
+                print("[spike] getReport args=\(ProcessInfo.processInfo.arguments)"); fflush(stdout)
+                call.resolve(["json": String(data: data, encoding: .utf8) ?? "{}", "progress": self.spikeProgress,
+                              "autoRequested": ProcessInfo.processInfo.arguments.contains("--spike-auto")])
             } else { call.reject("serialize failed") }
         }
     }

@@ -34,7 +34,12 @@ export function App() {
       })
       .catch((e: unknown) => setError(String(e)));
     RcamCapture.getReport()
-      .then((r) => !cancelled && setReport({ json: r.json, progress: r.progress }))
+      .then((r) => {
+        if (cancelled) return;
+        setReport({ json: r.json, progress: r.progress });
+        // Launch arg `--spike-auto` (devicectl) makes the app run the spike sequence on startup.
+        if (r.autoRequested && r.progress === 'idle') void RcamCapture.spikeAuto({ seconds: 10 });
+      })
       .catch(() => undefined);
     return () => {
       cancelled = true;
