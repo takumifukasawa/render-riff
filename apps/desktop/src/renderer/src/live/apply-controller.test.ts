@@ -270,8 +270,50 @@ describe('apply controller', () => {
       hostError: 'utility crashed',
     });
     expect((await p).status).toBe('host-error');
-    expect(shown.at(-1)![0]).toMatchObject({ stage: 'Pipeline', range: null });
+    expect(shown.at(-1)![0]).toMatchObject({ stage: 'Host', range: null });
     expect(shown.at(-1)![0]!.message).toContain('utility crashed');
+  });
+
+  it('compile IPC rejection: host-error with a positionless Host diagnostic and a sample', async () => {
+    const deps0 = setup();
+    const { metrics, shown } = deps0;
+    const ctl = createApplyController({
+      ...deps0.deps,
+      compile: () => Promise.reject(new Error('ipc channel closed')),
+    });
+    const out = await ctl.apply('a');
+    expect(out.status).toBe('host-error');
+    expect(out.diagnostics).toEqual([
+      {
+        path: 'sketches/default/acceleration.glsl',
+        stage: 'Host',
+        message: 'compiler host: ipc channel closed',
+        range: null,
+      },
+    ]);
+    expect(shown.at(-1)).toEqual(out.diagnostics);
+    expect(metrics.samples().at(-1)).toMatchObject({ revision: 1, outcome: 'host-error' });
+    expect(metrics.samples().at(-1)!.compileReturnedAt).not.toBeNull();
+  });
+
+  it('compile IPC rejection of a superseded revision is stale (nothing shown)', async () => {
+    const deps0 = setup();
+    let reject!: (e: unknown) => void;
+    let n = 0;
+    const ctl = createApplyController({
+      ...deps0.deps,
+      compile: (req) =>
+        n++ === 0
+          ? new Promise<CompileResponse>((_, r) => (reject = r))
+          : Promise.resolve(response(req, nagaFail())),
+    });
+    const p1 = ctl.apply('a');
+    expect((await ctl.apply('b')).status).toBe('compile-failed');
+    reject(new Error('late'));
+    const o1 = await p1;
+    expect(o1.status).toBe('stale');
+    expect(o1.diagnostics).toBeNull();
+    expect(deps0.shown).toHaveLength(1);
   });
 
   it('substitution test: engine gets the mutated WGSL, diagnostics are labelled', async () => {

@@ -8,6 +8,7 @@
 //                                                    older build can't go live even if this
 //                                                    revision never reaches the engine
 //     compile(text, revision)            -- Naga diagnostics? show them, stop (visuals keep running)
+//                                           host error / IPC rejection? 'host-error', stage Host
 //     engine.applyCompute(wgsl, revision) -- WebGPU messages / pipeline error? back-map and show
 //     success                            -- clear diagnostics
 import type { CompileResult } from '@render-riff/shader-compiler-wasm';
@@ -138,29 +139,33 @@ export function createApplyController(deps: ApplyControllerDeps) {
     const label = (list: EditorDiagnostic[]) =>
       substitution ? list.map((d) => ({ ...d, message: SUBSTITUTION_LABEL + d.message })) : list;
 
+    const hostError = (message: string) =>
+      finish('host-error', [
+        { path, stage: 'Host', message: `compiler host: ${message}`, range: null },
+      ]);
+
     sample.compileSentAt = now();
-    const res = await deps.compile({
-      sketchPath: deps.sketchPath,
-      fragmentId,
-      code: text,
-      revision,
-    });
+    let res: CompileResponse;
+    try {
+      res = await deps.compile({
+        sketchPath: deps.sketchPath,
+        fragmentId,
+        code: text,
+        revision,
+      });
+    } catch (e) {
+      // The IPC itself failed (main process gone, channel closed, handler threw).
+      sample.compileReturnedAt = now();
+      if (!latest()) return finish('stale', null);
+      return hostError(e instanceof Error ? e.message : String(e));
+    }
     sample.compileReturnedAt = now();
     sample.convertMs = res.timing.convertMs;
     sample.utilityRoundTripMs = res.timing.utilityRoundTripMs;
     sample.ipcRoundTripMs = res.timing.ipcRoundTripMs;
     if (res.revision !== revision || !latest()) return finish('stale', null);
 
-    if (!res.result) {
-      return finish('host-error', [
-        {
-          path,
-          stage: 'Pipeline',
-          message: `compiler host: ${res.hostError ?? 'no result'}`,
-          range: null,
-        },
-      ]);
-    }
+    if (!res.result) return hostError(res.hostError ?? 'no result');
     const compiled = res.result;
     if (compiled.diagnostics.length > 0 || compiled.wgsl === null) {
       const list = compiled.diagnostics.map((d) => fromCompilerDiagnostic(d, path, fragmentId));
