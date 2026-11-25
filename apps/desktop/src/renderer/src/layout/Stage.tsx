@@ -9,16 +9,6 @@ export interface StageProps {
   editor: ReactNode;
 }
 
-/** Placeholder visual until the engine canvas is wired in. */
-export function PlaceholderVisual() {
-  return (
-    <div
-      className="h-full w-full bg-gradient-to-br from-indigo-950 via-fuchsia-950 to-black"
-      aria-hidden
-    />
-  );
-}
-
 /**
  * Overlay: visual fills the window, editor floats above it (transparent background).
  * Split: editor | visual side by side. Both slots keep their React position in both modes, so the
