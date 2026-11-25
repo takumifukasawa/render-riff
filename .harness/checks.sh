@@ -37,3 +37,5 @@ check      "vitest (>0 tests)" "{ test -f packages/shader-compiler-wasm/dist/sha
 check      "cargo test"   "cargo test --workspace || { echo 'cargo test 失敗。失敗したテストを直す。'; exit 1; }"
 check fast "cargo fmt"    "cargo fmt --all --check || { echo 'rustfmt 違反。cargo fmt --all で整形。'; exit 1; }"
 check      "cargo clippy" "cargo clippy --workspace -- -D warnings || { echo 'clippy 警告。指摘を直す（allow で黙らせない）。'; exit 1; }"
+# --- render-riff (T11): packaged app ---
+check serial on "apps/desktop/ crates/ packages/ scripts/" "packaged app compiles (smoke)" "bash scripts/smoke-packaged.sh || { echo 'パッケージ版のスモーク失敗。bash scripts/smoke-packaged.sh の出力を見る。WASM は Resources/shader-compiler-wasm（asar 外）、docs/architecture.md の Packaging 節。'; exit 1; }"

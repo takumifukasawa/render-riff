@@ -16,7 +16,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "build:wasm": "bash scripts/build-wasm.sh"
+    "build:wasm": "bash scripts/build-wasm.sh",
+    "package:dir": "npm run build:wasm && npm run package:dir -w @render-riff/desktop",
+    "smoke:packaged": "bash scripts/smoke-packaged.sh"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

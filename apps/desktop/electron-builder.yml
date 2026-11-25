@@ -1,0 +1,27 @@
+# Packaging (T11). macOS arm64, unsigned, `--dir` output only (no dmg, no notarization).
+appId: dev.renderriff.desktop
+productName: RenderRiff
+directories:
+  output: dist/package
+# Only the electron-vite output goes into app.asar; every runtime dependency is
+# already bundled by Vite, so node_modules stays out.
+files:
+  - out/**
+  - package.json
+  - '!node_modules'
+# The WASM + its CJS glue must live OUTSIDE app.asar: the compiler utility
+# process loads it by plain filesystem path (see resolveWasmEntry).
+extraResources:
+  - from: ../../packages/shader-compiler-wasm/dist
+    to: shader-compiler-wasm
+    filter:
+      - shader_compiler_wasm.js
+      - shader_compiler_wasm_bg.wasm
+      - package.json
+npmRebuild: false
+mac:
+  target:
+    - target: dir
+      arch: arm64
+  identity: null
+  category: public.app-category.developer-tools
