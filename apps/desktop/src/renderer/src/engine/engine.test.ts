@@ -1,125 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Engine, type EngineStatus } from './engine';
-
-/** Minimal fake WebGPU: records calls, pipelines remember their shader code. */
-function fakeGpu() {
-  let lose: (info: GPUDeviceLostInfo) => void = () => {};
-  const lost = new Promise<GPUDeviceLostInfo>((r) => (lose = r));
-  const pipelineGate = new Map<string, Promise<void>>();
-  const computeSetPipeline: unknown[] = [];
-  const computeSetBindGroup: unknown[] = [];
-  const draws: number[] = [];
-  const device = {
-    lost,
-    queue: { writeBuffer: vi.fn(), submit: vi.fn() },
-    addEventListener: vi.fn(),
-    destroy: vi.fn(),
-    createBuffer: vi.fn((d: GPUBufferDescriptor) => ({
-      size: d.size,
-      usage: d.usage,
-      label: d.label,
-      destroy: vi.fn(),
-    })),
-    createBindGroupLayout: vi.fn((d: GPUBindGroupLayoutDescriptor) => ({ kind: 'bgl', d })),
-    createPipelineLayout: vi.fn((d: GPUPipelineLayoutDescriptor) => ({ kind: 'pl', d })),
-    createBindGroup: vi.fn((d: GPUBindGroupDescriptor) => ({ kind: 'bg', d })),
-    createShaderModule: vi.fn((d: GPUShaderModuleDescriptor) => ({
-      code: d.code,
-      getCompilationInfo: async () => ({
-        messages: d.code.includes('BROKEN')
-          ? [{ type: 'error', message: 'bad', lineNum: 1, linePos: 1, offset: 0, length: 6 }]
-          : [],
-      }),
-    })),
-    createComputePipelineAsync: vi.fn(async (d: GPUComputePipelineDescriptor) => {
-      const code = (d.compute.module as unknown as { code: string }).code;
-      await pipelineGate.get(code);
-      return { kind: 'compute', code, layout: d.layout };
-    }),
-    createRenderPipelineAsync: vi.fn(async (d: GPURenderPipelineDescriptor) => ({
-      kind: 'render',
-      code: (d.vertex.module as unknown as { code: string }).code,
-      layout: d.layout,
-    })),
-    pushErrorScope: vi.fn(),
-    popErrorScope: vi.fn(async () => null),
-    createCommandEncoder: vi.fn(() => ({
-      beginComputePass: () => ({
-        setPipeline: (p: unknown) => computeSetPipeline.push(p),
-        setBindGroup: (_i: number, g: unknown) => computeSetBindGroup.push(g),
-        dispatchWorkgroups: vi.fn(),
-        end: vi.fn(),
-      }),
-      beginRenderPass: () => ({
-        setPipeline: vi.fn(),
-        setBindGroup: vi.fn(),
-        draw: (n: number) => draws.push(n),
-        end: vi.fn(),
-      }),
-      finish: () => ({}),
-    })),
-  };
-  const adapter = { requestDevice: vi.fn(async () => device) };
-  const gpu = {
-    requestAdapter: vi.fn(async () => adapter),
-    getPreferredCanvasFormat: () => 'bgra8unorm',
-  };
-  const context = {
-    configure: vi.fn(),
-    getCurrentTexture: () => ({ createView: () => ({}) }),
-  };
-  const canvas = {
-    clientWidth: 320,
-    clientHeight: 200,
-    width: 0,
-    height: 0,
-    getContext: vi.fn(() => context),
-  };
-  return {
-    gpu: gpu as unknown as GPU,
-    rawGpu: gpu,
-    device,
-    adapter,
-    context,
-    canvas: canvas as unknown as HTMLCanvasElement,
-    rawCanvas: canvas,
-    lose: (reason: GPUDeviceLostReason = 'unknown') =>
-      lose({ reason, message: 'gone' } as GPUDeviceLostInfo),
-    /** Block pipeline creation for `code` until the returned function is called. */
-    gate(code: string) {
-      let open = () => {};
-      pipelineGate.set(code, new Promise<void>((r) => (open = r)));
-      return open;
-    },
-    computeSetPipeline,
-    computeSetBindGroup,
-    draws,
-  };
-}
-
-/** Manual rAF: `tick()` runs the pending frame callbacks. */
-function fakeFrames() {
-  let next = 1;
-  const pending = new Map<number, FrameRequestCallback>();
-  let t = 0;
-  return {
-    requestFrame: (cb: FrameRequestCallback) => {
-      const h = next++;
-      pending.set(h, cb);
-      return h;
-    },
-    cancelFrame: (h: number) => void pending.delete(h),
-    get pendingCount() {
-      return pending.size;
-    },
-    tick() {
-      t += 16;
-      const cbs = [...pending.values()];
-      pending.clear();
-      for (const cb of cbs) cb(t);
-    },
-  };
-}
+import { fakeFrames, fakeGpu } from './testing/fake-gpu';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const INITIAL = '/* initial compute */';
@@ -249,6 +130,38 @@ describe('Engine', () => {
     expect((await second).status).toBe('failed');
     f.tick();
     expect(lastCompute()?.code).toBe(INITIAL);
+  });
+
+  it('supersede: an older build is not swapped in when the newer revision never reaches the engine', async () => {
+    const { g, f, engine, lastCompute } = setup();
+    await engine.init(g.canvas);
+    engine.start();
+    const open = g.gate('/* A */');
+    const a = engine.applyCompute('/* A */', 1);
+    await flush(); // A is building
+    engine.supersede('compute', 2); // B issued upstream; it fails before the engine
+    open();
+    expect((await a).status).toBe('stale');
+    f.tick();
+    expect(lastCompute()?.code).toBe(INITIAL);
+    expect(engine.getStats().computeRevision).toBeNull();
+  });
+
+  it('supersede resolves a staged older revision as stale; the superseding one still applies', async () => {
+    const { g, f, engine, lastCompute } = setup();
+    await engine.init(g.canvas);
+    engine.start();
+    const a = engine.applyCompute('/* A */', 1);
+    await flush(); // staged, no frame yet
+    engine.supersede('compute', 2);
+    expect((await a).status).toBe('stale');
+    f.tick();
+    expect(lastCompute()?.code).toBe(INITIAL);
+    const b = engine.applyCompute('/* B */', 2);
+    await flush();
+    f.tick();
+    expect((await b).status).toBe('applied');
+    expect(engine.getStats().computeRevision).toBe(2);
   });
 
   it('applies a render shader through the same path', async () => {

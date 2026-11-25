@@ -4,7 +4,9 @@
 // dropped (no diagnostics update, no engine call).
 //
 //   apply(text)
-//     revision = gate.issue()
+//     revision = gate.issue(); supersede(revision) -- the engine's "latest" moves now, so an
+//                                                    older build can't go live even if this
+//                                                    revision never reaches the engine
 //     compile(text, revision)            -- Naga diagnostics? show them, stop (visuals keep running)
 //     engine.applyCompute(wgsl, revision) -- WebGPU messages / pipeline error? back-map and show
 //     success                            -- clear diagnostics
@@ -20,6 +22,8 @@ import { substituteWgsl, type Substitution, type SubstitutionKind } from './wgsl
 export interface ApplyControllerDeps {
   compile: (req: CompileRequest) => Promise<CompileResponse>;
   applyCompute: (wgsl: string, revision: number) => Promise<ApplyResult>;
+  /** Engine.supersede('compute', revision): called synchronously when a revision is issued. */
+  supersede: (revision: number) => void;
   /** Called with the full list for the current revision (an empty list clears). */
   onDiagnostics: (list: readonly EditorDiagnostic[]) => void;
   sketchPath: string;
@@ -34,6 +38,12 @@ export interface ApplyControllerDeps {
 export interface ApplyOptions {
   /** Dev/test only: mutate the compiled WGSL (see wgsl-substitution.ts). */
   substitution?: SubstitutionKind;
+  /**
+   * Dev/test only: called synchronously right after the WGSL was handed to the
+   * engine (applyCompute called, build in flight). E2E uses it to issue a newer
+   * revision while this one is building in the engine.
+   */
+  afterEngineCall?: () => void;
 }
 
 export interface ApplyOutcome {
@@ -88,6 +98,7 @@ export function createApplyController(deps: ApplyControllerDeps) {
   async function apply(text: string, opts: ApplyOptions = {}): Promise<ApplyOutcome> {
     const pressedAt = now();
     const revision = gate.issue(target);
+    deps.supersede(revision);
     const substitution = opts.substitution ?? null;
     const sample: ApplySample = {
       revision,
@@ -173,7 +184,9 @@ export function createApplyController(deps: ApplyControllerDeps) {
     }
 
     sample.engineSentAt = now();
-    const r = await deps.applyCompute(wgsl, revision);
+    const building = deps.applyCompute(wgsl, revision);
+    opts.afterEngineCall?.();
+    const r = await building;
     sample.engineReturnedAt = now();
     sample.moduleMs = r.timings.moduleMs;
     sample.compilationInfoMs = r.timings.compilationInfoMs;

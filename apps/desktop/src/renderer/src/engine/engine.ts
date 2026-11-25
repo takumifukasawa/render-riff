@@ -281,6 +281,18 @@ export class Engine {
     return this.apply('render', wgsl, revision);
   }
 
+  /**
+   * A newer `revision` was issued upstream (call it before compiling, in issue
+   * order). It becomes the latest for `kind` even if it never reaches
+   * applyCompute/applyRender (e.g. it fails in Naga), so an older revision still
+   * building is never swapped in; a staged one resolves as 'stale'.
+   */
+  supersede(kind: ShaderKind, revision: number): void {
+    const { superseded, dropped } = this.slots[kind].supersede(revision);
+    if (superseded && dropped?.revision != null)
+      this.resolveWaiter(kind, dropped.revision, 'stale', null);
+  }
+
   private async apply(kind: ShaderKind, code: string, revision: number): Promise<ApplyResult> {
     const result = (
       status: ApplyResult['status'],

@@ -10,6 +10,7 @@ import {
   expect,
   test,
   type Hook,
+  type Outcome,
 } from './fixtures';
 
 function maxPosDelta(a: number[], b: number[]): number {
@@ -163,11 +164,32 @@ test.describe('5. out-of-order / overlapping applies surface only the latest rev
   });
 
   test('older good apply then newer bad apply: only the newer error shows', async ({ hook }) => {
+    const good = (await hook.stats()).computeRevision;
+    expect(good).not.toBeNull();
     const [a, b] = await hook.applyOverlapping(FAST_GLSL, UNDEFINED_VAR_GLSL);
     expect(a.status).toBe('stale');
     expect(b.status).toBe('compile-failed');
     const shown = await hook.diagnostics();
     expect(shown.length).toBe(b.diagnostics!.length);
+    await expect.poll(() => hook.underlines()).toContain('vel');
+    await hook.waitFrames(5);
+    expect((await hook.stats()).computeRevision).toBe(good);
+
+    // Same, but the newer bad revision is issued while the older good one is already
+    // building in the engine: the superseded build must not be swapped in either.
+    const [a2, b2] = await hook.page.evaluate(
+      ([first, second]) => {
+        const h = window.__renderRiffTest!;
+        let pb: Promise<unknown> = Promise.resolve();
+        const pa = h.apply(first, { afterEngineCall: () => void (pb = h.apply(second)) });
+        return pa.then(async (ra) => [ra, await pb]) as Promise<[Outcome, Outcome]>;
+      },
+      [FAST_GLSL, UNDEFINED_VAR_GLSL] as const,
+    );
+    expect(a2.status).toBe('stale');
+    expect(b2.status).toBe('compile-failed');
+    await hook.waitFrames(5);
+    expect((await hook.stats()).computeRevision).toBe(good);
     await expect.poll(() => hook.underlines()).toContain('vel');
   });
 });

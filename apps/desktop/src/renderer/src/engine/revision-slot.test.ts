@@ -55,4 +55,38 @@ describe('RevisionSlot', () => {
     expect(s.swap()).toBeNull();
     expect(s.current).toEqual({ revision: 1, value: 'p1' });
   });
+
+  it('supersede advances latest without an apply: older builds are dropped', () => {
+    const s = new RevisionSlot<string>();
+    s.setInitial('p0');
+    s.accept(1);
+    // Revision 2 was issued upstream and failed before reaching the engine.
+    expect(s.supersede(2)).toEqual({ superseded: true, dropped: null });
+    expect(s.latest).toBe(2);
+    expect(s.stage(1, 'p1')).toBe(false);
+    expect(s.swap()).toBeNull();
+    expect(s.current?.value).toBe('p0');
+  });
+
+  it('supersede drops a staged older revision', () => {
+    const s = new RevisionSlot<string>();
+    s.setInitial('p0');
+    s.accept(1);
+    s.stage(1, 'p1');
+    expect(s.supersede(2)).toEqual({ superseded: true, dropped: { revision: 1, value: 'p1' } });
+    expect(s.swap()).toBeNull();
+  });
+
+  it('a superseding revision may still be accepted exactly once', () => {
+    const s = new RevisionSlot<string>();
+    s.setInitial('p0');
+    s.supersede(2);
+    expect(s.supersede(2).superseded).toBe(false);
+    expect(s.supersede(1).superseded).toBe(false);
+    expect(s.accept(1).accepted).toBe(false);
+    expect(s.accept(2).accepted).toBe(true);
+    expect(s.accept(2).accepted).toBe(false);
+    expect(s.stage(2, 'p2')).toBe(true);
+    expect(s.swap()).toEqual({ revision: 2, value: 'p2' });
+  });
 });

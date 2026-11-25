@@ -98,6 +98,7 @@ function setup() {
       applies.push({ wgsl, revision, d });
       return d.promise;
     }),
+    supersede: vi.fn(),
     onDiagnostics: (list) => shown.push(list),
     sketchPath: 'default',
     displayPath: 'sketches/default/acceleration.glsl',
@@ -234,6 +235,17 @@ describe('apply controller', () => {
     );
     expect((await p1).status).toBe('stale');
     expect(shown).toEqual([[]]);
+  });
+
+  it('tells the engine about every issued revision before compiling (supersede)', async () => {
+    const { ctl, deps, compiles } = setup();
+    void ctl.apply('a');
+    void ctl.apply('b');
+    // Synchronous, in issue order, before any compile response exists.
+    expect(deps.supersede).toHaveBeenNthCalledWith(1, 1);
+    expect(deps.supersede).toHaveBeenNthCalledWith(2, 2);
+    await tick();
+    expect(compiles).toHaveLength(2);
   });
 
   it('a newer revision in flight hides an older success result too', async () => {

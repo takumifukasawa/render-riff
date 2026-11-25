@@ -9,6 +9,10 @@
  * - `swap()` at the frame boundary: promotes the staged value to `current`.
  * - A failing latest revision is simply never staged: `current` (the last good
  *   pipeline) keeps rendering.
+ * - `supersede(rev)` when a newer revision is issued upstream (before it is
+ *   compiled): it becomes the latest even if it never reaches the engine (e.g. it
+ *   fails in Naga), so an older in-flight build can no longer be swapped in. The
+ *   superseding revision itself may still be `accept`ed once.
  */
 export interface SlotEntry<T> {
   /** `null` for the engine's built-in initial pipeline. */
@@ -18,6 +22,8 @@ export interface SlotEntry<T> {
 
 export class RevisionSlot<T> {
   private latestAccepted = -Infinity;
+  /** `latestAccepted` came from `supersede` and has not been `accept`ed yet. */
+  private latestOpen = false;
   private staged: SlotEntry<T> | null = null;
   private live: SlotEntry<T> | null = null;
 
@@ -35,11 +41,29 @@ export class RevisionSlot<T> {
   }
 
   accept(revision: number): { accepted: boolean; dropped: SlotEntry<T> | null } {
+    if (revision === this.latestAccepted && this.latestOpen) {
+      // Superseded earlier; nothing older can be staged any more.
+      this.latestOpen = false;
+      return { accepted: true, dropped: null };
+    }
     if (!(revision > this.latestAccepted)) return { accepted: false, dropped: null };
     this.latestAccepted = revision;
-    const dropped = this.staged;
+    this.latestOpen = false;
+    return { accepted: true, dropped: this.takeStaged() };
+  }
+
+  /** Make `revision` the latest without starting a build; drops any staged older value. */
+  supersede(revision: number): { superseded: boolean; dropped: SlotEntry<T> | null } {
+    if (!(revision > this.latestAccepted)) return { superseded: false, dropped: null };
+    this.latestAccepted = revision;
+    this.latestOpen = true;
+    return { superseded: true, dropped: this.takeStaged() };
+  }
+
+  private takeStaged(): SlotEntry<T> | null {
+    const s = this.staged;
     this.staged = null;
-    return { accepted: true, dropped };
+    return s;
   }
 
   isLatest(revision: number): boolean {
