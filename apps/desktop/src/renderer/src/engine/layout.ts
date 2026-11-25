@@ -1,0 +1,70 @@
+// TS mirror of the host template GPU layout
+// (crates/shader-compiler/README.md#host-template, `templateLayout()` in the WASM).
+// layout.test.ts asserts ENGINE_LAYOUT deep-equals templateLayout(), so a template
+// change that is not mirrored here fails Vitest.
+
+export const ENGINE_LAYOUT = {
+  accelerationFragmentId: 'acceleration',
+  workgroupSize: 64,
+  bindGroup: 0,
+  particlesBinding: 0,
+  paramsBinding: 1,
+  defaultParticleCount: 1_000_000,
+  maxParticleCount: 4_194_240,
+  audioLength: 8,
+  midiLength: 16,
+  particle: {
+    size: 32,
+    fields: [
+      { name: 'position', type: 'vec4', offset: 0, size: 16 },
+      { name: 'velocity', type: 'vec4', offset: 16, size: 16 },
+    ],
+  },
+  params: {
+    size: 112,
+    fields: [
+      { name: 'time', type: 'float', offset: 0, size: 4 },
+      { name: 'deltaTime', type: 'float', offset: 4, size: 4 },
+      { name: 'resolution', type: 'vec2', offset: 8, size: 8 },
+      { name: 'audioPacked', type: 'vec4[2]', offset: 16, size: 32 },
+      { name: 'midiPacked', type: 'vec4[4]', offset: 48, size: 64 },
+    ],
+  },
+} as const;
+
+/** f32 per particle (position vec4 + velocity vec4). */
+export const PARTICLE_FLOATS = ENGINE_LAYOUT.particle.size / 4;
+/** f32 in the Params uniform (`Float32Array(28)`). */
+export const PARAMS_FLOATS = ENGINE_LAYOUT.params.size / 4;
+
+const AUDIO_AT = 4;
+const MIDI_AT = AUDIO_AT + ENGINE_LAYOUT.audioLength;
+
+export interface ParamsInput {
+  /** Seconds. */
+  time: number;
+  /** Seconds. */
+  deltaTime: number;
+  /** Pixels. */
+  width: number;
+  height: number;
+  /** Up to 8 values; missing entries are 0 (stage 1: always 0). */
+  audio?: ArrayLike<number>;
+  /** Up to 16 values; missing entries are 0 (stage 1: always 0). */
+  midi?: ArrayLike<number>;
+}
+
+/** Pack Params into `out` (length PARAMS_FLOATS): [time, dt, res.x, res.y, audio[8], midi[16]]. */
+export function writeParams(out: Float32Array, p: ParamsInput): void {
+  out[0] = p.time;
+  out[1] = p.deltaTime;
+  out[2] = p.width;
+  out[3] = p.height;
+  for (let i = 0; i < ENGINE_LAYOUT.audioLength; i++) out[AUDIO_AT + i] = p.audio?.[i] ?? 0;
+  for (let i = 0; i < ENGINE_LAYOUT.midiLength; i++) out[MIDI_AT + i] = p.midi?.[i] ?? 0;
+}
+
+/** Workgroups for a 1-D dispatch over `particleCount`. */
+export function workgroupCount(particleCount: number): number {
+  return Math.ceil(particleCount / ENGINE_LAYOUT.workgroupSize);
+}
