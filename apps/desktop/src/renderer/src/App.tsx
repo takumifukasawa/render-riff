@@ -3,7 +3,8 @@ import { DiagnosticsPanel } from './editor/DiagnosticsPanel';
 import type { EditorDiagnostic } from './editor/diagnostics';
 import { EditorView } from './editor/EditorView';
 import { OperatorPanel } from './layout/OperatorPanel';
-import { PlaceholderVisual, Stage } from './layout/Stage';
+import { EngineView } from './engine/EngineView';
+import { Stage } from './layout/Stage';
 import { useLook } from './look/useLook';
 
 const SKETCH = 'default';
@@ -38,8 +39,7 @@ export function App() {
       <div className="min-h-0 flex-1">
         <Stage
           mode={look.mode}
-          // T06: replace PlaceholderVisual with the engine canvas.
-          visual={<PlaceholderVisual />}
+          visual={<EngineView />}
           editor={
             <EditorView
               doc={doc}
