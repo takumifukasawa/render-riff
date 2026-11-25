@@ -4,21 +4,43 @@
      実装の細部は縛らない。境界・依存の向き・データの検証点といった不変条件だけを書き、
      可能な限り機械的に強制する（リンタ・構造テスト）。強制手段が無い不変条件は「未強制」と明記する。 -->
 
-## 全体の地図（ドメイン / パッケージの階層）
+## Map
 
-## 依存の向き（許される辺だけを列挙する）
+| Path | Role |
+|---|---|
+| `apps/desktop/src/main` | Electron main: windows, IPC handlers, sketch files + watcher, compiler host (spawns the utility process), measure writer, packaged smoke |
+| `apps/desktop/src/preload` | CJS, sandboxed. Exposes the fixed `window.api` (versions, compiler.compile, sketch.load/save/onExternalChange) |
+| `apps/desktop/src/utility` | utilityProcess entry: loads the WASM compiler once and serves compile requests |
+| `apps/desktop/src/shared` | Pure TS shared by main/preload/renderer: channels, protocol types, RevisionGate |
+| `apps/desktop/src/renderer/src/engine` | WebGPU Engine (outside React): device, particle buffers, fixed layouts, compute + render, pipeline swap |
+| `apps/desktop/src/renderer/src/editor` | CodeMirror 6 wrapper, GLSL language, diagnostics panel |
+| `apps/desktop/src/renderer/src/live` | Apply controller (compile -> engine -> diagnostics), WGSL->GLSL mapping, metrics, measure, test hooks |
+| `apps/desktop/src/renderer/src/layout`, `look`, `styles` | Stage (overlay/split), operator panel, presets, `--vj-*` tokens |
+| `crates/shader-compiler` | GLSL template assembly, Naga (=30.0.2) + vendored/patched WGSL writer recording the source map |
+| `crates/shader-compiler-wasm` | wasm-bindgen exports (`compile`, `templateLayout`) |
+| `packages/shader-compiler-wasm` | Built WASM (gitignored `dist/`) + Node loader |
+| `packages/frame-format` | Shared frame types for stage 2 (placeholder) |
 
-例: `types → config → repository → service → runtime → ui`。横断的関心（認証・テレメトリ・フラグ）は provider インターフェース経由のみ。
+## Dependency direction
 
-## 不変条件と強制手段
+`crates/shader-compiler` -> `crates/shader-compiler-wasm` -> `packages/shader-compiler-wasm` -> `apps/desktop/src/utility` (runtime) and `shared` (types only).
+Renderer reaches main only through `window.api` (preload). Renderer never imports `node:*` at runtime (type-only imports exist: see tech-debt).
 
-| 不変条件 | 強制手段 | 状態 |
+## Invariants and how they are enforced
+
+| Invariant | Enforcement | Status |
 |---|---|---|
-| 例: 外部入力は境界で必ず検証する | `.harness/checks.sh` の structural test | 強制済 / 未強制 |
+| Preload is CJS and sandboxed | `apps/desktop/src/main/preload-build.test.ts` | enforced |
+| TS GPU layout mirrors the Rust template layout | `engine/layout.test.ts` vs `templateLayout()` | enforced |
+| Patched WGSL writer output == stock naga output | `crates/shader-compiler` cargo test | enforced |
+| No `backdrop-filter` in renderer styles | `styles/no-backdrop-filter.test.ts` | enforced |
+| Only the latest revision's result/diagnostics surface | RevisionGate + apply-controller tests, e2e item 5 | enforced |
+| Agents/tests never bring Electron to the front | `window-options.test.ts` (CLAUDECODE / RENDER_RIFF_BACKGROUND) | enforced |
+| WASM lives outside app.asar in the package | `scripts/smoke-packaged.sh` | enforced |
 
-## 意図的に許している自由
+## Deliberate freedoms
 
-実装方法・ライブラリ選択など、上の不変条件を守る限り縛らないもの。
+Implementation inside each module is free as long as the invariants hold.
 
 ## Dev / test flags (renderer, Vite env)
 

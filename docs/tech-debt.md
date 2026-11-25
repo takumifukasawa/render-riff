@@ -3,9 +3,7 @@
 <!-- 負債は高金利のローン。溜めて一括返済するより、小さく継続的に返す。
      `harness gc` はここに載っている項目の放置日数を報告する。返済したら行を消さず「返済済 (コミット)」にする。 -->
 
-| # | 内容 | 影響範囲 | 起票日 | 状態 |
-|---|---|---|---|---|
-| 1 | 例: `src/x` が `ui` 層から `repository` を直接参照している | 依存方向の不変条件違反 | YYYY-MM-DD | 未着手 / 着手中 / 返済済 |
+Entries below use one heading per item (date + title).
 
 ## 2026-11-25 `scripts/build-wasm.sh` ignores `CARGO_TARGET_DIR`
 - It reads a relative `target/`, so a shared target dir needs a `target` symlink (seen in parallel worktrees, T04).
@@ -22,3 +20,10 @@
 ## 2026-11-25 Inlined constant expressions have no map entry of their own
 - WebGPU-only errors in constant-evaluated calls (`smoothstep` with equal edges, `ldexp` overflow) underline the enclosing `vec3(...)` instead of the call (T06), because the WGSL writer inlines constant expressions without a span entry.
 - Accepted for stage 1 as "narrowest available evidence". Fix: record spans for inlined const expressions in `crates/shader-compiler/patches/0002-record-span-map.patch`.
+
+## 2026-11-25 GPU device loss has no recovery
+- After device loss the app shows a diagnostic (final review fix F1) but does not re-create the device, buffers and pipelines; the user must restart.
+- Fix: re-request adapter/device, rebuild buffers (reseed), re-apply the last good WGSL.
+
+## 2026-11-25 Monospace font not bundled
+- Spec says the font is bundled; which font is still undecided (spec 未確定). Currently the system fallback `ui-monospace, 'SF Mono', Menlo, 'Hiragino Sans'` is used; drop a file per `apps/desktop/src/renderer/src/assets/fonts/README.md`.
