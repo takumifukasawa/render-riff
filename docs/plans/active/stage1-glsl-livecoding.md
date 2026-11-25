@@ -18,10 +18,10 @@ See `docs/spec/lidar-livecoding.md` § 段階1の受け入れ条件 (items 1-8).
 | T02 | Spike: Naga WGSL writer source map | done | opus |
 | T03 | WASM compiler API + template assembly | done | opus |
 | T04 | utilityProcess compiler host + revisions | done | sonnet |
-| T05 | WebGPU Engine (particles, swap, keep last good) | in progress | opus |
-| T06 | WebGPU diagnostics back-mapping | todo | opus |
+| T05 | WebGPU Engine (particles, swap, keep last good) | done | opus |
+| T06 | WebGPU diagnostics back-mapping + integration | in progress | opus |
 | T07 | CodeMirror editor + files | done | sonnet |
-| T08 | Look: overlay/split, --vj-* presets | in progress | sonnet |
+| T08 | Look: overlay/split, --vj-* presets | done | sonnet |
 | T09 | Measurement | todo | sonnet |
 | T10 | E2E (Playwright Electron) | todo | sonnet |
 | T11 | Packaged build check | todo | sonnet |
@@ -37,6 +37,7 @@ If T02 cannot produce a usable map, stop before T03 and revisit decision 0002.
 - 2026-11-25: T01 done (914fdb2, 3d5d253). One retry: sandboxed preload emitted as ESM. Next: T02.
 - 2026-11-25: T02 done, verdict GO (naga =30.0.2, vendored back/wgsl + span-map patch, 4fee864). Next: T03.
 - 2026-11-25: T03 done (e5332d2). T04/T05/T07 started in parallel worktrees.
+- 2026-11-25: T04, T07, T08, T05 done and merged (conflicts were additive / the planned one-line visual slot swap). Next: T06 integration.
 
 ## Open questions
 - (none)
