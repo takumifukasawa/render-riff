@@ -25,4 +25,4 @@
 
 ## 2026-11-25 Agents/tests must launch Electron in background mode
 - Symptom: every `npm run dev` by agents/self-tests/E2E activates the app and steals the user's focus.
-- Fix: launch with `RENDER_RIFF_BACKGROUND=1` (`npm run dev:bg`); see the flags table in docs/architecture.md.
+- Fix: launch with `RENDER_RIFF_BACKGROUND=1` (`npm run dev:bg`); see the flags table in docs/architecture.md. Plain `npm run dev` is also background when `CLAUDECODE` is set (inherited from Claude Code agent shells); a human who wants the window in front from such a terminal sets `RENDER_RIFF_BACKGROUND=0`.

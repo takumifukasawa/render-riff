@@ -19,4 +19,12 @@ describe('windowOptionsFor', () => {
     expect(isBackgroundMode({ RENDER_RIFF_BACKGROUND: '' })).toBe(false);
     expect(isBackgroundMode({ RENDER_RIFF_BACKGROUND: '1' })).toBe(true);
   });
+  it('CLAUDECODE implies background unless BACKGROUND=0', () => {
+    expect(isBackgroundMode({})).toBe(false);
+    expect(isBackgroundMode({ CLAUDECODE: '' })).toBe(false);
+    expect(isBackgroundMode({ CLAUDECODE: '1' })).toBe(true);
+    expect(isBackgroundMode({ CLAUDECODE: '1', RENDER_RIFF_BACKGROUND: '0' })).toBe(false);
+    expect(windowOptionsFor({ CLAUDECODE: '1' }).showInactiveOnReady).toBe(true);
+    expect(windowOptionsFor({ CLAUDECODE: '1', RENDER_RIFF_BACKGROUND: '0' }).show).toBe(true);
+  });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ApplySample } from './apply-metrics';
-import { ACCEL_BODIES, buildMeasureResult } from './measure';
+import { accelBodies, buildMeasureResult } from './measure';
 
 const sample = (phase: 'first' | 'continuous', pipelineMs: number): ApplySample => ({
   revision: 1,
@@ -40,10 +40,11 @@ describe('buildMeasureResult', () => {
   });
 });
 
-describe('ACCEL_BODIES', () => {
-  it('has two distinct valid-looking acceleration functions', () => {
-    expect(ACCEL_BODIES).toHaveLength(2);
-    expect(ACCEL_BODIES[0]).not.toBe(ACCEL_BODIES[1]);
-    for (const b of ACCEL_BODIES) expect(b).toContain('vec3 acceleration(');
+describe('accelBodies', () => {
+  it('generates pairwise distinct valid-looking acceleration functions', () => {
+    const bodies = accelBodies(50);
+    expect(bodies).toHaveLength(51);
+    expect(new Set(bodies).size).toBe(51);
+    for (const b of bodies) expect(b).toContain('vec3 acceleration(');
   });
 });

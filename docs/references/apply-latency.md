@@ -27,9 +27,9 @@ npm run measure            # 1 first + 30 continuous edits
 npm run measure -- 50      # or MEASURE_N=50
 ```
 
-Launches the app in background mode (`RENDER_RIFF_BACKGROUND=1`, no focus steal) with `VITE_RENDER_RIFF_MEASURE=N`. The renderer waits 60 frames, then applies 1 + N edits alternating two valid `acceleration` bodies (`live/measure.ts`), waits 15 frames between applies, and prints a `[measure-result]` console line. The main process (only when `RENDER_RIFF_MEASURE_OUT` is set) writes it to `out/measure/<timestamp>.json` (raw per-apply stages + median/p95 + machine info) and quits. The script prints a table row for this file. Run it on an otherwise idle machine; nothing else should use the GPU.
+Launches the app in background mode (`RENDER_RIFF_BACKGROUND=1`, no focus steal) with `VITE_RENDER_RIFF_MEASURE=N`. The renderer waits 60 frames, then applies 1 + N edits a distinct valid `acceleration` body per apply (`live/measure.ts`, `accelBody(i)` varies a constant `k`, so every WGSL text is unique), waits 15 frames between applies, and prints a `[measure-result]` console line. The main process (only when `RENDER_RIFF_MEASURE_OUT` is set) writes it to `out/measure/<timestamp>.json` (raw per-apply stages + median/p95 + machine info) and quits. The script prints a table row for this file. Run it on an otherwise idle machine; nothing else should use the GPU.
 
-Caveat: only two distinct WGSL bodies alternate, so the driver/Dawn may serve `pipeline` from a cache after the first compile of each. Continuous `pipeline` numbers can therefore be optimistic compared with editing to never-seen code. Widen the body set in `ACCEL_BODIES` if that matters for the authoritative run.
+Caveat: bodies are unique per apply, so Dawn/Metal cannot serve `pipeline` from a cache of an earlier identical shader (an earlier two-body alternation made it look unrealistically low).
 
 The operator panel (bottom bar) shows, per stage, the last sample and median/p95 over continuous edits in the running app.
 

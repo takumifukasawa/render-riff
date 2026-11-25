@@ -1,7 +1,11 @@
 export type Env = Record<string, string | undefined>;
 
 export function isBackgroundMode(env: Env): boolean {
-  return env['RENDER_RIFF_BACKGROUND'] === '1';
+  const flag = env['RENDER_RIFF_BACKGROUND'];
+  if (flag === '1') return true;
+  if (flag === '0') return false; // explicit human opt-out inside a Claude Code terminal
+  // Claude Code sets CLAUDECODE in every agent shell; never steal focus from agents.
+  return !!env['CLAUDECODE'];
 }
 
 export interface WindowOptions {

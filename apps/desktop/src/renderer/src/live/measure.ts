@@ -1,5 +1,5 @@
 // `npm run measure` runner (VITE_RENDER_RIFF_MEASURE=N): 1 first + N continuous applies,
-// alternating two valid acceleration bodies so every apply is a real recompile, then the
+// a distinct valid acceleration body per apply so every apply is a real recompile, then the
 // result is printed as a `[measure-result]` console line that the main process writes to
 // disk (RENDER_RIFF_MEASURE_OUT) before quitting. See docs/references/apply-latency.md.
 import { encodeMeasureLine } from '../../../shared/measure-protocol';
@@ -9,18 +9,21 @@ import { stagesOf, summarizeByPhase, type PhaseSummary } from './apply-stages';
 
 export const MEASURE_COUNT = Number(import.meta.env['VITE_RENDER_RIFF_MEASURE'] ?? 0) || 0;
 
-export const ACCEL_BODIES = [
-  `vec3 acceleration(vec3 position, vec3 velocity, float time) {
-    vec3 swirl = vec3(-position.z, 0.0, position.x) * 0.5;
+/** A valid acceleration body whose WGSL text and constant differ for every `i`. */
+export function accelBody(i: number): string {
+  const k = (0.5 + 0.001 * i).toFixed(3);
+  return `vec3 acceleration(vec3 position, vec3 velocity, float time) {
+    float k = ${k};
+    vec3 swirl = vec3(-position.z, 0.0, position.x) * k;
     return swirl - velocity * 0.1;
 }
-`,
-  `vec3 acceleration(vec3 position, vec3 velocity, float time) {
-    vec3 swirl = vec3(-position.z, 0.0, position.x) * 0.8;
-    return swirl - velocity * 0.2 - position * 0.05;
+`;
 }
-`,
-] as const;
+
+/** Bodies for 1 first + `count` continuous applies, pairwise distinct. */
+export function accelBodies(count: number): string[] {
+  return Array.from({ length: count + 1 }, (_, i) => accelBody(i));
+}
 
 export interface MeasureMeta {
   electron?: string;
@@ -77,8 +80,9 @@ async function waitFrames(frames: () => number, n: number): Promise<void> {
 export async function runMeasure(deps: MeasureDeps, count: number): Promise<MeasureResult> {
   // Steady state first: the engine must be rendering before the first apply is timed.
   await waitFrames(deps.frames, 60);
+  const bodies = accelBodies(count);
   for (let i = 0; i <= count; i++) {
-    const out = await deps.apply(ACCEL_BODIES[i % 2]!);
+    const out = await deps.apply(bodies[i]!);
     if (out.status !== 'applied') console.warn(`[measure] apply ${i} -> ${out.status}`);
     await waitFrames(deps.frames, 15); // settle so applies do not overlap
   }
