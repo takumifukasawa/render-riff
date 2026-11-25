@@ -45,7 +45,7 @@ fn acceleration(position: vec3<f32>, velocity: vec3<f32>, time: f32) -> vec3<f32
     let _e48 = flow;
     let _e51 = position_1;
     let _e55 = velocity_1;
-    return (((_e48 * 3f) - (_e51 * 0.8f)) - (_e55 * 0.4f));
+    return (((_e48 * 1.5f) - (_e51 * 1.2f)) - (_e55 * 0.5f));
 }
 
 fn main_1() {
