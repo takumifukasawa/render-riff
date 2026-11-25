@@ -22,3 +22,7 @@
 ## 2026-11-25 Parallel implementers in git worktrees need setup
 - Symptom: in a fresh `.claude/worktrees/*` worktree, `harness check` fails `doctor` (harness distribution files are gitignored) and the WASM build is missing.
 - Fix: in the worktree run `npm ci`, `node node_modules/electron/install.js`, symlink `.tools` and `target` to the main repo, and copy `.harness/bin` + `.harness/scripts` (or run `harness install`). Judge `doctor` in the main tree after merging.
+
+## 2026-11-25 Agents/tests must launch Electron in background mode
+- Symptom: every `npm run dev` by agents/self-tests/E2E activates the app and steals the user's focus.
+- Fix: launch with `RENDER_RIFF_BACKGROUND=1` (`npm run dev:bg`); see the flags table in docs/architecture.md.

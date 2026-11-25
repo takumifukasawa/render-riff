@@ -10,6 +10,7 @@
   ],
   "scripts": {
     "dev": "npm run dev -w @render-riff/desktop",
+    "dev:bg": "npm run dev:bg -w @render-riff/desktop",
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "format": "prettier --write .",
