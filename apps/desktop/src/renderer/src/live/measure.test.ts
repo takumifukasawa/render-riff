@@ -48,3 +48,34 @@ describe('accelBodies', () => {
     for (const b of bodies) expect(b).toContain('vec3 acceleration(');
   });
 });
+
+describe('runMeasure', () => {
+  it('reports only samples of its own run and the average fps', async () => {
+    const { runMeasure } = await import('./measure');
+    const { ApplyMetrics } = await import('./apply-metrics');
+    const metrics = new ApplyMetrics(256);
+    metrics.record({ ...sample('first', 1), revision: 99 }); // recorded before the run
+    let frames = 0;
+    let t = 0;
+    let n = 0;
+    const result = await runMeasure(
+      {
+        apply: async () => {
+          metrics.record(sample(n++ === 0 ? 'first' : 'continuous', 2));
+          return { revision: n, status: 'applied' } as never;
+        },
+        frames: () => (frames += 30),
+        beginRun: (id) => metrics.beginRun(id),
+        samples: (id) => metrics.samples(id),
+        now: () => (t += 500),
+        meta: () => ({}),
+        print: () => {},
+      },
+      2,
+    );
+    expect(result.raw).toHaveLength(3);
+    expect(result.raw.some((r) => r.rev === 99)).toBe(false);
+    expect(result.avgFps).toBeGreaterThan(0);
+    expect(result.runId).toMatch(/^measure-/);
+  });
+});

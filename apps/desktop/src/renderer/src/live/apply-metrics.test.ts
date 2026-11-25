@@ -46,3 +46,27 @@ describe('ApplyMetrics', () => {
     expect(n).toBe(1);
   });
 });
+
+describe('ApplyMetrics measure runs', () => {
+  it('never evicts the active run first sample and filters samples by run id', () => {
+    const m = new ApplyMetrics(3);
+    m.record({ ...sample(0), phase: 'first' });
+    m.beginRun('run-A');
+    m.record({ ...sample(1), phase: 'first' });
+    [2, 3, 4, 5].forEach((r) => m.record(sample(r)));
+    const kept = m.samples().map((s) => s.revision);
+    expect(kept).toContain(1);
+    expect(kept).toHaveLength(3);
+    expect(m.samples('run-A').every((s) => s.runId === 'run-A')).toBe(true);
+    expect(m.samples('run-A')[0]!.phase).toBe('first');
+  });
+
+  it('keeps samples of an earlier run out of a later run', () => {
+    const m = new ApplyMetrics(10);
+    m.beginRun('A');
+    m.record({ ...sample(1), phase: 'first' });
+    m.beginRun('B');
+    m.record({ ...sample(2), phase: 'first' });
+    expect(m.samples('B').map((s) => s.revision)).toEqual([2]);
+  });
+});

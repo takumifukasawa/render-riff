@@ -28,6 +28,8 @@ export interface ApplySample {
   firstFrameAt: number | null;
   /** firstFrameAt - pressedAt when applied, else last known timestamp - pressedAt. */
   totalMs: number;
+  /** Measure-run tag set by `ApplyMetrics.beginRun` at record time; absent outside a run. */
+  runId?: string;
 }
 
 export type ApplyOutcomeStatus =
@@ -41,11 +43,21 @@ export class ApplyMetrics {
     private readonly echo: ((line: string, sample: ApplySample) => void) | null = null,
   ) {}
 
+  private runId: string | null = null;
   private readonly listeners = new Set<() => void>();
 
+  /** Tag every sample recorded from now on with `id` (a measure run). The run's 'first' sample is never evicted. */
+  beginRun(id: string): void {
+    this.runId = id;
+  }
+
   record(s: ApplySample): void {
+    if (this.runId !== null) s = { ...s, runId: this.runId };
     this.ring.push(s);
-    if (this.ring.length > this.capacity) this.ring.shift();
+    if (this.ring.length > this.capacity) {
+      const i = this.ring.findIndex((x) => !(x.runId === this.runId && x.phase === 'first'));
+      this.ring.splice(i === -1 ? 0 : i, 1);
+    }
     this.echo?.(formatSample(s), s);
     for (const l of [...this.listeners]) l();
   }
@@ -56,9 +68,9 @@ export class ApplyMetrics {
     return () => this.listeners.delete(listener);
   }
 
-  /** Oldest first. */
-  samples(): ApplySample[] {
-    return [...this.ring];
+  /** Oldest first. With `runId`, only that measure run's samples. */
+  samples(runId?: string): ApplySample[] {
+    return runId === undefined ? [...this.ring] : this.ring.filter((s) => s.runId === runId);
   }
 
   clear(): void {

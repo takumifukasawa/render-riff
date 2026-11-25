@@ -90,7 +90,8 @@ export function App() {
       {
         apply: (text) => ctl.apply(text),
         frames: () => engine.getStats().frames,
-        samples: () => ctl.metrics.samples(),
+        beginRun: (id) => ctl.metrics.beginRun(id),
+        samples: (runId) => ctl.metrics.samples(runId),
         meta: () => ({
           ...window.api?.versions,
           particleCount: engine.getStats().particleCount,

@@ -30,6 +30,9 @@ export interface MeasureMeta {
   chrome?: string;
   particleCount?: number;
   requested: number;
+  /** Average rendered frames per second over the whole run (first apply start to last settle). */
+  avgFps?: number | null;
+  runId?: string;
 }
 
 export interface MeasureResult extends MeasureMeta {
@@ -64,7 +67,11 @@ export function buildMeasureResult(
 export interface MeasureDeps {
   apply: (text: string) => Promise<ApplyOutcome>;
   frames: () => number;
-  samples: () => ApplySample[];
+  /** Tag later samples with `id` (ApplyMetrics.beginRun). */
+  beginRun: (id: string) => void;
+  /** Only the samples tagged with `id`. */
+  samples: (runId: string) => ApplySample[];
+  now?: () => number;
   meta: () => Omit<MeasureMeta, 'requested'>;
   print?: (line: string) => void;
 }
@@ -80,13 +87,25 @@ async function waitFrames(frames: () => number, n: number): Promise<void> {
 export async function runMeasure(deps: MeasureDeps, count: number): Promise<MeasureResult> {
   // Steady state first: the engine must be rendering before the first apply is timed.
   await waitFrames(deps.frames, 60);
+  const runId = `measure-${Date.now().toString(36)}`;
+  deps.beginRun(runId);
+  const now = deps.now ?? (() => performance.now());
+  const t0 = now();
+  const f0 = deps.frames();
   const bodies = accelBodies(count);
   for (let i = 0; i <= count; i++) {
     const out = await deps.apply(bodies[i]!);
     if (out.status !== 'applied') console.warn(`[measure] apply ${i} -> ${out.status}`);
     await waitFrames(deps.frames, 15); // settle so applies do not overlap
   }
-  const result = buildMeasureResult(deps.samples(), { ...deps.meta(), requested: count });
+  const seconds = (now() - t0) / 1000;
+  const avgFps = seconds > 0 ? (deps.frames() - f0) / seconds : null;
+  const result = buildMeasureResult(deps.samples(runId), {
+    ...deps.meta(),
+    requested: count,
+    avgFps,
+    runId,
+  });
   (deps.print ?? ((l) => console.log(l)))(encodeMeasureLine(result));
   return result;
 }
