@@ -1,0 +1,251 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { CaptureTarget } from '../../shared/capture';
+import type { LinkSpec } from './link';
+import { CaptureSession, backoffDelay, type ForwardedFrame } from './session';
+import { FakeEndpoint, until } from './testing/fake-link';
+
+interface Rig {
+  session: CaptureSession;
+  frames: ForwardedFrame[];
+  usb: FakeEndpoint[];
+  wifi: FakeEndpoint[];
+  manual: Map<string, FakeEndpoint>;
+}
+
+const sessions: CaptureSession[] = [];
+afterEach(() => {
+  for (const s of sessions.splice(0)) s.dispose();
+});
+
+function rig(opts: { usb?: number; wifi?: number; livenessTimeoutMs?: number } = {}): Rig {
+  const usb = Array.from({ length: opts.usb ?? 0 }, (_, i) => new FakeEndpoint('usb', `usb:${i}`));
+  const wifi = Array.from(
+    { length: opts.wifi ?? 0 },
+    (_, i) => new FakeEndpoint('wifi', `10.0.0.${i}:47800`),
+  );
+  const manual = new Map<string, FakeEndpoint>();
+  const frames: ForwardedFrame[] = [];
+  const resolve = (t: CaptureTarget): LinkSpec[] => {
+    if (t.kind === 'auto') return [...usb, ...wifi];
+    if (t.kind === 'usb') return usb.filter((u) => u.endpoint === `usb:${t.deviceId}`);
+    const key = `${t.host}:${t.port}`;
+    if (!manual.has(key)) manual.set(key, new FakeEndpoint('wifi', key));
+    return [manual.get(key)!];
+  };
+  const session = new CaptureSession({
+    resolve,
+    onFrame: (f) => frames.push(f),
+    options: {
+      baseDelayMs: 5,
+      maxDelayMs: 40,
+      pingIntervalMs: 20,
+      livenessTimeoutMs: opts.livenessTimeoutMs ?? 10_000,
+    },
+  });
+  sessions.push(session);
+  return { session, frames, usb, wifi, manual };
+}
+
+const ids = (fs: ForwardedFrame[]) => fs.map((f) => f.frameId);
+
+describe('backoffDelay', () => {
+  it('doubles from the base and caps', () => {
+    expect([0, 1, 2, 3, 10].map((n) => backoffDelay(n, 100, 1000))).toEqual([
+      100, 200, 400, 800, 1000,
+    ]);
+  });
+});
+
+describe('CaptureSession', () => {
+  it('connects to a manual tcp target, sends start and ping, forwards frames', async () => {
+    const r = rig();
+    r.session.connect({ kind: 'tcp', host: '127.0.0.1', port: 47800 });
+    const ep = r.manual.get('127.0.0.1:47800')!;
+    await until(() => r.session.status().state === 'connected');
+    const link = ep.last;
+    expect(link.sentKinds().slice(0, 2)).toEqual(['start', 'ping']);
+    link.deliverFrame(1);
+    link.deliverFrame(2);
+    expect(ids(r.frames)).toEqual([1, 2]);
+    const st = r.session.status();
+    expect(st.link).toBe('wifi');
+    expect(st.endpoint).toBe('127.0.0.1:47800');
+    expect(st.stats.framesReceived).toBe(2);
+    expect(st.stats.lastFrameId).toBe(2);
+  });
+
+  it('estimates the clock offset from pongs', async () => {
+    const r = rig();
+    r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+    await until(() => r.session.status().state === 'connected');
+    const link = r.manual.get('h:1')!.last;
+    const ping = link.sent.find((m) => m.kind === 'ping');
+    if (ping?.kind !== 'ping') throw new Error('no ping');
+    const skew = 5_000;
+    link.deliverControl({ kind: 'pong', t0: ping.t0, t1: ping.t0 + skew, t2: ping.t0 + skew });
+    const st = r.session.status();
+    expect(st.stats.clockOffsetMs).not.toBeNull();
+    expect(Math.abs(st.stats.clockOffsetMs! - skew)).toBeLessThan(50);
+    expect(st.stats.rttMs).toBeGreaterThanOrEqual(0);
+    // A frame stamped "now" on the device clock maps to a small latency on the Mac clock.
+    link.deliverFrame(1, Date.now() + skew);
+    expect(Math.abs(r.session.status().stats.latencyMs!)).toBeLessThan(50);
+    expect(r.frames[0]!.clockOffsetMs).toBeCloseTo(st.stats.clockOffsetMs!, 6);
+  });
+
+  it('keeps sending pings periodically', async () => {
+    const r = rig();
+    r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+    await until(() => r.session.status().state === 'connected');
+    const link = r.manual.get('h:1')!.last;
+    await until(() => link.sentKinds().filter((k) => k === 'ping').length >= 3, 1000, 'pings');
+  });
+
+  it('reconnects after the link drops and never forwards a duplicate id', async () => {
+    const r = rig();
+    r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+    const ep = r.manual.get('h:1')!;
+    await until(() => r.session.status().state === 'connected');
+    for (let i = 1; i <= 5; i++) ep.last.deliverFrame(i);
+    ep.last.remoteClose(new Error('reset'));
+    expect(r.session.status().state).toBe('reconnecting');
+    await until(() => ep.links.length === 2 && r.session.status().state === 'connected');
+    // The device resends its last frames on the new connection, then continues.
+    for (let i = 3; i <= 8; i++) ep.last.deliverFrame(i);
+    expect(ids(r.frames)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    const st = r.session.status();
+    expect(st.stats.reconnects).toBe(1);
+    expect(st.stats.duplicatesDropped).toBe(3);
+    expect(ep.last.sentKinds()[0]).toBe('start');
+  });
+
+  it('retries with backoff while nothing answers, then connects', async () => {
+    const r = rig();
+    let refuse = true;
+    const ep = new FakeEndpoint('wifi', 'h:1');
+    ep.fail = () => (refuse ? new Error('ECONNREFUSED') : null);
+    r.manual.set('h:1', ep);
+    r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+    await until(() => ep.links.length >= 4, 2000, 'retries');
+    expect(['connecting', 'reconnecting']).toContain(r.session.status().state);
+    expect(r.session.status().lastError).toMatch(/ECONNREFUSED/);
+    refuse = false;
+    await until(() => r.session.status().state === 'connected');
+  });
+
+  it('auto prefers a USB device whose port answers, else Wi-Fi', async () => {
+    const r = rig({ usb: 1, wifi: 1 });
+    r.usb[0]!.fail = () => new Error('usbmux: Connect failed (Result 3)');
+    r.session.connect({ kind: 'auto' });
+    await until(() => r.session.status().state === 'connected');
+    expect(r.session.status().link).toBe('wifi');
+    expect(r.usb[0]!.links.length).toBe(1);
+
+    const r2 = rig({ usb: 1, wifi: 1 });
+    r2.session.connect({ kind: 'auto' });
+    await until(() => r2.session.status().state === 'connected');
+    expect(r2.session.status().link).toBe('usb');
+    expect(r2.wifi[0]!.links.length).toBe(0);
+  });
+
+  it('switches Wi-Fi -> USB when a USB device becomes available, without duplicates', async () => {
+    const r = rig({ usb: 1, wifi: 1 });
+    let usbUp = false;
+    r.usb[0]!.fail = () => (usbUp ? null : new Error('no device'));
+    r.session.connect({ kind: 'auto' });
+    await until(() => r.session.status().state === 'connected');
+    const wifiLink = r.wifi[0]!.last;
+    for (let i = 1; i <= 10; i++) wifiLink.deliverFrame(i);
+
+    usbUp = true;
+    r.session.devicesChanged();
+    await until(() => r.session.status().link === 'usb', 2000, 'usb upgrade');
+    const usbLink = r.usb[0]!.last;
+    expect(wifiLink.closed).toBe(true);
+    expect(wifiLink.sentKinds()).toContain('stop');
+    // Overlap during the handover: the USB link starts a few frames back.
+    for (let i = 8; i <= 15; i++) usbLink.deliverFrame(i);
+    wifiLink.deliverFrame(11); // late frame from the closed link is ignored
+    expect(ids(r.frames)).toEqual(Array.from({ length: 15 }, (_, i) => i + 1));
+    expect(r.session.status().state).toBe('connected');
+  });
+
+  it('a stalled link (no bytes within the liveness timeout) is dropped and redialled', async () => {
+    const r = rig({ livenessTimeoutMs: 60 });
+    r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+    const ep = r.manual.get('h:1')!;
+    await until(() => r.session.status().state === 'connected');
+    await until(() => ep.links.length >= 2, 2000, 'redial');
+    expect(ep.links[0]!.closeError?.message).toMatch(/timeout/);
+  });
+
+  it('accepts a far lower id as a restarted device session', async () => {
+    const r = rig();
+    r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+    await until(() => r.session.status().state === 'connected');
+    const link = r.manual.get('h:1')!.last;
+    link.deliverFrame(500);
+    link.deliverFrame(499); // duplicate-ish: dropped
+    link.deliverFrame(1); // app restarted on the phone
+    link.deliverFrame(2);
+    expect(ids(r.frames)).toEqual([500, 1, 2]);
+  });
+
+  it('disconnect sends stop, closes the link and stays idle', async () => {
+    const r = rig();
+    r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+    const ep = r.manual.get('h:1')!;
+    await until(() => r.session.status().state === 'connected');
+    r.session.disconnect();
+    expect(ep.last.sentKinds()).toContain('stop');
+    expect(ep.last.closed).toBe(true);
+    await new Promise((res) => setTimeout(res, 50));
+    expect(ep.links.length).toBe(1);
+    expect(r.session.status().state).toBe('idle');
+    expect(r.session.status().target).toBeNull();
+  });
+
+  it('a new connect() replaces the previous target', async () => {
+    const r = rig();
+    r.session.connect({ kind: 'tcp', host: 'a', port: 1 });
+    await until(() => r.session.status().state === 'connected');
+    r.session.connect({ kind: 'tcp', host: 'b', port: 2 });
+    await until(() => r.session.status().endpoint === 'b:2');
+    expect(r.manual.get('a:1')!.last.closed).toBe(true);
+  });
+
+  it('passes device status and error messages to the control callback and status', async () => {
+    const controls: string[] = [];
+    const r = rig();
+    r.session.onControl = (m) => controls.push(m.kind);
+    r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+    await until(() => r.session.status().state === 'connected');
+    const link = r.manual.get('h:1')!.last;
+    link.deliverControl({
+      kind: 'status',
+      status: {
+        state: 'streaming',
+        fps: 30,
+        framesSent: 9,
+        framesDropped: 0,
+        personMaskSupported: true,
+      },
+    });
+    link.deliverControl({ kind: 'error', code: 'thermal', message: 'too hot' });
+    link.deliverRaw({ kind: 200, payload: new Uint8Array(3) }); // unknown kinds are skipped
+    expect(controls).toEqual(['status', 'error']);
+    const st = r.session.status();
+    expect(st.device).toEqual({ state: 'streaming', fps: 30, framesSent: 9, framesDropped: 0 });
+    expect(st.lastError).toBe('device: thermal: too hot');
+  });
+
+  it('a malformed frame closes the link (stream unusable) and redials', async () => {
+    const r = rig();
+    r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+    const ep = r.manual.get('h:1')!;
+    await until(() => r.session.status().state === 'connected');
+    ep.last.deliverRaw({ kind: 1, payload: new Uint8Array(4) });
+    expect(ep.links[0]!.closed).toBe(true);
+    await until(() => ep.links.length === 2 && r.session.status().state === 'connected');
+  });
+});

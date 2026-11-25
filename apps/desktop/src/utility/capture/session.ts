@@ -1,0 +1,377 @@
+/**
+ * CaptureSession: owns the connection to one capture target.
+ *
+ * - Link selection: `resolve(target)` returns link specs in preference order (USB before Wi-Fi
+ *   for `auto`); the first one whose connect() succeeds wins.
+ * - Reconnect: when the link drops (or stalls past the liveness timeout) the session redials
+ *   with exponential backoff until `disconnect()` or a new `connect()`.
+ * - Wired preferred: while on Wi-Fi under `auto`, `devicesChanged()` tries USB and switches.
+ * - Duplicates: a frame whose id is not newer than the last forwarded one is dropped (overlap
+ *   during a link switch, a device resending after reconnect). An id more than
+ *   `RESTART_GAP` below the last one means the phone app restarted its session: accepted.
+ * - Clock: ping on connect and every `pingIntervalMs`; `estimateClockOffset` over the last pongs.
+ */
+import {
+  decodeMessage,
+  encodeControlMessage,
+  estimateClockOffset,
+  type ClockEstimate,
+  type ClockSample,
+  type ErrorMessage,
+  type RawMessage,
+  type StatusMessage,
+} from '@render-riff/frame-format';
+import {
+  emptyCaptureStats,
+  type CaptureState,
+  type CaptureStatus,
+  type CaptureTarget,
+} from '../../shared/capture';
+import type { CaptureLink, LinkSpec } from './link';
+
+/** Frame ids this far below the last one are a new device session, not duplicates. */
+export const RESTART_GAP = 30;
+const MAX_CLOCK_SAMPLES = 16;
+
+export interface ForwardedFrame {
+  frameId: number;
+  /** The frame message payload (frame-format §2). May be a view into a socket chunk. */
+  payload: Uint8Array;
+  /** Mac clock, ms. */
+  receivedAt: number;
+  clockOffsetMs: number | null;
+}
+
+export interface SessionOptions {
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+  connectTimeoutMs?: number;
+  pingIntervalMs?: number;
+  /** No bytes for this long (pongs included) -> the link is considered dead. */
+  livenessTimeoutMs?: number;
+}
+
+export interface SessionDeps {
+  resolve(target: CaptureTarget): LinkSpec[];
+  onFrame(f: ForwardedFrame): void;
+  now?: () => number;
+  options?: SessionOptions;
+}
+
+export function backoffDelay(attempt: number, baseMs: number, maxMs: number): number {
+  return Math.min(baseMs * 2 ** attempt, maxMs);
+}
+
+function errMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${what} timed out`)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(t);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      },
+    );
+  });
+}
+
+export class CaptureSession {
+  /** Device status / error messages, in arrival order (never dropped). */
+  onControl: ((m: StatusMessage | ErrorMessage) => void) | null = null;
+  /** State, link or target changed. */
+  onStateChange: (() => void) | null = null;
+
+  private readonly now: () => number;
+  private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
+  private readonly connectTimeoutMs: number;
+  private readonly pingIntervalMs: number;
+  private readonly livenessTimeoutMs: number;
+
+  private target: CaptureTarget | null = null;
+  /** Bumped by connect()/disconnect(); async work from an older generation is discarded. */
+  private gen = 0;
+  private dialingGen = -1;
+  private upgrading = false;
+  private link: CaptureLink | null = null;
+  private state: CaptureState = 'idle';
+  private attempt = 0;
+  private everConnected = false;
+  private lastError: string | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private pingTimer: ReturnType<typeof setInterval> | undefined;
+  private liveTimer: ReturnType<typeof setInterval> | undefined;
+  private lastRx = 0;
+  private samples: ClockSample[] = [];
+  private clock: ClockEstimate | null = null;
+  private lastFrameId: number | null = null;
+  private frameTimes: number[] = [];
+  private device: CaptureStatus['device'] = null;
+  private readonly stats = emptyCaptureStats();
+
+  constructor(private readonly deps: SessionDeps) {
+    const o = deps.options ?? {};
+    this.now = deps.now ?? (() => performance.timeOrigin + performance.now());
+    this.baseDelayMs = o.baseDelayMs ?? 250;
+    this.maxDelayMs = o.maxDelayMs ?? 3000;
+    this.connectTimeoutMs = o.connectTimeoutMs ?? 3000;
+    this.pingIntervalMs = o.pingIntervalMs ?? 1000;
+    this.livenessTimeoutMs = o.livenessTimeoutMs ?? 3000;
+  }
+
+  connect(target: CaptureTarget): void {
+    this.teardown();
+    this.target = target;
+    this.gen++;
+    this.attempt = 0;
+    this.lastError = null;
+    this.setState('connecting', true);
+    void this.dial(this.gen);
+  }
+
+  disconnect(): void {
+    this.teardown();
+    this.target = null;
+    this.gen++;
+    this.setState('idle', true);
+  }
+
+  /** Discovery saw a device appear/disappear: upgrade to USB, or redial now if waiting. */
+  devicesChanged(): void {
+    if (!this.target) return;
+    if (this.link) {
+      if (this.target.kind === 'auto' && this.link.kind === 'wifi') void this.upgrade(this.gen);
+      return;
+    }
+    if (this.dialingGen !== this.gen) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
+      void this.dial(this.gen);
+    }
+  }
+
+  dispose(): void {
+    this.onControl = null;
+    this.onStateChange = null;
+    this.disconnect();
+  }
+
+  status(): CaptureStatus {
+    const t = this.now();
+    while (this.frameTimes.length > 0 && t - this.frameTimes[0]! > 1000) this.frameTimes.shift();
+    return {
+      state: this.state,
+      target: this.target,
+      link: this.link?.kind ?? null,
+      endpoint: this.link?.endpoint ?? null,
+      lastError: this.lastError,
+      device: this.device,
+      stats: {
+        ...this.stats,
+        lastFrameId: this.lastFrameId,
+        fps: this.frameTimes.length,
+        clockOffsetMs: this.clock?.offset ?? null,
+        rttMs: this.clock?.rtt ?? null,
+      },
+    };
+  }
+
+  // --- internals ---
+
+  private setState(s: CaptureState, force = false): void {
+    if (s === this.state && !force) return;
+    this.state = s;
+    this.onStateChange?.();
+  }
+
+  private async dial(gen: number): Promise<void> {
+    if (this.dialingGen === gen || !this.target) return;
+    this.dialingGen = gen;
+    try {
+      const specs = this.deps.resolve(this.target);
+      if (specs.length === 0) this.lastError = 'no capture device found';
+      for (const spec of specs) {
+        const link = spec.create();
+        try {
+          await withTimeout(link.connect(), this.connectTimeoutMs, `connect ${spec.endpoint}`);
+        } catch (e) {
+          link.close();
+          if (gen !== this.gen) return;
+          this.lastError = `${spec.endpoint}: ${errMessage(e)}`;
+          continue;
+        }
+        if (gen !== this.gen) {
+          link.close();
+          return;
+        }
+        this.adopt(link);
+        return;
+      }
+      if (gen !== this.gen) return;
+      this.setState(this.everConnected ? 'reconnecting' : 'connecting', true);
+      this.scheduleRetry(gen);
+    } finally {
+      if (this.dialingGen === gen) this.dialingGen = -1;
+    }
+  }
+
+  private async upgrade(gen: number): Promise<void> {
+    if (this.upgrading || !this.target) return;
+    this.upgrading = true;
+    try {
+      for (const spec of this.deps.resolve(this.target).filter((s) => s.kind === 'usb')) {
+        const link = spec.create();
+        try {
+          await withTimeout(link.connect(), this.connectTimeoutMs, `connect ${spec.endpoint}`);
+        } catch {
+          link.close();
+          continue;
+        }
+        if (gen !== this.gen || this.link?.kind === 'usb') {
+          link.close();
+          return;
+        }
+        this.adopt(link);
+        return;
+      }
+    } finally {
+      this.upgrading = false;
+    }
+  }
+
+  private scheduleRetry(gen: number): void {
+    clearTimeout(this.retryTimer);
+    const delay = backoffDelay(this.attempt++, this.baseDelayMs, this.maxDelayMs);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      if (gen === this.gen) void this.dial(gen);
+    }, delay);
+  }
+
+  private adopt(link: CaptureLink): void {
+    const prev = this.link;
+    this.link = link;
+    if (prev) this.closeLink(prev);
+    if (this.everConnected) this.stats.reconnects++;
+    this.everConnected = true;
+    this.attempt = 0;
+    this.samples = [];
+    this.lastRx = this.now();
+    link.onMessage((m) => this.handle(link, m));
+    link.onClose((err) => this.linkClosed(link, err));
+    link.send(encodeControlMessage({ kind: 'start' }));
+    this.ping();
+    this.startTimers();
+    this.setState('connected', true);
+  }
+
+  private closeLink(link: CaptureLink): void {
+    link.send(encodeControlMessage({ kind: 'stop' }));
+    link.close();
+  }
+
+  private startTimers(): void {
+    this.stopTimers();
+    this.pingTimer = setInterval(() => this.ping(), this.pingIntervalMs);
+    this.liveTimer = setInterval(
+      () => {
+        const link = this.link;
+        if (link && this.now() - this.lastRx > this.livenessTimeoutMs) {
+          link.close(new Error(`link timeout: no data for ${this.livenessTimeoutMs} ms`));
+        }
+      },
+      Math.max(10, Math.min(500, this.livenessTimeoutMs / 3)),
+    );
+  }
+
+  private stopTimers(): void {
+    clearInterval(this.pingTimer);
+    clearInterval(this.liveTimer);
+    this.pingTimer = undefined;
+    this.liveTimer = undefined;
+  }
+
+  private teardown(): void {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    this.stopTimers();
+    const link = this.link;
+    this.link = null;
+    if (link) this.closeLink(link);
+  }
+
+  private linkClosed(link: CaptureLink, err?: Error): void {
+    if (link !== this.link) return;
+    this.link = null;
+    this.stopTimers();
+    this.lastError = err ? `${link.endpoint}: ${err.message}` : `${link.endpoint}: link closed`;
+    if (!this.target) return;
+    this.setState('reconnecting', true);
+    this.scheduleRetry(this.gen);
+  }
+
+  private ping(): void {
+    this.link?.send(encodeControlMessage({ kind: 'ping', t0: this.now() }));
+  }
+
+  private handle(link: CaptureLink, raw: RawMessage): void {
+    if (link !== this.link) return;
+    const t = this.now();
+    this.lastRx = t;
+    let msg;
+    try {
+      msg = decodeMessage(raw);
+    } catch (e) {
+      link.close(new Error(`bad message: ${errMessage(e)}`));
+      return;
+    }
+    switch (msg.kind) {
+      case 'frame':
+        this.onFrameMessage(msg.frame.meta.frameId, msg.frame.meta.timestamps.sentAt, raw, t);
+        return;
+      case 'pong':
+        this.samples.push({ t0: msg.t0, t1: msg.t1, t2: msg.t2, t3: t });
+        if (this.samples.length > MAX_CLOCK_SAMPLES) this.samples.shift();
+        this.clock = estimateClockOffset(this.samples) ?? this.clock;
+        return;
+      case 'status':
+        this.device = {
+          state: msg.status.state,
+          fps: msg.status.fps,
+          framesSent: msg.status.framesSent,
+          framesDropped: msg.status.framesDropped,
+        };
+        this.onControl?.(msg);
+        return;
+      case 'error':
+        this.lastError = `device: ${msg.code}: ${msg.message}`;
+        this.onControl?.(msg);
+        return;
+      default:
+        // ping/start/stop/config are Mac -> device; unknown kinds are skipped (forward compat).
+        return;
+    }
+  }
+
+  private onFrameMessage(id: number, sentAt: number, raw: RawMessage, t: number): void {
+    const last = this.lastFrameId;
+    if (last !== null && id <= last && last - id <= RESTART_GAP) {
+      this.stats.duplicatesDropped++;
+      return;
+    }
+    this.lastFrameId = id;
+    this.stats.framesReceived++;
+    this.frameTimes.push(t);
+    if (this.frameTimes.length > 240) this.frameTimes.shift();
+    const offset = this.clock?.offset ?? null;
+    this.stats.latencyMs = offset === null ? null : t - (sentAt - offset);
+    this.deps.onFrame({ frameId: id, payload: raw.payload, receivedAt: t, clockOffsetMs: offset });
+  }
+}
