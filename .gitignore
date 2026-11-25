@@ -41,3 +41,6 @@ dist/
 target/
 tsconfig.*.tsbuildinfo
 .vitest/
+
+# Repo-local build tools (scripts/build-wasm.sh)
+.tools/

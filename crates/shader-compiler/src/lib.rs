@@ -10,6 +10,8 @@
 //! (`wgsl_range`). Conversion to UTF-16 code units (WebGPU
 //! `GPUCompilationMessage.offset`) is the caller's job.
 
+pub mod template;
+
 use std::ops::Range;
 
 /// Granularity of the IR evidence behind a [`MapEntry`] (narrowest first).
@@ -51,6 +53,8 @@ pub enum Stage {
     Validate,
     /// WGSL generation.
     Write,
+    /// Host template assembly (invalid options); never has a GLSL range.
+    Template,
 }
 
 /// A compile error, with the GLSL range when naga provides one.
