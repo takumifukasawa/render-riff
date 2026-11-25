@@ -115,3 +115,7 @@ iPhoneを動かしても、Mac側でRGB・深度・姿勢が同じフレーム�
 - 同梱フォントの選定。
 - Naga 改修を上流に送るか。
 - CSS ライブ編集を入れるか。
+
+### 実装上の確定（T03, 2026-11-25）
+- uniform の audio / midi は WGSL の uniform 配列ストライド制約のため `vec4 audioPacked[2]` / `vec4 midiPacked[4]` で持ち、テンプレートの `main` で `float audio[8]` / `float midi[16]` に展開する。ユーザー関数からは `audio[i]` / `midi[i]` で読める（Params 112 bytes）。
+- 粒子数はテンプレートの定数（1..=4,194,240）。変更は再コンパイルで反映する（粒子バッファの再確保を伴う）。

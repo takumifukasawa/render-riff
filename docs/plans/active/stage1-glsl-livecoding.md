@@ -15,12 +15,12 @@ See `docs/spec/lidar-livecoding.md` § 段階1の受け入れ条件 (items 1-8).
 | # | Task | Status | Model |
 |---|---|---|---|
 | T01 | Monorepo scaffold + checks | done | sonnet |
-| T02 | Spike: Naga WGSL writer source map | todo | opus |
-| T03 | WASM compiler API + template assembly | todo | opus |
-| T04 | utilityProcess compiler host + revisions | todo | sonnet |
-| T05 | WebGPU Engine (particles, swap, keep last good) | todo | opus |
+| T02 | Spike: Naga WGSL writer source map | done | opus |
+| T03 | WASM compiler API + template assembly | done | opus |
+| T04 | utilityProcess compiler host + revisions | in progress | sonnet |
+| T05 | WebGPU Engine (particles, swap, keep last good) | in progress | opus |
 | T06 | WebGPU diagnostics back-mapping | todo | opus |
-| T07 | CodeMirror editor + files | todo | sonnet |
+| T07 | CodeMirror editor + files | in progress | sonnet |
 | T08 | Look: overlay/split, --vj-* presets | todo | sonnet |
 | T09 | Measurement | todo | sonnet |
 | T10 | E2E (Playwright Electron) | todo | sonnet |
@@ -30,10 +30,13 @@ If T02 cannot produce a usable map, stop before T03 and revisit decision 0002.
 
 ## Decision log
 - 2026-11-25: decomposition and models agreed with the user.
+- 2026-11-25: user asked to parallelize. Deps relaxed: T04/T05/T07 depend only on T03 (run in parallel, git worktrees, merged by orchestrator); T06 depends on T04+T05+T07 and owns end-to-end integration; T08 depends on T07 (parallel with T06); T09 after T06.
 
 ## Progress log
 - 2026-11-25: plan created; starting T01.
 - 2026-11-25: T01 done (914fdb2, 3d5d253). One retry: sandboxed preload emitted as ESM. Next: T02.
+- 2026-11-25: T02 done, verdict GO (naga =30.0.2, vendored back/wgsl + span-map patch, 4fee864). Next: T03.
+- 2026-11-25: T03 done (e5332d2). T04/T05/T07 started in parallel worktrees.
 
 ## Open questions
 - (none)
