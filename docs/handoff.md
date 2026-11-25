@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-段階1（GLSL ライブ編集と診断）が完了。ブランチ `stage1`（未 push、`main` へ未マージ）。最終レビューの指摘は F1〜F3 で修正済み。次は段階2（iPhone 側）の詰め直し。
+段階1 完了（main にマージ済み、未 push）。段階2（iPhone の撮影・送信）を `stage2` ブランチで task-orchestrate 進行中。計画: [plans/active/stage2-iphone-capture.md](plans/active/stage2-iphone-capture.md)。
 
 ## 状態
 
@@ -14,13 +14,13 @@
 |---|---|---|
 | 段階1 | 検証済み（未 push） | `bash .harness/bin/harness check --full`（e2e・packaged smoke 含む）、[plans/completed/stage1-glsl-livecoding.md](plans/completed/stage1-glsl-livecoding.md) |
 | 適用レイテンシ | 記録済み | [references/apply-latency.md](references/apply-latency.md) |
-| 段階2・3 | 未着手（spec 草案） | docs/spec/lidar-livecoding.md, decisions/0004 |
+| 段階2 | 進行中 | docs/plans/active/stage2-iphone-capture.md, .harness/state/ |
+| 段階3 | 未着手（spec 草案） | docs/spec/lidar-livecoding.md |
 
 ## NEXT（依存順）
 
-1. `stage1` を `main` へマージするか PR にするかを決める（人間）。
-2. 段階2を grilling で詰め直す（段階2の前提は spec「段階2の前提（確定分）」と decisions/0004）。最初のマイルストーンは「共通フレーム形式で送る → Mac で録画 → ループ再生」。
-3. 負債の返済候補: device lost からの復帰、compiler host の再起動導線、e2e 用の隔離 sketch dir（docs/tech-debt.md）。
+1. 段階2 の計画を S01 から進める（S02/S05/S08 は iPhone 実機と人の操作が必要）。
+2. 負債の返済候補: device lost からの復帰、compiler host の再起動導線、e2e 用の隔離 sketch dir（docs/tech-debt.md）。
 
 ## 未確定事項（人間の判断待ち）
 
