@@ -9,7 +9,13 @@ import type { CapturedFrame, CaptureSource } from '../capture-source';
 import { confidenceToRgba, maskToRgba } from './confidence';
 import { clampRange, DEFAULT_FAR_M, DEFAULT_NEAR_M } from './colormap';
 import { DepthGpu } from './depth-gpu';
-import { decodeJpeg, DEFAULT_DECODER, type DecoderKind } from './jpeg';
+import {
+  benchDecoders,
+  decodeJpeg,
+  syntheticJpeg,
+  DEFAULT_DECODER,
+  type DecoderKind,
+} from './jpeg';
 import { Ema, RateMeter, computeLatencyMs } from './latency';
 import { LatestScheduler } from './latest-scheduler';
 import { cameraAxes, projectAxis, translationOf } from './pose';
@@ -57,7 +63,11 @@ function section(f: CapturedFrame, name: string): DecodedSection | undefined {
   return f.sections.find((s) => s.name === name);
 }
 
+/** Dev: VITE_CAPTURE_DECODER_BENCH=1 logs both JPEG decoders' mean ms once. */
+const BENCH = import.meta.env['VITE_CAPTURE_DECODER_BENCH'] === '1';
+
 export class CaptureDebugView {
+  private benched = false;
   private near = DEFAULT_NEAR_M;
   private far = DEFAULT_FAR_M;
   private maskAlpha = 0.5;
@@ -194,6 +204,20 @@ export class CaptureDebugView {
 
     const rgb = section(f, 'rgb');
     if (rgb) {
+      if (BENCH && !this.benched) {
+        this.benched = true;
+        void benchDecoders(rgb.data.slice()).then((r) =>
+          console.info(
+            `[capture-view] decode ms/frame bitmap=${r.bitmap.toFixed(2)} imagedecoder=${r.imagedecoder.toFixed(2)} (${rgb.width}x${rgb.height}, ${rgb.length} B)`,
+          ),
+        );
+        void syntheticJpeg().then(async (j) => {
+          const r = await benchDecoders(j, 15);
+          console.info(
+            `[capture-view] decode ms/frame 1920x1440 (${j.length} B) bitmap=${r.bitmap.toFixed(2)} imagedecoder=${r.imagedecoder.toFixed(2)}`,
+          );
+        });
+      }
       const t0 = this.now();
       const img = await decodeJpeg(rgb.data, this.o.decoder ?? DEFAULT_DECODER);
       this.decodeEma.add(this.now() - t0);

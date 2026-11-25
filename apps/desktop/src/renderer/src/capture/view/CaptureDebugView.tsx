@@ -3,7 +3,7 @@ import type { CaptureCandidate, CaptureStatus } from '../../../../shared/capture
 import { getEngine } from '../../engine';
 import { parseCaptureTarget } from '../target';
 import { legendStops, DEFAULT_FAR_M, DEFAULT_NEAR_M } from './colormap';
-import { CaptureDebugView as Controller, type ViewStats } from './debug-view';
+import { CaptureDebugView as Controller, type Panels, type ViewStats } from './debug-view';
 import { AUTOSHOW } from './shortcut';
 import { getLiveSource } from './source';
 
@@ -128,14 +128,12 @@ export function CaptureDebugPanel({ open }: { open: boolean }) {
 }
 
 function PanelBody() {
-  const refs = {
-    rgb: useRef<HTMLCanvasElement>(null),
-    overlay: useRef<HTMLCanvasElement>(null),
-    depth: useRef<HTMLCanvasElement>(null),
-    confidence: useRef<HTMLCanvasElement>(null),
-    mask: useRef<HTMLCanvasElement>(null),
-    pose: useRef<HTMLCanvasElement>(null),
-  };
+  const rgb = useRef<HTMLCanvasElement>(null);
+  const overlay = useRef<HTMLCanvasElement>(null);
+  const depth = useRef<HTMLCanvasElement>(null);
+  const confidence = useRef<HTMLCanvasElement>(null);
+  const mask = useRef<HTMLCanvasElement>(null);
+  const pose = useRef<HTMLCanvasElement>(null);
   const ctl = useRef<Controller | null>(null);
   const [stats, setStats] = useState<ViewStats | null>(null);
   const [status, setStatus] = useState<CaptureStatus | null>(null);
@@ -144,11 +142,19 @@ function PanelBody() {
 
   useEffect(() => {
     const source = getLiveSource();
-    const p = Object.fromEntries(Object.entries(refs).map(([k, r]) => [k, r.current]));
+    const p = {
+      rgb: rgb.current,
+      overlay: overlay.current,
+      depth: depth.current,
+      confidence: confidence.current,
+      mask: mask.current,
+      pose: pose.current,
+    };
     if (!source || Object.values(p).some((c) => !c)) return;
+    const panels = p as Panels;
     const c = new Controller({
       source,
-      panels: p as unknown as ConstructorParameters<typeof Controller>[0]['panels'],
+      panels,
       getDevice: () => getEngine().getDevice(),
       onStats: setStats,
     });
@@ -158,7 +164,6 @@ function PanelBody() {
       c.dispose();
       ctl.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => window.api?.capture.onStatus(setStatus), []);
@@ -182,26 +187,26 @@ function PanelBody() {
       <ConnectionBar status={status} />
       <div className="grid grid-cols-3 gap-2">
         <Panel title="RGB" note={stats?.rgbSize ? `${stats.rgbSize[0]}x${stats.rgbSize[1]}` : ''}>
-          <canvas ref={refs.rgb} className={canvasCls} />
+          <canvas ref={rgb} className={canvasCls} />
         </Panel>
         <Panel
           title="Depth"
           note={stats?.depthSize ? `${stats.depthSize[0]}x${stats.depthSize[1]}` : ''}
         >
-          <canvas ref={refs.depth} width={256} height={192} className={canvasCls} />
+          <canvas ref={depth} width={256} height={192} className={canvasCls} />
           <Legend near={range[0]} far={range[1]} />
         </Panel>
         <Panel title="Confidence (red 0 / amber 1 / green 2)">
-          <canvas ref={refs.confidence} className={canvasCls} />
+          <canvas ref={confidence} className={canvasCls} />
         </Panel>
         <Panel title="RGB + person mask">
-          <canvas ref={refs.overlay} className={canvasCls} />
+          <canvas ref={overlay} className={canvasCls} />
         </Panel>
         <Panel title="Person mask">
-          <canvas ref={refs.mask} className={canvasCls} />
+          <canvas ref={mask} className={canvasCls} />
         </Panel>
         <Panel title="Pose (camera axes)">
-          <canvas ref={refs.pose} width={160} height={120} className={canvasCls} />
+          <canvas ref={pose} width={160} height={120} className={canvasCls} />
         </Panel>
       </div>
       <div className="flex flex-wrap items-center gap-3">
