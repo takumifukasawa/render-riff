@@ -20,8 +20,8 @@ See `docs/spec/lidar-livecoding.md` § 段階1の受け入れ条件 (items 1-8).
 | T04 | utilityProcess compiler host + revisions | done | sonnet |
 | T05 | WebGPU Engine (particles, swap, keep last good) | in progress | opus |
 | T06 | WebGPU diagnostics back-mapping | todo | opus |
-| T07 | CodeMirror editor + files | in progress | sonnet |
-| T08 | Look: overlay/split, --vj-* presets | todo | sonnet |
+| T07 | CodeMirror editor + files | done | sonnet |
+| T08 | Look: overlay/split, --vj-* presets | in progress | sonnet |
 | T09 | Measurement | todo | sonnet |
 | T10 | E2E (Playwright Electron) | todo | sonnet |
 | T11 | Packaged build check | todo | sonnet |
