@@ -1,0 +1,194 @@
+// Stage-1 acceptance items 1-6 (docs/spec/lidar-livecoding.md), against the built app with
+// real WebGPU. Scenarios mirror src/renderer/src/live/dev-selftest.ts.
+import {
+  BASE_GLSL,
+  FAST_GLSL,
+  FLOATS,
+  SMOOTHSTEP_GLSL,
+  TYPE_ERROR_GLSL,
+  UNDEFINED_VAR_GLSL,
+  expect,
+  test,
+  type Hook,
+} from './fixtures';
+
+function maxPosDelta(a: number[], b: number[]): number {
+  let m = 0;
+  for (let i = 0; i + 2 < a.length; i += FLOATS) {
+    for (let k = 0; k < 3; k++) m = Math.max(m, Math.abs(a[i + k]! - b[i + k]!));
+  }
+  return m;
+}
+
+/** Mean |dpos| per frame over `frames` frames, from the first 8 particles. */
+async function speed(hook: Hook, frames: number): Promise<number> {
+  const f0 = (await hook.stats()).frames;
+  const a = await hook.particles(8);
+  await hook.waitFrames(frames);
+  const b = await hook.particles(8);
+  const f1 = (await hook.stats()).frames;
+  let sum = 0;
+  for (let i = 0; i < a.length; i += FLOATS) {
+    for (let k = 0; k < 3; k++) sum += Math.abs(a[i + k]! - b[i + k]!);
+  }
+  return sum / (a.length / FLOATS) / 3 / Math.max(1, f1 - f0);
+}
+
+test.describe.configure({ mode: 'serial' });
+
+// Every test starts from a known-good applied pipeline.
+test.beforeEach(async ({ hook }) => {
+  const r = await hook.apply(BASE_GLSL);
+  expect(r.status).toBe('applied');
+  await hook.waitFrames(5);
+});
+
+test('1. edit acceleration while running keeps particle state and changes the motion (Meta+Enter)', async ({
+  hook,
+}) => {
+  const { page } = hook;
+  await hook.waitFrames(20);
+  const slow = await speed(hook, 30);
+  const revBefore = (await hook.stats()).computeRevision;
+
+  // Real keyboard input: replace the editor text, then Meta+Enter.
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('Meta+a');
+  await page.keyboard.insertText(FAST_GLSL);
+  const before = await hook.particles(8);
+  await page.keyboard.press('Meta+Enter');
+  await expect
+    .poll(async () => (await hook.stats()).computeRevision, { timeout: 20_000 })
+    .not.toBe(revBefore);
+  const after = await hook.particles(8);
+
+  // State kept: positions are continuous across the apply (a re-seed jumps by ~the sphere radius).
+  const jump = maxPosDelta(before, after);
+  expect(jump).toBeLessThan(0.25);
+  expect(await hook.diagnostics()).toEqual([]);
+
+  // Motion changed: the stronger swirl without drag moves particles faster.
+  await hook.waitFrames(20);
+  const fast = await speed(hook, 30);
+  expect(fast).toBeGreaterThan(slow * 1.3);
+});
+
+test.describe('2. Naga errors underline the right fragment range', () => {
+  test('undefined variable', async ({ hook }) => {
+    const r = await hook.apply(UNDEFINED_VAR_GLSL);
+    expect(r.status).toBe('compile-failed');
+    const d = r.diagnostics!;
+    expect(d.length).toBeGreaterThan(0);
+    expect(d[0]!.range).not.toBeNull();
+    const from = d[0]!.range!.from;
+    expect(UNDEFINED_VAR_GLSL.slice(from, d[0]!.range!.to)).toBe('vel');
+    await expect.poll(() => hook.underlines()).toContain('vel');
+  });
+
+  test('type error', async ({ hook }) => {
+    const r = await hook.apply(TYPE_ERROR_GLSL);
+    expect(r.status).toBe('compile-failed');
+    const d = r.diagnostics!;
+    expect(d.length).toBeGreaterThan(0);
+    const range = d[0]!.range;
+    expect(range).not.toBeNull();
+    // The underlined span lies inside the offending statement, not elsewhere.
+    const stmtFrom = TYPE_ERROR_GLSL.indexOf('float f = swirl;');
+    expect(range!.from).toBeGreaterThanOrEqual(stmtFrom);
+    expect(range!.to).toBeLessThanOrEqual(stmtFrom + 'float f = swirl;'.length);
+    await expect.poll(async () => (await hook.underlines()).length).toBeGreaterThan(0);
+  });
+});
+
+test.describe('3. WebGPU-sourced positioned diagnostics map to the GLSL range', () => {
+  test('3a. NATURAL WebGPU-only error (smoothstep equal edges; naga accepts, Tint rejects)', async ({
+    hook,
+  }) => {
+    const r = await hook.apply(SMOOTHSTEP_GLSL);
+    expect(r.substitution).toBeNull();
+    expect(r.status).toBe('gpu-failed');
+    const d = r.diagnostics![0]!;
+    expect(d.stage).toBe('WebGPU');
+    expect(d.range).not.toBeNull();
+    expect(SMOOTHSTEP_GLSL.slice(d.range!.from, d.range!.to)).toBe(
+      'vec3(smoothstep(1.0, 1.0, 0.5))',
+    );
+    await expect.poll(() => hook.underlines()).toContain('vec3(smoothstep(1.0, 1.0, 0.5))');
+  });
+
+  test('3b. SUBSTITUTION TEST (WGSL mutated by the test harness: undefined-identifier)', async ({
+    hook,
+  }) => {
+    const r = await hook.apply(BASE_GLSL, { substitution: 'undefined-identifier' });
+    expect(r.substitution).toBe('undefined-identifier');
+    expect(r.status).toBe('gpu-failed');
+    const d = r.diagnostics![0]!;
+    expect(d.stage).toBe('WebGPU');
+    expect(d.range).not.toBeNull();
+    // The range is a bare identifier of the user's fragment.
+    expect(BASE_GLSL.slice(d.range!.from, d.range!.to)).toMatch(/^[A-Za-z_][A-Za-z0-9_]*$/);
+    await expect.poll(async () => (await hook.underlines()).length).toBeGreaterThan(0);
+  });
+});
+
+test('4. positionless pipeline error shows a panel entry (path/stage/message) and no underline', async ({
+  hook,
+}) => {
+  const r = await hook.apply(BASE_GLSL, { substitution: 'no-entry-point' });
+  expect(r.status).toBe('gpu-failed');
+  const d = r.diagnostics!;
+  expect(d.length).toBeGreaterThan(0);
+  expect(d[0]!.range).toBeNull();
+  expect(d[0]!.stage).toBe('Pipeline');
+  expect(d[0]!.path).toContain('acceleration.glsl');
+  expect(d[0]!.message.length).toBeGreaterThan(0);
+  // Panel row is rendered with path, stage and message; the editor has no underline.
+  const row = hook.page.locator('li', { hasText: '(no source position)' });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('Pipeline');
+  await expect(row).toContainText('acceleration.glsl');
+  await expect(row).toContainText(d[0]!.message.slice(0, 20));
+  expect(await hook.underlines()).toEqual([]);
+});
+
+test.describe('5. out-of-order / overlapping applies surface only the latest revision', () => {
+  test('older bad apply then newer good apply: nothing shown', async ({ hook }) => {
+    const [a, b] = await hook.applyOverlapping(UNDEFINED_VAR_GLSL, FAST_GLSL);
+    expect(b.revision).toBeGreaterThan(a.revision);
+    expect(a.status).toBe('stale');
+    expect(a.diagnostics).toBeNull();
+    expect(b.status).toBe('applied');
+    expect(await hook.diagnostics()).toEqual([]);
+    await expect.poll(() => hook.underlines()).toEqual([]);
+  });
+
+  test('older good apply then newer bad apply: only the newer error shows', async ({ hook }) => {
+    const [a, b] = await hook.applyOverlapping(FAST_GLSL, UNDEFINED_VAR_GLSL);
+    expect(a.status).toBe('stale');
+    expect(b.status).toBe('compile-failed');
+    const shown = await hook.diagnostics();
+    expect(shown.length).toBe(b.diagnostics!.length);
+    await expect.poll(() => hook.underlines()).toContain('vel');
+  });
+});
+
+test('6. during an error the previous pipeline keeps rendering', async ({ hook }) => {
+  const good = await hook.stats();
+  expect(good.computeRevision).not.toBeNull();
+
+  for (const bad of [
+    () => hook.apply(UNDEFINED_VAR_GLSL),
+    () => hook.apply(SMOOTHSTEP_GLSL),
+    () => hook.apply(BASE_GLSL, { substitution: 'no-entry-point' }),
+  ]) {
+    const before = await hook.stats();
+    const r = await bad();
+    expect(r.status).not.toBe('applied');
+    await hook.waitFrames(30);
+    const after = await hook.stats();
+    expect(after.computeRevision).toBe(before.computeRevision);
+    expect(after.frames).toBeGreaterThan(before.frames + 25);
+    // The sim is alive: particles still move under the previous pipeline.
+    expect(await speed(hook, 20)).toBeGreaterThan(0);
+  }
+});
