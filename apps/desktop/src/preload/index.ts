@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import { CHANNELS } from '../shared/channels';
 import type { CompileRequest, CompileResponse } from '../shared/compiler-protocol';
 import type { PreloadApi } from '../shared/preload-api';
+import { createSketchApi } from './sketch';
 
 const api: PreloadApi = {
   versions: {
@@ -24,6 +25,7 @@ const api: PreloadApi = {
       return res;
     },
   },
+  sketch: createSketchApi(ipcRenderer),
 };
 
 contextBridge.exposeInMainWorld('api', api);
