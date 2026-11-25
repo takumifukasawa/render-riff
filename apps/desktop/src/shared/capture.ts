@@ -10,6 +10,20 @@ export const CAPTURE_DEFAULT_PORT = 47800;
 /** Bonjour service type the iPhone advertises: `_renderriff._tcp`. */
 export const CAPTURE_BONJOUR_TYPE = 'renderriff';
 
+/**
+ * Input adapter kinds. Every input emits frames in the shared frame format through the same
+ * MessagePort and decode path; the renderer picks one with `createCaptureSource(kind, ...)`.
+ * - live: the iPhone link.   - recorded: playback of a `.rrclip` (S06).
+ * - ndi: reserved. Adding it = one more implementation behind the selector; revisit conditions
+ *   are in docs/decisions/0005-stage2-transport.md.
+ */
+export type CaptureInputKind = 'live' | 'recorded' | 'ndi';
+export const CAPTURE_INPUT_KINDS: readonly CaptureInputKind[] = ['live', 'recorded', 'ndi'];
+
+/** Default / maximum recording length (seconds). */
+export const RECORDING_DEFAULT_MAX_SECONDS = 60;
+export const RECORDING_MAX_SECONDS_LIMIT = 600;
+
 export type LinkKind = 'usb' | 'wifi';
 
 /**
@@ -55,6 +69,44 @@ export interface CaptureStats {
   queueDepth: number;
 }
 
+export interface RecordingStatus {
+  active: boolean;
+  /** File name (no directory) of the current / last recording. */
+  file: string | null;
+  elapsedMs: number;
+  /** Frames written to disk. */
+  frames: number;
+  bytes: number;
+  /** Frames not written because the bounded write queue was full (slow disk). */
+  droppedToDisk: number;
+  maxSeconds: number;
+  error: string | null;
+}
+
+export interface PlaybackStatus {
+  active: boolean;
+  file: string | null;
+  loop: boolean;
+  paused: boolean;
+  /** Index of the last emitted frame, -1 before the first. */
+  index: number;
+  count: number;
+  /** Completed passes over the clip. */
+  loops: number;
+}
+
+/** One entry of `listRecordings()` (newest first). */
+export interface RecordingInfo {
+  file: string;
+  bytes: number;
+  frames: number;
+  durationMs: number;
+  /** File modification time, ms since epoch. */
+  modifiedAt: number;
+  /** The clip had no footer index (interrupted recording); the index was rebuilt by scanning. */
+  recovered: boolean;
+}
+
 export interface CaptureStatus {
   state: CaptureState;
   target: CaptureTarget | null;
@@ -65,6 +117,9 @@ export interface CaptureStatus {
   /** Latest status message from the device, if any. */
   device: { state: string; fps: number; framesSent: number; framesDropped: number } | null;
   stats: CaptureStats;
+  /** Present once the utility reports it (absent from the crash-fallback status). */
+  recording?: RecordingStatus;
+  playback?: PlaybackStatus;
 }
 
 export function emptyCaptureStats(): CaptureStats {
@@ -88,7 +143,17 @@ export function emptyCaptureStats(): CaptureStats {
 export type CaptureRequest =
   | { id: number; type: 'list' }
   | { id: number; type: 'connect'; target: CaptureTarget }
-  | { id: number; type: 'disconnect' };
+  | { id: number; type: 'disconnect' }
+  | { id: number; type: 'record-start'; maxSeconds?: number }
+  | { id: number; type: 'record-stop' }
+  | { id: number; type: 'recordings-list' }
+  | { id: number; type: 'play'; file: string; loop: boolean }
+  | { id: number; type: 'play-stop' }
+  | { id: number; type: 'play-pause'; paused: boolean }
+  | { id: number; type: 'play-seek'; index: number };
+
+/** A recording file name: no directories, `.rrclip`. Checked in main and again in the utility. */
+export const RECORDING_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.rrclip$/;
 
 export type CaptureUtilityMessage =
   | { type: 'reply'; id: number; ok: true; value: unknown }
@@ -106,6 +171,8 @@ export interface CapturePortMessage {
 export interface FramePortMessage {
   type: 'frame';
   frameId: number;
+  /** Which input produced it (absent = live). */
+  source?: CaptureInputKind;
   /** Mac clock (ms since epoch) when the frame was read from the link. */
   receivedAt: number;
   /** device clock - Mac clock at that time (ms), or null if unknown. */

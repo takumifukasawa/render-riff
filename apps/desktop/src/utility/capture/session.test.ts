@@ -192,6 +192,50 @@ describe('CaptureSession', () => {
     expect(ids(r.frames)).toEqual([500, 1, 2]);
   });
 
+  describe('sessionId', () => {
+    async function connected() {
+      const r = rig();
+      r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+      await until(() => r.session.status().state === 'connected');
+      return { r, link: r.manual.get('h:1')!.last };
+    }
+
+    it('a new sessionId resets the id sequence even for a small id drop', async () => {
+      const { r, link } = await connected();
+      link.deliverFrame(100, undefined, 'A');
+      link.deliverFrame(101, undefined, 'A');
+      link.deliverFrame(95, undefined, 'B'); // new session, drop of only 6 (heuristic would drop it)
+      link.deliverFrame(96, undefined, 'B');
+      expect(ids(r.frames)).toEqual([100, 101, 95, 96]);
+      expect(r.session.status().stats.duplicatesDropped).toBe(0);
+    });
+
+    it('the same sessionId never restarts, however far the id drops', async () => {
+      const { r, link } = await connected();
+      link.deliverFrame(500, undefined, 'A');
+      link.deliverFrame(1, undefined, 'A'); // heuristic would accept; same session: duplicate
+      link.deliverFrame(500, undefined, 'A');
+      link.deliverFrame(501, undefined, 'A');
+      expect(ids(r.frames)).toEqual([500, 501]);
+      expect(r.session.status().stats.duplicatesDropped).toBe(2);
+    });
+
+    it('frames without a sessionId keep the gap heuristic', async () => {
+      const { r, link } = await connected();
+      link.deliverFrame(500);
+      link.deliverFrame(499);
+      link.deliverFrame(1);
+      expect(ids(r.frames)).toEqual([500, 1]);
+    });
+
+    it('a resend of the same session after reconnect is still deduplicated', async () => {
+      const { r, link } = await connected();
+      for (let i = 1; i <= 5; i++) link.deliverFrame(i, undefined, 'A');
+      for (let i = 3; i <= 7; i++) link.deliverFrame(i, undefined, 'A');
+      expect(ids(r.frames)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    });
+  });
+
   it('disconnect sends stop, closes the link and stays idle', async () => {
     const r = rig();
     r.session.connect({ kind: 'tcp', host: 'h', port: 1 });

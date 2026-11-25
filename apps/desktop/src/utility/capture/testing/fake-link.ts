@@ -14,7 +14,7 @@ import {
 import type { LinkKind } from '../../../shared/capture';
 import type { CaptureLink, LinkSpec } from '../link';
 
-export function framePayload(frameId: number, sentAt = Date.now()): Uint8Array {
+export function framePayload(frameId: number, sentAt = Date.now(), sessionId?: string): Uint8Array {
   return encodeFramePayload(
     {
       frameId,
@@ -23,6 +23,7 @@ export function framePayload(frameId: number, sentAt = Date.now()): Uint8Array {
       cameraToWorld: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
       conventions: { ...ARKIT_CONVENTIONS },
       trackingState: 'normal',
+      ...(sessionId === undefined ? {} : { sessionId }),
     },
     [
       { name: 'rgb', format: 'jpeg', width: 2, height: 2, data: Uint8Array.from([0xff, 0xd8]) },
@@ -74,8 +75,11 @@ export class FakeLink implements CaptureLink {
   }
 
   // --- device side ---
-  deliverFrame(frameId: number, sentAt?: number): void {
-    this.deliverRaw({ kind: MessageKind.frame, payload: framePayload(frameId, sentAt) });
+  deliverFrame(frameId: number, sentAt?: number, sessionId?: string): void {
+    this.deliverRaw({
+      kind: MessageKind.frame,
+      payload: framePayload(frameId, sentAt, sessionId),
+    });
   }
 
   deliverControl(m: ControlMessage): void {

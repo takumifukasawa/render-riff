@@ -4,11 +4,13 @@
  */
 import {
   CAPTURE_DEFAULT_PORT,
+  RECORDING_FILE_RE,
   type CaptureCandidate,
   type CaptureRequest,
   type CaptureStatus,
   type CaptureTarget,
   type CaptureUtilityMessage,
+  type RecordingInfo,
 } from '../../shared/capture';
 import {
   UsbWatcher,
@@ -19,6 +21,9 @@ import {
   type WifiService,
 } from './discovery';
 import { FrameForwarder, type ForwarderOptions, type FramePortLike } from './forwarder';
+import { clipFileName, createClipSink, listClips, openClipFile } from './clip-files';
+import { ClipPlayer, type PlayerDeps } from './player';
+import { ClipRecorder, type RecorderDeps } from './recorder';
 import { tcpLinkSpec, usbLinkSpec, type LinkSpec } from './link';
 import { CaptureSession, type SessionOptions } from './session';
 
@@ -32,6 +37,11 @@ export interface CaptureServiceDeps {
   statusIntervalMs?: number;
   /** usbmuxd Listen retry. */
   usbRetryMs?: number;
+  /** Where recordings live (`<userData>/recordings`). Null = recording / playback unavailable. */
+  recordingsDir?: string | null;
+  /** Test seams for the disk / clock / timers. */
+  recorderDeps?: Partial<RecorderDeps>;
+  playerDeps?: Partial<PlayerDeps>;
 }
 
 function maskSerial(s: string): string {
@@ -61,16 +71,54 @@ export function createCaptureService(deps: CaptureServiceDeps) {
     }
   }
 
+  const dir = deps.recordingsDir ?? null;
+  const needDir = (): string => {
+    if (!dir) throw new Error('recordings directory unavailable');
+    return dir;
+  };
+  const checkFile = (file: unknown): string => {
+    if (typeof file !== 'string' || !RECORDING_FILE_RE.test(file)) {
+      throw new Error('invalid recording file name');
+    }
+    return file;
+  };
+  const recorder = new ClipRecorder({
+    open: (file) => createClipSink(needDir(), file),
+    newFileName: clipFileName,
+    now: () => Date.now(),
+    onChange: () => emit(true),
+    ...deps.recorderDeps,
+  });
+  // Playback reuses the live forwarder (same MessagePort, same renderer decode path). While a
+  // clip plays, live frames are not forwarded so the two never interleave.
+  const player = new ClipPlayer({
+    open: (file) => openClipFile(needDir(), file),
+    emit: (f) => forwarder.pushFrame(f),
+    now: () => performance.timeOrigin + performance.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (h) => clearTimeout(h as NodeJS.Timeout),
+    onChange: () => emit(true),
+    ...deps.playerDeps,
+  });
+
   const session = new CaptureSession({
     resolve,
-    onFrame: (f) => forwarder.pushFrame(f),
+    onFrame: (f) => {
+      recorder.push(f);
+      if (!player.isPlaying) forwarder.pushFrame(f);
+    },
     options: deps.sessionOptions,
   });
   session.onControl = (m) => forwarder.pushControl(m);
 
   function status(): CaptureStatus {
     const s = session.status();
-    return { ...s, stats: { ...s.stats, ...forwarder.stats() } };
+    return {
+      ...s,
+      stats: { ...s.stats, ...forwarder.stats() },
+      recording: recorder.status(),
+      playback: player.status(),
+    };
   }
 
   let lastSent = '';
@@ -83,7 +131,8 @@ export function createCaptureService(deps: CaptureServiceDeps) {
   }
   session.onStateChange = () => emit(true);
   const statusTimer = setInterval(() => {
-    if (status().state !== 'idle') emit();
+    const st = status();
+    if (st.state !== 'idle' || st.recording?.active || st.playback?.active) emit();
   }, deps.statusIntervalMs ?? 500);
 
   // Discovery starts on first use, not at app launch: Bonjour browsing sends mDNS multicast,
@@ -133,6 +182,40 @@ export function createCaptureService(deps: CaptureServiceDeps) {
           session.disconnect();
           forwarder.reset();
           return { type: 'reply', id: req.id, ok: true, value: null };
+        case 'record-start':
+          needDir();
+          recorder.start(req.maxSeconds);
+          emit(true);
+          return { type: 'reply', id: req.id, ok: true, value: recorder.status() };
+        case 'record-stop': {
+          const st = await recorder.stop();
+          emit(true);
+          return { type: 'reply', id: req.id, ok: true, value: st };
+        }
+        case 'recordings-list':
+          return {
+            type: 'reply',
+            id: req.id,
+            ok: true,
+            value: (dir ? await listClips(dir) : []) satisfies RecordingInfo[],
+          };
+        case 'play': {
+          const file = checkFile(req.file);
+          forwarder.reset();
+          const st = await player.play(file, req.loop === true);
+          return { type: 'reply', id: req.id, ok: true, value: st };
+        }
+        case 'play-stop': {
+          const st = await player.stop();
+          forwarder.reset();
+          return { type: 'reply', id: req.id, ok: true, value: st };
+        }
+        case 'play-pause':
+          player.pause(req.paused === true);
+          return { type: 'reply', id: req.id, ok: true, value: player.status() };
+        case 'play-seek':
+          await player.seek(req.index);
+          return { type: 'reply', id: req.id, ok: true, value: player.status() };
       }
     } catch (e) {
       return {
@@ -153,6 +236,8 @@ export function createCaptureService(deps: CaptureServiceDeps) {
     },
     dispose(): void {
       clearInterval(statusTimer);
+      void recorder.stop();
+      void player.stop();
       session.dispose();
       forwarder.dispose();
       if (discovering) {
