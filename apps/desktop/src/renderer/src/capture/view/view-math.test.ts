@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   clampRange,
   depthToRgb,
@@ -140,12 +140,10 @@ describe('LatestScheduler', () => {
   });
   it('stop drops pending and ignores pushes', async () => {
     const h = harness();
-    const cb = vi.fn();
     h.s.push(1);
     h.s.stop();
     h.s.push(2);
     await h.flush();
     expect(h.seen).toEqual([]);
-    cb();
   });
 });

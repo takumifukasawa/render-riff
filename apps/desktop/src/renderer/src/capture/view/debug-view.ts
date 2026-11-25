@@ -204,8 +204,6 @@ export class CaptureDebugView {
       this.rgbSize = [img.width, img.height];
       this.fit(panels.rgb, img.width, img.height);
       panels.rgb.getContext('2d')?.drawImage(img.source, 0, 0);
-      this.fit(panels.overlay, img.width, img.height);
-      panels.overlay.getContext('2d')?.drawImage(img.source, 0, 0);
       img.close();
     }
     await this.drawMaskPanels();
@@ -215,20 +213,28 @@ export class CaptureDebugView {
 
   private async drawMaskPanels(): Promise<void> {
     const { panels } = this.o;
+    if (!this.active) return;
     const m = this.lastMask;
     const [w, h] = this.maskSize;
-    if (!this.active || !m || w === 0) return;
+    // Overlay = RGB copy + tinted mask (redrawn from scratch so alpha changes do not stack).
+    const octx = panels.overlay.getContext('2d');
+    if (octx && panels.rgb.width > 0) {
+      this.fit(panels.overlay, panels.rgb.width, panels.rgb.height);
+      octx.drawImage(panels.rgb, 0, 0);
+    }
+    if (!m || w === 0) {
+      panels.mask.getContext('2d')?.clearRect(0, 0, panels.mask.width, panels.mask.height);
+      return;
+    }
     draw2dRgba(panels.mask, maskToRgba(m, w, h, 1, true), w, h);
-    // Overlay: tinted mask scaled over the RGB already drawn on the overlay canvas.
     const oc = this.offscreenMask;
     oc.width = w;
     oc.height = h;
     oc.getContext('2d')?.putImageData(
-      new ImageData(maskToRgba(m, w, h, this.maskAlpha), w, h),
+      new ImageData(maskToRgba(m, w, h, this.maskAlpha) as Uint8ClampedArray<ArrayBuffer>, w, h),
       0,
       0,
     );
-    const octx = panels.overlay.getContext('2d');
     if (octx && panels.overlay.width > 0) {
       octx.imageSmoothingEnabled = true;
       octx.drawImage(oc, 0, 0, panels.overlay.width, panels.overlay.height);
