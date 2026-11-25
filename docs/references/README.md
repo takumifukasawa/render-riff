@@ -5,6 +5,7 @@
 | ファイル | 元 | 取得日 | 何に使うか |
 |---|---|---|---|
 | [naga.md](naga.md) | https://docs.rs/naga/30.0.2 + crate source | 2026-11-25 | GLSL frontend / validator / WGSL writer API and span behaviour for `crates/shader-compiler` |
+| [apply-latency.md](apply-latency.md) | 自前計測（`npm run measure`） | 2026-11-25 | apply から最初のフレームまでの定義・計測手順・結果表（段階1 受け入れ条件 7） |
 
 - 元 URL と取得日を必ず書く（腐敗の検知に使う）。
 - 全文コピーではなく、このプロジェクトが依存している部分の抜粋にする。
