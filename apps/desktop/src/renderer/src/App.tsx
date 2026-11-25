@@ -8,6 +8,8 @@ import { getEngine } from './engine';
 import { createApplyController, type ApplyController } from './live/apply-controller';
 import { ApplyMetrics } from './live/apply-metrics';
 import { runSelftest } from './live/dev-selftest';
+import { MEASURE_COUNT, runMeasure } from './live/measure';
+import type { ApplySample } from './live/apply-metrics';
 import { installTestHooks, SELFTEST_ENABLED, TEST_HOOKS_ENABLED } from './live/test-hooks';
 import { Stage } from './layout/Stage';
 import { useLook } from './look/useLook';
@@ -68,6 +70,36 @@ export function App() {
     return uninstall;
   }, [loaded]);
 
+  const [samples, setSamples] = useState<readonly ApplySample[]>([]);
+  useEffect(() => {
+    const ctl = getController();
+    if (!ctl) return;
+    const sync = () => setSamples(ctl.metrics.samples());
+    sync();
+    return ctl.metrics.subscribe(sync);
+  }, []);
+
+  // `npm run measure` (VITE_RENDER_RIFF_MEASURE=N): scripted 1 + N applies, then print the result.
+  const measureStarted = useRef(false);
+  useEffect(() => {
+    const ctl = getController();
+    if (MEASURE_COUNT <= 0 || !ctl || !loaded || measureStarted.current) return;
+    measureStarted.current = true;
+    const engine = getEngine();
+    void runMeasure(
+      {
+        apply: (text) => ctl.apply(text),
+        frames: () => engine.getStats().frames,
+        samples: () => ctl.metrics.samples(),
+        meta: () => ({
+          ...window.api?.versions,
+          particleCount: engine.getStats().particleCount,
+        }),
+      },
+      MEASURE_COUNT,
+    );
+  }, [loaded]);
+
   const selftestStarted = useRef(false);
   useEffect(() => {
     const hook = window.__renderRiffTest;
@@ -116,6 +148,7 @@ export function App() {
         onPreset={look.choose}
         mode={look.mode}
         onToggleLayout={look.toggleLayout}
+        samples={samples}
       />
     </main>
   );

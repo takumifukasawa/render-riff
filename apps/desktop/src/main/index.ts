@@ -1,6 +1,7 @@
 import { app, BrowserWindow } from 'electron';
 import { join } from 'node:path';
 import { setupCompiler } from './compiler-ipc';
+import { createMeasureWriter } from './measure-writer';
 import { registerSketchIpc } from './sketch-files-ipc';
 import { isBackgroundMode, windowOptionsFor } from './window-options';
 
@@ -30,6 +31,12 @@ function createWindow(): void {
   if (url) void win.loadURL(url);
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'));
   sketchIpc.watchFor(win);
+  // `npm run measure`: persist the renderer's result line and quit (inert unless the env is set).
+  const measureOut = process.env['RENDER_RIFF_MEASURE_OUT'];
+  if (measureOut) {
+    const onLine = createMeasureWriter(measureOut, () => app.quit());
+    win.webContents.on('console-message', (e) => onLine(e.message));
+  }
 }
 
 void app.whenReady().then(() => {

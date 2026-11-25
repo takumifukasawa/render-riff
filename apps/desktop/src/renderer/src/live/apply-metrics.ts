@@ -5,6 +5,8 @@
 export interface ApplySample {
   revision: number;
   outcome: ApplyOutcomeStatus;
+  /** 'first' for the first apply after launch, 'continuous' for every later one. */
+  phase: 'first' | 'continuous';
   /** Set when the WGSL came from the substitution test harness. */
   substitution: string | null;
   /** Apply pressed (controller entry). */
@@ -39,10 +41,19 @@ export class ApplyMetrics {
     private readonly echo: ((line: string, sample: ApplySample) => void) | null = null,
   ) {}
 
+  private readonly listeners = new Set<() => void>();
+
   record(s: ApplySample): void {
     this.ring.push(s);
     if (this.ring.length > this.capacity) this.ring.shift();
     this.echo?.(formatSample(s), s);
+    for (const l of [...this.listeners]) l();
+  }
+
+  /** Called after every `record`. Returns an unsubscribe function. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
 
   /** Oldest first. */
@@ -60,7 +71,7 @@ const ms = (v: number | null) => (v === null ? '-' : v.toFixed(2));
 export function formatSample(s: ApplySample): string {
   const compile = s.compileReturnedAt === null ? null : s.compileReturnedAt - s.compileSentAt;
   return (
-    `[apply-metrics] rev ${s.revision} ${s.outcome}${s.substitution ? ` (SUBSTITUTION TEST: ${s.substitution})` : ''} ` +
+    `[apply-metrics] rev ${s.revision} ${s.phase} ${s.outcome}${s.substitution ? ` (SUBSTITUTION TEST: ${s.substitution})` : ''} ` +
     `total=${ms(s.totalMs)} compile=${ms(compile)} convert=${ms(s.convertMs)} ` +
     `utility=${ms(s.utilityRoundTripMs)} ipc=${ms(s.ipcRoundTripMs)} module=${ms(s.moduleMs)} ` +
     `info=${ms(s.compilationInfoMs)} pipeline=${ms(s.pipelineMs)} ` +
