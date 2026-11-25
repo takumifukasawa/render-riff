@@ -26,3 +26,12 @@
 
 check fast "docs index exists" "test -f docs/README.md || { echo 'docs/README.md が無い。docs の索引。agent-harness の docs-template/README.md から作る。'; exit 1; }"
 check      "doctor: FAIL 0"    "bash .harness/bin/harness doctor || { echo 'doctor が FAIL を報告した。上の FAIL 行の「→」に従って直す。'; exit 1; }"
+
+# --- render-riff (T01) ---
+check fast "lint"      "npm run lint --silent || { echo 'ESLint 失敗。npx eslint . --fix で自動修正し、残りは指摘箇所を手で直す。'; exit 1; }"
+check fast "typecheck" "npm run typecheck --silent || { echo '型エラー。出力の file(line,col) を直す。strict を緩めない。'; exit 1; }"
+check fast "format"    "npm run format:check --silent || { echo 'Prettier 違反。npm run format で整形してから再実行。'; exit 1; }"
+check      "vitest (>0 tests)" "f=\$(mktemp); npx vitest run --reporter=json --outputFile=\$f >/dev/null 2>&1; rc=\$?; n=\$(node -e 'try{console.log(JSON.parse(require(\"fs\").readFileSync(process.argv[1],\"utf8\")).numTotalTests)}catch{console.log(0)}' \$f); rm -f \$f; [ \"\$n\" -gt 0 ] || { echo 'Vitest が 0 件、または実行不能。npx vitest run で原因を見る。受け入れ条件をテストに落とす。0 件 green は不合格。'; exit 1; }; [ \$rc -eq 0 ] || { echo 'Vitest 失敗。npx vitest run で失敗テストを直す。テストを弱めない。'; exit 1; }"
+check      "cargo test"   "cargo test --workspace || { echo 'cargo test 失敗。失敗したテストを直す。'; exit 1; }"
+check fast "cargo fmt"    "cargo fmt --all --check || { echo 'rustfmt 違反。cargo fmt --all で整形。'; exit 1; }"
+check      "cargo clippy" "cargo clippy --workspace -- -D warnings || { echo 'clippy 警告。指摘を直す（allow で黙らせない）。'; exit 1; }"

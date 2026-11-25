@@ -1,0 +1,14 @@
+node_modules
+out
+dist
+target
+package-lock.json
+.harness
+.agents
+.claude
+.codex
+.githooks
+docs
+AGENTS.md
+CLAUDE.md
+.vitest
