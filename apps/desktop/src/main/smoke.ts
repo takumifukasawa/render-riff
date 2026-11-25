@@ -1,5 +1,10 @@
 import type { CompileRequest, CompileResponse } from '../shared/compiler-protocol';
 
+/**
+ * Honoured in packaged builds on purpose: `npm run smoke:packaged` depends on it. Acceptable
+ * because smoke mode can only compile the bundled default sketch through the utility, print one
+ * line and exit; it opens no window, takes no input and writes no files from the environment.
+ */
 export function isSmokeMode(env: Record<string, string | undefined>): boolean {
   return env['RENDER_RIFF_SMOKE'] === '1';
 }
