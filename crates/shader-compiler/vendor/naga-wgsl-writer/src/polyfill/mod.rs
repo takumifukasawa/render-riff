@@ -1,4 +1,4 @@
-use crate::{ScalarKind, TypeInner, VectorSize};
+use naga::{ScalarKind, TypeInner, VectorSize};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub struct InversePolyfill {
@@ -26,7 +26,7 @@ impl InversePolyfill {
 
     const fn polyfill_overload(
         dimension: VectorSize,
-        width: crate::Bytes,
+        width: naga::Bytes,
     ) -> Option<InversePolyfill> {
         const INVERSE_2X2_F32: &str = include_str!("inverse/inverse_2x2_f32.wgsl");
         const INVERSE_3X3_F32: &str = include_str!("inverse/inverse_3x3_f32.wgsl");

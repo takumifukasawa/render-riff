@@ -4,6 +4,8 @@ Backend for [WGSL][wgsl] (WebGPU Shading Language).
 [wgsl]: https://gpuweb.github.io/gpuweb/wgsl.html
 */
 
+extern crate alloc;
+
 mod polyfill;
 mod writer;
 
@@ -14,7 +16,7 @@ use thiserror::Error;
 
 pub use writer::{Writer, WriterFlags};
 
-use crate::common::wgsl;
+use naga::common::wgsl;
 
 #[derive(Error, Debug)]
 pub enum Error {
@@ -25,7 +27,7 @@ pub enum Error {
     #[error("{0}")]
     Unimplemented(String), // TODO: Error used only during development
     #[error("Unsupported relational function: {0:?}")]
-    UnsupportedRelationalFunction(crate::RelationalFunction),
+    UnsupportedRelationalFunction(naga::RelationalFunction),
     #[error("Unsupported {kind}: {value}")]
     Unsupported {
         /// What kind of unsupported thing this is: interpolation, builtin, etc.
@@ -63,8 +65,8 @@ where
 }
 
 pub fn write_string(
-    module: &crate::Module,
-    info: &crate::valid::ModuleInfo,
+    module: &naga::Module,
+    info: &naga::valid::ModuleInfo,
     flags: WriterFlags,
 ) -> Result<String, Error> {
     let mut w = Writer::new(String::new(), flags);
@@ -73,8 +75,13 @@ pub fn write_string(
     Ok(output)
 }
 
-impl crate::AtomicFunction {
-    const fn to_wgsl(self) -> &'static str {
+/// `naga::AtomicFunction::to_wgsl` is private to naga; re-expressed as a trait.
+trait AtomicFunctionExt {
+    fn to_wgsl(self) -> &'static str;
+}
+
+impl AtomicFunctionExt for naga::AtomicFunction {
+    fn to_wgsl(self) -> &'static str {
         match self {
             Self::Add => "Add",
             Self::Subtract => "Sub",
@@ -89,8 +96,21 @@ impl crate::AtomicFunction {
     }
 }
 
-pub const fn supported_capabilities() -> crate::valid::Capabilities {
+pub const fn supported_capabilities() -> naga::valid::Capabilities {
     // WGSL regurgitation supports almost everything, though browser webgpu can't parse most of these.
-    use crate::valid::Capabilities as Caps;
+    use naga::valid::Capabilities as Caps;
     Caps::all()
+}
+
+/// Copy of the crate-private `naga::NamedExpressions`.
+type NamedExpressions = naga::FastIndexMap<naga::Handle<naga::Expression>, String>;
+
+/// Copy of the crate-private `naga::back::Baked`: displays an expression
+/// handle as a baking identifier (`_e<index>`).
+struct Baked(naga::Handle<naga::Expression>);
+
+impl core::fmt::Display for Baked {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.0.write_prefixed(f, "_e")
+    }
 }

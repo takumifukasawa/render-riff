@@ -8,9 +8,11 @@ use core::fmt::Write;
 
 use super::Error;
 use super::ToWgslIfImplemented as _;
-use crate::{back::wgsl::polyfill::InversePolyfill, common::wgsl::TypeContext};
-use crate::{
-    back::{self, Baked},
+use crate::polyfill::InversePolyfill;
+use crate::{AtomicFunctionExt as _, Baked, NamedExpressions};
+use naga::common::wgsl::TypeContext;
+use naga::{
+    back,
     common::{
         self,
         wgsl::{address_space_str, ToWgsl, TryToWgsl},
@@ -25,10 +27,10 @@ type BackendResult = Result<(), Error>;
 /// WGSL [attribute](https://gpuweb.github.io/gpuweb/wgsl/#attributes)
 enum Attribute {
     Binding(u32),
-    BuiltIn(crate::BuiltIn),
+    BuiltIn(naga::BuiltIn),
     Group(u32),
     Invariant,
-    Interpolate(Option<crate::Interpolation>, Option<crate::Sampling>),
+    Interpolate(Option<naga::Interpolation>, Option<naga::Sampling>),
     Location(u32),
     BlendSrc(u32),
     Stage(ShaderStage),
@@ -69,8 +71,6 @@ enum Indirection {
 }
 
 bitflags::bitflags! {
-    #[cfg_attr(feature = "serialize", derive(serde::Serialize))]
-    #[cfg_attr(feature = "deserialize", derive(serde::Deserialize))]
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub struct WriterFlags: u32 {
         /// Always annotate the type information instead of inferring.
@@ -82,10 +82,10 @@ bitflags::bitflags! {
 pub struct Writer<W> {
     out: W,
     flags: WriterFlags,
-    names: crate::FastHashMap<NameKey, String>,
+    names: naga::FastHashMap<NameKey, String>,
     namer: proc::Namer,
-    named_expressions: crate::NamedExpressions,
-    required_polyfills: crate::FastIndexSet<InversePolyfill>,
+    named_expressions: NamedExpressions,
+    required_polyfills: naga::FastIndexSet<InversePolyfill>,
 }
 
 impl<W: Write> Writer<W> {
@@ -93,10 +93,10 @@ impl<W: Write> Writer<W> {
         Writer {
             out,
             flags,
-            names: crate::FastHashMap::default(),
+            names: naga::FastHashMap::default(),
             namer: proc::Namer::default(),
-            named_expressions: crate::NamedExpressions::default(),
-            required_polyfills: crate::FastIndexSet::default(),
+            named_expressions: NamedExpressions::default(),
+            required_polyfills: naga::FastIndexSet::default(),
         }
     }
 
@@ -104,8 +104,8 @@ impl<W: Write> Writer<W> {
         self.names.clear();
         self.namer.reset(
             module,
-            &crate::keywords::wgsl::RESERVED_SET,
-            &crate::keywords::wgsl::BUILTIN_IDENTIFIER_SET,
+            &naga::keywords::wgsl::RESERVED_SET,
+            &naga::keywords::wgsl::BUILTIN_IDENTIFIER_SET,
             // an identifier must not start with two underscore
             proc::CaseInsensitiveKeywordSet::empty(),
             &["__", "_naga"],
@@ -129,8 +129,8 @@ impl<W: Write> Writer<W> {
     /// be emitted.
     ///
     /// [predeclared]: https://www.w3.org/TR/WGSL/#predeclared
-    /// [`NagaExternalTextureParams`]: crate::ir::SpecialTypes::external_texture_params
-    fn is_builtin_wgsl_struct(&self, module: &Module, ty: Handle<crate::Type>) -> bool {
+    /// [`NagaExternalTextureParams`]: naga::ir::SpecialTypes::external_texture_params
+    fn is_builtin_wgsl_struct(&self, module: &Module, ty: Handle<naga::Type>) -> bool {
         module
             .special_types
             .predeclared_types
@@ -306,45 +306,44 @@ impl<W: Write> Writer<W> {
             ..Default::default()
         };
 
-        let check_binding = |binding: &crate::Binding, needed: &mut RequiredEnabled| match *binding
-        {
-            crate::Binding::Location {
+        let check_binding = |binding: &naga::Binding, needed: &mut RequiredEnabled| match *binding {
+            naga::Binding::Location {
                 blend_src: Some(_), ..
             } => {
                 needed.dual_source_blending = true;
             }
-            crate::Binding::BuiltIn(crate::BuiltIn::ClipDistances) => {
+            naga::Binding::BuiltIn(naga::BuiltIn::ClipDistances) => {
                 needed.clip_distances = true;
             }
-            crate::Binding::BuiltIn(crate::BuiltIn::PrimitiveIndex) => {
+            naga::Binding::BuiltIn(naga::BuiltIn::PrimitiveIndex) => {
                 needed.primitive_index = true;
             }
-            crate::Binding::Location {
+            naga::Binding::Location {
                 per_primitive: true,
                 ..
             } => {
                 needed.mesh_shaders = true;
             }
-            crate::Binding::Location {
-                interpolation: Some(crate::Interpolation::PerVertex),
+            naga::Binding::Location {
+                interpolation: Some(naga::Interpolation::PerVertex),
                 ..
             } => {
                 needed.per_vertex = true;
             }
-            crate::Binding::BuiltIn(crate::BuiltIn::DrawIndex) => needed.draw_index = true,
-            crate::Binding::BuiltIn(
-                crate::BuiltIn::RayInvocationId
-                | crate::BuiltIn::NumRayInvocations
-                | crate::BuiltIn::InstanceCustomData
-                | crate::BuiltIn::GeometryIndex
-                | crate::BuiltIn::WorldRayOrigin
-                | crate::BuiltIn::WorldRayDirection
-                | crate::BuiltIn::ObjectRayOrigin
-                | crate::BuiltIn::ObjectRayDirection
-                | crate::BuiltIn::RayTmin
-                | crate::BuiltIn::RayTCurrentMax
-                | crate::BuiltIn::ObjectToWorld
-                | crate::BuiltIn::WorldToObject,
+            naga::Binding::BuiltIn(naga::BuiltIn::DrawIndex) => needed.draw_index = true,
+            naga::Binding::BuiltIn(
+                naga::BuiltIn::RayInvocationId
+                | naga::BuiltIn::NumRayInvocations
+                | naga::BuiltIn::InstanceCustomData
+                | naga::BuiltIn::GeometryIndex
+                | naga::BuiltIn::WorldRayOrigin
+                | naga::BuiltIn::WorldRayDirection
+                | naga::BuiltIn::ObjectRayOrigin
+                | naga::BuiltIn::ObjectRayDirection
+                | naga::BuiltIn::RayTmin
+                | naga::BuiltIn::RayTCurrentMax
+                | naga::BuiltIn::ObjectToWorld
+                | naga::BuiltIn::WorldToObject,
             ) => {
                 needed.ray_tracing_pipeline = true;
             }
@@ -357,8 +356,8 @@ impl<W: Write> Writer<W> {
                 TypeInner::Scalar(scalar)
                 | TypeInner::Vector { scalar, .. }
                 | TypeInner::Matrix { scalar, .. } => {
-                    needed.f16 |= scalar == crate::Scalar::F16;
-                    needed.int16 |= scalar == crate::Scalar::I16 || scalar == crate::Scalar::U16;
+                    needed.f16 |= scalar == naga::Scalar::F16;
+                    needed.int16 |= scalar == naga::Scalar::I16 || scalar == naga::Scalar::U16;
                 }
                 TypeInner::Struct { ref members, .. } => {
                     for binding in members.iter().filter_map(|m| m.binding.as_ref()) {
@@ -393,8 +392,8 @@ impl<W: Write> Writer<W> {
         }
 
         if module.global_variables.iter().any(|gv| {
-            gv.1.space == crate::AddressSpace::IncomingRayPayload
-                || gv.1.space == crate::AddressSpace::RayPayload
+            gv.1.space == naga::AddressSpace::IncomingRayPayload
+                || gv.1.space == naga::AddressSpace::RayPayload
         }) {
             needed.ray_tracing_pipeline = true;
         }
@@ -412,8 +411,8 @@ impl<W: Write> Writer<W> {
         }
 
         if module.global_variables.iter().any(|gv| {
-            gv.1.space == crate::AddressSpace::IncomingRayPayload
-                || gv.1.space == crate::AddressSpace::RayPayload
+            gv.1.space == naga::AddressSpace::IncomingRayPayload
+                || gv.1.space == naga::AddressSpace::RayPayload
         }) {
             needed.ray_tracing_pipeline = true;
         }
@@ -492,7 +491,7 @@ impl<W: Write> Writer<W> {
     fn write_function(
         &mut self,
         module: &Module,
-        func: &crate::Function,
+        func: &naga::Function,
         func_ctx: &back::FunctionCtx<'_>,
     ) -> BackendResult {
         let func_name = match func_ctx.ty {
@@ -616,17 +615,17 @@ impl<W: Write> Writer<W> {
                 Attribute::Group(id) => write!(self.out, "@group({id}) ")?,
                 Attribute::Invariant => write!(self.out, "@invariant ")?,
                 Attribute::Interpolate(interpolation, sampling) => {
-                    if sampling.is_some() && sampling != Some(crate::Sampling::Center) {
+                    if sampling.is_some() && sampling != Some(naga::Sampling::Center) {
                         let interpolation = interpolation
-                            .unwrap_or(crate::Interpolation::Perspective)
+                            .unwrap_or(naga::Interpolation::Perspective)
                             .to_wgsl();
-                        let sampling = sampling.unwrap_or(crate::Sampling::Center).to_wgsl();
+                        let sampling = sampling.unwrap_or(naga::Sampling::Center).to_wgsl();
                         write!(self.out, "@interpolate({interpolation}, {sampling}) ")?;
                     } else if interpolation.is_some()
-                        && interpolation != Some(crate::Interpolation::Perspective)
+                        && interpolation != Some(naga::Interpolation::Perspective)
                     {
                         let interpolation = interpolation
-                            .unwrap_or(crate::Interpolation::Perspective)
+                            .unwrap_or(naga::Interpolation::Perspective)
                             .to_wgsl();
                         write!(self.out, "@interpolate({interpolation}) ")?;
                     }
@@ -659,8 +658,8 @@ impl<W: Write> Writer<W> {
     fn write_struct(
         &mut self,
         module: &Module,
-        handle: Handle<crate::Type>,
-        members: &[crate::StructMember],
+        handle: Handle<naga::Type>,
+        members: &[naga::StructMember],
     ) -> BackendResult {
         write!(self.out, "struct {}", self.names[&NameKey::Type(handle)])?;
         write!(self.out, " {{")?;
@@ -684,7 +683,7 @@ impl<W: Write> Writer<W> {
         Ok(())
     }
 
-    fn write_type(&mut self, module: &Module, ty: Handle<crate::Type>) -> BackendResult {
+    fn write_type(&mut self, module: &Module, ty: Handle<naga::Type>) -> BackendResult {
         // This actually can't be factored out into a nice constructor method,
         // because the borrow checker needs to be able to see that the borrows
         // of `self.names` and `self.out` are disjoint.
@@ -721,11 +720,11 @@ impl<W: Write> Writer<W> {
     fn write_stmt(
         &mut self,
         module: &Module,
-        stmt: &crate::Statement,
+        stmt: &naga::Statement,
         func_ctx: &back::FunctionCtx<'_>,
         level: back::Level,
     ) -> BackendResult {
-        use crate::{Expression, Statement};
+        use naga::{Expression, Statement};
 
         match *stmt {
             Statement::Emit(ref range) => {
@@ -870,7 +869,7 @@ impl<W: Write> Writer<W> {
                 let fun_str = fun.to_wgsl();
                 write!(self.out, "atomic{fun_str}(")?;
                 self.write_expr(module, pointer, func_ctx)?;
-                if let crate::AtomicFunction::Exchange { compare: Some(cmp) } = *fun {
+                if let naga::AtomicFunction::Exchange { compare: Some(cmp) } = *fun {
                     write!(self.out, ", ")?;
                     self.write_expr(module, cmp, func_ctx)?;
                 }
@@ -959,19 +958,19 @@ impl<W: Write> Writer<W> {
                     }
 
                     match case.value {
-                        crate::SwitchValue::I32(value) => {
+                        naga::SwitchValue::I32(value) => {
                             if new_case {
                                 write!(self.out, "{l2}case ")?;
                             }
                             write!(self.out, "{value}")?;
                         }
-                        crate::SwitchValue::U32(value) => {
+                        naga::SwitchValue::U32(value) => {
                             if new_case {
                                 write!(self.out, "{l2}case ")?;
                             }
                             write!(self.out, "{value}u")?;
                         }
-                        crate::SwitchValue::Default => {
+                        naga::SwitchValue::Default => {
                             if new_case {
                                 if case.fall_through {
                                     write!(self.out, "{l2}case ")?;
@@ -1047,19 +1046,19 @@ impl<W: Write> Writer<W> {
                 writeln!(self.out, "{level}continue;")?;
             }
             Statement::ControlBarrier(barrier) | Statement::MemoryBarrier(barrier) => {
-                if barrier.contains(crate::Barrier::STORAGE) {
+                if barrier.contains(naga::Barrier::STORAGE) {
                     writeln!(self.out, "{level}storageBarrier();")?;
                 }
 
-                if barrier.contains(crate::Barrier::WORK_GROUP) {
+                if barrier.contains(naga::Barrier::WORK_GROUP) {
                     writeln!(self.out, "{level}workgroupBarrier();")?;
                 }
 
-                if barrier.contains(crate::Barrier::SUB_GROUP) {
+                if barrier.contains(naga::Barrier::SUB_GROUP) {
                     writeln!(self.out, "{level}subgroupBarrier();")?;
                 }
 
-                if barrier.contains(crate::Barrier::TEXTURE) {
+                if barrier.contains(naga::Barrier::TEXTURE) {
                     writeln!(self.out, "{level}textureBarrier();")?;
                 }
             }
@@ -1088,43 +1087,43 @@ impl<W: Write> Writer<W> {
                 self.named_expressions.insert(result, res_name);
 
                 match (collective_op, op) {
-                    (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::All) => {
+                    (naga::CollectiveOperation::Reduce, naga::SubgroupOperation::All) => {
                         write!(self.out, "subgroupAll(")?
                     }
-                    (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Any) => {
+                    (naga::CollectiveOperation::Reduce, naga::SubgroupOperation::Any) => {
                         write!(self.out, "subgroupAny(")?
                     }
-                    (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Add) => {
+                    (naga::CollectiveOperation::Reduce, naga::SubgroupOperation::Add) => {
                         write!(self.out, "subgroupAdd(")?
                     }
-                    (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Mul) => {
+                    (naga::CollectiveOperation::Reduce, naga::SubgroupOperation::Mul) => {
                         write!(self.out, "subgroupMul(")?
                     }
-                    (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Max) => {
+                    (naga::CollectiveOperation::Reduce, naga::SubgroupOperation::Max) => {
                         write!(self.out, "subgroupMax(")?
                     }
-                    (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Min) => {
+                    (naga::CollectiveOperation::Reduce, naga::SubgroupOperation::Min) => {
                         write!(self.out, "subgroupMin(")?
                     }
-                    (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::And) => {
+                    (naga::CollectiveOperation::Reduce, naga::SubgroupOperation::And) => {
                         write!(self.out, "subgroupAnd(")?
                     }
-                    (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Or) => {
+                    (naga::CollectiveOperation::Reduce, naga::SubgroupOperation::Or) => {
                         write!(self.out, "subgroupOr(")?
                     }
-                    (crate::CollectiveOperation::Reduce, crate::SubgroupOperation::Xor) => {
+                    (naga::CollectiveOperation::Reduce, naga::SubgroupOperation::Xor) => {
                         write!(self.out, "subgroupXor(")?
                     }
-                    (crate::CollectiveOperation::ExclusiveScan, crate::SubgroupOperation::Add) => {
+                    (naga::CollectiveOperation::ExclusiveScan, naga::SubgroupOperation::Add) => {
                         write!(self.out, "subgroupExclusiveAdd(")?
                     }
-                    (crate::CollectiveOperation::ExclusiveScan, crate::SubgroupOperation::Mul) => {
+                    (naga::CollectiveOperation::ExclusiveScan, naga::SubgroupOperation::Mul) => {
                         write!(self.out, "subgroupExclusiveMul(")?
                     }
-                    (crate::CollectiveOperation::InclusiveScan, crate::SubgroupOperation::Add) => {
+                    (naga::CollectiveOperation::InclusiveScan, naga::SubgroupOperation::Add) => {
                         write!(self.out, "subgroupInclusiveAdd(")?
                     }
-                    (crate::CollectiveOperation::InclusiveScan, crate::SubgroupOperation::Mul) => {
+                    (naga::CollectiveOperation::InclusiveScan, naga::SubgroupOperation::Mul) => {
                         write!(self.out, "subgroupInclusiveMul(")?
                     }
                     _ => unimplemented!(),
@@ -1143,52 +1142,52 @@ impl<W: Write> Writer<W> {
                 self.named_expressions.insert(result, res_name);
 
                 match mode {
-                    crate::GatherMode::BroadcastFirst => {
+                    naga::GatherMode::BroadcastFirst => {
                         write!(self.out, "subgroupBroadcastFirst(")?;
                     }
-                    crate::GatherMode::Broadcast(_) => {
+                    naga::GatherMode::Broadcast(_) => {
                         write!(self.out, "subgroupBroadcast(")?;
                     }
-                    crate::GatherMode::Shuffle(_) => {
+                    naga::GatherMode::Shuffle(_) => {
                         write!(self.out, "subgroupShuffle(")?;
                     }
-                    crate::GatherMode::ShuffleDown(_) => {
+                    naga::GatherMode::ShuffleDown(_) => {
                         write!(self.out, "subgroupShuffleDown(")?;
                     }
-                    crate::GatherMode::ShuffleUp(_) => {
+                    naga::GatherMode::ShuffleUp(_) => {
                         write!(self.out, "subgroupShuffleUp(")?;
                     }
-                    crate::GatherMode::ShuffleXor(_) => {
+                    naga::GatherMode::ShuffleXor(_) => {
                         write!(self.out, "subgroupShuffleXor(")?;
                     }
-                    crate::GatherMode::QuadBroadcast(_) => {
+                    naga::GatherMode::QuadBroadcast(_) => {
                         write!(self.out, "quadBroadcast(")?;
                     }
-                    crate::GatherMode::QuadSwap(direction) => match direction {
-                        crate::Direction::X => {
+                    naga::GatherMode::QuadSwap(direction) => match direction {
+                        naga::Direction::X => {
                             write!(self.out, "quadSwapX(")?;
                         }
-                        crate::Direction::Y => {
+                        naga::Direction::Y => {
                             write!(self.out, "quadSwapY(")?;
                         }
-                        crate::Direction::Diagonal => {
+                        naga::Direction::Diagonal => {
                             write!(self.out, "quadSwapDiagonal(")?;
                         }
                     },
                 }
                 self.write_expr(module, argument, func_ctx)?;
                 match mode {
-                    crate::GatherMode::BroadcastFirst => {}
-                    crate::GatherMode::Broadcast(index)
-                    | crate::GatherMode::Shuffle(index)
-                    | crate::GatherMode::ShuffleDown(index)
-                    | crate::GatherMode::ShuffleUp(index)
-                    | crate::GatherMode::ShuffleXor(index)
-                    | crate::GatherMode::QuadBroadcast(index) => {
+                    naga::GatherMode::BroadcastFirst => {}
+                    naga::GatherMode::Broadcast(index)
+                    | naga::GatherMode::Shuffle(index)
+                    | naga::GatherMode::ShuffleDown(index)
+                    | naga::GatherMode::ShuffleUp(index)
+                    | naga::GatherMode::ShuffleXor(index)
+                    | naga::GatherMode::QuadBroadcast(index) => {
                         write!(self.out, ", ")?;
                         self.write_expr(module, index, func_ctx)?;
                     }
-                    crate::GatherMode::QuadSwap(_) => {}
+                    naga::GatherMode::QuadSwap(_) => {}
                 }
                 writeln!(self.out, ");")?;
             }
@@ -1203,7 +1202,7 @@ impl<W: Write> Writer<W> {
                 writeln!(self.out, ");")?
             }
             Statement::RayPipelineFunction(fun) => match fun {
-                crate::RayPipelineFunction::TraceRay {
+                naga::RayPipelineFunction::TraceRay {
                     acceleration_structure,
                     descriptor,
                     payload,
@@ -1246,11 +1245,11 @@ impl<W: Write> Writer<W> {
     /// passed by the caller.
     fn plain_form_indirection(
         &self,
-        expr: Handle<crate::Expression>,
+        expr: Handle<naga::Expression>,
         module: &Module,
         func_ctx: &back::FunctionCtx<'_>,
     ) -> Indirection {
-        use crate::Expression as Ex;
+        use naga::Expression as Ex;
 
         // Named expressions are `let` expressions, which apply the Load Rule,
         // so if their type is a Naga pointer, then that must be a WGSL pointer
@@ -1264,7 +1263,7 @@ impl<W: Write> Writer<W> {
             Ex::GlobalVariable(handle) => {
                 let global = &module.global_variables[handle];
                 match global.space {
-                    crate::AddressSpace::Handle => Indirection::Ordinary,
+                    naga::AddressSpace::Handle => Indirection::Ordinary,
                     _ => Indirection::Reference,
                 }
             }
@@ -1284,7 +1283,7 @@ impl<W: Write> Writer<W> {
     fn start_named_expr(
         &mut self,
         module: &Module,
-        handle: Handle<crate::Expression>,
+        handle: Handle<naga::Expression>,
         func_ctx: &back::FunctionCtx,
         name: &str,
     ) -> BackendResult {
@@ -1306,7 +1305,7 @@ impl<W: Write> Writer<W> {
     fn write_expr(
         &mut self,
         module: &Module,
-        expr: Handle<crate::Expression>,
+        expr: Handle<naga::Expression>,
         func_ctx: &back::FunctionCtx<'_>,
     ) -> BackendResult {
         self.write_expr_with_indirection(module, expr, func_ctx, Indirection::Ordinary)
@@ -1327,7 +1326,7 @@ impl<W: Write> Writer<W> {
     fn write_expr_with_indirection(
         &mut self,
         module: &Module,
-        expr: Handle<crate::Expression>,
+        expr: Handle<naga::Expression>,
         func_ctx: &back::FunctionCtx<'_>,
         requested: Indirection,
     ) -> BackendResult {
@@ -1361,8 +1360,8 @@ impl<W: Write> Writer<W> {
     fn write_const_expression(
         &mut self,
         module: &Module,
-        expr: Handle<crate::Expression>,
-        arena: &crate::Arena<crate::Expression>,
+        expr: Handle<naga::Expression>,
+        arena: &naga::Arena<naga::Expression>,
     ) -> BackendResult {
         self.write_possibly_const_expression(module, expr, arena, |writer, expr| {
             writer.write_const_expression(module, expr, arena)
@@ -1372,23 +1371,23 @@ impl<W: Write> Writer<W> {
     fn write_possibly_const_expression<E>(
         &mut self,
         module: &Module,
-        expr: Handle<crate::Expression>,
-        expressions: &crate::Arena<crate::Expression>,
+        expr: Handle<naga::Expression>,
+        expressions: &naga::Arena<naga::Expression>,
         write_expression: E,
     ) -> BackendResult
     where
-        E: Fn(&mut Self, Handle<crate::Expression>) -> BackendResult,
+        E: Fn(&mut Self, Handle<naga::Expression>) -> BackendResult,
     {
-        use crate::Expression;
+        use naga::Expression;
 
         match expressions[expr] {
             Expression::Literal(literal) => match literal {
-                crate::Literal::F16(value) => write!(self.out, "{value}h")?,
-                crate::Literal::F32(value) => write!(self.out, "{value}f")?,
-                crate::Literal::U16(value) => write!(self.out, "u16({value})")?,
-                crate::Literal::I16(value) => write!(self.out, "i16({value})")?,
-                crate::Literal::U32(value) => write!(self.out, "{value}u")?,
-                crate::Literal::I32(value) => {
+                naga::Literal::F16(value) => write!(self.out, "{value}h")?,
+                naga::Literal::F32(value) => write!(self.out, "{value}f")?,
+                naga::Literal::U16(value) => write!(self.out, "u16({value})")?,
+                naga::Literal::I16(value) => write!(self.out, "i16({value})")?,
+                naga::Literal::U32(value) => write!(self.out, "{value}u")?,
+                naga::Literal::I32(value) => {
                     // `-2147483648i` is not valid WGSL. The most negative `i32`
                     // value can only be expressed in WGSL using AbstractInt and
                     // a unary negation operator.
@@ -1398,9 +1397,9 @@ impl<W: Write> Writer<W> {
                         write!(self.out, "{value}i")?;
                     }
                 }
-                crate::Literal::Bool(value) => write!(self.out, "{value}")?,
-                crate::Literal::F64(value) => write!(self.out, "{value:?}lf")?,
-                crate::Literal::I64(value) => {
+                naga::Literal::Bool(value) => write!(self.out, "{value}")?,
+                naga::Literal::F64(value) => write!(self.out, "{value:?}lf")?,
+                naga::Literal::I64(value) => {
                     // `-9223372036854775808li` is not valid WGSL. Nor can we simply use the
                     // AbstractInt trick above, as AbstractInt also cannot represent
                     // `9223372036854775808`. Instead construct the second most negative
@@ -1411,8 +1410,8 @@ impl<W: Write> Writer<W> {
                         write!(self.out, "{value}li")?;
                     }
                 }
-                crate::Literal::U64(value) => write!(self.out, "{value:?}lu")?,
-                crate::Literal::AbstractInt(_) | crate::Literal::AbstractFloat(_) => {
+                naga::Literal::U64(value) => write!(self.out, "{value:?}lu")?,
+                naga::Literal::AbstractInt(_) | naga::Literal::AbstractFloat(_) => {
                     return Err(Error::Custom(
                         "Abstract types should not appear in IR presented to backends".into(),
                     ));
@@ -1466,11 +1465,11 @@ impl<W: Write> Writer<W> {
     fn write_expr_plain_form(
         &mut self,
         module: &Module,
-        expr: Handle<crate::Expression>,
+        expr: Handle<naga::Expression>,
         func_ctx: &back::FunctionCtx<'_>,
         indirection: Indirection,
     ) -> BackendResult {
-        use crate::Expression;
+        use naga::Expression;
 
         if let Some(name) = self.named_expressions.get(&expr) {
             write!(self.out, "{name}")?;
@@ -1569,7 +1568,7 @@ impl<W: Write> Writer<W> {
                 depth_ref,
                 clamp_to_edge,
             } => {
-                use crate::SampleLevel as Sl;
+                use naga::SampleLevel as Sl;
 
                 let suffix_cmp = match depth_ref {
                     Some(_) => "Compare",
@@ -1651,7 +1650,7 @@ impl<W: Write> Writer<W> {
                 write!(self.out, "textureGather{suffix_cmp}(")?;
                 match *func_ctx.resolve_type(image, &module.types) {
                     TypeInner::Image {
-                        class: crate::ImageClass::Depth { multi: _ },
+                        class: naga::ImageClass::Depth { multi: _ },
                         ..
                     } => {}
                     _ => {
@@ -1682,7 +1681,7 @@ impl<W: Write> Writer<W> {
                 write!(self.out, ")")?;
             }
             Expression::ImageQuery { image, query } => {
-                use crate::ImageQuery as Iq;
+                use naga::ImageQuery as Iq;
 
                 let texture_function = match query {
                     Iq::Size { .. } => "textureDimensions",
@@ -1738,7 +1737,7 @@ impl<W: Write> Writer<W> {
                         rows,
                         scalar,
                     } => {
-                        let scalar = crate::Scalar {
+                        let scalar = naga::Scalar {
                             kind,
                             width: convert.unwrap_or(scalar.width),
                         };
@@ -1753,9 +1752,9 @@ impl<W: Write> Writer<W> {
                     }
                     TypeInner::Vector {
                         size,
-                        scalar: crate::Scalar { width, .. },
+                        scalar: naga::Scalar { width, .. },
                     } => {
-                        let scalar = crate::Scalar {
+                        let scalar = naga::Scalar {
                             kind,
                             width: convert.unwrap_or(width),
                         };
@@ -1767,8 +1766,8 @@ impl<W: Write> Writer<W> {
                             write!(self.out, "bitcast<vec{vector_size_str}<{scalar_kind_str}>>")?;
                         }
                     }
-                    TypeInner::Scalar(crate::Scalar { width, .. }) => {
-                        let scalar = crate::Scalar {
+                    TypeInner::Scalar(naga::Scalar { width, .. }) => {
+                        let scalar = naga::Scalar {
                             kind,
                             width: convert.unwrap_or(width),
                         };
@@ -1823,7 +1822,7 @@ impl<W: Write> Writer<W> {
                 arg2,
                 arg3,
             } => {
-                use crate::MathFunction as Mf;
+                use naga::MathFunction as Mf;
 
                 enum Function {
                     Regular(&'static str),
@@ -1877,9 +1876,9 @@ impl<W: Write> Writer<W> {
             }
             Expression::Unary { op, expr } => {
                 let unary = match op {
-                    crate::UnaryOperator::Negate => "-",
-                    crate::UnaryOperator::LogicalNot => "!",
-                    crate::UnaryOperator::BitwiseNot => "~",
+                    naga::UnaryOperator::Negate => "-",
+                    naga::UnaryOperator::LogicalNot => "!",
+                    naga::UnaryOperator::BitwiseNot => "~",
                 };
 
                 write!(self.out, "{unary}(")?;
@@ -1902,7 +1901,7 @@ impl<W: Write> Writer<W> {
                 write!(self.out, ")")?
             }
             Expression::Derivative { axis, ctrl, expr } => {
-                use crate::{DerivativeAxis as Axis, DerivativeControl as Ctrl};
+                use naga::{DerivativeAxis as Axis, DerivativeControl as Ctrl};
                 let op = match (axis, ctrl) {
                     (Axis::X, Ctrl::Coarse) => "dpdxCoarse",
                     (Axis::X, Ctrl::Fine) => "dpdxFine",
@@ -1919,7 +1918,7 @@ impl<W: Write> Writer<W> {
                 write!(self.out, ")")?
             }
             Expression::Relational { fun, argument } => {
-                use crate::RelationalFunction as Rf;
+                use naga::RelationalFunction as Rf;
 
                 let fun_name = match fun {
                     Rf::All => "all",
@@ -1990,8 +1989,8 @@ impl<W: Write> Writer<W> {
     fn write_global(
         &mut self,
         module: &Module,
-        global: &crate::GlobalVariable,
-        handle: Handle<crate::GlobalVariable>,
+        global: &naga::GlobalVariable,
+        handle: Handle<naga::GlobalVariable>,
     ) -> BackendResult {
         // Write group and binding attributes if present
         if let Some(ref binding) = global.binding {
@@ -2004,13 +2003,13 @@ impl<W: Write> Writer<W> {
 
         if global
             .memory_decorations
-            .contains(crate::MemoryDecorations::COHERENT)
+            .contains(naga::MemoryDecorations::COHERENT)
         {
             write!(self.out, "@coherent ")?;
         }
         if global
             .memory_decorations
-            .contains(crate::MemoryDecorations::VOLATILE)
+            .contains(naga::MemoryDecorations::VOLATILE)
         {
             write!(self.out, "@volatile ")?;
         }
@@ -2053,7 +2052,7 @@ impl<W: Write> Writer<W> {
     fn write_global_constant(
         &mut self,
         module: &Module,
-        handle: Handle<crate::Constant>,
+        handle: Handle<naga::Constant>,
     ) -> BackendResult {
         let name = &self.names[&NameKey::Constant(handle)];
         // First write only constant name
@@ -2071,11 +2070,7 @@ impl<W: Write> Writer<W> {
     ///
     /// # Notes
     /// Ends in a newline
-    fn write_override(
-        &mut self,
-        module: &Module,
-        handle: Handle<crate::Override>,
-    ) -> BackendResult {
+    fn write_override(&mut self, module: &Module, handle: Handle<naga::Override>) -> BackendResult {
         let override_ = &module.overrides[handle];
         let name = &self.names[&NameKey::Override(handle)];
 
@@ -2107,15 +2102,15 @@ impl<W: Write> Writer<W> {
 
 struct WriterTypeContext<'m> {
     module: &'m Module,
-    names: &'m crate::FastHashMap<NameKey, String>,
+    names: &'m naga::FastHashMap<NameKey, String>,
 }
 
 impl TypeContext for WriterTypeContext<'_> {
-    fn lookup_type(&self, handle: Handle<crate::Type>) -> &crate::Type {
+    fn lookup_type(&self, handle: Handle<naga::Type>) -> &naga::Type {
         &self.module.types[handle]
     }
 
-    fn type_name(&self, handle: Handle<crate::Type>) -> &str {
+    fn type_name(&self, handle: Handle<naga::Type>) -> &str {
         self.names[&NameKey::Type(handle)].as_str()
     }
 
@@ -2125,7 +2120,7 @@ impl TypeContext for WriterTypeContext<'_> {
 
     fn write_override<W: Write>(
         &self,
-        handle: Handle<crate::Override>,
+        handle: Handle<naga::Override>,
         out: &mut W,
     ) -> core::fmt::Result {
         write!(out, "{}", self.names[&NameKey::Override(handle)])
@@ -2135,21 +2130,21 @@ impl TypeContext for WriterTypeContext<'_> {
         unreachable!("backends should only be passed validated modules");
     }
 
-    fn write_non_wgsl_scalar<W: Write>(&self, _: crate::Scalar, _: &mut W) -> core::fmt::Result {
+    fn write_non_wgsl_scalar<W: Write>(&self, _: naga::Scalar, _: &mut W) -> core::fmt::Result {
         unreachable!("backends should only be passed validated modules");
     }
 }
 
-fn map_binding_to_attribute(binding: &crate::Binding) -> Vec<Attribute> {
+fn map_binding_to_attribute(binding: &naga::Binding) -> Vec<Attribute> {
     match *binding {
-        crate::Binding::BuiltIn(built_in) => {
-            if let crate::BuiltIn::Position { invariant: true } = built_in {
+        naga::Binding::BuiltIn(built_in) => {
+            if let naga::BuiltIn::Position { invariant: true } = built_in {
                 vec![Attribute::BuiltIn(built_in), Attribute::Invariant]
             } else {
                 vec![Attribute::BuiltIn(built_in)]
             }
         }
-        crate::Binding::Location {
+        naga::Binding::Location {
             location,
             interpolation,
             sampling,
@@ -2165,7 +2160,7 @@ fn map_binding_to_attribute(binding: &crate::Binding) -> Vec<Attribute> {
             }
             attrs
         }
-        crate::Binding::Location {
+        naga::Binding::Location {
             location,
             interpolation,
             sampling,

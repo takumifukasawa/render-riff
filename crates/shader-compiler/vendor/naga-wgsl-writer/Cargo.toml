@@ -9,4 +9,12 @@ description = "Vendored copy of naga 30.0.2 back::wgsl with an IR-span -> WGSL o
 [dependencies]
 naga = { version = "=30.0.2", features = ["wgsl-out"] }
 bitflags = "2.9"
+log = "0.4"
 thiserror = { version = "2", default-features = false }
+
+# Vendored upstream code: clippy lints are allowed so the repo-wide
+# `cargo clippy --workspace -- -D warnings` stays strict for our own crates
+# while this copy stays close to upstream. Rustc warnings are NOT silenced.
+# See ../../README.md ("Vendored code and checks").
+[lints.clippy]
+all = { level = "allow", priority = -1 }
