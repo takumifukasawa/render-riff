@@ -71,8 +71,9 @@ export interface ApplyResult {
   kind: ShaderKind;
   revision: number;
   /**
-   * applied: swapped in at a frame boundary. failed: latest revision did not
-   * build, last good pipeline keeps running. stale: superseded by a newer
+   * applied: swapped in at a frame boundary (or immediately, with
+   * timings.firstFrameAt null, when the frame loop is not running). failed:
+   * latest revision did not build, last good pipeline keeps running. stale: superseded by a newer
    * revision (diagnostics must be discarded by the caller). disposed: engine
    * disposed or device lost before the swap (`deviceLost` tells which).
    */
@@ -229,13 +230,17 @@ export class Engine {
     if (this.frameHandle !== null) this.cancelFrame(this.frameHandle);
     this.frameHandle = null;
     this.lastFrameAt = null;
-    if (this.gpu && !this.dead) this.setStatus({ state: 'stopped' });
+    if (this.gpu && !this.dead) {
+      this.setStatus({ state: 'stopped' });
+      // No frame boundary is coming: a staged apply goes live now (see swapWhileStopped).
+      this.swapWhileStopped();
+    }
   }
 
   dispose(): void {
     if (this.status.state === 'disposed') return;
+    this.dead = true; // before stop(): pending applies resolve 'disposed', not swapped
     this.stop();
-    this.dead = true;
     this.resolveAllWaiters('disposed');
     this.slots.compute.clear();
     this.slots.render.clear();
@@ -384,7 +389,23 @@ export class Engine {
       );
       // Typed per kind above; the slot for `kind` holds that pipeline type.
       (slot as RevisionSlot<unknown>).stage(revision, built.pipeline);
+      if (this.frameHandle === null) this.swapWhileStopped();
     });
+  }
+
+  /**
+   * The frame loop is not running (never started, or stop()ped), so no frame
+   * boundary would ever resolve a staged apply. Swap now and resolve 'applied'
+   * with firstFrameAt null: no frame is being encoded (frame() is synchronous),
+   * and the next frame after start() uses the new pipeline. A loop that is
+   * scheduled but paused by the browser (hidden window, rAF throttled) still
+   * waits for its next frame.
+   */
+  private swapWhileStopped(): void {
+    for (const kind of ['compute', 'render'] as const) {
+      const entry = this.slots[kind].swap();
+      if (entry?.revision != null) this.resolveWaiter(kind, entry.revision, 'applied', null);
+    }
   }
 
   private resolveWaiter(

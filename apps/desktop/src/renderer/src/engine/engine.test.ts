@@ -164,6 +164,33 @@ describe('Engine', () => {
     expect(engine.getStats().computeRevision).toBe(2);
   });
 
+  it('frame loop not running: the apply swaps immediately and resolves applied (no first frame)', async () => {
+    const { g, f, engine, lastCompute } = setup();
+    await engine.init(g.canvas); // never started
+    expect(f.pendingCount).toBe(0);
+    const r = await engine.applyCompute('/* alt */', 1);
+    expect(r.status).toBe('applied');
+    expect(r.timings.firstFrameAt).toBeNull();
+    expect(engine.getStats().computeRevision).toBe(1);
+    engine.start();
+    f.tick();
+    expect(lastCompute()?.code).toBe('/* alt */');
+  });
+
+  it('stop() with a staged apply swaps it and resolves applied; later applies do not hang', async () => {
+    const { g, f, engine } = setup();
+    await engine.init(g.canvas);
+    engine.start();
+    const staged = engine.applyCompute('/* a */', 1);
+    await flush(); // staged, waiting for a frame
+    engine.stop();
+    expect(await staged).toMatchObject({ status: 'applied', revision: 1 });
+    expect(engine.getStats().computeRevision).toBe(1);
+    expect((await engine.applyCompute('/* b */', 2)).status).toBe('applied');
+    expect(engine.getStats().computeRevision).toBe(2);
+    expect(f.pendingCount).toBe(0);
+  });
+
   it('applies a render shader through the same path', async () => {
     const { g, f, engine } = setup();
     await engine.init(g.canvas);
