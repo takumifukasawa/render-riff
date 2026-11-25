@@ -117,6 +117,12 @@ iPhoneを動かしても、Mac側でRGB・深度・姿勢が同じフレーム�
 - Mac 側の表示は確認用のみ（RGB、深度カラーマップ、信頼度、人物マスク、姿勢、fps・遅延）。表現は段階3。
 - iPhone なしで試せるよう、Node の偽送信元と見本フレームを用意する。
 
+### 実機確認の結果（S02, 2026-11-25、詳細 docs/references/arkit-iphone16pro.md）
+- iPhone 16 Pro / iOS 26.4.1 で sceneDepth + personSegmentationWithDepth を同時使用でき、60fps を維持する。
+- depthMap・confidenceMap・segmentationBuffer・estimatedDepthData は同じ 256x192 グリッドで、反転・回転なしで対応する（人物を映して確認）。capturedImage は 1920x1440（同じ 4:3）。RGB と人物マスクの画素単位の重なりは S05 で目視確認する。
+- personMask は 0/255 の uint8。estimatedDepthData は Float32（資料の Float16 ではない）で、必要になったら任意区画として追加する。
+- 内部パラメータ（fx/fy）はセッションごとに変わるので毎フレーム送る。
+
 ### 段階2の進め方（依存順）
 1. 実機確認: iPhone 16 Pro で sceneDepth + personSegmentationWithDepth の組み合わせ（supportsFrameSemantics）、各解像度、画素の対応、fps への影響を確かめ `docs/references/` に記録する。
 2. 共通フレーム形式で送る → Mac で録画 → ループ再生。

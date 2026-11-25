@@ -11,10 +11,10 @@ iPhone 16 Pro streams RGB + depth + confidence + person mask + pose to the Mac o
 
 | # | Task | Status | Model | Device |
 |---|---|---|---|---|
-| S01 | iOS scaffold | todo | sonnet | build only |
-| S02 | Device spike: depth + person mask | todo | sonnet | yes |
-| S03 | frame-format v1 (TS + Swift) | todo | opus | no |
-| S04 | Mac receiver (TCP, Bonjour, usbmux, reconnect) + fake sender | todo | opus | no |
+| S01 | iOS scaffold | done | sonnet | build only |
+| S02 | Device spike: depth + person mask | done | sonnet | yes |
+| S03 | frame-format v1 (TS + Swift) | done | opus | no |
+| S04 | Mac receiver (TCP, Bonjour, usbmux, reconnect) + fake sender | in progress | opus | no |
 | S05 | iPhone sender | todo | opus | yes |
 | S06 | Mac recording + playback + input adapter | todo | sonnet | no |
 | S07 | Mac debug view | todo | sonnet | no |
@@ -28,6 +28,7 @@ Parallel batches: {S01, S03} -> {S02, S04} -> {S05, S06, S07} -> {S08, S09}. Wor
 
 ## Progress log
 - 2026-11-25: plan created; starting S01 + S03 in parallel.
+- 2026-11-25: S01, S03, S02 done and merged. S02 verified depth + person mask on device with a human in frame. S04 running.
 
 ## Open questions
 - (none)
