@@ -7,6 +7,7 @@ Backend for [WGSL][wgsl] (WebGPU Shading Language).
 extern crate alloc;
 
 mod polyfill;
+mod span_map;
 mod writer;
 
 use alloc::format;
@@ -14,6 +15,7 @@ use alloc::string::String;
 
 use thiserror::Error;
 
+pub use span_map::{SpanEntry, SpanKind};
 pub use writer::{Writer, WriterFlags};
 
 use naga::common::wgsl;
@@ -73,6 +75,19 @@ pub fn write_string(
     w.write(module, info)?;
     let output = w.finish();
     Ok(output)
+}
+
+/// render-riff patch: [`write_string`] plus the IR span -> WGSL output map.
+///
+/// `SpanEntry::out` ranges are UTF-8 byte offsets into the returned string.
+pub fn write_string_with_span_map(
+    module: &naga::Module,
+    info: &naga::valid::ModuleInfo,
+    flags: WriterFlags,
+) -> Result<(String, alloc::vec::Vec<SpanEntry>), Error> {
+    let mut w = Writer::new(String::new(), flags);
+    w.write(module, info)?;
+    Ok(w.finish_with_span_map())
 }
 
 /// `naga::AtomicFunction::to_wgsl` is private to naga; re-expressed as a trait.

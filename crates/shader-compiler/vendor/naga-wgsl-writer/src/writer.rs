@@ -9,6 +9,7 @@ use core::fmt::Write;
 use super::Error;
 use super::ToWgslIfImplemented as _;
 use crate::polyfill::InversePolyfill;
+use crate::span_map::{block_extent, CountingWrite, SpanEntry, SpanKind, SpanRecorder};
 use crate::{AtomicFunctionExt as _, Baked, NamedExpressions};
 use naga::common::wgsl::TypeContext;
 use naga::{
@@ -80,23 +81,27 @@ bitflags::bitflags! {
 
 #[expect(missing_debug_implementations, reason = "would be way too verbose?")]
 pub struct Writer<W> {
-    out: W,
+    // render-riff patch: `CountingWrite` tracks the output offset.
+    out: CountingWrite<W>,
     flags: WriterFlags,
     names: naga::FastHashMap<NameKey, String>,
     namer: proc::Namer,
     named_expressions: NamedExpressions,
     required_polyfills: naga::FastIndexSet<InversePolyfill>,
+    // render-riff patch: IR span -> output range entries.
+    spans: SpanRecorder,
 }
 
 impl<W: Write> Writer<W> {
     pub fn new(out: W, flags: WriterFlags) -> Self {
         Writer {
-            out,
+            out: CountingWrite::new(out),
             flags,
             names: naga::FastHashMap::default(),
             namer: proc::Namer::default(),
             named_expressions: NamedExpressions::default(),
             required_polyfills: naga::FastIndexSet::default(),
+            spans: SpanRecorder::default(),
         }
     }
 
@@ -113,6 +118,7 @@ impl<W: Write> Writer<W> {
         );
         self.named_expressions.clear();
         self.required_polyfills.clear();
+        self.spans.clear();
     }
 
     /// Determine if `ty` is the Naga IR presentation of a WGSL builtin type.
@@ -151,7 +157,11 @@ impl<W: Write> Writer<W> {
             if let TypeInner::Struct { ref members, .. } = ty.inner {
                 {
                     if !self.is_builtin_wgsl_struct(module, handle) {
+                        let start = self.out.len;
                         self.write_struct(module, handle, members)?;
+                        let span = module.types.get_span(handle);
+                        self.spans
+                            .record(start..self.out.len, span, SpanKind::Global);
                         writeln!(self.out)?;
                     }
                 }
@@ -165,7 +175,11 @@ impl<W: Write> Writer<W> {
             .filter(|&(_, c)| c.name.is_some())
             .peekable();
         while let Some((handle, _)) = constants.next() {
+            let start = self.out.len;
             self.write_global_constant(module, handle)?;
+            let span = module.constants.get_span(handle);
+            self.spans
+                .record(start..self.out.len, span, SpanKind::Global);
             // Add extra newline for readability on last iteration
             if constants.peek().is_none() {
                 writeln!(self.out)?;
@@ -184,7 +198,11 @@ impl<W: Write> Writer<W> {
 
         // Write all globals
         for (ty, global) in module.global_variables.iter() {
+            let start = self.out.len;
             self.write_global(module, global, ty)?;
+            let span = module.global_variables.get_span(ty);
+            self.spans
+                .record(start..self.out.len, span, SpanKind::Global);
         }
 
         if !module.global_variables.is_empty() {
@@ -204,7 +222,14 @@ impl<W: Write> Writer<W> {
             };
 
             // Write the function
+            let start = self.out.len;
             self.write_function(module, function, &func_ctx)?;
+            let mut span = module.functions.get_span(handle);
+            if !span.is_defined() {
+                span = block_extent(&function.body);
+            }
+            self.spans
+                .record(start..self.out.len, span, SpanKind::Function);
 
             writeln!(self.out)?;
         }
@@ -257,6 +282,7 @@ impl<W: Write> Writer<W> {
                     ]
                 }
             };
+            let start = self.out.len;
             self.write_attributes(&attributes)?;
             // Add a newline after attribute
             writeln!(self.out)?;
@@ -268,6 +294,10 @@ impl<W: Write> Writer<W> {
                 named_expressions: &ep.function.named_expressions,
             };
             self.write_function(module, &ep.function, &func_ctx)?;
+            // Entry points have no span in the IR: use the body's extent.
+            let span = block_extent(&ep.function.body);
+            self.spans
+                .record(start..self.out.len, span, SpanKind::Function);
 
             if index < module.entry_points.len() - 1 {
                 writeln!(self.out)?;
@@ -538,6 +568,7 @@ impl<W: Write> Writer<W> {
         for (handle, local) in func.local_variables.iter() {
             // Write indentation (only for readability)
             write!(self.out, "{}", back::INDENT)?;
+            let start = self.out.len;
 
             // Write the local name
             // The leading space is important
@@ -558,7 +589,10 @@ impl<W: Write> Writer<W> {
             }
 
             // Finish the local with `;` and add a newline (only for readability)
-            writeln!(self.out, ";")?
+            write!(self.out, ";")?;
+            let span = func.local_variables.get_span(handle);
+            self.spans.record(start..self.out.len, span, SpanKind::Stmt);
+            writeln!(self.out)?;
         }
 
         if !func.local_variables.is_empty() {
@@ -566,9 +600,9 @@ impl<W: Write> Writer<W> {
         }
 
         // Write the function body (statement list)
-        for sta in func.body.iter() {
+        for (sta, span) in func.body.span_iter() {
             // The indentation should always be 1 when writing the function body
-            self.write_stmt(module, sta, func_ctx, back::Level(1))?;
+            self.write_stmt_spanned(module, sta, *span, func_ctx, back::Level(1))?;
         }
 
         writeln!(self.out, "}}")?;
@@ -717,6 +751,22 @@ impl<W: Write> Writer<W> {
     ///
     /// # Notes
     /// Always adds a newline
+    /// render-riff patch: write `stmt` and record its output range for `span`.
+    /// The range includes the statement's indentation and trailing newline.
+    fn write_stmt_spanned(
+        &mut self,
+        module: &Module,
+        stmt: &naga::Statement,
+        span: naga::Span,
+        func_ctx: &back::FunctionCtx<'_>,
+        level: back::Level,
+    ) -> BackendResult {
+        let start = self.out.len;
+        self.write_stmt(module, stmt, func_ctx, level)?;
+        self.spans.record(start..self.out.len, span, SpanKind::Stmt);
+        Ok(())
+    }
+
     fn write_stmt(
         &mut self,
         module: &Module,
@@ -755,10 +805,14 @@ impl<W: Write> Writer<W> {
 
                     if let Some(name) = expr_name {
                         write!(self.out, "{level}")?;
+                        let start = self.out.len;
                         self.start_named_expr(module, handle, func_ctx, &name)?;
                         self.write_expr(module, handle, func_ctx)?;
                         self.named_expressions.insert(handle, name);
-                        writeln!(self.out, ";")?;
+                        write!(self.out, ";")?;
+                        let span = func_ctx.expressions.get_span(handle);
+                        self.spans.record(start..self.out.len, span, SpanKind::Expr);
+                        writeln!(self.out)?;
                     }
                 }
             }
@@ -774,9 +828,9 @@ impl<W: Write> Writer<W> {
                 writeln!(self.out, " {{")?;
 
                 let l2 = level.next();
-                for sta in accept {
+                for (sta, span) in accept.span_iter() {
                     // Increase indentation to help with readability
-                    self.write_stmt(module, sta, func_ctx, l2)?;
+                    self.write_stmt_spanned(module, sta, *span, func_ctx, l2)?;
                 }
 
                 // If there are no statements in the reject block we skip writing it
@@ -784,9 +838,9 @@ impl<W: Write> Writer<W> {
                 if !reject.is_empty() {
                     writeln!(self.out, "{level}}} else {{")?;
 
-                    for sta in reject {
+                    for (sta, span) in reject.span_iter() {
                         // Increase indentation to help with readability
-                        self.write_stmt(module, sta, func_ctx, l2)?;
+                        self.write_stmt_spanned(module, sta, *span, func_ctx, l2)?;
                     }
                 }
 
@@ -931,9 +985,9 @@ impl<W: Write> Writer<W> {
             Statement::Block(ref block) => {
                 write!(self.out, "{level}")?;
                 writeln!(self.out, "{{")?;
-                for sta in block.iter() {
+                for (sta, span) in block.span_iter() {
                     // Increase the indentation to help with readability
-                    self.write_stmt(module, sta, func_ctx, level.next())?
+                    self.write_stmt_spanned(module, sta, *span, func_ctx, level.next())?
                 }
                 writeln!(self.out, "{level}}}")?
             }
@@ -990,8 +1044,8 @@ impl<W: Write> Writer<W> {
                         writeln!(self.out, ": {{")?;
                     }
 
-                    for sta in case.body.iter() {
-                        self.write_stmt(module, sta, func_ctx, l2.next())?;
+                    for (sta, span) in case.body.span_iter() {
+                        self.write_stmt_spanned(module, sta, *span, func_ctx, l2.next())?;
                     }
 
                     if !case.fall_through {
@@ -1010,8 +1064,8 @@ impl<W: Write> Writer<W> {
                 writeln!(self.out, "loop {{")?;
 
                 let l2 = level.next();
-                for sta in body.iter() {
-                    self.write_stmt(module, sta, func_ctx, l2)?;
+                for (sta, span) in body.span_iter() {
+                    self.write_stmt_spanned(module, sta, *span, func_ctx, l2)?;
                 }
 
                 // The continuing is optional so we don't need to write it if
@@ -1020,8 +1074,8 @@ impl<W: Write> Writer<W> {
                 // `break if` exists
                 if !continuing.is_empty() || break_if.is_some() {
                     writeln!(self.out, "{l2}continuing {{")?;
-                    for sta in continuing.iter() {
-                        self.write_stmt(module, sta, func_ctx, l2.next())?;
+                    for (sta, span) in continuing.span_iter() {
+                        self.write_stmt_spanned(module, sta, *span, func_ctx, l2.next())?;
                     }
 
                     // The `break if` is always the last
@@ -1340,6 +1394,7 @@ impl<W: Write> Writer<W> {
             plain,
             requested,
         );
+        let start = self.out.len;
         match (requested, plain) {
             (Indirection::Ordinary, Indirection::Reference) => {
                 write!(self.out, "(&")?;
@@ -1353,6 +1408,8 @@ impl<W: Write> Writer<W> {
             }
             (_, _) => self.write_expr_plain_form(module, expr, func_ctx, plain)?,
         }
+        let span = func_ctx.expressions.get_span(expr);
+        self.spans.record(start..self.out.len, span, SpanKind::Expr);
 
         Ok(())
     }
@@ -2096,7 +2153,14 @@ impl<W: Write> Writer<W> {
 
     // See https://github.com/rust-lang/rust-clippy/issues/4979.
     pub fn finish(self) -> W {
-        self.out
+        self.out.inner
+    }
+
+    /// render-riff patch: like [`Self::finish`], also returning the recorded
+    /// span map (output ranges are UTF-8 byte offsets into the returned `W`,
+    /// counted from the moment this `Writer` was created).
+    pub fn finish_with_span_map(self) -> (W, Vec<SpanEntry>) {
+        (self.out.inner, self.spans.entries)
     }
 }
 
