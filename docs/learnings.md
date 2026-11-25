@@ -53,3 +53,7 @@
 - Symptom: after a usage-limit pause, the main checkout had about 50 uncommitted/untracked files that duplicated work done in Orca worktrees (S05-S07), plus edits to docs/handoff.md and the dev sketch. A merge refused to run because of them.
 - Cause: implementer agents start with the session's primary directory (the main tree) as cwd; commands run without `cd <worktree>` land in the main tree.
 - Fix / if it recurs: stash them (`git stash push -u -m ...`), never delete; tell implementers to prefix every command with `cd <worktree>` and confirm `git rev-parse --show-toplevel` before editing or committing; check `git status --porcelain` in the main tree before every merge.
+
+## 2026-11-26 Manual Playwright run times out waiting for test hooks
+- Cause: the packaged-app smoke check rebuilds `apps/desktop/out/` without test hooks.
+- Fix: run `npm run build:e2e -w @render-riff/desktop` before running Playwright by hand (the e2e check does this itself).

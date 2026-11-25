@@ -14,12 +14,12 @@ iPhone 16 Pro streams RGB + depth + confidence + person mask + pose to the Mac o
 | S01 | iOS scaffold | done | sonnet | build only |
 | S02 | Device spike: depth + person mask | done | sonnet | yes |
 | S03 | frame-format v1 (TS + Swift) | done | opus | no |
-| S04 | Mac receiver (TCP, Bonjour, usbmux, reconnect) + fake sender | in progress | opus | no |
-| S05 | iPhone sender | todo | opus | yes |
-| S06 | Mac recording + playback + input adapter | todo | sonnet | no |
-| S07 | Mac debug view | todo | sonnet | no |
+| S04 | Mac receiver (TCP, Bonjour, usbmux, reconnect) + fake sender | done | opus | no |
+| S05 | iPhone sender | in progress (code done; Wi-Fi check needs the phone) | opus | yes |
+| S06 | Mac recording + playback + input adapter | done | sonnet | no |
+| S07 | Mac debug view | done | sonnet | no |
 | S08 | Live robustness measured on device | todo | sonnet | yes |
-| S09 | E2E with fake sender | todo | sonnet | no |
+| S09 | E2E with fake sender | done | sonnet | no |
 
 Parallel batches: {S01, S03} -> {S02, S04} -> {S05, S06, S07} -> {S08, S09}. Worktrees via Orca CLI.
 
@@ -29,6 +29,7 @@ Parallel batches: {S01, S03} -> {S02, S04} -> {S05, S06, S07} -> {S08, S09}. Wor
 ## Progress log
 - 2026-11-25: plan created; starting S01 + S03 in parallel.
 - 2026-11-25: S01, S03, S02 done and merged. S02 verified depth + person mask on device with a human in frame. S04 running.
+- 2026-11-26: S04, S06, S07 (+S67 integration), S09 done and merged; full check 15/15, e2e 16. Stray writes from implementers into the main tree were stashed (see learnings). S05 waits for the phone; then S08.
 
 ## Open questions
 - (none)
