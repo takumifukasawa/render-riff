@@ -44,7 +44,10 @@ describe('toLintDiagnostics', () => {
   });
 
   it('clamps out-of-range and widens empty ranges', () => {
-    const [d] = toLintDiagnostics([{ ...located, range: { from: SRC.length + 5, to: SRC.length + 9 } }], SRC.length);
+    const [d] = toLintDiagnostics(
+      [{ ...located, range: { from: SRC.length + 5, to: SRC.length + 9 } }],
+      SRC.length,
+    );
     expect(d!.to).toBe(SRC.length);
     expect(d!.from).toBe(SRC.length - 1);
   });
@@ -53,22 +56,36 @@ describe('toLintDiagnostics', () => {
 describe('fromCompilerDiagnostic', () => {
   it('uses the fragment-relative utf16 range only for the edited fragment', () => {
     const user = fromCompilerDiagnostic(
-      { stage: 'validate', message: 'm', location: { fragmentId: 'acceleration', utf16: { start: 3, end: 5 } } },
+      {
+        stage: 'validate',
+        message: 'm',
+        location: { fragmentId: 'acceleration', utf16: { start: 3, end: 5 } },
+      },
       'p',
     );
     expect(user).toMatchObject({ stage: 'Validate', range: { from: 3, to: 5 } });
     const tpl = fromCompilerDiagnostic(
-      { stage: 'template', message: 'm', location: { fragmentId: null, utf16: { start: 3, end: 5 } } },
+      {
+        stage: 'template',
+        message: 'm',
+        location: { fragmentId: null, utf16: { start: 3, end: 5 } },
+      },
       'p',
     );
     expect(tpl).toMatchObject({ stage: 'Pipeline', range: null });
-    expect(fromCompilerDiagnostic({ stage: 'parse', message: 'm', location: null }, 'p').range).toBeNull();
+    expect(
+      fromCompilerDiagnostic({ stage: 'parse', message: 'm', location: null }, 'p').range,
+    ).toBeNull();
   });
 });
 
 describe('splitWgsl', () => {
   it('splits around a range, whole text without one', () => {
-    expect(splitWgsl('abcdef', { from: 1, to: 3 })).toEqual({ before: 'a', mark: 'bc', after: 'def' });
+    expect(splitWgsl('abcdef', { from: 1, to: 3 })).toEqual({
+      before: 'a',
+      mark: 'bc',
+      after: 'def',
+    });
     expect(splitWgsl('abcdef')).toEqual({ before: 'abcdef', mark: '', after: '' });
   });
 });
@@ -76,7 +93,9 @@ describe('splitWgsl', () => {
 describe('lint decorations land in the editor state', () => {
   it('pure state: diagnostic positions are the UTF-16 offsets', () => {
     const state = EditorState.create({ doc: SRC });
-    const tr = state.update(setDiagnostics(state, toLintDiagnostics([located, positionless], SRC.length)));
+    const tr = state.update(
+      setDiagnostics(state, toLintDiagnostics([located, positionless], SRC.length)),
+    );
     const seen: [number, number][] = [];
     forEachDiagnostic(tr.state, (_d, from, to) => seen.push([from, to]));
     expect(seen).toEqual([[Q, Q + 1]]);

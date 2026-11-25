@@ -1,5 +1,8 @@
 import { app, BrowserWindow } from 'electron';
 import { join } from 'node:path';
+import { registerSketchIpc } from './sketch-files-ipc';
+
+const sketchIpc = registerSketchIpc();
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -14,6 +17,7 @@ function createWindow(): void {
   const url = process.env['ELECTRON_RENDERER_URL'];
   if (url) void win.loadURL(url);
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'));
+  sketchIpc.watchFor(win);
 }
 
 void app.whenReady().then(() => {
