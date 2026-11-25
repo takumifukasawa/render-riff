@@ -58,14 +58,19 @@ public struct FrameMetaInput: Equatable, Sendable {
     /// normal | limited | notAvailable
     public var trackingState: String
     public var trackingReason: String?
+    /// Optional per-capture-session id (random UUID string, new each time capture starts).
+    /// Omitted from the JSON when nil, so v1 fixtures are unchanged; older readers skip it.
+    public var sessionId: String?
 
     public init(
         frameId: UInt64, timestamps: FrameTimestamps, intrinsics: Intrinsics, cameraToWorld: [Double],
-        conventions: Conventions = .arkit, trackingState: String, trackingReason: String? = nil
+        conventions: Conventions = .arkit, trackingState: String, trackingReason: String? = nil,
+        sessionId: String? = nil
     ) {
         self.frameId = frameId; self.timestamps = timestamps; self.intrinsics = intrinsics
         self.cameraToWorld = cameraToWorld; self.conventions = conventions
         self.trackingState = trackingState; self.trackingReason = trackingReason
+        self.sessionId = sessionId
     }
 }
 
@@ -169,6 +174,7 @@ extension FrameMetaInput {
             "trackingState": .string(trackingState),
         ]
         o.setOptional("trackingReason", trackingReason)
+        o.setOptional("sessionId", sessionId)
         return o
     }
 
@@ -200,7 +206,8 @@ extension FrameMetaInput {
                 cameraForward: try conv.string("cameraForward"), matrixOrder: try conv.string("matrixOrder"),
                 depthUnit: try conv.string("depthUnit"), imageOrigin: try conv.string("imageOrigin")),
             trackingState: try f.string("trackingState"),
-            trackingReason: try f.optionalString("trackingReason"))
+            trackingReason: try f.optionalString("trackingReason"),
+            sessionId: try f.optionalString("sessionId"))
     }
 }
 
