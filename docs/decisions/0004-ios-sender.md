@@ -1,7 +1,7 @@
 # 0004: iPhone sender is self-built (Capacitor + Swift), not Record3D
 
 - Date: 2026-11-25
-- Status: adopted
+- Status: adopted; signing bullet superseded by 0005 (stay on a free Apple ID)
 
 ## Context
 Investigated Record3D (2026-11-25): USB streaming gives RGB, depth, confidence, intrinsics, pose via C++/Python libraries (LGPL-2.1); timestamps, depth units, resolutions are undocumented; Wi-Fi wire protocol and depth encoding are undocumented; no person mask; paid. Xcode 26.3 is installed on the dev Mac.
