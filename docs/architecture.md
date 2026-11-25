@@ -10,16 +10,17 @@
 |---|---|
 | `apps/desktop/src/main` | Electron main: windows, IPC handlers, sketch files + watcher, compiler host (spawns the utility process), measure writer, packaged smoke |
 | `apps/desktop/src/preload` | CJS, sandboxed. Exposes the fixed `window.api` (versions, compiler.compile, sketch.load/save/onExternalChange) |
-| `apps/desktop/src/utility` | utilityProcess entry: loads the WASM compiler once and serves compile requests |
+| `apps/desktop/src/utility` | utilityProcess entries: `compiler.ts` (WASM compiler, compile requests) and `capture.ts` (iPhone receiver: discovery, links, queue; logic in `utility/capture/`) |
 | `apps/desktop/src/shared` | Pure TS shared by main/preload/renderer: channels, protocol types, RevisionGate |
 | `apps/desktop/src/renderer/src/engine` | WebGPU Engine (outside React): device, particle buffers, fixed layouts, compute + render, pipeline swap |
 | `apps/desktop/src/renderer/src/editor` | CodeMirror 6 wrapper, GLSL language, diagnostics panel |
 | `apps/desktop/src/renderer/src/live` | Apply controller (compile -> engine -> diagnostics), WGSL->GLSL mapping, metrics, measure, test hooks |
+| `apps/desktop/src/renderer/src/capture` | `CaptureSource` input seam (live frame port now; recording / NDI later), dev frame logger |
 | `apps/desktop/src/renderer/src/layout`, `look`, `styles` | Stage (overlay/split), operator panel, presets, `--vj-*` tokens |
 | `crates/shader-compiler` | GLSL template assembly, Naga (=30.0.2) + vendored/patched WGSL writer recording the source map |
 | `crates/shader-compiler-wasm` | wasm-bindgen exports (`compile`, `templateLayout`) |
 | `packages/shader-compiler-wasm` | Built WASM (gitignored `dist/`) + Node loader |
-| `packages/frame-format` | Wire format v1 source of truth (TS): length-prefixed messages, frame encode/decode, streaming reader, golden fixtures. Spec: `packages/frame-format/README.md` |
+| `packages/frame-format` | Wire format v1 source of truth (TS): length-prefixed messages, frame encode/decode, streaming reader, golden fixtures. Spec: `packages/frame-format/README.md`. `tools/`: fake iPhone sender + synthetic frames (dev/test only) |
 | `packages/frame-format-swift` | Swift mirror of the wire format (SwiftPM `FrameFormat`, stdlib only) used by the iOS app |
 | `apps/ios` | iPhone capture app: Capacitor 8 (SPM) + React/Tailwind UI, Swift plugin `RcamCapture`, `CaptureCore` SwiftPM package |
 
@@ -39,6 +40,7 @@ Renderer reaches main only through `window.api` (preload). Renderer never import
 | Only the latest revision's result/diagnostics surface | RevisionGate + apply-controller tests, e2e item 5 | enforced |
 | Agents/tests never bring Electron to the front | `window-options.test.ts` (CLAUDECODE / RENDER_RIFF_BACKGROUND) | enforced |
 | WASM lives outside app.asar in the package | `scripts/smoke-packaged.sh` | enforced |
+| Capture: no duplicate frame ids across reconnect / link switch; bounded inbound queue (oldest frames dropped, control never); discovery not started at launch | `utility/capture/{session,forwarder,queue,service,e2e}.test.ts` | enforced |
 | TS and Swift wire format produce identical bytes | golden fixtures decoded/encoded by both vitest and `swift test (FrameFormat)` | enforced |
 
 ## Deliberate freedoms
@@ -54,6 +56,7 @@ Implementation inside each module is free as long as the invariants hold.
 | `VITE_RENDER_RIFF_SELFTEST=1` | Implies test hooks and runs the scripted scenario in `live/dev-selftest.ts` (edit, Naga error, substitution tests, natural WebGPU errors, stale overlap, metrics) | manual end-to-end check |
 | `RENDER_RIFF_BACKGROUND=1` (main-process env, not Vite); also implied when `CLAUDECODE` is set (Claude Code agent shells), unless `RENDER_RIFF_BACKGROUND=0` | Background launch: macOS accessory activation policy (no activation, no Dock icon), window created hidden then `showInactive()`, `backgroundThrottling: false`. Use `npm run dev:bg` | agents, self-test, E2E |
 | `VITE_APPLY_METRICS=1` | Logs apply timing samples (`live/apply-metrics.ts`) | T09 |
+| `VITE_CAPTURE_LOG=1` (+ `VITE_CAPTURE_TARGET=auto\|host[:port]\|usb:<id>[:port]`, default auto) | Injects `capture/dev-log.ts` into index.html (plugin in `electron.vite.config.ts`): connects and logs `[capture] frames= fps= lastId= ...` once a second from the frame MessagePort | manual capture check (S04) |
 
 Renderer console output appears in the terminal only with `ELECTRON_ENABLE_LOGGING=1 npm run dev`. Source of truth for the hooks: `apps/desktop/src/renderer/src/live/test-hooks.ts`.
 
@@ -69,3 +72,18 @@ Editor Cmd/Ctrl+Enter -> `live/apply-controller.ts` (RevisionGate) -> `window.ap
 - WASM + CJS glue live **outside** the asar, as an `extraResources` copy of `packages/shader-compiler-wasm/dist`: `RenderRiff.app/Contents/Resources/shader-compiler-wasm/{shader_compiler_wasm.js,shader_compiler_wasm_bg.wasm,package.json}`. `resolveWasmEntry()` (main/compiler-ipc.ts) uses `process.resourcesPath` when `app.isPackaged` and passes the path to the compiler utility as `--wasm-entry`. `RENDER_RIFF_WASM_ENTRY` overrides it.
 - Sketches: dev uses `<repo>/sketches`; packaged uses `<userData>/sketches` (`~/Library/Application Support/RenderRiff/sketches`). The default sketch is created there on first load from the built-in `DEFAULT_ACCELERATION` constant (`main/sketch-files.ts`); the external-change watcher works on that directory the same way.
 - Smoke: `RENDER_RIFF_SMOKE=1` (main-process env, runtime, same artifact as shipped) compiles the default sketch once through the real utility process, prints `[smoke] ok=... wgslLen=... wasm=<path>` and exits 0/1 without opening a window. `npm run smoke:packaged` (`scripts/smoke-packaged.sh`) packages, launches the binary directly with `RENDER_RIFF_BACKGROUND=1` and a throwaway `--user-data-dir`, and asserts ok=true, packaged=true and a WASM path under `Contents/Resources` and not in `app.asar`.
+
+## Capture (stage 2, S04)
+
+iPhone -> Mac stream (decision 0005, wire format `packages/frame-format/README.md`).
+
+- **Port**: the iPhone app listens on TCP **47800** (`CAPTURE_DEFAULT_PORT`, `src/shared/capture.ts`) on every interface; Bonjour type `_renderriff._tcp` (`CAPTURE_BONJOUR_TYPE`). The Mac always connects.
+- **Process layout**: main spawns one capture utility (`src/utility/capture.ts`) via `main/capture-host.ts` (compiler-host pattern: respawn with backoff, crash cap, then "unavailable" until `restart()`; after a respawn the renderer gets a new frame port and the last connect target is re-applied). Requests `list / connect / disconnect` go renderer -> preload (`window.api.capture`) -> main (`guardedHandle`, `assertCaptureTarget`) -> utility (parentPort). Status: utility -> main -> `capture:status` (state changes immediately, stats every 500 ms).
+- **Frames**: per renderer load main creates a `MessageChannelMain`, gives one end to the utility (`frame-port` message) and the other to the preload (`capture:port`), which hands it to the main world with `window.postMessage(CAPTURE_PORT_TAG)` once the page called `requestFramePort()`. The utility posts `{type:'frame', frameId, receivedAt, clockOffsetMs, payload: ArrayBuffer}`; the renderer decodes it with `decodeFramePayload` (sections are views, no copy) and acks. `MessagePortMain` can only transfer ports, so the payload is copied once into an exact-size ArrayBuffer and serialised once across the process boundary.
+- **Queue** (`utility/capture/forwarder.ts`): at most 2 frames in flight to the renderer (credit = ack); waiting frames sit in a `BoundedQueue` of 2 that drops the **oldest frame**; control messages (device status / error) are never dropped.
+- **Links** (`utility/capture/link.ts`): `CaptureLink` = one socket + `MessageReader`. TCP (`net.connect`, Wi-Fi/LAN/localhost) or USB through our own usbmuxd client (`usbmux.ts`: plist protocol v1 over `/var/run/usbmuxd`, ListDevices / Listen / Connect with the port in network byte order; after Connect the socket is a raw pipe). XML plist codec is in-repo (`plist.ts`, small subset, no XML DOM dependency).
+- **Discovery** (`discovery.ts`): usbmuxd Listen (USB only, re-subscribes if usbmuxd restarts) and `bonjour-service` browsing. Starts on the first `list()` or non-tcp `connect()`, not at launch (mDNS can raise the macOS Local Network prompt).
+- **Session** (`session.ts`): `auto` tries USB devices whose port answers, then Bonjour addresses (routable IPv4 first). While on Wi-Fi a USB attach triggers a switch (old link gets `stop` and is closed). Link loss or 3 s without bytes -> redial with backoff 250 ms .. 3 s. Sends `start` on connect, `ping` every 1 s; offset/RTT from `estimateClockOffset` over the last 16 pongs; latency = receive time - (sentAt - offset).
+- **No duplicate frames**: a frame id not newer than the last forwarded one is dropped (`duplicatesDropped`), unless it is more than 30 below it (the phone app restarted its session; accepted).
+- **Input seam**: renderer code consumes `CaptureSource` (`renderer/src/capture/capture-source.ts`: `onFrame({meta, sections, receivedAt, clockOffsetMs})`). Live = `createLiveCaptureSource(windowFramePorts(api))`; recordings (S06) and NDI plug in as other sources.
+- **Without an iPhone**: `node scripts/fake-sender.mjs [--port N --fps N --no-bonjour --drop-after N --overlap N --clock-skew MS]` (source `packages/frame-format/tools/fake-sender.ts`, also used by `utility/capture/e2e.test.ts`). USB smoke: `node scripts/usbmux-list.mjs [--watch]`.

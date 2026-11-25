@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import type { CapturePortOutbound } from '../../../shared/capture';
+import { ARKIT_CONVENTIONS, CLOCK_BASE, encodeFramePayload } from '@render-riff/frame-format';
+import { createLiveCaptureSource, type CapturedFrame } from './capture-source';
+import { parseCaptureTarget } from './target';
+
+function framePayload(frameId: number): Uint8Array {
+  return encodeFramePayload(
+    {
+      frameId,
+      timestamps: { arkit: 0, sentAt: 0, clockBase: { ...CLOCK_BASE } },
+      intrinsics: { fx: 1, fy: 1, cx: 1, cy: 1, referenceWidth: 2, referenceHeight: 2 },
+      cameraToWorld: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+      conventions: { ...ARKIT_CONVENTIONS },
+      trackingState: 'normal',
+    },
+    [
+      { name: 'rgb', format: 'jpeg', width: 2, height: 2, data: Uint8Array.from([0xff, 0xd8]) },
+      { name: 'depth', format: 'f32', width: 2, height: 2, data: new Float32Array(4) },
+    ],
+  );
+}
+
+function wait(ms: number) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+/** Port provider stand-in: the test hands ports over like the preload would. */
+function provider() {
+  let cb: ((p: MessagePort) => void) | null = null;
+  let requested = 0;
+  return {
+    subscribe(fn: (p: MessagePort) => void) {
+      cb = fn;
+      requested++;
+      return () => {
+        cb = null;
+      };
+    },
+    give(p: MessagePort) {
+      cb?.(p);
+    },
+    get requested() {
+      return requested;
+    },
+  };
+}
+
+function sendFrame(port: MessagePort, frameId: number) {
+  const bytes = framePayload(frameId);
+  const payload = bytes.slice().buffer;
+  const m: CapturePortOutbound = {
+    type: 'frame',
+    frameId,
+    receivedAt: 1,
+    clockOffsetMs: 2,
+    payload,
+  };
+  port.postMessage(m, [payload]);
+}
+
+describe('live CaptureSource', () => {
+  it('decodes frames from the port, emits {meta, sections} and acks each one', async () => {
+    const p = provider();
+    const src = createLiveCaptureSource(p);
+    expect(src.kind).toBe('live');
+    const got: CapturedFrame[] = [];
+    src.onFrame((f) => got.push(f));
+    const ch = new MessageChannel();
+    p.give(ch.port2);
+    const acks: unknown[] = [];
+    ch.port1.onmessage = (e) => acks.push(e.data);
+    sendFrame(ch.port1, 7);
+    sendFrame(ch.port1, 8);
+    await wait(30);
+    expect(got.map((f) => f.meta.frameId)).toEqual([7, 8]);
+    expect(got[0]!.sections.map((s) => s.name)).toEqual(['rgb', 'depth']);
+    expect(got[0]!.receivedAt).toBe(1);
+    expect(got[0]!.clockOffsetMs).toBe(2);
+    expect(acks).toEqual([
+      { type: 'ack', frameId: 7 },
+      { type: 'ack', frameId: 8 },
+    ]);
+    src.close();
+    ch.port1.close();
+  });
+
+  it('acks even an undecodable frame (so the utility is not stalled) and counts it', async () => {
+    const p = provider();
+    const src = createLiveCaptureSource(p);
+    const ch = new MessageChannel();
+    p.give(ch.port2);
+    const acks: unknown[] = [];
+    ch.port1.onmessage = (e) => acks.push(e.data);
+    const junk = new ArrayBuffer(8);
+    ch.port1.postMessage({
+      type: 'frame',
+      frameId: 3,
+      receivedAt: 0,
+      clockOffsetMs: null,
+      payload: junk,
+    });
+    await wait(30);
+    expect(acks).toEqual([{ type: 'ack', frameId: 3 }]);
+    expect(src.stats().decodeErrors).toBe(1);
+    src.close();
+    ch.port1.close();
+  });
+
+  it('switches to a new port (page reload / utility restart) and stops listening on close', async () => {
+    const p = provider();
+    const src = createLiveCaptureSource(p);
+    const ids: number[] = [];
+    src.onFrame((f) => ids.push(f.meta.frameId));
+    const a = new MessageChannel();
+    p.give(a.port2);
+    sendFrame(a.port1, 1);
+    await wait(20);
+    const b = new MessageChannel();
+    p.give(b.port2);
+    sendFrame(a.port1, 2); // old port: closed, ignored
+    sendFrame(b.port1, 3);
+    await wait(20);
+    src.close();
+    sendFrame(b.port1, 4);
+    await wait(20);
+    expect(ids).toEqual([1, 3]);
+    a.port1.close();
+    b.port1.close();
+  });
+
+  it('forwards control messages to onControl', async () => {
+    const p = provider();
+    const src = createLiveCaptureSource(p);
+    const kinds: string[] = [];
+    src.onControl((m) => kinds.push(m.kind));
+    const ch = new MessageChannel();
+    p.give(ch.port2);
+    ch.port1.postMessage({ type: 'control', message: { kind: 'error', code: 'x', message: 'y' } });
+    await wait(20);
+    expect(kinds).toEqual(['error']);
+    src.close();
+    ch.port1.close();
+  });
+});
+
+describe('parseCaptureTarget', () => {
+  it.each([
+    [undefined, { kind: 'auto' }],
+    ['', { kind: 'auto' }],
+    ['auto', { kind: 'auto' }],
+    ['127.0.0.1:47800', { kind: 'tcp', host: '127.0.0.1', port: 47800 }],
+    ['iphone.local', { kind: 'tcp', host: 'iphone.local', port: 47800 }],
+    ['usb:3', { kind: 'usb', deviceId: 3 }],
+    ['usb:3:47801', { kind: 'usb', deviceId: 3, port: 47801 }],
+  ])('%s', (input, expected) => {
+    expect(parseCaptureTarget(input)).toEqual(expected);
+  });
+  it('rejects garbage', () => {
+    expect(() => parseCaptureTarget('usb:x')).toThrow();
+    expect(() => parseCaptureTarget('h:99999')).toThrow();
+  });
+});

@@ -22,9 +22,21 @@ export interface BonjourBrowserLike {
   stop(): void;
 }
 
-/** Address to dial for a Bonjour service: first IPv4 address, else the advertised host name. */
+const IPV4 = /^\d+\.\d+\.\d+\.\d+$/;
+
+function rank(a: string): number {
+  if (IPV4.test(a)) return a.startsWith('169.254.') ? 1 : 0; // link-local v4 after routable v4
+  return a.toLowerCase().startsWith('fe80:') ? 3 : 2; // IPv6 (link-local needs a scope id)
+}
+
+/** Addresses to try for a Bonjour service, best first; the host name if none was resolved. */
+export function dialAddresses(s: WifiService): string[] {
+  const sorted = [...new Set(s.addresses)].sort((a, b) => rank(a) - rank(b));
+  return sorted.length > 0 ? sorted : [s.host];
+}
+
 export function dialAddress(s: WifiService): string {
-  return s.addresses.find((a) => /^\d+\.\d+\.\d+\.\d+$/.test(a)) ?? s.addresses[0] ?? s.host;
+  return dialAddresses(s)[0]!;
 }
 
 export function createBonjourBrowser(type = CAPTURE_BONJOUR_TYPE): BonjourBrowserLike {

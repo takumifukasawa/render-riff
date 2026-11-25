@@ -42,9 +42,10 @@ function deviceEntry(d: FakeDevice): PlistDict {
   };
 }
 
-export async function startFakeUsbmuxd(): Promise<FakeUsbmuxd> {
-  const dir = mkdtempSync(join(tmpdir(), 'rrmux-'));
-  const socketPath = join(dir, 'usbmuxd');
+/** `socketPath`: reuse a path (simulate a daemon restart); the caller owns its directory. */
+export async function startFakeUsbmuxd(reusePath?: string): Promise<FakeUsbmuxd> {
+  const dir = reusePath ? null : mkdtempSync(join(tmpdir(), 'rrmux-'));
+  const socketPath = reusePath ?? join(dir!, 'usbmuxd');
   const devices = new Map<number, FakeDevice>();
   const listeners = new Set<net.Socket>();
   const sockets = new Set<net.Socket>();
@@ -65,7 +66,8 @@ export async function startFakeUsbmuxd(): Promise<FakeUsbmuxd> {
     async close() {
       for (const s of sockets) s.destroy();
       await new Promise<void>((r) => server.close(() => r()));
-      rmSync(dir, { recursive: true, force: true });
+      if (dir) rmSync(dir, { recursive: true, force: true });
+      else rmSync(socketPath, { force: true });
     },
   };
 

@@ -262,6 +262,7 @@ export class CaptureSession {
     if (this.everConnected) this.stats.reconnects++;
     this.everConnected = true;
     this.attempt = 0;
+    this.lastError = null;
     this.samples = [];
     this.lastRx = this.now();
     link.onMessage((m) => this.handle(link, m));

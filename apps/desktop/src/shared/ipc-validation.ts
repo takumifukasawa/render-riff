@@ -1,4 +1,5 @@
 /** Runtime validation of renderer-supplied IPC payloads (the renderer is not trusted). */
+import type { CaptureTarget } from './capture';
 
 /** Max shader / sketch text accepted over IPC, in UTF-8 bytes. */
 export const MAX_CODE_BYTES = 256 * 1024;
@@ -70,4 +71,36 @@ export function isTrustedSenderUrl(
   if (u.protocol !== 'file:') return false;
   const expected = new URL(opts.rendererFileUrl);
   return u.pathname === expected.pathname;
+}
+
+const HOST_RE = /^[A-Za-z0-9._%:-]{1,253}$/;
+
+function isPort(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 65535;
+}
+
+/** Validates a capture target and returns a fresh object with only the known fields. */
+export function assertCaptureTarget(v: unknown): CaptureTarget {
+  const bad = (why: string) => new Error(`invalid capture target: ${why}`);
+  if (typeof v !== 'object' || v === null) throw bad('not an object');
+  const o = v as Record<string, unknown>;
+  switch (o['kind']) {
+    case 'auto':
+      return { kind: 'auto' };
+    case 'tcp': {
+      const host = o['host'];
+      if (typeof host !== 'string' || !HOST_RE.test(host)) throw bad('host');
+      if (!isPort(o['port'])) throw bad('port');
+      return { kind: 'tcp', host, port: o['port'] };
+    }
+    case 'usb': {
+      const id = o['deviceId'];
+      if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0) throw bad('deviceId');
+      if (o['port'] === undefined) return { kind: 'usb', deviceId: id };
+      if (!isPort(o['port'])) throw bad('port');
+      return { kind: 'usb', deviceId: id, port: o['port'] };
+    }
+    default:
+      throw bad('kind');
+  }
 }

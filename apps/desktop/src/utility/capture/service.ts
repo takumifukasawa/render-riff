@@ -13,6 +13,7 @@ import {
 import {
   UsbWatcher,
   dialAddress,
+  dialAddresses,
   type BonjourBrowserLike,
   type UsbmuxLike,
   type WifiService,
@@ -55,7 +56,7 @@ export function createCaptureService(deps: CaptureServiceDeps) {
           ...(mux && usb
             ? usb.list().map((d) => usbLinkSpec(mux, d.deviceId, CAPTURE_DEFAULT_PORT))
             : []),
-          ...wifiServices().map((s) => tcpLinkSpec(dialAddress(s), s.port)),
+          ...wifiServices().flatMap((s) => dialAddresses(s).map((a) => tcpLinkSpec(a, s.port))),
         ];
     }
   }
@@ -85,10 +86,18 @@ export function createCaptureService(deps: CaptureServiceDeps) {
     if (status().state !== 'idle') emit();
   }, deps.statusIntervalMs ?? 500);
 
-  usb?.start();
-  deps.bonjour?.start(onDevicesChanged);
+  // Discovery starts on first use, not at app launch: Bonjour browsing sends mDNS multicast,
+  // which can raise the macOS Local Network prompt; a plain TCP target never needs it.
+  let discovering = false;
+  function ensureDiscovery(): void {
+    if (discovering) return;
+    discovering = true;
+    usb?.start();
+    deps.bonjour?.start(onDevicesChanged);
+  }
 
   function list(): CaptureCandidate[] {
+    ensureDiscovery();
     const out: CaptureCandidate[] = [];
     for (const d of usb?.list() ?? []) {
       out.push({
@@ -116,6 +125,7 @@ export function createCaptureService(deps: CaptureServiceDeps) {
         case 'list':
           return { type: 'reply', id: req.id, ok: true, value: list() };
         case 'connect':
+          if (req.target.kind !== 'tcp') ensureDiscovery();
           forwarder.reset();
           session.connect(req.target);
           return { type: 'reply', id: req.id, ok: true, value: null };
@@ -145,8 +155,10 @@ export function createCaptureService(deps: CaptureServiceDeps) {
       clearInterval(statusTimer);
       session.dispose();
       forwarder.dispose();
-      usb?.stop();
-      deps.bonjour?.stop();
+      if (discovering) {
+        usb?.stop();
+        deps.bonjour?.stop();
+      }
     },
   };
 }

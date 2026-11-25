@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import type { CaptureStatus } from '../../shared/capture';
+import type { BonjourBrowserLike, UsbmuxLike } from './discovery';
+import { createCaptureService } from './service';
+
+function stubs() {
+  const calls = { bonjourStart: 0, listen: 0 };
+  const bonjour: BonjourBrowserLike = {
+    start: () => void calls.bonjourStart++,
+    services: () => [{ name: 'phone', host: 'phone.local', port: 47800, addresses: ['10.0.0.2'] }],
+    stop: () => {},
+  };
+  const usbmux: UsbmuxLike = {
+    listen: (h) => {
+      calls.listen++;
+      h.onAttach({ deviceId: 7, serialNumber: '0123456789ABCDEF', connectionType: 'USB' });
+      return Promise.resolve({ close: () => {} });
+    },
+    connect: () => Promise.reject(new Error('no port')),
+  };
+  return { calls, bonjour, usbmux };
+}
+
+describe('capture service', () => {
+  it('does not start discovery until list() or a non-tcp connect', async () => {
+    const st: CaptureStatus[] = [];
+    const s = stubs();
+    const svc = createCaptureService({ ...s, emitStatus: (x) => st.push(x) });
+    expect(s.calls).toEqual({ bonjourStart: 0, listen: 0 });
+    await svc.handle({
+      id: 1,
+      type: 'connect',
+      target: { kind: 'tcp', host: '127.0.0.1', port: 9 },
+    });
+    expect(s.calls).toEqual({ bonjourStart: 0, listen: 0 });
+    const reply = await svc.handle({ id: 2, type: 'list' });
+    expect(s.calls).toEqual({ bonjourStart: 1, listen: 1 });
+    await svc.handle({ id: 3, type: 'list' });
+    expect(s.calls).toEqual({ bonjourStart: 1, listen: 1 });
+    expect(reply).toMatchObject({ type: 'reply', id: 2, ok: true });
+    const list = (reply as { value: unknown }).value;
+    expect(list).toEqual([
+      {
+        id: 'usb:7',
+        link: 'usb',
+        label: 'USB device 7 (0123…CDEF)',
+        target: { kind: 'usb', deviceId: 7 },
+      },
+      {
+        id: 'wifi:phone',
+        link: 'wifi',
+        label: 'phone (10.0.0.2:47800)',
+        target: { kind: 'tcp', host: '10.0.0.2', port: 47800 },
+      },
+    ]);
+    expect(st[0]?.state).toBe('connecting');
+    svc.dispose();
+  });
+
+  it('auto connect starts discovery', async () => {
+    const s = stubs();
+    const svc = createCaptureService({ ...s, emitStatus: () => {} });
+    await svc.handle({ id: 1, type: 'connect', target: { kind: 'auto' } });
+    expect(s.calls).toEqual({ bonjourStart: 1, listen: 1 });
+    svc.dispose();
+  });
+});

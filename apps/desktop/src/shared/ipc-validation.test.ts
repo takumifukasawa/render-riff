@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_CODE_BYTES,
+  assertCaptureTarget,
   assertCompileRequest,
   assertSketchSave,
   isTrustedSenderUrl,
@@ -61,5 +62,41 @@ describe('isTrustedSenderUrl', () => {
     expect(isTrustedSenderUrl('file:///etc/passwd', o)).toBe(false);
     expect(isTrustedSenderUrl('https://evil.example/', o)).toBe(false);
     expect(isTrustedSenderUrl('', o)).toBe(false);
+  });
+});
+
+describe('assertCaptureTarget', () => {
+  it.each([
+    { kind: 'auto' },
+    { kind: 'tcp', host: '127.0.0.1', port: 47800 },
+    { kind: 'tcp', host: 'iphone.local', port: 1 },
+    { kind: 'tcp', host: 'fe80::1%en0', port: 65535 },
+    { kind: 'usb', deviceId: 3 },
+    { kind: 'usb', deviceId: 3, port: 47800 },
+  ])('accepts %j', (t) => {
+    expect(assertCaptureTarget(t)).toEqual(t);
+  });
+  it.each([
+    null,
+    'auto',
+    { kind: 'nfc' },
+    { kind: 'tcp', host: '', port: 1 },
+    { kind: 'tcp', host: 'a b', port: 1 },
+    { kind: 'tcp', host: 'x'.repeat(254), port: 1 },
+    { kind: 'tcp', host: 'h', port: 0 },
+    { kind: 'tcp', host: 'h', port: 65536 },
+    { kind: 'tcp', host: 'h', port: 1.5 },
+    { kind: 'usb', deviceId: -1 },
+    { kind: 'usb', deviceId: '3' },
+    { kind: 'usb', deviceId: 3, port: 0 },
+  ])('rejects %j', (t) => {
+    expect(() => assertCaptureTarget(t)).toThrow(/capture target/);
+  });
+  it('re-picks fields so nothing else rides along', () => {
+    expect(assertCaptureTarget({ kind: 'tcp', host: 'h', port: 2, extra: 'x' })).toEqual({
+      kind: 'tcp',
+      host: 'h',
+      port: 2,
+    });
   });
 });

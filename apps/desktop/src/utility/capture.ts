@@ -1,0 +1,43 @@
+// Capture utility-process entry (electron-vite main-side entry, forked once by main).
+// Owns discovery (usbmux + Bonjour), the link to the iPhone, the bounded inbound queue and stats.
+// Requests come over parentPort; frames go straight to the renderer over a MessagePort that
+// main hands over with a `frame-port` message (one per renderer load).
+import type { MessagePortMain } from 'electron';
+import type { CaptureRequest, CaptureUtilityMessage } from '../shared/capture';
+import { createBonjourBrowser } from './capture/discovery';
+import type { FramePortLike } from './capture/forwarder';
+import { createCaptureService } from './capture/service';
+import { UsbmuxClient } from './capture/usbmux';
+
+const parentPort = process.parentPort;
+
+function send(m: CaptureUtilityMessage): void {
+  parentPort.postMessage(m);
+}
+
+function wrapPort(port: MessagePortMain): FramePortLike {
+  return {
+    postMessage: (m) => port.postMessage(m),
+    onMessage: (cb) => {
+      port.on('message', (e) => cb(e.data));
+      port.start();
+    },
+    close: () => port.close(),
+  };
+}
+
+const service = createCaptureService({
+  usbmux: process.platform === 'darwin' ? new UsbmuxClient() : null,
+  bonjour: createBonjourBrowser(),
+  emitStatus: (status) => send({ type: 'status', status }),
+});
+
+parentPort.on('message', (e) => {
+  const m = e.data as { type?: unknown } | null;
+  if (m?.type === 'frame-port') {
+    const port = e.ports[0];
+    if (port) service.attachPort(wrapPort(port));
+    return;
+  }
+  void service.handle(m as CaptureRequest).then(send);
+});

@@ -1,8 +1,10 @@
 // Preload entry (built as CommonJS, sandboxed). Later tasks extend `api`.
 import { contextBridge, ipcRenderer } from 'electron';
+import { CAPTURE_PORT_TAG } from '../shared/capture';
 import { CHANNELS } from '../shared/channels';
 import type { CompileRequest, CompileResponse } from '../shared/compiler-protocol';
 import type { PreloadApi } from '../shared/preload-api';
+import { createCaptureApi } from './capture';
 import { createSketchApi } from './sketch';
 
 const api: PreloadApi = {
@@ -26,6 +28,10 @@ const api: PreloadApi = {
     },
   },
   sketch: createSketchApi(ipcRenderer),
+  capture: createCaptureApi(ipcRenderer, (port) => {
+    // Hand the port to the main world (contextBridge cannot carry MessagePorts).
+    window.postMessage({ type: CAPTURE_PORT_TAG }, '*', [port]);
+  }),
 };
 
 contextBridge.exposeInMainWorld('api', api);

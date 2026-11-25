@@ -1,0 +1,49 @@
+import type { IpcRenderer, IpcRendererEvent } from 'electron';
+import type { CaptureCandidate, CaptureStatus, CaptureTarget } from '../shared/capture';
+import { CHANNELS } from '../shared/channels';
+import type { CaptureApi } from '../shared/preload-api';
+
+/**
+ * `window.api.capture`. Frame ports arrive from main on every page load / utility restart; the
+ * latest one is held until the page asks for it (`requestFramePort`), then forwarded as they come.
+ */
+export function createCaptureApi(
+  ipc: IpcRenderer,
+  postToMainWorld: (port: MessagePort) => void,
+): CaptureApi {
+  let held: MessagePort | null = null;
+  let wanted = false;
+  ipc.on(CHANNELS.capturePort, (e: IpcRendererEvent) => {
+    const port = e.ports[0];
+    if (!port) return;
+    if (wanted) {
+      postToMainWorld(port);
+    } else {
+      held?.close();
+      held = port;
+    }
+  });
+  return {
+    list: () => ipc.invoke(CHANNELS.captureList) as Promise<CaptureCandidate[]>,
+    connect: async (target: CaptureTarget) => {
+      await ipc.invoke(CHANNELS.captureConnect, target);
+    },
+    disconnect: async () => {
+      await ipc.invoke(CHANNELS.captureDisconnect);
+    },
+    onStatus: (cb) => {
+      const listener = (_e: IpcRendererEvent, s: CaptureStatus) => cb(s);
+      ipc.on(CHANNELS.captureStatus, listener);
+      return () => {
+        ipc.removeListener(CHANNELS.captureStatus, listener);
+      };
+    },
+    requestFramePort: () => {
+      wanted = true;
+      if (held) {
+        postToMainWorld(held);
+        held = null;
+      }
+    },
+  };
+}

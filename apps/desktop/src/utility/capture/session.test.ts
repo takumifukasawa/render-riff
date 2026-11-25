@@ -131,6 +131,7 @@ describe('CaptureSession', () => {
     expect(r.session.status().lastError).toMatch(/ECONNREFUSED/);
     refuse = false;
     await until(() => r.session.status().state === 'connected');
+    expect(r.session.status().lastError).toBeNull();
   });
 
   it('auto prefers a USB device whose port answers, else Wi-Fi', async () => {
