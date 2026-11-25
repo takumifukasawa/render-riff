@@ -5,7 +5,8 @@
   "version": "0.0.0",
   "workspaces": [
     "apps/desktop",
-    "packages/frame-format"
+    "packages/frame-format",
+    "packages/shader-compiler-wasm"
   ],
   "scripts": {
     "dev": "npm run dev -w @render-riff/desktop",
@@ -13,7 +14,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:wasm": "bash scripts/build-wasm.sh"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

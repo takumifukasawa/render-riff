@@ -1,7 +1,8 @@
 # shader-compiler
 
 GLSL 450 **compute** -> WGSL compiler with a **WGSL -> GLSL source map** and
-structured GLSL error ranges. Rust library for now; the WASM build is T03.
+structured GLSL error ranges, plus the host-side particle template
+([Host template](#host-template)) and a WASM build for Node ([WASM](#wasm)).
 Decision: [`docs/decisions/0002-shader-compiler.md`](../../docs/decisions/0002-shader-compiler.md).
 
 ## API
@@ -13,7 +14,8 @@ map_wgsl_to_glsl(map: &[MapEntry], wgsl_offset: usize) -> Option<(Range<usize>, 
 
 - `CompileOutput { wgsl, map: Vec<MapEntry { wgsl_range, glsl_range, kind }> }`,
   `kind` is `Expr | Stmt | Function | Global`.
-- `Diagnostic { stage: Parse | Validate | Write, message, glsl_range: Option<_> }`.
+- `Diagnostic { stage: Parse | Validate | Write | Template, message, glsl_range: Option<_> }`
+  (`Template` only comes from the host template, see below).
 - **Units: all ranges are half-open UTF-8 byte offsets** (into the GLSL source
   or the generated WGSL). WebGPU's `GPUCompilationMessage.offset/length` are
   UTF-16 code units; convert at the boundary. Naga's WGSL output is ASCII for
@@ -27,6 +29,108 @@ map_wgsl_to_glsl(map: &[MapEntry], wgsl_offset: usize) -> Option<(Range<usize>, 
   see below). Returns `None` when there is no evidence — never a guessed line.
 - Debug helper: `cargo run -p shader-compiler --example dump_map -- file.comp`
   prints the WGSL and every map entry.
+
+## Host template
+
+`src/template.rs`. The user edits only **fragments**; stage 1 has one, the
+`acceleration` function (fragment id `"acceleration"`):
+
+```glsl
+vec3 acceleration(vec3 position, vec3 velocity, float time) { ... }
+```
+
+The template owns `#version 450`, the structs and buffers, bindings,
+`layout(local_size_x = 64)`, `const uint PARTICLE_COUNT` (option, default
+1,000,000, max 65535 \* 64 = 4,194,240 for a 1-D dispatch), the bounds check,
+and `main` (`v += acceleration(p, v, time) * deltaTime; p += v * deltaTime;`,
+`.w` of both vec4 preserved). Visible to the fragment: `time`, `deltaTime`,
+`resolution`, `float audio[8]`, `float midi[16]` (stage 1: audio/midi are 0).
+
+```rust
+assemble_particle_compute(fragment, &TemplateOptions) -> Result<Assembly { glsl, fragments }, LocatedDiagnostic>
+compile_particle_fragment(fragment, &TemplateOptions) -> ParticleCompile {
+    assembled_glsl, fragments, wgsl: Option<_>, map: Vec<LocatedMapEntry>, diagnostics: Vec<LocatedDiagnostic> }
+Assembly::locate(assembled_byte_range) -> Location { fragment_id: Option<String>, bytes, utf16, assembled_bytes }
+```
+
+- `fragments` is a list of `FragmentInsertion { fragment_id, assembled_range }`
+  (not a line offset), so more fragments can be spliced in later.
+- `Location` is fragment-relative when `fragment_id` is `Some`, otherwise
+  relative to the assembled GLSL (template-owned text). Ownership is decided by
+  `range.start`; a range running past a fragment's end is clipped to it.
+- `bytes` are UTF-8, `utf16` are UTF-16 code units (CodeMirror / JS strings);
+  they differ with Japanese comments (tested).
+- A call-site error caused by the fragment (e.g. wrong `acceleration`
+  signature) is reported where naga reports it: in the template's `main`,
+  `fragment_id: None`.
+- **Test hook** `TemplateOptions::inject_template_defect` puts
+  `float renderRiffDefect = renderRiffTemplateDefect;` into `main`, giving a
+  parse error located in the template. An out-of-range particle count is a
+  `Stage::Template` diagnostic with no location.
+
+### GPU layout (mirror this in TS; also returned by `templateLayout()`)
+
+Bind group 0, both used by the compute stage:
+
+| binding | GLSL                                                        | WebGPU                                |
+| ------- | ----------------------------------------------------------- | ------------------------------------- |
+| 0       | `layout(std430) buffer Particles { Particle particles[]; }` | `storage` (read_write), 32 B/particle |
+| 1       | `layout(std140) uniform Params { ... }`                     | `uniform`, 112 B                      |
+
+`struct Particle` (stride 32): `vec4 position` @0, `vec4 velocity` @16.
+
+`Params` (std140, 112 bytes, f32 little-endian):
+
+| offset | size | member                | meaning                                |
+| ------ | ---- | --------------------- | -------------------------------------- |
+| 0      | 4    | `float time`          | seconds                                |
+| 4      | 4    | `float deltaTime`     | seconds                                |
+| 8      | 8    | `vec2 resolution`     | pixels                                 |
+| 16     | 32   | `vec4 audioPacked[2]` | `audio[i] = audioPacked[i / 4][i % 4]` |
+| 48     | 64   | `vec4 midiPacked[4]`  | `midi[i] = midiPacked[i / 4][i % 4]`   |
+
+As a `Float32Array(28)`: `[0]=time, [1]=deltaTime, [2..4]=resolution,
+[4..12]=audio[0..8], [12..28]=midi[0..16]`. Why packed: WGSL rejects uniform
+arrays whose element stride is not a multiple of 16 (`array<f32, 8>`), and
+naga writes std140 `float[8]` as exactly that; `main` unpacks into private
+`float audio[8]` / `midi[16]`. `tests/template.rs` checks these offsets against
+naga's IR.
+
+## WASM
+
+`crates/shader-compiler-wasm` (cdylib, wasm-bindgen `=0.2.130`,
+serde-wasm-bindgen) -> `packages/shader-compiler-wasm/dist/` (gitignored):
+
+```sh
+npm run build:wasm   # = bash scripts/build-wasm.sh
+```
+
+The script adds the `wasm32-unknown-unknown` target if missing, runs
+`cargo build --target wasm32-unknown-unknown --release -p shader-compiler-wasm`,
+installs `wasm-bindgen-cli` into repo-local `.tools/` (gitignored) at the
+**exact** `wasm-bindgen` version in `Cargo.lock` if it is not there yet, and runs
+`wasm-bindgen --target nodejs` (CommonJS; `dist/package.json` marks it so inside
+the `"type": "module"` workspace). No wasm-pack; nothing runs cargo/npx at app
+runtime. To bump wasm-bindgen, change the `=` pin in the crate's `Cargo.toml`.
+
+`--target nodejs` because the consumer is an Electron `utilityProcess` (Node):
+the module reads the `.wasm` next to it with `fs` and instantiates
+synchronously on `require`.
+
+JS API (`packages/shader-compiler-wasm/src/index.ts` has the TS types and
+`loadShaderCompiler()`):
+
+- `compile(fragmentSrc, options?: { particleCount?, injectTemplateDefect? })`
+  -> `{ ok, wgsl: string | null, map, diagnostics, assembledGlsl, fragments }`
+  as plain objects (serde-wasm-bindgen JSON-compatible serializer: `null`, not
+  `undefined`; camelCase). Ranges are `{ start, end }`; locations are
+  `{ fragmentId: string | null, bytes, utf16, assembledBytes }`. Shader errors
+  never throw; malformed options (unknown key, wrong type) throw.
+- `templateLayout()` -> workgroup size, bindings, particle/params byte layout.
+
+Checks: `.harness/checks.sh` has `wasm build` (runs when `crates/`, the package,
+the script or Cargo files change) before `vitest`, and the vitest check builds
+the WASM itself when `dist/` is missing (fresh clone).
 
 ## Approach
 

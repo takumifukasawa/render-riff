@@ -12,3 +12,6 @@ docs
 AGENTS.md
 CLAUDE.md
 .vitest
+
+# Vendored upstream code (keep byte-identical to upstream)
+crates/**/vendor
