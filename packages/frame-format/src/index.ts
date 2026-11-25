@@ -56,3 +56,20 @@ export {
   type StreamStatus,
 } from './control';
 export { estimateClockOffset, type ClockEstimate, type ClockSample } from './clock';
+export {
+  CLIP_HEADER_BYTES,
+  CLIP_INDEX_ENTRY_BYTES,
+  CLIP_TRAILER_BYTES,
+  CLIP_VERSION,
+  ClipReader,
+  ClipWriter,
+  bytesSource,
+  encodeClipFooter,
+  encodeClipHeader,
+  openClip,
+  type ByteSource,
+  type ClipEntry,
+  type ClipFrame,
+  type ClipFrameInfo,
+  type ClipSink,
+} from './recording';

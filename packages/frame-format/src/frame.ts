@@ -83,6 +83,11 @@ export interface FrameMeta {
   trackingState: string;
   /** ARKit limited reason (initializing, excessiveMotion, insufficientFeatures, relocalizing). */
   trackingReason?: string;
+  /**
+   * Optional (added by the phone app from stage 2 / S05; no wire version change). Opaque string,
+   * constant for one capture session of the phone app. A new value = the frame id sequence restarted.
+   */
+  sessionId?: string;
   sections: SectionInfo[];
 }
 
@@ -273,6 +278,7 @@ function readMeta(value: unknown): FrameMeta {
     },
     trackingState: f.string('trackingState'),
     trackingReason: f.optionalString('trackingReason'),
+    sessionId: f.optionalString('sessionId'),
     sections,
   });
 }
