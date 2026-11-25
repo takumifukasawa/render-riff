@@ -1,0 +1,107 @@
+import XCTest
+@testable import FrameFormat
+
+final class FrameTests: XCTestCase {
+    let meta = FrameMetaInput(
+        frameId: 7, timestamps: FrameTimestamps(arkit: 1234.5, sentAt: 1764000000000.25),
+        intrinsics: Intrinsics(fx: 10, fy: 11, cx: 4, cy: 3, referenceWidth: 8, referenceHeight: 6),
+        cameraToWorld: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, 1.5, -2, 1], trackingState: "normal")
+    let depth: [Float] = [0.5, 1, 1.5, 2, 0.25, 0.75, 1.25, 1.75, 3, 3.5, 4, 0]
+
+    func sections() -> [SectionInput] {
+        [
+            SectionInput(name: "rgb", format: "jpeg", width: 8, height: 6, data: [0xFF, 0xD8, 0xFF, 0xD9]),
+            .f32(name: "depth", width: 4, height: 3, values: depth),
+            SectionInput(name: "confidence", format: "u8", width: 4, height: 3, data: [0, 1, 2, 2, 1, 0, 2, 2, 1, 1, 0, 2]),
+        ]
+    }
+
+    func testRoundTrip() throws {
+        let f = try decodeFramePayload(encodeFramePayload(meta: meta, sections: sections()))
+        XCTAssertEqual(f.meta.formatVersion, 1)
+        XCTAssertEqual(f.meta.input, meta)
+        XCTAssertEqual(try f.section(named: "depth")!.float32Values(), depth)
+        XCTAssertNil(f.section(named: "personMask"))
+        XCTAssertEqual(f.sections.map { $0.info.offset % 8 }, [0, 0, 0])
+    }
+
+    func testPacksStridedRows() throws {
+        var padded: [Float] = []
+        for y in 0..<3 { padded += depth[(y * 4)..<(y * 4 + 4)] + [-999] }
+        var s = sections()
+        s[1] = .f32(name: "depth", width: 4, height: 3, values: padded, rowStride: 20)
+        s.append(SectionInput(
+            name: "personMask", format: "u8", width: 4, height: 3,
+            data: [1, 0, 1, 0, 9, 9, 0, 1, 0, 1, 9, 9, 1, 1, 0, 0, 9, 9], rowStride: 6))
+        let f = try decodeFramePayload(encodeFramePayload(meta: meta, sections: s))
+        XCTAssertEqual(f.section(named: "depth")!.info.rowStride, 16)
+        XCTAssertEqual(try f.section(named: "depth")!.float32Values(), depth)
+        XCTAssertEqual(Array(f.section(named: "personMask")!.data), [1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0])
+    }
+
+    func testUnknownSectionAndMetaKeysAreSkippable() throws {
+        var s = sections()
+        s.insert(SectionInput(name: "normals", format: "x-future", width: 1, height: 1, data: [5, 6, 7]), at: 2)
+        let payload = try encodeFramePayload(meta: meta, sections: s)
+        // Rewrite the metadata with an extra key a newer sender might add.
+        let metaLen = Int(readU32LE(payload, 8))
+        guard case .object(var o) = try JSONValue.parse(payload[16..<(16 + metaLen)]) else { return XCTFail() }
+        o["futureKey"] = .object(["a": .number(1)])
+        let json = try JSONValue.object(o).canonicalBytes()
+        let oldStart = (16 + metaLen + 7) / 8 * 8
+        let newStart = (16 + json.count + 7) / 8 * 8
+        var rebuilt = Array(payload[0..<8])
+        appendU32LE(&rebuilt, UInt32(json.count))
+        appendU32LE(&rebuilt, 0)
+        rebuilt += json + [UInt8](repeating: 0, count: newStart - 16 - json.count) + payload[oldStart...]
+        let f = try decodeFramePayload(rebuilt)
+        XCTAssertEqual(f.sections.map(\.info.name), ["rgb", "depth", "normals", "confidence"])
+        XCTAssertEqual(Array(f.section(named: "normals")!.data), [5, 6, 7])
+        XCTAssertEqual(Array(f.section(named: "confidence")!.data), Array(sections()[2].data))
+    }
+
+    func testRejectsInvalidFrames() throws {
+        XCTAssertThrowsError(try encodeFramePayload(meta: meta, sections: Array(sections().dropFirst())))
+        var m = meta
+        m.frameId = 1 << 53
+        XCTAssertThrowsError(try encodeFramePayload(meta: m, sections: sections()))
+        var s = sections()
+        s[1].data.removeLast(4)
+        XCTAssertThrowsError(try encodeFramePayload(meta: meta, sections: s))
+        let good = try encodeFramePayload(meta: meta, sections: sections())
+        var bad = good
+        bad[0] = 0x58
+        XCTAssertThrowsError(try decodeFramePayload(bad)) { XCTAssertEqual(($0 as? FrameFormatError)?.code, .badMagic) }
+        bad = good
+        bad[4] = 2
+        XCTAssertThrowsError(try decodeFramePayload(bad)) { XCTAssertEqual(($0 as? FrameFormatError)?.code, .unsupportedVersion) }
+        XCTAssertThrowsError(try decodeFramePayload(Array(good.dropLast())))
+    }
+
+    func testControlRoundTripAndUnknownKind() throws {
+        let all: [ControlMessage] = [
+            .ping(t0: 1.5), .pong(t0: 1, t1: 2.25, t2: 3.5), .start, .stop,
+            .config(StreamConfig(rgb: .init(width: 960, height: 720, quality: 0.7), fps: 30, depthEncoding: "f32", personMask: true)),
+            .status(StreamStatus(state: "idle", fps: 0, framesSent: 0, framesDropped: 0, personMaskSupported: false, link: "wifi")),
+            .error(code: "x", message: "y"),
+        ]
+        for m in all {
+            guard case .control(let back) = try decodeMessage(decodeMessageBytes(encodeControlMessage(m))) else { return XCTFail() }
+            XCTAssertEqual(back, m)
+        }
+        XCTAssertEqual(try encodeControlPayload(.pong(t0: 1, t1: 2, t2: 3)), Array(#"{"t0":1,"t1":2,"t2":3}"#.utf8))
+        guard case .unknown(200, [1]) = try decodeMessage(RawMessage(kind: 200, payload: [1])) else { return XCTFail() }
+        XCTAssertThrowsError(try decodeMessage(RawMessage(kind: 3, payload: Array(#"{"t0":1}"#.utf8))))
+    }
+
+    func testClockOffset() {
+        XCTAssertNil(estimateClockOffset([]))
+        XCTAssertEqual(
+            estimateClockOffset([ClockSample(t0: 100, t1: 1105, t2: 1107, t3: 112)]),
+            ClockEstimate(offset: 1000, rtt: 10, samples: 1))
+        let best = estimateClockOffset([
+            ClockSample(t0: 0, t1: 1040, t2: 1040, t3: 50), ClockSample(t0: 0, t1: 1001, t2: 1001, t3: 2),
+        ])
+        XCTAssertEqual(best, ClockEstimate(offset: 1000, rtt: 2, samples: 2))
+    }
+}
