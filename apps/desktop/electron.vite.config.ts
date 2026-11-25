@@ -5,7 +5,14 @@ import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
   main: {},
-  preload: {},
+  // Sandboxed preload scripts cannot be ES modules: emit CommonJS (index.cjs).
+  preload: {
+    build: {
+      rollupOptions: {
+        output: { format: 'cjs', entryFileNames: '[name].cjs' },
+      },
+    },
+  },
   renderer: {
     resolve: { alias: { '@shared': resolve('src/shared') } },
     plugins: [react(), tailwindcss()],
