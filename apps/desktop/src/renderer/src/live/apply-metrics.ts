@@ -1,0 +1,69 @@
+// Per-apply timing samples for T09 (statistics/UI are built there). A small
+// in-memory ring; optionally echoed to the console (VITE_APPLY_METRICS=1).
+
+/** All `*At` fields are `performance.now()`-style ms timestamps in the renderer. */
+export interface ApplySample {
+  revision: number;
+  outcome: ApplyOutcomeStatus;
+  /** Set when the WGSL came from the substitution test harness. */
+  substitution: string | null;
+  /** Apply pressed (controller entry). */
+  pressedAt: number;
+  compileSentAt: number;
+  compileReturnedAt: number | null;
+  /** WASM conversion inside the utility process. */
+  convertMs: number | null;
+  /** main <-> utility round trip (includes convertMs). */
+  utilityRoundTripMs: number | null;
+  /** renderer <-> main round trip as measured by preload (includes the two above). */
+  ipcRoundTripMs: number | null;
+  engineSentAt: number | null;
+  engineReturnedAt: number | null;
+  moduleMs: number | null;
+  compilationInfoMs: number | null;
+  pipelineMs: number | null;
+  /** Submit of the first frame that used the new pipeline. */
+  firstFrameAt: number | null;
+  /** firstFrameAt - pressedAt when applied, else last known timestamp - pressedAt. */
+  totalMs: number;
+}
+
+export type ApplyOutcomeStatus =
+  'applied' | 'compile-failed' | 'gpu-failed' | 'host-error' | 'stale' | 'disposed';
+
+export class ApplyMetrics {
+  private readonly ring: ApplySample[] = [];
+
+  constructor(
+    readonly capacity = 256,
+    private readonly echo: ((line: string, sample: ApplySample) => void) | null = null,
+  ) {}
+
+  record(s: ApplySample): void {
+    this.ring.push(s);
+    if (this.ring.length > this.capacity) this.ring.shift();
+    this.echo?.(formatSample(s), s);
+  }
+
+  /** Oldest first. */
+  samples(): ApplySample[] {
+    return [...this.ring];
+  }
+
+  clear(): void {
+    this.ring.length = 0;
+  }
+}
+
+const ms = (v: number | null) => (v === null ? '-' : v.toFixed(2));
+
+export function formatSample(s: ApplySample): string {
+  const compile = s.compileReturnedAt === null ? null : s.compileReturnedAt - s.compileSentAt;
+  return (
+    `[apply-metrics] rev ${s.revision} ${s.outcome}${s.substitution ? ` (SUBSTITUTION TEST: ${s.substitution})` : ''} ` +
+    `total=${ms(s.totalMs)} compile=${ms(compile)} convert=${ms(s.convertMs)} ` +
+    `utility=${ms(s.utilityRoundTripMs)} ipc=${ms(s.ipcRoundTripMs)} module=${ms(s.moduleMs)} ` +
+    `info=${ms(s.compilationInfoMs)} pipeline=${ms(s.pipelineMs)} ` +
+    `firstFrame=${s.firstFrameAt === null ? '-' : ms(s.firstFrameAt - s.pressedAt)}`
+  );
+}

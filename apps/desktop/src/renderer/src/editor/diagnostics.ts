@@ -17,8 +17,8 @@ export interface EditorDiagnostic {
   message: string;
   /** UTF-16 range in the edited GLSL. `null`: no user location, so never underlined. */
   range: Utf16Range | null;
-  /** Generated WGSL and, if known, the referenced UTF-16 range inside it. */
-  wgsl?: { text: string; range?: Utf16Range };
+  /** Generated WGSL and, if known, the referenced UTF-16 range and 1-based line:column inside it. */
+  wgsl?: { text: string; range?: Utf16Range; position?: { line: number; column: number } };
 }
 
 /** Structural subset of the shader-compiler `Diagnostic`. */

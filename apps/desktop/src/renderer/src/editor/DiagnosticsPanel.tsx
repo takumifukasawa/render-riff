@@ -21,6 +21,11 @@ function Row({ d }: { d: EditorDiagnostic }) {
         <span className="rounded bg-red-900/60 px-1.5 py-0.5 font-semibold">{d.stage}</span>
         <span className="font-mono text-neutral-400">{d.path}</span>
         {!d.range && <span className="text-neutral-500">(no source position)</span>}
+        {d.wgsl?.position && (
+          <span className="font-mono text-neutral-500">
+            WGSL {d.wgsl.position.line}:{d.wgsl.position.column}
+          </span>
+        )}
       </div>
       <p className="mt-1 text-sm whitespace-pre-wrap">{d.message}</p>
       {d.wgsl && (

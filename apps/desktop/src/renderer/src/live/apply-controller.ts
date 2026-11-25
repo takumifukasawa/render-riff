@@ -1,0 +1,202 @@
+// Apply pipeline (no React): edited GLSL -> compiler host -> WGSL -> Engine,
+// with diagnostics for the editor. Only the latest revision may change what the
+// user sees: every await is followed by a revision check, and anything stale is
+// dropped (no diagnostics update, no engine call).
+//
+//   apply(text)
+//     revision = gate.issue()
+//     compile(text, revision)            -- Naga diagnostics? show them, stop (visuals keep running)
+//     engine.applyCompute(wgsl, revision) -- WebGPU messages / pipeline error? back-map and show
+//     success                            -- clear diagnostics
+import type { CompileResult } from '@render-riff/shader-compiler-wasm';
+import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
+import { RevisionGate } from '../../../shared/revision-gate';
+import { fromCompilerDiagnostic, type EditorDiagnostic } from '../editor/diagnostics';
+import type { ApplyResult } from '../engine/engine';
+import { ApplyMetrics, type ApplyOutcomeStatus, type ApplySample } from './apply-metrics';
+import { backmapWebGpuMessage } from './wgsl-backmap';
+import { substituteWgsl, type Substitution, type SubstitutionKind } from './wgsl-substitution';
+
+export interface ApplyControllerDeps {
+  compile: (req: CompileRequest) => Promise<CompileResponse>;
+  applyCompute: (wgsl: string, revision: number) => Promise<ApplyResult>;
+  /** Called with the full list for the current revision (an empty list clears). */
+  onDiagnostics: (list: readonly EditorDiagnostic[]) => void;
+  sketchPath: string;
+  /** Path shown in the diagnostics panel. */
+  displayPath: string;
+  fragmentId?: string;
+  now?: () => number;
+  metrics?: ApplyMetrics;
+  log?: Pick<Console, 'info' | 'warn'>;
+}
+
+export interface ApplyOptions {
+  /** Dev/test only: mutate the compiled WGSL (see wgsl-substitution.ts). */
+  substitution?: SubstitutionKind;
+}
+
+export interface ApplyOutcome {
+  revision: number;
+  status: ApplyOutcomeStatus;
+  /** What was shown (empty on success); `null` when stale (nothing shown). */
+  diagnostics: readonly EditorDiagnostic[] | null;
+  substitution: SubstitutionKind | null;
+  sample: ApplySample;
+}
+
+const SUBSTITUTION_LABEL = '[substitution test] ';
+
+/** WebGPU compilation messages + pipeline error -> editor diagnostics. */
+export function webGpuDiagnostics(
+  result: Pick<ApplyResult, 'messages' | 'pipelineError'>,
+  compiled: { wgsl: string; map: CompileResult['map'] },
+  path: string,
+  fragmentId: string,
+): EditorDiagnostic[] {
+  const out: EditorDiagnostic[] = [];
+  for (const m of result.messages) {
+    if (m.type !== 'error') continue;
+    const b = backmapWebGpuMessage(m, compiled, fragmentId);
+    const wgsl: EditorDiagnostic['wgsl'] = { text: compiled.wgsl };
+    if (b.wgslRange) wgsl.range = b.wgslRange;
+    if (b.line !== null && b.column !== null) wgsl.position = { line: b.line, column: b.column };
+    out.push({ path, stage: 'WebGPU', message: m.message, range: b.range, wgsl });
+  }
+  const pe = result.pipelineError;
+  if (pe) {
+    const message = pe.reason ? `${pe.message} (${pe.reason})` : pe.message;
+    // A validation error without compilation messages is still a WebGPU-stage problem.
+    const stage = pe.kind === 'validation' && out.length === 0 ? 'WebGPU' : 'Pipeline';
+    out.push({ path, stage, message, range: null, wgsl: { text: compiled.wgsl } });
+  }
+  return out;
+}
+
+export function createApplyController(deps: ApplyControllerDeps) {
+  const fragmentId = deps.fragmentId ?? 'acceleration';
+  const now = deps.now ?? (() => performance.now());
+  const metrics = deps.metrics ?? new ApplyMetrics();
+  const log = deps.log ?? console;
+  const gate = new RevisionGate();
+  const target = `${deps.sketchPath}\u0000${fragmentId}`;
+  const path = deps.displayPath;
+
+  async function apply(text: string, opts: ApplyOptions = {}): Promise<ApplyOutcome> {
+    const pressedAt = now();
+    const revision = gate.issue(target);
+    const substitution = opts.substitution ?? null;
+    const sample: ApplySample = {
+      revision,
+      outcome: 'stale',
+      substitution,
+      pressedAt,
+      compileSentAt: pressedAt,
+      compileReturnedAt: null,
+      convertMs: null,
+      utilityRoundTripMs: null,
+      ipcRoundTripMs: null,
+      engineSentAt: null,
+      engineReturnedAt: null,
+      moduleMs: null,
+      compilationInfoMs: null,
+      pipelineMs: null,
+      firstFrameAt: null,
+      totalMs: 0,
+    };
+    const latest = () => gate.accept(target, revision);
+    const finish = (
+      status: ApplyOutcomeStatus,
+      diagnostics: readonly EditorDiagnostic[] | null,
+    ): ApplyOutcome => {
+      sample.outcome = status;
+      const end =
+        sample.firstFrameAt ?? sample.engineReturnedAt ?? sample.compileReturnedAt ?? now();
+      sample.totalMs = end - pressedAt;
+      metrics.record(sample);
+      if (diagnostics) deps.onDiagnostics(diagnostics);
+      return { revision, status, diagnostics, substitution, sample };
+    };
+    const label = (list: EditorDiagnostic[]) =>
+      substitution ? list.map((d) => ({ ...d, message: SUBSTITUTION_LABEL + d.message })) : list;
+
+    sample.compileSentAt = now();
+    const res = await deps.compile({
+      sketchPath: deps.sketchPath,
+      fragmentId,
+      code: text,
+      revision,
+    });
+    sample.compileReturnedAt = now();
+    sample.convertMs = res.timing.convertMs;
+    sample.utilityRoundTripMs = res.timing.utilityRoundTripMs;
+    sample.ipcRoundTripMs = res.timing.ipcRoundTripMs;
+    if (res.revision !== revision || !latest()) return finish('stale', null);
+
+    if (!res.result) {
+      return finish('host-error', [
+        {
+          path,
+          stage: 'Pipeline',
+          message: `compiler host: ${res.hostError ?? 'no result'}`,
+          range: null,
+        },
+      ]);
+    }
+    const compiled = res.result;
+    if (compiled.diagnostics.length > 0 || compiled.wgsl === null) {
+      const list = compiled.diagnostics.map((d) => fromCompilerDiagnostic(d, path, fragmentId));
+      if (list.length === 0)
+        list.push({ path, stage: 'Write', message: 'no WGSL produced', range: null });
+      return finish('compile-failed', list);
+    }
+
+    let wgsl = compiled.wgsl;
+    if (substitution) {
+      let s: Substitution;
+      try {
+        s = substituteWgsl(substitution, { wgsl, map: compiled.map }, fragmentId);
+      } catch (e) {
+        return finish('gpu-failed', [
+          { path, stage: 'Pipeline', message: SUBSTITUTION_LABEL + String(e), range: null },
+        ]);
+      }
+      log.info(`[apply] rev ${revision} SUBSTITUTION TEST (${substitution}): ${s.description}`);
+      wgsl = s.wgsl;
+    }
+
+    sample.engineSentAt = now();
+    const r = await deps.applyCompute(wgsl, revision);
+    sample.engineReturnedAt = now();
+    sample.moduleMs = r.timings.moduleMs;
+    sample.compilationInfoMs = r.timings.compilationInfoMs;
+    sample.pipelineMs = r.timings.pipelineMs;
+    sample.firstFrameAt = r.timings.firstFrameAt;
+    if (!latest()) return finish('stale', null);
+    switch (r.status) {
+      case 'applied':
+        return finish('applied', []);
+      case 'stale':
+        return finish('stale', null);
+      case 'disposed':
+        return finish('disposed', null);
+      case 'failed': {
+        const list = webGpuDiagnostics(r, { wgsl, map: compiled.map }, path, fragmentId);
+        if (list.length === 0) {
+          list.push({
+            path,
+            stage: 'WebGPU',
+            message: 'pipeline failed',
+            range: null,
+            wgsl: { text: wgsl },
+          });
+        }
+        return finish('gpu-failed', label(list));
+      }
+    }
+  }
+
+  return { apply, metrics };
+}
+
+export type ApplyController = ReturnType<typeof createApplyController>;
