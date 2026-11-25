@@ -35,3 +35,16 @@
 ## 2026-11-25 Final review caught a bug the e2e missed
 - A superseded valid revision could still go live when a newer revision failed at compile; e2e 5b asserted only the visible diagnostics, not `computeRevision`.
 - If it recurs: assert the engine's active revision, not just the UI, in ordering tests.
+
+## 2026-11-25 Node Buffer#slice is a view: `.buffer` of a socket chunk is the whole pool
+- Symptom: frames posted from the capture utility failed to decode in the receiver (`bad-magic`) although the session had decoded them fine.
+- Cause: `MessageReader` returns payloads as views of the pushed chunk; socket chunks are Node `Buffer`s, and `Buffer#slice()` returns a view (unlike `Uint8Array#slice`), so `payload.slice().buffer` was the whole underlying allocation.
+- Fix / if it recurs: copy explicitly into a new `Uint8Array(len)` before taking `.buffer` (`ownedCopy` in `utility/capture/forwarder.ts`; test with a `Buffer` subarray input).
+
+## 2026-11-25 Electron MessagePortMain cannot transfer ArrayBuffers
+- `MessagePortMain.postMessage(message, transfer?)` only accepts `MessagePortMain[]` in `transfer`. From a utility process, a frame's ArrayBuffer is serialised (copied) once on its way to the renderer; there is no zero-copy path across processes. Keep the payload as one exact-size ArrayBuffer (not JSON / number arrays) and decode sections as views on the renderer side.
+
+## 2026-11-25 usbmuxd: no devices although devicectl shows the iPhone "connected"
+- Symptom: `node scripts/usbmux-list.mjs` prints 0 devices, while `xcrun devicectl list devices` lists the iPhone as connected.
+- Cause: devicectl also counts CoreDevice-over-network pairing; usbmuxd ListDevices (USB) is empty unless the phone is on the cable (and `ioreg -p IOUSB` lists it).
+- If it recurs: check `ioreg -p IOUSB -w0 | grep -i iphone` first; replug / trust the Mac on the phone.

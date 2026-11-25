@@ -7,5 +7,9 @@
   "types": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "bonjour-service": "^1.4.4",
+    "jpeg-js": "^0.4.4"
   }
 }

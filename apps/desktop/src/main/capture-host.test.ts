@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest';
+import type { CaptureRequest, CaptureStatus, CaptureUtilityMessage } from '../shared/capture';
+import { emptyCaptureStats } from '../shared/capture';
+import { createCaptureHost, type CaptureUtilityHandle } from './capture-host';
+
+class FakeChild implements CaptureUtilityHandle {
+  posted: CaptureRequest[] = [];
+  ports: string[] = [];
+  killed = false;
+  private msg: (m: CaptureUtilityMessage) => void = () => {};
+  private exit: (c: number | null) => void = () => {};
+  post(m: CaptureRequest): void {
+    this.posted.push(m);
+  }
+  postPort(port: unknown): void {
+    this.ports.push(port as string);
+  }
+  onMessage(cb: (m: CaptureUtilityMessage) => void): void {
+    this.msg = cb;
+  }
+  onExit(cb: (c: number | null) => void): void {
+    this.exit = cb;
+  }
+  kill(): void {
+    this.killed = true;
+  }
+  emit(m: CaptureUtilityMessage): void {
+    this.msg(m);
+  }
+  reply(i: number, value: unknown = null): void {
+    this.emit({ type: 'reply', id: this.posted[i]!.id, ok: true, value });
+  }
+  crash(code: number | null = 1): void {
+    this.exit(code);
+  }
+}
+
+function manualTimers() {
+  const q: { fn: () => void; ms: number }[] = [];
+  return {
+    q,
+    schedule: (fn: () => void, ms: number) => {
+      const t = { fn, ms };
+      q.push(t);
+      return t;
+    },
+    cancel: (h: unknown) => {
+      const i = q.indexOf(h as (typeof q)[number]);
+      if (i >= 0) q.splice(i, 1);
+    },
+    fire: () => q.shift()?.fn(),
+  };
+}
+
+function setup(opts: { crashCap?: number } = {}) {
+  const children: FakeChild[] = [];
+  const timers = manualTimers();
+  const rendererPorts: string[] = [];
+  const statuses: CaptureStatus[] = [];
+  let pair = 0;
+  let t = 0;
+  const host = createCaptureHost(
+    () => {
+      const c = new FakeChild();
+      children.push(c);
+      return c;
+    },
+    {
+      makePortPair: () => {
+        pair++;
+        return [`utility-${pair}`, `renderer-${pair}`];
+      },
+      sendRendererPort: (p) => rendererPorts.push(p as string),
+      onStatus: (s) => statuses.push(s),
+      schedule: timers.schedule,
+      cancel: timers.cancel,
+      now: () => t,
+      crashCap: opts.crashCap ?? 3,
+      baseDelayMs: 100,
+    },
+  );
+  return {
+    host,
+    children,
+    timers,
+    rendererPorts,
+    statuses,
+    advance: (ms: number) => (t += ms),
+    last: () => children.at(-1)!,
+  };
+}
+
+const status = (state: CaptureStatus['state']): CaptureStatus => ({
+  state,
+  target: null,
+  link: null,
+  endpoint: null,
+  lastError: null,
+  device: null,
+  stats: emptyCaptureStats(),
+});
+
+describe('capture host', () => {
+  it('spawns the utility once and matches replies to requests by id', async () => {
+    const s = setup();
+    expect(s.children.length).toBe(1);
+    const p1 = s.host.request({ type: 'list' });
+    const p2 = s.host.request({ type: 'disconnect' });
+    s.last().reply(1, 'second');
+    s.last().reply(0, ['first']);
+    await expect(p1).resolves.toEqual(['first']);
+    await expect(p2).resolves.toBe('second');
+    expect(s.children.length).toBe(1);
+  });
+
+  it('rejects a request with the utility error message', async () => {
+    const s = setup();
+    const p = s.host.request({ type: 'list' });
+    s.last().emit({ type: 'reply', id: s.last().posted[0]!.id, ok: false, error: 'boom' });
+    await expect(p).rejects.toThrow('boom');
+  });
+
+  it('gives the utility and the renderer the two ends of a fresh port per renderer load', () => {
+    const s = setup();
+    s.host.attachRenderer();
+    s.host.attachRenderer(); // reload
+    expect(s.last().ports).toEqual(['utility-1', 'utility-2']);
+    expect(s.rendererPorts).toEqual(['renderer-1', 'renderer-2']);
+  });
+
+  it('forwards status messages', () => {
+    const s = setup();
+    s.last().emit({ type: 'status', status: status('connected') });
+    expect(s.statuses.map((x) => x.state)).toEqual(['connected']);
+  });
+
+  it('on a crash: fails pending requests, respawns with backoff, re-attaches the port and re-connects', async () => {
+    const s = setup();
+    s.host.attachRenderer();
+    const c = s.host.request({ type: 'connect', target: { kind: 'tcp', host: 'h', port: 1 } });
+    s.last().reply(0);
+    await c;
+    const pending = s.host.request({ type: 'list' });
+    s.last().crash(9);
+    await expect(pending).rejects.toThrow(/exited/);
+    expect(s.statuses.at(-1)?.lastError).toMatch(/capture process exited/);
+    expect(s.timers.q[0]?.ms).toBe(100);
+    s.timers.fire();
+    expect(s.children.length).toBe(2);
+    expect(s.last().ports).toEqual(['utility-2']);
+    expect(s.rendererPorts).toEqual(['renderer-1', 'renderer-2']);
+    expect(s.last().posted[0]).toMatchObject({
+      type: 'connect',
+      target: { kind: 'tcp', host: 'h', port: 1 },
+    });
+  });
+
+  it('does not re-connect after an explicit disconnect', async () => {
+    const s = setup();
+    const c = s.host.request({ type: 'connect', target: { kind: 'auto' } });
+    s.last().reply(0);
+    await c;
+    const d = s.host.request({ type: 'disconnect' });
+    s.last().reply(1);
+    await d;
+    s.last().crash();
+    s.timers.fire();
+    expect(s.last().posted).toEqual([]);
+  });
+
+  it('gives up after the crash cap and reports unavailable until restart()', async () => {
+    const s = setup({ crashCap: 2 });
+    s.last().crash();
+    expect(s.timers.q[0]?.ms).toBe(100);
+    s.timers.fire();
+    s.last().crash();
+    expect(s.timers.q.length).toBe(0);
+    await expect(s.host.request({ type: 'list' })).rejects.toThrow(/unavailable/);
+    s.host.restart();
+    expect(s.children.length).toBe(3);
+  });
+
+  it('dispose kills the child and rejects new requests', async () => {
+    const s = setup();
+    s.host.dispose();
+    expect(s.children[0]!.killed).toBe(true);
+    await expect(s.host.request({ type: 'list' })).rejects.toThrow(/disposed/);
+  });
+});

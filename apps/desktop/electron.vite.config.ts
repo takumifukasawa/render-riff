@@ -2,15 +2,38 @@ import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import type { Plugin } from 'vite';
+
+/**
+ * Dev check for the capture path (VITE_CAPTURE_LOG=1): adds the frame logger
+ * (src/renderer/src/capture/dev-log.ts) to index.html. Without the flag the page is unchanged
+ * and the logger is not part of the bundle. See docs/architecture.md (flags).
+ */
+function captureDevLog(): Plugin {
+  return {
+    name: 'capture-dev-log',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html) {
+        if (process.env['VITE_CAPTURE_LOG'] !== '1') return html;
+        return html.replace(
+          '</body>',
+          '  <script type="module" src="/src/capture/dev-log.ts"></script>\n  </body>',
+        );
+      },
+    },
+  };
+}
 
 export default defineConfig({
   main: {
     build: {
       rollupOptions: {
-        // Two main-side entries: the app main and the compiler utility process.
+        // Main-side entries: the app main and the utility processes (compiler, capture).
         input: {
           index: resolve('src/main/index.ts'),
           compiler: resolve('src/utility/compiler.ts'),
+          capture: resolve('src/utility/capture.ts'),
         },
       },
     },
@@ -25,6 +48,6 @@ export default defineConfig({
   },
   renderer: {
     resolve: { alias: { '@shared': resolve('src/shared') } },
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), captureDevLog()],
   },
 });
