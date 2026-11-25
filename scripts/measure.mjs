@@ -90,9 +90,11 @@ console.log(
       `${result.machine.chip} (${result.machine.model}, macOS ${result.machine.macos})`,
       result.electron,
       result.particleCount,
+      result.avgFps == null ? '-' : result.avgFps.toFixed(1),
       cell(result.first),
       cell(result.continuous),
     ].join(' | ') +
     ' |',
 );
+console.log(`[measure] average fps during the run: ${result.avgFps?.toFixed(1) ?? '-'}`);
 console.log(`[measure] json: ${out}`);

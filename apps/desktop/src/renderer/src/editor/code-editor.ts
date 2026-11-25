@@ -19,6 +19,7 @@ export class CodeEditor {
   private view: EditorView | null = null;
   private applyCb: (text: string) => void = () => {};
   private saveCb: (text: string) => void = () => {};
+  private changeCb: (text: string) => void = () => {};
 
   create(parent: HTMLElement, initialDoc = ''): void {
     if (this.view) throw new Error('CodeEditor already created');
@@ -31,6 +32,9 @@ export class CodeEditor {
             apply: (t) => this.applyCb(t),
             save: (t) => this.saveCb(t),
           })),
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged) this.changeCb(u.state.doc.toString());
+          }),
           lineNumbers(),
           history(),
           drawSelection(),
@@ -80,6 +84,11 @@ export class CodeEditor {
 
   onSave(cb: (text: string) => void): void {
     this.saveCb = cb;
+  }
+
+  /** Fires after every document change (typing and `setDoc`). */
+  onChange(cb: (text: string) => void): void {
+    this.changeCb = cb;
   }
 
   /** The underlying view (tests and focus handling). */

@@ -14,6 +14,11 @@ fi
 npm run package:dir >/dev/null 2>&1 || { echo "package:dir failed; run: npm run package:dir"; exit 1; }
 APP=apps/desktop/dist/package/mac-arm64/RenderRiff.app
 BIN="$APP/Contents/MacOS/RenderRiff"
+# Packaging must never bake test hooks: neither the build output that went into app.asar nor the
+# asar itself may contain the hook name (it is only referenced when VITE_RENDER_RIFF_TEST_HOOKS=1).
+if grep -rq '__renderRiffTest' apps/desktop/out/renderer || grep -aq '__renderRiffTest' "$APP/Contents/Resources/app.asar"; then
+  echo "packaged renderer bundle contains __renderRiffTest (test hooks were baked in)"; exit 1
+fi
 UD=$(mktemp -d)
 LOG=$(mktemp)
 trap 'rm -rf "$UD" "$LOG"' EXIT

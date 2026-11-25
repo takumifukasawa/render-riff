@@ -9,15 +9,26 @@ export interface EditorViewProps {
   diagnostics: readonly EditorDiagnostic[];
   onApply: (text: string) => void;
   onSave: (text: string) => void;
+  /** Called with the full text after every change (typing or reload). */
+  onChange?: (text: string) => void;
+  /** Bump to force the editor to take `doc` even if the prop text is unchanged. */
+  reloadKey?: number;
 }
 
 /** Mounts a CodeEditor. Creation and destruction are paired in one effect (StrictMode-safe). */
-export function EditorView({ doc, diagnostics, onApply, onSave }: EditorViewProps) {
+export function EditorView({
+  doc,
+  diagnostics,
+  onApply,
+  onSave,
+  onChange,
+  reloadKey,
+}: EditorViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<CodeEditor | null>(null);
-  const latest = useRef({ doc, diagnostics, onApply, onSave });
+  const latest = useRef({ doc, diagnostics, onApply, onSave, onChange });
   useEffect(() => {
-    latest.current = { doc, diagnostics, onApply, onSave };
+    latest.current = { doc, diagnostics, onApply, onSave, onChange };
   });
 
   useEffect(() => {
@@ -27,6 +38,7 @@ export function EditorView({ doc, diagnostics, onApply, onSave }: EditorViewProp
     ed.create(el, latest.current.doc);
     ed.onApply((t) => latest.current.onApply(t));
     ed.onSave((t) => latest.current.onSave(t));
+    ed.onChange((t) => latest.current.onChange?.(t));
     ed.setDiagnostics(latest.current.diagnostics);
     editor.current = ed;
     return () => {
@@ -38,7 +50,7 @@ export function EditorView({ doc, diagnostics, onApply, onSave }: EditorViewProp
   useEffect(() => {
     const ed = editor.current;
     if (ed && ed.getDoc() !== doc) ed.setDoc(doc);
-  }, [doc]);
+  }, [doc, reloadKey]);
 
   useEffect(() => {
     editor.current?.setDiagnostics(diagnostics);
