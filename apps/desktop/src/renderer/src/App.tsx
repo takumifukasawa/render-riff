@@ -29,6 +29,7 @@ function getController(): ApplyController | null {
     controller = createApplyController({
       compile: (req) => api.compile(req),
       applyCompute: (wgsl, revision) => engine.applyCompute(wgsl, revision),
+      supersede: (revision) => engine.supersede('compute', revision),
       onDiagnostics: (list) => onDiagnostics(list),
       sketchPath: SKETCH,
       displayPath: SKETCH_PATH,

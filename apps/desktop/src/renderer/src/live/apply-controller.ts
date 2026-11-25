@@ -4,15 +4,18 @@
 // dropped (no diagnostics update, no engine call).
 //
 //   apply(text)
-//     revision = gate.issue()
+//     revision = gate.issue(); supersede(revision) -- the engine's "latest" moves now, so an
+//                                                    older build can't go live even if this
+//                                                    revision never reaches the engine
 //     compile(text, revision)            -- Naga diagnostics? show them, stop (visuals keep running)
+//                                           host error / IPC rejection? 'host-error', stage Host
 //     engine.applyCompute(wgsl, revision) -- WebGPU messages / pipeline error? back-map and show
 //     success                            -- clear diagnostics
 import type { CompileResult } from '@render-riff/shader-compiler-wasm';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
 import { RevisionGate } from '../../../shared/revision-gate';
 import { fromCompilerDiagnostic, type EditorDiagnostic } from '../editor/diagnostics';
-import type { ApplyResult } from '../engine/engine';
+import { deviceLostText, type ApplyResult } from '../engine/engine';
 import { ApplyMetrics, type ApplyOutcomeStatus, type ApplySample } from './apply-metrics';
 import { backmapWebGpuMessage } from './wgsl-backmap';
 import { substituteWgsl, type Substitution, type SubstitutionKind } from './wgsl-substitution';
@@ -20,6 +23,8 @@ import { substituteWgsl, type Substitution, type SubstitutionKind } from './wgsl
 export interface ApplyControllerDeps {
   compile: (req: CompileRequest) => Promise<CompileResponse>;
   applyCompute: (wgsl: string, revision: number) => Promise<ApplyResult>;
+  /** Engine.supersede('compute', revision): called synchronously when a revision is issued. */
+  supersede: (revision: number) => void;
   /** Called with the full list for the current revision (an empty list clears). */
   onDiagnostics: (list: readonly EditorDiagnostic[]) => void;
   sketchPath: string;
@@ -34,6 +39,12 @@ export interface ApplyControllerDeps {
 export interface ApplyOptions {
   /** Dev/test only: mutate the compiled WGSL (see wgsl-substitution.ts). */
   substitution?: SubstitutionKind;
+  /**
+   * Dev/test only: called synchronously right after the WGSL was handed to the
+   * engine (applyCompute called, build in flight). E2E uses it to issue a newer
+   * revision while this one is building in the engine.
+   */
+  afterEngineCall?: () => void;
 }
 
 export interface ApplyOutcome {
@@ -88,6 +99,7 @@ export function createApplyController(deps: ApplyControllerDeps) {
   async function apply(text: string, opts: ApplyOptions = {}): Promise<ApplyOutcome> {
     const pressedAt = now();
     const revision = gate.issue(target);
+    deps.supersede(revision);
     const substitution = opts.substitution ?? null;
     const sample: ApplySample = {
       revision,
@@ -127,29 +139,33 @@ export function createApplyController(deps: ApplyControllerDeps) {
     const label = (list: EditorDiagnostic[]) =>
       substitution ? list.map((d) => ({ ...d, message: SUBSTITUTION_LABEL + d.message })) : list;
 
+    const hostError = (message: string) =>
+      finish('host-error', [
+        { path, stage: 'Host', message: `compiler host: ${message}`, range: null },
+      ]);
+
     sample.compileSentAt = now();
-    const res = await deps.compile({
-      sketchPath: deps.sketchPath,
-      fragmentId,
-      code: text,
-      revision,
-    });
+    let res: CompileResponse;
+    try {
+      res = await deps.compile({
+        sketchPath: deps.sketchPath,
+        fragmentId,
+        code: text,
+        revision,
+      });
+    } catch (e) {
+      // The IPC itself failed (main process gone, channel closed, handler threw).
+      sample.compileReturnedAt = now();
+      if (!latest()) return finish('stale', null);
+      return hostError(e instanceof Error ? e.message : String(e));
+    }
     sample.compileReturnedAt = now();
     sample.convertMs = res.timing.convertMs;
     sample.utilityRoundTripMs = res.timing.utilityRoundTripMs;
     sample.ipcRoundTripMs = res.timing.ipcRoundTripMs;
     if (res.revision !== revision || !latest()) return finish('stale', null);
 
-    if (!res.result) {
-      return finish('host-error', [
-        {
-          path,
-          stage: 'Pipeline',
-          message: `compiler host: ${res.hostError ?? 'no result'}`,
-          range: null,
-        },
-      ]);
-    }
+    if (!res.result) return hostError(res.hostError ?? 'no result');
     const compiled = res.result;
     if (compiled.diagnostics.length > 0 || compiled.wgsl === null) {
       const list = compiled.diagnostics.map((d) => fromCompilerDiagnostic(d, path, fragmentId));
@@ -173,7 +189,9 @@ export function createApplyController(deps: ApplyControllerDeps) {
     }
 
     sample.engineSentAt = now();
-    const r = await deps.applyCompute(wgsl, revision);
+    const building = deps.applyCompute(wgsl, revision);
+    opts.afterEngineCall?.();
+    const r = await building;
     sample.engineReturnedAt = now();
     sample.moduleMs = r.timings.moduleMs;
     sample.compilationInfoMs = r.timings.compilationInfoMs;
@@ -186,7 +204,12 @@ export function createApplyController(deps: ApplyControllerDeps) {
       case 'stale':
         return finish('stale', null);
       case 'disposed':
-        return finish('disposed', null);
+        // Device lost: say so and drop the stale list (the engine cannot recover).
+        // Plain dispose (app teardown): nothing to show.
+        if (!r.deviceLost) return finish('disposed', null);
+        return finish('disposed', [
+          { path, stage: 'WebGPU', message: deviceLostText(r.deviceLost), range: null },
+        ]);
       case 'failed': {
         const list = webGpuDiagnostics(r, { wgsl, map: compiled.map }, path, fragmentId);
         if (list.length === 0) {

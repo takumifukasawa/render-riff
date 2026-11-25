@@ -1,7 +1,8 @@
 import type { Diagnostic as LintDiagnostic } from '@codemirror/lint';
 
 /** Processing stage shown in the UI. */
-export type UiStage = 'Parse' | 'Validate' | 'Write' | 'WebGPU' | 'Pipeline';
+/** `Host`: the compiler host (utility process / IPC) failed, not the shader. */
+export type UiStage = 'Parse' | 'Validate' | 'Write' | 'WebGPU' | 'Pipeline' | 'Host';
 
 /** Half-open UTF-16 range. */
 export interface Utf16Range {

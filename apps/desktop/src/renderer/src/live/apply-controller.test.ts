@@ -78,6 +78,7 @@ const engineResult = (
     pipelineMs: 1,
     firstFrameAt: status === 'applied' ? 50 : null,
   },
+  deviceLost: null,
   ...extra,
 });
 
@@ -98,6 +99,7 @@ function setup() {
       applies.push({ wgsl, revision, d });
       return d.promise;
     }),
+    supersede: vi.fn(),
     onDiagnostics: (list) => shown.push(list),
     sketchPath: 'default',
     displayPath: 'sketches/default/acceleration.glsl',
@@ -236,6 +238,17 @@ describe('apply controller', () => {
     expect(shown).toEqual([[]]);
   });
 
+  it('tells the engine about every issued revision before compiling (supersede)', async () => {
+    const { ctl, deps, compiles } = setup();
+    void ctl.apply('a');
+    void ctl.apply('b');
+    // Synchronous, in issue order, before any compile response exists.
+    expect(deps.supersede).toHaveBeenNthCalledWith(1, 1);
+    expect(deps.supersede).toHaveBeenNthCalledWith(2, 2);
+    await tick();
+    expect(compiles).toHaveLength(2);
+  });
+
   it('a newer revision in flight hides an older success result too', async () => {
     const { ctl, compiles, applies, shown } = setup();
     const p1 = ctl.apply('a');
@@ -258,8 +271,88 @@ describe('apply controller', () => {
       hostError: 'utility crashed',
     });
     expect((await p).status).toBe('host-error');
-    expect(shown.at(-1)![0]).toMatchObject({ stage: 'Pipeline', range: null });
+    expect(shown.at(-1)![0]).toMatchObject({ stage: 'Host', range: null });
     expect(shown.at(-1)![0]!.message).toContain('utility crashed');
+  });
+
+  it('compile IPC rejection: host-error with a positionless Host diagnostic and a sample', async () => {
+    const deps0 = setup();
+    const { metrics, shown } = deps0;
+    const ctl = createApplyController({
+      ...deps0.deps,
+      compile: () => Promise.reject(new Error('ipc channel closed')),
+    });
+    const out = await ctl.apply('a');
+    expect(out.status).toBe('host-error');
+    expect(out.diagnostics).toEqual([
+      {
+        path: 'sketches/default/acceleration.glsl',
+        stage: 'Host',
+        message: 'compiler host: ipc channel closed',
+        range: null,
+      },
+    ]);
+    expect(shown.at(-1)).toEqual(out.diagnostics);
+    expect(metrics.samples().at(-1)).toMatchObject({ revision: 1, outcome: 'host-error' });
+    expect(metrics.samples().at(-1)!.compileReturnedAt).not.toBeNull();
+  });
+
+  it('compile IPC rejection of a superseded revision is stale (nothing shown)', async () => {
+    const deps0 = setup();
+    let reject!: (e: unknown) => void;
+    let n = 0;
+    const ctl = createApplyController({
+      ...deps0.deps,
+      compile: (req) =>
+        n++ === 0
+          ? new Promise<CompileResponse>((_, r) => (reject = r))
+          : Promise.resolve(response(req, nagaFail())),
+    });
+    const p1 = ctl.apply('a');
+    expect((await ctl.apply('b')).status).toBe('compile-failed');
+    reject(new Error('late'));
+    const o1 = await p1;
+    expect(o1.status).toBe('stale');
+    expect(o1.diagnostics).toBeNull();
+    expect(deps0.shown).toHaveLength(1);
+  });
+
+  it('device lost: replaces stale diagnostics with a positionless restart hint', async () => {
+    const { ctl, compiles, applies, shown, metrics } = setup();
+    const p1 = ctl.apply('bad');
+    await tick();
+    compiles[0]!.d.resolve(response(compiles[0]!.req, nagaFail()));
+    await p1;
+    const p2 = ctl.apply('code');
+    await tick();
+    compiles[1]!.d.resolve(response(compiles[1]!.req, okResult()));
+    await tick();
+    applies[0]!.d.resolve(
+      engineResult(2, 'disposed', { deviceLost: { reason: 'unknown', message: 'gone' } }),
+    );
+    const out = await p2;
+    expect(out.status).toBe('disposed');
+    expect(out.diagnostics).toEqual([
+      {
+        path: 'sketches/default/acceleration.glsl',
+        stage: 'WebGPU',
+        message: 'GPU device lost: unknown (gone) — restart the app',
+        range: null,
+      },
+    ]);
+    expect(shown.at(-1)).toEqual(out.diagnostics); // the Naga error is gone
+    expect(metrics.samples().at(-1)).toMatchObject({ revision: 2, outcome: 'disposed' });
+  });
+
+  it('engine disposed (no device loss): nothing shown', async () => {
+    const { ctl, compiles, applies, shown } = setup();
+    const p = ctl.apply('code');
+    await tick();
+    compiles[0]!.d.resolve(response(compiles[0]!.req, okResult()));
+    await tick();
+    applies[0]!.d.resolve(engineResult(1, 'disposed'));
+    expect((await p).diagnostics).toBeNull();
+    expect(shown).toEqual([]);
   });
 
   it('substitution test: engine gets the mutated WGSL, diagnostics are labelled', async () => {

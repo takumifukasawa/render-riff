@@ -1,18 +1,8 @@
 // Mounts the canvas and hands it to the Engine. All GPU work stays in Engine;
 // this component only attaches, starts/stops, and displays status + FPS.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { getEngine, type Engine, type EngineStatus } from './index';
-
-function describe(s: EngineStatus): string {
-  switch (s.state) {
-    case 'error':
-      return `error: ${s.message}`;
-    case 'device-lost':
-      return `device lost (${s.reason}): ${s.message}`;
-    default:
-      return s.state;
-  }
-}
+import { describeStatus } from './engine';
+import { getEngine, type Engine } from './index';
 
 export function EngineView({ engine = getEngine() }: { engine?: Engine }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -42,7 +32,7 @@ export function EngineView({ engine = getEngine() }: { engine?: Engine }) {
       <div
         className={`pointer-events-none absolute bottom-2 left-2 font-mono text-xs ${bad ? 'text-red-400' : 'text-neutral-400'}`}
       >
-        {describe(status)} · {fps.toFixed(0)} fps · {engine.particleCount.toLocaleString()}{' '}
+        {describeStatus(status)} · {fps.toFixed(0)} fps · {engine.particleCount.toLocaleString()}{' '}
         particles
       </div>
     </div>
