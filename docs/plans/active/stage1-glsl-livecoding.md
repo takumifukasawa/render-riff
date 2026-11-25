@@ -23,7 +23,7 @@ See `docs/spec/lidar-livecoding.md` § 段階1の受け入れ条件 (items 1-8).
 | T07 | CodeMirror editor + files | done | sonnet |
 | T08 | Look: overlay/split, --vj-* presets | done | sonnet |
 | T09 | Measurement | in progress | sonnet |
-| T10 | E2E (Playwright Electron) | in progress | sonnet |
+| T10 | E2E (Playwright Electron) | done | sonnet |
 | T11 | Packaged build check | in progress | sonnet |
 
 If T02 cannot produce a usable map, stop before T03 and revisit decision 0002.
