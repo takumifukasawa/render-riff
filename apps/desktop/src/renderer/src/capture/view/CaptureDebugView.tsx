@@ -5,7 +5,7 @@ import { parseCaptureTarget } from '../target';
 import { legendStops, DEFAULT_FAR_M, DEFAULT_NEAR_M } from './colormap';
 import { CaptureDebugView as Controller, type Panels, type ViewStats } from './debug-view';
 import { AUTOSHOW } from './shortcut';
-import { getLiveSource } from './source';
+import { getDebugSource } from './source';
 
 const fmt = (n: number | null | undefined, d = 1): string =>
   n === null || n === undefined || !Number.isFinite(n) ? '-' : n.toFixed(d);
@@ -141,7 +141,7 @@ function PanelBody() {
   const [maskAlpha, setMaskAlpha] = useState(0.5);
 
   useEffect(() => {
-    const source = getLiveSource();
+    const source = getDebugSource();
     const p = {
       rgb: rgb.current,
       overlay: overlay.current,
@@ -185,6 +185,12 @@ function PanelBody() {
       aria-label="Capture debug view"
     >
       <ConnectionBar status={status} />
+      {status?.playback?.active ? (
+        <div className="font-mono text-amber-300" data-slot="capture-playback">
+          live paused during playback · {status.playback.file ?? '-'} · {status.playback.index + 1}/
+          {status.playback.count} · loops {status.playback.loops}
+        </div>
+      ) : null}
       <div className="grid grid-cols-3 gap-2">
         <Panel title="RGB" note={stats?.rgbSize ? `${stats.rgbSize[0]}x${stats.rgbSize[1]}` : ''}>
           <canvas ref={rgb} className={canvasCls} />
@@ -250,7 +256,7 @@ function PanelBody() {
       >
         {stats
           ? [
-              `frame ${stats.frameId}  session ${stats.sessionId ?? '-'}  tracking ${stats.trackingState}${stats.trackingReason ? ` (${stats.trackingReason})` : ''}`,
+              `source ${stats.source}  frame ${stats.frameId}  session ${stats.sessionId ?? '-'}  tracking ${stats.trackingState}${stats.trackingReason ? ` (${stats.trackingReason})` : ''}`,
               `intrinsics fx ${fmt(stats.intrinsics.fx)} fy ${fmt(stats.intrinsics.fy)} cx ${fmt(stats.intrinsics.cx)} cy ${fmt(stats.intrinsics.cy)}  ref ${stats.intrinsics.refW}x${stats.intrinsics.refH}`,
               `cameraToWorld t = (${stats.translation.map((v) => fmt(v, 3)).join(', ')}) m`,
               `fps ${fmt(stats.fpsReceived)}  decode ${fmt(stats.decodeMs)} ms  latency ${fmt(status?.stats.latencyMs ?? stats.latencyMs)} ms (clock offset ${fmt(status?.stats.clockOffsetMs)} ms)`,

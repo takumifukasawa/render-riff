@@ -5,6 +5,7 @@
  * canvases, depth on the shared WebGPU device (depth-gpu.ts).
  */
 import { sectionAsFloat32, type DecodedSection } from '@render-riff/frame-format';
+import type { CaptureInputKind } from '../../../../shared/capture';
 import type { CapturedFrame, CaptureSource } from '../capture-source';
 import { confidenceToRgba, maskToRgba } from './confidence';
 import { clampRange, DEFAULT_FAR_M, DEFAULT_NEAR_M } from './colormap';
@@ -30,6 +31,8 @@ export interface Panels {
 }
 
 export interface ViewStats {
+  /** Which input produced the shown frame. */
+  source: CaptureInputKind;
   frameId: number;
   sessionId: string | null;
   trackingState: string;
@@ -300,6 +303,7 @@ export class CaptureDebugView {
     const i = f.meta.intrinsics;
     const sid = (f.meta as unknown as { sessionId?: unknown }).sessionId;
     this.o.onStats({
+      source: f.source,
       frameId: f.meta.frameId,
       sessionId: typeof sid === 'string' ? sid : null,
       trackingState: f.meta.trackingState,

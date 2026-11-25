@@ -28,7 +28,7 @@ import { CaptureDebugView, type Panels } from './debug-view';
 function fakeSource() {
   const cbs = new Set<(f: CapturedFrame) => void>();
   const source: CaptureSource = {
-    kind: 'fake',
+    kind: 'live',
     onFrame: (cb) => (cbs.add(cb), () => cbs.delete(cb)),
     onControl: () => () => {},
     stats: () => ({ framesDecoded: 0, decodeErrors: 0 }),
@@ -67,6 +67,7 @@ function fakeSource() {
         data: new Uint8Array(16),
       },
     ],
+    source: 'live',
     receivedAt: 10_040,
     clockOffsetMs: 1000,
   });
