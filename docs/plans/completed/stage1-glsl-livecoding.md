@@ -1,7 +1,7 @@
 # Stage 1: GLSL live editing and diagnostics
 
 - Started: 2026-11-25
-- Status: in progress
+- Status: done (2026-11-25)
 - Related: docs/spec/lidar-livecoding.md (合意事項), docs/decisions/0001-0004
 
 ## Goal
@@ -41,6 +41,8 @@ If T02 cannot produce a usable map, stop before T03 and revisit decision 0002.
 - 2026-11-25: T06 done (0555172); orchestrator ran VITE_RENDER_RIFF_SELFTEST=1 and saw acceptance 1-6 in the real app, including natural WebGPU-only errors (smoothstep equal edges, ldexp overflow). T10/T11 deps relaxed to T06; T09/T10/T11 run in parallel worktrees.
 
 - 2026-11-25: T09/T10/T11 done (parallel; paused once by the usage limit, resumed). T06b/T12 added on user request: Electron never steals focus during implementation (CLAUDECODE implies background). Authoritative measurement recorded in docs/references/apply-latency.md (continuous median 25.5 ms / p95 69 ms). Full check 12/12. Next: final review.
+
+- 2026-11-25: Final review (4 perspectives, 27 findings, 0 high) fixed in F1-F3; full check 12/12 incl. e2e 13 + packaged smoke. Stage 1 done.
 
 ## Open questions
 - (none)

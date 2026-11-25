@@ -27,3 +27,12 @@ Entries below use one heading per item (date + title).
 
 ## 2026-11-25 Monospace font not bundled
 - Spec says the font is bundled; which font is still undecided (spec 未確定). Currently the system fallback `ui-monospace, 'SF Mono', Menlo, 'Hiragino Sans'` is used; drop a file per `apps/desktop/src/renderer/src/assets/fonts/README.md`.
+
+## 2026-11-25 Compiler host restart is not wired to the UI
+- After the crash cap (F2) the compiler stays unavailable until the next app start; `restart()` exists in `apps/desktop/src/main/compiler-host.ts` but nothing calls it.
+
+## 2026-11-25 CSP has no img-src; a dependency's data: SVG logs a violation
+- Harmless today (falls back to default-src). Fix: add `img-src 'self' data:` in `apps/desktop/src/renderer/index.html` if the image is needed.
+
+## 2026-11-25 UX e2e writes the repo's dev sketch file
+- `apps/desktop/e2e/stage1-ux.spec.ts` edits `sketches/default/acceleration.glsl` and restores it after each test. Fix: an isolated sketch root for e2e (env override in `sketch-files-ipc.ts`).
