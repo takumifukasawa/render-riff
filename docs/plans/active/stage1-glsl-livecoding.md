@@ -14,7 +14,7 @@ See `docs/spec/lidar-livecoding.md` § 段階1の受け入れ条件 (items 1-8).
 
 | # | Task | Status | Model |
 |---|---|---|---|
-| T01 | Monorepo scaffold + checks | todo | sonnet |
+| T01 | Monorepo scaffold + checks | done | sonnet |
 | T02 | Spike: Naga WGSL writer source map | todo | opus |
 | T03 | WASM compiler API + template assembly | todo | opus |
 | T04 | utilityProcess compiler host + revisions | todo | sonnet |
@@ -33,6 +33,7 @@ If T02 cannot produce a usable map, stop before T03 and revisit decision 0002.
 
 ## Progress log
 - 2026-11-25: plan created; starting T01.
+- 2026-11-25: T01 done (914fdb2, 3d5d253). One retry: sandboxed preload emitted as ESM. Next: T02.
 
 ## Open questions
 - (none)

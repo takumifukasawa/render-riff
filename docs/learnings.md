@@ -9,3 +9,12 @@
 - 症状:
 - 原因:
 - 対処 / 再発したら:
+
+## 2026-11-25 Sandboxed preload silently fails with "Unexpected token 'export'"
+- Symptom: renderer console shows `SyntaxError: Unexpected token 'export'` with empty source; `window.api` missing. Main-process log looks clean.
+- Cause: root/app `package.json` has `"type": "module"`, so electron-vite emitted the preload as ESM (`index.mjs`). A `sandbox: true` preload runs as a classic script.
+- Fix / if it recurs: preload is built as CJS (`out/preload/index.cjs`), guarded by `apps/desktop/src/main/preload-build.test.ts`. Renderer console is only visible with `ELECTRON_ENABLE_LOGGING=1 npm run dev`.
+
+## 2026-11-25 Electron binary missing after npm install
+- Symptom: `electron` package installed but the binary is not downloaded.
+- Fix: run `node node_modules/electron/install.js` once after a fresh clone/install.
