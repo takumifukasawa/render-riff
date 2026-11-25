@@ -19,7 +19,9 @@
 | `crates/shader-compiler` | GLSL template assembly, Naga (=30.0.2) + vendored/patched WGSL writer recording the source map |
 | `crates/shader-compiler-wasm` | wasm-bindgen exports (`compile`, `templateLayout`) |
 | `packages/shader-compiler-wasm` | Built WASM (gitignored `dist/`) + Node loader |
-| `packages/frame-format` | Shared frame types for stage 2 (placeholder) |
+| `packages/frame-format` | Wire format v1 source of truth (TS): length-prefixed messages, frame encode/decode, streaming reader, golden fixtures. Spec: `packages/frame-format/README.md` |
+| `packages/frame-format-swift` | Swift mirror of the wire format (SwiftPM `FrameFormat`, stdlib only) used by the iOS app |
+| `apps/ios` | iPhone capture app: Capacitor 8 (SPM) + React/Tailwind UI, Swift plugin `RcamCapture`, `CaptureCore` SwiftPM package |
 
 ## Dependency direction
 
@@ -37,6 +39,7 @@ Renderer reaches main only through `window.api` (preload). Renderer never import
 | Only the latest revision's result/diagnostics surface | RevisionGate + apply-controller tests, e2e item 5 | enforced |
 | Agents/tests never bring Electron to the front | `window-options.test.ts` (CLAUDECODE / RENDER_RIFF_BACKGROUND) | enforced |
 | WASM lives outside app.asar in the package | `scripts/smoke-packaged.sh` | enforced |
+| TS and Swift wire format produce identical bytes | golden fixtures decoded/encoded by both vitest and `swift test (FrameFormat)` | enforced |
 
 ## Deliberate freedoms
 

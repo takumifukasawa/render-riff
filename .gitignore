@@ -57,3 +57,6 @@ apps/ios/ios/App/Pods/
 apps/ios/CaptureCore/.build/
 *.xcuserstate
 xcuserdata/
+# SwiftPM (S03: packages/frame-format-swift)
+.build/
+.swiftpm/
