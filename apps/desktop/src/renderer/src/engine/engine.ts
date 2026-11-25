@@ -192,6 +192,11 @@ export class Engine {
     this.log = opts.log ?? console;
   }
 
+  /** The shared GPU device once initialised (null before init, after dispose / device loss). */
+  getDevice(): GPUDevice | null {
+    return this.dead ? null : (this.gpu?.device ?? null);
+  }
+
   // --- lifecycle -----------------------------------------------------------
 
   /**
