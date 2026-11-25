@@ -47,3 +47,6 @@ tsconfig.*.tsbuildinfo
 
 # agent worktrees (orchestrator parallel tasks)
 .claude/worktrees/
+
+# Playwright (T10)
+apps/desktop/e2e/.results/

@@ -37,3 +37,5 @@ check      "vitest (>0 tests)" "{ test -f packages/shader-compiler-wasm/dist/sha
 check      "cargo test"   "cargo test --workspace || { echo 'cargo test 失敗。失敗したテストを直す。'; exit 1; }"
 check fast "cargo fmt"    "cargo fmt --all --check || { echo 'rustfmt 違反。cargo fmt --all で整形。'; exit 1; }"
 check      "cargo clippy" "cargo clippy --workspace -- -D warnings || { echo 'clippy 警告。指摘を直す（allow で黙らせない）。'; exit 1; }"
+# --- render-riff (T10): E2E, real WebGPU on a Mac; not fast/pre-commit ---
+check serial on "apps/desktop/ crates/ packages/" "e2e (electron, real WebGPU)" "bash apps/desktop/e2e/run-check.sh"
