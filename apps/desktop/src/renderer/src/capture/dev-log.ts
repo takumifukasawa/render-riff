@@ -7,12 +7,8 @@
 // With VITE_CAPTURE_RECORD_SECONDS=N it also records N seconds once frames flow, then plays the
 // clip back in a loop and logs the `recorded` source (same port, same decode path) separately.
 import type { CaptureStatus } from '../../../shared/capture';
-import {
-  createCaptureSource,
-  createPortHub,
-  windowFramePorts,
-  type CaptureSource,
-} from './capture-source';
+import type { CaptureSource } from './capture-source';
+import { getCaptureSource } from './shared-sources';
 import { parseCaptureTarget } from './target';
 
 function run(): void {
@@ -22,9 +18,8 @@ function run(): void {
     return;
   }
   const target = parseCaptureTarget(import.meta.env.VITE_CAPTURE_TARGET as string | undefined);
-  const hub = createPortHub(windowFramePorts(api));
-  const source = createCaptureSource('live', hub);
-  const recorded = createCaptureSource('recorded', hub);
+  const source = getCaptureSource('live')!;
+  const recorded = getCaptureSource('recorded')!;
   let frames = 0;
   let windowFrames = 0;
   let lastId: number | null = null;
