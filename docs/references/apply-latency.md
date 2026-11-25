@@ -37,4 +37,9 @@ The operator panel (bottom bar) shows, per stage, the last sample and median/p95
 
 | date | Mac | Electron | particles | first (median/p95 per stage) | continuous (median/p95 per stage) | note |
 | ---- | --- | -------- | --------- | ---------------------------- | --------------------------------- | ---- |
-| 2026-11-25 | Apple M4 Pro (Mac16,8, macOS 15.6.1) | 45.5.0 | 1,000,000 | convert 13.7/13.7, ipc 2.84/2.84, module 0.30/0.30, pipeline 212.1/212.1, frame 5.10/5.10, total 235.0/235.0 | convert 1.03/1.80, ipc 1.73/2.08, module 0.25/0.50, pipeline 0.20/0.50, frame 6.90/8.20, total 11.3/13.0 | provisional (machine busy); n=1 first + 20 continuous, 0 failed |
+| 2026-11-25 | Apple M4 Pro (Mac16,8, macOS 15.6.1) | 45.5.0 | 1,000,000 | convert 13.7/13.7, ipc 2.84/2.84, module 0.30/0.30, pipeline 212.1/212.1, frame 5.10/5.10, total 235.0/235.0 | convert 1.03/1.80, ipc 1.73/2.08, module 0.25/0.50, pipeline 0.20/0.50, frame 6.90/8.20, total 11.3/13.0 | provisional (machine busy; superseded — only 2 alternating bodies, so continuous pipelines were cache-served); n=1 first + 20 continuous, 0 failed |
+| 2026-11-25 | Apple M4 Pro (Mac16,8, macOS 15.6.1) | 45.5.0 | 1,000,000 | convert 18.0/18.0, ipc 4.26/4.26, module 0.30/0.30, pipeline 0.80/0.80, frame 5.70/5.70, total 30.4/30.4 | convert 1.12/4.21, ipc 1.78/4.31, module 0.60/2.20, pipeline 16.4/35.3, frame 4.25/7.60, total 25.5/69.0 | **authoritative**: run alone by the orchestrator, background mode, distinct shader per apply; n=1 first + 40 continuous, 0 failed. Dev build (`npm run measure -- 40`). The first sample is the first apply after launch, not a cold process start (the startup pipeline already warmed Dawn), so `first` is only n=1. |
+
+### Reading (2026-11-25)
+- Continuous edits: apply -> first frame median 25.5 ms, p95 69 ms. Pipeline creation (`createComputePipelineAsync`, Metal shader compile) dominates (median 16.4 ms); GLSL -> WGSL conversion + IPC together stay under ~3 ms median.
+- Implication: switching to on-the-fly auto-apply while typing is feasible latency-wise; p95 is driven by pipeline compile spikes, not the compiler host.

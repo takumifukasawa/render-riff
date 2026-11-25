@@ -40,5 +40,7 @@ If T02 cannot produce a usable map, stop before T03 and revisit decision 0002.
 - 2026-11-25: T04, T07, T08, T05 done and merged (conflicts were additive / the planned one-line visual slot swap). Next: T06 integration.
 - 2026-11-25: T06 done (0555172); orchestrator ran VITE_RENDER_RIFF_SELFTEST=1 and saw acceptance 1-6 in the real app, including natural WebGPU-only errors (smoothstep equal edges, ldexp overflow). T10/T11 deps relaxed to T06; T09/T10/T11 run in parallel worktrees.
 
+- 2026-11-25: T09/T10/T11 done (parallel; paused once by the usage limit, resumed). T06b/T12 added on user request: Electron never steals focus during implementation (CLAUDECODE implies background). Authoritative measurement recorded in docs/references/apply-latency.md (continuous median 25.5 ms / p95 69 ms). Full check 12/12. Next: final review.
+
 ## Open questions
 - (none)
