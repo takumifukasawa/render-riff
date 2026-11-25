@@ -9,7 +9,7 @@ use core::fmt::Write;
 use super::Error;
 use super::ToWgslIfImplemented as _;
 use crate::polyfill::InversePolyfill;
-use crate::span_map::{block_extent, CountingWrite, SpanEntry, SpanKind, SpanRecorder};
+use crate::span_map::{CountingWrite, SpanEntry, SpanKind, SpanRecorder};
 use crate::{AtomicFunctionExt as _, Baked, NamedExpressions};
 use naga::common::wgsl::TypeContext;
 use naga::{
@@ -224,10 +224,7 @@ impl<W: Write> Writer<W> {
             // Write the function
             let start = self.out.len;
             self.write_function(module, function, &func_ctx)?;
-            let mut span = module.functions.get_span(handle);
-            if !span.is_defined() {
-                span = block_extent(&function.body);
-            }
+            let span = module.functions.get_span(handle);
             self.spans
                 .record(start..self.out.len, span, SpanKind::Function);
 
@@ -282,7 +279,6 @@ impl<W: Write> Writer<W> {
                     ]
                 }
             };
-            let start = self.out.len;
             self.write_attributes(&attributes)?;
             // Add a newline after attribute
             writeln!(self.out)?;
@@ -293,11 +289,9 @@ impl<W: Write> Writer<W> {
                 expressions: &ep.function.expressions,
                 named_expressions: &ep.function.named_expressions,
             };
+            // render-riff patch: entry points carry no span in the IR, so no
+            // Function entry is recorded for them (their statements still are).
             self.write_function(module, &ep.function, &func_ctx)?;
-            // Entry points have no span in the IR: use the body's extent.
-            let span = block_extent(&ep.function.body);
-            self.spans
-                .record(start..self.out.len, span, SpanKind::Function);
 
             if index < module.entry_points.len() - 1 {
                 writeln!(self.out)?;

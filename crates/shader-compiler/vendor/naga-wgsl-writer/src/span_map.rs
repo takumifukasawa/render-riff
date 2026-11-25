@@ -14,8 +14,8 @@ pub enum SpanKind {
     Expr,
     /// A statement (`Block` span) or a function-local variable declaration.
     Stmt,
-    /// A whole function. For entry points (which carry no span in the IR)
-    /// this is the union of the defined statement spans of the body.
+    /// A whole function (`Arena<Function>` span). Entry points carry no span
+    /// in the IR and get no `Function` entry.
     Function,
     /// A module-scope declaration (struct type, global variable, constant).
     Global,
@@ -69,16 +69,4 @@ impl SpanRecorder {
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
     }
-}
-
-/// Union of the defined spans of the top-level statements in `block`
-/// (nested blocks lie inside their parent statement's span).
-pub(crate) fn block_extent(block: &naga::Block) -> naga::Span {
-    let mut extent = naga::Span::default();
-    for (_, span) in block.span_iter() {
-        if span.is_defined() {
-            extent.subsume(*span);
-        }
-    }
-    extent
 }

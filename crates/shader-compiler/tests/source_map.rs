@@ -37,8 +37,8 @@ fn compile(src: &str) -> CompileOutput {
     compile_glsl_compute(src).unwrap_or_else(|d| panic!("compile failed: {d:#?}"))
 }
 
-/// Byte ranges of the bodies of `fn <name>(` in the WGSL (from `fn` to the
-/// closing `}` at column 0).
+/// Byte range of the body of `fn <name>(` in the WGSL (after the opening
+/// `{` line up to the closing `}` at column 0).
 fn wgsl_fn_body(wgsl: &str, name: &str) -> Range<usize> {
     let start = wgsl
         .find(&format!("fn {name}("))
@@ -48,12 +48,27 @@ fn wgsl_fn_body(wgsl: &str, name: &str) -> Range<usize> {
     open..close
 }
 
-/// Every non-brace line of the WGSL bodies of `acceleration` and `main` maps
-/// (at every byte of the line) to a GLSL range inside one of the GLSL
-/// statements of the same function.
-fn assert_every_body_line_maps(src: &str, out: &CompileOutput) {
+/// (WGSL function name, GLSL signature) for the two user functions. The GLSL
+/// frontend lowers `void main()` to a regular function `main_1` plus a
+/// generated entry-point wrapper `main` (see `entry_point_wrapper_is_unmapped`).
+const FUNCTIONS: &[(&str, &str)] = &[
+    (
+        "acceleration",
+        "vec3 acceleration(vec3 position, vec3 velocity, float t)",
+    ),
+    ("main_1", "void main()"),
+];
+
+/// Every byte of every non-brace line of the WGSL bodies of the user
+/// functions maps to a GLSL range inside one of the GLSL statements, or inside
+/// the function's GLSL signature (parameters are copied into locals by the
+/// GLSL frontend, and those copies carry the parameter's span). Returns the
+/// WGSL lines that only map with kind = Function (no narrower evidence).
+fn assert_every_body_line_maps(src: &str, out: &CompileOutput) -> Vec<String> {
     let stmts: Vec<Range<usize>> = STATEMENTS.iter().map(|s| find(src, s)).collect();
-    for name in ["acceleration", "main"] {
+    let mut function_only = Vec::new();
+    for (name, signature) in FUNCTIONS {
+        let sig = find(src, signature);
         let body = wgsl_fn_body(&out.wgsl, name);
         let mut offset = body.start;
         for line in out.wgsl[body.clone()].split_inclusive('\n') {
@@ -61,15 +76,22 @@ fn assert_every_body_line_maps(src: &str, out: &CompileOutput) {
             let lead = line.len() - line.trim_start().len();
             let line_start = offset;
             offset += line.len();
-            if trimmed.is_empty() || trimmed == "}" || trimmed == "} else {" {
+            if trimmed.is_empty() || trimmed == "}" || trimmed == "{" || trimmed == "} else {" {
                 continue;
             }
             for at in line_start + lead..line_start + lead + trimmed.len() {
                 let (glsl, kind) = map_wgsl_to_glsl(&out.map, at).unwrap_or_else(|| {
                     panic!("WGSL byte {at} in {trimmed:?} ({name}) has no mapping")
                 });
+                if kind == MapKind::Function {
+                    assert_eq!(glsl, sig, "{trimmed:?}");
+                    if !function_only.iter().any(|l| l == trimmed) {
+                        function_only.push(trimmed.to_string());
+                    }
+                    continue;
+                }
                 assert!(
-                    stmts.iter().any(|s| contains(s, &glsl)),
+                    stmts.iter().any(|s| contains(s, &glsl)) || contains(&sig, &glsl),
                     "WGSL {trimmed:?} byte {at} -> {kind:?} GLSL {:?} = {:?} is not inside a GLSL statement",
                     glsl,
                     &src[glsl.clone()]
@@ -77,12 +99,86 @@ fn assert_every_body_line_maps(src: &str, out: &CompileOutput) {
             }
         }
     }
+    function_only
 }
+
+/// WGSL lines whose bytes map only to the whole function: the implicit
+/// `return;` that the GLSL frontend appends to `void` functions has no span.
+const FUNCTION_ONLY_LINES: &[&str] = &["return;"];
 
 #[test]
 fn every_wgsl_body_line_maps_inside_a_glsl_statement() {
     let out = compile(PARTICLES);
-    assert_every_body_line_maps(PARTICLES, &out);
+    let function_only = assert_every_body_line_maps(PARTICLES, &out);
+    assert_eq!(function_only, FUNCTION_ONLY_LINES, "WGSL:\n{}", out.wgsl);
+}
+
+/// Every GLSL statement maps back to its own text from the WGSL: for each
+/// statement there is a WGSL byte whose lookup yields a range inside it.
+#[test]
+fn each_glsl_statement_is_the_lookup_result_of_some_wgsl_byte() {
+    let out = compile(PARTICLES);
+    for s in STATEMENTS {
+        let r = find(PARTICLES, s);
+        let hit = (0..out.wgsl.len()).any(|at| {
+            map_wgsl_to_glsl(&out.map, at)
+                .is_some_and(|(g, k)| k != MapKind::Function && contains(&r, &g))
+        });
+        assert!(hit, "no WGSL byte maps into GLSL statement {s:?}");
+    }
+}
+
+/// A use of a variable maps to the use site, not to the declaration.
+/// Variable-reference expressions carry the span of the declaration, so the
+/// lookup's consistency rule falls back to the enclosing statement or to a
+/// narrower expression inside it.
+#[test]
+fn variable_uses_map_to_the_use_site() {
+    let out = compile(PARTICLES);
+    // `global_1` (the uniform block) in `global_1.count` -> `count` in
+    // `index >= count`, not the `Params` block declaration.
+    let at = out.wgsl.find("global_1.count").unwrap();
+    let (glsl, kind) = map_wgsl_to_glsl(&out.map, at).unwrap();
+    assert_eq!((kind, &PARTICLES[glsl]), (MapKind::Expr, "count"));
+    // The store target `p` in `p = (_e35 + ...)` -> the statement
+    // `p += v * dt`, not `vec3 p = ...` (its declaration).
+    let at = out.wgsl.find("p = (_e35").unwrap();
+    let (glsl, kind) = map_wgsl_to_glsl(&out.map, at).unwrap();
+    assert_eq!((kind, &PARTICLES[glsl]), (MapKind::Stmt, "p += v * dt"));
+}
+
+/// The patch only observes the writer: the WGSL text is byte-identical to
+/// stock `naga::back::wgsl::write_string` for the same module.
+#[test]
+fn patched_writer_output_equals_stock_naga() {
+    let module = naga::front::glsl::Frontend::default()
+        .parse(
+            &naga::front::glsl::Options::from(naga::ShaderStage::Compute),
+            PARTICLES,
+        )
+        .unwrap();
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::default(),
+    )
+    .validate(&module)
+    .unwrap();
+    let stock =
+        naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
+            .unwrap();
+    assert_eq!(compile(PARTICLES).wgsl, stock);
+}
+
+/// The entry-point wrapper `fn main(@builtin ...)` is generated by the GLSL
+/// frontend and has no source span: its lines map to nothing rather than to a
+/// fabricated GLSL line.
+#[test]
+fn entry_point_wrapper_is_unmapped() {
+    let out = compile(PARTICLES);
+    let body = wgsl_fn_body(&out.wgsl, "main");
+    for at in body {
+        assert_eq!(map_wgsl_to_glsl(&out.map, at), None, "byte {at}");
+    }
 }
 
 #[test]
@@ -159,7 +255,8 @@ fn multibyte_comment_before_code_keeps_offsets_consistent() {
     );
     assert!(src.len() > PARTICLES.len() + 30);
     let out = compile(&src);
-    assert_every_body_line_maps(&src, &out);
+    let function_only = assert_every_body_line_maps(&src, &out);
+    assert_eq!(function_only, FUNCTION_ONLY_LINES);
     let at = out.wgsl.find(" * 0.1").unwrap() + 1;
     let (glsl, kind) = map_wgsl_to_glsl(&out.map, at).unwrap();
     assert_eq!((kind, &src[glsl]), (MapKind::Expr, "velocity * 0.1"));
