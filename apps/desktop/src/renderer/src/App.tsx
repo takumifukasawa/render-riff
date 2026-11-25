@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CaptureControls } from './capture/CaptureControls';
 import { DiagnosticsPanel } from './editor/DiagnosticsPanel';
 import type { EditorDiagnostic } from './editor/diagnostics';
 import { EditorView } from './editor/EditorView';
@@ -157,6 +158,7 @@ export function App() {
         onReload={file.reload}
         onKeepMine={file.keepMine}
       />
+      <CaptureControls />
       <OperatorPanel
         presetId={look.presetId}
         onPreset={look.choose}

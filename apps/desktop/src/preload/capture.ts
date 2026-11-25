@@ -1,5 +1,12 @@
 import type { IpcRenderer, IpcRendererEvent } from 'electron';
-import type { CaptureCandidate, CaptureStatus, CaptureTarget } from '../shared/capture';
+import type {
+  CaptureCandidate,
+  CaptureStatus,
+  CaptureTarget,
+  PlaybackStatus,
+  RecordingInfo,
+  RecordingStatus,
+} from '../shared/capture';
 import { CHANNELS } from '../shared/channels';
 import type { CaptureApi } from '../shared/preload-api';
 
@@ -31,6 +38,18 @@ export function createCaptureApi(
     disconnect: async () => {
       await ipc.invoke(CHANNELS.captureDisconnect);
     },
+    startRecording: (opts) =>
+      ipc.invoke(CHANNELS.captureRecordStart, {
+        maxSeconds: opts?.maxSeconds,
+      }) as Promise<RecordingStatus>,
+    stopRecording: () => ipc.invoke(CHANNELS.captureRecordStop) as Promise<RecordingStatus>,
+    listRecordings: () => ipc.invoke(CHANNELS.captureRecordings) as Promise<RecordingInfo[]>,
+    play: ({ file, loop }) =>
+      ipc.invoke(CHANNELS.capturePlay, { file, loop }) as Promise<PlaybackStatus>,
+    stopPlayback: () => ipc.invoke(CHANNELS.capturePlayStop) as Promise<PlaybackStatus>,
+    pausePlayback: (paused) =>
+      ipc.invoke(CHANNELS.capturePlayPause, paused) as Promise<PlaybackStatus>,
+    seekPlayback: (index) => ipc.invoke(CHANNELS.capturePlaySeek, index) as Promise<PlaybackStatus>,
     onStatus: (cb) => {
       const listener = (_e: IpcRendererEvent, s: CaptureStatus) => cb(s);
       ipc.on(CHANNELS.captureStatus, listener);

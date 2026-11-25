@@ -1,5 +1,6 @@
 // Capture utility-process entry (electron-vite main-side entry, forked once by main).
-// Owns discovery (usbmux + Bonjour), the link to the iPhone, the bounded inbound queue and stats.
+// Owns discovery (usbmux + Bonjour), the link to the iPhone, the bounded inbound queue and stats,
+// plus recording to / playback from .rrclip files (same forwarder + port as live).
 // Requests come over parentPort; frames go straight to the renderer over a MessagePort that
 // main hands over with a `frame-port` message (one per renderer load).
 import type { MessagePortMain } from 'electron';
@@ -10,6 +11,11 @@ import { createCaptureService } from './capture/service';
 import { UsbmuxClient } from './capture/usbmux';
 
 const parentPort = process.parentPort;
+
+/** `--recordings-dir=<path>` from main (`<userData>/recordings`). */
+const recordingsDir =
+  process.argv.find((a) => a.startsWith('--recordings-dir='))?.slice('--recordings-dir='.length) ??
+  null;
 
 function send(m: CaptureUtilityMessage): void {
   parentPort.postMessage(m);
@@ -29,6 +35,7 @@ function wrapPort(port: MessagePortMain): FramePortLike {
 const service = createCaptureService({
   usbmux: process.platform === 'darwin' ? new UsbmuxClient() : null,
   bonjour: createBonjourBrowser(),
+  recordingsDir,
   emitStatus: (status) => send({ type: 'status', status }),
 });
 

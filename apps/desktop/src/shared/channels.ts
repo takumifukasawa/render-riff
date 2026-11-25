@@ -7,6 +7,13 @@ export const CHANNELS = {
   captureList: 'capture:list',
   captureConnect: 'capture:connect',
   captureDisconnect: 'capture:disconnect',
+  captureRecordStart: 'capture:record-start',
+  captureRecordStop: 'capture:record-stop',
+  captureRecordings: 'capture:recordings',
+  capturePlay: 'capture:play',
+  capturePlayStop: 'capture:play-stop',
+  capturePlayPause: 'capture:play-pause',
+  capturePlaySeek: 'capture:play-seek',
   /** main -> renderer: CaptureStatus. */
   captureStatus: 'capture:status',
   /** main -> preload: a MessagePort carrying frames from the capture utility. */

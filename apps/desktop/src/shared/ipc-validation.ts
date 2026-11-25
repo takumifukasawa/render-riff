@@ -1,5 +1,5 @@
 /** Runtime validation of renderer-supplied IPC payloads (the renderer is not trusted). */
-import type { CaptureTarget } from './capture';
+import { RECORDING_FILE_RE, RECORDING_MAX_SECONDS_LIMIT, type CaptureTarget } from './capture';
 
 /** Max shader / sketch text accepted over IPC, in UTF-8 bytes. */
 export const MAX_CODE_BYTES = 256 * 1024;
@@ -103,4 +103,26 @@ export function assertCaptureTarget(v: unknown): CaptureTarget {
     default:
       throw bad('kind');
   }
+}
+
+/** A recording file name (no directory part). */
+export function assertRecordingFile(v: unknown): string {
+  if (typeof v !== 'string' || !RECORDING_FILE_RE.test(v)) {
+    throw new Error('invalid recording file name');
+  }
+  return v;
+}
+
+/** Optional recording length limit in seconds, (0, RECORDING_MAX_SECONDS_LIMIT]. */
+export function assertMaxSeconds(v: unknown): number | undefined {
+  if (v === undefined) return undefined;
+  if (typeof v !== 'number' || !(v > 0) || v > RECORDING_MAX_SECONDS_LIMIT) {
+    throw new Error('invalid maxSeconds');
+  }
+  return v;
+}
+
+export function assertFrameIndex(v: unknown): number {
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error('invalid index');
+  return v;
 }

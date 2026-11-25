@@ -1,15 +1,32 @@
 import { app, ipcMain, MessageChannelMain, utilityProcess, type BrowserWindow } from 'electron';
 import { join } from 'node:path';
-import type { CaptureCandidate } from '../shared/capture';
+import type {
+  CaptureCandidate,
+  PlaybackStatus,
+  RecordingInfo,
+  RecordingStatus,
+} from '../shared/capture';
 import { CHANNELS } from '../shared/channels';
-import { assertCaptureTarget } from '../shared/ipc-validation';
+import {
+  assertCaptureTarget,
+  assertFrameIndex,
+  assertMaxSeconds,
+  assertRecordingFile,
+} from '../shared/ipc-validation';
 import { createCaptureHost, type CaptureUtilityHandle } from './capture-host';
 import { guardedHandle } from './ipc-guard';
 
+function recordingsDir(): string {
+  return join(app.getPath('userData'), 'recordings');
+}
+
 function forkCaptureUtility(): CaptureUtilityHandle {
-  const child = utilityProcess.fork(join(import.meta.dirname, 'capture.js'), [], {
-    serviceName: 'render-riff-capture',
-  });
+  // The utility has no `app`; it gets the recordings directory as an argument.
+  const child = utilityProcess.fork(
+    join(import.meta.dirname, 'capture.js'),
+    [`--recordings-dir=${recordingsDir()}`],
+    { serviceName: 'render-riff-capture' },
+  );
   return {
     post: (m) => child.postMessage(m),
     postPort: (port) =>
@@ -51,6 +68,37 @@ export function setupCapture() {
   });
   guardedHandle(ipcMain, CHANNELS.captureDisconnect, async () => {
     await host.request({ type: 'disconnect' });
+  });
+  guardedHandle(ipcMain, CHANNELS.captureRecordStart, async (_e, opts: unknown) => {
+    const o = (typeof opts === 'object' && opts !== null ? opts : {}) as { maxSeconds?: unknown };
+    const maxSeconds = assertMaxSeconds(o.maxSeconds);
+    return (await host.request({ type: 'record-start', maxSeconds })) as RecordingStatus;
+  });
+  guardedHandle(ipcMain, CHANNELS.captureRecordStop, async () => {
+    return (await host.request({ type: 'record-stop' })) as RecordingStatus;
+  });
+  guardedHandle(ipcMain, CHANNELS.captureRecordings, async () => {
+    return (await host.request({ type: 'recordings-list' })) as RecordingInfo[];
+  });
+  guardedHandle(ipcMain, CHANNELS.capturePlay, async (_e, req: unknown) => {
+    const o = (typeof req === 'object' && req !== null ? req : {}) as {
+      file?: unknown;
+      loop?: unknown;
+    };
+    const file = assertRecordingFile(o.file);
+    return (await host.request({ type: 'play', file, loop: o.loop === true })) as PlaybackStatus;
+  });
+  guardedHandle(ipcMain, CHANNELS.capturePlayStop, async () => {
+    return (await host.request({ type: 'play-stop' })) as PlaybackStatus;
+  });
+  guardedHandle(ipcMain, CHANNELS.capturePlayPause, async (_e, paused: unknown) => {
+    return (await host.request({ type: 'play-pause', paused: paused === true })) as PlaybackStatus;
+  });
+  guardedHandle(ipcMain, CHANNELS.capturePlaySeek, async (_e, index: unknown) => {
+    return (await host.request({
+      type: 'play-seek',
+      index: assertFrameIndex(index),
+    })) as PlaybackStatus;
   });
   app.on('before-quit', () => host.dispose());
   return {

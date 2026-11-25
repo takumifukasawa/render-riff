@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { CapturePortOutbound } from '../../../shared/capture';
 import { ARKIT_CONVENTIONS, CLOCK_BASE, encodeFramePayload } from '@render-riff/frame-format';
-import { createLiveCaptureSource, type CapturedFrame } from './capture-source';
+import {
+  createCaptureSource,
+  createLiveCaptureSource,
+  createPortHub,
+  type CapturedFrame,
+} from './capture-source';
 import { parseCaptureTarget } from './target';
 
 function framePayload(frameId: number): Uint8Array {
@@ -46,12 +51,13 @@ function provider() {
   };
 }
 
-function sendFrame(port: MessagePort, frameId: number) {
+function sendFrame(port: MessagePort, frameId: number, source?: 'live' | 'recorded') {
   const bytes = framePayload(frameId);
   const payload = bytes.slice().buffer;
   const m: CapturePortOutbound = {
     type: 'frame',
     frameId,
+    ...(source ? { source } : {}),
     receivedAt: 1,
     clockOffsetMs: 2,
     payload,
@@ -141,6 +147,46 @@ describe('live CaptureSource', () => {
     expect(kinds).toEqual(['error']);
     src.close();
     ch.port1.close();
+  });
+});
+
+describe('input selector', () => {
+  it('live and recorded share one port: each source gets its own frames, every frame is acked once', async () => {
+    const p = provider();
+    const hub = createPortHub(p);
+    const live = createCaptureSource('live', hub);
+    const rec = createCaptureSource('recorded', hub);
+    expect([live.kind, rec.kind]).toEqual(['live', 'recorded']);
+    const l: CapturedFrame[] = [];
+    const r: CapturedFrame[] = [];
+    live.onFrame((f) => l.push(f));
+    rec.onFrame((f) => r.push(f));
+    const ch = new MessageChannel();
+    p.give(ch.port2);
+    const acks: unknown[] = [];
+    ch.port1.onmessage = (e) => acks.push(e.data);
+    sendFrame(ch.port1, 1); // untagged = live
+    sendFrame(ch.port1, 2, 'recorded');
+    sendFrame(ch.port1, 2, 'recorded'); // a loop repeats ids
+    sendFrame(ch.port1, 3, 'live');
+    await wait(30);
+    expect(l.map((f) => [f.meta.frameId, f.source])).toEqual([
+      [1, 'live'],
+      [3, 'live'],
+    ]);
+    expect(r.map((f) => [f.meta.frameId, f.source])).toEqual([
+      [2, 'recorded'],
+      [2, 'recorded'],
+    ]);
+    expect(acks).toHaveLength(4);
+    expect(p.requested).toBe(1);
+    live.close();
+    rec.close();
+    ch.port1.close();
+  });
+
+  it('ndi is reserved', () => {
+    expect(() => createCaptureSource('ndi', createPortHub(provider()))).toThrow(/NDI/);
   });
 });
 
