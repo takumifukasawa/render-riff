@@ -27,13 +27,17 @@ function createWindow(): void {
       backgroundThrottling: opts.backgroundThrottling,
     },
   });
+  // Never navigate away from the app page or open child windows.
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   if (opts.showInactiveOnReady) win.once('ready-to-show', () => win.showInactive());
   const url = process.env['ELECTRON_RENDERER_URL'];
   if (url) void win.loadURL(url);
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'));
   sketchIpc.watchFor(win);
   // `npm run measure`: persist the renderer's result line and quit (inert unless the env is set).
-  const measureOut = process.env['RENDER_RIFF_MEASURE_OUT'];
+  // Ignored in packaged builds (the environment must not be able to make the app write files).
+  const measureOut = app.isPackaged ? undefined : process.env['RENDER_RIFF_MEASURE_OUT'];
   if (measureOut) {
     const onLine = createMeasureWriter(measureOut, () => app.quit());
     win.webContents.on('console-message', (e) => onLine(e.message));

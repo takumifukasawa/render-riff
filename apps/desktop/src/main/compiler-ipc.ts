@@ -1,7 +1,9 @@
 import { app, ipcMain, utilityProcess } from 'electron';
 import { join, resolve } from 'node:path';
 import { CHANNELS } from '../shared/channels';
-import { isCompileRequest } from '../shared/compiler-protocol';
+import type { CompileRequest } from '../shared/compiler-protocol';
+import { assertCompileRequest } from '../shared/ipc-validation';
+import { guardedHandle } from './ipc-guard';
 import { createCompilerHost, type UtilityHandle } from './compiler-host';
 
 /**
@@ -10,8 +12,10 @@ import { createCompilerHost, type UtilityHandle } from './compiler-host';
  * app.asar) at `<Resources>/shader-compiler-wasm/`.
  */
 export function resolveWasmEntry(): string {
+  // Test-only override; never honoured in a packaged build (it would let the environment
+  // swap the compiler code that runs in the utility process).
   const override = process.env['RENDER_RIFF_WASM_ENTRY'];
-  if (override) return override;
+  if (override && !app.isPackaged) return override;
   if (app.isPackaged) {
     return join(process.resourcesPath, 'shader-compiler-wasm', 'shader_compiler_wasm.js');
   }
@@ -42,9 +46,9 @@ function forkUtility(wasmEntry: string): UtilityHandle {
 export function setupCompiler() {
   const wasmEntry = resolveWasmEntry();
   const host = createCompilerHost(() => forkUtility(wasmEntry));
-  ipcMain.handle(CHANNELS.compile, (_e, req: unknown) => {
-    if (!isCompileRequest(req)) throw new Error('invalid compile request');
-    const { sketchPath, fragmentId, code, revision } = req;
+  guardedHandle(ipcMain, CHANNELS.compile, (_e, req: unknown) => {
+    assertCompileRequest(req);
+    const { sketchPath, fragmentId, code, revision } = req as CompileRequest;
     return host.compile({ sketchPath, fragmentId, code, revision });
   });
   app.on('before-quit', () => host.dispose());

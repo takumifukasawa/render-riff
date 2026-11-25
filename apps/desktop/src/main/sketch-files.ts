@@ -1,5 +1,5 @@
 import { watch, type FSWatcher } from 'node:fs';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const SKETCH_FILE = 'acceleration.glsl';
@@ -14,6 +14,12 @@ export const DEFAULT_ACCELERATION = `vec3 acceleration(vec3 position, vec3 veloc
 
 const NAME_RE = /^[A-Za-z0-9_-]+$/;
 
+interface WatchEntry {
+  watcher: FSWatcher;
+  listeners: Set<(change: SketchChange) => void>;
+  timer?: NodeJS.Timeout;
+}
+
 export interface SketchChange {
   name: string;
   text: string;
@@ -26,7 +32,9 @@ export interface SketchChange {
  */
 export class SketchFiles {
   private readonly lastKnown = new Map<string, string>();
-  private readonly watchers = new Map<string, { watcher: FSWatcher; timer?: NodeJS.Timeout }>();
+  private readonly watchers = new Map<string, WatchEntry>();
+  private readonly writeQueue = new Map<string, Promise<void>>();
+  private tmpSeq = 0;
 
   constructor(
     private readonly root: string,
@@ -56,36 +64,70 @@ export class SketchFiles {
     return text;
   }
 
-  async save(name: string, text: string): Promise<void> {
-    // Record before writing so the watcher echo is recognised.
-    this.lastKnown.set(name, text);
-    await this.writeAtomic(name, text);
+  /** Writes to the same sketch are serialized so concurrent saves cannot interleave. */
+  save(name: string, text: string): Promise<void> {
+    const prev = this.writeQueue.get(name) ?? Promise.resolve();
+    const run = prev
+      .catch(() => undefined)
+      .then(async () => {
+        await this.writeAtomic(name, text);
+        // Only after the rename: the watcher echo of this write is then recognised.
+        this.lastKnown.set(name, text);
+      });
+    this.writeQueue.set(name, run);
+    void run.then(
+      () => this.clearQueue(name, run),
+      () => this.clearQueue(name, run),
+    );
+    return run;
+  }
+
+  private clearQueue(name: string, run: Promise<void>): void {
+    if (this.writeQueue.get(name) === run) this.writeQueue.delete(name);
   }
 
   private async writeAtomic(name: string, text: string): Promise<void> {
     await mkdir(this.dir(name), { recursive: true });
-    const tmp = `${this.file(name)}.${process.pid}.tmp`;
-    await writeFile(tmp, text, 'utf8');
-    await rename(tmp, this.file(name));
+    const tmp = `${this.file(name)}.${process.pid}.${++this.tmpSeq}.tmp`;
+    try {
+      await writeFile(tmp, text, 'utf8');
+      await rename(tmp, this.file(name));
+    } catch (e) {
+      await rm(tmp, { force: true });
+      throw e;
+    }
   }
 
-  /** Watch the sketch directory (survives editors that save via rename). Returns a disposer. */
+  /**
+   * Watch the sketch directory (survives editors that save via rename). One OS watcher per
+   * sketch; every listener is notified. Returns a disposer that removes only this listener.
+   */
   async watch(name: string, onChange: (change: SketchChange) => void): Promise<() => void> {
     const dir = this.dir(name);
     await mkdir(dir, { recursive: true });
-    this.unwatch(name);
-    const entry: { watcher: FSWatcher; timer?: NodeJS.Timeout } = {
-      watcher: watch(dir, (_event, filename) => {
-        if (filename && filename !== SKETCH_FILE) return;
-        clearTimeout(entry.timer);
-        entry.timer = setTimeout(() => void this.check(name, onChange), this.debounceMs);
-      }),
+    let entry = this.watchers.get(name);
+    if (!entry) {
+      const created: WatchEntry = {
+        listeners: new Set(),
+        watcher: watch(dir, (_event, filename) => {
+          if (filename && filename !== SKETCH_FILE) return;
+          clearTimeout(created.timer);
+          created.timer = setTimeout(() => void this.check(name), this.debounceMs);
+        }),
+      };
+      this.watchers.set(name, created);
+      entry = created;
+    }
+    entry.listeners.add(onChange);
+    return () => {
+      const cur = this.watchers.get(name);
+      if (!cur) return;
+      cur.listeners.delete(onChange);
+      if (cur.listeners.size === 0) this.unwatch(name);
     };
-    this.watchers.set(name, entry);
-    return () => this.unwatch(name);
   }
 
-  private async check(name: string, onChange: (change: SketchChange) => void): Promise<void> {
+  private async check(name: string): Promise<void> {
     let text: string;
     try {
       text = await readFile(this.file(name), 'utf8');
@@ -94,7 +136,7 @@ export class SketchFiles {
     }
     if (this.lastKnown.get(name) === text) return;
     this.lastKnown.set(name, text);
-    onChange({ name, text });
+    for (const l of [...(this.watchers.get(name)?.listeners ?? [])]) l({ name, text });
   }
 
   private unwatch(name: string): void {
