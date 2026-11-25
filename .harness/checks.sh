@@ -41,3 +41,6 @@ check      "cargo clippy" "cargo clippy --workspace -- -D warnings || { echo 'cl
 check serial on "apps/desktop/ crates/ packages/" "e2e (electron, real WebGPU)" "bash apps/desktop/e2e/run-check.sh"
 # --- render-riff (T11): packaged app ---
 check serial on "apps/desktop/ crates/ packages/ scripts/" "packaged app compiles (smoke)" "bash scripts/smoke-packaged.sh || { echo 'パッケージ版のスモーク失敗。bash scripts/smoke-packaged.sh の出力を見る。WASM は Resources/shader-compiler-wasm（asar 外）、docs/architecture.md の Packaging 節。'; exit 1; }"
+# --- render-riff (S01): iOS app ---
+check on "apps/ios/" "ios simulator build" "bash apps/ios/scripts/ios-build.sh sim >/tmp/ios-sim-build.log 2>&1 || { tail -40 /tmp/ios-sim-build.log; echo 'iOS Simulator ビルド失敗。上の出力を見る。cd apps/ios && npm run ios:build:sim で再現。手順: apps/ios/README.md'; exit 1; }"
+check on "apps/ios/CaptureCore/" "swift test (CaptureCore)" "npm run swift:test -w @render-riff/ios || { echo 'CaptureCore の swift test 失敗。cd apps/ios && npm run swift:test。失敗テストを直す（テストを弱めない）。'; exit 1; }"

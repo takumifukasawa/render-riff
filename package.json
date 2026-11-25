@@ -5,6 +5,7 @@
   "version": "0.0.0",
   "workspaces": [
     "apps/desktop",
+    "apps/ios",
     "packages/frame-format",
     "packages/shader-compiler-wasm"
   ],

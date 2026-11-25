@@ -10,6 +10,7 @@ export default tseslint.config(
       '**/node_modules/**',
       '**/out/**',
       '**/dist/**',
+      'apps/ios/ios/**',
       'target/**',
       '.harness/**',
       '.agents/**',
