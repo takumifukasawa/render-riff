@@ -9,7 +9,7 @@
 
 | ファイル | 範囲 | 状態 |
 |---|---|---|
-| [lidar-livecoding.md](lidar-livecoding.md) | iPhone LiDAR × WebGPU ライブコーディング全体（段階1: GLSL→Naga→WGSL ライブ編集と診断 / 段階2: iPhone 撮影・送信 / 段階3: Rcam4 風合成）。原本は依頼者のブリーフ。末尾に合意事項 | 段階1 合意済 / 段階2・3 草案 |
+| [lidar-livecoding.md](lidar-livecoding.md) | iPhone LiDAR × WebGPU ライブコーディング全体（段階1: GLSL→Naga→WGSL ライブ編集と診断 / 段階2: iPhone 撮影・送信 / 段階3: Rcam4 風合成）。原本は依頼者のブリーフ。末尾に合意事項 | 段階1 実装済 / 段階2 合意済 / 段階3 草案 |
 
 ## 1 つの spec の書き方
 

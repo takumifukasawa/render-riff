@@ -1,0 +1,9 @@
+[package]
+name = "shader-compiler"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+naga = { version = "=30.0.2", features = ["glsl-in", "wgsl-out"] }
+naga-wgsl-writer = { path = "vendor/naga-wgsl-writer" }

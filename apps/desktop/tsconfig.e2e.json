@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node", "@webgpu/types", "vite/client"]
+  },
+  "include": ["e2e/**/*", "playwright.config.ts", "src/renderer/src/live/test-hooks.ts"]
+}

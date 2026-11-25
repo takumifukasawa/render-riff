@@ -1,0 +1,35 @@
+{
+  "name": "render-riff",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "workspaces": [
+    "apps/desktop",
+    "packages/frame-format",
+    "packages/shader-compiler-wasm"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @render-riff/desktop",
+    "dev:bg": "npm run dev:bg -w @render-riff/desktop",
+    "lint": "eslint .",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "build:wasm": "bash scripts/build-wasm.sh",
+    "measure": "node scripts/measure.mjs",
+    "package:dir": "npm run build:wasm && npm run package:dir -w @render-riff/desktop",
+    "smoke:packaged": "bash scripts/smoke-packaged.sh"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.15.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.1"
+  }
+}

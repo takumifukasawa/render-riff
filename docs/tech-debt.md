@@ -3,6 +3,36 @@
 <!-- 負債は高金利のローン。溜めて一括返済するより、小さく継続的に返す。
      `harness gc` はここに載っている項目の放置日数を報告する。返済したら行を消さず「返済済 (コミット)」にする。 -->
 
-| # | 内容 | 影響範囲 | 起票日 | 状態 |
-|---|---|---|---|---|
-| 1 | 例: `src/x` が `ui` 層から `repository` を直接参照している | 依存方向の不変条件違反 | YYYY-MM-DD | 未着手 / 着手中 / 返済済 |
+Entries below use one heading per item (date + title).
+
+## 2026-11-25 `scripts/build-wasm.sh` ignores `CARGO_TARGET_DIR`
+- It reads a relative `target/`, so a shared target dir needs a `target` symlink (seen in parallel worktrees, T04).
+- Fix: resolve the target dir via `cargo metadata --format-version 1 | jq -r .target_directory`.
+
+## 2026-11-25 Renderer tsconfig includes `node` types
+- `apps/desktop/tsconfig.web.json` got `types: ["node", "vite/client"]` because the renderer type-imports `packages/shader-compiler-wasm/src/index.ts`, which imports `node:*`.
+- Fix: split the WASM package's pure result types into a node-free module and drop `node` from the renderer types.
+
+## 2026-11-25 Node-only renderer tests type-check under the web tsconfig
+- `engine/layout.test.ts` and `engine/fixtures.test.ts` use `/// <reference types="node" />`, so Node globals leak into the web type check (T05).
+- Fix: exclude `**/*.test.ts` from `tsconfig.web.json` and add a test tsconfig. Same fix covers the `node` types entry above.
+
+## 2026-11-25 Inlined constant expressions have no map entry of their own
+- WebGPU-only errors in constant-evaluated calls (`smoothstep` with equal edges, `ldexp` overflow) underline the enclosing `vec3(...)` instead of the call (T06), because the WGSL writer inlines constant expressions without a span entry.
+- Accepted for stage 1 as "narrowest available evidence". Fix: record spans for inlined const expressions in `crates/shader-compiler/patches/0002-record-span-map.patch`.
+
+## 2026-11-25 GPU device loss has no recovery
+- After device loss the app shows a diagnostic (final review fix F1) but does not re-create the device, buffers and pipelines; the user must restart.
+- Fix: re-request adapter/device, rebuild buffers (reseed), re-apply the last good WGSL.
+
+## 2026-11-25 Monospace font not bundled
+- Spec says the font is bundled; which font is still undecided (spec 未確定). Currently the system fallback `ui-monospace, 'SF Mono', Menlo, 'Hiragino Sans'` is used; drop a file per `apps/desktop/src/renderer/src/assets/fonts/README.md`.
+
+## 2026-11-25 Compiler host restart is not wired to the UI
+- After the crash cap (F2) the compiler stays unavailable until the next app start; `restart()` exists in `apps/desktop/src/main/compiler-host.ts` but nothing calls it.
+
+## 2026-11-25 CSP has no img-src; a dependency's data: SVG logs a violation
+- Harmless today (falls back to default-src). Fix: add `img-src 'self' data:` in `apps/desktop/src/renderer/index.html` if the image is needed.
+
+## 2026-11-25 UX e2e writes the repo's dev sketch file
+- `apps/desktop/e2e/stage1-ux.spec.ts` edits `sketches/default/acceleration.glsl` and restores it after each test. Fix: an isolated sketch root for e2e (env override in `sketch-files-ipc.ts`).

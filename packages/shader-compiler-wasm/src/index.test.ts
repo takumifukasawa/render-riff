@@ -1,0 +1,135 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { loadShaderCompiler, type Location, type ShaderCompiler } from './index';
+
+// Requires `npm run build:wasm` (the harness check runs it first when missing).
+let sc: ShaderCompiler;
+beforeAll(() => {
+  sc = loadShaderCompiler();
+});
+
+const OK = `vec3 acceleration(vec3 position, vec3 velocity, float time) {
+    vec3 gravity = vec3(0.0, -9.8, 0.0);
+    vec3 swirl = vec3(-position.z, 0.0, position.x) * sin(time) * audio[1];
+    return gravity + swirl - velocity * 0.1 + vec3(midi[15], deltaTime, resolution.x);
+}
+`;
+
+const utf8 = (s: string) => Buffer.byteLength(s, 'utf8');
+
+/** Expected location of the unique `needle` in fragment `src` (UTF-16 + UTF-8). */
+function expectedSpan(src: string, needle: string) {
+  const at = src.indexOf(needle);
+  expect(at).toBeGreaterThanOrEqual(0);
+  expect(src.indexOf(needle, at + 1)).toBe(-1);
+  const b = utf8(src.slice(0, at));
+  return {
+    utf16: { start: at, end: at + needle.length },
+    bytes: { start: b, end: b + utf8(needle) },
+  };
+}
+
+function fragmentLocation(l: Location | null): Location {
+  expect(l).not.toBeNull();
+  expect(l!.fragmentId).toBe('acceleration');
+  return l!;
+}
+
+describe('shader-compiler WASM', () => {
+  it('compiles a fragment to WGSL with a non-empty map', () => {
+    const r = sc.compile(OK);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.ok).toBe(true);
+    expect(r.wgsl).toContain('@compute @workgroup_size(64');
+    expect(r.map.length).toBeGreaterThan(0);
+    expect(r.fragments).toHaveLength(1);
+    const f = r.fragments[0]!;
+    expect(f.fragmentId).toBe('acceleration');
+    expect(r.assembledGlsl.slice(f.assembledUtf16.start, f.assembledUtf16.end)).toBe(OK);
+    // A map entry for `velocity * 0.1`, in fragment coordinates.
+    const want = expectedSpan(OK, 'velocity * 0.1');
+    expect(
+      r.map.some(
+        (e) =>
+          e.kind === 'expr' &&
+          e.glsl.fragmentId === 'acceleration' &&
+          e.glsl.utf16.start === want.utf16.start &&
+          e.glsl.utf16.end === want.utf16.end,
+      ),
+    ).toBe(true);
+    // WGSL ranges slice the WGSL string.
+    const wgsl = r.wgsl!;
+    for (const e of r.map) {
+      expect(e.wgslUtf16.end).toBeLessThanOrEqual(wgsl.length);
+      expect(e.wgslUtf16.start).toBeLessThan(e.wgslUtf16.end);
+    }
+  });
+
+  it('puts an undefined variable on the identifier, fragment-relative', () => {
+    const src = OK.replace('velocity * 0.1', 'velocty * 0.1');
+    const r = sc.compile(src);
+    expect(r.ok).toBe(false);
+    expect(r.wgsl).toBeNull();
+    const d = r.diagnostics[0]!;
+    expect(d.stage).toBe('parse');
+    const l = fragmentLocation(d.location);
+    const want = expectedSpan(src, 'velocty');
+    expect(l.utf16).toEqual(want.utf16);
+    expect(l.bytes).toEqual(want.bytes);
+    expect(src.slice(l.utf16.start, l.utf16.end)).toBe('velocty');
+  });
+
+  it('shifts UTF-16 vs byte ranges after a Japanese comment', () => {
+    const comment = '// 重力と渦の加速度（日本語コメント）\n';
+    const src = comment + OK.replace('velocity * 0.1', 'velocty * 0.1');
+    const r = sc.compile(src);
+    const l = fragmentLocation(r.diagnostics[0]!.location);
+    const want = expectedSpan(src, 'velocty');
+    expect(l.utf16).toEqual(want.utf16);
+    expect(l.bytes).toEqual(want.bytes);
+    expect(src.slice(l.utf16.start, l.utf16.end)).toBe('velocty');
+    // Each of the multibyte chars is 3 UTF-8 bytes but 1 UTF-16 unit.
+    expect(l.bytes.start - l.utf16.start).toBe(utf8(comment) - comment.length);
+    expect(utf8(comment) - comment.length).toBeGreaterThan(0);
+  });
+
+  it('reports a template-located error with fragmentId null (injectTemplateDefect hook)', () => {
+    const r = sc.compile(OK, { injectTemplateDefect: true });
+    expect(r.ok).toBe(false);
+    const d = r.diagnostics[0]!;
+    expect(d.location).not.toBeNull();
+    expect(d.location!.fragmentId).toBeNull();
+    const { start, end } = d.location!.utf16;
+    expect(r.assembledGlsl.slice(start, end)).toBe('renderRiffTemplateDefect');
+    expect(start).toBeGreaterThanOrEqual(r.fragments[0]!.assembledUtf16.end);
+  });
+
+  it('rejects an invalid particle count as a template diagnostic without location', () => {
+    const r = sc.compile(OK, { particleCount: 0 });
+    expect(r.ok).toBe(false);
+    expect(r.diagnostics).toEqual([expect.objectContaining({ stage: 'template', location: null })]);
+    expect(r.fragments).toEqual([]);
+    expect(sc.compile(OK, { particleCount: 4096 }).assembledGlsl).toContain(
+      'const uint PARTICLE_COUNT = 4096u;',
+    );
+  });
+
+  it('throws on malformed options', () => {
+    expect(() => sc.compile(OK, { particleCount: -1 })).toThrow(/invalid compile options/);
+    expect(() => sc.compile(OK, { nope: 1 } as never)).toThrow(/invalid compile options/);
+  });
+
+  it('exposes the template layout', () => {
+    const l = sc.templateLayout();
+    expect(l.workgroupSize).toBe(64);
+    expect([l.bindGroup, l.particlesBinding, l.paramsBinding]).toEqual([0, 0, 1]);
+    expect(l.particle.size).toBe(32);
+    expect(l.params.size).toBe(112);
+    expect(l.params.fields.map((f) => [f.name, f.offset])).toEqual([
+      ['time', 0],
+      ['deltaTime', 4],
+      ['resolution', 8],
+      ['audioPacked', 16],
+      ['midiPacked', 48],
+    ]);
+  });
+});

@@ -1,0 +1,119 @@
+// Launches the built app in BACKGROUND mode (RENDER_RIFF_BACKGROUND=1: no activation, no
+// Dock icon, no focus steal) once per worker and exposes window.__renderRiffTest helpers.
+import { _electron as electron, test as base, expect, type Page } from '@playwright/test';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type {} from '../src/renderer/src/live/test-hooks'; // Window.__renderRiffTest typing
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+/** f32 per particle: position vec4 + velocity vec4 (ENGINE_LAYOUT.particle.size / 4). */
+export const FLOATS = 8;
+
+export const BASE_GLSL = `vec3 acceleration(vec3 position, vec3 velocity, float time) {
+    // Swirl around the Y axis with a little drag.
+    vec3 swirl = vec3(-position.z, 0.0, position.x) * 0.5;
+    return swirl - velocity * 0.1;
+}
+`;
+export const FAST_GLSL = BASE_GLSL.replace('* 0.5;', '* 4.0;').replace(
+  'velocity * 0.1',
+  'velocity * 0.0',
+);
+/** Naga rejects: `vel` is undeclared. */
+export const UNDEFINED_VAR_GLSL = BASE_GLSL.replace('velocity * 0.1', 'vel * 0.1');
+/** Naga rejects: assigning a vec3 to a float is a type error. */
+export const TYPE_ERROR_GLSL = BASE_GLSL.replace(
+  'return swirl - velocity * 0.1;',
+  'float f = swirl;\n    return swirl;',
+);
+/** Naga accepts, WebGPU (Tint) rejects with a positioned message (natural, not a substitution). */
+export const SMOOTHSTEP_GLSL = `vec3 acceleration(vec3 position, vec3 velocity, float time) {
+    // natural WebGPU-only error
+    return vec3(smoothstep(1.0, 1.0, 0.5)) - velocity;
+}
+`;
+
+export interface Diag {
+  stage: string;
+  path: string;
+  message: string;
+  range: { from: number; to: number } | null;
+}
+export interface Outcome {
+  revision: number;
+  status: string;
+  diagnostics: Diag[] | null;
+  substitution: string | null;
+}
+export interface Stats {
+  frames: number;
+  computeRevision: number | null;
+}
+type Substitution = 'undefined-identifier' | 'no-entry-point';
+
+export interface Hook {
+  page: Page;
+  apply(text: string, opts?: { substitution?: Substitution }): Promise<Outcome>;
+  /** Fire two applies without awaiting between them (overlapping in flight). */
+  applyOverlapping(first: string, second: string): Promise<[Outcome, Outcome]>;
+  diagnostics(): Promise<Diag[]>;
+  underlines(): Promise<string[]>;
+  stats(): Promise<Stats>;
+  particles(n: number): Promise<number[]>;
+  waitFrames(n: number): Promise<void>;
+}
+
+export const test = base.extend<object, { hook: Hook }>({
+  hook: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, provide) => {
+      const app = await electron.launch({
+        args: ['.'],
+        cwd: appDir,
+        env: { ...process.env, RENDER_RIFF_BACKGROUND: '1' } as Record<string, string>,
+      });
+      try {
+        const page = await app.firstWindow();
+        await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
+          timeout: 45_000,
+        });
+        const hook: Hook = {
+          page,
+          apply: (text, opts) =>
+            page.evaluate(([t, o]) => window.__renderRiffTest!.apply(t, o) as never, [
+              text,
+              opts,
+            ] as const),
+          applyOverlapping: (first, second) =>
+            page.evaluate(
+              ([a, b]) => {
+                const h = window.__renderRiffTest!;
+                return Promise.all([h.apply(a), h.apply(b)]) as never;
+              },
+              [first, second] as const,
+            ),
+          diagnostics: () =>
+            page.evaluate(() => [...window.__renderRiffTest!.diagnostics()] as never),
+          underlines: () => page.evaluate(() => window.__renderRiffTest!.underlines()),
+          stats: () => page.evaluate(() => window.__renderRiffTest!.engineStats()),
+          particles: (n) => page.evaluate((k) => window.__renderRiffTest!.readParticles(k), n),
+          async waitFrames(n) {
+            const start = (await hook.stats()).frames;
+            await expect
+              .poll(async () => (await hook.stats()).frames, { timeout: 20_000 })
+              .toBeGreaterThanOrEqual(start + n);
+          },
+        };
+        await expect
+          .poll(async () => (await hook.stats()).frames, { timeout: 30_000 })
+          .toBeGreaterThan(30);
+        await provide(hook);
+      } finally {
+        await app.close();
+      }
+    },
+    { scope: 'worker' },
+  ],
+});
+export { expect };

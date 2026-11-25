@@ -1,0 +1,56 @@
+import type { CompileResult } from '@render-riff/shader-compiler-wasm';
+
+/** The only data the renderer sends: which fragment, its text, and a revision. */
+export interface CompileRequest {
+  sketchPath: string;
+  fragmentId: string;
+  code: string;
+  revision: number;
+}
+
+export interface CompileTiming {
+  /** WASM conversion time inside the utility process. */
+  convertMs: number;
+  /** main -> utility -> main round trip (includes convertMs). */
+  utilityRoundTripMs: number;
+  /** renderer -> main -> renderer round trip (includes the two above). Filled by preload. */
+  ipcRoundTripMs: number;
+}
+
+export interface CompileResponse {
+  sketchPath: string;
+  fragmentId: string;
+  revision: number;
+  /** null iff `hostError` is set (utility crashed / unavailable). */
+  result: CompileResult | null;
+  /** Host-level failure reported as a diagnostic instead of a hang. */
+  hostError: string | null;
+  timing: CompileTiming;
+  /** How many times the WASM module was loaded in the utility (stays 1). */
+  wasmLoads: number;
+}
+
+/** main -> utility. */
+export interface UtilityRequest {
+  id: number;
+  fragmentId: string;
+  code: string;
+}
+
+/** utility -> main. */
+export type UtilityMessage =
+  | { type: 'ready'; wasmLoads: number }
+  | { type: 'result'; id: number; result: CompileResult; convertMs: number; wasmLoads: number }
+  | { type: 'error'; id: number; message: string };
+
+export function isCompileRequest(v: unknown): v is CompileRequest {
+  if (typeof v !== 'object' || v === null) return false;
+  const o = v as Record<string, unknown>;
+  return (
+    typeof o['sketchPath'] === 'string' &&
+    typeof o['fragmentId'] === 'string' &&
+    typeof o['code'] === 'string' &&
+    typeof o['revision'] === 'number' &&
+    Number.isInteger(o['revision'])
+  );
+}

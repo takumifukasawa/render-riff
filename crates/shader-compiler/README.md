@@ -1,0 +1,212 @@
+# shader-compiler
+
+GLSL 450 **compute** -> WGSL compiler with a **WGSL -> GLSL source map** and
+structured GLSL error ranges, plus the host-side particle template
+([Host template](#host-template)) and a WASM build for Node ([WASM](#wasm)).
+Decision: [`docs/decisions/0002-shader-compiler.md`](../../docs/decisions/0002-shader-compiler.md).
+
+## API
+
+```rust
+compile_glsl_compute(src: &str) -> Result<CompileOutput, Vec<Diagnostic>>
+map_wgsl_to_glsl(map: &[MapEntry], wgsl_offset: usize) -> Option<(Range<usize>, MapKind)>
+```
+
+- `CompileOutput { wgsl, map: Vec<MapEntry { wgsl_range, glsl_range, kind }> }`,
+  `kind` is `Expr | Stmt | Function | Global`.
+- `Diagnostic { stage: Parse | Validate | Write | Template, message, glsl_range: Option<_> }`
+  (`Template` only comes from the host template, see below).
+- **Units: all ranges are half-open UTF-8 byte offsets** (into the GLSL source
+  or the generated WGSL). WebGPU's `GPUCompilationMessage.offset/length` are
+  UTF-16 code units; convert at the boundary. Naga's WGSL output is ASCII for
+  GLSL input (GLSL identifiers are ASCII, comments are not emitted), so in
+  practice WGSL UTF-16 offset == UTF-8 offset; GLSL ranges **do** differ when
+  the source has multibyte comments (tested).
+- `map_wgsl_to_glsl` picks the narrowest containing entry (WGSL length, then
+  Expr > Stmt > Function > Global, then GLSL length), with one rule: an `Expr`
+  is used only if its GLSL range lies inside the innermost enclosing `Stmt`'s
+  GLSL range (variable-reference expressions carry the _declaration's_ span;
+  see below). Returns `None` when there is no evidence — never a guessed line.
+- Debug helper: `cargo run -p shader-compiler --example dump_map -- file.comp`
+  prints the WGSL and every map entry.
+
+## Host template
+
+`src/template.rs`. The user edits only **fragments**; stage 1 has one, the
+`acceleration` function (fragment id `"acceleration"`):
+
+```glsl
+vec3 acceleration(vec3 position, vec3 velocity, float time) { ... }
+```
+
+The template owns `#version 450`, the structs and buffers, bindings,
+`layout(local_size_x = 64)`, `const uint PARTICLE_COUNT` (option, default
+1,000,000, max 65535 \* 64 = 4,194,240 for a 1-D dispatch), the bounds check,
+and `main` (`v += acceleration(p, v, time) * deltaTime; p += v * deltaTime;`,
+`.w` of both vec4 preserved). Visible to the fragment: `time`, `deltaTime`,
+`resolution`, `float audio[8]`, `float midi[16]` (stage 1: audio/midi are 0).
+
+```rust
+assemble_particle_compute(fragment, &TemplateOptions) -> Result<Assembly { glsl, fragments }, LocatedDiagnostic>
+compile_particle_fragment(fragment, &TemplateOptions) -> ParticleCompile {
+    assembled_glsl, fragments, wgsl: Option<_>, map: Vec<LocatedMapEntry>, diagnostics: Vec<LocatedDiagnostic> }
+Assembly::locate(assembled_byte_range) -> Location { fragment_id: Option<String>, bytes, utf16, assembled_bytes }
+```
+
+- `fragments` is a list of `FragmentInsertion { fragment_id, assembled_range }`
+  (not a line offset), so more fragments can be spliced in later.
+- `Location` is fragment-relative when `fragment_id` is `Some`, otherwise
+  relative to the assembled GLSL (template-owned text). Ownership is decided by
+  `range.start`; a range running past a fragment's end is clipped to it.
+- `bytes` are UTF-8, `utf16` are UTF-16 code units (CodeMirror / JS strings);
+  they differ with Japanese comments (tested).
+- A call-site error caused by the fragment (e.g. wrong `acceleration`
+  signature) is reported where naga reports it: in the template's `main`,
+  `fragment_id: None`.
+- **Test hook** `TemplateOptions::inject_template_defect` puts
+  `float renderRiffDefect = renderRiffTemplateDefect;` into `main`, giving a
+  parse error located in the template. An out-of-range particle count is a
+  `Stage::Template` diagnostic with no location.
+
+### GPU layout (mirror this in TS; also returned by `templateLayout()`)
+
+Bind group 0, both used by the compute stage:
+
+| binding | GLSL                                                        | WebGPU                                |
+| ------- | ----------------------------------------------------------- | ------------------------------------- |
+| 0       | `layout(std430) buffer Particles { Particle particles[]; }` | `storage` (read_write), 32 B/particle |
+| 1       | `layout(std140) uniform Params { ... }`                     | `uniform`, 112 B                      |
+
+`struct Particle` (stride 32): `vec4 position` @0, `vec4 velocity` @16.
+
+`Params` (std140, 112 bytes, f32 little-endian):
+
+| offset | size | member                | meaning                                |
+| ------ | ---- | --------------------- | -------------------------------------- |
+| 0      | 4    | `float time`          | seconds                                |
+| 4      | 4    | `float deltaTime`     | seconds                                |
+| 8      | 8    | `vec2 resolution`     | pixels                                 |
+| 16     | 32   | `vec4 audioPacked[2]` | `audio[i] = audioPacked[i / 4][i % 4]` |
+| 48     | 64   | `vec4 midiPacked[4]`  | `midi[i] = midiPacked[i / 4][i % 4]`   |
+
+As a `Float32Array(28)`: `[0]=time, [1]=deltaTime, [2..4]=resolution,
+[4..12]=audio[0..8], [12..28]=midi[0..16]`. Why packed: WGSL rejects uniform
+arrays whose element stride is not a multiple of 16 (`array<f32, 8>`), and
+naga writes std140 `float[8]` as exactly that; `main` unpacks into private
+`float audio[8]` / `midi[16]`. `tests/template.rs` checks these offsets against
+naga's IR.
+
+## WASM
+
+`crates/shader-compiler-wasm` (cdylib, wasm-bindgen `=0.2.130`,
+serde-wasm-bindgen) -> `packages/shader-compiler-wasm/dist/` (gitignored):
+
+```sh
+npm run build:wasm   # = bash scripts/build-wasm.sh
+```
+
+The script adds the `wasm32-unknown-unknown` target if missing, runs
+`cargo build --target wasm32-unknown-unknown --release -p shader-compiler-wasm`,
+installs `wasm-bindgen-cli` into repo-local `.tools/` (gitignored) at the
+**exact** `wasm-bindgen` version in `Cargo.lock` if it is not there yet, and runs
+`wasm-bindgen --target nodejs` (CommonJS; `dist/package.json` marks it so inside
+the `"type": "module"` workspace). No wasm-pack; nothing runs cargo/npx at app
+runtime. To bump wasm-bindgen, change the `=` pin in the crate's `Cargo.toml`.
+
+`--target nodejs` because the consumer is an Electron `utilityProcess` (Node):
+the module reads the `.wasm` next to it with `fs` and instantiates
+synchronously on `require`.
+
+JS API (`packages/shader-compiler-wasm/src/index.ts` has the TS types and
+`loadShaderCompiler()`):
+
+- `compile(fragmentSrc, options?: { particleCount?, injectTemplateDefect? })`
+  -> `{ ok, wgsl: string | null, map, diagnostics, assembledGlsl, fragments }`
+  as plain objects (serde-wasm-bindgen JSON-compatible serializer: `null`, not
+  `undefined`; camelCase). Ranges are `{ start, end }`; locations are
+  `{ fragmentId: string | null, bytes, utf16, assembledBytes }`. Shader errors
+  never throw; malformed options (unknown key, wrong type) throw.
+- `templateLayout()` -> workgroup size, bindings, particle/params byte layout.
+
+Checks: `.harness/checks.sh` has `wasm build` (runs when `crates/`, the package,
+the script or Cargo files change) before `vitest`, and the vitest check builds
+the WASM itself when `dist/` is missing (fresh clone).
+
+## Approach
+
+naga **=30.0.2** (`glsl-in`, `wgsl-out`) parses and validates. WGSL is written
+by a **vendored copy of naga 30.0.2's `back/wgsl`** in
+[`vendor/naga-wgsl-writer/`](vendor/naga-wgsl-writer/) (a separate path crate,
+`naga-wgsl-writer`), patched to record `(output byte range, IR span, kind)`
+while writing.
+
+Why vendor only `back/wgsl` (not the whole naga crate as a `[patch]`): it is
+~2.3k lines and compiles against naga's public API after replacing four
+crate-private items (`Baked`, `NamedExpressions`, `AtomicFunction::to_wgsl`,
+the `polyfill` path). The rest of naga stays the crates.io build, so the diff
+we own is small and upgrades are a re-copy + re-apply.
+
+What is patched (details and changed-function list:
+[`vendor/naga-wgsl-writer/UPSTREAM.md`](vendor/naga-wgsl-writer/UPSTREAM.md)):
+
+| Patch                                                                                                  | What                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`patches/0001-build-against-naga-public-api.patch`](patches/0001-build-against-naga-public-api.patch) | Build standalone against naga's public API (mechanical; no behaviour change)                                                                        |
+| [`patches/0002-record-span-map.patch`](patches/0002-record-span-map.patch)                             | `span_map.rs` + recording in `write`, `write_function`, `write_stmt(_spanned)`, `Emit`, `write_expr_with_indirection`; `write_string_with_span_map` |
+
+Git history shows the same thing: the first commit adding the vendor dir is a
+byte-for-byte copy; later commits are the two patches. A test asserts the
+patched writer's WGSL is byte-identical to stock `naga::back::wgsl::write_string`.
+
+### Vendored code and checks
+
+`vendor/naga-wgsl-writer/Cargo.toml` sets `[lints.clippy] all = "allow"` so the
+repo-wide `cargo clippy --workspace -- -D warnings` stays strict for our crates
+while the copy stays close to upstream. (Cargo makes a path dependency nested in
+a member a workspace member, and `workspace.exclude` does not undo that, so
+lints are scoped per crate instead.) Rustc warnings are not silenced; `cargo fmt`
+applies to the vendored code too (it is already rustfmt-formatted upstream).
+
+## Coverage found (sample particle shader, `tests/source_map.rs`)
+
+Every byte of every WGSL line in the user functions maps back into the
+corresponding GLSL statement (or the function signature), except one generated
+line. Specifics of naga's GLSL frontend:
+
+| IR construct                                                                   | Span evidence                                                                                                  | Map result                                                                                                                                       |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Binary ops, calls, constructors, literals, swizzles, member/index access       | own expression span                                                                                            | `Expr`, exact (`velocity * 0.1` -> `velocity * 0.1`)                                                                                             |
+| Decomposed expressions (`vec4(p, 1.0)` -> `vec4(_e43.x, _e43.y, _e43.z, 1f)`)  | components get the argument's span                                                                             | `Expr` -> `p` (not 1:1, but evidence-based)                                                                                                      |
+| Baked temporaries `let _eN = ...;`                                             | the baked expression's span                                                                                    | `Expr`                                                                                                                                           |
+| `Emit` statements                                                              | span of a _sub-range_ of the GLSL statement (e.g. `[index].position.xyz`)                                      | `Stmt` (inside the statement)                                                                                                                    |
+| Stores / compound assignment (`v += ...` -> `v = (_e27 + ...)`)                | statement span                                                                                                 | `Stmt`                                                                                                                                           |
+| Variable references (`LocalVariable`, `GlobalVariable`, uniform-block members) | span of the **declaration**                                                                                    | the lookup rule rejects them outside the enclosing statement; falls back to the statement or a narrower expression (`global_1.count` -> `count`) |
+| Function parameters                                                            | GLSL frontend copies them to locals (`var position_1`, `position_1 = position;`) spanned by the parameter name | `Stmt` -> parameter name in the signature                                                                                                        |
+| Functions                                                                      | span = **signature only** (`vec3 acceleration(...)`), not the body                                             | `Function`                                                                                                                                       |
+| Implicit `return;` at the end of a `void` function                             | none                                                                                                           | only `Function` (signature)                                                                                                                      |
+| GLSL `main`                                                                    | lowered to `main_1` + a generated `@compute fn main(@builtin ...)` wrapper with no spans                       | wrapper is **unmapped** (`None`)                                                                                                                 |
+| Struct / global / uniform / storage decls                                      | type span; global span = block name only (`Particles`)                                                         | `Global`                                                                                                                                         |
+| Global constant initialisers (`write_const_expression`)                        | not recorded                                                                                                   | only the enclosing `Global`                                                                                                                      |
+
+Not exercised yet: loops, `switch`, atomics, textures, overrides. Their
+statement call sites are patched (`write_stmt_spanned`) but untested.
+
+### Diagnostics
+
+- Undefined variable -> `Stage::Parse`, range = the identifier (e.g. `vel`).
+- `vec3 swirl = vec2(...) * sin(t);` -> the GLSL frontend accepts it;
+  **`Stage::Validate`** reports it (`The type of [28] doesn't match the type
+stored in [29]`). naga labels the function and the expressions; we return
+  the narrowest label (the `vec2(...) * sin(t)` initialiser).
+- `Stage::Write` errors carry no range.
+- Validation messages mention IR handles (`[28]`); turning them into friendlier
+  text is future work.
+
+## Verdict: **go**
+
+Decision 0002's approach works: a small, isolated patch (~160 added lines in
+the vendored writer, output unchanged) yields statement-level or better
+evidence for every user-written WGSL line, and expression-level for most.
+Gaps are explicit (entry-point wrapper, implicit return, declarations-only
+spans), and the lookup returns `None` or the enclosing function rather than a
+fabricated line.

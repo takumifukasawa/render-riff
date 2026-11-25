@@ -1,0 +1,72 @@
+import type { ApplySample } from '../live/apply-metrics';
+import { readoutRows } from '../live/apply-stages';
+import { PRESETS } from '../look/presets';
+import type { LayoutMode } from './shortcuts';
+
+export interface OperatorPanelProps {
+  presetId: string;
+  onPreset: (id: string) => void;
+  mode: LayoutMode;
+  onToggleLayout: () => void;
+  /** Apply timing samples, oldest first. */
+  samples?: readonly ApplySample[];
+}
+
+/** Last sample + median/p95 per stage (continuous edits). ms. */
+function MetricsReadout({ samples }: { samples: readonly ApplySample[] }) {
+  if (samples.length === 0) {
+    return (
+      <span className="ml-auto opacity-60" data-slot="metrics">
+        apply: no samples yet
+      </span>
+    );
+  }
+  const rows = readoutRows(samples);
+  return (
+    <span
+      className="ml-auto flex items-center gap-3 font-mono opacity-80"
+      data-slot="metrics"
+      title="Apply -> first frame (ms). last | median / p95 over continuous edits"
+    >
+      {rows.map((r) => (
+        <span key={r.stage} data-stage={r.stage}>
+          {r.stage} {r.last} | {r.median}/{r.p95}
+        </span>
+      ))}
+      <span className="opacity-60">n={rows[0]?.count ?? 0}</span>
+    </span>
+  );
+}
+
+/** Operator-only controls (Tailwind). Never shown on the projection. */
+export function OperatorPanel({
+  presetId,
+  onPreset,
+  mode,
+  onToggleLayout,
+  samples = [],
+}: OperatorPanelProps) {
+  return (
+    <div className="border-vj-panel-border bg-vj-panel text-vj-panel-fg flex items-center gap-3 border-t px-3 py-1 text-xs">
+      <label className="flex items-center gap-1">
+        Preset
+        <select
+          className="rounded bg-neutral-800 px-1 py-0.5"
+          value={presetId}
+          onChange={(e) => onPreset(e.target.value)}
+        >
+          {PRESETS.map((p, i) => (
+            <option key={p.id} value={p.id}>
+              {i < 9 ? `${i + 1}: ` : ''}
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="button" className="rounded bg-neutral-800 px-2 py-0.5" onClick={onToggleLayout}>
+        Layout: {mode}
+      </button>
+      <MetricsReadout samples={samples} />
+    </div>
+  );
+}

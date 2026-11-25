@@ -1,0 +1,313 @@
+//! wasm-bindgen bindings for `shader-compiler`'s particle template.
+//!
+//! JS API (built by `scripts/build-wasm.sh`, wasm-bindgen `--target nodejs`):
+//!
+//! - `compile(fragmentSrc: string, options?: { particleCount?, injectTemplateDefect? })`
+//!   returns a plain JS object, see [`CompileResult`].
+//! - `templateLayout()` returns the host template's GPU layout, see [`Layout`].
+//!
+//! Values cross the boundary via `serde-wasm-bindgen` with the JSON-compatible
+//! serializer: plain objects (no `Map`), `None` -> `null`, field names in
+//! camelCase. TypeScript types live in `packages/shader-compiler-wasm/src/index.ts`.
+
+use serde::{Deserialize, Serialize};
+use shader_compiler::template::{self as t, TemplateOptions};
+use shader_compiler::{MapKind, Stage};
+use std::ops::Range;
+use wasm_bindgen::prelude::*;
+
+/// `options` argument of `compile`. Unknown keys are rejected (see `compile`).
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct CompileOptions {
+    pub particle_count: Option<u32>,
+    /// Test hook: see `TemplateOptions::inject_template_defect`.
+    pub inject_template_defect: bool,
+}
+
+impl CompileOptions {
+    /// JS keys accepted by `compile`'s `options`.
+    pub const KEYS: &'static [&'static str] = &["particleCount", "injectTemplateDefect"];
+}
+
+impl From<&CompileOptions> for TemplateOptions {
+    fn from(o: &CompileOptions) -> Self {
+        let d = TemplateOptions::default();
+        TemplateOptions {
+            particle_count: o.particle_count.unwrap_or(d.particle_count),
+            inject_template_defect: o.inject_template_defect,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct Span {
+    pub start: usize,
+    pub end: usize,
+}
+
+impl From<Range<usize>> for Span {
+    fn from(r: Range<usize>) -> Self {
+        Span {
+            start: r.start,
+            end: r.end,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Location {
+    /// `null`: template-owned; ranges are relative to `assembledGlsl`.
+    pub fragment_id: Option<String>,
+    pub bytes: Span,
+    pub utf16: Span,
+    pub assembled_bytes: Span,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MapEntry {
+    pub wgsl_bytes: Span,
+    pub wgsl_utf16: Span,
+    /// `"expr" | "stmt" | "function" | "global"`
+    pub kind: &'static str,
+    pub glsl: Location,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Diagnostic {
+    /// `"template" | "parse" | "validate" | "write"`
+    pub stage: &'static str,
+    pub message: String,
+    pub location: Option<Location>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Fragment {
+    pub fragment_id: String,
+    pub assembled_bytes: Span,
+    pub assembled_utf16: Span,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CompileResult {
+    pub ok: bool,
+    pub wgsl: Option<String>,
+    pub map: Vec<MapEntry>,
+    pub diagnostics: Vec<Diagnostic>,
+    pub assembled_glsl: String,
+    pub fragments: Vec<Fragment>,
+}
+
+fn location(l: t::Location) -> Location {
+    Location {
+        fragment_id: l.fragment_id,
+        bytes: l.bytes.into(),
+        utf16: l.utf16.into(),
+        assembled_bytes: l.assembled_bytes.into(),
+    }
+}
+
+fn kind_name(k: MapKind) -> &'static str {
+    match k {
+        MapKind::Expr => "expr",
+        MapKind::Stmt => "stmt",
+        MapKind::Function => "function",
+        MapKind::Global => "global",
+    }
+}
+
+fn stage_name(s: Stage) -> &'static str {
+    match s {
+        Stage::Template => "template",
+        Stage::Parse => "parse",
+        Stage::Validate => "validate",
+        Stage::Write => "write",
+    }
+}
+
+/// Pure (non-JS) core of `compile`, testable natively.
+pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileResult {
+    let c = t::compile_particle_fragment(fragment_src, &options.into());
+    let fragments = c
+        .fragments
+        .iter()
+        .map(|f| Fragment {
+            fragment_id: f.fragment_id.clone(),
+            assembled_bytes: f.assembled_range.clone().into(),
+            assembled_utf16: t::utf16_range(&c.assembled_glsl, f.assembled_range.clone()).into(),
+        })
+        .collect();
+    CompileResult {
+        ok: c.wgsl.is_some(),
+        wgsl: c.wgsl,
+        map: c
+            .map
+            .into_iter()
+            .map(|e| MapEntry {
+                wgsl_bytes: e.wgsl_bytes.into(),
+                wgsl_utf16: e.wgsl_utf16.into(),
+                kind: kind_name(e.kind),
+                glsl: location(e.glsl),
+            })
+            .collect(),
+        diagnostics: c
+            .diagnostics
+            .into_iter()
+            .map(|d| Diagnostic {
+                stage: stage_name(d.stage),
+                message: d.message,
+                location: d.location.map(location),
+            })
+            .collect(),
+        assembled_glsl: c.assembled_glsl,
+        fragments,
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutField {
+    pub name: &'static str,
+    #[serde(rename = "type")]
+    pub ty: &'static str,
+    pub offset: u32,
+    pub size: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StructLayout {
+    /// Struct size (uniform) or array stride (particle), bytes.
+    pub size: u32,
+    pub fields: Vec<LayoutField>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Layout {
+    pub acceleration_fragment_id: &'static str,
+    pub workgroup_size: u32,
+    pub bind_group: u32,
+    pub particles_binding: u32,
+    pub params_binding: u32,
+    pub default_particle_count: u32,
+    pub max_particle_count: u32,
+    pub audio_length: usize,
+    pub midi_length: usize,
+    pub particle: StructLayout,
+    pub params: StructLayout,
+}
+
+fn fields(f: &[t::Field]) -> Vec<LayoutField> {
+    f.iter()
+        .map(|f| LayoutField {
+            name: f.glsl_name,
+            ty: f.glsl_type,
+            offset: f.offset,
+            size: f.size,
+        })
+        .collect()
+}
+
+pub fn layout() -> Layout {
+    Layout {
+        acceleration_fragment_id: t::ACCELERATION_FRAGMENT_ID,
+        workgroup_size: t::WORKGROUP_SIZE,
+        bind_group: t::BIND_GROUP,
+        particles_binding: t::BINDING_PARTICLES,
+        params_binding: t::BINDING_PARAMS,
+        default_particle_count: t::DEFAULT_PARTICLE_COUNT,
+        max_particle_count: t::MAX_PARTICLE_COUNT,
+        audio_length: t::AUDIO_LEN,
+        midi_length: t::MIDI_LEN,
+        particle: StructLayout {
+            size: t::PARTICLE_STRIDE,
+            fields: fields(t::PARTICLE_FIELDS),
+        },
+        params: StructLayout {
+            size: t::PARAMS_SIZE,
+            fields: fields(t::PARAMS_FIELDS),
+        },
+    }
+}
+
+fn to_js<T: Serialize>(v: &T) -> Result<JsValue, JsError> {
+    v.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Assemble the template around `fragment_src` and compile it. Never throws
+/// for shader errors (they are `diagnostics`); throws only for malformed
+/// `options`.
+#[wasm_bindgen]
+pub fn compile(fragment_src: &str, options: JsValue) -> Result<JsValue, JsError> {
+    let options: CompileOptions = if options.is_undefined() || options.is_null() {
+        CompileOptions::default()
+    } else {
+        // serde-wasm-bindgen only reads declared fields, so `deny_unknown_fields`
+        // never fires; check the keys here so a typo is not silently ignored.
+        if let Some(obj) = options.dyn_ref::<js_sys::Object>() {
+            for key in js_sys::Object::keys(obj).iter() {
+                let key = key.as_string().unwrap_or_default();
+                if !CompileOptions::KEYS.contains(&key.as_str()) {
+                    return Err(JsError::new(&format!(
+                        "invalid compile options: unknown key `{key}` (expected one of {:?})",
+                        CompileOptions::KEYS
+                    )));
+                }
+            }
+        }
+        serde_wasm_bindgen::from_value(options)
+            .map_err(|e| JsError::new(&format!("invalid compile options: {e}")))?
+    };
+    to_js(&compile_result(fragment_src, &options))
+}
+
+/// The host template's GPU-visible layout (bindings, byte offsets).
+#[wasm_bindgen(js_name = templateLayout)]
+pub fn template_layout() -> Result<JsValue, JsError> {
+    to_js(&layout())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_options_compile() {
+        let r = compile_result(
+            "vec3 acceleration(vec3 position, vec3 velocity, float time) { return -position; }\n",
+            &CompileOptions::default(),
+        );
+        assert!(r.ok, "{:?}", r.diagnostics);
+        assert!(!r.map.is_empty());
+        assert_eq!(r.fragments.len(), 1);
+    }
+
+    #[test]
+    fn options_map_onto_template_options() {
+        let o = CompileOptions {
+            particle_count: Some(10),
+            inject_template_defect: true,
+        };
+        let t: TemplateOptions = (&o).into();
+        assert_eq!(t.particle_count, 10);
+        assert!(t.inject_template_defect);
+        let d: TemplateOptions = (&CompileOptions::default()).into();
+        assert_eq!(d, TemplateOptions::default());
+    }
+
+    #[test]
+    fn layout_fields_are_contiguous_within_size() {
+        let l = layout();
+        for s in [&l.particle, &l.params] {
+            let last = s.fields.last().unwrap();
+            assert!(last.offset + last.size <= s.size);
+        }
+    }
+}

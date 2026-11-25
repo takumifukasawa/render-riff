@@ -1,0 +1,72 @@
+// Test hook for E2E (T10 Playwright) and dev verification. Installed ONLY when
+// the renderer is built/served with VITE_RENDER_RIFF_TEST_HOOKS=1 (or the
+// self-test flag below); never present otherwise.
+//
+//   window.__renderRiffTest = {
+//     apply(text, { substitution? })  load `text` into the editor, then apply it
+//     diagnostics()                   current EditorDiagnostic[]
+//     underlines()                    texts under the editor's error underlines (DOM)
+//     engineStats()                   Engine.getStats()
+//     readParticles(n)                first n particles as plain floats
+//     metrics()                       apply timing ring (see apply-metrics.ts)
+//   }
+//
+// VITE_RENDER_RIFF_SELFTEST=1 additionally runs the scripted scenario in
+// dev-selftest.ts once the engine is running and logs `[selftest] ...` lines.
+import type { EditorDiagnostic } from '../editor/diagnostics';
+import type { Engine, EngineStats } from '../engine';
+import type { ApplyOptions, ApplyOutcome } from './apply-controller';
+import type { ApplySample } from './apply-metrics';
+
+export interface RenderRiffTestHook {
+  apply(text: string, opts?: ApplyOptions): Promise<ApplyOutcome>;
+  diagnostics(): readonly EditorDiagnostic[];
+  underlines(): string[];
+  engineStats(): EngineStats;
+  readParticles(n: number): Promise<number[]>;
+  metrics(): ApplySample[];
+}
+
+declare global {
+  interface Window {
+    __renderRiffTest?: RenderRiffTestHook;
+  }
+}
+
+export const TEST_HOOKS_ENABLED =
+  import.meta.env['VITE_RENDER_RIFF_TEST_HOOKS'] === '1' ||
+  import.meta.env['VITE_RENDER_RIFF_SELFTEST'] === '1';
+export const SELFTEST_ENABLED = import.meta.env['VITE_RENDER_RIFF_SELFTEST'] === '1';
+
+/** Error-underlined texts in the editor, adjacent mark spans joined. */
+export function readUnderlines(root: ParentNode = document): string[] {
+  const out: string[] = [];
+  let prev: Element | null = null;
+  for (const el of root.querySelectorAll('.cm-lintRange-error')) {
+    const text = el.textContent ?? '';
+    if (prev && prev.nextSibling === el) out[out.length - 1] += text;
+    else out.push(text);
+    prev = el;
+  }
+  return out;
+}
+
+export function installTestHooks(deps: {
+  apply: (text: string, opts?: ApplyOptions) => Promise<ApplyOutcome>;
+  diagnostics: () => readonly EditorDiagnostic[];
+  engine: Engine;
+  metrics: () => ApplySample[];
+}): () => void {
+  const hook: RenderRiffTestHook = {
+    apply: deps.apply,
+    diagnostics: deps.diagnostics,
+    underlines: () => readUnderlines(),
+    engineStats: () => deps.engine.getStats(),
+    readParticles: async (n) => [...(await deps.engine.readParticles(n))],
+    metrics: deps.metrics,
+  };
+  window.__renderRiffTest = hook;
+  return () => {
+    if (window.__renderRiffTest === hook) delete window.__renderRiffTest;
+  };
+}

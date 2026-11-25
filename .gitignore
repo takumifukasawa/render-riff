@@ -33,3 +33,20 @@
 /.harness/scripts/codex-deny.sh
 /.githooks/pre-commit
 # <<< agent-harness managed
+
+# Node / build outputs
+node_modules/
+out/
+dist/
+target/
+tsconfig.*.tsbuildinfo
+.vitest/
+
+# Repo-local build tools (scripts/build-wasm.sh)
+.tools/
+
+# agent worktrees (orchestrator parallel tasks)
+.claude/worktrees/
+
+# Playwright (T10)
+apps/desktop/e2e/.results/
