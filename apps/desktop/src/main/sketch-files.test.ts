@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -70,5 +70,45 @@ describe('SketchFiles', () => {
     await writeFile(join(root, 'new', 'acceleration.glsl'), 'x', 'utf8');
     await waitFor(() => seen.length > 0);
     expect(seen[0]).toEqual({ name: 'new', text: 'x' });
+  });
+
+  it('serializes concurrent saves: last one wins, no leftover tmp files, no errors', async () => {
+    await files.load('default');
+    const texts = Array.from({ length: 20 }, (_, i) => `// save ${i}\n`.repeat(200));
+    await Promise.all(texts.map((t) => files.save('default', t)));
+    expect(await readFile(join(root, 'default', 'acceleration.glsl'), 'utf8')).toBe(texts[19]);
+    expect((await readdir(join(root, 'default'))).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('does not record lastKnown when the write fails (external change still reported)', async () => {
+    await files.load('default');
+    // Make the target a directory so rename fails.
+    await rm(join(root, 'default', 'acceleration.glsl'));
+    await mkdir(join(root, 'default', 'acceleration.glsl'));
+    await expect(files.save('default', 'never written')).rejects.toThrow();
+    await rm(join(root, 'default', 'acceleration.glsl'), { recursive: true });
+    const seen: SketchChange[] = [];
+    await files.watch('default', (c) => seen.push(c));
+    await writeFile(join(root, 'default', 'acceleration.glsl'), 'never written', 'utf8');
+    await waitFor(() => seen.length > 0);
+    expect(seen[0]?.text).toBe('never written');
+    expect((await readdir(join(root, 'default'))).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('shares one watcher per sketch: a second listener does not close the first', async () => {
+    await files.load('default');
+    const a: SketchChange[] = [];
+    const b: SketchChange[] = [];
+    const disposeA = await files.watch('default', (c) => a.push(c));
+    const disposeB = await files.watch('default', (c) => b.push(c));
+    const p = join(root, 'default', 'acceleration.glsl');
+    await writeFile(p, 'one', 'utf8');
+    await waitFor(() => a.length > 0 && b.length > 0);
+    disposeB();
+    await writeFile(p, 'two', 'utf8');
+    await waitFor(() => a.length > 1);
+    expect(a.map((c) => c.text)).toEqual(['one', 'two']);
+    expect(b.map((c) => c.text)).toEqual(['one']);
+    disposeA();
   });
 });
