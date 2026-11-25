@@ -17,7 +17,7 @@ See `docs/spec/lidar-livecoding.md` § 段階1の受け入れ条件 (items 1-8).
 | T01 | Monorepo scaffold + checks | done | sonnet |
 | T02 | Spike: Naga WGSL writer source map | done | opus |
 | T03 | WASM compiler API + template assembly | done | opus |
-| T04 | utilityProcess compiler host + revisions | in progress | sonnet |
+| T04 | utilityProcess compiler host + revisions | done | sonnet |
 | T05 | WebGPU Engine (particles, swap, keep last good) | in progress | opus |
 | T06 | WebGPU diagnostics back-mapping | todo | opus |
 | T07 | CodeMirror editor + files | in progress | sonnet |

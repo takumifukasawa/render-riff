@@ -18,3 +18,7 @@
 ## 2026-11-25 Electron binary missing after npm install
 - Symptom: `electron` package installed but the binary is not downloaded.
 - Fix: run `node node_modules/electron/install.js` once after a fresh clone/install.
+
+## 2026-11-25 Parallel implementers in git worktrees need setup
+- Symptom: in a fresh `.claude/worktrees/*` worktree, `harness check` fails `doctor` (harness distribution files are gitignored) and the WASM build is missing.
+- Fix: in the worktree run `npm ci`, `node node_modules/electron/install.js`, symlink `.tools` and `target` to the main repo, and copy `.harness/bin` + `.harness/scripts` (or run `harness install`). Judge `doctor` in the main tree after merging.

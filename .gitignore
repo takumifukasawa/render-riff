@@ -44,3 +44,6 @@ tsconfig.*.tsbuildinfo
 
 # Repo-local build tools (scripts/build-wasm.sh)
 .tools/
+
+# agent worktrees (orchestrator parallel tasks)
+.claude/worktrees/
