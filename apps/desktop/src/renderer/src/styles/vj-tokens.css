@@ -1,0 +1,56 @@
+/*
+ * Single source of visual values (ADR 0003). Read by:
+ *  - Tailwind v4 `@theme` below (operator UI utilities such as `bg-vj-panel`)
+ *  - the CodeMirror theme (editor/theme.ts, audience layer) via var(--vj-*)
+ * Presets (look/presets.ts) override these on documentElement at runtime.
+ */
+:root {
+  /* font */
+  --vj-font:
+    'RenderRiffMono', ui-monospace, 'SF Mono', Menlo, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
+    monospace;
+  --vj-font-size: 16px;
+  --vj-line-height: 1.5;
+  /* text */
+  --vj-fg: #f2f2f2;
+  --vj-text-shadow: none;
+  --vj-editor-opacity: 1;
+  /* per-line translucent background (only behind text) */
+  --vj-line-bg: rgb(0 0 0 / 0.55);
+  --vj-line-pad: 0.4em;
+  /* editor chrome */
+  --vj-caret: #ffffff;
+  --vj-selection: rgb(80 120 200 / 0.45);
+  --vj-active-line: rgb(255 255 255 / 0.06);
+  --vj-error-underline: #ff4d4f;
+  --vj-gutter: #9ca3af;
+  --vj-tooltip-bg: #1a1d22;
+  /* syntax */
+  --vj-keyword: #c792ea;
+  --vj-type: #7fdbca;
+  --vj-number: #f78c6c;
+  --vj-comment: #8a9a9a;
+  --vj-function: #82aaff;
+  --vj-meta: #ffcb6b;
+  /* operator panels */
+  --vj-panel: #111318;
+  --vj-panel-fg: #d4d4d8;
+  --vj-panel-border: #2a2d34;
+}
+
+@theme inline {
+  --font-vj: var(--vj-font);
+  --color-vj-fg: var(--vj-fg);
+  --color-vj-panel: var(--vj-panel);
+  --color-vj-panel-fg: var(--vj-panel-fg);
+  --color-vj-panel-border: var(--vj-panel-border);
+  --color-vj-error: var(--vj-error-underline);
+}
+
+/* Bundled-font slot: uncomment after adding assets/fonts/RenderRiffMono.woff2 (see README there).
+@font-face {
+  font-family: 'RenderRiffMono';
+  src: url('../assets/fonts/RenderRiffMono.woff2') format('woff2');
+  font-display: block;
+}
+*/

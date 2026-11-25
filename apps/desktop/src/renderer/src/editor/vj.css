@@ -1,18 +1,1 @@
-/* Minimal default `--vj-*` set for the editor. Presets (T08) override these variables. */
-:root {
-  --vj-bg: #0d0f12;
-  --vj-fg: #e6e6e6;
-  --vj-caret: #ffffff;
-  --vj-selection: rgb(80 120 200 / 0.4);
-  --vj-gutter: #6b7280;
-  --vj-active-line: rgb(255 255 255 / 0.05);
-  --vj-tooltip-bg: #1a1d22;
-  --vj-keyword: #c792ea;
-  --vj-type: #7fdbca;
-  --vj-number: #f78c6c;
-  --vj-comment: #637777;
-  --vj-function: #82aaff;
-  --vj-meta: #ffcb6b;
-  --vj-font: ui-monospace, 'SF Mono', Menlo, monospace;
-  --vj-font-size: 14px;
-}
+/* Audience-layer values live in styles/vj-tokens.css (single source). Nothing to define here. */
