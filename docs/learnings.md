@@ -48,3 +48,8 @@
 - Symptom: `node scripts/usbmux-list.mjs` prints 0 devices, while `xcrun devicectl list devices` lists the iPhone as connected.
 - Cause: devicectl also counts CoreDevice-over-network pairing; usbmuxd ListDevices (USB) is empty unless the phone is on the cable (and `ioreg -p IOUSB` lists it).
 - If it recurs: check `ioreg -p IOUSB -w0 | grep -i iphone` first; replug / trust the Mac on the phone.
+
+## 2026-11-26 Parallel implementers wrote into the main tree instead of their worktree
+- Symptom: after a usage-limit pause, the main checkout had about 50 uncommitted/untracked files that duplicated work done in Orca worktrees (S05-S07), plus edits to docs/handoff.md and the dev sketch. A merge refused to run because of them.
+- Cause: implementer agents start with the session's primary directory (the main tree) as cwd; commands run without `cd <worktree>` land in the main tree.
+- Fix / if it recurs: stash them (`git stash push -u -m ...`), never delete; tell implementers to prefix every command with `cd <worktree>` and confirm `git rev-parse --show-toplevel` before editing or committing; check `git status --porcelain` in the main tree before every merge.
