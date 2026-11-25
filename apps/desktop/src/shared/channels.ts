@@ -1,2 +1,4 @@
 /** IPC channel names shared by main, preload and renderer. */
-export const CHANNELS = {} as const;
+export const CHANNELS = {
+  compile: 'compiler:compile',
+} as const;
