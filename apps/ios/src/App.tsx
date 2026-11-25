@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react';
-import { RcamCapture, initialStatus, type CaptureStatus } from './rcam-capture';
+import {
+  RcamCapture,
+  initialStatus,
+  type CaptureStatus,
+  type SpikeReportEvent,
+} from './rcam-capture';
 
 const TARGETS = ['(auto: USB first)', 'Wi-Fi (Bonjour)', 'Manual address'] as const;
 
@@ -7,6 +12,7 @@ export function App() {
   const [status, setStatus] = useState<CaptureStatus>(initialStatus);
   const [target, setTarget] = useState<string>(TARGETS[0]);
   const [error, setError] = useState<string | null>(null);
+  const [report, setReport] = useState<SpikeReportEvent | null>(null);
 
   useEffect(() => {
     let remove: (() => void) | undefined;
@@ -20,9 +26,25 @@ export function App() {
         else remove = () => void h.remove();
       })
       .catch((e: unknown) => setError(String(e)));
+    let removeReport: (() => void) | undefined;
+    RcamCapture.addListener('report', setReport)
+      .then((h) => {
+        if (cancelled) void h.remove();
+        else removeReport = () => void h.remove();
+      })
+      .catch((e: unknown) => setError(String(e)));
+    RcamCapture.getReport()
+      .then((r) => {
+        if (cancelled) return;
+        setReport({ json: r.json, progress: r.progress });
+        // Launch arg `--spike-auto` (devicectl) makes the app run the spike sequence on startup.
+        if (r.autoRequested && r.progress === 'idle') void RcamCapture.spikeAuto({ seconds: 10 });
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
       remove?.();
+      removeReport?.();
     };
   }, []);
 
@@ -80,6 +102,29 @@ export function App() {
         <dt>Heartbeat</dt>
         <dd data-testid="heartbeat">{status.heartbeat}</dd>
       </dl>
+      <section
+        className="flex flex-col gap-2 rounded bg-neutral-900 p-3 text-xs"
+        aria-label="spike"
+      >
+        <div className="flex gap-2 text-sm">
+          <button
+            className="flex-1 rounded bg-sky-700 p-2"
+            onClick={() => void RcamCapture.spikeAuto({ seconds: 10 })}
+          >
+            Run spike (10s + 10s)
+          </button>
+          <button
+            className="flex-1 rounded bg-neutral-700 p-2"
+            onClick={() => void navigator.clipboard?.writeText(report?.json ?? '')}
+          >
+            Copy report
+          </button>
+        </div>
+        <p data-testid="spike-progress">spike: {report?.progress ?? 'idle'}</p>
+        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all">
+          {report ? JSON.stringify(JSON.parse(report.json), null, 1) : '(no report)'}
+        </pre>
+      </section>
       {error && <p className="text-sm text-red-400">{error}</p>}
     </main>
   );

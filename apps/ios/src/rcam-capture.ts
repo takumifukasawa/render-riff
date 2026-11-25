@@ -13,7 +13,24 @@ export interface CaptureStatus {
   heartbeat: number;
 }
 
+/** S02 spike report event: `json` is the full report (see docs/references/arkit-iphone16pro.md). */
+export interface SpikeReportEvent {
+  json: string;
+  progress: string;
+  final?: boolean;
+}
+
 export interface RcamCapturePlugin {
+  spikeAuto(options?: { seconds?: number }): Promise<{ started: boolean }>;
+  spikeRun(options: {
+    mode: 'depth' | 'depthPerson';
+    seconds?: number;
+  }): Promise<{ started: boolean }>;
+  getReport(): Promise<{ json: string; progress: string; autoRequested?: boolean }>;
+  addListener(
+    eventName: 'report',
+    listener: (e: SpikeReportEvent) => void,
+  ): Promise<PluginListenerHandle>;
   start(): Promise<CaptureStatus>;
   stop(): Promise<CaptureStatus>;
   getStatus(): Promise<CaptureStatus>;
