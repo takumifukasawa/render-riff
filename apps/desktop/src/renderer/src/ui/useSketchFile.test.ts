@@ -10,7 +10,7 @@ import { useSketchFile } from './useSketchFile';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-interface FakeApi extends SketchApi {
+interface FakeApi extends Omit<SketchApi, 'load' | 'save'> {
   emit(text: string): void;
   load: ReturnType<typeof vi.fn>;
   save: ReturnType<typeof vi.fn>;
@@ -65,7 +65,8 @@ function Probe({ api }: { api: SketchApi | undefined }) {
 let host: HTMLElement;
 let root: Root;
 const flush = () => act(async () => void (await Promise.resolve()));
-async function mount(api: SketchApi | undefined) {
+async function mount(fake: FakeApi | undefined) {
+  const api = fake as SketchApi | undefined;
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
