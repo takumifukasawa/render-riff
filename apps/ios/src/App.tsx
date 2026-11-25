@@ -1,18 +1,15 @@
 import { useEffect, useState } from 'react';
-import {
-  RcamCapture,
-  initialStatus,
-  type CaptureStatus,
-  type SpikeReportEvent,
-} from './rcam-capture';
+import { RcamCapture, initialStatus, type CaptureStatus } from './rcam-capture';
 
-const TARGETS = ['(auto: USB first)', 'Wi-Fi (Bonjour)', 'Manual address'] as const;
+function connectionText(s: CaptureStatus): string {
+  if (s.connection === 'connected')
+    return `connected ${s.peer ?? ''}${s.link ? ` (${s.link})` : ''}`;
+  return s.connection;
+}
 
 export function App() {
   const [status, setStatus] = useState<CaptureStatus>(initialStatus);
-  const [target, setTarget] = useState<string>(TARGETS[0]);
   const [error, setError] = useState<string | null>(null);
-  const [report, setReport] = useState<SpikeReportEvent | null>(null);
 
   useEffect(() => {
     let remove: (() => void) | undefined;
@@ -26,25 +23,9 @@ export function App() {
         else remove = () => void h.remove();
       })
       .catch((e: unknown) => setError(String(e)));
-    let removeReport: (() => void) | undefined;
-    RcamCapture.addListener('report', setReport)
-      .then((h) => {
-        if (cancelled) void h.remove();
-        else removeReport = () => void h.remove();
-      })
-      .catch((e: unknown) => setError(String(e)));
-    RcamCapture.getReport()
-      .then((r) => {
-        if (cancelled) return;
-        setReport({ json: r.json, progress: r.progress });
-        // Launch arg `--spike-auto` (devicectl) makes the app run the spike sequence on startup.
-        if (r.autoRequested && r.progress === 'idle') void RcamCapture.spikeAuto({ seconds: 10 });
-      })
-      .catch(() => undefined);
     return () => {
       cancelled = true;
       remove?.();
-      removeReport?.();
     };
   }, []);
 
@@ -56,22 +37,28 @@ export function App() {
       })
       .catch((e: unknown) => setError(String(e)));
 
+  const rows: [string, string, string][] = [
+    ['Connection', 'connection', connectionText(status)],
+    ['Listening on', 'listen', `${status.address ?? '(no Wi-Fi)'}:${status.port}`],
+    ['FPS sent / ARKit', 'fps', `${status.fps.toFixed(1)} / ${status.sourceFps.toFixed(1)}`],
+    ['Target', 'target', `${status.targetFps} fps, ${status.rgb}`],
+    ['Frames sent', 'sent', String(status.framesSent)],
+    ['Dropped', 'dropped', String(status.framesDropped)],
+    ['Queue', 'queue', String(status.queueDepth)],
+    [
+      'ARKit tracking',
+      'tracking',
+      status.tracking + (status.trackingReason ? ` (${status.trackingReason})` : ''),
+    ],
+    ['Depth', 'depth', status.depthAvailable ? 'yes' : 'no'],
+    ['Person mask', 'mask', status.personMask],
+    ['Thermal', 'thermal', status.thermal],
+    ['Session', 'session', status.sessionId.slice(0, 8)],
+  ];
+
   return (
     <main className="mx-auto flex h-full max-w-md flex-col gap-4 p-4 pt-[env(safe-area-inset-top)]">
       <h1 className="text-lg font-semibold">RenderRiff Capture</h1>
-
-      <label className="flex flex-col gap-1 text-sm">
-        Target
-        <select
-          className="rounded bg-neutral-800 p-2"
-          value={target}
-          onChange={(e) => setTarget(e.target.value)}
-        >
-          {TARGETS.map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
-      </label>
 
       <div className="flex gap-2">
         <button
@@ -91,41 +78,20 @@ export function App() {
       </div>
 
       <dl className="grid grid-cols-2 gap-2 rounded bg-neutral-900 p-3 text-sm" aria-label="status">
-        <dt>Connection</dt>
-        <dd data-testid="connection">{status.connection}</dd>
-        <dt>FPS</dt>
-        <dd data-testid="fps">{status.fps.toFixed(1)}</dd>
-        <dt>ARKit tracking</dt>
-        <dd data-testid="tracking">{status.tracking}</dd>
-        <dt>Depth available</dt>
-        <dd data-testid="depth">{status.depthAvailable ? 'yes' : 'no'}</dd>
-        <dt>Heartbeat</dt>
-        <dd data-testid="heartbeat">{status.heartbeat}</dd>
+        {rows.map(([label, id, value]) => (
+          <div key={id} className="contents">
+            <dt>{label}</dt>
+            <dd data-testid={id} className="break-all">
+              {value}
+            </dd>
+          </div>
+        ))}
       </dl>
-      <section
-        className="flex flex-col gap-2 rounded bg-neutral-900 p-3 text-xs"
-        aria-label="spike"
-      >
-        <div className="flex gap-2 text-sm">
-          <button
-            className="flex-1 rounded bg-sky-700 p-2"
-            onClick={() => void RcamCapture.spikeAuto({ seconds: 10 })}
-          >
-            Run spike (10s + 10s)
-          </button>
-          <button
-            className="flex-1 rounded bg-neutral-700 p-2"
-            onClick={() => void navigator.clipboard?.writeText(report?.json ?? '')}
-          >
-            Copy report
-          </button>
-        </div>
-        <p data-testid="spike-progress">spike: {report?.progress ?? 'idle'}</p>
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all">
-          {report ? JSON.stringify(JSON.parse(report.json), null, 1) : '(no report)'}
-        </pre>
-      </section>
-      {error && <p className="text-sm text-red-400">{error}</p>}
+      <p className="text-xs text-neutral-400">
+        The Mac connects to this phone (USB or Wi-Fi, Bonjour _renderriff._tcp) and can start/stop
+        capture remotely.
+      </p>
+      {(error ?? status.error) && <p className="text-sm text-red-400">{error ?? status.error}</p>}
     </main>
   );
 }
