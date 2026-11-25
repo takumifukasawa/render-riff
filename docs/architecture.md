@@ -19,3 +19,18 @@
 ## 意図的に許している自由
 
 実装方法・ライブラリ選択など、上の不変条件を守る限り縛らないもの。
+
+## Dev / test flags (renderer, Vite env)
+
+| Flag | Effect | Used by |
+|---|---|---|
+| `VITE_COMPILER_SMOKE=1` | Runs 5 compiles through the utilityProcess at startup and logs timings | manual check (T04) |
+| `VITE_RENDER_RIFF_TEST_HOOKS=1` | Exposes `window.__renderRiffTest` (apply / diagnostics / underlines / readParticles) | E2E (T10) |
+| `VITE_RENDER_RIFF_SELFTEST=1` | Implies test hooks and runs the scripted scenario in `live/dev-selftest.ts` (edit, Naga error, substitution tests, natural WebGPU errors, stale overlap, metrics) | manual end-to-end check |
+| `VITE_APPLY_METRICS=1` | Logs apply timing samples (`live/apply-metrics.ts`) | T09 |
+
+Renderer console output appears in the terminal only with `ELECTRON_ENABLE_LOGGING=1 npm run dev`. Source of truth for the hooks: `apps/desktop/src/renderer/src/live/test-hooks.ts`.
+
+## Apply path (stage 1)
+
+Editor Cmd/Ctrl+Enter -> `live/apply-controller.ts` (RevisionGate) -> `window.api.compiler.compile` (preload -> main -> utilityProcess, WASM reused) -> Naga diagnostics, or `Engine.applyCompute(wgsl, rev)` (getCompilationInfo + createComputePipelineAsync, swap at frame boundary, keep last good) -> WebGPU messages mapped back via the WGSL->GLSL map -> fragment UTF-16 ranges -> CodeMirror lint / diagnostics panel. Stale revisions are dropped at every await.

@@ -19,12 +19,12 @@ See `docs/spec/lidar-livecoding.md` § 段階1の受け入れ条件 (items 1-8).
 | T03 | WASM compiler API + template assembly | done | opus |
 | T04 | utilityProcess compiler host + revisions | done | sonnet |
 | T05 | WebGPU Engine (particles, swap, keep last good) | done | opus |
-| T06 | WebGPU diagnostics back-mapping + integration | in progress | opus |
+| T06 | WebGPU diagnostics back-mapping + integration | done | opus |
 | T07 | CodeMirror editor + files | done | sonnet |
 | T08 | Look: overlay/split, --vj-* presets | done | sonnet |
-| T09 | Measurement | todo | sonnet |
-| T10 | E2E (Playwright Electron) | todo | sonnet |
-| T11 | Packaged build check | todo | sonnet |
+| T09 | Measurement | in progress | sonnet |
+| T10 | E2E (Playwright Electron) | in progress | sonnet |
+| T11 | Packaged build check | in progress | sonnet |
 
 If T02 cannot produce a usable map, stop before T03 and revisit decision 0002.
 
@@ -38,6 +38,7 @@ If T02 cannot produce a usable map, stop before T03 and revisit decision 0002.
 - 2026-11-25: T02 done, verdict GO (naga =30.0.2, vendored back/wgsl + span-map patch, 4fee864). Next: T03.
 - 2026-11-25: T03 done (e5332d2). T04/T05/T07 started in parallel worktrees.
 - 2026-11-25: T04, T07, T08, T05 done and merged (conflicts were additive / the planned one-line visual slot swap). Next: T06 integration.
+- 2026-11-25: T06 done (0555172); orchestrator ran VITE_RENDER_RIFF_SELFTEST=1 and saw acceptance 1-6 in the real app, including natural WebGPU-only errors (smoothstep equal edges, ldexp overflow). T10/T11 deps relaxed to T06; T09/T10/T11 run in parallel worktrees.
 
 ## Open questions
 - (none)
