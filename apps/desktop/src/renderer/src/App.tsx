@@ -1,20 +1,80 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DiagnosticsPanel } from './editor/DiagnosticsPanel';
 import type { EditorDiagnostic } from './editor/diagnostics';
 import { EditorView } from './editor/EditorView';
 import { OperatorPanel } from './layout/OperatorPanel';
 import { EngineView } from './engine/EngineView';
+import { getEngine } from './engine';
+import { createApplyController, type ApplyController } from './live/apply-controller';
+import { ApplyMetrics } from './live/apply-metrics';
+import { runSelftest } from './live/dev-selftest';
+import { installTestHooks, SELFTEST_ENABLED, TEST_HOOKS_ENABLED } from './live/test-hooks';
 import { Stage } from './layout/Stage';
 import { useLook } from './look/useLook';
 
 const SKETCH = 'default';
+const SKETCH_PATH = `sketches/${SKETCH}/acceleration.glsl`;
 const EMPTY: readonly EditorDiagnostic[] = [];
+
+/** One controller per app (outside React state so StrictMode cannot duplicate it). */
+let controller: ApplyController | null = null;
+let onDiagnostics: (list: readonly EditorDiagnostic[]) => void = () => {};
+function getController(): ApplyController | null {
+  const api = window.api?.compiler;
+  if (!api) return null;
+  if (!controller) {
+    const engine = getEngine();
+    controller = createApplyController({
+      compile: (req) => api.compile(req),
+      applyCompute: (wgsl, revision) => engine.applyCompute(wgsl, revision),
+      onDiagnostics: (list) => onDiagnostics(list),
+      sketchPath: SKETCH,
+      displayPath: SKETCH_PATH,
+      metrics: new ApplyMetrics(
+        256,
+        import.meta.env['VITE_APPLY_METRICS'] === '1' ? (line) => console.info(line) : null,
+      ),
+    });
+  }
+  return controller;
+}
 
 export function App() {
   const look = useLook();
   const [doc, setDoc] = useState<string | null>(null);
-  // T06 wires the compiler/engine here; until then there are no diagnostics to show.
-  const [diagnostics] = useState<readonly EditorDiagnostic[]>(EMPTY);
+  const [diagnostics, setDiagnostics] = useState<readonly EditorDiagnostic[]>(EMPTY);
+
+  useEffect(() => {
+    onDiagnostics = setDiagnostics;
+    return () => {
+      onDiagnostics = () => {};
+    };
+  }, []);
+
+  const loaded = doc !== null;
+  useEffect(() => {
+    const ctl = getController();
+    if (!TEST_HOOKS_ENABLED || !ctl || !loaded) return;
+    const uninstall = installTestHooks({
+      apply: (text, opts) => {
+        setDoc(text);
+        return ctl.apply(text, opts);
+      },
+      diagnostics: () => ctl.diagnostics(),
+      engine: getEngine(),
+      metrics: () => ctl.metrics.samples(),
+    });
+    console.info('[test-hooks] window.__renderRiffTest installed');
+    return uninstall;
+  }, [loaded]);
+
+  const selftestStarted = useRef(false);
+  useEffect(() => {
+    const hook = window.__renderRiffTest;
+    if (!SELFTEST_ENABLED || !hook || doc === null || selftestStarted.current) return;
+    selftestStarted.current = true;
+    void runSelftest(hook, doc);
+  }, [doc]);
 
   useEffect(() => {
     const api = window.api?.sketch;
@@ -44,7 +104,7 @@ export function App() {
             <EditorView
               doc={doc}
               diagnostics={diagnostics}
-              onApply={(text) => console.info('[editor] apply', text.length)}
+              onApply={(text) => void getController()?.apply(text)}
               onSave={(text) => void window.api?.sketch.save(SKETCH, text)}
             />
           }

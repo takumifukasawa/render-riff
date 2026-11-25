@@ -16,6 +16,9 @@ import defaultRenderWgsl from './render.wgsl?raw';
 const BUFFER_UNIFORM = 0x40;
 const BUFFER_STORAGE = 0x80;
 const BUFFER_COPY_DST = 0x08;
+const BUFFER_COPY_SRC = 0x04;
+const BUFFER_MAP_READ = 0x01;
+const MAP_MODE_READ = 0x1;
 const STAGE_VERTEX = 0x1;
 const STAGE_FRAGMENT = 0x2;
 const STAGE_COMPUTE = 0x4;
@@ -242,6 +245,30 @@ export class Engine {
     };
   }
 
+  /**
+   * Read back the first `count` particles (raw floats, ENGINE_LAYOUT.particle
+   * order). Verification/test use: proves particle state survives an apply.
+   */
+  async readParticles(count: number): Promise<Float32Array> {
+    const gpu = this.gpu;
+    if (!gpu || this.dead) throw new Error('engine not ready');
+    const n = Math.max(1, Math.min(count, this.particleCount));
+    const size = n * ENGINE_LAYOUT.particle.size;
+    const staging = gpu.device.createBuffer({
+      label: 'particles readback',
+      size,
+      usage: BUFFER_MAP_READ | BUFFER_COPY_DST,
+    });
+    const encoder = gpu.device.createCommandEncoder();
+    encoder.copyBufferToBuffer(gpu.particles, 0, staging, 0, size);
+    gpu.device.queue.submit([encoder.finish()]);
+    await staging.mapAsync(MAP_MODE_READ);
+    const out = new Float32Array(staging.getMappedRange().slice(0));
+    staging.unmap();
+    staging.destroy();
+    return out;
+  }
+
   // --- apply ---------------------------------------------------------------
 
   /** Build a compute pipeline from WGSL (entry point `main`) and swap it in at the next frame. */
@@ -374,7 +401,8 @@ export class Engine {
     const particles = device.createBuffer({
       label: 'particles',
       size: particleBytes,
-      usage: BUFFER_STORAGE | BUFFER_COPY_DST,
+      // COPY_SRC: readParticles() (test/verification readback).
+      usage: BUFFER_STORAGE | BUFFER_COPY_DST | BUFFER_COPY_SRC,
     });
     device.queue.writeBuffer(particles, 0, seedParticles(this.particleCount, this.opts.seed ?? 1));
     const params = device.createBuffer({

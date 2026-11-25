@@ -163,12 +163,14 @@ describe('apply controller', () => {
             linePos: 29,
           },
         ],
+        // Dawn also reports the module validation error restating the message.
+        pipelineError: { kind: 'validation', message: 'Error while parsing WGSL: ...' },
       }),
     );
     const out = await p;
     expect(out.status).toBe('gpu-failed');
     const d = shown.at(-1)!;
-    expect(d).toHaveLength(1);
+    expect(d).toHaveLength(1); // the restated validation error is not duplicated
     expect(d[0]).toMatchObject({
       stage: 'WebGPU',
       range: { from: 5, to: 13 },

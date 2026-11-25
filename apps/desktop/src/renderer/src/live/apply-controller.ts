@@ -64,10 +64,11 @@ export function webGpuDiagnostics(
     out.push({ path, stage: 'WebGPU', message: m.message, range: b.range, wgsl });
   }
   const pe = result.pipelineError;
-  if (pe) {
+  // The shader-module validation error ("Error while parsing WGSL: ...") restates the
+  // compilation messages; show it only when there are none.
+  if (pe && !(pe.kind === 'validation' && out.length > 0)) {
     const message = pe.reason ? `${pe.message} (${pe.reason})` : pe.message;
-    // A validation error without compilation messages is still a WebGPU-stage problem.
-    const stage = pe.kind === 'validation' && out.length === 0 ? 'WebGPU' : 'Pipeline';
+    const stage = pe.kind === 'validation' ? 'WebGPU' : 'Pipeline';
     out.push({ path, stage, message, range: null, wgsl: { text: compiled.wgsl } });
   }
   return out;
@@ -81,6 +82,7 @@ export function createApplyController(deps: ApplyControllerDeps) {
   const gate = new RevisionGate();
   const target = `${deps.sketchPath}\u0000${fragmentId}`;
   const path = deps.displayPath;
+  let shown: readonly EditorDiagnostic[] = [];
 
   async function apply(text: string, opts: ApplyOptions = {}): Promise<ApplyOutcome> {
     const pressedAt = now();
@@ -114,7 +116,10 @@ export function createApplyController(deps: ApplyControllerDeps) {
         sample.firstFrameAt ?? sample.engineReturnedAt ?? sample.compileReturnedAt ?? now();
       sample.totalMs = end - pressedAt;
       metrics.record(sample);
-      if (diagnostics) deps.onDiagnostics(diagnostics);
+      if (diagnostics) {
+        shown = diagnostics;
+        deps.onDiagnostics(diagnostics);
+      }
       return { revision, status, diagnostics, substitution, sample };
     };
     const label = (list: EditorDiagnostic[]) =>
@@ -196,7 +201,10 @@ export function createApplyController(deps: ApplyControllerDeps) {
     }
   }
 
-  return { apply, metrics };
+  /** The list most recently shown (for the latest revision that produced one). */
+  const diagnostics = () => shown;
+
+  return { apply, diagnostics, metrics };
 }
 
 export type ApplyController = ReturnType<typeof createApplyController>;
