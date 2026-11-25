@@ -6,8 +6,8 @@ import { createCompilerHost, type UtilityHandle } from './compiler-host';
 
 /**
  * Where the shader-compiler WASM entry lives. Explicit, never import.meta.url
- * guesses. T11 (packaging) hook: when `app.isPackaged`, ship the dist folder
- * as an extra resource and point this at `process.resourcesPath`.
+ * guesses. Packaged: the dist folder ships as an extraResource (outside
+ * app.asar) at `<Resources>/shader-compiler-wasm/`.
  */
 export function resolveWasmEntry(): string {
   const override = process.env['RENDER_RIFF_WASM_ENTRY'];
@@ -39,7 +39,7 @@ function forkUtility(wasmEntry: string): UtilityHandle {
 }
 
 /** Start the compiler utility once and register the single `compile` IPC handler. */
-export function setupCompiler(): void {
+export function setupCompiler() {
   const wasmEntry = resolveWasmEntry();
   const host = createCompilerHost(() => forkUtility(wasmEntry));
   ipcMain.handle(CHANNELS.compile, (_e, req: unknown) => {
@@ -48,4 +48,5 @@ export function setupCompiler(): void {
     return host.compile({ sketchPath, fragmentId, code, revision });
   });
   app.on('before-quit', () => host.dispose());
+  return { compile: host.compile, wasmEntry };
 }

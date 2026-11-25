@@ -39,3 +39,5 @@ check fast "cargo fmt"    "cargo fmt --all --check || { echo 'rustfmt 違反。c
 check      "cargo clippy" "cargo clippy --workspace -- -D warnings || { echo 'clippy 警告。指摘を直す（allow で黙らせない）。'; exit 1; }"
 # --- render-riff (T10): E2E, real WebGPU on a Mac; not fast/pre-commit ---
 check serial on "apps/desktop/ crates/ packages/" "e2e (electron, real WebGPU)" "bash apps/desktop/e2e/run-check.sh"
+# --- render-riff (T11): packaged app ---
+check serial on "apps/desktop/ crates/ packages/ scripts/" "packaged app compiles (smoke)" "bash scripts/smoke-packaged.sh || { echo 'パッケージ版のスモーク失敗。bash scripts/smoke-packaged.sh の出力を見る。WASM は Resources/shader-compiler-wasm（asar 外）、docs/architecture.md の Packaging 節。'; exit 1; }"

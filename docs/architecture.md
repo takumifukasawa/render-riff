@@ -35,3 +35,12 @@ Renderer console output appears in the terminal only with `ELECTRON_ENABLE_LOGGI
 ## Apply path (stage 1)
 
 Editor Cmd/Ctrl+Enter -> `live/apply-controller.ts` (RevisionGate) -> `window.api.compiler.compile` (preload -> main -> utilityProcess, WASM reused) -> Naga diagnostics, or `Engine.applyCompute(wgsl, rev)` (getCompilationInfo + createComputePipelineAsync, swap at frame boundary, keep last good) -> WebGPU messages mapped back via the WGSL->GLSL map -> fragment UTF-16 ranges -> CodeMirror lint / diagnostics panel. Stale revisions are dropped at every await.
+
+## Packaging (T11)
+
+`npm run package:dir` builds the WASM, runs `electron-vite build` and `electron-builder --dir` (config: `apps/desktop/electron-builder.yml`; macOS arm64, unsigned, no notarization, no dmg). Output: `apps/desktop/dist/package/mac-arm64/RenderRiff.app` (under the gitignored, lint-ignored `dist/`).
+
+- `app.asar` holds only `out/**` and `package.json` (all runtime deps are bundled by Vite).
+- WASM + CJS glue live **outside** the asar, as an `extraResources` copy of `packages/shader-compiler-wasm/dist`: `RenderRiff.app/Contents/Resources/shader-compiler-wasm/{shader_compiler_wasm.js,shader_compiler_wasm_bg.wasm,package.json}`. `resolveWasmEntry()` (main/compiler-ipc.ts) uses `process.resourcesPath` when `app.isPackaged` and passes the path to the compiler utility as `--wasm-entry`. `RENDER_RIFF_WASM_ENTRY` overrides it.
+- Sketches: dev uses `<repo>/sketches`; packaged uses `<userData>/sketches` (`~/Library/Application Support/RenderRiff/sketches`). The default sketch is created there on first load from the built-in `DEFAULT_ACCELERATION` constant (`main/sketch-files.ts`); the external-change watcher works on that directory the same way.
+- Smoke: `RENDER_RIFF_SMOKE=1` (main-process env, runtime, same artifact as shipped) compiles the default sketch once through the real utility process, prints `[smoke] ok=... wgslLen=... wasm=<path>` and exits 0/1 without opening a window. `npm run smoke:packaged` (`scripts/smoke-packaged.sh`) packages, launches the binary directly with `RENDER_RIFF_BACKGROUND=1` and a throwaway `--user-data-dir`, and asserts ok=true, packaged=true and a WASM path under `Contents/Resources` and not in `app.asar`.

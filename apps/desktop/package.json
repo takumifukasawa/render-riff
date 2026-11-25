@@ -10,7 +10,8 @@
     "build": "electron-vite build",
     "build:e2e": "VITE_RENDER_RIFF_TEST_HOOKS=1 electron-vite build",
     "test:e2e": "npm run build:e2e && RENDER_RIFF_BACKGROUND=1 playwright test",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json"
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json",
+    "package:dir": "electron-vite build && electron-builder --dir --mac --arm64 --config electron-builder.yml -c.electronVersion=$(node -p \"require('electron/package.json').version\")"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.1",
@@ -34,6 +35,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "@webgpu/types": "^0.1.74",
     "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "jsdom": "^29.1.1",
     "tailwindcss": "^4.3.5",
