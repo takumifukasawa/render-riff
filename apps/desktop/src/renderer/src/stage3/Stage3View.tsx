@@ -11,8 +11,9 @@ import { isStage3Toggle } from './view/input';
 import { Stage3View as Controller, type Stage3ViewState } from './view/stage3-view';
 import { orientationUvTransform } from '../../../shared/orientation';
 import { ParamRegistry } from '@render-riff/params';
+import { FreeParticlesPass } from '@render-riff/vfx';
 import { bindMidiToParams, getMidi } from '../midi';
-import { installVfxDevHook, VFX_POINTCLOUD_ON } from './vfx/dev';
+import { installVfxDevHook, VFX_FREE_ON, VFX_POINTCLOUD_ON } from './vfx/dev';
 import { VfxHud } from './vfx/VfxHud';
 import { createAppVfxLayer, type AppVfxLayer } from './vfx/vfx-layer';
 
@@ -81,10 +82,18 @@ function Stage3Canvas() {
     });
     // VFX lanes: transparent slot, after the cube (opaque) and background filled the depth.
     c.passes.add(layer);
+    // Free particles (stage 1's 1M particles as a lane): draws the Engine-hosted simulation in
+    // the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
+    const free = new FreeParticlesPass({
+      source: () => getEngine().getFreeParticles(),
+      initialThrottle: VFX_FREE_ON ? 1 : 0,
+    });
+    c.passes.add(free);
     // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
     const params = new ParamRegistry();
     params.register(c.background);
     for (const s of layer.paramSets()) params.register(s);
+    params.register(free.params);
     const unMidi = bindMidiToParams(params);
     ctl.current = c;
     c.start();

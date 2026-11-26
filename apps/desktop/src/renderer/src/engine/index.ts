@@ -2,7 +2,7 @@
 // effects cannot create a second device or loop.
 import defaultComputeWgsl from '../fixtures/acceleration-default.wgsl?raw';
 import { Engine } from './engine';
-import { ENGINE_LAYOUT } from './layout';
+import { FREE_LAYOUT } from '@render-riff/vfx';
 
 export { Engine } from './engine';
 export type { ApplyResult, EngineStatus, EngineStats, ShaderKind } from './engine';
@@ -14,7 +14,7 @@ export function getEngine(): Engine {
     // The fixture is compiled for the default count (PARTICLE_COUNT is a template const).
     engine = new Engine({
       initialComputeWgsl: defaultComputeWgsl,
-      particleCount: ENGINE_LAYOUT.defaultParticleCount,
+      particleCount: FREE_LAYOUT.defaultParticleCount,
     });
   }
   return engine;

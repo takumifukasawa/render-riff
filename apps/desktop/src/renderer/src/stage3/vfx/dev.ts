@@ -2,6 +2,8 @@
  * Dev hooks for the VFX lanes (build-time flags, shared/build-flags.ts; stripped from production
  * builds):
  * - VITE_VFX_POINTCLOUD_ON=1: lane 0 (PointCloud) starts at Throttle 1 instead of 0.
+ * - VITE_VFX_FREE_ON=1: the free-particles lane (stage 1's 1M particles) is drawn in the stage-3
+ *   view at Throttle 1 instead of 0.
  * - VITE_VFX_DEV_EDIT_MS=N: N ms after the view opened, apply DEV_EDIT_UPDATE to PointCloud and
  *   log `[vfx-dev]` mean velocity of the alive particles before and after (live-edit evidence).
  * - window.__renderRiffVfx (installed when either flag or the test hooks are on):
@@ -11,6 +13,7 @@
 import type { AppVfxLayer as VfxLayer } from './vfx-layer';
 
 export const VFX_POINTCLOUD_ON = import.meta.env['VITE_VFX_POINTCLOUD_ON'] === '1';
+export const VFX_FREE_ON = import.meta.env['VITE_VFX_FREE_ON'] === '1';
 export const VFX_DEV_EDIT_MS = Number(import.meta.env['VITE_VFX_DEV_EDIT_MS'] ?? 0);
 const TEST_HOOKS =
   import.meta.env['VITE_RENDER_RIFF_TEST_HOOKS'] === '1' ||

@@ -110,7 +110,7 @@ VFX lane: `i = gl_GlobalInvocationID.x`, bounds `i < counters[0]` (alive
 count; the renderer dispatches indirectly), `index = alive[i]`, then
 `v += update(p, v, age, lifetime, time) * deltaTime; p += v * deltaTime`.
 Ageing / killing / spawning are renderer-owned WGSL kernels sharing the same
-buffers (`apps/desktop/src/renderer/src/stage3/vfx/`). Visible to the
+buffers (`packages/vfx/src`). Visible to the
 fragment: `time`, `deltaTime`, `throttle`, `float midi[16]`,
 `uint particleIndex`, `float particleSeed` (0..1), `vec4 particleColor`.
 

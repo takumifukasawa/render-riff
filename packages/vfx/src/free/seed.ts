@@ -1,4 +1,4 @@
-import { PARTICLE_FLOATS } from './layout';
+import { FREE_PARTICLE_FLOATS } from './layout';
 
 /** mulberry32: small deterministic PRNG in [0, 1). */
 function mulberry32(seed: number): () => number {
@@ -17,11 +17,11 @@ function mulberry32(seed: number): () => number {
  * shell (radius 0.2..1.5, w = 1), velocities tangential around +Y (w = 0).
  * Layout per particle: position vec4 @0, velocity vec4 @16 (32 bytes).
  */
-export function seedParticles(count: number, seed = 1): Float32Array<ArrayBuffer> {
+export function seedFreeParticles(count: number, seed = 1): Float32Array<ArrayBuffer> {
   const rand = mulberry32(seed);
-  const out = new Float32Array(count * PARTICLE_FLOATS);
+  const out = new Float32Array(count * FREE_PARTICLE_FLOATS);
   for (let i = 0; i < count; i++) {
-    const o = i * PARTICLE_FLOATS;
+    const o = i * FREE_PARTICLE_FLOATS;
     // Uniform direction on the sphere, radius biased toward the shell.
     const z = rand() * 2 - 1;
     const phi = rand() * Math.PI * 2;
