@@ -34,9 +34,6 @@ Entries below use one heading per item (date + title).
 ## 2026-11-25 CSP has no img-src; a dependency's data: SVG logs a violation
 - Harmless today (falls back to default-src). Fix: add `img-src 'self' data:` in `apps/desktop/src/renderer/index.html` if the image is needed.
 
-## 2026-11-25 UX e2e writes the repo's dev sketch file
-- `apps/desktop/e2e/stage1-ux.spec.ts` edits `sketches/default/acceleration.glsl` and restores it after each test. Fix: an isolated sketch root for e2e (env override in `sketch-files-ipc.ts`).
-
 ## 2026-11-26 .rrclip index has no sessionId
 - Playback detects a phone restart inside a clip only by an ARKit timestamp rewind or a > 1 s jump (S10). A restart whose clock stays within 1 s is not detected.
 - Fix: add sessionId (or a session-change flag) to the index entry in a future RRCL version; keep v1 readable.
@@ -58,10 +55,6 @@ Entries below use one heading per item (date + title).
 ## 2026-11-26 Free particles anchor needs a phone pose
 - `vfx.free-particles` places the cloud relative to the first phone pose; before any pose (no capture, pose-less source) it sits at world offset 0, i.e. the origin.
 - Fix: a fallback anchor in front of the free camera, or an explicit "anchor now" action.
-
-## 2026-11-26 e2e creates per-lane sketch files in the repo
-- e2e writes `sketches/vfx-<lane>/update.glsl` for lanes that have no tracked file; they are gitignored (`/sketches/vfx-*/`) but the run still mutates the repo tree. Same root cause as "UX e2e writes the repo's dev sketch file".
-- Fix: point the sketch root at a temp dir in e2e.
 
 ## 2026-11-26 PaleGL port material lives outside the repo
 - The stage-4 porting inventory and Naga spike (PaleGL is a private repo) are in the session scratchpad, not in a durable place. Its license table (CC BY-NC-SA / All Rights Reserved items to rewrite) matters for stage 4.

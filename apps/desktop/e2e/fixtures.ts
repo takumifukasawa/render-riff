@@ -3,7 +3,9 @@
 // On macOS the binary is the LSUIElement copy of Electron (scripts/electron-bg.mjs), so not even
 // the launch itself can bring the app to the front.
 import { _electron as electron, test as base, expect, type Page } from '@playwright/test';
-import { dirname, resolve } from 'node:path';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {} from '../src/renderer/src/live/test-hooks'; // Window.__renderRiffTest typing
 import { electronBgExecutable } from '../../../scripts/electron-bg.mjs';
@@ -57,6 +59,8 @@ type Substitution = 'undefined-identifier' | 'no-entry-point';
 
 export interface Hook {
   page: Page;
+  /** Temp sketch root the app reads/writes (seeded from the tracked sketches/). */
+  sketchRoot: string;
   apply(text: string, opts?: { substitution?: Substitution }): Promise<Outcome>;
   /** Fire two applies without awaiting between them (overlapping in flight). */
   applyOverlapping(first: string, second: string): Promise<[Outcome, Outcome]>;
@@ -71,11 +75,19 @@ export const test = base.extend<object, { hook: Hook }>({
   hook: [
     // eslint-disable-next-line no-empty-pattern
     async ({}, provide) => {
+      // The app's sketch root is a temp copy of the tracked sketches/, so a run never writes the
+      // repo tree (RENDER_RIFF_SKETCH_ROOT is honoured by unpackaged builds only).
+      const sketchRoot = mkdtempSync(join(tmpdir(), 'rr-e2e-sketches-'));
+      cpSync(resolve(appDir, '../../sketches'), sketchRoot, { recursive: true });
       const app = await electron.launch({
         args: ['.'],
         cwd: appDir,
         executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
-        env: { ...process.env, RENDER_RIFF_BACKGROUND: '1' } as Record<string, string>,
+        env: {
+          ...process.env,
+          RENDER_RIFF_BACKGROUND: '1',
+          RENDER_RIFF_SKETCH_ROOT: sketchRoot,
+        } as Record<string, string>,
       });
       try {
         const page = await app.firstWindow();
@@ -84,6 +96,7 @@ export const test = base.extend<object, { hook: Hook }>({
         });
         const hook: Hook = {
           page,
+          sketchRoot,
           apply: (text, opts) =>
             page.evaluate(([t, o]) => window.__renderRiffTest!.apply(t, o) as never, [
               text,
@@ -115,6 +128,7 @@ export const test = base.extend<object, { hook: Hook }>({
         await provide(hook);
       } finally {
         await app.close();
+        rmSync(sketchRoot, { recursive: true, force: true });
       }
     },
     // App launch + first frames are slow on a loaded host: allow it its own generous budget.

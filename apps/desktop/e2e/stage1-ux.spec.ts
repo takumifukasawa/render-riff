@@ -1,17 +1,14 @@
 // Stage-1 operator UX (docs/spec/lidar-livecoding.md): Cmd+S save without apply, external file
 // change reload, Cmd+Shift+L layout toggle, Cmd+1..9 preset switch. Real keyboard input against
-// the built app. The dev app reads/writes <repo>/sketches/default/acceleration.glsl, so the file
-// is backed up before and restored after every test.
+// the built app. The app runs on a temp sketch root (hook.sketchRoot, seeded from the tracked
+// sketches/), so the repo tree is never written; the file is still reset after every test so the
+// tests stay independent.
 import { readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { BASE_GLSL, FAST_GLSL, expect, test } from './fixtures';
 
-const sketchFile = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  '../../../sketches/default/acceleration.glsl',
-);
+let sketchFile = '';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -32,6 +29,7 @@ async function settleWatcher(page: Page) {
 
 let original = '';
 test.beforeEach(async ({ hook }) => {
+  sketchFile = join(hook.sketchRoot, 'default/acceleration.glsl');
   original = await readFile(sketchFile, 'utf8');
   // Known applied state, and the editor adopts BASE_GLSL as its clean (loaded) text.
   expect((await hook.apply(BASE_GLSL)).status).toBe('applied');

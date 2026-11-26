@@ -1,20 +1,19 @@
 // T309: the editor switches between editable functions (stage-1 acceleration = the free-particles
 // lane, and the PointCloud lane's `update`). Real keyboard / select input against the built app;
 // each function applies on its own and keeps its unsaved edits across switches. The stage-3 view is
-// opened (STAGE3_TOGGLE key) so the lane has a GPU; sketch files are restored afterwards.
+// opened (STAGE3_TOGGLE key) so the lane has a GPU; sketch files (in the temp root) are reset afterwards.
 import { readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { BASE_GLSL, FAST_GLSL, expect, test } from './fixtures';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 
 const FREE = 'free-particles.acceleration';
 const LANE = 'vfx.pointcloud.update';
 const FIELD = 'field.fieldUpdate';
-const sketches = resolve(dirname(fileURLToPath(import.meta.url)), '../../../sketches');
-const freeFile = resolve(sketches, 'default/acceleration.glsl');
-const laneFile = resolve(sketches, 'vfx-pointcloud/update.glsl');
-const fieldFile = resolve(sketches, 'field/fieldUpdate.glsl');
+// Files under the e2e temp sketch root (hook.sketchRoot), set per test.
+let freeFile = '';
+let laneFile = '';
+let fieldFile = '';
 
 const LANE_EDIT = `// e2e lane edit
 vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {
@@ -29,6 +28,9 @@ let freeOriginal = '';
 let laneOriginal: string | null = null;
 let fieldOriginal: string | null = null;
 test.beforeEach(async ({ hook }) => {
+  freeFile = join(hook.sketchRoot, 'default/acceleration.glsl');
+  laneFile = join(hook.sketchRoot, 'vfx-pointcloud/update.glsl');
+  fieldFile = join(hook.sketchRoot, 'field/fieldUpdate.glsl');
   freeOriginal = await readFile(freeFile, 'utf8');
   laneOriginal = await readFile(laneFile, 'utf8').catch(() => null);
   fieldOriginal = await readFile(fieldFile, 'utf8').catch(() => null);
