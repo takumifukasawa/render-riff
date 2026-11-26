@@ -283,4 +283,30 @@ describe('typing (checked by tsc)', () => {
     // @ts-expect-error not an option
     expect(() => s.set('mode', 'z')).toThrow();
   });
+
+  it('parsePresets drops undeclared and prototype-polluting keys', () => {
+    const text =
+      '{"schema":"render-riff.params-presets","version":1,"set":"look","presets":' +
+      '[{"name":"p","values":{"gain":0.3,"stray":1,"__proto__":{"polluted":true},' +
+      '"constructor":1,"prototype":2}}]}';
+    const parsed = parsePresets(text, LOOK.params);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const values = parsed.bank.get('p')!.values;
+    expect(Object.keys(values)).toEqual(['gain']);
+    expect(Object.getPrototypeOf(values)).toBeNull();
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+    // without decls: unknown ids are kept (forward compat) but never the forbidden keys
+    const loose = parsePresets(text);
+    expect(loose.ok && Object.keys(loose.bank.get('p')!.values).sort()).toEqual(['gain', 'stray']);
+    // applying a preset that carries an own __proto__ never touches the prototype
+    const s = new ParamSet(LOOK);
+    const bank = new PresetBank(LOOK.id);
+    bank.put({
+      name: 'q',
+      values: JSON.parse('{"__proto__":{"gain":9},"gain":0.2}') as Record<string, number>,
+    });
+    expect(bank.apply(s, 'q').ok).toBe(true);
+    expect(s.get('gain')).toBe(0.2);
+  });
 });
