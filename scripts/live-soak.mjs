@@ -4,12 +4,19 @@
 // (per frame, from the frame's sentAt and the estimated clock offset), forwarder queue depth,
 // drops, duplicates, bandwidth.
 //
-//   node scripts/live-soak.mjs --scenario cycles --n 5 --target auto [--out file.json]
-//   node scripts/live-soak.mjs --scenario switch               # auto: USB -> (simulated USB loss) -> Wi-Fi -> USB (S12: obsolete, auto no longer falls back to Wi-Fi)
+//   node scripts/live-soak.mjs --scenario cycles --n 5 --target auto [--out file.json]   # USB-only restart cycles
+//   node scripts/live-soak.mjs --scenario steady --target usb:<id> --seconds 20
+//   node scripts/live-soak.mjs --scenario cycles --target wifi --n 3    # Wi-Fi: see below
 //   node scripts/live-soak.mjs --scenario steady --target wifi --seconds 20
 //
-// Needs: the phone app installed (bundle dev.renderriff.capture), the device id in DEVICE_ID
-// (default: the S08 test phone), `node scripts/usbmux-list.mjs` listing it for USB.
+// Link policy (S12, decision 0006): `auto` is USB only and never falls back to Wi-Fi, so there is no
+// USB -> Wi-Fi switch scenario any more. `--target wifi` needs the phone's "Wi-Fi (insecure)" switch ON
+// in the app (the default listener is loopback/USB only and does not advertise Bonjour); the script
+// reminds you up front. The switch is persisted on the phone, so it survives the restarts in `cycles`.
+//
+// Needs: the phone app installed (bundle dev.renderriff.capture); `node scripts/usbmux-list.mjs`
+// listing the phone for USB. The phone for the relaunch is RENDER_RIFF_DEVICE=<id|name>, or the single
+// connected iPhone is picked automatically (scripts/resolve-device.mjs).
 // Only ONE client may be connected to the phone at a time (a second one makes both flap): quit the
 // Mac app first.
 import { execFile } from 'node:child_process';
@@ -19,6 +26,7 @@ import process from 'node:process';
 import { clearInterval, setImmediate, setInterval, setTimeout } from 'node:timers';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { register } from 'tsx/esm/api';
+import { resolveDevice } from './resolve-device.mjs';
 
 register();
 const cap = '../apps/desktop/src/utility/capture/';
@@ -37,42 +45,18 @@ const targetArg = arg('target', 'auto');
 const seconds = Number(arg('seconds', '20'));
 const windowMs = Number(arg('window', '8')) * 1000;
 const outFile = arg('out', null);
-const DEVICE_ID = process.env.DEVICE_ID ?? '<device-id>';
+const DEVICE_ID = await resolveDevice().catch((e) => {
+  console.error(`[soak] ${e.message}`);
+  process.exit(1);
+});
+if (targetArg === 'wifi') {
+  console.log(
+    '[soak] --target wifi: turn ON the "Wi-Fi (insecure)" switch in the phone app first (decision 0006); phone and Mac on the same network.',
+  );
+}
 const BUNDLE = 'dev.renderriff.capture';
 
-// --- USB wrapper that can simulate losing the cable (the phone cannot be unplugged by a script) ---
-const real = new UsbmuxClient();
-let usbHandlers = null;
-let usbDevice = null;
-let usbBlocked = false;
-let usbSock = null;
-const mux = {
-  connect: async (id, port) => {
-    if (usbBlocked) throw new Error('usb unplugged (simulated)');
-    usbSock = await real.connect(id, port);
-    return usbSock;
-  },
-  listen: async (h) => {
-    usbHandlers = h;
-    return real.listen({
-      onAttach: (d) => {
-        usbDevice = d;
-        if (!usbBlocked) h.onAttach(d);
-      },
-      onDetach: (id) => h.onDetach(id),
-      onClose: (e) => h.onClose?.(e),
-    });
-  },
-};
-const unplugUsb = () => {
-  usbBlocked = true;
-  usbSock?.destroy(); // the socket dies like a pulled cable ...
-  if (usbDevice) usbHandlers?.onDetach(usbDevice.deviceId); // ... and usbmuxd reports Detached
-};
-const replugUsb = () => {
-  usbBlocked = false;
-  if (usbDevice) usbHandlers?.onAttach(usbDevice); // usbmuxd reports Attached
-};
+const mux = new UsbmuxClient();
 
 // --- measurement state ---
 const events = []; // one per forwarded frame
@@ -264,92 +248,9 @@ async function steady() {
   log(JSON.stringify(row));
 }
 
-async function switching() {
-  await connect({ kind: 'auto' });
-  const e0 = await waitFor(() => events[0], 20000, 'first frame');
-  await sleep(4000);
-  const link0 = svc.status().link;
-  log(`auto connected, link=${link0}`);
-  results.rows.push({
-    phase: 'usb steady',
-    ...summarize(Date.now() - 3000, Date.now()),
-    link: link0,
-  });
-
-  // USB loss -> Wi-Fi
-  const tUnplug = Date.now();
-  const preCount = events.length;
-  unplugUsb();
-  const firstWifi = await waitFor(
-    () => samples.find((s) => s.t >= tUnplug && s.link === 'wifi' && s.state === 'connected'),
-    30000,
-    'wifi fallback',
-  );
-  const firstWifiFrame = await waitFor(
-    () => events.find((e, i) => i >= preCount && e.t >= firstWifi.t),
-    30000,
-    'frame on wifi',
-  );
-  const gapEvents = events.filter((e) => e.t >= tUnplug);
-  const lastUsbFrame = events.slice(0, preCount).at(-1);
-  results.rows.push({
-    phase: 'usb->wifi',
-    linkLostToConnectedMs: firstWifi.t - tUnplug,
-    lastUsbFrameToFirstWifiFrameMs: firstWifiFrame.t - lastUsbFrame.t,
-    lastUsbId: lastUsbFrame.id,
-    firstWifiId: firstWifiFrame.id,
-  });
-  log(JSON.stringify(results.rows.at(-1)));
-  await sleep(6000);
-  results.rows.push({
-    phase: 'wifi steady',
-    ...summarize(Date.now() - 5000, Date.now()),
-    link: svc.status().link,
-  });
-
-  // USB back -> upgrade
-  const tReplug = Date.now();
-  const preCount2 = events.length;
-  const dup0 = svc.status().stats.duplicatesDropped;
-  replugUsb();
-  const usbBack = await waitFor(
-    () => samples.find((s) => s.t >= tReplug && s.link === 'usb' && s.state === 'connected'),
-    30000,
-    'usb upgrade',
-  );
-  const lastWifiFrame = events.slice(0, preCount2).at(-1);
-  const firstUsbFrame = await waitFor(
-    () => events.find((e, i) => i >= preCount2 && e.t >= usbBack.t),
-    30000,
-    'frame on usb',
-  );
-  await sleep(5000);
-  const after = events.slice(preCount2);
-  let nonInc = 0;
-  for (let i = 1; i < after.length; i++) if (after[i].id <= after[i - 1].id) nonInc++;
-  results.rows.push({
-    phase: 'wifi->usb',
-    replugToUsbConnectedMs: usbBack.t - tReplug,
-    lastWifiFrameToFirstUsbFrameMs: firstUsbFrame.t - lastWifiFrame.t,
-    lastWifiId: lastWifiFrame.id,
-    firstUsbId: firstUsbFrame.id,
-    nonIncreasingAfter: nonInc,
-    duplicatesDroppedDuringSwitch: svc.status().stats.duplicatesDropped - dup0,
-  });
-  log(JSON.stringify(results.rows.at(-1)));
-  results.rows.push({
-    phase: 'usb steady 2',
-    ...summarize(Date.now() - 4000, Date.now()),
-    link: svc.status().link,
-  });
-  void e0;
-  void gapEvents;
-}
-
 try {
   if (scenario === 'cycles') await cycles();
   else if (scenario === 'steady') await steady();
-  else if (scenario === 'switch') await switching();
   else throw new Error(`unknown scenario ${scenario}`);
   results.final = { status: svc.status() };
   console.log(JSON.stringify(results.rows, null, 1));
