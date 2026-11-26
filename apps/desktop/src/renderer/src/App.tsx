@@ -144,6 +144,12 @@ export function App() {
   useEffect(() => {
     docRef.current = doc;
   });
+  // The hook must not be re-installed when the shown function (and so `adopt`) changes: tests
+  // would see `window.__renderRiffTest` vanish while the async re-install is in flight.
+  const adoptRef = useRef(adopt);
+  useEffect(() => {
+    adoptRef.current = adopt;
+  });
   const selftestStarted = useRef(false);
   useEffect(() => {
     const ctl = getController();
@@ -156,7 +162,7 @@ export function App() {
         // Stage-1 hook: always the free-particles function; its text is put in the editor only
         // while that function is the one shown.
         apply: (text, opts) => {
-          if (sessions.active === FREE_PARTICLES_FUNCTION_ID) adopt(text);
+          if (sessions.active === FREE_PARTICLES_FUNCTION_ID) adoptRef.current(text);
           return ctl.apply(text, opts);
         },
         diagnostics: () => ctl.diagnostics(),
@@ -192,7 +198,7 @@ export function App() {
       live = false;
       uninstall();
     };
-  }, [loaded, adopt, registry, sessions, selectFunction]);
+  }, [loaded, registry, sessions, selectFunction]);
 
   const [samples, setSamples] = useState<readonly ApplySample[]>([]);
   useEffect(() => {
