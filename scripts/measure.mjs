@@ -62,8 +62,12 @@ const timer = setTimeout(() => {
   killTree();
 }, timeoutMs);
 // The app quits itself after writing the result; give electron-vite a moment, then force.
-await Promise.race([exited, new Promise((r) => setTimeout(r, timeoutMs + 1000))]);
+// (Clear the race's own timer too: a pending timer kept the process alive until timeoutMs after
+// the result was already printed.)
+let raceTimer;
+await Promise.race([exited, new Promise((r) => (raceTimer = setTimeout(r, timeoutMs + 1000)))]);
 clearTimeout(timer);
+clearTimeout(raceTimer);
 await new Promise((r) => setTimeout(r, 500));
 killTree(); // leftovers (electron-vite dev server) if the group survived
 
