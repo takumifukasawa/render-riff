@@ -36,3 +36,7 @@ Entries below use one heading per item (date + title).
 
 ## 2026-11-25 UX e2e writes the repo's dev sketch file
 - `apps/desktop/e2e/stage1-ux.spec.ts` edits `sketches/default/acceleration.glsl` and restores it after each test. Fix: an isolated sketch root for e2e (env override in `sketch-files-ipc.ts`).
+
+## 2026-11-26 .rrclip index has no sessionId
+- Playback detects a phone restart inside a clip only by an ARKit timestamp rewind or a > 1 s jump (S10). A restart whose clock stays within 1 s is not detected.
+- Fix: add sessionId (or a session-change flag) to the index entry in a future RRCL version; keep v1 readable.
