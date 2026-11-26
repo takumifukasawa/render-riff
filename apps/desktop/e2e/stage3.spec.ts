@@ -85,8 +85,18 @@ test.beforeAll(async () => {
   const recordings = join(userData, 'recordings');
   mkdirSync(recordings, { recursive: true });
   const clipPath = join(recordings, 'demo.rrclip');
-  if (SYNTHETIC) writeFileSync(clipPath, await generateDemoClip());
-  else copyFileSync(process.env['RENDER_RIFF_DEMO_CLIP']!, clipPath);
+  if (SYNTHETIC) {
+    writeFileSync(clipPath, await generateDemoClip());
+    // T315: a clip held landscapeRight whose UI metadata says portrait (rotation lock).
+    writeFileSync(
+      join(recordings, 'rotlock.rrclip'),
+      await generateDemoClip({
+        orientation: 'landscapeRight',
+        metaOrientation: 'portrait',
+        seconds: 3,
+      }),
+    );
+  } else copyFileSync(process.env['RENDER_RIFF_DEMO_CLIP']!, clipPath);
   app = await electron.launch({
     args: ['.', `--user-data-dir=${userData}`],
     cwd: appDir,
@@ -352,4 +362,44 @@ test('M3: lane particles persist in world space while the camera pans; a live up
   const back = await vfx((h, glsl) => h.apply('trails', glsl as string), original);
   expect(back?.status).toBe('applied');
   await vfx((h) => h.setThrottle('trails', 0));
+});
+
+test('T315: a fresh play shows the pose orientation from the first frame (no flash from the previous stream)', async () => {
+  test.skip(!SYNTHETIC, 'needs the synthetic clip variants');
+  test.setTimeout(90_000);
+  // The loop clip has settled landscapeLeft. Stop, then play the landscapeRight / portrait-metadata
+  // clip: every frame shown from the first one on must already be landscapeRight from the pose.
+  await page.evaluate(() => window.api!.capture.stopPlayback());
+  const base = await page.evaluate(() => window.__renderRiffStage3!.state().framesShown);
+  await page.evaluate(() => {
+    const w = window as unknown as { __t315: { n: number; o: string | null; s: string | null }[] };
+    w.__t315 = [];
+    let last = -1;
+    const tick = () => {
+      const st = window.__renderRiffStage3!.state();
+      if (st.framesShown !== last) {
+        last = st.framesShown;
+        w.__t315.push({ n: st.framesShown, o: st.orientation, s: st.orientationSource });
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.evaluate(() => window.api!.capture.play({ file: 'rotlock.rrclip', loop: true }));
+  await expect
+    .poll(() => page.evaluate(() => window.__renderRiffStage3!.state().framesShown), {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(base + 10);
+  const samples = (
+    await page.evaluate(
+      () =>
+        (window as unknown as { __t315: { n: number; o: string | null; s: string | null }[] })
+          .__t315,
+    )
+  ).filter((x) => x.n > base);
+  expect(samples.length).toBeGreaterThan(3);
+  for (const x of samples) {
+    expect(x).toMatchObject({ o: 'landscapeRight', s: 'pose' });
+  }
 });

@@ -424,7 +424,7 @@ export class Stage3View {
         this.resetMask(); // never pair an old person mask with this frame's pose
       }
     }
-    const ro = this.orientation.resolve(f.meta);
+    const ro = this.orientation.resolve(f.meta, { source: f.source, receivedAt: f.receivedAt });
     this.state.orientation = ro.orientation;
     this.state.orientationSource = ro.source;
     if (this.o.uvTransformFor) {

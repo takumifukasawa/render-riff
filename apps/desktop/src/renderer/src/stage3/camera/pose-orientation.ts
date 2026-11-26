@@ -182,6 +182,8 @@ export interface OrientationResolverOptions extends PoseOrientationOptions {
   now?: () => number;
   /** Minimum time between two disagreement logs (default 10 s). */
   logIntervalMs?: number;
+  /** Silence (ms, by `receivedAt`) that counts as a new stream (default 500). */
+  gapMs?: number;
 }
 
 /**
@@ -194,6 +196,7 @@ export class OrientationResolver {
   private readonly log: (message: string) => void;
   private readonly now: () => number;
   private readonly logIntervalMs: number;
+  private readonly gapMs: number;
   private lastLogAt = -Infinity;
   private lastLoggedPair: string | null = null;
 
@@ -202,9 +205,21 @@ export class OrientationResolver {
     this.log = o.log ?? ((m) => console.warn(m));
     this.now = o.now ?? (() => globalThis.performance?.now() ?? Date.now());
     this.logIntervalMs = o.logIntervalMs ?? 10_000;
+    this.gapMs = o.gapMs ?? 500;
   }
 
-  resolve(meta: Pick<FrameMeta, 'cameraToWorld' | 'orientation'>): ResolvedOrientation {
+  /**
+   * `ctx` identifies the frame's stream. A discontinuity (different input kind, new capture
+   * sessionId, frameId going backwards = restart / seek / loop wrap, or a silence longer than
+   * `gapMs` = stop -> play, reconnect) resets the tracker, so the FIRST usable pose of the new stream
+   * decides at once (no hysteresis against the previous stream's last value).
+   */
+  resolve(
+    meta: Pick<FrameMeta, 'cameraToWorld' | 'orientation'> &
+      Partial<Pick<FrameMeta, 'frameId' | 'sessionId'>>,
+    ctx: { source?: string; receivedAt?: number } = {},
+  ): ResolvedOrientation {
+    this.detectDiscontinuity(meta, ctx);
     const fromPose = this.tracker.update(meta.cameraToWorld);
     const hint = meta.orientation ?? null;
     if (fromPose === null) {
@@ -224,8 +239,30 @@ export class OrientationResolver {
     return { orientation: fromPose, source: 'pose' };
   }
 
+  private last: { key: string; frameId: number | null; at: number | null } | null = null;
+
+  private detectDiscontinuity(
+    meta: Partial<Pick<FrameMeta, 'frameId' | 'sessionId'>>,
+    ctx: { source?: string; receivedAt?: number },
+  ): void {
+    const key = `${ctx.source ?? ''}|${meta.sessionId ?? ''}`;
+    const frameId = typeof meta.frameId === 'number' ? meta.frameId : null;
+    const at = typeof ctx.receivedAt === 'number' ? ctx.receivedAt : null;
+    const l = this.last;
+    if (
+      l &&
+      (l.key !== key ||
+        (frameId !== null && l.frameId !== null && frameId < l.frameId) ||
+        (at !== null && l.at !== null && at - l.at > this.gapMs))
+    ) {
+      this.tracker.reset();
+    }
+    this.last = { key, frameId, at };
+  }
+
   reset(): void {
     this.tracker.reset();
+    this.last = null;
   }
 }
 
