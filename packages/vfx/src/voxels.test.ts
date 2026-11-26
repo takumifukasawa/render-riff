@@ -9,6 +9,7 @@ import {
   sampleCurveLut,
   VFX_CURVE_SAMPLES,
 } from './curve';
+import { BUILTIN_EFFECT_LIST } from './effects';
 import { VOXELS, VOXELS_SIZE_CURVE } from './effects/voxels';
 import { DEFAULT_LANE_CONFIG, effectForLane, parseLaneConfig } from './lanes';
 import {
@@ -194,8 +195,9 @@ describe('Voxels effect', () => {
     expect(used).toBeLessThanOrEqual(VFX_PARAM_SLOTS);
   });
 
-  it('is a registered lane (lane 1), default off', () => {
-    expect(DEFAULT_LANE_CONFIG.lanes.map((l) => l.effect)).toEqual(['pointcloud', 'voxels']);
+  it('is a registered lane, default off', () => {
+    expect(DEFAULT_LANE_CONFIG.lanes.map((l) => l.effect)).toContain('voxels');
+    expect(BUILTIN_EFFECT_LIST).toContain(VOXELS);
     expect(parseLaneConfig(DEFAULT_LANE_CONFIG).ok).toBe(true);
     expect(
       effectForLane({ effect: 'voxels', params: { out: { snapCell: 0.02 } } }).output.raw[

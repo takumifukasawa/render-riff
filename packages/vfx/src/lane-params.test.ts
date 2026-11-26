@@ -1,5 +1,6 @@
 import { ControlBindings, ParamRegistry } from '@render-riff/params';
 import { describe, expect, it, vi } from 'vitest';
+import { BUILTIN_EFFECT_LIST } from './effects';
 import { POINT_CLOUD } from './effects/point-cloud';
 import { applyLaneParam, laneParamSchema } from './lane-params';
 import { effectForLane } from './lanes';
@@ -63,7 +64,7 @@ describe('lane params', () => {
 describe('VfxLayer (no GPU)', () => {
   it('lane ParamSets drive throttle and node params; initialThrottle and setThrottle go through them', () => {
     const layer = new VfxLayer({ initialThrottle: [1] });
-    expect(layer.laneIds()).toContain('pointcloud');
+    expect(layer.laneIds()).toEqual(BUILTIN_EFFECT_LIST.map((e) => e.id));
     const p = layer.params('pointcloud');
     expect(p.get('throttle')).toBe(1);
     expect(layer.stats()[0]!.throttle).toBe(1);
@@ -75,6 +76,7 @@ describe('VfxLayer (no GPU)', () => {
     p.setAny('spawn.gridRows', 10);
     p.setAny('throttle', 1);
     expect(layer.paramSets()[0]).toBe(p);
+    expect(layer.paramSets().length).toBe(BUILTIN_EFFECT_LIST.length);
   });
 
   it('MIDI targets bind lane throttle by param id (vfx.<lane>.throttle)', () => {

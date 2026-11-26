@@ -8,6 +8,10 @@
     {
       "effect": "voxels",
       "params": {}
+    },
+    {
+      "effect": "trails",
+      "params": {}
     }
   ]
 }

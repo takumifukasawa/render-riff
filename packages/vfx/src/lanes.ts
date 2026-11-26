@@ -7,20 +7,14 @@
  *   { "version": 2, "lanes": [ { "effect": "<effect id>",
  *                                "params": { "<node id>": { "<param>": value } } } ] }
  * `params` overrides node params of the built-in effect (e.g. `{"spawn": {"includeNonHuman":
- * true}}`); the result is validated like any effect. Default: lane 0 = PointCloud, lane 1 = Voxels. Every lane
+ * true}}`); the result is validated like any effect. Default: one lane per built-in effect in registry order (effects/index.ts: PointCloud, Voxels, Trails). Every lane
  * starts at Throttle 0 (off, asleep). MIDI is not part of the lane config any more (version 1 had
  * `throttleMidiSlot`): a lane's Throttle is the param `vfx.<effect>.throttle` (lane-params.ts),
  * bound to a control slot by the host's slot -> param id targets.
  */
-import { POINT_CLOUD } from './effects/point-cloud';
-import { VOXELS } from './effects/voxels';
+import { BUILTIN_EFFECTS, BUILTIN_EFFECT_LIST } from './effects';
 import { resolveEffect, type EffectDef, type ParamValue, type ResolvedEffect } from './schema';
 import { burstCount, clamp01, RateAccumulator, SleepTimer } from './spawn';
-
-export const BUILTIN_EFFECTS: ReadonlyMap<string, EffectDef> = new Map([
-  [POINT_CLOUD.id, POINT_CLOUD],
-  [VOXELS.id, VOXELS],
-]);
 
 export interface LaneConfigEntry {
   effect: string;
@@ -36,10 +30,7 @@ export interface LaneConfig {
 
 export const DEFAULT_LANE_CONFIG: LaneConfig = {
   version: LANE_CONFIG_VERSION,
-  lanes: [
-    { effect: 'pointcloud', params: {} },
-    { effect: 'voxels', params: {} },
-  ],
+  lanes: [...BUILTIN_EFFECT_LIST.map((e) => ({ effect: e.id, params: {} }))],
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
