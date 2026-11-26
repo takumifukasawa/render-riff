@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CaptureStatus, RecordingInfo } from '../../../shared/capture';
 import { clampSeekIndex, clipLabel, formatElapsed, summarizeConnection } from './controls-model';
 
-const BTN = 'rounded bg-neutral-800 px-2 py-0.5 hover:bg-neutral-700 disabled:opacity-40';
+const BTN =
+  'shrink-0 whitespace-nowrap rounded bg-neutral-800 px-2 py-0.5 hover:bg-neutral-700 disabled:opacity-40';
 
 /**
  * Operator controls for recording / playback (Tailwind, operator layer only): Record / Stop with
@@ -78,12 +79,12 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
   const conn = summarizeConnection(status);
   return (
     <div
-      className="border-vj-panel-border bg-vj-panel text-vj-panel-fg flex flex-wrap items-center gap-3 border-t px-3 py-1 text-xs"
+      className="border-vj-panel-border bg-vj-panel text-vj-panel-fg h-8 flex-none flex-nowrap overflow-hidden whitespace-nowrap flex items-center gap-3 border-t px-3 text-xs"
       data-slot="capture-controls"
     >
       <button
         type="button"
-        className={`rounded px-2 py-0.5 ${TONE[conn.tone]}`}
+        className={`shrink-0 rounded px-2 py-0.5 ${TONE[conn.tone]}`}
         data-slot="capture-conn"
         data-tone={conn.tone}
         title="Capture connection: click to open the capture debug view (Cmd/Ctrl+Shift+D)"
@@ -101,15 +102,18 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
       ) : null}
       <span className="opacity-40">|</span>
       {recording ? (
-        <button className={BTN} onClick={run(() => api.stopRecording())}>
+        <button className={`${BTN} w-16`} onClick={run(() => api.stopRecording())}>
           Stop rec
         </button>
       ) : (
-        <button className={BTN} onClick={run(() => api.startRecording())}>
+        <button className={`${BTN} w-16`} onClick={run(() => api.startRecording())}>
           Record
         </button>
       )}
-      <span className="font-mono" data-slot="rec-elapsed">
+      <span
+        className="inline-block w-44 shrink-0 truncate font-mono tabular-nums"
+        data-slot="rec-elapsed"
+      >
         {recording ? <span className="text-red-400">● </span> : null}
         {formatElapsed(rec?.elapsedMs ?? 0, true)}
         {rec && rec.file ? ` · ${rec.frames} fr` : ''}
@@ -118,7 +122,7 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
       </span>
       <span className="opacity-40">|</span>
       <select
-        className="max-w-72 rounded bg-neutral-800 px-1 py-0.5"
+        className="w-72 shrink-0 rounded bg-neutral-800 px-1 py-0.5"
         value={selected}
         onChange={(e) => setSelected(e.target.value)}
         onFocus={refresh}
@@ -131,7 +135,7 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
           </option>
         ))}
       </select>
-      <label className="flex items-center gap-1">
+      <label className="flex shrink-0 items-center gap-1">
         <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} />
         Loop
       </label>
@@ -145,35 +149,38 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
       <button className={BTN} disabled={!playing} onClick={run(() => api.stopPlayback())}>
         Stop
       </button>
-      {playing ? (
-        <>
-          <button
-            className={BTN}
-            data-slot="play-pause"
-            onClick={run(() => api.pausePlayback(!play.paused))}
-          >
-            {play.paused ? 'Resume' : 'Pause'}
-          </button>
-          <input
-            type="range"
-            aria-label="Seek"
-            data-slot="play-seek"
-            className="w-40"
-            min={0}
-            max={Math.max(0, play.count - 1)}
-            step={1}
-            value={clampSeekIndex(play.index, play.count)}
-            onChange={(e) =>
-              run(() => api.seekPlayback(clampSeekIndex(Number(e.target.value), play.count)))()
-            }
-          />
-          <span className="font-mono opacity-80" data-slot="play-state">
-            {play.paused ? 'paused' : 'playing'} {Math.max(0, play.index) + 1}/{play.count}
-            {play.loop ? ` · loop ${play.loops + 1}` : ''}
-          </span>
-        </>
-      ) : null}
-      {error ? <span className="text-red-400">{error}</span> : null}
+      <button
+        className={`${BTN} w-16`}
+        data-slot="play-pause"
+        disabled={!playing}
+        onClick={run(() => api.pausePlayback(!play?.paused))}
+      >
+        {playing && play.paused ? 'Resume' : 'Pause'}
+      </button>
+      <input
+        type="range"
+        aria-label="Seek"
+        data-slot="play-seek"
+        className="w-40 shrink-0"
+        disabled={!playing}
+        min={0}
+        max={playing ? Math.max(0, play.count - 1) : 0}
+        step={1}
+        value={playing ? clampSeekIndex(play.index, play.count) : 0}
+        onChange={(e) =>
+          playing &&
+          run(() => api.seekPlayback(clampSeekIndex(Number(e.target.value), play.count)))()
+        }
+      />
+      <span
+        className="inline-block w-48 shrink-0 truncate font-mono tabular-nums opacity-80"
+        data-slot="play-state"
+      >
+        {playing
+          ? `${play.paused ? 'paused' : 'playing'} ${Math.max(0, play.index) + 1}/${play.count}${play.loop ? ` · loop ${play.loops + 1}` : ''}`
+          : 'stopped'}
+      </span>
+      {error ? <span className="min-w-0 truncate text-red-400">{error}</span> : null}
     </div>
   );
 }
