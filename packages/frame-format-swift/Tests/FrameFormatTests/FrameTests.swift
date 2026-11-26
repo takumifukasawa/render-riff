@@ -25,6 +25,20 @@ final class FrameTests: XCTestCase {
         XCTAssertEqual(f.sections.map { $0.info.offset % 8 }, [0, 0, 0])
     }
 
+    func testOptionalSessionIdRoundTripsAndIsOmittedWhenNil() throws {
+        var m = meta
+        let plain = try encodeFramePayload(meta: m, sections: sections())
+        let plainMeta = String(decoding: plain[16..<(16 + Int(readU32LE(plain, 8)))], as: UTF8.self)
+        XCTAssertFalse(plainMeta.contains("sessionId"))
+        m.sessionId = "5B1D2C9E-0000-4000-8000-000000000001"
+        let payload = try encodeFramePayload(meta: m, sections: sections())
+        let text = String(decoding: payload[16..<(16 + Int(readU32LE(payload, 8)))], as: UTF8.self)
+        XCTAssertTrue(text.contains("\"sessionId\":\"5B1D2C9E-0000-4000-8000-000000000001\""))
+        let f = try decodeFramePayload(payload)
+        XCTAssertEqual(f.meta.input.sessionId, m.sessionId)
+        XCTAssertNil(try decodeFramePayload(plain).meta.input.sessionId)
+    }
+
     func testPacksStridedRows() throws {
         var padded: [Float] = []
         for y in 0..<3 { padded += depth[(y * 4)..<(y * 4 + 4)] + [-999] }

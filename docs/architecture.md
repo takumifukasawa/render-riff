@@ -23,6 +23,7 @@
 | `packages/frame-format` | Wire format v1 source of truth (TS): length-prefixed messages, frame encode/decode, streaming reader, golden fixtures. Spec: `packages/frame-format/README.md`. `tools/`: fake iPhone sender + synthetic frames (dev/test only) |
 | `packages/frame-format-swift` | Swift mirror of the wire format (SwiftPM `FrameFormat`, stdlib only) used by the iOS app |
 | `apps/ios` | iPhone capture app: Capacitor 8 (SPM) + React/Tailwind UI, Swift plugin `RcamCapture`, `CaptureCore` SwiftPM package |
+| Stage-2 device port (constant) | iPhone listens on TCP **47800**, advertised as Bonjour `_renderriff._tcp`; the Mac connects (Wi-Fi or usbmux to the same port). One constant per side: device `StreamPort` in `apps/ios/CaptureCore/Sources/CaptureCore/StreamController.swift`, Mac in the S04 receiver |
 
 ## Dependency direction
 

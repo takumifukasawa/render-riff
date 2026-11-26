@@ -3,8 +3,12 @@ import CaptureCore
 import Foundation
 import UIKit
 
-/// Bridge for capture control and status only (no frame data crosses the bridge).
-/// S01 scaffold: no ARKit; emits a fake heartbeat so the UI event path can be verified.
+/// Bridge for capture control and status only. Frame data never crosses the Capacitor bridge:
+/// frames go ARKit -> CaptureSession -> StreamServer (TCP) directly.
+///
+/// Capture can be started/stopped from the UI or by the connected Mac (`start` / `stop` messages).
+/// The listener runs while the app is in the foreground; going to the background stops capture and
+/// closes the listener and connection.
 @objc(RcamCapturePlugin)
 public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "RcamCapturePlugin"
@@ -13,158 +17,173 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getStatus", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "spikeRun", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "spikeAuto", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "getReport", returnType: CAPPluginReturnPromise),
     ]
 
-    private var capturing = false
-    private var heartbeat = 0
-    private var fpsCounter = FpsCounter(window: 2.0)
-    private var timer: Timer?
-    private let spike = DepthSpike()
-    private var spikeBusy = false
-    private var spikeProgress = "idle"
+    /// Owns all capture + network state.
+    private let queue = DispatchQueue(label: "dev.renderriff.capture.pipeline", qos: .userInitiated)
+    private lazy var capture = CaptureSession(queue: queue)
+    private lazy var server = StreamServer(queue: queue)
+    private var controller = StreamController()
+    private var statusTimer: DispatchSourceTimer?
+    private var ticks = 0
+    private var observers: [NSObjectProtocol] = []
 
-    public func autoStartIfRequested() {
-        spikeLog("[spike] autoStart args=\(ProcessInfo.processInfo.arguments)")
-        if ProcessInfo.processInfo.arguments.contains("--spike-auto") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.runAuto(seconds: 10) }
+    override public func load() {
+        queue.async { self.setUp() }
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.queue.async { self?.enterBackground() }
+        })
+        observers.append(nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.queue.async { self?.server.startListening() }
+        })
+    }
+
+    // MARK: pipeline (on `queue`)
+
+    private func setUp() {
+        capture.wantsFrames = { [weak self] in self?.server.clientReady ?? false }
+        capture.onFrame = { [weak self] bytes in self?.server.sendFrame(bytes) }
+        capture.onError = { [weak self] _ in
+            self?.server.discardPendingFrames()
+            self?.setIdleTimer(disabled: false)
+            self?.emitStatus()
+        }
+        server.onControl = { [weak self] m, receivedAt in self?.handle(m, receivedAt: receivedAt) }
+        server.onConnectionChange = { [weak self] connected in
+            guard let self else { return }
+            if connected { self.server.sendControl(.status(self.streamStatus)) }
+            self.emitStatus()
+        }
+        server.startListening()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 0.5, repeating: 0.5)
+        timer.setEventHandler { [weak self] in self?.tick() }
+        timer.resume()
+        statusTimer = timer
+    }
+
+    private func handle(_ m: ControlMessage, receivedAt: Double) {
+        for action in controller.handle(m, receivedAtMs: receivedAt, nowMs: { FrameMetaBuilder.unixMs() }) {
+            switch action {
+            case .send(let reply): server.sendControl(reply)
+            case .startCapture: startCapture()
+            case .stopCapture: stopCapture()
+            case .applySettings(let s):
+                capture.apply(s)
+                server.discardPendingFrames()
+            }
+        }
+        switch m {
+        case .start, .stop, .config: server.sendControl(.status(streamStatus))
+        default: break
         }
     }
 
-    private var statusPayload: [String: Any] {
-        [
-            "capturing": capturing,
-            "connection": "none",
-            "fps": fpsCounter.fps,
-            "tracking": "unavailable",
-            "depthAvailable": false,
-            "heartbeat": heartbeat,
-        ]
+    private func startCapture() {
+        capture.start()
+        if capture.running { setIdleTimer(disabled: true) }
+        emitStatus()
     }
 
+    private func stopCapture() {
+        capture.stop()
+        server.discardPendingFrames()
+        setIdleTimer(disabled: false)
+        emitStatus()
+    }
+
+    private func enterBackground() {
+        capture.stop()
+        server.discardPendingFrames()
+        setIdleTimer(disabled: false)
+        server.stopListening()
+    }
+
+    private func tick() {
+        ticks += 1
+        // Status to the Mac once per second, to the UI twice per second.
+        if ticks % 2 == 0, server.clientReady { server.sendControl(.status(streamStatus)) }
+        emitStatus()
+    }
+
+    private func setIdleTimer(disabled: Bool) {
+        DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = disabled }
+    }
+
+    private var framesDropped: Int { server.framesDropped + capture.framesDroppedEncoder }
+
+    private var streamStatus: StreamStatus {
+        StreamStatus(
+            state: capture.lastError != nil ? "error" : (capture.running ? "streaming" : "idle"),
+            fps: (capture.sentFps.fps * 100).rounded() / 100,
+            framesSent: server.framesSent,
+            framesDropped: framesDropped,
+            personMaskSupported: capture.personMask == .active,
+            thermalState: Self.thermal(ProcessInfo.processInfo.thermalState),
+            link: server.link)
+    }
+
+    /// UI snapshot. Mirrors `CaptureStatus` in src/rcam-capture.ts.
+    private var statusPayload: [String: Any] {
+        let s = capture.settings
+        var p: [String: Any] = [
+            "capturing": capture.running,
+            "connection": server.clientReady ? "connected" : server.listenerState.rawValue,
+            "port": Int(StreamPort.tcp),
+            "fps": (capture.sentFps.fps * 10).rounded() / 10,
+            "sourceFps": (capture.sourceFps.fps * 10).rounded() / 10,
+            "framesSent": server.framesSent,
+            "framesDropped": framesDropped,
+            "framesWithoutDepth": capture.framesWithoutDepth,
+            "queueDepth": server.queueDepth,
+            "tracking": capture.tracking,
+            "depthAvailable": capture.depthAvailable,
+            "personMask": capture.personMask.rawValue,
+            "rgb": "\(s.rgbWidth)x\(s.rgbHeight) q\(s.jpegQuality)",
+            "targetFps": s.fps,
+            "sessionId": capture.metaBuilder.sessionId,
+            "thermal": Self.thermal(ProcessInfo.processInfo.thermalState),
+        ]
+        if let v = server.peer { p["peer"] = v }
+        if let v = server.link { p["link"] = v }
+        if let v = capture.trackingReason { p["trackingReason"] = v }
+        if let v = capture.lastError ?? server.listenerError { p["error"] = v }
+        if let v = wifiIPv4Address() { p["address"] = v }
+        return p
+    }
+
+    private func emitStatus() {
+        notifyListeners("status", data: statusPayload)
+    }
+
+    private static func thermal(_ s: ProcessInfo.ThermalState) -> String {
+        switch s {
+        case .nominal: "nominal"
+        case .fair: "fair"
+        case .serious: "serious"
+        case .critical: "critical"
+        @unknown default: "nominal"
+        }
+    }
+
+    // MARK: bridge methods
+
     @objc func start(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            if !self.capturing {
-                self.capturing = true
-                self.fpsCounter = FpsCounter(window: 2.0)
-                self.timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-                    self?.tick()
-                }
-            }
+        queue.async {
+            self.startCapture()
             call.resolve(self.statusPayload)
         }
     }
 
     @objc func stop(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            self.capturing = false
-            self.timer?.invalidate()
-            self.timer = nil
-            self.fpsCounter = FpsCounter(window: 2.0)
+        queue.async {
+            self.stopCapture()
             call.resolve(self.statusPayload)
         }
     }
 
     @objc func getStatus(_ call: CAPPluginCall) {
-        DispatchQueue.main.async { call.resolve(self.statusPayload) }
-    }
-
-    private func tick() {
-        heartbeat += 1
-        fpsCounter.record(timestamp: ProcessInfo.processInfo.systemUptime)
-        notifyListeners("status", data: statusPayload)
-    }
-}
-
-// MARK: - S02 device spike (temporary; removed once the real capture pipeline lands in S05)
-extension RcamCapturePlugin {
-    private func reportPayload() -> [String: Any] {
-        let dev = UIDevice.current
-        var sys = utsname(); uname(&sys)
-        let model = withUnsafeBytes(of: &sys.machine) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
-        return [
-            "progress": spikeProgress,
-            "device": ["model": model, "systemVersion": dev.systemVersion],
-            "support": spike.support,
-            "phases": spike.phases,
-        ]
-    }
-
-    private func emitReport(final: Bool) {
-        let payload = reportPayload()
-        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
-           let text = String(data: data, encoding: .utf8) {
-            if final {
-                spikeLog("[spike-report] \(text)")
-                if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-                    try? text.write(to: dir.appendingPathComponent("spike-report.json"), atomically: true, encoding: .utf8)
-                }
-            }
-            notifyListeners("report", data: ["json": text, "progress": spikeProgress, "final": final])
-        }
-    }
-
-    fileprivate func runAuto(seconds: Double) {
-        guard !spikeBusy else { return }
-        spikeBusy = true
-        _ = spike.probeSupport()
-        spikeProgress = "depth"
-        emitReport(final: false)
-        spike.onFinished = { [weak self] in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if self.spikeProgress == "depth" {
-                    self.spikeProgress = "depthPerson"
-                    self.emitReport(final: false)
-                    self.spike.run(mode: .depthPerson, seconds: seconds)
-                } else {
-                    self.spike.stop()
-                    self.spikeProgress = "done"
-                    self.spikeBusy = false
-                    self.emitReport(final: true)
-                }
-            }
-        }
-        spike.run(mode: .depth, seconds: seconds)
-    }
-
-    @objc func spikeAuto(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            self.runAuto(seconds: call.getDouble("seconds") ?? 10)
-            call.resolve(["started": true])
-        }
-    }
-
-    @objc func spikeRun(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            guard !self.spikeBusy else { return call.reject("spike busy") }
-            let mode = DepthSpike.Mode(rawValue: call.getString("mode") ?? "depth") ?? .depth
-            _ = self.spike.probeSupport()
-            self.spikeBusy = true
-            self.spikeProgress = mode.rawValue
-            self.spike.onFinished = { [weak self] in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.spike.stop()
-                    self.spikeProgress = "done"
-                    self.spikeBusy = false
-                    self.emitReport(final: true)
-                }
-            }
-            self.spike.run(mode: mode, seconds: call.getDouble("seconds") ?? 10)
-            call.resolve(["started": true])
-        }
-    }
-
-    @objc func getReport(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            if let data = try? JSONSerialization.data(withJSONObject: self.reportPayload(), options: [.sortedKeys]) {
-                print("[spike] getReport args=\(ProcessInfo.processInfo.arguments)"); fflush(stdout)
-                call.resolve(["json": String(data: data, encoding: .utf8) ?? "{}", "progress": self.spikeProgress,
-                              "autoRequested": ProcessInfo.processInfo.arguments.contains("--spike-auto")])
-            } else { call.reject("serialize failed") }
-        }
+        queue.async { call.resolve(self.statusPayload) }
     }
 }
