@@ -5,8 +5,9 @@
  *
  * - `orbit`: the stage-1 view, a camera orbiting the origin at distance 3.5 (Params.time,
  *   Params.resolution); bind group 0 = particles, Params.
- * - `camera`: the stage-3 pass, world positions through the shared Camera block (`cam.viewProj`);
- *   bind group 0 = particles, Params, Camera.
+ * - `camera`: the stage-3 pass, world positions (offset + scale, T309i) through the shared Camera
+ *   block (`cam.viewProj`) as pixel-sized quads (6 vertices per particle); bind group 0 =
+ *   particles, Params, Camera, World.
  *
  * Entry points: `vs` / `fs`. The bind group shape of bindings 0 / 1 matches the compute side.
  */
@@ -58,14 +59,32 @@ fn vs(@builtin(vertex_index) index: u32) -> VsOut {
 `;
 
 const CAMERA_VS = /* wgsl */ `
+// Stage-3 world draw: world = offset + scale * position; each particle is a screen-space quad of
+// \`pointSize\` pixels (point-list primitives are always 1 px), colour x opacity.
+struct World {
+  offsetScale: vec4<f32>,
+  look: vec4<f32>, // x pointSize (px), y opacity
+}
+
 @group(0) @binding(2) var<uniform> cam: Camera;
+@group(0) @binding(3) var<uniform> world: World;
+
+const CORNERS = array<vec2<f32>, 6>(
+  vec2<f32>(-0.5, -0.5), vec2<f32>(0.5, -0.5), vec2<f32>(-0.5, 0.5),
+  vec2<f32>(-0.5, 0.5), vec2<f32>(0.5, -0.5), vec2<f32>(0.5, 0.5),
+);
 
 @vertex
-fn vs(@builtin(vertex_index) index: u32) -> VsOut {
-  let p = particles[index];
+fn vs(@builtin(vertex_index) vi: u32) -> VsOut {
+  let p = particles[vi / 6u];
+  let corner = CORNERS[vi % 6u];
+  let wp = p.position.xyz * world.offsetScale.w + world.offsetScale.xyz;
+  let clip = cam.viewProj * vec4<f32>(wp, 1.0);
+  let res = max(cam.nearFarSize.zw, vec2<f32>(1.0, 1.0));
   var out: VsOut;
-  out.position = cam.viewProj * vec4<f32>(p.position.xyz, 1.0);
-  out.color = particleColor(p);
+  out.position = vec4<f32>(clip.xy + corner * (2.0 * world.look.x) / res * clip.w, clip.z, clip.w);
+  let c = particleColor(p);
+  out.color = vec4<f32>(c.rgb * world.look.y, c.a);
   return out;
 }
 `;

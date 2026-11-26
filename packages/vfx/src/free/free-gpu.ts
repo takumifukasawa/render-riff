@@ -11,6 +11,7 @@
  */
 import { FREE_LAYOUT, FREE_PARAMS_FLOATS, freeWorkgroupCount, writeFreeParams } from './layout';
 import type { FreeParamsInput } from './layout';
+import { FREE_WORLD_UNIFORM_BYTES, writeFreeWorld, type FreeWorldLook } from './world';
 import { freeRenderWgsl } from './render';
 import { seedFreeParticles } from './seed';
 
@@ -46,6 +47,8 @@ export class FreeParticlesGpu {
   readonly computeBindGroup: GPUBindGroup;
   readonly renderBindGroup: GPUBindGroup;
   private readonly paramsData = new Float32Array(FREE_PARAMS_FLOATS);
+  private readonly worldData = new Float32Array(FREE_WORLD_UNIFORM_BYTES / 4);
+  private worldBuffer: GPUBuffer | null = null;
   private readonly worldDraws = new Map<string, GPURenderPipeline>();
   private worldLayout: GPUBindGroupLayout | null = null;
   private worldBind: { camera: GPUBuffer; group: GPUBindGroup } | null = null;
@@ -163,6 +166,8 @@ export class FreeParticlesGpu {
       colorFormat: GPUTextureFormat;
       depthFormat: GPUTextureFormat;
       count: number;
+      /** Stage-3 world transform + look (offset / scale / point size / opacity). */
+      look: FreeWorldLook;
     },
   ): void {
     const key = `${o.colorFormat}/${o.depthFormat}`;
@@ -175,6 +180,7 @@ export class FreeParticlesGpu {
           { binding: 0, visibility: STAGE_VERTEX, buffer: { type: 'read-only-storage' } },
           { binding: 1, visibility: STAGE_VERTEX | STAGE_FRAGMENT, buffer: { type: 'uniform' } },
           { binding: 2, visibility: STAGE_VERTEX, buffer: { type: 'uniform' } },
+          { binding: 3, visibility: STAGE_VERTEX, buffer: { type: 'uniform' } },
         ],
       });
       const module = d.createShaderModule({
@@ -190,11 +196,18 @@ export class FreeParticlesGpu {
           entryPoint: 'fs',
           targets: [{ format: o.colorFormat, blend: { color: ADD, alpha: ADD } }],
         },
-        primitive: { topology: 'point-list' },
+        primitive: { topology: 'triangle-list' },
         depthStencil: { format: o.depthFormat, depthWriteEnabled: false, depthCompare: 'less' },
       });
       this.worldDraws.set(key, pipeline);
     }
+    this.worldBuffer ??= this.device.createBuffer({
+      label: 'free world look',
+      size: FREE_WORLD_UNIFORM_BYTES,
+      usage: BUFFER_UNIFORM | BUFFER_COPY_DST,
+    });
+    writeFreeWorld(this.worldData, o.look);
+    this.device.queue.writeBuffer(this.worldBuffer, 0, this.worldData);
     if (this.worldBind?.camera !== o.cameraBuffer) {
       this.worldBind = {
         camera: o.cameraBuffer,
@@ -205,13 +218,14 @@ export class FreeParticlesGpu {
             { binding: 0, resource: { buffer: this.particles } },
             { binding: 1, resource: { buffer: this.params } },
             { binding: 2, resource: { buffer: o.cameraBuffer } },
+            { binding: 3, resource: { buffer: this.worldBuffer } },
           ],
         }),
       };
     }
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, this.worldBind.group);
-    pass.draw(Math.max(0, Math.min(o.count, this.count)));
+    pass.draw(6 * Math.max(0, Math.min(o.count, this.count)));
   }
 
   /**
@@ -240,5 +254,6 @@ export class FreeParticlesGpu {
   dispose(): void {
     this.particles.destroy();
     this.params.destroy();
+    this.worldBuffer?.destroy();
   }
 }

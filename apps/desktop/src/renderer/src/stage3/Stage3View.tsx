@@ -130,6 +130,7 @@ function Stage3Canvas() {
     const free = new FreeParticlesPass({
       source: () => getEngine().getFreeParticles(),
       initialThrottle: VFX_FREE_ON ? 1 : 0,
+      pose: () => c.rig.capturePose(),
     });
     c.passes.add(free);
     // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.

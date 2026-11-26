@@ -16,6 +16,7 @@ export * from './free/free-pass';
 export * from './free/layout';
 export * from './free/render';
 export * from './free/seed';
+export * from './free/world';
 export * from './gpu/lane-gpu';
 export * from './gpu/timing';
 export * from './gpu/trails-gpu';

@@ -3,6 +3,7 @@ import type { FrameContext, FrameTargets } from '@render-riff/gpu-pass';
 import { FreeParticlesGpu } from './free-gpu';
 import { FREE_PARTICLES_LANE_ID, freeDrawCount, FreeParticlesPass } from './free-pass';
 import { freeRenderWgsl } from './render';
+import { FREE_WORLD_DEFAULTS, writeFreeWorld } from './world';
 
 function fakeDevice() {
   const created: { size: number; label?: string }[] = [];
@@ -81,7 +82,7 @@ describe('FreeParticlesPass (stage-3 draw of the host-owned lane)', () => {
 
     pass.params.setAny('throttle', 0.5);
     pass.encode(e.encoder, targets, ctxFor(f.device));
-    expect(e.draws).toEqual([250]);
+    expect(e.draws).toEqual([250 * 6]); // quads: 6 vertices per particle
     expect(pass.drawn()).toBe(250);
     // The pipeline is created once per format pair and reused.
     pass.encode(e.encoder, targets, ctxFor(f.device));
@@ -96,6 +97,56 @@ describe('FreeParticlesPass (stage-3 draw of the host-owned lane)', () => {
     const e = passEncoder();
     pass.encode(e.encoder, targets, ctxFor(other.device));
     expect(e.draws).toEqual([]);
+  });
+});
+
+describe('free-particles stage-3 world look (T309i)', () => {
+  it('params: offset / scale / point size / opacity, MIDI-bindable, anchored 1.5 m in front', () => {
+    const pass = new FreeParticlesPass({ source: () => null });
+    for (const id of [
+      'world.anchor',
+      'world.x',
+      'world.y',
+      'world.z',
+      'world.scale',
+      'pointSize',
+      'opacity',
+    ])
+      expect(pass.params.schema.params.find((d) => d.id === id)?.midi, id).toBe(true);
+    expect(pass.look()).toEqual(FREE_WORLD_DEFAULTS);
+    pass.params.setAny('world.z', -2);
+    pass.params.setAny('pointSize', 5);
+    expect(pass.look()).toMatchObject({ offset: [0, 0, -2], pointSize: 5 });
+  });
+
+  it('packs the World uniform as (offset, scale), (pointSize, opacity)', () => {
+    const out = new Float32Array(8);
+    writeFreeWorld(out, { offset: [1, 2, 3], scale: 0.5, pointSize: 4, opacity: 2 });
+    expect([...out]).toEqual([1, 2, 3, 0.5, 4, 2, 0, 0]);
+  });
+
+  it('the camera shader transforms by offset + scale and expands quads', () => {
+    const w = freeRenderWgsl('camera');
+    expect(w).toContain('@binding(3) var<uniform> world: World');
+    expect(w).toContain('world.offsetScale.w + world.offsetScale.xyz');
+    expect(w).toContain('vi / 6u');
+  });
+});
+
+describe('free-particles anchor (T309i)', () => {
+  // Phone at (0, 1.4, 0.3) looking along -Z (identity rotation).
+  const pose = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.4, 0.3, 1];
+  it('latches 1.5 m in front of the first pose; offset adds; anchor off = absolute', () => {
+    let p: number[] | null = null;
+    const pass = new FreeParticlesPass({ source: () => null, pose: () => p });
+    expect(pass.look().offset).toEqual([0, 0, 0]); // no pose yet
+    p = pose;
+    expect(pass.look().offset).toEqual([0, 1.4, -1.2]);
+    p = [...pose.slice(0, 12), 5, 5, 5, 1]; // later poses do not move it
+    pass.params.setAny('world.y', 0.5);
+    expect(pass.look().offset).toEqual([0, 1.9, -1.2]);
+    pass.params.setAny('world.anchor', false);
+    expect(pass.look().offset).toEqual([0, 0.5, 0]);
   });
 });
 
