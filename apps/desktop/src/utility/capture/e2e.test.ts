@@ -230,7 +230,7 @@ describe('capture e2e over a fake usbmuxd', () => {
     expect(svc.status().endpoint).toBe(`usb:5:${CAPTURE_DEFAULT_PORT}`);
   });
 
-  it('starts on Wi-Fi, switches to USB when the cable is plugged in, back to Wi-Fi when pulled', async () => {
+  it('auto stays on USB-only: Bonjour devices are ignored, and Wi-Fi works only when chosen', async () => {
     const s = await sender();
     const m = await mux();
     const bonjour = new StubBonjour();
@@ -244,21 +244,17 @@ describe('capture e2e over a fake usbmuxd', () => {
     const port = new RendererPort();
     svc.attachPort(port);
     await svc.handle({ id: 1, type: 'connect', target: { kind: 'auto' } });
-    await until(() => port.ids.length >= 10, 5000, 'wifi frames');
-    expect(svc.status().link).toBe('wifi');
+    await new Promise((res) => setTimeout(res, 400));
+    expect(port.ids.length).toBe(0);
+    expect(svc.status().link).toBeNull();
+    expect(svc.status().lastError).toMatch(/USB/);
 
     m.attach({ deviceId: 5, serialNumber: 'SERIAL', portMap: { [CAPTURE_DEFAULT_PORT]: s.port } });
-    await until(() => svc.status().link === 'usb', 5000, 'switch to usb');
-    const atSwitch = port.ids.length;
-    await until(() => port.ids.length >= atSwitch + 10, 5000, 'usb frames');
+    await until(() => svc.status().link === 'usb', 5000, 'usb after plug in');
+    await until(() => port.ids.length >= 10, 5000, 'usb frames');
 
-    m.detach(5);
-    await m.close(); // the tunnel goes away with the cable
-    await until(() => svc.status().link === 'wifi', 5000, 'back to wifi');
-    const atFallback = port.ids.length;
-    await until(() => port.ids.length >= atFallback + 10, 5000, 'wifi frames again');
-
-    expect(new Set(port.ids).size).toBe(port.ids.length);
+    await svc.handle({ id: 2, type: 'connect', target: { kind: 'wifi' } });
+    await until(() => svc.status().link === 'wifi', 5000, 'explicit wifi');
     expect(strictlyIncreasing(port.ids)).toBe(true);
   });
 });

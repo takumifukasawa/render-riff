@@ -4,12 +4,29 @@ Capacitor + Vite + React + Tailwind UI, an in-repo Swift plugin (`RcamCapture`),
 SwiftPM package (`CaptureCore`). Target device: iPhone 16 Pro only. Decisions: `docs/decisions/0004`, `0005`.
 
 State (S05): streaming sender. ARKit (sceneDepth + personSegmentationWithDepth, fallback sceneDepth only) ->
-frame-format v1 (`packages/frame-format-swift`, re-exported by `CaptureCore`) -> TCP listener on port **47800**,
-advertised as Bonjour `_renderriff._tcp`. The Mac connects (Wi-Fi, or USB via usbmux to the same port).
+frame-format v1 (`packages/frame-format-swift`, re-exported by `CaptureCore`) -> TCP listener on port **47800**.
+The Mac connects over USB (usbmux to the same port, default) or, only when enabled on the phone, Wi-Fi.
+
+## Link policy (S12, decision 0006)
+
+- **Default: USB only.** The listener binds `127.0.0.1:47800` (`requiredLocalEndpoint`), which is where usbmux connections
+  arrive (PeerTalk listens on `INADDR_LOOPBACK` for the same reason). Wi-Fi and the CoreDevice link-local interface cannot
+  reach it, and Bonjour is NOT advertised (no Local Network prompt needed for the default path).
+- **"Wi-Fi (insecure)" switch** in the app UI (persisted in `UserDefaults`, key `dev.renderriff.capture.wifiEnabled`,
+  default off). On: the listener is rebuilt on all interfaces (still serves loopback/USB) and `_renderriff._tcp` is advertised;
+  the UI shows an amber "WI-FI IS ON (INSECURE)" banner and the status lists the active listeners. Off: back to loopback-only,
+  Bonjour withdrawn, and a Wi-Fi client is dropped (a USB client stays). There is one listener at a time (an all-interfaces
+  socket plus a loopback one on the same port would conflict).
+- Status shows the current client's endpoint and link (`usb` = loopback peer, `wifi`).
+- Pure logic (`ListenerPlan`, `LinkSettingsStore`, `LinkClassifier`) is in `CaptureCore/LinkPolicy.swift` with tests.
+- Still single-client (a new connection replaces the old one); pairing, encryption and rejecting a second client are the
+  deferred hardening in decision 0006.
+- Fallback if a device test shows USB does not connect to the loopback-only listener: also bind `::1` or use
+  `requiredInterfaceType = .loopback`. Do not fall back to all interfaces.
 
 ## Streaming behaviour
 
-- The listener runs while the app is in the foreground. One client at a time: a new connection replaces the old one.
+- The listener (loopback-only unless Wi-Fi is enabled, see Link policy) runs while the app is in the foreground. One client at a time: a new connection replaces the old one.
 - Capture starts/stops from the UI buttons or from the Mac (`start` / `stop` messages). Going to the background stops
   capture and closes the listener; it listens again on return to the foreground. The screen stays awake while capturing.
 - Defaults: RGB JPEG 960x720 q0.7 (CoreImage on a background queue), depth 256x192 Float32, confidence u8,
@@ -20,7 +37,7 @@ advertised as Bonjour `_renderriff._tcp`. The Mac connects (Wi-Fi, or USB via us
   Queued frames are discarded on stop, settings change and ARSession failure.
 - `ping` -> `pong` with t1/t2 (device-unix-ms). `status` goes to the Mac every second (fps, framesSent, framesDropped,
   personMaskSupported, thermalState, link). `link` = `usb` when the peer is loopback (usbmux), `wifi` on Wi-Fi.
-- Only control/status cross the Capacitor bridge (`start`, `stop`, `getStatus`, `setPreview`, `status` event); frames never do.
+- Only control/status cross the Capacitor bridge (`start`, `stop`, `getStatus`, `setPreview`, `setWifiEnabled`, `status` event); frames never do.
 
 ## On-device preview
 
@@ -112,7 +129,8 @@ Rebuild native only when Swift changes. Unset the variable and run `npm run cap:
 
 ## Checking a running phone without the Mac app
 
-Start the app on the iPhone (foreground; allow Local Network on first run), same Wi-Fi as the Mac, then:
+Enable the "Wi-Fi (insecure)" switch in the app first (the default listener is USB-only). Start the app on the iPhone
+(foreground; allow Local Network on first run), same Wi-Fi as the Mac, then:
 
 ```sh
 cd apps/ios

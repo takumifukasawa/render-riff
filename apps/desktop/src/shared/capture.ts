@@ -28,8 +28,8 @@ export type LinkKind = 'usb' | 'wifi';
 
 /**
  * What to connect to.
- * - auto: prefer a USB (usbmux) device whose port answers, else a Bonjour-advertised device.
- * - wifi: Bonjour-advertised devices only (never USB; non-link-local addresses first, see `dialAddresses`).
+ * - auto: USB (usbmux) devices only; never falls back to Wi-Fi (decision 0006).
+ * - wifi: explicit opt-in; Bonjour-advertised devices only (the phone must have Wi-Fi enabled) (never USB; non-link-local addresses first, see `dialAddresses`).
  * - tcp: a manual host:port (Wi-Fi/LAN, or the fake sender on localhost).
  * - usb: one usbmux device id.
  */

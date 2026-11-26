@@ -2,9 +2,10 @@ import CaptureCore
 import Foundation
 import Network
 
-/// TCP listener on the fixed device port (`StreamPort.tcp`), advertised over Bonjour (`StreamPort.bonjourType`).
+/// TCP listener on the fixed device port (`StreamPort.tcp`). Decision 0006: by default it binds 127.0.0.1 only (what
+/// usbmux reaches) and does not advertise Bonjour; with Wi-Fi enabled (`setWifiEnabled`) it listens on all interfaces
+/// and advertises `StreamPort.bonjourType`. The plan comes from `ListenerPlan` (CaptureCore, unit tested).
 /// One client at a time: a new connection replaces the old one. Messages are frame-format v1 (length-prefixed).
-/// USB arrives through usbmux as a connection to the same port; Wi-Fi via Bonjour or the address in the app.
 /// All state lives on `queue`.
 final class StreamServer {
     enum ListenerState: String { case stopped, starting, listening, failed }
@@ -15,6 +16,9 @@ final class StreamServer {
     private var reader = MessageReader()
     private var sendQueue = SendQueue<[UInt8]>(maxPendingFrames: 1, maxInFlight: 2)
     private var restartWork: DispatchWorkItem?
+    private var linkSettings: LinkSettings
+    /// The spec the running listener was created with.
+    private var activeSpec: ListenerSpec?
 
     /// Incoming control message with its device receive time (`device-unix-ms`).
     var onControl: ((ControlMessage, Double) -> Void)?
@@ -32,8 +36,33 @@ final class StreamServer {
     var framesDropped: Int { sendQueue.framesDropped }
     var queueDepth: Int { sendQueue.depth + sendQueue.inFlight }
 
-    init(queue: DispatchQueue) {
+    /// Links the running listener can serve (`usb`, `wifi`); empty while not listening.
+    var activeLinks: [String] { listener == nil ? [] : (activeSpec?.links ?? []) }
+    var wifiEnabled: Bool { linkSettings.wifiEnabled }
+
+    init(queue: DispatchQueue, settings: LinkSettings) {
         self.queue = queue
+        self.linkSettings = settings
+    }
+
+    /// Apply the Wi-Fi switch: rebuild the listener when the plan changes. Turning Wi-Fi off also drops a Wi-Fi client
+    /// (a USB client survives the swap: accepted connections are independent of the listener).
+    func setWifiEnabled(_ enabled: Bool) {
+        guard enabled != linkSettings.wifiEnabled else { return }
+        linkSettings.wifiEnabled = enabled
+        guard listener != nil || listenerState == .starting else { return }
+        replaceListener()
+        if !enabled, link != "usb" { dropConnection() }
+    }
+
+    private func replaceListener() {
+        restartWork?.cancel()
+        restartWork = nil
+        listener?.cancel()
+        listener = nil
+        activeSpec = nil
+        listenerState = .stopped
+        startListening()
     }
 
     // MARK: listener
@@ -48,16 +77,26 @@ final class StreamServer {
         if let tcp = params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
             tcp.noDelay = true
         }
+        let spec = ListenerPlan.plan(for: linkSettings)
+        let port = NWEndpoint.Port(rawValue: StreamPort.tcp)!
         let l: NWListener
         do {
-            l = try NWListener(using: params, on: NWEndpoint.Port(rawValue: StreamPort.tcp)!)
+            switch spec.scope {
+            case .loopback:
+                // Bind 127.0.0.1 only: usbmux connections arrive on loopback; Wi-Fi / link-local cannot reach this.
+                params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
+                l = try NWListener(using: params)
+            case .allInterfaces:
+                l = try NWListener(using: params, on: port)
+            }
         } catch {
             listenerState = .failed
             listenerError = "\(error)"
             scheduleRestart()
             return
         }
-        l.service = NWListener.Service(type: StreamPort.bonjourType)
+        if spec.advertiseBonjour { l.service = NWListener.Service(type: StreamPort.bonjourType) }
+        activeSpec = spec
         l.stateUpdateHandler = { [weak self, weak l] state in
             guard let self, let l, self.listener === l else { return }
             switch state {
@@ -89,6 +128,7 @@ final class StreamServer {
         restartWork = nil
         listener?.cancel()
         listener = nil
+        activeSpec = nil
         listenerState = .stopped
         dropConnection()
     }
@@ -107,14 +147,14 @@ final class StreamServer {
         connection = c
         reader = MessageReader()
         peer = Self.describe(c.endpoint)
-        link = Self.isLoopback(c.endpoint) ? "usb" : "wifi"
+        link = LinkClassifier.kind(isLoopback: Self.isLoopback(c.endpoint), usesWifi: true)
         c.stateUpdateHandler = { [weak self, weak c] state in
             guard let self, let c, self.connection === c else { return }
             switch state {
             case .ready:
                 self.clientReady = true
                 if let path = c.currentPath, !Self.isLoopback(c.endpoint) {
-                    self.link = path.usesInterfaceType(.wifi) ? "wifi" : nil
+                    self.link = LinkClassifier.kind(isLoopback: false, usesWifi: path.usesInterfaceType(.wifi))
                 }
                 self.onConnectionChange?(true)
                 self.pump()

@@ -18,6 +18,7 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setPreview", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setWifiEnabled", returnType: CAPPluginReturnPromise),
     ]
 
     /// Native preview layer behind the web view (set by RcamBridgeViewController before registration).
@@ -26,7 +27,7 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
     /// Owns all capture + network state.
     private let queue = DispatchQueue(label: "dev.renderriff.capture.pipeline", qos: .userInitiated)
     private lazy var capture = CaptureSession(queue: queue)
-    private lazy var server = StreamServer(queue: queue)
+    private lazy var server = StreamServer(queue: queue, settings: LinkSettingsStore.load(UserDefaults.standard))
     private var controller = StreamController()
     private var statusTimer: DispatchSourceTimer?
     private var ticks = 0
@@ -161,7 +162,9 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
         if let v = server.link { p["link"] = v }
         if let v = capture.trackingReason { p["trackingReason"] = v }
         if let v = capture.lastError ?? server.listenerError { p["error"] = v }
-        if let v = wifiIPv4Address() { p["address"] = v }
+        p["wifiEnabled"] = server.wifiEnabled
+        p["listeners"] = server.activeLinks
+        if server.wifiEnabled, let v = wifiIPv4Address() { p["address"] = v }
         return p
     }
 
@@ -211,6 +214,21 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         preview.apply(next)
         queue.async {
+            self.emitStatus()
+            call.resolve(self.statusPayload)
+        }
+    }
+
+    /// `setWifiEnabled({enabled})`: persistent "Wi-Fi (insecure)" switch (decision 0006). Off (default) = loopback-only
+    /// listener, no Bonjour; on = all interfaces + Bonjour.
+    @objc func setWifiEnabled(_ call: CAPPluginCall) {
+        guard let enabled = call.getBool("enabled") else {
+            call.reject("enabled (boolean) is required")
+            return
+        }
+        queue.async {
+            LinkSettingsStore.save(LinkSettings(wifiEnabled: enabled), to: UserDefaults.standard)
+            self.server.setWifiEnabled(enabled)
             self.emitStatus()
             call.resolve(self.statusPayload)
         }

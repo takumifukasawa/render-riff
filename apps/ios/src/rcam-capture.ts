@@ -34,8 +34,12 @@ export interface CaptureStatus {
   peer?: string;
   /** usb (loopback via usbmux) | wifi, when detectable. */
   link?: 'usb' | 'wifi';
-  /** Wi-Fi IPv4 address of the phone (manual connect fallback). */
+  /** Wi-Fi IPv4 address of the phone (manual connect fallback); only present while Wi-Fi is enabled. */
   address?: string;
+  /** "Wi-Fi (insecure)" switch (decision 0006), persisted on the phone. Default false = USB only. */
+  wifiEnabled: boolean;
+  /** Links the running listener can serve: `usb` (loopback), plus `wifi` when enabled. Empty while not listening. */
+  listeners: ('usb' | 'wifi')[];
   /** Frames sent per second (encoded). */
   fps: number;
   /** ARKit frame rate. */
@@ -66,6 +70,8 @@ export interface RcamCapturePlugin {
   getStatus(): Promise<CaptureStatus>;
   /** Partial update; the native side clamps. Never carries pixels (the preview is rendered natively). */
   setPreview(options: PreviewOptions): Promise<CaptureStatus>;
+  /** Persistent Wi-Fi switch. On: all-interfaces listener + Bonjour; off: loopback-only (USB), no Bonjour. */
+  setWifiEnabled(options: { enabled: boolean }): Promise<CaptureStatus>;
   addListener(
     eventName: 'status',
     listener: (status: CaptureStatus) => void,
@@ -76,6 +82,8 @@ export const initialStatus: CaptureStatus = {
   capturing: false,
   connection: 'stopped',
   port: 47800,
+  wifiEnabled: false,
+  listeners: [],
   fps: 0,
   sourceFps: 0,
   targetFps: 30,

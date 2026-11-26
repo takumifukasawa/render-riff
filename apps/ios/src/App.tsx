@@ -13,6 +13,13 @@ function connectionText(s: CaptureStatus): string {
   return s.connection;
 }
 
+function listenText(s: CaptureStatus): string {
+  const links = s.listeners.length > 0 ? s.listeners.join(' + ') : 'none';
+  return s.wifiEnabled
+    ? `${links}: ${s.address ?? '(no Wi-Fi)'}:${s.port} + Bonjour`
+    : `${links} only (127.0.0.1:${s.port}, no Wi-Fi, no Bonjour)`;
+}
+
 export function App() {
   const [status, setStatus] = useState<CaptureStatus>(initialStatus);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +59,14 @@ export function App() {
       })
       .catch((e: unknown) => setError(String(e)));
 
+  const setWifi = (enabled: boolean) =>
+    RcamCapture.setWifiEnabled({ enabled })
+      .then((s) => {
+        setStatus(s);
+        setError(null);
+      })
+      .catch((e: unknown) => setError(String(e)));
+
   const pv = status.preview;
   const sliders: [string, string, number, number, number, 'near' | 'far' | 'maskAlpha', boolean][] =
     [
@@ -62,7 +77,7 @@ export function App() {
 
   const rows: [string, string, string][] = [
     ['Connection', 'connection', connectionText(status)],
-    ['Listening on', 'listen', `${status.address ?? '(no Wi-Fi)'}:${status.port}`],
+    ['Listening', 'listen', listenText(status)],
     ['FPS sent / ARKit', 'fps', `${status.fps.toFixed(1)} / ${status.sourceFps.toFixed(1)}`],
     ['Target', 'target', `${status.targetFps} fps, ${status.rgb}`],
     ['Frames sent', 'sent', String(status.framesSent)],
@@ -160,6 +175,35 @@ export function App() {
         )}
       </section>
 
+      <section
+        className={`${panel} flex flex-col gap-1 p-3 text-sm ${status.wifiEnabled ? 'border border-amber-400' : ''}`}
+        aria-label="link"
+      >
+        <label className="flex items-center gap-2">
+          <input
+            data-testid="wifi-switch"
+            type="checkbox"
+            role="switch"
+            checked={status.wifiEnabled}
+            onChange={(e) => void setWifi(e.target.checked)}
+          />
+          <span className="font-medium">Wi-Fi (insecure)</span>
+        </label>
+        <p className="text-xs text-neutral-300">
+          Default is USB only. Wi-Fi has no authentication or encryption: anyone on the same network
+          can view the camera and depth stream or take over the connection. Use it only on a trusted
+          network.
+        </p>
+        {status.wifiEnabled && (
+          <p
+            data-testid="wifi-warning"
+            className="rounded bg-amber-500 px-2 py-1 text-xs font-semibold text-black"
+          >
+            WI-FI IS ON (INSECURE): listening on the network and advertising over Bonjour
+          </p>
+        )}
+      </section>
+
       <dl className={`${panel} grid grid-cols-2 gap-2 p-3 text-sm`} aria-label="status">
         {rows.map(([label, id, value]) => (
           <div key={id} className="contents">
@@ -171,8 +215,8 @@ export function App() {
         ))}
       </dl>
       <p className="rounded bg-neutral-900/60 p-1 text-xs text-neutral-300">
-        The Mac connects to this phone (USB or Wi-Fi, Bonjour _renderriff._tcp) and can start/stop
-        capture remotely.
+        The Mac connects to this phone over USB (default) or, when enabled above, Wi-Fi, and can
+        start/stop capture remotely.
       </p>
       {(error ?? status.error) && <p className="text-sm text-red-400">{error ?? status.error}</p>}
     </main>
