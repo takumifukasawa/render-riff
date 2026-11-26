@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import { freeCameraKey, isEditableTarget, isStage3Toggle, isViewSwitch } from './input';
+
+const k = (
+  key: string,
+  o: Partial<{ meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }> = {},
+) => ({
+  key,
+  metaKey: o.meta ?? false,
+  ctrlKey: o.ctrl ?? false,
+  shiftKey: o.shift ?? false,
+  altKey: o.alt ?? false,
+});
+
+describe('stage-3 shortcuts', () => {
+  it('Cmd/Ctrl+Shift+3 toggles the view', () => {
+    expect(isStage3Toggle(k('3', { meta: true, shift: true }))).toBe(true);
+    expect(isStage3Toggle(k('#', { ctrl: true, shift: true }))).toBe(true);
+    expect(isStage3Toggle(k('3', { meta: true }))).toBe(false);
+  });
+
+  it('V switches only outside text fields; Cmd/Ctrl+Shift+V always', () => {
+    expect(isViewSwitch(k('v'), false)).toBe(true);
+    expect(isViewSwitch(k('V'), false)).toBe(true);
+    expect(isViewSwitch(k('v'), true)).toBe(false);
+    expect(isViewSwitch(k('v', { meta: true }), false)).toBe(false); // Cmd+V = paste
+    expect(isViewSwitch(k('v', { meta: true, shift: true }), true)).toBe(true);
+    expect(isViewSwitch(k('v', { alt: true }), false)).toBe(false);
+  });
+
+  it('recognises editable targets', () => {
+    expect(isEditableTarget(null)).toBe(false);
+    expect(isEditableTarget({ tagName: 'TEXTAREA' } as unknown as EventTarget)).toBe(true);
+    expect(
+      isEditableTarget({ tagName: 'DIV', isContentEditable: true } as unknown as EventTarget),
+    ).toBe(true);
+    expect(isEditableTarget({ tagName: 'CANVAS' } as unknown as EventTarget)).toBe(false);
+  });
+
+  it('maps free-camera keys', () => {
+    expect(freeCameraKey('W')).toEqual({ dolly: 0.15 });
+    expect(freeCameraKey('f')).toEqual({ reframe: true });
+    expect(freeCameraKey('x')).toBeNull();
+  });
+});
