@@ -20,8 +20,11 @@ import { installVfxDevHook, VFX_FREE_ON, VFX_INITIAL_THROTTLE } from './vfx/dev'
 import { VfxHud } from './vfx/VfxHud';
 import { createAppVfxLayer, type AppVfxLayer } from './vfx/vfx-layer';
 import { setActiveVfxLayer } from './vfx/active-layer';
+import { setActiveFieldPass } from './field/active-field';
 import {
+  FIELD_FUNCTION_ID,
   laneFunctionId,
+  loadFieldSource,
   loadLaneSources,
   getFunctionSessions,
 } from '../editor/functions/app-functions';
@@ -106,8 +109,11 @@ function Stage3Canvas() {
       compile: compile ? (req) => compile.compile(req) : null,
       pose: () => c.rig.capturePose(),
       midiSlots: () => getMidi().slots,
+      onDiagnostics: (list) => getFunctionSessions().setDiagnostics(FIELD_FUNCTION_ID, list),
     });
     setField(fieldCtl);
+    setActiveFieldPass(fieldCtl.pass);
+    void loadFieldSource(window.api?.sketch);
     c.passes.add(fieldCtl.pass);
     c.passes.add(fieldCtl.debug);
     // VFX lanes: transparent slot, after the cube (opaque) and background filled the depth.
@@ -144,6 +150,7 @@ function Stage3Canvas() {
       window.removeEventListener('keydown', onFieldKey);
       fieldCtl.dispose();
       setActiveVfxLayer(null);
+      setActiveFieldPass(null);
       unMidi();
       unHook();
       ctl.current = null;

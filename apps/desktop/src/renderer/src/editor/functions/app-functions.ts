@@ -9,19 +9,26 @@
  *   file `sketches/vfx-<lane>/update.glsl`; applied through the stage-3 layer
  *   (`stage3/vfx/active-layer.ts`), queued while the stage-3 view is closed.
  *
- * Adding a function (e.g. the 3D grid's `fieldUpdate`, T308): build an `EditableFunction` and
+ * - `field.fieldUpdate`: the 3D grid field's cell update (`sketches/field/fieldUpdate.glsl`),
+ *   applied through the stage-3 field pass (T309i).
+ *
+ * Adding a function: build an `EditableFunction` and
  * `getFunctionRegistry().register(...)`; the switcher, shortcut, per-function files, unsaved-edit
  * keeping and diagnostics need nothing else.
  */
+import { DEFAULT_FIELD_UPDATE } from '@render-riff/field';
 import { effectForLane } from '@render-riff/vfx';
 import type { ApplyOutcome } from '../../live/apply-controller';
 import type { SketchApi } from '../../../../shared/preload-api';
 import { applyLaneUpdate, seedLaneSource } from '../../stage3/vfx/active-layer';
+import { applyFieldUpdate, seedFieldSource } from '../../stage3/field/active-field';
 import { appLaneConfig } from '../../stage3/vfx/vfx-layer';
 import { FunctionRegistry, type EditableFunction, type FunctionApplyResult } from './registry';
 import { FunctionSessions } from './sessions';
 
 export const FREE_PARTICLES_FUNCTION_ID = 'free-particles.acceleration';
+
+export const FIELD_FUNCTION_ID = 'field.fieldUpdate';
 
 export const laneFunctionId = (laneId: string): string => `vfx.${laneId}.update`;
 /** Sketch directory of a lane's `update` file. */
@@ -58,6 +65,34 @@ export function laneFunction(laneId: string, name: string, defaultText: string):
     defaultText: () => defaultText,
     apply: async (text) => toResult(await applyLaneUpdate(laneId, text)),
   };
+}
+
+/**
+ * The 3D grid field's `fieldUpdate` (T308): `sketches/field/fieldUpdate.glsl`, compile kind
+ * `fieldUpdate` (fragment id `fieldUpdate`), applied through the stage-3 field pass
+ * (`stage3/field/active-field.ts`, queued while the view is closed).
+ */
+export function fieldFunction(defaultText: string = DEFAULT_FIELD_UPDATE): EditableFunction {
+  return {
+    id: FIELD_FUNCTION_ID,
+    label: 'Field · fieldUpdate',
+    group: 'Field',
+    sketch: 'field',
+    file: 'fieldUpdate.glsl',
+    defaultText: () => defaultText,
+    apply: async (text) => toResult(await applyFieldUpdate(text)),
+  };
+}
+
+/** Read the saved `fieldUpdate.glsl` (created from the default when missing) for the open view. */
+export async function loadFieldSource(api: SketchApi | undefined) {
+  if (!api) return;
+  const fn = fieldFunction();
+  try {
+    seedFieldSource(await api.load(fn.sketch, fn.file, fn.defaultText()));
+  } catch (e) {
+    console.warn(`[functions] cannot load ${fn.sketch}/${fn.file}:`, e);
+  }
 }
 
 /** One function per configured lane. */
@@ -102,6 +137,7 @@ export function getFunctionRegistry(free?: {
     registry = new FunctionRegistry();
     registry.register(freeParticlesFunction(free.apply, free.defaultText));
     for (const fn of laneFunctions()) registry.register(fn);
+    registry.register(fieldFunction());
   }
   return registry;
 }

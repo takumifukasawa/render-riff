@@ -9,9 +9,11 @@ import { BASE_GLSL, FAST_GLSL, expect, test } from './fixtures';
 
 const FREE = 'free-particles.acceleration';
 const LANE = 'vfx.pointcloud.update';
+const FIELD = 'field.fieldUpdate';
 const sketches = resolve(dirname(fileURLToPath(import.meta.url)), '../../../sketches');
 const freeFile = resolve(sketches, 'default/acceleration.glsl');
 const laneFile = resolve(sketches, 'vfx-pointcloud/update.glsl');
+const fieldFile = resolve(sketches, 'field/fieldUpdate.glsl');
 
 const LANE_EDIT = `// e2e lane edit
 vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {
@@ -24,9 +26,11 @@ test.describe.configure({ mode: 'serial' });
 
 let freeOriginal = '';
 let laneOriginal: string | null = null;
+let fieldOriginal: string | null = null;
 test.beforeEach(async ({ hook }) => {
   freeOriginal = await readFile(freeFile, 'utf8');
   laneOriginal = await readFile(laneFile, 'utf8').catch(() => null);
+  fieldOriginal = await readFile(fieldFile, 'utf8').catch(() => null);
   expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
   await hook.waitFrames(5);
 });
@@ -39,6 +43,8 @@ test.afterEach(async ({ hook }) => {
   await writeFile(freeFile, freeOriginal);
   if (laneOriginal === null) await rm(laneFile, { force: true });
   else await writeFile(laneFile, laneOriginal);
+  if (fieldOriginal === null) await rm(fieldFile, { force: true });
+  else await writeFile(fieldFile, fieldOriginal);
 });
 
 test('the switcher lists the stage-1 function and every lane update', async ({ hook }) => {
@@ -135,4 +141,66 @@ test('switch between the free-particles acceleration and a lane update; both app
   await expect.poll(f.active).toBe(order[(order.indexOf(LANE) + 1) % order.length]);
 
   await page.keyboard.press('Control+Shift+3'); // close the stage-3 view again
+});
+
+// Every registered function lists in the switcher and applies by itself (log evidence: one line per
+// function with its status), the stage-1 acceleration, each lane's update and the field's update.
+test('every editable function applies: free-particles, each lane update, field fieldUpdate', async ({
+  hook,
+}) => {
+  const { page } = hook;
+  await page.keyboard.press('Control+Shift+3');
+  const hasField = () =>
+    page.evaluate(() =>
+      Boolean((window as unknown as { __renderRiffField?: unknown }).__renderRiffField),
+    );
+  await expect.poll(hasField, { timeout: 30_000 }).toBe(true);
+  const list = await page.evaluate(() => window.__renderRiffTest!.functions!.list());
+  const ids = list.map((f) => f.id);
+  expect(ids).toEqual(expect.arrayContaining([FREE, FIELD]));
+  expect(ids.filter((i) => i.startsWith('vfx.') && i.endsWith('.update')).length).toBeGreaterThan(
+    0,
+  );
+  const options = await hook.page
+    .getByLabel('Editable function')
+    .locator('option')
+    .allTextContents();
+  expect(options.join('|')).toContain('fieldUpdate');
+
+  const fieldRev = () =>
+    page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __renderRiffField: { stats(): { updateRevision: number | null } };
+          }
+        ).__renderRiffField.stats().updateRevision,
+    );
+  await expect.poll(fieldRev, { timeout: 30_000 }).not.toBeNull();
+  const fieldBefore = await fieldRev();
+
+  // A known-valid text per function kind (the sessions of earlier tests may hold broken drafts).
+  const fieldText = await readFile(fieldFile, 'utf8');
+  const textFor = (id: string) => (id === FREE ? BASE_GLSL : id === FIELD ? fieldText : LANE_EDIT);
+  for (const id of ids) {
+    // Lanes / field attach their GPU asynchronously: `queued` = not running yet, retry.
+    let r = { status: '', diagnostics: null as number | null };
+    await expect
+      .poll(
+        async () => {
+          r = await page.evaluate(
+            async ([i, t]) => window.__renderRiffTest!.functions!.apply(i!, t!),
+            [id, textFor(id)] as const,
+          );
+          return r.status === 'queued' ? 'queued' : 'done';
+        },
+        { timeout: 30_000, intervals: [500] },
+      )
+      .toBe('done');
+    console.info(`[e2e-functions] ${id}: ${r.status} diagnostics=${r.diagnostics}`);
+    expect(r.status).toBe('applied');
+  }
+  expect(await fieldRev()).not.toBe(fieldBefore);
+
+  await page.keyboard.press('Control+Shift+3');
 });

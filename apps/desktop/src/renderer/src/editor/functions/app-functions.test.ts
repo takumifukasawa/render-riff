@@ -5,9 +5,14 @@ import {
   seedLaneSource,
   setActiveVfxLayer,
 } from '../../stage3/vfx/active-layer';
+import { resetActiveField, setActiveFieldPass } from '../../stage3/field/active-field';
+import type { AppFieldPass } from '../../stage3/field/field';
 import type { AppVfxLayer } from '../../stage3/vfx/vfx-layer';
 import {
+  FIELD_FUNCTION_ID,
   FREE_PARTICLES_FUNCTION_ID,
+  fieldFunction,
+  loadFieldSource,
   freeParticlesFunction,
   getFunctionRegistry,
   laneFunction,
@@ -16,7 +21,10 @@ import {
 } from './app-functions';
 import { functionPath } from './registry';
 
-afterEach(() => resetActiveVfxLayer());
+afterEach(() => {
+  resetActiveVfxLayer();
+  resetActiveField();
+});
 
 const outcome = (status: string, n = 0): ApplyOutcome =>
   ({
@@ -98,5 +106,33 @@ describe('app editable functions', () => {
     expect(load.mock.calls[0]![1]).toBe('update.glsl');
     expect(f.applyUpdate).toHaveBeenCalledTimes(1);
     expect(f.sources['pointcloud']).toContain('// mine');
+  });
+
+  it('registers the field fieldUpdate after the lanes, on its own file', () => {
+    const reg = getFunctionRegistry({ apply: vi.fn(), defaultText: () => '' });
+    const ids = reg.list().map((f) => f.id);
+    expect(ids[ids.length - 1]).toBe(FIELD_FUNCTION_ID);
+    const fn = reg.get(FIELD_FUNCTION_ID)!;
+    expect(functionPath(fn)).toBe('sketches/field/fieldUpdate.glsl');
+    expect(fn.defaultText()).toContain('float fieldUpdate(float density');
+  });
+
+  it('the field function is queued without a pass and applies through the running pass', async () => {
+    const fn = fieldFunction('// d');
+    expect(await fn.apply('// v1')).toEqual({ status: 'queued', diagnostics: null });
+    let src = '';
+    const applyUpdate = vi.fn(async (g: string) => {
+      src = g;
+      return outcome('compile-failed', 1);
+    });
+    setActiveFieldPass({ source: () => src, applyUpdate } as unknown as AppFieldPass);
+    expect(applyUpdate).toHaveBeenCalledWith('// v1');
+    expect(await fn.apply('// v2')).toEqual({ status: 'compile-failed', diagnostics: [{}] });
+  });
+
+  it('loadFieldSource reads the file with the built-in as fallback', async () => {
+    const load = vi.fn(async (_n: string, _f?: string, fb?: string) => `${fb ?? ''}\n// mine`);
+    await loadFieldSource({ load } as never);
+    expect(load.mock.calls[0]!.slice(0, 2)).toEqual(['field', 'fieldUpdate.glsl']);
   });
 });
