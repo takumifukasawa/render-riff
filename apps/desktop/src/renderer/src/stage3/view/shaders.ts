@@ -1,30 +1,6 @@
-// WGSL for the stage-3 camera check passes. All read the shared Camera block (camera/uniforms.ts).
+// WGSL for the stage-3 overlay passes (lines, depth test pattern). All read the shared Camera block
+// (camera/uniforms.ts). The background pass and the M2 cube live in background/shaders.ts.
 import { CAMERA_WGSL } from '../camera/uniforms';
-
-/** Capture RGB behind everything, fitted to the output; faded by firstPersonWeight. */
-export const BACKGROUND_WGSL = /* wgsl */ `
-${CAMERA_WGSL}
-@group(0) @binding(0) var<uniform> cam: Camera;
-@group(0) @binding(1) var rgbTex: texture_2d<f32>;
-@group(0) @binding(2) var rgbSampler: sampler;
-
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-  var p = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
-  return vec4f(p[i], 0.0, 1.0);
-}
-
-@fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let size = cam.nearFarSize.zw;
-  let ndc = vec2f(pos.x / size.x * 2.0 - 1.0, 1.0 - pos.y / size.y * 2.0);
-  let d = (ndc - cam.fit.zw) / cam.fit.xy;
-  let inside = all(abs(d) <= vec2f(1.0));
-  let uv = vec2f(d.x * 0.5 + 0.5, 0.5 - d.y * 0.5);
-  let s = vec2f(dot(cam.uvRow0.xyz, vec3f(uv, 1.0)), dot(cam.uvRow1.xyz, vec3f(uv, 1.0)));
-  let c = textureSampleLevel(rgbTex, rgbSampler, s, 0.0).rgb;
-  let w = cam.misc.x * cam.misc.z;
-  return vec4f(select(vec3f(0.0), c * w, inside), 1.0);
-}
-`;
 
 /** World-space line list: pos.xyz + rgba per vertex. */
 export const LINES_WGSL = /* wgsl */ `

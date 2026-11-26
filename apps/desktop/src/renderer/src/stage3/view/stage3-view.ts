@@ -1,29 +1,48 @@
 /**
- * Stage-3 camera check view (imperative, outside React): its own canvas on the Engine's GPU device,
- * driven by a CameraRig. Passes: capture RGB background (faded by firstPersonWeight), world grid +
- * axes + capture frustum (lines), depth test-pattern points. Later stage-3 passes (particles, grid)
- * replace the test pattern and reuse the Camera uniform block.
+ * Stage-3 check view (imperative, outside React): the current HOST of the stage-3 passes. It owns
+ * the canvas on the Engine's GPU device, the frame loop, the CameraRig + Camera uniform buffer,
+ * the capture textures and the colour + depth32float targets, and runs the `PassRegistry`
+ * (pipeline/pass.ts) every frame: clear -> prepare all -> encode all in slot order
+ * (opaque -> background -> transparent -> overlay). Passes see only FrameContext / FrameTargets,
+ * so the stage-4 render graph can host them unchanged.
  *
- * Capture frames: latest-only (LatestScheduler). After the RGB is decoded, depth/mask are uploaded
- * and the pose is pushed to the rig, so pose, RGB and depth of one frame id go live together.
- * `stop()` releases every GPU resource and the subscription.
+ * Registered here: `m2-cube` (opaque), `background` (background), `check-overlays` (overlay).
+ * T304 particles register into the `transparent` slot via `view.passes.add(...)`.
+ *
+ * Capture frames: latest-only (LatestScheduler). After the RGB is decoded, depth / mask /
+ * confidence are uploaded and the pose is pushed to the rig, so pose, RGB and depth of one frame
+ * id go live together. `stop()` releases every GPU resource and the subscription.
  */
 import { sectionAsFloat32, type DecodedSection, type FrameMeta } from '@render-riff/frame-format';
 import type { CapturedFrame, CaptureSource } from '../../capture/capture-source';
 import { decodeJpeg, DEFAULT_DECODER } from '../../capture/view/jpeg';
 import { LatestScheduler } from '../../capture/view/latest-scheduler';
 import { isSaneSection, isSaneSize } from '../../capture/view/limits';
+import { BackgroundPass } from '../background/background-pass';
+import { DEFAULT_CUBE_DISTANCE, DEFAULT_CUBE_SIZE, placeCubeInFront } from '../background/cube';
+import { CubePass } from '../background/cube-pass';
+import {
+  defaultBackgroundParams,
+  nextDebugMode,
+  type BackgroundDebug,
+  type BackgroundParams,
+} from '../background/params';
 import { CameraRig, type CameraMode } from '../camera/camera-rig';
 import { assertArkitConventions } from '../camera/conventions';
 import type { UvAffine } from '../camera/projection';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
-import { addAxes, addFrustum, addGrid, LineBuilder, LINE_VERTEX_FLOATS } from './geometry';
+import {
+  clearTargets,
+  PassRegistry,
+  type CaptureTextures,
+  type FrameContext,
+  type FrameTargets,
+} from '../pipeline/pass';
 import { attachInput } from './input';
-import { BACKGROUND_WGSL, LINES_WGSL, POINTS_WGSL } from './shaders';
+import { OverlayPass } from './overlay-pass';
 
-const GRID_COLS = 128;
-const GRID_ROWS = 96;
-const MAX_LINE_VERTICES = 2048;
+/** Depth target of the stage-3 view (the background writes frag_depth at full precision). */
+export const DEPTH_FORMAT: GPUTextureFormat = 'depth32float';
 
 export interface Stage3ViewState {
   mode: CameraMode;
@@ -31,6 +50,8 @@ export interface Stage3ViewState {
   framesShown: number;
   lastFrameId: number | null;
   error: string | null;
+  cubePlaced: boolean;
+  debug: BackgroundDebug;
 }
 
 export interface Stage3ViewOptions {
@@ -43,70 +64,115 @@ export interface Stage3ViewOptions {
    * T301's `orientationUvTransform(meta)` (apps/desktop/src/shared/orientation.ts); default identity.
    */
   uvTransformFor?: (meta: FrameMeta) => UvAffine;
+  /** M2 cube placement: metres in front of the phone, edge length (defaults 1 m, 0.3 m). */
+  cube?: { distance?: number; size?: number; autoPlace?: boolean };
+  /** Initial background params (lanes + debug view). */
+  background?: Partial<BackgroundParams>;
 }
+
+type CaptureKey = 'rgb' | 'depth' | 'mask' | 'confidence';
 
 interface Gpu {
   device: GPUDevice;
   context: GPUCanvasContext;
   format: GPUTextureFormat;
   camBuf: GPUBuffer;
-  gridBuf: GPUBuffer;
-  lineBuf: GPUBuffer;
-  sampler: GPUSampler;
-  bg: GPURenderPipeline;
-  lines: GPURenderPipeline;
-  points: GPURenderPipeline;
-  linesBind: GPUBindGroup;
-  rgb: GPUTexture;
-  depth: GPUTexture;
-  mask: GPUTexture;
-  depthBuffer: GPUTexture | null;
-  bgBind: GPUBindGroup | null;
-  pointsBind: GPUBindGroup | null;
+  tex: Record<CaptureKey, GPUTexture>;
+  depthTarget: GPUTexture | null;
 }
 
 function section(f: CapturedFrame, name: string): DecodedSection | undefined {
   return f.sections.find((s) => s.name === name);
 }
 
-const BLEND: GPUBlendState = {
-  color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
-  alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+const TEX_FORMAT: Record<CaptureKey, GPUTextureFormat> = {
+  rgb: 'rgba8unorm',
+  depth: 'r32float',
+  mask: 'r8unorm',
+  confidence: 'r8unorm',
 };
 
 export class Stage3View {
   readonly rig: CameraRig;
+  /** Ordered pass list (slots: opaque, background, transparent, overlay). */
+  readonly passes = new PassRegistry();
+  /** Background lanes (frontFill / backFill / minConfidence / depthMinWeight) + debug view. */
+  readonly background: BackgroundParams;
+  private readonly cubePass = new CubePass();
   private gpu: Gpu | null = null;
   private raf: number | null = null;
   private lastT: number | null = null;
+  private frameIndex = 0;
   private detachInput: (() => void) | null = null;
   private unsub: (() => void) | null = null;
   private readonly scheduler: LatestScheduler<CapturedFrame>;
   private readonly camData = new Float32Array(CAMERA_UNIFORM_BYTES / 4);
   private hasRgb = false;
   private hasDepth = false;
+  private captureVersion = 0;
   private state: Stage3ViewState = {
     mode: 'phone',
     firstPersonWeight: 0,
     framesShown: 0,
     lastFrameId: null,
     error: null,
+    cubePlaced: false,
+    debug: 'off',
   };
 
   constructor(private readonly o: Stage3ViewOptions) {
     this.rig = o.rig ?? new CameraRig();
+    this.background = { ...defaultBackgroundParams(), ...o.background };
     this.scheduler = new LatestScheduler<CapturedFrame>({ process: (f) => this.ingest(f) });
+    this.passes.add(this.cubePass);
+    this.passes.add(new BackgroundPass(this.background));
+    this.passes.add(
+      new OverlayPass({
+        captureIntrinsics: () => this.rig.captureIntrinsics(),
+        forcePoints: () => this.background.debug === 'points',
+      }),
+    );
   }
 
   getState(): Stage3ViewState {
-    return { ...this.state, mode: this.rig.mode };
+    return {
+      ...this.state,
+      mode: this.rig.mode,
+      cubePlaced: this.cubePass.model !== null,
+      debug: this.background.debug,
+    };
+  }
+
+  /** Places (or re-places) the M2 cube in front of the latest phone pose; false without a capture. */
+  placeCube(): boolean {
+    const pose = this.rig.capturePose();
+    if (!pose) return false;
+    this.cubePass.model = placeCubeInFront(
+      pose,
+      this.o.cube?.distance ?? DEFAULT_CUBE_DISTANCE,
+      this.o.cube?.size ?? DEFAULT_CUBE_SIZE,
+    );
+    return true;
+  }
+
+  cycleDebug(): BackgroundDebug {
+    this.background.debug = nextDebugMode(this.background.debug);
+    return this.background.debug;
   }
 
   start(): void {
     if (this.raf !== null) return;
     this.scheduler.start();
     this.unsub = this.o.source?.onFrame((f) => this.scheduler.push(f)) ?? null;
-    this.detachInput = attachInput(this.o.canvas, this.rig, () => {});
+    this.detachInput = attachInput(
+      this.o.canvas,
+      this.rig,
+      () => {},
+      (a) => {
+        if (a === 'placeCube') this.placeCube();
+        else this.cycleDebug();
+      },
+    );
     const loop = (t: number) => {
       this.raf = requestAnimationFrame(loop);
       this.tick(t);
@@ -127,10 +193,12 @@ export class Stage3View {
   }
 
   private destroyGpu(): void {
+    this.passes.destroy();
     const g = this.gpu;
     if (!g) return;
-    for (const b of [g.camBuf, g.gridBuf, g.lineBuf]) b.destroy();
-    for (const t of [g.rgb, g.depth, g.mask, g.depthBuffer]) t?.destroy();
+    g.camBuf.destroy();
+    for (const t of Object.values(g.tex)) t.destroy();
+    g.depthTarget?.destroy();
     g.context.unconfigure();
     this.gpu = null;
     this.hasRgb = false;
@@ -148,129 +216,52 @@ export class Stage3View {
     }
     const format = navigator.gpu.getPreferredCanvasFormat();
     context.configure({ device, format, alphaMode: 'opaque' });
-    const ub = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
-    const camBuf = device.createBuffer({ size: CAMERA_UNIFORM_BYTES, usage: ub });
-    const gridBuf = device.createBuffer({ size: 16, usage: ub });
-    const lineBuf = device.createBuffer({
-      size: MAX_LINE_VERTICES * LINE_VERTEX_FLOATS * 4,
-      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+    const camBuf = device.createBuffer({
+      size: CAMERA_UNIFORM_BYTES,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
-    const depthStencil = (write: boolean): GPUDepthStencilState => ({
-      format: 'depth24plus',
-      depthWriteEnabled: write,
-      depthCompare: 'less',
-    });
-    const mod = (code: string) => device.createShaderModule({ code });
-    const bgMod = mod(BACKGROUND_WGSL);
-    const bg = device.createRenderPipeline({
-      layout: 'auto',
-      vertex: { module: bgMod, entryPoint: 'vs' },
-      fragment: { module: bgMod, entryPoint: 'fs', targets: [{ format }] },
-      depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' },
-    });
-    const lnMod = mod(LINES_WGSL);
-    const lines = device.createRenderPipeline({
-      layout: 'auto',
-      vertex: {
-        module: lnMod,
-        entryPoint: 'vs',
-        buffers: [
-          {
-            arrayStride: LINE_VERTEX_FLOATS * 4,
-            attributes: [
-              { shaderLocation: 0, offset: 0, format: 'float32x3' },
-              { shaderLocation: 1, offset: 12, format: 'float32x4' },
-            ],
-          },
-        ],
-      },
-      fragment: { module: lnMod, entryPoint: 'fs', targets: [{ format, blend: BLEND }] },
-      primitive: { topology: 'line-list' },
-      depthStencil: depthStencil(false),
-    });
-    const ptMod = mod(POINTS_WGSL);
-    const points = device.createRenderPipeline({
-      layout: 'auto',
-      vertex: { module: ptMod, entryPoint: 'vs' },
-      fragment: { module: ptMod, entryPoint: 'fs', targets: [{ format, blend: BLEND }] },
-      depthStencil: depthStencil(true),
-    });
-    const tex = (w: number, h: number, f: GPUTextureFormat, extra = 0) =>
-      device.createTexture({
-        size: [w, h],
-        format: f,
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | extra,
-      });
+    const tex = (k: CaptureKey) => createCaptureTexture(device, k, 1, 1);
+    // 1x1 zero depth = missing everywhere (FAR) until the first depth section
     this.gpu = {
       device,
       context,
       format,
       camBuf,
-      gridBuf,
-      lineBuf,
-      sampler,
-      bg,
-      lines,
-      points,
-      linesBind: device.createBindGroup({
-        layout: lines.getBindGroupLayout(0),
-        entries: [{ binding: 0, resource: { buffer: camBuf } }],
-      }),
-      rgb: tex(1, 1, 'rgba8unorm', GPUTextureUsage.RENDER_ATTACHMENT),
-      depth: tex(1, 1, 'r32float'),
-      mask: tex(1, 1, 'r8unorm'),
-      depthBuffer: null,
-      bgBind: null,
-      pointsBind: null,
+      tex: {
+        rgb: tex('rgb'),
+        depth: tex('depth'),
+        mask: tex('mask'),
+        confidence: tex('confidence'),
+      },
+      depthTarget: null,
     };
-    this.rebind();
+    this.captureVersion++;
+    this.resetConfidence();
     return this.gpu;
   }
 
-  private rebind(): void {
-    const g = this.gpu;
-    if (!g) return;
-    g.bgBind = g.device.createBindGroup({
-      layout: g.bg.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: g.camBuf } },
-        { binding: 1, resource: g.rgb.createView() },
-        { binding: 2, resource: g.sampler },
-      ],
-    });
-    g.pointsBind = g.device.createBindGroup({
-      layout: g.points.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: g.camBuf } },
-        { binding: 1, resource: g.depth.createView() },
-        { binding: 2, resource: g.mask.createView() },
-        { binding: 3, resource: { buffer: g.gridBuf } },
-      ],
-    });
+  /** Frames without a confidence section: every sample counts as high confidence (2). */
+  private resetConfidence(): void {
+    const t = this.replaceTexture('confidence', 1, 1);
+    this.gpu!.device.queue.writeTexture(
+      { texture: t },
+      new Uint8Array([2]),
+      { bytesPerRow: 1 },
+      [1, 1],
+    );
   }
 
-  private replaceTexture(
-    key: 'rgb' | 'depth' | 'mask',
-    w: number,
-    h: number,
-    format: GPUTextureFormat,
-    extra = 0,
-  ): GPUTexture {
+  private replaceTexture(key: CaptureKey, w: number, h: number): GPUTexture {
     const g = this.gpu!;
-    const cur = g[key];
+    const cur = g.tex[key];
     if (cur.width === w && cur.height === h) return cur;
     cur.destroy();
-    g[key] = g.device.createTexture({
-      size: [w, h],
-      format,
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | extra,
-    });
-    this.rebind();
-    return g[key];
+    g.tex[key] = createCaptureTexture(g.device, key, w, h);
+    this.captureVersion++;
+    return g.tex[key];
   }
 
-  /** One capture frame: decode RGB, upload depth / mask, then publish the pose. */
+  /** One capture frame: decode RGB, upload depth / mask / confidence, then publish the pose. */
   private async ingest(f: CapturedFrame): Promise<void> {
     if (!this.ensureGpu()) return;
     try {
@@ -294,13 +285,7 @@ export class Stage3View {
       return;
     }
     if (img && isSaneSize(img.width, img.height)) {
-      const t = this.replaceTexture(
-        'rgb',
-        img.width,
-        img.height,
-        'rgba8unorm',
-        GPUTextureUsage.RENDER_ATTACHMENT,
-      );
+      const t = this.replaceTexture('rgb', img.width, img.height);
       g.device.queue.copyExternalImageToTexture(
         { source: img.source as GPUCopyExternalImageSource },
         { texture: t },
@@ -314,31 +299,36 @@ export class Stage3View {
       depth?.format === 'f32' &&
       isSaneSection(depth.width, depth.height, depth.data.byteLength, 4)
     ) {
-      const t = this.replaceTexture('depth', depth.width, depth.height, 'r32float');
-      const data = sectionAsFloat32(depth);
+      const t = this.replaceTexture('depth', depth.width, depth.height);
       g.device.queue.writeTexture(
         { texture: t },
-        data as Float32Array<ArrayBuffer>,
+        sectionAsFloat32(depth) as Float32Array<ArrayBuffer>,
         { bytesPerRow: depth.width * 4 },
         [depth.width, depth.height],
       );
       this.hasDepth = true;
     }
-    const mask = section(f, 'personMask');
-    if (mask?.format === 'u8' && isSaneSection(mask.width, mask.height, mask.data.length, 1)) {
-      const t = this.replaceTexture('mask', mask.width, mask.height, 'r8unorm');
-      g.device.queue.writeTexture(
-        { texture: t },
-        mask.data as Uint8Array<ArrayBuffer>,
-        { bytesPerRow: mask.width },
-        [mask.width, mask.height],
-      );
+    for (const [name, key] of [
+      ['personMask', 'mask'],
+      ['confidence', 'confidence'],
+    ] as const) {
+      const s = section(f, name);
+      if (s?.format === 'u8' && isSaneSection(s.width, s.height, s.data.length, 1)) {
+        const t = this.replaceTexture(key, s.width, s.height);
+        g.device.queue.writeTexture(
+          { texture: t },
+          s.data as Uint8Array<ArrayBuffer>,
+          { bytesPerRow: s.width },
+          [s.width, s.height],
+        );
+      } else if (key === 'confidence' && g.tex.confidence.width !== 1) {
+        this.resetConfidence();
+      }
     }
     if (this.o.uvTransformFor) this.rig.uvTransform = this.o.uvTransformFor(f.meta);
-    const now = performance.now();
     this.rig.pushCapture({
       time: f.meta.timestamps.arkit,
-      localMs: now,
+      localMs: performance.now(),
       cameraToWorld: f.meta.cameraToWorld,
       intrinsics: f.meta.intrinsics,
     });
@@ -351,13 +341,13 @@ export class Stage3View {
     const dpr = globalThis.devicePixelRatio || 1;
     const w = Math.max(1, Math.round(c.clientWidth * dpr));
     const h = Math.max(1, Math.round(c.clientHeight * dpr));
-    if (c.width !== w || c.height !== h || !g.depthBuffer) {
+    if (c.width !== w || c.height !== h || !g.depthTarget) {
       c.width = w;
       c.height = h;
-      g.depthBuffer?.destroy();
-      g.depthBuffer = g.device.createTexture({
+      g.depthTarget?.destroy();
+      g.depthTarget = g.device.createTexture({
         size: [w, h],
-        format: 'depth24plus',
+        format: DEPTH_FORMAT,
         usage: GPUTextureUsage.RENDER_ATTACHMENT,
       });
     }
@@ -375,53 +365,49 @@ export class Stage3View {
     this.state.firstPersonWeight = cam.firstPersonWeight;
     packCamera(cam, this.camData);
     g.device.queue.writeBuffer(g.camBuf, 0, this.camData);
+    if (this.o.cube?.autoPlace && !this.cubePass.model && cam.hasCapture) this.placeCube();
 
-    const lb = new LineBuilder();
-    addGrid(lb);
-    addAxes(lb);
-    const cap = this.rig.captureIntrinsics();
-    if (cam.hasCapture && cap)
-      addFrustum(lb, cam.captureCameraToWorld, cap, 1 - cam.firstPersonWeight);
-    const lineData = lb.toFloat32();
-    const lineCount = Math.min(MAX_LINE_VERTICES, lb.vertexCount);
-    g.device.queue.writeBuffer(g.lineBuf, 0, lineData, 0, lineCount * LINE_VERTEX_FLOATS);
-    const gridU = new ArrayBuffer(16);
-    new Uint32Array(gridU, 0, 2).set([GRID_COLS, GRID_ROWS]);
-    new Float32Array(gridU, 8, 2).set([Math.max(1.5, 2 * (globalThis.devicePixelRatio || 1)), 1]);
-    g.device.queue.writeBuffer(g.gridBuf, 0, gridU);
-
+    const capture: CaptureTextures = {
+      rgb: g.tex.rgb.createView(),
+      depth: g.tex.depth.createView(),
+      mask: g.tex.mask.createView(),
+      confidence: g.tex.confidence.createView(),
+      hasRgb: this.hasRgb,
+      hasDepth: this.hasDepth,
+      version: this.captureVersion,
+    };
+    const ctx: FrameContext = {
+      device: g.device,
+      cam,
+      cameraBuffer: g.camBuf,
+      capture,
+      colorFormat: g.format,
+      depthFormat: DEPTH_FORMAT,
+      dt,
+      frameIndex: this.frameIndex++,
+    };
+    const targets: FrameTargets = {
+      color: g.context.getCurrentTexture().createView(),
+      colorFormat: g.format,
+      depth: g.depthTarget!.createView(),
+      depthFormat: DEPTH_FORMAT,
+      width: w,
+      height: h,
+    };
     const enc = g.device.createCommandEncoder({ label: 'stage3' });
-    const pass = enc.beginRenderPass({
-      colorAttachments: [
-        {
-          view: g.context.getCurrentTexture().createView(),
-          clearValue: { r: 0.02, g: 0.02, b: 0.03, a: 1 },
-          loadOp: 'clear',
-          storeOp: 'store',
-        },
-      ],
-      depthStencilAttachment: {
-        view: g.depthBuffer!.createView(),
-        depthClearValue: 1,
-        depthLoadOp: 'clear',
-        depthStoreOp: 'discard',
-      },
-    });
-    if (this.hasRgb && cam.hasCapture && g.bgBind) {
-      pass.setPipeline(g.bg);
-      pass.setBindGroup(0, g.bgBind);
-      pass.draw(3);
-    }
-    pass.setPipeline(g.lines);
-    pass.setBindGroup(0, g.linesBind);
-    pass.setVertexBuffer(0, g.lineBuf);
-    pass.draw(lineCount);
-    if (this.hasDepth && cam.hasCapture && g.pointsBind) {
-      pass.setPipeline(g.points);
-      pass.setBindGroup(0, g.pointsBind);
-      pass.draw(6, GRID_COLS * GRID_ROWS);
-    }
-    pass.end();
+    clearTargets(enc, targets);
+    this.passes.run(enc, targets, ctx);
     g.device.queue.submit([enc.finish()]);
   }
+}
+
+function createCaptureTexture(device: GPUDevice, key: CaptureKey, w: number, h: number) {
+  return device.createTexture({
+    size: [w, h],
+    format: TEX_FORMAT[key],
+    usage:
+      GPUTextureUsage.TEXTURE_BINDING |
+      GPUTextureUsage.COPY_DST |
+      (key === 'rgb' ? GPUTextureUsage.RENDER_ATTACHMENT : 0),
+  });
 }

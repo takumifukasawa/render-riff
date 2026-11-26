@@ -6,6 +6,8 @@
  * - V (when no text field / editor has focus) or Cmd/Ctrl+Shift+V (always): phone <-> free view.
  * - Free camera: left drag = orbit, right drag or Shift+left drag = pan, wheel = zoom;
  *   keys (no text focus) W/S = dolly, A/D = orbit, Q/E = up/down, F = re-frame the phone.
+ * - Any view (no text focus, no modifiers): C = place the M2 cube in front of the phone (again =
+ *   re-place), B = cycle the background debug view (off / depth / occlusion / points).
  */
 import type { CameraRig } from '../camera/camera-rig';
 
@@ -57,11 +59,27 @@ export function freeCameraKey(
   }
 }
 
+export type Stage3Action = 'placeCube' | 'cycleDebug';
+
+/** View-independent stage-3 key -> action (null when not one). */
+export function stage3ActionKey(e: KeyLike, editable: boolean): Stage3Action | null {
+  if (editable || mod(e) || e.altKey || e.shiftKey) return null;
+  switch (e.key.toLowerCase()) {
+    case 'c':
+      return 'placeCube';
+    case 'b':
+      return 'cycleDebug';
+    default:
+      return null;
+  }
+}
+
 /** Binds mouse (on `canvas`) and keys (window) to the rig. Returns the detach function. */
 export function attachInput(
   canvas: HTMLCanvasElement,
   rig: CameraRig,
   onChange: () => void,
+  onAction: (a: Stage3Action) => void = () => {},
 ): () => void {
   let drag: { x: number; y: number; pan: boolean } | null = null;
   const onDown = (e: PointerEvent) => {
@@ -97,6 +115,12 @@ export function attachInput(
       e.preventDefault();
       rig.toggle();
       onChange();
+      return;
+    }
+    const action = stage3ActionKey(e, editable);
+    if (action) {
+      e.preventDefault();
+      onAction(action);
       return;
     }
     if (editable || mod(e) || e.altKey || rig.mode !== 'free') return;
