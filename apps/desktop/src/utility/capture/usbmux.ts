@@ -257,7 +257,15 @@ export class UsbmuxClient {
       if (!closed) h.onClose?.(lastErr);
     });
     sock.resume();
-    drain();
+    try {
+      drain();
+    } catch (e) {
+      // Garbage that arrived together with the Listen Result: do not leak the socket (the
+      // watcher retries every couple of seconds).
+      closed = true;
+      sock.destroy();
+      throw e;
+    }
     return {
       close() {
         closed = true;
