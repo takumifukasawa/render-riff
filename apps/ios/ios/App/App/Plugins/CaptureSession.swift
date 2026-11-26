@@ -119,6 +119,8 @@ final class CaptureSession: NSObject, ARSessionDelegate {
         tracking = "unavailable"
         trackingReason = nil
         depthAvailable = false
+        sentFps.reset()
+        sourceFps.reset()
         let session = self.session
         DispatchQueue.main.async { session.pause() }
     }
@@ -130,6 +132,8 @@ final class CaptureSession: NSObject, ARSessionDelegate {
         running = false
         interrupted = false
         generation += 1
+        sentFps.reset()
+        sourceFps.reset()
         onError?(lastError!)
     }
 
