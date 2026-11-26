@@ -297,6 +297,7 @@ const TURBULENCE: BlockDef = {
     { name: 'octaves', type: 'int', default: 1, min: 1, max: 8 },
   ],
   wgsl: /* wgsl */ `
+// Hash from Inigo Quilez's value-noise shaders (MIT, see THIRD_PARTY_NOTICES.md).
 fn vfxHash3(p: vec3f) -> f32 {
   let q = fract(p * 0.3183099 + vec3f(0.1, 0.2, 0.3)) * 17.0;
   return fract(q.x * q.y * q.z * (q.x + q.y + q.z));

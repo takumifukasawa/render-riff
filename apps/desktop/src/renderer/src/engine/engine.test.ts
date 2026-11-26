@@ -55,6 +55,25 @@ describe('Engine', () => {
     expect(g.rawCanvas.width).toBe(320);
   });
 
+  it('setFreeParticlesPaused skips the compute dispatch and keeps drawing; resume steps again', async () => {
+    const { g, f, engine } = setup();
+    await engine.init(g.canvas);
+    engine.start();
+    f.tick();
+    const steps = () => g.computeSetPipeline.length;
+    expect(steps()).toBe(1);
+    engine.setFreeParticlesPaused(true);
+    expect(engine.isFreeParticlesPaused()).toBe(true);
+    const draws = g.draws.length;
+    f.tick();
+    f.tick();
+    expect(steps()).toBe(1); // no new dispatch
+    expect(g.draws.length).toBe(draws + 2); // the draw continues
+    engine.setFreeParticlesPaused(false);
+    f.tick();
+    expect(steps()).toBe(2);
+  });
+
   it('feeds the midi source into the Params uniform (midi[16] at float offset 12)', async () => {
     const { g, f, engine } = setup();
     const slots = new Float32Array(16);

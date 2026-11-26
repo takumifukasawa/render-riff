@@ -1,0 +1,157 @@
+/**
+ * Stage-3 test hook (T311), installed ONLY with the test hooks build flag (live/test-hooks.ts),
+ * for the M1-M3 e2e on a looping recording and for the GPU budget measurement:
+ *
+ *   window.__renderRiffStage3 = {
+ *     state()              view state + canvas size + placed cube centre / size (world)
+ *     placeCube()          as the C key (in front of the live rig pose)
+ *     placeCubeFromPose(cameraToWorld, distance, size)   place from an explicit pose
+ *     project(world)       world point -> {u, v (canvas 0..1, top-left), distance (view z, m)} | null
+ *     sampleColors()       one frame's canvas pixels classified by colour (cube / marker / hand)
+ *     setMode('phone' | 'free'), setFreeThrottle(v) (free-particles lane), frameTimes(reset?) -> submit -> GPU-done wall ms per frame
+ *   }
+ *
+ * `sampleColors` runs inside the frame task right after the submit (Stage3View.afterFrame), the
+ * only moment a WebGPU canvas can be read back with drawImage.
+ */
+import { mat4, transformPoint } from './camera/mat4';
+import type { Stage3View } from './view/stage3-view';
+
+export interface ColorBlob {
+  count: number;
+  /** Centroid, canvas 0..1 (top-left origin); null when count = 0. */
+  cx: number | null;
+  cy: number | null;
+}
+export interface ColorSample {
+  /** Sampled pixels (the canvas is drawn at 1/SCALE size). */
+  total: number;
+  frameId: number | null;
+  cube: ColorBlob;
+  marker: ColorBlob;
+  hand: ColorBlob;
+}
+
+export interface Stage3TestHook {
+  state(): ReturnType<Stage3View['getState']> & {
+    canvas: { width: number; height: number };
+    cube: { center: [number, number, number]; size: number } | null;
+  };
+  placeCube(): boolean;
+  placeCubeFromPose(cameraToWorld: number[], distance: number, size: number): void;
+  project(world: [number, number, number]): { u: number; v: number; distance: number } | null;
+  sampleColors(): Promise<ColorSample>;
+  setMode(mode: 'phone' | 'free'): void;
+  /** Throttle of the free-particles lane (the 1M stage-1 particles drawn in the stage-3 view). */
+  setFreeThrottle(v: number): void;
+  frameTimes(reset?: boolean): number[];
+}
+
+declare global {
+  interface Window {
+    __renderRiffStage3?: Stage3TestHook;
+  }
+}
+
+/** Same build flags as live/test-hooks.ts (literal reads, so Vite strips them from production). */
+export const STAGE3_TEST_HOOK =
+  import.meta.env['VITE_RENDER_RIFF_TEST_HOOKS'] === '1' ||
+  import.meta.env['VITE_RENDER_RIFF_SELFTEST'] === '1';
+
+const SCALE = 2;
+
+/**
+ * Colour classes. The cube is lit multiplicatively (colour x 0.35..1), so its channel RATIOS stay
+ * orange (g/r ~ 0.55, b/r ~ 0.15); the demo clip's desk / skin / marker colours are chosen apart.
+ */
+export function classify(r: number, g: number, b: number): 'cube' | 'marker' | 'hand' | null {
+  if (r > 50 && g / r > 0.45 && g / r < 0.65 && b / r < 0.25) return 'cube';
+  if (r > 150 && b > 130 && g < 90) return 'marker';
+  if (r > 170 && g > 130 && b > 110 && r - b < 110 && r > g && g > b) return 'hand';
+  return null;
+}
+
+export function installStage3TestHook(
+  view: Stage3View,
+  canvas: HTMLCanvasElement,
+  free: { setAny(id: string, v: number): void },
+): () => void {
+  const hook: Stage3TestHook = {
+    state: () => {
+      const m = view.cubeModel();
+      return {
+        ...view.getState(),
+        canvas: { width: canvas.width, height: canvas.height },
+        cube: m
+          ? {
+              center: [m[12]!, m[13]!, m[14]!],
+              size: Math.hypot(m[0]!, m[1]!, m[2]!),
+            }
+          : null,
+      };
+    },
+    placeCube: () => view.placeCube(),
+    placeCubeFromPose: (c, d, s) => view.placeCubeFromPose(mat4(c), d, s),
+    project: (w) => {
+      const cam = view.lastCam;
+      if (!cam) return null;
+      const p = transformPoint(cam.viewProj, w);
+      // transformPoint divides by clip w; the view-space distance comes from the view matrix
+      const v = transformPoint(cam.view, w);
+      return { u: (p[0] + 1) / 2, v: (1 - p[1]) / 2, distance: -v[2] };
+    },
+    sampleColors: () =>
+      new Promise<ColorSample>((resolve) => {
+        view.afterFrame = () => {
+          view.afterFrame = null;
+          const w = Math.max(1, Math.floor(canvas.width / SCALE));
+          const h = Math.max(1, Math.floor(canvas.height / SCALE));
+          const c2 = new OffscreenCanvas(w, h);
+          const ctx = c2.getContext('2d', { willReadFrequently: true })!;
+          ctx.drawImage(canvas, 0, 0, w, h);
+          const px = ctx.getImageData(0, 0, w, h).data;
+          const acc = {
+            cube: { n: 0, x: 0, y: 0 },
+            marker: { n: 0, x: 0, y: 0 },
+            hand: { n: 0, x: 0, y: 0 },
+          };
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const i = (y * w + x) * 4;
+              const k = classify(px[i]!, px[i + 1]!, px[i + 2]!);
+              if (!k) continue;
+              acc[k].n++;
+              acc[k].x += x;
+              acc[k].y += y;
+            }
+          }
+          const blob = (a: { n: number; x: number; y: number }): ColorBlob => ({
+            count: a.n,
+            cx: a.n ? (a.x / a.n + 0.5) / w : null,
+            cy: a.n ? (a.y / a.n + 0.5) / h : null,
+          });
+          resolve({
+            total: w * h,
+            frameId: view.getState().lastFrameId,
+            cube: blob(acc.cube),
+            marker: blob(acc.marker),
+            hand: blob(acc.hand),
+          });
+        };
+      }),
+    setMode: (m) => view.rig.setMode(m),
+    setFreeThrottle: (v) => free.setAny('throttle', v),
+    frameTimes: (reset = false) => {
+      view.frameGpuWallMs ??= [];
+      const out = view.frameGpuWallMs.slice();
+      if (reset) view.frameGpuWallMs.length = 0;
+      return out;
+    },
+  };
+  window.__renderRiffStage3 = hook;
+  return () => {
+    view.afterFrame = null;
+    view.frameGpuWallMs = null;
+    if (window.__renderRiffStage3 === hook) delete window.__renderRiffStage3;
+  };
+}

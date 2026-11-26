@@ -80,3 +80,11 @@ v1) and `field.grid` (uniform, 48 B `FieldGrid { originCell, dims, info }`, v1) 
 `SharedResourceRegistry` in its constructor; readers (`FieldDebugPass`, VFX lanes using the field
 blocks) register with what they expect, any mismatch throws at registration. More quantities
 (velocity) become their own `field.<quantity>` contracts over the same grid.
+
+## Example
+
+`npm run example -w @render-riff/field` runs `examples/cpu-sim.ts` with no app, GPU or DOM: it
+splats a ring of points into the default grid (fixed-point guarded add), steps decay + diffusion
+with the CPU mirror (`fieldStepCpu`), prints a horizontal slice as text and pushes a particle down
+the density gradient (the `AvoidDensity` idea). Tested by `examples/cpu-sim.test.ts` (picked up by
+the root vitest config).

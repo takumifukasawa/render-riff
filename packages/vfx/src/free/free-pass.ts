@@ -13,14 +13,18 @@
  * look: `world.anchor`, `world.x/y/z` (offset, m), `world.scale` (uniform), `pointSize` (px), `opacity`. Default:
  * anchored (offset relative to the point 1.5 m along the first phone pose's forward axis), scale
  * 0.4 (shell radius 0.08..0.6 m), 3 px, opacity 0.25.
+ *
+ * Like every lane, Throttle <= 0.01 for 1 s puts it to sleep: the host is told to stop stepping
+ * the simulation (`setSimulationPaused(true)`; Engine.setFreeParticlesPaused) and resumes the
+ * moment the throttle rises or the pass is destroyed. GPU time of the draw: `stats().ms`
+ * (timestamp-query, "cpu" fallback). The lane has no live GLSL `update` slot here and no
+ * lanes.config.json entry (it is not an effect of the VfxLayer: its simulation is the host's
+ * `acceleration`).
  */
-import {
-  beginLoadPass,
-  type FrameContext,
-  type FrameTargets,
-  type Pass,
-} from '@render-riff/gpu-pass';
+import { type FrameContext, type FrameTargets, type Pass } from '@render-riff/gpu-pass';
 import { defineParams, ParamSet } from '@render-riff/params';
+import { LaneTimer, type TimingSource } from '../gpu/timing';
+import { SleepTimer } from '../spawn';
 import type { FreeParticlesGpu } from './free-gpu';
 import { FREE_WORLD_DEFAULTS, pointInFront, type FreeWorldLook } from './world';
 
@@ -117,7 +121,28 @@ export interface FreeParticlesPassOptions {
   initialThrottle?: number;
   /** Latest phone camera-to-world (column-major); the anchor latches on the first one. */
   pose?: () => ArrayLike<number> | null;
+  /**
+   * Called when the lane falls asleep (true: Throttle <= 0.01 for 1 s) or wakes (false). The host
+   * stops / resumes stepping the particle simulation. Also called with false on `destroy`.
+   */
+  setSimulationPaused?: (paused: boolean) => void;
 }
+
+export interface FreeParticlesStats {
+  throttle: number;
+  /** Asleep: simulation paused, nothing drawn. */
+  sleeping: boolean;
+  /** Particles of the host's buffer (0 until it exists). */
+  count: number;
+  /** Particles drawn this frame. */
+  drawn: number;
+  /** GPU ms of the draw pass (null until sampled). */
+  ms: number | null;
+  timing: TimingSource;
+}
+
+/** Sample the draw time at most this often. */
+const TIMING_INTERVAL_MS = 250;
 
 export class FreeParticlesPass implements Pass {
   readonly name = 'free-particles';
@@ -125,9 +150,39 @@ export class FreeParticlesPass implements Pass {
   readonly params = new ParamSet(FREE_PARTICLES_PARAMS);
   /** First phone pose + 1.5 m forward (null until a pose was seen). */
   private anchor: [number, number, number] | null = null;
+  private readonly sleep = new SleepTimer(false);
+  private paused = false;
+  private timer: { device: GPUDevice; t: LaneTimer } | null = null;
+  private lastSample = -Infinity;
+  private sampling = false;
 
   constructor(private readonly o: FreeParticlesPassOptions) {
     if (o.initialThrottle !== undefined) this.params.setAny('throttle', o.initialThrottle);
+  }
+
+  /** Throttle <= 0.01 for 1 s -> pause the host's simulation; wake immediately. */
+  prepare(ctx: FrameContext): void {
+    const sleeping = this.sleep.update(this.params.get('throttle') as number, ctx.dt);
+    this.setPaused(sleeping);
+  }
+
+  private setPaused(paused: boolean): void {
+    if (paused === this.paused) return;
+    this.paused = paused;
+    this.o.setSimulationPaused?.(paused);
+  }
+
+  stats(): FreeParticlesStats {
+    const g = this.o.source();
+    const throttle = this.params.get('throttle') as number;
+    return {
+      throttle,
+      sleeping: this.sleep.sleeping,
+      count: g?.count ?? 0,
+      drawn: g ? freeDrawCount(g.count, throttle) : 0,
+      ms: this.timer?.t.ms ?? null,
+      timing: this.timer?.t.source ?? 'cpu',
+    };
   }
 
   /** Particles drawn this frame, for the HUD / dev hook. */
@@ -161,7 +216,22 @@ export class FreeParticlesPass implements Pass {
     if (!g || g.device !== ctx.device) return;
     const count = freeDrawCount(g.count, this.params.get('throttle') as number);
     if (count === 0) return;
-    const pass = beginLoadPass(encoder, targets, 'free-particles');
+    if (!this.timer || this.timer.device !== ctx.device)
+      this.timer = { device: ctx.device, t: new LaneTimer(ctx.device, 'free-particles') };
+    const now = performance.now();
+    this.sampling = now - this.lastSample >= TIMING_INTERVAL_MS;
+    if (this.sampling) this.lastSample = now;
+    const writes = this.timer.t.passWrites() as GPURenderPassTimestampWrites | undefined;
+    const pass = encoder.beginRenderPass({
+      label: 'free-particles',
+      colorAttachments: [{ view: targets.color, loadOp: 'load', storeOp: 'store' }],
+      depthStencilAttachment: {
+        view: targets.depth,
+        depthLoadOp: 'load',
+        depthStoreOp: 'store',
+      },
+      ...(writes && this.sampling ? { timestampWrites: writes } : {}),
+    });
     g.drawWorld(pass, {
       look: this.look(),
       cameraBuffer: ctx.cameraBuffer,
@@ -170,5 +240,16 @@ export class FreeParticlesPass implements Pass {
       count,
     });
     pass.end();
+    this.timer.t.afterPass(encoder, this.sampling);
+  }
+
+  afterSubmit(): void {
+    this.timer?.t.afterSubmit();
+  }
+
+  destroy(): void {
+    this.timer?.t.dispose();
+    this.timer = null;
+    this.setPaused(false);
   }
 }

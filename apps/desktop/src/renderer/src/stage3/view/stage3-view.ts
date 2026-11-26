@@ -29,7 +29,8 @@ import {
   type BackgroundParams,
   type BackgroundParamSet,
 } from '../background/params';
-import { CameraRig, type CameraMode } from '../camera/camera-rig';
+import type { Mat4 } from '../camera/mat4';
+import { CameraRig, type CameraFrame, type CameraMode } from '../camera/camera-rig';
 import { assertArkitConventions } from '../camera/conventions';
 import type { UvAffine } from '../camera/projection';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
@@ -123,6 +124,15 @@ export class Stage3View {
   private captureVersion = 0;
   private readonly lostDevices = new WeakSet<GPUDevice>();
   private lastUncaptured = 0;
+  /** Camera of the last drawn frame (test hooks: projection of world points). */
+  lastCam: CameraFrame | null = null;
+  /**
+   * Test hook (T311): runs in the frame task right after the submit (the canvas still holds the
+   * frame just drawn, so drawImage / readback of it works). null = nothing, no cost.
+   */
+  afterFrame: (() => void) | null = null;
+  /** Test hook: when set, the submit -> onSubmittedWorkDone wall time of every frame is pushed. */
+  frameGpuWallMs: number[] | null = null;
   private state: Stage3ViewState = {
     mode: 'phone',
     firstPersonWeight: 0,
@@ -172,6 +182,16 @@ export class Stage3View {
       this.o.cube?.size ?? DEFAULT_CUBE_SIZE,
     );
     return true;
+  }
+
+  /** World model matrix of the placed cube (column-major), null before placement. */
+  cubeModel(): Mat4 | null {
+    return this.cubePass.model;
+  }
+
+  /** Test hook: place the cube in front of an explicit camera pose (not the live rig pose). */
+  placeCubeFromPose(cameraToWorld: Mat4, distance: number, size: number): void {
+    this.cubePass.model = placeCubeInFront(cameraToWorld, distance, size);
   }
 
   cycleDebug(): BackgroundDebug {
@@ -422,6 +442,7 @@ export class Stage3View {
     const [w, h] = this.resize(g);
     const cam = this.rig.frame(performance.now(), w, h);
     this.state.firstPersonWeight = cam.firstPersonWeight;
+    this.lastCam = cam;
     packCamera(cam, this.camData);
     g.device.queue.writeBuffer(g.camBuf, 0, this.camData);
     if (this.o.cube?.autoPlace && !this.cubePass.model && cam.hasCapture) this.placeCube();
@@ -461,10 +482,19 @@ export class Stage3View {
       this.passes.run(enc, targets, ctx);
       g.device.queue.submit([enc.finish()]);
       this.passes.afterSubmit();
+      if (this.frameGpuWallMs) {
+        const sink = this.frameGpuWallMs;
+        const t0 = performance.now();
+        void g.device.queue.onSubmittedWorkDone().then(() => {
+          sink.push(performance.now() - t0);
+          if (sink.length > 20_000) sink.splice(0, sink.length - 20_000);
+        });
+      }
     } catch (e) {
       // e.g. finish() on an encoder a failed pass left half-recorded: skip the frame, keep looping
       this.setError(`frame failed: ${e instanceof Error ? e.message : String(e)}`);
     }
+    this.afterFrame?.();
   }
 }
 

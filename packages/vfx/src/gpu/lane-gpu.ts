@@ -708,6 +708,62 @@ export class LaneGpu {
     return { alive: n, meanVelocity: v.map((x) => x * k), meanSpeed: speed * k };
   }
 
+  /**
+   * Dev / verification (T311 e2e): up to `max` alive particles (evenly strided over the alive
+   * list) as plain fields, plus the alive count. One full pool copy; not for the frame loop.
+   */
+  async sampleParticles(max: number): Promise<{
+    alive: number;
+    particles: {
+      position: [number, number, number];
+      velocity: [number, number, number];
+      age: number;
+      lifetime: number;
+      seed: number;
+    }[];
+  }> {
+    const d = this.device;
+    const size = this.cap * VFX_PARTICLE_BYTES;
+    const rp = d.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const ra = d.createBuffer({
+      size: this.cap * 4,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
+    const rc = d.createBuffer({
+      size: COUNTERS_BYTES,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
+    const enc = d.createCommandEncoder();
+    enc.copyBufferToBuffer(this.particles, 0, rp, 0, size);
+    enc.copyBufferToBuffer(this.alive[this.cur === 0 ? 0 : 1], 0, ra, 0, this.cap * 4);
+    enc.copyBufferToBuffer(this.counters, 0, rc, 0, COUNTERS_BYTES);
+    d.queue.submit([enc.finish()]);
+    await Promise.all([
+      rp.mapAsync(GPUMapMode.READ),
+      ra.mapAsync(GPUMapMode.READ),
+      rc.mapAsync(GPUMapMode.READ),
+    ]);
+    const p = new Float32Array(rp.getMappedRange());
+    const a = new Uint32Array(ra.getMappedRange());
+    const n = Math.min(this.cap, new Uint32Array(rc.getMappedRange())[COUNTER.alive] ?? 0);
+    const step = Math.max(1, Math.ceil(n / Math.max(1, max)));
+    const particles = [];
+    for (let i = 0; i < n; i += step) {
+      const o = (a[i] ?? 0) * 16;
+      particles.push({
+        position: [p[o] ?? 0, p[o + 1] ?? 0, p[o + 2] ?? 0] as [number, number, number],
+        age: p[o + 3] ?? 0,
+        velocity: [p[o + 4] ?? 0, p[o + 5] ?? 0, p[o + 6] ?? 0] as [number, number, number],
+        lifetime: p[o + 7] ?? 0,
+        seed: p[o + 13] ?? 0,
+      });
+    }
+    rp.destroy();
+    ra.destroy();
+    rc.destroy();
+    return { alive: n, particles };
+  }
+
   dispose(): void {
     if (this.dead_) return;
     this.dead_ = true;

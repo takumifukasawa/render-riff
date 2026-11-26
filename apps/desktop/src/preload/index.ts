@@ -7,6 +7,18 @@ import type { PreloadApi } from '../shared/preload-api';
 import { createCaptureApi } from './capture';
 import { createSketchApi } from './sketch';
 
+function createMenuApi(): PreloadApi['menu'] {
+  return {
+    onStage3Toggle: (cb) => {
+      const listener = () => cb();
+      ipcRenderer.on(CHANNELS.menuStage3Toggle, listener);
+      return () => {
+        ipcRenderer.removeListener(CHANNELS.menuStage3Toggle, listener);
+      };
+    },
+  };
+}
+
 const api: PreloadApi = {
   versions: {
     electron: process.versions.electron ?? '',
@@ -28,6 +40,7 @@ const api: PreloadApi = {
     },
   },
   sketch: createSketchApi(ipcRenderer),
+  menu: createMenuApi(),
   capture: createCaptureApi(ipcRenderer, (port) => {
     // Hand the port to the main world (contextBridge cannot carry MessagePorts).
     window.postMessage({ type: CAPTURE_PORT_TAG }, '*', [port]);

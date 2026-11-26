@@ -28,9 +28,9 @@ check fast "docs index exists" "test -f docs/README.md || { echo 'docs/README.md
 check      "doctor: FAIL 0"    "bash .harness/bin/harness doctor || { echo 'doctor が FAIL を報告した。上の FAIL 行の「→」に従って直す。'; exit 1; }"
 
 # --- render-riff (T01) ---
-check fast "lint"      "npm run lint --silent || { echo 'ESLint 失敗。npx eslint . --fix で自動修正し、残りは指摘箇所を手で直す。'; exit 1; }"
+check fast related "npx eslint --no-warn-ignored" "lint" "npm run lint --silent || { echo 'ESLint 失敗。npx eslint . --fix で自動修正し、残りは指摘箇所を手で直す。'; exit 1; }"
 check fast "typecheck" "npm run typecheck --silent || { echo '型エラー。出力の file(line,col) を直す。strict を緩めない。'; exit 1; }"
-check fast "format"    "npm run format:check --silent || { echo 'Prettier 違反。npm run format で整形してから再実行。'; exit 1; }"
+check fast related "npx prettier --check --ignore-unknown" "format" "npm run format:check --silent || { echo 'Prettier 違反。npm run format で整形してから再実行。'; exit 1; }"
 check fast "scripts syntax (node --check)" "for f in scripts/*.mjs; do node --check \"\$f\" || { echo \"構文エラー: \$f。上の出力の行を直す。\"; exit 1; }; done"
 # --- render-riff (T312): packages never import apps/*; packages import only declared deps; browser packages use no node: builtins ---
 check fast "package dependency direction" "node scripts/check-package-deps.mjs || { echo '依存の向き違反。上の各行の指示に従う（packages は apps/* を import しない。必要なコードはパッケージへ移すか、アプリ側から注入する）。docs/architecture.md の Dependency direction。'; exit 1; }"
