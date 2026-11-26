@@ -27,6 +27,12 @@
 - Symptom: every `npm run dev` by agents/self-tests/E2E activates the app and steals the user's focus.
 - Fix: launch with `RENDER_RIFF_BACKGROUND=1` (`npm run dev:bg`); see the flags table in docs/architecture.md. Plain `npm run dev` is also background when `CLAUDECODE` is set (inherited from Claude Code agent shells); a human who wants the window in front from such a terminal sets `RENDER_RIFF_BACKGROUND=0`.
 
+## 2026-11-26 Background mode alone still let Electron flash to the front (T313)
+- Symptom: even with `RENDER_RIFF_BACKGROUND=1` / `CLAUDECODE` (accessory policy + `showInactive`), the user kept seeing Electron come to the front while agents ran dev / e2e / smoke.
+- Cause: macOS activates a regular `.app` bundle at launch, before any main-process code runs; `setActivationPolicy('accessory')` comes too late. Also: electron-vite ignores `ELECTRON_OVERRIDE_DIST_PATH` (it reads only `ELECTRON_EXEC_PATH`), and Playwright resolves `require('electron')` in the runner process, so env passed to `_electron.launch` does not pick the binary.
+- Fix / if it recurs: launchers run the `LSUIElement=true` copy from `scripts/electron-bg.mjs` (docs/architecture.md, "Background Electron bundle"). First check that the launcher in question gets the copy (`ps -o command= -p <pid>` shows `node_modules/.cache/render-riff/electron-bg/`), then measure with `bash scripts/frontmost-watch.sh -- <command>`. LSUIElement was chosen over `LSBackgroundOnly`: both render WebGPU in e2e, but Apple documents BackgroundOnly as a faceless background-only app (no UI), while LSUIElement is the agent-app mode that keeps visible windows. The stock Electron dist is only linker-signed (`codesign --verify` already fails on it), so the copy is re-signed ad-hoc after the plist edit.
+- Measuring: spawning `lsappinfo front` per sample from an agent shell gives 100-250 ms jitter, not 50 ms; a single long-lived JXA process polling `NSWorkspace.frontmostApplication` while running its run loop keeps 50 ms. While the screen is locked the frontmost app is `loginwindow` and nothing can be observed.
+
 ## 2026-11-25 Vite env flags only tree-shake with dot access
 - Symptom: test hooks (`window.__renderRiffTest`) were present in production bundles, disabled only at runtime (found by the packaged smoke assertion, F3).
 - Cause: `import.meta.env['VITE_X']` (bracket access) is not statically replaced, so the guarded dynamic import stayed in the bundle.
