@@ -35,6 +35,13 @@ describe('field blocks (SplatDensity / AvoidDensity)', () => {
     expect(s.spawn).not.toContain('@group(1)');
   });
 
+  it('SplatDensity saturates on the atomicAdd result, not on a racy atomicLoad (F301-6)', () => {
+    const s = generateLaneShaders(resolveEffect(withFieldBlocks()));
+    expect(s.post).toMatch(/let old = atomicAdd\(&fieldDensity\[i\], add\);/);
+    expect(s.post).toMatch(/if \(old > 2147483648u\) \{ atomicSub\(&fieldDensity\[i\], add\); \}/);
+    expect(s.post).not.toContain('atomicLoad(&fieldDensity[i]) > 2147483648u');
+  });
+
   it('effects without them generate no group 1 (unchanged kernels)', () => {
     const s = generateLaneShaders(resolveEffect(POINT_CLOUD));
     expect(s.shared).toEqual({ post: [], spawn: [] });
@@ -60,5 +67,19 @@ describe('field blocks (SplatDensity / AvoidDensity)', () => {
     expect(() => new VfxLayer({ config: ONE_LANE, effects: fx(def), shared: bad })).toThrow(
       SharedResourceMismatchError,
     );
+  });
+
+  it('dispose() releases the lane registrations; destroy() keeps them (F301-9)', () => {
+    const def = withFieldBlocks();
+    const reg = new SharedResourceRegistry();
+    reg.declare({ ...FIELD_DENSITY_USE, provider: 'field', elements: 20480 });
+    reg.declare({ ...FIELD_GRID_USE, provider: 'field', elements: 1 });
+    const layer = new VfxLayer({ config: ONE_LANE, effects: fx(def), shared: reg });
+    const users = () => reg.list().flatMap((r) => r.users.map((u) => u.user));
+    layer.destroy();
+    expect(users()).toHaveLength(2);
+    layer.dispose();
+    expect(users()).toEqual([]);
+    expect(() => layer.dispose()).not.toThrow();
   });
 });

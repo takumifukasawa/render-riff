@@ -111,8 +111,10 @@ ${FIELD_HELPERS_WGSL}
   let world = cam.captureCameraToWorld * vec4f(p * d, -d, 1.0);
   let c = fieldCellOf(grid, world.xyz);
   if (c < 0) { return; }
-  if (atomicLoad(&density[u32(c)]) > FIELD_MAX_FIXED) { return; }
-  atomicAdd(&density[u32(c)], splat.add);
+  // Saturating add (fixed-point.ts): atomicAdd returns the value BEFORE the add; a cell that was
+  // already above the clamp gets its add undone, so a racing swarm cannot push it towards a wrap.
+  let old = atomicAdd(&density[u32(c)], splat.add);
+  if (old > FIELD_MAX_FIXED) { atomicSub(&density[u32(c)], splat.add); }
 }
 `;
 

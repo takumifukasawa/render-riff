@@ -207,6 +207,7 @@ export class VfxLayer<
         timing: 'cpu' as const,
         updateRevision: null,
         trails: null,
+        error: null,
       };
       return {
         ...g,
@@ -214,7 +215,7 @@ export class VfxLayer<
         name: l.ctl.effect.def.name,
         throttle: l.ctl.throttle,
         sleeping: l.ctl.sleeping,
-        capacity: l.ctl.effect.def.capacity,
+        capacity: l.gpu?.capacity ?? l.ctl.effect.def.capacity,
         diagnostics: l.diagnostics.length,
         firstDiagnostic: l.diagnostics[0]?.message ?? null,
       };
@@ -295,6 +296,19 @@ export class VfxLayer<
   destroy(): void {
     this.releaseGpu();
     this.lastFrameId = null;
+  }
+
+  /**
+   * The layer is gone for good: destroy() plus release of the SharedUse registrations made in the
+   * constructor (a registry that outlives the layer would otherwise keep ghost users that still
+   * constrain `declare` / `provide`). `destroy()` alone keeps them: the host may start again.
+   */
+  dispose(): void {
+    this.destroy();
+    for (const l of this.lanes) {
+      for (const u of l.shared.values()) u.release();
+      l.shared.clear();
+    }
   }
 }
 

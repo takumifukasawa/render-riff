@@ -89,10 +89,12 @@ fn blk_SplatDensity(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, weight
   let c = vfxFieldCellOf((*pt).position.xyz);
   if (c < 0) { return; }
   let i = u32(c);
-  // Overflow guard (packages/field fixed-point.ts): skip cells already above 2^31.
-  if (atomicLoad(&fieldDensity[i]) > 2147483648u) { return; }
   let add = u32(min(max(weight * lane.dt, 0.0) * fieldGrid.info.z, fieldGrid.info.w) + 0.5);
-  if (add > 0u) { atomicAdd(&fieldDensity[i], add); }
+  if (add == 0u) { return; }
+  // Saturating add (packages/field fixed-point.ts): atomicAdd returns the value BEFORE the add;
+  // a cell already above 2^31 gets its add undone (no check-then-act race window).
+  let old = atomicAdd(&fieldDensity[i], add);
+  if (old > 2147483648u) { atomicSub(&fieldDensity[i], add); }
 }
 `,
 };

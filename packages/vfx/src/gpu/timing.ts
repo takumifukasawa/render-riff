@@ -11,6 +11,7 @@ export class LaneTimer {
   private readonly resolve: GPUBuffer | null = null;
   private readonly read: GPUBuffer | null = null;
   private mapping = false;
+  private disposed = false;
   private due = false;
   private cpuStart = 0;
   /** Last measured milliseconds (null until the first sample). */
@@ -56,12 +57,13 @@ export class LaneTimer {
   }
 
   afterSubmit(): void {
-    if (!this.due || !this.read) return;
+    if (this.disposed || !this.due || !this.read) return;
     this.due = false;
     this.mapping = true;
     const read = this.read;
     read.mapAsync(GPUMapMode.READ).then(
       () => {
+        if (this.disposed) return;
         const t = new BigInt64Array(read.getMappedRange().slice(0));
         read.unmap();
         const ns = Number(t[1]! - t[0]!);
@@ -75,6 +77,7 @@ export class LaneTimer {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.querySet?.destroy();
     this.resolve?.destroy();
     this.read?.destroy();

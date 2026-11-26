@@ -47,7 +47,8 @@ function laneText(r: VfxLaneStats): string {
     (r.trails
       ? ` · strips ${r.trails.strips ?? '-'}/${r.trails.stripCapacity} · ev ${r.trails.events ?? '-'}${r.trails.dropped ? ` (-${r.trails.dropped})` : ''}`
       : '') +
-    ` · ${ms(r.ms, r.timing)} · upd r${r.updateRevision ?? '-'}`
+    ` · ${ms(r.ms, r.timing)} · upd r${r.updateRevision ?? '-'}` +
+    (r.error ? ` · ${r.error}` : '')
   );
 }
 

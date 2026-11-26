@@ -41,6 +41,7 @@ import {
   type FrameContext,
   type FrameTargets,
 } from '../pipeline/pass';
+import { clampTargetSize, shouldDropFrame } from './frame-guards';
 import { attachInput } from './input';
 import { OverlayPass } from './overlay-pass';
 
@@ -55,6 +56,8 @@ export interface Stage3ViewState {
   error: string | null;
   cubePlaced: boolean;
   debug: BackgroundDebug;
+  /** Capture frames skipped because their RGB / depth was unusable (pairing guard). */
+  droppedFrames: number;
 }
 
 export interface Stage3ViewOptions {
@@ -82,6 +85,7 @@ interface Gpu {
   camBuf: GPUBuffer;
   tex: Record<CaptureKey, GPUTexture>;
   depthTarget: GPUTexture | null;
+  onUncaptured: (e: Event) => void;
 }
 
 function section(f: CapturedFrame, name: string): DecodedSection | undefined {
@@ -98,7 +102,10 @@ const TEX_FORMAT: Record<CaptureKey, GPUTextureFormat> = {
 export class Stage3View {
   readonly rig: CameraRig;
   /** Ordered pass list (slots: opaque, background, transparent, overlay). */
-  readonly passes = new PassRegistry();
+  readonly passes = new PassRegistry({
+    // One failing pass must not blank the view: surface it in the HUD line (state.error).
+    onError: (e) => this.setError(`pass ${e.pass} ${e.phase} failed: ${e.message}`),
+  });
   /** Background params (frontFill / backFill / minConfidence / depthMinWeight / debug), namespace `background`. */
   readonly background: BackgroundParamSet;
   private readonly cubePass = new CubePass();
@@ -112,7 +119,11 @@ export class Stage3View {
   private readonly camData = new Float32Array(CAMERA_UNIFORM_BYTES / 4);
   private hasRgb = false;
   private hasDepth = false;
+  /** Frames skipped because their RGB / depth was unusable (see shouldDropFrame). */
+  private droppedFrames = 0;
   private captureVersion = 0;
+  private readonly lostDevices = new WeakSet<GPUDevice>();
+  private lastUncaptured = 0;
   /** Camera of the last drawn frame (test hooks: projection of world points). */
   lastCam: CameraFrame | null = null;
   /**
@@ -130,6 +141,7 @@ export class Stage3View {
     error: null,
     cubePlaced: false,
     debug: 'off',
+    droppedFrames: 0,
   };
 
   constructor(private readonly o: Stage3ViewOptions) {
@@ -146,12 +158,17 @@ export class Stage3View {
     );
   }
 
+  private setError(message: string | null): void {
+    this.state.error = message;
+  }
+
   getState(): Stage3ViewState {
     return {
       ...this.state,
       mode: this.rig.mode,
       cubePlaced: this.cubePass.model !== null,
       debug: this.background.get('debug'),
+      droppedFrames: this.droppedFrames,
     };
   }
 
@@ -221,6 +238,7 @@ export class Stage3View {
     g.camBuf.destroy();
     for (const t of Object.values(g.tex)) t.destroy();
     g.depthTarget?.destroy();
+    g.device.removeEventListener('uncapturederror', g.onUncaptured);
     g.context.unconfigure();
     this.gpu = null;
     this.hasRgb = false;
@@ -230,12 +248,28 @@ export class Stage3View {
   private ensureGpu(): Gpu | null {
     if (this.gpu) return this.gpu;
     const device = this.o.getDevice();
-    if (!device) return null;
+    if (!device || this.lostDevices.has(device)) return null;
     const context = this.o.canvas.getContext('webgpu');
     if (!context) {
       this.state.error = 'no webgpu context';
       return null;
     }
+    // A lost device is a terminal state of this view (the Engine owns the device and does not
+    // recreate it): show it in the HUD line and stop rendering; no retry / reload loop.
+    void device.lost.then((info) => {
+      this.lostDevices.add(device);
+      this.setError(`GPU device lost (${info.reason}): ${info.message}`);
+      if (this.gpu?.device === device) this.destroyGpu();
+    });
+    const onUncaptured = (e: Event) => {
+      const err = (e as GPUUncapturedErrorEvent).error;
+      const now = performance.now();
+      if (now - this.lastUncaptured < 1000) return; // rate-limit: a broken pass fires every frame
+      this.lastUncaptured = now;
+      console.warn('[stage3] uncaptured GPU error', err);
+      this.setError(`GPU error: ${err?.message ?? 'unknown'}`);
+    };
+    device.addEventListener('uncapturederror', onUncaptured);
     const format = navigator.gpu.getPreferredCanvasFormat();
     context.configure({ device, format, alphaMode: 'opaque' });
     const camBuf = device.createBuffer({
@@ -256,6 +290,7 @@ export class Stage3View {
         confidence: tex('confidence'),
       },
       depthTarget: null,
+      onUncaptured,
     };
     this.captureVersion++;
     this.resetConfidence();
@@ -268,6 +303,17 @@ export class Stage3View {
     this.gpu!.device.queue.writeTexture(
       { texture: t },
       new Uint8Array([2]),
+      { bytesPerRow: 1 },
+      [1, 1],
+    );
+  }
+
+  /** Frames without a usable person mask: nobody (0). */
+  private resetMask(): void {
+    const t = this.replaceTexture('mask', 1, 1);
+    this.gpu!.device.queue.writeTexture(
+      { texture: t },
+      new Uint8Array([0]),
       { bytesPerRow: 1 },
       [1, 1],
     );
@@ -306,7 +352,17 @@ export class Stage3View {
       img?.close();
       return;
     }
-    if (img && isSaneSize(img.width, img.height)) {
+    const depth = section(f, 'depth');
+    const rgbOk = !!img && isSaneSize(img.width, img.height);
+    const depthOk =
+      depth?.format === 'f32' && isSaneSection(depth.width, depth.height, depth.data.byteLength, 4);
+    if (shouldDropFrame({ hasRgb: this.hasRgb, hasDepth: this.hasDepth, rgbOk, depthOk })) {
+      // Keep pose and textures paired: this frame would put its pose on the old depth / RGB.
+      img?.close();
+      this.droppedFrames++;
+      return;
+    }
+    if (img && rgbOk) {
       const t = this.replaceTexture('rgb', img.width, img.height);
       g.device.queue.copyExternalImageToTexture(
         { source: img.source as GPUCopyExternalImageSource },
@@ -316,11 +372,7 @@ export class Stage3View {
       this.hasRgb = true;
     }
     img?.close();
-    const depth = section(f, 'depth');
-    if (
-      depth?.format === 'f32' &&
-      isSaneSection(depth.width, depth.height, depth.data.byteLength, 4)
-    ) {
+    if (depth && depthOk) {
       const t = this.replaceTexture('depth', depth.width, depth.height);
       g.device.queue.writeTexture(
         { texture: t },
@@ -345,6 +397,8 @@ export class Stage3View {
         );
       } else if (key === 'confidence' && g.tex.confidence.width !== 1) {
         this.resetConfidence();
+      } else if (key === 'mask' && g.tex.mask.width !== 1) {
+        this.resetMask(); // never pair an old person mask with this frame's pose
       }
     }
     if (this.o.uvTransformFor) this.rig.uvTransform = this.o.uvTransformFor(f.meta);
@@ -361,8 +415,11 @@ export class Stage3View {
   private resize(g: Gpu): [number, number] {
     const c = this.o.canvas;
     const dpr = globalThis.devicePixelRatio || 1;
-    const w = Math.max(1, Math.round(c.clientWidth * dpr));
-    const h = Math.max(1, Math.round(c.clientHeight * dpr));
+    const [w, h] = clampTargetSize(
+      Math.round(c.clientWidth * dpr),
+      Math.round(c.clientHeight * dpr),
+      g.device.limits?.maxTextureDimension2D,
+    );
     if (c.width !== w || c.height !== h || !g.depthTarget) {
       c.width = w;
       c.height = h;
@@ -419,18 +476,23 @@ export class Stage3View {
       width: w,
       height: h,
     };
-    const enc = g.device.createCommandEncoder({ label: 'stage3' });
-    clearTargets(enc, targets);
-    this.passes.run(enc, targets, ctx);
-    g.device.queue.submit([enc.finish()]);
-    this.passes.afterSubmit();
-    if (this.frameGpuWallMs) {
-      const sink = this.frameGpuWallMs;
-      const t0 = performance.now();
-      void g.device.queue.onSubmittedWorkDone().then(() => {
-        sink.push(performance.now() - t0);
-        if (sink.length > 20_000) sink.splice(0, sink.length - 20_000);
-      });
+    try {
+      const enc = g.device.createCommandEncoder({ label: 'stage3' });
+      clearTargets(enc, targets);
+      this.passes.run(enc, targets, ctx);
+      g.device.queue.submit([enc.finish()]);
+      this.passes.afterSubmit();
+      if (this.frameGpuWallMs) {
+        const sink = this.frameGpuWallMs;
+        const t0 = performance.now();
+        void g.device.queue.onSubmittedWorkDone().then(() => {
+          sink.push(performance.now() - t0);
+          if (sink.length > 20_000) sink.splice(0, sink.length - 20_000);
+        });
+      }
+    } catch (e) {
+      // e.g. finish() on an encoder a failed pass left half-recorded: skip the frame, keep looping
+      this.setError(`frame failed: ${e instanceof Error ? e.message : String(e)}`);
     }
     this.afterFrame?.();
   }

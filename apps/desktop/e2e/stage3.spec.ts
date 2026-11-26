@@ -20,6 +20,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/preload-check'; // Window.api typing
 import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRiffStage3 typing
 import {
@@ -97,7 +98,7 @@ test.beforeAll(async () => {
     timeout: 90_000,
   });
   // Open the stage-3 view (Cmd+Shift+3) and loop the clip.
-  await page.keyboard.press('Meta+Shift+3');
+  await page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
   await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
     timeout: 30_000,
   });

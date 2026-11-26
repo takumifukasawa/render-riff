@@ -188,6 +188,7 @@ function Stage3Canvas() {
       c.stop();
       window.removeEventListener('keydown', onFieldKey);
       fieldCtl.dispose();
+      layer.dispose();
       setActiveVfxLayer(null);
       setActiveFieldPass(null);
       unMidi();

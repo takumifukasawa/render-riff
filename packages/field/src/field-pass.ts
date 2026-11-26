@@ -28,8 +28,17 @@ import {
   type PipelineApplyResult,
   type SharedResourceRegistry,
 } from '@render-riff/gpu-pass';
-import { encodeAdd } from './fixed-point';
-import { centerInFront, DEFAULT_FIELD_CENTER, makeGrid, type FieldGrid, type Vec3 } from './grid';
+import { depthSplatAdd } from './fixed-point';
+import {
+  centerInFront,
+  DEFAULT_FIELD_CELL,
+  DEFAULT_FIELD_CENTER,
+  DEFAULT_FIELD_SIZE,
+  fitGrid,
+  makeGrid,
+  type FieldGrid,
+  type Vec3,
+} from './grid';
 import {
   FIELD_DENSITY_CONTRACT,
   FIELD_GRID_BYTES,
@@ -75,6 +84,8 @@ export interface FieldPassOptions<
   midiSlots?: () => ArrayLike<number>;
   onDiagnostics?: (list: readonly D[]) => void;
   log?: Pick<Console, 'info' | 'warn'>;
+  /** Grid error state changes (null = healthy), e.g. for a HUD. Fires on change only. */
+  onError?: (message: string | null) => void;
 }
 
 /**
@@ -96,6 +107,8 @@ export interface FieldStats {
     splatCpu: number | null;
   };
   updateRevision: number | null;
+  /** Grid problem (clamped cell / rejected size), null when healthy. */
+  error: string | null;
   diagnostics: number;
   firstDiagnostic: string | null;
 }
@@ -128,7 +141,7 @@ export class FieldPass<
   readonly name = 'field';
   readonly slot = 'transparent' as const;
   readonly params: FieldParamSet;
-  private grid_: FieldGrid;
+  private grid_!: FieldGrid;
   private gpu: Gpu | null = null;
   private clearPending = true;
   private updateCpu: number | null = null;
@@ -139,7 +152,8 @@ export class FieldPass<
   private source_ = DEFAULT_FIELD_UPDATE;
   private apply: { apply(glsl: string): Promise<O> } | null = null;
   private diagnostics_: readonly D[] = [];
-  private readonly slotU = new RevisionSlot<GPUComputePipeline>();
+  private slotU = new RevisionSlot<GPUComputePipeline>();
+  private error_: string | null = null;
   private readonly waiters = new Map<number, Waiter>();
   private swappedRevision: number | null = null;
   private pendingApplied: number | null = null;
@@ -173,9 +187,38 @@ export class FieldPass<
     });
   }
 
+  /**
+   * Grid for the current params at `center`. A request with too many cells gets a larger cell
+   * (error state says so); an invalid one (NaN, <= 0) keeps the last valid size / cell. Never
+   * throws, so `prepare()` cannot fail per frame because of a param.
+   */
   private makeGrid(center: Vec3): FieldGrid {
     const p = this.params.values();
-    return makeGrid({ size: p.size as unknown as Vec3, cell: p.cell, center });
+    const size = p.size as unknown as Vec3;
+    try {
+      const { grid, clamped } = fitGrid({ size, cell: p.cell, center });
+      this.setError(
+        clamped
+          ? `field grid too large: cell enlarged ${p.cell} -> ${+grid.cell.toFixed(4)} m (${grid.cells} cells)`
+          : null,
+      );
+      return grid;
+    } catch (e) {
+      this.setError(`field grid rejected, keeping the last one: ${(e as Error).message}`);
+      const last = this.grid_;
+      if (last) {
+        const lastSize = last.dims.map((d) => d * last.cell) as unknown as Vec3;
+        return makeGrid({ size: lastSize, cell: last.cell, center });
+      }
+      return makeGrid({ size: DEFAULT_FIELD_SIZE, cell: DEFAULT_FIELD_CELL, center });
+    }
+  }
+
+  private setError(message: string | null): void {
+    if (message === this.error_) return;
+    this.error_ = message;
+    if (message) (this.o.log ?? console).warn(`[field] ${message}`);
+    this.o.onError?.(message);
   }
 
   get grid(): FieldGrid {
@@ -222,6 +265,7 @@ export class FieldPass<
       timing: t?.source ?? 'cpu',
       ms: { field: t?.ms.field ?? null, updateCpu: this.updateCpu, splatCpu: this.splatCpu },
       updateRevision: this.swappedRevision,
+      error: this.error_,
       diagnostics: this.diagnostics_.length,
       firstDiagnostic: this.diagnostics_[0]?.message ?? null,
     };
@@ -377,6 +421,8 @@ export class FieldPass<
   }
 
   private attach(device: GPUDevice): void {
+    // A fresh apply controller restarts at revision 1: the slot's latestAccepted must restart too.
+    this.slotU = new RevisionSlot<GPUComputePipeline>();
     this.gpu = this.allocate(device);
     this.provide();
     const factory = this.o.liveUpdate;
@@ -449,8 +495,8 @@ export class FieldPass<
       s[1] = p['depth.gridRows'];
       s[2] = p['depth.minConfidence'];
       s[3] = (p['depth.includeHuman'] ? 1 : 0) | (p['depth.includeNonHuman'] ? 2 : 0);
-      s[4] = encodeAdd(p['depth.weight']);
       this.splatCount = s[0] * s[1];
+      s[4] = depthSplatAdd(p['depth.weight'], this.splatCount);
       g.device.queue.writeBuffer(g.splatBuf, 0, s);
     }
     this.slotSwap();
@@ -534,7 +580,9 @@ export class FieldPass<
     const g = this.gpu;
     if (!g) return;
     for (const rev of [...this.waiters.keys()]) this.resolve(rev, 'disposed', null);
-    this.slotU.clear();
+    this.slotU = new RevisionSlot<GPUComputePipeline>();
+    this.swappedRevision = null;
+    this.pendingApplied = null;
     this.freeBuffers(g);
     g.timers.dispose();
     this.gpu = null;

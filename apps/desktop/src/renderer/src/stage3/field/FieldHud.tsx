@@ -17,6 +17,7 @@ export function fieldHudText(f: AppField): string {
     `field ${s.dims.join('x')} @${s.cell} m · ${s.enabled ? 'on' : 'off'} · ${s.timing} ms ` +
     `${ms(s.ms.field)} (enc upd ${ms(s.ms.updateCpu)} splat ${ms(s.ms.splatCpu)}) · debug(${d.view}) ${ms(d.ms)} · ` +
     `upd r${s.updateRevision ?? '-'}` +
+    (s.error ? ` · ${s.error}` : '') +
     (s.diagnostics > 0 ? ` · ${s.diagnostics} err: ${s.firstDiagnostic ?? ''}` : '')
   );
 }
