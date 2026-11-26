@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CaptureStatus, RecordingInfo } from '../../../shared/capture';
-import { clipLabel, formatElapsed } from './controls-model';
+import { clampSeekIndex, clipLabel, formatElapsed, summarizeConnection } from './controls-model';
 
 const BTN = 'rounded bg-neutral-800 px-2 py-0.5 hover:bg-neutral-700 disabled:opacity-40';
 
@@ -9,7 +9,14 @@ const BTN = 'rounded bg-neutral-800 px-2 py-0.5 hover:bg-neutral-700 disabled:op
  * elapsed time, the clip list, Play / Loop / Stop. Talks to `window.api.capture`; frames reach
  * the renderer through the usual capture source, nothing here touches them.
  */
-export function CaptureControls() {
+const TONE: Record<string, string> = {
+  idle: 'bg-neutral-800 text-neutral-300',
+  ok: 'bg-emerald-900 text-emerald-200',
+  warn: 'bg-amber-900 text-amber-200',
+  error: 'bg-red-900 text-red-200',
+};
+
+export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = {}) {
   const api = window.api?.capture;
   const [status, setStatus] = useState<CaptureStatus | null>(null);
   const [clips, setClips] = useState<RecordingInfo[]>([]);
@@ -68,11 +75,31 @@ export function CaptureControls() {
   };
 
   if (!api) return null;
+  const conn = summarizeConnection(status);
   return (
     <div
       className="border-vj-panel-border bg-vj-panel text-vj-panel-fg flex flex-wrap items-center gap-3 border-t px-3 py-1 text-xs"
       data-slot="capture-controls"
     >
+      <button
+        type="button"
+        className={`rounded px-2 py-0.5 ${TONE[conn.tone]}`}
+        data-slot="capture-conn"
+        data-tone={conn.tone}
+        title="Capture connection: click to open the capture debug view (Cmd/Ctrl+Shift+D)"
+        onClick={onOpenDebug}
+      >
+        {conn.label}
+      </button>
+      {conn.detail ? (
+        <span
+          className={conn.tone === 'error' ? 'text-red-400' : 'text-amber-300'}
+          data-slot="capture-conn-detail"
+        >
+          {conn.detail}
+        </span>
+      ) : null}
+      <span className="opacity-40">|</span>
       {recording ? (
         <button className={BTN} onClick={run(() => api.stopRecording())}>
           Stop rec
@@ -119,10 +146,32 @@ export function CaptureControls() {
         Stop
       </button>
       {playing ? (
-        <span className="font-mono opacity-80" data-slot="play-state">
-          playing {play.index + 1}/{play.count}
-          {play.loop ? ` · loop ${play.loops + 1}` : ''}
-        </span>
+        <>
+          <button
+            className={BTN}
+            data-slot="play-pause"
+            onClick={run(() => api.pausePlayback(!play.paused))}
+          >
+            {play.paused ? 'Resume' : 'Pause'}
+          </button>
+          <input
+            type="range"
+            aria-label="Seek"
+            data-slot="play-seek"
+            className="w-40"
+            min={0}
+            max={Math.max(0, play.count - 1)}
+            step={1}
+            value={clampSeekIndex(play.index, play.count)}
+            onChange={(e) =>
+              run(() => api.seekPlayback(clampSeekIndex(Number(e.target.value), play.count)))()
+            }
+          />
+          <span className="font-mono opacity-80" data-slot="play-state">
+            {play.paused ? 'paused' : 'playing'} {Math.max(0, play.index) + 1}/{play.count}
+            {play.loop ? ` · loop ${play.loops + 1}` : ''}
+          </span>
+        </>
       ) : null}
       {error ? <span className="text-red-400">{error}</span> : null}
     </div>
