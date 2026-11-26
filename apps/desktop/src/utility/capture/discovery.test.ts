@@ -17,9 +17,7 @@ describe('dialAddresses', () => {
     ]);
   });
   it('real S08 record: Wi-Fi 172.x plus IPv6 link-local picks the Wi-Fi IPv4', () => {
-    expect(dialAddresses(svc(['fe80::14b2:f782:764b:29a1', '192.0.2.10']))).toEqual([
-      '192.0.2.10',
-    ]);
+    expect(dialAddresses(svc(['fe80::14b2:f782:764b:29a1', '192.0.2.10']))).toEqual(['192.0.2.10']);
   });
   it('cable link-local v4 never beats Wi-Fi, in any arrival order', () => {
     const a = dialAddresses(svc(['169.254.224.9', '192.0.2.10', '10.0.0.7']));
