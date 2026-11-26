@@ -63,7 +63,7 @@ describe('lane params', () => {
 describe('VfxLayer (no GPU)', () => {
   it('lane ParamSets drive throttle and node params; initialThrottle and setThrottle go through them', () => {
     const layer = new VfxLayer({ initialThrottle: [1] });
-    expect(layer.laneIds()).toEqual(['pointcloud']);
+    expect(layer.laneIds()).toContain('pointcloud');
     const p = layer.params('pointcloud');
     expect(p.get('throttle')).toBe(1);
     expect(layer.stats()[0]!.throttle).toBe(1);
@@ -74,7 +74,7 @@ describe('VfxLayer (no GPU)', () => {
     p.setAny('spawn.gridCols', 10);
     p.setAny('spawn.gridRows', 10);
     p.setAny('throttle', 1);
-    expect(layer.paramSets()).toEqual([p]);
+    expect(layer.paramSets()[0]).toBe(p);
   });
 
   it('MIDI targets bind lane throttle by param id (vfx.<lane>.throttle)', () => {

@@ -1,0 +1,98 @@
+/**
+ * Blocks of the Voxels effect (T307): SetLifetimePow, SnapToGrid, SizeOverLife, OutputMesh.
+ * Registered into the block registry by blocks.ts. See blocks.ts for the WGSL calling convention.
+ */
+import type { BlockDef } from './blocks';
+import { VFX_CURVE_SAMPLES, curveParamNames } from './curve';
+import { MESH_IDS, SNAP_WGSL } from './mesh';
+
+const SET_LIFETIME_POW: BlockDef = {
+  id: 'SetLifetimePow',
+  stage: 'initialize',
+  doc: 'Lifetime = mix(min, max, random^power) seconds; a high power makes most particles short-lived.',
+  inputs: [],
+  outputs: [],
+  params: [
+    { name: 'min', type: 'float', default: 0, min: 0, max: 600 },
+    { name: 'max', type: 'float', default: 0.4, min: 0, max: 600 },
+    { name: 'power', type: 'float', default: 1, min: 0.01, max: 64 },
+  ],
+  wgsl: /* wgsl */ `
+fn blk_SetLifetimePow(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, lo: f32, hi: f32,
+    power: f32) {
+  (*pt).velocity.w = mix(lo, hi, pow(ctxRand(ctx), power));
+}
+`,
+};
+
+const SNAP_TO_GRID: BlockDef = {
+  id: 'SnapToGrid',
+  stage: 'initialize',
+  doc:
+    'Snaps the spawn position to the centre of its grid cell, (floor(p / cell) + 0.5) * cell ' +
+    '(cell 0 = off). OutputMesh.snapCell re-snaps at draw time so drifting particles stay on the grid.',
+  inputs: [],
+  outputs: [],
+  params: [{ name: 'cell', type: 'float', default: 0.01, min: 0, max: 10 }],
+  wgsl: /* wgsl */ `${SNAP_WGSL}
+fn blk_SnapToGrid(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, cell: f32) {
+  (*pt).position = vec4f(vfxSnapToGrid((*pt).position.xyz, cell), (*pt).position.w);
+}
+`,
+};
+
+const CURVE_PARAMS = curveParamNames().map((name) => ({
+  name,
+  type: 'float' as const,
+  default: 1,
+  min: 0,
+  max: 16,
+}));
+
+const SIZE_OVER_LIFE: BlockDef = {
+  id: 'SizeOverLife',
+  stage: 'update',
+  doc:
+    `Size = size x curve(age / lifetime): the curve is a ${VFX_CURVE_SAMPLES}-sample LUT ` +
+    '(params k0..k7, t = i / 7, linear between samples; build it with curveParams()). ' +
+    'Writes attrib.x every frame (absolute, so it does not compound).',
+  inputs: [],
+  outputs: [],
+  params: [{ name: 'size', type: 'float', default: 0.01, min: 0, max: 10 }, ...CURVE_PARAMS],
+  wgsl: /* wgsl */ `
+fn blk_SizeOverLife(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, size: f32,
+    ${curveParamNames()
+      .map((n) => `${n}: f32`)
+      .join(', ')}) {
+  let lut = array<f32, ${VFX_CURVE_SAMPLES}>(${curveParamNames().join(', ')});
+  let t = clamp((*pt).position.w / max((*pt).velocity.w, 1.0e-6), 0.0, 1.0) * ${VFX_CURVE_SAMPLES - 1}.0;
+  let i = u32(min(floor(t), ${VFX_CURVE_SAMPLES - 2}.0));
+  (*pt).attrib.x = size * mix(lut[i], lut[i + 1u], t - f32(i));
+}
+`,
+};
+
+/** Output: codegen emits the vertex / fragment shader (mesh.ts `meshRenderShader`). */
+const OUTPUT_MESH: BlockDef = {
+  id: 'OutputMesh',
+  stage: 'output',
+  doc:
+    'Opaque instanced mesh per particle (depth write + test): scale = attrib.x x sizeScale, ' +
+    'colour = particle colour, placeholder Lambert (fixed key light + ambient). snapCell > 0 ' +
+    'snaps the drawn centre to a grid. `mesh` picks a built-in mesh (cube).',
+  inputs: [],
+  outputs: [],
+  params: [
+    { name: 'mesh', type: 'enum', default: 'cube', options: MESH_IDS, codegen: true },
+    { name: 'sizeScale', type: 'float', default: 1, min: 0, max: 100 },
+    { name: 'snapCell', type: 'float', default: 0, min: 0, max: 10 },
+  ],
+  wgsl: '',
+};
+
+export const VOXEL_BLOCKS: readonly BlockDef[] = [
+  SET_LIFETIME_POW,
+  SNAP_TO_GRID,
+  SIZE_OVER_LIFE,
+  OUTPUT_MESH,
+];

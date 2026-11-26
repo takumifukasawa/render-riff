@@ -17,6 +17,8 @@
  *   `rgbTex`, `rgbSampler`).
  */
 
+import { VOXEL_BLOCKS } from './blocks-voxels';
+
 export type VfxStage = 'spawn' | 'initialize' | 'update' | 'output';
 export const VFX_STAGES: readonly VfxStage[] = ['spawn', 'initialize', 'update', 'output'];
 
@@ -260,13 +262,17 @@ fn blk_Drag(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, coefficient: f
 const TURBULENCE: BlockDef = {
   id: 'Turbulence',
   stage: 'update',
-  doc: 'Curl of a value-noise vector field: v += curl(noise(p * frequency + t * speed)) * strength * dt.',
+  doc:
+    'Curl of a value-noise vector field: v += curl(noise(p * frequency + t * speed)) * strength * dt. ' +
+    'octaves > 1 sums octaves of doubling frequency and halving amplitude (normalised, so strength ' +
+    'keeps its meaning).',
   inputs: [],
   outputs: [],
   params: [
     { name: 'strength', type: 'float', default: 1, min: 0, max: 1000 },
     { name: 'frequency', type: 'float', default: 2, min: 0, max: 1000 },
     { name: 'speed', type: 'float', default: 0.5, min: 0, max: 100 },
+    { name: 'octaves', type: 'int', default: 1, min: 1, max: 8 },
   ],
   wgsl: /* wgsl */ `
 fn vfxHash3(p: vec3f) -> f32 {
@@ -303,9 +309,19 @@ fn vfxCurl(p: vec3f) -> vec3f {
   return vec3f(py.z - pz.y, pz.x - px.z, px.y - py.x) / (2.0 * e);
 }
 fn blk_Turbulence(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, strength: f32,
-    frequency: f32, speed: f32) {
-  let p = (*pt).position.xyz * frequency + vec3f(lane.time * speed);
-  let dv = vfxCurl(p) * strength * lane.dt;
+    frequency: f32, speed: f32, octaves: f32) {
+  let n = u32(clamp(octaves, 1.0, 8.0));
+  var sum = vec3f(0.0);
+  var amp = 1.0;
+  var norm = 0.0;
+  var freq = frequency;
+  for (var o = 0u; o < n; o++) {
+    sum += vfxCurl((*pt).position.xyz * freq + vec3f(lane.time * speed)) * amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2.0;
+  }
+  let dv = (sum / norm) * strength * lane.dt;
   (*pt).velocity = vec4f((*pt).velocity.xyz + dv, (*pt).velocity.w);
 }
 `,
@@ -371,5 +387,6 @@ export const BLOCKS: ReadonlyMap<string, BlockDef> = new Map(
     AGE_AND_KILL,
     OUTPUT_POINT,
     OUTPUT_QUAD,
+    ...VOXEL_BLOCKS,
   ].map((b) => [b.id, b]),
 );

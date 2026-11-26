@@ -2,6 +2,7 @@
  * Dev hooks for the VFX lanes (build-time flags, shared/build-flags.ts; stripped from production
  * builds):
  * - VITE_VFX_POINTCLOUD_ON=1: lane 0 (PointCloud) starts at Throttle 1 instead of 0.
+ * - VITE_VFX_VOXELS_ON=1: the Voxels lane (lane 1) starts at Throttle 1 instead of 0.
  * - VITE_VFX_DEV_EDIT_MS=N: N ms after the view opened, apply DEV_EDIT_UPDATE to PointCloud and
  *   log `[vfx-dev]` mean velocity of the alive particles before and after (live-edit evidence).
  * - window.__renderRiffVfx (installed when either flag or the test hooks are on):
@@ -11,11 +12,17 @@
 import type { AppVfxLayer as VfxLayer } from './vfx-layer';
 
 export const VFX_POINTCLOUD_ON = import.meta.env['VITE_VFX_POINTCLOUD_ON'] === '1';
+export const VFX_VOXELS_ON = import.meta.env['VITE_VFX_VOXELS_ON'] === '1';
 export const VFX_DEV_EDIT_MS = Number(import.meta.env['VITE_VFX_DEV_EDIT_MS'] ?? 0);
 const TEST_HOOKS =
   import.meta.env['VITE_RENDER_RIFF_TEST_HOOKS'] === '1' ||
   import.meta.env['VITE_RENDER_RIFF_SELFTEST'] === '1';
-export const VFX_DEV_HOOK = VFX_POINTCLOUD_ON || VFX_DEV_EDIT_MS > 0 || TEST_HOOKS;
+/** Initial Throttle per lane index: [PointCloud, Voxels]. */
+export const VFX_INITIAL_THROTTLE: readonly number[] = [
+  VFX_POINTCLOUD_ON ? 1 : 0,
+  VFX_VOXELS_ON ? 1 : 0,
+];
+export const VFX_DEV_HOOK = VFX_POINTCLOUD_ON || VFX_VOXELS_ON || VFX_DEV_EDIT_MS > 0 || TEST_HOOKS;
 
 /** Rising, swirling update used by the dev edit (visibly different from the default). */
 export const DEV_EDIT_UPDATE = `// dev edit: rise + swirl
