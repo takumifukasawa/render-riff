@@ -16,7 +16,7 @@
 | 適用レイテンシ | 記録済み | [references/apply-latency.md](references/apply-latency.md) |
 | 段階2 | 検証済み（実機確認込み、main、push 済み） | [plans/completed/stage2-iphone-capture.md](plans/completed/stage2-iphone-capture.md)、docs/references/live-capture-s08.md、docs/references/device-check-stage2.md |
 | 段階3 | 完了（`harness check --full` 18/18、e2e 31、leak-audit main..stage3 clean、2026-11-27）。`stage3` 未 push | [plans/active/stage3-rcam-look.md](plans/active/stage3-rcam-look.md)、decisions/0008・0009・0010、[references/stage3-budget.md](references/stage3-budget.md) |
-| 段階4 | 設計前（下書き v2、Fable レビュー済み 31 件反映） | 非公開ノート `~/Documents/developer/render-riff-notes/stage4-design-draft-v2.md`・`stage4-design-review.md`、[references/multiwindow-webgpu-spike.md](references/multiwindow-webgpu-spike.md)、[references/look-gap-limixer-rcam4.md](references/look-gap-limixer-rcam4.md)、S402 の結果（ブランチ `takumifukasawa/s402-probes` の docs/references/stage4-probes-s402.md） |
+| 段階4 | 設計前（下書き v2、Fable レビュー済み 31 件反映） | 非公開ノート `~/Documents/developer/render-riff-notes/stage4-design-draft-v2.md`・`stage4-design-review.md`、[references/multiwindow-webgpu-spike.md](references/multiwindow-webgpu-spike.md)、[references/look-gap-limixer-rcam4.md](references/look-gap-limixer-rcam4.md)、[references/stage4-probes-s402.md](references/stage4-probes-s402.md)（試作コードはブランチ `takumifukasawa/s401-multiwindow`・`takumifukasawa/s402-probes` に残す） |
 
 ## NEXT（依存順）
 
