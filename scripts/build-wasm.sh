@@ -40,8 +40,11 @@ if [ "$have" != "$version" ]; then
   cargo install --locked --root "$tools" wasm-bindgen-cli --version "=$version"
 fi
 
+# Honour CARGO_TARGET_DIR / build.target-dir: ask cargo where the target dir is.
+target_dir="$(cargo metadata --format-version 1 --no-deps | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).target_directory))')"
+
 rm -rf "$out"
-"$bindgen" --target nodejs --out-dir "$out" "target/$target/release/${crate//-/_}.wasm"
+"$bindgen" --target nodejs --out-dir "$out" "$target_dir/$target/release/${crate//-/_}.wasm"
 # The workspace is "type": "module"; the nodejs target emits CommonJS.
 printf '{ "type": "commonjs" }\n' > "$out/package.json"
 echo "build-wasm: wrote $out ($(du -sh "$out" | cut -f1))"

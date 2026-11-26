@@ -5,10 +5,6 @@
 
 Entries below use one heading per item (date + title).
 
-## 2026-11-25 `scripts/build-wasm.sh` ignores `CARGO_TARGET_DIR`
-- It reads a relative `target/`, so a shared target dir needs a `target` symlink (seen in parallel worktrees, T04).
-- Fix: resolve the target dir via `cargo metadata --format-version 1 | jq -r .target_directory`.
-
 ## 2026-11-25 Renderer tsconfig includes `node` types
 - `apps/desktop/tsconfig.web.json` got `types: ["node", "vite/client"]` because the renderer type-imports `packages/shader-compiler-wasm/src/index.ts`, which imports `node:*`.
 - Fix: split the WASM package's pure result types into a node-free module and drop `node` from the renderer types.
