@@ -1,6 +1,8 @@
 // npm run measure [-- N]  — apply -> first-frame latency, 1 first + N continuous edits.
-// Launches the app in background mode (no focus steal), waits for the result JSON, adds machine
-// info, prints a docs/references/apply-latency.md table row, and makes sure Electron is gone.
+// Launches the app in background mode (no focus steal; on macOS through the LSUIElement Electron
+// copy from scripts/electron-bg.mjs, so the launch itself cannot activate it), waits for the
+// result JSON, adds machine info, prints a docs/references/apply-latency.md table row, and makes
+// sure Electron is gone.
 //   MEASURE_N=30 (default)   number of continuous edits
 //   MEASURE_TIMEOUT_MS=180000
 import { spawn, execFileSync } from 'node:child_process';
@@ -10,6 +12,7 @@ import { cpus, release } from 'node:os';
 import console from 'node:console';
 import process from 'node:process';
 import { clearTimeout, setTimeout } from 'node:timers';
+import { electronBgEnv } from './electron-bg.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const n = Number(process.argv[2] ?? process.env.MEASURE_N ?? 30);
@@ -34,6 +37,7 @@ const child = spawn('npx', ['electron-vite', 'dev'], {
   stdio: 'ignore',
   env: {
     ...process.env,
+    ...electronBgEnv(),
     RENDER_RIFF_BACKGROUND: '1',
     VITE_RENDER_RIFF_MEASURE: String(n),
     RENDER_RIFF_MEASURE_OUT: out,
@@ -58,8 +62,12 @@ const timer = setTimeout(() => {
   killTree();
 }, timeoutMs);
 // The app quits itself after writing the result; give electron-vite a moment, then force.
-await Promise.race([exited, new Promise((r) => setTimeout(r, timeoutMs + 1000))]);
+// (Clear the race's own timer too: a pending timer kept the process alive until timeoutMs after
+// the result was already printed.)
+let raceTimer;
+await Promise.race([exited, new Promise((r) => (raceTimer = setTimeout(r, timeoutMs + 1000)))]);
 clearTimeout(timer);
+clearTimeout(raceTimer);
 await new Promise((r) => setTimeout(r, 500));
 killTree(); // leftovers (electron-vite dev server) if the group survived
 

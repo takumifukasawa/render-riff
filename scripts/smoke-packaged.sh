@@ -3,7 +3,10 @@
 # launch its binary in background mode with RENDER_RIFF_SMOKE=1 (one compile through the
 # real utility process using the WASM under Resources/, then quit) and assert ok=true.
 # Uses a throwaway userData dir so the user's real sketches are never touched.
-# Never uses `open`: the binary is run directly with RENDER_RIFF_BACKGROUND=1 (no focus steal).
+# Never uses `open`: the binary is run directly with RENDER_RIFF_BACKGROUND=1, and from an APFS
+# clone of the built .app whose Info.plist has LSUIElement=true (re-signed ad-hoc), so macOS
+# cannot activate it at launch (T313; same mechanism as scripts/electron-bg.mjs). The built .app
+# itself stays untouched.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,7 +16,6 @@ fi
 
 npm run package:dir >/dev/null 2>&1 || { echo "package:dir failed; run: npm run package:dir"; exit 1; }
 APP=apps/desktop/dist/package/mac-arm64/RenderRiff.app
-BIN="$APP/Contents/MacOS/RenderRiff"
 # Packaging must never bake test hooks: neither the build output that went into app.asar nor the
 # asar itself may contain the hook name (it is only referenced when VITE_RENDER_RIFF_TEST_HOOKS=1).
 if grep -rq '__renderRiffTest' apps/desktop/out/renderer || grep -aq '__renderRiffTest' "$APP/Contents/Resources/app.asar"; then
@@ -21,7 +23,14 @@ if grep -rq '__renderRiffTest' apps/desktop/out/renderer || grep -aq '__renderRi
 fi
 UD=$(mktemp -d)
 LOG=$(mktemp)
-trap 'rm -rf "$UD" "$LOG"' EXIT
+BG=$(mktemp -d)
+trap 'rm -rf "$UD" "$LOG" "$BG"' EXIT
+
+# LSUIElement clone of the packaged app (the smoke checks paths under Contents/, which the clone keeps).
+cp -c -R "$APP" "$BG/RenderRiff.app" 2>/dev/null || cp -R "$APP" "$BG/RenderRiff.app"
+plutil -replace LSUIElement -bool YES "$BG/RenderRiff.app/Contents/Info.plist"
+codesign --force --deep -s - "$BG/RenderRiff.app" >/dev/null 2>&1 || { echo "ad-hoc re-sign of the LSUIElement clone failed"; exit 1; }
+BIN="$BG/RenderRiff.app/Contents/MacOS/RenderRiff"
 
 RENDER_RIFF_BACKGROUND=1 RENDER_RIFF_SMOKE=1 "$BIN" --user-data-dir="$UD" >"$LOG" 2>&1 &
 PID=$!
