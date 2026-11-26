@@ -11,7 +11,7 @@
 #   but do not fail: a notification or the user's own app can legitimately come up).
 # The sampler is one long-lived JXA process (NSWorkspace.frontmostApplication and
 # CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly), front-to-back, first window with
-# layer 0, alpha > 0 and at least 100x100; refreshed by running its run loop for 50 ms per
+# layer 0, alpha > 0, at least 100x100 and overlapping a display; refreshed by running its run loop for 50 ms per
 # sample): spawning `lsappinfo front` per sample cannot keep a 50 ms cadence from an agent shell
 # (100-250 ms jitter). No Accessibility or Screen Recording permission needed (owner name/pid
 # only, never window titles).
@@ -30,7 +30,22 @@ cat >"$dir/sampler.js" <<'JXA'
 ObjC.import('AppKit');
 ObjC.import('CoreGraphics');
 ObjC.import('Foundation');
+// Display rects in CG (top-left origin) coordinates, like kCGWindowBounds.
+function displays() {
+  const screens = $.NSScreen.screens;
+  const h = screens.objectAtIndex(0).frame.size.height;
+  const out = [];
+  for (let i = 0; i < screens.count; i++) {
+    const f = screens.objectAtIndex(i).frame;
+    out.push({ x: f.origin.x, y: h - (f.origin.y + f.size.height), w: f.size.width, h: f.size.height });
+  }
+  return out;
+}
+function onSomeDisplay(x, y, w, h, ds) {
+  return ds.some((d) => x < d.x + d.w && x + w > d.x && y < d.y + d.h && y + h > d.y);
+}
 function topWindowOwner() {
+  const ds = displays();
   const ref = $.CGWindowListCopyWindowInfo(
     $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements,
     $.kCGNullWindowID,
@@ -42,7 +57,12 @@ function topWindowOwner() {
     if (d.objectForKey('kCGWindowLayer').js !== 0) continue;
     if (d.objectForKey('kCGWindowAlpha').js <= 0) continue;
     const b = d.objectForKey('kCGWindowBounds');
-    if (b.objectForKey('Width').js < 100 || b.objectForKey('Height').js < 100) continue;
+    const w = b.objectForKey('Width').js;
+    const h = b.objectForKey('Height').js;
+    if (w < 100 || h < 100) continue;
+    // Ordered in but placed outside every display (background mode's off-screen window): covers
+    // nothing, so it is not "on top".
+    if (!onSomeDisplay(b.objectForKey('X').js, b.objectForKey('Y').js, w, h, ds)) continue;
     return d.objectForKey('kCGWindowOwnerPID').js + ' ' + d.objectForKey('kCGWindowOwnerName').js;
   }
   return '?';
