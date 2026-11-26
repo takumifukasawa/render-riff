@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "lanes": [
+    {
+      "effect": "pointcloud",
+      "throttleMidiSlot": 0,
+      "params": {}
+    }
+  ]
+}

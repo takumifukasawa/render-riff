@@ -1,0 +1,76 @@
+/**
+ * Spawn-count math and the lane sleep timer (pure; decision 0008: rate = base x Throttle^2,
+ * lanes sleep when Throttle <= 0.01 for 1 s).
+ *
+ * The CPU computes the *request*; the GPU prepare kernel caps it by the exact free-slot count
+ * (`min(request, dead)`, same as `spawnCountPerFrame`'s cap) because the CPU only sees alive
+ * counts through a throttled, late readback.
+ */
+
+export const SLEEP_THRESHOLD = 0.01;
+export const SLEEP_AFTER_S = 1;
+
+export const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
+
+/** round(baseRate * Throttle^2 * dt), capped by the free slots. */
+export function spawnCountPerFrame(
+  baseRate: number,
+  throttle: number,
+  dt: number,
+  freeSlots: number,
+): number {
+  const t = clamp01(throttle);
+  const n = Math.round(Math.max(0, baseRate) * t * t * Math.max(0, dt));
+  return Math.max(0, Math.min(n, Math.floor(freeSlots)));
+}
+
+/** Per refresh burst (trigger = captureBurst): round(base * Throttle^2), capped by free slots. */
+export function burstCount(base: number, throttle: number, freeSlots: number): number {
+  const t = clamp01(throttle);
+  return Math.max(0, Math.min(Math.round(Math.max(0, base) * t * t), Math.floor(freeSlots)));
+}
+
+/**
+ * `spawnCountPerFrame` with the rounding remainder carried to the next frame, so low rates
+ * still spawn (10/s at 60 fps would round to 0 every frame). Over many frames the total equals
+ * round(baseRate * Throttle^2 * sum(dt)) within one particle.
+ */
+export class RateAccumulator {
+  private carry = 0;
+
+  next(baseRate: number, throttle: number, dt: number, freeSlots: number): number {
+    const t = clamp01(throttle);
+    const want = Math.max(0, baseRate) * t * t * Math.max(0, dt) + this.carry;
+    const n = Math.max(0, Math.round(want));
+    this.carry = want - n;
+    const capped = Math.min(n, Math.max(0, Math.floor(freeSlots)));
+    if (capped < n) this.carry = 0; // full: do not bank a backlog
+    return capped;
+  }
+
+  reset(): void {
+    this.carry = 0;
+  }
+}
+
+/**
+ * Sleeping = Throttle has been <= SLEEP_THRESHOLD for SLEEP_AFTER_S seconds (no dispatch, no
+ * draw). Waking is immediate. Starts asleep (lanes default to off).
+ */
+export class SleepTimer {
+  private low: number;
+
+  constructor(startAsleep = true) {
+    this.low = startAsleep ? SLEEP_AFTER_S : 0;
+  }
+
+  update(throttle: number, dt: number): boolean {
+    if (throttle > SLEEP_THRESHOLD) this.low = 0;
+    else this.low = Math.min(SLEEP_AFTER_S, this.low + Math.max(0, dt));
+    return this.sleeping;
+  }
+
+  get sleeping(): boolean {
+    return this.low >= SLEEP_AFTER_S;
+  }
+}

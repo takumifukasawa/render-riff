@@ -1,0 +1,302 @@
+/**
+ * Effect graph -> WGSL for one lane (pure string generation, no GPU).
+ *
+ * Per frame a lane runs, in one compute pass (see docs/architecture.md, VFX):
+ *   prepare  (1 thread)  budget = min(spawnRequest, dead); aliveNext = 0; indirect args
+ *   update   (GLSL user `update`, vfxUpdate template; indirect over alive)  integrate
+ *   post     (WGSL update blocks in graph order, incl. AgeAndKill; indirect over alive)
+ *            dead -> dead stack (atomicAdd), alive -> aliveNext (atomicAdd)
+ *   spawn    (spawn + initialize blocks; indirect over budget)
+ *            rejected samples return early; accepted pop the dead stack (atomicSub)
+ *   finalize (1 thread)  alive = aliveNext; draw args instanceCount = alive
+ * then the output draw (drawIndirect) reads the list just written. The alive lists ping-pong.
+ */
+import { CAMERA_WGSL } from '../camera/uniforms';
+import { WGSL_TYPE, type BlockDef } from './blocks';
+import { LANE_FLAG } from './layout';
+import { VFX_PARAM_SLOTS, type ResolvedEffect, type ResolvedNode } from './schema';
+
+/** Bind group 0 binding numbers shared by every lane kernel (each kernel uses a subset). */
+export const B = {
+  cam: 0,
+  lane: 1,
+  particles: 2,
+  counters: 3,
+  dead: 4,
+  aliveNext: 5,
+  aliveCur: 6,
+  args: 7,
+  depth: 8,
+  confidence: 9,
+  mask: 10,
+  rgb: 11,
+  sampler: 12,
+} as const;
+
+export type OutputKind = 'point' | 'quad';
+export type BlendKind = 'alpha' | 'additive';
+
+export interface LaneShaders {
+  prepare: string;
+  post: string;
+  spawn: string;
+  finalize: string;
+  render: string;
+  output: { kind: OutputKind; blend: BlendKind; vertsPerParticle: number };
+}
+
+const COMMON = /* wgsl */ `
+struct Particle { position: vec4f, velocity: vec4f, color: vec4f, attrib: vec4f };
+struct Lane {
+  time: f32, dt: f32, throttle: f32, capacity: u32,
+  spawnRequest: u32, frame: u32, vertsPerParticle: u32, flags: u32,
+  vp: array<vec4f, ${VFX_PARAM_SLOTS / 4}>,
+};
+struct Counters {
+  alive: atomic<u32>, dead: atomic<u32>, aliveNext: atomic<u32>, spawnBudget: atomic<u32>,
+  spawned: atomic<u32>, requested: atomic<u32>, r0: u32, r1: u32,
+};
+struct Args {
+  updX: u32, updY: u32, updZ: u32, spX: u32, spY: u32, spZ: u32,
+  drawVerts: u32, drawInstances: u32, drawFirstVertex: u32, drawFirstInstance: u32, r0: u32, r1: u32,
+};
+const LANE_HAS_DEPTH: u32 = ${LANE_FLAG.hasDepth}u;
+const LANE_HAS_CONFIDENCE: u32 = ${LANE_FLAG.hasConfidence}u;
+const LANE_HAS_MASK: u32 = ${LANE_FLAG.hasMask}u;
+`;
+
+const CTX = /* wgsl */ `
+struct Ctx { rng: u32, index: u32, count: u32 };
+fn vfxPcg(v: u32) -> u32 {
+  let s = v * 747796405u + 2891336453u;
+  let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (w >> 22u) ^ w;
+}
+fn ctxRand(ctx: ptr<function, Ctx>) -> f32 {
+  (*ctx).rng = vfxPcg((*ctx).rng);
+  return f32((*ctx).rng >> 8u) / 16777216.0;
+}
+fn P(k: u32) -> f32 { return lane.vp[k / 4u][k % 4u]; }
+// Mirrors filter.ts passesFilter().
+fn vfxPassesFilter(d: f32, conf: u32, person: bool, minConf: u32, human: bool, nonHuman: bool) -> bool {
+  if (!(d > 0.0 && d < 1.0e9)) { return false; }
+  if (conf < minConf) { return false; }
+  return select(nonHuman, human, person);
+}
+`;
+
+function blockArgs(n: ResolvedNode, eff: ResolvedEffect): string[] {
+  const args: string[] = [];
+  for (const p of n.block.inputs) {
+    const src = eff.inputs.get(`${n.id}.${p.name}`);
+    if (src) args.push(`n_${src.node}.${src.port}`);
+    else if (n.slots[p.name] !== undefined) args.push(`P(${n.slots[p.name]}u)`);
+    else args.push(p.fallback ?? `${WGSL_TYPE[p.type]}()`);
+  }
+  for (const p of n.block.params) {
+    if (n.block.inputs.some((i) => i.name === p.name)) continue;
+    args.push(`P(${n.slots[p.name]}u)`);
+  }
+  return args;
+}
+
+function callBlock(n: ResolvedNode, eff: ResolvedEffect, onKill: string): string {
+  const call = `blk_${n.block.id}(&pt, &ctx${blockArgs(n, eff)
+    .map((a) => `, ${a}`)
+    .join('')})`;
+  if (n.block.kills) return `  if (!${call}) {\n${onKill}  }\n`;
+  if (n.block.outputs.length > 0 || n.block.rejects) {
+    const rej = n.block.rejects ? `  if (!n_${n.id}.ok) { return; }\n` : '';
+    return `  let n_${n.id} = ${call};\n${rej}`;
+  }
+  return `  ${call};\n`;
+}
+
+function blockFunctions(nodes: readonly ResolvedNode[]): string {
+  const seen = new Map<string, BlockDef>();
+  for (const n of nodes) seen.set(n.block.id, n.block);
+  return [...seen.values()].map((b) => b.wgsl).join('\n');
+}
+
+const bindings = (list: [number, string][]) =>
+  list.map(([b, decl]) => `@group(0) @binding(${b}) ${decl};`).join('\n');
+
+/** Fixed kernels (graph-independent). */
+export const PREPARE_WGSL = /* wgsl */ `
+${COMMON}
+${bindings([
+  [B.lane, 'var<uniform> lane: Lane'],
+  [B.counters, 'var<storage, read_write> counters: Counters'],
+  [B.args, 'var<storage, read_write> args: Args'],
+])}
+@compute @workgroup_size(1) fn main() {
+  let alive = atomicLoad(&counters.alive);
+  let dead = atomicLoad(&counters.dead);
+  let budget = min(lane.spawnRequest, dead);
+  atomicStore(&counters.spawnBudget, budget);
+  atomicStore(&counters.aliveNext, 0u);
+  atomicStore(&counters.spawned, 0u);
+  atomicStore(&counters.requested, lane.spawnRequest);
+  args.updX = (alive + 63u) / 64u; args.updY = 1u; args.updZ = 1u;
+  args.spX = (budget + 63u) / 64u; args.spY = 1u; args.spZ = 1u;
+}
+`;
+
+export const FINALIZE_WGSL = /* wgsl */ `
+${COMMON}
+${bindings([
+  [B.lane, 'var<uniform> lane: Lane'],
+  [B.counters, 'var<storage, read_write> counters: Counters'],
+  [B.args, 'var<storage, read_write> args: Args'],
+])}
+@compute @workgroup_size(1) fn main() {
+  let n = atomicLoad(&counters.aliveNext);
+  atomicStore(&counters.alive, n);
+  args.drawVerts = lane.vertsPerParticle;
+  args.drawInstances = n;
+  args.drawFirstVertex = 0u;
+  args.drawFirstInstance = 0u;
+}
+`;
+
+function postKernel(eff: ResolvedEffect): string {
+  const kill = `    let d = atomicAdd(&counters.dead, 1u);\n    deadList[d] = slot;\n    return;\n`;
+  const body = eff.update.map((n) => callBlock(n, eff, kill)).join('');
+  return /* wgsl */ `
+${COMMON}
+${CAMERA_WGSL}
+${bindings([
+  [B.cam, 'var<uniform> cam: Camera'],
+  [B.lane, 'var<uniform> lane: Lane'],
+  [B.particles, 'var<storage, read_write> particles: array<Particle>'],
+  [B.counters, 'var<storage, read_write> counters: Counters'],
+  [B.dead, 'var<storage, read_write> deadList: array<u32>'],
+  [B.aliveNext, 'var<storage, read_write> aliveNext: array<u32>'],
+  [B.aliveCur, 'var<storage, read_write> aliveCur: array<u32>'],
+])}
+${CTX}
+${blockFunctions(eff.update)}
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x;
+  if (i >= atomicLoad(&counters.alive)) { return; }
+  let slot = aliveCur[i];
+  var pt = particles[slot];
+  var ctx: Ctx;
+  ctx.rng = vfxPcg(slot ^ vfxPcg(lane.frame + 0x9e3779b9u));
+  ctx.index = i;
+  ctx.count = atomicLoad(&counters.alive);
+${body}  particles[slot] = pt;
+  let a = atomicAdd(&counters.aliveNext, 1u);
+  aliveNext[a] = slot;
+}
+`;
+}
+
+function spawnKernel(eff: ResolvedEffect): string {
+  const nodes = [eff.spawn, ...eff.initialize];
+  const body = nodes.map((n) => callBlock(n, eff, '    return;\n')).join('');
+  return /* wgsl */ `
+${COMMON}
+${CAMERA_WGSL}
+${bindings([
+  [B.cam, 'var<uniform> cam: Camera'],
+  [B.lane, 'var<uniform> lane: Lane'],
+  [B.particles, 'var<storage, read_write> particles: array<Particle>'],
+  [B.counters, 'var<storage, read_write> counters: Counters'],
+  [B.dead, 'var<storage, read_write> deadList: array<u32>'],
+  [B.aliveNext, 'var<storage, read_write> aliveNext: array<u32>'],
+  [B.depth, 'var depthTex: texture_2d<f32>'],
+  [B.confidence, 'var confTex: texture_2d<u32>'],
+  [B.mask, 'var maskTex: texture_2d<f32>'],
+  [B.rgb, 'var rgbTex: texture_2d<f32>'],
+  [B.sampler, 'var rgbSampler: sampler'],
+])}
+${CTX}
+${blockFunctions(nodes)}
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x;
+  let budget = atomicLoad(&counters.spawnBudget);
+  if (i >= budget) { return; }
+  var ctx: Ctx;
+  ctx.rng = vfxPcg(i ^ vfxPcg(lane.frame * 1664525u + 1013904223u));
+  ctx.index = i;
+  ctx.count = budget;
+  var pt: Particle;
+  pt.position = vec4f(0.0);
+  pt.velocity = vec4f(0.0, 0.0, 0.0, 1.0);
+  pt.color = vec4f(1.0);
+  pt.attrib = vec4f(0.01, ctxRand(&ctx), 0.0, 0.0);
+${body}  // Accepted: take a dead slot (budget <= dead, so this never underflows).
+  let d = atomicSub(&counters.dead, 1u) - 1u;
+  let slot = deadList[d];
+  particles[slot] = pt;
+  let a = atomicAdd(&counters.aliveNext, 1u);
+  aliveNext[a] = slot;
+  atomicAdd(&counters.spawned, 1u);
+}
+`;
+}
+
+function renderShader(eff: ResolvedEffect): { code: string; output: LaneShaders['output'] } {
+  const out = eff.output;
+  const head = `
+${COMMON}
+${CAMERA_WGSL}
+${bindings([
+  [B.cam, 'var<uniform> cam: Camera'],
+  [B.lane, 'var<uniform> lane: Lane'],
+  [B.particles, 'var<storage, read> particles: array<Particle>'],
+  [B.aliveCur, 'var<storage, read> aliveList: array<u32>'],
+])}
+fn P(k: u32) -> f32 { return lane.vp[k / 4u][k % 4u]; }
+struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
+@fragment fn fs(i: VOut) -> @location(0) vec4f {
+  return vec4f(i.color.rgb * i.color.a, i.color.a);
+}
+`;
+  if (out.block.id === 'OutputPoint') {
+    return {
+      code: `${head}
+@vertex fn vs(@builtin(instance_index) ii: u32) -> VOut {
+  let pt = particles[aliveList[ii]];
+  var o: VOut;
+  o.pos = cam.viewProj * vec4f(pt.position.xyz, 1.0);
+  o.color = pt.color;
+  return o;
+}
+`,
+      output: { kind: 'point', blend: 'alpha', vertsPerParticle: 1 },
+    };
+  }
+  const blend: BlendKind = out.raw['blend'] === 'additive' ? 'additive' : 'alpha';
+  return {
+    code: `${head}
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
+  let pt = particles[aliveList[ii]];
+  var corner = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0),
+                               vec2f(-1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, 1.0));
+  let half = 0.5 * pt.attrib.x * P(${out.slots['sizeScale']}u);
+  var v = cam.view * vec4f(pt.position.xyz, 1.0);
+  v = vec4f(v.xy + corner[vi] * half, v.zw);
+  var o: VOut;
+  o.pos = cam.proj * v;
+  o.color = pt.color;
+  return o;
+}
+`,
+    output: { kind: 'quad', blend, vertsPerParticle: 6 },
+  };
+}
+
+/** Generate every WGSL module of a lane from its resolved effect. */
+export function generateLaneShaders(eff: ResolvedEffect): LaneShaders {
+  const r = renderShader(eff);
+  return {
+    prepare: PREPARE_WGSL,
+    post: postKernel(eff),
+    spawn: spawnKernel(eff),
+    finalize: FINALIZE_WGSL,
+    render: r.code,
+    output: r.output,
+  };
+}
