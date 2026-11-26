@@ -5,18 +5,6 @@
 
 Entries below use one heading per item (date + title).
 
-## 2026-11-25 `scripts/build-wasm.sh` ignores `CARGO_TARGET_DIR`
-- It reads a relative `target/`, so a shared target dir needs a `target` symlink (seen in parallel worktrees, T04).
-- Fix: resolve the target dir via `cargo metadata --format-version 1 | jq -r .target_directory`.
-
-## 2026-11-25 Renderer tsconfig includes `node` types
-- `apps/desktop/tsconfig.web.json` got `types: ["node", "vite/client"]` because the renderer type-imports `packages/shader-compiler-wasm/src/index.ts`, which imports `node:*`.
-- Fix: split the WASM package's pure result types into a node-free module and drop `node` from the renderer types.
-
-## 2026-11-25 Node-only renderer tests type-check under the web tsconfig
-- `packages/vfx/src/free/layout.test.ts` and `engine/fixtures.test.ts` use `/// <reference types="node" />`, so Node globals leak into the web type check (T05).
-- Fix: exclude `**/*.test.ts` from `tsconfig.web.json` and add a test tsconfig. Same fix covers the `node` types entry above.
-
 ## 2026-11-25 Inlined constant expressions have no map entry of their own
 - WebGPU-only errors in constant-evaluated calls (`smoothstep` with equal edges, `ldexp` overflow) underline the enclosing `vec3(...)` instead of the call (T06), because the WGSL writer inlines constant expressions without a span entry.
 - Accepted for stage 1 as "narrowest available evidence". Fix: record spans for inlined const expressions in `crates/shader-compiler/patches/0002-record-span-map.patch`.
@@ -50,10 +38,6 @@ Entries below use one heading per item (date + title).
 ## 2026-11-26 Compact dense cells for the field boxes debug view
 - The `boxes` debug view of the 3D grid field (T308) draws an instance per cell of the visible window and costs about 2 ms in a wide view. Accepted as default-off (T308 review).
 - Fix: compact the dense cells first (stream-compact the cells above the threshold into an indirect instance list, one pass over the density) so the box draw is proportional to occupied cells, not the window.
-
-## 2026-11-26 Metal timestamp queries are coarse (~0.065 ms)
-- Per-lane GPU ms (VFX HUD, docs/references/stage3-budget.md) are often 0 or one timer step; draw passes are not timed per lane. Judge budgets by the lane sum and the submit-to-done wall time.
-- Fix: time a group of lanes per query, or accumulate over N frames before reading back.
 
 ## 2026-11-26 Free particles anchor needs a phone pose
 - `vfx.free-particles` places the cloud relative to the first phone pose; before any pose (no capture, pose-less source) it sits at world offset 0, i.e. the origin.

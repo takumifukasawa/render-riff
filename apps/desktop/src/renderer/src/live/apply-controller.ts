@@ -11,7 +11,7 @@
 //                                           host error / IPC rejection? 'host-error', stage Host
 //     engine.applyCompute(wgsl, revision) -- WebGPU messages / pipeline error? back-map and show
 //     success                            -- clear diagnostics
-import type { CompileResult } from '@render-riff/shader-compiler-wasm';
+import type { CompileResult } from '@render-riff/shader-compiler-wasm/types';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
 import { RevisionGate } from '../../../shared/revision-gate';
 import { fromCompilerDiagnostic, type EditorDiagnostic } from '../editor/diagnostics';

@@ -1,13 +1,21 @@
 /**
  * GPU ms per named pass (timestamp-query when the device has `timestamp-query`, else CPU encode
  * time, labelled `cpu`). One resolve + map in flight at a time; sampled at most every
- * `intervalMs` (the HUD reads `ms`).
+ * `intervalMs` (the HUD reads `ms`). Metal quantises timestamps (~0.065 ms), so `ms[k]` is the mean
+ * of the last `window` readings (default 16, `intervalMs` 0 = every eligible frame); `window: 1`
+ * restores the raw sampled-every-`intervalMs` reading (debugging). `msRaw[k]` is the latest single
+ * reading.
  */
+import { RollingMean } from '@render-riff/gpu-pass';
+
 export type TimingSource = 'gpu' | 'cpu';
 
 export class PassTimers<K extends string> {
   readonly source: TimingSource;
   readonly ms: Record<K, number | null>;
+  readonly msRaw: Record<K, number | null>;
+  private readonly means: Record<K, RollingMean>;
+  private readonly intervalMs: number;
   private readonly querySet: GPUQuerySet | null = null;
   private readonly resolveBuf: GPUBuffer | null = null;
   private readonly readBuf: GPUBuffer | null = null;
@@ -23,8 +31,15 @@ export class PassTimers<K extends string> {
     device: GPUDevice,
     private readonly keys: readonly K[],
     label: string,
-    private readonly intervalMs = 250,
+    options: { intervalMs?: number; window?: number } = {},
   ) {
+    const window = options.window ?? 16;
+    this.intervalMs = options.intervalMs ?? (window > 1 ? 0 : 250);
+    this.means = Object.fromEntries(keys.map((k) => [k, new RollingMean(window)])) as Record<
+      K,
+      RollingMean
+    >;
+    this.msRaw = Object.fromEntries(keys.map((k) => [k, null])) as Record<K, number | null>;
     this.source = device.features.has('timestamp-query') ? 'gpu' : 'cpu';
     this.ms = Object.fromEntries(keys.map((k) => [k, null])) as Record<K, number | null>;
     if (this.source === 'gpu') {
@@ -52,7 +67,8 @@ export class PassTimers<K extends string> {
     this.written.clear();
     const age = now - this.last;
     this.sample =
-      !this.mapping && (preferred ? age >= this.intervalMs : age >= this.intervalMs * 4);
+      !this.mapping &&
+      (preferred ? age >= this.intervalMs : age >= Math.max(this.intervalMs, 250) * 4);
     if (this.sample) this.last = now;
   }
 
@@ -76,7 +92,7 @@ export class PassTimers<K extends string> {
   /** After pass `k` ended (CPU fallback: encode time). */
   end(k: K): void {
     if (this.source === 'cpu' && this.sample) {
-      this.ms[k] = performance.now() - (this.cpuStart[k] ?? performance.now());
+      this.record(k, performance.now() - (this.cpuStart[k] ?? performance.now()));
     }
   }
 
@@ -105,7 +121,7 @@ export class PassTimers<K extends string> {
         this.keys.forEach((k, i) => {
           if (!done.has(k)) return;
           const ns = Number(t[i * 2 + 1]! - t[i * 2]!);
-          if (ns >= 0 && ns < 1e10) this.ms[k] = ns / 1e6;
+          if (ns >= 0 && ns < 1e10) this.record(k, ns / 1e6);
         });
         this.mapping = false;
       },
@@ -113,6 +129,11 @@ export class PassTimers<K extends string> {
         this.mapping = false;
       },
     );
+  }
+
+  private record(k: K, ms: number): void {
+    this.msRaw[k] = ms;
+    this.ms[k] = this.means[k].push(ms);
   }
 
   dispose(): void {

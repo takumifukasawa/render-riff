@@ -35,3 +35,46 @@ describe('LaneTimer dispose guard (F301-5)', () => {
     expect(unhandled).not.toHaveBeenCalled();
   });
 });
+
+describe('LaneTimer averaging', () => {
+  function setup(window?: number) {
+    let ns = 0n;
+    const read = {
+      mapAsync: () => Promise.resolve(),
+      getMappedRange: () => new BigInt64Array([0n, ns]).buffer,
+      unmap() {},
+      destroy() {},
+    };
+    const dev = {
+      features: new Set(['timestamp-query']),
+      createQuerySet: () => ({ destroy() {} }),
+      createBuffer: (d: { usage: number }) => (d.usage & 1 ? read : { destroy() {} }),
+    } as unknown as GPUDevice;
+    const t = new LaneTimer(dev, 'x', window);
+    const enc = { resolveQuerySet() {}, copyBufferToBuffer() {} } as unknown as GPUCommandEncoder;
+    const frame = async (v: bigint, wantSample: boolean) => {
+      ns = v;
+      t.afterPass(enc, wantSample);
+      t.afterSubmit();
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    return { t, frame };
+  }
+
+  it('reports the mean of the readings (sub-step) and keeps the latest raw one', async () => {
+    const { t, frame } = setup(4);
+    for (const v of [0n, 65000n, 0n, 0n]) await frame(v, false); // not throttled by the caller
+    expect(t.ms).toBeCloseTo(0.065 / 4, 6);
+    expect(t.msRaw).toBe(0);
+  });
+
+  it('window 1 is the raw per-frame path, gated by wantSample', async () => {
+    const { t, frame } = setup(1);
+    await frame(65000n, false);
+    expect(t.ms).toBeNull();
+    await frame(65000n, true);
+    expect(t.ms).toBeCloseTo(0.065, 6);
+    await frame(0n, true);
+    expect(t.ms).toBe(0);
+  });
+});
