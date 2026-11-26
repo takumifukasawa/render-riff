@@ -79,6 +79,9 @@ Test: `session.test.ts` "drops the previous clock offset when a new link is adop
 
 ## 5. Bandwidth decision
 
+Link policy: decision 0006 (`docs/decisions/0006-usb-first-wifi-optional.md`) makes USB the default and Wi-Fi opt-in, and lists the
+Wi-Fi hardening steps; the points below are the data behind its bandwidth part.
+
 Wi-Fi with a detailed scene delivers 21-26 fps (< 28) and uses the whole ~80-89 Mbit/s the link gives (headroom < 20%, none
 in fact). **Recommendation: implement `u16mm-zstd` depth (decision 0005)** and, secondarily, a Wi-Fi-specific RGB quality and a
 sender-side latest-wins drop so latency stays bounded when the link saturates. Not implemented in S08 (changes both sides).
