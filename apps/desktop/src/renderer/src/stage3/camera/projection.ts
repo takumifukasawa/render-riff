@@ -18,9 +18,9 @@ export type FitMode = 'crop' | 'letterbox';
 
 /**
  * Display uv -> sensor uv, affine: su = a*u + b*v + c, sv = d*u + e*v + f (uv top-left origin).
- * Identity for landscape captures. This is the seam for T301's `orientationUvTransform`
- * (apps/desktop/src/shared): adapt its result to this shape in one place (`fromOrientation`
- * callers), nothing downstream changes.
+ * Row-major 2x3. Identity for sensor-native (landscape) captures. Same shape as T301's
+ * `orientationUvTransform(meta)` (apps/desktop/src/shared/orientation.ts), which the view passes
+ * through `Stage3ViewOptions.uvTransformFor`; nothing downstream changes.
  */
 export type UvAffine = readonly [number, number, number, number, number, number];
 

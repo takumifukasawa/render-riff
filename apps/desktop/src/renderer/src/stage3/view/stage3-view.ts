@@ -8,13 +8,14 @@
  * and the pose is pushed to the rig, so pose, RGB and depth of one frame id go live together.
  * `stop()` releases every GPU resource and the subscription.
  */
-import { sectionAsFloat32, type DecodedSection } from '@render-riff/frame-format';
+import { sectionAsFloat32, type DecodedSection, type FrameMeta } from '@render-riff/frame-format';
 import type { CapturedFrame, CaptureSource } from '../../capture/capture-source';
 import { decodeJpeg, DEFAULT_DECODER } from '../../capture/view/jpeg';
 import { LatestScheduler } from '../../capture/view/latest-scheduler';
 import { isSaneSection, isSaneSize } from '../../capture/view/limits';
 import { CameraRig, type CameraMode } from '../camera/camera-rig';
 import { assertArkitConventions } from '../camera/conventions';
+import type { UvAffine } from '../camera/projection';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
 import { addAxes, addFrustum, addGrid, LineBuilder, LINE_VERTEX_FLOATS } from './geometry';
 import { attachInput } from './input';
@@ -37,6 +38,11 @@ export interface Stage3ViewOptions {
   source: CaptureSource | null;
   getDevice: () => GPUDevice | null;
   rig?: CameraRig;
+  /**
+   * Per-frame orientation: display (oriented image) uv -> sensor uv, row-major 2x3. Shaped for
+   * T301's `orientationUvTransform(meta)` (apps/desktop/src/shared/orientation.ts); default identity.
+   */
+  uvTransformFor?: (meta: FrameMeta) => UvAffine;
 }
 
 interface Gpu {
@@ -328,6 +334,7 @@ export class Stage3View {
         [mask.width, mask.height],
       );
     }
+    if (this.o.uvTransformFor) this.rig.uvTransform = this.o.uvTransformFor(f.meta);
     const now = performance.now();
     this.rig.pushCapture({
       time: f.meta.timestamps.arkit,
