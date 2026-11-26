@@ -13,11 +13,13 @@
  * bound to a control slot by the host's slot -> param id targets.
  */
 import { POINT_CLOUD } from './effects/point-cloud';
+import { TRAILS } from './effects/trails';
 import { resolveEffect, type EffectDef, type ParamValue, type ResolvedEffect } from './schema';
 import { burstCount, clamp01, RateAccumulator, SleepTimer } from './spawn';
 
 export const BUILTIN_EFFECTS: ReadonlyMap<string, EffectDef> = new Map([
   [POINT_CLOUD.id, POINT_CLOUD],
+  [TRAILS.id, TRAILS],
 ]);
 
 export interface LaneConfigEntry {
@@ -34,7 +36,10 @@ export interface LaneConfig {
 
 export const DEFAULT_LANE_CONFIG: LaneConfig = {
   version: LANE_CONFIG_VERSION,
-  lanes: [{ effect: 'pointcloud', params: {} }],
+  lanes: [
+    { effect: 'pointcloud', params: {} },
+    { effect: 'trails', params: {} },
+  ],
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> =>

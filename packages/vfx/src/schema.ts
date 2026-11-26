@@ -23,6 +23,7 @@
  * - update.source: the lane's editable GLSL `update` fragment (vfxUpdate template, see
  *   crates/shader-compiler/README.md). It runs before the update-stage blocks.
  */
+import { trailsErrors } from './blocks-trails';
 import { BLOCKS, VFX_STAGES, type BlockDef, type ParamDef, type VfxStage } from './blocks';
 
 export const VFX_SCHEMA_ID = 'render-riff.vfx-effect';
@@ -258,6 +259,10 @@ export function validateEffect(
   };
   const initialize = ordered(byStage('initialize'));
   const updateNodes = ordered(byStage('update'));
+  if (byStage('output').length === 1)
+    errors.push(
+      ...trailsErrors({ initialize, update: updateNodes, output: byStage('output')[0]! }),
+    );
   if (errors.length > 0) return { ok: false, errors };
 
   const paramValues = new Float32Array(VFX_PARAM_SLOTS);

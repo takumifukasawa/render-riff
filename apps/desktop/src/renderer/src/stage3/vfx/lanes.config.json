@@ -4,6 +4,10 @@
     {
       "effect": "pointcloud",
       "params": {}
+    },
+    {
+      "effect": "trails",
+      "params": {}
     }
   ]
 }

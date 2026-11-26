@@ -12,7 +12,7 @@ import { Stage3View as Controller, type Stage3ViewState } from './view/stage3-vi
 import { orientationUvTransform } from '../../../shared/orientation';
 import { ParamRegistry } from '@render-riff/params';
 import { bindMidiToParams, getMidi } from '../midi';
-import { installVfxDevHook, VFX_POINTCLOUD_ON } from './vfx/dev';
+import { installVfxDevHook, VFX_POINTCLOUD_ON, VFX_TRAILS_ON } from './vfx/dev';
 import { VfxHud } from './vfx/VfxHud';
 import { createAppVfxLayer, type AppVfxLayer } from './vfx/vfx-layer';
 
@@ -67,7 +67,7 @@ function Stage3Canvas() {
     const layer = createAppVfxLayer({
       compile: compile ? (req) => compile.compile(req) : null,
       midiSlots: () => getMidi().slots,
-      initialThrottle: VFX_POINTCLOUD_ON ? [1] : [],
+      initialThrottle: [VFX_POINTCLOUD_ON ? 1 : 0, VFX_TRAILS_ON ? 1 : 0],
     });
     const unHook = installVfxDevHook(layer);
     setVfx(layer);

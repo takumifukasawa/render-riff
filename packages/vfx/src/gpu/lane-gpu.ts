@@ -28,6 +28,7 @@ import {
 } from '../layout';
 import type { ResolvedEffect } from '../schema';
 import { LaneTimer, type TimingSource } from './timing';
+import { TrailsGpu, type TrailsStats } from './trails-gpu';
 
 const READBACK_MS = 250; // 4 Hz
 
@@ -38,6 +39,8 @@ export interface LaneGpuStats {
   ms: number | null;
   timing: TimingSource;
   updateRevision: number | null;
+  /** Strip / GPU-event counters (lanes with a strip output only). */
+  trails: TrailsStats | null;
 }
 
 export interface LaneFrameInput {
@@ -72,6 +75,7 @@ export class LaneGpu {
   private readonly laneData = new ArrayBuffer(LANE_UNIFORM_BYTES);
   private readonly updData = new Float32Array(VFX_UPDATE_LAYOUT.params.size / 4);
   private readonly timer: LaneTimer;
+  private readonly trails: TrailsGpu | null;
   private readonly sampler: GPUSampler;
   private readonly layouts: {
     fixed: GPUBindGroupLayout;
@@ -142,6 +146,7 @@ export class LaneGpu {
       ms: null,
       timing: this.timer.source,
       updateRevision: null,
+      trails: null,
     };
 
     // Initial pool: every slot dead; deadList[i] = cap - 1 - i (pool-sim.ts mirrors this).
@@ -198,17 +203,21 @@ export class LaneGpu {
         sto(B.aliveCur, true, V),
       ]),
     };
-    const compute = (name: string, code: string, layout: GPUBindGroupLayout) =>
+    this.trails = this.shaders.trails
+      ? new TrailsGpu(device, label, this.shaders.trails, this.laneBuf, this.args)
+      : null;
+    const ext = this.trails ? [this.trails.extLayout] : [];
+    const compute = (name: string, code: string, layout: GPUBindGroupLayout, more = ext) =>
       device.createComputePipeline({
         label: `${label} ${name}`,
-        layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+        layout: device.createPipelineLayout({ bindGroupLayouts: [layout, ...more] }),
         compute: {
           module: device.createShaderModule({ label: `${label} ${name}`, code }),
           entryPoint: 'main',
         },
       });
-    this.prepareP = compute('prepare', this.shaders.prepare, this.layouts.fixed);
-    this.finalizeP = compute('finalize', this.shaders.finalize, this.layouts.fixed);
+    this.prepareP = compute('prepare', this.shaders.prepare, this.layouts.fixed, []);
+    this.finalizeP = compute('finalize', this.shaders.finalize, this.layouts.fixed, []);
     this.postP = compute('post', this.shaders.post, this.layouts.post);
     this.spawnP = compute('spawn', this.shaders.spawn, this.layouts.spawn);
     this.fixedBind = device.createBindGroup({
@@ -222,7 +231,12 @@ export class LaneGpu {
   }
 
   getStats(): LaneGpuStats {
-    return { ...this.stats, ms: this.timer.ms, updateRevision: this.swappedRevision };
+    return {
+      ...this.stats,
+      ms: this.timer.ms,
+      updateRevision: this.swappedRevision,
+      trails: this.trails?.getStats() ?? null,
+    };
   }
 
   get capacity(): number {
@@ -470,6 +484,8 @@ export class LaneGpu {
     pass.setPipeline(this.prepareP);
     pass.setBindGroup(0, this.fixedBind);
     pass.dispatchWorkgroups(1);
+    const tr = this.trails;
+    tr?.beginFrame(pass); // swap event buffers, consumer args from last frame's count
     const upd = this.updateSlot.current?.value;
     if (upd) {
       pass.setPipeline(upd);
@@ -478,12 +494,16 @@ export class LaneGpu {
     }
     pass.setPipeline(this.postP);
     pass.setBindGroup(0, b.post[cur]);
+    if (tr) pass.setBindGroup(1, tr.extBind());
     pass.dispatchWorkgroupsIndirect(this.args, ARGS.update);
+    tr?.consume(pass); // last frame's GPU events -> strip rings
     if (f.capture) {
       pass.setPipeline(this.spawnP);
       pass.setBindGroup(0, this.spawnBinds(f.camera, f.capture)[cur]);
+      if (tr) pass.setBindGroup(1, tr.extBind());
       pass.dispatchWorkgroupsIndirect(this.args, ARGS.spawn);
     }
+    tr?.sweep(pass); // finished strips back to the free stack
     pass.setPipeline(this.finalizeP);
     pass.setBindGroup(0, this.fixedBind);
     pass.dispatchWorkgroups(1);
@@ -491,15 +511,20 @@ export class LaneGpu {
     this.timer.afterPass(encoder, this.readbackDue);
 
     // Depth-tested against min(CG, real) (opaque + background slots ran before us).
-    const rp = beginLoadPass(encoder, targets, `vfx:${this.effect.def.id} output`);
-    rp.setPipeline(this.renderPipeline(targets));
-    rp.setBindGroup(0, b.render[next]);
-    rp.drawIndirect(this.args, ARGS.draw);
-    rp.end();
+    if (tr) {
+      tr.encodeDraw(encoder, targets, f.camera);
+    } else {
+      const rp = beginLoadPass(encoder, targets, `vfx:${this.effect.def.id} output`);
+      rp.setPipeline(this.renderPipeline(targets));
+      rp.setBindGroup(0, b.render[next]);
+      rp.drawIndirect(this.args, ARGS.draw);
+      rp.end();
+    }
     this.cur = next;
 
     if (this.readbackDue && !this.mapping) {
       encoder.copyBufferToBuffer(this.counters, 0, this.countersRead, 0, COUNTERS_BYTES);
+      tr?.copyStats(encoder);
     } else this.readbackDue = false;
   }
 
@@ -509,6 +534,7 @@ export class LaneGpu {
       this.pendingApplied = null;
     }
     this.timer.afterSubmit();
+    this.trails?.afterSubmit();
     if (!this.readbackDue) return;
     this.readbackDue = false;
     this.mapping = true;
@@ -592,6 +618,7 @@ export class LaneGpu {
       this.updBuf,
     ])
       b.destroy();
+    this.trails?.dispose();
     this.timer.dispose();
   }
 }

@@ -15,6 +15,13 @@ import { CAMERA_WGSL } from '@render-riff/gpu-pass';
 import { WGSL_TYPE, type BlockDef } from './blocks';
 import { LANE_FLAG } from './layout';
 import { VFX_PARAM_SLOTS, type ResolvedEffect, type ResolvedNode } from './schema';
+import {
+  killExt,
+  postExtDecls,
+  spawnExtDecls,
+  trailsShaders,
+  type TrailShaders,
+} from './trails-codegen';
 
 /** Bind group 0 binding numbers shared by every lane kernel (each kernel uses a subset). */
 export const B = {
@@ -33,7 +40,7 @@ export const B = {
   sampler: 12,
 } as const;
 
-export type OutputKind = 'point' | 'quad';
+export type OutputKind = 'point' | 'quad' | 'strip';
 export type BlendKind = 'alpha' | 'additive';
 
 export interface LaneShaders {
@@ -42,6 +49,8 @@ export interface LaneShaders {
   spawn: string;
   finalize: string;
   render: string;
+  /** GPU events + strips (trails.ts); null when the effect has no strip output. */
+  trails: TrailShaders | null;
   output: { kind: OutputKind; blend: BlendKind; vertsPerParticle: number };
 }
 
@@ -160,7 +169,7 @@ ${bindings([
 `;
 
 function postKernel(eff: ResolvedEffect): string {
-  const kill = `    let d = atomicAdd(&counters.dead, 1u);\n    deadList[d] = slot;\n    return;\n`;
+  const kill = `${killExt(eff)}    let d = atomicAdd(&counters.dead, 1u);\n    deadList[d] = slot;\n    return;\n`;
   const body = eff.update.map((n) => callBlock(n, eff, kill)).join('');
   return /* wgsl */ `
 ${COMMON}
@@ -175,6 +184,7 @@ ${bindings([
   [B.aliveCur, 'var<storage, read_write> aliveCur: array<u32>'],
 ])}
 ${CTX}
+${postExtDecls(eff)}
 ${blockFunctions(eff.update)}
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
@@ -212,6 +222,7 @@ ${bindings([
   [B.sampler, 'var rgbSampler: sampler'],
 ])}
 ${CTX}
+${spawnExtDecls(eff)}
 ${blockFunctions(nodes)}
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
@@ -225,7 +236,7 @@ ${blockFunctions(nodes)}
   pt.position = vec4f(0.0);
   pt.velocity = vec4f(0.0, 0.0, 0.0, 1.0);
   pt.color = vec4f(1.0);
-  pt.attrib = vec4f(0.01, ctxRand(&ctx), 0.0, 0.0);
+  pt.attrib = vec4f(0.01, ctxRand(&ctx), -1.0, 0.0); // z = strip id (-1 none), w = event seq (trails.ts)
 ${body}  // Accepted: take a dead slot (budget <= dead, so this never underflows).
   let d = atomicSub(&counters.dead, 1u) - 1u;
   let slot = deadList[d];
@@ -254,6 +265,10 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
   return vec4f(i.color.rgb * i.color.a, i.color.a);
 }
 `;
+  if (out.block.id === 'OutputStrip') {
+    // The ribbon shader lives in trails-codegen.ts (own bind group layout, `draw` not indirect).
+    return { code: '', output: { kind: 'strip', blend: 'alpha', vertsPerParticle: 0 } };
+  }
   if (out.block.id === 'OutputPoint') {
     return {
       code: `${head}
@@ -291,12 +306,14 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
 /** Generate every WGSL module of a lane from its resolved effect. */
 export function generateLaneShaders(eff: ResolvedEffect): LaneShaders {
   const r = renderShader(eff);
+  const trails = trailsShaders(eff, COMMON, CAMERA_WGSL);
   return {
     prepare: PREPARE_WGSL,
     post: postKernel(eff),
     spawn: spawnKernel(eff),
     finalize: FINALIZE_WGSL,
     render: r.code,
-    output: r.output,
+    trails,
+    output: trails ? { kind: 'strip', blend: trails.blend, vertsPerParticle: 0 } : r.output,
   };
 }
