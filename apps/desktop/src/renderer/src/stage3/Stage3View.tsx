@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDebugSource } from '../capture/view/source';
 import { parseCaptureTarget } from '../capture/target';
 import { getEngine } from '../engine';
+import { BACKGROUND_DEBUG_MODES } from './background/params';
 import { OUTPUT_ASPECT_16_9 } from './camera/projection';
 import { isStage3Toggle } from './view/input';
 import { Stage3View as Controller, type Stage3ViewState } from './view/stage3-view';
@@ -14,6 +15,19 @@ import { orientationUvTransform } from '../../../shared/orientation';
 const AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
 /** Dev: VITE_CAMERA_VIEW_AUTOSWITCH_MS=N toggles phone <-> free every N ms (screenshots of both views). */
 const AUTOSWITCH_MS = Number(import.meta.env['VITE_CAMERA_VIEW_AUTOSWITCH_MS'] ?? 0);
+/** Dev: VITE_CAMERA_VIEW_CUBE=<distance>[,<size>] auto-places the M2 cube on the first capture frame. */
+const DEV_CUBE = parseDevCube(import.meta.env['VITE_CAMERA_VIEW_CUBE'] as string | undefined);
+/** Dev: VITE_CAMERA_VIEW_DEBUG=depth|occlusion|points starts in that background debug view. */
+const DEV_DEBUG = BACKGROUND_DEBUG_MODES.find(
+  (m) => m === import.meta.env['VITE_CAMERA_VIEW_DEBUG'],
+);
+
+function parseDevCube(v: string | undefined): { distance: number; size?: number } | null {
+  if (!v) return null;
+  const [d, sz] = v.split(',').map(Number);
+  if (!(d! > 0)) return null;
+  return sz! > 0 ? { distance: d!, size: sz! } : { distance: d! };
+}
 
 export function useStage3Toggle(): [boolean, () => void] {
   const [open, setOpen] = useState(AUTOSHOW);
@@ -48,6 +62,8 @@ function Stage3Canvas() {
       source: getDebugSource(),
       getDevice: () => getEngine().getDevice(),
       uvTransformFor: orientationUvTransform,
+      cube: DEV_CUBE ? { ...DEV_CUBE, autoPlace: true } : undefined,
+      background: DEV_DEBUG ? { debug: DEV_DEBUG } : undefined,
     });
     ctl.current = c;
     c.start();
@@ -96,10 +112,12 @@ function Stage3Canvas() {
       <div className="pointer-events-none absolute top-2 left-2 font-mono text-xs text-neutral-300">
         stage 3 · {state?.mode ?? '-'} view · 1st-person{' '}
         {(state?.firstPersonWeight ?? 0).toFixed(2)} · frame {state?.lastFrameId ?? '-'}
+        {state?.cubePlaced ? ' · cube' : ''}
+        {state && state.debug !== 'off' ? ` · debug ${state.debug}` : ''}
         {state?.error ? ` · ${state.error}` : ''}
         <div className="opacity-60">
-          V / Cmd+Shift+V: phone / free · drag orbit · right-drag pan · wheel zoom · F re-frame ·
-          Cmd+Shift+3 close
+          V / Cmd+Shift+V: phone / free · drag orbit · right-drag pan · wheel zoom · F re-frame · C
+          place cube · B debug view · Cmd+Shift+3 close
         </div>
       </div>
     </div>

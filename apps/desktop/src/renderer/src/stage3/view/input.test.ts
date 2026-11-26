@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { freeCameraKey, isEditableTarget, isStage3Toggle, isViewSwitch } from './input';
+import {
+  freeCameraKey,
+  isEditableTarget,
+  isStage3Toggle,
+  isViewSwitch,
+  stage3ActionKey,
+} from './input';
 
 const k = (
   key: string,
@@ -41,5 +47,16 @@ describe('stage-3 shortcuts', () => {
     expect(freeCameraKey('W')).toEqual({ dolly: 0.15 });
     expect(freeCameraKey('f')).toEqual({ reframe: true });
     expect(freeCameraKey('x')).toBeNull();
+  });
+});
+
+describe('stage-3 action keys', () => {
+  it('C places the cube, B cycles the debug view, only without text focus / modifiers', () => {
+    expect(stage3ActionKey(k('c'), false)).toBe('placeCube');
+    expect(stage3ActionKey(k('B'), false)).toBe('cycleDebug');
+    expect(stage3ActionKey(k('c'), true)).toBeNull();
+    expect(stage3ActionKey(k('c', { meta: true }), false)).toBeNull();
+    expect(stage3ActionKey(k('b', { shift: true }), false)).toBeNull();
+    expect(stage3ActionKey(k('w'), false)).toBeNull();
   });
 });

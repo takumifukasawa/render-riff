@@ -133,6 +133,11 @@ export class CameraRig {
     return this.latestCapture ? { ...this.latestCapture.intrinsics } : null;
   }
 
+  /** Pose (cameraToWorld) of the latest capture frame (null before the first one). */
+  capturePose(): Mat4 | null {
+    return this.latestCapture ? this.latestCapture.cameraToWorld.slice() : null;
+  }
+
   pushCapture(f: CaptureFramePose): void {
     const c2w = cameraToWorldFromArkit(f.cameraToWorld);
     this.poses.push({ time: f.time, localMs: f.localMs, cameraToWorld: c2w });
