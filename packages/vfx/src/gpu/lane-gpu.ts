@@ -42,6 +42,22 @@ export interface LaneGpuStats {
   updateRevision: number | null;
   /** Strip / GPU-event counters (lanes with a strip output only). */
   trails: TrailsStats | null;
+  /** Set when the lane's capacity was clamped to the device's storage-buffer limit. */
+  error: string | null;
+}
+
+/**
+ * Most particles one lane can hold on `device`: the particle buffer (capacity x 64 B) is a single
+ * storage binding, so it must fit maxStorageBufferBindingSize (default 128 MiB = 2,097,152
+ * particles) and maxBufferSize. `capacity` itself only bounds the dispatch (VFX_MAX_CAPACITY).
+ */
+export function maxLaneCapacity(device: Pick<GPUDevice, 'limits'>): number {
+  const l = device.limits;
+  const bytes = Math.min(
+    l?.maxStorageBufferBindingSize ?? Number.POSITIVE_INFINITY,
+    l?.maxBufferSize ?? Number.POSITIVE_INFINITY,
+  );
+  return Math.max(1, Math.floor(bytes / VFX_PARTICLE_BYTES));
 }
 
 export interface LaneFrameInput {
@@ -122,6 +138,7 @@ export class LaneGpu {
   private readbackDue = false;
   private mapping = false;
   private dead_ = false;
+  private readonly capacityError: string | null;
   private stats: LaneGpuStats;
 
   constructor(
@@ -132,7 +149,14 @@ export class LaneGpu {
     private readonly sharedUses: ReadonlyMap<string, SharedUse> = new Map(),
   ) {
     const label = `vfx:${effect.def.id}`;
-    this.cap = effect.def.capacity;
+    const wanted = effect.def.capacity;
+    const maxCap = maxLaneCapacity(device);
+    this.cap = Math.min(wanted, maxCap);
+    this.capacityError =
+      this.cap < wanted
+        ? `lane ${effect.def.id}: capacity ${wanted} needs ${wanted * VFX_PARTICLE_BYTES} B but the device allows ${maxCap * VFX_PARTICLE_BYTES} B per storage binding; clamped to ${this.cap}`
+        : null;
+    if (this.capacityError) console.warn(`[vfx] ${this.capacityError}`);
     this.shaders = generateLaneShaders(effect);
     const buf = (name: string, size: number, usage: number) =>
       device.createBuffer({ label: `${label} ${name}`, size, usage });
@@ -163,6 +187,7 @@ export class LaneGpu {
       timing: this.timer.source,
       updateRevision: null,
       trails: null,
+      error: this.capacityError,
     };
 
     // Initial pool: every slot dead; deadList[i] = cap - 1 - i (pool-sim.ts mirrors this).
@@ -276,6 +301,7 @@ export class LaneGpu {
       ms: this.timer.ms,
       updateRevision: this.swappedRevision,
       trails: this.trails?.getStats() ?? null,
+      error: this.capacityError,
     };
   }
 

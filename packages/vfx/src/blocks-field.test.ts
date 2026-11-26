@@ -68,4 +68,18 @@ describe('field blocks (SplatDensity / AvoidDensity)', () => {
       SharedResourceMismatchError,
     );
   });
+
+  it('dispose() releases the lane registrations; destroy() keeps them (F301-9)', () => {
+    const def = withFieldBlocks();
+    const reg = new SharedResourceRegistry();
+    reg.declare({ ...FIELD_DENSITY_USE, provider: 'field', elements: 20480 });
+    reg.declare({ ...FIELD_GRID_USE, provider: 'field', elements: 1 });
+    const layer = new VfxLayer({ config: ONE_LANE, effects: fx(def), shared: reg });
+    const users = () => reg.list().flatMap((r) => r.users.map((u) => u.user));
+    layer.destroy();
+    expect(users()).toHaveLength(2);
+    layer.dispose();
+    expect(users()).toEqual([]);
+    expect(() => layer.dispose()).not.toThrow();
+  });
 });

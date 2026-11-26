@@ -99,9 +99,69 @@ export interface Pass<C extends PassCamera = PassCamera> {
   destroy?(): void;
 }
 
-/** Ordered set of passes: by slot, then by registration order within a slot. */
+export type PassPhase = 'prepare' | 'encode' | 'afterSubmit';
+
+/** What `PassRegistry` knows about a pass that threw. */
+export interface PassError {
+  pass: string;
+  phase: PassPhase;
+  message: string;
+  /** Times it threw (a prepare failure repeats per frame until the pass recovers). */
+  count: number;
+  /** True once the pass is skipped for good (an encode threw: the encoder may hold an open pass). */
+  disabled: boolean;
+}
+
+export interface PassRegistryOptions {
+  /** Called once per distinct (pass, phase, message): surface it (HUD). */
+  onError?: (e: PassError) => void;
+  log?: Pick<Console, 'warn'>;
+}
+
+/**
+ * Ordered set of passes: by slot, then by registration order within a slot.
+ *
+ * `run` isolates the passes: one that throws in `prepare` is skipped for that frame (and retried
+ * next frame), one that throws in `encode` is disabled (its half-recorded commands may have left
+ * the encoder with an open pass, so it is never encoded again until `reset`). The other passes
+ * still run, so the host can finish and submit the frame. Each failure is reported once (and
+ * logged once, then every 1000th repeat) instead of every frame.
+ */
 export class PassRegistry<C extends PassCamera = PassCamera> {
   private readonly list: Pass<C>[] = [];
+  private readonly errors_ = new Map<string, PassError>();
+  private readonly reported = new Set<string>();
+
+  constructor(private readonly opts: PassRegistryOptions = {}) {}
+
+  /** Passes that threw (latest error per pass). */
+  errors(): readonly PassError[] {
+    return [...this.errors_.values()];
+  }
+
+  /** Forget a pass's failure and let it run again (e.g. after the host fixed its input). */
+  reset(name: string): void {
+    this.errors_.delete(name);
+    for (const k of [...this.reported]) if (k.startsWith(`${name}\0`)) this.reported.delete(k);
+  }
+
+  private fail(p: Pass<C>, phase: PassPhase, err: unknown): void {
+    const message = err instanceof Error ? err.message : String(err);
+    const prev = this.errors_.get(p.name);
+    const count = (prev?.count ?? 0) + 1;
+    const e: PassError = { pass: p.name, phase, message, count, disabled: phase === 'encode' };
+    // a later non-fatal failure must not re-enable a pass whose encode already failed
+    if (!prev?.disabled || e.disabled) this.errors_.set(p.name, e);
+    const key = `${p.name}\0${phase}\0${message}`;
+    const first = !this.reported.has(key);
+    this.reported.add(key);
+    if (first || count % 1000 === 0)
+      (this.opts.log ?? console).warn(
+        `[pass ${p.name}] ${phase} failed${e.disabled ? ' (disabled)' : ''}: ${message}` +
+          (count > 1 ? ` (x${count})` : ''),
+      );
+    if (first) this.opts.onError?.(e);
+  }
 
   add(p: Pass<C>): () => void {
     if (this.list.some((x) => x.name === p.name)) throw new Error(`duplicate pass ${p.name}`);
@@ -112,6 +172,7 @@ export class PassRegistry<C extends PassCamera = PassCamera> {
   remove(name: string): void {
     const i = this.list.findIndex((x) => x.name === name);
     if (i >= 0) this.list.splice(i, 1)[0]!.destroy?.();
+    this.reset(name);
   }
 
   get(name: string): Pass<C> | undefined {
@@ -127,13 +188,40 @@ export class PassRegistry<C extends PassCamera = PassCamera> {
   /** prepare() all, then encode() all, in order. */
   run(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext<C>): void {
     const passes = this.ordered();
-    for (const p of passes) p.prepare?.(ctx);
-    for (const p of passes) p.encode(encoder, targets, ctx);
+    const skipped = new Set<Pass<C>>();
+    for (const p of passes) {
+      if (this.errors_.get(p.name)?.disabled) {
+        skipped.add(p);
+        continue;
+      }
+      try {
+        p.prepare?.(ctx);
+        const prev = this.errors_.get(p.name);
+        if (prev && !prev.disabled) this.errors_.delete(p.name); // recovered
+      } catch (err) {
+        this.fail(p, 'prepare', err);
+        skipped.add(p);
+      }
+    }
+    for (const p of passes) {
+      if (skipped.has(p)) continue;
+      try {
+        p.encode(encoder, targets, ctx);
+      } catch (err) {
+        this.fail(p, 'encode', err);
+      }
+    }
   }
 
   /** afterSubmit() all, in order (the host calls it right after queue.submit). */
   afterSubmit(): void {
-    for (const p of this.ordered()) p.afterSubmit?.();
+    for (const p of this.ordered()) {
+      try {
+        p.afterSubmit?.();
+      } catch (err) {
+        this.fail(p, 'afterSubmit', err);
+      }
+    }
   }
 
   destroy(): void {
