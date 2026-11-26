@@ -60,3 +60,6 @@ xcuserdata/
 # SwiftPM (S03: packages/frame-format-swift)
 .build/
 .swiftpm/
+
+# leak-audit: private terms list (never commit)
+/.public-check.local

@@ -48,3 +48,6 @@ check on "apps/ios/" "ios simulator build" "bash apps/ios/scripts/ios-build.sh s
 check on "apps/ios/CaptureCore/" "swift test (CaptureCore)" "npm run swift:test -w @render-riff/ios || { echo 'CaptureCore の swift test 失敗。cd apps/ios && npm run swift:test。失敗テストを直す（テストを弱めない）。'; exit 1; }"
 # --- render-riff (S03): Swift side of the wire format (golden fixtures cross-checked with TS) ---
 check on "packages/frame-format-swift/ packages/frame-format/" "swift test (FrameFormat)" "cd packages/frame-format-swift && out=\$(swift test 2>&1); s=\$?; echo \"\$out\" | tail -30; [ \$s -eq 0 ] || { echo 'swift test 失敗（FrameFormat）。cd packages/frame-format-swift && swift test で失敗を見る。fixtures の差分なら TS 側 (UPDATE_FIXTURES=1 npx vitest run packages/frame-format) と Swift 側 (UPDATE_FIXTURES=1 swift test) のどちらの変更が意図かを決めて再生成する。packages/frame-format/README.md の Fixtures 節。'; exit 1; }; echo \"\$out\" | grep -Eq 'Executed [1-9][0-9]* tests' || { echo 'XCTest が 0 件。0 件 green は不合格。Tests/FrameFormatTests を確認する。'; exit 1; }"
+
+# --- leak-audit (2026-11-26): private terms / secrets in staged changes. Terms in gitignored .public-check.local (per machine). ---
+check fast "leak-audit: staged" "sh .githooks/leak-audit.sh pre-commit || { echo 'leak-audit が非公開の語や秘密を検出した。上の行を置き換える（端末 ID・チーム ID・端末名・手元の IP は env や <placeholder> に）。誤検知なら .leak-audit-allow に公開テキストの正規表現を足す。'; exit 1; }"
