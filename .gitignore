@@ -63,3 +63,6 @@ xcuserdata/
 
 # leak-audit: private terms list (never commit)
 /.public-check.local
+
+# e2e auto-creates per-lane sketch files; only tracked ones are kept
+/sketches/vfx-*/
