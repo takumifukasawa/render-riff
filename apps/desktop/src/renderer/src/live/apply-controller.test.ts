@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CompileResult } from '@render-riff/shader-compiler-wasm';
+import type { CompileResult } from '@render-riff/shader-compiler-wasm/types';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
 import type { ApplyResult } from '../engine/engine';
 import type { EditorDiagnostic } from '../editor/diagnostics';

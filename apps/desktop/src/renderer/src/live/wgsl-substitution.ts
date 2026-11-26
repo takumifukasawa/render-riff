@@ -6,7 +6,7 @@
 // Results produced this way prove the WebGPU -> GLSL diagnostics path and the
 // diagnostics UI; they are NOT naturally occurring post-conversion errors and
 // are labelled "substitution test" wherever they are shown or logged.
-import type { MapEntry } from '@render-riff/shader-compiler-wasm';
+import type { MapEntry } from '@render-riff/shader-compiler-wasm/types';
 import type { Utf16Range } from '../editor/diagnostics';
 import { lookupWgslByte, utf16ToUtf8Offset } from './wgsl-backmap';
 

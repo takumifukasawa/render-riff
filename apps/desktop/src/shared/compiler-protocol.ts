@@ -1,4 +1,4 @@
-import type { CompileOptions, CompileResult } from '@render-riff/shader-compiler-wasm';
+import type { CompileOptions, CompileResult } from '@render-riff/shader-compiler-wasm/types';
 
 /** The only data the renderer sends: which fragment, its text, and a revision. */
 export interface CompileRequest {

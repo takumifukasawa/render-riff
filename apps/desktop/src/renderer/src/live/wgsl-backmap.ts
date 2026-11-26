@@ -6,7 +6,7 @@
 //   MapEntry.glsl.utf16                  UTF-16 units relative to the fragment (CodeMirror offsets)
 // Naga's WGSL is ASCII today (so UTF-16 == bytes), but the conversion below
 // does not rely on it.
-import type { MapEntry, MapKind } from '@render-riff/shader-compiler-wasm';
+import type { MapEntry, MapKind } from '@render-riff/shader-compiler-wasm/types';
 import type { Utf16Range } from '../editor/diagnostics';
 
 /** The fields of a GPUCompilationMessage this module reads. */
