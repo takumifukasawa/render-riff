@@ -9,7 +9,7 @@
 | Path | Role |
 |---|---|
 | `apps/desktop/src/main` | Electron main: windows, IPC handlers, sketch files + watcher, compiler host (spawns the utility process), measure writer, packaged smoke |
-| `apps/desktop/src/preload` | CJS, sandboxed. Exposes the fixed `window.api` (versions, compiler.compile, sketch.load/save/onExternalChange) |
+| `apps/desktop/src/preload` | CJS, sandboxed. Exposes the fixed `window.api` (versions, compiler.compile/restart, sketch.load/save/onExternalChange) |
 | `apps/desktop/src/utility` | utilityProcess entries: `compiler.ts` (WASM compiler, compile requests) and `capture.ts` (iPhone receiver: discovery, links, queue; logic in `utility/capture/`) |
 | `apps/desktop/src/shared` | Pure TS shared by main/preload/renderer: channels, protocol types, RevisionGate |
 | `apps/desktop/src/renderer/src/engine` | WebGPU Engine (outside React): the stage-1 HOST of the free-particles lane (device, canvas, frame loop, compute / render pipeline swap); the particle system itself (buffers, fixed layouts, seeding, shaders) is `packages/vfx` `FreeParticlesGpu` (see Free-particles lane) |
@@ -92,7 +92,7 @@ Renderer console output appears in the terminal only with `ELECTRON_ENABLE_LOGGI
 
 ## Apply path (stage 1)
 
-Editor Cmd/Ctrl+Enter -> `live/apply-controller.ts` (RevisionGate) -> `window.api.compiler.compile` (preload -> main -> utilityProcess, WASM reused) -> Naga diagnostics, or `Engine.applyCompute(wgsl, rev)` (getCompilationInfo + createComputePipelineAsync, swap at frame boundary, keep last good) -> WebGPU messages mapped back via the WGSL->GLSL map -> fragment UTF-16 ranges -> CodeMirror lint / diagnostics panel. Stale revisions are dropped at every await.
+Editor Cmd/Ctrl+Enter -> `live/apply-controller.ts` (RevisionGate) -> `window.api.compiler.compile` (preload -> main -> utilityProcess, WASM reused) -> Naga diagnostics, or `Engine.applyCompute(wgsl, rev)` (getCompilationInfo + createComputePipelineAsync, swap at frame boundary, keep last good) -> WebGPU messages mapped back via the WGSL->GLSL map -> fragment UTF-16 ranges -> CodeMirror lint / diagnostics panel. Stale revisions are dropped at every await. When the host gave up (crash cap) the diagnostics area offers "Restart compiler" (`compiler.restart()` -> `host.restart()`, then the active function is re-applied); the CSP allows `img-src 'self' data:` for CodeMirror's data: SVG underlines.
 
 ## Packaging (T11)
 

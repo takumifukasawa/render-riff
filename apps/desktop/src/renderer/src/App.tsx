@@ -260,7 +260,16 @@ export function App() {
           }
         />
       </div>
-      <DiagnosticsPanel diagnostics={diagnostics} />
+      <DiagnosticsPanel
+        diagnostics={diagnostics}
+        onRestartCompiler={() => {
+          // Respawn the compiler, then re-apply the active function's text so it recovers at once.
+          void window.api?.compiler.restart().then(() => {
+            const text = sessions.text(active.id);
+            if (text !== null) void applyActive(active, text);
+          });
+        }}
+      />
       <StatusBar
         apiMissing={file.apiMissing}
         conflict={file.conflict}

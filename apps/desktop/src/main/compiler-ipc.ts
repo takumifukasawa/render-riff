@@ -51,6 +51,13 @@ export function setupCompiler() {
     const { sketchPath, fragmentId, code, revision } = req as CompileRequest;
     return host.compile({ sketchPath, fragmentId, code, revision });
   });
+  guardedHandle(ipcMain, CHANNELS.compileRestart, () => {
+    host.restart();
+  });
+  // e2e only: lets the test force the crash cap from the main process (not reachable by the page).
+  if (!app.isPackaged && process.env['RENDER_RIFF_E2E'] === '1') {
+    (globalThis as Record<string, unknown>)['__renderRiffCompilerHost'] = host;
+  }
   app.on('before-quit', () => host.dispose());
   return { compile: host.compile, wasmEntry };
 }

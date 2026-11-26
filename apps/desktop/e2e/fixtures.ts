@@ -3,11 +3,12 @@
 // On macOS the binary is the LSUIElement copy of Electron (scripts/electron-bg.mjs), so not even
 // the launch itself can bring the app to the front.
 import { _electron as electron, test as base, expect, type Page } from '@playwright/test';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {} from '../src/renderer/src/live/test-hooks'; // Window.__renderRiffTest typing
+import { seedSketchRoot } from './sketch-root';
 import { electronBgExecutable } from '../../../scripts/electron-bg.mjs';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -59,6 +60,8 @@ type Substitution = 'undefined-identifier' | 'no-entry-point';
 
 export interface Hook {
   page: Page;
+  /** Every console message of the page since launch ("[type] text"). */
+  consoleLog: string[];
   /** Temp sketch root the app reads/writes (seeded from the tracked sketches/). */
   sketchRoot: string;
   apply(text: string, opts?: { substitution?: Substitution }): Promise<Outcome>;
@@ -69,6 +72,8 @@ export interface Hook {
   stats(): Promise<Stats>;
   particles(n: number): Promise<number[]>;
   waitFrames(n: number): Promise<void>;
+  /** Make the compiler host behave as if the crash cap tripped (main-process test hook). */
+  forceCompilerCap(): Promise<void>;
 }
 
 export const test = base.extend<object, { hook: Hook }>({
@@ -77,8 +82,7 @@ export const test = base.extend<object, { hook: Hook }>({
     async ({}, provide) => {
       // The app's sketch root is a temp copy of the tracked sketches/, so a run never writes the
       // repo tree (RENDER_RIFF_SKETCH_ROOT is honoured by unpackaged builds only).
-      const sketchRoot = mkdtempSync(join(tmpdir(), 'rr-e2e-sketches-'));
-      cpSync(resolve(appDir, '../../sketches'), sketchRoot, { recursive: true });
+      const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sketches-')));
       const app = await electron.launch({
         args: ['.'],
         cwd: appDir,
@@ -87,16 +91,26 @@ export const test = base.extend<object, { hook: Hook }>({
           ...process.env,
           RENDER_RIFF_BACKGROUND: '1',
           RENDER_RIFF_SKETCH_ROOT: sketchRoot,
+          RENDER_RIFF_E2E: '1',
         } as Record<string, string>,
       });
       try {
         const page = await app.firstWindow();
+        const consoleLog: string[] = [];
+        page.on('console', (m) => consoleLog.push(`[${m.type()}] ${m.text()}`));
         await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
           timeout: 90_000,
         });
         const hook: Hook = {
           page,
           sketchRoot,
+          consoleLog,
+          forceCompilerCap: () =>
+            app.evaluate(() => {
+              (
+                globalThis as unknown as { __renderRiffCompilerHost: { forceCap(): void } }
+              ).__renderRiffCompilerHost.forceCap();
+            }),
           apply: (text, opts) =>
             page.evaluate(([t, o]) => window.__renderRiffTest!.apply(t, o) as never, [
               text,

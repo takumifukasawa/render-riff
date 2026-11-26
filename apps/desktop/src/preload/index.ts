@@ -38,6 +38,9 @@ const api: PreloadApi = {
       res.timing.ipcRoundTripMs = performance.now() - t0;
       return res;
     },
+    async restart(): Promise<void> {
+      await ipcRenderer.invoke(CHANNELS.compileRestart);
+    },
   },
   sketch: createSketchApi(ipcRenderer),
   menu: createMenuApi(),

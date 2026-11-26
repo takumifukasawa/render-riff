@@ -32,6 +32,7 @@ import {
   distanceToHuman,
   generateDemoClip,
 } from '../../../packages/frame-format/tools/demo-clip';
+import { seedSketchRoot } from './sketch-root';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FPS = DEMO_DEFAULTS.fps;
@@ -106,7 +107,11 @@ test.beforeAll(async () => {
     args: ['.', `--user-data-dir=${userData}`],
     cwd: appDir,
     executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
-    env: { ...process.env, RENDER_RIFF_BACKGROUND: '1' } as Record<string, string>,
+    env: {
+      ...process.env,
+      RENDER_RIFF_BACKGROUND: '1',
+      RENDER_RIFF_SKETCH_ROOT: seedSketchRoot(join(userData, 'e2e-sketches')),
+    } as Record<string, string>,
   });
   page = await app.firstWindow();
   await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, {

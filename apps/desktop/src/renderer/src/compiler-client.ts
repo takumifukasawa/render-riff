@@ -8,7 +8,10 @@ import { RevisionGate } from '../../shared/revision-gate';
  * Stale responses resolve to `null` and must be ignored by callers (no
  * diagnostics, no pipeline swap).
  */
-export function createCompilerClient(api: Pick<PreloadApi, 'compiler'>, gate = new RevisionGate()) {
+export function createCompilerClient(
+  api: { compiler: Pick<PreloadApi['compiler'], 'compile'> },
+  gate = new RevisionGate(),
+) {
   return {
     async compile(
       sketchPath: string,

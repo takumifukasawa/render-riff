@@ -162,6 +162,25 @@ export function createCompilerHost(
       }
       if (!child) start();
     },
+    /**
+     * Test hook: behave as if the crash cap just tripped (kill the process, answer everything
+     * with "compiler unavailable" until `restart()`). Only wired up for e2e runs.
+     */
+    forceCap(): void {
+      if (disposed) return;
+      unavailable = true;
+      if (respawnTimer !== undefined) {
+        cancel(respawnTimer);
+        respawnTimer = undefined;
+      }
+      const c = child;
+      child = null; // its exit is not a crash
+      for (const [id, p] of pending) {
+        pending.delete(id);
+        p.resolve(failure(p, 'compiler unavailable'));
+      }
+      c?.kill();
+    },
     dispose(): void {
       disposed = true;
       if (respawnTimer !== undefined) cancel(respawnTimer);

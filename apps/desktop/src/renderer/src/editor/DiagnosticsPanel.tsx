@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { splitWgsl, type EditorDiagnostic } from './diagnostics';
+import { isCompilerUnavailable, splitWgsl, type EditorDiagnostic } from './diagnostics';
 
 /** Read-only generated WGSL with the referenced range highlighted. */
 export function WgslView({ text, range }: { text: string; range?: { from: number; to: number } }) {
@@ -44,14 +44,37 @@ function Row({ d }: { d: EditorDiagnostic }) {
   );
 }
 
-/** Lists every diagnostic (located or not) with path, stage, message and WGSL access. */
-export function DiagnosticsPanel({ diagnostics }: { diagnostics: readonly EditorDiagnostic[] }) {
+/**
+ * Lists every diagnostic (located or not) with path, stage, message and WGSL access. After the
+ * compiler host gave up, a "Restart compiler" action sits on top.
+ */
+export function DiagnosticsPanel({
+  diagnostics,
+  onRestartCompiler,
+}: {
+  diagnostics: readonly EditorDiagnostic[];
+  onRestartCompiler?: () => void;
+}) {
   if (diagnostics.length === 0) return null;
   return (
-    <ul aria-label="Diagnostics" className="max-h-60 overflow-auto bg-neutral-900 text-neutral-100">
-      {diagnostics.map((d, i) => (
-        <Row key={`${i}:${d.stage}:${d.message}`} d={d} />
-      ))}
-    </ul>
+    <div className="bg-neutral-900 text-neutral-100">
+      {onRestartCompiler && isCompilerUnavailable(diagnostics) && (
+        <div className="border-b border-neutral-800 px-3 py-1.5">
+          <button
+            type="button"
+            data-slot="restart-compiler"
+            className="rounded bg-neutral-700 px-2 py-0.5 text-xs hover:bg-neutral-600"
+            onClick={onRestartCompiler}
+          >
+            Restart compiler
+          </button>
+        </div>
+      )}
+      <ul aria-label="Diagnostics" className="max-h-60 overflow-auto">
+        {diagnostics.map((d, i) => (
+          <Row key={`${i}:${d.stage}:${d.message}`} d={d} />
+        ))}
+      </ul>
+    </div>
   );
 }

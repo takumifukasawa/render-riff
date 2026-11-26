@@ -22,6 +22,14 @@ export interface EditorDiagnostic {
   wgsl?: { text: string; range?: Utf16Range; position?: { line: number; column: number } };
 }
 
+/**
+ * True when the compiler host gave up (crash cap): only a restart brings it back, so the
+ * diagnostics area offers a "Restart compiler" action (the host reports `compiler unavailable`).
+ */
+export function isCompilerUnavailable(list: readonly EditorDiagnostic[]): boolean {
+  return list.some((d) => d.stage === 'Host' && d.message.includes('compiler unavailable'));
+}
+
 /** Structural subset of the shader-compiler `Diagnostic`. */
 export interface CompilerDiagnosticLike {
   stage: 'template' | 'parse' | 'validate' | 'write';

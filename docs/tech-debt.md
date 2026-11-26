@@ -28,12 +28,6 @@ Entries below use one heading per item (date + title).
 ## 2026-11-25 Monospace font not bundled
 - Spec says the font is bundled; which font is still undecided (spec 未確定). Currently the system fallback `ui-monospace, 'SF Mono', Menlo, 'Hiragino Sans'` is used; drop a file per `apps/desktop/src/renderer/src/assets/fonts/README.md`.
 
-## 2026-11-25 Compiler host restart is not wired to the UI
-- After the crash cap (F2) the compiler stays unavailable until the next app start; `restart()` exists in `apps/desktop/src/main/compiler-host.ts` but nothing calls it.
-
-## 2026-11-25 CSP has no img-src; a dependency's data: SVG logs a violation
-- Harmless today (falls back to default-src). Fix: add `img-src 'self' data:` in `apps/desktop/src/renderer/index.html` if the image is needed.
-
 ## 2026-11-26 .rrclip index has no sessionId
 - Playback detects a phone restart inside a clip only by an ARKit timestamp rewind or a > 1 s jump (S10). A restart whose clock stays within 1 s is not detected.
 - Fix: add sessionId (or a session-change flag) to the index entry in a future RRCL version; keep v1 readable.
