@@ -135,6 +135,28 @@ describe('live CaptureSource', () => {
     b.port1.close();
   });
 
+  it('a subscriber arriving after the last one left asks for a port again and gets frames', async () => {
+    const p = provider();
+    const hub = createPortHub(p);
+    const first: number[] = [];
+    const off = hub.subscribe((m) => m.type === 'frame' && first.push(m.frameId));
+    const a = new MessageChannel();
+    p.give(a.port2);
+    off(); // last listener leaves: the port is released
+    expect(p.requested).toBe(1);
+    const second: number[] = [];
+    const off2 = hub.subscribe((m) => m.type === 'frame' && second.push(m.frameId));
+    expect(p.requested).toBe(2); // asked the provider for a new port
+    const b = new MessageChannel();
+    p.give(b.port2);
+    sendFrame(b.port1, 9);
+    await wait(20);
+    expect(second).toEqual([9]);
+    off2();
+    a.port1.close();
+    b.port1.close();
+  });
+
   it('forwards control messages to onControl', async () => {
     const p = provider();
     const src = createLiveCaptureSource(p);

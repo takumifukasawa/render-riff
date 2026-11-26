@@ -75,6 +75,23 @@ describe('MessageReader', () => {
     expect(summary(out)).toEqual(expected);
   });
 
+  it('caps control messages at 64 KiB while frames keep the large cap', () => {
+    const header = (kind: number, len: number) => {
+      const h = new Uint8Array(MESSAGE_HEADER_BYTES);
+      new DataView(h.buffer).setUint32(0, len, true);
+      h[4] = kind;
+      return h;
+    };
+    for (const kind of [MessageKind.ping, MessageKind.status, MessageKind.error]) {
+      const r = new MessageReader();
+      expect(() => r.push(header(kind, 64 * 1024 + 1))).toThrow(/message-too-large|exceeds|>/);
+      expect(() => decodeMessageBytes(header(kind, 64 * 1024 + 1))).toThrow(FrameFormatError);
+    }
+    // a frame header of the same size is fine (just incomplete), as is the largest control size
+    expect(new MessageReader().push(header(MessageKind.frame, 64 * 1024 + 1))).toEqual([]);
+    expect(new MessageReader().push(header(MessageKind.status, 64 * 1024))).toEqual([]);
+  });
+
   it('rejects an oversized message from its header, before buffering the payload', () => {
     const r = new MessageReader({ maxPayloadBytes: 16 });
     const big = encodeMessage(MessageKind.frame, new Uint8Array(17));

@@ -1,4 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
 import net from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildPlist, parsePlist } from './plist';
 import { startFakeUsbmuxd, type FakeUsbmuxd } from './testing/fake-usbmuxd';
@@ -83,6 +86,34 @@ describe('UsbmuxClient against a fake usbmuxd', () => {
     expect(attached.map((d) => d.deviceId)).toEqual([1, 2]);
     expect(detached).toEqual([1]);
     sub.close();
+  });
+
+  it('Listen rejects and closes the socket when garbage arrives with the Result', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rrmux-bad-'));
+    const path = join(dir, 'usbmuxd');
+    let serverSideClosed = false;
+    const server = net.createServer((sock) => {
+      sock.on('error', () => {});
+      sock.on('close', () => (serverSideClosed = true));
+      sock.once('data', (d) => {
+        const pkt = decodeUsbmuxPacket(d)!;
+        const ok = encodeUsbmuxPacket(pkt.tag, buildPlist({ MessageType: 'Result', Number: 0 }));
+        const bad = Buffer.alloc(16);
+        bad.writeUInt32LE(0xffffffff, 0); // absurd packet length
+        sock.write(Buffer.concat([ok, bad]));
+      });
+    });
+    await new Promise<void>((r) => server.listen(path, r));
+    try {
+      const c = new UsbmuxClient({ socketPath: path, timeoutMs: 1000 });
+      await expect(
+        c.listen({ onAttach: () => {}, onDetach: () => {}, onClose: () => {} }),
+      ).rejects.toThrow(/bad packet length/);
+      await until(() => serverSideClosed);
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('Listen reports the daemon going away via onClose', async () => {

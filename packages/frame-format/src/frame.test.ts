@@ -188,4 +188,70 @@ describe('frame encode/decode', () => {
     expect(() => encodeFramePayload({ ...meta, frameId: 2 ** 53 }, sections())).toThrow();
     expect(() => encodeFramePayload({ ...meta, frameId: 1.5 }, sections())).toThrow();
   });
+
+  describe('section dimension bounds (decode)', () => {
+    const one = (sec: SectionInput) =>
+      encodeFramePayload(meta, [...sections().filter((s) => s.name !== sec.name), sec]);
+    const code = (sec: SectionInput) => {
+      try {
+        decodeFramePayload(one(sec));
+      } catch (e) {
+        return e instanceof FrameFormatError ? e.code : 'other';
+      }
+      return null;
+    };
+
+    it('rejects a raw section wider or taller than the cap', () => {
+      expect(
+        code({
+          name: 'confidence',
+          format: 'u8',
+          width: 8193,
+          height: 1,
+          data: new Uint8Array(8193),
+        }),
+      ).toBe('bad-section');
+      expect(
+        code({
+          name: 'confidence',
+          format: 'u8',
+          width: 1,
+          height: 8193,
+          data: new Uint8Array(8193),
+        }),
+      ).toBe('bad-section');
+    });
+
+    it('accepts a raw section exactly at the cap', () => {
+      expect(
+        code({
+          name: 'confidence',
+          format: 'u8',
+          width: 8192,
+          height: 1,
+          data: new Uint8Array(8192),
+        }),
+      ).toBeNull();
+    });
+
+    it('rejects zero-by-huge raw sections (length 0 passes the length check)', () => {
+      expect(
+        code({ name: 'depth', format: 'f32', width: 0, height: 4000, data: new Float32Array(0) }),
+      ).toBe('bad-section');
+      expect(
+        code({ name: 'depth', format: 'f32', width: 4000, height: 0, data: new Float32Array(0) }),
+      ).toBe('bad-section');
+    });
+
+    it('rejects a tiny JPEG that declares a huge canvas, and a JPEG with zero dimensions', () => {
+      const data = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]);
+      expect(code({ name: 'rgb', format: 'jpeg', width: 65535, height: 65535, data })).toBe(
+        'bad-section',
+      );
+      expect(code({ name: 'rgb', format: 'jpeg', width: 0, height: 480, data })).toBe(
+        'bad-section',
+      );
+      expect(code({ name: 'rgb', format: 'jpeg', width: 960, height: 720, data })).toBeNull();
+    });
+  });
 });

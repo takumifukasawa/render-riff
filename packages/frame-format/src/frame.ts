@@ -127,6 +127,9 @@ function bytesPerPixel(format: string): number | null {
   }
 }
 
+/** Max. width / height a decoded section may declare (any format). */
+export const MAX_SECTION_DIMENSION = 8192;
+
 const align = (n: number) => Math.ceil(n / SECTION_ALIGN) * SECTION_ALIGN;
 
 function asBytes(d: Uint8Array | Float32Array): Uint8Array {
@@ -288,11 +291,22 @@ function checkSectionShape(s: SectionInfo): void {
     throw new FrameFormatError('bad-section', `section ${s.name} (${s.format}): ${what}`);
   };
   const bpp = bytesPerPixel(s.format);
+  // Dimensions are attacker-controlled on the Wi-Fi path (and in a tampered clip) and reach
+  // texture / bitmap allocation in the renderer: bound them here.
+  if (s.width > MAX_SECTION_DIMENSION || s.height > MAX_SECTION_DIMENSION) {
+    bad(`${s.width}x${s.height} exceeds ${MAX_SECTION_DIMENSION} per side`);
+  }
   if (bpp !== null) {
+    const empty = s.width === 0 && s.height === 0 && s.length === 0;
+    if (!empty && (s.width === 0 || s.height === 0)) bad(`zero dimension ${s.width}x${s.height}`);
+    if (s.width * s.height * bpp > s.length) bad('length is smaller than width*height*bytes');
     if (s.rowStride !== s.width * bpp) bad(`rowStride ${s.rowStride} != width*${bpp}`);
     if (s.length !== s.rowStride * s.height) bad(`length ${s.length} != rowStride*height`);
-  } else if (s.format === 'jpeg' && s.rowStride !== 0) {
-    bad('jpeg rowStride must be 0');
+  } else if (s.format === 'jpeg') {
+    if (s.rowStride !== 0) bad('jpeg rowStride must be 0');
+    if (s.length > 0 && (s.width === 0 || s.height === 0)) {
+      bad(`zero dimension ${s.width}x${s.height} with ${s.length} bytes`);
+    }
   }
 }
 

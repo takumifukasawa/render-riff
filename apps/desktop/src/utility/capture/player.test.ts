@@ -190,4 +190,47 @@ describe('ClipPlayer', () => {
     expect(st.active).toBe(false);
     expect(r.frames.length).toBe(0);
   });
+
+  it('an empty clip releases its file handle right away', async () => {
+    const r = await rig([]);
+    await r.player.play('a.rrclip', false);
+    expect(r.closed()).toBe(1);
+  });
+
+  it('isPlaying is true while the file is still opening (live frames are gated before the await)', async () => {
+    const clock = new FakeClock();
+    const bytes = await clipBytes([0, 0.1]);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const player = new ClipPlayer({
+      open: async () => {
+        await gate;
+        return { ...bytesSource(bytes), close: () => Promise.resolve() };
+      },
+      emit: () => {},
+      now: clock.now,
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+    });
+    const p = player.play('a.rrclip', false);
+    expect(player.isPlaying).toBe(true);
+    release();
+    await p;
+    expect(player.isPlaying).toBe(true);
+    await player.stop();
+    expect(player.isPlaying).toBe(false);
+  });
+
+  it('isPlaying drops back to false when opening fails', async () => {
+    const clock = new FakeClock();
+    const player = new ClipPlayer({
+      open: () => Promise.reject(new Error('nope')),
+      emit: () => {},
+      now: clock.now,
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+    });
+    await expect(player.play('a.rrclip', false)).rejects.toThrow('nope');
+    expect(player.isPlaying).toBe(false);
+  });
 });

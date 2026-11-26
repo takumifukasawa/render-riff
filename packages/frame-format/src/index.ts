@@ -2,6 +2,7 @@
 export { FrameFormatError, type FrameFormatErrorCode } from './errors';
 export { canonicalJson } from './canonical-json';
 export {
+  DEFAULT_MAX_CONTROL_PAYLOAD_BYTES,
   DEFAULT_MAX_PAYLOAD_BYTES,
   MESSAGE_HEADER_BYTES,
   MessageKind,

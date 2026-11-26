@@ -18,6 +18,16 @@ export const MESSAGE_HEADER_BYTES = 8;
 /** Default guard for one message payload (a 960x720 JPEG + 256x192 f32 depth is well under 1 MiB). */
 export const DEFAULT_MAX_PAYLOAD_BYTES = 32 * 1024 * 1024;
 
+/**
+ * Guard for one non-frame message payload (ping/pong/start/stop/config/status/error): these are
+ * a few hundred bytes. Frames keep the larger default; unknown kinds are not capped here.
+ */
+export const DEFAULT_MAX_CONTROL_PAYLOAD_BYTES = 64 * 1024;
+
+function isControlKind(kind: number): boolean {
+  return kind >= MessageKind.ping && kind <= MessageKind.error;
+}
+
 export interface RawMessage {
   kind: number;
   /** May be a view into the chunk passed to `MessageReader.push` (zero copy) or a fresh copy. */
@@ -44,8 +54,11 @@ export function decodeMessageBytes(
   if (bytes.length < MESSAGE_HEADER_BYTES) throw new FrameFormatError('truncated', 'short header');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const len = view.getUint32(0, true);
-  if (len > maxPayloadBytes) {
-    throw new FrameFormatError('message-too-large', `${len} > ${maxPayloadBytes} bytes`);
+  const limit = isControlKind(bytes[4]!)
+    ? Math.min(maxPayloadBytes, DEFAULT_MAX_CONTROL_PAYLOAD_BYTES)
+    : maxPayloadBytes;
+  if (len > limit) {
+    throw new FrameFormatError('message-too-large', `${len} > ${limit} bytes`);
   }
   if (bytes.length !== MESSAGE_HEADER_BYTES + len) {
     throw new FrameFormatError(
@@ -57,7 +70,10 @@ export function decodeMessageBytes(
 }
 
 export interface MessageReaderOptions {
+  /** Cap for frames and unknown kinds. */
   maxPayloadBytes?: number;
+  /** Cap for control kinds (ping ... error). Default 64 KiB. */
+  maxControlPayloadBytes?: number;
 }
 
 /**
@@ -67,6 +83,7 @@ export interface MessageReaderOptions {
  */
 export class MessageReader {
   private readonly max: number;
+  private readonly maxControl: number;
   private buf = new Uint8Array(0);
   private start = 0;
   private end = 0;
@@ -74,6 +91,10 @@ export class MessageReader {
 
   constructor(options: MessageReaderOptions = {}) {
     this.max = options.maxPayloadBytes ?? DEFAULT_MAX_PAYLOAD_BYTES;
+    this.maxControl = Math.min(
+      this.max,
+      options.maxControlPayloadBytes ?? DEFAULT_MAX_CONTROL_PAYLOAD_BYTES,
+    );
   }
 
   get bufferedBytes(): number {
@@ -121,8 +142,9 @@ export class MessageReader {
   private payloadLength(bytes: Uint8Array, at: number): number {
     const len =
       (bytes[at]! | (bytes[at + 1]! << 8) | (bytes[at + 2]! << 16) | (bytes[at + 3]! << 24)) >>> 0;
-    if (len > this.max) {
-      throw new FrameFormatError('message-too-large', `${len} > ${this.max} bytes`);
+    const limit = isControlKind(bytes[at + 4]!) ? this.maxControl : this.max;
+    if (len > limit) {
+      throw new FrameFormatError('message-too-large', `${len} > ${limit} bytes`);
     }
     return len;
   }

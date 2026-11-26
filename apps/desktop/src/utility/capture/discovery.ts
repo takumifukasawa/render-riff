@@ -57,18 +57,99 @@ export function dialAddress(s: WifiService): string {
   return dialAddresses(s)[0]!;
 }
 
-export function createBonjourBrowser(type = CAPTURE_BONJOUR_TYPE): BonjourBrowserLike {
-  let bonjour: Bonjour | null = null;
-  let browser: ReturnType<Bonjour['find']> | null = null;
+interface BonjourInstanceLike {
+  server: { mdns: { on(ev: string, cb: (e: unknown) => void): unknown } };
+  find(opts: { type: string; protocol: 'tcp' }): BonjourFindLike;
+  destroy(cb?: () => void): void;
+}
+interface BonjourFindLike {
+  services?: {
+    name: string;
+    host: string;
+    port: number;
+    addresses?: string[];
+  }[];
+  on(ev: string, cb: () => void): unknown;
+  stop(): void;
+}
+
+export interface BonjourBrowserOptions {
+  /** Test seam: builds a bonjour-service instance. */
+  create?: () => BonjourInstanceLike;
+  /** Min. gap between socket rebuilds in refresh(). Default 2000 ms. */
+  minRefreshMs?: number;
+  now?: () => number;
+  /** Receives mDNS socket errors / warnings (EADDRINUSE, EACCES, ...). Default: console.warn. */
+  onError?: (e: unknown) => void;
+}
+
+export function createBonjourBrowser(
+  type = CAPTURE_BONJOUR_TYPE,
+  opts: BonjourBrowserOptions = {},
+): BonjourBrowserLike {
+  const create = opts.create ?? (() => new Bonjour({}, report) as unknown as BonjourInstanceLike);
+  const minRefreshMs = opts.minRefreshMs ?? 2000;
+  const now = opts.now ?? (() => Date.now());
+  function report(e: unknown): void {
+    if (opts.onError) opts.onError(e);
+    else console.warn(`[capture] mDNS: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  let bonjour: BonjourInstanceLike | null = null;
+  let browser: BonjourFindLike | null = null;
   let onChangeCb: (() => void) | null = null;
+  let lastBuild = Number.NEGATIVE_INFINITY;
+  /** Bumped by stop/refresh so a late destroy callback cannot resurrect a stopped browser. */
+  let generation = 0;
+  let rebuilding = false;
+
+  function build(): void {
+    lastBuild = now();
+    const inst = create();
+    bonjour = inst;
+    // multicast-dns emits 'error' (EADDRINUSE / EACCES); without a listener that throws and
+    // takes the utility process down. The listeners stay on after destroy: a closing socket can
+    // still report late.
+    inst.server.mdns.on('error', report);
+    inst.server.mdns.on('warning', report);
+    const cb = onChangeCb!;
+    browser = inst.find({ type, protocol: 'tcp' });
+    browser.on('up', cb);
+    browser.on('down', cb);
+    browser.on('srv-update', cb);
+  }
+
+  function teardown(done?: () => void): void {
+    const inst = bonjour;
+    browser?.stop();
+    browser = null;
+    bonjour = null;
+    if (!inst) {
+      done?.();
+      return;
+    }
+    // socket.close() may never call back (failed bind / already closed): do not wait forever.
+    let called = false;
+    const once = () => {
+      if (called) return;
+      called = true;
+      clearTimeout(guard);
+      done?.();
+    };
+    const guard = setTimeout(once, 1000);
+    guard.unref?.();
+    try {
+      inst.destroy(once);
+    } catch (e) {
+      report(e);
+      once();
+    }
+  }
+
   const self: BonjourBrowserLike = {
     start(onChange) {
+      self.stop();
       onChangeCb = onChange;
-      bonjour = new Bonjour();
-      browser = bonjour.find({ type, protocol: 'tcp' });
-      browser.on('up', onChange);
-      browser.on('down', onChange);
-      browser.on('srv-update', onChange);
+      build();
     },
     services() {
       return (browser?.services ?? []).map((s) => ({
@@ -79,16 +160,20 @@ export function createBonjourBrowser(type = CAPTURE_BONJOUR_TYPE): BonjourBrowse
       }));
     },
     stop() {
-      browser?.stop();
-      bonjour?.destroy();
-      browser = null;
-      bonjour = null;
+      generation++;
+      rebuilding = false;
+      teardown();
     },
     refresh() {
-      if (!onChangeCb) return;
-      const cb = onChangeCb;
-      self.stop();
-      self.start(cb);
+      if (!onChangeCb || rebuilding || now() - lastBuild < minRefreshMs) return;
+      rebuilding = true;
+      const gen = ++generation;
+      // Bind the new UDP 5353 socket only after the old one is closed (no EADDRINUSE race).
+      teardown(() => {
+        if (gen !== generation) return;
+        rebuilding = false;
+        build();
+      });
     },
   };
   return self;

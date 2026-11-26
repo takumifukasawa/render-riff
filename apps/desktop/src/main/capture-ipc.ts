@@ -12,10 +12,12 @@ import {
   assertFrameIndex,
   assertMaxSeconds,
   assertRecordingFile,
+  assertStreamSettings,
 } from '../shared/ipc-validation';
 import { createCaptureHost, type CaptureUtilityHandle } from './capture-host';
 import { installQuitFinalizer } from './capture-quit';
-import { guardedHandle } from './ipc-guard';
+import { guardedHandle, trustedOrigins } from './ipc-guard';
+import { isTrustedSenderUrl } from '../shared/ipc-validation';
 
 function recordingsDir(): string {
   return join(app.getPath('userData'), 'recordings');
@@ -61,14 +63,21 @@ export function setupCapture() {
     },
     onStatus: (s) => live()?.webContents.send(CHANNELS.captureStatus, s),
   });
-  guardedHandle(ipcMain, CHANNELS.captureList, async () => {
-    return (await host.request({ type: 'list' })) as CaptureCandidate[];
+  guardedHandle(ipcMain, CHANNELS.captureList, async (_e, opts: unknown) => {
+    const includeWifi =
+      typeof opts === 'object' &&
+      opts !== null &&
+      (opts as { includeWifi?: unknown }).includeWifi === true;
+    return (await host.request({ type: 'list', includeWifi })) as CaptureCandidate[];
   });
   guardedHandle(ipcMain, CHANNELS.captureConnect, async (_e, target: unknown) => {
     await host.request({ type: 'connect', target: assertCaptureTarget(target) });
   });
   guardedHandle(ipcMain, CHANNELS.captureDisconnect, async () => {
     await host.request({ type: 'disconnect' });
+  });
+  guardedHandle(ipcMain, CHANNELS.captureConfigure, async (_e, settings: unknown) => {
+    await host.request({ type: 'configure', settings: assertStreamSettings(settings) });
   });
   guardedHandle(ipcMain, CHANNELS.captureRecordStart, async (_e, opts: unknown) => {
     const o = (typeof opts === 'object' && opts !== null ? opts : {}) as { maxSeconds?: unknown };
@@ -100,6 +109,11 @@ export function setupCapture() {
       type: 'play-seek',
       index: assertFrameIndex(index),
     })) as PlaybackStatus;
+  });
+  // A page that released its frame port (last listener left) asks for a new one.
+  ipcMain.on(CHANNELS.captureRequestPort, (e) => {
+    if (!isTrustedSenderUrl(e.senderFrame?.url ?? '', trustedOrigins())) return;
+    host.attachRenderer();
   });
   installQuitFinalizer(app, host);
   return {

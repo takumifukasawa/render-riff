@@ -6,6 +6,7 @@ import {
   CLIP_TRAILER_BYTES,
   ClipWriter,
   bytesSource,
+  encodeClipHeader,
   openClip,
 } from './recording';
 
@@ -52,6 +53,85 @@ async function writeClip(n: number, finish = true): Promise<Uint8Array> {
   }
   return out;
 }
+
+/** A `size`-byte file that is all zeros except the given pieces. */
+function sparseSource(size: number, pieces: [number, Uint8Array][]) {
+  const reads: number[] = [];
+  return {
+    reads,
+    source: {
+      size,
+      read: (offset: number, length: number) => {
+        reads.push(length);
+        const out = new Uint8Array(length);
+        for (const [at, b] of pieces) {
+          for (let i = 0; i < b.length; i++) {
+            const j = at + i - offset;
+            if (j >= 0 && j < length) out[j] = b[i]!;
+          }
+        }
+        return Promise.resolve(out);
+      },
+    },
+  };
+}
+
+describe('rrclip (crafted index entries)', () => {
+  it('does not trust an index entry larger than the message cap: scans instead, allocates nothing big', async () => {
+    const size = 100 * 1024 * 1024;
+    const entryBytes = new Uint8Array(CLIP_INDEX_ENTRY_BYTES);
+    const ev = new DataView(entryBytes.buffer);
+    ev.setBigUint64(0, BigInt(CLIP_HEADER_BYTES), true);
+    ev.setUint32(8, 64 * 1024 * 1024, true); // 64 MiB "message": over the 32 MiB cap
+    const indexOffset = size - CLIP_INDEX_ENTRY_BYTES - CLIP_TRAILER_BYTES;
+    const trailer = new Uint8Array(CLIP_TRAILER_BYTES);
+    trailer.set([0x52, 0x52, 0x43, 0x58], 0);
+    const tv = new DataView(trailer.buffer);
+    tv.setUint32(4, 1, true);
+    tv.setBigUint64(8, BigInt(indexOffset), true);
+    tv.setUint32(16, CLIP_INDEX_ENTRY_BYTES, true);
+    const header = encodeClipHeader();
+    // First message header claims an absurd length so the fallback scan stops at once.
+    const bogus = new Uint8Array([0xff, 0xff, 0xff, 0xff, 1, 0, 0, 0]);
+    const s = sparseSource(size, [
+      [0, header],
+      [CLIP_HEADER_BYTES, bogus],
+      [indexOffset, entryBytes],
+      [size - CLIP_TRAILER_BYTES, trailer],
+    ]);
+    const r = await openClip(s.source);
+    expect(r.recovered).toBe(true);
+    expect(r.count).toBe(0);
+    expect(Math.max(...s.reads)).toBeLessThan(1024 * 1024); // never allocated the claimed 64 MiB
+  });
+
+  it('rejects an entry smaller than a message header', async () => {
+    const full = (await writeClip(2)).slice();
+    const indexAt = full.length - 2 * CLIP_INDEX_ENTRY_BYTES - CLIP_TRAILER_BYTES;
+    new DataView(full.buffer).setUint32(indexAt + 8, 3, true);
+    const r = await openClip(bytesSource(full));
+    expect(r.recovered).toBe(true); // index rejected, rebuilt by scanning
+    expect(r.entries.map((e) => e.frameId)).toEqual([5, 6]);
+  });
+
+  it('readFrame refuses an entry that is not a frame message', async () => {
+    const full = (await writeClip(2)).slice();
+    full[CLIP_HEADER_BYTES + 4] = 2; // kind: ping, with an intact index
+    const r = await openClip(bytesSource(full));
+    expect(r.recovered).toBe(false);
+    await expect(r.readFrame(0)).rejects.toThrow(/not a frame/);
+    await expect(r.readFrame(1)).resolves.toBeTruthy();
+  });
+
+  it('readFrame refuses an entry whose size disagrees with the message length', async () => {
+    const full = (await writeClip(2)).slice();
+    const indexAt = full.length - 2 * CLIP_INDEX_ENTRY_BYTES - CLIP_TRAILER_BYTES;
+    const sz = new DataView(full.buffer).getUint32(indexAt + 8, true);
+    new DataView(full.buffer).setUint32(indexAt + 8, sz - 4, true);
+    const r = await openClip(bytesSource(full));
+    await expect(r.readFrame(0)).rejects.toThrow(/not a frame/);
+  });
+});
 
 describe('rrclip', () => {
   it('round trips frames and the index', async () => {

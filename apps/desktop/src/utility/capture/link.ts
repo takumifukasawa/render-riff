@@ -17,6 +17,11 @@ export interface CaptureLink {
   connect(): Promise<void>;
   send(bytes: Uint8Array): void;
   close(err?: Error): void;
+  /**
+   * Close after already-written bytes (the `stop` message) had a chance to leave: half-close the
+   * socket and destroy it after at most `timeoutMs`. Behaves like close() as seen by callers.
+   */
+  closeAfterFlush?(timeoutMs?: number): void;
   onMessage(cb: (m: RawMessage) => void): void;
   /** Fires once when an opened link ends (remote close, error, framing error or close()). */
   onClose(cb: (err?: Error) => void): void;
@@ -80,6 +85,24 @@ export class SocketLink implements CaptureLink {
     this.ended = true;
     this.sock?.destroy();
     if (this.sock) for (const cb of this.closeCbs) cb(err);
+    this.msgCbs = [];
+    this.closeCbs = [];
+  }
+
+  closeAfterFlush(timeoutMs = 500): void {
+    const sock = this.sock;
+    if (this.ended || !sock) {
+      this.close();
+      return;
+    }
+    this.ended = true;
+    // end() flushes what was written, then FIN; the timer bounds a peer that never closes.
+    const timer = setTimeout(() => sock.destroy(), timeoutMs);
+    timer.unref?.();
+    sock.once('close', () => clearTimeout(timer));
+    sock.on('data', () => {}); // keep draining so the peer's FIN / close can complete
+    sock.end();
+    for (const cb of this.closeCbs) cb();
     this.msgCbs = [];
     this.closeCbs = [];
   }

@@ -54,6 +54,12 @@ export class BoundedQueue<T> {
     this.nDroppable = 0;
   }
 
+  /** Remove only droppable items (frames); the rest keep their order. Not counted as drops. */
+  clearDroppable(): void {
+    this.items = this.items.filter((i) => !this.isDroppable(i));
+    this.nDroppable = 0;
+  }
+
   toArray(): T[] {
     return [...this.items];
   }

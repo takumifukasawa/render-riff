@@ -1,6 +1,7 @@
 import type {
   CaptureCandidate,
   CaptureStatus,
+  CaptureStreamSettings,
   CaptureTarget,
   PlaybackStatus,
   RecordingInfo,
@@ -17,11 +18,23 @@ export interface SketchApi {
 }
 
 export interface CaptureApi {
-  /** USB (usbmux) and Bonjour devices seen so far (starts discovery on first call). */
-  list(): Promise<CaptureCandidate[]>;
+  /**
+   * USB (usbmux) devices seen so far (starts USB discovery on first call). Wi-Fi (Bonjour)
+   * devices are included, and Bonjour browsing started (which may raise the macOS Local Network
+   * prompt), only with `includeWifi: true`.
+   */
+  list(opts?: { includeWifi?: boolean }): Promise<CaptureCandidate[]>;
   /** Connect (and keep reconnecting) to a target; replaces the previous one. */
   connect(target: CaptureTarget): Promise<void>;
   disconnect(): Promise<void>;
+  /**
+   * Ask the phone for a different RGB size / JPEG quality / fps on the current connection
+   * (a `config` message; the phone clamps to its limits). Ranges: width 16..1920, height
+   * 16..1440 (integers), quality 0.05..1, fps 1..60; anything else rejects. Applies to this
+   * connection only (kept across automatic reconnects); a new `connect` starts from the
+   * phone's defaults again.
+   */
+  configure(settings: CaptureStreamSettings): Promise<void>;
   /**
    * Record the live feed to `<userData>/recordings/<timestamp>.rrclip` (wire frames verbatim).
    * Stops by itself after `maxSeconds` (default 60). Rejects if already recording.

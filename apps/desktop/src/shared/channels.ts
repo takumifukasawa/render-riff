@@ -7,6 +7,7 @@ export const CHANNELS = {
   captureList: 'capture:list',
   captureConnect: 'capture:connect',
   captureDisconnect: 'capture:disconnect',
+  captureConfigure: 'capture:configure',
   captureRecordStart: 'capture:record-start',
   captureRecordStop: 'capture:record-stop',
   captureRecordings: 'capture:recordings',
@@ -18,4 +19,6 @@ export const CHANNELS = {
   captureStatus: 'capture:status',
   /** main -> preload: a MessagePort carrying frames from the capture utility. */
   capturePort: 'capture:port',
+  /** preload -> main: the page released its frame port and wants a new one. */
+  captureRequestPort: 'capture:request-port',
 } as const;

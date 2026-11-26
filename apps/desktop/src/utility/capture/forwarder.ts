@@ -84,9 +84,9 @@ export class FrameForwarder {
     this.pump();
   }
 
-  /** Forget queued frames (new target). Not counted as drops. */
+  /** Forget queued frames (new target). Not counted as drops. Control messages are kept. */
   reset(): void {
-    this.queue.clear();
+    this.queue.clearDroppable();
   }
 
   stats(): { framesForwarded: number; framesDropped: number; queueDepth: number } {

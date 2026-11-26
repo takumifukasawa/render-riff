@@ -100,6 +100,58 @@ const status = (state: CaptureStatus['state']): CaptureStatus => ({
   stats: emptyCaptureStats(),
 });
 
+describe('capture host request timeouts', () => {
+  function timed() {
+    const children: FakeChild[] = [];
+    const fired: { fn: () => void; ms: number; cleared: boolean }[] = [];
+    const host = createCaptureHost(
+      () => {
+        const c = new FakeChild();
+        children.push(c);
+        return c;
+      },
+      {
+        makePortPair: () => ['u', 'r'],
+        sendRendererPort: () => {},
+        onStatus: () => {},
+        requestTimeoutMs: 1234,
+        setRequestTimer: (fn, ms) => {
+          const t = { fn, ms, cleared: false };
+          fired.push(t);
+          return t;
+        },
+        clearRequestTimer: (h) => ((h as { cleared: boolean }).cleared = true),
+      },
+    );
+    return { host, children, fired };
+  }
+
+  it('rejects a request the utility never answers', async () => {
+    const t = timed();
+    const p = t.host.request({ type: 'play', file: 'a.rrclip', loop: false });
+    expect(t.fired[0]!.ms).toBe(1234);
+    t.fired[0]!.fn();
+    await expect(p).rejects.toThrow(/timed out/);
+  });
+
+  it('clears the timer when the reply arrives, and a late reply is ignored', async () => {
+    const t = timed();
+    const p = t.host.request({ type: 'list' });
+    t.children[0]!.reply(0, ['x']);
+    await expect(p).resolves.toEqual(['x']);
+    expect(t.fired[0]!.cleared).toBe(true);
+    t.children[0]!.reply(0, ['late']); // no throw
+  });
+
+  it('does not time out record-stop (bounded by the quit finalizer instead)', async () => {
+    const t = timed();
+    const p = t.host.request({ type: 'record-stop' });
+    expect(t.fired.length).toBe(0);
+    t.children[0]!.reply(0, 'done');
+    await expect(p).resolves.toBe('done');
+  });
+});
+
 describe('capture host', () => {
   it('spawns the utility once and matches replies to requests by id', async () => {
     const s = setup();
@@ -153,6 +205,42 @@ describe('capture host', () => {
       type: 'connect',
       target: { kind: 'tcp', host: 'h', port: 1 },
     });
+  });
+
+  it('after a crash, re-connects and then re-applies the stream settings of that connection', async () => {
+    const s = setup();
+    const settings = { rgb: { width: 1280, height: 960, quality: 0.9 }, fps: 24 };
+    const c = s.host.request({ type: 'connect', target: { kind: 'auto' } });
+    s.last().reply(0);
+    await c;
+    const cfg = s.host.request({ type: 'configure', settings });
+    s.last().reply(1);
+    await cfg;
+    s.last().crash();
+    s.timers.fire();
+    expect(s.last().posted[0]).toMatchObject({ type: 'connect' });
+    s.last().reply(0);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.last().posted[1]).toMatchObject({ type: 'configure', settings });
+  });
+
+  it('a new connect drops the previous connection settings (per connection)', async () => {
+    const s = setup();
+    const settings = { rgb: { width: 1280, height: 960, quality: 0.9 }, fps: 24 };
+    const c = s.host.request({ type: 'connect', target: { kind: 'auto' } });
+    s.last().reply(0);
+    await c;
+    const cfg = s.host.request({ type: 'configure', settings });
+    s.last().reply(1);
+    await cfg;
+    const c2 = s.host.request({ type: 'connect', target: { kind: 'wifi' } });
+    s.last().reply(2);
+    await c2;
+    s.last().crash();
+    s.timers.fire();
+    s.last().reply(0);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.last().posted.map((m) => m.type)).toEqual(['connect']);
   });
 
   it('does not re-connect after an explicit disconnect', async () => {

@@ -296,6 +296,7 @@ describe('CaptureSession', () => {
     r.session.disconnect();
     expect(ep.last.sentKinds()).toContain('stop');
     expect(ep.last.closed).toBe(true);
+    expect(ep.last.flushedClose).toBe(true); // stop must be flushed, not destroyed away
     await new Promise((res) => setTimeout(res, 50));
     expect(ep.links.length).toBe(1);
     expect(r.session.status().state).toBe('idle');
@@ -334,6 +335,58 @@ describe('CaptureSession', () => {
     const st = r.session.status();
     expect(st.device).toEqual({ state: 'streaming', fps: 30, framesSent: 9, framesDropped: 0 });
     expect(st.lastError).toBe('device: thermal: too hot');
+  });
+
+  describe('configure (Mac -> phone config)', () => {
+    const settings = { rgb: { width: 1280, height: 960, quality: 0.9 }, fps: 24 };
+    const configs = (l: { sent: { kind: string }[] }) =>
+      l.sent.filter((m) => m.kind === 'config') as unknown as {
+        config: { rgb: unknown; fps: number; depthEncoding: string; personMask: boolean };
+      }[];
+
+    it('sends a config message on the current link', async () => {
+      const r = rig();
+      r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+      await until(() => r.session.status().state === 'connected');
+      const link = r.manual.get('h:1')!.last;
+      r.session.configure(settings);
+      expect(configs(link)).toEqual([
+        {
+          kind: 'config',
+          config: { rgb: settings.rgb, fps: 24, depthEncoding: 'f32', personMask: true },
+        },
+      ]);
+    });
+
+    it('re-sends it right after start on an automatic reconnect, but not after a new connect()', async () => {
+      const r = rig();
+      r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+      await until(() => r.session.status().state === 'connected');
+      const ep = r.manual.get('h:1')!;
+      r.session.configure(settings);
+      ep.last.remoteClose(new Error('boom'));
+      await until(() => ep.links.length === 2 && r.session.status().state === 'connected');
+      const kinds = ep.last.sentKinds();
+      expect(kinds.indexOf('config')).toBe(kinds.indexOf('start') + 1);
+      expect(configs(ep.last).length).toBe(1);
+      r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+      await until(() => ep.links.length === 3 && r.session.status().state === 'connected');
+      expect(configs(ep.last).length).toBe(0);
+    });
+  });
+
+  it('truncates a long device error string in the status', async () => {
+    const r = rig();
+    r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+    await until(() => r.session.status().state === 'connected');
+    r.manual.get('h:1')!.last.deliverControl({
+      kind: 'error',
+      code: 'x',
+      message: 'e'.repeat(50_000),
+    });
+    const st = r.session.status();
+    expect(st.lastError!.length).toBeLessThanOrEqual(310);
+    expect(st.lastError!.startsWith('device: x: eee')).toBe(true);
   });
 
   it('a malformed frame closes the link (stream unusable) and redials', async () => {

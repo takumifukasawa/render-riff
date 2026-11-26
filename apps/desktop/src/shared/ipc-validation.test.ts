@@ -7,6 +7,7 @@ import {
   assertRecordingFile,
   assertCompileRequest,
   assertSketchSave,
+  assertStreamSettings,
   isTrustedSenderUrl,
 } from './ipc-validation';
 
@@ -129,5 +130,39 @@ describe('recording validation', () => {
     for (const bad of [0, -1, 1e9, NaN, '5']) expect(() => assertMaxSeconds(bad)).toThrow();
     expect(assertFrameIndex(0)).toBe(0);
     for (const bad of [-1, 1.5, '1', undefined]) expect(() => assertFrameIndex(bad)).toThrow();
+  });
+});
+
+describe('assertStreamSettings', () => {
+  const ok = { rgb: { width: 1280, height: 960, quality: 0.8 }, fps: 30 };
+  it('accepts in-range settings and returns a fresh object with only known fields', () => {
+    const out = assertStreamSettings({ ...ok, extra: 1, rgb: { ...ok.rgb, x: 2 } });
+    expect(out).toEqual(ok);
+    expect(out).not.toBe(ok);
+  });
+  it('accepts the limits', () => {
+    expect(() =>
+      assertStreamSettings({ rgb: { width: 16, height: 16, quality: 0.05 }, fps: 1 }),
+    ).not.toThrow();
+    expect(() =>
+      assertStreamSettings({ rgb: { width: 1920, height: 1440, quality: 1 }, fps: 60 }),
+    ).not.toThrow();
+  });
+  it.each([
+    [null],
+    ['x'],
+    [{ fps: 30 }],
+    [{ ...ok, rgb: { ...ok.rgb, width: 1921 } }],
+    [{ ...ok, rgb: { ...ok.rgb, width: 15 } }],
+    [{ ...ok, rgb: { ...ok.rgb, height: 1441 } }],
+    [{ ...ok, rgb: { ...ok.rgb, width: 960.5 } }],
+    [{ ...ok, rgb: { ...ok.rgb, quality: 0 } }],
+    [{ ...ok, rgb: { ...ok.rgb, quality: 1.1 } }],
+    [{ ...ok, rgb: { ...ok.rgb, quality: Number.NaN } }],
+    [{ ...ok, fps: 0 }],
+    [{ ...ok, fps: 61 }],
+    [{ ...ok, fps: '30' }],
+  ])('rejects %j', (v) => {
+    expect(() => assertStreamSettings(v)).toThrow(/invalid stream settings/);
   });
 });

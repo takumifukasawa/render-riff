@@ -156,6 +156,17 @@ describe('FrameForwarder', () => {
     expect(f.stats()).toMatchObject({ queueDepth: 0, framesDropped: 0 });
   });
 
+  it('reset() keeps queued control messages (only frames are forgotten)', () => {
+    const f = new FrameForwarder({ maxInFlight: 1, queueCapacity: 4 });
+    f.pushControl(status);
+    f.pushFrame(frame(1));
+    f.reset();
+    const port = new FakePort();
+    f.attach(port);
+    expect(port.frameIds()).toEqual([]);
+    expect(port.posted.map((m) => m.type)).toEqual(['control']);
+  });
+
   it('counts a repeated frameId as separate credits (loop playback)', () => {
     const f = new FrameForwarder({ maxInFlight: 2, queueCapacity: 8 });
     const port = new FakePort();

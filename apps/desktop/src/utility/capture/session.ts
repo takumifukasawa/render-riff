@@ -31,6 +31,7 @@ import {
   type CaptureInputKind,
   type CaptureState,
   type CaptureStatus,
+  type CaptureStreamSettings,
   type CaptureTarget,
 } from '../../shared/capture';
 import type { CaptureLink, LinkSpec } from './link';
@@ -104,6 +105,15 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   });
 }
 
+/** Error strings come from the peer and are re-sent in every status push: keep them short. */
+const MAX_ERROR_CHARS = 300;
+function clip(s: string): string {
+  return s.length > MAX_ERROR_CHARS ? `${s.slice(0, MAX_ERROR_CHARS)}…` : s;
+}
+
+/** Max. time a closing link may take to flush `stop` before the socket is destroyed. */
+const STOP_FLUSH_MS = 500;
+
 export class CaptureSession {
   /** Device status / error messages, in arrival order (never dropped). */
   onControl: ((m: StatusMessage | ErrorMessage) => void) | null = null;
@@ -132,6 +142,8 @@ export class CaptureSession {
   private lastRx = 0;
   private samples: ClockSample[] = [];
   private clock: ClockEstimate | null = null;
+  /** Mac-requested stream settings for this connection (re-sent after an auto-reconnect). */
+  private streamSettings: CaptureStreamSettings | null = null;
   private lastFrameId: number | null = null;
   private lastSessionId: string | undefined;
   private frameTimes: number[] = [];
@@ -149,6 +161,7 @@ export class CaptureSession {
   }
 
   connect(target: CaptureTarget): void {
+    this.streamSettings = null;
     this.teardown();
     this.target = target;
     this.gen++;
@@ -161,7 +174,31 @@ export class CaptureSession {
     void this.dial(this.gen);
   }
 
+  /**
+   * Ask the phone for these stream settings on the current connection (and on automatic
+   * reconnects of it). Dropped by the next connect() / disconnect(): per connection.
+   */
+  configure(settings: CaptureStreamSettings): void {
+    this.streamSettings = settings;
+    if (this.link) this.sendConfig(this.link, settings);
+  }
+
+  private sendConfig(link: CaptureLink, st: CaptureStreamSettings): void {
+    link.send(
+      encodeControlMessage({
+        kind: 'config',
+        config: {
+          rgb: { ...st.rgb },
+          fps: st.fps,
+          depthEncoding: 'f32',
+          personMask: true,
+        },
+      }),
+    );
+  }
+
   disconnect(): void {
+    this.streamSettings = null;
     this.teardown();
     this.target = null;
     this.gen++;
@@ -270,6 +307,7 @@ export class CaptureSession {
     link.onMessage((m) => this.handle(link, m));
     link.onClose((err) => this.linkClosed(link, err));
     link.send(encodeControlMessage({ kind: 'start' }));
+    if (this.streamSettings) this.sendConfig(link, this.streamSettings);
     this.ping();
     this.startTimers();
     this.setState('connected', true);
@@ -277,7 +315,9 @@ export class CaptureSession {
 
   private closeLink(link: CaptureLink): void {
     link.send(encodeControlMessage({ kind: 'stop' }));
-    link.close();
+    // destroy() would discard an unflushed `stop`, and the phone would keep capturing.
+    if (link.closeAfterFlush) link.closeAfterFlush(STOP_FLUSH_MS);
+    else link.close();
   }
 
   private startTimers(): void {
@@ -314,7 +354,9 @@ export class CaptureSession {
     if (link !== this.link) return;
     this.link = null;
     this.stopTimers();
-    this.lastError = err ? `${link.endpoint}: ${err.message}` : `${link.endpoint}: link closed`;
+    this.lastError = clip(
+      err ? `${link.endpoint}: ${err.message}` : `${link.endpoint}: link closed`,
+    );
     if (!this.target) return;
     this.setState('reconnecting', true);
     this.scheduleRetry(this.gen);
@@ -354,7 +396,7 @@ export class CaptureSession {
         this.onControl?.(msg);
         return;
       case 'error':
-        this.lastError = `device: ${msg.code}: ${msg.message}`;
+        this.lastError = clip(`device: ${msg.code}: ${msg.message}`);
         this.onControl?.(msg);
         return;
       default:
