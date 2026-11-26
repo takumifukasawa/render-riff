@@ -107,7 +107,9 @@ describe('mesh + instance data', () => {
     expect(CUBE_MESH.positions).toHaveLength(36);
     expect(CUBE_MESH.normals).toHaveLength(12);
     for (let t = 0; t < 12; t++) {
-      const [a, b, c] = [0, 1, 2].map((k) => CUBE_MESH.positions[t * 3 + k]!);
+      const a = CUBE_MESH.positions[t * 3]!;
+      const b = CUBE_MESH.positions[t * 3 + 1]!;
+      const c = CUBE_MESH.positions[t * 3 + 2]!;
       const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
       const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
       const n = [
