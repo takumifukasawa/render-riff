@@ -11,7 +11,9 @@ import type { BlockDef } from '../blocks';
 import { TRAIL_BLOCKS } from '../blocks-trails';
 import { VOXEL_BLOCKS } from '../blocks-voxels';
 import type { EffectDef } from '../schema';
+import { FIELD_BLOCKS } from '../blocks-field';
 import { POINT_CLOUD } from './point-cloud';
+import { POINT_CLOUD_AVOID } from './point-cloud-avoid';
 import { TRAILS } from './trails';
 import { VOXELS } from './voxels';
 
@@ -25,6 +27,7 @@ export const BUILTIN_EFFECT_TABLE: readonly BuiltinEffectEntry[] = [
   { effect: POINT_CLOUD, blocks: [] },
   { effect: VOXELS, blocks: VOXEL_BLOCKS },
   { effect: TRAILS, blocks: TRAIL_BLOCKS },
+  { effect: POINT_CLOUD_AVOID, blocks: FIELD_BLOCKS },
 ];
 
 export const BUILTIN_EFFECT_LIST: readonly EffectDef[] = BUILTIN_EFFECT_TABLE.map((e) => e.effect);

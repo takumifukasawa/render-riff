@@ -12,8 +12,9 @@ import {
   type CaptureTextures,
   type FrameTargets,
   type PipelineApplyResult as ApplyResult,
+  type SharedUse,
 } from '@render-riff/gpu-pass';
-import { B, generateLaneShaders, type LaneShaders } from '../codegen';
+import { B, generateLaneShaders, EXT_GROUP, type LaneShaders, type SharedSlot } from '../codegen';
 import {
   ARGS,
   ARGS_BYTES,
@@ -53,6 +54,13 @@ export interface LaneFrameInput {
   camera: GPUBuffer;
   /** Host capture textures (@render-riff/gpu-pass); null until RGB + depth + pose are live. */
   capture: CaptureTextures | null;
+}
+
+interface ExtKernel {
+  name: 'post' | 'spawn';
+  slots: SharedSlot[];
+  layout: GPUBindGroupLayout;
+  cache: { key: GPUBuffer[]; group: GPUBindGroup } | null;
 }
 
 type Waiter = (status: 'applied' | 'stale' | 'disposed', firstFrameAt: number | null) => void;
@@ -100,6 +108,12 @@ export class LaneGpu {
     render: [GPUBindGroup, GPUBindGroup];
   } | null = null;
   private spawnCache: { key: unknown[]; groups: [GPUBindGroup, GPUBindGroup] } | null = null;
+  /** Group 1 (EXT_GROUP: Trails + shared buffers) per kernel that binds any; null = none. */
+  private readonly extK: {
+    post: ExtKernel | null;
+    spawn: ExtKernel | null;
+  };
+  private readonly fallbacks = new Map<string, GPUBuffer>();
   /** Index of the alive list the last finalize published (the one drawn). */
   private cur = 0;
   private frame = 0;
@@ -114,6 +128,8 @@ export class LaneGpu {
     private readonly device: GPUDevice,
     readonly effect: ResolvedEffect,
     private readonly now: () => number = () => performance.now(),
+    /** Registered shared-buffer uses by resource name (VfxLayer registers them, T308). */
+    private readonly sharedUses: ReadonlyMap<string, SharedUse> = new Map(),
   ) {
     const label = `vfx:${effect.def.id}`;
     this.cap = effect.def.capacity;
@@ -206,20 +222,44 @@ export class LaneGpu {
     this.trails = this.shaders.trails
       ? new TrailsGpu(device, label, this.shaders.trails, this.laneBuf, this.args)
       : null;
-    const ext = this.trails ? [this.trails.kernelLayout] : [];
-    const compute = (name: string, code: string, layout: GPUBindGroupLayout, more = ext) =>
+    // Extension group 1 per kernel (EXT_GROUP in codegen.ts): Trails bindings + shared buffers.
+    const extKernel = (name: 'post' | 'spawn'): ExtKernel | null => {
+      const slots = this.shaders.shared[name];
+      const trail = this.trails?.kernelLayoutEntries(name) ?? [];
+      if (slots.length === 0 && trail.length === 0) return null;
+      return {
+        name,
+        slots,
+        layout: bgl(`${name} ext`, [
+          ...trail,
+          ...slots.map(({ binding, use }) =>
+            use.kind === 'uniform' ? uni(binding, C) : sto(binding),
+          ),
+        ]),
+        cache: null,
+      };
+    };
+    this.extK = { post: extKernel('post'), spawn: extKernel('spawn') };
+    const compute = (
+      name: string,
+      code: string,
+      layout: GPUBindGroupLayout,
+      ext: ExtKernel | null = null,
+    ) =>
       device.createComputePipeline({
         label: `${label} ${name}`,
-        layout: device.createPipelineLayout({ bindGroupLayouts: [layout, ...more] }),
+        layout: device.createPipelineLayout({
+          bindGroupLayouts: ext ? [layout, ext.layout] : [layout],
+        }),
         compute: {
           module: device.createShaderModule({ label: `${label} ${name}`, code }),
           entryPoint: 'main',
         },
       });
-    this.prepareP = compute('prepare', this.shaders.prepare, this.layouts.fixed, []);
-    this.finalizeP = compute('finalize', this.shaders.finalize, this.layouts.fixed, []);
-    this.postP = compute('post', this.shaders.post, this.layouts.post);
-    this.spawnP = compute('spawn', this.shaders.spawn, this.layouts.spawn);
+    this.prepareP = compute('prepare', this.shaders.prepare, this.layouts.fixed);
+    this.finalizeP = compute('finalize', this.shaders.finalize, this.layouts.fixed);
+    this.postP = compute('post', this.shaders.post, this.layouts.post, this.extK.post);
+    this.spawnP = compute('spawn', this.shaders.spawn, this.layouts.spawn, this.extK.spawn);
     this.fixedBind = device.createBindGroup({
       layout: this.layouts.fixed,
       entries: [
@@ -397,6 +437,45 @@ export class LaneGpu {
     return groups;
   }
 
+  /** Zeroed stand-in when a shared buffer is not provided (the blocks then do nothing). */
+  private fallback(slot: SharedSlot): GPUBuffer {
+    const u = slot.use;
+    let b = this.fallbacks.get(u.name);
+    if (!b) {
+      const size = Math.max(16, u.elementBytes * Math.max(1, u.minElements ?? 1));
+      b = this.device.createBuffer({
+        label: `vfx:${this.effect.def.id} fallback ${u.name}`,
+        size: Math.ceil(size / 16) * 16,
+        usage: u.kind === 'uniform' ? GPUBufferUsage.UNIFORM : GPUBufferUsage.STORAGE,
+      });
+      this.fallbacks.set(u.name, b);
+    }
+    return b;
+  }
+
+  /** The kernel's group-1 bind group; rebuilt when a shared buffer or the Trails event buffer changes. */
+  private extBind(k: ExtKernel): GPUBindGroup {
+    const trail = this.trails?.kernelResources(k.name) ?? [];
+    const bufs = k.slots.map((s) => this.sharedUses.get(s.use.name)?.get()?.buffer ?? null);
+    const key = [
+      ...trail.map((t) => t.buffer),
+      ...bufs.map((b, i) => b ?? this.fallback(k.slots[i]!)),
+    ];
+    if (k.cache && k.cache.key.every((b, i) => b === key[i])) return k.cache.group;
+    const group = this.device.createBindGroup({
+      layout: k.layout,
+      entries: [
+        ...trail.map((t) => ({ binding: t.binding, resource: { buffer: t.buffer } })),
+        ...k.slots.map((s, i) => ({
+          binding: s.binding,
+          resource: { buffer: key[trail.length + i]! },
+        })),
+      ],
+    });
+    k.cache = { key, group };
+    return group;
+  }
+
   private input: LaneFrameInput | null = null;
 
   /** CPU part of a frame: uniforms (queue writes) and the update swap. */
@@ -494,13 +573,13 @@ export class LaneGpu {
     }
     pass.setPipeline(this.postP);
     pass.setBindGroup(0, b.post[cur]);
-    if (tr) pass.setBindGroup(1, tr.kernelBind());
+    if (this.extK.post) pass.setBindGroup(EXT_GROUP, this.extBind(this.extK.post));
     pass.dispatchWorkgroupsIndirect(this.args, ARGS.update);
     tr?.consume(pass); // last frame's GPU events -> strip rings
     if (f.capture) {
       pass.setPipeline(this.spawnP);
       pass.setBindGroup(0, this.spawnBinds(f.camera, f.capture)[cur]);
-      if (tr) pass.setBindGroup(1, tr.kernelBind());
+      if (this.extK.spawn) pass.setBindGroup(EXT_GROUP, this.extBind(this.extK.spawn));
       pass.dispatchWorkgroupsIndirect(this.args, ARGS.spawn);
     }
     tr?.sweep(pass); // finished strips back to the free stack
@@ -616,6 +695,7 @@ export class LaneGpu {
       ...this.alive,
       this.laneBuf,
       this.updBuf,
+      ...this.fallbacks.values(),
     ])
       b.destroy();
     this.trails?.dispose();

@@ -29,6 +29,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
+    "@render-riff/field": "*",
     "@render-riff/frame-format": "*",
     "@render-riff/gpu-pass": "*",
     "@render-riff/params": "*",

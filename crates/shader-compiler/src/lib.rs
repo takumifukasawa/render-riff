@@ -10,6 +10,7 @@
 //! (`wgsl_range`). Conversion to UTF-16 code units (WebGPU
 //! `GPUCompilationMessage.offset`) is the caller's job.
 
+pub mod field_template;
 pub mod template;
 pub mod vfx_template;
 

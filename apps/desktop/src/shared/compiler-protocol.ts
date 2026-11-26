@@ -62,6 +62,11 @@ export function isCompileRequest(v: unknown): v is CompileRequest {
  */
 export const VFX_UPDATE_FRAGMENT_ID = 'update';
 
+/** Fragment id of the stage-3 3D grid field's editable `fieldUpdate` (T308, `fieldUpdate` template). */
+export const FIELD_UPDATE_FRAGMENT_ID = 'fieldUpdate';
+
 export function compileOptionsFor(fragmentId: string): CompileOptions | undefined {
-  return fragmentId === VFX_UPDATE_FRAGMENT_ID ? { template: 'vfxUpdate' } : undefined;
+  if (fragmentId === VFX_UPDATE_FRAGMENT_ID) return { template: 'vfxUpdate' };
+  if (fragmentId === FIELD_UPDATE_FRAGMENT_ID) return { template: 'fieldUpdate' };
+  return undefined;
 }

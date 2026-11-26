@@ -12,7 +12,7 @@
  * then the output draw (drawIndirect) reads the list just written. The alive lists ping-pong.
  */
 import { CAMERA_WGSL } from '@render-riff/gpu-pass';
-import { WGSL_TYPE, type BlockDef } from './blocks';
+import { WGSL_TYPE, type BlockDef, type BlockSharedBinding } from './blocks';
 import { LANE_FLAG } from './layout';
 import { meshRenderShader, meshVertexCount } from './mesh';
 import { VFX_PARAM_SLOTS, type ResolvedEffect, type ResolvedNode } from './schema';
@@ -44,7 +44,25 @@ export const B = {
 export type OutputKind = 'point' | 'quad' | 'mesh' | 'strip';
 export type BlendKind = 'alpha' | 'additive';
 
+/** A shared buffer bound by a kernel: `@group(SHARED_GROUP) @binding(binding)` (T308). */
+export interface SharedSlot {
+  binding: number;
+  use: BlockSharedBinding;
+}
+/**
+ * Extension resources of the post / spawn kernels (one scheme, T308i): everything beyond bind
+ * group 0 lives in @group(EXT_GROUP) = 1, one bind group per kernel, with disjoint binding ranges:
+ *   0..SHARED_BINDING_BASE-1  Trails (TB: evW, evR, stripState, ...; trails-codegen.ts)
+ *   SHARED_BINDING_BASE..     shared buffers of the shared-buffer contract (sharedSlots order)
+ * Each kernel stays within 8 storage buffers per stage (group 0 + group 1 together).
+ */
+export const EXT_GROUP = 1;
+export const SHARED_GROUP = EXT_GROUP;
+export const SHARED_BINDING_BASE = 8;
+
 export interface LaneShaders {
+  /** Shared buffers per kernel (empty = the kernel has only group 0). */
+  shared: { post: SharedSlot[]; spawn: SharedSlot[] };
   prepare: string;
   post: string;
   spawn: string;
@@ -128,6 +146,32 @@ function blockFunctions(nodes: readonly ResolvedNode[]): string {
   return [...seen.values()].map((b) => b.wgsl).join('\n');
 }
 
+/** Distinct shared buffers the nodes bind, sorted by name (binding = SHARED_BINDING_BASE + index). */
+export function sharedSlots(nodes: readonly ResolvedNode[]): SharedSlot[] {
+  const byName = new Map<string, BlockSharedBinding>();
+  for (const n of nodes)
+    for (const u of n.block.shared ?? []) {
+      const prev = byName.get(u.name);
+      if (prev && (prev.variable !== u.variable || prev.wgslType !== u.wgslType))
+        throw new Error(`blocks disagree on how to bind shared ${u.name}`);
+      // read-write wins over read when two blocks bind the same buffer
+      if (!prev || u.access !== 'read') byName.set(u.name, u);
+    }
+  return [...byName.keys()]
+    .sort()
+    .map((name, i) => ({ binding: SHARED_BINDING_BASE + i, use: byName.get(name)! }));
+}
+
+function sharedDecls(nodes: readonly ResolvedNode[], slots: readonly SharedSlot[]): string {
+  const preludes = new Map<string, string>();
+  for (const n of nodes) for (const p of n.block.preludes ?? []) preludes.set(p.key, p.wgsl);
+  const decls = slots.map(({ binding, use }) => {
+    const space = use.kind === 'uniform' ? 'var<uniform>' : 'var<storage, read_write>';
+    return `@group(${SHARED_GROUP}) @binding(${binding}) ${space} ${use.variable}: ${use.wgslType};`;
+  });
+  return [...preludes.values(), ...decls].join('\n');
+}
+
 const bindings = (list: [number, string][]) =>
   list.map(([b, decl]) => `@group(0) @binding(${b}) ${decl};`).join('\n');
 
@@ -184,6 +228,7 @@ ${bindings([
   [B.aliveNext, 'var<storage, read_write> aliveNext: array<u32>'],
   [B.aliveCur, 'var<storage, read_write> aliveCur: array<u32>'],
 ])}
+${sharedDecls(eff.update, sharedSlots(eff.update))}
 ${CTX}
 ${postExtDecls(eff)}
 ${blockFunctions(eff.update)}
@@ -222,6 +267,7 @@ ${bindings([
   [B.rgb, 'var rgbTex: texture_2d<f32>'],
   [B.sampler, 'var rgbSampler: sampler'],
 ])}
+${sharedDecls(nodes, sharedSlots(nodes))}
 ${CTX}
 ${spawnExtDecls(eff)}
 ${blockFunctions(nodes)}
@@ -321,6 +367,7 @@ export function generateLaneShaders(eff: ResolvedEffect): LaneShaders {
   const r = renderShader(eff);
   const trails = trailsShaders(eff, COMMON, CAMERA_WGSL);
   return {
+    shared: { post: sharedSlots(eff.update), spawn: sharedSlots([eff.spawn, ...eff.initialize]) },
     prepare: PREPARE_WGSL,
     post: postKernel(eff),
     spawn: spawnKernel(eff),

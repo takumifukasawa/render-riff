@@ -29,8 +29,6 @@ export interface TrailsStats {
 }
 
 export class TrailsGpu {
-  /** Post / spawn kernels (group 1): write events + strip state only (storage buffer limit). */
-  readonly kernelLayout: GPUBindGroupLayout;
   private readonly extLayout: GPUBindGroupLayout;
   private readonly prepLayout: GPUBindGroupLayout;
   private readonly renderLayout: GPUBindGroupLayout;
@@ -44,7 +42,6 @@ export class TrailsGpu {
   private renderP: { key: string; pipeline: GPURenderPipeline } | null = null;
   /** ext[p]: events are written into ev[p], consumed from ev[1 - p]. */
   private ext: [GPUBindGroup, GPUBindGroup];
-  private kernel: [GPUBindGroup, GPUBindGroup];
   private prep: [GPUBindGroup, GPUBindGroup];
   private renderBind: { camera: GPUBuffer; group: GPUBindGroup } | null = null;
   private parity = 1;
@@ -105,10 +102,6 @@ export class TrailsGpu {
         uni(TB.lane, C),
       ],
     });
-    this.kernelLayout = device.createBindGroupLayout({
-      label: `${label} trails kernel`,
-      entries: [sto(TB.evW, C), sto(TB.stripState, C)],
-    });
     this.prepLayout = device.createBindGroupLayout({
       label: `${label} trails prep`,
       entries: [sto(TB_PREP.evW, C), sto(TB_PREP.evR, C), sto(TB_PREP.args, C)],
@@ -155,15 +148,6 @@ export class TrailsGpu {
           { binding: TB.lane, resource: { buffer: this.laneBuf } },
         ],
       });
-    const kernelGroup = (w: GPUBuffer) =>
-      device.createBindGroup({
-        layout: this.kernelLayout,
-        entries: [
-          { binding: TB.evW, resource: { buffer: w } },
-          { binding: TB.stripState, resource: { buffer: this.state } },
-        ],
-      });
-    this.kernel = [kernelGroup(this.ev[0]), kernelGroup(this.ev[1])];
     this.ext = [extGroup(this.ev[0], this.ev[1]), extGroup(this.ev[1], this.ev[0])];
   }
 
@@ -179,9 +163,24 @@ export class TrailsGpu {
     pass.dispatchWorkgroups(1);
   }
 
-  /** Extension bind group for the post / spawn kernels (group 1). */
-  kernelBind(): GPUBindGroup {
-    return this.kernel[this.parity]!;
+  /**
+   * Group-1 layout entries the post / spawn kernels need (bindings TB.*; the lane merges them with
+   * its shared buffers, see EXT_GROUP in codegen.ts): post writes events + strip state, spawn only
+   * the strip state (AllocStrip). Storage buffer limit: 2 / 1 on top of group 0.
+   */
+  kernelLayoutEntries(kernel: 'post' | 'spawn'): GPUBindGroupLayoutEntry[] {
+    const e = (binding: number): GPUBindGroupLayoutEntry => ({
+      binding,
+      visibility: C,
+      buffer: { type: 'storage' },
+    });
+    return kernel === 'post' ? [e(TB.evW), e(TB.stripState)] : [e(TB.stripState)];
+  }
+
+  /** The matching resources for this frame's event-buffer parity (evW swaps every frame). */
+  kernelResources(kernel: 'post' | 'spawn'): { binding: number; buffer: GPUBuffer }[] {
+    const st = { binding: TB.stripState, buffer: this.state };
+    return kernel === 'post' ? [{ binding: TB.evW, buffer: this.ev[this.parity]! }, st] : [st];
   }
 
   /** Consume last frame's events into the strip rings (after post). */

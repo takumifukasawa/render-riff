@@ -4,6 +4,7 @@
  * stage-1 apply controller (RevisionGate, Naga + WebGPU diagnostics back-mapped to GLSL). The
  * package only sees the injected `LiveUpdateFactory`.
  */
+import type { SharedResourceRegistry } from '@render-riff/gpu-pass';
 import {
   parseLaneConfig,
   VfxLayer,
@@ -51,11 +52,14 @@ export interface AppVfxLayerOptions {
   midiSlots?: () => ArrayLike<number>;
   initialThrottle?: readonly number[];
   log?: Pick<Console, 'info' | 'warn'>;
+  /** The view's shared-buffer registry (T308: field blocks bind `field.*`). */
+  shared?: SharedResourceRegistry;
 }
 
 export function createAppVfxLayer(o: AppVfxLayerOptions): AppVfxLayer {
   return new VfxLayer<ApplyOutcome, EditorDiagnostic>({
     config: appLaneConfig(),
+    shared: o.shared,
     liveUpdate: o.compile ? compilerLiveUpdate(o.compile, o.log) : null,
     midiSlots: o.midiSlots,
     initialThrottle: o.initialThrottle,

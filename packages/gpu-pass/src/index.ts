@@ -3,3 +3,4 @@ export * from './build-pipeline';
 export * from './camera-block';
 export * from './pass';
 export * from './revision-slot';
+export * from './shared-resources';
