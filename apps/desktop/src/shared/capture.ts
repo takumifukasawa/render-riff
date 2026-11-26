@@ -39,6 +39,22 @@ export type CaptureTarget =
   | { kind: 'tcp'; host: string; port: number }
   | { kind: 'usb'; deviceId: number; port?: number };
 
+/**
+ * What the Mac asks the phone to stream (the `config` control message). The phone clamps to its
+ * own limits; the ranges here are what `assertStreamSettings` accepts. Per connection: a new
+ * `connect` starts again from the phone's defaults (960x720, quality 0.7, 30 fps).
+ */
+export interface CaptureStreamSettings {
+  rgb: { width: number; height: number; /** JPEG quality, 0.05..1 */ quality: number };
+  fps: number;
+}
+export const STREAM_SETTINGS_LIMITS = {
+  width: { min: 16, max: 1920 },
+  height: { min: 16, max: 1440 },
+  quality: { min: 0.05, max: 1 },
+  fps: { min: 1, max: 60 },
+} as const;
+
 /** A device found by discovery; `target` is what `connect` takes. */
 export interface CaptureCandidate {
   id: string;
@@ -146,6 +162,7 @@ export type CaptureRequest =
   | { id: number; type: 'list'; includeWifi?: boolean }
   | { id: number; type: 'connect'; target: CaptureTarget }
   | { id: number; type: 'disconnect' }
+  | { id: number; type: 'configure'; settings: CaptureStreamSettings }
   | { id: number; type: 'record-start'; maxSeconds?: number }
   | { id: number; type: 'record-stop' }
   | { id: number; type: 'recordings-list' }

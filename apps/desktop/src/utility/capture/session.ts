@@ -31,6 +31,7 @@ import {
   type CaptureInputKind,
   type CaptureState,
   type CaptureStatus,
+  type CaptureStreamSettings,
   type CaptureTarget,
 } from '../../shared/capture';
 import type { CaptureLink, LinkSpec } from './link';
@@ -141,6 +142,8 @@ export class CaptureSession {
   private lastRx = 0;
   private samples: ClockSample[] = [];
   private clock: ClockEstimate | null = null;
+  /** Mac-requested stream settings for this connection (re-sent after an auto-reconnect). */
+  private streamSettings: CaptureStreamSettings | null = null;
   private lastFrameId: number | null = null;
   private lastSessionId: string | undefined;
   private frameTimes: number[] = [];
@@ -158,6 +161,7 @@ export class CaptureSession {
   }
 
   connect(target: CaptureTarget): void {
+    this.streamSettings = null;
     this.teardown();
     this.target = target;
     this.gen++;
@@ -170,7 +174,31 @@ export class CaptureSession {
     void this.dial(this.gen);
   }
 
+  /**
+   * Ask the phone for these stream settings on the current connection (and on automatic
+   * reconnects of it). Dropped by the next connect() / disconnect(): per connection.
+   */
+  configure(settings: CaptureStreamSettings): void {
+    this.streamSettings = settings;
+    if (this.link) this.sendConfig(this.link, settings);
+  }
+
+  private sendConfig(link: CaptureLink, st: CaptureStreamSettings): void {
+    link.send(
+      encodeControlMessage({
+        kind: 'config',
+        config: {
+          rgb: { ...st.rgb },
+          fps: st.fps,
+          depthEncoding: 'f32',
+          personMask: true,
+        },
+      }),
+    );
+  }
+
   disconnect(): void {
+    this.streamSettings = null;
     this.teardown();
     this.target = null;
     this.gen++;
@@ -279,6 +307,7 @@ export class CaptureSession {
     link.onMessage((m) => this.handle(link, m));
     link.onClose((err) => this.linkClosed(link, err));
     link.send(encodeControlMessage({ kind: 'start' }));
+    if (this.streamSettings) this.sendConfig(link, this.streamSettings);
     this.ping();
     this.startTimers();
     this.setState('connected', true);

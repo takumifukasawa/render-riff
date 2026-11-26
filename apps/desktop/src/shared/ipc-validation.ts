@@ -1,5 +1,11 @@
 /** Runtime validation of renderer-supplied IPC payloads (the renderer is not trusted). */
-import { RECORDING_FILE_RE, RECORDING_MAX_SECONDS_LIMIT, type CaptureTarget } from './capture';
+import {
+  RECORDING_FILE_RE,
+  RECORDING_MAX_SECONDS_LIMIT,
+  STREAM_SETTINGS_LIMITS as LIM,
+  type CaptureStreamSettings,
+  type CaptureTarget,
+} from './capture';
 
 /** Max shader / sketch text accepted over IPC, in UTF-8 bytes. */
 export const MAX_CODE_BYTES = 256 * 1024;
@@ -127,4 +133,26 @@ export function assertMaxSeconds(v: unknown): number | undefined {
 export function assertFrameIndex(v: unknown): number {
   if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error('invalid index');
   return v;
+}
+
+/** Validates `{ rgb: { width, height, quality }, fps }` and returns a fresh object. */
+export function assertStreamSettings(v: unknown): CaptureStreamSettings {
+  const bad = (why: string) => new Error(`invalid stream settings: ${why}`);
+  if (typeof v !== 'object' || v === null) throw bad('not an object');
+  const o = v as Record<string, unknown>;
+  const rgb = o['rgb'];
+  if (typeof rgb !== 'object' || rgb === null) throw bad('rgb');
+  const r = rgb as Record<string, unknown>;
+  const int = (x: unknown, lo: number, hi: number): x is number =>
+    typeof x === 'number' && Number.isInteger(x) && x >= lo && x <= hi;
+  const num = (x: unknown, lo: number, hi: number): x is number =>
+    typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi;
+  if (!int(r['width'], LIM.width.min, LIM.width.max)) throw bad('rgb.width');
+  if (!int(r['height'], LIM.height.min, LIM.height.max)) throw bad('rgb.height');
+  if (!num(r['quality'], LIM.quality.min, LIM.quality.max)) throw bad('rgb.quality');
+  if (!num(o['fps'], LIM.fps.min, LIM.fps.max)) throw bad('fps');
+  return {
+    rgb: { width: r['width'], height: r['height'], quality: r['quality'] },
+    fps: o['fps'],
+  };
 }

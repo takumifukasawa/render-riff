@@ -7,6 +7,7 @@ export const CHANNELS = {
   captureList: 'capture:list',
   captureConnect: 'capture:connect',
   captureDisconnect: 'capture:disconnect',
+  captureConfigure: 'capture:configure',
   captureRecordStart: 'capture:record-start',
   captureRecordStop: 'capture:record-stop',
   captureRecordings: 'capture:recordings',

@@ -2,6 +2,7 @@ import {
   emptyCaptureStats,
   type CaptureRequest,
   type CaptureStatus,
+  type CaptureStreamSettings,
   type CaptureTarget,
   type CaptureUtilityMessage,
 } from '../shared/capture';
@@ -74,6 +75,8 @@ export function createCaptureHost(spawn: () => CaptureUtilityHandle, opts: Captu
   let rendererAttached = false;
   /** Target of the last successful connect (cleared by disconnect); re-applied after a crash. */
   let activeTarget: CaptureTarget | null = null;
+  /** Stream settings of the current connection (cleared by connect / disconnect); re-applied after a crash. */
+  let activeSettings: CaptureStreamSettings | null = null;
 
   function giveRendererPort(h: CaptureUtilityHandle): void {
     const [utilityEnd, rendererEnd] = opts.makePortPair();
@@ -137,7 +140,15 @@ export function createCaptureHost(spawn: () => CaptureUtilityHandle, opts: Captu
   function restore(): void {
     start();
     if (rendererAttached && child) giveRendererPort(child);
-    if (activeTarget) void request({ type: 'connect', target: activeTarget }).catch(() => {});
+    if (activeTarget) {
+      const settings = activeSettings;
+      void request({ type: 'connect', target: activeTarget })
+        .then(() => {
+          if (settings) return request({ type: 'configure', settings });
+          return undefined;
+        })
+        .catch(() => {});
+    }
   }
 
   function request(body: RequestBody): Promise<unknown> {
@@ -147,8 +158,15 @@ export function createCaptureHost(spawn: () => CaptureUtilityHandle, opts: Captu
       const id = nextId++;
       pending.set(id, {
         resolve: (v) => {
-          if (body.type === 'connect') activeTarget = body.target;
-          if (body.type === 'disconnect') activeTarget = null;
+          if (body.type === 'connect') {
+            activeTarget = body.target;
+            activeSettings = null;
+          }
+          if (body.type === 'disconnect') {
+            activeTarget = null;
+            activeSettings = null;
+          }
+          if (body.type === 'configure') activeSettings = body.settings;
           resolve(v);
         },
         reject,

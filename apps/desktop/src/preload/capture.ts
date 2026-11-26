@@ -2,6 +2,7 @@ import type { IpcRenderer, IpcRendererEvent } from 'electron';
 import type {
   CaptureCandidate,
   CaptureStatus,
+  CaptureStreamSettings,
   CaptureTarget,
   PlaybackStatus,
   RecordingInfo,
@@ -37,6 +38,9 @@ export function createCaptureApi(
       >,
     connect: async (target: CaptureTarget) => {
       await ipc.invoke(CHANNELS.captureConnect, target);
+    },
+    configure: async (settings: CaptureStreamSettings) => {
+      await ipc.invoke(CHANNELS.captureConfigure, settings);
     },
     disconnect: async () => {
       await ipc.invoke(CHANNELS.captureDisconnect);

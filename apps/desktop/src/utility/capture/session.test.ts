@@ -337,6 +337,44 @@ describe('CaptureSession', () => {
     expect(st.lastError).toBe('device: thermal: too hot');
   });
 
+  describe('configure (Mac -> phone config)', () => {
+    const settings = { rgb: { width: 1280, height: 960, quality: 0.9 }, fps: 24 };
+    const configs = (l: { sent: { kind: string }[] }) =>
+      l.sent.filter((m) => m.kind === 'config') as unknown as {
+        config: { rgb: unknown; fps: number; depthEncoding: string; personMask: boolean };
+      }[];
+
+    it('sends a config message on the current link', async () => {
+      const r = rig();
+      r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+      await until(() => r.session.status().state === 'connected');
+      const link = r.manual.get('h:1')!.last;
+      r.session.configure(settings);
+      expect(configs(link)).toEqual([
+        {
+          kind: 'config',
+          config: { rgb: settings.rgb, fps: 24, depthEncoding: 'f32', personMask: true },
+        },
+      ]);
+    });
+
+    it('re-sends it right after start on an automatic reconnect, but not after a new connect()', async () => {
+      const r = rig();
+      r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+      await until(() => r.session.status().state === 'connected');
+      const ep = r.manual.get('h:1')!;
+      r.session.configure(settings);
+      ep.last.remoteClose(new Error('boom'));
+      await until(() => ep.links.length === 2 && r.session.status().state === 'connected');
+      const kinds = ep.last.sentKinds();
+      expect(kinds.indexOf('config')).toBe(kinds.indexOf('start') + 1);
+      expect(configs(ep.last).length).toBe(1);
+      r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+      await until(() => ep.links.length === 3 && r.session.status().state === 'connected');
+      expect(configs(ep.last).length).toBe(0);
+    });
+  });
+
   it('truncates a long device error string in the status', async () => {
     const r = rig();
     r.session.connect({ kind: 'tcp', host: 'h', port: 1 });

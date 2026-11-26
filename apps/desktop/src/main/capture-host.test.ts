@@ -207,6 +207,42 @@ describe('capture host', () => {
     });
   });
 
+  it('after a crash, re-connects and then re-applies the stream settings of that connection', async () => {
+    const s = setup();
+    const settings = { rgb: { width: 1280, height: 960, quality: 0.9 }, fps: 24 };
+    const c = s.host.request({ type: 'connect', target: { kind: 'auto' } });
+    s.last().reply(0);
+    await c;
+    const cfg = s.host.request({ type: 'configure', settings });
+    s.last().reply(1);
+    await cfg;
+    s.last().crash();
+    s.timers.fire();
+    expect(s.last().posted[0]).toMatchObject({ type: 'connect' });
+    s.last().reply(0);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.last().posted[1]).toMatchObject({ type: 'configure', settings });
+  });
+
+  it('a new connect drops the previous connection settings (per connection)', async () => {
+    const s = setup();
+    const settings = { rgb: { width: 1280, height: 960, quality: 0.9 }, fps: 24 };
+    const c = s.host.request({ type: 'connect', target: { kind: 'auto' } });
+    s.last().reply(0);
+    await c;
+    const cfg = s.host.request({ type: 'configure', settings });
+    s.last().reply(1);
+    await cfg;
+    const c2 = s.host.request({ type: 'connect', target: { kind: 'wifi' } });
+    s.last().reply(2);
+    await c2;
+    s.last().crash();
+    s.timers.fire();
+    s.last().reply(0);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(s.last().posted.map((m) => m.type)).toEqual(['connect']);
+  });
+
   it('does not re-connect after an explicit disconnect', async () => {
     const s = setup();
     const c = s.host.request({ type: 'connect', target: { kind: 'auto' } });

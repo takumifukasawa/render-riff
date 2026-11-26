@@ -20,6 +20,7 @@ import {
   type UsbmuxLike,
   type WifiService,
 } from './discovery';
+import { assertStreamSettings } from '../../shared/ipc-validation';
 import { FrameForwarder, type ForwarderOptions, type FramePortLike } from './forwarder';
 import { clipFileName, createClipSink, listClips, openClipFile } from './clip-files';
 import { ClipPlayer, type PlayerDeps } from './player';
@@ -206,6 +207,10 @@ export function createCaptureService(deps: CaptureServiceDeps) {
           else if (req.target.kind !== 'tcp') ensureUsbDiscovery();
           forwarder.reset();
           session.connect(req.target);
+          return { type: 'reply', id: req.id, ok: true, value: null };
+        case 'configure':
+          // Validated in main already; the utility does not trust its input either.
+          session.configure(assertStreamSettings(req.settings));
           return { type: 'reply', id: req.id, ok: true, value: null };
         case 'disconnect':
           session.disconnect();

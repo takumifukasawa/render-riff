@@ -12,6 +12,7 @@ import {
   assertFrameIndex,
   assertMaxSeconds,
   assertRecordingFile,
+  assertStreamSettings,
 } from '../shared/ipc-validation';
 import { createCaptureHost, type CaptureUtilityHandle } from './capture-host';
 import { installQuitFinalizer } from './capture-quit';
@@ -73,6 +74,9 @@ export function setupCapture() {
   });
   guardedHandle(ipcMain, CHANNELS.captureDisconnect, async () => {
     await host.request({ type: 'disconnect' });
+  });
+  guardedHandle(ipcMain, CHANNELS.captureConfigure, async (_e, settings: unknown) => {
+    await host.request({ type: 'configure', settings: assertStreamSettings(settings) });
   });
   guardedHandle(ipcMain, CHANNELS.captureRecordStart, async (_e, opts: unknown) => {
     const o = (typeof opts === 'object' && opts !== null ? opts : {}) as { maxSeconds?: unknown };

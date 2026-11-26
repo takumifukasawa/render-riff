@@ -50,6 +50,40 @@ describe('capture service', () => {
     svc.dispose();
   });
 
+  it('configure sends a config message on the current link and rejects out-of-range settings', async () => {
+    const conns = new Set<net.Socket>();
+    const got: Buffer[] = [];
+    const server = net.createServer((c) => {
+      conns.add(c);
+      c.on('error', () => {});
+      c.on('data', (d: Buffer) => got.push(d));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as net.AddressInfo).port;
+    const s = stubs();
+    const svc = createCaptureService({ ...s, emitStatus: () => {} });
+    await svc.handle({ id: 1, type: 'connect', target: { kind: 'tcp', host: '127.0.0.1', port } });
+    const deadline = Date.now() + 3000;
+    while (svc.status().state !== 'connected' && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const settings = { rgb: { width: 1280, height: 960, quality: 0.9 }, fps: 24 };
+    expect(await svc.handle({ id: 2, type: 'configure', settings })).toMatchObject({ ok: true });
+    const bad = await svc.handle({
+      id: 3,
+      type: 'configure',
+      settings: { ...settings, fps: 500 },
+    });
+    expect(bad).toMatchObject({ ok: false, error: expect.stringContaining('fps') });
+    await new Promise((r) => setTimeout(r, 50));
+    const text = Buffer.concat(got).toString('latin1');
+    expect(text).toContain('"width":1280');
+    expect(text).not.toContain('"fps":500');
+    svc.dispose();
+    for (const c of conns) c.destroy();
+    await new Promise((r) => server.close(r));
+  });
+
   it('list with includeWifi starts Bonjour and adds the Wi-Fi candidates', async () => {
     const s = stubs();
     const svc = createCaptureService({ ...s, emitStatus: () => {} });
