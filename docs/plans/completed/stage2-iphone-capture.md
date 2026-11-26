@@ -1,7 +1,7 @@
 # Stage 2: iPhone capture and transfer to the Mac
 
 - Started: 2026-11-25
-- Status: in progress
+- Status: done (2026-11-26)
 - Related: docs/spec/lidar-livecoding.md (段階2の合意 / 進め方 / 完了条件), docs/decisions/0004, 0005
 
 ## Goal
@@ -24,7 +24,9 @@ iPhone 16 Pro streams RGB + depth + confidence + person mask + pose to the Mac o
 | S11 | iPhone on-device preview | done (device check pending) |
 | S12 | USB default / Wi-Fi opt-in (0006) | done (device check pending) |
 | review | Final review (4 perspectives, 40 findings, 0 high) | done |
-| G1-G4 | Review fixes (Mac capture / renderer / iOS / scripts+READMEs) | in progress | sonnet | no |
+| G1-G4 | Review fixes (Mac capture / renderer / iOS / scripts+READMEs) | done |
+| DV1 | On-device verification (USB default, preview, Wi-Fi switch, accept policy, stop-on-loss) | done |
+| G5 | Follow-ups (include-Wi-Fi toggle, Swift validation mirror, fps reset) | done | sonnet | no |
 
 Parallel batches: {S01, S03} -> {S02, S04} -> {S05, S06, S07} -> {S08, S09}. Worktrees via Orca CLI.
 
@@ -37,6 +39,9 @@ Parallel batches: {S01, S03} -> {S02, S04} -> {S05, S06, S07} -> {S08, S09}. Wor
 - 2026-11-26: S04, S06, S07 (+S67 integration), S09 done and merged; full check 15/15, e2e 16. Stray writes from implementers into the main tree were stashed (see learnings). S05 waits for the phone; then S08.
 - 2026-11-26: S05, S08, S11, S12 done (S11/S12 device check pending). Decision 0006: USB default, Wi-Fi opt-in. Final review 40 findings (0 high) -> fixes G1-G4 in parallel.
 
-## Open questions
-- Device checks pending (next phone session, about 15 min): (1) usbmux reaches the loopback-only listener (S12) — if not, the default link is dead; fallback per apps/ios/README (bind ::1 / requiredInterfaceType .loopback); (2) S11 preview orientation/alignment/touch/send fps; (3) S08 Bonjour refresh after relaunch with Wi-Fi switch on; (4) G3 lifecycle fixes (accept policy, stop on client loss, interruption, background).
-- Wi-Fi hardening (0006) deferred until Wi-Fi is needed on stage.
+- 2026-11-26: G1-G5 merged, DV1 verified on device (docs/references/device-check-stage2.md). Full check 16/16. Stage 2 done.
+
+## Open questions (carried forward)
+- Siri / ARSession interruption recovery untested on device.
+- Real Wi-Fi LAN path untested since S12 (phone unreachable on the Mac's LAN during DV1).
+- Wi-Fi hardening and payload reduction deferred (decision 0006).
