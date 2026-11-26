@@ -29,3 +29,8 @@ Entries below use one heading per item (date + title).
 ## 2026-11-26 Compact dense cells for the field boxes debug view
 - The `boxes` debug view of the 3D grid field (T308) draws an instance per cell of the visible window and costs about 2 ms in a wide view. Accepted as default-off (T308 review).
 - Fix: compact the dense cells first (stream-compact the cells above the threshold into an indirect instance list, one pass over the density) so the box draw is proportional to occupied cells, not the window.
+
+## 2026-11-27 Per-pass timestamps over-count on Apple (S402)
+
+- S402 measured per-pass timestamp sums 9-10x larger than the frame span (first pass begin -> last pass end) on Metal; a 30x16 bloom mip read 1.2 ms. The per-lane GPU ms in the VFX HUD and `docs/references/stage3-budget.md` are per-pass readings, so they may be inflated in the same way (not verified for compute passes).
+- Fix: report a frame span (one begin/end pair around all passes) as the budget figure; keep per-pass values for relative comparison only. Stage-4 acceptance criteria use the span (draft v2, D402).
