@@ -182,6 +182,17 @@ export function buildTsCases(): FixtureCase[] {
       { name: 'normals', format: 'x-future', width: 1, height: 1, rowStride: 3, hex: '0a0b0c' },
       confidence,
     ]),
+    // Stage 3 / T301: optional orientation + displayTransform (portrait: image rotated 90 deg cw).
+    frameCase(
+      'frame-orientation.bin',
+      {
+        ...baseMeta,
+        frameId: 4,
+        orientation: 'portrait',
+        displayTransform: [0, 1, -1, 0, 1, 0],
+      },
+      [rgb, depthPadded, confidence],
+    ),
   ];
   const controls: ControlMessage[] = [
     { kind: 'ping', t0: 1764000000000.5 },

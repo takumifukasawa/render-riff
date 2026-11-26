@@ -71,6 +71,26 @@ export const ARKIT_CONVENTIONS: Conventions = {
 
 export type TrackingState = 'normal' | 'limited' | 'notAvailable';
 
+/**
+ * UIInterfaceOrientation semantics (not UIDeviceOrientation: landscapeLeft / landscapeRight are NOT
+ * swapped). The camera image is always sent in sensor orientation, which is `landscapeRight`
+ * (home-indicator side / Dynamic Island on the right, ARKit `displayTransform` = identity). The value is
+ * the orientation the phone app UI was in when the frame was captured; the Mac rotates the image upright.
+ */
+export type InterfaceOrientation =
+  'landscapeRight' | 'landscapeLeft' | 'portrait' | 'portraitUpsideDown';
+
+export const INTERFACE_ORIENTATIONS: readonly InterfaceOrientation[] = [
+  'landscapeRight',
+  'landscapeLeft',
+  'portrait',
+  'portraitUpsideDown',
+];
+
+export function isInterfaceOrientation(v: unknown): v is InterfaceOrientation {
+  return typeof v === 'string' && (INTERFACE_ORIENTATIONS as readonly string[]).includes(v);
+}
+
 export interface FrameMeta {
   formatVersion: number;
   /** Monotonic per session. A JSON number; must be a non-negative safe integer (< 2^53). */
@@ -88,6 +108,20 @@ export interface FrameMeta {
    * constant for one capture session of the phone app. A new value = the frame id sequence restarted.
    */
   sessionId?: string;
+  /**
+   * Optional (stage 3 / T301; no wire version change). Interface orientation of the phone app when
+   * the frame was captured. Omitted when unknown (readers then assume `landscapeRight`, i.e. the
+   * image as sent is upright). Decoders ignore values they do not know.
+   */
+  orientation?: InterfaceOrientation;
+  /**
+   * Optional (stage 3 / T301). ARKit `ARFrame.displayTransform(for: orientation, viewportSize:)` as
+   * the 6 numbers [a, b, c, d, tx, ty] of a CGAffineTransform: normalized image coordinates (origin
+   * top-left, y down, as sent) -> normalized viewport coordinates, x' = a*x + c*y + tx,
+   * y' = b*x + d*y + ty. The phone app uses a viewport with the upright image's aspect ratio, so it
+   * is a pure rotation / flip without crop.
+   */
+  displayTransform?: number[];
   sections: SectionInfo[];
 }
 
@@ -174,6 +208,13 @@ function checkMetaInput(meta: FrameMetaInput): void {
   if (meta.cameraToWorld.length !== 16) {
     throw new FrameFormatError('bad-meta', 'cameraToWorld must have 16 numbers');
   }
+  if (meta.orientation !== undefined && !isInterfaceOrientation(meta.orientation)) {
+    throw new FrameFormatError('bad-meta', `orientation ${String(meta.orientation)} is unknown`);
+  }
+  const dt = meta.displayTransform;
+  if (dt !== undefined && (dt.length !== 6 || dt.some((x) => !Number.isFinite(x)))) {
+    throw new FrameFormatError('bad-meta', 'displayTransform must be 6 finite numbers');
+  }
 }
 
 function checkSectionNames(names: string[]): void {
@@ -242,6 +283,15 @@ function readMeta(value: unknown): FrameMeta {
   if (m.length !== 16 || m.some((x) => typeof x !== 'number' || !Number.isFinite(x))) {
     f.fail('cameraToWorld', 'must be 16 finite numbers');
   }
+  let displayTransform: number[] | undefined;
+  if (f.has('displayTransform')) {
+    const d = f.array('displayTransform');
+    if (d.length !== 6 || d.some((x) => typeof x !== 'number' || !Number.isFinite(x))) {
+      f.fail('displayTransform', 'must be 6 finite numbers');
+    }
+    displayTransform = d as number[];
+  }
+  const orientationRaw = f.has('orientation') ? f.string('orientation') : undefined;
   const sections = f.array('sections').map((s, i): SectionInfo => {
     const sf = Fields.of(s, `meta.sections[${i}]`, 'bad-section');
     return {
@@ -282,6 +332,9 @@ function readMeta(value: unknown): FrameMeta {
     trackingState: f.string('trackingState'),
     trackingReason: f.optionalString('trackingReason'),
     sessionId: f.optionalString('sessionId'),
+    // Unknown orientation names are ignored (forward compatible), like unknown keys.
+    orientation: isInterfaceOrientation(orientationRaw) ? orientationRaw : undefined,
+    displayTransform,
     sections,
   });
 }

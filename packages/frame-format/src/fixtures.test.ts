@@ -34,7 +34,12 @@ describe('TS golden fixtures (fixtures/cases.jsonl)', () => {
 
   it('covers personMask, no-mask, unknown section, every control kind, unknown kind', () => {
     const files = committed.map((c) => c.file);
-    for (const f of ['frame-basic.bin', 'frame-no-mask.bin', 'frame-unknown-section.bin']) {
+    for (const f of [
+      'frame-basic.bin',
+      'frame-no-mask.bin',
+      'frame-unknown-section.bin',
+      'frame-orientation.bin',
+    ]) {
       expect(files).toContain(f);
     }
     for (const k of ['ping', 'pong', 'start', 'stop', 'config', 'status', 'error', 'unknown']) {

@@ -39,6 +39,39 @@ final class FrameTests: XCTestCase {
         XCTAssertNil(try decodeFramePayload(plain).meta.input.sessionId)
     }
 
+    func testOrientationAndDisplayTransformRoundTripAndAreOmittedWhenNil() throws {
+        var m = meta
+        let plain = try encodeFramePayload(meta: m, sections: sections())
+        let plainMeta = String(decoding: plain[16..<(16 + Int(readU32LE(plain, 8)))], as: UTF8.self)
+        XCTAssertFalse(plainMeta.contains("orientation"))
+        XCTAssertFalse(plainMeta.contains("displayTransform"))
+        XCTAssertNil(try decodeFramePayload(plain).meta.input.orientation)
+        for o in InterfaceOrientation.allCases {
+            m.orientation = o
+            m.displayTransform = [0, 1, -1, 0, 1, 0]
+            let f = try decodeFramePayload(encodeFramePayload(meta: m, sections: sections()))
+            XCTAssertEqual(f.meta.input.orientation, o)
+            XCTAssertEqual(f.meta.input.displayTransform, [0, 1, -1, 0, 1, 0])
+        }
+        m.displayTransform = [1, 0, 0, 1]
+        XCTAssertThrowsError(try encodeFramePayload(meta: m, sections: sections()))
+        m.displayTransform = [1, 0, 0, 1, .nan, 0]
+        XCTAssertThrowsError(try encodeFramePayload(meta: m, sections: sections()))
+    }
+
+    func testUnknownOrientationNameIsIgnoredButWrongTypeIsRejected() throws {
+        func meta(_ patch: String) throws -> FrameMeta {
+            let base = try encodeFramePayload(meta: self.meta, sections: sections())
+            let n = Int(readU32LE(base, 8))
+            var text = String(decoding: base[16..<(16 + n)], as: UTF8.self)
+            text.removeLast()  // closing brace
+            return try FrameMeta(json: JSONValue.parse(text + patch + "}"))
+        }
+        XCTAssertNil(try meta(",\"orientation\":\"faceUp\"").input.orientation)
+        XCTAssertThrowsError(try meta(",\"orientation\":3"))
+        XCTAssertThrowsError(try meta(",\"displayTransform\":[1,2]"))
+    }
+
     func testPacksStridedRows() throws {
         var padded: [Float] = []
         for y in 0..<3 { padded += depth[(y * 4)..<(y * 4 + 4)] + [-999] }

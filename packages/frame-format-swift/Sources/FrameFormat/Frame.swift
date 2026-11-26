@@ -47,6 +47,12 @@ public struct Conventions: Equatable, Sendable {
         depthUnit: "meter", imageOrigin: "top-left")
 }
 
+/// UIInterfaceOrientation semantics (landscapeRight = sensor-native, image upright as sent).
+/// Mirrors InterfaceOrientation in packages/frame-format/src/frame.ts.
+public enum InterfaceOrientation: String, CaseIterable, Equatable, Sendable {
+    case landscapeRight, landscapeLeft, portrait, portraitUpsideDown
+}
+
 public struct FrameMetaInput: Equatable, Sendable {
     /// Must be < 2^53 (it is a JSON number on the wire).
     public var frameId: UInt64
@@ -61,16 +67,22 @@ public struct FrameMetaInput: Equatable, Sendable {
     /// Optional per-capture-session id (random UUID string, new each time capture starts).
     /// Omitted from the JSON when nil, so v1 fixtures are unchanged; older readers skip it.
     public var sessionId: String?
+    /// Optional (stage 3): interface orientation when the frame was captured. Omitted when nil.
+    public var orientation: InterfaceOrientation?
+    /// Optional (stage 3): ARFrame.displayTransform as CGAffineTransform [a, b, c, d, tx, ty]
+    /// (normalized image coords -> normalized viewport coords). 6 finite numbers, omitted when nil.
+    public var displayTransform: [Double]?
 
     public init(
         frameId: UInt64, timestamps: FrameTimestamps, intrinsics: Intrinsics, cameraToWorld: [Double],
         conventions: Conventions = .arkit, trackingState: String, trackingReason: String? = nil,
-        sessionId: String? = nil
+        sessionId: String? = nil, orientation: InterfaceOrientation? = nil, displayTransform: [Double]? = nil
     ) {
         self.frameId = frameId; self.timestamps = timestamps; self.intrinsics = intrinsics
         self.cameraToWorld = cameraToWorld; self.conventions = conventions
         self.trackingState = trackingState; self.trackingReason = trackingReason
         self.sessionId = sessionId
+        self.orientation = orientation; self.displayTransform = displayTransform
     }
 }
 
@@ -175,6 +187,8 @@ extension FrameMetaInput {
         ]
         o.setOptional("trackingReason", trackingReason)
         o.setOptional("sessionId", sessionId)
+        o.setOptional("orientation", orientation?.rawValue)
+        if let d = displayTransform { o["displayTransform"] = .array(d.map { .number($0) }) }
         return o
     }
 
@@ -191,6 +205,17 @@ extension FrameMetaInput {
             return d
         }
         guard m.count == 16 else { throw f.fail("cameraToWorld", "must be 16 finite numbers") }
+        var displayTransform: [Double]?
+        if f.has("displayTransform") {
+            let d = try f.array("displayTransform").map { v -> Double in
+                guard case .number(let x) = v else { throw f.fail("displayTransform", "must be 6 finite numbers") }
+                return x
+            }
+            guard d.count == 6 else { throw f.fail("displayTransform", "must be 6 finite numbers") }
+            displayTransform = d
+        }
+        // Unknown orientation names are ignored (forward compatible), a non-string is an error.
+        let orientation = try f.optionalString("orientation").flatMap(InterfaceOrientation.init(rawValue:))
         self.init(
             frameId: UInt64(try f.uint("frameId")),
             timestamps: FrameTimestamps(
@@ -207,7 +232,8 @@ extension FrameMetaInput {
                 depthUnit: try conv.string("depthUnit"), imageOrigin: try conv.string("imageOrigin")),
             trackingState: try f.string("trackingState"),
             trackingReason: try f.optionalString("trackingReason"),
-            sessionId: try f.optionalString("sessionId"))
+            sessionId: try f.optionalString("sessionId"),
+            orientation: orientation, displayTransform: displayTransform)
     }
 }
 
@@ -283,6 +309,9 @@ public func encodeFramePayload(meta: FrameMetaInput, sections: [SectionInput]) t
         throw FrameFormatError(.badMeta, "frameId \(meta.frameId) must be < 2^53")
     }
     guard meta.cameraToWorld.count == 16 else { throw FrameFormatError(.badMeta, "cameraToWorld must have 16 numbers") }
+    if let d = meta.displayTransform, d.count != 6 || d.contains(where: { !$0.isFinite }) {
+        throw FrameFormatError(.badMeta, "displayTransform must be 6 finite numbers")
+    }
     try checkSectionNames(sections.map(\.name))
     let packed = try sections.map(pack)
     var table: [SectionInfo] = []

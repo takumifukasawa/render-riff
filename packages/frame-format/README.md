@@ -80,6 +80,8 @@ between, none after the last). Readers only require `offset + length <= payload 
   "trackingState": "normal",         // normal | limited | notAvailable
   "trackingReason": "initializing",  // optional (ARKit limited reason)
   "sessionId": "9F2C...",            // optional string, constant per phone-app capture session; a new value = frame ids restarted
+  "orientation": "portrait",         // optional, see "Orientation" below
+  "displayTransform": [0,1,-1,0,1,0],// optional, 6 numbers, see "Orientation" below
   "sections": [ { "name", "format", "width", "height", "rowStride", "offset", "length" }, ... ]
 }
 ```
@@ -92,6 +94,32 @@ between, none after the last). Readers only require `offset + length <= payload 
 - **Coordinates are ARKit-native**; conversion happens on the Mac. Images are in sensor
   orientation (landscape), origin top-left.
 - Unknown metadata keys are ignored by readers (forward compatible).
+
+### Orientation (optional, stage 3)
+
+All image-like sections (`rgb`, `depth`, `confidence`, `personMask`) are always sent in **sensor
+orientation** (landscape, origin top-left); the phone never rotates pixels. Two optional metadata keys
+tell the Mac how the phone was held, so it can rotate the image upright. Both are omitted when
+unknown (readers then treat the image as upright = `landscapeRight`); old readers ignore them (no
+version change). Unknown `orientation` names are ignored by readers; a mistyped value or a
+`displayTransform` that is not 6 finite numbers is `bad-meta`.
+
+- `orientation`: `landscapeRight` | `landscapeLeft` | `portrait` | `portraitUpsideDown`.
+  **UIInterfaceOrientation** semantics (the phone app's interface orientation at capture time), not
+  `UIDeviceOrientation` (whose left/right are swapped). The sensor-native image equals
+  `landscapeRight`, where ARKit's `displayTransform` is the identity. Rotation needed to show the
+  image upright: `landscapeRight` 0, `landscapeLeft` 180, `portrait` 90 clockwise,
+  `portraitUpsideDown` 90 counter-clockwise.
+- `displayTransform`: `ARFrame.displayTransform(for: orientation, viewportSize:)` as the 6 numbers
+  `[a, b, c, d, tx, ty]` of a `CGAffineTransform`: normalized image coordinates (origin top-left, as
+  sent) to normalized viewport coordinates, `x' = a*x + c*y + tx`, `y' = b*x + d*y + ty`. The phone
+  uses a viewport with the upright image's aspect ratio, so there is no crop: a pure rotation
+  (`landscapeRight` `[1,0,0,1,0,0]`, `landscapeLeft` `[-1,0,0,-1,1,1]`, `portrait`
+  `[0,1,-1,0,1,0]`, `portraitUpsideDown` `[0,-1,1,0,0,1]`).
+
+Mac-side helper: `orientationUvTransform(meta)` in `apps/desktop/src/shared/orientation.ts` returns the
+inverse (output UV to sensor UV, row-major 2x3), preferring `orientation`, then `displayTransform`,
+then identity.
 
 ### Sections
 
