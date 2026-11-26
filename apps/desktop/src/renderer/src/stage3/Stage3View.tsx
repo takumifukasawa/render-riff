@@ -15,10 +15,12 @@ import { orientationUvTransform } from '../../../shared/orientation';
 const AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
 /** Dev: VITE_CAMERA_VIEW_AUTOSWITCH_MS=N toggles phone <-> free every N ms (screenshots of both views). */
 const AUTOSWITCH_MS = Number(import.meta.env['VITE_CAMERA_VIEW_AUTOSWITCH_MS'] ?? 0);
-/** Dev: VITE_STAGE3_CUBE=<distance>[,<size>] auto-places the M2 cube on the first capture frame. */
-const DEV_CUBE = parseDevCube(import.meta.env['VITE_STAGE3_CUBE'] as string | undefined);
-/** Dev: VITE_STAGE3_DEBUG=depth|occlusion|points starts in that background debug view. */
-const DEV_DEBUG = BACKGROUND_DEBUG_MODES.find((m) => m === import.meta.env['VITE_STAGE3_DEBUG']);
+/** Dev: VITE_CAMERA_VIEW_CUBE=<distance>[,<size>] auto-places the M2 cube on the first capture frame. */
+const DEV_CUBE = parseDevCube(import.meta.env['VITE_CAMERA_VIEW_CUBE'] as string | undefined);
+/** Dev: VITE_CAMERA_VIEW_DEBUG=depth|occlusion|points starts in that background debug view. */
+const DEV_DEBUG = BACKGROUND_DEBUG_MODES.find(
+  (m) => m === import.meta.env['VITE_CAMERA_VIEW_DEBUG'],
+);
 
 function parseDevCube(v: string | undefined): { distance: number; size?: number } | null {
   if (!v) return null;
