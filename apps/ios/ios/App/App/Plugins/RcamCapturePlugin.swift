@@ -7,8 +7,11 @@ import UIKit
 /// frames go ARKit -> CaptureSession -> StreamServer (TCP) directly.
 ///
 /// Capture can be started/stopped from the UI or by the connected Mac (`start` / `stop` messages).
-/// The listener runs while the app is in the foreground; going to the background stops capture and
-/// closes the listener and connection.
+/// The listener runs while the app is active; resigning active (before the background transition) suspends the preview,
+/// stops capture and closes the listener and connection.
+///
+/// Capture started by the Mac stops (after a short grace) when the Mac goes away; capture started from the phone UI
+/// keeps running (`ClientLossPolicy`).
 @objc(RcamCapturePlugin)
 public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "RcamCapturePlugin"
@@ -29,6 +32,7 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
     private lazy var capture = CaptureSession(queue: queue)
     private lazy var server = StreamServer(queue: queue, settings: LinkSettingsStore.load(UserDefaults.standard))
     private var controller = StreamController()
+    private var loss = ClientLossPolicy()
     private var statusTimer: DispatchSourceTimer?
     private var ticks = 0
     private var observers: [NSObjectProtocol] = []
@@ -36,10 +40,14 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
     override public func load() {
         queue.async { self.setUp() }
         let nc = NotificationCenter.default
-        observers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
+        // willResignActive (not didEnterBackground): Metal work must stop BEFORE the app leaves the foreground, and
+        // `suspend` flips its flag synchronously on this (main) thread.
+        observers.append(nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.preview?.suspend()
             self?.queue.async { self?.enterBackground() }
         })
-        observers.append(nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+        observers.append(nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.preview?.resume()
             self?.queue.async { self?.server.startListening() }
         })
     }
@@ -50,6 +58,11 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
         capture.wantsFrames = { [weak self] in self?.server.clientReady ?? false }
         capture.onFrame = { [weak self] bytes in self?.server.sendFrame(bytes) }
         capture.onPreviewFrame = { [weak self] frame in self?.preview?.submit(frame) }
+        capture.onInterruptionChange = { [weak self] in
+            self?.preview?.clear()
+            self?.server.discardPendingFrames()
+            self?.emitStatus()
+        }
         capture.onError = { [weak self] _ in
             self?.preview?.clear()
             self?.server.discardPendingFrames()
@@ -59,7 +72,15 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
         server.onControl = { [weak self] m, receivedAt in self?.handle(m, receivedAt: receivedAt) }
         server.onConnectionChange = { [weak self] connected in
             guard let self else { return }
-            if connected { self.server.sendControl(.status(self.streamStatus)) }
+            // Client changed: nothing encoded or queued for the previous one may reach the next.
+            self.capture.invalidateInFlight()
+            self.server.discardPendingFrames()
+            if connected {
+                self.loss.clientConnected()
+                self.server.sendControl(.status(self.streamStatus))
+            } else {
+                self.loss.clientLost(now: Self.now())
+            }
             self.emitStatus()
         }
         server.startListening()
@@ -74,7 +95,7 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
         for action in controller.handle(m, receivedAtMs: receivedAt, nowMs: { FrameMetaBuilder.unixMs() }) {
             switch action {
             case .send(let reply): server.sendControl(reply)
-            case .startCapture: startCapture()
+            case .startCapture: startCapture(by: .client)
             case .stopCapture: stopCapture()
             case .applySettings(let s):
                 capture.apply(s)
@@ -87,14 +108,18 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    private func startCapture() {
+    private func startCapture(by who: CaptureOwner) {
         capture.start()
-        if capture.running { setIdleTimer(disabled: true) }
+        if capture.running {
+            loss.captureStarted(by: who)
+            setIdleTimer(disabled: true)
+        }
         emitStatus()
     }
 
     private func stopCapture() {
         capture.stop()
+        loss.captureStopped()
         preview?.clear()
         server.discardPendingFrames()
         setIdleTimer(disabled: false)
@@ -102,19 +127,20 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func enterBackground() {
-        capture.stop()
-        preview?.clear()
-        server.discardPendingFrames()
-        setIdleTimer(disabled: false)
+        stopCapture()
         server.stopListening()
     }
 
     private func tick() {
         ticks += 1
+        server.dropIfSilent()
+        if capture.running, loss.shouldStopCapture(now: Self.now()) { stopCapture() }
         // Status to the Mac once per second, to the UI twice per second.
         if ticks % 2 == 0, server.clientReady { server.sendControl(.status(streamStatus)) }
         emitStatus()
     }
+
+    private static func now() -> Double { ProcessInfo.processInfo.systemUptime }
 
     private func setIdleTimer(disabled: Bool) {
         DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = disabled }
@@ -124,7 +150,7 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
 
     private var streamStatus: StreamStatus {
         StreamStatus(
-            state: capture.lastError != nil ? "error" : (capture.running ? "streaming" : "idle"),
+            state: capture.lastError != nil ? "error" : (capture.running ? (capture.interrupted ? "interrupted" : "streaming") : "idle"),
             fps: (capture.sentFps.fps * 100).rounded() / 100,
             framesSent: server.framesSent,
             framesDropped: framesDropped,
@@ -138,6 +164,8 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
         let s = capture.settings
         var p: [String: Any] = [
             "capturing": capture.running,
+            "interrupted": capture.interrupted,
+            "rejectedConnections": server.rejectedConnections,
             "connection": server.clientReady ? "connected" : server.listenerState.rawValue,
             "port": Int(StreamPort.tcp),
             "fps": (capture.sentFps.fps * 10).rounded() / 10,
@@ -186,7 +214,7 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func start(_ call: CAPPluginCall) {
         queue.async {
-            self.startCapture()
+            self.startCapture(by: .ui)
             call.resolve(self.statusPayload)
         }
     }

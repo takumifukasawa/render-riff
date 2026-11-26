@@ -26,7 +26,12 @@ final class CaptureSession: NSObject, ARSessionDelegate {
     /// Called on `queue` when the session fails (e.g. camera permission denied).
     var onError: ((String) -> Void)?
 
+    /// Called on `queue` when ARKit interrupts / resumes the session (camera taken by another app, multitasking).
+    var onInterruptionChange: (() -> Void)?
+
     private(set) var running = false
+    /// True between `sessionWasInterrupted` and `sessionInterruptionEnded`: no frames flow, status must not say streaming.
+    private(set) var interrupted = false
     private(set) var settings = StreamSettings.defaults
     private var throttle = FrameThrottle(fps: StreamSettings.defaults.fps)
     private(set) var metaBuilder = FrameMetaBuilder()
@@ -56,6 +61,11 @@ final class CaptureSession: NSObject, ARSessionDelegate {
 
     static var isSupported: Bool {
         ARWorldTrackingConfiguration.isSupported && ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
+    }
+
+    /// Call on `queue`. The client changed: an encode started for the previous client must not reach the new one.
+    func invalidateInFlight() {
+        generation += 1
     }
 
     /// Call on `queue`.
@@ -104,6 +114,7 @@ final class CaptureSession: NSObject, ARSessionDelegate {
     func stop() {
         guard running else { return }
         running = false
+        interrupted = false
         generation += 1
         tracking = "unavailable"
         trackingReason = nil
@@ -117,12 +128,29 @@ final class CaptureSession: NSObject, ARSessionDelegate {
     func session(_ session: ARSession, didFailWithError error: Error) {
         lastError = error.localizedDescription
         running = false
+        interrupted = false
         generation += 1
         onError?(lastError!)
     }
 
-    func session(_ session: ARSession, didUpdate frame: ARFrame) {
+    func sessionWasInterrupted(_ session: ARSession) {
         guard running else { return }
+        interrupted = true
+        generation += 1  // frames encoded before the interruption are stale
+        tracking = "unavailable"
+        trackingReason = "interrupted"
+        depthAvailable = false
+        onInterruptionChange?()
+    }
+
+    func sessionInterruptionEnded(_ session: ARSession) {
+        guard interrupted else { return }
+        interrupted = false
+        onInterruptionChange?()
+    }
+
+    func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        guard running, !interrupted else { return }
         sourceFps.record(timestamp: frame.timestamp)
         let trackingInput = Self.tracking(frame.camera.trackingState)
         tracking = trackingInput.stateString
