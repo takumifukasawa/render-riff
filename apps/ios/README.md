@@ -20,13 +20,45 @@ advertised as Bonjour `_renderriff._tcp`. The Mac connects (Wi-Fi, or USB via us
   Queued frames are discarded on stop, settings change and ARSession failure.
 - `ping` -> `pong` with t1/t2 (device-unix-ms). `status` goes to the Mac every second (fps, framesSent, framesDropped,
   personMaskSupported, thermalState, link). `link` = `usb` when the peer is loopback (usbmux), `wifi` on Wi-Fi.
-- Only control/status cross the Capacitor bridge (`start`, `stop`, `getStatus`, `status` event); frames never do.
+- Only control/status cross the Capacitor bridge (`start`, `stop`, `getStatus`, `setPreview`, `status` event); frames never do.
+
+## On-device preview
+
+A native Metal view (`PreviewView`, an `MTKView`) sits BEHIND the Capacitor WKWebView. `RcamBridgeViewController` wraps
+both in a black container; the web view is non-opaque with a clear background (and the web CSS background is transparent),
+so the React UI floats over the preview, stays interactive, and uses semi-transparent panels. The preview is fed from the
+SAME `ARSession` / `ARFrame` as the sender: `CaptureSession.didUpdate` hands each frame to `PreviewView.submit` (a lock plus
+a store of the latest frame). No second session, no JPEG encode, no pixels over the bridge.
+
+| Mode         | Shows                                                                                                                      |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `rgb`        | `capturedImage` (420f YCbCr -> RGB through `CVMetalTextureCache`), aspect-fill, portrait                                   |
+| `depth`      | `sceneDepth.depthMap` (r32Float) in a Turbo colormap over `near..far` m; near = warm, far = cool; 0/NaN/inf = dark magenta |
+| `mask`       | RGB with the person mask tinted pink at `maskAlpha` (needs `personSegmentationWithDepth`)                                  |
+| `confidence` | `sceneDepth.confidenceMap`: 0 red, 1 yellow, 2 green                                                                       |
+| `off`        | view hidden, `submit` returns immediately: no GPU work                                                                     |
+
+- Plugin: `RcamCapture.setPreview({mode?, near?, far?, maskAlpha?})` (partial update; native clamps near to 0..9.9 m, far to
+  near+0.1..10 m, alpha to 0..1; unknown mode rejects). `status.preview` carries the current values. Default `rgb`.
+- Orientation: the camera is landscape-native; the shader maps viewport UV to image UV with the inverse of
+  `ARFrame.displayTransform(for:viewportSize:)` (rotation + aspect-fill crop). Depth, confidence and segmentation share the
+  image's orientation (identity mapping, `docs/references/arkit-iphone16pro.md`), so one UV serves all textures.
+- Cost model: draws happen on the main thread only when a new ARFrame arrived (`isPaused`, `setNeedsDisplay`, coalesced to
+  one pending redraw). The pipeline queue only pays a lock + pointer store per frame, and only while the mode is not `off`;
+  the send path (throttle, copy, encode queue, TCP) is untouched. At most one extra ARFrame is retained.
+- The preview needs a running ARSession: it is empty until capture starts (Start button or the Mac's `start`), and blanks on
+  stop. On the Simulator ARKit is unavailable, so the preview stays black (no crash).
+- UI: segmented mode control, near/far sliders (depth) and alpha slider (mask), "Hide UI" (tap the screen to bring panels
+  back).
+- Pure, tested parts live in `CaptureCore/Preview.swift` (`PreviewMode`, `PreviewSettings` clamping, `PreviewMath`: turbo,
+  depth/confidence colours, YCbCr, mask blend). The shader source in `PreviewView.swift` (`PreviewShader`) mirrors that math;
+  change both together. The shader is compiled at runtime (no `.metal` build phase).
 
 ## Layout
 
 - `src/` — web UI (target selector stub, Start/Stop, status panel). `src/rcam-capture.ts` is the TS side of the plugin.
-- `ios/App/App/Plugins/` — `RcamCapturePlugin` (methods `start`, `stop`, `getStatus`; event `status`),
-  `CaptureSession` (ARKit + encoding), `StreamServer` (NWListener + Bonjour + send queue) and
+- `ios/App/App/Plugins/` — `RcamCapturePlugin` (methods `start`, `stop`, `getStatus`, `setPreview`; event `status`),
+  `CaptureSession` (ARKit + encoding), `PreviewView` (Metal preview), `StreamServer` (NWListener + Bonjour + send queue) and
   `RcamBridgeViewController` (registers the local plugin; app-local plugins are not auto-discovered).
 - `CaptureCore/` — ARKit-independent SwiftPM library + tests (plane packing, metadata builder, send queue, fps
   throttle, control/clock responder, port constants); `swift test` runs on the Mac. Depends on `FrameFormat`.

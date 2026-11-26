@@ -17,7 +17,11 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getStatus", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setPreview", returnType: CAPPluginReturnPromise),
     ]
+
+    /// Native preview layer behind the web view (set by RcamBridgeViewController before registration).
+    var preview: PreviewView?
 
     /// Owns all capture + network state.
     private let queue = DispatchQueue(label: "dev.renderriff.capture.pipeline", qos: .userInitiated)
@@ -44,7 +48,9 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
     private func setUp() {
         capture.wantsFrames = { [weak self] in self?.server.clientReady ?? false }
         capture.onFrame = { [weak self] bytes in self?.server.sendFrame(bytes) }
+        capture.onPreviewFrame = { [weak self] frame in self?.preview?.submit(frame) }
         capture.onError = { [weak self] _ in
+            self?.preview?.clear()
             self?.server.discardPendingFrames()
             self?.setIdleTimer(disabled: false)
             self?.emitStatus()
@@ -88,6 +94,7 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
 
     private func stopCapture() {
         capture.stop()
+        preview?.clear()
         server.discardPendingFrames()
         setIdleTimer(disabled: false)
         emitStatus()
@@ -95,6 +102,7 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
 
     private func enterBackground() {
         capture.stop()
+        preview?.clear()
         server.discardPendingFrames()
         setIdleTimer(disabled: false)
         server.stopListening()
@@ -145,6 +153,10 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
             "sessionId": capture.metaBuilder.sessionId,
             "thermal": Self.thermal(ProcessInfo.processInfo.thermalState),
         ]
+        let pv = preview?.currentSettings ?? PreviewSettings.defaults
+        p["preview"] = [
+            "mode": pv.mode.rawValue, "near": Double(pv.near), "far": Double(pv.far), "maskAlpha": Double(pv.maskAlpha),
+        ] as [String: Any]
         if let v = server.peer { p["peer"] = v }
         if let v = server.link { p["link"] = v }
         if let v = capture.trackingReason { p["trackingReason"] = v }
@@ -179,6 +191,27 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func stop(_ call: CAPPluginCall) {
         queue.async {
             self.stopCapture()
+            call.resolve(self.statusPayload)
+        }
+    }
+
+    /// `setPreview({mode?, near?, far?, maskAlpha?})`: partial update, values clamped. Unknown mode rejects.
+    @objc func setPreview(_ call: CAPPluginCall) {
+        guard let preview else {
+            call.reject("preview unavailable")
+            return
+        }
+        guard
+            let next = preview.currentSettings.applying(
+                mode: call.getString("mode"), near: call.getDouble("near"), far: call.getDouble("far"),
+                maskAlpha: call.getDouble("maskAlpha"))
+        else {
+            call.reject("unknown preview mode (rgb | depth | mask | confidence | off)")
+            return
+        }
+        preview.apply(next)
+        queue.async {
+            self.emitStatus()
             call.resolve(self.statusPayload)
         }
     }

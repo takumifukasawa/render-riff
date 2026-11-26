@@ -4,6 +4,26 @@ import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
  * Snapshot of the native capture + stream state. Mirrors RcamCapturePlugin.swift `statusPayload`.
  * Only control and status cross the Capacitor bridge; frames go over TCP straight to the Mac.
  */
+/** On-device preview mode (native Metal layer behind the web view). */
+export type PreviewMode = 'rgb' | 'depth' | 'mask' | 'confidence' | 'off';
+export const PREVIEW_MODES: readonly PreviewMode[] = ['rgb', 'depth', 'mask', 'confidence', 'off'];
+
+export interface PreviewState {
+  mode: PreviewMode;
+  /** Depth colormap range in metres (native clamps: 0..10, far >= near + 0.1). */
+  near: number;
+  far: number;
+  /** Person-mask overlay strength 0..1 (mode `mask`). */
+  maskAlpha: number;
+}
+
+export interface PreviewOptions {
+  mode?: PreviewMode;
+  near?: number;
+  far?: number;
+  maskAlpha?: number;
+}
+
 export interface CaptureStatus {
   capturing: boolean;
   /** TCP listener / client state. */
@@ -35,6 +55,8 @@ export interface CaptureStatus {
   rgb: string;
   sessionId: string;
   thermal: string;
+  /** Current native preview settings. */
+  preview: PreviewState;
   error?: string;
 }
 
@@ -42,6 +64,8 @@ export interface RcamCapturePlugin {
   start(): Promise<CaptureStatus>;
   stop(): Promise<CaptureStatus>;
   getStatus(): Promise<CaptureStatus>;
+  /** Partial update; the native side clamps. Never carries pixels (the preview is rendered natively). */
+  setPreview(options: PreviewOptions): Promise<CaptureStatus>;
   addListener(
     eventName: 'status',
     listener: (status: CaptureStatus) => void,
@@ -65,6 +89,7 @@ export const initialStatus: CaptureStatus = {
   rgb: '960x720 q0.7',
   sessionId: '',
   thermal: 'nominal',
+  preview: { mode: 'rgb', near: 0.2, far: 4, maskAlpha: 0.5 },
 };
 
 export const RcamCapture = registerPlugin<RcamCapturePlugin>('RcamCapture');
