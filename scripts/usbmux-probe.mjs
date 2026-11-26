@@ -55,9 +55,7 @@ sock.on('data', (d) => {
           const st = dm.status;
           if (!shownStatus) {
             shownStatus = true;
-            log(
-              `status: ${JSON.stringify({ state: st.state, fps: st.fps, framesSent: st.framesSent, link: st.link, interrupted: st.interrupted, rejectedConnections: st.rejectedConnections })}`,
-            );
+            log(`status: ${JSON.stringify(st)}`);
           }
         }
       } catch {

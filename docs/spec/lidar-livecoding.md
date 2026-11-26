@@ -129,6 +129,9 @@ iPhoneを動かしても、Mac側でRGB・深度・姿勢が同じフレーム�
 - 当面は USB（usbmux）前提。iPhone アプリは既定でループバックのみで待ち受け、Wi-Fi の待ち受けと Bonjour 告知は明示的にオンにしたときだけ（「Wi-Fi（安全でない）」と表示）。
 - Wi-Fi を本番で使うと決めたら、0006 の手順（ペアリング + 暗号化、2 台目の接続の拒否、データの軽量化、送信側の最新優先、ファジング）を先に入れる。
 
+### 追加機能のプラグイン化（2026-11-26、decisions/0007 草案）
+- 人体の骨格検出などの追加機能は、内部的にプラグインのように機能ごとに on/off できる形にする（iPhone 側の機能レジストリ、`feature.<id>` 区画、Mac 側のデコーダー登録）。実装は段階3の後。骨格検出の方法はまずユーザーの LiMixer プロジェクト（~/Documents/developer/LiMixer）を参考にする。
+
 ### 段階2の進め方（依存順）
 1. 実機確認: iPhone 16 Pro で sceneDepth + personSegmentationWithDepth の組み合わせ（supportsFrameSemantics）、各解像度、画素の対応、fps への影響を確かめ `docs/references/` に記録する。
 2. 共通フレーム形式で送る → Mac で録画 → ループ再生。

@@ -10,6 +10,7 @@
 | [0004](0004-ios-sender.md) | iPhone sender is self-built, not Record3D | adopted (signing superseded by 0005) | 2026-11-25 |
 | [0005](0005-stage2-transport.md) | Stage-2 transport: own TCP protocol (usbmux + Wi-Fi), NDI kept as future input | adopted (link policy refined by 0006) | 2026-11-25 |
 | [0006](0006-usb-first-wifi-optional.md) | USB default; Wi-Fi opt-in, pairing + encryption before stage use | adopted | 2026-11-26 |
+| [0007](0007-capture-feature-plugins.md) | Capture features as plugins (body skeleton etc.), switchable per feature | draft | 2026-11-26 |
 
 ## テンプレート
 
