@@ -138,6 +138,17 @@ export interface ClipFrame {
   payload: Uint8Array;
 }
 
+/** An index entry must describe a whole message inside the file, no larger than the wire cap. */
+function entryInBounds(e: ClipEntry, fileSize: number): boolean {
+  return (
+    Number.isSafeInteger(e.offset) &&
+    e.offset >= CLIP_HEADER_BYTES &&
+    e.size >= MESSAGE_HEADER_BYTES &&
+    e.size <= MESSAGE_HEADER_BYTES + DEFAULT_MAX_PAYLOAD_BYTES &&
+    e.offset + e.size <= fileSize
+  );
+}
+
 export class ClipReader {
   constructor(
     private readonly source: ByteSource,
@@ -175,6 +186,15 @@ export class ClipReader {
   async readFrame(index: number): Promise<ClipFrame> {
     const entry = this.entries[index];
     if (!entry) throw new RangeError(`frame index ${index} out of range 0..${this.entries.length}`);
+    // The index is untrusted (a tampered file): check the entry before allocating for it.
+    if (!entryInBounds(entry, this.source.size)) {
+      throw new FrameFormatError('bad-header', `clip entry ${index} is out of bounds`);
+    }
+    const head = await this.source.read(entry.offset, MESSAGE_HEADER_BYTES);
+    const len = new DataView(head.buffer, head.byteOffset, head.byteLength).getUint32(0, true);
+    if (head[4] !== MessageKind.frame || MESSAGE_HEADER_BYTES + len !== entry.size) {
+      throw new FrameFormatError('bad-header', `clip entry ${index} is not a frame message`);
+    }
     const bytes = await this.source.read(entry.offset, entry.size);
     return { entry, index, payload: bytes.subarray(MESSAGE_HEADER_BYTES) };
   }
@@ -234,7 +254,15 @@ async function readIndex(source: ByteSource): Promise<ClipEntry[] | null> {
     const at = i * CLIP_INDEX_ENTRY_BYTES;
     const offset = Number(v.getBigUint64(at, true));
     const size = v.getUint32(at + 8, true);
-    if (offset < CLIP_HEADER_BYTES || offset + size > indexOffset) return null;
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < CLIP_HEADER_BYTES ||
+      size < MESSAGE_HEADER_BYTES ||
+      size > MESSAGE_HEADER_BYTES + DEFAULT_MAX_PAYLOAD_BYTES ||
+      offset + size > indexOffset
+    ) {
+      return null; // not trustworthy: fall back to scanning the messages themselves
+    }
     out.push({
       offset,
       size,
