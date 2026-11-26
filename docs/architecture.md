@@ -102,3 +102,6 @@ iPhone -> Mac stream (decision 0005, wire format `packages/frame-format/README.m
 - **GPU**: depth only (`depth-gpu.ts`: r32float texture + `textureLoad` shader, WGSL `turbo` mirrors `colormap.ts`). It uses the Engine's device (`Engine.getDevice()`), no second device. Hidden = unsubscribed from the source, scheduler stopped, texture/buffer destroyed and canvas unconfigured: zero GPU work (`debug-view.test.ts`).
 - **JPEG decode**: WebCodecs `ImageDecoder` is the default (fallback `createImageBitmap` when absent). Measured in the app (Electron 45, M-series Mac, decode only): 256x192 fake frame 0.12 ms vs 0.70-1.2 ms; synthetic 1920x1440 (400 KB) 3.65 ms vs 5.87 ms. Re-measure with real iPhone frames via `VITE_CAPTURE_DECODER_BENCH=1`.
 - **Source**: `capture/view/source.ts` keeps one live `CaptureSource` per window (the frame port has one consumer).
+
+## Planned: separate debug / projection windows
+- A dedicated debug window (and later the projection window) is expected. Keep capture consumption per window: main hands each window (page load) its own frame port; within a window all consumers share one hub (`renderer/src/capture/shared-sources.ts`). Do not introduce app-global renderer singletons that assume a single window.

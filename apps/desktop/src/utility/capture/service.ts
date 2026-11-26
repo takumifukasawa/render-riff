@@ -61,6 +61,8 @@ export function createCaptureService(deps: CaptureServiceDeps) {
         return [tcpLinkSpec(target.host, target.port)];
       case 'usb':
         return mux ? [usbLinkSpec(mux, target.deviceId, target.port ?? CAPTURE_DEFAULT_PORT)] : [];
+      case 'wifi':
+        return wifiServices().flatMap((s) => dialAddresses(s).map((a) => tcpLinkSpec(a, s.port)));
       case 'auto':
         return [
           ...(mux && usb

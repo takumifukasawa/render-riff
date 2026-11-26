@@ -87,6 +87,8 @@ export function assertCaptureTarget(v: unknown): CaptureTarget {
   switch (o['kind']) {
     case 'auto':
       return { kind: 'auto' };
+    case 'wifi':
+      return { kind: 'wifi' };
     case 'tcp': {
       const host = o['host'];
       if (typeof host !== 'string' || !HOST_RE.test(host)) throw bad('host');

@@ -1,9 +1,10 @@
 import { CAPTURE_DEFAULT_PORT, type CaptureTarget } from '../../../shared/capture';
 
-/** `auto` | `host[:port]` | `usb:<deviceId>[:port]` (dev flag / manual entry syntax). */
+/** `auto` | `wifi` | `host[:port]` | `usb:<deviceId>[:port]` (dev flag / manual entry syntax). */
 export function parseCaptureTarget(s: string | undefined): CaptureTarget {
   const v = (s ?? '').trim();
   if (v === '' || v === 'auto') return { kind: 'auto' };
+  if (v === 'wifi') return { kind: 'wifi' };
   const port = (p: string | undefined): number => {
     if (p === undefined) return CAPTURE_DEFAULT_PORT;
     const n = Number(p);

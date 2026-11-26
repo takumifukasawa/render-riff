@@ -1,3 +1,4 @@
+import net from 'node:net';
 import { describe, expect, it } from 'vitest';
 import type { CaptureStatus } from '../../shared/capture';
 import type { BonjourBrowserLike, UsbmuxLike } from './discovery';
@@ -63,5 +64,41 @@ describe('capture service', () => {
     await svc.handle({ id: 1, type: 'connect', target: { kind: 'auto' } });
     expect(s.calls).toEqual({ bonjourStart: 1, listen: 1 });
     svc.dispose();
+  });
+
+  it('wifi target dials the routable Bonjour address (not the cable link-local one) and never USB', async () => {
+    const conns = new Set<net.Socket>();
+    const server = net.createServer((c) => {
+      conns.add(c);
+      c.on('error', () => {});
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as net.AddressInfo).port;
+    const s = stubs();
+    let usbDialled = 0;
+    s.usbmux.connect = () => {
+      usbDialled++;
+      return Promise.reject(new Error('should not dial usb'));
+    };
+    const bonjour: BonjourBrowserLike = {
+      start: () => {},
+      stop: () => {},
+      services: () => [
+        { name: 'phone', host: 'phone.local', port, addresses: ['169.254.9.9', '127.0.0.1'] },
+      ],
+    };
+    const st: CaptureStatus[] = [];
+    const svc = createCaptureService({ ...s, bonjour, emitStatus: (x) => st.push(x) });
+    await svc.handle({ id: 1, type: 'connect', target: { kind: 'wifi' } });
+    const deadline = Date.now() + 3000;
+    while (svc.status().state !== 'connected' && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(svc.status()).toMatchObject({ state: 'connected', link: 'wifi' });
+    expect(svc.status().endpoint).toBe(`127.0.0.1:${port}`);
+    expect(usbDialled).toBe(0);
+    svc.dispose();
+    for (const c of conns) c.destroy();
+    await new Promise((r) => server.close(r));
   });
 });

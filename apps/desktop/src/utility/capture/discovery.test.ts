@@ -9,13 +9,26 @@ import { UsbmuxClient } from './usbmux';
 
 describe('dialAddresses', () => {
   const svc = (addresses: string[]) => ({ name: 'p', host: 'p.local', port: 1, addresses });
-  it('orders routable IPv4, link-local IPv4, IPv6, link-local IPv6', () => {
+  it('prefers routable IPv4, then routable IPv6; drops link-local when a routable address exists', () => {
     expect(dialAddresses(svc(['fe80::1', '2001:db8::1', '169.254.3.4', '192.168.1.5']))).toEqual([
       '192.168.1.5',
-      '169.254.3.4',
       '2001:db8::1',
-      'fe80::1',
     ]);
+  });
+  it('real S08 record: Wi-Fi 172.x plus IPv6 link-local picks the Wi-Fi IPv4', () => {
+    expect(dialAddresses(svc(['fe80::14b2:f782:764b:29a1', '192.0.2.10']))).toEqual([
+      '192.0.2.10',
+    ]);
+  });
+  it('cable link-local v4 never beats Wi-Fi, in any arrival order', () => {
+    const a = dialAddresses(svc(['169.254.224.9', '192.0.2.10', '10.0.0.7']));
+    const b = dialAddresses(svc(['10.0.0.7', '192.0.2.10', '169.254.224.9']));
+    expect(a).toEqual(['10.0.0.7', '192.0.2.10']);
+    expect(b).toEqual(a);
+  });
+  it('keeps link-local IPv4 only as a last resort, and never offers a scope-less fe80', () => {
+    expect(dialAddresses(svc(['fe80::1', '169.254.3.4']))).toEqual(['169.254.3.4']);
+    expect(dialAddresses(svc(['fe80::1']))).toEqual(['p.local']);
   });
   it('falls back to the host name and removes duplicates', () => {
     expect(dialAddress(svc([]))).toBe('p.local');

@@ -27,6 +27,7 @@ function rig(opts: { usb?: number; wifi?: number; livenessTimeoutMs?: number } =
   const frames: ForwardedFrame[] = [];
   const resolve = (t: CaptureTarget): LinkSpec[] => {
     if (t.kind === 'auto') return [...usb, ...wifi];
+    if (t.kind === 'wifi') return wifi;
     if (t.kind === 'usb') return usb.filter((u) => u.endpoint === `usb:${t.deviceId}`);
     const key = `${t.host}:${t.port}`;
     if (!manual.has(key)) manual.set(key, new FakeEndpoint('wifi', key));

@@ -29,9 +29,21 @@ function rank(a: string): number {
   return a.toLowerCase().startsWith('fe80:') ? 3 : 2; // IPv6 (link-local needs a scope id)
 }
 
-/** Addresses to try for a Bonjour service, best first; the host name if none was resolved. */
+/**
+ * Addresses to try for a Bonjour service, best first (the host name if none was resolved).
+ *
+ * Deterministic and Wi-Fi-honest (S08): with the cable plugged in, Bonjour also reports the
+ * phone's link-local address on the CoreDevice interface (169.254.x.x, a wired path that is not
+ * usbmux). When any routable address is known, link-local ones are dropped so a "Wi-Fi" link is
+ * never the cable by accident; they remain only as a last resort. IPv6 link-local (fe80::) cannot
+ * be dialled without a scope id and is never returned. Ties are ordered lexically so the choice
+ * does not depend on mDNS arrival order.
+ */
 export function dialAddresses(s: WifiService): string[] {
-  const sorted = [...new Set(s.addresses)].sort((a, b) => rank(a) - rank(b));
+  const all = [...new Set(s.addresses)];
+  const routable = all.filter((a) => rank(a) === 0 || rank(a) === 2);
+  const pool = routable.length > 0 ? routable : all.filter((a) => rank(a) !== 3);
+  const sorted = pool.sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
   return sorted.length > 0 ? sorted : [s.host];
 }
 

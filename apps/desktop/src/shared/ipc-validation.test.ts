@@ -71,6 +71,7 @@ describe('isTrustedSenderUrl', () => {
 describe('assertCaptureTarget', () => {
   it.each([
     { kind: 'auto' },
+    { kind: 'wifi' },
     { kind: 'tcp', host: '127.0.0.1', port: 47800 },
     { kind: 'tcp', host: 'iphone.local', port: 1 },
     { kind: 'tcp', host: 'fe80::1%en0', port: 65535 },

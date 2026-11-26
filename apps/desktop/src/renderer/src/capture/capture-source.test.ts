@@ -195,6 +195,7 @@ describe('parseCaptureTarget', () => {
     [undefined, { kind: 'auto' }],
     ['', { kind: 'auto' }],
     ['auto', { kind: 'auto' }],
+    ['wifi', { kind: 'wifi' }],
     ['127.0.0.1:47800', { kind: 'tcp', host: '127.0.0.1', port: 47800 }],
     ['iphone.local', { kind: 'tcp', host: 'iphone.local', port: 47800 }],
     ['usb:3', { kind: 'usb', deviceId: 3 }],
