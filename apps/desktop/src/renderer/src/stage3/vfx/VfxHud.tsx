@@ -23,6 +23,7 @@ export function VfxHud({ stats }: { stats: () => VfxLaneStats[] }) {
             ? ` · strips ${r.trails.strips ?? '-'}/${r.trails.stripCapacity} · ev ${r.trails.events ?? '-'}${r.trails.dropped ? ` (-${r.trails.dropped})` : ''}`
             : ''}{' '}
           · {r.timing} {r.ms === null ? '-' : r.ms.toFixed(3)} ms · upd r{r.updateRevision ?? '-'}
+          {r.error ? ` · ${r.error}` : ''}
           {r.diagnostics > 0 ? ` · ${r.diagnostics} err: ${r.firstDiagnostic ?? ''}` : ''}
         </div>
       ))}
