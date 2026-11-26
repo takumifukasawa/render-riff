@@ -46,10 +46,6 @@ Entries below use one heading per item (date + title).
 - Per-lane GPU ms (VFX HUD, docs/references/stage3-budget.md) are often 0 or one timer step; draw passes are not timed per lane. Judge budgets by the lane sum and the submit-to-done wall time.
 - Fix: time a group of lanes per query, or accumulate over N frames before reading back.
 
-## 2026-11-26 Free particles anchor needs a phone pose
-- `vfx.free-particles` places the cloud relative to the first phone pose; before any pose (no capture, pose-less source) it sits at world offset 0, i.e. the origin.
-- Fix: a fallback anchor in front of the free camera, or an explicit "anchor now" action.
-
 ## 2026-11-26 PaleGL port material lives outside the repo
 - The stage-4 porting inventory and Naga spike (PaleGL is a private repo) are in the session scratchpad, not in a durable place. Its license table (CC BY-NC-SA / All Rights Reserved items to rewrite) matters for stage 4.
 - Fix: move it to a private, durable location before stage 4 design; record only provenance/license conclusions in public docs.

@@ -122,6 +122,12 @@ export interface FreeParticlesPassOptions {
   /** Latest phone camera-to-world (column-major); the anchor latches on the first one. */
   pose?: () => ArrayLike<number> | null;
   /**
+   * Camera-to-world of the camera the operator is looking through (the free camera), used while
+   * no phone pose exists: the anchor is then 1.5 m in front of it, latched when the lane wakes
+   * (not the world origin). A phone pose seen later does not move it; `reanchor()` does.
+   */
+  fallbackPose?: () => ArrayLike<number> | null;
+  /**
    * Called when the lane falls asleep (true: Throttle <= 0.01 for 1 s) or wakes (false). The host
    * stops / resumes stepping the particle simulation. Also called with false on `destroy`.
    */
@@ -148,8 +154,10 @@ export class FreeParticlesPass implements Pass {
   readonly name = 'free-particles';
   readonly slot = 'transparent' as const;
   readonly params = new ParamSet(FREE_PARTICLES_PARAMS);
-  /** First phone pose + 1.5 m forward (null until a pose was seen). */
+  /** 1.5 m in front of the first phone pose, or of the fallback camera (null until latched). */
   private anchor: [number, number, number] | null = null;
+  /** Where `anchor` came from; a `fallback` one is re-latched whenever the lane wakes. */
+  private anchorFrom: 'phone' | 'fallback' | null = null;
   private readonly sleep = new SleepTimer(false);
   private paused = false;
   private timer: { device: GPUDevice; t: LaneTimer } | null = null;
@@ -162,8 +170,21 @@ export class FreeParticlesPass implements Pass {
 
   /** Throttle <= 0.01 for 1 s -> pause the host's simulation; wake immediately. */
   prepare(ctx: FrameContext): void {
+    const wasSleeping = this.sleep.sleeping;
     const sleeping = this.sleep.update(this.params.get('throttle') as number, ctx.dt);
+    // Waking up: a provisional (non-phone) anchor is placed again in front of the camera now.
+    if (wasSleeping && !sleeping && this.anchorFrom === 'fallback') this.clearAnchor();
     this.setPaused(sleeping);
+  }
+
+  /** Place the cloud again: 1.5 m in front of the phone (or, without one, the free camera) now. */
+  reanchor(): void {
+    this.clearAnchor();
+  }
+
+  private clearAnchor(): void {
+    this.anchor = null;
+    this.anchorFrom = null;
   }
 
   private setPaused(paused: boolean): void {
@@ -195,8 +216,15 @@ export class FreeParticlesPass implements Pass {
   look(): FreeWorldLook {
     const p = this.params;
     if (!this.anchor) {
-      const pose = this.o.pose?.();
-      if (pose) this.anchor = pointInFront(pose);
+      const phone = this.o.pose?.();
+      const fallback = phone ? null : this.o.fallbackPose?.();
+      if (phone) {
+        this.anchor = pointInFront(phone);
+        this.anchorFrom = 'phone';
+      } else if (fallback) {
+        this.anchor = pointInFront(fallback);
+        this.anchorFrom = 'fallback';
+      }
     }
     const base = p.get('world.anchor') && this.anchor ? this.anchor : [0, 0, 0];
     return {

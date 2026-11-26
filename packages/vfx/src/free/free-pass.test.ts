@@ -222,6 +222,77 @@ describe('free-particles anchor (T309i)', () => {
   });
 });
 
+describe('free-particles anchor fallback and re-anchor (T319)', () => {
+  const pose = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.4, 0.3, 1];
+  const camPose = (x: number, z: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 1, z, 1];
+  const ctx = (dt: number) => ({ dt }) as never;
+
+  it('without a phone pose the anchor is 1.5 m in front of the fallback camera, not the origin', () => {
+    const cam = camPose(2, 0);
+    const pass = new FreeParticlesPass({ source: () => null, fallbackPose: () => cam });
+    expect(pass.look().offset).toEqual([2, 1, -1.5]);
+  });
+
+  it('stays put while the camera moves, and a later phone pose does not move it', () => {
+    let cam = camPose(2, 0);
+    let phone: number[] | null = null;
+    const pass = new FreeParticlesPass({
+      source: () => null,
+      pose: () => phone,
+      fallbackPose: () => cam,
+    });
+    pass.look();
+    cam = camPose(9, 9);
+    phone = pose;
+    expect(pass.look().offset).toEqual([2, 1, -1.5]);
+  });
+
+  it('the phone pose wins over the fallback camera', () => {
+    const pass = new FreeParticlesPass({
+      source: () => null,
+      pose: () => pose,
+      fallbackPose: () => camPose(2, 0),
+    });
+    expect(pass.look().offset).toEqual([0, 1.4, -1.2]);
+  });
+
+  it('a provisional anchor is re-placed in front of the camera when the lane wakes', () => {
+    let cam = camPose(2, 0);
+    const pass = new FreeParticlesPass({
+      source: () => null,
+      fallbackPose: () => cam,
+      initialThrottle: 0,
+    });
+    expect(pass.look().offset).toEqual([2, 1, -1.5]);
+    pass.prepare(ctx(2)); // throttle 0 for > 1 s: asleep
+    cam = camPose(5, 0);
+    pass.params.setAny('throttle', 1);
+    pass.prepare(ctx(0.016)); // wakes
+    expect(pass.look().offset).toEqual([5, 1, -1.5]);
+  });
+
+  it('reanchor() re-latches (phone pose if any, else the camera) on the next look', () => {
+    let cam = camPose(2, 0);
+    let phone: number[] | null = null;
+    const pass = new FreeParticlesPass({
+      source: () => null,
+      pose: () => phone,
+      fallbackPose: () => cam,
+    });
+    pass.look();
+    cam = camPose(7, 0);
+    pass.reanchor();
+    expect(pass.look().offset).toEqual([7, 1, -1.5]);
+    phone = pose;
+    pass.reanchor();
+    expect(pass.look().offset).toEqual([0, 1.4, -1.2]);
+  });
+
+  it('with neither a phone nor a fallback camera the offset stays 0 (as before)', () => {
+    expect(new FreeParticlesPass({ source: () => null }).look().offset).toEqual([0, 0, 0]);
+  });
+});
+
 describe('free render WGSL', () => {
   it('orbit reads Params only; camera adds the shared Camera block at binding 2', () => {
     const orbit = freeRenderWgsl('orbit');

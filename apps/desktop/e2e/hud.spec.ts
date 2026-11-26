@@ -6,6 +6,7 @@ import { createServer, connect as netConnect } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {} from '../src/renderer/src/preload-check'; // Window.api typing
+import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRiffStage3 typing
 import { expect, test } from './fixtures';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 
@@ -79,6 +80,15 @@ test('toggle a lane from the HUD: alive count rises; slider = the shared throttl
       'field',
     ])
       await expect(page.getByTestId(`vfx-row-${id}`)).toBeVisible();
+
+    // T319: the free-particles row has an explicit re-anchor action; the cloud sits 1.5 m in front
+    // of the phone (or the free camera), never at a non-finite place.
+    const reanchor = page.getByTestId('free-reanchor');
+    await expect(reanchor).toBeVisible();
+    await reanchor.click();
+    const off = await page.evaluate(() => window.__renderRiffStage3!.freeOffset());
+    expect(off.every((v) => Number.isFinite(v))).toBe(true);
+    expect(Math.hypot(...off)).toBeGreaterThan(0.1);
 
     // The status block is above the editor too; its hint folds away.
     const hint = page.getByTestId('stage3-hint');
