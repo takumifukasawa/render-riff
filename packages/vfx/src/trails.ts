@@ -4,7 +4,7 @@
  *
  * ## GPU events (generic, reusable: trail strips today, splits / sub-emitters later)
  * An event is a fixed 48-byte record `Ev { position: vec4 (xyz, w = event time s),
- * color: vec4, meta: vec4<u32> (x = child target id, y = parent slot, z = sequence, w = payload) }`.
+ * color: vec4, info: vec4<u32> (x = child target id, y = parent slot, z = sequence, w = payload) }`.
  * A parent kernel appends with `atomicAdd(&evW.count, 1)`; indices >= capacity are dropped (counted
  * in `dropped`, the counter keeps counting so the overflow is visible). Two buffers ping-pong:
  * frame N appends into W, frame N+1's consumer reads that buffer (the previous frame's events,

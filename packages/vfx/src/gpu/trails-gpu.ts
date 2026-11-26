@@ -29,7 +29,9 @@ export interface TrailsStats {
 }
 
 export class TrailsGpu {
-  readonly extLayout: GPUBindGroupLayout;
+  /** Post / spawn kernels (group 1): write events + strip state only (storage buffer limit). */
+  readonly kernelLayout: GPUBindGroupLayout;
+  private readonly extLayout: GPUBindGroupLayout;
   private readonly prepLayout: GPUBindGroupLayout;
   private readonly renderLayout: GPUBindGroupLayout;
   private readonly ev: [GPUBuffer, GPUBuffer];
@@ -42,6 +44,7 @@ export class TrailsGpu {
   private renderP: { key: string; pipeline: GPURenderPipeline } | null = null;
   /** ext[p]: events are written into ev[p], consumed from ev[1 - p]. */
   private ext: [GPUBindGroup, GPUBindGroup];
+  private kernel: [GPUBindGroup, GPUBindGroup];
   private prep: [GPUBindGroup, GPUBindGroup];
   private renderBind: { camera: GPUBuffer; group: GPUBindGroup } | null = null;
   private parity = 1;
@@ -102,6 +105,10 @@ export class TrailsGpu {
         uni(TB.lane, C),
       ],
     });
+    this.kernelLayout = device.createBindGroupLayout({
+      label: `${label} trails kernel`,
+      entries: [sto(TB.evW, C), sto(TB.stripState, C)],
+    });
     this.prepLayout = device.createBindGroupLayout({
       label: `${label} trails prep`,
       entries: [sto(TB_PREP.evW, C), sto(TB_PREP.evR, C), sto(TB_PREP.args, C)],
@@ -148,6 +155,15 @@ export class TrailsGpu {
           { binding: TB.lane, resource: { buffer: this.laneBuf } },
         ],
       });
+    const kernelGroup = (w: GPUBuffer) =>
+      device.createBindGroup({
+        layout: this.kernelLayout,
+        entries: [
+          { binding: TB.evW, resource: { buffer: w } },
+          { binding: TB.stripState, resource: { buffer: this.state } },
+        ],
+      });
+    this.kernel = [kernelGroup(this.ev[0]), kernelGroup(this.ev[1])];
     this.ext = [extGroup(this.ev[0], this.ev[1]), extGroup(this.ev[1], this.ev[0])];
   }
 
@@ -164,21 +180,21 @@ export class TrailsGpu {
   }
 
   /** Extension bind group for the post / spawn kernels (group 1). */
-  extBind(): GPUBindGroup {
-    return this.ext[this.parity]!;
+  kernelBind(): GPUBindGroup {
+    return this.kernel[this.parity]!;
   }
 
   /** Consume last frame's events into the strip rings (after post). */
   consume(pass: GPUComputePassEncoder): void {
     pass.setPipeline(this.consumeP);
-    pass.setBindGroup(0, this.extBind());
+    pass.setBindGroup(0, this.ext[this.parity]!);
     pass.dispatchWorkgroupsIndirect(this.args, ARGS.consume);
   }
 
   /** Return finished strips to the free stack (after spawn). */
   sweep(pass: GPUComputePassEncoder): void {
     pass.setPipeline(this.sweepP);
-    pass.setBindGroup(0, this.extBind());
+    pass.setBindGroup(0, this.ext[this.parity]!);
     pass.dispatchWorkgroups(Math.ceil(this.shaders.config.stripCount / TRAIL_WORKGROUP));
   }
 

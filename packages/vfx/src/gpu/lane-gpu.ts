@@ -206,7 +206,7 @@ export class LaneGpu {
     this.trails = this.shaders.trails
       ? new TrailsGpu(device, label, this.shaders.trails, this.laneBuf, this.args)
       : null;
-    const ext = this.trails ? [this.trails.extLayout] : [];
+    const ext = this.trails ? [this.trails.kernelLayout] : [];
     const compute = (name: string, code: string, layout: GPUBindGroupLayout, more = ext) =>
       device.createComputePipeline({
         label: `${label} ${name}`,
@@ -494,13 +494,13 @@ export class LaneGpu {
     }
     pass.setPipeline(this.postP);
     pass.setBindGroup(0, b.post[cur]);
-    if (tr) pass.setBindGroup(1, tr.extBind());
+    if (tr) pass.setBindGroup(1, tr.kernelBind());
     pass.dispatchWorkgroupsIndirect(this.args, ARGS.update);
     tr?.consume(pass); // last frame's GPU events -> strip rings
     if (f.capture) {
       pass.setPipeline(this.spawnP);
       pass.setBindGroup(0, this.spawnBinds(f.camera, f.capture)[cur]);
-      if (tr) pass.setBindGroup(1, tr.extBind());
+      if (tr) pass.setBindGroup(1, tr.kernelBind());
       pass.dispatchWorkgroupsIndirect(this.args, ARGS.spawn);
     }
     tr?.sweep(pass); // finished strips back to the free stack

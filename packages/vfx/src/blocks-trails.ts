@@ -71,7 +71,7 @@ fn blk_EmitTrailEvents(pt: ptr<function, Particle>, ctx: ptr<function, Ctx>, rat
     var e: Ev;
     e.position = vec4f((*pt).position.xyz + (*pt).velocity.xyz * off, max(lane.time + off, 0.0));
     e.color = (*pt).color;
-    e.meta = vec4u(u32(strip), 0u, seq + j, 0u);
+    e.info = vec4u(u32(strip), 0u, seq + j, 0u);
     let i = atomicAdd(&evW.count, 1u);
     if (i < TRAIL_EV_CAP) { evW.items[i] = e; } else { atomicAdd(&evW.dropped, 1u); }
   }

@@ -63,8 +63,8 @@ const TRAIL_EV_CAP: u32 = ${c.eventCapacity}u;
 const STRIP_HEAD_ALIVE: u32 = ${STRIP_FLAG.headAlive}u;
 const STRIP_ALLOCATED: u32 = ${STRIP_FLAG.allocated}u;
 const STRIP_JUST_DIED: u32 = ${STRIP_FLAG.justDied}u;
-// ${EVENT_BYTES} bytes. meta: x = strip id, y = parent slot, z = sequence, w = payload.
-struct Ev { position: vec4f, color: vec4f, meta: vec4u };
+// ${EVENT_BYTES} bytes. info: x = strip id, y = parent slot, z = sequence, w = payload.
+struct Ev { position: vec4f, color: vec4f, info: vec4u };
 struct EvBuf { count: atomic<u32>, dropped: atomic<u32>, p0: u32, p1: u32, items: array<Ev> };
 struct Strip { count: atomic<u32>, flags: atomic<u32>, last: atomic<u32>, p0: u32 };
 struct StripState {
@@ -148,9 +148,9 @@ ${extBindings}
   let i = gid.x;
   if (i >= min(atomicLoad(&evR.count), TRAIL_EV_CAP)) { return; }
   let e = evR.items[i];
-  let s = e.meta.x;
+  let s = e.info.x;
   if (s >= TRAIL_STRIPS) { return; }
-  let seq = e.meta.z;
+  let seq = e.info.z;
   stripPoints[s * TRAIL_POINTS + seq % TRAIL_POINTS] = e;
   atomicMax(&stripState.strips[s].count, seq + 1u);
   atomicMax(&stripState.strips[s].last, bitcast<u32>(max(e.position.w, 0.0)));
@@ -190,7 +190,7 @@ ${cameraWgsl}
 const TRAIL_STRIPS: u32 = ${c.stripCount}u;
 const TRAIL_POINTS: u32 = ${c.points}u;
 const STRIP_ALLOCATED: u32 = ${STRIP_FLAG.allocated}u;
-struct Ev { position: vec4f, color: vec4f, meta: vec4u };
+struct Ev { position: vec4f, color: vec4f, info: vec4u };
 struct StripR { count: u32, flags: u32, last: u32, p0: u32 };
 struct StripStateR {
   free: u32, p0: u32, p1: u32, p2: u32,
@@ -219,7 +219,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
   let seqA = seqB - 1u;
   let pa = stripPoints[s * TRAIL_POINTS + seqA % TRAIL_POINTS];
   let pb = stripPoints[s * TRAIL_POINTS + seqB % TRAIL_POINTS];
-  if (pa.meta.z != seqA || pb.meta.z != seqB) { return o; }
+  if (pa.info.z != seqA || pb.info.z != seqB) { return o; }
   let life = ${pLife};
   let ta = (lane.time - pa.position.w) / life;
   let tb = (lane.time - pb.position.w) / life;
@@ -229,7 +229,8 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
   let atB = corner == 1u || corner == 2u || corner == 4u;
   let side = select(-1.0, 1.0, corner == 2u || corner == 4u || corner == 5u);
   let t = clamp(select(ta, tb, atB), 0.0, 1.0);
-  let p = select(pa, pb, atB);
+  var p = pa;
+  if (atB) { p = pb; }
   let width = mix(${P('widthStart')}, ${P('widthEnd')}, pow(t, ${P('widthCurve')}));
   let va = (cam.view * vec4f(pa.position.xyz, 1.0)).xyz;
   let vb = (cam.view * vec4f(pb.position.xyz, 1.0)).xyz;
