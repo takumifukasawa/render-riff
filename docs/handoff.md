@@ -12,14 +12,17 @@
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
-| 段階1 | 検証済み（未 push） | `bash .harness/bin/harness check --full`（e2e・packaged smoke 含む）、[plans/completed/stage1-glsl-livecoding.md](plans/completed/stage1-glsl-livecoding.md) |
+| 段階1 | 検証済み（main、push 済み） | `bash .harness/bin/harness check --full`（e2e・packaged smoke 含む）、[plans/completed/stage1-glsl-livecoding.md](plans/completed/stage1-glsl-livecoding.md) |
 | 適用レイテンシ | 記録済み | [references/apply-latency.md](references/apply-latency.md) |
-| 段階2 | 検証済み（実機確認込み、未 push） | [plans/completed/stage2-iphone-capture.md](plans/completed/stage2-iphone-capture.md)、docs/references/live-capture-s08.md、docs/references/device-check-stage2.md |
-| 段階3 | 進行中 | [plans/active/stage3-rcam-look.md](plans/active/stage3-rcam-look.md)、decisions/0008・0009 |
+| 段階2 | 検証済み（実機確認込み、main、push 済み） | [plans/completed/stage2-iphone-capture.md](plans/completed/stage2-iphone-capture.md)、docs/references/live-capture-s08.md、docs/references/device-check-stage2.md |
+| 段階3 | 実装とレビュー修正がほぼ完了（F301 の統合待ち、T310 実機録画待ち）、`stage3` 未 push | [plans/active/stage3-rcam-look.md](plans/active/stage3-rcam-look.md)、decisions/0008・0009・0010、[references/stage3-budget.md](references/stage3-budget.md) |
 
 ## NEXT（依存順）
 
-1. 段階3 の計画を T301〜T303 から並行で進める。T310（デモ録画）は iPhone が使えるときに。
+1. F301（GPU の堅牢化）を `stage3` に統合し、E2E を単独で確認する。
+2. iPhone が使えるとき T310（デモ録画 2〜3 本）→ `RENDER_RIFF_DEMO_CLIP=<録画>` で e2e、`npm run measure:budget -- --clip <録画>` で予算を取り直す。
+3. `harness check --full` → push の関門 → `stage3` を main へ。
+4. その後: 段階4（自前パイプライン、レイマーチ込み）の設計を grilling から。PaleGL の移植資料は scratchpad にあり、置き場は未決。
 2. 未確認: Siri 等の中断からの復帰、実 Wi-Fi LAN（S12 以降）。Wi-Fi を本番で使うなら decisions/0006 を先に。
 
 ## 未確定事項（人間の判断待ち）
@@ -29,7 +32,8 @@
 
 ## 運用メモ
 
-- Electron は Claude Code から起動すると自動で裏で起動する（`CLAUDECODE`）。前面に出すなら `RENDER_RIFF_BACKGROUND=0`。
+- Electron は Claude Code から起動すると、LSUIElement の複製（`scripts/electron-bg.mjs`）で裏で起動する。前面に出すなら `RENDER_RIFF_BACKGROUND=0`。
+- worktree の中で `git stash` を使わない（stash の一覧は共有。learnings 参照）。
 - clone 直後の手順はリポジトリ直下の README.md。
 - 並行作業の worktree は Orca CLI で作成・削除する（`orca worktree create/rm`）。
 - 本体の作業ツリーで、ユーザーが Codex で作業していることがある。見覚えのない変更は退避する前に確認する。

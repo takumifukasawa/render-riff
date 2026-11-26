@@ -47,9 +47,26 @@ Entries below use one heading per item (date + title).
 ## 2026-11-26 Sender in-flight limit counts socket handoff, not TCP drain
 - StreamServer's in-flight limit (2) releases when the frame is handed to NWConnection, not when it drains, so on a slow link frames pile up in the kernel/NW buffers (the Wi-Fi latency growth). Fix with send-completion-based credits / latest-wins (0006 step 5).
 
-## 2026-11-26 RGB arrives in camera-native landscape
-- The Mac debug view shows the camera-native landscape image (a standing person appears rotated 90 degrees). Stage 3 must apply the orientation (ARKit displayTransform / interface orientation in metadata) when projecting.
-
 ## 2026-11-26 Compact dense cells for the field boxes debug view
 - The `boxes` debug view of the 3D grid field (T308) draws an instance per cell of the visible window and costs about 2 ms in a wide view. Accepted as default-off (T308 review).
 - Fix: compact the dense cells first (stream-compact the cells above the threshold into an indirect instance list, one pass over the density) so the box draw is proportional to occupied cells, not the window.
+
+## 2026-11-26 Metal timestamp queries are coarse (~0.065 ms)
+- Per-lane GPU ms (VFX HUD, docs/references/stage3-budget.md) are often 0 or one timer step; draw passes are not timed per lane. Judge budgets by the lane sum and the submit-to-done wall time.
+- Fix: time a group of lanes per query, or accumulate over N frames before reading back.
+
+## 2026-11-26 Free particles anchor needs a phone pose
+- `vfx.free-particles` places the cloud relative to the first phone pose; before any pose (no capture, pose-less source) it sits at world offset 0, i.e. the origin.
+- Fix: a fallback anchor in front of the free camera, or an explicit "anchor now" action.
+
+## 2026-11-26 e2e creates per-lane sketch files in the repo
+- e2e writes `sketches/vfx-<lane>/update.glsl` for lanes that have no tracked file; they are gitignored (`/sketches/vfx-*/`) but the run still mutates the repo tree. Same root cause as "UX e2e writes the repo's dev sketch file".
+- Fix: point the sketch root at a temp dir in e2e.
+
+## 2026-11-26 HUD lane controls are not clickable in the overlay layout
+- In the overlay layout the editor covers the stage-3 view, so the VFX HUD sliders/toggles can be used only in the split layout (F303). MIDI works in both.
+- Fix: decide with the iPhone-side control surface (spec 操作); or lift the HUD above the editor.
+
+## 2026-11-26 PaleGL port material lives outside the repo
+- The stage-4 porting inventory and Naga spike (PaleGL is a private repo) are in the session scratchpad, not in a durable place. Its license table (CC BY-NC-SA / All Rights Reserved items to rewrite) matters for stage 4.
+- Fix: move it to a private, durable location before stage 4 design; record only provenance/license conclusions in public docs.

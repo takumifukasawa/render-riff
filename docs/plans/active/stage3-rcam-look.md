@@ -11,17 +11,22 @@ M1 point cloud as particles spawned from depth; M2 first-person AR composite whe
 
 | # | Task | Status | Model | Device |
 |---|---|---|---|---|
-| T301 | Orientation in frame metadata + Mac correction | todo | sonnet | check |
-| T302 | Camera system (1st / 3rd person, 16:9 crop, switch animation) | todo | opus | no |
-| T303 | MIDI input + mapping config | todo | sonnet | no |
-| T304 | Particle framework core + PointCloud (M1) | todo | opus | no |
-| T305 | Background pass + occlusion cube (M2) | todo | opus | no |
-| T306 | Trails (GPU events + strips) | todo | sonnet | no |
-| T307 | Voxels (mesh output) | todo | sonnet | no |
-| T308 | 3D grid + shared-buffer contract | todo | opus | no |
-| T309 | Stage-1 particles as a lane; editor function switching | todo | sonnet | no |
+| T301 | Orientation in frame metadata + Mac correction | done | sonnet | check |
+| T302 | Camera system (1st / 3rd person, 16:9 crop, switch animation) | done | opus | no |
+| T303 | MIDI input + mapping config | done | sonnet | no |
+| T304 | Particle framework core + PointCloud (M1) | done | opus | no |
+| T305 | Background pass + occlusion cube (M2) | done | opus | no |
+| T306 | Trails (GPU events + strips) | done | sonnet | no |
+| T307 | Voxels (mesh output) | done | sonnet | no |
+| T308 | 3D grid + shared-buffer contract | done | opus | no |
+| T309 | Stage-1 particles as a lane; editor function switching | done | sonnet | no |
 | T310 | Demo recordings (2-3 clips) | todo | - | yes |
-| T311 | M1-M3 E2E on recordings + GPU budget | todo | sonnet | no |
+| T312 | Param declarations + package split (params, vfx, gpu-pass) | done | opus | no |
+| T313 | Electron never takes focus (LSUIElement copy) | done | sonnet | no |
+| F301 | Review fixes: GPU robustness | merging | sonnet | no |
+| F302 | Review fixes: field example, sketch watch caps, preset keys | done | sonnet | no |
+| F303 | Review fixes: HUD lane controls, Cmd+Shift+C, view transition, camera fit | done | sonnet | no |
+| T311 | M1-M3 E2E on recordings + GPU budget (synthetic clip; real clip after T310) | done | sonnet | no |
 
 Parallel batches: {T301, T302, T303} -> {T304, T305} -> {T306, T307, T308, T309} -> T311; T310 when the phone is available after T301. Worktrees via Orca CLI.
 
@@ -33,3 +38,9 @@ Parallel batches: {T301, T302, T303} -> {T304, T305} -> {T306, T307, T308, T309}
 
 ## Open questions
 - (none)
+- 2026-11-26: integration tasks T304i/T306i/T308i/T309i merged parallel VFX work (registry table).
+- 2026-11-26: T311 uses a synthetic, deterministic demo clip (generated on demand, ~24 MB, not committed) because the phone was unavailable; real clips (T310) swap in via RENDER_RIFF_DEMO_CLIP. Budget: 3 lanes 0.20 ms median GPU compute, frame p95 7.3 ms (docs/references/stage3-budget.md).
+- 2026-11-26: final review (4 perspectives, 0 high) -> F301-F303. User decisions: stage-3 toggle Cmd+Shift+C (L was taken by the layout toggle), lane controls in the HUD now and on the iPhone later, PointCloud throttle follows the view transition (manual wins), MIT license + THIRD_PARTY_NOTICES.md.
+
+## Progress
+- Remaining: F301 merge, T310 (device), T311 rerun on the real clip, docs refresh, push gate.

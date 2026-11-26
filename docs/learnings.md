@@ -92,3 +92,7 @@
 - Symptom: in a parallel worktree, `cargo test` failed with an unresolved import of a module that existed in that branch, and the WASM `dist/` lacked new exports (stale artifact) — harness checks failed for non-code reasons (T304).
 - Cause: worktrees symlinked `target` to the main repo's; Cargo gives path packages the same hash in every worktree, so builds from different branches overwrite each other.
 - Fix / if it recurs: give each worktree its own `target` (no symlink; first build is slower). If a shared target was used, `touch crates/shader-compiler*/src/lib.rs && bash scripts/build-wasm.sh` before running checks.
+
+## 2026-11-26 `git stash` inside a worktree touches the main tree's stash list
+
+The stash list is shared by every worktree of the repo. An implementer ran `git stash` / `git stash pop` in its worktree to set its own change aside; the pop applied an old, unrelated stash from the main tree and left conflicts, and cleaning up needed commands the permission classifier refuses. If it happens again, first check `git stash list` (the old entry is normally still there, nothing lost), then recreate the worktree with `orca worktree create` and remove the polluted one with `orca worktree rm --force --delete-branch`. In worktrees, set work aside with a WIP commit or a copy, never `git stash`.
