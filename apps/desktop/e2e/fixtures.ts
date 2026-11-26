@@ -1,9 +1,12 @@
 // Launches the built app in BACKGROUND mode (RENDER_RIFF_BACKGROUND=1: no activation, no
 // Dock icon, no focus steal) once per worker and exposes window.__renderRiffTest helpers.
+// On macOS the binary is the LSUIElement copy of Electron (scripts/electron-bg.mjs), so not even
+// the launch itself can bring the app to the front.
 import { _electron as electron, test as base, expect, type Page } from '@playwright/test';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {} from '../src/renderer/src/live/test-hooks'; // Window.__renderRiffTest typing
+import { electronBgExecutable } from '../../../scripts/electron-bg.mjs';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -71,6 +74,7 @@ export const test = base.extend<object, { hook: Hook }>({
       const app = await electron.launch({
         args: ['.'],
         cwd: appDir,
+        executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
         env: { ...process.env, RENDER_RIFF_BACKGROUND: '1' } as Record<string, string>,
       });
       try {

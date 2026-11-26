@@ -14,6 +14,7 @@
     "packages/vfx"
   ],
   "scripts": {
+    "postinstall": "node scripts/electron-bg.mjs",
     "dev": "npm run dev -w @render-riff/desktop",
     "dev:bg": "npm run dev:bg -w @render-riff/desktop",
     "lint": "eslint .",

@@ -46,7 +46,7 @@ Packages (T312, spec "パッケージ構成の方針"): `packages/params` (no de
 | Patched WGSL writer output == stock naga output | `crates/shader-compiler` cargo test | enforced |
 | No `backdrop-filter` in renderer styles | `styles/no-backdrop-filter.test.ts` | enforced |
 | Only the latest revision's result/diagnostics surface | RevisionGate + apply-controller tests, e2e item 5 | enforced |
-| Agents/tests never bring Electron to the front | `window-options.test.ts` (CLAUDECODE / RENDER_RIFF_BACKGROUND) | enforced |
+| Agents/tests never bring Electron to the front | `window-options.test.ts` (CLAUDECODE / RENDER_RIFF_BACKGROUND), `electron-bg.test.ts` (LSUIElement copy, launcher rule parity); measured with `scripts/frontmost-watch.sh` (manual) | enforced |
 | Packages never import `apps/*` (no relative path out of the package, no `@render-riff/desktop|ios`); a package imports only its declared `dependencies` / `peerDependencies` (devDependencies from tests / examples / tools only); `"renderRiff": {"env": "browser"}` packages use no `node:` builtins outside tests / examples | `scripts/check-package-deps.mjs` (harness check `package dependency direction`, fast) | enforced |
 | WASM lives outside app.asar in the package | `scripts/smoke-packaged.sh` | enforced |
 | Capture: no duplicate frame ids across reconnect / link switch; bounded inbound queue (oldest frames dropped, control never); discovery not started at launch | `utility/capture/{session,forwarder,queue,service,e2e}.test.ts` | enforced |
@@ -64,7 +64,7 @@ Implementation inside each module is free as long as the invariants hold.
 | `VITE_COMPILER_SMOKE=1` | Runs 5 compiles through the utilityProcess at startup and logs timings | manual check (T04) |
 | `VITE_RENDER_RIFF_TEST_HOOKS=1` | Exposes `window.__renderRiffTest` (apply / diagnostics / underlines / readParticles) | E2E (T10) |
 | `VITE_RENDER_RIFF_SELFTEST=1` | Implies test hooks and runs the scripted scenario in `live/dev-selftest.ts` (edit, Naga error, substitution tests, natural WebGPU errors, stale overlap, metrics) | manual end-to-end check |
-| `RENDER_RIFF_BACKGROUND=1` (main-process env, not Vite); also implied when `CLAUDECODE` is set (Claude Code agent shells), unless `RENDER_RIFF_BACKGROUND=0` | Background launch: macOS accessory activation policy (no activation, no Dock icon), window created hidden then `showInactive()`, `backgroundThrottling: false`. Use `npm run dev:bg` | agents, self-test, E2E |
+| `RENDER_RIFF_BACKGROUND=1` (main-process env, not Vite); also implied when `CLAUDECODE` is set (Claude Code agent shells), unless `RENDER_RIFF_BACKGROUND=0` | Background launch: macOS accessory activation policy (no activation, no Dock icon), window created hidden then `showInactive()`, `backgroundThrottling: false`. Use `npm run dev:bg`. The launchers additionally run an LSUIElement copy of Electron so not even the launch activates the app (see below) | agents, self-test, E2E |
 | `VITE_APPLY_METRICS=1` | Logs apply timing samples (`live/apply-metrics.ts`) | T09 |
 | `VITE_CAPTURE_LOG=1` (+ `VITE_CAPTURE_TARGET=auto\|host[:port]\|usb:<id>[:port]`, default auto) | Injects `capture/dev-log.ts` into index.html (plugin in `electron.vite.config.ts`): connects and logs `[capture] frames= fps= lastId= ...` once a second from the frame MessagePort | manual capture check (S04) |
 | `VITE_CAPTURE_DEBUG_AUTOSHOW=1` (+ `VITE_CAPTURE_TARGET`), `VITE_CAPTURE_DECODER=bitmap`, `VITE_CAPTURE_DECODER_BENCH=1`; main: `RENDER_RIFF_SHOT_PATH=<png>` `RENDER_RIFF_SHOT_DELAY_MS` | Opens the capture debug view at startup and connects; forces the createImageBitmap decoder; logs both JPEG decoders' ms once; saves `webContents.capturePage()` to the path then quits (`main/dev-screenshot.ts`, ignored when packaged) | manual capture-view check (S07) |
@@ -72,6 +72,17 @@ Implementation inside each module is free as long as the invariants hold.
 | `VITE_CAMERA_VIEW_CUBE=<distance>[,<size>]`, `VITE_CAMERA_VIEW_DEBUG=depth\|occlusion\|points` | Auto-places the M2 cube on the first capture frame / starts the stage-3 view in a background debug view | stage-3 occlusion check (T305) |
 | `VITE_VFX_FREE_ON=1` | The free-particles lane is drawn in the stage-3 view at Throttle 1 instead of 0; installs `window.__renderRiffVfx` like the flags below | manual check (T309) |
 | `VITE_VFX_POINTCLOUD_ON=1`, `VITE_VFX_VOXELS_ON=1`, `VITE_VFX_TRAILS_ON=1`, `VITE_VFX_DEV_EDIT_MS=N` | PointCloud / Voxels / Trails lane (lanes 0 / 1 / 2) starts at Throttle 1; N ms after the stage-3 view opened, apply a dev `update` edit and log mean velocity before / after; both install `window.__renderRiffVfx` (`stage3/vfx/dev.ts`) | manual VFX check (T304) |
+
+**Background Electron bundle (T313).** `setActivationPolicy('accessory')` / `showInactive` run inside the app, after macOS has already activated a regular `.app` at launch, so a background launch alone still flashed Electron to the front. `scripts/electron-bg.mjs` (root `postinstall`, also built lazily by the launchers) clones `node_modules/electron/dist/Electron.app` into `node_modules/.cache/render-riff/electron-bg/Electron.app` (APFS clone), sets `LSUIElement=true` in its Info.plist and re-signs it ad-hoc; `stamp.json` keys it on the Electron version and recipe. macOS starts an LSUIElement bundle as an agent app: no Dock icon, no menu bar, never activated at launch, windows and WebGPU work as before. Every non-interactive launcher uses it:
+
+| Launcher | How it picks the copy |
+|---|---|
+| `npm run dev` / `dev:bg` (`scripts/electron-dev.mjs` wraps `electron-vite dev`) | only in background mode (`dev:bg`, or `CLAUDECODE` set without `RENDER_RIFF_BACKGROUND=0`; rule `isBackgroundMode` in `electron-bg.mjs`, parity with `window-options.ts` tested in `main/electron-bg.test.ts`): sets `ELECTRON_EXEC_PATH` (electron-vite reads only this) and `ELECTRON_OVERRIDE_DIST_PATH` (the `electron` npm package). A human's plain `npm run dev` runs the stock bundle |
+| e2e (`e2e/fixtures.ts`, `e2e/run-check.sh`) | `_electron.launch({ executablePath })`; `run-check.sh` prebuilds the copy with `--strict` |
+| `scripts/measure.mjs` | `electronBgEnv()` merged into the `electron-vite dev` env |
+| `scripts/smoke-packaged.sh` | APFS-clones the built `RenderRiff.app` into a temp dir, sets `LSUIElement` there, re-signs ad-hoc and execs that binary (the built artifact stays untouched; `open -g -j --env` was not used: Launch Services detaches the process, so the smoke loses the stdout it greps and the PID it waits on, and the project rule is "never `open`") |
+
+Check for a focus steal: `bash scripts/frontmost-watch.sh -- <command>` samples the frontmost app every 50 ms (JXA, NSWorkspace) and exits 3 when it changed.
 
 Renderer console output appears in the terminal only with `ELECTRON_ENABLE_LOGGING=1 npm run dev`. Source of truth for the hooks: `apps/desktop/src/renderer/src/live/test-hooks.ts`.
 
