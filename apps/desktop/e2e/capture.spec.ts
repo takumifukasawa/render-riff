@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import type {} from '../src/renderer/src/preload-check'; // Window.api typing
 import type { CaptureStatus } from '../src/shared/capture';
 import type { CaptureLogEntry } from '../src/renderer/src/live/test-hooks';
+import { seedSketchRoot } from './sketch-root';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = resolve(appDir, '../..');
@@ -94,7 +95,11 @@ test.beforeAll(async () => {
     args: ['.', `--user-data-dir=${userData}`],
     cwd: appDir,
     executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
-    env: { ...process.env, RENDER_RIFF_BACKGROUND: '1' } as Record<string, string>,
+    env: {
+      ...process.env,
+      RENDER_RIFF_BACKGROUND: '1',
+      RENDER_RIFF_SKETCH_ROOT: seedSketchRoot(join(userData, 'e2e-sketches')),
+    } as Record<string, string>,
   });
   page = await app.firstWindow();
   await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
@@ -291,6 +296,55 @@ test('T317: capture controls keep their layout when playback starts', async () =
     // The bar never overflows its box (nothing wraps to a second row).
     const bb = idle.bar!;
     expect(bb.height).toBeLessThan(48);
+  } finally {
+    stopSender(sender);
+  }
+});
+
+test('T319: the connection chip has a fixed-width slot: controls never shift on connect/disconnect', async () => {
+  const sender = await startSender([]);
+  try {
+    const bar = page.locator('[data-slot="capture-controls"]');
+    const targets = {
+      chip: bar.locator('[data-slot="capture-conn"]'),
+      detail: bar.locator('[data-slot="capture-conn-detail"]'),
+      record: bar.getByRole('button', { name: /^(Record|Stop rec)$/ }),
+      select: bar.getByLabel('Recorded clip'),
+      loop: bar.getByLabel('Loop'),
+      play: bar.getByRole('button', { name: 'Play', exact: true }),
+      stop: bar.getByRole('button', { name: 'Stop', exact: true }),
+      seek: bar.locator('[data-slot="play-seek"]'),
+    };
+    const measure = async () => {
+      const out: Record<string, { x: number; y: number; width: number; height: number }> = {};
+      for (const [k, loc] of Object.entries(targets)) {
+        const b = await loc.boundingBox();
+        expect(b, k).not.toBeNull();
+        out[k] = b!;
+      }
+      return out;
+    };
+    const expectSame = (
+      a: Awaited<ReturnType<typeof measure>>,
+      b: Awaited<ReturnType<typeof measure>>,
+      what: string,
+    ) => {
+      for (const k of Object.keys(a))
+        for (const d of ['x', 'y', 'width', 'height'] as const)
+          expect(Math.abs(b[k]![d] - a[k]![d]), `${what}: ${k}.${d}`).toBeLessThanOrEqual(1);
+    };
+
+    await page.evaluate(() => window.api!.capture.disconnect().catch(() => undefined));
+    await expect(targets.chip).toHaveText(/disconnected|not connected/, { timeout: 15_000 });
+    const before = await measure();
+
+    await connect(sender.port);
+    await expect(targets.chip).toHaveText(/connected · \d+ fps/, { timeout: 30_000 });
+    expectSame(before, await measure(), 'connected');
+
+    await page.evaluate(() => window.api!.capture.disconnect());
+    await expect(targets.chip).toHaveText(/disconnected|not connected/, { timeout: 15_000 });
+    expectSame(before, await measure(), 'disconnected again');
   } finally {
     stopSender(sender);
   }
