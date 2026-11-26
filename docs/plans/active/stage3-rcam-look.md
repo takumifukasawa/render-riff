@@ -28,6 +28,10 @@ M1 point cloud as particles spawned from depth; M2 first-person AR composite whe
 | T314 | Landscape-only phone app, orientation from the camera pose | done | opus | yes |
 | T315 | Orientation resets on a fresh stream; HUDs above the overlay editor | done | sonnet | yes |
 | T316 | Orientation modes (landscape-auto / lock / 4-way), bottom-left status panel | done | sonnet | yes |
+| T317 | Capture controls keep a fixed layout during playback | done | sonnet | no |
+| T318 | Background windows off-screen (never ordered above the user's windows) | done | opus | no |
+| T319 | Tech debt: e2e sketch root, compiler restart UI, CSP, connection chip, free-particles anchor | done | sonnet | no |
+| T320 | Tech debt: build-wasm target dir, renderer types, averaged GPU timers | done | sonnet | no |
 | F303 | Review fixes: HUD lane controls, Cmd+Shift+C, view transition, camera fit | done | sonnet | no |
 | T311 | M1-M3 E2E on recordings + GPU budget (synthetic clip; real clip after T310) | done | sonnet | no |
 
@@ -50,4 +54,5 @@ Parallel batches: {T301, T302, T303} -> {T304, T305} -> {T306, T307, T308, T309}
 - 2026-11-26: T310 on device: both clips (landscape, rotation lock ON) were tagged portrait (UI orientation) -> T314 (pose-derived orientation, landscape-only app). Device check: correct orientation after T314; Stop/Play flash fixed by T315 (user-confirmed). Real-clip budget recorded in docs/references/stage3-budget.md. The pan-only clip has no person, so human-only lanes (PointCloud, Trails) do not spawn there: real-clip e2e needs a clip with a person.
 
 ## Progress
-- Remaining: device check of T316 (portrait hold keeps landscape), full check, push gate, merge stage3 into main.
+- 2026-11-27: overnight: T317-T320 merged (controls layout, off-screen background windows, tech debt), full check 18/18, leak-audit clean. S401/S402 spikes and the stage-4 draft are stage-4 inputs.
+- Remaining: user OK to push, device check of T316 (portrait hold keeps landscape), then merge stage3 into main and move this plan to completed.
