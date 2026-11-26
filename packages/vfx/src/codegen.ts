@@ -14,6 +14,7 @@
 import { CAMERA_WGSL } from '@render-riff/gpu-pass';
 import { WGSL_TYPE, type BlockDef } from './blocks';
 import { LANE_FLAG } from './layout';
+import { meshRenderShader, meshVertexCount } from './mesh';
 import { VFX_PARAM_SLOTS, type ResolvedEffect, type ResolvedNode } from './schema';
 
 /** Bind group 0 binding numbers shared by every lane kernel (each kernel uses a subset). */
@@ -33,7 +34,7 @@ export const B = {
   sampler: 12,
 } as const;
 
-export type OutputKind = 'point' | 'quad';
+export type OutputKind = 'point' | 'quad' | 'mesh';
 export type BlendKind = 'alpha' | 'additive';
 
 export interface LaneShaders {
@@ -249,6 +250,18 @@ ${bindings([
   [B.aliveCur, 'var<storage, read> aliveList: array<u32>'],
 ])}
 fn P(k: u32) -> f32 { return lane.vp[k / 4u][k % 4u]; }
+`;
+  if (out.block.id === 'OutputMesh') {
+    return {
+      code: meshRenderShader(head, out),
+      output: {
+        kind: 'mesh',
+        blend: 'alpha',
+        vertsPerParticle: meshVertexCount(String(out.raw['mesh'])),
+      },
+    };
+  }
+  const head2 = `${head}
 struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
   return vec4f(i.color.rgb * i.color.a, i.color.a);
@@ -256,7 +269,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
 `;
   if (out.block.id === 'OutputPoint') {
     return {
-      code: `${head}
+      code: `${head2}
 @vertex fn vs(@builtin(instance_index) ii: u32) -> VOut {
   let pt = particles[aliveList[ii]];
   var o: VOut;
@@ -270,7 +283,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
   }
   const blend: BlendKind = out.raw['blend'] === 'additive' ? 'additive' : 'alpha';
   return {
-    code: `${head}
+    code: `${head2}
 @vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
   let pt = particles[aliveList[ii]];
   var corner = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0),
