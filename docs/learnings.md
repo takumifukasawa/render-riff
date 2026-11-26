@@ -76,3 +76,8 @@
 ## 2026-11-26 Bonjour browser can stay empty right after the phone app relaunches
 - Symptom: `{kind:'wifi'}` target says `no capture device found` for 30 s after relaunching the phone app, while a fresh process finds it at once.
 - Fix: while no device is found the service restarts the Bonjour browser (`refresh`, every 3 s). If it recurs on the device, check `dns-sd -B _renderriff._tcp` first to see whether the phone advertises at all.
+
+## 2026-11-26 A device identifier reached history through an implementer prompt
+- Symptom: an iPhone CoreDevice UUID appeared as a default in two helper scripts; found only in the stage-2 final review; the (public, not yet pushed) repo needed `git filter-repo` over all branches.
+- Cause: the orchestrator pasted the identifier into implementer prompts; the harness had no commit-time leak check (pre-commit = project checks only; push-gate mechanically blocks only claude.ai links). Reported upstream: agent-harness#1.
+- Fix / if it recurs: never put device UDIDs, signing team IDs, device names or local IPs in prompts (resolve at runtime: `scripts/resolve-device.mjs`, `RENDER_RIFF_DEVICE`). Leak hooks are installed: `leak-audit: staged` in `.harness/checks.sh`, `.githooks/commit-msg`, `.githooks/pre-push`; private terms live in gitignored `.public-check.local` — create it on every machine that commits.
