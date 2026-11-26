@@ -13,6 +13,7 @@
  *   phone app) the heuristic applies: an id more than `RESTART_GAP` below the last one means the
  *   phone app restarted its session: accepted.
  * - Clock: ping on connect and every `pingIntervalMs`; `estimateClockOffset` over the last pongs.
+ *   The estimate is reset whenever a link is adopted (reconnect, link switch, new target).
  */
 import {
   decodeMessage,
@@ -276,7 +277,11 @@ export class CaptureSession {
     this.everConnected = true;
     this.attempt = 0;
     this.lastError = null;
+    // A new connection is a new estimate: the previous one belongs to another link / phone session
+    // (S08: the first status after a reconnect carried the old clockOffsetMs). Latency reads as
+    // unknown until the first pong, which `adopt` requests right away.
     this.samples = [];
+    this.clock = null;
     this.lastRx = this.now();
     link.onMessage((m) => this.handle(link, m));
     link.onClose((err) => this.linkClosed(link, err));

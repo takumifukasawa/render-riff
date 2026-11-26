@@ -94,6 +94,34 @@ describe('CaptureSession', () => {
     expect(r.frames[0]!.clockOffsetMs).toBeCloseTo(st.stats.clockOffsetMs!, 6);
   });
 
+  it('drops the previous clock offset when a new link is adopted (stale offset, S08)', async () => {
+    const r = rig();
+    r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+    const ep = r.manual.get('h:1')!;
+    await until(() => r.session.status().state === 'connected');
+    const ping = ep.last.sent.find((m) => m.kind === 'ping');
+    if (ping?.kind !== 'ping') throw new Error('no ping');
+    ep.last.deliverControl({ kind: 'pong', t0: ping.t0, t1: ping.t0 + 5_000, t2: ping.t0 + 5_000 });
+    expect(r.session.status().stats.clockOffsetMs).not.toBeNull();
+    ep.last.remoteClose(new Error('reset'));
+    await until(() => ep.links.length === 2 && r.session.status().state === 'connected');
+    // New connection, no pong yet: no offset (and so no latency) rather than the old one.
+    expect(r.session.status().stats.clockOffsetMs).toBeNull();
+    expect(r.session.status().stats.rttMs).toBeNull();
+    ep.last.deliverFrame(100);
+    expect(r.frames.at(-1)!.clockOffsetMs).toBeNull();
+    // The new pong re-establishes it from the new link only.
+    const ping2 = ep.last.sent.find((m) => m.kind === 'ping');
+    if (ping2?.kind !== 'ping') throw new Error('no ping');
+    ep.last.deliverControl({
+      kind: 'pong',
+      t0: ping2.t0,
+      t1: ping2.t0 - 7_000,
+      t2: ping2.t0 - 7_000,
+    });
+    expect(Math.abs(r.session.status().stats.clockOffsetMs! + 7_000)).toBeLessThan(50);
+  });
+
   it('keeps sending pings periodically', async () => {
     const r = rig();
     r.session.connect({ kind: 'tcp', host: 'h', port: 1 });

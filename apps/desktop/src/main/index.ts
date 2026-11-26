@@ -2,7 +2,12 @@ import { app, BrowserWindow } from 'electron';
 import { join } from 'node:path';
 import { setupCapture } from './capture-ipc';
 import { setupCompiler } from './compiler-ipc';
-import { installDevScreenshot, shotOptionsFrom } from './dev-screenshot';
+import {
+  installDevScreenshot,
+  installTimedShots,
+  shotOptionsFrom,
+  timedShotsFrom,
+} from './dev-screenshot';
 import { createMeasureWriter } from './measure-writer';
 import { isSmokeMode, runSmoke } from './smoke';
 import { registerSketchIpc } from './sketch-files-ipc';
@@ -42,6 +47,8 @@ function createWindow(): void {
   capture?.attachWindow(win);
   const shot = shotOptionsFrom(process.env, app.isPackaged);
   if (shot) installDevScreenshot(win, shot, () => app.quit());
+  const timed = timedShotsFrom(process.env, app.isPackaged);
+  if (timed) installTimedShots(win, timed, () => app.quit());
   // `npm run measure`: persist the renderer's result line and quit (inert unless the env is set).
   // Ignored in packaged builds (the environment must not be able to make the app write files).
   const measureOut = app.isPackaged ? undefined : process.env['RENDER_RIFF_MEASURE_OUT'];

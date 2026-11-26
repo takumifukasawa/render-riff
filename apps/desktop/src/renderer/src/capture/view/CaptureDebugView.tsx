@@ -169,7 +169,7 @@ function PanelBody() {
   useEffect(() => window.api?.capture.onStatus(setStatus), []);
   // Dev: auto-connect to VITE_CAPTURE_TARGET when the view was auto-opened.
   useEffect(() => {
-    if (!AUTOSHOW) return;
+    if (!AUTOSHOW || import.meta.env['VITE_CAPTURE_SCRIPT']) return; // the dev log script connects
     void window.api?.capture
       .connect(parseCaptureTarget(import.meta.env['VITE_CAPTURE_TARGET'] as string | undefined))
       .catch((e: unknown) => console.warn('[capture-view] autoconnect failed', e));
