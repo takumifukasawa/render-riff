@@ -7,6 +7,7 @@
 // (requestAnimationFrame) and the submit -> GPU-done wall time per frame, then writes
 // docs/references/stage3-budget.md and out/measure/stage3-budget-<stamp>.json.
 // The clip is the synthetic demo clip unless --clip (a real recording) is given.
+/* global window, performance, requestAnimationFrame, setTimeout -- used inside page.evaluate (browser context) */
 import console from 'node:console';
 import process from 'node:process';
 import { execFileSync } from 'node:child_process';
@@ -107,7 +108,7 @@ async function samplePhase(page, ms) {
 }
 
 const results = {};
-let electronVersion = null;
+let electronVersion;
 const app = await electron.launch({
   args: ['.', `--user-data-dir=${userData}`],
   cwd: appDir,
