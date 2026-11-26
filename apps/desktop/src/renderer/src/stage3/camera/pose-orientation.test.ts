@@ -205,3 +205,53 @@ describe('OrientationResolver (pose wins, metadata is the fallback)', () => {
     }
   });
 });
+
+describe('OrientationResolver: a fresh stream decides at once (T315)', () => {
+  const mk = () => new OrientationResolver({ log: () => {} });
+  const m = (roll: number, extra: object = {}) => ({
+    cameraToWorld: pose(roll),
+    orientation: 'portrait' as InterfaceOrientation,
+    ...extra,
+  });
+
+  it('first frame: landscape pose with portrait metadata -> landscape pose, source pose', () => {
+    const r = mk().resolve(m(180, { frameId: 0 }), { source: 'recorded', receivedAt: 0 });
+    expect(r).toEqual({ orientation: 'landscapeLeft', source: 'pose' });
+  });
+
+  it('a settled value still needs hysteresis to flip within one stream', () => {
+    const r = mk();
+    r.resolve(m(0, { frameId: 0 }), { source: 'recorded', receivedAt: 0 });
+    const o = r.resolve(m(180, { frameId: 1 }), { source: 'recorded', receivedAt: 33 });
+    expect(o.orientation).toBe('landscapeRight');
+  });
+
+  it.each([
+    ['source change (live -> recorded)', { frameId: 5 }, { source: 'recorded', receivedAt: 33 }],
+    ['new sessionId', { frameId: 5, sessionId: 'b' }, { source: 'live', receivedAt: 33 }],
+    [
+      'frameId goes backwards (restart / seek / loop wrap)',
+      { frameId: 0 },
+      { source: 'live', receivedAt: 33 },
+    ],
+    [
+      'silence longer than the gap (stop -> play)',
+      { frameId: 5 },
+      { source: 'live', receivedAt: 5000 },
+    ],
+  ])('%s resets: the next stream first pose wins immediately', (_n, extra, ctx) => {
+    const r = mk();
+    r.resolve(m(0, { frameId: 4, sessionId: 'a' }), { source: 'live', receivedAt: 0 });
+    const o = r.resolve(m(180, extra), ctx);
+    expect(o.orientation).toBe('landscapeLeft');
+  });
+
+  it('explicit reset clears the settled value', () => {
+    const r = mk();
+    r.resolve(m(0, { frameId: 4 }), { source: 'live', receivedAt: 0 });
+    r.reset();
+    expect(r.resolve(m(180, { frameId: 5 }), { source: 'live', receivedAt: 33 }).orientation).toBe(
+      'landscapeLeft',
+    );
+  });
+});

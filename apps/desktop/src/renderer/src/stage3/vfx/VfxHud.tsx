@@ -84,7 +84,7 @@ export function VfxHud({ src }: { src: VfxHudSources }) {
     <div
       data-layer="operator"
       data-testid="vfx-hud"
-      className="absolute right-2 bottom-2 max-w-[30rem] rounded bg-black/60 px-2 py-1 font-mono text-[11px] text-neutral-200"
+      className="absolute right-2 bottom-2 z-20 max-w-[30rem] rounded bg-black/75 px-2 py-1 font-mono text-[11px] text-neutral-200"
     >
       {rows.map((r) => (
         <div key={r.spec.id} data-testid={`vfx-row-${r.spec.id}`} className="mb-0.5">

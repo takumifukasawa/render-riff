@@ -84,6 +84,8 @@ function Stage3Canvas() {
   const [state, setState] = useState<Stage3ViewState | null>(null);
   const [hud, setHud] = useState<VfxHudSources | null>(null);
   const [field, setField] = useState<AppField | null>(null);
+  // The shortcut hint is long; collapsed by default so it hides little code in the overlay layout.
+  const [hintOpen, setHintOpen] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -235,14 +237,33 @@ function Stage3Canvas() {
       <canvas ref={canvasRef} className="block" />
       {hud ? <VfxHud src={hud} /> : null}
       {field ? <FieldHud field={field} /> : null}
-      <div className="pointer-events-none absolute top-2 left-2 font-mono text-xs text-neutral-300">
+      {/* z-20: above the editor slot (z-10) in the overlay layout; a dark panel keeps it readable
+          over code. Only the panel catches the pointer (the toggle); the editor stays usable. */}
+      <div
+        data-testid="stage3-status"
+        className="absolute top-2 left-2 z-20 max-w-[60%] rounded bg-black/70 px-2 py-1 font-mono text-xs text-neutral-200"
+      >
+        <button
+          type="button"
+          data-testid="stage3-hint-toggle"
+          aria-expanded={hintOpen}
+          title="Show / hide the shortcut hint"
+          onClick={() => setHintOpen((v) => !v)}
+          className="mr-1 rounded bg-neutral-700 px-1 text-neutral-300"
+        >
+          {hintOpen ? '- keys' : '+ keys'}
+        </button>
         stage 3 · {state?.mode ?? '-'} view · 1st-person{' '}
         {(state?.firstPersonWeight ?? 0).toFixed(2)} · frame {state?.lastFrameId ?? '-'}
         {state?.orientation ? ` · ${state.orientation} (${state.orientationSource ?? '-'})` : ''}
         {state?.cubePlaced ? ' · cube' : ''}
         {state && state.debug !== 'off' ? ` · debug ${state.debug}` : ''}
         {state?.error ? ` · ${state.error}` : ''}
-        <div className="opacity-60">{shortcutHint()}</div>
+        {hintOpen ? (
+          <div data-testid="stage3-hint" className="opacity-70">
+            {shortcutHint()}
+          </div>
+        ) : null}
       </div>
     </div>
   );
