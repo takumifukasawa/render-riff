@@ -146,8 +146,8 @@ describe('PoseOrientationTracker hysteresis', () => {
 describe('OrientationResolver (pose wins, metadata is the fallback)', () => {
   const ID = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
-  it('metadata is used while there is no usable pose; null when neither', () => {
-    const r = new OrientationResolver({ log: () => {} });
+  it('metadata is used while there is no usable pose; null when neither (4-way)', () => {
+    const r = new OrientationResolver({ log: () => {}, mode: 'auto4' });
     expect(r.resolve({ cameraToWorld: ID, orientation: 'landscapeLeft' })).toEqual({
       orientation: 'landscapeLeft',
       source: 'metadata',
@@ -253,5 +253,110 @@ describe('OrientationResolver: a fresh stream decides at once (T315)', () => {
     expect(r.resolve(m(180, { frameId: 5 }), { source: 'live', receivedAt: 33 }).orientation).toBe(
       'landscapeLeft',
     );
+  });
+});
+
+describe('orientation modes (T316)', () => {
+  const ID = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const mk = (mode?: 'landscape' | 'lock' | 'auto4') =>
+    new OrientationResolver({ log: () => {}, stableFrames: 3, mode });
+  const ctx = (n: number) => ({ source: 'live', receivedAt: n * 33 });
+  const res = (r: OrientationResolver, roll: number, n: number, extra = {}) =>
+    r.resolve({ cameraToWorld: pose(roll), frameId: n, ...extra }, ctx(n));
+
+  it('landscape is the default mode', () => {
+    expect(new OrientationResolver().mode).toBe('landscape');
+  });
+
+  it('landscape: portrait / upside-down poses never show; the current landscape side is kept', () => {
+    const r = mk();
+    expect(res(r, 0, 0).orientation).toBe('landscapeRight');
+    for (let i = 1; i < 20; i++) expect(res(r, -90, i).orientation).toBe('landscapeRight');
+    for (let i = 20; i < 40; i++) expect(res(r, 90, i).orientation).toBe('landscapeRight');
+    const s = mk();
+    expect(res(s, 180, 0).orientation).toBe('landscapeLeft');
+    for (let i = 1; i < 20; i++) expect(res(s, -90, i).orientation).toBe('landscapeLeft');
+  });
+
+  it('landscape: the first value on a portrait pose is the nearer landscape side', () => {
+    // roll -80: gravity tilts a little toward landscapeRight's side (gy < 0); roll -100: toward left.
+    expect(res(mk(), -80, 0).orientation).toBe('landscapeRight');
+    expect(res(mk(), -100, 0).orientation).toBe('landscapeLeft');
+    expect(res(mk(), 80, 0).orientation).toBe('landscapeRight');
+    expect(res(mk(), 100, 0).orientation).toBe('landscapeLeft');
+  });
+
+  it('landscape: left <-> right still flips, with hysteresis', () => {
+    const r = mk();
+    expect(res(r, 0, 0).orientation).toBe('landscapeRight');
+    expect(res(r, 180, 1).orientation).toBe('landscapeRight');
+    expect(res(r, 180, 2).orientation).toBe('landscapeRight');
+    expect(res(r, 180, 3).orientation).toBe('landscapeLeft');
+  });
+
+  it('landscape: no pose falls back to landscape metadata, then landscapeLeft; portrait metadata is ignored', () => {
+    const r = mk();
+    expect(r.resolve({ cameraToWorld: ID, orientation: 'landscapeRight' })).toEqual({
+      orientation: 'landscapeRight',
+      source: 'metadata',
+    });
+    expect(r.resolve({ cameraToWorld: ID, orientation: 'portrait' })).toEqual({
+      orientation: 'landscapeLeft',
+      source: 'default',
+    });
+    expect(mk().resolve({ cameraToWorld: ID }).orientation).toBe('landscapeLeft');
+  });
+
+  it('landscape: a fresh stream decides at once (nearer landscape side)', () => {
+    const r = mk();
+    expect(res(r, 0, 10).orientation).toBe('landscapeRight');
+    expect(res(r, 180, 0).orientation).toBe('landscapeLeft'); // frameId went backwards
+  });
+
+  it('auto4: all four orientations', () => {
+    const r = mk('auto4');
+    expect(res(r, -90, 0).orientation).toBe('portrait');
+    const s = mk('auto4');
+    expect(res(s, 90, 0).orientation).toBe('portraitUpsideDown');
+  });
+
+  it('lock: freezes the value current at the moment of locking, across poses and a fresh stream', () => {
+    const r = mk();
+    expect(res(r, 0, 0).orientation).toBe('landscapeRight');
+    r.mode = 'lock';
+    for (let i = 1; i < 10; i++) {
+      expect(res(r, 180, i)).toEqual({ orientation: 'landscapeRight', source: 'locked' });
+    }
+    // fresh stream (frameId backwards, another source, a long silence) and an explicit reset
+    expect(
+      r.resolve({ cameraToWorld: pose(180), frameId: 0 }, { source: 'recorded', receivedAt: 1e6 })
+        .orientation,
+    ).toBe('landscapeRight');
+    r.reset();
+    expect(res(r, 180, 0).orientation).toBe('landscapeRight');
+    // unlocking decides afresh from the pose
+    r.mode = 'landscape';
+    expect(res(r, 180, 1).orientation).toBe('landscapeLeft');
+  });
+
+  it('lock before any frame: landscapeLeft, whatever the pose says', () => {
+    const r = mk();
+    r.mode = 'lock';
+    expect(res(r, 0, 0)).toEqual({ orientation: 'landscapeLeft', source: 'locked' });
+    expect(mk('lock').resolve({ cameraToWorld: pose(0) }).orientation).toBe('landscapeLeft');
+  });
+
+  it('lock keeps a 4-way value that was showing (portrait locked stays portrait)', () => {
+    const r = mk('auto4');
+    expect(res(r, -90, 0).orientation).toBe('portrait');
+    r.mode = 'lock';
+    expect(res(r, 0, 1).orientation).toBe('portrait');
+  });
+
+  it('switching 4-way -> landscape drops a portrait value at once', () => {
+    const r = mk('auto4');
+    expect(res(r, -80, 0).orientation).toBe('portrait');
+    r.mode = 'landscape';
+    expect(res(r, -80, 1).orientation).toBe('landscapeRight');
   });
 });
