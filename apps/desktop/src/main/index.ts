@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, session } from 'electron';
+import { app, BrowserWindow, Menu, screen, session } from 'electron';
 import { join } from 'node:path';
 import { setupCapture } from './capture-ipc';
 import { setupCompiler } from './compiler-ipc';
@@ -14,7 +14,12 @@ import { CHANNELS } from '../shared/channels';
 import { createMeasureWriter } from './measure-writer';
 import { isSmokeMode, runSmoke } from './smoke';
 import { registerSketchIpc } from './sketch-files-ipc';
-import { isBackgroundMode, windowOptionsFor } from './window-options';
+import {
+  backgroundSwitches,
+  isBackgroundMode,
+  isOffscreen,
+  windowOptionsFor,
+} from './window-options';
 
 const sketchIpc = registerSketchIpc();
 
@@ -23,14 +28,20 @@ if (isBackgroundMode(process.env) && process.platform === 'darwin') {
   app.setActivationPolicy('accessory');
   app.dock?.hide();
 }
+// Background mode keeps the window off-screen; these keep it rendering at full rate there.
+for (const sw of backgroundSwitches(process.env)) app.commandLine.appendSwitch(sw);
 
 let capture: ReturnType<typeof setupCapture> | null = null;
 
 function createWindow(): void {
-  const opts = windowOptionsFor(process.env);
+  const opts = windowOptionsFor(
+    process.env,
+    screen.getAllDisplays().map((d) => d.bounds),
+  );
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
+    ...opts.offscreen,
     show: opts.show,
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
@@ -42,7 +53,18 @@ function createWindow(): void {
   // Never navigate away from the app page or open child windows.
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  if (opts.showInactiveOnReady) win.once('ready-to-show', () => win.showInactive());
+  if (opts.showInactiveOnReady)
+    win.once('ready-to-show', () => {
+      // showInactive() orders the window front (macOS); it is off-screen, so nothing is covered.
+      win.showInactive();
+      if (!opts.offscreen) return;
+      const b = win.getBounds();
+      const off = isOffscreen(
+        b,
+        screen.getAllDisplays().map((d) => d.bounds),
+      );
+      console.log(`[window] background bounds ${JSON.stringify(b)} offscreen=${off}`);
+    });
   const url = process.env['ELECTRON_RENDERER_URL'];
   if (url) void win.loadURL(url);
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'));
