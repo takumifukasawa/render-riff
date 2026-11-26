@@ -155,4 +155,17 @@ describe('FrameForwarder', () => {
     f.reset();
     expect(f.stats()).toMatchObject({ queueDepth: 0, framesDropped: 0 });
   });
+
+  it('counts a repeated frameId as separate credits (loop playback)', () => {
+    const f = new FrameForwarder({ maxInFlight: 2, queueCapacity: 8 });
+    const port = new FakePort();
+    f.attach(port);
+    for (let i = 0; i < 5; i++) f.pushFrame(frame(7));
+    expect(port.frameIds()).toEqual([7, 7]);
+    port.ack(7);
+    expect(port.frameIds()).toEqual([7, 7, 7]);
+    port.ack(7);
+    port.ack(7);
+    expect(port.frameIds().length).toBe(5);
+  });
 });

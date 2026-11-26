@@ -45,7 +45,8 @@ export class FrameForwarder {
   private readonly maxInFlight: number;
   private readonly queue: BoundedQueue<Item>;
   private port: FramePortLike | null = null;
-  private inFlight = new Set<number>();
+  /** One entry per posted frame (a multiset: loop playback re-emits the same frameId). */
+  private inFlight: number[] = [];
   private forwarded = 0;
 
   constructor(opts: ForwarderOptions = {}) {
@@ -57,13 +58,17 @@ export class FrameForwarder {
   attach(port: FramePortLike): void {
     this.port?.close();
     this.port = port;
-    this.inFlight = new Set();
+    this.inFlight = [];
     port.onMessage((m) => {
       if (this.port !== port) return;
       if (typeof m !== 'object' || m === null) return;
       const o = m as { type?: unknown; frameId?: unknown };
-      if (o.type === 'ack' && typeof o.frameId === 'number' && this.inFlight.delete(o.frameId)) {
-        this.pump();
+      if (o.type === 'ack' && typeof o.frameId === 'number') {
+        const at = this.inFlight.indexOf(o.frameId);
+        if (at >= 0) {
+          this.inFlight.splice(at, 1);
+          this.pump();
+        }
       }
     });
     this.pump();
@@ -105,9 +110,9 @@ export class FrameForwarder {
     for (let item = this.queue.shift(); item !== undefined; item = this.queue.shift()) {
       if (item.type === 'control') {
         port.postMessage({ type: 'control', message: item.message });
-      } else if (this.inFlight.size < this.maxInFlight) {
+      } else if (this.inFlight.length < this.maxInFlight) {
         const f = item.frame;
-        this.inFlight.add(f.frameId);
+        this.inFlight.push(f.frameId);
         this.forwarded++;
         port.postMessage({
           type: 'frame',
