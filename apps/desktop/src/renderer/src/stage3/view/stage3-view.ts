@@ -7,7 +7,8 @@
  * so the stage-4 render graph can host them unchanged.
  *
  * Registered here: `m2-cube` (opaque), `background` (background), `check-overlays` (overlay).
- * T304 particles register into the `transparent` slot via `view.passes.add(...)`.
+ * The T304 VFX lanes (vfx/vfx-layer.ts) register into the `transparent` slot via
+ * `view.passes.add(...)` (Stage3View.tsx).
  *
  * Capture frames: latest-only (LatestScheduler). After the RGB is decoded, depth / mask /
  * confidence are uploaded and the pose is pushed to the rig, so pose, RGB and depth of one frame
@@ -374,6 +375,7 @@ export class Stage3View {
       confidence: g.tex.confidence.createView(),
       hasRgb: this.hasRgb,
       hasDepth: this.hasDepth,
+      frameId: this.state.lastFrameId,
       version: this.captureVersion,
     };
     const ctx: FrameContext = {
@@ -383,6 +385,7 @@ export class Stage3View {
       capture,
       colorFormat: g.format,
       depthFormat: DEPTH_FORMAT,
+      time: t / 1000,
       dt,
       frameIndex: this.frameIndex++,
     };
@@ -398,6 +401,7 @@ export class Stage3View {
     clearTargets(enc, targets);
     this.passes.run(enc, targets, ctx);
     g.device.queue.submit([enc.finish()]);
+    this.passes.afterSubmit();
   }
 }
 

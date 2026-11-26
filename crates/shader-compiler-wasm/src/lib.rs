@@ -12,6 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 use shader_compiler::template::{self as t, TemplateOptions};
+use shader_compiler::vfx_template::{self as vt, VfxTemplateOptions};
 use shader_compiler::{MapKind, Stage};
 use std::ops::Range;
 use wasm_bindgen::prelude::*;
@@ -23,12 +24,20 @@ pub struct CompileOptions {
     pub particle_count: Option<u32>,
     /// Test hook: see `TemplateOptions::inject_template_defect`.
     pub inject_template_defect: bool,
+    /// Template kind: `"particle"` (default, stage 1) or `"vfxUpdate"` (stage-3
+    /// VFX lane `update`, T304). `particleCount` is ignored for `vfxUpdate`.
+    pub template: Option<String>,
 }
 
 impl CompileOptions {
     /// JS keys accepted by `compile`'s `options`.
-    pub const KEYS: &'static [&'static str] = &["particleCount", "injectTemplateDefect"];
+    pub const KEYS: &'static [&'static str] =
+        &["particleCount", "injectTemplateDefect", "template"];
 }
+
+/// `options.template` values.
+pub const TEMPLATE_PARTICLE: &str = "particle";
+pub const TEMPLATE_VFX_UPDATE: &str = "vfxUpdate";
 
 impl From<&CompileOptions> for TemplateOptions {
     fn from(o: &CompileOptions) -> Self {
@@ -132,7 +141,28 @@ fn stage_name(s: Stage) -> &'static str {
 
 /// Pure (non-JS) core of `compile`, testable natively.
 pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileResult {
-    let c = t::compile_particle_fragment(fragment_src, &options.into());
+    let c = match options.template.as_deref() {
+        None | Some(TEMPLATE_PARTICLE) => t::compile_particle_fragment(fragment_src, &options.into()),
+        Some(TEMPLATE_VFX_UPDATE) => vt::compile_vfx_update(
+            fragment_src,
+            &VfxTemplateOptions {
+                inject_template_defect: options.inject_template_defect,
+            },
+        ),
+        Some(other) => t::ParticleCompile {
+            assembled_glsl: String::new(),
+            fragments: Vec::new(),
+            wgsl: None,
+            map: Vec::new(),
+            diagnostics: vec![t::LocatedDiagnostic {
+                stage: Stage::Template,
+                message: format!(
+                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}` or `{TEMPLATE_VFX_UPDATE}`)"
+                ),
+                location: None,
+            }],
+        },
+    };
     let fragments = c
         .fragments
         .iter()
@@ -236,6 +266,45 @@ pub fn layout() -> Layout {
     }
 }
 
+/// GPU layout of the VFX `update` template (`vfxTemplateLayout()`).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VfxLayout {
+    pub update_fragment_id: &'static str,
+    pub workgroup_size: u32,
+    pub bind_group: u32,
+    pub particles_binding: u32,
+    pub alive_binding: u32,
+    pub counters_binding: u32,
+    pub params_binding: u32,
+    pub alive_counter: u32,
+    pub midi_length: usize,
+    pub particle: StructLayout,
+    pub params: StructLayout,
+}
+
+pub fn vfx_layout() -> VfxLayout {
+    VfxLayout {
+        update_fragment_id: vt::UPDATE_FRAGMENT_ID,
+        workgroup_size: vt::VFX_WORKGROUP_SIZE,
+        bind_group: vt::VFX_BIND_GROUP,
+        particles_binding: vt::VFX_BINDING_PARTICLES,
+        alive_binding: vt::VFX_BINDING_ALIVE,
+        counters_binding: vt::VFX_BINDING_COUNTERS,
+        params_binding: vt::VFX_BINDING_PARAMS,
+        alive_counter: vt::ALIVE_COUNTER,
+        midi_length: t::MIDI_LEN,
+        particle: StructLayout {
+            size: vt::VFX_PARTICLE_STRIDE,
+            fields: fields(vt::VFX_PARTICLE_FIELDS),
+        },
+        params: StructLayout {
+            size: vt::VFX_PARAMS_SIZE,
+            fields: fields(vt::VFX_PARAMS_FIELDS),
+        },
+    }
+}
+
 fn to_js<T: Serialize>(v: &T) -> Result<JsValue, JsError> {
     v.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .map_err(|e| JsError::new(&e.to_string()))
@@ -274,6 +343,12 @@ pub fn template_layout() -> Result<JsValue, JsError> {
     to_js(&layout())
 }
 
+/// The VFX `update` template's GPU-visible layout (T304).
+#[wasm_bindgen(js_name = vfxTemplateLayout)]
+pub fn vfx_template_layout() -> Result<JsValue, JsError> {
+    to_js(&vfx_layout())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,6 +369,7 @@ mod tests {
         let o = CompileOptions {
             particle_count: Some(10),
             inject_template_defect: true,
+            template: None,
         };
         let t: TemplateOptions = (&o).into();
         assert_eq!(t.particle_count, 10);
@@ -309,5 +385,26 @@ mod tests {
             let last = s.fields.last().unwrap();
             assert!(last.offset + last.size <= s.size);
         }
+    }
+
+    #[test]
+    fn vfx_update_template_compiles_and_unknown_template_is_a_diagnostic() {
+        let o = CompileOptions {
+            template: Some(TEMPLATE_VFX_UPDATE.into()),
+            ..CompileOptions::default()
+        };
+        let r = compile_result(
+            "vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) { return -velocity; }\n",
+            &o,
+        );
+        assert!(r.ok, "{:?}", r.diagnostics);
+        assert_eq!(r.fragments[0].fragment_id, "update");
+        let bad = CompileOptions {
+            template: Some("nope".into()),
+            ..CompileOptions::default()
+        };
+        let r = compile_result("", &bad);
+        assert!(!r.ok);
+        assert_eq!(r.diagnostics[0].stage, "template");
     }
 }

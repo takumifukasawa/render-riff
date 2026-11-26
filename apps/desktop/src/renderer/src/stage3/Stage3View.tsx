@@ -10,6 +10,10 @@ import { OUTPUT_ASPECT_16_9 } from './camera/projection';
 import { isStage3Toggle } from './view/input';
 import { Stage3View as Controller, type Stage3ViewState } from './view/stage3-view';
 import { orientationUvTransform } from '../../../shared/orientation';
+import { getMidi, onMidiSlots } from '../midi';
+import { installVfxDevHook, VFX_POINTCLOUD_ON } from './vfx/dev';
+import { VfxHud } from './vfx/VfxHud';
+import { VfxLayer } from './vfx/vfx-layer';
 
 /** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
 const AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
@@ -53,10 +57,20 @@ function Stage3Canvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const ctl = useRef<Controller | null>(null);
   const [state, setState] = useState<Stage3ViewState | null>(null);
+  const [vfx, setVfx] = useState<VfxLayer | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const compile = window.api?.compiler;
+    const layer = new VfxLayer({
+      compile: compile ? (req) => compile.compile(req) : null,
+      midiSlots: () => getMidi().slots,
+      initialThrottle: VFX_POINTCLOUD_ON ? [1] : [],
+    });
+    const unMidi = onMidiSlots((slots) => layer.onMidi(slots));
+    const unHook = installVfxDevHook(layer);
+    setVfx(layer);
     const c = new Controller({
       canvas,
       source: getDebugSource(),
@@ -65,6 +79,8 @@ function Stage3Canvas() {
       cube: DEV_CUBE ? { ...DEV_CUBE, autoPlace: true } : undefined,
       background: DEV_DEBUG ? { debug: DEV_DEBUG } : undefined,
     });
+    // VFX lanes: transparent slot, after the cube (opaque) and background filled the depth.
+    c.passes.add(layer);
     ctl.current = c;
     c.start();
     const poll = setInterval(() => setState(c.getState()), 250);
@@ -73,6 +89,8 @@ function Stage3Canvas() {
       clearInterval(poll);
       if (sw) clearInterval(sw);
       c.stop();
+      unMidi();
+      unHook();
       ctl.current = null;
     };
   }, []);
@@ -109,6 +127,7 @@ function Stage3Canvas() {
       data-slot="stage3"
     >
       <canvas ref={canvasRef} className="block" />
+      {vfx ? <VfxHud stats={vfxStats(vfx)} /> : null}
       <div className="pointer-events-none absolute top-2 left-2 font-mono text-xs text-neutral-300">
         stage 3 · {state?.mode ?? '-'} view · 1st-person{' '}
         {(state?.firstPersonWeight ?? 0).toFixed(2)} · frame {state?.lastFrameId ?? '-'}
@@ -122,4 +141,14 @@ function Stage3Canvas() {
       </div>
     </div>
   );
+}
+
+const statsFns = new WeakMap<VfxLayer, () => ReturnType<VfxLayer['stats']>>();
+function vfxStats(v: VfxLayer) {
+  let f = statsFns.get(v);
+  if (!f) {
+    f = () => v.stats();
+    statsFns.set(v, f);
+  }
+  return f;
 }

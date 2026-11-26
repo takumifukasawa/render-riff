@@ -454,7 +454,11 @@ export class Engine {
       requiredLimits['maxStorageBufferBindingSize'] = adapter.limits.maxStorageBufferBindingSize;
       requiredLimits['maxBufferSize'] = adapter.limits.maxBufferSize;
     }
-    const device = await adapter.requestDevice({ requiredLimits });
+    // Optional: stage-3 VFX lanes time their compute passes with it (T304); absent = CPU fallback.
+    const requiredFeatures: GPUFeatureName[] = adapter.features?.has('timestamp-query')
+      ? ['timestamp-query']
+      : [];
+    const device = await adapter.requestDevice({ requiredLimits, requiredFeatures });
     if (this.dead) {
       device.destroy();
       return;

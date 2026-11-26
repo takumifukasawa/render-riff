@@ -65,7 +65,14 @@ export interface CompileOptions {
   particleCount?: number;
   /** Test hook: put an undefined identifier into the template's main(). */
   injectTemplateDefect?: boolean;
+  /**
+   * Template kind (T304): `'particle'` (default, stage 1 `acceleration`) or `'vfxUpdate'`
+   * (stage-3 VFX lane `update`, fragment id `update`; `particleCount` is ignored).
+   */
+  template?: TemplateKind;
 }
+
+export type TemplateKind = 'particle' | 'vfxUpdate';
 
 export interface LayoutField {
   name: string;
@@ -94,10 +101,28 @@ export interface TemplateLayout {
   params: StructLayout;
 }
 
+/** GPU layout of the VFX lane `update` template (T304, crates/shader-compiler/src/vfx_template.rs). */
+export interface VfxTemplateLayout {
+  updateFragmentId: string;
+  workgroupSize: number;
+  bindGroup: number;
+  particlesBinding: number;
+  aliveBinding: number;
+  countersBinding: number;
+  paramsBinding: number;
+  /** Index of the alive count in the `counters` u32 array. */
+  aliveCounter: number;
+  midiLength: number;
+  particle: StructLayout;
+  params: StructLayout;
+}
+
 export interface ShaderCompiler {
   /** Throws only for malformed options; shader errors are `diagnostics`. */
   compile(fragmentSrc: string, options?: CompileOptions): CompileResult;
   templateLayout(): TemplateLayout;
+  /** Layout of the `vfxUpdate` template (T304). */
+  vfxTemplateLayout(): VfxTemplateLayout;
 }
 
 /** Absolute path of the generated CommonJS entry. */

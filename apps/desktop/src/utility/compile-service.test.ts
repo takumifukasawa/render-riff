@@ -4,6 +4,25 @@ import { existsSync } from 'node:fs';
 import { createCompileService } from './compile-service';
 
 describe('createCompileService (fake compiler)', () => {
+  it('passes no options for stage 1 and the vfxUpdate template for `update`', () => {
+    const calls: unknown[][] = [];
+    const svc = createCompileService(() => ({
+      compile: (...args: unknown[]) => {
+        calls.push(args);
+        return { ok: true, wgsl: '', map: [], diagnostics: [], assembledGlsl: '', fragments: [] };
+      },
+      templateLayout: () => {
+        throw new Error('unused');
+      },
+      vfxTemplateLayout: () => {
+        throw new Error('unused');
+      },
+    }));
+    svc.handle({ id: 1, fragmentId: 'acceleration', code: 'a' });
+    svc.handle({ id: 2, fragmentId: 'update', code: 'b' });
+    expect(calls).toEqual([['a'], ['b', { template: 'vfxUpdate' }]]);
+  });
+
   it('loads once across many compiles', () => {
     const load = vi.fn(() => ({
       compile: (src: string) => ({
@@ -15,6 +34,9 @@ describe('createCompileService (fake compiler)', () => {
         fragments: [],
       }),
       templateLayout: () => {
+        throw new Error('unused');
+      },
+      vfxTemplateLayout: () => {
         throw new Error('unused');
       },
     }));
@@ -33,6 +55,9 @@ describe('createCompileService (fake compiler)', () => {
         throw new Error('boom');
       },
       templateLayout: () => {
+        throw new Error('unused');
+      },
+      vfxTemplateLayout: () => {
         throw new Error('unused');
       },
     }));
@@ -60,5 +85,19 @@ describe.skipIf(!existsSync(wasmEntryPath))('createCompileService (real WASM)', 
     }
     expect(last).toBe(1);
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('compiles the VFX update fragment with the vfxUpdate template (T304)', () => {
+    const svc = createCompileService(() => loadShaderCompiler(wasmEntryPath));
+    const m = svc.handle({
+      id: 1,
+      fragmentId: 'update',
+      code: 'vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) { return -velocity; }',
+    });
+    expect(m.type).toBe('result');
+    if (m.type !== 'result') return;
+    expect(m.result.ok).toBe(true);
+    expect(m.result.wgsl).toContain('struct AliveList');
+    expect(m.result.fragments[0]?.fragmentId).toBe('update');
   });
 });

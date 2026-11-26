@@ -1,0 +1,592 @@
+/**
+ * GPU side of one VFX lane: buffers, explicit bind group layouts, the fixed / generated WGSL
+ * kernels, the user `update` pipeline (hot-swapped by revision), the output pipeline, and
+ * throttled readback of the counters + timing. No canvas, no frame loop: the lane layer
+ * (vfx-layer.ts, a stage-3 `Pass` in the transparent slot) calls `prepare` / `encode` /
+ * `afterSubmit` with explicit inputs.
+ */
+import { buildPipeline } from '../../../engine/build-pipeline';
+import type { ApplyResult } from '../../../engine/engine';
+import { RevisionSlot } from '../../../engine/revision-slot';
+import { beginLoadPass, type CaptureTextures, type FrameTargets } from '../../pipeline/pass';
+import { B, generateLaneShaders, type LaneShaders } from '../codegen';
+import {
+  ARGS,
+  ARGS_BYTES,
+  COUNTER,
+  COUNTERS_BYTES,
+  LANE_FLAG,
+  LANE_UNIFORM_BYTES,
+  VFX_PARTICLE_BYTES,
+  VFX_UPDATE_LAYOUT,
+  writeLaneUniform,
+  writeUpdateParams,
+} from '../layout';
+import type { ResolvedEffect } from '../schema';
+import { LaneTimer, type TimingSource } from './timing';
+
+const READBACK_MS = 250; // 4 Hz
+
+export interface LaneGpuStats {
+  alive: number | null;
+  spawned: number | null;
+  requested: number | null;
+  ms: number | null;
+  timing: TimingSource;
+  updateRevision: number | null;
+}
+
+export interface LaneFrameInput {
+  run: boolean;
+  time: number;
+  dt: number;
+  throttle: number;
+  spawnRequest: number;
+  midi: ArrayLike<number> | null;
+  camera: GPUBuffer;
+  /** Host capture textures (pipeline/pass.ts); null until RGB + depth + pose are live. */
+  capture: CaptureTextures | null;
+}
+
+type Waiter = (status: 'applied' | 'stale' | 'disposed', firstFrameAt: number | null) => void;
+
+const C = GPUShaderStage.COMPUTE;
+const V = GPUShaderStage.VERTEX;
+
+export class LaneGpu {
+  readonly shaders: LaneShaders;
+  private readonly cap: number;
+  private readonly particles: GPUBuffer;
+  private readonly counters: GPUBuffer;
+  private readonly countersRead: GPUBuffer;
+  private readonly args: GPUBuffer;
+  private readonly dead: GPUBuffer;
+  private readonly alive: [GPUBuffer, GPUBuffer];
+  private readonly laneBuf: GPUBuffer;
+  private readonly updBuf: GPUBuffer;
+  private readonly laneData = new ArrayBuffer(LANE_UNIFORM_BYTES);
+  private readonly updData = new Float32Array(VFX_UPDATE_LAYOUT.params.size / 4);
+  private readonly timer: LaneTimer;
+  private readonly sampler: GPUSampler;
+  private readonly layouts: {
+    fixed: GPUBindGroupLayout;
+    post: GPUBindGroupLayout;
+    spawn: GPUBindGroupLayout;
+    update: GPUBindGroupLayout;
+    render: GPUBindGroupLayout;
+  };
+  private readonly prepareP: GPUComputePipeline;
+  private readonly finalizeP: GPUComputePipeline;
+  private readonly postP: GPUComputePipeline;
+  private readonly spawnP: GPUComputePipeline;
+  private renderP: { key: string; pipeline: GPURenderPipeline } | null = null;
+  private readonly updateSlot = new RevisionSlot<GPUComputePipeline>();
+  private readonly waiters = new Map<number, Waiter>();
+  private swappedRevision: number | null = null;
+  private fixedBind: GPUBindGroup;
+  private bindCache: {
+    camera: GPUBuffer;
+    post: [GPUBindGroup, GPUBindGroup];
+    update: [GPUBindGroup, GPUBindGroup];
+    render: [GPUBindGroup, GPUBindGroup];
+  } | null = null;
+  private spawnCache: { key: unknown[]; groups: [GPUBindGroup, GPUBindGroup] } | null = null;
+  /** Index of the alive list the last finalize published (the one drawn). */
+  private cur = 0;
+  private frame = 0;
+  private running = false;
+  private lastReadback = -Infinity;
+  private readbackDue = false;
+  private mapping = false;
+  private dead_ = false;
+  private stats: LaneGpuStats;
+
+  constructor(
+    private readonly device: GPUDevice,
+    readonly effect: ResolvedEffect,
+    private readonly now: () => number = () => performance.now(),
+  ) {
+    const label = `vfx:${effect.def.id}`;
+    this.cap = effect.def.capacity;
+    this.shaders = generateLaneShaders(effect);
+    const buf = (name: string, size: number, usage: number) =>
+      device.createBuffer({ label: `${label} ${name}`, size, usage });
+    const S = GPUBufferUsage.STORAGE;
+    const D = GPUBufferUsage.COPY_DST;
+    this.particles = buf(
+      'particles',
+      this.cap * VFX_PARTICLE_BYTES,
+      S | D | GPUBufferUsage.COPY_SRC,
+    );
+    this.counters = buf('counters', COUNTERS_BYTES, S | D | GPUBufferUsage.COPY_SRC);
+    this.countersRead = buf('counters read', COUNTERS_BYTES, GPUBufferUsage.MAP_READ | D);
+    this.args = buf('args', ARGS_BYTES, S | D | GPUBufferUsage.INDIRECT);
+    this.dead = buf('dead', this.cap * 4, S | D);
+    this.alive = [
+      buf('alive A', this.cap * 4, S | D | GPUBufferUsage.COPY_SRC),
+      buf('alive B', this.cap * 4, S | D | GPUBufferUsage.COPY_SRC),
+    ];
+    this.laneBuf = buf('lane', LANE_UNIFORM_BYTES, GPUBufferUsage.UNIFORM | D);
+    this.updBuf = buf('update params', VFX_UPDATE_LAYOUT.params.size, GPUBufferUsage.UNIFORM | D);
+    this.timer = new LaneTimer(device, label);
+    this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+    this.stats = {
+      alive: 0,
+      spawned: 0,
+      requested: 0,
+      ms: null,
+      timing: this.timer.source,
+      updateRevision: null,
+    };
+
+    // Initial pool: every slot dead; deadList[i] = cap - 1 - i (pool-sim.ts mirrors this).
+    const deadInit = new Uint32Array(this.cap);
+    for (let i = 0; i < this.cap; i++) deadInit[i] = this.cap - 1 - i;
+    device.queue.writeBuffer(this.dead, 0, deadInit);
+    const counters = new Uint32Array(COUNTERS_BYTES / 4);
+    counters[COUNTER.dead] = this.cap;
+    device.queue.writeBuffer(this.counters, 0, counters);
+    device.queue.writeBuffer(this.args, 0, new Uint32Array(ARGS_BYTES / 4));
+
+    const uni = (binding: number, visibility: number): GPUBindGroupLayoutEntry => ({
+      binding,
+      visibility,
+      buffer: { type: 'uniform' },
+    });
+    const sto = (binding: number, readOnly = false, visibility = C): GPUBindGroupLayoutEntry => ({
+      binding,
+      visibility,
+      buffer: { type: readOnly ? 'read-only-storage' : 'storage' },
+    });
+    const bgl = (name: string, entries: GPUBindGroupLayoutEntry[]) =>
+      device.createBindGroupLayout({ label: `${label} ${name}`, entries });
+    const poolEntries = [
+      uni(B.cam, C),
+      uni(B.lane, C),
+      sto(B.particles),
+      sto(B.counters),
+      sto(B.dead),
+      sto(B.aliveNext),
+    ];
+    this.layouts = {
+      fixed: bgl('fixed', [uni(B.lane, C), sto(B.counters), sto(B.args)]),
+      post: bgl('post', [...poolEntries, sto(B.aliveCur)]),
+      spawn: bgl('spawn', [
+        ...poolEntries,
+        { binding: B.depth, visibility: C, texture: { sampleType: 'unfilterable-float' } },
+        // r8unorm, raw level / 255 (pipeline/pass.ts CaptureTextures.confidence)
+        { binding: B.confidence, visibility: C, texture: { sampleType: 'float' } },
+        { binding: B.mask, visibility: C, texture: { sampleType: 'float' } },
+        { binding: B.rgb, visibility: C, texture: { sampleType: 'float' } },
+        { binding: B.sampler, visibility: C, sampler: { type: 'filtering' } },
+      ]),
+      update: bgl('update', [
+        sto(VFX_UPDATE_LAYOUT.particlesBinding),
+        sto(VFX_UPDATE_LAYOUT.aliveBinding),
+        sto(VFX_UPDATE_LAYOUT.countersBinding),
+        uni(VFX_UPDATE_LAYOUT.paramsBinding, C),
+      ]),
+      render: bgl('render', [
+        uni(B.cam, V),
+        uni(B.lane, V),
+        sto(B.particles, true, V),
+        sto(B.aliveCur, true, V),
+      ]),
+    };
+    const compute = (name: string, code: string, layout: GPUBindGroupLayout) =>
+      device.createComputePipeline({
+        label: `${label} ${name}`,
+        layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+        compute: {
+          module: device.createShaderModule({ label: `${label} ${name}`, code }),
+          entryPoint: 'main',
+        },
+      });
+    this.prepareP = compute('prepare', this.shaders.prepare, this.layouts.fixed);
+    this.finalizeP = compute('finalize', this.shaders.finalize, this.layouts.fixed);
+    this.postP = compute('post', this.shaders.post, this.layouts.post);
+    this.spawnP = compute('spawn', this.shaders.spawn, this.layouts.spawn);
+    this.fixedBind = device.createBindGroup({
+      layout: this.layouts.fixed,
+      entries: [
+        { binding: B.lane, resource: { buffer: this.laneBuf } },
+        { binding: B.counters, resource: { buffer: this.counters } },
+        { binding: B.args, resource: { buffer: this.args } },
+      ],
+    });
+  }
+
+  getStats(): LaneGpuStats {
+    return { ...this.stats, ms: this.timer.ms, updateRevision: this.swappedRevision };
+  }
+
+  get capacity(): number {
+    return this.cap;
+  }
+
+  // --- update pipeline (live GLSL edit) --------------------------------------
+
+  /** Engine-compatible: a newer revision was issued upstream (apply-controller). */
+  supersede(revision: number): void {
+    const { superseded, dropped } = this.updateSlot.supersede(revision);
+    if (superseded && dropped?.revision != null) this.resolve(dropped.revision, 'stale', null);
+  }
+
+  /** Build the compiled `update` WGSL and swap it in at the next encoded frame. */
+  async applyUpdate(wgsl: string, revision: number): Promise<ApplyResult> {
+    const base = (
+      status: ApplyResult['status'],
+      extra: Partial<ApplyResult> = {},
+    ): ApplyResult => ({
+      kind: 'compute',
+      revision,
+      status,
+      messages: [],
+      pipelineError: null,
+      timings: { moduleMs: 0, compilationInfoMs: 0, pipelineMs: 0, firstFrameAt: null },
+      deviceLost: null,
+      ...extra,
+    });
+    if (this.dead_) return base('disposed');
+    const { accepted, dropped } = this.updateSlot.accept(revision);
+    if (!accepted) return base('stale');
+    if (dropped?.revision != null) this.resolve(dropped.revision, 'stale', null);
+    const layout = this.device.createPipelineLayout({ bindGroupLayouts: [this.layouts.update] });
+    const built = await buildPipeline(
+      this.device,
+      wgsl,
+      (module) =>
+        this.device.createComputePipelineAsync({
+          label: `vfx:${this.effect.def.id} update r${revision}`,
+          layout,
+          compute: { module, entryPoint: 'main' },
+        }),
+      this.now,
+    );
+    const fields = {
+      messages: built.messages,
+      pipelineError: built.ok ? null : built.pipelineError,
+      timings: { ...built.timings, firstFrameAt: null },
+    };
+    if (this.dead_) return base('disposed', fields);
+    if (!this.updateSlot.isLatest(revision)) return base('stale', fields);
+    if (!built.ok) return base('failed', fields);
+    return new Promise<ApplyResult>((resolve) => {
+      this.waiters.set(revision, (status, firstFrameAt) =>
+        resolve(base(status, { ...fields, timings: { ...fields.timings, firstFrameAt } })),
+      );
+      this.updateSlot.stage(revision, built.pipeline);
+      if (!this.running) this.swapUpdate(); // sleeping lane: swap now, used on wake
+    });
+  }
+
+  private resolve(rev: number, status: 'applied' | 'stale' | 'disposed', at: number | null) {
+    const w = this.waiters.get(rev);
+    if (!w) return;
+    this.waiters.delete(rev);
+    w(status, at);
+  }
+
+  private pendingApplied: number | null = null;
+
+  private swapUpdate(): void {
+    const e = this.updateSlot.swap();
+    if (e?.revision == null) return;
+    this.swappedRevision = e.revision;
+    if (this.running) this.pendingApplied = e.revision;
+    else this.resolve(e.revision, 'applied', null);
+  }
+
+  // --- frame ------------------------------------------------------------------
+
+  private binds(camera: GPUBuffer) {
+    if (this.bindCache?.camera === camera) return this.bindCache;
+    const d = this.device;
+    const pool = (next: GPUBuffer) => [
+      { binding: B.cam, resource: { buffer: camera } },
+      { binding: B.lane, resource: { buffer: this.laneBuf } },
+      { binding: B.particles, resource: { buffer: this.particles } },
+      { binding: B.counters, resource: { buffer: this.counters } },
+      { binding: B.dead, resource: { buffer: this.dead } },
+      { binding: B.aliveNext, resource: { buffer: next } },
+    ];
+    const pair = <T>(f: (cur: GPUBuffer, next: GPUBuffer) => T): [T, T] => [
+      f(this.alive[0], this.alive[1]),
+      f(this.alive[1], this.alive[0]),
+    ];
+    const L = VFX_UPDATE_LAYOUT;
+    this.bindCache = {
+      camera,
+      post: pair((cur, next) =>
+        d.createBindGroup({
+          layout: this.layouts.post,
+          entries: [...pool(next), { binding: B.aliveCur, resource: { buffer: cur } }],
+        }),
+      ),
+      update: pair((cur) =>
+        d.createBindGroup({
+          layout: this.layouts.update,
+          entries: [
+            { binding: L.particlesBinding, resource: { buffer: this.particles } },
+            { binding: L.aliveBinding, resource: { buffer: cur } },
+            { binding: L.countersBinding, resource: { buffer: this.counters } },
+            { binding: L.paramsBinding, resource: { buffer: this.updBuf } },
+          ],
+        }),
+      ),
+      // render[i] draws alive list i
+      render: pair((cur) =>
+        d.createBindGroup({
+          layout: this.layouts.render,
+          entries: [
+            { binding: B.cam, resource: { buffer: camera } },
+            { binding: B.lane, resource: { buffer: this.laneBuf } },
+            { binding: B.particles, resource: { buffer: this.particles } },
+            { binding: B.aliveCur, resource: { buffer: cur } },
+          ],
+        }),
+      ),
+    };
+    return this.bindCache;
+  }
+
+  private spawnBinds(camera: GPUBuffer, cap: CaptureTextures): [GPUBindGroup, GPUBindGroup] {
+    // The host creates fresh views every frame; its texture objects change only with `version`.
+    const key = [camera, cap.version];
+    const c = this.spawnCache;
+    if (c && c.key.every((k, i) => k === key[i])) return c.groups;
+    const make = (next: GPUBuffer) =>
+      this.device.createBindGroup({
+        layout: this.layouts.spawn,
+        entries: [
+          { binding: B.cam, resource: { buffer: camera } },
+          { binding: B.lane, resource: { buffer: this.laneBuf } },
+          { binding: B.particles, resource: { buffer: this.particles } },
+          { binding: B.counters, resource: { buffer: this.counters } },
+          { binding: B.dead, resource: { buffer: this.dead } },
+          { binding: B.aliveNext, resource: { buffer: next } },
+          { binding: B.depth, resource: cap.depth },
+          { binding: B.confidence, resource: cap.confidence },
+          { binding: B.mask, resource: cap.mask },
+          { binding: B.rgb, resource: cap.rgb },
+          { binding: B.sampler, resource: this.sampler },
+        ],
+      });
+    // spawn writes into "next" = the list that is not current
+    const groups: [GPUBindGroup, GPUBindGroup] = [make(this.alive[1]), make(this.alive[0])];
+    this.spawnCache = { key, groups };
+    return groups;
+  }
+
+  private input: LaneFrameInput | null = null;
+
+  /** CPU part of a frame: uniforms (queue writes) and the update swap. */
+  prepare(f: LaneFrameInput): void {
+    this.input = f;
+    this.running = f.run;
+    if (!f.run) return;
+    this.swapUpdate();
+    const cap = f.capture;
+    // The host always binds valid confidence (1x1 of 2 when absent) and mask (1x1 of 0) textures.
+    const flags = cap ? LANE_FLAG.hasDepth | LANE_FLAG.hasConfidence | LANE_FLAG.hasMask : 0;
+    writeLaneUniform(this.laneData, {
+      time: f.time,
+      dt: f.dt,
+      throttle: f.throttle,
+      capacity: this.cap,
+      spawnRequest: cap ? f.spawnRequest : 0,
+      frame: this.frame++,
+      vertsPerParticle: this.shaders.output.vertsPerParticle,
+      flags,
+      params: this.effect.paramValues,
+    });
+    this.device.queue.writeBuffer(this.laneBuf, 0, this.laneData);
+    writeUpdateParams(this.updData, {
+      time: f.time,
+      dt: f.dt,
+      throttle: f.throttle,
+      laneSeed: 0,
+      midi: f.midi ?? undefined,
+    });
+    this.device.queue.writeBuffer(this.updBuf, 0, this.updData);
+    const t = this.now();
+    if (t - this.lastReadback >= READBACK_MS) {
+      this.lastReadback = t;
+      this.readbackDue = true;
+    }
+  }
+
+  private renderPipeline(t: FrameTargets): GPURenderPipeline {
+    const key = `${t.colorFormat}/${t.depthFormat}`;
+    if (this.renderP?.key === key) return this.renderP.pipeline;
+    const o = this.shaders.output;
+    const module = this.device.createShaderModule({
+      label: `vfx:${this.effect.def.id} render`,
+      code: this.shaders.render,
+    });
+    const blend: GPUBlendState =
+      o.blend === 'additive'
+        ? {
+            color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+            alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+          }
+        : {
+            color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+            alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+          };
+    const pipeline = this.device.createRenderPipeline({
+      label: `vfx:${this.effect.def.id} render`,
+      layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layouts.render] }),
+      vertex: { module, entryPoint: 'vs' },
+      fragment: { module, entryPoint: 'fs', targets: [{ format: t.colorFormat, blend }] },
+      primitive: { topology: o.kind === 'point' ? 'point-list' : 'triangle-list' },
+      depthStencil: {
+        format: t.depthFormat,
+        // Additive particles test against min(CG, real) but never write depth; alpha ones do.
+        depthWriteEnabled: o.blend === 'alpha',
+        depthCompare: 'less',
+      },
+    });
+    this.renderP = { key, pipeline };
+    return pipeline;
+  }
+
+  /** Record the lane's compute pass and its draw into `targets` (load, no clear). */
+  encode(encoder: GPUCommandEncoder, targets: FrameTargets): void {
+    const f = this.input;
+    if (!f || !f.run || this.dead_) return;
+    const b = this.binds(f.camera);
+    const cur = this.cur;
+    const next = 1 - cur;
+    const pass = encoder.beginComputePass({
+      label: `vfx:${this.effect.def.id}`,
+      timestampWrites: this.timer.passWrites(),
+    });
+    pass.setPipeline(this.prepareP);
+    pass.setBindGroup(0, this.fixedBind);
+    pass.dispatchWorkgroups(1);
+    const upd = this.updateSlot.current?.value;
+    if (upd) {
+      pass.setPipeline(upd);
+      pass.setBindGroup(0, b.update[cur]);
+      pass.dispatchWorkgroupsIndirect(this.args, ARGS.update);
+    }
+    pass.setPipeline(this.postP);
+    pass.setBindGroup(0, b.post[cur]);
+    pass.dispatchWorkgroupsIndirect(this.args, ARGS.update);
+    if (f.capture) {
+      pass.setPipeline(this.spawnP);
+      pass.setBindGroup(0, this.spawnBinds(f.camera, f.capture)[cur]);
+      pass.dispatchWorkgroupsIndirect(this.args, ARGS.spawn);
+    }
+    pass.setPipeline(this.finalizeP);
+    pass.setBindGroup(0, this.fixedBind);
+    pass.dispatchWorkgroups(1);
+    pass.end();
+    this.timer.afterPass(encoder, this.readbackDue);
+
+    // Depth-tested against min(CG, real) (opaque + background slots ran before us).
+    const rp = beginLoadPass(encoder, targets, `vfx:${this.effect.def.id} output`);
+    rp.setPipeline(this.renderPipeline(targets));
+    rp.setBindGroup(0, b.render[next]);
+    rp.drawIndirect(this.args, ARGS.draw);
+    rp.end();
+    this.cur = next;
+
+    if (this.readbackDue && !this.mapping) {
+      encoder.copyBufferToBuffer(this.counters, 0, this.countersRead, 0, COUNTERS_BYTES);
+    } else this.readbackDue = false;
+  }
+
+  afterSubmit(): void {
+    if (this.pendingApplied !== null) {
+      this.resolve(this.pendingApplied, 'applied', this.now());
+      this.pendingApplied = null;
+    }
+    this.timer.afterSubmit();
+    if (!this.readbackDue) return;
+    this.readbackDue = false;
+    this.mapping = true;
+    const read = this.countersRead;
+    read.mapAsync(GPUMapMode.READ).then(
+      () => {
+        if (this.dead_) return;
+        const c = new Uint32Array(read.getMappedRange().slice(0));
+        read.unmap();
+        this.stats.alive = c[COUNTER.alive] ?? null;
+        this.stats.spawned = c[COUNTER.spawned] ?? null;
+        this.stats.requested = c[COUNTER.requested] ?? null;
+        this.mapping = false;
+      },
+      () => {
+        this.mapping = false;
+      },
+    );
+  }
+
+  /**
+   * Dev / verification: mean position and velocity over the alive particles (one full copy of
+   * the pool; not for the frame loop).
+   */
+  async sampleMotion(): Promise<{ alive: number; meanVelocity: number[]; meanSpeed: number }> {
+    const d = this.device;
+    const size = this.cap * VFX_PARTICLE_BYTES;
+    const rp = d.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const ra = d.createBuffer({
+      size: this.cap * 4,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
+    const rc = d.createBuffer({
+      size: COUNTERS_BYTES,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
+    const enc = d.createCommandEncoder();
+    enc.copyBufferToBuffer(this.particles, 0, rp, 0, size);
+    enc.copyBufferToBuffer(this.alive[this.cur === 0 ? 0 : 1], 0, ra, 0, this.cap * 4);
+    enc.copyBufferToBuffer(this.counters, 0, rc, 0, COUNTERS_BYTES);
+    d.queue.submit([enc.finish()]);
+    await Promise.all([
+      rp.mapAsync(GPUMapMode.READ),
+      ra.mapAsync(GPUMapMode.READ),
+      rc.mapAsync(GPUMapMode.READ),
+    ]);
+    const p = new Float32Array(rp.getMappedRange());
+    const a = new Uint32Array(ra.getMappedRange());
+    const n = Math.min(this.cap, new Uint32Array(rc.getMappedRange())[COUNTER.alive] ?? 0);
+    const v = [0, 0, 0];
+    let speed = 0;
+    for (let i = 0; i < n; i++) {
+      const o = (a[i] ?? 0) * 16 + 4;
+      const vx = p[o] ?? 0;
+      const vy = p[o + 1] ?? 0;
+      const vz = p[o + 2] ?? 0;
+      v[0]! += vx;
+      v[1]! += vy;
+      v[2]! += vz;
+      speed += Math.hypot(vx, vy, vz);
+    }
+    rp.destroy();
+    ra.destroy();
+    rc.destroy();
+    const k = n > 0 ? 1 / n : 0;
+    return { alive: n, meanVelocity: v.map((x) => x * k), meanSpeed: speed * k };
+  }
+
+  dispose(): void {
+    if (this.dead_) return;
+    this.dead_ = true;
+    for (const rev of [...this.waiters.keys()]) this.resolve(rev, 'disposed', null);
+    for (const b of [
+      this.particles,
+      this.counters,
+      this.countersRead,
+      this.args,
+      this.dead,
+      ...this.alive,
+      this.laneBuf,
+      this.updBuf,
+    ])
+      b.destroy();
+    this.timer.dispose();
+  }
+}

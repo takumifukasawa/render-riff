@@ -1,4 +1,4 @@
-import type { CompileResult } from '@render-riff/shader-compiler-wasm';
+import type { CompileOptions, CompileResult } from '@render-riff/shader-compiler-wasm';
 
 /** The only data the renderer sends: which fragment, its text, and a revision. */
 export interface CompileRequest {
@@ -53,4 +53,15 @@ export function isCompileRequest(v: unknown): v is CompileRequest {
     typeof o['revision'] === 'number' &&
     Number.isInteger(o['revision'])
   );
+}
+
+/**
+ * Fragment id of a stage-3 VFX lane's editable `update` (T304). Requests with this id are
+ * compiled with the `vfxUpdate` template; every other id (stage 1: `acceleration`) keeps the
+ * particle template, called exactly as before (no options).
+ */
+export const VFX_UPDATE_FRAGMENT_ID = 'update';
+
+export function compileOptionsFor(fragmentId: string): CompileOptions | undefined {
+  return fragmentId === VFX_UPDATE_FRAGMENT_ID ? { template: 'vfxUpdate' } : undefined;
 }

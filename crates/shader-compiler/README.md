@@ -96,6 +96,45 @@ naga writes std140 `float[8]` as exactly that; `main` unpacks into private
 `float audio[8]` / `midi[16]`. `tests/template.rs` checks these offsets against
 naga's IR.
 
+## VFX update template
+
+`src/vfx_template.rs` (T304) is a **second template kind**; the particle
+template above is unchanged. One fragment, `update` (fragment id `"update"`):
+
+```glsl
+vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) { ... }
+```
+
+It returns an acceleration. `main` runs once per **alive** particle of a stage-3
+VFX lane: `i = gl_GlobalInvocationID.x`, bounds `i < counters[0]` (alive
+count; the renderer dispatches indirectly), `index = alive[i]`, then
+`v += update(p, v, age, lifetime, time) * deltaTime; p += v * deltaTime`.
+Ageing / killing / spawning are renderer-owned WGSL kernels sharing the same
+buffers (`apps/desktop/src/renderer/src/stage3/vfx/`). Visible to the
+fragment: `time`, `deltaTime`, `throttle`, `float midi[16]`,
+`uint particleIndex`, `float particleSeed` (0..1), `vec4 particleColor`.
+
+```rust
+assemble_vfx_update(fragment, &VfxTemplateOptions) -> Result<Assembly, LocatedDiagnostic>
+compile_vfx_update(fragment, &VfxTemplateOptions) -> ParticleCompile   // same shape as stage 1
+```
+
+| binding | GLSL                                         | WebGPU                                                     |
+| ------- | -------------------------------------------- | ---------------------------------------------------------- |
+| 0       | `buffer Particles { Particle particles[]; }` | storage rw, 64 B/particle                                  |
+| 1       | `buffer AliveList { uint alive[]; }`         | storage rw (read only in practice)                         |
+| 2       | `buffer Counters { uint counters[]; }`       | storage rw (`[0]` = alive count; atomics on the WGSL side) |
+| 3       | `uniform Params { ... }`                     | uniform, 80 B                                              |
+
+`Particle` (AoS, stride 64): `vec4 position` (w = age s) @0, `vec4 velocity`
+(w = lifetime s) @16, `vec4 color` @32, `vec4 attrib` (x = size m, y = seed) @48.
+`Params`: `time` @0, `deltaTime` @4, `throttle` @8, `laneSeed` @12,
+`vec4 midiPacked[4]` @16. `tests/vfx_template.rs` checks them against naga's
+IR. WASM: `compile(src, { template: 'vfxUpdate' })`, layout via
+`vfxTemplateLayout()`. The desktop compiler utility selects the template from
+the request's fragment id (`compileOptionsFor`, `shared/compiler-protocol.ts`),
+so stage-1 requests are called exactly as before.
+
 ## WASM
 
 `crates/shader-compiler-wasm` (cdylib, wasm-bindgen `=0.2.130`,
