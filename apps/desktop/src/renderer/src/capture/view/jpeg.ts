@@ -5,10 +5,46 @@
  * Default is DEFAULT_DECODER (imagedecoder, falls back to bitmap when ImageDecoder is missing); `VITE_CAPTURE_DECODER=bitmap` overrides it. See
  * docs/architecture.md (Capture debug view) for the measured numbers.
  */
+import { isSaneSize } from './limits';
+
 export type DecoderKind = 'bitmap' | 'imagedecoder';
 
 const env = (import.meta.env?.['VITE_CAPTURE_DECODER'] as string | undefined) ?? '';
 export const DEFAULT_DECODER: DecoderKind = env === 'bitmap' ? 'bitmap' : 'imagedecoder';
+
+/**
+ * Width/height from the JPEG SOF marker without decoding (null when none is found). Lets the
+ * caller refuse a tiny file that claims a huge bitmap before the decoder allocates it.
+ */
+export function jpegDimensions(data: Uint8Array): { width: number; height: number } | null {
+  if (data.length < 4 || data[0] !== 0xff || data[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 4 <= data.length) {
+    if (data[i] !== 0xff) return null;
+    const marker = data[i + 1]!;
+    if (marker === 0xff) {
+      i++; // fill byte
+      continue;
+    }
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      i += 2; // standalone markers
+      continue;
+    }
+    const len = (data[i + 2]! << 8) | data[i + 3]!;
+    const isSof =
+      marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+    if (isSof) {
+      if (i + 9 > data.length) return null;
+      return {
+        height: (data[i + 5]! << 8) | data[i + 6]!,
+        width: (data[i + 7]! << 8) | data[i + 8]!,
+      };
+    }
+    if (marker === 0xda) return null; // scan data before any SOF: malformed
+    i += 2 + len;
+  }
+  return null;
+}
 
 export interface Decoded {
   source: CanvasImageSource;
@@ -18,6 +54,12 @@ export interface Decoded {
 }
 
 export async function decodeJpeg(data: Uint8Array, kind: DecoderKind): Promise<Decoded> {
+  const dims = jpegDimensions(data);
+  if (!dims || !isSaneSize(dims.width, dims.height)) {
+    throw new Error(
+      `jpeg refused: ${dims ? `${dims.width}x${dims.height}` : 'no frame header'} outside bounds`,
+    );
+  }
   if (kind === 'imagedecoder' && typeof ImageDecoder !== 'undefined') {
     const dec = new ImageDecoder({ data, type: 'image/jpeg' });
     try {

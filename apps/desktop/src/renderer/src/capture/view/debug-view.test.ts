@@ -148,4 +148,37 @@ describe('CaptureDebugView hidden / shown', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(stats).toEqual([40]);
   });
+
+  it('does not touch the GPU for out-of-bounds section dims', async () => {
+    const { source, emit } = fakeSource();
+    const bad = vi.fn();
+    const raf: (() => void)[] = [];
+    const view = new CaptureDebugView({
+      source: {
+        ...source,
+        onFrame: (cb) =>
+          source.onFrame((f) => {
+            cb({
+              ...f,
+              sections: f.sections.map((x) =>
+                x.name === 'depth' ? { ...x, width: 0, height: 4294967296 } : x,
+              ),
+            });
+            bad();
+          }),
+      },
+      panels: panels(),
+      getDevice: () => ({}) as GPUDevice,
+      onStats: () => {},
+      requestFrame: (cb) => raf.push(cb),
+      cancelFrame: () => {},
+    });
+    view.show();
+    emit(1);
+    raf.splice(0).forEach((f) => f());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(bad).toHaveBeenCalled();
+    expect(gpu.draws).toBe(0);
+    expect(gpu.created).toBe(0);
+  });
 });

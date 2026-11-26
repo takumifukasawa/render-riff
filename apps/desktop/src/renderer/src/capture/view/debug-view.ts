@@ -10,6 +10,7 @@ import type { CapturedFrame, CaptureSource } from '../capture-source';
 import { confidenceToRgba, maskToRgba } from './confidence';
 import { clampRange, DEFAULT_FAR_M, DEFAULT_NEAR_M } from './colormap';
 import { DepthGpu } from './depth-gpu';
+import { isSaneSection, isSaneSize } from './limits';
 import {
   benchDecoders,
   decodeJpeg,
@@ -179,7 +180,11 @@ export class CaptureDebugView {
     const { panels } = this.o;
 
     const depth = section(f, 'depth');
-    if (depth && depth.format === 'f32') {
+    if (
+      depth &&
+      depth.format === 'f32' &&
+      isSaneSection(depth.width, depth.height, depth.data.byteLength, 4)
+    ) {
       const data = sectionAsFloat32(depth);
       this.lastDepth = { data, w: depth.width, h: depth.height };
       this.depthSize = [depth.width, depth.height];
@@ -188,7 +193,11 @@ export class CaptureDebugView {
     }
 
     const conf = section(f, 'confidence');
-    if (conf && conf.format === 'u8') {
+    if (
+      conf &&
+      conf.format === 'u8' &&
+      isSaneSection(conf.width, conf.height, conf.data.length, 1)
+    ) {
       draw2dRgba(
         panels.confidence,
         confidenceToRgba(conf.data, conf.width, conf.height),
@@ -198,7 +207,11 @@ export class CaptureDebugView {
     }
 
     const mask = section(f, 'personMask');
-    if (mask && mask.format === 'u8') {
+    if (
+      mask &&
+      mask.format === 'u8' &&
+      isSaneSection(mask.width, mask.height, mask.data.length, 1)
+    ) {
       this.lastMask = mask.data;
       this.maskSize = [mask.width, mask.height];
     } else {
@@ -222,9 +235,15 @@ export class CaptureDebugView {
         });
       }
       const t0 = this.now();
-      const img = await decodeJpeg(rgb.data, this.o.decoder ?? DEFAULT_DECODER);
+      let img;
+      try {
+        img = await decodeJpeg(rgb.data, this.o.decoder ?? DEFAULT_DECODER);
+      } catch (e) {
+        console.warn('[capture-view] rgb decode failed', e);
+        return;
+      }
       this.decodeEma.add(this.now() - t0);
-      if (!this.active) {
+      if (!this.active || !isSaneSize(img.width, img.height)) {
         img.close();
         return;
       }
