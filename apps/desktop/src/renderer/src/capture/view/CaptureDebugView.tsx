@@ -6,6 +6,7 @@ import { legendStops, DEFAULT_FAR_M, DEFAULT_NEAR_M } from './colormap';
 import { CaptureDebugView as Controller, type Panels, type ViewStats } from './debug-view';
 import { AUTOSHOW } from './shortcut';
 import { getDebugSource } from './source';
+import { listOptions, WIFI_HINT } from './list-options';
 
 const fmt = (n: number | null | undefined, d = 1): string =>
   n === null || n === undefined || !Number.isFinite(n) ? '-' : n.toFixed(d);
@@ -56,8 +57,10 @@ function ConnectionBar({ status }: { status: CaptureStatus | null }) {
   const [sel, setSel] = useState('auto');
   const [manual, setManual] = useState('');
   const [err, setErr] = useState<string | null>(null);
-  const refresh = () => void api?.list().then(setList, (e: unknown) => setErr(String(e)));
-  useEffect(refresh, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [includeWifi, setIncludeWifi] = useState(false);
+  const refresh = () =>
+    void api?.list(listOptions(includeWifi)).then(setList, (e: unknown) => setErr(String(e)));
+  useEffect(refresh, [includeWifi]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const connect = () => {
     if (!api) return;
@@ -92,6 +95,15 @@ function ConnectionBar({ status }: { status: CaptureStatus | null }) {
       <button type="button" className="rounded bg-neutral-800 px-2 py-0.5" onClick={refresh}>
         Refresh
       </button>
+      <label className="flex items-center gap-1" title={WIFI_HINT}>
+        <input
+          type="checkbox"
+          checked={includeWifi}
+          onChange={(e) => setIncludeWifi(e.target.checked)}
+        />
+        Include Wi-Fi (insecure)
+      </label>
+      <span className="text-[10px] opacity-70">{WIFI_HINT}</span>
       <input
         className="w-36 rounded bg-neutral-800 px-1 py-0.5"
         placeholder="host[:port] / usb:id"
