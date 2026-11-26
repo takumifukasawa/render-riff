@@ -11,10 +11,17 @@ import type { CompileRequest, CompileResponse } from './compiler-protocol';
 
 /** Shape of `window.api` exposed by the preload script. Later tasks extend it. */
 export interface SketchApi {
-  load(name: string): Promise<string>;
-  save(name: string, text: string): Promise<void>;
-  /** Fires when the file changes on disk outside this app. Returns an unsubscribe function. */
-  onExternalChange(cb: (change: { name: string; text: string }) => void): () => void;
+  /**
+   * `sketches/<name>/<file>` (default file `acceleration.glsl`). A missing non-default file is
+   * created from `fallback` (the editable function's default text) when given.
+   */
+  load(name: string, file?: string, fallback?: string): Promise<string>;
+  save(name: string, text: string, file?: string): Promise<void>;
+  /**
+   * Fires when a loaded file changes on disk outside this app (`file` is absent for the default
+   * `acceleration.glsl`). Returns an unsubscribe function.
+   */
+  onExternalChange(cb: (change: { name: string; file?: string; text: string }) => void): () => void;
 }
 
 export interface CaptureApi {

@@ -39,7 +39,7 @@ export function compilerLiveUpdate(
       supersede: (rev) => target.supersede(rev),
       onDiagnostics,
       sketchPath: `vfx/${target.laneId}`,
-      displayPath: `vfx/${target.laneId}/update.glsl`,
+      displayPath: `sketches/vfx-${target.laneId}/update.glsl`,
       fragmentId: VFX_UPDATE_FRAGMENT_ID,
       log,
     });
@@ -50,6 +50,8 @@ export interface AppVfxLayerOptions {
   compile: ((req: CompileRequest) => Promise<CompileResponse>) | null;
   midiSlots?: () => ArrayLike<number>;
   initialThrottle?: readonly number[];
+  /** Diagnostics of lane `laneId`'s `update` (full list of its current revision; empty clears). */
+  onDiagnostics?: (laneId: string, list: readonly EditorDiagnostic[]) => void;
   log?: Pick<Console, 'info' | 'warn'>;
 }
 
@@ -59,6 +61,7 @@ export function createAppVfxLayer(o: AppVfxLayerOptions): AppVfxLayer {
     liveUpdate: o.compile ? compilerLiveUpdate(o.compile, o.log) : null,
     midiSlots: o.midiSlots,
     initialThrottle: o.initialThrottle,
+    ...(o.onDiagnostics ? { onDiagnostics: o.onDiagnostics } : {}),
     log: o.log,
   });
 }

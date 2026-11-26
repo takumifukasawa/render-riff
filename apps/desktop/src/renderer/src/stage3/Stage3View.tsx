@@ -16,6 +16,12 @@ import { bindMidiToParams, getMidi } from '../midi';
 import { installVfxDevHook, VFX_FREE_ON, VFX_POINTCLOUD_ON } from './vfx/dev';
 import { VfxHud } from './vfx/VfxHud';
 import { createAppVfxLayer, type AppVfxLayer } from './vfx/vfx-layer';
+import { setActiveVfxLayer } from './vfx/active-layer';
+import {
+  laneFunctionId,
+  loadLaneSources,
+  getFunctionSessions,
+} from '../editor/functions/app-functions';
 
 /** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
 const AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
@@ -69,7 +75,13 @@ function Stage3Canvas() {
       compile: compile ? (req) => compile.compile(req) : null,
       midiSlots: () => getMidi().slots,
       initialThrottle: VFX_POINTCLOUD_ON ? [1] : [],
+      // Lane `update` diagnostics belong to that lane's editable function (editor switcher).
+      onDiagnostics: (laneId, list) =>
+        getFunctionSessions().setDiagnostics(laneFunctionId(laneId), list),
     });
+    // The editor applies lane edits through this layer; saved lane sources go live on open.
+    setActiveVfxLayer(layer);
+    void loadLaneSources(window.api?.sketch);
     const unHook = installVfxDevHook(layer);
     setVfx(layer);
     const c = new Controller({
@@ -103,6 +115,7 @@ function Stage3Canvas() {
       clearInterval(poll);
       if (sw) clearInterval(sw);
       c.stop();
+      setActiveVfxLayer(null);
       unMidi();
       unHook();
       ctl.current = null;

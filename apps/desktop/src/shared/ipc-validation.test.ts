@@ -6,6 +6,7 @@ import {
   assertMaxSeconds,
   assertRecordingFile,
   assertCompileRequest,
+  assertSketchLoad,
   assertSketchSave,
   assertStreamSettings,
   isTrustedSenderUrl,
@@ -164,5 +165,25 @@ describe('assertStreamSettings', () => {
     [{ ...ok, fps: '30' }],
   ])('rejects %j', (v) => {
     expect(() => assertStreamSettings(v)).toThrow(/invalid stream settings/);
+  });
+});
+
+describe('sketch file args (T309)', () => {
+  it('accepts an optional <name>.glsl file and an optional fallback text', () => {
+    expect(() => assertSketchLoad('vfx-pointcloud', 'update.glsl', '// x')).not.toThrow();
+    expect(() => assertSketchLoad('default', undefined, undefined)).not.toThrow();
+    expect(() => assertSketchSave('vfx-pointcloud', 'c', 'update.glsl')).not.toThrow();
+  });
+
+  it('rejects traversal, other extensions and oversized fallbacks', () => {
+    expect(() => assertSketchLoad('default', '../a.glsl', undefined)).toThrow(
+      /invalid sketch file/,
+    );
+    expect(() => assertSketchLoad('default', 'a.txt', undefined)).toThrow(/invalid sketch file/);
+    expect(() => assertSketchLoad('default', 1, undefined)).toThrow(/invalid sketch file/);
+    expect(() => assertSketchLoad('default', 'a.glsl', 'a'.repeat(MAX_CODE_BYTES + 1))).toThrow(
+      /too large/,
+    );
+    expect(() => assertSketchSave('default', 'c', 'x/y.glsl')).toThrow(/invalid sketch file/);
   });
 });

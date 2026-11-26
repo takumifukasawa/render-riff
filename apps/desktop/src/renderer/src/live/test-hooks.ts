@@ -9,6 +9,7 @@
 //     engineStats()                   Engine.getStats()
 //     readParticles(n)                first n particles as plain floats
 //     metrics()                       apply timing ring (see apply-metrics.ts)
+//     functions.*                     editable-function registry: list / active / select / text / dirty / apply(id, text) / diagnostics (T309)
 //     capture.frames()                read-only copy of the capture frame log (S09): one entry per
 //                                     frame delivered to the renderer, live and recorded alike
 //   }
@@ -33,6 +34,19 @@ export interface CaptureLogEntry {
 }
 const CAPTURE_LOG_MAX = 20_000;
 
+/** Editable-function switching (T309): the editor's registry and per-function state. */
+export interface FunctionsHook {
+  list(): { id: string; label: string; sketch: string; file: string }[];
+  active(): string;
+  select(id: string): void;
+  /** The function's editor text (null before its first load). */
+  text(id: string): string | null;
+  dirty(): string[];
+  /** Apply `text` to function `id` (compile + swap), whichever function is active. */
+  apply(id: string, text: string): Promise<{ status: string; diagnostics: number | null }>;
+  diagnostics(id: string): readonly EditorDiagnostic[];
+}
+
 export interface RenderRiffTestHook {
   apply(text: string, opts?: ApplyOptions): Promise<ApplyOutcome>;
   diagnostics(): readonly EditorDiagnostic[];
@@ -41,6 +55,7 @@ export interface RenderRiffTestHook {
   readParticles(n: number): Promise<number[]>;
   metrics(): ApplySample[];
   capture: { frames(): CaptureLogEntry[] };
+  functions?: FunctionsHook;
 }
 
 declare global {
@@ -72,6 +87,7 @@ export function installTestHooks(deps: {
   diagnostics: () => readonly EditorDiagnostic[];
   engine: Engine;
   metrics: () => ApplySample[];
+  functions?: FunctionsHook;
 }): () => void {
   const log: CaptureLogEntry[] = [];
   const unsubs: Array<() => void> = [];
@@ -98,6 +114,7 @@ export function installTestHooks(deps: {
     engineStats: () => deps.engine.getStats(),
     readParticles: async (n) => [...(await deps.engine.readParticles(n))],
     metrics: deps.metrics,
+    ...(deps.functions ? { functions: deps.functions } : {}),
   };
   window.__renderRiffTest = hook;
   return () => {

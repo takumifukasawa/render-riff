@@ -4,10 +4,14 @@ import type { SketchApi } from '../shared/preload-api';
 
 export function createSketchApi(ipc: IpcRenderer): SketchApi {
   return {
-    load: (name) => ipc.invoke(CHANNELS.sketchLoad, name) as Promise<string>,
-    save: (name, text) => ipc.invoke(CHANNELS.sketchSave, name, text) as Promise<void>,
+    load: (name, file, fallback) =>
+      ipc.invoke(CHANNELS.sketchLoad, name, file, fallback) as Promise<string>,
+    save: (name, text, file) => ipc.invoke(CHANNELS.sketchSave, name, text, file) as Promise<void>,
     onExternalChange: (cb) => {
-      const listener = (_e: IpcRendererEvent, change: { name: string; text: string }) => cb(change);
+      const listener = (
+        _e: IpcRendererEvent,
+        change: { name: string; file?: string; text: string },
+      ) => cb(change);
       ipc.on(CHANNELS.sketchExternalChange, listener);
       return () => {
         ipc.removeListener(CHANNELS.sketchExternalChange, listener);

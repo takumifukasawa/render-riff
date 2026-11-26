@@ -14,7 +14,7 @@ Entries below use one heading per item (date + title).
 - Fix: split the WASM package's pure result types into a node-free module and drop `node` from the renderer types.
 
 ## 2026-11-25 Node-only renderer tests type-check under the web tsconfig
-- `engine/layout.test.ts` and `engine/fixtures.test.ts` use `/// <reference types="node" />`, so Node globals leak into the web type check (T05).
+- `packages/vfx/src/free/layout.test.ts` and `engine/fixtures.test.ts` use `/// <reference types="node" />`, so Node globals leak into the web type check (T05).
 - Fix: exclude `**/*.test.ts` from `tsconfig.web.json` and add a test tsconfig. Same fix covers the `node` types entry above.
 
 ## 2026-11-25 Inlined constant expressions have no map entry of their own
