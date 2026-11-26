@@ -1,0 +1,63 @@
+import { SharedResourceMismatchError, SharedResourceRegistry } from '@render-riff/gpu-pass';
+import { describe, expect, it } from 'vitest';
+import { FIELD_DENSITY_USE, FIELD_GRID_USE } from './blocks-field';
+import { generateLaneShaders, SHARED_GROUP } from './codegen';
+import { POINT_CLOUD } from './effects/point-cloud';
+import { resolveEffect, type EffectDef } from './schema';
+import { VfxLayer } from './vfx-layer';
+import { DEFAULT_LANE_CONFIG } from './lanes';
+
+function withFieldBlocks(): EffectDef {
+  const def = JSON.parse(JSON.stringify(POINT_CLOUD)) as EffectDef;
+  def.nodes.splice(4, 0, { id: 'avoid', block: 'AvoidDensity', params: { strength: 2 } });
+  def.nodes.push({ id: 'splat', block: 'SplatDensity', params: { weight: 3 } });
+  return def;
+}
+
+describe('field blocks (SplatDensity / AvoidDensity)', () => {
+  it('bind field.density + field.grid once in group 1 of the post kernel only', () => {
+    const s = generateLaneShaders(resolveEffect(withFieldBlocks()));
+    expect(s.shared.post.map((x) => [x.binding, x.use.name])).toEqual([
+      [0, 'field.density'],
+      [1, 'field.grid'],
+    ]);
+    expect(s.shared.spawn).toEqual([]);
+    expect(s.post).toContain(
+      `@group(${SHARED_GROUP}) @binding(0) var<storage, read_write> fieldDensity: array<atomic<u32>>;`,
+    );
+    expect(s.post).toContain(
+      `@group(${SHARED_GROUP}) @binding(1) var<uniform> fieldGrid: FieldGrid;`,
+    );
+    expect(s.post.match(/struct FieldGrid/g)).toHaveLength(1);
+    expect(s.post.match(/fn vfxFieldSample\(/g)).toHaveLength(1);
+    expect(s.post).toContain('blk_AvoidDensity(&pt, &ctx');
+    expect(s.post).toContain('blk_SplatDensity(&pt, &ctx');
+    expect(s.spawn).not.toContain('@group(1)');
+  });
+
+  it('effects without them generate no group 1 (unchanged kernels)', () => {
+    const s = generateLaneShaders(resolveEffect(POINT_CLOUD));
+    expect(s.shared).toEqual({ post: [], spawn: [] });
+    expect(s.post).not.toContain('@group(1)');
+  });
+
+  const fx = (def: EffectDef) => new Map([[def.id, def]]);
+
+  it('a lane registers as a user; a field with another layout version fails at registration', () => {
+    const def = withFieldBlocks();
+    const ok = new SharedResourceRegistry();
+    ok.declare({ ...FIELD_DENSITY_USE, provider: 'field', elements: 20480 });
+    ok.declare({ ...FIELD_GRID_USE, provider: 'field', elements: 1 });
+    new VfxLayer({ config: DEFAULT_LANE_CONFIG, effects: fx(def), shared: ok });
+    expect(ok.list().flatMap((r) => r.users.map((u) => `${r.decl.name}:${u.user}`))).toEqual([
+      'field.density:vfx:pointcloud',
+      'field.grid:vfx:pointcloud',
+    ]);
+
+    const bad = new SharedResourceRegistry();
+    bad.declare({ ...FIELD_DENSITY_USE, provider: 'field', elements: 20480, version: 2 });
+    expect(
+      () => new VfxLayer({ config: DEFAULT_LANE_CONFIG, effects: fx(def), shared: bad }),
+    ).toThrow(SharedResourceMismatchError);
+  });
+});

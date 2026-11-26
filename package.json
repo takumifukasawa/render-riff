@@ -6,6 +6,7 @@
   "workspaces": [
     "apps/desktop",
     "apps/ios",
+    "packages/field",
     "packages/frame-format",
     "packages/gpu-pass",
     "packages/params",

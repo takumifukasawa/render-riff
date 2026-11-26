@@ -12,8 +12,15 @@ import {
   type CaptureTextures,
   type FrameTargets,
   type PipelineApplyResult as ApplyResult,
+  type SharedUse,
 } from '@render-riff/gpu-pass';
-import { B, generateLaneShaders, type LaneShaders } from '../codegen';
+import {
+  B,
+  generateLaneShaders,
+  SHARED_GROUP,
+  type LaneShaders,
+  type SharedSlot,
+} from '../codegen';
 import {
   ARGS,
   ARGS_BYTES,
@@ -50,6 +57,12 @@ export interface LaneFrameInput {
   camera: GPUBuffer;
   /** Host capture textures (@render-riff/gpu-pass); null until RGB + depth + pose are live. */
   capture: CaptureTextures | null;
+}
+
+interface SharedKernel {
+  slots: SharedSlot[];
+  layout: GPUBindGroupLayout;
+  cache: { key: GPUBuffer[]; group: GPUBindGroup } | null;
 }
 
 type Waiter = (status: 'applied' | 'stale' | 'disposed', firstFrameAt: number | null) => void;
@@ -96,6 +109,12 @@ export class LaneGpu {
     render: [GPUBindGroup, GPUBindGroup];
   } | null = null;
   private spawnCache: { key: unknown[]; groups: [GPUBindGroup, GPUBindGroup] } | null = null;
+  /** Group 1 (shared buffers, T308) per kernel that binds any; null = none. */
+  private readonly sharedK: {
+    post: SharedKernel | null;
+    spawn: SharedKernel | null;
+  };
+  private readonly fallbacks = new Map<string, GPUBuffer>();
   /** Index of the alive list the last finalize published (the one drawn). */
   private cur = 0;
   private frame = 0;
@@ -110,6 +129,8 @@ export class LaneGpu {
     private readonly device: GPUDevice,
     readonly effect: ResolvedEffect,
     private readonly now: () => number = () => performance.now(),
+    /** Registered shared-buffer uses by resource name (VfxLayer registers them, T308). */
+    private readonly sharedUses: ReadonlyMap<string, SharedUse> = new Map(),
   ) {
     const label = `vfx:${effect.def.id}`;
     this.cap = effect.def.capacity;
@@ -198,10 +219,34 @@ export class LaneGpu {
         sto(B.aliveCur, true, V),
       ]),
     };
-    const compute = (name: string, code: string, layout: GPUBindGroupLayout) =>
+    const sharedKernel = (name: string, slots: SharedSlot[]): SharedKernel | null =>
+      slots.length === 0
+        ? null
+        : {
+            slots,
+            layout: bgl(
+              `${name} shared`,
+              slots.map(({ binding, use }) =>
+                use.kind === 'uniform' ? uni(binding, C) : sto(binding),
+              ),
+            ),
+            cache: null,
+          };
+    this.sharedK = {
+      post: sharedKernel('post', this.shaders.shared.post),
+      spawn: sharedKernel('spawn', this.shaders.shared.spawn),
+    };
+    const compute = (
+      name: string,
+      code: string,
+      layout: GPUBindGroupLayout,
+      shared: SharedKernel | null = null,
+    ) =>
       device.createComputePipeline({
         label: `${label} ${name}`,
-        layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+        layout: device.createPipelineLayout({
+          bindGroupLayouts: shared ? [layout, shared.layout] : [layout],
+        }),
         compute: {
           module: device.createShaderModule({ label: `${label} ${name}`, code }),
           entryPoint: 'main',
@@ -209,8 +254,8 @@ export class LaneGpu {
       });
     this.prepareP = compute('prepare', this.shaders.prepare, this.layouts.fixed);
     this.finalizeP = compute('finalize', this.shaders.finalize, this.layouts.fixed);
-    this.postP = compute('post', this.shaders.post, this.layouts.post);
-    this.spawnP = compute('spawn', this.shaders.spawn, this.layouts.spawn);
+    this.postP = compute('post', this.shaders.post, this.layouts.post, this.sharedK.post);
+    this.spawnP = compute('spawn', this.shaders.spawn, this.layouts.spawn, this.sharedK.spawn);
     this.fixedBind = device.createBindGroup({
       layout: this.layouts.fixed,
       entries: [
@@ -383,6 +428,34 @@ export class LaneGpu {
     return groups;
   }
 
+  /** Zeroed stand-in when a shared buffer is not provided (the blocks then do nothing). */
+  private fallback(slot: SharedSlot): GPUBuffer {
+    const u = slot.use;
+    let b = this.fallbacks.get(u.name);
+    if (!b) {
+      const size = Math.max(16, u.elementBytes * Math.max(1, u.minElements ?? 1));
+      b = this.device.createBuffer({
+        label: `vfx:${this.effect.def.id} fallback ${u.name}`,
+        size: Math.ceil(size / 16) * 16,
+        usage: u.kind === 'uniform' ? GPUBufferUsage.UNIFORM : GPUBufferUsage.STORAGE,
+      });
+      this.fallbacks.set(u.name, b);
+    }
+    return b;
+  }
+
+  private sharedBind(k: SharedKernel): GPUBindGroup {
+    const bufs = k.slots.map((s) => this.sharedUses.get(s.use.name)?.get()?.buffer ?? null);
+    const key = bufs.map((b, i) => b ?? this.fallback(k.slots[i]!));
+    if (k.cache && k.cache.key.every((b, i) => b === key[i])) return k.cache.group;
+    const group = this.device.createBindGroup({
+      layout: k.layout,
+      entries: k.slots.map((s, i) => ({ binding: s.binding, resource: { buffer: key[i]! } })),
+    });
+    k.cache = { key, group };
+    return group;
+  }
+
   private input: LaneFrameInput | null = null;
 
   /** CPU part of a frame: uniforms (queue writes) and the update swap. */
@@ -478,10 +551,12 @@ export class LaneGpu {
     }
     pass.setPipeline(this.postP);
     pass.setBindGroup(0, b.post[cur]);
+    if (this.sharedK.post) pass.setBindGroup(SHARED_GROUP, this.sharedBind(this.sharedK.post));
     pass.dispatchWorkgroupsIndirect(this.args, ARGS.update);
     if (f.capture) {
       pass.setPipeline(this.spawnP);
       pass.setBindGroup(0, this.spawnBinds(f.camera, f.capture)[cur]);
+      if (this.sharedK.spawn) pass.setBindGroup(SHARED_GROUP, this.sharedBind(this.sharedK.spawn));
       pass.dispatchWorkgroupsIndirect(this.args, ARGS.spawn);
     }
     pass.setPipeline(this.finalizeP);
@@ -590,6 +665,7 @@ export class LaneGpu {
       ...this.alive,
       this.laneBuf,
       this.updBuf,
+      ...this.fallbacks.values(),
     ])
       b.destroy();
     this.timer.dispose();

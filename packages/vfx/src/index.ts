@@ -1,4 +1,5 @@
 export * from './blocks';
+export * from './blocks-field';
 export * from './codegen';
 export * from './effects/point-cloud';
 export * from './filter';

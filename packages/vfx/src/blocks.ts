@@ -17,6 +17,9 @@
  *   `rgbTex`, `rgbSampler`).
  */
 
+import type { SharedBufferExpect } from '@render-riff/gpu-pass';
+import { FIELD_BLOCKS } from './blocks-field';
+
 export type VfxStage = 'spawn' | 'initialize' | 'update' | 'output';
 export const VFX_STAGES: readonly VfxStage[] = ['spawn', 'initialize', 'update', 'output'];
 
@@ -62,6 +65,17 @@ export type ParamDef = ParamDefBase &
     | { type: 'enum'; default: string; options: readonly string[] }
   );
 
+/**
+ * A shared GPU buffer a block binds (T308): the contract it expects (@render-riff/gpu-pass
+ * SharedResourceRegistry, checked when the lane registers) + how codegen declares it
+ * (`@group(1)`, one binding per distinct resource per kernel: `var<uniform> <variable>: <wgslType>`
+ * or `var<storage, read_write> <variable>: <wgslType>`).
+ */
+export interface BlockSharedBinding extends SharedBufferExpect {
+  variable: string;
+  wgslType: string;
+}
+
 export interface BlockDef {
   id: string;
   stage: VfxStage;
@@ -75,6 +89,10 @@ export interface BlockDef {
   kills?: true;
   /** WGSL function source (`blk_<id>`), plus any `Out_<id>` struct it returns. */
   wgsl: string;
+  /** Shared buffers bound in `@group(1)` of the block's kernel (blocks-field.ts). */
+  shared?: readonly BlockSharedBinding[];
+  /** WGSL emitted once per kernel per `key` (structs / helpers several blocks share). */
+  preludes?: readonly { key: string; wgsl: string }[];
 }
 
 const SPAWN_FROM_DEPTH: BlockDef = {
@@ -371,5 +389,6 @@ export const BLOCKS: ReadonlyMap<string, BlockDef> = new Map(
     AGE_AND_KILL,
     OUTPUT_POINT,
     OUTPUT_QUAD,
+    ...FIELD_BLOCKS,
   ].map((b) => [b.id, b]),
 );

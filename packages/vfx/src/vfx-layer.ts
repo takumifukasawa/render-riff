@@ -18,7 +18,10 @@ import type {
   FrameTargets,
   Pass,
   PipelineApplyResult,
+  SharedResourceRegistry,
+  SharedUse,
 } from '@render-riff/gpu-pass';
+import { sharedSlots } from './codegen';
 import { LaneGpu, type LaneGpuStats } from './gpu/lane-gpu';
 import { applyLaneParam, laneParamSchema, THROTTLE_PARAM } from './lane-params';
 import { DEFAULT_LANE_CONFIG, effectForLane, LaneController, type LaneConfig } from './lanes';
@@ -78,6 +81,13 @@ export interface VfxLayerOptions<
   initialThrottle?: readonly number[];
   onDiagnostics?: (laneId: string, list: readonly D[]) => void;
   log?: Pick<Console, 'info' | 'warn'>;
+  /**
+   * Host's shared-buffer registry (T308). Lanes whose blocks bind shared buffers (SplatDensity,
+   * AvoidDensity -> `field.*`) register as users `vfx:<lane>` in the constructor: a provider
+   * with another layout throws `SharedResourceMismatchError` there. Absent = those blocks see
+   * zeroed fallback buffers and do nothing.
+   */
+  shared?: SharedResourceRegistry;
 }
 
 interface Lane<O extends VfxApplyOutcome, D extends VfxDiagnostic> {
@@ -87,6 +97,7 @@ interface Lane<O extends VfxApplyOutcome, D extends VfxDiagnostic> {
   gpu: LaneGpu | null;
   apply: LiveUpdate<O> | null;
   diagnostics: readonly D[];
+  shared: Map<string, SharedUse>;
 }
 
 export class VfxLayer<
@@ -111,7 +122,14 @@ export class VfxLayer<
         else applyLaneParam(effect, id, value);
       });
       params.setAny(THROTTLE_PARAM, finiteOr0(o.initialThrottle?.[i]));
+      const shared = new Map<string, SharedUse>();
+      if (o.shared) {
+        const nodes = [effect.spawn, ...effect.initialize, ...effect.update, effect.output];
+        for (const { use } of sharedSlots(nodes))
+          shared.set(use.name, o.shared.use(`vfx:${effect.def.id}`, use));
+      }
       return {
+        shared,
         ctl,
         params,
         source: effect.def.update.source,
@@ -199,7 +217,7 @@ export class VfxLayer<
   private attach(device: GPUDevice): void {
     this.device = device;
     for (const l of this.lanes) {
-      const gpu = new LaneGpu(device, l.ctl.effect);
+      const gpu = new LaneGpu(device, l.ctl.effect, undefined, l.shared);
       l.gpu = gpu;
       const factory = this.o.liveUpdate;
       if (factory) {

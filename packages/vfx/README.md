@@ -9,6 +9,7 @@ WebGPU types, `@render-riff/gpu-pass` (Pass / FrameContext / Camera block / pipe
 | File                                               | Role                                                                                            |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `schema.ts`, `blocks.ts`                           | Effect definition (`render-riff.vfx-effect` v1) + block registry, `validateEffect`              |
+| `blocks-field.ts`                                  | `SplatDensity` / `AvoidDensity` (3D grid field, T308) via shared buffers in `@group(1)`         |
 | `codegen.ts`, `layout.ts`                          | WGSL kernels per lane; GPU layout (mirrors the compiler's vfxUpdate template, `layout.test.ts`) |
 | `lanes.ts`, `spawn.ts`, `filter.ts`, `pool-sim.ts` | Lane config (v2), LaneController (throttle, sleep, spawn request), CPU mirrors                  |
 | `lane-params.ts`                                   | A lane's ParamSet `vfx.<effect id>`: `throttle` + live node params (`<node>.<param>`)           |
@@ -23,6 +24,9 @@ WebGPU types, `@render-riff/gpu-pass` (Pass / FrameContext / Camera block / pipe
   `target.applyCompute(wgsl, revision)` / `target.supersede(revision)` build and swap the compiled
   WGSL. The app wires its compiler host + apply controller (`apps/desktop/.../stage3/vfx/vfx-layer.ts`);
   without it the lanes run the effect's built-in update.
+- **Shared buffers** (T308): pass `options.shared` (the host's `SharedResourceRegistry`); lanes
+  whose blocks bind shared buffers register as users `vfx:<lane>` in the constructor (a mismatch
+  throws there). Without it the field blocks see zeroed fallbacks and do nothing.
 - **Params**: register `layer.paramSets()` on a `ParamRegistry`; MIDI / UI / presets address
   `vfx.<lane>.throttle`, `vfx.<lane>.size.size`, ... Lane config v2 has no MIDI field.
 
