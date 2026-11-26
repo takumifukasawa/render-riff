@@ -1,0 +1,351 @@
+// Stage-3 E2E (T311): the M1 / M2 / M3 demos on a LOOPING RECORDING, no live sender. The clip is the
+// deterministic synthetic demo clip (packages/frame-format/tools/demo-clip.ts): a desk with a
+// magenta marker, a standing person, a camera panning +-0.4 rad with a 10 s period, and a hand that
+// comes toward the camera at t = 5 s. Ground truth (camera pose, hand, person) comes from the same
+// helpers that generated the frames, so the app is checked against geometry. Frame id k + 1 is clip
+// time k / 30 s (loops repeat the ids).
+//
+// Swapping in a real clip (T310): set RENDER_RIFF_DEMO_CLIP=/path/to/clip.rrclip. The geometric
+// assertions only hold for the synthetic clip and are skipped for a real one (only the
+// "lanes alive" / "live edit" checks run).
+import { electronBgExecutable } from '../../../scripts/electron-bg.mjs';
+import {
+  _electron as electron,
+  test,
+  expect,
+  type ElectronApplication,
+  type Page,
+} from '@playwright/test';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type {} from '../src/renderer/src/preload-check'; // Window.api typing
+import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRiffStage3 typing
+import {
+  DEMO_DEFAULTS,
+  DEMO_MARKER,
+  demoCameraPose,
+  demoHand,
+  demoPointAhead,
+  distanceToHuman,
+  generateDemoClip,
+} from '../../../packages/frame-format/tools/demo-clip';
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const FPS = DEMO_DEFAULTS.fps;
+const SYNTHETIC = !process.env['RENDER_RIFF_DEMO_CLIP'];
+
+let app: ElectronApplication;
+let page: Page;
+let userData: string;
+
+/** Clip time (s) of a frame id (ids repeat per loop). */
+const clipTime = (id: number): number => (id - 1) / FPS;
+
+interface VfxHook {
+  setThrottle(id: string, v: number): void;
+  stats(): { id: string; alive: number | null; sleeping: boolean; ms: number | null }[];
+  sampleParticles(id: string, max?: number): Promise<Particles | null>;
+  sampleMotion(id: string): Promise<{ alive: number; meanVelocity: number[] } | null>;
+  source(id: string): string;
+  apply(id: string, glsl: string): Promise<{ status: string; diagnostics: unknown[] } | null>;
+}
+interface Particles {
+  alive: number;
+  particles: {
+    position: number[];
+    velocity: number[];
+    age: number;
+    lifetime: number;
+    seed: number;
+  }[];
+}
+/** Runs `fn(window.__renderRiffVfx, arg)` in the page (fn must not capture variables). */
+const vfx = <A, R>(fn: (h: VfxHook, arg: A) => R | Promise<R>, arg?: A): Promise<R> =>
+  page.evaluate(
+    ([src, a]) =>
+      (
+        new Function('h', 'a', `return (${src as string})(h, a)`) as (
+          h: unknown,
+          a: unknown,
+        ) => unknown
+      )((window as unknown as { __renderRiffVfx: unknown }).__renderRiffVfx, a) as never,
+    [fn.toString(), arg] as const,
+  );
+const lastFrameId = (): Promise<number> =>
+  page.evaluate(() => window.__renderRiffStage3!.state().lastFrameId ?? 0);
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async () => {
+  test.setTimeout(180_000);
+  userData = mkdtempSync(join(tmpdir(), 'render-riff-e2e-stage3-'));
+  const recordings = join(userData, 'recordings');
+  mkdirSync(recordings, { recursive: true });
+  const clipPath = join(recordings, 'demo.rrclip');
+  if (SYNTHETIC) writeFileSync(clipPath, await generateDemoClip());
+  else copyFileSync(process.env['RENDER_RIFF_DEMO_CLIP']!, clipPath);
+  app = await electron.launch({
+    args: ['.', `--user-data-dir=${userData}`],
+    cwd: appDir,
+    executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
+    env: { ...process.env, RENDER_RIFF_BACKGROUND: '1' } as Record<string, string>,
+  });
+  page = await app.firstWindow();
+  await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
+    timeout: 90_000,
+  });
+  // Open the stage-3 view (Cmd+Shift+3) and loop the clip.
+  await page.keyboard.press('Meta+Shift+3');
+  await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+    timeout: 30_000,
+  });
+  const pb = await page.evaluate(() =>
+    window.api!.capture.play({ file: 'demo.rrclip', loop: true }),
+  );
+  expect(pb.active).toBe(true);
+  await expect.poll(lastFrameId, { timeout: 30_000 }).toBeGreaterThan(5);
+});
+
+test.afterAll(async () => {
+  await app?.close();
+  if (userData) rmSync(userData, { recursive: true, force: true });
+});
+
+test('the clip loops through the stage-3 view (ids wrap, orientation metadata applied)', async () => {
+  test.setTimeout(90_000);
+  // Poll until an id wrap is seen (a loaded host starts / paces playback late): up to 45 s.
+  const ids: number[] = [];
+  let wraps = 0;
+  const t0 = Date.now();
+  while (wraps < 1 && Date.now() - t0 < 45_000) {
+    ids.push(await lastFrameId());
+    const n = ids.length;
+    if (n > 1 && ids[n - 1]! < ids[n - 2]! - 100) wraps++;
+    await page.waitForTimeout(100);
+  }
+  expect(Math.max(...ids)).toBeGreaterThan(200);
+  expect(wraps).toBeGreaterThanOrEqual(1);
+  const st = await page.evaluate(() => window.__renderRiffStage3!.state());
+  expect(st.mode).toBe('phone');
+  expect(st.error).toBeNull();
+});
+
+test('M1: PointCloud lane is alive and its particles sit on the clip geometry (world space)', async () => {
+  await vfx((h) => h.setThrottle('pointcloud', 1));
+  await expect
+    .poll(() => vfx((h) => h.stats().find((s) => s.id === 'pointcloud')!.alive ?? 0), {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(0);
+  if (!SYNTHETIC) return;
+  // Every spawned point comes from a person-mask pixel: it must lie on the person cylinder or the
+  // hand of the clip (nearest surface at the capture time, +-0.15 s for the readback / frame lag).
+  let checked = 0;
+  let near = 0;
+  for (let round = 0; round < 6; round++) {
+    const before = await lastFrameId();
+    const s = await vfx((h) => h.sampleParticles('pointcloud', 4000));
+    const after = await lastFrameId();
+    expect(s).not.toBeNull();
+    const t = clipTime(Math.round((before + after) / 2));
+    for (const p of s!.particles) {
+      const d = Math.min(
+        ...[-0.15, -0.1, -0.05, 0, 0.05].map((dt) =>
+          distanceToHuman(p.position as [number, number, number], t + dt),
+        ),
+      );
+      checked++;
+      if (d < 0.2) near++;
+    }
+    await page.waitForTimeout(150);
+  }
+  console.log(`[stage3] M1 particles checked=${checked} near=${near}`);
+  expect(checked).toBeGreaterThan(200);
+  expect(near / checked).toBeGreaterThan(0.9);
+  await vfx((h) => h.setThrottle('pointcloud', 0));
+});
+
+test('M2: the cube is fixed in world space and the clip hand occludes it', async () => {
+  test.setTimeout(90_000);
+  // C places the cube in front of the live phone pose (the key path)...
+  await page.keyboard.press('c');
+  await expect
+    .poll(() => page.evaluate(() => window.__renderRiffStage3!.state().cubePlaced))
+    .toBe(true);
+  if (!SYNTHETIC) return;
+  // ...then place it exactly one metre in front of the clip's camera at t = 5 s, where the hand
+  // comes in along the optical axis.
+  const pose5 = demoCameraPose(5);
+  await page.evaluate(
+    (c) => window.__renderRiffStage3!.placeCubeFromPose(c, 1, 0.3),
+    pose5.cameraToWorld,
+  );
+  const world = demoPointAhead(5, 1);
+  const marker = DEMO_MARKER.center;
+  const st0 = await page.evaluate(() => window.__renderRiffStage3!.state());
+  for (let i = 0; i < 3; i++) expect(st0.cube!.center[i]).toBeCloseTo(world[i]!, 4);
+
+  // One and a bit loops of per-frame samples (canvas colour blobs + projections of the world points).
+  const samples = await page.evaluate(
+    async ({ ms, marker }) => {
+      const h = window.__renderRiffStage3!;
+      const c0 = h.state().cube!.center;
+      const out = [];
+      const t0 = performance.now();
+      while (performance.now() - t0 < ms) {
+        const c = await h.sampleColors();
+        out.push({
+          ...c,
+          cubeProj: h.project(c0),
+          markerProj: h.project(marker as [number, number, number]),
+        });
+      }
+      return { out, cubeAfter: h.state().cube!.center };
+    },
+    { ms: 12_500, marker },
+  );
+  // World-fixed: the cube centre never moved.
+  for (let i = 0; i < 3; i++) expect(samples.cubeAfter[i]).toBeCloseTo(world[i]!, 6);
+  const rows = samples.out
+    .filter((s) => s.frameId !== null)
+    .map((s) => ({ ...s, t: clipTime(s.frameId!) }));
+  expect(rows.length).toBeGreaterThan(100);
+
+  // 1. It follows the world: the projection sweeps across the screen with the pan, and the
+  //    rendered cube pixels sit on that projection (not stuck at a screen position).
+  const visible = rows.filter((r) => r.cube.count > 40 && r.hand.count < 20);
+  expect(visible.length).toBeGreaterThan(40);
+  const us = visible.map((r) => r.cube.cx!);
+  expect(Math.max(...us) - Math.min(...us)).toBeGreaterThan(0.2);
+  for (const r of visible) {
+    expect(Math.abs(r.cube.cx! - r.cubeProj!.u)).toBeLessThan(0.04);
+    expect(Math.abs(r.cube.cy! - r.cubeProj!.v)).toBeLessThan(0.06);
+  }
+  //    The desk marker (background) moves with the same world: its pixels match its projection.
+  const markers = rows.filter((r) => r.marker.count > 8 && r.hand.count < 20);
+  expect(markers.length).toBeGreaterThan(40);
+  for (const r of markers) {
+    expect(Math.abs(r.marker.cx! - r.markerProj!.u)).toBeLessThan(0.04);
+    expect(Math.abs(r.marker.cy! - r.markerProj!.v)).toBeLessThan(0.06);
+  }
+
+  // 2. Occlusion: while the hand (nearer than the cube) crosses it, the cube's visible pixels drop.
+  const base = rows
+    .filter((r) => r.hand.count === 0 && r.cube.count > 40 && (r.t < 3.8 || r.t > 6.2))
+    .map((r) => r.cube.count)
+    .sort((a, b) => a - b);
+  expect(base.length).toBeGreaterThan(20);
+  const baseline = base[Math.floor(base.length / 2)]!;
+  const hit = rows.filter((r) => r.t > 4.8 && r.t < 5.2);
+  expect(hit.length).toBeGreaterThan(5);
+  console.log(
+    `[stage3] M2 visible=${visible.length} markers=${markers.length} baseline=${baseline} hitMin=${Math.min(...hit.map((r) => r.cube.count))} hitHandMax=${Math.max(...hit.map((r) => r.hand.count))} uRange=${(Math.max(...us) - Math.min(...us)).toFixed(2)}`,
+  );
+  expect(Math.min(...hit.map((r) => r.cube.count))).toBeLessThan(0.3 * baseline);
+  expect(Math.max(...hit.map((r) => r.hand.count))).toBeGreaterThan(50);
+  // the hand really is nearer than the cube there (ground truth)
+  expect(demoHand(5)!.distance).toBeLessThan(1);
+});
+
+test('M3: lane particles persist in world space while the camera pans; a live update edit changes motion without a reset', async () => {
+  test.setTimeout(90_000);
+  await vfx((h) => {
+    h.setThrottle('trails', 1);
+  });
+  await expect
+    .poll(() => vfx((h) => h.stats().find((s) => s.id === 'trails')!.alive ?? 0), {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(50);
+
+  if (SYNTHETIC) {
+    // Wait for the fast part of the pan (clip t ~ 9.0 .. 9.6, yaw changing ~0.25 rad/s).
+    await expect
+      .poll(async () => clipTime(await lastFrameId()), { timeout: 30_000, intervals: [20] })
+      .toBeGreaterThan(8.95);
+    const a0 = await lastFrameId();
+    const s0 = (await vfx((h) => h.sampleParticles('trails', 4000)))!;
+    const a1 = await lastFrameId();
+    await page.waitForTimeout(450);
+    const b0 = await lastFrameId();
+    const s1 = (await vfx((h) => h.sampleParticles('trails', 4000)))!;
+    const b1 = await lastFrameId();
+    const t0 = clipTime((a0 + a1) / 2);
+    const t1 = clipTime((b0 + b1) / 2);
+    // (ids wrapped between the samples? then the pose comparison below is meaningless: retry-less skip)
+    expect(t1).toBeGreaterThan(t0);
+    const seeds = new Map(s1.particles.map((p) => [p.seed, p]));
+    // Particles that have nearly stopped (drag) at both samples: their world displacement is
+    // ~their own tiny velocity. A camera-attached particle would swing by the camera motion.
+    const moved: number[] = [];
+    for (const p of s0.particles) {
+      const q = seeds.get(p.seed);
+      if (!q || !(q.age > p.age + 0.2)) continue;
+      const sp = (v: number[]) => Math.hypot(v[0]!, v[1]!, v[2]!);
+      if (p.age < 0.5 || sp(p.velocity) > 0.3 || sp(q.velocity) > 0.3) continue;
+      moved.push(
+        Math.hypot(
+          q.position[0]! - p.position[0]!,
+          q.position[1]! - p.position[1]!,
+          q.position[2]! - p.position[2]!,
+        ),
+      );
+    }
+    expect(moved.length).toBeGreaterThan(15);
+    moved.sort((a, b) => a - b);
+    const medianMoved = moved[Math.floor(moved.length / 2)]!;
+    // How far a camera-attached particle at the median distance (1.8 m) would have moved.
+    const pa = demoCameraPose(t0);
+    const pb = demoCameraPose(t1);
+    const rel = [0, 0, -1.8];
+    const at = (p: ReturnType<typeof demoCameraPose>) => [
+      p.position[0] + p.right[0] * rel[0]! + p.up[0] * rel[1]! + p.back[0] * -rel[2]!,
+      p.position[1] + p.right[1] * rel[0]! + p.up[1] * rel[1]! + p.back[1] * -rel[2]!,
+      p.position[2] + p.right[2] * rel[0]! + p.up[2] * rel[1]! + p.back[2] * -rel[2]!,
+    ];
+    const A = at(pa);
+    const B = at(pb);
+    const attachedShift = Math.hypot(A[0]! - B[0]!, A[1]! - B[1]!, A[2]! - B[2]!);
+    console.log(
+      `[stage3] M3 matched=${moved.length} medianMoved=${medianMoved.toFixed(3)} attachedShift=${attachedShift.toFixed(3)} t0=${t0.toFixed(2)} t1=${t1.toFixed(2)}`,
+    );
+    expect(attachedShift).toBeGreaterThan(0.12); // the pan is big enough to tell the two apart
+    expect(medianMoved).toBeLessThan(0.4 * attachedShift);
+  }
+
+  // Live edit of the lane's update while the clip loops: motion changes, particles are kept.
+  const original = await vfx((h) => h.source('trails'));
+  const before = (await vfx((h) => h.sampleParticles('trails', 4000)))!;
+  const mean = (s: Particles, k: number) =>
+    s.particles.reduce((a, p) => a + p.velocity[k]!, 0) / Math.max(1, s.particles.length);
+  const edit = `vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time) {
+    return vec3(0.0, 12.0, 0.0);
+}
+`;
+  const r = await vfx((h, glsl) => h.apply('trails', glsl as string), edit);
+  expect(r?.status).toBe('applied');
+  expect(r?.diagnostics ?? []).toHaveLength(0);
+  await page.waitForTimeout(300);
+  const after = (await vfx((h) => h.sampleParticles('trails', 4000)))!;
+  // Motion changed: the mean vertical velocity rose clearly (it was ~0 before)...
+  expect(mean(after, 1)).toBeGreaterThan(mean(before, 1) + 0.8);
+  // ...and nothing was reset: particles of the "before" sample are still there, older.
+  const afterBySeed = new Map(after.particles.map((p) => [p.seed, p]));
+  let kept = 0;
+  for (const p of before.particles) {
+    const q = afterBySeed.get(p.seed);
+    if (q && q.age > p.age) kept++;
+  }
+  expect(after.alive).toBeGreaterThan(0.4 * before.alive);
+  console.log(
+    `[stage3] M3 edit meanVy ${mean(before, 1).toFixed(2)} -> ${mean(after, 1).toFixed(2)} alive ${before.alive} -> ${after.alive} kept=${kept}/${before.particles.length}`,
+  );
+  expect(kept).toBeGreaterThan(0.05 * before.particles.length);
+
+  // restore the lane's own update
+  const back = await vfx((h, glsl) => h.apply('trails', glsl as string), original);
+  expect(back?.status).toBe('applied');
+  await vfx((h) => h.setThrottle('trails', 0));
+});

@@ -53,6 +53,8 @@ export interface VfxDevHook {
   apply(id: string, glsl: string): ReturnType<VfxLayer['applyUpdate']>;
   diagnostics(id: string): ReturnType<VfxLayer['diagnostics']>;
   sampleMotion(id: string): ReturnType<VfxLayer['sampleMotion']>;
+  /** Up to `max` alive particles (world position, velocity, age, lifetime, seed); T311 e2e. */
+  sampleParticles(id: string, max?: number): ReturnType<VfxLayer['sampleParticles']>;
 }
 
 declare global {
@@ -71,6 +73,7 @@ export function installVfxDevHook(layer: VfxLayer): () => void {
     apply: (id, glsl) => layer.applyUpdate(id, glsl),
     diagnostics: (id) => layer.diagnostics(id),
     sampleMotion: (id) => layer.sampleMotion(id),
+    sampleParticles: (id, max) => layer.sampleParticles(id, max),
   };
   let timer: ReturnType<typeof setTimeout> | null = null;
   if (VFX_DEV_EDIT_MS > 0) {

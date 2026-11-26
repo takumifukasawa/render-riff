@@ -25,6 +25,7 @@
     "test": "vitest run",
     "build:wasm": "bash scripts/build-wasm.sh",
     "measure": "node scripts/measure.mjs",
+    "measure:budget": "node scripts/measure-budget.mjs",
     "package:dir": "npm run build:wasm && npm run package:dir -w @render-riff/desktop",
     "smoke:packaged": "bash scripts/smoke-packaged.sh"
   },

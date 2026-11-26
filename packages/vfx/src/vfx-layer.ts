@@ -191,6 +191,12 @@ export class VfxLayer<
     return g ? g.sampleMotion() : null;
   }
 
+  /** Dev / e2e: up to `max` alive particles of a lane (null before its GPU exists). */
+  async sampleParticles(id: string, max = 2000) {
+    const g = this.lane(id).gpu;
+    return g ? g.sampleParticles(max) : null;
+  }
+
   stats(): VfxLaneStats[] {
     return this.lanes.map((l) => {
       const g = l.gpu?.getStats() ?? {
