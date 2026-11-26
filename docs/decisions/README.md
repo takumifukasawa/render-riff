@@ -13,6 +13,7 @@
 | [0007](0007-capture-feature-plugins.md) | Capture features as plugins (body skeleton etc.), switchable per feature | draft | 2026-11-26 |
 | [0008](0008-vfx-particle-framework.md) | VFX-Graph-like particle framework (lanes, blocks, graph-shaped data) | adopted | 2026-11-26 |
 | [0009](0009-3d-grid-field.md) | World-space 3D grid field (density, atomics, editable fieldUpdate) | adopted | 2026-11-26 |
+| [0010](0010-own-render-pipeline.md) | Own rendering pipeline (no three.js); design properly before stage 4 build | adopted | 2026-11-26 |
 
 ## テンプレート
 
