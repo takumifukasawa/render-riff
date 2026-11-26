@@ -65,6 +65,7 @@ function ConnectionBar({ status }: { status: CaptureStatus | null }) {
       let target;
       if (manual.trim() !== '') target = parseCaptureTarget(manual);
       else if (sel === 'auto') target = { kind: 'auto' as const };
+      else if (sel === 'wifi') target = { kind: 'wifi' as const };
       else target = list.find((c) => c.id === sel)?.target ?? { kind: 'auto' as const };
       setErr(null);
       void api.connect(target).catch((e: unknown) => setErr(String(e)));
@@ -80,10 +81,11 @@ function ConnectionBar({ status }: { status: CaptureStatus | null }) {
         value={sel}
         onChange={(e) => setSel(e.target.value)}
       >
-        <option value="auto">auto (USB first)</option>
+        <option value="auto">USB (default)</option>
+        <option value="wifi">Wi-Fi (insecure, phone must enable it)</option>
         {list.map((c) => (
           <option key={c.id} value={c.id}>
-            {c.link}: {c.label}
+            {c.link === 'wifi' ? 'Wi-Fi (insecure)' : 'USB'}: {c.label}
           </option>
         ))}
       </select>

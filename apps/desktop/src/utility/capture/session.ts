@@ -1,11 +1,11 @@
 /**
  * CaptureSession: owns the connection to one capture target.
  *
- * - Link selection: `resolve(target)` returns link specs in preference order (USB before Wi-Fi
- *   for `auto`); the first one whose connect() succeeds wins.
+ * - Link selection: `resolve(target)` returns link specs in preference order; the first one whose
+ *   connect() succeeds wins. `auto` resolves to USB only (decision 0006: no silent Wi-Fi fallback;
+ *   Wi-Fi is used only for an explicit `wifi` / host:port target).
  * - Reconnect: when the link drops (or stalls past the liveness timeout) the session redials
  *   with exponential backoff until `disconnect()` or a new `connect()`.
- * - Wired preferred: while on Wi-Fi under `auto`, `devicesChanged()` tries USB and switches.
  * - Duplicates: a frame whose id is not newer than the last forwarded one is dropped (overlap
  *   during a link switch, a device resending after reconnect). Restart detection: if frames carry
  *   `meta.sessionId`, a changed sessionId is a new phone session and resets the id sequence; the
@@ -72,6 +72,18 @@ export function backoffDelay(attempt: number, baseMs: number, maxMs: number): nu
   return Math.min(baseMs * 2 ** attempt, maxMs);
 }
 
+/** Shown when `resolve` finds nothing to dial. */
+export function noDeviceMessage(target: CaptureTarget): string {
+  switch (target.kind) {
+    case 'auto':
+      return 'no USB device found: connect the iPhone by USB, or enable Wi-Fi on the phone and pick Wi-Fi';
+    case 'wifi':
+      return 'no Wi-Fi device found: enable "Wi-Fi (insecure)" in the phone app and check the network';
+    default:
+      return 'no capture device found';
+  }
+}
+
 function errMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -109,7 +121,6 @@ export class CaptureSession {
   /** Bumped by connect()/disconnect(); async work from an older generation is discarded. */
   private gen = 0;
   private dialingGen = -1;
-  private upgrading = false;
   private link: CaptureLink | null = null;
   private state: CaptureState = 'idle';
   private attempt = 0;
@@ -157,13 +168,10 @@ export class CaptureSession {
     this.setState('idle', true);
   }
 
-  /** Discovery saw a device appear/disappear: upgrade to USB, or redial now if waiting. */
+  /** Discovery saw a device appear/disappear: redial now if waiting. */
   devicesChanged(): void {
     if (!this.target) return;
-    if (this.link) {
-      if (this.target.kind === 'auto' && this.link.kind === 'wifi') void this.upgrade(this.gen);
-      return;
-    }
+    if (this.link) return;
     if (this.dialingGen !== this.gen) {
       clearTimeout(this.retryTimer);
       this.retryTimer = undefined;
@@ -210,7 +218,7 @@ export class CaptureSession {
     this.dialingGen = gen;
     try {
       const specs = this.deps.resolve(this.target);
-      if (specs.length === 0) this.lastError = 'no capture device found';
+      if (specs.length === 0) this.lastError = noDeviceMessage(this.target);
       for (const spec of specs) {
         const link = spec.create();
         try {
@@ -233,30 +241,6 @@ export class CaptureSession {
       this.scheduleRetry(gen);
     } finally {
       if (this.dialingGen === gen) this.dialingGen = -1;
-    }
-  }
-
-  private async upgrade(gen: number): Promise<void> {
-    if (this.upgrading || !this.target) return;
-    this.upgrading = true;
-    try {
-      for (const spec of this.deps.resolve(this.target).filter((s) => s.kind === 'usb')) {
-        const link = spec.create();
-        try {
-          await withTimeout(link.connect(), this.connectTimeoutMs, `connect ${spec.endpoint}`);
-        } catch {
-          link.close();
-          continue;
-        }
-        if (gen !== this.gen || this.link?.kind === 'usb') {
-          link.close();
-          return;
-        }
-        this.adopt(link);
-        return;
-      }
-    } finally {
-      this.upgrading = false;
     }
   }
 

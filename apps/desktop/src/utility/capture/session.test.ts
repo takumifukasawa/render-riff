@@ -26,7 +26,7 @@ function rig(opts: { usb?: number; wifi?: number; livenessTimeoutMs?: number } =
   const manual = new Map<string, FakeEndpoint>();
   const frames: ForwardedFrame[] = [];
   const resolve = (t: CaptureTarget): LinkSpec[] => {
-    if (t.kind === 'auto') return [...usb, ...wifi];
+    if (t.kind === 'auto') return usb; // decision 0006: auto = USB only
     if (t.kind === 'wifi') return wifi;
     if (t.kind === 'usb') return usb.filter((u) => u.endpoint === `usb:${t.deviceId}`);
     const key = `${t.host}:${t.port}`;
@@ -178,41 +178,49 @@ describe('CaptureSession', () => {
     expect(r.session.status().lastError).toBeNull();
   });
 
-  it('auto prefers a USB device whose port answers, else Wi-Fi', async () => {
+  it('auto uses USB and never falls back to Wi-Fi when the USB port does not answer', async () => {
     const r = rig({ usb: 1, wifi: 1 });
-    r.usb[0]!.fail = () => new Error('usbmux: Connect failed (Result 3)');
     r.session.connect({ kind: 'auto' });
     await until(() => r.session.status().state === 'connected');
-    expect(r.session.status().link).toBe('wifi');
-    expect(r.usb[0]!.links.length).toBe(1);
+    expect(r.session.status().link).toBe('usb');
+    expect(r.wifi[0]!.links.length).toBe(0);
 
     const r2 = rig({ usb: 1, wifi: 1 });
+    r2.usb[0]!.fail = () => new Error('usbmux: Connect failed (Result 3)');
     r2.session.connect({ kind: 'auto' });
-    await until(() => r2.session.status().state === 'connected');
-    expect(r2.session.status().link).toBe('usb');
+    await until(() => r2.session.status().lastError !== null);
+    await new Promise((res) => setTimeout(res, 80));
+    expect(r2.session.status().state).not.toBe('connected');
+    expect(r2.session.status().link).toBeNull();
     expect(r2.wifi[0]!.links.length).toBe(0);
   });
 
-  it('switches Wi-Fi -> USB when a USB device becomes available, without duplicates', async () => {
+  it('auto with no USB device reports how to connect', async () => {
+    const r = rig({ usb: 0, wifi: 1 });
+    r.session.connect({ kind: 'auto' });
+    await until(() => r.session.status().lastError !== null);
+    expect(r.session.status().lastError).toMatch(/connect the iPhone by USB.*pick Wi-Fi/);
+    expect(r.session.status().state).toBe('connecting');
+    expect(r.wifi[0]!.links.length).toBe(0);
+  });
+
+  it('an explicit wifi target connects over Wi-Fi', async () => {
     const r = rig({ usb: 1, wifi: 1 });
+    r.session.connect({ kind: 'wifi' });
+    await until(() => r.session.status().state === 'connected');
+    expect(r.session.status().link).toBe('wifi');
+    expect(r.usb[0]!.links.length).toBe(0);
+  });
+
+  it('auto connects as soon as a USB device appears (devicesChanged)', async () => {
+    const r = rig({ usb: 1 });
     let usbUp = false;
     r.usb[0]!.fail = () => (usbUp ? null : new Error('no device'));
     r.session.connect({ kind: 'auto' });
-    await until(() => r.session.status().state === 'connected');
-    const wifiLink = r.wifi[0]!.last;
-    for (let i = 1; i <= 10; i++) wifiLink.deliverFrame(i);
-
+    await until(() => r.session.status().lastError !== null);
     usbUp = true;
     r.session.devicesChanged();
-    await until(() => r.session.status().link === 'usb', 2000, 'usb upgrade');
-    const usbLink = r.usb[0]!.last;
-    expect(wifiLink.closed).toBe(true);
-    expect(wifiLink.sentKinds()).toContain('stop');
-    // Overlap during the handover: the USB link starts a few frames back.
-    for (let i = 8; i <= 15; i++) usbLink.deliverFrame(i);
-    wifiLink.deliverFrame(11); // late frame from the closed link is ignored
-    expect(ids(r.frames)).toEqual(Array.from({ length: 15 }, (_, i) => i + 1));
-    expect(r.session.status().state).toBe('connected');
+    await until(() => r.session.status().link === 'usb', 2000, 'usb up');
   });
 
   it('a stalled link (no bytes within the liveness timeout) is dropped and redialled', async () => {

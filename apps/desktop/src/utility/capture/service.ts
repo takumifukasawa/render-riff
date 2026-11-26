@@ -82,12 +82,10 @@ export function createCaptureService(deps: CaptureServiceDeps) {
       case 'wifi':
         return wifiServices().flatMap((s) => dialAddresses(s).map((a) => tcpLinkSpec(a, s.port)));
       case 'auto':
-        return [
-          ...(mux && usb
-            ? usb.list().map((d) => usbLinkSpec(mux, d.deviceId, CAPTURE_DEFAULT_PORT))
-            : []),
-          ...wifiServices().flatMap((s) => dialAddresses(s).map((a) => tcpLinkSpec(a, s.port))),
-        ];
+        // USB only (decision 0006): never fall back to Wi-Fi silently.
+        return mux && usb
+          ? usb.list().map((d) => usbLinkSpec(mux, d.deviceId, CAPTURE_DEFAULT_PORT))
+          : [];
     }
   }
 
