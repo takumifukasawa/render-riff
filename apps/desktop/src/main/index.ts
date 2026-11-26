@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, session } from 'electron';
 import { join } from 'node:path';
 import { setupCapture } from './capture-ipc';
 import { setupCompiler } from './compiler-ipc';
@@ -8,6 +8,7 @@ import {
   shotOptionsFrom,
   timedShotsFrom,
 } from './dev-screenshot';
+import { installMidiPermission } from './midi-permission';
 import { createMeasureWriter } from './measure-writer';
 import { isSmokeMode, runSmoke } from './smoke';
 import { registerSketchIpc } from './sketch-files-ipc';
@@ -83,6 +84,7 @@ void app.whenReady().then(() => {
       });
     return;
   }
+  installMidiPermission(session.defaultSession, process.env['ELECTRON_RENDERER_URL']);
   capture = setupCapture();
   createWindow();
   app.on('activate', () => {

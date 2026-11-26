@@ -55,6 +55,22 @@ describe('Engine', () => {
     expect(g.rawCanvas.width).toBe(320);
   });
 
+  it('feeds the midi source into the Params uniform (midi[16] at float offset 12)', async () => {
+    const { g, f, engine } = setup();
+    const slots = new Float32Array(16);
+    slots[0] = 0.5;
+    slots[15] = 1;
+    engine.setMidiSource(() => slots);
+    await engine.init(g.canvas);
+    engine.start();
+    f.tick();
+    const calls = g.device.queue.writeBuffer.mock.calls;
+    const data = calls.at(-1)![2] as Float32Array;
+    expect(data[12]).toBe(0.5);
+    expect(data[27]).toBe(1);
+    expect(data[13]).toBe(0);
+  });
+
   it('swaps a new compute pipeline at the next frame and keeps the particle buffers', async () => {
     const { g, f, engine, lastCompute } = setup();
     await engine.init(g.canvas);
