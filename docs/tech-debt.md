@@ -49,3 +49,7 @@ Entries below use one heading per item (date + title).
 
 ## 2026-11-26 RGB arrives in camera-native landscape
 - The Mac debug view shows the camera-native landscape image (a standing person appears rotated 90 degrees). Stage 3 must apply the orientation (ARKit displayTransform / interface orientation in metadata) when projecting.
+
+## 2026-11-26 Compact dense cells for the field boxes debug view
+- The `boxes` debug view of the 3D grid field (T308) draws an instance per cell of the visible window and costs about 2 ms in a wide view. Accepted as default-off (T308 review).
+- Fix: compact the dense cells first (stream-compact the cells above the threshold into an indirect instance list, one pass over the density) so the box draw is proportional to occupied cells, not the window.

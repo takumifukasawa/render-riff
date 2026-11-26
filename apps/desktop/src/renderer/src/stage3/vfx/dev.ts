@@ -1,7 +1,7 @@
 /**
  * Dev hooks for the VFX lanes (build-time flags, shared/build-flags.ts; stripped from production
  * builds):
- * - the per-effect "on" flags (POINTCLOUD, VOXELS, TRAILS: one per built-in effect, see VFX_ON): that
+ * - the per-effect "on" flags (POINTCLOUD, VOXELS, TRAILS, POINTCLOUDAVOID: one per built-in effect, see VFX_ON): that
  *   effect's lane starts at Throttle 1 instead of 0.
  * - VITE_VFX_DEV_EDIT_MS=N: N ms after the view opened, apply DEV_EDIT_UPDATE to PointCloud and
  *   log `[vfx-dev]` mean velocity of the alive particles before and after (live-edit evidence).
@@ -22,6 +22,7 @@ export const VFX_ON: Readonly<Record<string, boolean>> = {
   pointcloud: import.meta.env['VITE_VFX_POINTCLOUD_ON'] === '1',
   voxels: import.meta.env['VITE_VFX_VOXELS_ON'] === '1',
   trails: import.meta.env['VITE_VFX_TRAILS_ON'] === '1',
+  pointcloudAvoid: import.meta.env['VITE_VFX_POINTCLOUDAVOID_ON'] === '1',
 };
 export const VFX_ANY_ON = Object.values(VFX_ON).some(Boolean);
 const TEST_HOOKS =

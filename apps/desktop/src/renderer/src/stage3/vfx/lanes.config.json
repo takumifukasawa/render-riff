@@ -12,6 +12,10 @@
     {
       "effect": "trails",
       "params": {}
+    },
+    {
+      "effect": "pointcloudAvoid",
+      "params": {}
     }
   ]
 }

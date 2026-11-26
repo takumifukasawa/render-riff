@@ -17,10 +17,18 @@ describe('createCompileService (fake compiler)', () => {
       vfxTemplateLayout: () => {
         throw new Error('unused');
       },
+      fieldTemplateLayout: () => {
+        throw new Error('unused');
+      },
     }));
     svc.handle({ id: 1, fragmentId: 'acceleration', code: 'a' });
     svc.handle({ id: 2, fragmentId: 'update', code: 'b' });
-    expect(calls).toEqual([['a'], ['b', { template: 'vfxUpdate' }]]);
+    svc.handle({ id: 3, fragmentId: 'fieldUpdate', code: 'c' });
+    expect(calls).toEqual([
+      ['a'],
+      ['b', { template: 'vfxUpdate' }],
+      ['c', { template: 'fieldUpdate' }],
+    ]);
   });
 
   it('loads once across many compiles', () => {
@@ -37,6 +45,9 @@ describe('createCompileService (fake compiler)', () => {
         throw new Error('unused');
       },
       vfxTemplateLayout: () => {
+        throw new Error('unused');
+      },
+      fieldTemplateLayout: () => {
         throw new Error('unused');
       },
     }));
@@ -58,6 +69,9 @@ describe('createCompileService (fake compiler)', () => {
         throw new Error('unused');
       },
       vfxTemplateLayout: () => {
+        throw new Error('unused');
+      },
+      fieldTemplateLayout: () => {
         throw new Error('unused');
       },
     }));
@@ -99,5 +113,19 @@ describe.skipIf(!existsSync(wasmEntryPath))('createCompileService (real WASM)', 
     expect(m.result.ok).toBe(true);
     expect(m.result.wgsl).toContain('struct AliveList');
     expect(m.result.fragments[0]?.fragmentId).toBe('update');
+  });
+
+  it('compiles the field update fragment with the fieldUpdate template (T308)', () => {
+    const svc = createCompileService(() => loadShaderCompiler(wasmEntryPath));
+    const m = svc.handle({
+      id: 1,
+      fragmentId: 'fieldUpdate',
+      code: 'float fieldUpdate(float density, float neighborMean, vec3 position, float time) { return mix(density, neighborMean, 0.5); }',
+    });
+    expect(m.type).toBe('result');
+    if (m.type !== 'result') return;
+    expect(m.result.ok).toBe(true);
+    expect(m.result.wgsl).toContain('struct Dst');
+    expect(m.result.fragments[0]?.fragmentId).toBe('fieldUpdate');
   });
 });
