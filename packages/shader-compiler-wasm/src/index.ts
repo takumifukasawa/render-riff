@@ -67,12 +67,13 @@ export interface CompileOptions {
   injectTemplateDefect?: boolean;
   /**
    * Template kind (T304): `'particle'` (default, stage 1 `acceleration`) or `'vfxUpdate'`
-   * (stage-3 VFX lane `update`, fragment id `update`; `particleCount` is ignored).
+   * (stage-3 VFX lane `update`, fragment id `update`; `particleCount` is ignored) or
+   * `'fieldUpdate'` (T308: stage-3 3D grid field, fragment id `fieldUpdate`).
    */
   template?: TemplateKind;
 }
 
-export type TemplateKind = 'particle' | 'vfxUpdate';
+export type TemplateKind = 'particle' | 'vfxUpdate' | 'fieldUpdate';
 
 export interface LayoutField {
   name: string;
@@ -117,12 +118,30 @@ export interface VfxTemplateLayout {
   params: StructLayout;
 }
 
+/** GPU layout of the 3D grid field `fieldUpdate` template (T308, crates/shader-compiler/src/field_template.rs). */
+export interface FieldTemplateLayout {
+  updateFragmentId: string;
+  workgroupSize: number;
+  bindGroup: number;
+  srcBinding: number;
+  dstBinding: number;
+  paramsBinding: number;
+  /** Stored u32 = round(density * fixedScale). */
+  fixedScale: number;
+  /** Upper clamp of a stored value after each update. */
+  maxFixed: number;
+  midiLength: number;
+  params: StructLayout;
+}
+
 export interface ShaderCompiler {
   /** Throws only for malformed options; shader errors are `diagnostics`. */
   compile(fragmentSrc: string, options?: CompileOptions): CompileResult;
   templateLayout(): TemplateLayout;
   /** Layout of the `vfxUpdate` template (T304). */
   vfxTemplateLayout(): VfxTemplateLayout;
+  /** Layout of the `fieldUpdate` template (T308). */
+  fieldTemplateLayout(): FieldTemplateLayout;
 }
 
 /** Absolute path of the generated CommonJS entry. */

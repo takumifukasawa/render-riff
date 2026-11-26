@@ -135,6 +135,42 @@ IR. WASM: `compile(src, { template: 'vfxUpdate' })`, layout via
 the request's fragment id (`compileOptionsFor`, `shared/compiler-protocol.ts`),
 so stage-1 requests are called exactly as before.
 
+## Field update template
+
+`src/field_template.rs` (T308, decision 0009) is a **third template kind**; the
+particle and VFX update templates are unchanged. One fragment, `fieldUpdate`
+(fragment id `"fieldUpdate"`):
+
+```glsl
+float fieldUpdate(float density, float neighborMean, vec3 position, float time) { ... }
+```
+
+It returns the cell's new density (decay + diffusion step of the stage-3 3D
+grid, `packages/field`). `main` runs once per cell (`i < dims.w`), decodes the
+cell and its in-bounds 6-neighbours from the fixed-point `src` buffer
+(`density = float(src[i]) / 256.0`; `neighborMean` = mean of the in-bounds
+neighbours, so a uniform field stays uniform at the box faces), calls the
+fragment and writes `dst[i] = uint(clamp(d, 0, 2^31 / 256) * 256 + 0.5)`
+(NaN -> 0). Cell index `i = x + dims.x * (y + dims.y * z)`, `position` = cell
+centre (world m). Visible to the fragment: `time`, `deltaTime`, `decay`,
+`diffusion` (1/s, the field's params), `cellSize` (m), `uvec3 cell`,
+`float midi[16]`.
+
+| binding | GLSL                         | WebGPU                                  |
+| ------- | ---------------------------- | --------------------------------------- |
+| 0       | `buffer Src { uint src[]; }` | storage rw (read in practice), 4 B/cell |
+| 1       | `buffer Dst { uint dst[]; }` | storage rw, 4 B/cell                    |
+| 2       | `uniform Params { ... }`     | uniform, 112 B                          |
+
+`Params` (std140): `vec4 originCell` @0 (xyz = min corner m, w = cell m),
+`uvec4 dims` @16 (x, y, z, total cells), `time` @32, `deltaTime` @36, `decay`
+@40, `diffusion` @44, `vec4 midiPacked[4]` @48. Fixed point: scale 256,
+max stored value 2^31 (`FIELD_FIXED_SCALE`, `FIELD_MAX_FIXED`).
+`tests/field_template.rs` checks the offsets against naga's IR. WASM:
+`compile(src, { template: 'fieldUpdate' })`, layout via
+`fieldTemplateLayout()`. The desktop compiler utility routes fragment id
+`fieldUpdate` to it (`compileOptionsFor`).
+
 ## WASM
 
 `crates/shader-compiler-wasm` (cdylib, wasm-bindgen `=0.2.130`,

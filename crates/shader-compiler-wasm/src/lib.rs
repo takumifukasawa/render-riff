@@ -4,13 +4,15 @@
 //!
 //! - `compile(fragmentSrc: string, options?: { particleCount?, injectTemplateDefect? })`
 //!   returns a plain JS object, see [`CompileResult`].
-//! - `templateLayout()` returns the host template's GPU layout, see [`Layout`].
+//! - `templateLayout()` returns the host template's GPU layout, see [`Layout`];
+//!   `vfxTemplateLayout()` / `fieldTemplateLayout()` those of the other kinds.
 //!
 //! Values cross the boundary via `serde-wasm-bindgen` with the JSON-compatible
 //! serializer: plain objects (no `Map`), `None` -> `null`, field names in
 //! camelCase. TypeScript types live in `packages/shader-compiler-wasm/src/index.ts`.
 
 use serde::{Deserialize, Serialize};
+use shader_compiler::field_template::{self as ft, FieldTemplateOptions};
 use shader_compiler::template::{self as t, TemplateOptions};
 use shader_compiler::vfx_template::{self as vt, VfxTemplateOptions};
 use shader_compiler::{MapKind, Stage};
@@ -25,7 +27,8 @@ pub struct CompileOptions {
     /// Test hook: see `TemplateOptions::inject_template_defect`.
     pub inject_template_defect: bool,
     /// Template kind: `"particle"` (default, stage 1) or `"vfxUpdate"` (stage-3
-    /// VFX lane `update`, T304). `particleCount` is ignored for `vfxUpdate`.
+    /// VFX lane `update`, T304) or `"fieldUpdate"` (stage-3 3D grid field,
+    /// T308). `particleCount` is ignored for both.
     pub template: Option<String>,
 }
 
@@ -38,6 +41,7 @@ impl CompileOptions {
 /// `options.template` values.
 pub const TEMPLATE_PARTICLE: &str = "particle";
 pub const TEMPLATE_VFX_UPDATE: &str = "vfxUpdate";
+pub const TEMPLATE_FIELD_UPDATE: &str = "fieldUpdate";
 
 impl From<&CompileOptions> for TemplateOptions {
     fn from(o: &CompileOptions) -> Self {
@@ -149,6 +153,12 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
                 inject_template_defect: options.inject_template_defect,
             },
         ),
+        Some(TEMPLATE_FIELD_UPDATE) => ft::compile_field_update(
+            fragment_src,
+            &FieldTemplateOptions {
+                inject_template_defect: options.inject_template_defect,
+            },
+        ),
         Some(other) => t::ParticleCompile {
             assembled_glsl: String::new(),
             fragments: Vec::new(),
@@ -157,7 +167,7 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
             diagnostics: vec![t::LocatedDiagnostic {
                 stage: Stage::Template,
                 message: format!(
-                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}` or `{TEMPLATE_VFX_UPDATE}`)"
+                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_VFX_UPDATE}` or `{TEMPLATE_FIELD_UPDATE}`)"
                 ),
                 location: None,
             }],
@@ -305,6 +315,40 @@ pub fn vfx_layout() -> VfxLayout {
     }
 }
 
+/// GPU layout of the 3D grid field `fieldUpdate` template (`fieldTemplateLayout()`, T308).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldLayout {
+    pub update_fragment_id: &'static str,
+    pub workgroup_size: u32,
+    pub bind_group: u32,
+    pub src_binding: u32,
+    pub dst_binding: u32,
+    pub params_binding: u32,
+    pub fixed_scale: u32,
+    pub max_fixed: u32,
+    pub midi_length: usize,
+    pub params: StructLayout,
+}
+
+pub fn field_layout() -> FieldLayout {
+    FieldLayout {
+        update_fragment_id: ft::FIELD_UPDATE_FRAGMENT_ID,
+        workgroup_size: ft::FIELD_WORKGROUP_SIZE,
+        bind_group: ft::FIELD_BIND_GROUP,
+        src_binding: ft::FIELD_BINDING_SRC,
+        dst_binding: ft::FIELD_BINDING_DST,
+        params_binding: ft::FIELD_BINDING_PARAMS,
+        fixed_scale: ft::FIELD_FIXED_SCALE,
+        max_fixed: ft::FIELD_MAX_FIXED,
+        midi_length: t::MIDI_LEN,
+        params: StructLayout {
+            size: ft::FIELD_PARAMS_SIZE,
+            fields: fields(ft::FIELD_PARAMS_FIELDS),
+        },
+    }
+}
+
 fn to_js<T: Serialize>(v: &T) -> Result<JsValue, JsError> {
     v.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .map_err(|e| JsError::new(&e.to_string()))
@@ -347,6 +391,12 @@ pub fn template_layout() -> Result<JsValue, JsError> {
 #[wasm_bindgen(js_name = vfxTemplateLayout)]
 pub fn vfx_template_layout() -> Result<JsValue, JsError> {
     to_js(&vfx_layout())
+}
+
+/// The 3D grid field `fieldUpdate` template's GPU-visible layout (T308).
+#[wasm_bindgen(js_name = fieldTemplateLayout)]
+pub fn field_template_layout() -> Result<JsValue, JsError> {
+    to_js(&field_layout())
 }
 
 #[cfg(test)]
@@ -406,5 +456,22 @@ mod tests {
         let r = compile_result("", &bad);
         assert!(!r.ok);
         assert_eq!(r.diagnostics[0].stage, "template");
+    }
+
+    #[test]
+    fn field_update_template_compiles() {
+        let o = CompileOptions {
+            template: Some(TEMPLATE_FIELD_UPDATE.into()),
+            ..CompileOptions::default()
+        };
+        let r = compile_result(
+            "float fieldUpdate(float density, float neighborMean, vec3 position, float time) { return density * exp(-decay * deltaTime); }\n",
+            &o,
+        );
+        assert!(r.ok, "{:?}", r.diagnostics);
+        assert_eq!(r.fragments[0].fragment_id, "fieldUpdate");
+        let l = field_layout();
+        assert_eq!(l.fixed_scale, 256);
+        assert_eq!(l.params.size, 112);
     }
 }
