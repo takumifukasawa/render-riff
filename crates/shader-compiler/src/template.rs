@@ -242,6 +242,12 @@ pub fn compile_particle_fragment(
             }
         }
     };
+    compile_assembly(assembly)
+}
+
+/// Compile an already assembled template and locate every position (shared by
+/// the particle template and [`crate::vfx_template`]).
+pub(crate) fn compile_assembly(assembly: Assembly) -> ParticleCompile {
     match compile_glsl_compute(&assembly.glsl) {
         Ok(out) => {
             let map = out
@@ -333,17 +339,17 @@ pub fn utf16_range(text: &str, bytes: Range<usize>) -> Range<usize> {
 }
 
 #[derive(Default)]
-struct Assembler {
-    glsl: String,
-    fragments: Vec<FragmentInsertion>,
+pub(crate) struct Assembler {
+    pub(crate) glsl: String,
+    pub(crate) fragments: Vec<FragmentInsertion>,
 }
 
 impl Assembler {
-    fn push(&mut self, s: &str) {
+    pub(crate) fn push(&mut self, s: &str) {
         self.glsl.push_str(s);
     }
 
-    fn fragment(&mut self, id: &str, src: &str) {
+    pub(crate) fn fragment(&mut self, id: &str, src: &str) {
         let start = self.glsl.len();
         self.glsl.push_str(src);
         self.fragments.push(FragmentInsertion {
@@ -388,7 +394,7 @@ float midi[{MIDI_LEN}];
     )
 }
 
-fn unpack(packed: &str, len: usize) -> String {
+pub(crate) fn unpack(packed: &str, len: usize) -> String {
     let mut s = format!("float[{len}](");
     for i in 0..len {
         if i > 0 {

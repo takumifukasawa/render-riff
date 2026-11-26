@@ -11,6 +11,7 @@
 //! `GPUCompilationMessage.offset`) is the caller's job.
 
 pub mod template;
+pub mod vfx_template;
 
 use std::ops::Range;
 
