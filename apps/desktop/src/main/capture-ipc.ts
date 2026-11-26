@@ -61,8 +61,12 @@ export function setupCapture() {
     },
     onStatus: (s) => live()?.webContents.send(CHANNELS.captureStatus, s),
   });
-  guardedHandle(ipcMain, CHANNELS.captureList, async () => {
-    return (await host.request({ type: 'list' })) as CaptureCandidate[];
+  guardedHandle(ipcMain, CHANNELS.captureList, async (_e, opts: unknown) => {
+    const includeWifi =
+      typeof opts === 'object' &&
+      opts !== null &&
+      (opts as { includeWifi?: unknown }).includeWifi === true;
+    return (await host.request({ type: 'list', includeWifi })) as CaptureCandidate[];
   });
   guardedHandle(ipcMain, CHANNELS.captureConnect, async (_e, target: unknown) => {
     await host.request({ type: 'connect', target: assertCaptureTarget(target) });

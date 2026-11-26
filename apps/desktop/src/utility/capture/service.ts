@@ -63,7 +63,7 @@ export function createCaptureService(deps: CaptureServiceDeps) {
     if (
       found.length === 0 &&
       deps.bonjour?.refresh &&
-      discovering &&
+      wifiDiscovering &&
       now - lastRefresh >= (deps.bonjourRefreshMs ?? 3000)
     ) {
       lastRefresh = now;
@@ -153,19 +153,27 @@ export function createCaptureService(deps: CaptureServiceDeps) {
     if (st.state !== 'idle' || st.recording?.active || st.playback?.active) emit();
   }, deps.statusIntervalMs ?? 500);
 
-  // Discovery starts on first use, not at app launch: Bonjour browsing sends mDNS multicast,
-  // which can raise the macOS Local Network prompt; a plain TCP target never needs it.
-  let discovering = false;
-  function ensureDiscovery(): void {
-    if (discovering) return;
-    discovering = true;
-    lastRefresh = Date.now();
+  // Discovery starts on first use, not at app launch. USB (usbmuxd) is cheap and local. Bonjour
+  // browsing sends mDNS multicast, which raises the macOS Local Network prompt, so it starts only
+  // when Wi-Fi is explicitly asked for (a wifi target, or a list that includes Wi-Fi devices):
+  // USB-only use (decision 0006) never sees the prompt.
+  let usbDiscovering = false;
+  let wifiDiscovering = false;
+  function ensureUsbDiscovery(): void {
+    if (usbDiscovering) return;
+    usbDiscovering = true;
     usb?.start();
+  }
+  function ensureWifiDiscovery(): void {
+    if (wifiDiscovering) return;
+    wifiDiscovering = true;
+    lastRefresh = Date.now();
     deps.bonjour?.start(onDevicesChanged);
   }
 
-  function list(): CaptureCandidate[] {
-    ensureDiscovery();
+  function list(includeWifi = false): CaptureCandidate[] {
+    ensureUsbDiscovery();
+    if (includeWifi) ensureWifiDiscovery();
     const out: CaptureCandidate[] = [];
     for (const d of usb?.list() ?? []) {
       out.push({
@@ -175,6 +183,7 @@ export function createCaptureService(deps: CaptureServiceDeps) {
         target: { kind: 'usb', deviceId: d.deviceId },
       });
     }
+    if (!includeWifi) return out;
     for (const s of wifiServices()) {
       const host = dialAddress(s);
       out.push({
@@ -191,9 +200,10 @@ export function createCaptureService(deps: CaptureServiceDeps) {
     try {
       switch (req.type) {
         case 'list':
-          return { type: 'reply', id: req.id, ok: true, value: list() };
+          return { type: 'reply', id: req.id, ok: true, value: list(req.includeWifi === true) };
         case 'connect':
-          if (req.target.kind !== 'tcp') ensureDiscovery();
+          if (req.target.kind === 'wifi') ensureWifiDiscovery();
+          else if (req.target.kind !== 'tcp') ensureUsbDiscovery();
           forwarder.reset();
           session.connect(req.target);
           return { type: 'reply', id: req.id, ok: true, value: null };
@@ -259,10 +269,8 @@ export function createCaptureService(deps: CaptureServiceDeps) {
       void player.stop();
       session.dispose();
       forwarder.dispose();
-      if (discovering) {
-        usb?.stop();
-        deps.bonjour?.stop();
-      }
+      if (usbDiscovering) usb?.stop();
+      if (wifiDiscovering) deps.bonjour?.stop();
     },
   };
 }

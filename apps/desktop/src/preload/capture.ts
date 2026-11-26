@@ -31,7 +31,10 @@ export function createCaptureApi(
     }
   });
   return {
-    list: () => ipc.invoke(CHANNELS.captureList) as Promise<CaptureCandidate[]>,
+    list: (opts) =>
+      ipc.invoke(CHANNELS.captureList, { includeWifi: opts?.includeWifi === true }) as Promise<
+        CaptureCandidate[]
+      >,
     connect: async (target: CaptureTarget) => {
       await ipc.invoke(CHANNELS.captureConnect, target);
     },

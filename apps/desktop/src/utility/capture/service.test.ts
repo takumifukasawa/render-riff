@@ -23,7 +23,7 @@ function stubs() {
 }
 
 describe('capture service', () => {
-  it('does not start discovery until list() or a non-tcp connect', async () => {
+  it('plain list() and a tcp connect never start the Bonjour browser (no Local Network prompt in USB-only use)', async () => {
     const st: CaptureStatus[] = [];
     const s = stubs();
     const svc = createCaptureService({ ...s, emitStatus: (x) => st.push(x) });
@@ -35,18 +35,28 @@ describe('capture service', () => {
     });
     expect(s.calls).toEqual({ bonjourStart: 0, listen: 0 });
     const reply = await svc.handle({ id: 2, type: 'list' });
-    expect(s.calls).toEqual({ bonjourStart: 1, listen: 1 });
+    expect(s.calls).toEqual({ bonjourStart: 0, listen: 1 });
     await svc.handle({ id: 3, type: 'list' });
-    expect(s.calls).toEqual({ bonjourStart: 1, listen: 1 });
-    expect(reply).toMatchObject({ type: 'reply', id: 2, ok: true });
-    const list = (reply as { value: unknown }).value;
-    expect(list).toEqual([
+    expect(s.calls).toEqual({ bonjourStart: 0, listen: 1 });
+    expect((reply as { value: unknown }).value).toEqual([
       {
         id: 'usb:7',
         link: 'usb',
         label: 'USB device 7 (0123…CDEF)',
         target: { kind: 'usb', deviceId: 7 },
       },
+    ]);
+    expect(st[0]?.state).toBe('connecting');
+    svc.dispose();
+  });
+
+  it('list with includeWifi starts Bonjour and adds the Wi-Fi candidates', async () => {
+    const s = stubs();
+    const svc = createCaptureService({ ...s, emitStatus: () => {} });
+    const reply = await svc.handle({ id: 1, type: 'list', includeWifi: true });
+    expect(s.calls).toEqual({ bonjourStart: 1, listen: 1 });
+    expect((reply as { value: unknown[] }).value).toEqual([
+      expect.objectContaining({ id: 'usb:7' }),
       {
         id: 'wifi:phone',
         link: 'wifi',
@@ -54,14 +64,19 @@ describe('capture service', () => {
         target: { kind: 'tcp', host: '10.0.0.2', port: 47800 },
       },
     ]);
-    expect(st[0]?.state).toBe('connecting');
+    await svc.handle({ id: 2, type: 'list', includeWifi: true });
+    expect(s.calls).toEqual({ bonjourStart: 1, listen: 1 });
     svc.dispose();
   });
 
-  it('auto connect starts discovery', async () => {
+  it('auto and usb connects start USB discovery only; a wifi connect starts Bonjour only', async () => {
     const s = stubs();
     const svc = createCaptureService({ ...s, emitStatus: () => {} });
     await svc.handle({ id: 1, type: 'connect', target: { kind: 'auto' } });
+    expect(s.calls).toEqual({ bonjourStart: 0, listen: 1 });
+    await svc.handle({ id: 2, type: 'connect', target: { kind: 'usb', deviceId: 7 } });
+    expect(s.calls).toEqual({ bonjourStart: 0, listen: 1 });
+    await svc.handle({ id: 3, type: 'connect', target: { kind: 'wifi' } });
     expect(s.calls).toEqual({ bonjourStart: 1, listen: 1 });
     svc.dispose();
   });

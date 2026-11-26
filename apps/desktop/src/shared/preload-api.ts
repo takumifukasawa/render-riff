@@ -17,8 +17,12 @@ export interface SketchApi {
 }
 
 export interface CaptureApi {
-  /** USB (usbmux) and Bonjour devices seen so far (starts discovery on first call). */
-  list(): Promise<CaptureCandidate[]>;
+  /**
+   * USB (usbmux) devices seen so far (starts USB discovery on first call). Wi-Fi (Bonjour)
+   * devices are included, and Bonjour browsing started (which may raise the macOS Local Network
+   * prompt), only with `includeWifi: true`.
+   */
+  list(opts?: { includeWifi?: boolean }): Promise<CaptureCandidate[]>;
   /** Connect (and keep reconnecting) to a target; replaces the previous one. */
   connect(target: CaptureTarget): Promise<void>;
   disconnect(): Promise<void>;

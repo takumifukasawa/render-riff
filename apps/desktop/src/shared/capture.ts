@@ -143,7 +143,7 @@ export function emptyCaptureStats(): CaptureStats {
 // --- main <-> capture utility (parentPort) ---
 
 export type CaptureRequest =
-  | { id: number; type: 'list' }
+  | { id: number; type: 'list'; includeWifi?: boolean }
   | { id: number; type: 'connect'; target: CaptureTarget }
   | { id: number; type: 'disconnect' }
   | { id: number; type: 'record-start'; maxSeconds?: number }

@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { UsbWatcher, dialAddress, dialAddresses } from './discovery';
+import { EventEmitter } from 'node:events';
+import { UsbWatcher, createBonjourBrowser, dialAddress, dialAddresses } from './discovery';
 import { until } from './testing/fake-link';
 import { startFakeUsbmuxd, type FakeUsbmuxd } from './testing/fake-usbmuxd';
 import { UsbmuxClient } from './usbmux';
@@ -91,5 +92,84 @@ describe('UsbWatcher', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(w.list()).toEqual([]);
     w.stop();
+  });
+});
+
+describe('createBonjourBrowser', () => {
+  function fakeFactory() {
+    const instances: {
+      mdns: EventEmitter;
+      browser: EventEmitter & { services: unknown[]; stop(): void };
+      destroyed: boolean;
+      pendingDestroy: (() => void) | null;
+    }[] = [];
+    const create = () => {
+      const mdns = new EventEmitter();
+      const browser = Object.assign(new EventEmitter(), { services: [] as unknown[], stop() {} });
+      const inst = { mdns, browser, destroyed: false, pendingDestroy: null as (() => void) | null };
+      instances.push(inst);
+      return {
+        server: { mdns },
+        find: () => browser,
+        destroy: (cb?: () => void) => {
+          inst.destroyed = true;
+          inst.pendingDestroy = cb ?? null;
+        },
+      };
+    };
+    return { instances, create };
+  }
+
+  it('survives mDNS error events (EADDRINUSE) from the live and from an old socket', () => {
+    const f = fakeFactory();
+    const b = createBonjourBrowser('renderriff', { create: f.create as never, minRefreshMs: 0 });
+    b.start(() => {});
+    const err = Object.assign(new Error('in use'), { code: 'EADDRINUSE' });
+    expect(() => f.instances[0]!.mdns.emit('error', err)).not.toThrow();
+    expect(() => f.instances[0]!.mdns.emit('warning', err)).not.toThrow();
+    b.refresh!();
+    f.instances[0]!.pendingDestroy?.();
+    // late error from the closed socket must not throw either
+    expect(() => f.instances[0]!.mdns.emit('error', err)).not.toThrow();
+    b.stop();
+  });
+
+  it('refresh closes the old instance first and rate-limits rebuilds', () => {
+    const f = fakeFactory();
+    let t = 1000;
+    const b = createBonjourBrowser('renderriff', {
+      create: f.create as never,
+      minRefreshMs: 2000,
+      now: () => t,
+    });
+    b.start(() => {});
+    t += 100;
+    b.refresh!(); // too soon: ignored
+    expect(f.instances.length).toBe(1);
+    expect(f.instances[0]!.destroyed).toBe(false);
+    t += 5000;
+    b.refresh!();
+    expect(f.instances[0]!.destroyed).toBe(true);
+    // the new socket is bound only after the old one finished closing
+    expect(f.instances.length).toBe(1);
+    f.instances[0]!.pendingDestroy!();
+    expect(f.instances.length).toBe(2);
+    b.stop();
+    expect(f.instances[1]!.destroyed).toBe(true);
+  });
+
+  it('a stop() during a pending refresh does not start a new instance', () => {
+    const f = fakeFactory();
+    let t = 0;
+    const b = createBonjourBrowser('renderriff', {
+      create: f.create as never,
+      minRefreshMs: 0,
+      now: () => (t += 10_000),
+    });
+    b.start(() => {});
+    b.refresh!();
+    b.stop();
+    f.instances[0]!.pendingDestroy?.();
+    expect(f.instances.length).toBe(1);
   });
 });
