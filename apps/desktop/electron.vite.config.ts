@@ -3,6 +3,7 @@ import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import type { Plugin } from 'vite';
+import { stripBuildFlags } from './src/shared/build-flags';
 
 /**
  * Dev check for the capture path (VITE_CAPTURE_LOG=1): adds the frame logger
@@ -25,29 +26,36 @@ function captureDevLog(): Plugin {
   };
 }
 
-export default defineConfig({
-  main: {
-    build: {
-      rollupOptions: {
-        // Main-side entries: the app main and the utility processes (compiler, capture).
-        input: {
-          index: resolve('src/main/index.ts'),
-          compiler: resolve('src/utility/compiler.ts'),
-          capture: resolve('src/utility/capture.ts'),
+export default defineConfig(({ command, mode }) => {
+  // Production builds ignore the dev/test switches (only `--mode e2e` keeps them).
+  const removed = stripBuildFlags(command, mode, process.env);
+  if (removed.length > 0) {
+    console.warn(`[build] ignoring dev/test flags in a ${mode} build: ${removed.join(', ')}`);
+  }
+  return {
+    main: {
+      build: {
+        rollupOptions: {
+          // Main-side entries: the app main and the utility processes (compiler, capture).
+          input: {
+            index: resolve('src/main/index.ts'),
+            compiler: resolve('src/utility/compiler.ts'),
+            capture: resolve('src/utility/capture.ts'),
+          },
         },
       },
     },
-  },
-  // Sandboxed preload scripts cannot be ES modules: emit CommonJS (index.cjs).
-  preload: {
-    build: {
-      rollupOptions: {
-        output: { format: 'cjs', entryFileNames: '[name].cjs' },
+    // Sandboxed preload scripts cannot be ES modules: emit CommonJS (index.cjs).
+    preload: {
+      build: {
+        rollupOptions: {
+          output: { format: 'cjs', entryFileNames: '[name].cjs' },
+        },
       },
     },
-  },
-  renderer: {
-    resolve: { alias: { '@shared': resolve('src/shared') } },
-    plugins: [react(), tailwindcss(), captureDevLog()],
-  },
+    renderer: {
+      resolve: { alias: { '@shared': resolve('src/shared') } },
+      plugins: [react(), tailwindcss(), captureDevLog()],
+    },
+  };
 });

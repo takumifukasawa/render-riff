@@ -161,7 +161,7 @@ export function App() {
         onReload={file.reload}
         onKeepMine={file.keepMine}
       />
-      <CaptureControls />
+      <CaptureControls onOpenDebug={toggleDebug} />
       <OperatorPanel
         presetId={look.presetId}
         onPreset={look.choose}

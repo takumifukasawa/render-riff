@@ -1,4 +1,4 @@
-import type { RecordingInfo } from '../../../shared/capture';
+import type { CaptureStatus, RecordingInfo } from '../../../shared/capture';
 
 /** `m:ss` (or `m:ss.t` when `tenths`). */
 export function formatElapsed(ms: number, tenths = false): string {
@@ -23,4 +23,58 @@ export function clipLabel(c: RecordingInfo): string {
     .join(':');
   const rec = c.recovered ? ' · recovered' : '';
   return `${hms} · ${formatElapsed(c.durationMs)} · ${c.frames} fr · ${formatBytes(c.bytes)}${rec}`;
+}
+
+export type ConnectionTone = 'idle' | 'ok' | 'warn' | 'error';
+
+export interface ConnectionSummary {
+  tone: ConnectionTone;
+  /** Short chip text. */
+  label: string;
+  /** Message line (error / hint), '' when there is nothing to add. */
+  detail: string;
+}
+
+/**
+ * One-line connection state for the operator bar (visible without the debug panel): state, link,
+ * and the last error from the link / device. Wi-Fi gets a standing hint because it is the insecure
+ * opt-in path (decision 0006).
+ */
+export function summarizeConnection(status: CaptureStatus | null): ConnectionSummary {
+  if (!status) return { tone: 'idle', label: 'capture: no status', detail: '' };
+  const link = status.link === 'wifi' ? 'Wi-Fi' : status.link === 'usb' ? 'USB' : null;
+  const err = status.lastError ?? '';
+  if (status.state === 'connected') {
+    const dev = status.device?.state === 'error';
+    return {
+      tone: dev || err ? 'error' : status.link === 'wifi' ? 'warn' : 'ok',
+      label: `${link ?? 'link'} connected · ${status.stats.fps.toFixed(0)} fps`,
+      detail:
+        err ||
+        (dev
+          ? 'device reported an error'
+          : status.link === 'wifi'
+            ? 'Wi-Fi link is unencrypted'
+            : ''),
+    };
+  }
+  if (status.state === 'connecting' || status.state === 'reconnecting') {
+    return {
+      tone: err ? 'error' : 'warn',
+      label: `${status.state}${link ? ` (${link})` : ''}`,
+      detail: err,
+    };
+  }
+  // idle: show why, e.g. no USB device / link closed
+  return {
+    tone: err ? 'error' : 'idle',
+    label: err ? 'capture: disconnected' : 'capture: not connected',
+    detail: err,
+  };
+}
+
+/** Clamp a slider value to a valid frame index for a clip of `count` frames. */
+export function clampSeekIndex(index: number, count: number): number {
+  if (count <= 0 || !Number.isFinite(index)) return 0;
+  return Math.min(count - 1, Math.max(0, Math.round(index)));
 }

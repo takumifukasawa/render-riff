@@ -5,6 +5,7 @@
  * (called when the view is hidden, so a hidden view holds no GPU resources).
  */
 import { INVALID_DEPTH_RGB } from './colormap';
+import { isSaneSection } from './limits';
 
 export const DEPTH_WGSL = /* wgsl */ `
 struct U { near: f32, far: f32, size: vec2<f32>, invalid: vec4<f32> };
@@ -73,6 +74,8 @@ export class DepthGpu {
   /** Upload tightly packed f32 depth (width*height) and draw with the given range. */
   draw(depth: Float32Array, width: number, height: number, near: number, far: number): void {
     if (this.destroyed) return;
+    // Untrusted dims: never size a texture from them unvalidated.
+    if (!isSaneSection(width, height, depth.byteLength, 4)) return;
     const d = this.device;
     if (!this.texture || this.texture.width !== width || this.texture.height !== height) {
       this.texture?.destroy();
