@@ -20,6 +20,7 @@ import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
 import { addAxes, addFrustum, addGrid, LineBuilder, LINE_VERTEX_FLOATS } from './geometry';
 import { attachInput } from './input';
 import { BACKGROUND_WGSL, LINES_WGSL, POINTS_WGSL } from './shaders';
+import type { CaptureTextures, Stage3Pass } from '../pass';
 
 const GRID_COLS = 128;
 const GRID_ROWS = 96;
@@ -43,6 +44,10 @@ export interface Stage3ViewOptions {
    * T301's `orientationUvTransform(meta)` (apps/desktop/src/shared/orientation.ts); default identity.
    */
   uvTransformFor?: (meta: FrameMeta) => UvAffine;
+  /** Extra passes (stage3/pass.ts), encoded after the view's own render pass (T304: VFX lanes). */
+  passes?: readonly Stage3Pass[];
+  /** Draw the depth test-pattern points (default true; a function is read every frame). */
+  showTestPattern?: boolean | (() => boolean);
 }
 
 interface Gpu {
@@ -60,6 +65,7 @@ interface Gpu {
   rgb: GPUTexture;
   depth: GPUTexture;
   mask: GPUTexture;
+  confidence: GPUTexture;
   depthBuffer: GPUTexture | null;
   bgBind: GPUBindGroup | null;
   pointsBind: GPUBindGroup | null;
@@ -85,6 +91,8 @@ export class Stage3View {
   private readonly camData = new Float32Array(CAMERA_UNIFORM_BYTES / 4);
   private hasRgb = false;
   private hasDepth = false;
+  private hasConfidence = false;
+  private hasMask = false;
   private state: Stage3ViewState = {
     mode: 'phone',
     firstPersonWeight: 0,
@@ -130,11 +138,14 @@ export class Stage3View {
     const g = this.gpu;
     if (!g) return;
     for (const b of [g.camBuf, g.gridBuf, g.lineBuf]) b.destroy();
-    for (const t of [g.rgb, g.depth, g.mask, g.depthBuffer]) t?.destroy();
+    for (const p of this.o.passes ?? []) p.dispose();
+    for (const t of [g.rgb, g.depth, g.mask, g.confidence, g.depthBuffer]) t?.destroy();
     g.context.unconfigure();
     this.gpu = null;
     this.hasRgb = false;
     this.hasDepth = false;
+    this.hasConfidence = false;
+    this.hasMask = false;
   }
 
   private ensureGpu(): Gpu | null {
@@ -220,6 +231,7 @@ export class Stage3View {
       rgb: tex(1, 1, 'rgba8unorm', GPUTextureUsage.RENDER_ATTACHMENT),
       depth: tex(1, 1, 'r32float'),
       mask: tex(1, 1, 'r8unorm'),
+      confidence: tex(1, 1, 'r8uint'),
       depthBuffer: null,
       bgBind: null,
       pointsBind: null,
@@ -251,7 +263,7 @@ export class Stage3View {
   }
 
   private replaceTexture(
-    key: 'rgb' | 'depth' | 'mask',
+    key: 'rgb' | 'depth' | 'mask' | 'confidence',
     w: number,
     h: number,
     format: GPUTextureFormat,
@@ -333,6 +345,18 @@ export class Stage3View {
         { bytesPerRow: mask.width },
         [mask.width, mask.height],
       );
+      this.hasMask = true;
+    }
+    const conf = section(f, 'confidence');
+    if (conf?.format === 'u8' && isSaneSection(conf.width, conf.height, conf.data.length, 1)) {
+      const t = this.replaceTexture('confidence', conf.width, conf.height, 'r8uint');
+      g.device.queue.writeTexture(
+        { texture: t },
+        conf.data as Uint8Array<ArrayBuffer>,
+        { bytesPerRow: conf.width },
+        [conf.width, conf.height],
+      );
+      this.hasConfidence = true;
     }
     if (this.o.uvTransformFor) this.rig.uvTransform = this.o.uvTransformFor(f.meta);
     const now = performance.now();
@@ -390,21 +414,37 @@ export class Stage3View {
     new Float32Array(gridU, 8, 2).set([Math.max(1.5, 2 * (globalThis.devicePixelRatio || 1)), 1]);
     g.device.queue.writeBuffer(g.gridBuf, 0, gridU);
 
+    const passes = this.o.passes ?? [];
+    const capture: CaptureTextures | null =
+      this.hasDepth && this.hasRgb && cam.hasCapture
+        ? {
+            rgb: g.rgb,
+            depth: g.depth,
+            confidence: this.hasConfidence ? g.confidence : null,
+            mask: this.hasMask ? g.mask : null,
+            frameId: this.state.lastFrameId ?? -1,
+          }
+        : null;
+    for (const p of passes)
+      p.prepare({ device: g.device, camera: g.camBuf, time: t / 1000, dt, capture });
+
     const enc = g.device.createCommandEncoder({ label: 'stage3' });
+    const colorView = g.context.getCurrentTexture().createView();
+    const depthView = g.depthBuffer!.createView();
     const pass = enc.beginRenderPass({
       colorAttachments: [
         {
-          view: g.context.getCurrentTexture().createView(),
+          view: colorView,
           clearValue: { r: 0.02, g: 0.02, b: 0.03, a: 1 },
           loadOp: 'clear',
           storeOp: 'store',
         },
       ],
       depthStencilAttachment: {
-        view: g.depthBuffer!.createView(),
+        view: depthView,
         depthClearValue: 1,
         depthLoadOp: 'clear',
-        depthStoreOp: 'discard',
+        depthStoreOp: passes.length > 0 ? 'store' : 'discard',
       },
     });
     if (this.hasRgb && cam.hasCapture && g.bgBind) {
@@ -416,12 +456,23 @@ export class Stage3View {
     pass.setBindGroup(0, g.linesBind);
     pass.setVertexBuffer(0, g.lineBuf);
     pass.draw(lineCount);
-    if (this.hasDepth && cam.hasCapture && g.pointsBind) {
+    const tp = this.o.showTestPattern ?? true;
+    if ((typeof tp === 'function' ? tp() : tp) && this.hasDepth && cam.hasCapture && g.pointsBind) {
       pass.setPipeline(g.points);
       pass.setBindGroup(0, g.pointsBind);
       pass.draw(6, GRID_COLS * GRID_ROWS);
     }
     pass.end();
+    const targets = {
+      color: colorView,
+      colorFormat: g.format,
+      depth: depthView,
+      depthFormat: 'depth24plus' as const,
+      width: w,
+      height: h,
+    };
+    for (const p of passes) p.encode(enc, targets);
     g.device.queue.submit([enc.finish()]);
+    for (const p of passes) p.afterSubmit?.();
   }
 }
