@@ -118,4 +118,39 @@ final class FrameTests: XCTestCase {
         ])
         XCTAssertEqual(best, ClockEstimate(offset: 1000, rtt: 2, samples: 2))
     }
+
+    // MARK: section dimension bounds (mirrors TS "section dimension bounds (decode)")
+
+    private func decodeCode(_ sec: SectionInput) -> FrameFormatError.Code? {
+        let others = sections().filter { $0.name != sec.name }
+        do {
+            _ = try decodeFramePayload(encodeFramePayload(meta: meta, sections: others + [sec]))
+        } catch let e as FrameFormatError {
+            return e.code
+        } catch {
+            return nil
+        }
+        return nil
+    }
+
+    func testRejectsRawSectionWiderOrTallerThanCap() {
+        XCTAssertEqual(decodeCode(SectionInput(name: "confidence", format: "u8", width: 8193, height: 1, data: [UInt8](repeating: 0, count: 8193))), .badSection)
+        XCTAssertEqual(decodeCode(SectionInput(name: "confidence", format: "u8", width: 1, height: 8193, data: [UInt8](repeating: 0, count: 8193))), .badSection)
+    }
+
+    func testAcceptsRawSectionExactlyAtCap() {
+        XCTAssertNil(decodeCode(SectionInput(name: "confidence", format: "u8", width: 8192, height: 1, data: [UInt8](repeating: 0, count: 8192))))
+    }
+
+    func testRejectsZeroByHugeRawSections() {
+        XCTAssertEqual(decodeCode(.f32(name: "depth", width: 0, height: 4000, values: [])), .badSection)
+        XCTAssertEqual(decodeCode(.f32(name: "depth", width: 4000, height: 0, values: [])), .badSection)
+    }
+
+    func testRejectsTinyJpegWithHugeCanvasAndZeroDimensions() {
+        let jpeg: [UInt8] = [0xFF, 0xD8, 0xFF, 0xD9]
+        XCTAssertEqual(decodeCode(SectionInput(name: "rgb", format: "jpeg", width: 65535, height: 65535, data: jpeg)), .badSection)
+        XCTAssertEqual(decodeCode(SectionInput(name: "rgb", format: "jpeg", width: 0, height: 480, data: jpeg)), .badSection)
+        XCTAssertNil(decodeCode(SectionInput(name: "rgb", format: "jpeg", width: 960, height: 720, data: jpeg)))
+    }
 }

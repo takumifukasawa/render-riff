@@ -50,4 +50,25 @@ final class MessageReaderTests: XCTestCase {
         var ok = MessageReader(maxPayloadBytes: 16)
         XCTAssertEqual(try ok.push(encodeMessage(kind: 1, payload: [UInt8](repeating: 0, count: 16))).count, 1)
     }
+
+    func testControlMessagesCappedAt64KiBWhileFramesKeepLargeCap() throws {
+        func header(_ kind: MessageKind, _ len: Int) -> [UInt8] {
+            var h: [UInt8] = []
+            appendU32LE(&h, UInt32(len))
+            return h + [kind.rawValue, 0, 0, 0]
+        }
+        for kind in [MessageKind.ping, .status, .error] {
+            var r = MessageReader()
+            XCTAssertThrowsError(try r.push(header(kind, 64 * 1024 + 1))) {
+                XCTAssertEqual(($0 as? FrameFormatError)?.code, .messageTooLarge)
+            }
+            XCTAssertThrowsError(try decodeMessageBytes(header(kind, 64 * 1024 + 1))) {
+                XCTAssertEqual(($0 as? FrameFormatError)?.code, .messageTooLarge)
+            }
+        }
+        var f = MessageReader()
+        XCTAssertEqual(try f.push(header(.frame, 64 * 1024 + 1)), [])
+        var s = MessageReader()
+        XCTAssertEqual(try s.push(header(.status, 64 * 1024)), [])
+    }
 }

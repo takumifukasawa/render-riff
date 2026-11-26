@@ -14,6 +14,10 @@ public enum FrameFormatConstants {
     public static let messageHeaderBytes = 8
     /// Default per-message payload guard (same as TS `DEFAULT_MAX_PAYLOAD_BYTES`).
     public static let defaultMaxPayloadBytes = 32 * 1024 * 1024
+    /// Per-message guard for non-frame (control) messages (same as TS `DEFAULT_MAX_CONTROL_PAYLOAD_BYTES`).
+    public static let defaultMaxControlPayloadBytes = 64 * 1024
+    /// Max. width / height a decoded section may declare (same as TS `MAX_SECTION_DIMENSION`).
+    public static let maxSectionDimension = 8192
     public static let formatVersion = 1
     public static let frameMagic: [UInt8] = Array("RRF1".utf8)
     public static let frameHeaderBytes = 16
@@ -29,6 +33,13 @@ public struct RawMessage: Equatable, Sendable {
         self.kind = kind
         self.payload = payload
     }
+}
+
+/// Payload limit for a message of `kind`: control kinds (ping...error) are capped at 64 KiB,
+/// frames and unknown kinds only by `maxPayloadBytes`.
+func payloadLimit(kind: UInt8, maxPayloadBytes: Int) -> Int {
+    (kind >= MessageKind.ping.rawValue && kind <= MessageKind.error.rawValue)
+        ? min(maxPayloadBytes, FrameFormatConstants.defaultMaxControlPayloadBytes) : maxPayloadBytes
 }
 
 @inline(__always) func readU32LE(_ b: [UInt8], _ at: Int) -> UInt32 {
@@ -64,8 +75,9 @@ public func decodeMessageBytes(
     let h = FrameFormatConstants.messageHeaderBytes
     guard bytes.count >= h else { throw FrameFormatError(.truncated, "short header") }
     let len = Int(readU32LE(bytes, 0))
-    guard len <= maxPayloadBytes else {
-        throw FrameFormatError(.messageTooLarge, "\(len) > \(maxPayloadBytes) bytes")
+    let limit = payloadLimit(kind: bytes[4], maxPayloadBytes: maxPayloadBytes)
+    guard len <= limit else {
+        throw FrameFormatError(.messageTooLarge, "\(len) > \(limit) bytes")
     }
     guard bytes.count == h + len else {
         throw FrameFormatError(.truncated, "expected \(h + len) bytes, got \(bytes.count)")
@@ -95,8 +107,9 @@ public struct MessageReader: Sendable {
         var out: [RawMessage] = []
         while buf.count - start >= h {
             let len = Int(readU32LE(buf, start))
-            guard len <= maxPayloadBytes else {
-                let e = FrameFormatError(.messageTooLarge, "\(len) > \(maxPayloadBytes) bytes")
+            let limit = payloadLimit(kind: buf[start + 4], maxPayloadBytes: maxPayloadBytes)
+            guard len <= limit else {
+                let e = FrameFormatError(.messageTooLarge, "\(len) > \(limit) bytes")
                 failure = e
                 throw e
             }

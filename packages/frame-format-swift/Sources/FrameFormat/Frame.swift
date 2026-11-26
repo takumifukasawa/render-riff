@@ -338,11 +338,21 @@ public func decodeFramePayload(_ payload: [UInt8]) throws -> DecodedFrame {
     let dataLength = max(0, payload.count - dataStart)
     let sections = try meta.sections.map { s -> DecodedSection in
         func bad(_ what: String) -> FrameFormatError { FrameFormatError(.badSection, "section \(s.name) (\(s.format)): \(what)") }
+        // Dimensions are attacker-controlled on the Wi-Fi path: bound them (mirrors TS checkSectionShape).
+        let maxDim = FrameFormatConstants.maxSectionDimension
+        guard s.width <= maxDim, s.height <= maxDim else {
+            throw bad("\(s.width)x\(s.height) exceeds \(maxDim) per side")
+        }
         if let bpp = bytesPerPixel(s.format) {
+            let empty = s.width == 0 && s.height == 0 && s.length == 0
+            if !empty && (s.width == 0 || s.height == 0) { throw bad("zero dimension \(s.width)x\(s.height)") }
             guard s.rowStride == s.width * bpp else { throw bad("rowStride \(s.rowStride) != width*\(bpp)") }
             guard s.length == s.rowStride * s.height else { throw bad("length \(s.length) != rowStride*height") }
-        } else if s.format == "jpeg", s.rowStride != 0 {
-            throw bad("jpeg rowStride must be 0")
+        } else if s.format == "jpeg" {
+            if s.rowStride != 0 { throw bad("jpeg rowStride must be 0") }
+            if s.length > 0 && (s.width == 0 || s.height == 0) {
+                throw bad("zero dimension \(s.width)x\(s.height) with \(s.length) bytes")
+            }
         }
         guard s.offset + s.length <= dataLength else {
             throw FrameFormatError(.truncated, "section \(s.name) extends past the payload")
