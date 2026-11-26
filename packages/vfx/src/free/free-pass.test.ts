@@ -8,6 +8,7 @@ import { FREE_WORLD_DEFAULTS, writeFreeWorld } from './world';
 function fakeDevice() {
   const created: { size: number; label?: string }[] = [];
   const device = {
+    features: new Set<string>(),
     queue: { writeBuffer: vi.fn(), submit: vi.fn() },
     createBuffer: vi.fn((d: GPUBufferDescriptor) => {
       created.push({ size: d.size, ...(d.label ? { label: d.label } : {}) });
@@ -97,6 +98,77 @@ describe('FreeParticlesPass (stage-3 draw of the host-owned lane)', () => {
     const e = passEncoder();
     pass.encode(e.encoder, targets, ctxFor(other.device));
     expect(e.draws).toEqual([]);
+  });
+});
+
+describe('free-particles lane parity (F303): sleep pauses the host simulation, GPU timing', () => {
+  const ctx = (device: GPUDevice, dt: number) =>
+    ({ device, dt, cameraBuffer: {} as GPUBuffer }) as FrameContext;
+
+  it('Throttle <= 0.01 for 1 s pauses the simulation; waking resumes at once', () => {
+    const f = fakeDevice();
+    const calls: boolean[] = [];
+    const pass = new FreeParticlesPass({
+      source: () => null,
+      initialThrottle: 1,
+      setSimulationPaused: (p) => calls.push(p),
+    });
+    pass.prepare(ctx(f.device, 0.5));
+    expect(calls).toEqual([]);
+    pass.params.setAny('throttle', 0.01);
+    pass.prepare(ctx(f.device, 0.5));
+    expect(calls).toEqual([]); // 0.5 s low
+    expect(pass.stats().sleeping).toBe(false);
+    pass.prepare(ctx(f.device, 0.5));
+    expect(calls).toEqual([true]);
+    expect(pass.stats().sleeping).toBe(true);
+    pass.prepare(ctx(f.device, 1)); // stays asleep: no repeat call
+    expect(calls).toEqual([true]);
+    pass.params.setAny('throttle', 0.3);
+    pass.prepare(ctx(f.device, 1 / 60));
+    expect(calls).toEqual([true, false]);
+  });
+
+  it('a brief dip below 0.01 does not pause (the timer resets)', () => {
+    const f = fakeDevice();
+    const calls: boolean[] = [];
+    const pass = new FreeParticlesPass({
+      source: () => null,
+      initialThrottle: 1,
+      setSimulationPaused: (p) => calls.push(p),
+    });
+    pass.params.setAny('throttle', 0);
+    pass.prepare(ctx(f.device, 0.9));
+    pass.params.setAny('throttle', 0.5);
+    pass.prepare(ctx(f.device, 0.1));
+    pass.params.setAny('throttle', 0);
+    pass.prepare(ctx(f.device, 0.9));
+    expect(calls).toEqual([]);
+  });
+
+  it('destroy resumes a paused simulation', () => {
+    const f = fakeDevice();
+    const calls: boolean[] = [];
+    const pass = new FreeParticlesPass({
+      source: () => null,
+      setSimulationPaused: (p) => calls.push(p),
+    });
+    pass.prepare(ctx(f.device, 2));
+    expect(calls).toEqual([true]);
+    pass.destroy();
+    expect(calls).toEqual([true, false]);
+  });
+
+  it('times the draw (cpu fallback without timestamp-query) and reports it in stats()', () => {
+    const f = fakeDevice();
+    const g = new FreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
+    const pass = new FreeParticlesPass({ source: () => g, initialThrottle: 1 });
+    expect(pass.stats()).toMatchObject({ count: 1000, drawn: 1000, ms: null, timing: 'cpu' });
+    const e = passEncoder();
+    pass.encode(e.encoder, targets, { device: f.device, cameraBuffer: {} } as FrameContext);
+    const st = pass.stats();
+    expect(st.timing).toBe('cpu');
+    expect(st.ms).not.toBeNull();
   });
 });
 

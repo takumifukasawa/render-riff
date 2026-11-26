@@ -2,11 +2,19 @@
 // @render-riff/params ParamRegistry) each of the 16 slots drives. The CC -> slot mapping
 // (mapping.ts, learn + localStorage) is separate: a knob feeds a slot, a slot feeds a param.
 //
-// Defaults (targets.config.json; nanoKONTROL2 scene 1 = knobs 1..3):
-//   slot 0 -> vfx.pointcloud.throttle   (lane 0 Throttle, as before T312)
-//   slot 1 -> background.frontFill      (person opacity)
-//   slot 2 -> background.backFill       (background opacity)
-//   slots 3..15 unbound
+// Defaults (targets.config.json; nanoKONTROL2 scene 1 = knobs 1..8, then the next row):
+//   slot 0 -> vfx.pointcloud.throttle        (lane 0 Throttle, as before T312)
+//   slot 1 -> background.frontFill           (person opacity)
+//   slot 2 -> background.backFill            (background opacity)
+//   slot 3 -> vfx.voxels.throttle
+//   slot 4 -> vfx.trails.throttle
+//   slot 5 -> vfx.pointcloudAvoid.throttle
+//   slot 6 -> vfx.free-particles.throttle    (stage 1's 1M particles drawn in the stage-3 view)
+//   slot 7 -> field.enabled                  (the field has no Throttle: on / off)
+//   slot 8 -> camera.cropOffset              (4:3 -> 16:9 crop position)
+//   slot 9 -> camera.fitMode                 (crop / letterbox)
+//   slots 10..15 unbound
+// The same params are driven by the VFX HUD sliders / toggles (last writer wins).
 // A param follows its slot only when that slot's value changes (ControlBindings).
 import { parseControlTargets, type ControlTargets } from '@render-riff/params';
 import { MIDI_SLOTS } from './mapping';

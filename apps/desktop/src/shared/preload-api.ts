@@ -70,6 +70,11 @@ export interface CaptureApi {
   requestFramePort(): void;
 }
 
+export interface MenuApi {
+  /** The View > Stage 3 camera view menu item was chosen. Returns unsubscribe. */
+  onStage3Toggle(cb: () => void): () => void;
+}
+
 export interface PreloadApi {
   versions: { electron: string; chrome: string };
   compiler: {
@@ -78,4 +83,5 @@ export interface PreloadApi {
   };
   sketch: SketchApi;
   capture: CaptureApi;
+  menu: MenuApi;
 }
