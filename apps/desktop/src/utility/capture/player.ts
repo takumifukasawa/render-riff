@@ -25,6 +25,8 @@ export class ClipPlayer {
   private loop = false;
   private paused = false;
   private active = false;
+  /** play() is between its first line and the end of opening the file. */
+  private opening = 0;
   /** Next frame to emit. */
   private next = 0;
   private last = -1;
@@ -38,8 +40,9 @@ export class ClipPlayer {
 
   constructor(private readonly deps: PlayerDeps) {}
 
+  /** True from the start of play() (before the file is open) until playback ends. */
   get isPlaying(): boolean {
-    return this.active;
+    return this.active || this.opening > 0;
   }
 
   status(): PlaybackStatus {
@@ -55,8 +58,18 @@ export class ClipPlayer {
   }
 
   async play(file: string, loop: boolean): Promise<PlaybackStatus> {
-    await this.stop();
-    const token = ++this.token;
+    // Set before the first await: the service gates live frames on isPlaying, so none can slip
+    // in between the request and the first recorded frame.
+    this.opening++;
+    try {
+      await this.stop();
+      return await this.open(file, loop, ++this.token);
+    } finally {
+      this.opening--;
+    }
+  }
+
+  private async open(file: string, loop: boolean, token: number): Promise<PlaybackStatus> {
     const src = await this.deps.open(file);
     let reader: ClipReader;
     try {
@@ -65,8 +78,20 @@ export class ClipPlayer {
       await src.close().catch(() => {});
       throw e;
     }
-    if (token !== this.token) {
+    if (token !== this.token || reader.count === 0) {
+      // Superseded, or nothing to play: release the file now (no timer would ever do it).
       await src.close().catch(() => {});
+      if (token === this.token) {
+        this.reader = reader;
+        this.file = file;
+        this.loop = loop;
+        this.paused = false;
+        this.active = false;
+        this.next = 0;
+        this.last = -1;
+        this.loops = 0;
+        this.deps.onChange?.();
+      }
       return this.status();
     }
     this.handle = src;
@@ -74,7 +99,7 @@ export class ClipPlayer {
     this.file = file;
     this.loop = loop;
     this.paused = false;
-    this.active = reader.count > 0;
+    this.active = true;
     this.next = 0;
     this.last = -1;
     this.loops = 0;

@@ -230,8 +230,11 @@ export function createCaptureService(deps: CaptureServiceDeps) {
           };
         case 'play': {
           const file = checkFile(req.file);
+          // play() flips player.isPlaying synchronously, so live frames are gated from here on;
+          // the reset then drops what was queued before the switch (control messages stay).
+          const playing = player.play(file, req.loop === true);
           forwarder.reset();
-          const st = await player.play(file, req.loop === true);
+          const st = await playing;
           return { type: 'reply', id: req.id, ok: true, value: st };
         }
         case 'play-stop': {
