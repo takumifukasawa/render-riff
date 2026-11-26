@@ -42,10 +42,16 @@ export class PassTimers<K extends string> {
     }
   }
 
-  /** Call once per frame before the first pass. */
-  beginFrame(now: number): void {
+  /**
+   * Call once per frame before the first pass. `preferred` = this frame carries the work worth
+   * timing (the field: a frame with a splat); other frames are sampled only when no preferred one
+   * came for 4 intervals, so the reading is not always the near-empty update-only frame.
+   */
+  beginFrame(now: number, preferred = true): void {
     this.written.clear();
-    this.sample = !this.mapping && now - this.last >= this.intervalMs;
+    const age = now - this.last;
+    this.sample =
+      !this.mapping && (preferred ? age >= this.intervalMs : age >= this.intervalMs * 4);
     if (this.sample) this.last = now;
   }
 

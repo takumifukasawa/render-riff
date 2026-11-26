@@ -490,7 +490,7 @@ export class FieldPass<
       this.clearPending = false;
     }
     if (!this.params.get('enabled')) return;
-    g.timers.beginFrame(performance.now());
+    g.timers.beginFrame(performance.now(), this.splatThisFrame);
     // The timestamp pair spans update (begin) .. splat (end); without a splat the update ends it.
     const splat = this.splatThisFrame;
     const t0 = performance.now();
