@@ -18,8 +18,11 @@ export function VfxHud({ stats }: { stats: () => VfxLaneStats[] }) {
       {rows.map((r) => (
         <div key={r.id}>
           {r.id} · thr {r.throttle.toFixed(2)} · {r.sleeping ? 'asleep' : 'awake'} · alive{' '}
-          {r.alive ?? '-'}/{r.capacity} · {r.timing} {r.ms === null ? '-' : r.ms.toFixed(3)} ms ·
-          upd r{r.updateRevision ?? '-'}
+          {r.alive ?? '-'}/{r.capacity}
+          {r.trails
+            ? ` · strips ${r.trails.strips ?? '-'}/${r.trails.stripCapacity} · ev ${r.trails.events ?? '-'}${r.trails.dropped ? ` (-${r.trails.dropped})` : ''}`
+            : ''}{' '}
+          · {r.timing} {r.ms === null ? '-' : r.ms.toFixed(3)} ms · upd r{r.updateRevision ?? '-'}
           {r.diagnostics > 0 ? ` · ${r.diagnostics} err: ${r.firstDiagnostic ?? ''}` : ''}
         </div>
       ))}

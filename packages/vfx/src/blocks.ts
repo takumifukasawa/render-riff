@@ -17,7 +17,7 @@
  *   `rgbTex`, `rgbSampler`).
  */
 
-import { VOXEL_BLOCKS } from './blocks-voxels';
+import { BUILTIN_EFFECT_BLOCKS } from './effects';
 
 export type VfxStage = 'spawn' | 'initialize' | 'update' | 'output';
 export const VFX_STAGES: readonly VfxStage[] = ['spawn', 'initialize', 'update', 'output'];
@@ -75,6 +75,12 @@ export interface BlockDef {
   rejects?: true;
   /** Update: returns false to kill the particle. */
   kills?: true;
+  /**
+   * Needs the GPU-event / strip extension (trails.ts, trails-codegen.ts): the kernels get the
+   * extra bind group and its declarations (`evW`, `stripState`, `TRAIL_*`), the lane gets
+   * `TrailsGpu`.
+   */
+  ext?: 'trails';
   /** WGSL function source (`blk_<id>`), plus any `Out_<id>` struct it returns. */
   wgsl: string;
 }
@@ -387,6 +393,6 @@ export const BLOCKS: ReadonlyMap<string, BlockDef> = new Map(
     AGE_AND_KILL,
     OUTPUT_POINT,
     OUTPUT_QUAD,
-    ...VOXEL_BLOCKS,
+    ...BUILTIN_EFFECT_BLOCKS,
   ].map((b) => [b.id, b]),
 );

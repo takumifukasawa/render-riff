@@ -182,6 +182,7 @@ export class VfxLayer<
         ms: null,
         timing: 'cpu' as const,
         updateRevision: null,
+        trails: null,
       };
       return {
         ...g,

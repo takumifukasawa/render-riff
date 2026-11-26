@@ -7,7 +7,8 @@
  *   position: vec4 (xyz world metres, w = age s)
  *   velocity: vec4 (xyz m/s, w = lifetime s)
  *   color:    vec4 (rgba, straight alpha)
- *   attrib:   vec4 (x = size m, y = seed 0..1, z/w reserved)
+ *   attrib:   vec4 (x = size m, y = seed 0..1; z / w = strip id / event sequence for lanes with
+ *             strips, trails.ts, else reserved)
  */
 import { VFX_PARAM_SLOTS } from './schema';
 
@@ -65,8 +66,10 @@ export const ARGS = {
   spawn: 12,
   /** drawIndirect: vertexCount, instanceCount (= alive), firstVertex, firstInstance. */
   draw: 24,
+  /** dispatchWorkgroupsIndirect over last frame's GPU events (trails.ts; written by evPrepare). */
+  consume: 48,
 } as const;
-export const ARGS_BYTES = 48;
+export const ARGS_BYTES = 64;
 
 /** `struct Lane` (uniform) used by the WGSL kernels and the output shader. */
 export const LANE_UNIFORM_BYTES = 32 + VFX_PARAM_SLOTS * 4;
