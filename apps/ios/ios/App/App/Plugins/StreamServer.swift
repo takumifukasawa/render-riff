@@ -179,6 +179,11 @@ final class StreamServer {
         pump()
     }
 
+    /// Drop queued (not yet written) frames; control messages stay.
+    func discardPendingFrames() {
+        sendQueue.discardPendingFrames()
+    }
+
     private func pump() {
         guard clientReady, let c = connection else { return }
         while let bytes = sendQueue.next() {

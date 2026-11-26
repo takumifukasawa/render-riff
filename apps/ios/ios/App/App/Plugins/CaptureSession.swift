@@ -30,6 +30,8 @@ final class CaptureSession: NSObject, ARSessionDelegate {
     private(set) var metaBuilder = FrameMetaBuilder()
     private var nextFrameId: UInt64 = 1
     private var encoding = false
+    /// Bumped on start/stop/settings change/failure; an encode started under an older generation is discarded.
+    private var generation = 0
 
     // Status (read on `queue`).
     private(set) var sentFps = FpsCounter(window: 2)
@@ -57,6 +59,7 @@ final class CaptureSession: NSObject, ARSessionDelegate {
     /// Call on `queue`.
     func apply(_ s: StreamSettings) {
         settings = s
+        generation += 1
         throttle = FrameThrottle(fps: s.fps)
         if running { personMask = resolvePersonMask() }
     }
@@ -76,6 +79,7 @@ final class CaptureSession: NSObject, ARSessionDelegate {
             return
         }
         running = true
+        generation += 1
         lastError = nil
         metaBuilder = FrameMetaBuilder()
         throttle.reset()
@@ -98,6 +102,7 @@ final class CaptureSession: NSObject, ARSessionDelegate {
     func stop() {
         guard running else { return }
         running = false
+        generation += 1
         tracking = "unavailable"
         trackingReason = nil
         depthAvailable = false
@@ -110,6 +115,7 @@ final class CaptureSession: NSObject, ARSessionDelegate {
     func session(_ session: ARSession, didFailWithError error: Error) {
         lastError = error.localizedDescription
         running = false
+        generation += 1
         onError?(lastError!)
     }
 
@@ -150,6 +156,7 @@ final class CaptureSession: NSObject, ARSessionDelegate {
         nextFrameId += 1
         let builder = metaBuilder
         let s = settings
+        let gen = generation
         encoding = true
 
         encodeQueue.async { [weak self] in
@@ -168,6 +175,7 @@ final class CaptureSession: NSObject, ARSessionDelegate {
             }
             self.queue.async {
                 self.encoding = false
+                guard self.running, gen == self.generation else { return }
                 guard let message else {
                     self.framesDroppedEncoder += 1
                     return

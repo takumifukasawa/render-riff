@@ -47,6 +47,13 @@ public struct SendQueue<Item> {
         if inFlight > 0 { inFlight -= 1 }
     }
 
+    /// Drop waiting frames (counted as dropped); control messages and in-flight writes are kept.
+    /// Use on stop / settings change / capture failure so no stale frame goes out afterwards.
+    public mutating func discardPendingFrames() {
+        framesDropped += frames.count
+        frames.removeAll()
+    }
+
     /// Connection gone: forget waiting and in-flight messages (counters are kept).
     public mutating func reset() {
         control.removeAll()

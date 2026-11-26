@@ -45,6 +45,7 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
         capture.wantsFrames = { [weak self] in self?.server.clientReady ?? false }
         capture.onFrame = { [weak self] bytes in self?.server.sendFrame(bytes) }
         capture.onError = { [weak self] _ in
+            self?.server.discardPendingFrames()
             self?.setIdleTimer(disabled: false)
             self?.emitStatus()
         }
@@ -68,7 +69,9 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
             case .send(let reply): server.sendControl(reply)
             case .startCapture: startCapture()
             case .stopCapture: stopCapture()
-            case .applySettings(let s): capture.apply(s)
+            case .applySettings(let s):
+                capture.apply(s)
+                server.discardPendingFrames()
             }
         }
         switch m {
@@ -85,12 +88,14 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
 
     private func stopCapture() {
         capture.stop()
+        server.discardPendingFrames()
         setIdleTimer(disabled: false)
         emitStatus()
     }
 
     private func enterBackground() {
         capture.stop()
+        server.discardPendingFrames()
         setIdleTimer(disabled: false)
         server.stopListening()
     }
