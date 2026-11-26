@@ -62,3 +62,16 @@ Phase B: the same plus the free-particles lane.
 - **Timestamp coarseness.** On Metal, Chromium's timestamp-query is quantised and can read 0 for very short passes (the app already times the field as one pair because tiny passes read 0). Smallest distinct step seen between readings: 6.55e-2 ms; readings of exactly 0: 31 (phase A) / 68 (phase B). Per-lane values of about one step (and the 0 readings) mean "at or below the timer resolution", not a measured cost; the sum row and the whole-frame wall time are the figures to trust.
 - Lane ms is refreshed by the app at about 4 Hz (one readback in flight); this script samples every 100 ms and keeps changed values only, so each phase holds about 120 readings per lane, not one per frame.
 - The synthetic demo clip stands in for real iPhone clips (T310); the person / hand cover a large part of the view, which is the heavy case for human-only spawning. Re-run with `--clip <real>.rrclip` after T310.
+
+## Real iPhone recording (T310, 2026-11-26)
+
+`npm run measure:budget -- --clip <clip with a hand and a person>.rrclip --no-doc` on the same Mac (Apple M4 Pro), 30 s per phase. The clip itself is private (a room and a person) and lives outside the repo.
+
+| Phase | 3-lane compute sum median / p95 ms | submit -> GPU-done wall median / p95 ms | frame interval p95 ms | fps (mean) |
+| --- | --- | --- | --- | ---: |
+| A: PointCloud + Voxels + Trails | 0.13 / 0.26 | 1.60 / 2.40 | 9.10 | 119.9 |
+| B: + free particles (1M) | 0.13 / 0.33 | 8.10 / 10.40 | 9.10 | 120.0 |
+
+Alive particles (median, phase A): pointcloud 5679, voxels 34, trails 464. Lighter than the synthetic clip, whose person and hand cover more of the view. Verdict unchanged: three effects are well within 8 ms. Phase B is above 8 ms whole-frame but holds 60 fps.
+
+Note: both recordings carry `orientation: portrait` in every frame although the phone was held in landscape (rotation lock on; the app reads the UI orientation). See T314.

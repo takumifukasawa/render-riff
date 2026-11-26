@@ -97,7 +97,7 @@ test.beforeAll(async () => {
   await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
     timeout: 90_000,
   });
-  // Open the stage-3 view (Cmd+Shift+3) and loop the clip.
+  // Open the stage-3 view (STAGE3_TOGGLE_PLAYWRIGHT) and loop the clip.
   await page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
   await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
     timeout: 30_000,

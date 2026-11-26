@@ -11,9 +11,10 @@
 import console from 'node:console';
 import process from 'node:process';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { cpus, release, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { URL } from 'node:url';
 import { register } from 'tsx/esm/api';
 import { _electron as electron } from '@playwright/test';
 import { electronBgExecutable } from './electron-bg.mjs';
@@ -119,7 +120,13 @@ try {
   const page = await app.firstWindow();
   await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, { timeout: 90000 });
   electronVersion = await app.evaluate(() => process.versions.electron);
-  await page.keyboard.press('Meta+Shift+3');
+  // The toggle key has one definition (shared/stage3-toggle.ts); a .mjs cannot import .ts, so read it.
+  const toggleKey = readFileSync(
+    new URL('../apps/desktop/src/shared/stage3-toggle.ts', import.meta.url),
+    'utf8',
+  ).match(/STAGE3_TOGGLE_KEY = '(.)'/)?.[1];
+  if (!toggleKey) throw new Error('STAGE3_TOGGLE_KEY not found in shared/stage3-toggle.ts');
+  await page.keyboard.press(`Control+Shift+${toggleKey.toUpperCase()}`);
   await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
     timeout: 30000,
   });
