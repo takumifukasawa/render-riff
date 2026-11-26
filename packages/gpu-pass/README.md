@@ -16,6 +16,14 @@ WebGPU types.
   for shader problems), `revision-slot.ts` (`RevisionSlot`: latest-revision-wins swap at a frame
   boundary), `apply-result.ts` (`PipelineApplyResult`, the shape of the stage-1 Engine's
   `ApplyResult`). Shared by the stage-1 Engine and the VFX lanes.
+- `shared-resources.ts` (T308, decision 0009): `SharedResourceRegistry`, the shared-buffer
+  contract. A provider `declare`s a named buffer (`<owner>.<resource>`, element bytes, layout tag,
+  version, `storage` | `uniform`, element count) and later `provide`s the GPU buffer (bumps
+  `generation`); users `use(user, expect)` with what they were written against (+ access,
+  `minElements`). Any difference throws `SharedResourceMismatchError` naming both sides, at
+  whichever of the two registers second (and at `provide` for a resize below a user's
+  `minElements`). Used by `packages/field` (`field.density`, `field.grid`) and the VFX blocks
+  reading them; meant for the 0007 skeleton buffers next.
 
 Chosen over putting the interface in `packages/vfx` (then the app's background / cube / overlay
 passes and the stage-4 graph would depend on the particle package for a 100-line interface) and
