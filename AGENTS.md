@@ -62,3 +62,9 @@
 # プロジェクト固有のルール
 
 <!-- ここから下はプロジェクトが書く。目的、ディレクトリ構成、ビルド/テストコマンド、規約、やらないこと -->
+
+## Project rules (render-riff)
+
+- **Electron must never take focus during agent work.** Launch it ONLY through the app's own entry points, which run in background mode when `CLAUDECODE` is set (or `RENDER_RIFF_BACKGROUND=1`): `npm run dev` / `npm run dev:bg`, the e2e fixtures / `apps/desktop/e2e/run-check.sh`, `scripts/smoke-packaged.sh`, `scripts/measure.mjs`. Never start Electron directly (`npx electron <file>`, ad-hoc main scripts, `open RenderRiff.app`, custom "hidden window" launchers): they bypass `app.setActivationPolicy('accessory')` / `showInactive` and steal focus from the user. To look at a package example, use a dev flag inside the app or rely on tests.
+- Never put machine identifiers (device UDID / CoreDevice id, signing team id, device name, LAN IPs) into code, commits or implementer prompts; resolve them at runtime (`scripts/resolve-device.mjs`, `RENDER_RIFF_DEVICE`). The leak-audit hooks need a gitignored `.public-check.local` on each machine.
+- Parallel worktrees: create/remove with the Orca CLI; give each worktree its own Cargo `target` (do not symlink the main repo's).
