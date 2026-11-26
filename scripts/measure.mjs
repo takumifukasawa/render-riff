@@ -1,6 +1,8 @@
 // npm run measure [-- N]  — apply -> first-frame latency, 1 first + N continuous edits.
-// Launches the app in background mode (no focus steal), waits for the result JSON, adds machine
-// info, prints a docs/references/apply-latency.md table row, and makes sure Electron is gone.
+// Launches the app in background mode (no focus steal; on macOS through the LSUIElement Electron
+// copy from scripts/electron-bg.mjs, so the launch itself cannot activate it), waits for the
+// result JSON, adds machine info, prints a docs/references/apply-latency.md table row, and makes
+// sure Electron is gone.
 //   MEASURE_N=30 (default)   number of continuous edits
 //   MEASURE_TIMEOUT_MS=180000
 import { spawn, execFileSync } from 'node:child_process';
@@ -10,6 +12,7 @@ import { cpus, release } from 'node:os';
 import console from 'node:console';
 import process from 'node:process';
 import { clearTimeout, setTimeout } from 'node:timers';
+import { electronBgEnv } from './electron-bg.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const n = Number(process.argv[2] ?? process.env.MEASURE_N ?? 30);
@@ -34,6 +37,7 @@ const child = spawn('npx', ['electron-vite', 'dev'], {
   stdio: 'ignore',
   env: {
     ...process.env,
+    ...electronBgEnv(),
     RENDER_RIFF_BACKGROUND: '1',
     VITE_RENDER_RIFF_MEASURE: String(n),
     RENDER_RIFF_MEASURE_OUT: out,

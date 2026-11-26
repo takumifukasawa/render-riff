@@ -10,6 +10,8 @@ fail() {
   exit 1
 }
 
+# macOS: build the LSUIElement Electron copy the fixtures launch (scripts/electron-bg.mjs) up front.
+node ../../scripts/electron-bg.mjs --strict >/dev/null || fail 'LSUIElement Electron コピーの作成失敗。node scripts/electron-bg.mjs の出力を見る。'
 npm run build:e2e --silent >/dev/null 2>&1 || fail 'E2E 用ビルド失敗。npm run build:e2e -w @render-riff/desktop の出力を見る。'
 
 report=$(mktemp)

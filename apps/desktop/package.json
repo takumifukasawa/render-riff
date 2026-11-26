@@ -6,9 +6,9 @@
   "main": "./out/main/index.js",
   "scripts": {
     "predev": "bash ../../scripts/ensure-wasm.sh",
-    "dev": "electron-vite dev",
+    "dev": "node ../../scripts/electron-dev.mjs",
     "predev:bg": "bash ../../scripts/ensure-wasm.sh",
-    "dev:bg": "RENDER_RIFF_BACKGROUND=1 electron-vite dev",
+    "dev:bg": "node ../../scripts/electron-dev.mjs --bg",
     "build": "electron-vite build",
     "build:e2e": "VITE_RENDER_RIFF_TEST_HOOKS=1 electron-vite build --mode e2e",
     "pretest:e2e": "bash ../../scripts/ensure-wasm.sh",
