@@ -8,7 +8,7 @@
  *   { lanes(), stats(), setThrottle(id, v), source(id), apply(id, glsl), diagnostics(id),
  *     sampleMotion(id) }. Editor switching between lanes is T309.
  */
-import type { VfxLayer } from './vfx-layer';
+import type { AppVfxLayer as VfxLayer } from './vfx-layer';
 
 export const VFX_POINTCLOUD_ON = import.meta.env['VITE_VFX_POINTCLOUD_ON'] === '1';
 export const VFX_DEV_EDIT_MS = Number(import.meta.env['VITE_VFX_DEV_EDIT_MS'] ?? 0);

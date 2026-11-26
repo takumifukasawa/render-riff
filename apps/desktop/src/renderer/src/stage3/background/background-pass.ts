@@ -4,7 +4,7 @@
  * FrameContext / FrameTargets (pipeline/pass.ts); owns its pipeline, params buffer and bind group.
  */
 import { beginLoadPass, type FrameContext, type FrameTargets, type Pass } from '../pipeline/pass';
-import { BG_PARAMS_BYTES, packBackgroundParams, type BackgroundParams } from './params';
+import { BG_PARAMS_BYTES, packBackgroundParams, type BackgroundParamSet } from './params';
 import { BACKGROUND_WGSL } from './shaders';
 
 export class BackgroundPass implements Pass {
@@ -19,8 +19,8 @@ export class BackgroundPass implements Pass {
   private bindKey = '';
   private readonly paramsData = new ArrayBuffer(BG_PARAMS_BYTES);
 
-  /** `params` is read every frame (live lanes; the host may mutate it). */
-  constructor(readonly params: BackgroundParams) {}
+  /** `params` is read every frame (live values; MIDI / presets / keys change the set). */
+  constructor(readonly params: BackgroundParamSet) {}
 
   prepare(ctx: FrameContext): void {
     const { device } = ctx;
@@ -70,7 +70,7 @@ export class BackgroundPass implements Pass {
     device.queue.writeBuffer(
       this.paramsBuf!,
       0,
-      packBackgroundParams(this.params, 0, this.paramsData),
+      packBackgroundParams(this.params.values(), 0, this.paramsData),
     );
   }
 

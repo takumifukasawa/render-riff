@@ -1,71 +1,89 @@
 /**
- * Background pass parameters. The numeric ones are declared as lanes (name, range, default) so a
- * later MIDI / lane binding can drive them by key without knowing the pass; `debug` is a toggle.
- * Packed into a 32-byte uniform (BG_PARAMS_WGSL, background/shaders.ts).
+ * Background pass parameters, declared with @render-riff/params (range, default, MIDI-bindable,
+ * liveSafe) so MIDI targets, presets and the later inspector drive them by id without knowing
+ * the pass. Packed into a 32-byte uniform (BG_PARAMS_WGSL, background/shaders.ts).
  */
-
-export type BackgroundDebug = 'off' | 'depth' | 'occlusion' | 'points';
+import { defineParams, ParamSet, type ParamValues } from '@render-riff/params';
 
 /** Cycle order of the debug key (B). `points` shows the T302 depth test pattern in phone view. */
-export const BACKGROUND_DEBUG_MODES: readonly BackgroundDebug[] = [
-  'off',
-  'depth',
-  'occlusion',
-  'points',
-];
+export const BACKGROUND_DEBUG_MODES = ['off', 'depth', 'occlusion', 'points'] as const;
+export type BackgroundDebug = (typeof BACKGROUND_DEBUG_MODES)[number];
 
-export interface BackgroundParams {
-  /** Opacity of person-mask pixels, 0..1. */
-  frontFill: number;
-  /** Opacity of the rest of the real image, 0..1. */
-  backFill: number;
-  /** ARConfidenceLevel below which depth counts as missing (0 accept all, 1 medium, 2 high). */
-  minConfidence: number;
-  /** firstPersonWeight below which the background writes FAR depth (see depth.ts). */
-  depthMinWeight: number;
-  debug: BackgroundDebug;
-}
+/**
+ * The background pass's adjustable values (@render-riff/params). Registry namespace
+ * `background`, so MIDI targets / presets address them as `background.frontFill` etc.
+ */
+export const BACKGROUND_PARAMS = defineParams('background', [
+  {
+    id: 'frontFill',
+    label: 'person opacity',
+    group: 'background',
+    type: 'float',
+    default: 1,
+    min: 0,
+    max: 1,
+    midi: true,
+    description:
+      'Opacity of person-mask pixels (stochastic discard; kept pixels write real depth).',
+  },
+  {
+    id: 'backFill',
+    label: 'background opacity',
+    group: 'background',
+    type: 'float',
+    default: 1,
+    min: 0,
+    max: 1,
+    midi: true,
+    description: 'Opacity of the rest of the real image.',
+  },
+  {
+    id: 'minConfidence',
+    label: 'min depth confidence',
+    group: 'background',
+    type: 'int',
+    default: 1,
+    min: 0,
+    max: 2,
+    midi: true,
+    description: 'ARConfidenceLevel below which depth counts as missing (0 all, 1 medium, 2 high).',
+  },
+  {
+    id: 'depthMinWeight',
+    label: 'depth write min 1st-person',
+    group: 'background',
+    type: 'float',
+    default: 0.999,
+    min: 0,
+    max: 1,
+    midi: true,
+    liveSafe: false,
+    description: 'firstPersonWeight below which the background writes FAR depth (depth.ts).',
+  },
+  {
+    id: 'debug',
+    label: 'debug view',
+    group: 'debug',
+    type: 'enum',
+    default: 'off',
+    options: BACKGROUND_DEBUG_MODES,
+    liveSafe: false,
+    description: 'off / depth / occlusion / points (key B cycles).',
+  },
+]);
 
-export type BackgroundLaneKey = 'frontFill' | 'backFill' | 'minConfidence' | 'depthMinWeight';
+export type BackgroundParams = ParamValues<typeof BACKGROUND_PARAMS.params>;
+export type BackgroundParamSet = ParamSet<typeof BACKGROUND_PARAMS.params>;
 
-export interface LaneParam {
-  key: BackgroundLaneKey;
-  label: string;
-  min: number;
-  max: number;
-  default: number;
-  /** Integer-valued (MIDI 0..1 maps onto min..max then rounds). */
-  step?: number;
-}
-
-export const BACKGROUND_LANES: readonly LaneParam[] = [
-  { key: 'frontFill', label: 'person opacity', min: 0, max: 1, default: 1 },
-  { key: 'backFill', label: 'background opacity', min: 0, max: 1, default: 1 },
-  { key: 'minConfidence', label: 'min depth confidence', min: 0, max: 2, default: 1, step: 1 },
-  { key: 'depthMinWeight', label: 'depth write min 1st-person', min: 0, max: 1, default: 0.999 },
-];
-
-export function defaultBackgroundParams(): BackgroundParams {
-  const p = { debug: 'off' } as BackgroundParams;
-  for (const l of BACKGROUND_LANES) p[l.key] = l.default;
-  return p;
-}
-
-/** Sets a lane from a normalised 0..1 control value (e.g. a MIDI slot). */
-export function setLaneNormalized(p: BackgroundParams, key: BackgroundLaneKey, v01: number): void {
-  const l = BACKGROUND_LANES.find((x) => x.key === key);
-  if (!l) return;
-  const t = Math.min(1, Math.max(0, Number.isFinite(v01) ? v01 : 0));
-  let v = l.min + (l.max - l.min) * t;
-  if (l.step) v = Math.round(v / l.step) * l.step;
-  p[key] = v;
+export function createBackgroundParams(initial?: Partial<BackgroundParams>): BackgroundParamSet {
+  return new ParamSet(BACKGROUND_PARAMS, initial);
 }
 
 export const BG_PARAMS_BYTES = 32;
 
 /** [frontFill, backFill, minConfidence, depthMinWeight, debug, seed, 0, 0] */
 export function packBackgroundParams(
-  p: BackgroundParams,
+  p: Readonly<BackgroundParams>,
   seed = 0,
   out = new ArrayBuffer(BG_PARAMS_BYTES),
 ): ArrayBuffer {

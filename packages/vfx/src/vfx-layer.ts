@@ -1,0 +1,277 @@
+/**
+ * The VFX lanes as one `Pass` (@render-riff/gpu-pass) in the `transparent` slot: resident lanes
+ * from a lane config, each a LaneController (CPU: throttle, sleep, spawn request) + LaneGpu
+ * (buffers, kernels, draw) + a ParamSet (`vfx.<effect id>`: throttle and the live node params,
+ * lane-params.ts). GPU resources are created on the first `prepare` with the host's device and
+ * released by `destroy` (re-created on the next `prepare`, so the host may stop and start again).
+ * Draws depth-test against the depth target the opaque and background slots filled.
+ *
+ * Live editing of a lane's GLSL `update` is injected (`liveUpdate`): the package never imports
+ * a compiler. The host gets a `LiveUpdateTarget` per lane (build + swap compiled WGSL, by
+ * revision) and returns a controller whose `apply(glsl)` compiles (GLSL -> WGSL with the app's
+ * compiler host), reports diagnostics and calls `target.applyCompute`.
+ */
+import { ParamSet } from '@render-riff/params';
+import type {
+  CaptureTextures,
+  FrameContext,
+  FrameTargets,
+  Pass,
+  PipelineApplyResult,
+} from '@render-riff/gpu-pass';
+import { LaneGpu, type LaneGpuStats } from './gpu/lane-gpu';
+import { applyLaneParam, laneParamSchema, THROTTLE_PARAM } from './lane-params';
+import { DEFAULT_LANE_CONFIG, effectForLane, LaneController, type LaneConfig } from './lanes';
+import type { EffectDef } from './schema';
+
+/** What a live-update controller may do with one lane's GPU `update` slot. */
+export interface LiveUpdateTarget {
+  /** Lane id (= effect id). */
+  readonly laneId: string;
+  /** Build the compiled `update` WGSL and swap it in at the next encoded frame (by revision). */
+  applyCompute(wgsl: string, revision: number): Promise<PipelineApplyResult>;
+  /** A newer revision was issued upstream (call before compiling, in issue order). */
+  supersede(revision: number): void;
+}
+
+/** Minimal shapes the layer reads from the host's outcomes / diagnostics. */
+export interface VfxApplyOutcome {
+  revision: number;
+  status: string;
+}
+export interface VfxDiagnostic {
+  message: string;
+}
+
+export interface LiveUpdate<O extends VfxApplyOutcome> {
+  apply(glsl: string): Promise<O>;
+}
+
+/** Injected per lane on GPU attach; `onDiagnostics` gets the full list of the current revision. */
+export type LiveUpdateFactory<O extends VfxApplyOutcome, D extends VfxDiagnostic> = (
+  target: LiveUpdateTarget,
+  onDiagnostics: (list: readonly D[]) => void,
+) => LiveUpdate<O>;
+
+export interface VfxLaneStats extends LaneGpuStats {
+  id: string;
+  name: string;
+  throttle: number;
+  sleeping: boolean;
+  capacity: number;
+  diagnostics: number;
+  firstDiagnostic: string | null;
+}
+
+export interface VfxLayerOptions<
+  O extends VfxApplyOutcome = VfxApplyOutcome,
+  D extends VfxDiagnostic = VfxDiagnostic,
+> {
+  config?: LaneConfig;
+  /** Effects the config may name (default: the built-in ones). */
+  effects?: ReadonlyMap<string, EffectDef>;
+  /** Live GLSL `update` editing; null / absent = the effect's built-in update only. */
+  liveUpdate?: LiveUpdateFactory<O, D> | null;
+  /** Live MIDI slots (read every frame for the `midi[16]` of the update uniform). */
+  midiSlots?: () => ArrayLike<number>;
+  /** Initial throttle per lane index (dev flag); default 0 = off. */
+  initialThrottle?: readonly number[];
+  onDiagnostics?: (laneId: string, list: readonly D[]) => void;
+  log?: Pick<Console, 'info' | 'warn'>;
+}
+
+interface Lane<O extends VfxApplyOutcome, D extends VfxDiagnostic> {
+  ctl: LaneController;
+  params: ParamSet;
+  source: string;
+  gpu: LaneGpu | null;
+  apply: LiveUpdate<O> | null;
+  diagnostics: readonly D[];
+}
+
+export class VfxLayer<
+  O extends VfxApplyOutcome = VfxApplyOutcome,
+  D extends VfxDiagnostic = VfxDiagnostic,
+> implements Pass {
+  readonly name = 'vfx-lanes';
+  readonly slot = 'transparent' as const;
+  private readonly config: LaneConfig;
+  private readonly lanes: Lane<O, D>[];
+  private device: GPUDevice | null = null;
+  private lastFrameId: number | null = null;
+
+  constructor(private readonly o: VfxLayerOptions<O, D> = {}) {
+    this.config = o.config ?? DEFAULT_LANE_CONFIG;
+    this.lanes = this.config.lanes.map((entry, i) => {
+      const effect = effectForLane(entry, o.effects);
+      const ctl = new LaneController(i, effect);
+      const params = new ParamSet(laneParamSchema(effect));
+      params.subscribe(({ id, value }) => {
+        if (id === THROTTLE_PARAM) ctl.setThrottle(value as number);
+        else applyLaneParam(effect, id, value);
+      });
+      params.setAny(THROTTLE_PARAM, finiteOr0(o.initialThrottle?.[i]));
+      return {
+        ctl,
+        params,
+        source: effect.def.update.source,
+        gpu: null,
+        apply: null,
+        diagnostics: [],
+      };
+    });
+  }
+
+  laneIds(): string[] {
+    return this.lanes.map((l) => l.ctl.id);
+  }
+
+  /** The lane's ParamSet (schema id = registry namespace `vfx.<effect id>`). */
+  params(id: string): ParamSet {
+    return this.lane(id).params;
+  }
+
+  /** Every lane's ParamSet (register them on the host's ParamRegistry). */
+  paramSets(): ParamSet[] {
+    return this.lanes.map((l) => l.params);
+  }
+
+  private lane(id: string): Lane<O, D> {
+    const l = this.lanes.find((x) => x.ctl.id === id);
+    if (!l) throw new Error(`no VFX lane "${id}"`);
+    return l;
+  }
+
+  /** Any lane awake (dispatching / drawing)? */
+  anyAwake(): boolean {
+    return this.lanes.some((l) => !l.ctl.sleeping);
+  }
+
+  /** Same as `params(id).set('throttle', v)` (clamped to 0..1; non-finite = 0). */
+  setThrottle(id: string, v: number): void {
+    this.lane(id).params.setAny(THROTTLE_PARAM, finiteOr0(v));
+  }
+
+  updateSource(id: string): string {
+    return this.lane(id).source;
+  }
+
+  diagnostics(id: string): readonly D[] {
+    return this.lane(id).diagnostics;
+  }
+
+  /** Compile + swap a lane's `update` GLSL (null when the lane has no GPU yet or no compiler). */
+  async applyUpdate(id: string, glsl: string): Promise<O | null> {
+    const l = this.lane(id);
+    l.source = glsl;
+    if (!l.apply) return null;
+    return l.apply.apply(glsl);
+  }
+
+  async sampleMotion(id: string) {
+    const g = this.lane(id).gpu;
+    return g ? g.sampleMotion() : null;
+  }
+
+  stats(): VfxLaneStats[] {
+    return this.lanes.map((l) => {
+      const g = l.gpu?.getStats() ?? {
+        alive: null,
+        spawned: null,
+        requested: null,
+        ms: null,
+        timing: 'cpu' as const,
+        updateRevision: null,
+      };
+      return {
+        ...g,
+        id: l.ctl.id,
+        name: l.ctl.effect.def.name,
+        throttle: l.ctl.throttle,
+        sleeping: l.ctl.sleeping,
+        capacity: l.ctl.effect.def.capacity,
+        diagnostics: l.diagnostics.length,
+        firstDiagnostic: l.diagnostics[0]?.message ?? null,
+      };
+    });
+  }
+
+  private attach(device: GPUDevice): void {
+    this.device = device;
+    for (const l of this.lanes) {
+      const gpu = new LaneGpu(device, l.ctl.effect);
+      l.gpu = gpu;
+      const factory = this.o.liveUpdate;
+      if (factory) {
+        const id = l.ctl.id;
+        l.apply = factory(
+          {
+            laneId: id,
+            applyCompute: (wgsl, rev) => gpu.applyUpdate(wgsl, rev),
+            supersede: (rev) => gpu.supersede(rev),
+          },
+          (list) => {
+            l.diagnostics = list;
+            this.o.onDiagnostics?.(id, list);
+          },
+        );
+        void l.apply.apply(l.source).then((r) => {
+          (this.o.log ?? console).info(`[vfx] ${id} update rev ${r.revision}: ${r.status}`);
+        });
+      }
+    }
+  }
+
+  prepare(ctx: FrameContext): void {
+    if (this.device !== ctx.device) {
+      this.releaseGpu();
+      this.attach(ctx.device);
+    }
+    // Spawn reads the capture only once RGB + depth + pose of a frame are live.
+    const c = ctx.capture;
+    const capture: CaptureTextures | null =
+      c.hasRgb && c.hasDepth && ctx.cam.hasCapture && c.frameId !== null ? c : null;
+    const frameId = capture?.frameId ?? null;
+    const refreshed = frameId !== null && frameId !== this.lastFrameId;
+    this.lastFrameId = frameId;
+    const midi = this.o.midiSlots?.() ?? null;
+    for (const l of this.lanes) {
+      const f = l.ctl.frame(ctx.dt, refreshed);
+      l.gpu?.prepare({
+        run: f.run,
+        time: ctx.time,
+        dt: ctx.dt,
+        throttle: l.ctl.throttle,
+        spawnRequest: f.spawnRequest,
+        midi,
+        camera: ctx.cameraBuffer,
+        capture,
+      });
+    }
+  }
+
+  encode(encoder: GPUCommandEncoder, targets: FrameTargets): void {
+    for (const l of this.lanes) l.gpu?.encode(encoder, targets);
+  }
+
+  afterSubmit(): void {
+    for (const l of this.lanes) l.gpu?.afterSubmit();
+  }
+
+  private releaseGpu(): void {
+    for (const l of this.lanes) {
+      l.gpu?.dispose();
+      l.gpu = null;
+      l.apply = null;
+    }
+    this.device = null;
+  }
+
+  destroy(): void {
+    this.releaseGpu();
+    this.lastFrameId = null;
+  }
+}
+
+const finiteOr0 = (v: number | undefined): number =>
+  v !== undefined && Number.isFinite(v) ? v : 0;

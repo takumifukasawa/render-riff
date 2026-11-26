@@ -3,13 +3,14 @@
 // GPU objects live here only; React mounts a canvas and reads status (EngineView).
 import {
   buildPipeline,
+  RevisionSlot,
   type BuildTimings,
   type PipelineError,
   type ShaderMessage,
-} from './build-pipeline';
+  type SlotEntry,
+} from '@render-riff/gpu-pass';
 import { ENGINE_LAYOUT, PARAMS_FLOATS, workgroupCount, writeParams } from './layout';
 import { seedParticles } from './particles';
-import { RevisionSlot, type SlotEntry } from './revision-slot';
 import defaultRenderWgsl from './render.wgsl?raw';
 
 // WebGPU flag values (spec constants), local so the module also loads in Node tests.

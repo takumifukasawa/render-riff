@@ -23,10 +23,11 @@ import { BackgroundPass } from '../background/background-pass';
 import { DEFAULT_CUBE_DISTANCE, DEFAULT_CUBE_SIZE, placeCubeInFront } from '../background/cube';
 import { CubePass } from '../background/cube-pass';
 import {
-  defaultBackgroundParams,
+  createBackgroundParams,
   nextDebugMode,
   type BackgroundDebug,
   type BackgroundParams,
+  type BackgroundParamSet,
 } from '../background/params';
 import { CameraRig, type CameraMode } from '../camera/camera-rig';
 import { assertArkitConventions } from '../camera/conventions';
@@ -97,8 +98,8 @@ export class Stage3View {
   readonly rig: CameraRig;
   /** Ordered pass list (slots: opaque, background, transparent, overlay). */
   readonly passes = new PassRegistry();
-  /** Background lanes (frontFill / backFill / minConfidence / depthMinWeight) + debug view. */
-  readonly background: BackgroundParams;
+  /** Background params (frontFill / backFill / minConfidence / depthMinWeight / debug), namespace `background`. */
+  readonly background: BackgroundParamSet;
   private readonly cubePass = new CubePass();
   private gpu: Gpu | null = null;
   private raf: number | null = null;
@@ -123,14 +124,14 @@ export class Stage3View {
 
   constructor(private readonly o: Stage3ViewOptions) {
     this.rig = o.rig ?? new CameraRig();
-    this.background = { ...defaultBackgroundParams(), ...o.background };
+    this.background = createBackgroundParams(o.background);
     this.scheduler = new LatestScheduler<CapturedFrame>({ process: (f) => this.ingest(f) });
     this.passes.add(this.cubePass);
     this.passes.add(new BackgroundPass(this.background));
     this.passes.add(
       new OverlayPass({
         captureIntrinsics: () => this.rig.captureIntrinsics(),
-        forcePoints: () => this.background.debug === 'points',
+        forcePoints: () => this.background.get('debug') === 'points',
       }),
     );
   }
@@ -140,7 +141,7 @@ export class Stage3View {
       ...this.state,
       mode: this.rig.mode,
       cubePlaced: this.cubePass.model !== null,
-      debug: this.background.debug,
+      debug: this.background.get('debug'),
     };
   }
 
@@ -157,8 +158,8 @@ export class Stage3View {
   }
 
   cycleDebug(): BackgroundDebug {
-    this.background.debug = nextDebugMode(this.background.debug);
-    return this.background.debug;
+    this.background.set('debug', nextDebugMode(this.background.get('debug')));
+    return this.background.get('debug');
   }
 
   start(): void {

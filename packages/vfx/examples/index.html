@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VFX lanes example</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #050508;
+        color: #ccc;
+        font:
+          12px ui-monospace,
+          monospace;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 56.25vw;
+        max-height: 100vh;
+      }
+      #hud {
+        position: fixed;
+        left: 8px;
+        top: 8px;
+        white-space: pre;
+      }
+      #controls {
+        position: fixed;
+        left: 8px;
+        bottom: 8px;
+        display: grid;
+        grid-template-columns: auto 160px auto;
+        gap: 4px 8px;
+        align-items: center;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div id="hud">starting...</div>
+    <div id="controls"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

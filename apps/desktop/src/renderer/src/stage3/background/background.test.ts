@@ -17,11 +17,10 @@ import {
   nearestTexel,
 } from './depth';
 import {
-  BACKGROUND_LANES,
-  defaultBackgroundParams,
+  BACKGROUND_PARAMS,
+  createBackgroundParams,
   nextDebugMode,
   packBackgroundParams,
-  setLaneNormalized,
 } from './params';
 import { fillThreshold, hash01, keepPixel, pcgHash } from './stochastic';
 
@@ -214,21 +213,30 @@ describe('stochastic transparency', () => {
 });
 
 describe('params', () => {
-  it('defaults come from the lanes; normalised setter maps and rounds', () => {
-    const p = defaultBackgroundParams();
-    for (const l of BACKGROUND_LANES) expect(p[l.key]).toBe(l.default);
-    setLaneNormalized(p, 'frontFill', 0.25);
-    expect(p.frontFill).toBe(0.25);
-    setLaneNormalized(p, 'minConfidence', 0.8);
-    expect(p.minConfidence).toBe(2);
-    setLaneNormalized(p, 'backFill', 7);
-    expect(p.backFill).toBe(1);
+  it('defaults come from the declarations; normalised setter maps and rounds', () => {
+    const p = createBackgroundParams();
+    for (const d of BACKGROUND_PARAMS.params) expect(p.get(d.id)).toBe(d.default);
+    expect(p.values()).toEqual({
+      frontFill: 1,
+      backFill: 1,
+      minConfidence: 1,
+      depthMinWeight: 0.999,
+      debug: 'off',
+    });
+    p.setNormalized('frontFill', 0.25);
+    expect(p.get('frontFill')).toBe(0.25);
+    p.setNormalized('minConfidence', 0.8);
+    expect(p.get('minConfidence')).toBe(2);
+    p.setNormalized('backFill', 7);
+    expect(p.get('backFill')).toBe(1);
+    // the fills are what the default MIDI targets drive (midi/targets.config.json)
+    expect(BACKGROUND_PARAMS.get('frontFill')?.midi).toBe(true);
+    expect(BACKGROUND_PARAMS.get('debug')?.midi).toBeFalsy();
   });
 
   it('packs 32 bytes and cycles debug modes', () => {
-    const p = defaultBackgroundParams();
-    p.debug = 'occlusion';
-    const buf = packBackgroundParams(p, 9);
+    const p = createBackgroundParams({ debug: 'occlusion' });
+    const buf = packBackgroundParams(p.values(), 9);
     expect(buf.byteLength).toBe(32);
     expect(Array.from(new Float32Array(buf, 0, 4))).toEqual([1, 1, 1, Math.fround(0.999)]);
     expect(Array.from(new Uint32Array(buf, 16, 2))).toEqual([2, 9]);
