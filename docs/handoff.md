@@ -33,6 +33,7 @@
 ## 運用メモ
 
 - Electron は Claude Code から起動すると、LSUIElement の複製（`scripts/electron-bg.mjs`）で裏で起動する。前面に出すなら `RENDER_RIFF_BACKGROUND=0`。
+- 裏起動（`npm run dev:bg`、e2e など）のウィンドウは画面外に置かれる（T318）。ユーザーに画面を見てもらうときだけ `RENDER_RIFF_BACKGROUND=0 npm run dev` で通常起動する（前面に出るので、頼まれたときだけ）。
 - worktree の中で `git stash` を使わない（stash の一覧は共有。learnings 参照）。
 - clone 直後の手順はリポジトリ直下の README.md。
 - 並行作業の worktree は Orca CLI で作成・削除する（`orca worktree create/rm`）。
