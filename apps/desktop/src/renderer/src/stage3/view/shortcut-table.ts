@@ -65,6 +65,7 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   e('camera.reframe', 'F', 're-frame the phone', 'f'),
   e('stage3.placeCube', 'C', 'place cube', 'c'),
   e('stage3.cycleDebug', 'B', 'background debug view', 'b'),
+  e('stage3.cycleOrientation', 'O', 'orientation mode (landscape / lock / 4-way)', 'o'),
   e('field.recenter', 'G', 'recenter field', 'g'),
   e('field.debug', 'H', 'field debug view', 'h'),
   e('editor.functionNext', 'Cmd+Shift+F', 'next editable function (+Alt: previous)', 'f', {

@@ -39,6 +39,8 @@ import { CameraRig, type CameraFrame, type CameraMode } from '../camera/camera-r
 import { assertArkitConventions } from '../camera/conventions';
 import {
   OrientationResolver,
+  nextOrientationMode,
+  type OrientationMode,
   withResolvedOrientation,
   type OrientationSource,
 } from '../camera/pose-orientation';
@@ -72,6 +74,8 @@ export interface Stage3ViewState {
   orientation: InterfaceOrientation | null;
   /** Where it came from: the camera pose (gravity, the truth) or the frame metadata (fallback). */
   orientationSource: OrientationSource | null;
+  /** Orientation mode (T316): landscape / lock / auto4. */
+  orientationMode: OrientationMode;
 }
 
 export interface Stage3ViewOptions {
@@ -163,6 +167,7 @@ export class Stage3View {
     droppedFrames: 0,
     orientation: null,
     orientationSource: null,
+    orientationMode: 'landscape',
   };
   private readonly orientation: OrientationResolver;
 
@@ -192,7 +197,26 @@ export class Stage3View {
       cubePlaced: this.cubePass.model !== null,
       debug: this.background.get('debug'),
       droppedFrames: this.droppedFrames,
+      orientationMode: this.orientation.mode,
     };
+  }
+
+  /** Called when the mode changes (so the `camera.orientationMode` param can follow the O key). */
+  onOrientationMode: ((m: OrientationMode) => void) | null = null;
+
+  get orientationMode(): OrientationMode {
+    return this.orientation.mode;
+  }
+
+  set orientationMode(m: OrientationMode) {
+    if (m === this.orientation.mode) return;
+    this.orientation.mode = m;
+    this.onOrientationMode?.(m);
+  }
+
+  cycleOrientationMode(): OrientationMode {
+    this.orientationMode = nextOrientationMode(this.orientation.mode);
+    return this.orientation.mode;
   }
 
   /** Places (or re-places) the M2 cube in front of the latest phone pose; false without a capture. */
@@ -232,6 +256,7 @@ export class Stage3View {
       () => {},
       (a) => {
         if (a === 'placeCube') this.placeCube();
+        else if (a === 'cycleOrientation') this.cycleOrientationMode();
         else this.cycleDebug();
       },
     );

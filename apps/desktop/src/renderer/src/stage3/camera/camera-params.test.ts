@@ -1,6 +1,7 @@
 import { ParamRegistry } from '@render-riff/params';
 import { describe, expect, it } from 'vitest';
 import { CameraRig } from './camera-rig';
+import type { OrientationMode } from './pose-orientation';
 import { bindCameraParams, CAMERA_PARAMS } from './camera-params';
 
 describe('camera params (fit mode / crop offset)', () => {
@@ -31,6 +32,22 @@ describe('camera params (fit mode / crop offset)', () => {
     expect(rig.fitMode).toBe('crop');
   });
 
+  it('orientationMode drives the orientation target (default landscape) and is MIDI-bindable', () => {
+    const rig = new CameraRig();
+    const target = { orientationMode: 'landscape' as OrientationMode };
+    const { params } = bindCameraParams(rig, target);
+    expect(params.get('orientationMode')).toBe('landscape');
+    params.set('orientationMode', 'lock');
+    expect(target.orientationMode).toBe('lock');
+    params.set('orientationMode', 'auto4');
+    expect(target.orientationMode).toBe('auto4');
+    const reg = new ParamRegistry();
+    reg.register(params);
+    expect(reg.resolve('camera.orientationMode')?.decl.midi).toBe(true);
+    reg.resolve('camera.orientationMode')!.set.setNormalized('orientationMode', 0);
+    expect(target.orientationMode).toBe('landscape');
+  });
+
   it('the fit changes the first-person frame (applied to the next frame)', () => {
     const rig = new CameraRig();
     rig.pushCapture({
@@ -56,7 +73,11 @@ describe('camera params (fit mode / crop offset)', () => {
     expect(rig.frame(0, 1600, 900).fit).not.toEqual(crop);
   });
 
-  it('declares exactly fitMode + cropOffset', () => {
-    expect(CAMERA_PARAMS.params.map((d) => d.id)).toEqual(['fitMode', 'cropOffset']);
+  it('declares exactly fitMode + cropOffset + orientationMode', () => {
+    expect(CAMERA_PARAMS.params.map((d) => d.id)).toEqual([
+      'fitMode',
+      'cropOffset',
+      'orientationMode',
+    ]);
   });
 });

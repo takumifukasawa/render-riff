@@ -60,6 +60,9 @@ describe('stage-3 action keys', () => {
     expect(stage3ActionKey(k('c'), true)).toBeNull();
     expect(stage3ActionKey(k('c', { meta: true }), false)).toBeNull();
     expect(stage3ActionKey(k('b', { shift: true }), false)).toBeNull();
+    expect(stage3ActionKey(k('o'), false)).toBe('cycleOrientation');
+    expect(stage3ActionKey(k('o'), true)).toBeNull();
+    expect(stage3ActionKey(k('O', { shift: true }), false)).toBeNull();
     expect(stage3ActionKey(k('w'), false)).toBeNull();
   });
 });

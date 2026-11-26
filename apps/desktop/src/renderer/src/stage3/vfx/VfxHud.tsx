@@ -24,8 +24,6 @@ export interface VfxHudSources {
   stats: () => VfxLaneStats[];
   /** Free-particles lane (draw + sleep + GPU ms). */
   free: () => FreeParticlesStats;
-  /** One-line summary of the field (dims, ms, ...). */
-  field: () => string;
   /** The registry the MIDI targets drive. */
   registry: ParamRegistry;
   /** Diagnostics per editable function id (all of them, not only the open one). */
@@ -67,7 +65,8 @@ export function collectRows(src: VfxHudSources): Row[] {
   return specs.map((spec) => {
     const state = readLane(src.registry, spec);
     const lane = lanes.find((l) => l.id === spec.id);
-    const text = lane ? laneText(lane) : spec.id === FIELD_LANE_ID ? src.field() : freeText(free);
+    // The field's own line lives in the bottom-left status panel (T316): its row keeps the toggle.
+    const text = lane ? laneText(lane) : spec.id === FIELD_LANE_ID ? '' : freeText(free);
     return { spec, state, text, error: errs.get(spec.functionId) ?? null };
   });
 }
@@ -125,7 +124,7 @@ export function VfxHud({ src }: { src: VfxHudSources }) {
               <span className="text-neutral-500">no throttle</span>
             )}
           </div>
-          <div className="pl-8 text-neutral-400">{r.text}</div>
+          {r.text ? <div className="pl-8 text-neutral-400">{r.text}</div> : null}
           {r.error ? (
             <div
               className="pl-8 text-red-400"
