@@ -5,7 +5,10 @@ import Network
 /// TCP listener on the fixed device port (`StreamPort.tcp`). Decision 0006: by default it binds 127.0.0.1 only (what
 /// usbmux reaches) and does not advertise Bonjour; with Wi-Fi enabled (`setWifiEnabled`) it listens on all interfaces
 /// and advertises `StreamPort.bonjourType`. The plan comes from `ListenerPlan` (CaptureCore, unit tested).
-/// One client at a time: a new connection replaces the old one. Messages are frame-format v1 (length-prefixed).
+/// One client at a time (`ClientGate`): a new connection is rejected while the current client is alive and only
+/// replaces one that has been silent for a few seconds. Loopback is reachable by every app on the phone (pairing is
+/// deferred, decision 0006), so this is the only thing stopping a local app from taking over a running stream.
+/// Messages are frame-format v1 (length-prefixed).
 /// All state lives on `queue`.
 final class StreamServer {
     enum ListenerState: String { case stopped, starting, listening, failed }
@@ -16,6 +19,13 @@ final class StreamServer {
     private var reader = MessageReader()
     private var sendQueue = SendQueue<[UInt8]>(maxPendingFrames: 1, maxInFlight: 2)
     private var restartWork: DispatchWorkItem?
+    private var gate = ClientGate()
+    /// A cancelled listener whose `.cancelled` we still wait for before binding the port again (conc#6).
+    private var retiring: NWListener?
+    private var handoffWork: DispatchWorkItem?
+    /// Set by `startListening`, cleared by `stopListening`: whether a finished handoff should bind again.
+    private var wantsListening = false
+    static let handoffTimeout = 2.0
     private var linkSettings: LinkSettings
     /// The spec the running listener was created with.
     private var activeSpec: ListenerSpec?
@@ -32,6 +42,8 @@ final class StreamServer {
     private(set) var clientReady = false
     private(set) var framesSent = 0
     private(set) var connections = 0
+    /// Connections closed because a live client was already active.
+    var rejectedConnections: Int { gate.rejectedCount }
 
     var framesDropped: Int { sendQueue.framesDropped }
     var queueDepth: Int { sendQueue.depth + sendQueue.inFlight }
@@ -50,25 +62,46 @@ final class StreamServer {
     func setWifiEnabled(_ enabled: Bool) {
         guard enabled != linkSettings.wifiEnabled else { return }
         linkSettings.wifiEnabled = enabled
-        guard listener != nil || listenerState == .starting else { return }
+        guard listener != nil || listenerState == .starting || retiring != nil else { return }
         replaceListener()
         if !enabled, link != "usb" { dropConnection() }
     }
 
+    /// Cancel the running listener and bind the new plan once the old one reports `.cancelled` (or after
+    /// `handoffTimeout`): binding the same port while the old socket is still closing would fail with EADDRINUSE.
     private func replaceListener() {
         restartWork?.cancel()
         restartWork = nil
-        listener?.cancel()
+        gate.retireListeners()  // connections still queued on the old listener are ignored
+        let old = listener
         listener = nil
         activeSpec = nil
         listenerState = .stopped
-        startListening()
+        guard let old else {
+            startListening()
+            return
+        }
+        wantsListening = true
+        retiring = old
+        let work = DispatchWorkItem { [weak self] in self?.finishHandoff(old) }
+        handoffWork = work
+        queue.asyncAfter(deadline: .now() + Self.handoffTimeout, execute: work)
+        old.cancel()
+    }
+
+    private func finishHandoff(_ old: NWListener) {
+        guard retiring === old else { return }
+        retiring = nil
+        handoffWork?.cancel()
+        handoffWork = nil
+        if wantsListening { startListening() }
     }
 
     // MARK: listener
 
     func startListening() {
-        guard listener == nil else { return }
+        wantsListening = true
+        guard listener == nil, retiring == nil else { return }  // retiring: finishHandoff starts it
         restartWork?.cancel()
         listenerState = .starting
         listenerError = nil
@@ -98,7 +131,9 @@ final class StreamServer {
         if spec.advertiseBonjour { l.service = NWListener.Service(type: StreamPort.bonjourType) }
         activeSpec = spec
         l.stateUpdateHandler = { [weak self, weak l] state in
-            guard let self, let l, self.listener === l else { return }
+            guard let self, let l else { return }
+            if case .cancelled = state { self.finishHandoff(l); return }
+            guard self.listener === l else { return }
             switch state {
             case .ready:
                 self.listenerState = .listening
@@ -118,12 +153,15 @@ final class StreamServer {
                 break
             }
         }
-        l.newConnectionHandler = { [weak self] c in self?.accept(c) }
+        let epoch = gate.listenerEpoch
+        l.newConnectionHandler = { [weak self] c in self?.accept(c, listenerEpoch: epoch) }
         listener = l
         l.start(queue: queue)
     }
 
     func stopListening() {
+        wantsListening = false
+        gate.retireListeners()
         restartWork?.cancel()
         restartWork = nil
         listener?.cancel()
@@ -141,8 +179,17 @@ final class StreamServer {
 
     // MARK: connection
 
-    private func accept(_ c: NWConnection) {
-        dropConnection()
+    private func accept(_ c: NWConnection, listenerEpoch: Int) {
+        switch gate.decide(listenerEpoch: listenerEpoch, now: Self.now()) {
+        case .ignore, .reject:
+            c.cancel()
+            return
+        case .replace:
+            dropConnection()  // ends the old client in the gate ...
+            _ = gate.decide(listenerEpoch: listenerEpoch, now: Self.now())  // ... so register the newcomer again
+        case .accept:
+            break
+        }
         connections += 1
         connection = c
         reader = MessageReader()
@@ -168,8 +215,14 @@ final class StreamServer {
         receive(on: c)
     }
 
+    /// Drop a client that has sent nothing for the gate's timeout (the Mac pings every second). Poll from the tick.
+    func dropIfSilent() {
+        if connection != nil, gate.isSilent(now: Self.now()) { dropConnection() }
+    }
+
     private func dropConnection() {
         guard let c = connection else { return }
+        gate.clientEnded()
         connection = nil
         c.stateUpdateHandler = nil
         c.cancel()
@@ -185,6 +238,7 @@ final class StreamServer {
         c.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             guard let self, self.connection === c else { return }
             if let data, !data.isEmpty {
+                self.gate.heard(now: Self.now())
                 let receivedAt = FrameMetaBuilder.unixMs()
                 do {
                     for raw in try self.reader.push(data) {
@@ -207,9 +261,10 @@ final class StreamServer {
 
     // MARK: sending
 
+    /// Status messages coalesce (only the latest waits); everything else queues, bounded by the SendQueue.
     func sendControl(_ m: ControlMessage) {
         guard connection != nil, let bytes = try? encodeControlMessage(m) else { return }
-        sendQueue.enqueueControl(bytes)
+        if case .status = m { sendQueue.enqueueControl(bytes, coalesceKey: "status") } else { sendQueue.enqueueControl(bytes) }
         pump()
     }
 
@@ -242,6 +297,8 @@ final class StreamServer {
     }
 
     // MARK: endpoint helpers
+
+    private static func now() -> Double { ProcessInfo.processInfo.systemUptime }
 
     private static func describe(_ e: NWEndpoint) -> String {
         switch e {

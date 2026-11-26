@@ -26,6 +26,10 @@ export interface PreviewOptions {
 
 export interface CaptureStatus {
   capturing: boolean;
+  /** ARKit interrupted the session (camera taken away): capturing but no frames flow. */
+  interrupted: boolean;
+  /** Connections closed because a live client was already connected (single client; see decision 0006). */
+  rejectedConnections: number;
   /** TCP listener / client state. */
   connection: 'stopped' | 'starting' | 'listening' | 'failed' | 'connected';
   /** Fixed device port (StreamPort.tcp). */
@@ -80,6 +84,8 @@ export interface RcamCapturePlugin {
 
 export const initialStatus: CaptureStatus = {
   capturing: false,
+  interrupted: false,
+  rejectedConnections: 0,
   connection: 'stopped',
   port: 47800,
   wifiEnabled: false,

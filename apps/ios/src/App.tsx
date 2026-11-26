@@ -83,6 +83,16 @@ export function App() {
     ['Frames sent', 'sent', String(status.framesSent)],
     ['Dropped', 'dropped', String(status.framesDropped)],
     ['Queue', 'queue', String(status.queueDepth)],
+    ['Rejected conn.', 'rejected', String(status.rejectedConnections)],
+    ...(status.interrupted
+      ? [
+          ['ARKit session', 'interrupted', 'interrupted (camera unavailable)'] as [
+            string,
+            string,
+            string,
+          ],
+        ]
+      : []),
     [
       'ARKit tracking',
       'tracking',

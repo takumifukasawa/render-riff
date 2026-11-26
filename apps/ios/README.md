@@ -102,7 +102,8 @@ a store of the latest frame). No second session, no JPEG encode, no pixels over 
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `npm run dev`              | Vite dev server on port 5174, bound to all interfaces (for live reload)                                              |
 | `npm run build`            | typecheck + `vite build` to `dist/`                                                                                  |
-| `npm run cap:sync`         | build + `cap sync ios` (copies `dist/` and `capacitor.config.json` into the app)                                     |
+| `npm run cap:sync`         | build + `cap sync ios` (copies `dist/` and `capacitor.config.json` into the app; always the bundled UI)              |
+| `npm run ios:dev:live`     | build + sync with `CAP_SERVER_URL` (live reload; the only script that honours it, see below)                         |
 | `npm run ios:build:sim`    | web build + sync + `xcodebuild` for iOS Simulator, no signing (a harness check)                                      |
 | `npm run ios:build:device` | same for a real device with `-allowProvisioningUpdates` and `DEVELOPMENT_TEAM` from env (not a check; needs signing) |
 | `npm run swift:test`       | `swift test` for `CaptureCore`                                                                                       |
@@ -123,17 +124,19 @@ network only), turn on the "Wi-Fi (insecure)" switch in the app; see "Link polic
 
 ## Live reload (UI changes without rebuilding native)
 
-`capacitor.config.ts` reads `CAP_SERVER_URL`; nothing is hard-coded.
+`CAP_SERVER_URL` is honoured only by `npm run ios:dev:live` (it also sets `RR_IOS_LIVE=1`). `cap:sync` and
+`ios:build:*` ignore it and print a warning, so an exported variable cannot leak a cleartext remote `server.url` into a
+normal build. Nothing is hard-coded.
 
 ```sh
 cd apps/ios
 npm run dev                      # Mac: Vite on :5174
-CAP_SERVER_URL=http://<mac-lan-ip>:5174 npx cap sync ios   # writes server.url into the app's capacitor.config.json
-# build and run the app once (Xcode or ios:build:device); afterwards UI edits reload on the iPhone.
+CAP_SERVER_URL=http://<mac-lan-ip>:5174 npm run ios:dev:live   # writes server.url into the app's capacitor.config.json
+# build and run the app once from Xcode (ios:build:device would re-sync the bundled UI); afterwards UI edits reload on the iPhone.
 ```
 
 The iPhone and the Mac must be on the same network (cleartext http is enabled automatically for `http://` URLs).
-Rebuild native only when Swift changes. Unset the variable and run `npm run cap:sync` to go back to the bundled UI
+Rebuild native only when Swift changes. Run `npm run cap:sync` to go back to the bundled UI
 (do this before a standalone install: a leftover `server.url` makes the app blank without the dev server).
 
 ## Checking a running phone without the Mac app

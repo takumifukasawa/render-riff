@@ -1,17 +1,22 @@
 /// Bounded outgoing queue for one connection.
-/// - Control messages are never dropped and go out before frames.
+/// - Control messages go out before frames. Messages enqueued with a `coalesceKey` (status) replace a still-waiting one
+///   with the same key, so a stalled socket holds at most one. The whole control queue is bounded by
+///   `maxPendingControl`: beyond it the oldest keyed message goes first, then the oldest of any kind.
 /// - Frames: at most `maxPendingFrames` wait; when full, the oldest waiting frame is dropped (latest wins).
 /// - At most `maxInFlight` messages are handed to the socket without a completion.
 public struct SendQueue<Item> {
     public let maxPendingFrames: Int
     public let maxInFlight: Int
-    private var control: [Item] = []
+    public let maxPendingControl: Int
+    private var control: [(key: String?, item: Item)] = []
     private var frames: [Item] = []
     public private(set) var inFlight = 0
     public private(set) var framesDropped = 0
+    public private(set) var controlDropped = 0
 
-    public init(maxPendingFrames: Int = 2, maxInFlight: Int = 1) {
-        precondition(maxPendingFrames >= 1 && maxInFlight >= 1)
+    public init(maxPendingFrames: Int = 2, maxInFlight: Int = 1, maxPendingControl: Int = 64) {
+        precondition(maxPendingFrames >= 1 && maxInFlight >= 1 && maxPendingControl >= 1)
+        self.maxPendingControl = maxPendingControl
         self.maxPendingFrames = maxPendingFrames
         self.maxInFlight = maxInFlight
     }
@@ -21,8 +26,16 @@ public struct SendQueue<Item> {
     /// Waiting messages (not counting in-flight ones).
     public var depth: Int { frames.count + control.count }
 
-    public mutating func enqueueControl(_ item: Item) {
-        control.append(item)
+    public mutating func enqueueControl(_ item: Item, coalesceKey: String? = nil) {
+        if let key = coalesceKey, let i = control.firstIndex(where: { $0.key == key }) {
+            control[i].item = item
+            return
+        }
+        control.append((coalesceKey, item))
+        while control.count > maxPendingControl {
+            control.remove(at: control.firstIndex(where: { $0.key != nil }) ?? 0)
+            controlDropped += 1
+        }
     }
 
     public mutating func enqueueFrame(_ item: Item) {
@@ -37,7 +50,7 @@ public struct SendQueue<Item> {
     public mutating func next() -> Item? {
         guard inFlight < maxInFlight else { return nil }
         let item: Item
-        if !control.isEmpty { item = control.removeFirst() } else if !frames.isEmpty { item = frames.removeFirst() } else { return nil }
+        if !control.isEmpty { item = control.removeFirst().item } else if !frames.isEmpty { item = frames.removeFirst() } else { return nil }
         inFlight += 1
         return item
     }
