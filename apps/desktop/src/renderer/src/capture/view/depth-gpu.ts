@@ -6,9 +6,11 @@
  */
 import { INVALID_DEPTH_RGB } from './colormap';
 import { isSaneSection } from './limits';
+import { IDENTITY_UV, type Affine2x3 } from '../../../../shared/orientation';
 
 export const DEPTH_WGSL = /* wgsl */ `
-struct U { near: f32, far: f32, size: vec2<f32>, invalid: vec4<f32> };
+// m0 / m1: rows of the output-UV -> sensor-UV 2x3 transform (orientation); (x, y, z) = (m_x, m_y, offset).
+struct U { near: f32, far: f32, size: vec2<f32>, invalid: vec4<f32>, m0: vec4<f32>, m1: vec4<f32> };
 @group(0) @binding(0) var depthTex: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> u: U;
 
@@ -28,7 +30,8 @@ fn turbo(t0: f32) -> vec3<f32> {
 
 @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let dims = vec2<f32>(textureDimensions(depthTex));
-  let uv = pos.xy / u.size;
+  let ouv = pos.xy / u.size;
+  let uv = vec2(u.m0.x * ouv.x + u.m0.y * ouv.y + u.m0.z, u.m1.x * ouv.x + u.m1.y * ouv.y + u.m1.z);
   let px = vec2<i32>(clamp(uv * dims, vec2(0.0), dims - vec2(1.0)));
   let d = textureLoad(depthTex, px, 0).r;
   // d > 0 is false for 0, negative and NaN; the upper bound rejects +inf.
@@ -66,13 +69,23 @@ export class DepthGpu {
       primitive: { topology: 'triangle-list' },
     });
     this.uniform = device.createBuffer({
-      size: 32,
+      size: 64,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
   }
 
-  /** Upload tightly packed f32 depth (width*height) and draw with the given range. */
-  draw(depth: Float32Array, width: number, height: number, near: number, far: number): void {
+  /**
+   * Upload tightly packed f32 depth (width*height) and draw with the given range. `uv` maps output
+   * (upright) UV to sensor UV (shared/orientation.ts); the canvas must already have the upright size.
+   */
+  draw(
+    depth: Float32Array,
+    width: number,
+    height: number,
+    near: number,
+    far: number,
+    uv: Affine2x3 = IDENTITY_UV,
+  ): void {
     if (this.destroyed) return;
     // Untrusted dims: never size a texture from them unvalidated.
     if (!isSaneSection(width, height, depth.byteLength, 4)) return;
@@ -102,7 +115,24 @@ export class DepthGpu {
     d.queue.writeBuffer(
       this.uniform,
       0,
-      new Float32Array([near, far, this.canvas.width, this.canvas.height, ir, ig, ib, 1]),
+      new Float32Array([
+        near,
+        far,
+        this.canvas.width,
+        this.canvas.height,
+        ir,
+        ig,
+        ib,
+        1,
+        uv[0],
+        uv[1],
+        uv[2],
+        0,
+        uv[3],
+        uv[4],
+        uv[5],
+        0,
+      ]),
     );
     const enc = d.createCommandEncoder();
     const pass = enc.beginRenderPass({
