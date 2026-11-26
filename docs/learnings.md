@@ -57,3 +57,22 @@
 ## 2026-11-26 Manual Playwright run times out waiting for test hooks
 - Cause: the packaged-app smoke check rebuilds `apps/desktop/out/` without test hooks.
 - Fix: run `npm run build:e2e -w @render-riff/desktop` before running Playwright by hand (the e2e check does this itself).
+
+## 2026-11-26 Live capture: the phone serves one client; Electron survives `pkill -f apps/desktop`
+- Symptom: Mac app over Wi-Fi showed 13 fps and `reconnects` climbing about twice a second; `link closed` without an error.
+- Cause: a second Mac client (an Electron from an earlier run that `pkill -f "render-riff/apps/desktop"` did not kill) was connected to the same phone; the sender serves one client and the two kept replacing each other.
+- If it recurs: `ps aux | grep render-riff/node_modules/electron` and `lsof -iTCP:5173`; kill with `pkill -f "render-riff/node_modules/electron/"` and `pkill -f "render-riff/node_modules/.bin/electron-vite"`.
+
+## 2026-11-26 Stale clockOffsetMs after a reconnect
+- Symptom: the first status after a reconnect to a new phone session showed the previous clock offset.
+- Cause: `CaptureSession` cleared the pong samples but kept the last estimate. Fixed in S08: the estimate is reset when a link is adopted (latency is unknown until the first pong).
+- If it recurs: check `adopt()` in `utility/capture/session.ts` and its test.
+
+## 2026-11-26 Wi-Fi saturates at ~80-89 Mbit/s with a detailed scene (not a Mac problem)
+- Symptom: 21-26 fps and 240-600 ms latency over Wi-Fi while the Mac queue is 0 and nothing is dropped on the Mac; USB is fine at 105 Mbit/s.
+- Cause: the frame is ~430 KiB in a textured scene (JPEG grows); the link tops out near 85 Mbit/s and the sender queues.
+- If it recurs: do not tune the Mac queue. Reduce bytes (u16mm-zstd depth, Wi-Fi RGB quality) and drop latest-wins on the sender (`docs/references/live-capture-s08.md` §5).
+
+## 2026-11-26 Bonjour browser can stay empty right after the phone app relaunches
+- Symptom: `{kind:'wifi'}` target says `no capture device found` for 30 s after relaunching the phone app, while a fresh process finds it at once.
+- Fix: while no device is found the service restarts the Bonjour browser (`refresh`, every 3 s). If it recurs on the device, check `dns-sd -B _renderriff._tcp` first to see whether the phone advertises at all.

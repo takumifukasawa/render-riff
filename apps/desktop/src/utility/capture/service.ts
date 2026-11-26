@@ -35,6 +35,8 @@ export interface CaptureServiceDeps {
   forwarderOptions?: ForwarderOptions;
   /** Periodic status while not idle (stats). Default 500 ms. */
   statusIntervalMs?: number;
+  /** Min. gap between Bonjour browser restarts while no device is found. Default 3000 ms. */
+  bonjourRefreshMs?: number;
   /** usbmuxd Listen retry. */
   usbRetryMs?: number;
   /** Where recordings live (`<userData>/recordings`). Null = recording / playback unavailable. */
@@ -52,7 +54,23 @@ export function createCaptureService(deps: CaptureServiceDeps) {
   const forwarder = new FrameForwarder(deps.forwarderOptions);
   const onDevicesChanged = () => session.devicesChanged();
   const usb = deps.usbmux ? new UsbWatcher(deps.usbmux, onDevicesChanged, deps.usbRetryMs) : null;
-  const wifiServices = (): WifiService[] => deps.bonjour?.services() ?? [];
+  let lastRefresh = 0;
+  const wifiServices = (): WifiService[] => {
+    const found = deps.bonjour?.services() ?? [];
+    // Called on every dial attempt: while nothing is found, re-query periodically instead of
+    // trusting one browser that may have missed the announcement.
+    const now = Date.now();
+    if (
+      found.length === 0 &&
+      deps.bonjour?.refresh &&
+      discovering &&
+      now - lastRefresh >= (deps.bonjourRefreshMs ?? 3000)
+    ) {
+      lastRefresh = now;
+      deps.bonjour.refresh();
+    }
+    return found;
+  };
 
   function resolve(target: CaptureTarget): LinkSpec[] {
     const mux = deps.usbmux;
@@ -143,6 +161,7 @@ export function createCaptureService(deps: CaptureServiceDeps) {
   function ensureDiscovery(): void {
     if (discovering) return;
     discovering = true;
+    lastRefresh = Date.now();
     usb?.start();
     deps.bonjour?.start(onDevicesChanged);
   }

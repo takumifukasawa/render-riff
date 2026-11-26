@@ -101,4 +101,46 @@ describe('capture service', () => {
     for (const c of conns) c.destroy();
     await new Promise((r) => server.close(r));
   });
+
+  it('wifi target: re-queries Bonjour while nothing is found (missed announcement after relaunch, S08)', async () => {
+    const conns = new Set<net.Socket>();
+    const server = net.createServer((c) => {
+      conns.add(c);
+      c.on('error', () => {});
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as net.AddressInfo).port;
+    let visible = false;
+    let refreshes = 0;
+    // The phone is advertised, but this browser instance never reports it (no onChange either)
+    // until it is restarted.
+    const bonjour: BonjourBrowserLike = {
+      start: () => {},
+      stop: () => {},
+      refresh: () => {
+        refreshes++;
+        visible = true;
+      },
+      services: () =>
+        visible ? [{ name: 'phone', host: 'phone.local', port, addresses: ['127.0.0.1'] }] : [],
+    };
+    const s = stubs();
+    const svc = createCaptureService({
+      ...s,
+      bonjour,
+      bonjourRefreshMs: 50,
+      sessionOptions: { baseDelayMs: 20, maxDelayMs: 60 },
+      emitStatus: () => {},
+    });
+    await svc.handle({ id: 1, type: 'connect', target: { kind: 'wifi' } });
+    const deadline = Date.now() + 3000;
+    while (svc.status().state !== 'connected' && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(svc.status()).toMatchObject({ state: 'connected', link: 'wifi' });
+    expect(refreshes).toBeGreaterThanOrEqual(1);
+    svc.dispose();
+    for (const c of conns) c.destroy();
+    await new Promise((r) => server.close(r));
+  });
 });

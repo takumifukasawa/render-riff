@@ -1,7 +1,7 @@
 # 0005: Stage-2 transport — own length-prefixed protocol over TCP (USB via usbmux + Wi-Fi), NDI kept as a future input
 
 - Date: 2026-11-25
-- Status: adopted. Partially supersedes 0004 (signing: stay on a free Apple ID).
+- Status: adopted. Partially supersedes 0004 (signing: stay on a free Apple ID). Link policy refined by 0006 (USB default, Wi-Fi opt-in).
 
 ## Context
 Rcam2-4 send RGB-D over NDI (KlakNDI; NdiSender metadata carries pose/projection/depth range). Rcam2 README gives the reasons: no special hardware, zero-configuration, works router-less over wired Ethernet, wired recommended for latency/framerate. Rcam packs depth into the 8-bit video as hue (RcamCommon.hlsl; 0.2-3.2 m -> about 1,470 levels, about 2 mm, before codec loss) and the human stencil into alpha. NDI bandwidth: full (SpeedHQ) about 150 Mbps at 1080p60, latency < 100 ms; HX about 10-20 Mbps, <= 150 ms. Node NDI binding (grandiose) is receive-only and labelled prototype-grade. usbmux (PeerTalk approach) tunnels TCP over the USB cable, Mac -> device direction only. ARKit headers (iOS 26.2 SDK) allow combining sceneDepth with personSegmentationWithDepth, gated at runtime by supportsFrameSemantics.

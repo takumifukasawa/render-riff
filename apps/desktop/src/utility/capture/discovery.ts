@@ -20,6 +20,12 @@ export interface BonjourBrowserLike {
   start(onChange: () => void): void;
   services(): WifiService[];
   stop(): void;
+  /**
+   * Drop the browser and query again from scratch. Used while nothing was found: a Bonjour
+   * browser that missed the phone's announcement right after it relaunched can stay empty (S08:
+   * the Wi-Fi half of the live run saw no device for 30 s).
+   */
+  refresh?(): void;
 }
 
 const IPV4 = /^\d+\.\d+\.\d+\.\d+$/;
@@ -54,8 +60,10 @@ export function dialAddress(s: WifiService): string {
 export function createBonjourBrowser(type = CAPTURE_BONJOUR_TYPE): BonjourBrowserLike {
   let bonjour: Bonjour | null = null;
   let browser: ReturnType<Bonjour['find']> | null = null;
-  return {
+  let onChangeCb: (() => void) | null = null;
+  const self: BonjourBrowserLike = {
     start(onChange) {
+      onChangeCb = onChange;
       bonjour = new Bonjour();
       browser = bonjour.find({ type, protocol: 'tcp' });
       browser.on('up', onChange);
@@ -76,7 +84,14 @@ export function createBonjourBrowser(type = CAPTURE_BONJOUR_TYPE): BonjourBrowse
       browser = null;
       bonjour = null;
     },
+    refresh() {
+      if (!onChangeCb) return;
+      const cb = onChangeCb;
+      self.stop();
+      self.start(cb);
+    },
   };
+  return self;
 }
 
 export type UsbmuxLike = Pick<UsbmuxClient, 'connect'> & {
