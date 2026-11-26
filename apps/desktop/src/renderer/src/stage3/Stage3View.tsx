@@ -13,6 +13,7 @@ import { orientationUvTransform } from '../../../shared/orientation';
 import { ParamRegistry } from '@render-riff/params';
 import { SharedResourceRegistry } from '@render-riff/gpu-pass';
 import { FreeParticlesPass } from '@render-riff/vfx';
+import { installStage3TestHook, STAGE3_TEST_HOOK } from './test-hook';
 import { createAppField, fieldActionKey, type AppField } from './field/field';
 import { FieldHud } from './field/FieldHud';
 import { bindMidiToParams, getMidi } from '../midi';
@@ -140,6 +141,9 @@ function Stage3Canvas() {
     params.register(fieldCtl.pass.params);
     params.register(free.params);
     const unMidi = bindMidiToParams(params);
+    const unStage3Hook = STAGE3_TEST_HOOK
+      ? installStage3TestHook(c, canvas, free.params)
+      : () => {};
     ctl.current = c;
     c.start();
     const poll = setInterval(() => setState(c.getState()), 250);
@@ -154,6 +158,7 @@ function Stage3Canvas() {
       setActiveFieldPass(null);
       unMidi();
       unHook();
+      unStage3Hook();
       ctl.current = null;
     };
   }, []);
