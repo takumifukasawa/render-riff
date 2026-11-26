@@ -60,6 +60,12 @@ a store of the latest frame). No second session, no JPEG encode, no pixels over 
 - Orientation: the camera is landscape-native; the shader maps viewport UV to image UV with the inverse of
   `ARFrame.displayTransform(for:viewportSize:)` (rotation + aspect-fill crop). Depth, confidence and segmentation share the
   image's orientation (identity mapping, `docs/references/arkit-iphone16pro.md`), so one UV serves all textures.
+- Stream orientation (stage 3): every frame carries `orientation` (UIInterfaceOrientation semantics) and `displayTransform`
+  (`ARFrame.displayTransform(for:viewportSize:)` as `[a,b,c,d,tx,ty]`; viewport = the upright image size, so no crop), see
+  `packages/frame-format/README.md` "Orientation". Pixels stay in sensor orientation; the Mac rotates. The orientation is read
+  from `windowScene.interfaceOrientation` on the main thread (`RcamBridgeViewController`, on layout / transition) into an
+  `OrientationSnapshot` (`CaptureCore/Orientation.swift`); the ARKit pipeline queue only reads the snapshot. Omitted until the
+  first layout pass has run. Verified on device in T310 (not yet).
 - Cost model: draws happen on the main thread only when a new ARFrame arrived (`isPaused`, `setNeedsDisplay`, coalesced to
   one pending redraw). The pipeline queue only pays a lock + pointer store per frame, and only while the mode is not `off`;
   the send path (throttle, copy, encode queue, TCP) is untouched. At most one extra ARFrame is retained.

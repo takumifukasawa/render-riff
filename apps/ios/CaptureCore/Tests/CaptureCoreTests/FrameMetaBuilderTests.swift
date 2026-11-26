@@ -56,6 +56,46 @@ final class FrameMetaBuilderTests: XCTestCase {
         XCTAssertEqual(try decodeFramePayload(payload).meta.input.sessionId, a.sessionId)
     }
 
+    func testOrientationFieldsAreOmittedByDefault() {
+        let m = build(.normal)
+        XCTAssertNil(m.orientation)
+        XCTAssertNil(m.displayTransform)
+    }
+
+    func testInjectedOrientationAndDisplayTransformReachTheWire() throws {
+        let builder = FrameMetaBuilder(sessionId: "abc")
+        let meta = builder.build(
+            frameId: 1, arkitTimestamp: 1, sentAtMs: 2,
+            intrinsicsColumnMajor: intrinsics, referenceWidth: 1920, referenceHeight: 1440,
+            cameraTransformColumnMajor: transform, tracking: .normal,
+            orientation: .portrait, displayTransform: [0, 1, -1, 0, 1, 0])
+        XCTAssertEqual(meta.orientation, .portrait)
+        XCTAssertEqual(meta.displayTransform, [0, 1, -1, 0, 1, 0])
+        let payload = try encodeFramePayload(
+            meta: meta,
+            sections: [
+                SectionInput(name: "rgb", format: "jpeg", width: 1, height: 1, data: [0]),
+                .f32(name: "depth", width: 1, height: 1, values: [1]),
+            ])
+        let decoded = try decodeFramePayload(payload).meta.input
+        XCTAssertEqual(decoded.orientation, .portrait)
+        XCTAssertEqual(decoded.displayTransform, [0, 1, -1, 0, 1, 0])
+    }
+
+    func testBadDisplayTransformIsDroppedAndNeedsAnOrientation() {
+        let b = FrameMetaBuilder(sessionId: "abc")
+        func make(_ o: InterfaceOrientation?, _ t: [Double]?) -> FrameMetaInput {
+            b.build(
+                frameId: 1, arkitTimestamp: 1, sentAtMs: 2,
+                intrinsicsColumnMajor: intrinsics, referenceWidth: 8, referenceHeight: 6,
+                cameraTransformColumnMajor: transform, tracking: .normal, orientation: o, displayTransform: t)
+        }
+        XCTAssertNil(make(.portrait, [1, 0, 0, 1]).displayTransform)
+        XCTAssertNil(make(.portrait, [1, 0, 0, 1, .nan, 0]).displayTransform)
+        XCTAssertEqual(make(.portrait, [1, 0, 0, 1]).orientation, .portrait)
+        XCTAssertNil(make(nil, [1, 0, 0, 1, 0, 0]).displayTransform)
+    }
+
     func testUnixMs() {
         XCTAssertEqual(FrameMetaBuilder.unixMs(Date(timeIntervalSince1970: 1.5)), 1500)
     }

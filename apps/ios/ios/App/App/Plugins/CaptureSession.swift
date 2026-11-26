@@ -34,7 +34,9 @@ final class CaptureSession: NSObject, ARSessionDelegate {
     private(set) var interrupted = false
     private(set) var settings = StreamSettings.defaults
     private var throttle = FrameThrottle(fps: StreamSettings.defaults.fps)
-    private(set) var metaBuilder = FrameMetaBuilder()
+    /// Interface orientation, written on the main thread (RcamBridgeViewController); read here via snapshot only.
+    let orientation: OrientationSnapshot
+    private(set) var metaBuilder: FrameMetaBuilder
     private var nextFrameId: UInt64 = 1
     private var encoding = false
     /// Bumped on start/stop/settings change/failure; an encode started under an older generation is discarded.
@@ -52,8 +54,10 @@ final class CaptureSession: NSObject, ARSessionDelegate {
     private(set) var personMask: PersonMask = .off
     private(set) var lastError: String?
 
-    init(queue: DispatchQueue) {
+    init(queue: DispatchQueue, orientation: OrientationSnapshot) {
         self.queue = queue
+        self.orientation = orientation
+        self.metaBuilder = FrameMetaBuilder(orientation: orientation)
         super.init()
         session.delegate = self
         session.delegateQueue = queue
@@ -93,7 +97,7 @@ final class CaptureSession: NSObject, ARSessionDelegate {
         running = true
         generation += 1
         lastError = nil
-        metaBuilder = FrameMetaBuilder()
+        metaBuilder = FrameMetaBuilder(orientation: orientation)
         throttle.reset()
         sentFps = FpsCounter(window: 2)
         sourceFps = FpsCounter(window: 2)
@@ -185,6 +189,14 @@ final class CaptureSession: NSObject, ARSessionDelegate {
         let intrinsics: [Float] = [k.columns.0, k.columns.1, k.columns.2].flatMap { [$0.x, $0.y, $0.z] }
         let transform: [Float] = [t.columns.0, t.columns.1, t.columns.2, t.columns.3].flatMap { [$0.x, $0.y, $0.z, $0.w] }
         let reference = frame.camera.imageResolution
+        // Orientation snapshot + the matching ARKit displayTransform (viewport = upright image size: no crop).
+        let frameOrientation = orientation.current
+        var displayTransform: [Double]?
+        if let o = frameOrientation, let ui = UIInterfaceOrientation(rawValue: o.uiKitRawValue) {
+            let vp = o.uprightViewport(imageWidth: Double(reference.width), imageHeight: Double(reference.height))
+            displayTransform = displayTransformNumbers(
+                frame.displayTransform(for: ui, viewportSize: CGSize(width: vp.width, height: vp.height)))
+        }
         let image = frame.capturedImage
         let timestamp = frame.timestamp
         let frameId = nextFrameId
@@ -202,7 +214,7 @@ final class CaptureSession: NSObject, ARSessionDelegate {
                     frameId: frameId, arkitTimestamp: timestamp, sentAtMs: FrameMetaBuilder.unixMs(),
                     intrinsicsColumnMajor: intrinsics, referenceWidth: Int(reference.width),
                     referenceHeight: Int(reference.height), cameraTransformColumnMajor: transform,
-                    tracking: trackingInput)
+                    tracking: trackingInput, orientation: frameOrientation, displayTransform: displayTransform)
                 let rgb = SectionInput(name: "rgb", format: "jpeg", width: s.rgbWidth, height: s.rgbHeight, data: jpeg)
                 message = try? encodeFrameMessage(meta: meta, sections: [rgb] + sections)
             } else {

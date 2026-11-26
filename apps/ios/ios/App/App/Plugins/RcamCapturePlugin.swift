@@ -27,9 +27,12 @@ public class RcamCapturePlugin: CAPPlugin, CAPBridgedPlugin {
     /// Native preview layer behind the web view (set by RcamBridgeViewController before registration).
     var preview: PreviewView?
 
+    /// Main-thread entry point for the interface orientation (read by the capture pipeline via a snapshot).
+    let orientation = OrientationSnapshot()
+
     /// Owns all capture + network state.
     private let queue = DispatchQueue(label: "dev.renderriff.capture.pipeline", qos: .userInitiated)
-    private lazy var capture = CaptureSession(queue: queue)
+    private lazy var capture = CaptureSession(queue: queue, orientation: orientation)
     private lazy var server = StreamServer(queue: queue, settings: LinkSettingsStore.load(UserDefaults.standard))
     private var controller = StreamController()
     private var loss = ClientLossPolicy()
