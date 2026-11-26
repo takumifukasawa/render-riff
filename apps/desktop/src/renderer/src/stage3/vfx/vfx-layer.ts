@@ -4,8 +4,11 @@
  * stage-1 apply controller (RevisionGate, Naga + WebGPU diagnostics back-mapped to GLSL). The
  * package only sees the injected `LiveUpdateFactory`.
  */
+import type { SharedResourceRegistry } from '@render-riff/gpu-pass';
 import {
+  BUILTIN_EFFECTS,
   parseLaneConfig,
+  type EffectDef,
   VfxLayer,
   type LaneConfig,
   type LiveUpdateFactory,
@@ -51,11 +54,24 @@ export interface AppVfxLayerOptions {
   midiSlots?: () => ArrayLike<number>;
   initialThrottle?: readonly number[];
   log?: Pick<Console, 'info' | 'warn'>;
+  /** The view's shared-buffer registry (T308: field blocks bind `field.*`). */
+  shared?: SharedResourceRegistry;
+  /** Dev: extra lanes appended to the config file's (e.g. the field avoid demo). */
+  extraEffects?: readonly EffectDef[];
 }
 
 export function createAppVfxLayer(o: AppVfxLayerOptions): AppVfxLayer {
+  const base = appLaneConfig();
+  const extra = o.extraEffects ?? [];
   return new VfxLayer<ApplyOutcome, EditorDiagnostic>({
-    config: appLaneConfig(),
+    config: {
+      ...base,
+      lanes: [...base.lanes, ...extra.map((e) => ({ effect: e.id, params: {} }))],
+    },
+    effects: extra.length
+      ? new Map([...BUILTIN_EFFECTS, ...extra.map((e) => [e.id, e] as const)])
+      : undefined,
+    shared: o.shared,
     liveUpdate: o.compile ? compilerLiveUpdate(o.compile, o.log) : null,
     midiSlots: o.midiSlots,
     initialThrottle: o.initialThrottle,

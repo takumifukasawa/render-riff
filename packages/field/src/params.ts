@@ -92,11 +92,13 @@ export const FIELD_PARAMS = defineParams('field', [
     label: 'depth weight',
     group: 'depth splat',
     type: 'float',
-    default: 1,
+    default: 0.02,
     min: 0,
     max: 16,
     midi: true,
-    description: 'Density added per depth sample and capture frame (clamped to 16 per add).',
+    description:
+      'Density added per depth sample and capture frame (clamped to 16 per add). With the default ' +
+      'grid (160 x 120) a surface cell gets ~30 samples per frame: ~5 at 30 fps and decay 4.',
   },
   {
     id: 'depth.gridCols',
@@ -175,7 +177,7 @@ export const FIELD_PARAMS = defineParams('field', [
     label: 'box threshold',
     group: 'debug',
     type: 'float',
-    default: 0.5,
+    default: 1,
     min: 0,
     max: 1000,
     midi: true,
@@ -197,7 +199,7 @@ export const FIELD_PARAMS = defineParams('field', [
     label: 'slice opacity',
     group: 'debug',
     type: 'float',
-    default: 0.6,
+    default: 0.5,
     min: 0,
     max: 1,
     midi: true,

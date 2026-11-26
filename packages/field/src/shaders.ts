@@ -160,7 +160,7 @@ fn sliceAxes() -> mat3x3f {
   let a = sliceAxes();
   let fe = vec2f(dot(f, a[0]), dot(f, a[1]));
   let edge = select(0.0, 0.35, any(fe < vec2f(0.04)) || any(fe > vec2f(0.96)));
-  let alpha = dbg.opacity * clamp(0.12 + edge * 0.3 + sqrt(clamp(v, 0.0, 1.0)), 0.0, 1.0);
+  let alpha = dbg.opacity * clamp(0.06 + edge * 0.2 + sqrt(clamp(v, 0.0, 1.0)), 0.0, 1.0);
   let rgb = heat(v) + vec3f(0.08);
   return vec4f(rgb * alpha, alpha);
 }

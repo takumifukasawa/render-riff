@@ -7,10 +7,14 @@ import { parseCaptureTarget } from '../capture/target';
 import { getEngine } from '../engine';
 import { BACKGROUND_DEBUG_MODES } from './background/params';
 import { OUTPUT_ASPECT_16_9 } from './camera/projection';
-import { isStage3Toggle } from './view/input';
+import { isEditableTarget, isStage3Toggle } from './view/input';
 import { Stage3View as Controller, type Stage3ViewState } from './view/stage3-view';
 import { orientationUvTransform } from '../../../shared/orientation';
 import { ParamRegistry } from '@render-riff/params';
+import { SharedResourceRegistry } from '@render-riff/gpu-pass';
+import { createAppField, FIELD_DEMO, fieldActionKey, type AppField } from './field/field';
+import { POINT_CLOUD_AVOID } from './field/demo';
+import { FieldHud } from './field/FieldHud';
 import { bindMidiToParams, getMidi } from '../midi';
 import { installVfxDevHook, VFX_POINTCLOUD_ON } from './vfx/dev';
 import { VfxHud } from './vfx/VfxHud';
@@ -59,15 +63,20 @@ function Stage3Canvas() {
   const ctl = useRef<Controller | null>(null);
   const [state, setState] = useState<Stage3ViewState | null>(null);
   const [vfx, setVfx] = useState<AppVfxLayer | null>(null);
+  const [field, setField] = useState<AppField | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const compile = window.api?.compiler;
+    // Shared GPU buffers between passes (T308 contract): the field provides, lanes / debug read.
+    const shared = new SharedResourceRegistry();
     const layer = createAppVfxLayer({
       compile: compile ? (req) => compile.compile(req) : null,
       midiSlots: () => getMidi().slots,
-      initialThrottle: VFX_POINTCLOUD_ON ? [1] : [],
+      initialThrottle: FIELD_DEMO ? [VFX_POINTCLOUD_ON ? 1 : 0, 1] : VFX_POINTCLOUD_ON ? [1] : [],
+      shared,
+      extraEffects: FIELD_DEMO ? [POINT_CLOUD_AVOID] : [],
     });
     const unHook = installVfxDevHook(layer);
     setVfx(layer);
@@ -79,12 +88,31 @@ function Stage3Canvas() {
       cube: DEV_CUBE ? { ...DEV_CUBE, autoPlace: true } : undefined,
       background: DEV_DEBUG ? { debug: DEV_DEBUG } : undefined,
     });
+    // 3D grid field (T308): transparent slot BEFORE the lanes (they read / splat this frame's
+    // field); its debug views in the overlay slot.
+    const fieldCtl = createAppField({
+      shared,
+      compile: compile ? (req) => compile.compile(req) : null,
+      pose: () => c.rig.capturePose(),
+      midiSlots: () => getMidi().slots,
+    });
+    setField(fieldCtl);
+    c.passes.add(fieldCtl.pass);
+    c.passes.add(fieldCtl.debug);
     // VFX lanes: transparent slot, after the cube (opaque) and background filled the depth.
     c.passes.add(layer);
+    const onFieldKey = (e: KeyboardEvent) => {
+      const a = fieldActionKey(e, isEditableTarget(e.target));
+      if (!a) return;
+      e.preventDefault();
+      fieldCtl.act(a);
+    };
+    window.addEventListener('keydown', onFieldKey);
     // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
     const params = new ParamRegistry();
     params.register(c.background);
     for (const s of layer.paramSets()) params.register(s);
+    params.register(fieldCtl.pass.params);
     const unMidi = bindMidiToParams(params);
     ctl.current = c;
     c.start();
@@ -94,6 +122,8 @@ function Stage3Canvas() {
       clearInterval(poll);
       if (sw) clearInterval(sw);
       c.stop();
+      window.removeEventListener('keydown', onFieldKey);
+      fieldCtl.dispose();
       unMidi();
       unHook();
       ctl.current = null;
@@ -133,6 +163,7 @@ function Stage3Canvas() {
     >
       <canvas ref={canvasRef} className="block" />
       {vfx ? <VfxHud stats={vfxStats(vfx)} /> : null}
+      {field ? <FieldHud field={field} /> : null}
       <div className="pointer-events-none absolute top-2 left-2 font-mono text-xs text-neutral-300">
         stage 3 · {state?.mode ?? '-'} view · 1st-person{' '}
         {(state?.firstPersonWeight ?? 0).toFixed(2)} · frame {state?.lastFrameId ?? '-'}
@@ -141,7 +172,7 @@ function Stage3Canvas() {
         {state?.error ? ` · ${state.error}` : ''}
         <div className="opacity-60">
           V / Cmd+Shift+V: phone / free · drag orbit · right-drag pan · wheel zoom · F re-frame · C
-          place cube · B debug view · Cmd+Shift+3 close
+          place cube · B debug view · G recenter field · H field debug · Cmd+Shift+3 close
         </div>
       </div>
     </div>

@@ -22,6 +22,8 @@ export const BUILD_TIME_FLAGS = [
   'VITE_CAMERA_VIEW_DEBUG',
   'VITE_VFX_POINTCLOUD_ON',
   'VITE_VFX_DEV_EDIT_MS',
+  'VITE_FIELD_DEBUG',
+  'VITE_FIELD_DEMO',
 ] as const;
 
 export const E2E_MODE = 'e2e';
