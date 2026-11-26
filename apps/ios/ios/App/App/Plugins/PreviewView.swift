@@ -18,6 +18,8 @@ final class PreviewView: MTKView, MTKViewDelegate {
     private var settings = PreviewSettings.defaults
     private var latest: ARFrame?
     private var redrawPending = false
+    /// Set synchronously when the app is about to resign active; nothing is submitted to Metal while set.
+    private var suspended = false
 
     private var queue: MTLCommandQueue?
     private var pipeline: MTLRenderPipelineState?
@@ -79,16 +81,43 @@ final class PreviewView: MTKView, MTKViewDelegate {
         }
     }
 
-    /// Drop the held frame and repaint black (capture stopped).
+    /// Drop the held frame and repaint black (capture stopped). Also flushes the texture cache so the camera buffers
+    /// it still references are released.
     func clear() {
         lock.lock(); latest = nil; lock.unlock()
+        DispatchQueue.main.async {
+            if let cache = self.cache { CVMetalTextureCacheFlush(cache, 0) }
+            if !self.isHidden, !self.isSuspended { self.setNeedsDisplay() }
+        }
+    }
+
+    private var isSuspended: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return suspended
+    }
+
+    /// Stop all drawing (call from `willResignActive`, before the app leaves the foreground: Metal submissions in the
+    /// background are killed by iOS). Safe from any queue; takes effect immediately for `submit` and `draw`.
+    func suspend() {
+        lock.lock()
+        suspended = true
+        latest = nil
+        redrawPending = false
+        lock.unlock()
+        let flush = { if let cache = self.cache { CVMetalTextureCacheFlush(cache, 0) } }
+        if Thread.isMainThread { flush() } else { DispatchQueue.main.async(execute: flush) }
+    }
+
+    /// Allow drawing again (`didBecomeActive`).
+    func resume() {
+        lock.lock(); suspended = false; lock.unlock()
         DispatchQueue.main.async { if !self.isHidden { self.setNeedsDisplay() } }
     }
 
     /// Called for every ARFrame on the pipeline queue. Cheap: lock + store + coalesced main-thread kick.
     func submit(_ frame: ARFrame) {
         lock.lock()
-        guard settings.mode != .off, pipeline != nil else { lock.unlock(); return }
+        guard settings.mode != .off, pipeline != nil, !suspended else { lock.unlock(); return }
         latest = frame
         let kick = !redrawPending
         redrawPending = true
@@ -104,9 +133,10 @@ final class PreviewView: MTKView, MTKViewDelegate {
         lock.lock()
         let s = settings
         let frame = latest
+        let isSuspended = suspended
         redrawPending = false
         lock.unlock()
-        guard s.mode != .off, let queue, let pipeline, let pass = currentRenderPassDescriptor,
+        guard !isSuspended, s.mode != .off, let queue, let pipeline, let pass = currentRenderPassDescriptor,
             let drawable = currentDrawable, let cb = queue.makeCommandBuffer()
         else { return }
         guard let enc = cb.makeRenderCommandEncoder(descriptor: pass) else { return }
