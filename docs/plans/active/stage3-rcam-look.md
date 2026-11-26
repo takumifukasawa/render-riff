@@ -27,7 +27,7 @@ M1 point cloud as particles spawned from depth; M2 first-person AR composite whe
 | F302 | Review fixes: field example, sketch watch caps, preset keys | done | sonnet | no |
 | T314 | Landscape-only phone app, orientation from the camera pose | done | opus | yes |
 | T315 | Orientation resets on a fresh stream; HUDs above the overlay editor | done | sonnet | yes |
-| T316 | Orientation modes (landscape-auto / lock / 4-way), bottom-left status panel | doing | sonnet | yes |
+| T316 | Orientation modes (landscape-auto / lock / 4-way), bottom-left status panel | done | sonnet | yes |
 | F303 | Review fixes: HUD lane controls, Cmd+Shift+C, view transition, camera fit | done | sonnet | no |
 | T311 | M1-M3 E2E on recordings + GPU budget (synthetic clip; real clip after T310) | done | sonnet | no |
 
@@ -50,4 +50,4 @@ Parallel batches: {T301, T302, T303} -> {T304, T305} -> {T306, T307, T308, T309}
 - 2026-11-26: T310 on device: both clips (landscape, rotation lock ON) were tagged portrait (UI orientation) -> T314 (pose-derived orientation, landscape-only app). Device check: correct orientation after T314; Stop/Play flash fixed by T315 (user-confirmed). Real-clip budget recorded in docs/references/stage3-budget.md. The pan-only clip has no person, so human-only lanes (PointCloud, Trails) do not spawn there: real-clip e2e needs a clip with a person.
 
 ## Progress
-- Remaining: T316 (+ device check), full check, push gate, merge stage3 into main.
+- Remaining: device check of T316 (portrait hold keeps landscape), full check, push gate, merge stage3 into main.
