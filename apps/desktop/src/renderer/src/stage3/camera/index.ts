@@ -1,4 +1,5 @@
 export * from './conventions';
+export * from './pose-orientation';
 export * from './projection';
 export * from './pose-interpolator';
 export * from './free-camera';

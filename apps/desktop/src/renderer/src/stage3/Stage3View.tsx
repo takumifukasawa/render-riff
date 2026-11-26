@@ -238,6 +238,7 @@ function Stage3Canvas() {
       <div className="pointer-events-none absolute top-2 left-2 font-mono text-xs text-neutral-300">
         stage 3 · {state?.mode ?? '-'} view · 1st-person{' '}
         {(state?.firstPersonWeight ?? 0).toFixed(2)} · frame {state?.lastFrameId ?? '-'}
+        {state?.orientation ? ` · ${state.orientation} (${state.orientationSource ?? '-'})` : ''}
         {state?.cubePlaced ? ' · cube' : ''}
         {state && state.debug !== 'off' ? ` · debug ${state.debug}` : ''}
         {state?.error ? ` · ${state.error}` : ''}
