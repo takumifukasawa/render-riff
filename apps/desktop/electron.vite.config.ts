@@ -32,32 +32,30 @@ export default defineConfig(({ command, mode }) => {
   if (removed.length > 0) {
     console.warn(`[build] ignoring dev/test flags in a ${mode} build: ${removed.join(', ')}`);
   }
-  return config;
-});
-
-const config = {
-  main: {
-    build: {
-      rollupOptions: {
-        // Main-side entries: the app main and the utility processes (compiler, capture).
-        input: {
-          index: resolve('src/main/index.ts'),
-          compiler: resolve('src/utility/compiler.ts'),
-          capture: resolve('src/utility/capture.ts'),
+  return {
+    main: {
+      build: {
+        rollupOptions: {
+          // Main-side entries: the app main and the utility processes (compiler, capture).
+          input: {
+            index: resolve('src/main/index.ts'),
+            compiler: resolve('src/utility/compiler.ts'),
+            capture: resolve('src/utility/capture.ts'),
+          },
         },
       },
     },
-  },
-  // Sandboxed preload scripts cannot be ES modules: emit CommonJS (index.cjs).
-  preload: {
-    build: {
-      rollupOptions: {
-        output: { format: 'cjs', entryFileNames: '[name].cjs' },
+    // Sandboxed preload scripts cannot be ES modules: emit CommonJS (index.cjs).
+    preload: {
+      build: {
+        rollupOptions: {
+          output: { format: 'cjs', entryFileNames: '[name].cjs' },
+        },
       },
     },
-  },
-  renderer: {
-    resolve: { alias: { '@shared': resolve('src/shared') } },
-    plugins: [react(), tailwindcss(), captureDevLog()],
-  },
-};
+    renderer: {
+      resolve: { alias: { '@shared': resolve('src/shared') } },
+      plugins: [react(), tailwindcss(), captureDevLog()],
+    },
+  };
+});
