@@ -19,7 +19,7 @@
 
 ## NEXT（依存順）
 
-1. F301（GPU の堅牢化）を `stage3` に統合し、E2E を単独で確認する。
+1. （済）F301 統合、E2E 24 件を単独で 2 回通過（2026-11-26）。
 2. iPhone が使えるとき T310（デモ録画 2〜3 本）→ `RENDER_RIFF_DEMO_CLIP=<録画>` で e2e、`npm run measure:budget -- --clip <録画>` で予算を取り直す。
 3. `harness check --full` → push の関門 → `stage3` を main へ。
 4. その後: 段階4（自前パイプライン、レイマーチ込み）の設計を grilling から。PaleGL の移植資料は scratchpad にあり、置き場は未決。

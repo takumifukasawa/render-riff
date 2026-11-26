@@ -23,7 +23,7 @@ M1 point cloud as particles spawned from depth; M2 first-person AR composite whe
 | T310 | Demo recordings (2-3 clips) | todo | - | yes |
 | T312 | Param declarations + package split (params, vfx, gpu-pass) | done | opus | no |
 | T313 | Electron never takes focus (LSUIElement copy) | done | sonnet | no |
-| F301 | Review fixes: GPU robustness | merging | sonnet | no |
+| F301 | Review fixes: GPU robustness | done | sonnet | no |
 | F302 | Review fixes: field example, sketch watch caps, preset keys | done | sonnet | no |
 | F303 | Review fixes: HUD lane controls, Cmd+Shift+C, view transition, camera fit | done | sonnet | no |
 | T311 | M1-M3 E2E on recordings + GPU budget (synthetic clip; real clip after T310) | done | sonnet | no |
@@ -43,4 +43,4 @@ Parallel batches: {T301, T302, T303} -> {T304, T305} -> {T306, T307, T308, T309}
 - 2026-11-26: final review (4 perspectives, 0 high) -> F301-F303. User decisions: stage-3 toggle Cmd+Shift+C (L was taken by the layout toggle), lane controls in the HUD now and on the iPhone later, PointCloud throttle follows the view transition (manual wins), MIT license + THIRD_PARTY_NOTICES.md.
 
 ## Progress
-- Remaining: F301 merge, T310 (device), T311 rerun on the real clip, docs refresh, push gate.
+- Remaining: T310 (device), T311 rerun on the real clip, docs refresh, push gate.
