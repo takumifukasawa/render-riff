@@ -32,6 +32,10 @@ test.beforeEach(async ({ hook }) => {
 });
 test.afterEach(async ({ hook }) => {
   await hook.page.evaluate((id) => window.__renderRiffTest!.functions!.select(id), FREE);
+  // Leave the stage-3 view closed whatever happened (it would load the GPU for later specs).
+  const stage3 = hook.page.locator('[data-slot="stage3"]');
+  if ((await stage3.count()) > 0) await hook.page.keyboard.press('Control+Shift+3');
+  await expect(stage3).toHaveCount(0);
   await writeFile(freeFile, freeOriginal);
   if (laneOriginal === null) await rm(laneFile, { force: true });
   else await writeFile(laneFile, laneOriginal);
