@@ -4,6 +4,7 @@ import { CHANNELS } from '../shared/channels';
 import { assertSketchLoad, assertSketchSave } from '../shared/ipc-validation';
 import { guardedHandle } from './ipc-guard';
 import { SKETCH_FILE, SketchFiles } from './sketch-files';
+import { WatchLimits } from './sketch-watch-limits';
 
 /** Dev: `<repo>/sketches` (app path is apps/desktop). Packaged: userData. */
 function sketchRoot(): string {
@@ -20,23 +21,25 @@ export function registerSketchIpc(): {
   const files = new SketchFiles(sketchRoot());
   // Non-default files (the editable functions of T309) are watched from their first load, per
   // sending window; the default file is watched by `watchFor` (window creation).
-  const watched = new WeakMap<object, Set<string>>();
+  const watched = new WeakMap<object, WatchLimits>();
   guardedHandle(
     ipcMain,
     CHANNELS.sketchLoad,
     async (e, name: unknown, file: unknown, fallback: unknown) => {
       assertSketchLoad(name, file, fallback);
+      const watching = file !== undefined && file !== SKETCH_FILE;
+      const seen = watching ? (watched.get(e.sender) ?? new WatchLimits()) : undefined;
+      if (seen) {
+        watched.set(e.sender, seen);
+        seen.check(name as string, file as string); // reject before touching the disk
+      }
       const text = await files.load(
         name as string,
         file as string | undefined,
         fallback as string | undefined,
       );
-      if (file !== undefined && file !== SKETCH_FILE) {
-        const seen = watched.get(e.sender) ?? new Set<string>();
-        watched.set(e.sender, seen);
-        const key = `${name as string}/${file as string}`;
-        if (!seen.has(key)) {
-          seen.add(key);
+      if (seen) {
+        if (seen.add(name as string, file as string)) {
           const dispose = await files.watch(
             name as string,
             (change) => {

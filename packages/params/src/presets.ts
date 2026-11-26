@@ -44,12 +44,15 @@ export function applyPreset(
   preset: Preset,
   opts: ApplyPresetOptions = {},
 ): LoadResult {
-  const values: Record<string, unknown> = {};
+  const values: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   if ((opts.mode ?? 'replace') === 'replace')
     for (const d of set.schema.params) values[d.id] = d.default;
-  Object.assign(values, preset.values);
+  for (const [k, x] of Object.entries(preset.values)) if (!FORBIDDEN_KEYS.has(k)) values[k] = x;
   return set.applyValues(values, { liveOnly: opts.liveOnly });
 }
+
+/** Keys that must never be accepted as preset value ids (prototype pollution vectors). */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -76,7 +79,9 @@ export class PresetBank {
   /** Insert or replace by name (keeps the position of a replaced preset). */
   put(p: Preset): void {
     if (typeof p.name !== 'string' || p.name.length === 0) throw new Error('preset: name required');
-    const copy = { name: p.name, values: { ...p.values } };
+    const values = Object.create(null) as Record<string, ParamValue>;
+    for (const [k, x] of Object.entries(p.values)) if (!FORBIDDEN_KEYS.has(k)) values[k] = x;
+    const copy = { name: p.name, values };
     const i = this.list.findIndex((x) => x.name === p.name);
     if (i >= 0) this.list[i] = copy;
     else this.list.push(copy);
@@ -116,7 +121,9 @@ export class PresetBank {
 
 /**
  * Parse a PresetsJson (object or text). With `decls`, every known value is validated against
- * its declaration (unknown ids are allowed: forward compatibility).
+ * its declaration and ids not declared are dropped. Without `decls` unknown ids are kept (forward
+ * compatibility). `__proto__` / `constructor` / `prototype` are always dropped; values are
+ * prototype-less objects.
  */
 export function parsePresets(
   input: unknown,
@@ -148,13 +155,19 @@ export function parsePresets(
     if (names.has(p['name']))
       return errors.push(`${at}: duplicate name ${JSON.stringify(p['name'])}`);
     names.add(p['name']);
+    // Own-key enumeration (JSON.parse makes `__proto__` an own key); the result has no prototype.
+    const values = Object.create(null) as Record<string, ParamValue>;
     for (const [k, x] of Object.entries(p['values'])) {
+      if (FORBIDDEN_KEYS.has(k)) continue;
       const d = byId.get(k);
-      if (!d) continue;
-      const r = coerce(d, x);
-      if (!r.ok) errors.push(`${at}.values.${k}: ${r.error}`);
+      if (decls && !d) continue; // undeclared for this schema: dropped
+      if (d) {
+        const r = coerce(d, x);
+        if (!r.ok) errors.push(`${at}.values.${k}: ${r.error}`);
+      }
+      values[k] = x as ParamValue;
     }
-    presets.push({ name: p['name'], values: p['values'] as Record<string, ParamValue> });
+    presets.push({ name: p['name'], values });
   });
   if (errors.length > 0) return { ok: false, errors };
   return { ok: true, bank: new PresetBank(v['set'] as string, presets) };
