@@ -232,3 +232,66 @@ test('clock offset follows the device clock skew', async () => {
     stopSender(sender);
   }
 });
+
+test('T317: capture controls keep their layout when playback starts', async () => {
+  const sender = await startSender([]);
+  try {
+    await connect(sender.port);
+    const start = (await frames()).length;
+    await expect
+      .poll(async () => (await frames()).length - start, { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(10);
+    await page.evaluate(() => window.api!.capture.startRecording({ maxSeconds: 30 }));
+    const recStart = (await frames()).length;
+    await expect
+      .poll(async () => (await frames()).length - recStart, { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(30);
+    const stopped = await page.evaluate(() => window.api!.capture.stopRecording());
+
+    const bar = page.locator('[data-slot="capture-controls"]');
+    const targets = {
+      bar,
+      record: bar.getByRole('button', { name: /^(Record|Stop rec)$/ }),
+      select: bar.getByLabel('Recorded clip'),
+      loop: bar.getByLabel('Loop'),
+      play: bar.getByRole('button', { name: 'Play', exact: true }),
+      stop: bar.getByRole('button', { name: 'Stop', exact: true }),
+    };
+    const measure = async () => {
+      const out: Record<string, { x: number; y: number; width: number; height: number }> = {};
+      for (const [k, loc] of Object.entries(targets)) {
+        const b = await loc.boundingBox();
+        expect(b, k).not.toBeNull();
+        out[k] = b!;
+      }
+      return out;
+    };
+    const file = stopped.file!;
+    await expect(targets.select.locator(`option[value="${file}"]`)).toHaveCount(1);
+    await targets.select.selectOption(file);
+    const shot = process.env.T317_SHOT; // optional: save before/after screenshots of the bar
+    if (shot) await bar.screenshot({ path: `${shot}-idle.png` });
+    const idle = await measure();
+
+    await page.evaluate((f) => window.api!.capture.play({ file: f, loop: true }), file);
+    await expect(bar.locator('[data-slot="play-state"]')).toContainText('playing');
+    await expect(bar.locator('[data-slot="play-seek"]')).toBeEnabled();
+    const playing = await measure();
+    if (shot) await bar.screenshot({ path: `${shot}-playing.png` });
+    await page.evaluate(() => window.api!.capture.pausePlayback(true));
+    await expect(bar.locator('[data-slot="play-state"]')).toContainText('paused');
+    const paused = await measure();
+
+    for (const state of [playing, paused]) {
+      for (const k of Object.keys(idle)) {
+        for (const d of ['x', 'y', 'width', 'height'] as const)
+          expect(Math.abs(state[k]![d] - idle[k]![d]), `${k}.${d}`).toBeLessThanOrEqual(1);
+      }
+    }
+    // The bar never overflows its box (nothing wraps to a second row).
+    const bb = idle.bar!;
+    expect(bb.height).toBeLessThan(48);
+  } finally {
+    stopSender(sender);
+  }
+});
