@@ -21,6 +21,8 @@ final class CaptureSession: NSObject, ARSessionDelegate {
     var onFrame: (([UInt8]) -> Void)?
     /// Asked on `queue` before a frame is encoded (no client -> no work).
     var wantsFrames: () -> Bool = { false }
+    /// Called on `queue` for every ARFrame while capturing, before throttling (on-device preview; must stay cheap).
+    var onPreviewFrame: ((ARFrame) -> Void)?
     /// Called on `queue` when the session fails (e.g. camera permission denied).
     var onError: ((String) -> Void)?
 
@@ -126,6 +128,7 @@ final class CaptureSession: NSObject, ARSessionDelegate {
         tracking = trackingInput.stateString
         if case .limited(let r) = trackingInput { trackingReason = r } else { trackingReason = nil }
         depthAvailable = frame.sceneDepth != nil
+        onPreviewFrame?(frame)
 
         guard wantsFrames(), throttle.shouldSend(timestamp: frame.timestamp) else { return }
         guard let depth = frame.sceneDepth else {
