@@ -14,6 +14,7 @@ import {
   assertRecordingFile,
 } from '../shared/ipc-validation';
 import { createCaptureHost, type CaptureUtilityHandle } from './capture-host';
+import { installQuitFinalizer } from './capture-quit';
 import { guardedHandle } from './ipc-guard';
 
 function recordingsDir(): string {
@@ -100,7 +101,7 @@ export function setupCapture() {
       index: assertFrameIndex(index),
     })) as PlaybackStatus;
   });
-  app.on('before-quit', () => host.dispose());
+  installQuitFinalizer(app, host);
   return {
     attachWindow(w: BrowserWindow): void {
       win = w;
