@@ -13,6 +13,7 @@ function fake(name: string, slot: PassSlot, log: string[]): Pass {
     slot,
     prepare: () => log.push(`prepare ${name}`),
     encode: () => log.push(`encode ${name}`),
+    afterSubmit: () => log.push(`afterSubmit ${name}`),
     destroy: () => log.push(`destroy ${name}`),
   };
 }
@@ -45,6 +46,15 @@ describe('PassRegistry', () => {
       'encode particles-a',
       'encode particles-b',
       'encode overlay',
+    ]);
+    log.length = 0;
+    r.afterSubmit();
+    expect(log).toEqual([
+      'afterSubmit cube',
+      'afterSubmit bg',
+      'afterSubmit particles-a',
+      'afterSubmit particles-b',
+      'afterSubmit overlay',
     ]);
   });
 

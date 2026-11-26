@@ -10,8 +10,9 @@
  *
  * Frame protocol (host): clear targets -> `prepare(ctx)` for every pass (uploads; create or
  * rebuild pipelines and bind groups) -> `encode(encoder, targets, ctx)` for every pass in slot
- * order. Each pass opens its own render (or compute) pass on `encoder`; render passes load and
- * store the targets (`beginLoadPass`), so the host owns clearing and the order is the registry's.
+ * order -> submit -> `afterSubmit()` for every pass (map readbacks, timestamp resolves). Each pass
+ * opens its own render (or compute) pass on `encoder`; render passes load and store the targets
+ * (`beginLoadPass`), so the host owns clearing and the order is the registry's.
  */
 import type { CameraFrame } from '../camera/camera-rig';
 
@@ -37,10 +38,15 @@ export interface CaptureTextures {
   depth: GPUTextureView;
   /** Person mask, r8unorm. */
   mask: GPUTextureView;
-  /** ARConfidenceLevel 0..2 stored raw in r8unorm (x 255 to read). */
+  /**
+   * ARConfidenceLevel 0..2 stored raw in r8unorm (x 255 to read; WGSL `round(v * 255.0)`). The one
+   * representation for every pass. Frames without a confidence section: 1x1 of 2 (all high).
+   */
   confidence: GPUTextureView;
   hasRgb: boolean;
   hasDepth: boolean;
+  /** Frame id whose RGB + depth + pose are live (null before the first frame): new id = refresh. */
+  frameId: number | null;
   /** Bumped whenever a texture object is replaced: rebuild bind groups when it changes. */
   version: number;
 }
@@ -63,6 +69,8 @@ export interface FrameContext {
   capture: CaptureTextures;
   colorFormat: GPUTextureFormat;
   depthFormat: GPUTextureFormat;
+  /** Seconds (performance.now based, monotonic). */
+  time: number;
   /** Seconds since the previous frame (0 on the first). */
   dt: number;
   frameIndex: number;
@@ -75,6 +83,8 @@ export interface Pass {
   prepare?(ctx: FrameContext): void;
   /** Records the pass into `encoder` (render passes: `beginLoadPass`). */
   encode(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext): void;
+  /** After the host submitted the frame's encoder (map readbacks etc.). */
+  afterSubmit?(): void;
   /** Releases GPU resources (host stop / device loss). */
   destroy?(): void;
 }
@@ -109,6 +119,11 @@ export class PassRegistry {
     const passes = this.ordered();
     for (const p of passes) p.prepare?.(ctx);
     for (const p of passes) p.encode(encoder, targets, ctx);
+  }
+
+  /** afterSubmit() all, in order (the host calls it right after queue.submit). */
+  afterSubmit(): void {
+    for (const p of this.ordered()) p.afterSubmit?.();
   }
 
   destroy(): void {

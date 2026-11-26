@@ -1,5 +1,9 @@
 import type { ShaderCompiler } from '@render-riff/shader-compiler-wasm';
-import type { UtilityMessage, UtilityRequest } from '../shared/compiler-protocol';
+import {
+  compileOptionsFor,
+  type UtilityMessage,
+  type UtilityRequest,
+} from '../shared/compiler-protocol';
 
 /**
  * Pure core of the compiler utility process: loads the WASM exactly once (at
@@ -21,7 +25,8 @@ export function createCompileService(
     handle(req: UtilityRequest): UtilityMessage {
       const t0 = now();
       try {
-        const result = compiler.compile(req.code);
+        const opts = compileOptionsFor(req.fragmentId);
+        const result = opts ? compiler.compile(req.code, opts) : compiler.compile(req.code);
         return { type: 'result', id: req.id, result, convertMs: now() - t0, wasmLoads };
       } catch (e) {
         return { type: 'error', id: req.id, message: e instanceof Error ? e.message : String(e) };
