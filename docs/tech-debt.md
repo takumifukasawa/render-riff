@@ -63,10 +63,6 @@ Entries below use one heading per item (date + title).
 - e2e writes `sketches/vfx-<lane>/update.glsl` for lanes that have no tracked file; they are gitignored (`/sketches/vfx-*/`) but the run still mutates the repo tree. Same root cause as "UX e2e writes the repo's dev sketch file".
 - Fix: point the sketch root at a temp dir in e2e.
 
-## 2026-11-26 HUD lane controls are not clickable in the overlay layout
-- In the overlay layout the editor covers the stage-3 view, so the VFX HUD sliders/toggles can be used only in the split layout (F303). MIDI works in both.
-- Fix: decide with the iPhone-side control surface (spec 操作); or lift the HUD above the editor.
-
 ## 2026-11-26 PaleGL port material lives outside the repo
 - The stage-4 porting inventory and Naga spike (PaleGL is a private repo) are in the session scratchpad, not in a durable place. Its license table (CC BY-NC-SA / All Rights Reserved items to rewrite) matters for stage 4.
 - Fix: move it to a private, durable location before stage 4 design; record only provenance/license conclusions in public docs.

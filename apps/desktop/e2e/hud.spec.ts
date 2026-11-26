@@ -62,10 +62,10 @@ test('toggle a lane from the HUD: alive count rises; slider = the shared throttl
       (p) => window.api!.capture.connect({ kind: 'tcp', host: '127.0.0.1', port: p }),
       sender.port,
     );
-    // The editor overlay covers the visual slot in overlay layout: use split layout for mouse
-    // access to the HUD (Cmd/Ctrl+Shift+L).
-    if ((await layout()) !== 'split') await page.keyboard.press('Control+Shift+L');
-    await expect.poll(layout).toBe('split');
+    // T315: the HUD sits above the editor, so it is clickable in the OVERLAY layout (Playwright
+    // clicks fail when another element covers the target). Cmd/Ctrl+Shift+L switches layouts.
+    if ((await layout()) !== 'overlay') await page.keyboard.press('Control+Shift+L');
+    await expect.poll(layout).toBe('overlay');
     await page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
     const hud = page.getByTestId('vfx-hud');
     await expect(hud).toBeVisible({ timeout: 30_000 });
@@ -79,6 +79,14 @@ test('toggle a lane from the HUD: alive count rises; slider = the shared throttl
       'field',
     ])
       await expect(page.getByTestId(`vfx-row-${id}`)).toBeVisible();
+
+    // The status block is above the editor too; its hint folds away.
+    const hint = page.getByTestId('stage3-hint');
+    await expect(hint).toHaveCount(0);
+    await page.getByTestId('stage3-hint-toggle').click();
+    await expect(hint).toBeVisible();
+    await page.getByTestId('stage3-hint-toggle').click();
+    await expect(hint).toHaveCount(0);
 
     const toggle = page.getByTestId('lane-toggle-pointcloud');
     const slider = page.getByTestId('lane-throttle-pointcloud');

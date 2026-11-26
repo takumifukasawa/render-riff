@@ -32,7 +32,7 @@ export function FieldHud({ field }: { field: AppField }) {
     <div
       data-layer="operator"
       data-testid="field-hud"
-      className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/60 px-2 py-1 font-mono text-[11px] text-neutral-200"
+      className="pointer-events-none absolute bottom-2 left-2 z-20 rounded bg-black/75 px-2 py-1 font-mono text-[11px] text-neutral-200"
     >
       {row.text}
     </div>
