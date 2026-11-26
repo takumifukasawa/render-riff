@@ -10,10 +10,11 @@ import { OUTPUT_ASPECT_16_9 } from './camera/projection';
 import { isStage3Toggle } from './view/input';
 import { Stage3View as Controller, type Stage3ViewState } from './view/stage3-view';
 import { orientationUvTransform } from '../../../shared/orientation';
-import { getMidi, onMidiSlots } from '../midi';
+import { ParamRegistry } from '@render-riff/params';
+import { bindMidiToParams, getMidi } from '../midi';
 import { installVfxDevHook, VFX_POINTCLOUD_ON } from './vfx/dev';
 import { VfxHud } from './vfx/VfxHud';
-import { VfxLayer } from './vfx/vfx-layer';
+import { createAppVfxLayer, type AppVfxLayer } from './vfx/vfx-layer';
 
 /** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
 const AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
@@ -57,18 +58,17 @@ function Stage3Canvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const ctl = useRef<Controller | null>(null);
   const [state, setState] = useState<Stage3ViewState | null>(null);
-  const [vfx, setVfx] = useState<VfxLayer | null>(null);
+  const [vfx, setVfx] = useState<AppVfxLayer | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const compile = window.api?.compiler;
-    const layer = new VfxLayer({
+    const layer = createAppVfxLayer({
       compile: compile ? (req) => compile.compile(req) : null,
       midiSlots: () => getMidi().slots,
       initialThrottle: VFX_POINTCLOUD_ON ? [1] : [],
     });
-    const unMidi = onMidiSlots((slots) => layer.onMidi(slots));
     const unHook = installVfxDevHook(layer);
     setVfx(layer);
     const c = new Controller({
@@ -81,6 +81,11 @@ function Stage3Canvas() {
     });
     // VFX lanes: transparent slot, after the cube (opaque) and background filled the depth.
     c.passes.add(layer);
+    // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
+    const params = new ParamRegistry();
+    params.register(c.background);
+    for (const s of layer.paramSets()) params.register(s);
+    const unMidi = bindMidiToParams(params);
     ctl.current = c;
     c.start();
     const poll = setInterval(() => setState(c.getState()), 250);
@@ -143,8 +148,8 @@ function Stage3Canvas() {
   );
 }
 
-const statsFns = new WeakMap<VfxLayer, () => ReturnType<VfxLayer['stats']>>();
-function vfxStats(v: VfxLayer) {
+const statsFns = new WeakMap<AppVfxLayer, () => ReturnType<AppVfxLayer['stats']>>();
+function vfxStats(v: AppVfxLayer) {
   let f = statsFns.get(v);
   if (!f) {
     f = () => v.stats();

@@ -5,10 +5,14 @@
  * (vfx-layer.ts, a stage-3 `Pass` in the transparent slot) calls `prepare` / `encode` /
  * `afterSubmit` with explicit inputs.
  */
-import { buildPipeline } from '../../../engine/build-pipeline';
-import type { ApplyResult } from '../../../engine/engine';
-import { RevisionSlot } from '../../../engine/revision-slot';
-import { beginLoadPass, type CaptureTextures, type FrameTargets } from '../../pipeline/pass';
+import {
+  beginLoadPass,
+  buildPipeline,
+  RevisionSlot,
+  type CaptureTextures,
+  type FrameTargets,
+  type PipelineApplyResult as ApplyResult,
+} from '@render-riff/gpu-pass';
 import { B, generateLaneShaders, type LaneShaders } from '../codegen';
 import {
   ARGS,
@@ -44,14 +48,15 @@ export interface LaneFrameInput {
   spawnRequest: number;
   midi: ArrayLike<number> | null;
   camera: GPUBuffer;
-  /** Host capture textures (pipeline/pass.ts); null until RGB + depth + pose are live. */
+  /** Host capture textures (@render-riff/gpu-pass); null until RGB + depth + pose are live. */
   capture: CaptureTextures | null;
 }
 
 type Waiter = (status: 'applied' | 'stale' | 'disposed', firstFrameAt: number | null) => void;
 
-const C = GPUShaderStage.COMPUTE;
-const V = GPUShaderStage.VERTEX;
+// GPUShaderStage flag values (spec constants), local so the module also loads in Node tests.
+const C = 0x4; // COMPUTE
+const V = 0x1; // VERTEX
 
 export class LaneGpu {
   readonly shaders: LaneShaders;
@@ -174,7 +179,7 @@ export class LaneGpu {
       spawn: bgl('spawn', [
         ...poolEntries,
         { binding: B.depth, visibility: C, texture: { sampleType: 'unfilterable-float' } },
-        // r8unorm, raw level / 255 (pipeline/pass.ts CaptureTextures.confidence)
+        // r8unorm, raw level / 255 (@render-riff/gpu-pass CaptureTextures.confidence)
         { binding: B.confidence, visibility: C, texture: { sampleType: 'float' } },
         { binding: B.mask, visibility: C, texture: { sampleType: 'float' } },
         { binding: B.rgb, visibility: C, texture: { sampleType: 'float' } },

@@ -45,11 +45,22 @@ export interface OutputPort {
   type: PortType;
 }
 
-export type ParamDef =
-  | { name: string; type: 'float'; default: number; min?: number; max?: number }
-  | { name: string; type: 'int'; default: number; min?: number; max?: number }
-  | { name: string; type: 'bool'; default: boolean }
-  | { name: string; type: 'enum'; default: string; options: readonly string[] };
+interface ParamDefBase {
+  name: string;
+  /**
+   * Baked into the generated WGSL / pipeline (e.g. the blend state): changing it needs a lane
+   * rebuild, so it is not exposed as a live lane param (lane-params.ts), only in the effect data.
+   */
+  codegen?: true;
+}
+
+export type ParamDef = ParamDefBase &
+  (
+    | { type: 'float'; default: number; min?: number; max?: number }
+    | { type: 'int'; default: number; min?: number; max?: number }
+    | { type: 'bool'; default: boolean }
+    | { type: 'enum'; default: string; options: readonly string[] }
+  );
 
 export interface BlockDef {
   id: string;
@@ -335,7 +346,13 @@ const OUTPUT_QUAD: BlockDef = {
   inputs: [],
   outputs: [],
   params: [
-    { name: 'blend', type: 'enum', default: 'alpha', options: ['alpha', 'additive'] },
+    {
+      name: 'blend',
+      type: 'enum',
+      default: 'alpha',
+      options: ['alpha', 'additive'],
+      codegen: true,
+    },
     { name: 'sizeScale', type: 'float', default: 1, min: 0, max: 100 },
   ],
   wgsl: '',

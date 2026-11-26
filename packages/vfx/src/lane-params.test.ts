@@ -1,0 +1,99 @@
+import { ControlBindings, ParamRegistry } from '@render-riff/params';
+import { describe, expect, it, vi } from 'vitest';
+import { POINT_CLOUD } from './effects/point-cloud';
+import { applyLaneParam, laneParamSchema } from './lane-params';
+import { effectForLane } from './lanes';
+import { resolveEffect } from './schema';
+import { VfxLayer } from './vfx-layer';
+
+describe('lane params', () => {
+  it('declares throttle + every uniform / CPU node param with the effect values as defaults', () => {
+    const e = resolveEffect(POINT_CLOUD);
+    const s = laneParamSchema(e);
+    expect(s.id).toBe('vfx.pointcloud');
+    expect(s.get('throttle')).toMatchObject({
+      type: 'float',
+      default: 0,
+      min: 0,
+      max: 1,
+      midi: true,
+    });
+    expect(s.get('size.size')).toMatchObject({
+      type: 'float',
+      default: 0.004,
+      min: 0,
+      max: 10,
+      midi: true,
+    });
+    expect(s.get('spawn.minConfidence')).toMatchObject({ type: 'int', default: 1, min: 0, max: 2 });
+    expect(s.get('spawn.includeNonHuman')).toMatchObject({
+      type: 'bool',
+      default: false,
+      midi: true,
+    });
+    expect(s.get('spawn.sampling')).toMatchObject({ type: 'enum', midi: false });
+    expect(s.get('life.min')?.default).toBe(0.045);
+    // codegen-time params stay effect data
+    expect(s.get('out.blend')).toBeUndefined();
+    expect(s.get('out.sizeScale')).toBeDefined();
+  });
+
+  it('applyLaneParam writes raw (CPU) and the Lane.vp slot (GPU)', () => {
+    const e = resolveEffect(POINT_CLOUD);
+    const slot = e.spawn.slots['includeNonHuman']!;
+    expect(applyLaneParam(e, 'spawn.includeNonHuman', true)).toBe(true);
+    expect(e.spawn.raw['includeNonHuman']).toBe(true);
+    expect(e.paramValues[slot]).toBe(1);
+    expect(applyLaneParam(e, 'spawn.sampling', 'random')).toBe(true);
+    expect(e.paramValues[e.spawn.slots['sampling']!]).toBe(1);
+    expect(applyLaneParam(e, 'size.size', 0.01)).toBe(true);
+    expect(e.paramValues[e.initialize.find((n) => n.id === 'size')!.slots['size']!]).toBeCloseTo(
+      0.01,
+    );
+    expect(applyLaneParam(e, 'out.blend', 'additive')).toBe(false);
+    expect(applyLaneParam(e, 'nope.x', 1)).toBe(false);
+  });
+
+  it('config overrides become the param defaults', () => {
+    const e = effectForLane({ effect: 'pointcloud', params: { spawn: { includeNonHuman: true } } });
+    expect(laneParamSchema(e).get('spawn.includeNonHuman')?.default).toBe(true);
+  });
+});
+
+describe('VfxLayer (no GPU)', () => {
+  it('lane ParamSets drive throttle and node params; initialThrottle and setThrottle go through them', () => {
+    const layer = new VfxLayer({ initialThrottle: [1] });
+    expect(layer.laneIds()).toEqual(['pointcloud']);
+    const p = layer.params('pointcloud');
+    expect(p.get('throttle')).toBe(1);
+    expect(layer.stats()[0]!.throttle).toBe(1);
+    layer.setThrottle('pointcloud', 7);
+    expect(p.get('throttle')).toBe(1);
+    layer.setThrottle('pointcloud', NaN);
+    expect(layer.stats()[0]!.throttle).toBe(0);
+    p.setAny('spawn.gridCols', 10);
+    p.setAny('spawn.gridRows', 10);
+    p.setAny('throttle', 1);
+    expect(layer.paramSets()).toEqual([p]);
+  });
+
+  it('MIDI targets bind lane throttle by param id (vfx.<lane>.throttle)', () => {
+    const layer = new VfxLayer();
+    const reg = new ParamRegistry();
+    for (const s of layer.paramSets()) reg.register(s);
+    const slots = new Float32Array(16);
+    const b = new ControlBindings(reg, ['vfx.pointcloud.throttle'], slots);
+    expect(b.check()).toEqual([]);
+    slots[0] = 0.25;
+    b.apply(slots);
+    expect(layer.stats()[0]!.throttle).toBe(0.25);
+  });
+
+  it('applyUpdate without a GPU / live update keeps the source and returns null', async () => {
+    const factory = vi.fn();
+    const layer = new VfxLayer({ liveUpdate: factory });
+    expect(await layer.applyUpdate('pointcloud', 'vec3 update() {}')).toBeNull();
+    expect(layer.updateSource('pointcloud')).toBe('vec3 update() {}');
+    expect(factory).not.toHaveBeenCalled(); // only on GPU attach
+  });
+});

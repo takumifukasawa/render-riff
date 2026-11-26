@@ -1,14 +1,16 @@
 /**
- * Lanes (pure part): which effects are resident, their Throttle (0..1, MIDI-bound via
- * lanes.config.json), the sleep rule and the per-frame spawn request. The GPU side
- * (gpu/lane-gpu.ts) only executes what `LaneController.frame()` decides.
+ * Lanes (pure part): which effects are resident, their Throttle (0..1), the sleep rule and the
+ * per-frame spawn request. The GPU side (gpu/lane-gpu.ts) only executes what
+ * `LaneController.frame()` decides.
  *
- * Config (`lanes.config.json`, version 1):
- *   { "version": 1, "lanes": [ { "effect": "<effect id>", "throttleMidiSlot": 0 | null,
+ * Config (the app's `lanes.config.json`, version 2):
+ *   { "version": 2, "lanes": [ { "effect": "<effect id>",
  *                                "params": { "<node id>": { "<param>": value } } } ] }
  * `params` overrides node params of the built-in effect (e.g. `{"spawn": {"includeNonHuman":
- * true}}`); the result is validated like any effect. Default: lane 0 = PointCloud, Throttle on
- * MIDI slot 0. Every lane starts at Throttle 0 (off, asleep).
+ * true}}`); the result is validated like any effect. Default: lane 0 = PointCloud. Every lane
+ * starts at Throttle 0 (off, asleep). MIDI is not part of the lane config any more (version 1 had
+ * `throttleMidiSlot`): a lane's Throttle is the param `vfx.<effect>.throttle` (lane-params.ts),
+ * bound to a control slot by the host's slot -> param id targets.
  */
 import { POINT_CLOUD } from './effects/point-cloud';
 import { resolveEffect, type EffectDef, type ParamValue, type ResolvedEffect } from './schema';
@@ -20,18 +22,19 @@ export const BUILTIN_EFFECTS: ReadonlyMap<string, EffectDef> = new Map([
 
 export interface LaneConfigEntry {
   effect: string;
-  throttleMidiSlot: number | null;
   params: Record<string, Record<string, ParamValue>>;
 }
 
+export const LANE_CONFIG_VERSION = 2;
+
 export interface LaneConfig {
-  version: 1;
+  version: typeof LANE_CONFIG_VERSION;
   lanes: LaneConfigEntry[];
 }
 
 export const DEFAULT_LANE_CONFIG: LaneConfig = {
-  version: 1,
-  lanes: [{ effect: 'pointcloud', throttleMidiSlot: 0, params: {} }],
+  version: LANE_CONFIG_VERSION,
+  lanes: [{ effect: 'pointcloud', params: {} }],
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -43,8 +46,16 @@ export function parseLaneConfig(
   effects: ReadonlyMap<string, EffectDef> = BUILTIN_EFFECTS,
 ): { ok: true; config: LaneConfig } | { ok: false; errors: string[] } {
   const errors: string[] = [];
-  if (!isObj(v) || v['version'] !== 1 || !Array.isArray(v['lanes']))
-    return { ok: false, errors: ['lane config: expected { version: 1, lanes: [...] }'] };
+  if (isObj(v) && v['version'] === 1)
+    return {
+      ok: false,
+      errors: [
+        'lane config: version 1 is retired (throttleMidiSlot moved to the MIDI slot -> param targets, e.g. "vfx.pointcloud.throttle"); use { version: 2, lanes: [{ effect, params }] }',
+      ],
+    };
+  if (!isObj(v) || v['version'] !== LANE_CONFIG_VERSION || !Array.isArray(v['lanes']))
+    return { ok: false, errors: ['lane config: expected { version: 2, lanes: [...] }'] };
+  const ids = new Set<string>();
   const lanes: LaneConfigEntry[] = [];
   v['lanes'].forEach((l: unknown, i) => {
     const where = `lanes[${i}]`;
@@ -52,20 +63,15 @@ export function parseLaneConfig(
     const effect = l['effect'];
     if (typeof effect !== 'string' || !effects.has(effect))
       return errors.push(`${where}.effect: unknown effect ${JSON.stringify(effect)}`);
-    const slot = l['throttleMidiSlot'] ?? null;
-    if (
-      slot !== null &&
-      (typeof slot !== 'number' || !Number.isInteger(slot) || slot < 0 || slot > 15)
-    )
-      return errors.push(`${where}.throttleMidiSlot: expected 0..15 or null`);
+    if ('throttleMidiSlot' in l)
+      return errors.push(`${where}.throttleMidiSlot: moved to the MIDI slot -> param targets`);
+    if (ids.has(effect))
+      return errors.push(`${where}.effect: ${effect} is already a lane (lane ids are effect ids)`);
+    ids.add(effect);
     const params = l['params'] ?? {};
     if (!isObj(params) || !Object.values(params).every(isObj))
       return errors.push(`${where}.params: expected { node: { param: value } }`);
-    const entry: LaneConfigEntry = {
-      effect,
-      throttleMidiSlot: slot as number | null,
-      params: params as LaneConfigEntry['params'],
-    };
+    const entry: LaneConfigEntry = { effect, params: params as LaneConfigEntry['params'] };
     try {
       effectForLane(entry, effects);
     } catch (e) {
@@ -73,7 +79,9 @@ export function parseLaneConfig(
     }
     lanes.push(entry);
   });
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, config: { version: 1, lanes } };
+  return errors.length > 0
+    ? { ok: false, errors }
+    : { ok: true, config: { version: LANE_CONFIG_VERSION, lanes } };
 }
 
 /** The lane's effect with the config's param overrides applied (validated). */
@@ -148,24 +156,4 @@ export class LaneController {
     }
     return { run: true, spawnRequest: n };
   }
-}
-
-/**
- * Apply MIDI slot values to the lanes bound in the config. With `prev` (the previous slot
- * values), a lane only follows its slot when that slot changed, so a throttle set elsewhere
- * (dev flag, API) is kept until its knob moves.
- */
-export function applyMidiThrottles(
-  slots: ArrayLike<number>,
-  lanes: readonly LaneController[],
-  config: LaneConfig,
-  prev?: ArrayLike<number>,
-): void {
-  config.lanes.forEach((entry, i) => {
-    const lane = lanes[i];
-    const k = entry.throttleMidiSlot;
-    if (!lane || k === null) return;
-    if (prev && prev[k] === slots[k]) return;
-    lane.setThrottle(slots[k] ?? 0);
-  });
 }

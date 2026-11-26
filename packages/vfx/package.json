@@ -1,0 +1,26 @@
+{
+  "name": "@render-riff/vfx",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "renderRiff": {
+    "env": "browser"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
+    "example": "vite examples",
+    "example:build": "vite build examples --outDir ../dist/example --emptyOutDir"
+  },
+  "dependencies": {
+    "@render-riff/gpu-pass": "*",
+    "@render-riff/params": "*"
+  },
+  "devDependencies": {
+    "@render-riff/shader-compiler-wasm": "*",
+    "@types/node": "^22.0.0",
+    "@webgpu/types": "^0.1.74",
+    "vite": "^8.3.8"
+  }
+}

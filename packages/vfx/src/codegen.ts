@@ -11,7 +11,7 @@
  *   finalize (1 thread)  alive = aliveNext; draw args instanceCount = alive
  * then the output draw (drawIndirect) reads the list just written. The alive lists ping-pong.
  */
-import { CAMERA_WGSL } from '../camera/uniforms';
+import { CAMERA_WGSL } from '@render-riff/gpu-pass';
 import { WGSL_TYPE, type BlockDef } from './blocks';
 import { LANE_FLAG } from './layout';
 import { VFX_PARAM_SLOTS, type ResolvedEffect, type ResolvedNode } from './schema';

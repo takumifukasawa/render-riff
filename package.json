@@ -7,8 +7,10 @@
     "apps/desktop",
     "apps/ios",
     "packages/frame-format",
+    "packages/gpu-pass",
     "packages/params",
-    "packages/shader-compiler-wasm"
+    "packages/shader-compiler-wasm",
+    "packages/vfx"
   ],
   "scripts": {
     "dev": "npm run dev -w @render-riff/desktop",

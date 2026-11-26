@@ -30,7 +30,10 @@
   "devDependencies": {
     "@playwright/test": "^1.65.1",
     "@render-riff/frame-format": "*",
+    "@render-riff/gpu-pass": "*",
+    "@render-riff/params": "*",
     "@render-riff/shader-compiler-wasm": "*",
+    "@render-riff/vfx": "*",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.0.0",
     "@types/react": "^19.3.1",
