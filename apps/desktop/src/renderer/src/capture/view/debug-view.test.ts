@@ -73,7 +73,12 @@ function fakeSource() {
   });
   return {
     source,
-    emit: (id: number) => cbs.forEach((cb) => cb(frame(id))),
+    emit: (id: number, orientation?: 'portrait') =>
+      cbs.forEach((cb) => {
+        const f = frame(id);
+        if (orientation) f.meta.orientation = orientation;
+        cb(f);
+      }),
     count: () => cbs.size,
   };
 }
@@ -180,5 +185,30 @@ describe('CaptureDebugView hidden / shown', () => {
     expect(bad).toHaveBeenCalled();
     expect(gpu.draws).toBe(0);
     expect(gpu.created).toBe(0);
+  });
+});
+
+describe('CaptureDebugView orientation', () => {
+  it('sizes the panels to the upright image (portrait swaps width and height)', async () => {
+    const { source, emit } = fakeSource();
+    const raf: (() => void)[] = [];
+    const p = panels();
+    const view = new CaptureDebugView({
+      source,
+      panels: p,
+      getDevice: () => ({}) as GPUDevice,
+      onStats: () => {},
+      requestFrame: (cb) => raf.push(cb),
+      cancelFrame: () => {},
+    });
+    view.show();
+    emit(1);
+    raf.splice(0).forEach((f) => f());
+    await new Promise((r) => setTimeout(r, 0));
+    expect([p.rgb.width, p.rgb.height, p.depth.width, p.depth.height]).toEqual([4, 3, 2, 2]);
+    emit(2, 'portrait');
+    raf.splice(0).forEach((f) => f());
+    await new Promise((r) => setTimeout(r, 0));
+    expect([p.rgb.width, p.rgb.height]).toEqual([3, 4]);
   });
 });

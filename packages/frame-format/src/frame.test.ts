@@ -255,3 +255,67 @@ describe('frame encode/decode', () => {
     });
   });
 });
+
+describe('orientation / displayTransform (optional, stage 3)', () => {
+  const base = {
+    frameId: 1,
+    timestamps: { arkit: 1, sentAt: 2, clockBase: CLOCK_BASE },
+    intrinsics: { fx: 1, fy: 1, cx: 1, cy: 1, referenceWidth: 2, referenceHeight: 2 },
+    cameraToWorld: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    conventions: ARKIT_CONVENTIONS,
+    trackingState: 'normal',
+  };
+  const sections = [
+    { name: 'rgb', format: 'jpeg', width: 2, height: 2, data: Uint8Array.of(1) },
+    { name: 'depth', format: 'f32', width: 1, height: 1, data: Float32Array.of(1) },
+  ];
+  const meta = (extra: object) =>
+    decodeFramePayload(encodeFramePayload({ ...base, ...extra }, sections)).meta;
+
+  it('round-trips both fields and omits them when unknown', () => {
+    const m = meta({ orientation: 'landscapeLeft', displayTransform: [-1, 0, 0, -1, 1, 1] });
+    expect(m.orientation).toBe('landscapeLeft');
+    expect(m.displayTransform).toEqual([-1, 0, 0, -1, 1, 1]);
+    const none = meta({});
+    expect('orientation' in none).toBe(false);
+    expect('displayTransform' in none).toBe(false);
+  });
+
+  it('rejects bad values when encoding', () => {
+    expect(() =>
+      encodeFramePayload({ ...base, orientation: 'sideways' as never }, sections),
+    ).toThrow(FrameFormatError);
+    expect(() => encodeFramePayload({ ...base, displayTransform: [1, 0, 0, 1] }, sections)).toThrow(
+      FrameFormatError,
+    );
+    expect(() =>
+      encodeFramePayload({ ...base, displayTransform: [1, 0, 0, 1, NaN, 0] }, sections),
+    ).toThrow(FrameFormatError);
+  });
+
+  it('decoder ignores an unknown orientation name but rejects a mistyped field', () => {
+    const withJson = (patch: Record<string, unknown>) => {
+      const p = encodeFramePayload(base, sections);
+      const v = new DataView(p.buffer, p.byteOffset);
+      const len = v.getUint32(8, true);
+      const obj = JSON.parse(new TextDecoder().decode(p.subarray(16, 16 + len)));
+      Object.assign(obj, patch);
+      const json = new TextEncoder().encode(JSON.stringify(obj));
+      const out = new Uint8Array(Math.ceil((16 + json.length) / 8) * 8 + 16);
+      out.set(p.subarray(0, 16));
+      new DataView(out.buffer).setUint32(8, json.length, true);
+      out.set(json, 16);
+      const dataStart = Math.ceil((16 + json.length) / 8) * 8;
+      const oldStart = Math.ceil((16 + len) / 8) * 8;
+      out.set(p.subarray(oldStart), dataStart);
+      return out.subarray(0, dataStart + (p.length - oldStart));
+    };
+    expect('orientation' in decodeFramePayload(withJson({ orientation: 'faceUp' })).meta).toBe(
+      false,
+    );
+    expect(() => decodeFramePayload(withJson({ orientation: 3 }))).toThrow(FrameFormatError);
+    expect(() => decodeFramePayload(withJson({ displayTransform: [1, 2] }))).toThrow(
+      FrameFormatError,
+    );
+  });
+});

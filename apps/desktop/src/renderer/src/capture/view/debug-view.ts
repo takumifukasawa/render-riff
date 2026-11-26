@@ -6,6 +6,13 @@
  */
 import { sectionAsFloat32, type DecodedSection } from '@render-riff/frame-format';
 import type { CaptureInputKind } from '../../../../shared/capture';
+import {
+  IDENTITY_UV,
+  canvasTransform,
+  orientationUvTransform,
+  uprightSize,
+  type Affine2x3,
+} from '../../../../shared/orientation';
 import type { CapturedFrame, CaptureSource } from '../capture-source';
 import { confidenceToRgba, maskToRgba } from './confidence';
 import { clampRange, DEFAULT_FAR_M, DEFAULT_NEAR_M } from './colormap';
@@ -88,6 +95,9 @@ export class CaptureDebugView {
   private maskSize: [number, number] = [0, 0];
   private readonly now: () => number;
   private readonly offscreenMask = document.createElement('canvas');
+  private readonly scratch = document.createElement('canvas');
+  /** Output (upright) UV -> sensor UV of the latest frame (frame meta orientation). */
+  private uv: Affine2x3 = IDENTITY_UV;
   rgbSize: [number, number] | null = null;
   depthSize: [number, number] | null = null;
   /** Evidence for the hidden-state test: GPU submits by instances of this view, and live draws. */
@@ -172,12 +182,13 @@ export class CaptureDebugView {
   private redrawDepth(): void {
     if (!this.active || !this.lastDepth) return;
     const { data, w, h } = this.lastDepth;
-    this.ensureGpu()?.draw(data, w, h, this.near, this.far);
+    this.ensureGpu()?.draw(data, w, h, this.near, this.far, this.uv);
   }
 
   private async render(f: CapturedFrame): Promise<void> {
     if (!this.active) return;
     const { panels } = this.o;
+    this.uv = orientationUvTransform(f.meta);
 
     const depth = section(f, 'depth');
     if (
@@ -188,7 +199,7 @@ export class CaptureDebugView {
       const data = sectionAsFloat32(depth);
       this.lastDepth = { data, w: depth.width, h: depth.height };
       this.depthSize = [depth.width, depth.height];
-      this.fit(panels.depth, depth.width, depth.height);
+      this.fit(panels.depth, ...uprightSize(this.uv, depth.width, depth.height));
       this.redrawDepth();
     }
 
@@ -198,9 +209,13 @@ export class CaptureDebugView {
       conf.format === 'u8' &&
       isSaneSection(conf.width, conf.height, conf.data.length, 1)
     ) {
-      draw2dRgba(
+      this.drawUpright(
         panels.confidence,
-        confidenceToRgba(conf.data, conf.width, conf.height),
+        this.rgbaCanvas(
+          confidenceToRgba(conf.data, conf.width, conf.height),
+          conf.width,
+          conf.height,
+        ),
         conf.width,
         conf.height,
       );
@@ -248,8 +263,7 @@ export class CaptureDebugView {
         return;
       }
       this.rgbSize = [img.width, img.height];
-      this.fit(panels.rgb, img.width, img.height);
-      panels.rgb.getContext('2d')?.drawImage(img.source, 0, 0);
+      this.drawUpright(panels.rgb, img.source, img.width, img.height);
       img.close();
     }
     await this.drawMaskPanels();
@@ -265,6 +279,7 @@ export class CaptureDebugView {
     // Overlay = RGB copy + tinted mask (redrawn from scratch so alpha changes do not stack).
     const octx = panels.overlay.getContext('2d');
     if (octx && panels.rgb.width > 0) {
+      // panels.rgb is already upright.
       this.fit(panels.overlay, panels.rgb.width, panels.rgb.height);
       octx.drawImage(panels.rgb, 0, 0);
     }
@@ -272,7 +287,7 @@ export class CaptureDebugView {
       panels.mask.getContext('2d')?.clearRect(0, 0, panels.mask.width, panels.mask.height);
       return;
     }
-    draw2dRgba(panels.mask, maskToRgba(m, w, h, 1, true), w, h);
+    this.drawUpright(panels.mask, this.rgbaCanvas(maskToRgba(m, w, h, 1, true), w, h), w, h);
     const oc = this.offscreenMask;
     oc.width = w;
     oc.height = h;
@@ -283,7 +298,12 @@ export class CaptureDebugView {
     );
     if (octx && panels.overlay.width > 0) {
       octx.imageSmoothingEnabled = true;
-      octx.drawImage(oc, 0, 0, panels.overlay.width, panels.overlay.height);
+      octx.save();
+      octx.setTransform(
+        ...canvasTransform(this.uv, w, h, panels.overlay.width, panels.overlay.height),
+      );
+      octx.drawImage(oc, 0, 0);
+      octx.restore();
     }
   }
 
@@ -350,14 +370,25 @@ export class CaptureDebugView {
     if (c.width !== w) c.width = w;
     if (c.height !== h) c.height = h;
   }
-}
 
-function draw2dRgba(c: HTMLCanvasElement, rgba: Uint8ClampedArray, w: number, h: number): void {
-  if (c.width !== w) c.width = w;
-  if (c.height !== h) c.height = h;
-  c.getContext('2d')?.putImageData(
-    new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, w, h),
-    0,
-    0,
-  );
+  /** Sensor-orientation RGBA -> a scratch canvas (reused; consumed by the next `drawUpright`). */
+  private rgbaCanvas(rgba: Uint8ClampedArray, w: number, h: number): HTMLCanvasElement {
+    this.fit(this.scratch, w, h);
+    this.scratch
+      .getContext('2d')
+      ?.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
+    return this.scratch;
+  }
+
+  /** Draws a sensor-orientation image (srcW x srcH) upright into `c` (sized to the upright size). */
+  private drawUpright(c: HTMLCanvasElement, src: CanvasImageSource, srcW: number, srcH: number) {
+    const [dw, dh] = uprightSize(this.uv, srcW, srcH);
+    this.fit(c, dw, dh);
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    ctx.save();
+    ctx.setTransform(...canvasTransform(this.uv, srcW, srcH, dw, dh));
+    ctx.drawImage(src, 0, 0);
+    ctx.restore();
+  }
 }

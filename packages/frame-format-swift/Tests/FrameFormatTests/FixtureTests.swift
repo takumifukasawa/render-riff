@@ -70,6 +70,11 @@ final class FixtureTests: XCTestCase {
         try frameCase("swift-frame-minimal.bin", limited, [
             sections[0], .f32(name: "depth", width: 3, height: 2, values: [1, 2, 3, 4, 5, 6]),
         ])
+        var oriented = meta
+        oriented.frameId = 5
+        oriented.orientation = .portraitUpsideDown
+        oriented.displayTransform = [0, -1, 1, 0, 0, 1]
+        try frameCase("swift-frame-orientation.bin", oriented, [sections[0], sections[1], sections[3]])
         let controls: [(String, ControlMessage)] = [
             ("swift-control-pong.bin", .pong(t0: 1764000000000.125, t1: 1764000000301.5, t2: 1764000000301.75)),
             ("swift-control-config.bin", .config(StreamConfig(

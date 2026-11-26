@@ -1,4 +1,5 @@
 import Capacitor
+import CaptureCore
 import UIKit
 
 /// App-local plugins are not auto-discovered by Capacitor; register them here.
@@ -8,12 +9,14 @@ import UIKit
 /// the now-transparent WKWebView on top. The web UI stays interactive; the preview ignores touches.
 class RcamBridgeViewController: CAPBridgeViewController {
     private(set) var previewView: PreviewView?
+    private var capturePlugin: RcamCapturePlugin?
 
     override func capacitorDidLoad() {
         let preview = PreviewView()
         previewView = preview
         let plugin = RcamCapturePlugin()
         plugin.preview = preview
+        capturePlugin = plugin
         bridge?.registerPluginInstance(plugin)
 
         guard let webView else { return }
@@ -35,5 +38,29 @@ class RcamBridgeViewController: CAPBridgeViewController {
         webView.scrollView.isOpaque = false
         webView.scrollView.backgroundColor = .clear
         view = container
+    }
+
+    // MARK: interface orientation (main thread only)
+
+    /// Pushes `windowScene.interfaceOrientation` into the snapshot the capture pipeline reads. Cheap and
+    /// change-detected, so calling it on every layout pass is fine.
+    private func publishOrientation() {
+        let raw = view.window?.windowScene?.interfaceOrientation.rawValue ?? 0
+        capturePlugin?.orientation.update(InterfaceOrientation(uiKitRawValue: raw))
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        publishOrientation()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        publishOrientation()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.publishOrientation() }
     }
 }
