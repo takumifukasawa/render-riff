@@ -5,7 +5,7 @@
 // drops, duplicates, bandwidth.
 //
 //   node scripts/live-soak.mjs --scenario cycles --n 5 --target auto [--out file.json]
-//   node scripts/live-soak.mjs --scenario switch               # auto: USB -> (simulated USB loss) -> Wi-Fi -> USB
+//   node scripts/live-soak.mjs --scenario switch               # auto: USB -> (simulated USB loss) -> Wi-Fi -> USB (S12: obsolete, auto no longer falls back to Wi-Fi)
 //   node scripts/live-soak.mjs --scenario steady --target wifi --seconds 20
 //
 // Needs: the phone app installed (bundle dev.renderriff.capture), the device id in DEVICE_ID

@@ -7,6 +7,11 @@ Two measurement tools, both running the real receiver code (`utility/capture`): 
 `scripts/live-soak.mjs` (same capture service, real usbmuxd + Bonjour, a stub frame port that acks like a fast renderer).
 Screenshots contain a person and are not committed.
 
+> **S12 update (decision 0006):** the measurements below were taken before the link policy change. `auto` no longer falls back
+> to Wi-Fi (USB only; the "USB lost -> Wi-Fi" and "USB back -> upgrade" rows of section 3 describe the old behaviour), and the
+> phone only listens on Wi-Fi / advertises Bonjour while its "Wi-Fi (insecure)" switch is on. Wi-Fi runs need the `wifi` or
+> `host:port` target.
+
 ## 1. Links in the Mac app
 
 | link | scene | fps | Mbit/s | latency p50 / p95 (ms) | dropped (Mac queue) | notes |
