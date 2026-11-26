@@ -35,3 +35,44 @@
 ## 2026-11-25 Final review caught a bug the e2e missed
 - A superseded valid revision could still go live when a newer revision failed at compile; e2e 5b asserted only the visible diagnostics, not `computeRevision`.
 - If it recurs: assert the engine's active revision, not just the UI, in ordering tests.
+
+## 2026-11-25 Node Buffer#slice is a view: `.buffer` of a socket chunk is the whole pool
+- Symptom: frames posted from the capture utility failed to decode in the receiver (`bad-magic`) although the session had decoded them fine.
+- Cause: `MessageReader` returns payloads as views of the pushed chunk; socket chunks are Node `Buffer`s, and `Buffer#slice()` returns a view (unlike `Uint8Array#slice`), so `payload.slice().buffer` was the whole underlying allocation.
+- Fix / if it recurs: copy explicitly into a new `Uint8Array(len)` before taking `.buffer` (`ownedCopy` in `utility/capture/forwarder.ts`; test with a `Buffer` subarray input).
+
+## 2026-11-25 Electron MessagePortMain cannot transfer ArrayBuffers
+- `MessagePortMain.postMessage(message, transfer?)` only accepts `MessagePortMain[]` in `transfer`. From a utility process, a frame's ArrayBuffer is serialised (copied) once on its way to the renderer; there is no zero-copy path across processes. Keep the payload as one exact-size ArrayBuffer (not JSON / number arrays) and decode sections as views on the renderer side.
+
+## 2026-11-25 usbmuxd: no devices although devicectl shows the iPhone "connected"
+- Symptom: `node scripts/usbmux-list.mjs` prints 0 devices, while `xcrun devicectl list devices` lists the iPhone as connected.
+- Cause: devicectl also counts CoreDevice-over-network pairing; usbmuxd ListDevices (USB) is empty unless the phone is on the cable (and `ioreg -p IOUSB` lists it).
+- If it recurs: check `ioreg -p IOUSB -w0 | grep -i iphone` first; replug / trust the Mac on the phone.
+
+## 2026-11-26 Unexpected changes in the main tree were another agent's (Codex) work
+- Symptom: during a usage-limit pause the main checkout gained ~30 changed/untracked files overlapping S05-S07 plus handoff/plan edits; a merge refused to run. The orchestrator assumed its own implementers had written there and stashed them.
+- Actual cause: the user had continued the work in Codex in the same checkout. (Implementers did cd into their worktrees.)
+- Fix / if it recurs: before treating changes as stray, ask the user whether another agent or they themselves are working in the tree; never delete — stash with a descriptive message (`git stash push -u -m ...`). Outcome this time: the merged versions were kept as the source of truth and the stash (`stash@{0}`) was kept for reference. Still prefix implementer commands with `cd <worktree>` and check `git status --porcelain` before every merge.
+
+## 2026-11-26 Manual Playwright run times out waiting for test hooks
+- Cause: the packaged-app smoke check rebuilds `apps/desktop/out/` without test hooks.
+- Fix: run `npm run build:e2e -w @render-riff/desktop` before running Playwright by hand (the e2e check does this itself).
+
+## 2026-11-26 Live capture: the phone serves one client; Electron survives `pkill -f apps/desktop`
+- Symptom: Mac app over Wi-Fi showed 13 fps and `reconnects` climbing about twice a second; `link closed` without an error.
+- Cause: a second Mac client (an Electron from an earlier run that `pkill -f "render-riff/apps/desktop"` did not kill) was connected to the same phone; the sender serves one client and the two kept replacing each other.
+- If it recurs: `ps aux | grep render-riff/node_modules/electron` and `lsof -iTCP:5173`; kill with `pkill -f "render-riff/node_modules/electron/"` and `pkill -f "render-riff/node_modules/.bin/electron-vite"`.
+
+## 2026-11-26 Stale clockOffsetMs after a reconnect
+- Symptom: the first status after a reconnect to a new phone session showed the previous clock offset.
+- Cause: `CaptureSession` cleared the pong samples but kept the last estimate. Fixed in S08: the estimate is reset when a link is adopted (latency is unknown until the first pong).
+- If it recurs: check `adopt()` in `utility/capture/session.ts` and its test.
+
+## 2026-11-26 Wi-Fi saturates at ~80-89 Mbit/s with a detailed scene (not a Mac problem)
+- Symptom: 21-26 fps and 240-600 ms latency over Wi-Fi while the Mac queue is 0 and nothing is dropped on the Mac; USB is fine at 105 Mbit/s.
+- Cause: the frame is ~430 KiB in a textured scene (JPEG grows); the link tops out near 85 Mbit/s and the sender queues.
+- If it recurs: do not tune the Mac queue. Reduce bytes (u16mm-zstd depth, Wi-Fi RGB quality) and drop latest-wins on the sender (`docs/references/live-capture-s08.md` §5).
+
+## 2026-11-26 Bonjour browser can stay empty right after the phone app relaunches
+- Symptom: `{kind:'wifi'}` target says `no capture device found` for 30 s after relaunching the phone app, while a fresh process finds it at once.
+- Fix: while no device is found the service restarts the Bonjour browser (`refresh`, every 3 s). If it recurs on the device, check `dns-sd -B _renderriff._tcp` first to see whether the phone advertises at all.

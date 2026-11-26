@@ -50,3 +50,13 @@ tsconfig.*.tsbuildinfo
 
 # Playwright (T10)
 apps/desktop/e2e/.results/
+
+# iOS (S01)
+apps/ios/ios/DerivedData/
+apps/ios/ios/App/Pods/
+apps/ios/CaptureCore/.build/
+*.xcuserstate
+xcuserdata/
+# SwiftPM (S03: packages/frame-format-swift)
+.build/
+.swiftpm/

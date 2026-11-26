@@ -6,6 +6,12 @@
 |---|---|---|---|
 | [naga.md](naga.md) | https://docs.rs/naga/30.0.2 + crate source | 2026-11-25 | GLSL frontend / validator / WGSL writer API and span behaviour for `crates/shader-compiler` |
 | [apply-latency.md](apply-latency.md) | 自前計測（`npm run measure`） | 2026-11-25 | apply から最初のフレームまでの定義・計測手順・結果表（段階1 受け入れ条件 7） |
+| [arkit-iphone16pro-report.json](arkit-iphone16pro-report.json) | S02 の生の計測 JSON（arkit-iphone16pro.md の根拠） | 2026-11-25 | 機械可読の元データ |
+| [arkit-iphone16pro.md](arkit-iphone16pro.md) | 自前計測（iPhone 16 Pro 実機 spike, `apps/ios` `--spike-auto`） | 2026-11-25 | sceneDepth / personSegmentationWithDepth の対応・解像度・フォーマット・fps・マスクと depth の画素対応（段階2 S02） |
+| [iphone-sender-s05.md](iphone-sender-s05.md) | 自前計測（iPhone 16 Pro 実機、`apps/ios` `npm run stream:check`） | 2026-11-26 | 送信側の fps・帯域・遅延・時計差（Wi-Fi / ケーブルのリンクローカル）、Bonjour の見え方（段階2 S05） |
+| [live-capture-s08.md](live-capture-s08.md) | 自前計測（iPhone 16 Pro 実機、Mac アプリ + `scripts/live-soak.mjs`） | 2026-11-26 | USB / Wi-Fi の fps・Mbit/s・遅延、切替・再起動 5 回のキュー、RGB/マスク重なり、Wi-Fi 帯域飽和と u16mm-zstd の推奨（段階2 S08） |
+| [device-check-stage2.md](device-check-stage2.md) | 自前計測（iPhone 16 Pro 実機、Mac アプリ + `scripts/usbmux-probe.mjs`） | 2026-11-26 | USB 既定（loopback listener への usbmux）、Wi-Fi OFF/ON の到達性、2 台目拒否・喪失時停止のタイミング、プレビュー等のユーザー確認結果（DV1） |
+
 
 - 元 URL と取得日を必ず書く（腐敗の検知に使う）。
 - 全文コピーではなく、このプロジェクトが依存している部分の抜粋にする。

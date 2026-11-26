@@ -31,13 +31,20 @@ check      "doctor: FAIL 0"    "bash .harness/bin/harness doctor || { echo 'doct
 check fast "lint"      "npm run lint --silent || { echo 'ESLint 失敗。npx eslint . --fix で自動修正し、残りは指摘箇所を手で直す。'; exit 1; }"
 check fast "typecheck" "npm run typecheck --silent || { echo '型エラー。出力の file(line,col) を直す。strict を緩めない。'; exit 1; }"
 check fast "format"    "npm run format:check --silent || { echo 'Prettier 違反。npm run format で整形してから再実行。'; exit 1; }"
+check fast "scripts syntax (node --check)" "for f in scripts/*.mjs; do node --check \"\$f\" || { echo \"構文エラー: \$f。上の出力の行を直す。\"; exit 1; }; done"
 # --- render-riff (T03): WASM build before vitest (the vitest check also builds it when dist/ is missing) ---
 check on "crates/ packages/shader-compiler-wasm/ scripts/build-wasm.sh Cargo.toml Cargo.lock" "wasm build" "bash scripts/build-wasm.sh || { echo 'WASM ビルド失敗。bash scripts/build-wasm.sh の出力を見る。wasm-bindgen-cli は Cargo.lock の wasm-bindgen と同版を .tools/ に入れる（スクリプトが自動）。wasm-pack は使わない。crates/shader-compiler/README.md#wasm'; exit 1; }"
+# vitest.config.ts includes apps/*/src and packages/*/src (.test.ts/.tsx), so apps/ios web tests are picked up once they exist
 check      "vitest (>0 tests)" "{ test -f packages/shader-compiler-wasm/dist/shader_compiler_wasm.js || bash scripts/build-wasm.sh >/dev/null 2>&1 || { echo 'WASM 未ビルドでビルドも失敗。bash scripts/build-wasm.sh で原因を見る。'; exit 1; }; }; f=\$(mktemp); npx vitest run --reporter=json --outputFile=\$f >/dev/null 2>&1; rc=\$?; n=\$(node -e 'try{console.log(JSON.parse(require(\"fs\").readFileSync(process.argv[1],\"utf8\")).numTotalTests)}catch{console.log(0)}' \$f); rm -f \$f; [ \"\$n\" -gt 0 ] || { echo 'Vitest が 0 件、または実行不能。npx vitest run で原因を見る。受け入れ条件をテストに落とす。0 件 green は不合格。'; exit 1; }; [ \$rc -eq 0 ] || { echo 'Vitest 失敗。npx vitest run で失敗テストを直す。テストを弱めない。'; exit 1; }"
 check      "cargo test"   "cargo test --workspace || { echo 'cargo test 失敗。失敗したテストを直す。'; exit 1; }"
 check fast "cargo fmt"    "cargo fmt --all --check || { echo 'rustfmt 違反。cargo fmt --all で整形。'; exit 1; }"
 check      "cargo clippy" "cargo clippy --workspace -- -D warnings || { echo 'clippy 警告。指摘を直す（allow で黙らせない）。'; exit 1; }"
 # --- render-riff (T10): E2E, real WebGPU on a Mac; not fast/pre-commit ---
-check serial on "apps/desktop/ crates/ packages/" "e2e (electron, real WebGPU)" "bash apps/desktop/e2e/run-check.sh"
+check serial on "apps/desktop/ crates/ packages/ scripts/" "e2e (electron, real WebGPU; incl. capture spec with fake sender)" "bash apps/desktop/e2e/run-check.sh"
 # --- render-riff (T11): packaged app ---
 check serial on "apps/desktop/ crates/ packages/ scripts/" "packaged app compiles (smoke)" "bash scripts/smoke-packaged.sh || { echo 'パッケージ版のスモーク失敗。bash scripts/smoke-packaged.sh の出力を見る。WASM は Resources/shader-compiler-wasm（asar 外）、docs/architecture.md の Packaging 節。'; exit 1; }"
+# --- render-riff (S01): iOS app ---
+check on "apps/ios/" "ios simulator build" "bash apps/ios/scripts/ios-build.sh sim >/tmp/ios-sim-build.log 2>&1 || { tail -40 /tmp/ios-sim-build.log; echo 'iOS Simulator ビルド失敗。上の出力を見る。cd apps/ios && npm run ios:build:sim で再現。手順: apps/ios/README.md'; exit 1; }"
+check on "apps/ios/CaptureCore/" "swift test (CaptureCore)" "npm run swift:test -w @render-riff/ios || { echo 'CaptureCore の swift test 失敗。cd apps/ios && npm run swift:test。失敗テストを直す（テストを弱めない）。'; exit 1; }"
+# --- render-riff (S03): Swift side of the wire format (golden fixtures cross-checked with TS) ---
+check on "packages/frame-format-swift/ packages/frame-format/" "swift test (FrameFormat)" "cd packages/frame-format-swift && out=\$(swift test 2>&1); s=\$?; echo \"\$out\" | tail -30; [ \$s -eq 0 ] || { echo 'swift test 失敗（FrameFormat）。cd packages/frame-format-swift && swift test で失敗を見る。fixtures の差分なら TS 側 (UPDATE_FIXTURES=1 npx vitest run packages/frame-format) と Swift 側 (UPDATE_FIXTURES=1 swift test) のどちらの変更が意図かを決めて再生成する。packages/frame-format/README.md の Fixtures 節。'; exit 1; }; echo \"\$out\" | grep -Eq 'Executed [1-9][0-9]* tests' || { echo 'XCTest が 0 件。0 件 green は不合格。Tests/FrameFormatTests を確認する。'; exit 1; }"

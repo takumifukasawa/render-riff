@@ -1,8 +1,76 @@
-export const FRAME_FORMAT_VERSION = 0;
-
-/** Placeholder until stage 2 defines the real frame format. */
-export interface FrameHeader {
-  version: number;
-  width: number;
-  height: number;
-}
+// @render-riff/frame-format — wire format v1 (source of truth). Spec: ../README.md
+export { FrameFormatError, type FrameFormatErrorCode } from './errors';
+export { canonicalJson } from './canonical-json';
+export {
+  DEFAULT_MAX_CONTROL_PAYLOAD_BYTES,
+  DEFAULT_MAX_PAYLOAD_BYTES,
+  MESSAGE_HEADER_BYTES,
+  MessageKind,
+  MessageReader,
+  decodeMessageBytes,
+  encodeMessage,
+  type MessageKindName,
+  type MessageReaderOptions,
+  type RawMessage,
+} from './message';
+export {
+  ARKIT_CONVENTIONS,
+  CLOCK_BASE,
+  FORMAT_VERSION,
+  FRAME_HEADER_BYTES,
+  FRAME_MAGIC,
+  MAX_META_BYTES,
+  SECTION_ALIGN,
+  decodeFramePayload,
+  encodeFrameMessage,
+  encodeFramePayload,
+  findSection,
+  sectionAsFloat32,
+  type Conventions,
+  type DecodedFrame,
+  type DecodedSection,
+  type FrameMeta,
+  type FrameMetaInput,
+  type FrameTimestamps,
+  type Intrinsics,
+  type SectionFormat,
+  type SectionInfo,
+  type SectionInput,
+  type SectionName,
+  type TrackingState,
+} from './frame';
+export {
+  decodeMessage,
+  encodeControlMessage,
+  encodeControlPayload,
+  type ConfigMessage,
+  type ControlMessage,
+  type DepthEncoding,
+  type ErrorMessage,
+  type Message,
+  type PingMessage,
+  type PongMessage,
+  type StartMessage,
+  type StatusMessage,
+  type StopMessage,
+  type StreamConfig,
+  type StreamStatus,
+} from './control';
+export { estimateClockOffset, type ClockEstimate, type ClockSample } from './clock';
+export {
+  CLIP_HEADER_BYTES,
+  CLIP_INDEX_ENTRY_BYTES,
+  CLIP_TRAILER_BYTES,
+  CLIP_VERSION,
+  ClipReader,
+  ClipWriter,
+  bytesSource,
+  encodeClipFooter,
+  encodeClipHeader,
+  openClip,
+  type ByteSource,
+  type ClipEntry,
+  type ClipFrame,
+  type ClipFrameInfo,
+  type ClipSink,
+} from './recording';

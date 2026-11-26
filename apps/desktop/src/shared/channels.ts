@@ -4,4 +4,21 @@ export const CHANNELS = {
   sketchLoad: 'sketch:load',
   sketchSave: 'sketch:save',
   sketchExternalChange: 'sketch:external-change',
+  captureList: 'capture:list',
+  captureConnect: 'capture:connect',
+  captureDisconnect: 'capture:disconnect',
+  captureConfigure: 'capture:configure',
+  captureRecordStart: 'capture:record-start',
+  captureRecordStop: 'capture:record-stop',
+  captureRecordings: 'capture:recordings',
+  capturePlay: 'capture:play',
+  capturePlayStop: 'capture:play-stop',
+  capturePlayPause: 'capture:play-pause',
+  capturePlaySeek: 'capture:play-seek',
+  /** main -> renderer: CaptureStatus. */
+  captureStatus: 'capture:status',
+  /** main -> preload: a MessagePort carrying frames from the capture utility. */
+  capturePort: 'capture:port',
+  /** preload -> main: the page released its frame port and wants a new one. */
+  captureRequestPort: 'capture:request-port',
 } as const;

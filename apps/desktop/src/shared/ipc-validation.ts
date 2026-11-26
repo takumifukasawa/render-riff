@@ -1,4 +1,11 @@
 /** Runtime validation of renderer-supplied IPC payloads (the renderer is not trusted). */
+import {
+  RECORDING_FILE_RE,
+  RECORDING_MAX_SECONDS_LIMIT,
+  STREAM_SETTINGS_LIMITS as LIM,
+  type CaptureStreamSettings,
+  type CaptureTarget,
+} from './capture';
 
 /** Max shader / sketch text accepted over IPC, in UTF-8 bytes. */
 export const MAX_CODE_BYTES = 256 * 1024;
@@ -70,4 +77,82 @@ export function isTrustedSenderUrl(
   if (u.protocol !== 'file:') return false;
   const expected = new URL(opts.rendererFileUrl);
   return u.pathname === expected.pathname;
+}
+
+const HOST_RE = /^[A-Za-z0-9._%:-]{1,253}$/;
+
+function isPort(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 65535;
+}
+
+/** Validates a capture target and returns a fresh object with only the known fields. */
+export function assertCaptureTarget(v: unknown): CaptureTarget {
+  const bad = (why: string) => new Error(`invalid capture target: ${why}`);
+  if (typeof v !== 'object' || v === null) throw bad('not an object');
+  const o = v as Record<string, unknown>;
+  switch (o['kind']) {
+    case 'auto':
+      return { kind: 'auto' };
+    case 'wifi':
+      return { kind: 'wifi' };
+    case 'tcp': {
+      const host = o['host'];
+      if (typeof host !== 'string' || !HOST_RE.test(host)) throw bad('host');
+      if (!isPort(o['port'])) throw bad('port');
+      return { kind: 'tcp', host, port: o['port'] };
+    }
+    case 'usb': {
+      const id = o['deviceId'];
+      if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0) throw bad('deviceId');
+      if (o['port'] === undefined) return { kind: 'usb', deviceId: id };
+      if (!isPort(o['port'])) throw bad('port');
+      return { kind: 'usb', deviceId: id, port: o['port'] };
+    }
+    default:
+      throw bad('kind');
+  }
+}
+
+/** A recording file name (no directory part). */
+export function assertRecordingFile(v: unknown): string {
+  if (typeof v !== 'string' || !RECORDING_FILE_RE.test(v)) {
+    throw new Error('invalid recording file name');
+  }
+  return v;
+}
+
+/** Optional recording length limit in seconds, (0, RECORDING_MAX_SECONDS_LIMIT]. */
+export function assertMaxSeconds(v: unknown): number | undefined {
+  if (v === undefined) return undefined;
+  if (typeof v !== 'number' || !(v > 0) || v > RECORDING_MAX_SECONDS_LIMIT) {
+    throw new Error('invalid maxSeconds');
+  }
+  return v;
+}
+
+export function assertFrameIndex(v: unknown): number {
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) throw new Error('invalid index');
+  return v;
+}
+
+/** Validates `{ rgb: { width, height, quality }, fps }` and returns a fresh object. */
+export function assertStreamSettings(v: unknown): CaptureStreamSettings {
+  const bad = (why: string) => new Error(`invalid stream settings: ${why}`);
+  if (typeof v !== 'object' || v === null) throw bad('not an object');
+  const o = v as Record<string, unknown>;
+  const rgb = o['rgb'];
+  if (typeof rgb !== 'object' || rgb === null) throw bad('rgb');
+  const r = rgb as Record<string, unknown>;
+  const int = (x: unknown, lo: number, hi: number): x is number =>
+    typeof x === 'number' && Number.isInteger(x) && x >= lo && x <= hi;
+  const num = (x: unknown, lo: number, hi: number): x is number =>
+    typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi;
+  if (!int(r['width'], LIM.width.min, LIM.width.max)) throw bad('rgb.width');
+  if (!int(r['height'], LIM.height.min, LIM.height.max)) throw bad('rgb.height');
+  if (!num(r['quality'], LIM.quality.min, LIM.quality.max)) throw bad('rgb.quality');
+  if (!num(o['fps'], LIM.fps.min, LIM.fps.max)) throw bad('fps');
+  return {
+    rgb: { width: r['width'], height: r['height'], quality: r['quality'] },
+    fps: o['fps'],
+  };
 }

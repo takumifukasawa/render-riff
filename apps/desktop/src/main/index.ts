@@ -1,6 +1,13 @@
 import { app, BrowserWindow } from 'electron';
 import { join } from 'node:path';
+import { setupCapture } from './capture-ipc';
 import { setupCompiler } from './compiler-ipc';
+import {
+  installDevScreenshot,
+  installTimedShots,
+  shotOptionsFrom,
+  timedShotsFrom,
+} from './dev-screenshot';
 import { createMeasureWriter } from './measure-writer';
 import { isSmokeMode, runSmoke } from './smoke';
 import { registerSketchIpc } from './sketch-files-ipc';
@@ -13,6 +20,8 @@ if (isBackgroundMode(process.env) && process.platform === 'darwin') {
   app.setActivationPolicy('accessory');
   app.dock?.hide();
 }
+
+let capture: ReturnType<typeof setupCapture> | null = null;
 
 function createWindow(): void {
   const opts = windowOptionsFor(process.env);
@@ -35,6 +44,11 @@ function createWindow(): void {
   if (url) void win.loadURL(url);
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'));
   sketchIpc.watchFor(win);
+  capture?.attachWindow(win);
+  const shot = shotOptionsFrom(process.env, app.isPackaged);
+  if (shot) installDevScreenshot(win, shot, () => app.quit());
+  const timed = timedShotsFrom(process.env, app.isPackaged);
+  if (timed) installTimedShots(win, timed, () => app.quit());
   // `npm run measure`: persist the renderer's result line and quit (inert unless the env is set).
   // Ignored in packaged builds (the environment must not be able to make the app write files).
   const measureOut = app.isPackaged ? undefined : process.env['RENDER_RIFF_MEASURE_OUT'];
@@ -69,6 +83,7 @@ void app.whenReady().then(() => {
       });
     return;
   }
+  capture = setupCapture();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

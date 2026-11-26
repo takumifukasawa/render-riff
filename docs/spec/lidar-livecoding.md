@@ -109,13 +109,28 @@ iPhoneを動かしても、Mac側でRGB・深度・姿勢が同じフレーム�
 ### 段階2の合意（2026-11-25、grilling で確定。理由は decisions/0004・0005）
 - 対象端末は iPhone 16 Pro のみ。署名は無料 Apple ID（個人プロジェクト）。
 - iPhone 側は Capacitor + Vite + React（Tailwind）の UI と、リポジトリ内の Swift プラグイン（ARKit 取得・エンコード・送信）。Capacitor ブリッジは操作と状態通知のみ。UI 変更はライブリロード。ARKit 非依存の部分は SwiftPM パッケージに分け Mac で `swift test`。
-- 送受信は自前形式を TCP で。有線は USB ケーブル（usbmux）、無線は Wi-Fi（iPhone が Bonjour で告知、手入力も可）。iPhone が待ち受け、Mac が接続。両方あれば有線優先。NDI は将来の入力として Mac 側の入力アダプタ層に差し込める形を残す（切り替え条件は 0005）。
+- 送受信は自前形式を TCP で。有線は USB ケーブル（usbmux）、無線は Wi-Fi（iPhone が Bonjour で告知、手入力も可）。iPhone が待ち受け、Mac が接続。~~両方あれば有線優先~~ → 0006 により既定は USB のみ（自動で Wi-Fi に切り替えない）。NDI は将来の入力として Mac 側の入力アダプタ層に差し込める形を残す（切り替え条件は 0005）。
 - メッセージは長さ付き。種類: frame / ping-pong（時計合わせ）/ start-stop / config / status。frame = 固定ヘッダー + JSON メタデータ + バイナリ区画（JPEG RGB、Float32 深度、uint8 信頼度、任意の uint8 personMask）。正本は `packages/frame-format`、見本フレームで Swift と TS を相互検証。
-- 既定: RGB JPEG 960x720、深度 256x192 Float32、30fps（有線・無線とも同じ、接続ごとに設定で変更可）。帯域不足なら深度を 16 bit mm + 可逆圧縮へ。
+- 既定: RGB JPEG 960x720、深度 256x192 Float32、30fps（有線・無線とも同じ、接続ごとに設定で変更可。Mac からの config 送信は最終レビュー修正 G1 で追加）。帯域不足なら深度を 16 bit mm + 可逆圧縮へ。
 - 座標・行列は ARKit のまま送り、メタデータで規約を宣言。変換は Mac 側。時刻は ARKit タイムスタンプと送信時刻を両方送り、ping-pong で時計差を推定。
 - Mac 側の受信・usbmux（自前クライアント）・Bonjour 探索・キュー・録画は utilityProcess。レンダラーへは MessagePort で転送。録画は受信 frame メッセージをそのまま追記 + 目次、1 本の既定上限 60 秒。
+- iPhone 側にもプレビューを持つ（2026-11-26 追加）: 同じ ARKit セッションの映像をネイティブの Metal レイヤーで描き、その上に透明な Web UI を重ねる。表示モードは RGB / 深度カラーマップ / RGB＋人物マスク / 信頼度 / オフ。映像データは Capacitor ブリッジを通さない。
+- Mac 側のデバッグ表示は当面 Cmd/Ctrl+Shift+D の重ね表示パネル（S07）。将来「デバッグ用の別ウィンドウ」に切り出す可能性が高い（2026-11-26 ユーザー）。投影用ウィンドウと同じ複数ウィンドウの仕組みで作れるよう、キャプチャの入力はウィンドウごとに独立して購読できる形（フレームポートはウィンドウ単位、共有ソースはウィンドウ内）を保つ。
 - Mac 側の表示は確認用のみ（RGB、深度カラーマップ、信頼度、人物マスク、姿勢、fps・遅延）。表現は段階3。
 - iPhone なしで試せるよう、Node の偽送信元と見本フレームを用意する。
+
+### 実機確認の結果（S02, 2026-11-25、詳細 docs/references/arkit-iphone16pro.md）
+- iPhone 16 Pro / iOS 26.4.1 で sceneDepth + personSegmentationWithDepth を同時使用でき、60fps を維持する。
+- depthMap・confidenceMap・segmentationBuffer・estimatedDepthData は同じ 256x192 グリッドで、反転・回転なしで対応する（人物を映して確認）。capturedImage は 1920x1440（同じ 4:3）。RGB と人物マスクの画素単位の重なりは S05 で目視確認する。
+- personMask は 0/255 の uint8。estimatedDepthData は Float32（資料の Float16 ではない）で、必要になったら任意区画として追加する。
+- 内部パラメータ（fx/fy）はセッションごとに変わるので毎フレーム送る。
+
+### リンクの方針（2026-11-26、decisions/0006）
+- 当面は USB（usbmux）前提。iPhone アプリは既定でループバックのみで待ち受け、Wi-Fi の待ち受けと Bonjour 告知は明示的にオンにしたときだけ（「Wi-Fi（安全でない）」と表示）。
+- Wi-Fi を本番で使うと決めたら、0006 の手順（ペアリング + 暗号化、2 台目の接続の拒否、データの軽量化、送信側の最新優先、ファジング）を先に入れる。
+
+### 追加機能のプラグイン化（2026-11-26、decisions/0007 草案）
+- 人体の骨格検出などの追加機能は、内部的にプラグインのように機能ごとに on/off できる形にする（iPhone 側の機能レジストリ、`feature.<id>` 区画、Mac 側のデコーダー登録）。実装は段階3の後。骨格検出の方法はまずユーザーの LiMixer プロジェクト（~/Documents/developer/LiMixer）を参考にする。
 
 ### 段階2の進め方（依存順）
 1. 実機確認: iPhone 16 Pro で sceneDepth + personSegmentationWithDepth の組み合わせ（supportsFrameSemantics）、各解像度、画素の対応、fps への影響を確かめ `docs/references/` に記録する。
@@ -123,10 +138,10 @@ iPhoneを動かしても、Mac側でRGB・深度・姿勢が同じフレーム�
 3. ライブ配信の作り込み（有界キュー、古いフレームの破棄、遅延計測、再接続を繰り返しても積み上がらないこと）。
 
 ### 段階2の完了条件（ブリーフの完了条件の具体化）
-- iPhone を動かしても、Mac 側で RGB・深度・信頼度・人物マスク・姿勢が同じフレーム ID で扱われる（有線・無線の両方）。
-- 録画をループ再生して同じカメラワークを再現できる。再生とライブで同じ読み込み経路を通る。
-- 配信・再接続を繰り返しても遅延とキューが積み上がらないことを対象機材で計測し記録する。
-- 偽送信元を使った受信・録画・再生・再接続の検査が iPhone なしで通る。
+- [x] iPhone を動かしても、Mac 側で RGB・深度・信頼度・人物マスク・姿勢が同じフレーム ID で扱われる（有線・無線の両方）。— 機能は満たす。USB(usbmux) は実機で 30 fps・遅延 2〜4 ms・95〜110 Mbit/s、人物マスクと RGB の重なりも一致（`docs/references/live-capture-s08.md` §1, §2）。**Wi-Fi は機能は満たすが、質感のあるシーンでは 30 fps を満たさない**（21〜26 fps、遅延 240〜600 ms、約 80〜89 Mbit/s で飽和）。深度の圧縮（`u16mm-zstd`）等を次に実施する（同 §5）。
+- [x] 録画をループ再生して同じカメラワークを再現できる。再生とライブで同じ読み込み経路を通る。— S06（`utility/capture/{recorder,player,recording-e2e}.test.ts`、`docs/architecture.md` Capture）。
+- [x] 配信・再接続を繰り返しても遅延とキューが積み上がらないことを対象機材で計測し記録する。— 実機で 5 回の再起動（USB / Wi-Fi 各）と USB<->Wi-Fi 切替でキュー 0・重複 0・欠落 0（`live-capture-s08.md` §3）。ただし Wi-Fi の飽和時は送信側で遅延が積み上がる（§1, §5。受信側のキューではない）。
+- [x] 偽送信元を使った受信・録画・再生・再接続の検査が iPhone なしで通る。— `utility/capture/{e2e,recording-e2e,session}.test.ts`（`harness check --full`）。
 
 ### 未確定事項
 - 同梱フォントの選定。

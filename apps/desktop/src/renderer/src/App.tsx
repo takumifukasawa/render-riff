@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { CaptureControls } from './capture/CaptureControls';
 import { DiagnosticsPanel } from './editor/DiagnosticsPanel';
 import type { EditorDiagnostic } from './editor/diagnostics';
 import { EditorView } from './editor/EditorView';
+import { CaptureDebugPanel } from './capture/view/CaptureDebugView';
+import { useDebugViewToggle } from './capture/view/shortcut';
 import { OperatorPanel } from './layout/OperatorPanel';
 import { EngineView } from './engine/EngineView';
 import { getEngine } from './engine';
@@ -49,6 +52,7 @@ function getController(): ApplyController | null {
 
 export function App() {
   const look = useLook();
+  const [debugOpen, toggleDebug] = useDebugViewToggle();
   const file = useSketchFile(SKETCH, window.api?.sketch);
   const doc = file.loaded?.text ?? null;
   const { adopt } = file;
@@ -157,13 +161,17 @@ export function App() {
         onReload={file.reload}
         onKeepMine={file.keepMine}
       />
+      <CaptureControls onOpenDebug={toggleDebug} />
       <OperatorPanel
         presetId={look.presetId}
         onPreset={look.choose}
         mode={look.mode}
         onToggleLayout={look.toggleLayout}
         samples={samples}
+        debugOpen={debugOpen}
+        onToggleDebug={toggleDebug}
       />
+      <CaptureDebugPanel open={debugOpen} />
     </main>
   );
 }

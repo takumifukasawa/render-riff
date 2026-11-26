@@ -10,6 +10,9 @@ export interface OperatorPanelProps {
   onToggleLayout: () => void;
   /** Apply timing samples, oldest first. */
   samples?: readonly ApplySample[];
+  /** Capture debug view (Cmd/Ctrl+Shift+D). */
+  debugOpen?: boolean;
+  onToggleDebug?: () => void;
 }
 
 /** Last sample + median/p95 per stage (continuous edits). ms. */
@@ -45,6 +48,8 @@ export function OperatorPanel({
   mode,
   onToggleLayout,
   samples = [],
+  debugOpen = false,
+  onToggleDebug,
 }: OperatorPanelProps) {
   return (
     <div className="border-vj-panel-border bg-vj-panel text-vj-panel-fg flex items-center gap-3 border-t px-3 py-1 text-xs">
@@ -66,6 +71,17 @@ export function OperatorPanel({
       <button type="button" className="rounded bg-neutral-800 px-2 py-0.5" onClick={onToggleLayout}>
         Layout: {mode}
       </button>
+      {onToggleDebug && (
+        <button
+          type="button"
+          className="rounded bg-neutral-800 px-2 py-0.5"
+          aria-pressed={debugOpen}
+          title="Capture debug view (Cmd/Ctrl+Shift+D)"
+          onClick={onToggleDebug}
+        >
+          Capture debug: {debugOpen ? 'on' : 'off'}
+        </button>
+      )}
       <MetricsReadout samples={samples} />
     </div>
   );

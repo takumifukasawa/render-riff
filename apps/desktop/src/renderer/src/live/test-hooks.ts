@@ -9,6 +9,8 @@
 //     engineStats()                   Engine.getStats()
 //     readParticles(n)                first n particles as plain floats
 //     metrics()                       apply timing ring (see apply-metrics.ts)
+//     capture.frames()                read-only copy of the capture frame log (S09): one entry per
+//                                     frame delivered to the renderer, live and recorded alike
 //   }
 //
 // VITE_RENDER_RIFF_SELFTEST=1 additionally runs the scripted scenario in
@@ -17,6 +19,19 @@ import type { EditorDiagnostic } from '../editor/diagnostics';
 import type { Engine, EngineStats } from '../engine';
 import type { ApplyOptions, ApplyOutcome } from './apply-controller';
 import type { ApplySample } from './apply-metrics';
+import { getCaptureSource } from '../capture/shared-sources';
+import type { CaptureInputKind } from '../../../shared/capture';
+
+/** One frame as delivered to the renderer (decoded by the shared input adapter). */
+export interface CaptureLogEntry {
+  id: number;
+  source: CaptureInputKind;
+  /** Section names present in the frame (rgb, depth, confidence, personMask, ...). */
+  sections: string[];
+  /** Renderer clock (performance.now) at delivery. */
+  at: number;
+}
+const CAPTURE_LOG_MAX = 20_000;
 
 export interface RenderRiffTestHook {
   apply(text: string, opts?: ApplyOptions): Promise<ApplyOutcome>;
@@ -25,6 +40,7 @@ export interface RenderRiffTestHook {
   engineStats(): EngineStats;
   readParticles(n: number): Promise<number[]>;
   metrics(): ApplySample[];
+  capture: { frames(): CaptureLogEntry[] };
 }
 
 declare global {
@@ -57,7 +73,25 @@ export function installTestHooks(deps: {
   engine: Engine;
   metrics: () => ApplySample[];
 }): () => void {
+  const log: CaptureLogEntry[] = [];
+  const unsubs: Array<() => void> = [];
+  for (const kind of ['live', 'recorded'] as const) {
+    const src = getCaptureSource(kind);
+    if (!src) continue;
+    unsubs.push(
+      src.onFrame((f) => {
+        log.push({
+          id: f.meta.frameId,
+          source: f.source,
+          sections: f.sections.map((x) => x.name),
+          at: performance.now(),
+        });
+        if (log.length > CAPTURE_LOG_MAX) log.splice(0, log.length - CAPTURE_LOG_MAX);
+      }),
+    );
+  }
   const hook: RenderRiffTestHook = {
+    capture: { frames: () => log.slice() },
     apply: deps.apply,
     diagnostics: deps.diagnostics,
     underlines: () => readUnderlines(),
@@ -67,6 +101,7 @@ export function installTestHooks(deps: {
   };
   window.__renderRiffTest = hook;
   return () => {
+    for (const u of unsubs) u();
     if (window.__renderRiffTest === hook) delete window.__renderRiffTest;
   };
 }

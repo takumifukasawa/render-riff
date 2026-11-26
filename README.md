@@ -1,13 +1,15 @@
 # render-riff
 
-A live-coding tool for particle VFX: an Electron + WebGPU app where you edit a GLSL `acceleration(position, velocity, time)` function and apply it with Cmd/Ctrl+Enter. The GLSL is converted to WGSL (Naga compiled to WASM, run in a utility process), the compute pipeline is swapped while the particles keep running, and compile errors are mapped back to the GLSL you typed. Stage 1 (this repo today) covers that edit -> apply -> diagnostics loop with a fixed particle buffer; the iPhone LiDAR input comes in later stages (see the spec).
+A live-coding tool for particle VFX: an Electron + WebGPU app where you edit a GLSL `acceleration(position, velocity, time)` function and apply it with Cmd/Ctrl+Enter. The GLSL is converted to WGSL (Naga compiled to WASM, run in a utility process), the compute pipeline is swapped while the particles keep running, and compile errors are mapped back to the GLSL you typed. Stage 1 covers that edit -> apply -> diagnostics loop with a fixed particle buffer. Stage 2 (current) adds the iPhone LiDAR input: an iPhone app ([apps/ios](apps/ios/README.md)) streams RGB + depth + person mask to the Mac, which receives, decodes and previews it in a capture debug panel. Wiring the stream into the particle visuals is later work (see the spec).
+
+Status (stage 2): the Mac capture receiver, the iPhone sender with an on-device preview, and the USB-first link policy are implemented; the on-device checks of the latest changes are still pending. The link is **USB by default**; Wi-Fi is opt-in and insecure (no auth, no encryption), see [docs/decisions/0006-usb-first-wifi-optional.md](docs/decisions/0006-usb-first-wifi-optional.md).
 
 ## Requirements
 
 - macOS on Apple Silicon (arm64). Packaging and the packaged smoke test are arm64-only.
 - Node.js 22
 - Rust stable with the `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`; `scripts/build-wasm.sh` adds it if missing). `wasm-bindgen-cli` is installed repo-local into `.tools/` by the build script.
-- Xcode is not needed for stage 1 (it is for the later iPhone/Swift stages).
+- For the iPhone app (stage 2): Xcode and a free Apple ID (Personal Team signing; provisioning expires after 7 days), and an iPhone 16 Pro (LiDAR). Without a phone, Xcode is not needed: use the fake sender below.
 
 ## Fresh clone
 
@@ -20,7 +22,19 @@ npm run dev                             # or: npm run dev:bg
 
 `npm run dev:bg` starts the app in background mode (no Dock icon, no window activation, no focus steal), which is what you want when driving it from scripts or an agent. `npm run dev` and `dev:bg` build the WASM first if `packages/shader-compiler-wasm/dist` is missing.
 
-Keys: Cmd/Ctrl+Enter apply, Cmd/Ctrl+S save, Cmd/Ctrl+Shift+L toggle overlay/split layout, Cmd/Ctrl+1..9 switch look preset.
+Keys: Cmd/Ctrl+Enter apply, Cmd/Ctrl+S save, Cmd/Ctrl+Shift+L toggle overlay/split layout, Cmd/Ctrl+Shift+D toggle the capture debug panel, Cmd/Ctrl+1..9 switch look preset.
+
+## Mac capture (stage 2)
+
+Open the capture debug panel (Cmd/Ctrl+Shift+D) and connect. Target `auto` means USB (usbmux) only; Wi-Fi is used only when you pick it explicitly, and only if the phone's "Wi-Fi (insecure)" switch is on.
+
+- Without a phone: run the fake sender in another terminal, then connect from the panel to Wi-Fi/manual `127.0.0.1:47800`:
+  ```sh
+  node scripts/fake-sender.mjs             # synthetic RGB-D frames on port 47800 (+ Bonjour); --help for options
+  ```
+- List the iPhones attached over USB (what `auto` would use): `node scripts/usbmux-list.mjs` (`--watch` prints attach/detach).
+- With the iPhone: build and install the app per [apps/ios/README.md](apps/ios/README.md), start it, plug it in by cable, connect from the panel.
+- Live scripts against a real phone (`scripts/live-soak.mjs`, `scripts/live-capture-s08.sh`): pick the phone with `RENDER_RIFF_DEVICE=<id|name>` (`xcrun devicectl list devices`) or leave it unset when exactly one iPhone is connected.
 
 ## Checks
 
