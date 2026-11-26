@@ -15,12 +15,12 @@ final class SendQueueTests: XCTestCase {
     func testControlIsNeverDroppedAndGoesFirst() {
         var q = SendQueue<String>(maxPendingFrames: 1, maxInFlight: 1)
         q.enqueueFrame("f1")
-        for i in 0..<100 { q.enqueueControl("c\(i)") }
+        for i in 0..<50 { q.enqueueControl("c\(i)") }
         q.enqueueFrame("f2")
         XCTAssertEqual(q.framesDropped, 1)
         var out: [String] = []
         while let m = q.next() { out.append(m); q.markSent() }
-        XCTAssertEqual(out, (0..<100).map { "c\($0)" } + ["f2"])
+        XCTAssertEqual(out, (0..<50).map { "c\($0)" } + ["f2"])
         XCTAssertEqual(q.depth, 0)
     }
 
@@ -63,5 +63,41 @@ final class SendQueueTests: XCTestCase {
         XCTAssertEqual(q.framesDropped, 1)
         q.markSent()
         XCTAssertNil(q.next())
+    }
+
+    func testStatusMessagesCoalesceToTheLatest() {
+        var q = SendQueue<String>(maxPendingFrames: 1, maxInFlight: 1)
+        for i in 0..<1000 { q.enqueueControl("status\(i)", coalesceKey: "status") }
+        XCTAssertEqual(q.pendingControl, 1)
+        XCTAssertEqual(q.next(), "status999")
+    }
+
+    func testCoalescingKeepsOtherControlMessages() {
+        var q = SendQueue<String>(maxPendingFrames: 1, maxInFlight: 8)
+        q.enqueueControl("s1", coalesceKey: "status")
+        q.enqueueControl("pong")
+        q.enqueueControl("s2", coalesceKey: "status")
+        XCTAssertEqual(q.pendingControl, 2)
+        var out: [String] = []
+        while let m = q.next() { out.append(m) }
+        XCTAssertEqual(out, ["s2", "pong"])  // latest status replaces the old slot's content
+    }
+
+    func testControlQueueIsBounded() {
+        var q = SendQueue<String>(maxPendingFrames: 1, maxInFlight: 1, maxPendingControl: 4)
+        for i in 0..<10 { q.enqueueControl("c\(i)") }
+        XCTAssertEqual(q.pendingControl, 4)
+        XCTAssertEqual(q.controlDropped, 6)
+        XCTAssertEqual(q.next(), "c6")  // oldest dropped first
+    }
+
+    func testBoundDropsStatusBeforeOtherControl() {
+        var q = SendQueue<String>(maxPendingFrames: 1, maxInFlight: 8, maxPendingControl: 2)
+        q.enqueueControl("s", coalesceKey: "status")
+        q.enqueueControl("pong1")
+        q.enqueueControl("pong2")
+        var out: [String] = []
+        while let m = q.next() { out.append(m) }
+        XCTAssertEqual(out, ["pong1", "pong2"])
     }
 }
