@@ -13,6 +13,7 @@
 | [device-check-stage2.md](device-check-stage2.md) | 自前計測（iPhone 16 Pro 実機、Mac アプリ + `scripts/usbmux-probe.mjs`） | 2026-11-26 | USB 既定（loopback listener への usbmux）、Wi-Fi OFF/ON の到達性、2 台目拒否・喪失時停止のタイミング、プレビュー等のユーザー確認結果（DV1） |
 | [stage3-budget.md](stage3-budget.md) | 自前計測（`npm run measure:budget`、合成デモクリップのループ再生） | 2026-11-26 | 段階3 の GPU 予算（3 エフェクト <= 8 ms、60 fps）: レーン別 GPU ms の中央値 / p95、フレーム時間、timestamp-query の粗さ（T311） |
 | [look-gap-limixer-rcam4.md](look-gap-limixer-rcam4.md) | LiMixer（ユーザーの Unity プロジェクト）と keijiro/Rcam4 のソースを読んで比較 | 2026-11-27 | 点群・ボクセル・軌跡のルックの差。パイプライン由来（HDR、Bloom、ACES、ライティング）とエフェクト設定由来に分類。段階4 の設計の入力 |
+| [multiwindow-webgpu-spike.md](multiwindow-webgpu-spike.md) | 自前計測（spike S401, `e2e/spike-multiwindow.spike.ts`）+ Electron docs / W3C WebGPU WD | 2026-11-27 | 出力ウィンドウとエディターウィンドウの分け方: 1 デバイスで 2 ウィンドウ描画の可否と fps、2 レンダラーのメッセージ遅延・GPU 重複の代償、配置、推奨案（段階4 設計の入力） |
 
 
 - 元 URL と取得日を必ず書く（腐敗の検知に使う）。
