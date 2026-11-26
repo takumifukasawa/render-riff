@@ -2,6 +2,7 @@ import type { ApplySample } from '../live/apply-metrics';
 import { readoutRows } from '../live/apply-stages';
 import { MidiPanel } from '../midi/MidiPanel';
 import { PRESETS } from '../look/presets';
+import { FunctionSwitcher, type FunctionSwitcherProps } from '../editor/functions/FunctionSwitcher';
 import type { LayoutMode } from './shortcuts';
 
 export interface OperatorPanelProps {
@@ -14,6 +15,8 @@ export interface OperatorPanelProps {
   /** Capture debug view (Cmd/Ctrl+Shift+D). */
   debugOpen?: boolean;
   onToggleDebug?: () => void;
+  /** Editable-function switcher (T309); omitted = not shown. */
+  functionSwitcher?: FunctionSwitcherProps;
 }
 
 /** Last sample + median/p95 per stage (continuous edits). ms. */
@@ -51,9 +54,11 @@ export function OperatorPanel({
   samples = [],
   debugOpen = false,
   onToggleDebug,
+  functionSwitcher,
 }: OperatorPanelProps) {
   return (
     <div className="border-vj-panel-border bg-vj-panel text-vj-panel-fg flex items-center gap-3 border-t px-3 py-1 text-xs">
+      {functionSwitcher && <FunctionSwitcher {...functionSwitcher} />}
       <label className="flex items-center gap-1">
         Preset
         <select

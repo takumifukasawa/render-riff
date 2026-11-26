@@ -13,6 +13,11 @@ export interface EditorViewProps {
   onChange?: (text: string) => void;
   /** Bump to force the editor to take `doc` even if the prop text is unchanged. */
   reloadKey?: number;
+  /**
+   * Which document this is (the active editable function). When it changes, `diagnostics` are
+   * re-applied after the new doc is taken (loading a doc clears the underlines).
+   */
+  docKey?: string;
 }
 
 /** Mounts a CodeEditor. Creation and destruction are paired in one effect (StrictMode-safe). */
@@ -23,6 +28,7 @@ export function EditorView({
   onSave,
   onChange,
   reloadKey,
+  docKey,
 }: EditorViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<CodeEditor | null>(null);
@@ -47,10 +53,17 @@ export function EditorView({
     };
   }, []);
 
+  const shownKey = useRef(docKey);
   useEffect(() => {
     const ed = editor.current;
-    if (ed && ed.getDoc() !== doc) ed.setDoc(doc);
-  }, [doc, reloadKey]);
+    if (!ed) return;
+    const switched = shownKey.current !== docKey;
+    if (ed.getDoc() !== doc) {
+      ed.setDoc(doc);
+      if (switched) ed.setDiagnostics(latest.current.diagnostics);
+    }
+    shownKey.current = docKey;
+  }, [doc, reloadKey, docKey]);
 
   useEffect(() => {
     editor.current?.setDiagnostics(diagnostics);
