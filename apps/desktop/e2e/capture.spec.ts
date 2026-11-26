@@ -53,7 +53,7 @@ async function startSender(args: string[]): Promise<{ port: number; proc: ChildP
   );
   senders.push(proc);
   // Wait until the port accepts connections.
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + 40_000; // tsx cold start of the sender is slow under host load
   for (;;) {
     const ok = await new Promise<boolean>((res) => {
       import('node:net').then(({ connect }) => {
@@ -75,7 +75,6 @@ const frames = (): Promise<CaptureLogEntry[]> =>
   page.evaluate(() => window.__renderRiffTest!.capture.frames());
 const status = (): Promise<CaptureStatus | null> =>
   page.evaluate(() => (window as unknown as { __capStatus?: CaptureStatus }).__capStatus ?? null);
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 async function connect(port: number): Promise<void> {
   // Drop the previous test's status so polls only see this connection.
@@ -122,9 +121,11 @@ test('receive, record, loop playback, stop -> live resumes', async () => {
   try {
     await connect(sender.port);
     const start = (await frames()).length;
-    await sleep(3000);
+    // Frame-count based (not a fixed 3 s): a loaded host delivers fewer frames per second.
+    await expect
+      .poll(async () => (await frames()).length - start, { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(50);
     const live = (await frames()).slice(start);
-    expect(live.length).toBeGreaterThanOrEqual(50);
     for (let i = 1; i < live.length; i++) expect(live[i]!.id).toBeGreaterThan(live[i - 1]!.id);
     for (const f of live) {
       expect(f.source).toBe('live');
@@ -136,7 +137,10 @@ test('receive, record, loop playback, stop -> live resumes', async () => {
     // Record ~2 s.
     const rec = await page.evaluate(() => window.api!.capture.startRecording({ maxSeconds: 30 }));
     expect(rec.active).toBe(true);
-    await sleep(2000);
+    const recStart = (await frames()).length;
+    await expect
+      .poll(async () => (await frames()).length - recStart, { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(40);
     const stopped = await page.evaluate(() => window.api!.capture.stopRecording());
     expect(stopped.active).toBe(false);
     expect(stopped.frames).toBeGreaterThan(20);

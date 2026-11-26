@@ -56,16 +56,47 @@ test('1. edit acceleration while running keeps particle state and changes the mo
   await page.locator('.cm-content').click();
   await page.keyboard.press('Meta+a');
   await page.keyboard.insertText(FAST_GLSL);
+  // Frame-indexed samples (not wall-clock). The apply round trip takes a load-dependent number of
+  // frames and particles legitimately move every frame (how fast depends on what earlier specs
+  // left in the one app instance: momentum from a previous FAST apply decays slowly). Continuity =
+  // the displacement across the apply is explained by the frames that elapsed at the particles'
+  // own per-frame speed, measured before and after the apply.
+  const maxRate = async (frames: number) => {
+    const a0 = (await hook.stats()).frames;
+    const pa = await hook.particles(8);
+    await hook.waitFrames(frames);
+    const pb = await hook.particles(8);
+    const a1 = (await hook.stats()).frames;
+    return maxPosDelta(pa, pb) / Math.max(1, a1 - a0);
+  };
+  const rateBefore = await maxRate(10);
+  const f0 = (await hook.stats()).frames;
   const before = await hook.particles(8);
   await page.keyboard.press('Meta+Enter');
   await expect
     .poll(async () => (await hook.stats()).computeRevision, { timeout: 20_000 })
     .not.toBe(revBefore);
   const after = await hook.particles(8);
+  const f1 = (await hook.stats()).frames;
+  await hook.waitFrames(5);
+  const rateAfter = await maxRate(10);
 
-  // State kept: positions are continuous across the apply (a re-seed jumps by ~the sphere radius).
+  const gap = Math.max(1, f1 - f0 + 2); // +2: sampling is not atomic with the frame counter
   const jump = maxPosDelta(before, after);
-  expect(jump).toBeLessThan(0.25);
+  const allowed = 0.05 + 1.2 * Math.max(rateBefore, rateAfter) * gap;
+  expect(
+    jump,
+    `jump ${jump} rate ${rateBefore} -> ${rateAfter} per frame, gap ${gap} frames`,
+  ).toBeLessThan(allowed);
+  // A re-seed puts every particle back in the seed shell (radius <= 1.5): particles that were
+  // far out must not all be inside it afterwards.
+  const radius = (p: number[]) => {
+    let m = 0;
+    for (let i = 0; i + 2 < p.length; i += FLOATS)
+      m = Math.max(m, Math.hypot(p[i]!, p[i + 1]!, p[i + 2]!));
+    return m;
+  };
+  if (radius(before) > 3) expect(radius(after)).toBeGreaterThan(1.5);
   expect(await hook.diagnostics()).toEqual([]);
 
   // Motion changed: the stronger swirl without drag moves particles faster.
