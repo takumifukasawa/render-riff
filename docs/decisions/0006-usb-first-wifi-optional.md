@@ -21,7 +21,7 @@ NDI would not fix this: local-network NDI is unencrypted and unauthenticated by 
 ## Decision
 - Primary use case for now: the phone stays within cable reach (handheld within about 3 m, or on a tripod).
 - USB (usbmux) is the default and only always-on link.
-  - iPhone app: by default listen on loopback only (127.0.0.1:47800), which is what usbmux Connect reaches; do NOT listen on Wi-Fi or the CoreDevice link-local (169.254.x) interface, and do NOT advertise Bonjour.
+  - iPhone app: by default listen on loopback only (127.0.0.1:47800), which is what usbmux Connect reaches. Note (stage-2 final review): loopback is not strictly "USB only" — any other app on the same phone can connect to 127.0.0.1:47800; only pairing (below) closes that; do NOT listen on Wi-Fi or the CoreDevice link-local (169.254.x) interface, and do NOT advertise Bonjour.
   - Wi-Fi listening + Bonjour only when the user explicitly enables a "Wi-Fi (insecure)" switch in the app; the UI shows clearly that it is on.
   - Mac: auto mode uses USB; Wi-Fi targets only when chosen explicitly.
 - Wi-Fi stays usable for development/testing on trusted networks, labelled insecure.

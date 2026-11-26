@@ -40,3 +40,12 @@ Entries below use one heading per item (date + title).
 ## 2026-11-26 .rrclip index has no sessionId
 - Playback detects a phone restart inside a clip only by an ARKit timestamp rewind or a > 1 s jump (S10). A restart whose clock stays within 1 s is not detected.
 - Fix: add sessionId (or a session-change flag) to the index entry in a future RRCL version; keep v1 readable.
+
+## 2026-11-26 Wi-Fi link is insecure and saturates (decision 0006)
+- Opt-in Wi-Fi has no pairing/auth/encryption; control messages are unauthenticated; the Mac trusts any `_renderriff._tcp`. Textured scenes saturate Wi-Fi at about 80 Mbit/s (21-26 fps, 240-600 ms). Hardening + payload reduction steps are listed in docs/decisions/0006. Also: loopback is reachable by other apps on the phone (pairing closes it).
+
+## 2026-11-26 Sender in-flight limit counts socket handoff, not TCP drain
+- StreamServer's in-flight limit (2) releases when the frame is handed to NWConnection, not when it drains, so on a slow link frames pile up in the kernel/NW buffers (the Wi-Fi latency growth). Fix with send-completion-based credits / latest-wins (0006 step 5).
+
+## 2026-11-26 RGB arrives in camera-native landscape
+- The Mac debug view shows the camera-native landscape image (a standing person appears rotated 90 degrees). Stage 3 must apply the orientation (ARKit displayTransform / interface orientation in metadata) when projecting.

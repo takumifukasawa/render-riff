@@ -109,9 +109,9 @@ iPhoneを動かしても、Mac側でRGB・深度・姿勢が同じフレーム�
 ### 段階2の合意（2026-11-25、grilling で確定。理由は decisions/0004・0005）
 - 対象端末は iPhone 16 Pro のみ。署名は無料 Apple ID（個人プロジェクト）。
 - iPhone 側は Capacitor + Vite + React（Tailwind）の UI と、リポジトリ内の Swift プラグイン（ARKit 取得・エンコード・送信）。Capacitor ブリッジは操作と状態通知のみ。UI 変更はライブリロード。ARKit 非依存の部分は SwiftPM パッケージに分け Mac で `swift test`。
-- 送受信は自前形式を TCP で。有線は USB ケーブル（usbmux）、無線は Wi-Fi（iPhone が Bonjour で告知、手入力も可）。iPhone が待ち受け、Mac が接続。両方あれば有線優先。NDI は将来の入力として Mac 側の入力アダプタ層に差し込める形を残す（切り替え条件は 0005）。
+- 送受信は自前形式を TCP で。有線は USB ケーブル（usbmux）、無線は Wi-Fi（iPhone が Bonjour で告知、手入力も可）。iPhone が待ち受け、Mac が接続。~~両方あれば有線優先~~ → 0006 により既定は USB のみ（自動で Wi-Fi に切り替えない）。NDI は将来の入力として Mac 側の入力アダプタ層に差し込める形を残す（切り替え条件は 0005）。
 - メッセージは長さ付き。種類: frame / ping-pong（時計合わせ）/ start-stop / config / status。frame = 固定ヘッダー + JSON メタデータ + バイナリ区画（JPEG RGB、Float32 深度、uint8 信頼度、任意の uint8 personMask）。正本は `packages/frame-format`、見本フレームで Swift と TS を相互検証。
-- 既定: RGB JPEG 960x720、深度 256x192 Float32、30fps（有線・無線とも同じ、接続ごとに設定で変更可）。帯域不足なら深度を 16 bit mm + 可逆圧縮へ。
+- 既定: RGB JPEG 960x720、深度 256x192 Float32、30fps（有線・無線とも同じ、接続ごとに設定で変更可。Mac からの config 送信は最終レビュー修正 G1 で追加）。帯域不足なら深度を 16 bit mm + 可逆圧縮へ。
 - 座標・行列は ARKit のまま送り、メタデータで規約を宣言。変換は Mac 側。時刻は ARKit タイムスタンプと送信時刻を両方送り、ping-pong で時計差を推定。
 - Mac 側の受信・usbmux（自前クライアント）・Bonjour 探索・キュー・録画は utilityProcess。レンダラーへは MessagePort で転送。録画は受信 frame メッセージをそのまま追記 + 目次、1 本の既定上限 60 秒。
 - iPhone 側にもプレビューを持つ（2026-11-26 追加）: 同じ ARKit セッションの映像をネイティブの Metal レイヤーで描き、その上に透明な Web UI を重ねる。表示モードは RGB / 深度カラーマップ / RGB＋人物マスク / 信頼度 / オフ。映像データは Capacitor ブリッジを通さない。

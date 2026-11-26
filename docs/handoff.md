@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-段階1 完了（main にマージ済み、未 push）。段階2（iPhone の撮影・送信）を `stage2` ブランチで task-orchestrate 進行中。計画: [plans/active/stage2-iphone-capture.md](plans/active/stage2-iphone-capture.md)。
+段階1 完了（main）。段階2（iPhone の撮影・送信）は `stage2` ブランチで全タスク実装済み、最終レビューの修正 G1〜G4 を並行実行中。残りは iPhone 実機での確認（S11 プレビュー、S12 USB 既定、Bonjour 再探索、G3）。計画: [plans/active/stage2-iphone-capture.md](plans/active/stage2-iphone-capture.md)。
 
 ## 状態
 
@@ -14,13 +14,15 @@
 |---|---|---|
 | 段階1 | 検証済み（未 push） | `bash .harness/bin/harness check --full`（e2e・packaged smoke 含む）、[plans/completed/stage1-glsl-livecoding.md](plans/completed/stage1-glsl-livecoding.md) |
 | 適用レイテンシ | 記録済み | [references/apply-latency.md](references/apply-latency.md) |
-| 段階2 | S01〜S04・S06・S07・S09 は `stage2` にマージ済み。S05 は実機送信の確認待ち | [段階2計画](plans/active/stage2-iphone-capture.md)、`.harness/state/` |
+| 段階2 | 実装済み・最終レビュー修正中・実機確認待ち | [段階2計画](plans/active/stage2-iphone-capture.md)、`.harness/state/`、docs/references/live-capture-s08.md |
 | 段階3 | 未着手（spec 草案） | docs/spec/lidar-livecoding.md |
 
 ## NEXT（依存順）
 
-1. `<orca-worktree-branch>`（`d76bf82`）の送信アプリはシミュレーターと実機用のビルド、および実機へのインストールまで確認済み。iPhone 16 Pro のロックを解除して起動し、Wi-Fi 送信を `apps/ios/tools/stream-check.ts` で確認してから統合する。
-2. S08 で iPhone 16 Pro を USB-C で Mac につなぎ、必要に応じて iPhone でコンピュータへの信頼を許可する。実機で USB と Wi-Fi の配信・再接続を計測する。
+1. G1〜G4（最終レビュー修正）をマージし `harness check --full`。
+2. iPhone を USB でつなぎ実機確認（約 15 分）: usbmux がループバック限定の待ち受けに届くか（S12）、プレビュー（S11）、Wi-Fi スイッチ ON での Bonjour 再探索（S08）、G3 のライフサイクル修正。
+3. 段階2 を完了にして main へマージ、段階3 を grilling。
+4. Wi-Fi を本番で使うなら decisions/0006 の手順（ペアリング＋暗号化、データ軽量化）を先に。
 
 ## 未確定事項（人間の判断待ち）
 

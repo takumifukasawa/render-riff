@@ -8,8 +8,8 @@
 | [0002](0002-shader-compiler.md) | GLSL -> WGSL compiler runtime and source map | adopted | 2026-11-25 |
 | [0003](0003-visual-layers-css.md) | Visual layers, CSS and editor presentation | adopted | 2026-11-25 |
 | [0004](0004-ios-sender.md) | iPhone sender is self-built, not Record3D | adopted (signing superseded by 0005) | 2026-11-25 |
+| [0005](0005-stage2-transport.md) | Stage-2 transport: own TCP protocol (usbmux + Wi-Fi), NDI kept as future input | adopted (link policy refined by 0006) | 2026-11-25 |
 | [0006](0006-usb-first-wifi-optional.md) | USB default; Wi-Fi opt-in, pairing + encryption before stage use | adopted | 2026-11-26 |
-| [0005](0005-stage2-transport.md) | Stage-2 transport: own TCP protocol (usbmux + Wi-Fi), NDI kept as future input | adopted | 2026-11-25 |
 
 ## テンプレート
 
