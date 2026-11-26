@@ -1,6 +1,7 @@
 // Stage-2 capture E2E (S09): fake iPhone sender -> capture utility -> renderer, with recording,
 // loop playback, live resume, reconnect and clock offset. No iPhone needed. Uses a temp userData
 // dir so the real recordings directory is untouched. Run: npm run test:e2e -w @render-riff/desktop
+import { electronBgExecutable } from '../../../scripts/electron-bg.mjs';
 import {
   _electron as electron,
   test,
@@ -92,6 +93,7 @@ test.beforeAll(async () => {
   app = await electron.launch({
     args: ['.', `--user-data-dir=${userData}`],
     cwd: appDir,
+    executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
     env: { ...process.env, RENDER_RIFF_BACKGROUND: '1' } as Record<string, string>,
   });
   page = await app.firstWindow();
