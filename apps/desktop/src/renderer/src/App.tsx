@@ -14,6 +14,7 @@ import { MEASURE_COUNT, runMeasure } from './live/measure';
 import type { ApplySample } from './live/apply-metrics';
 import type {} from './live/test-hooks'; // Window.__renderRiffTest typing only (erased)
 import { Stage } from './layout/Stage';
+import { Stage3Layer, useStage3Toggle } from './stage3/Stage3View';
 import { useLook } from './look/useLook';
 import { LoadScreen, StatusBar } from './ui/StatusBar';
 import { useSketchFile } from './ui/useSketchFile';
@@ -53,6 +54,7 @@ function getController(): ApplyController | null {
 export function App() {
   const look = useLook();
   const [debugOpen, toggleDebug] = useDebugViewToggle();
+  const [stage3Open] = useStage3Toggle();
   const file = useSketchFile(SKETCH, window.api?.sketch);
   const doc = file.loaded?.text ?? null;
   const { adopt } = file;
@@ -140,7 +142,12 @@ export function App() {
       <div className="min-h-0 flex-1">
         <Stage
           mode={look.mode}
-          visual={<EngineView />}
+          visual={
+            <>
+              <EngineView />
+              <Stage3Layer open={stage3Open} />
+            </>
+          }
           editor={
             <EditorView
               doc={doc}
