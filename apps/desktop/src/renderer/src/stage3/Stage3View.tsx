@@ -9,10 +9,10 @@ import { OUTPUT_ASPECT_16_9 } from './camera/projection';
 import { isStage3Toggle } from './view/input';
 import { Stage3View as Controller, type Stage3ViewState } from './view/stage3-view';
 
-/** Dev: VITE_STAGE3=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
-const AUTOSHOW = import.meta.env['VITE_STAGE3'] === '1';
-/** Dev: VITE_STAGE3_AUTOSWITCH_MS=N toggles phone <-> free every N ms (screenshots of both views). */
-const AUTOSWITCH_MS = Number(import.meta.env['VITE_STAGE3_AUTOSWITCH_MS'] ?? 0);
+/** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
+const AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
+/** Dev: VITE_CAMERA_VIEW_AUTOSWITCH_MS=N toggles phone <-> free every N ms (screenshots of both views). */
+const AUTOSWITCH_MS = Number(import.meta.env['VITE_CAMERA_VIEW_AUTOSWITCH_MS'] ?? 0);
 
 export function useStage3Toggle(): [boolean, () => void] {
   const [open, setOpen] = useState(AUTOSHOW);
