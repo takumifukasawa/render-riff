@@ -35,11 +35,17 @@ export interface CaptureHostOptions {
   schedule?: (fn: () => void, ms: number) => unknown;
   cancel?: (handle: unknown) => void;
   now?: () => number;
+  /** Per-request timeout (ms), `record-stop` excepted. Default 10 000. */
+  requestTimeoutMs?: number;
+  /** Timer seam for request timeouts (separate from the respawn timer). */
+  setRequestTimer?: (fn: () => void, ms: number) => unknown;
+  clearRequestTimer?: (handle: unknown) => void;
 }
 
 interface Pending {
   resolve(v: unknown): void;
   reject(e: Error): void;
+  timer?: unknown;
 }
 
 /**
@@ -55,6 +61,9 @@ export function createCaptureHost(spawn: () => CaptureUtilityHandle, opts: Captu
   const schedule = opts.schedule ?? ((fn, ms) => setTimeout(fn, ms));
   const cancel = opts.cancel ?? ((h) => clearTimeout(h as NodeJS.Timeout));
   const now = opts.now ?? (() => performance.now());
+  const requestTimeoutMs = opts.requestTimeoutMs ?? 10_000;
+  const setRequestTimer = opts.setRequestTimer ?? ((fn, ms) => setTimeout(fn, ms));
+  const clearRequestTimer = opts.clearRequestTimer ?? ((h) => clearTimeout(h as NodeJS.Timeout));
   const crashTimes: number[] = [];
   const pending = new Map<number, Pending>();
   let child: CaptureUtilityHandle | null = null;
@@ -75,6 +84,7 @@ export function createCaptureHost(spawn: () => CaptureUtilityHandle, opts: Captu
   function failAll(message: string): void {
     for (const [id, p] of pending) {
       pending.delete(id);
+      if (p.timer !== undefined) clearRequestTimer(p.timer);
       p.reject(new Error(message));
     }
   }
@@ -90,6 +100,7 @@ export function createCaptureHost(spawn: () => CaptureUtilityHandle, opts: Captu
       const p = pending.get(m.id);
       if (!p) return;
       pending.delete(m.id);
+      if (p.timer !== undefined) clearRequestTimer(p.timer);
       if (m.ok) p.resolve(m.value);
       else p.reject(new Error(m.error));
     });
@@ -142,6 +153,17 @@ export function createCaptureHost(spawn: () => CaptureUtilityHandle, opts: Captu
         },
         reject,
       });
+      // A hung utility (fs open on a dead volume, ...) must not leave the IPC invoke pending
+      // forever. `record-stop` is exempt: its bound is the quit finalizer's, and cutting it short
+      // would only hide a finish that is still running.
+      if (body.type !== 'record-stop') {
+        const entry = pending.get(id)!;
+        entry.timer = setRequestTimer(() => {
+          if (pending.get(id) !== entry) return;
+          pending.delete(id);
+          entry.reject(new Error(`capture request '${body.type}' timed out`));
+        }, requestTimeoutMs);
+      }
       child.post({ ...body, id } as CaptureRequest);
     });
   }

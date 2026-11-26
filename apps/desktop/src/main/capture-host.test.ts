@@ -100,6 +100,58 @@ const status = (state: CaptureStatus['state']): CaptureStatus => ({
   stats: emptyCaptureStats(),
 });
 
+describe('capture host request timeouts', () => {
+  function timed() {
+    const children: FakeChild[] = [];
+    const fired: { fn: () => void; ms: number; cleared: boolean }[] = [];
+    const host = createCaptureHost(
+      () => {
+        const c = new FakeChild();
+        children.push(c);
+        return c;
+      },
+      {
+        makePortPair: () => ['u', 'r'],
+        sendRendererPort: () => {},
+        onStatus: () => {},
+        requestTimeoutMs: 1234,
+        setRequestTimer: (fn, ms) => {
+          const t = { fn, ms, cleared: false };
+          fired.push(t);
+          return t;
+        },
+        clearRequestTimer: (h) => ((h as { cleared: boolean }).cleared = true),
+      },
+    );
+    return { host, children, fired };
+  }
+
+  it('rejects a request the utility never answers', async () => {
+    const t = timed();
+    const p = t.host.request({ type: 'play', file: 'a.rrclip', loop: false });
+    expect(t.fired[0]!.ms).toBe(1234);
+    t.fired[0]!.fn();
+    await expect(p).rejects.toThrow(/timed out/);
+  });
+
+  it('clears the timer when the reply arrives, and a late reply is ignored', async () => {
+    const t = timed();
+    const p = t.host.request({ type: 'list' });
+    t.children[0]!.reply(0, ['x']);
+    await expect(p).resolves.toEqual(['x']);
+    expect(t.fired[0]!.cleared).toBe(true);
+    t.children[0]!.reply(0, ['late']); // no throw
+  });
+
+  it('does not time out record-stop (bounded by the quit finalizer instead)', async () => {
+    const t = timed();
+    const p = t.host.request({ type: 'record-stop' });
+    expect(t.fired.length).toBe(0);
+    t.children[0]!.reply(0, 'done');
+    await expect(p).resolves.toBe('done');
+  });
+});
+
 describe('capture host', () => {
   it('spawns the utility once and matches replies to requests by id', async () => {
     const s = setup();
