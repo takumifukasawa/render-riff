@@ -108,9 +108,18 @@ a store of the latest frame). No second session, no JPEG encode, no pixels over 
 | `npm run swift:test`       | `swift test` for `CaptureCore`                                                                                       |
 | `npm run stream:check`     | connect to the phone over Wi-Fi, receive ~10 s of frames, validate, write previews (below)                           |
 
-The device build product is `ios/DerivedData/Build/Products/Debug-iphoneos/App.app`. To install it from the CLI:
-`xcrun devicectl device install app --device <name-or-udid> <path to App.app>` (`xcrun devicectl list devices`).
-Run from Xcode (Cmd+R) for debugging.
+The device build product is `ios/DerivedData/Build/Products/Debug-iphoneos/App.app`. To install it from the CLI
+(`xcrun devicectl list devices` shows the id):
+
+```sh
+xcrun devicectl device install app --device <id> ios/DerivedData/Build/Products/Debug-iphoneos/App.app
+xcrun devicectl device process launch --device <id> --terminate-existing dev.renderriff.capture
+```
+
+The launch needs the iPhone unlocked. Run from Xcode (Cmd+R) for debugging.
+
+The app starts in the USB-default link mode (loopback-only listener, no Bonjour). To use Wi-Fi (development on a trusted
+network only), turn on the "Wi-Fi (insecure)" switch in the app; see "Link policy" above and decision 0006.
 
 ## Live reload (UI changes without rebuilding native)
 
