@@ -23,7 +23,27 @@
  */
 import type { FrameMeta, InterfaceOrientation } from '@render-riff/frame-format';
 
-export type OrientationSource = 'pose' | 'metadata';
+/** `pose` / `metadata`: where the value came from; `locked`: frozen by the `lock` mode; `default`: nothing known. */
+export type OrientationSource = 'pose' | 'metadata' | 'locked' | 'default';
+
+/**
+ * How the displayed orientation follows the phone (T316, param `camera.orientationMode`):
+ * - `landscape` (default): only landscapeLeft / landscapeRight; a portrait / upside-down pose keeps
+ *   the current landscape value. The first value of a stream is the nearer landscape side (landscape
+ *   metadata, then landscapeLeft, while there is no usable pose).
+ * - `lock`: freezes the value current at the moment of locking (landscapeLeft if none was ever
+ *   resolved); a fresh stream / reset does not change it.
+ * - `auto4`: all four orientations from the pose (T314 / T315).
+ */
+export const ORIENTATION_MODES = ['landscape', 'lock', 'auto4'] as const;
+export type OrientationMode = (typeof ORIENTATION_MODES)[number];
+
+export function nextOrientationMode(m: OrientationMode): OrientationMode {
+  return ORIENTATION_MODES[(ORIENTATION_MODES.indexOf(m) + 1) % ORIENTATION_MODES.length]!;
+}
+
+const isLandscape = (o: InterfaceOrientation | null | undefined): boolean =>
+  o === 'landscapeLeft' || o === 'landscapeRight';
 
 export interface ResolvedOrientation {
   /** null = unknown (no usable pose, no metadata): callers treat it as sensor-native landscapeRight. */
@@ -109,6 +129,8 @@ export interface PoseOrientationOptions {
    * within ~70 degrees of vertical); below it the roll is not trusted and the current value is kept.
    */
   minImagePlaneGravity?: number;
+  /** Only landscapeLeft / landscapeRight are ever returned (T316 `landscape` mode). */
+  landscapeOnly?: boolean;
 }
 
 /** Pose -> orientation with hysteresis (see the module comment). */
@@ -119,8 +141,11 @@ export class PoseOrientationTracker {
   private current: InterfaceOrientation | null = null;
   private pending: InterfaceOrientation | null = null;
   private pendingCount = 0;
+  /** Only the two landscape orientations are produced (a portrait pose keeps the current value). */
+  landscapeOnly: boolean;
 
   constructor(o: PoseOrientationOptions = {}) {
+    this.landscapeOnly = o.landscapeOnly ?? false;
     this.marginDeg = o.marginDeg ?? 30;
     this.stableFrames = Math.max(1, Math.round(o.stableFrames ?? 8));
     this.minPlane = o.minImagePlaneGravity ?? 0.35;
@@ -144,7 +169,16 @@ export class PoseOrientationTracker {
       this.pendingCount = 0;
       return this.current;
     }
+    if (this.landscapeOnly && !isLandscape(this.current)) this.current = null;
     const nearest = nearestOrientation(gx, gy);
+    if (this.landscapeOnly && !isLandscape(nearest)) {
+      // A portrait-ish pose: the first value is the nearer landscape side (gravity's y sign; a tie
+      // is landscapeLeft), later it changes nothing.
+      this.pending = null;
+      this.pendingCount = 0;
+      if (this.current === null) this.current = gy < 0 ? 'landscapeRight' : 'landscapeLeft';
+      return this.current;
+    }
     if (this.current === null) {
       this.current = nearest;
       return nearest;
@@ -184,6 +218,8 @@ export interface OrientationResolverOptions extends PoseOrientationOptions {
   logIntervalMs?: number;
   /** Silence (ms, by `receivedAt`) that counts as a new stream (default 500). */
   gapMs?: number;
+  /** Initial mode (default `landscape`). */
+  mode?: OrientationMode;
 }
 
 /**
@@ -199,13 +235,38 @@ export class OrientationResolver {
   private readonly gapMs: number;
   private lastLogAt = -Infinity;
   private lastLoggedPair: string | null = null;
+  private modeValue: OrientationMode;
+  private locked: InterfaceOrientation = 'landscapeLeft';
+  /** Last non-null value handed out (what `lock` freezes). */
+  private lastValue: InterfaceOrientation | null = null;
 
   constructor(o: OrientationResolverOptions = {}) {
-    this.tracker = new PoseOrientationTracker(o);
+    this.modeValue = o.mode ?? 'landscape';
+    this.tracker = new PoseOrientationTracker({
+      ...o,
+      landscapeOnly: this.modeValue === 'landscape',
+    });
+    if (this.modeValue === 'lock') this.locked = 'landscapeLeft';
     this.log = o.log ?? ((m) => console.warn(m));
     this.now = o.now ?? (() => globalThis.performance?.now() ?? Date.now());
     this.logIntervalMs = o.logIntervalMs ?? 10_000;
     this.gapMs = o.gapMs ?? 500;
+  }
+
+  get mode(): OrientationMode {
+    return this.modeValue;
+  }
+
+  /**
+   * Changing the mode makes the new one decide afresh (the tracker is reset), except that `lock`
+   * freezes the value last shown (landscapeLeft if none ever was).
+   */
+  set mode(m: OrientationMode) {
+    if (m === this.modeValue) return;
+    this.modeValue = m;
+    if (m === 'lock') this.locked = this.lastValue ?? 'landscapeLeft';
+    this.tracker.landscapeOnly = m === 'landscape';
+    this.tracker.reset();
   }
 
   /**
@@ -219,9 +280,27 @@ export class OrientationResolver {
       Partial<Pick<FrameMeta, 'frameId' | 'sessionId'>>,
     ctx: { source?: string; receivedAt?: number } = {},
   ): ResolvedOrientation {
+    const r = this.resolveMode(meta, ctx);
+    if (r.orientation !== null) this.lastValue = r.orientation;
+    return r;
+  }
+
+  private resolveMode(
+    meta: Pick<FrameMeta, 'cameraToWorld' | 'orientation'> &
+      Partial<Pick<FrameMeta, 'frameId' | 'sessionId'>>,
+    ctx: { source?: string; receivedAt?: number },
+  ): ResolvedOrientation {
     this.detectDiscontinuity(meta, ctx);
+    if (this.modeValue === 'lock') return { orientation: this.locked, source: 'locked' };
     const fromPose = this.tracker.update(meta.cameraToWorld);
     const hint = meta.orientation ?? null;
+    if (this.modeValue === 'landscape' && fromPose === null) {
+      if (isLandscape(hint)) return { orientation: hint, source: 'metadata' };
+      const held = this.tracker.value;
+      return held
+        ? { orientation: held, source: 'pose' }
+        : { orientation: 'landscapeLeft', source: 'default' };
+    }
     if (fromPose === null) {
       return hint ? { orientation: hint, source: 'metadata' } : { orientation: null, source: null };
     }

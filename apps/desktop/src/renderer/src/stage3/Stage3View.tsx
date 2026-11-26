@@ -7,6 +7,7 @@ import { parseCaptureTarget } from '../capture/target';
 import { getEngine } from '../engine';
 import { BACKGROUND_DEBUG_MODES } from './background/params';
 import { OUTPUT_ASPECT_16_9 } from './camera/projection';
+import { ORIENTATION_MODES } from './camera/pose-orientation';
 import { isEditableTarget, isStage3Toggle } from './view/input';
 import { shortcutHint } from './view/shortcut-table';
 import { Stage3View as Controller, type Stage3ViewState } from './view/stage3-view';
@@ -23,7 +24,6 @@ import { VfxHud, type VfxHudSources } from './vfx/VfxHud';
 import { ViewThrottleFollower } from './vfx/view-throttle';
 import { bindCameraParams } from './camera/camera-params';
 import { smoothstep } from './camera/camera-rig';
-import { fieldHudText } from './field/FieldHud';
 import { createAppVfxLayer } from './vfx/vfx-layer';
 import { setActiveVfxLayer } from './vfx/active-layer';
 import { setActiveFieldPass } from './field/active-field';
@@ -51,6 +51,34 @@ function parseDevCube(v: string | undefined): { distance: number; size?: number 
   const [d, sz] = v.split(',').map(Number);
   if (!(d! > 0)) return null;
   return sz! > 0 ? { distance: d!, size: sz! } : { distance: d! };
+}
+
+const ORIENTATION_MODE_LABEL = { landscape: 'landscape', lock: 'lock', auto4: '4-way' } as const;
+const ORIENTATION_MODE_HINT = {
+  landscape: 'Follow the pose between the two landscape sides only (portrait poses are ignored)',
+  lock: 'Freeze the current orientation',
+  auto4: 'Follow the pose in all four orientations',
+} as const;
+
+/** `landscapeRight (pose, landscape-auto)` / `landscapeLeft (locked)` / `portrait (pose, 4-way)`. */
+export function orientationText(s: Stage3ViewState): string {
+  if (!s.orientation) return '';
+  if (s.orientationMode === 'lock') return `${s.orientation} (locked)`;
+  const mode = s.orientationMode === 'landscape' ? 'landscape-auto' : '4-way';
+  return `${s.orientation} (${s.orientationSource ?? '-'}, ${mode})`;
+}
+
+function statusLine(state: Stage3ViewState | null): string {
+  const o = state ? orientationText(state) : '';
+  return (
+    `stage 3 · ${state?.mode ?? '-'} view · 1st-person ${(state?.firstPersonWeight ?? 0).toFixed(2)}` +
+    ` · frame ${state?.lastFrameId ?? '-'}` +
+    (o ? ` · ${o}` : '') +
+    (state?.cubePlaced ? ' · cube' : '') +
+    (state && state.debug !== 'off' ? ` · debug ${state.debug}` : '') +
+    (state?.droppedFrames ? ` · dropped ${state.droppedFrames}` : '') +
+    (state?.error ? ` · ${state.error}` : '')
+  );
 }
 
 export function useStage3Toggle(): [boolean, () => void] {
@@ -155,7 +183,9 @@ function Stage3Canvas() {
     params.register(fieldCtl.pass.params);
     params.register(free.params);
     // Output fit (crop / letterbox, crop offset): MIDI-bindable, applied to the rig live.
-    const cam = bindCameraParams(c.rig);
+    const cam = bindCameraParams(c.rig, c);
+    // The O key (and the panel buttons) change the view's mode: keep the param (MIDI) in step.
+    c.onOrientationMode = (m) => cam.params.set('orientationMode', m);
     params.register(cam.params);
     // View transition: the PointCloud lane's Throttle follows firstPersonWeight (manual wins).
     const follower = layer.laneIds().includes('pointcloud')
@@ -172,7 +202,6 @@ function Stage3Canvas() {
     setHud({
       stats: () => layer.stats(),
       free: () => free.stats(),
-      field: () => fieldHudText(fieldCtl),
       registry: params,
       diagnostics: (id) => getFunctionSessions().diagnostics(id),
     });
@@ -236,34 +265,50 @@ function Stage3Canvas() {
     >
       <canvas ref={canvasRef} className="block" />
       {hud ? <VfxHud src={hud} /> : null}
-      {field ? <FieldHud field={field} /> : null}
-      {/* z-20: above the editor slot (z-10) in the overlay layout; a dark panel keeps it readable
-          over code. Only the panel catches the pointer (the toggle); the editor stays usable. */}
+      {/* ONE bottom-left panel (T316): view state, orientation (+ mode control), field line, foldable
+          key hint. z-20: above the editor slot (z-10) in the overlay layout; a dark panel keeps it
+          readable over code. Nothing sits at the top-left, so the editor's first lines stay visible. */}
       <div
+        data-layer="operator"
         data-testid="stage3-status"
-        className="absolute top-2 left-2 z-20 max-w-[60%] rounded bg-black/70 px-2 py-1 font-mono text-xs text-neutral-200"
+        className="absolute bottom-2 left-2 z-20 max-w-[48%] rounded bg-black/75 px-2 py-1 font-mono text-[11px] text-neutral-200"
       >
-        <button
-          type="button"
-          data-testid="stage3-hint-toggle"
-          aria-expanded={hintOpen}
-          title="Show / hide the shortcut hint"
-          onClick={() => setHintOpen((v) => !v)}
-          className="mr-1 rounded bg-neutral-700 px-1 text-neutral-300"
-        >
-          {hintOpen ? '- keys' : '+ keys'}
-        </button>
-        stage 3 · {state?.mode ?? '-'} view · 1st-person{' '}
-        {(state?.firstPersonWeight ?? 0).toFixed(2)} · frame {state?.lastFrameId ?? '-'}
-        {state?.orientation ? ` · ${state.orientation} (${state.orientationSource ?? '-'})` : ''}
-        {state?.cubePlaced ? ' · cube' : ''}
-        {state && state.debug !== 'off' ? ` · debug ${state.debug}` : ''}
-        {state?.error ? ` · ${state.error}` : ''}
         {hintOpen ? (
-          <div data-testid="stage3-hint" className="opacity-70">
+          <div data-testid="stage3-hint" className="mb-1 opacity-70">
             {shortcutHint()}
           </div>
         ) : null}
+        <div data-testid="stage3-status-line">{statusLine(state)}</div>
+        <div className="mt-0.5 flex items-center gap-1" data-testid="orientation-mode">
+          <span className="text-neutral-400">orientation</span>
+          {ORIENTATION_MODES.map((m) => (
+            <button
+              key={m}
+              type="button"
+              data-testid={`orientation-mode-${m}`}
+              aria-pressed={state?.orientationMode === m}
+              title={ORIENTATION_MODE_HINT[m]}
+              onClick={() => {
+                if (ctl.current) ctl.current.orientationMode = m;
+              }}
+              className={`rounded px-1 ${state?.orientationMode === m ? 'bg-emerald-600 text-white' : 'bg-neutral-700 text-neutral-300'}`}
+            >
+              {ORIENTATION_MODE_LABEL[m]}
+            </button>
+          ))}
+          <span className="text-neutral-500">(O)</span>
+          <button
+            type="button"
+            data-testid="stage3-hint-toggle"
+            aria-expanded={hintOpen}
+            title="Show / hide the shortcut hint"
+            onClick={() => setHintOpen((v) => !v)}
+            className="ml-auto rounded bg-neutral-700 px-1 text-neutral-300"
+          >
+            {hintOpen ? '- keys' : '+ keys'}
+          </button>
+        </div>
+        {field ? <FieldHud field={field} /> : null}
       </div>
     </div>
   );

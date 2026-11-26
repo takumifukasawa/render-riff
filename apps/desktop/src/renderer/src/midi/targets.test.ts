@@ -17,7 +17,7 @@ describe('MIDI slot -> param targets', () => {
       'background.frontFill',
       'background.backFill',
     ]);
-    expect(DEFAULT_MIDI_TARGETS.slice(3, 10)).toEqual([
+    expect(DEFAULT_MIDI_TARGETS.slice(3, 11)).toEqual([
       'vfx.voxels.throttle',
       'vfx.trails.throttle',
       'vfx.pointcloudAvoid.throttle',
@@ -25,8 +25,9 @@ describe('MIDI slot -> param targets', () => {
       'field.enabled',
       'camera.cropOffset',
       'camera.fitMode',
+      'camera.orientationMode',
     ]);
-    expect(DEFAULT_MIDI_TARGETS.slice(10).every((t) => t === null)).toBe(true);
+    expect(DEFAULT_MIDI_TARGETS.slice(11).every((t) => t === null)).toBe(true);
     // every lane (config lanes + free-particles) has its Throttle on a slot
     for (const id of [...appLaneConfig().lanes.map((l) => l.effect), 'free-particles'])
       expect(DEFAULT_MIDI_TARGETS, id).toContain(`vfx.${id}.throttle`);

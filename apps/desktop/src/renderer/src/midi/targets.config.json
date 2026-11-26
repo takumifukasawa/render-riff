@@ -11,7 +11,7 @@
     "field.enabled",
     "camera.cropOffset",
     "camera.fitMode",
-    null,
+    "camera.orientationMode",
     null,
     null,
     null,

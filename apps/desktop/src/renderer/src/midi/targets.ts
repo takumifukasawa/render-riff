@@ -13,7 +13,8 @@
 //   slot 7 -> field.enabled                  (the field has no Throttle: on / off)
 //   slot 8 -> camera.cropOffset              (4:3 -> 16:9 crop position)
 //   slot 9 -> camera.fitMode                 (crop / letterbox)
-//   slots 10..15 unbound
+//   slot 10 -> camera.orientationMode        (landscape / lock / 4-way; the knob picks its third)
+//   slots 11..15 unbound
 // The same params are driven by the VFX HUD sliders / toggles (last writer wins).
 // A param follows its slot only when that slot's value changes (ControlBindings).
 import { parseControlTargets, type ControlTargets } from '@render-riff/params';

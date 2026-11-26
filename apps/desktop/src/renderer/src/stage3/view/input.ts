@@ -7,7 +7,8 @@
  * - Free camera: left drag = orbit, right drag or Shift+left drag = pan, wheel = zoom;
  *   keys (no text focus) W/S = dolly, A/D = orbit, Q/E = up/down, F = re-frame the phone.
  * - Any view (no text focus, no modifiers): C = place the M2 cube in front of the phone (again =
- *   re-place), B = cycle the background debug view (off / depth / occlusion / points).
+ *   re-place), B = cycle the background debug view (off / depth / occlusion / points), O = cycle
+ *   the orientation mode (landscape / lock / 4-way).
  */
 import { STAGE3_TOGGLE_KEY } from '../../../../shared/stage3-toggle';
 import type { CameraRig } from '../camera/camera-rig';
@@ -60,7 +61,7 @@ export function freeCameraKey(
   }
 }
 
-export type Stage3Action = 'placeCube' | 'cycleDebug';
+export type Stage3Action = 'placeCube' | 'cycleDebug' | 'cycleOrientation';
 
 /** View-independent stage-3 key -> action (null when not one). */
 export function stage3ActionKey(e: KeyLike, editable: boolean): Stage3Action | null {
@@ -70,6 +71,8 @@ export function stage3ActionKey(e: KeyLike, editable: boolean): Stage3Action | n
       return 'placeCube';
     case 'b':
       return 'cycleDebug';
+    case 'o':
+      return 'cycleOrientation';
     default:
       return null;
   }

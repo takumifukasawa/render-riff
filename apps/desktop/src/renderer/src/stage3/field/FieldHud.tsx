@@ -1,4 +1,4 @@
-// Operator-layer HUD line for the 3D grid field: dims, ms of the field work (update + depth splat
+// Field line of the bottom-left status panel (T316) for the 3D grid field: dims, ms of the field work (update + depth splat
 // as ONE GPU timestamp pair; "cpu" = encode-time fallback) with the per-pass encode times, the
 // debug view's ms, fieldUpdate revision / diagnostics.
 import { useEffect, useState } from 'react';
@@ -22,18 +22,15 @@ export function fieldHudText(f: AppField): string {
   );
 }
 
+/** The field summary, polled at 4 Hz; rendered inside the stage-3 status panel. */
 export function FieldHud({ field }: { field: AppField }) {
-  const [row, setRow] = useState<Row>({ text: '' });
+  const [row, setRow] = useState<Row>(() => ({ text: fieldHudText(field) }));
   useEffect(() => {
     const id = setInterval(() => setRow({ text: fieldHudText(field) }), 250);
     return () => clearInterval(id);
   }, [field]);
   return (
-    <div
-      data-layer="operator"
-      data-testid="field-hud"
-      className="pointer-events-none absolute bottom-2 left-2 z-20 rounded bg-black/75 px-2 py-1 font-mono text-[11px] text-neutral-200"
-    >
+    <div data-testid="field-hud" className="text-neutral-400">
       {row.text}
     </div>
   );
