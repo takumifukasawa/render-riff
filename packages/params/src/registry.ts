@@ -1,0 +1,171 @@
+/**
+ * ParamRegistry: ParamSets by namespace, so a param has one global id
+ * `<namespace>.<param id>` (e.g. `background.frontFill`, `vfx.pointcloud.throttle`).
+ * Namespaces may contain dots; resolution takes the longest registered namespace prefix.
+ *
+ * ControlBindings: N normalized control slots (MIDI `midi[16]`) -> global param ids. A param
+ * follows its slot only when that slot's value changes, so values set elsewhere (UI, preset,
+ * dev flag) are kept until the bound control actually moves.
+ */
+import { isMidiBindable, type ParamDecl } from './decl';
+import type { ParamSet } from './param-set';
+
+export interface ResolvedParam {
+  set: ParamSet;
+  /** Id inside the set. */
+  param: string;
+  decl: ParamDecl;
+}
+
+export class ParamRegistry {
+  private readonly sets = new Map<string, ParamSet>();
+
+  /** Register under `namespace` (default: the set's schema id). Returns unregister. */
+  register(set: ParamSet, namespace: string = set.id): () => void {
+    if (this.sets.has(namespace))
+      throw new Error(`param namespace ${namespace} already registered`);
+    this.sets.set(namespace, set);
+    return () => {
+      if (this.sets.get(namespace) === set) this.sets.delete(namespace);
+    };
+  }
+
+  namespaces(): string[] {
+    return [...this.sets.keys()];
+  }
+
+  getSet(namespace: string): ParamSet | undefined {
+    return this.sets.get(namespace);
+  }
+
+  resolve(globalId: string): ResolvedParam | null {
+    let best: string | null = null;
+    for (const ns of this.sets.keys())
+      if (globalId.startsWith(`${ns}.`) && (best === null || ns.length > best.length)) best = ns;
+    if (best === null) return null;
+    const set = this.sets.get(best)!;
+    const param = globalId.slice(best.length + 1);
+    const decl = set.schema.get(param);
+    return decl ? { set, param, decl } : null;
+  }
+
+  /** Every param with its global id (inspector listing). */
+  list(): { id: string; namespace: string; decl: ParamDecl; set: ParamSet }[] {
+    const out: { id: string; namespace: string; decl: ParamDecl; set: ParamSet }[] = [];
+    for (const [ns, set] of this.sets)
+      for (const d of set.schema.params)
+        out.push({ id: `${ns}.${d.id}`, namespace: ns, decl: d, set });
+    return out;
+  }
+}
+
+/** Slot i -> global param id or null (unbound). */
+export type ControlTargets = readonly (string | null)[];
+
+export const CONTROL_TARGETS_SCHEMA_VERSION = 1;
+
+/**
+ * Parse `{ version: 1, slots: [id | null, ...] }` (object or text) with `slotCount` entries.
+ * Ids are not resolved here (sets may register later); `ControlBindings` checks them.
+ */
+export function parseControlTargets(
+  input: unknown,
+  slotCount: number,
+): { ok: true; targets: (string | null)[] } | { ok: false; errors: string[] } {
+  let v = input;
+  if (typeof v === 'string') {
+    try {
+      v = JSON.parse(v);
+    } catch (e) {
+      return { ok: false, errors: [`json: ${e instanceof Error ? e.message : String(e)}`] };
+    }
+  }
+  const o = v as { version?: unknown; slots?: unknown } | null;
+  if (typeof o !== 'object' || o === null || o.version !== CONTROL_TARGETS_SCHEMA_VERSION)
+    return {
+      ok: false,
+      errors: [`expected { version: ${CONTROL_TARGETS_SCHEMA_VERSION}, slots }`],
+    };
+  if (!Array.isArray(o.slots) || o.slots.length !== slotCount)
+    return { ok: false, errors: [`slots: expected ${slotCount} entries`] };
+  const errors: string[] = [];
+  const targets = o.slots.map((s: unknown, i) => {
+    if (s === null) return null;
+    if (typeof s !== 'string' || s.length === 0) {
+      errors.push(`slots[${i}]: expected a param id or null`);
+      return null;
+    }
+    return s;
+  });
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, targets };
+}
+
+/** Minimal logger (the package has no DOM / Node typings). */
+export interface WarnLog {
+  warn(message: string): void;
+}
+const defaultLog: WarnLog = {
+  warn: (m) => (globalThis as { console?: WarnLog }).console?.warn(m),
+};
+
+export class ControlBindings {
+  private prev: Float32Array;
+  private readonly warned = new Set<string>();
+
+  /**
+   * @param initial current control values (e.g. the live MIDI slots); only later changes move
+   *   params. Default: all NaN = the first value of every slot counts as a change.
+   */
+  constructor(
+    private readonly registry: ParamRegistry,
+    private targets: ControlTargets,
+    initial?: ArrayLike<number>,
+    private readonly log: WarnLog = defaultLog,
+  ) {
+    this.prev = new Float32Array(targets.length).fill(NaN);
+    if (initial) for (let i = 0; i < this.prev.length; i++) this.prev[i] = initial[i] ?? NaN;
+  }
+
+  getTargets(): ControlTargets {
+    return this.targets;
+  }
+
+  setTargets(t: ControlTargets): void {
+    const prev = new Float32Array(t.length).fill(NaN);
+    prev.set(this.prev.subarray(0, Math.min(t.length, this.prev.length)));
+    this.prev = prev;
+    this.targets = t;
+  }
+
+  /** Problems with the current targets against the registry (unknown / not bindable). */
+  check(): string[] {
+    const e: string[] = [];
+    this.targets.forEach((id, i) => {
+      if (id === null) return;
+      const r = this.registry.resolve(id);
+      if (!r) e.push(`slot ${i}: unknown param ${id}`);
+      else if (!isMidiBindable(r.decl)) e.push(`slot ${i}: ${id} is not midi-bindable`);
+    });
+    return e;
+  }
+
+  /** Feed the current control values; changed slots set their param (normalized). */
+  apply(slots: ArrayLike<number>): void {
+    for (let i = 0; i < this.targets.length; i++) {
+      const v = slots[i] ?? 0;
+      if (Object.is(this.prev[i], Math.fround(v))) continue;
+      this.prev[i] = v;
+      const id = this.targets[i];
+      if (!id) continue;
+      const r = this.registry.resolve(id);
+      if (!r || !isMidiBindable(r.decl)) {
+        if (!this.warned.has(id)) {
+          this.warned.add(id);
+          this.log.warn(`[params] control slot ${i}: ${id} is not a bindable param (ignored)`);
+        }
+        continue;
+      }
+      r.set.setNormalized(r.param, v);
+    }
+  }
+}
