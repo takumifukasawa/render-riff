@@ -171,6 +171,8 @@ function Stage3Canvas() {
       source: () => getEngine().getFreeParticles(),
       initialThrottle: VFX_FREE_ON ? 1 : 0,
       pose: () => c.rig.capturePose(),
+      // No phone pose yet: anchor in front of the free camera (not the origin).
+      fallbackPose: () => c.rig.free.cameraToWorld(),
       // Asleep (Throttle <= 0.01 for 1 s): the Engine stops stepping the simulation; the Engine
       // is resumed on close (cleanup), so stage 1 is unaffected while this view is closed.
       setSimulationPaused: (p) => getEngine().setFreeParticlesPaused(p),
@@ -202,13 +204,12 @@ function Stage3Canvas() {
     setHud({
       stats: () => layer.stats(),
       free: () => free.stats(),
+      reanchorFree: () => free.reanchor(),
       registry: params,
       diagnostics: (id) => getFunctionSessions().diagnostics(id),
     });
     const unMidi = bindMidiToParams(params);
-    const unStage3Hook = STAGE3_TEST_HOOK
-      ? installStage3TestHook(c, canvas, free.params)
-      : () => {};
+    const unStage3Hook = STAGE3_TEST_HOOK ? installStage3TestHook(c, canvas, free) : () => {};
     ctl.current = c;
     c.start();
     const poll = setInterval(() => setState(c.getState()), 250);

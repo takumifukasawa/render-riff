@@ -5,7 +5,7 @@
 // Polls at 4 Hz. Present in release builds (an operator control, not a dev tool).
 import { useEffect, useRef, useState } from 'react';
 import type { ParamRegistry } from '@render-riff/params';
-import type { FreeParticlesStats } from '@render-riff/vfx';
+import { FREE_PARTICLES_LANE_ID, type FreeParticlesStats } from '@render-riff/vfx';
 import type { VfxLaneStats } from './vfx-layer';
 import {
   functionErrors,
@@ -24,6 +24,8 @@ export interface VfxHudSources {
   stats: () => VfxLaneStats[];
   /** Free-particles lane (draw + sleep + GPU ms). */
   free: () => FreeParticlesStats;
+  /** Place the free-particles cloud again, 1.5 m in front of the phone / free camera. */
+  reanchorFree?: () => void;
   /** The registry the MIDI targets drive. */
   registry: ParamRegistry;
   /** Diagnostics per editable function id (all of them, not only the open one). */
@@ -123,6 +125,17 @@ export function VfxHud({ src }: { src: VfxHudSources }) {
             ) : (
               <span className="text-neutral-500">no throttle</span>
             )}
+            {r.spec.id === FREE_PARTICLES_LANE_ID && src.reanchorFree ? (
+              <button
+                type="button"
+                data-testid="free-reanchor"
+                title="Place the cloud again, 1.5 m in front of the phone (or the free camera without one)"
+                className="rounded bg-neutral-700 px-1 text-neutral-200 hover:bg-neutral-600"
+                onClick={src.reanchorFree}
+              >
+                re-anchor
+              </button>
+            ) : null}
           </div>
           {r.text ? <div className="pl-8 text-neutral-400">{r.text}</div> : null}
           {r.error ? (

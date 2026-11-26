@@ -1,16 +1,18 @@
 import { app, ipcMain, type BrowserWindow } from 'electron';
-import { join } from 'node:path';
 import { CHANNELS } from '../shared/channels';
 import { assertSketchLoad, assertSketchSave } from '../shared/ipc-validation';
 import { guardedHandle } from './ipc-guard';
+import { resolveSketchRoot } from './sketch-root';
 import { SKETCH_FILE, SketchFiles } from './sketch-files';
 import { WatchLimits } from './sketch-watch-limits';
 
-/** Dev: `<repo>/sketches` (app path is apps/desktop). Packaged: userData. */
 function sketchRoot(): string {
-  return app.isPackaged
-    ? join(app.getPath('userData'), 'sketches')
-    : join(app.getAppPath(), '..', '..', 'sketches');
+  return resolveSketchRoot({
+    packaged: app.isPackaged,
+    userData: app.isPackaged ? app.getPath('userData') : '',
+    appPath: app.getAppPath(),
+    env: process.env,
+  });
 }
 
 /** Register sketch IPC once at startup; call `watchFor` per window. */

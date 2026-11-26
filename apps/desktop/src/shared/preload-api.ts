@@ -80,6 +80,8 @@ export interface PreloadApi {
   compiler: {
     /** Only (sketchPath, fragmentId, code, revision) crosses; the reply echoes the revision. */
     compile(req: CompileRequest): Promise<CompileResponse>;
+    /** Respawn the compiler process after it gave up (crash cap): the "Restart compiler" action. */
+    restart(): Promise<void>;
   };
   sketch: SketchApi;
   capture: CaptureApi;

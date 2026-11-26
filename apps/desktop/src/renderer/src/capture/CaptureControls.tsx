@@ -82,24 +82,25 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
       className="border-vj-panel-border bg-vj-panel text-vj-panel-fg h-8 flex-none flex-nowrap overflow-hidden whitespace-nowrap flex items-center gap-3 border-t px-3 text-xs"
       data-slot="capture-controls"
     >
+      {/* Fixed-width slots: the controls after them never shift when the connection state
+          (label / detail text) changes. Long text truncates; the title carries it in full. */}
       <button
         type="button"
-        className={`shrink-0 rounded px-2 py-0.5 ${TONE[conn.tone]}`}
+        className={`inline-block w-48 shrink-0 truncate rounded px-2 py-0.5 text-left ${TONE[conn.tone]}`}
         data-slot="capture-conn"
         data-tone={conn.tone}
-        title="Capture connection: click to open the capture debug view (Cmd/Ctrl+Shift+D)"
+        title={`${conn.label} - click to open the capture debug view (Cmd/Ctrl+Shift+D)`}
         onClick={onOpenDebug}
       >
         {conn.label}
       </button>
-      {conn.detail ? (
-        <span
-          className={conn.tone === 'error' ? 'text-red-400' : 'text-amber-300'}
-          data-slot="capture-conn-detail"
-        >
-          {conn.detail}
-        </span>
-      ) : null}
+      <span
+        className={`inline-block h-5 w-48 shrink-0 truncate leading-5 ${conn.tone === 'error' ? 'text-red-400' : 'text-amber-300'}`}
+        data-slot="capture-conn-detail"
+        title={conn.detail}
+      >
+        {conn.detail}
+      </span>
       <span className="opacity-40">|</span>
       {recording ? (
         <button className={`${BTN} w-16`} onClick={run(() => api.stopRecording())}>

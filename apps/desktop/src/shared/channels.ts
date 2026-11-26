@@ -1,6 +1,7 @@
 /** IPC channel names shared by main, preload and renderer. */
 export const CHANNELS = {
   compile: 'compiler:compile',
+  compileRestart: 'compiler:restart',
   sketchLoad: 'sketch:load',
   sketchSave: 'sketch:save',
   sketchExternalChange: 'sketch:external-change',

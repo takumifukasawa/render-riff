@@ -44,6 +44,10 @@ export interface Stage3TestHook {
   setMode(mode: 'phone' | 'free'): void;
   /** Throttle of the free-particles lane (the 1M stage-1 particles drawn in the stage-3 view). */
   setFreeThrottle(v: number): void;
+  /** World offset the free-particles cloud is drawn at (the anchor + the offset params), m. */
+  freeOffset(): [number, number, number];
+  /** The free camera's world position (m). */
+  freeCameraPosition(): [number, number, number];
   frameTimes(reset?: boolean): number[];
 }
 
@@ -74,7 +78,7 @@ export function classify(r: number, g: number, b: number): 'cube' | 'marker' | '
 export function installStage3TestHook(
   view: Stage3View,
   canvas: HTMLCanvasElement,
-  free: { setAny(id: string, v: number): void },
+  free: { params: { setAny(id: string, v: number): void }; look(): { offset: readonly number[] } },
 ): () => void {
   const hook: Stage3TestHook = {
     state: () => {
@@ -140,7 +144,15 @@ export function installStage3TestHook(
         };
       }),
     setMode: (m) => view.rig.setMode(m),
-    setFreeThrottle: (v) => free.setAny('throttle', v),
+    setFreeThrottle: (v) => free.params.setAny('throttle', v),
+    freeOffset: () => {
+      const o = free.look().offset;
+      return [o[0]!, o[1]!, o[2]!];
+    },
+    freeCameraPosition: () => {
+      const m = view.rig.free.cameraToWorld();
+      return [m[12]!, m[13]!, m[14]!];
+    },
     frameTimes: (reset = false) => {
       view.frameGpuWallMs ??= [];
       const out = view.frameGpuWallMs.slice();

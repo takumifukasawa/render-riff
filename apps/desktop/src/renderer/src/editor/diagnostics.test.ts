@@ -4,6 +4,7 @@ import { EditorState } from '@codemirror/state';
 import { forEachDiagnostic, setDiagnostics } from '@codemirror/lint';
 import {
   fromCompilerDiagnostic,
+  isCompilerUnavailable,
   splitDiagnostics,
   splitWgsl,
   toLintDiagnostics,
@@ -113,5 +114,24 @@ describe('lint decorations land in the editor state', () => {
     expect(parent.querySelectorAll('.cm-lintRange').length).toBe(1);
     ed.destroy();
     parent.remove();
+  });
+});
+
+describe('isCompilerUnavailable', () => {
+  const host = (message: string): EditorDiagnostic => ({
+    path: 'p',
+    stage: 'Host',
+    message,
+    range: null,
+  });
+  it('detects the crash-cap host error only', () => {
+    expect(isCompilerUnavailable([host('compiler host: compiler unavailable')])).toBe(true);
+    expect(isCompilerUnavailable([host('compiler host: compiler error: boom')])).toBe(false);
+    expect(
+      isCompilerUnavailable([
+        { path: 'p', stage: 'Parse', message: 'compiler unavailable', range: null },
+      ]),
+    ).toBe(false);
+    expect(isCompilerUnavailable([])).toBe(false);
   });
 });

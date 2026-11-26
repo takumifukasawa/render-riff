@@ -1,17 +1,14 @@
 // Stage-1 operator UX (docs/spec/lidar-livecoding.md): Cmd+S save without apply, external file
 // change reload, Cmd+Shift+L layout toggle, Cmd+1..9 preset switch. Real keyboard input against
-// the built app. The dev app reads/writes <repo>/sketches/default/acceleration.glsl, so the file
-// is backed up before and restored after every test.
+// the built app. The app runs on a temp sketch root (hook.sketchRoot, seeded from the tracked
+// sketches/), so the repo tree is never written; the file is still reset after every test so the
+// tests stay independent.
 import { readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { BASE_GLSL, FAST_GLSL, expect, test } from './fixtures';
+import { BASE_GLSL, FAST_GLSL, UNDEFINED_VAR_GLSL, expect, test } from './fixtures';
 
-const sketchFile = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  '../../../sketches/default/acceleration.glsl',
-);
+let sketchFile = '';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -32,6 +29,7 @@ async function settleWatcher(page: Page) {
 
 let original = '';
 test.beforeEach(async ({ hook }) => {
+  sketchFile = join(hook.sketchRoot, 'default/acceleration.glsl');
   original = await readFile(sketchFile, 'utf8');
   // Known applied state, and the editor adopts BASE_GLSL as its clean (loaded) text.
   expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
@@ -90,4 +88,44 @@ test('Cmd+2 switches the look preset (CSS vars on the document root change)', as
   await expect.poll(fontSize).toBe('12px');
   await page.keyboard.press('Meta+1'); // leave the persisted preset at the default
   await expect.poll(fontSize).toBe('16px');
+});
+
+test('after the compiler crash cap, "Restart compiler" recovers the apply path', async ({
+  hook,
+}) => {
+  const { page } = hook;
+  await hook.forceCompilerCap();
+  const down = await hook.apply(FAST_GLSL);
+  expect(down.status).toBe('host-error');
+  const button = page.locator('[data-slot="restart-compiler"]');
+  await expect(button).toBeVisible();
+  await expect(button).toHaveText('Restart compiler');
+
+  await button.click();
+  // The restart re-applies the editor's text: the diagnostics clear and applies work again.
+  await expect(button).toHaveCount(0, { timeout: 20_000 });
+  expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
+});
+
+test('an error underline (CodeMirror data: SVG) raises no Content-Security-Policy violation', async ({
+  hook,
+}) => {
+  const { page } = hook;
+  await page.evaluate(() => {
+    const w = window as unknown as { __csp: string[] };
+    w.__csp = [];
+    document.addEventListener('securitypolicyviolation', (e) =>
+      w.__csp.push(`${e.violatedDirective} ${e.blockedURI.slice(0, 40)}`),
+    );
+  });
+  await hook.apply(UNDEFINED_VAR_GLSL);
+  await expect.poll(() => hook.underlines().then((u) => u.length)).toBeGreaterThan(0);
+  await hook.apply(BASE_GLSL);
+  const events = await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp);
+  expect(events).toEqual([]);
+  // The violation is not always echoed to the console: the DOM event above is the authority.
+  const csp = hook.consoleLog.filter((l) =>
+    /content security policy|violates the following/i.test(l),
+  );
+  expect(csp).toEqual([]);
 });

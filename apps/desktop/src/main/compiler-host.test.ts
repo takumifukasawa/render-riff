@@ -150,6 +150,28 @@ describe('createCompilerHost', () => {
     expect((await p).result?.ok).toBe(true);
   });
 
+  it('forceCap makes the host unavailable until restart() (test hook)', async () => {
+    const children: FakeChild[] = [];
+    const host = createCompilerHost(
+      () => {
+        const c = new FakeChild();
+        children.push(c);
+        return c;
+      },
+      () => 0,
+    );
+    host.forceCap();
+    expect(children[0]!.killed).toBe(true);
+    children[0]!.crash(1); // the late exit event is not counted as a crash
+    expect(children).toHaveLength(1);
+    expect((await host.compile(req(1))).hostError).toBe('compiler unavailable');
+    host.restart();
+    expect(children).toHaveLength(2);
+    const p = host.compile(req(2));
+    children[1]!.emit({ type: 'result', id: 1, result: okResult, convertMs: 0, wasmLoads: 1 });
+    expect((await p).result?.ok).toBe(true);
+  });
+
   it('queues compiles issued while waiting to respawn', async () => {
     const children: FakeChild[] = [];
     const t = manualTimers();
