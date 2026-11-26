@@ -1,9 +1,9 @@
 import { app, ipcMain, type BrowserWindow } from 'electron';
 import { join } from 'node:path';
 import { CHANNELS } from '../shared/channels';
-import { assertSketchName, assertSketchSave } from '../shared/ipc-validation';
+import { assertSketchLoad, assertSketchSave } from '../shared/ipc-validation';
 import { guardedHandle } from './ipc-guard';
-import { SketchFiles } from './sketch-files';
+import { SKETCH_FILE, SketchFiles } from './sketch-files';
 
 /** Dev: `<repo>/sketches` (app path is apps/desktop). Packaged: userData. */
 function sketchRoot(): string {
@@ -18,13 +18,41 @@ export function registerSketchIpc(): {
   load(name: string): Promise<string>;
 } {
   const files = new SketchFiles(sketchRoot());
-  guardedHandle(ipcMain, CHANNELS.sketchLoad, (_e, name: unknown) => {
-    assertSketchName(name);
-    return files.load(name);
-  });
-  guardedHandle(ipcMain, CHANNELS.sketchSave, (_e, name: unknown, text: unknown) => {
-    assertSketchSave(name, text);
-    return files.save(name as string, text as string);
+  // Non-default files (the editable functions of T309) are watched from their first load, per
+  // sending window; the default file is watched by `watchFor` (window creation).
+  const watched = new WeakMap<object, Set<string>>();
+  guardedHandle(
+    ipcMain,
+    CHANNELS.sketchLoad,
+    async (e, name: unknown, file: unknown, fallback: unknown) => {
+      assertSketchLoad(name, file, fallback);
+      const text = await files.load(
+        name as string,
+        file as string | undefined,
+        fallback as string | undefined,
+      );
+      if (file !== undefined && file !== SKETCH_FILE) {
+        const seen = watched.get(e.sender) ?? new Set<string>();
+        watched.set(e.sender, seen);
+        const key = `${name as string}/${file as string}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          const dispose = await files.watch(
+            name as string,
+            (change) => {
+              if (!e.sender.isDestroyed()) e.sender.send(CHANNELS.sketchExternalChange, change);
+            },
+            file as string,
+          );
+          e.sender.once('destroyed', dispose);
+        }
+      }
+      return text;
+    },
+  );
+  guardedHandle(ipcMain, CHANNELS.sketchSave, (_e, name: unknown, text: unknown, file: unknown) => {
+    assertSketchSave(name, text, file);
+    return files.save(name as string, text as string, file as string | undefined);
   });
   app.on('will-quit', () => files.dispose());
   return {

@@ -3,6 +3,8 @@
  * builds):
  * - the per-effect "on" flags (POINTCLOUD, VOXELS, TRAILS, POINTCLOUDAVOID: one per built-in effect, see VFX_ON): that
  *   effect's lane starts at Throttle 1 instead of 0.
+ * - VITE_VFX_FREE_ON=1: the free-particles lane (stage 1's 1M particles) is drawn in the stage-3
+ *   view at Throttle 1 instead of 0.
  * - VITE_VFX_DEV_EDIT_MS=N: N ms after the view opened, apply DEV_EDIT_UPDATE to PointCloud and
  *   log `[vfx-dev]` mean velocity of the alive particles before and after (live-edit evidence).
  * - window.__renderRiffVfx (installed when any flag or the test hooks are on):
@@ -12,6 +14,7 @@
 import type { AppVfxLayer as VfxLayer } from './vfx-layer';
 import { appLaneConfig } from './vfx-layer';
 
+export const VFX_FREE_ON = import.meta.env['VITE_VFX_FREE_ON'] === '1';
 export const VFX_DEV_EDIT_MS = Number(import.meta.env['VITE_VFX_DEV_EDIT_MS'] ?? 0);
 /**
  * Dev "on" flag per effect id. Literal `import.meta.env[...]` reads (Vite replaces them
@@ -32,7 +35,7 @@ const TEST_HOOKS =
 export const VFX_INITIAL_THROTTLE: readonly number[] = appLaneConfig().lanes.map((l) =>
   VFX_ON[l.effect] ? 1 : 0,
 );
-export const VFX_DEV_HOOK = VFX_ANY_ON || VFX_DEV_EDIT_MS > 0 || TEST_HOOKS;
+export const VFX_DEV_HOOK = VFX_ANY_ON || VFX_FREE_ON || VFX_DEV_EDIT_MS > 0 || TEST_HOOKS;
 
 /** Rising, swirling update used by the dev edit (visibly different from the default). */
 export const DEV_EDIT_UPDATE = `// dev edit: rise + swirl

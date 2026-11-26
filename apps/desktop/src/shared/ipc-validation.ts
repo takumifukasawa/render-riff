@@ -11,6 +11,7 @@ import {
 export const MAX_CODE_BYTES = 256 * 1024;
 const MAX_NAME_LEN = 256;
 const SKETCH_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const SKETCH_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.glsl$/;
 
 export function utf8Length(s: string): number {
   return new TextEncoder().encode(s).length;
@@ -28,6 +29,20 @@ export function assertSketchName(name: unknown): asserts name is string {
   if (typeof name !== 'string' || !SKETCH_NAME_RE.test(name)) {
     throw new Error('invalid sketch name');
   }
+}
+
+/** Optional sketch file name (`<name>.glsl`); undefined = the default `acceleration.glsl`. */
+export function assertSketchFile(file: unknown): asserts file is string | undefined {
+  if (file !== undefined && (typeof file !== 'string' || !SKETCH_FILE_RE.test(file))) {
+    throw new Error('invalid sketch file');
+  }
+}
+
+/** `sketch:load` payload: name, optional file, optional first-load text (T309). */
+export function assertSketchLoad(name: unknown, file: unknown, fallback: unknown): void {
+  assertSketchName(name);
+  assertSketchFile(file);
+  if (fallback !== undefined) assertCode(fallback, 'sketch default text');
 }
 
 export function assertShortString(v: unknown, what: string): asserts v is string {
@@ -48,9 +63,10 @@ export function assertCompileRequest(v: unknown): void {
   }
 }
 
-export function assertSketchSave(name: unknown, text: unknown): void {
+export function assertSketchSave(name: unknown, text: unknown, file?: unknown): void {
   assertSketchName(name);
   assertCode(text, 'sketch text');
+  assertSketchFile(file);
 }
 
 /**

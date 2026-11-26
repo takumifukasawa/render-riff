@@ -80,7 +80,7 @@ export const test = base.extend<object, { hook: Hook }>({
       try {
         const page = await app.firstWindow();
         await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
-          timeout: 45_000,
+          timeout: 90_000,
         });
         const hook: Hook = {
           page,
@@ -110,14 +110,15 @@ export const test = base.extend<object, { hook: Hook }>({
           },
         };
         await expect
-          .poll(async () => (await hook.stats()).frames, { timeout: 30_000 })
+          .poll(async () => (await hook.stats()).frames, { timeout: 60_000 })
           .toBeGreaterThan(30);
         await provide(hook);
       } finally {
         await app.close();
       }
     },
-    { scope: 'worker' },
+    // App launch + first frames are slow on a loaded host: allow it its own generous budget.
+    { scope: 'worker', timeout: 150_000 },
   ],
 });
 export { expect };

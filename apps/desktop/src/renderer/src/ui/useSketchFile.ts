@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SketchApi } from '../../../shared/preload-api';
+import type { FunctionSessions } from '../editor/functions/sessions';
 
 export interface Notice {
   kind: 'info' | 'error';
@@ -35,12 +36,36 @@ export interface SketchFile {
 const NOTICE_MS = 3000;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+export interface SketchFileOptions {
+  /** File inside the sketch directory (default `acceleration.glsl`). */
+  file?: string;
+  /** First-load text for a file that does not exist yet (not used for the default file). */
+  fallback?: string;
+  /**
+   * Per-function editor state (T309). With `fnId`, unsaved edits are parked in `sessions` when
+   * another function is shown and restored when this one is loaded again.
+   */
+  sessions?: FunctionSessions;
+  fnId?: string;
+}
+
+const DEFAULT_FILE = 'acceleration.glsl';
+
 /**
  * Sketch file session: load (with retry), save feedback, and external-change handling.
  * Dirty = editor text differs from the last text loaded from / saved to disk. A clean editor is
  * reloaded on an external change; a dirty one keeps its text and raises `conflict`.
+ *
+ * Switching `name` / `file` (the function switcher) loads the other file into the same session;
+ * with `opts.sessions` + `opts.fnId` the unsaved text of the file left behind is kept.
  */
-export function useSketchFile(name: string, api: SketchApi | undefined): SketchFile {
+export function useSketchFile(
+  name: string,
+  api: SketchApi | undefined,
+  opts: SketchFileOptions = {},
+): SketchFile {
+  const { file = DEFAULT_FILE, fallback, sessions, fnId } = opts;
+  const key = `${name}/${file}`;
   const [loaded, setLoaded] = useState<LoadedDoc | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -51,6 +76,8 @@ export function useSketchFile(name: string, api: SketchApi | undefined): SketchF
   const editorText = useRef<string | null>(null);
   const pending = useRef<string | null>(null);
   const seq = useRef(0);
+  /** `key` whose text the editor currently shows (editor changes of any other file are ignored). */
+  const readyKey = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const flash = useCallback((n: Notice) => {
@@ -60,21 +87,39 @@ export function useSketchFile(name: string, api: SketchApi | undefined): SketchF
   }, []);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const show = useCallback((text: string) => {
-    baseline.current = text;
-    editorText.current = text;
-    pending.current = null;
-    setConflict(false);
-    setLoaded({ text, seq: ++seq.current });
-  }, []);
+  /** Put `text` in the editor against `base` (the disk text; differs from `text` for a draft). */
+  const present = useCallback(
+    (text: string, base: string, conflictDisk: string | null = null) => {
+      baseline.current = base;
+      editorText.current = text;
+      pending.current = conflictDisk;
+      readyKey.current = key;
+      setConflict(conflictDisk !== null);
+      setLoaded({ text, seq: ++seq.current });
+    },
+    [key],
+  );
+
+  /** Show `text` as if just loaded from disk (external reload, test hooks). */
+  const show = useCallback(
+    (text: string) => {
+      if (sessions && fnId) sessions.adopted(fnId, text);
+      present(text, text);
+    },
+    [present, sessions, fnId],
+  );
 
   useEffect(() => {
     if (!api) return;
     let live = true;
-    api.load(name).then(
+    readyKey.current = null;
+    (file === DEFAULT_FILE ? api.load(name) : api.load(name, file, fallback)).then(
       (t) => {
         if (!live) return;
-        show(t);
+        const d = sessions && fnId ? sessions.loaded(fnId, t) : null;
+        if (!d || d.kind === 'disk') present(t, t);
+        else if (d.kind === 'draft') present(d.text, d.baseline);
+        else present(d.text, d.baseline, d.disk);
       },
       (e: unknown) => {
         if (live) setLoadError(errText(e));
@@ -82,7 +127,7 @@ export function useSketchFile(name: string, api: SketchApi | undefined): SketchF
     );
     // External edits reload the text only; applying stays an explicit Cmd/Ctrl+Enter.
     const off = api.onExternalChange((c) => {
-      if (c.name !== name) return;
+      if (c.name !== name || (c.file ?? DEFAULT_FILE) !== file) return;
       if (c.text === baseline.current) return; // echo of our own save
       const dirty = editorText.current !== baseline.current;
       if (!dirty) {
@@ -97,7 +142,7 @@ export function useSketchFile(name: string, api: SketchApi | undefined): SketchF
       live = false;
       off();
     };
-  }, [api, name, attempt, show, flash]);
+  }, [api, name, file, fallback, attempt, show, present, flash, sessions, fnId]);
 
   const save = useCallback(
     (text: string) => {
@@ -105,15 +150,16 @@ export function useSketchFile(name: string, api: SketchApi | undefined): SketchF
         flash({ kind: 'error', text: 'Save failed: preload API missing' });
         return;
       }
-      api.save(name, text).then(
+      (file === DEFAULT_FILE ? api.save(name, text) : api.save(name, text, file)).then(
         () => {
           baseline.current = text;
+          if (sessions && fnId) sessions.baselineIs(fnId, text);
           flash({ kind: 'info', text: 'Saved' });
         },
         (e: unknown) => flash({ kind: 'error', text: `Save failed: ${errText(e)}` }),
       );
     },
-    [api, name, flash],
+    [api, name, file, flash, sessions, fnId],
   );
 
   return {
@@ -130,14 +176,21 @@ export function useSketchFile(name: string, api: SketchApi | undefined): SketchF
       if (pending.current !== null) show(pending.current);
     }, [show]),
     keepMine: useCallback(() => {
-      if (pending.current !== null) baseline.current = pending.current; // editor stays ahead of disk
+      if (pending.current !== null) {
+        baseline.current = pending.current; // editor stays ahead of disk
+        if (sessions && fnId) sessions.baselineIs(fnId, pending.current);
+      }
       pending.current = null;
       setConflict(false);
-    }, []),
+    }, [sessions, fnId]),
     save,
-    onEditorChange: useCallback((text: string) => {
-      editorText.current = text;
-    }, []),
+    onEditorChange: useCallback(
+      (text: string) => {
+        editorText.current = text;
+        if (sessions && fnId && readyKey.current === key) sessions.edited(fnId, text);
+      },
+      [sessions, fnId, key],
+    ),
     adopt: show,
   };
 }

@@ -13,7 +13,7 @@
 //! dispatched indirectly over `counters[ALIVE_COUNTER]`), and integrates
 //! `v += update(...) * deltaTime; p += v * deltaTime`. Ageing, killing, spawning
 //! and the other blocks (drag, turbulence) are WGSL kernels owned by the
-//! renderer (`apps/desktop/src/renderer/src/stage3/vfx/`); they share the
+//! renderer (`packages/vfx/src`); they share the
 //! particle buffer, whose layout is [`VFX_PARTICLE_FIELDS`].
 //!
 //! Visible to the fragment: `time`, `deltaTime`, `throttle` (the lane's 0..1

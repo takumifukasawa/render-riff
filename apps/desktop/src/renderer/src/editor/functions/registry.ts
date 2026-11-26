@@ -1,0 +1,90 @@
+/**
+ * Registry of the editable GLSL functions (T309): the stage-1 particle `acceleration` (the
+ * free-particles lane), each VFX lane's `update`, and whatever later work adds (stage-3 3D grid
+ * `fieldUpdate`, T308). The editor's function switcher lists `list()`; a new function appears
+ * there as soon as it is registered, nothing else to touch.
+ *
+ * A function owns: a file (`sketches/<sketch>/<file>`), its default text, and `apply` (compile +
+ * swap into whatever it drives, with its own RevisionGate / diagnostics inside the apply
+ * controller it wraps). Per-function editor state (unsaved text, diagnostics) lives in
+ * `FunctionSessions`. Pure TypeScript (no React, no GPU): vitest `registry.test.ts`.
+ */
+import type { EditorDiagnostic } from '../diagnostics';
+
+/** What the editor needs back from an apply. */
+export interface FunctionApplyResult {
+  /**
+   * `applied` / `compile-failed` / `gpu-failed` / `stale` ... (ApplyOutcomeStatus), or `queued`:
+   * the target is not running (e.g. the stage-3 view is closed); the text is kept and applied when
+   * it starts.
+   */
+  status: string;
+  /** Diagnostics of that revision; null = stale (nothing to show). */
+  diagnostics: readonly EditorDiagnostic[] | null;
+}
+
+export interface EditableFunction {
+  /** Stable id, e.g. `free-particles.acceleration`, `vfx.pointcloud.update`. */
+  readonly id: string;
+  /** Switcher label. */
+  readonly label: string;
+  /** Group heading in the switcher (e.g. `Stage 1`, `VFX lane`). */
+  readonly group: string;
+  /** `sketches/<sketch>/<file>` (sketch name = directory). */
+  readonly sketch: string;
+  readonly file: string;
+  /** Text written to the file on first load. */
+  defaultText(): string;
+  /** Compile + swap `text`. */
+  apply(text: string): Promise<FunctionApplyResult>;
+}
+
+/** Display path of a function's file (diagnostics, switcher tooltip). */
+export const functionPath = (f: Pick<EditableFunction, 'sketch' | 'file'>): string =>
+  `sketches/${f.sketch}/${f.file}`;
+
+export class FunctionRegistry {
+  private readonly fns: EditableFunction[] = [];
+  private readonly listeners = new Set<() => void>();
+
+  /** Registration order = switcher order. Returns an unregister function. */
+  register(fn: EditableFunction): () => void {
+    if (this.fns.some((f) => f.id === fn.id))
+      throw new Error(`duplicate editable function ${fn.id}`);
+    const clash = this.fns.find((f) => f.sketch === fn.sketch && f.file === fn.file);
+    if (clash) throw new Error(`${fn.id} and ${clash.id} share ${functionPath(fn)}`);
+    this.fns.push(fn);
+    this.emit();
+    return () => {
+      const i = this.fns.indexOf(fn);
+      if (i < 0) return;
+      this.fns.splice(i, 1);
+      this.emit();
+    };
+  }
+
+  list(): readonly EditableFunction[] {
+    return [...this.fns];
+  }
+
+  get(id: string): EditableFunction | undefined {
+    return this.fns.find((f) => f.id === id);
+  }
+
+  /** The function after (`step` 1) or before (`step` -1) `id`, wrapping; `id` unknown = first. */
+  cycle(id: string, step: 1 | -1 = 1): EditableFunction | undefined {
+    const n = this.fns.length;
+    if (n === 0) return undefined;
+    const i = this.fns.findIndex((f) => f.id === id);
+    return this.fns[i < 0 ? 0 : (i + step + n) % n];
+  }
+
+  subscribe(cb: () => void): () => void {
+    this.listeners.add(cb);
+    return () => void this.listeners.delete(cb);
+  }
+
+  private emit(): void {
+    for (const l of [...this.listeners]) l();
+  }
+}

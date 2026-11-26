@@ -1,5 +1,7 @@
-// WebGPU Engine (no React): device, canvas context, particle buffers, frame
-// loop, and the "WGSL -> diagnostics -> pipeline -> swap at frame boundary" path.
+// WebGPU Engine (no React): the stage-1 HOST of the free-particles lane (packages/vfx
+// `FreeParticlesGpu`: particle buffer, layouts, seeding, shaders). The Engine owns the device,
+// canvas context, frame loop, and the "WGSL -> diagnostics -> pipeline -> swap at frame boundary"
+// path; the particle system itself is the package's, shared with the stage-3 `FreeParticlesPass`.
 // GPU objects live here only; React mounts a canvas and reads status (EngineView).
 import {
   buildPipeline,
@@ -9,20 +11,7 @@ import {
   type ShaderMessage,
   type SlotEntry,
 } from '@render-riff/gpu-pass';
-import { ENGINE_LAYOUT, PARAMS_FLOATS, workgroupCount, writeParams } from './layout';
-import { seedParticles } from './particles';
-import defaultRenderWgsl from './render.wgsl?raw';
-
-// WebGPU flag values (spec constants), local so the module also loads in Node tests.
-const BUFFER_UNIFORM = 0x40;
-const BUFFER_STORAGE = 0x80;
-const BUFFER_COPY_DST = 0x08;
-const BUFFER_COPY_SRC = 0x04;
-const BUFFER_MAP_READ = 0x01;
-const MAP_MODE_READ = 0x1;
-const STAGE_VERTEX = 0x1;
-const STAGE_FRAGMENT = 0x2;
-const STAGE_COMPUTE = 0x4;
+import { FREE_LAYOUT, freeParticleBytes, freeRenderWgsl, FreeParticlesGpu } from '@render-riff/vfx';
 
 /** Default WebGPU limit; larger particle buffers request the adapter's limit. */
 const DEFAULT_MAX_STORAGE_BINDING = 128 * 1024 * 1024;
@@ -101,7 +90,7 @@ export interface EngineStats {
 export interface EngineOptions {
   /** WGSL for the initial compute pipeline; its PARTICLE_COUNT must equal `particleCount`. */
   initialComputeWgsl: string;
-  /** Default ENGINE_LAYOUT.defaultParticleCount (1,000,000). */
+  /** Default FREE_LAYOUT.defaultParticleCount (1,000,000). */
   particleCount?: number;
   /** Seed for the initial particle state. */
   seed?: number;
@@ -119,12 +108,8 @@ interface Gpu {
   device: GPUDevice;
   context: GPUCanvasContext;
   format: GPUTextureFormat;
-  particles: GPUBuffer;
-  params: GPUBuffer;
-  computeLayout: GPUPipelineLayout;
-  renderLayout: GPUPipelineLayout;
-  computeBindGroup: GPUBindGroup;
-  renderBindGroup: GPUBindGroup;
+  /** The free-particles lane's GPU state (shared with the stage-3 pass). */
+  free: FreeParticlesGpu;
 }
 
 type Waiter = (status: 'applied' | 'stale' | 'disposed', firstFrameAt: number | null) => void;
@@ -160,7 +145,6 @@ export class Engine {
   private frameHandle: number | null = null;
   private lastFrameAt: number | null = null;
   private simTime = 0;
-  private readonly paramsData = new Float32Array(PARAMS_FLOATS);
   private midiSource: (() => ArrayLike<number>) | null = null;
 
   private readonly slots = {
@@ -184,13 +168,13 @@ export class Engine {
 
   constructor(opts: EngineOptions) {
     this.opts = opts;
-    this.particleCount = opts.particleCount ?? ENGINE_LAYOUT.defaultParticleCount;
+    this.particleCount = opts.particleCount ?? FREE_LAYOUT.defaultParticleCount;
     if (
       !Number.isInteger(this.particleCount) ||
       this.particleCount < 1 ||
-      this.particleCount > ENGINE_LAYOUT.maxParticleCount
+      this.particleCount > FREE_LAYOUT.maxParticleCount
     ) {
-      throw new Error(`particleCount must be 1..=${ENGINE_LAYOUT.maxParticleCount}`);
+      throw new Error(`particleCount must be 1..=${FREE_LAYOUT.maxParticleCount}`);
     }
     this.gpuApi = 'gpu' in opts ? opts.gpu : globalThis.navigator?.gpu;
     this.requestFrame = opts.requestFrame ?? ((cb) => requestAnimationFrame(cb));
@@ -257,8 +241,7 @@ export class Engine {
     this.slots.compute.clear();
     this.slots.render.clear();
     if (this.gpu) {
-      this.gpu.particles.destroy();
-      this.gpu.params.destroy();
+      this.gpu.free.dispose();
       this.gpu.device.destroy();
       this.gpu = null;
     }
@@ -288,27 +271,21 @@ export class Engine {
   }
 
   /**
-   * Read back the first `count` particles (raw floats, ENGINE_LAYOUT.particle
+   * Read back the first `count` particles (raw floats, FREE_LAYOUT.particle
    * order). Verification/test use: proves particle state survives an apply.
    */
   async readParticles(count: number): Promise<Float32Array> {
     const gpu = this.gpu;
     if (!gpu || this.dead) throw new Error('engine not ready');
-    const n = Math.max(1, Math.min(count, this.particleCount));
-    const size = n * ENGINE_LAYOUT.particle.size;
-    const staging = gpu.device.createBuffer({
-      label: 'particles readback',
-      size,
-      usage: BUFFER_MAP_READ | BUFFER_COPY_DST,
-    });
-    const encoder = gpu.device.createCommandEncoder();
-    encoder.copyBufferToBuffer(gpu.particles, 0, staging, 0, size);
-    gpu.device.queue.submit([encoder.finish()]);
-    await staging.mapAsync(MAP_MODE_READ);
-    const out = new Float32Array(staging.getMappedRange().slice(0));
-    staging.unmap();
-    staging.destroy();
-    return out;
+    return gpu.free.readParticles(count);
+  }
+
+  /**
+   * The free-particles lane's GPU state (particle buffer, layouts, draw helpers) once initialised;
+   * null before init / after dispose / device loss. The stage-3 `FreeParticlesPass` draws it.
+   */
+  getFreeParticles(): FreeParticlesGpu | null {
+    return this.dead ? null : (this.gpu?.free ?? null);
   }
 
   // --- apply ---------------------------------------------------------------
@@ -377,13 +354,13 @@ export class Engine {
         ? await buildPipeline(
             gpu.device,
             code,
-            (m) => gpu.device.createComputePipelineAsync(this.computeDescriptor(gpu, m)),
+            (m) => gpu.device.createComputePipelineAsync(gpu.free.computeDescriptor(m)),
             this.now,
           )
         : await buildPipeline(
             gpu.device,
             code,
-            (m) => gpu.device.createRenderPipelineAsync(this.renderDescriptor(gpu, m)),
+            (m) => gpu.device.createRenderPipelineAsync(gpu.free.renderDescriptor(m)),
             this.now,
           );
     const fields = {
@@ -449,7 +426,7 @@ export class Engine {
     const adapter = await api.requestAdapter({ powerPreference: 'high-performance' });
     if (!adapter) throw new Error('WebGPU: no adapter');
 
-    const particleBytes = this.particleCount * ENGINE_LAYOUT.particle.size;
+    const particleBytes = freeParticleBytes(this.particleCount);
     const requiredLimits: Record<string, number> = {};
     if (particleBytes > DEFAULT_MAX_STORAGE_BINDING && adapter.limits) {
       requiredLimits['maxStorageBufferBindingSize'] = adapter.limits.maxStorageBufferBindingSize;
@@ -474,67 +451,24 @@ export class Engine {
     const format = api.getPreferredCanvasFormat();
     const context = this.configureCanvas(canvas, device, format);
 
-    const particles = device.createBuffer({
-      label: 'particles',
-      size: particleBytes,
-      // COPY_SRC: readParticles() (test/verification readback).
-      usage: BUFFER_STORAGE | BUFFER_COPY_DST | BUFFER_COPY_SRC,
-    });
-    device.queue.writeBuffer(particles, 0, seedParticles(this.particleCount, this.opts.seed ?? 1));
-    const params = device.createBuffer({
-      label: 'params',
-      size: ENGINE_LAYOUT.params.size,
-      usage: BUFFER_UNIFORM | BUFFER_COPY_DST,
-    });
-
-    // Fixed explicit layouts: every compute (and render) pipeline is created
-    // against these, so recompiles reuse the same bind groups and buffers.
-    const pb = ENGINE_LAYOUT.particlesBinding;
-    const ub = ENGINE_LAYOUT.paramsBinding;
-    const computeBgl = device.createBindGroupLayout({
-      label: 'compute bgl',
-      entries: [
-        { binding: pb, visibility: STAGE_COMPUTE, buffer: { type: 'storage' } },
-        { binding: ub, visibility: STAGE_COMPUTE, buffer: { type: 'uniform' } },
-      ],
-    });
-    const renderBgl = device.createBindGroupLayout({
-      label: 'render bgl',
-      entries: [
-        { binding: pb, visibility: STAGE_VERTEX, buffer: { type: 'read-only-storage' } },
-        { binding: ub, visibility: STAGE_VERTEX | STAGE_FRAGMENT, buffer: { type: 'uniform' } },
-      ],
-    });
-    const entries = [
-      { binding: pb, resource: { buffer: particles } },
-      { binding: ub, resource: { buffer: params } },
-    ];
-    const gpu: Gpu = {
-      device,
-      context,
+    const free = new FreeParticlesGpu(device, {
+      count: this.particleCount,
+      seed: this.opts.seed ?? 1,
       format,
-      particles,
-      params,
-      computeLayout: device.createPipelineLayout({
-        label: 'compute',
-        bindGroupLayouts: [computeBgl],
-      }),
-      renderLayout: device.createPipelineLayout({ label: 'render', bindGroupLayouts: [renderBgl] }),
-      computeBindGroup: device.createBindGroup({ label: 'compute', layout: computeBgl, entries }),
-      renderBindGroup: device.createBindGroup({ label: 'render', layout: renderBgl, entries }),
-    };
+    });
+    const gpu: Gpu = { device, context, format, free };
 
     const [compute, render] = await Promise.all([
       buildPipeline(
         device,
         this.opts.initialComputeWgsl,
-        (m) => device.createComputePipelineAsync(this.computeDescriptor(gpu, m)),
+        (m) => device.createComputePipelineAsync(free.computeDescriptor(m)),
         this.now,
       ),
       buildPipeline(
         device,
-        this.opts.renderWgsl ?? defaultRenderWgsl,
-        (m) => device.createRenderPipelineAsync(this.renderDescriptor(gpu, m)),
+        this.opts.renderWgsl ?? freeRenderWgsl('orbit'),
+        (m) => device.createRenderPipelineAsync(free.renderDescriptor(m)),
         this.now,
       ),
     ]);
@@ -568,29 +502,6 @@ export class Engine {
     if (!context) throw new Error('WebGPU: canvas.getContext("webgpu") returned null');
     context.configure({ device, format, alphaMode: 'opaque' });
     return context;
-  }
-
-  private computeDescriptor(gpu: Gpu, module: GPUShaderModule): GPUComputePipelineDescriptor {
-    return {
-      label: 'particles compute',
-      layout: gpu.computeLayout,
-      compute: { module, entryPoint: 'main' },
-    };
-  }
-
-  private renderDescriptor(gpu: Gpu, module: GPUShaderModule): GPURenderPipelineDescriptor {
-    const add: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one', operation: 'add' };
-    return {
-      label: 'particles render',
-      layout: gpu.renderLayout,
-      vertex: { module, entryPoint: 'vs' },
-      fragment: {
-        module,
-        entryPoint: 'fs',
-        targets: [{ format: gpu.format, blend: { color: add, alpha: add } }],
-      },
-      primitive: { topology: 'point-list' },
-    };
   }
 
   // No recovery: the engine stays dead and every apply resolves 'disposed' with
@@ -637,24 +548,17 @@ export class Engine {
       ['render', this.slots.render.swap()],
     ];
 
-    writeParams(this.paramsData, {
+    gpu.free.writeParams({
       time: this.simTime,
       deltaTime: dt,
       width: canvas.width,
       height: canvas.height,
       midi: this.midiSource?.(),
     });
-    gpu.device.queue.writeBuffer(gpu.params, 0, this.paramsData);
 
     const encoder = gpu.device.createCommandEncoder();
     const compute = this.slots.compute.current;
-    if (compute) {
-      const pass = encoder.beginComputePass();
-      pass.setPipeline(compute.value);
-      pass.setBindGroup(ENGINE_LAYOUT.bindGroup, gpu.computeBindGroup);
-      pass.dispatchWorkgroups(workgroupCount(this.particleCount));
-      pass.end();
-    }
+    if (compute) gpu.free.encodeCompute(encoder, compute.value);
     const render = this.slots.render.current;
     const pass = encoder.beginRenderPass({
       colorAttachments: [
@@ -666,11 +570,7 @@ export class Engine {
         },
       ],
     });
-    if (render) {
-      pass.setPipeline(render.value);
-      pass.setBindGroup(ENGINE_LAYOUT.bindGroup, gpu.renderBindGroup);
-      pass.draw(this.particleCount);
-    }
+    if (render) gpu.free.drawOrbit(pass, render.value);
     pass.end();
     gpu.device.queue.submit([encoder.finish()]);
 

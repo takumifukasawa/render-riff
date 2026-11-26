@@ -12,12 +12,22 @@ import { Stage3View as Controller, type Stage3ViewState } from './view/stage3-vi
 import { orientationUvTransform } from '../../../shared/orientation';
 import { ParamRegistry } from '@render-riff/params';
 import { SharedResourceRegistry } from '@render-riff/gpu-pass';
+import { FreeParticlesPass } from '@render-riff/vfx';
 import { createAppField, fieldActionKey, type AppField } from './field/field';
 import { FieldHud } from './field/FieldHud';
 import { bindMidiToParams, getMidi } from '../midi';
-import { installVfxDevHook, VFX_INITIAL_THROTTLE } from './vfx/dev';
+import { installVfxDevHook, VFX_FREE_ON, VFX_INITIAL_THROTTLE } from './vfx/dev';
 import { VfxHud } from './vfx/VfxHud';
 import { createAppVfxLayer, type AppVfxLayer } from './vfx/vfx-layer';
+import { setActiveVfxLayer } from './vfx/active-layer';
+import { setActiveFieldPass } from './field/active-field';
+import {
+  FIELD_FUNCTION_ID,
+  laneFunctionId,
+  loadFieldSource,
+  loadLaneSources,
+  getFunctionSessions,
+} from '../editor/functions/app-functions';
 
 /** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
 const AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
@@ -75,7 +85,13 @@ function Stage3Canvas() {
       midiSlots: () => getMidi().slots,
       initialThrottle: VFX_INITIAL_THROTTLE,
       shared,
+      // Lane `update` diagnostics belong to that lane's editable function (editor switcher).
+      onDiagnostics: (laneId, list) =>
+        getFunctionSessions().setDiagnostics(laneFunctionId(laneId), list),
     });
+    // The editor applies lane edits through this layer; saved lane sources go live on open.
+    setActiveVfxLayer(layer);
+    void loadLaneSources(window.api?.sketch);
     const unHook = installVfxDevHook(layer);
     setVfx(layer);
     const c = new Controller({
@@ -93,8 +109,11 @@ function Stage3Canvas() {
       compile: compile ? (req) => compile.compile(req) : null,
       pose: () => c.rig.capturePose(),
       midiSlots: () => getMidi().slots,
+      onDiagnostics: (list) => getFunctionSessions().setDiagnostics(FIELD_FUNCTION_ID, list),
     });
     setField(fieldCtl);
+    setActiveFieldPass(fieldCtl.pass);
+    void loadFieldSource(window.api?.sketch);
     c.passes.add(fieldCtl.pass);
     c.passes.add(fieldCtl.debug);
     // VFX lanes: transparent slot, after the cube (opaque) and background filled the depth.
@@ -106,11 +125,20 @@ function Stage3Canvas() {
       fieldCtl.act(a);
     };
     window.addEventListener('keydown', onFieldKey);
+    // Free particles (stage 1's 1M particles as a lane): draws the Engine-hosted simulation in
+    // the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
+    const free = new FreeParticlesPass({
+      source: () => getEngine().getFreeParticles(),
+      initialThrottle: VFX_FREE_ON ? 1 : 0,
+      pose: () => c.rig.capturePose(),
+    });
+    c.passes.add(free);
     // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
     const params = new ParamRegistry();
     params.register(c.background);
     for (const s of layer.paramSets()) params.register(s);
     params.register(fieldCtl.pass.params);
+    params.register(free.params);
     const unMidi = bindMidiToParams(params);
     ctl.current = c;
     c.start();
@@ -122,6 +150,8 @@ function Stage3Canvas() {
       c.stop();
       window.removeEventListener('keydown', onFieldKey);
       fieldCtl.dispose();
+      setActiveVfxLayer(null);
+      setActiveFieldPass(null);
       unMidi();
       unHook();
       ctl.current = null;

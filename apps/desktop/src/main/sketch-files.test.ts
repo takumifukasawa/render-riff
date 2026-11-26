@@ -111,4 +111,43 @@ describe('SketchFiles', () => {
     expect(b.map((c) => c.text)).toEqual(['one']);
     disposeA();
   });
+
+  describe('one file per editable function (T309)', () => {
+    const FN = 'vfx-pointcloud';
+
+    it('creates a non-default file from the fallback and leaves acceleration.glsl alone', async () => {
+      await files.load('default');
+      const text = await files.load(FN, 'update.glsl', '// default update\n');
+      expect(text).toBe('// default update\n');
+      expect(await readFile(join(root, FN, 'update.glsl'), 'utf8')).toBe(text);
+      // Later loads read the file, not the fallback.
+      await files.save(FN, '// mine\n', 'update.glsl');
+      expect(await files.load(FN, 'update.glsl', '// default update\n')).toBe('// mine\n');
+      expect(await files.load('default')).toBe(DEFAULT_ACCELERATION);
+    });
+
+    it('throws ENOENT for a missing non-default file without a fallback', async () => {
+      await expect(files.load(FN, 'update.glsl')).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    it('rejects file names that are not <name>.glsl', async () => {
+      await expect(files.load(FN, '../x.glsl', 'x')).rejects.toThrow(/invalid sketch file/);
+      await expect(files.save(FN, 'x', 'update.txt')).rejects.toThrow(/invalid sketch file/);
+    });
+
+    it('reports external edits per file with the file name; the default file stays unchanged', async () => {
+      await files.load(FN, 'update.glsl', 'a');
+      await files.load('default');
+      const seen: SketchChange[] = [];
+      const seenDefault: SketchChange[] = [];
+      await files.watch(FN, (c) => seen.push(c), 'update.glsl');
+      await files.watch('default', (c) => seenDefault.push(c));
+      await files.save(FN, 'own save', 'update.glsl'); // echo is suppressed
+      await writeFile(join(root, FN, 'update.glsl'), 'external', 'utf8');
+      await waitFor(() => seen.length > 0);
+      await sleep(100);
+      expect(seen).toEqual([{ name: FN, file: 'update.glsl', text: 'external' }]);
+      expect(seenDefault).toEqual([]);
+    });
+  });
 });

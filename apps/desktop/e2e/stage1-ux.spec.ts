@@ -5,6 +5,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Page } from '@playwright/test';
 import { BASE_GLSL, FAST_GLSL, expect, test } from './fixtures';
 
 const sketchFile = resolve(
@@ -14,12 +15,28 @@ const sketchFile = resolve(
 
 test.describe.configure({ mode: 'serial' });
 
+/**
+ * Drain the sketch-file watcher before a test starts. Earlier writes (the previous test's restore,
+ * another spec's restore) are debounced 100 ms and compared with the last content the watcher saw,
+ * so their event can land inside the next test and replace its notice / swallow its own write as an
+ * echo. Two writes of distinct text, each awaited on the app's own observable reload (the editor
+ * showing it), collapse every pending event into one the editor has already processed.
+ */
+async function settleWatcher(page: Page) {
+  const editor = page.locator('.cm-content');
+  await writeFile(sketchFile, `${BASE_GLSL}\n// sync-a\n`);
+  await expect(editor).toContainText('// sync-a', { timeout: 10_000 });
+  await writeFile(sketchFile, BASE_GLSL);
+  await expect(editor).not.toContainText('// sync-a', { timeout: 10_000 });
+}
+
 let original = '';
 test.beforeEach(async ({ hook }) => {
   original = await readFile(sketchFile, 'utf8');
   // Known applied state, and the editor adopts BASE_GLSL as its clean (loaded) text.
   expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
   await hook.waitFrames(5);
+  await settleWatcher(hook.page);
 });
 test.afterEach(async () => {
   await writeFile(sketchFile, original);

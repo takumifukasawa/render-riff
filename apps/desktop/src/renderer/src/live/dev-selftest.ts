@@ -1,10 +1,10 @@
 // Scripted dev verification (VITE_RENDER_RIFF_SELFTEST=1 ELECTRON_ENABLE_LOGGING=1 npm run dev).
 // Drives window.__renderRiffTest through the stage-1 scenarios and logs one
 // `[selftest]` line per check. Not part of the shipped behaviour.
-import { ENGINE_LAYOUT } from '../engine/layout';
+import { FREE_LAYOUT } from '@render-riff/vfx';
 import type { RenderRiffTestHook } from './test-hooks';
 
-const FLOATS = ENGINE_LAYOUT.particle.size / 4;
+const FLOATS = FREE_LAYOUT.particle.size / 4;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function waitFrames(hook: RenderRiffTestHook, n: number): Promise<void> {
