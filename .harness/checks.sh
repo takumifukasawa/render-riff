@@ -32,6 +32,8 @@ check fast "lint"      "npm run lint --silent || { echo 'ESLint 失敗。npx esl
 check fast "typecheck" "npm run typecheck --silent || { echo '型エラー。出力の file(line,col) を直す。strict を緩めない。'; exit 1; }"
 check fast "format"    "npm run format:check --silent || { echo 'Prettier 違反。npm run format で整形してから再実行。'; exit 1; }"
 check fast "scripts syntax (node --check)" "for f in scripts/*.mjs; do node --check \"\$f\" || { echo \"構文エラー: \$f。上の出力の行を直す。\"; exit 1; }; done"
+# --- render-riff (T312): packages never import apps/*; packages import only declared deps; browser packages use no node: builtins ---
+check fast "package dependency direction" "node scripts/check-package-deps.mjs || { echo '依存の向き違反。上の各行の指示に従う（packages は apps/* を import しない。必要なコードはパッケージへ移すか、アプリ側から注入する）。docs/architecture.md の Dependency direction。'; exit 1; }"
 # --- render-riff (T03): WASM build before vitest (the vitest check also builds it when dist/ is missing) ---
 check on "crates/ packages/shader-compiler-wasm/ scripts/build-wasm.sh Cargo.toml Cargo.lock" "wasm build" "bash scripts/build-wasm.sh || { echo 'WASM ビルド失敗。bash scripts/build-wasm.sh の出力を見る。wasm-bindgen-cli は Cargo.lock の wasm-bindgen と同版を .tools/ に入れる（スクリプトが自動）。wasm-pack は使わない。crates/shader-compiler/README.md#wasm'; exit 1; }"
 # vitest.config.ts includes apps/*/src and packages/*/src (.test.ts/.tsx), so apps/ios web tests are picked up once they exist
