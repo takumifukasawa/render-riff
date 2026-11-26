@@ -1,0 +1,245 @@
+import { SharedResourceRegistry, type FrameContext } from '@render-riff/gpu-pass';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.stubGlobal('GPUBufferUsage', {
+  MAP_READ: 1,
+  COPY_SRC: 4,
+  COPY_DST: 8,
+  UNIFORM: 64,
+  STORAGE: 128,
+  QUERY_RESOLVE: 512,
+});
+
+import { FieldPass } from './field-pass';
+import {
+  depthSplatAdd,
+  FIELD_DEPTH_SPLAT_BUDGET,
+  FIELD_MAX_ADD,
+  FIELD_MAX_FIXED,
+  guardedAdd,
+} from './fixed-point';
+import { FIELD_MAX_CELLS, fitGrid } from './grid';
+import { PassTimers } from './timer';
+
+function fakeDevice() {
+  const buffers: { size: number; destroyed: boolean; destroy(): void }[] = [];
+  const device = {
+    features: new Set<string>(),
+    createBuffer: (d: { size: number }) => {
+      const b = {
+        size: d.size,
+        destroyed: false,
+        destroy() {
+          b.destroyed = true;
+        },
+      };
+      buffers.push(b);
+      return b;
+    },
+    createBindGroupLayout: () => ({}),
+    createPipelineLayout: () => ({}),
+    createShaderModule: () => ({ getCompilationInfo: async () => ({ messages: [] }) }),
+    createComputePipeline: () => ({}),
+    createComputePipelineAsync: async () => ({ id: 'live' }),
+    createBindGroup: () => ({}),
+    pushErrorScope: () => {},
+    popErrorScope: async () => null,
+    queue: { writeBuffer() {} },
+  };
+  return { device: device as unknown as GPUDevice, buffers };
+}
+
+function ctx(device: GPUDevice): FrameContext {
+  return {
+    device,
+    cam: { hasCapture: false },
+    capture: { hasDepth: false, frameId: null, version: 0 },
+    time: 0,
+    dt: 1 / 60,
+    frameIndex: 0,
+  } as unknown as FrameContext;
+}
+
+const quiet = { info() {}, warn() {} };
+
+describe('field grid robustness (F301-1)', () => {
+  it('fitGrid enlarges the cell instead of exceeding FIELD_MAX_CELLS', () => {
+    const { grid, clamped } = fitGrid({ size: [16, 16, 16], cell: 0.02, center: [0, 0, 0] });
+    expect(clamped).toBe(true);
+    expect(grid.cells).toBeLessThanOrEqual(FIELD_MAX_CELLS);
+    expect(grid.cell).toBeGreaterThan(0.02);
+    expect(fitGrid({ size: [4, 2.5, 4], cell: 0.125, center: [0, 0, 0] }).clamped).toBe(false);
+    expect(() => fitGrid({ size: [4, 4, 4], cell: Number.NaN, center: [0, 0, 0] })).toThrow();
+  });
+
+  it('the declared param ranges alone can never exceed the cap', () => {
+    const p = new FieldPass({ shared: new SharedResourceRegistry(), log: quiet });
+    p.params.set('size', [1e9, 1e9, 1e9] as never);
+    p.params.set('cell', 1e-9);
+    const v = p.params.values();
+    const dims = (v.size as unknown as number[]).map((s) => Math.ceil(s / v.cell));
+    expect(dims[0]! * dims[1]! * dims[2]!).toBeLessThanOrEqual(FIELD_MAX_CELLS);
+  });
+
+  it('prepare() with oversized params keeps working: no throw, cells <= cap, error reported', () => {
+    const { device } = fakeDevice();
+    const errors: (string | null)[] = [];
+    const pass = new FieldPass({
+      shared: new SharedResourceRegistry(),
+      log: quiet,
+      onError: (m) => errors.push(m),
+    });
+    pass.prepare(ctx(device));
+    // bypass the declared range (a host hook or a stale saved value)
+    (pass.params as unknown as { values(): unknown }).values = () => ({
+      enabled: true,
+      size: [16, 16, 16],
+      cell: 0.02,
+      decay: 4,
+      diffusion: 6,
+      recenterDistance: 2,
+      'depth.enabled': true,
+      'depth.weight': 0.02,
+      'depth.gridCols': 160,
+      'depth.gridRows': 120,
+      'depth.minConfidence': 1,
+      'depth.includeHuman': true,
+      'depth.includeNonHuman': true,
+    });
+    (pass as unknown as { regridPending: boolean }).regridPending = true;
+    expect(() => pass.prepare(ctx(device))).not.toThrow();
+    expect(pass.grid.cells).toBeLessThanOrEqual(FIELD_MAX_CELLS);
+    expect(pass.stats().error).toMatch(/too large/);
+    expect(errors.at(-1)).toMatch(/too large/);
+    expect(() => pass.prepare(ctx(device))).not.toThrow();
+  });
+
+  it('an invalid grid (NaN cell) keeps the last valid grid and reports, every frame', () => {
+    const { device } = fakeDevice();
+    const pass = new FieldPass({ shared: new SharedResourceRegistry(), log: quiet });
+    pass.prepare(ctx(device));
+    const before = pass.grid;
+    (pass.params as unknown as { values(): unknown }).values = () => ({
+      enabled: true,
+      size: [4, 2.5, 4],
+      cell: Number.NaN,
+      decay: 4,
+      diffusion: 6,
+      recenterDistance: 2,
+      'depth.enabled': false,
+      'depth.weight': 0.02,
+      'depth.gridCols': 1,
+      'depth.gridRows': 1,
+      'depth.minConfidence': 1,
+      'depth.includeHuman': true,
+      'depth.includeNonHuman': true,
+    });
+    (pass as unknown as { regridPending: boolean }).regridPending = true;
+    expect(() => pass.prepare(ctx(device))).not.toThrow();
+    expect(pass.grid.dims).toEqual(before.dims);
+    expect(pass.grid.cell).toBe(before.cell);
+    expect(pass.stats().error).toMatch(/keeping the last one/);
+    pass.recenter([1, 1, 1]);
+    expect(pass.grid.center).toEqual([1, 1, 1]);
+    expect(pass.grid.dims).toEqual(before.dims);
+  });
+});
+
+describe('FieldPass revision slot across re-attach (F301-2)', () => {
+  it('fieldUpdate edits after destroy() + re-attach are applied, not stale', async () => {
+    const { device } = fakeDevice();
+    let nextRev = 0;
+    const targets: { applyCompute(w: string, r: number): Promise<{ status: string }> }[] = [];
+    const pass = new FieldPass({
+      shared: new SharedResourceRegistry(),
+      log: quiet,
+      liveUpdate: (target) => {
+        nextRev = 0; // a fresh apply controller restarts at revision 1
+        targets.push(target);
+        return {
+          apply: async () => {
+            const r = ++nextRev;
+            const res = await target.applyCompute('// wgsl', r);
+            return { revision: r, status: res.status };
+          },
+        };
+      },
+    });
+    pass.prepare(ctx(device));
+    for (let i = 0; i < 3; i++) {
+      const p = pass.applyUpdate('x');
+      await new Promise((r) => setTimeout(r, 0));
+      pass.prepare(ctx(device)); // swap
+      pass.afterSubmit();
+      expect((await p)?.status).toBe('applied');
+    }
+    pass.destroy();
+    pass.prepare(ctx(device)); // re-attach: new controller, revision 1 again
+    await new Promise((r) => setTimeout(r, 0));
+    const p = pass.applyUpdate('y');
+    await new Promise((r) => setTimeout(r, 0));
+    pass.prepare(ctx(device));
+    pass.afterSubmit();
+    expect((await p)?.status).toBe('applied');
+  });
+});
+
+describe('fixed-point headroom (F301-6)', () => {
+  it('depth splat add shrinks so 1M samples in one cell cannot wrap', () => {
+    const samples = 1024 * 1024;
+    const add = depthSplatAdd(16, samples);
+    expect(add).toBeLessThan(FIELD_MAX_ADD);
+    expect(add * samples).toBeLessThanOrEqual(FIELD_DEPTH_SPLAT_BUDGET);
+    // worst case: a saturated cell (<= 2^31 after the update clamp) takes every sample's add
+    expect(FIELD_MAX_FIXED + add * samples).toBeLessThan(2 ** 32);
+    // the default grid keeps its full resolution
+    expect(depthSplatAdd(0.02, 160 * 120)).toBe(5);
+    expect(depthSplatAdd(16, 160 * 120)).toBe(FIELD_MAX_ADD);
+  });
+
+  it('guardedAdd saturates on the value the add saw', () => {
+    expect(guardedAdd(100, 5)).toBe(105);
+    expect(guardedAdd(FIELD_MAX_FIXED, 5)).toBe(FIELD_MAX_FIXED + 5);
+    expect(guardedAdd(FIELD_MAX_FIXED + 5, 5)).toBe(FIELD_MAX_FIXED + 5);
+  });
+
+  it('the depth kernel and the SplatDensity block use the atomicAdd result', async () => {
+    const { DEPTH_SPLAT_WGSL } = await import('./shaders');
+    expect(DEPTH_SPLAT_WGSL).toMatch(/let old = atomicAdd/);
+    expect(DEPTH_SPLAT_WGSL).not.toMatch(/atomicLoad\(&density/);
+  });
+});
+
+describe('PassTimers dispose guard (F301-5)', () => {
+  it('a map that resolves after dispose() does not touch the destroyed buffer', async () => {
+    vi.stubGlobal('GPUMapMode', { READ: 1 });
+    let resolveMap!: () => void;
+    const read = {
+      mapAsync: () => new Promise<void>((r) => (resolveMap = r)),
+      getMappedRange: vi.fn(() => {
+        throw new Error('destroyed');
+      }),
+      unmap: vi.fn(),
+      destroy: vi.fn(),
+    };
+    const dev = {
+      features: new Set(['timestamp-query']),
+      createQuerySet: () => ({ destroy() {} }),
+      createBuffer: (d: { usage: number }) => (d.usage & 1 ? read : { destroy() {} }),
+    } as unknown as GPUDevice;
+    const t = new PassTimers(dev, ['a'], 'x');
+    const enc = { resolveQuerySet() {}, copyBufferToBuffer() {} } as unknown as GPUCommandEncoder;
+    t.beginFrame(1000);
+    t.writes('a');
+    t.endFrame(enc);
+    t.afterSubmit();
+    t.dispose();
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    resolveMap();
+    await new Promise((r) => setTimeout(r, 5));
+    process.off('unhandledRejection', unhandled);
+    expect(read.getMappedRange).not.toHaveBeenCalled();
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+});

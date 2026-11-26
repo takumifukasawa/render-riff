@@ -48,6 +48,32 @@ export function makeGrid(c: FieldGridConfig): FieldGrid {
   return { dims, cells, cell: c.cell, origin, center: [...c.center] as unknown as Vec3 };
 }
 
+export interface FittedGrid {
+  grid: FieldGrid;
+  /** True when the requested cell was enlarged so the grid fits FIELD_MAX_CELLS. */
+  clamped: boolean;
+}
+
+/**
+ * Like makeGrid, but a request with too many cells gets a larger cell (the smallest 2 % step
+ * that fits) instead of throwing, so any finite positive size / cell yields a usable grid.
+ * Still throws on a non-finite or non-positive size / cell (the caller keeps its last grid).
+ */
+export function fitGrid(c: FieldGridConfig): FittedGrid {
+  if (!Number.isFinite(c.cell)) throw new Error(`field: cell must be finite (got ${c.cell})`);
+  for (const s of c.size) if (!Number.isFinite(s)) throw new Error(`field: size must be finite`);
+  let cell = c.cell;
+  for (let i = 0; i < 200; i++) {
+    try {
+      return { grid: makeGrid({ ...c, cell }), clamped: cell !== c.cell };
+    } catch (e) {
+      if (!(cell > 0) || !/cells, at most/.test((e as Error).message)) throw e;
+      cell *= 1.02;
+    }
+  }
+  throw new Error('field: cannot fit the box into FIELD_MAX_CELLS');
+}
+
 export function cellIndex(g: Pick<FieldGrid, 'dims'>, x: number, y: number, z: number): number {
   return x + g.dims[0] * (y + g.dims[1] * z);
 }

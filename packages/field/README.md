@@ -30,9 +30,24 @@ automatically (`autoRecenter`, default on). Changing `size` / `cell` reallocates
 ## Density: fixed point
 
 WGSL has only integer atomics, so the density is `atomic<u32>`: stored = `round(d * 256)`.
-Every update step clamps to `[0, 2^31]` stored (NaN -> 0); one splat add is clamped to 2^12
-(density 16), so 524288 adds per cell and frame can never wrap. Splats also skip a cell already
-above 2^31 (`atomicLoad` guard), so only adds racing between that load and the add can exceed it.
+Every update step clamps to `[0, 2^31]` stored (NaN -> 0), leaving 2^31 of headroom in the u32.
+
+Overflow math (`fixed-point.ts`):
+
+- Splats do `old = atomicAdd(cell, add)` and `atomicSub(cell, add)` when `old > 2^31` (the cell
+  was already saturated). The check uses the value the add saw, so there is no load-then-add race.
+- The depth splat's add is sized per dispatch: `depthSplatAdd(weight, cols * rows)` =
+  `min(encodeAdd(weight), floor(2^30 / samples))`. All samples may hit one cell (phone against a
+  wall), and `samples` adds of at most `2^30 / samples` sum to at most 2^30, half the headroom.
+  1,048,576 samples (the 1024 x 1024 maximum) -> add <= 1024 (density 4); the default 160 x 120 is
+  unaffected (cap 55924 > the 4096 add clamp).
+- The other half of the headroom is for the VFX `SplatDensity` lanes (one add <= 2^12). They can
+  wrap a cell only with more than 2^31 / add same-cell adds in one frame (524288 at the max add).
+
+Grid sizing: `size` max 8 m and `cell` min 0.05 m bound the grid to 160^3 cells, within
+`FIELD_MAX_CELLS` (4,194,240). `FieldPass` still fits any other request with `fitGrid` (a larger
+cell, reported in `stats().error`) and keeps the last valid grid on an invalid one (NaN, <= 0),
+never throwing per frame.
 
 ## Frame (one encoder)
 

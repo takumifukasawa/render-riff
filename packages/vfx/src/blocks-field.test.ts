@@ -35,6 +35,13 @@ describe('field blocks (SplatDensity / AvoidDensity)', () => {
     expect(s.spawn).not.toContain('@group(1)');
   });
 
+  it('SplatDensity saturates on the atomicAdd result, not on a racy atomicLoad (F301-6)', () => {
+    const s = generateLaneShaders(resolveEffect(withFieldBlocks()));
+    expect(s.post).toMatch(/let old = atomicAdd\(&fieldDensity\[i\], add\);/);
+    expect(s.post).toMatch(/if \(old > 2147483648u\) \{ atomicSub\(&fieldDensity\[i\], add\); \}/);
+    expect(s.post).not.toContain('atomicLoad(&fieldDensity[i]) > 2147483648u');
+  });
+
   it('effects without them generate no group 1 (unchanged kernels)', () => {
     const s = generateLaneShaders(resolveEffect(POINT_CLOUD));
     expect(s.shared).toEqual({ post: [], spawn: [] });

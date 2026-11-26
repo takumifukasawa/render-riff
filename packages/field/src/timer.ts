@@ -14,6 +14,7 @@ export class PassTimers<K extends string> {
   private readonly cpuStart: Partial<Record<K, number>> = {};
   private readonly written = new Set<K>();
   private mapping = false;
+  private disposed = false;
   private due = false;
   private sample = false;
   private last = -Infinity;
@@ -91,13 +92,14 @@ export class PassTimers<K extends string> {
   }
 
   afterSubmit(): void {
-    if (!this.due || !this.readBuf) return;
+    if (this.disposed || !this.due || !this.readBuf) return;
     this.due = false;
     this.mapping = true;
     const read = this.readBuf;
     const done = new Set(this.written);
     read.mapAsync(GPUMapMode.READ).then(
       () => {
+        if (this.disposed) return;
         const t = new BigInt64Array(read.getMappedRange().slice(0));
         read.unmap();
         this.keys.forEach((k, i) => {
@@ -114,6 +116,7 @@ export class PassTimers<K extends string> {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.querySet?.destroy();
     this.resolveBuf?.destroy();
     this.readBuf?.destroy();

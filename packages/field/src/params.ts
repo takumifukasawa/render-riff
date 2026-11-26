@@ -28,9 +28,12 @@ export const FIELD_PARAMS = defineParams('field', [
     type: 'vec3',
     default: DEFAULT_FIELD_SIZE,
     min: 0.25,
-    max: 16,
+    max: 8,
     liveSafe: false,
-    description: 'World box size (rounded up to whole cells). Reallocates and clears.',
+    description:
+      'World box size (rounded up to whole cells). Reallocates and clears. Max 8 m with the ' +
+      'minimum cell 0.05 m = 160^3 cells, always within FIELD_MAX_CELLS; the pass still ' +
+      'fits (enlarges the cell) any other combination.',
   },
   {
     id: 'cell',
@@ -39,7 +42,7 @@ export const FIELD_PARAMS = defineParams('field', [
     unit: 'm',
     type: 'float',
     default: DEFAULT_FIELD_CELL,
-    min: 0.02,
+    min: 0.05,
     max: 1,
     liveSafe: false,
     description: 'Cell edge. Reallocates and clears.',
