@@ -96,6 +96,11 @@ test.beforeAll(async () => {
         seconds: 3,
       }),
     );
+    // T316: held (and reported) portrait: the `landscape` mode must never show it.
+    writeFileSync(
+      join(recordings, 'portrait.rrclip'),
+      await generateDemoClip({ orientation: 'portrait', metaOrientation: 'portrait', seconds: 3 }),
+    );
   } else copyFileSync(process.env['RENDER_RIFF_DEMO_CLIP']!, clipPath);
   app = await electron.launch({
     args: ['.', `--user-data-dir=${userData}`],
@@ -402,4 +407,81 @@ test('T315: a fresh play shows the pose orientation from the first frame (no fla
   for (const x of samples) {
     expect(x).toMatchObject({ o: 'landscapeRight', s: 'pose' });
   }
+});
+
+/** Records (orientation, source, mode) of every frame shown from now on, in `window.__t316`. */
+type Sample = { n: number; o: string | null; s: string | null; m: string };
+const recordOrientation = (): Promise<void> =>
+  page.evaluate(() => {
+    const w = window as unknown as { __t316: Sample[]; __t316on?: boolean };
+    w.__t316 = [];
+    if (w.__t316on) return;
+    w.__t316on = true;
+    let last = -1;
+    const tick = () => {
+      const st = window.__renderRiffStage3!.state();
+      if (st.framesShown !== last) {
+        last = st.framesShown;
+        w.__t316.push({
+          n: st.framesShown,
+          o: st.orientation,
+          s: st.orientationSource,
+          m: st.orientationMode,
+        });
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+const recorded = (): Promise<Sample[]> =>
+  page.evaluate(() => (window as unknown as { __t316: Sample[] }).__t316);
+const shownFrames = (): Promise<number> =>
+  page.evaluate(() => window.__renderRiffStage3!.state().framesShown);
+
+test('T316: lock keeps the orientation across Stop / Play of a clip held the other landscape way', async () => {
+  test.skip(!SYNTHETIC, 'needs the synthetic clip variants');
+  test.setTimeout(90_000);
+  // rotlock.rrclip (landscapeRight) is playing from the previous test; lock it via the panel.
+  await page.getByTestId('orientation-mode-lock').click();
+  await expect(page.getByTestId('orientation-mode-lock')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('stage3-status-line')).toContainText('landscapeRight (locked)');
+  await page.evaluate(() => window.api!.capture.stopPlayback());
+  await recordOrientation();
+  const base = await shownFrames();
+  // demo.rrclip is held landscapeLeft: without the lock the view would flip at once (T315).
+  await page.evaluate(() => window.api!.capture.play({ file: 'demo.rrclip', loop: true }));
+  await expect.poll(shownFrames, { timeout: 30_000 }).toBeGreaterThan(base + 10);
+  const samples = (await recorded()).filter((x) => x.n > base);
+  expect(samples.length).toBeGreaterThan(3);
+  for (const x of samples) expect(x).toMatchObject({ o: 'landscapeRight', s: 'locked', m: 'lock' });
+});
+
+test('T316: landscape mode never reports portrait for a portrait-pose clip; 4-way does', async () => {
+  test.skip(!SYNTHETIC, 'needs the synthetic clip variants');
+  test.setTimeout(90_000);
+  await page.getByTestId('orientation-mode-landscape').click();
+  await page.evaluate(() => window.api!.capture.stopPlayback());
+  await recordOrientation();
+  let base = await shownFrames();
+  await page.evaluate(() => window.api!.capture.play({ file: 'portrait.rrclip', loop: true }));
+  await expect.poll(shownFrames, { timeout: 30_000 }).toBeGreaterThan(base + 10);
+  let samples = (await recorded()).filter((x) => x.n > base);
+  expect(samples.length).toBeGreaterThan(3);
+  for (const x of samples) {
+    expect(['landscapeLeft', 'landscapeRight']).toContain(x.o);
+    expect(x.m).toBe('landscape');
+  }
+  await expect(page.getByTestId('stage3-status-line')).toContainText('landscape-auto');
+
+  // The same clip in 4-way mode is shown as portrait.
+  await page.getByTestId('orientation-mode-auto4').click();
+  await page.evaluate(() => window.api!.capture.stopPlayback());
+  await recordOrientation();
+  base = await shownFrames();
+  await page.evaluate(() => window.api!.capture.play({ file: 'portrait.rrclip', loop: true }));
+  await expect.poll(shownFrames, { timeout: 30_000 }).toBeGreaterThan(base + 10);
+  samples = (await recorded()).filter((x) => x.n > base);
+  expect(samples.length).toBeGreaterThan(3);
+  for (const x of samples) expect(x).toMatchObject({ o: 'portrait', s: 'pose', m: 'auto4' });
+  await page.getByTestId('orientation-mode-landscape').click();
 });
