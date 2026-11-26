@@ -81,3 +81,8 @@
 - Symptom: an iPhone CoreDevice UUID appeared as a default in two helper scripts; found only in the stage-2 final review; the (public, not yet pushed) repo needed `git filter-repo` over all branches.
 - Cause: the orchestrator pasted the identifier into implementer prompts; the harness had no commit-time leak check (pre-commit = project checks only; push-gate mechanically blocks only claude.ai links). Reported upstream: agent-harness#1.
 - Fix / if it recurs: never put device UDIDs, signing team IDs, device names or local IPs in prompts (resolve at runtime: `scripts/resolve-device.mjs`, `RENDER_RIFF_DEVICE`). Leak hooks are installed: `leak-audit: staged` in `.harness/checks.sh`, `.githooks/commit-msg`, `.githooks/pre-push`; private terms live in gitignored `.public-check.local` — create it on every machine that commits.
+
+## 2026-11-26 Do not share one Cargo `target` across worktrees
+- Symptom: in a parallel worktree, `cargo test` failed with an unresolved import of a module that existed in that branch, and the WASM `dist/` lacked new exports (stale artifact) — harness checks failed for non-code reasons (T304).
+- Cause: worktrees symlinked `target` to the main repo's; Cargo gives path packages the same hash in every worktree, so builds from different branches overwrite each other.
+- Fix / if it recurs: give each worktree its own `target` (no symlink; first build is slower). If a shared target was used, `touch crates/shader-compiler*/src/lib.rs && bash scripts/build-wasm.sh` before running checks.
