@@ -26,4 +26,22 @@ describe('shared sources', () => {
     expect([live.kind, rec.kind]).toEqual(['live', 'recorded']);
     expect(requestFramePort).toHaveBeenCalledTimes(1);
   });
+
+  it('a closed source is not handed out again; the next one re-requests the frame port', async () => {
+    const requestFramePort = vi.fn();
+    vi.stubGlobal('window', {
+      api: { capture: { requestFramePort } },
+      addEventListener() {},
+      removeEventListener() {},
+    });
+    const m = await import('./shared-sources');
+    const a = m.getCaptureSource('live')!;
+    const other = m.getCaptureSource('recorded')!;
+    expect(requestFramePort).toHaveBeenCalledTimes(1);
+    a.close();
+    other.close(); // last hub listener leaves
+    const b = m.getCaptureSource('live')!;
+    expect(b).not.toBe(a);
+    expect(requestFramePort).toHaveBeenCalledTimes(2);
+  });
 });

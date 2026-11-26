@@ -30,7 +30,15 @@ export function getCaptureSource(kind: CaptureInputKind): CaptureSource | null {
   if (cached) return cached;
   const h = getCaptureHub();
   if (!h) return null;
-  const s = createCaptureSource(kind, h);
+  const raw = createCaptureSource(kind, h);
+  // A closed source is dead (it unsubscribed from the hub): do not hand it out again.
+  const s: CaptureSource = {
+    ...raw,
+    close() {
+      raw.close();
+      if (sources.get(kind) === s) sources.delete(kind);
+    },
+  };
   sources.set(kind, s);
   return s;
 }

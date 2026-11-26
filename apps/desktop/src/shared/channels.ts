@@ -19,4 +19,6 @@ export const CHANNELS = {
   captureStatus: 'capture:status',
   /** main -> preload: a MessagePort carrying frames from the capture utility. */
   capturePort: 'capture:port',
+  /** preload -> main: the page released its frame port and wants a new one. */
+  captureRequestPort: 'capture:request-port',
 } as const;

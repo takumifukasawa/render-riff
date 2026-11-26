@@ -16,7 +16,8 @@ import {
 } from '../shared/ipc-validation';
 import { createCaptureHost, type CaptureUtilityHandle } from './capture-host';
 import { installQuitFinalizer } from './capture-quit';
-import { guardedHandle } from './ipc-guard';
+import { guardedHandle, trustedOrigins } from './ipc-guard';
+import { isTrustedSenderUrl } from '../shared/ipc-validation';
 
 function recordingsDir(): string {
   return join(app.getPath('userData'), 'recordings');
@@ -108,6 +109,11 @@ export function setupCapture() {
       type: 'play-seek',
       index: assertFrameIndex(index),
     })) as PlaybackStatus;
+  });
+  // A page that released its frame port (last listener left) asks for a new one.
+  ipcMain.on(CHANNELS.captureRequestPort, (e) => {
+    if (!isTrustedSenderUrl(e.senderFrame?.url ?? '', trustedOrigins())) return;
+    host.attachRenderer();
   });
   installQuitFinalizer(app, host);
   return {
