@@ -35,6 +35,8 @@ export function framePayload(frameId: number, sentAt = Date.now(), sessionId?: s
 export class FakeLink implements CaptureLink {
   sent: Message[] = [];
   closed = false;
+  /** closeAfterFlush() was used (the session wants `stop` flushed before the socket goes). */
+  flushedClose = false;
   closeError: Error | undefined;
   private msgCbs: ((m: RawMessage) => void)[] = [];
   private closeCbs: ((err?: Error) => void)[] = [];
@@ -64,6 +66,11 @@ export class FakeLink implements CaptureLink {
     this.closed = true;
     this.closeError = err;
     if (this.opened) for (const cb of this.closeCbs) cb(err);
+  }
+
+  closeAfterFlush(): void {
+    this.flushedClose = true;
+    this.close();
   }
 
   onMessage(cb: (m: RawMessage) => void): void {

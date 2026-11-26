@@ -296,6 +296,7 @@ describe('CaptureSession', () => {
     r.session.disconnect();
     expect(ep.last.sentKinds()).toContain('stop');
     expect(ep.last.closed).toBe(true);
+    expect(ep.last.flushedClose).toBe(true); // stop must be flushed, not destroyed away
     await new Promise((res) => setTimeout(res, 50));
     expect(ep.links.length).toBe(1);
     expect(r.session.status().state).toBe('idle');

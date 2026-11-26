@@ -104,6 +104,9 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   });
 }
 
+/** Max. time a closing link may take to flush `stop` before the socket is destroyed. */
+const STOP_FLUSH_MS = 500;
+
 export class CaptureSession {
   /** Device status / error messages, in arrival order (never dropped). */
   onControl: ((m: StatusMessage | ErrorMessage) => void) | null = null;
@@ -277,7 +280,9 @@ export class CaptureSession {
 
   private closeLink(link: CaptureLink): void {
     link.send(encodeControlMessage({ kind: 'stop' }));
-    link.close();
+    // destroy() would discard an unflushed `stop`, and the phone would keep capturing.
+    if (link.closeAfterFlush) link.closeAfterFlush(STOP_FLUSH_MS);
+    else link.close();
   }
 
   private startTimers(): void {
