@@ -39,10 +39,6 @@ Entries below use one heading per item (date + title).
 - The `boxes` debug view of the 3D grid field (T308) draws an instance per cell of the visible window and costs about 2 ms in a wide view. Accepted as default-off (T308 review).
 - Fix: compact the dense cells first (stream-compact the cells above the threshold into an indirect instance list, one pass over the density) so the box draw is proportional to occupied cells, not the window.
 
-## 2026-11-26 Metal timestamp queries are coarse (~0.065 ms)
-- Per-lane GPU ms (VFX HUD, docs/references/stage3-budget.md) are often 0 or one timer step; draw passes are not timed per lane. Judge budgets by the lane sum and the submit-to-done wall time.
-- Fix: time a group of lanes per query, or accumulate over N frames before reading back.
-
 ## 2026-11-26 Free particles anchor needs a phone pose
 - `vfx.free-particles` places the cloud relative to the first phone pose; before any pose (no capture, pose-less source) it sits at world offset 0, i.e. the origin.
 - Fix: a fallback anchor in front of the free camera, or an explicit "anchor now" action.

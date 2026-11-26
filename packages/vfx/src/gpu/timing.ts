@@ -1,8 +1,13 @@
 /**
  * Per-lane GPU time: timestamp-query around the lane's compute pass when the device has the
  * `timestamp-query` feature, else CPU encode time (labelled `cpu`, not comparable to GPU ms).
- * Readback is throttled by the caller (one map in flight at a time).
+ * One map in flight at a time. Metal quantises timestamps (~0.065 ms), so `ms` is the mean of the
+ * last `window` readings (default 16, sampled as often as the map allows); `window: 1` keeps the
+ * raw per-frame reading, throttled by the caller's `wantSample` (debugging path). `msRaw` is
+ * always the latest single reading.
  */
+import { RollingMean } from '@render-riff/gpu-pass';
+
 export type TimingSource = 'gpu' | 'cpu';
 
 export class LaneTimer {
@@ -14,13 +19,18 @@ export class LaneTimer {
   private disposed = false;
   private due = false;
   private cpuStart = 0;
-  /** Last measured milliseconds (null until the first sample). */
+  private readonly mean: RollingMean;
+  /** Milliseconds averaged over `window` readings (null until the first sample). */
   ms: number | null = null;
+  /** Latest single reading, unaveraged (null until the first sample). */
+  msRaw: number | null = null;
 
   constructor(
     private readonly device: GPUDevice,
     label: string,
+    window = 16,
   ) {
+    this.mean = new RollingMean(window);
     this.source = device.features.has('timestamp-query') ? 'gpu' : 'cpu';
     if (this.source === 'gpu') {
       this.querySet = device.createQuerySet({ label: `${label} ts`, type: 'timestamp', count: 2 });
@@ -47,10 +57,18 @@ export class LaneTimer {
   /** After the pass ended: resolve + copy when a readback is wanted and none is in flight. */
   afterPass(encoder: GPUCommandEncoder, wantSample: boolean): void {
     if (this.source === 'cpu') {
-      if (wantSample) this.ms = performance.now() - this.cpuStart;
+      if (wantSample) this.record(performance.now() - this.cpuStart);
       return;
     }
-    if (!wantSample || this.mapping || !this.querySet || !this.resolve || !this.read) return;
+    // Averaging reads back whenever no map is in flight; window 1 follows the caller's throttle.
+    if (
+      !(wantSample || this.mean.size > 1) ||
+      this.mapping ||
+      !this.querySet ||
+      !this.resolve ||
+      !this.read
+    )
+      return;
     encoder.resolveQuerySet(this.querySet, 0, 2, this.resolve, 0);
     encoder.copyBufferToBuffer(this.resolve, 0, this.read, 0, 16);
     this.due = true;
@@ -67,13 +85,18 @@ export class LaneTimer {
         const t = new BigInt64Array(read.getMappedRange().slice(0));
         read.unmap();
         const ns = Number(t[1]! - t[0]!);
-        if (ns >= 0 && ns < 1e10) this.ms = ns / 1e6;
+        if (ns >= 0 && ns < 1e10) this.record(ns / 1e6);
         this.mapping = false;
       },
       () => {
         this.mapping = false;
       },
     );
+  }
+
+  private record(ms: number): void {
+    this.msRaw = ms;
+    this.ms = this.mean.push(ms);
   }
 
   dispose(): void {
