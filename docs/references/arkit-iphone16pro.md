@@ -5,7 +5,8 @@ Raw report: [arkit-iphone16pro-report.json](arkit-iphone16pro-report.json) (run 
 Device: iPhone17,1 (iPhone 16 Pro), iOS 26.4.1 (CoreDevice osVersionNumber), built with Xcode SDK iPhoneOS26.2.
 Config: `ARWorldTrackingConfiguration`, rear camera, device held in portrait; buffers are in sensor (landscape) orientation.
 
-How to re-run: `cd apps/ios; DEVELOPMENT_TEAM=<id> npm run ios:build:device`, `xcrun devicectl device install app ...`,
+The spike code (`DepthSpike.swift`, `--spike-auto`) was removed in S05; it is in git history before commit `d76bf82`.
+How to re-run (on a checkout of that history): `cd apps/ios; DEVELOPMENT_TEAM=<id> npm run ios:build:device`, `xcrun devicectl device install app ...`,
 then `xcrun devicectl device process launch --device <id> --console --terminate-existing dev.renderriff.capture --spike-auto`
 (starts 3 s after load: 10 s depth only, 10 s depth+person). Pull the full report with
 `xcrun devicectl device copy from --device <id> --domain-type appDataContainer --domain-identifier dev.renderriff.capture --source Documents/spike-report.json --destination <file>`.
