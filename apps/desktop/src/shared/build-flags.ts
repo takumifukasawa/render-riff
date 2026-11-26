@@ -1,0 +1,43 @@
+/**
+ * Dev / test switches that are baked into the renderer bundle at build time. They are honoured
+ * by `electron-vite dev` and by an explicit e2e build mode (`electron-vite build --mode e2e`),
+ * and forced off in every other production build, so a release can never ship test hooks or
+ * the capture dev logger by accident.
+ */
+export const BUILD_TIME_FLAGS = [
+  'VITE_CAPTURE_LOG',
+  'VITE_CAPTURE_SCRIPT',
+  'VITE_CAPTURE_TARGET',
+  'VITE_CAPTURE_RECORD_SECONDS',
+  'VITE_CAPTURE_DEBUG_AUTOSHOW',
+  'VITE_RENDER_RIFF_TEST_HOOKS',
+  'VITE_RENDER_RIFF_SELFTEST',
+  'VITE_RENDER_RIFF_MEASURE',
+  'VITE_APPLY_METRICS',
+  'VITE_COMPILER_SMOKE',
+  'VITE_CAPTURE_DECODER_BENCH',
+] as const;
+
+export const E2E_MODE = 'e2e';
+
+/** True when the flags must be ignored for this build. */
+export function shouldForceFlagsOff(command: string, mode: string): boolean {
+  return command === 'build' && mode !== E2E_MODE;
+}
+
+/** Removes the flags from `env` (in place) when they must be ignored; returns the removed names. */
+export function stripBuildFlags(
+  command: string,
+  mode: string,
+  env: Record<string, string | undefined>,
+): string[] {
+  if (!shouldForceFlagsOff(command, mode)) return [];
+  const removed: string[] = [];
+  for (const k of BUILD_TIME_FLAGS) {
+    if (env[k] !== undefined) {
+      delete env[k];
+      removed.push(k);
+    }
+  }
+  return removed;
+}

@@ -3,6 +3,7 @@ import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import type { Plugin } from 'vite';
+import { stripBuildFlags } from './src/shared/build-flags';
 
 /**
  * Dev check for the capture path (VITE_CAPTURE_LOG=1): adds the frame logger
@@ -25,7 +26,16 @@ function captureDevLog(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ command, mode }) => {
+  // Production builds ignore the dev/test switches (only `--mode e2e` keeps them).
+  const removed = stripBuildFlags(command, mode, process.env);
+  if (removed.length > 0) {
+    console.warn(`[build] ignoring dev/test flags in a ${mode} build: ${removed.join(', ')}`);
+  }
+  return config;
+});
+
+const config = {
   main: {
     build: {
       rollupOptions: {
@@ -50,4 +60,4 @@ export default defineConfig({
     resolve: { alias: { '@shared': resolve('src/shared') } },
     plugins: [react(), tailwindcss(), captureDevLog()],
   },
-});
+};
