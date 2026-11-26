@@ -6,6 +6,8 @@
  *
  * `mod` = Cmd (macOS) / Ctrl. `plain` entries apply only when no text field / editor has focus.
  */
+import { STAGE3_TOGGLE_KEY } from '../../../../shared/stage3-toggle';
+
 export interface ShortcutEntry {
   id: string;
   /** Lower-case key (`KeyboardEvent.key` lower-cased). */
@@ -42,7 +44,13 @@ const e = (
 };
 
 export const SHORTCUTS: readonly ShortcutEntry[] = [
-  e('stage3.toggle', 'Cmd+Shift+L', 'open / close this view', 'l', { mod: true, shift: true }),
+  e(
+    'stage3.toggle',
+    `Cmd+Shift+${STAGE3_TOGGLE_KEY.toUpperCase()}`,
+    'open / close this view',
+    STAGE3_TOGGLE_KEY,
+    { mod: true, shift: true },
+  ),
   e('stage3.viewSwitch.plain', 'V', 'phone / free view', 'v'),
   e('stage3.viewSwitch.mod', 'Cmd+Shift+V', 'phone / free view (also in the editor)', 'v', {
     mod: true,
@@ -64,7 +72,7 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     shift: true,
   }),
   e('capture.debug', 'Cmd+Shift+D', 'capture debug view', 'd', { mod: true, shift: true }),
-  e('layout.toggle', 'Cmd+Shift+M', 'overlay / split layout', 'm', { mod: true, shift: true }),
+  e('layout.toggle', 'Cmd+Shift+L', 'overlay / split layout', 'l', { mod: true, shift: true }),
 ];
 
 /** Canonical chord id of an entry (what must be unique). */

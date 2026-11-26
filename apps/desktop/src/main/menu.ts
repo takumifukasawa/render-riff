@@ -1,6 +1,6 @@
 /**
  * Application menu. Electron's default menu is kept (role-based sub-menus) with one addition:
- * View > "Stage 3 camera view" showing Cmd/Ctrl+Shift+L, which tells the renderer to toggle the
+ * View > "Stage 3 camera view" showing the stage-3 toggle chord (shared/stage3-toggle.ts), which tells the renderer to toggle the
  * view (same action as the key).
  *
  * `registerAccelerator: false` (macOS): the chord is only displayed; the renderer's own keydown
@@ -9,8 +9,9 @@
  * itself (a mouse click, or the key while the renderer is not focused) sends the IPC message.
  */
 import type { MenuItemConstructorOptions } from 'electron';
+import { STAGE3_TOGGLE_ACCELERATOR } from '../shared/stage3-toggle';
 
-export const STAGE3_ACCELERATOR = 'CmdOrCtrl+Shift+L';
+export const STAGE3_ACCELERATOR = STAGE3_TOGGLE_ACCELERATOR;
 
 export function buildMenuTemplate(
   isMac: boolean,

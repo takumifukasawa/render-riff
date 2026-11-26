@@ -2,9 +2,8 @@ export type LayoutMode = 'overlay' | 'split';
 
 const mod = (e: KeyboardEvent): boolean => Boolean(e.metaKey || e.ctrlKey);
 
-/** Cmd/Ctrl+Shift+M (L is the stage-3 view toggle since 2026-11-26). */
 export function isLayoutToggle(e: KeyboardEvent): boolean {
-  return mod(e) && Boolean(e.shiftKey) && e.key.toLowerCase() === 'm';
+  return mod(e) && Boolean(e.shiftKey) && e.key.toLowerCase() === 'l';
 }
 
 export function nextLayout(m: LayoutMode): LayoutMode {

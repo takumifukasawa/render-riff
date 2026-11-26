@@ -1,11 +1,12 @@
 // T309: the editor switches between editable functions (stage-1 acceleration = the free-particles
 // lane, and the PointCloud lane's `update`). Real keyboard / select input against the built app;
 // each function applies on its own and keeps its unsaved edits across switches. The stage-3 view is
-// opened (Cmd/Ctrl+Shift+L) so the lane has a GPU; sketch files are restored afterwards.
+// opened (STAGE3_TOGGLE key) so the lane has a GPU; sketch files are restored afterwards.
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BASE_GLSL, FAST_GLSL, expect, test } from './fixtures';
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 
 const FREE = 'free-particles.acceleration';
 const LANE = 'vfx.pointcloud.update';
@@ -38,7 +39,7 @@ test.afterEach(async ({ hook }) => {
   await hook.page.evaluate((id) => window.__renderRiffTest!.functions!.select(id), FREE);
   // Leave the stage-3 view closed whatever happened (it would load the GPU for later specs).
   const stage3 = hook.page.locator('[data-slot="stage3"]');
-  if ((await stage3.count()) > 0) await hook.page.keyboard.press('Control+Shift+L');
+  if ((await stage3.count()) > 0) await hook.page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
   await expect(stage3).toHaveCount(0);
   await writeFile(freeFile, freeOriginal);
   if (laneOriginal === null) await rm(laneFile, { force: true });
@@ -83,7 +84,7 @@ test('switch between the free-particles acceleration and a lane update; both app
     );
 
   // Open the stage-3 view: the PointCloud lane needs its GPU to build a pipeline.
-  await page.keyboard.press('Control+Shift+L');
+  await page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
   await expect.poll(laneRev, { timeout: 30_000 }).not.toBeNull();
 
   // Unsaved edit in the stage-1 function (not applied, not saved).
@@ -140,7 +141,7 @@ test('switch between the free-particles acceleration and a lane update; both app
   await page.keyboard.press('Meta+Shift+F');
   await expect.poll(f.active).toBe(order[(order.indexOf(LANE) + 1) % order.length]);
 
-  await page.keyboard.press('Control+Shift+L'); // close the stage-3 view again
+  await page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT); // close the stage-3 view again
 });
 
 // Every registered function lists in the switcher and applies by itself (log evidence: one line per
@@ -149,7 +150,7 @@ test('every editable function applies: free-particles, each lane update, field f
   hook,
 }) => {
   const { page } = hook;
-  await page.keyboard.press('Control+Shift+L');
+  await page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
   const hasField = () =>
     page.evaluate(() =>
       Boolean((window as unknown as { __renderRiffField?: unknown }).__renderRiffField),
@@ -202,5 +203,5 @@ test('every editable function applies: free-particles, each lane update, field f
   }
   expect(await fieldRev()).not.toBe(fieldBefore);
 
-  await page.keyboard.press('Control+Shift+L');
+  await page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
 });

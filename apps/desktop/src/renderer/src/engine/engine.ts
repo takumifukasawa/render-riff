@@ -146,6 +146,7 @@ export class Engine {
   private lastFrameAt: number | null = null;
   private simTime = 0;
   private midiSource: (() => ArrayLike<number>) | null = null;
+  private freePaused = false;
 
   private readonly slots = {
     compute: new RevisionSlot<GPUComputePipeline>(),
@@ -278,6 +279,20 @@ export class Engine {
     const gpu = this.gpu;
     if (!gpu || this.dead) throw new Error('engine not ready');
     return gpu.free.readParticles(count);
+  }
+
+  /**
+   * Stop / resume stepping the particle simulation (the compute dispatch); the draw and every
+   * other part of the frame keep running, the particles just hold still. The stage-3 free lane
+   * asleep (Throttle <= 0.01 for 1 s) pauses it and the stage-3 view resumes it when it closes,
+   * so stage 1 is unaffected whenever stage 3 is not open.
+   */
+  setFreeParticlesPaused(paused: boolean): void {
+    this.freePaused = paused;
+  }
+
+  isFreeParticlesPaused(): boolean {
+    return this.freePaused;
   }
 
   /**
@@ -558,7 +573,7 @@ export class Engine {
 
     const encoder = gpu.device.createCommandEncoder();
     const compute = this.slots.compute.current;
-    if (compute) gpu.free.encodeCompute(encoder, compute.value);
+    if (compute && !this.freePaused) gpu.free.encodeCompute(encoder, compute.value);
     const render = this.slots.render.current;
     const pass = encoder.beginRenderPass({
       colorAttachments: [

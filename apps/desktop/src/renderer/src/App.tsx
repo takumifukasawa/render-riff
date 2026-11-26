@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { STAGE3_TOGGLE_LABEL } from '../../shared/stage3-toggle';
 import { CaptureControls } from './capture/CaptureControls';
 import { DiagnosticsPanel } from './editor/DiagnosticsPanel';
 import type { EditorDiagnostic } from './editor/diagnostics';
@@ -129,7 +130,7 @@ export function App() {
         clearTimeout(noticeTimer.current);
         setFnNotice({
           kind: 'info',
-          text: `${fn.label}: not running, applied when it starts (open the stage-3 view: Cmd/Ctrl+Shift+L)`,
+          text: `${fn.label}: not running, applied when it starts (open the stage-3 view: ${STAGE3_TOGGLE_LABEL})`,
         });
         noticeTimer.current = setTimeout(() => setFnNotice(null), NOTICE_MS * 2);
       } else if (r.diagnostics) {

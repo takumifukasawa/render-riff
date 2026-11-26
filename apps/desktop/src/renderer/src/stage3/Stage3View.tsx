@@ -18,8 +18,12 @@ import { createAppField, fieldActionKey, type AppField } from './field/field';
 import { FieldHud } from './field/FieldHud';
 import { bindMidiToParams, getMidi } from '../midi';
 import { installVfxDevHook, VFX_FREE_ON, VFX_INITIAL_THROTTLE } from './vfx/dev';
-import { VfxHud } from './vfx/VfxHud';
-import { createAppVfxLayer, type AppVfxLayer } from './vfx/vfx-layer';
+import { VfxHud, type VfxHudSources } from './vfx/VfxHud';
+import { ViewThrottleFollower } from './vfx/view-throttle';
+import { bindCameraParams } from './camera/camera-params';
+import { smoothstep } from './camera/camera-rig';
+import { fieldHudText } from './field/FieldHud';
+import { createAppVfxLayer } from './vfx/vfx-layer';
 import { setActiveVfxLayer } from './vfx/active-layer';
 import { setActiveFieldPass } from './field/active-field';
 import {
@@ -77,7 +81,7 @@ function Stage3Canvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const ctl = useRef<Controller | null>(null);
   const [state, setState] = useState<Stage3ViewState | null>(null);
-  const [vfx, setVfx] = useState<AppVfxLayer | null>(null);
+  const [hud, setHud] = useState<VfxHudSources | null>(null);
   const [field, setField] = useState<AppField | null>(null);
 
   useEffect(() => {
@@ -99,7 +103,6 @@ function Stage3Canvas() {
     setActiveVfxLayer(layer);
     void loadLaneSources(window.api?.sketch);
     const unHook = installVfxDevHook(layer);
-    setVfx(layer);
     const c = new Controller({
       canvas,
       source: getDebugSource(),
@@ -137,6 +140,9 @@ function Stage3Canvas() {
       source: () => getEngine().getFreeParticles(),
       initialThrottle: VFX_FREE_ON ? 1 : 0,
       pose: () => c.rig.capturePose(),
+      // Asleep (Throttle <= 0.01 for 1 s): the Engine stops stepping the simulation; the Engine
+      // is resumed on close (cleanup), so stage 1 is unaffected while this view is closed.
+      setSimulationPaused: (p) => getEngine().setFreeParticlesPaused(p),
     });
     c.passes.add(free);
     // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
@@ -145,6 +151,28 @@ function Stage3Canvas() {
     for (const s of layer.paramSets()) params.register(s);
     params.register(fieldCtl.pass.params);
     params.register(free.params);
+    // Output fit (crop / letterbox, crop offset): MIDI-bindable, applied to the rig live.
+    const cam = bindCameraParams(c.rig);
+    params.register(cam.params);
+    // View transition: the PointCloud lane's Throttle follows firstPersonWeight (manual wins).
+    const follower = layer.laneIds().includes('pointcloud')
+      ? new ViewThrottleFollower(layer.params('pointcloud'))
+      : null;
+    if (follower) {
+      c.passes.add({
+        name: 'view-throttle-link',
+        slot: 'opaque',
+        prepare: () => follower.update(c.rig.mode, smoothstep(c.rig.linearWeight)),
+        encode: () => {},
+      });
+    }
+    setHud({
+      stats: () => layer.stats(),
+      free: () => free.stats(),
+      field: () => fieldHudText(fieldCtl),
+      registry: params,
+      diagnostics: (id) => getFunctionSessions().diagnostics(id),
+    });
     const unMidi = bindMidiToParams(params);
     ctl.current = c;
     c.start();
@@ -159,6 +187,9 @@ function Stage3Canvas() {
       setActiveVfxLayer(null);
       setActiveFieldPass(null);
       unMidi();
+      follower?.dispose();
+      cam.dispose();
+      getEngine().setFreeParticlesPaused(false);
       unHook();
       ctl.current = null;
     };
@@ -196,7 +227,7 @@ function Stage3Canvas() {
       data-slot="stage3"
     >
       <canvas ref={canvasRef} className="block" />
-      {vfx ? <VfxHud stats={vfxStats(vfx)} /> : null}
+      {hud ? <VfxHud src={hud} /> : null}
       {field ? <FieldHud field={field} /> : null}
       <div className="pointer-events-none absolute top-2 left-2 font-mono text-xs text-neutral-300">
         stage 3 · {state?.mode ?? '-'} view · 1st-person{' '}
@@ -204,20 +235,8 @@ function Stage3Canvas() {
         {state?.cubePlaced ? ' · cube' : ''}
         {state && state.debug !== 'off' ? ` · debug ${state.debug}` : ''}
         {state?.error ? ` · ${state.error}` : ''}
-        <div className="opacity-60">
-          {shortcutHint()}
-        </div>
+        <div className="opacity-60">{shortcutHint()}</div>
       </div>
     </div>
   );
-}
-
-const statsFns = new WeakMap<AppVfxLayer, () => ReturnType<AppVfxLayer['stats']>>();
-function vfxStats(v: AppVfxLayer) {
-  let f = statsFns.get(v);
-  if (!f) {
-    f = () => v.stats();
-    statsFns.set(v, f);
-  }
-  return f;
 }

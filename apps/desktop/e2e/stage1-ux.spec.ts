@@ -1,5 +1,5 @@
 // Stage-1 operator UX (docs/spec/lidar-livecoding.md): Cmd+S save without apply, external file
-// change reload, Cmd+Shift+M layout toggle, Cmd+1..9 preset switch. Real keyboard input against
+// change reload, Cmd+Shift+L layout toggle, Cmd+1..9 preset switch. Real keyboard input against
 // the built app. The dev app reads/writes <repo>/sketches/default/acceleration.glsl, so the file
 // is backed up before and restored after every test.
 import { readFile, writeFile } from 'node:fs/promises';
@@ -69,14 +69,14 @@ test('an external file change reloads a clean editor without applying', async ({
   expect((await hook.stats()).computeRevision).toBe(revBefore);
 });
 
-test('Cmd+Shift+M toggles the layout', async ({ hook }) => {
+test('Cmd+Shift+L toggles the layout', async ({ hook }) => {
   const { page } = hook;
   const layout = () => page.locator('[data-layout]').getAttribute('data-layout');
   const start = await layout();
   expect(['overlay', 'split']).toContain(start);
-  await page.keyboard.press('Meta+Shift+M');
+  await page.keyboard.press('Meta+Shift+L');
   await expect.poll(layout).not.toBe(start);
-  await page.keyboard.press('Meta+Shift+M');
+  await page.keyboard.press('Meta+Shift+L');
   await expect.poll(layout).toBe(start);
 });
 

@@ -1,0 +1,99 @@
+import { ParamRegistry } from '@render-riff/params';
+import { createFieldParams } from '@render-riff/field';
+import { FreeParticlesPass } from '@render-riff/vfx';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_MIDI_TARGETS } from '../../midi/targets';
+import { MIDI_SLOTS } from '../../midi/mapping';
+import { ControlBindings } from '@render-riff/params';
+import {
+  functionErrors,
+  laneControlSpecs,
+  readLane,
+  setLaneThrottle,
+  toggleLane,
+} from './lane-controls';
+import { createAppVfxLayer } from './vfx-layer';
+
+function setup() {
+  const layer = createAppVfxLayer({ compile: null });
+  const free = new FreeParticlesPass({ source: () => null });
+  const reg = new ParamRegistry();
+  for (const s of layer.paramSets()) reg.register(s);
+  reg.register(free.params);
+  const field = createFieldParams();
+  reg.register(field);
+  const specs = laneControlSpecs(layer.laneIds());
+  return { layer, free, field, reg, specs };
+}
+
+describe('lane controls (HUD) share the MIDI-driven params', () => {
+  it('one control per lane + free particles + field; every param resolves', () => {
+    const { specs, reg } = setup();
+    expect(specs.map((s) => s.id)).toEqual([
+      'pointcloud',
+      'voxels',
+      'trails',
+      'pointcloudAvoid',
+      'free-particles',
+      'field',
+    ]);
+    for (const s of specs) expect(() => readLane(reg, s)).not.toThrow();
+  });
+
+  it('toggle: off -> on (1) -> off (0), remembering the previous value', () => {
+    const { specs, reg, layer } = setup();
+    const memory = new Map<string, number>();
+    const pc = specs[0]!;
+    expect(readLane(reg, pc)).toEqual({ throttle: 0, on: false });
+    expect(toggleLane(reg, pc, memory).on).toBe(true);
+    expect(layer.params('pointcloud').get('throttle')).toBe(1);
+    setLaneThrottle(reg, pc, 0.4);
+    expect(toggleLane(reg, pc, memory)).toEqual({ throttle: 0, on: false });
+    expect(toggleLane(reg, pc, memory)).toEqual({ throttle: 0.4, on: true });
+  });
+
+  it('drives the free-particles throttle and the field enable', () => {
+    const { specs, reg, free, field } = setup();
+    const f = specs.find((s) => s.id === 'free-particles')!;
+    setLaneThrottle(reg, f, 0.7);
+    expect(free.params.get('throttle')).toBe(0.7);
+    const fld = specs.find((s) => s.id === 'field')!;
+    expect(readLane(reg, fld)).toEqual({ throttle: null, on: true });
+    toggleLane(reg, fld, new Map());
+    expect(field.get('enabled')).toBe(false);
+    setLaneThrottle(reg, fld, 0.5); // no throttle: ignored
+    expect(field.get('enabled')).toBe(false);
+  });
+
+  it('last writer wins between the HUD and a MIDI knob, and the HUD reads the current value', () => {
+    const { specs, reg } = setup();
+    const pc = specs[0]!;
+    const slots = new Float32Array(MIDI_SLOTS);
+    const b = new ControlBindings(reg, DEFAULT_MIDI_TARGETS, slots);
+    setLaneThrottle(reg, pc, 0.3); // HUD slider
+    expect(readLane(reg, pc).throttle).toBe(0.3);
+    slots[0] = 0.9; // knob moves
+    b.apply(slots);
+    expect(readLane(reg, pc).throttle).toBeCloseTo(0.9);
+    setLaneThrottle(reg, pc, 0.1); // HUD again; the knob stays until it moves
+    b.apply(slots);
+    expect(readLane(reg, pc).throttle).toBeCloseTo(0.1);
+  });
+
+  it('function errors list every function with diagnostics, not only the open one', () => {
+    const { specs } = setup();
+    const ids = specs.map((s) => s.functionId);
+    const diag: Record<string, { message: string }[]> = {
+      'vfx.voxels.update': [{ message: 'oops' }, { message: 'again' }],
+      'field.fieldUpdate': [{ message: 'bad field' }],
+    };
+    const errs = functionErrors(ids, (id) => diag[id] ?? []);
+    expect([...errs.keys()]).toEqual(['vfx.voxels.update', 'field.fieldUpdate']);
+    expect(errs.get('vfx.voxels.update')).toEqual({
+      functionId: 'vfx.voxels.update',
+      count: 2,
+      first: 'oops',
+    });
+    expect(ids).toContain('free-particles.acceleration');
+  });
+});

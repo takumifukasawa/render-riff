@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { STAGE3_TOGGLE_ACCELERATOR } from '../shared/stage3-toggle';
 import { buildMenuTemplate, STAGE3_ACCELERATOR } from './menu';
 
 describe('application menu', () => {
@@ -8,7 +9,7 @@ describe('application menu', () => {
     const sub = view?.submenu as { id?: string; accelerator?: string; click?: () => void }[];
     const item = sub.find((i) => i.id === 'stage3-toggle');
     expect(item?.accelerator).toBe(STAGE3_ACCELERATOR);
-    expect(STAGE3_ACCELERATOR).toBe('CmdOrCtrl+Shift+L');
+    expect(STAGE3_ACCELERATOR).toBe(STAGE3_TOGGLE_ACCELERATOR);
     item?.click?.();
     expect(toggle).toHaveBeenCalledTimes(1);
   });

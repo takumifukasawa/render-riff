@@ -89,7 +89,8 @@ void app.whenReady().then(() => {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
       buildMenuTemplate(process.platform === 'darwin', () => {
-        for (const w of BrowserWindow.getAllWindows()) w.webContents.send(CHANNELS.menuStage3Toggle);
+        for (const w of BrowserWindow.getAllWindows())
+          w.webContents.send(CHANNELS.menuStage3Toggle);
       }),
     ),
   );
