@@ -33,6 +33,7 @@ export class ClipPlayer {
   /** Bumped by stop/seek/pause/play so in-flight reads are discarded. */
   private token = 0;
   private anchorWall = 0;
+  /** Play-timeline seconds (ClipReader.playSeconds) at anchorWall. */
   private anchorArkit = 0;
 
   constructor(private readonly deps: PlayerDeps) {}
@@ -137,7 +138,9 @@ export class ClipPlayer {
   private anchor(): void {
     const e = this.reader?.entries[Math.min(this.next, (this.reader?.count ?? 1) - 1)];
     this.anchorWall = this.deps.now();
-    this.anchorArkit = e?.arkit ?? 0;
+    this.anchorArkit = e
+      ? (this.reader?.playSeconds(Math.min(this.next, this.reader.count - 1)) ?? 0)
+      : 0;
   }
 
   private cancelTimer(): void {
@@ -152,7 +155,7 @@ export class ClipPlayer {
       this.finishPass();
       return;
     }
-    const due = this.anchorWall + (r.entries[this.next]!.arkit - this.anchorArkit) * 1000;
+    const due = this.anchorWall + (r.playSeconds(this.next) - this.anchorArkit) * 1000;
     const delay = Math.max(0, due - this.deps.now());
     const token = this.token;
     this.timer = this.deps.setTimer(() => {
@@ -203,7 +206,7 @@ export class ClipPlayer {
     const gap = r.count > 1 ? (r.durationSeconds / (r.count - 1)) * 1000 : FALLBACK_FRAME_MS;
     this.next = 0;
     this.anchorWall = this.deps.now() + gap;
-    this.anchorArkit = r.entries[0]!.arkit;
+    this.anchorArkit = 0;
     this.deps.onChange?.();
     this.schedule();
   }

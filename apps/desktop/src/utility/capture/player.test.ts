@@ -6,7 +6,7 @@ import { FakeClock } from './testing/fake-clock';
 import { framePayload } from './testing/fake-link';
 
 /** Frames 1..n with arkit = t0 + offsets (seconds). */
-async function clipBytes(arkits: number[]): Promise<Uint8Array> {
+async function clipBytes(arkits: number[], receivedAts?: number[]): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
   const w = new ClipWriter({
     write: (b) => {
@@ -15,7 +15,11 @@ async function clipBytes(arkits: number[]): Promise<Uint8Array> {
     },
   });
   for (const [i, arkit] of arkits.entries()) {
-    await w.appendFrame(framePayload(i + 1, 1000), { frameId: i + 1, arkit, receivedAt: 0 });
+    await w.appendFrame(framePayload(i + 1, 1000), {
+      frameId: i + 1,
+      arkit,
+      receivedAt: receivedAts?.[i] ?? 0,
+    });
   }
   await w.finish();
   const out = new Uint8Array(chunks.reduce((a, c) => a + c.length, 0));
@@ -27,9 +31,9 @@ async function clipBytes(arkits: number[]): Promise<Uint8Array> {
   return out;
 }
 
-async function rig(arkits: number[]) {
+async function rig(arkits: number[], receivedAts?: number[]) {
   const clock = new FakeClock();
-  const bytes = await clipBytes(arkits);
+  const bytes = await clipBytes(arkits, receivedAts);
   const frames: { f: ForwardedFrame; at: number }[] = [];
   let closed = 0;
   const player = new ClipPlayer({
@@ -93,6 +97,33 @@ describe('ClipPlayer', () => {
     expect(r.frames.length).toBe(n);
     expect(r.player.status().active).toBe(false);
     expect(r.clock.pending).toBe(0);
+  });
+
+  it('paces across a phone restart (arkit rewind / jump) by receive-time deltas', async () => {
+    // frames 1-3 session A, 4-6 session B (arkit clock restarted), 7-8 after a huge arkit jump.
+    const arkits = [100, 100.1, 100.2, 5, 5.1, 5.2, 9000, 9000.1];
+    const recv = [0, 100, 200, 5000, 5100, 5200, 5300, 5400];
+    const r = await rig(arkits, recv);
+    const t0 = r.clock.t;
+    await r.player.play('a.rrclip', false);
+    await r.clock.advance(3000);
+    // The 4.8 s receive gap is clamped to 1 s: no burst, no multi-second stall.
+    expect(r.frames.map((x) => Math.round(x.at - t0))).toEqual([
+      0, 100, 200, 1200, 1300, 1400, 1500, 1600,
+    ]);
+    expect(r.player.status().active).toBe(false);
+  });
+
+  it('loop gap stays one nominal frame interval for a clip with a restart', async () => {
+    const r = await rig([100, 100.1, 5, 5.1], [0, 100, 200, 300]);
+    const t0 = r.clock.t;
+    await r.player.play('a.rrclip', true);
+    await r.clock.advance(1000);
+    expect(r.frames.slice(0, 6).map((x) => Math.round(x.at - t0))).toEqual([
+      0, 100, 200, 300, 400, 500,
+    ]);
+    expect(ids(r).slice(0, 6)).toEqual([1, 2, 3, 4, 1, 2]);
+    await r.player.stop();
   });
 
   it('pause stops emitting and resume continues with original spacing', async () => {

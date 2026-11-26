@@ -150,11 +150,27 @@ export class ClipReader {
     return this.entries.length;
   }
 
-  /** Seconds between the first and the last frame (arkit clock). */
+  /**
+   * Seconds between the first and the last frame on the play timeline (see `playSeconds`).
+   * For a clip from one continuous phone session this is the arkit clock difference.
+   */
   get durationSeconds(): number {
     const n = this.entries.length;
-    return n < 2 ? 0 : this.entries[n - 1]!.arkit - this.entries[0]!.arkit;
+    return n < 2 ? 0 : this.playSeconds(n - 1);
   }
+
+  /**
+   * Monotonic play time of frame `index` in seconds, 0 for the first frame. Normally the arkit
+   * delta between frames; where the arkit clock goes backwards or jumps by more than
+   * `MAX_ARKIT_STEP_SECONDS` (a phone restart or reconnect inside one clip, new sessionId) the
+   * step is the receive-time delta instead, clamped to 0..MAX_ARKIT_STEP_SECONDS.
+   */
+  playSeconds(index: number): number {
+    const t = (this.timeline ??= buildTimeline(this.entries));
+    return t[Math.min(Math.max(0, index), t.length - 1)] ?? 0;
+  }
+
+  private timeline: Float64Array | null = null;
 
   async readFrame(index: number): Promise<ClipFrame> {
     const entry = this.entries[index];
@@ -166,6 +182,24 @@ export class ClipReader {
   async *frames(from = 0): AsyncGenerator<ClipFrame> {
     for (let i = from; i < this.entries.length; i++) yield await this.readFrame(i);
   }
+}
+
+/** Largest arkit step still trusted as real frame spacing. */
+export const MAX_ARKIT_STEP_SECONDS = 1;
+
+function buildTimeline(entries: readonly ClipEntry[]): Float64Array {
+  const t = new Float64Array(entries.length);
+  for (let i = 1; i < entries.length; i++) {
+    const a = entries[i - 1]!;
+    const b = entries[i]!;
+    let step = b.arkit - a.arkit;
+    if (!(step >= 0 && step <= MAX_ARKIT_STEP_SECONDS)) {
+      const wall = (b.receivedAt - a.receivedAt) / 1000;
+      step = Number.isFinite(wall) ? Math.min(Math.max(wall, 0), MAX_ARKIT_STEP_SECONDS) : 0;
+    }
+    t[i] = t[i - 1]! + step;
+  }
+  return t;
 }
 
 function checkHeader(h: Uint8Array): void {
