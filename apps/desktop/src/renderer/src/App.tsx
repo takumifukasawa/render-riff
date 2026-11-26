@@ -129,7 +129,7 @@ export function App() {
         clearTimeout(noticeTimer.current);
         setFnNotice({
           kind: 'info',
-          text: `${fn.label}: not running, applied when it starts (open the stage-3 view: Cmd/Ctrl+Shift+3)`,
+          text: `${fn.label}: not running, applied when it starts (open the stage-3 view: Cmd/Ctrl+Shift+L)`,
         });
         noticeTimer.current = setTimeout(() => setFnNotice(null), NOTICE_MS * 2);
       } else if (r.diagnostics) {

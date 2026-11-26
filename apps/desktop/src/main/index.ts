@@ -1,4 +1,4 @@
-import { app, BrowserWindow, session } from 'electron';
+import { app, BrowserWindow, Menu, session } from 'electron';
 import { join } from 'node:path';
 import { setupCapture } from './capture-ipc';
 import { setupCompiler } from './compiler-ipc';
@@ -9,6 +9,8 @@ import {
   timedShotsFrom,
 } from './dev-screenshot';
 import { installMidiPermission } from './midi-permission';
+import { buildMenuTemplate } from './menu';
+import { CHANNELS } from '../shared/channels';
 import { createMeasureWriter } from './measure-writer';
 import { isSmokeMode, runSmoke } from './smoke';
 import { registerSketchIpc } from './sketch-files-ipc';
@@ -84,6 +86,13 @@ void app.whenReady().then(() => {
       });
     return;
   }
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      buildMenuTemplate(process.platform === 'darwin', () => {
+        for (const w of BrowserWindow.getAllWindows()) w.webContents.send(CHANNELS.menuStage3Toggle);
+      }),
+    ),
+  );
   installMidiPermission(session.defaultSession, process.env['ELECTRON_RENDERER_URL']);
   capture = setupCapture();
   createWindow();

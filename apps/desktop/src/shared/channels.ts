@@ -20,5 +20,7 @@ export const CHANNELS = {
   /** main -> preload: a MessagePort carrying frames from the capture utility. */
   capturePort: 'capture:port',
   /** preload -> main: the page released its frame port and wants a new one. */
+  /** main -> renderer: the View > Stage 3 camera view menu item was chosen. */
+  menuStage3Toggle: 'menu:stage3-toggle',
   captureRequestPort: 'capture:request-port',
 } as const;

@@ -19,10 +19,11 @@ const k = (
 });
 
 describe('stage-3 shortcuts', () => {
-  it('Cmd/Ctrl+Shift+3 toggles the view', () => {
-    expect(isStage3Toggle(k('3', { meta: true, shift: true }))).toBe(true);
-    expect(isStage3Toggle(k('#', { ctrl: true, shift: true }))).toBe(true);
-    expect(isStage3Toggle(k('3', { meta: true }))).toBe(false);
+  it('Cmd/Ctrl+Shift+L toggles the view (not Cmd+Shift+3: macOS screenshot)', () => {
+    expect(isStage3Toggle(k('L', { meta: true, shift: true }))).toBe(true);
+    expect(isStage3Toggle(k('l', { ctrl: true, shift: true }))).toBe(true);
+    expect(isStage3Toggle(k('l', { meta: true }))).toBe(false);
+    expect(isStage3Toggle(k('3', { meta: true, shift: true }))).toBe(false);
   });
 
   it('V switches only outside text fields; Cmd/Ctrl+Shift+V always', () => {

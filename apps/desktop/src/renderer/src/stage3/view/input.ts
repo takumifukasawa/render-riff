@@ -2,7 +2,7 @@
  * Stage-3 shortcuts and free-camera input. Key predicates are pure (input.test.ts); `attachInput`
  * binds them to the DOM.
  *
- * - Cmd/Ctrl+Shift+3: show / hide the stage-3 view (over the stage-1 visual).
+ * - Cmd/Ctrl+Shift+L: show / hide the stage-3 view (over the stage-1 visual).
  * - V (when no text field / editor has focus) or Cmd/Ctrl+Shift+V (always): phone <-> free view.
  * - Free camera: left drag = orbit, right drag or Shift+left drag = pan, wheel = zoom;
  *   keys (no text focus) W/S = dolly, A/D = orbit, Q/E = up/down, F = re-frame the phone.
@@ -17,7 +17,7 @@ const mod = (e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>): boolean =>
 type KeyLike = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>;
 
 export function isStage3Toggle(e: KeyLike): boolean {
-  return mod(e) && Boolean(e.shiftKey) && !e.altKey && (e.key === '3' || e.key === '#');
+  return mod(e) && Boolean(e.shiftKey) && !e.altKey && e.key.toLowerCase() === 'l';
 }
 
 /** `editable`: the event target is a text input / contenteditable (the code editor). */

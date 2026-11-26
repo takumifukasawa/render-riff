@@ -22,7 +22,7 @@ npm run dev                             # or: npm run dev:bg
 
 `npm run dev:bg` starts the app in background mode (no Dock icon, no window activation, no focus steal), which is what you want when driving it from scripts or an agent. `npm run dev` and `dev:bg` build the WASM first if `packages/shader-compiler-wasm/dist` is missing.
 
-Keys: Cmd/Ctrl+Enter apply, Cmd/Ctrl+S save, Cmd/Ctrl+Shift+L toggle overlay/split layout, Cmd/Ctrl+Shift+D toggle the capture debug panel, Cmd/Ctrl+1..9 switch look preset.
+Keys: Cmd/Ctrl+Enter apply, Cmd/Ctrl+S save, Cmd/Ctrl+Shift+M toggle overlay/split layout, Cmd/Ctrl+Shift+D toggle the capture debug panel, Cmd/Ctrl+1..9 switch look preset.
 
 ## Mac capture (stage 2)
 

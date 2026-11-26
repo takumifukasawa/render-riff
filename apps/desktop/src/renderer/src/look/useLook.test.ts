@@ -31,16 +31,16 @@ describe('useLook (shortcuts wired to the DOM)', () => {
     localStorage.clear();
   });
 
-  it('Cmd/Ctrl+Shift+L toggles layout; Cmd/Ctrl+N switches preset live', () => {
+  it('Cmd/Ctrl+Shift+M toggles layout; Cmd/Ctrl+N switches preset live', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const root = createRoot(host);
     act(() => root.render(createElement(Probe)));
     const layout = () => host.querySelector('[data-layout]')?.getAttribute('data-layout');
     expect(layout()).toBe('overlay');
-    key({ key: 'L', metaKey: true, shiftKey: true });
+    key({ key: 'M', metaKey: true, shiftKey: true });
     expect(layout()).toBe('split');
-    key({ key: 'l', ctrlKey: true, shiftKey: true });
+    key({ key: 'm', ctrlKey: true, shiftKey: true });
     expect(layout()).toBe('overlay');
 
     key({ key: '2', metaKey: true });

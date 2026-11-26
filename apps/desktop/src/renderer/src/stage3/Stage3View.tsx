@@ -8,6 +8,7 @@ import { getEngine } from '../engine';
 import { BACKGROUND_DEBUG_MODES } from './background/params';
 import { OUTPUT_ASPECT_16_9 } from './camera/projection';
 import { isEditableTarget, isStage3Toggle } from './view/input';
+import { shortcutHint } from './view/shortcut-table';
 import { Stage3View as Controller, type Stage3ViewState } from './view/stage3-view';
 import { orientationUvTransform } from '../../../shared/orientation';
 import { ParamRegistry } from '@render-riff/params';
@@ -57,7 +58,12 @@ export function useStage3Toggle(): [boolean, () => void] {
       toggle();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // Same action from View > Stage 3 camera view (main -> renderer).
+    const unMenu = window.api?.menu?.onStage3Toggle(toggle);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      unMenu?.();
+    };
   }, [toggle]);
   return [open, toggle];
 }
@@ -199,8 +205,7 @@ function Stage3Canvas() {
         {state && state.debug !== 'off' ? ` · debug ${state.debug}` : ''}
         {state?.error ? ` · ${state.error}` : ''}
         <div className="opacity-60">
-          V / Cmd+Shift+V: phone / free · drag orbit · right-drag pan · wheel zoom · F re-frame · C
-          place cube · B debug view · G recenter field · H field debug · Cmd+Shift+3 close
+          {shortcutHint()}
         </div>
       </div>
     </div>
