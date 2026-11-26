@@ -14,7 +14,12 @@
  * confidence are uploaded and the pose is pushed to the rig, so pose, RGB and depth of one frame
  * id go live together. `stop()` releases every GPU resource and the subscription.
  */
-import { sectionAsFloat32, type DecodedSection, type FrameMeta } from '@render-riff/frame-format';
+import {
+  sectionAsFloat32,
+  type DecodedSection,
+  type FrameMeta,
+  type InterfaceOrientation,
+} from '@render-riff/frame-format';
 import type { CapturedFrame, CaptureSource } from '../../capture/capture-source';
 import { decodeJpeg, DEFAULT_DECODER } from '../../capture/view/jpeg';
 import { LatestScheduler } from '../../capture/view/latest-scheduler';
@@ -32,6 +37,11 @@ import {
 import type { Mat4 } from '../camera/mat4';
 import { CameraRig, type CameraFrame, type CameraMode } from '../camera/camera-rig';
 import { assertArkitConventions } from '../camera/conventions';
+import {
+  OrientationResolver,
+  withResolvedOrientation,
+  type OrientationSource,
+} from '../camera/pose-orientation';
 import type { UvAffine } from '../camera/projection';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
 import {
@@ -58,6 +68,10 @@ export interface Stage3ViewState {
   debug: BackgroundDebug;
   /** Capture frames skipped because their RGB / depth was unusable (pairing guard). */
   droppedFrames: number;
+  /** Display orientation of the last frame (null = unknown = sensor-native landscapeRight). */
+  orientation: InterfaceOrientation | null;
+  /** Where it came from: the camera pose (gravity, the truth) or the frame metadata (fallback). */
+  orientationSource: OrientationSource | null;
 }
 
 export interface Stage3ViewOptions {
@@ -70,6 +84,11 @@ export interface Stage3ViewOptions {
    * T301's `orientationUvTransform(meta)` (apps/desktop/src/shared/orientation.ts); default identity.
    */
   uvTransformFor?: (meta: FrameMeta) => UvAffine;
+  /**
+   * Orientation source (T314): the camera pose decides, metadata is the fallback. `uvTransformFor`
+   * receives the metadata with `orientation` replaced by the resolved value. Default: a new resolver.
+   */
+  orientation?: OrientationResolver;
   /** M2 cube placement: metres in front of the phone, edge length (defaults 1 m, 0.3 m). */
   cube?: { distance?: number; size?: number; autoPlace?: boolean };
   /** Initial background params (lanes + debug view). */
@@ -142,10 +161,14 @@ export class Stage3View {
     cubePlaced: false,
     debug: 'off',
     droppedFrames: 0,
+    orientation: null,
+    orientationSource: null,
   };
+  private readonly orientation: OrientationResolver;
 
   constructor(private readonly o: Stage3ViewOptions) {
     this.rig = o.rig ?? new CameraRig();
+    this.orientation = o.orientation ?? new OrientationResolver();
     this.background = createBackgroundParams(o.background);
     this.scheduler = new LatestScheduler<CapturedFrame>({ process: (f) => this.ingest(f) });
     this.passes.add(this.cubePass);
@@ -401,7 +424,12 @@ export class Stage3View {
         this.resetMask(); // never pair an old person mask with this frame's pose
       }
     }
-    if (this.o.uvTransformFor) this.rig.uvTransform = this.o.uvTransformFor(f.meta);
+    const ro = this.orientation.resolve(f.meta);
+    this.state.orientation = ro.orientation;
+    this.state.orientationSource = ro.source;
+    if (this.o.uvTransformFor) {
+      this.rig.uvTransform = this.o.uvTransformFor(withResolvedOrientation(f.meta, ro));
+    }
     this.rig.pushCapture({
       time: f.meta.timestamps.arkit,
       localMs: performance.now(),

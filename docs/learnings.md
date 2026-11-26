@@ -96,3 +96,8 @@
 ## 2026-11-26 `git stash` inside a worktree touches the main tree's stash list
 
 The stash list is shared by every worktree of the repo. An implementer ran `git stash` / `git stash pop` in its worktree to set its own change aside; the pop applied an old, unrelated stash from the main tree and left conflicts, and cleaning up needed commands the permission classifier refuses. If it happens again, first check `git stash list` (the old entry is normally still there, nothing lost), then recreate the worktree with `orca worktree create` and remove the polluted one with `orca worktree rm --force --delete-branch`. In worktrees, set work aside with a WIP commit or a copy, never `git stash`.
+
+## 2026-11-26 Rotation lock keeps `interfaceOrientation` portrait while the phone is held landscape
+- Symptom: both real recordings (T310) carried `orientation: portrait` in every frame although the iPhone was held landscape the whole time, so a metadata-driven Mac view rotated the image 90 degrees wrong.
+- Cause: the phone app read `windowScene.interfaceOrientation` (UI orientation). With the rotation lock ON the UI never rotates, so the value stays portrait; the camera does not care. A landscape-only app (T314) still cannot tell landscapeLeft from landscapeRight while the lock holds the UI.
+- Fix / if it recurs: orientation comes from gravity in the camera pose (`apps/desktop/src/renderer/src/stage3/camera/pose-orientation.ts`); metadata is only a fallback. If the view is rotated wrong, first look at the stage-3 HUD line / `__renderRiffStage3.state()`: `orientationSource` should be `pose`; `metadata` means the pose was unusable (identity / NaN) and the console shows the rate-limited "metadata says X, the camera pose says Y" line when they disagree.

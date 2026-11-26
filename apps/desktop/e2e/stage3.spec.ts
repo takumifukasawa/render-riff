@@ -114,7 +114,7 @@ test.afterAll(async () => {
   if (userData) rmSync(userData, { recursive: true, force: true });
 });
 
-test('the clip loops through the stage-3 view (ids wrap, orientation metadata applied)', async () => {
+test('the clip loops through the stage-3 view (ids wrap, orientation from the camera pose)', async () => {
   test.setTimeout(90_000);
   // Poll until an id wrap is seen (a loaded host starts / paces playback late): up to 45 s.
   const ids: number[] = [];
@@ -131,6 +131,9 @@ test('the clip loops through the stage-3 view (ids wrap, orientation metadata ap
   const st = await page.evaluate(() => window.__renderRiffStage3!.state());
   expect(st.mode).toBe('phone');
   expect(st.error).toBeNull();
+  // T314: the displayed orientation comes from the camera pose (gravity), not the UI metadata.
+  expect(st.orientationSource).toBe('pose');
+  if (SYNTHETIC) expect(st.orientation).toBe(DEMO_DEFAULTS.orientation);
 });
 
 test('M1: PointCloud lane is alive and its particles sit on the clip geometry (world space)', async () => {

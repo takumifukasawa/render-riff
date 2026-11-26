@@ -40,6 +40,12 @@ export interface DemoClipOptions {
   /** JPEG quality 0..1. */
   quality?: number;
   orientation?: InterfaceOrientation;
+  /**
+   * Test variant (T314): the metadata `orientation` / `displayTransform` to write instead of
+   * `orientation`, while the pose and pixels still follow `orientation`. Models a phone whose UI
+   * orientation disagrees with how it is held (rotation lock); the Mac must trust the pose.
+   */
+  metaOrientation?: InterfaceOrientation;
 }
 
 export const DEMO_DEFAULTS = {
@@ -353,8 +359,8 @@ export function makeDemoFrame(
       cameraToWorld: pose.cameraToWorld,
       conventions: { ...ARKIT_CONVENTIONS },
       trackingState: 'normal',
-      orientation: o.orientation,
-      displayTransform: DISPLAY_TRANSFORM[o.orientation],
+      orientation: o.metaOrientation ?? o.orientation,
+      displayTransform: DISPLAY_TRANSFORM[o.metaOrientation ?? o.orientation],
     },
     sections,
   };
