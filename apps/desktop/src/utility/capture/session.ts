@@ -104,6 +104,12 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   });
 }
 
+/** Error strings come from the peer and are re-sent in every status push: keep them short. */
+const MAX_ERROR_CHARS = 300;
+function clip(s: string): string {
+  return s.length > MAX_ERROR_CHARS ? `${s.slice(0, MAX_ERROR_CHARS)}…` : s;
+}
+
 /** Max. time a closing link may take to flush `stop` before the socket is destroyed. */
 const STOP_FLUSH_MS = 500;
 
@@ -319,7 +325,9 @@ export class CaptureSession {
     if (link !== this.link) return;
     this.link = null;
     this.stopTimers();
-    this.lastError = err ? `${link.endpoint}: ${err.message}` : `${link.endpoint}: link closed`;
+    this.lastError = clip(
+      err ? `${link.endpoint}: ${err.message}` : `${link.endpoint}: link closed`,
+    );
     if (!this.target) return;
     this.setState('reconnecting', true);
     this.scheduleRetry(this.gen);
@@ -359,7 +367,7 @@ export class CaptureSession {
         this.onControl?.(msg);
         return;
       case 'error':
-        this.lastError = `device: ${msg.code}: ${msg.message}`;
+        this.lastError = clip(`device: ${msg.code}: ${msg.message}`);
         this.onControl?.(msg);
         return;
       default:

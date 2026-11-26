@@ -337,6 +337,20 @@ describe('CaptureSession', () => {
     expect(st.lastError).toBe('device: thermal: too hot');
   });
 
+  it('truncates a long device error string in the status', async () => {
+    const r = rig();
+    r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
+    await until(() => r.session.status().state === 'connected');
+    r.manual.get('h:1')!.last.deliverControl({
+      kind: 'error',
+      code: 'x',
+      message: 'e'.repeat(50_000),
+    });
+    const st = r.session.status();
+    expect(st.lastError!.length).toBeLessThanOrEqual(310);
+    expect(st.lastError!.startsWith('device: x: eee')).toBe(true);
+  });
+
   it('a malformed frame closes the link (stream unusable) and redials', async () => {
     const r = rig();
     r.session.connect({ kind: 'tcp', host: 'h', port: 1 });
