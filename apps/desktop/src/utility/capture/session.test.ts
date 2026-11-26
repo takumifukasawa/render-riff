@@ -119,6 +119,21 @@ describe('CaptureSession', () => {
     expect(ep.last.sentKinds()[0]).toBe('start');
   });
 
+  it('forgets duplicate-detection state when the target changes', async () => {
+    const r = rig();
+    r.session.connect({ kind: 'tcp', host: 'a', port: 1 });
+    await until(() => r.session.status().state === 'connected');
+    for (let i = 1; i <= 5; i++) r.manual.get('a:1')!.last.deliverFrame(i);
+    r.session.connect({ kind: 'tcp', host: 'b', port: 1 });
+    await until(
+      () => r.manual.get('b:1')?.links.length === 1 && r.session.status().state === 'connected',
+    );
+    // A sender without sessionId whose ids restart low: not duplicates.
+    for (let i = 2; i <= 4; i++) r.manual.get('b:1')!.last.deliverFrame(i);
+    expect(ids(r.frames)).toEqual([1, 2, 3, 4, 5, 2, 3, 4]);
+    expect(r.session.status().stats.duplicatesDropped).toBe(0);
+  });
+
   it('retries with backoff while nothing answers, then connects', async () => {
     const r = rig();
     let refuse = true;

@@ -142,6 +142,9 @@ export class CaptureSession {
     this.gen++;
     this.attempt = 0;
     this.lastError = null;
+    // A new target is a new frame-id sequence (a reconnect to the same one goes through dial()).
+    this.lastFrameId = null;
+    this.lastSessionId = undefined;
     this.setState('connecting', true);
     void this.dial(this.gen);
   }
