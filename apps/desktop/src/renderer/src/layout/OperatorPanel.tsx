@@ -1,5 +1,6 @@
 import type { ApplySample } from '../live/apply-metrics';
 import { readoutRows } from '../live/apply-stages';
+import { MidiPanel } from '../midi/MidiPanel';
 import { PRESETS } from '../look/presets';
 import type { LayoutMode } from './shortcuts';
 
@@ -82,6 +83,7 @@ export function OperatorPanel({
           Capture debug: {debugOpen ? 'on' : 'off'}
         </button>
       )}
+      <MidiPanel />
       <MetricsReadout samples={samples} />
     </div>
   );

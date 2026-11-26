@@ -104,5 +104,14 @@ iPhone -> Mac stream (decision 0005, wire format `packages/frame-format/README.m
 - **JPEG decode**: WebCodecs `ImageDecoder` is the default (fallback `createImageBitmap` when absent). Measured in the app (Electron 45, M-series Mac, decode only): 256x192 fake frame 0.12 ms vs 0.70-1.2 ms; synthetic 1920x1440 (400 KB) 3.65 ms vs 5.87 ms. Re-measure with real iPhone frames via `VITE_CAPTURE_DECODER_BENCH=1`.
 - **Source**: `capture/view/source.ts` keeps one live `CaptureSource` per window (the frame port has one consumer).
 
+## MIDI (stage 3, T303)
+
+- **Input**: `renderer/src/midi/` (`MidiInput`, singleton via `getMidi()`). Web MIDI (`navigator.requestMIDIAccess({sysex:false})`) in the renderer; works on macOS and Windows. CC messages (status 0xB0..0xBF) are normalized (`value/127`) into 16 slots, the uniform `midi[16]`. Hot-plug: `access.onstatechange` rescans, handlers attach to every connected input, so unplug/replug keeps working; slot values persist across replug.
+- **Permission**: main installs `main/midi-permission.ts` on the default session: plain `midi` only (never `midiSysex`), only for the app's own origin (dev server URL or the packaged `file://` page); every other permission is denied.
+- **Mapping**: 16 slots, each bound to `(channel, cc)` or unbound. Default is KORG nanoKONTROL2 scene 1 (ch1): knobs CC 16..23 -> slots 0..7, faders CC 0..7 -> slots 8..15. Learn: click a slot in the operator MIDI panel, then move a control; binding a CC that another slot holds moves it. Persisted as JSON (`{version:1, slots}`) in renderer `localStorage` key `render-riff.midi.mapping.v1` (chosen over a preload file API: tiny, per-app origin, no IPC surface); garbage or missing -> default.
+- **Engine feed**: `Engine.setMidiSource(() => slots)`; `writeParams` copies the 16 values into the Params uniform every frame (`getMidi()` wires it). No source = zeros (stage-1 behaviour).
+- **Lanes**: `onMidiSlots(cb)` (`midi/index.ts`) fires on every slot change with the shared `Float32Array(16)` (read-only; copy if retained). Throttle bindings (T304) subscribe here.
+- **Operator UI**: `midi/MidiPanel.tsx` (device name, 16 meters that double as learn buttons, reset to default) mounted in `OperatorPanel`. Tests use a fake `MIDIAccess` (`midi-input.test.ts`); no hardware needed.
+
 ## Planned: separate debug / projection windows
 - A dedicated debug window (and later the projection window) is expected. Keep capture consumption per window: main hands each window (page load) its own frame port; within a window all consumers share one hub (`renderer/src/capture/shared-sources.ts`). Do not introduce app-global renderer singletons that assume a single window.

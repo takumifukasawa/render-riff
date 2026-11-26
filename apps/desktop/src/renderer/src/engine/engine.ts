@@ -160,6 +160,7 @@ export class Engine {
   private lastFrameAt: number | null = null;
   private simTime = 0;
   private readonly paramsData = new Float32Array(PARAMS_FLOATS);
+  private midiSource: (() => ArrayLike<number>) | null = null;
 
   private readonly slots = {
     compute: new RevisionSlot<GPUComputePipeline>(),
@@ -174,6 +175,11 @@ export class Engine {
   private fps = 0;
   private fpsWindowStart: number | null = null;
   private fpsWindowFrames = 0;
+
+  /** Provide the 16 normalized MIDI slots read into the Params uniform every frame. */
+  setMidiSource(source: (() => ArrayLike<number>) | null): void {
+    this.midiSource = source;
+  }
 
   constructor(opts: EngineOptions) {
     this.opts = opts;
@@ -631,6 +637,7 @@ export class Engine {
       deltaTime: dt,
       width: canvas.width,
       height: canvas.height,
+      midi: this.midiSource?.(),
     });
     gpu.device.queue.writeBuffer(gpu.params, 0, this.paramsData);
 
