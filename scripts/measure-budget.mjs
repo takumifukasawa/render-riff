@@ -300,9 +300,12 @@ try {
 
   for (const row of ROWS) {
     // judged rows and the baseline sample >= 30 s of intervals (A6)
-    const rowSeconds = row.judged || row.baseline ? Math.max(seconds, TARGET.minSampleSeconds) : seconds;
+    const rowSeconds =
+      row.judged || row.baseline ? Math.max(seconds, TARGET.minSampleSeconds) : seconds;
     const loadStart = loads();
-    console.log(`[budget] ${row.name}: ${warmup} s warm-up + ${rowSeconds} s (load ${loadStart.join('/')})`);
+    console.log(
+      `[budget] ${row.name}: ${warmup} s warm-up + ${rowSeconds} s (load ${loadStart.join('/')})`,
+    );
     const reopened = row.stage3 && !(await stage3Present());
     await setStage3(row.stage3);
     if (row.stage3) {
@@ -333,7 +336,15 @@ try {
       ...size,
       frames: 200,
     });
-    results[row.id] = { row, phase, loadBefore: loadStart, loadAfter: loadEnd, rowSeconds, views, postTiming };
+    results[row.id] = {
+      row,
+      phase,
+      loadBefore: loadStart,
+      loadAfter: loadEnd,
+      rowSeconds,
+      views,
+      postTiming,
+    };
   }
   await setScene(false).catch(() => {});
   await page.evaluate(() => window.__renderRiffTest.graph.setResolution('1080p'));
@@ -384,8 +395,7 @@ const baseline = summary.find((s) => ROWS.find((r) => r.id === s.id).baseline);
 for (const s of summary) {
   s.over2 = s.intervalsRaw.filter((x) => x > 2 * vsync).length;
   const post = s.id === 'b' ? s.postOff : s.postOn;
-  s.gpuBusyP95 =
-    s.lanesTotal.n && post?.median != null ? s.lanesTotal.p95 + post.median : null;
+  s.gpuBusyP95 = s.lanesTotal.n && post?.median != null ? s.lanesTotal.p95 + post.median : null;
   s.judged = !!ROWS.find((r) => r.id === s.id).judged;
   s.verdict = judgeRow({
     intervalP95: s.interval.p95,

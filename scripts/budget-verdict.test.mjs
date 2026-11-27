@@ -39,8 +39,6 @@ describe('judgeRow (A6)', () => {
     const noBase = judgeRow({ ...base, baselineP95: null });
     expect(noBase.ok).toBe(false);
     expect(noBase.unknown).toEqual(['interval']);
-    expect(judgeRow({ ...base, sampledSeconds: 29 }).failed).toEqual([
-      'duration',
-    ]);
+    expect(judgeRow({ ...base, sampledSeconds: 29 }).failed).toEqual(['duration']);
   });
 });
