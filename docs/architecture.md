@@ -22,6 +22,7 @@
 | `crates/shader-compiler-wasm` | wasm-bindgen exports (`compile`, `templateLayout`) |
 | `packages/shader-compiler-wasm` | Built WASM (gitignored `dist/`) + Node loader |
 | `packages/params` | Typed adjustable-value declarations (`defineParams`), `ParamSet` (typed / normalized get-set, subscribe, versioned JSON), presets, `ParamRegistry` (global ids `<namespace>.<id>`), `ControlBindings` (control slot -> param id). No deps, no DOM. Spec: `packages/params/README.md` |
+| `packages/scene` | Stage-4 scene state (decision 0011 #21): flat plain-JSON entities + typed components, hierarchy / world-matrix helpers, behaviour registry + runner (start / fixedUpdate / update). No deps. `packages/scene/README.md` |
 | `packages/gpu-pass` | The host <-> pass contract: `Pass` / `PassRegistry` / `FrameContext` / `CaptureTextures` / `FrameTargets`, Camera uniform block (`CAMERA_WGSL`), `buildPipeline`, `RevisionSlot`, `PipelineApplyResult`. WebGPU types only. `packages/gpu-pass/README.md` |
 | `packages/vfx` | VFX lanes (decision 0008): effect schema + blocks, codegen, lane runtime, lane params, `VfxLayer` pass; live `update` compile injected. Standalone example `packages/vfx/examples/` (Vite, synthetic depth). `packages/vfx/README.md` |
 | `packages/field` | 3D grid field (decision 0009): world-anchored box grid, fixed-point `atomic<u32>` density, live `fieldUpdate` (decay + diffusion), depth splat, `FieldPass` / `FieldDebugPass`; declares the shared buffers `field.density` / `field.grid`. Deps: `gpu-pass`, `params`. `packages/field/README.md` |

@@ -1,0 +1,18 @@
+{
+  "name": "@render-riff/scene",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "renderRiff": {
+    "env": "browser"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.examples.json",
+    "example": "tsx examples/basic.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0"
+  }
+}

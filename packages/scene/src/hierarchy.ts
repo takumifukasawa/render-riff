@@ -1,0 +1,62 @@
+import { localMatrix, multiply, type Mat4 } from './math';
+import type { ComponentMap, ComponentType, Entity, Scene } from './types';
+
+export interface SceneIndex {
+  byId: Map<string, Entity>;
+  /** Children per parent id, in scene order. */
+  children: Map<string, Entity[]>;
+  /** Entities whose parent is null or missing, in scene order. */
+  roots: Entity[];
+}
+
+export function buildIndex(scene: Scene): SceneIndex {
+  const byId = new Map<string, Entity>();
+  for (const e of scene.entities) byId.set(e.id, e);
+  const children = new Map<string, Entity[]>();
+  const roots: Entity[] = [];
+  for (const e of scene.entities) {
+    if (e.parent !== null && byId.has(e.parent)) {
+      const list = children.get(e.parent);
+      if (list) list.push(e);
+      else children.set(e.parent, [e]);
+    } else roots.push(e);
+  }
+  return { byId, children, roots };
+}
+
+/** Parents before children (depth-first from the roots; entities in a parent cycle are omitted). */
+export function traverse(index: SceneIndex): Entity[] {
+  const out: Entity[] = [];
+  const visit = (e: Entity): void => {
+    out.push(e);
+    for (const c of index.children.get(e.id) ?? []) visit(c);
+  };
+  for (const r of index.roots) visit(r);
+  return out;
+}
+
+/** World matrix per entity id (column-major Float32Array). */
+export function worldMatrices(
+  scene: Scene,
+  index: SceneIndex = buildIndex(scene),
+): Map<string, Mat4> {
+  const out = new Map<string, Mat4>();
+  for (const e of traverse(index)) {
+    const local = localMatrix(e.transform);
+    const parent = e.parent === null ? undefined : out.get(e.parent);
+    out.set(e.id, parent ? multiply(parent, local) : local);
+  }
+  return out;
+}
+
+export function findByComponent<K extends ComponentType>(
+  scene: Scene,
+  type: K,
+): { entity: Entity; component: ComponentMap[K] }[] {
+  const out: { entity: Entity; component: ComponentMap[K] }[] = [];
+  for (const entity of scene.entities) {
+    const component = entity.components[type] as ComponentMap[K] | undefined;
+    if (component !== undefined) out.push({ entity, component });
+  }
+  return out;
+}
