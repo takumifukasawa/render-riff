@@ -2,7 +2,13 @@
 // or reloading editor never delays a knob). The engine service mirrors its slots into the
 // Engine's `midi[16]` uniform, the lanes / field and the slot -> param bindings, and sends its
 // state to the editor's MIDI panel as `midi.state` (host/engine-service.ts).
-import { ControlBindings, type ControlTargets, type ParamRegistry } from '@render-riff/params';
+import {
+  type ControlTargets,
+  type ParamRegistry,
+  createControlBindings,
+  checkControlBindings,
+  applyControlSlots,
+} from '@render-riff/params';
 import { MidiInput } from './midi-input';
 import { DEFAULT_MIDI_TARGETS } from './targets';
 
@@ -35,7 +41,7 @@ export function bindMidiToParams(
   targets: ControlTargets = DEFAULT_MIDI_TARGETS,
 ): () => void {
   const m = getMidi();
-  const bindings = new ControlBindings(registry, targets, m.slots);
-  for (const e of bindings.check()) console.warn(`[midi] ${e}`);
-  return m.onMidiSlots((slots) => bindings.apply(slots));
+  const bindings = createControlBindings(registry, targets, m.slots);
+  for (const e of checkControlBindings(bindings)) console.warn(`[midi] ${e}`);
+  return m.onMidiSlots((slots) => applyControlSlots(bindings, slots));
 }

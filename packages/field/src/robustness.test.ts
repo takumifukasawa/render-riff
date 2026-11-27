@@ -1,4 +1,4 @@
-import { SharedResourceRegistry, type SimContext } from '@render-riff/gpu-pass';
+import { type SimContext, createSharedResourceRegistry } from '@render-riff/gpu-pass';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('GPUBufferUsage', {
@@ -10,7 +10,17 @@ vi.stubGlobal('GPUBufferUsage', {
   QUERY_RESOLVE: 512,
 });
 
-import { FieldPass } from './field-pass';
+import {
+  FieldPass,
+  simulateFieldPass,
+  createFieldPass,
+  gridFieldPass,
+  statsFieldPass,
+  recenterFieldPass,
+  applyUpdateFieldPass,
+  afterSubmitFieldPass,
+  destroyFieldPass,
+} from './field-pass';
 import {
   depthSplatAdd,
   FIELD_DEPTH_SPLAT_BUDGET,
@@ -19,7 +29,15 @@ import {
   guardedAdd,
 } from './fixed-point';
 import { FIELD_MAX_CELLS, fitGrid } from './grid';
-import { PassTimers } from './timer';
+import {
+  createPassTimers,
+  beginFramePassTimers,
+  writesPassTimers,
+  endFramePassTimers,
+  afterSubmitPassTimers,
+  disposePassTimers,
+} from './timer';
+import { setParam, paramValues } from '@render-riff/params';
 
 function fakeDevice() {
   const buffers: { size: number; destroyed: boolean; destroy(): void }[] = [];
@@ -93,7 +111,7 @@ function ctx(
 
 function simulate(pass: FieldPass, device: GPUDevice, steps = 0) {
   const c = ctx(device, steps);
-  pass.simulate(c.enc.encoder, c.sim);
+  simulateFieldPass(pass, c.enc.encoder, c.sim);
   return c.enc.log;
 }
 
@@ -103,7 +121,7 @@ describe('field compute node (T406)', () => {
   it('records exactly one update pass per fixed step due, none for a frame without a step', () => {
     for (const steps of [0, 1, 2, 3]) {
       const { device } = fakeDevice();
-      const pass = new FieldPass({ shared: new SharedResourceRegistry(), log: quiet });
+      const pass = createFieldPass({ shared: createSharedResourceRegistry(), log: quiet });
       const log = simulate(pass, device, steps);
       expect(log.filter((l) => l === 'pass:field update')).toHaveLength(steps);
       // each step also copies its params slot and the scratch back into the density
@@ -123,10 +141,10 @@ describe('field grid robustness (F301-1)', () => {
   });
 
   it('the declared param ranges alone can never exceed the cap', () => {
-    const p = new FieldPass({ shared: new SharedResourceRegistry(), log: quiet });
-    p.params.set('size', [1e9, 1e9, 1e9] as never);
-    p.params.set('cell', 1e-9);
-    const v = p.params.values();
+    const p = createFieldPass({ shared: createSharedResourceRegistry(), log: quiet });
+    setParam(p.params, 'size', [1e9, 1e9, 1e9] as never);
+    setParam(p.params, 'cell', 1e-9);
+    const v = paramValues(p.params);
     const dims = (v.size as unknown as number[]).map((s) => Math.ceil(s / v.cell));
     expect(dims[0]! * dims[1]! * dims[2]!).toBeLessThanOrEqual(FIELD_MAX_CELLS);
   });
@@ -134,14 +152,14 @@ describe('field grid robustness (F301-1)', () => {
   it('prepare() with oversized params keeps working: no throw, cells <= cap, error reported', () => {
     const { device } = fakeDevice();
     const errors: (string | null)[] = [];
-    const pass = new FieldPass({
-      shared: new SharedResourceRegistry(),
+    const pass = createFieldPass({
+      shared: createSharedResourceRegistry(),
       log: quiet,
       onError: (m) => errors.push(m),
     });
     simulate(pass, device);
     // bypass the declared range (a host hook or a stale saved value)
-    (pass.params as unknown as { values(): unknown }).values = () => ({
+    Object.assign(pass.params.vals, {
       enabled: true,
       size: [16, 16, 16],
       cell: 0.02,
@@ -158,18 +176,18 @@ describe('field grid robustness (F301-1)', () => {
     });
     (pass as unknown as { regridPending: boolean }).regridPending = true;
     expect(() => simulate(pass, device)).not.toThrow();
-    expect(pass.grid.cells).toBeLessThanOrEqual(FIELD_MAX_CELLS);
-    expect(pass.stats().error).toMatch(/too large/);
+    expect(gridFieldPass(pass).cells).toBeLessThanOrEqual(FIELD_MAX_CELLS);
+    expect(statsFieldPass(pass).error).toMatch(/too large/);
     expect(errors.at(-1)).toMatch(/too large/);
     expect(() => simulate(pass, device)).not.toThrow();
   });
 
   it('an invalid grid (NaN cell) keeps the last valid grid and reports, every frame', () => {
     const { device } = fakeDevice();
-    const pass = new FieldPass({ shared: new SharedResourceRegistry(), log: quiet });
+    const pass = createFieldPass({ shared: createSharedResourceRegistry(), log: quiet });
     simulate(pass, device);
-    const before = pass.grid;
-    (pass.params as unknown as { values(): unknown }).values = () => ({
+    const before = gridFieldPass(pass);
+    Object.assign(pass.params.vals, {
       enabled: true,
       size: [4, 2.5, 4],
       cell: Number.NaN,
@@ -186,12 +204,12 @@ describe('field grid robustness (F301-1)', () => {
     });
     (pass as unknown as { regridPending: boolean }).regridPending = true;
     expect(() => simulate(pass, device)).not.toThrow();
-    expect(pass.grid.dims).toEqual(before.dims);
-    expect(pass.grid.cell).toBe(before.cell);
-    expect(pass.stats().error).toMatch(/keeping the last one/);
-    pass.recenter([1, 1, 1]);
-    expect(pass.grid.center).toEqual([1, 1, 1]);
-    expect(pass.grid.dims).toEqual(before.dims);
+    expect(gridFieldPass(pass).dims).toEqual(before.dims);
+    expect(gridFieldPass(pass).cell).toBe(before.cell);
+    expect(statsFieldPass(pass).error).toMatch(/keeping the last one/);
+    recenterFieldPass(pass, [1, 1, 1]);
+    expect(gridFieldPass(pass).center).toEqual([1, 1, 1]);
+    expect(gridFieldPass(pass).dims).toEqual(before.dims);
   });
 });
 
@@ -200,8 +218,8 @@ describe('FieldPass revision slot across re-attach (F301-2)', () => {
     const { device } = fakeDevice();
     let nextRev = 0;
     const targets: { applyCompute(w: string, r: number): Promise<{ status: string }> }[] = [];
-    const pass = new FieldPass({
-      shared: new SharedResourceRegistry(),
+    const pass = createFieldPass({
+      shared: createSharedResourceRegistry(),
       log: quiet,
       liveUpdate: (target) => {
         nextRev = 0; // a fresh apply controller restarts at revision 1
@@ -217,19 +235,19 @@ describe('FieldPass revision slot across re-attach (F301-2)', () => {
     });
     simulate(pass, device);
     for (let i = 0; i < 3; i++) {
-      const p = pass.applyUpdate('x');
+      const p = applyUpdateFieldPass(pass, 'x');
       await new Promise((r) => setTimeout(r, 0));
       simulate(pass, device); // swap
-      pass.afterSubmit();
+      afterSubmitFieldPass(pass);
       expect((await p)?.status).toBe('applied');
     }
-    pass.destroy();
+    destroyFieldPass(pass);
     simulate(pass, device); // re-attach: new controller, revision 1 again
     await new Promise((r) => setTimeout(r, 0));
-    const p = pass.applyUpdate('y');
+    const p = applyUpdateFieldPass(pass, 'y');
     await new Promise((r) => setTimeout(r, 0));
     simulate(pass, device);
-    pass.afterSubmit();
+    afterSubmitFieldPass(pass);
     expect((await p)?.status).toBe('applied');
   });
 });
@@ -277,13 +295,13 @@ describe('PassTimers dispose guard (F301-5)', () => {
       createQuerySet: () => ({ destroy() {} }),
       createBuffer: (d: { usage: number }) => (d.usage & 1 ? read : { destroy() {} }),
     } as unknown as GPUDevice;
-    const t = new PassTimers(dev, ['a'], 'x');
+    const t = createPassTimers(dev, ['a'], 'x');
     const enc = { resolveQuerySet() {}, copyBufferToBuffer() {} } as unknown as GPUCommandEncoder;
-    t.beginFrame(1000);
-    t.writes('a');
-    t.endFrame(enc);
-    t.afterSubmit();
-    t.dispose();
+    beginFramePassTimers(t, 1000);
+    writesPassTimers(t, 'a');
+    endFramePassTimers(t, enc);
+    afterSubmitPassTimers(t);
+    disposePassTimers(t);
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
     resolveMap();

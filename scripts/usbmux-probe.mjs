@@ -14,7 +14,8 @@ import { register } from 'tsx/esm/api';
 register();
 const { UsbmuxClient } = await import('../apps/desktop/src/utility/capture/usbmux.ts');
 const { encodeControlMessage } = await import('../packages/frame-format/src/control.ts');
-const { MessageReader, decodeMessage } = await import('../packages/frame-format/src/index.ts');
+const { createMessageReader, pushMessageReader, decodeMessage } =
+  await import('../packages/frame-format/src/index.ts');
 
 const arg = (n, d) => {
   const i = process.argv.indexOf(`--${n}`);
@@ -41,13 +42,13 @@ try {
   process.exit(1);
 }
 log('usbmux Connect OK');
-const reader = new MessageReader();
+const reader = createMessageReader();
 const kinds = {};
 let closed = false;
 let shownStatus = false;
 sock.on('data', (d) => {
   try {
-    for (const m of reader.push(d)) {
+    for (const m of pushMessageReader(reader, d)) {
       kinds[`kind${m.kind}`] = (kinds[`kind${m.kind}`] ?? 0) + 1;
       try {
         const dm = decodeMessage(m);

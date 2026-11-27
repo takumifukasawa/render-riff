@@ -3,7 +3,7 @@
  * liveSafe) so MIDI targets, presets and the later inspector drive them by id without knowing
  * the pass. Packed into a 32-byte uniform (BG_PARAMS_WGSL, background/shaders.ts).
  */
-import { defineParams, ParamSet, type ParamValues } from '@render-riff/params';
+import { defineParams, ParamSet, type ParamValues, createParamSet } from '@render-riff/params';
 
 /** Cycle order of the debug key (B). `points` shows the T302 depth test pattern in phone view. */
 export const BACKGROUND_DEBUG_MODES = ['off', 'depth', 'occlusion', 'points'] as const;
@@ -76,7 +76,7 @@ export type BackgroundParams = ParamValues<typeof BACKGROUND_PARAMS.params>;
 export type BackgroundParamSet = ParamSet<typeof BACKGROUND_PARAMS.params>;
 
 export function createBackgroundParams(initial?: Partial<BackgroundParams>): BackgroundParamSet {
-  return new ParamSet(BACKGROUND_PARAMS, initial);
+  return createParamSet(BACKGROUND_PARAMS, initial);
 }
 
 export const BG_PARAMS_BYTES = 32;

@@ -1,4 +1,10 @@
-import { ClipWriter, bytesSource, type ByteSource } from '@render-riff/frame-format';
+import {
+  createClipWriter,
+  appendClipFrame,
+  finishClipWriter,
+  bytesSource,
+  type ByteSource,
+} from '@render-riff/frame-format';
 import { describe, expect, it } from 'vitest';
 import { ClipPlayer } from './player';
 import type { ForwardedFrame } from './session';
@@ -8,20 +14,20 @@ import { framePayload } from './testing/fake-link';
 /** Frames 1..n with arkit = t0 + offsets (seconds). */
 async function clipBytes(arkits: number[], receivedAts?: number[]): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
-  const w = new ClipWriter({
+  const w = createClipWriter({
     write: (b) => {
       chunks.push(b.slice());
       return Promise.resolve();
     },
   });
   for (const [i, arkit] of arkits.entries()) {
-    await w.appendFrame(framePayload(i + 1, 1000), {
+    await appendClipFrame(w, framePayload(i + 1, 1000), {
       frameId: i + 1,
       arkit,
       receivedAt: receivedAts?.[i] ?? 0,
     });
   }
-  await w.finish();
+  await finishClipWriter(w);
   const out = new Uint8Array(chunks.reduce((a, c) => a + c.length, 0));
   let p = 0;
   for (const c of chunks) {

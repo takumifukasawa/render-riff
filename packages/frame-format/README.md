@@ -37,7 +37,7 @@ offset keeps the frame sections 8-byte aligned.
 `DEFAULT_MAX_PAYLOAD_BYTES` = 32 MiB) as soon as the header arrives, without buffering the
 payload. After any framing error the stream is unusable: close the connection.
 
-**Streaming.** `MessageReader.push(chunk)` (TS) / `MessageReader.push(_:)` (Swift) accept any
+**Streaming.** `pushMessageReader(reader, chunk)` (TS) / `MessageReader.push(_:)` (Swift) accept any
 chunking: partial headers, partial payloads, several messages per chunk. TS returns payloads as
 views of the pushed chunk when the whole message is inside it, otherwise as copies.
 
@@ -225,13 +225,13 @@ rebuild the index by walking the messages from offset 16 until the data ends (a 
 message is ignored); `receivedAt` then falls back to `timestamps.sentAt`. The index is an
 optimisation for random access and fast listing, never the source of truth.
 
-TS: `ClipWriter` (sequential, over a `ClipSink`), `openClip(ByteSource)` -> `ClipReader`
+TS: `createClipWriter` + `appendClipFrame` / `finishClipWriter` (sequential, over a `ClipSink`), `openClip(ByteSource)` -> `ClipReader` (plain data; `readClipFrame`, `clipFrames`, `clipPlaySeconds`)
 (`entries`, `count`, `recovered`, `durationSeconds`, `readFrame(i)`, `frames(from)`),
 `bytesSource(bytes)`.
 
 ## API (TS)
 
-`encodeMessage` / `decodeMessageBytes` / `MessageReader`; `encodeFramePayload` /
+`encodeMessage` / `decodeMessageBytes` / `createMessageReader` + `pushMessageReader`; `encodeFramePayload` /
 `encodeFrameMessage` / `decodeFramePayload` / `findSection` / `sectionAsFloat32`;
 `encodeControlMessage` / `encodeControlPayload`; `decodeMessage(raw)` -> `frame | control | unknown`;
 `estimateClockOffset`; constants `ARKIT_CONVENTIONS`, `CLOCK_BASE`, `MessageKind`.

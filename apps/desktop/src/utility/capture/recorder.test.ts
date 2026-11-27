@@ -1,4 +1,4 @@
-import { bytesSource, openClip } from '@render-riff/frame-format';
+import { bytesSource, openClip, readClipFrame } from '@render-riff/frame-format';
 import { describe, expect, it } from 'vitest';
 import { FakeClock } from './testing/fake-clock';
 import { framePayload } from './testing/fake-link';
@@ -74,7 +74,7 @@ describe('ClipRecorder', () => {
     expect(clip.recovered).toBe(false);
     expect(clip.entries.map((e) => e.frameId)).toEqual([1, 2, 3, 4, 5]);
     expect(clip.entries[0]!.receivedAt).toBe(5001);
-    expect((await clip.readFrame(0)).payload).toEqual(framePayload(1, 1000));
+    expect((await readClipFrame(clip, 0)).payload).toEqual(framePayload(1, 1000));
   });
 
   it('ignores frames when not recording and rejects a second start', async () => {

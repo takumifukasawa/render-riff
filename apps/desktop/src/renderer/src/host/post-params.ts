@@ -8,7 +8,21 @@
  * (threshold 1, intensity 2, scatter 0.8, 7 iterations, ACES) are inside the ranges; the look
  * comparison (T408) tunes them.
  */
-import { defineParams, ParamRegistry, ParamSet, type ParamValue } from '@render-riff/params';
+import {
+  defineParams,
+  ParamRegistry,
+  ParamSet,
+  type ParamValue,
+  createParamSet,
+  setParamAny,
+  getParam,
+  resetParams,
+  paramValues,
+  createParamRegistry,
+  registerParamSet,
+  resolveParam,
+  listParams,
+} from '@render-riff/params';
 import {
   BLOOM_MAX_LEVELS,
   DEFAULT_BLOOM_SETTINGS,
@@ -324,15 +338,15 @@ export interface PostParams {
 }
 
 export function createPostParams(): PostParams {
-  const bloom = new ParamSet(BLOOM_PARAMS);
-  const tonemap = new ParamSet(TONEMAP_PARAMS);
-  const grade = new ParamSet(GRADE_PARAMS);
-  const fullpass = new ParamSet(FULL_PASS_PARAM_DECLS);
-  const registry = new ParamRegistry();
-  registry.register(bloom);
-  registry.register(tonemap);
-  registry.register(grade);
-  registry.register(fullpass);
+  const bloom = createParamSet(BLOOM_PARAMS);
+  const tonemap = createParamSet(TONEMAP_PARAMS);
+  const grade = createParamSet(GRADE_PARAMS);
+  const fullpass = createParamSet(FULL_PASS_PARAM_DECLS);
+  const registry = createParamRegistry();
+  registerParamSet(registry, bloom);
+  registerParamSet(registry, tonemap);
+  registerParamSet(registry, grade);
+  registerParamSet(registry, fullpass);
   return {
     bloom,
     tonemap,
@@ -341,32 +355,32 @@ export function createPostParams(): PostParams {
     sets: [bloom, tonemap, grade, fullpass],
     registry,
     set(id, value) {
-      const r = registry.resolve(id);
+      const r = resolveParam(registry, id);
       if (!r) return false;
-      r.set.setAny(r.param, value);
+      setParamAny(r.set, r.param, value);
       return true;
     },
     values() {
       const out: Record<string, ParamValue> = {};
-      for (const p of registry.list()) out[p.id] = p.set.get(p.decl.id) as ParamValue;
+      for (const p of listParams(registry)) out[p.id] = getParam(p.set, p.decl.id) as ParamValue;
       return out;
     },
     reset() {
-      bloom.reset();
-      tonemap.reset();
-      grade.reset();
-      fullpass.reset();
+      resetParams(bloom);
+      resetParams(tonemap);
+      resetParams(grade);
+      resetParams(fullpass);
     },
   };
 }
 
 /** The settings the standard post passes read every frame (no allocation per read). */
 export function postSettings(p: PostParams): PostSettingsSource {
-  const b = p.bloom.values();
-  const t = p.tonemap.values();
+  const b = paramValues(p.bloom);
+  const t = paramValues(p.tonemap);
   const bloomOut: BloomSettings = { ...DEFAULT_BLOOM_SETTINGS };
   const toneOut: TonemapSettings = { ...DEFAULT_TONEMAP_SETTINGS };
-  const g = p.grade.values();
+  const g = paramValues(p.grade);
   const gAny = g as unknown as Record<string, number>;
   const gradeOut: GradeSettings = {
     ...DEFAULT_GRADE_SETTINGS,
@@ -376,7 +390,7 @@ export function postSettings(p: PostParams): PostSettingsSource {
     user: [0, 0, 0, 0],
   };
   const userOut = gradeOut.user as [number, number, number, number];
-  const fv = p.fullpass.values();
+  const fv = paramValues(p.fullpass);
   const fvAny = fv as unknown as Record<string, number>;
   const fullParams: number[] = new Array<number>(FULL_PASS_PARAMS).fill(0);
   const fullOut: FullPassSettings = { ...DEFAULT_FULL_PASS_SETTINGS, params: fullParams };

@@ -1,7 +1,17 @@
 import { canonicalJson } from './canonical-json';
 import { decodeFramePayload, type DecodedFrame } from './frame';
 import { MessageKind, encodeMessage, type RawMessage } from './message';
-import { Fields, compact, parseJson } from './validate';
+import {
+  createFields,
+  fieldsBool,
+  fieldsNumber,
+  fieldsObject,
+  fieldsOptionalString,
+  fieldsString,
+  fieldsUint,
+  compact,
+  parseJson,
+} from './validate';
 
 /** Mac -> device. t0: Mac clock, ms. */
 export interface PingMessage {
@@ -101,28 +111,33 @@ export function encodeControlMessage(m: ControlMessage): Uint8Array {
 }
 
 function readControl(kind: ControlMessage['kind'], payload: Uint8Array): ControlMessage {
-  const f = Fields.of(parseJson(payload, 'bad-control'), kind, 'bad-control');
+  const f = createFields(parseJson(payload, 'bad-control'), kind, 'bad-control');
   switch (kind) {
     case 'ping':
-      return { kind, t0: f.number('t0') };
+      return { kind, t0: fieldsNumber(f, 't0') };
     case 'pong':
-      return { kind, t0: f.number('t0'), t1: f.number('t1'), t2: f.number('t2') };
+      return {
+        kind,
+        t0: fieldsNumber(f, 't0'),
+        t1: fieldsNumber(f, 't1'),
+        t2: fieldsNumber(f, 't2'),
+      };
     case 'start':
     case 'stop':
       return { kind };
     case 'config': {
-      const rgb = f.object('rgb');
+      const rgb = fieldsObject(f, 'rgb');
       return {
         kind,
         config: {
           rgb: {
-            width: rgb.uint('width'),
-            height: rgb.uint('height'),
-            quality: rgb.number('quality'),
+            width: fieldsUint(rgb, 'width'),
+            height: fieldsUint(rgb, 'height'),
+            quality: fieldsNumber(rgb, 'quality'),
           },
-          fps: f.number('fps'),
-          depthEncoding: f.string('depthEncoding'),
-          personMask: f.bool('personMask'),
+          fps: fieldsNumber(f, 'fps'),
+          depthEncoding: fieldsString(f, 'depthEncoding'),
+          personMask: fieldsBool(f, 'personMask'),
         },
       };
     }
@@ -130,17 +145,17 @@ function readControl(kind: ControlMessage['kind'], payload: Uint8Array): Control
       return {
         kind,
         status: compact({
-          state: f.string('state'),
-          fps: f.number('fps'),
-          framesSent: f.uint('framesSent'),
-          framesDropped: f.uint('framesDropped'),
-          personMaskSupported: f.bool('personMaskSupported'),
-          thermalState: f.optionalString('thermalState'),
-          link: f.optionalString('link'),
+          state: fieldsString(f, 'state'),
+          fps: fieldsNumber(f, 'fps'),
+          framesSent: fieldsUint(f, 'framesSent'),
+          framesDropped: fieldsUint(f, 'framesDropped'),
+          personMaskSupported: fieldsBool(f, 'personMaskSupported'),
+          thermalState: fieldsOptionalString(f, 'thermalState'),
+          link: fieldsOptionalString(f, 'link'),
         }),
       };
     case 'error':
-      return { kind, code: f.string('code'), message: f.string('message') };
+      return { kind, code: fieldsString(f, 'code'), message: fieldsString(f, 'message') };
   }
 }
 

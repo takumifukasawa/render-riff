@@ -5,9 +5,29 @@
  * engine service (host/engine-service.ts) through protocol messages. The React shell only mounts
  * the canvas surface and renders the HUD from `hud.tick` events.
  */
-import { ControlBindings, ParamRegistry, type ParamValue } from '@render-riff/params';
-import { SharedResourceRegistry } from '@render-riff/gpu-pass';
-import { FreeParticlesPass } from '@render-riff/vfx';
+import {
+  type ParamValue,
+  setParam,
+  getParam,
+  setParamAny,
+  createParamRegistry,
+  registerParamSet,
+  resolveParam,
+  createControlBindings,
+  checkControlBindings,
+  applyControlSlots,
+} from '@render-riff/params';
+import { createSharedResourceRegistry } from '@render-riff/gpu-pass';
+import {
+  createFreeParticlesPass,
+  reanchorFreeParticlesPass,
+  statsFreeParticlesPass,
+  paramSetsVfxLayer,
+  laneIdsVfxLayer,
+  paramsVfxLayer,
+  statsVfxLayer,
+  disposeVfxLayer,
+} from '@render-riff/vfx';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
 import { orientationUvTransform } from '../../../shared/orientation';
 import type { SketchApi } from '../../../shared/preload-api';
@@ -35,6 +55,7 @@ import type { MonitorName } from '../../../shared/monitors';
 import { applyStage3Input } from './view/input';
 import type { SceneViewSettings } from './view/scene-view';
 import { Stage3View as Controller } from './view/stage3-view';
+import { statsFieldDebugPass, statsFieldPass } from '@render-riff/field';
 
 /** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
 export const STAGE3_AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
@@ -91,7 +112,7 @@ export interface Stage3Runtime {
 export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const { canvas, engine } = d;
   // Shared GPU buffers between passes (T308 contract): the field provides, lanes / debug read.
-  const shared = new SharedResourceRegistry();
+  const shared = createSharedResourceRegistry();
   const layer = createAppVfxLayer({
     compile: d.compile,
     midiSlots: d.midiSlots,
@@ -131,7 +152,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   c.passes.add(layer, { scene: true }); // simulate once (compute node), draw per view
   // Free particles (stage 1's 1M particles as a lane): draws the Engine-hosted simulation in
   // the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
-  const free = new FreeParticlesPass({
+  const free = createFreeParticlesPass({
     source: () => engine.getFreeParticles(),
     initialThrottle: VFX_FREE_ON ? 1 : 0,
     pose: () => c.rig.capturePose(),
@@ -143,23 +164,23 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   });
   c.passes.add(free, { scene: true });
   // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
-  const params = new ParamRegistry();
-  params.register(c.background);
-  for (const s of layer.paramSets()) params.register(s);
-  params.register(fieldCtl.pass.params);
-  params.register(free.params);
+  const params = createParamRegistry();
+  registerParamSet(params, c.background);
+  for (const s of paramSetsVfxLayer(layer)) registerParamSet(params, s);
+  registerParamSet(params, fieldCtl.pass.params);
+  registerParamSet(params, free.params);
   // Host post chain (`bloom.*`, `tonemap.*`, T407): MIDI-bindable from this view's targets too.
-  for (const set of d.host.post.sets) params.register(set);
+  for (const set of d.host.post.sets) registerParamSet(params, set);
   // Panic (T410): bound by the engine service as well (works without this view); same ParamSet.
-  params.register(d.host.panic.set);
+  registerParamSet(params, d.host.panic.set);
   // Output fit (crop / letterbox, crop offset): MIDI-bindable, applied to the rig live.
   const cam = bindCameraParams(c.rig, c);
   // The O key (and the panel buttons) change the view's mode: keep the param (MIDI) in step.
-  c.onOrientationMode = (m) => cam.params.set('orientationMode', m);
-  params.register(cam.params);
+  c.onOrientationMode = (m) => setParam(cam.params, 'orientationMode', m);
+  registerParamSet(params, cam.params);
   // View transition: the PointCloud lane's Throttle follows firstPersonWeight (manual wins).
-  const follower = layer.laneIds().includes('pointcloud')
-    ? new ViewThrottleFollower(layer.params('pointcloud'))
+  const follower = laneIdsVfxLayer(layer).includes('pointcloud')
+    ? new ViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'))
     : null;
   if (follower) {
     c.passes.add({
@@ -170,19 +191,19 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     });
   }
   // MIDI slot -> param (only slots that change after this point move their param).
-  const bindings = new ControlBindings(params, DEFAULT_MIDI_TARGETS, d.midiSlots());
-  for (const e of bindings.check()) console.warn(`[midi] ${e}`);
-  const unMidi = d.onMidiSlots((slots) => bindings.apply(slots));
+  const bindings = createControlBindings(params, DEFAULT_MIDI_TARGETS, d.midiSlots());
+  for (const e of checkControlBindings(bindings)) console.warn(`[midi] ${e}`);
+  const unMidi = d.onMidiSlots((slots) => applyControlSlots(bindings, slots));
   const unStage3Hook = STAGE3_TEST_HOOK ? installStage3TestHook(c, canvas, free) : () => {};
   c.start();
   const sw = AUTOSWITCH_MS > 0 ? setInterval(() => c.rig.toggle(), AUTOSWITCH_MS) : null;
 
-  const hudParamIds = laneControlSpecs(layer.laneIds()).flatMap((s) =>
+  const hudParamIds = laneControlSpecs(laneIdsVfxLayer(layer)).flatMap((s) =>
     [s.throttle, s.enabled].filter((x): x is string => x !== null),
   );
   const readParam = (id: string): ParamValue | undefined => {
-    const r = params.resolve(id);
-    return r ? (r.set.get(r.param) as ParamValue) : undefined;
+    const r = resolveParam(params, id);
+    return r ? (getParam(r.set, r.param) as ParamValue) : undefined;
   };
 
   return {
@@ -200,11 +221,11 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       c.orientationMode = m;
     },
     fieldAction: (a) => fieldCtl.act(a),
-    reanchorFree: () => free.reanchor(),
+    reanchorFree: () => reanchorFreeParticlesPass(free),
     setParam: (id, value) => {
-      const r = params.resolve(id);
+      const r = resolveParam(params, id);
       if (!r) return false;
-      r.set.setAny(r.param, value);
+      setParamAny(r.set, r.param, value);
       return true;
     },
     snapshot: () => {
@@ -215,9 +236,9 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       }
       return {
         state: c.getState(),
-        lanes: layer.stats(),
-        free: free.stats(),
-        field: { pass: fieldCtl.pass.stats(), debug: fieldCtl.debug.stats() },
+        lanes: statsVfxLayer(layer),
+        free: statsFreeParticlesPass(free),
+        field: { pass: statsFieldPass(fieldCtl.pass), debug: statsFieldDebugPass(fieldCtl.debug) },
         params: values,
       };
     },
@@ -225,7 +246,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       if (sw) clearInterval(sw);
       c.stop();
       fieldCtl.dispose();
-      layer.dispose();
+      disposeVfxLayer(layer);
       setActiveVfxLayer(null);
       setActiveFieldPass(null);
       unMidi();

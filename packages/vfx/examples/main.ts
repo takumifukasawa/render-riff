@@ -11,11 +11,22 @@
 import {
   CAMERA_UNIFORM_BYTES,
   clearTargets,
-  PassRegistry,
   type CaptureTextures,
+  createPassRegistry,
+  addPass,
+  runPasses,
+  afterSubmitPasses,
 } from '@render-riff/gpu-pass';
-import { isScalar, type ParamSet } from '@render-riff/params';
-import { VfxLayer } from '../src';
+import {
+  isScalar,
+  type ParamSet,
+  paramDecl,
+  getParamNormalized,
+  getParam,
+  setParamNormalized,
+  subscribeParams,
+} from '@render-riff/params';
+import { createVfxLayer, paramsVfxLayer, statsVfxLayer } from '../src';
 import { packCameraBlock, syntheticCapture, viewerCamera } from './synthetic';
 
 const hud = document.getElementById('hud')!;
@@ -23,7 +34,7 @@ const controls = document.getElementById('controls')!;
 
 function sliders(set: ParamSet, ids: string[]): void {
   for (const id of ids) {
-    const d = set.decl(id);
+    const d = paramDecl(set, id);
     if (!isScalar(d)) continue;
     const label = document.createElement('label');
     label.textContent = d.label;
@@ -32,11 +43,11 @@ function sliders(set: ParamSet, ids: string[]): void {
     input.min = '0';
     input.max = '1';
     input.step = '0.001';
-    input.value = String(set.getNormalized(id));
+    input.value = String(getParamNormalized(set, id));
     const value = document.createElement('span');
-    const show = () => (value.textContent = String(set.get(id)));
-    input.oninput = () => set.setNormalized(id, Number(input.value));
-    set.subscribe((c) => c.id === id && show());
+    const show = () => (value.textContent = String(getParam(set, id)));
+    input.oninput = () => setParamNormalized(set, id, Number(input.value));
+    subscribeParams(set, (c) => c.id === id && show());
     show();
     controls.append(label, input, value);
   }
@@ -81,14 +92,14 @@ async function main(): Promise<void> {
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
 
-  const layer = new VfxLayer({
+  const layer = createVfxLayer({
     config: {
       version: 2,
       lanes: [{ effect: 'pointcloud', params: { spawn: { includeNonHuman: true } } }],
     },
     initialThrottle: [1],
   });
-  const lane = layer.params('pointcloud');
+  const lane = paramsVfxLayer(layer, 'pointcloud');
   sliders(lane, [
     'throttle',
     'size.size',
@@ -97,8 +108,8 @@ async function main(): Promise<void> {
     'spawn.includeNonHuman',
     'life.max',
   ]);
-  const passes = new PassRegistry();
-  passes.add(layer);
+  const passes = createPassRegistry();
+  addPass(passes, layer);
 
   let depthTex: GPUTexture | null = null;
   let last: number | null = null;
@@ -134,7 +145,7 @@ async function main(): Promise<void> {
     };
     const enc = device.createCommandEncoder();
     clearTargets(enc, targets);
-    passes.run(enc, targets, {
+    runPasses(passes, enc, targets, {
       device,
       cam: { hasCapture: true },
       cameraBuffer,
@@ -146,8 +157,8 @@ async function main(): Promise<void> {
       frameIndex: frameIndex++,
     });
     device.queue.submit([enc.finish()]);
-    passes.afterSubmit();
-    const s = layer.stats()[0]!;
+    afterSubmitPasses(passes);
+    const s = statsVfxLayer(layer)[0]!;
     hud.textContent = `${s.name} · throttle ${s.throttle.toFixed(2)} · ${s.sleeping ? 'asleep' : 'awake'} · alive ${s.alive ?? '-'}/${s.capacity} · ${s.timing} ${s.ms?.toFixed(3) ?? '-'} ms`;
     requestAnimationFrame(frame);
   };

@@ -22,11 +22,20 @@
  */
 import {
   buildPipeline,
-  RevisionSlot,
   type Pass,
+  type RevisionSlot,
   type SimContext,
   type PipelineApplyResult,
   type SharedResourceRegistry,
+  createRevisionSlot,
+  supersedeRevision,
+  acceptRevision,
+  isLatestRevision,
+  stageRevision,
+  revisionSlotCurrent,
+  swapRevisionSlot,
+  declareSharedResource,
+  provideSharedResource,
 } from '@render-riff/gpu-pass';
 import { depthSplatAdd } from './fixed-point';
 import {
@@ -50,7 +59,18 @@ import {
 } from './layout';
 import { createFieldParams, type FieldParamSet } from './params';
 import { BUILTIN_UPDATE_WGSL, DEFAULT_FIELD_UPDATE, DEPTH_SPLAT_WGSL } from './shaders';
-import { PassTimers, type TimingSource } from './timer';
+import {
+  PassTimers,
+  type TimingSource,
+  createPassTimers,
+  beginFramePassTimers,
+  writesPassTimers,
+  endPassTimers,
+  endFramePassTimers,
+  afterSubmitPassTimers,
+  disposePassTimers,
+} from './timer';
+import { subscribeParams, paramValues, getParam } from '@render-riff/params';
 
 export interface FieldLiveUpdateTarget {
   readonly id: string;
@@ -138,499 +158,600 @@ interface Gpu {
   timers: PassTimers<FieldTimingKey>;
   cells: number;
 }
-
-export class FieldPass<
+export type FieldPass<
   O extends FieldApplyOutcome = FieldApplyOutcome,
   D extends FieldDiagnostic = FieldDiagnostic,
-> implements Pass {
-  readonly name = 'field';
-  readonly slot = 'transparent' as const;
+> = Pass & {
+  readonly name: 'field';
+  readonly slot: 'transparent';
   readonly params: FieldParamSet;
-  private grid_!: FieldGrid;
-  private gpu: Gpu | null = null;
-  private clearPending = true;
-  private updateCpu: number | null = null;
-  private splatCpu: number | null = null;
-  private regridPending = false;
-  private centered = false;
-  private lastFrameId: number | null = null;
-  private source_ = DEFAULT_FIELD_UPDATE;
-  private apply: { apply(glsl: string): Promise<O> } | null = null;
-  private diagnostics_: readonly D[] = [];
-  private slotU = new RevisionSlot<GPUComputePipeline>();
-  private error_: string | null = null;
-  private readonly waiters = new Map<number, Waiter>();
-  private swappedRevision: number | null = null;
-  private pendingApplied: number | null = null;
-  private readonly gridData = new ArrayBuffer(FIELD_GRID_BYTES);
-  private readonly updData = new ArrayBuffer(FIELD_UPDATE_PARAMS_BYTES);
-  private readonly splatData = new Uint32Array(8);
-  private readonly undeclare: (() => void)[];
-  private splatThisFrame = false;
-  private splatCount = 0;
-  private disposed = false;
+  grid_: FieldGrid;
+  gpu: Gpu | null;
+  clearPending: boolean;
+  updateCpu: number | null;
+  splatCpu: number | null;
+  regridPending: boolean;
+  centered: boolean;
+  lastFrameId: number | null;
+  source_: string;
+  apply: { apply(glsl: string): Promise<O> } | null;
+  diagnostics_: readonly D[];
+  slotU: RevisionSlot<GPUComputePipeline>;
+  error_: string | null;
+  readonly waiters: Map<number, Waiter>;
+  swappedRevision: number | null;
+  pendingApplied: number | null;
+  readonly gridData: ArrayBuffer;
+  readonly updData: ArrayBuffer;
+  readonly splatData: Uint32Array<ArrayBuffer>;
+  readonly undeclare: (() => void)[];
+  splatThisFrame: boolean;
+  splatCount: number;
+  disposed: boolean;
+  readonly o: FieldPassOptions<O, D>;
+};
 
-  constructor(private readonly o: FieldPassOptions<O, D>) {
-    this.params = o.params ?? createFieldParams();
-    this.grid_ = this.makeGrid(o.center ?? DEFAULT_FIELD_CENTER);
-    this.undeclare = [
-      o.shared.declare({
-        ...FIELD_DENSITY_CONTRACT,
-        provider: this.name,
-        elements: this.grid_.cells,
-        description: 'Fixed-point density per cell (packages/field fixed-point.ts).',
-      }),
-      o.shared.declare({
-        ...FIELD_GRID_CONTRACT,
-        provider: this.name,
-        elements: 1,
-        description: 'Grid placement: origin, cell, dims, live flag (packages/field layout.ts).',
-      }),
-    ];
-    this.params.subscribe(({ id }) => {
-      if (id === 'size' || id === 'cell') this.regridPending = true;
-    });
-  }
+export function createFieldPass<
+  O extends FieldApplyOutcome = FieldApplyOutcome,
+  D extends FieldDiagnostic = FieldDiagnostic,
+>(o: FieldPassOptions<O, D>): FieldPass<O, D> {
+  const self: FieldPass<O, D> = {
+    name: 'field',
+    slot: 'transparent' as const,
+    params: o.params ?? createFieldParams(),
+    grid_: undefined as unknown as FieldGrid, // set below (needs self)
+    gpu: null,
+    clearPending: true,
+    updateCpu: null,
+    splatCpu: null,
+    regridPending: false,
+    centered: false,
+    lastFrameId: null,
+    source_: DEFAULT_FIELD_UPDATE,
+    apply: null,
+    diagnostics_: [],
+    slotU: createRevisionSlot<GPUComputePipeline>(),
+    error_: null,
+    waiters: new Map<number, Waiter>(),
+    swappedRevision: null,
+    pendingApplied: null,
+    gridData: new ArrayBuffer(FIELD_GRID_BYTES),
+    updData: new ArrayBuffer(FIELD_UPDATE_PARAMS_BYTES),
+    splatData: new Uint32Array(8),
+    undeclare: [],
+    splatThisFrame: false,
+    splatCount: 0,
+    disposed: false,
+    o,
+    simulate: (encoder, sim) => simulateFieldPass(self, encoder, sim),
+    afterSubmit: () => afterSubmitFieldPass(self),
+    destroy: () => destroyFieldPass(self),
+  };
+  self.grid_ = makeGridFieldPass(self, o.center ?? DEFAULT_FIELD_CENTER);
+  self.undeclare.push(
+    declareSharedResource(o.shared, {
+      ...FIELD_DENSITY_CONTRACT,
+      provider: self.name,
+      elements: self.grid_.cells,
+      description: 'Fixed-point density per cell (packages/field fixed-point.ts).',
+    }),
+    declareSharedResource(o.shared, {
+      ...FIELD_GRID_CONTRACT,
+      provider: self.name,
+      elements: 1,
+      description: 'Grid placement: origin, cell, dims, live flag (packages/field layout.ts).',
+    }),
+  );
+  subscribeParams(self.params, ({ id }) => {
+    if (id === 'size' || id === 'cell') self.regridPending = true;
+  });
+  return self;
+}
 
-  /**
-   * Grid for the current params at `center`. A request with too many cells gets a larger cell
-   * (error state says so); an invalid one (NaN, <= 0) keeps the last valid size / cell. Never
-   * throws, so `prepare()` cannot fail per frame because of a param.
-   */
-  private makeGrid(center: Vec3): FieldGrid {
-    const p = this.params.values();
-    const size = p.size as unknown as Vec3;
-    try {
-      const { grid, clamped } = fitGrid({ size, cell: p.cell, center });
-      this.setError(
-        clamped
-          ? `field grid too large: cell enlarged ${p.cell} -> ${+grid.cell.toFixed(4)} m (${grid.cells} cells)`
-          : null,
-      );
-      return grid;
-    } catch (e) {
-      this.setError(`field grid rejected, keeping the last one: ${(e as Error).message}`);
-      const last = this.grid_;
-      if (last) {
-        const lastSize = last.dims.map((d) => d * last.cell) as unknown as Vec3;
-        return makeGrid({ size: lastSize, cell: last.cell, center });
-      }
-      return makeGrid({ size: DEFAULT_FIELD_SIZE, cell: DEFAULT_FIELD_CELL, center });
+/**
+ * Grid for the current params at `center`. A request with too many cells gets a larger cell
+ * (error state says so); an invalid one (NaN, <= 0) keeps the last valid size / cell. Never
+ * throws, so `prepare()` cannot fail per frame because of a param.
+ */
+function makeGridFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+  center: Vec3,
+): FieldGrid {
+  const p = paramValues(self.params);
+  const size = p.size as unknown as Vec3;
+  try {
+    const { grid, clamped } = fitGrid({ size, cell: p.cell, center });
+    setErrorFieldPass(
+      self,
+      clamped
+        ? `field grid too large: cell enlarged ${p.cell} -> ${+grid.cell.toFixed(4)} m (${grid.cells} cells)`
+        : null,
+    );
+    return grid;
+  } catch (e) {
+    setErrorFieldPass(self, `field grid rejected, keeping the last one: ${(e as Error).message}`);
+    const last = self.grid_;
+    if (last) {
+      const lastSize = last.dims.map((d) => d * last.cell) as unknown as Vec3;
+      return makeGrid({ size: lastSize, cell: last.cell, center });
     }
+    return makeGrid({ size: DEFAULT_FIELD_SIZE, cell: DEFAULT_FIELD_CELL, center });
   }
+}
 
-  private setError(message: string | null): void {
-    if (message === this.error_) return;
-    this.error_ = message;
-    if (message) (this.o.log ?? console).warn(`[field] ${message}`);
-    this.o.onError?.(message);
-  }
+function setErrorFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+  message: string | null,
+): void {
+  if (message === self.error_) return;
+  self.error_ = message;
+  if (message) (self.o.log ?? console).warn(`[field] ${message}`);
+  self.o.onError?.(message);
+}
 
-  get grid(): FieldGrid {
-    return this.grid_;
-  }
+export function gridFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): FieldGrid {
+  return self.grid_;
+}
 
-  /** Move the box (world-anchored from then on) and clear it. */
-  recenter(center: Vec3): void {
-    this.grid_ = this.makeGrid(center);
-    this.clearPending = true;
-    this.centered = true;
-  }
+/** Move the box (world-anchored from then on) and clear it. */
+export function recenterFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+  center: Vec3,
+): void {
+  self.grid_ = makeGridFieldPass(self, center);
+  self.clearPending = true;
+  self.centered = true;
+}
 
-  /** Recentre `recenterDistance` ahead of the latest phone pose; false without a pose. */
-  recenterFromPose(): boolean {
-    const pose = this.o.pose?.();
-    if (!pose) return false;
-    this.recenter(centerInFront(pose, this.params.get('recenterDistance')));
-    return true;
-  }
+/** Recentre `recenterDistance` ahead of the latest phone pose; false without a pose. */
+export function recenterFromPoseFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): boolean {
+  const pose = self.o.pose?.();
+  if (!pose) return false;
+  recenterFieldPass(self, centerInFront(pose, getParam(self.params, 'recenterDistance')));
+  return true;
+}
 
-  source(): string {
-    return this.source_;
-  }
+export function sourceFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): string {
+  return self.source_;
+}
 
-  diagnostics(): readonly D[] {
-    return this.diagnostics_;
-  }
+export function diagnosticsFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): readonly D[] {
+  return self.diagnostics_;
+}
 
-  /** Compile + swap `fieldUpdate` (null without a compiler or before the first prepare). */
-  async applyUpdate(glsl: string): Promise<O | null> {
-    this.source_ = glsl;
-    return this.apply ? this.apply.apply(glsl) : null;
-  }
+/** Compile + swap `fieldUpdate` (null without a compiler or before the first prepare). */
+export async function applyUpdateFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+  glsl: string,
+): Promise<O | null> {
+  self.source_ = glsl;
+  return self.apply ? self.apply.apply(glsl) : null;
+}
 
-  stats(): FieldStats {
-    const t = this.gpu?.timers;
-    return {
-      dims: this.grid_.dims,
-      cells: this.grid_.cells,
-      cell: this.grid_.cell,
-      center: this.grid_.center,
-      enabled: this.params.get('enabled'),
-      timing: t?.source ?? 'cpu',
-      ms: { field: t?.ms.field ?? null, updateCpu: this.updateCpu, splatCpu: this.splatCpu },
-      updateRevision: this.swappedRevision,
-      error: this.error_,
-      diagnostics: this.diagnostics_.length,
-      firstDiagnostic: this.diagnostics_[0]?.message ?? null,
-    };
-  }
+export function statsFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): FieldStats {
+  const t = self.gpu?.timers;
+  return {
+    dims: self.grid_.dims,
+    cells: self.grid_.cells,
+    cell: self.grid_.cell,
+    center: self.grid_.center,
+    enabled: getParam(self.params, 'enabled'),
+    timing: t?.source ?? 'cpu',
+    ms: { field: t?.ms.field ?? null, updateCpu: self.updateCpu, splatCpu: self.splatCpu },
+    updateRevision: self.swappedRevision,
+    error: self.error_,
+    diagnostics: self.diagnostics_.length,
+    firstDiagnostic: self.diagnostics_[0]?.message ?? null,
+  };
+}
 
-  /** Dev / tests: copy the density back (one readback, not for the frame loop). */
-  async readDensity(): Promise<Uint32Array | null> {
-    const g = this.gpu;
-    if (!g) return null;
-    const size = g.cells * 4;
-    const rb = g.device.createBuffer({
-      size,
-      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
-    });
-    const enc = g.device.createCommandEncoder();
-    enc.copyBufferToBuffer(g.density, 0, rb, 0, size);
-    g.device.queue.submit([enc.finish()]);
-    await rb.mapAsync(GPUMapMode.READ);
-    const out = new Uint32Array(rb.getMappedRange().slice(0));
-    rb.destroy();
-    return out;
-  }
+/** Dev / tests: copy the density back (one readback, not for the frame loop). */
+export async function readDensityFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): Promise<Uint32Array | null> {
+  const g = self.gpu;
+  if (!g) return null;
+  const size = g.cells * 4;
+  const rb = g.device.createBuffer({
+    size,
+    usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+  });
+  const enc = g.device.createCommandEncoder();
+  enc.copyBufferToBuffer(g.density, 0, rb, 0, size);
+  g.device.queue.submit([enc.finish()]);
+  await rb.mapAsync(GPUMapMode.READ);
+  const out = new Uint32Array(rb.getMappedRange().slice(0));
+  rb.destroy();
+  return out;
+}
 
-  // --- live update ------------------------------------------------------------
+// --- live update ------------------------------------------------------------
 
-  private supersede(revision: number): void {
-    const { superseded, dropped } = this.slotU.supersede(revision);
-    if (superseded && dropped?.revision != null) this.resolve(dropped.revision, 'stale', null);
-  }
+function supersedeFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+  revision: number,
+): void {
+  const { superseded, dropped } = supersedeRevision(self.slotU, revision);
+  if (superseded && dropped?.revision != null)
+    resolveFieldPass(self, dropped.revision, 'stale', null);
+}
 
-  private async applyCompute(wgsl: string, revision: number): Promise<PipelineApplyResult> {
-    const base = (
-      status: PipelineApplyResult['status'],
-      extra: Partial<PipelineApplyResult> = {},
-    ): PipelineApplyResult => ({
-      kind: 'compute',
-      revision,
-      status,
-      messages: [],
-      pipelineError: null,
-      timings: { moduleMs: 0, compilationInfoMs: 0, pipelineMs: 0, firstFrameAt: null },
-      deviceLost: null,
-      ...extra,
-    });
-    const g = this.gpu;
-    if (!g || this.disposed) return base('disposed');
-    const { accepted, dropped } = this.slotU.accept(revision);
-    if (!accepted) return base('stale');
-    if (dropped?.revision != null) this.resolve(dropped.revision, 'stale', null);
-    const layout = g.device.createPipelineLayout({ bindGroupLayouts: [g.updLayout] });
-    const built = await buildPipeline(g.device, wgsl, (module) =>
-      g.device.createComputePipelineAsync({
-        label: `field update r${revision}`,
-        layout,
-        compute: { module, entryPoint: 'main' },
-      }),
+async function applyComputeFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+  wgsl: string,
+  revision: number,
+): Promise<PipelineApplyResult> {
+  const base = (
+    status: PipelineApplyResult['status'],
+    extra: Partial<PipelineApplyResult> = {},
+  ): PipelineApplyResult => ({
+    kind: 'compute',
+    revision,
+    status,
+    messages: [],
+    pipelineError: null,
+    timings: { moduleMs: 0, compilationInfoMs: 0, pipelineMs: 0, firstFrameAt: null },
+    deviceLost: null,
+    ...extra,
+  });
+  const g = self.gpu;
+  if (!g || self.disposed) return base('disposed');
+  const { accepted, dropped } = acceptRevision(self.slotU, revision);
+  if (!accepted) return base('stale');
+  if (dropped?.revision != null) resolveFieldPass(self, dropped.revision, 'stale', null);
+  const layout = g.device.createPipelineLayout({ bindGroupLayouts: [g.updLayout] });
+  const built = await buildPipeline(g.device, wgsl, (module) =>
+    g.device.createComputePipelineAsync({
+      label: `field update r${revision}`,
+      layout,
+      compute: { module, entryPoint: 'main' },
+    }),
+  );
+  const fields = {
+    messages: built.messages,
+    pipelineError: built.ok ? null : built.pipelineError,
+    timings: { ...built.timings, firstFrameAt: null },
+  };
+  if (self.gpu !== g || self.disposed) return base('disposed', fields);
+  if (!isLatestRevision(self.slotU, revision)) return base('stale', fields);
+  if (!built.ok) return base('failed', fields);
+  return new Promise<PipelineApplyResult>((resolve) => {
+    self.waiters.set(revision, (status, at) =>
+      resolve(base(status, { ...fields, timings: { ...fields.timings, firstFrameAt: at } })),
     );
-    const fields = {
-      messages: built.messages,
-      pipelineError: built.ok ? null : built.pipelineError,
-      timings: { ...built.timings, firstFrameAt: null },
-    };
-    if (this.gpu !== g || this.disposed) return base('disposed', fields);
-    if (!this.slotU.isLatest(revision)) return base('stale', fields);
-    if (!built.ok) return base('failed', fields);
-    return new Promise<PipelineApplyResult>((resolve) => {
-      this.waiters.set(revision, (status, at) =>
-        resolve(base(status, { ...fields, timings: { ...fields.timings, firstFrameAt: at } })),
-      );
-      this.slotU.stage(revision, built.pipeline);
+    stageRevision(self.slotU, revision, built.pipeline);
+  });
+}
+
+function resolveFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+  rev: number,
+  status: 'applied' | 'stale' | 'disposed',
+  at: number | null,
+) {
+  const w = self.waiters.get(rev);
+  if (!w) return;
+  self.waiters.delete(rev);
+  w(status, at);
+}
+
+// --- GPU --------------------------------------------------------------------
+
+function allocateFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+  device: GPUDevice,
+  timers?: PassTimers<FieldTimingKey>,
+): Gpu {
+  const cells = self.grid_.cells;
+  const S = GPUBufferUsage.STORAGE;
+  const D = GPUBufferUsage.COPY_DST;
+  const Src = GPUBufferUsage.COPY_SRC;
+  const U = GPUBufferUsage.UNIFORM;
+  const buf = (label: string, size: number, usage: number) =>
+    device.createBuffer({ label: `field ${label}`, size, usage });
+  const density = buf('density', cells * 4, S | D | Src);
+  const scratch = buf('scratch', cells * 4, S | Src);
+  const gridBuf = buf('grid', FIELD_GRID_BYTES, U | D);
+  const updBuf = buf('update params', FIELD_UPDATE_PARAMS_BYTES, U | D);
+  const updStage = buf('update params stage', FIELD_UPDATE_PARAMS_BYTES * MAX_FIELD_STEPS, Src | D);
+  const splatBuf = buf('splat params', 32, U | D);
+  const L = FIELD_UPDATE_LAYOUT;
+  const updLayout = device.createBindGroupLayout({
+    label: 'field update',
+    entries: [
+      { binding: L.srcBinding, visibility: C, buffer: { type: 'storage' } },
+      { binding: L.dstBinding, visibility: C, buffer: { type: 'storage' } },
+      { binding: L.paramsBinding, visibility: C, buffer: { type: 'uniform' } },
+    ],
+  });
+  const splatLayout = device.createBindGroupLayout({
+    label: 'field splat',
+    entries: [
+      { binding: 0, visibility: C, buffer: { type: 'uniform' } },
+      { binding: 1, visibility: C, buffer: { type: 'uniform' } },
+      { binding: 2, visibility: C, buffer: { type: 'storage' } },
+      { binding: 3, visibility: C, buffer: { type: 'uniform' } },
+      { binding: 4, visibility: C, texture: { sampleType: 'unfilterable-float' } },
+      { binding: 5, visibility: C, texture: { sampleType: 'float' } },
+      { binding: 6, visibility: C, texture: { sampleType: 'float' } },
+    ],
+  });
+  const compute = (label: string, code: string, layout: GPUBindGroupLayout) =>
+    device.createComputePipeline({
+      label,
+      layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+      compute: { module: device.createShaderModule({ label, code }), entryPoint: 'main' },
+    });
+  const updBind = device.createBindGroup({
+    layout: updLayout,
+    entries: [
+      { binding: L.srcBinding, resource: { buffer: density } },
+      { binding: L.dstBinding, resource: { buffer: scratch } },
+      { binding: L.paramsBinding, resource: { buffer: updBuf } },
+    ],
+  });
+  return {
+    device,
+    density,
+    scratch,
+    gridBuf,
+    updBuf,
+    splatBuf,
+    // Layouts with identical descriptors are group-equivalent: a live pipeline built against an
+    // earlier one still accepts bind groups of this one (regrid keeps the swapped pipeline).
+    updLayout,
+    splatLayout,
+    builtin: compute('field update (built-in)', BUILTIN_UPDATE_WGSL, updLayout),
+    splatP: compute('field splat', DEPTH_SPLAT_WGSL, splatLayout),
+    updBind,
+    updStage,
+    splatCache: null,
+    timers: timers ?? createPassTimers(device, ['field'], 'field'),
+    cells,
+  };
+}
+
+function freeBuffersFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+  g: Gpu,
+): void {
+  for (const b of [g.density, g.scratch, g.gridBuf, g.updBuf, g.updStage, g.splatBuf]) b.destroy();
+}
+
+function attachFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+  device: GPUDevice,
+): void {
+  // A fresh apply controller restarts at revision 1: the slot's latestAccepted must restart too.
+  self.slotU = createRevisionSlot<GPUComputePipeline>();
+  self.gpu = allocateFieldPass(self, device);
+  provideFieldPass(self);
+  const factory = self.o.liveUpdate;
+  if (factory) {
+    self.apply = factory(
+      {
+        id: 'field',
+        applyCompute: (wgsl, rev) => applyComputeFieldPass(self, wgsl, rev),
+        supersede: (rev) => supersedeFieldPass(self, rev),
+      },
+      (list) => {
+        self.diagnostics_ = list;
+        self.o.onDiagnostics?.(list);
+      },
+    );
+    void self.apply.apply(self.source_).then((r) => {
+      (self.o.log ?? console).info(`[field] fieldUpdate rev ${r.revision}: ${r.status}`);
     });
   }
+}
 
-  private resolve(rev: number, status: 'applied' | 'stale' | 'disposed', at: number | null) {
-    const w = this.waiters.get(rev);
-    if (!w) return;
-    this.waiters.delete(rev);
-    w(status, at);
+function provideFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): void {
+  const g = self.gpu!;
+  provideSharedResource(self.o.shared, FIELD_DENSITY_CONTRACT.name, g.density, g.cells);
+  provideSharedResource(self.o.shared, FIELD_GRID_CONTRACT.name, g.gridBuf, 1);
+}
+
+function regridFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): void {
+  const g = self.gpu;
+  self.grid_ = makeGridFieldPass(self, self.grid_.center);
+  self.clearPending = true;
+  if (!g || g.cells === self.grid_.cells) return;
+  const old = g;
+  self.gpu = allocateFieldPass(self, g.device, g.timers);
+  provideFieldPass(self);
+  freeBuffersFieldPass(self, old);
+}
+
+/**
+ * Compute node (T406): once per frame, one update step per fixed step due (`sim.steps` x
+ * `sim.fixedDt`, game camera). Per frame it also uploads the grid, recentres / regrids and
+ * clears; the depth splat of a NEW capture frame runs once, after the first step.
+ */
+export function simulateFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+  encoder: GPUCommandEncoder,
+  sim: SimContext,
+): void {
+  if (self.gpu?.device !== sim.device) {
+    releaseGpuFieldPass(self);
+    attachFieldPass(self, sim.device);
   }
-
-  // --- GPU --------------------------------------------------------------------
-
-  private allocate(device: GPUDevice, timers?: PassTimers<FieldTimingKey>): Gpu {
-    const cells = this.grid_.cells;
-    const S = GPUBufferUsage.STORAGE;
-    const D = GPUBufferUsage.COPY_DST;
-    const Src = GPUBufferUsage.COPY_SRC;
-    const U = GPUBufferUsage.UNIFORM;
-    const buf = (label: string, size: number, usage: number) =>
-      device.createBuffer({ label: `field ${label}`, size, usage });
-    const density = buf('density', cells * 4, S | D | Src);
-    const scratch = buf('scratch', cells * 4, S | Src);
-    const gridBuf = buf('grid', FIELD_GRID_BYTES, U | D);
-    const updBuf = buf('update params', FIELD_UPDATE_PARAMS_BYTES, U | D);
-    const updStage = buf(
-      'update params stage',
-      FIELD_UPDATE_PARAMS_BYTES * MAX_FIELD_STEPS,
-      Src | D,
+  if (self.regridPending) {
+    self.regridPending = false;
+    regridFieldPass(self);
+  }
+  if (self.o.autoRecenter !== false && !self.centered && sim.cam.hasCapture)
+    recenterFromPoseFieldPass(self);
+  const g = self.gpu!;
+  const p = paramValues(self.params);
+  writeFieldGrid(self.gridData, self.grid_, p.enabled);
+  g.device.queue.writeBuffer(g.gridBuf, 0, self.gridData);
+  if (self.clearPending) {
+    encoder.clearBuffer(g.density);
+    self.clearPending = false;
+  }
+  const steps = Math.min(sim.steps, MAX_FIELD_STEPS);
+  if (steps <= 0) {
+    // no simulated time this frame: the update and a pending capture splat wait for a step
+    slotSwapFieldPass(self);
+    return;
+  }
+  const c = sim.capture;
+  const live = c.hasDepth && sim.cam.hasCapture && c.frameId !== null;
+  const refreshed = live && c.frameId !== self.lastFrameId;
+  if (live) self.lastFrameId = c.frameId;
+  const splat = refreshed && p.enabled && p['depth.enabled'];
+  self.splatThisFrame = splat;
+  if (splat) {
+    const s = self.splatData;
+    s[0] = p['depth.gridCols'];
+    s[1] = p['depth.gridRows'];
+    s[2] = p['depth.minConfidence'];
+    s[3] = (p['depth.includeHuman'] ? 1 : 0) | (p['depth.includeNonHuman'] ? 2 : 0);
+    self.splatCount = s[0] * s[1];
+    s[4] = depthSplatAdd(p['depth.weight'], self.splatCount);
+    g.device.queue.writeBuffer(g.splatBuf, 0, s);
+  }
+  slotSwapFieldPass(self);
+  if (!p.enabled) return;
+  for (let i = 0; i < steps; i++) {
+    writeFieldUpdateParams(self.updData, self.grid_, {
+      time: sim.time - (steps - 1 - i) * sim.fixedDt,
+      dt: sim.fixedDt,
+      decay: p.decay,
+      diffusion: p.diffusion,
+      midi: self.o.midiSlots?.() ?? null,
+    });
+    g.device.queue.writeBuffer(g.updStage, i * FIELD_UPDATE_PARAMS_BYTES, self.updData);
+  }
+  // The timestamp pair spans step 0's update (begin) .. the splat (end); without a splat that
+  // update ends it. Later steps are untimed (the number is the cost of one step).
+  beginFramePassTimers(g.timers, performance.now(), splat);
+  for (let i = 0; i < steps; i++) {
+    encoder.copyBufferToBuffer(
+      g.updStage,
+      i * FIELD_UPDATE_PARAMS_BYTES,
+      g.updBuf,
+      0,
+      FIELD_UPDATE_PARAMS_BYTES,
     );
-    const splatBuf = buf('splat params', 32, U | D);
-    const L = FIELD_UPDATE_LAYOUT;
-    const updLayout = device.createBindGroupLayout({
+    const t0 = performance.now();
+    const up = encoder.beginComputePass({
       label: 'field update',
-      entries: [
-        { binding: L.srcBinding, visibility: C, buffer: { type: 'storage' } },
-        { binding: L.dstBinding, visibility: C, buffer: { type: 'storage' } },
-        { binding: L.paramsBinding, visibility: C, buffer: { type: 'uniform' } },
-      ],
+      timestampWrites:
+        i === 0 ? writesPassTimers(g.timers, 'field', splat ? 'begin' : 'both') : undefined,
     });
-    const splatLayout = device.createBindGroupLayout({
-      label: 'field splat',
-      entries: [
-        { binding: 0, visibility: C, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: C, buffer: { type: 'uniform' } },
-        { binding: 2, visibility: C, buffer: { type: 'storage' } },
-        { binding: 3, visibility: C, buffer: { type: 'uniform' } },
-        { binding: 4, visibility: C, texture: { sampleType: 'unfilterable-float' } },
-        { binding: 5, visibility: C, texture: { sampleType: 'float' } },
-        { binding: 6, visibility: C, texture: { sampleType: 'float' } },
-      ],
-    });
-    const compute = (label: string, code: string, layout: GPUBindGroupLayout) =>
-      device.createComputePipeline({
-        label,
-        layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-        compute: { module: device.createShaderModule({ label, code }), entryPoint: 'main' },
+    up.setPipeline(revisionSlotCurrent(self.slotU)?.value ?? g.builtin);
+    up.setBindGroup(0, g.updBind);
+    up.dispatchWorkgroups(Math.ceil(g.cells / 64));
+    up.end();
+    const t1 = performance.now();
+    if (i === 0) self.updateCpu = t1 - t0;
+    encoder.copyBufferToBuffer(g.scratch, 0, g.density, 0, g.cells * 4);
+    if (i === 0 && splat) {
+      const sp = encoder.beginComputePass({
+        label: 'field splat',
+        timestampWrites: writesPassTimers(g.timers, 'field', 'end'),
       });
-    const updBind = device.createBindGroup({
-      layout: updLayout,
-      entries: [
-        { binding: L.srcBinding, resource: { buffer: density } },
-        { binding: L.dstBinding, resource: { buffer: scratch } },
-        { binding: L.paramsBinding, resource: { buffer: updBuf } },
-      ],
-    });
-    return {
-      device,
-      density,
-      scratch,
-      gridBuf,
-      updBuf,
-      splatBuf,
-      // Layouts with identical descriptors are group-equivalent: a live pipeline built against an
-      // earlier one still accepts bind groups of this one (regrid keeps the swapped pipeline).
-      updLayout,
-      splatLayout,
-      builtin: compute('field update (built-in)', BUILTIN_UPDATE_WGSL, updLayout),
-      splatP: compute('field splat', DEPTH_SPLAT_WGSL, splatLayout),
-      updBind,
-      updStage,
-      splatCache: null,
-      timers: timers ?? new PassTimers(device, ['field'], 'field'),
-      cells,
-    };
-  }
-
-  private freeBuffers(g: Gpu): void {
-    for (const b of [g.density, g.scratch, g.gridBuf, g.updBuf, g.updStage, g.splatBuf])
-      b.destroy();
-  }
-
-  private attach(device: GPUDevice): void {
-    // A fresh apply controller restarts at revision 1: the slot's latestAccepted must restart too.
-    this.slotU = new RevisionSlot<GPUComputePipeline>();
-    this.gpu = this.allocate(device);
-    this.provide();
-    const factory = this.o.liveUpdate;
-    if (factory) {
-      this.apply = factory(
-        {
-          id: 'field',
-          applyCompute: (wgsl, rev) => this.applyCompute(wgsl, rev),
-          supersede: (rev) => this.supersede(rev),
-        },
-        (list) => {
-          this.diagnostics_ = list;
-          this.o.onDiagnostics?.(list);
-        },
-      );
-      void this.apply.apply(this.source_).then((r) => {
-        (this.o.log ?? console).info(`[field] fieldUpdate rev ${r.revision}: ${r.status}`);
-      });
+      sp.setPipeline(g.splatP);
+      sp.setBindGroup(0, splatGroupFieldPass(self, g, sim));
+      sp.dispatchWorkgroups(Math.ceil(self.splatCount / 64));
+      sp.end();
+      self.splatCpu = performance.now() - t1;
+    } else if (i === 0) {
+      self.splatCpu = null;
     }
   }
+  endPassTimers(g.timers, 'field');
+  endFramePassTimers(g.timers, encoder);
+}
 
-  private provide(): void {
-    const g = this.gpu!;
-    this.o.shared.provide(FIELD_DENSITY_CONTRACT.name, g.density, g.cells);
-    this.o.shared.provide(FIELD_GRID_CONTRACT.name, g.gridBuf, 1);
-  }
+function slotSwapFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): void {
+  const e = swapRevisionSlot(self.slotU);
+  if (e?.revision == null) return;
+  self.swappedRevision = e.revision;
+  self.pendingApplied = e.revision;
+}
 
-  private regrid(): void {
-    const g = this.gpu;
-    this.grid_ = this.makeGrid(this.grid_.center);
-    this.clearPending = true;
-    if (!g || g.cells === this.grid_.cells) return;
-    const old = g;
-    this.gpu = this.allocate(g.device, g.timers);
-    this.provide();
-    this.freeBuffers(old);
-  }
+function splatGroupFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+  g: Gpu,
+  ctx: SimContext,
+): GPUBindGroup {
+  const key = [ctx.cameraBuffer, ctx.capture.version, g.density];
+  if (g.splatCache && g.splatCache.key.every((k, i) => k === key[i])) return g.splatCache.group;
+  const group = g.device.createBindGroup({
+    layout: g.splatLayout,
+    entries: [
+      { binding: 0, resource: { buffer: ctx.cameraBuffer } },
+      { binding: 1, resource: { buffer: g.gridBuf } },
+      { binding: 2, resource: { buffer: g.density } },
+      { binding: 3, resource: { buffer: g.splatBuf } },
+      { binding: 4, resource: ctx.capture.depth },
+      { binding: 5, resource: ctx.capture.confidence },
+      { binding: 6, resource: ctx.capture.mask },
+    ],
+  });
+  g.splatCache = { key, group };
+  return group;
+}
 
-  /**
-   * Compute node (T406): once per frame, one update step per fixed step due (`sim.steps` x
-   * `sim.fixedDt`, game camera). Per frame it also uploads the grid, recentres / regrids and
-   * clears; the depth splat of a NEW capture frame runs once, after the first step.
-   */
-  simulate(encoder: GPUCommandEncoder, sim: SimContext): void {
-    if (this.gpu?.device !== sim.device) {
-      this.releaseGpu();
-      this.attach(sim.device);
-    }
-    if (this.regridPending) {
-      this.regridPending = false;
-      this.regrid();
-    }
-    if (this.o.autoRecenter !== false && !this.centered && sim.cam.hasCapture)
-      this.recenterFromPose();
-    const g = this.gpu!;
-    const p = this.params.values();
-    writeFieldGrid(this.gridData, this.grid_, p.enabled);
-    g.device.queue.writeBuffer(g.gridBuf, 0, this.gridData);
-    if (this.clearPending) {
-      encoder.clearBuffer(g.density);
-      this.clearPending = false;
-    }
-    const steps = Math.min(sim.steps, MAX_FIELD_STEPS);
-    if (steps <= 0) {
-      // no simulated time this frame: the update and a pending capture splat wait for a step
-      this.slotSwap();
-      return;
-    }
-    const c = sim.capture;
-    const live = c.hasDepth && sim.cam.hasCapture && c.frameId !== null;
-    const refreshed = live && c.frameId !== this.lastFrameId;
-    if (live) this.lastFrameId = c.frameId;
-    const splat = refreshed && p.enabled && p['depth.enabled'];
-    this.splatThisFrame = splat;
-    if (splat) {
-      const s = this.splatData;
-      s[0] = p['depth.gridCols'];
-      s[1] = p['depth.gridRows'];
-      s[2] = p['depth.minConfidence'];
-      s[3] = (p['depth.includeHuman'] ? 1 : 0) | (p['depth.includeNonHuman'] ? 2 : 0);
-      this.splatCount = s[0] * s[1];
-      s[4] = depthSplatAdd(p['depth.weight'], this.splatCount);
-      g.device.queue.writeBuffer(g.splatBuf, 0, s);
-    }
-    this.slotSwap();
-    if (!p.enabled) return;
-    for (let i = 0; i < steps; i++) {
-      writeFieldUpdateParams(this.updData, this.grid_, {
-        time: sim.time - (steps - 1 - i) * sim.fixedDt,
-        dt: sim.fixedDt,
-        decay: p.decay,
-        diffusion: p.diffusion,
-        midi: this.o.midiSlots?.() ?? null,
-      });
-      g.device.queue.writeBuffer(g.updStage, i * FIELD_UPDATE_PARAMS_BYTES, this.updData);
-    }
-    // The timestamp pair spans step 0's update (begin) .. the splat (end); without a splat that
-    // update ends it. Later steps are untimed (the number is the cost of one step).
-    g.timers.beginFrame(performance.now(), splat);
-    for (let i = 0; i < steps; i++) {
-      encoder.copyBufferToBuffer(
-        g.updStage,
-        i * FIELD_UPDATE_PARAMS_BYTES,
-        g.updBuf,
-        0,
-        FIELD_UPDATE_PARAMS_BYTES,
-      );
-      const t0 = performance.now();
-      const up = encoder.beginComputePass({
-        label: 'field update',
-        timestampWrites: i === 0 ? g.timers.writes('field', splat ? 'begin' : 'both') : undefined,
-      });
-      up.setPipeline(this.slotU.current?.value ?? g.builtin);
-      up.setBindGroup(0, g.updBind);
-      up.dispatchWorkgroups(Math.ceil(g.cells / 64));
-      up.end();
-      const t1 = performance.now();
-      if (i === 0) this.updateCpu = t1 - t0;
-      encoder.copyBufferToBuffer(g.scratch, 0, g.density, 0, g.cells * 4);
-      if (i === 0 && splat) {
-        const sp = encoder.beginComputePass({
-          label: 'field splat',
-          timestampWrites: g.timers.writes('field', 'end'),
-        });
-        sp.setPipeline(g.splatP);
-        sp.setBindGroup(0, this.splatGroup(g, sim));
-        sp.dispatchWorkgroups(Math.ceil(this.splatCount / 64));
-        sp.end();
-        this.splatCpu = performance.now() - t1;
-      } else if (i === 0) {
-        this.splatCpu = null;
-      }
-    }
-    g.timers.end('field');
-    g.timers.endFrame(encoder);
+export function afterSubmitFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): void {
+  if (self.pendingApplied !== null) {
+    resolveFieldPass(self, self.pendingApplied, 'applied', performance.now());
+    self.pendingApplied = null;
   }
+  if (self.gpu) afterSubmitPassTimers(self.gpu.timers);
+}
 
-  private slotSwap(): void {
-    const e = this.slotU.swap();
-    if (e?.revision == null) return;
-    this.swappedRevision = e.revision;
-    this.pendingApplied = e.revision;
-  }
+function releaseGpuFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): void {
+  const g = self.gpu;
+  if (!g) return;
+  for (const rev of [...self.waiters.keys()]) resolveFieldPass(self, rev, 'disposed', null);
+  self.slotU = createRevisionSlot<GPUComputePipeline>();
+  self.swappedRevision = null;
+  self.pendingApplied = null;
+  freeBuffersFieldPass(self, g);
+  disposePassTimers(g.timers);
+  self.gpu = null;
+  self.apply = null;
+  self.clearPending = true;
+  provideSharedResource(self.o.shared, FIELD_DENSITY_CONTRACT.name, null);
+  provideSharedResource(self.o.shared, FIELD_GRID_CONTRACT.name, null);
+}
 
-  private splatGroup(g: Gpu, ctx: SimContext): GPUBindGroup {
-    const key = [ctx.cameraBuffer, ctx.capture.version, g.density];
-    if (g.splatCache && g.splatCache.key.every((k, i) => k === key[i])) return g.splatCache.group;
-    const group = g.device.createBindGroup({
-      layout: g.splatLayout,
-      entries: [
-        { binding: 0, resource: { buffer: ctx.cameraBuffer } },
-        { binding: 1, resource: { buffer: g.gridBuf } },
-        { binding: 2, resource: { buffer: g.density } },
-        { binding: 3, resource: { buffer: g.splatBuf } },
-        { binding: 4, resource: ctx.capture.depth },
-        { binding: 5, resource: ctx.capture.confidence },
-        { binding: 6, resource: ctx.capture.mask },
-      ],
-    });
-    g.splatCache = { key, group };
-    return group;
-  }
+export function destroyFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): void {
+  releaseGpuFieldPass(self);
+  self.lastFrameId = null;
+}
 
-  afterSubmit(): void {
-    if (this.pendingApplied !== null) {
-      this.resolve(this.pendingApplied, 'applied', performance.now());
-      this.pendingApplied = null;
-    }
-    this.gpu?.timers.afterSubmit();
-  }
-
-  private releaseGpu(): void {
-    const g = this.gpu;
-    if (!g) return;
-    for (const rev of [...this.waiters.keys()]) this.resolve(rev, 'disposed', null);
-    this.slotU = new RevisionSlot<GPUComputePipeline>();
-    this.swappedRevision = null;
-    this.pendingApplied = null;
-    this.freeBuffers(g);
-    g.timers.dispose();
-    this.gpu = null;
-    this.apply = null;
-    this.clearPending = true;
-    this.o.shared.provide(FIELD_DENSITY_CONTRACT.name, null);
-    this.o.shared.provide(FIELD_GRID_CONTRACT.name, null);
-  }
-
-  destroy(): void {
-    this.releaseGpu();
-    this.lastFrameId = null;
-  }
-
-  /** Remove the shared declarations (the pass is gone for good). */
-  dispose(): void {
-    this.destroy();
-    this.disposed = true;
-    for (const u of this.undeclare) u();
-  }
+/** Remove the shared declarations (the pass is gone for good). */
+export function disposeFieldPass<O extends FieldApplyOutcome, D extends FieldDiagnostic>(
+  self: FieldPass<O, D>,
+): void {
+  destroyFieldPass(self);
+  self.disposed = true;
+  for (const u of self.undeclare) u();
 }

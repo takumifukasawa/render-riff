@@ -16,10 +16,17 @@
  */
 import {
   buildPipeline,
-  RevisionSlot,
   type BuildTimings,
   type PipelineError,
   type ShaderMessage,
+  createRevisionSlot,
+  supersedeRevision,
+  acceptRevision,
+  isLatestRevision,
+  stageRevision,
+  swapRevisionSlot,
+  revisionSlotCurrent,
+  clearRevisionSlot,
 } from '@render-riff/gpu-pass';
 import {
   FRAGMENT_CAPTURE_BINDING,
@@ -140,7 +147,7 @@ export function fragmentShared(device: GPUDevice): Shared {
 
 export function createUserFragment(o: UserFragmentOptions): UserFragment {
   const now = o.now ?? (() => performance.now());
-  const slot = new RevisionSlot<GPURenderPipeline>();
+  const slot = createRevisionSlot<GPURenderPipeline>();
   const waiters = new Map<
     number,
     (status: 'applied' | 'stale', firstFrameAt: number | null) => void
@@ -173,13 +180,13 @@ export function createUserFragment(o: UserFragmentOptions): UserFragment {
   return {
     label: o.label,
     supersede(revision) {
-      const { superseded, dropped } = slot.supersede(revision);
+      const { superseded, dropped } = supersedeRevision(slot, revision);
       if (superseded && dropped?.revision != null) resolve(dropped.revision, 'stale', null);
     },
     async apply(wgsl, revision) {
       if (disposed) return result(revision, 'disposed');
       // accept synchronously so call order defines "latest"
-      const { accepted, dropped } = slot.accept(revision);
+      const { accepted, dropped } = acceptRevision(slot, revision);
       if (!accepted) return result(revision, 'stale');
       if (dropped?.revision != null) resolve(dropped.revision, 'stale', null);
       let device: GPUDevice;
@@ -215,7 +222,7 @@ export function createUserFragment(o: UserFragmentOptions): UserFragment {
         timings: { ...built.timings, firstFrameAt: null as number | null },
       };
       if (disposed) return result(revision, 'disposed', fields);
-      if (!slot.isLatest(revision)) return result(revision, 'stale', fields);
+      if (!isLatestRevision(slot, revision)) return result(revision, 'stale', fields);
       if (!built.ok) return result(revision, 'failed', fields);
       return new Promise<FragmentApplyResult>((done) => {
         waiters.set(revision, (status, at) =>
@@ -227,22 +234,22 @@ export function createUserFragment(o: UserFragmentOptions): UserFragment {
           ),
         );
         owner = device;
-        slot.stage(revision, built.pipeline);
+        stageRevision(slot, revision, built.pipeline);
       });
     },
     swap() {
-      const e = slot.swap();
+      const e = swapRevisionSlot(slot);
       if (e?.revision != null) resolve(e.revision, 'applied', now());
     },
     current(device) {
-      return owner === device ? (slot.current?.value ?? null) : null;
+      return owner === device ? (revisionSlotCurrent(slot)?.value ?? null) : null;
     },
     revision() {
-      return slot.current?.revision ?? null;
+      return revisionSlotCurrent(slot)?.revision ?? null;
     },
     dispose() {
       disposed = true;
-      slot.clear();
+      clearRevisionSlot(slot);
       for (const rev of [...waiters.keys()]) resolve(rev, 'stale', null);
     },
   };

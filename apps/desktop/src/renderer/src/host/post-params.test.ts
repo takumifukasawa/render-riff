@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ParamRegistry } from '@render-riff/params';
+import {
+  setParamNormalized,
+  createParamRegistry,
+  registerParamSet,
+  resolveParam,
+} from '@render-riff/params';
 import {
   DEFAULT_BLOOM_SETTINGS,
   DEFAULT_FULL_PASS_SETTINGS,
@@ -61,13 +66,13 @@ describe('post params (T407)', () => {
 
   it('scalars are MIDI-bindable from another registry (the stage-3 view registers the sets)', () => {
     const p = createPostParams();
-    const r = new ParamRegistry();
-    for (const set of p.sets) r.register(set);
+    const r = createParamRegistry();
+    for (const set of p.sets) registerParamSet(r, set);
     for (const id of ['bloom.intensity', 'bloom.spread', 'bloom.threshold', 'tonemap.exposure']) {
-      const x = r.resolve(id)!;
+      const x = resolveParam(r, id)!;
       expect(x.decl.midi, id).toBe(true);
     }
-    r.resolve('bloom.spread')!.set.setNormalized('spread', 1);
+    setParamNormalized(resolveParam(r, 'bloom.spread')!.set, 'spread', 1);
     expect(postSettings(p).bloom().spread).toBe(1);
   });
 
@@ -120,7 +125,7 @@ describe('post params (T407)', () => {
     expect(s.fullPass!().params[3]).toBe(0.25);
     // every scalar a performer would map is MIDI-bindable
     for (const id of ['grade.blackout', 'grade.ca.amount', 'fullpass.p0', 'grade.lut.strength'])
-      expect(p.registry.resolve(id)!.decl.midi).toBe(true);
+      expect(resolveParam(p.registry, id)!.decl.midi).toBe(true);
     p.reset();
     expect(s.grade!()).toEqual(DEFAULT_GRADE_SETTINGS);
   });

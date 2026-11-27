@@ -14,7 +14,13 @@
  * (`panic.set`, `panic.toggle`) write the same ParamSet. Toggling a mode that is already active
  * returns to `off` (restore). Plain object + closures.
  */
-import { defineParams, ParamSet } from '@render-riff/params';
+import {
+  defineParams,
+  ParamSet,
+  createParamSet,
+  paramValues,
+  setParamAny,
+} from '@render-riff/params';
 
 export const PANIC_MODES = ['off', 'bypass', 'blackout'] as const;
 export type PanicMode = (typeof PANIC_MODES)[number];
@@ -47,17 +53,17 @@ export function isPanicMode(v: unknown): v is PanicMode {
 }
 
 export function createPanic(): PanicState {
-  const set = new ParamSet(PANIC_PARAMS);
-  const mode = (): PanicMode => set.values().mode as PanicMode;
+  const set = createParamSet(PANIC_PARAMS);
+  const mode = (): PanicMode => paramValues(set).mode as PanicMode;
   return {
     set,
     mode,
     setMode(m) {
       if (!isPanicMode(m)) throw new Error(`unknown panic mode ${String(m)}`);
-      set.setAny('mode', m);
+      setParamAny(set, 'mode', m);
     },
     toggle(m) {
-      set.setAny('mode', mode() === m ? 'off' : m);
+      setParamAny(set, 'mode', mode() === m ? 'off' : m);
       return mode();
     },
   };

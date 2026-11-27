@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 vi.stubGlobal('GPUBufferUsage', { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, QUERY_RESOLVE: 512 });
 vi.stubGlobal('GPUMapMode', { READ: 1 });
 
-import { LaneTimer } from './timing';
+import {
+  createLaneTimer,
+  afterPassLaneTimer,
+  afterSubmitLaneTimer,
+  disposeLaneTimer,
+} from './timing';
 
 describe('LaneTimer dispose guard (F301-5)', () => {
   it('a map that resolves after dispose() does not touch the destroyed buffer', async () => {
@@ -21,11 +26,11 @@ describe('LaneTimer dispose guard (F301-5)', () => {
       createQuerySet: () => ({ destroy() {} }),
       createBuffer: (d: { usage: number }) => (d.usage & 1 ? read : { destroy() {} }),
     } as unknown as GPUDevice;
-    const t = new LaneTimer(dev, 'x');
+    const t = createLaneTimer(dev, 'x');
     const enc = { resolveQuerySet() {}, copyBufferToBuffer() {} } as unknown as GPUCommandEncoder;
-    t.afterPass(enc, true);
-    t.afterSubmit();
-    t.dispose();
+    afterPassLaneTimer(t, enc, true);
+    afterSubmitLaneTimer(t);
+    disposeLaneTimer(t);
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
     resolveMap();
@@ -50,12 +55,12 @@ describe('LaneTimer averaging', () => {
       createQuerySet: () => ({ destroy() {} }),
       createBuffer: (d: { usage: number }) => (d.usage & 1 ? read : { destroy() {} }),
     } as unknown as GPUDevice;
-    const t = new LaneTimer(dev, 'x', window);
+    const t = createLaneTimer(dev, 'x', window);
     const enc = { resolveQuerySet() {}, copyBufferToBuffer() {} } as unknown as GPUCommandEncoder;
     const frame = async (v: bigint, wantSample: boolean) => {
       ns = v;
-      t.afterPass(enc, wantSample);
-      t.afterSubmit();
+      afterPassLaneTimer(t, enc, wantSample);
+      afterSubmitLaneTimer(t);
       await new Promise((r) => setTimeout(r, 0));
     };
     return { t, frame };

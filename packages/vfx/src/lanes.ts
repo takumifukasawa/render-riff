@@ -14,7 +14,18 @@
  */
 import { BUILTIN_EFFECTS, BUILTIN_EFFECT_LIST } from './effects';
 import { resolveEffect, type EffectDef, type ParamValue, type ResolvedEffect } from './schema';
-import { burstCount, clamp01, RateAccumulator, SleepTimer } from './spawn';
+import {
+  burstCount,
+  clamp01,
+  RateAccumulator,
+  SleepTimer,
+  createRateAccumulator,
+  resetRateAccumulator,
+  nextRateAccumulator,
+  createSleepTimer,
+  sleepingSleepTimer,
+  updateSleepTimer,
+} from './spawn';
 
 export interface LaneConfigEntry {
   effect: string;
@@ -104,52 +115,63 @@ export interface LaneFrame {
   run: boolean;
   spawnRequest: number;
 }
-
 /** One lane's CPU-side state machine. */
-export class LaneController {
-  private throttleValue = 0;
-  private readonly sleep = new SleepTimer(true);
-  private readonly rate = new RateAccumulator();
+export type LaneController = {
+  throttleValue: number;
+  readonly sleep: SleepTimer;
+  readonly rate: RateAccumulator;
+  readonly index: number;
+  readonly effect: ResolvedEffect;
+};
 
-  constructor(
-    readonly index: number,
-    readonly effect: ResolvedEffect,
-  ) {}
+export function createLaneController(index: number, effect: ResolvedEffect): LaneController {
+  const self: LaneController = {
+    throttleValue: 0,
+    sleep: createSleepTimer(true),
+    rate: createRateAccumulator(),
+    index,
+    effect,
+  };
+  return self;
+}
 
-  get id(): string {
-    return this.effect.def.id;
+export function idLaneController(self: LaneController): string {
+  return self.effect.def.id;
+}
+
+export function throttleLaneController(self: LaneController): number {
+  return self.throttleValue;
+}
+
+export function setThrottleLaneController(self: LaneController, v: number): void {
+  self.throttleValue = clamp01(Number.isFinite(v) ? v : 0);
+}
+
+export function sleepingLaneController(self: LaneController): boolean {
+  return sleepingSleepTimer(self.sleep);
+}
+
+/** Advance by dt; `captureRefreshed` = a new depth frame went live since the last frame. */
+export function frameLaneController(
+  self: LaneController,
+  dt: number,
+  captureRefreshed: boolean,
+): LaneFrame {
+  if (updateSleepTimer(self.sleep, self.throttleValue, dt)) {
+    resetRateAccumulator(self.rate);
+    return { run: false, spawnRequest: 0 };
   }
-
-  get throttle(): number {
-    return this.throttleValue;
+  const cap = self.effect.def.capacity;
+  const s = self.effect.spawn.raw;
+  let n = 0;
+  if (s['trigger'] === 'rate') {
+    n = nextRateAccumulator(self.rate, Number(s['rate'] ?? 0), self.throttleValue, dt, cap);
+  } else if (captureRefreshed) {
+    const base =
+      Number(s['burstCount'] ?? 0) > 0
+        ? Number(s['burstCount'])
+        : Number(s['gridCols'] ?? 0) * Number(s['gridRows'] ?? 0);
+    n = burstCount(base, self.throttleValue, cap);
   }
-
-  setThrottle(v: number): void {
-    this.throttleValue = clamp01(Number.isFinite(v) ? v : 0);
-  }
-
-  get sleeping(): boolean {
-    return this.sleep.sleeping;
-  }
-
-  /** Advance by dt; `captureRefreshed` = a new depth frame went live since the last frame. */
-  frame(dt: number, captureRefreshed: boolean): LaneFrame {
-    if (this.sleep.update(this.throttleValue, dt)) {
-      this.rate.reset();
-      return { run: false, spawnRequest: 0 };
-    }
-    const cap = this.effect.def.capacity;
-    const s = this.effect.spawn.raw;
-    let n = 0;
-    if (s['trigger'] === 'rate') {
-      n = this.rate.next(Number(s['rate'] ?? 0), this.throttleValue, dt, cap);
-    } else if (captureRefreshed) {
-      const base =
-        Number(s['burstCount'] ?? 0) > 0
-          ? Number(s['burstCount'])
-          : Number(s['gridCols'] ?? 0) * Number(s['gridRows'] ?? 0);
-      n = burstCount(base, this.throttleValue, cap);
-    }
-    return { run: true, spawnRequest: n };
-  }
+  return { run: true, spawnRequest: n };
 }

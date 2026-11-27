@@ -1,12 +1,19 @@
 import { createPanic } from '../host/panic';
-import { ControlBindings, ParamRegistry } from '@render-riff/params';
+import {
+  getParam,
+  createParamRegistry,
+  registerParamSet,
+  createControlBindings,
+  checkControlBindings,
+  applyControlSlots,
+} from '@render-riff/params';
 import { describe, expect, it } from 'vitest';
 import { createBackgroundParams } from '../stage3/background/params';
 import { createAppVfxLayer, appLaneConfig } from '../stage3/vfx/vfx-layer';
 import { bindCameraParams } from '../stage3/camera/camera-params';
 import { CameraRig } from '../stage3/camera/camera-rig';
 import { createFieldParams } from '@render-riff/field';
-import { FreeParticlesPass } from '@render-riff/vfx';
+import { createFreeParticlesPass, paramSetsVfxLayer, paramsVfxLayer } from '@render-riff/vfx';
 import { MIDI_SLOTS } from './mapping';
 import { DEFAULT_MIDI_TARGETS, parseMidiTargets } from './targets';
 
@@ -38,28 +45,28 @@ describe('MIDI slot -> param targets', () => {
   });
 
   it('every default target resolves to a MIDI-bindable param of the stage-3 view', () => {
-    const reg = new ParamRegistry();
+    const reg = createParamRegistry();
     const bg = createBackgroundParams();
-    reg.register(bg);
+    registerParamSet(reg, bg);
     const layer = createAppVfxLayer({ compile: null });
-    for (const s of layer.paramSets()) reg.register(s);
-    reg.register(new FreeParticlesPass({ source: () => null }).params);
-    reg.register(createFieldParams());
-    reg.register(bindCameraParams(new CameraRig()).params);
-    reg.register(createPanic().set); // slot 11 (T410): the host's panic action
+    for (const s of paramSetsVfxLayer(layer)) registerParamSet(reg, s);
+    registerParamSet(reg, createFreeParticlesPass({ source: () => null }).params);
+    registerParamSet(reg, createFieldParams());
+    registerParamSet(reg, bindCameraParams(new CameraRig()).params);
+    registerParamSet(reg, createPanic().set); // slot 11 (T410): the host's panic action
     const slots = new Float32Array(MIDI_SLOTS);
-    const b = new ControlBindings(reg, DEFAULT_MIDI_TARGETS, slots);
-    expect(b.check()).toEqual([]);
+    const b = createControlBindings(reg, DEFAULT_MIDI_TARGETS, slots);
+    expect(checkControlBindings(b)).toEqual([]);
     // a different knob first: nothing bound changes (fills stay 1, throttle 0)
     slots[5] = 0.3;
-    b.apply(slots);
-    expect(bg.get('frontFill')).toBe(1);
-    expect(layer.params('pointcloud').get('throttle')).toBe(0);
+    applyControlSlots(b, slots);
+    expect(getParam(bg, 'frontFill')).toBe(1);
+    expect(getParam(paramsVfxLayer(layer, 'pointcloud'), 'throttle')).toBe(0);
     slots[0] = 1;
     slots[2] = 0.5;
-    b.apply(slots);
-    expect(layer.params('pointcloud').get('throttle')).toBe(1);
-    expect(bg.get('backFill')).toBe(0.5);
-    expect(bg.get('frontFill')).toBe(1);
+    applyControlSlots(b, slots);
+    expect(getParam(paramsVfxLayer(layer, 'pointcloud'), 'throttle')).toBe(1);
+    expect(getParam(bg, 'backFill')).toBe(0.5);
+    expect(getParam(bg, 'frontFill')).toBe(1);
   });
 });

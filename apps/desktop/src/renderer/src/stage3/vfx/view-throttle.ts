@@ -13,6 +13,7 @@
  * 1 = first person .. 0 = third person).
  */
 import type { ParamSet } from '@render-riff/params';
+import { subscribeParams, getParam, setParamAny } from '@render-riff/params';
 
 export type ViewMode = 'phone' | 'free';
 
@@ -44,7 +45,7 @@ export class ViewThrottleFollower {
   ) {
     this.param = o.param ?? 'throttle';
     this.thirdValue = o.thirdValue ?? 1;
-    this.off = set.subscribe(({ id }) => {
+    this.off = subscribeParams(set, ({ id }) => {
       if (id !== this.param || this.writing) return;
       if (this.active) this.override = true;
       else this.manual = true;
@@ -52,7 +53,7 @@ export class ViewThrottleFollower {
   }
 
   private current(): number {
-    return this.set.get(this.param) as number;
+    return getParam(this.set, this.param) as number;
   }
 
   /** True while a transition is being followed. */
@@ -83,7 +84,7 @@ export class ViewThrottleFollower {
     if (!this.override) {
       this.writing = true;
       try {
-        this.set.setAny(this.param, this.from + (this.to - this.from) * s);
+        setParamAny(this.set, this.param, this.from + (this.to - this.from) * s);
       } finally {
         this.writing = false;
       }

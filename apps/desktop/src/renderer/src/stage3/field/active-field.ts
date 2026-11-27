@@ -6,6 +6,7 @@
  */
 import type { ApplyOutcome } from '../../live/apply-controller';
 import type { AppFieldPass } from './field';
+import { sourceFieldPass, applyUpdateFieldPass } from '@render-riff/field';
 
 let pass: AppFieldPass | null = null;
 /** Latest text applied or queued from the editor / read from disk (null = none yet). */
@@ -18,14 +19,15 @@ export function activeFieldPass(): AppFieldPass | null {
 /** Publish (or retract with null) the running pass; a known source is handed to it. */
 export function setActiveFieldPass(next: AppFieldPass | null): void {
   pass = next;
-  if (next && source !== null && next.source() !== source) void next.applyUpdate(source);
+  if (next && source !== null && sourceFieldPass(next) !== source)
+    void applyUpdateFieldPass(next, source);
 }
 
 /** The saved file's text (read when the view opens), unless an editor edit is already newer. */
 export function seedFieldSource(text: string): void {
   if (source !== null) return;
   source = text;
-  if (pass && pass.source() !== text) void pass.applyUpdate(text);
+  if (pass && sourceFieldPass(pass) !== text) void applyUpdateFieldPass(pass, text);
 }
 
 /**
@@ -34,7 +36,7 @@ export function seedFieldSource(text: string): void {
  */
 export async function applyFieldUpdate(glsl: string): Promise<ApplyOutcome | null> {
   source = glsl;
-  return pass ? pass.applyUpdate(glsl) : null;
+  return pass ? applyUpdateFieldPass(pass, glsl) : null;
 }
 
 /** Test seam: forget everything. */

@@ -19,14 +19,14 @@ WebGPU types, `@render-riff/gpu-pass` (Pass / FrameContext / Camera block / pipe
 
 ## Host contract
 
-- Register `new VfxLayer(options)` on a `PassRegistry`; the host supplies `FrameContext` (device,
+- Register `createVfxLayer(options)` (plain data implementing `Pass`; operated by the `*VfxLayer` functions) on a `PassRegistry`; the host supplies `FrameContext` (device,
   Camera buffer, capture textures, `cam.hasCapture`) and colour + depth targets.
 - **Live `update` editing is injected**: `options.liveUpdate: (target, onDiagnostics) => { apply(glsl) }`.
   `target.applyCompute(wgsl, revision)` / `target.supersede(revision)` build and swap the compiled
   WGSL. The app wires its compiler host + apply controller (`apps/desktop/.../stage3/vfx/vfx-layer.ts`);
   without it the lanes run the effect's built-in update.
 - **Shared buffers** (T308): pass `options.shared` (the host's `SharedResourceRegistry`); lanes
-  whose blocks bind shared buffers register as users `vfx:<lane>` in the constructor (a mismatch
+  whose blocks bind shared buffers register as users `vfx:<lane>` in `createVfxLayer` (a mismatch
   throws there). Without it the field blocks see zeroed fallbacks and do nothing.
 - **Params**: register `layer.paramSets()` on a `ParamRegistry`; MIDI / UI / presets address
   `vfx.<lane>.throttle`, `vfx.<lane>.size.size`, ... Lane config v2 has no MIDI field.

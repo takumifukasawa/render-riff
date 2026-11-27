@@ -7,6 +7,45 @@ import {
 } from '../../stage3/vfx/active-layer';
 import { resetActiveField, setActiveFieldPass } from '../../stage3/field/active-field';
 import type { AppFieldPass } from '../../stage3/field/field';
+
+// The pass is plain data driven by free functions; the seam only needs `source` / `applyUpdate`,
+// so the two functions are faked over a stub object.
+type FakeFieldPass = {
+  source: () => string;
+  applyUpdate: (glsl: string) => Promise<unknown>;
+};
+// Same for the VFX layer: the fake layer carries `laneIds` / `updateSource` / `applyUpdate`.
+type FakeVfxLayer = {
+  laneIds: () => string[];
+  updateSource: (id: string) => string;
+  applyUpdate: (id: string, glsl: string) => Promise<unknown>;
+};
+vi.mock('@render-riff/vfx', async (importActual) => {
+  const actual = await importActual<typeof import('@render-riff/vfx')>();
+  type Real = Parameters<typeof actual.laneIdsVfxLayer>[0];
+  const isFake = (l: unknown): l is Real & FakeVfxLayer =>
+    typeof (l as FakeVfxLayer).laneIds === 'function';
+  return {
+    ...actual,
+    laneIdsVfxLayer: (l: Real) => (isFake(l) ? l.laneIds() : actual.laneIdsVfxLayer(l)),
+    updateSourceVfxLayer: (l: Real, id: string) =>
+      isFake(l) ? l.updateSource(id) : actual.updateSourceVfxLayer(l, id),
+    applyUpdateVfxLayer: (l: Real, id: string, glsl: string) =>
+      isFake(l) ? l.applyUpdate(id, glsl) : actual.applyUpdateVfxLayer(l, id, glsl),
+  };
+});
+vi.mock('@render-riff/field', async (importActual) => {
+  const actual = await importActual<typeof import('@render-riff/field')>();
+  const isFake = (p: unknown): p is Parameters<typeof actual.sourceFieldPass>[0] & FakeFieldPass =>
+    typeof (p as FakeFieldPass).applyUpdate === 'function';
+  return {
+    ...actual,
+    sourceFieldPass: (p: Parameters<typeof actual.sourceFieldPass>[0]) =>
+      isFake(p) ? p.source() : actual.sourceFieldPass(p),
+    applyUpdateFieldPass: (p: Parameters<typeof actual.applyUpdateFieldPass>[0], glsl: string) =>
+      isFake(p) ? p.applyUpdate(glsl) : actual.applyUpdateFieldPass(p, glsl),
+  };
+});
 import type { AppVfxLayer } from '../../stage3/vfx/vfx-layer';
 import {
   FIELD_FUNCTION_ID,

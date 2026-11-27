@@ -1,69 +1,67 @@
 import { FrameFormatError, type FrameFormatErrorCode } from './errors';
 
 /** Small typed readers over parsed JSON. Unknown keys are ignored (forward compatibility). */
-export class Fields {
-  constructor(
-    private readonly obj: Record<string, unknown>,
-    private readonly path: string,
-    private readonly code: FrameFormatErrorCode,
-  ) {}
+export type Fields = {
+  readonly obj: Record<string, unknown>;
+  readonly path: string;
+  readonly code: FrameFormatErrorCode;
+};
 
-  static of(value: unknown, path: string, code: FrameFormatErrorCode): Fields {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-      throw new FrameFormatError(code, `${path} must be an object`);
-    }
-    return new Fields(value as Record<string, unknown>, path, code);
+export function createFields(value: unknown, path: string, code: FrameFormatErrorCode): Fields {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new FrameFormatError(code, `${path} must be an object`);
   }
+  return { obj: value as Record<string, unknown>, path, code };
+}
 
-  fail(key: string, what: string): never {
-    throw new FrameFormatError(this.code, `${this.path}.${key} ${what}`);
-  }
+export function fieldsFail(f: Fields, key: string, what: string): never {
+  throw new FrameFormatError(f.code, `${f.path}.${key} ${what}`);
+}
 
-  has(key: string): boolean {
-    return this.obj[key] !== undefined;
-  }
+export function fieldsHas(f: Fields, key: string): boolean {
+  return f.obj[key] !== undefined;
+}
 
-  number(key: string): number {
-    const v = this.obj[key];
-    if (typeof v !== 'number' || !Number.isFinite(v)) this.fail(key, 'must be a finite number');
-    return v;
-  }
+export function fieldsNumber(f: Fields, key: string): number {
+  const v = f.obj[key];
+  if (typeof v !== 'number' || !Number.isFinite(v)) fieldsFail(f, key, 'must be a finite number');
+  return v;
+}
 
-  uint(key: string): number {
-    const v = this.number(key);
-    if (!Number.isSafeInteger(v) || v < 0) this.fail(key, 'must be a non-negative safe integer');
-    return v;
-  }
+export function fieldsUint(f: Fields, key: string): number {
+  const v = fieldsNumber(f, key);
+  if (!Number.isSafeInteger(v) || v < 0) fieldsFail(f, key, 'must be a non-negative safe integer');
+  return v;
+}
 
-  string(key: string): string {
-    const v = this.obj[key];
-    if (typeof v !== 'string') this.fail(key, 'must be a string');
-    return v;
-  }
+export function fieldsString(f: Fields, key: string): string {
+  const v = f.obj[key];
+  if (typeof v !== 'string') fieldsFail(f, key, 'must be a string');
+  return v;
+}
 
-  bool(key: string): boolean {
-    const v = this.obj[key];
-    if (typeof v !== 'boolean') this.fail(key, 'must be a boolean');
-    return v;
-  }
+export function fieldsBool(f: Fields, key: string): boolean {
+  const v = f.obj[key];
+  if (typeof v !== 'boolean') fieldsFail(f, key, 'must be a boolean');
+  return v;
+}
 
-  object(key: string): Fields {
-    return Fields.of(this.obj[key], `${this.path}.${key}`, this.code);
-  }
+export function fieldsObject(f: Fields, key: string): Fields {
+  return createFields(f.obj[key], `${f.path}.${key}`, f.code);
+}
 
-  array(key: string): unknown[] {
-    const v = this.obj[key];
-    if (!Array.isArray(v)) this.fail(key, 'must be an array');
-    return v;
-  }
+export function fieldsArray(f: Fields, key: string): unknown[] {
+  const v = f.obj[key];
+  if (!Array.isArray(v)) fieldsFail(f, key, 'must be an array');
+  return v;
+}
 
-  optionalString(key: string): string | undefined {
-    return this.has(key) ? this.string(key) : undefined;
-  }
+export function fieldsOptionalString(f: Fields, key: string): string | undefined {
+  return fieldsHas(f, key) ? fieldsString(f, key) : undefined;
+}
 
-  optionalNumber(key: string): number | undefined {
-    return this.has(key) ? this.number(key) : undefined;
-  }
+export function fieldsOptionalNumber(f: Fields, key: string): number | undefined {
+  return fieldsHas(f, key) ? fieldsNumber(f, key) : undefined;
 }
 
 export function parseJson(bytes: Uint8Array, code: FrameFormatErrorCode): unknown {

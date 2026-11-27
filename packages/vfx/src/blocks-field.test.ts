@@ -1,10 +1,15 @@
-import { SharedResourceMismatchError, SharedResourceRegistry } from '@render-riff/gpu-pass';
+import {
+  SharedResourceMismatchError,
+  createSharedResourceRegistry,
+  declareSharedResource,
+  listSharedResources,
+} from '@render-riff/gpu-pass';
 import { describe, expect, it } from 'vitest';
 import { FIELD_DENSITY_USE, FIELD_GRID_USE } from './blocks-field';
 import { generateLaneShaders, SHARED_BINDING_BASE, SHARED_GROUP } from './codegen';
 import { POINT_CLOUD } from './effects/point-cloud';
 import { resolveEffect, type EffectDef } from './schema';
-import { VfxLayer } from './vfx-layer';
+import { createVfxLayer, destroyVfxLayer, disposeVfxLayer } from './vfx-layer';
 import { DEFAULT_LANE_CONFIG } from './lanes';
 
 function withFieldBlocks(): EffectDef {
@@ -53,33 +58,37 @@ describe('field blocks (SplatDensity / AvoidDensity)', () => {
 
   it('a lane registers as a user; a field with another layout version fails at registration', () => {
     const def = withFieldBlocks();
-    const ok = new SharedResourceRegistry();
-    ok.declare({ ...FIELD_DENSITY_USE, provider: 'field', elements: 20480 });
-    ok.declare({ ...FIELD_GRID_USE, provider: 'field', elements: 1 });
-    new VfxLayer({ config: ONE_LANE, effects: fx(def), shared: ok });
-    expect(ok.list().flatMap((r) => r.users.map((u) => `${r.decl.name}:${u.user}`))).toEqual([
-      'field.density:vfx:pointcloud',
-      'field.grid:vfx:pointcloud',
-    ]);
+    const ok = createSharedResourceRegistry();
+    declareSharedResource(ok, { ...FIELD_DENSITY_USE, provider: 'field', elements: 20480 });
+    declareSharedResource(ok, { ...FIELD_GRID_USE, provider: 'field', elements: 1 });
+    createVfxLayer({ config: ONE_LANE, effects: fx(def), shared: ok });
+    expect(
+      listSharedResources(ok).flatMap((r) => r.users.map((u) => `${r.decl.name}:${u.user}`)),
+    ).toEqual(['field.density:vfx:pointcloud', 'field.grid:vfx:pointcloud']);
 
-    const bad = new SharedResourceRegistry();
-    bad.declare({ ...FIELD_DENSITY_USE, provider: 'field', elements: 20480, version: 2 });
-    expect(() => new VfxLayer({ config: ONE_LANE, effects: fx(def), shared: bad })).toThrow(
+    const bad = createSharedResourceRegistry();
+    declareSharedResource(bad, {
+      ...FIELD_DENSITY_USE,
+      provider: 'field',
+      elements: 20480,
+      version: 2,
+    });
+    expect(() => createVfxLayer({ config: ONE_LANE, effects: fx(def), shared: bad })).toThrow(
       SharedResourceMismatchError,
     );
   });
 
   it('dispose() releases the lane registrations; destroy() keeps them (F301-9)', () => {
     const def = withFieldBlocks();
-    const reg = new SharedResourceRegistry();
-    reg.declare({ ...FIELD_DENSITY_USE, provider: 'field', elements: 20480 });
-    reg.declare({ ...FIELD_GRID_USE, provider: 'field', elements: 1 });
-    const layer = new VfxLayer({ config: ONE_LANE, effects: fx(def), shared: reg });
-    const users = () => reg.list().flatMap((r) => r.users.map((u) => u.user));
-    layer.destroy();
+    const reg = createSharedResourceRegistry();
+    declareSharedResource(reg, { ...FIELD_DENSITY_USE, provider: 'field', elements: 20480 });
+    declareSharedResource(reg, { ...FIELD_GRID_USE, provider: 'field', elements: 1 });
+    const layer = createVfxLayer({ config: ONE_LANE, effects: fx(def), shared: reg });
+    const users = () => listSharedResources(reg).flatMap((r) => r.users.map((u) => u.user));
+    destroyVfxLayer(layer);
     expect(users()).toHaveLength(2);
-    layer.dispose();
+    disposeVfxLayer(layer);
     expect(users()).toEqual([]);
-    expect(() => layer.dispose()).not.toThrow();
+    expect(() => disposeVfxLayer(layer)).not.toThrow();
   });
 });

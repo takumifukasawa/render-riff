@@ -39,6 +39,19 @@ import {
   type GraphPassError,
   type InsertAt,
   type View,
+  rebindGraph,
+  createRenderGraph,
+  addGraphPass,
+  graphErrors,
+  resetGraphPass,
+  removeGraphPass,
+  getGraphPass,
+  graphPasses,
+  executeGraph,
+  afterSubmitGraph,
+  destroyGraph,
+  releaseGraphView,
+  graphToJSON,
 } from '@render-riff/render-graph';
 import { createPostUser, type PostUser } from '@render-riff/render-graph/standard';
 import {
@@ -337,7 +350,7 @@ export class RenderHost {
     });
     this.fmt = this.gpuApi!.getPreferredCanvasFormat();
     this.dev = device;
-    if (this.graph_) this.graph_.rebind(device);
+    if (this.graph_) rebindGraph(this.graph_, device);
     else this.createGraph(device, this.fmt);
   }
 
@@ -452,7 +465,7 @@ export class RenderHost {
     this.stopLoop();
     this.clients.length = 0;
     this.oneShots.clear();
-    this.graph_?.destroy();
+    if (this.graph_) destroyGraph(this.graph_);
     this.graph_ = null;
     this.views.length = 0;
     this.dev?.destroy();
@@ -462,7 +475,7 @@ export class RenderHost {
   // --- render graph ----------------------------------------------------------
 
   private createGraph(device: GPUDevice, format: GPUTextureFormat): void {
-    const g = new RenderGraph({
+    const g = createRenderGraph({
       device,
       queues: HOST_QUEUES,
       log: this.log,
@@ -473,7 +486,7 @@ export class RenderHost {
     // T405 / T407: linear HDR `scene` -> post (bloom, tonemap, grade) -> `encode` (sRGB, canvas
     // format) -> `hud` -> `present`.
     declareHostGraph(g, format, postSettings(this.post), this.user, () => this.fallbackActive());
-    for (const { pass, at } of this.pendingPasses.splice(0)) g.add(pass, at);
+    for (const { pass, at } of this.pendingPasses.splice(0)) addGraphPass(g, pass, at);
     this.graph_ = g;
   }
 
@@ -487,13 +500,15 @@ export class RenderHost {
 
   /** Passes disabled after a throw (until `resetFailedPasses`). */
   failedPasses(): string[] {
-    return (this.graph_?.errors() ?? []).filter((e) => e.disabled).map((e) => e.pass);
+    return (this.graph_ ? graphErrors(this.graph_) : [])
+      .filter((e) => e.disabled)
+      .map((e) => e.pass);
   }
 
   /** Give every pass disabled by a throw another try (the fix was applied / the operator asked). */
   resetFailedPasses(): void {
     const g = this.graph_;
-    if (g) for (const e of g.errors()) if (e.disabled) g.reset(e.pass);
+    if (g) for (const e of graphErrors(g)) if (e.disabled) resetGraphPass(g, e.pass);
   }
 
   /** The page's render graph (null before the device). */
@@ -507,7 +522,7 @@ export class RenderHost {
    * (which also destroys the pass).
    */
   addPass(pass: GraphPass, at: InsertAt = {}): () => void {
-    if (this.graph_) this.graph_.add(pass, at);
+    if (this.graph_) addGraphPass(this.graph_, pass, at);
     else {
       if (this.pendingPasses.some((p) => p.pass.name === pass.name))
         throw new Error(`duplicate pass ${pass.name}`);
@@ -516,7 +531,8 @@ export class RenderHost {
     return () => {
       const i = this.pendingPasses.findIndex((p) => p.pass === pass);
       if (i >= 0) this.pendingPasses.splice(i, 1)[0]!.pass.destroy?.();
-      else if (this.graph_?.get(pass.name) === pass) this.graph_.remove(pass.name);
+      else if (this.graph_ && getGraphPass(this.graph_, pass.name) === pass)
+        removeGraphPass(this.graph_, pass.name);
     };
   }
 
@@ -530,7 +546,7 @@ export class RenderHost {
       if (i < 0) return;
       this.views.splice(i, 1);
       this.viewRates.delete(v);
-      this.graph_?.releaseView(v.name);
+      if (this.graph_) releaseGraphView(this.graph_, v.name);
       this.lastViews = this.lastViews.filter((x) => x.name !== v.name);
     };
   }
@@ -561,7 +577,7 @@ export class RenderHost {
 
   /** Graph JSON for the views of the last frame (stage 5 E3, test hooks). */
   graphJSON(): GraphJSON | null {
-    return this.graph_?.toJSON(this.lastViews) ?? null;
+    return this.graph_ ? graphToJSON(this.graph_, this.lastViews) : null;
   }
 
   private renderGraph(f: HostFrame): void {
@@ -604,14 +620,15 @@ export class RenderHost {
     this.lastViews = views;
     const mode = this.panic.mode();
     // The post chain failed (a pass disabled by a throw): the fallback blit stands in for it.
-    this.postFailed = g
-      .errors()
-      .filter((e) => e.disabled && g.get(e.pass)?.queue === 'post' && e.pass !== POST_FALLBACK_PASS)
+    this.postFailed = graphErrors(g)
+      .filter(
+        (e) =>
+          e.disabled && getGraphPass(g, e.pass)?.queue === 'post' && e.pass !== POST_FALLBACK_PASS,
+      )
       .map((e) => e.pass);
     if (mode === 'bypass') {
       // Skip the post chain and the user passes; the fallback blit then feeds `encode` the scene.
-      const skip = g
-        .passes()
+      const skip = graphPasses(g)
         .filter((p) => (p.queue === 'post' && p.name !== POST_FALLBACK_PASS) || p.user)
         .map((p) => p.name);
       for (const v of views) v.exclude = [...(v.exclude ?? []), ...skip];
@@ -620,7 +637,7 @@ export class RenderHost {
       const encoder = device.createCommandEncoder({ label: 'host graph' });
       // ONE encoder, ONE submit per frame: the compute nodes (VFX lanes, field, the stage-1
       // free-particles simulation) record their fixed steps first, then every view draws.
-      g.execute(encoder, views, {
+      executeGraph(g, encoder, views, {
         time: f.time,
         dt: f.simDt,
         frameIndex: f.index,
@@ -629,7 +646,7 @@ export class RenderHost {
       });
       if (mode === 'blackout') blackoutOutputs(encoder, views);
       device.queue.submit([encoder.finish()]);
-      g.afterSubmit(device.queue);
+      afterSubmitGraph(g, device.queue);
       if (this.awaitingFirstFrame) {
         this.awaitingFirstFrame = false;
         const ms = this.now() - this.lostAt;

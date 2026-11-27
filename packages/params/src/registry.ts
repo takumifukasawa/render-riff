@@ -9,6 +9,7 @@
  */
 import { isMidiBindable, type ParamDecl } from './decl';
 import type { ParamSet } from './param-set';
+import { setParamNormalized } from './param-set';
 
 export interface ResolvedParam {
   set: ParamSet;
@@ -17,46 +18,55 @@ export interface ResolvedParam {
   decl: ParamDecl;
 }
 
-export class ParamRegistry {
-  private readonly sets = new Map<string, ParamSet>();
+export type ParamRegistry = {
+  readonly sets: Map<string, ParamSet>;
+};
 
-  /** Register under `namespace` (default: the set's schema id). Returns unregister. */
-  register(set: ParamSet, namespace: string = set.id): () => void {
-    if (this.sets.has(namespace))
-      throw new Error(`param namespace ${namespace} already registered`);
-    this.sets.set(namespace, set);
-    return () => {
-      if (this.sets.get(namespace) === set) this.sets.delete(namespace);
-    };
-  }
+export function createParamRegistry(): ParamRegistry {
+  return { sets: new Map() };
+}
 
-  namespaces(): string[] {
-    return [...this.sets.keys()];
-  }
+/** Register under `namespace` (default: the set's schema id). Returns unregister. */
+export function registerParamSet(
+  r: ParamRegistry,
+  set: ParamSet,
+  namespace: string = set.id,
+): () => void {
+  if (r.sets.has(namespace)) throw new Error(`param namespace ${namespace} already registered`);
+  r.sets.set(namespace, set);
+  return () => {
+    if (r.sets.get(namespace) === set) r.sets.delete(namespace);
+  };
+}
 
-  getSet(namespace: string): ParamSet | undefined {
-    return this.sets.get(namespace);
-  }
+export function paramNamespaces(r: ParamRegistry): string[] {
+  return [...r.sets.keys()];
+}
 
-  resolve(globalId: string): ResolvedParam | null {
-    let best: string | null = null;
-    for (const ns of this.sets.keys())
-      if (globalId.startsWith(`${ns}.`) && (best === null || ns.length > best.length)) best = ns;
-    if (best === null) return null;
-    const set = this.sets.get(best)!;
-    const param = globalId.slice(best.length + 1);
-    const decl = set.schema.get(param);
-    return decl ? { set, param, decl } : null;
-  }
+export function getParamSet(r: ParamRegistry, namespace: string): ParamSet | undefined {
+  return r.sets.get(namespace);
+}
 
-  /** Every param with its global id (inspector listing). */
-  list(): { id: string; namespace: string; decl: ParamDecl; set: ParamSet }[] {
-    const out: { id: string; namespace: string; decl: ParamDecl; set: ParamSet }[] = [];
-    for (const [ns, set] of this.sets)
-      for (const d of set.schema.params)
-        out.push({ id: `${ns}.${d.id}`, namespace: ns, decl: d, set });
-    return out;
-  }
+export function resolveParam(r: ParamRegistry, globalId: string): ResolvedParam | null {
+  let best: string | null = null;
+  for (const ns of r.sets.keys())
+    if (globalId.startsWith(`${ns}.`) && (best === null || ns.length > best.length)) best = ns;
+  if (best === null) return null;
+  const set = r.sets.get(best)!;
+  const param = globalId.slice(best.length + 1);
+  const decl = set.schema.get(param);
+  return decl ? { set, param, decl } : null;
+}
+
+/** Every param with its global id (inspector listing). */
+export function listParams(
+  r: ParamRegistry,
+): { id: string; namespace: string; decl: ParamDecl; set: ParamSet }[] {
+  const out: { id: string; namespace: string; decl: ParamDecl; set: ParamSet }[] = [];
+  for (const [ns, set] of r.sets)
+    for (const d of set.schema.params)
+      out.push({ id: `${ns}.${d.id}`, namespace: ns, decl: d, set });
+  return out;
 }
 
 /** Slot i -> global param id or null (unbound). */
@@ -108,64 +118,68 @@ const defaultLog: WarnLog = {
   warn: (m) => (globalThis as { console?: WarnLog }).console?.warn(m),
 };
 
-export class ControlBindings {
-  private prev: Float32Array;
-  private readonly warned = new Set<string>();
+export type ControlBindings = {
+  readonly registry: ParamRegistry;
+  targets: ControlTargets;
+  prev: Float32Array;
+  readonly warned: Set<string>;
+  readonly log: WarnLog;
+};
 
-  /**
-   * @param initial current control values (e.g. the live MIDI slots); only later changes move
-   *   params. Default: all NaN = the first value of every slot counts as a change.
-   */
-  constructor(
-    private readonly registry: ParamRegistry,
-    private targets: ControlTargets,
-    initial?: ArrayLike<number>,
-    private readonly log: WarnLog = defaultLog,
-  ) {
-    this.prev = new Float32Array(targets.length).fill(NaN);
-    if (initial) for (let i = 0; i < this.prev.length; i++) this.prev[i] = initial[i] ?? NaN;
-  }
+/**
+ * @param initial current control values (e.g. the live MIDI slots); only later changes move
+ *   params. Default: all NaN = the first value of every slot counts as a change.
+ */
+export function createControlBindings(
+  registry: ParamRegistry,
+  targets: ControlTargets,
+  initial?: ArrayLike<number>,
+  log: WarnLog = defaultLog,
+): ControlBindings {
+  const prev = new Float32Array(targets.length).fill(NaN);
+  if (initial) for (let i = 0; i < prev.length; i++) prev[i] = initial[i] ?? NaN;
+  return { registry, targets, prev, warned: new Set(), log };
+}
 
-  getTargets(): ControlTargets {
-    return this.targets;
-  }
+export function controlTargets(b: ControlBindings): ControlTargets {
+  return b.targets;
+}
 
-  setTargets(t: ControlTargets): void {
-    const prev = new Float32Array(t.length).fill(NaN);
-    prev.set(this.prev.subarray(0, Math.min(t.length, this.prev.length)));
-    this.prev = prev;
-    this.targets = t;
-  }
+export function setControlTargets(b: ControlBindings, t: ControlTargets): void {
+  const prev = new Float32Array(t.length).fill(NaN);
+  prev.set(b.prev.subarray(0, Math.min(t.length, b.prev.length)));
+  b.prev = prev;
+  b.targets = t;
+}
 
-  /** Problems with the current targets against the registry (unknown / not bindable). */
-  check(): string[] {
-    const e: string[] = [];
-    this.targets.forEach((id, i) => {
-      if (id === null) return;
-      const r = this.registry.resolve(id);
-      if (!r) e.push(`slot ${i}: unknown param ${id}`);
-      else if (!isMidiBindable(r.decl)) e.push(`slot ${i}: ${id} is not midi-bindable`);
-    });
-    return e;
-  }
+/** Problems with the current targets against the registry (unknown / not bindable). */
+export function checkControlBindings(b: ControlBindings): string[] {
+  const e: string[] = [];
+  b.targets.forEach((id, i) => {
+    if (id === null) return;
+    const r = resolveParam(b.registry, id);
+    if (!r) e.push(`slot ${i}: unknown param ${id}`);
+    else if (!isMidiBindable(r.decl)) e.push(`slot ${i}: ${id} is not midi-bindable`);
+  });
+  return e;
+}
 
-  /** Feed the current control values; changed slots set their param (normalized). */
-  apply(slots: ArrayLike<number>): void {
-    for (let i = 0; i < this.targets.length; i++) {
-      const v = slots[i] ?? 0;
-      if (Object.is(this.prev[i], Math.fround(v))) continue;
-      this.prev[i] = v;
-      const id = this.targets[i];
-      if (!id) continue;
-      const r = this.registry.resolve(id);
-      if (!r || !isMidiBindable(r.decl)) {
-        if (!this.warned.has(id)) {
-          this.warned.add(id);
-          this.log.warn(`[params] control slot ${i}: ${id} is not a bindable param (ignored)`);
-        }
-        continue;
+/** Feed the current control values; changed slots set their param (normalized). */
+export function applyControlSlots(b: ControlBindings, slots: ArrayLike<number>): void {
+  for (let i = 0; i < b.targets.length; i++) {
+    const v = slots[i] ?? 0;
+    if (Object.is(b.prev[i], Math.fround(v))) continue;
+    b.prev[i] = v;
+    const id = b.targets[i];
+    if (!id) continue;
+    const r = resolveParam(b.registry, id);
+    if (!r || !isMidiBindable(r.decl)) {
+      if (!b.warned.has(id)) {
+        b.warned.add(id);
+        b.log.warn(`[params] control slot ${i}: ${id} is not a bindable param (ignored)`);
       }
-      r.set.setNormalized(r.param, v);
+      continue;
     }
+    setParamNormalized(r.set, r.param, v);
   }
 }

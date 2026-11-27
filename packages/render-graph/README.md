@@ -14,14 +14,15 @@ the `@render-riff/gpu-pass` contract only. Design and contracts: `docs/architect
   `docs/architecture.md` "Post".
 
 ```ts
-const g = new RenderGraph({ device });
-g.declare({ kind: 'texture', name: 'hdr' }) // rgba16float, view render size
-  .declare({ kind: 'texture', name: 'depth', format: 'depth32float' });
-g.add(clearPass({ color: 'hdr', depth: 'depth' }));
-g.add(
+const g = createRenderGraph({ device }); // plain data; operate with functions
+declareResource(g, { kind: 'texture', name: 'hdr' }); // rgba16float, view render size
+declareResource(g, { kind: 'texture', name: 'depth', format: 'depth32float' });
+addGraphPass(g, clearPass({ color: 'hdr', depth: 'depth' }));
+addGraphPass(
+  g,
   stage3Pass(backgroundPass, { color: 'hdr', depth: 'depth', inputs: (ctx) => host(ctx.view) }),
 );
-g.runFrame([gameView, sceneView], { time, dt, frameIndex });
+runGraphFrame(g, [gameView, sceneView], { time, dt, frameIndex });
 ```
 
 Example (no GPU): `npm run example -w @render-riff/render-graph` prints each view's plan and the

@@ -37,223 +37,250 @@ export interface FreeParticlesGpuOptions {
 
 /** Bytes of the particle storage buffer for `count` particles. */
 export const freeParticleBytes = (count: number): number => count * FREE_LAYOUT.particle.size;
-
-export class FreeParticlesGpu {
+export type FreeParticlesGpu = {
   readonly count: number;
   readonly particles: GPUBuffer;
-  readonly params: GPUBuffer;
-  readonly computeLayout: GPUPipelineLayout;
-  readonly renderLayout: GPUPipelineLayout;
-  readonly computeBindGroup: GPUBindGroup;
-  readonly renderBindGroup: GPUBindGroup;
-  private readonly paramsData = new Float32Array(FREE_PARAMS_FLOATS);
-  private readonly worldData = new Float32Array(FREE_WORLD_UNIFORM_BYTES / 4);
-  private worldBuffer: GPUBuffer | null = null;
-  private readonly worldDraws = new Map<string, GPURenderPipeline>();
-  private worldLayout: GPUBindGroupLayout | null = null;
-  private worldBind: { camera: GPUBuffer; group: GPUBindGroup } | null = null;
+  params: GPUBuffer;
+  computeLayout: GPUPipelineLayout;
+  renderLayout: GPUPipelineLayout;
+  computeBindGroup: GPUBindGroup;
+  renderBindGroup: GPUBindGroup;
+  readonly paramsData: Float32Array<ArrayBuffer>;
+  readonly worldData: Float32Array<ArrayBuffer>;
+  worldBuffer: GPUBuffer | null;
+  readonly worldDraws: Map<string, GPURenderPipeline>;
+  worldLayout: GPUBindGroupLayout | null;
+  worldBind: { camera: GPUBuffer; group: GPUBindGroup } | null;
+  readonly device: GPUDevice;
+  readonly o: FreeParticlesGpuOptions;
+};
 
-  constructor(
-    readonly device: GPUDevice,
-    private readonly o: FreeParticlesGpuOptions,
-  ) {
-    this.count = o.count;
-    this.particles = device.createBuffer({
+export function createFreeParticlesGpu(
+  device: GPUDevice,
+  o: FreeParticlesGpuOptions,
+): FreeParticlesGpu {
+  const self = {
+    count: o.count,
+    particles: device.createBuffer({
       label: 'particles',
       size: freeParticleBytes(o.count),
       // COPY_SRC: readParticles() (test / verification readback).
       usage: BUFFER_STORAGE | BUFFER_COPY_DST | BUFFER_COPY_SRC,
-    });
-    device.queue.writeBuffer(this.particles, 0, seedFreeParticles(o.count, o.seed ?? 1));
-    this.params = device.createBuffer({
-      label: 'params',
-      size: FREE_LAYOUT.params.size,
-      usage: BUFFER_UNIFORM | BUFFER_COPY_DST,
-    });
+    }),
+    paramsData: new Float32Array(FREE_PARAMS_FLOATS),
+    worldData: new Float32Array(FREE_WORLD_UNIFORM_BYTES / 4),
+    worldBuffer: null,
+    worldDraws: new Map<string, GPURenderPipeline>(),
+    worldLayout: null,
+    worldBind: null,
+    device,
+    o,
+  } as FreeParticlesGpu;
+  device.queue.writeBuffer(self.particles, 0, seedFreeParticles(o.count, o.seed ?? 1));
+  self.params = device.createBuffer({
+    label: 'params',
+    size: FREE_LAYOUT.params.size,
+    usage: BUFFER_UNIFORM | BUFFER_COPY_DST,
+  });
+  const pb = FREE_LAYOUT.particlesBinding;
+  const ub = FREE_LAYOUT.paramsBinding;
+  const computeBgl = device.createBindGroupLayout({
+    label: 'compute bgl',
+    entries: [
+      { binding: pb, visibility: STAGE_COMPUTE, buffer: { type: 'storage' } },
+      { binding: ub, visibility: STAGE_COMPUTE, buffer: { type: 'uniform' } },
+    ],
+  });
+  const renderBgl = device.createBindGroupLayout({
+    label: 'render bgl',
+    entries: [
+      { binding: pb, visibility: STAGE_VERTEX, buffer: { type: 'read-only-storage' } },
+      { binding: ub, visibility: STAGE_VERTEX | STAGE_FRAGMENT, buffer: { type: 'uniform' } },
+    ],
+  });
+  const entries = [
+    { binding: pb, resource: { buffer: self.particles } },
+    { binding: ub, resource: { buffer: self.params } },
+  ];
+  self.computeLayout = device.createPipelineLayout({
+    label: 'compute',
+    bindGroupLayouts: [computeBgl],
+  });
+  self.renderLayout = device.createPipelineLayout({
+    label: 'render',
+    bindGroupLayouts: [renderBgl],
+  });
+  self.computeBindGroup = device.createBindGroup({
+    label: 'compute',
+    layout: computeBgl,
+    entries,
+  });
+  self.renderBindGroup = device.createBindGroup({ label: 'render', layout: renderBgl, entries });
+  return self;
+}
 
-    // Fixed explicit layouts: every compute (and render) pipeline is created against these,
-    // so recompiles reuse the same bind groups and buffers.
-    const pb = FREE_LAYOUT.particlesBinding;
-    const ub = FREE_LAYOUT.paramsBinding;
-    const computeBgl = device.createBindGroupLayout({
-      label: 'compute bgl',
+export function computeDescriptorFreeParticlesGpu(
+  self: FreeParticlesGpu,
+  module: GPUShaderModule,
+): GPUComputePipelineDescriptor {
+  return {
+    label: 'particles compute',
+    layout: self.computeLayout,
+    compute: { module, entryPoint: 'main' },
+  };
+}
+
+/** The stage-1 (orbit view) render pipeline for a shader module with entry points vs / fs. */
+export function renderDescriptorFreeParticlesGpu(
+  self: FreeParticlesGpu,
+  module: GPUShaderModule,
+): GPURenderPipelineDescriptor {
+  return {
+    label: 'particles render',
+    layout: self.renderLayout,
+    vertex: { module, entryPoint: 'vs' },
+    fragment: {
+      module,
+      entryPoint: 'fs',
+      targets: [{ format: self.o.format, blend: { color: ADD, alpha: ADD } }],
+    },
+    primitive: { topology: 'point-list' },
+  };
+}
+
+/** Upload the Params uniform (time, dt, resolution, audio[8], midi[16]). */
+export function writeParamsFreeParticlesGpu(self: FreeParticlesGpu, p: FreeParamsInput): void {
+  writeFreeParams(self.paramsData, p);
+  self.device.queue.writeBuffer(self.params, 0, self.paramsData);
+}
+
+/** One compute pass over every particle with `pipeline` (built against `computeLayout`). */
+export function encodeComputeFreeParticlesGpu(
+  self: FreeParticlesGpu,
+  encoder: GPUCommandEncoder,
+  pipeline: GPUComputePipeline,
+): void {
+  const pass = encoder.beginComputePass();
+  pass.setPipeline(pipeline);
+  pass.setBindGroup(FREE_LAYOUT.bindGroup, self.computeBindGroup);
+  pass.dispatchWorkgroups(freeWorkgroupCount(self.count));
+  pass.end();
+}
+
+/** Stage-1 view: draw every particle into an open render pass. */
+export function drawOrbitFreeParticlesGpu(
+  self: FreeParticlesGpu,
+  pass: GPURenderPassEncoder,
+  pipeline: GPURenderPipeline,
+): void {
+  pass.setPipeline(pipeline);
+  pass.setBindGroup(FREE_LAYOUT.bindGroup, self.renderBindGroup);
+  pass.draw(self.count);
+}
+
+/**
+ * Stage-3 view: draw the first `count` particles in world space through the Camera block,
+ * depth-tested (less, no write) against the colour / depth targets' formats. Pipelines are
+ * created on first use per format pair.
+ */
+export function drawWorldFreeParticlesGpu(
+  self: FreeParticlesGpu,
+  pass: GPURenderPassEncoder,
+  o: {
+    cameraBuffer: GPUBuffer;
+    colorFormat: GPUTextureFormat;
+    depthFormat: GPUTextureFormat;
+    count: number;
+    /** Stage-3 world transform + look (offset / scale / point size / opacity). */
+    look: FreeWorldLook;
+  },
+): void {
+  const key = `${o.colorFormat}/${o.depthFormat}`;
+  let pipeline = self.worldDraws.get(key);
+  if (!pipeline) {
+    const d = self.device;
+    self.worldLayout ??= d.createBindGroupLayout({
+      label: 'free world bgl',
       entries: [
-        { binding: pb, visibility: STAGE_COMPUTE, buffer: { type: 'storage' } },
-        { binding: ub, visibility: STAGE_COMPUTE, buffer: { type: 'uniform' } },
+        { binding: 0, visibility: STAGE_VERTEX, buffer: { type: 'read-only-storage' } },
+        { binding: 1, visibility: STAGE_VERTEX | STAGE_FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 2, visibility: STAGE_VERTEX, buffer: { type: 'uniform' } },
+        { binding: 3, visibility: STAGE_VERTEX, buffer: { type: 'uniform' } },
       ],
     });
-    const renderBgl = device.createBindGroupLayout({
-      label: 'render bgl',
-      entries: [
-        { binding: pb, visibility: STAGE_VERTEX, buffer: { type: 'read-only-storage' } },
-        { binding: ub, visibility: STAGE_VERTEX | STAGE_FRAGMENT, buffer: { type: 'uniform' } },
-      ],
+    const module = d.createShaderModule({
+      label: 'free world render',
+      code: freeRenderWgsl('camera'),
     });
-    const entries = [
-      { binding: pb, resource: { buffer: this.particles } },
-      { binding: ub, resource: { buffer: this.params } },
-    ];
-    this.computeLayout = device.createPipelineLayout({
-      label: 'compute',
-      bindGroupLayouts: [computeBgl],
-    });
-    this.renderLayout = device.createPipelineLayout({
-      label: 'render',
-      bindGroupLayouts: [renderBgl],
-    });
-    this.computeBindGroup = device.createBindGroup({
-      label: 'compute',
-      layout: computeBgl,
-      entries,
-    });
-    this.renderBindGroup = device.createBindGroup({ label: 'render', layout: renderBgl, entries });
-  }
-
-  computeDescriptor(module: GPUShaderModule): GPUComputePipelineDescriptor {
-    return {
-      label: 'particles compute',
-      layout: this.computeLayout,
-      compute: { module, entryPoint: 'main' },
-    };
-  }
-
-  /** The stage-1 (orbit view) render pipeline for a shader module with entry points vs / fs. */
-  renderDescriptor(module: GPUShaderModule): GPURenderPipelineDescriptor {
-    return {
-      label: 'particles render',
-      layout: this.renderLayout,
+    pipeline = d.createRenderPipeline({
+      label: 'free particles world',
+      layout: d.createPipelineLayout({ bindGroupLayouts: [self.worldLayout] }),
       vertex: { module, entryPoint: 'vs' },
       fragment: {
         module,
         entryPoint: 'fs',
-        targets: [{ format: this.o.format, blend: { color: ADD, alpha: ADD } }],
+        targets: [{ format: o.colorFormat, blend: { color: ADD, alpha: ADD } }],
       },
-      primitive: { topology: 'point-list' },
+      primitive: { topology: 'triangle-list' },
+      depthStencil: { format: o.depthFormat, depthWriteEnabled: false, depthCompare: 'less' },
+    });
+    self.worldDraws.set(key, pipeline);
+  }
+  self.worldBuffer ??= self.device.createBuffer({
+    label: 'free world look',
+    size: FREE_WORLD_UNIFORM_BYTES,
+    usage: BUFFER_UNIFORM | BUFFER_COPY_DST,
+  });
+  writeFreeWorld(self.worldData, o.look);
+  self.device.queue.writeBuffer(self.worldBuffer, 0, self.worldData);
+  if (self.worldBind?.camera !== o.cameraBuffer) {
+    self.worldBind = {
+      camera: o.cameraBuffer,
+      group: self.device.createBindGroup({
+        label: 'free world',
+        layout: self.worldLayout!,
+        entries: [
+          { binding: 0, resource: { buffer: self.particles } },
+          { binding: 1, resource: { buffer: self.params } },
+          { binding: 2, resource: { buffer: o.cameraBuffer } },
+          { binding: 3, resource: { buffer: self.worldBuffer } },
+        ],
+      }),
     };
   }
+  pass.setPipeline(pipeline);
+  pass.setBindGroup(0, self.worldBind.group);
+  pass.draw(6 * Math.max(0, Math.min(o.count, self.count)));
+}
 
-  /** Upload the Params uniform (time, dt, resolution, audio[8], midi[16]). */
-  writeParams(p: FreeParamsInput): void {
-    writeFreeParams(this.paramsData, p);
-    this.device.queue.writeBuffer(this.params, 0, this.paramsData);
-  }
+/**
+ * Read back the first `count` particles (raw floats, FREE_LAYOUT.particle order). Verification /
+ * test use: proves particle state survives an apply.
+ */
+export async function readParticlesFreeParticlesGpu(
+  self: FreeParticlesGpu,
+  count: number,
+): Promise<Float32Array> {
+  const n = Math.max(1, Math.min(count, self.count));
+  const size = n * FREE_LAYOUT.particle.size;
+  const staging = self.device.createBuffer({
+    label: 'particles readback',
+    size,
+    usage: BUFFER_MAP_READ | BUFFER_COPY_DST,
+  });
+  const encoder = self.device.createCommandEncoder();
+  encoder.copyBufferToBuffer(self.particles, 0, staging, 0, size);
+  self.device.queue.submit([encoder.finish()]);
+  await staging.mapAsync(MAP_MODE_READ);
+  const out = new Float32Array(staging.getMappedRange().slice(0));
+  staging.unmap();
+  staging.destroy();
+  return out;
+}
 
-  /** One compute pass over every particle with `pipeline` (built against `computeLayout`). */
-  encodeCompute(encoder: GPUCommandEncoder, pipeline: GPUComputePipeline): void {
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(FREE_LAYOUT.bindGroup, this.computeBindGroup);
-    pass.dispatchWorkgroups(freeWorkgroupCount(this.count));
-    pass.end();
-  }
-
-  /** Stage-1 view: draw every particle into an open render pass. */
-  drawOrbit(pass: GPURenderPassEncoder, pipeline: GPURenderPipeline): void {
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(FREE_LAYOUT.bindGroup, this.renderBindGroup);
-    pass.draw(this.count);
-  }
-
-  /**
-   * Stage-3 view: draw the first `count` particles in world space through the Camera block,
-   * depth-tested (less, no write) against the colour / depth targets' formats. Pipelines are
-   * created on first use per format pair.
-   */
-  drawWorld(
-    pass: GPURenderPassEncoder,
-    o: {
-      cameraBuffer: GPUBuffer;
-      colorFormat: GPUTextureFormat;
-      depthFormat: GPUTextureFormat;
-      count: number;
-      /** Stage-3 world transform + look (offset / scale / point size / opacity). */
-      look: FreeWorldLook;
-    },
-  ): void {
-    const key = `${o.colorFormat}/${o.depthFormat}`;
-    let pipeline = this.worldDraws.get(key);
-    if (!pipeline) {
-      const d = this.device;
-      this.worldLayout ??= d.createBindGroupLayout({
-        label: 'free world bgl',
-        entries: [
-          { binding: 0, visibility: STAGE_VERTEX, buffer: { type: 'read-only-storage' } },
-          { binding: 1, visibility: STAGE_VERTEX | STAGE_FRAGMENT, buffer: { type: 'uniform' } },
-          { binding: 2, visibility: STAGE_VERTEX, buffer: { type: 'uniform' } },
-          { binding: 3, visibility: STAGE_VERTEX, buffer: { type: 'uniform' } },
-        ],
-      });
-      const module = d.createShaderModule({
-        label: 'free world render',
-        code: freeRenderWgsl('camera'),
-      });
-      pipeline = d.createRenderPipeline({
-        label: 'free particles world',
-        layout: d.createPipelineLayout({ bindGroupLayouts: [this.worldLayout] }),
-        vertex: { module, entryPoint: 'vs' },
-        fragment: {
-          module,
-          entryPoint: 'fs',
-          targets: [{ format: o.colorFormat, blend: { color: ADD, alpha: ADD } }],
-        },
-        primitive: { topology: 'triangle-list' },
-        depthStencil: { format: o.depthFormat, depthWriteEnabled: false, depthCompare: 'less' },
-      });
-      this.worldDraws.set(key, pipeline);
-    }
-    this.worldBuffer ??= this.device.createBuffer({
-      label: 'free world look',
-      size: FREE_WORLD_UNIFORM_BYTES,
-      usage: BUFFER_UNIFORM | BUFFER_COPY_DST,
-    });
-    writeFreeWorld(this.worldData, o.look);
-    this.device.queue.writeBuffer(this.worldBuffer, 0, this.worldData);
-    if (this.worldBind?.camera !== o.cameraBuffer) {
-      this.worldBind = {
-        camera: o.cameraBuffer,
-        group: this.device.createBindGroup({
-          label: 'free world',
-          layout: this.worldLayout!,
-          entries: [
-            { binding: 0, resource: { buffer: this.particles } },
-            { binding: 1, resource: { buffer: this.params } },
-            { binding: 2, resource: { buffer: o.cameraBuffer } },
-            { binding: 3, resource: { buffer: this.worldBuffer } },
-          ],
-        }),
-      };
-    }
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, this.worldBind.group);
-    pass.draw(6 * Math.max(0, Math.min(o.count, this.count)));
-  }
-
-  /**
-   * Read back the first `count` particles (raw floats, FREE_LAYOUT.particle order). Verification /
-   * test use: proves particle state survives an apply.
-   */
-  async readParticles(count: number): Promise<Float32Array> {
-    const n = Math.max(1, Math.min(count, this.count));
-    const size = n * FREE_LAYOUT.particle.size;
-    const staging = this.device.createBuffer({
-      label: 'particles readback',
-      size,
-      usage: BUFFER_MAP_READ | BUFFER_COPY_DST,
-    });
-    const encoder = this.device.createCommandEncoder();
-    encoder.copyBufferToBuffer(this.particles, 0, staging, 0, size);
-    this.device.queue.submit([encoder.finish()]);
-    await staging.mapAsync(MAP_MODE_READ);
-    const out = new Float32Array(staging.getMappedRange().slice(0));
-    staging.unmap();
-    staging.destroy();
-    return out;
-  }
-
-  /** Release the buffers (the device is the host's to destroy). */
-  dispose(): void {
-    this.particles.destroy();
-    this.params.destroy();
-    this.worldBuffer?.destroy();
-  }
+/** Release the buffers (the device is the host's to destroy). */
+export function disposeFreeParticlesGpu(self: FreeParticlesGpu): void {
+  self.particles.destroy();
+  self.params.destroy();
+  self.worldBuffer?.destroy();
 }

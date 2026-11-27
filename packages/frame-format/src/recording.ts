@@ -88,47 +88,55 @@ export interface ClipFrameInfo {
   receivedAt: number;
 }
 
-/** Sequential writer. Not safe for concurrent calls: await each one. */
-export class ClipWriter {
-  readonly entries: ClipEntry[] = [];
-  private pos = 0;
-  private started = false;
+/** Sequential writer state. Not safe for concurrent calls: await each one. */
+export type ClipWriter = {
+  readonly sink: ClipSink;
+  readonly entries: ClipEntry[];
+  /** Bytes written so far (header + messages + footer). */
+  bytesWritten: number;
+  started: boolean;
+};
 
-  constructor(private readonly sink: ClipSink) {}
+export function createClipWriter(sink: ClipSink): ClipWriter {
+  return { sink, entries: [], bytesWritten: 0, started: false };
+}
 
-  get bytesWritten(): number {
-    return this.pos;
-  }
+export async function startClipWriter(w: ClipWriter): Promise<void> {
+  if (w.started) return;
+  w.started = true;
+  const h = encodeClipHeader();
+  await w.sink.write(h);
+  w.bytesWritten += h.length;
+}
 
-  async start(): Promise<void> {
-    if (this.started) return;
-    this.started = true;
-    const h = encodeClipHeader();
-    await this.sink.write(h);
-    this.pos += h.length;
-  }
+/** Append one frame payload as a verbatim wire `frame` message. */
+export async function appendClipFrame(
+  w: ClipWriter,
+  payload: Uint8Array,
+  info: ClipFrameInfo,
+): Promise<void> {
+  await appendClipMessage(w, encodeMessage(MessageKind.frame, payload), info);
+}
 
-  /** Append one frame payload as a verbatim wire `frame` message. */
-  async appendFrame(payload: Uint8Array, info: ClipFrameInfo): Promise<void> {
-    await this.appendMessage(encodeMessage(MessageKind.frame, payload), info);
-  }
+/** Append already-encoded wire message bytes (header + payload). */
+export async function appendClipMessage(
+  w: ClipWriter,
+  message: Uint8Array,
+  info: ClipFrameInfo,
+): Promise<void> {
+  await startClipWriter(w);
+  const offset = w.bytesWritten;
+  await w.sink.write(message);
+  w.bytesWritten += message.length;
+  w.entries.push({ offset, size: message.length, ...info });
+}
 
-  /** Append already-encoded wire message bytes (header + payload). */
-  async appendMessage(message: Uint8Array, info: ClipFrameInfo): Promise<void> {
-    await this.start();
-    const offset = this.pos;
-    await this.sink.write(message);
-    this.pos += message.length;
-    this.entries.push({ offset, size: message.length, ...info });
-  }
-
-  /** Write the index + trailer. The clip is complete afterwards. */
-  async finish(): Promise<void> {
-    await this.start();
-    const footer = encodeClipFooter(this.entries, this.pos);
-    await this.sink.write(footer);
-    this.pos += footer.length;
-  }
+/** Write the index + trailer. The clip is complete afterwards. */
+export async function finishClipWriter(w: ClipWriter): Promise<void> {
+  await startClipWriter(w);
+  const footer = encodeClipFooter(w.entries, w.bytesWritten);
+  await w.sink.write(footer);
+  w.bytesWritten += footer.length;
 }
 
 export interface ClipFrame {
@@ -149,59 +157,63 @@ function entryInBounds(e: ClipEntry, fileSize: number): boolean {
   );
 }
 
-export class ClipReader {
-  constructor(
-    private readonly source: ByteSource,
-    readonly entries: readonly ClipEntry[],
-    /** true: no valid footer (a recording that was cut off); the index was rebuilt by scanning. */
-    readonly recovered: boolean,
-  ) {}
+export type ClipReader = {
+  readonly source: ByteSource;
+  readonly entries: readonly ClipEntry[];
+  /** Number of frames (= entries.length). */
+  readonly count: number;
+  /** true: no valid footer (a recording that was cut off); the index was rebuilt by scanning. */
+  readonly recovered: boolean;
+  /** Lazily built play timeline (see `clipPlaySeconds`). */
+  timeline: Float64Array | null;
+};
 
-  get count(): number {
-    return this.entries.length;
+export function createClipReader(
+  source: ByteSource,
+  entries: readonly ClipEntry[],
+  recovered: boolean,
+): ClipReader {
+  return { source, entries, count: entries.length, recovered, timeline: null };
+}
+
+/**
+ * Seconds between the first and the last frame on the play timeline (see `clipPlaySeconds`).
+ * For a clip from one continuous phone session this is the arkit clock difference.
+ */
+export function clipDurationSeconds(r: ClipReader): number {
+  const n = r.entries.length;
+  return n < 2 ? 0 : clipPlaySeconds(r, n - 1);
+}
+
+/**
+ * Monotonic play time of frame `index` in seconds, 0 for the first frame. Normally the arkit
+ * delta between frames; where the arkit clock goes backwards or jumps by more than
+ * `MAX_ARKIT_STEP_SECONDS` (a phone restart or reconnect inside one clip, new sessionId) the
+ * step is the receive-time delta instead, clamped to 0..MAX_ARKIT_STEP_SECONDS.
+ */
+export function clipPlaySeconds(r: ClipReader, index: number): number {
+  const t = (r.timeline ??= buildTimeline(r.entries));
+  return t[Math.min(Math.max(0, index), t.length - 1)] ?? 0;
+}
+
+export async function readClipFrame(r: ClipReader, index: number): Promise<ClipFrame> {
+  const entry = r.entries[index];
+  if (!entry) throw new RangeError(`frame index ${index} out of range 0..${r.entries.length}`);
+  // The index is untrusted (a tampered file): check the entry before allocating for it.
+  if (!entryInBounds(entry, r.source.size)) {
+    throw new FrameFormatError('bad-header', `clip entry ${index} is out of bounds`);
   }
-
-  /**
-   * Seconds between the first and the last frame on the play timeline (see `playSeconds`).
-   * For a clip from one continuous phone session this is the arkit clock difference.
-   */
-  get durationSeconds(): number {
-    const n = this.entries.length;
-    return n < 2 ? 0 : this.playSeconds(n - 1);
+  const head = await r.source.read(entry.offset, MESSAGE_HEADER_BYTES);
+  const len = new DataView(head.buffer, head.byteOffset, head.byteLength).getUint32(0, true);
+  if (head[4] !== MessageKind.frame || MESSAGE_HEADER_BYTES + len !== entry.size) {
+    throw new FrameFormatError('bad-header', `clip entry ${index} is not a frame message`);
   }
+  const bytes = await r.source.read(entry.offset, entry.size);
+  return { entry, index, payload: bytes.subarray(MESSAGE_HEADER_BYTES) };
+}
 
-  /**
-   * Monotonic play time of frame `index` in seconds, 0 for the first frame. Normally the arkit
-   * delta between frames; where the arkit clock goes backwards or jumps by more than
-   * `MAX_ARKIT_STEP_SECONDS` (a phone restart or reconnect inside one clip, new sessionId) the
-   * step is the receive-time delta instead, clamped to 0..MAX_ARKIT_STEP_SECONDS.
-   */
-  playSeconds(index: number): number {
-    const t = (this.timeline ??= buildTimeline(this.entries));
-    return t[Math.min(Math.max(0, index), t.length - 1)] ?? 0;
-  }
-
-  private timeline: Float64Array | null = null;
-
-  async readFrame(index: number): Promise<ClipFrame> {
-    const entry = this.entries[index];
-    if (!entry) throw new RangeError(`frame index ${index} out of range 0..${this.entries.length}`);
-    // The index is untrusted (a tampered file): check the entry before allocating for it.
-    if (!entryInBounds(entry, this.source.size)) {
-      throw new FrameFormatError('bad-header', `clip entry ${index} is out of bounds`);
-    }
-    const head = await this.source.read(entry.offset, MESSAGE_HEADER_BYTES);
-    const len = new DataView(head.buffer, head.byteOffset, head.byteLength).getUint32(0, true);
-    if (head[4] !== MessageKind.frame || MESSAGE_HEADER_BYTES + len !== entry.size) {
-      throw new FrameFormatError('bad-header', `clip entry ${index} is not a frame message`);
-    }
-    const bytes = await this.source.read(entry.offset, entry.size);
-    return { entry, index, payload: bytes.subarray(MESSAGE_HEADER_BYTES) };
-  }
-
-  async *frames(from = 0): AsyncGenerator<ClipFrame> {
-    for (let i = from; i < this.entries.length; i++) yield await this.readFrame(i);
-  }
+export async function* clipFrames(r: ClipReader, from = 0): AsyncGenerator<ClipFrame> {
+  for (let i = from; i < r.entries.length; i++) yield await readClipFrame(r, i);
 }
 
 /** Largest arkit step still trusted as real frame spacing. */
@@ -309,6 +321,6 @@ export async function openClip(source: ByteSource): Promise<ClipReader> {
   if (source.size < CLIP_HEADER_BYTES) throw new FrameFormatError('truncated', 'short clip header');
   checkHeader(await source.read(0, CLIP_HEADER_BYTES));
   const indexed = await readIndex(source).catch(() => null);
-  if (indexed) return new ClipReader(source, indexed, false);
-  return new ClipReader(source, await scanIndex(source), true);
+  if (indexed) return createClipReader(source, indexed, false);
+  return createClipReader(source, await scanIndex(source), true);
 }

@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BehaviourRegistry,
-  BehaviourRunner,
   buildIndex,
   composeTRS,
   findByComponent,
@@ -9,6 +7,12 @@ import {
   worldMatrices,
   type Entity,
   type Scene,
+  createBehaviourRegistry,
+  registerBehaviour,
+  createBehaviourRunner,
+  fixedUpdateBehaviours,
+  updateBehaviours,
+  setBehaviourScene,
 } from './index';
 
 const ent = (
@@ -71,8 +75,8 @@ describe('hierarchy', () => {
 describe('behaviour runner', () => {
   it('start once, fixedUpdate per step, update per frame; unregistered types skipped', () => {
     const calls: string[] = [];
-    const reg = new BehaviourRegistry<{ tag: string }>();
-    reg.register('mesh', {
+    const reg = createBehaviourRegistry<{ tag: string }>();
+    registerBehaviour(reg, 'mesh', {
       start: (c, e) => calls.push(`start ${e.id} ${c.services.tag}`),
       fixedUpdate: (_c, e, _m, dt) => calls.push(`fixed ${e.id} ${dt}`),
       update: (_c, e, _m, t, d) => calls.push(`update ${e.id} ${t} ${d}`),
@@ -80,23 +84,23 @@ describe('behaviour runner', () => {
     const a = ent('a', null);
     a.components.mesh = { primitive: 'cube', color: [1, 1, 1] };
     a.components.sdf = { shape: 'sphere', size: [1, 1, 1] };
-    const r = new BehaviourRunner(reg, scene([a]), { tag: 'x' });
-    r.fixedUpdate(0.5);
-    r.fixedUpdate(0.5);
-    r.update(1, 0.1);
+    const r = createBehaviourRunner(reg, scene([a]), { tag: 'x' });
+    fixedUpdateBehaviours(r, 0.5);
+    fixedUpdateBehaviours(r, 0.5);
+    updateBehaviours(r, 1, 0.1);
     expect(calls).toEqual(['start a x', 'fixed a 0.5', 'fixed a 0.5', 'update a 1 0.1']);
   });
   it('re-starts an entity that was removed and added again', () => {
     const calls: string[] = [];
-    const reg = new BehaviourRegistry();
-    reg.register('mesh', { start: (_c, e) => calls.push(e.id) });
+    const reg = createBehaviourRegistry();
+    registerBehaviour(reg, 'mesh', { start: (_c, e) => calls.push(e.id) });
     const a = ent('a', null);
     a.components.mesh = { primitive: 'cube', color: [1, 1, 1] };
-    const r = new BehaviourRunner(reg, scene([a]), undefined);
-    r.update(0, 0);
-    r.setScene(scene([]));
-    r.setScene(scene([a]));
-    r.update(0, 0);
+    const r = createBehaviourRunner(reg, scene([a]), undefined);
+    updateBehaviours(r, 0, 0);
+    setBehaviourScene(r, scene([]));
+    setBehaviourScene(r, scene([a]));
+    updateBehaviours(r, 0, 0);
     expect(calls).toEqual(['a', 'a']);
   });
 });

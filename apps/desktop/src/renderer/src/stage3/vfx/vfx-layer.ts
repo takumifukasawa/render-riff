@@ -9,6 +9,7 @@ import {
   VfxLayer,
   type LiveUpdateFactory,
   type VfxLaneStats as PackageLaneStats,
+  createVfxLayer,
 } from '@render-riff/vfx';
 import type { CompileRequest, CompileResponse } from '../../../../shared/compiler-protocol';
 import { VFX_UPDATE_FRAGMENT_ID } from '../../../../shared/compiler-protocol';
@@ -53,7 +54,7 @@ export interface AppVfxLayerOptions {
 }
 
 export function createAppVfxLayer(o: AppVfxLayerOptions): AppVfxLayer {
-  return new VfxLayer<ApplyOutcome, EditorDiagnostic>({
+  return createVfxLayer<ApplyOutcome, EditorDiagnostic>({
     config: appLaneConfig(),
     shared: o.shared,
     liveUpdate: o.compile ? compilerLiveUpdate(o.compile, o.log) : null,

@@ -1,11 +1,28 @@
-import { ControlBindings, ParamRegistry } from '@render-riff/params';
+import {
+  getParam,
+  setParamAny,
+  createParamRegistry,
+  registerParamSet,
+  createControlBindings,
+  checkControlBindings,
+  applyControlSlots,
+} from '@render-riff/params';
 import { describe, expect, it, vi } from 'vitest';
 import { BUILTIN_EFFECT_LIST } from './effects';
 import { POINT_CLOUD } from './effects/point-cloud';
 import { applyLaneParam, laneParamSchema } from './lane-params';
 import { effectForLane } from './lanes';
 import { resolveEffect } from './schema';
-import { VfxLayer } from './vfx-layer';
+import {
+  createVfxLayer,
+  laneIdsVfxLayer,
+  paramsVfxLayer,
+  statsVfxLayer,
+  setThrottleVfxLayer,
+  paramSetsVfxLayer,
+  applyUpdateVfxLayer,
+  updateSourceVfxLayer,
+} from './vfx-layer';
 
 describe('lane params', () => {
   it('declares throttle + every uniform / CPU node param with the effect values as defaults', () => {
@@ -63,39 +80,39 @@ describe('lane params', () => {
 
 describe('VfxLayer (no GPU)', () => {
   it('lane ParamSets drive throttle and node params; initialThrottle and setThrottle go through them', () => {
-    const layer = new VfxLayer({ initialThrottle: [1] });
-    expect(layer.laneIds()).toEqual(BUILTIN_EFFECT_LIST.map((e) => e.id));
-    const p = layer.params('pointcloud');
-    expect(p.get('throttle')).toBe(1);
-    expect(layer.stats()[0]!.throttle).toBe(1);
-    layer.setThrottle('pointcloud', 7);
-    expect(p.get('throttle')).toBe(1);
-    layer.setThrottle('pointcloud', NaN);
-    expect(layer.stats()[0]!.throttle).toBe(0);
-    p.setAny('spawn.gridCols', 10);
-    p.setAny('spawn.gridRows', 10);
-    p.setAny('throttle', 1);
-    expect(layer.paramSets()[0]).toBe(p);
-    expect(layer.paramSets().length).toBe(BUILTIN_EFFECT_LIST.length);
+    const layer = createVfxLayer({ initialThrottle: [1] });
+    expect(laneIdsVfxLayer(layer)).toEqual(BUILTIN_EFFECT_LIST.map((e) => e.id));
+    const p = paramsVfxLayer(layer, 'pointcloud');
+    expect(getParam(p, 'throttle')).toBe(1);
+    expect(statsVfxLayer(layer)[0]!.throttle).toBe(1);
+    setThrottleVfxLayer(layer, 'pointcloud', 7);
+    expect(getParam(p, 'throttle')).toBe(1);
+    setThrottleVfxLayer(layer, 'pointcloud', NaN);
+    expect(statsVfxLayer(layer)[0]!.throttle).toBe(0);
+    setParamAny(p, 'spawn.gridCols', 10);
+    setParamAny(p, 'spawn.gridRows', 10);
+    setParamAny(p, 'throttle', 1);
+    expect(paramSetsVfxLayer(layer)[0]).toBe(p);
+    expect(paramSetsVfxLayer(layer).length).toBe(BUILTIN_EFFECT_LIST.length);
   });
 
   it('MIDI targets bind lane throttle by param id (vfx.<lane>.throttle)', () => {
-    const layer = new VfxLayer();
-    const reg = new ParamRegistry();
-    for (const s of layer.paramSets()) reg.register(s);
+    const layer = createVfxLayer();
+    const reg = createParamRegistry();
+    for (const s of paramSetsVfxLayer(layer)) registerParamSet(reg, s);
     const slots = new Float32Array(16);
-    const b = new ControlBindings(reg, ['vfx.pointcloud.throttle'], slots);
-    expect(b.check()).toEqual([]);
+    const b = createControlBindings(reg, ['vfx.pointcloud.throttle'], slots);
+    expect(checkControlBindings(b)).toEqual([]);
     slots[0] = 0.25;
-    b.apply(slots);
-    expect(layer.stats()[0]!.throttle).toBe(0.25);
+    applyControlSlots(b, slots);
+    expect(statsVfxLayer(layer)[0]!.throttle).toBe(0.25);
   });
 
   it('applyUpdate without a GPU / live update keeps the source and returns null', async () => {
     const factory = vi.fn();
-    const layer = new VfxLayer({ liveUpdate: factory });
-    expect(await layer.applyUpdate('pointcloud', 'vec3 update() {}')).toBeNull();
-    expect(layer.updateSource('pointcloud')).toBe('vec3 update() {}');
+    const layer = createVfxLayer({ liveUpdate: factory });
+    expect(await applyUpdateVfxLayer(layer, 'pointcloud', 'vec3 update() {}')).toBeNull();
+    expect(updateSourceVfxLayer(layer, 'pointcloud')).toBe('vec3 update() {}');
     expect(factory).not.toHaveBeenCalled(); // only on GPU attach
   });
 });

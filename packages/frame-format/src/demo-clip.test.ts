@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { bytesSource, decodeFramePayload, openClip, sectionAsFloat32 } from './index';
+import {
+  bytesSource,
+  decodeFramePayload,
+  openClip,
+  readClipFrame,
+  sectionAsFloat32,
+} from './index';
 import {
   DEMO_FOCAL,
   DEMO_MARKER,
@@ -28,7 +34,7 @@ describe('demo clip', () => {
 
   it('carries orientation metadata and consistent depth / pose geometry', async () => {
     const clip = await openClip(bytesSource(await generateDemoClip({ ...SMALL, seconds: 2 })));
-    const f = decodeFramePayload((await clip.readFrame(0)).payload);
+    const f = decodeFramePayload((await readClipFrame(clip, 0)).payload);
     expect(f.meta.orientation).toBe('landscapeLeft');
     // The marker's world point projects (through the sensor camera) onto a depth sample whose
     // value is the analytic z-depth to it.

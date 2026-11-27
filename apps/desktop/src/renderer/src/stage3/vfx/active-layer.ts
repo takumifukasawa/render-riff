@@ -7,6 +7,7 @@
  */
 import type { ApplyOutcome } from '../../live/apply-controller';
 import type { AppVfxLayer } from './vfx-layer';
+import { laneIdsVfxLayer, updateSourceVfxLayer, applyUpdateVfxLayer } from '@render-riff/vfx';
 
 let layer: AppVfxLayer | null = null;
 /** Latest text per lane (id = lane id) applied or queued from the editor. */
@@ -28,9 +29,10 @@ export function vfxLayerRunning(): boolean {
 export function setActiveVfxLayer(next: AppVfxLayer | null): void {
   layer = next;
   if (!next) return;
-  const ids = new Set(next.laneIds());
+  const ids = new Set(laneIdsVfxLayer(next));
   for (const [id, text] of sources) {
-    if (ids.has(id) && next.updateSource(id) !== text) void next.applyUpdate(id, text);
+    if (ids.has(id) && updateSourceVfxLayer(next, id) !== text)
+      void applyUpdateVfxLayer(next, id, text);
   }
 }
 
@@ -41,8 +43,12 @@ export function setActiveVfxLayer(next: AppVfxLayer | null): void {
 export function seedLaneSource(laneId: string, text: string): void {
   if (sources.has(laneId)) return;
   sources.set(laneId, text);
-  if (layer && layer.laneIds().includes(laneId) && layer.updateSource(laneId) !== text)
-    void layer.applyUpdate(laneId, text);
+  if (
+    layer &&
+    laneIdsVfxLayer(layer).includes(laneId) &&
+    updateSourceVfxLayer(layer, laneId) !== text
+  )
+    void applyUpdateVfxLayer(layer, laneId, text);
 }
 
 /**
@@ -51,8 +57,8 @@ export function seedLaneSource(laneId: string, text: string): void {
  */
 export async function applyLaneUpdate(laneId: string, glsl: string): Promise<ApplyOutcome | null> {
   sources.set(laneId, glsl);
-  if (!layer || !layer.laneIds().includes(laneId)) return null;
-  return layer.applyUpdate(laneId, glsl);
+  if (!layer || !laneIdsVfxLayer(layer).includes(laneId)) return null;
+  return applyUpdateVfxLayer(layer, laneId, glsl);
 }
 
 /** Test seam: forget everything. */

@@ -1,7 +1,19 @@
 import { canonicalJson } from './canonical-json';
 import { FrameFormatError } from './errors';
 import { MessageKind, encodeMessage } from './message';
-import { Fields, compact, parseJson } from './validate';
+import {
+  createFields,
+  fieldsArray,
+  fieldsFail,
+  fieldsHas,
+  fieldsNumber,
+  fieldsObject,
+  fieldsOptionalString,
+  fieldsString,
+  fieldsUint,
+  compact,
+  parseJson,
+} from './validate';
 
 export const FORMAT_VERSION = 1;
 /** "RRF1" */
@@ -270,68 +282,68 @@ export function encodeFrameMessage(meta: FrameMetaInput, sections: SectionInput[
 }
 
 function readMeta(value: unknown): FrameMeta {
-  const f = Fields.of(value, 'meta', 'bad-meta');
-  const formatVersion = f.uint('formatVersion');
+  const f = createFields(value, 'meta', 'bad-meta');
+  const formatVersion = fieldsUint(f, 'formatVersion');
   if (formatVersion !== FORMAT_VERSION) {
     throw new FrameFormatError('unsupported-version', `meta.formatVersion ${formatVersion}`);
   }
-  const ts = f.object('timestamps');
-  const cb = ts.object('clockBase');
-  const intr = f.object('intrinsics');
-  const conv = f.object('conventions');
-  const m = f.array('cameraToWorld');
+  const ts = fieldsObject(f, 'timestamps');
+  const cb = fieldsObject(ts, 'clockBase');
+  const intr = fieldsObject(f, 'intrinsics');
+  const conv = fieldsObject(f, 'conventions');
+  const m = fieldsArray(f, 'cameraToWorld');
   if (m.length !== 16 || m.some((x) => typeof x !== 'number' || !Number.isFinite(x))) {
-    f.fail('cameraToWorld', 'must be 16 finite numbers');
+    fieldsFail(f, 'cameraToWorld', 'must be 16 finite numbers');
   }
   let displayTransform: number[] | undefined;
-  if (f.has('displayTransform')) {
-    const d = f.array('displayTransform');
+  if (fieldsHas(f, 'displayTransform')) {
+    const d = fieldsArray(f, 'displayTransform');
     if (d.length !== 6 || d.some((x) => typeof x !== 'number' || !Number.isFinite(x))) {
-      f.fail('displayTransform', 'must be 6 finite numbers');
+      fieldsFail(f, 'displayTransform', 'must be 6 finite numbers');
     }
     displayTransform = d as number[];
   }
-  const orientationRaw = f.has('orientation') ? f.string('orientation') : undefined;
-  const sections = f.array('sections').map((s, i): SectionInfo => {
-    const sf = Fields.of(s, `meta.sections[${i}]`, 'bad-section');
+  const orientationRaw = fieldsHas(f, 'orientation') ? fieldsString(f, 'orientation') : undefined;
+  const sections = fieldsArray(f, 'sections').map((s, i): SectionInfo => {
+    const sf = createFields(s, `meta.sections[${i}]`, 'bad-section');
     return {
-      name: sf.string('name'),
-      format: sf.string('format'),
-      width: sf.uint('width'),
-      height: sf.uint('height'),
-      rowStride: sf.uint('rowStride'),
-      offset: sf.uint('offset'),
-      length: sf.uint('length'),
+      name: fieldsString(sf, 'name'),
+      format: fieldsString(sf, 'format'),
+      width: fieldsUint(sf, 'width'),
+      height: fieldsUint(sf, 'height'),
+      rowStride: fieldsUint(sf, 'rowStride'),
+      offset: fieldsUint(sf, 'offset'),
+      length: fieldsUint(sf, 'length'),
     };
   });
   return compact({
     formatVersion,
-    frameId: f.uint('frameId'),
+    frameId: fieldsUint(f, 'frameId'),
     timestamps: {
-      arkit: ts.number('arkit'),
-      sentAt: ts.number('sentAt'),
-      clockBase: { arkit: cb.string('arkit'), sentAt: cb.string('sentAt') },
+      arkit: fieldsNumber(ts, 'arkit'),
+      sentAt: fieldsNumber(ts, 'sentAt'),
+      clockBase: { arkit: fieldsString(cb, 'arkit'), sentAt: fieldsString(cb, 'sentAt') },
     },
     intrinsics: {
-      fx: intr.number('fx'),
-      fy: intr.number('fy'),
-      cx: intr.number('cx'),
-      cy: intr.number('cy'),
-      referenceWidth: intr.uint('referenceWidth'),
-      referenceHeight: intr.uint('referenceHeight'),
+      fx: fieldsNumber(intr, 'fx'),
+      fy: fieldsNumber(intr, 'fy'),
+      cx: fieldsNumber(intr, 'cx'),
+      cy: fieldsNumber(intr, 'cy'),
+      referenceWidth: fieldsUint(intr, 'referenceWidth'),
+      referenceHeight: fieldsUint(intr, 'referenceHeight'),
     },
     cameraToWorld: m as number[],
     conventions: {
-      handedness: conv.string('handedness'),
-      up: conv.string('up'),
-      cameraForward: conv.string('cameraForward'),
-      matrixOrder: conv.string('matrixOrder'),
-      depthUnit: conv.string('depthUnit'),
-      imageOrigin: conv.string('imageOrigin'),
+      handedness: fieldsString(conv, 'handedness'),
+      up: fieldsString(conv, 'up'),
+      cameraForward: fieldsString(conv, 'cameraForward'),
+      matrixOrder: fieldsString(conv, 'matrixOrder'),
+      depthUnit: fieldsString(conv, 'depthUnit'),
+      imageOrigin: fieldsString(conv, 'imageOrigin'),
     },
-    trackingState: f.string('trackingState'),
-    trackingReason: f.optionalString('trackingReason'),
-    sessionId: f.optionalString('sessionId'),
+    trackingState: fieldsString(f, 'trackingState'),
+    trackingReason: fieldsOptionalString(f, 'trackingReason'),
+    sessionId: fieldsOptionalString(f, 'sessionId'),
     // Unknown orientation names are ignored (forward compatible), like unknown keys.
     orientation: isInterfaceOrientation(orientationRaw) ? orientationRaw : undefined,
     displayTransform,

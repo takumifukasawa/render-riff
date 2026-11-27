@@ -229,120 +229,135 @@ function makeTextureHandle(
  * Allocates the declared resources per view (key `view\0name`, or `\0name` for global ones) and
  * reallocates when the resolved descriptor changes. Never aliases two declarations.
  */
-export class ResourcePool {
-  private readonly textures = new Map<string, TextureSlot>();
-  private readonly buffers = new Map<string, BufferHandle>();
-  private readonly externals = new Map<string, TextureHandle>();
-  private version = 0;
+export type ResourcePool = {
+  readonly device: ResourceDevice;
+  readonly textures: Map<string, TextureSlot>;
+  readonly buffers: Map<string, BufferHandle>;
+  readonly externals: Map<string, TextureHandle>;
+  version: number;
   /** Number of GPU objects created so far (tests: reallocation happens only on change). */
-  allocations = 0;
+  allocations: number;
+};
 
-  constructor(private readonly device: ResourceDevice) {}
+export function createResourcePool(device: ResourceDevice): ResourcePool {
+  return {
+    device,
+    textures: new Map(),
+    buffers: new Map(),
+    externals: new Map(),
+    version: 0,
+    allocations: 0,
+  };
+}
 
-  private key(d: ResourceDecl, view: string): string {
-    return d.scope === 'global' ? `\0${d.name}` : `${view}\0${d.name}`;
-  }
+function poolKey(d: ResourceDecl, view: string): string {
+  return d.scope === 'global' ? `\0${d.name}` : `${view}\0${d.name}`;
+}
 
-  texture(
-    d: TextureDecl,
-    view: string,
-    viewSize: { width: number; height: number },
-  ): TextureHandle {
-    if (d.external) throw new Error(`texture ${d.name} is external: use external()`);
-    const key = this.key(d, view);
-    const r = resolveTexture(d, viewSize);
-    const slot = this.textures.get(key);
-    if (slot && sameTexture(slot.resolved, r)) return slot.handle;
-    slot?.handle.texture.destroy();
-    const texture = this.device.createTexture({
-      label: `${view}/${d.name}`,
-      size: { width: r.width, height: r.height },
-      format: r.format,
-      mipLevelCount: r.mipLevelCount,
-      usage: r.usage,
-    });
-    this.allocations++;
-    const handle = makeTextureHandle(d.name, texture, r, ++this.version);
-    this.textures.set(key, { resolved: r, handle });
-    return handle;
-  }
+export function poolTexture(
+  pool: ResourcePool,
+  d: TextureDecl,
+  view: string,
+  viewSize: { width: number; height: number },
+): TextureHandle {
+  if (d.external) throw new Error(`texture ${d.name} is external: use external()`);
+  const key = poolKey(d, view);
+  const r = resolveTexture(d, viewSize);
+  const slot = pool.textures.get(key);
+  if (slot && sameTexture(slot.resolved, r)) return slot.handle;
+  slot?.handle.texture.destroy();
+  const texture = pool.device.createTexture({
+    label: `${view}/${d.name}`,
+    size: { width: r.width, height: r.height },
+    format: r.format,
+    mipLevelCount: r.mipLevelCount,
+    usage: r.usage,
+  });
+  pool.allocations++;
+  const handle = makeTextureHandle(d.name, texture, r, ++pool.version);
+  pool.textures.set(key, { resolved: r, handle });
+  return handle;
+}
 
-  /** Wraps a view-provided texture; the version bumps when the object changes. */
-  external(d: TextureDecl, view: string, texture: GPUTexture): TextureHandle {
-    const key = `${view}\0${d.name}`;
-    const prev = this.externals.get(key);
-    if (prev && prev.texture === texture) return prev;
-    const handle = makeTextureHandle(
-      d.name,
-      texture,
-      {
-        format: texture.format,
-        width: texture.width,
-        height: texture.height,
-        mipLevelCount: texture.mipLevelCount,
-      },
-      ++this.version,
-    );
-    this.externals.set(key, handle);
-    return handle;
-  }
+/** Wraps a view-provided texture; the version bumps when the object changes. */
+export function poolExternalTexture(
+  pool: ResourcePool,
+  d: TextureDecl,
+  view: string,
+  texture: GPUTexture,
+): TextureHandle {
+  const key = `${view}\0${d.name}`;
+  const prev = pool.externals.get(key);
+  if (prev && prev.texture === texture) return prev;
+  const handle = makeTextureHandle(
+    d.name,
+    texture,
+    {
+      format: texture.format,
+      width: texture.width,
+      height: texture.height,
+      mipLevelCount: texture.mipLevelCount,
+    },
+    ++pool.version,
+  );
+  pool.externals.set(key, handle);
+  return handle;
+}
 
-  buffer(d: BufferDecl, view: string): BufferHandle {
-    const key = this.key(d, view);
-    const usage = bufferUsageBits(d.usage);
-    const prev = this.buffers.get(key);
-    if (prev && prev.size === d.size && prev.buffer.usage === usage) return prev;
-    prev?.buffer.destroy();
-    const buffer = this.device.createBuffer({ label: `${view}/${d.name}`, size: d.size, usage });
-    this.allocations++;
-    const handle: BufferHandle = {
-      kind: 'buffer',
-      name: d.name,
-      buffer,
-      size: d.size,
-      version: ++this.version,
-    };
-    this.buffers.set(key, handle);
-    return handle;
-  }
+export function poolBuffer(pool: ResourcePool, d: BufferDecl, view: string): BufferHandle {
+  const key = poolKey(d, view);
+  const usage = bufferUsageBits(d.usage);
+  const prev = pool.buffers.get(key);
+  if (prev && prev.size === d.size && prev.buffer.usage === usage) return prev;
+  prev?.buffer.destroy();
+  const buffer = pool.device.createBuffer({ label: `${view}/${d.name}`, size: d.size, usage });
+  pool.allocations++;
+  const handle: BufferHandle = {
+    kind: 'buffer',
+    name: d.name,
+    buffer,
+    size: d.size,
+    version: ++pool.version,
+  };
+  pool.buffers.set(key, handle);
+  return handle;
+}
 
-  /** Destroy one resource everywhere (its declaration was removed). */
-  releaseResource(name: string): void {
-    for (const [k, s] of this.textures)
-      if (k.endsWith(`\0${name}`)) {
-        s.handle.texture.destroy();
-        this.textures.delete(k);
-      }
-    for (const [k, b] of this.buffers)
-      if (k.endsWith(`\0${name}`)) {
-        b.buffer.destroy();
-        this.buffers.delete(k);
-      }
-    for (const k of [...this.externals.keys()])
-      if (k.endsWith(`\0${name}`)) this.externals.delete(k);
-  }
+/** Destroy one resource everywhere (its declaration was removed). */
+export function releasePoolResource(pool: ResourcePool, name: string): void {
+  for (const [k, s] of pool.textures)
+    if (k.endsWith(`\0${name}`)) {
+      s.handle.texture.destroy();
+      pool.textures.delete(k);
+    }
+  for (const [k, b] of pool.buffers)
+    if (k.endsWith(`\0${name}`)) {
+      b.buffer.destroy();
+      pool.buffers.delete(k);
+    }
+  for (const k of [...pool.externals.keys()]) if (k.endsWith(`\0${name}`)) pool.externals.delete(k);
+}
 
-  /** Destroy a view's resources (the view will not be rendered any more). */
-  releaseView(view: string): void {
-    const prefix = `${view}\0`;
-    for (const [k, s] of this.textures)
-      if (k.startsWith(prefix)) {
-        s.handle.texture.destroy();
-        this.textures.delete(k);
-      }
-    for (const [k, b] of this.buffers)
-      if (k.startsWith(prefix)) {
-        b.buffer.destroy();
-        this.buffers.delete(k);
-      }
-    for (const k of [...this.externals.keys()]) if (k.startsWith(prefix)) this.externals.delete(k);
-  }
+/** Destroy a view's resources (the view will not be rendered any more). */
+export function releasePoolView(pool: ResourcePool, view: string): void {
+  const prefix = `${view}\0`;
+  for (const [k, s] of pool.textures)
+    if (k.startsWith(prefix)) {
+      s.handle.texture.destroy();
+      pool.textures.delete(k);
+    }
+  for (const [k, b] of pool.buffers)
+    if (k.startsWith(prefix)) {
+      b.buffer.destroy();
+      pool.buffers.delete(k);
+    }
+  for (const k of [...pool.externals.keys()]) if (k.startsWith(prefix)) pool.externals.delete(k);
+}
 
-  destroy(): void {
-    for (const s of this.textures.values()) s.handle.texture.destroy();
-    for (const b of this.buffers.values()) b.buffer.destroy();
-    this.textures.clear();
-    this.buffers.clear();
-    this.externals.clear();
-  }
+export function destroyResourcePool(pool: ResourcePool): void {
+  for (const s of pool.textures.values()) s.handle.texture.destroy();
+  for (const b of pool.buffers.values()) b.buffer.destroy();
+  pool.textures.clear();
+  pool.buffers.clear();
+  pool.externals.clear();
 }
