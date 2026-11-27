@@ -110,6 +110,31 @@ function fakeMonitor(name: MonitorName, onClosed: () => void) {
   };
 }
 
+/** A minimal output-side MIDI input: `feed` sets the 16 slots and notifies the service. */
+function fakeMidiSource() {
+  const slots = new Float32Array(16);
+  const cbs = new Set<(s: Float32Array) => void>();
+  const src = {
+    slots,
+    onMidiSlots: (cb: (s: Float32Array) => void) => {
+      cbs.add(cb);
+      return () => void cbs.delete(cb);
+    },
+    getState: () => ({ status: 'ready' as const, devices: [], mapping: [], learning: null }),
+    subscribe: () => () => {},
+    startLearn: () => {},
+    cancelLearn: () => {},
+    resetMapping: () => {},
+  };
+  return {
+    source: src as unknown as MidiSource,
+    feed: (values: ArrayLike<number>) => {
+      for (let i = 0; i < 16; i++) slots[i] = values[i] ?? 0;
+      for (const cb of [...cbs]) cb(slots);
+    },
+  };
+}
+
 function setup(
   o: {
     sendCommand?: (cmd: EngineCommand) => void;
@@ -149,6 +174,7 @@ function setup(
       deviceLost: null,
     });
   }
+  const defaultMidi = fakeMidiSource();
   const service = startEngineService({
     endpoint,
     host,
@@ -160,7 +186,7 @@ function setup(
     lastGood: o.lastGood,
     setInterval: (cb) => void (hudTick = cb),
     sendCommand: o.sendCommand,
-    midi: o.midi,
+    midi: o.midi ?? defaultMidi.source,
     openMonitor: (name, mo) => {
       const f = fakeMonitor(name, mo.onClosed);
       monitors.push(f);
@@ -186,6 +212,7 @@ function setup(
     compile,
     host,
     monitors,
+    feedMidi: defaultMidi.feed,
     hud: () => hudTick?.(),
   };
 }
@@ -216,11 +243,11 @@ describe('engine service (engine side of the protocol)', () => {
     expect(s.events.at(-1)).toEqual({ type: 'engine.status', status: { state: 'running' } });
   });
 
-  it('stage3.toggle flips the open state (engine-side truth) and emits it', async () => {
+  it('stage3.setOpen sets the open state (engine-side truth) and emits it once per change', async () => {
     const s = setup();
-    s.client.send({ type: 'stage3.toggle' });
+    s.client.send({ type: 'stage3.setOpen', open: true });
     s.client.send({ type: 'stage3.setOpen', open: true }); // already open: no event
-    s.client.send({ type: 'stage3.toggle' });
+    s.client.send({ type: 'stage3.setOpen', open: false });
     await tick();
     const open = s.events.filter((e) => e.type === 'stage3.open');
     expect(open.map((e) => (e as { open: boolean }).open)).toEqual([false, true, false]);
@@ -270,10 +297,10 @@ describe('engine service (engine side of the protocol)', () => {
     expect(s.events.some((e) => e.type === 'function.diagnostics')).toBe(true);
   });
 
-  it('midi.slots fills the engine-side mirror the Engine reads', async () => {
+  it('the output-side MIDI slots fill the mirror the Engine reads', async () => {
     const s = setup();
     const slots = Array.from({ length: 16 }, (_, i) => i / 15);
-    s.client.send({ type: 'midi.slots', slots });
+    s.feedMidi(slots);
     await tick();
     expect(Array.from(s.e.midi()!)).toEqual(Array.from(new Float32Array(slots)));
   });
@@ -291,7 +318,7 @@ describe('engine service (engine side of the protocol)', () => {
     expect(t.stage3).toBeNull();
   });
 
-  it('panic.set / panic.toggle drive the host panic action (toggling the active mode restores)', async () => {
+  it('panic.toggle / param.set panic.mode drive the host panic action (toggling the active mode restores)', async () => {
     const s = setup();
     s.client.send({ type: 'panic.toggle', mode: 'bypass' });
     await tick();
@@ -302,7 +329,7 @@ describe('engine service (engine side of the protocol)', () => {
     s.client.send({ type: 'panic.toggle', mode: 'blackout' });
     await tick();
     expect(s.host.panic.mode()).toBe('off');
-    s.client.send({ type: 'panic.set', mode: 'bypass' });
+    s.client.send({ type: 'param.set', id: 'panic.mode', value: 'bypass' });
     await tick();
     expect(s.host.panic.mode()).toBe('bypass');
     s.client.send({ type: 'param.set', id: 'panic.mode', value: 'off' });
@@ -320,13 +347,13 @@ describe('engine service (engine side of the protocol)', () => {
   it('MIDI slot 11 is the panic param (thirds: off / bypass / blackout) with the stage-3 view closed', async () => {
     const s = setup();
     const slots = (v: number) => Array.from({ length: 16 }, (_, i) => (i === 11 ? v : 0));
-    s.client.send({ type: 'midi.slots', slots: slots(0.5) });
+    s.feedMidi(slots(0.5));
     await tick();
     expect(s.host.panic.mode()).toBe('bypass');
-    s.client.send({ type: 'midi.slots', slots: slots(1) });
+    s.feedMidi(slots(1));
     await tick();
     expect(s.host.panic.mode()).toBe('blackout');
-    s.client.send({ type: 'midi.slots', slots: slots(0) });
+    s.feedMidi(slots(0));
     await tick();
     expect(s.host.panic.mode()).toBe('off');
   });

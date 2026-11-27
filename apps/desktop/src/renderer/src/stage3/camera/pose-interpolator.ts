@@ -48,15 +48,6 @@ export function pushPoseInterpolator(self: PoseInterpolator, s: PoseSample): voi
   self.latest = s;
 }
 
-export function resetPoseInterpolator(self: PoseInterpolator): void {
-  self.prev = null;
-  self.latest = null;
-}
-
-export function hasPosePoseInterpolator(self: PoseInterpolator): boolean {
-  return self.latest !== null;
-}
-
 export function samplePoseInterpolator(
   self: PoseInterpolator,
   nowMs: number,

@@ -836,19 +836,6 @@ export function removeClientRenderHost(self: RenderHost, c: HostClient): void {
   if (!wantsLoopRenderHost(self)) stopLoopRenderHost(self);
 }
 
-export function hasClientRenderHost(self: RenderHost, c: HostClient): boolean {
-  return self.clients.includes(c);
-}
-
-/** Is a frame scheduled (the loop is live)? */
-export function runningRenderHost(self: RenderHost): boolean {
-  return self.handle !== null;
-}
-
-export function setDivisorRenderHost(self: RenderHost, n: number): void {
-  setTimeSkipperDivisor(self.skipper, n);
-}
-
 export function statsRenderHost(self: RenderHost): HostStats {
   return {
     ticks: self.skipper.ticks,

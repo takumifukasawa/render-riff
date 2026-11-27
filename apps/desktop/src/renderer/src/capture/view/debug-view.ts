@@ -152,10 +152,6 @@ export function createCaptureDebugView(o: DebugViewOptions): CaptureDebugView {
   return self;
 }
 
-export function isActiveCaptureDebugView(self: CaptureDebugView): boolean {
-  return self.active;
-}
-
 export function skippedCaptureDebugView(self: CaptureDebugView): number {
   return self.scheduler.skipped;
 }
@@ -201,11 +197,6 @@ export function setRangeCaptureDebugView(self: CaptureDebugView, near: number, f
 export function setMaskAlphaCaptureDebugView(self: CaptureDebugView, a: number): void {
   self.maskAlpha = Math.min(1, Math.max(0, a));
   void drawMaskPanelsCaptureDebugView(self);
-}
-
-/** Total GPU submits so far (live instance + destroyed ones). */
-export function gpuSubmitsCaptureDebugView(self: CaptureDebugView): number {
-  return self.gpuSubmitsTotal + (self.depthGpu?.submits ?? 0);
 }
 
 function ensureGpuCaptureDebugView(self: CaptureDebugView): DepthGpu | null {

@@ -295,11 +295,6 @@ export function setMidiSourceEngine(self: Engine, source: (() => ArrayLike<numbe
   self.midiSource = source;
 }
 
-/** The shared GPU device once initialised (null before init, after dispose / device loss). */
-export function getDeviceEngine(self: Engine): GPUDevice | null {
-  return self.dead ? null : (self.gpu?.device ?? null);
-}
-
 // --- lifecycle -----------------------------------------------------------
 
 /**

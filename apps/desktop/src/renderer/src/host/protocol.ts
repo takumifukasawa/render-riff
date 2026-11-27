@@ -51,19 +51,13 @@ export type Stage3Input =
 export type EngineCommand =
   /** Set a registry param (`<namespace>.<id>`), e.g. the HUD's lane Throttle / on-off. */
   | { type: 'param.set'; id: string; value: ParamValue }
-  /**
-   * The 16 normalized MIDI slots: Params uniform `midi[16]` + param bindings. Since T411 the
-   * output window reads Web MIDI itself (this command stays for tests / other inputs).
-   */
-  | { type: 'midi.slots'; slots: number[] }
   /** MIDI learn (T411, the output side owns the MIDI input): slot = learn the next CC, null = cancel. */
   | { type: 'midi.learn'; slot: number | null }
   /** Back to the default (nanoKONTROL2) mapping. */
   | { type: 'midi.resetMapping' }
   /** Show / hide the capture debug view (a dev view drawn in the output window). */
   | { type: 'captureDebug.toggle' }
-  /** Show / hide the stage-3 view (Cmd/Ctrl+Shift+C, View menu). */
-  | { type: 'stage3.toggle' }
+  /** Show / hide the stage-3 view (Cmd/Ctrl+Shift+C, View menu: the editor sends the new state). */
   | { type: 'stage3.setOpen'; open: boolean }
   | { type: 'stage3.orientationMode'; mode: OrientationMode }
   | { type: 'stage3.input'; input: Stage3Input }
@@ -76,11 +70,10 @@ export type EngineCommand =
   /** Render resolution preset of every view (decision 0011 #13): reallocates the targets once. */
   | { type: 'render.resolution'; preset: RenderResolutionPreset }
   /**
-   * Panic action (T410, decision 0011 #15): `panic.set` picks the mode, `panic.toggle` switches a
-   * mode on, or back to `off` when it is already the active one (the keys). Handled on the output
-   * side: it works with the editor / stage-3 view in any state.
+   * Panic action (T410, decision 0011 #15): `panic.toggle` switches a mode on, or back to `off`
+   * when it is already the active one (the keys). Handled on the output side: it works with the
+   * editor / stage-3 view in any state. (Picking a mode directly is `param.set panic.mode`.)
    */
-  | { type: 'panic.set'; mode: PanicMode }
   | { type: 'panic.toggle'; mode: Exclude<PanicMode, 'off'> }
   /** Open / close a monitor window (T421): `game` shows the game view, `scene` the scene view. */
   | { type: 'monitor.setOpen'; monitor: MonitorName; open: boolean }

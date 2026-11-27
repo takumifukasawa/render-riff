@@ -38,15 +38,6 @@ function startText(id: string, latest: string): string {
   return failed.has(id) ? (good.get(id) ?? latest) : latest;
 }
 
-export function activeVfxLayer(): AppVfxLayer | null {
-  return layer;
-}
-
-/** Is a layer running (the stage-3 view is open)? */
-export function vfxLayerRunning(): boolean {
-  return layer !== null;
-}
-
 /**
  * Publish (or retract with null) the running layer. Known sources are handed to it, except where
  * the layer's source is already identical. A lane whose newest source is known to have failed

@@ -28,10 +28,6 @@ async function track(
   return o;
 }
 
-export function activeFieldPass(): AppFieldPass | null {
-  return pass;
-}
-
 /**
  * Publish (or retract with null) the running pass; a known source is handed to it. When the
  * newest source is known to have failed, the last good one is handed instead (a new pass, e.g.
