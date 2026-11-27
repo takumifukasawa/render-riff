@@ -1,5 +1,6 @@
 /**
- * The 3D grid field as a stage-3 `Pass` (@render-riff/gpu-pass) in the `transparent` slot,
+ * The 3D grid field as a stage-3 `Pass` (@render-riff/gpu-pass) in the `transparent` slot (a
+ * compute node only, T406: `simulate` once per frame, one update step per fixed step; no draw),
  * registered **before** the VFX lanes so the particles read (AvoidDensity) and add to
  * (SplatDensity) this frame's field. Per frame (one encoder):
  *
@@ -22,9 +23,8 @@
 import {
   buildPipeline,
   RevisionSlot,
-  type FrameContext,
-  type FrameTargets,
   type Pass,
+  type SimContext,
   type PipelineApplyResult,
   type SharedResourceRegistry,
 } from '@render-riff/gpu-pass';
@@ -115,6 +115,9 @@ export interface FieldStats {
 
 type Waiter = (status: 'applied' | 'stale' | 'disposed', at: number | null) => void;
 
+/** Most fixed steps one frame may record (staging slots); the host's catch-up cap is 2. */
+export const MAX_FIELD_STEPS = 8;
+
 const C = 0x4; // GPUShaderStage.COMPUTE (spec constant; module also loads in Node tests)
 
 interface Gpu {
@@ -123,6 +126,8 @@ interface Gpu {
   scratch: GPUBuffer;
   gridBuf: GPUBuffer;
   updBuf: GPUBuffer;
+  /** One update-params slot per fixed step (copied into updBuf inside the encoder). */
+  updStage: GPUBuffer;
   splatBuf: GPUBuffer;
   updLayout: GPUBindGroupLayout;
   splatLayout: GPUBindGroupLayout;
@@ -360,6 +365,11 @@ export class FieldPass<
     const scratch = buf('scratch', cells * 4, S | Src);
     const gridBuf = buf('grid', FIELD_GRID_BYTES, U | D);
     const updBuf = buf('update params', FIELD_UPDATE_PARAMS_BYTES, U | D);
+    const updStage = buf(
+      'update params stage',
+      FIELD_UPDATE_PARAMS_BYTES * MAX_FIELD_STEPS,
+      Src | D,
+    );
     const splatBuf = buf('splat params', 32, U | D);
     const L = FIELD_UPDATE_LAYOUT;
     const updLayout = device.createBindGroupLayout({
@@ -410,6 +420,7 @@ export class FieldPass<
       builtin: compute('field update (built-in)', BUILTIN_UPDATE_WGSL, updLayout),
       splatP: compute('field splat', DEPTH_SPLAT_WGSL, splatLayout),
       updBind,
+      updStage,
       splatCache: null,
       timers: timers ?? new PassTimers(device, ['field'], 'field'),
       cells,
@@ -417,7 +428,8 @@ export class FieldPass<
   }
 
   private freeBuffers(g: Gpu): void {
-    for (const b of [g.density, g.scratch, g.gridBuf, g.updBuf, g.splatBuf]) b.destroy();
+    for (const b of [g.density, g.scratch, g.gridBuf, g.updBuf, g.updStage, g.splatBuf])
+      b.destroy();
   }
 
   private attach(device: GPUDevice): void {
@@ -461,35 +473,43 @@ export class FieldPass<
     this.freeBuffers(old);
   }
 
-  prepare(ctx: FrameContext): void {
-    if (this.gpu?.device !== ctx.device) {
+  /**
+   * Compute node (T406): once per frame, one update step per fixed step due (`sim.steps` x
+   * `sim.fixedDt`, game camera). Per frame it also uploads the grid, recentres / regrids and
+   * clears; the depth splat of a NEW capture frame runs once, after the first step.
+   */
+  simulate(encoder: GPUCommandEncoder, sim: SimContext): void {
+    if (this.gpu?.device !== sim.device) {
       this.releaseGpu();
-      this.attach(ctx.device);
+      this.attach(sim.device);
     }
     if (this.regridPending) {
       this.regridPending = false;
       this.regrid();
     }
-    if (this.o.autoRecenter !== false && !this.centered && ctx.cam.hasCapture)
+    if (this.o.autoRecenter !== false && !this.centered && sim.cam.hasCapture)
       this.recenterFromPose();
     const g = this.gpu!;
     const p = this.params.values();
     writeFieldGrid(this.gridData, this.grid_, p.enabled);
     g.device.queue.writeBuffer(g.gridBuf, 0, this.gridData);
-    writeFieldUpdateParams(this.updData, this.grid_, {
-      time: ctx.time,
-      dt: ctx.dt,
-      decay: p.decay,
-      diffusion: p.diffusion,
-      midi: this.o.midiSlots?.() ?? null,
-    });
-    g.device.queue.writeBuffer(g.updBuf, 0, this.updData);
-    const c = ctx.capture;
-    const live = c.hasDepth && ctx.cam.hasCapture && c.frameId !== null;
+    if (this.clearPending) {
+      encoder.clearBuffer(g.density);
+      this.clearPending = false;
+    }
+    const steps = Math.min(sim.steps, MAX_FIELD_STEPS);
+    if (steps <= 0) {
+      // no simulated time this frame: the update and a pending capture splat wait for a step
+      this.slotSwap();
+      return;
+    }
+    const c = sim.capture;
+    const live = c.hasDepth && sim.cam.hasCapture && c.frameId !== null;
     const refreshed = live && c.frameId !== this.lastFrameId;
     if (live) this.lastFrameId = c.frameId;
-    this.splatThisFrame = refreshed && p.enabled && p['depth.enabled'];
-    if (this.splatThisFrame) {
+    const splat = refreshed && p.enabled && p['depth.enabled'];
+    this.splatThisFrame = splat;
+    if (splat) {
       const s = this.splatData;
       s[0] = p['depth.gridCols'];
       s[1] = p['depth.gridRows'];
@@ -500,6 +520,56 @@ export class FieldPass<
       g.device.queue.writeBuffer(g.splatBuf, 0, s);
     }
     this.slotSwap();
+    if (!p.enabled) return;
+    for (let i = 0; i < steps; i++) {
+      writeFieldUpdateParams(this.updData, this.grid_, {
+        time: sim.time - (steps - 1 - i) * sim.fixedDt,
+        dt: sim.fixedDt,
+        decay: p.decay,
+        diffusion: p.diffusion,
+        midi: this.o.midiSlots?.() ?? null,
+      });
+      g.device.queue.writeBuffer(g.updStage, i * FIELD_UPDATE_PARAMS_BYTES, this.updData);
+    }
+    // The timestamp pair spans step 0's update (begin) .. the splat (end); without a splat that
+    // update ends it. Later steps are untimed (the number is the cost of one step).
+    g.timers.beginFrame(performance.now(), splat);
+    for (let i = 0; i < steps; i++) {
+      encoder.copyBufferToBuffer(
+        g.updStage,
+        i * FIELD_UPDATE_PARAMS_BYTES,
+        g.updBuf,
+        0,
+        FIELD_UPDATE_PARAMS_BYTES,
+      );
+      const t0 = performance.now();
+      const up = encoder.beginComputePass({
+        label: 'field update',
+        timestampWrites: i === 0 ? g.timers.writes('field', splat ? 'begin' : 'both') : undefined,
+      });
+      up.setPipeline(this.slotU.current?.value ?? g.builtin);
+      up.setBindGroup(0, g.updBind);
+      up.dispatchWorkgroups(Math.ceil(g.cells / 64));
+      up.end();
+      const t1 = performance.now();
+      if (i === 0) this.updateCpu = t1 - t0;
+      encoder.copyBufferToBuffer(g.scratch, 0, g.density, 0, g.cells * 4);
+      if (i === 0 && splat) {
+        const sp = encoder.beginComputePass({
+          label: 'field splat',
+          timestampWrites: g.timers.writes('field', 'end'),
+        });
+        sp.setPipeline(g.splatP);
+        sp.setBindGroup(0, this.splatGroup(g, sim));
+        sp.dispatchWorkgroups(Math.ceil(this.splatCount / 64));
+        sp.end();
+        this.splatCpu = performance.now() - t1;
+      } else if (i === 0) {
+        this.splatCpu = null;
+      }
+    }
+    g.timers.end('field');
+    g.timers.endFrame(encoder);
   }
 
   private slotSwap(): void {
@@ -509,7 +579,7 @@ export class FieldPass<
     this.pendingApplied = e.revision;
   }
 
-  private splatGroup(g: Gpu, ctx: FrameContext): GPUBindGroup {
+  private splatGroup(g: Gpu, ctx: SimContext): GPUBindGroup {
     const key = [ctx.cameraBuffer, ctx.capture.version, g.density];
     if (g.splatCache && g.splatCache.key.every((k, i) => k === key[i])) return g.splatCache.group;
     const group = g.device.createBindGroup({
@@ -526,46 +596,6 @@ export class FieldPass<
     });
     g.splatCache = { key, group };
     return group;
-  }
-
-  encode(encoder: GPUCommandEncoder, _targets: FrameTargets, ctx: FrameContext): void {
-    const g = this.gpu;
-    if (!g) return;
-    if (this.clearPending) {
-      encoder.clearBuffer(g.density);
-      this.clearPending = false;
-    }
-    if (!this.params.get('enabled')) return;
-    g.timers.beginFrame(performance.now(), this.splatThisFrame);
-    // The timestamp pair spans update (begin) .. splat (end); without a splat the update ends it.
-    const splat = this.splatThisFrame;
-    const t0 = performance.now();
-    const up = encoder.beginComputePass({
-      label: 'field update',
-      timestampWrites: g.timers.writes('field', splat ? 'begin' : 'both'),
-    });
-    up.setPipeline(this.slotU.current?.value ?? g.builtin);
-    up.setBindGroup(0, g.updBind);
-    up.dispatchWorkgroups(Math.ceil(g.cells / 64));
-    up.end();
-    const t1 = performance.now();
-    this.updateCpu = t1 - t0;
-    encoder.copyBufferToBuffer(g.scratch, 0, g.density, 0, g.cells * 4);
-    if (splat) {
-      const sp = encoder.beginComputePass({
-        label: 'field splat',
-        timestampWrites: g.timers.writes('field', 'end'),
-      });
-      sp.setPipeline(g.splatP);
-      sp.setBindGroup(0, this.splatGroup(g, ctx));
-      sp.dispatchWorkgroups(Math.ceil(this.splatCount / 64));
-      sp.end();
-      this.splatCpu = performance.now() - t1;
-    } else {
-      this.splatCpu = null;
-    }
-    g.timers.end('field');
-    g.timers.endFrame(encoder);
   }
 
   afterSubmit(): void {

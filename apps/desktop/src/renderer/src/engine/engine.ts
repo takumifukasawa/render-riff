@@ -7,8 +7,9 @@
 //
 // T404: the orbit DRAW is on the host's render graph (view `stage1`: `stage1-clear` +
 // `stage1-particles`, then the host's letterboxed `present` into the canvas, at the render
-// resolution). The simulation (swap + compute dispatches) stays in the Engine's host-client frame,
-// submitted before the graph frame; it moves to a graph compute node in T406.
+// resolution). T406: the simulation is the compute node of `stage1-particles` (one dispatch per
+// fixed step, in the graph frame's single encoder, before the views draw): the Engine no longer
+// submits. Its host-client frame only swaps staged pipelines and writes the step uniform.
 // T405: the orbit draw writes the linear rgba16float `scene` (its render pipelines are created for
 // GRAPH_SCENE_FORMAT, not the canvas format); the host's `encode` makes it sRGB before `present`.
 import {
@@ -20,7 +21,7 @@ import {
   type SlotEntry,
 } from '@render-riff/gpu-pass';
 import { FREE_LAYOUT, freeParticleBytes, freeRenderWgsl, FreeParticlesGpu } from '@render-riff/vfx';
-import type { GraphPass } from '@render-riff/render-graph';
+import { frameSteps, type GraphPass } from '@render-riff/render-graph';
 import { clearPass } from '@render-riff/render-graph/standard';
 import {
   GRAPH_SCENE,
@@ -144,6 +145,10 @@ export class Engine {
   private attached = false;
   private midiSource: (() => ArrayLike<number>) | null = null;
   private freePaused = false;
+  /** Pipelines swapped at a frame boundary, resolved after the graph submit. */
+  private readonly pendingSwaps: [ShaderKind, SlotEntry<unknown> | null][] = [];
+  /** Compute dispatches recorded since creation (one per fixed step; tests / stats). */
+  dispatches = 0;
 
   private readonly slots = {
     compute: new RevisionSlot<GPUComputePipeline>(),
@@ -514,6 +519,17 @@ export class Engine {
       queue: 'transparent',
       views: [STAGE1_VIEW],
       writes: [GRAPH_SCENE],
+      // true per-step dispatches: frame.steps of them, each with the fixed dt (uniform below)
+      compute: (encoder, frame) => {
+        const gpu = this.gpu;
+        const compute = this.slots.compute.current;
+        if (!gpu || !compute || this.freePaused) return;
+        const { steps } = frameSteps(frame);
+        for (let i = 0; i < steps; i++) gpu.free.encodeCompute(encoder, compute.value);
+        this.dispatches += steps;
+      },
+      // the graph frame was submitted: staged applies are live, count the frame
+      afterSubmit: () => this.afterGraphSubmit(),
       encode: (encoder, ctx) => {
         const gpu = this.gpu;
         const render = this.slots.render.current;
@@ -575,9 +591,9 @@ export class Engine {
   }
 
   /**
-   * One host frame: swap staged pipelines (frame boundary), step the simulation `f.steps` times
-   * with the fixed dt (shader `time` = real elapsed time, the host clock), submit. The orbit view
-   * is drawn by the graph right after (same host tick, `stage1-particles`).
+   * One host frame (before the graph frame): swap staged pipelines (frame boundary) and write the
+   * step uniform (fixed dt; shader `time` = real elapsed time, the host clock). The graph then
+   * dispatches the simulation once per fixed step and draws the orbit view, in one submit.
    */
   private frame(f: HostFrame): void {
     const gpu = this.gpu;
@@ -601,16 +617,15 @@ export class Engine {
       midi: this.midiSource?.(),
     });
 
-    const encoder = gpu.device.createCommandEncoder();
-    const compute = this.slots.compute.current;
-    // Same uniform for every step (fixed dt; time is the frame's), one dispatch per step.
-    if (compute && !this.freePaused) {
-      for (let i = 0; i < f.steps; i++) gpu.free.encodeCompute(encoder, compute.value);
-    }
-    gpu.device.queue.submit([encoder.finish()]);
+    // The compute dispatches and the submit are the graph's (`stage1-particles.compute`, T406);
+    // applies resolve in its afterSubmit.
+    this.pendingSwaps.push(...swapped);
+  }
 
+  /** After the graph frame's submit: resolve the applies swapped in at its boundary, count it. */
+  private afterGraphSubmit(): void {
     const submittedAt = this.now();
-    for (const [kind, entry] of swapped) {
+    for (const [kind, entry] of this.pendingSwaps.splice(0)) {
       if (entry?.revision != null) this.resolveWaiter(kind, entry.revision, 'applied', submittedAt);
     }
     this.countFrame(submittedAt);

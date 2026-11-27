@@ -393,7 +393,15 @@ export class RenderHost {
     this.lastViews = views;
     try {
       const encoder = device.createCommandEncoder({ label: 'host graph' });
-      g.execute(encoder, views, { time: f.time, dt: f.simDt, frameIndex: f.index });
+      // ONE encoder, ONE submit per frame: the compute nodes (VFX lanes, field, the stage-1
+      // free-particles simulation) record their fixed steps first, then every view draws.
+      g.execute(encoder, views, {
+        time: f.time,
+        dt: f.simDt,
+        frameIndex: f.index,
+        steps: f.steps,
+        fixedDt: f.fixedDt,
+      });
       device.queue.submit([encoder.finish()]);
       g.afterSubmit(device.queue);
     } catch (e) {

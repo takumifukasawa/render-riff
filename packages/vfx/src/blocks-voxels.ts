@@ -4,6 +4,7 @@
  */
 import type { BlockDef } from './blocks';
 import { VFX_CURVE_SAMPLES, curveParamNames } from './curve';
+import { EMISSIVE_PARAM } from './emissive';
 import { MESH_IDS, SNAP_WGSL } from './mesh';
 
 const SET_LIFETIME_POW: BlockDef = {
@@ -86,6 +87,7 @@ const OUTPUT_MESH: BlockDef = {
     { name: 'mesh', type: 'enum', default: 'cube', options: MESH_IDS, codegen: true },
     { name: 'sizeScale', type: 'float', default: 1, min: 0, max: 100 },
     { name: 'snapCell', type: 'float', default: 0, min: 0, max: 10 },
+    EMISSIVE_PARAM,
   ],
   wgsl: '',
 };

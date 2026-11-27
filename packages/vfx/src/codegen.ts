@@ -335,7 +335,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
   let pt = particles[aliveList[ii]];
   var o: VOut;
   o.pos = cam.viewProj * vec4f(pt.position.xyz, 1.0);
-  o.color = pt.color;
+  o.color = vec4f(pt.color.rgb * P(${out.slots['emissive']}u), pt.color.a);
   return o;
 }
 `,
@@ -354,7 +354,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
   v = vec4f(v.xy + corner[vi] * half, v.zw);
   var o: VOut;
   o.pos = cam.proj * v;
-  o.color = pt.color;
+  o.color = vec4f(pt.color.rgb * P(${out.slots['emissive']}u), pt.color.a);
   return o;
 }
 `,

@@ -36,7 +36,7 @@ Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synth
 | T418 | `packages/scene`: flat entity/component types (state) + behaviour registry per component type (start / fixedUpdate(dt) / update(time)), example + tests; dep-direction check | - | done | sonnet |
 | T404 | Migration 1b: existing passes on the graph, pixel-identical; render resolution param (720p/1080p/4K/native) + letterboxed canvas blit | T402, T403 | done | opus |
 | T405 | Migration 1c: linear HDR target, capture linearisation (CaptureTextures contract), encode pass, overlay/hud queues, list of changed looks + intended e2e threshold updates | T404 | todo | opus |
-| T406 | VFX: compute node + per-queue draw hooks (transparent first), emissive HDR on output blocks | T405 | todo | sonnet |
+| T406 | VFX: compute node + per-queue draw hooks (transparent first), emissive HDR on output blocks | T405 | done | sonnet |
 | T407 | Bloom (decision 0011 #17) + tonemap (enum) + grade stage frame, NaN/Inf guard, CPU reference vitest (A1-A3) | T405 | todo | opus |
 | T408 | Look comparison sheet vs LiMixer (A10) -> feedback into T407 and the effect fix list | T406, T407 | todo | human |
 | T409 | Live editing: `grade()` slot + Recolor/Blackout/Vignette/CA/LUT params; full fragment-pass mode (scene source or post stage; time, resolution, previous frame, capture, params) | T401, T407 | todo | sonnet |
@@ -70,3 +70,4 @@ Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T40
 
 ## Progress
 - 2026-11-27: plan created; starting T401, T402, T403, T418 in parallel.
+- 2026-11-27: T406: compute is a graph node (`GraphPass.compute`, once per frame before any view, one dispatch set per fixed step; per-step uniforms staged and copied in the encoder); draw hooks (`drawTransparent`, shape for `drawOpaque` / `drawShadow`) take the calling view's camera buffer and never simulate, so the scene view (T421) can draw lanes / field / free particles after both branches land (free particles' `prepare` still game-only). One submit per frame (the Engine's compute is `stage1-particles.compute`). Output blocks got a live `emissive` multiplier (default 1).

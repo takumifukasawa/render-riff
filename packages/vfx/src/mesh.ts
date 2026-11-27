@@ -215,7 +215,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f, @locatio
   let scale = pt.attrib.x * P(${out.slots['sizeScale']}u);
   var o: VOut;
   o.pos = cam.viewProj * vec4f(center + MESH_POS[vi] * scale, 1.0);
-  o.color = pt.color;
+  o.color = vec4f(pt.color.rgb * P(${out.slots['emissive']}u), pt.color.a);
   o.normal = MESH_NRM[vi / 3u];
   return o;
 }

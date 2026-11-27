@@ -77,4 +77,49 @@ describe('stage3Pass', () => {
       ['background', 'background'],
     ]);
   });
+
+  it('runs simulate once per frame (per-step input) and the queue draw hook once per view', () => {
+    const device = fakeDevice();
+    const g = new RenderGraph<{ id: string }>({ device });
+    g.declare({ kind: 'texture', name: 'scene' });
+    g.declare({ kind: 'texture', name: 'depth', format: 'depth32float' });
+    const log: string[] = [];
+    const cameraOf = (id: string) => ({
+      cam: { hasCapture: true },
+      cameraBuffer: { label: id } as GPUBuffer,
+      capture,
+    });
+    const lane: Pass = {
+      name: 'lane',
+      slot: 'transparent',
+      simulate: (_e, sim) =>
+        log.push(
+          `sim steps=${sim.steps} dt=${sim.fixedDt} cam=${(sim.cameraBuffer as { label: string }).label}`,
+        ),
+      drawTransparent: (_e, _t, ctx) =>
+        log.push(`draw cam=${(ctx.cameraBuffer as { label: string }).label}`),
+    };
+    g.add(
+      stage3Pass(lane, {
+        color: 'scene',
+        depth: 'depth',
+        frameInputs: () => cameraOf('game'),
+        inputs: (c) => cameraOf(c.view.camera.id),
+      }),
+    );
+    const res = { width: 64, height: 36 };
+    g.execute(
+      fakeEncoder(),
+      [
+        { name: 'game', camera: { id: 'game' }, resolution: res },
+        { name: 'scene', camera: { id: 'scene' }, resolution: res },
+      ],
+      { time: 1, dt: 2 / 120, frameIndex: 0, steps: 2, fixedDt: 1 / 120 },
+    );
+    expect(log).toEqual([
+      `sim steps=2 dt=${1 / 120} cam=game`,
+      'draw cam=game',
+      'draw cam=scene', // the second view draws with its own camera, without re-simulating
+    ]);
+  });
 });

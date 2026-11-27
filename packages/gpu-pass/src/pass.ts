@@ -89,16 +89,66 @@ export interface FrameContext<C extends PassCamera = PassCamera> {
 }
 
 /**
+ * What a pass's compute node gets (T406): once per frame, NOT per view. `steps` fixed steps of
+ * `fixedDt` are due (0..maxSteps, the host's TimeAccumulator, decision 0011 #12); the pass
+ * records one dispatch set per step into the frame's single encoder (before any view draws).
+ * `cam` / `cameraBuffer` are the GAME camera's (camera-dependent simulation uses it, #4).
+ */
+export interface SimContext<C extends PassCamera = PassCamera> {
+  device: GPUDevice;
+  cam: C;
+  cameraBuffer: GPUBuffer;
+  capture: CaptureTextures;
+  /** Host time at the end of this frame's steps (seconds, the one clock). */
+  time: number;
+  /** Seconds per step. The simulation depends on this only, never on the frame's real dt. */
+  fixedDt: number;
+  /** Steps due this frame (may be 0: draw hooks still draw the current state). */
+  steps: number;
+  frameIndex: number;
+}
+
+/**
+ * Per-queue draw hooks (T406). A hook only DRAWS the already simulated state into `targets`, with
+ * the view's own camera (`ctx.cameraBuffer`): it never advances simulation state, so any number of
+ * views can call it per frame. A pass implements the hooks of the queues it draws in; the graph
+ * runs `drawOpaque` in the `opaque` queue, `drawTransparent` in `transparent` (the `encode` of a
+ * pass is the hook of its `slot`). `drawShadow` is the 4b shadow-map draw (not run yet).
+ */
+export interface DrawHooks<C extends PassCamera = PassCamera> {
+  /** G-buffer draw (4b; the queue exists, nothing calls it before then). */
+  drawOpaque?(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext<C>): void;
+  /** Additive / alpha particles and other blended CG: depth-tested, forward. */
+  drawTransparent?(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext<C>): void;
+  /** Depth-only draw into a shadow map (4b). */
+  drawShadow?(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext<C>): void;
+}
+
+/** The hook the graph calls for a pass whose slot is `slot` (slots without a hook: `encode`). */
+export const SLOT_DRAW_HOOK = {
+  opaque: 'drawOpaque',
+  transparent: 'drawTransparent',
+} as const satisfies Partial<Record<PassSlot, keyof DrawHooks>>;
+
+/**
  * A pass written against `PassCamera` (e.g. the VFX lanes) fits any host whose camera has more
  * fields: `Pass<PassCamera>` is assignable to `Pass<CameraFrame>`.
  */
-export interface Pass<C extends PassCamera = PassCamera> {
+export interface Pass<C extends PassCamera = PassCamera> extends DrawHooks<C> {
   readonly name: string;
   readonly slot: PassSlot;
   /** Uploads and (re)creation of pipelines / bind groups. Called every frame before any encode. */
   prepare?(ctx: FrameContext<C>): void;
-  /** Records the pass into `encoder` (render passes: `beginLoadPass`). */
-  encode(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext<C>): void;
+  /**
+   * Compute node (T406): the simulation, once per frame (not per view), one dispatch set per due
+   * fixed step. Does its own uploads (the per-view `prepare` must not simulate).
+   */
+  simulate?(encoder: GPUCommandEncoder, sim: SimContext<C>): void;
+  /**
+   * Records the pass into `encoder` (render passes: `beginLoadPass`). Absent on a pass that only
+   * simulates, or draws through its queue hook (`drawTransparent`).
+   */
+  encode?(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext<C>): void;
   /** After the host submitted the frame's encoder (map readbacks etc.). */
   afterSubmit?(): void;
   /** Releases GPU resources (host stop / device loss). */
@@ -212,7 +262,7 @@ export class PassRegistry<C extends PassCamera = PassCamera> {
     for (const p of passes) {
       if (skipped.has(p)) continue;
       try {
-        p.encode(encoder, targets, ctx);
+        p.encode?.(encoder, targets, ctx);
       } catch (err) {
         this.fail(p, 'encode', err);
       }

@@ -8,7 +8,7 @@
  * - VITE_VFX_DEV_EDIT_MS=N: N ms after the view opened, apply DEV_EDIT_UPDATE to PointCloud and
  *   log `[vfx-dev]` mean velocity of the alive particles before and after (live-edit evidence).
  * - window.__renderRiffVfx (installed when any flag or the test hooks are on):
- *   { lanes(), stats(), setThrottle(id, v), source(id), apply(id, glsl), diagnostics(id),
+ *   { lanes(), stats(), setThrottle(id, v), setParam(id, param, v), source(id), apply(id, glsl), diagnostics(id),
  *     sampleMotion(id) }. Editor switching between lanes is T309.
  */
 import type { AppVfxLayer as VfxLayer } from './vfx-layer';
@@ -49,6 +49,8 @@ export interface VfxDevHook {
   lanes(): string[];
   stats(): ReturnType<VfxLayer['stats']>;
   setThrottle(id: string, v: number): void;
+  /** Set a node param of a lane's ParamSet (`<node>.<param>`, e.g. `out.emissive`). */
+  setParam(id: string, param: string, value: number): void;
   source(id: string): string;
   apply(id: string, glsl: string): ReturnType<VfxLayer['applyUpdate']>;
   diagnostics(id: string): ReturnType<VfxLayer['diagnostics']>;
@@ -69,6 +71,7 @@ export function installVfxDevHook(layer: VfxLayer): () => void {
     lanes: () => layer.laneIds(),
     stats: () => layer.stats(),
     setThrottle: (id, v) => layer.setThrottle(id, v),
+    setParam: (id, param, value) => layer.params(id).setAny(param, value),
     source: (id) => layer.updateSource(id),
     apply: (id, glsl) => layer.applyUpdate(id, glsl),
     diagnostics: (id) => layer.diagnostics(id),
