@@ -14,8 +14,18 @@
  * same loop (`requestFrame`, used by the capture schedulers instead of their own rAF), device-loss
  * notification. Device ownership is here only, so T411 can move the host to the output page.
  */
-import { TimeAccumulator, type TimeAccumulatorOptions } from './time-accumulator';
-import { TimeSkipper } from './time-skipper';
+import {
+  createTimeAccumulator,
+  execTimeAccumulator,
+  type TimeAccumulator,
+  type TimeAccumulatorOptions,
+} from './time-accumulator';
+import {
+  createTimeSkipper,
+  execTimeSkipper,
+  setTimeSkipperDivisor,
+  type TimeSkipper,
+} from './time-skipper';
 
 /** Default WebGPU limit; larger storage buffers request the adapter's limit. */
 const DEFAULT_MAX_STORAGE_BINDING = 128 * 1024 * 1024;
@@ -103,8 +113,8 @@ export class RenderHost {
     this.now = o.now ?? (() => performance.now());
     this.log = o.log ?? console;
     this.storageBytes = o.storageBytes ?? 0;
-    this.skipper = new TimeSkipper({ divisor: o.divisor ?? 1 });
-    this.accumulator = new TimeAccumulator(o);
+    this.skipper = createTimeSkipper({ divisor: o.divisor ?? 1 });
+    this.accumulator = createTimeAccumulator(o);
   }
 
   // --- device ----------------------------------------------------------------
@@ -244,7 +254,7 @@ export class RenderHost {
   };
 
   setDivisor(n: number): void {
-    this.skipper.setDivisor(n);
+    setTimeSkipperDivisor(this.skipper, n);
   }
 
   stats(): HostStats {
@@ -254,7 +264,7 @@ export class RenderHost {
       skipped: this.skipper.skipped,
       steps: this.accumulator.totalSteps,
       droppedSteps: this.accumulator.droppedSteps,
-      divisor: this.skipper.getDivisor(),
+      divisor: this.skipper.divisor,
       fixedDt: this.accumulator.fixedDt,
     };
   }
@@ -296,12 +306,12 @@ export class RenderHost {
       return;
     }
 
-    const d = this.skipper.tick(t);
-    if (!d.render) return;
+    const d = execTimeSkipper(this.skipper, t);
+    if (!d) return;
     const fixedDt = this.accumulator.fixedDt;
     // First rendered frame: one nominal step, so simulation starts moving at once.
     const dt = d.first ? fixedDt : Math.min(d.dt, MAX_FRAME_DT);
-    const { steps } = this.accumulator.advance(dt);
+    const { steps } = execTimeAccumulator(this.accumulator, dt);
     const frame: HostFrame = {
       timestamp: t,
       time: d.time,

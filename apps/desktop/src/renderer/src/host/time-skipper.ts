@@ -6,7 +6,7 @@
  * Time-based: a dropped display frame does not shift the cadence by a whole target interval.
  *
  * Rendered ticks get `time` (s since the first tick, the real clock) and `dt` (real s since the
- * previous RENDERED tick; 0 on the first). Pure: no rAF, no GPU (time-skipper.test.ts).
+ * previous RENDERED tick; 0 on the first). Pure data + functions: no rAF, no GPU (time-skipper.test.ts).
  */
 export interface TimeSkipperOptions {
   /** 1 = display rate; n = every n-th display interval. Integer >= 1. */
@@ -15,9 +15,9 @@ export interface TimeSkipperOptions {
   initialIntervalMs?: number;
 }
 
+/** A rendered tick. */
 export interface SkipDecision {
-  render: boolean;
-  /** Seconds since the first tick (real elapsed time; valid on skipped ticks too). */
+  /** Seconds since the first tick (real elapsed time). */
   time: number;
   /** Real seconds since the previous rendered tick (0 on the first rendered tick). */
   dt: number;
@@ -36,68 +36,71 @@ function checkDivisor(n: number): number {
   return n;
 }
 
-export class TimeSkipper {
-  private divisor: number;
-  private intervalMs: number;
-  private startMs: number | null = null;
-  private lastTickMs: number | null = null;
-  private lastRenderMs: number | null = null;
-  /** Ticks seen / rendered / skipped (stats). */
-  ticks = 0;
-  rendered = 0;
-  skipped = 0;
-
-  constructor(o: TimeSkipperOptions = {}) {
-    this.divisor = checkDivisor(o.divisor ?? 1);
-    this.intervalMs = o.initialIntervalMs ?? 1000 / 120;
-  }
-
-  getDivisor(): number {
-    return this.divisor;
-  }
-
-  setDivisor(n: number): void {
-    this.divisor = checkDivisor(n);
-  }
-
+/** Plain state (no class: tree-shaking / minification friendly). Mutated by the functions below. */
+export interface TimeSkipper {
+  divisor: number;
   /** Current estimate of the display interval (ms). */
-  displayIntervalMs(): number {
-    return this.intervalMs;
-  }
+  intervalMs: number;
+  startMs: number | null;
+  lastTickMs: number | null;
+  lastRenderMs: number | null;
+  /** Ticks seen / rendered / skipped (stats). */
+  ticks: number;
+  rendered: number;
+  skipped: number;
+}
 
-  /** Target interval between rendered ticks (ms). */
-  targetIntervalMs(): number {
-    return this.intervalMs * this.divisor;
-  }
+export function createTimeSkipper(o: TimeSkipperOptions = {}): TimeSkipper {
+  return {
+    divisor: checkDivisor(o.divisor ?? 1),
+    intervalMs: o.initialIntervalMs ?? 1000 / 120,
+    startMs: null,
+    lastTickMs: null,
+    lastRenderMs: null,
+    ticks: 0,
+    rendered: 0,
+    skipped: 0,
+  };
+}
 
-  tick(nowMs: number): SkipDecision {
-    this.ticks++;
-    const first = this.startMs === null;
-    if (first) this.startMs = nowMs;
-    if (this.lastTickMs !== null) {
-      const d = nowMs - this.lastTickMs;
-      if (d > 0 && d <= MAX_INTERVAL_MS) this.intervalMs += (d - this.intervalMs) * EMA;
-    }
-    this.lastTickMs = nowMs;
-    const time = (nowMs - this.startMs!) / 1000;
-    const since = this.lastRenderMs === null ? null : nowMs - this.lastRenderMs;
-    const render =
-      since === null ||
-      this.divisor === 1 ||
-      since >= this.targetIntervalMs() - this.intervalMs / 2;
-    if (!render) {
-      this.skipped++;
-      return { render: false, time, dt: 0, first };
-    }
-    this.rendered++;
-    this.lastRenderMs = nowMs;
-    return { render: true, time, dt: since === null ? 0 : Math.max(0, since) / 1000, first };
-  }
+export function setTimeSkipperDivisor(s: TimeSkipper, n: number): void {
+  s.divisor = checkDivisor(n);
+}
 
-  /** Forget the clock (the next tick is a first tick again); the divisor is kept. */
-  reset(): void {
-    this.startMs = null;
-    this.lastTickMs = null;
-    this.lastRenderMs = null;
+/** Target interval between rendered ticks (ms). */
+export function timeSkipperTargetMs(s: TimeSkipper): number {
+  return s.intervalMs * s.divisor;
+}
+
+/**
+ * One display tick at `nowMs`. Returns the rendered frame's time / dt, or null when this tick
+ * is skipped (the divisor's interval has not been reached yet).
+ */
+export function execTimeSkipper(s: TimeSkipper, nowMs: number): SkipDecision | null {
+  s.ticks++;
+  const first = s.startMs === null;
+  if (s.startMs === null) s.startMs = nowMs;
+  if (s.lastTickMs !== null) {
+    const d = nowMs - s.lastTickMs;
+    if (d > 0 && d <= MAX_INTERVAL_MS) s.intervalMs += (d - s.intervalMs) * EMA;
   }
+  s.lastTickMs = nowMs;
+  const time = (nowMs - s.startMs) / 1000;
+  const since = s.lastRenderMs === null ? null : nowMs - s.lastRenderMs;
+  const render =
+    since === null || s.divisor === 1 || since >= timeSkipperTargetMs(s) - s.intervalMs / 2;
+  if (!render) {
+    s.skipped++;
+    return null;
+  }
+  s.rendered++;
+  s.lastRenderMs = nowMs;
+  return { time, dt: since === null ? 0 : Math.max(0, since) / 1000, first };
+}
+
+/** Forget the clock (the next tick is a first tick again); the divisor and stats are kept. */
+export function resetTimeSkipper(s: TimeSkipper): void {
+  s.startMs = null;
+  s.lastTickMs = null;
+  s.lastRenderMs = null;
 }
