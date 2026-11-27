@@ -3,6 +3,7 @@ import { readoutRows } from '../live/apply-stages';
 import { MidiPanel } from '../midi/MidiPanel';
 import { PRESETS } from '../look/presets';
 import { RenderResolutionControl } from '../ui/RenderResolutionControl';
+import { PostControl } from '../ui/PostControl';
 import { FunctionSwitcher, type FunctionSwitcherProps } from '../editor/functions/FunctionSwitcher';
 import type { LayoutMode } from './shortcuts';
 
@@ -90,6 +91,7 @@ export function OperatorPanel({
         </button>
       )}
       <RenderResolutionControl />
+      <PostControl />
       <MidiPanel />
       <MetricsReadout samples={samples} />
     </div>

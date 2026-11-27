@@ -1,7 +1,8 @@
 /**
  * The ONE linear -> sRGB encode of a view (decision 0011 #9, queue `encode`, T405): reads the
- * scene-linear `rgba16float` target, clamps to [0, 1] (no tonemap until T407) and applies the
- * hand-written sRGB OETF (gpu-pass `SRGB_WGSL`, IEC 61966-2-1) into a display-referred target of
+ * display-linear post output (`graded`, rgba16float, already in [0, 1] and NaN-guarded by the
+ * grade stage, T407) and applies only the hand-written sRGB OETF (gpu-pass `SRGB_WGSL`,
+ * IEC 61966-2-1) into a display-referred target of
  * the canvas format (`encoded`, same render size). The canvas stays `colorSpace: 'srgb'`, a
  * non-`-srgb` format: the shader does the encoding, not the hardware. Depth-less HUD passes
  * (queue `hud`) draw into `encoded` afterwards; `present` letterboxes it into the canvas.
@@ -27,15 +28,14 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 
 @fragment
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let c = textureLoad(src, vec2i(pos.xy), 0).rgb;
-  // T407 replaces the clamp with the tonemap (post queue) and the NaN guard.
-  return vec4f(linearToSrgb(clamp(c, vec3f(0.0), vec3f(1.0))), 1.0);
+  // display-linear [0, 1] from the post chain (tonemap + grade guard): the OETF only
+  return vec4f(linearToSrgb(textureLoad(src, vec2i(pos.xy), 0).rgb), 1.0);
 }
 `;
 
 export interface EncodePassOptions {
   name?: string;
-  /** Scene-linear source (`scene`). */
+  /** Display-linear source (`graded`). */
   source: string;
   /** Display-referred target of the canvas format (`encoded`). */
   target: string;

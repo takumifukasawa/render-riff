@@ -52,8 +52,11 @@ describe('Engine', () => {
     expect(sizes).toContain(32_000_000);
     expect(sizes).toContain(112);
     expect(lastCompute()?.code).toBe(INITIAL);
-    // the orbit draw (graph pass stage1-particles), then the host's encode and present (3 each)
-    expect(g.draws.slice(-3)).toEqual([1_000_000, 3, 3]);
+    // the orbit draw (graph pass stage1-particles), then the host's full-screen passes (3 each):
+    // T407 bloom (prefilter + 7 levels x 2 blurs + 6 downsamples + 7 combines = 28 at 1080p),
+    // tonemap, grade, encode, present
+    const tail = g.draws.slice(g.draws.lastIndexOf(1_000_000));
+    expect(tail).toEqual([1_000_000, ...Array<number>(28 + 4).fill(3)]);
     expect(g.device.queue.writeBuffer).toHaveBeenCalled();
     expect(g.rawCanvas.width).toBe(320);
   });
@@ -68,13 +71,26 @@ describe('Engine', () => {
       expect.objectContaining({
         name: 'stage1',
         renderSize: { width: 1920, height: 1080 },
-        passes: ['stage1-clear', 'stage1-particles', 'encode', 'present'],
+        passes: [
+          'stage1-clear',
+          'stage1-particles',
+          'bloom',
+          'tonemap',
+          'grade',
+          'encode',
+          'present',
+        ],
       }),
     ]);
     // render target = default 1080p, independent of the 320x200 canvas; T405: linear HDR scene,
-    // then the sRGB `encoded` target of the canvas format
+    // then the sRGB `encoded` target of the canvas format; T407: the post chain's textures
+    // (bloom levels + combine at half size, the display-linear tonemap / grade outputs)
     expect(g.textures.map((t) => `${t.label} ${t.format} ${t.width}x${t.height}`)).toEqual([
       'stage1/scene rgba16float 1920x1080',
+      'stage1/bloom rgba16float 960x540',
+      'stage1/bloomCombine rgba16float 960x540',
+      'stage1/tonemapped rgba16float 1920x1080',
+      'stage1/graded rgba16float 1920x1080',
       'stage1/encoded bgra8unorm 1920x1080',
     ]);
     // the particle draw pipelines target the scene format, not the canvas
@@ -83,21 +99,21 @@ describe('Engine', () => {
     );
     expect(particleTargets).toEqual(['rgba16float']);
     // the orbit aspect follows the render target (Params width / height at float offsets 2, 3)
-    const params = g.device.queue.writeBuffer.mock.calls.at(-1)![2] as Float32Array;
+    const paramsWrites = () =>
+      g.device.queue.writeBuffer.mock.calls.filter(([b]) => (b as GPUBuffer).label === 'params');
+    const params = paramsWrites().at(-1)![2] as Float32Array;
     expect([params[2], params[3]]).toEqual([1920, 1080]);
     // a window (canvas) resize does not reallocate; an explicit preset change does, once
     g.rawCanvas.clientWidth = 640;
     f.tick();
     f.tick();
-    expect(g.textures).toHaveLength(2);
+    expect(g.textures).toHaveLength(6);
     engine.host.setRenderResolution('native');
     f.tick();
     f.tick();
     expect(g.textures.map((t) => `${t.width}x${t.height}`)).toEqual([
-      '1920x1080',
-      '1920x1080',
-      '640x200',
-      '640x200',
+      ...['1920x1080', '960x540', '960x540', '1920x1080', '1920x1080', '1920x1080'],
+      ...['640x200', '320x100', '320x100', '640x200', '640x200', '640x200'],
     ]);
     // stop: the view is gone (no more graph frames for it)
     engine.stop();
@@ -133,7 +149,9 @@ describe('Engine', () => {
     await engine.init(g.canvas);
     engine.start();
     f.tick();
-    const calls = g.device.queue.writeBuffer.mock.calls;
+    const calls = g.device.queue.writeBuffer.mock.calls.filter(
+      ([b]) => (b as GPUBuffer).label === 'params',
+    );
     const data = calls.at(-1)![2] as Float32Array;
     expect(data[12]).toBe(0.5);
     expect(data[27]).toBe(1);

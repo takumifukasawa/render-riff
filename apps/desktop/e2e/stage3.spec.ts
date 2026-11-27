@@ -193,6 +193,12 @@ test('M1: PointCloud lane is alive and its particles sit on the clip geometry (w
 
 test('M2: the cube is fixed in world space and the clip hand occludes it', async () => {
   test.setTimeout(90_000);
+  // The colour classifier (stage3/test-hook.ts `classify`) is tuned on untonemapped colours:
+  // ACES darkens the cube's shaded faces below its g/r band. Geometry, not look, is checked here,
+  // so the post chain runs as the pre-T407 clamp (bloom off, tonemap none) for this test.
+  await page.evaluate(() =>
+    window.__renderRiffTest!.graph.setPost({ 'bloom.enabled': false, 'tonemap.mode': 'none' }),
+  );
   // C places the cube in front of the live phone pose (the key path)...
   await page.keyboard.press('c');
   await expect
@@ -271,6 +277,7 @@ test('M2: the cube is fixed in world space and the clip hand occludes it', async
   expect(Math.max(...hit.map((r) => r.hand.count))).toBeGreaterThan(50);
   // the hand really is nearer than the cube there (ground truth)
   expect(demoHand(5)!.distance).toBeLessThan(1);
+  await page.evaluate(() => window.__renderRiffTest!.graph.setPost(null));
 });
 
 test('M3: lane particles persist in world space while the camera pans; a live update edit changes motion without a reset', async () => {
