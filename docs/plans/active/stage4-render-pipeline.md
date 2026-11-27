@@ -37,15 +37,16 @@ Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synth
 | T404 | Migration 1b: existing passes on the graph, pixel-identical; render resolution param (720p/1080p/4K/native) + letterboxed canvas blit | T402, T403 | done | opus |
 | T405 | Migration 1c: linear HDR target, capture linearisation (CaptureTextures contract), encode pass, overlay/hud queues, list of changed looks + intended e2e threshold updates | T404 | done | opus |
 | T406 | VFX: compute node + per-queue draw hooks (transparent first), emissive HDR on output blocks | T405 | done | sonnet |
-| T407 | Bloom (decision 0011 #17) + tonemap (enum) + grade stage frame, NaN/Inf guard, CPU reference vitest (A1-A3) | T405 | todo | opus |
+| T407 | Bloom (decision 0011 #17) + tonemap (enum) + grade stage frame, NaN/Inf guard, CPU reference vitest (A1-A3) | T405 | done | opus |
 | T408 | Look comparison sheet vs LiMixer (A10) -> feedback into T407 and the effect fix list | T406, T407 | todo | human |
 | T409 | Live editing: `grade()` slot + Recolor/Blackout/Vignette/CA/LUT params; full fragment-pass mode (scene source or post stage; time, resolution, previous frame, capture, params) | T401, T407 | todo | sonnet |
 | T410 | Failure modes (A13): device-lost recovery, panic action, fallback blit, atomic multi-pipeline swap, last-good persistence | T407 | todo | sonnet |
-| T421 | Scene view: second view on the same pipeline (lower res, half rate, post toggle), free-camera input, rendered into a monitor child window; game view monitor window | T404 | todo | opus |
+| T421 | Scene view: second view on the same pipeline (lower res, half rate, post toggle), free-camera input, rendered into a monitor child window; game view monitor window | T404 | done | opus |
 | T411 | Window split: output page + editor page, transport -> MessagePort, MIDI + capture on the output side, test hooks split (A11, A12) | T403, T410 | todo | opus |
 | T412 | Output window placement (decision 0011 #5) + human checklist (A9) | T411 | todo | sonnet + human |
 | T413 | Budget measurement stage-4 version (A6), projector row | T407, T411 | todo | sonnet |
 | T422 | Convert remaining classes to plain data + functions (packages first: gpu-pass, vfx, field, params, render-graph, scene; then apps/desktop), behaviour unchanged | T411 | todo | sonnet |
+| F402 | Flaky e2e: stage3 M3 (world-persistent particles) and T406 emissive (max ratio near its 1.3x threshold), sketch-files 'external save once' under load; fix the timing/sampling, not the assertions | T421 | todo | sonnet |
 | T419 | Dynamic resolution (opt-in, viewport-only, hysteresis) | T404 | backlog-4a | sonnet |
 | T420 | FXAA param (default off until compared) | T407 | backlog-4a | sonnet |
 | T414 | (4b) G-buffer layout + deferred lighting, light buffer, PBR-lite BRDF (WGSL), `surface()` slot, background as unlit id, lit voxels | T406, T409 | todo | opus |
@@ -75,3 +76,4 @@ Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T40
 ## Progress
 - 2026-11-27: plan created; starting T401, T402, T403, T418 in parallel.
 - 2026-11-27: T406: compute is a graph node (`GraphPass.compute`, once per frame before any view, one dispatch set per fixed step; per-step uniforms staged and copied in the encoder); draw hooks (`drawTransparent`, shape for `drawOpaque` / `drawShadow`) take the calling view's camera buffer and never simulate, so the scene view (T421) can draw lanes / field / free particles after both branches land (free particles' `prepare` still game-only). One submit per frame (the Engine's compute is `stage1-particles.compute`). Output blocks got a live `emissive` multiplier (default 1).
+- 2026-11-27: T409: grade stage = built-in pass (CA -> Recolor -> LUT in sRGB-encoded space -> Vignette -> Blackout; `grade.*` params, `.cube` via the `grade.lut` command) then the user `grade(color, uv)` slot pass (copy until applied); full fragment pass registered as `fullPass.scene` (before bloom, linear HDR) and `fullPass.post` (after tonemap), params `fullpass.*` (mode / blend / own scale / p0..p7), per-view `cur` + guarded `prev` textures (NaN never feeds back), capture inputs still 1x1 zero. Both go through the normal apply path (`UserFragment` pipeline slot as the apply controller's target, last-good keeps drawing); functions `post.grade` / `post.fullpass`; the three user passes carry `GraphPass.user` (panic bypass), pipelines are rebuilt from last-good on device restore. Apply latency (press -> swap, quiet machine): grade slot ~90 ms, full pass ~15 ms (Tint + pipeline creation dominate).

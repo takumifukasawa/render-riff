@@ -67,6 +67,13 @@ describe('post chain (bloom -> tonemap -> grade)', () => {
         'createTexture v/graded 256x144 rgba16float',
       ]),
     );
+    // the panic bypass skips the passes that run user code (T410 / T409)
+    expect(
+      g
+        .passes()
+        .filter((p) => p.user)
+        .map((p) => p.name),
+    ).toEqual(['fullPass.scene', 'fullPass.post', 'gradeUser']);
     expect(g.validate([{ name: 'v' }])).toEqual({ errors: [], warnings: [] });
   });
 

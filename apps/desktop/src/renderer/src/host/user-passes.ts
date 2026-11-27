@@ -73,26 +73,6 @@ export function createUserPassApply(d: {
   };
 }
 
-/**
- * Apply the saved `post/grade.glsl` / `post/fullpass.glsl` (created from the defaults when
- * missing) once at start, so a saved edit is live without opening the editor. A file equal to the
- * default is not compiled (the built-in identity / disabled pass is the same thing).
- */
-export async function restoreUserPassSources(
-  api: SketchApi | undefined,
-  apply: UserPassApply,
-): Promise<void> {
-  if (!api) return;
-  for (const fn of [postGradeFunction(), postFullPassFunction()]) {
-    try {
-      const text = await api.load(fn.sketch, fn.file, fn.defaultText());
-      if (text !== fn.defaultText()) await apply.apply(fn.id, text);
-    } catch (e) {
-      console.warn(`[post] cannot restore ${fn.sketch}/${fn.file}:`, e);
-    }
-  }
-}
-
 const LUT_PATH_RE = /^([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64}\.cube)$/;
 
 export interface LutStatus {

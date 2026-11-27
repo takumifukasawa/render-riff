@@ -230,6 +230,7 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
   const user: GraphPass<V> = {
     name: `${o.name ?? 'grade'}User`,
     queue: o.queue ?? 'post',
+    user: true, // runs user code: the panic bypass skips it (decision 0011 #15)
     reads: [o.builtin],
     writes: [o.target],
     prepareFrame() {

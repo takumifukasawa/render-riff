@@ -82,6 +82,8 @@ export interface RenderRiffTestHook {
       phases: Record<string, number | null>;
     }>;
   };
+  /** Last-good persistence (T410): resolves once the saved document was applied at start. */
+  lastGood: { restored(): Promise<void> };
 }
 
 declare global {
@@ -166,6 +168,7 @@ export function installTestHooks(deps: {
         };
       },
     },
+    lastGood: { restored: () => service.restored },
     ...(deps.functions ? { functions: deps.functions } : {}),
   };
   window.__renderRiffTest = hook;

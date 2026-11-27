@@ -3,13 +3,14 @@
 // On macOS the binary is the LSUIElement copy of Electron (scripts/electron-bg.mjs), so not even
 // the launch itself can bring the app to the front.
 import { _electron as electron, test as base, expect, type Page } from '@playwright/test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {} from '../src/renderer/src/live/test-hooks'; // Window.__renderRiffTest typing
 import { seedSketchRoot } from './sketch-root';
 import { electronBgExecutable } from '../../../scripts/electron-bg.mjs';
+import { MARKER, STALE_MESSAGE } from '../../../scripts/e2e-build-marker.mjs';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -76,73 +77,102 @@ export interface Hook {
   forceCompilerCap(): Promise<void>;
 }
 
+/** A launched app + its hook; `close()` quits it and removes the temp sketch root. */
+export interface Launched {
+  hook: Hook;
+  /** The app's `--user-data-dir` (a temp dir: last-good.json lives here). */
+  userData: string;
+  close(): Promise<void>;
+}
+
+/**
+ * Launch the built app in background mode on a temp sketch root and a temp `--user-data-dir`
+ * (T410: last-good persistence writes there, so a run never reads or writes the real userData).
+ * Pass `userData` to restart an app on the same user data.
+ */
+export async function launchApp(opts: { userData?: string } = {}): Promise<Launched> {
+  // The app's sketch root is a temp copy of the tracked sketches/, so a run never writes the
+  // repo tree (RENDER_RIFF_SKETCH_ROOT is honoured by unpackaged builds only).
+  if (!existsSync(join(appDir, MARKER))) throw new Error(STALE_MESSAGE);
+  const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sketches-')));
+  const ownsUserData = !opts.userData;
+  const userData = opts.userData ?? mkdtempSync(join(tmpdir(), 'rr-e2e-userdata-'));
+  const app = await electron.launch({
+    args: ['.', `--user-data-dir=${userData}`],
+    cwd: appDir,
+    executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
+    env: {
+      ...process.env,
+      RENDER_RIFF_BACKGROUND: '1',
+      RENDER_RIFF_SKETCH_ROOT: sketchRoot,
+      RENDER_RIFF_E2E: '1',
+    } as Record<string, string>,
+  });
+  const close = async () => {
+    await app.close();
+    rmSync(sketchRoot, { recursive: true, force: true });
+    if (ownsUserData) rmSync(userData, { recursive: true, force: true });
+  };
+  try {
+    const page = await app.firstWindow();
+    const consoleLog: string[] = [];
+    page.on('console', (m) => consoleLog.push(`[${m.type()}] ${m.text()}`));
+    await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
+      timeout: 90_000,
+    });
+    const hook: Hook = {
+      page,
+      sketchRoot,
+      consoleLog,
+      forceCompilerCap: () =>
+        app.evaluate(() => {
+          (
+            globalThis as unknown as { __renderRiffCompilerHost: { forceCap(): void } }
+          ).__renderRiffCompilerHost.forceCap();
+        }),
+      apply: (text, o) =>
+        page.evaluate(([t, x]) => window.__renderRiffTest!.apply(t, x) as never, [
+          text,
+          o,
+        ] as const),
+      applyOverlapping: (first, second) =>
+        page.evaluate(
+          ([a, b]) => {
+            const h = window.__renderRiffTest!;
+            return Promise.all([h.apply(a), h.apply(b)]) as never;
+          },
+          [first, second] as const,
+        ),
+      diagnostics: () => page.evaluate(() => [...window.__renderRiffTest!.diagnostics()] as never),
+      underlines: () => page.evaluate(() => window.__renderRiffTest!.underlines()),
+      stats: () => page.evaluate(() => window.__renderRiffTest!.engineStats()),
+      particles: (n) => page.evaluate((k) => window.__renderRiffTest!.readParticles(k), n),
+      async waitFrames(n) {
+        const start = (await hook.stats()).frames;
+        await expect
+          .poll(async () => (await hook.stats()).frames, { timeout: 20_000 })
+          .toBeGreaterThanOrEqual(start + n);
+      },
+    };
+    await expect
+      .poll(async () => (await hook.stats()).frames, { timeout: 60_000 })
+      .toBeGreaterThan(30);
+    return { hook, userData, close };
+  } catch (e) {
+    await close();
+    throw e;
+  }
+}
+
 export const test = base.extend<object, { hook: Hook }>({
   hook: [
     // eslint-disable-next-line no-empty-pattern
     async ({}, provide) => {
-      // The app's sketch root is a temp copy of the tracked sketches/, so a run never writes the
-      // repo tree (RENDER_RIFF_SKETCH_ROOT is honoured by unpackaged builds only).
-      const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sketches-')));
-      const app = await electron.launch({
-        args: ['.'],
-        cwd: appDir,
-        executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
-        env: {
-          ...process.env,
-          RENDER_RIFF_BACKGROUND: '1',
-          RENDER_RIFF_SKETCH_ROOT: sketchRoot,
-          RENDER_RIFF_E2E: '1',
-        } as Record<string, string>,
-      });
+      const app = await launchApp();
       try {
-        const page = await app.firstWindow();
-        const consoleLog: string[] = [];
-        page.on('console', (m) => consoleLog.push(`[${m.type()}] ${m.text()}`));
-        await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
-          timeout: 90_000,
-        });
-        const hook: Hook = {
-          page,
-          sketchRoot,
-          consoleLog,
-          forceCompilerCap: () =>
-            app.evaluate(() => {
-              (
-                globalThis as unknown as { __renderRiffCompilerHost: { forceCap(): void } }
-              ).__renderRiffCompilerHost.forceCap();
-            }),
-          apply: (text, opts) =>
-            page.evaluate(([t, o]) => window.__renderRiffTest!.apply(t, o) as never, [
-              text,
-              opts,
-            ] as const),
-          applyOverlapping: (first, second) =>
-            page.evaluate(
-              ([a, b]) => {
-                const h = window.__renderRiffTest!;
-                return Promise.all([h.apply(a), h.apply(b)]) as never;
-              },
-              [first, second] as const,
-            ),
-          diagnostics: () =>
-            page.evaluate(() => [...window.__renderRiffTest!.diagnostics()] as never),
-          underlines: () => page.evaluate(() => window.__renderRiffTest!.underlines()),
-          stats: () => page.evaluate(() => window.__renderRiffTest!.engineStats()),
-          particles: (n) => page.evaluate((k) => window.__renderRiffTest!.readParticles(k), n),
-          async waitFrames(n) {
-            const start = (await hook.stats()).frames;
-            await expect
-              .poll(async () => (await hook.stats()).frames, { timeout: 20_000 })
-              .toBeGreaterThanOrEqual(start + n);
-          },
-        };
-        await expect
-          .poll(async () => (await hook.stats()).frames, { timeout: 60_000 })
-          .toBeGreaterThan(30);
-        await provide(hook);
+        await provide(app.hook);
       } finally {
         await app.close();
-        rmSync(sketchRoot, { recursive: true, force: true });
       }
     },
     // App launch + first frames are slow on a loaded host: allow it its own generous budget.

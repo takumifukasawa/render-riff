@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { fakeFrames, fakeGpu } from '../engine/testing/fake-gpu';
 import { RenderHost, type HostFrame } from './render-host';
+import { HOST_QUEUES } from './host-graph';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const quietLog = { log: () => {}, warn: () => {}, error: () => {} };
 
-function setup(o: { divisor?: number; fixedDt?: number } = {}) {
+function setup(o: { divisor?: number; fixedDt?: number; recover?: boolean } = {}) {
   const g = fakeGpu();
   const f = fakeFrames(); // 16 ms ticks
   const host = new RenderHost({
@@ -122,8 +123,8 @@ describe('RenderHost', () => {
     expect(r.frames.length).toBe(2);
   });
 
-  it('device loss stops the loop, clears the device and notifies once', async () => {
-    const { g, f, host } = setup();
+  it('device loss stops the loop, clears the device and notifies once (recover: false)', async () => {
+    const { g, f, host } = setup({ recover: false });
     await host.acquireDevice();
     const seen: string[] = [];
     host.onDeviceLost((l) => seen.push(l.reason));
@@ -134,6 +135,119 @@ describe('RenderHost', () => {
     expect(host.device).toBeNull();
     expect(host.lost).toEqual({ reason: 'unknown', message: 'gone' });
     expect(f.pendingCount).toBe(0);
+  });
+
+  it('device loss is recovered: new device, graph rebound, handlers in order, loop resumes', async () => {
+    const { g, f, host } = setup();
+    const first = await host.acquireDevice();
+    const calls: string[] = [];
+    host.onDeviceRestored(() => void calls.push('views'), 0);
+    host.onDeviceRestored(async (d) => {
+      // mid recovery: no loop, the stats say so
+      expect(host.stats().recovery.state).toBe('recovering');
+      expect(f.pendingCount).toBe(0);
+      await flush();
+      calls.push(d === first ? 'WRONG' : 'engine');
+    }, -10);
+    const graph = host.graph;
+    const r = recorder();
+    host.addClient(r.client);
+    f.tick();
+    g.lose('destroyed');
+    await flush();
+    await flush();
+    expect(calls).toEqual(['engine', 'views']);
+    expect(host.device).not.toBe(first);
+    expect(host.device).toBe(g.devices[1]);
+    expect(host.lost).toBeNull();
+    expect(host.graph).toBe(graph); // same graph object: declarations + passes stay
+    expect(host.stats().recovery).toMatchObject({ state: 'ok', count: 0, lastReason: 'destroyed' });
+    const before = r.frames.length;
+    f.tick(); // first frame on the new device
+    expect(r.frames.length).toBe(before + 1);
+    expect(host.stats().recovery.state).toBe('ok');
+    // a second loss recovers again
+    g.lose('unknown');
+    await flush();
+    await flush();
+    expect(host.device).toBe(g.devices[2]);
+  });
+
+  it('measures device loss -> first rendered frame once a view renders', async () => {
+    let now = 1000;
+    const g = fakeGpu();
+    const f = fakeFrames();
+    const host = new RenderHost({
+      gpu: g.gpu,
+      requestFrame: f.requestFrame,
+      cancelFrame: f.cancelFrame,
+      log: quietLog,
+      now: () => now,
+    });
+    await host.acquireDevice();
+    const out = g.canvas;
+    host.configureCanvas(out);
+    host.addClient({ frame: () => {} });
+    host.addView({
+      name: 'v',
+      canvasSize: () => ({ width: 64, height: 36 }),
+      output: () => g.context.getCurrentTexture() as unknown as GPUTexture,
+      camera: () => null,
+    });
+    f.tick();
+    g.lose('destroyed');
+    await flush();
+    await flush();
+    now = 2100;
+    f.tick();
+    expect(host.stats().recovery).toMatchObject({ state: 'ok', count: 1, lastMs: 1100 });
+  });
+
+  it('a restore handler that throws retries on a fresh device; gives up after the attempts', async () => {
+    const g = fakeGpu();
+    const f = fakeFrames();
+    const host = new RenderHost({
+      gpu: g.gpu,
+      requestFrame: f.requestFrame,
+      cancelFrame: f.cancelFrame,
+      log: quietLog,
+      recoverDelaysMs: [0],
+      setTimeout: (cb) => setTimeout(cb, 0),
+    });
+    await host.acquireDevice();
+    let n = 0;
+    host.onDeviceRestored(() => {
+      if (++n < 3) throw new Error('not yet');
+    });
+    g.lose('unknown');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(n).toBe(3);
+    expect(host.stats().recovery.state).toBe('ok');
+    expect(host.device).not.toBeNull();
+
+    const failed: string[] = [];
+    host.onRecoveryFailed((l) => failed.push(l.reason));
+    host.onDeviceRestored(() => {
+      throw new Error('never');
+    });
+    g.lose('unknown');
+    await new Promise((r) => setTimeout(r, 80));
+    expect(host.stats().recovery.state).toBe('failed');
+    expect(failed.length).toBe(1);
+    expect(host.device).toBeNull();
+  });
+
+  it('panic: mode round trip (bypass / blackout toggle back to off)', () => {
+    const { host } = setup();
+    expect(host.panic.mode()).toBe('off');
+    expect(host.panic.toggle('bypass')).toBe('bypass');
+    expect(host.panic.toggle('blackout')).toBe('blackout');
+    expect(host.panic.toggle('blackout')).toBe('off');
+    host.panic.setMode('bypass');
+    expect(host.stats().panic).toBe('bypass');
+    expect(host.stats().postFallback).toBe(true);
+    host.panic.setMode('off');
+    expect(host.stats().postFallback).toBe(false);
   });
 
   it('no WebGPU: acquire rejects; dispose destroys the device', async () => {
@@ -185,7 +299,7 @@ describe('RenderHost render graph (T404)', () => {
     expect(json.views[0]).toMatchObject({
       name: 'v',
       renderSize: { width: 1920, height: 1080 },
-      passes: ['a-opaque', 'b-transparent', ...POST_PASSES, 'encode', 'present'],
+      passes: ['a-opaque', 'b-transparent', ...POST_PASSES, 'post-fallback', 'encode', 'present'],
     });
     expect(host.stats().render).toEqual({
       preset: '1080p',
@@ -196,7 +310,7 @@ describe('RenderHost render graph (T404)', () => {
     f.tick();
     expect(host.graphJSON()!.views[0]).toMatchObject({
       renderSize: { width: 320, height: 200 },
-      passes: ['b-transparent', ...POST_PASSES, 'encode', 'present'],
+      passes: ['b-transparent', ...POST_PASSES, 'post-fallback', 'encode', 'present'],
     });
     expect(once).toBe(1);
     expect(() => host.setRenderResolution('8k' as never)).toThrow();
@@ -222,6 +336,7 @@ describe('RenderHost render graph (T404)', () => {
     expect(json.views[0]!.passes).toEqual([
       'o-overlay',
       ...POST_PASSES,
+      'post-fallback',
       'encode',
       'h-hud',
       'present',
@@ -248,11 +363,88 @@ describe('RenderHost render graph (T404)', () => {
       ['fullPass.post', ['tonemapped']],
       ['grade', ['tonemapped']],
       ['gradeUser', ['gradeBuiltin']],
+      ['post-fallback', ['scene']],
     ]);
     expect(json.passes.find((p) => p.name === 'present')).toMatchObject({
       queue: 'present',
       reads: ['encoded'],
       writes: ['output'],
     });
+  });
+
+  it('T421: a second view with its own rate divisor, queues and a monitor canvas; removed = not executed', async () => {
+    const { g, f, host } = setup();
+    const log: string[] = [];
+    host.addPass(pass('opaque-both', 'opaque', log));
+    host.addPass(pass('post-both', 'post', log));
+    await host.acquireDevice();
+    const tex = () => g.context.getCurrentTexture() as unknown as GPUTexture;
+    host.addClient({ frame: () => {} });
+    let gameMonitor: GPUTexture | null = null;
+    host.addView({
+      name: 'game',
+      canvasSize: () => ({ width: 320, height: 180 }),
+      output: tex,
+      camera: () => null,
+      monitor: () => gameMonitor,
+    });
+    const scene = {
+      name: 'scene',
+      canvasSize: () => ({ width: 320, height: 180 }),
+      output: tex,
+      camera: () => null,
+      scale: 0.5,
+      divisor: 2,
+      queues: undefined as readonly string[] | undefined,
+    };
+    const removeScene = host.addView(scene);
+    const passesOf = (name: string) =>
+      host.graphJSON()!.views.find((v) => v.name === name)?.passes ?? null;
+    f.tick();
+    // T407's post chain, then the test's own post pass; one encode per view
+    const POST = [...POST_PASSES, 'post-fallback', 'post-both'];
+    expect(passesOf('game')).toEqual(['opaque-both', ...POST, 'encode', 'present']);
+    expect(passesOf('scene')).toEqual(['opaque-both', ...POST, 'encode', 'present']);
+    expect(host.stats().render.views).toContainEqual({ name: 'scene', width: 960, height: 540 });
+    for (let i = 0; i < 99; i++) f.tick();
+    // the scene view renders on every other host frame (16 ms ticks), the game view on each
+    const frames = host.stats().viewFrames;
+    expect(frames['game']).toBe(100);
+    // (a few more at the start while the display-interval estimate settles from 8.3 to 16 ms)
+    expect(frames['scene']).toBeGreaterThanOrEqual(49);
+    expect(frames['scene']).toBeLessThanOrEqual(54);
+    // the game view presents into its monitor canvas too, with the same letterboxed blit
+    gameMonitor = tex();
+    f.tick();
+    expect(passesOf('game')).toEqual([
+      'opaque-both',
+      ...POST,
+      'encode',
+      'present',
+      'present-monitor',
+    ]);
+    // both presents show the same final (encoded, sRGB) target
+    expect(host.graphJSON()!.passes.find((p) => p.name === 'present-monitor')).toMatchObject({
+      queue: 'present',
+      reads: ['encoded'],
+      writes: ['monitor'],
+    });
+    // post off in the scene view: its queues leave `post` out
+    scene.queues = HOST_QUEUES.filter((q) => q !== 'post');
+    const seen = new Set<number>();
+    for (let i = 0; i < 2; i++) {
+      f.tick();
+      seen.add(host.graphJSON()!.views.length);
+      if (passesOf('scene'))
+        // post off: no post passes, `encode-raw` (from `scene`) instead of `encode`
+        expect(passesOf('scene')).toEqual(['opaque-both', 'encode-raw', 'present']);
+    }
+    expect([...seen].sort()).toEqual([1, 2]); // skipped on one of the two frames
+    removeScene();
+    log.length = 0;
+    for (let i = 0; i < 4; i++) f.tick();
+    expect(host.graphJSON()!.views.map((v) => v.name)).toEqual(['game']);
+    expect(log).toEqual(Array(4).fill(['opaque-both', 'post-both']).flat());
+    expect(host.stats().viewFrames).toEqual({ game: 107 });
   });
 });

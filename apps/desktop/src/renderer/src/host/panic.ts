@@ -1,0 +1,64 @@
+/**
+ * Panic action (decision 0011 #15, T410): one param `panic.mode`, handled on the output side (the
+ * render host), so a broken edit or a stuck post chain cannot prevent the operator from getting a
+ * clean picture or black.
+ *
+ * - `off`      normal.
+ * - `bypass`   skip the post chain and every user pass (`GraphPass.user`: grade slot, full passes)
+ *              and draw the plain scene through encode (the post fallback blit, panic-driven).
+ * - `blackout` every view's output ends black; simulation and the rest keep running underneath,
+ *              so leaving blackout shows the live state at once (nothing to restart).
+ *
+ * The param is MIDI-bindable (`panic.mode`, default slot 11 in midi/targets.config.json: a
+ * normalized value picks off / bypass / blackout in thirds) and the keys / protocol commands
+ * (`panic.set`, `panic.toggle`) write the same ParamSet. Toggling a mode that is already active
+ * returns to `off` (restore). Plain object + closures.
+ */
+import { defineParams, ParamSet } from '@render-riff/params';
+
+export const PANIC_MODES = ['off', 'bypass', 'blackout'] as const;
+export type PanicMode = (typeof PANIC_MODES)[number];
+
+export const PANIC_PARAMS = defineParams('panic', [
+  {
+    id: 'mode',
+    label: 'panic',
+    group: 'panic',
+    type: 'enum',
+    default: 'off',
+    options: PANIC_MODES,
+    midi: true,
+    description:
+      'off = normal, bypass = skip post + user passes (plain scene), blackout = black output.',
+  },
+]);
+
+export interface PanicState {
+  /** Register where MIDI bindings resolve (`panic.mode`). */
+  readonly set: ParamSet<typeof PANIC_PARAMS.params>;
+  mode(): PanicMode;
+  setMode(m: PanicMode): void;
+  /** `m` again -> back to `off`; otherwise switch to `m`. Returns the new mode. */
+  toggle(m: Exclude<PanicMode, 'off'>): PanicMode;
+}
+
+export function isPanicMode(v: unknown): v is PanicMode {
+  return (PANIC_MODES as readonly unknown[]).includes(v);
+}
+
+export function createPanic(): PanicState {
+  const set = new ParamSet(PANIC_PARAMS);
+  const mode = (): PanicMode => set.values().mode as PanicMode;
+  return {
+    set,
+    mode,
+    setMode(m) {
+      if (!isPanicMode(m)) throw new Error(`unknown panic mode ${String(m)}`);
+      set.setAny('mode', m);
+    },
+    toggle(m) {
+      set.setAny('mode', mode() === m ? 'off' : m);
+      return mode();
+    },
+  };
+}

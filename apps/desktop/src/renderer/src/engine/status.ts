@@ -7,6 +7,9 @@ export type EngineStatus =
   | { state: 'running' }
   | { state: 'stopped' }
   | { state: 'error'; message: string }
+  /** The device was lost and the host is bringing up a new one (T410): the picture comes back. */
+  | { state: 'recovering'; reason: string; message: string }
+  /** Recovery gave up (no adapter after several tries): restart the app. */
   | { state: 'device-lost'; reason: string; message: string }
   | { state: 'disposed' };
 
@@ -20,6 +23,8 @@ export function describeStatus(s: EngineStatus): string {
   switch (s.state) {
     case 'error':
       return `error: ${s.message}`;
+    case 'recovering':
+      return `GPU device lost: ${s.reason}; recovering`;
     case 'device-lost':
       return deviceLostText(s);
     default:

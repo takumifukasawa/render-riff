@@ -11,3 +11,4 @@ export * from './user-fragment';
 export * from './grade-math';
 export * from './lut';
 export * from './full-pass';
+export * from './fallback';

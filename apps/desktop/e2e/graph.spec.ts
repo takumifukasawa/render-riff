@@ -46,6 +46,7 @@ test('stage 1 draws on the graph at 1080p (not the canvas size), letterboxed int
       'fullPass.post',
       'grade',
       'gradeUser',
+      'post-fallback',
       'encode',
       'present',
     ],

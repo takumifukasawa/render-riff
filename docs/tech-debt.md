@@ -9,9 +9,9 @@ Entries below use one heading per item (date + title).
 - WebGPU-only errors in constant-evaluated calls (`smoothstep` with equal edges, `ldexp` overflow) underline the enclosing `vec3(...)` instead of the call (T06), because the WGSL writer inlines constant expressions without a span entry.
 - Accepted for stage 1 as "narrowest available evidence". Fix: record spans for inlined const expressions in `crates/shader-compiler/patches/0002-record-span-map.patch`.
 
-## 2026-11-25 GPU device loss has no recovery
-- After device loss the app shows a diagnostic (final review fix F1) but does not re-create the device, buffers and pipelines; the user must restart.
-- Fix: re-request adapter/device, rebuild buffers (reseed), re-apply the last good WGSL.
+## 2026-11-25 GPU device loss has no recovery — 返済済 (T410)
+- Recovered without a restart since T410 (see architecture.md "Failure modes"): new device, graph rebound, Engine pipelines rebuilt from the last-good WGSL, particles re-seeded.
+- Remaining: no recovery from an uncaptured validation-error storm (no loss occurs there).
 
 ## 2026-11-25 Monospace font not bundled
 - Spec says the font is bundled; which font is still undecided (spec 未確定). Currently the system fallback `ui-monospace, 'SF Mono', Menlo, 'Hiragino Sans'` is used; drop a file per `apps/desktop/src/renderer/src/assets/fonts/README.md`.
@@ -34,7 +34,3 @@ Entries below use one heading per item (date + title).
 
 - S402 measured per-pass timestamp sums 9-10x larger than the frame span (first pass begin -> last pass end) on Metal; a 30x16 bloom mip read 1.2 ms. The per-lane GPU ms in the VFX HUD and `docs/references/stage3-budget.md` are per-pass readings, so they may be inflated in the same way (not verified for compute passes).
 - Fix: report a frame span (one begin/end pair around all passes) as the budget figure; keep per-pass values for relative comparison only. Stage-4 acceptance criteria use the span (draft v2, D402).
-
-## vitest times out under machine load (2026-11-27)
-- Symptom: `harness check` fails vitest with 5000 ms timeouts (`build-flags.test.ts`, `no-backdrop-filter.test.ts`) or "Timeout waiting for worker to respond" while parallel worktrees run checks; a re-run on a quieter machine passes (933/933).
-- Fix idea: raise the timeout only for the file-scanning tests, or cap vitest workers in the check; do not weaken assertions.

@@ -9,7 +9,13 @@ import type { EngineEventType, EventOf } from './protocol';
 import type { EngineClient } from './transport';
 
 /** Event types whose latest value is cached. */
-const CACHED = ['engine.status', 'hud.tick', 'stage3.open', 'apply.metrics'] as const;
+const CACHED = [
+  'engine.status',
+  'hud.tick',
+  'stage3.open',
+  'apply.metrics',
+  'monitor.state',
+] as const;
 type CachedType = (typeof CACHED)[number];
 
 let client: EngineClient | null = null;

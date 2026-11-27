@@ -5,6 +5,9 @@ export const CHANNELS = {
   sketchLoad: 'sketch:load',
   sketchSave: 'sketch:save',
   sketchExternalChange: 'sketch:external-change',
+  /** Last-good persistence (T410): load / save `<userData>/last-good.json`. */
+  lastGoodLoad: 'last-good:load',
+  lastGoodSave: 'last-good:save',
   captureList: 'capture:list',
   captureConnect: 'capture:connect',
   captureDisconnect: 'capture:disconnect',

@@ -5,7 +5,11 @@
  * MIDI slot mirror (+ param bindings), the stage-3 runtime (open state, input, params, HUD) and the
  * 4 Hz HUD tick. Everything arrives as protocol messages on `endpoint`; nothing here imports React.
  */
+import { MONITOR_NAMES, type MonitorName } from '../../../shared/monitors';
 import type { PreloadApi, SketchApi } from '../../../shared/preload-api';
+import { parseLastGood, type LastGood, type LastGoodParam } from '../../../shared/last-good';
+import { ControlBindings, ParamRegistry, type ParamValue } from '@render-riff/params';
+import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 
 type CompilerApi = PreloadApi['compiler'];
 import type { EditorDiagnostic } from '../editor/diagnostics';
@@ -18,26 +22,33 @@ import {
   laneFunctions,
 } from '../editor/functions/app-functions';
 import type { Engine } from '../engine/engine';
+import type { EngineStatus } from '../engine/status';
 import {
   createApplyController,
   type ApplyController,
   type ApplyOutcome,
 } from '../live/apply-controller';
 import { ApplyMetrics } from '../live/apply-metrics';
-import { runMeasure } from '../live/measure';
+import { MEASURE_COUNT, runMeasure } from '../live/measure';
 import { applyFieldUpdate } from '../stage3/field/active-field';
 import { createStage3Runtime, STAGE3_AUTOSHOW, type Stage3Runtime } from '../stage3/stage3-runtime';
 import { applyLaneUpdate } from '../stage3/vfx/active-layer';
 import {
   createUserPassApply,
   loadGradeLut,
-  restoreUserPassSources,
   type LutStatus,
   type UserPassApply,
 } from './user-passes';
-import type { FunctionApplied } from './protocol';
+import { attachStage3Input } from '../stage3/view/input';
+import {
+  DEFAULT_SCENE_SETTINGS,
+  mergeSceneSettings,
+  type SceneViewSettings,
+} from '../stage3/view/scene-view';
+import { openMonitorWindow, type MonitorWindow, type OpenMonitorOptions } from './monitor-windows';
+import type { EngineCommand, FunctionApplied } from './protocol';
 import type { RenderHost } from './render-host';
-import type { OutputSurfaces } from './surfaces';
+import type { OutputSurfaces, SurfaceName } from './surfaces';
 import type { EngineEndpoint } from './transport';
 
 const SKETCH = 'default';
@@ -52,9 +63,21 @@ export interface EngineServiceDeps {
   surfaces: OutputSurfaces;
   compiler: CompilerApi | undefined;
   sketch: SketchApi | undefined;
+  /** Last-good persistence (T410): absent = nothing is saved or restored. */
+  lastGood?: PreloadApi['lastGood'] | undefined;
   /** Stage-3 view open at start (dev flag VITE_CAMERA_VIEW). */
   stage3Open?: boolean;
   setInterval?: (cb: () => void, ms: number) => unknown;
+  /**
+   * Posts a command through the transport as the UI would (boot: the client's `send`). The scene
+   * monitor's DOM input goes this way, as `scene.input` messages. Default: handled in place.
+   */
+  sendCommand?: (cmd: EngineCommand) => void;
+  /** Monitor window opener (tests); default host/monitor-windows.ts on this page. */
+  openMonitor?: (
+    name: MonitorName,
+    o: Pick<OpenMonitorOptions, 'onClosed'>,
+  ) => MonitorWindow | null;
 }
 
 export interface EngineService {
@@ -64,6 +87,26 @@ export interface EngineService {
   /** T409: apply of the post chain's user pipelines (null without the compiler API). */
   readonly userPasses: UserPassApply | null;
   stage3(): Stage3Runtime | null;
+  /** Resolves once the saved last-good document was applied (or there was none). */
+  readonly restored: Promise<void>;
+}
+
+/** Wait (bounded) until the engine has a running / ready GPU state (init done). */
+function whenEngineReady(engine: Engine, timeoutMs: number): Promise<boolean> {
+  const ready = (s: EngineStatus) => s.state === 'ready' || s.state === 'running';
+  if (ready(engine.getStatus())) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const t = setTimeout(() => {
+      off();
+      resolve(false);
+    }, timeoutMs);
+    const off = engine.subscribe((s) => {
+      if (!ready(s)) return;
+      clearTimeout(t);
+      off();
+      resolve(true);
+    });
+  });
 }
 
 export function startEngineService(d: EngineServiceDeps): EngineService {
@@ -114,14 +157,49 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   if (userPasses) {
     for (const id of [POST_GRADE_FUNCTION_ID, POST_FULLPASS_FUNCTION_ID])
       appliers.set(id, async (text) => (await userPasses.apply(id, text)) ?? null);
-    void restoreUserPassSources(d.sketch, userPasses);
   }
   d.host.user.inputs.midi = () => midi;
+
+  // --- last-good persistence (T410): sources that went live + the param values ----------------
+  // `applied` = the text of every function whose apply succeeded; `paramState` = the last known
+  // value of every param (host post params + the stage-3 HUD params, kept while the view is closed).
+  const applied = new Map<string, string>();
+  const paramState: Record<string, LastGoodParam> = {};
+  let savedParams = '';
+  let lastSaveAt = -Infinity;
+  const lastGoodApi = d.lastGood;
+  const readParams = (): void => {
+    for (const [id, v] of Object.entries(d.host.post.values())) paramState[id] = v as LastGoodParam;
+    const hud = runtime?.snapshot().params;
+    if (hud) for (const [id, v] of Object.entries(hud)) paramState[id] = v as LastGoodParam;
+  };
+  const saveLastGood = (): void => {
+    if (!lastGoodApi) return;
+    readParams();
+    const doc: LastGood = {
+      version: 1,
+      sources: Object.fromEntries(applied),
+      params: { ...paramState },
+    };
+    savedParams = JSON.stringify(doc.params);
+    lastSaveAt = Date.now();
+    lastGoodApi.save(doc).catch((e: unknown) => console.warn('[engine] last-good save failed', e));
+  };
+  /** Param changes between applies (HUD, MIDI): saved at most once a second. */
+  const saveParamsIfChanged = (): void => {
+    if (!lastGoodApi || Date.now() - lastSaveAt < 1000) return;
+    readParams();
+    if (JSON.stringify(paramState) !== savedParams) saveLastGood();
+  };
 
   endpoint.handle('function.apply', async ({ id, text }): Promise<FunctionApplied> => {
     const apply = appliers.get(id);
     if (!apply) throw new Error(`unknown function ${id}`);
     const o = await apply(text);
+    if (o?.status === 'applied') {
+      applied.set(id, text);
+      saveLastGood();
+    }
     return o === null
       ? { id, revision: null, status: 'queued', diagnostics: null }
       : {
@@ -161,6 +239,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // --- stage 3 -------------------------------------------------------------------------------
   let stage3Open = d.stage3Open ?? STAGE3_AUTOSHOW;
   let runtime: Stage3Runtime | null = null;
+  let sceneSettings: SceneViewSettings = { ...DEFAULT_SCENE_SETTINGS };
+  const MONITOR_SURFACE: Record<MonitorName, SurfaceName> = {
+    game: 'gameMonitor',
+    scene: 'sceneMonitor',
+  };
+  const syncMonitors = () => {
+    for (const m of MONITOR_NAMES) runtime?.setMonitor(m, d.surfaces.get(MONITOR_SURFACE[m]));
+  };
   const syncStage3 = () => {
     const canvas = d.surfaces.get('stage3');
     if (stage3Open && canvas && !runtime) {
@@ -176,7 +262,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           return () => void midiListeners.delete(cb);
         },
         onDiagnostics: emitDiagnostics,
+        sceneSettings: () => sceneSettings,
       });
+      // A new runtime starts from its defaults: bring back the saved / last known values.
+      for (const [id, v] of Object.entries(paramState)) {
+        if (!id.startsWith('bloom.') && !id.startsWith('tonemap.'))
+          runtime.setParam(id, v as ParamValue);
+      }
+      syncMonitors();
     } else if (runtime && (!stage3Open || !canvas)) {
       runtime.dispose();
       runtime = null;
@@ -198,6 +291,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('param.set', ({ id, value }) => {
     // host post params (`bloom.*`, `tonemap.*`, T407) exist without the stage-3 view
     if (d.host.post.set(id, value)) return;
+    if (id.startsWith('panic.')) {
+      d.host.panic.set.setAny(id.slice('panic.'.length), value);
+      return;
+    }
     if (!runtime?.setParam(id, value))
       console.warn(`[engine] param.set: no param ${id} (stage-3 view closed?)`);
   });
@@ -212,11 +309,107 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   d.surfaces.subscribe((name, canvas) => {
     if (name === 'stage1') attachStage1(canvas);
+    else if (name === 'gameMonitor') runtime?.setMonitor('game', canvas);
+    else if (name === 'sceneMonitor') runtime?.setMonitor('scene', canvas);
     else syncStage3();
   });
   const s1 = d.surfaces.get('stage1');
   if (s1) attachStage1(s1);
   syncStage3();
+
+  // --- device recovery (T410): the Engine restores itself (order -10); the stage-3 runtime has no
+  // state worth migrating (sources live in active-layer / active-field, params in `paramState`),
+  // so it is closed and opened again on the new device ----------------------------------------
+  d.host.onDeviceRestored(() => {
+    readParams(); // (the HUD tick may be up to 250 ms behind the loss)
+    if (runtime) {
+      runtime.dispose();
+      runtime = null;
+    }
+    syncStage3();
+    // T409: the user pipelines belonged to the lost device; build them again from the last-good
+    // sources. Not awaited: an apply resolves at a frame boundary and the loop restarts after
+    // the restore handlers (the passes draw their defaults until the swap).
+    for (const id of [POST_GRADE_FUNCTION_ID, POST_FULLPASS_FUNCTION_ID]) {
+      const text = applied.get(id);
+      if (text !== undefined)
+        void appliers
+          .get(id)?.(text)
+          .catch(() => null);
+    }
+  });
+
+  // --- panic action (T410): works with the editor / stage-3 view in any state --------------------
+  endpoint.onCommand('panic.set', ({ mode }) => d.host.panic.setMode(mode));
+  endpoint.onCommand('panic.toggle', ({ mode }) => d.host.panic.toggle(mode));
+  // MIDI -> `panic.mode` (only that target: the stage-3 view binds the rest, and only while open)
+  const panicRegistry = new ParamRegistry();
+  panicRegistry.register(d.host.panic.set);
+  const panicTargets = DEFAULT_MIDI_TARGETS.map((t) => (t?.startsWith('panic.') ? t : null));
+  const panicBindings = new ControlBindings(panicRegistry, panicTargets, midi);
+  midiListeners.add((slots) => panicBindings.apply(slots));
+
+  // --- monitor windows + scene view (T421) ---------------------------------------------------
+  const monitors = new Map<MonitorName, { win: MonitorWindow; detach: () => void }>();
+  const emitMonitors = () =>
+    endpoint.emit({
+      type: 'monitor.state',
+      open: { game: monitors.has('game'), scene: monitors.has('scene') },
+      scene: { ...sceneSettings },
+    });
+  const sendCommand =
+    d.sendCommand ??
+    ((cmd: EngineCommand) => {
+      if (cmd.type === 'scene.input') runtime?.sceneInput(cmd.input);
+    });
+  const openMonitor = d.openMonitor ?? ((name, o) => openMonitorWindow(name, o));
+  const closeMonitor = (m: MonitorName, closeWindow: boolean) => {
+    const e = monitors.get(m);
+    if (!e) return;
+    monitors.delete(m);
+    e.detach();
+    if (closeWindow) e.win.close();
+    emitMonitors();
+  };
+  const setMonitorOpen = (m: MonitorName, open: boolean) => {
+    if (!open) return closeMonitor(m, true);
+    if (monitors.has(m)) return;
+    const win = openMonitor(m, { onClosed: () => closeMonitor(m, false) });
+    if (!win) {
+      console.warn(`[engine] monitor ${m}: window.open refused`);
+      return;
+    }
+    const unInput =
+      m === 'scene'
+        ? attachStage3Input(
+            win.canvas,
+            (input) => sendCommand({ type: 'scene.input', input }),
+            () => 'free',
+            win.window,
+          )
+        : () => {};
+    const unSurface = d.surfaces.attach(MONITOR_SURFACE[m], win.canvas);
+    monitors.set(m, {
+      win,
+      detach: () => {
+        unInput();
+        unSurface();
+      },
+    });
+    emitMonitors();
+  };
+  emitMonitors();
+  endpoint.onCommand('monitor.setOpen', ({ monitor, open }) => setMonitorOpen(monitor, open));
+  endpoint.onCommand('scene.input', ({ input }) => runtime?.sceneInput(input));
+  endpoint.onCommand('scene.settings', ({ settings }) => {
+    sceneSettings = mergeSceneSettings(sceneSettings, settings);
+    runtime?.setSceneSettings(sceneSettings);
+    emitMonitors();
+  });
+  // The monitors' canvases die with this page: close their windows with it.
+  globalThis.addEventListener?.('pagehide', () => {
+    for (const m of [...monitors.keys()]) closeMonitor(m, true);
+  });
 
   // --- render resolution (all views) ---------------------------------------------------------
   endpoint.onCommand('render.resolution', ({ preset }) => d.host.setRenderResolution(preset));
@@ -258,7 +451,39 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       },
       stage3: runtime?.snapshot() ?? null,
     });
+    saveParamsIfChanged();
   }, HUD_MS);
 
-  return { controller, engine, userPasses, stage3: () => runtime };
+  // --- restore the last-good document at start (T410) -------------------------------------------
+  // Params first (the post chain applies at once; stage-3 params wait in `paramState` for the
+  // view), then the sources through the normal apply path (compile, RevisionGate, swap at a frame
+  // boundary). Skipped in `npm run measure` runs: they time scripted applies on the defaults.
+  const restored: Promise<void> =
+    lastGoodApi && MEASURE_COUNT <= 0
+      ? (async () => {
+          const saved = parseLastGood(await lastGoodApi.load().catch(() => null));
+          if (!saved) return;
+          for (const [id, v] of Object.entries(saved.params)) {
+            paramState[id] = v;
+            try {
+              d.host.post.set(id, v as ParamValue);
+            } catch {
+              /* a stale value: the defaults stand */
+            }
+          }
+          for (const [id, v] of Object.entries(saved.sources)) applied.set(id, v);
+          if (!(await whenEngineReady(engine, 30_000))) return;
+          for (const [id, text] of Object.entries(saved.sources)) {
+            const apply = appliers.get(id);
+            if (!apply) continue;
+            const o = await apply(text).catch(() => null);
+            if (o && o.status !== 'applied' && o.status !== 'stale') applied.delete(id);
+          }
+          console.info(
+            `[engine] last-good restored: ${Object.keys(saved.sources).length} sources, ${Object.keys(saved.params).length} params`,
+          );
+        })()
+      : Promise.resolve();
+
+  return { controller, engine, userPasses, stage3: () => runtime, restored };
 }

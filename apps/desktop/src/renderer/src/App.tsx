@@ -23,6 +23,7 @@ import type {} from './live/test-hooks'; // Window.__renderRiffTest typing only 
 import { Stage } from './layout/Stage';
 import { Stage3Layer, useStage3Toggle } from './stage3/Stage3View';
 import { useLook } from './look/useLook';
+import { usePanicKeys } from './ui/FailureControl';
 import { LoadScreen, StatusBar } from './ui/StatusBar';
 import { useSketchFile, type Notice } from './ui/useSketchFile';
 
@@ -62,6 +63,7 @@ function appRegistry() {
 
 export function App() {
   const look = useLook();
+  usePanicKeys();
   const [debugOpen, toggleDebug] = useDebugViewToggle();
   const [stage3Open] = useStage3Toggle();
   const registry = appRegistry();
