@@ -5,7 +5,12 @@
  */
 import net from 'node:net';
 import type { Duplex } from 'node:stream';
-import { createMessageReader, pushMessageReader, type RawMessage } from '@render-riff/frame-format';
+import {
+  createMessageReader,
+  pushMessageReader,
+  type MessageReader,
+  type RawMessage,
+} from '@render-riff/frame-format';
 import type { LinkKind } from '../../shared/capture';
 import type { UsbmuxClient } from './usbmux';
 
@@ -36,84 +41,106 @@ export interface LinkSpec {
 
 /** A socket opener: returns a connected (possibly paused) duplex stream. */
 export type SocketOpener = () => Promise<Duplex>;
+export type SocketLink = CaptureLink & {
+  sock: Duplex | null;
+  readonly reader: MessageReader;
+  msgCbs: ((m: RawMessage) => void)[];
+  closeCbs: ((err?: Error) => void)[];
+  ended: boolean;
+  readonly kind: LinkKind;
+  readonly endpoint: string;
+  readonly open: SocketOpener;
+  connect(): Promise<void>;
+  send(bytes: Uint8Array): void;
+  close(err?: Error): void;
+  closeAfterFlush(timeoutMs?: number): void;
+  onMessage(cb: (m: RawMessage) => void): void;
+  onClose(cb: (err?: Error) => void): void;
+};
 
-export class SocketLink implements CaptureLink {
-  private sock: Duplex | null = null;
-  private readonly reader = createMessageReader();
-  private msgCbs: ((m: RawMessage) => void)[] = [];
-  private closeCbs: ((err?: Error) => void)[] = [];
-  private ended = false;
+export function createSocketLink(kind: LinkKind, endpoint: string, open: SocketOpener): SocketLink {
+  const self: SocketLink = {
+    sock: null,
+    reader: createMessageReader(),
+    msgCbs: [],
+    closeCbs: [],
+    ended: false,
+    kind,
+    endpoint,
+    open,
+    connect: () => connectSocketLink(self),
+    send: (bytes) => sendSocketLink(self, bytes),
+    close: (err) => closeSocketLink(self, err),
+    closeAfterFlush: (timeoutMs) => closeAfterFlushSocketLink(self, timeoutMs),
+    onMessage: (cb) => onMessageSocketLink(self, cb),
+    onClose: (cb) => onCloseSocketLink(self, cb),
+  };
+  return self;
+}
 
-  constructor(
-    readonly kind: LinkKind,
-    readonly endpoint: string,
-    private readonly open: SocketOpener,
-  ) {}
-
-  async connect(): Promise<void> {
-    const sock = await this.open();
-    if (this.ended) {
-      sock.destroy();
-      throw new Error('link closed while connecting');
-    }
-    this.sock = sock;
-    sock.on('data', (chunk: Buffer) => {
-      let msgs: RawMessage[];
-      try {
-        msgs = pushMessageReader(this.reader, chunk);
-      } catch (e) {
-        this.close(e instanceof Error ? e : new Error(String(e)));
-        return;
-      }
-      for (const m of msgs) {
-        if (this.ended) return;
-        for (const cb of this.msgCbs) cb(m);
-      }
-    });
-    sock.on('error', (e) => this.close(e));
-    sock.on('close', () => this.close());
-    sock.on('end', () => this.close());
-    sock.resume();
+export async function connectSocketLink(self: SocketLink): Promise<void> {
+  const sock = await self.open();
+  if (self.ended) {
+    sock.destroy();
+    throw new Error('link closed while connecting');
   }
-
-  send(bytes: Uint8Array): void {
-    if (!this.ended && this.sock) this.sock.write(bytes);
-  }
-
-  close(err?: Error): void {
-    if (this.ended) return;
-    this.ended = true;
-    this.sock?.destroy();
-    if (this.sock) for (const cb of this.closeCbs) cb(err);
-    this.msgCbs = [];
-    this.closeCbs = [];
-  }
-
-  closeAfterFlush(timeoutMs = 500): void {
-    const sock = this.sock;
-    if (this.ended || !sock) {
-      this.close();
+  self.sock = sock;
+  sock.on('data', (chunk: Buffer) => {
+    let msgs: RawMessage[];
+    try {
+      msgs = pushMessageReader(self.reader, chunk);
+    } catch (e) {
+      closeSocketLink(self, e instanceof Error ? e : new Error(String(e)));
       return;
     }
-    this.ended = true;
-    // end() flushes what was written, then FIN; the timer bounds a peer that never closes.
-    const timer = setTimeout(() => sock.destroy(), timeoutMs);
-    timer.unref?.();
-    sock.once('close', () => clearTimeout(timer));
-    sock.on('data', () => {}); // keep draining so the peer's FIN / close can complete
-    sock.end();
-    for (const cb of this.closeCbs) cb();
-    this.msgCbs = [];
-    this.closeCbs = [];
-  }
+    for (const m of msgs) {
+      if (self.ended) return;
+      for (const cb of self.msgCbs) cb(m);
+    }
+  });
+  sock.on('error', (e) => closeSocketLink(self, e));
+  sock.on('close', () => closeSocketLink(self));
+  sock.on('end', () => closeSocketLink(self));
+  sock.resume();
+}
 
-  onMessage(cb: (m: RawMessage) => void): void {
-    this.msgCbs.push(cb);
-  }
+export function sendSocketLink(self: SocketLink, bytes: Uint8Array): void {
+  if (!self.ended && self.sock) self.sock.write(bytes);
+}
 
-  onClose(cb: (err?: Error) => void): void {
-    this.closeCbs.push(cb);
+export function closeSocketLink(self: SocketLink, err?: Error): void {
+  if (self.ended) return;
+  self.ended = true;
+  self.sock?.destroy();
+  if (self.sock) for (const cb of self.closeCbs) cb(err);
+  self.msgCbs = [];
+  self.closeCbs = [];
+}
+
+export function closeAfterFlushSocketLink(self: SocketLink, timeoutMs = 500): void {
+  const sock = self.sock;
+  if (self.ended || !sock) {
+    closeSocketLink(self);
+    return;
   }
+  self.ended = true;
+  // end() flushes what was written, then FIN; the timer bounds a peer that never closes.
+  const timer = setTimeout(() => sock.destroy(), timeoutMs);
+  timer.unref?.();
+  sock.once('close', () => clearTimeout(timer));
+  sock.on('data', () => {}); // keep draining so the peer's FIN / close can complete
+  sock.end();
+  for (const cb of self.closeCbs) cb();
+  self.msgCbs = [];
+  self.closeCbs = [];
+}
+
+export function onMessageSocketLink(self: SocketLink, cb: (m: RawMessage) => void): void {
+  self.msgCbs.push(cb);
+}
+
+export function onCloseSocketLink(self: SocketLink, cb: (err?: Error) => void): void {
+  self.closeCbs.push(cb);
 }
 
 /** Plain TCP (Wi-Fi / LAN / localhost) with a connect timeout. */
@@ -157,7 +184,7 @@ export function tcpLinkSpec(host: string, port: number): LinkSpec {
   return {
     kind: 'wifi',
     endpoint,
-    create: () => new SocketLink('wifi', endpoint, tcpOpener(host, port)),
+    create: () => createSocketLink('wifi', endpoint, tcpOpener(host, port)),
   };
 }
 
@@ -170,6 +197,6 @@ export function usbLinkSpec(
   return {
     kind: 'usb',
     endpoint,
-    create: () => new SocketLink('usb', endpoint, usbmuxOpener(mux, deviceId, port)),
+    create: () => createSocketLink('usb', endpoint, usbmuxOpener(mux, deviceId, port)),
   };
 }

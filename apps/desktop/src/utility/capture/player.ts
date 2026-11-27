@@ -24,222 +24,250 @@ export interface PlayerDeps {
 }
 
 const FALLBACK_FRAME_MS = 33;
-
-export class ClipPlayer {
-  private reader: ClipReader | null = null;
-  private handle: { close(): Promise<void> } | null = null;
-  private file: string | null = null;
-  private loop = false;
-  private paused = false;
-  private active = false;
+export type ClipPlayer = {
+  reader: ClipReader | null;
+  handle: { close(): Promise<void> } | null;
+  file: string | null;
+  loop: boolean;
+  paused: boolean;
+  active: boolean;
   /** play() is between its first line and the end of opening the file. */
-  private opening = 0;
+  opening: number;
   /** Next frame to emit. */
-  private next = 0;
-  private last = -1;
-  private loops = 0;
-  private timer: unknown;
+  next: number;
+  last: number;
+  loops: number;
+  timer: unknown;
   /** Bumped by stop/seek/pause/play so in-flight reads are discarded. */
-  private token = 0;
-  private anchorWall = 0;
+  token: number;
+  anchorWall: number;
   /** Play-timeline seconds (clipPlaySeconds) at anchorWall. */
-  private anchorArkit = 0;
+  anchorArkit: number;
+  readonly deps: PlayerDeps;
+};
 
-  constructor(private readonly deps: PlayerDeps) {}
+export function createClipPlayer(deps: PlayerDeps): ClipPlayer {
+  const self: ClipPlayer = {
+    reader: null,
+    handle: null,
+    file: null,
+    loop: false,
+    paused: false,
+    active: false,
+    opening: 0,
+    next: 0,
+    last: -1,
+    loops: 0,
+    timer: undefined,
+    token: 0,
+    anchorWall: 0,
+    anchorArkit: 0,
+    deps,
+  };
+  return self;
+}
 
-  /** True from the start of play() (before the file is open) until playback ends. */
-  get isPlaying(): boolean {
-    return this.active || this.opening > 0;
+/** True from the start of play() (before the file is open) until playback ends. */
+export function isPlayingClipPlayer(self: ClipPlayer): boolean {
+  return self.active || self.opening > 0;
+}
+
+export function statusClipPlayer(self: ClipPlayer): PlaybackStatus {
+  return {
+    active: self.active,
+    file: self.file,
+    loop: self.loop,
+    paused: self.paused,
+    index: self.last,
+    count: self.reader?.count ?? 0,
+    loops: self.loops,
+  };
+}
+
+export async function playClipPlayer(
+  self: ClipPlayer,
+  file: string,
+  loop: boolean,
+): Promise<PlaybackStatus> {
+  // Set before the first await: the service gates live frames on isPlaying, so none can slip
+  // in between the request and the first recorded frame.
+  self.opening++;
+  try {
+    await stopClipPlayer(self);
+    return await openClipPlayer(self, file, loop, ++self.token);
+  } finally {
+    self.opening--;
   }
+}
 
-  status(): PlaybackStatus {
-    return {
-      active: this.active,
-      file: this.file,
-      loop: this.loop,
-      paused: this.paused,
-      index: this.last,
-      count: this.reader?.count ?? 0,
-      loops: this.loops,
-    };
+async function openClipPlayer(
+  self: ClipPlayer,
+  file: string,
+  loop: boolean,
+  token: number,
+): Promise<PlaybackStatus> {
+  const src = await self.deps.open(file);
+  let reader: ClipReader;
+  try {
+    reader = await openClip(src);
+  } catch (e) {
+    await src.close().catch(() => {});
+    throw e;
   }
-
-  async play(file: string, loop: boolean): Promise<PlaybackStatus> {
-    // Set before the first await: the service gates live frames on isPlaying, so none can slip
-    // in between the request and the first recorded frame.
-    this.opening++;
-    try {
-      await this.stop();
-      return await this.open(file, loop, ++this.token);
-    } finally {
-      this.opening--;
+  if (token !== self.token || reader.count === 0) {
+    // Superseded, or nothing to play: release the file now (no timer would ever do it).
+    await src.close().catch(() => {});
+    if (token === self.token) {
+      self.reader = reader;
+      self.file = file;
+      self.loop = loop;
+      self.paused = false;
+      self.active = false;
+      self.next = 0;
+      self.last = -1;
+      self.loops = 0;
+      self.deps.onChange?.();
     }
+    return statusClipPlayer(self);
   }
+  self.handle = src;
+  self.reader = reader;
+  self.file = file;
+  self.loop = loop;
+  self.paused = false;
+  self.active = true;
+  self.next = 0;
+  self.last = -1;
+  self.loops = 0;
+  anchorClipPlayer(self);
+  scheduleClipPlayer(self);
+  self.deps.onChange?.();
+  return statusClipPlayer(self);
+}
 
-  private async open(file: string, loop: boolean, token: number): Promise<PlaybackStatus> {
-    const src = await this.deps.open(file);
-    let reader: ClipReader;
-    try {
-      reader = await openClip(src);
-    } catch (e) {
-      await src.close().catch(() => {});
-      throw e;
-    }
-    if (token !== this.token || reader.count === 0) {
-      // Superseded, or nothing to play: release the file now (no timer would ever do it).
-      await src.close().catch(() => {});
-      if (token === this.token) {
-        this.reader = reader;
-        this.file = file;
-        this.loop = loop;
-        this.paused = false;
-        this.active = false;
-        this.next = 0;
-        this.last = -1;
-        this.loops = 0;
-        this.deps.onChange?.();
-      }
-      return this.status();
-    }
-    this.handle = src;
-    this.reader = reader;
-    this.file = file;
-    this.loop = loop;
-    this.paused = false;
-    this.active = true;
-    this.next = 0;
-    this.last = -1;
-    this.loops = 0;
-    this.anchor();
-    this.schedule();
-    this.deps.onChange?.();
-    return this.status();
-  }
+export function setLoopClipPlayer(self: ClipPlayer, loop: boolean): void {
+  self.loop = loop;
+}
 
-  setLoop(loop: boolean): void {
-    this.loop = loop;
+export function pauseClipPlayer(self: ClipPlayer, paused: boolean): void {
+  if (!self.active || self.paused === paused) return;
+  self.paused = paused;
+  self.token++;
+  cancelTimerClipPlayer(self);
+  if (!paused) {
+    anchorClipPlayer(self);
+    scheduleClipPlayer(self);
   }
+  self.deps.onChange?.();
+}
 
-  pause(paused: boolean): void {
-    if (!this.active || this.paused === paused) return;
-    this.paused = paused;
-    this.token++;
-    this.cancelTimer();
-    if (!paused) {
-      this.anchor();
-      this.schedule();
-    }
-    this.deps.onChange?.();
+/** Jump so that frame `index` is the next one played (paused: it is emitted right away). */
+export async function seekClipPlayer(self: ClipPlayer, index: number): Promise<void> {
+  const r = self.reader;
+  if (!r || !self.active) throw new Error('nothing is playing');
+  const i = Math.min(Math.max(0, Math.trunc(index)), r.count - 1);
+  self.token++;
+  cancelTimerClipPlayer(self);
+  self.next = i;
+  if (self.paused) {
+    const token = self.token;
+    const f = await readClipFrame(r, i);
+    if (token !== self.token) return;
+    emitFrameClipPlayer(self, i, f.payload);
+    self.next = i + 1;
+    self.deps.onChange?.();
+    return;
   }
+  anchorClipPlayer(self);
+  scheduleClipPlayer(self);
+  self.deps.onChange?.();
+}
 
-  /** Jump so that frame `index` is the next one played (paused: it is emitted right away). */
-  async seek(index: number): Promise<void> {
-    const r = this.reader;
-    if (!r || !this.active) throw new Error('nothing is playing');
-    const i = Math.min(Math.max(0, Math.trunc(index)), r.count - 1);
-    this.token++;
-    this.cancelTimer();
-    this.next = i;
-    if (this.paused) {
-      const token = this.token;
-      const f = await readClipFrame(r, i);
-      if (token !== this.token) return;
-      this.emitFrame(i, f.payload);
-      this.next = i + 1;
-      this.deps.onChange?.();
-      return;
-    }
-    this.anchor();
-    this.schedule();
-    this.deps.onChange?.();
-  }
+export async function stopClipPlayer(self: ClipPlayer): Promise<PlaybackStatus> {
+  self.token++;
+  cancelTimerClipPlayer(self);
+  const h = self.handle;
+  self.handle = null;
+  const was = self.active;
+  self.active = false;
+  self.paused = false;
+  if (h) await h.close().catch(() => {});
+  if (was) self.deps.onChange?.();
+  return statusClipPlayer(self);
+}
 
-  async stop(): Promise<PlaybackStatus> {
-    this.token++;
-    this.cancelTimer();
-    const h = this.handle;
-    this.handle = null;
-    const was = this.active;
-    this.active = false;
-    this.paused = false;
-    if (h) await h.close().catch(() => {});
-    if (was) this.deps.onChange?.();
-    return this.status();
-  }
+function anchorClipPlayer(self: ClipPlayer): void {
+  const e = self.reader?.entries[Math.min(self.next, (self.reader?.count ?? 1) - 1)];
+  self.anchorWall = self.deps.now();
+  self.anchorArkit = e
+    ? clipPlaySeconds(self.reader!, Math.min(self.next, self.reader!.count - 1))
+    : 0;
+}
 
-  private anchor(): void {
-    const e = this.reader?.entries[Math.min(this.next, (this.reader?.count ?? 1) - 1)];
-    this.anchorWall = this.deps.now();
-    this.anchorArkit = e
-      ? clipPlaySeconds(this.reader!, Math.min(this.next, this.reader!.count - 1))
-      : 0;
-  }
+function cancelTimerClipPlayer(self: ClipPlayer): void {
+  if (self.timer !== undefined) self.deps.clearTimer(self.timer);
+  self.timer = undefined;
+}
 
-  private cancelTimer(): void {
-    if (this.timer !== undefined) this.deps.clearTimer(this.timer);
-    this.timer = undefined;
+function scheduleClipPlayer(self: ClipPlayer): void {
+  const r = self.reader;
+  if (!r || !self.active || self.paused) return;
+  if (self.next >= r.count) {
+    finishPassClipPlayer(self);
+    return;
   }
+  const due = self.anchorWall + (clipPlaySeconds(r, self.next) - self.anchorArkit) * 1000;
+  const delay = Math.max(0, due - self.deps.now());
+  const token = self.token;
+  self.timer = self.deps.setTimer(() => {
+    self.timer = undefined;
+    void stepClipPlayer(self, token);
+  }, delay);
+}
 
-  private schedule(): void {
-    const r = this.reader;
-    if (!r || !this.active || this.paused) return;
-    if (this.next >= r.count) {
-      this.finishPass();
-      return;
-    }
-    const due = this.anchorWall + (clipPlaySeconds(r, this.next) - this.anchorArkit) * 1000;
-    const delay = Math.max(0, due - this.deps.now());
-    const token = this.token;
-    this.timer = this.deps.setTimer(() => {
-      this.timer = undefined;
-      void this.step(token);
-    }, delay);
+async function stepClipPlayer(self: ClipPlayer, token: number): Promise<void> {
+  const r = self.reader;
+  if (!r || token !== self.token) return;
+  const i = self.next;
+  let payload: Uint8Array;
+  try {
+    payload = (await readClipFrame(r, i)).payload;
+  } catch (e) {
+    console.warn(`[capture] playback read failed at ${i}: ${String(e)}`);
+    void stopClipPlayer(self);
+    return;
   }
+  if (token !== self.token) return;
+  emitFrameClipPlayer(self, i, payload);
+  self.next = i + 1;
+  scheduleClipPlayer(self);
+}
 
-  private async step(token: number): Promise<void> {
-    const r = this.reader;
-    if (!r || token !== this.token) return;
-    const i = this.next;
-    let payload: Uint8Array;
-    try {
-      payload = (await readClipFrame(r, i)).payload;
-    } catch (e) {
-      console.warn(`[capture] playback read failed at ${i}: ${String(e)}`);
-      void this.stop();
-      return;
-    }
-    if (token !== this.token) return;
-    this.emitFrame(i, payload);
-    this.next = i + 1;
-    this.schedule();
-  }
+function emitFrameClipPlayer(self: ClipPlayer, i: number, payload: Uint8Array): void {
+  const e = self.reader!.entries[i]!;
+  self.last = i;
+  self.deps.emit({
+    frameId: e.frameId,
+    arkit: e.arkit,
+    source: 'recorded',
+    payload,
+    receivedAt: self.deps.now(),
+    clockOffsetMs: null,
+  });
+}
 
-  private emitFrame(i: number, payload: Uint8Array): void {
-    const e = this.reader!.entries[i]!;
-    this.last = i;
-    this.deps.emit({
-      frameId: e.frameId,
-      arkit: e.arkit,
-      source: 'recorded',
-      payload,
-      receivedAt: this.deps.now(),
-      clockOffsetMs: null,
-    });
+function finishPassClipPlayer(self: ClipPlayer): void {
+  const r = self.reader!;
+  self.loops++;
+  if (!self.loop) {
+    void stopClipPlayer(self);
+    return;
   }
-
-  private finishPass(): void {
-    const r = this.reader!;
-    this.loops++;
-    if (!this.loop) {
-      void this.stop();
-      return;
-    }
-    // Next pass starts one frame interval after the last frame of this one.
-    const gap = r.count > 1 ? (clipDurationSeconds(r) / (r.count - 1)) * 1000 : FALLBACK_FRAME_MS;
-    this.next = 0;
-    this.anchorWall = this.deps.now() + gap;
-    this.anchorArkit = 0;
-    this.deps.onChange?.();
-    this.schedule();
-  }
+  // Next pass starts one frame interval after the last frame of this one.
+  const gap = r.count > 1 ? (clipDurationSeconds(r) / (r.count - 1)) * 1000 : FALLBACK_FRAME_MS;
+  self.next = 0;
+  self.anchorWall = self.deps.now() + gap;
+  self.anchorArkit = 0;
+  self.deps.onChange?.();
+  scheduleClipPlayer(self);
 }

@@ -57,160 +57,183 @@ const IDLE: RecordingStatus = {
   maxSeconds: RECORDING_DEFAULT_MAX_SECONDS,
   error: null,
 };
+export type ClipRecorder = {
+  readonly maxQueuedBytes: number;
+  active: boolean;
+  file: string | null;
+  startedAt: number;
+  stoppedAt: number;
+  maxSeconds: number;
+  error: string | null;
+  dropped: number;
+  queue: Queued[];
+  queuedBytes: number;
+  writer: ClipWriter | null;
+  opened: Promise<OpenedClip | null>;
+  draining: Promise<void> | null;
+  timer: unknown;
+  stopping: Promise<RecordingStatus> | null;
+  frames: number;
+  bytes: number;
+  readonly deps: RecorderDeps;
+};
 
-export class ClipRecorder {
-  private readonly maxQueuedBytes: number;
-  private active = false;
-  private file: string | null = null;
-  private startedAt = 0;
-  private stoppedAt = 0;
-  private maxSeconds = RECORDING_DEFAULT_MAX_SECONDS;
-  private error: string | null = null;
-  private dropped = 0;
-  private queue: Queued[] = [];
-  private queuedBytes = 0;
-  private writer: ClipWriter | null = null;
-  private opened: Promise<OpenedClip | null> = Promise.resolve(null);
-  private draining: Promise<void> | null = null;
-  private timer: unknown;
-  private stopping: Promise<RecordingStatus> | null = null;
-  private frames = 0;
-  private bytes = 0;
+export function createClipRecorder(deps: RecorderDeps): ClipRecorder {
+  const self: ClipRecorder = {
+    maxQueuedBytes: deps.maxQueuedBytes ?? 48 * 1024 * 1024,
+    active: false,
+    file: null,
+    startedAt: 0,
+    stoppedAt: 0,
+    maxSeconds: RECORDING_DEFAULT_MAX_SECONDS,
+    error: null,
+    dropped: 0,
+    queue: [],
+    queuedBytes: 0,
+    writer: null,
+    opened: Promise.resolve(null),
+    draining: null,
+    timer: undefined,
+    stopping: null,
+    frames: 0,
+    bytes: 0,
+    deps,
+  };
+  return self;
+}
 
-  constructor(private readonly deps: RecorderDeps) {
-    this.maxQueuedBytes = deps.maxQueuedBytes ?? 48 * 1024 * 1024;
+export function isRecordingClipRecorder(self: ClipRecorder): boolean {
+  return self.active;
+}
+
+export function statusClipRecorder(self: ClipRecorder): RecordingStatus {
+  if (self.file === null) return { ...IDLE };
+  const end = self.active ? self.deps.now() : self.stoppedAt;
+  return {
+    active: self.active,
+    file: self.file,
+    elapsedMs: Math.max(0, end - self.startedAt),
+    frames: self.frames,
+    bytes: self.bytes,
+    droppedToDisk: self.dropped,
+    maxSeconds: self.maxSeconds,
+    error: self.error,
+  };
+}
+
+export function startClipRecorder(
+  self: ClipRecorder,
+  maxSeconds = RECORDING_DEFAULT_MAX_SECONDS,
+): RecordingStatus {
+  if (self.active || self.stopping) throw new Error('already recording');
+  if (!(maxSeconds > 0) || maxSeconds > RECORDING_MAX_SECONDS_LIMIT) {
+    throw new Error(`maxSeconds must be in (0, ${RECORDING_MAX_SECONDS_LIMIT}]`);
   }
+  const now = self.deps.now();
+  self.active = true;
+  self.file = self.deps.newFileName(now);
+  self.startedAt = now;
+  self.stoppedAt = now;
+  self.maxSeconds = maxSeconds;
+  self.error = null;
+  self.dropped = 0;
+  self.frames = 0;
+  self.bytes = 0;
+  self.queue = [];
+  self.queuedBytes = 0;
+  self.writer = null;
+  const file = self.file;
+  self.opened = self.deps.open(file).then(
+    (clip) => {
+      self.writer = createClipWriter(clip);
+      return clip;
+    },
+    (e: unknown) => {
+      failClipRecorder(self, e);
+      return null;
+    },
+  );
+  const setTimer = self.deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+  self.timer = setTimer(() => {
+    void stopClipRecorder(self).then(() => self.deps.onChange?.());
+  }, maxSeconds * 1000);
+  return statusClipRecorder(self);
+}
 
-  get isRecording(): boolean {
-    return this.active;
+/** Called for every received frame. Never throws, never waits for the disk. */
+export function pushClipRecorder(self: ClipRecorder, f: ForwardedFrame): void {
+  if (!self.active || self.error) return;
+  const size = f.payload.length + 8;
+  if (self.queuedBytes + size > self.maxQueuedBytes) {
+    self.dropped++;
+    return;
   }
+  // encodeMessage copies the payload: the socket chunk it views may be reused.
+  const message = encodeMessage(MessageKind.frame, f.payload);
+  self.queue.push({
+    message,
+    info: { frameId: f.frameId, arkit: f.arkit ?? 0, receivedAt: f.receivedAt },
+  });
+  self.queuedBytes += message.length;
+  drainClipRecorder(self);
+}
 
-  status(): RecordingStatus {
-    if (this.file === null) return { ...IDLE };
-    const end = this.active ? this.deps.now() : this.stoppedAt;
-    return {
-      active: this.active,
-      file: this.file,
-      elapsedMs: Math.max(0, end - this.startedAt),
-      frames: this.frames,
-      bytes: this.bytes,
-      droppedToDisk: this.dropped,
-      maxSeconds: this.maxSeconds,
-      error: this.error,
-    };
-  }
+export async function stopClipRecorder(self: ClipRecorder): Promise<RecordingStatus> {
+  if (self.stopping) return self.stopping;
+  if (!self.active) return statusClipRecorder(self);
+  self.active = false;
+  self.stoppedAt = self.deps.now();
+  (self.deps.clearTimer ?? ((h) => clearTimeout(h as NodeJS.Timeout)))(self.timer);
+  self.stopping = finishClipRecorder(self).finally(() => {
+    self.stopping = null;
+  });
+  return self.stopping;
+}
 
-  start(maxSeconds = RECORDING_DEFAULT_MAX_SECONDS): RecordingStatus {
-    if (this.active || this.stopping) throw new Error('already recording');
-    if (!(maxSeconds > 0) || maxSeconds > RECORDING_MAX_SECONDS_LIMIT) {
-      throw new Error(`maxSeconds must be in (0, ${RECORDING_MAX_SECONDS_LIMIT}]`);
+function failClipRecorder(self: ClipRecorder, e: unknown): void {
+  self.error = e instanceof Error ? e.message : String(e);
+  self.queue = [];
+  self.queuedBytes = 0;
+  self.deps.onChange?.();
+}
+
+function drainClipRecorder(self: ClipRecorder): void {
+  if (self.draining) return;
+  self.draining = drainLoopClipRecorder(self).finally(() => {
+    self.draining = null;
+    // A frame may have been queued between the last check and now.
+    if (self.queue.length > 0 && !self.error) drainClipRecorder(self);
+  });
+}
+
+async function drainLoopClipRecorder(self: ClipRecorder): Promise<void> {
+  const clip = await self.opened;
+  if (!clip) return;
+  while (self.queue.length > 0 && !self.error) {
+    const item = self.queue.shift()!;
+    try {
+      await appendClipMessage(self.writer!, item.message, item.info);
+      self.frames++;
+      self.bytes = self.writer!.bytesWritten;
+    } catch (e) {
+      failClipRecorder(self, e);
     }
-    const now = this.deps.now();
-    this.active = true;
-    this.file = this.deps.newFileName(now);
-    this.startedAt = now;
-    this.stoppedAt = now;
-    this.maxSeconds = maxSeconds;
-    this.error = null;
-    this.dropped = 0;
-    this.frames = 0;
-    this.bytes = 0;
-    this.queue = [];
-    this.queuedBytes = 0;
-    this.writer = null;
-    const file = this.file;
-    this.opened = this.deps.open(file).then(
-      (clip) => {
-        this.writer = createClipWriter(clip);
-        return clip;
-      },
-      (e: unknown) => {
-        this.fail(e);
-        return null;
-      },
-    );
-    const setTimer = this.deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
-    this.timer = setTimer(() => {
-      void this.stop().then(() => this.deps.onChange?.());
-    }, maxSeconds * 1000);
-    return this.status();
+    self.queuedBytes -= item.message.length;
   }
+}
 
-  /** Called for every received frame. Never throws, never waits for the disk. */
-  push(f: ForwardedFrame): void {
-    if (!this.active || this.error) return;
-    const size = f.payload.length + 8;
-    if (this.queuedBytes + size > this.maxQueuedBytes) {
-      this.dropped++;
-      return;
+async function finishClipRecorder(self: ClipRecorder): Promise<RecordingStatus> {
+  drainClipRecorder(self);
+  while (self.draining) await self.draining;
+  const clip = await self.opened;
+  if (clip) {
+    try {
+      if (!self.error) await finishClipWriter(self.writer!);
+      self.bytes = self.writer!.bytesWritten;
+    } catch (e) {
+      self.error = e instanceof Error ? e.message : String(e);
     }
-    // encodeMessage copies the payload: the socket chunk it views may be reused.
-    const message = encodeMessage(MessageKind.frame, f.payload);
-    this.queue.push({
-      message,
-      info: { frameId: f.frameId, arkit: f.arkit ?? 0, receivedAt: f.receivedAt },
-    });
-    this.queuedBytes += message.length;
-    this.drain();
+    await clip.close().catch(() => {});
   }
-
-  async stop(): Promise<RecordingStatus> {
-    if (this.stopping) return this.stopping;
-    if (!this.active) return this.status();
-    this.active = false;
-    this.stoppedAt = this.deps.now();
-    (this.deps.clearTimer ?? ((h) => clearTimeout(h as NodeJS.Timeout)))(this.timer);
-    this.stopping = this.finish().finally(() => {
-      this.stopping = null;
-    });
-    return this.stopping;
-  }
-
-  private fail(e: unknown): void {
-    this.error = e instanceof Error ? e.message : String(e);
-    this.queue = [];
-    this.queuedBytes = 0;
-    this.deps.onChange?.();
-  }
-
-  private drain(): void {
-    if (this.draining) return;
-    this.draining = this.drainLoop().finally(() => {
-      this.draining = null;
-      // A frame may have been queued between the last check and now.
-      if (this.queue.length > 0 && !this.error) this.drain();
-    });
-  }
-
-  private async drainLoop(): Promise<void> {
-    const clip = await this.opened;
-    if (!clip) return;
-    while (this.queue.length > 0 && !this.error) {
-      const item = this.queue.shift()!;
-      try {
-        await appendClipMessage(this.writer!, item.message, item.info);
-        this.frames++;
-        this.bytes = this.writer!.bytesWritten;
-      } catch (e) {
-        this.fail(e);
-      }
-      this.queuedBytes -= item.message.length;
-    }
-  }
-
-  private async finish(): Promise<RecordingStatus> {
-    this.drain();
-    while (this.draining) await this.draining;
-    const clip = await this.opened;
-    if (clip) {
-      try {
-        if (!this.error) await finishClipWriter(this.writer!);
-        this.bytes = this.writer!.bytesWritten;
-      } catch (e) {
-        this.error = e instanceof Error ? e.message : String(e);
-      }
-      await clip.close().catch(() => {});
-    }
-    return this.status();
-  }
+  return statusClipRecorder(self);
 }

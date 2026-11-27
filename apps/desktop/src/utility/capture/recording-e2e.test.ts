@@ -18,22 +18,37 @@ const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
+type Port = FramePortLike & {
+  frames: { id: number; source: string | undefined }[];
+  cb: ((m: unknown) => void) | null;
+  postMessage(m: CapturePortOutbound): void;
+  onMessage(cb: (m: unknown) => void): void;
+  close(): void;
+};
 
-class Port implements FramePortLike {
-  frames: { id: number; source: string | undefined }[] = [];
-  private cb: ((m: unknown) => void) | null = null;
-  postMessage(m: CapturePortOutbound): void {
-    if (m.type !== 'frame') return;
-    this.frames.push({ id: m.frameId, source: m.source });
-    queueMicrotask(() => this.cb?.({ type: 'ack', frameId: m.frameId }));
-  }
-  onMessage(cb: (m: unknown) => void): void {
-    this.cb = cb;
-  }
-  close(): void {}
-  of(source: string) {
-    return this.frames.filter((f) => f.source === source).map((f) => f.id);
-  }
+function createPort(): Port {
+  const self: Port = {
+    frames: [],
+    cb: null,
+    postMessage: (m) => postMessagePort(self, m),
+    onMessage: (cb) => onMessagePort(self, cb),
+    close: () => {},
+  };
+  return self;
+}
+
+function postMessagePort(self: Port, m: CapturePortOutbound): void {
+  if (m.type !== 'frame') return;
+  self.frames.push({ id: m.frameId, source: m.source });
+  queueMicrotask(() => self.cb?.({ type: 'ack', frameId: m.frameId }));
+}
+
+function onMessagePort(self: Port, cb: (m: unknown) => void): void {
+  self.cb = cb;
+}
+
+function ofPort(self: Port, source: string) {
+  return self.frames.filter((f) => f.source === source).map((f) => f.id);
 }
 
 async function rig(extra: Partial<CaptureServiceDeps> = {}) {
@@ -59,7 +74,7 @@ async function rig(extra: Partial<CaptureServiceDeps> = {}) {
     ...extra,
   });
   cleanups.push(() => svc.dispose());
-  const port = new Port();
+  const port = createPort();
   svc.attachPort(port);
   await svc.handle({
     id: 1,
@@ -93,14 +108,14 @@ describe('recording + playback (fake sender, real files)', () => {
     expect(list[0]!.file).toMatch(/\.rrclip$/);
 
     // Playback replaces the live feed.
-    const liveBefore = port.of('live').length;
+    const liveBefore = ofPort(port, 'live').length;
     await call<PlaybackStatus>({ type: 'play', file: list[0]!.file, loop: true });
-    await until(() => port.of('recorded').length >= st.frames * 2, 8000, 'two passes');
-    const rec = port.of('recorded');
+    await until(() => ofPort(port, 'recorded').length >= st.frames * 2, 8000, 'two passes');
+    const rec = ofPort(port, 'recorded');
     expect(rec.slice(0, st.frames)).toEqual(rec.slice(st.frames, st.frames * 2)); // ids repeat per loop
     expect(svc.status().playback).toMatchObject({ active: true, loop: true });
     expect(svc.status().playback!.loops).toBeGreaterThanOrEqual(1);
-    expect(port.of('live').length - liveBefore).toBeLessThan(5); // live paused while playing
+    expect(ofPort(port, 'live').length - liveBefore).toBeLessThan(5); // live paused while playing
 
     await call({ type: 'play-stop' });
     expect(svc.status().playback!.active).toBe(false);
@@ -132,6 +147,6 @@ describe('recording + playback (fake sender, real files)', () => {
     expect(rec.active).toBe(true);
     expect(rec.frames).toBe(0);
     expect(rec.droppedToDisk).toBeGreaterThan(0);
-    expect(port.of('live').length).toBe(port.frames.length);
+    expect(ofPort(port, 'live').length).toBe(port.frames.length);
   });
 });

@@ -6,9 +6,17 @@ import {
   type ByteSource,
 } from '@render-riff/frame-format';
 import { describe, expect, it } from 'vitest';
-import { ClipPlayer } from './player';
+import {
+  createClipPlayer,
+  playClipPlayer,
+  statusClipPlayer,
+  stopClipPlayer,
+  pauseClipPlayer,
+  seekClipPlayer,
+  isPlayingClipPlayer,
+} from './player';
 import type { ForwardedFrame } from './session';
-import { FakeClock } from './testing/fake-clock';
+import { createFakeClock, advanceFakeClock, pendingFakeClock } from './testing/fake-clock';
 import { framePayload } from './testing/fake-link';
 
 /** Frames 1..n with arkit = t0 + offsets (seconds). */
@@ -38,11 +46,11 @@ async function clipBytes(arkits: number[], receivedAts?: number[]): Promise<Uint
 }
 
 async function rig(arkits: number[], receivedAts?: number[]) {
-  const clock = new FakeClock();
+  const clock = createFakeClock();
   const bytes = await clipBytes(arkits, receivedAts);
   const frames: { f: ForwardedFrame; at: number }[] = [];
   let closed = 0;
-  const player = new ClipPlayer({
+  const player = createClipPlayer({
     open: () => {
       const src: ByteSource & { close(): Promise<void> } = {
         ...bytesSource(bytes),
@@ -67,42 +75,47 @@ describe('ClipPlayer', () => {
   it('honours arkit timestamp deltas and marks frames as recorded', async () => {
     const r = await rig([50, 50.1, 50.3, 50.35]);
     const t0 = r.clock.t;
-    await r.player.play('a.rrclip', false);
-    await r.clock.advance(0);
+    await playClipPlayer(r.player, 'a.rrclip', false);
+    await advanceFakeClock(r.clock, 0);
     expect(r.frames.map((x) => x.at - t0)).toEqual([0]);
-    await r.clock.advance(99);
+    await advanceFakeClock(r.clock, 99);
     expect(ids(r)).toEqual([1]);
-    await r.clock.advance(2);
+    await advanceFakeClock(r.clock, 2);
     expect(ids(r)).toEqual([1, 2]);
-    await r.clock.advance(200);
-    await r.clock.advance(50);
+    await advanceFakeClock(r.clock, 200);
+    await advanceFakeClock(r.clock, 50);
     expect(r.frames.map((x) => Math.round(x.at - t0))).toEqual([0, 100, 300, 350]);
     expect(r.frames.every((x) => x.f.source === 'recorded')).toBe(true);
     expect(r.frames[0]!.f.payload).toEqual(framePayload(1, 1000));
     // Not looping: finished and closed.
-    expect(r.player.status()).toMatchObject({ active: false, loops: 1, index: 3, count: 4 });
+    expect(statusClipPlayer(r.player)).toMatchObject({
+      active: false,
+      loops: 1,
+      index: 3,
+      count: 4,
+    });
     expect(r.closed()).toBe(1);
   });
 
   it('loops: ids repeat each pass with one frame interval between passes', async () => {
     const r = await rig([0, 0.1, 0.2]);
     const t0 = r.clock.t;
-    await r.player.play('a.rrclip', true);
-    await r.clock.advance(1000);
+    await playClipPlayer(r.player, 'a.rrclip', true);
+    await advanceFakeClock(r.clock, 1000);
     const first = ids(r).slice(0, 9);
     expect(first).toEqual([1, 2, 3, 1, 2, 3, 1, 2, 3]);
     // pass length = 0.2 s of deltas + one 100 ms interval = 300 ms
     expect(r.frames.slice(0, 7).map((x) => Math.round(x.at - t0))).toEqual([
       0, 100, 200, 300, 400, 500, 600,
     ]);
-    expect(r.player.status().loops).toBeGreaterThanOrEqual(3);
-    expect(r.player.status().active).toBe(true);
-    await r.player.stop();
+    expect(statusClipPlayer(r.player).loops).toBeGreaterThanOrEqual(3);
+    expect(statusClipPlayer(r.player).active).toBe(true);
+    await stopClipPlayer(r.player);
     const n = r.frames.length;
-    await r.clock.advance(1000);
+    await advanceFakeClock(r.clock, 1000);
     expect(r.frames.length).toBe(n);
-    expect(r.player.status().active).toBe(false);
-    expect(r.clock.pending).toBe(0);
+    expect(statusClipPlayer(r.player).active).toBe(false);
+    expect(pendingFakeClock(r.clock)).toBe(0);
   });
 
   it('paces across a phone restart (arkit rewind / jump) by receive-time deltas', async () => {
@@ -111,104 +124,104 @@ describe('ClipPlayer', () => {
     const recv = [0, 100, 200, 5000, 5100, 5200, 5300, 5400];
     const r = await rig(arkits, recv);
     const t0 = r.clock.t;
-    await r.player.play('a.rrclip', false);
-    await r.clock.advance(3000);
+    await playClipPlayer(r.player, 'a.rrclip', false);
+    await advanceFakeClock(r.clock, 3000);
     // The 4.8 s receive gap is clamped to 1 s: no burst, no multi-second stall.
     expect(r.frames.map((x) => Math.round(x.at - t0))).toEqual([
       0, 100, 200, 1200, 1300, 1400, 1500, 1600,
     ]);
-    expect(r.player.status().active).toBe(false);
+    expect(statusClipPlayer(r.player).active).toBe(false);
   });
 
   it('loop gap stays one nominal frame interval for a clip with a restart', async () => {
     const r = await rig([100, 100.1, 5, 5.1], [0, 100, 200, 300]);
     const t0 = r.clock.t;
-    await r.player.play('a.rrclip', true);
-    await r.clock.advance(1000);
+    await playClipPlayer(r.player, 'a.rrclip', true);
+    await advanceFakeClock(r.clock, 1000);
     expect(r.frames.slice(0, 6).map((x) => Math.round(x.at - t0))).toEqual([
       0, 100, 200, 300, 400, 500,
     ]);
     expect(ids(r).slice(0, 6)).toEqual([1, 2, 3, 4, 1, 2]);
-    await r.player.stop();
+    await stopClipPlayer(r.player);
   });
 
   it('pause stops emitting and resume continues with original spacing', async () => {
     const r = await rig([0, 0.1, 0.2, 0.3]);
-    await r.player.play('a.rrclip', false);
-    await r.clock.advance(150);
+    await playClipPlayer(r.player, 'a.rrclip', false);
+    await advanceFakeClock(r.clock, 150);
     expect(ids(r)).toEqual([1, 2]);
-    r.player.pause(true);
-    await r.clock.advance(5000);
+    pauseClipPlayer(r.player, true);
+    await advanceFakeClock(r.clock, 5000);
     expect(ids(r)).toEqual([1, 2]);
-    expect(r.player.status().paused).toBe(true);
-    r.player.pause(false);
+    expect(statusClipPlayer(r.player).paused).toBe(true);
+    pauseClipPlayer(r.player, false);
     const t = r.clock.t;
     // The frame that was due while paused plays right away, the rest keeps the original spacing.
-    await r.clock.advance(0);
+    await advanceFakeClock(r.clock, 0);
     expect(ids(r)).toEqual([1, 2, 3]);
     expect(r.frames[2]!.at - t).toBe(0);
-    await r.clock.advance(100);
+    await advanceFakeClock(r.clock, 100);
     expect(ids(r)).toEqual([1, 2, 3, 4]);
     expect(r.frames[3]!.at - t).toBe(100);
   });
 
   it('seek while playing continues from that frame; while paused emits it once', async () => {
     const r = await rig([0, 0.1, 0.2, 0.3, 0.4]);
-    await r.player.play('a.rrclip', false);
-    await r.clock.advance(10);
-    await r.player.seek(3);
-    await r.clock.advance(0);
+    await playClipPlayer(r.player, 'a.rrclip', false);
+    await advanceFakeClock(r.clock, 10);
+    await seekClipPlayer(r.player, 3);
+    await advanceFakeClock(r.clock, 0);
     expect(ids(r)).toEqual([1, 4]);
-    await r.clock.advance(100);
+    await advanceFakeClock(r.clock, 100);
     expect(ids(r)).toEqual([1, 4, 5]);
 
     const p = await rig([0, 0.1, 0.2, 0.3, 0.4]);
-    await p.player.play('a.rrclip', true);
-    await p.clock.advance(0);
-    p.player.pause(true);
-    await p.player.seek(2);
+    await playClipPlayer(p.player, 'a.rrclip', true);
+    await advanceFakeClock(p.clock, 0);
+    pauseClipPlayer(p.player, true);
+    await seekClipPlayer(p.player, 2);
     expect(ids(p)).toEqual([1, 3]);
-    expect(p.player.status().index).toBe(2);
-    await p.clock.advance(1000);
+    expect(statusClipPlayer(p.player).index).toBe(2);
+    await advanceFakeClock(p.clock, 1000);
     expect(ids(p)).toEqual([1, 3]);
-    p.player.pause(false);
-    await p.clock.advance(0);
+    pauseClipPlayer(p.player, false);
+    await advanceFakeClock(p.clock, 0);
     expect(ids(p)).toEqual([1, 3, 4]);
-    await p.clock.advance(100);
+    await advanceFakeClock(p.clock, 100);
     expect(ids(p)).toEqual([1, 3, 4, 5]);
-    await p.player.seek(99); // clamped to the last frame
-    expect(p.player.status().index).toBe(4);
-    await p.player.stop();
+    await seekClipPlayer(p.player, 99); // clamped to the last frame
+    expect(statusClipPlayer(p.player).index).toBe(4);
+    await stopClipPlayer(p.player);
   });
 
   it('play() replaces the current playback and stop() releases the file', async () => {
     const r = await rig([0, 0.1]);
-    await r.player.play('a.rrclip', true);
-    await r.player.play('a.rrclip', true);
+    await playClipPlayer(r.player, 'a.rrclip', true);
+    await playClipPlayer(r.player, 'a.rrclip', true);
     expect(r.closed()).toBe(1);
-    await r.player.stop();
+    await stopClipPlayer(r.player);
     expect(r.closed()).toBe(2);
   });
 
   it('an empty clip ends immediately', async () => {
     const r = await rig([]);
-    const st = await r.player.play('a.rrclip', true);
+    const st = await playClipPlayer(r.player, 'a.rrclip', true);
     expect(st.active).toBe(false);
     expect(r.frames.length).toBe(0);
   });
 
   it('an empty clip releases its file handle right away', async () => {
     const r = await rig([]);
-    await r.player.play('a.rrclip', false);
+    await playClipPlayer(r.player, 'a.rrclip', false);
     expect(r.closed()).toBe(1);
   });
 
   it('isPlaying is true while the file is still opening (live frames are gated before the await)', async () => {
-    const clock = new FakeClock();
+    const clock = createFakeClock();
     const bytes = await clipBytes([0, 0.1]);
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    const player = new ClipPlayer({
+    const player = createClipPlayer({
       open: async () => {
         await gate;
         return { ...bytesSource(bytes), close: () => Promise.resolve() };
@@ -218,25 +231,25 @@ describe('ClipPlayer', () => {
       setTimer: clock.setTimer,
       clearTimer: clock.clearTimer,
     });
-    const p = player.play('a.rrclip', false);
-    expect(player.isPlaying).toBe(true);
+    const p = playClipPlayer(player, 'a.rrclip', false);
+    expect(isPlayingClipPlayer(player)).toBe(true);
     release();
     await p;
-    expect(player.isPlaying).toBe(true);
-    await player.stop();
-    expect(player.isPlaying).toBe(false);
+    expect(isPlayingClipPlayer(player)).toBe(true);
+    await stopClipPlayer(player);
+    expect(isPlayingClipPlayer(player)).toBe(false);
   });
 
   it('isPlaying drops back to false when opening fails', async () => {
-    const clock = new FakeClock();
-    const player = new ClipPlayer({
+    const clock = createFakeClock();
+    const player = createClipPlayer({
       open: () => Promise.reject(new Error('nope')),
       emit: () => {},
       now: clock.now,
       setTimer: clock.setTimer,
       clearTimer: clock.clearTimer,
     });
-    await expect(player.play('a.rrclip', false)).rejects.toThrow('nope');
-    expect(player.isPlaying).toBe(false);
+    await expect(playClipPlayer(player, 'a.rrclip', false)).rejects.toThrow('nope');
+    expect(isPlayingClipPlayer(player)).toBe(false);
   });
 });

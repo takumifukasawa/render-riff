@@ -2,7 +2,7 @@ import net from 'node:net';
 import type { Duplex } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { encodeControlMessage } from '@render-riff/frame-format';
-import { SocketLink, tcpOpener } from './link';
+import { tcpOpener, createSocketLink } from './link';
 import { until } from './testing/fake-link';
 
 describe('SocketLink.closeAfterFlush', () => {
@@ -19,7 +19,7 @@ describe('SocketLink.closeAfterFlush', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const port = (server.address() as net.AddressInfo).port;
     try {
-      const link = new SocketLink('wifi', 'x', tcpOpener('127.0.0.1', port));
+      const link = createSocketLink('wifi', 'x', tcpOpener('127.0.0.1', port));
       await link.connect();
       const big = new Uint8Array(4 * 1024 * 1024);
       link.send(big);
@@ -50,7 +50,7 @@ describe('SocketLink.closeAfterFlush', () => {
     try {
       let sock: Duplex | null = null;
       const open = async () => (sock = await tcpOpener('127.0.0.1', port)());
-      const link = new SocketLink('wifi', 'x', open);
+      const link = createSocketLink('wifi', 'x', open);
       await link.connect();
       link.send(new Uint8Array(32 * 1024 * 1024));
       link.closeAfterFlush(100);

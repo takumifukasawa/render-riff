@@ -98,201 +98,225 @@ export interface ListenHandlers {
   /** The Listen connection ended (usbmuxd restarted or went away). */
   onClose?(err?: Error): void;
 }
-
 /** One request/reply exchange on a fresh connection (the socket may then be handed over). */
-class Exchange {
-  private buf: Buffer = Buffer.alloc(0);
-  constructor(readonly sock: net.Socket) {}
+type Exchange = {
+  buf: Buffer;
+  readonly sock: net.Socket;
+};
 
-  /** Wait for one packet. Leftover bytes after it stay in `rest`. */
-  readPacket(timeoutMs: number): Promise<PlistDict> {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => done(new UsbmuxError('usbmux: reply timeout')), timeoutMs);
-      const done = (err: Error | null, v?: PlistDict) => {
-        clearTimeout(timer);
-        this.sock.off('data', onData);
-        this.sock.off('error', onErr);
-        this.sock.off('close', onClose);
-        if (err) reject(err);
-        else resolve(v!);
-      };
-      const tryParse = () => {
-        try {
-          const pkt = decodeUsbmuxPacket(this.buf);
-          if (!pkt) return;
-          this.buf = this.buf.subarray(pkt.totalLength);
-          // Stop the flow so bytes after the reply are not emitted before the caller attaches.
-          this.sock.pause();
-          done(null, parsePlist(pkt.xml) as PlistDict);
-        } catch (e) {
-          done(e instanceof Error ? e : new UsbmuxError(String(e)));
-        }
-      };
-      const onData = (c: Buffer) => {
-        this.buf = Buffer.concat([this.buf, c]);
-        tryParse();
-      };
-      const onErr = (e: Error) => done(new UsbmuxError(`usbmux: ${e.message}`));
-      const onClose = () => done(new UsbmuxError('usbmux: connection closed before reply'));
-      this.sock.on('data', onData);
-      this.sock.on('error', onErr);
-      this.sock.on('close', onClose);
-      this.sock.resume();
-      tryParse();
-    });
-  }
-
-  /** Bytes received after the last parsed packet. */
-  takeRest(): Buffer {
-    const r = this.buf;
-    this.buf = Buffer.alloc(0);
-    return r;
-  }
+function createExchange(sock: net.Socket): Exchange {
+  const self: Exchange = {
+    buf: Buffer.alloc(0),
+    sock,
+  };
+  return self;
 }
 
-export class UsbmuxClient {
-  private readonly socketPath: string;
-  private readonly timeoutMs: number;
-  private tag = 1;
-
-  constructor(opts: UsbmuxOptions = {}) {
-    this.socketPath = opts.socketPath ?? USBMUXD_SOCKET;
-    this.timeoutMs = opts.timeoutMs ?? 3000;
-  }
-
-  private request(body: PlistDict): Promise<{ ex: Exchange; reply: PlistDict }> {
-    return new Promise((resolve, reject) => {
-      const sock = net.connect(this.socketPath);
-      const timer = setTimeout(() => {
-        sock.destroy();
-        reject(new UsbmuxError('usbmux: connect timeout'));
-      }, this.timeoutMs);
-      sock.once('error', (e) => {
-        clearTimeout(timer);
-        reject(new UsbmuxError(`usbmux: cannot reach ${this.socketPath}: ${e.message}`));
-      });
-      sock.once('connect', () => {
-        clearTimeout(timer);
-        sock.removeAllListeners('error');
-        const msg: PlistDict = {
-          ClientVersionString: 'render-riff-usbmux-1',
-          ProgName: 'render-riff',
-          kLibUSBMuxVersion: 3,
-          ...body,
-        };
-        sock.write(encodeUsbmuxPacket(this.tag++, buildPlist(msg)));
-        const ex = new Exchange(sock);
-        ex.readPacket(this.timeoutMs).then(
-          (reply) => resolve({ ex, reply }),
-          (e: unknown) => {
-            sock.destroy();
-            reject(e);
-          },
-        );
-      });
-    });
-  }
-
-  private static assertOk(reply: PlistDict, what: string): void {
-    const n = reply['Number'];
-    if (reply['MessageType'] !== 'Result' || typeof n !== 'number') {
-      throw new UsbmuxError(`usbmux: unexpected reply to ${what}`);
-    }
-    if (n !== UsbmuxResult.ok) throw new UsbmuxError(`usbmux: ${what} failed (Result ${n})`, n);
-  }
-
-  /** Devices attached over USB right now (network-paired entries are filtered out). */
-  async listDevices(): Promise<UsbDevice[]> {
-    const { ex, reply } = await this.request({ MessageType: 'ListDevices' });
-    ex.sock.destroy();
-    const list = reply['DeviceList'];
-    if (!Array.isArray(list)) throw new UsbmuxError('usbmux: ListDevices reply has no DeviceList');
-    return list
-      .map(toDevice)
-      .filter((d): d is UsbDevice => d !== null && d.connectionType === 'USB');
-  }
-
-  /** Subscribe to attach / detach events (USB only). Current devices arrive as attaches first. */
-  async listen(h: ListenHandlers): Promise<{ close(): void }> {
-    const { ex, reply } = await this.request({ MessageType: 'Listen' });
-    try {
-      UsbmuxClient.assertOk(reply, 'Listen');
-    } catch (e) {
-      ex.sock.destroy();
-      throw e;
-    }
-    const sock = ex.sock;
-    let buf = ex.takeRest();
-    let closed = false;
-    const usbIds = new Set<number>();
-    const drain = () => {
-      for (;;) {
-        const pkt = decodeUsbmuxPacket(buf);
+/** Wait for one packet. Leftover bytes after it stay in `rest`. */
+function readPacketExchange(self: Exchange, timeoutMs: number): Promise<PlistDict> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => done(new UsbmuxError('usbmux: reply timeout')), timeoutMs);
+    const done = (err: Error | null, v?: PlistDict) => {
+      clearTimeout(timer);
+      self.sock.off('data', onData);
+      self.sock.off('error', onErr);
+      self.sock.off('close', onClose);
+      if (err) reject(err);
+      else resolve(v!);
+    };
+    const tryParse = () => {
+      try {
+        const pkt = decodeUsbmuxPacket(self.buf);
         if (!pkt) return;
-        buf = buf.subarray(pkt.totalLength);
-        const ev = parsePlist(pkt.xml) as PlistDict;
-        if (ev['MessageType'] === 'Attached') {
-          const d = toDevice(ev);
-          if (d && d.connectionType === 'USB') {
-            usbIds.add(d.deviceId);
-            h.onAttach(d);
-          }
-        } else if (ev['MessageType'] === 'Detached' && typeof ev['DeviceID'] === 'number') {
-          if (usbIds.delete(ev['DeviceID'])) h.onDetach(ev['DeviceID']);
-        }
+        self.buf = self.buf.subarray(pkt.totalLength);
+        // Stop the flow so bytes after the reply are not emitted before the caller attaches.
+        self.sock.pause();
+        done(null, parsePlist(pkt.xml) as PlistDict);
+      } catch (e) {
+        done(e instanceof Error ? e : new UsbmuxError(String(e)));
       }
     };
-    let lastErr: Error | undefined;
-    sock.on('data', (c: Buffer) => {
-      buf = Buffer.concat([buf, c]);
-      try {
-        drain();
-      } catch (e) {
-        lastErr = e instanceof Error ? e : new Error(String(e));
-        sock.destroy();
+    const onData = (c: Buffer) => {
+      self.buf = Buffer.concat([self.buf, c]);
+      tryParse();
+    };
+    const onErr = (e: Error) => done(new UsbmuxError(`usbmux: ${e.message}`));
+    const onClose = () => done(new UsbmuxError('usbmux: connection closed before reply'));
+    self.sock.on('data', onData);
+    self.sock.on('error', onErr);
+    self.sock.on('close', onClose);
+    self.sock.resume();
+    tryParse();
+  });
+}
+
+/** Bytes received after the last parsed packet. */
+function takeRestExchange(self: Exchange): Buffer {
+  const r = self.buf;
+  self.buf = Buffer.alloc(0);
+  return r;
+}
+
+function assertOkReply(reply: PlistDict, what: string): void {
+  const n = reply['Number'];
+  if (reply['MessageType'] !== 'Result' || typeof n !== 'number') {
+    throw new UsbmuxError(`usbmux: unexpected reply to ${what}`);
+  }
+  if (n !== UsbmuxResult.ok) throw new UsbmuxError(`usbmux: ${what} failed (Result ${n})`, n);
+}
+export type UsbmuxClient = {
+  readonly socketPath: string;
+  readonly timeoutMs: number;
+  tag: number;
+  listDevices(): Promise<UsbDevice[]>;
+  listen(h: ListenHandlers): Promise<{ close(): void }>;
+  connect(deviceId: number, port: number): Promise<net.Socket>;
+};
+
+export function createUsbmuxClient(opts: UsbmuxOptions = {}): UsbmuxClient {
+  const self: UsbmuxClient = {
+    socketPath: opts.socketPath ?? USBMUXD_SOCKET,
+    timeoutMs: opts.timeoutMs ?? 3000,
+    tag: 1,
+    listDevices: () => listDevicesUsbmuxClient(self),
+    listen: (h) => listenUsbmuxClient(self, h),
+    connect: (deviceId, port) => connectUsbmuxClient(self, deviceId, port),
+  };
+  return self;
+}
+
+function requestUsbmuxClient(
+  self: UsbmuxClient,
+  body: PlistDict,
+): Promise<{ ex: Exchange; reply: PlistDict }> {
+  return new Promise((resolve, reject) => {
+    const sock = net.connect(self.socketPath);
+    const timer = setTimeout(() => {
+      sock.destroy();
+      reject(new UsbmuxError('usbmux: connect timeout'));
+    }, self.timeoutMs);
+    sock.once('error', (e) => {
+      clearTimeout(timer);
+      reject(new UsbmuxError(`usbmux: cannot reach ${self.socketPath}: ${e.message}`));
+    });
+    sock.once('connect', () => {
+      clearTimeout(timer);
+      sock.removeAllListeners('error');
+      const msg: PlistDict = {
+        ClientVersionString: 'render-riff-usbmux-1',
+        ProgName: 'render-riff',
+        kLibUSBMuxVersion: 3,
+        ...body,
+      };
+      sock.write(encodeUsbmuxPacket(self.tag++, buildPlist(msg)));
+      const ex = createExchange(sock);
+      readPacketExchange(ex, self.timeoutMs).then(
+        (reply) => resolve({ ex, reply }),
+        (e: unknown) => {
+          sock.destroy();
+          reject(e);
+        },
+      );
+    });
+  });
+}
+
+/** Devices attached over USB right now (network-paired entries are filtered out). */
+export async function listDevicesUsbmuxClient(self: UsbmuxClient): Promise<UsbDevice[]> {
+  const { ex, reply } = await requestUsbmuxClient(self, { MessageType: 'ListDevices' });
+  ex.sock.destroy();
+  const list = reply['DeviceList'];
+  if (!Array.isArray(list)) throw new UsbmuxError('usbmux: ListDevices reply has no DeviceList');
+  return list.map(toDevice).filter((d): d is UsbDevice => d !== null && d.connectionType === 'USB');
+}
+
+/** Subscribe to attach / detach events (USB only). Current devices arrive as attaches first. */
+export async function listenUsbmuxClient(
+  self: UsbmuxClient,
+  h: ListenHandlers,
+): Promise<{ close(): void }> {
+  const { ex, reply } = await requestUsbmuxClient(self, { MessageType: 'Listen' });
+  try {
+    assertOkReply(reply, 'Listen');
+  } catch (e) {
+    ex.sock.destroy();
+    throw e;
+  }
+  const sock = ex.sock;
+  let buf = takeRestExchange(ex);
+  let closed = false;
+  const usbIds = new Set<number>();
+  const drain = () => {
+    for (;;) {
+      const pkt = decodeUsbmuxPacket(buf);
+      if (!pkt) return;
+      buf = buf.subarray(pkt.totalLength);
+      const ev = parsePlist(pkt.xml) as PlistDict;
+      if (ev['MessageType'] === 'Attached') {
+        const d = toDevice(ev);
+        if (d && d.connectionType === 'USB') {
+          usbIds.add(d.deviceId);
+          h.onAttach(d);
+        }
+      } else if (ev['MessageType'] === 'Detached' && typeof ev['DeviceID'] === 'number') {
+        if (usbIds.delete(ev['DeviceID'])) h.onDetach(ev['DeviceID']);
       }
-    });
-    sock.on('error', (e) => (lastErr = e));
-    sock.on('close', () => {
-      if (!closed) h.onClose?.(lastErr);
-    });
-    sock.resume();
+    }
+  };
+  let lastErr: Error | undefined;
+  sock.on('data', (c: Buffer) => {
+    buf = Buffer.concat([buf, c]);
     try {
       drain();
     } catch (e) {
-      // Garbage that arrived together with the Listen Result: do not leak the socket (the
-      // watcher retries every couple of seconds).
+      lastErr = e instanceof Error ? e : new Error(String(e));
+      sock.destroy();
+    }
+  });
+  sock.on('error', (e) => (lastErr = e));
+  sock.on('close', () => {
+    if (!closed) h.onClose?.(lastErr);
+  });
+  sock.resume();
+  try {
+    drain();
+  } catch (e) {
+    // Garbage that arrived together with the Listen Result: do not leak the socket (the
+    // watcher retries every couple of seconds).
+    closed = true;
+    sock.destroy();
+    throw e;
+  }
+  return {
+    close() {
       closed = true;
       sock.destroy();
-      throw e;
-    }
-    return {
-      close() {
-        closed = true;
-        sock.destroy();
-      },
-    };
-  }
+    },
+  };
+}
 
-  /**
-   * Open a TCP connection to `port` on the device. Resolves with the socket, which from then on
-   * carries the device's raw byte stream (bytes that arrived with the Result are pushed back).
-   * The socket is returned **paused**: attach listeners, then call `resume()`.
-   */
-  async connect(deviceId: number, port: number): Promise<net.Socket> {
-    const { ex, reply } = await this.request({
-      MessageType: 'Connect',
-      DeviceID: deviceId,
-      PortNumber: toNetworkPort(port),
-    });
-    try {
-      UsbmuxClient.assertOk(reply, 'Connect');
-    } catch (e) {
-      ex.sock.destroy();
-      throw e;
-    }
-    const rest = ex.takeRest();
-    if (rest.length > 0) ex.sock.unshift(rest);
-    return ex.sock;
+/**
+ * Open a TCP connection to `port` on the device. Resolves with the socket, which from then on
+ * carries the device's raw byte stream (bytes that arrived with the Result are pushed back).
+ * The socket is returned **paused**: attach listeners, then call `resume()`.
+ */
+export async function connectUsbmuxClient(
+  self: UsbmuxClient,
+  deviceId: number,
+  port: number,
+): Promise<net.Socket> {
+  const { ex, reply } = await requestUsbmuxClient(self, {
+    MessageType: 'Connect',
+    DeviceID: deviceId,
+    PortNumber: toNetworkPort(port),
+  });
+  try {
+    assertOkReply(reply, 'Connect');
+  } catch (e) {
+    ex.sock.destroy();
+    throw e;
   }
+  const rest = takeRestExchange(ex);
+  if (rest.length > 0) ex.sock.unshift(rest);
+  return ex.sock;
 }
