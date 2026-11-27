@@ -34,3 +34,7 @@ Entries below use one heading per item (date + title).
 
 - S402 measured per-pass timestamp sums 9-10x larger than the frame span (first pass begin -> last pass end) on Metal; a 30x16 bloom mip read 1.2 ms. The per-lane GPU ms in the VFX HUD and `docs/references/stage3-budget.md` are per-pass readings, so they may be inflated in the same way (not verified for compute passes).
 - Fix: report a frame span (one begin/end pair around all passes) as the budget figure; keep per-pass values for relative comparison only. Stage-4 acceptance criteria use the span (draft v2, D402).
+
+## vitest times out under machine load (2026-11-27)
+- Symptom: `harness check` fails vitest with 5000 ms timeouts (`build-flags.test.ts`, `no-backdrop-filter.test.ts`) or "Timeout waiting for worker to respond" while parallel worktrees run checks; a re-run on a quieter machine passes (933/933).
+- Fix idea: raise the timeout only for the file-scanning tests, or cap vitest workers in the check; do not weaken assertions.
