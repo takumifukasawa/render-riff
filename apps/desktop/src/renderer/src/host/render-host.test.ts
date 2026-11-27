@@ -407,7 +407,7 @@ describe('RenderHost render graph (T404)', () => {
       host.graphJSON()!.views.find((v) => v.name === name)?.passes ?? null;
     f.tick();
     // T407's post chain, then the test's own post pass; one encode per view
-    const POST = ['bloom', 'tonemap', 'grade', 'post-both'];
+    const POST = ['bloom', 'tonemap', 'grade', 'post-fallback', 'post-both'];
     expect(passesOf('game')).toEqual(['opaque-both', ...POST, 'encode', 'present']);
     expect(passesOf('scene')).toEqual(['opaque-both', ...POST, 'encode', 'present']);
     expect(host.stats().render.views).toContainEqual({ name: 'scene', width: 960, height: 540 });
