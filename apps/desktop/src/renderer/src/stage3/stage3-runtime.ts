@@ -152,6 +152,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   for (const s of layer.paramSets()) params.register(s);
   params.register(fieldCtl.pass.params);
   params.register(free.params);
+  // Host post chain (`bloom.*`, `tonemap.*`, T407): MIDI-bindable from this view's targets too.
+  for (const set of d.host.post.sets) params.register(set);
   // Output fit (crop / letterbox, crop offset): MIDI-bindable, applied to the rig live.
   const cam = bindCameraParams(c.rig, c);
   // The O key (and the panel buttons) change the view's mode: keep the param (MIDI) in step.

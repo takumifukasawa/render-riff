@@ -10,12 +10,25 @@
  *                                     half decode, a sub-region)
  *   graph.compareCanvas(view, surface) at the next frame: debug-tap readback of the view's
  *                                     `encoded` (sRGB) + the canvas pixels inside the letterbox
- *                                     rect, and `scene` (linear) re-encoded on the CPU vs `encoded`
+ *                                     rect, and `graded` (display-linear post output, T407)
+ *                                     re-encoded on the CPU vs `encoded`
  *   graph.hdrProbe()                  T405 (A1 + capture round trip): a 256x144 graph built like
  *                                     the host's (declareHostGraph: linear rgba16float scene ->
  *                                     encode) with one test pass that writes a capture texture
  *                                     (real upload + rgba8unorm-srgb view) and an emissive 4.0
- *                                     into `scene`; reads back `scene` and `encoded`
+ *                                     into `scene`; reads back `scene` and `encoded` (post with
+ *                                     bloom off + tonemap `none`: the T405 round trip)
+ *   graph.setPost(values | null)      T407: set host post params by global id (`bloom.enabled`,
+ *                                     `tonemap.mode`, ...); null = back to the defaults
+ *   graph.timings()                   T407: the host graph's frame span + per-pass ms
+ *   graph.postTiming(o)               T407: GPU cost of the post chain alone: a host graph at
+ *                                     o.width x o.height, frames run one at a time (submit ->
+ *                                     onSubmittedWorkDone wall ms), alternating blocks with the
+ *                                     defaults (bloom + ACES) and with bloom off + tonemap none
+ *   graph.postProbe(spec)             T407 (A2, A3): a 256x144 host graph (declareHostGraph) with
+ *                                     fixed post settings; a test pass writes a pattern (impulse
+ *                                     block / patches / non-finite texels) into `scene`; reads
+ *                                     back `tonemapped`, `graded`, `encoded` and the bloom mips
  *   graph.stats()                     host stats (per-view executed frames: `viewFrames`)
  *   graph.diffViews(a, b)             at the next frame: both views' `encoded` (sRGB) targets read back,
  *                                     b resampled (nearest) to a's size, mean |a - b| (T421)
@@ -27,17 +40,27 @@
  * Plain functions over the host (no class).
  */
 import { RenderGraph } from '@render-riff/render-graph';
-import { clearPass } from '@render-riff/render-graph/standard';
-import type { GraphJSON } from '@render-riff/render-graph';
+import {
+  bloomLevelCount,
+  clearPass,
+  POST_NAMES,
+  type BloomSettings,
+  type TonemapSettings,
+} from '@render-riff/render-graph/standard';
+import type { ParamValue } from '@render-riff/params';
+import type { GraphJSON, GraphTimings } from '@render-riff/render-graph';
 import { linearToSrgb } from '@render-riff/gpu-pass';
 import { captureTextureView, createCaptureTexture } from '../capture/capture-textures';
 import {
   declareHostGraph,
   GRAPH_ENCODED,
+  GRAPH_GRADED,
   GRAPH_SCENE,
+  GRAPH_TONEMAPPED,
   HOST_QUEUES,
-  PRESENT_MONITOR,
+  STANDALONE_EXCLUDE,
 } from './host-graph';
+import { fixedPostSettings } from './post-params';
 import type { HostStats, RenderHost } from './render-host';
 import { letterbox, type RenderResolutionPreset } from './render-resolution';
 import type { SurfaceName } from './surfaces';
@@ -60,7 +83,7 @@ export interface CanvasCompare {
   /** Canvas vs `encoded`, 0..255 per channel. */
   maxDiff: number;
   diffPixels: number;
-  /** `scene` (linear) clamped + sRGB-encoded on the CPU vs `encoded` (the GPU encode), 0..255. */
+  /** `graded` (display-linear) sRGB-encoded on the CPU vs `encoded` (the GPU encode), 0..255. */
   encodeMaxDiff: number;
   /** Largest linear value in `scene` (> 1 = HDR content). */
   sceneMax: number;
@@ -92,6 +115,11 @@ export interface GraphTestHook {
   probe(): Promise<ProbeResult>;
   compareCanvas(view: string, surface: SurfaceName): Promise<CanvasCompare>;
   hdrProbe(): Promise<HdrProbeResult>;
+  setPost(values: Record<string, ParamValue> | null): void;
+  /** The host graph's timings (frame span + per-pass GPU / CPU ms). */
+  timings(): GraphTimings | null;
+  postProbe(spec: PostProbeSpec): Promise<PostProbeResult>;
+  postTiming(o: PostTimingOptions): Promise<PostTimingResult>;
   stats(): HostStats;
   diffViews(a: string, b: string): Promise<ViewDiff>;
   keyOnSurface(surface: SurfaceName, key: string, times?: number): boolean;
@@ -193,13 +221,17 @@ function compareCanvas(
       const size = { width: canvas.width, height: canvas.height };
       const rect = letterbox(render, size);
       // same task as the submit: the copy reads this frame, the canvas still shows it
-      const tap = Promise.all([g.readback(view, GRAPH_ENCODED), g.readback(view, GRAPH_SCENE)]);
+      const tap = Promise.all([
+        g.readback(view, GRAPH_ENCODED),
+        g.readback(view, GRAPH_SCENE),
+        g.readback(view, GRAPH_GRADED),
+      ]);
       const c2 = new OffscreenCanvas(rect.width, rect.height);
       const ctx = c2.getContext('2d', { willReadFrequently: true })!;
       ctx.drawImage(canvas, rect.x, rect.y, rect.width, rect.height, 0, 0, rect.width, rect.height);
       const px = ctx.getImageData(0, 0, rect.width, rect.height).data;
       tap
-        .then(([rb, scene]) => {
+        .then(([rb, scene, graded]) => {
           const compared = rect.width === rb.width && rect.height === rb.height;
           const bgra = rb.format.startsWith('bgra');
           let maxDiff = 0;
@@ -221,10 +253,15 @@ function compareCanvas(
             if (d > 0) diffPixels++;
             if (d > maxDiff) maxDiff = d;
           }
-          // the GPU encode vs the CPU sRGB curve on the same frame's linear scene
-          const enc = encodeDiff(scene.data, rb.data, bgra, rb.width * rb.height);
+          // the GPU encode vs the CPU sRGB curve on the same frame's post output
+          const enc = encodeDiff(graded.data, rb.data, bgra, rb.width * rb.height);
+          const texels = scene.width * scene.height;
+          let sceneMax = 0;
+          for (let i = 0; i < texels; i++)
+            for (let c = 0; c < 3; c++) sceneMax = Math.max(sceneMax, scene.data[i * 4 + c]!);
           resolve({
-            ...enc,
+            encodeMaxDiff: enc.encodeMaxDiff,
+            sceneMax,
             format: rb.format,
             render,
             canvas: size,
@@ -306,23 +343,21 @@ function diffViews(host: RenderHost, a: string, b: string): Promise<ViewDiff> {
 }
 
 function encodeDiff(
-  scene: ArrayLike<number>,
+  linear: ArrayLike<number>,
   encoded: ArrayLike<number>,
   bgra: boolean,
   texels: number,
-): { encodeMaxDiff: number; sceneMax: number } {
+): { encodeMaxDiff: number } {
   let encodeMaxDiff = 0;
-  let sceneMax = 0;
   for (let i = 0; i < texels; i++) {
     for (let c = 0; c < 3; c++) {
-      const v = scene[i * 4 + c]!;
-      if (v > sceneMax) sceneMax = v;
+      const v = linear[i * 4 + c]!;
       const want = Math.round(linearToSrgb(Math.min(1, Math.max(0, v))) * 255);
       const got = encoded[i * 4 + (bgra ? 2 - c : c)]!;
       encodeMaxDiff = Math.max(encodeMaxDiff, Math.abs(want - got));
     }
   }
-  return { encodeMaxDiff, sceneMax };
+  return { encodeMaxDiff };
 }
 
 const HDR_W = 256; // A1: 256x144
@@ -368,7 +403,8 @@ async function hdrProbe(
   bmp.close();
   const module = device.createShaderModule({ label: 'hdr probe', code: HDR_PROBE_WGSL });
   const g = new RenderGraph({ device, queues: HOST_QUEUES });
-  declareHostGraph(g, canvasFormat);
+  // the T405 round trip: no bloom, tonemap `none` (= the old clamp)
+  declareHostGraph(g, canvasFormat, fixedPostSettings({ enabled: false }, { mode: 'none' }));
   let pipeline: GPURenderPipeline | null = null;
   let group: GPUBindGroup | null = null;
   g.add({
@@ -407,7 +443,7 @@ async function hdrProbe(
     name: 'hdr-probe',
     camera: null,
     resolution: { width: HDR_W, height: HDR_H },
-    exclude: ['present', PRESENT_MONITOR], // no canvas: `encoded` is the last target
+    exclude: STANDALONE_EXCLUDE, // no canvas: `encoded` is the last target
   };
   try {
     g.runFrame([view], { time: 0, dt: 0, frameIndex: 0 });
@@ -439,6 +475,353 @@ async function hdrProbe(
   }
 }
 
+/** T407 post probe input. Values are scene-linear (grey unless `rgb`). */
+export type PostPattern =
+  /** `value` in a `size` x `size` block centred at (128, 72) (even-aligned), 0 elsewhere. */
+  | { kind: 'impulse'; value: number; size: number }
+  /** Vertical stripes: `values[i]` (grey) in column band i of equal width. */
+  | { kind: 'patches'; values: number[] }
+  /** 0.5 grey with NaN / +Inf / -Inf / +-1e6 texels scattered, and a 16x16 NaN block. */
+  | { kind: 'nonfinite' };
+
+export interface PostProbeSpec {
+  pattern: PostPattern;
+  bloom?: Partial<BloomSettings>;
+  tonemap?: Partial<TonemapSettings>;
+}
+
+export interface PostProbeResult {
+  size: { width: number; height: number };
+  /** `tonemapped` (display-linear, before grade) RGBA floats, row-major. */
+  tonemapped: number[];
+  /** `encoded` (sRGB bytes) as RGBA (bgra canvases swapped back). */
+  encoded: number[];
+  /** Every value finite, per resource (`bloom/<mip>` for the levels run, `bloomCombine/0`). */
+  finite: Record<string, boolean>;
+  /** Largest RGB value per resource (finite ones). */
+  max: Record<string, number>;
+  levels: number;
+}
+
+const POST_W = 256;
+const POST_H = 144;
+
+const POST_PROBE_WGSL = /* wgsl */ `
+@group(0) @binding(0) var pat: texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return vec4f(p * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
+}
+@fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  return vec4f(textureLoad(pat, vec2i(pos.xy), 0).rgb, 1.0);
+}
+`;
+
+function postPattern(p: PostPattern, w: number, h: number): Float32Array<ArrayBuffer> {
+  const d = new Float32Array(w * h * 4);
+  const set = (x: number, y: number, v: number) => {
+    const o = (y * w + x) * 4;
+    d[o] = v;
+    d[o + 1] = v;
+    d[o + 2] = v;
+    d[o + 3] = 1;
+  };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) set(x, y, 0);
+  if (p.kind === 'impulse') {
+    const x0 = w / 2 - p.size / 2;
+    const y0 = h / 2 - p.size / 2;
+    for (let y = 0; y < p.size; y++) for (let x = 0; x < p.size; x++) set(x0 + x, y0 + y, p.value);
+  } else if (p.kind === 'patches') {
+    const band = w / p.values.length;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++)
+        set(x, y, p.values[Math.min(p.values.length - 1, Math.floor(x / band))]!);
+  } else {
+    const bad = [NaN, Infinity, -Infinity, 1e6, -1e6];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) set(x, y, 0.5);
+    let k = 0;
+    for (let y = 3; y < h; y += 7)
+      for (let x = (y * 5) % 11; x < w; x += 11) set(x, y, bad[k++ % bad.length]!);
+    for (let y = 60; y < 76; y++) for (let x = 40; x < 56; x++) set(x, y, NaN);
+    // one channel only non-finite as well
+    d[(10 * w + 10) * 4 + 1] = NaN;
+    d[(12 * w + 20) * 4 + 2] = Infinity;
+  }
+  return d;
+}
+
+export interface PostTimingOptions {
+  width: number;
+  height: number;
+  /** Frames per setting (split into alternating blocks of 10). */
+  frames: number;
+}
+
+export interface PostTimingResult {
+  /** Median / mean submit -> GPU-done wall ms per frame. */
+  on: { median: number; mean: number };
+  off: { median: number; mean: number };
+  /**
+   * GPU ms between the end of the pattern pass and the end of a marker render pass after
+   * `grade` (render-pass timestampWrites; null without `timestamp-query`).
+   */
+  gpuOn: { median: number; mean: number } | null;
+  gpuOff: { median: number; mean: number } | null;
+}
+
+async function postTiming(
+  device: GPUDevice,
+  canvasFormat: GPUTextureFormat,
+  o: PostTimingOptions,
+): Promise<PostTimingResult> {
+  const pat = device.createTexture({
+    label: 'post timing pattern',
+    size: [o.width, o.height],
+    format: 'rgba32float',
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+  });
+  device.queue.writeTexture(
+    { texture: pat },
+    postPattern({ kind: 'patches', values: [0.05, 0.5, 2, 10, 0.2, 40] }, o.width, o.height),
+    { bytesPerRow: o.width * 16 },
+    [o.width, o.height],
+  );
+  const bloom = { ...fixedPostSettings().bloom() };
+  const tone = { ...fixedPostSettings().tonemap() };
+  const g = new RenderGraph({ device, queues: HOST_QUEUES });
+  declareHostGraph(g, canvasFormat, { bloom: () => bloom, tonemap: () => tone });
+  const module = device.createShaderModule({ label: 'post timing', code: POST_PROBE_WGSL });
+  let pipeline: GPURenderPipeline | null = null;
+  let group: GPUBindGroup | null = null;
+  g.add({
+    name: 'post-timing',
+    queue: 'transparent',
+    writes: [GRAPH_SCENE],
+    encode(encoder, ctx) {
+      const scene = ctx.resources.texture(GRAPH_SCENE);
+      pipeline ??= device.createRenderPipeline({
+        label: 'post timing',
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vs' },
+        fragment: { module, entryPoint: 'fs', targets: [{ format: scene.format }] },
+      });
+      group ??= device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: pat.createView() }],
+      });
+      const pass = encoder.beginRenderPass({
+        label: 'post timing',
+        colorAttachments: [{ view: scene.mip(0), loadOp: 'clear', storeOp: 'store' }],
+        timestampWrites: qs ? { querySet: qs, endOfPassWriteIndex: 0 } : undefined,
+      });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.draw(3);
+      pass.end();
+    },
+  });
+  const ts = device.features.has('timestamp-query');
+  const qs = ts ? device.createQuerySet({ type: 'timestamp', count: 2 }) : null;
+  const qResolve = ts
+    ? device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
+      })
+    : null;
+  const qRead = ts
+    ? device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
+    : null;
+  g.declare({ kind: 'texture', name: 'post-timing-marker', size: { width: 1, height: 1 } });
+  g.add(
+    {
+      name: 'post-timing-marker',
+      queue: 'post',
+      writes: ['post-timing-marker'],
+      encode(encoder, ctx) {
+        encoder
+          .beginRenderPass({
+            label: 'post timing marker',
+            colorAttachments: [
+              {
+                view: ctx.resources.texture('post-timing-marker').mip(0),
+                loadOp: 'clear',
+                storeOp: 'store',
+              },
+            ],
+            timestampWrites: qs ? { querySet: qs, endOfPassWriteIndex: 1 } : undefined,
+          })
+          .end();
+        if (qs) {
+          encoder.resolveQuerySet(qs, 0, 2, qResolve!, 0);
+          encoder.copyBufferToBuffer(qResolve!, 0, qRead!, 0, 16);
+        }
+      },
+    },
+    { after: 'grade' },
+  );
+  const gpu = { on: [] as number[], off: [] as number[] };
+  const view = {
+    name: 'post-timing',
+    camera: null,
+    resolution: { width: o.width, height: o.height },
+    exclude: STANDALONE_EXCLUDE,
+  };
+  const times = { on: [] as number[], off: [] as number[] };
+  const stat = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b);
+    return { median: s[Math.floor(s.length / 2)]!, mean: s.reduce((a, b) => a + b, 0) / s.length };
+  };
+  try {
+    // warm-up: pipelines + allocation for both settings
+    for (const on of [true, false, true]) {
+      bloom.enabled = on;
+      tone.mode = on ? 'aces' : 'none';
+      g.runFrame([view], { time: 0, dt: 0, frameIndex: 0 });
+      await device.queue.onSubmittedWorkDone();
+    }
+    let frame = 0;
+    for (let block = 0; block < Math.ceil(o.frames / 10) * 2; block++) {
+      const on = block % 2 === 0;
+      bloom.enabled = on;
+      tone.mode = on ? 'aces' : 'none';
+      for (let i = 0; i < 10; i++) {
+        const t0 = performance.now();
+        g.runFrame([view], { time: 0, dt: 0, frameIndex: ++frame });
+        await device.queue.onSubmittedWorkDone();
+        (on ? times.on : times.off).push(performance.now() - t0);
+        if (qRead) {
+          await qRead.mapAsync(GPUMapMode.READ);
+          const t = new BigInt64Array(qRead.getMappedRange().slice(0));
+          qRead.unmap();
+          const ms = Number(t[1]! - t[0]!) / 1e6;
+          if (ms >= 0 && ms < 1000) (on ? gpu.on : gpu.off).push(ms);
+        }
+      }
+    }
+    return {
+      on: stat(times.on),
+      off: stat(times.off),
+      gpuOn: gpu.on.length ? stat(gpu.on) : null,
+      gpuOff: gpu.off.length ? stat(gpu.off) : null,
+    };
+  } finally {
+    g.destroy();
+    pat.destroy();
+    qs?.destroy();
+    qResolve?.destroy();
+    qRead?.destroy();
+  }
+}
+
+async function postProbe(
+  device: GPUDevice,
+  canvasFormat: GPUTextureFormat,
+  spec: PostProbeSpec,
+): Promise<PostProbeResult> {
+  const pat = device.createTexture({
+    label: 'post probe pattern',
+    size: [POST_W, POST_H],
+    format: 'rgba32float',
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+  });
+  device.queue.writeTexture(
+    { texture: pat },
+    postPattern(spec.pattern, POST_W, POST_H),
+    { bytesPerRow: POST_W * 16 },
+    [POST_W, POST_H],
+  );
+  const settings = fixedPostSettings(spec.bloom, spec.tonemap);
+  const g = new RenderGraph({ device, queues: HOST_QUEUES });
+  declareHostGraph(g, canvasFormat, settings);
+  const module = device.createShaderModule({ label: 'post probe', code: POST_PROBE_WGSL });
+  let pipeline: GPURenderPipeline | null = null;
+  let group: GPUBindGroup | null = null;
+  g.add({
+    name: 'post-probe',
+    queue: 'transparent',
+    writes: [GRAPH_SCENE],
+    encode(encoder, ctx) {
+      const scene = ctx.resources.texture(GRAPH_SCENE);
+      pipeline ??= device.createRenderPipeline({
+        label: 'post probe',
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vs' },
+        fragment: { module, entryPoint: 'fs', targets: [{ format: scene.format }] },
+      });
+      group ??= device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: pat.createView() }],
+      });
+      const pass = encoder.beginRenderPass({
+        label: 'post probe',
+        colorAttachments: [{ view: scene.mip(0), loadOp: 'clear', storeOp: 'store' }],
+      });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.draw(3);
+      pass.end();
+    },
+  });
+  const view = {
+    name: 'post-probe',
+    camera: null,
+    resolution: { width: POST_W, height: POST_H },
+    exclude: STANDALONE_EXCLUDE,
+  };
+  try {
+    g.runFrame([view], { time: 0, dt: 0, frameIndex: 0 });
+    const bloomH = g.handle(view.name, POST_NAMES.bloom);
+    const mips = bloomH && bloomH.kind === 'texture' ? bloomH.mipLevelCount : 1;
+    const b = settings.bloom();
+    const levels = b.enabled ? bloomLevelCount(b, mips) : 0;
+    const taps: Array<[string, Promise<{ data: ArrayLike<number> }>]> = [
+      ['scene', g.readback(view.name, GRAPH_SCENE)],
+      ['tonemapped', g.readback(view.name, GRAPH_TONEMAPPED)],
+      ['graded', g.readback(view.name, GRAPH_GRADED)],
+      ['encoded', g.readback(view.name, GRAPH_ENCODED)],
+    ];
+    for (let i = 0; i < levels; i++)
+      taps.push([`bloom/${i}`, g.readback(view.name, POST_NAMES.bloom, { mip: i })]);
+    if (levels > 0) taps.push(['bloomCombine/0', g.readback(view.name, POST_NAMES.bloomCombine)]);
+    const got = await Promise.all(taps.map(([, p]) => p));
+    const finite: Record<string, boolean> = {};
+    const max: Record<string, number> = {};
+    taps.forEach(([name], i) => {
+      if (name === 'scene') return; // the input holds the non-finite values on purpose
+      const data = got[i]!.data;
+      let ok = true;
+      let m = -Infinity;
+      for (let k = 0; k < data.length; k++) {
+        const v = data[k]!;
+        if (!Number.isFinite(v)) ok = false;
+        else if (k % 4 !== 3 && v > m) m = v; // max over RGB (alpha is 1)
+      }
+      finite[name] = ok;
+      max[name] = m;
+    });
+    const enc = await g.readback(view.name, GRAPH_ENCODED);
+    const bgra = enc.format.startsWith('bgra');
+    const encoded = Array.from(enc.data);
+    if (bgra)
+      for (let k = 0; k < encoded.length; k += 4) {
+        const r = encoded[k + 2]!;
+        encoded[k + 2] = encoded[k]!;
+        encoded[k] = r;
+      }
+    return {
+      size: { width: POST_W, height: POST_H },
+      tonemapped: Array.from(got[1]!.data),
+      encoded,
+      finite,
+      max,
+      levels,
+    };
+  } finally {
+    g.destroy();
+    pat.destroy();
+  }
+}
+
 export function graphTestHook(host: RenderHost): GraphTestHook {
   return {
     json: () => host.graphJSON(),
@@ -454,6 +837,23 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
       const device = host.device;
       if (!device || !host.format) return Promise.reject(new Error('no device'));
       return hdrProbe(device, host.format);
+    },
+    setPost: (values) => {
+      if (values === null) host.post.reset();
+      else
+        for (const [id, v] of Object.entries(values))
+          if (!host.post.set(id, v)) throw new Error(`no post param ${id}`);
+    },
+    timings: () => host.graph?.timings() ?? null,
+    postTiming: (o) => {
+      const device = host.device;
+      if (!device || !host.format) return Promise.reject(new Error('no device'));
+      return postTiming(device, host.format, o);
+    },
+    postProbe: (spec) => {
+      const device = host.device;
+      if (!device || !host.format) return Promise.reject(new Error('no device'));
+      return postProbe(device, host.format, spec);
     },
     stats: () => host.stats(),
     diffViews: (a, b) => diffViews(host, a, b),

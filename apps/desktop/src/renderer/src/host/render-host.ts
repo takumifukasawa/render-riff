@@ -18,7 +18,7 @@
  * view's scale), not at the canvas size. Graph `FrameInfo`: `time` = HostFrame time (the one
  * clock), `dt` = the simulation dt (`simDt`), `frameIndex` = HostFrame index.
  * T405 (host-graph.ts): `scene` is linear rgba16float; `encode` -> `encoded` (sRGB, canvas format)
- * -> `hud` -> `present`.
+ * -> `hud` -> `present`. T407: post (bloom -> tonemap -> grade) before `encode`; params `post`.
  *
  * Also: canvas configuration on the device (`configureCanvas`), one-shot frame callbacks in the
  * same loop (`requestFrame`, used by the capture schedulers instead of their own rAF), device-loss
@@ -35,11 +35,13 @@ import {
 } from '@render-riff/render-graph';
 import {
   declareHostGraph,
+  ENCODE_RAW,
   GRAPH_MONITOR,
   GRAPH_OUTPUT,
   HOST_QUEUES,
   PRESENT_MONITOR,
 } from './host-graph';
+import { createPostParams, postSettings, type PostParams } from './post-params';
 import {
   DEFAULT_RENDER_RESOLUTION,
   isRenderResolutionPreset,
@@ -172,6 +174,8 @@ export class RenderHost {
   private readonly storageBytes: number;
   readonly skipper: TimeSkipper;
   readonly accumulator: TimeAccumulator;
+  /** T407: the post chain's params (`bloom.*`, `tonemap.*`), read by the graph every frame. */
+  readonly post: PostParams = createPostParams();
 
   private devicePromise: Promise<GPUDevice> | null = null;
   private dev: GPUDevice | null = null;
@@ -315,8 +319,9 @@ export class RenderHost {
         for (const l of [...this.passErrorListeners]) l(e);
       },
     });
-    // T405: linear HDR `scene` -> `encode` (sRGB, canvas format) -> `hud` -> `present`.
-    declareHostGraph(g, format);
+    // T405 / T407: linear HDR `scene` -> post (bloom, tonemap, grade) -> `encode` (sRGB, canvas
+    // format) -> `hud` -> `present`.
+    declareHostGraph(g, format, postSettings(this.post));
     for (const { pass, at } of this.pendingPasses.splice(0)) g.add(pass, at);
     this.graph_ = g;
   }
@@ -401,7 +406,13 @@ export class RenderHost {
         const output = v.output();
         if (!output) continue;
         const monitor = v.monitor?.() ?? null;
-        const exclude = monitor ? v.exclude : [...(v.exclude ?? []), PRESENT_MONITOR];
+        // one encode per view: from `graded` (post on) or from `scene` (the view skips `post`)
+        const postOn = !v.queues || v.queues.includes('post');
+        const exclude = [
+          ...(v.exclude ?? []),
+          postOn ? ENCODE_RAW : 'encode',
+          ...(monitor ? [] : [PRESENT_MONITOR]),
+        ];
         views.push({
           name: v.name,
           camera: v.camera(),

@@ -61,7 +61,24 @@ export function fakeDevice(features: string[] = []): GPUDevice & { log: FakeLog 
       return { count: d.count, destroy: () => {} } as unknown as GPUQuerySet;
     },
     createCommandEncoder: () => fakeEncoder(log),
+    createShaderModule: (d: GPUShaderModuleDescriptor) => ({ label: d.label, code: d.code }),
+    createBindGroupLayout: (d: GPUBindGroupLayoutDescriptor) => ({ label: d.label }),
+    createPipelineLayout: (d: GPUPipelineLayoutDescriptor) => ({ label: d.label }),
+    createRenderPipeline(d: GPURenderPipelineDescriptor) {
+      log.calls.push(`createRenderPipeline ${d.label}`);
+      return { label: d.label };
+    },
+    createBindGroup: (d: GPUBindGroupDescriptor) => ({ label: d.label, entries: d.entries }),
+    createSampler: (d?: GPUSamplerDescriptor) => ({ label: d?.label }),
     queue: {
+      /** Every writeBuffer: [buffer label, bytes copied]. */
+      writes: [] as Array<[string, ArrayBuffer]>,
+      writeBuffer(b: GPUBuffer, _offset: number, data: BufferSource) {
+        const bytes = ArrayBuffer.isView(data)
+          ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+          : data.slice(0);
+        device.queue.writes.push([b.label, bytes as ArrayBuffer]);
+      },
       submit: () => log.calls.push('submit'),
       onSubmittedWorkDone: () =>
         new Promise<undefined>((r) => pendingDone.push(() => r(undefined))),
@@ -79,7 +96,14 @@ export function fakeDevice(features: string[] = []): GPUDevice & { log: FakeLog 
 export function fakeEncoder(log: FakeLog = { calls: [] }): GPUCommandEncoder & { log: FakeLog } {
   const pass = (kind: string, label?: string) => {
     log.calls.push(`${kind} ${label ?? ''}`.trim());
-    return { end: () => {} };
+    return {
+      end: () => {},
+      setPipeline: () => {},
+      setBindGroup: () => {},
+      setViewport: () => {},
+      draw: () => {},
+      dispatchWorkgroups: () => {},
+    };
   };
   return {
     log,

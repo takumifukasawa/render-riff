@@ -4,6 +4,7 @@ import { MidiPanel } from '../midi/MidiPanel';
 import { PRESETS } from '../look/presets';
 import { MonitorControl } from '../ui/MonitorControl';
 import { RenderResolutionControl } from '../ui/RenderResolutionControl';
+import { PostControl } from '../ui/PostControl';
 import { FunctionSwitcher, type FunctionSwitcherProps } from '../editor/functions/FunctionSwitcher';
 import type { LayoutMode } from './shortcuts';
 
@@ -91,6 +92,7 @@ export function OperatorPanel({
         </button>
       )}
       <RenderResolutionControl />
+      <PostControl />
       <MonitorControl />
       <MidiPanel />
       <MetricsReadout samples={samples} />
