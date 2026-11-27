@@ -30,4 +30,10 @@ describe('last-good document', () => {
   it('a missing sources / params block is empty', () => {
     expect(parseLastGood({ version: 1 })).toEqual(emptyLastGood());
   });
+
+  it('R401: keeps the crash-loop marker only when it is exactly true', () => {
+    expect(parseLastGood({ version: 1, restoring: true })?.restoring).toBe(true);
+    expect(parseLastGood({ version: 1, restoring: 'yes' })).toEqual(emptyLastGood());
+    expect(parseLastGood({ version: 1 })?.restoring).toBeUndefined();
+  });
 });

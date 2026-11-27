@@ -246,6 +246,8 @@ export type RenderHost = {
   lostAt: number;
   awaitingFirstFrame: boolean;
   postFailed: string[];
+  /** Panic mode of the last graph frame (leaving panic resets the disabled passes, R401). */
+  panicPrev: PanicMode;
   readonly clients: HostClient[];
   readonly oneShots: Map<number, (t: number) => void>;
   nextOneShot: number;
@@ -307,6 +309,7 @@ export function createRenderHost(o: RenderHostOptions = {}): RenderHost {
     lostAt: 0,
     awaitingFirstFrame: false,
     postFailed: [],
+    panicPrev: 'off',
     clients: [],
     oneShots: new Map<number, (t: number) => void>(),
     nextOneShot: 1,
@@ -612,7 +615,11 @@ export function failedPassesRenderHost(self: RenderHost): string[] {
   return (self.graph_ ? graphErrors(self.graph_) : []).filter((e) => e.disabled).map((e) => e.pass);
 }
 
-/** Give every pass disabled by a throw another try (the fix was applied / the operator asked). */
+/**
+ * Give every pass disabled by a throw another try (the fix was applied / the operator asked).
+ * Called by the engine service after every successful apply, and by the host itself on the first
+ * graph frame after the panic action went back to `off` (R401).
+ */
 export function resetFailedPassesRenderHost(self: RenderHost): void {
   const g = self.graph_;
   if (g) for (const e of graphErrors(g)) if (e.disabled) resetGraphPass(g, e.pass);
@@ -733,6 +740,8 @@ function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
   if (views.length === 0) return;
   self.lastViews = views;
   const mode = self.panic.mode();
+  if (mode === 'off' && self.panicPrev !== 'off') resetFailedPassesRenderHost(self);
+  self.panicPrev = mode;
   // The post chain failed (a pass disabled by a throw): the fallback blit stands in for it.
   self.postFailed = graphErrors(g)
     .filter(

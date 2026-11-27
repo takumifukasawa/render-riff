@@ -124,3 +124,61 @@ describe('frame uniform (fragment contract)', () => {
     expect(out[30]).toBe(0);
   });
 });
+
+describe('user fragment pipelines during device loss (R401)', () => {
+  /** A host whose device can be lost: device() is null, acquire() still hands out the old one. */
+  function lossyHost() {
+    const a = stubDevice();
+    let current: GPUDevice | null = a.device;
+    const f = createUserFragment({
+      label: 't',
+      device: () => current,
+      acquire: () => Promise.resolve(a.device),
+      now: () => 0,
+    });
+    return { f, a, lose: () => (current = null), restore: (d: GPUDevice) => (current = d) };
+  }
+
+  it('an apply while the device is lost fails clearly and builds nothing on the dead device', async () => {
+    const h = lossyHost();
+    h.lose();
+    h.f.supersede(1);
+    const r = await h.f.apply('A', 1);
+    expect(r.status).toBe('failed');
+    expect(r.pipelineError?.message).toMatch(/recovering/);
+    expect(h.a.built).toHaveLength(0);
+  });
+
+  it('a build that finishes after the loss is not staged', async () => {
+    let release: () => void = () => {};
+    const a = stubDevice(() => new Promise<void>((r) => (release = r)));
+    let current: GPUDevice | null = a.device;
+    const f = createUserFragment({
+      label: 't',
+      device: () => current,
+      acquire: () => Promise.resolve(a.device),
+      now: () => 0,
+    });
+    f.supersede(1);
+    const done = f.apply('A', 1);
+    await new Promise((r) => setTimeout(r, 0));
+    current = null;
+    release();
+    const r = await done;
+    expect(r.status).toBe('failed');
+    expect(r.pipelineError?.message).toMatch(/recovering/);
+  });
+
+  it('a pipeline staged on a device lost before the swap is never reported applied', async () => {
+    const h = lossyHost();
+    h.f.supersede(1);
+    const done = h.f.apply('A', 1);
+    await new Promise((r) => setTimeout(r, 0));
+    const b = stubDevice();
+    h.restore(b.device); // the old device died before the frame boundary
+    h.f.swap();
+    const r = await done;
+    expect(r.status).toBe('failed');
+    expect(h.f.current(b.device)).toBeNull();
+  });
+});

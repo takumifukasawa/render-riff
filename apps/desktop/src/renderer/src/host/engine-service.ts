@@ -69,14 +69,22 @@ import {
   type SceneViewSettings,
 } from '../stage3/view/scene-view';
 import { openMonitorWindow, type MonitorWindow, type OpenMonitorOptions } from './monitor-windows';
-import type { EngineCommand, FunctionApplied, MidiStateEvent } from './protocol';
+import type {
+  EngineCommand,
+  FunctionApplied,
+  LastGoodRestoreState,
+  MidiStateEvent,
+} from './protocol';
 import type { MidiInput } from '../midi/midi-input';
 import type { RenderHost } from './render-host';
 import {
   onDeviceRestoredRenderHost,
+  renderResolutionRenderHost,
+  resetFailedPassesRenderHost,
   setRenderResolutionRenderHost,
   statsRenderHost,
 } from './render-host';
+import { isRenderResolutionPreset } from './render-resolution';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
 import type { EngineEndpoint } from './transport';
@@ -85,6 +93,23 @@ const SKETCH = 'default';
 const SKETCH_PATH = `sketches/${SKETCH}/acceleration.glsl`;
 const HUD_MS = 250;
 const MIDI_SLOTS = 16;
+/** `dev.measure`: at most this many scripted applies (R401: the count comes off the port). */
+export const MAX_MEASURE_COUNT = 1000;
+/**
+ * Last-good entries that are not params of a ParamSet (R401, decision 0011 #15 "same picture"):
+ * the grade LUT file and the render resolution preset, saved in `params` under these ids.
+ */
+export const LAST_GOOD_LUT_ID = 'grade.lut.path';
+export const LAST_GOOD_RESOLUTION_ID = 'render.resolution';
+const RESERVED_PARAM_IDS: ReadonlySet<string> = new Set([
+  LAST_GOOD_LUT_ID,
+  LAST_GOOD_RESOLUTION_ID,
+]);
+/**
+ * Crash-loop breaker (R401): rendered host frames after the restore applies before the
+ * `restoring` marker is cleared from the last-good file.
+ */
+export const RESTORE_STABLE_FRAMES = 120;
 
 export interface EngineServiceDeps {
   endpoint: EngineEndpoint;
@@ -110,6 +135,11 @@ export interface EngineServiceDeps {
    * the same mirror as `midi.slots`; its state goes to the editor as `midi.state`.
    */
   midi?: MidiSource;
+  /**
+   * Register the `dev.measure` command (default: measure builds only, `VITE_RENDER_RIFF_MEASURE`
+   * > 0). Off = the command does not exist on the port.
+   */
+  devMeasure?: boolean;
   /** Monitor window opener (tests); default host/monitor-windows.ts on this page. */
   openMonitor?: (
     name: MonitorName,
@@ -210,8 +240,19 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // --- last-good persistence (T410): sources that went live + the param values ----------------
   // `applied` = the text of every function whose apply succeeded; `paramState` = the last known
   // value of every param (host post params + the stage-3 HUD params, kept while the view is closed).
+  // `paramState` also holds the LUT path and the render preset (RESERVED_PARAM_IDS).
   const applied = new Map<string, string>();
   const paramState: Record<string, LastGoodParam> = {};
+  /** Function ids / param ids the editor set this session (the start restore never overrides them). */
+  const userApplied = new Set<string>();
+  const userParams = new Set<string>();
+  let lut: LutStatus = { path: '', error: '' };
+  /** Start restore + crash-loop breaker state (R401; `hud.tick` `engine.lastGood`). */
+  const restore: { state: LastGoodRestoreState; skipped: string[]; baseFrame: number | null } = {
+    state: 'none',
+    skipped: [],
+    baseFrame: null,
+  };
   let savedParams = '';
   let lastSaveAt = -Infinity;
   const lastGoodApi = d.lastGood;
@@ -219,33 +260,41 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     for (const [id, v] of Object.entries(d.host.post.values())) paramState[id] = v as LastGoodParam;
     const hud = runtime?.snapshot().params;
     if (hud) for (const [id, v] of Object.entries(hud)) paramState[id] = v as LastGoodParam;
+    paramState[LAST_GOOD_LUT_ID] = lut.path;
+    paramState[LAST_GOOD_RESOLUTION_ID] = renderResolutionRenderHost(d.host);
   };
-  const saveLastGood = (): void => {
-    if (!lastGoodApi) return;
+  const saveLastGood = (): Promise<void> => {
+    if (!lastGoodApi) return Promise.resolve();
     readParams();
     const doc: LastGood = {
       version: 1,
       sources: Object.fromEntries(applied),
       params: { ...paramState },
+      ...(restore.state === 'restoring' ? { restoring: true as const } : {}),
     };
     savedParams = JSON.stringify(doc.params);
     lastSaveAt = Date.now();
-    lastGoodApi.save(doc).catch((e: unknown) => console.warn('[engine] last-good save failed', e));
+    return lastGoodApi
+      .save(doc)
+      .catch((e: unknown) => console.warn('[engine] last-good save failed', e));
   };
-  /** Param changes between applies (HUD, MIDI): saved at most once a second. */
+  /** Param changes between applies (HUD, MIDI): read every tick, saved at most once a second. */
   const saveParamsIfChanged = (): void => {
-    if (!lastGoodApi || Date.now() - lastSaveAt < 1000) return;
     readParams();
-    if (JSON.stringify(paramState) !== savedParams) saveLastGood();
+    if (!lastGoodApi || Date.now() - lastSaveAt < 1000) return;
+    if (JSON.stringify(paramState) !== savedParams) void saveLastGood();
   };
 
   endpoint.handle('function.apply', async ({ id, text }): Promise<FunctionApplied> => {
     const apply = appliers.get(id);
     if (!apply) throw new Error(`unknown function ${id}`);
+    userApplied.add(id);
     const o = await apply(text);
     if (o?.status === 'applied') {
       applied.set(id, text);
-      saveLastGood();
+      // the fix is live: passes disabled by a throw get another try (R401)
+      resetFailedPassesRenderHost(d.host);
+      void saveLastGood();
     }
     return o === null
       ? { id, revision: null, status: 'queued', diagnostics: null }
@@ -318,6 +367,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   // --- stage 3 -------------------------------------------------------------------------------
   let stage3Open = d.stage3Open ?? STAGE3_AUTOSHOW;
+  const monitors = new Map<MonitorName, { win: MonitorWindow; detach: () => void }>();
   let runtime: Stage3Runtime | null = null;
   let sceneSettings: SceneViewSettings = { ...DEFAULT_SCENE_SETTINGS };
   const MONITOR_SURFACE: Record<MonitorName, SurfaceName> = {
@@ -347,11 +397,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       });
       // A new runtime starts from its defaults: bring back the saved / last known values.
       for (const [id, v] of Object.entries(paramState)) {
-        if (!id.startsWith('bloom.') && !id.startsWith('tonemap.'))
+        if (!id.startsWith('bloom.') && !id.startsWith('tonemap.') && !RESERVED_PARAM_IDS.has(id))
           runtime.setParam(id, v as ParamValue);
       }
       syncMonitors();
     } else if (runtime && (!stage3Open || !canvas)) {
+      readParams(); // the view's params as they are now, not as of the last HUD tick
       runtime.dispose();
       runtime = null;
     }
@@ -360,6 +411,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     if (open === stage3Open) return;
     stage3Open = open;
     syncStage3();
+    // the monitors show views of the stage-3 runtime: they close with it (R401)
+    if (!open) for (const m of [...monitors.keys()]) closeMonitor(m, true);
     endpoint.emit({ type: 'stage3.open', open });
   };
   endpoint.emit({ type: 'stage3.open', open: stage3Open });
@@ -370,6 +423,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('field.action', ({ action }) => runtime?.fieldAction(action));
   endpoint.onCommand('free.reanchor', () => runtime?.reanchorFree());
   endpoint.onCommand('param.set', ({ id, value }) => {
+    userParams.add(id);
     // host post params (`bloom.*`, `tonemap.*`, T407) exist without the stage-3 view
     if (d.host.post.set(id, value)) return;
     if (id.startsWith('panic.')) {
@@ -380,12 +434,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       console.warn(`[engine] param.set: no param ${id} (stage-3 view closed?)`);
   });
 
-  let lut: LutStatus = { path: '', error: '' };
-  endpoint.onCommand('grade.lut', ({ path }) => {
-    void loadGradeLut(d.host, d.sketch, path).then((status) => {
+  const setLut = (path: string) =>
+    loadGradeLut(d.host, d.sketch, path).then((status) => {
       lut = status;
       if (status.error) console.warn(`[post] grade.lut: ${status.error}`);
     });
+  endpoint.onCommand('grade.lut', ({ path }) => {
+    userParams.add(LAST_GOOD_LUT_ID);
+    void setLut(path);
   });
 
   subscribeOutputSurfaces(d.surfaces, (name, canvas) => {
@@ -399,8 +455,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   syncStage3();
 
   // --- device recovery (T410): the Engine restores itself (order -10); the stage-3 runtime has no
-  // state worth migrating (sources live in active-layer / active-field, params in `paramState`),
-  // so it is closed and opened again on the new device ----------------------------------------
+  // state worth migrating (sources live in active-layer / active-field, which hand a new layer /
+  // pass the last good text where the newest failed; params in `paramState`), so it is closed and
+  // opened again on the new device -------------------------------------------------------------
   onDeviceRestoredRenderHost(d.host, () => {
     readParams(); // (the HUD tick may be up to 250 ms behind the loss)
     if (runtime) {
@@ -431,7 +488,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   midiListeners.add((slots) => applyControlSlots(panicBindings, slots));
 
   // --- monitor windows + scene view (T421) ---------------------------------------------------
-  const monitors = new Map<MonitorName, { win: MonitorWindow; detach: () => void }>();
   const emitMonitors = () =>
     endpoint.emit({
       type: 'monitor.state',
@@ -455,6 +511,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const setMonitorOpen = (m: MonitorName, open: boolean) => {
     if (!open) return closeMonitor(m, true);
     if (monitors.has(m)) return;
+    if (!stage3Open) {
+      // R401: the monitors are views of the stage-3 runtime; without it they would stay black
+      console.warn(`[engine] monitor ${m}: open the stage-3 view first`);
+      emitMonitors(); // the editor's button goes back to the real (closed) state
+      return;
+    }
     const win = openMonitor(m, { onClosed: () => closeMonitor(m, false) });
     if (!win) {
       console.warn(`[engine] monitor ${m}: window.open refused`);
@@ -493,29 +555,36 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
 
   // --- render resolution (all views) ---------------------------------------------------------
-  endpoint.onCommand('render.resolution', ({ preset }) =>
-    setRenderResolutionRenderHost(d.host, preset),
-  );
-
-  // --- dev: measure --------------------------------------------------------------------------
-  let measured = false;
-  endpoint.onCommand('dev.measure', ({ count }) => {
-    if (measured || !controller || count <= 0) return;
-    measured = true;
-    void runMeasure(
-      {
-        apply: (text) => controller.apply(text),
-        frames: () => getStatsEngine(engine).frames,
-        beginRun: (id) => beginRunApplyMetrics(controller.metrics, id),
-        samples: (runId) => samplesApplyMetrics(controller.metrics, runId),
-        meta: () => ({
-          ...window.api?.versions,
-          particleCount: getStatsEngine(engine).particleCount,
-        }),
-      },
-      count,
-    );
+  endpoint.onCommand('render.resolution', ({ preset }) => {
+    userParams.add(LAST_GOOD_RESOLUTION_ID);
+    setRenderResolutionRenderHost(d.host, preset);
   });
+
+  // --- dev: measure (measure builds only: it replaces the live stage-1 shader, R401) ----------
+  let measured = false;
+  if (d.devMeasure ?? MEASURE_COUNT > 0) {
+    endpoint.onCommand('dev.measure', ({ count }) => {
+      if (measured || !controller) return;
+      if (!Number.isInteger(count) || count < 1 || count > MAX_MEASURE_COUNT) {
+        console.warn(`[engine] dev.measure: bad count ${String(count)} (1..${MAX_MEASURE_COUNT})`);
+        return;
+      }
+      measured = true;
+      void runMeasure(
+        {
+          apply: (text) => controller.apply(text),
+          frames: () => getStatsEngine(engine).frames,
+          beginRun: (id) => beginRunApplyMetrics(controller.metrics, id),
+          samples: (runId) => samplesApplyMetrics(controller.metrics, runId),
+          meta: () => ({
+            ...window.api?.versions,
+            particleCount: getStatsEngine(engine).particleCount,
+          }),
+        },
+        count,
+      );
+    });
+  }
 
   // --- capture debug view (a dev view in the output window; T411) ----------------------------
   let captureDebugOpen = d.captureDebugOpen ?? false;
@@ -555,40 +624,84 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           'grade.lut.path': lut.path,
           'grade.lut.error': lut.error,
         },
+        lastGood: { state: restore.state, skipped: [...restore.skipped] },
       },
       stage3: runtime?.snapshot() ?? null,
     });
     saveParamsIfChanged();
+    // crash-loop breaker: the restored sources drew a run of frames, the marker goes
+    if (
+      restore.state === 'restoring' &&
+      restore.baseFrame !== null &&
+      statsRenderHost(d.host).rendered - restore.baseFrame >= RESTORE_STABLE_FRAMES
+    ) {
+      restore.state = 'restored';
+      void saveLastGood();
+    }
   }, HUD_MS);
 
   // --- restore the last-good document at start (T410) -------------------------------------------
   // Params first (the post chain applies at once; stage-3 params wait in `paramState` for the
-  // view), then the sources through the normal apply path (compile, RevisionGate, swap at a frame
-  // boundary). Skipped in `npm run measure` runs: they time scripted applies on the defaults.
+  // view; the LUT and the render preset too), then the sources through the normal apply path
+  // (compile, RevisionGate, swap at a frame boundary). What the editor set meanwhile is newer and
+  // stays (R401). Skipped in `npm run measure` runs: they time scripted applies on the defaults.
+  // Crash-loop breaker (R401): the file carries `restoring: true` from just before the source
+  // applies until RESTORE_STABLE_FRAMES frames were rendered after them; a start that still finds
+  // it set (the previous restore crashed or hung the output) starts without the saved sources and
+  // says so in `hud.tick` (`engine.lastGood`, FailureControl).
+  const restoreParams = async (params: LastGood['params']) => {
+    for (const [id, v] of Object.entries(params)) {
+      if (userParams.has(id)) continue;
+      if (id === LAST_GOOD_LUT_ID) {
+        if (typeof v === 'string' && v !== '') await setLut(v);
+        continue;
+      }
+      if (id === LAST_GOOD_RESOLUTION_ID) {
+        if (isRenderResolutionPreset(v)) setRenderResolutionRenderHost(d.host, v);
+        continue;
+      }
+      paramState[id] = v;
+      try {
+        d.host.post.set(id, v as ParamValue);
+      } catch {
+        /* a stale value: the defaults stand */
+      }
+    }
+  };
   const restored: Promise<void> =
     lastGoodApi && MEASURE_COUNT <= 0
       ? (async () => {
           const saved = parseLastGood(await lastGoodApi.load().catch(() => null));
           if (!saved) return;
-          for (const [id, v] of Object.entries(saved.params)) {
-            paramState[id] = v;
-            try {
-              d.host.post.set(id, v as ParamValue);
-            } catch {
-              /* a stale value: the defaults stand */
-            }
+          await restoreParams(saved.params);
+          const sources = Object.entries(saved.sources).filter(([id]) => appliers.has(id));
+          if (saved.restoring) {
+            restore.state = 'skipped';
+            restore.skipped = sources.map(([id]) => id);
+            console.warn(
+              `[engine] last-good: the previous start did not survive restoring its sources; started without them (${restore.skipped.join(', ')})`,
+            );
+            await saveLastGood(); // clears the marker (and drops the sources: they are not live)
+            return;
           }
-          for (const [id, v] of Object.entries(saved.sources)) applied.set(id, v);
+          for (const [id, v] of sources) if (!userApplied.has(id)) applied.set(id, v);
+          if (sources.length === 0) return;
           if (!(await whenEngineReady(engine, 30_000))) return;
-          for (const [id, text] of Object.entries(saved.sources)) {
-            const apply = appliers.get(id);
-            if (!apply) continue;
+          restore.state = 'restoring';
+          await saveLastGood(); // the marker is on disk before any saved code runs
+          for (const [id, text] of sources) {
+            if (userApplied.has(id)) continue; // the editor applied this function meanwhile
+            const apply = appliers.get(id)!;
             const o = await apply(text).catch(() => null);
-            if (o && o.status !== 'applied' && o.status !== 'stale') applied.delete(id);
+            const failed = o && o.status !== 'applied' && o.status !== 'stale';
+            // only drop our own text (a user apply that went live meanwhile stays)
+            if (failed && applied.get(id) === text) applied.delete(id);
           }
+          restore.baseFrame = statsRenderHost(d.host).rendered;
+          void saveLastGood(); // the sources that failed to restore are gone from the file too
           emitSources(); // the editor shows the running code, not only the file text
           console.info(
-            `[engine] last-good restored: ${Object.keys(saved.sources).length} sources, ${Object.keys(saved.params).length} params`,
+            `[engine] last-good restored: ${sources.length} sources, ${Object.keys(saved.params).length} params`,
           );
         })()
       : Promise.resolve();

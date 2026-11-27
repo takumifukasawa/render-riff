@@ -28,11 +28,11 @@ vi.mock('@render-riff/field', async (importActual) => {
 
 afterEach(() => resetActiveField());
 
-function fakePass(initial = '// built-in') {
+function fakePass(initial = '// built-in', fails: (glsl: string) => boolean = () => false) {
   let src = initial;
   const applyUpdate = vi.fn(async (glsl: string) => {
     src = glsl;
-    return { revision: 1, status: 'applied', diagnostics: [] };
+    return { revision: 1, status: fails(glsl) ? 'compile-failed' : 'applied', diagnostics: [] };
   });
   return { pass: { source: () => src, applyUpdate } as unknown as AppFieldPass, applyUpdate };
 }
@@ -54,5 +54,29 @@ describe('active field seam', () => {
     expect(f.applyUpdate).toHaveBeenCalledWith('// saved');
     seedFieldSource('// older');
     expect(f.applyUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('R401: a new pass (device restore) starts from the last good text, not a newer failed one', async () => {
+    const broken = (g: string) => g.includes('broken');
+    const a = fakePass('// built-in', broken);
+    setActiveFieldPass(a.pass);
+    expect(await applyFieldUpdate('// good')).toMatchObject({ status: 'applied' });
+    expect(await applyFieldUpdate('// broken')).toMatchObject({ status: 'compile-failed' });
+    setActiveFieldPass(null);
+    const b = fakePass('// built-in', broken);
+    setActiveFieldPass(b.pass);
+    expect(b.applyUpdate).toHaveBeenCalledTimes(1);
+    expect(b.applyUpdate).toHaveBeenCalledWith('// good');
+  });
+
+  it('R401: a queued text (outcome unknown) is still handed to the next pass', async () => {
+    const a = fakePass();
+    setActiveFieldPass(a.pass);
+    await applyFieldUpdate('// good');
+    setActiveFieldPass(null);
+    expect(await applyFieldUpdate('// queued')).toBeNull();
+    const b = fakePass();
+    setActiveFieldPass(b.pass);
+    expect(b.applyUpdate).toHaveBeenCalledWith('// queued');
   });
 });

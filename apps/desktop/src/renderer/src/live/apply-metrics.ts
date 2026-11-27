@@ -34,6 +34,11 @@ export interface ApplySample {
 
 export type ApplyOutcomeStatus =
   'applied' | 'compile-failed' | 'gpu-failed' | 'host-error' | 'stale' | 'disposed';
+
+/** A compile / GPU / host failure (the pass kept its previous pipeline, if it had one). */
+export function isFailedApplyStatus(s: ApplyOutcomeStatus): boolean {
+  return s === 'compile-failed' || s === 'gpu-failed' || s === 'host-error';
+}
 export type ApplyMetrics = {
   readonly ring: ApplySample[];
   runId: string | null;

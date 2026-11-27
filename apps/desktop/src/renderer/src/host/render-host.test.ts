@@ -19,6 +19,7 @@ import {
   afterNextGraphFrameRenderHost,
   graphJSONRenderHost,
   setRenderResolutionRenderHost,
+  resetFailedPassesRenderHost,
 } from './render-host';
 import { HOST_QUEUES } from './host-graph';
 
@@ -485,5 +486,49 @@ describe('RenderHost render graph (T404)', () => {
     expect(graphJSONRenderHost(host)!.views.map((v) => v.name)).toEqual(['game']);
     expect(log).toEqual(Array(4).fill(['opaque-both', 'post-both']).flat());
     expect(statsRenderHost(host).viewFrames).toEqual({ game: 107 });
+  });
+
+  it('R401: a pass disabled by an encode throw gets another try when panic goes back to off', async () => {
+    const { g, f, host } = setup();
+    let throws = true;
+    const ran: number[] = [];
+    addPassRenderHost(host, {
+      name: 'flaky',
+      queue: 'opaque',
+      writes: ['scene'],
+      encode: () => {
+        if (throws) throw new Error('boom');
+        ran.push(1);
+      },
+    });
+    await acquireDeviceRenderHost(host);
+    const canvasTex = g.context.getCurrentTexture();
+    addClientRenderHost(host, { frame: () => {} });
+    addViewRenderHost(host, {
+      name: 'v',
+      canvasSize: () => ({ width: 320, height: 200 }),
+      output: () => canvasTex as unknown as GPUTexture,
+      camera: () => null,
+    });
+    f.tick();
+    expect(statsRenderHost(host).failedPasses).toEqual(['flaky']);
+    throws = false; // the fix
+    f.tick();
+    expect(statsRenderHost(host).failedPasses).toEqual(['flaky']); // stays disabled
+    host.panic.setMode('bypass');
+    f.tick();
+    expect(statsRenderHost(host).failedPasses).toEqual(['flaky']);
+    host.panic.setMode('off');
+    f.tick();
+    expect(statsRenderHost(host).failedPasses).toEqual([]);
+    expect(ran.length).toBeGreaterThan(0);
+    // the explicit reset (after a successful apply) works the same way
+    throws = true;
+    f.tick();
+    expect(statsRenderHost(host).failedPasses).toEqual(['flaky']);
+    throws = false;
+    resetFailedPassesRenderHost(host);
+    f.tick();
+    expect(statsRenderHost(host).failedPasses).toEqual([]);
   });
 });

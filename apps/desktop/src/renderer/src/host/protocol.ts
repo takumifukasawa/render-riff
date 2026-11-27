@@ -126,6 +126,13 @@ export interface Stage3Hud {
   params: Record<string, ParamValue>;
 }
 
+/**
+ * The last-good restore at start (R401): `none` (nothing to restore), `restoring` (the saved
+ * sources were applied, waiting for a run of good frames), `restored`, or `skipped` (the previous
+ * start did not survive its restore: started without the saved sources, `skipped` = their ids).
+ */
+export type LastGoodRestoreState = 'none' | 'restoring' | 'restored' | 'skipped';
+
 export interface EngineHud {
   fps: number;
   frames: number;
@@ -134,6 +141,7 @@ export interface EngineHud {
   host: HostStats;
   /** Post chain params by global id (`bloom.*`, `tonemap.*`, `grade.*`, `fullpass.*`) + `grade.lut.path` / `grade.lut.error`. */
   post: Record<string, ParamValue>;
+  lastGood: { state: LastGoodRestoreState; skipped: string[] };
 }
 
 /** The output side's MIDI input (T411): what the editor's MIDI panel shows. */
