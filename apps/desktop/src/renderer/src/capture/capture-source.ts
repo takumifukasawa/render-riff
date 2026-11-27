@@ -184,4 +184,3 @@ export function createCaptureSource(kind: CaptureInputKind, hub: PortHub): Captu
 export function createLiveCaptureSource(ports: FramePortProvider): CaptureSource {
   return createCaptureSource('live', createPortHub(ports));
 }
-
