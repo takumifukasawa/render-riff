@@ -115,3 +115,8 @@ The orchestrator ran `git merge ... | grep CONFLICT; orca worktree rm --delete-b
 - Symptom: a GLSL shader compiles through naga but `createShaderModule` fails with "must only be called from uniform control flow" (or, the other way round, a workaround stops working after an Electron bump). A std140 `float[]` / `vec2[]` uniform block compiles everywhere and silently reads wrong values.
 - Cause: naga validates GLSL, Tint validates WGSL uniformity on its own; Chromium's `uniform_buffer_standard_layout` removed the stride error for std140 arrays.
 - Fix / if it recurs: run `npm run test:tint-probes -w @render-riff/desktop` (`docs/references/tint-probes.md`); a flipped probe tells which rule changed. User uniform blocks are linted in `crates/shader-compiler` (`uniform_layout_diagnostics`); slots only get explicit-LOD helpers.
+
+## 2026-11-27 Parallel tasks that all edit the render host re-conflict on every merge
+- Symptom: T421 had to merge stage4 three times (after T405, T406, T407), each time in host/render-host.ts, host-graph.ts, graph-test-hook.ts, stage3.spec.ts and docs/architecture.md; each round cost a full check (~10 min under load).
+- Cause: tasks running in parallel from the same base all edited the same host registration files and the same e2e spec.
+- If it recurs: before launching a parallel batch, list the files each task will touch; do not run two tasks that both restructure apps/desktop/src/renderer/src/host/* at the same time. Merge the long-running one first, or give the other task a narrow registration hook to call instead of editing the host.
