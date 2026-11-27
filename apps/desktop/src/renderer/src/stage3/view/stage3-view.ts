@@ -31,7 +31,13 @@ import {
   type CaptureKey,
 } from '../../capture/capture-textures';
 import { decodeJpeg, DEFAULT_DECODER } from '../../capture/view/jpeg';
-import { LatestScheduler } from '../../capture/view/latest-scheduler';
+import {
+  LatestScheduler,
+  createLatestScheduler,
+  startLatestScheduler,
+  pushLatestScheduler,
+  stopLatestScheduler,
+} from '../../capture/view/latest-scheduler';
 import { isSaneSection, isSaneSize } from '../../capture/view/limits';
 import { BackgroundPass } from '../background/background-pass';
 import { DEFAULT_CUBE_DISTANCE, DEFAULT_CUBE_SIZE, placeCubeInFront } from '../background/cube';
@@ -258,7 +264,7 @@ export class Stage3View {
     this.background = createBackgroundParams(o.background);
     this.scale = o.scale ?? 1;
     // Capture ingest is scheduled in the host loop (no rAF of its own).
-    this.scheduler = new LatestScheduler<CapturedFrame>({
+    this.scheduler = createLatestScheduler<CapturedFrame>({
       process: (f) => this.ingest(f),
       requestFrame: (cb) => o.host.requestFrame(() => cb()),
       cancelFrame: (h) => o.host.cancelFrame(h),
@@ -389,8 +395,8 @@ export class Stage3View {
   start(): void {
     if (this.started) return;
     this.started = true;
-    this.scheduler.start();
-    this.unsub = this.o.source?.onFrame((f) => this.scheduler.push(f)) ?? null;
+    startLatestScheduler(this.scheduler);
+    this.unsub = this.o.source?.onFrame((f) => pushLatestScheduler(this.scheduler, f)) ?? null;
     if (this.o.domInput !== false) {
       this.detachInput = attachInput(
         this.o.canvas,
@@ -424,7 +430,7 @@ export class Stage3View {
     this.unsub = null;
     this.detachInput?.();
     this.detachInput = null;
-    this.scheduler.stop();
+    stopLatestScheduler(this.scheduler);
     this.destroyGpu();
   }
 
