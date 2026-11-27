@@ -2,11 +2,11 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-11-27
+最終更新: 2026-11-28
 
 ## いま何をしているか（1〜3 行）
 
-段階3 完了（main、push 済み）。段階4 は設計確定（decisions/0011・0012）、4a を実装中（ブランチ `stage4`、未 push）。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)。済み（stage4 に merge 済み）: T401〜T406、T418。実装済みで stage4 との衝突解消中（各実装役が自分の worktree で `git merge stage4`）: T421（scene view に VFX の draw も追加）、T407（bloom・tonemap・grade）。
+段階4 の 4a を実装済み（ブランチ `stage4`、未 push）。T401〜T413、T418、T421〜T424、F401、F402 は merge 済み。最終レビュー（4 観点）の指摘を修正タスク R401〜R404 で直している（R401・R402・R403 が並列で作業中、R404 は R401 の後）。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)。
 
 ## 状態
 
@@ -16,17 +16,18 @@
 | 適用レイテンシ | 記録済み | [references/apply-latency.md](references/apply-latency.md) |
 | 段階2 | 検証済み（実機確認込み、main、push 済み） | [plans/completed/stage2-iphone-capture.md](plans/completed/stage2-iphone-capture.md)、docs/references/live-capture-s08.md、docs/references/device-check-stage2.md |
 | 段階3 | 完了（`harness check --full` 18/18、e2e 31、leak-audit main..stage3 clean、実機で縦持ちでも横のまま確認、2026-11-27）。main、push 済み | [plans/completed/stage3-rcam-look.md](plans/completed/stage3-rcam-look.md)、decisions/0008・0009・0010、[references/stage3-budget.md](references/stage3-budget.md) |
-| 段階4 | 設計前（下書き v2、Fable レビュー済み 31 件反映） | 非公開ノート `~/Documents/developer/render-riff-notes/stage4-design-draft-v2.md`・`stage4-design-review.md`、[references/multiwindow-webgpu-spike.md](references/multiwindow-webgpu-spike.md)、[references/look-gap-limixer-rcam4.md](references/look-gap-limixer-rcam4.md)、[references/stage4-probes-s402.md](references/stage4-probes-s402.md)（試作コードはブランチ `takumifukasawa/s401-multiwindow`・`takumifukasawa/s402-probes` に残す） |
+| 段階4 | 4a 実装済み・最終レビューの修正中（`stage4`、未 push、`harness check --full` 18/18 は 2026-11-28 のレビュー前）。A6 は負荷ありの測定で満たす（docs/references/stage4-budget.md）。設計は decisions/0011・0012 | 非公開ノート `~/Documents/developer/render-riff-notes/stage4-design-draft-v2.md`・`stage4-design-review.md`、[references/multiwindow-webgpu-spike.md](references/multiwindow-webgpu-spike.md)、[references/look-gap-limixer-rcam4.md](references/look-gap-limixer-rcam4.md)、[references/stage4-probes-s402.md](references/stage4-probes-s402.md)（試作コードはブランチ `takumifukasawa/s401-multiwindow`・`takumifukasawa/s402-probes` に残す） |
 
 ## NEXT（依存順）
 
-1. T421・T406・T407 の報告を受けて `stage4` に merge（worktree は Orca で削除）。T406 と T421 の後に、scene view に VFX / field の draw hook を登録する小タスク。
-2. 次の並列: T409（`grade` スロット + 全体を書くモード、T401 の `fragmentGrade` / `fragmentFull`）、T410（故障モード）、T408（LiMixer とのルック比較、人）。その後 T411（窓の分割）→ T412・T413。backlog-4a: T419（自動解像度）、T420（FXAA）。
-3. 小タスク: vitest の負荷時タイムアウト（tech-debt）。既存の class は、触るタスクで直し、残りは T411 の後に T422 で一括（ユーザーが統括に一任、2026-11-27）。
-4. push の前に `harness check --full`（負荷が低いときに。vitest は負荷で時間切れになる）。
+1. R401（engine 側）・R402（main / IPC）・R403（テスト・docs）の報告を受けて `stage4` に merge（worktree は Orca で削除）。次に R404（UI / params、dead code）。
+2. 修正が全部入ったら `harness check --full`（負荷が低いときに）→ leak-audit の stamp → ユーザーに push の確認。
+3. 人の作業: T408（LiMixer とのルック比較。ユーザーが後でまとめて確認）、プロジェクターでの配置の確認（docs/references/output-placement-checklist.md、T423 の 17〜24 番を含む。titleBarStyle hidden の窓が macOS に押し込まれないか）。
+4. その後 4b（T414 G-buffer + PaleGL のライティング、T415 shadow）→ 4c（T416 SDF）。
 
 ## 未確定事項（人間の判断待ち）
 
+- Q34（未回答）: エディターと同じディスプレイでも手動の全画面を許すか（今は許す。戻すのは出力をクリックして Cmd+Shift+F）。
 - 同梱フォント（保留と決定済み。テーマ作成時に選ぶ）。
 - フォグ / FXAA の出所は確認済み（2026-11-27）: FXAA は catlikecoding の FXAA チュートリアルに沿った実装（コードは MIT-0、本文は CC BY-NC-SA 4.0）と Simon Rodriguez のブログ記事（ライセンスの記載なし）、NVIDIA の白書が出典。フォグは Kayac のブログ、hiryma/UnitySamples（MIT）、hikita12312 さんのはてなブログ（ユーザーのブログではない、ライセンスの記載なし）が出典。段階4 では、どちらもアルゴリズムから書き直す。
 - Naga 改修を上流に送るか。CSS ライブ編集を入れるか。
