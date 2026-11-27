@@ -1,8 +1,24 @@
 import { watch, type FSWatcher } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { MAX_CODE_BYTES } from '../shared/ipc-validation';
 
 export const SKETCH_FILE = 'acceleration.glsl';
+
+/** Largest `.cube` LUT read (a 33^3 grade LUT is about 1 MB); shader text uses the 256 KB IPC cap. */
+export const MAX_CUBE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Read a sketch file, refusing one above the cap (the text must be able to come back through the
+ * save / compile IPC, which is capped at 256 KB; a LUT has its own larger cap).
+ */
+async function readCapped(path: string, file: string): Promise<string> {
+  const limit = file.endsWith('.cube') ? MAX_CUBE_BYTES : MAX_CODE_BYTES;
+  const { size } = await stat(path);
+  if (size > limit)
+    throw new Error(`sketch file ${file} too large (${size} bytes, limit ${limit} bytes)`);
+  return readFile(path, 'utf8');
+}
 
 /** Valid default for the template signature `vec3 acceleration(vec3, vec3, float)`. */
 export const DEFAULT_ACCELERATION = `vec3 acceleration(vec3 position, vec3 velocity, float time) {
@@ -85,7 +101,7 @@ export async function loadSketchFiles(
 ): Promise<string> {
   let text: string;
   try {
-    text = await readFile(fileSketchFiles(self, name, file), 'utf8');
+    text = await readCapped(fileSketchFiles(self, name, file), file);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     if (name === 'default' && file === SKETCH_FILE) text = DEFAULT_ACCELERATION;
@@ -187,9 +203,9 @@ async function checkSketchFiles(self: SketchFiles, name: string, file: string): 
   const key = keySketchFiles(self, name, file);
   let text: string;
   try {
-    text = await readFile(fileSketchFiles(self, name, file), 'utf8');
+    text = await readCapped(fileSketchFiles(self, name, file), file);
   } catch {
-    return; // mid-rename or deleted: wait for the next event
+    return; // mid-rename or deleted (or grown past the read cap: not pushed to the editor): wait for the next event
   }
   if (self.lastKnown.get(key) === text) return;
   self.lastKnown.set(key, text);
