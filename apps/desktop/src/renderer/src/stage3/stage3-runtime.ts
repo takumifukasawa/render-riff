@@ -1,0 +1,218 @@
+/**
+ * Engine side of the stage-3 view (T403): everything the React shell used to build in its effect
+ * (the imperative Stage3View on the render host, VFX layer, field, free-particles pass, params +
+ * MIDI bindings, view-throttle follower, dev / test hooks) now lives here and is driven by the
+ * engine service (host/engine-service.ts) through protocol messages. The React shell only mounts
+ * the canvas surface and renders the HUD from `hud.tick` events.
+ */
+import { ControlBindings, ParamRegistry, type ParamValue } from '@render-riff/params';
+import { SharedResourceRegistry } from '@render-riff/gpu-pass';
+import { FreeParticlesPass } from '@render-riff/vfx';
+import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
+import { orientationUvTransform } from '../../../shared/orientation';
+import type { SketchApi } from '../../../shared/preload-api';
+import { getDebugSource } from '../capture/view/source';
+import type { EditorDiagnostic } from '../editor/diagnostics';
+import {
+  FIELD_FUNCTION_ID,
+  laneFunctionId,
+  loadFieldSource,
+  loadLaneSources,
+} from '../editor/functions/app-functions';
+import type { Engine } from '../engine/engine';
+import type { Stage3Hud, Stage3Input } from '../host/protocol';
+import type { RenderHost } from '../host/render-host';
+import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
+import { BACKGROUND_DEBUG_MODES } from './background/params';
+import { bindCameraParams } from './camera/camera-params';
+import { smoothstep } from './camera/camera-rig';
+import type { OrientationMode } from './camera/pose-orientation';
+import { setActiveFieldPass } from './field/active-field';
+import { createAppField, type FieldAction } from './field/field';
+import { installStage3TestHook, STAGE3_TEST_HOOK } from './test-hook';
+import { setActiveVfxLayer } from './vfx/active-layer';
+import { installVfxDevHook, VFX_FREE_ON, VFX_INITIAL_THROTTLE } from './vfx/dev';
+import { laneControlSpecs } from './vfx/lane-controls';
+import { ViewThrottleFollower } from './vfx/view-throttle';
+import { createAppVfxLayer } from './vfx/vfx-layer';
+import { applyStage3Input } from './view/input';
+import { Stage3View as Controller } from './view/stage3-view';
+
+/** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
+export const STAGE3_AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
+/** Dev: VITE_CAMERA_VIEW_AUTOSWITCH_MS=N toggles phone <-> free every N ms (screenshots of both views). */
+const AUTOSWITCH_MS = Number(import.meta.env['VITE_CAMERA_VIEW_AUTOSWITCH_MS'] ?? 0);
+/** Dev: VITE_CAMERA_VIEW_CUBE=<distance>[,<size>] auto-places the M2 cube on the first capture frame. */
+const DEV_CUBE = parseDevCube(import.meta.env['VITE_CAMERA_VIEW_CUBE'] as string | undefined);
+/** Dev: VITE_CAMERA_VIEW_DEBUG=depth|occlusion|points starts in that background debug view. */
+const DEV_DEBUG = BACKGROUND_DEBUG_MODES.find(
+  (m) => m === import.meta.env['VITE_CAMERA_VIEW_DEBUG'],
+);
+
+function parseDevCube(v: string | undefined): { distance: number; size?: number } | null {
+  if (!v) return null;
+  const [d, sz] = v.split(',').map(Number);
+  if (!(d! > 0)) return null;
+  return sz! > 0 ? { distance: d!, size: sz! } : { distance: d! };
+}
+
+export interface Stage3RuntimeDeps {
+  canvas: HTMLCanvasElement;
+  host: RenderHost;
+  engine: Engine;
+  compile: ((req: CompileRequest) => Promise<CompileResponse>) | null;
+  sketch: SketchApi | undefined;
+  /** The engine side's mirror of the 16 MIDI slots (fed by `midi.slots`). */
+  midiSlots: () => Float32Array;
+  onMidiSlots: (cb: (slots: Float32Array) => void) => () => void;
+  /** Diagnostics of an editable function (lane `update`, `fieldUpdate`) -> `function.diagnostics`. */
+  onDiagnostics: (functionId: string, list: readonly EditorDiagnostic[]) => void;
+}
+
+export interface Stage3Runtime {
+  input(i: Stage3Input): void;
+  setOrientationMode(m: OrientationMode): void;
+  fieldAction(a: FieldAction): void;
+  reanchorFree(): void;
+  /** Set a registry param by global id; false when unknown. */
+  setParam(id: string, value: ParamValue): boolean;
+  snapshot(): Stage3Hud;
+  dispose(): void;
+}
+
+export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
+  const { canvas, engine } = d;
+  // Shared GPU buffers between passes (T308 contract): the field provides, lanes / debug read.
+  const shared = new SharedResourceRegistry();
+  const layer = createAppVfxLayer({
+    compile: d.compile,
+    midiSlots: d.midiSlots,
+    initialThrottle: VFX_INITIAL_THROTTLE,
+    shared,
+    // Lane `update` diagnostics belong to that lane's editable function (editor switcher).
+    onDiagnostics: (laneId, list) => d.onDiagnostics(laneFunctionId(laneId), list),
+  });
+  // The editor applies lane edits through this layer; saved lane sources go live on open.
+  setActiveVfxLayer(layer);
+  void loadLaneSources(d.sketch);
+  const unHook = installVfxDevHook(layer);
+  const c = new Controller({
+    canvas,
+    host: d.host,
+    source: getDebugSource(),
+    uvTransformFor: orientationUvTransform,
+    cube: DEV_CUBE ? { ...DEV_CUBE, autoPlace: true } : undefined,
+    background: DEV_DEBUG ? { debug: DEV_DEBUG } : undefined,
+    // Input arrives as `stage3.input` messages (the UI binds the DOM, see attachStage3Input).
+    domInput: false,
+  });
+  // 3D grid field (T308): transparent slot BEFORE the lanes (they read / splat this frame's
+  // field); its debug views in the overlay slot.
+  const fieldCtl = createAppField({
+    shared,
+    compile: d.compile,
+    pose: () => c.rig.capturePose(),
+    midiSlots: d.midiSlots,
+    onDiagnostics: (list) => d.onDiagnostics(FIELD_FUNCTION_ID, list),
+  });
+  setActiveFieldPass(fieldCtl.pass);
+  void loadFieldSource(d.sketch);
+  c.passes.add(fieldCtl.pass);
+  c.passes.add(fieldCtl.debug);
+  // VFX lanes: transparent slot, after the cube (opaque) and background filled the depth.
+  c.passes.add(layer);
+  // Free particles (stage 1's 1M particles as a lane): draws the Engine-hosted simulation in
+  // the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
+  const free = new FreeParticlesPass({
+    source: () => engine.getFreeParticles(),
+    initialThrottle: VFX_FREE_ON ? 1 : 0,
+    pose: () => c.rig.capturePose(),
+    // No phone pose yet: anchor in front of the free camera (not the origin).
+    fallbackPose: () => c.rig.free.cameraToWorld(),
+    // Asleep (Throttle <= 0.01 for 1 s): the Engine stops stepping the simulation; the Engine
+    // is resumed on close (dispose), so stage 1 is unaffected while this view is closed.
+    setSimulationPaused: (p) => engine.setFreeParticlesPaused(p),
+  });
+  c.passes.add(free);
+  // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
+  const params = new ParamRegistry();
+  params.register(c.background);
+  for (const s of layer.paramSets()) params.register(s);
+  params.register(fieldCtl.pass.params);
+  params.register(free.params);
+  // Output fit (crop / letterbox, crop offset): MIDI-bindable, applied to the rig live.
+  const cam = bindCameraParams(c.rig, c);
+  // The O key (and the panel buttons) change the view's mode: keep the param (MIDI) in step.
+  c.onOrientationMode = (m) => cam.params.set('orientationMode', m);
+  params.register(cam.params);
+  // View transition: the PointCloud lane's Throttle follows firstPersonWeight (manual wins).
+  const follower = layer.laneIds().includes('pointcloud')
+    ? new ViewThrottleFollower(layer.params('pointcloud'))
+    : null;
+  if (follower) {
+    c.passes.add({
+      name: 'view-throttle-link',
+      slot: 'opaque',
+      prepare: () => follower.update(c.rig.mode, smoothstep(c.rig.linearWeight)),
+      encode: () => {},
+    });
+  }
+  // MIDI slot -> param (only slots that change after this point move their param).
+  const bindings = new ControlBindings(params, DEFAULT_MIDI_TARGETS, d.midiSlots());
+  for (const e of bindings.check()) console.warn(`[midi] ${e}`);
+  const unMidi = d.onMidiSlots((slots) => bindings.apply(slots));
+  const unStage3Hook = STAGE3_TEST_HOOK ? installStage3TestHook(c, canvas, free) : () => {};
+  c.start();
+  const sw = AUTOSWITCH_MS > 0 ? setInterval(() => c.rig.toggle(), AUTOSWITCH_MS) : null;
+
+  const hudParamIds = laneControlSpecs(layer.laneIds()).flatMap((s) =>
+    [s.throttle, s.enabled].filter((x): x is string => x !== null),
+  );
+  const readParam = (id: string): ParamValue | undefined => {
+    const r = params.resolve(id);
+    return r ? (r.set.get(r.param) as ParamValue) : undefined;
+  };
+
+  return {
+    input: (i) => applyStage3Input(c, i),
+    setOrientationMode: (m) => {
+      c.orientationMode = m;
+    },
+    fieldAction: (a) => fieldCtl.act(a),
+    reanchorFree: () => free.reanchor(),
+    setParam: (id, value) => {
+      const r = params.resolve(id);
+      if (!r) return false;
+      r.set.setAny(r.param, value);
+      return true;
+    },
+    snapshot: () => {
+      const values: Record<string, ParamValue> = {};
+      for (const id of hudParamIds) {
+        const v = readParam(id);
+        if (v !== undefined) values[id] = v;
+      }
+      return {
+        state: c.getState(),
+        lanes: layer.stats(),
+        free: free.stats(),
+        field: { pass: fieldCtl.pass.stats(), debug: fieldCtl.debug.stats() },
+        params: values,
+      };
+    },
+    dispose: () => {
+      if (sw) clearInterval(sw);
+      c.stop();
+      fieldCtl.dispose();
+      layer.dispose();
+      setActiveVfxLayer(null);
+      setActiveFieldPass(null);
+      unMidi();
+      follower?.dispose();
+      cam.dispose();
+      engine.setFreeParticlesPaused(false);
+      unHook();
+      unStage3Hook();
+    },
+  };
+}

@@ -1,6 +1,7 @@
 /**
- * Stage-3 check view (imperative, outside React): the current HOST of the stage-3 passes. It owns
- * the canvas on the Engine's GPU device, the frame loop, the CameraRig + Camera uniform buffer,
+ * Stage-3 check view (imperative, outside React): the current HOST of the stage-3 passes and a
+ * client of the render host (host/render-host.ts, T403: the device and the one frame loop live
+ * there). It owns the canvas context on the host device, the CameraRig + Camera uniform buffer,
  * the capture textures and the colour + depth32float targets, and runs the `PassRegistry`
  * (pipeline/pass.ts) every frame: clear -> prepare all -> encode all in slot order
  * (opaque -> background -> transparent -> overlay). Passes see only FrameContext / FrameTargets,
@@ -8,7 +9,7 @@
  *
  * Registered here: `m2-cube` (opaque), `background` (background), `check-overlays` (overlay).
  * The T304 VFX lanes (vfx/vfx-layer.ts) register into the `transparent` slot via
- * `view.passes.add(...)` (Stage3View.tsx).
+ * `view.passes.add(...)` (stage3-runtime.ts).
  *
  * Capture frames: latest-only (LatestScheduler). After the RGB is decoded, depth / mask /
  * confidence are uploaded and the pose is pushed to the rig, so pose, RGB and depth of one frame
@@ -54,8 +55,9 @@ import {
   type FrameTargets,
 } from '../pipeline/pass';
 import { clampTargetSize, shouldDropFrame } from './frame-guards';
-import { attachInput } from './input';
+import { attachInput, type Stage3Action } from './input';
 import { OverlayPass } from './overlay-pass';
+import type { HostFrame, RenderHost } from '../../host/render-host';
 
 /** Depth target of the stage-3 view (the background writes frag_depth at full precision). */
 export const DEPTH_FORMAT: GPUTextureFormat = 'depth32float';
@@ -81,7 +83,13 @@ export interface Stage3ViewState {
 export interface Stage3ViewOptions {
   canvas: HTMLCanvasElement;
   source: CaptureSource | null;
-  getDevice: () => GPUDevice | null;
+  /** Device + frame loop owner; the view registers as a client while started. */
+  host: RenderHost;
+  /**
+   * Free-camera / key input (stage3/view/input.ts `attachInput`) on the canvas. Default true.
+   * False when input arrives as messages instead (host/engine-service.ts `stage3.input`).
+   */
+  domInput?: boolean;
   rig?: CameraRig;
   /**
    * Per-frame orientation: display (oriented image) uv -> sensor uv, row-major 2x3. Shaped for
@@ -133,8 +141,8 @@ export class Stage3View {
   readonly background: BackgroundParamSet;
   private readonly cubePass = new CubePass();
   private gpu: Gpu | null = null;
-  private raf: number | null = null;
-  private lastT: number | null = null;
+  private started = false;
+  private readonly client = { order: 0, frame: (f: HostFrame) => this.tick(f) };
   private frameIndex = 0;
   private detachInput: (() => void) | null = null;
   private unsub: (() => void) | null = null;
@@ -175,7 +183,12 @@ export class Stage3View {
     this.rig = o.rig ?? new CameraRig();
     this.orientation = o.orientation ?? new OrientationResolver();
     this.background = createBackgroundParams(o.background);
-    this.scheduler = new LatestScheduler<CapturedFrame>({ process: (f) => this.ingest(f) });
+    // Capture ingest is scheduled in the host loop (no rAF of its own).
+    this.scheduler = new LatestScheduler<CapturedFrame>({
+      process: (f) => this.ingest(f),
+      requestFrame: (cb) => o.host.requestFrame(() => cb()),
+      cancelFrame: (h) => o.host.cancelFrame(h),
+    });
     this.passes.add(this.cubePass);
     this.passes.add(new BackgroundPass(this.background));
     this.passes.add(
@@ -246,31 +259,32 @@ export class Stage3View {
     return this.background.get('debug');
   }
 
+  /** The view-independent key actions (C / B / O), from the keys or from `stage3.input`. */
+  act(a: Stage3Action): void {
+    if (a === 'placeCube') this.placeCube();
+    else if (a === 'cycleOrientation') this.cycleOrientationMode();
+    else this.cycleDebug();
+  }
+
   start(): void {
-    if (this.raf !== null) return;
+    if (this.started) return;
+    this.started = true;
     this.scheduler.start();
     this.unsub = this.o.source?.onFrame((f) => this.scheduler.push(f)) ?? null;
-    this.detachInput = attachInput(
-      this.o.canvas,
-      this.rig,
-      () => {},
-      (a) => {
-        if (a === 'placeCube') this.placeCube();
-        else if (a === 'cycleOrientation') this.cycleOrientationMode();
-        else this.cycleDebug();
-      },
-    );
-    const loop = (t: number) => {
-      this.raf = requestAnimationFrame(loop);
-      this.tick(t);
-    };
-    this.raf = requestAnimationFrame(loop);
+    if (this.o.domInput !== false) {
+      this.detachInput = attachInput(
+        this.o.canvas,
+        this.rig,
+        () => {},
+        (a) => this.act(a),
+      );
+    }
+    this.o.host.addClient(this.client);
   }
 
   stop(): void {
-    if (this.raf !== null) cancelAnimationFrame(this.raf);
-    this.raf = null;
-    this.lastT = null;
+    this.started = false;
+    this.o.host.removeClient(this.client);
     this.unsub?.();
     this.unsub = null;
     this.detachInput?.();
@@ -295,7 +309,7 @@ export class Stage3View {
 
   private ensureGpu(): Gpu | null {
     if (this.gpu) return this.gpu;
-    const device = this.o.getDevice();
+    const device = this.o.host.device;
     if (!device || this.lostDevices.has(device)) return null;
     const context = this.o.canvas.getContext('webgpu');
     if (!context) {
@@ -318,8 +332,7 @@ export class Stage3View {
       this.setError(`GPU error: ${err?.message ?? 'unknown'}`);
     };
     device.addEventListener('uncapturederror', onUncaptured);
-    const format = navigator.gpu.getPreferredCanvasFormat();
-    context.configure({ device, format, alphaMode: 'opaque' });
+    const { format } = this.o.host.configureCanvas(this.o.canvas);
     const camBuf = device.createBuffer({
       size: CAMERA_UNIFORM_BYTES,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -486,11 +499,14 @@ export class Stage3View {
     return [w, h];
   }
 
-  private tick(t: number): void {
+  /**
+   * One host frame. Time-based work (camera rig, shader `time` = the page clock as before T403)
+   * uses real time; the passes' `dt` is the SIMULATION dt (`steps * fixedDt` from the host's
+   * TimeAccumulator, 0 on a frame without a step): VFX lanes and the field depend on it only.
+   */
+  private tick(f: HostFrame): void {
     const g = this.ensureGpu();
-    const dt = this.lastT === null ? 0 : Math.min(0.1, (t - this.lastT) / 1000);
-    this.lastT = t;
-    this.rig.update(dt);
+    this.rig.update(f.dt);
     if (!g) return;
     const [w, h] = this.resize(g);
     const cam = this.rig.frame(performance.now(), w, h);
@@ -517,8 +533,8 @@ export class Stage3View {
       capture,
       colorFormat: g.format,
       depthFormat: DEPTH_FORMAT,
-      time: t / 1000,
-      dt,
+      time: f.timestamp / 1000,
+      dt: f.simDt,
       frameIndex: this.frameIndex++,
     };
     const targets: FrameTargets = {

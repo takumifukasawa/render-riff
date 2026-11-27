@@ -1,6 +1,8 @@
-// App-wide MidiInput singleton (outside React, like the Engine singleton).
+// App-wide MidiInput singleton (outside React, like the Engine singleton). The slots go to the
+// engine side as `midi.slots` messages (T403): the Engine's `midi[16]` uniform, the lanes / field
+// and the slot -> param bindings read the engine side's mirror (host/engine-service.ts).
 import { ControlBindings, type ControlTargets, type ParamRegistry } from '@render-riff/params';
-import { getEngine } from '../engine';
+import { getEngineClient } from '../host/engine-client';
 import { MidiInput } from './midi-input';
 import { DEFAULT_MIDI_TARGETS } from './targets';
 
@@ -13,9 +15,11 @@ let midi: MidiInput | null = null;
 export function getMidi(): MidiInput {
   if (!midi) {
     midi = new MidiInput();
-    // Engine reads the live slots every frame.
-    getEngine().setMidiSource(() => midi!.slots);
-    void midi.init();
+    const m = midi;
+    const post = () => getEngineClient().send({ type: 'midi.slots', slots: Array.from(m.slots) });
+    m.onMidiSlots(post);
+    post();
+    void m.init();
   }
   return midi;
 }
@@ -26,8 +30,9 @@ export function onMidiSlots(cb: (slots: Readonly<Float32Array>) => void): () => 
 }
 
 /**
- * Drive the registry's params from the MIDI slots (slot -> param id, `targets`). Only slots that
- * change after this call move their param. Returns unsubscribe.
+ * Drive the registry's params from this page's MIDI slots (slot -> param id, `targets`). Only
+ * slots that change after this call move their param. Returns unsubscribe. (The app binds on the
+ * engine side instead, stage3/stage3-runtime.ts; kept for same-page users.)
  */
 export function bindMidiToParams(
   registry: ParamRegistry,

@@ -60,7 +60,7 @@ export interface ViewStats {
 export interface DebugViewOptions {
   source: CaptureSource;
   panels: Panels;
-  /** Shared Engine device (null while the engine has not initialised). */
+  /** The render host's device (null before it was acquired). */
   getDevice: () => GPUDevice | null;
   onStats: (s: ViewStats) => void;
   decoder?: DecoderKind;

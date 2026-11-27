@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CaptureCandidate, CaptureStatus } from '../../../../shared/capture';
-import { getEngine } from '../../engine';
+import { getAppHost } from '../../host/app-host';
 import { parseCaptureTarget } from '../target';
 import { legendStops, DEFAULT_FAR_M, DEFAULT_NEAR_M } from './colormap';
 import { CaptureDebugView as Controller, type Panels, type ViewStats } from './debug-view';
@@ -169,7 +169,10 @@ function PanelBody() {
     const c = new Controller({
       source,
       panels,
-      getDevice: () => getEngine().getDevice(),
+      // Output-side surface: the host's device, ingest scheduled in the host's one loop.
+      getDevice: () => getAppHost().device,
+      requestFrame: (cb) => getAppHost().requestFrame(() => cb()),
+      cancelFrame: (h) => getAppHost().cancelFrame(h),
       onStats: setStats,
     });
     ctl.current = c;

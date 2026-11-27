@@ -16,8 +16,14 @@
 //
 // VITE_RENDER_RIFF_SELFTEST=1 additionally runs the scripted scenario in
 // dev-selftest.ts once the engine is running and logs `[selftest] ...` lines.
+//
+// T403: these hooks are in-process dev / test infrastructure, NOT part of the UI <-> engine
+// protocol (host/protocol.ts): they reach the engine side directly (host/boot.ts
+// getEngineService) so the e2e can race applies (`afterEngineCall`) and read particles. T411
+// splits them per window.
 import type { EditorDiagnostic } from '../editor/diagnostics';
-import type { Engine, EngineStats } from '../engine';
+import type { EngineStats } from '../engine';
+import { getEngineService } from '../host/boot';
 import type { ApplyOptions, ApplyOutcome } from './apply-controller';
 import type { ApplySample } from './apply-metrics';
 import { getCaptureSource } from '../capture/shared-sources';
@@ -83,12 +89,14 @@ export function readUnderlines(root: ParentNode = document): string[] {
 }
 
 export function installTestHooks(deps: {
-  apply: (text: string, opts?: ApplyOptions) => Promise<ApplyOutcome>;
-  diagnostics: () => readonly EditorDiagnostic[];
-  engine: Engine;
-  metrics: () => ApplySample[];
+  /** UI side: show the stage-1 text in the editor (when that function is shown). */
+  adopt: (text: string) => void;
   functions?: FunctionsHook;
 }): () => void {
+  const service = getEngineService();
+  const ctl = service?.controller;
+  if (!service || !ctl) return () => {};
+  const engine = service.engine;
   const log: CaptureLogEntry[] = [];
   const unsubs: Array<() => void> = [];
   for (const kind of ['live', 'recorded'] as const) {
@@ -108,12 +116,15 @@ export function installTestHooks(deps: {
   }
   const hook: RenderRiffTestHook = {
     capture: { frames: () => log.slice() },
-    apply: deps.apply,
-    diagnostics: deps.diagnostics,
+    apply: (text, opts) => {
+      deps.adopt(text);
+      return ctl.apply(text, opts);
+    },
+    diagnostics: () => ctl.diagnostics(),
     underlines: () => readUnderlines(),
-    engineStats: () => deps.engine.getStats(),
-    readParticles: async (n) => [...(await deps.engine.readParticles(n))],
-    metrics: deps.metrics,
+    engineStats: () => engine.getStats(),
+    readParticles: async (n) => [...(await engine.readParticles(n))],
+    metrics: () => ctl.metrics.samples(),
     ...(deps.functions ? { functions: deps.functions } : {}),
   };
   window.__renderRiffTest = hook;
