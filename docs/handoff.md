@@ -22,7 +22,7 @@
 
 1. T421・T406・T407 の報告を受けて `stage4` に merge（worktree は Orca で削除）。T406 と T421 の後に、scene view に VFX / field の draw hook を登録する小タスク。
 2. 次の並列: T409（`grade` スロット + 全体を書くモード、T401 の `fragmentGrade` / `fragmentFull`）、T410（故障モード）、T408（LiMixer とのルック比較、人）。その後 T411（窓の分割）→ T412・T413。backlog-4a: T419（自動解像度）、T420（FXAA）。
-3. 小タスク: vitest の負荷時タイムアウト（tech-debt）。ユーザーの判断待ち: 既存の class 64 ファイルを一括で関数にするか、触るときに直すか。
+3. 小タスク: vitest の負荷時タイムアウト（tech-debt）。既存の class は、触るタスクで直し、残りは T411 の後に T422 で一括（ユーザーが統括に一任、2026-11-27）。
 4. push の前に `harness check --full`（負荷が低いときに。vitest は負荷で時間切れになる）。
 
 ## 未確定事項（人間の判断待ち）

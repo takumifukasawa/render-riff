@@ -45,6 +45,7 @@ Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synth
 | T411 | Window split: output page + editor page, transport -> MessagePort, MIDI + capture on the output side, test hooks split (A11, A12) | T403, T410 | todo | opus |
 | T412 | Output window placement (decision 0011 #5) + human checklist (A9) | T411 | todo | sonnet + human |
 | T413 | Budget measurement stage-4 version (A6), projector row | T407, T411 | todo | sonnet |
+| T422 | Convert remaining classes to plain data + functions (packages first: gpu-pass, vfx, field, params, render-graph, scene; then apps/desktop), behaviour unchanged | T411 | todo | sonnet |
 | T419 | Dynamic resolution (opt-in, viewport-only, hysteresis) | T404 | backlog-4a | sonnet |
 | T420 | FXAA param (default off until compared) | T407 | backlog-4a | sonnet |
 | T414 | (4b) G-buffer layout + deferred lighting, light buffer, PBR-lite BRDF (WGSL), `surface()` slot, background as unlit id, lit voxels | T406, T409 | todo | opus |
@@ -64,6 +65,8 @@ Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T40
 
 - 2026-11-27: T404: RenderHost owns one RenderGraph (scene / depth / external output, present last); native preset is pixel-identical (maxDiff 0), 1080p default letterboxes. Follow-ups: the Engine compute still has its own submit (merge in T406); measure-budget frame times now include stage 1's draw (T413).
 - 2026-11-27: T405: scene = rgba16float linear; capture RGB linearised by an rgba8unorm-srgb view (not a shader decode); `encode` (clamp + hand-written OETF) -> `encoded` (canvas format) -> `hud` -> `present` (own last queue). sRGB-authored constants linearised; weights (alpha, gain, additive 0.08, Lambert) now act in linear (expected looks: brighter cube shading / blended lines / sparse additive particles, softer additive overlaps). e2e thresholds: none changed (M1/M2/M3/T315/T316/stage 1 green as before); structural updates only (pass lists gain `encode`, native pixel identity compares `encoded` instead of `scene`); added A1 + capture round-trip + encodeMaxDiff <= 1.
+
+- 2026-11-27: classes -> functions (user left it to the orchestrator): convert a class when a task substantially rewrites it; the rest in one dedicated task T422 after the window split (T411), when no parallel task touches those files, to avoid merge conflicts mid-4a.
 
 ## Open questions
 - (none for 4a/4b/4c design) G-buffer layout and count are decided at the start of 4b after measuring bandwidth.
