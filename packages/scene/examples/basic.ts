@@ -1,4 +1,13 @@
-import { BehaviourRegistry, BehaviourRunner, buildIndex, worldMatrices, type Scene } from '../src';
+import {
+  buildIndex,
+  worldMatrices,
+  type Scene,
+  createBehaviourRegistry,
+  registerBehaviour,
+  createBehaviourRunner,
+  fixedUpdateBehaviours,
+  updateBehaviours,
+} from '../src';
 
 export const exampleScene: Scene = {
   version: 1,
@@ -21,15 +30,15 @@ export const exampleScene: Scene = {
 };
 
 export function runExample(log: (line: string) => void = console.log): number[] {
-  const registry = new BehaviourRegistry();
-  registry.register('mesh', {
+  const registry = createBehaviourRegistry();
+  registerBehaviour(registry, 'mesh', {
     start: (_c, e) => log(`start ${e.id}`),
     fixedUpdate: (_c, e, _m, dt) => log(`fixed ${e.id} dt=${dt}`),
     update: (_c, e, _m, t) => log(`update ${e.id} t=${t}`),
   });
-  const runner = new BehaviourRunner(registry, exampleScene, undefined);
-  runner.fixedUpdate(1 / 60);
-  runner.update(0.016, 0.016);
+  const runner = createBehaviourRunner(registry, exampleScene, undefined);
+  fixedUpdateBehaviours(runner, 1 / 60);
+  updateBehaviours(runner, 0.016, 0.016);
   const m = worldMatrices(exampleScene, buildIndex(exampleScene)).get('cube')!;
   return [m[12]!, m[13]!, m[14]!];
 }

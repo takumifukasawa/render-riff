@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   fullMipCount,
   resolveTexture,
-  ResourcePool,
   scaleSize,
   TEXTURE_USAGE_BITS,
   validateDecl,
+  createResourcePool,
+  poolTexture,
+  poolBuffer,
 } from './resources';
 import { fakeDevice } from './testing/fake-gpu';
 
@@ -52,14 +54,14 @@ describe('sizing', () => {
 describe('ResourcePool', () => {
   it('allocates per view, reuses while unchanged, reallocates on size change', () => {
     const device = fakeDevice();
-    const pool = new ResourcePool(device);
+    const pool = createResourcePool(device);
     const d = { kind: 'texture' as const, name: 'scene' };
-    const a = pool.texture(d, 'game', hd);
-    expect(pool.texture(d, 'game', hd)).toBe(a);
-    const s = pool.texture(d, 'scene', { width: 960, height: 540 });
+    const a = poolTexture(pool, d, 'game', hd);
+    expect(poolTexture(pool, d, 'game', hd)).toBe(a);
+    const s = poolTexture(pool, d, 'scene', { width: 960, height: 540 });
     expect(s).not.toBe(a);
     expect(pool.allocations).toBe(2);
-    const b = pool.texture(d, 'game', { width: 1280, height: 720 });
+    const b = poolTexture(pool, d, 'game', { width: 1280, height: 720 });
     expect(b.version).toBeGreaterThan(a.version);
     expect(b.width).toBe(1280);
     expect(device.log.calls).toContain('destroy game/scene');
@@ -67,28 +69,36 @@ describe('ResourcePool', () => {
   });
 
   it('shares global resources between views and never aliases two declarations', () => {
-    const pool = new ResourcePool(fakeDevice());
+    const pool = createResourcePool(fakeDevice());
     const lut = {
       kind: 'texture' as const,
       name: 'lut',
       scope: 'global' as const,
       size: { width: 32, height: 32 },
     };
-    expect(pool.texture(lut, 'game', hd)).toBe(pool.texture(lut, 'scene', hd));
-    const x = pool.texture({ kind: 'texture', name: 'x' }, 'game', hd);
-    const y = pool.texture({ kind: 'texture', name: 'y' }, 'game', hd);
+    expect(poolTexture(pool, lut, 'game', hd)).toBe(poolTexture(pool, lut, 'scene', hd));
+    const x = poolTexture(pool, { kind: 'texture', name: 'x' }, 'game', hd);
+    const y = poolTexture(pool, { kind: 'texture', name: 'y' }, 'game', hd);
     expect(x.texture).not.toBe(y.texture);
   });
 
   it('buffers reallocate on size change; mip views are cached and range checked', () => {
-    const pool = new ResourcePool(fakeDevice());
-    const b1 = pool.buffer({ kind: 'buffer', name: 'cam', size: 256, usage: ['uniform'] }, 'game');
+    const pool = createResourcePool(fakeDevice());
+    const b1 = poolBuffer(
+      pool,
+      { kind: 'buffer', name: 'cam', size: 256, usage: ['uniform'] },
+      'game',
+    );
     expect(
-      pool.buffer({ kind: 'buffer', name: 'cam', size: 256, usage: ['uniform'] }, 'game'),
+      poolBuffer(pool, { kind: 'buffer', name: 'cam', size: 256, usage: ['uniform'] }, 'game'),
     ).toBe(b1);
-    const b2 = pool.buffer({ kind: 'buffer', name: 'cam', size: 512, usage: ['uniform'] }, 'game');
+    const b2 = poolBuffer(
+      pool,
+      { kind: 'buffer', name: 'cam', size: 512, usage: ['uniform'] },
+      'game',
+    );
     expect(b2).not.toBe(b1);
-    const t = pool.texture({ kind: 'texture', name: 'bloom', mips: 3 }, 'game', hd);
+    const t = poolTexture(pool, { kind: 'texture', name: 'bloom', mips: 3 }, 'game', hd);
     expect(t.mip(1)).toBe(t.mip(1));
     expect(() => t.mip(3)).toThrow(/out of range/);
   });

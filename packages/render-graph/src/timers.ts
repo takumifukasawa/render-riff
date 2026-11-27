@@ -52,152 +52,169 @@ export function markerDurations(
   }
   return out;
 }
-
-class Stat {
+type Stat = {
   readonly mean: RollingMean;
-  ms: number | null = null;
-  constructor(window: number) {
-    this.mean = createRollingMean(window);
-  }
-  push(v: number): void {
-    this.ms = pushRollingMean(this.mean, v);
-  }
+  ms: number | null;
+};
+
+function createStat(window: number): Stat {
+  const stat: Stat = {
+    mean: createRollingMean(window),
+    ms: null,
+  };
+  return stat;
 }
 
-export class PassTimers {
+function pushStat(stat: Stat, v: number): void {
+  stat.ms = pushRollingMean(stat.mean, v);
+}
+export type PassTimers = {
   readonly source: TimingSource;
-  private capacity: number;
-  private querySet: GPUQuerySet | null = null;
-  private resolveBuf: GPUBuffer | null = null;
-  private readBuf: GPUBuffer | null = null;
-  private labels: (string | null)[] = [];
-  private active = false;
-  private due: (string | null)[] | null = null;
-  private mapping = false;
-  private disposed = false;
-  private readonly gpu = new Map<string, Stat>();
-  private readonly cpu = new Map<string, Stat>();
+  capacity: number;
+  querySet: GPUQuerySet | null;
+  resolveBuf: GPUBuffer | null;
+  readBuf: GPUBuffer | null;
+  labels: (string | null)[];
+  active: boolean;
+  due: (string | null)[] | null;
+  mapping: boolean;
+  disposed: boolean;
+  readonly gpu: Map<string, Stat>;
+  readonly cpu: Map<string, Stat>;
+  readonly device: GPUDevice;
+  readonly window: number;
+};
 
-  constructor(
-    private readonly device: GPUDevice,
-    private readonly window = 16,
-    initialCapacity = 32,
-  ) {
-    this.source = device.features.has('timestamp-query') ? 'gpu' : 'none';
-    this.capacity = initialCapacity;
-  }
+export function createPassTimers(device: GPUDevice, window = 16, initialCapacity = 32): PassTimers {
+  const t: PassTimers = {
+    source: device.features.has('timestamp-query') ? 'gpu' : 'none',
+    capacity: initialCapacity,
+    querySet: null,
+    resolveBuf: null,
+    readBuf: null,
+    labels: [],
+    active: false,
+    due: null,
+    mapping: false,
+    disposed: false,
+    gpu: new Map<string, Stat>(),
+    cpu: new Map<string, Stat>(),
+    device,
+    window,
+  };
+  return t;
+}
 
-  private ensure(): void {
-    if (this.querySet) return;
-    this.querySet = this.device.createQuerySet({
-      label: 'render-graph ts',
-      type: 'timestamp',
-      count: this.capacity,
-    });
-    this.resolveBuf = this.device.createBuffer({
-      label: 'render-graph ts resolve',
-      size: this.capacity * 8,
-      usage: BUF_QUERY_RESOLVE | BUF_COPY_SRC,
-    });
-    this.readBuf = this.device.createBuffer({
-      label: 'render-graph ts read',
-      size: this.capacity * 8,
-      usage: BUF_MAP_READ | BUF_COPY_DST,
-    });
-  }
+function ensureQuerySet(t: PassTimers): void {
+  if (t.querySet) return;
+  t.querySet = t.device.createQuerySet({
+    label: 'render-graph ts',
+    type: 'timestamp',
+    count: t.capacity,
+  });
+  t.resolveBuf = t.device.createBuffer({
+    label: 'render-graph ts resolve',
+    size: t.capacity * 8,
+    usage: BUF_QUERY_RESOLVE | BUF_COPY_SRC,
+  });
+  t.readBuf = t.device.createBuffer({
+    label: 'render-graph ts read',
+    size: t.capacity * 8,
+    usage: BUF_MAP_READ | BUF_COPY_DST,
+  });
+}
 
-  /**
-   * Start a frame. `markers` = how many markers this frame needs (views + passes); the query set
-   * grows when it is too small (only while no map is in flight).
-   */
-  beginFrame(markers: number): void {
-    this.labels = [];
-    this.active = this.source === 'gpu' && !this.mapping && !this.disposed && markers > 0;
-    if (!this.active) return;
-    if (markers > this.capacity) {
-      this.releaseGpu();
-      while (this.capacity < markers) this.capacity *= 2;
-    }
-    this.ensure();
+/**
+ * Start a frame. `markers` = how many markers this frame needs (views + passes); the query set
+ * grows when it is too small (only while no map is in flight).
+ */
+export function beginTimersFrame(t: PassTimers, markers: number): void {
+  t.labels = [];
+  t.active = t.source === 'gpu' && !t.mapping && !t.disposed && markers > 0;
+  if (!t.active) return;
+  if (markers > t.capacity) {
+    releaseTimerGpu(t);
+    while (t.capacity < markers) t.capacity *= 2;
   }
+  ensureQuerySet(t);
+}
 
-  /** Writes a marker; `label` names the interval that ends here (null = start of a view). */
-  mark(encoder: GPUCommandEncoder, label: string | null): void {
-    if (!this.active || !this.querySet || this.labels.length >= this.capacity) return;
-    encoder
-      .beginComputePass({
-        label: 'render-graph marker',
-        timestampWrites: { querySet: this.querySet, beginningOfPassWriteIndex: this.labels.length },
-      })
-      .end();
-    this.labels.push(label);
-  }
+/** Writes a marker; `label` names the interval that ends here (null = start of a view). */
+export function markTimer(t: PassTimers, encoder: GPUCommandEncoder, label: string | null): void {
+  if (!t.active || !t.querySet || t.labels.length >= t.capacity) return;
+  encoder
+    .beginComputePass({
+      label: 'render-graph marker',
+      timestampWrites: { querySet: t.querySet, beginningOfPassWriteIndex: t.labels.length },
+    })
+    .end();
+  t.labels.push(label);
+}
 
-  recordCpu(label: string, ms: number): void {
-    let s = this.cpu.get(label);
-    if (!s) this.cpu.set(label, (s = new Stat(this.window)));
-    s.push(ms);
-  }
+export function recordTimerCpu(t: PassTimers, label: string, ms: number): void {
+  let s = t.cpu.get(label);
+  if (!s) t.cpu.set(label, (s = createStat(t.window)));
+  pushStat(s!, ms);
+}
 
-  /** After the last encode of the frame: resolve the markers into the read buffer. */
-  endFrame(encoder: GPUCommandEncoder): void {
-    if (!this.active || this.labels.length < 2 || !this.querySet) return;
-    const n = this.labels.length;
-    encoder.resolveQuerySet(this.querySet, 0, n, this.resolveBuf!, 0);
-    encoder.copyBufferToBuffer(this.resolveBuf!, 0, this.readBuf!, 0, n * 8);
-    this.due = this.labels;
-    this.active = false;
-  }
+/** After the last encode of the frame: resolve the markers into the read buffer. */
+export function endTimersFrame(t: PassTimers, encoder: GPUCommandEncoder): void {
+  if (!t.active || t.labels.length < 2 || !t.querySet) return;
+  const n = t.labels.length;
+  encoder.resolveQuerySet(t.querySet, 0, n, t.resolveBuf!, 0);
+  encoder.copyBufferToBuffer(t.resolveBuf!, 0, t.readBuf!, 0, n * 8);
+  t.due = t.labels;
+  t.active = false;
+}
 
-  afterSubmit(): void {
-    const labels = this.due;
-    const read = this.readBuf;
-    if (this.disposed || !labels || !read) return;
-    this.due = null;
-    this.mapping = true;
-    read.mapAsync(MAP_READ, 0, labels.length * 8).then(
-      () => {
-        if (this.disposed) return;
-        const stamps = new BigInt64Array(read.getMappedRange(0, labels.length * 8).slice(0));
-        read.unmap();
-        this.mapping = false;
-        for (const [label, ms] of markerDurations(stamps, labels)) {
-          let s = this.gpu.get(label);
-          if (!s) this.gpu.set(label, (s = new Stat(this.window)));
-          s.push(ms);
-        }
-      },
-      () => {
-        this.mapping = false;
-      },
-    );
-  }
+export function afterSubmitTimers(t: PassTimers): void {
+  const labels = t.due;
+  const read = t.readBuf;
+  if (t.disposed || !labels || !read) return;
+  t.due = null;
+  t.mapping = true;
+  read.mapAsync(MAP_READ, 0, labels.length * 8).then(
+    () => {
+      if (t.disposed) return;
+      const stamps = new BigInt64Array(read.getMappedRange(0, labels.length * 8).slice(0));
+      read.unmap();
+      t.mapping = false;
+      for (const [label, ms] of markerDurations(stamps, labels)) {
+        let s = t.gpu.get(label);
+        if (!s) t.gpu.set(label, (s = createStat(t.window)));
+        pushStat(s!, ms);
+      }
+    },
+    () => {
+      t.mapping = false;
+    },
+  );
+}
 
-  /** Timings by label (`<view>/<pass>`). */
-  stats(): Record<string, PassTiming> {
-    const out: Record<string, PassTiming> = {};
-    for (const k of new Set([...this.gpu.keys(), ...this.cpu.keys()])) {
-      const g = this.gpu.get(k);
-      out[k] = {
-        gpuMs: g?.ms ?? null,
-        gpuMsRaw: g?.mean.last ?? null,
-        cpuMs: this.cpu.get(k)?.ms ?? null,
-      };
-    }
-    return out;
+/** Timings by label (`<view>/<pass>`). */
+export function passTimerStats(t: PassTimers): Record<string, PassTiming> {
+  const out: Record<string, PassTiming> = {};
+  for (const k of new Set([...t.gpu.keys(), ...t.cpu.keys()])) {
+    const g = t.gpu.get(k);
+    out[k] = {
+      gpuMs: g?.ms ?? null,
+      gpuMsRaw: g?.mean.last ?? null,
+      cpuMs: t.cpu.get(k)?.ms ?? null,
+    };
   }
+  return out;
+}
 
-  private releaseGpu(): void {
-    this.querySet?.destroy();
-    this.resolveBuf?.destroy();
-    this.readBuf?.destroy();
-    this.querySet = this.resolveBuf = this.readBuf = null;
-  }
+function releaseTimerGpu(t: PassTimers): void {
+  t.querySet?.destroy();
+  t.resolveBuf?.destroy();
+  t.readBuf?.destroy();
+  t.querySet = t.resolveBuf = t.readBuf = null;
+}
 
-  dispose(): void {
-    this.disposed = true;
-    this.releaseGpu();
-  }
+export function disposePassTimers(t: PassTimers): void {
+  t.disposed = true;
+  releaseTimerGpu(t);
 }
 
 /**
@@ -206,38 +223,51 @@ export class PassTimers {
  * `maxInFlight` spans are pending; extra frames are not sampled (keeps promises from piling up
  * when the GPU falls behind).
  */
-export class FrameSpan {
-  private readonly mean: RollingMean;
-  private inFlight = 0;
-  ms: number | null = null;
-  msRaw: number | null = null;
+export type FrameSpan = {
+  readonly mean: RollingMean;
+  inFlight: number;
+  ms: number | null;
+  msRaw: number | null;
+  readonly now: () => number;
+  readonly maxInFlight: number;
+};
 
-  constructor(
-    window = 16,
-    private readonly now: () => number = () => performance.now(),
-    private readonly maxInFlight = 3,
-  ) {
-    this.mean = createRollingMean(window);
-  }
+export function createFrameSpan(
+  window = 16,
+  now: () => number = () => performance.now(),
+  maxInFlight = 3,
+): FrameSpan {
+  const span: FrameSpan = {
+    mean: createRollingMean(window),
+    inFlight: 0,
+    ms: null,
+    msRaw: null,
+    now,
+    maxInFlight,
+  };
+  return span;
+}
 
-  track(queue: Pick<GPUQueue, 'onSubmittedWorkDone'>): void {
-    if (this.inFlight >= this.maxInFlight) return;
-    this.inFlight++;
-    const t0 = this.now();
-    queue.onSubmittedWorkDone().then(
-      () => {
-        this.inFlight--;
-        const ms = this.now() - t0;
-        this.msRaw = ms;
-        this.ms = pushRollingMean(this.mean, ms);
-      },
-      () => {
-        this.inFlight--;
-      },
-    );
-  }
+export function trackFrameSpan(
+  span: FrameSpan,
+  queue: Pick<GPUQueue, 'onSubmittedWorkDone'>,
+): void {
+  if (span.inFlight >= span.maxInFlight) return;
+  span.inFlight++;
+  const t0 = span.now();
+  queue.onSubmittedWorkDone().then(
+    () => {
+      span.inFlight--;
+      const ms = span.now() - t0;
+      span.msRaw = ms;
+      span.ms = pushRollingMean(span.mean, ms);
+    },
+    () => {
+      span.inFlight--;
+    },
+  );
+}
 
-  get pending(): number {
-    return this.inFlight;
-  }
+export function frameSpanPending(span: FrameSpan): number {
+  return span.inFlight;
 }

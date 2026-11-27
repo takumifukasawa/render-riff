@@ -6,7 +6,13 @@ import {
   type Pass,
 } from '@render-riff/gpu-pass';
 import { describe, expect, it } from 'vitest';
-import { RenderGraph } from '../graph';
+import {
+  createRenderGraph,
+  declareResource,
+  addGraphPass,
+  executeGraph,
+  graphToJSON,
+} from '../graph';
 import { DEFAULT_QUEUES } from '../queues';
 import { fakeDevice, fakeEncoder } from '../testing/fake-gpu';
 import { clearPass } from './clear';
@@ -26,9 +32,9 @@ describe('stage3Pass', () => {
 
   it('runs an unchanged stage-3 Pass with graph targets and host inputs', () => {
     const device = fakeDevice();
-    const g = new RenderGraph<{ id: string }>({ device });
-    g.declare({ kind: 'texture', name: 'scene' });
-    g.declare({ kind: 'texture', name: 'depth', format: 'depth32float' });
+    const g = createRenderGraph<{ id: string }>({ device });
+    declareResource(g, { kind: 'texture', name: 'scene' });
+    declareResource(g, { kind: 'texture', name: 'depth', format: 'depth32float' });
     const cameraBuffer = { label: 'cam' } as GPUBuffer;
     const seen: Array<{
       targets: FrameTargets;
@@ -41,8 +47,9 @@ describe('stage3Pass', () => {
       prepare: (ctx) => prepared.push(ctx.cam.id),
       encode: (_e, targets, ctx) => seen.push({ targets, ctx }),
     };
-    g.add(clearPass({ color: 'scene', depth: 'depth' }));
-    g.add(
+    addGraphPass(g, clearPass({ color: 'scene', depth: 'depth' }));
+    addGraphPass(
+      g,
       stage3Pass(legacy, {
         color: 'scene',
         depth: 'depth',
@@ -50,7 +57,8 @@ describe('stage3Pass', () => {
       }),
     );
     const enc = fakeEncoder();
-    g.execute(
+    executeGraph(
+      g,
       enc,
       [{ name: 'game', camera: { id: 'game-cam' }, resolution: { width: 640, height: 360 } }],
       { time: 1.5, dt: 0.016, frameIndex: 7 },
@@ -72,7 +80,7 @@ describe('stage3Pass', () => {
       frameIndex: 7,
       colorFormat: 'rgba16float',
     });
-    expect(g.toJSON().passes.map((p) => [p.name, p.queue])).toEqual([
+    expect(graphToJSON(g).passes.map((p) => [p.name, p.queue])).toEqual([
       ['clear', 'opaque'],
       ['background', 'background'],
     ]);
@@ -80,9 +88,9 @@ describe('stage3Pass', () => {
 
   it('runs simulate once per frame (per-step input) and the queue draw hook once per view', () => {
     const device = fakeDevice();
-    const g = new RenderGraph<{ id: string }>({ device });
-    g.declare({ kind: 'texture', name: 'scene' });
-    g.declare({ kind: 'texture', name: 'depth', format: 'depth32float' });
+    const g = createRenderGraph<{ id: string }>({ device });
+    declareResource(g, { kind: 'texture', name: 'scene' });
+    declareResource(g, { kind: 'texture', name: 'depth', format: 'depth32float' });
     const log: string[] = [];
     const cameraOf = (id: string) => ({
       cam: { hasCapture: true },
@@ -99,7 +107,8 @@ describe('stage3Pass', () => {
       drawTransparent: (_e, _t, ctx) =>
         log.push(`draw cam=${(ctx.cameraBuffer as { label: string }).label}`),
     };
-    g.add(
+    addGraphPass(
+      g,
       stage3Pass(lane, {
         color: 'scene',
         depth: 'depth',
@@ -108,7 +117,8 @@ describe('stage3Pass', () => {
       }),
     );
     const res = { width: 64, height: 36 };
-    g.execute(
+    executeGraph(
+      g,
       fakeEncoder(),
       [
         { name: 'game', camera: { id: 'game' }, resolution: res },

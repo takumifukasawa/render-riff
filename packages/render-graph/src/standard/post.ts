@@ -9,6 +9,7 @@
  * built-in operations then the user `grade()` slot (grade.ts).
  */
 import type { RenderGraph } from '../graph';
+import { declareResource, addGraphPass } from '../graph';
 import { bloomTextures, createBloomPass, type BloomSettings } from './bloom';
 import { DEFAULT_FULL_PASS_SETTINGS, createFullPass, type FullPassSettings } from './full-pass';
 import type { FrameInputs } from './fragment-contract';
@@ -80,12 +81,14 @@ export function declarePost<V>(
     acquire: () => Promise.reject(new Error('no GPU device')),
   }),
 ): PostNames {
-  for (const d of bloomTextures({ levels: names.bloom, combine: names.bloomCombine })) g.declare(d);
-  g.declare({ kind: 'texture', name: names.tonemapped, format: 'rgba16float' });
-  g.declare({ kind: 'texture', name: names.gradeBuiltin, format: 'rgba16float' });
-  g.declare({ kind: 'texture', name: names.graded, format: 'rgba16float' });
+  for (const d of bloomTextures({ levels: names.bloom, combine: names.bloomCombine }))
+    declareResource(g, d);
+  declareResource(g, { kind: 'texture', name: names.tonemapped, format: 'rgba16float' });
+  declareResource(g, { kind: 'texture', name: names.gradeBuiltin, format: 'rgba16float' });
+  declareResource(g, { kind: 'texture', name: names.graded, format: 'rgba16float' });
   const full = () => settings.fullPass?.() ?? DEFAULT_FULL_PASS_SETTINGS;
-  g.add(
+  addGraphPass(
+    g,
     createFullPass<V>({
       name: FULL_PASS_SCENE,
       mode: 'scene',
@@ -95,7 +98,8 @@ export function declarePost<V>(
       inputs: user.inputs,
     }),
   );
-  g.add(
+  addGraphPass(
+    g,
     createBloomPass<V>({
       source,
       levels: names.bloom,
@@ -103,7 +107,8 @@ export function declarePost<V>(
       settings: () => settings.bloom(),
     }),
   );
-  g.add(
+  addGraphPass(
+    g,
     createTonemapPass<V>({
       source,
       bloom: names.bloomCombine,
@@ -112,7 +117,8 @@ export function declarePost<V>(
       bloomSettings: () => settings.bloom(),
     }),
   );
-  g.add(
+  addGraphPass(
+    g,
     createFullPass<V>({
       name: FULL_PASS_POST,
       mode: 'post',
@@ -131,6 +137,6 @@ export function declarePost<V>(
     slot: user.gradeSlot,
     inputs: user.inputs,
   }))
-    g.add(p);
+    addGraphPass(g, p);
   return names;
 }

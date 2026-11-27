@@ -27,68 +27,87 @@ export interface Behaviour<K extends ComponentType = ComponentType, S = unknown>
 }
 
 /** Component type -> behaviour. Lives on the output side; never serialized. */
-export class BehaviourRegistry<S = unknown> {
-  private readonly map = new Map<ComponentType, Behaviour<ComponentType, S>>();
+export type BehaviourRegistry<S = unknown> = {
+  readonly map: Map<ComponentType, Behaviour<ComponentType, S>>;
+};
 
-  register<K extends ComponentType>(type: K, behaviour: Behaviour<K, S>): void {
-    this.map.set(type, behaviour as unknown as Behaviour<ComponentType, S>);
-  }
-  unregister(type: ComponentType): void {
-    this.map.delete(type);
-  }
-  get(type: ComponentType): Behaviour<ComponentType, S> | undefined {
-    return this.map.get(type);
-  }
+export function createBehaviourRegistry<S = unknown>(): BehaviourRegistry<S> {
+  return { map: new Map() };
+}
+
+export function registerBehaviour<S, K extends ComponentType>(
+  r: BehaviourRegistry<S>,
+  type: K,
+  behaviour: Behaviour<K, S>,
+): void {
+  r.map.set(type, behaviour as unknown as Behaviour<ComponentType, S>);
+}
+
+export function unregisterBehaviour<S>(r: BehaviourRegistry<S>, type: ComponentType): void {
+  r.map.delete(type);
+}
+
+export function getBehaviour<S>(
+  r: BehaviourRegistry<S>,
+  type: ComponentType,
+): Behaviour<ComponentType, S> | undefined {
+  return r.map.get(type);
 }
 
 /** Calls start once per (entity, component type), fixedUpdate per fixed step, update per frame. */
-export class BehaviourRunner<S = unknown> {
-  private readonly started = new Set<string>();
+export type BehaviourRunner<S = unknown> = {
+  readonly registry: BehaviourRegistry<S>;
+  scene: Scene;
+  readonly services: S;
+  readonly started: Set<string>;
+};
 
-  constructor(
-    private readonly registry: BehaviourRegistry<S>,
-    private scene: Scene,
-    private readonly services: S,
-  ) {}
+export function createBehaviourRunner<S = unknown>(
+  registry: BehaviourRegistry<S>,
+  scene: Scene,
+  services: S,
+): BehaviourRunner<S> {
+  return { registry, scene, services, started: new Set() };
+}
 
-  /** Swap the scene (live edit). Entities that disappear are forgotten so a re-added id starts again. */
-  setScene(scene: Scene): void {
-    this.scene = scene;
-    const live = new Set<string>();
-    for (const e of scene.entities)
-      for (const t of Object.keys(e.components)) live.add(`${e.id}\0${t}`);
-    for (const k of this.started) if (!live.has(k)) this.started.delete(k);
-  }
+/** Swap the scene (live edit). Entities that disappear are forgotten so a re-added id starts again. */
+export function setBehaviourScene<S>(r: BehaviourRunner<S>, scene: Scene): void {
+  r.scene = scene;
+  const live = new Set<string>();
+  for (const e of scene.entities)
+    for (const t of Object.keys(e.components)) live.add(`${e.id}\0${t}`);
+  for (const k of r.started) if (!live.has(k)) r.started.delete(k);
+}
 
-  fixedUpdate(dt: number): void {
-    this.each((b, ctx, e, c) => b.fixedUpdate?.(ctx, e, c, dt));
-  }
+export function fixedUpdateBehaviours<S>(r: BehaviourRunner<S>, dt: number): void {
+  eachBehaviour(r, (b, ctx, e, c) => b.fixedUpdate?.(ctx, e, c, dt));
+}
 
-  update(time: number, deltaTime: number): void {
-    this.each((b, ctx, e, c) => b.update?.(ctx, e, c, time, deltaTime));
-  }
+export function updateBehaviours<S>(r: BehaviourRunner<S>, time: number, deltaTime: number): void {
+  eachBehaviour(r, (b, ctx, e, c) => b.update?.(ctx, e, c, time, deltaTime));
+}
 
-  private each(
-    call: (
-      b: Behaviour<ComponentType, S>,
-      ctx: BehaviourContext<S>,
-      e: Entity,
-      c: ComponentMap[ComponentType],
-    ) => void,
-  ): void {
-    const ctx: BehaviourContext<S> = { scene: this.scene, services: this.services };
-    for (const e of this.scene.entities) {
-      for (const type of Object.keys(e.components) as ComponentType[]) {
-        const b = this.registry.get(type);
-        if (!b) continue;
-        const c = e.components[type] as ComponentMap[ComponentType];
-        const key = `${e.id}\0${type}`;
-        if (!this.started.has(key)) {
-          this.started.add(key);
-          b.start?.(ctx, e, c);
-        }
-        call(b, ctx, e, c);
+function eachBehaviour<S>(
+  r: BehaviourRunner<S>,
+  call: (
+    b: Behaviour<ComponentType, S>,
+    ctx: BehaviourContext<S>,
+    e: Entity,
+    c: ComponentMap[ComponentType],
+  ) => void,
+): void {
+  const ctx: BehaviourContext<S> = { scene: r.scene, services: r.services };
+  for (const e of r.scene.entities) {
+    for (const type of Object.keys(e.components) as ComponentType[]) {
+      const b = getBehaviour(r.registry, type);
+      if (!b) continue;
+      const c = e.components[type] as ComponentMap[ComponentType];
+      const key = `${e.id}\0${type}`;
+      if (!r.started.has(key)) {
+        r.started.add(key);
+        b.start?.(ctx, e, c);
       }
+      call(b, ctx, e, c);
     }
   }
 }

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { RenderGraph } from '../graph';
+import {
+  createRenderGraph,
+  declareResource,
+  addGraphPass,
+  runGraphFrame,
+  graphToJSON,
+  graphPasses,
+  validateGraph,
+} from '../graph';
 import { fakeDevice } from '../testing/fake-gpu';
 import { DEFAULT_BLOOM_SETTINGS, bloomLevelCount, type BloomSettings } from './bloom';
 import { clearPass } from './clear';
@@ -9,9 +17,9 @@ import { DEFAULT_TONEMAP_SETTINGS, tonemapUniform, type TonemapSettings } from '
 
 function setup(bloom: Partial<BloomSettings> = {}, tone: Partial<TonemapSettings> = {}) {
   const device = fakeDevice();
-  const g = new RenderGraph({ device });
-  g.declare({ kind: 'texture', name: 'scene' });
-  g.add(clearPass({ color: 'scene' }));
+  const g = createRenderGraph({ device });
+  declareResource(g, { kind: 'texture', name: 'scene' });
+  addGraphPass(g, clearPass({ color: 'scene' }));
   const settings = {
     bloom: { ...DEFAULT_BLOOM_SETTINGS, ...bloom },
     tone: { ...DEFAULT_TONEMAP_SETTINGS, ...tone },
@@ -21,7 +29,7 @@ function setup(bloom: Partial<BloomSettings> = {}, tone: Partial<TonemapSettings
   const frame = () => {
     device.log.calls.length = 0;
     (device.queue as unknown as { writes: unknown[] }).writes.length = 0;
-    g.runFrame([view], { time: 0, dt: 0, frameIndex: 0 });
+    runGraphFrame(g, [view], { time: 0, dt: 0, frameIndex: 0 });
     return device.log.calls.filter((c) => c.startsWith('render '));
   };
   const writes = () => (device.queue as unknown as { writes: Array<[string, ArrayBuffer]> }).writes;
@@ -32,7 +40,7 @@ describe('post chain (bloom -> tonemap -> grade)', () => {
   it('passes in queue post, in order; textures as declared', () => {
     const { g, frame, device } = setup();
     frame();
-    const json = g.toJSON();
+    const json = graphToJSON(g);
     expect(json.passes.map((p) => [p.name, p.queue])).toEqual([
       ['clear', 'opaque'],
       ['fullPass.scene', 'post'],
@@ -69,12 +77,11 @@ describe('post chain (bloom -> tonemap -> grade)', () => {
     );
     // the panic bypass skips the passes that run user code (T410 / T409)
     expect(
-      g
-        .passes()
+      graphPasses(g)
         .filter((p) => p.user)
         .map((p) => p.name),
     ).toEqual(['fullPass.scene', 'fullPass.post', 'gradeUser']);
-    expect(g.validate([{ name: 'v' }])).toEqual({ errors: [], warnings: [] });
+    expect(validateGraph(g, [{ name: 'v' }])).toEqual({ errors: [], warnings: [] });
   });
 
   it('bloom records prefilter, per-level downsample + separable blur, then the combine coarsest first', () => {

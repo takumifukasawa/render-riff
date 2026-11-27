@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RenderGraph } from '../graph';
+import { createRenderGraph, declareResource, addGraphPass, runGraphFrame } from '../graph';
 import { fakeDevice } from '../testing/fake-gpu';
 import { DEFAULT_BLOOM_SETTINGS } from './bloom';
 import { clearPass } from './clear';
@@ -21,9 +21,9 @@ const stubSlot = (live: boolean): UserFragment => ({
 
 function setup(full: Partial<FullPassSettings>, live = true) {
   const device = fakeDevice();
-  const g = new RenderGraph({ device });
-  g.declare({ kind: 'texture', name: 'scene' });
-  g.add(clearPass({ color: 'scene' }));
+  const g = createRenderGraph({ device });
+  declareResource(g, { kind: 'texture', name: 'scene' });
+  addGraphPass(g, clearPass({ color: 'scene' }));
   const user: PostUser = {
     gradeSlot: stubSlot(false),
     fullSlot: stubSlot(live),
@@ -44,7 +44,7 @@ function setup(full: Partial<FullPassSettings>, live = true) {
   );
   const frame = () => {
     device.log.calls.length = 0;
-    g.runFrame([{ name: 'v', camera: null, resolution: { width: 256, height: 144 } }], {
+    runGraphFrame(g, [{ name: 'v', camera: null, resolution: { width: 256, height: 144 } }], {
       time: 1,
       dt: 0.016,
       frameIndex: 0,

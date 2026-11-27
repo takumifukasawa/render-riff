@@ -44,7 +44,17 @@
  *
  * Plain functions over the host (no class).
  */
-import { RenderGraph } from '@render-riff/render-graph';
+import {
+  createRenderGraph,
+  declareResource,
+  addGraphPass,
+  runGraphFrame,
+  readbackGraphTexture,
+  destroyGraph,
+  graphHandle,
+  getGraphPass,
+  graphTimings,
+} from '@render-riff/render-graph';
 import {
   bloomLevelCount,
   clearPass,
@@ -196,12 +206,20 @@ function summary(data: ArrayLike<number>, channels: number, width: number, heigh
 }
 
 async function probe(device: GPUDevice): Promise<ProbeResult> {
-  const g = new RenderGraph({ device });
-  g.declare({ kind: 'texture', name: 'c8', format: 'rgba8unorm' })
-    .declare({ kind: 'texture', name: 'c16', format: 'rgba16float' })
-    .declare({ kind: 'texture', name: 'd', format: 'depth32float' });
-  g.add(clearPass({ name: 'clear8', color: 'c8', clearColor: { r: 1, g: 0.6, b: 0.2, a: 1 } }));
-  g.add(
+  const g = createRenderGraph({ device });
+  declareResource(g, { kind: 'texture', name: 'c8', format: 'rgba8unorm' });
+  declareResource(g, {
+    kind: 'texture',
+    name: 'c16',
+    format: 'rgba16float',
+  });
+  declareResource(g, { kind: 'texture', name: 'd', format: 'depth32float' });
+  addGraphPass(
+    g,
+    clearPass({ name: 'clear8', color: 'c8', clearColor: { r: 1, g: 0.6, b: 0.2, a: 1 } }),
+  );
+  addGraphPass(
+    g,
     clearPass({
       name: 'clear16',
       color: 'c16',
@@ -211,12 +229,12 @@ async function probe(device: GPUDevice): Promise<ProbeResult> {
   );
   const view = { name: 'probe', camera: null, resolution: { width: PROBE_W, height: PROBE_H } };
   try {
-    g.runFrame([view], { time: 0, dt: 0, frameIndex: 0 });
+    runGraphFrame(g, [view], { time: 0, dt: 0, frameIndex: 0 });
     const [a, b, d, r] = await Promise.all([
-      g.readback('probe', 'c8'),
-      g.readback('probe', 'c16'),
-      g.readback('probe', 'd'),
-      g.readback('probe', 'c16', { x: 10, y: 20, width: 7, height: 5 }),
+      readbackGraphTexture(g, 'probe', 'c8'),
+      readbackGraphTexture(g, 'probe', 'c16'),
+      readbackGraphTexture(g, 'probe', 'd'),
+      readbackGraphTexture(g, 'probe', 'c16', { x: 10, y: 20, width: 7, height: 5 }),
     ]);
     return {
       rgba8: summary(a.data, a.channels, a.width, a.height),
@@ -225,7 +243,7 @@ async function probe(device: GPUDevice): Promise<ProbeResult> {
       region: { width: r.width, height: r.height, values: r.data.length },
     };
   } finally {
-    g.destroy();
+    destroyGraph(g);
   }
 }
 
@@ -250,7 +268,7 @@ function compareCanvas(
     afterFrameOf(host, view, () => {
       const g = host.graph;
       const canvas = getOutputSurfaces().get(surface);
-      const h = g?.handle(view, GRAPH_ENCODED);
+      const h = g ? graphHandle(g, view, GRAPH_ENCODED) : undefined;
       if (!g || !canvas || !h || h.kind !== 'texture') {
         reject(new Error(`no ${view}/${GRAPH_ENCODED} or no ${surface} canvas`));
         return;
@@ -260,9 +278,9 @@ function compareCanvas(
       const rect = letterbox(render, size);
       // same task as the submit: the copy reads this frame, the canvas still shows it
       const tap = Promise.all([
-        g.readback(view, GRAPH_ENCODED),
-        g.readback(view, GRAPH_SCENE),
-        g.readback(view, GRAPH_GRADED),
+        readbackGraphTexture(g, view, GRAPH_ENCODED),
+        readbackGraphTexture(g, view, GRAPH_SCENE),
+        readbackGraphTexture(g, view, GRAPH_GRADED),
       ]);
       const c2 = new OffscreenCanvas(rect.width, rect.height);
       const ctx = c2.getContext('2d', { willReadFrequently: true })!;
@@ -326,7 +344,7 @@ interface Rgb {
 async function readRgb(host: RenderHost, view: string): Promise<Rgb> {
   const g = host.graph;
   if (!g) throw new Error('no graph');
-  const rb = await g.readback(view, GRAPH_ENCODED);
+  const rb = await readbackGraphTexture(g, view, GRAPH_ENCODED);
   const bgra = rb.format.startsWith('bgra');
   const k = rb.data instanceof Uint8Array ? 1 : 255; // float targets: 0..1 -> 0..255
   const c = rb.channels;
@@ -440,12 +458,12 @@ async function hdrProbe(
   device.queue.copyExternalImageToTexture({ source: bmp }, { texture: cap }, [n, 1]);
   bmp.close();
   const module = device.createShaderModule({ label: 'hdr probe', code: HDR_PROBE_WGSL });
-  const g = new RenderGraph({ device, queues: HOST_QUEUES });
+  const g = createRenderGraph({ device, queues: HOST_QUEUES });
   // the T405 round trip: no bloom, tonemap `none` (= the old clamp)
   declareHostGraph(g, canvasFormat, fixedPostSettings({ enabled: false }, { mode: 'none' }));
   let pipeline: GPURenderPipeline | null = null;
   let group: GPUBindGroup | null = null;
-  g.add({
+  addGraphPass(g, {
     name: 'hdr-probe',
     queue: 'transparent',
     writes: [GRAPH_SCENE],
@@ -484,10 +502,10 @@ async function hdrProbe(
     exclude: STANDALONE_EXCLUDE, // no canvas: `encoded` is the last target
   };
   try {
-    g.runFrame([view], { time: 0, dt: 0, frameIndex: 0 });
+    runGraphFrame(g, [view], { time: 0, dt: 0, frameIndex: 0 });
     const [scene, encoded] = await Promise.all([
-      g.readback(view.name, GRAPH_SCENE),
-      g.readback(view.name, GRAPH_ENCODED),
+      readbackGraphTexture(g, view.name, GRAPH_SCENE),
+      readbackGraphTexture(g, view.name, GRAPH_ENCODED),
     ]);
     const bgra = encoded.format.startsWith('bgra');
     const at = (x: number, y: number): ProbeTexel => {
@@ -508,7 +526,7 @@ async function hdrProbe(
       emissive: at((HDR_W * 3) / 4, y),
     };
   } finally {
-    g.destroy();
+    destroyGraph(g);
     cap.destroy();
   }
 }
@@ -626,12 +644,12 @@ async function postTiming(
   );
   const bloom = { ...fixedPostSettings().bloom() };
   const tone = { ...fixedPostSettings().tonemap() };
-  const g = new RenderGraph({ device, queues: HOST_QUEUES });
+  const g = createRenderGraph({ device, queues: HOST_QUEUES });
   declareHostGraph(g, canvasFormat, { bloom: () => bloom, tonemap: () => tone });
   const module = device.createShaderModule({ label: 'post timing', code: POST_PROBE_WGSL });
   let pipeline: GPURenderPipeline | null = null;
   let group: GPUBindGroup | null = null;
-  g.add({
+  addGraphPass(g, {
     name: 'post-timing',
     queue: 'transparent',
     writes: [GRAPH_SCENE],
@@ -669,8 +687,13 @@ async function postTiming(
   const qRead = ts
     ? device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
     : null;
-  g.declare({ kind: 'texture', name: 'post-timing-marker', size: { width: 1, height: 1 } });
-  g.add(
+  declareResource(g, {
+    kind: 'texture',
+    name: 'post-timing-marker',
+    size: { width: 1, height: 1 },
+  });
+  addGraphPass(
+    g,
     {
       name: 'post-timing-marker',
       queue: 'post',
@@ -714,7 +737,7 @@ async function postTiming(
     for (const on of [true, false, true]) {
       bloom.enabled = on;
       tone.mode = on ? 'aces' : 'none';
-      g.runFrame([view], { time: 0, dt: 0, frameIndex: 0 });
+      runGraphFrame(g, [view], { time: 0, dt: 0, frameIndex: 0 });
       await device.queue.onSubmittedWorkDone();
     }
     let frame = 0;
@@ -724,7 +747,7 @@ async function postTiming(
       tone.mode = on ? 'aces' : 'none';
       for (let i = 0; i < 10; i++) {
         const t0 = performance.now();
-        g.runFrame([view], { time: 0, dt: 0, frameIndex: ++frame });
+        runGraphFrame(g, [view], { time: 0, dt: 0, frameIndex: ++frame });
         await device.queue.onSubmittedWorkDone();
         (on ? times.on : times.off).push(performance.now() - t0);
         if (qRead) {
@@ -743,7 +766,7 @@ async function postTiming(
       gpuOff: gpu.off.length ? stat(gpu.off) : null,
     };
   } finally {
-    g.destroy();
+    destroyGraph(g);
     pat.destroy();
     qs?.destroy();
     qResolve?.destroy();
@@ -769,12 +792,12 @@ async function postProbe(
     [POST_W, POST_H],
   );
   const settings = fixedPostSettings(spec.bloom, spec.tonemap);
-  const g = new RenderGraph({ device, queues: HOST_QUEUES });
+  const g = createRenderGraph({ device, queues: HOST_QUEUES });
   declareHostGraph(g, canvasFormat, settings);
   const module = device.createShaderModule({ label: 'post probe', code: POST_PROBE_WGSL });
   let pipeline: GPURenderPipeline | null = null;
   let group: GPUBindGroup | null = null;
-  g.add({
+  addGraphPass(g, {
     name: 'post-probe',
     queue: 'transparent',
     writes: [GRAPH_SCENE],
@@ -807,20 +830,21 @@ async function postProbe(
     exclude: STANDALONE_EXCLUDE,
   };
   try {
-    g.runFrame([view], { time: 0, dt: 0, frameIndex: 0 });
-    const bloomH = g.handle(view.name, POST_NAMES.bloom);
+    runGraphFrame(g, [view], { time: 0, dt: 0, frameIndex: 0 });
+    const bloomH = graphHandle(g, view.name, POST_NAMES.bloom);
     const mips = bloomH && bloomH.kind === 'texture' ? bloomH.mipLevelCount : 1;
     const b = settings.bloom();
     const levels = b.enabled ? bloomLevelCount(b, mips) : 0;
     const taps: Array<[string, Promise<{ data: ArrayLike<number> }>]> = [
-      ['scene', g.readback(view.name, GRAPH_SCENE)],
-      ['tonemapped', g.readback(view.name, GRAPH_TONEMAPPED)],
-      ['graded', g.readback(view.name, GRAPH_GRADED)],
-      ['encoded', g.readback(view.name, GRAPH_ENCODED)],
+      ['scene', readbackGraphTexture(g, view.name, GRAPH_SCENE)],
+      ['tonemapped', readbackGraphTexture(g, view.name, GRAPH_TONEMAPPED)],
+      ['graded', readbackGraphTexture(g, view.name, GRAPH_GRADED)],
+      ['encoded', readbackGraphTexture(g, view.name, GRAPH_ENCODED)],
     ];
     for (let i = 0; i < levels; i++)
-      taps.push([`bloom/${i}`, g.readback(view.name, POST_NAMES.bloom, { mip: i })]);
-    if (levels > 0) taps.push(['bloomCombine/0', g.readback(view.name, POST_NAMES.bloomCombine)]);
+      taps.push([`bloom/${i}`, readbackGraphTexture(g, view.name, POST_NAMES.bloom, { mip: i })]);
+    if (levels > 0)
+      taps.push(['bloomCombine/0', readbackGraphTexture(g, view.name, POST_NAMES.bloomCombine)]);
     const got = await Promise.all(taps.map(([, p]) => p));
     const finite: Record<string, boolean> = {};
     const max: Record<string, number> = {};
@@ -837,7 +861,7 @@ async function postProbe(
       finite[name] = ok;
       max[name] = m;
     });
-    const enc = await g.readback(view.name, GRAPH_ENCODED);
+    const enc = await readbackGraphTexture(g, view.name, GRAPH_ENCODED);
     const bgra = enc.format.startsWith('bgra');
     const encoded = Array.from(enc.data);
     if (bgra)
@@ -855,7 +879,7 @@ async function postProbe(
       levels,
     };
   } finally {
-    g.destroy();
+    destroyGraph(g);
     pat.destroy();
   }
 }
@@ -873,7 +897,7 @@ function sample(
         reject(new Error('no graph'));
         return;
       }
-      g.readback(view, name, region)
+      readbackGraphTexture(g, view, name, region)
         .then((rb) => {
           const n = rb.width * rb.height;
           const sum = [0, 0, 0, 0];
@@ -905,7 +929,7 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
       loseDevice: () => host.loseDeviceForTest(),
       stats: () => host.stats(),
       breakPass: (name) => {
-        const p = host.graph?.get(name);
+        const p = host.graph ? getGraphPass(host.graph, name) : undefined;
         if (!p) throw new Error(`no pass ${name}`);
         if (!broken.has(name)) broken.set(name, p.encode);
         (p as { encode?: GraphPass['encode'] }).encode = () => {
@@ -914,7 +938,7 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
       },
       repairPasses: () => {
         for (const [name, encode] of broken) {
-          const p = host.graph?.get(name);
+          const p = host.graph ? getGraphPass(host.graph, name) : undefined;
           if (p) (p as { encode?: GraphPass['encode'] }).encode = encode;
         }
         broken.clear();
@@ -925,7 +949,8 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
     },
     json: () => host.graphJSON(),
     setResolution: (p) => host.setRenderResolution(p),
-    version: (view, name) => host.graph?.handle(view, name)?.version ?? null,
+    version: (view, name) =>
+      (host.graph ? graphHandle(host.graph, view, name) : undefined)?.version ?? null,
     probe: () => {
       const device = host.device;
       if (!device) return Promise.reject(new Error('no device'));
@@ -943,7 +968,7 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
         for (const [id, v] of Object.entries(values))
           if (!host.post.set(id, v)) throw new Error(`no post param ${id}`);
     },
-    timings: () => host.graph?.timings() ?? null,
+    timings: () => (host.graph ? graphTimings(host.graph) : null),
     postTiming: (o) => {
       const device = host.device;
       if (!device || !host.format) return Promise.reject(new Error('no device'));

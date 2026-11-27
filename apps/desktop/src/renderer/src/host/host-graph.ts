@@ -21,7 +21,13 @@
  * Queues: the render-graph defaults plus `present` last, so a `hud` pass added later still runs
  * before the letterboxed blit.
  */
-import { DEFAULT_DEPTH_FORMAT, DEFAULT_QUEUES, type RenderGraph } from '@render-riff/render-graph';
+import {
+  DEFAULT_DEPTH_FORMAT,
+  DEFAULT_QUEUES,
+  type RenderGraph,
+  declareResource,
+  addGraphPass,
+} from '@render-riff/render-graph';
 import {
   createFallbackPass,
   declarePost,
@@ -82,13 +88,19 @@ export function declareHostGraph(
   user?: PostUser,
   fallbackActive: () => boolean = () => false,
 ): void {
-  g.declare({ kind: 'texture', name: GRAPH_SCENE, format: GRAPH_SCENE_FORMAT })
-    .declare({ kind: 'texture', name: GRAPH_DEPTH, format: DEFAULT_DEPTH_FORMAT })
-    .declare({ kind: 'texture', name: GRAPH_ENCODED, format: canvasFormat })
-    .declare({ kind: 'texture', name: GRAPH_OUTPUT, format: canvasFormat, external: true })
-    .declare({ kind: 'texture', name: GRAPH_MONITOR, format: canvasFormat, external: true });
+  declareResource(g, { kind: 'texture', name: GRAPH_SCENE, format: GRAPH_SCENE_FORMAT });
+  declareResource(g, { kind: 'texture', name: GRAPH_DEPTH, format: DEFAULT_DEPTH_FORMAT });
+  declareResource(g, { kind: 'texture', name: GRAPH_ENCODED, format: canvasFormat });
+  declareResource(g, { kind: 'texture', name: GRAPH_OUTPUT, format: canvasFormat, external: true });
+  declareResource(g, {
+    kind: 'texture',
+    name: GRAPH_MONITOR,
+    format: canvasFormat,
+    external: true,
+  });
   declarePost(g, GRAPH_SCENE, post, undefined, user);
-  g.add(
+  addGraphPass(
+    g,
     createFallbackPass({
       name: POST_FALLBACK_PASS,
       source: GRAPH_SCENE,
@@ -96,10 +108,17 @@ export function declareHostGraph(
       active: fallbackActive,
     }),
   );
-  g.add(createEncodePass({ source: GRAPH_GRADED, target: GRAPH_ENCODED }));
-  g.add(createEncodePass({ name: ENCODE_RAW, source: GRAPH_SCENE, target: GRAPH_ENCODED }));
-  g.add(createPresentPass({ source: PRESENT_SOURCE, target: GRAPH_OUTPUT, queue: 'present' }));
-  g.add(
+  addGraphPass(g, createEncodePass({ source: GRAPH_GRADED, target: GRAPH_ENCODED }));
+  addGraphPass(
+    g,
+    createEncodePass({ name: ENCODE_RAW, source: GRAPH_SCENE, target: GRAPH_ENCODED }),
+  );
+  addGraphPass(
+    g,
+    createPresentPass({ source: PRESENT_SOURCE, target: GRAPH_OUTPUT, queue: 'present' }),
+  );
+  addGraphPass(
+    g,
     createPresentPass({
       name: PRESENT_MONITOR,
       source: PRESENT_SOURCE,

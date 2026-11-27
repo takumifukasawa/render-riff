@@ -1,5 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RenderGraph } from './graph';
+import {
+  createRenderGraph,
+  addGraphPass,
+  graphPasses,
+  setGraphPassEnabled,
+  planGraphView,
+  removeGraphPass,
+  declareResource,
+  executeGraph,
+  graphHandle,
+  releaseGraphView,
+  runGraphFrame,
+  graphErrors,
+  rebindGraph,
+  graphResource,
+  validateGraph,
+  resetGraphPass,
+  graphToJSON,
+} from './graph';
 import { frameSteps, type GraphPass, type PassContext } from './pass';
 import { fakeDevice, fakeEncoder } from './testing/fake-gpu';
 import type { View } from './view';
@@ -24,74 +42,78 @@ const scene: View = {
 
 describe('pass order', () => {
   it('keeps declaration order within a queue and queue rank across queues', () => {
-    const g = new RenderGraph();
-    g.add(pass('tonemap', 'post'));
-    g.add(pass('cube', 'opaque'));
-    g.add(pass('bg', 'background'));
-    g.add(pass('bloom', 'post', {}), { before: 'tonemap' });
-    g.add(pass('particles', 'transparent'));
-    g.add(pass('cube2', 'opaque'));
-    expect(names(g.passes())).toEqual(['cube', 'cube2', 'bg', 'particles', 'bloom', 'tonemap']);
+    const g = createRenderGraph();
+    addGraphPass(g, pass('tonemap', 'post'));
+    addGraphPass(g, pass('cube', 'opaque'));
+    addGraphPass(g, pass('bg', 'background'));
+    addGraphPass(g, pass('bloom', 'post', {}), { before: 'tonemap' });
+    addGraphPass(g, pass('particles', 'transparent'));
+    addGraphPass(g, pass('cube2', 'opaque'));
+    expect(names(graphPasses(g))).toEqual(['cube', 'cube2', 'bg', 'particles', 'bloom', 'tonemap']);
   });
 
   it('removing or disabling a pass never reorders the rest', () => {
-    const g = new RenderGraph();
+    const g = createRenderGraph();
     for (const [n, q] of [
       ['a', 'opaque'],
       ['b', 'background'],
       ['c', 'transparent'],
       ['d', 'post'],
     ] as const)
-      g.add(pass(n, q));
-    g.setEnabled('b', false);
-    expect(names(g.plan(game))).toEqual(['a', 'c', 'd']);
-    g.setEnabled('b', true);
-    expect(names(g.plan(game))).toEqual(['a', 'b', 'c', 'd']);
-    g.remove('c');
-    expect(names(g.passes())).toEqual(['a', 'b', 'd']);
+      addGraphPass(g, pass(n, q));
+    setGraphPassEnabled(g, 'b', false);
+    expect(names(planGraphView(g, game))).toEqual(['a', 'c', 'd']);
+    setGraphPassEnabled(g, 'b', true);
+    expect(names(planGraphView(g, game))).toEqual(['a', 'b', 'c', 'd']);
+    removeGraphPass(g, 'c');
+    expect(names(graphPasses(g))).toEqual(['a', 'b', 'd']);
   });
 
   it('rejects an explicit position that breaks queue order', () => {
-    const g = new RenderGraph();
-    g.add(pass('a', 'opaque'));
-    g.add(pass('p', 'post'));
-    expect(() => g.add(pass('x', 'post'), { before: 'a' })).toThrow(/cannot go before a/);
-    expect(() => g.add(pass('y', 'opaque'), { after: 'p' })).toThrow(/cannot go after p/);
-    g.add(pass('a0', 'opaque'), { before: 'a' });
-    expect(names(g.passes())).toEqual(['a0', 'a', 'p']);
+    const g = createRenderGraph();
+    addGraphPass(g, pass('a', 'opaque'));
+    addGraphPass(g, pass('p', 'post'));
+    expect(() => addGraphPass(g, pass('x', 'post'), { before: 'a' })).toThrow(/cannot go before a/);
+    expect(() => addGraphPass(g, pass('y', 'opaque'), { after: 'p' })).toThrow(/cannot go after p/);
+    addGraphPass(g, pass('a0', 'opaque'), { before: 'a' });
+    expect(names(graphPasses(g))).toEqual(['a0', 'a', 'p']);
   });
 
   it('rejects unknown queues and duplicate names; custom queue lists work', () => {
-    const g = new RenderGraph();
-    expect(() => g.add(pass('a', 'gbuffer'))).toThrow(/unknown queue gbuffer/);
-    g.add(pass('a', 'opaque'));
-    expect(() => g.add(pass('a', 'opaque'))).toThrow(/duplicate pass/);
-    const h = new RenderGraph({ queues: ['gbuffer', 'lighting', 'post'] });
-    h.add(pass('l', 'lighting'));
-    h.add(pass('g', 'gbuffer'));
-    expect(names(h.passes())).toEqual(['g', 'l']);
+    const g = createRenderGraph();
+    expect(() => addGraphPass(g, pass('a', 'gbuffer'))).toThrow(/unknown queue gbuffer/);
+    addGraphPass(g, pass('a', 'opaque'));
+    expect(() => addGraphPass(g, pass('a', 'opaque'))).toThrow(/duplicate pass/);
+    const h = createRenderGraph({ queues: ['gbuffer', 'lighting', 'post'] });
+    addGraphPass(h, pass('l', 'lighting'));
+    addGraphPass(h, pass('g', 'gbuffer'));
+    expect(names(graphPasses(h))).toEqual(['g', 'l']);
   });
 });
 
 describe('views', () => {
   it('select passes by queue, exclude and per-pass views', () => {
-    const g = new RenderGraph();
-    g.add(pass('cube', 'opaque'));
-    g.add(pass('gizmo', 'overlay', { views: ['scene'] }));
-    g.add(pass('bloom', 'post'));
-    g.add(pass('hud', 'hud'));
-    expect(names(g.plan(game))).toEqual(['cube', 'bloom', 'hud']);
-    expect(names(g.plan(scene))).toEqual(['cube', 'gizmo', 'hud']);
-    expect(names(g.plan({ name: 'x', queues: ['opaque', 'hud'] }))).toEqual(['cube', 'hud']);
+    const g = createRenderGraph();
+    addGraphPass(g, pass('cube', 'opaque'));
+    addGraphPass(g, pass('gizmo', 'overlay', { views: ['scene'] }));
+    addGraphPass(g, pass('bloom', 'post'));
+    addGraphPass(g, pass('hud', 'hud'));
+    expect(names(planGraphView(g, game))).toEqual(['cube', 'bloom', 'hud']);
+    expect(names(planGraphView(g, scene))).toEqual(['cube', 'gizmo', 'hud']);
+    expect(names(planGraphView(g, { name: 'x', queues: ['opaque', 'hud'] }))).toEqual([
+      'cube',
+      'hud',
+    ]);
   });
 
   it('executes every given view with its own render size and resources', () => {
     const device = fakeDevice();
-    const g = new RenderGraph({ device });
-    g.declare({ kind: 'texture', name: 'scene' });
-    g.declare({ kind: 'texture', name: 'depth', format: 'depth32float' });
+    const g = createRenderGraph({ device });
+    declareResource(g, { kind: 'texture', name: 'scene' });
+    declareResource(g, { kind: 'texture', name: 'depth', format: 'depth32float' });
     const seen: string[] = [];
-    g.add(
+    addGraphPass(
+      g,
       pass('draw', 'opaque', {
         writes: ['scene', 'depth'],
         encode: (_e, ctx: PassContext) => {
@@ -100,28 +122,28 @@ describe('views', () => {
         },
       }),
     );
-    g.execute(fakeEncoder(), [game, scene], frame);
+    executeGraph(g, fakeEncoder(), [game, scene], frame);
     expect(seen).toEqual(['game 1920x1080 rgba16float', 'scene 960x540 rgba16float']);
-    expect(g.handle('scene', 'depth')).toMatchObject({ width: 960, format: 'depth32float' });
+    expect(graphHandle(g, 'scene', 'depth')).toMatchObject({ width: 960, format: 'depth32float' });
     // a frame with only the game view (scene at half rate) keeps the scene's targets
-    g.execute(fakeEncoder(), [game], frame);
-    expect(g.handle('scene', 'scene')).toBeDefined();
-    g.releaseView('scene');
-    expect(g.handle('scene', 'scene')).toBeUndefined();
+    executeGraph(g, fakeEncoder(), [game], frame);
+    expect(graphHandle(g, 'scene', 'scene')).toBeDefined();
+    releaseGraphView(g, 'scene');
+    expect(graphHandle(g, 'scene', 'scene')).toBeUndefined();
   });
 
   it('rejects duplicate view names', () => {
-    const g = new RenderGraph({ device: fakeDevice() });
-    expect(() => g.execute(fakeEncoder(), [game, game], frame)).toThrow(/duplicate view/);
+    const g = createRenderGraph({ device: fakeDevice() });
+    expect(() => executeGraph(g, fakeEncoder(), [game, game], frame)).toThrow(/duplicate view/);
   });
 });
 
 describe('execute', () => {
   it('runs prepareFrame once, prepare+encode per view, afterSubmit once', () => {
     const device = fakeDevice();
-    const g = new RenderGraph({ device });
+    const g = createRenderGraph({ device });
     const calls: string[] = [];
-    g.add({
+    addGraphPass(g, {
       name: 'a',
       queue: 'opaque',
       prepareFrame: () => calls.push('frame a'),
@@ -129,13 +151,13 @@ describe('execute', () => {
       encode: (_e, c) => calls.push(`encode a ${c.view.name}`),
       afterSubmit: () => calls.push('after a'),
     });
-    g.add({
+    addGraphPass(g, {
       name: 'b',
       queue: 'post',
       prepare: (c) => calls.push(`prepare b ${c.view.name}`),
       encode: (_e, c) => calls.push(`encode b ${c.view.name}`),
     });
-    g.runFrame([game, { ...scene, exclude: ['b'] }], frame);
+    runGraphFrame(g, [game, { ...scene, exclude: ['b'] }], frame);
     expect(calls).toEqual([
       'frame a',
       'prepare a game',
@@ -150,9 +172,9 @@ describe('execute', () => {
 
   it('records the compute node once per frame, before any view draws, per fixed step', () => {
     const device = fakeDevice();
-    const g = new RenderGraph({ device });
+    const g = createRenderGraph({ device });
     const calls: string[] = [];
-    g.add({
+    addGraphPass(g, {
       name: 'sim',
       queue: 'transparent',
       compute: (_e, f) => {
@@ -161,10 +183,10 @@ describe('execute', () => {
       },
       encode: (_e, c) => calls.push(`draw ${c.view.name}`),
     });
-    g.add({ name: 'only-draw', queue: 'post', encode: () => calls.push('draw only') });
+    addGraphPass(g, { name: 'only-draw', queue: 'post', encode: () => calls.push('draw only') });
     const f = { time: 0, dt: 2 / 120, frameIndex: 0, steps: 2, fixedDt: 1 / 120 };
     const enc = fakeEncoder();
-    g.execute(enc, [game, { ...scene, exclude: ['only-draw'] }], f);
+    executeGraph(g, enc, [game, { ...scene, exclude: ['only-draw'] }], f);
     // two dispatches (not one with the summed dt), then every view draws the same state
     expect(calls).toEqual([
       'dispatch 0.0083',
@@ -174,19 +196,19 @@ describe('execute', () => {
       'draw scene',
     ]);
     calls.length = 0;
-    g.execute(enc, [game], { ...f, steps: 0 });
+    executeGraph(g, enc, [game], { ...f, steps: 0 });
     expect(calls).toEqual(['draw game', 'draw only']); // no step: nothing simulates, draws go on
     // a frame without host steps counts as one step of dt
     calls.length = 0;
-    g.execute(enc, [game], { time: 0, dt: 0.01, frameIndex: 1 });
+    executeGraph(g, enc, [game], { time: 0, dt: 0.01, frameIndex: 1 });
     expect(calls[0]).toBe('dispatch 0.0100');
   });
 
   it('a compute node that throws is disabled, its draw skipped, the rest runs', () => {
     const device = fakeDevice();
-    const g = new RenderGraph({ device, log: silent });
+    const g = createRenderGraph({ device, log: silent });
     const calls: string[] = [];
-    g.add({
+    addGraphPass(g, {
       name: 'bad',
       queue: 'opaque',
       compute: () => {
@@ -194,19 +216,20 @@ describe('execute', () => {
       },
       encode: () => calls.push('draw bad'),
     });
-    g.add(pass('ok', 'post', { encode: () => calls.push('draw ok') }));
-    g.execute(fakeEncoder(), [game], frame);
+    addGraphPass(g, pass('ok', 'post', { encode: () => calls.push('draw ok') }));
+    executeGraph(g, fakeEncoder(), [game], frame);
     expect(calls).toEqual(['draw ok']);
-    expect(g.errors()[0]).toMatchObject({ pass: 'bad', phase: 'compute', disabled: true });
+    expect(graphErrors(g)[0]).toMatchObject({ pass: 'bad', phase: 'compute', disabled: true });
   });
 
   it('rebind (device recovery): keeps declarations and passes, drops handles and failure state', () => {
     const d1 = fakeDevice();
-    const g = new RenderGraph({ device: d1, log: silent });
-    g.declare({ kind: 'texture', name: 'scene' });
+    const g = createRenderGraph({ device: d1, log: silent });
+    declareResource(g, { kind: 'texture', name: 'scene' });
     let boom = true;
     const seen: GPUDevice[] = [];
-    g.add(
+    addGraphPass(
+      g,
       pass('a', 'opaque', {
         writes: ['scene'],
         encode: (_e, c) => {
@@ -215,50 +238,51 @@ describe('execute', () => {
         },
       }),
     );
-    g.execute(fakeEncoder(), [game], frame);
-    expect(g.errors()[0]).toMatchObject({ pass: 'a', disabled: true });
-    expect(g.handle('game', 'scene')).toBeDefined();
+    executeGraph(g, fakeEncoder(), [game], frame);
+    expect(graphErrors(g)[0]).toMatchObject({ pass: 'a', disabled: true });
+    expect(graphHandle(g, 'game', 'scene')).toBeDefined();
     const d2 = fakeDevice();
-    g.rebind(d2);
-    expect(g.errors()).toEqual([]); // another try on the new device
-    expect(g.handle('game', 'scene')).toBeUndefined();
-    expect(names(g.passes())).toEqual(['a']);
-    expect(g.resource('scene')).toBeDefined();
+    rebindGraph(g, d2);
+    expect(graphErrors(g)).toEqual([]); // another try on the new device
+    expect(graphHandle(g, 'game', 'scene')).toBeUndefined();
+    expect(names(graphPasses(g))).toEqual(['a']);
+    expect(graphResource(g, 'scene')).toBeDefined();
     boom = false;
-    g.execute(fakeEncoder(), [game], frame);
+    executeGraph(g, fakeEncoder(), [game], frame);
     expect(seen.at(-1)).toBe(d2);
-    expect(g.errors()).toEqual([]);
+    expect(graphErrors(g)).toEqual([]);
   });
 
   it('hands out only declared resources', () => {
-    const g = new RenderGraph({ device: fakeDevice(), log: silent });
-    g.declare({ kind: 'texture', name: 'scene' });
-    g.declare({ kind: 'texture', name: 'other' });
-    g.add(
+    const g = createRenderGraph({ device: fakeDevice(), log: silent });
+    declareResource(g, { kind: 'texture', name: 'scene' });
+    declareResource(g, { kind: 'texture', name: 'other' });
+    addGraphPass(
+      g,
       pass('a', 'opaque', {
         writes: ['scene'],
         encode: (_e, c) => void c.resources.texture('other'),
       }),
     );
-    g.execute(fakeEncoder(), [game], frame);
-    expect(g.errors()[0]).toMatchObject({ pass: 'a', phase: 'encode', disabled: true });
-    expect(g.errors()[0]!.message).toMatch(/did not declare other/);
+    executeGraph(g, fakeEncoder(), [game], frame);
+    expect(graphErrors(g)[0]).toMatchObject({ pass: 'a', phase: 'encode', disabled: true });
+    expect(graphErrors(g)[0]!.message).toMatch(/did not declare other/);
   });
 
   it('throws on undeclared resources before running anything', () => {
-    const g = new RenderGraph({ device: fakeDevice() });
-    g.add(pass('a', 'opaque', { writes: ['nope'] }));
-    expect(g.validate().errors).toEqual(['pass a uses undeclared resource nope']);
-    expect(() => g.execute(fakeEncoder(), [game], frame)).toThrow(/undeclared resource nope/);
+    const g = createRenderGraph({ device: fakeDevice() });
+    addGraphPass(g, pass('a', 'opaque', { writes: ['nope'] }));
+    expect(validateGraph(g).errors).toEqual(['pass a uses undeclared resource nope']);
+    expect(() => executeGraph(g, fakeEncoder(), [game], frame)).toThrow(/undeclared resource nope/);
   });
 
   it('isolates failures: prepare skips one frame, encode disables until reset', () => {
     const onError = vi.fn();
-    const g = new RenderGraph({ device: fakeDevice(), onError, log: silent });
+    const g = createRenderGraph({ device: fakeDevice(), onError, log: silent });
     let failPrepare = true;
     let failEncode = false;
     const encoded: string[] = [];
-    g.add({
+    addGraphPass(g, {
       name: 'p',
       queue: 'opaque',
       prepare: () => {
@@ -266,7 +290,7 @@ describe('execute', () => {
       },
       encode: () => encoded.push('p'),
     });
-    g.add({
+    addGraphPass(g, {
       name: 'e',
       queue: 'post',
       encode: () => {
@@ -274,48 +298,48 @@ describe('execute', () => {
         encoded.push('e');
       },
     });
-    g.execute(fakeEncoder(), [game], frame);
+    executeGraph(g, fakeEncoder(), [game], frame);
     expect(encoded).toEqual(['e']);
     failPrepare = false;
     failEncode = true;
-    g.execute(fakeEncoder(), [game], frame);
+    executeGraph(g, fakeEncoder(), [game], frame);
     expect(encoded).toEqual(['e', 'p']);
-    expect(g.errors()).toEqual([expect.objectContaining({ pass: 'e', disabled: true })]);
-    expect(names(g.plan(game))).toEqual(['p']);
+    expect(graphErrors(g)).toEqual([expect.objectContaining({ pass: 'e', disabled: true })]);
+    expect(names(planGraphView(g, game))).toEqual(['p']);
     failEncode = false;
-    g.reset('e');
-    g.execute(fakeEncoder(), [game], frame);
+    resetGraphPass(g, 'e');
+    executeGraph(g, fakeEncoder(), [game], frame);
     expect(encoded).toEqual(['e', 'p', 'p', 'e']);
     expect(onError).toHaveBeenCalledTimes(2);
   });
 
   it('requires external textures from the view', () => {
     const device = fakeDevice();
-    const g = new RenderGraph({ device, log: silent });
-    g.declare({ kind: 'texture', name: 'canvas', external: true });
-    g.add(pass('blit', 'hud', { writes: ['canvas'] }));
-    expect(() => g.execute(fakeEncoder(), [game], frame)).toThrow(/external texture canvas/);
+    const g = createRenderGraph({ device, log: silent });
+    declareResource(g, { kind: 'texture', name: 'canvas', external: true });
+    addGraphPass(g, pass('blit', 'hud', { writes: ['canvas'] }));
+    expect(() => executeGraph(g, fakeEncoder(), [game], frame)).toThrow(/external texture canvas/);
     const canvas = device.createTexture({
       label: 'canvas',
       size: { width: 800, height: 450 },
       format: 'bgra8unorm',
       usage: 0x10,
     });
-    g.execute(fakeEncoder(), [{ ...game, external: { canvas } }], frame);
-    expect(g.handle('game', 'canvas')).toMatchObject({ width: 800, format: 'bgra8unorm' });
+    executeGraph(g, fakeEncoder(), [{ ...game, external: { canvas } }], frame);
+    expect(graphHandle(g, 'game', 'canvas')).toMatchObject({ width: 800, format: 'bgra8unorm' });
   });
 });
 
 describe('validate', () => {
   it('warns about reads with no earlier writer in a view', () => {
-    const g = new RenderGraph();
-    g.declare({ kind: 'texture', name: 'scene' });
-    g.declare({ kind: 'texture', name: 'bloom', mips: 'full' });
-    g.add(pass('bloom', 'post', { reads: ['scene'], writes: ['bloom'] }));
-    g.add(pass('draw', 'opaque', { writes: ['scene'] }));
-    g.add(pass('tonemap', 'post', { reads: ['scene', 'bloom'] }));
-    expect(g.validate([game]).warnings).toEqual([]);
-    expect(g.validate([scene]).warnings).toEqual([
+    const g = createRenderGraph();
+    declareResource(g, { kind: 'texture', name: 'scene' });
+    declareResource(g, { kind: 'texture', name: 'bloom', mips: 'full' });
+    addGraphPass(g, pass('bloom', 'post', { reads: ['scene'], writes: ['bloom'] }));
+    addGraphPass(g, pass('draw', 'opaque', { writes: ['scene'] }));
+    addGraphPass(g, pass('tonemap', 'post', { reads: ['scene', 'bloom'] }));
+    expect(validateGraph(g, [game]).warnings).toEqual([]);
+    expect(validateGraph(g, [scene]).warnings).toEqual([
       'view scene: pass tonemap reads bloom before any pass writes it',
     ]);
   });
@@ -323,14 +347,24 @@ describe('validate', () => {
 
 describe('toJSON', () => {
   it('exports passes, resources and views as plain data', () => {
-    const g = new RenderGraph();
-    g.declare({ kind: 'texture', name: 'scene' });
-    g.declare({ kind: 'texture', name: 'depth', format: 'depth32float', usage: ['render'] });
-    g.declare({ kind: 'buffer', name: 'camera', size: 256, usage: ['uniform', 'copy-dst'] });
-    g.add(pass('draw', 'opaque', { reads: ['camera'], writes: ['scene', 'depth'] }));
-    g.add(pass('bloom', 'post', { reads: ['scene'], writes: ['scene'] }));
-    g.setEnabled('bloom', false);
-    const json = g.toJSON([game, scene]);
+    const g = createRenderGraph();
+    declareResource(g, { kind: 'texture', name: 'scene' });
+    declareResource(g, {
+      kind: 'texture',
+      name: 'depth',
+      format: 'depth32float',
+      usage: ['render'],
+    });
+    declareResource(g, {
+      kind: 'buffer',
+      name: 'camera',
+      size: 256,
+      usage: ['uniform', 'copy-dst'],
+    });
+    addGraphPass(g, pass('draw', 'opaque', { reads: ['camera'], writes: ['scene', 'depth'] }));
+    addGraphPass(g, pass('bloom', 'post', { reads: ['scene'], writes: ['scene'] }));
+    setGraphPassEnabled(g, 'bloom', false);
+    const json = graphToJSON(g, [game, scene]);
     expect(JSON.parse(JSON.stringify(json))).toEqual(json);
     expect(json.resources[1]).toEqual({
       kind: 'texture',
