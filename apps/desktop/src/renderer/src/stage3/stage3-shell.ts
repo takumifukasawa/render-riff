@@ -3,8 +3,8 @@
  * (Stage3View.tsx) and the output window's canvas (Stage3Output.tsx). Both turn mouse / keys into
  * protocol messages (`stage3.input`, `field.action`); the engine side applies them.
  */
-import { useCallback, useEffect, useRef, type RefObject } from 'react';
-import { getEngineClient, useEngineEvent } from '../host/engine-client';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { getEngineClient, latestEvent, useEngineEvent } from '../host/engine-client';
 import type { EngineCommand } from '../host/protocol';
 import type { CameraMode } from './camera/camera-rig';
 import { OUTPUT_ASPECT_16_9 } from './camera/projection';
@@ -66,10 +66,24 @@ export function useStage3Input(
   }, [el]);
 }
 
-/** Open state = the engine side's (`stage3.open`); the key and the View menu send `stage3.toggle`. */
+/** Open state = the engine side's (`stage3.open`); the key and the View menu request the other state. */
 export function useStage3Toggle(): [boolean, () => void] {
-  const open = useEngineEvent('stage3.open')?.open ?? AUTOSHOW;
-  const toggle = useCallback(() => sendStage3({ type: 'stage3.toggle' }), []);
+  const event = useEngineEvent('stage3.open');
+  const engineOpen = event?.open ?? AUTOSHOW;
+  // T411: the engine side is another process. Show the requested state at once (until the next
+  // `stage3.open` event) and request an absolute state, so quick presses stay consistent.
+  const [requested, setRequested] = useState<{ open: boolean; since: typeof event } | null>(null);
+  const open = requested && requested.since === event ? requested.open : engineOpen;
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  });
+  const toggle = useCallback(() => {
+    const next = !openRef.current;
+    openRef.current = next;
+    setRequested({ open: next, since: latestEvent('stage3.open') });
+    sendStage3({ type: 'stage3.setOpen', open: next });
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!isStage3Toggle(e)) return;
