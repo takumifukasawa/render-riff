@@ -104,6 +104,18 @@ export function GradeControl({ testId = 'grade' }: { testId?: string }) {
         max={1}
         step={0.01}
       />
+      <input
+        type="text"
+        data-testid={`${testId}-lut-path`}
+        placeholder="LUT: sketch/file.cube"
+        title="Path of a .cube LUT under the sketches root; Enter loads it, empty clears (grade.lut)"
+        defaultValue={typeof post?.['grade.lut.path'] === 'string' ? post['grade.lut.path'] : ''}
+        className="w-36 rounded bg-neutral-800 px-1 text-neutral-200"
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') send({ type: 'grade.lut', path: e.currentTarget.value.trim() });
+          e.stopPropagation(); // typing here is not a stage-3 / layout shortcut
+        }}
+      />
       {typeof lutError === 'string' && lutError !== '' && (
         <span className="text-red-400" data-testid={`${testId}-lut-error`}>
           {lutError}

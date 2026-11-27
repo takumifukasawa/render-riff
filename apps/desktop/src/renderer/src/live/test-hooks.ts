@@ -74,7 +74,13 @@ export interface RenderRiffTestHook {
     apply(
       id: string,
       text: string,
-    ): Promise<{ status: string; diagnostics: EditorDiagnostic[] | null; totalMs: number }>;
+    ): Promise<{
+      status: string;
+      diagnostics: EditorDiagnostic[] | null;
+      totalMs: number;
+      /** Phase times of the apply (ms): compile round trip, WASM convert, module, compilation info, pipeline, press -> swap. */
+      phases: Record<string, number | null>;
+    }>;
   };
 }
 
@@ -148,6 +154,15 @@ export function installTestHooks(deps: {
           status: o.status,
           diagnostics: o.diagnostics ? [...o.diagnostics] : null,
           totalMs: o.sample.totalMs,
+          phases: {
+            compileRoundTrip: o.sample.compileReturnedAt! - o.sample.compileSentAt,
+            convertMs: o.sample.convertMs,
+            moduleMs: o.sample.moduleMs,
+            compilationInfoMs: o.sample.compilationInfoMs,
+            pipelineMs: o.sample.pipelineMs,
+            engineMs: o.sample.engineReturnedAt! - o.sample.engineSentAt!,
+            swapWaitMs: o.sample.firstFrameAt! - o.sample.engineReturnedAt!,
+          },
         };
       },
     },
