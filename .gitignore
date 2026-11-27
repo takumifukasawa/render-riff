@@ -50,6 +50,7 @@ tsconfig.*.tsbuildinfo
 
 # Playwright (T10)
 apps/desktop/e2e/.results/
+/e2e/.results/
 
 # iOS (S01)
 apps/ios/ios/DerivedData/
