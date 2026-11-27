@@ -88,6 +88,14 @@ import {
   type HostFrame,
   type HostView,
   type RenderHost,
+  addPassRenderHost,
+  onPassErrorRenderHost,
+  addClientRenderHost,
+  addViewRenderHost,
+  removeClientRenderHost,
+  deviceRenderHost,
+  configureCanvasRenderHost,
+  viewRenderSizeRenderHost,
 } from '../../host/render-host';
 import { letterbox, type Rect, type Size } from '../../host/render-resolution';
 import {
@@ -249,7 +257,8 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
         });
         const prepare = gp.prepare;
         // once per frame, in the game view (the scene view encodes what it prepared)
-        const remove = self.o.host.addPass(
+        const remove = addPassRenderHost(
+          self.o.host,
           o.scene && prepare
             ? { ...gp, prepare: (ctx) => (ctx.view.name === GAME_VIEW ? prepare(ctx) : undefined) }
             : gp,
@@ -318,7 +327,8 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     o,
   };
   self.removers.push(
-    o.host.addPass(
+    addPassRenderHost(
+      o.host,
       clearPass({
         name: 'stage3-clear',
         color: GRAPH_SCENE,
@@ -465,19 +475,19 @@ export function startStage3View(self: Stage3View): void {
     );
   }
   // One failing pass must not blank the view: surface it in the HUD line (state.error).
-  self.unPassErrors = self.o.host.onPassError((e) => {
+  self.unPassErrors = onPassErrorRenderHost(self.o.host, (e) => {
     if (self.passNames.has(e.pass))
       setErrorStage3View(self, `pass ${e.pass} ${e.phase} failed: ${e.message}`);
   });
-  self.o.host.addClient(self.client);
-  self.removeView = self.o.host.addView(self.hostView);
+  addClientRenderHost(self.o.host, self.client);
+  self.removeView = addViewRenderHost(self.o.host, self.hostView);
 }
 
 export function stopStage3View(self: Stage3View): void {
   setSceneCanvasStage3View(self, null);
   setMonitorCanvasStage3View(self, null);
   self.started = false;
-  self.o.host.removeClient(self.client);
+  removeClientRenderHost(self.o.host, self.client);
   self.removeView?.();
   self.removeView = null;
   self.unPassErrors?.();
@@ -508,7 +518,7 @@ function destroyGpuStage3View(self: Stage3View): void {
 
 function ensureGpuStage3View(self: Stage3View): Gpu | null {
   if (self.gpu) return self.gpu;
-  const device = self.o.host.device;
+  const device = deviceRenderHost(self.o.host);
   if (!device || self.lostDevices.has(device)) return null;
   const context = self.o.canvas.getContext('webgpu');
   if (!context) {
@@ -531,7 +541,7 @@ function ensureGpuStage3View(self: Stage3View): Gpu | null {
     setErrorStage3View(self, `GPU error: ${err?.message ?? 'unknown'}`);
   };
   device.addEventListener('uncapturederror', onUncaptured);
-  const { format } = self.o.host.configureCanvas(self.o.canvas);
+  const { format } = configureCanvasRenderHost(self.o.host, self.o.canvas);
   const camBuf = device.createBuffer({
     size: CAMERA_UNIFORM_BYTES,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -741,7 +751,7 @@ function tickStage3View(self: Stage3View, f: HostFrame): void {
     return;
   }
   const canvas = resizeCanvasStage3View(self, g);
-  const size = self.o.host.viewRenderSize(canvas, self.scale);
+  const size = viewRenderSizeRenderHost(self.o.host, canvas, self.scale);
   self.renderSize_ = size;
   const cam = frameCameraRig(self.rig, performance.now(), size.width, size.height);
   self.state.firstPersonWeight = cam.firstPersonWeight;

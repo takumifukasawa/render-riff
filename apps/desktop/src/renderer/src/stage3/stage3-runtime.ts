@@ -36,6 +36,7 @@ import type { EditorDiagnostic } from '../editor/diagnostics';
 import { FIELD_FUNCTION_ID, laneFunctionId } from '../editor/functions/app-functions';
 import { loadFieldSource, loadLaneSources } from './function-apply';
 import type { Engine } from '../engine/engine';
+import { getFreeParticlesEngine, setFreeParticlesPausedEngine } from '../engine/engine';
 import type { Stage3Hud, Stage3Input } from '../host/protocol';
 import type { RenderHost } from '../host/render-host';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
@@ -175,14 +176,14 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   // Free particles (stage 1's 1M particles as a lane): draws the Engine-hosted simulation in
   // the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
   const free = createFreeParticlesPass({
-    source: () => engine.getFreeParticles(),
+    source: () => getFreeParticlesEngine(engine),
     initialThrottle: VFX_FREE_ON ? 1 : 0,
     pose: () => capturePoseCameraRig(c.rig),
     // No phone pose yet: anchor in front of the free camera (not the origin).
     fallbackPose: () => cameraToWorldFreeCamera(c.rig.free),
     // Asleep (Throttle <= 0.01 for 1 s): the Engine stops stepping the simulation; the Engine
     // is resumed on close (dispose), so stage 1 is unaffected while this view is closed.
-    setSimulationPaused: (p) => engine.setFreeParticlesPaused(p),
+    setSimulationPaused: (p) => setFreeParticlesPausedEngine(engine, p),
   });
   c.passes.add(free, { scene: true });
   // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
@@ -282,7 +283,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       unMidi();
       if (follower) disposeViewThrottleFollower(follower);
       cam.dispose();
-      engine.setFreeParticlesPaused(false);
+      setFreeParticlesPausedEngine(engine, false);
       unHook();
       unStage3Hook();
     },

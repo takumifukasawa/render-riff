@@ -9,35 +9,49 @@
 export type SurfaceName = 'stage1' | 'stage3' | 'gameMonitor' | 'sceneMonitor';
 
 type Listener = (name: SurfaceName, canvas: HTMLCanvasElement | null) => void;
+export type OutputSurfaces = {
+  readonly map: Map<SurfaceName, HTMLCanvasElement>;
+  readonly listeners: Set<Listener>;
+};
 
-export class OutputSurfaces {
-  private readonly map = new Map<SurfaceName, HTMLCanvasElement>();
-  private readonly listeners = new Set<Listener>();
+export function createOutputSurfaces(): OutputSurfaces {
+  const self: OutputSurfaces = {
+    map: new Map<SurfaceName, HTMLCanvasElement>(),
+    listeners: new Set<Listener>(),
+  };
+  return self;
+}
 
-  get(name: SurfaceName): HTMLCanvasElement | null {
-    return this.map.get(name) ?? null;
-  }
+export function canvasOutputSurfaces(
+  self: OutputSurfaces,
+  name: SurfaceName,
+): HTMLCanvasElement | null {
+  return self.map.get(name) ?? null;
+}
 
-  /** Returns the detach function (only detaches if `canvas` is still the attached one). */
-  attach(name: SurfaceName, canvas: HTMLCanvasElement): () => void {
-    this.map.set(name, canvas);
-    for (const l of [...this.listeners]) l(name, canvas);
-    return () => {
-      if (this.map.get(name) !== canvas) return;
-      this.map.delete(name);
-      for (const l of [...this.listeners]) l(name, null);
-    };
-  }
+/** Returns the detach function (only detaches if `canvas` is still the attached one). */
+export function attachOutputSurfaces(
+  self: OutputSurfaces,
+  name: SurfaceName,
+  canvas: HTMLCanvasElement,
+): () => void {
+  self.map.set(name, canvas);
+  for (const l of [...self.listeners]) l(name, canvas);
+  return () => {
+    if (self.map.get(name) !== canvas) return;
+    self.map.delete(name);
+    for (const l of [...self.listeners]) l(name, null);
+  };
+}
 
-  subscribe(l: Listener): () => void {
-    this.listeners.add(l);
-    return () => void this.listeners.delete(l);
-  }
+export function subscribeOutputSurfaces(self: OutputSurfaces, l: Listener): () => void {
+  self.listeners.add(l);
+  return () => void self.listeners.delete(l);
 }
 
 let surfaces: OutputSurfaces | null = null;
 
 export function getOutputSurfaces(): OutputSurfaces {
-  surfaces ??= new OutputSurfaces();
+  surfaces ??= createOutputSurfaces();
   return surfaces;
 }

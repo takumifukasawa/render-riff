@@ -6,7 +6,7 @@
 // No GPU work and no Engine access in either.
 import { useEffect, useRef } from 'react';
 import { useEngineEvent } from '../host/engine-client';
-import { getOutputSurfaces } from '../host/surfaces';
+import { getOutputSurfaces, attachOutputSurfaces } from '../host/surfaces';
 import { FREE_LAYOUT } from '@render-riff/vfx';
 import { describeStatus } from './status';
 
@@ -17,7 +17,7 @@ export function EngineCanvas() {
     if (!canvas) return;
     // StrictMode's mount -> cleanup -> mount only detaches / re-attaches the same canvas
     // (Engine.init is idempotent for it; detach stops the Engine's frames).
-    return getOutputSurfaces().attach('stage1', canvas);
+    return attachOutputSurfaces(getOutputSurfaces(), 'stage1', canvas);
   }, []);
   return (
     <div className="absolute inset-0">

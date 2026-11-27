@@ -1,6 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { GraphPass } from '@render-riff/render-graph';
 import type { HostView, RenderHost } from '../../host/render-host';
+
+// The view is driven with a stub host (below): route the RenderHost functions
+// (`<member>RenderHost(host, ...)`) to the stub's member of the same name.
+vi.mock('../../host/render-host', async (importActual) => {
+  const actual = await importActual<Record<string, unknown>>();
+  const out: Record<string, unknown> = { ...actual };
+  for (const [k, v] of Object.entries(actual)) {
+    if (typeof v !== 'function' || !k.endsWith('RenderHost') || k === 'createRenderHost') continue;
+    const member = k.slice(0, -'RenderHost'.length);
+    out[k] = (h: Record<string, unknown>, ...a: unknown[]) =>
+      typeof h[member] === 'function'
+        ? (h[member] as (...x: unknown[]) => unknown)(...a)
+        : member in h
+          ? h[member]
+          : (v as (...x: unknown[]) => unknown)(h, ...a);
+  }
+  return out;
+});
 import { createCameraRig, pushCaptureCameraRig, frameCameraRig } from '../camera/camera-rig';
 import { createFreeCamera, cameraToWorldFreeCamera } from '../camera/free-camera';
 import { CAMERA_UNIFORM_BYTES } from '../camera/uniforms';

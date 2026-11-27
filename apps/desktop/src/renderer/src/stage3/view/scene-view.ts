@@ -27,6 +27,12 @@ import {
 } from '../../host/canvas-target';
 import { HOST_QUEUES } from '../../host/host-graph';
 import type { HostView, RenderHost } from '../../host/render-host';
+import {
+  deviceRenderHost,
+  viewRenderSizeRenderHost,
+  addPassRenderHost,
+  addViewRenderHost,
+} from '../../host/render-host';
 import type { Stage3Input } from '../../host/protocol';
 import type { Size } from '../../host/render-resolution';
 import type { CameraFrame } from '../camera/camera-rig';
@@ -152,7 +158,7 @@ export function createSceneView(d: SceneViewDeps): SceneView {
   };
 
   const ensureGpu = (): SceneGpu | null => {
-    const device = d.host.device;
+    const device = deviceRenderHost(d.host);
     if (s.gpu && s.gpu.device === device) return s.gpu;
     releaseGpu();
     if (!device) return null;
@@ -188,7 +194,7 @@ export function createSceneView(d: SceneViewDeps): SceneView {
       s.copy = null;
       return null;
     }
-    const size = d.host.viewRenderSize(canvasTargetSize(s.target), s.settings.scale);
+    const size = viewRenderSizeRenderHost(d.host, canvasTargetSize(s.target), s.settings.scale);
     if (!s.framed) s.framed = frame();
     const cam = sceneCameraFrame(free, game.cam, size.width, size.height);
     packCamera(cam, s.data);
@@ -226,8 +232,8 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     },
   };
   // Right after the clear: before every stage-3 pass of the scene view.
-  const removePass = d.host.addPass(copyPass, { after: 'stage3-clear' });
-  const removeView = d.host.addView(hostView);
+  const removePass = addPassRenderHost(d.host, copyPass, { after: 'stage3-clear' });
+  const removeView = addViewRenderHost(d.host, hostView);
 
   return {
     free,

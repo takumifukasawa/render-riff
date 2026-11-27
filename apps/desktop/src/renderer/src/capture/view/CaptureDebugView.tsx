@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CaptureCandidate, CaptureStatus } from '../../../../shared/capture';
-import { getAppHost } from '../../host/app-host';
+import { getAppDevice, getAppHost } from '../../host/app-host';
 import { parseCaptureTarget } from '../target';
 import { legendStops, DEFAULT_FAR_M, DEFAULT_NEAR_M } from './colormap';
 import {
@@ -179,7 +179,7 @@ function PanelBody() {
       source,
       panels,
       // Output-side surface: the host's device, ingest scheduled in the host's one loop.
-      getDevice: () => getAppHost().device,
+      getDevice: () => getAppDevice(),
       requestFrame: (cb) => getAppHost().requestFrame(() => cb()),
       cancelFrame: (h) => getAppHost().cancelFrame(h),
       onStats: setStats,
