@@ -1,4 +1,4 @@
-import { SharedResourceRegistry, type SimContext } from '@render-riff/gpu-pass';
+import { type SimContext, createSharedResourceRegistry } from '@render-riff/gpu-pass';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('GPUBufferUsage', {
@@ -103,7 +103,7 @@ describe('field compute node (T406)', () => {
   it('records exactly one update pass per fixed step due, none for a frame without a step', () => {
     for (const steps of [0, 1, 2, 3]) {
       const { device } = fakeDevice();
-      const pass = new FieldPass({ shared: new SharedResourceRegistry(), log: quiet });
+      const pass = new FieldPass({ shared: createSharedResourceRegistry(), log: quiet });
       const log = simulate(pass, device, steps);
       expect(log.filter((l) => l === 'pass:field update')).toHaveLength(steps);
       // each step also copies its params slot and the scratch back into the density
@@ -123,7 +123,7 @@ describe('field grid robustness (F301-1)', () => {
   });
 
   it('the declared param ranges alone can never exceed the cap', () => {
-    const p = new FieldPass({ shared: new SharedResourceRegistry(), log: quiet });
+    const p = new FieldPass({ shared: createSharedResourceRegistry(), log: quiet });
     p.params.set('size', [1e9, 1e9, 1e9] as never);
     p.params.set('cell', 1e-9);
     const v = p.params.values();
@@ -135,7 +135,7 @@ describe('field grid robustness (F301-1)', () => {
     const { device } = fakeDevice();
     const errors: (string | null)[] = [];
     const pass = new FieldPass({
-      shared: new SharedResourceRegistry(),
+      shared: createSharedResourceRegistry(),
       log: quiet,
       onError: (m) => errors.push(m),
     });
@@ -166,7 +166,7 @@ describe('field grid robustness (F301-1)', () => {
 
   it('an invalid grid (NaN cell) keeps the last valid grid and reports, every frame', () => {
     const { device } = fakeDevice();
-    const pass = new FieldPass({ shared: new SharedResourceRegistry(), log: quiet });
+    const pass = new FieldPass({ shared: createSharedResourceRegistry(), log: quiet });
     simulate(pass, device);
     const before = pass.grid;
     (pass.params as unknown as { values(): unknown }).values = () => ({
@@ -201,7 +201,7 @@ describe('FieldPass revision slot across re-attach (F301-2)', () => {
     let nextRev = 0;
     const targets: { applyCompute(w: string, r: number): Promise<{ status: string }> }[] = [];
     const pass = new FieldPass({
-      shared: new SharedResourceRegistry(),
+      shared: createSharedResourceRegistry(),
       log: quiet,
       liveUpdate: (target) => {
         nextRev = 0; // a fresh apply controller restarts at revision 1

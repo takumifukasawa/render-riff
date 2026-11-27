@@ -1,6 +1,11 @@
 import { existsSync } from 'node:fs';
 import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-wasm';
-import { SharedResourceMismatchError, SharedResourceRegistry } from '@render-riff/gpu-pass';
+import {
+  SharedResourceMismatchError,
+  createSharedResourceRegistry,
+  listSharedResources,
+  acquireSharedResource,
+} from '@render-riff/gpu-pass';
 import { FIELD_DENSITY_USE, FIELD_GRID_USE } from '@render-riff/vfx';
 import { describe, expect, it } from 'vitest';
 import { FieldDebugPass } from './debug-pass';
@@ -211,11 +216,15 @@ describe('shared-buffer contracts', () => {
   });
 
   it('FieldPass declares field.density / field.grid; readers register against it', () => {
-    const shared = new SharedResourceRegistry();
+    const shared = createSharedResourceRegistry();
     const field = new FieldPass({ shared });
     new FieldDebugPass(shared, field.params);
     expect(
-      shared.list().map((r) => [r.decl.name, r.decl.elements, r.users.map((u) => u.user)]),
+      listSharedResources(shared).map((r) => [
+        r.decl.name,
+        r.decl.elements,
+        r.users.map((u) => u.user),
+      ]),
     ).toEqual([
       ['field.density', 20480, ['field-debug']],
       ['field.grid', 1, ['field-debug']],
@@ -224,8 +233,12 @@ describe('shared-buffer contracts', () => {
   });
 
   it('a reader written against another element size fails at registration', () => {
-    const shared = new SharedResourceRegistry();
-    shared.use('old-reader', { ...FIELD_DENSITY_CONTRACT, elementBytes: 8, access: 'read' });
+    const shared = createSharedResourceRegistry();
+    acquireSharedResource(shared, 'old-reader', {
+      ...FIELD_DENSITY_CONTRACT,
+      elementBytes: 8,
+      access: 'read',
+    });
     expect(() => new FieldPass({ shared })).toThrow(
       /elementBytes: field provides 4, old-reader expects 8/,
     );
@@ -233,7 +246,7 @@ describe('shared-buffer contracts', () => {
 
   it('recenter moves the box and keeps its dims', () => {
     const field = new FieldPass({
-      shared: new SharedResourceRegistry(),
+      shared: createSharedResourceRegistry(),
       pose: () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.4, 0.3, 1],
     });
     expect(field.recenterFromPose()).toBe(true);

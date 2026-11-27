@@ -6,7 +6,7 @@
  * restores the raw sampled-every-`intervalMs` reading (debugging). `msRaw[k]` is the latest single
  * reading.
  */
-import { RollingMean } from '@render-riff/gpu-pass';
+import { RollingMean, createRollingMean, pushRollingMean } from '@render-riff/gpu-pass';
 
 export type TimingSource = 'gpu' | 'cpu';
 
@@ -35,7 +35,7 @@ export class PassTimers<K extends string> {
   ) {
     const window = options.window ?? 16;
     this.intervalMs = options.intervalMs ?? (window > 1 ? 0 : 250);
-    this.means = Object.fromEntries(keys.map((k) => [k, new RollingMean(window)])) as Record<
+    this.means = Object.fromEntries(keys.map((k) => [k, createRollingMean(window)])) as Record<
       K,
       RollingMean
     >;
@@ -133,7 +133,7 @@ export class PassTimers<K extends string> {
 
   private record(k: K, ms: number): void {
     this.msRaw[k] = ms;
-    this.ms[k] = this.means[k].push(ms);
+    this.ms[k] = pushRollingMean(this.means[k], ms);
   }
 
   dispose(): void {

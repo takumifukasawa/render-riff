@@ -9,11 +9,17 @@
 import {
   beginLoadPass,
   buildPipeline,
-  RevisionSlot,
   type CaptureTextures,
   type FrameTargets,
   type PipelineApplyResult as ApplyResult,
   type SharedUse,
+  createRevisionSlot,
+  supersedeRevision,
+  acceptRevision,
+  isLatestRevision,
+  stageRevision,
+  swapRevisionSlot,
+  revisionSlotCurrent,
 } from '@render-riff/gpu-pass';
 import { B, generateLaneShaders, EXT_GROUP, type LaneShaders, type SharedSlot } from '../codegen';
 import {
@@ -132,7 +138,7 @@ export class LaneGpu {
   private readonly postP: GPUComputePipeline;
   private readonly spawnP: GPUComputePipeline;
   private renderP: { key: string; pipeline: GPURenderPipeline } | null = null;
-  private readonly updateSlot = new RevisionSlot<GPUComputePipeline>();
+  private readonly updateSlot = createRevisionSlot<GPUComputePipeline>();
   private readonly waiters = new Map<number, Waiter>();
   private swappedRevision: number | null = null;
   private fixedBind: GPUBindGroup;
@@ -346,7 +352,7 @@ export class LaneGpu {
 
   /** Engine-compatible: a newer revision was issued upstream (apply-controller). */
   supersede(revision: number): void {
-    const { superseded, dropped } = this.updateSlot.supersede(revision);
+    const { superseded, dropped } = supersedeRevision(this.updateSlot, revision);
     if (superseded && dropped?.revision != null) this.resolve(dropped.revision, 'stale', null);
   }
 
@@ -366,7 +372,7 @@ export class LaneGpu {
       ...extra,
     });
     if (this.dead_) return base('disposed');
-    const { accepted, dropped } = this.updateSlot.accept(revision);
+    const { accepted, dropped } = acceptRevision(this.updateSlot, revision);
     if (!accepted) return base('stale');
     if (dropped?.revision != null) this.resolve(dropped.revision, 'stale', null);
     const layout = this.device.createPipelineLayout({ bindGroupLayouts: [this.layouts.update] });
@@ -387,13 +393,13 @@ export class LaneGpu {
       timings: { ...built.timings, firstFrameAt: null },
     };
     if (this.dead_) return base('disposed', fields);
-    if (!this.updateSlot.isLatest(revision)) return base('stale', fields);
+    if (!isLatestRevision(this.updateSlot, revision)) return base('stale', fields);
     if (!built.ok) return base('failed', fields);
     return new Promise<ApplyResult>((resolve) => {
       this.waiters.set(revision, (status, firstFrameAt) =>
         resolve(base(status, { ...fields, timings: { ...fields.timings, firstFrameAt } })),
       );
-      this.updateSlot.stage(revision, built.pipeline);
+      stageRevision(this.updateSlot, revision, built.pipeline);
       if (!this.running) this.swapUpdate(); // sleeping lane: swap now, used on wake
     });
   }
@@ -408,7 +414,7 @@ export class LaneGpu {
   private pendingApplied: number | null = null;
 
   private swapUpdate(): void {
-    const e = this.updateSlot.swap();
+    const e = swapRevisionSlot(this.updateSlot);
     if (e?.revision == null) return;
     this.swappedRevision = e.revision;
     if (this.running) this.pendingApplied = e.revision;
@@ -656,7 +662,7 @@ export class LaneGpu {
       pass.setBindGroup(0, this.fixedBind);
       pass.dispatchWorkgroups(1);
       tr?.beginFrame(pass); // swap event buffers, consumer args from last step's count
-      const upd = this.updateSlot.current?.value;
+      const upd = revisionSlotCurrent(this.updateSlot)?.value;
       if (upd) {
         pass.setPipeline(upd);
         pass.setBindGroup(0, b.update[cur]);

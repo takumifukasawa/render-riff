@@ -12,6 +12,7 @@ import {
   type Pass,
   type SharedResourceRegistry,
   type SharedUse,
+  acquireSharedResource,
 } from '@render-riff/gpu-pass';
 import { FIELD_DENSITY_CONTRACT, FIELD_GRID_CONTRACT } from './layout';
 import { FIELD_SLICE_AXES, type FieldParamSet } from './params';
@@ -43,8 +44,14 @@ export class FieldDebugPass implements Pass {
     shared: SharedResourceRegistry,
     readonly params: FieldParamSet,
   ) {
-    this.density = shared.use(this.name, { ...FIELD_DENSITY_CONTRACT, access: 'read' });
-    this.gridUse = shared.use(this.name, { ...FIELD_GRID_CONTRACT, access: 'read' });
+    this.density = acquireSharedResource(shared, this.name, {
+      ...FIELD_DENSITY_CONTRACT,
+      access: 'read',
+    });
+    this.gridUse = acquireSharedResource(shared, this.name, {
+      ...FIELD_GRID_CONTRACT,
+      access: 'read',
+    });
   }
 
   stats(): { timing: TimingSource; ms: number | null; view: string } {

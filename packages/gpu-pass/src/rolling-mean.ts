@@ -4,32 +4,34 @@
  * resolution because the true time jitters across step boundaries. `size` 1 = the raw
  * per-frame reading (debugging).
  */
-export class RollingMean {
-  private readonly buf: number[] = [];
-  private next = 0;
-  private sum = 0;
+export type RollingMean = {
+  readonly size: number;
+  readonly buf: number[];
+  next: number;
+  sum: number;
   /** Latest raw sample (null until the first). */
-  last: number | null = null;
+  last: number | null;
+};
 
-  constructor(readonly size = 16) {
-    if (!Number.isInteger(size) || size < 1) throw new Error(`RollingMean size must be >= 1`);
-  }
+export function createRollingMean(size = 16): RollingMean {
+  if (!Number.isInteger(size) || size < 1) throw new Error(`RollingMean size must be >= 1`);
+  return { size, buf: [], next: 0, sum: 0, last: null };
+}
 
-  /** Add a sample; returns the mean of the window (fewer than `size` samples until it fills). */
-  push(v: number): number {
-    this.last = v;
-    if (this.buf.length < this.size) {
-      this.buf.push(v);
-      this.sum += v;
-    } else {
-      this.sum += v - this.buf[this.next]!;
-      this.buf[this.next] = v;
-      this.next = (this.next + 1) % this.size;
-    }
-    return this.sum / this.buf.length;
+/** Add a sample; returns the mean of the window (fewer than `size` samples until it fills). */
+export function pushRollingMean(m: RollingMean, v: number): number {
+  m.last = v;
+  if (m.buf.length < m.size) {
+    m.buf.push(v);
+    m.sum += v;
+  } else {
+    m.sum += v - m.buf[m.next]!;
+    m.buf[m.next] = v;
+    m.next = (m.next + 1) % m.size;
   }
+  return m.sum / m.buf.length;
+}
 
-  get count(): number {
-    return this.buf.length;
-  }
+export function rollingMeanCount(m: RollingMean): number {
+  return m.buf.length;
 }

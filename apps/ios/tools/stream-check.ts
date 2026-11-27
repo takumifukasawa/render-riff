@@ -14,7 +14,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import {
-  MessageReader,
+  createMessageReader,
+  pushMessageReader,
   decodeMessage,
   encodeControlMessage,
   estimateClockOffset,

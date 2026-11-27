@@ -6,7 +6,7 @@
  * the canvas surface and renders the HUD from `hud.tick` events.
  */
 import { ControlBindings, ParamRegistry, type ParamValue } from '@render-riff/params';
-import { SharedResourceRegistry } from '@render-riff/gpu-pass';
+import { createSharedResourceRegistry } from '@render-riff/gpu-pass';
 import { FreeParticlesPass } from '@render-riff/vfx';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
 import { orientationUvTransform } from '../../../shared/orientation';
@@ -91,7 +91,7 @@ export interface Stage3Runtime {
 export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const { canvas, engine } = d;
   // Shared GPU buffers between passes (T308 contract): the field provides, lanes / debug read.
-  const shared = new SharedResourceRegistry();
+  const shared = createSharedResourceRegistry();
   const layer = createAppVfxLayer({
     compile: d.compile,
     midiSlots: d.midiSlots,

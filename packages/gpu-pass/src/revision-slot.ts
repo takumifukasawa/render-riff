@@ -1,7 +1,7 @@
 /**
  * Revision bookkeeping for one pipeline slot (compute or render). Pure, no GPU.
  *
- * - `accept(rev)` when an apply starts: only revisions newer than the latest
+ * - `acceptRevision(slot, rev)` when an apply starts: only revisions newer than the latest
  *   accepted one are accepted. A newer accept drops any staged (not yet swapped)
  *   value, because only the latest revision may be swapped in.
  * - `stage(rev, value)` when the pipeline is ready: kept only if `rev` is still
@@ -20,88 +20,98 @@ export interface SlotEntry<T> {
   value: T;
 }
 
-export class RevisionSlot<T> {
-  private latestAccepted = -Infinity;
+export type RevisionSlot<T> = {
+  latestAccepted: number;
   /** `latestAccepted` came from `supersede` and has not been `accept`ed yet. */
-  private latestOpen = false;
-  private staged: SlotEntry<T> | null = null;
-  private live: SlotEntry<T> | null = null;
+  latestOpen: boolean;
+  staged: SlotEntry<T> | null;
+  live: SlotEntry<T> | null;
+};
 
-  get current(): SlotEntry<T> | null {
-    return this.live;
-  }
+export function createRevisionSlot<T>(): RevisionSlot<T> {
+  return { latestAccepted: -Infinity, latestOpen: false, staged: null, live: null };
+}
 
-  get latest(): number {
-    return this.latestAccepted;
-  }
+export function revisionSlotCurrent<T>(s: RevisionSlot<T>): SlotEntry<T> | null {
+  return s.live;
+}
 
-  /** Install the initial pipeline directly (no revision, no frame boundary). */
-  setInitial(value: T): void {
-    this.live = { revision: null, value };
-  }
+export function revisionSlotLatest<T>(s: RevisionSlot<T>): number {
+  return s.latestAccepted;
+}
 
-  accept(revision: number): { accepted: boolean; dropped: SlotEntry<T> | null } {
-    if (revision === this.latestAccepted && this.latestOpen) {
-      // Superseded earlier; nothing older can be staged any more.
-      this.latestOpen = false;
-      return { accepted: true, dropped: null };
-    }
-    if (!(revision > this.latestAccepted)) return { accepted: false, dropped: null };
-    this.latestAccepted = revision;
-    this.latestOpen = false;
-    return { accepted: true, dropped: this.takeStaged() };
-  }
+/** Install the initial pipeline directly (no revision, no frame boundary). */
+export function setRevisionSlotInitial<T>(s: RevisionSlot<T>, value: T): void {
+  s.live = { revision: null, value };
+}
 
-  /** Make `revision` the latest without starting a build; drops any staged older value. */
-  supersede(revision: number): { superseded: boolean; dropped: SlotEntry<T> | null } {
-    if (!(revision > this.latestAccepted)) return { superseded: false, dropped: null };
-    this.latestAccepted = revision;
-    this.latestOpen = true;
-    return { superseded: true, dropped: this.takeStaged() };
-  }
+function takeStaged<T>(s: RevisionSlot<T>): SlotEntry<T> | null {
+  const staged = s.staged;
+  s.staged = null;
+  return staged;
+}
 
-  private takeStaged(): SlotEntry<T> | null {
-    const s = this.staged;
-    this.staged = null;
-    return s;
+export function acceptRevision<T>(
+  s: RevisionSlot<T>,
+  revision: number,
+): { accepted: boolean; dropped: SlotEntry<T> | null } {
+  if (revision === s.latestAccepted && s.latestOpen) {
+    // Superseded earlier; nothing older can be staged any more.
+    s.latestOpen = false;
+    return { accepted: true, dropped: null };
   }
+  if (!(revision > s.latestAccepted)) return { accepted: false, dropped: null };
+  s.latestAccepted = revision;
+  s.latestOpen = false;
+  return { accepted: true, dropped: takeStaged(s) };
+}
 
-  isLatest(revision: number): boolean {
-    return revision === this.latestAccepted;
-  }
+/** Make `revision` the latest without starting a build; drops any staged older value. */
+export function supersedeRevision<T>(
+  s: RevisionSlot<T>,
+  revision: number,
+): { superseded: boolean; dropped: SlotEntry<T> | null } {
+  if (!(revision > s.latestAccepted)) return { superseded: false, dropped: null };
+  s.latestAccepted = revision;
+  s.latestOpen = true;
+  return { superseded: true, dropped: takeStaged(s) };
+}
 
-  /** Returns false (and keeps nothing) when `revision` is no longer the latest. */
-  stage(revision: number, value: T): boolean {
-    if (!this.isLatest(revision)) return false;
-    this.staged = { revision, value };
-    return true;
-  }
+export function isLatestRevision<T>(s: RevisionSlot<T>, revision: number): boolean {
+  return revision === s.latestAccepted;
+}
 
-  /** Frame boundary: swap in the staged latest revision, if any. */
-  swap(): SlotEntry<T> | null {
-    const s = this.staged;
-    if (!s) return null;
-    this.staged = null;
-    this.live = s;
-    return s;
-  }
+/** Returns false (and keeps nothing) when `revision` is no longer the latest. */
+export function stageRevision<T>(s: RevisionSlot<T>, revision: number, value: T): boolean {
+  if (!isLatestRevision(s, revision)) return false;
+  s.staged = { revision, value };
+  return true;
+}
 
-  /**
-   * Device recovery: the live pipeline was rebuilt from the same source on a new device. Keeps the
-   * live revision (stats / diagnostics stay truthful), drops a staged value (it belongs to the old
-   * device; its build was cancelled with it). Revision counters are untouched.
-   */
-  replaceLive(value: T): SlotEntry<T> | null {
-    const dropped = this.takeStaged();
-    this.live = { revision: this.live?.revision ?? null, value };
-    return dropped;
-  }
+/** Frame boundary: swap in the staged latest revision, if any. */
+export function swapRevisionSlot<T>(s: RevisionSlot<T>): SlotEntry<T> | null {
+  const staged = s.staged;
+  if (!staged) return null;
+  s.staged = null;
+  s.live = staged;
+  return staged;
+}
 
-  /** Drop everything (dispose); returns the staged entry, if any. */
-  clear(): SlotEntry<T> | null {
-    const s = this.staged;
-    this.staged = null;
-    this.live = null;
-    return s;
-  }
+/**
+ * Device recovery: the live pipeline was rebuilt from the same source on a new device. Keeps the
+ * live revision (stats / diagnostics stay truthful), drops a staged value (it belongs to the old
+ * device; its build was cancelled with it). Revision counters are untouched.
+ */
+export function replaceRevisionSlotLive<T>(s: RevisionSlot<T>, value: T): SlotEntry<T> | null {
+  const dropped = takeStaged(s);
+  s.live = { revision: s.live?.revision ?? null, value };
+  return dropped;
+}
+
+/** Drop everything (dispose); returns the staged entry, if any. */
+export function clearRevisionSlot<T>(s: RevisionSlot<T>): SlotEntry<T> | null {
+  const staged = s.staged;
+  s.staged = null;
+  s.live = null;
+  return staged;
 }

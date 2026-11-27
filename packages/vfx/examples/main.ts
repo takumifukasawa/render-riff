@@ -11,8 +11,11 @@
 import {
   CAMERA_UNIFORM_BYTES,
   clearTargets,
-  PassRegistry,
   type CaptureTextures,
+  createPassRegistry,
+  addPass,
+  runPasses,
+  afterSubmitPasses,
 } from '@render-riff/gpu-pass';
 import { isScalar, type ParamSet } from '@render-riff/params';
 import { VfxLayer } from '../src';
@@ -97,8 +100,8 @@ async function main(): Promise<void> {
     'spawn.includeNonHuman',
     'life.max',
   ]);
-  const passes = new PassRegistry();
-  passes.add(layer);
+  const passes = createPassRegistry();
+  addPass(passes, layer);
 
   let depthTex: GPUTexture | null = null;
   let last: number | null = null;
@@ -134,7 +137,7 @@ async function main(): Promise<void> {
     };
     const enc = device.createCommandEncoder();
     clearTargets(enc, targets);
-    passes.run(enc, targets, {
+    runPasses(passes, enc, targets, {
       device,
       cam: { hasCapture: true },
       cameraBuffer,
@@ -146,7 +149,7 @@ async function main(): Promise<void> {
       frameIndex: frameIndex++,
     });
     device.queue.submit([enc.finish()]);
-    passes.afterSubmit();
+    afterSubmitPasses(passes);
     const s = layer.stats()[0]!;
     hud.textContent = `${s.name} · throttle ${s.throttle.toFixed(2)} · ${s.sleeping ? 'asleep' : 'awake'} · alive ${s.alive ?? '-'}/${s.capacity} · ${s.timing} ${s.ms?.toFixed(3) ?? '-'} ms`;
     requestAnimationFrame(frame);

@@ -24,6 +24,7 @@ import type {
   SharedResourceRegistry,
   SharedUse,
 } from '@render-riff/gpu-pass';
+import { acquireSharedResource } from '@render-riff/gpu-pass';
 import { sharedSlots } from './codegen';
 import { LaneGpu, type LaneGpuStats, type LaneStepInput } from './gpu/lane-gpu';
 import { applyLaneParam, laneParamSchema, THROTTLE_PARAM } from './lane-params';
@@ -129,7 +130,7 @@ export class VfxLayer<
       if (o.shared) {
         const nodes = [effect.spawn, ...effect.initialize, ...effect.update, effect.output];
         for (const { use } of sharedSlots(nodes))
-          shared.set(use.name, o.shared.use(`vfx:${effect.def.id}`, use));
+          shared.set(use.name, acquireSharedResource(o.shared, `vfx:${effect.def.id}`, use));
       }
       return {
         shared,

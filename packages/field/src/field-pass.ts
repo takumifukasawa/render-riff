@@ -22,11 +22,19 @@
  */
 import {
   buildPipeline,
-  RevisionSlot,
   type Pass,
   type SimContext,
   type PipelineApplyResult,
   type SharedResourceRegistry,
+  createRevisionSlot,
+  supersedeRevision,
+  acceptRevision,
+  isLatestRevision,
+  stageRevision,
+  revisionSlotCurrent,
+  swapRevisionSlot,
+  declareSharedResource,
+  provideSharedResource,
 } from '@render-riff/gpu-pass';
 import { depthSplatAdd } from './fixed-point';
 import {
@@ -157,7 +165,7 @@ export class FieldPass<
   private source_ = DEFAULT_FIELD_UPDATE;
   private apply: { apply(glsl: string): Promise<O> } | null = null;
   private diagnostics_: readonly D[] = [];
-  private slotU = new RevisionSlot<GPUComputePipeline>();
+  private slotU = createRevisionSlot<GPUComputePipeline>();
   private error_: string | null = null;
   private readonly waiters = new Map<number, Waiter>();
   private swappedRevision: number | null = null;
@@ -174,13 +182,13 @@ export class FieldPass<
     this.params = o.params ?? createFieldParams();
     this.grid_ = this.makeGrid(o.center ?? DEFAULT_FIELD_CENTER);
     this.undeclare = [
-      o.shared.declare({
+      declareSharedResource(o.shared, {
         ...FIELD_DENSITY_CONTRACT,
         provider: this.name,
         elements: this.grid_.cells,
         description: 'Fixed-point density per cell (packages/field fixed-point.ts).',
       }),
-      o.shared.declare({
+      declareSharedResource(o.shared, {
         ...FIELD_GRID_CONTRACT,
         provider: this.name,
         elements: 1,
@@ -297,7 +305,7 @@ export class FieldPass<
   // --- live update ------------------------------------------------------------
 
   private supersede(revision: number): void {
-    const { superseded, dropped } = this.slotU.supersede(revision);
+    const { superseded, dropped } = supersedeRevision(this.slotU, revision);
     if (superseded && dropped?.revision != null) this.resolve(dropped.revision, 'stale', null);
   }
 
@@ -317,7 +325,7 @@ export class FieldPass<
     });
     const g = this.gpu;
     if (!g || this.disposed) return base('disposed');
-    const { accepted, dropped } = this.slotU.accept(revision);
+    const { accepted, dropped } = acceptRevision(this.slotU, revision);
     if (!accepted) return base('stale');
     if (dropped?.revision != null) this.resolve(dropped.revision, 'stale', null);
     const layout = g.device.createPipelineLayout({ bindGroupLayouts: [g.updLayout] });
@@ -334,13 +342,13 @@ export class FieldPass<
       timings: { ...built.timings, firstFrameAt: null },
     };
     if (this.gpu !== g || this.disposed) return base('disposed', fields);
-    if (!this.slotU.isLatest(revision)) return base('stale', fields);
+    if (!isLatestRevision(this.slotU, revision)) return base('stale', fields);
     if (!built.ok) return base('failed', fields);
     return new Promise<PipelineApplyResult>((resolve) => {
       this.waiters.set(revision, (status, at) =>
         resolve(base(status, { ...fields, timings: { ...fields.timings, firstFrameAt: at } })),
       );
-      this.slotU.stage(revision, built.pipeline);
+      stageRevision(this.slotU, revision, built.pipeline);
     });
   }
 
@@ -434,7 +442,7 @@ export class FieldPass<
 
   private attach(device: GPUDevice): void {
     // A fresh apply controller restarts at revision 1: the slot's latestAccepted must restart too.
-    this.slotU = new RevisionSlot<GPUComputePipeline>();
+    this.slotU = createRevisionSlot<GPUComputePipeline>();
     this.gpu = this.allocate(device);
     this.provide();
     const factory = this.o.liveUpdate;
@@ -458,8 +466,8 @@ export class FieldPass<
 
   private provide(): void {
     const g = this.gpu!;
-    this.o.shared.provide(FIELD_DENSITY_CONTRACT.name, g.density, g.cells);
-    this.o.shared.provide(FIELD_GRID_CONTRACT.name, g.gridBuf, 1);
+    provideSharedResource(this.o.shared, FIELD_DENSITY_CONTRACT.name, g.density, g.cells);
+    provideSharedResource(this.o.shared, FIELD_GRID_CONTRACT.name, g.gridBuf, 1);
   }
 
   private regrid(): void {
@@ -547,7 +555,7 @@ export class FieldPass<
         label: 'field update',
         timestampWrites: i === 0 ? g.timers.writes('field', splat ? 'begin' : 'both') : undefined,
       });
-      up.setPipeline(this.slotU.current?.value ?? g.builtin);
+      up.setPipeline(revisionSlotCurrent(this.slotU)?.value ?? g.builtin);
       up.setBindGroup(0, g.updBind);
       up.dispatchWorkgroups(Math.ceil(g.cells / 64));
       up.end();
@@ -573,7 +581,7 @@ export class FieldPass<
   }
 
   private slotSwap(): void {
-    const e = this.slotU.swap();
+    const e = swapRevisionSlot(this.slotU);
     if (e?.revision == null) return;
     this.swappedRevision = e.revision;
     this.pendingApplied = e.revision;
@@ -610,7 +618,7 @@ export class FieldPass<
     const g = this.gpu;
     if (!g) return;
     for (const rev of [...this.waiters.keys()]) this.resolve(rev, 'disposed', null);
-    this.slotU = new RevisionSlot<GPUComputePipeline>();
+    this.slotU = createRevisionSlot<GPUComputePipeline>();
     this.swappedRevision = null;
     this.pendingApplied = null;
     this.freeBuffers(g);
@@ -618,8 +626,8 @@ export class FieldPass<
     this.gpu = null;
     this.apply = null;
     this.clearPending = true;
-    this.o.shared.provide(FIELD_DENSITY_CONTRACT.name, null);
-    this.o.shared.provide(FIELD_GRID_CONTRACT.name, null);
+    provideSharedResource(this.o.shared, FIELD_DENSITY_CONTRACT.name, null);
+    provideSharedResource(this.o.shared, FIELD_GRID_CONTRACT.name, null);
   }
 
   destroy(): void {

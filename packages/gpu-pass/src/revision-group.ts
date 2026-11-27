@@ -13,7 +13,16 @@
  * - `swapAll()`: promotes every staged member together; members without a staged value are left.
  *   A group stage always stages all members, so a group edit is never partially visible.
  */
-import type { RevisionSlot, SlotEntry } from './revision-slot';
+import {
+  type RevisionSlot,
+  type SlotEntry,
+  revisionSlotLatest,
+  isLatestRevision,
+  acceptRevision,
+  supersedeRevision,
+  stageRevision,
+  swapRevisionSlot,
+} from './revision-slot';
 
 export type GroupSlots<K extends string> = { readonly [P in K]: RevisionSlot<unknown> };
 
@@ -36,10 +45,14 @@ export function createRevisionGroup<K extends string>(slots: GroupSlots<K>): Rev
     accept(revision) {
       const dropped: Partial<Record<K, SlotEntry<unknown>>> = {};
       // Check first: accepting only some members would leave the group half moved.
-      if (!keys.every((k) => revision > slots[k].latest || slots[k].isLatest(revision)))
+      if (
+        !keys.every(
+          (k) => revision > revisionSlotLatest(slots[k]) || isLatestRevision(slots[k], revision),
+        )
+      )
         return { accepted: false, dropped };
       for (const k of keys) {
-        const r = slots[k].accept(revision);
+        const r = acceptRevision(slots[k], revision);
         if (!r.accepted) return { accepted: false, dropped }; // unreachable after the check
         if (r.dropped) dropped[k] = r.dropped;
       }
@@ -47,23 +60,24 @@ export function createRevisionGroup<K extends string>(slots: GroupSlots<K>): Rev
     },
     supersede(revision) {
       const dropped: Partial<Record<K, SlotEntry<unknown>>> = {};
-      if (!keys.every((k) => revision > slots[k].latest)) return { superseded: false, dropped };
+      if (!keys.every((k) => revision > revisionSlotLatest(slots[k])))
+        return { superseded: false, dropped };
       for (const k of keys) {
-        const r = slots[k].supersede(revision);
+        const r = supersedeRevision(slots[k], revision);
         if (r.dropped) dropped[k] = r.dropped;
       }
       return { superseded: true, dropped };
     },
-    isLatest: (revision) => keys.every((k) => slots[k].isLatest(revision)),
+    isLatest: (revision) => keys.every((k) => isLatestRevision(slots[k], revision)),
     stageAll(revision, values) {
-      if (!keys.every((k) => slots[k].isLatest(revision))) return false;
-      for (const k of keys) slots[k].stage(revision, values[k]);
+      if (!keys.every((k) => isLatestRevision(slots[k], revision))) return false;
+      for (const k of keys) stageRevision(slots[k], revision, values[k]);
       return true;
     },
     swapAll() {
       const out: Partial<Record<K, SlotEntry<unknown>>> = {};
       for (const k of keys) {
-        const e = slots[k].swap();
+        const e = swapRevisionSlot(slots[k]);
         if (e) out[k] = e;
       }
       return out;

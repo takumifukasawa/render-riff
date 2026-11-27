@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { createRevisionGroup } from './revision-group';
-import { RevisionSlot } from './revision-slot';
+import {
+  createRevisionSlot,
+  setRevisionSlotInitial,
+  revisionSlotCurrent,
+  acceptRevision,
+  revisionSlotLatest,
+  stageRevision,
+  swapRevisionSlot,
+  replaceRevisionSlotLive,
+} from './revision-slot';
 
 function make() {
-  const compute = new RevisionSlot<string>();
-  const render = new RevisionSlot<string>();
-  compute.setInitial('c0');
-  render.setInitial('r0');
+  const compute = createRevisionSlot<string>();
+  const render = createRevisionSlot<string>();
+  setRevisionSlotInitial(compute, 'c0');
+  setRevisionSlotInitial(render, 'r0');
   return { compute, render, group: createRevisionGroup({ compute, render }) };
 }
 
@@ -18,15 +27,15 @@ describe('RevisionGroup (atomic multi-pipeline swap)', () => {
     expect(group.swapAll()).toEqual({});
     expect(group.stageAll(1, { compute: 'c1', render: 'r1' })).toBe(true);
     // Both members are staged; the one swapAll promotes both at the same boundary.
-    expect(compute.current?.value).toBe('c0');
-    expect(render.current?.value).toBe('r0');
+    expect(revisionSlotCurrent(compute)?.value).toBe('c0');
+    expect(revisionSlotCurrent(render)?.value).toBe('r0');
     const swapped = group.swapAll();
     expect(swapped).toEqual({
       compute: { revision: 1, value: 'c1' },
       render: { revision: 1, value: 'r1' },
     });
-    expect(compute.current?.value).toBe('c1');
-    expect(render.current?.value).toBe('r1');
+    expect(revisionSlotCurrent(compute)?.value).toBe('c1');
+    expect(revisionSlotCurrent(render)?.value).toBe('r1');
     expect(group.swapAll()).toEqual({});
   });
 
@@ -35,26 +44,26 @@ describe('RevisionGroup (atomic multi-pipeline swap)', () => {
     group.accept(1);
     // (the caller never calls stageAll when any member failed to build)
     expect(group.swapAll()).toEqual({});
-    expect(compute.current?.value).toBe('c0');
-    expect(render.current?.value).toBe('r0');
+    expect(revisionSlotCurrent(compute)?.value).toBe('c0');
+    expect(revisionSlotCurrent(render)?.value).toBe('r0');
   });
 
   it('a newer revision on ONE member makes the whole group edit stale', () => {
     const { compute, render, group } = make();
     group.accept(1);
-    expect(compute.accept(2).accepted).toBe(true); // a single-pipeline edit raced in
+    expect(acceptRevision(compute, 2).accepted).toBe(true); // a single-pipeline edit raced in
     expect(group.stageAll(1, { compute: 'c1', render: 'r1' })).toBe(false);
     expect(group.swapAll()).toEqual({});
-    expect(render.current?.value).toBe('r0');
+    expect(revisionSlotCurrent(render)?.value).toBe('r0');
   });
 
   it('accept is all or nothing', () => {
     const { compute, render, group } = make();
-    compute.accept(5);
+    acceptRevision(compute, 5);
     expect(group.accept(3).accepted).toBe(false);
-    expect(render.latest).toBe(-Infinity); // render was not touched
+    expect(revisionSlotLatest(render)).toBe(-Infinity); // render was not touched
     expect(group.accept(6).accepted).toBe(true);
-    expect(render.latest).toBe(6);
+    expect(revisionSlotLatest(render)).toBe(6);
   });
 
   it('a newer accept drops the staged group values of both members', () => {
@@ -67,15 +76,15 @@ describe('RevisionGroup (atomic multi-pipeline swap)', () => {
   });
 
   it('replaceLive keeps the live revision (device recovery) and drops staged values', () => {
-    const s = new RevisionSlot<string>();
-    s.setInitial('p0');
-    s.accept(1);
-    s.stage(1, 'p1');
-    s.swap();
-    s.accept(2);
-    s.stage(2, 'p2');
-    expect(s.replaceLive('p1-rebuilt')?.revision).toBe(2);
-    expect(s.current).toEqual({ revision: 1, value: 'p1-rebuilt' });
-    expect(s.swap()).toBeNull();
+    const s = createRevisionSlot<string>();
+    setRevisionSlotInitial(s, 'p0');
+    acceptRevision(s, 1);
+    stageRevision(s, 1, 'p1');
+    swapRevisionSlot(s);
+    acceptRevision(s, 2);
+    stageRevision(s, 2, 'p2');
+    expect(replaceRevisionSlotLive(s, 'p1-rebuilt')?.revision).toBe(2);
+    expect(revisionSlotCurrent(s)).toEqual({ revision: 1, value: 'p1-rebuilt' });
+    expect(swapRevisionSlot(s)).toBeNull();
   });
 });

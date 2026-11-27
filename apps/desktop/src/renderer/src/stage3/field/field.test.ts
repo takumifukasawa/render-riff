@@ -1,4 +1,8 @@
-import { SharedResourceRegistry } from '@render-riff/gpu-pass';
+import {
+  createSharedResourceRegistry,
+  listSharedResources,
+  getSharedResource,
+} from '@render-riff/gpu-pass';
 import { describe, expect, it } from 'vitest';
 import { createAppVfxLayer } from '../vfx/vfx-layer';
 import { createAppField, fieldActionKey, parseFieldDebugFlag } from './field';
@@ -33,10 +37,10 @@ describe('stage-3 field adapter', () => {
   });
 
   it('field + debug + the avoid demo lane share one registry without mismatches', () => {
-    const shared = new SharedResourceRegistry();
+    const shared = createSharedResourceRegistry();
     const f = createAppField({ shared, compile: null, pose: () => null });
     createAppVfxLayer({ compile: null, shared });
-    const users = shared.list().map((r) => [r.decl.name, r.users.map((u) => u.user)]);
+    const users = listSharedResources(shared).map((r) => [r.decl.name, r.users.map((u) => u.user)]);
     expect(users).toEqual([
       ['field.density', ['field-debug', 'vfx:pointcloudAvoid']],
       ['field.grid', ['field-debug', 'vfx:pointcloudAvoid']],
@@ -45,6 +49,6 @@ describe('stage-3 field adapter', () => {
     expect(f.pass.params.get('debug.view')).toBe('slice');
     expect(f.pass.recenterFromPose()).toBe(false);
     f.dispose();
-    expect(shared.get('field.density')).toBeNull();
+    expect(getSharedResource(shared, 'field.density')).toBeNull();
   });
 });

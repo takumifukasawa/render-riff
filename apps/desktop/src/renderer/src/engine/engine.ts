@@ -20,6 +20,15 @@ import {
   type PipelineError,
   type ShaderMessage,
   type SlotEntry,
+  createRevisionSlot,
+  clearRevisionSlot,
+  revisionSlotCurrent,
+  supersedeRevision,
+  acceptRevision,
+  isLatestRevision,
+  stageRevision,
+  setRevisionSlotInitial,
+  replaceRevisionSlotLive,
 } from '@render-riff/gpu-pass';
 import { FREE_LAYOUT, freeParticleBytes, freeRenderWgsl, FreeParticlesGpu } from '@render-riff/vfx';
 import { frameSteps, type GraphPass } from '@render-riff/render-graph';
@@ -167,8 +176,8 @@ export class Engine {
   dispatches = 0;
 
   private readonly slots = {
-    compute: new RevisionSlot<GPUComputePipeline>(),
-    render: new RevisionSlot<GPURenderPipeline>(),
+    compute: createRevisionSlot<GPUComputePipeline>(),
+    render: createRevisionSlot<GPURenderPipeline>(),
   };
   /** Compute + render staged and swapped together (one edit that needs both, T410). */
   private readonly group = createRevisionGroup({
@@ -281,8 +290,8 @@ export class Engine {
     this.dead = true; // before stop(): pending applies resolve 'disposed', not swapped
     this.stop();
     this.resolveAllWaiters('disposed');
-    this.slots.compute.clear();
-    this.slots.render.clear();
+    clearRevisionSlot(this.slots.compute);
+    clearRevisionSlot(this.slots.render);
     for (const r of this.removePasses.splice(0)) r();
     if (this.gpu) {
       this.gpu.free.dispose();
@@ -307,8 +316,8 @@ export class Engine {
     return {
       fps: this.fps,
       frames: this.frames,
-      computeRevision: this.slots.compute.current?.revision ?? null,
-      renderRevision: this.slots.render.current?.revision ?? null,
+      computeRevision: revisionSlotCurrent(this.slots.compute)?.revision ?? null,
+      renderRevision: revisionSlotCurrent(this.slots.render)?.revision ?? null,
       particleCount: this.particleCount,
       width: this.canvas?.width ?? 0,
       height: this.canvas?.height ?? 0,
@@ -366,7 +375,10 @@ export class Engine {
    * building is never swapped in; a staged one resolves as 'stale'.
    */
   supersede(kind: ShaderKind, revision: number): void {
-    const { superseded, dropped } = this.slots[kind].supersede(revision);
+    const { superseded, dropped } = supersedeRevision(
+      this.slots[kind] as RevisionSlot<unknown>,
+      revision,
+    );
     if (superseded && dropped?.revision != null)
       this.resolveWaiter(kind, dropped.revision, 'stale', null);
   }
@@ -395,9 +407,9 @@ export class Engine {
     if (this.recovering) {
       return result('failed', { pipelineError: { kind: 'pipeline', message: RECOVERING_MESSAGE } });
     }
-    const slot = this.slots[kind];
+    const slot = this.slots[kind] as RevisionSlot<unknown>;
     // Accept synchronously so call order defines "latest".
-    const { accepted, dropped } = slot.accept(revision);
+    const { accepted, dropped } = acceptRevision(slot, revision);
     if (!accepted) return result('stale');
     if (dropped?.revision != null) this.resolveWaiter(kind, dropped.revision, 'stale', null);
 
@@ -435,7 +447,7 @@ export class Engine {
       timings: { ...built.timings, firstFrameAt: null },
     };
     if (this.dead) return result('disposed', fields);
-    if (!slot.isLatest(revision)) return result('stale', fields);
+    if (!isLatestRevision(slot, revision)) return result('stale', fields);
     // Built on a device that was lost meanwhile: never stage it on the new one.
     if (this.epoch !== epoch) {
       return result('failed', {
@@ -458,7 +470,7 @@ export class Engine {
       );
       this.stagedCode.set(`${kind}:${revision}`, code);
       // Typed per kind above; the slot for `kind` holds that pipeline type.
-      (slot as RevisionSlot<unknown>).stage(revision, built.pipeline);
+      stageRevision(slot, revision, built.pipeline);
       if (!this.attached) this.swapWhileStopped();
     });
   }
@@ -648,8 +660,8 @@ export class Engine {
         `render pipeline failed: ${JSON.stringify(render.messages)} ${render.pipelineError?.message ?? ''}`,
       );
     }
-    this.slots.render.setInitial(render.pipeline);
-    if (compute.ok) this.slots.compute.setInitial(compute.pipeline);
+    setRevisionSlotInitial(this.slots.render, render.pipeline);
+    if (compute.ok) setRevisionSlotInitial(this.slots.compute, compute.pipeline);
     else {
       // Keep going: particles are drawn but not simulated until an apply succeeds.
       this.log.error(
@@ -674,7 +686,7 @@ export class Engine {
       // true per-step dispatches: frame.steps of them, each with the fixed dt (uniform below)
       compute: (encoder, frame) => {
         const gpu = this.gpu;
-        const compute = this.slots.compute.current;
+        const compute = revisionSlotCurrent(this.slots.compute);
         if (!gpu || !compute || this.freePaused) return;
         const { steps } = frameSteps(frame);
         for (let i = 0; i < steps; i++) gpu.free.encodeCompute(encoder, compute.value);
@@ -684,7 +696,7 @@ export class Engine {
       afterSubmit: () => this.afterGraphSubmit(),
       encode: (encoder, ctx) => {
         const gpu = this.gpu;
-        const render = this.slots.render.current;
+        const render = revisionSlotCurrent(this.slots.render);
         if (!gpu || !render) return;
         const pass = encoder.beginRenderPass({
           label: 'stage1 particles',
@@ -758,8 +770,8 @@ export class Engine {
         `render pipeline failed on the new device: ${JSON.stringify(render.messages)} ${render.pipelineError?.message ?? ''}`,
       );
     }
-    this.slots.render.replaceLive(render.pipeline);
-    if (compute.ok) this.slots.compute.replaceLive(compute.pipeline);
+    replaceRevisionSlotLive(this.slots.render, render.pipeline);
+    if (compute.ok) replaceRevisionSlotLive(this.slots.compute, compute.pipeline);
     else this.log.error('[engine] compute pipeline failed on the new device', compute.messages);
     this.gpu = { device, context, format, free };
     this.lost = null;

@@ -6,7 +6,7 @@
  * raw per-frame reading, throttled by the caller's `wantSample` (debugging path). `msRaw` is
  * always the latest single reading.
  */
-import { RollingMean } from '@render-riff/gpu-pass';
+import { RollingMean, createRollingMean, pushRollingMean } from '@render-riff/gpu-pass';
 
 export type TimingSource = 'gpu' | 'cpu';
 
@@ -30,7 +30,7 @@ export class LaneTimer {
     label: string,
     window = 16,
   ) {
-    this.mean = new RollingMean(window);
+    this.mean = createRollingMean(window);
     this.source = device.features.has('timestamp-query') ? 'gpu' : 'cpu';
     if (this.source === 'gpu') {
       this.querySet = device.createQuerySet({ label: `${label} ts`, type: 'timestamp', count: 2 });
@@ -104,7 +104,7 @@ export class LaneTimer {
 
   private record(ms: number): void {
     this.msRaw = ms;
-    this.ms = this.mean.push(ms);
+    this.ms = pushRollingMean(this.mean, ms);
   }
 
   dispose(): void {

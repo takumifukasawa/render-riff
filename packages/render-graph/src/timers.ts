@@ -13,7 +13,7 @@
  * are quantised to ~0.065 ms; same scheme as the T320 lane / field timers). One timestamp map in
  * flight at a time: frames recorded while it is mapped are not timed.
  */
-import { RollingMean } from '@render-riff/gpu-pass';
+import { RollingMean, createRollingMean, pushRollingMean } from '@render-riff/gpu-pass';
 
 /** WebGPU spec values (no globals at module scope: this file is imported in Node tests). */
 const BUF_MAP_READ = 0x0001;
@@ -57,10 +57,10 @@ class Stat {
   readonly mean: RollingMean;
   ms: number | null = null;
   constructor(window: number) {
-    this.mean = new RollingMean(window);
+    this.mean = createRollingMean(window);
   }
   push(v: number): void {
-    this.ms = this.mean.push(v);
+    this.ms = pushRollingMean(this.mean, v);
   }
 }
 
@@ -217,7 +217,7 @@ export class FrameSpan {
     private readonly now: () => number = () => performance.now(),
     private readonly maxInFlight = 3,
   ) {
-    this.mean = new RollingMean(window);
+    this.mean = createRollingMean(window);
   }
 
   track(queue: Pick<GPUQueue, 'onSubmittedWorkDone'>): void {
@@ -229,7 +229,7 @@ export class FrameSpan {
         this.inFlight--;
         const ms = this.now() - t0;
         this.msRaw = ms;
-        this.ms = this.mean.push(ms);
+        this.ms = pushRollingMean(this.mean, ms);
       },
       () => {
         this.inFlight--;

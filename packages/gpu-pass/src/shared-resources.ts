@@ -112,126 +112,140 @@ export function compareShared(
 
 interface Entry {
   state: SharedBufferState | null;
-  uses: Set<UseImpl>;
-}
-
-class UseImpl implements SharedUse {
-  constructor(
-    private readonly reg: SharedResourceRegistry,
-    readonly user: string,
-    readonly expect: SharedBufferExpect,
-  ) {}
-  get(): SharedBufferState | null {
-    return this.reg.get(this.expect.name);
-  }
-  release(): void {
-    this.reg.releaseUse(this);
-  }
+  uses: Set<SharedUse>;
 }
 
 /**
  * Host-owned registry of shared buffers (one per render host, like the `PassRegistry`).
- * Providers `declare` + `provide`; users `use`. Every mismatch throws at registration.
+ * Providers `declareSharedResource` + `provideSharedResource`; users `acquireSharedResource`. Every
+ * mismatch throws at registration.
  */
-export class SharedResourceRegistry {
-  private readonly entries = new Map<string, Entry>();
+export type SharedResourceRegistry = {
+  readonly entries: Map<string, Entry>;
+};
 
-  private entry(name: string): Entry {
-    let e = this.entries.get(name);
-    if (!e) {
-      e = { state: null, uses: new Set() };
-      this.entries.set(name, e);
-    }
-    return e;
-  }
+export function createSharedResourceRegistry(): SharedResourceRegistry {
+  return { entries: new Map() };
+}
 
-  /**
-   * Declare a provided resource. Throws when the name is taken, the declaration is malformed, or
-   * an already registered user expects something else. Returns the undeclare function.
-   */
-  declare(decl: SharedBufferDecl): () => void {
-    const problems = checkLayout(`${decl.provider} declaration`, decl);
-    if (!NAME_RE.test(decl.name))
-      problems.push(`name must be "<owner>.<resource>" identifiers (got "${decl.name}")`);
-    if (!Number.isInteger(decl.elements) || decl.elements < 1)
-      problems.push(`elements must be an integer >= 1 (got ${decl.elements})`);
-    if (problems.length) throw new SharedResourceMismatchError(decl.name, problems);
-    const e = this.entry(decl.name);
-    if (e.state)
-      throw new SharedResourceMismatchError(decl.name, [
-        `already provided by ${e.state.decl.provider}; ${decl.provider} cannot provide it too`,
-      ]);
-    for (const u of e.uses) problems.push(...compareShared(decl, u.user, u.expect));
-    if (problems.length) throw new SharedResourceMismatchError(decl.name, problems);
-    e.state = { decl: { ...decl }, buffer: null, elements: decl.elements, generation: 0 };
-    return () => this.undeclare(decl.name, decl.provider);
+function entryOf(reg: SharedResourceRegistry, name: string): Entry {
+  let e = reg.entries.get(name);
+  if (!e) {
+    e = { state: null, uses: new Set() };
+    reg.entries.set(name, e);
   }
+  return e;
+}
 
-  private undeclare(name: string, provider: string): void {
-    const e = this.entries.get(name);
-    if (e?.state?.decl.provider === provider) e.state = null;
-  }
+/**
+ * Declare a provided resource. Throws when the name is taken, the declaration is malformed, or
+ * an already registered user expects something else. Returns the undeclare function.
+ */
+export function declareSharedResource(
+  reg: SharedResourceRegistry,
+  decl: SharedBufferDecl,
+): () => void {
+  const problems = checkLayout(`${decl.provider} declaration`, decl);
+  if (!NAME_RE.test(decl.name))
+    problems.push(`name must be "<owner>.<resource>" identifiers (got "${decl.name}")`);
+  if (!Number.isInteger(decl.elements) || decl.elements < 1)
+    problems.push(`elements must be an integer >= 1 (got ${decl.elements})`);
+  if (problems.length) throw new SharedResourceMismatchError(decl.name, problems);
+  const e = entryOf(reg, decl.name);
+  if (e.state)
+    throw new SharedResourceMismatchError(decl.name, [
+      `already provided by ${e.state.decl.provider}; ${decl.provider} cannot provide it too`,
+    ]);
+  for (const u of e.uses) problems.push(...compareShared(decl, u.user, u.expect));
+  if (problems.length) throw new SharedResourceMismatchError(decl.name, problems);
+  e.state = { decl: { ...decl }, buffer: null, elements: decl.elements, generation: 0 };
+  return () => undeclare(reg, decl.name, decl.provider);
+}
 
-  /**
-   * Attach (or replace) the GPU buffer of a declared resource. `elements` may change (resize);
-   * users with `minElements` above it make this throw.
-   */
-  provide(name: string, buffer: GPUBuffer | null, elements?: number): SharedBufferState {
-    const e = this.entries.get(name);
-    if (!e?.state)
-      throw new SharedResourceMismatchError(name, ['provide() before declare() (not declared)']);
-    const n = elements ?? e.state.elements;
-    const problems: string[] = [];
-    const next = { ...e.state.decl, elements: n };
-    for (const u of e.uses) problems.push(...compareShared(next, u.user, u.expect));
-    if (problems.length) throw new SharedResourceMismatchError(name, problems);
-    e.state = {
-      decl: next,
-      buffer,
-      elements: n,
-      generation: e.state.generation + 1,
-    };
-    return e.state;
-  }
+function undeclare(reg: SharedResourceRegistry, name: string, provider: string): void {
+  const e = reg.entries.get(name);
+  if (e?.state?.decl.provider === provider) e.state = null;
+}
 
-  /**
-   * Register a user. Throws when the provider is already declared and differs, or when the
-   * expectation is malformed. A use registered before the provider is checked at `declare`.
-   */
-  use(user: string, expect: SharedBufferExpect): SharedUse {
-    const problems = checkLayout(`${user} expectation`, expect);
-    if (!['read', 'write', 'read-write'].includes(expect.access))
-      problems.push(`${user} expectation: access must be read | write | read-write`);
-    if (problems.length) throw new SharedResourceMismatchError(expect.name, problems);
-    const e = this.entry(expect.name);
-    if (e.state) {
-      const p = compareShared(e.state.decl, user, expect);
-      if (p.length) throw new SharedResourceMismatchError(expect.name, p);
-    }
-    const u = new UseImpl(this, user, { ...expect });
-    e.uses.add(u);
-    return u;
-  }
+/**
+ * Attach (or replace) the GPU buffer of a declared resource. `elements` may change (resize);
+ * users with `minElements` above it make this throw.
+ */
+export function provideSharedResource(
+  reg: SharedResourceRegistry,
+  name: string,
+  buffer: GPUBuffer | null,
+  elements?: number,
+): SharedBufferState {
+  const e = reg.entries.get(name);
+  if (!e?.state)
+    throw new SharedResourceMismatchError(name, ['provide() before declare() (not declared)']);
+  const n = elements ?? e.state.elements;
+  const problems: string[] = [];
+  const next = { ...e.state.decl, elements: n };
+  for (const u of e.uses) problems.push(...compareShared(next, u.user, u.expect));
+  if (problems.length) throw new SharedResourceMismatchError(name, problems);
+  e.state = {
+    decl: next,
+    buffer,
+    elements: n,
+    generation: e.state.generation + 1,
+  };
+  return e.state;
+}
 
-  /** @internal */
-  releaseUse(u: SharedUse): void {
-    this.entries.get(u.expect.name)?.uses.delete(u as UseImpl);
+/**
+ * Register a user. Throws when the provider is already declared and differs, or when the
+ * expectation is malformed. A use registered before the provider is checked at `declare`.
+ */
+export function acquireSharedResource(
+  reg: SharedResourceRegistry,
+  user: string,
+  expect: SharedBufferExpect,
+): SharedUse {
+  const problems = checkLayout(`${user} expectation`, expect);
+  if (!['read', 'write', 'read-write'].includes(expect.access))
+    problems.push(`${user} expectation: access must be read | write | read-write`);
+  if (problems.length) throw new SharedResourceMismatchError(expect.name, problems);
+  const e = entryOf(reg, expect.name);
+  if (e.state) {
+    const p = compareShared(e.state.decl, user, expect);
+    if (p.length) throw new SharedResourceMismatchError(expect.name, p);
   }
+  const frozen = { ...expect };
+  const u: SharedUse = {
+    user,
+    expect: frozen,
+    get: () => getSharedResource(reg, frozen.name),
+    release: () => releaseSharedUse(reg, u),
+  };
+  e.uses.add(u);
+  return u;
+}
 
-  get(name: string): SharedBufferState | null {
-    return this.entries.get(name)?.state ?? null;
-  }
+/** @internal */
+export function releaseSharedUse(reg: SharedResourceRegistry, u: SharedUse): void {
+  reg.entries.get(u.expect.name)?.uses.delete(u);
+}
 
-  /** Every declared resource with its users (debug listing / docs). */
-  list(): { decl: SharedBufferDecl; users: { user: string; access: SharedAccess }[] }[] {
-    const out = [];
-    for (const e of this.entries.values()) {
-      if (!e.state) continue;
-      out.push({
-        decl: { ...e.state.decl },
-        users: [...e.uses].map((u) => ({ user: u.user, access: u.expect.access })),
-      });
-    }
-    return out;
+export function getSharedResource(
+  reg: SharedResourceRegistry,
+  name: string,
+): SharedBufferState | null {
+  return reg.entries.get(name)?.state ?? null;
+}
+
+/** Every declared resource with its users (debug listing / docs). */
+export function listSharedResources(
+  reg: SharedResourceRegistry,
+): { decl: SharedBufferDecl; users: { user: string; access: SharedAccess }[] }[] {
+  const out = [];
+  for (const e of reg.entries.values()) {
+    if (!e.state) continue;
+    out.push({
+      decl: { ...e.state.decl },
+      users: [...e.uses].map((u) => ({ user: u.user, access: u.expect.access })),
+    });
   }
+  return out;
 }
