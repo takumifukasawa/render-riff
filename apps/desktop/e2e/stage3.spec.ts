@@ -534,8 +534,12 @@ test('T404: the game view renders on the graph; native shows the render target p
 test('T407: game view runs bloom -> tonemap -> grade before encode; frame span with post on / off', async () => {
   test.setTimeout(90_000);
   const g = () => page.evaluate(() => window.__renderRiffTest!.graph.json());
+  // the previous test's switch back to 1080p lands on a later frame: wait for it
+  await page.evaluate(() => window.__renderRiffTest!.graph.setResolution('1080p'));
+  await expect
+    .poll(async () => (await g())!.views.find((v) => v.name === 'game')!.renderSize)
+    .toEqual({ width: 1920, height: 1080 });
   const game = (await g())!.views.find((v) => v.name === 'game')!;
-  expect(game.renderSize).toEqual({ width: 1920, height: 1080 });
   const at = (n: string) => game.passes.indexOf(n);
   expect(at('bloom')).toBeGreaterThan(at('check-overlays'));
   expect([at('tonemap'), at('grade'), at('encode')]).toEqual([
