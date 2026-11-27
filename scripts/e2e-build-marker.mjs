@@ -3,6 +3,7 @@
 // later production build (e.g. the packaged smoke) leaves out/ without the hooks and Playwright
 // would only time out waiting for window.__renderRiffTest.
 //   node scripts/e2e-build-marker.mjs write|clear|check   (cwd: apps/desktop)
+import process from 'node:process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 
 export const MARKER = 'out/.e2e-build';
@@ -18,7 +19,7 @@ if (cmd === 'write') {
   rmSync(MARKER, { force: true });
 } else if (cmd === 'check') {
   if (!existsSync(MARKER)) {
-    console.error(STALE_MESSAGE);
+    process.stderr.write(STALE_MESSAGE + '\n');
     process.exit(1);
   }
 }
