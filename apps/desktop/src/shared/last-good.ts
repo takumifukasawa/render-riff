@@ -6,6 +6,9 @@
  *
  *   { "version": 1, "sources": { "<function id>": "<glsl text>" }, "params": { "<param id>": <value> } }
  *
+ * plus `"restoring": true` while a restore at start has not yet reached a stable picture (the
+ * crash-loop breaker, R401: a start that finds it set starts without the saved sources).
+ *
  * Pure (no fs, no GPU): the renderer builds it, main validates it with `parseLastGood` before it
  * touches the disk, and both read it back through the same function (a bad / foreign file is
  * dropped entry by entry, never trusted).
@@ -24,6 +27,11 @@ export interface LastGood {
   version: typeof LAST_GOOD_VERSION;
   sources: Record<string, string>;
   params: Record<string, LastGoodParam>;
+  /**
+   * Set while the saved sources are being restored at start, cleared after a run of good frames.
+   * Still set at the next start = that restore crashed or hung: start without the sources.
+   */
+  restoring?: true;
 }
 
 export function emptyLastGood(): LastGood {
@@ -47,6 +55,7 @@ export function parseLastGood(raw: unknown): LastGood | null {
   const r = raw as Record<string, unknown>;
   if (r['version'] !== LAST_GOOD_VERSION) return null;
   const out = emptyLastGood();
+  if (r['restoring'] === true) out.restoring = true;
   const src = r['sources'];
   if (typeof src === 'object' && src !== null) {
     for (const [id, text] of Object.entries(src).slice(0, MAX_ENTRIES)) {

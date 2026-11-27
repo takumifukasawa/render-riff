@@ -8,6 +8,7 @@ import {
   panicModeForKey,
 } from '../../../shared/panic-keys';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
+import type { EngineHud } from '../host/protocol';
 import type { HostStats } from '../host/render-host';
 
 /** Cmd/Ctrl+Shift+P / K toggle bypass / blackout, wherever the focus is (editor included). */
@@ -26,12 +27,20 @@ export function usePanicKeys(): void {
 }
 
 /** The status text, or null when nothing is wrong (pure: unit tested). */
-export function failureStatus(h: HostStats | undefined): string | null {
-  if (!h) return null;
+export function failureStatus(
+  h: HostStats | undefined,
+  lastGood?: EngineHud['lastGood'],
+): string | null {
+  // R401 crash-loop breaker: the saved sources were not restored at this start
+  const skipped =
+    lastGood?.state === 'skipped'
+      ? `last-good not restored (the previous start crashed restoring it): ${lastGood.skipped.length} source(s) left out, apply again`
+      : null;
+  if (!h) return skipped;
   const r = h.recovery;
   if (r.state === 'recovering') return `GPU lost (${r.lastReason ?? '?'}): recovering...`;
   if (r.state === 'failed') return 'GPU recovery failed: restart the app';
-  const parts: string[] = [];
+  const parts: string[] = skipped ? [skipped] : [];
   if (h.failedPasses.length > 0)
     parts.push(`pass disabled: ${h.failedPasses.join(', ')} (fallback blit)`);
   if (r.count > 0 && r.lastMs !== null)
@@ -40,8 +49,9 @@ export function failureStatus(h: HostStats | undefined): string | null {
 }
 
 export function FailureControl({ testId = 'failure' }: { testId?: string }) {
-  const host = useEngineEvent('hud.tick')?.engine.host;
-  const status = failureStatus(host);
+  const hud = useEngineEvent('hud.tick')?.engine;
+  const host = hud?.host;
+  const status = failureStatus(host, hud?.lastGood);
   const mode = host?.panic ?? 'off';
   const send = (m: 'bypass' | 'blackout') =>
     getEngineClient().send({ type: 'panic.toggle', mode: m });

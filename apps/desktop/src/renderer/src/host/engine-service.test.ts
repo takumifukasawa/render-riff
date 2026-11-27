@@ -7,7 +7,7 @@ import { resetActiveField } from '../stage3/field/active-field';
 import { resetActiveVfxLayer } from '../stage3/vfx/active-layer';
 import type { MonitorName } from '../../../shared/monitors';
 import type { EngineCommand, EngineEvent } from './protocol';
-import { createRenderHost } from './render-host';
+import { createRenderHost, statsRenderHost } from './render-host';
 import { startEngineService } from './engine-service';
 import { createOutputSurfaces, attachOutputSurfaces, canvasOutputSurfaces } from './surfaces';
 import {
@@ -116,6 +116,8 @@ function setup(
     ok?: boolean;
     lastGood?: PreloadApi['lastGood'];
     midi?: MidiSource;
+    stage3Open?: boolean;
+    sketch?: PreloadApi['sketch'];
   } = {},
 ) {
   const { client, endpoint } = createInProcessTransport({
@@ -153,8 +155,8 @@ function setup(
     engine: e.engine,
     surfaces,
     compiler: { compile, restart: vi.fn(async () => {}) },
-    sketch: undefined,
-    stage3Open: false,
+    sketch: o.sketch,
+    stage3Open: o.stage3Open ?? false,
     lastGood: o.lastGood,
     setInterval: (cb) => void (hudTick = cb),
     sendCommand: o.sendCommand,
@@ -484,7 +486,8 @@ describe('engine service (engine side of the protocol)', () => {
 
   it('T421: monitor windows open / close by message or by themselves; the canvas is an output surface', async () => {
     const sent: EngineCommand[] = [];
-    const s = setup({ sendCommand: (cmd) => sent.push(cmd) });
+    // the monitors are views of the stage-3 runtime: only with the stage-3 view open (R401)
+    const s = setup({ sendCommand: (cmd) => sent.push(cmd), stage3Open: true });
     const state = () =>
       s.events.filter((e) => e.type === 'monitor.state').at(-1) as Extract<
         EngineEvent,
@@ -524,5 +527,183 @@ describe('engine service (engine side of the protocol)', () => {
     expect(state().open).toEqual({ game: false, scene: false });
     // divisor 0 is invalid: kept at 2
     expect(state().scene).toEqual({ post: false, scale: 0.25, divisor: 2 });
+  });
+
+  it('R401: monitors cannot be opened while the stage-3 view is closed and close with it', async () => {
+    const s = setup();
+    const state = () =>
+      s.events.filter((e) => e.type === 'monitor.state').at(-1) as Extract<
+        EngineEvent,
+        { type: 'monitor.state' }
+      >;
+    await tick();
+    const before = s.events.filter((e) => e.type === 'monitor.state').length;
+    s.client.send({ type: 'monitor.setOpen', monitor: 'game', open: true });
+    await tick();
+    expect(s.monitors).toHaveLength(0);
+    // the refusal is reported (the editor's button goes back to closed)
+    expect(s.events.filter((e) => e.type === 'monitor.state').length).toBe(before + 1);
+    expect(state().open).toEqual({ game: false, scene: false });
+    s.client.send({ type: 'stage3.setOpen', open: true });
+    s.client.send({ type: 'monitor.setOpen', monitor: 'game', open: true });
+    s.client.send({ type: 'monitor.setOpen', monitor: 'scene', open: true });
+    await tick();
+    expect(state().open).toEqual({ game: true, scene: true });
+    s.client.send({ type: 'stage3.setOpen', open: false });
+    await tick();
+    expect(s.monitors.every((m) => m.close.mock.calls.length === 1)).toBe(true);
+    expect(state().open).toEqual({ game: false, scene: false });
+    expect(canvasOutputSurfaces(s.surfaces, 'gameMonitor')).toBeNull();
+  });
+});
+
+describe('engine service last-good restore (R401)', () => {
+  const ACCEL = 'free-particles.acceleration';
+  /** A last-good API whose load resolves when the test says so; saves are recorded. */
+  function deferredLastGood(doc: LastGood | null) {
+    const saved: LastGood[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    return {
+      saved,
+      release,
+      api: {
+        load: vi.fn(async () => {
+          await gate;
+          return doc;
+        }),
+        save: vi.fn(async (d: LastGood) => void saved.push(JSON.parse(JSON.stringify(d)))),
+      },
+    };
+  }
+  const ready = (s: ReturnType<typeof setup>) => {
+    s.e.raw.getStatus = () => ({ state: 'running' }) as EngineStatus;
+    s.e.emitStatus({ state: 'running' });
+  };
+
+  it('a user apply made while the restore waits stays live and in last-good', async () => {
+    const lg = deferredLastGood({
+      version: 1,
+      sources: { [ACCEL]: '// saved' },
+      params: { 'bloom.enabled': false, 'tonemap.mode': 'neutral' },
+    });
+    const s = setup({ ok: true, lastGood: lg.api });
+    // the editor is faster than the file read: its param and its apply are newer
+    s.client.send({ type: 'param.set', id: 'tonemap.mode', value: 'none' });
+    await tick();
+    lg.release();
+    await tick();
+    await s.client.request('function.apply', { id: ACCEL, text: '// user' });
+    ready(s);
+    await s.service.restored;
+    expect(s.compile.mock.calls.map((c) => c[0].code)).toEqual(['// user']);
+    expect(s.host.post.values()['tonemap.mode']).toBe('none');
+    expect(s.host.post.values()['bloom.enabled']).toBe(false); // the user did not touch it
+    expect(lg.saved.at(-1)!.sources).toEqual({ [ACCEL]: '// user' });
+  });
+
+  it('a failed restore apply drops its own text from last-good', async () => {
+    const lg = deferredLastGood({ version: 1, sources: { [ACCEL]: '// saved' }, params: {} });
+    const s = setup({ ok: false, lastGood: lg.api }); // every compile fails (host error)
+    lg.release();
+    ready(s);
+    await s.service.restored;
+    await s.client.request('function.apply', { id: ACCEL, text: '// fails too' });
+    s.client.send({ type: 'param.set', id: 'bloom.enabled', value: false });
+    await tick();
+    s.hud(); // a param save
+    expect(lg.saved.at(-1)!.sources).toEqual({});
+  });
+
+  it('saves and restores the grade LUT path and the render resolution', async () => {
+    const cube = ['LUT_3D_SIZE 2', ...Array.from({ length: 8 }, () => '0 0 0')].join('\n');
+    const sketch = {
+      load: vi.fn(async () => cube),
+      save: vi.fn(async () => {}),
+      onExternalChange: () => () => {},
+    } as unknown as PreloadApi['sketch'];
+    const saved: LastGood[] = [];
+    const lastGood = {
+      load: vi.fn(async () => null),
+      save: vi.fn(async (d: LastGood) => void saved.push(d)),
+    };
+    const s = setup({ ok: true, lastGood, sketch });
+    s.client.send({ type: 'grade.lut', path: 'looks/teal.cube' });
+    s.client.send({ type: 'render.resolution', preset: '4k' });
+    await tick();
+    await tick();
+    await s.client.request('function.apply', { id: ACCEL, text: '// x' });
+    expect(saved.at(-1)!.params).toMatchObject({
+      'grade.lut.path': 'looks/teal.cube',
+      'render.resolution': '4k',
+    });
+    // a new start with that document loads the LUT and sets the preset
+    const s2 = setup({
+      ok: true,
+      sketch,
+      lastGood: { load: vi.fn(async () => saved.at(-1)!), save: vi.fn(async () => {}) },
+    });
+    ready(s2);
+    await s2.service.restored;
+    expect(statsRenderHost(s2.host).render.preset).toBe('4k');
+    s2.hud();
+    await tick();
+    const hud = s2.events.filter((e) => e.type === 'hud.tick').at(-1) as Extract<
+      EngineEvent,
+      { type: 'hud.tick' }
+    >;
+    expect(hud.engine.post['grade.lut.path']).toBe('looks/teal.cube');
+  });
+
+  it('crash-loop breaker: the marker is on disk before the saved code runs and goes after good frames', async () => {
+    const lg = deferredLastGood({ version: 1, sources: { [ACCEL]: '// saved' }, params: {} });
+    const s = setup({ ok: true, lastGood: lg.api });
+    let savedBeforeCompile: LastGood | undefined;
+    s.compile.mockImplementationOnce(async (req: CompileRequest) => {
+      savedBeforeCompile = lg.saved.at(-1);
+      return {
+        sketchPath: req.sketchPath,
+        fragmentId: req.fragmentId,
+        revision: req.revision,
+        result: { wgsl: '/* wgsl */', diagnostics: [], map: [] } as never,
+        hostError: null,
+        timing: { convertMs: 1, utilityRoundTripMs: 2, ipcRoundTripMs: 3 },
+        wasmLoads: 1,
+      };
+    });
+    lg.release();
+    ready(s);
+    await s.service.restored;
+    expect(savedBeforeCompile?.restoring).toBe(true);
+    s.hud();
+    expect(lg.saved.at(-1)!.restoring).toBe(true); // no good frames yet
+    (s.host.skipper as { rendered: number }).rendered += 200;
+    s.hud();
+    expect(lg.saved.at(-1)!.restoring).toBeUndefined();
+    expect(lg.saved.at(-1)!.sources).toEqual({ [ACCEL]: '// saved' });
+  });
+
+  it('crash-loop breaker: a start that finds the marker starts without the saved sources and says so', async () => {
+    const lg = deferredLastGood({
+      version: 1,
+      sources: { [ACCEL]: '// crashes the GPU' },
+      params: { 'bloom.enabled': false },
+      restoring: true,
+    });
+    const s = setup({ ok: true, lastGood: lg.api });
+    lg.release();
+    ready(s);
+    await s.service.restored;
+    expect(s.compile).not.toHaveBeenCalled();
+    expect(s.host.post.values()['bloom.enabled']).toBe(false); // params still come back
+    expect(lg.saved.at(-1)!.restoring).toBeUndefined();
+    expect(lg.saved.at(-1)!.sources).toEqual({});
+    s.hud();
+    await tick();
+    const hud = s.events.filter((e) => e.type === 'hud.tick').at(-1) as Extract<
+      EngineEvent,
+      { type: 'hud.tick' }
+    >;
+    expect(hud.engine.lastGood).toEqual({ state: 'skipped', skipped: [ACCEL] });
   });
 });

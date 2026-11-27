@@ -1,7 +1,8 @@
 // Monitor windows + scene view controls (T421, decision 0011 #4): open / close the Game and Scene
 // monitor windows, and the scene view's post toggle, resolution scale and rate divisor. Every
 // action is a protocol message (`monitor.setOpen`, `scene.settings`); the state shown is the
-// engine side's (`monitor.state`).
+// engine side's (`monitor.state`). The monitors are views of the stage-3 runtime: their buttons
+// are disabled while the stage-3 view is closed (the engine refuses / closes them then, R401).
 import type { EngineCommand, MonitorState } from '../host/protocol';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
 import { MONITOR_NAMES } from '../../../shared/monitors';
@@ -17,6 +18,7 @@ const btn = (on: boolean) =>
 export function MonitorControl({ testId = 'monitor' }: { testId?: string }) {
   const s: MonitorState | null = useEngineEvent('monitor.state');
   const scene = s?.scene;
+  const stage3Open = useEngineEvent('stage3.open')?.open ?? false;
   return (
     <div className="flex flex-wrap items-center gap-1" data-testid={testId}>
       <span className="text-neutral-400">monitor</span>
@@ -28,9 +30,14 @@ export function MonitorControl({ testId = 'monitor' }: { testId?: string }) {
             type="button"
             data-testid={`${testId}-${m}`}
             aria-pressed={open}
-            title={`${open ? 'Close' : 'Open'} the ${LABEL[m]} monitor window`}
+            disabled={!open && !stage3Open}
+            title={
+              !open && !stage3Open
+                ? `Open the stage-3 view first (the ${LABEL[m]} monitor shows one of its views)`
+                : `${open ? 'Close' : 'Open'} the ${LABEL[m]} monitor window`
+            }
             onClick={() => send({ type: 'monitor.setOpen', monitor: m, open: !open })}
-            className={btn(open)}
+            className={`${btn(open)} disabled:opacity-40`}
           >
             {LABEL[m]}
           </button>

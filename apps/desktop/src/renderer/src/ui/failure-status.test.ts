@@ -40,4 +40,9 @@ describe('failureStatus', () => {
       'pass disabled: bloom (fallback blit)',
     );
   });
+  it('R401: says when the last-good restore was skipped by the crash-loop breaker', () => {
+    const lg = { state: 'skipped' as const, skipped: ['post.grade', 'vfx.sparks.update'] };
+    expect(failureStatus(base(), lg)).toMatch(/last-good not restored.*2 source/);
+    expect(failureStatus(base(), { state: 'restored', skipped: [] })).toBeNull();
+  });
 });
