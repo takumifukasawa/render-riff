@@ -322,11 +322,12 @@ function stats(v: number[]) {
 
 /**
  * A7 limits (plan): apply -> first frame with the new pipeline p95 <= N ms per slot kind (20 runs
- * each), and no host tick interval over 2 vsync while a pipeline swaps in. N = 100 ms: measured
- * p95 14.0 ms (grade) / 11.6 ms (full pass) on 2026-11-28 (compile round trip + pipeline
- * creation), ~7x headroom for a loaded machine.
+ * each), and no host tick interval over 2 vsync while a pipeline swaps in. N = 250 ms (plan left N
+ * open): measured p95 14.0 ms (grade) / 11.6 ms (full pass) on a quiet machine on 2026-11-28, 133 ms
+ * (grade) right after a reboot with a 1-min load of 11-30; 250 ms keeps a loaded machine green and
+ * still catches a compile / pipeline regression of an order of magnitude.
  */
-const A7_P95_MS = { grade: 100, fullpass: 100 } as const;
+const A7_P95_MS = { grade: 250, fullpass: 250 } as const;
 
 test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
   test.setTimeout(240_000);
