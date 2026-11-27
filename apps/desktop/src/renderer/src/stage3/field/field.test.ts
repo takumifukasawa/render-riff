@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { createAppVfxLayer } from '../vfx/vfx-layer';
 import { createAppField, fieldActionKey, parseFieldDebugFlag } from './field';
 import { getParam } from '@render-riff/params';
+import { recenterFromPoseFieldPass } from '@render-riff/field';
 
 const key = (k: string, mods: Partial<KeyboardEvent> = {}) => ({
   key: k,
@@ -48,7 +49,7 @@ describe('stage-3 field adapter', () => {
     ]);
     f.act('cycleDebug');
     expect(getParam(f.pass.params, 'debug.view')).toBe('slice');
-    expect(f.pass.recenterFromPose()).toBe(false);
+    expect(recenterFromPoseFieldPass(f.pass)).toBe(false);
     f.dispose();
     expect(getSharedResource(shared, 'field.density')).toBeNull();
   });

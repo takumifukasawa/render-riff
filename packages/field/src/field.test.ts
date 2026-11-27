@@ -8,8 +8,8 @@ import {
 } from '@render-riff/gpu-pass';
 import { FIELD_DENSITY_USE, FIELD_GRID_USE } from '@render-riff/vfx';
 import { describe, expect, it } from 'vitest';
-import { FieldDebugPass } from './debug-pass';
-import { FieldPass } from './field-pass';
+import { createFieldDebugPass } from './debug-pass';
+import { createFieldPass, recenterFromPoseFieldPass, gridFieldPass } from './field-pass';
 import {
   decodeDensity,
   encodeAdd,
@@ -218,8 +218,8 @@ describe('shared-buffer contracts', () => {
 
   it('FieldPass declares field.density / field.grid; readers register against it', () => {
     const shared = createSharedResourceRegistry();
-    const field = new FieldPass({ shared });
-    new FieldDebugPass(shared, field.params);
+    const field = createFieldPass({ shared });
+    createFieldDebugPass(shared, field.params);
     expect(
       listSharedResources(shared).map((r) => [
         r.decl.name,
@@ -230,7 +230,7 @@ describe('shared-buffer contracts', () => {
       ['field.density', 20480, ['field-debug']],
       ['field.grid', 1, ['field-debug']],
     ]);
-    expect(() => new FieldPass({ shared })).toThrow(SharedResourceMismatchError);
+    expect(() => createFieldPass({ shared })).toThrow(SharedResourceMismatchError);
   });
 
   it('a reader written against another element size fails at registration', () => {
@@ -240,18 +240,18 @@ describe('shared-buffer contracts', () => {
       elementBytes: 8,
       access: 'read',
     });
-    expect(() => new FieldPass({ shared })).toThrow(
+    expect(() => createFieldPass({ shared })).toThrow(
       /elementBytes: field provides 4, old-reader expects 8/,
     );
   });
 
   it('recenter moves the box and keeps its dims', () => {
-    const field = new FieldPass({
+    const field = createFieldPass({
       shared: createSharedResourceRegistry(),
       pose: () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.4, 0.3, 1],
     });
-    expect(field.recenterFromPose()).toBe(true);
-    expect(field.grid.center).toEqual([0, 1.4, -1.7]);
-    expect(field.grid.dims).toEqual([32, 20, 32]);
+    expect(recenterFromPoseFieldPass(field)).toBe(true);
+    expect(gridFieldPass(field).center).toEqual([0, 1.4, -1.7]);
+    expect(gridFieldPass(field).dims).toEqual([32, 20, 32]);
   });
 });

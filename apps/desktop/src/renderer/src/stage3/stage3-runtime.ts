@@ -46,6 +46,7 @@ import type { MonitorName } from '../../../shared/monitors';
 import { applyStage3Input } from './view/input';
 import type { SceneViewSettings } from './view/scene-view';
 import { Stage3View as Controller } from './view/stage3-view';
+import { statsFieldDebugPass, statsFieldPass } from '@render-riff/field';
 
 /** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
 export const STAGE3_AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
@@ -228,7 +229,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
         state: c.getState(),
         lanes: layer.stats(),
         free: free.stats(),
-        field: { pass: fieldCtl.pass.stats(), debug: fieldCtl.debug.stats() },
+        field: { pass: statsFieldPass(fieldCtl.pass), debug: statsFieldDebugPass(fieldCtl.debug) },
         params: values,
       };
     },
