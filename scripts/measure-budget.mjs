@@ -1,18 +1,34 @@
-// npm run measure:budget [-- --seconds 30] [--no-build] [--clip FILE.rrclip] [--no-doc]
-// Stage-3 GPU budget (T311): runs the built e2e app (test hooks on, background mode, through the
-// LSUIElement Electron copy) with a clip looping, the PointCloud + Voxels + Trails lanes at full
-// Throttle (phase A), then the free-particles lane (1M particles) on top (phase B). For SECONDS
-// each it samples per-lane GPU ms (timestamp-query of the lane's compute pass, readback ~4 Hz in
-// the app, sampled here every 100 ms and de-duplicated), the field's GPU ms, the frame interval
-// (requestAnimationFrame) and the submit -> GPU-done wall time per frame, then writes
-// docs/references/stage3-budget.md and out/measure/stage3-budget-<stamp>.json.
-// The clip is the synthetic demo clip unless --clip (a real recording) is given.
-/* global window, performance, requestAnimationFrame, setTimeout -- used inside page.evaluate (browser context) */
+// npm run measure:budget [-- --seconds 30] [--warmup 5] [--rows a,b,c,d,s] [--no-build]
+//                          [--clip FILE.rrclip] [--no-doc]
+// Stage-4 frame budget (T413, acceptance A6). Runs the built e2e app (test hooks on, background
+// mode, through the LSUIElement Electron copy; two windows, the engine hooks live on the OUTPUT
+// page) with a clip looping and the PointCloud + Voxels + Trails lanes at full Throttle, then
+// measures one configuration (row) after another: WARMUP s of warm-up, SECONDS s of sampling.
+//
+// Rows (all 1920x1080 render resolution unless noted):
+//   a  3 lanes + bloom + tonemap (post on)            the A6 main row
+//   b  the same with post off (bloom off, tonemap none)
+//   c  scene monitor open (960x540, half rate), post on
+//   d  4K render resolution, post on                  reference only
+//   e  3 lanes + the free-particles lane (1M) at full Throttle, post on   reference only (opt-in)
+//   s  stage 3 closed: the stage-1 view alone (1M particle draw + its own post chain)
+// Default rows: a,b,c,d,s.
+//
+// Per row: frame span (submit -> onSubmittedWorkDone of the one graph submit), wall time (rAF
+// frame timestamp -> GPU done), frame interval (distinct rAF timestamps) against vsync, intervals
+// over 2 vsync, the lanes' compute ms (timestamp-query, sampled from the VFX HUD stats) and the
+// post chain's GPU time alone (graph.postTiming). Writes docs/references/stage4-budget.md and
+// out/measure/stage4-budget-<stamp>.json. The clip is the synthetic demo clip unless --clip.
+//
+// Not measurable from outside the app (no hook yet): stage 3 with the stage-1 view hidden while
+// stage 3 stays open. Row s gives the stage-1 view's own cost; the stage-3 share is read as the
+// difference, which is indicative only (GPU work does not add up exactly).
+/* global window, performance, setTimeout, GPUQueue -- used inside page.evaluate (browser context) */
 import console from 'node:console';
 import process from 'node:process';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
-import { cpus, release, tmpdir } from 'node:os';
+import { cpus, loadavg, release, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { URL } from 'node:url';
 import { register } from 'tsx/esm/api';
@@ -25,7 +41,60 @@ const args = process.argv.slice(2);
 const flag = (n) => args.includes(n);
 const opt = (n, d) => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
 const seconds = Number(opt('--seconds', 30));
+const warmup = Number(opt('--warmup', 5));
 const clipArg = opt('--clip', null);
+const wantRows = opt('--rows', 'a,b,c,d,s').split(',');
+
+// ---- A6 targets (docs/plans/active/stage4-render-pipeline.md) ----
+const TARGET = { spanP95: 8, wallP95: 12, intervalFactor: 1.05, over2Vsync: 0 };
+
+const ROWS = [
+  {
+    id: 'a',
+    name: '(a) 3 lanes + bloom + tonemap',
+    post: true,
+    res: '1080p',
+    scene: false,
+    stage3: true,
+  },
+  { id: 'b', name: '(b) post off', post: false, res: '1080p', scene: false, stage3: true },
+  {
+    id: 'c',
+    name: '(c) scene monitor open (960x540, half rate)',
+    post: true,
+    res: '1080p',
+    scene: true,
+    stage3: true,
+  },
+  {
+    id: 'd',
+    name: '(d) 4K render resolution (reference)',
+    post: true,
+    res: '4k',
+    scene: false,
+    stage3: true,
+    reference: true,
+  },
+  {
+    id: 'e',
+    name: '(e) + free particles 1M (reference)',
+    post: true,
+    res: '1080p',
+    scene: false,
+    stage3: true,
+    free: true,
+    reference: true,
+  },
+  {
+    id: 's',
+    name: '(s) stage-1 view alone (stage 3 closed)',
+    post: true,
+    res: '1080p',
+    scene: false,
+    stage3: false,
+    reference: true,
+  },
+].filter((r) => wantRows.includes(r.id));
 
 const sysctl = (k) => {
   try {
@@ -66,45 +135,84 @@ const stats = (xs) => {
   };
 };
 
+/** In the output page (once): record rAF ticks and the submit -> done of the last onSubmittedWorkDone per tick. */
+function installProbe(page) {
+  return page.evaluate(() => {
+    if (window.__budgetProbe) return;
+    const p = { ticks: [], frames: [], tickTs: 0, tickIdx: -1, inTick: false, last: null };
+    const origRaf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) =>
+      origRaf((ts) => {
+        if (ts !== p.tickTs) {
+          p.tickTs = ts;
+          p.tickIdx++;
+          p.ticks.push(ts);
+        }
+        p.inTick = true;
+        try {
+          cb(ts);
+        } finally {
+          p.inTick = false;
+        }
+      });
+    const origDone = GPUQueue.prototype.onSubmittedWorkDone;
+    GPUQueue.prototype.onSubmittedWorkDone = function () {
+      const promise = origDone.call(this);
+      if (p.inTick) {
+        const t0 = performance.now();
+        const rec = { tick: p.tickIdx, ts: p.tickTs, span: null, wall: null };
+        // the last call inside a tick is the one after the graph submit: replace an earlier one
+        if (p.last && p.last.tick === rec.tick) p.frames.splice(p.frames.indexOf(p.last), 1);
+        p.last = rec;
+        p.frames.push(rec);
+        void promise.then(() => {
+          const t = performance.now();
+          rec.span = t - t0;
+          rec.wall = t - rec.ts;
+        });
+      }
+      return promise;
+    };
+    window.__budgetProbe = p;
+  });
+}
+
 // Runs in the page: samples for `ms` and returns the raw series.
 async function samplePhase(page, ms) {
   return page.evaluate(async (durationMs) => {
+    const p = window.__budgetProbe;
     const vfx = window.__renderRiffVfx;
     const field = window.__renderRiffField;
     const st3 = window.__renderRiffStage3;
-    st3.frameTimes(true);
+    st3?.frameTimes(true);
+    p.ticks.length = 0;
+    p.frames.length = 0;
+    p.last = null;
     const laneMs = {};
     const alive = {};
     let timing = null;
     const fieldMs = [];
-    const frameDt = [];
-    let last = performance.now();
-    let running = true;
-    const raf = () => {
-      const now = performance.now();
-      frameDt.push(now - last);
-      last = now;
-      if (running) requestAnimationFrame(raf);
-    };
-    requestAnimationFrame(raf);
     const prev = {};
     const t0 = performance.now();
     while (performance.now() - t0 < durationMs) {
-      for (const l of vfx.stats()) {
+      for (const l of vfx?.stats() ?? []) {
         timing = l.timing ?? timing;
         // the app refreshes a lane's ms ~4 Hz: record a value only when it changed (or first seen)
         if (l.ms != null && prev[l.id] !== l.ms) (laneMs[l.id] ??= []).push(l.ms);
         if (l.ms != null) prev[l.id] = l.ms;
         if (l.alive != null) (alive[l.id] ??= []).push(l.alive);
       }
-      const fs = field?.stats();
-      const fm = fs?.ms?.field;
+      const fm = field?.stats()?.ms?.field;
       if (fm != null && prev.__field !== fm) fieldMs.push(fm);
       if (fm != null) prev.__field = fm;
       await new Promise((r) => setTimeout(r, 100));
     }
-    running = false;
-    return { laneMs, alive, timing, fieldMs, frameDt, gpuWall: st3.frameTimes(true) };
+    // frames still waiting for their GPU-done (the last few) are dropped
+    const ticks = p.ticks.slice();
+    const frames = p.frames
+      .filter((f) => f.span != null)
+      .map((f) => ({ span: f.span, wall: f.wall }));
+    return { laneMs, alive, timing, fieldMs, ticks, frames, hookSpan: st3?.frameTimes(true) ?? [] };
   }, ms);
 }
 
@@ -120,8 +228,10 @@ async function appWindows(app) {
   throw new Error('app windows (output + editor) not found');
 }
 
+const loads = () => loadavg().map((x) => Number(x.toFixed(2)));
 const results = {};
 let electronVersion;
+let canvas;
 const app = await electron.launch({
   args: ['.', `--user-data-dir=${userData}`],
   cwd: appDir,
@@ -139,68 +249,135 @@ try {
     'utf8',
   ).match(/STAGE3_TOGGLE_KEY = '(.)'/)?.[1];
   if (!toggleKey) throw new Error('STAGE3_TOGGLE_KEY not found in shared/stage3-toggle.ts');
-  await editor.keyboard.press(`Control+Shift+${toggleKey.toUpperCase()}`);
-  await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
-    timeout: 30000,
-  });
+  const toggle = () => editor.keyboard.press(`Control+Shift+${toggleKey.toUpperCase()}`);
+  const stage3Present = () => page.evaluate(() => window.__renderRiffStage3 !== undefined);
+  const setStage3 = async (open) => {
+    if ((await stage3Present()) === open) return;
+    await toggle();
+    await page.waitForFunction((o) => (window.__renderRiffStage3 !== undefined) === o, open, {
+      timeout: 30000,
+    });
+  };
+  await setStage3(true);
   await page.evaluate(() => window.api.capture.play({ file: 'demo.rrclip', loop: true }));
-  const lanes = ['pointcloud', 'voxels', 'trails'];
-  await page.evaluate((ls) => ls.forEach((id) => window.__renderRiffVfx.setThrottle(id, 1)), lanes);
-  await page.waitForTimeout(5000); // warm-up: pipelines, first frames, pools filling
-  const canvas = await page.evaluate(() => {
-    const s = window.__renderRiffStage3.state();
-    return { width: s.canvas.width, height: s.canvas.height, dpr: window.devicePixelRatio };
-  });
-  console.log(`[budget] phase A: PointCloud + Voxels + Trails, ${seconds} s`);
-  results.A = await samplePhase(page, seconds * 1000);
-  console.log('[budget] phase B: + free particles (1M)');
-  await page.evaluate(() => window.__renderRiffStage3.setFreeThrottle(1));
-  await page.waitForTimeout(3000);
-  results.B = await samplePhase(page, seconds * 1000);
-  results.canvas = canvas;
+  const setLanes = () =>
+    page.evaluate(() =>
+      ['pointcloud', 'voxels', 'trails'].forEach((id) => window.__renderRiffVfx.setThrottle(id, 1)),
+    );
+  await setLanes();
+  await installProbe(page);
+  const readCanvas = () =>
+    page.evaluate(() => {
+      const s = window.__renderRiffStage3?.state();
+      return s && { width: s.canvas.width, height: s.canvas.height, dpr: window.devicePixelRatio };
+    });
+
+  const sceneButton = editor.getByTestId('monitor-scene');
+  const sceneOpen = async () => (await sceneButton.getAttribute('aria-pressed')) === 'true';
+  const setScene = async (open) => {
+    if ((await sceneOpen()) === open) return;
+    await sceneButton.click();
+    await page.waitForFunction(
+      (o) => window.__renderRiffTest.graph.json()?.views.some((v) => v.name === 'scene') === o,
+      open,
+      { timeout: 30000 },
+    );
+  };
+
+  for (const row of ROWS) {
+    console.log(`[budget] ${row.name}: ${warmup} s warm-up + ${seconds} s`);
+    const reopened = row.stage3 && !(await stage3Present());
+    await setStage3(row.stage3);
+    if (row.stage3) {
+      if (reopened) await setLanes(); // a new stage-3 runtime starts from its defaults
+      await setScene(row.scene);
+      await page.evaluate(
+        ({ post, free }) => {
+          const h = window.__renderRiffTest.graph;
+          h.setPost(post ? null : { 'bloom.enabled': false, 'tonemap.mode': 'none' });
+          window.__renderRiffStage3.setFreeThrottle(free ? 1 : 0);
+        },
+        { post: row.post, free: !!row.free },
+      );
+    }
+    await page.evaluate((r) => window.__renderRiffTest.graph.setResolution(r), row.res);
+    await page.waitForTimeout(warmup * 1000);
+    if (row.stage3) canvas ??= await readCanvas(); // after layout: the canvas has its real size
+    const loadBefore = loads();
+    const phase = await samplePhase(page, seconds * 1000);
+    const loadAfter = loads();
+    const views = await page.evaluate(() =>
+      window.__renderRiffTest.graph
+        .json()
+        ?.views.map((v) => `${v.name} ${v.renderSize.width}x${v.renderSize.height}`),
+    );
+    // post chain alone, isolated graph at the row's resolution (blocks the frame loop briefly)
+    const size = row.res === '4k' ? { width: 3840, height: 2160 } : { width: 1920, height: 1080 };
+    const postTiming = await page.evaluate((o) => window.__renderRiffTest.graph.postTiming(o), {
+      ...size,
+      frames: 200,
+    });
+    results[row.id] = { row, phase, loadBefore, loadAfter, views, postTiming };
+  }
+  await setScene(false).catch(() => {});
+  await page.evaluate(() => window.__renderRiffTest.graph.setResolution('1080p'));
 } finally {
   await app.close();
   rmSync(userData, { recursive: true, force: true });
 }
 
+// ---- summarise ----
+const LANES = ['pointcloud', 'voxels', 'trails'];
 const summarize = (r) => {
-  const lanes = Object.fromEntries(Object.entries(r.laneMs).map(([k, v]) => [k, stats(v)]));
-  const sumLanes = ['pointcloud', 'voxels', 'trails'].map((id) => lanes[id]?.median ?? 0);
+  const { phase, row } = r;
+  const lanes = Object.fromEntries(Object.entries(phase.laneMs).map(([k, v]) => [k, stats(v)]));
   // per-moment total: pair the series by index (each is a ~4 Hz series of changed values)
-  const n = Math.min(...['pointcloud', 'voxels', 'trails'].map((id) => r.laneMs[id]?.length ?? 0));
+  const n = Math.min(...LANES.map((id) => phase.laneMs[id]?.length ?? 0));
   const totals = [];
-  for (let i = 0; i < n; i++)
-    totals.push(['pointcloud', 'voxels', 'trails'].reduce((a, id) => a + r.laneMs[id][i], 0));
-  const dt = r.frameDt.slice(2);
-  // quantum: smallest positive difference between distinct lane readings (timestamp resolution)
-  const vals = [...new Set(Object.values(r.laneMs).flat())].sort((a, b) => a - b);
-  let quantum = null;
-  for (let i = 1; i < vals.length; i++) {
-    const d = vals[i] - vals[i - 1];
-    if (d > 1e-9 && (quantum === null || d < quantum)) quantum = d;
-  }
-  const zero = Object.values(r.laneMs)
-    .flat()
-    .filter((v) => v === 0).length;
+  for (let i = 0; i < n; i++) totals.push(LANES.reduce((a, id) => a + phase.laneMs[id][i], 0));
+  const intervals = phase.ticks.slice(1).map((t, i) => t - phase.ticks[i]);
   return {
-    timing: r.timing,
-    lanes,
-    alive: Object.fromEntries(Object.entries(r.alive).map(([k, v]) => [k, stats(v)])),
-    lanesSumOfMedians: sumLanes.reduce((a, b) => a + b, 0),
+    id: row.id,
+    name: row.name,
+    reference: !!row.reference,
+    views: r.views,
+    timing: phase.timing,
     lanesTotal: stats(totals),
-    field: stats(r.fieldMs),
-    frameMs: stats(dt),
-    fps: dt.length ? 1000 / (dt.reduce((a, b) => a + b, 0) / dt.length) : null,
-    gpuWall: stats(r.gpuWall),
-    quantumMs: quantum,
-    zeroReadings: zero,
+    lanes,
+    alive: Object.fromEntries(Object.entries(phase.alive).map(([k, v]) => [k, stats(v)])),
+    span: stats(phase.frames.map((f) => f.span)),
+    wall: stats(phase.frames.map((f) => f.wall)),
+    hookSpan: stats(phase.hookSpan),
+    interval: stats(intervals),
+    intervalsRaw: intervals,
+    fps: intervals.length ? 1000 / (intervals.reduce((a, b) => a + b, 0) / intervals.length) : null,
+    postOn: r.postTiming.gpuOn,
+    postOff: r.postTiming.gpuOff,
+    postWallOn: r.postTiming.on,
+    postWallOff: r.postTiming.off,
+    loadBefore: r.loadBefore,
+    loadAfter: r.loadAfter,
   };
 };
-const summary = { A: summarize(results.A), B: summarize(results.B) };
+const summary = ROWS.map((row) => summarize(results[row.id]));
+// vsync estimate: the median frame interval of the main row (or the first row measured)
+const vsync = (summary.find((s) => s.id === 'a') ?? summary[0]).interval.median;
+for (const s of summary) {
+  s.over2 = s.intervalsRaw.filter((x) => x > 2 * vsync).length;
+  s.intervalRatio = s.interval.p95 / vsync;
+  s.pass = {
+    span: s.span.p95 <= TARGET.spanP95,
+    wall: s.wall.p95 <= TARGET.wallP95,
+    interval: s.interval.p95 <= TARGET.intervalFactor * vsync,
+    over2: s.over2 <= TARGET.over2Vsync,
+  };
+  delete s.intervalsRaw;
+}
 const machine = {
   model: sysctl('hw.model'),
   chip: sysctl('machdep.cpu.brand_string') ?? cpus()[0]?.model,
   macos: sysctl('kern.osproductversion') ?? release(),
+  cores: cpus().length,
 };
 const date = new Date().toISOString();
 const json = {
@@ -208,102 +385,127 @@ const json = {
   machine,
   electron: electronVersion,
   seconds,
+  warmup,
+  vsyncMs: vsync,
+  targets: TARGET,
   clip: clipArg ? 'real recording' : 'synthetic demo clip',
-  canvas: results.canvas,
+  canvas,
   summary,
 };
 const outDir = join(root, 'out', 'measure');
 mkdirSync(outDir, { recursive: true });
-const out = join(outDir, `stage3-budget-${date.replace(/[:.]/g, '-')}.json`);
+const out = join(outDir, `stage4-budget-${date.replace(/[:.]/g, '-')}.json`);
 writeFileSync(out, JSON.stringify(json, null, 2) + '\n');
 console.log(`[budget] json: ${out}`);
 
+// ---- document ----
 const f = (v, d = 2) => (v == null ? '-' : v.toFixed(d));
-const row = (name, s) =>
-  `| ${name} | ${f(s?.median)} | ${f(s?.p95)} | ${f(s?.max)} | ${s?.n ?? 0} |`;
-const A = summary.A;
-const B = summary.B;
-const BUDGET = 8;
-const wall = (s) =>
-  s.gpuWall.p95 <= BUDGET
-    ? `within ${BUDGET} ms at p95`
-    : s.gpuWall.median <= BUDGET
-      ? `median within ${BUDGET} ms, p95 above (the wall time includes queueing behind the previous frame)`
-      : `above ${BUDGET} ms`;
-const verdict = (s) => {
-  const t = s.lanesTotal.p95 ?? s.lanesSumOfMedians;
-  return t <= BUDGET ? 'within budget' : 'OVER budget';
+const tri = (s) => `${f(s.median)} / ${f(s.p95)} / ${f(s.max)}`;
+const ok = (b) => (b ? 'ok' : 'FAIL');
+const maxLoad = Math.max(...summary.flatMap((s) => [s.loadBefore[0], s.loadAfter[0]]));
+const rowVerdict = (s) => {
+  const parts = Object.entries(s.pass)
+    .filter(([, v]) => !v)
+    .map(([k]) => k);
+  if (s.reference)
+    return parts.length ? `reference (${parts.join(', ')} over)` : 'reference (within)';
+  return parts.length ? `**FAIL** (${parts.join(', ')})` : '**PASS**';
 };
-const md = `# Stage 3 GPU budget (T311)
+const a = summary.find((s) => s.id === 'a');
+const sOnly = summary.find((s) => s.id === 's');
+const md = `# Stage 4 frame budget (T413, A6)
 
-Budget (spec "段階3の合意", 性能): **60 fps, 3 effects at most 8 ms GPU on an M4 Pro**.
+Acceptance A6 (\`docs/plans/active/stage4-render-pipeline.md\`): 3 lanes + bloom + tonemap, game view only: frame span p95 <= ${TARGET.spanP95} ms, wall p95 <= ${TARGET.wallP95} ms, frame interval p95 <= ${TARGET.intervalFactor} x vsync, 0 intervals over 2 vsync. Scene view open (960x540, half rate) as a separate row.
 
-Generated by \`npm run measure:budget\` (\`scripts/measure-budget.mjs\`); this file is overwritten by each run.
-Raw numbers: \`out/measure/stage3-budget-*.json\` (not committed).
+Generated by \`npm run measure:budget\` (\`scripts/measure-budget.mjs\`); this file is overwritten by each run (\`--no-doc\` to skip). Raw numbers: \`out/measure/stage4-budget-*.json\` (not committed). The stage-3 version of this measurement is kept in \`stage3-budget.md\` (history).
 
-## Setup
+## Method
+
+- The e2e build (test hooks on) runs in background mode through the LSUIElement Electron copy, two windows (output + editor); all engine hooks and the timing probe live on the **output** page. The stage-3 view is opened with its toggle key from the editor, the demo clip loops, PointCloud + Voxels + Trails are at Throttle 1.
+- Per row: ${warmup} s warm-up after the configuration change, then ${seconds} s of sampling. Rows run one after another in one app session.
+- **Frame span** = submit -> \`queue.onSubmittedWorkDone()\` of the one host graph submit (all views, stage 1 included), taken per frame by wrapping \`GPUQueue.onSubmittedWorkDone\` in the page (the last call inside each rAF tick). The per-pass timestamps are not used (they over-count 9-10x on Apple GPUs, \`stage4-probes-s402.md\`; they read 0 on Metal).
+- **Wall** = the same GPU-done moment minus the rAF frame timestamp of that tick (frame start), so it includes the CPU part of the tick and rAF dispatch latency.
+- **Frame interval** = differences of distinct rAF timestamps (every host tick). vsync = the median interval of row (a) = **${f(vsync, 2)} ms** (${f(1000 / vsync, 1)} Hz). "Over 2 vsync" counts intervals > ${f(2 * vsync, 2)} ms.
+- **Lanes** = sum of the three lanes' compute passes (timestamp-query, 16-reading rolling mean refreshed with each readback, sampled every 100 ms, changed values only). Draw passes are inside the frame span.
+- **Post chain** = \`graph.postTiming\` (isolated host graph at the row's resolution, render-pass GPU timestamps from end of the scene pass to after grade, 200 frames, median). Row (b) shows the "off" value (bloom off, tonemap none).
+- Stage 1: the stage-1 Engine view (1M particles drawn + its own post chain) renders into the same graph submit underneath stage 3 in the app. It cannot be hidden from outside while stage 3 stays open (no hook), so row (s) measures it alone (stage 3 closed). The stage-3 share of the span is read as the difference and is indicative only.
+
+## Machine conditions
 
 | | |
 | --- | --- |
-| Mac | ${machine.chip} (${machine.model}, macOS ${machine.macos}) |
-| Date | ${date.slice(0, 10)} |
+| Mac | ${machine.chip} (${machine.model}, macOS ${machine.macos}, ${machine.cores} cores) |
+| Date | ${date} |
 | Electron | ${electronVersion} |
-| Clip | ${json.clip}, looping (30 fps, 128x96 depth, 320x240 RGB, person + hand in view) |
-| Canvas | ${results.canvas.width} x ${results.canvas.height} px (devicePixelRatio ${results.canvas.dpr}) |
-| Lanes | PointCloud, Voxels, Trails at Throttle 1 (full); phase B adds the free-particles lane (1M) at Throttle 1 |
-| Duration | ${seconds} s per phase after a 5 s warm-up |
-| Timing source | ${A.timing === 'gpu' ? 'timestamp-query (GPU)' : `**${A.timing}** (no timestamp-query: CPU encode time, not GPU time)`} |
+| Clip | ${json.clip}, looping |
+| Render resolution | 1920x1080 (row d: 3840x2160); canvas ${canvas ? `${canvas.width} x ${canvas.height} px (devicePixelRatio ${canvas.dpr})` : 'n/a'} |
+| Views | ${[...new Set(summary.flatMap((s) => s.views))].join('; ')} |
+| Load average (1/5/15 min) per row, before -> after | ${summary.map((s) => `${s.id}: ${s.loadBefore.join('/')} -> ${s.loadAfter.join('/')}`).join('; ')} |
+| Max 1-min load seen | ${f(maxLoad, 1)}${maxLoad > 8 ? ' (**above 8: other processes were competing for the GPU / CPU; treat as pessimistic and repeat on a quiet machine**)' : ''} |
 
-## Per-lane GPU ms (compute pass of the lane: spawn + update + sort/compact)
+## Results (median / p95 / max, ms)
 
-Phase A: three effects at full throttle.
+| Row | frame span | wall | interval | intervals > 2 vsync | interval p95 / vsync | lanes compute (3, median / p95) | post chain GPU | fps |
+| --- | --- | --- | --- | ---: | ---: | --- | ---: | ---: |
+${summary
+  .map(
+    (s) =>
+      `| ${s.name} | ${tri(s.span)} | ${tri(s.wall)} | ${tri(s.interval)} | ${s.over2} | ${f(s.intervalRatio, 3)} | ${s.lanesTotal.n ? `${f(s.lanesTotal.median)} / ${f(s.lanesTotal.p95)}` : '-'} | ${s.id === 'b' ? `${f(s.postOff?.median, 3)} (off)` : s.id === 's' ? '-' : f(s.postOn?.median, 3)} | ${f(s.fps, 1)} |`,
+  )
+  .join('\n')}
 
-| Lane | median ms | p95 ms | max ms | samples |
-| --- | ---: | ---: | ---: | ---: |
-${row('PointCloud', A.lanes.pointcloud)}
-${row('Voxels', A.lanes.voxels)}
-${row('Trails', A.lanes.trails)}
-| **Sum of the three (paired samples)** | **${f(A.lanesTotal.median)}** | **${f(A.lanesTotal.p95)}** | ${f(A.lanesTotal.max)} | ${A.lanesTotal.n} |
-${row('Field (update + splat, one timestamp pair)', A.field)}
+Targets: span p95 <= ${TARGET.spanP95}, wall p95 <= ${TARGET.wallP95}, interval p95 <= ${f(TARGET.intervalFactor * vsync, 2)} (${TARGET.intervalFactor} x vsync), 0 intervals > ${f(2 * vsync, 2)}.
+Post chain alone (isolated): ${summary
+  .filter((s) => s.postOn)
+  .map(
+    (s) =>
+      `row ${s.id} on ${f(s.postOn.median, 3)} / off ${f(s.postOff?.median, 3)} ms (wall on ${f(s.postWallOn?.median)} / off ${f(s.postWallOff?.median)} ms)`,
+  )
+  .join('; ')}.
 
-Alive particles (median): ${Object.entries(A.alive)
-  .filter(([k]) => ['pointcloud', 'voxels', 'trails'].includes(k))
-  .map(([k, v]) => `${k} ${f(v.median, 0)}`)
-  .join(', ')}.
+## Verdict per row
 
-Phase B: the same plus the free-particles lane.
+| Row | span p95 | wall p95 | interval p95 | over 2 vsync | verdict |
+| --- | --- | --- | --- | --- | --- |
+${summary
+  .map(
+    (s) =>
+      `| ${s.name} | ${ok(s.pass.span)} (${f(s.span.p95)}) | ${ok(s.pass.wall)} (${f(s.wall.p95)}) | ${ok(s.pass.interval)} (${f(s.interval.p95)}) | ${ok(s.pass.over2)} (${s.over2}) | ${rowVerdict(s)} |`,
+  )
+  .join('\n')}
 
-| Lane | median ms | p95 ms | max ms | samples |
-| --- | ---: | ---: | ---: | ---: |
-${row('PointCloud', B.lanes.pointcloud)}
-${row('Voxels', B.lanes.voxels)}
-${row('Trails', B.lanes.trails)}
-| **Sum of the three (paired samples)** | **${f(B.lanesTotal.median)}** | **${f(B.lanesTotal.p95)}** | ${f(B.lanesTotal.max)} | ${B.lanesTotal.n} |
-${row('Field', B.field)}
+${
+  a && sOnly
+    ? `### Stage 1 underneath
 
-## Frame
+Stage-1 view alone (row s): span median / p95 ${f(sOnly.span.median)} / ${f(sOnly.span.p95)} ms. Row (a) with stage 3 on top: ${f(a.span.median)} / ${f(a.span.p95)} ms. Difference (stage-3 share, indicative): median ${f(a.span.median - sOnly.span.median)} ms, p95 ${f(a.span.p95 - sOnly.span.p95)} ms. The 1M-particle draw and the stage-1 post chain are part of every row's span.
+`
+    : ''
+}
+## Notes
 
-| Phase | fps (mean) | frame interval median / p95 / max ms | submit -> GPU-done wall median / p95 / max ms |
-| --- | ---: | --- | --- |
-| A: 3 lanes | ${f(A.fps, 1)} | ${f(A.frameMs.median)} / ${f(A.frameMs.p95)} / ${f(A.frameMs.max)} | ${f(A.gpuWall.median)} / ${f(A.gpuWall.p95)} / ${f(A.gpuWall.max)} |
-| B: + free particles | ${f(B.fps, 1)} | ${f(B.frameMs.median)} / ${f(B.frameMs.p95)} / ${f(B.frameMs.max)} | ${f(B.gpuWall.median)} / ${f(B.gpuWall.p95)} / ${f(B.gpuWall.max)} |
+- The frame span follows the submit of ALL views of the host graph, so every row includes the stage-1 view's 1M-particle draw and its own post chain (stage 1 stays attached under stage 3, as in the running app).
+- A busy machine inflates the span and the intervals (load above 8 in "Machine conditions" means the numbers are pessimistic). Numbers here are measurements of one session, not a guarantee; re-run on a quiet machine before relying on a margin.
+- The hook-side per-frame span of the stage-3 view (\`__renderRiffStage3.frameTimes\`), taken in the same run as a cross-check of the wrapper: ${
+  summary
+    .filter((s) => s.hookSpan.n)
+    .map((s) => `row ${s.id} median / p95 ${f(s.hookSpan.median)} / ${f(s.hookSpan.p95)} ms`)
+    .join('; ') || 'n/a'
+}.
+- Rows (d), (e) and (s) are reference only (4K and the free-particles lane are not A6 conditions).
 
-## Verdict vs the 8 ms budget
+## Re-run
 
-- Three effects (compute passes, timestamp-query), phase A: median ${f(A.lanesTotal.median)} ms, p95 ${f(A.lanesTotal.p95)} ms against 8 ms: **${verdict(A)}**.
-- Whole frame, phase A (all passes of the stage-3 view plus the stage-1 Engine underneath, submit -> GPU-done): median ${f(A.gpuWall.median)} ms, p95 ${f(A.gpuWall.p95)} ms: ${wall(A)}. Frame interval p95 ${f(A.frameMs.p95)} ms (${f(A.fps, 1)} fps mean): ${A.frameMs.p95 <= 16.7 ? '60 fps held' : '60 fps NOT held'}.
-- Whole frame, phase B (+ free particles, 1M): median ${f(B.gpuWall.median)} ms, p95 ${f(B.gpuWall.p95)} ms: ${wall(B)}. Frame interval p95 ${f(B.frameMs.p95)} ms (${f(B.fps, 1)} fps mean): ${B.frameMs.p95 <= 16.7 ? '60 fps held' : '60 fps NOT held'}. The 8 ms budget is about three effects; the free-particles lane is the stage-1 1M simulation drawn on top and is reported separately.
-- Machine: **${machine.chip}** (the spec's target is an M4 Pro: ${/M4 Pro/.test(machine.chip ?? '') ? 'same chip, so this is a direct measurement' : 'a different chip, so treat the numbers as indicative'}).
+\`\`\`sh
+npm run measure:budget                       # all rows, ${warmup} s warm-up + ${seconds} s each, builds the e2e app first
+npm run measure:budget -- --rows a,b --seconds 10 --no-build --no-doc   # quick look, nothing written
+npm run measure:budget -- --clip FILE.rrclip # a real recording instead of the demo clip
+\`\`\`
 
-## Caveats
-
-- **Draw passes are not timed per lane.** The per-lane number is the lane's compute pass only (spawn, update, compaction); the instanced draw of each lane is inside the "submit -> GPU-done wall" figure, which also contains the background pass, the field, the free-particles draw and the stage-1 Engine's own 1M-particle step, and includes queueing behind the previous frame when the GPU is busy.
-- **Timestamp coarseness.** On Metal, Chromium's timestamp-query is quantised (about 0.065 ms) and a single reading of a very short pass is 0 or one step. The app therefore reports each lane's (and the field's) GPU ms as the mean of the last 16 readings (\`LaneTimer\` / \`PassTimers\`, \`RollingMean\`; a reading is taken whenever no readback is in flight), which resolves sub-step costs. Smallest distinct step seen between the averaged values: ${A.quantumMs == null ? 'n/a' : `${A.quantumMs.toExponential(2)} ms`}; averaged values of exactly 0: ${A.zeroReadings} (phase A) / ${B.zeroReadings} (phase B). A lane at or below ~0.01 ms is still not resolvable; the sum row and the whole-frame wall time remain the figures to trust for the budget. The unaveraged per-frame path is \`new LaneTimer(device, label, 1)\` (one reading every 250 ms, \`msRaw\` = latest reading).
-- Lane ms is a 16-reading rolling mean refreshed with each readback (a few per second or faster); this script samples every 100 ms and keeps changed values only, so each phase holds up to ${seconds * 10} averaged values per lane (consecutive values share most of their window).
-- The synthetic demo clip stands in for real iPhone clips (T310); the person / hand cover a large part of the view, which is the heavy case for human-only spawning. Re-run with \`--clip <real>.rrclip\` after T310.
+Never run it at the same time as another Playwright / Electron run. Check \`uptime\` first; above a load average of 8 repeat later.
 `;
 if (!flag('--no-doc')) {
-  const doc = join(root, 'docs', 'references', 'stage3-budget.md');
+  const doc = join(root, 'docs', 'references', 'stage4-budget.md');
   writeFileSync(doc, md);
   console.log(`[budget] wrote ${doc}`);
 }
