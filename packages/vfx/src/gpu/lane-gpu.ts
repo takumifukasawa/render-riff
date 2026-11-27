@@ -2,7 +2,8 @@
  * GPU side of one VFX lane: buffers, explicit bind group layouts, the fixed / generated WGSL
  * kernels, the user `update` pipeline (hot-swapped by revision), the output pipeline, and
  * throttled readback of the counters + timing. No canvas, no frame loop: the lane layer
- * (vfx-layer.ts, a stage-3 `Pass` in the transparent slot) calls `prepare` / `encode` /
+ * (vfx-layer.ts, a stage-3 `Pass` in the transparent slot) calls `simulate` (the compute node:
+ * once per frame, one compute pass per fixed step), `drawTransparent` (per view) and
  * `afterSubmit` with explicit inputs.
  */
 import {
@@ -60,13 +61,25 @@ export function maxLaneCapacity(device: Pick<GPUDevice, 'limits'>): number {
   return Math.max(1, Math.floor(bytes / VFX_PARTICLE_BYTES));
 }
 
-export interface LaneFrameInput {
+/** Most fixed steps one `simulate` call records (staging slots); the host's catch-up cap is 2. */
+export const MAX_SIM_STEPS = 8;
+
+/** One fixed step of a lane (decided on the CPU by the LaneController). */
+export interface LaneStepInput {
+  /** false = the lane sleeps this step: no dispatch. */
   run: boolean;
+  /** Host time of the step (seconds; the last step of a frame is the frame's time). */
   time: number;
-  dt: number;
-  throttle: number;
   spawnRequest: number;
+}
+
+/** What the lane's compute node gets: `steps.length` fixed steps of `fixedDt`, game camera. */
+export interface LaneSimInput {
+  fixedDt: number;
+  throttle: number;
+  steps: readonly LaneStepInput[];
   midi: ArrayLike<number> | null;
+  /** Game camera buffer (spawn reads it; draws use their own view's buffer). */
   camera: GPUBuffer;
   /** Host capture textures (@render-riff/gpu-pass); null until RGB + depth + pose are live. */
   capture: CaptureTextures | null;
@@ -96,6 +109,12 @@ export class LaneGpu {
   private readonly alive: [GPUBuffer, GPUBuffer];
   private readonly laneBuf: GPUBuffer;
   private readonly updBuf: GPUBuffer;
+  /**
+   * Per-step uniform staging: one slot per fixed step, copied into `laneBuf` / `updBuf` inside the
+   * encoder right before that step's compute pass (queue.writeBuffer would land before ALL steps).
+   */
+  private readonly laneStage: GPUBuffer;
+  private readonly updStage: GPUBuffer;
   private readonly laneData = new ArrayBuffer(LANE_UNIFORM_BYTES);
   private readonly updData = new Float32Array(VFX_UPDATE_LAYOUT.params.size / 4);
   private readonly timer: LaneTimer;
@@ -117,12 +136,13 @@ export class LaneGpu {
   private readonly waiters = new Map<number, Waiter>();
   private swappedRevision: number | null = null;
   private fixedBind: GPUBindGroup;
-  private bindCache: {
+  private computeCache: {
     camera: GPUBuffer;
     post: [GPUBindGroup, GPUBindGroup];
     update: [GPUBindGroup, GPUBindGroup];
-    render: [GPUBindGroup, GPUBindGroup];
   } | null = null;
+  /** render[i] draws alive list i; one entry per view camera buffer. */
+  private readonly renderCache = new Map<GPUBuffer, [GPUBindGroup, GPUBindGroup]>();
   private spawnCache: { key: unknown[]; groups: [GPUBindGroup, GPUBindGroup] } | null = null;
   /** Group 1 (EXT_GROUP: Trails + shared buffers) per kernel that binds any; null = none. */
   private readonly extK: {
@@ -133,7 +153,10 @@ export class LaneGpu {
   /** Index of the alive list the last finalize published (the one drawn). */
   private cur = 0;
   private frame = 0;
+  /** The lane's last simulated step ran (awake): it draws. */
   private running = false;
+  /** At least one step was recorded: the alive list / args hold a drawable state. */
+  private simulated = false;
   private lastReadback = -Infinity;
   private readbackDue = false;
   private mapping = false;
@@ -177,6 +200,16 @@ export class LaneGpu {
     ];
     this.laneBuf = buf('lane', LANE_UNIFORM_BYTES, GPUBufferUsage.UNIFORM | D);
     this.updBuf = buf('update params', VFX_UPDATE_LAYOUT.params.size, GPUBufferUsage.UNIFORM | D);
+    this.laneStage = buf(
+      'lane stage',
+      LANE_UNIFORM_BYTES * MAX_SIM_STEPS,
+      GPUBufferUsage.COPY_SRC | D,
+    );
+    this.updStage = buf(
+      'update params stage',
+      VFX_UPDATE_LAYOUT.params.size * MAX_SIM_STEPS,
+      GPUBufferUsage.COPY_SRC | D,
+    );
     this.timer = new LaneTimer(device, label);
     this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     this.stats = {
@@ -384,8 +417,8 @@ export class LaneGpu {
 
   // --- frame ------------------------------------------------------------------
 
-  private binds(camera: GPUBuffer) {
-    if (this.bindCache?.camera === camera) return this.bindCache;
+  private computeBinds(camera: GPUBuffer) {
+    if (this.computeCache?.camera === camera) return this.computeCache;
     const d = this.device;
     const pool = (next: GPUBuffer) => [
       { binding: B.cam, resource: { buffer: camera } },
@@ -400,7 +433,7 @@ export class LaneGpu {
       f(this.alive[1], this.alive[0]),
     ];
     const L = VFX_UPDATE_LAYOUT;
-    this.bindCache = {
+    this.computeCache = {
       camera,
       post: pair((cur, next) =>
         d.createBindGroup({
@@ -419,9 +452,16 @@ export class LaneGpu {
           ],
         }),
       ),
-      // render[i] draws alive list i
-      render: pair((cur) =>
-        d.createBindGroup({
+    };
+    return this.computeCache;
+  }
+
+  /** Draw bind groups for one view's camera buffer (render[i] draws alive list i). */
+  private renderBinds(camera: GPUBuffer): [GPUBindGroup, GPUBindGroup] {
+    let r = this.renderCache.get(camera);
+    if (!r) {
+      const make = (cur: GPUBuffer) =>
+        this.device.createBindGroup({
           layout: this.layouts.render,
           entries: [
             { binding: B.cam, resource: { buffer: camera } },
@@ -429,10 +469,11 @@ export class LaneGpu {
             { binding: B.particles, resource: { buffer: this.particles } },
             { binding: B.aliveCur, resource: { buffer: cur } },
           ],
-        }),
-      ),
-    };
-    return this.bindCache;
+        });
+      r = [make(this.alive[0]), make(this.alive[1])];
+      this.renderCache.set(camera, r);
+    }
+    return r;
   }
 
   private spawnBinds(camera: GPUBuffer, cap: CaptureTextures): [GPUBindGroup, GPUBindGroup] {
@@ -502,42 +543,41 @@ export class LaneGpu {
     return group;
   }
 
-  private input: LaneFrameInput | null = null;
-
-  /** CPU part of a frame: uniforms (queue writes) and the update swap. */
-  prepare(f: LaneFrameInput): void {
-    this.input = f;
-    this.running = f.run;
-    if (!f.run) return;
-    this.swapUpdate();
+  /**
+   * CPU part of the compute node for a frame: per-step uniforms into the staging slots (queue
+   * writes) and the update swap. Returns the steps that run.
+   */
+  private stageSteps(f: LaneSimInput, n: number): number[] {
+    const ran: number[] = [];
     const cap = f.capture;
     // The host always binds valid confidence (1x1 of 2 when absent) and mask (1x1 of 0) textures.
     const flags = cap ? LANE_FLAG.hasDepth | LANE_FLAG.hasConfidence | LANE_FLAG.hasMask : 0;
-    writeLaneUniform(this.laneData, {
-      time: f.time,
-      dt: f.dt,
-      throttle: f.throttle,
-      capacity: this.cap,
-      spawnRequest: cap ? f.spawnRequest : 0,
-      frame: this.frame++,
-      vertsPerParticle: this.shaders.output.vertsPerParticle,
-      flags,
-      params: this.effect.paramValues,
-    });
-    this.device.queue.writeBuffer(this.laneBuf, 0, this.laneData);
-    writeUpdateParams(this.updData, {
-      time: f.time,
-      dt: f.dt,
-      throttle: f.throttle,
-      laneSeed: 0,
-      midi: f.midi ?? undefined,
-    });
-    this.device.queue.writeBuffer(this.updBuf, 0, this.updData);
-    const t = this.now();
-    if (t - this.lastReadback >= READBACK_MS) {
-      this.lastReadback = t;
-      this.readbackDue = true;
+    for (let i = 0; i < n; i++) {
+      const s = f.steps[i]!;
+      if (!s.run) continue;
+      ran.push(i);
+      writeLaneUniform(this.laneData, {
+        time: s.time,
+        dt: f.fixedDt,
+        throttle: f.throttle,
+        capacity: this.cap,
+        spawnRequest: cap ? s.spawnRequest : 0,
+        frame: this.frame++,
+        vertsPerParticle: this.shaders.output.vertsPerParticle,
+        flags,
+        params: this.effect.paramValues,
+      });
+      this.device.queue.writeBuffer(this.laneStage, i * LANE_UNIFORM_BYTES, this.laneData);
+      writeUpdateParams(this.updData, {
+        time: s.time,
+        dt: f.fixedDt,
+        throttle: f.throttle,
+        laneSeed: 0,
+        midi: f.midi ?? undefined,
+      });
+      this.device.queue.writeBuffer(this.updStage, i * VFX_UPDATE_LAYOUT.params.size, this.updData);
     }
+    return ran;
   }
 
   private renderPipeline(t: FrameTargets): GPURenderPipeline {
@@ -575,62 +615,95 @@ export class LaneGpu {
     return pipeline;
   }
 
-  /** Record the lane's compute pass and its draw into `targets` (load, no clear). */
-  encode(encoder: GPUCommandEncoder, targets: FrameTargets): void {
-    const f = this.input;
-    if (!f || !f.run || this.dead_) return;
-    const b = this.binds(f.camera);
-    const cur = this.cur;
-    const next = 1 - cur;
-    const pass = encoder.beginComputePass({
-      label: `vfx:${this.effect.def.id}`,
-      timestampWrites: this.timer.passWrites(),
-    });
-    pass.setPipeline(this.prepareP);
-    pass.setBindGroup(0, this.fixedBind);
-    pass.dispatchWorkgroups(1);
+  /**
+   * The lane's compute node (once per frame, not per view): one compute pass per fixed step due,
+   * each with its own uniforms (staged copies), ping-ponging the alive lists. Zero steps records
+   * nothing. The draw hook then shows the state after the last step.
+   */
+  simulate(encoder: GPUCommandEncoder, f: LaneSimInput): void {
+    if (this.dead_) return;
+    const n = Math.min(f.steps.length, MAX_SIM_STEPS);
+    if (n === 0) return;
+    this.running = f.steps[n - 1]!.run;
+    const ran = this.stageSteps(f, n);
+    if (ran.length === 0) return;
+    this.swapUpdate();
+    const t = this.now();
+    if (t - this.lastReadback >= READBACK_MS) {
+      this.lastReadback = t;
+      this.readbackDue = true;
+    }
+    const b = this.computeBinds(f.camera);
     const tr = this.trails;
-    tr?.beginFrame(pass); // swap event buffers, consumer args from last frame's count
-    const upd = this.updateSlot.current?.value;
-    if (upd) {
-      pass.setPipeline(upd);
-      pass.setBindGroup(0, b.update[cur]);
+    ran.forEach((i, k) => {
+      const cur = this.cur;
+      const next = 1 - cur;
+      encoder.copyBufferToBuffer(
+        this.laneStage,
+        i * LANE_UNIFORM_BYTES,
+        this.laneBuf,
+        0,
+        LANE_UNIFORM_BYTES,
+      );
+      const us = VFX_UPDATE_LAYOUT.params.size;
+      encoder.copyBufferToBuffer(this.updStage, i * us, this.updBuf, 0, us);
+      const pass = encoder.beginComputePass({
+        label: `vfx:${this.effect.def.id}`,
+        // one timestamp pair spans the first .. last step of the frame
+        timestampWrites: this.timer.passWrites(k === 0, k === ran.length - 1),
+      });
+      pass.setPipeline(this.prepareP);
+      pass.setBindGroup(0, this.fixedBind);
+      pass.dispatchWorkgroups(1);
+      tr?.beginFrame(pass); // swap event buffers, consumer args from last step's count
+      const upd = this.updateSlot.current?.value;
+      if (upd) {
+        pass.setPipeline(upd);
+        pass.setBindGroup(0, b.update[cur]);
+        pass.dispatchWorkgroupsIndirect(this.args, ARGS.update);
+      }
+      pass.setPipeline(this.postP);
+      pass.setBindGroup(0, b.post[cur]);
+      if (this.extK.post) pass.setBindGroup(EXT_GROUP, this.extBind(this.extK.post));
       pass.dispatchWorkgroupsIndirect(this.args, ARGS.update);
-    }
-    pass.setPipeline(this.postP);
-    pass.setBindGroup(0, b.post[cur]);
-    if (this.extK.post) pass.setBindGroup(EXT_GROUP, this.extBind(this.extK.post));
-    pass.dispatchWorkgroupsIndirect(this.args, ARGS.update);
-    tr?.consume(pass); // last frame's GPU events -> strip rings
-    if (f.capture) {
-      pass.setPipeline(this.spawnP);
-      pass.setBindGroup(0, this.spawnBinds(f.camera, f.capture)[cur]);
-      if (this.extK.spawn) pass.setBindGroup(EXT_GROUP, this.extBind(this.extK.spawn));
-      pass.dispatchWorkgroupsIndirect(this.args, ARGS.spawn);
-    }
-    tr?.sweep(pass); // finished strips back to the free stack
-    pass.setPipeline(this.finalizeP);
-    pass.setBindGroup(0, this.fixedBind);
-    pass.dispatchWorkgroups(1);
-    pass.end();
+      tr?.consume(pass); // last step's GPU events -> strip rings
+      if (f.capture) {
+        pass.setPipeline(this.spawnP);
+        pass.setBindGroup(0, this.spawnBinds(f.camera, f.capture)[cur]);
+        if (this.extK.spawn) pass.setBindGroup(EXT_GROUP, this.extBind(this.extK.spawn));
+        pass.dispatchWorkgroupsIndirect(this.args, ARGS.spawn);
+      }
+      tr?.sweep(pass); // finished strips back to the free stack
+      pass.setPipeline(this.finalizeP);
+      pass.setBindGroup(0, this.fixedBind);
+      pass.dispatchWorkgroups(1);
+      pass.end();
+      this.cur = next;
+    });
+    this.simulated = true;
     this.timer.afterPass(encoder, this.readbackDue);
-
-    // Depth-tested against min(CG, real) (opaque + background slots ran before us).
-    if (tr) {
-      tr.encodeDraw(encoder, targets, f.camera);
-    } else {
-      const rp = beginLoadPass(encoder, targets, `vfx:${this.effect.def.id} output`);
-      rp.setPipeline(this.renderPipeline(targets));
-      rp.setBindGroup(0, b.render[next]);
-      rp.drawIndirect(this.args, ARGS.draw);
-      rp.end();
-    }
-    this.cur = next;
-
     if (this.readbackDue && !this.mapping) {
       encoder.copyBufferToBuffer(this.counters, 0, this.countersRead, 0, COUNTERS_BYTES);
       tr?.copyStats(encoder);
     } else this.readbackDue = false;
+  }
+
+  /**
+   * Draw hook for the `transparent` queue: draws the state the last `simulate` left, depth-tested
+   * against min(CG, real), with THIS view's camera buffer. Pure draw: no simulation state moves,
+   * so any number of views may call it per frame (T406).
+   */
+  drawTransparent(encoder: GPUCommandEncoder, targets: FrameTargets, camera: GPUBuffer): void {
+    if (this.dead_ || !this.simulated || !this.running) return;
+    if (this.trails) {
+      this.trails.encodeDraw(encoder, targets, camera);
+      return;
+    }
+    const rp = beginLoadPass(encoder, targets, `vfx:${this.effect.def.id} output`);
+    rp.setPipeline(this.renderPipeline(targets));
+    rp.setBindGroup(0, this.renderBinds(camera)[this.cur]);
+    rp.drawIndirect(this.args, ARGS.draw);
+    rp.end();
   }
 
   afterSubmit(): void {
@@ -777,6 +850,8 @@ export class LaneGpu {
       ...this.alive,
       this.laneBuf,
       this.updBuf,
+      this.laneStage,
+      this.updStage,
       ...this.fallbacks.values(),
     ])
       b.destroy();

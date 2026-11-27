@@ -104,6 +104,36 @@ describe('Engine', () => {
     expect(engine.host.stats().render.views).toEqual([]);
   });
 
+  it('T406: dispatches once per fixed step the accumulator gives, in ONE submit per frame', async () => {
+    const g = fakeGpu();
+    const f = fakeFrames();
+    // 16 ms ticks over 8 ms steps: the accumulator gives 2 steps per tick
+    const engine = new Engine({
+      initialComputeWgsl: INITIAL,
+      particleCount: 1000,
+      gpu: g.gpu,
+      requestFrame: f.requestFrame,
+      cancelFrame: f.cancelFrame,
+      fixedDt: 0.008,
+      log: quietLog,
+    });
+    await engine.init(g.canvas);
+    engine.start();
+    f.tick(); // first frame: one nominal step
+    const dispatches = () => g.computeSetPipeline.length;
+    const submits = () => g.device.queue.submit.mock.calls.length;
+    const d0 = dispatches();
+    const s0 = submits();
+    expect(d0).toBe(1);
+    for (let i = 0; i < 3; i++) f.tick();
+    expect(dispatches() - d0).toBe(6); // 3 frames x 2 steps, not 3 dispatches of 2 x dt
+    expect(engine.dispatches).toBe(7);
+    expect(submits() - s0).toBe(3); // the simulation rides the graph encoder: one submit a frame
+    // the fixed dt, not the summed step time, is the uniform's deltaTime (float offset 1)
+    const params = g.device.queue.writeBuffer.mock.calls.at(-1)![2] as Float32Array;
+    expect(params[1]).toBeCloseTo(0.008, 6);
+  });
+
   it('setFreeParticlesPaused skips the compute dispatch and keeps drawing; resume steps again', async () => {
     const { g, f, engine } = setup();
     await engine.init(g.canvas);

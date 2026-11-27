@@ -239,7 +239,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) color: vec4f };
   let perp = normalize(vec2f(-dir.y, dir.x));
   let v = select(va, vb, atB);
   o.pos = cam.proj * vec4f(v.xy + perp * side * 0.5 * width, v.z, 1.0);
-  o.color = vec4f(p.color.rgb, p.color.a * pow(1.0 - t, ${P('alphaCurve')}));
+  o.color = vec4f(p.color.rgb * ${P('emissive')}, p.color.a * pow(1.0 - t, ${P('alphaCurve')}));
   return o;
 }
 `;
