@@ -399,8 +399,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   syncStage3();
 
   // --- device recovery (T410): the Engine restores itself (order -10); the stage-3 runtime has no
-  // state worth migrating (sources live in active-layer / active-field, params in `paramState`),
-  // so it is closed and opened again on the new device ----------------------------------------
+  // state worth migrating (sources live in active-layer / active-field, which hand a new layer /
+  // pass the last good text where the newest failed; params in `paramState`), so it is closed and
+  // opened again on the new device -------------------------------------------------------------
   onDeviceRestoredRenderHost(d.host, () => {
     readParams(); // (the HUD tick may be up to 250 ms behind the loss)
     if (runtime) {
