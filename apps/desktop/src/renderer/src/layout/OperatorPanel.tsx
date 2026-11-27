@@ -97,9 +97,9 @@ export function OperatorPanel({
       )}
       <RenderResolutionControl />
       <PostControl />
+      <TimingsControl />
       <GradeControl />
       <FailureControl />
-      <TimingsControl />
       <MonitorControl />
       <OutputPlacementControl />
       <MidiPanel />

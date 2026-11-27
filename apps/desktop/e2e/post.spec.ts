@@ -243,13 +243,11 @@ test('HUD: params without a button are sliders in the collapsed groups (R404)', 
   await tintG.blur();
   await expect(tintG).toHaveValue('0.52');
   await toggle('post-params');
-  await toggle('grade-params');
+  await toggle('grade-params'); // also holds the full pass rrParam sliders
   const user0 = editor.getByTestId('grade-grade-user0');
   await user0.fill('0.4');
   await user0.blur();
   await expect(user0).toHaveValue('0.4');
-  await toggle('grade-params');
-  await toggle('grade-full-params');
   const p7 = editor.getByTestId('grade-fullpass-p7');
   await p7.fill('0.8');
   await p7.blur();

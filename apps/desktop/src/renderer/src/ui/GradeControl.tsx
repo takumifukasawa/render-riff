@@ -2,8 +2,8 @@
 // chromatic aberration and LUT strength sliders (`grade.*` params), and the full fragment pass
 // (`fullpass.enabled`, placement, blend, scale). All are `param.set` on the host's post params
 // (MIDI-bindable like the rest); current values come from the 4 Hz `hud.tick`. The LUT file is
-// chosen by the `grade.lut` command (path under the sketches root). The collapsed "grade params" /
-// "full pass params" groups hold the rest (R404): recolor amount + colours, vignette smoothness,
+// chosen by the `grade.lut` command (path under the sketches root). The collapsed "grade + full
+// pass params" group holds the rest (R404): recolor amount + colours, vignette smoothness,
 // CA radial, `grade.user0..3` and `fullpass.p0..7` (= `rrParam(i)` in the user shaders).
 import { useState } from 'react';
 import type { EngineCommand } from '../host/protocol';
@@ -123,7 +123,7 @@ export function GradeControl({ testId = 'grade' }: { testId?: string }) {
           x{sc}
         </button>
       ))}
-      <ParamGroup summary="grade params" testId={`${testId}-params`}>
+      <ParamGroup summary="grade + full pass params" testId={`${testId}-params`}>
         {GRADE_SLIDERS.map((sp) => (
           <ParamSlider
             key={sp.id}
@@ -135,8 +135,7 @@ export function GradeControl({ testId = 'grade' }: { testId?: string }) {
         {GRADE_COLORS.map((sp) => (
           <ParamColor key={sp.id} spec={sp} value={post?.[sp.id]} testId={`${testId}-${sp.key}`} />
         ))}
-      </ParamGroup>
-      <ParamGroup summary="full pass params" testId={`${testId}-full-params`}>
+        <span className="text-neutral-500">full pass:</span>
         {FULL_PASS_SLIDERS.map((sp) => (
           <ParamSlider
             key={sp.id}
