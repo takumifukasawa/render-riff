@@ -182,6 +182,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   if (s1) attachStage1(s1);
   syncStage3();
 
+  // --- render resolution (all views) ---------------------------------------------------------
+  endpoint.onCommand('render.resolution', ({ preset }) => d.host.setRenderResolution(preset));
+
   // --- dev: measure --------------------------------------------------------------------------
   let measured = false;
   endpoint.onCommand('dev.measure', ({ count }) => {

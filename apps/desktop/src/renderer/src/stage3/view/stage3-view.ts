@@ -1,15 +1,17 @@
 /**
- * Stage-3 check view (imperative, outside React): the current HOST of the stage-3 passes and a
- * client of the render host (host/render-host.ts, T403: the device and the one frame loop live
- * there). It owns the canvas context on the host device, the CameraRig + Camera uniform buffer,
- * the capture textures and the colour + depth32float targets, and runs the `PassRegistry`
- * (pipeline/pass.ts) every frame: clear -> prepare all -> encode all in slot order
- * (opaque -> background -> transparent -> overlay). Passes see only FrameContext / FrameTargets,
- * so the stage-4 render graph can host them unchanged.
+ * Stage-3 check view (imperative, outside React): the `game` VIEW of the host's render graph and
+ * a client of the render host (host/render-host.ts: device, frame loop and graph live there).
+ * It owns the canvas context on the host device, the CameraRig + Camera uniform buffer and the
+ * capture textures. T404: its stage-3 `Pass`es run unchanged on the graph (`stage3Pass`, view
+ * `game` only, so simulating passes still prepare once per frame): `stage3-clear` -> prepare all
+ * -> encode all in queue order (opaque -> background -> transparent -> overlay) into the graph's
+ * `scene` (canvas format) + `depth` (depth32float) at the RENDER resolution, then the host's
+ * letterboxed `present` into the canvas. Per host frame this client updates the rig and the
+ * Camera buffer (at the render size) and hands the graph the view's camera inputs.
  *
- * Registered here: `m2-cube` (opaque), `background` (background), `check-overlays` (overlay).
- * The T304 VFX lanes (vfx/vfx-layer.ts) register into the `transparent` slot via
- * `view.passes.add(...)` (stage3-runtime.ts).
+ * Registered here: `stage3-clear`, `m2-cube` (opaque), `background` (background),
+ * `check-overlays` (overlay). The T304 VFX lanes (vfx/vfx-layer.ts) register into the
+ * `transparent` queue via `view.passes.add(...)` (stage3-runtime.ts).
  *
  * Capture frames: latest-only (LatestScheduler). After the RGB is decoded, depth / mask /
  * confidence are uploaded and the pose is pushed to the rig, so pose, RGB and depth of one frame
@@ -47,17 +49,22 @@ import {
 } from '../camera/pose-orientation';
 import type { UvAffine } from '../camera/projection';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
-import {
-  clearTargets,
-  PassRegistry,
-  type CaptureTextures,
-  type FrameContext,
-  type FrameTargets,
-} from '../pipeline/pass';
+import { clearPass, stage3Pass, type Stage3Inputs } from '@render-riff/render-graph/standard';
+import type { CaptureTextures, Pass } from '../pipeline/pass';
 import { clampTargetSize, shouldDropFrame } from './frame-guards';
 import { attachInput, type Stage3Action } from './input';
 import { OverlayPass } from './overlay-pass';
-import type { HostFrame, RenderHost } from '../../host/render-host';
+import {
+  GRAPH_DEPTH,
+  GRAPH_SCENE,
+  type HostFrame,
+  type HostView,
+  type RenderHost,
+} from '../../host/render-host';
+import { letterbox, type Rect, type Size } from '../../host/render-resolution';
+
+/** The stage-3 view's graph view name (the game view, decision 0011 #4). */
+export const GAME_VIEW = 'game';
 
 /** Depth target of the stage-3 view (the background writes frag_depth at full precision). */
 export const DEPTH_FORMAT: GPUTextureFormat = 'depth32float';
@@ -105,6 +112,8 @@ export interface Stage3ViewOptions {
   cube?: { distance?: number; size?: number; autoPlace?: boolean };
   /** Initial background params (lanes + debug view). */
   background?: Partial<BackgroundParams>;
+  /** Resolution scale of this view (x the host's render resolution). Default 1. */
+  scale?: number;
 }
 
 type CaptureKey = 'rgb' | 'depth' | 'mask' | 'confidence';
@@ -115,7 +124,6 @@ interface Gpu {
   format: GPUTextureFormat;
   camBuf: GPUBuffer;
   tex: Record<CaptureKey, GPUTexture>;
-  depthTarget: GPUTexture | null;
   onUncaptured: (e: Event) => void;
 }
 
@@ -132,18 +140,52 @@ const TEX_FORMAT: Record<CaptureKey, GPUTextureFormat> = {
 
 export class Stage3View {
   readonly rig: CameraRig;
-  /** Ordered pass list (slots: opaque, background, transparent, overlay). */
-  readonly passes = new PassRegistry({
-    // One failing pass must not blank the view: surface it in the HUD line (state.error).
-    onError: (e) => this.setError(`pass ${e.pass} ${e.phase} failed: ${e.message}`),
-  });
+  /**
+   * The view's stage-3 passes, each run on the host graph through `stage3Pass` in view `game`
+   * only. Order = queue (slot), then registration (as the old PassRegistry). `add` returns a
+   * remover; `stop()` removes (and destroys) them all.
+   */
+  readonly passes = {
+    add: (p: Pass): (() => void) => {
+      this.passNames.add(p.name);
+      const remove = this.o.host.addPass(
+        stage3Pass<CameraFrame, unknown>(p, {
+          color: GRAPH_SCENE,
+          depth: GRAPH_DEPTH,
+          views: [GAME_VIEW],
+          inputs: (ctx) => ctx.view.camera as Stage3Inputs<CameraFrame>,
+        }),
+      );
+      this.removers.push(remove);
+      return () => {
+        this.passNames.delete(p.name);
+        remove();
+      };
+    },
+  };
+  private readonly passNames = new Set<string>();
+  private readonly removers: (() => void)[] = [];
+  private unPassErrors: (() => void) | null = null;
+  /** Camera inputs of the current frame (null until the GPU side is ready). */
+  private inputs: Stage3Inputs<CameraFrame> | null = null;
+  /** Render size of the last frame (the render resolution x scale; not the canvas size). */
+  private renderSize_: Size = { width: 1, height: 1 };
+  /** Per-view resolution scale (decision 0011 #13; default 1). */
+  readonly scale: number;
+  private removeView: (() => void) | null = null;
+  private readonly hostView: HostView = {
+    name: GAME_VIEW,
+    canvasSize: () => ({ width: this.o.canvas.width, height: this.o.canvas.height }),
+    output: () => (this.gpu && this.inputs ? this.gpu.context.getCurrentTexture() : null),
+    camera: () => this.inputs,
+    afterSubmit: () => this.afterSubmit(),
+  };
   /** Background params (frontFill / backFill / minConfidence / depthMinWeight / debug), namespace `background`. */
   readonly background: BackgroundParamSet;
   private readonly cubePass = new CubePass();
   private gpu: Gpu | null = null;
   private started = false;
   private readonly client = { order: 0, frame: (f: HostFrame) => this.tick(f) };
-  private frameIndex = 0;
   private detachInput: (() => void) | null = null;
   private unsub: (() => void) | null = null;
   private readonly scheduler: LatestScheduler<CapturedFrame>;
@@ -183,12 +225,24 @@ export class Stage3View {
     this.rig = o.rig ?? new CameraRig();
     this.orientation = o.orientation ?? new OrientationResolver();
     this.background = createBackgroundParams(o.background);
+    this.scale = o.scale ?? 1;
     // Capture ingest is scheduled in the host loop (no rAF of its own).
     this.scheduler = new LatestScheduler<CapturedFrame>({
       process: (f) => this.ingest(f),
       requestFrame: (cb) => o.host.requestFrame(() => cb()),
       cancelFrame: (h) => o.host.cancelFrame(h),
     });
+    // The stage-3 host cleared colour (0.02, 0.02, 0.03) + depth (1) before the passes.
+    this.removers.push(
+      o.host.addPass(
+        clearPass({
+          name: 'stage3-clear',
+          color: GRAPH_SCENE,
+          depth: GRAPH_DEPTH,
+          views: [GAME_VIEW],
+        }),
+      ),
+    );
     this.passes.add(this.cubePass);
     this.passes.add(new BackgroundPass(this.background));
     this.passes.add(
@@ -279,12 +333,25 @@ export class Stage3View {
         (a) => this.act(a),
       );
     }
+    // One failing pass must not blank the view: surface it in the HUD line (state.error).
+    this.unPassErrors = this.o.host.onPassError((e) => {
+      if (this.passNames.has(e.pass))
+        this.setError(`pass ${e.pass} ${e.phase} failed: ${e.message}`);
+    });
     this.o.host.addClient(this.client);
+    this.removeView = this.o.host.addView(this.hostView);
   }
 
   stop(): void {
     this.started = false;
     this.o.host.removeClient(this.client);
+    this.removeView?.();
+    this.removeView = null;
+    this.unPassErrors?.();
+    this.unPassErrors = null;
+    // removes (and destroys) the view's graph passes
+    for (const r of this.removers.splice(0)) r();
+    this.passNames.clear();
     this.unsub?.();
     this.unsub = null;
     this.detachInput?.();
@@ -294,12 +361,11 @@ export class Stage3View {
   }
 
   private destroyGpu(): void {
-    this.passes.destroy();
+    this.inputs = null;
     const g = this.gpu;
     if (!g) return;
     g.camBuf.destroy();
     for (const t of Object.values(g.tex)) t.destroy();
-    g.depthTarget?.destroy();
     g.device.removeEventListener('uncapturederror', g.onUncaptured);
     g.context.unconfigure();
     this.gpu = null;
@@ -350,7 +416,6 @@ export class Stage3View {
         mask: tex('mask'),
         confidence: tex('confidence'),
       },
-      depthTarget: null,
       onUncaptured,
     };
     this.captureVersion++;
@@ -478,7 +543,8 @@ export class Stage3View {
     this.state.lastFrameId = f.meta.frameId;
   }
 
-  private resize(g: Gpu): [number, number] {
+  /** Canvas pixels follow the CSS size (a resize reconfigures only the canvas, not the targets). */
+  private resizeCanvas(g: Gpu): Size {
     const c = this.o.canvas;
     const dpr = globalThis.devicePixelRatio || 1;
     const [w, h] = clampTargetSize(
@@ -486,30 +552,57 @@ export class Stage3View {
       Math.round(c.clientHeight * dpr),
       g.device.limits?.maxTextureDimension2D,
     );
-    if (c.width !== w || c.height !== h || !g.depthTarget) {
-      c.width = w;
-      c.height = h;
-      g.depthTarget?.destroy();
-      g.depthTarget = g.device.createTexture({
-        size: [w, h],
-        format: DEPTH_FORMAT,
-        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    if (c.width !== w) c.width = w;
+    if (c.height !== h) c.height = h;
+    return { width: w, height: h };
+  }
+
+  /** Render size of the last frame (render resolution x the view's scale). */
+  renderSize(): Size {
+    return { ...this.renderSize_ };
+  }
+
+  /** Where the render target lands in the canvas (letterboxed blit), canvas pixels. */
+  canvasRect(): Rect {
+    return letterbox(this.renderSize_, {
+      width: this.o.canvas.width,
+      height: this.o.canvas.height,
+    });
+  }
+
+  /** After the host submitted the graph frame (the canvas holds this frame). */
+  private afterSubmit(): void {
+    const g = this.gpu;
+    if (g && this.frameGpuWallMs) {
+      const sink = this.frameGpuWallMs;
+      const t0 = performance.now();
+      void g.device.queue.onSubmittedWorkDone().then(() => {
+        sink.push(performance.now() - t0);
+        if (sink.length > 20_000) sink.splice(0, sink.length - 20_000);
       });
     }
-    return [w, h];
+    this.afterFrame?.();
   }
 
   /**
-   * One host frame. Time-based work (camera rig, shader `time` = the page clock as before T403)
-   * uses real time; the passes' `dt` is the SIMULATION dt (`steps * fixedDt` from the host's
-   * TimeAccumulator, 0 on a frame without a step): VFX lanes and the field depend on it only.
+   * One host frame (before the graph frame): rig + Camera buffer at the RENDER size, the capture
+   * texture views, then the inputs the graph hands to the passes (`ctx.view.camera`). Pass time
+   * = the host clock (HostFrame.time, T404: one clock with the Engine); pass `dt` = the
+   * SIMULATION dt (`steps * fixedDt`, 0 on a frame without a step): VFX lanes and the field
+   * depend on it only. The rig's pose interpolation keeps the page clock (capture arrival times
+   * are performance.now based).
    */
   private tick(f: HostFrame): void {
     const g = this.ensureGpu();
     this.rig.update(f.dt);
-    if (!g) return;
-    const [w, h] = this.resize(g);
-    const cam = this.rig.frame(performance.now(), w, h);
+    if (!g) {
+      this.inputs = null;
+      return;
+    }
+    const canvas = this.resizeCanvas(g);
+    const size = this.o.host.viewRenderSize(canvas, this.scale);
+    this.renderSize_ = size;
+    const cam = this.rig.frame(performance.now(), size.width, size.height);
     this.state.firstPersonWeight = cam.firstPersonWeight;
     this.lastCam = cam;
     packCamera(cam, this.camData);
@@ -526,44 +619,7 @@ export class Stage3View {
       frameId: this.state.lastFrameId,
       version: this.captureVersion,
     };
-    const ctx: FrameContext = {
-      device: g.device,
-      cam,
-      cameraBuffer: g.camBuf,
-      capture,
-      colorFormat: g.format,
-      depthFormat: DEPTH_FORMAT,
-      time: f.timestamp / 1000,
-      dt: f.simDt,
-      frameIndex: this.frameIndex++,
-    };
-    const targets: FrameTargets = {
-      color: g.context.getCurrentTexture().createView(),
-      colorFormat: g.format,
-      depth: g.depthTarget!.createView(),
-      depthFormat: DEPTH_FORMAT,
-      width: w,
-      height: h,
-    };
-    try {
-      const enc = g.device.createCommandEncoder({ label: 'stage3' });
-      clearTargets(enc, targets);
-      this.passes.run(enc, targets, ctx);
-      g.device.queue.submit([enc.finish()]);
-      this.passes.afterSubmit();
-      if (this.frameGpuWallMs) {
-        const sink = this.frameGpuWallMs;
-        const t0 = performance.now();
-        void g.device.queue.onSubmittedWorkDone().then(() => {
-          sink.push(performance.now() - t0);
-          if (sink.length > 20_000) sink.splice(0, sink.length - 20_000);
-        });
-      }
-    } catch (e) {
-      // e.g. finish() on an encoder a failed pass left half-recorded: skip the frame, keep looping
-      this.setError(`frame failed: ${e instanceof Error ? e.message : String(e)}`);
-    }
-    this.afterFrame?.();
+    this.inputs = { cam, cameraBuffer: g.camBuf, capture };
   }
 }
 

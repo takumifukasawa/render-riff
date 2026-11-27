@@ -28,6 +28,7 @@ import type { VfxLaneStats } from '../stage3/vfx/vfx-layer';
 import type { Stage3Action } from '../stage3/view/input';
 import type { Stage3ViewState } from '../stage3/view/stage3-view';
 import type { HostStats } from './render-host';
+import type { RenderResolutionPreset } from './render-resolution';
 
 /** Stage-3 view input (keys already classified by the pure predicates in stage3/view/input.ts). */
 export type Stage3Input =
@@ -56,6 +57,8 @@ export type EngineCommand =
   | { type: 'field.action'; action: FieldAction }
   /** Place the free-particles cloud again in front of the phone / free camera. */
   | { type: 'free.reanchor' }
+  /** Render resolution preset of every view (decision 0011 #13): reallocates the targets once. */
+  | { type: 'render.resolution'; preset: RenderResolutionPreset }
   /** `npm run measure` (VITE_RENDER_RIFF_MEASURE=N): run the scripted applies on the engine side. */
   | { type: 'dev.measure'; count: number };
 

@@ -52,9 +52,44 @@ describe('Engine', () => {
     expect(sizes).toContain(32_000_000);
     expect(sizes).toContain(112);
     expect(lastCompute()?.code).toBe(INITIAL);
-    expect(g.draws.at(-1)).toBe(1_000_000);
+    // the orbit draw (graph pass stage1-particles), then the host's present blit (3 vertices)
+    expect(g.draws.slice(-2)).toEqual([1_000_000, 3]);
     expect(g.device.queue.writeBuffer).toHaveBeenCalled();
     expect(g.rawCanvas.width).toBe(320);
+  });
+
+  it('draws on the host render graph: view stage1 at the render resolution, presented into the canvas', async () => {
+    const { g, f, engine } = setup();
+    await engine.init(g.canvas);
+    engine.start();
+    f.tick();
+    const json = engine.host.graphJSON()!;
+    expect(json.views).toEqual([
+      expect.objectContaining({
+        name: 'stage1',
+        renderSize: { width: 1920, height: 1080 },
+        passes: ['stage1-clear', 'stage1-particles', 'present'],
+      }),
+    ]);
+    // render target = default 1080p, independent of the 320x200 canvas
+    expect(g.textures.map((t) => `${t.label} ${t.width}x${t.height}`)).toEqual([
+      'stage1/scene 1920x1080',
+    ]);
+    // the orbit aspect follows the render target (Params width / height at float offsets 2, 3)
+    const params = g.device.queue.writeBuffer.mock.calls.at(-1)![2] as Float32Array;
+    expect([params[2], params[3]]).toEqual([1920, 1080]);
+    // a window (canvas) resize does not reallocate; an explicit preset change does, once
+    g.rawCanvas.clientWidth = 640;
+    f.tick();
+    f.tick();
+    expect(g.textures).toHaveLength(1);
+    engine.host.setRenderResolution('native');
+    f.tick();
+    f.tick();
+    expect(g.textures.map((t) => `${t.width}x${t.height}`)).toEqual(['1920x1080', '640x200']);
+    // stop: the view is gone (no more graph frames for it)
+    engine.stop();
+    expect(engine.host.stats().render.views).toEqual([]);
   });
 
   it('setFreeParticlesPaused skips the compute dispatch and keeps drawing; resume steps again', async () => {
@@ -66,11 +101,12 @@ describe('Engine', () => {
     expect(steps()).toBe(1);
     engine.setFreeParticlesPaused(true);
     expect(engine.isFreeParticlesPaused()).toBe(true);
-    const draws = g.draws.length;
+    const particleDraws = () => g.draws.filter((n) => n === 1000).length;
+    const draws = particleDraws();
     f.tick();
     f.tick();
     expect(steps()).toBe(1); // no new dispatch
-    expect(g.draws.length).toBe(draws + 2); // the draw continues
+    expect(particleDraws()).toBe(draws + 2); // the draw continues
     engine.setFreeParticlesPaused(false);
     f.tick();
     expect(steps()).toBe(2);

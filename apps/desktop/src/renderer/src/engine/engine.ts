@@ -4,6 +4,11 @@
 // its canvas context, the simulation stepping (fixed dt from the host's TimeAccumulator) and the
 // "WGSL -> diagnostics -> pipeline -> swap at frame boundary" path. The particle system itself
 // is the package's, shared with the stage-3 `FreeParticlesPass`.
+//
+// T404: the orbit DRAW is on the host's render graph (view `stage1`: `stage1-clear` +
+// `stage1-particles`, then the host's letterboxed `present` into the canvas, at the render
+// resolution). The simulation (swap + compute dispatches) stays in the Engine's host-client frame,
+// submitted before the graph frame; it moves to a graph compute node in T406.
 import {
   buildPipeline,
   RevisionSlot,
@@ -13,7 +18,18 @@ import {
   type SlotEntry,
 } from '@render-riff/gpu-pass';
 import { FREE_LAYOUT, freeParticleBytes, freeRenderWgsl, FreeParticlesGpu } from '@render-riff/vfx';
-import { RenderHost, type HostClient, type HostFrame } from '../host/render-host';
+import type { GraphPass } from '@render-riff/render-graph';
+import { clearPass } from '@render-riff/render-graph/standard';
+import {
+  GRAPH_SCENE,
+  RenderHost,
+  type HostClient,
+  type HostFrame,
+  type HostView,
+} from '../host/render-host';
+
+/** The Engine's graph view (its canvas). */
+export const STAGE1_VIEW = 'stage1';
 
 export type { EngineStatus } from './status';
 export { describeStatus, deviceLostText } from './status';
@@ -135,6 +151,16 @@ export class Engine {
     render: new Map<number, Waiter>(),
   };
 
+  /** Removers of the Engine's graph passes (added once at init) and of its view (while attached). */
+  private removePasses: (() => void)[] = [];
+  private removeView: (() => void) | null = null;
+  private readonly view: HostView = {
+    name: STAGE1_VIEW,
+    canvasSize: () => ({ width: this.canvas?.width ?? 1, height: this.canvas?.height ?? 1 }),
+    output: () => (this.gpu && !this.dead ? this.gpu.context.getCurrentTexture() : null),
+    camera: () => null,
+  };
+
   private frames = 0;
   private fps = 0;
   private fpsWindowStart: number | null = null;
@@ -228,6 +254,7 @@ export class Engine {
     this.resolveAllWaiters('disposed');
     this.slots.compute.clear();
     this.slots.render.clear();
+    for (const r of this.removePasses.splice(0)) r();
     if (this.gpu) {
       this.gpu.free.dispose();
       this.gpu = null;
@@ -472,8 +499,43 @@ export class Engine {
       );
     }
     this.gpu = gpu;
+    this.addGraphPasses();
     this.setStatus({ state: 'ready' });
     this.ensureLoop();
+  }
+
+  /** The stage-1 view's passes: clear to black, then the orbit draw of the particles. */
+  private addGraphPasses(): void {
+    const draw: GraphPass = {
+      name: 'stage1-particles',
+      queue: 'transparent',
+      views: [STAGE1_VIEW],
+      writes: [GRAPH_SCENE],
+      encode: (encoder, ctx) => {
+        const gpu = this.gpu;
+        const render = this.slots.render.current;
+        if (!gpu || !render) return;
+        const pass = encoder.beginRenderPass({
+          label: 'stage1 particles',
+          colorAttachments: [
+            { view: ctx.resources.texture(GRAPH_SCENE).mip(0), loadOp: 'load', storeOp: 'store' },
+          ],
+        });
+        gpu.free.drawOrbit(pass, render.value);
+        pass.end();
+      },
+    };
+    this.removePasses = [
+      this.host.addPass(
+        clearPass({
+          name: 'stage1-clear',
+          color: GRAPH_SCENE,
+          clearColor: { r: 0, g: 0, b: 0, a: 1 },
+          views: [STAGE1_VIEW],
+        }),
+      ),
+      this.host.addPass(draw),
+    ];
   }
 
   // No recovery: the engine stays dead and every apply resolves 'disposed' with
@@ -497,6 +559,7 @@ export class Engine {
     if (!this.wantRunning || this.dead || !this.gpu || this.attached) return;
     this.attached = true;
     this.host.addClient(this.client);
+    this.removeView = this.host.addView(this.view);
     this.setStatus({ state: 'running' });
   }
 
@@ -504,11 +567,14 @@ export class Engine {
     if (!this.attached) return;
     this.attached = false;
     this.host.removeClient(this.client);
+    this.removeView?.();
+    this.removeView = null;
   }
 
   /**
    * One host frame: swap staged pipelines (frame boundary), step the simulation `f.steps` times
-   * with the fixed dt (shader `time` = real elapsed time), draw the orbit view, submit.
+   * with the fixed dt (shader `time` = real elapsed time, the host clock), submit. The orbit view
+   * is drawn by the graph right after (same host tick, `stage1-particles`).
    */
   private frame(f: HostFrame): void {
     const gpu = this.gpu;
@@ -522,11 +588,13 @@ export class Engine {
       ['render', this.slots.render.swap()],
     ];
 
+    // The orbit projection's aspect = the render target's (render resolution, not the canvas).
+    const size = this.host.viewRenderSize({ width: canvas.width, height: canvas.height });
     gpu.free.writeParams({
       time: f.time,
       deltaTime: f.fixedDt,
-      width: canvas.width,
-      height: canvas.height,
+      width: size.width,
+      height: size.height,
       midi: this.midiSource?.(),
     });
 
@@ -536,19 +604,6 @@ export class Engine {
     if (compute && !this.freePaused) {
       for (let i = 0; i < f.steps; i++) gpu.free.encodeCompute(encoder, compute.value);
     }
-    const render = this.slots.render.current;
-    const pass = encoder.beginRenderPass({
-      colorAttachments: [
-        {
-          view: gpu.context.getCurrentTexture().createView(),
-          clearValue: { r: 0, g: 0, b: 0, a: 1 },
-          loadOp: 'clear',
-          storeOp: 'store',
-        },
-      ],
-    });
-    if (render) gpu.free.drawOrbit(pass, render.value);
-    pass.end();
     gpu.device.queue.submit([encoder.finish()]);
 
     const submittedAt = this.now();

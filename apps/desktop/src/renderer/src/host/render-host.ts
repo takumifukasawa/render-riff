@@ -10,12 +10,48 @@
  * Clients read `time` / `dt` for time-based work (shaders, camera) and `steps` / `fixedDt` for
  * simulation. The host never touches a client's pipelines or targets.
  *
+ * Render graph (T404, decision 0011 #10 / #13): the host owns the page's ONE `RenderGraph`.
+ * Renderers add their passes (`addPass`) and their views (`addView`: a canvas + camera data);
+ * after every client's `frame` the host executes the graph for the views in one encoder, each
+ * view ending in the letterboxed `present` blit into its canvas, submits once and calls
+ * `afterSubmit`. Views render at the render resolution (`setRenderResolution`, preset x the
+ * view's scale), not at the canvas size. Graph `FrameInfo`: `time` = HostFrame time (the one
+ * clock), `dt` = the simulation dt (`simDt`), `frameIndex` = HostFrame index.
+ *
  * Also: canvas configuration on the device (`configureCanvas`), one-shot frame callbacks in the
  * same loop (`requestFrame`, used by the capture schedulers instead of their own rAF), device-loss
  * notification. Device ownership is here only, so T411 can move the host to the output page.
  */
-import { TimeAccumulator, type TimeAccumulatorOptions } from './time-accumulator';
-import { TimeSkipper } from './time-skipper';
+import {
+  DEFAULT_DEPTH_FORMAT,
+  RenderGraph,
+  renderSize,
+  type GraphJSON,
+  type GraphPass,
+  type GraphPassError,
+  type InsertAt,
+  type View,
+} from '@render-riff/render-graph';
+import { createPresentPass } from './present-pass';
+import {
+  DEFAULT_RENDER_RESOLUTION,
+  isRenderResolutionPreset,
+  presetSize,
+  type RenderResolutionPreset,
+  type Size,
+} from './render-resolution';
+import {
+  createTimeAccumulator,
+  execTimeAccumulator,
+  type TimeAccumulator,
+  type TimeAccumulatorOptions,
+} from './time-accumulator';
+import {
+  createTimeSkipper,
+  execTimeSkipper,
+  setTimeSkipperDivisor,
+  type TimeSkipper,
+} from './time-skipper';
 
 /** Default WebGPU limit; larger storage buffers request the adapter's limit. */
 const DEFAULT_MAX_STORAGE_BINDING = 128 * 1024 * 1024;
@@ -45,6 +81,36 @@ export interface HostClient {
   frame(f: HostFrame): void;
 }
 
+/** Graph resource names every view gets. */
+export const GRAPH_SCENE = 'scene';
+export const GRAPH_DEPTH = 'depth';
+/** External: the view's canvas texture (written by the `present` pass only). */
+export const GRAPH_OUTPUT = 'output';
+
+/** A view the host renders each frame: one canvas, one camera. */
+export interface HostView {
+  /** Unique; also the graph view name (passes select views by it). */
+  readonly name: string;
+  /** The canvas pixel size this frame (the view sizes its canvas itself). */
+  canvasSize(): Size;
+  /** The canvas texture to present into; null = skip this view this frame. */
+  output(): GPUTexture | null;
+  /** Camera data for the passes (`ctx.view.camera`). */
+  camera(): unknown;
+  /** Per-view resolution scale (default 1). */
+  readonly scale?: number;
+  /** Pass names this view skips. */
+  readonly exclude?: readonly string[];
+  /** After the frame's submit (the canvas holds this frame: test hooks read it here). */
+  afterSubmit?(): void;
+}
+
+export interface HostRenderStats {
+  preset: RenderResolutionPreset;
+  /** Render size per view of the last graph frame. */
+  views: Array<{ name: string; width: number; height: number }>;
+}
+
 export interface HostStats {
   ticks: number;
   rendered: number;
@@ -53,6 +119,7 @@ export interface HostStats {
   droppedSteps: number;
   divisor: number;
   fixedDt: number;
+  render: HostRenderStats;
 }
 
 export interface DeviceLost {
@@ -96,6 +163,15 @@ export class RenderHost {
   private handle: number | null = null;
   private index = 0;
 
+  private graph_: RenderGraph | null = null;
+  /** Passes added before the device (and so the graph) exists, in order. */
+  private readonly pendingPasses: Array<{ pass: GraphPass; at: InsertAt }> = [];
+  private readonly views: HostView[] = [];
+  private lastViews: View[] = [];
+  private preset: RenderResolutionPreset = DEFAULT_RENDER_RESOLUTION;
+  private readonly passErrorListeners = new Set<(e: GraphPassError) => void>();
+  private afterGraph: Array<() => void> = [];
+
   constructor(o: RenderHostOptions = {}) {
     this.gpuApi = 'gpu' in o ? o.gpu : globalThis.navigator?.gpu;
     this.raf = o.requestFrame ?? ((cb) => requestAnimationFrame(cb));
@@ -103,8 +179,8 @@ export class RenderHost {
     this.now = o.now ?? (() => performance.now());
     this.log = o.log ?? console;
     this.storageBytes = o.storageBytes ?? 0;
-    this.skipper = new TimeSkipper({ divisor: o.divisor ?? 1 });
-    this.accumulator = new TimeAccumulator(o);
+    this.skipper = createTimeSkipper({ divisor: o.divisor ?? 1 });
+    this.accumulator = createTimeAccumulator(o);
   }
 
   // --- device ----------------------------------------------------------------
@@ -157,6 +233,7 @@ export class RenderHost {
     });
     this.fmt = api.getPreferredCanvasFormat();
     this.dev = device;
+    this.createGraph(device, this.fmt);
     this.ensureLoop();
     return device;
   }
@@ -195,8 +272,155 @@ export class RenderHost {
     this.stopLoop();
     this.clients.length = 0;
     this.oneShots.clear();
+    this.graph_?.destroy();
+    this.graph_ = null;
+    this.views.length = 0;
     this.dev?.destroy();
     this.dev = null;
+  }
+
+  // --- render graph ----------------------------------------------------------
+
+  private createGraph(device: GPUDevice, format: GPUTextureFormat): void {
+    const g = new RenderGraph({
+      device,
+      log: this.log,
+      onError: (e) => {
+        for (const l of [...this.passErrorListeners]) l(e);
+      },
+    });
+    // T404: formats stay as before the graph (canvas format colour, depth32float); the linear
+    // HDR scene target is T405.
+    g.declare({ kind: 'texture', name: GRAPH_SCENE, format })
+      .declare({ kind: 'texture', name: GRAPH_DEPTH, format: DEFAULT_DEPTH_FORMAT })
+      .declare({ kind: 'texture', name: GRAPH_OUTPUT, format, external: true });
+    g.add(createPresentPass({ source: GRAPH_SCENE, target: GRAPH_OUTPUT }));
+    for (const { pass, at } of this.pendingPasses.splice(0)) g.add(pass, at);
+    this.graph_ = g;
+  }
+
+  /** The page's render graph (null before the device). */
+  get graph(): RenderGraph | null {
+    return this.graph_;
+  }
+
+  /**
+   * Add a pass to the graph (queued until the device exists; order is kept). Without a position
+   * it goes to the end of its queue group, so always before the final `present`. Returns a remover
+   * (which also destroys the pass).
+   */
+  addPass(pass: GraphPass, at: InsertAt = {}): () => void {
+    if (this.graph_) this.graph_.add(pass, at);
+    else {
+      if (this.pendingPasses.some((p) => p.pass.name === pass.name))
+        throw new Error(`duplicate pass ${pass.name}`);
+      this.pendingPasses.push({ pass, at });
+    }
+    return () => {
+      const i = this.pendingPasses.findIndex((p) => p.pass === pass);
+      if (i >= 0) this.pendingPasses.splice(i, 1)[0]!.pass.destroy?.();
+      else if (this.graph_?.get(pass.name) === pass) this.graph_.remove(pass.name);
+    };
+  }
+
+  /** Render `v` every frame from now on. Returns a remover (which frees the view's targets). */
+  addView(v: HostView): () => void {
+    if (this.views.some((x) => x.name === v.name)) throw new Error(`duplicate view ${v.name}`);
+    this.views.push(v);
+    return () => {
+      const i = this.views.indexOf(v);
+      if (i < 0) return;
+      this.views.splice(i, 1);
+      this.graph_?.releaseView(v.name);
+      this.lastViews = this.lastViews.filter((x) => x.name !== v.name);
+    };
+  }
+
+  /** A graph pass failed (once per distinct pass / phase / message). Returns unsubscribe. */
+  onPassError(cb: (e: GraphPassError) => void): () => void {
+    this.passErrorListeners.add(cb);
+    return () => void this.passErrorListeners.delete(cb);
+  }
+
+  get renderResolution(): RenderResolutionPreset {
+    return this.preset;
+  }
+
+  /**
+   * The explicit resolution change (#13): the next frame renders at the new size, so each
+   * view's targets are reallocated once. Window resizes never reallocate a fixed preset.
+   */
+  setRenderResolution(p: RenderResolutionPreset): void {
+    if (!isRenderResolutionPreset(p)) throw new Error(`unknown render resolution ${String(p)}`);
+    this.preset = p;
+  }
+
+  /** Render size of a view with this canvas pixel size and scale (preset x scale). */
+  viewRenderSize(canvas: Size, scale = 1): Size {
+    return renderSize({ resolution: presetSize(this.preset, canvas), scale });
+  }
+
+  /** Graph JSON for the views of the last frame (stage 5 E3, test hooks). */
+  graphJSON(): GraphJSON | null {
+    return this.graph_?.toJSON(this.lastViews) ?? null;
+  }
+
+  private renderGraph(f: HostFrame): void {
+    const g = this.graph_;
+    const device = this.device;
+    if (!g || !device || this.views.length === 0) return;
+    const ran: HostView[] = [];
+    const views: View[] = [];
+    for (const v of [...this.views]) {
+      try {
+        const output = v.output();
+        if (!output) continue;
+        views.push({
+          name: v.name,
+          camera: v.camera(),
+          resolution: presetSize(this.preset, v.canvasSize()),
+          scale: v.scale ?? 1,
+          exclude: v.exclude,
+          external: { [GRAPH_OUTPUT]: output },
+        });
+        ran.push(v);
+      } catch (e) {
+        this.log.error(`[host] view ${v.name} failed`, e);
+      }
+    }
+    if (views.length === 0) return;
+    this.lastViews = views;
+    try {
+      const encoder = device.createCommandEncoder({ label: 'host graph' });
+      g.execute(encoder, views, { time: f.time, dt: f.simDt, frameIndex: f.index });
+      device.queue.submit([encoder.finish()]);
+      g.afterSubmit(device.queue);
+    } catch (e) {
+      // e.g. finish() on an encoder a failed pass left half-recorded: skip the frame, keep looping
+      this.log.error('[host] graph frame failed', e);
+    }
+    for (const v of ran) {
+      try {
+        v.afterSubmit?.();
+      } catch (e) {
+        this.log.error(`[host] view ${v.name} afterSubmit failed`, e);
+      }
+    }
+    for (const cb of this.afterGraph.splice(0)) {
+      try {
+        cb();
+      } catch (e) {
+        this.log.error('[host] after-graph callback failed', e);
+      }
+    }
+  }
+
+  /**
+   * One-shot: runs right after the next graph frame's submit, in the same task (the canvases hold
+   * that frame; a debug-tap readback started here reads that frame). Test hooks / probes.
+   */
+  afterNextGraphFrame(cb: () => void): void {
+    this.afterGraph.push(cb);
   }
 
   // --- loop ------------------------------------------------------------------
@@ -244,7 +468,7 @@ export class RenderHost {
   };
 
   setDivisor(n: number): void {
-    this.skipper.setDivisor(n);
+    setTimeSkipperDivisor(this.skipper, n);
   }
 
   stats(): HostStats {
@@ -254,8 +478,12 @@ export class RenderHost {
       skipped: this.skipper.skipped,
       steps: this.accumulator.totalSteps,
       droppedSteps: this.accumulator.droppedSteps,
-      divisor: this.skipper.getDivisor(),
+      divisor: this.skipper.divisor,
       fixedDt: this.accumulator.fixedDt,
+      render: {
+        preset: this.preset,
+        views: this.lastViews.map((v) => ({ name: v.name, ...renderSize(v) })),
+      },
     };
   }
 
@@ -296,12 +524,12 @@ export class RenderHost {
       return;
     }
 
-    const d = this.skipper.tick(t);
-    if (!d.render) return;
+    const d = execTimeSkipper(this.skipper, t);
+    if (!d) return;
     const fixedDt = this.accumulator.fixedDt;
     // First rendered frame: one nominal step, so simulation starts moving at once.
     const dt = d.first ? fixedDt : Math.min(d.dt, MAX_FRAME_DT);
-    const { steps } = this.accumulator.advance(dt);
+    const { steps } = execTimeAccumulator(this.accumulator, dt);
     const frame: HostFrame = {
       timestamp: t,
       time: d.time,
@@ -319,5 +547,6 @@ export class RenderHost {
         this.log.error('[host] client frame failed', e);
       }
     }
+    this.renderGraph(frame);
   };
 }
