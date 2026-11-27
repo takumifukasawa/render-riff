@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -52,15 +53,23 @@ describe('SketchFiles', () => {
   });
 
   it('reports an external save once, with the new text', async () => {
-    await files.load('default');
-    const seen: SketchChange[] = [];
-    await files.watch('default', (c) => seen.push(c));
-    const p = join(root, 'default', 'acceleration.glsl');
-    await writeFile(p, 'external 1', 'utf8');
-    await writeFile(p, 'external 2', 'utf8');
-    await waitFor(() => seen.length > 0);
-    await sleep(100);
-    expect(seen).toEqual([{ name: 'default', text: 'external 2' }]);
+    // A wide debounce window and two SYNCHRONOUS writes (no event-loop turn between them), so a
+    // loaded host cannot stretch the gap between the two fs events past the window and split
+    // them into two reports (the shared 20 ms `files` made this flaky).
+    const slow = new SketchFiles(root, 400);
+    try {
+      await slow.load('default');
+      const seen: SketchChange[] = [];
+      await slow.watch('default', (c) => seen.push(c));
+      const p = join(root, 'default', 'acceleration.glsl');
+      writeFileSync(p, 'external 1', 'utf8');
+      writeFileSync(p, 'external 2', 'utf8');
+      await waitFor(() => seen.length > 0);
+      await sleep(600);
+      expect(seen).toEqual([{ name: 'default', text: 'external 2' }]);
+    } finally {
+      slow.dispose();
+    }
   });
 
   it('works for a sketch directory that did not exist', async () => {
