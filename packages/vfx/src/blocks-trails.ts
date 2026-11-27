@@ -5,6 +5,7 @@
  * them. A lane with any of these needs all three (`trailsErrors`).
  */
 import type { BlockDef } from './blocks';
+import { EMISSIVE_PARAM } from './emissive';
 import type { ResolvedNode } from './schema';
 import { MAX_EVENTS_PER_FRAME } from './trails';
 
@@ -109,6 +110,7 @@ const OUTPUT_STRIP: BlockDef = {
     { name: 'widthEnd', type: 'float', default: 0.01, min: 0, max: 10 },
     { name: 'widthCurve', type: 'float', default: 1, min: 0.01, max: 16 },
     { name: 'alphaCurve', type: 'float', default: 1, min: 0.01, max: 16 },
+    EMISSIVE_PARAM,
   ],
   ext: 'trails',
   wgsl: '',

@@ -6,12 +6,19 @@
  *
  * Notes for hosts:
  * - The stage-3 protocol cleared the targets before the passes: add `clearPass` first.
- * - `prepare` runs once per view that runs the pass. A stage-3 pass that advances state in
- *   `prepare` (simulation) should run in one view only (`views`) until it is split into
- *   `prepareFrame` (once per frame) and a per-view draw.
+ * - `prepare` runs once per view that runs the pass: it must not advance simulation state. A pass
+ *   that simulates implements `simulate` (graph `compute`: once per frame, per fixed step, into the
+ *   frame's one encoder, with `frameInputs`) and draws through its queue hook (`drawTransparent`,
+ *   or `encode`); such a pass may run in any number of views (T406).
  */
-import type { CaptureTextures, FrameContext, Pass, PassCamera } from '@render-riff/gpu-pass';
-import type { GraphPass, PassContext } from '../pass';
+import {
+  SLOT_DRAW_HOOK,
+  type CaptureTextures,
+  type FrameContext,
+  type Pass,
+  type PassCamera,
+} from '@render-riff/gpu-pass';
+import { frameSteps, type GraphPass, type PassContext } from '../pass';
 
 export interface Stage3Inputs<C extends PassCamera> {
   cam: C;
@@ -27,6 +34,11 @@ export interface Stage3PassOptions<C extends PassCamera, V> {
   reads?: readonly string[];
   /** Restrict to these views. */
   views?: readonly string[];
+  /**
+   * Host inputs for the compute node (once per frame, not per view): the GAME camera's. null =
+   * not ready yet, the node is skipped. Needed by passes that implement `simulate`.
+   */
+  frameInputs?: () => Stage3Inputs<C> | null;
   /** Host inputs for this view (called in prepare and encode). */
   inputs: (ctx: PassContext<V>) => Stage3Inputs<C>;
 }
@@ -35,6 +47,8 @@ export function stage3Pass<C extends PassCamera, V = unknown>(
   pass: Pass<C>,
   opts: Stage3PassOptions<C, V>,
 ): GraphPass<V> {
+  const hook = (SLOT_DRAW_HOOK as Record<string, 'drawOpaque' | 'drawTransparent'>)[pass.slot];
+  const draw = pass.encode ?? (hook ? pass[hook] : undefined);
   const frameContext = (ctx: PassContext<V>): FrameContext<C> => {
     const color = ctx.resources.texture(opts.color);
     const depth = ctx.resources.texture(opts.depth);
@@ -58,22 +72,42 @@ export function stage3Pass<C extends PassCamera, V = unknown>(
     writes: [opts.color, opts.depth],
     views: opts.views,
     prepare: pass.prepare ? (ctx) => pass.prepare!(frameContext(ctx)) : undefined,
-    encode(encoder, ctx) {
-      const color = ctx.resources.texture(opts.color);
-      const depth = ctx.resources.texture(opts.depth);
-      pass.encode(
-        encoder,
-        {
-          color: color.mip(0),
-          colorFormat: color.format,
-          depth: depth.mip(0),
-          depthFormat: depth.format,
-          width: color.width,
-          height: color.height,
-        },
-        frameContext(ctx),
-      );
-    },
+    compute: pass.simulate
+      ? (encoder, frame, device) => {
+          const i = opts.frameInputs?.();
+          if (!i) return;
+          const { steps, fixedDt } = frameSteps(frame);
+          pass.simulate!(encoder, {
+            device,
+            cam: i.cam,
+            cameraBuffer: i.cameraBuffer,
+            capture: i.capture,
+            time: frame.time,
+            fixedDt,
+            steps,
+            frameIndex: frame.frameIndex,
+          });
+        }
+      : undefined,
+    encode: draw
+      ? (encoder, ctx) => {
+          const color = ctx.resources.texture(opts.color);
+          const depth = ctx.resources.texture(opts.depth);
+          draw.call(
+            pass,
+            encoder,
+            {
+              color: color.mip(0),
+              colorFormat: color.format,
+              depth: depth.mip(0),
+              depthFormat: depth.format,
+              width: color.width,
+              height: color.height,
+            },
+            frameContext(ctx),
+          );
+        }
+      : undefined,
     afterSubmit: pass.afterSubmit ? () => pass.afterSubmit!() : undefined,
     destroy: pass.destroy ? () => pass.destroy!() : undefined,
   };

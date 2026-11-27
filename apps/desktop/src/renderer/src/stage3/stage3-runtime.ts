@@ -130,9 +130,9 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   setActiveFieldPass(fieldCtl.pass);
   void loadFieldSource(d.sketch);
   c.passes.add(fieldCtl.pass);
-  c.passes.add(fieldCtl.debug);
+  c.passes.add(fieldCtl.debug, { scene: true });
   // VFX lanes: transparent slot, after the cube (opaque) and background filled the depth.
-  c.passes.add(layer);
+  c.passes.add(layer, { scene: true }); // simulate once (compute node), draw per view
   // Free particles (stage 1's 1M particles as a lane): draws the Engine-hosted simulation in
   // the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
   const free = new FreeParticlesPass({
@@ -145,7 +145,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     // is resumed on close (dispose), so stage 1 is unaffected while this view is closed.
     setSimulationPaused: (p) => engine.setFreeParticlesPaused(p),
   });
-  c.passes.add(free);
+  c.passes.add(free, { scene: true });
   // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
   const params = new ParamRegistry();
   params.register(c.background);

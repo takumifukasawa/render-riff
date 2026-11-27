@@ -20,3 +20,6 @@ The user wants particles built like Unity VFX Graph (as in LiMixer), not a per-f
 ## Rejected
 - Per-frame CPU point-cloud rebuild as the main representation (user: too heavy; not VFX-like).
 - Node editor in stage 3 (expensive; conflicts with the live-coding feel). Kept possible via graph-shaped data.
+
+## Superseded parts
+- T406 (decision 0011 #12 / #4): the lane's `prepare` + `encode` per frame is replaced by a compute node (`simulate`, once per frame, one dispatch per fixed step, game camera) and a draw hook (`drawTransparent`, per view, no simulation). Lane behaviour (spawn, sleep, throttle) is unchanged; output blocks gained an `emissive` param. See `docs/architecture.md` "Compute node + draw hooks".

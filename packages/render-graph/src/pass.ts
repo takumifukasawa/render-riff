@@ -6,7 +6,8 @@
  * Frame protocol (graph): for every view: allocate / reallocate resources -> `prepare(ctx)` for
  * every selected pass -> `encode(encoder, ctx)` for every selected pass in declaration order.
  * After the host submitted: `afterSubmit()` once per pass. `prepareFrame(frame)` runs once per
- * frame before any view (work that must not repeat per view: simulation, decision 0011 #4).
+ * frame before any view (uploads that must not repeat per view); `compute(encoder, frame)` then
+ * records the per-fixed-step simulation once per frame, before any view's draw (decision 0011 #4).
  *
  * A stage-3 `Pass` runs on the graph through `stage3Pass` (`@render-riff/render-graph/standard`).
  */
@@ -19,6 +20,17 @@ export interface FrameInfo {
   /** Seconds since the previous frame (0 on the first). */
   dt: number;
   frameIndex: number;
+  /**
+   * Fixed simulation steps due this frame (the host's TimeAccumulator, decision 0011 #12) and the
+   * seconds per step. Optional: a graph run without a host clock counts as one step of `dt`.
+   */
+  steps?: number;
+  fixedDt?: number;
+}
+
+/** Steps a compute hook must run this frame (see `FrameInfo`). */
+export function frameSteps(f: FrameInfo): { steps: number; fixedDt: number } {
+  return { steps: f.steps ?? 1, fixedDt: f.fixedDt ?? f.dt };
 }
 
 /** The resources a pass declared, for the current view. */
@@ -47,15 +59,23 @@ export interface GraphPass<V = unknown> {
   readonly views?: readonly string[];
   /** Once per frame, before any view. */
   prepareFrame?(frame: FrameInfo, device: GPUDevice): void;
+  /**
+   * The compute node: once per frame, before any view draws, into the frame's single encoder.
+   * Runs once per FIXED step due (`frameSteps(frame).steps`, possibly 0) and never per view, so a
+   * second view draws the same simulated state without re-simulating (decision 0011 #4).
+   * A throw disables the pass like an encode failure.
+   */
+  compute?(encoder: GPUCommandEncoder, frame: FrameInfo, device: GPUDevice): void;
   /** Per view, before any encode of that view (uploads, pipeline / bind-group (re)creation). */
   prepare?(ctx: PassContext<V>): void;
-  encode(encoder: GPUCommandEncoder, ctx: PassContext<V>): void;
+  /** The draw (per view). Absent on a compute-only node. */
+  encode?(encoder: GPUCommandEncoder, ctx: PassContext<V>): void;
   /** Once per frame after the host submitted (map readbacks). */
   afterSubmit?(): void;
   destroy?(): void;
 }
 
-export type PassPhase = 'prepareFrame' | 'prepare' | 'encode' | 'afterSubmit';
+export type PassPhase = 'prepareFrame' | 'compute' | 'prepare' | 'encode' | 'afterSubmit';
 
 export interface GraphPassError {
   pass: string;

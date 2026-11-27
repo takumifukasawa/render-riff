@@ -2,10 +2,11 @@
  * The scene view (T421, decision 0011 #4): a second view of the host's render graph, drawn with
  * the same passes as the game view into a monitor window's canvas, from its own free camera, at
  * a lower resolution (scale, default 0.5) and rate (divisor, default 2 = every other rendered
- * frame, TimeSkipper style in the host). Simulation runs once per frame: only the game view
- * prepares the stage-3 passes (VFX / field / free particles stay game-only, see stage3-view.ts),
- * and camera-dependent simulation keeps using the game camera. Closed = removed from the graph
- * (not executed, targets released).
+ * frame, TimeSkipper style in the host). Simulation runs once per frame in the graph compute
+ * nodes (T406) with the game camera; only the game view prepares the stage-3 passes, and the
+ * scene view only draws (VFX lanes' `drawTransparent`, free particles, field debug, cube,
+ * background, overlays: `passes.add(p, { scene: true })` in stage3-view.ts). Closed = removed
+ * from the graph (not executed, targets released).
  *
  * Camera: the stage-3 passes bind the game view's Camera uniform buffer in `prepare` (bind
  * groups cached), so the scene view does not rebind; its first pass (`scene-camera`, opaque,

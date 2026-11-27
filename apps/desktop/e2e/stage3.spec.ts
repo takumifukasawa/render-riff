@@ -47,6 +47,7 @@ const clipTime = (id: number): number => (id - 1) / FPS;
 
 interface VfxHook {
   setThrottle(id: string, v: number): void;
+  setParam(id: string, param: string, v: number): void;
   stats(): { id: string; alive: number | null; sleeping: boolean; ms: number | null }[];
   sampleParticles(id: string, max?: number): Promise<Particles | null>;
   sampleMotion(id: string): Promise<{ alive: number; meanVelocity: number[] } | null>;
@@ -521,7 +522,7 @@ test('T404: the game view renders on the graph; native shows the render target p
 });
 
 test('T421: the scene monitor shows the same graph from its own camera at half size / half rate; the game monitor mirrors the game view; closing removes the views', async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const g = () => page.evaluate(() => window.__renderRiffTest!.graph.json());
   const viewNames = async () => (await g())!.views.map((v) => v.name);
   const stats = () => page.evaluate(() => window.__renderRiffTest!.graph.stats());
@@ -545,8 +546,34 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
     return v!;
   };
 
+  /**
+   * Mean alive count of the PointCloud lane over `ms` (a second simulation would age / spawn it
+   * twice). The count follows the clip, so it is averaged over a whole loop (10 s).
+   */
+  const alive = async (ms: number) => {
+    const xs: number[] = [];
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      xs.push(await vfx((h) => h.stats().find((s) => s.id === 'pointcloud')!.alive ?? 0));
+      await page.waitForTimeout(100);
+    }
+    return xs.reduce((a, b) => a + b, 0) / xs.length;
+  };
+  await vfx((h) => {
+    h.setThrottle('pointcloud', 1);
+    h.setParam('pointcloud', 'out.sizeScale', 4); // quads big enough to cover pixels at 960x540
+  });
+  await expect
+    .poll(() => vfx((h) => h.stats().find((s) => s.id === 'pointcloud')!.alive ?? 0), {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(1000);
+  await page.waitForTimeout(5000); // past the lifetime ramp-up
+
   const closed = await rate(2000);
-  console.log(`[stage3] T421 scene closed ${JSON.stringify(closed)}`);
+  const LOOP_MS = DEMO_DEFAULTS.seconds * 1000;
+  const aliveClosed = await alive(LOOP_MS);
+  console.log(`[stage3] T421 scene closed ${JSON.stringify(closed)} alive ${aliveClosed}`);
   expect(closed.scene).toBe(0);
 
   // --- open the scene monitor (a window.open child of this renderer, same device) ---
@@ -558,8 +585,17 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
   // same graph and passes (the draw-only stage-3 passes), its own camera copy, half the size
   expect(scene.renderSize).toEqual({ width: 960, height: 540 });
   expect(scene.passes.slice(0, 2)).toEqual(['stage3-clear', 'scene-camera']);
-  for (const p of ['m2-cube', 'background', 'check-overlays']) expect(scene.passes).toContain(p);
-  expect(scene.passes).not.toContain('vfx-lanes'); // simulates in encode: game view only
+  // the draw passes and the draw hooks of the simulated passes (lanes, free particles, field
+  // debug); the field itself is a compute-only node (simulated once per frame, game camera)
+  for (const p of [
+    'm2-cube',
+    'background',
+    'vfx-lanes',
+    'free-particles',
+    'check-overlays',
+    'field-debug',
+  ])
+    expect(scene.passes).toContain(p);
   expect(scene.passes.at(-1)).toBe('present');
   expect(game.passes).not.toContain('scene-camera');
   expect(game.passes).not.toContain('present-monitor');
@@ -572,6 +608,36 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
   expect(d.b.mean).toBeGreaterThan(5); // the game view shows the clip
   expect(d.a.brightFraction).toBeGreaterThan(0.001); // the scene view: grid / axes, not black
   expect(d.meanAbsDiff).toBeGreaterThan(5);
+
+  // no double simulation: the lane's state with the scene view drawing it too is unchanged
+  // (bracketed: closed -> open -> closed again, as the count still drifts with the clip / ramp)
+  const aliveOpen = await alive(LOOP_MS);
+  await button('scene').click();
+  await expect(button('scene')).toHaveAttribute('aria-pressed', 'false');
+  const aliveClosed2 = await alive(LOOP_MS);
+  console.log(
+    `[stage3] T421 pointcloud alive closed ${aliveClosed} open ${aliveOpen} closed ${aliveClosed2}`,
+  );
+  expect(aliveOpen).toBeGreaterThan(Math.min(aliveClosed, aliveClosed2) * 0.8);
+  expect(aliveOpen).toBeLessThan(Math.max(aliveClosed, aliveClosed2) * 1.25);
+  await button('scene').click();
+  await expect(button('scene')).toHaveAttribute('aria-pressed', 'true');
+  await viewJson('scene');
+  // the scene monitor shows the particles: lane on vs off in the scene view
+  const lit = async () =>
+    (await page.evaluate(() => window.__renderRiffTest!.graph.diffViews('scene', 'game'))).a
+      .brightFraction;
+  const withLane = await lit();
+  await vfx((h) => h.setThrottle('pointcloud', 0));
+  await expect
+    .poll(() => vfx((h) => h.stats().find((s) => s.id === 'pointcloud')!.sleeping), {
+      timeout: 10_000,
+    })
+    .toBe(true);
+  const withoutLane = await lit();
+  console.log(`[stage3] T421 scene bright with lane ${withLane}, without ${withoutLane}`);
+  expect(withLane - withoutLane).toBeGreaterThan(0.005);
+  await vfx((h) => h.setParam('pointcloud', 'out.sizeScale', 1));
   // the monitor window's canvas shows the scene view (letterboxed present into it)
   const mc = await page.evaluate(() =>
     window.__renderRiffTest!.graph.compareCanvas('scene', 'sceneMonitor'),
@@ -656,4 +722,39 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
   );
   await expect.poll(() => page.evaluate(() => window.__renderRiffStage3!.sceneCamera())).toBeNull();
   await button('scene-post').click(); // back to the default for later runs
+});
+
+test('T406: emissive 4.0 on a lane output reaches the linear scene target above 1; default 1 keeps the look', async () => {
+  test.setTimeout(60_000);
+  test.skip(!SYNTHETIC, 'the clip geometry is the synthetic one');
+  const sceneMax = () =>
+    page.evaluate(
+      async () => (await window.__renderRiffTest!.graph.compareCanvas('game', 'stage3')).sceneMax,
+    );
+  await vfx((h) => {
+    h.setThrottle('pointcloud', 1);
+    // big quads so a pixel is surely covered; the lane colour is the capture's (<= 1)
+    h.setParam('pointcloud', 'out.sizeScale', 25);
+    h.setParam('pointcloud', 'out.emissive', 1);
+  });
+  await expect
+    .poll(() => vfx((h) => h.stats().find((s) => s.id === 'pointcloud')!.alive ?? 0), {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(1000);
+  const base = await sceneMax();
+  await vfx((h) => h.setParam('pointcloud', 'out.emissive', 4));
+  await page.waitForTimeout(500);
+  // the lane's particles are refreshed per capture burst: poll for a frame that shows them
+  let hdr = 0;
+  await expect
+    .poll(async () => (hdr = Math.max(hdr, await sceneMax())), { timeout: 15_000 })
+    .toBeGreaterThan(1);
+  console.log(`[stage3] T406 sceneMax emissive 1: ${base}, emissive 4: ${hdr}`);
+  expect(hdr).toBeGreaterThan(base * 1.3);
+  await vfx((h) => {
+    h.setParam('pointcloud', 'out.emissive', 1);
+    h.setParam('pointcloud', 'out.sizeScale', 1);
+    h.setThrottle('pointcloud', 0);
+  });
 });

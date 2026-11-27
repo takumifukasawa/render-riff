@@ -127,7 +127,7 @@ describe('scene view (T421)', () => {
     expect(inputs.cam.outputWidth).toBe(960);
     expect(inputs.cameraBuffer).toBe(gameBuf);
     const encoder = { copyBufferToBuffer: vi.fn() };
-    passes[0]!.pass.encode(encoder as unknown as GPUCommandEncoder, {} as never);
+    passes[0]!.pass.encode!(encoder as unknown as GPUCommandEncoder, {} as never);
     expect(encoder.copyBufferToBuffer).toHaveBeenCalledWith(
       buffers[0],
       0,

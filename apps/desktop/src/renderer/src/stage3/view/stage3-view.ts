@@ -3,7 +3,8 @@
  * a client of the render host (host/render-host.ts: device, frame loop and graph live there).
  * It owns the canvas context on the host device, the CameraRig + Camera uniform buffer and the
  * capture textures. T404: its stage-3 `Pass`es run unchanged on the graph (`stage3Pass`, view
- * `game` only, so simulating passes still prepare once per frame): `stage3-clear` -> prepare all
+ * `game` only; T406: a simulating pass runs its compute node once per frame with this view's
+ * camera inputs, then its draw hook per view): `stage3-clear` -> compute nodes -> prepare all
  * -> encode all in queue order (opaque -> background -> transparent -> overlay) into the graph's
  * `scene` (rgba16float, scene-linear, T405) + `depth` (depth32float) at the RENDER resolution, then the host's
  * letterboxed `present` into the canvas. Per host frame this client updates the rig and the
@@ -84,10 +85,11 @@ export const STAGE3_CLEAR_LINEAR = srgbColorToLinear({ r: 0.02, g: 0.02, b: 0.03
 
 export interface StagePassOptions {
   /**
-   * Also draw in the scene view (T421). Only for passes whose `encode` is a pure draw of state
-   * that `prepare` set up (no simulation, no GPU timers in encode): `prepare` runs in the game
-   * view only (once per frame) and the scene view re-encodes with its camera. Default false: the
-   * pass runs in the game view only (VFX lanes / field / free particles simulate in encode).
+   * Also draw in the scene view (T421). For passes whose draw (`encode` / its queue hook, e.g.
+   * `drawTransparent`) only draws state: simulation is the graph compute node (`simulate`, once
+   * per frame, game camera) and `prepare` runs in the game view only, so the scene view just
+   * draws again with its camera. Default false: the game view only (compute-only nodes like the
+   * field, prepare-only links).
    */
   scene?: boolean;
 }
@@ -169,6 +171,8 @@ export class Stage3View {
         color: GRAPH_SCENE,
         depth: GRAPH_DEPTH,
         views: o.scene ? [GAME_VIEW, SCENE_VIEW] : [GAME_VIEW],
+        // compute nodes (lanes, field) simulate once per frame with the GAME camera
+        frameInputs: () => this.inputs,
         inputs: (ctx) => ctx.view.camera as Stage3Inputs<CameraFrame>,
       });
       const prepare = gp.prepare;
