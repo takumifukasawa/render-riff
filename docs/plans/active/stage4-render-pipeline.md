@@ -30,10 +30,10 @@ Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synth
 
 | # | Task | Depends | Status | Model |
 |---|---|---|---|---|
-| T401 | shader-compiler: vertex/fragment stages if missing, slot host templates with explicit-LOD sampling helpers, Tint probe set ("naga ok / Tint rejects") compiled in e2e with errors on GLSL lines, re-run on Electron update | - | todo | sonnet |
-| T402 | `packages/render-graph`: resource declaration + allocation, linear execute, queue list, per-pass timers + frame span, debug tap readback, graph JSON, multi-view (a view = camera + resolution scale + which passes), example + vitest | - | todo | opus |
-| T403 | Integrated host (one window): device + frame loop out of Engine, TimeSkipper (render, time-based) + TimeAccumulator (simulation, fixed dt, catch-up <= 2), one command/event interface for editor -> engine (in-process transport), no visual change | - | todo | opus |
-| T418 | `packages/scene`: flat entity/component types (state) + behaviour registry per component type (start / fixedUpdate(dt) / update(time)), example + tests; dep-direction check | - | todo | sonnet |
+| T401 | shader-compiler: vertex/fragment stages if missing, slot host templates with explicit-LOD sampling helpers, Tint probe set ("naga ok / Tint rejects") compiled in e2e with errors on GLSL lines, re-run on Electron update | - | done | sonnet |
+| T402 | `packages/render-graph`: resource declaration + allocation, linear execute, queue list, per-pass timers + frame span, debug tap readback, graph JSON, multi-view (a view = camera + resolution scale + which passes), example + vitest | - | done | opus |
+| T403 | Integrated host (one window): device + frame loop out of Engine, TimeSkipper (render, time-based) + TimeAccumulator (simulation, fixed dt, catch-up <= 2), one command/event interface for editor -> engine (in-process transport), no visual change | - | done | opus |
+| T418 | `packages/scene`: flat entity/component types (state) + behaviour registry per component type (start / fixedUpdate(dt) / update(time)), example + tests; dep-direction check | - | done | sonnet |
 | T404 | Migration 1b: existing passes on the graph, pixel-identical; render resolution param (720p/1080p/4K/native) + letterboxed canvas blit | T402, T403 | todo | opus |
 | T405 | Migration 1c: linear HDR target, capture linearisation (CaptureTextures contract), encode pass, overlay/hud queues, list of changed looks + intended e2e threshold updates | T404 | todo | opus |
 | T406 | VFX: compute node + per-queue draw hooks (transparent first), emissive HDR on output blocks | T405 | todo | sonnet |
@@ -57,6 +57,10 @@ Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T40
 - 2026-11-27: grilling on draft v2 settled 4a (decisions/0011). Changes from the draft: scene view + game view (UE-like) instead of "one view blitted to N canvases"; full fragment-pass live-coding mode next to function slots; TimeSkipper / TimeAccumulator time model; native resolution preset + per-view scale + opt-in dynamic resolution; bloom as Kawase multi-resolution Gaussian in mips (no URP code); hybrid deferred for 4b (object-space raymarching, SSAO/SSR) instead of forward; scene data = state (entities/components) separate from behaviours (PaleGL actor/behaviour split).
 - 2026-11-27: 4b/4c settled: lighting ported from PaleGL (decision 0012) with the Smith k / x PI fixes, cube-mip IBL for now behind a swappable ambient interface; shadow as a swappable provider (single map first, CSM later, the author may write CSM / motion blur themselves: every built-in pass uses the same Pass API, previous-frame camera matrices in frame uniforms, a velocity slot in the G-buffer); VFX compute once + per-queue draw hooks (G-buffer, transparent, shadow) + emissive; SDF in two modes (object-space proxy boxes and screen-space full-screen march), both writing G-buffer + depth with real-depth early-out.
 - 2026-11-27: FXAA / fog provenance confirmed (catlikecoding MIT-0 code, Simon Rodriguez blog, NVIDIA white paper; fog from KAYAC blog, hiryma/UnitySamples, a third party's Hatena blog): re-implement from the algorithms.
+
+- 2026-11-27: T401: slot templates are written in GLSL (one naga compile, one span map); the WGSL library (bloom, tonemap, encode, BRDF) stays WGSL as decided. Bind group 0 contract for fragment passes and the Tint probe list: docs/references/tint-probes.md (`npm run test:tint-probes -w @render-riff/desktop` after Electron updates).
+
+- 2026-11-27: T402 queue order is opaque < background < transparent < overlay < post < encode < hud (background after opaque, as in stage 3, because it writes frag_depth). T403: device + loop live only in host/render-host.ts; UI talks to the engine only through host/protocol.ts (a test fails on .tsx value-imports of engine modules). Follow-ups: per-step simulation dispatch moves to T406 (compute node); the two clocks (stage-3 rAF clock vs host elapsed) are unified in T404.
 
 ## Open questions
 - (none for 4a/4b/4c design) G-buffer layout and count are decided at the start of 4b after measuring bandwidth.
