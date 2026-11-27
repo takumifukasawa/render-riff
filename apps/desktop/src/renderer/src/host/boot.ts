@@ -23,6 +23,8 @@ export function bootEngine(): void {
     surfaces: getOutputSurfaces(),
     compiler: window.api?.compiler,
     sketch: window.api?.sketch,
+    // the scene monitor's input travels as protocol messages, like the UI's
+    sendCommand: (cmd) => client.send(cmd),
   });
   setEngineClient(client);
 }

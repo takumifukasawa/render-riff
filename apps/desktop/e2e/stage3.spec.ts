@@ -517,3 +517,141 @@ test('T404: the game view renders on the graph; native shows the render target p
   expect(c.meanCanvas).toBeGreaterThan(5); // the clip background is drawn
   await page.evaluate(() => window.__renderRiffTest!.graph.setResolution('1080p'));
 });
+
+test('T421: the scene monitor shows the same graph from its own camera at half size / half rate; the game monitor mirrors the game view; closing removes the views', async () => {
+  test.setTimeout(120_000);
+  const g = () => page.evaluate(() => window.__renderRiffTest!.graph.json());
+  const viewNames = async () => (await g())!.views.map((v) => v.name);
+  const stats = () => page.evaluate(() => window.__renderRiffTest!.graph.stats());
+  /** Executed frames per second of each view (and display ticks), over `ms`. */
+  const rate = async (ms: number) => {
+    const a = await stats();
+    const t0 = Date.now();
+    await page.waitForTimeout(ms);
+    const b = await stats();
+    const s = (Date.now() - t0) / 1000;
+    const per = (n: string) => ((b.viewFrames[n] ?? 0) - (a.viewFrames[n] ?? 0)) / s;
+    return { game: per('game'), scene: per('scene'), ticks: (b.ticks - a.ticks) / s };
+  };
+  const button = (id: string) => page.getByTestId(`monitor-${id}`);
+  /** The JSON of a view (the scene view runs on every other frame: wait for a frame with it). */
+  const viewJson = async (name: string) => {
+    let v: NonNullable<Awaited<ReturnType<typeof g>>>['views'][number] | undefined;
+    await expect
+      .poll(async () => (v = (await g())!.views.find((x) => x.name === name)) !== undefined)
+      .toBe(true);
+    return v!;
+  };
+
+  const closed = await rate(2000);
+  console.log(`[stage3] T421 scene closed ${JSON.stringify(closed)}`);
+  expect(closed.scene).toBe(0);
+
+  // --- open the scene monitor (a window.open child of this renderer, same device) ---
+  await button('scene').click();
+  await expect(button('scene')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await stats()).viewFrames['scene'] ?? 0).toBeGreaterThan(10);
+  const scene = await viewJson('scene');
+  const game = await viewJson('game');
+  // same graph and passes (the draw-only stage-3 passes), its own camera copy, half the size
+  expect(scene.renderSize).toEqual({ width: 960, height: 540 });
+  expect(scene.passes.slice(0, 2)).toEqual(['stage3-clear', 'scene-camera']);
+  for (const p of ['m2-cube', 'background', 'check-overlays']) expect(scene.passes).toContain(p);
+  expect(scene.passes).not.toContain('vfx-lanes'); // simulates in encode: game view only
+  expect(scene.passes.at(-1)).toBe('present');
+  expect(game.passes).not.toContain('scene-camera');
+  expect(game.passes).not.toContain('present-monitor');
+
+  // a different camera: the scene camera is not the game (phone) camera, and the pixels differ
+  const cam = await page.evaluate(() => window.__renderRiffStage3!.sceneCamera());
+  expect(cam).not.toBeNull();
+  const d = await page.evaluate(() => window.__renderRiffTest!.graph.diffViews('scene', 'game'));
+  console.log(`[stage3] T421 scene vs game ${JSON.stringify(d)}`);
+  expect(d.b.mean).toBeGreaterThan(5); // the game view shows the clip
+  expect(d.a.brightFraction).toBeGreaterThan(0.001); // the scene view: grid / axes, not black
+  expect(d.meanAbsDiff).toBeGreaterThan(5);
+  // the monitor window's canvas shows the scene view (letterboxed present into it)
+  const mc = await page.evaluate(() =>
+    window.__renderRiffTest!.graph.compareCanvas('scene', 'sceneMonitor'),
+  );
+  console.log(`[stage3] T421 scene monitor canvas ${JSON.stringify(mc)}`);
+  expect(mc.brightFraction).toBeGreaterThan(0.001);
+
+  // camera input from the scene monitor window (DOM keys there -> `scene.input` messages)
+  expect(
+    await page.evaluate(() => window.__renderRiffTest!.graph.keyOnSurface('sceneMonitor', 'w', 5)),
+  ).toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => window.__renderRiffStage3!.sceneCamera()))
+    .not.toEqual(cam);
+
+  // rate: the scene view on about every other frame; the game view keeps its rate (loose)
+  const open = await rate(3000);
+  console.log(`[stage3] T421 scene open ${JSON.stringify(open)}`);
+  expect(open.scene).toBeGreaterThan(open.game * 0.3);
+  expect(open.scene).toBeLessThan(open.game * 0.7);
+  expect(open.game).toBeGreaterThan(Math.min(closed.game, closed.ticks) * 0.8);
+
+  // --- the game monitor: the game view presented into a second canvas too ---
+  await button('game').click();
+  await expect
+    .poll(async () => (await g())!.views.find((v) => v.name === 'game')!.passes.at(-1))
+    .toBe('present-monitor');
+  const gm = await page.evaluate(() =>
+    window.__renderRiffTest!.graph.compareCanvas('game', 'gameMonitor'),
+  );
+  console.log(`[stage3] T421 game monitor canvas ${JSON.stringify(gm)}`);
+  expect(gm.meanCanvas).toBeGreaterThan(5);
+  // window rules (background mode): every window off-screen, none focused, none focusable but main
+  const wins = await app.evaluate(({ BrowserWindow, screen }) => {
+    const ds = screen.getAllDisplays().map((d) => d.bounds);
+    return BrowserWindow.getAllWindows().map((w) => {
+      const b = w.getBounds();
+      const off = ds.every(
+        (d) =>
+          b.x >= d.x + d.width ||
+          b.x + b.width <= d.x ||
+          b.y >= d.y + d.height ||
+          b.y + b.height <= d.y,
+      );
+      return { title: w.getTitle(), off, focused: w.isFocused(), focusable: w.isFocusable() };
+    });
+  });
+  console.log(`[stage3] T421 windows ${JSON.stringify(wins)}`);
+  expect(wins.length).toBe(3);
+  for (const w of wins) {
+    expect(w.off).toBe(true);
+    expect(w.focused).toBe(false);
+  }
+  expect(wins.filter((w) => w.title.startsWith('RenderRiff - ')).map((w) => w.focusable)).toEqual([
+    false,
+    false,
+  ]);
+
+  // scene settings: post off drops the post queue only; scale x1 -> the full render size
+  await button('scene-scale-1').click();
+  await expect
+    .poll(async () => (await viewJson('scene')).renderSize)
+    .toEqual({ width: 1920, height: 1080 });
+  await button('scene-post').click();
+  await expect(button('scene-post')).toHaveAttribute('aria-pressed', 'false');
+  await button('scene-scale-0.5').click();
+
+  // --- close both: the views leave the executed plan (nothing runs for them) ---
+  await button('scene').click();
+  await button('game').click();
+  await expect(button('scene')).toHaveAttribute('aria-pressed', 'false');
+  await expect(button('game')).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(async () => (await stats()).viewFrames['scene']).toBeUndefined();
+  for (let i = 0; i < 10; i++) {
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+    const names = await viewNames();
+    expect(names).toContain('game');
+    expect(names).not.toContain('scene');
+  }
+  expect((await g())!.views.find((v) => v.name === 'game')!.passes).not.toContain(
+    'present-monitor',
+  );
+  await expect.poll(() => page.evaluate(() => window.__renderRiffStage3!.sceneCamera())).toBeNull();
+  await button('scene-post').click(); // back to the default for later runs
+});

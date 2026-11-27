@@ -18,6 +18,8 @@ const ENGINE_SIDE = [
   /host\/render-host'/,
   /stage3-runtime'/,
   /view\/stage3-view'(?!.*import type)/,
+  /view\/scene-view'/,
+  /host\/monitor-windows'/,
   /vfx\/active-layer'/,
   /field\/active-field'/,
   /live\/apply-controller'/,

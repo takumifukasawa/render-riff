@@ -35,7 +35,9 @@ import { installVfxDevHook, VFX_FREE_ON, VFX_INITIAL_THROTTLE } from './vfx/dev'
 import { laneControlSpecs } from './vfx/lane-controls';
 import { ViewThrottleFollower } from './vfx/view-throttle';
 import { createAppVfxLayer } from './vfx/vfx-layer';
+import type { MonitorName } from '../../../shared/monitors';
 import { applyStage3Input } from './view/input';
+import type { SceneViewSettings } from './view/scene-view';
 import { Stage3View as Controller } from './view/stage3-view';
 
 /** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
@@ -67,10 +69,20 @@ export interface Stage3RuntimeDeps {
   onMidiSlots: (cb: (slots: Float32Array) => void) => () => void;
   /** Diagnostics of an editable function (lane `update`, `fieldUpdate`) -> `function.diagnostics`. */
   onDiagnostics: (functionId: string, list: readonly EditorDiagnostic[]) => void;
+  /** Scene view settings when the scene monitor opens (the engine service keeps them). */
+  sceneSettings?: () => SceneViewSettings;
 }
 
 export interface Stage3Runtime {
   input(i: Stage3Input): void;
+  /**
+   * A monitor window's canvas (T421) or null when it closed: `game` = present the game view into
+   * it too, `scene` = open / close the scene view there.
+   */
+  setMonitor(m: MonitorName, canvas: HTMLCanvasElement | null): void;
+  /** Input from the scene monitor (protocol `scene.input`): its camera, and the C / B / O keys. */
+  sceneInput(i: Stage3Input): void;
+  setSceneSettings(s: SceneViewSettings): void;
   setOrientationMode(m: OrientationMode): void;
   fieldAction(a: FieldAction): void;
   reanchorFree(): void;
@@ -175,6 +187,15 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
 
   return {
     input: (i) => applyStage3Input(c, i),
+    setMonitor: (m, canvas) => {
+      if (m === 'game') c.setMonitorCanvas(canvas);
+      else c.setSceneCanvas(canvas, d.sceneSettings?.());
+    },
+    sceneInput: (i) => {
+      if (i.kind === 'action') c.act(i.action);
+      else c.scene?.input(i); // a view switch means nothing in the scene view
+    },
+    setSceneSettings: (s) => void c.scene?.setSettings(s),
     setOrientationMode: (m) => {
       c.orientationMode = m;
     },

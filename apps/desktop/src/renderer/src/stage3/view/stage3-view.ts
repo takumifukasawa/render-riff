@@ -62,9 +62,26 @@ import {
   type RenderHost,
 } from '../../host/render-host';
 import { letterbox, type Rect, type Size } from '../../host/render-resolution';
+import {
+  canvasTargetTexture,
+  createCanvasTarget,
+  releaseCanvasTarget,
+  type CanvasTarget,
+} from '../../host/canvas-target';
+import { createSceneView, SCENE_VIEW, type SceneView, type SceneViewSettings } from './scene-view';
 
 /** The stage-3 view's graph view name (the game view, decision 0011 #4). */
 export const GAME_VIEW = 'game';
+
+export interface StagePassOptions {
+  /**
+   * Also draw in the scene view (T421). Only for passes whose `encode` is a pure draw of state
+   * that `prepare` set up (no simulation, no GPU timers in encode): `prepare` runs in the game
+   * view only (once per frame) and the scene view re-encodes with its camera. Default false: the
+   * pass runs in the game view only (VFX lanes / field / free particles simulate in encode).
+   */
+  scene?: boolean;
+}
 
 /** Depth target of the stage-3 view (the background writes frag_depth at full precision). */
 export const DEPTH_FORMAT: GPUTextureFormat = 'depth32float';
@@ -146,15 +163,20 @@ export class Stage3View {
    * remover; `stop()` removes (and destroys) them all.
    */
   readonly passes = {
-    add: (p: Pass): (() => void) => {
+    add: (p: Pass, o: StagePassOptions = {}): (() => void) => {
       this.passNames.add(p.name);
+      const gp = stage3Pass<CameraFrame, unknown>(p, {
+        color: GRAPH_SCENE,
+        depth: GRAPH_DEPTH,
+        views: o.scene ? [GAME_VIEW, SCENE_VIEW] : [GAME_VIEW],
+        inputs: (ctx) => ctx.view.camera as Stage3Inputs<CameraFrame>,
+      });
+      const prepare = gp.prepare;
+      // once per frame, in the game view (the scene view encodes what it prepared)
       const remove = this.o.host.addPass(
-        stage3Pass<CameraFrame, unknown>(p, {
-          color: GRAPH_SCENE,
-          depth: GRAPH_DEPTH,
-          views: [GAME_VIEW],
-          inputs: (ctx) => ctx.view.camera as Stage3Inputs<CameraFrame>,
-        }),
+        o.scene && prepare
+          ? { ...gp, prepare: (ctx) => (ctx.view.name === GAME_VIEW ? prepare(ctx) : undefined) }
+          : gp,
       );
       this.removers.push(remove);
       return () => {
@@ -178,8 +200,12 @@ export class Stage3View {
     canvasSize: () => ({ width: this.o.canvas.width, height: this.o.canvas.height }),
     output: () => (this.gpu && this.inputs ? this.gpu.context.getCurrentTexture() : null),
     camera: () => this.inputs,
+    monitor: () => (this.monitor ? canvasTargetTexture(this.monitor, this.o.host) : null),
     afterSubmit: () => this.afterSubmit(),
   };
+  /** The game monitor window's canvas (T421): the game view is presented into it too. */
+  private monitor: CanvasTarget | null = null;
+  private scene_: SceneView | null = null;
   /** Background params (frontFill / backFill / minConfidence / depthMinWeight / debug), namespace `background`. */
   readonly background: BackgroundParamSet;
   private readonly cubePass = new CubePass();
@@ -239,18 +265,51 @@ export class Stage3View {
           name: 'stage3-clear',
           color: GRAPH_SCENE,
           depth: GRAPH_DEPTH,
-          views: [GAME_VIEW],
+          views: [GAME_VIEW, SCENE_VIEW],
         }),
       ),
     );
-    this.passes.add(this.cubePass);
-    this.passes.add(new BackgroundPass(this.background));
+    this.passes.add(this.cubePass, { scene: true });
+    this.passes.add(new BackgroundPass(this.background), { scene: true });
     this.passes.add(
       new OverlayPass({
         captureIntrinsics: () => this.rig.captureIntrinsics(),
         forcePoints: () => this.background.get('debug') === 'points',
       }),
+      { scene: true },
     );
+  }
+
+  /** Present the game view into this canvas too (the game monitor window); null = stop. */
+  setMonitorCanvas(canvas: HTMLCanvasElement | null): void {
+    if (this.monitor?.canvas === canvas) return;
+    if (this.monitor) releaseCanvasTarget(this.monitor);
+    this.monitor = canvas ? createCanvasTarget(canvas) : null;
+  }
+
+  /** The scene view (null = closed: not in the graph). */
+  get scene(): SceneView | null {
+    return this.scene_;
+  }
+
+  /**
+   * Open the scene view into `canvas` (the scene monitor window), or close it (null). Its passes
+   * are this view's `{ scene: true }` passes; it lives while this view is started.
+   */
+  setSceneCanvas(canvas: HTMLCanvasElement | null, settings?: Partial<SceneViewSettings>): void {
+    if (!canvas || !this.started) {
+      this.scene_?.dispose();
+      this.scene_ = null;
+      return;
+    }
+    this.scene_?.dispose();
+    this.scene_ = createSceneView({
+      host: this.o.host,
+      canvas,
+      game: () => this.inputs,
+      capturePose: () => this.rig.capturePose(),
+      settings,
+    });
   }
 
   private setError(message: string | null): void {
@@ -343,6 +402,8 @@ export class Stage3View {
   }
 
   stop(): void {
+    this.setSceneCanvas(null);
+    this.setMonitorCanvas(null);
     this.started = false;
     this.o.host.removeClient(this.client);
     this.removeView?.();

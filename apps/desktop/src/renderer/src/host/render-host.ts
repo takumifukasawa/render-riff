@@ -86,6 +86,15 @@ export const GRAPH_SCENE = 'scene';
 export const GRAPH_DEPTH = 'depth';
 /** External: the view's canvas texture (written by the `present` pass only). */
 export const GRAPH_OUTPUT = 'output';
+/**
+ * External: a view's second canvas (a monitor window, T421), written by `present-monitor` only.
+ * Views without one this frame skip that pass (`exclude`).
+ */
+export const GRAPH_MONITOR = 'monitor';
+/** The pass that presents a view into its monitor canvas (letterboxed like `present`). */
+export const PRESENT_MONITOR = 'present-monitor';
+/** What both presents show (T405 may point this at the encoded target). */
+const PRESENT_SOURCE = GRAPH_SCENE;
 
 /** A view the host renders each frame: one canvas, one camera. */
 export interface HostView {
@@ -101,6 +110,15 @@ export interface HostView {
   readonly scale?: number;
   /** Pass names this view skips. */
   readonly exclude?: readonly string[];
+  /** Queues this view runs (default all; the scene view drops `post` when its post is off). */
+  readonly queues?: readonly string[];
+  /**
+   * Rate divisor (T421, TimeSkipper style): the view renders on every n-th rendered host frame
+   * (time-based, like the host's own divisor). Read every frame. Default 1.
+   */
+  readonly divisor?: number;
+  /** A second canvas texture to present this view into (monitor window); null / absent = none. */
+  monitor?(): GPUTexture | null;
   /** After the frame's submit (the canvas holds this frame: test hooks read it here). */
   afterSubmit?(): void;
 }
@@ -120,6 +138,8 @@ export interface HostStats {
   divisor: number;
   fixedDt: number;
   render: HostRenderStats;
+  /** Graph frames each view was executed in, by view name (since it was added). */
+  viewFrames: Record<string, number>;
 }
 
 export interface DeviceLost {
@@ -167,6 +187,8 @@ export class RenderHost {
   /** Passes added before the device (and so the graph) exists, in order. */
   private readonly pendingPasses: Array<{ pass: GraphPass; at: InsertAt }> = [];
   private readonly views: HostView[] = [];
+  /** Per-view rate (TimeSkipper fed with the rendered frames' timestamps) + executed frames. */
+  private readonly viewRates = new Map<HostView, { skipper: TimeSkipper; frames: number }>();
   private lastViews: View[] = [];
   private preset: RenderResolutionPreset = DEFAULT_RENDER_RESOLUTION;
   private readonly passErrorListeners = new Set<(e: GraphPassError) => void>();
@@ -294,7 +316,11 @@ export class RenderHost {
     g.declare({ kind: 'texture', name: GRAPH_SCENE, format })
       .declare({ kind: 'texture', name: GRAPH_DEPTH, format: DEFAULT_DEPTH_FORMAT })
       .declare({ kind: 'texture', name: GRAPH_OUTPUT, format, external: true });
-    g.add(createPresentPass({ source: GRAPH_SCENE, target: GRAPH_OUTPUT }));
+    g.declare({ kind: 'texture', name: GRAPH_MONITOR, format, external: true });
+    g.add(createPresentPass({ source: PRESENT_SOURCE, target: GRAPH_OUTPUT }));
+    g.add(
+      createPresentPass({ name: PRESENT_MONITOR, source: PRESENT_SOURCE, target: GRAPH_MONITOR }),
+    );
     for (const { pass, at } of this.pendingPasses.splice(0)) g.add(pass, at);
     this.graph_ = g;
   }
@@ -327,10 +353,12 @@ export class RenderHost {
   addView(v: HostView): () => void {
     if (this.views.some((x) => x.name === v.name)) throw new Error(`duplicate view ${v.name}`);
     this.views.push(v);
+    this.viewRates.set(v, { skipper: createTimeSkipper({ divisor: v.divisor ?? 1 }), frames: 0 });
     return () => {
       const i = this.views.indexOf(v);
       if (i < 0) return;
       this.views.splice(i, 1);
+      this.viewRates.delete(v);
       this.graph_?.releaseView(v.name);
       this.lastViews = this.lastViews.filter((x) => x.name !== v.name);
     };
@@ -373,17 +401,24 @@ export class RenderHost {
     const views: View[] = [];
     for (const v of [...this.views]) {
       try {
+        if (!this.viewDue(v, f.timestamp)) continue;
         const output = v.output();
         if (!output) continue;
+        const monitor = v.monitor?.() ?? null;
+        const exclude = monitor ? v.exclude : [...(v.exclude ?? []), PRESENT_MONITOR];
         views.push({
           name: v.name,
           camera: v.camera(),
           resolution: presetSize(this.preset, v.canvasSize()),
           scale: v.scale ?? 1,
-          exclude: v.exclude,
-          external: { [GRAPH_OUTPUT]: output },
+          exclude,
+          queues: v.queues,
+          external: monitor
+            ? { [GRAPH_OUTPUT]: output, [GRAPH_MONITOR]: monitor }
+            : { [GRAPH_OUTPUT]: output },
         });
         ran.push(v);
+        this.viewRates.get(v)!.frames++;
       } catch (e) {
         this.log.error(`[host] view ${v.name} failed`, e);
       }
@@ -413,6 +448,15 @@ export class RenderHost {
         this.log.error('[host] after-graph callback failed', e);
       }
     }
+  }
+
+  /** Rate divisor of a view: is it due on this rendered frame? (divisor 1: always) */
+  private viewDue(v: HostView, timestamp: number): boolean {
+    const r = this.viewRates.get(v);
+    if (!r) return false;
+    const n = v.divisor ?? 1;
+    if (r.skipper.divisor !== n) setTimeSkipperDivisor(r.skipper, n);
+    return execTimeSkipper(r.skipper, timestamp) !== null;
   }
 
   /**
@@ -484,6 +528,9 @@ export class RenderHost {
         preset: this.preset,
         views: this.lastViews.map((v) => ({ name: v.name, ...renderSize(v) })),
       },
+      viewFrames: Object.fromEntries(
+        this.views.map((v) => [v.name, this.viewRates.get(v)!.frames]),
+      ),
     };
   }
 

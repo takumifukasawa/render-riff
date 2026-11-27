@@ -1,0 +1,149 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { GraphPass } from '@render-riff/render-graph';
+import type { HostView, RenderHost } from '../../host/render-host';
+import { CameraRig } from '../camera/camera-rig';
+import { FreeCamera } from '../camera/free-camera';
+import { CAMERA_UNIFORM_BYTES } from '../camera/uniforms';
+import {
+  createSceneView,
+  DEFAULT_SCENE_SETTINGS,
+  defaultSceneCameraState,
+  mergeSceneSettings,
+  SCENE_CAMERA_PASS,
+  SCENE_VIEW,
+  sceneCameraFrame,
+  sceneQueues,
+} from './scene-view';
+
+vi.stubGlobal('GPUBufferUsage', { COPY_SRC: 4, COPY_DST: 8 });
+
+describe('scene view (T421)', () => {
+  it('settings: defaults 0.5 scale / every other frame / post on; invalid changes are ignored', () => {
+    expect(DEFAULT_SCENE_SETTINGS).toEqual({ post: true, scale: 0.5, divisor: 2 });
+    const s = mergeSceneSettings({ ...DEFAULT_SCENE_SETTINGS }, { scale: 0.25, divisor: 1 });
+    expect(s).toEqual({ post: true, scale: 0.25, divisor: 1 });
+    expect(mergeSceneSettings(s, { scale: 0, divisor: 1.5, post: 'no' as never })).toEqual(s);
+    expect(mergeSceneSettings(s, { scale: 2, divisor: 99 })).toEqual(s);
+  });
+
+  it('post off drops only the post queue', () => {
+    expect(sceneQueues(true)).toBeUndefined();
+    expect(sceneQueues(false)).toEqual([
+      'opaque',
+      'background',
+      'transparent',
+      'overlay',
+      'encode',
+      'hud',
+    ]);
+  });
+
+  it('the scene camera is its own free camera at the scene size, third person, same capture', () => {
+    const rig = new CameraRig();
+    rig.pushCapture({
+      time: 0,
+      localMs: 0,
+      cameraToWorld: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, 1.2, 0, 1],
+      intrinsics: { fx: 500, fy: 500, cx: 320, cy: 240, referenceWidth: 640, referenceHeight: 480 },
+    });
+    const game = rig.frame(0, 1920, 1080);
+    expect(game.firstPersonWeight).toBe(1);
+    const free = new FreeCamera(defaultSceneCameraState());
+    const cam = sceneCameraFrame(free, game, 960, 540);
+    expect(cam.mode).toBe('free');
+    expect(cam.firstPersonWeight).toBe(0);
+    expect([cam.outputWidth, cam.outputHeight]).toEqual([960, 540]);
+    expect(cam.invView).toEqual(free.cameraToWorld());
+    expect(cam.viewProj).not.toEqual(game.viewProj);
+    expect(cam.captureCameraToWorld).toEqual(game.captureCameraToWorld);
+    expect(cam.hasCapture).toBe(true);
+  });
+
+  it('renders only with game inputs; copies its camera over the game buffer in the scene view only; dispose removes it', () => {
+    const writes: unknown[] = [];
+    const buffers: { destroy: () => void; size: number }[] = [];
+    const device = {
+      createBuffer: vi.fn((d: { size: number }) => {
+        const b = { size: d.size, destroy: vi.fn() };
+        buffers.push(b);
+        return b;
+      }),
+      queue: { writeBuffer: (...a: unknown[]) => void writes.push(a) },
+      limits: { maxTextureDimension2D: 8192 },
+    };
+    const canvasTex = { label: 'monitor canvas' };
+    const context = { getCurrentTexture: () => canvasTex, unconfigure: vi.fn() };
+    const passes: { pass: GraphPass; at: unknown; removed: boolean }[] = [];
+    let view: HostView | null = null;
+    const host = {
+      device,
+      configureCanvas: vi.fn(() => ({ context, format: 'bgra8unorm' })),
+      viewRenderSize: (c: { width: number; height: number }, scale: number) => ({
+        width: c.width * scale,
+        height: c.height * scale,
+      }),
+      addPass: (pass: GraphPass, at: unknown) => {
+        const e = { pass, at, removed: false };
+        passes.push(e);
+        return () => void (e.removed = true);
+      },
+      addView: (v: HostView) => {
+        view = v;
+        return () => void (view = null);
+      },
+    } as unknown as RenderHost;
+    // a canvas in a monitor window with DPR 2
+    const canvas = {
+      width: 300,
+      height: 150,
+      clientWidth: 960,
+      clientHeight: 540,
+      ownerDocument: { defaultView: { devicePixelRatio: 2 } },
+    } as unknown as HTMLCanvasElement;
+    const rig = new CameraRig();
+    const gameCam = rig.frame(0, 1920, 1080);
+    const gameBuf = { label: 'game camera' } as unknown as GPUBuffer;
+    let game: { cam: typeof gameCam; cameraBuffer: GPUBuffer; capture: never } | null = null;
+    const sv = createSceneView({
+      host,
+      canvas,
+      game: () => game,
+      capturePose: () => null,
+    });
+    expect(passes[0]!.at).toEqual({ after: 'stage3-clear' });
+    expect(passes[0]!.pass).toMatchObject({ name: SCENE_CAMERA_PASS, views: [SCENE_VIEW] });
+    const v = view! as HostView;
+    expect(v.name).toBe(SCENE_VIEW);
+    expect([v.scale, v.divisor, v.queues]).toEqual([0.5, 2, undefined]);
+    // no game inputs this frame: nothing
+    expect(v.output()).toBeNull();
+    game = { cam: gameCam, cameraBuffer: gameBuf, capture: {} as never };
+    expect(v.output()).toBe(canvasTex);
+    expect([canvas.width, canvas.height]).toEqual([1920, 1080]);
+    expect(sv.renderSize()).toEqual({ width: 960, height: 540 });
+    expect(writes.length).toBe(1);
+    const inputs = v.camera() as { cam: { outputWidth: number }; cameraBuffer: GPUBuffer };
+    expect(inputs.cam.outputWidth).toBe(960);
+    expect(inputs.cameraBuffer).toBe(gameBuf);
+    const encoder = { copyBufferToBuffer: vi.fn() };
+    passes[0]!.pass.encode(encoder as unknown as GPUCommandEncoder, {} as never);
+    expect(encoder.copyBufferToBuffer).toHaveBeenCalledWith(
+      buffers[0],
+      0,
+      gameBuf,
+      0,
+      CAMERA_UNIFORM_BYTES,
+    );
+    // input moves its own camera only
+    const before = sv.free.cameraToWorld();
+    sv.input({ kind: 'wheel', deltaY: 300 });
+    expect(sv.free.cameraToWorld()).not.toEqual(before);
+    sv.setSettings({ post: false, divisor: 3 });
+    expect([v.divisor, v.queues?.includes('post')]).toEqual([3, false]);
+    sv.dispose();
+    expect(view).toBeNull();
+    expect(passes[0]!.removed).toBe(true);
+    expect(buffers[0]!.destroy).toHaveBeenCalled();
+    expect(context.unconfigure).toHaveBeenCalled();
+  });
+});

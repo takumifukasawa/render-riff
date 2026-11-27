@@ -2,6 +2,7 @@ import type { ApplySample } from '../live/apply-metrics';
 import { readoutRows } from '../live/apply-stages';
 import { MidiPanel } from '../midi/MidiPanel';
 import { PRESETS } from '../look/presets';
+import { MonitorControl } from '../ui/MonitorControl';
 import { RenderResolutionControl } from '../ui/RenderResolutionControl';
 import { FunctionSwitcher, type FunctionSwitcherProps } from '../editor/functions/FunctionSwitcher';
 import type { LayoutMode } from './shortcuts';
@@ -90,6 +91,7 @@ export function OperatorPanel({
         </button>
       )}
       <RenderResolutionControl />
+      <MonitorControl />
       <MidiPanel />
       <MetricsReadout samples={samples} />
     </div>
