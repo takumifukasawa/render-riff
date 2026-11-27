@@ -97,6 +97,8 @@ export interface EngineHud {
   particleCount: number;
   computeRevision: number | null;
   host: HostStats;
+  /** Post chain params by global id (`bloom.*`, `tonemap.*`; T407). */
+  post: Record<string, ParamValue>;
 }
 
 export type EngineEvent =

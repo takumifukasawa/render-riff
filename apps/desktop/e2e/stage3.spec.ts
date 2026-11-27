@@ -194,6 +194,12 @@ test('M1: PointCloud lane is alive and its particles sit on the clip geometry (w
 
 test('M2: the cube is fixed in world space and the clip hand occludes it', async () => {
   test.setTimeout(90_000);
+  // The colour classifier (stage3/test-hook.ts `classify`) is tuned on untonemapped colours:
+  // ACES darkens the cube's shaded faces below its g/r band. Geometry, not look, is checked here,
+  // so the post chain runs as the pre-T407 clamp (bloom off, tonemap none) for this test.
+  await page.evaluate(() =>
+    window.__renderRiffTest!.graph.setPost({ 'bloom.enabled': false, 'tonemap.mode': 'none' }),
+  );
   // C places the cube in front of the live phone pose (the key path)...
   await page.keyboard.press('c');
   await expect
@@ -272,6 +278,7 @@ test('M2: the cube is fixed in world space and the clip hand occludes it', async
   expect(Math.max(...hit.map((r) => r.hand.count))).toBeGreaterThan(50);
   // the hand really is nearer than the cube there (ground truth)
   expect(demoHand(5)!.distance).toBeLessThan(1);
+  await page.evaluate(() => window.__renderRiffTest!.graph.setPost(null));
 });
 
 test('M3: lane particles persist in world space while the camera pans; a live update edit changes motion without a reset', async () => {
@@ -519,6 +526,77 @@ test('T404: the game view renders on the graph; native shows the render target p
   // T405: the encode of the linear scene matches the CPU sRGB curve (+-1 rounding)
   expect(c.encodeMaxDiff).toBeLessThanOrEqual(1);
   await page.evaluate(() => window.__renderRiffTest!.graph.setResolution('1080p'));
+});
+
+// T407: the post chain on the demo clip in the game view. Logs the GPU frame span (submit ->
+// GPU done, rolling mean) and the post passes' GPU ms at 1080p with the defaults (bloom +
+// ACES) vs bloom off + tonemap none, with the free-particles lane on, and writes a canvas
+// screenshot per setting to e2e/.results.
+test('T407: game view runs bloom -> tonemap -> grade before encode; frame span with post on / off', async () => {
+  test.setTimeout(90_000);
+  const g = () => page.evaluate(() => window.__renderRiffTest!.graph.json());
+  // the previous test's switch back to 1080p lands on a later frame: wait for it
+  await page.evaluate(() => window.__renderRiffTest!.graph.setResolution('1080p'));
+  await expect
+    .poll(async () => (await g())!.views.find((v) => v.name === 'game')!.renderSize)
+    .toEqual({ width: 1920, height: 1080 });
+  const game = (await g())!.views.find((v) => v.name === 'game')!;
+  const at = (n: string) => game.passes.indexOf(n);
+  expect(at('bloom')).toBeGreaterThan(at('check-overlays'));
+  expect([at('tonemap'), at('grade'), at('encode')]).toEqual([
+    at('bloom') + 1,
+    at('bloom') + 2,
+    at('bloom') + 3,
+  ]);
+  const sample = async (label: string) => {
+    await page.waitForTimeout(2500); // the rolling means (window 16) settle
+    const spans: number[] = [];
+    let passes: Record<string, number | null> = {};
+    for (let i = 0; i < 20; i++) {
+      const t = await page.evaluate(() => window.__renderRiffTest!.graph.timings());
+      if (t?.frameSpanMs != null) spans.push(t.frameSpanMs);
+      passes = Object.fromEntries(
+        ['bloom', 'tonemap', 'grade', 'encode'].map((n) => [
+          n,
+          t?.passes[`game/${n}`]?.gpuMs ?? null,
+        ]),
+      );
+      await page.waitForTimeout(100);
+    }
+    spans.sort((a, b) => a - b);
+    const median = spans[Math.floor(spans.length / 2)] ?? null;
+    await page
+      .locator('canvas')
+      .last()
+      .screenshot({ path: `e2e/.results/t407-${label}.png` })
+      .catch(() => {});
+    console.log(
+      `[stage3] T407 ${label} frameSpanMs median=${median?.toFixed(3)} min=${spans[0]?.toFixed(3)} max=${spans.at(-1)?.toFixed(3)} passGpuMs=${JSON.stringify(passes)}`,
+    );
+    return median;
+  };
+  // the 1M free particles (additive, HDR where they overlap) give the bloom something to do
+  await page.evaluate(() => window.__renderRiffStage3!.setFreeThrottle(1));
+  const on = await sample('post-on');
+  await page.evaluate(() =>
+    window.__renderRiffTest!.graph.setPost({ 'bloom.enabled': false, 'tonemap.mode': 'none' }),
+  );
+  const off = await sample('post-off');
+  await page.evaluate(() => window.__renderRiffTest!.graph.setPost(null));
+  const on2 = await sample('post-on-again');
+  expect(on).not.toBeNull();
+  expect(off).not.toBeNull();
+  console.log(
+    `[stage3] T407 frame span delta (on - off) ${((on! + on2!) / 2 - off!).toFixed(3)} ms`,
+  );
+  const c = await page.evaluate(() =>
+    window.__renderRiffTest!.graph.compareCanvas('game', 'stage3'),
+  );
+  console.log(
+    `[stage3] T407 game ${JSON.stringify({ sceneMax: c.sceneMax, meanCanvas: c.meanCanvas, encodeMaxDiff: c.encodeMaxDiff })}`,
+  );
+  expect(c.meanCanvas).toBeGreaterThan(5);
+  await page.evaluate(() => window.__renderRiffStage3!.setFreeThrottle(0));
 });
 
 test('T406: emissive 4.0 on a lane output reaches the linear scene target above 1; default 1 keeps the look', async () => {

@@ -170,6 +170,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('field.action', ({ action }) => runtime?.fieldAction(action));
   endpoint.onCommand('free.reanchor', () => runtime?.reanchorFree());
   endpoint.onCommand('param.set', ({ id, value }) => {
+    // host post params (`bloom.*`, `tonemap.*`, T407) exist without the stage-3 view
+    if (d.host.post.set(id, value)) return;
     if (!runtime?.setParam(id, value))
       console.warn(`[engine] param.set: no param ${id} (stage-3 view closed?)`);
   });
@@ -214,6 +216,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         particleCount: s.particleCount,
         computeRevision: s.computeRevision,
         host: d.host.stats(),
+        post: d.host.post.values(),
       },
       stage3: runtime?.snapshot() ?? null,
     });

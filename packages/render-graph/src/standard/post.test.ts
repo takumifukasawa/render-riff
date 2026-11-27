@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import { RenderGraph } from '../graph';
+import { fakeDevice } from '../testing/fake-gpu';
+import { DEFAULT_BLOOM_SETTINGS, bloomLevelCount, type BloomSettings } from './bloom';
+import { clearPass } from './clear';
+import { declarePost, POST_NAMES } from './post';
+import { bloomLevelWeights, BLOOM_MAX_LEVELS } from './post-math';
+import { DEFAULT_TONEMAP_SETTINGS, tonemapUniform, type TonemapSettings } from './tonemap';
+
+function setup(bloom: Partial<BloomSettings> = {}, tone: Partial<TonemapSettings> = {}) {
+  const device = fakeDevice();
+  const g = new RenderGraph({ device });
+  g.declare({ kind: 'texture', name: 'scene' });
+  g.add(clearPass({ color: 'scene' }));
+  const settings = {
+    bloom: { ...DEFAULT_BLOOM_SETTINGS, ...bloom },
+    tone: { ...DEFAULT_TONEMAP_SETTINGS, ...tone },
+  };
+  declarePost(g, 'scene', { bloom: () => settings.bloom, tonemap: () => settings.tone });
+  const view = { name: 'v', camera: null, resolution: { width: 256, height: 144 } };
+  const frame = () => {
+    device.log.calls.length = 0;
+    (device.queue as unknown as { writes: unknown[] }).writes.length = 0;
+    g.runFrame([view], { time: 0, dt: 0, frameIndex: 0 });
+    return device.log.calls.filter((c) => c.startsWith('render '));
+  };
+  const writes = () => (device.queue as unknown as { writes: Array<[string, ArrayBuffer]> }).writes;
+  return { device, g, settings, frame, writes };
+}
+
+describe('post chain (bloom -> tonemap -> grade)', () => {
+  it('passes in queue post, in order; textures as declared', () => {
+    const { g, frame, device } = setup();
+    frame();
+    const json = g.toJSON();
+    expect(json.passes.map((p) => [p.name, p.queue])).toEqual([
+      ['clear', 'opaque'],
+      ['bloom', 'post'],
+      ['tonemap', 'post'],
+      ['grade', 'post'],
+    ]);
+    expect(json.passes.find((p) => p.name === 'tonemap')).toMatchObject({
+      reads: ['scene', POST_NAMES.bloomCombine],
+      writes: [POST_NAMES.tonemapped],
+    });
+    expect(json.passes.find((p) => p.name === 'grade')).toMatchObject({
+      reads: [POST_NAMES.tonemapped],
+      writes: [POST_NAMES.graded],
+    });
+    const created = device.log.calls.filter((c) => c.startsWith('createTexture'));
+    expect(created).toEqual(
+      expect.arrayContaining([
+        'createTexture v/bloom 128x72 rgba16float',
+        'createTexture v/bloomCombine 128x72 rgba16float',
+        'createTexture v/tonemapped 256x144 rgba16float',
+        'createTexture v/graded 256x144 rgba16float',
+      ]),
+    );
+    expect(g.validate([{ name: 'v' }])).toEqual({ errors: [], warnings: [] });
+  });
+
+  it('bloom records prefilter, per-level downsample + separable blur, then the combine coarsest first', () => {
+    const { frame } = setup({ levels: 3 });
+    expect(frame()).toEqual([
+      'render graph clear',
+      'render bloom prefilter',
+      'render bloom blur h 0',
+      'render bloom blur v 0',
+      'render bloom downsample 1',
+      'render bloom blur h 1',
+      'render bloom blur v 1',
+      'render bloom downsample 2',
+      'render bloom blur h 2',
+      'render bloom blur v 2',
+      'render bloom combine 2',
+      'render bloom combine 1',
+      'render bloom combine 0',
+      'render tonemap',
+      'render grade',
+    ]);
+  });
+
+  it('levels are capped by the texture mips; disabled bloom records nothing', () => {
+    const { frame, settings } = setup({ levels: 99 });
+    const n = frame().filter((c) => c.startsWith('render bloom combine')).length;
+    expect(n).toBe(BLOOM_MAX_LEVELS);
+    expect(bloomLevelCount({ ...DEFAULT_BLOOM_SETTINGS, levels: 99 }, 4)).toBe(4);
+    expect(bloomLevelCount({ ...DEFAULT_BLOOM_SETTINGS, levels: 0 }, 4)).toBe(1);
+    settings.bloom = { ...settings.bloom, enabled: false };
+    expect(frame()).toEqual(['render graph clear', 'render tonemap', 'render grade']);
+  });
+
+  it('uniforms: threshold / knee, the level weights from spread, the tonemap block', () => {
+    const { frame, writes } = setup({ levels: 4, spread: 0.6, threshold: 2, knee: 0.25 });
+    frame();
+    const w = writes();
+    const f32 = (label: string) => new Float32Array(w.find(([l]) => l === label)![1]);
+    expect(Array.from(f32('bloom prefilter'))).toEqual([2, 0.25, 0, 0]);
+    const want = bloomLevelWeights(0.6, 4);
+    for (let i = 0; i < 4; i++) {
+      const u = f32(`bloom combine 4/${i}`);
+      expect(u[0]).toBeCloseTo(want[i]!, 6);
+      expect(u[1]).toBe(i < 3 ? 1 : 0); // the coarsest has no coarser level to add
+    }
+    const t = new Uint32Array(w.find(([l]) => l === 'tonemap')![1]);
+    expect(t[5]).toBe(0); // aces
+    expect(t[6]).toBe(1); // bloom on
+  });
+
+  it('tonemapUniform packs tint, intensity, exposure (EV -> scale), mode, bloom flag', () => {
+    const b = tonemapUniform(
+      { mode: 'none', exposure: -2 },
+      { ...DEFAULT_BLOOM_SETTINGS, tint: [1, 0.5, 0.25], intensity: 3, enabled: false },
+    );
+    const f = new Float32Array(b);
+    const u = new Uint32Array(b);
+    expect(Array.from(f.slice(0, 5))).toEqual([1, 0.5, 0.25, 3, 0.25]);
+    expect(u[5]).toBe(3);
+    expect(u[6]).toBe(0);
+  });
+});

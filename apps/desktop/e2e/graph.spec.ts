@@ -36,7 +36,8 @@ test('stage 1 draws on the graph at 1080p (not the canvas size), letterboxed int
   const v = await stage1(hook.page);
   expect(v).toMatchObject({
     renderSize: { width: 1920, height: 1080 },
-    passes: ['stage1-clear', 'stage1-particles', 'encode', 'present'],
+    // T407: the post chain (queue post) between the scene passes and the encode
+    passes: ['stage1-clear', 'stage1-particles', 'bloom', 'tonemap', 'grade', 'encode', 'present'],
   });
   const c = await hook.page.evaluate(() =>
     window.__renderRiffTest!.graph.compareCanvas('stage1', 'stage1'),
@@ -93,7 +94,7 @@ test('native = canvas pixel size: the canvas shows the render target pixel for p
   expect(c.compared).toBe(true);
   expect(c.maxDiff).toBe(0); // canvas = `encoded` (T405: present blits the sRGB target)
   expect(c.meanCanvas).toBeGreaterThan(0);
-  // T405: the GPU encode of this frame's linear scene = the CPU sRGB curve (+-1 rounding)
+  // T405: the GPU encode of this frame's post output (T407: `graded`) = the CPU sRGB curve (+-1)
   expect(c.encodeMaxDiff).toBeLessThanOrEqual(1);
 });
 
@@ -108,7 +109,8 @@ test('T405: linear HDR scene keeps 4.0; a capture colour round-trips linearise -
   console.log(`[graph] hdrProbe ${JSON.stringify(r)}`);
   expect(r.size).toEqual({ width: 256, height: 144 });
   expect(r.sceneFormat).toBe('rgba16float');
-  // A1: emissive 4.0 is kept in the scene (+-1%) and clamps to white in the encode (no tonemap yet)
+  // A1: emissive 4.0 is kept in the scene (+-1%); this probe runs the post chain with bloom off
+  // and tonemap `none` (T407), so it clamps to white in the encode
   for (let c = 0; c < 3; c++) {
     expect(Math.abs(r.emissive.scene[c]! - 4) / 4).toBeLessThanOrEqual(0.01);
     expect(r.emissive.encoded[c]).toBe(255);
