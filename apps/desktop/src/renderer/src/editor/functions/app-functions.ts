@@ -12,11 +12,16 @@
  * - `field.fieldUpdate`: the 3D grid field's cell update (`sketches/field/fieldUpdate.glsl`),
  *   applied through the stage-3 field pass (T309i).
  *
+ * - `post.grade` / `post.fullpass` (T409): the post chain's `grade(color, uv)` slot and the whole
+ *   fragment-shader pass (`sketches/post/grade.glsl`, `fullpass.glsl`), applied on the engine side
+ *   through the host's user pipelines (host/user-passes.ts); no stage-3 view needed.
+ *
  * Adding a function: build an `EditableFunction` and
  * `getFunctionRegistry().register(...)`; the switcher, shortcut, per-function files, unsaved-edit
  * keeping and diagnostics need nothing else.
  */
 import { DEFAULT_FIELD_UPDATE } from '@render-riff/field';
+import { DEFAULT_FULL_PASS_GLSL, DEFAULT_GRADE_GLSL } from '@render-riff/render-graph/standard';
 import { effectForLane } from '@render-riff/vfx';
 import type { ApplyOutcome } from '../../live/apply-controller';
 import type { SketchApi } from '../../../../shared/preload-api';
@@ -29,6 +34,10 @@ import { FunctionSessions } from './sessions';
 export const FREE_PARTICLES_FUNCTION_ID = 'free-particles.acceleration';
 
 export const FIELD_FUNCTION_ID = 'field.fieldUpdate';
+
+export const POST_GRADE_FUNCTION_ID = 'post.grade';
+
+export const POST_FULLPASS_FUNCTION_ID = 'post.fullpass';
 
 export const laneFunctionId = (laneId: string): string => `vfx.${laneId}.update`;
 /** Sketch directory of a lane's `update` file. */
@@ -103,6 +112,36 @@ export function fieldFunction(
   };
 }
 
+/** The post chain's `grade()` slot (T409): `sketches/post/grade.glsl`, fragment id `grade`. */
+export function postGradeFunction(route?: FunctionRoute): EditableFunction {
+  return {
+    id: POST_GRADE_FUNCTION_ID,
+    label: 'Post · grade',
+    group: 'Post',
+    sketch: 'post',
+    file: 'grade.glsl',
+    defaultText: () => DEFAULT_GRADE_GLSL,
+    apply: route
+      ? (text) => route(POST_GRADE_FUNCTION_ID, text)
+      : async () => ({ status: 'queued', diagnostics: null }),
+  };
+}
+
+/** The full fragment-shader pass (T409): `sketches/post/fullpass.glsl`, fragment id `fragmentPass`. */
+export function postFullPassFunction(route?: FunctionRoute): EditableFunction {
+  return {
+    id: POST_FULLPASS_FUNCTION_ID,
+    label: 'Post · full fragment pass',
+    group: 'Post',
+    sketch: 'post',
+    file: 'fullpass.glsl',
+    defaultText: () => DEFAULT_FULL_PASS_GLSL,
+    apply: route
+      ? (text) => route(POST_FULLPASS_FUNCTION_ID, text)
+      : async () => ({ status: 'queued', diagnostics: null }),
+  };
+}
+
 /** Read the saved `fieldUpdate.glsl` (created from the default when missing) for the open view. */
 export async function loadFieldSource(api: SketchApi | undefined) {
   if (!api) return;
@@ -164,6 +203,8 @@ export function getFunctionRegistry(free?: {
     );
     for (const fn of laneFunctions(undefined, route)) registry.register(fn);
     registry.register(fieldFunction(undefined, route));
+    registry.register(postGradeFunction(route));
+    registry.register(postFullPassFunction(route));
   }
   return registry;
 }

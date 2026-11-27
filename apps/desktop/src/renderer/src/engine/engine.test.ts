@@ -54,9 +54,9 @@ describe('Engine', () => {
     expect(lastCompute()?.code).toBe(INITIAL);
     // the orbit draw (graph pass stage1-particles), then the host's full-screen passes (3 each):
     // T407 bloom (prefilter + 7 levels x 2 blurs + 6 downsamples + 7 combines = 28 at 1080p),
-    // tonemap, grade, encode, present
+    // tonemap, grade, gradeUser (T409; the full pass is off), encode, present
     const tail = g.draws.slice(g.draws.lastIndexOf(1_000_000));
-    expect(tail).toEqual([1_000_000, ...Array<number>(28 + 4).fill(3)]);
+    expect(tail).toEqual([1_000_000, ...Array<number>(28 + 5).fill(3)]);
     expect(g.device.queue.writeBuffer).toHaveBeenCalled();
     expect(g.rawCanvas.width).toBe(320);
   });
@@ -74,9 +74,12 @@ describe('Engine', () => {
         passes: [
           'stage1-clear',
           'stage1-particles',
+          'fullPass.scene',
           'bloom',
           'tonemap',
+          'fullPass.post',
           'grade',
+          'gradeUser',
           'encode',
           'present',
         ],
@@ -85,11 +88,14 @@ describe('Engine', () => {
     // render target = default 1080p, independent of the 320x200 canvas; T405: linear HDR scene,
     // then the sRGB `encoded` target of the canvas format; T407: the post chain's textures
     // (bloom levels + combine at half size, the display-linear tonemap / grade outputs)
-    expect(g.textures.map((t) => `${t.label} ${t.format} ${t.width}x${t.height}`)).toEqual([
+    // (the post user passes' own 1x1 / LUT helper textures are not graph targets)
+    const graphTextures = () => g.textures.filter((t) => t.label?.startsWith('stage1/'));
+    expect(graphTextures().map((t) => `${t.label} ${t.format} ${t.width}x${t.height}`)).toEqual([
       'stage1/scene rgba16float 1920x1080',
       'stage1/bloom rgba16float 960x540',
       'stage1/bloomCombine rgba16float 960x540',
       'stage1/tonemapped rgba16float 1920x1080',
+      'stage1/gradeBuiltin rgba16float 1920x1080',
       'stage1/graded rgba16float 1920x1080',
       'stage1/encoded bgra8unorm 1920x1080',
     ]);
@@ -107,13 +113,13 @@ describe('Engine', () => {
     g.rawCanvas.clientWidth = 640;
     f.tick();
     f.tick();
-    expect(g.textures).toHaveLength(6);
+    expect(graphTextures()).toHaveLength(7);
     engine.host.setRenderResolution('native');
     f.tick();
     f.tick();
-    expect(g.textures.map((t) => `${t.width}x${t.height}`)).toEqual([
-      ...['1920x1080', '960x540', '960x540', '1920x1080', '1920x1080', '1920x1080'],
-      ...['640x200', '320x100', '320x100', '640x200', '640x200', '640x200'],
+    expect(graphTextures().map((t) => `${t.width}x${t.height}`)).toEqual([
+      ...['1920x1080', '960x540', '960x540', '1920x1080', '1920x1080', '1920x1080', '1920x1080'],
+      ...['640x200', '320x100', '320x100', '640x200', '640x200', '640x200', '640x200'],
     ]);
     // stop: the view is gone (no more graph frames for it)
     engine.stop();

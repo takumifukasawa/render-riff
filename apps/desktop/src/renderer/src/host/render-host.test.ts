@@ -148,6 +148,9 @@ describe('RenderHost', () => {
   });
 });
 
+/** The post chain's passes in order (T407 / T409). */
+const POST_PASSES = ['fullPass.scene', 'bloom', 'tonemap', 'fullPass.post', 'grade', 'gradeUser'];
+
 describe('RenderHost render graph (T404)', () => {
   const pass = (name: string, queue: string, log: string[], views?: string[]) => ({
     name,
@@ -182,7 +185,7 @@ describe('RenderHost render graph (T404)', () => {
     expect(json.views[0]).toMatchObject({
       name: 'v',
       renderSize: { width: 1920, height: 1080 },
-      passes: ['a-opaque', 'b-transparent', 'bloom', 'tonemap', 'grade', 'encode', 'present'],
+      passes: ['a-opaque', 'b-transparent', ...POST_PASSES, 'encode', 'present'],
     });
     expect(host.stats().render).toEqual({
       preset: '1080p',
@@ -193,7 +196,7 @@ describe('RenderHost render graph (T404)', () => {
     f.tick();
     expect(host.graphJSON()!.views[0]).toMatchObject({
       renderSize: { width: 320, height: 200 },
-      passes: ['b-transparent', 'bloom', 'tonemap', 'grade', 'encode', 'present'],
+      passes: ['b-transparent', ...POST_PASSES, 'encode', 'present'],
     });
     expect(once).toBe(1);
     expect(() => host.setRenderResolution('8k' as never)).toThrow();
@@ -218,9 +221,7 @@ describe('RenderHost render graph (T404)', () => {
     const json = host.graphJSON()!;
     expect(json.views[0]!.passes).toEqual([
       'o-overlay',
-      'bloom',
-      'tonemap',
-      'grade',
+      ...POST_PASSES,
       'encode',
       'h-hud',
       'present',
@@ -241,9 +242,12 @@ describe('RenderHost render graph (T404)', () => {
     expect(enc).toMatchObject({ queue: 'encode', reads: ['graded'], writes: ['encoded'] });
     const post = json.passes.filter((p) => p.queue === 'post').map((p) => [p.name, p.reads]);
     expect(post).toEqual([
+      ['fullPass.scene', ['scene']],
       ['bloom', ['scene']],
       ['tonemap', ['scene', 'bloomCombine']],
+      ['fullPass.post', ['tonemapped']],
       ['grade', ['tonemapped']],
+      ['gradeUser', ['gradeBuiltin']],
     ]);
     expect(json.passes.find((p) => p.name === 'present')).toMatchObject({
       queue: 'present',

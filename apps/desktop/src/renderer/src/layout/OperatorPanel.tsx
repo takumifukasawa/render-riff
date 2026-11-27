@@ -4,6 +4,7 @@ import { MidiPanel } from '../midi/MidiPanel';
 import { PRESETS } from '../look/presets';
 import { RenderResolutionControl } from '../ui/RenderResolutionControl';
 import { PostControl } from '../ui/PostControl';
+import { GradeControl } from '../ui/GradeControl';
 import { FunctionSwitcher, type FunctionSwitcherProps } from '../editor/functions/FunctionSwitcher';
 import type { LayoutMode } from './shortcuts';
 
@@ -92,6 +93,7 @@ export function OperatorPanel({
       )}
       <RenderResolutionControl />
       <PostControl />
+      <GradeControl />
       <MidiPanel />
       <MetricsReadout samples={samples} />
     </div>

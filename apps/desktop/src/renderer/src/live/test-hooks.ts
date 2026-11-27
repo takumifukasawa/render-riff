@@ -66,6 +66,16 @@ export interface RenderRiffTestHook {
   capture: { frames(): CaptureLogEntry[] };
   functions?: FunctionsHook;
   graph: GraphTestHook;
+  /**
+   * T409: apply `text` to `post.grade` / `post.fullpass` on the engine side (the editor path
+   * without the editor): status, diagnostics, and the apply latency (key press -> first frame).
+   */
+  userPass: {
+    apply(
+      id: string,
+      text: string,
+    ): Promise<{ status: string; diagnostics: EditorDiagnostic[] | null; totalMs: number }>;
+  };
 }
 
 declare global {
@@ -130,6 +140,17 @@ export function installTestHooks(deps: {
     readParticles: async (n) => [...(await engine.readParticles(n))],
     metrics: () => ctl.metrics.samples(),
     graph: graphTestHook(engine.host),
+    userPass: {
+      apply: async (id, text) => {
+        const o = await service.userPasses?.apply(id, text);
+        if (!o) throw new Error(`no user pass ${id} (compiler unavailable?)`);
+        return {
+          status: o.status,
+          diagnostics: o.diagnostics ? [...o.diagnostics] : null,
+          totalMs: o.sample.totalMs,
+        };
+      },
+    },
     ...(deps.functions ? { functions: deps.functions } : {}),
   };
   window.__renderRiffTest = hook;

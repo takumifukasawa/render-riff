@@ -7,9 +7,11 @@
  * - `scene`   rgba16float, scene-linear Rec.709: every pass up to `post` writes linear values
  *             (gpu-pass color.ts). HDR > 1 is kept (A1).
  * - `depth`   depth32float.
- * - post     (queue `post`, render-graph `declarePost`): `bloom` -> `tonemap` -> `grade`;
- *             textures `bloom` / `bloomCombine` (half size, mips), `tonemapped`, `graded`
- *             (rgba16float, display-linear [0, 1]). Settings from `post` (post-params.ts).
+ * - post     (queue `post`, render-graph `declarePost`): [`fullPass.scene`] -> `bloom` -> `tonemap`
+ *             -> [`fullPass.post`] -> `grade` -> `gradeUser` (T409: built-in grade, then the user
+ *             `grade()` slot); textures `bloom` / `bloomCombine` (half size, mips), `tonemapped`,
+ *             `gradeBuiltin`, `graded` (rgba16float, display-linear). Settings from `post`
+ *             (post-params.ts), the user pipelines from `user` (`RenderHost.user`).
  * - `encoded` the canvas format, display-referred sRGB: `encode` (OETF only) of `graded`, then the `hud`
  *             queue (depth-less, after encode) draws into it.
  * - `output`  external: the view's canvas texture, written by `present` only.
@@ -22,6 +24,7 @@ import {
   declarePost,
   POST_NAMES,
   type PostSettingsSource,
+  type PostUser,
 } from '@render-riff/render-graph/standard';
 import { SCENE_COLOR_FORMAT } from '@render-riff/gpu-pass';
 import { createEncodePass } from './encode-pass';
@@ -53,12 +56,13 @@ export function declareHostGraph(
   g: RenderGraph,
   canvasFormat: GPUTextureFormat,
   post: PostSettingsSource,
+  user?: PostUser,
 ): void {
   g.declare({ kind: 'texture', name: GRAPH_SCENE, format: GRAPH_SCENE_FORMAT })
     .declare({ kind: 'texture', name: GRAPH_DEPTH, format: DEFAULT_DEPTH_FORMAT })
     .declare({ kind: 'texture', name: GRAPH_ENCODED, format: canvasFormat })
     .declare({ kind: 'texture', name: GRAPH_OUTPUT, format: canvasFormat, external: true });
-  declarePost(g, GRAPH_SCENE, post);
+  declarePost(g, GRAPH_SCENE, post, undefined, user);
   g.add(createEncodePass({ source: GRAPH_GRADED, target: GRAPH_ENCODED }));
   g.add(createPresentPass({ source: GRAPH_ENCODED, target: GRAPH_OUTPUT, queue: 'present' }));
 }

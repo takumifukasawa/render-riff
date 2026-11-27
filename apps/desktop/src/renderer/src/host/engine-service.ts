@@ -12,6 +12,8 @@ import type { EditorDiagnostic } from '../editor/diagnostics';
 import {
   FIELD_FUNCTION_ID,
   FREE_PARTICLES_FUNCTION_ID,
+  POST_FULLPASS_FUNCTION_ID,
+  POST_GRADE_FUNCTION_ID,
   laneFunctionId,
   laneFunctions,
 } from '../editor/functions/app-functions';
@@ -26,6 +28,13 @@ import { runMeasure } from '../live/measure';
 import { applyFieldUpdate } from '../stage3/field/active-field';
 import { createStage3Runtime, STAGE3_AUTOSHOW, type Stage3Runtime } from '../stage3/stage3-runtime';
 import { applyLaneUpdate } from '../stage3/vfx/active-layer';
+import {
+  createUserPassApply,
+  loadGradeLut,
+  restoreUserPassSources,
+  type LutStatus,
+  type UserPassApply,
+} from './user-passes';
 import type { FunctionApplied } from './protocol';
 import type { RenderHost } from './render-host';
 import type { OutputSurfaces } from './surfaces';
@@ -52,6 +61,8 @@ export interface EngineService {
   /** The stage-1 apply controller (null without the compiler API). Test hooks / measure only. */
   readonly controller: ApplyController | null;
   readonly engine: Engine;
+  /** T409: apply of the post chain's user pipelines (null without the compiler API). */
+  readonly userPasses: UserPassApply | null;
   stage3(): Stage3Runtime | null;
 }
 
@@ -91,6 +102,21 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     appliers.set(fn.id, (text) => applyLaneUpdate(laneId, text));
   }
   appliers.set(FIELD_FUNCTION_ID, (text) => applyFieldUpdate(text));
+
+  // T409: the post chain's user pipelines (grade slot, full fragment pass) live on the host
+  const userPasses = compiler
+    ? createUserPassApply({
+        host: d.host,
+        compile: (req) => compiler.compile(req),
+        onDiagnostics: emitDiagnostics,
+      })
+    : null;
+  if (userPasses) {
+    for (const id of [POST_GRADE_FUNCTION_ID, POST_FULLPASS_FUNCTION_ID])
+      appliers.set(id, async (text) => (await userPasses.apply(id, text)) ?? null);
+    void restoreUserPassSources(d.sketch, userPasses);
+  }
+  d.host.user.inputs.midi = () => midi;
 
   endpoint.handle('function.apply', async ({ id, text }): Promise<FunctionApplied> => {
     const apply = appliers.get(id);
@@ -176,6 +202,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       console.warn(`[engine] param.set: no param ${id} (stage-3 view closed?)`);
   });
 
+  let lut: LutStatus = { path: '', error: '' };
+  endpoint.onCommand('grade.lut', ({ path }) => {
+    void loadGradeLut(d.host, d.sketch, path).then((status) => {
+      lut = status;
+      if (status.error) console.warn(`[post] grade.lut: ${status.error}`);
+    });
+  });
+
   d.surfaces.subscribe((name, canvas) => {
     if (name === 'stage1') attachStage1(canvas);
     else syncStage3();
@@ -216,11 +250,15 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         particleCount: s.particleCount,
         computeRevision: s.computeRevision,
         host: d.host.stats(),
-        post: d.host.post.values(),
+        post: {
+          ...d.host.post.values(),
+          'grade.lut.path': lut.path,
+          'grade.lut.error': lut.error,
+        },
       },
       stage3: runtime?.snapshot() ?? null,
     });
   }, HUD_MS);
 
-  return { controller, engine, stage3: () => runtime };
+  return { controller, engine, userPasses, stage3: () => runtime };
 }

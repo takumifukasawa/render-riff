@@ -28,6 +28,7 @@ export function fakeGpu() {
     limits: { maxTextureDimension2D: 8192 },
     queue: {
       writeBuffer: vi.fn(),
+      writeTexture: vi.fn(),
       submit: vi.fn(),
       onSubmittedWorkDone: vi.fn(() => new Promise<void>(() => {})),
     },

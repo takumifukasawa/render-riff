@@ -34,6 +34,7 @@ import {
   type View,
 } from '@render-riff/render-graph';
 import { declareHostGraph, GRAPH_OUTPUT, HOST_QUEUES } from './host-graph';
+import { createPostUser, type PostUser } from '@render-riff/render-graph/standard';
 import { createPostParams, postSettings, type PostParams } from './post-params';
 import {
   DEFAULT_RENDER_RESOLUTION,
@@ -156,6 +157,11 @@ export class RenderHost {
   readonly accumulator: TimeAccumulator;
   /** T407: the post chain's params (`bloom.*`, `tonemap.*`), read by the graph every frame. */
   readonly post: PostParams = createPostParams();
+  /** T409: the user `grade()` slot, the full fragment pass, the LUT and their inputs. */
+  readonly user: PostUser = createPostUser({
+    device: () => this.device,
+    acquire: () => this.acquireDevice(),
+  });
 
   private devicePromise: Promise<GPUDevice> | null = null;
   private dev: GPUDevice | null = null;
@@ -299,7 +305,7 @@ export class RenderHost {
     });
     // T405 / T407: linear HDR `scene` -> post (bloom, tonemap, grade) -> `encode` (sRGB, canvas
     // format) -> `hud` -> `present`.
-    declareHostGraph(g, format, postSettings(this.post));
+    declareHostGraph(g, format, postSettings(this.post), this.user);
     for (const { pass, at } of this.pendingPasses.splice(0)) g.add(pass, at);
     this.graph_ = g;
   }

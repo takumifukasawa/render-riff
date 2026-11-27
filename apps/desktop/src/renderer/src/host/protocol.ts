@@ -57,6 +57,8 @@ export type EngineCommand =
   | { type: 'field.action'; action: FieldAction }
   /** Place the free-particles cloud again in front of the phone / free camera. */
   | { type: 'free.reanchor' }
+  /** Load a 3D LUT for the grade (`<sketch>/<name>.cube`, under the sketches root); '' clears it. */
+  | { type: 'grade.lut'; path: string }
   /** Render resolution preset of every view (decision 0011 #13): reallocates the targets once. */
   | { type: 'render.resolution'; preset: RenderResolutionPreset }
   /** `npm run measure` (VITE_RENDER_RIFF_MEASURE=N): run the scripted applies on the engine side. */
@@ -97,7 +99,7 @@ export interface EngineHud {
   particleCount: number;
   computeRevision: number | null;
   host: HostStats;
-  /** Post chain params by global id (`bloom.*`, `tonemap.*`; T407). */
+  /** Post chain params by global id (`bloom.*`, `tonemap.*`, `grade.*`, `fullpass.*`) + `grade.lut.path` / `grade.lut.error`. */
   post: Record<string, ParamValue>;
 }
 
