@@ -13,7 +13,11 @@
 //     success                            -- clear diagnostics
 import type { CompileResult } from '@render-riff/shader-compiler-wasm/types';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
-import { RevisionGate } from '../../../shared/revision-gate';
+import {
+  createRevisionGate,
+  issueRevisionGate,
+  acceptRevisionGate,
+} from '../../../shared/revision-gate';
 import { fromCompilerDiagnostic, type EditorDiagnostic } from '../editor/diagnostics';
 import { deviceLostText, type ApplyResult } from '../engine/engine';
 import { ApplyMetrics, type ApplyOutcomeStatus, type ApplySample } from './apply-metrics';
@@ -90,7 +94,7 @@ export function createApplyController(deps: ApplyControllerDeps) {
   const now = deps.now ?? (() => performance.now());
   const metrics = deps.metrics ?? new ApplyMetrics();
   const log = deps.log ?? console;
-  const gate = new RevisionGate();
+  const gate = createRevisionGate();
   const target = `${deps.sketchPath}\u0000${fragmentId}`;
   const path = deps.displayPath;
   let shown: readonly EditorDiagnostic[] = [];
@@ -98,7 +102,7 @@ export function createApplyController(deps: ApplyControllerDeps) {
 
   async function apply(text: string, opts: ApplyOptions = {}): Promise<ApplyOutcome> {
     const pressedAt = now();
-    const revision = gate.issue(target);
+    const revision = issueRevisionGate(gate, target);
     deps.supersede(revision);
     const substitution = opts.substitution ?? null;
     const sample: ApplySample = {
@@ -120,7 +124,7 @@ export function createApplyController(deps: ApplyControllerDeps) {
       firstFrameAt: null,
       totalMs: 0,
     };
-    const latest = () => gate.accept(target, revision);
+    const latest = () => acceptRevisionGate(gate, target, revision);
     const finish = (
       status: ApplyOutcomeStatus,
       diagnostics: readonly EditorDiagnostic[] | null,
