@@ -13,6 +13,7 @@ import { buildMenuTemplate } from './menu';
 import { CHANNELS } from '../shared/channels';
 import { createMeasureWriter } from './measure-writer';
 import { isSmokeMode, runSmoke } from './smoke';
+import { registerLastGoodIpc } from './last-good-ipc';
 import { registerSketchIpc } from './sketch-files-ipc';
 import {
   backgroundSwitches,
@@ -22,6 +23,7 @@ import {
 } from './window-options';
 
 const sketchIpc = registerSketchIpc();
+registerLastGoodIpc();
 
 // Background launch (agents/tests): no activation, no Dock icon, no focus steal.
 if (isBackgroundMode(process.env) && process.platform === 'darwin') {

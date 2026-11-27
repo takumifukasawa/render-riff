@@ -8,6 +8,7 @@ import type {
   RecordingStatus,
 } from './capture';
 import type { CompileRequest, CompileResponse } from './compiler-protocol';
+import type { LastGood } from './last-good';
 
 /** Shape of `window.api` exposed by the preload script. Later tasks extend it. */
 export interface SketchApi {
@@ -70,6 +71,14 @@ export interface CaptureApi {
   requestFramePort(): void;
 }
 
+/** Last-good persistence (T410, decision 0011 #15): the output side's sources + params. */
+export interface LastGoodApi {
+  /** The saved document (null: none yet, unreadable or foreign). */
+  load(): Promise<LastGood | null>;
+  /** Atomically replace the saved document. */
+  save(data: LastGood): Promise<void>;
+}
+
 export interface MenuApi {
   /** The View > Stage 3 camera view menu item was chosen. Returns unsubscribe. */
   onStage3Toggle(cb: () => void): () => void;
@@ -86,4 +95,5 @@ export interface PreloadApi {
   sketch: SketchApi;
   capture: CaptureApi;
   menu: MenuApi;
+  lastGood: LastGoodApi;
 }

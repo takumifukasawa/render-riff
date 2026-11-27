@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import type { HostStats } from '../host/render-host';
+import { failureStatus } from './FailureControl';
+
+const base = (o: Partial<HostStats> = {}): HostStats =>
+  ({
+    recovery: { state: 'ok', count: 0, lastMs: null, lastReason: null },
+    panic: 'off',
+    postFallback: false,
+    failedPasses: [],
+    ...o,
+  }) as HostStats;
+
+describe('failureStatus', () => {
+  it('is silent while nothing is wrong', () => {
+    expect(failureStatus(undefined)).toBeNull();
+    expect(failureStatus(base())).toBeNull();
+  });
+  it('shows the recovery progress, the result and a failed recovery', () => {
+    expect(
+      failureStatus(
+        base({
+          recovery: { state: 'recovering', count: 0, lastMs: null, lastReason: 'destroyed' },
+        }),
+      ),
+    ).toBe('GPU lost (destroyed): recovering...');
+    expect(
+      failureStatus(
+        base({ recovery: { state: 'ok', count: 2, lastMs: 1234, lastReason: 'unknown' } }),
+      ),
+    ).toBe('GPU recovered in 1.2 s (x2)');
+    expect(
+      failureStatus(
+        base({ recovery: { state: 'failed', count: 0, lastMs: null, lastReason: 'x' } }),
+      ),
+    ).toMatch(/restart the app/);
+  });
+  it('names the disabled passes', () => {
+    expect(failureStatus(base({ failedPasses: ['bloom'] }))).toBe(
+      'pass disabled: bloom (fallback blit)',
+    );
+  });
+});

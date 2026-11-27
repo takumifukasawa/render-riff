@@ -23,6 +23,7 @@ export function bootEngine(): void {
     surfaces: getOutputSurfaces(),
     compiler: window.api?.compiler,
     sketch: window.api?.sketch,
+    lastGood: window.api?.lastGood,
   });
   setEngineClient(client);
 }

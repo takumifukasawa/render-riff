@@ -41,7 +41,7 @@ import {
   type TonemapSettings,
 } from '@render-riff/render-graph/standard';
 import type { ParamValue } from '@render-riff/params';
-import type { GraphJSON, GraphTimings } from '@render-riff/render-graph';
+import type { GraphJSON, GraphPass, GraphTimings } from '@render-riff/render-graph';
 import { linearToSrgb } from '@render-riff/gpu-pass';
 import { captureTextureView, createCaptureTexture } from '../capture/capture-textures';
 import {
@@ -53,7 +53,8 @@ import {
   HOST_QUEUES,
 } from './host-graph';
 import { fixedPostSettings } from './post-params';
-import type { RenderHost } from './render-host';
+import type { PanicMode } from './panic';
+import type { HostStats, RenderHost } from './render-host';
 import { letterbox, type RenderResolutionPreset } from './render-resolution';
 import type { SurfaceName } from './surfaces';
 import { getOutputSurfaces } from './surfaces';
@@ -83,7 +84,24 @@ export interface CanvasCompare {
   meanCanvas: number;
 }
 
+/** Failure-mode hooks (T410): lose the device, make a pass throw, read the host's failure stats. */
+export interface FailureTestHook {
+  /** `device.destroy()`: the host recovers on a new device without a restart. */
+  loseDevice(): void;
+  /** Host stats (recovery, panic, postFallback, failedPasses). */
+  stats(): HostStats;
+  /** Make graph pass `name` throw in its encode from now on (disabled by the graph until reset). */
+  breakPass(name: string): void;
+  /** Undo `breakPass` and give every disabled pass another try. */
+  repairPasses(): void;
+  /** `panic.set` without going through the protocol. */
+  setPanic(mode: PanicMode): void;
+  /** Post chain params by global id. */
+  postValues(): Record<string, ParamValue>;
+}
+
 export interface GraphTestHook {
+  failure: FailureTestHook;
   json(): GraphJSON | null;
   setResolution(p: RenderResolutionPreset): void;
   version(view: string, name: string): number | null;
@@ -713,7 +731,30 @@ async function postProbe(
 }
 
 export function graphTestHook(host: RenderHost): GraphTestHook {
+  const broken = new Map<string, GraphPass['encode']>();
   return {
+    failure: {
+      loseDevice: () => host.loseDeviceForTest(),
+      stats: () => host.stats(),
+      breakPass: (name) => {
+        const p = host.graph?.get(name);
+        if (!p) throw new Error(`no pass ${name}`);
+        if (!broken.has(name)) broken.set(name, p.encode);
+        (p as { encode?: GraphPass['encode'] }).encode = () => {
+          throw new Error(`injected failure in ${name}`);
+        };
+      },
+      repairPasses: () => {
+        for (const [name, encode] of broken) {
+          const p = host.graph?.get(name);
+          if (p) (p as { encode?: GraphPass['encode'] }).encode = encode;
+        }
+        broken.clear();
+        host.resetFailedPasses();
+      },
+      setPanic: (mode) => host.panic.setMode(mode),
+      postValues: () => host.post.values(),
+    },
     json: () => host.graphJSON(),
     setResolution: (p) => host.setRenderResolution(p),
     version: (view, name) => host.graph?.handle(view, name)?.version ?? null,

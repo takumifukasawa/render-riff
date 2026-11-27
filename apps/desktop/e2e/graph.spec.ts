@@ -37,7 +37,7 @@ test('stage 1 draws on the graph at 1080p (not the canvas size), letterboxed int
   expect(v).toMatchObject({
     renderSize: { width: 1920, height: 1080 },
     // T407: the post chain (queue post) between the scene passes and the encode
-    passes: ['stage1-clear', 'stage1-particles', 'bloom', 'tonemap', 'grade', 'encode', 'present'],
+    passes: ['stage1-clear', 'stage1-particles', 'bloom', 'tonemap', 'grade', 'post-fallback', 'encode', 'present'],
   });
   const c = await hook.page.evaluate(() =>
     window.__renderRiffTest!.graph.compareCanvas('stage1', 'stage1'),

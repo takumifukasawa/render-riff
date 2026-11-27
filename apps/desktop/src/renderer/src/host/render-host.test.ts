@@ -5,7 +5,7 @@ import { RenderHost, type HostFrame } from './render-host';
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const quietLog = { log: () => {}, warn: () => {}, error: () => {} };
 
-function setup(o: { divisor?: number; fixedDt?: number } = {}) {
+function setup(o: { divisor?: number; fixedDt?: number; recover?: boolean } = {}) {
   const g = fakeGpu();
   const f = fakeFrames(); // 16 ms ticks
   const host = new RenderHost({
@@ -122,8 +122,8 @@ describe('RenderHost', () => {
     expect(r.frames.length).toBe(2);
   });
 
-  it('device loss stops the loop, clears the device and notifies once', async () => {
-    const { g, f, host } = setup();
+  it('device loss stops the loop, clears the device and notifies once (recover: false)', async () => {
+    const { g, f, host } = setup({ recover: false });
     await host.acquireDevice();
     const seen: string[] = [];
     host.onDeviceLost((l) => seen.push(l.reason));
@@ -134,6 +134,119 @@ describe('RenderHost', () => {
     expect(host.device).toBeNull();
     expect(host.lost).toEqual({ reason: 'unknown', message: 'gone' });
     expect(f.pendingCount).toBe(0);
+  });
+
+  it('device loss is recovered: new device, graph rebound, handlers in order, loop resumes', async () => {
+    const { g, f, host } = setup();
+    const first = await host.acquireDevice();
+    const calls: string[] = [];
+    host.onDeviceRestored(() => void calls.push('views'), 0);
+    host.onDeviceRestored(async (d) => {
+      // mid recovery: no loop, the stats say so
+      expect(host.stats().recovery.state).toBe('recovering');
+      expect(f.pendingCount).toBe(0);
+      await flush();
+      calls.push(d === first ? 'WRONG' : 'engine');
+    }, -10);
+    const graph = host.graph;
+    const r = recorder();
+    host.addClient(r.client);
+    f.tick();
+    g.lose('destroyed');
+    await flush();
+    await flush();
+    expect(calls).toEqual(['engine', 'views']);
+    expect(host.device).not.toBe(first);
+    expect(host.device).toBe(g.devices[1]);
+    expect(host.lost).toBeNull();
+    expect(host.graph).toBe(graph); // same graph object: declarations + passes stay
+    expect(host.stats().recovery).toMatchObject({ state: 'ok', count: 0, lastReason: 'destroyed' });
+    const before = r.frames.length;
+    f.tick(); // first frame on the new device
+    expect(r.frames.length).toBe(before + 1);
+    expect(host.stats().recovery.state).toBe('ok');
+    // a second loss recovers again
+    g.lose('unknown');
+    await flush();
+    await flush();
+    expect(host.device).toBe(g.devices[2]);
+  });
+
+  it('measures device loss -> first rendered frame once a view renders', async () => {
+    let now = 1000;
+    const g = fakeGpu();
+    const f = fakeFrames();
+    const host = new RenderHost({
+      gpu: g.gpu,
+      requestFrame: f.requestFrame,
+      cancelFrame: f.cancelFrame,
+      log: quietLog,
+      now: () => now,
+    });
+    await host.acquireDevice();
+    const out = g.canvas;
+    host.configureCanvas(out);
+    host.addClient({ frame: () => {} });
+    host.addView({
+      name: 'v',
+      canvasSize: () => ({ width: 64, height: 36 }),
+      output: () => g.context.getCurrentTexture() as unknown as GPUTexture,
+      camera: () => null,
+    });
+    f.tick();
+    g.lose('destroyed');
+    await flush();
+    await flush();
+    now = 2100;
+    f.tick();
+    expect(host.stats().recovery).toMatchObject({ state: 'ok', count: 1, lastMs: 1100 });
+  });
+
+  it('a restore handler that throws retries on a fresh device; gives up after the attempts', async () => {
+    const g = fakeGpu();
+    const f = fakeFrames();
+    const host = new RenderHost({
+      gpu: g.gpu,
+      requestFrame: f.requestFrame,
+      cancelFrame: f.cancelFrame,
+      log: quietLog,
+      recoverDelaysMs: [0],
+      setTimeout: (cb) => setTimeout(cb, 0),
+    });
+    await host.acquireDevice();
+    let n = 0;
+    host.onDeviceRestored(() => {
+      if (++n < 3) throw new Error('not yet');
+    });
+    g.lose('unknown');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(n).toBe(3);
+    expect(host.stats().recovery.state).toBe('ok');
+    expect(host.device).not.toBeNull();
+
+    const failed: string[] = [];
+    host.onRecoveryFailed((l) => failed.push(l.reason));
+    host.onDeviceRestored(() => {
+      throw new Error('never');
+    });
+    g.lose('unknown');
+    await new Promise((r) => setTimeout(r, 80));
+    expect(host.stats().recovery.state).toBe('failed');
+    expect(failed.length).toBe(1);
+    expect(host.device).toBeNull();
+  });
+
+  it('panic: mode round trip (bypass / blackout toggle back to off)', () => {
+    const { host } = setup();
+    expect(host.panic.mode()).toBe('off');
+    expect(host.panic.toggle('bypass')).toBe('bypass');
+    expect(host.panic.toggle('blackout')).toBe('blackout');
+    expect(host.panic.toggle('blackout')).toBe('off');
+    host.panic.setMode('bypass');
+    expect(host.stats().panic).toBe('bypass');
+    expect(host.stats().postFallback).toBe(true);
+    host.panic.setMode('off');
+    expect(host.stats().postFallback).toBe(false);
   });
 
   it('no WebGPU: acquire rejects; dispose destroys the device', async () => {
@@ -182,7 +295,16 @@ describe('RenderHost render graph (T404)', () => {
     expect(json.views[0]).toMatchObject({
       name: 'v',
       renderSize: { width: 1920, height: 1080 },
-      passes: ['a-opaque', 'b-transparent', 'bloom', 'tonemap', 'grade', 'encode', 'present'],
+      passes: [
+        'a-opaque',
+        'b-transparent',
+        'bloom',
+        'tonemap',
+        'grade',
+        'post-fallback',
+        'encode',
+        'present',
+      ],
     });
     expect(host.stats().render).toEqual({
       preset: '1080p',
@@ -193,7 +315,7 @@ describe('RenderHost render graph (T404)', () => {
     f.tick();
     expect(host.graphJSON()!.views[0]).toMatchObject({
       renderSize: { width: 320, height: 200 },
-      passes: ['b-transparent', 'bloom', 'tonemap', 'grade', 'encode', 'present'],
+      passes: ['b-transparent', 'bloom', 'tonemap', 'grade', 'post-fallback', 'encode', 'present'],
     });
     expect(once).toBe(1);
     expect(() => host.setRenderResolution('8k' as never)).toThrow();
@@ -221,6 +343,7 @@ describe('RenderHost render graph (T404)', () => {
       'bloom',
       'tonemap',
       'grade',
+      'post-fallback',
       'encode',
       'h-hud',
       'present',
@@ -244,6 +367,7 @@ describe('RenderHost render graph (T404)', () => {
       ['bloom', ['scene']],
       ['tonemap', ['scene', 'bloomCombine']],
       ['grade', ['tonemapped']],
+      ['post-fallback', ['scene']],
     ]);
     expect(json.passes.find((p) => p.name === 'present')).toMatchObject({
       queue: 'present',

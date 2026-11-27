@@ -1,0 +1,69 @@
+/**
+ * Last-good persistence (decision 0011 #15, T410): after every successful apply the output side
+ * saves the sources that are live (GLSL text per editable-function id) and the param values, so a
+ * crash or restart in the middle of a show comes back to the same picture. One small JSON file in
+ * userData (`last-good.json`, written atomically by main/last-good-file.ts):
+ *
+ *   { "version": 1, "sources": { "<function id>": "<glsl text>" }, "params": { "<param id>": <value> } }
+ *
+ * Pure (no fs, no GPU): the renderer builds it, main validates it with `parseLastGood` before it
+ * touches the disk, and both read it back through the same function (a bad / foreign file is
+ * dropped entry by entry, never trusted).
+ */
+import { MAX_CODE_BYTES, utf8Length } from './ipc-validation';
+
+export const LAST_GOOD_VERSION = 1;
+export const LAST_GOOD_FILE = 'last-good.json';
+const MAX_ENTRIES = 256;
+const MAX_ID_LEN = 128;
+
+/** A param value as the registry stores it: number, bool, enum string, or a vector / colour. */
+export type LastGoodParam = number | boolean | string | number[];
+
+export interface LastGood {
+  version: typeof LAST_GOOD_VERSION;
+  sources: Record<string, string>;
+  params: Record<string, LastGoodParam>;
+}
+
+export function emptyLastGood(): LastGood {
+  return { version: LAST_GOOD_VERSION, sources: {}, params: {} };
+}
+
+function isParam(v: unknown): v is LastGoodParam {
+  if (typeof v === 'number') return Number.isFinite(v);
+  if (typeof v === 'boolean' || typeof v === 'string')
+    return typeof v !== 'string' || v.length < 256;
+  return (
+    Array.isArray(v) &&
+    v.length <= 16 &&
+    v.every((x) => typeof x === 'number' && Number.isFinite(x))
+  );
+}
+
+/** The parsed file, or null when `raw` is not a last-good document of this version. */
+export function parseLastGood(raw: unknown): LastGood | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (r['version'] !== LAST_GOOD_VERSION) return null;
+  const out = emptyLastGood();
+  const src = r['sources'];
+  if (typeof src === 'object' && src !== null) {
+    for (const [id, text] of Object.entries(src).slice(0, MAX_ENTRIES)) {
+      if (id.length <= MAX_ID_LEN && typeof text === 'string' && utf8Length(text) <= MAX_CODE_BYTES)
+        out.sources[id] = text;
+    }
+  }
+  const params = r['params'];
+  if (typeof params === 'object' && params !== null) {
+    for (const [id, v] of Object.entries(params).slice(0, MAX_ENTRIES)) {
+      if (id.length <= MAX_ID_LEN && isParam(v)) out.params[id] = v;
+    }
+  }
+  return out;
+}
+
+/** Throws unless `raw` is a last-good document (IPC argument check). */
+export function assertLastGood(raw: unknown): asserts raw is LastGood {
+  if (parseLastGood(raw) === null) throw new Error('invalid last-good document');
+}

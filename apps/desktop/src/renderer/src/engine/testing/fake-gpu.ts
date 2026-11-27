@@ -4,8 +4,8 @@ import { vi } from 'vitest';
 
 /** Minimal fake WebGPU: records calls, pipelines remember their shader code. */
 export function fakeGpu() {
-  let lose: (info: GPUDeviceLostInfo) => void = () => {};
-  const lost = new Promise<GPUDeviceLostInfo>((r) => (lose = r));
+  // One `lost` promise per device: after a loss the host asks the adapter for a NEW device (T410).
+  const losers: Array<(info: GPUDeviceLostInfo) => void> = [];
   const pipelineGate = new Map<string, Promise<void>>();
   const computeSetPipeline: unknown[] = [];
   const computeSetBindGroup: unknown[] = [];
@@ -22,7 +22,13 @@ export function fakeGpu() {
     destroy: vi.fn(),
   });
   const textures: ReturnType<typeof texture>[] = [];
-  const device = {
+  const makeDevice = () => {
+    let lose: (info: GPUDeviceLostInfo) => void = () => {};
+    const lost = new Promise<GPUDeviceLostInfo>((r) => (lose = r));
+    losers.push(lose);
+    return buildDevice(lost);
+  };
+  const buildDevice = (lost: Promise<GPUDeviceLostInfo>) => ({
     lost,
     features: new Set<string>(),
     limits: { maxTextureDimension2D: 8192 },
@@ -95,8 +101,19 @@ export function fakeGpu() {
       }),
       finish: () => ({}),
     })),
+  });
+  const devices: ReturnType<typeof makeDevice>[] = [];
+  const device = makeDevice();
+  devices.push(device);
+  /** The first request gets `device`; every later one (recovery) a fresh device. */
+  const adapter = {
+    requestDevice: vi.fn(async () => {
+      if (adapter.requestDevice.mock.calls.length === 1) return device;
+      const d = makeDevice();
+      devices.push(d);
+      return d;
+    }),
   };
-  const adapter = { requestDevice: vi.fn(async () => device) };
   const gpu = {
     requestAdapter: vi.fn(async () => adapter),
     getPreferredCanvasFormat: () => 'bgra8unorm',
@@ -127,8 +144,11 @@ export function fakeGpu() {
     context,
     canvas: canvas as unknown as HTMLCanvasElement,
     rawCanvas: canvas,
+    /** Every device acquired so far (the recovery's new devices follow the first). */
+    devices,
+    /** Lose the newest device. */
     lose: (reason: GPUDeviceLostReason = 'unknown') =>
-      lose({ reason, message: 'gone' } as GPUDeviceLostInfo),
+      losers[losers.length - 1]!({ reason, message: 'gone' } as GPUDeviceLostInfo),
     /** Block pipeline creation for `code` until the returned function is called. */
     gate(code: string) {
       let open = () => {};
