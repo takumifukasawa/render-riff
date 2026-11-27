@@ -13,6 +13,12 @@ import { buildMenuTemplate } from './menu';
 import { CHANNELS } from '../shared/channels';
 import { ROLE_TITLE, type AppRole } from '../shared/app-windows';
 import { besideBounds, createPortLinker, createReloadGuard } from './app-windows';
+import { createOutputPlacer, type OutputPlacer } from './output-placement';
+import {
+  loadPlacementSettings,
+  registerPlacementIpc,
+  savePlacementSettings,
+} from './placement-ipc';
 import { createMeasureWriter } from './measure-writer';
 import { installMonitorWindows } from './monitor-windows';
 import { isSmokeMode, runSmoke } from './smoke';
@@ -25,7 +31,9 @@ import {
   windowOptionsFor,
 } from './window-options';
 
+let placer: OutputPlacer | null = null;
 const sketchIpc = registerSketchIpc();
+registerPlacementIpc(() => placer);
 registerLastGoodIpc();
 
 // Background launch (agents/tests): no activation, no Dock icon, no focus steal.
@@ -75,6 +83,9 @@ function createAppWindow(role: AppRole): BrowserWindow {
   const win = new BrowserWindow({
     ...(output ? OUTPUT_SIZE : { width: 1280, height: 800 }),
     title: ROLE_TITLE[role],
+    // The output window is a projection surface: frameless (no title bar / menu bar space) and
+    // allowed to be as large as a display so setBounds(display.bounds) is not clamped (T412).
+    ...(output ? { frame: false, enableLargerThanScreen: true } : {}),
     ...opts.offscreen,
     show: output ? false : opts.show,
     backgroundColor: '#000000',
@@ -90,20 +101,11 @@ function createAppWindow(role: AppRole): BrowserWindow {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   if (output || opts.showInactiveOnReady)
     win.once('ready-to-show', () => {
-      if (output && !opts.offscreen) {
-        // foreground: next to the editor, without taking focus from it
-        const ed = live('editor');
-        if (ed)
-          win.setBounds(
-            besideBounds(
-              ed.getBounds(),
-              OUTPUT_SIZE,
-              screen.getAllDisplays().map((d) => d.workArea),
-            ),
-          );
-      }
+      // placement (output): off-screen in background mode, else beside the editor / on the chosen
+      // display; shown inactive so it never takes focus from the editor
       // showInactive() orders the window front (macOS); in background mode it is off-screen.
-      win.showInactive();
+      if (output && placer) placer.place(true);
+      else win.showInactive();
       if (!opts.offscreen) return;
       const b = win.getBounds();
       console.log(
@@ -132,6 +134,21 @@ function createAppWindow(role: AppRole): BrowserWindow {
 }
 
 function createOutputWindow(): void {
+  const background = isBackgroundMode(process.env);
+  placer = createOutputPlacer({
+    getWindow: () => live('output'),
+    getEditorBounds: () => live('editor')?.getBounds() ?? null,
+    screen,
+    background,
+    size: OUTPUT_SIZE,
+    initial: loadPlacementSettings(background),
+    onSettings: background ? undefined : savePlacementSettings,
+    onChange: (st) => {
+      const ed = live('editor');
+      if (ed && !ed.webContents.isDestroyed()) ed.webContents.send(CHANNELS.placementChanged, st);
+    },
+    log: (l) => console.log(l),
+  });
   const win = createAppWindow('output');
   // Monitor windows (T421) are children of the output page (its renderer draws into them).
   installMonitorWindows(win, process.env, displayBounds);
@@ -155,6 +172,8 @@ function createEditorWindow(): void {
   // the editor shows the sketch files (external-change pushes) and the capture status
   sketchIpc.watchFor(win);
   capture?.addStatusWindow(win);
+  // the output goes beside the editor: place it again once the editor has its real bounds
+  win.once('ready-to-show', () => placer?.place(false));
   // children: none (monitor windows belong to the output page)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }

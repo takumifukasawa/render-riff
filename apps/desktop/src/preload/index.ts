@@ -9,6 +9,7 @@ import { createCaptureApi } from './capture';
 import { createEnginePortApi } from './engine-port';
 import { createLastGoodApi } from './last-good';
 import { createSketchApi } from './sketch';
+import type { PlacementState } from '../shared/output-placement';
 
 function createMenuApi(): PreloadApi['menu'] {
   return {
@@ -17,6 +18,21 @@ function createMenuApi(): PreloadApi['menu'] {
       ipcRenderer.on(CHANNELS.menuStage3Toggle, listener);
       return () => {
         ipcRenderer.removeListener(CHANNELS.menuStage3Toggle, listener);
+      };
+    },
+  };
+}
+
+function createPlacementApi(): PreloadApi['placement'] {
+  return {
+    get: () => ipcRenderer.invoke(CHANNELS.placementGet) as Promise<PlacementState>,
+    set: (settings) =>
+      ipcRenderer.invoke(CHANNELS.placementSet, settings) as Promise<PlacementState>,
+    onChange: (cb) => {
+      const listener = (_e: unknown, s: PlacementState) => cb(s);
+      ipcRenderer.on(CHANNELS.placementChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(CHANNELS.placementChanged, listener);
       };
     },
   };
@@ -48,6 +64,7 @@ const api: PreloadApi = {
   sketch: createSketchApi(ipcRenderer),
   menu: createMenuApi(),
   lastGood: createLastGoodApi(ipcRenderer),
+  placement: createPlacementApi(),
   engine: createEnginePortApi(ipcRenderer, (port) => {
     window.postMessage({ type: ENGINE_PORT_TAG }, '*', [port]);
   }),

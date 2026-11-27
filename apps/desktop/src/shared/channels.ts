@@ -29,4 +29,8 @@ export const CHANNELS = {
   captureRequestPort: 'capture:request-port',
   /** main -> preload (both app windows): one end of the editor <-> output MessageChannelMain (T411). */
   enginePort: 'engine:port',
+  /** Output window placement (T412): editor -> main `get` / `set` (invoke), main -> editor `changed`. */
+  placementGet: 'placement:get',
+  placementSet: 'placement:set',
+  placementChanged: 'placement:changed',
 } as const;

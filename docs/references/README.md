@@ -18,5 +18,6 @@
 
 | [tint-probes.md](tint-probes.md) | 自前（T401, `e2e/tint-probes.ts` + `.spec.ts`、Electron 45.5 / Chromium 156 の Tint） | 2026-11-27 | naga は通すが Tint が弾く GLSL の形と回避策の一覧、実パスでの e2e、Electron 更新後の再実行手順（`npm run test:tint-probes`） |
 
+| [output-placement-checklist.md](output-placement-checklist.md) | 自前（T412、実機の投影先ディスプレイで人間が確認する手順） | 2026-11-27 | 出力ウィンドウを外部ディスプレイ / プロジェクターに載せたときの確認項目（メニューバー、前面順、抜き差し、fps、Spaces）と結果の記入欄（段階4 受け入れ A9） |
 - 元 URL と取得日を必ず書く（腐敗の検知に使う）。
 - 全文コピーではなく、このプロジェクトが依存している部分の抜粋にする。

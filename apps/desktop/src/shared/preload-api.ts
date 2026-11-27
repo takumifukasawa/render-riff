@@ -9,6 +9,7 @@ import type {
 } from './capture';
 import type { CompileRequest, CompileResponse } from './compiler-protocol';
 import type { LastGood } from './last-good';
+import type { PlacementSettings, PlacementState } from './output-placement';
 
 /** Shape of `window.api` exposed by the preload script. Later tasks extend it. */
 export interface SketchApi {
@@ -94,6 +95,18 @@ export interface EnginePortApi {
   requestPort(): void;
 }
 
+/**
+ * Output window placement (T412, decision 0011 #5). Main owns the window, so this is IPC to main
+ * (not the editor <-> output port). In background mode `set` is accepted and remembered but the
+ * window stays off-screen (`state.target === 'offscreen'`).
+ */
+export interface PlacementApi {
+  get(): Promise<PlacementState>;
+  set(settings: PlacementSettings): Promise<PlacementState>;
+  /** Pushed on every re-placement (display added / removed / changed, new settings). */
+  onChange(cb: (s: PlacementState) => void): () => void;
+}
+
 export interface PreloadApi {
   versions: { electron: string; chrome: string };
   compiler: {
@@ -107,4 +120,5 @@ export interface PreloadApi {
   menu: MenuApi;
   lastGood: LastGoodApi;
   engine: EnginePortApi;
+  placement: PlacementApi;
 }
