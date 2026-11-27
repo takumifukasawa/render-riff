@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ParamRegistry } from '@render-riff/params';
 import {
   DEFAULT_BLOOM_SETTINGS,
+  DEFAULT_FULL_PASS_SETTINGS,
+  DEFAULT_GRADE_SETTINGS,
   DEFAULT_TONEMAP_SETTINGS,
 } from '@render-riff/render-graph/standard';
 import { createPostParams, fixedPostSettings, postSettings } from './post-params';
@@ -9,7 +11,10 @@ import { createPostParams, fixedPostSettings, postSettings } from './post-params
 describe('post params (T407)', () => {
   it('global ids bloom.* / tonemap.*, defaults = the standard pass defaults', () => {
     const p = createPostParams();
-    expect(p.values()).toEqual({
+    const v = p.values();
+    expect(
+      Object.fromEntries(Object.entries(v).filter(([k]) => /^(bloom|tonemap)\./.test(k))),
+    ).toEqual({
       'bloom.enabled': true,
       'bloom.threshold': 1,
       'bloom.knee': 0.5,
@@ -70,5 +75,53 @@ describe('post params (T407)', () => {
     const s = fixedPostSettings({ enabled: false }, { mode: 'none', exposure: -3 });
     expect(s.bloom()).toEqual({ ...DEFAULT_BLOOM_SETTINGS, enabled: false });
     expect(s.tonemap()).toEqual({ mode: 'none', exposure: -3 });
+  });
+
+  it('grade + full pass params (T409): ids, defaults = the settings defaults, MIDI-bindable', () => {
+    const p = createPostParams();
+    const v = p.values();
+    expect(v['grade.recolor.enabled']).toBe(false);
+    expect(v['grade.blackout']).toBe(0);
+    expect(v['grade.vignette.intensity']).toBe(0);
+    expect(v['grade.ca.amount']).toBe(0);
+    expect(v['grade.lut.strength']).toBe(0);
+    expect(v['grade.user0']).toBe(0);
+    expect(v['fullpass.enabled']).toBe(false);
+    expect(v['fullpass.mode']).toBe('scene');
+    expect(v['fullpass.blend']).toBe('replace');
+    expect(v['fullpass.scale']).toBe(1);
+    expect(v['fullpass.p7']).toBe(0);
+    const s = postSettings(p);
+    expect(s.grade!()).toEqual(DEFAULT_GRADE_SETTINGS);
+    expect(s.fullPass!()).toEqual(DEFAULT_FULL_PASS_SETTINGS);
+    for (const [id, val] of [
+      ['grade.blackout', 0.5],
+      ['grade.vignette.intensity', 0.3],
+      ['grade.ca.amount', 0.02],
+      ['grade.lut.strength', 0.8],
+      ['grade.user2', 0.7],
+      ['grade.recolor.enabled', true],
+      ['fullpass.enabled', true],
+      ['fullpass.mode', 'post'],
+      ['fullpass.blend', 'add'],
+      ['fullpass.scale', 0.5],
+      ['fullpass.p3', 0.25],
+    ] as const)
+      expect(p.set(id, val)).toBe(true);
+    expect(s.grade!()).toMatchObject({
+      blackout: 0.5,
+      vignette: { intensity: 0.3 },
+      ca: { amount: 0.02 },
+      lutStrength: 0.8,
+      user: [0, 0, 0.7, 0],
+      recolor: { enabled: true },
+    });
+    expect(s.fullPass!()).toMatchObject({ enabled: true, mode: 'post', blend: 'add', scale: 0.5 });
+    expect(s.fullPass!().params[3]).toBe(0.25);
+    // every scalar a performer would map is MIDI-bindable
+    for (const id of ['grade.blackout', 'grade.ca.amount', 'fullpass.p0', 'grade.lut.strength'])
+      expect(p.registry.resolve(id)!.decl.midi).toBe(true);
+    p.reset();
+    expect(s.grade!()).toEqual(DEFAULT_GRADE_SETTINGS);
   });
 });

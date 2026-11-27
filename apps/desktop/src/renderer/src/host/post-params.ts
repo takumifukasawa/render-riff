@@ -12,9 +12,18 @@ import { defineParams, ParamRegistry, ParamSet, type ParamValue } from '@render-
 import {
   BLOOM_MAX_LEVELS,
   DEFAULT_BLOOM_SETTINGS,
+  DEFAULT_FULL_PASS_SETTINGS,
+  DEFAULT_GRADE_SETTINGS,
   DEFAULT_TONEMAP_SETTINGS,
+  FULL_PASS_BLENDS,
+  FULL_PASS_MODES,
+  FULL_PASS_PARAMS,
   TONEMAP_MODES,
   type BloomSettings,
+  type FullPassBlend,
+  type FullPassMode,
+  type FullPassSettings,
+  type GradeSettings,
   type PostSettingsSource,
   type TonemapMode,
   type TonemapSettings,
@@ -117,9 +126,191 @@ export const TONEMAP_PARAMS = defineParams('tonemap', [
   },
 ]);
 
+const G = DEFAULT_GRADE_SETTINGS;
+
+/**
+ * The built-in grade operations (T409): Recolor, Blackout, Vignette, chromatic aberration, LUT
+ * strength, and `user0..3` = `rrParam(0..3)` of the user `grade()` slot. Math: grade-math.ts.
+ */
+export const GRADE_PARAMS = defineParams('grade', [
+  {
+    id: 'recolor.enabled',
+    label: 'recolor',
+    group: 'grade',
+    type: 'bool',
+    default: G.recolor.enabled,
+    midi: true,
+  },
+  {
+    id: 'recolor.amount',
+    label: 'recolor amount',
+    group: 'grade',
+    type: 'float',
+    default: G.recolor.amount,
+    min: 0,
+    max: 1,
+    midi: true,
+    description: 'Mix of the luminance-mapped gradient over the picture.',
+  },
+  {
+    id: 'recolor.dark',
+    label: 'recolor dark',
+    group: 'grade',
+    type: 'color',
+    default: G.recolor.dark,
+  },
+  {
+    id: 'recolor.mid',
+    label: 'recolor mid',
+    group: 'grade',
+    type: 'color',
+    default: G.recolor.mid,
+  },
+  {
+    id: 'recolor.light',
+    label: 'recolor light',
+    group: 'grade',
+    type: 'color',
+    default: G.recolor.light,
+  },
+  {
+    id: 'blackout',
+    label: 'blackout',
+    group: 'grade',
+    type: 'float',
+    default: G.blackout,
+    min: 0,
+    max: 1,
+    midi: true,
+    description: 'Fade to black (1 = black).',
+  },
+  {
+    id: 'vignette.intensity',
+    label: 'vignette',
+    group: 'grade',
+    type: 'float',
+    default: G.vignette.intensity,
+    min: 0,
+    max: 1,
+    midi: true,
+  },
+  {
+    id: 'vignette.smoothness',
+    label: 'vignette smoothness',
+    group: 'grade',
+    type: 'float',
+    default: G.vignette.smoothness,
+    min: 0,
+    max: 1,
+    midi: true,
+    description: 'Width of the falloff (0 = only the very corners, 1 = from the centre).',
+  },
+  {
+    id: 'ca.amount',
+    label: 'chromatic aberration',
+    group: 'grade',
+    type: 'float',
+    default: G.ca.amount,
+    min: 0,
+    max: 0.05,
+    midi: true,
+    description: 'Red / blue split in UV units (0.01 = 1 % of the width at the edge).',
+  },
+  {
+    id: 'ca.radial',
+    label: 'CA radial',
+    group: 'grade',
+    type: 'float',
+    default: G.ca.radial,
+    min: 0,
+    max: 1,
+    midi: true,
+    description: '0 = constant horizontal split, 1 = grows from the centre.',
+  },
+  {
+    id: 'lut.strength',
+    label: 'LUT',
+    group: 'grade',
+    type: 'float',
+    default: G.lutStrength,
+    min: 0,
+    max: 1,
+    midi: true,
+    description: 'Mix of the 3D LUT (.cube, command grade.lut) over the picture.',
+  },
+  ...[0, 1, 2, 3].map((i) => ({
+    id: `user${i}`,
+    label: `grade user ${i}`,
+    group: 'grade',
+    type: 'float' as const,
+    default: 0,
+    min: 0,
+    max: 1,
+    midi: true,
+    description: `rrParam(${i}) in the user grade() slot.`,
+  })),
+]);
+
+const F = DEFAULT_FULL_PASS_SETTINGS;
+
+/** The full fragment-shader pass (T409): placement, blend, own resolution scale, `rrParam(0..7)`. */
+export const FULL_PASS_PARAM_DECLS = defineParams('fullpass', [
+  {
+    id: 'enabled',
+    label: 'full pass',
+    group: 'fullpass',
+    type: 'bool',
+    default: F.enabled,
+    midi: true,
+  },
+  {
+    id: 'mode',
+    label: 'placement',
+    group: 'fullpass',
+    type: 'enum',
+    default: F.mode,
+    options: FULL_PASS_MODES,
+    description:
+      'scene = before bloom (linear HDR, replaces / adds to the scene); post = after the tonemap.',
+  },
+  {
+    id: 'blend',
+    label: 'blend',
+    group: 'fullpass',
+    type: 'enum',
+    default: F.blend,
+    options: FULL_PASS_BLENDS,
+    description: 'replace = the shader output overwrites the target; add = added to it.',
+  },
+  {
+    id: 'scale',
+    label: 'scale',
+    group: 'fullpass',
+    type: 'float',
+    default: F.scale,
+    min: 0.25,
+    max: 1,
+    step: 0.25,
+    description: "The pass's own resolution scale (decision 0011 #13).",
+  },
+  ...Array.from({ length: FULL_PASS_PARAMS }, (_, i) => ({
+    id: `p${i}`,
+    label: `full pass p${i}`,
+    group: 'fullpass',
+    type: 'float' as const,
+    default: 0,
+    min: 0,
+    max: 1,
+    midi: true,
+    description: `rrParam(${i}) in the full pass shader.`,
+  })),
+]);
+
 export interface PostParams {
   bloom: ParamSet<typeof BLOOM_PARAMS.params>;
   tonemap: ParamSet<typeof TONEMAP_PARAMS.params>;
+  grade: ParamSet<typeof GRADE_PARAMS.params>;
+  fullpass: ParamSet<typeof FULL_PASS_PARAM_DECLS.params>;
   /** Both sets (register them where MIDI bindings resolve). */
   sets: readonly ParamSet[];
   /** Registry of the two sets (`bloom.*`, `tonemap.*`). */
@@ -135,13 +326,19 @@ export interface PostParams {
 export function createPostParams(): PostParams {
   const bloom = new ParamSet(BLOOM_PARAMS);
   const tonemap = new ParamSet(TONEMAP_PARAMS);
+  const grade = new ParamSet(GRADE_PARAMS);
+  const fullpass = new ParamSet(FULL_PASS_PARAM_DECLS);
   const registry = new ParamRegistry();
   registry.register(bloom);
   registry.register(tonemap);
+  registry.register(grade);
+  registry.register(fullpass);
   return {
     bloom,
     tonemap,
-    sets: [bloom, tonemap],
+    grade,
+    fullpass,
+    sets: [bloom, tonemap, grade, fullpass],
     registry,
     set(id, value) {
       const r = registry.resolve(id);
@@ -157,6 +354,8 @@ export function createPostParams(): PostParams {
     reset() {
       bloom.reset();
       tonemap.reset();
+      grade.reset();
+      fullpass.reset();
     },
   };
 }
@@ -167,6 +366,21 @@ export function postSettings(p: PostParams): PostSettingsSource {
   const t = p.tonemap.values();
   const bloomOut: BloomSettings = { ...DEFAULT_BLOOM_SETTINGS };
   const toneOut: TonemapSettings = { ...DEFAULT_TONEMAP_SETTINGS };
+  const g = p.grade.values();
+  const gAny = g as unknown as Record<string, number>;
+  const gradeOut: GradeSettings = {
+    ...DEFAULT_GRADE_SETTINGS,
+    recolor: { ...DEFAULT_GRADE_SETTINGS.recolor },
+    vignette: { ...DEFAULT_GRADE_SETTINGS.vignette },
+    ca: { ...DEFAULT_GRADE_SETTINGS.ca },
+    user: [0, 0, 0, 0],
+  };
+  const userOut = gradeOut.user as [number, number, number, number];
+  const fv = p.fullpass.values();
+  const fvAny = fv as unknown as Record<string, number>;
+  const fullParams: number[] = new Array<number>(FULL_PASS_PARAMS).fill(0);
+  const fullOut: FullPassSettings = { ...DEFAULT_FULL_PASS_SETTINGS, params: fullParams };
+  const fullKeys = fullParams.map((_, i) => `p${i}` as const);
   return {
     bloom: () => {
       bloomOut.enabled = b.enabled;
@@ -183,6 +397,29 @@ export function postSettings(p: PostParams): PostSettingsSource {
       toneOut.exposure = t.exposure;
       return toneOut;
     },
+    grade: () => {
+      gradeOut.recolor.enabled = g['recolor.enabled'];
+      gradeOut.recolor.amount = g['recolor.amount'];
+      gradeOut.recolor.dark = g['recolor.dark'];
+      gradeOut.recolor.mid = g['recolor.mid'];
+      gradeOut.recolor.light = g['recolor.light'];
+      gradeOut.blackout = g.blackout;
+      gradeOut.vignette.intensity = g['vignette.intensity'];
+      gradeOut.vignette.smoothness = g['vignette.smoothness'];
+      gradeOut.ca.amount = g['ca.amount'];
+      gradeOut.ca.radial = g['ca.radial'];
+      gradeOut.lutStrength = g['lut.strength'];
+      for (let i = 0; i < 4; i++) userOut[i] = gAny[`user${i}`] ?? 0;
+      return gradeOut;
+    },
+    fullPass: () => {
+      fullOut.enabled = fv.enabled;
+      fullOut.mode = fv.mode as FullPassMode;
+      fullOut.blend = fv.blend as FullPassBlend;
+      fullOut.scale = fv.scale;
+      for (let i = 0; i < fullKeys.length; i++) fullParams[i] = fvAny[fullKeys[i]!] ?? 0;
+      return fullOut;
+    },
   };
 }
 
@@ -193,5 +430,5 @@ export function fixedPostSettings(
 ): PostSettingsSource {
   const b = { ...DEFAULT_BLOOM_SETTINGS, ...bloom };
   const t = { ...DEFAULT_TONEMAP_SETTINGS, ...tonemap };
-  return { bloom: () => b, tonemap: () => t };
+  return { bloom: () => b, tonemap: () => t, grade: () => DEFAULT_GRADE_SETTINGS };
 }

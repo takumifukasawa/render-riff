@@ -18,6 +18,8 @@ import {
   laneFunction,
   laneFunctions,
   loadLaneSources,
+  POST_FULLPASS_FUNCTION_ID,
+  POST_GRADE_FUNCTION_ID,
 } from './app-functions';
 import { functionPath } from './registry';
 
@@ -45,6 +47,8 @@ function fakeLayer(ids: string[], sources: Record<string, string> = {}) {
   } as unknown as AppVfxLayer;
   return { layer, applyUpdate, sources };
 }
+
+const LANE_ID_FOR_TEST = 'vfx.pointcloud.update';
 
 describe('app editable functions', () => {
   it('registers the stage-1 acceleration first, then one update per configured lane', () => {
@@ -111,7 +115,9 @@ describe('app editable functions', () => {
   it('registers the field fieldUpdate after the lanes, on its own file', () => {
     const reg = getFunctionRegistry({ apply: vi.fn(), defaultText: () => '' });
     const ids = reg.list().map((f) => f.id);
-    expect(ids[ids.length - 1]).toBe(FIELD_FUNCTION_ID);
+    expect(ids.indexOf(FIELD_FUNCTION_ID)).toBeGreaterThan(ids.indexOf(LANE_ID_FOR_TEST));
+    // T409: the post chain's two functions follow the field
+    expect(ids.slice(-2)).toEqual([POST_GRADE_FUNCTION_ID, POST_FULLPASS_FUNCTION_ID]);
     const fn = reg.get(FIELD_FUNCTION_ID)!;
     expect(functionPath(fn)).toBe('sketches/field/fieldUpdate.glsl');
     expect(fn.defaultText()).toContain('float fieldUpdate(float density');

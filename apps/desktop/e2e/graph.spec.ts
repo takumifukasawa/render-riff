@@ -40,9 +40,12 @@ test('stage 1 draws on the graph at 1080p (not the canvas size), letterboxed int
     passes: [
       'stage1-clear',
       'stage1-particles',
+      'fullPass.scene',
       'bloom',
       'tonemap',
+      'fullPass.post',
       'grade',
+      'gradeUser',
       'post-fallback',
       'encode',
       'present',

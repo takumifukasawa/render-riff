@@ -66,6 +66,22 @@ export interface RenderRiffTestHook {
   capture: { frames(): CaptureLogEntry[] };
   functions?: FunctionsHook;
   graph: GraphTestHook;
+  /**
+   * T409: apply `text` to `post.grade` / `post.fullpass` on the engine side (the editor path
+   * without the editor): status, diagnostics, and the apply latency (key press -> first frame).
+   */
+  userPass: {
+    apply(
+      id: string,
+      text: string,
+    ): Promise<{
+      status: string;
+      diagnostics: EditorDiagnostic[] | null;
+      totalMs: number;
+      /** Phase times of the apply (ms): compile round trip, WASM convert, module, compilation info, pipeline, press -> swap. */
+      phases: Record<string, number | null>;
+    }>;
+  };
   /** Last-good persistence (T410): resolves once the saved document was applied at start. */
   lastGood: { restored(): Promise<void> };
 }
@@ -132,6 +148,26 @@ export function installTestHooks(deps: {
     readParticles: async (n) => [...(await engine.readParticles(n))],
     metrics: () => ctl.metrics.samples(),
     graph: graphTestHook(engine.host),
+    userPass: {
+      apply: async (id, text) => {
+        const o = await service.userPasses?.apply(id, text);
+        if (!o) throw new Error(`no user pass ${id} (compiler unavailable?)`);
+        return {
+          status: o.status,
+          diagnostics: o.diagnostics ? [...o.diagnostics] : null,
+          totalMs: o.sample.totalMs,
+          phases: {
+            compileRoundTrip: o.sample.compileReturnedAt! - o.sample.compileSentAt,
+            convertMs: o.sample.convertMs,
+            moduleMs: o.sample.moduleMs,
+            compilationInfoMs: o.sample.compilationInfoMs,
+            pipelineMs: o.sample.pipelineMs,
+            engineMs: o.sample.engineReturnedAt! - o.sample.engineSentAt!,
+            swapWaitMs: o.sample.firstFrameAt! - o.sample.engineReturnedAt!,
+          },
+        };
+      },
+    },
     lastGood: { restored: () => service.restored },
     ...(deps.functions ? { functions: deps.functions } : {}),
   };

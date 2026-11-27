@@ -16,6 +16,8 @@ import type { EditorDiagnostic } from '../editor/diagnostics';
 import {
   FIELD_FUNCTION_ID,
   FREE_PARTICLES_FUNCTION_ID,
+  POST_FULLPASS_FUNCTION_ID,
+  POST_GRADE_FUNCTION_ID,
   laneFunctionId,
   laneFunctions,
 } from '../editor/functions/app-functions';
@@ -31,6 +33,12 @@ import { MEASURE_COUNT, runMeasure } from '../live/measure';
 import { applyFieldUpdate } from '../stage3/field/active-field';
 import { createStage3Runtime, STAGE3_AUTOSHOW, type Stage3Runtime } from '../stage3/stage3-runtime';
 import { applyLaneUpdate } from '../stage3/vfx/active-layer';
+import {
+  createUserPassApply,
+  loadGradeLut,
+  type LutStatus,
+  type UserPassApply,
+} from './user-passes';
 import { attachStage3Input } from '../stage3/view/input';
 import {
   DEFAULT_SCENE_SETTINGS,
@@ -76,6 +84,8 @@ export interface EngineService {
   /** The stage-1 apply controller (null without the compiler API). Test hooks / measure only. */
   readonly controller: ApplyController | null;
   readonly engine: Engine;
+  /** T409: apply of the post chain's user pipelines (null without the compiler API). */
+  readonly userPasses: UserPassApply | null;
   stage3(): Stage3Runtime | null;
   /** Resolves once the saved last-good document was applied (or there was none). */
   readonly restored: Promise<void>;
@@ -135,6 +145,20 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     appliers.set(fn.id, (text) => applyLaneUpdate(laneId, text));
   }
   appliers.set(FIELD_FUNCTION_ID, (text) => applyFieldUpdate(text));
+
+  // T409: the post chain's user pipelines (grade slot, full fragment pass) live on the host
+  const userPasses = compiler
+    ? createUserPassApply({
+        host: d.host,
+        compile: (req) => compiler.compile(req),
+        onDiagnostics: emitDiagnostics,
+      })
+    : null;
+  if (userPasses) {
+    for (const id of [POST_GRADE_FUNCTION_ID, POST_FULLPASS_FUNCTION_ID])
+      appliers.set(id, async (text) => (await userPasses.apply(id, text)) ?? null);
+  }
+  d.host.user.inputs.midi = () => midi;
 
   // --- last-good persistence (T410): sources that went live + the param values ----------------
   // `applied` = the text of every function whose apply succeeded; `paramState` = the last known
@@ -275,6 +299,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       console.warn(`[engine] param.set: no param ${id} (stage-3 view closed?)`);
   });
 
+  let lut: LutStatus = { path: '', error: '' };
+  endpoint.onCommand('grade.lut', ({ path }) => {
+    void loadGradeLut(d.host, d.sketch, path).then((status) => {
+      lut = status;
+      if (status.error) console.warn(`[post] grade.lut: ${status.error}`);
+    });
+  });
+
   d.surfaces.subscribe((name, canvas) => {
     if (name === 'stage1') attachStage1(canvas);
     else if (name === 'gameMonitor') runtime?.setMonitor('game', canvas);
@@ -295,6 +327,16 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       runtime = null;
     }
     syncStage3();
+    // T409: the user pipelines belonged to the lost device; build them again from the last-good
+    // sources. Not awaited: an apply resolves at a frame boundary and the loop restarts after
+    // the restore handlers (the passes draw their defaults until the swap).
+    for (const id of [POST_GRADE_FUNCTION_ID, POST_FULLPASS_FUNCTION_ID]) {
+      const text = applied.get(id);
+      if (text !== undefined)
+        void appliers
+          .get(id)?.(text)
+          .catch(() => null);
+    }
   });
 
   // --- panic action (T410): works with the editor / stage-3 view in any state --------------------
@@ -401,7 +443,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         particleCount: s.particleCount,
         computeRevision: s.computeRevision,
         host: d.host.stats(),
-        post: d.host.post.values(),
+        post: {
+          ...d.host.post.values(),
+          'grade.lut.path': lut.path,
+          'grade.lut.error': lut.error,
+        },
       },
       stage3: runtime?.snapshot() ?? null,
     });
@@ -439,5 +485,5 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         })()
       : Promise.resolve();
 
-  return { controller, engine, stage3: () => runtime, restored };
+  return { controller, engine, userPasses, stage3: () => runtime, restored };
 }

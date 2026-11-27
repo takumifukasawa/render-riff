@@ -35,9 +35,12 @@ describe('post chain (bloom -> tonemap -> grade)', () => {
     const json = g.toJSON();
     expect(json.passes.map((p) => [p.name, p.queue])).toEqual([
       ['clear', 'opaque'],
+      ['fullPass.scene', 'post'],
       ['bloom', 'post'],
       ['tonemap', 'post'],
+      ['fullPass.post', 'post'],
       ['grade', 'post'],
+      ['gradeUser', 'post'],
     ]);
     expect(json.passes.find((p) => p.name === 'tonemap')).toMatchObject({
       reads: ['scene', POST_NAMES.bloomCombine],
@@ -45,7 +48,15 @@ describe('post chain (bloom -> tonemap -> grade)', () => {
     });
     expect(json.passes.find((p) => p.name === 'grade')).toMatchObject({
       reads: [POST_NAMES.tonemapped],
+      writes: [POST_NAMES.gradeBuiltin],
+    });
+    expect(json.passes.find((p) => p.name === 'gradeUser')).toMatchObject({
+      reads: [POST_NAMES.gradeBuiltin],
       writes: [POST_NAMES.graded],
+    });
+    expect(json.passes.find((p) => p.name === 'fullPass.scene')).toMatchObject({
+      reads: ['scene'],
+      writes: ['scene'],
     });
     const created = device.log.calls.filter((c) => c.startsWith('createTexture'));
     expect(created).toEqual(
@@ -56,6 +67,13 @@ describe('post chain (bloom -> tonemap -> grade)', () => {
         'createTexture v/graded 256x144 rgba16float',
       ]),
     );
+    // the panic bypass skips the passes that run user code (T410 / T409)
+    expect(
+      g
+        .passes()
+        .filter((p) => p.user)
+        .map((p) => p.name),
+    ).toEqual(['fullPass.scene', 'fullPass.post', 'gradeUser']);
     expect(g.validate([{ name: 'v' }])).toEqual({ errors: [], warnings: [] });
   });
 
@@ -77,6 +95,7 @@ describe('post chain (bloom -> tonemap -> grade)', () => {
       'render bloom combine 0',
       'render tonemap',
       'render grade',
+      'render gradeUser',
     ]);
   });
 
@@ -87,7 +106,12 @@ describe('post chain (bloom -> tonemap -> grade)', () => {
     expect(bloomLevelCount({ ...DEFAULT_BLOOM_SETTINGS, levels: 99 }, 4)).toBe(4);
     expect(bloomLevelCount({ ...DEFAULT_BLOOM_SETTINGS, levels: 0 }, 4)).toBe(1);
     settings.bloom = { ...settings.bloom, enabled: false };
-    expect(frame()).toEqual(['render graph clear', 'render tonemap', 'render grade']);
+    expect(frame()).toEqual([
+      'render graph clear',
+      'render tonemap',
+      'render grade',
+      'render gradeUser',
+    ]);
   });
 
   it('uniforms: threshold / knee, the level weights from spread, the tonemap block', () => {

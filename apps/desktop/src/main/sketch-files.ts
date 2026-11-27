@@ -14,7 +14,7 @@ export const DEFAULT_ACCELERATION = `vec3 acceleration(vec3 position, vec3 veloc
 
 const NAME_RE = /^[A-Za-z0-9_-]+$/;
 /** A sketch directory holds one file per editable function (T309); this is what a file may be named. */
-export const SKETCH_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.glsl$/;
+export const SKETCH_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.(glsl|cube)$/;
 
 interface WatchEntry {
   watcher: FSWatcher;

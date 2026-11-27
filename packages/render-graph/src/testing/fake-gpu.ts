@@ -79,6 +79,7 @@ export function fakeDevice(features: string[] = []): GPUDevice & { log: FakeLog 
           : data.slice(0);
         device.queue.writes.push([b.label, bytes as ArrayBuffer]);
       },
+      writeTexture: () => log.calls.push('writeTexture'),
       submit: () => log.calls.push('submit'),
       onSubmittedWorkDone: () =>
         new Promise<undefined>((r) => pendingDone.push(() => r(undefined))),

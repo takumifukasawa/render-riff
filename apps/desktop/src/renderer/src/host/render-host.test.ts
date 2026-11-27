@@ -262,6 +262,9 @@ describe('RenderHost', () => {
   });
 });
 
+/** The post chain's passes in order (T407 / T409). */
+const POST_PASSES = ['fullPass.scene', 'bloom', 'tonemap', 'fullPass.post', 'grade', 'gradeUser'];
+
 describe('RenderHost render graph (T404)', () => {
   const pass = (name: string, queue: string, log: string[], views?: string[]) => ({
     name,
@@ -296,16 +299,7 @@ describe('RenderHost render graph (T404)', () => {
     expect(json.views[0]).toMatchObject({
       name: 'v',
       renderSize: { width: 1920, height: 1080 },
-      passes: [
-        'a-opaque',
-        'b-transparent',
-        'bloom',
-        'tonemap',
-        'grade',
-        'post-fallback',
-        'encode',
-        'present',
-      ],
+      passes: ['a-opaque', 'b-transparent', ...POST_PASSES, 'post-fallback', 'encode', 'present'],
     });
     expect(host.stats().render).toEqual({
       preset: '1080p',
@@ -316,7 +310,7 @@ describe('RenderHost render graph (T404)', () => {
     f.tick();
     expect(host.graphJSON()!.views[0]).toMatchObject({
       renderSize: { width: 320, height: 200 },
-      passes: ['b-transparent', 'bloom', 'tonemap', 'grade', 'post-fallback', 'encode', 'present'],
+      passes: ['b-transparent', ...POST_PASSES, 'post-fallback', 'encode', 'present'],
     });
     expect(once).toBe(1);
     expect(() => host.setRenderResolution('8k' as never)).toThrow();
@@ -341,9 +335,7 @@ describe('RenderHost render graph (T404)', () => {
     const json = host.graphJSON()!;
     expect(json.views[0]!.passes).toEqual([
       'o-overlay',
-      'bloom',
-      'tonemap',
-      'grade',
+      ...POST_PASSES,
       'post-fallback',
       'encode',
       'h-hud',
@@ -365,9 +357,12 @@ describe('RenderHost render graph (T404)', () => {
     expect(enc).toMatchObject({ queue: 'encode', reads: ['graded'], writes: ['encoded'] });
     const post = json.passes.filter((p) => p.queue === 'post').map((p) => [p.name, p.reads]);
     expect(post).toEqual([
+      ['fullPass.scene', ['scene']],
       ['bloom', ['scene']],
       ['tonemap', ['scene', 'bloomCombine']],
+      ['fullPass.post', ['tonemapped']],
       ['grade', ['tonemapped']],
+      ['gradeUser', ['gradeBuiltin']],
       ['post-fallback', ['scene']],
     ]);
     expect(json.passes.find((p) => p.name === 'present')).toMatchObject({
@@ -407,7 +402,7 @@ describe('RenderHost render graph (T404)', () => {
       host.graphJSON()!.views.find((v) => v.name === name)?.passes ?? null;
     f.tick();
     // T407's post chain, then the test's own post pass; one encode per view
-    const POST = ['bloom', 'tonemap', 'grade', 'post-fallback', 'post-both'];
+    const POST = [...POST_PASSES, 'post-fallback', 'post-both'];
     expect(passesOf('game')).toEqual(['opaque-both', ...POST, 'encode', 'present']);
     expect(passesOf('scene')).toEqual(['opaque-both', ...POST, 'encode', 'present']);
     expect(host.stats().render.views).toContainEqual({ name: 'scene', width: 960, height: 540 });

@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import { FRAGMENT_FRAME_BYTES, FRAME_FLOAT_COUNT, writeFrameUniform } from './fragment-contract';
+import { createUserFragment } from './user-fragment';
+
+interface Built {
+  code: string;
+}
+
+/** A device whose pipelines build after `delay(code)` and fail when the code says FAIL. */
+function stubDevice(delay: (code: string) => Promise<void> = async () => {}) {
+  const built: Built[] = [];
+  const device = {
+    pushErrorScope: () => {},
+    popErrorScope: () => Promise.resolve(null),
+    createShaderModule: (d: { code: string }) => ({
+      code: d.code,
+      getCompilationInfo: async () => ({
+        messages: d.code.includes('FAIL')
+          ? [{ type: 'error', message: 'boom', lineNum: 3, linePos: 1, offset: 0, length: 1 }]
+          : [],
+      }),
+    }),
+    createBindGroupLayout: () => ({}),
+    createPipelineLayout: () => ({}),
+    createSampler: () => ({}),
+    createTexture: () => ({ createView: () => ({}) }),
+    createRenderPipelineAsync: async (d: { fragment: { module: { code: string } } }) => {
+      await delay(d.fragment.module.code);
+      built.push({ code: d.fragment.module.code });
+      return { code: d.fragment.module.code } as unknown as GPURenderPipeline;
+    },
+  } as unknown as GPUDevice;
+  return { device, built };
+}
+
+const make = (device: GPUDevice) =>
+  createUserFragment({
+    label: 't',
+    device: () => device,
+    acquire: () => Promise.resolve(device),
+    now: () => 0,
+  });
+
+describe('user fragment pipelines (T409)', () => {
+  it('applies at the frame boundary; nothing is current before', async () => {
+    const { device } = stubDevice();
+    const f = make(device);
+    f.supersede(1);
+    const done = f.apply('A', 1);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(f.current(device)).toBeNull();
+    f.swap();
+    const r = await done;
+    expect(r.status).toBe('applied');
+    expect(r.timings.firstFrameAt).not.toBeNull();
+    expect((f.current(device) as unknown as { code: string }).code).toBe('A');
+    expect(f.revision()).toBe(1);
+  });
+
+  it('a failing edit reports the message and keeps the last good pipeline', async () => {
+    const { device } = stubDevice();
+    const f = make(device);
+    f.supersede(1);
+    const first = f.apply('GOOD', 1);
+    await new Promise((r) => setTimeout(r, 0));
+    f.swap();
+    await first;
+    f.supersede(2);
+    const bad = await f.apply('FAIL', 2);
+    expect(bad.status).toBe('failed');
+    expect(bad.messages[0]!.lineNum).toBe(3);
+    f.swap();
+    expect((f.current(device) as unknown as { code: string }).code).toBe('GOOD');
+    expect(f.revision()).toBe(1);
+  });
+
+  it('an older build finishing late never replaces a newer revision', async () => {
+    let releaseOld: () => void = () => {};
+    const { device } = stubDevice((code) =>
+      code === 'OLD' ? new Promise<void>((r) => (releaseOld = r)) : Promise.resolve(),
+    );
+    const f = make(device);
+    f.supersede(1);
+    const old = f.apply('OLD', 1);
+    f.supersede(2);
+    const next = f.apply('NEW', 2);
+    await new Promise((r) => setTimeout(r, 0));
+    f.swap();
+    expect((await next).status).toBe('applied');
+    releaseOld();
+    expect((await old).status).toBe('stale');
+    f.swap();
+    expect((f.current(device) as unknown as { code: string }).code).toBe('NEW');
+  });
+
+  it('a revision superseded before it compiled resolves stale', async () => {
+    const { device } = stubDevice();
+    const f = make(device);
+    f.supersede(1);
+    f.supersede(2);
+    expect((await f.apply('X', 1)).status).toBe('stale');
+  });
+});
+
+describe('frame uniform (fragment contract)', () => {
+  it('lays out resolution, time, audio, midi, params at the std140 offsets', () => {
+    expect(FRAME_FLOAT_COUNT * 4).toBe(FRAGMENT_FRAME_BYTES);
+    const out = new Float32Array(FRAME_FLOAT_COUNT);
+    writeFrameUniform(out, {
+      width: 640,
+      height: 360,
+      time: 2.5,
+      dt: 0.016,
+      params: [0.1, 0.2],
+      inputs: { midi: () => [0.5], audio: () => [0.25] },
+    });
+    expect(out[0]).toBe(640);
+    expect(out[1]).toBe(360);
+    expect(out[2]).toBe(2.5);
+    expect(out[4]).toBe(0.25); // audioPacked @16
+    expect(out[12]).toBe(0.5); // midiPacked @48
+    expect(out[28]).toBeCloseTo(0.1, 6); // paramsPacked @112
+    expect(out[29]).toBeCloseTo(0.2, 6);
+    expect(out[30]).toBe(0);
+  });
+});

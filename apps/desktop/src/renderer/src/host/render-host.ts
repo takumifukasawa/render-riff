@@ -40,6 +40,7 @@ import {
   type InsertAt,
   type View,
 } from '@render-riff/render-graph';
+import { createPostUser, type PostUser } from '@render-riff/render-graph/standard';
 import {
   declareHostGraph,
   ENCODE_RAW,
@@ -213,6 +214,11 @@ export class RenderHost {
   readonly accumulator: TimeAccumulator;
   /** T407: the post chain's params (`bloom.*`, `tonemap.*`), read by the graph every frame. */
   readonly post: PostParams = createPostParams();
+  /** T409: the user `grade()` slot, the full fragment pass, the LUT and their inputs. */
+  readonly user: PostUser = createPostUser({
+    device: () => this.device,
+    acquire: () => this.acquireDevice(),
+  });
   /** T410: the panic action (`panic.mode`: off / bypass / blackout), read every frame. */
   readonly panic = createPanic();
 
@@ -466,7 +472,7 @@ export class RenderHost {
     });
     // T405 / T407: linear HDR `scene` -> post (bloom, tonemap, grade) -> `encode` (sRGB, canvas
     // format) -> `hud` -> `present`.
-    declareHostGraph(g, format, postSettings(this.post), () => this.fallbackActive());
+    declareHostGraph(g, format, postSettings(this.post), this.user, () => this.fallbackActive());
     for (const { pass, at } of this.pendingPasses.splice(0)) g.add(pass, at);
     this.graph_ = g;
   }

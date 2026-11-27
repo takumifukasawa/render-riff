@@ -5,6 +5,7 @@ import { PRESETS } from '../look/presets';
 import { MonitorControl } from '../ui/MonitorControl';
 import { RenderResolutionControl } from '../ui/RenderResolutionControl';
 import { PostControl } from '../ui/PostControl';
+import { GradeControl } from '../ui/GradeControl';
 import { FailureControl } from '../ui/FailureControl';
 import { FunctionSwitcher, type FunctionSwitcherProps } from '../editor/functions/FunctionSwitcher';
 import type { LayoutMode } from './shortcuts';
@@ -94,6 +95,7 @@ export function OperatorPanel({
       )}
       <RenderResolutionControl />
       <PostControl />
+      <GradeControl />
       <FailureControl />
       <MonitorControl />
       <MidiPanel />

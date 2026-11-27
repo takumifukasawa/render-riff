@@ -762,9 +762,9 @@ test('T407: game view runs bloom -> tonemap -> grade before encode; frame span w
   // T410: the post fallback blit sits between grade and encode (draws only on failure / bypass)
   expect([at('tonemap'), at('grade'), at('post-fallback'), at('encode')]).toEqual([
     at('bloom') + 1,
-    at('bloom') + 2,
-    at('bloom') + 3,
-    at('bloom') + 4,
+    at('bloom') + 3, // T409: `fullPass.post` sits between the tonemap and grade
+    at('bloom') + 5, // ... `gradeUser` follows grade, then post-fallback (T410)
+    at('bloom') + 6,
   ]);
   const sample = async (label: string) => {
     await page.waitForTimeout(2500); // the rolling means (window 16) settle

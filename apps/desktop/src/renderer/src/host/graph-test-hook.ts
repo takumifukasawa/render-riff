@@ -37,6 +37,11 @@
  *                                     Never `window.open(name)` to reach a monitor: reusing a
  *                                     named window focuses it.
  *
+ *   graph.sample(view, name, region?) T409: at the next frame, debug-tap readback of a named
+ *                                     resource of the live host graph (`scene`, `graded`,
+ *                                     `tonemapped`, ...): mean RGBA of the region (default
+ *                                     the whole target) and whether every texel is finite
+ *
  * Plain functions over the host (no class).
  */
 import { RenderGraph } from '@render-riff/render-graph';
@@ -138,9 +143,24 @@ export interface GraphTestHook {
   timings(): GraphTimings | null;
   postProbe(spec: PostProbeSpec): Promise<PostProbeResult>;
   postTiming(o: PostTimingOptions): Promise<PostTimingResult>;
+  sample(
+    view: string,
+    name: string,
+    region?: { x: number; y: number; width: number; height: number },
+  ): Promise<SampleResult>;
   stats(): HostStats;
   diffViews(a: string, b: string): Promise<ViewDiff>;
   keyOnSurface(surface: SurfaceName, key: string, times?: number): boolean;
+}
+
+export interface SampleResult {
+  width: number;
+  height: number;
+  /** Mean RGBA over the region. */
+  mean: [number, number, number, number];
+  /** Texel (0, 0) of the region. */
+  first: [number, number, number, number];
+  finite: boolean;
 }
 
 /** One probed texel: `scene` (linear RGBA, float) and `encoded` (sRGB RGBA, 0..255). */
@@ -840,9 +860,47 @@ async function postProbe(
   }
 }
 
+function sample(
+  host: RenderHost,
+  view: string,
+  name: string,
+  region?: { x: number; y: number; width: number; height: number },
+): Promise<SampleResult> {
+  return new Promise((resolve, reject) => {
+    host.afterNextGraphFrame(() => {
+      const g = host.graph;
+      if (!g) {
+        reject(new Error('no graph'));
+        return;
+      }
+      g.readback(view, name, region)
+        .then((rb) => {
+          const n = rb.width * rb.height;
+          const sum = [0, 0, 0, 0];
+          let finite = true;
+          const ch = Math.min(4, rb.data.length / n);
+          for (let i = 0; i < n; i++)
+            for (let c = 0; c < ch; c++) {
+              const v = Number(rb.data[i * ch + c]);
+              if (!Number.isFinite(v)) finite = false;
+              sum[c]! += v;
+            }
+          const scale = rb.data instanceof Uint8Array ? 1 / 255 : 1;
+          const mean = sum.map((x) => (x / n) * scale) as SampleResult['mean'];
+          const first = [0, 1, 2, 3].map(
+            (c) => Number(rb.data[c] ?? 0) * scale,
+          ) as SampleResult['first'];
+          resolve({ width: rb.width, height: rb.height, mean, first, finite });
+        })
+        .catch(reject);
+    });
+  });
+}
+
 export function graphTestHook(host: RenderHost): GraphTestHook {
   const broken = new Map<string, GraphPass['encode']>();
   return {
+    sample: (view, name, region) => sample(host, view, name, region),
     failure: {
       loseDevice: () => host.loseDeviceForTest(),
       stats: () => host.stats(),
