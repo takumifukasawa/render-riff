@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-段階1・2 完了（main、push 済み）。段階3 完了（main、push 済み、2026-11-27）。段階4 は設計の下書き v2 と試作 S401 / S402 まで。計画: [plans/completed/stage3-rcam-look.md](plans/completed/stage3-rcam-look.md)。
+段階3 完了（main、push 済み）。段階4 は設計確定（decisions/0011・0012）、4a を実装中（ブランチ `stage4`、未 push）。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)。済み: T401〜T405、T418。検査段階: T421（scene view・monitor 窓、stage4 を取り込み済み）、T406（VFX compute node・発光・1 submit）、T407（bloom・tonemap・grade）。
 
 ## 状態
 
@@ -20,8 +20,10 @@
 
 ## NEXT（依存順）
 
-1. 段階4 の grilling: 下書き v2 の Q1〜Q29 を順に。S402 の事実（シェーダー言語・Tint・帯域）を入れて Q8・Q9・Q12・Q14 を確定。人と機材が要る確認（2 台目のディスプレイ、プロジェクター、遮蔽時の throttling）は grilling で日程を決める。
-2. 未確認のまま: Siri 等の中断からの復帰、実 Wi-Fi LAN。Wi-Fi を本番で使うなら decisions/0006 を先に。
+1. T421・T406・T407 の報告を受けて `stage4` に merge（worktree は Orca で削除）。T406 と T421 の後に、scene view に VFX / field の draw hook を登録する小タスク。
+2. 次の並列: T409（`grade` スロット + 全体を書くモード、T401 の `fragmentGrade` / `fragmentFull`）、T410（故障モード）、T408（LiMixer とのルック比較、人）。その後 T411（窓の分割）→ T412・T413。backlog-4a: T419（自動解像度）、T420（FXAA）。
+3. 小タスク: vitest の負荷時タイムアウト（tech-debt）。ユーザーの判断待ち: 既存の class 64 ファイルを一括で関数にするか、触るときに直すか。
+4. push の前に `harness check --full`（負荷が低いときに。vitest は負荷で時間切れになる）。
 
 ## 未確定事項（人間の判断待ち）
 
