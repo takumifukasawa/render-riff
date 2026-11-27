@@ -8,7 +8,8 @@
 import net from 'node:net';
 import Bonjour from 'bonjour-service';
 import {
-  MessageReader,
+  createMessageReader,
+  pushMessageReader,
   decodeMessage,
   encodeControlMessage,
   encodeFrameMessage,
@@ -178,10 +179,10 @@ export async function startFakeSender(opts: FakeSenderOptions = {}): Promise<Fak
     };
     clients.add(c);
     log(`[fake-sender] client ${sock.remoteAddress ?? '?'}:${sock.remotePort ?? '?'} connected`);
-    const reader = new MessageReader({ maxPayloadBytes: 1024 * 1024 });
+    const reader = createMessageReader({ maxPayloadBytes: 1024 * 1024 });
     sock.on('data', (chunk: Buffer) => {
       try {
-        for (const raw of reader.push(chunk)) handle(c, decodeMessage(raw));
+        for (const raw of pushMessageReader(reader, chunk)) handle(c, decodeMessage(raw));
       } catch (e) {
         sendControl(c, { kind: 'error', code: 'bad-message', message: String(e) });
         sock.destroy();

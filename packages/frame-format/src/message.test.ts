@@ -3,7 +3,9 @@ import {
   FrameFormatError,
   MESSAGE_HEADER_BYTES,
   MessageKind,
-  MessageReader,
+  createMessageReader,
+  pushMessageReader,
+  messageReaderBufferedBytes,
   decodeMessageBytes,
   encodeMessage,
 } from './index';
@@ -46,32 +48,35 @@ describe('MessageReader', () => {
   ];
 
   it('yields several messages coalesced into one chunk', () => {
-    const r = new MessageReader();
-    expect(summary(r.push(all))).toEqual(expected);
-    expect(r.bufferedBytes).toBe(0);
+    const r = createMessageReader();
+    expect(summary(pushMessageReader(r, all))).toEqual(expected);
+    expect(messageReaderBufferedBytes(r)).toBe(0);
   });
 
   it('reassembles messages split at every possible byte boundary', () => {
     for (let cut = 1; cut < all.length; cut++) {
-      const r = new MessageReader();
-      const out = [...r.push(all.subarray(0, cut)), ...r.push(all.subarray(cut))];
+      const r = createMessageReader();
+      const out = [
+        ...pushMessageReader(r, all.subarray(0, cut)),
+        ...pushMessageReader(r, all.subarray(cut)),
+      ];
       expect(summary(out)).toEqual(expected);
     }
   });
 
   it('reassembles a byte-by-byte stream', () => {
-    const r = new MessageReader();
+    const r = createMessageReader();
     const out = [];
-    for (let i = 0; i < all.length; i++) out.push(...r.push(all.subarray(i, i + 1)));
+    for (let i = 0; i < all.length; i++) out.push(...pushMessageReader(r, all.subarray(i, i + 1)));
     expect(summary(out)).toEqual(expected);
   });
 
   it('payloads stay valid after more data is pushed', () => {
-    const r = new MessageReader();
-    const first = r.push(all.subarray(0, 5));
+    const r = createMessageReader();
+    const first = pushMessageReader(r, all.subarray(0, 5));
     expect(first).toEqual([]);
-    const out = r.push(all.subarray(5));
-    r.push(encodeMessage(MessageKind.ping, bytes(7, 7, 7)).subarray(0, 9));
+    const out = pushMessageReader(r, all.subarray(5));
+    pushMessageReader(r, encodeMessage(MessageKind.ping, bytes(7, 7, 7)).subarray(0, 9));
     expect(summary(out)).toEqual(expected);
   });
 
@@ -83,33 +88,39 @@ describe('MessageReader', () => {
       return h;
     };
     for (const kind of [MessageKind.ping, MessageKind.status, MessageKind.error]) {
-      const r = new MessageReader();
-      expect(() => r.push(header(kind, 64 * 1024 + 1))).toThrow(/message-too-large|exceeds|>/);
+      const r = createMessageReader();
+      expect(() => pushMessageReader(r, header(kind, 64 * 1024 + 1))).toThrow(
+        /message-too-large|exceeds|>/,
+      );
       expect(() => decodeMessageBytes(header(kind, 64 * 1024 + 1))).toThrow(FrameFormatError);
     }
     // a frame header of the same size is fine (just incomplete), as is the largest control size
-    expect(new MessageReader().push(header(MessageKind.frame, 64 * 1024 + 1))).toEqual([]);
-    expect(new MessageReader().push(header(MessageKind.status, 64 * 1024))).toEqual([]);
+    expect(
+      pushMessageReader(createMessageReader(), header(MessageKind.frame, 64 * 1024 + 1)),
+    ).toEqual([]);
+    expect(pushMessageReader(createMessageReader(), header(MessageKind.status, 64 * 1024))).toEqual(
+      [],
+    );
   });
 
   it('rejects an oversized message from its header, before buffering the payload', () => {
-    const r = new MessageReader({ maxPayloadBytes: 16 });
+    const r = createMessageReader({ maxPayloadBytes: 16 });
     const big = encodeMessage(MessageKind.frame, new Uint8Array(17));
     let err: unknown;
     try {
-      r.push(big.subarray(0, MESSAGE_HEADER_BYTES));
+      pushMessageReader(r, big.subarray(0, MESSAGE_HEADER_BYTES));
     } catch (e) {
       err = e;
     }
     expect(err).toBeInstanceOf(FrameFormatError);
     expect((err as FrameFormatError).code).toBe('message-too-large');
     // The stream is unusable after a framing error.
-    expect(() => r.push(bytes(0))).toThrow(FrameFormatError);
+    expect(() => pushMessageReader(r, bytes(0))).toThrow(FrameFormatError);
   });
 
   it('accepts a message exactly at the size limit', () => {
-    const r = new MessageReader({ maxPayloadBytes: 16 });
-    const out = r.push(encodeMessage(MessageKind.frame, new Uint8Array(16)));
+    const r = createMessageReader({ maxPayloadBytes: 16 });
+    const out = pushMessageReader(r, encodeMessage(MessageKind.frame, new Uint8Array(16)));
     expect(out).toHaveLength(1);
   });
 

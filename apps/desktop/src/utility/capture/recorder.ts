@@ -8,7 +8,10 @@
  * forwarding is unaffected). Stops by itself after `maxSeconds`.
  */
 import {
-  ClipWriter,
+  type ClipWriter,
+  createClipWriter,
+  appendClipMessage,
+  finishClipWriter,
   MessageKind,
   encodeMessage,
   type ClipFrameInfo,
@@ -118,7 +121,7 @@ export class ClipRecorder {
     const file = this.file;
     this.opened = this.deps.open(file).then(
       (clip) => {
-        this.writer = new ClipWriter(clip);
+        this.writer = createClipWriter(clip);
         return clip;
       },
       (e: unknown) => {
@@ -185,7 +188,7 @@ export class ClipRecorder {
     while (this.queue.length > 0 && !this.error) {
       const item = this.queue.shift()!;
       try {
-        await this.writer!.appendMessage(item.message, item.info);
+        await appendClipMessage(this.writer!, item.message, item.info);
         this.frames++;
         this.bytes = this.writer!.bytesWritten;
       } catch (e) {
@@ -201,7 +204,7 @@ export class ClipRecorder {
     const clip = await this.opened;
     if (clip) {
       try {
-        if (!this.error) await this.writer!.finish();
+        if (!this.error) await finishClipWriter(this.writer!);
         this.bytes = this.writer!.bytesWritten;
       } catch (e) {
         this.error = e instanceof Error ? e.message : String(e);

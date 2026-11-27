@@ -30,7 +30,7 @@ function isControlKind(kind: number): boolean {
 
 export interface RawMessage {
   kind: number;
-  /** May be a view into the chunk passed to `MessageReader.push` (zero copy) or a fresh copy. */
+  /** May be a view into the chunk passed to `pushMessageReader` (zero copy) or a fresh copy. */
   payload: Uint8Array;
 }
 
@@ -77,93 +77,97 @@ export interface MessageReaderOptions {
 }
 
 /**
- * Incremental reader for a byte stream (TCP). Handles messages split across chunks and several
- * messages per chunk. A payload larger than `maxPayloadBytes` throws `message-too-large` as soon
- * as its header is seen; after any error the reader stays failed (close the connection).
+ * Incremental reader state for a byte stream (TCP). Handles messages split across chunks and
+ * several messages per chunk. A payload larger than `maxPayloadBytes` throws `message-too-large`
+ * as soon as its header is seen; after any error the reader stays failed (close the connection).
  */
-export class MessageReader {
-  private readonly max: number;
-  private readonly maxControl: number;
-  private buf = new Uint8Array(0);
-  private start = 0;
-  private end = 0;
-  private failed: FrameFormatError | null = null;
+export type MessageReader = {
+  readonly max: number;
+  readonly maxControl: number;
+  buf: Uint8Array;
+  start: number;
+  end: number;
+  failed: FrameFormatError | null;
+};
 
-  constructor(options: MessageReaderOptions = {}) {
-    this.max = options.maxPayloadBytes ?? DEFAULT_MAX_PAYLOAD_BYTES;
-    this.maxControl = Math.min(
-      this.max,
-      options.maxControlPayloadBytes ?? DEFAULT_MAX_CONTROL_PAYLOAD_BYTES,
-    );
+export function createMessageReader(options: MessageReaderOptions = {}): MessageReader {
+  const max = options.maxPayloadBytes ?? DEFAULT_MAX_PAYLOAD_BYTES;
+  return {
+    max,
+    maxControl: Math.min(max, options.maxControlPayloadBytes ?? DEFAULT_MAX_CONTROL_PAYLOAD_BYTES),
+    buf: new Uint8Array(0),
+    start: 0,
+    end: 0,
+    failed: null,
+  };
+}
+
+export function messageReaderBufferedBytes(r: MessageReader): number {
+  return r.end - r.start;
+}
+
+export function pushMessageReader(r: MessageReader, chunk: Uint8Array): RawMessage[] {
+  if (r.failed) throw new FrameFormatError('reader-failed', r.failed.message);
+  try {
+    return pushInner(r, chunk);
+  } catch (e) {
+    if (e instanceof FrameFormatError) r.failed = e;
+    throw e;
   }
+}
 
-  get bufferedBytes(): number {
-    return this.end - this.start;
-  }
-
-  push(chunk: Uint8Array): RawMessage[] {
-    if (this.failed) throw new FrameFormatError('reader-failed', this.failed.message);
-    try {
-      return this.pushInner(chunk);
-    } catch (e) {
-      if (e instanceof FrameFormatError) this.failed = e;
-      throw e;
+function pushInner(r: MessageReader, chunk: Uint8Array): RawMessage[] {
+  const out: RawMessage[] = [];
+  let pos = 0;
+  // Fast path: nothing buffered -> complete messages are returned as views of `chunk`.
+  if (messageReaderBufferedBytes(r) === 0) {
+    while (chunk.length - pos >= MESSAGE_HEADER_BYTES) {
+      const len = payloadLength(r, chunk, pos);
+      if (chunk.length - pos < MESSAGE_HEADER_BYTES + len) break;
+      out.push({
+        kind: chunk[pos + 4]!,
+        payload: chunk.subarray(pos + MESSAGE_HEADER_BYTES, pos + MESSAGE_HEADER_BYTES + len),
+      });
+      pos += MESSAGE_HEADER_BYTES + len;
     }
+    if (pos === chunk.length) return out;
   }
+  appendBytes(r, chunk.subarray(pos));
+  while (messageReaderBufferedBytes(r) >= MESSAGE_HEADER_BYTES) {
+    const len = payloadLength(r, r.buf, r.start);
+    if (messageReaderBufferedBytes(r) < MESSAGE_HEADER_BYTES + len) break;
+    const p = r.start + MESSAGE_HEADER_BYTES;
+    out.push({ kind: r.buf[r.start + 4]!, payload: r.buf.slice(p, p + len) });
+    r.start = p + len;
+  }
+  if (r.start === r.end) r.start = r.end = 0;
+  return out;
+}
 
-  private pushInner(chunk: Uint8Array): RawMessage[] {
-    const out: RawMessage[] = [];
-    let pos = 0;
-    // Fast path: nothing buffered -> complete messages are returned as views of `chunk`.
-    if (this.bufferedBytes === 0) {
-      while (chunk.length - pos >= MESSAGE_HEADER_BYTES) {
-        const len = this.payloadLength(chunk, pos);
-        if (chunk.length - pos < MESSAGE_HEADER_BYTES + len) break;
-        out.push({
-          kind: chunk[pos + 4]!,
-          payload: chunk.subarray(pos + MESSAGE_HEADER_BYTES, pos + MESSAGE_HEADER_BYTES + len),
-        });
-        pos += MESSAGE_HEADER_BYTES + len;
-      }
-      if (pos === chunk.length) return out;
-    }
-    this.append(chunk.subarray(pos));
-    while (this.bufferedBytes >= MESSAGE_HEADER_BYTES) {
-      const len = this.payloadLength(this.buf, this.start);
-      if (this.bufferedBytes < MESSAGE_HEADER_BYTES + len) break;
-      const p = this.start + MESSAGE_HEADER_BYTES;
-      out.push({ kind: this.buf[this.start + 4]!, payload: this.buf.slice(p, p + len) });
-      this.start = p + len;
-    }
-    if (this.start === this.end) this.start = this.end = 0;
-    return out;
+function payloadLength(r: MessageReader, bytes: Uint8Array, at: number): number {
+  const len =
+    (bytes[at]! | (bytes[at + 1]! << 8) | (bytes[at + 2]! << 16) | (bytes[at + 3]! << 24)) >>> 0;
+  const limit = isControlKind(bytes[at + 4]!) ? r.maxControl : r.max;
+  if (len > limit) {
+    throw new FrameFormatError('message-too-large', `${len} > ${limit} bytes`);
   }
+  return len;
+}
 
-  private payloadLength(bytes: Uint8Array, at: number): number {
-    const len =
-      (bytes[at]! | (bytes[at + 1]! << 8) | (bytes[at + 2]! << 16) | (bytes[at + 3]! << 24)) >>> 0;
-    const limit = isControlKind(bytes[at + 4]!) ? this.maxControl : this.max;
-    if (len > limit) {
-      throw new FrameFormatError('message-too-large', `${len} > ${limit} bytes`);
+function appendBytes(r: MessageReader, bytes: Uint8Array): void {
+  if (bytes.length === 0) return;
+  const live = r.end - r.start;
+  if (r.end + bytes.length > r.buf.length) {
+    if (live + bytes.length <= r.buf.length) {
+      r.buf.copyWithin(0, r.start, r.end);
+    } else {
+      const next = new Uint8Array(Math.max(live + bytes.length, r.buf.length * 2, 4096));
+      next.set(r.buf.subarray(r.start, r.end));
+      r.buf = next;
     }
-    return len;
+    r.start = 0;
+    r.end = live;
   }
-
-  private append(bytes: Uint8Array): void {
-    if (bytes.length === 0) return;
-    const live = this.end - this.start;
-    if (this.end + bytes.length > this.buf.length) {
-      if (live + bytes.length <= this.buf.length) {
-        this.buf.copyWithin(0, this.start, this.end);
-      } else {
-        const next = new Uint8Array(Math.max(live + bytes.length, this.buf.length * 2, 4096));
-        next.set(this.buf.subarray(this.start, this.end));
-        this.buf = next;
-      }
-      this.start = 0;
-      this.end = live;
-    }
-    this.buf.set(bytes, this.end);
-    this.end += bytes.length;
-  }
+  r.buf.set(bytes, r.end);
+  r.end += bytes.length;
 }

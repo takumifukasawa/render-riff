@@ -5,7 +5,7 @@
  */
 import net from 'node:net';
 import type { Duplex } from 'node:stream';
-import { MessageReader, type RawMessage } from '@render-riff/frame-format';
+import { createMessageReader, pushMessageReader, type RawMessage } from '@render-riff/frame-format';
 import type { LinkKind } from '../../shared/capture';
 import type { UsbmuxClient } from './usbmux';
 
@@ -39,7 +39,7 @@ export type SocketOpener = () => Promise<Duplex>;
 
 export class SocketLink implements CaptureLink {
   private sock: Duplex | null = null;
-  private readonly reader = new MessageReader();
+  private readonly reader = createMessageReader();
   private msgCbs: ((m: RawMessage) => void)[] = [];
   private closeCbs: ((err?: Error) => void)[] = [];
   private ended = false;
@@ -60,7 +60,7 @@ export class SocketLink implements CaptureLink {
     sock.on('data', (chunk: Buffer) => {
       let msgs: RawMessage[];
       try {
-        msgs = this.reader.push(chunk);
+        msgs = pushMessageReader(this.reader, chunk);
       } catch (e) {
         this.close(e instanceof Error ? e : new Error(String(e)));
         return;

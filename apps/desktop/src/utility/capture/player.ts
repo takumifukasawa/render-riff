@@ -3,7 +3,14 @@
  * `emit` (the service pushes them into the same FrameForwarder / MessagePort the live link
  * uses), paced by the original `timestamps.arkit` deltas. Supports loop, pause and seek.
  */
-import { openClip, type ByteSource, type ClipReader } from '@render-riff/frame-format';
+import {
+  openClip,
+  readClipFrame,
+  clipPlaySeconds,
+  clipDurationSeconds,
+  type ByteSource,
+  type ClipReader,
+} from '@render-riff/frame-format';
 import type { PlaybackStatus } from '../../shared/capture';
 import type { ForwardedFrame } from './session';
 
@@ -35,7 +42,7 @@ export class ClipPlayer {
   /** Bumped by stop/seek/pause/play so in-flight reads are discarded. */
   private token = 0;
   private anchorWall = 0;
-  /** Play-timeline seconds (ClipReader.playSeconds) at anchorWall. */
+  /** Play-timeline seconds (clipPlaySeconds) at anchorWall. */
   private anchorArkit = 0;
 
   constructor(private readonly deps: PlayerDeps) {}
@@ -135,7 +142,7 @@ export class ClipPlayer {
     this.next = i;
     if (this.paused) {
       const token = this.token;
-      const f = await r.readFrame(i);
+      const f = await readClipFrame(r, i);
       if (token !== this.token) return;
       this.emitFrame(i, f.payload);
       this.next = i + 1;
@@ -164,7 +171,7 @@ export class ClipPlayer {
     const e = this.reader?.entries[Math.min(this.next, (this.reader?.count ?? 1) - 1)];
     this.anchorWall = this.deps.now();
     this.anchorArkit = e
-      ? (this.reader?.playSeconds(Math.min(this.next, this.reader.count - 1)) ?? 0)
+      ? clipPlaySeconds(this.reader!, Math.min(this.next, this.reader!.count - 1))
       : 0;
   }
 
@@ -180,7 +187,7 @@ export class ClipPlayer {
       this.finishPass();
       return;
     }
-    const due = this.anchorWall + (r.playSeconds(this.next) - this.anchorArkit) * 1000;
+    const due = this.anchorWall + (clipPlaySeconds(r, this.next) - this.anchorArkit) * 1000;
     const delay = Math.max(0, due - this.deps.now());
     const token = this.token;
     this.timer = this.deps.setTimer(() => {
@@ -195,7 +202,7 @@ export class ClipPlayer {
     const i = this.next;
     let payload: Uint8Array;
     try {
-      payload = (await r.readFrame(i)).payload;
+      payload = (await readClipFrame(r, i)).payload;
     } catch (e) {
       console.warn(`[capture] playback read failed at ${i}: ${String(e)}`);
       void this.stop();
@@ -228,7 +235,7 @@ export class ClipPlayer {
       return;
     }
     // Next pass starts one frame interval after the last frame of this one.
-    const gap = r.count > 1 ? (r.durationSeconds / (r.count - 1)) * 1000 : FALLBACK_FRAME_MS;
+    const gap = r.count > 1 ? (clipDurationSeconds(r) / (r.count - 1)) * 1000 : FALLBACK_FRAME_MS;
     this.next = 0;
     this.anchorWall = this.deps.now() + gap;
     this.anchorArkit = 0;
