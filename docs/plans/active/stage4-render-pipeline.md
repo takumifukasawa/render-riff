@@ -55,10 +55,11 @@ Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T40
 
 ## Decision log
 - 2026-11-27: grilling on draft v2 settled 4a (decisions/0011). Changes from the draft: scene view + game view (UE-like) instead of "one view blitted to N canvases"; full fragment-pass live-coding mode next to function slots; TimeSkipper / TimeAccumulator time model; native resolution preset + per-view scale + opt-in dynamic resolution; bloom as Kawase multi-resolution Gaussian in mips (no URP code); hybrid deferred for 4b (object-space raymarching, SSAO/SSR) instead of forward; scene data = state (entities/components) separate from behaviours (PaleGL actor/behaviour split).
+- 2026-11-27: 4b/4c settled: lighting ported from PaleGL (decision 0012) with the Smith k / x PI fixes, cube-mip IBL for now behind a swappable ambient interface; shadow as a swappable provider (single map first, CSM later, the author may write CSM / motion blur themselves: every built-in pass uses the same Pass API, previous-frame camera matrices in frame uniforms, a velocity slot in the G-buffer); VFX compute once + per-queue draw hooks (G-buffer, transparent, shadow) + emissive; SDF in two modes (object-space proxy boxes and screen-space full-screen march), both writing G-buffer + depth with real-depth early-out.
 - 2026-11-27: FXAA / fog provenance confirmed (catlikecoding MIT-0 code, Simon Rodriguez blog, NVIDIA white paper; fog from KAYAC blog, hiryma/UnitySamples, a third party's Hatena blog): re-implement from the algorithms.
 
-## Open questions (4b/4c, do not block 4a)
-- Q23 lit material data (PBR-lite fields, G-buffer encoding), Q24 shadow (directional, 2048, world-fixed box, PCF), Q25 VFX queue hooks for opaque-lit and shadow, Q26 SDF proxy boxes and early-out.
+## Open questions
+- (none for 4a/4b/4c design) G-buffer layout and count are decided at the start of 4b after measuring bandwidth.
 
 ## Progress
 - 2026-11-27: plan created; starting T401, T402, T403, T418 in parallel.
