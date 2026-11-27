@@ -77,7 +77,7 @@ frame boundary, latest revision wins.
 
 `FieldPass` declares `field.density` (storage, 4 B / cell, `u32 fixed-point density x256 ...`,
 v1) and `field.grid` (uniform, 48 B `FieldGrid { originCell, dims, info }`, v1) on the host's
-`SharedResourceRegistry` in its constructor; readers (`FieldDebugPass`, VFX lanes using the field
+`SharedResourceRegistry` in `createFieldPass`; readers (`FieldDebugPass`, VFX lanes using the field
 blocks) register with what they expect, any mismatch throws at registration. More quantities
 (velocity) become their own `field.<quantity>` contracts over the same grid.
 
