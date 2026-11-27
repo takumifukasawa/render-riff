@@ -132,3 +132,6 @@ The orchestrator ran `git merge ... | grep CONFLICT; orca worktree rm --delete-b
 - T421 lane alive counts follow the clip phase (5k..37k): average over exactly one clip loop (id wrap to id wrap), not 10 s of wall time.
 - `sketch-files.test.ts` "external save once": two synchronous writes and a wide debounce on a dedicated instance; a shared 20 ms debounce splits two fs events under load.
 - A fresh worktree needs `bash scripts/ensure-wasm.sh` before a direct `npx playwright test` (the compiler host exits with code 1 otherwise: "host-error"). Never run two Playwright loops at once (T315 failed when one overlapped).
+
+## Implementer instruction files in the scratchpad vanish on reboot (2026-11-28)
+A power loss cleared `/private/tmp/...` (the session scratchpad), so a later implementer found its shared instruction file missing and stopped. If an agent reports missing instruction files, first look in `.harness/state/instructions/` (gitignored copy) and recover from there; keep the copy there whenever the scratchpad version changes.
