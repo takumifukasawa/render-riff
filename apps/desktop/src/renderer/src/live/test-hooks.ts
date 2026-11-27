@@ -10,6 +10,8 @@
 //     readParticles(n)                first n particles as plain floats
 //     metrics()                       apply timing ring (see apply-metrics.ts)
 //     functions.*                     editable-function registry: list / active / select / text / dirty / apply(id, text) / diagnostics (T309)
+//     graph.*                         render graph: json / setResolution / version / probe (debug
+//                                     tap on a known input) / compareCanvas (T404, host/graph-test-hook.ts)
 //     capture.frames()                read-only copy of the capture frame log (S09): one entry per
 //                                     frame delivered to the renderer, live and recorded alike
 //   }
@@ -24,6 +26,7 @@
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import type { EngineStats } from '../engine';
 import { getEngineService } from '../host/boot';
+import { graphTestHook, type GraphTestHook } from '../host/graph-test-hook';
 import type { ApplyOptions, ApplyOutcome } from './apply-controller';
 import type { ApplySample } from './apply-metrics';
 import { getCaptureSource } from '../capture/shared-sources';
@@ -62,6 +65,7 @@ export interface RenderRiffTestHook {
   metrics(): ApplySample[];
   capture: { frames(): CaptureLogEntry[] };
   functions?: FunctionsHook;
+  graph: GraphTestHook;
 }
 
 declare global {
@@ -125,6 +129,7 @@ export function installTestHooks(deps: {
     engineStats: () => engine.getStats(),
     readParticles: async (n) => [...(await engine.readParticles(n))],
     metrics: () => ctl.metrics.samples(),
+    graph: graphTestHook(engine.host),
     ...(deps.functions ? { functions: deps.functions } : {}),
   };
   window.__renderRiffTest = hook;

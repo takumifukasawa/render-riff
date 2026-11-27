@@ -147,3 +147,55 @@ describe('RenderHost', () => {
     await expect(host.acquireDevice()).rejects.toThrow(/disposed/);
   });
 });
+
+describe('RenderHost render graph (T404)', () => {
+  const pass = (name: string, queue: string, log: string[], views?: string[]) => ({
+    name,
+    queue,
+    views,
+    writes: ['scene'],
+    encode: () => void log.push(name),
+  });
+
+  it('queues passes until the device exists, keeps their order, runs views after the clients, present last', async () => {
+    const { g, f, host } = setup();
+    const log: string[] = [];
+    host.addPass(pass('b-transparent', 'transparent', log));
+    const removeA = host.addPass(pass('a-opaque', 'opaque', log));
+    host.addPass(pass('only-other', 'opaque', log, ['other']));
+    await host.acquireDevice();
+    const canvasTex = g.context.getCurrentTexture();
+    host.addClient({ frame: () => void log.push('client') });
+    host.addView({
+      name: 'v',
+      canvasSize: () => ({ width: 320, height: 200 }),
+      output: () => canvasTex as unknown as GPUTexture,
+      camera: () => null,
+      afterSubmit: () => void log.push('afterSubmit'),
+    });
+    let once = 0;
+    host.afterNextGraphFrame(() => void once++);
+    f.tick();
+    expect(log).toEqual(['client', 'a-opaque', 'b-transparent', 'afterSubmit']);
+    expect(once).toBe(1);
+    const json = host.graphJSON()!;
+    expect(json.views[0]).toMatchObject({
+      name: 'v',
+      renderSize: { width: 1920, height: 1080 },
+      passes: ['a-opaque', 'b-transparent', 'present'],
+    });
+    expect(host.stats().render).toEqual({
+      preset: '1080p',
+      views: [{ name: 'v', width: 1920, height: 1080 }],
+    });
+    removeA();
+    host.setRenderResolution('native');
+    f.tick();
+    expect(host.graphJSON()!.views[0]).toMatchObject({
+      renderSize: { width: 320, height: 200 },
+      passes: ['b-transparent', 'present'],
+    });
+    expect(once).toBe(1);
+    expect(() => host.setRenderResolution('8k' as never)).toThrow();
+  });
+});

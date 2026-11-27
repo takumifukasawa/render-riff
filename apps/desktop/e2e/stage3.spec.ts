@@ -490,3 +490,30 @@ test('T316: landscape mode never reports portrait for a portrait-pose clip; 4-wa
   for (const x of samples) expect(x).toMatchObject({ o: 'portrait', s: 'pose', m: 'auto4' });
   await page.getByTestId('orientation-mode-landscape').click();
 });
+
+test('T404: the game view renders on the graph; native shows the render target pixel for pixel', async () => {
+  test.setTimeout(60_000);
+  const g = () => page.evaluate(() => window.__renderRiffTest!.graph.json());
+  const game = (await g())!.views.find((v) => v.name === 'game')!;
+  // default 1080p, the stage-3 passes unchanged in their slot order, then the present blit
+  expect(game.renderSize).toEqual({ width: 1920, height: 1080 });
+  const at = (n: string) => game.passes.indexOf(n);
+  expect(at('stage3-clear')).toBe(0);
+  expect(at('m2-cube')).toBeGreaterThan(0);
+  expect(at('background')).toBeGreaterThan(at('m2-cube'));
+  expect(game.passes.at(-1)).toBe('present');
+  expect(at('vfx-lanes')).toBeGreaterThan(at('background'));
+  expect(at('check-overlays')).toBeGreaterThan(at('vfx-lanes'));
+  await page.evaluate(() => window.__renderRiffTest!.graph.setResolution('native'));
+  await expect
+    .poll(async () => (await g())!.views.find((v) => v.name === 'game')!.renderSize)
+    .toEqual(await page.evaluate(() => window.__renderRiffStage3!.state().canvas));
+  const c = await page.evaluate(() =>
+    window.__renderRiffTest!.graph.compareCanvas('game', 'stage3'),
+  );
+  console.log(`[stage3] T404 native ${JSON.stringify(c)}`);
+  expect(c.compared).toBe(true);
+  expect(c.maxDiff).toBe(0);
+  expect(c.meanCanvas).toBeGreaterThan(5); // the clip background is drawn
+  await page.evaluate(() => window.__renderRiffTest!.graph.setResolution('1080p'));
+});

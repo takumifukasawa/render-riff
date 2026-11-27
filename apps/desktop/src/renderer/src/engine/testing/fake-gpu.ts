@@ -10,9 +10,44 @@ export function fakeGpu() {
   const computeSetPipeline: unknown[] = [];
   const computeSetBindGroup: unknown[] = [];
   const draws: number[] = [];
+  const texture = (d: {
+    label?: string;
+    format: GPUTextureFormat;
+    width: number;
+    height: number;
+  }) => ({
+    ...d,
+    mipLevelCount: 1,
+    createView: () => ({ label: d.label }),
+    destroy: vi.fn(),
+  });
+  const textures: ReturnType<typeof texture>[] = [];
   const device = {
     lost,
-    queue: { writeBuffer: vi.fn(), submit: vi.fn() },
+    features: new Set<string>(),
+    limits: { maxTextureDimension2D: 8192 },
+    queue: {
+      writeBuffer: vi.fn(),
+      submit: vi.fn(),
+      onSubmittedWorkDone: vi.fn(() => new Promise<void>(() => {})),
+    },
+    createTexture: vi.fn((d: GPUTextureDescriptor) => {
+      const size = d.size as GPUExtent3DDict;
+      const t = texture({
+        label: d.label,
+        format: d.format,
+        width: size.width,
+        height: size.height ?? 1,
+      });
+      textures.push(t);
+      return t;
+    }),
+    createSampler: vi.fn((d?: GPUSamplerDescriptor) => ({ kind: 'sampler', d })),
+    createRenderPipeline: vi.fn((d: GPURenderPipelineDescriptor) => ({
+      kind: 'render',
+      code: (d.vertex.module as unknown as { code: string }).code,
+      layout: d.layout,
+    })),
     addEventListener: vi.fn(),
     destroy: vi.fn(),
     createBuffer: vi.fn((d: GPUBufferDescriptor) => ({
@@ -52,6 +87,7 @@ export function fakeGpu() {
         end: vi.fn(),
       }),
       beginRenderPass: () => ({
+        setViewport: vi.fn(),
         setPipeline: vi.fn(),
         setBindGroup: vi.fn(),
         draw: (n: number) => draws.push(n),
@@ -65,16 +101,23 @@ export function fakeGpu() {
     requestAdapter: vi.fn(async () => adapter),
     getPreferredCanvasFormat: () => 'bgra8unorm',
   };
-  const context = {
-    configure: vi.fn(),
-    getCurrentTexture: () => ({ createView: () => ({}) }),
-  };
   const canvas = {
     clientWidth: 320,
     clientHeight: 200,
     width: 0,
     height: 0,
     getContext: vi.fn(() => context),
+  };
+  // The canvas texture follows the canvas size (a new object per frame, as in WebGPU).
+  const context = {
+    configure: vi.fn(),
+    getCurrentTexture: () =>
+      texture({
+        label: 'canvas',
+        format: 'bgra8unorm',
+        width: canvas.width,
+        height: canvas.height,
+      }),
   };
   return {
     gpu: gpu as unknown as GPU,
@@ -94,7 +137,10 @@ export function fakeGpu() {
     },
     computeSetPipeline,
     computeSetBindGroup,
+    /** Vertex counts of every draw (the host's `present` blit draws 3). */
     draws,
+    /** Textures the graph allocated (render targets). */
+    textures,
   };
 }
 

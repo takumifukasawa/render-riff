@@ -3,11 +3,12 @@
  * for the M1-M3 e2e on a looping recording and for the GPU budget measurement:
  *
  *   window.__renderRiffStage3 = {
- *     state()              view state + canvas size + placed cube centre / size (world)
+ *     state()              view state + canvas size + render size + placed cube centre / size (world)
  *     placeCube()          as the C key (in front of the live rig pose)
  *     placeCubeFromPose(cameraToWorld, distance, size)   place from an explicit pose
- *     project(world)       world point -> {u, v (canvas 0..1, top-left), distance (view z, m)} | null
- *     sampleColors()       one frame's canvas pixels classified by colour (cube / marker / hand)
+ *     project(world)       world point -> {u, v (render target 0..1, top-left), distance (view z, m)} | null
+ *     sampleColors()       one frame's canvas pixels classified by colour (cube / marker / hand),
+ *                          read inside the letterbox rect (so u, v are render-target 0..1 too)
  *     setMode('phone' | 'free'), setFreeThrottle(v) (free-particles lane), frameTimes(reset?) -> submit -> GPU-done wall ms per frame
  *   }
  *
@@ -19,12 +20,12 @@ import type { Stage3View } from './view/stage3-view';
 
 export interface ColorBlob {
   count: number;
-  /** Centroid, canvas 0..1 (top-left origin); null when count = 0. */
+  /** Centroid, render target 0..1 (top-left origin); null when count = 0. */
   cx: number | null;
   cy: number | null;
 }
 export interface ColorSample {
-  /** Sampled pixels (the canvas is drawn at 1/SCALE size). */
+  /** Sampled pixels (the canvas's letterbox rect is drawn at 1/SCALE size). */
   total: number;
   frameId: number | null;
   cube: ColorBlob;
@@ -35,6 +36,8 @@ export interface ColorSample {
 export interface Stage3TestHook {
   state(): ReturnType<Stage3View['getState']> & {
     canvas: { width: number; height: number };
+    /** Render target size (render resolution x the view's scale). */
+    render: { width: number; height: number };
     cube: { center: [number, number, number]; size: number } | null;
   };
   placeCube(): boolean;
@@ -86,6 +89,7 @@ export function installStage3TestHook(
       return {
         ...view.getState(),
         canvas: { width: canvas.width, height: canvas.height },
+        render: view.renderSize(),
         cube: m
           ? {
               center: [m[12]!, m[13]!, m[14]!],
@@ -108,11 +112,13 @@ export function installStage3TestHook(
       new Promise<ColorSample>((resolve) => {
         view.afterFrame = () => {
           view.afterFrame = null;
-          const w = Math.max(1, Math.floor(canvas.width / SCALE));
-          const h = Math.max(1, Math.floor(canvas.height / SCALE));
+          // T404: the render target is blitted letterboxed into the canvas: sample that rect only
+          const r = view.canvasRect();
+          const w = Math.max(1, Math.floor(r.width / SCALE));
+          const h = Math.max(1, Math.floor(r.height / SCALE));
           const c2 = new OffscreenCanvas(w, h);
           const ctx = c2.getContext('2d', { willReadFrequently: true })!;
-          ctx.drawImage(canvas, 0, 0, w, h);
+          ctx.drawImage(canvas, r.x, r.y, r.width, r.height, 0, 0, w, h);
           const px = ctx.getImageData(0, 0, w, h).data;
           const acc = {
             cube: { n: 0, x: 0, y: 0 },
