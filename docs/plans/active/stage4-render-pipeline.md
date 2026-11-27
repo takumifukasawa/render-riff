@@ -45,8 +45,8 @@ Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synth
 | T411 | Window split: output page + editor page, transport -> MessagePort, MIDI + capture on the output side, test hooks split (A11, A12) | T403, T410 | done | opus |
 | T412 | Output window placement (decision 0011 #5) + human checklist (A9) | T411 | done (human checklist pending) | sonnet + human |
 | T413 | Budget measurement stage-4 version (A6), projector row | T407, T411 | done | sonnet |
-| T422 | Convert remaining classes to plain data + functions (packages first: gpu-pass, vfx, field, params, render-graph, scene; then apps/desktop), behaviour unchanged | T411 | part 1 (packages) done, merged d9b0857; part 2 (apps/desktop) in progress | sonnet |
-| T423 | Output window: draggable in windowed mode (hidden title bar, drag strip + traffic lights only when windowed), manual borderless fullscreen toggle on the current display (key + panel button), decision 0011 #5 amendment; e2e: background mode stays off-screen, no focus change | T412, T422 | todo | sonnet |
+| T422 | Convert remaining classes to plain data + functions (packages first: gpu-pass, vfx, field, params, render-graph, scene; then apps/desktop), behaviour unchanged | T411 | done (part 1 d9b0857, part 2 merged) | sonnet |
+| T423 | Output window: draggable in windowed mode (hidden title bar, drag strip + traffic lights only when windowed), manual borderless fullscreen toggle on the current display (key + panel button), decision 0011 #5 amendment; e2e: background mode stays off-screen, no focus change | T412, T422 | in progress | sonnet |
 | F402 | Flaky e2e: stage3 M3 (world-persistent particles) and T406 emissive (max ratio near its 1.3x threshold), sketch-files 'external save once' under load; fix the timing/sampling, not the assertions | T421 | done | sonnet |
 | T419 | Dynamic resolution (opt-in, viewport-only, hysteresis) | T404 | backlog-4a | sonnet |
 | T420 | FXAA param (default off until compared) | T407 | backlog-4a | sonnet |
