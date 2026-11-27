@@ -66,8 +66,8 @@ function setup(o: { ok?: boolean; lastGood?: PreloadApi['lastGood'] } = {}) {
     sketchPath: req.sketchPath,
     fragmentId: req.fragmentId,
     revision: req.revision,
-    result: o.ok ? { wgsl: '/* wgsl */', diagnostics: [], map: [] } : null,
-    hostError: o.ok ? undefined : 'utility crashed',
+    result: (o.ok ? { wgsl: '/* wgsl */', diagnostics: [], map: [] } : null) as never,
+    hostError: o.ok ? null : 'utility crashed',
     timing: { convertMs: 1, utilityRoundTripMs: 2, ipcRoundTripMs: 3 },
     wasmLoads: 1,
   }));
