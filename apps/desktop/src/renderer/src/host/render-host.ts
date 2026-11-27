@@ -17,13 +17,14 @@
  * `afterSubmit`. Views render at the render resolution (`setRenderResolution`, preset x the
  * view's scale), not at the canvas size. Graph `FrameInfo`: `time` = HostFrame time (the one
  * clock), `dt` = the simulation dt (`simDt`), `frameIndex` = HostFrame index.
+ * T405 (host-graph.ts): `scene` is linear rgba16float; `encode` -> `encoded` (sRGB, canvas format)
+ * -> `hud` -> `present`.
  *
  * Also: canvas configuration on the device (`configureCanvas`), one-shot frame callbacks in the
  * same loop (`requestFrame`, used by the capture schedulers instead of their own rAF), device-loss
  * notification. Device ownership is here only, so T411 can move the host to the output page.
  */
 import {
-  DEFAULT_DEPTH_FORMAT,
   RenderGraph,
   renderSize,
   type GraphJSON,
@@ -32,7 +33,13 @@ import {
   type InsertAt,
   type View,
 } from '@render-riff/render-graph';
-import { createPresentPass } from './present-pass';
+import {
+  declareHostGraph,
+  GRAPH_MONITOR,
+  GRAPH_OUTPUT,
+  HOST_QUEUES,
+  PRESENT_MONITOR,
+} from './host-graph';
 import {
   DEFAULT_RENDER_RESOLUTION,
   isRenderResolutionPreset,
@@ -81,20 +88,16 @@ export interface HostClient {
   frame(f: HostFrame): void;
 }
 
-/** Graph resource names every view gets. */
-export const GRAPH_SCENE = 'scene';
-export const GRAPH_DEPTH = 'depth';
-/** External: the view's canvas texture (written by the `present` pass only). */
-export const GRAPH_OUTPUT = 'output';
-/**
- * External: a view's second canvas (a monitor window, T421), written by `present-monitor` only.
- * Views without one this frame skip that pass (`exclude`).
- */
-export const GRAPH_MONITOR = 'monitor';
-/** The pass that presents a view into its monitor canvas (letterboxed like `present`). */
-export const PRESENT_MONITOR = 'present-monitor';
-/** What both presents show (T405 may point this at the encoded target). */
-const PRESENT_SOURCE = GRAPH_SCENE;
+// Graph resource names + formats (T405: `scene` is linear rgba16float, `encoded` sRGB).
+export {
+  GRAPH_DEPTH,
+  GRAPH_ENCODED,
+  GRAPH_MONITOR,
+  GRAPH_OUTPUT,
+  GRAPH_SCENE,
+  GRAPH_SCENE_FORMAT,
+  PRESENT_MONITOR,
+} from './host-graph';
 
 /** A view the host renders each frame: one canvas, one camera. */
 export interface HostView {
@@ -306,21 +309,14 @@ export class RenderHost {
   private createGraph(device: GPUDevice, format: GPUTextureFormat): void {
     const g = new RenderGraph({
       device,
+      queues: HOST_QUEUES,
       log: this.log,
       onError: (e) => {
         for (const l of [...this.passErrorListeners]) l(e);
       },
     });
-    // T404: formats stay as before the graph (canvas format colour, depth32float); the linear
-    // HDR scene target is T405.
-    g.declare({ kind: 'texture', name: GRAPH_SCENE, format })
-      .declare({ kind: 'texture', name: GRAPH_DEPTH, format: DEFAULT_DEPTH_FORMAT })
-      .declare({ kind: 'texture', name: GRAPH_OUTPUT, format, external: true });
-    g.declare({ kind: 'texture', name: GRAPH_MONITOR, format, external: true });
-    g.add(createPresentPass({ source: PRESENT_SOURCE, target: GRAPH_OUTPUT }));
-    g.add(
-      createPresentPass({ name: PRESENT_MONITOR, source: PRESENT_SOURCE, target: GRAPH_MONITOR }),
-    );
+    // T405: linear HDR `scene` -> `encode` (sRGB, canvas format) -> `hud` -> `present`.
+    declareHostGraph(g, format);
     for (const { pass, at } of this.pendingPasses.splice(0)) g.add(pass, at);
     this.graph_ = g;
   }

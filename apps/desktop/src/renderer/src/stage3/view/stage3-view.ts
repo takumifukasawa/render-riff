@@ -5,7 +5,7 @@
  * capture textures. T404: its stage-3 `Pass`es run unchanged on the graph (`stage3Pass`, view
  * `game` only, so simulating passes still prepare once per frame): `stage3-clear` -> prepare all
  * -> encode all in queue order (opaque -> background -> transparent -> overlay) into the graph's
- * `scene` (canvas format) + `depth` (depth32float) at the RENDER resolution, then the host's
+ * `scene` (rgba16float, scene-linear, T405) + `depth` (depth32float) at the RENDER resolution, then the host's
  * letterboxed `present` into the canvas. Per host frame this client updates the rig and the
  * Camera buffer (at the render size) and hands the graph the view's camera inputs.
  *
@@ -24,6 +24,11 @@ import {
   type InterfaceOrientation,
 } from '@render-riff/frame-format';
 import type { CapturedFrame, CaptureSource } from '../../capture/capture-source';
+import {
+  captureTextureView,
+  createCaptureTexture,
+  type CaptureKey,
+} from '../../capture/capture-textures';
 import { decodeJpeg, DEFAULT_DECODER } from '../../capture/view/jpeg';
 import { LatestScheduler } from '../../capture/view/latest-scheduler';
 import { isSaneSection, isSaneSize } from '../../capture/view/limits';
@@ -50,6 +55,7 @@ import {
 import type { UvAffine } from '../camera/projection';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
 import { clearPass, stage3Pass, type Stage3Inputs } from '@render-riff/render-graph/standard';
+import { srgbColorToLinear } from '@render-riff/gpu-pass';
 import type { CaptureTextures, Pass } from '../pipeline/pass';
 import { clampTargetSize, shouldDropFrame } from './frame-guards';
 import { attachInput, type Stage3Action } from './input';
@@ -72,6 +78,9 @@ import { createSceneView, SCENE_VIEW, type SceneView, type SceneViewSettings } f
 
 /** The stage-3 view's graph view name (the game view, decision 0011 #4). */
 export const GAME_VIEW = 'game';
+
+/** The stage-3 clear colour (sRGB 0.02 / 0.02 / 0.03) in scene-linear. */
+export const STAGE3_CLEAR_LINEAR = srgbColorToLinear({ r: 0.02, g: 0.02, b: 0.03, a: 1 });
 
 export interface StagePassOptions {
   /**
@@ -133,8 +142,6 @@ export interface Stage3ViewOptions {
   scale?: number;
 }
 
-type CaptureKey = 'rgb' | 'depth' | 'mask' | 'confidence';
-
 interface Gpu {
   device: GPUDevice;
   context: GPUCanvasContext;
@@ -147,13 +154,6 @@ interface Gpu {
 function section(f: CapturedFrame, name: string): DecodedSection | undefined {
   return f.sections.find((s) => s.name === name);
 }
-
-const TEX_FORMAT: Record<CaptureKey, GPUTextureFormat> = {
-  rgb: 'rgba8unorm',
-  depth: 'r32float',
-  mask: 'r8unorm',
-  confidence: 'r8unorm',
-};
 
 export class Stage3View {
   readonly rig: CameraRig;
@@ -258,7 +258,8 @@ export class Stage3View {
       requestFrame: (cb) => o.host.requestFrame(() => cb()),
       cancelFrame: (h) => o.host.cancelFrame(h),
     });
-    // The stage-3 host cleared colour (0.02, 0.02, 0.03) + depth (1) before the passes.
+    // The stage-3 host cleared colour (0.02, 0.02, 0.03) + depth (1) before the passes. That
+    // colour is sRGB-authored: the linear scene gets its linear value (same pixel after encode).
     this.removers.push(
       o.host.addPass(
         clearPass({
@@ -266,6 +267,7 @@ export class Stage3View {
           color: GRAPH_SCENE,
           depth: GRAPH_DEPTH,
           views: [GAME_VIEW, SCENE_VIEW],
+          clearColor: STAGE3_CLEAR_LINEAR,
         }),
       ),
     );
@@ -671,10 +673,11 @@ export class Stage3View {
     if (this.o.cube?.autoPlace && !this.cubePass.model && cam.hasCapture) this.placeCube();
 
     const capture: CaptureTextures = {
-      rgb: g.tex.rgb.createView(),
-      depth: g.tex.depth.createView(),
-      mask: g.tex.mask.createView(),
-      confidence: g.tex.confidence.createView(),
+      // rgb through its rgba8unorm-srgb view: passes sample linear values (T405)
+      rgb: captureTextureView(g.tex.rgb, 'rgb'),
+      depth: captureTextureView(g.tex.depth, 'depth'),
+      mask: captureTextureView(g.tex.mask, 'mask'),
+      confidence: captureTextureView(g.tex.confidence, 'confidence'),
       hasRgb: this.hasRgb,
       hasDepth: this.hasDepth,
       frameId: this.state.lastFrameId,
@@ -682,15 +685,4 @@ export class Stage3View {
     };
     this.inputs = { cam, cameraBuffer: g.camBuf, capture };
   }
-}
-
-function createCaptureTexture(device: GPUDevice, key: CaptureKey, w: number, h: number) {
-  return device.createTexture({
-    size: [w, h],
-    format: TEX_FORMAT[key],
-    usage:
-      GPUTextureUsage.TEXTURE_BINDING |
-      GPUTextureUsage.COPY_DST |
-      (key === 'rgb' ? GPUTextureUsage.RENDER_ATTACHMENT : 0),
-  });
 }

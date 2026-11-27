@@ -515,6 +515,8 @@ test('T404: the game view renders on the graph; native shows the render target p
   expect(c.compared).toBe(true);
   expect(c.maxDiff).toBe(0);
   expect(c.meanCanvas).toBeGreaterThan(5); // the clip background is drawn
+  // T405: the encode of the linear scene matches the CPU sRGB curve (+-1 rounding)
+  expect(c.encodeMaxDiff).toBeLessThanOrEqual(1);
   await page.evaluate(() => window.__renderRiffTest!.graph.setResolution('1080p'));
 });
 

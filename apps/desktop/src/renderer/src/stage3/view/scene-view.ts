@@ -17,7 +17,6 @@
  * Plain data + functions (no class).
  */
 import type { GraphPass } from '@render-riff/render-graph';
-import { DEFAULT_QUEUES } from '@render-riff/render-graph';
 import type { Stage3Inputs } from '@render-riff/render-graph/standard';
 import {
   canvasTargetSize,
@@ -25,6 +24,7 @@ import {
   createCanvasTarget,
   releaseCanvasTarget,
 } from '../../host/canvas-target';
+import { HOST_QUEUES } from '../../host/host-graph';
 import type { HostView, RenderHost } from '../../host/render-host';
 import type { Stage3Input } from '../../host/protocol';
 import type { Size } from '../../host/render-resolution';
@@ -55,7 +55,7 @@ export const POST_QUEUE = 'post';
 
 /** Queues of the scene view: all, or all but `post` when post is off. */
 export function sceneQueues(post: boolean): readonly string[] | undefined {
-  return post ? undefined : DEFAULT_QUEUES.filter((q) => q !== POST_QUEUE);
+  return post ? undefined : HOST_QUEUES.filter((q) => q !== POST_QUEUE);
 }
 
 /** Before any capture: a wide view from the other side than the free camera's default. */

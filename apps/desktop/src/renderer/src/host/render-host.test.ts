@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fakeFrames, fakeGpu } from '../engine/testing/fake-gpu';
 import { RenderHost, type HostFrame } from './render-host';
+import { HOST_QUEUES } from './host-graph';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const quietLog = { log: () => {}, warn: () => {}, error: () => {} };
@@ -182,7 +183,7 @@ describe('RenderHost render graph (T404)', () => {
     expect(json.views[0]).toMatchObject({
       name: 'v',
       renderSize: { width: 1920, height: 1080 },
-      passes: ['a-opaque', 'b-transparent', 'present'],
+      passes: ['a-opaque', 'b-transparent', 'encode', 'present'],
     });
     expect(host.stats().render).toEqual({
       preset: '1080p',
@@ -193,10 +194,48 @@ describe('RenderHost render graph (T404)', () => {
     f.tick();
     expect(host.graphJSON()!.views[0]).toMatchObject({
       renderSize: { width: 320, height: 200 },
-      passes: ['b-transparent', 'present'],
+      passes: ['b-transparent', 'encode', 'present'],
     });
     expect(once).toBe(1);
     expect(() => host.setRenderResolution('8k' as never)).toThrow();
+  });
+
+  it('T405: linear rgba16float scene, encode into the canvas format, hud after encode, present last', async () => {
+    const { g, f, host } = setup();
+    const log: string[] = [];
+    await host.acquireDevice();
+    const canvasTex = g.context.getCurrentTexture();
+    // a hud pass added after the host's own passes still runs before present
+    host.addPass({ ...pass('h-hud', 'hud', log), writes: ['encoded'] });
+    host.addPass(pass('o-overlay', 'overlay', log));
+    host.addClient({ frame: () => {} });
+    host.addView({
+      name: 'v',
+      canvasSize: () => ({ width: 320, height: 200 }),
+      output: () => canvasTex as unknown as GPUTexture,
+      camera: () => null,
+    });
+    f.tick();
+    const json = host.graphJSON()!;
+    expect(json.views[0]!.passes).toEqual(['o-overlay', 'encode', 'h-hud', 'present']);
+    const res = Object.fromEntries(
+      json.resources.map((r) => [r.name, r.kind === 'texture' ? r.format : null]),
+    );
+    expect(res).toMatchObject({
+      scene: 'rgba16float',
+      depth: 'depth32float',
+      encoded: 'bgra8unorm',
+      output: 'bgra8unorm',
+    });
+    const q = json.queues;
+    expect(q.slice(-3)).toEqual(['encode', 'hud', 'present']);
+    const enc = json.passes.find((p) => p.name === 'encode')!;
+    expect(enc).toMatchObject({ queue: 'encode', reads: ['scene'], writes: ['encoded'] });
+    expect(json.passes.find((p) => p.name === 'present')).toMatchObject({
+      queue: 'present',
+      reads: ['encoded'],
+      writes: ['output'],
+    });
   });
 
   it('T421: a second view with its own rate divisor, queues and a monitor canvas; removed = not executed', async () => {
@@ -228,8 +267,8 @@ describe('RenderHost render graph (T404)', () => {
     const passesOf = (name: string) =>
       host.graphJSON()!.views.find((v) => v.name === name)?.passes ?? null;
     f.tick();
-    expect(passesOf('game')).toEqual(['opaque-both', 'post-both', 'present']);
-    expect(passesOf('scene')).toEqual(['opaque-both', 'post-both', 'present']);
+    expect(passesOf('game')).toEqual(['opaque-both', 'post-both', 'encode', 'present']);
+    expect(passesOf('scene')).toEqual(['opaque-both', 'post-both', 'encode', 'present']);
     expect(host.stats().render.views).toContainEqual({ name: 'scene', width: 960, height: 540 });
     for (let i = 0; i < 99; i++) f.tick();
     // the scene view renders on every other host frame (16 ms ticks), the game view on each
@@ -241,14 +280,27 @@ describe('RenderHost render graph (T404)', () => {
     // the game view presents into its monitor canvas too, with the same letterboxed blit
     gameMonitor = tex();
     f.tick();
-    expect(passesOf('game')).toEqual(['opaque-both', 'post-both', 'present', 'present-monitor']);
+    expect(passesOf('game')).toEqual([
+      'opaque-both',
+      'post-both',
+      'encode',
+      'present',
+      'present-monitor',
+    ]);
+    // both presents show the same final (encoded, sRGB) target
+    expect(host.graphJSON()!.passes.find((p) => p.name === 'present-monitor')).toMatchObject({
+      queue: 'present',
+      reads: ['encoded'],
+      writes: ['monitor'],
+    });
     // post off in the scene view: its queues leave `post` out
-    scene.queues = ['opaque', 'background', 'transparent', 'overlay', 'encode', 'hud'];
+    scene.queues = HOST_QUEUES.filter((q) => q !== 'post');
     const seen = new Set<number>();
     for (let i = 0; i < 2; i++) {
       f.tick();
       seen.add(host.graphJSON()!.views.length);
-      if (passesOf('scene')) expect(passesOf('scene')).toEqual(['opaque-both', 'present']);
+      if (passesOf('scene'))
+        expect(passesOf('scene')).toEqual(['opaque-both', 'encode', 'present']);
     }
     expect([...seen].sort()).toEqual([1, 2]); // skipped on one of the two frames
     removeScene();

@@ -9,6 +9,11 @@ WebGPU types.
   `PASS_SLOTS` (opaque -> background -> transparent -> overlay), `beginLoadPass`, `clearTargets`.
   Frame protocol: clear -> every `prepare` -> every `encode` in slot order -> submit -> every
   `afterSubmit`.
+- `color.ts` (T405, decision 0011 #9 / #11): the colour contract. The host's scene target is
+  scene-linear Rec.709 `rgba16float` (`SCENE_COLOR_FORMAT`): passes write LINEAR values.
+  `CaptureTextures.rgb` samples linear (bound as `rgba8unorm-srgb`). sRGB-authored constants are
+  linearised with `srgbToLinear` / `srgbColorToLinear` (CPU) or `SRGB_WGSL` (shader). One encode
+  pass at the end writes sRGB.
 - `camera-block.ts`: the Camera uniform block (`CAMERA_WGSL`, `CAMERA_OFFSETS`,
   `CAMERA_UNIFORM_BYTES`) behind `FrameContext.cameraBuffer`. The host packs it (the app:
   `stage3/camera/uniforms.ts packCamera`).

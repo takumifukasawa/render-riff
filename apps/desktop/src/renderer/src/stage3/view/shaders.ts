@@ -1,10 +1,15 @@
 // WGSL for the stage-3 overlay passes (lines, depth test pattern). All read the shared Camera block
 // (camera/uniforms.ts). The background pass and the M2 cube live in background/shaders.ts.
+import { SRGB_WGSL } from '@render-riff/gpu-pass';
 import { CAMERA_WGSL } from '../camera/uniforms';
 
-/** World-space line list: pos.xyz + rgba per vertex. */
+/**
+ * World-space line list: pos.xyz + rgba per vertex. Vertex colours are sRGB-authored (geometry.ts):
+ * linearised in the fragment shader; overlay values stay <= 1 (decision 0011 #14).
+ */
 export const LINES_WGSL = /* wgsl */ `
 ${CAMERA_WGSL}
+${SRGB_WGSL}
 @group(0) @binding(0) var<uniform> cam: Camera;
 
 struct Out { @builtin(position) pos: vec4f, @location(0) color: vec4f };
@@ -17,7 +22,7 @@ struct Out { @builtin(position) pos: vec4f, @location(0) color: vec4f };
 }
 
 @fragment fn fs(i: Out) -> @location(0) vec4f {
-  return vec4f(i.color.rgb * i.color.a, i.color.a);
+  return vec4f(srgbToLinear(clamp(i.color.rgb, vec3f(0.0), vec3f(1.0))) * i.color.a, i.color.a);
 }
 `;
 
@@ -28,6 +33,7 @@ struct Out { @builtin(position) pos: vec4f, @location(0) color: vec4f };
  */
 export const POINTS_WGSL = /* wgsl */ `
 ${CAMERA_WGSL}
+${SRGB_WGSL}
 struct Grid { cols: u32, rows: u32, pointPx: f32, alpha: f32 };
 @group(0) @binding(0) var<uniform> cam: Camera;
 @group(0) @binding(1) var depthTex: texture_2d<f32>;
@@ -66,6 +72,7 @@ struct Out { @builtin(position) pos: vec4f, @location(0) color: vec4f };
 }
 
 @fragment fn fs(i: Out) -> @location(0) vec4f {
-  return vec4f(i.color.rgb * i.color.a, i.color.a);
+  // sRGB-authored point colours -> linear
+  return vec4f(srgbToLinear(i.color.rgb) * i.color.a, i.color.a);
 }
 `;
