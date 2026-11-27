@@ -11,7 +11,7 @@
  *
  * Entry points: `vs` / `fs`. The bind group shape of bindings 0 / 1 matches the compute side.
  */
-import { CAMERA_WGSL } from '@render-riff/gpu-pass';
+import { CAMERA_WGSL, SRGB_WGSL } from '@render-riff/gpu-pass';
 
 export type FreeView = 'orbit' | 'camera';
 
@@ -89,10 +89,13 @@ fn vs(@builtin(vertex_index) vi: u32) -> VsOut {
 }
 `;
 
+// The tint pair is sRGB-authored (linearised); 0.08 is the additive weight per particle, applied in
+// linear (T405): the dominant channel saturates at the same overlap count (12.5) as before.
 const COLOR_FS = /* wgsl */ `
+${SRGB_WGSL}
 fn particleColor(p: Particle) -> vec4<f32> {
   let speed = clamp(length(p.velocity.xyz) * 0.6, 0.0, 1.0);
-  let rgb = mix(vec3<f32>(0.15, 0.45, 1.0), vec3<f32>(1.0, 0.55, 0.2), speed);
+  let rgb = mix(srgbToLinear(vec3<f32>(0.15, 0.45, 1.0)), srgbToLinear(vec3<f32>(1.0, 0.55, 0.2)), speed);
   return vec4<f32>(rgb * 0.08, 1.0);
 }
 

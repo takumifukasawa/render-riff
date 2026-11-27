@@ -17,13 +17,14 @@
  * `afterSubmit`. Views render at the render resolution (`setRenderResolution`, preset x the
  * view's scale), not at the canvas size. Graph `FrameInfo`: `time` = HostFrame time (the one
  * clock), `dt` = the simulation dt (`simDt`), `frameIndex` = HostFrame index.
+ * T405 (host-graph.ts): `scene` is linear rgba16float; `encode` -> `encoded` (sRGB, canvas format)
+ * -> `hud` -> `present`.
  *
  * Also: canvas configuration on the device (`configureCanvas`), one-shot frame callbacks in the
  * same loop (`requestFrame`, used by the capture schedulers instead of their own rAF), device-loss
  * notification. Device ownership is here only, so T411 can move the host to the output page.
  */
 import {
-  DEFAULT_DEPTH_FORMAT,
   RenderGraph,
   renderSize,
   type GraphJSON,
@@ -32,7 +33,7 @@ import {
   type InsertAt,
   type View,
 } from '@render-riff/render-graph';
-import { createPresentPass } from './present-pass';
+import { declareHostGraph, GRAPH_OUTPUT, HOST_QUEUES } from './host-graph';
 import {
   DEFAULT_RENDER_RESOLUTION,
   isRenderResolutionPreset,
@@ -81,11 +82,14 @@ export interface HostClient {
   frame(f: HostFrame): void;
 }
 
-/** Graph resource names every view gets. */
-export const GRAPH_SCENE = 'scene';
-export const GRAPH_DEPTH = 'depth';
-/** External: the view's canvas texture (written by the `present` pass only). */
-export const GRAPH_OUTPUT = 'output';
+// Graph resource names + formats (T405: `scene` is linear rgba16float, `encoded` sRGB).
+export {
+  GRAPH_DEPTH,
+  GRAPH_ENCODED,
+  GRAPH_OUTPUT,
+  GRAPH_SCENE,
+  GRAPH_SCENE_FORMAT,
+} from './host-graph';
 
 /** A view the host renders each frame: one canvas, one camera. */
 export interface HostView {
@@ -284,17 +288,14 @@ export class RenderHost {
   private createGraph(device: GPUDevice, format: GPUTextureFormat): void {
     const g = new RenderGraph({
       device,
+      queues: HOST_QUEUES,
       log: this.log,
       onError: (e) => {
         for (const l of [...this.passErrorListeners]) l(e);
       },
     });
-    // T404: formats stay as before the graph (canvas format colour, depth32float); the linear
-    // HDR scene target is T405.
-    g.declare({ kind: 'texture', name: GRAPH_SCENE, format })
-      .declare({ kind: 'texture', name: GRAPH_DEPTH, format: DEFAULT_DEPTH_FORMAT })
-      .declare({ kind: 'texture', name: GRAPH_OUTPUT, format, external: true });
-    g.add(createPresentPass({ source: GRAPH_SCENE, target: GRAPH_OUTPUT }));
+    // T405: linear HDR `scene` -> `encode` (sRGB, canvas format) -> `hud` -> `present`.
+    declareHostGraph(g, format);
     for (const { pass, at } of this.pendingPasses.splice(0)) g.add(pass, at);
     this.graph_ = g;
   }

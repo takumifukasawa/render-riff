@@ -52,8 +52,8 @@ describe('Engine', () => {
     expect(sizes).toContain(32_000_000);
     expect(sizes).toContain(112);
     expect(lastCompute()?.code).toBe(INITIAL);
-    // the orbit draw (graph pass stage1-particles), then the host's present blit (3 vertices)
-    expect(g.draws.slice(-2)).toEqual([1_000_000, 3]);
+    // the orbit draw (graph pass stage1-particles), then the host's encode and present (3 each)
+    expect(g.draws.slice(-3)).toEqual([1_000_000, 3, 3]);
     expect(g.device.queue.writeBuffer).toHaveBeenCalled();
     expect(g.rawCanvas.width).toBe(320);
   });
@@ -68,13 +68,20 @@ describe('Engine', () => {
       expect.objectContaining({
         name: 'stage1',
         renderSize: { width: 1920, height: 1080 },
-        passes: ['stage1-clear', 'stage1-particles', 'present'],
+        passes: ['stage1-clear', 'stage1-particles', 'encode', 'present'],
       }),
     ]);
-    // render target = default 1080p, independent of the 320x200 canvas
-    expect(g.textures.map((t) => `${t.label} ${t.width}x${t.height}`)).toEqual([
-      'stage1/scene 1920x1080',
+    // render target = default 1080p, independent of the 320x200 canvas; T405: linear HDR scene,
+    // then the sRGB `encoded` target of the canvas format
+    expect(g.textures.map((t) => `${t.label} ${t.format} ${t.width}x${t.height}`)).toEqual([
+      'stage1/scene rgba16float 1920x1080',
+      'stage1/encoded bgra8unorm 1920x1080',
     ]);
+    // the particle draw pipelines target the scene format, not the canvas
+    const particleTargets = g.device.createRenderPipelineAsync.mock.calls.map(
+      ([d]) => [...(d.fragment?.targets ?? [])][0]?.format,
+    );
+    expect(particleTargets).toEqual(['rgba16float']);
     // the orbit aspect follows the render target (Params width / height at float offsets 2, 3)
     const params = g.device.queue.writeBuffer.mock.calls.at(-1)![2] as Float32Array;
     expect([params[2], params[3]]).toEqual([1920, 1080]);
@@ -82,11 +89,16 @@ describe('Engine', () => {
     g.rawCanvas.clientWidth = 640;
     f.tick();
     f.tick();
-    expect(g.textures).toHaveLength(1);
+    expect(g.textures).toHaveLength(2);
     engine.host.setRenderResolution('native');
     f.tick();
     f.tick();
-    expect(g.textures.map((t) => `${t.width}x${t.height}`)).toEqual(['1920x1080', '640x200']);
+    expect(g.textures.map((t) => `${t.width}x${t.height}`)).toEqual([
+      '1920x1080',
+      '1920x1080',
+      '640x200',
+      '640x200',
+    ]);
     // stop: the view is gone (no more graph frames for it)
     engine.stop();
     expect(engine.host.stats().render.views).toEqual([]);

@@ -2,6 +2,7 @@
  * M2 occlusion cube pass (slot `opaque`): one world-fixed, simply lit cube, depth less + write.
  * The model matrix is set by the host (`place`); the pass knows nothing about phone poses.
  */
+import { srgbRgbaToLinear } from '@render-riff/gpu-pass';
 import type { Mat4 } from '../camera/mat4';
 import { beginLoadPass, type FrameContext, type FrameTargets, type Pass } from '../pipeline/pass';
 import { cubeVertices, CUBE_UNIFORM_BYTES, CUBE_VERTEX_COUNT, CUBE_VERTEX_FLOATS } from './cube';
@@ -73,7 +74,7 @@ export class CubePass implements Pass {
     });
     if (this.model) {
       this.data.set(this.model, 0);
-      this.data.set(this.color, 16);
+      this.data.set(srgbRgbaToLinear(this.color), 16); // sRGB-authored -> linear scene
       device.queue.writeBuffer(this.uniform!, 0, this.data);
     }
   }

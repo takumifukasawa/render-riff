@@ -32,7 +32,12 @@ export type PassSlot = (typeof PASS_SLOTS)[number];
 
 /** Capture-derived inputs, all in sensor orientation (one uv indexes every map). */
 export interface CaptureTextures {
-  /** Decoded JPEG, rgba8unorm. */
+  /**
+   * Decoded JPEG: stored rgba8unorm (sRGB-encoded bytes), bound as an `rgba8unorm-srgb` view, so
+   * sampling returns SCENE-LINEAR Rec.709 (decision 0011 #9, T405; the hardware decodes before
+   * filtering). Passes must not decode again. Hosts creating their own capture textures follow
+   * the same rule (apps/desktop capture/capture-textures.ts).
+   */
   rgb: GPUTextureView;
   /** LiDAR metres along -Z, r32float (0 = missing). Not filterable: textureLoad. */
   depth: GPUTextureView;
@@ -52,6 +57,7 @@ export interface CaptureTextures {
 }
 
 export interface FrameTargets {
+  /** The host's scene target: scene-linear (stage 4: rgba16float, color.ts). Write linear values. */
   color: GPUTextureView;
   colorFormat: GPUTextureFormat;
   depth: GPUTextureView;

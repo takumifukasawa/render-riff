@@ -182,7 +182,7 @@ describe('RenderHost render graph (T404)', () => {
     expect(json.views[0]).toMatchObject({
       name: 'v',
       renderSize: { width: 1920, height: 1080 },
-      passes: ['a-opaque', 'b-transparent', 'present'],
+      passes: ['a-opaque', 'b-transparent', 'encode', 'present'],
     });
     expect(host.stats().render).toEqual({
       preset: '1080p',
@@ -193,9 +193,47 @@ describe('RenderHost render graph (T404)', () => {
     f.tick();
     expect(host.graphJSON()!.views[0]).toMatchObject({
       renderSize: { width: 320, height: 200 },
-      passes: ['b-transparent', 'present'],
+      passes: ['b-transparent', 'encode', 'present'],
     });
     expect(once).toBe(1);
     expect(() => host.setRenderResolution('8k' as never)).toThrow();
+  });
+
+  it('T405: linear rgba16float scene, encode into the canvas format, hud after encode, present last', async () => {
+    const { g, f, host } = setup();
+    const log: string[] = [];
+    await host.acquireDevice();
+    const canvasTex = g.context.getCurrentTexture();
+    // a hud pass added after the host's own passes still runs before present
+    host.addPass({ ...pass('h-hud', 'hud', log), writes: ['encoded'] });
+    host.addPass(pass('o-overlay', 'overlay', log));
+    host.addClient({ frame: () => {} });
+    host.addView({
+      name: 'v',
+      canvasSize: () => ({ width: 320, height: 200 }),
+      output: () => canvasTex as unknown as GPUTexture,
+      camera: () => null,
+    });
+    f.tick();
+    const json = host.graphJSON()!;
+    expect(json.views[0]!.passes).toEqual(['o-overlay', 'encode', 'h-hud', 'present']);
+    const res = Object.fromEntries(
+      json.resources.map((r) => [r.name, r.kind === 'texture' ? r.format : null]),
+    );
+    expect(res).toMatchObject({
+      scene: 'rgba16float',
+      depth: 'depth32float',
+      encoded: 'bgra8unorm',
+      output: 'bgra8unorm',
+    });
+    const q = json.queues;
+    expect(q.slice(-3)).toEqual(['encode', 'hud', 'present']);
+    const enc = json.passes.find((p) => p.name === 'encode')!;
+    expect(enc).toMatchObject({ queue: 'encode', reads: ['scene'], writes: ['encoded'] });
+    expect(json.passes.find((p) => p.name === 'present')).toMatchObject({
+      queue: 'present',
+      reads: ['encoded'],
+      writes: ['output'],
+    });
   });
 });
