@@ -157,13 +157,25 @@ async function probe(device: GPUDevice): Promise<ProbeResult> {
   }
 }
 
+/**
+ * After the next graph frame that executed `view` (a view with a rate divisor skips frames; a
+ * WebGPU canvas only holds a readable image in the task of the frame that drew it).
+ */
+function afterFrameOf(host: RenderHost, view: string, cb: () => void, tries = 16): void {
+  host.afterNextGraphFrame(() => {
+    const ran = host.graphJSON()?.views.some((v) => v.name === view) ?? false;
+    if (ran || tries <= 0) cb();
+    else afterFrameOf(host, view, cb, tries - 1);
+  });
+}
+
 function compareCanvas(
   host: RenderHost,
   view: string,
   surface: SurfaceName,
 ): Promise<CanvasCompare> {
   return new Promise((resolve, reject) => {
-    host.afterNextGraphFrame(() => {
+    afterFrameOf(host, view, () => {
       const g = host.graph;
       const canvas = getOutputSurfaces().get(surface);
       const h = g?.handle(view, GRAPH_ENCODED);
@@ -263,7 +275,7 @@ function summarize(t: Rgb): TargetSummary {
 
 function diffViews(host: RenderHost, a: string, b: string): Promise<ViewDiff> {
   return new Promise((resolve, reject) => {
-    host.afterNextGraphFrame(() => {
+    afterFrameOf(host, a, () => {
       Promise.all([readRgb(host, a), readRgb(host, b)])
         .then(([ta, tb]) => {
           let sum = 0;
