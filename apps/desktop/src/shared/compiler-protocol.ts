@@ -65,8 +65,16 @@ export const VFX_UPDATE_FRAGMENT_ID = 'update';
 /** Fragment id of the stage-3 3D grid field's editable `fieldUpdate` (T308, `fieldUpdate` template). */
 export const FIELD_UPDATE_FRAGMENT_ID = 'fieldUpdate';
 
+/** Fragment id of the stage-4 `grade` slot (T401, `fragmentGrade` template). */
+export const GRADE_FRAGMENT_ID = 'grade';
+
+/** Fragment id of a stage-4 whole fragment-shader pass (T401, `fragmentFull` template). */
+export const FRAGMENT_PASS_FRAGMENT_ID = 'fragmentPass';
+
 export function compileOptionsFor(fragmentId: string): CompileOptions | undefined {
   if (fragmentId === VFX_UPDATE_FRAGMENT_ID) return { template: 'vfxUpdate' };
   if (fragmentId === FIELD_UPDATE_FRAGMENT_ID) return { template: 'fieldUpdate' };
+  if (fragmentId === GRADE_FRAGMENT_ID) return { template: 'fragmentGrade' };
+  if (fragmentId === FRAGMENT_PASS_FRAGMENT_ID) return { template: 'fragmentFull' };
   return undefined;
 }

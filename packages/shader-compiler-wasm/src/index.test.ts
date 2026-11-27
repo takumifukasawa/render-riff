@@ -132,4 +132,50 @@ describe('shader-compiler WASM', () => {
       ['midiPacked', 48],
     ]);
   });
+
+  it('compiles the stage-4 fragment templates and locates errors in the fragment', () => {
+    const grade =
+      'vec3 grade(vec3 color, vec2 uv) {\n    return color * rrSceneLod(uv, 0.0).rgb;\n}\n';
+    const ok = sc.compile(grade, { template: 'fragmentGrade' });
+    expect(ok.diagnostics).toEqual([]);
+    expect(ok.wgsl).toContain('@fragment');
+    expect(ok.fragments[0]!.fragmentId).toBe('grade');
+
+    const bad = sc.compile('vec3 grade(vec3 color, vec2 uv) {\n    return texture(uv);\n}\n', {
+      template: 'fragmentGrade',
+    });
+    expect(bad.ok).toBe(false);
+    const d = bad.diagnostics[0]!;
+    expect(d.stage).toBe('template');
+    expect(d.location!.fragmentId).toBe('grade');
+    expect(d.location!.utf16).toEqual(
+      expectedSpan('vec3 grade(vec3 color, vec2 uv) {\n    return texture(uv);\n}\n', 'texture')
+        .utf16,
+    );
+
+    const full = sc.compile('void main() { outColor = vec4(vUv, 0.0, 1.0); }\n', {
+      template: 'fragmentFull',
+    });
+    expect(full.diagnostics).toEqual([]);
+    expect(full.fragments[0]!.fragmentId).toBe('fragmentPass');
+  });
+
+  it('exposes the fragment template layout', () => {
+    const l = sc.fragmentTemplateLayout();
+    expect([l.bindGroup, l.frameBinding, l.sceneBinding]).toEqual([0, 0, 5]);
+    expect(l.frame.size).toBe(176);
+    expect(l.vertexWgsl).toContain('@vertex');
+    expect(l.slotForbidden).toContain('texture');
+  });
+
+  it('rejects std140 float / vec2 arrays in a user uniform block with the fragment line', () => {
+    const src =
+      'layout(std140, set = 1, binding = 0) uniform U {\n    float w[4];\n};\nvoid main() { outColor = vec4(w[1]); }\n';
+    const r = sc.compile(src, { template: 'fragmentFull' });
+    expect(r.ok).toBe(false);
+    expect(r.diagnostics[0]!.message).toContain('std140');
+    expect(r.diagnostics[0]!.location!.fragmentId).toBe('fragmentPass');
+    const at = src.indexOf('w[4]');
+    expect(r.diagnostics[0]!.location!.utf16).toEqual({ start: at, end: at + 1 });
+  });
 });

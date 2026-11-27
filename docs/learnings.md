@@ -110,3 +110,8 @@ The stash list is shared by every worktree of the repo. An implementer ran `git 
 ## 2026-11-27 Do not chain "merge" and "remove the worktree" in one command
 
 The orchestrator ran `git merge ... | grep CONFLICT; orca worktree rm --delete-branch ...` in one shell line. The merge stopped on a conflict (two fix tasks both deleted different entries of `docs/tech-debt.md`), the pipe hid the exit status, and the branch was deleted while the merge was still open (it could still be finished because MERGE_HEAD keeps the commit). If it happens again, first check `git rev-parse -q --verify MERGE_HEAD` and `git status`; resolve and commit the merge before anything else. Remove a worktree only after `git merge` has exited 0 and MERGE_HEAD is gone.
+
+## 2026-11-27 Electron update can change what Tint rejects (and naga never tells)
+- Symptom: a GLSL shader compiles through naga but `createShaderModule` fails with "must only be called from uniform control flow" (or, the other way round, a workaround stops working after an Electron bump). A std140 `float[]` / `vec2[]` uniform block compiles everywhere and silently reads wrong values.
+- Cause: naga validates GLSL, Tint validates WGSL uniformity on its own; Chromium's `uniform_buffer_standard_layout` removed the stride error for std140 arrays.
+- Fix / if it recurs: run `npm run test:tint-probes -w @render-riff/desktop` (`docs/references/tint-probes.md`); a flipped probe tells which rule changed. User uniform blocks are linted in `crates/shader-compiler` (`uniform_layout_diagnostics`); slots only get explicit-LOD helpers.

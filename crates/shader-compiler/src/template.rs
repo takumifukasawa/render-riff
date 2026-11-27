@@ -18,7 +18,7 @@
 //! The GPU-visible layout is documented by the `*_FIELDS` / `*_SIZE` /
 //! `BINDING_*` constants below; a test checks them against naga's IR.
 
-use crate::{compile_glsl_compute, Diagnostic, MapKind, Stage};
+use crate::{compile_glsl, Diagnostic, MapKind, Stage};
 use std::fmt::Write as _;
 use std::ops::Range;
 
@@ -248,7 +248,15 @@ pub fn compile_particle_fragment(
 /// Compile an already assembled template and locate every position (shared by
 /// the particle template and [`crate::vfx_template`]).
 pub(crate) fn compile_assembly(assembly: Assembly) -> ParticleCompile {
-    match compile_glsl_compute(&assembly.glsl) {
+    compile_assembly_stage(assembly, naga::ShaderStage::Compute)
+}
+
+/// [`compile_assembly`] for any shader stage (fragment templates, [`crate::fragment_template`]).
+pub(crate) fn compile_assembly_stage(
+    assembly: Assembly,
+    stage: naga::ShaderStage,
+) -> ParticleCompile {
+    match compile_glsl(&assembly.glsl, stage) {
         Ok(out) => {
             let map = out
                 .map

@@ -16,6 +16,7 @@
 | [multiwindow-webgpu-spike.md](multiwindow-webgpu-spike.md) | 自前計測（spike S401, `e2e/spike-multiwindow.spike.ts`）+ Electron docs / W3C WebGPU WD | 2026-11-27 | 出力ウィンドウとエディターウィンドウの分け方: 1 デバイスで 2 ウィンドウ描画の可否と fps、2 レンダラーのメッセージ遅延・GPU 重複の代償、配置、推奨案（段階4 設計の入力） |
 | [stage4-probes-s402.md](stage4-probes-s402.md) | 自前計測（spike S402, `e2e/s402-probes.spike.ts`、naga 30.0.2 + Electron 45.5 / Chromium 156 の Tint） | 2026-11-27 | 段階4 設計の入力: GLSL スロット + WGSL ホストの可否、Tint の一様性エラーと回避策（原文）、uniform 配列 stride、sRGB viewFormat、1080p / 4K の rgba16float / rg11b10ufloat + bloom の GPU ms、per-pass timestamp の過大計上 |
 
+| [tint-probes.md](tint-probes.md) | 自前（T401, `e2e/tint-probes.ts` + `.spec.ts`、Electron 45.5 / Chromium 156 の Tint） | 2026-11-27 | naga は通すが Tint が弾く GLSL の形と回避策の一覧、実パスでの e2e、Electron 更新後の再実行手順（`npm run test:tint-probes`） |
 
 - 元 URL と取得日を必ず書く（腐敗の検知に使う）。
 - 全文コピーではなく、このプロジェクトが依存している部分の抜粋にする。

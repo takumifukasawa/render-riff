@@ -13,6 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 use shader_compiler::field_template::{self as ft, FieldTemplateOptions};
+use shader_compiler::fragment_template::{self as fr, FragmentKind};
 use shader_compiler::template::{self as t, TemplateOptions};
 use shader_compiler::vfx_template::{self as vt, VfxTemplateOptions};
 use shader_compiler::{MapKind, Stage};
@@ -42,6 +43,9 @@ impl CompileOptions {
 pub const TEMPLATE_PARTICLE: &str = "particle";
 pub const TEMPLATE_VFX_UPDATE: &str = "vfxUpdate";
 pub const TEMPLATE_FIELD_UPDATE: &str = "fieldUpdate";
+/// Stage-4 fragment templates (T401): the `grade` slot and a whole fragment pass.
+pub const TEMPLATE_FRAGMENT_GRADE: &str = "fragmentGrade";
+pub const TEMPLATE_FRAGMENT_FULL: &str = "fragmentFull";
 
 impl From<&CompileOptions> for TemplateOptions {
     fn from(o: &CompileOptions) -> Self {
@@ -159,6 +163,8 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
                 inject_template_defect: options.inject_template_defect,
             },
         ),
+        Some(TEMPLATE_FRAGMENT_GRADE) => fr::compile_fragment(FragmentKind::Grade, fragment_src),
+        Some(TEMPLATE_FRAGMENT_FULL) => fr::compile_fragment(FragmentKind::Full, fragment_src),
         Some(other) => t::ParticleCompile {
             assembled_glsl: String::new(),
             fragments: Vec::new(),
@@ -167,7 +173,7 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
             diagnostics: vec![t::LocatedDiagnostic {
                 stage: Stage::Template,
                 message: format!(
-                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_VFX_UPDATE}` or `{TEMPLATE_FIELD_UPDATE}`)"
+                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_VFX_UPDATE}`, `{TEMPLATE_FIELD_UPDATE}`, `{TEMPLATE_FRAGMENT_GRADE}` or `{TEMPLATE_FRAGMENT_FULL}`)"
                 ),
                 location: None,
             }],
@@ -349,6 +355,56 @@ pub fn field_layout() -> FieldLayout {
     }
 }
 
+/// GPU contract of the fragment templates (`fragmentTemplateLayout()`, T401).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FragmentLayout {
+    pub grade_fragment_id: &'static str,
+    pub full_fragment_id: &'static str,
+    pub bind_group: u32,
+    pub frame_binding: u32,
+    pub prev_binding: u32,
+    pub capture_binding: u32,
+    pub depth_binding: u32,
+    pub sampler_binding: u32,
+    pub scene_binding: u32,
+    pub params_length: usize,
+    pub midi_length: usize,
+    pub audio_length: usize,
+    pub frame: StructLayout,
+    /// Library full-screen vertex shader (WGSL); outputs `@location(0) vUv`.
+    pub vertex_wgsl: &'static str,
+    pub vertex_entry: &'static str,
+    pub fragment_entry: &'static str,
+    /// Identifiers a slot fragment may not use.
+    pub slot_forbidden: Vec<&'static str>,
+}
+
+pub fn fragment_layout() -> FragmentLayout {
+    FragmentLayout {
+        grade_fragment_id: fr::GRADE_FRAGMENT_ID,
+        full_fragment_id: fr::FULL_FRAGMENT_ID,
+        bind_group: fr::FRAGMENT_BIND_GROUP,
+        frame_binding: fr::FRAGMENT_BINDING_FRAME,
+        prev_binding: fr::FRAGMENT_BINDING_PREV,
+        capture_binding: fr::FRAGMENT_BINDING_CAPTURE,
+        depth_binding: fr::FRAGMENT_BINDING_DEPTH,
+        sampler_binding: fr::FRAGMENT_BINDING_SAMPLER,
+        scene_binding: fr::FRAGMENT_BINDING_SCENE,
+        params_length: fr::FRAGMENT_PARAMS_LEN,
+        midi_length: fr::FRAGMENT_MIDI_LEN,
+        audio_length: fr::FRAGMENT_AUDIO_LEN,
+        frame: StructLayout {
+            size: fr::FRAGMENT_FRAME_SIZE,
+            fields: fields(fr::FRAGMENT_FRAME_FIELDS),
+        },
+        vertex_wgsl: fr::FULLSCREEN_VERTEX_WGSL,
+        vertex_entry: fr::FULLSCREEN_VERTEX_ENTRY,
+        fragment_entry: fr::FRAGMENT_ENTRY,
+        slot_forbidden: fr::SLOT_FORBIDDEN.to_vec(),
+    }
+}
+
 fn to_js<T: Serialize>(v: &T) -> Result<JsValue, JsError> {
     v.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .map_err(|e| JsError::new(&e.to_string()))
@@ -397,6 +453,12 @@ pub fn vfx_template_layout() -> Result<JsValue, JsError> {
 #[wasm_bindgen(js_name = fieldTemplateLayout)]
 pub fn field_template_layout() -> Result<JsValue, JsError> {
     to_js(&field_layout())
+}
+
+/// The fragment templates' GPU contract (T401).
+#[wasm_bindgen(js_name = fragmentTemplateLayout)]
+pub fn fragment_template_layout() -> Result<JsValue, JsError> {
+    to_js(&fragment_layout())
 }
 
 #[cfg(test)]
@@ -473,5 +535,25 @@ mod tests {
         let l = field_layout();
         assert_eq!(l.fixed_scale, 256);
         assert_eq!(l.params.size, 112);
+    }
+
+    #[test]
+    fn fragment_templates_compile_and_layout_is_consistent() {
+        let g = CompileOptions {
+            template: Some(TEMPLATE_FRAGMENT_GRADE.into()),
+            ..CompileOptions::default()
+        };
+        let r = compile_result("vec3 grade(vec3 color, vec2 uv) { return color; }\n", &g);
+        assert!(r.ok, "{:?}", r.diagnostics);
+        assert_eq!(r.fragments[0].fragment_id, "grade");
+        let f = CompileOptions {
+            template: Some(TEMPLATE_FRAGMENT_FULL.into()),
+            ..CompileOptions::default()
+        };
+        let r = compile_result("void main() { outColor = vec4(vUv, 0.0, 1.0); }\n", &f);
+        assert!(r.ok, "{:?}", r.diagnostics);
+        let l = fragment_layout();
+        assert_eq!(l.frame.size, 176);
+        assert_eq!(l.scene_binding, 5);
     }
 }
