@@ -10,6 +10,7 @@
  *     sampleColors()       one frame's canvas pixels classified by colour (cube / marker / hand),
  *                          read inside the letterbox rect (so u, v are render-target 0..1 too)
  *     setMode('phone' | 'free'), setFreeThrottle(v) (free-particles lane), frameTimes(reset?) -> submit -> GPU-done wall ms per frame
+ *     sceneCamera()        the scene view's camera-to-world (T421), null while closed
  *   }
  *
  * `sampleColors` runs inside the frame task right after the submit (Stage3View.afterFrame), the
@@ -52,6 +53,8 @@ export interface Stage3TestHook {
   /** The free camera's world position (m). */
   freeCameraPosition(): [number, number, number];
   frameTimes(reset?: boolean): number[];
+  /** The scene view's camera (cameraToWorld of its last frame), null while it is closed (T421). */
+  sceneCamera(): number[] | null;
 }
 
 declare global {
@@ -164,6 +167,10 @@ export function installStage3TestHook(
       const out = view.frameGpuWallMs.slice();
       if (reset) view.frameGpuWallMs.length = 0;
       return out;
+    },
+    sceneCamera: () => {
+      const c = view.scene?.lastCam();
+      return c ? Array.from(c.invView) : null;
     },
   };
   window.__renderRiffStage3 = hook;

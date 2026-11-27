@@ -25,7 +25,9 @@ import type { ApplyOutcomeStatus } from '../live/apply-metrics';
 import type { OrientationMode } from '../stage3/camera/pose-orientation';
 import type { FieldAction } from '../stage3/field/field';
 import type { VfxLaneStats } from '../stage3/vfx/vfx-layer';
+import type { MonitorName } from '../../../shared/monitors';
 import type { Stage3Action } from '../stage3/view/input';
+import type { SceneViewSettings } from './scene-settings';
 import type { Stage3ViewState } from '../stage3/view/stage3-view';
 import type { HostStats } from './render-host';
 import type { RenderResolutionPreset } from './render-resolution';
@@ -59,6 +61,12 @@ export type EngineCommand =
   | { type: 'free.reanchor' }
   /** Render resolution preset of every view (decision 0011 #13): reallocates the targets once. */
   | { type: 'render.resolution'; preset: RenderResolutionPreset }
+  /** Open / close a monitor window (T421): `game` shows the game view, `scene` the scene view. */
+  | { type: 'monitor.setOpen'; monitor: MonitorName; open: boolean }
+  /** Scene-view camera input (from the scene monitor window; same shapes as `stage3.input`). */
+  | { type: 'scene.input'; input: Stage3Input }
+  /** Scene view: post on / off, resolution scale, rate divisor (invalid values are ignored). */
+  | { type: 'scene.settings'; settings: Partial<SceneViewSettings> }
   /** `npm run measure` (VITE_RENDER_RIFF_MEASURE=N): run the scripted applies on the engine side. */
   | { type: 'dev.measure'; count: number };
 
@@ -80,6 +88,12 @@ export interface EngineRequests {
   'compiler.restart': { req: Record<string, never>; res: { ok: true } };
 }
 export type EngineRequestType = keyof EngineRequests;
+
+/** Monitor windows + scene view settings (engine-side truth, sent on every change). */
+export interface MonitorState {
+  open: Record<MonitorName, boolean>;
+  scene: SceneViewSettings;
+}
 
 /** Stage-3 part of the HUD tick (null when the view is closed). */
 export interface Stage3Hud {
@@ -111,7 +125,9 @@ export type EngineEvent =
   /** The stage-1 apply timing ring changed (operator panel readout). */
   | { type: 'apply.metrics'; samples: ApplySample[] }
   /** The stage-3 view opened / closed (engine-side truth; the UI shows its surface while open). */
-  | { type: 'stage3.open'; open: boolean };
+  | { type: 'stage3.open'; open: boolean }
+  /** A monitor window opened / closed (also by its own close button) or the scene settings changed. */
+  | ({ type: 'monitor.state' } & MonitorState);
 export type EngineEventType = EngineEvent['type'];
 export type EventOf<T extends EngineEventType> = Extract<EngineEvent, { type: T }>;
 export type CommandOf<T extends EngineCommand['type']> = Extract<EngineCommand, { type: T }>;

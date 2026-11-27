@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fakeFrames, fakeGpu } from '../engine/testing/fake-gpu';
 import { RenderHost, type HostFrame } from './render-host';
+import { HOST_QUEUES } from './host-graph';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const quietLog = { log: () => {}, warn: () => {}, error: () => {} };
@@ -250,5 +251,81 @@ describe('RenderHost render graph (T404)', () => {
       reads: ['encoded'],
       writes: ['output'],
     });
+  });
+
+  it('T421: a second view with its own rate divisor, queues and a monitor canvas; removed = not executed', async () => {
+    const { g, f, host } = setup();
+    const log: string[] = [];
+    host.addPass(pass('opaque-both', 'opaque', log));
+    host.addPass(pass('post-both', 'post', log));
+    await host.acquireDevice();
+    const tex = () => g.context.getCurrentTexture() as unknown as GPUTexture;
+    host.addClient({ frame: () => {} });
+    let gameMonitor: GPUTexture | null = null;
+    host.addView({
+      name: 'game',
+      canvasSize: () => ({ width: 320, height: 180 }),
+      output: tex,
+      camera: () => null,
+      monitor: () => gameMonitor,
+    });
+    const scene = {
+      name: 'scene',
+      canvasSize: () => ({ width: 320, height: 180 }),
+      output: tex,
+      camera: () => null,
+      scale: 0.5,
+      divisor: 2,
+      queues: undefined as readonly string[] | undefined,
+    };
+    const removeScene = host.addView(scene);
+    const passesOf = (name: string) =>
+      host.graphJSON()!.views.find((v) => v.name === name)?.passes ?? null;
+    f.tick();
+    // T407's post chain, then the test's own post pass; one encode per view
+    const POST = ['bloom', 'tonemap', 'grade', 'post-both'];
+    expect(passesOf('game')).toEqual(['opaque-both', ...POST, 'encode', 'present']);
+    expect(passesOf('scene')).toEqual(['opaque-both', ...POST, 'encode', 'present']);
+    expect(host.stats().render.views).toContainEqual({ name: 'scene', width: 960, height: 540 });
+    for (let i = 0; i < 99; i++) f.tick();
+    // the scene view renders on every other host frame (16 ms ticks), the game view on each
+    const frames = host.stats().viewFrames;
+    expect(frames['game']).toBe(100);
+    // (a few more at the start while the display-interval estimate settles from 8.3 to 16 ms)
+    expect(frames['scene']).toBeGreaterThanOrEqual(49);
+    expect(frames['scene']).toBeLessThanOrEqual(54);
+    // the game view presents into its monitor canvas too, with the same letterboxed blit
+    gameMonitor = tex();
+    f.tick();
+    expect(passesOf('game')).toEqual([
+      'opaque-both',
+      ...POST,
+      'encode',
+      'present',
+      'present-monitor',
+    ]);
+    // both presents show the same final (encoded, sRGB) target
+    expect(host.graphJSON()!.passes.find((p) => p.name === 'present-monitor')).toMatchObject({
+      queue: 'present',
+      reads: ['encoded'],
+      writes: ['monitor'],
+    });
+    // post off in the scene view: its queues leave `post` out
+    scene.queues = HOST_QUEUES.filter((q) => q !== 'post');
+    const seen = new Set<number>();
+    for (let i = 0; i < 2; i++) {
+      f.tick();
+      seen.add(host.graphJSON()!.views.length);
+      if (passesOf('scene'))
+        // post off: no post passes, `encode-raw` (from `scene`) instead of `encode`
+        expect(passesOf('scene')).toEqual(['opaque-both', 'encode-raw', 'present']);
+    }
+    expect([...seen].sort()).toEqual([1, 2]); // skipped on one of the two frames
+    removeScene();
+    log.length = 0;
+    for (let i = 0; i < 4; i++) f.tick();
+    expect(host.graphJSON()!.views.map((v) => v.name)).toEqual(['game']);
+    expect(log).toEqual(Array(4).fill(['opaque-both', 'post-both']).flat());
+    expect(host.stats().viewFrames).toEqual({ game: 107 });
   });
 });

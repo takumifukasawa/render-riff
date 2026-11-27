@@ -12,6 +12,7 @@ import { installMidiPermission } from './midi-permission';
 import { buildMenuTemplate } from './menu';
 import { CHANNELS } from '../shared/channels';
 import { createMeasureWriter } from './measure-writer';
+import { installMonitorWindows } from './monitor-windows';
 import { isSmokeMode, runSmoke } from './smoke';
 import { registerSketchIpc } from './sketch-files-ipc';
 import {
@@ -50,9 +51,10 @@ function createWindow(): void {
       backgroundThrottling: opts.backgroundThrottling,
     },
   });
-  // Never navigate away from the app page or open child windows.
+  // Never navigate away from the app page. Child windows: only the monitor windows (T421), under
+  // the same window rules (hidden, shown inactive, off-screen in background mode).
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  installMonitorWindows(win, process.env, () => screen.getAllDisplays().map((d) => d.bounds));
   if (opts.showInactiveOnReady)
     win.once('ready-to-show', () => {
       // showInactive() orders the window front (macOS); it is off-screen, so nothing is covered.
