@@ -22,6 +22,9 @@ const passes = (h: Hook): Promise<string[]> =>
   h.page.evaluate(() => window.__renderRiffTest!.graph.json()!.views[0]!.passes);
 const canvas = (h: Hook): Promise<CanvasCompare> =>
   h.page.evaluate(() => window.__renderRiffTest!.graph.compareCanvas('stage1', 'stage1'));
+/** Debug-tap readback of a named float resource of the live host graph (stage1 view): mean + finite. */
+const sampleResource = (h: Hook, name: string) =>
+  h.page.evaluate((n) => window.__renderRiffTest!.graph.sample('stage1', n), name);
 /** Apply through the same protocol request the editor uses (so last-good is saved). */
 const applyFn = (h: Hook, text: string) =>
   h.editor.evaluate(([id, t]) => window.__renderRiffTest!.functions!.apply(id!, t!), [
@@ -192,6 +195,9 @@ test('A13: an edit that makes NaN does not break the frame (post guard, loop kee
     const c = await canvas(h);
     expect(Number.isFinite(c.meanCanvas)).toBe(true);
     expect(Number.isFinite(c.encodeMaxDiff)).toBe(true);
+    // float readbacks (debug tap): the guard keeps the post chain's float targets finite
+    for (const name of ['scene', 'tonemapped', 'graded'])
+      expect((await sampleResource(h, name)).finite, name).toBe(true);
     // the live graph's post output is finite where the scene itself holds NaN: probe the guard
     // with non-finite texels in `scene` (A2 (iv), post.spec) on the running host graph
     const p = await h.page.evaluate(() =>
@@ -205,6 +211,47 @@ test('A13: an edit that makes NaN does not break the frame (post guard, loop kee
     // and a good edit brings the sim back after a restart of the state is not needed for the frame
     expect((await h.apply(BASE_GLSL)).status).toBe('applied');
     await h.waitFrames(5);
+  } finally {
+    await app.close();
+  }
+});
+
+test('A13: a grade() that outputs NaN does not break the frame (float readback of graded, loop keeps running)', async () => {
+  const app = await launchApp();
+  try {
+    const h = app.hook;
+    await h.waitFrames(10);
+    const base = await sampleResource(h, 'graded');
+    expect(base.finite).toBe(true);
+    // runtime NaN (0 / 0) in the user grade slot
+    const nanGrade = `vec3 grade(vec3 color, vec2 uv) {
+    float z = color.r - color.r;
+    return vec3(z / z);
+}
+`;
+    const r = await h.page.evaluate(
+      (t) => window.__renderRiffTest!.userPass.apply('post.grade', t),
+      nanGrade,
+    );
+    expect(r.status).toBe('applied');
+    const f0 = (await h.stats()).frames;
+    await h.waitFrames(15);
+    expect((await h.stats()).frames).toBeGreaterThan(f0); // still running
+    // a float resource read back from the live graph holds no NaN / Inf: the guard sits after the slot
+    const graded = await sampleResource(h, 'graded');
+    expect(graded.finite, 'graded finite').toBe(true);
+    expect((await sampleResource(h, 'scene')).finite, 'scene finite').toBe(true);
+    expect((await hostStats(h)).failedPasses).toEqual([]);
+    // and a good grade brings the picture back
+    const ok = await h.page.evaluate(
+      (t) => window.__renderRiffTest!.userPass.apply('post.grade', t),
+      'vec3 grade(vec3 color, vec2 uv) {\n    return color;\n}\n',
+    );
+    expect(ok.status).toBe('applied');
+    await h.waitFrames(5);
+    const back = await sampleResource(h, 'graded');
+    expect(back.finite).toBe(true);
+    expect(back.mean[0]! + back.mean[1]! + back.mean[2]!).toBeGreaterThan(0);
   } finally {
     await app.close();
   }

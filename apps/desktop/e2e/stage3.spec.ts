@@ -33,7 +33,7 @@ import {
   generateDemoClip,
 } from '../../../packages/frame-format/tools/demo-clip';
 import { seedSketchRoot } from './sketch-root';
-import { appPages } from './fixtures';
+import { appPages, captureWindows } from './fixtures';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FPS = DEMO_DEFAULTS.fps;
@@ -743,6 +743,11 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
     });
   });
   console.log(`[stage3] T421 windows ${JSON.stringify(wins)}`);
+  // decision 0011 #16: a capturePage "not black" smoke for every window (output, editor, monitors)
+  const shots = await captureWindows(app);
+  console.log(`[stage3] T421 capturePage ${JSON.stringify(shots)}`);
+  expect(shots.length).toBeGreaterThanOrEqual(4);
+  for (const sh of shots) expect(sh.mean, `window ${sh.url}`).toBeGreaterThan(0.3);
   // T411: output + editor + the two monitor windows
   expect(wins.length).toBe(4);
   for (const w of wins) {

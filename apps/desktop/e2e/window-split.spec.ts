@@ -76,7 +76,7 @@ test('A11: an editor long task (200 ms every 1 s, 10 s) does not stall the outpu
     return p;
   });
   const vsync = pct(base, 0.5);
-  const long = busy.filter((x) => x > 2.5 * vsync);
+  const long = busy.filter((x) => x > 2 * vsync);
   console.log(
     `[window-split] A11 vsync ${vsync.toFixed(3)} ms, editor busy runs ${runs}; base ${JSON.stringify(summary(base))} busy ${JSON.stringify(summary(busy))} p95 delta ${(pct(busy, 0.95) - pct(base, 0.95)).toFixed(3)} ms, intervals > 2 vsync: ${long.length} ${JSON.stringify(long.map((x) => +x.toFixed(1)))}; control (busy on the output page) max ${Math.max(...control).toFixed(1)} ms`,
   );
