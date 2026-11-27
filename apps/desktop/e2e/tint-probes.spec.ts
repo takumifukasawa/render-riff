@@ -39,7 +39,7 @@ async function probe(
   const rev = revision++;
   return page.evaluate(
     async ([id, src, r]) => {
-      const res = await window.api!.compiler.compile({
+      const res = await window.api!.compiler!.compile({
         sketchPath: 'tint-probes.riff',
         fragmentId: id,
         code: src,
