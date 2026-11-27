@@ -40,7 +40,7 @@ Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synth
 | T407 | Bloom (decision 0011 #17) + tonemap (enum) + grade stage frame, NaN/Inf guard, CPU reference vitest (A1-A3) | T405 | done | opus |
 | T408 | Look comparison sheet vs LiMixer (A10) -> feedback into T407 and the effect fix list | T406, T407 | todo | human |
 | T409 | Live editing: `grade()` slot + Recolor/Blackout/Vignette/CA/LUT params; full fragment-pass mode (scene source or post stage; time, resolution, previous frame, capture, params) | T401, T407 | todo | sonnet |
-| T410 | Failure modes (A13): device-lost recovery, panic action, fallback blit, atomic multi-pipeline swap, last-good persistence | T407 | todo | sonnet |
+| T410 | Failure modes (A13): device-lost recovery, panic action, fallback blit, atomic multi-pipeline swap, last-good persistence | T407 | done | sonnet |
 | T421 | Scene view: second view on the same pipeline (lower res, half rate, post toggle), free-camera input, rendered into a monitor child window; game view monitor window | T404 | done | opus |
 | T411 | Window split: output page + editor page, transport -> MessagePort, MIDI + capture on the output side, test hooks split (A11, A12) | T403, T410 | todo | opus |
 | T412 | Output window placement (decision 0011 #5) + human checklist (A9) | T411 | todo | sonnet + human |
@@ -69,6 +69,8 @@ Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T40
 - 2026-11-27: T407: post = bloom (Kawase multi-res Gaussian, levels = mips of one rgba16float texture at half size, Karis-weighted prefilter, spread = URP scatter -> level weights (1-s)s^i summing to 1) -> tonemap (ACES Hill fit default, no 1/0.6 pre-scale: 0.18 -> 0.106; enum aces / narkowicz / neutral (Khronos PBR Neutral, chosen over AgX) / none; exposure in EV) -> grade (pass-through + guard; T409 fills it) -> encode (OETF only). NaN/Inf guard by bit pattern at the bloom prefilter, on the tonemap inputs, after grade. Params `bloom.*` / `tonemap.*` on RenderHost.post (default intensity 1; T408 tunes against LiMixer). Cost 0.4 ms at 1080p, ~1.8 ms at 4K (GPU timestamps). Stage-3 M2 runs with post off (its colour classifier is tuned on untonemapped colours; it checks occlusion geometry, not look).
 
 - 2026-11-27: classes -> functions (user left it to the orchestrator): convert a class when a task substantially rewrites it; the rest in one dedicated task T422 after the window split (T411), when no parallel task touches those files, to avoid merge conflicts mid-4a.
+
+- 2026-11-27: T410: device-lost recovery 89-114 ms to first frame; panic Cmd/Ctrl+Shift+P (bypass post + user passes, `GraphPass.user`) / Cmd/Ctrl+Shift+K (blackout), MIDI slot 11; post-fallback pass between grade and encode; last-good in `<userData>/last-good.json` ({version, sources, params}). Open: the editor does not show restored sources yet (T411).
 
 ## Open questions
 - (none for 4a/4b/4c design) G-buffer layout and count are decided at the start of 4b after measuring bandwidth.
