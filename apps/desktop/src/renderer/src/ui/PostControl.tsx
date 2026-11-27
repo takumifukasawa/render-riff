@@ -24,7 +24,7 @@ export function PostControl({ testId = 'post' }: { testId?: string }) {
   const btn = (on: boolean) =>
     `rounded px-1 ${on ? 'bg-emerald-600 text-white' : 'bg-neutral-700 text-neutral-300'}`;
   return (
-    <div className="flex flex-wrap items-center gap-1" data-testid={testId}>
+    <div className="flex items-center gap-1" data-testid={testId}>
       <button
         type="button"
         data-testid={`${testId}-bloom`}

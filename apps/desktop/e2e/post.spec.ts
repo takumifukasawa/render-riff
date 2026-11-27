@@ -231,11 +231,9 @@ test('HUD: params without a button are sliders in the collapsed groups (R404)', 
   hook,
 }) => {
   const { editor } = hook;
-  const open = async (id: string) => {
-    const d = editor.getByTestId(id);
-    if ((await d.getAttribute('open')) === null) await d.locator('summary').click();
-  };
-  await open('post-params');
+  // an open group floats above the panel (it covers its neighbours): use one at a time
+  const toggle = (id: string) => editor.getByTestId(id).locator('summary').click();
+  await toggle('post-params');
   const intensity = editor.getByTestId('post-bloom-intensity');
   await intensity.fill('3');
   await intensity.blur(); // drop the local drag value: the slider now shows what the engine reports
@@ -244,12 +242,14 @@ test('HUD: params without a button are sliders in the collapsed groups (R404)', 
   await tintG.fill('0.52');
   await tintG.blur();
   await expect(tintG).toHaveValue('0.52');
-  await open('grade-params');
+  await toggle('post-params');
+  await toggle('grade-params');
   const user0 = editor.getByTestId('grade-grade-user0');
   await user0.fill('0.4');
   await user0.blur();
   await expect(user0).toHaveValue('0.4');
-  await open('grade-full-params');
+  await toggle('grade-params');
+  await toggle('grade-full-params');
   const p7 = editor.getByTestId('grade-fullpass-p7');
   await p7.fill('0.8');
   await p7.blur();
