@@ -572,18 +572,20 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
    * Mean alive count of the PointCloud lane over `ms` (a second simulation would age / spawn it
    * twice). The count follows the clip, so it is averaged over a whole loop (10 s).
    */
-  const alive = async (_ms: number) => {
-    // Phase-aligned: exactly one clip loop, from one wrap of the frame ids to the next, so the
-    // closed / open / closed windows cover the same clip phases whatever the wall-clock load.
+  const alive = async () => {
+    // Phase-aligned: exactly two clip loops, from a wrap of the frame ids to the wrap after next,
+    // so the closed / open / closed windows cover the same clip phases whatever the wall-clock
+    // load, and the per-loop burst-cohort noise is averaged down.
     const xs: number[] = [];
     let prev = clipTime(await lastFrameId());
     let started = false;
-    const deadline = Date.now() + 3 * DEMO_DEFAULTS.seconds * 1000;
+    let wraps = 0;
+    const deadline = Date.now() + 4 * DEMO_DEFAULTS.seconds * 1000;
     while (Date.now() < deadline) {
       const t = clipTime(await lastFrameId());
       if (t < prev - 1) {
         // an id wrap
-        if (started) break;
+        if (started && ++wraps >= 2) break;
         started = true;
       }
       prev = t;
@@ -606,8 +608,7 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
   await page.waitForTimeout(5000); // past the lifetime ramp-up
 
   const closed = await rate(2000);
-  const LOOP_MS = DEMO_DEFAULTS.seconds * 1000;
-  const aliveClosed = await alive(LOOP_MS);
+  const aliveClosed = await alive();
   console.log(`[stage3] T421 scene closed ${JSON.stringify(closed)} alive ${aliveClosed}`);
   expect(closed.scene).toBe(0);
 
@@ -651,10 +652,10 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
 
   // no double simulation: the lane's state with the scene view drawing it too is unchanged
   // (bracketed: closed -> open -> closed again, as the count still drifts with the clip / ramp)
-  const aliveOpen = await alive(LOOP_MS);
+  const aliveOpen = await alive();
   await button('scene').click();
   await expect(button('scene')).toHaveAttribute('aria-pressed', 'false');
-  const aliveClosed2 = await alive(LOOP_MS);
+  const aliveClosed2 = await alive();
   console.log(
     `[stage3] T421 pointcloud alive closed ${aliveClosed} open ${aliveOpen} closed ${aliveClosed2}`,
   );
