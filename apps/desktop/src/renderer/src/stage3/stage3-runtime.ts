@@ -41,7 +41,13 @@ import type { RenderHost } from '../host/render-host';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { BACKGROUND_DEBUG_MODES } from './background/params';
 import { bindCameraParams } from './camera/camera-params';
-import { smoothstep } from './camera/camera-rig';
+import {
+  smoothstep,
+  capturePoseCameraRig,
+  modeCameraRig,
+  linearWeightCameraRig,
+  toggleCameraRig,
+} from './camera/camera-rig';
 import type { OrientationMode } from './camera/pose-orientation';
 import { setActiveFieldPass } from './field/active-field';
 import { createAppField, type FieldAction } from './field/field';
@@ -49,13 +55,29 @@ import { installStage3TestHook, STAGE3_TEST_HOOK } from './test-hook';
 import { setActiveVfxLayer } from './vfx/active-layer';
 import { installVfxDevHook, VFX_FREE_ON, VFX_INITIAL_THROTTLE } from './vfx/dev';
 import { laneControlSpecs } from './vfx/lane-controls';
-import { ViewThrottleFollower } from './vfx/view-throttle';
+import {
+  createViewThrottleFollower,
+  updateViewThrottleFollower,
+  disposeViewThrottleFollower,
+} from './vfx/view-throttle';
 import { createAppVfxLayer } from './vfx/vfx-layer';
 import type { MonitorName } from '../../../shared/monitors';
 import { applyStage3Input } from './view/input';
 import type { SceneViewSettings } from './view/scene-view';
-import { Stage3View as Controller } from './view/stage3-view';
+import {
+  createStage3View,
+  orientationModeStage3View,
+  setOrientationModeStage3View,
+  startStage3View,
+  setMonitorCanvasStage3View,
+  setSceneCanvasStage3View,
+  actStage3View,
+  sceneStage3View,
+  getStateStage3View,
+  stopStage3View,
+} from './view/stage3-view';
 import { statsFieldDebugPass, statsFieldPass } from '@render-riff/field';
+import { cameraToWorldFreeCamera } from './camera/free-camera';
 
 /** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
 export const STAGE3_AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
@@ -125,7 +147,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   setActiveVfxLayer(layer);
   void loadLaneSources(d.sketch);
   const unHook = installVfxDevHook(layer);
-  const c = new Controller({
+  const c = createStage3View({
     canvas,
     host: d.host,
     source: getDebugSource(),
@@ -140,7 +162,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const fieldCtl = createAppField({
     shared,
     compile: d.compile,
-    pose: () => c.rig.capturePose(),
+    pose: () => capturePoseCameraRig(c.rig),
     midiSlots: d.midiSlots,
     onDiagnostics: (list) => d.onDiagnostics(FIELD_FUNCTION_ID, list),
   });
@@ -155,9 +177,9 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const free = createFreeParticlesPass({
     source: () => engine.getFreeParticles(),
     initialThrottle: VFX_FREE_ON ? 1 : 0,
-    pose: () => c.rig.capturePose(),
+    pose: () => capturePoseCameraRig(c.rig),
     // No phone pose yet: anchor in front of the free camera (not the origin).
-    fallbackPose: () => c.rig.free.cameraToWorld(),
+    fallbackPose: () => cameraToWorldFreeCamera(c.rig.free),
     // Asleep (Throttle <= 0.01 for 1 s): the Engine stops stepping the simulation; the Engine
     // is resumed on close (dispose), so stage 1 is unaffected while this view is closed.
     setSimulationPaused: (p) => engine.setFreeParticlesPaused(p),
@@ -174,19 +196,27 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   // Panic (T410): bound by the engine service as well (works without this view); same ParamSet.
   registerParamSet(params, d.host.panic.set);
   // Output fit (crop / letterbox, crop offset): MIDI-bindable, applied to the rig live.
-  const cam = bindCameraParams(c.rig, c);
+  const cam = bindCameraParams(c.rig, {
+    get: () => orientationModeStage3View(c),
+    set: (m) => setOrientationModeStage3View(c, m),
+  });
   // The O key (and the panel buttons) change the view's mode: keep the param (MIDI) in step.
   c.onOrientationMode = (m) => setParam(cam.params, 'orientationMode', m);
   registerParamSet(params, cam.params);
   // View transition: the PointCloud lane's Throttle follows firstPersonWeight (manual wins).
   const follower = laneIdsVfxLayer(layer).includes('pointcloud')
-    ? new ViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'))
+    ? createViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'))
     : null;
   if (follower) {
     c.passes.add({
       name: 'view-throttle-link',
       slot: 'opaque',
-      prepare: () => follower.update(c.rig.mode, smoothstep(c.rig.linearWeight)),
+      prepare: () =>
+        updateViewThrottleFollower(
+          follower,
+          modeCameraRig(c.rig),
+          smoothstep(linearWeightCameraRig(c.rig)),
+        ),
       encode: () => {},
     });
   }
@@ -195,8 +225,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   for (const e of checkControlBindings(bindings)) console.warn(`[midi] ${e}`);
   const unMidi = d.onMidiSlots((slots) => applyControlSlots(bindings, slots));
   const unStage3Hook = STAGE3_TEST_HOOK ? installStage3TestHook(c, canvas, free) : () => {};
-  c.start();
-  const sw = AUTOSWITCH_MS > 0 ? setInterval(() => c.rig.toggle(), AUTOSWITCH_MS) : null;
+  startStage3View(c);
+  const sw = AUTOSWITCH_MS > 0 ? setInterval(() => toggleCameraRig(c.rig), AUTOSWITCH_MS) : null;
 
   const hudParamIds = laneControlSpecs(laneIdsVfxLayer(layer)).flatMap((s) =>
     [s.throttle, s.enabled].filter((x): x is string => x !== null),
@@ -207,18 +237,18 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   };
 
   return {
-    input: (i) => applyStage3Input(c, i),
+    input: (i) => applyStage3Input({ rig: c.rig, act: (a) => actStage3View(c, a) }, i),
     setMonitor: (m, canvas) => {
-      if (m === 'game') c.setMonitorCanvas(canvas);
-      else c.setSceneCanvas(canvas, d.sceneSettings?.());
+      if (m === 'game') setMonitorCanvasStage3View(c, canvas);
+      else setSceneCanvasStage3View(c, canvas, d.sceneSettings?.());
     },
     sceneInput: (i) => {
-      if (i.kind === 'action') c.act(i.action);
-      else c.scene?.input(i); // a view switch means nothing in the scene view
+      if (i.kind === 'action') actStage3View(c, i.action);
+      else sceneStage3View(c)?.input(i); // a view switch means nothing in the scene view
     },
-    setSceneSettings: (s) => void c.scene?.setSettings(s),
+    setSceneSettings: (s) => void sceneStage3View(c)?.setSettings(s),
     setOrientationMode: (m) => {
-      c.orientationMode = m;
+      setOrientationModeStage3View(c, m);
     },
     fieldAction: (a) => fieldCtl.act(a),
     reanchorFree: () => reanchorFreeParticlesPass(free),
@@ -235,7 +265,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
         if (v !== undefined) values[id] = v;
       }
       return {
-        state: c.getState(),
+        state: getStateStage3View(c),
         lanes: statsVfxLayer(layer),
         free: statsFreeParticlesPass(free),
         field: { pass: statsFieldPass(fieldCtl.pass), debug: statsFieldDebugPass(fieldCtl.debug) },
@@ -244,13 +274,13 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     },
     dispose: () => {
       if (sw) clearInterval(sw);
-      c.stop();
+      stopStage3View(c);
       fieldCtl.dispose();
       disposeVfxLayer(layer);
       setActiveVfxLayer(null);
       setActiveFieldPass(null);
       unMidi();
-      follower?.dispose();
+      if (follower) disposeViewThrottleFollower(follower);
       cam.dispose();
       engine.setFreeParticlesPaused(false);
       unHook();

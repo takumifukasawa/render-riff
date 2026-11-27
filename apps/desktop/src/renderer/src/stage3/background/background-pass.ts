@@ -7,92 +7,117 @@ import { beginLoadPass, type FrameContext, type FrameTargets, type Pass } from '
 import { BG_PARAMS_BYTES, packBackgroundParams, type BackgroundParamSet } from './params';
 import { BACKGROUND_WGSL } from './shaders';
 import { paramValues } from '@render-riff/params';
+export type BackgroundPass = Pass & {
+  readonly name: 'background';
+  readonly slot: 'background';
+  device: GPUDevice | null;
+  pipeline: GPURenderPipeline | null;
+  formats: string;
+  sampler: GPUSampler | null;
+  paramsBuf: GPUBuffer | null;
+  bind: GPUBindGroup | null;
+  bindKey: string;
+  readonly paramsData: ArrayBuffer;
+  readonly params: BackgroundParamSet;
+  prepare(ctx: FrameContext): void;
+  encode(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext): void;
+  destroy(): void;
+};
 
-export class BackgroundPass implements Pass {
-  readonly name = 'background';
-  readonly slot = 'background' as const;
-  private device: GPUDevice | null = null;
-  private pipeline: GPURenderPipeline | null = null;
-  private formats = '';
-  private sampler: GPUSampler | null = null;
-  private paramsBuf: GPUBuffer | null = null;
-  private bind: GPUBindGroup | null = null;
-  private bindKey = '';
-  private readonly paramsData = new ArrayBuffer(BG_PARAMS_BYTES);
+export function createBackgroundPass(params: BackgroundParamSet): BackgroundPass {
+  const self: BackgroundPass = {
+    name: 'background',
+    slot: 'background' as const,
+    device: null,
+    pipeline: null,
+    formats: '',
+    sampler: null,
+    paramsBuf: null,
+    bind: null,
+    bindKey: '',
+    paramsData: new ArrayBuffer(BG_PARAMS_BYTES),
+    params,
+    prepare: (ctx) => prepareBackgroundPass(self, ctx),
+    encode: (encoder, targets, ctx) => encodeBackgroundPass(self, encoder, targets, ctx),
+    destroy: () => destroyBackgroundPass(self),
+  };
+  return self;
+}
 
-  /** `params` is read every frame (live values; MIDI / presets / keys change the set). */
-  constructor(readonly params: BackgroundParamSet) {}
-
-  prepare(ctx: FrameContext): void {
-    const { device } = ctx;
-    if (this.device !== device) {
-      this.destroy();
-      this.device = device;
-      this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
-      this.paramsBuf = device.createBuffer({
-        size: BG_PARAMS_BYTES,
-        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-      });
-    }
-    const formats = `${ctx.colorFormat}/${ctx.depthFormat}`;
-    if (!this.pipeline || this.formats !== formats) {
-      const module = device.createShaderModule({ code: BACKGROUND_WGSL });
-      this.pipeline = device.createRenderPipeline({
-        label: 'stage3 background',
-        layout: 'auto',
-        vertex: { module, entryPoint: 'vs' },
-        fragment: { module, entryPoint: 'fs', targets: [{ format: ctx.colorFormat }] },
-        depthStencil: {
-          format: ctx.depthFormat,
-          depthWriteEnabled: true,
-          depthCompare: 'less-equal',
-        },
-      });
-      this.formats = formats;
-      this.bindKey = '';
-    }
-    const key = `${formats}#${ctx.capture.version}`;
-    if (this.bindKey !== key || !this.bind) {
-      const c = ctx.capture;
-      this.bind = device.createBindGroup({
-        layout: this.pipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: { buffer: ctx.cameraBuffer } },
-          { binding: 1, resource: c.rgb },
-          { binding: 2, resource: this.sampler! },
-          { binding: 3, resource: c.depth },
-          { binding: 4, resource: c.mask },
-          { binding: 5, resource: c.confidence },
-          { binding: 6, resource: { buffer: this.paramsBuf! } },
-        ],
-      });
-      this.bindKey = key;
-    }
-    device.queue.writeBuffer(
-      this.paramsBuf!,
-      0,
-      packBackgroundParams(paramValues(this.params), 0, this.paramsData),
-    );
+export function prepareBackgroundPass(self: BackgroundPass, ctx: FrameContext): void {
+  const { device } = ctx;
+  if (self.device !== device) {
+    destroyBackgroundPass(self);
+    self.device = device;
+    self.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+    self.paramsBuf = device.createBuffer({
+      size: BG_PARAMS_BYTES,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
   }
-
-  encode(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext): void {
-    const { cam, capture } = ctx;
-    // no image yet, or fully third person: nothing real to draw (and no depth to write)
-    if (!(capture.hasRgb && cam.hasCapture) || cam.firstPersonWeight <= 0) return;
-    if (!this.pipeline || !this.bind) return;
-    const rp = beginLoadPass(encoder, targets, 'stage3 background');
-    rp.setPipeline(this.pipeline);
-    rp.setBindGroup(0, this.bind);
-    rp.draw(3);
-    rp.end();
+  const formats = `${ctx.colorFormat}/${ctx.depthFormat}`;
+  if (!self.pipeline || self.formats !== formats) {
+    const module = device.createShaderModule({ code: BACKGROUND_WGSL });
+    self.pipeline = device.createRenderPipeline({
+      label: 'stage3 background',
+      layout: 'auto',
+      vertex: { module, entryPoint: 'vs' },
+      fragment: { module, entryPoint: 'fs', targets: [{ format: ctx.colorFormat }] },
+      depthStencil: {
+        format: ctx.depthFormat,
+        depthWriteEnabled: true,
+        depthCompare: 'less-equal',
+      },
+    });
+    self.formats = formats;
+    self.bindKey = '';
   }
-
-  destroy(): void {
-    this.paramsBuf?.destroy();
-    this.paramsBuf = null;
-    this.pipeline = null;
-    this.bind = null;
-    this.bindKey = '';
-    this.device = null;
+  const key = `${formats}#${ctx.capture.version}`;
+  if (self.bindKey !== key || !self.bind) {
+    const c = ctx.capture;
+    self.bind = device.createBindGroup({
+      layout: self.pipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: ctx.cameraBuffer } },
+        { binding: 1, resource: c.rgb },
+        { binding: 2, resource: self.sampler! },
+        { binding: 3, resource: c.depth },
+        { binding: 4, resource: c.mask },
+        { binding: 5, resource: c.confidence },
+        { binding: 6, resource: { buffer: self.paramsBuf! } },
+      ],
+    });
+    self.bindKey = key;
   }
+  device.queue.writeBuffer(
+    self.paramsBuf!,
+    0,
+    packBackgroundParams(paramValues(self.params), 0, self.paramsData),
+  );
+}
+
+export function encodeBackgroundPass(
+  self: BackgroundPass,
+  encoder: GPUCommandEncoder,
+  targets: FrameTargets,
+  ctx: FrameContext,
+): void {
+  const { cam, capture } = ctx;
+  // no image yet, or fully third person: nothing real to draw (and no depth to write)
+  if (!(capture.hasRgb && cam.hasCapture) || cam.firstPersonWeight <= 0) return;
+  if (!self.pipeline || !self.bind) return;
+  const rp = beginLoadPass(encoder, targets, 'stage3 background');
+  rp.setPipeline(self.pipeline);
+  rp.setBindGroup(0, self.bind);
+  rp.draw(3);
+  rp.end();
+}
+
+export function destroyBackgroundPass(self: BackgroundPass): void {
+  self.paramsBuf?.destroy();
+  self.paramsBuf = null;
+  self.pipeline = null;
+  self.bind = null;
+  self.bindKey = '';
+  self.device = null;
 }

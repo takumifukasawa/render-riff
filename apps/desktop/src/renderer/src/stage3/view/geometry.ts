@@ -7,28 +7,40 @@ import { transformPoint, type Mat4 } from '../camera/mat4';
 
 export const LINE_VERTEX_FLOATS = 7;
 type Rgba = readonly [number, number, number, number];
+export type LineBuilder = {
+  data: number[];
+};
 
-export class LineBuilder {
-  private data: number[] = [];
+export function createLineBuilder(): LineBuilder {
+  const self: LineBuilder = {
+    data: [],
+  };
+  return self;
+}
 
-  line(a: readonly number[], b: readonly number[], c: Rgba, c2: Rgba = c): this {
-    this.data.push(a[0]!, a[1]!, a[2]!, ...c, b[0]!, b[1]!, b[2]!, ...c2);
-    return this;
-  }
+export function lineLineBuilder(
+  self: LineBuilder,
+  a: readonly number[],
+  b: readonly number[],
+  c: Rgba,
+  c2: Rgba = c,
+): LineBuilder {
+  self.data.push(a[0]!, a[1]!, a[2]!, ...c, b[0]!, b[1]!, b[2]!, ...c2);
+  return self;
+}
 
-  get vertexCount(): number {
-    return this.data.length / LINE_VERTEX_FLOATS;
-  }
+export function vertexCountLineBuilder(self: LineBuilder): number {
+  return self.data.length / LINE_VERTEX_FLOATS;
+}
 
-  toFloat32(): Float32Array<ArrayBuffer> {
-    return new Float32Array(this.data);
-  }
+export function toFloat32LineBuilder(self: LineBuilder): Float32Array<ArrayBuffer> {
+  return new Float32Array(self.data);
 }
 
 export function addAxes(b: LineBuilder, length = 1): void {
-  b.line([0, 0, 0], [length, 0, 0], [1, 0.25, 0.25, 1]);
-  b.line([0, 0, 0], [0, length, 0], [0.3, 1, 0.3, 1]);
-  b.line([0, 0, 0], [0, 0, length], [0.35, 0.55, 1, 1]);
+  lineLineBuilder(b, [0, 0, 0], [length, 0, 0], [1, 0.25, 0.25, 1]);
+  lineLineBuilder(b, [0, 0, 0], [0, length, 0], [0.3, 1, 0.3, 1]);
+  lineLineBuilder(b, [0, 0, 0], [0, 0, length], [0.35, 0.55, 1, 1]);
 }
 
 /** Square grid on y = 0, centred on the origin. */
@@ -38,8 +50,8 @@ export function addGrid(b: LineBuilder, halfExtent = 5, step = 0.5): void {
     const t = i * step;
     const major = i % 2 === 0;
     const c: Rgba = major ? [0.45, 0.45, 0.5, 0.6] : [0.3, 0.3, 0.35, 0.35];
-    b.line([t, 0, -halfExtent], [t, 0, halfExtent], c);
-    b.line([-halfExtent, 0, t], [halfExtent, 0, t], c);
+    lineLineBuilder(b, [t, 0, -halfExtent], [t, 0, halfExtent], c);
+    lineLineBuilder(b, [-halfExtent, 0, t], [halfExtent, 0, t], c);
   }
 }
 
@@ -76,12 +88,13 @@ export function addFrustum(
   const c: Rgba = [1, 0.85, 0.2, alpha];
   const { apex, corners } = frustumCorners(cameraToWorld, k, depth);
   for (let i = 0; i < 4; i++) {
-    b.line(apex, corners[i]!, c);
-    b.line(corners[i]!, corners[(i + 1) % 4]!, c);
+    lineLineBuilder(b, apex, corners[i]!, c);
+    lineLineBuilder(b, corners[i]!, corners[(i + 1) % 4]!, c);
   }
   const inv = inverseProjectionVec4(k);
   const tip = transformPoint(cameraToWorld, unprojectCamera(inv, 0.5, -0.15, depth));
   const l = transformPoint(cameraToWorld, unprojectCamera(inv, 0.4, 0, depth));
   const r = transformPoint(cameraToWorld, unprojectCamera(inv, 0.6, 0, depth));
-  b.line(l, tip, c).line(tip, r, c);
+  lineLineBuilder(b, l, tip, c);
+  lineLineBuilder(b, tip, r, c);
 }

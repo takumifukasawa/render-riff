@@ -10,9 +10,20 @@
  *   projection lerp); later passes read the weight to fade the real-world background.
  */
 import { cameraToWorldFromArkit, inverseProjectionVec4, type Intrinsics } from './conventions';
-import { FreeCamera } from './free-camera';
+import {
+  FreeCamera,
+  createFreeCamera,
+  frameFromFreeCamera,
+  cameraToWorldFreeCamera,
+  projectionFreeCamera,
+} from './free-camera';
 import { identity, interpolateRigid, invert, lerpMat, multiply, type Mat4 } from './mat4';
-import { PoseInterpolator } from './pose-interpolator';
+import {
+  PoseInterpolator,
+  createPoseInterpolator,
+  pushPoseInterpolator,
+  samplePoseInterpolator,
+} from './pose-interpolator';
 import {
   firstPersonProjection,
   OUTPUT_ASPECT_16_9,
@@ -74,133 +85,146 @@ export interface RigOptions {
   cropOffset?: number;
   outputAspect?: number;
 }
-
-export class CameraRig {
-  readonly free = new FreeCamera();
+export type CameraRig = {
+  readonly free: FreeCamera;
   near: number;
   far: number;
   fitMode: FitMode;
   cropOffset: number;
   readonly outputAspect: number;
   /** Display uv -> sensor uv; T301 sets this per frame from the orientation field. */
-  uvTransform: UvAffine = UV_IDENTITY;
-
-  private modeValue: CameraMode = 'phone';
+  uvTransform: UvAffine;
+  modeValue: CameraMode;
   /** Linear 0..1 (1 = phone); eased on output. */
-  private weight = 1;
-  private readonly poses = new PoseInterpolator();
-  private latestCapture: { cameraToWorld: Mat4; intrinsics: Intrinsics } | null = null;
-  private framedFree = false;
+  weight: number;
+  readonly poses: PoseInterpolator;
+  latestCapture: { cameraToWorld: Mat4; intrinsics: Intrinsics } | null;
+  framedFree: boolean;
+};
 
-  constructor(o: RigOptions = {}) {
-    this.near = o.near ?? DEFAULT_NEAR;
-    this.far = o.far ?? DEFAULT_FAR;
-    this.fitMode = o.fitMode ?? 'crop';
-    this.cropOffset = o.cropOffset ?? 0;
-    this.outputAspect = o.outputAspect ?? OUTPUT_ASPECT_16_9;
+export function createCameraRig(o: RigOptions = {}): CameraRig {
+  const self: CameraRig = {
+    free: createFreeCamera(),
+    near: o.near ?? DEFAULT_NEAR,
+    far: o.far ?? DEFAULT_FAR,
+    fitMode: o.fitMode ?? 'crop',
+    cropOffset: o.cropOffset ?? 0,
+    outputAspect: o.outputAspect ?? OUTPUT_ASPECT_16_9,
+    uvTransform: UV_IDENTITY,
+    modeValue: 'phone',
+    weight: 1,
+    poses: createPoseInterpolator(),
+    latestCapture: null,
+    framedFree: false,
+  };
+  return self;
+}
+
+export function modeCameraRig(self: CameraRig): CameraMode {
+  return self.modeValue;
+}
+
+/** Raw (linear) transition weight, 1 = phone. */
+export function linearWeightCameraRig(self: CameraRig): number {
+  return self.weight;
+}
+
+export function setModeCameraRig(self: CameraRig, m: CameraMode): void {
+  if (m === self.modeValue) return;
+  if (m === 'free' && !self.framedFree && self.latestCapture) {
+    frameFromFreeCamera(self.free, self.latestCapture.cameraToWorld);
+    self.framedFree = true;
   }
+  self.modeValue = m;
+}
 
-  get mode(): CameraMode {
-    return this.modeValue;
+export function toggleCameraRig(self: CameraRig): CameraMode {
+  setModeCameraRig(self, self.modeValue === 'phone' ? 'free' : 'phone');
+  return self.modeValue;
+}
+
+/** Re-frame the free camera on the phone (no-op without a capture). */
+export function reframeCameraRig(self: CameraRig): void {
+  if (self.latestCapture) frameFromFreeCamera(self.free, self.latestCapture.cameraToWorld);
+}
+
+/** Intrinsics of the latest capture frame (null before the first one). */
+export function captureIntrinsicsCameraRig(self: CameraRig): Intrinsics | null {
+  return self.latestCapture ? { ...self.latestCapture.intrinsics } : null;
+}
+
+/** Pose (cameraToWorld) of the latest capture frame (null before the first one). */
+export function capturePoseCameraRig(self: CameraRig): Mat4 | null {
+  return self.latestCapture ? self.latestCapture.cameraToWorld.slice() : null;
+}
+
+export function pushCaptureCameraRig(self: CameraRig, f: CaptureFramePose): void {
+  const c2w = cameraToWorldFromArkit(f.cameraToWorld);
+  pushPoseInterpolator(self.poses, { time: f.time, localMs: f.localMs, cameraToWorld: c2w });
+  self.latestCapture = { cameraToWorld: c2w, intrinsics: { ...f.intrinsics } };
+}
+
+/** Advance the transition by dt seconds. */
+export function updateCameraRig(self: CameraRig, dt: number): void {
+  if (!(dt > 0)) return;
+  if (self.modeValue === 'free') self.weight = Math.max(0, self.weight - dt / TO_FREE_SECONDS);
+  else self.weight = Math.min(1, self.weight + dt / TO_PHONE_SECONDS);
+}
+
+export function frameCameraRig(
+  self: CameraRig,
+  nowMs: number,
+  outputWidth: number,
+  outputHeight: number,
+): CameraFrame {
+  const aspect = outputWidth > 0 && outputHeight > 0 ? outputWidth / outputHeight : 1;
+  const freeC2W = cameraToWorldFreeCamera(self.free);
+  const freeProj = projectionFreeCamera(self.free, aspect, self.near, self.far);
+  const cap = self.latestCapture;
+  const pose = samplePoseInterpolator(self.poses, nowMs);
+
+  let c2w = freeC2W;
+  let proj = freeProj;
+  let w = 0;
+  let fit: Fit = { scale: [1, 1], translate: [0, 0] };
+  let captureCameraToWorld = identity();
+  let captureInvProj: [number, number, number, number] = [1, 1, 0, 0];
+  if (cap && pose) {
+    const fp = firstPersonProjection({
+      intrinsics: cap.intrinsics,
+      near: self.near,
+      far: self.far,
+      fit: { mode: self.fitMode, outputAspect: aspect, offset: self.cropOffset },
+      uvTransform: self.uvTransform,
+    });
+    fit = fp.fit;
+    captureCameraToWorld = cap.cameraToWorld;
+    captureInvProj = inverseProjectionVec4(cap.intrinsics);
+    w = smoothstep(self.weight);
+    c2w =
+      w >= 1
+        ? pose.cameraToWorld
+        : w <= 0
+          ? freeC2W
+          : interpolateRigid(freeC2W, pose.cameraToWorld, w);
+    proj = w >= 1 ? fp.proj : w <= 0 ? freeProj : lerpMat(freeProj, fp.proj, w);
   }
-
-  /** Raw (linear) transition weight, 1 = phone. */
-  get linearWeight(): number {
-    return this.weight;
-  }
-
-  setMode(m: CameraMode): void {
-    if (m === this.modeValue) return;
-    if (m === 'free' && !this.framedFree && this.latestCapture) {
-      this.free.frameFrom(this.latestCapture.cameraToWorld);
-      this.framedFree = true;
-    }
-    this.modeValue = m;
-  }
-
-  toggle(): CameraMode {
-    this.setMode(this.modeValue === 'phone' ? 'free' : 'phone');
-    return this.modeValue;
-  }
-
-  /** Re-frame the free camera on the phone (no-op without a capture). */
-  reframe(): void {
-    if (this.latestCapture) this.free.frameFrom(this.latestCapture.cameraToWorld);
-  }
-
-  /** Intrinsics of the latest capture frame (null before the first one). */
-  captureIntrinsics(): Intrinsics | null {
-    return this.latestCapture ? { ...this.latestCapture.intrinsics } : null;
-  }
-
-  /** Pose (cameraToWorld) of the latest capture frame (null before the first one). */
-  capturePose(): Mat4 | null {
-    return this.latestCapture ? this.latestCapture.cameraToWorld.slice() : null;
-  }
-
-  pushCapture(f: CaptureFramePose): void {
-    const c2w = cameraToWorldFromArkit(f.cameraToWorld);
-    this.poses.push({ time: f.time, localMs: f.localMs, cameraToWorld: c2w });
-    this.latestCapture = { cameraToWorld: c2w, intrinsics: { ...f.intrinsics } };
-  }
-
-  /** Advance the transition by dt seconds. */
-  update(dt: number): void {
-    if (!(dt > 0)) return;
-    if (this.modeValue === 'free') this.weight = Math.max(0, this.weight - dt / TO_FREE_SECONDS);
-    else this.weight = Math.min(1, this.weight + dt / TO_PHONE_SECONDS);
-  }
-
-  frame(nowMs: number, outputWidth: number, outputHeight: number): CameraFrame {
-    const aspect = outputWidth > 0 && outputHeight > 0 ? outputWidth / outputHeight : 1;
-    const freeC2W = this.free.cameraToWorld();
-    const freeProj = this.free.projection(aspect, this.near, this.far);
-    const cap = this.latestCapture;
-    const pose = this.poses.sample(nowMs);
-
-    let c2w = freeC2W;
-    let proj = freeProj;
-    let w = 0;
-    let fit: Fit = { scale: [1, 1], translate: [0, 0] };
-    let captureCameraToWorld = identity();
-    let captureInvProj: [number, number, number, number] = [1, 1, 0, 0];
-    if (cap && pose) {
-      const fp = firstPersonProjection({
-        intrinsics: cap.intrinsics,
-        near: this.near,
-        far: this.far,
-        fit: { mode: this.fitMode, outputAspect: aspect, offset: this.cropOffset },
-        uvTransform: this.uvTransform,
-      });
-      fit = fp.fit;
-      captureCameraToWorld = cap.cameraToWorld;
-      captureInvProj = inverseProjectionVec4(cap.intrinsics);
-      w = smoothstep(this.weight);
-      c2w =
-        w >= 1
-          ? pose.cameraToWorld
-          : w <= 0
-            ? freeC2W
-            : interpolateRigid(freeC2W, pose.cameraToWorld, w);
-      proj = w >= 1 ? fp.proj : w <= 0 ? freeProj : lerpMat(freeProj, fp.proj, w);
-    }
-    const view = invert(c2w);
-    return {
-      mode: this.modeValue,
-      view,
-      proj,
-      viewProj: multiply(proj, view),
-      invView: c2w,
-      captureCameraToWorld,
-      captureInvProj,
-      fit,
-      uvTransform: this.uvTransform,
-      near: this.near,
-      far: this.far,
-      outputWidth,
-      outputHeight,
-      firstPersonWeight: w,
-      hasCapture: cap !== null,
-    };
-  }
+  const view = invert(c2w);
+  return {
+    mode: self.modeValue,
+    view,
+    proj,
+    viewProj: multiply(proj, view),
+    invView: c2w,
+    captureCameraToWorld,
+    captureInvProj,
+    fit,
+    uvTransform: self.uvTransform,
+    near: self.near,
+    far: self.far,
+    outputWidth,
+    outputHeight,
+    firstPersonWeight: w,
+    hasCapture: cap !== null,
+  };
 }

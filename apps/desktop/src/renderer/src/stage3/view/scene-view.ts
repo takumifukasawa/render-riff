@@ -30,7 +30,15 @@ import type { HostView, RenderHost } from '../../host/render-host';
 import type { Stage3Input } from '../../host/protocol';
 import type { Size } from '../../host/render-resolution';
 import type { CameraFrame } from '../camera/camera-rig';
-import { FREE_FOV_DEG, FreeCamera, type FreeCameraState } from '../camera/free-camera';
+import {
+  FREE_FOV_DEG,
+  FreeCamera,
+  type FreeCameraState,
+  cameraToWorldFreeCamera,
+  projectionFreeCamera,
+  createFreeCamera,
+  frameFromFreeCamera,
+} from '../camera/free-camera';
 import { invert, multiply, type Mat4 } from '../camera/mat4';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
 import { applyFreeCameraInput } from './input';
@@ -76,8 +84,8 @@ export function sceneCameraFrame(
   height: number,
 ): CameraFrame {
   const aspect = width > 0 && height > 0 ? width / height : 1;
-  const c2w: Mat4 = free.cameraToWorld();
-  const proj = free.projection(aspect, game.near, game.far);
+  const c2w: Mat4 = cameraToWorldFreeCamera(free);
+  const proj = projectionFreeCamera(free, aspect, game.near, game.far);
   const view = invert(c2w);
   return {
     ...game,
@@ -134,12 +142,12 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     disposed: false,
     target: createCanvasTarget(d.canvas),
   };
-  const free = new FreeCamera(defaultSceneCameraState());
+  const free = createFreeCamera(defaultSceneCameraState());
 
   const frame = (): boolean => {
     const pose = d.capturePose();
     if (!pose) return false;
-    free.frameFrom(pose, 4);
+    frameFromFreeCamera(free, pose, 4);
     return true;
   };
 

@@ -12,7 +12,14 @@
  */
 import { STAGE3_TOGGLE_KEY } from '../../../../shared/stage3-toggle';
 import type { CameraMode, CameraRig } from '../camera/camera-rig';
+import { toggleCameraRig, modeCameraRig, reframeCameraRig } from '../camera/camera-rig';
 import type { FreeCamera } from '../camera/free-camera';
+import {
+  dollyFreeCamera,
+  orbitFreeCamera,
+  panFreeCamera,
+  zoomFreeCamera,
+} from '../camera/free-camera';
 import type { Stage3Input } from '../../host/protocol';
 
 const mod = (e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>): boolean =>
@@ -98,22 +105,22 @@ export function applyFreeCameraInput(
 ): boolean {
   switch (i.kind) {
     case 'cameraKey':
-      if (i.dolly) free.dolly(i.dolly);
-      if (i.yaw) free.orbit(i.yaw, 0);
-      if (i.lift) free.pan(0, i.lift);
+      if (i.dolly) dollyFreeCamera(free, i.dolly);
+      if (i.yaw) orbitFreeCamera(free, i.yaw, 0);
+      if (i.lift) panFreeCamera(free, 0, i.lift);
       if (i.reframe) reframe();
       return true;
     case 'drag': {
       if (i.pan) {
         const k = (free.state.distance / Math.max(1, i.viewHeight)) * 0.8;
-        free.pan(-i.dx * k, i.dy * k);
+        panFreeCamera(free, -i.dx * k, i.dy * k);
       } else {
-        free.orbit(-i.dx * 0.005, i.dy * 0.005);
+        orbitFreeCamera(free, -i.dx * 0.005, i.dy * 0.005);
       }
       return true;
     }
     case 'wheel':
-      free.zoom(Math.exp(i.deltaY * 0.001));
+      zoomFreeCamera(free, Math.exp(i.deltaY * 0.001));
       return true;
     default:
       return false;
@@ -126,9 +133,10 @@ export function applyFreeCameraInput(
  */
 export function applyStage3Input(t: Stage3InputTarget, i: Stage3Input): void {
   const rig = t.rig;
-  if (i.kind === 'viewSwitch') rig.toggle();
+  if (i.kind === 'viewSwitch') toggleCameraRig(rig);
   else if (i.kind === 'action') t.act(i.action);
-  else if (rig.mode === 'free') applyFreeCameraInput(rig.free, i, () => rig.reframe());
+  else if (modeCameraRig(rig) === 'free')
+    applyFreeCameraInput(rig.free, i, () => reframeCameraRig(rig));
 }
 
 /**
@@ -215,6 +223,6 @@ export function attachInput(
       applyStage3Input({ rig, act: onAction }, i);
       if (i.kind === 'viewSwitch') onChange();
     },
-    () => rig.mode,
+    () => modeCameraRig(rig),
   );
 }

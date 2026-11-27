@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { createBackgroundParams } from '../stage3/background/params';
 import { createAppVfxLayer, appLaneConfig } from '../stage3/vfx/vfx-layer';
 import { bindCameraParams } from '../stage3/camera/camera-params';
-import { CameraRig } from '../stage3/camera/camera-rig';
+import { createCameraRig } from '../stage3/camera/camera-rig';
 import { createFieldParams } from '@render-riff/field';
 import { createFreeParticlesPass, paramSetsVfxLayer, paramsVfxLayer } from '@render-riff/vfx';
 import { MIDI_SLOTS } from './mapping';
@@ -52,7 +52,7 @@ describe('MIDI slot -> param targets', () => {
     for (const s of paramSetsVfxLayer(layer)) registerParamSet(reg, s);
     registerParamSet(reg, createFreeParticlesPass({ source: () => null }).params);
     registerParamSet(reg, createFieldParams());
-    registerParamSet(reg, bindCameraParams(new CameraRig()).params);
+    registerParamSet(reg, bindCameraParams(createCameraRig()).params);
     registerParamSet(reg, createPanic().set); // slot 11 (T410): the host's panic action
     const slots = new Float32Array(MIDI_SLOTS);
     const b = createControlBindings(reg, DEFAULT_MIDI_TARGETS, slots);

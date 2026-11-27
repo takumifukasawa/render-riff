@@ -23,76 +23,93 @@ export interface ViewThrottleOptions {
   /** Throttle at the third-person view (default 1). */
   thirdValue?: number;
 }
-
-export class ViewThrottleFollower {
-  private readonly param: string;
-  private readonly thirdValue: number;
-  private lastMode: ViewMode | null = null;
-  private writing = false;
-  private manual = false;
-  private override = false;
-  private active = false;
-  private w0 = 1;
-  private from = 0;
-  private to = 0;
+export type ViewThrottleFollower = {
+  readonly param: string;
+  readonly thirdValue: number;
+  lastMode: ViewMode | null;
+  writing: boolean;
+  manual: boolean;
+  override: boolean;
+  active: boolean;
+  w0: number;
+  from: number;
+  to: number;
   /** Value to return to when going back to first person. */
-  private restore: number | null = null;
-  private readonly off: () => void;
+  restore: number | null;
+  readonly off: () => void;
+  readonly set: ParamSet;
+};
 
-  constructor(
-    private readonly set: ParamSet,
-    o: ViewThrottleOptions = {},
-  ) {
-    this.param = o.param ?? 'throttle';
-    this.thirdValue = o.thirdValue ?? 1;
-    this.off = subscribeParams(set, ({ id }) => {
-      if (id !== this.param || this.writing) return;
-      if (this.active) this.override = true;
-      else this.manual = true;
-    });
-  }
+export function createViewThrottleFollower(
+  set: ParamSet,
+  o: ViewThrottleOptions = {},
+): ViewThrottleFollower {
+  const self: ViewThrottleFollower = {
+    param: o.param ?? 'throttle',
+    thirdValue: o.thirdValue ?? 1,
+    lastMode: null,
+    writing: false,
+    manual: false,
+    override: false,
+    active: false,
+    w0: 1,
+    from: 0,
+    to: 0,
+    restore: null,
+    off: subscribeParams(set, ({ id }) => {
+      if (id !== self.param || self.writing) return;
+      if (self.active) self.override = true;
+      else self.manual = true;
+    }),
+    set,
+  };
+  return self;
+}
 
-  private current(): number {
-    return getParam(this.set, this.param) as number;
-  }
+function currentViewThrottleFollower(self: ViewThrottleFollower): number {
+  return getParam(self.set, self.param) as number;
+}
 
-  /** True while a transition is being followed. */
-  get following(): boolean {
-    return this.active && !this.override;
-  }
+/** True while a transition is being followed. */
+export function followingViewThrottleFollower(self: ViewThrottleFollower): boolean {
+  return self.active && !self.override;
+}
 
-  update(mode: ViewMode, weight: number): void {
-    if (this.lastMode === null) this.lastMode = mode;
-    if (mode !== this.lastMode) {
-      this.lastMode = mode;
-      this.override = this.manual;
-      this.manual = false;
-      this.active = true;
-      this.w0 = weight;
-      this.from = this.current();
-      if (mode === 'free') {
-        if (weight >= 0.999 || this.restore === null) this.restore = this.from;
-        this.to = this.thirdValue;
-      } else {
-        this.to = this.restore ?? this.from;
-      }
+export function updateViewThrottleFollower(
+  self: ViewThrottleFollower,
+  mode: ViewMode,
+  weight: number,
+): void {
+  if (self.lastMode === null) self.lastMode = mode;
+  if (mode !== self.lastMode) {
+    self.lastMode = mode;
+    self.override = self.manual;
+    self.manual = false;
+    self.active = true;
+    self.w0 = weight;
+    self.from = currentViewThrottleFollower(self);
+    if (mode === 'free') {
+      if (weight >= 0.999 || self.restore === null) self.restore = self.from;
+      self.to = self.thirdValue;
+    } else {
+      self.to = self.restore ?? self.from;
     }
-    if (!this.active) return;
-    const target = mode === 'free' ? 0 : 1;
-    const span = Math.abs(this.w0 - target);
-    const s = span < 1e-6 ? 1 : Math.min(1, Math.max(0, Math.abs(this.w0 - weight) / span));
-    if (!this.override) {
-      this.writing = true;
-      try {
-        setParamAny(this.set, this.param, this.from + (this.to - this.from) * s);
-      } finally {
-        this.writing = false;
-      }
+  }
+  if (!self.active) return;
+  const target = mode === 'free' ? 0 : 1;
+  const span = Math.abs(self.w0 - target);
+  const s = span < 1e-6 ? 1 : Math.min(1, Math.max(0, Math.abs(self.w0 - weight) / span));
+  if (!self.override) {
+    self.writing = true;
+    try {
+      setParamAny(self.set, self.param, self.from + (self.to - self.from) * s);
+    } finally {
+      self.writing = false;
     }
-    if (s >= 1) this.active = false;
   }
+  if (s >= 1) self.active = false;
+}
 
-  dispose(): void {
-    this.off();
-  }
+export function disposeViewThrottleFollower(self: ViewThrottleFollower): void {
+  self.off();
 }

@@ -26,7 +26,8 @@ import { ORIENTATION_MODES, type OrientationMode } from './pose-orientation';
 
 /** What `camera.orientationMode` drives (the stage-3 view). */
 export interface OrientationModeTarget {
-  orientationMode: OrientationMode;
+  get(): OrientationMode;
+  set(m: OrientationMode): void;
 }
 
 export const CAMERA_FIT_MODES = ['crop', 'letterbox'] as const satisfies readonly FitMode[];
@@ -78,13 +79,12 @@ export function bindCameraParams(
   const params = createParamSet(CAMERA_PARAMS, {
     fitMode: rig.fitMode,
     cropOffset: rig.cropOffset,
-    ...(orientation ? { orientationMode: orientation.orientationMode } : {}),
+    ...(orientation ? { orientationMode: orientation.get() } : {}),
   });
   const off = subscribeParams(params, ({ id, value }) => {
     if (id === 'fitMode') rig.fitMode = value as FitMode;
     else if (id === 'cropOffset') rig.cropOffset = value as number;
-    else if (id === 'orientationMode' && orientation)
-      orientation.orientationMode = value as OrientationMode;
+    else if (id === 'orientationMode' && orientation) orientation.set(value as OrientationMode);
   });
   return { params, dispose: off };
 }
