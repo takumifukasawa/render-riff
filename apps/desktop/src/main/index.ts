@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, screen, session } from 'electron';
+import { app, BrowserWindow, Menu, MessageChannelMain, screen, session } from 'electron';
 import { join } from 'node:path';
 import { setupCapture } from './capture-ipc';
 import { setupCompiler } from './compiler-ipc';
@@ -11,6 +11,8 @@ import {
 import { installMidiPermission } from './midi-permission';
 import { buildMenuTemplate } from './menu';
 import { CHANNELS } from '../shared/channels';
+import { ROLE_TITLE, type AppRole } from '../shared/app-windows';
+import { besideBounds, createPortLinker, createReloadGuard } from './app-windows';
 import { createMeasureWriter } from './measure-writer';
 import { installMonitorWindows } from './monitor-windows';
 import { isSmokeMode, runSmoke } from './smoke';
@@ -36,43 +38,103 @@ for (const sw of backgroundSwitches(process.env)) app.commandLine.appendSwitch(s
 
 let capture: ReturnType<typeof setupCapture> | null = null;
 
-function createWindow(): void {
-  const opts = windowOptionsFor(
-    process.env,
-    screen.getAllDisplays().map((d) => d.bounds),
-  );
+/**
+ * The two app windows (T411, decision 0011 #2): `output` = render host / GPU / Engine / capture /
+ * MIDI (the frames people see), `editor` = code + HUD, protocol messages only. Same renderer page,
+ * `?role=<role>`. Both follow the window rules (architecture.md "Window ordering"): background mode
+ * = hidden, off-screen, shown inactive; foreground = the editor shows normally and the output is
+ * shown inactive next to it (projector placement: T412).
+ */
+const wins: Record<AppRole, BrowserWindow | null> = { output: null, editor: null };
+const live = (role: AppRole): BrowserWindow | null => {
+  const w = wins[role];
+  return w && !w.isDestroyed() ? w : null;
+};
+const linker = createPortLinker<Electron.MessagePortMain>({
+  makeChannel: () => new MessageChannelMain(),
+  send: (role, port) => {
+    const w = live(role);
+    if (!w) return false;
+    w.webContents.postMessage(CHANNELS.enginePort, null, [port]);
+    return true;
+  },
+  close: (port) => port.close(),
+  log: (l) => console.log(l),
+});
+const OUTPUT_SIZE = { width: 1280, height: 800 };
+
+function displayBounds() {
+  return screen.getAllDisplays().map((d) => d.bounds);
+}
+
+function createAppWindow(role: AppRole): BrowserWindow {
+  const opts = windowOptionsFor(process.env, displayBounds());
+  // The output window renders beside / behind the editor: never placed by the OS over it, never
+  // throttled (its rAF drives the whole frame, decision 0011 #12; S401).
+  const output = role === 'output';
   const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    ...(output ? OUTPUT_SIZE : { width: 1280, height: 800 }),
+    title: ROLE_TITLE[role],
     ...opts.offscreen,
-    show: opts.show,
+    show: output ? false : opts.show,
+    backgroundColor: '#000000',
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true,
       sandbox: true,
-      backgroundThrottling: opts.backgroundThrottling,
+      backgroundThrottling: output ? false : opts.backgroundThrottling,
     },
   });
-  // Never navigate away from the app page. Child windows: only the monitor windows (T421), under
-  // the same window rules (hidden, shown inactive, off-screen in background mode).
+  wins[role] = win;
+  // Never navigate away from the app page.
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  installMonitorWindows(win, process.env, () => screen.getAllDisplays().map((d) => d.bounds));
-  if (opts.showInactiveOnReady)
+  if (output || opts.showInactiveOnReady)
     win.once('ready-to-show', () => {
-      // showInactive() orders the window front (macOS); it is off-screen, so nothing is covered.
+      if (output && !opts.offscreen) {
+        // foreground: next to the editor, without taking focus from it
+        const ed = live('editor');
+        if (ed)
+          win.setBounds(
+            besideBounds(
+              ed.getBounds(),
+              OUTPUT_SIZE,
+              screen.getAllDisplays().map((d) => d.workArea),
+            ),
+          );
+      }
+      // showInactive() orders the window front (macOS); in background mode it is off-screen.
       win.showInactive();
       if (!opts.offscreen) return;
       const b = win.getBounds();
-      const off = isOffscreen(
-        b,
-        screen.getAllDisplays().map((d) => d.bounds),
+      console.log(
+        `[window] ${role} background bounds ${JSON.stringify(b)} offscreen=${isOffscreen(b, displayBounds())}`,
       );
-      console.log(`[window] background bounds ${JSON.stringify(b)} offscreen=${off}`);
     });
+  // A new link on every (re)load of either page; a crashed page is reloaded (A12: the other
+  // window keeps running meanwhile; the output restores itself from last-good).
+  win.webContents.on('did-finish-load', () => linker.loaded(role));
+  const mayReload = createReloadGuard();
+  win.webContents.on('render-process-gone', (_e, details) => {
+    linker.gone(role);
+    console.log(`[windows] ${role} renderer gone (${details.reason})`);
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return;
+    if (mayReload()) win.webContents.reload();
+    else console.log(`[windows] ${role}: crashed too often, not reloading`);
+  });
+  win.on('closed', () => {
+    linker.gone(role);
+    if (wins[role] === win) wins[role] = null;
+  });
   const url = process.env['ELECTRON_RENDERER_URL'];
-  if (url) void win.loadURL(url);
-  else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'));
-  sketchIpc.watchFor(win);
+  if (url) void win.loadURL(`${url}?role=${role}`);
+  else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'), { query: { role } });
+  return win;
+}
+
+function createOutputWindow(): void {
+  const win = createAppWindow('output');
+  // Monitor windows (T421) are children of the output page (its renderer draws into them).
+  installMonitorWindows(win, process.env, displayBounds);
   capture?.attachWindow(win);
   const shot = shotOptionsFrom(process.env, app.isPackaged);
   if (shot) installDevScreenshot(win, shot, () => app.quit());
@@ -80,11 +142,26 @@ function createWindow(): void {
   if (timed) installTimedShots(win, timed, () => app.quit());
   // `npm run measure`: persist the renderer's result line and quit (inert unless the env is set).
   // Ignored in packaged builds (the environment must not be able to make the app write files).
+  // The measured applies run on the output side (engine service), so its console carries the line.
   const measureOut = app.isPackaged ? undefined : process.env['RENDER_RIFF_MEASURE_OUT'];
   if (measureOut) {
     const onLine = createMeasureWriter(measureOut, () => app.quit());
     win.webContents.on('console-message', (e) => onLine(e.message));
   }
+}
+
+function createEditorWindow(): void {
+  const win = createAppWindow('editor');
+  // the editor shows the sketch files (external-change pushes) and the capture status
+  sketchIpc.watchFor(win);
+  capture?.addStatusWindow(win);
+  // children: none (monitor windows belong to the output page)
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+}
+
+function createWindows(): void {
+  if (!live('output')) createOutputWindow();
+  if (!live('editor')) createEditorWindow();
 }
 
 void app.whenReady().then(() => {
@@ -115,17 +192,16 @@ void app.whenReady().then(() => {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
       buildMenuTemplate(process.platform === 'darwin', () => {
-        for (const w of BrowserWindow.getAllWindows())
-          w.webContents.send(CHANNELS.menuStage3Toggle);
+        // the editor turns the menu item into a protocol message (like the key)
+        live('editor')?.webContents.send(CHANNELS.menuStage3Toggle);
       }),
     ),
   );
   installMidiPermission(session.defaultSession, process.env['ELECTRON_RENDERER_URL']);
   capture = setupCapture();
-  createWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
+  createWindows();
+  // macOS: clicking the Dock icon brings back a closed editor / output window
+  app.on('activate', () => createWindows());
 });
 
 app.on('window-all-closed', () => {

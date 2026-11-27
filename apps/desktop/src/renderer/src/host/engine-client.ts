@@ -2,7 +2,9 @@
  * UI side of the engine protocol: the page's `EngineClient` plus a small cache of the latest
  * state-like events (status, HUD tick, stage-3 open, apply metrics) so a component mounted late
  * still sees the current value. React / UI code reaches the engine ONLY through this module and
- * the message types in protocol.ts (T403); `host/boot.ts` connects it to the engine side.
+ * the message types in protocol.ts (T403). The editor window's client talks to the output window
+ * over a MessagePort (`host/editor-boot.ts`); the output page's own UI uses an in-process client
+ * to the same engine side (`host/output-boot.ts`).
  */
 import { useSyncExternalStore } from 'react';
 import type { EngineEventType, EventOf } from './protocol';
@@ -15,6 +17,9 @@ const CACHED = [
   'stage3.open',
   'apply.metrics',
   'monitor.state',
+  'midi.state',
+  'sources.current',
+  'captureDebug.open',
 ] as const;
 type CachedType = (typeof CACHED)[number];
 
@@ -22,7 +27,7 @@ let client: EngineClient | null = null;
 const latest = new Map<EngineEventType, unknown>();
 const listeners = new Map<EngineEventType, Set<() => void>>();
 
-/** Called once by the boot code (host/boot.ts). */
+/** Called once by the boot code (host/editor-boot.ts or host/output-boot.ts). */
 export function setEngineClient(c: EngineClient): void {
   client = c;
   for (const type of CACHED) {
@@ -34,7 +39,7 @@ export function setEngineClient(c: EngineClient): void {
 }
 
 export function getEngineClient(): EngineClient {
-  if (!client) throw new Error('engine client not booted (host/boot.ts bootEngine)');
+  if (!client) throw new Error('engine client not booted (host/editor-boot.ts / output-boot.ts)');
   return client;
 }
 

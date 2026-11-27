@@ -19,12 +19,15 @@ import type {} from '../src/renderer/src/preload-check'; // Window.api typing
 import type { CaptureStatus } from '../src/shared/capture';
 import type { CaptureLogEntry } from '../src/renderer/src/live/test-hooks';
 import { seedSketchRoot } from './sketch-root';
+import { appPages } from './fixtures';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = resolve(appDir, '../..');
 
 let app: ElectronApplication;
+/** T411: the OUTPUT window (engine hooks, canvases) and the EDITOR window (HUD, keys). */
 let page: Page;
+let editor: Page;
 let userData: string;
 const senders: ChildProcess[] = [];
 
@@ -101,7 +104,7 @@ test.beforeAll(async () => {
       RENDER_RIFF_SKETCH_ROOT: seedSketchRoot(join(userData, 'e2e-sketches')),
     } as Record<string, string>,
   });
-  page = await app.firstWindow();
+  ({ output: page, editor } = await appPages(app));
   await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
     timeout: 45_000,
   });
@@ -253,7 +256,7 @@ test('T317: capture controls keep their layout when playback starts', async () =
       .toBeGreaterThanOrEqual(30);
     const stopped = await page.evaluate(() => window.api!.capture.stopRecording());
 
-    const bar = page.locator('[data-slot="capture-controls"]');
+    const bar = editor.locator('[data-slot="capture-controls"]');
     const targets = {
       bar,
       record: bar.getByRole('button', { name: /^(Record|Stop rec)$/ }),
@@ -304,7 +307,7 @@ test('T317: capture controls keep their layout when playback starts', async () =
 test('T319: the connection chip has a fixed-width slot: controls never shift on connect/disconnect', async () => {
   const sender = await startSender([]);
   try {
-    const bar = page.locator('[data-slot="capture-controls"]');
+    const bar = editor.locator('[data-slot="capture-controls"]');
     const targets = {
       chip: bar.locator('[data-slot="capture-conn"]'),
       detail: bar.locator('[data-slot="capture-conn-detail"]'),

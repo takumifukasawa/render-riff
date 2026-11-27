@@ -1,25 +1,17 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { getMidi } from './index';
+import { getEngineClient, useEngineEvent } from '../host/engine-client';
 
-/** Operator MIDI panel: device list, learn (click slot, move a knob), 16 slot meters. */
+/**
+ * Operator MIDI panel (editor window): device list, learn (click slot, move a knob), 16 slot
+ * meters. The MIDI input itself is on the output side (T411); this panel shows its `midi.state`
+ * and sends `midi.learn` / `midi.resetMapping`.
+ */
 export function MidiPanel() {
-  const midi = getMidi();
-  const state = useSyncExternalStore(
-    (cb) => midi.subscribe(cb),
-    () => midi.getState(),
-  );
-  const [values, setValues] = useState<readonly number[]>(() => Array.from(midi.slots));
-  const raf = useRef(0);
-  useEffect(
-    () =>
-      midi.onMidiSlots((s) => {
-        cancelAnimationFrame(raf.current);
-        raf.current = requestAnimationFrame(() => setValues(Array.from(s)));
-      }),
-    [midi],
-  );
-  const device =
-    state.status === 'unavailable'
+  const state = useEngineEvent('midi.state');
+  const send = getEngineClient().send;
+  const values = state?.slots ?? Array.from({ length: 16 }, () => 0);
+  const device = !state
+    ? 'MIDI: -'
+    : state.status === 'unavailable'
       ? 'MIDI unavailable'
       : state.devices.length === 0
         ? 'no device'
@@ -35,8 +27,8 @@ export function MidiPanel() {
       </span>
       <div className="flex items-end gap-0.5">
         {values.map((v, i) => {
-          const learning = state.learning === i;
-          const b = state.mapping[i];
+          const learning = state?.learning === i;
+          const b = state?.mapping[i];
           return (
             <button
               key={i}
@@ -44,7 +36,7 @@ export function MidiPanel() {
               aria-pressed={learning}
               title={`slot ${i}: ${b ? `ch${b.channel + 1} cc${b.cc}` : 'unbound'}${learning ? ' (learning)' : ''}`}
               className={`relative h-5 w-2 overflow-hidden rounded-sm ${learning ? 'bg-amber-500' : 'bg-neutral-800'}`}
-              onClick={() => (learning ? midi.cancelLearn() : midi.startLearn(i))}
+              onClick={() => send({ type: 'midi.learn', slot: learning ? null : i })}
             >
               <span
                 className="absolute inset-x-0 bottom-0 bg-emerald-400"
@@ -57,7 +49,7 @@ export function MidiPanel() {
       <button
         type="button"
         className="rounded bg-neutral-800 px-1 py-0.5"
-        onClick={() => midi.resetMapping()}
+        onClick={() => send({ type: 'midi.resetMapping' })}
       >
         reset
       </button>

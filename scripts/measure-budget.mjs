@@ -108,6 +108,18 @@ async function samplePhase(page, ms) {
   }, ms);
 }
 
+/** The output + editor pages (`?role=` of their URL), once both exist. */
+async function appWindows(app) {
+  const role = (w, r) => new RegExp(`[?&]role=${r}\\b`).test(w.url());
+  for (let t0 = Date.now(); Date.now() - t0 < 90000;) {
+    const page = app.windows().find((w) => role(w, 'output'));
+    const editor = app.windows().find((w) => role(w, 'editor'));
+    if (page && editor) return { page, editor };
+    await app.waitForEvent('window', { timeout: 1000 }).catch(() => {});
+  }
+  throw new Error('app windows (output + editor) not found');
+}
+
 const results = {};
 let electronVersion;
 const app = await electron.launch({
@@ -117,7 +129,8 @@ const app = await electron.launch({
   env: { ...process.env, RENDER_RIFF_BACKGROUND: '1' },
 });
 try {
-  const page = await app.firstWindow();
+  // T411: two windows. `page` = the OUTPUT window (engine hooks), `editor` = the EDITOR window (keys).
+  const { page, editor } = await appWindows(app);
   await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, { timeout: 90000 });
   electronVersion = await app.evaluate(() => process.versions.electron);
   // The toggle key has one definition (shared/stage3-toggle.ts); a .mjs cannot import .ts, so read it.
@@ -126,7 +139,7 @@ try {
     'utf8',
   ).match(/STAGE3_TOGGLE_KEY = '(.)'/)?.[1];
   if (!toggleKey) throw new Error('STAGE3_TOGGLE_KEY not found in shared/stage3-toggle.ts');
-  await page.keyboard.press(`Control+Shift+${toggleKey.toUpperCase()}`);
+  await editor.keyboard.press(`Control+Shift+${toggleKey.toUpperCase()}`);
   await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
     timeout: 30000,
   });

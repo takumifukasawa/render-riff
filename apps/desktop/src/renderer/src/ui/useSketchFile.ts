@@ -31,6 +31,11 @@ export interface SketchFile {
   onEditorChange: (text: string) => void;
   /** Replace the document as if it had just been loaded (test hooks). */
   adopt: (text: string) => void;
+  /**
+   * Show `text` as an unsaved edit over the current disk text (T411: the code the output side
+   * runs, e.g. restored from last-good). No-op before the first load.
+   */
+  showDraft: (text: string) => void;
 }
 
 const NOTICE_MS = 3000;
@@ -192,5 +197,12 @@ export function useSketchFile(
       [sessions, fnId, key],
     ),
     adopt: show,
+    showDraft: useCallback(
+      (text: string) => {
+        if (baseline.current === null || readyKey.current !== key) return;
+        present(text, baseline.current, pending.current);
+      },
+      [present, key],
+    ),
   };
 }

@@ -10,7 +10,13 @@ import type { EngineCommand, EngineEvent } from './protocol';
 import { RenderHost } from './render-host';
 import { startEngineService } from './engine-service';
 import { OutputSurfaces } from './surfaces';
-import { createInProcessTransport } from './transport';
+import {
+  createEngineClient,
+  createInProcessPorts,
+  createInProcessTransport,
+  type EngineEndpoint,
+} from './transport';
+import type { MidiSource } from './engine-service';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -93,6 +99,7 @@ function setup(
     sendCommand?: (cmd: EngineCommand) => void;
     ok?: boolean;
     lastGood?: PreloadApi['lastGood'];
+    midi?: MidiSource;
   } = {},
 ) {
   const { client, endpoint } = createInProcessTransport({
@@ -135,6 +142,7 @@ function setup(
     lastGood: o.lastGood,
     setInterval: (cb) => void (hudTick = cb),
     sendCommand: o.sendCommand,
+    midi: o.midi,
     openMonitor: (name, mo) => {
       const f = fakeMonitor(name, mo.onClosed);
       monitors.push(f);
@@ -150,7 +158,34 @@ function setup(
     'monitor.state',
   ] as const)
     client.on(t, (ev) => events.push(ev));
-  return { client, service, surfaces, events, e, compile, host, monitors, hud: () => hudTick?.() };
+  return {
+    client,
+    endpoint,
+    service,
+    surfaces,
+    events,
+    e,
+    compile,
+    host,
+    monitors,
+    hud: () => hudTick?.(),
+  };
+}
+
+/** A second window connecting to the service's endpoint (the editor after a reload). */
+function connectEditor(endpoint: EngineEndpoint) {
+  const [ui, engine] = createInProcessPorts();
+  const client = createEngineClient(ui);
+  const got: EngineEvent[] = [];
+  ui.onMessage((env) => {
+    if (env.kind === 'event') got.push(env.msg);
+  });
+  endpoint.connect(engine);
+  return {
+    client,
+    types: () => got.map((e) => e.type),
+    last: (t: EngineEvent['type']) => [...got].reverse().find((e) => e.type === t),
+  };
 }
 
 describe('engine service (engine side of the protocol)', () => {
@@ -322,6 +357,108 @@ describe('engine service (engine side of the protocol)', () => {
     expect(s.compile).toHaveBeenCalledTimes(1);
     expect(s.compile.mock.calls[0]![0].code).toBe('// restored');
     expect(s.e.raw.applyCompute).toHaveBeenCalledTimes(1);
+  });
+
+  it('T411: a window that connects gets a snapshot, incl. the live (restored) sources', async () => {
+    const lastGood = {
+      load: vi.fn(async (): Promise<LastGood> => ({
+        version: 1,
+        sources: { 'free-particles.acceleration': '// restored' },
+        params: {},
+      })),
+      save: vi.fn(async () => {}),
+    };
+    const s = setup({ ok: true, lastGood });
+    s.e.raw.getStatus = () => ({ state: 'running' }) as EngineStatus;
+    s.e.emitStatus({ state: 'running' });
+    await s.service.restored;
+    // a second window (the editor, after a reload) connects
+    const editor = connectEditor(s.endpoint);
+    await tick();
+    expect(editor.types()).toEqual(
+      expect.arrayContaining([
+        'engine.status',
+        'stage3.open',
+        'monitor.state',
+        'apply.metrics',
+        'sources.current',
+        'captureDebug.open',
+      ]),
+    );
+    expect(editor.last('sources.current')).toEqual({
+      type: 'sources.current',
+      sources: { 'free-particles.acceleration': '// restored' },
+    });
+    // an apply from the editor becomes part of the next snapshot
+    await editor.client.request('function.apply', {
+      id: 'free-particles.acceleration',
+      text: '// edited',
+    });
+    const again = connectEditor(s.endpoint);
+    await tick();
+    expect(again.last('sources.current')).toMatchObject({
+      sources: { 'free-particles.acceleration': '// edited' },
+    });
+  });
+
+  it('T411: the output-side MIDI input drives the mirror and is mirrored to the editor', async () => {
+    const slots = new Float32Array(16);
+    const slotCbs = new Set<(s: Float32Array) => void>();
+    const stateCbs = new Set<() => void>();
+    let learning: number | null = null;
+    const midi = {
+      slots,
+      onMidiSlots: (cb: (s: Float32Array) => void) => {
+        slotCbs.add(cb);
+        return () => void slotCbs.delete(cb);
+      },
+      getState: () => ({
+        status: 'ready' as const,
+        devices: [{ id: 'k', name: 'knobs' }],
+        mapping: [{ channel: 0, cc: 7 }],
+        learning,
+      }),
+      subscribe: (cb: () => void) => {
+        stateCbs.add(cb);
+        return () => void stateCbs.delete(cb);
+      },
+      startLearn: vi.fn((i: number) => {
+        learning = i;
+        for (const cb of stateCbs) cb();
+      }),
+      cancelLearn: vi.fn(),
+      resetMapping: vi.fn(),
+    };
+    const s = setup({ midi: midi as unknown as MidiSource });
+    const editor = connectEditor(s.endpoint);
+    slots[3] = 0.5;
+    for (const cb of slotCbs) cb(slots);
+    expect(s.e.midi()![3]).toBe(0.5); // the Engine's midi[16] at once
+    await new Promise((r) => setTimeout(r, 60)); // slot meters are coalesced
+    expect(editor.last('midi.state')).toMatchObject({
+      status: 'ready',
+      devices: [{ id: 'k', name: 'knobs' }],
+      learning: null,
+    });
+    expect((editor.last('midi.state') as { slots: number[] }).slots[3]).toBe(0.5);
+    editor.client.send({ type: 'midi.learn', slot: 2 });
+    editor.client.send({ type: 'midi.learn', slot: null });
+    editor.client.send({ type: 'midi.resetMapping' });
+    await tick();
+    expect(midi.startLearn).toHaveBeenCalledWith(2);
+    expect(midi.cancelLearn).toHaveBeenCalledTimes(1);
+    expect(midi.resetMapping).toHaveBeenCalledTimes(1);
+    expect(editor.last('midi.state')).toMatchObject({ learning: 2 });
+  });
+
+  it('T411: captureDebug.toggle flips the debug view state for every window', async () => {
+    const s = setup();
+    const editor = connectEditor(s.endpoint);
+    await tick();
+    expect(editor.last('captureDebug.open')).toMatchObject({ open: false });
+    editor.client.send({ type: 'captureDebug.toggle' });
+    await tick();
+    expect(editor.last('captureDebug.open')).toMatchObject({ open: true });
   });
 
   it('compiler.restart is answered after the compiler restarted', async () => {

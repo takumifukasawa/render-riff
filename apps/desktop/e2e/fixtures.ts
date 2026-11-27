@@ -1,8 +1,18 @@
 // Launches the built app in BACKGROUND mode (RENDER_RIFF_BACKGROUND=1: no activation, no
 // Dock icon, no focus steal) once per worker and exposes window.__renderRiffTest helpers.
+// T411: the app has two windows. `hook.page` is the OUTPUT window (engine side: the
+// `__renderRiffTest` engine hooks, `__renderRiffStage3` / `__renderRiffVfx` / `__renderRiffField`,
+// canvases); `hook.editor` is the EDITOR window (code editor, HUD, operator panel, keys, and the
+// editor half of `__renderRiffTest`: functions / underlines / adopt).
 // On macOS the binary is the LSUIElement copy of Electron (scripts/electron-bg.mjs), so not even
 // the launch itself can bring the app to the front.
-import { _electron as electron, test as base, expect, type Page } from '@playwright/test';
+import {
+  _electron as electron,
+  test as base,
+  expect,
+  type ElectronApplication,
+  type Page,
+} from '@playwright/test';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -60,8 +70,12 @@ export interface Stats {
 type Substitution = 'undefined-identifier' | 'no-entry-point';
 
 export interface Hook {
+  /** The OUTPUT window (T411): engine-side hooks, canvases. */
   page: Page;
-  /** Every console message of the page since launch ("[type] text"). */
+  /** The EDITOR window (T411): code editor, HUD / operator panel, keyboard input. */
+  editor: Page;
+  app: ElectronApplication;
+  /** Every console message of both pages since launch ("[type] text"). */
   consoleLog: string[];
   /** Temp sketch root the app reads/writes (seeded from the tracked sketches/). */
   sketchRoot: string;
@@ -75,6 +89,28 @@ export interface Hook {
   waitFrames(n: number): Promise<void>;
   /** Make the compiler host behave as if the crash cap tripped (main-process test hook). */
   forceCompilerCap(): Promise<void>;
+}
+
+/** Role of an app window page (`?role=` of the renderer URL), or null (monitor windows, ...). */
+export function pageRole(p: Page): 'output' | 'editor' | null {
+  const m = /[?&]role=(output|editor)\b/.exec(p.url());
+  return (m?.[1] as 'output' | 'editor' | undefined) ?? null;
+}
+
+/** The two app windows (T411): waits until both exist. */
+export async function appPages(
+  app: ElectronApplication,
+  timeoutMs = 90_000,
+): Promise<{ output: Page; editor: Page }> {
+  const t0 = Date.now();
+  for (;;) {
+    const ws = app.windows();
+    const output = ws.find((w) => pageRole(w) === 'output');
+    const editor = ws.find((w) => pageRole(w) === 'editor');
+    if (output && editor) return { output, editor };
+    if (Date.now() - t0 > timeoutMs) throw new Error('app windows (output + editor) not found');
+    await app.waitForEvent('window', { timeout: 1000 }).catch(() => {});
+  }
 }
 
 /** A launched app + its hook; `close()` quits it and removes the temp sketch root. */
@@ -114,14 +150,18 @@ export async function launchApp(opts: { userData?: string } = {}): Promise<Launc
     if (ownsUserData) rmSync(userData, { recursive: true, force: true });
   };
   try {
-    const page = await app.firstWindow();
+    const { output: page, editor } = await appPages(app);
     const consoleLog: string[] = [];
-    page.on('console', (m) => consoleLog.push(`[${m.type()}] ${m.text()}`));
-    await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
-      timeout: 90_000,
-    });
+    for (const p of [page, editor])
+      p.on('console', (m) => consoleLog.push(`[${m.type()}] ${m.text()}`));
+    for (const p of [page, editor])
+      await p.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
+        timeout: 90_000,
+      });
     const hook: Hook = {
       page,
+      editor,
+      app,
       sketchRoot,
       consoleLog,
       forceCompilerCap: () =>
@@ -130,21 +170,27 @@ export async function launchApp(opts: { userData?: string } = {}): Promise<Launc
             globalThis as unknown as { __renderRiffCompilerHost: { forceCap(): void } }
           ).__renderRiffCompilerHost.forceCap();
         }),
-      apply: (text, o) =>
-        page.evaluate(([t, x]) => window.__renderRiffTest!.apply(t, x) as never, [
+      // the editor shows the text (as before T411), the output side applies it
+      apply: async (text, o) => {
+        await editor.evaluate((t) => window.__renderRiffTest!.adopt!(t), text);
+        return page.evaluate(([t, x]) => window.__renderRiffTest!.apply(t, x) as never, [
           text,
           o,
-        ] as const),
-      applyOverlapping: (first, second) =>
-        page.evaluate(
+        ] as const);
+      },
+      applyOverlapping: async (first, second) => {
+        // the editor ends up showing the second text (as two adopts did before T411)
+        await editor.evaluate((t) => window.__renderRiffTest!.adopt!(t), second);
+        return page.evaluate(
           ([a, b]) => {
             const h = window.__renderRiffTest!;
             return Promise.all([h.apply(a), h.apply(b)]) as never;
           },
           [first, second] as const,
-        ),
+        );
+      },
       diagnostics: () => page.evaluate(() => [...window.__renderRiffTest!.diagnostics()] as never),
-      underlines: () => page.evaluate(() => window.__renderRiffTest!.underlines()),
+      underlines: () => editor.evaluate(() => window.__renderRiffTest!.underlines()),
       stats: () => page.evaluate(() => window.__renderRiffTest!.engineStats()),
       particles: (n) => page.evaluate((k) => window.__renderRiffTest!.readParticles(k), n),
       async waitFrames(n) {

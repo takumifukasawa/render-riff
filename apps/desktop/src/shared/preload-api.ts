@@ -84,6 +84,16 @@ export interface MenuApi {
   onStage3Toggle(cb: () => void): () => void;
 }
 
+/** The editor <-> output protocol port (T411). */
+export interface EnginePortApi {
+  /**
+   * Ask for this window's end of the editor <-> output channel. It is delivered to the page as a
+   * window `message` event `{ type: ENGINE_PORT_TAG }` with the port in `event.ports[0]`: now if
+   * one is held, and again whenever main links the windows anew (either window reloaded).
+   */
+  requestPort(): void;
+}
+
 export interface PreloadApi {
   versions: { electron: string; chrome: string };
   compiler: {
@@ -96,4 +106,5 @@ export interface PreloadApi {
   capture: CaptureApi;
   menu: MenuApi;
   lastGood: LastGoodApi;
+  engine: EnginePortApi;
 }

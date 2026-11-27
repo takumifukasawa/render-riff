@@ -28,6 +28,10 @@ export type LoadDecision =
 export class FunctionSessions {
   private readonly by = new Map<string, Session>();
   private readonly listeners = new Set<() => void>();
+  /** Functions whose file was loaded at least once. */
+  private readonly loadedIds = new Set<string>();
+  /** Running code (T411 `sources.current`) for functions not loaded yet: shown at their load. */
+  private readonly pendingLive = new Map<string, string>();
   private activeId: string;
 
   constructor(initialActive: string) {
@@ -52,12 +56,39 @@ export class FunctionSessions {
    */
   loaded(id: string, disk: string): LoadDecision {
     const s = this.by.get(id);
+    this.loadedIds.add(id);
+    const live = this.pendingLive.get(id);
+    this.pendingLive.delete(id);
+    if ((!s || s.text === s.baseline) && live !== undefined && live !== disk) {
+      // the output side runs other code than the file: show it, unsaved (T411)
+      this.by.set(id, { baseline: disk, text: live, diagnostics: s?.diagnostics ?? NONE });
+      this.emit();
+      return { kind: 'draft', text: live, baseline: disk };
+    }
     if (!s || s.text === s.baseline) {
       this.by.set(id, { baseline: disk, text: disk, diagnostics: s?.diagnostics ?? NONE });
       return { kind: 'disk', text: disk, baseline: disk };
     }
     if (disk === s.baseline) return { kind: 'draft', text: s.text, baseline: s.baseline };
     return { kind: 'conflict', text: s.text, baseline: s.baseline, disk };
+  }
+
+  /**
+   * The output side runs `text` for `id` (T411: `sources.current` when the editor (re)connects,
+   * e.g. the last-good sources restored at start). A clean editor shows it as an unsaved draft over
+   * the disk text; unsaved edits win. Before the function's first load it is kept for `loaded`.
+   * Returns true when `id`'s text changed now (the caller re-shows it if it is the active one).
+   */
+  offerLive(id: string, text: string): boolean {
+    if (!this.loadedIds.has(id)) {
+      this.pendingLive.set(id, text);
+      return false;
+    }
+    const s = this.by.get(id);
+    if (!s || s.text !== s.baseline || s.text === text) return false;
+    s.text = text;
+    this.emit();
+    return true;
   }
 
   /** The editor text of `id` changed (typing or a reload). Ignored before the first load. */

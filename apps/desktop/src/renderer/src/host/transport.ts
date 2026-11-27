@@ -1,15 +1,21 @@
 /**
- * Transport for the UI <-> engine protocol (protocol.ts). `MessagePort`-shaped on purpose: an
- * `EndpointPort` only posts envelopes and receives them, so T411 can put a real `MessagePort`
- * (MessageChannelMain between the editor and the output window) behind the same two endpoints.
+ * Transport for the UI <-> engine protocol (protocol.ts). An `EndpointPort` only posts envelopes
+ * and receives them; since T411 the editor window and the output window talk over a real
+ * `MessagePort` (one `MessageChannelMain` per connection, created by main), and the output page's
+ * own UI (stage-3 canvas shell, capture debug view) over in-process ports to the same endpoint.
  *
  * - `createInProcessPorts()`: two linked ports in one page. Delivery is asynchronous (microtask)
- *   and FIFO per direction, like a MessagePort; payloads are structured-cloned by default so a
- *   non-cloneable payload fails here already, not only after the window split.
- * - `EngineClient` (UI side): `send(command)`, `request(type, req)` -> Promise of the reply,
- *   `on(eventType, handler)`.
- * - `EngineEndpoint` (engine side): `onCommand(type, handler)`, `handle(type, handler)` (sync or
- *   async reply; a throw rejects the request), `emit(event)`.
+ *   and FIFO per direction, like a MessagePort; payloads are structured-cloned by default.
+ * - `messagePortEndpoint(port)`: a DOM `MessagePort` as an `EndpointPort`.
+ * - `createEngineClient(port?)` (UI side): `send(command)`, `request(type, req)` -> Promise of the
+ *   reply, `on(eventType, handler)`. Without a port, messages queue until `setPort`; a new port
+ *   (the other window reloaded) replaces the old one and rejects the requests still pending on it.
+ * - `createEngineEndpoint()` (engine side): `connect(port)` (any number of ports: events go to
+ *   all, a reply only to the port that asked; `onConnect` runs for each new one, so the service
+ *   can send a snapshot), `onCommand(type, handler)`, `handle(type, handler)` (sync or async
+ *   reply; a throw rejects the request), `emit(event)`.
+ *
+ * Plain data + functions (no classes): the objects returned are closures over their state.
  */
 import type {
   CommandOf,
@@ -88,141 +94,238 @@ export function createInProcessPorts(o: InProcessOptions = {}): [EndpointPort, E
   return [port(a, b), port(b, a)];
 }
 
+/** A DOM `MessagePort` (a `MessageChannelMain` end handed over by the preload) as an EndpointPort. */
+export function messagePortEndpoint(port: MessagePort): EndpointPort {
+  const listeners = new Set<(env: Envelope) => void>();
+  const onMessage = (e: MessageEvent) => {
+    for (const l of [...listeners]) {
+      try {
+        l(e.data as Envelope);
+      } catch (err) {
+        console.error('[transport] message handler failed', err);
+      }
+    }
+  };
+  port.addEventListener('message', onMessage);
+  port.start();
+  return {
+    post: (env) => port.postMessage(env),
+    onMessage: (cb) => {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    },
+    close: () => {
+      port.removeEventListener('message', onMessage);
+      listeners.clear();
+      port.close();
+    },
+  };
+}
+
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 
 /** UI side of the protocol. */
-export class EngineClient {
-  private nextId = 1;
-  private readonly pending = new Map<number, Pending>();
-  private readonly handlers = new Map<EngineEventType, Set<(e: EngineEvent) => void>>();
-  private readonly unsub: () => void;
-
-  constructor(private readonly port: EndpointPort) {
-    this.unsub = port.onMessage((env) => this.receive(env));
-  }
-
-  send(cmd: EngineCommand): void {
-    this.port.post({ kind: 'command', msg: cmd });
-  }
-
+export interface EngineClient {
+  send(cmd: EngineCommand): void;
   request<T extends EngineRequestType>(
     type: T,
     req: EngineRequests[T]['req'],
-  ): Promise<EngineRequests[T]['res']> {
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-      try {
-        this.port.post({ kind: 'request', id, type, req });
-      } catch (e) {
-        this.pending.delete(id);
-        reject(e instanceof Error ? e : new Error(String(e)));
-      }
-    });
-  }
-
+  ): Promise<EngineRequests[T]['res']>;
   /** Subscribe to one event type; returns unsubscribe (usable as a React effect cleanup). */
-  on<T extends EngineEventType>(type: T, handler: (e: EventOf<T>) => void): () => void {
-    let set = this.handlers.get(type);
-    if (!set) this.handlers.set(type, (set = new Set()));
-    const h = handler as (e: EngineEvent) => void;
-    set.add(h);
-    return () => void set.delete(h);
-  }
+  on<T extends EngineEventType>(type: T, handler: (e: EventOf<T>) => void): () => void;
+  /**
+   * Use `port` from now on (null = none: messages queue). The previous port is closed and the
+   * requests pending on it reject ("engine connection reset"): their replies would never come.
+   */
+  setPort(port: EndpointPort | null): void;
+  connected(): boolean;
+  close(): void;
+}
 
-  close(): void {
-    this.unsub();
-    for (const p of this.pending.values()) p.reject(new Error('engine client closed'));
-    this.pending.clear();
-  }
+/** Messages sent while no port is attached (start-up); beyond this the oldest are dropped. */
+const MAX_QUEUED = 1024;
 
-  private receive(env: Envelope): void {
+export function createEngineClient(initial: EndpointPort | null = null): EngineClient {
+  let nextId = 1;
+  let port: EndpointPort | null = null;
+  let unsub: () => void = () => {};
+  let closed = false;
+  const queue: Envelope[] = [];
+  const pending = new Map<number, Pending>();
+  const handlers = new Map<EngineEventType, Set<(e: EngineEvent) => void>>();
+
+  const rejectAll = (why: string) => {
+    for (const p of pending.values()) p.reject(new Error(why));
+    pending.clear();
+  };
+  const receive = (env: Envelope) => {
     if (env.kind === 'event') {
-      for (const h of [...(this.handlers.get(env.msg.type) ?? [])]) h(env.msg);
+      for (const h of [...(handlers.get(env.msg.type) ?? [])]) h(env.msg);
     } else if (env.kind === 'response') {
-      const p = this.pending.get(env.id);
+      const p = pending.get(env.id);
       if (!p) return;
-      this.pending.delete(env.id);
+      pending.delete(env.id);
       if (env.ok) p.resolve(env.res);
       else p.reject(new Error(env.error));
     }
-  }
+  };
+  const post = (env: Envelope) => {
+    if (closed) throw new Error('engine client closed');
+    if (port) port.post(env);
+    else {
+      queue.push(env);
+      if (queue.length > MAX_QUEUED) queue.shift();
+    }
+  };
+
+  const client: EngineClient = {
+    send: (cmd) => post({ kind: 'command', msg: cmd }),
+    request: (type, req) => {
+      const id = nextId++;
+      return new Promise((resolve, reject) => {
+        pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+        try {
+          post({ kind: 'request', id, type, req });
+        } catch (e) {
+          pending.delete(id);
+          reject(e instanceof Error ? e : new Error(String(e)));
+        }
+      });
+    },
+    on: (type, handler) => {
+      let set = handlers.get(type);
+      if (!set) handlers.set(type, (set = new Set()));
+      const h = handler as (e: EngineEvent) => void;
+      set.add(h);
+      return () => void set.delete(h);
+    },
+    setPort: (next) => {
+      if (next === port) return;
+      unsub();
+      unsub = () => {};
+      if (port) {
+        port.close();
+        rejectAll('engine connection reset (the other window reloaded): apply again');
+      }
+      port = next;
+      if (!port) return;
+      unsub = port.onMessage(receive);
+      while (queue.length > 0) port.post(queue.shift()!);
+    },
+    connected: () => port !== null,
+    close: () => {
+      unsub();
+      closed = true;
+      queue.length = 0;
+      rejectAll('engine client closed');
+    },
+  };
+  if (initial) client.setPort(initial);
+  return client;
 }
 
-type CommandHandler = (cmd: EngineCommand) => void;
-type RequestHandler = (req: unknown) => unknown;
-
 /** Engine side of the protocol. */
-export class EngineEndpoint {
-  private readonly commands = new Map<EngineCommand['type'], CommandHandler>();
-  private readonly requests = new Map<EngineRequestType, RequestHandler>();
-  private readonly unsub: () => void;
-  /** Commands with no handler (dev aid; logged once per type). */
-  private readonly warned = new Set<string>();
-
-  constructor(
-    private readonly port: EndpointPort,
-    private readonly log: Pick<Console, 'warn' | 'error'> = console,
-  ) {
-    this.unsub = port.onMessage((env) => this.receive(env));
-  }
-
-  onCommand<T extends EngineCommand['type']>(type: T, handler: (cmd: CommandOf<T>) => void): void {
-    this.commands.set(type, handler as CommandHandler);
-  }
-
+export interface EngineEndpoint {
+  onCommand<T extends EngineCommand['type']>(type: T, handler: (cmd: CommandOf<T>) => void): void;
   handle<T extends EngineRequestType>(
     type: T,
     handler: (
       req: EngineRequests[T]['req'],
     ) => EngineRequests[T]['res'] | Promise<EngineRequests[T]['res']>,
-  ): void {
-    this.requests.set(type, handler as RequestHandler);
-  }
+  ): void;
+  /** To every connected port. */
+  emit(event: EngineEvent): void;
+  /** Serve `port` too; returns detach (stops reading it; the port itself is left open). */
+  connect(port: EndpointPort): () => void;
+  /** Runs after every `connect` (the service sends its state snapshot). Returns unsubscribe. */
+  onConnect(cb: () => void): () => void;
+  close(): void;
+}
 
-  emit(event: EngineEvent): void {
-    this.port.post({ kind: 'event', msg: event });
-  }
+type CommandHandler = (cmd: EngineCommand) => void;
+type RequestHandler = (req: unknown) => unknown;
 
-  close(): void {
-    this.unsub();
-  }
+export function createEngineEndpoint(
+  log: Pick<Console, 'warn' | 'error'> = console,
+): EngineEndpoint {
+  const commands = new Map<EngineCommand['type'], CommandHandler>();
+  const requests = new Map<EngineRequestType, RequestHandler>();
+  const ports = new Map<EndpointPort, () => void>();
+  const connectListeners = new Set<() => void>();
+  /** Commands with no handler (dev aid; logged once per type). */
+  const warned = new Set<string>();
 
-  private receive(env: Envelope): void {
+  const answer = async (from: EndpointPort, id: number, type: EngineRequestType, req: unknown) => {
+    const h = requests.get(type);
+    let env: Envelope;
+    try {
+      if (!h) throw new Error(`no handler for request ${type}`);
+      env = { kind: 'response', id, ok: true, res: await h(req) };
+    } catch (e) {
+      env = { kind: 'response', id, ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+    // the asker may have gone (window reloaded) while the request ran
+    if (ports.has(from)) from.post(env);
+  };
+  const receive = (from: EndpointPort, env: Envelope) => {
     if (env.kind === 'command') {
-      const h = this.commands.get(env.msg.type);
+      const h = commands.get(env.msg.type);
       if (!h) {
-        if (!this.warned.has(env.msg.type)) {
-          this.warned.add(env.msg.type);
-          this.log.warn(`[engine] no handler for command ${env.msg.type}`);
+        if (!warned.has(env.msg.type)) {
+          warned.add(env.msg.type);
+          log.warn(`[engine] no handler for command ${env.msg.type}`);
         }
         return;
       }
       try {
         h(env.msg);
       } catch (e) {
-        this.log.error(`[engine] command ${env.msg.type} failed`, e);
+        log.error(`[engine] command ${env.msg.type} failed`, e);
       }
     } else if (env.kind === 'request') {
-      void this.answer(env.id, env.type, env.req);
+      void answer(from, env.id, env.type, env.req);
     }
-  }
+  };
 
-  private async answer(id: number, type: EngineRequestType, req: unknown): Promise<void> {
-    const h = this.requests.get(type);
-    try {
-      if (!h) throw new Error(`no handler for request ${type}`);
-      const res = await h(req);
-      this.port.post({ kind: 'response', id, ok: true, res });
-    } catch (e) {
-      this.port.post({
-        kind: 'response',
-        id,
-        ok: false,
-        error: e instanceof Error ? e.message : String(e),
-      });
-    }
-  }
+  return {
+    onCommand: (type, handler) => void commands.set(type, handler as CommandHandler),
+    handle: (type, handler) => void requests.set(type, handler as RequestHandler),
+    emit: (event) => {
+      for (const p of [...ports.keys()]) {
+        try {
+          p.post({ kind: 'event', msg: event });
+        } catch (e) {
+          log.error(`[engine] emit ${event.type} failed`, e);
+        }
+      }
+    },
+    connect: (port) => {
+      if (!ports.has(port))
+        ports.set(
+          port,
+          port.onMessage((env) => receive(port, env)),
+        );
+      for (const cb of [...connectListeners]) {
+        try {
+          cb();
+        } catch (e) {
+          log.error('[engine] onConnect handler failed', e);
+        }
+      }
+      return () => {
+        ports.get(port)?.();
+        ports.delete(port);
+      };
+    },
+    onConnect: (cb) => {
+      connectListeners.add(cb);
+      return () => void connectListeners.delete(cb);
+    },
+    close: () => {
+      for (const u of ports.values()) u();
+      ports.clear();
+    },
+  };
 }
 
 /** A linked client + endpoint over in-process ports. */
@@ -230,5 +333,7 @@ export function createInProcessTransport(
   o: InProcessOptions & { log?: Pick<Console, 'warn' | 'error'> } = {},
 ): { client: EngineClient; endpoint: EngineEndpoint } {
   const [ui, engine] = createInProcessPorts(o);
-  return { client: new EngineClient(ui), endpoint: new EngineEndpoint(engine, o.log) };
+  const endpoint = createEngineEndpoint(o.log);
+  endpoint.connect(engine);
+  return { client: createEngineClient(ui), endpoint };
 }

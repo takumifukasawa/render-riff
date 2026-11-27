@@ -47,7 +47,7 @@ test.beforeEach(async ({ hook }) => {
 test('1. edit acceleration while running keeps particle state and changes the motion (Meta+Enter)', async ({
   hook,
 }) => {
-  const { page } = hook;
+  const { editor: page } = hook;
   await hook.waitFrames(20);
   const slow = await speed(hook, 30);
   const revBefore = (await hook.stats()).computeRevision;
@@ -175,7 +175,7 @@ test('4. positionless pipeline error shows a panel entry (path/stage/message) an
   expect(d[0]!.path).toContain('acceleration.glsl');
   expect(d[0]!.message.length).toBeGreaterThan(0);
   // Panel row is rendered with path, stage and message; the editor has no underline.
-  const row = hook.page.locator('li', { hasText: '(no source position)' });
+  const row = hook.editor.locator('li', { hasText: '(no source position)' });
   await expect(row).toBeVisible();
   await expect(row).toContainText('Pipeline');
   await expect(row).toContainText('acceleration.glsl');

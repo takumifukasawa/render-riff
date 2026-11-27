@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { BESIDE_GAP, besideBounds, createPortLinker, createReloadGuard } from './app-windows';
+
+function linker(sendOk = () => true) {
+  let n = 0;
+  const sent: string[] = [];
+  const closed: string[] = [];
+  const l = createPortLinker<string>({
+    makeChannel: () => {
+      n++;
+      return { port1: `a${n}`, port2: `b${n}` };
+    },
+    send: (role, p) => {
+      sent.push(`${role}:${p}`);
+      return sendOk();
+    },
+    close: (p) => void closed.push(p),
+  });
+  return { l, sent, closed };
+}
+
+describe('engine port linker (T411)', () => {
+  it('links only once both pages loaded; again on every reload of either', () => {
+    const { l, sent } = linker();
+    expect(l.loaded('output')).toBe(false);
+    expect(sent).toEqual([]);
+    expect(l.loaded('editor')).toBe(true);
+    expect(sent).toEqual(['output:a1', 'editor:b1']);
+    // editor reload
+    expect(l.loaded('editor')).toBe(true);
+    // output reload
+    expect(l.loaded('output')).toBe(true);
+    expect(sent.slice(2)).toEqual(['output:a2', 'editor:b2', 'output:a3', 'editor:b3']);
+    expect(l.links()).toBe(3);
+  });
+
+  it('a gone page (crash) gets no link until it loaded again', () => {
+    const { l, sent } = linker();
+    l.loaded('output');
+    l.loaded('editor');
+    l.gone('editor');
+    expect(l.loaded('output')).toBe(false);
+    expect(sent.length).toBe(2);
+    expect(l.loaded('editor')).toBe(true);
+  });
+
+  it('a link that cannot be delivered is closed on both ends', () => {
+    const { l, closed } = linker(() => false);
+    l.loaded('output');
+    expect(l.loaded('editor')).toBe(false);
+    expect(closed).toEqual(['a1', 'b1']);
+    expect(l.links()).toBe(0);
+  });
+});
+
+describe('besideBounds (foreground: output next to the editor)', () => {
+  const LAPTOP = { x: 0, y: 25, width: 1512, height: 957 };
+  const RIGHT = { x: 1512, y: 0, width: 2560, height: 1415 };
+  const size = { width: 1280, height: 800 };
+  it('to the right when it fits on the editor display', () => {
+    const e = { x: 1600, y: 50, width: 1000, height: 700 };
+    expect(besideBounds(e, size, [LAPTOP, RIGHT])).toEqual({
+      x: 1600 + 1000 + BESIDE_GAP,
+      y: 50,
+      width: 1280,
+      height: 800,
+    });
+  });
+  it('to the left, else over the right part of the display, clamped to it', () => {
+    const e = { x: 3000, y: 100, width: 1000, height: 700 };
+    expect(besideBounds(e, size, [RIGHT]).x).toBe(3000 - BESIDE_GAP - 1280);
+    const small = besideBounds({ x: 100, y: 500, width: 1280, height: 800 }, size, [LAPTOP]);
+    expect(small.x + small.width).toBe(1512);
+    expect(small.y + small.height).toBeLessThanOrEqual(25 + 957);
+  });
+});
+
+describe('reload guard', () => {
+  it('allows max reloads per window', () => {
+    let t = 0;
+    const ok = createReloadGuard(2, 1000, () => t);
+    expect([ok(), ok(), ok()]).toEqual([true, true, false]);
+    t = 1500;
+    expect(ok()).toBe(true);
+  });
+});

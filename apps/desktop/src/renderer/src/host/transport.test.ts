@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EngineCommand, EngineEvent } from './protocol';
-import { createInProcessPorts, createInProcessTransport } from './transport';
+import {
+  createEngineClient,
+  createEngineEndpoint,
+  createInProcessPorts,
+  createInProcessTransport,
+  messagePortEndpoint,
+} from './transport';
 
 const quiet = { warn: () => {}, error: () => {} };
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -97,5 +103,116 @@ describe('in-process transport', () => {
     const p = c2.request('compiler.restart', {});
     c2.close();
     await expect(p).rejects.toThrow(/closed/);
+  });
+});
+
+describe('MessagePort transport (T411: editor <-> output window)', () => {
+  it('a client queues messages until it has a port, then sends them in order', async () => {
+    const endpoint = createEngineEndpoint(quiet);
+    const client = createEngineClient();
+    const seen: string[] = [];
+    endpoint.onCommand('stage3.toggle', (c) => seen.push(c.type));
+    endpoint.onCommand('free.reanchor', (c) => seen.push(c.type));
+    client.send({ type: 'stage3.toggle' });
+    client.send({ type: 'free.reanchor' });
+    expect(client.connected()).toBe(false);
+    const [ui, engine] = createInProcessPorts();
+    endpoint.connect(engine);
+    client.setPort(ui);
+    expect(client.connected()).toBe(true);
+    await tick();
+    expect(seen).toEqual(['stage3.toggle', 'free.reanchor']);
+  });
+
+  it('a new port (editor reload / output reload) replaces the old one; pending requests reject', async () => {
+    const endpoint = createEngineEndpoint(quiet);
+    let release = () => {};
+    endpoint.handle(
+      'compiler.restart',
+      () => new Promise((r) => (release = () => r({ ok: true }))),
+    );
+    const client = createEngineClient();
+    const [ui1, en1] = createInProcessPorts();
+    const detach1 = endpoint.connect(en1);
+    client.setPort(ui1);
+    const p = client.request('compiler.restart', {});
+    await tick();
+    const [ui2, en2] = createInProcessPorts();
+    detach1();
+    endpoint.connect(en2);
+    client.setPort(ui2);
+    await expect(p).rejects.toThrow(/reset/);
+    release();
+    // the new port works
+    const opened = vi.fn();
+    client.on('stage3.open', opened);
+    endpoint.emit({ type: 'stage3.open', open: true });
+    await tick();
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('the endpoint serves several ports: events to all, a reply only to the asker', async () => {
+    const endpoint = createEngineEndpoint(quiet);
+    endpoint.handle('function.apply', ({ id }) => ({
+      id,
+      revision: 1,
+      status: 'applied',
+      diagnostics: [],
+    }));
+    const [uiA, enA] = createInProcessPorts();
+    const [uiB, enB] = createInProcessPorts();
+    endpoint.connect(enA);
+    endpoint.connect(enB);
+    const a = createEngineClient(uiA);
+    const b = createEngineClient(uiB);
+    const gotA = vi.fn();
+    const gotB = vi.fn();
+    a.on('stage3.open', gotA);
+    b.on('stage3.open', gotB);
+    const rawB: string[] = [];
+    uiB.onMessage((env) => rawB.push(env.kind));
+    endpoint.emit({ type: 'stage3.open', open: true });
+    await a.request('function.apply', { id: 'f', text: '' });
+    expect(gotA).toHaveBeenCalledTimes(1);
+    expect(gotB).toHaveBeenCalledTimes(1);
+    expect(rawB).toEqual(['event']); // no response leaked to B
+  });
+
+  it('onConnect runs for every new port (snapshot of the current state)', async () => {
+    const endpoint = createEngineEndpoint(quiet);
+    let n = 0;
+    endpoint.onConnect(() => {
+      n++;
+      endpoint.emit({ type: 'stage3.open', open: n === 2 });
+    });
+    const [ui, en] = createInProcessPorts();
+    const client = createEngineClient(ui);
+    const got: boolean[] = [];
+    client.on('stage3.open', (e) => got.push(e.open));
+    endpoint.connect(en);
+    await tick();
+    const [ui2, en2] = createInProcessPorts();
+    client.setPort(ui2);
+    endpoint.connect(en2);
+    await tick();
+    expect(n).toBe(2);
+    expect(got).toEqual([false, true]);
+  });
+
+  it('wraps a DOM MessagePort (structured clone across the channel)', async () => {
+    const ch = new MessageChannel();
+    const endpoint = createEngineEndpoint(quiet);
+    endpoint.handle('function.apply', ({ id, text }) => ({
+      id,
+      revision: text.length,
+      status: 'applied',
+      diagnostics: [],
+    }));
+    endpoint.connect(messagePortEndpoint(ch.port2));
+    const client = createEngineClient(messagePortEndpoint(ch.port1));
+    const r = await client.request('function.apply', { id: 'f', text: 'abcd' });
+    expect(r.revision).toBe(4);
+    client.close();
+    ch.port1.close();
   });
 });

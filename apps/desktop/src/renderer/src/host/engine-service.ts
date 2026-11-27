@@ -46,7 +46,8 @@ import {
   type SceneViewSettings,
 } from '../stage3/view/scene-view';
 import { openMonitorWindow, type MonitorWindow, type OpenMonitorOptions } from './monitor-windows';
-import type { EngineCommand, FunctionApplied } from './protocol';
+import type { EngineCommand, FunctionApplied, MidiStateEvent } from './protocol';
+import type { MidiInput } from '../midi/midi-input';
 import type { RenderHost } from './render-host';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import type { EngineEndpoint } from './transport';
@@ -65,6 +66,8 @@ export interface EngineServiceDeps {
   sketch: SketchApi | undefined;
   /** Last-good persistence (T410): absent = nothing is saved or restored. */
   lastGood?: PreloadApi['lastGood'] | undefined;
+  /** Capture debug view open at start (dev flag VITE_CAPTURE_DEBUG_AUTOSHOW). */
+  captureDebugOpen?: boolean;
   /** Stage-3 view open at start (dev flag VITE_CAMERA_VIEW). */
   stage3Open?: boolean;
   setInterval?: (cb: () => void, ms: number) => unknown;
@@ -73,12 +76,26 @@ export interface EngineServiceDeps {
    * monitor's DOM input goes this way, as `scene.input` messages. Default: handled in place.
    */
   sendCommand?: (cmd: EngineCommand) => void;
+  /**
+   * The output side's MIDI input (T411: Web MIDI is read in the output window). Its slots drive
+   * the same mirror as `midi.slots`; its state goes to the editor as `midi.state`.
+   */
+  midi?: MidiSource;
   /** Monitor window opener (tests); default host/monitor-windows.ts on this page. */
   openMonitor?: (
     name: MonitorName,
     o: Pick<OpenMonitorOptions, 'onClosed'>,
   ) => MonitorWindow | null;
 }
+
+/** What the service needs of the MIDI input (midi/midi-input.ts `MidiInput`). */
+export type MidiSource = Pick<
+  MidiInput,
+  'slots' | 'onMidiSlots' | 'getState' | 'subscribe' | 'startLearn' | 'cancelLearn' | 'resetMapping'
+>;
+
+/** Slot meters in the editor: at most this often (ms). */
+const MIDI_STATE_MS = 33;
 
 export interface EngineService {
   /** The stage-1 apply controller (null without the compiler API). Test hooks / measure only. */
@@ -218,10 +235,43 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const midi = new Float32Array(MIDI_SLOTS);
   const midiListeners = new Set<(s: Float32Array) => void>();
   engine.setMidiSource(() => midi);
-  endpoint.onCommand('midi.slots', ({ slots }) => {
+  const setSlots = (slots: ArrayLike<number>) => {
     for (let i = 0; i < MIDI_SLOTS; i++) midi[i] = slots[i] ?? 0;
     for (const l of [...midiListeners]) l(midi);
+  };
+  endpoint.onCommand('midi.slots', ({ slots }) => setSlots(slots));
+  // T411: the output window's own Web MIDI input
+  const midiIn = d.midi;
+  const midiState = (): MidiStateEvent => {
+    const st = midiIn!.getState();
+    return {
+      status: st.status,
+      devices: st.devices.map((x) => ({ id: x.id, name: x.name })),
+      mapping: st.mapping.map((b) => (b ? { ...b } : null)),
+      learning: st.learning,
+      slots: Array.from(midiIn!.slots),
+    };
+  };
+  const emitMidi = () => {
+    if (midiIn) endpoint.emit({ type: 'midi.state', ...midiState() });
+  };
+  if (midiIn) {
+    let midiTimer: ReturnType<typeof setTimeout> | null = null;
+    midiIn.onMidiSlots((slots) => {
+      setSlots(slots);
+      midiTimer ??= setTimeout(() => {
+        midiTimer = null;
+        emitMidi();
+      }, MIDI_STATE_MS);
+    });
+    midiIn.subscribe(() => emitMidi());
+    setSlots(midiIn.slots);
+  }
+  endpoint.onCommand('midi.learn', ({ slot }) => {
+    if (slot === null) midiIn?.cancelLearn();
+    else midiIn?.startLearn(slot);
   });
+  endpoint.onCommand('midi.resetMapping', () => midiIn?.resetMapping());
 
   // --- engine status + stage-1 surface -------------------------------------------------------
   endpoint.emit({ type: 'engine.status', status: engine.getStatus() });
@@ -431,6 +481,26 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     );
   });
 
+  // --- capture debug view (a dev view in the output window; T411) ----------------------------
+  let captureDebugOpen = d.captureDebugOpen ?? false;
+  endpoint.onCommand('captureDebug.toggle', () => {
+    captureDebugOpen = !captureDebugOpen;
+    endpoint.emit({ type: 'captureDebug.open', open: captureDebugOpen });
+  });
+
+  // --- connect snapshot (T411): a window that (re)connects gets the current state ---------------
+  const emitSources = () =>
+    endpoint.emit({ type: 'sources.current', sources: Object.fromEntries(applied) });
+  endpoint.onConnect(() => {
+    endpoint.emit({ type: 'engine.status', status: engine.getStatus() });
+    endpoint.emit({ type: 'stage3.open', open: stage3Open });
+    emitMonitors();
+    if (controller) endpoint.emit({ type: 'apply.metrics', samples: controller.metrics.samples() });
+    emitMidi();
+    emitSources();
+    endpoint.emit({ type: 'captureDebug.open', open: captureDebugOpen });
+  });
+
   // --- HUD tick ------------------------------------------------------------------------------
   const every = d.setInterval ?? ((cb, ms) => setInterval(cb, ms));
   every(() => {
@@ -479,6 +549,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
             const o = await apply(text).catch(() => null);
             if (o && o.status !== 'applied' && o.status !== 'stale') applied.delete(id);
           }
+          emitSources(); // the editor shows the running code, not only the file text
           console.info(
             `[engine] last-good restored: ${Object.keys(saved.sources).length} sources, ${Object.keys(saved.params).length} params`,
           );

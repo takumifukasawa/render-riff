@@ -13,12 +13,8 @@ import { orientationUvTransform } from '../../../shared/orientation';
 import type { SketchApi } from '../../../shared/preload-api';
 import { getDebugSource } from '../capture/view/source';
 import type { EditorDiagnostic } from '../editor/diagnostics';
-import {
-  FIELD_FUNCTION_ID,
-  laneFunctionId,
-  loadFieldSource,
-  loadLaneSources,
-} from '../editor/functions/app-functions';
+import { FIELD_FUNCTION_ID, laneFunctionId } from '../editor/functions/app-functions';
+import { loadFieldSource, loadLaneSources } from './function-apply';
 import type { Engine } from '../engine/engine';
 import type { Stage3Hud, Stage3Input } from '../host/protocol';
 import type { RenderHost } from '../host/render-host';

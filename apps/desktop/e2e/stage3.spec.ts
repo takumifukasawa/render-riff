@@ -33,13 +33,16 @@ import {
   generateDemoClip,
 } from '../../../packages/frame-format/tools/demo-clip';
 import { seedSketchRoot } from './sketch-root';
+import { appPages } from './fixtures';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FPS = DEMO_DEFAULTS.fps;
 const SYNTHETIC = !process.env['RENDER_RIFF_DEMO_CLIP'];
 
 let app: ElectronApplication;
+/** T411: the OUTPUT window (engine hooks, canvases) and the EDITOR window (HUD, keys). */
 let page: Page;
+let editor: Page;
 let userData: string;
 
 /** Clip time (s) of a frame id (ids repeat per loop). */
@@ -114,12 +117,12 @@ test.beforeAll(async () => {
       RENDER_RIFF_SKETCH_ROOT: seedSketchRoot(join(userData, 'e2e-sketches')),
     } as Record<string, string>,
   });
-  page = await app.firstWindow();
+  ({ output: page, editor } = await appPages(app));
   await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
     timeout: 90_000,
   });
   // Open the stage-3 view (STAGE3_TOGGLE_PLAYWRIGHT) and loop the clip.
-  await page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
   await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
     timeout: 30_000,
   });
@@ -201,7 +204,7 @@ test('M2: the cube is fixed in world space and the clip hand occludes it', async
     window.__renderRiffTest!.graph.setPost({ 'bloom.enabled': false, 'tonemap.mode': 'none' }),
   );
   // C places the cube in front of the live phone pose (the key path)...
-  await page.keyboard.press('c');
+  await editor.keyboard.press('c');
   await expect
     .poll(() => page.evaluate(() => window.__renderRiffStage3!.state().cubePlaced))
     .toBe(true);
@@ -455,9 +458,9 @@ test('T316: lock keeps the orientation across Stop / Play of a clip held the oth
   test.skip(!SYNTHETIC, 'needs the synthetic clip variants');
   test.setTimeout(90_000);
   // rotlock.rrclip (landscapeRight) is playing from the previous test; lock it via the panel.
-  await page.getByTestId('orientation-mode-lock').click();
-  await expect(page.getByTestId('orientation-mode-lock')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('stage3-status-line')).toContainText('landscapeRight (locked)');
+  await editor.getByTestId('orientation-mode-lock').click();
+  await expect(editor.getByTestId('orientation-mode-lock')).toHaveAttribute('aria-pressed', 'true');
+  await expect(editor.getByTestId('stage3-status-line')).toContainText('landscapeRight (locked)');
   await page.evaluate(() => window.api!.capture.stopPlayback());
   await recordOrientation();
   const base = await shownFrames();
@@ -472,7 +475,7 @@ test('T316: lock keeps the orientation across Stop / Play of a clip held the oth
 test('T316: landscape mode never reports portrait for a portrait-pose clip; 4-way does', async () => {
   test.skip(!SYNTHETIC, 'needs the synthetic clip variants');
   test.setTimeout(90_000);
-  await page.getByTestId('orientation-mode-landscape').click();
+  await editor.getByTestId('orientation-mode-landscape').click();
   await page.evaluate(() => window.api!.capture.stopPlayback());
   await recordOrientation();
   let base = await shownFrames();
@@ -484,10 +487,10 @@ test('T316: landscape mode never reports portrait for a portrait-pose clip; 4-wa
     expect(['landscapeLeft', 'landscapeRight']).toContain(x.o);
     expect(x.m).toBe('landscape');
   }
-  await expect(page.getByTestId('stage3-status-line')).toContainText('landscape-auto');
+  await expect(editor.getByTestId('stage3-status-line')).toContainText('landscape-auto');
 
   // The same clip in 4-way mode is shown as portrait.
-  await page.getByTestId('orientation-mode-auto4').click();
+  await editor.getByTestId('orientation-mode-auto4').click();
   await page.evaluate(() => window.api!.capture.stopPlayback());
   await recordOrientation();
   base = await shownFrames();
@@ -496,7 +499,7 @@ test('T316: landscape mode never reports portrait for a portrait-pose clip; 4-wa
   samples = (await recorded()).filter((x) => x.n > base);
   expect(samples.length).toBeGreaterThan(3);
   for (const x of samples) expect(x).toMatchObject({ o: 'portrait', s: 'pose', m: 'auto4' });
-  await page.getByTestId('orientation-mode-landscape').click();
+  await editor.getByTestId('orientation-mode-landscape').click();
 });
 
 test('T404: the game view renders on the graph; native shows the render target pixel for pixel', async () => {
@@ -543,7 +546,7 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
     const per = (n: string) => ((b.viewFrames[n] ?? 0) - (a.viewFrames[n] ?? 0)) / s;
     return { game: per('game'), scene: per('scene'), ticks: (b.ticks - a.ticks) / s };
   };
-  const button = (id: string) => page.getByTestId(`monitor-${id}`);
+  const button = (id: string) => editor.getByTestId(`monitor-${id}`);
   /** The JSON of a view (the scene view runs on every other frame: wait for a frame with it). */
   const viewJson = async (name: string) => {
     let v: NonNullable<Awaited<ReturnType<typeof g>>>['views'][number] | undefined;
@@ -698,7 +701,8 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
     });
   });
   console.log(`[stage3] T421 windows ${JSON.stringify(wins)}`);
-  expect(wins.length).toBe(3);
+  // T411: output + editor + the two monitor windows
+  expect(wins.length).toBe(4);
   for (const w of wins) {
     expect(w.off).toBe(true);
     expect(w.focused).toBe(false);

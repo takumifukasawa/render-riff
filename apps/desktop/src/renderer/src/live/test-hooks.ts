@@ -2,8 +2,16 @@
 // the renderer is built/served with VITE_RENDER_RIFF_TEST_HOOKS=1 (or the
 // self-test flag below); never present otherwise.
 //
+// T411: one hook per window, both named `window.__renderRiffTest`.
+//   OUTPUT window (`installOutputTestHooks`, live/output-test-hooks.ts): apply / diagnostics / engineStats / readParticles /
+//     metrics / capture / graph / userPass / lastGood / timing (the engine side, in-process).
+//   EDITOR window (`installEditorTestHooks`): functions / underlines / adopt (the editor's
+//     registry, sessions and DOM; `functions.apply` goes through the protocol like the editor).
+//   The e2e fixture (e2e/fixtures.ts) evaluates each member in the window that has it.
+//
 //   window.__renderRiffTest = {
-//     apply(text, { substitution? })  load `text` into the editor, then apply it
+//     apply(text, { substitution? })  apply `text` to the stage-1 function (the fixture first
+//                                     puts it in the editor with `adopt`)
 //     diagnostics()                   current EditorDiagnostic[]
 //     underlines()                    texts under the editor's error underlines (DOM)
 //     engineStats()                   Engine.getStats()
@@ -20,16 +28,14 @@
 // dev-selftest.ts once the engine is running and logs `[selftest] ...` lines.
 //
 // T403: these hooks are in-process dev / test infrastructure, NOT part of the UI <-> engine
-// protocol (host/protocol.ts): they reach the engine side directly (host/boot.ts
-// getEngineService) so the e2e can race applies (`afterEngineCall`) and read particles. T411
-// splits them per window.
+// protocol (host/protocol.ts): the output one reaches the engine side directly
+// (host/output-boot.ts getEngineService) so the e2e can race applies (`afterEngineCall`) and
+// read particles.
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import type { EngineStats } from '../engine';
-import { getEngineService } from '../host/boot';
-import { graphTestHook, type GraphTestHook } from '../host/graph-test-hook';
+import type { GraphTestHook } from '../host/graph-test-hook';
 import type { ApplyOptions, ApplyOutcome } from './apply-controller';
 import type { ApplySample } from './apply-metrics';
-import { getCaptureSource } from '../capture/shared-sources';
 import type { CaptureInputKind } from '../../../shared/capture';
 
 /** One frame as delivered to the renderer (decoded by the shared input adapter). */
@@ -41,7 +47,6 @@ export interface CaptureLogEntry {
   /** Renderer clock (performance.now) at delivery. */
   at: number;
 }
-const CAPTURE_LOG_MAX = 20_000;
 
 /** Editable-function switching (T309): the editor's registry and per-function state. */
 export interface FunctionsHook {
@@ -57,6 +62,8 @@ export interface FunctionsHook {
 }
 
 export interface RenderRiffTestHook {
+  /** EDITOR window only: show `text` as the stage-1 function's editor text (when it is shown). */
+  adopt?(text: string): void;
   apply(text: string, opts?: ApplyOptions): Promise<ApplyOutcome>;
   diagnostics(): readonly EditorDiagnostic[];
   underlines(): string[];
@@ -84,7 +91,17 @@ export interface RenderRiffTestHook {
   };
   /** Last-good persistence (T410): resolves once the saved document was applied at start. */
   lastGood: { restored(): Promise<void> };
+  /**
+   * T411 (A11 / A12): host frame timestamps (rAF time of every host tick, ms) over the next `ms`,
+   * as intervals between consecutive ticks.
+   */
+  timing: { intervals(ms: number): Promise<number[]> };
 }
+
+/** What the EDITOR window installs as `window.__renderRiffTest` (T411). */
+export type EditorTestHook = Pick<RenderRiffTestHook, 'underlines' | 'functions'> & {
+  adopt(text: string): void;
+};
 
 declare global {
   interface Window {
@@ -110,70 +127,22 @@ export function readUnderlines(root: ParentNode = document): string[] {
   return out;
 }
 
-export function installTestHooks(deps: {
-  /** UI side: show the stage-1 text in the editor (when that function is shown). */
+/**
+ * EDITOR window: the editable-function registry, the editor DOM and `adopt`. Installed under the
+ * same global name as the output hook so the e2e specs only choose the page.
+ */
+export function installEditorTestHooks(deps: {
+  /** Show the stage-1 text in the editor (when that function is shown). */
   adopt: (text: string) => void;
-  functions?: FunctionsHook;
+  functions: FunctionsHook;
 }): () => void {
-  const service = getEngineService();
-  const ctl = service?.controller;
-  if (!service || !ctl) return () => {};
-  const engine = service.engine;
-  const log: CaptureLogEntry[] = [];
-  const unsubs: Array<() => void> = [];
-  for (const kind of ['live', 'recorded'] as const) {
-    const src = getCaptureSource(kind);
-    if (!src) continue;
-    unsubs.push(
-      src.onFrame((f) => {
-        log.push({
-          id: f.meta.frameId,
-          source: f.source,
-          sections: f.sections.map((x) => x.name),
-          at: performance.now(),
-        });
-        if (log.length > CAPTURE_LOG_MAX) log.splice(0, log.length - CAPTURE_LOG_MAX);
-      }),
-    );
-  }
-  const hook: RenderRiffTestHook = {
-    capture: { frames: () => log.slice() },
-    apply: (text, opts) => {
-      deps.adopt(text);
-      return ctl.apply(text, opts);
-    },
-    diagnostics: () => ctl.diagnostics(),
+  const hook: EditorTestHook = {
+    adopt: deps.adopt,
     underlines: () => readUnderlines(),
-    engineStats: () => engine.getStats(),
-    readParticles: async (n) => [...(await engine.readParticles(n))],
-    metrics: () => ctl.metrics.samples(),
-    graph: graphTestHook(engine.host),
-    userPass: {
-      apply: async (id, text) => {
-        const o = await service.userPasses?.apply(id, text);
-        if (!o) throw new Error(`no user pass ${id} (compiler unavailable?)`);
-        return {
-          status: o.status,
-          diagnostics: o.diagnostics ? [...o.diagnostics] : null,
-          totalMs: o.sample.totalMs,
-          phases: {
-            compileRoundTrip: o.sample.compileReturnedAt! - o.sample.compileSentAt,
-            convertMs: o.sample.convertMs,
-            moduleMs: o.sample.moduleMs,
-            compilationInfoMs: o.sample.compilationInfoMs,
-            pipelineMs: o.sample.pipelineMs,
-            engineMs: o.sample.engineReturnedAt! - o.sample.engineSentAt!,
-            swapWaitMs: o.sample.firstFrameAt! - o.sample.engineReturnedAt!,
-          },
-        };
-      },
-    },
-    lastGood: { restored: () => service.restored },
-    ...(deps.functions ? { functions: deps.functions } : {}),
+    functions: deps.functions,
   };
-  window.__renderRiffTest = hook;
+  window.__renderRiffTest = hook as unknown as RenderRiffTestHook;
   return () => {
-    for (const u of unsubs) u();
-    if (window.__renderRiffTest === hook) delete window.__renderRiffTest;
+    if ((window.__renderRiffTest as unknown) === hook) delete window.__renderRiffTest;
   };
 }

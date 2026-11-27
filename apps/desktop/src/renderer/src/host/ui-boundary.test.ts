@@ -12,7 +12,7 @@ const ROOT = join(__dirname, '..');
 const ENGINE_SIDE = [
   /from '[./]*(?:\.\.\/)*engine'/, // engine/index.ts (getEngine)
   /\/engine\/index'/,
-  /host\/boot'/,
+  /host\/output-boot'/,
   /host\/app-host'/,
   /host\/engine-service'/,
   /host\/render-host'/,
@@ -25,9 +25,9 @@ const ENGINE_SIDE = [
   /live\/apply-controller'/,
 ];
 
-/** Allowed, with the reason (output-side surfaces that move with the host in T411). */
+/** Allowed, with the reason (the output window's page, T411). */
 const ALLOWED: Record<string, RegExp[]> = {
-  'main.tsx': [/host\/boot'/], // boots both sides in the one-window phase
+  'output-main.tsx': [/host\/output-boot'/], // boots the engine side in the output window
   'capture/view/CaptureDebugView.tsx': [/host\/app-host'/], // capture debug view = output surface
 };
 

@@ -39,10 +39,10 @@ test.beforeEach(async ({ hook }) => {
   await hook.waitFrames(5);
 });
 test.afterEach(async ({ hook }) => {
-  await hook.page.evaluate((id) => window.__renderRiffTest!.functions!.select(id), FREE);
+  await hook.editor.evaluate((id) => window.__renderRiffTest!.functions!.select(id), FREE);
   // Leave the stage-3 view closed whatever happened (it would load the GPU for later specs).
-  const stage3 = hook.page.locator('[data-slot="stage3"]');
-  if ((await stage3.count()) > 0) await hook.page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  const stage3 = hook.editor.locator('[data-slot="stage3"]');
+  if ((await stage3.count()) > 0) await hook.editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
   await expect(stage3).toHaveCount(0);
   await writeFile(freeFile, freeOriginal);
   if (laneOriginal === null) await rm(laneFile, { force: true });
@@ -52,9 +52,9 @@ test.afterEach(async ({ hook }) => {
 });
 
 test('the switcher lists the stage-1 function and every lane update', async ({ hook }) => {
-  const list = await hook.page.evaluate(() => window.__renderRiffTest!.functions!.list());
+  const list = await hook.editor.evaluate(() => window.__renderRiffTest!.functions!.list());
   expect(list.map((f) => f.id)).toEqual(expect.arrayContaining([FREE, LANE]));
-  const options = await hook.page
+  const options = await hook.editor
     .getByLabel('Editable function')
     .locator('option')
     .allTextContents();
@@ -65,7 +65,7 @@ test('the switcher lists the stage-1 function and every lane update', async ({ h
 test('switch between the free-particles acceleration and a lane update; both apply, edits are kept', async ({
   hook,
 }) => {
-  const { page } = hook;
+  const { page: output, editor: page } = hook;
   const fns = () => ({
     active: () => page.evaluate(() => window.__renderRiffTest!.functions!.active()),
     dirty: () => page.evaluate(() => window.__renderRiffTest!.functions!.dirty()),
@@ -77,7 +77,7 @@ test('switch between the free-particles acceleration and a lane update; both app
   const editor = page.locator('.cm-content');
   // Dev hook of the VFX layer (stage3/vfx/dev.ts), installed with the test hooks.
   const laneRev = () =>
-    page.evaluate(
+    output.evaluate(
       () =>
         (
           window as unknown as {
@@ -152,10 +152,10 @@ test('switch between the free-particles acceleration and a lane update; both app
 test('every editable function applies: free-particles, each lane update, field fieldUpdate', async ({
   hook,
 }) => {
-  const { page } = hook;
+  const { page: output, editor: page } = hook;
   await page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
   const hasField = () =>
-    page.evaluate(() =>
+    output.evaluate(() =>
       Boolean((window as unknown as { __renderRiffField?: unknown }).__renderRiffField),
     );
   await expect.poll(hasField, { timeout: 30_000 }).toBe(true);
@@ -165,14 +165,14 @@ test('every editable function applies: free-particles, each lane update, field f
   expect(ids.filter((i) => i.startsWith('vfx.') && i.endsWith('.update')).length).toBeGreaterThan(
     0,
   );
-  const options = await hook.page
+  const options = await hook.editor
     .getByLabel('Editable function')
     .locator('option')
     .allTextContents();
   expect(options.join('|')).toContain('fieldUpdate');
 
   const fieldRev = () =>
-    page.evaluate(
+    output.evaluate(
       () =>
         (
           window as unknown as {

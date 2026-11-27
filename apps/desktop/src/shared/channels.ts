@@ -27,4 +27,6 @@ export const CHANNELS = {
   /** main -> renderer: the View > Stage 3 camera view menu item was chosen. */
   menuStage3Toggle: 'menu:stage3-toggle',
   captureRequestPort: 'capture:request-port',
+  /** main -> preload (both app windows): one end of the editor <-> output MessageChannelMain (T411). */
+  enginePort: 'engine:port',
 } as const;

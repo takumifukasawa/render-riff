@@ -12,15 +12,15 @@ import {
   FIELD_FUNCTION_ID,
   FREE_PARTICLES_FUNCTION_ID,
   fieldFunction,
-  loadFieldSource,
   freeParticlesFunction,
   getFunctionRegistry,
   laneFunction,
   laneFunctions,
-  loadLaneSources,
   POST_FULLPASS_FUNCTION_ID,
   POST_GRADE_FUNCTION_ID,
 } from './app-functions';
+// T411: the engine-side apply / loaders (the output window's route)
+import { directRoute, loadFieldSource, loadLaneSources } from '../../stage3/function-apply';
 import { functionPath } from './registry';
 
 afterEach(() => {
@@ -74,7 +74,7 @@ describe('app editable functions', () => {
   });
 
   it('a lane function is queued while no stage-3 layer runs and applied through it once it does', async () => {
-    const fn = laneFunction('pointcloud', 'Point cloud', '// d');
+    const fn = laneFunction('pointcloud', 'Point cloud', '// d', directRoute);
     expect(await fn.apply('// v1')).toEqual({ status: 'queued', diagnostics: null });
 
     const f = fakeLayer(['pointcloud']);
@@ -84,7 +84,7 @@ describe('app editable functions', () => {
     expect(await fn.apply('// v2')).toEqual({ status: 'applied', diagnostics: [] });
     expect(f.applyUpdate).toHaveBeenLastCalledWith('pointcloud', '// v2');
     // An unknown lane id (config / layer mismatch) is queued, not thrown.
-    expect(await laneFunction('nope', 'x', '').apply('x')).toEqual({
+    expect(await laneFunction('nope', 'x', '', directRoute).apply('x')).toEqual({
       status: 'queued',
       diagnostics: null,
     });
@@ -124,7 +124,7 @@ describe('app editable functions', () => {
   });
 
   it('the field function is queued without a pass and applies through the running pass', async () => {
-    const fn = fieldFunction('// d');
+    const fn = fieldFunction('// d', directRoute);
     expect(await fn.apply('// v1')).toEqual({ status: 'queued', diagnostics: null });
     let src = '';
     const applyUpdate = vi.fn(async (g: string) => {

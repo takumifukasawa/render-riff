@@ -53,22 +53,8 @@ export function parseFieldDebugFlag(v: string | undefined): Partial<FieldParams>
   return out;
 }
 
-export type FieldAction = 'recenter' | 'cycleDebug';
-
-type KeyLike = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>;
-
-/** G / H without modifiers and outside text fields (same rule as C / B, view/input.ts). */
-export function fieldActionKey(e: KeyLike, editable: boolean): FieldAction | null {
-  if (editable || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return null;
-  switch (e.key.toLowerCase()) {
-    case 'g':
-      return 'recenter';
-    case 'h':
-      return 'cycleDebug';
-    default:
-      return null;
-  }
-}
+export { fieldActionKey, type FieldAction } from './keys';
+import type { FieldAction } from './keys';
 
 /** Apply controller over the compiler IPC (fragment id `fieldUpdate`). */
 export function compilerFieldUpdate(

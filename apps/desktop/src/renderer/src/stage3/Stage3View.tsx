@@ -1,28 +1,19 @@
-// React shell for the stage-3 camera view: mounts a 16:9 canvas (largest that fits the visual
-// slot) over the stage-1 visual while open. Since T403 the view itself (Stage3View on the render
-// host, lanes, field, params, MIDI bindings) is engine-side (stage3/stage3-runtime.ts, driven by
-// host/engine-service.ts); this shell only places the canvas surface, turns DOM input into
-// protocol messages and renders the HUD / status panel from `hud.tick` events.
-import { useCallback, useEffect, useRef, useState } from 'react';
+// Editor-window shell of the stage-3 camera view (T411): while the view is open, a 16:9 input pad
+// (largest that fits the visual slot; the frames themselves are drawn in the OUTPUT window,
+// Stage3Output.tsx) that turns mouse / keys into protocol messages, plus the HUD / status panel
+// from `hud.tick` events. The view itself (Stage3View on the render host, lanes, field, params,
+// MIDI bindings) is engine-side (stage3/stage3-runtime.ts, driven by host/engine-service.ts).
+import { useEffect, useRef, useState } from 'react';
 import { parseCaptureTarget } from '../capture/target';
 import { getFunctionSessions } from '../editor/functions/app-functions';
-import { getEngineClient, useEngineEvent } from '../host/engine-client';
-import type { EngineCommand, Stage3Hud } from '../host/protocol';
-import { getOutputSurfaces } from '../host/surfaces';
-import type { CameraMode } from './camera/camera-rig';
-import { OUTPUT_ASPECT_16_9 } from './camera/projection';
+import { useEngineEvent } from '../host/engine-client';
+import type { Stage3Hud } from '../host/protocol';
 import { ORIENTATION_MODES } from './camera/pose-orientation';
-import { fieldActionKey } from './field/field';
 import { FieldHud } from './field/FieldHud';
-import { attachStage3Input, isEditableTarget, isStage3Toggle } from './view/input';
+import { AUTOSHOW, sendStage3 as send, fit16x9, useStage3Input } from './stage3-shell';
 import { shortcutHint } from './view/shortcut-table';
 import type { Stage3ViewState } from './view/stage3-view';
 import { VfxHud } from './vfx/VfxHud';
-
-/** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
-const AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
-
-const send = (cmd: EngineCommand) => getEngineClient().send(cmd);
 
 const ORIENTATION_MODE_LABEL = { landscape: 'landscape', lock: 'lock', auto4: '4-way' } as const;
 const ORIENTATION_MODE_HINT = {
@@ -52,26 +43,7 @@ function statusLine(state: Stage3ViewState | null): string {
   );
 }
 
-/** Open state = the engine side's (`stage3.open`); the key and the View menu send `stage3.toggle`. */
-export function useStage3Toggle(): [boolean, () => void] {
-  const open = useEngineEvent('stage3.open')?.open ?? AUTOSHOW;
-  const toggle = useCallback(() => send({ type: 'stage3.toggle' }), []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!isStage3Toggle(e)) return;
-      e.preventDefault();
-      toggle();
-    };
-    window.addEventListener('keydown', onKey);
-    // Same action from View > Stage 3 camera view (main -> renderer).
-    const unMenu = window.api?.menu?.onStage3Toggle(toggle);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      unMenu?.();
-    };
-  }, [toggle]);
-  return [open, toggle];
-}
+export { useStage3Toggle } from './stage3-shell';
 
 export function Stage3Layer({ open }: { open: boolean }) {
   return open ? <Stage3Canvas /> : null;
@@ -79,61 +51,16 @@ export function Stage3Layer({ open }: { open: boolean }) {
 
 function Stage3Canvas() {
   const boxRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const padRef = useRef<HTMLDivElement>(null);
   const hud: Stage3Hud | null = useEngineEvent('hud.tick')?.stage3 ?? null;
   const state = hud?.state ?? null;
-  // The UI's knowledge of the camera mode (preventDefault / whether a drag is sent); the engine
-  // re-checks. Follows the ticks; a view switch flips it at once.
-  const mode = useRef<CameraMode>('phone');
-  useEffect(() => {
-    if (state) mode.current = state.mode;
-  }, [state]);
   // The shortcut hint is long; collapsed by default so it hides little code in the overlay layout.
   const [hintOpen, setHintOpen] = useState(false);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    // The canvas is an output surface: the engine service builds the stage-3 runtime on it.
-    const detach = getOutputSurfaces().attach('stage3', canvas);
-    const detachInput = attachStage3Input(
-      canvas,
-      (input) => {
-        if (input.kind === 'viewSwitch') mode.current = mode.current === 'free' ? 'phone' : 'free';
-        send({ type: 'stage3.input', input });
-      },
-      () => mode.current,
-    );
-    const onFieldKey = (e: KeyboardEvent) => {
-      const a = fieldActionKey(e, isEditableTarget(e.target));
-      if (!a) return;
-      e.preventDefault();
-      send({ type: 'field.action', action: a });
-    };
-    window.addEventListener('keydown', onFieldKey);
-    return () => {
-      window.removeEventListener('keydown', onFieldKey);
-      detachInput();
-      detach();
-    };
-  }, []);
-
-  // Largest 16:9 rectangle inside the slot.
+  useStage3Input(padRef, state);
   useEffect(() => {
     const box = boxRef.current;
-    const canvas = canvasRef.current;
-    if (!box || !canvas) return;
-    const fit = () => {
-      const w = box.clientWidth;
-      const h = box.clientHeight;
-      const cw = Math.min(w, h * OUTPUT_ASPECT_16_9);
-      canvas.style.width = `${Math.floor(cw)}px`;
-      canvas.style.height = `${Math.floor(cw / OUTPUT_ASPECT_16_9)}px`;
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(box);
-    return () => ro.disconnect();
+    const el = padRef.current;
+    return box && el ? fit16x9(box, el) : undefined;
   }, []);
 
   useEffect(() => {
@@ -149,7 +76,13 @@ function Stage3Canvas() {
       className="absolute inset-0 flex items-center justify-center bg-black"
       data-slot="stage3"
     >
-      <canvas ref={canvasRef} className="block" />
+      {/* input pad: drag / wheel steer the free camera drawn in the output window */}
+      <div
+        ref={padRef}
+        data-slot="stage3-pad"
+        className="block border border-neutral-800"
+        title="Stage-3 view input (the frames are in the output window)"
+      />
       {hud ? (
         <VfxHud hud={hud} send={send} diagnostics={(id) => getFunctionSessions().diagnostics(id)} />
       ) : null}
