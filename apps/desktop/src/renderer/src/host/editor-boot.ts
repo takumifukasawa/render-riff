@@ -16,8 +16,13 @@ export function bootEditor(): void {
   const c = createEngineClient();
   client = c;
   setEngineClient(c);
-  onEnginePort((port) => {
-    c.setPort(port);
-    console.info('[editor] linked to the output window');
-  });
+  onEnginePort(
+    (port) => {
+      c.setPort(port);
+      console.info('[editor] linked to the output window');
+    },
+    // output window closed / crashed / reloading: pending requests reject, commands are refused,
+    // and the status line says so until the next port arrives
+    () => c.setLinkDown('output window closed or reloading'),
+  );
 }

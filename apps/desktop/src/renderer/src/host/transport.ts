@@ -122,11 +122,16 @@ export function messagePortEndpoint(port: MessagePort): EndpointPort {
   };
 }
 
-type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
+type Pending = {
+  resolve: (v: unknown) => void;
+  reject: (e: Error) => void;
+  timer?: ReturnType<typeof setTimeout>;
+};
 
 /** UI side of the protocol. */
 export interface EngineClient {
-  send(cmd: EngineCommand): void;
+  /** False = the command was refused (the link is down), not queued and not sent. */
+  send(cmd: EngineCommand): boolean;
   request<T extends EngineRequestType>(
     type: T,
     req: EngineRequests[T]['req'],
@@ -138,6 +143,13 @@ export interface EngineClient {
    * requests pending on it reject ("engine connection reset"): their replies would never come.
    */
   setPort(port: EndpointPort | null): void;
+  /**
+   * The other window went away (output window closed / reloading): drop the port, reject the
+   * pending requests with `why`, and refuse commands and requests until `setPort` gives a new port
+   * (not queued: a stale command must not replay into a restored output). Subscribers of
+   * `engine.status` get a local `unlinked` status so the UI can say so.
+   */
+  setLinkDown(why: string): void;
   connected(): boolean;
   close(): void;
 }
@@ -145,7 +157,18 @@ export interface EngineClient {
 /** Messages sent while no port is attached (start-up); beyond this the oldest are dropped. */
 const MAX_QUEUED = 1024;
 
-export function createEngineClient(initial: EndpointPort | null = null): EngineClient {
+export interface EngineClientOptions {
+  /** A request with no reply after this long rejects (default 60 s; the engine may be restoring). */
+  requestTimeoutMs?: number;
+}
+
+export function createEngineClient(
+  initial: EndpointPort | null = null,
+  opts: EngineClientOptions = {},
+): EngineClient {
+  const timeoutMs = opts.requestTimeoutMs ?? 60_000;
+  /** After `setLinkDown`, until the next port. */
+  let down: string | null = null;
   let nextId = 1;
   let port: EndpointPort | null = null;
   let unsub: () => void = () => {};
@@ -155,7 +178,10 @@ export function createEngineClient(initial: EndpointPort | null = null): EngineC
   const handlers = new Map<EngineEventType, Set<(e: EngineEvent) => void>>();
 
   const rejectAll = (why: string) => {
-    for (const p of pending.values()) p.reject(new Error(why));
+    for (const p of pending.values()) {
+      clearTimeout(p.timer);
+      p.reject(new Error(why));
+    }
     pending.clear();
   };
   const receive = (env: Envelope) => {
@@ -165,12 +191,14 @@ export function createEngineClient(initial: EndpointPort | null = null): EngineC
       const p = pending.get(env.id);
       if (!p) return;
       pending.delete(env.id);
+      clearTimeout(p.timer);
       if (env.ok) p.resolve(env.res);
       else p.reject(new Error(env.error));
     }
   };
   const post = (env: Envelope) => {
     if (closed) throw new Error('engine client closed');
+    if (down !== null) throw new Error(`engine not connected: ${down}`);
     if (port) port.post(env);
     else {
       queue.push(env);
@@ -179,13 +207,27 @@ export function createEngineClient(initial: EndpointPort | null = null): EngineC
   };
 
   const client: EngineClient = {
-    send: (cmd) => post({ kind: 'command', msg: cmd }),
+    send: (cmd) => {
+      if (down !== null) {
+        console.warn(`[engine] ${cmd.type} not sent: ${down}`);
+        return false;
+      }
+      post({ kind: 'command', msg: cmd });
+      return true;
+    },
     request: (type, req) => {
       const id = nextId++;
       return new Promise((resolve, reject) => {
-        pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+        const entry: Pending = { resolve: resolve as (v: unknown) => void, reject };
+        pending.set(id, entry);
         try {
           post({ kind: 'request', id, type, req });
+          entry.timer = setTimeout(() => {
+            if (pending.delete(id))
+              reject(
+                new Error(`engine request ${type} timed out (no reply from the output window)`),
+              );
+          }, timeoutMs);
         } catch (e) {
           pending.delete(id);
           reject(e instanceof Error ? e : new Error(String(e)));
@@ -209,8 +251,20 @@ export function createEngineClient(initial: EndpointPort | null = null): EngineC
       }
       port = next;
       if (!port) return;
+      down = null;
       unsub = port.onMessage(receive);
       while (queue.length > 0) port.post(queue.shift()!);
+    },
+    setLinkDown: (why) => {
+      unsub();
+      unsub = () => {};
+      port?.close();
+      port = null;
+      queue.length = 0;
+      down = why;
+      rejectAll(`engine connection lost: ${why}`);
+      for (const h of [...(handlers.get('engine.status') ?? [])])
+        h({ type: 'engine.status', status: { state: 'unlinked', reason: why } });
     },
     connected: () => port !== null,
     close: () => {

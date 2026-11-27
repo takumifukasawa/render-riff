@@ -151,6 +151,58 @@ describe('MessagePort transport (T411: editor <-> output window)', () => {
     expect(opened).toHaveBeenCalledTimes(1);
   });
 
+  it('link down (output window closed / reloading): pending requests reject, commands and requests are refused, status event, a new port recovers', async () => {
+    const endpoint = createEngineEndpoint(quiet);
+    endpoint.handle('compiler.restart', () => new Promise(() => {}));
+    const client = createEngineClient();
+    const [ui1, en1] = createInProcessPorts();
+    endpoint.connect(en1);
+    client.setPort(ui1);
+    const states: string[] = [];
+    client.on('engine.status', (e) => states.push(e.status.state));
+    const p = client.request('compiler.restart', {});
+    await tick();
+    client.setLinkDown('output window closed');
+    await expect(p).rejects.toThrow(/output window closed/);
+    expect(states).toEqual(['unlinked']);
+    expect(client.connected()).toBe(false);
+    // not queued, not silently dropped: send says so, request rejects
+    expect(client.send({ type: 'stage3.toggle' })).toBe(false);
+    await expect(client.request('compiler.restart', {})).rejects.toThrow(/not connected/);
+    // the output comes back: a new port works and nothing stale is replayed
+    const seen = vi.fn();
+    endpoint.onCommand('stage3.toggle', seen);
+    const [ui2, en2] = createInProcessPorts();
+    endpoint.connect(en2);
+    client.setPort(ui2);
+    expect(client.send({ type: 'stage3.toggle' })).toBe(true);
+    await tick();
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+
+  it('a request that gets no reply rejects after the timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const endpoint = createEngineEndpoint(quiet);
+      endpoint.handle('compiler.restart', () => new Promise(() => {}));
+      const [ui, en] = createInProcessPorts();
+      endpoint.connect(en);
+      const client = createEngineClient(ui, { requestTimeoutMs: 1000 });
+      const p = client.request('compiler.restart', {});
+      const assertion = expect(p).rejects.toThrow(/timed out/);
+      await vi.advanceTimersByTimeAsync(1001);
+      await assertion;
+      // a fast reply still resolves and leaves no timer behind
+      endpoint.handle('compiler.restart', () => ({ ok: true }));
+      const q = client.request('compiler.restart', {});
+      await vi.advanceTimersByTimeAsync(10);
+      await expect(q).resolves.toEqual({ ok: true });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('the endpoint serves several ports: events to all, a reply only to the asker', async () => {
     const endpoint = createEngineEndpoint(quiet);
     endpoint.handle('function.apply', ({ id }) => ({

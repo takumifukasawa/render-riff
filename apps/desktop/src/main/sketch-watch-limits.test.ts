@@ -5,6 +5,7 @@ import {
   createWatchLimits,
   addWatchLimits,
   checkWatchLimits,
+  isWatchedSketchFile,
 } from './sketch-watch-limits';
 
 describe('WatchLimits', () => {
@@ -27,5 +28,19 @@ describe('WatchLimits', () => {
     const w = createWatchLimits();
     for (let i = 0; i < MAX_WATCHED_PAIRS_PER_RENDERER; i++) addWatchLimits(w, `s${i}`, 'u.glsl');
     expect(() => addWatchLimits(w, 'one-more', 'u.glsl')).toThrow(/too many watched files/);
+  });
+
+  it('LUT (.cube) loads are not watched, so they never consume a watch slot', () => {
+    expect(isWatchedSketchFile(undefined)).toBe(false); // the default file has its own watcher
+    expect(isWatchedSketchFile('acceleration.glsl')).toBe(false);
+    expect(isWatchedSketchFile('update.glsl')).toBe(true);
+    expect(isWatchedSketchFile('look.cube')).toBe(false);
+    // the 17th distinct LUT of one sketch loads fine: nothing was recorded for the first 16
+    const w = createWatchLimits();
+    for (let i = 0; i < MAX_FILES_PER_SKETCH + 1; i++) {
+      const file = `lut${i}.cube`;
+      if (isWatchedSketchFile(file)) addWatchLimits(w, 'a', file);
+    }
+    expect(w.pairs.size).toBe(0);
   });
 });

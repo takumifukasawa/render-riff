@@ -44,6 +44,21 @@ describe('engine port preload (T411)', () => {
     expect(posted).toEqual([a, b]);
   });
 
+  it('a link-down message drops a held port and tells the page', () => {
+    const handlers = new Map<string, Listener>();
+    const ipc = { on: (ch: string, fn: Listener) => void handlers.set(ch, fn) };
+    const down = vi.fn();
+    const posted: MessagePort[] = [];
+    const api = createEnginePortApi(ipc as never, (p) => posted.push(p), down);
+    const a = port(1);
+    handlers.get(CHANNELS.enginePort)!({ ports: [a] });
+    handlers.get(CHANNELS.engineLinkDown)!({ ports: [] });
+    expect(a.close).toHaveBeenCalled();
+    expect(down).toHaveBeenCalledTimes(1);
+    api.requestPort();
+    expect(posted).toEqual([]); // the dead link's port is not handed over
+  });
+
   it('role from the page query (default editor)', () => {
     expect(roleFromSearch('?role=output')).toBe('output');
     expect(roleFromSearch('?role=editor')).toBe('editor');

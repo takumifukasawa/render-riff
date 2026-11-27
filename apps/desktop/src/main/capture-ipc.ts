@@ -16,7 +16,7 @@ import {
 } from '../shared/ipc-validation';
 import { createCaptureHost, type CaptureUtilityHandle } from './capture-host';
 import { installQuitFinalizer } from './capture-quit';
-import { guardedHandle, trustedOrigins } from './ipc-guard';
+import { guardedHandle, senderHasRole, trustedOrigins } from './ipc-guard';
 import { isTrustedSenderUrl } from '../shared/ipc-validation';
 
 function recordingsDir(): string {
@@ -121,6 +121,7 @@ export function setupCapture() {
   // A page that released its frame port (last listener left) asks for a new one.
   ipcMain.on(CHANNELS.captureRequestPort, (e) => {
     if (!isTrustedSenderUrl(e.senderFrame?.url ?? '', trustedOrigins())) return;
+    if (!senderHasRole(e.sender, ['output'])) return;
     if (e.sender !== live()?.webContents) return; // only the frame consumer (output window)
     host.attachRenderer();
   });

@@ -3,6 +3,7 @@
  * watcher + listener, and a hostile / buggy renderer could otherwise open them without bound.
  * Pure (no electron import) so it is unit-testable.
  */
+import { SKETCH_FILE } from './sketch-files';
 
 /** Max distinct watched (name, file) pairs per renderer. */
 export const MAX_WATCHED_PAIRS_PER_RENDERER = 64;
@@ -41,4 +42,13 @@ export function addWatchLimits(self: WatchLimits, name: string, file: string): b
   self.pairs.add(`${name}/${file}`);
   self.perSketch.set(name, (self.perSketch.get(name) ?? 0) + 1);
   return true;
+}
+
+/**
+ * Whether a `sketch:load` of `file` starts a watch. Only editable shader functions are watched
+ * (the editor shows external edits); the default file has its own per-window watcher and a `.cube`
+ * LUT is data nobody edits live, so loading LUTs must not use up the per-sketch watch slots.
+ */
+export function isWatchedSketchFile(file: string | undefined): boolean {
+  return file !== undefined && file !== SKETCH_FILE && !file.endsWith('.cube');
 }

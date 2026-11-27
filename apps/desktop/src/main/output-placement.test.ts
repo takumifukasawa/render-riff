@@ -148,12 +148,17 @@ describe('persistence', () => {
 describe('createOutputPlacer', () => {
   const fake = (ds: PlaceDisplay[]) => {
     const handlers: Record<string, () => void> = {};
+    const all = new Set<() => void>();
     let list = ds;
     const screen: PlacerScreen = {
       getAllDisplays: () => list.map((d, i) => ({ ...d, id: i + 1 })),
       getPrimaryDisplay: () => ({ id: 1 }),
       on: (ev, cb) => {
         handlers[ev] = cb;
+        all.add(cb);
+      },
+      off: (_ev, cb) => {
+        all.delete(cb);
       },
     };
     let visible = false;
@@ -176,6 +181,8 @@ describe('createOutputPlacer', () => {
       screen,
       win,
       handlers,
+      /** Fire a display event at every listener still subscribed. */
+      emit: () => [...all].forEach((cb) => cb()),
       setDisplays: (n: PlaceDisplay[]) => {
         list = n;
       },
@@ -208,6 +215,33 @@ describe('createOutputPlacer', () => {
     f.setDisplays([builtin, projector]);
     f.handlers['display-added']!();
     expect(placer.state()).toMatchObject({ target: 'display', displayIndex: 1 });
+  });
+
+  it('a disposed placer stops listening to display events and acts no more (output window recreated)', () => {
+    const f = fake([builtin, projector]);
+    const mk = (settings: PlacementSettings) =>
+      createOutputPlacer({
+        getWindow: () => f.win,
+        getEditorBounds: () => editorOnBuiltin,
+        screen: f.screen,
+        background: false,
+        size: SIZE,
+        initial: settings,
+      });
+    const stale = mk(pick({ kind: 'external' }, true));
+    const fresh = mk(DEFAULT_PLACEMENT);
+    stale.dispose();
+    f.win.setBounds.mockClear();
+    f.emit();
+    // only the new placer acted: one setBounds, and not the stale one's projector cover
+    expect(f.win.setBounds).toHaveBeenCalledTimes(1);
+    expect(f.win.setBounds).not.toHaveBeenCalledWith(projector.bounds);
+    expect(fresh.state().target).toBe('beside');
+    // a disposed placer ignores direct calls too
+    f.win.setBounds.mockClear();
+    stale.place(true);
+    stale.noteBounds({ x: 1, y: 1, width: 10, height: 10 });
+    expect(f.win.setBounds).not.toHaveBeenCalled();
   });
 
   it('place(true) shows an inactive window once', () => {
@@ -310,6 +344,18 @@ describe('manual fullscreen toggle (T423)', () => {
     );
     expect(none.bounds).toEqual(stale.bounds);
   });
+  it('decidePlacement: a persisted windowed rect far larger than the displays is ignored', () => {
+    const huge = decidePlacement(
+      input({
+        settings: { ...DEFAULT_PLACEMENT, windowed: { x: 0, y: 0, width: 1e9, height: 1e9 } },
+      }),
+    );
+    expect(huge.bounds).toEqual(decidePlacement(input({})).bounds);
+    // a big-but-plausible rect (within 2x the largest display) is still honoured
+    const ok = { x: 0, y: 0, width: 1512 * 2, height: 982 };
+    const big = decidePlacement(input({ settings: { ...DEFAULT_PLACEMENT, windowed: ok } }));
+    expect(big.bounds).toEqual(ok);
+  });
   it('decidePlacement: manual fullscreen on an unplugged display falls back beside and is dropped', () => {
     const p = decidePlacement(
       input({ displays: [builtin], manual: { mode: 'fullscreen', displayIndex: 1 } }),
@@ -374,6 +420,7 @@ describe('manual fullscreen toggle (T423)', () => {
       on: (ev, cb) => {
         handlers[ev] = cb;
       },
+      off: () => {},
     };
     return {
       win,

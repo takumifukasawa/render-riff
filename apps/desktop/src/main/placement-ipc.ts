@@ -44,8 +44,13 @@ export function registerPlacementIpc(getPlacer: () => OutputPlacer | null): void
   guardedHandle(ipcMain, CHANNELS.placementToggleFullscreen, (): PlacementState =>
     need().toggleFullscreen(),
   );
-  guardedHandle(ipcMain, CHANNELS.placementSet, (_e, settings: unknown): PlacementState => {
-    assertPlacementSettings(settings);
-    return need().set(settings);
-  });
+  guardedHandle(
+    ipcMain,
+    CHANNELS.placementSet,
+    (_e, settings: unknown): PlacementState => {
+      assertPlacementSettings(settings);
+      return need().set(settings);
+    },
+    ['editor'],
+  ); // the picker is the editor's; the output page only reads and toggles fullscreen
 }

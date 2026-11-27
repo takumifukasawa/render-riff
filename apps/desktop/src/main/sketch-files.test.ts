@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_ACCELERATION,
+  MAX_CUBE_BYTES,
   SketchFiles,
   type SketchChange,
   createSketchFiles,
@@ -151,6 +152,18 @@ describe('SketchFiles', () => {
       await expect(loadSketchFiles(files, FN, 'update.glsl')).rejects.toMatchObject({
         code: 'ENOENT',
       });
+    });
+
+    it('refuses to load a .glsl above the 256 KB cap, with a clear error; a .cube may be larger', async () => {
+      await mkdir(join(root, FN), { recursive: true });
+      await writeFile(join(root, FN, 'big.glsl'), 'a'.repeat(256 * 1024 + 1));
+      await expect(loadSketchFiles(files, FN, 'big.glsl')).rejects.toThrow(/too large.*262144/);
+      await writeFile(join(root, FN, 'ok.glsl'), 'a'.repeat(256 * 1024));
+      expect((await loadSketchFiles(files, FN, 'ok.glsl')).length).toBe(256 * 1024);
+      await writeFile(join(root, FN, 'lut.cube'), 'a'.repeat(1024 * 1024));
+      expect((await loadSketchFiles(files, FN, 'lut.cube')).length).toBe(1024 * 1024);
+      await writeFile(join(root, FN, 'huge.cube'), 'a'.repeat(MAX_CUBE_BYTES + 1));
+      await expect(loadSketchFiles(files, FN, 'huge.cube')).rejects.toThrow(/too large/);
     });
 
     it('rejects file names that are not <name>.glsl', async () => {

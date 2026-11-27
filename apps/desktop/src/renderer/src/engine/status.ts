@@ -11,7 +11,9 @@ export type EngineStatus =
   | { state: 'recovering'; reason: string; message: string }
   /** Recovery gave up (no adapter after several tries): restart the app. */
   | { state: 'device-lost'; reason: string; message: string }
-  | { state: 'disposed' };
+  | { state: 'disposed' }
+  /** Editor side only: the output window is closed or reloading (no link until it is back). */
+  | { state: 'unlinked'; reason: string };
 
 /** User-facing text for a lost device (status line and the diagnostics panel). */
 export function deviceLostText(lost: { reason: string; message: string }): string {
@@ -27,6 +29,8 @@ export function describeStatus(s: EngineStatus): string {
       return `GPU device lost: ${s.reason}; recovering`;
     case 'device-lost':
       return deviceLostText(s);
+    case 'unlinked':
+      return `output window offline: ${s.reason}`;
     default:
       return s.state;
   }

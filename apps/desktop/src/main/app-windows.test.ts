@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BESIDE_GAP, besideBounds, createPortLinker, createReloadGuard } from './app-windows';
 
-function linker(sendOk = () => true) {
+function linker(sendOk = () => true, down?: (r: string) => void) {
   let n = 0;
   const sent: string[] = [];
   const closed: string[] = [];
@@ -15,6 +15,7 @@ function linker(sendOk = () => true) {
       return sendOk();
     },
     close: (p) => void closed.push(p),
+    down,
   });
   return { l, sent, closed };
 }
@@ -32,6 +33,26 @@ describe('engine port linker (T411)', () => {
     expect(l.loaded('output')).toBe(true);
     expect(sent.slice(2)).toEqual(['output:a2', 'editor:b2', 'output:a3', 'editor:b3']);
     expect(l.links()).toBe(3);
+  });
+
+  it('tells the other window when a page goes away', () => {
+    const downs: string[] = [];
+    const { l } = linker(
+      () => true,
+      (r) => downs.push(r),
+    );
+    l.loaded('output');
+    l.loaded('editor');
+    l.gone('output');
+    expect(downs).toEqual(['output']);
+    l.gone('output'); // already gone (crash, then the reload starts loading): not told twice
+    expect(downs).toEqual(['output']);
+    const first = linker(
+      () => true,
+      (r) => downs.push(`first:${r}`),
+    );
+    first.l.gone('output'); // a page that never loaded has no link to lose
+    expect(downs).toEqual(['output']);
   });
 
   it('a gone page (crash) gets no link until it loaded again', () => {

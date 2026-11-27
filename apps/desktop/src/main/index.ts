@@ -12,6 +12,7 @@ import { installMidiPermission } from './midi-permission';
 import { buildMenuTemplate } from './menu';
 import { CHANNELS } from '../shared/channels';
 import { ROLE_TITLE, type AppRole } from '../shared/app-windows';
+import { registerSenderRole } from './ipc-guard';
 import { createPortLinker, createReloadGuard } from './app-windows';
 import { createOutputPlacer, type OutputPlacer } from './output-placement';
 import {
@@ -68,6 +69,11 @@ const linker = createPortLinker<Electron.MessagePortMain>({
     return true;
   },
   close: (port) => port.close(),
+  down: (role) => {
+    if (role !== 'output') return;
+    const w = live('editor');
+    if (w && !w.webContents.isDestroyed()) w.webContents.send(CHANNELS.engineLinkDown);
+  },
   log: (l) => console.log(l),
 });
 const OUTPUT_SIZE = { width: 1280, height: 800 };
@@ -99,6 +105,7 @@ function createAppWindow(role: AppRole): BrowserWindow {
     },
   });
   wins[role] = win;
+  registerSenderRole(win.webContents, role); // IPC role checks use this, not the page URL
   // Never navigate away from the app page.
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   if (output || opts.showInactiveOnReady)
@@ -117,6 +124,8 @@ function createAppWindow(role: AppRole): BrowserWindow {
   // A new link on every (re)load of either page; a crashed page is reloaded (A12: the other
   // window keeps running meanwhile; the output restores itself from last-good).
   win.webContents.on('did-finish-load', () => linker.loaded(role));
+  // a reload (Cmd+R, crash reload) drops the page's old port: the other window must know at once
+  win.webContents.on('did-start-loading', () => linker.gone(role));
   const mayReload = createReloadGuard();
   win.webContents.on('render-process-gone', (_e, details) => {
     linker.gone(role);
@@ -137,6 +146,9 @@ function createAppWindow(role: AppRole): BrowserWindow {
 
 function createOutputWindow(): void {
   const background = isBackgroundMode(process.env);
+  // a recreated output window (macOS activate) gets a fresh placer; the old one must stop
+  // listening to display events or both would place the same window
+  placer?.dispose();
   placer = createOutputPlacer({
     getWindow: () => live('output'),
     getEditorBounds: () => live('editor')?.getBounds() ?? null,

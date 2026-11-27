@@ -177,7 +177,7 @@ export function App() {
     adoptRef.current = adopt;
   });
   useEffect(() => {
-    if (!TEST_HOOKS || !loaded || !window.api?.compiler) return;
+    if (!TEST_HOOKS || !loaded || !window.api) return;
     let mounted = true;
     let uninstall = () => {};
     void import('./live/test-hooks').then(({ installEditorTestHooks }) => {
