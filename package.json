@@ -11,6 +11,7 @@
     "packages/frame-format",
     "packages/gpu-pass",
     "packages/params",
+    "packages/render-graph",
     "packages/shader-compiler-wasm",
     "packages/vfx"
   ],

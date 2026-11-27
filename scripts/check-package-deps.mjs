@@ -26,6 +26,11 @@ const SKIP_DIRS = new Set([
 ]);
 const APP_PKGS = new Set(['@render-riff/desktop', '@render-riff/ios']);
 const NODE_BUILTINS = new Set(builtinModules);
+// Packages whose runtime dependencies (dependencies + peerDependencies) are limited to a list.
+const RUNTIME_ALLOWLIST = {
+  // decision 0011 #22: no Electron / capture / React / vfx; only the host <-> pass contract
+  '@render-riff/render-graph': ['@render-riff/gpu-pass'],
+};
 
 // import ... from 'x' | export ... from 'x' | import 'x' | import('x') | require('x')
 const SPEC_RE =
@@ -64,6 +69,13 @@ for (const name of readdirSync(pkgsDir).sort()) {
   ]);
   const dev = new Set(Object.keys(pj.devDependencies ?? {}));
   const browser = pj.renderRiff?.env === 'browser';
+  const allow = RUNTIME_ALLOWLIST[pj.name];
+  if (allow)
+    for (const d of runtime)
+      if (!allow.includes(d))
+        violations.push(
+          `${relative(root, join(dir, 'package.json'))}: ${pj.name} may depend only on ${allow.join(', ')} at runtime (scripts/check-package-deps.mjs RUNTIME_ALLOWLIST, docs/architecture.md); got ${d}. Inject what it needs through an interface the package declares instead.`,
+        );
   for (const d of [...runtime, ...dev])
     if (APP_PKGS.has(d))
       violations.push(`${relative(root, join(dir, 'package.json'))}: depends on app package ${d}`);
