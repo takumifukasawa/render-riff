@@ -5,10 +5,12 @@
 //  - last-good persistence: an applied edit survives an app restart on the same user data dir
 //  - A13: an edit that makes NaN does not break the frame
 import { expect, launchApp, test, FAST_GLSL, BASE_GLSL } from './fixtures';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Hook } from './fixtures';
 import { PANIC_BLACKOUT_PLAYWRIGHT, PANIC_BYPASS_PLAYWRIGHT } from '../src/shared/panic-keys';
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type { CanvasCompare } from '../src/renderer/src/host/graph-test-hook';
 import type { HostStats } from '../src/renderer/src/host/render-host';
 
@@ -22,10 +24,10 @@ const canvas = (h: Hook): Promise<CanvasCompare> =>
   h.page.evaluate(() => window.__renderRiffTest!.graph.compareCanvas('stage1', 'stage1'));
 /** Apply through the same protocol request the editor uses (so last-good is saved). */
 const applyFn = (h: Hook, text: string) =>
-  h.page.evaluate(
-    ([id, t]) => window.__renderRiffTest!.functions!.apply(id!, t!),
-    [FREE_FN, text] as const,
-  );
+  h.page.evaluate(([id, t]) => window.__renderRiffTest!.functions!.apply(id!, t!), [
+    FREE_FN,
+    text,
+  ] as const);
 
 test.describe.configure({ mode: 'serial' });
 
@@ -74,6 +76,35 @@ test('device lost: recovers on a new device with the last-good shader, <= 2 s to
   expect((await hook.stats()).computeRevision).toBe(out.revision);
   // an apply after recovery works
   expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
+});
+
+test('device lost with the stage-3 view open: the view is rebuilt on the new device and draws again', async ({
+  hook,
+}) => {
+  const viewNames = () =>
+    hook.page.evaluate(() => window.__renderRiffTest!.graph.json()!.views.map((v) => v.name));
+  await hook.page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await expect.poll(viewNames, { timeout: 30_000 }).toContain('game');
+  const was = (await hostStats(hook)).recovery.count;
+  await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.loseDevice());
+  await expect
+    .poll(async () => (await hostStats(hook)).recovery.count, { timeout: 15_000 })
+    .toBe(was + 1);
+  await expect
+    .poll(viewNames, { timeout: 30_000 })
+    .toEqual(expect.arrayContaining(['stage1', 'game']));
+  await hook.waitFrames(10);
+  const hs = await hostStats(hook);
+  expect(hs.failedPasses).toEqual([]);
+  expect(hs.recovery.state).toBe('ok');
+  // both canvases are drawn on the new device (the stage-3 view was re-created, not stale)
+  const game = await hook.page.evaluate(() =>
+    window.__renderRiffTest!.graph.compareCanvas('game', 'stage3'),
+  );
+  expect(Number.isFinite(game.meanCanvas)).toBe(true);
+  expect((await canvas(hook)).meanCanvas).toBeGreaterThan(0);
+  await hook.page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await expect.poll(viewNames, { timeout: 30_000 }).toEqual(['stage1']);
 });
 
 test('panic: bypass (key) draws the plain scene without post; the key again restores', async ({
@@ -168,7 +199,7 @@ test('A13: an edit that makes NaN does not break the frame (post guard, loop kee
         pattern: { kind: 'nonfinite' },
         bloom: { enabled: true },
         tonemap: { mode: 'aces', exposure: 0 },
-      } as never),
+      }),
     );
     for (const [name, ok] of Object.entries(p.finite)) expect(ok, name).toBe(true);
     // and a good edit brings the sim back after a restart of the state is not needed for the frame
@@ -180,8 +211,9 @@ test('A13: an edit that makes NaN does not break the frame (post guard, loop kee
 });
 
 test('last-good persistence: an applied edit + params come back after a restart on the same user data', async () => {
-  const first = await launchApp();
-  const userData = first.userData;
+  // the test owns the dir (launchApp removes only a dir it created itself)
+  const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-lastgood-'));
+  const first = await launchApp({ userData });
   try {
     const h = first.hook;
     const r = await applyFn(h, FAST_GLSL);
@@ -203,7 +235,9 @@ test('last-good persistence: an applied edit + params come back after a restart 
       sources: Record<string, string>;
       params: Record<string, unknown>;
     };
-    console.log(`[failure] last-good file ${file}: ${JSON.stringify({ ...doc, sources: Object.keys(doc.sources) })}`);
+    console.log(
+      `[failure] last-good file ${file}: ${JSON.stringify({ ...doc, sources: Object.keys(doc.sources) })}`,
+    );
     expect(doc.version).toBe(1);
     expect(doc.sources[FREE_FN]).toBe(FAST_GLSL);
     expect((await hostStats(h)).panic).toBe('off'); // panic is never persisted
@@ -225,5 +259,6 @@ test('last-good persistence: an applied edit + params come back after a restart 
     expect(second.hook.consoleLog.join('\n')).toContain('last-good restored: 1 sources');
   } finally {
     await second.close();
+    rmSync(userData, { recursive: true, force: true });
   }
 });

@@ -200,6 +200,36 @@ describe('execute', () => {
     expect(g.errors()[0]).toMatchObject({ pass: 'bad', phase: 'compute', disabled: true });
   });
 
+  it('rebind (device recovery): keeps declarations and passes, drops handles and failure state', () => {
+    const d1 = fakeDevice();
+    const g = new RenderGraph({ device: d1, log: silent });
+    g.declare({ kind: 'texture', name: 'scene' });
+    let boom = true;
+    const seen: GPUDevice[] = [];
+    g.add(
+      pass('a', 'opaque', {
+        writes: ['scene'],
+        encode: (_e, c) => {
+          seen.push(c.device);
+          if (boom) throw new Error('boom');
+        },
+      }),
+    );
+    g.execute(fakeEncoder(), [game], frame);
+    expect(g.errors()[0]).toMatchObject({ pass: 'a', disabled: true });
+    expect(g.handle('game', 'scene')).toBeDefined();
+    const d2 = fakeDevice();
+    g.rebind(d2);
+    expect(g.errors()).toEqual([]); // another try on the new device
+    expect(g.handle('game', 'scene')).toBeUndefined();
+    expect(names(g.passes())).toEqual(['a']);
+    expect(g.resource('scene')).toBeDefined();
+    boom = false;
+    g.execute(fakeEncoder(), [game], frame);
+    expect(seen.at(-1)).toBe(d2);
+    expect(g.errors()).toEqual([]);
+  });
+
   it('hands out only declared resources', () => {
     const g = new RenderGraph({ device: fakeDevice(), log: silent });
     g.declare({ kind: 'texture', name: 'scene' });
