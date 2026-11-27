@@ -66,6 +66,13 @@ test.beforeEach(async ({ hook }) => {
   await frames(hook.page);
 });
 
+// The app is shared by every spec of the worker: leave the post chain as found.
+test.afterEach(async ({ hook }) => {
+  await setPost(hook.page, null);
+  await apply(hook.page, GRADE, DEFAULT_GRADE_GLSL);
+  await apply(hook.page, FULL, DEFAULT_FULL_PASS_GLSL);
+});
+
 test('full pass as scene source draws a known colour; the grade() slot edit changes the output', async ({
   hook,
 }) => {
