@@ -14,6 +14,7 @@
 | [0008](0008-vfx-particle-framework.md) | VFX-Graph-like particle framework (lanes, blocks, graph-shaped data) | adopted | 2026-11-26 |
 | [0009](0009-3d-grid-field.md) | World-space 3D grid field (density, atomics, editable fieldUpdate) | adopted | 2026-11-26 |
 | [0010](0010-own-render-pipeline.md) | Own rendering pipeline (no three.js); design properly before stage 4 build | adopted | 2026-11-26 |
+| [0011](0011-stage4-pipeline-design.md) | Stage-4 pipeline design (windows, languages, color, graph, time, lighting, scene data) | adopted | 2026-11-27 |
 
 ## テンプレート
 

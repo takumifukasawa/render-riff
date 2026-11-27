@@ -1,0 +1,64 @@
+# Stage 4: own render pipeline (4a look foundation -> 4b lit -> 4c SDF)
+
+- Started: 2026-11-27
+- Status: in progress (4a)
+- Related: docs/spec/lidar-livecoding.md 段階4, docs/decisions/0010, 0011, references/multiwindow-webgpu-spike.md (S401), references/stage4-probes-s402.md (S402), references/look-gap-limixer-rcam4.md. Detailed design draft (v2) and its review live in the private notes folder (they quote PaleGL, a private repo).
+
+## Goal
+4a: one host (device + frame loop) for stage 1 and stage 3, a declarative render graph, linear HDR, bloom, ACES, grade stage, emissive HDR, scene view + game view, live editing of `grade()` and of whole fragment passes, failure recovery, then the output/editor window split. 4b: hybrid deferred lighting + one directional shadow. 4c: object-space raymarched SDF objects. Decisions: decisions/0011.
+
+## Acceptance (4a unless noted)
+Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synthetic demo clip, 5 s warm-up then 30 s, background mode. GPU time = frame span (submit -> GPU done), not the sum of per-pass timestamps (S402).
+
+| # | Condition | How |
+|---|---|---|
+| A1 | HDR kept: an emissive 4.0 pixel reads 4.0 +-1% in the scene target | debug tap readback, 256x144 |
+| A2 | Bloom: (i) below threshold output = input +-1/255, (ii) impulse 90%-energy radius grows monotonically with spread, (iii) added energy linear in intensity (+-2%), (iv) NaN/Inf input -> all output finite | readback + vitest CPU reference |
+| A3 | Tonemap: inputs 0 / 0.18 / 1 / 10 / 100 match the CPU ACES fit +-1/255 | full-screen readback |
+| A4 | (4b) Shadow mask IoU >= 0.9 against a CPU mask (2 px border excluded) | readback + script |
+| A5 | (4c) SDF sphere is hidden by nearer real depth and hides the wall behind | like the stage-3 occlusion test |
+| A6 | Budget: 3 lanes + bloom + tonemap, game view only: frame span p95 <= 8 ms, wall p95 <= 12 ms, frame interval p95 <= 1.05 x vsync, 0 intervals over 2 vsync. Scene view open (960x540, half rate) as a separate row; game view still at target | `npm run measure:budget` stage-4 version |
+| A7 | Apply latency: apply -> first frame with the new pipeline p95 <= N ms (20 runs, N filled per slot kind); no interval over 2 vsync during the swap; errors map to GLSL lines; both slot mode and full-pass mode | e2e |
+| A8 | Stage-1 and stage-3 e2e green (thresholds changed on purpose in the linear step come with a diff list) | `harness check --full` |
+| A9 | Focus: e2e wrapped in `frontmost-watch.sh` shows 0 frontmost / topmost changes; human checklist for the projector placement | script + human |
+| A10 | Look comparison sheet vs LiMixer (fixed clip times x fixed params), user sign-off, residuals classified PIPELINE / EFFECT in this log | human |
+| A11 | (after split) Editor busy loop 200 ms/s for 10 s -> output frame-interval p95 changes < 1 ms, 0 intervals over 2 vsync | Playwright, 2 pages |
+| A12 | (after split) Editor reload: output frame counter keeps advancing, params unchanged | Playwright |
+| A13 | Failure: NaN-producing `grade()` does not break the whole frame; `device.destroy()` -> drawing resumes from last-good without restart (<= 2 s); panic action bypasses post + user code / blacks out | e2e |
+
+## Tasks (dependency order)
+
+| # | Task | Depends | Status | Model |
+|---|---|---|---|---|
+| T401 | shader-compiler: vertex/fragment stages if missing, slot host templates with explicit-LOD sampling helpers, Tint probe set ("naga ok / Tint rejects") compiled in e2e with errors on GLSL lines, re-run on Electron update | - | todo | sonnet |
+| T402 | `packages/render-graph`: resource declaration + allocation, linear execute, queue list, per-pass timers + frame span, debug tap readback, graph JSON, multi-view (a view = camera + resolution scale + which passes), example + vitest | - | todo | opus |
+| T403 | Integrated host (one window): device + frame loop out of Engine, TimeSkipper (render, time-based) + TimeAccumulator (simulation, fixed dt, catch-up <= 2), one command/event interface for editor -> engine (in-process transport), no visual change | - | todo | opus |
+| T418 | `packages/scene`: flat entity/component types (state) + behaviour registry per component type (start / fixedUpdate(dt) / update(time)), example + tests; dep-direction check | - | todo | sonnet |
+| T404 | Migration 1b: existing passes on the graph, pixel-identical; render resolution param (720p/1080p/4K/native) + letterboxed canvas blit | T402, T403 | todo | opus |
+| T405 | Migration 1c: linear HDR target, capture linearisation (CaptureTextures contract), encode pass, overlay/hud queues, list of changed looks + intended e2e threshold updates | T404 | todo | opus |
+| T406 | VFX: compute node + per-queue draw hooks (transparent first), emissive HDR on output blocks | T405 | todo | sonnet |
+| T407 | Bloom (decision 0011 #17) + tonemap (enum) + grade stage frame, NaN/Inf guard, CPU reference vitest (A1-A3) | T405 | todo | opus |
+| T408 | Look comparison sheet vs LiMixer (A10) -> feedback into T407 and the effect fix list | T406, T407 | todo | human |
+| T409 | Live editing: `grade()` slot + Recolor/Blackout/Vignette/CA/LUT params; full fragment-pass mode (scene source or post stage; time, resolution, previous frame, capture, params) | T401, T407 | todo | sonnet |
+| T410 | Failure modes (A13): device-lost recovery, panic action, fallback blit, atomic multi-pipeline swap, last-good persistence | T407 | todo | sonnet |
+| T421 | Scene view: second view on the same pipeline (lower res, half rate, post toggle), free-camera input, rendered into a monitor child window; game view monitor window | T404 | todo | opus |
+| T411 | Window split: output page + editor page, transport -> MessagePort, MIDI + capture on the output side, test hooks split (A11, A12) | T403, T410 | todo | opus |
+| T412 | Output window placement (decision 0011 #5) + human checklist (A9) | T411 | todo | sonnet + human |
+| T413 | Budget measurement stage-4 version (A6), projector row | T407, T411 | todo | sonnet |
+| T419 | Dynamic resolution (opt-in, viewport-only, hysteresis) | T404 | backlog-4a | sonnet |
+| T420 | FXAA param (default off until compared) | T407 | backlog-4a | sonnet |
+| T414 | (4b) G-buffer layout + deferred lighting, light buffer, PBR-lite BRDF (WGSL), `surface()` slot, background as unlit id, lit voxels | T406, T409 | todo | opus |
+| T415 | (4b) Directional shadow, A4 | T414 | todo | sonnet |
+| T416 | (4c) SDF: proxy box + march template + `map(p)` writing the G-buffer, real-depth early-out measurement, shadow, A5 | T401, T415 | todo | opus |
+
+Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T407} -> {T409, T410, T408} -> T411 -> {T412, T413}. Worktrees via Orca CLI, each with its own Cargo target.
+
+## Decision log
+- 2026-11-27: grilling on draft v2 settled 4a (decisions/0011). Changes from the draft: scene view + game view (UE-like) instead of "one view blitted to N canvases"; full fragment-pass live-coding mode next to function slots; TimeSkipper / TimeAccumulator time model; native resolution preset + per-view scale + opt-in dynamic resolution; bloom as Kawase multi-resolution Gaussian in mips (no URP code); hybrid deferred for 4b (object-space raymarching, SSAO/SSR) instead of forward; scene data = state (entities/components) separate from behaviours (PaleGL actor/behaviour split).
+- 2026-11-27: FXAA / fog provenance confirmed (catlikecoding MIT-0 code, Simon Rodriguez blog, NVIDIA white paper; fog from KAYAC blog, hiryma/UnitySamples, a third party's Hatena blog): re-implement from the algorithms.
+
+## Open questions (4b/4c, do not block 4a)
+- Q23 lit material data (PBR-lite fields, G-buffer encoding), Q24 shadow (directional, 2048, world-fixed box, PCF), Q25 VFX queue hooks for opaque-lit and shadow, Q26 SDF proxy boxes and early-out.
+
+## Progress
+- 2026-11-27: plan created; starting T401, T402, T403, T418 in parallel.
