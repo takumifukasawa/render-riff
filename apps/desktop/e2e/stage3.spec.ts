@@ -296,38 +296,53 @@ test('M3: lane particles persist in world space while the camera pans; a live up
     .toBeGreaterThan(50);
 
   if (SYNTHETIC) {
-    // Wait for the fast part of the pan (clip t ~ 9.0 .. 9.6, yaw changing ~0.25 rad/s).
-    await expect
-      .poll(async () => clipTime(await lastFrameId()), { timeout: 30_000, intervals: [20] })
-      .toBeGreaterThan(8.95);
-    const a0 = await lastFrameId();
-    const s0 = (await vfx((h) => h.sampleParticles('trails', 4000)))!;
-    const a1 = await lastFrameId();
-    await page.waitForTimeout(450);
-    const b0 = await lastFrameId();
-    const s1 = (await vfx((h) => h.sampleParticles('trails', 4000)))!;
-    const b1 = await lastFrameId();
-    const t0 = clipTime((a0 + a1) / 2);
-    const t1 = clipTime((b0 + b1) / 2);
-    // (ids wrapped between the samples? then the pose comparison below is meaningless: retry-less skip)
-    expect(t1).toBeGreaterThan(t0);
-    const seeds = new Map(s1.particles.map((p) => [p.seed, p]));
-    // Particles that have nearly stopped (drag) at both samples: their world displacement is
-    // ~their own tiny velocity. A camera-attached particle would swing by the camera motion.
-    const moved: number[] = [];
-    for (const p of s0.particles) {
-      const q = seeds.get(p.seed);
-      if (!q || !(q.age > p.age + 0.2)) continue;
-      const sp = (v: number[]) => Math.hypot(v[0]!, v[1]!, v[2]!);
-      if (p.age < 0.5 || sp(p.velocity) > 0.3 || sp(q.velocity) > 0.3) continue;
-      moved.push(
-        Math.hypot(
-          q.position[0]! - p.position[0]!,
-          q.position[1]! - p.position[1]!,
-          q.position[2]! - p.position[2]!,
-        ),
-      );
+    // The lane's particles are refreshed in cohorts per capture burst, so how many of them are old
+    // enough (age >= 0.5 s) and slow at the sample depends on where in the burst cycle the sample
+    // falls (not on timing noise in the comparison). That is a precondition of the measurement:
+    // take it in the fast part of the pan (clip t ~ 9.0 .. 9.6, yaw changing ~0.25 rad/s) and, when
+    // the cohort was too young / the clip wrapped between the samples, repeat on the next loop.
+    // The assertions below are unchanged.
+    let moved: number[] = [];
+    let t0 = 0;
+    let t1 = 0;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      // wait for the start of the window (a poll on the clip time, not wall time)
+      await expect
+        .poll(async () => clipTime(await lastFrameId()), { timeout: 30_000, intervals: [20] })
+        .toBeLessThan(8.5); // past the wrap of the previous attempt ...
+      await expect
+        .poll(async () => clipTime(await lastFrameId()), { timeout: 30_000, intervals: [20] })
+        .toBeGreaterThan(8.95); // ... then into the fast part of the pan
+      const a0 = await lastFrameId();
+      const s0 = (await vfx((h) => h.sampleParticles('trails', 4000)))!;
+      const a1 = await lastFrameId();
+      await page.waitForTimeout(450);
+      const b0 = await lastFrameId();
+      const s1 = (await vfx((h) => h.sampleParticles('trails', 4000)))!;
+      const b1 = await lastFrameId();
+      t0 = clipTime((a0 + a1) / 2);
+      t1 = clipTime((b0 + b1) / 2);
+      if (!(t1 > t0)) continue; // the ids wrapped between the samples: the poses are not comparable
+      const seeds = new Map(s1.particles.map((p) => [p.seed, p]));
+      // Particles that have nearly stopped (drag) at both samples: their world displacement is
+      // ~their own tiny velocity. A camera-attached particle would swing by the camera motion.
+      moved = [];
+      for (const p of s0.particles) {
+        const q = seeds.get(p.seed);
+        if (!q || !(q.age > p.age + 0.2)) continue;
+        const sp = (v: number[]) => Math.hypot(v[0]!, v[1]!, v[2]!);
+        if (p.age < 0.5 || sp(p.velocity) > 0.3 || sp(q.velocity) > 0.3) continue;
+        moved.push(
+          Math.hypot(
+            q.position[0]! - p.position[0]!,
+            q.position[1]! - p.position[1]!,
+            q.position[2]! - p.position[2]!,
+          ),
+        );
+      }
+      if (moved.length > 15) break;
     }
+    expect(t1).toBeGreaterThan(t0);
     expect(moved.length).toBeGreaterThan(15);
     moved.sort((a, b) => a - b);
     const medianMoved = moved[Math.floor(moved.length / 2)]!;
@@ -560,14 +575,29 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
    * Mean alive count of the PointCloud lane over `ms` (a second simulation would age / spawn it
    * twice). The count follows the clip, so it is averaged over a whole loop (10 s).
    */
-  const alive = async (ms: number) => {
+  const alive = async () => {
+    // Phase-aligned: exactly two clip loops, from a wrap of the frame ids to the wrap after next,
+    // so the closed / open / closed windows cover the same clip phases whatever the wall-clock
+    // load, and the per-loop burst-cohort noise is averaged down.
     const xs: number[] = [];
-    const t0 = Date.now();
-    while (Date.now() - t0 < ms) {
-      xs.push(await vfx((h) => h.stats().find((s) => s.id === 'pointcloud')!.alive ?? 0));
+    let prev = clipTime(await lastFrameId());
+    let started = false;
+    let wraps = 0;
+    const deadline = Date.now() + 4 * DEMO_DEFAULTS.seconds * 1000;
+    while (Date.now() < deadline) {
+      const t = clipTime(await lastFrameId());
+      if (t < prev - 1) {
+        // an id wrap
+        if (started && ++wraps >= 2) break;
+        started = true;
+      }
+      prev = t;
+      if (started)
+        xs.push(await vfx((h) => h.stats().find((s) => s.id === 'pointcloud')!.alive ?? 0));
       await page.waitForTimeout(100);
     }
-    return xs.reduce((a, b) => a + b, 0) / xs.length;
+    expect(started).toBe(true);
+    return xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
   };
   await vfx((h) => {
     h.setThrottle('pointcloud', 1);
@@ -581,8 +611,7 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
   await page.waitForTimeout(5000); // past the lifetime ramp-up
 
   const closed = await rate(2000);
-  const LOOP_MS = DEMO_DEFAULTS.seconds * 1000;
-  const aliveClosed = await alive(LOOP_MS);
+  const aliveClosed = await alive();
   console.log(`[stage3] T421 scene closed ${JSON.stringify(closed)} alive ${aliveClosed}`);
   expect(closed.scene).toBe(0);
 
@@ -626,10 +655,10 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
 
   // no double simulation: the lane's state with the scene view drawing it too is unchanged
   // (bracketed: closed -> open -> closed again, as the count still drifts with the clip / ramp)
-  const aliveOpen = await alive(LOOP_MS);
+  const aliveOpen = await alive();
   await button('scene').click();
   await expect(button('scene')).toHaveAttribute('aria-pressed', 'false');
-  const aliveClosed2 = await alive(LOOP_MS);
+  const aliveClosed2 = await alive();
   console.log(
     `[stage3] T421 pointcloud alive closed ${aliveClosed} open ${aliveOpen} closed ${aliveClosed2}`,
   );
@@ -639,17 +668,30 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
   await expect(button('scene')).toHaveAttribute('aria-pressed', 'true');
   await viewJson('scene');
   // the scene monitor shows the particles: lane on vs off in the scene view
+  // The lane's particles come in cohorts per capture burst and the scene view runs every other
+  // frame, so one sample can land on a frame where the lane is not (yet) visible. Compare like
+  // with like: the MAX bright fraction over the same sampling window (a whole clip loop would be
+  // overkill; 2.5 s covers several bursts) with the lane on and with it off.
   const lit = async () =>
     (await page.evaluate(() => window.__renderRiffTest!.graph.diffViews('scene', 'game'))).a
       .brightFraction;
-  const withLane = await lit();
+  const litMax = async (ms: number) => {
+    let m = 0;
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      m = Math.max(m, await lit());
+      await page.waitForTimeout(60);
+    }
+    return m;
+  };
+  const withLane = await litMax(2500);
   await vfx((h) => h.setThrottle('pointcloud', 0));
   await expect
     .poll(() => vfx((h) => h.stats().find((s) => s.id === 'pointcloud')!.sleeping), {
       timeout: 10_000,
     })
     .toBe(true);
-  const withoutLane = await lit();
+  const withoutLane = await litMax(2500);
   console.log(`[stage3] T421 scene bright with lane ${withLane}, without ${withoutLane}`);
   expect(withLane - withoutLane).toBeGreaterThan(0.005);
   await vfx((h) => h.setParam('pointcloud', 'out.sizeScale', 1));
@@ -839,16 +881,34 @@ test('T406: emissive 4.0 on a lane output reaches the linear scene target above 
       timeout: 30_000,
     })
     .toBeGreaterThan(1000);
-  const base = await sceneMax();
+  // The scene max is the max of the lane's own pixels (capture colour <= ~0.35 here, x emissive)
+  // and the clip / background content (<= 1), so emissive 1 saturates at the background and says
+  // nothing about the lane. Measure the lane's scaling like with like: the max over the same
+  // sampling window (the particles are refreshed per capture burst, so one frame may show few of
+  // them) at emissive 4 and at emissive 8: the lane's max must scale with the factor, and 4
+  // already reaches above 1 (the LDR range) while the default 1 stays within it.
+  const windowMax = async (ms: number) => {
+    let m = 0;
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      m = Math.max(m, await sceneMax());
+      await page.waitForTimeout(40);
+    }
+    return m;
+  };
+  const base = await windowMax(3000);
   await vfx((h) => h.setParam('pointcloud', 'out.emissive', 4));
   await page.waitForTimeout(500);
-  // the lane's particles are refreshed per capture burst: poll for a frame that shows them
-  let hdr = 0;
-  await expect
-    .poll(async () => (hdr = Math.max(hdr, await sceneMax())), { timeout: 15_000 })
-    .toBeGreaterThan(1);
-  console.log(`[stage3] T406 sceneMax emissive 1: ${base}, emissive 4: ${hdr}`);
-  expect(hdr).toBeGreaterThan(base * 1.3);
+  const hdr = await windowMax(4000);
+  await vfx((h) => h.setParam('pointcloud', 'out.emissive', 8));
+  await page.waitForTimeout(500);
+  const hdr8 = await windowMax(4000);
+  console.log(
+    `[stage3] T406 sceneMax emissive 1: ${base}, emissive 4: ${hdr}, emissive 8: ${hdr8}`,
+  );
+  expect(base).toBeLessThanOrEqual(1.01); // default 1 keeps the look
+  expect(hdr).toBeGreaterThan(1); // emissive 4 is above the LDR range
+  expect(hdr8).toBeGreaterThan(hdr * 1.6); // and scales with the factor (ideal 2x)
   await vfx((h) => {
     h.setParam('pointcloud', 'out.emissive', 1);
     h.setParam('pointcloud', 'out.sizeScale', 1);

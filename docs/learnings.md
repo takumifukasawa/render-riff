@@ -125,3 +125,10 @@ The orchestrator ran `git merge ... | grep CONFLICT; orca worktree rm --delete-b
 - Symptom: vitest fails with 5000 ms timeouts in file-scanning tests or "Timeout waiting for worker to respond" while parallel worktrees run checks; the e2e check fails 1 test without a name; a manual Playwright run times out waiting for `window.__renderRiffTest` after the packaged smoke ran.
 - Cause: vitest's worker start timeout is a fixed constant (not configurable), so many simultaneous worker starts on a loaded machine lose; the production build / packaged smoke overwrites `apps/desktop/out/` without test hooks.
 - Fix / if it recurs: `vitest.config.ts` caps workers (`RENDER_RIFF_VITEST_WORKERS` overrides) and sets a 30 s test/hook timeout; look there first and lower the worker count rather than weakening a test. `run-check.sh` now prints the failing/flaky test names. `npm run build:e2e` writes `out/.e2e-build`; the fixture and `run-check.sh` fail with "run build:e2e" when it is missing, so after a smoke run just rebuild.
+
+## 2026-11-27 Flaky stage3 e2e / sketch-files test: sample like with like (F402)
+
+- Lane particles are refreshed in cohorts per capture burst, so a single frame or a single sample is not representative: M3 (particle persistence) needs old+slow particles at the sample, T421 lane-on/off brightness and T406 emissive compare the max over a sampling window. The emissive-1 scene max saturates at the background (1.0), so the lane's emissive scaling is measured as emissive 4 vs 8 over the same window (about 2x), plus "4 is above 1, default stays at most 1".
+- T421 lane alive counts follow the clip phase (5k..37k): average over exactly one clip loop (id wrap to id wrap), not 10 s of wall time.
+- `sketch-files.test.ts` "external save once": two synchronous writes and a wide debounce on a dedicated instance; a shared 20 ms debounce splits two fs events under load.
+- A fresh worktree needs `bash scripts/ensure-wasm.sh` before a direct `npx playwright test` (the compiler host exits with code 1 otherwise: "host-error"). Never run two Playwright loops at once (T315 failed when one overlapped).

@@ -34,3 +34,5 @@ Entries below use one heading per item (date + title).
 
 - S402 measured per-pass timestamp sums 9-10x larger than the frame span (first pass begin -> last pass end) on Metal; a 30x16 bloom mip read 1.2 ms. The per-lane GPU ms in the VFX HUD and `docs/references/stage3-budget.md` are per-pass readings, so they may be inflated in the same way (not verified for compute passes).
 - Fix: report a frame span (one begin/end pair around all passes) as the budget figure; keep per-pass values for relative comparison only. Stage-4 acceptance criteria use the span (draft v2, D402).
+
+- stage3.spec T421 "no double simulation" alive check (open vs closed monitor, +-20-25 %) still flakes about 1 run in 5 (alive means 3.5k..5.2k for the same clip phases, even over two phase-aligned loops). Not sampling noise alone: look at whether opening the scene-monitor window stalls frames / drops fixed steps before widening anything. (F402, 2026-11-27)
