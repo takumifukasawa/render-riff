@@ -266,7 +266,13 @@ export class RenderGraph<V = unknown> {
     const message = err instanceof Error ? err.message : String(err);
     const prev = this.errors_.get(p.name);
     const count = (prev?.count ?? 0) + 1;
-    const e: GraphPassError = { pass: p.name, phase, message, count, disabled: phase === 'encode' };
+    const e: GraphPassError = {
+      pass: p.name,
+      phase,
+      message,
+      count,
+      disabled: phase === 'encode' || phase === 'compute',
+    };
     if (!prev?.disabled || e.disabled) this.errors_.set(p.name, e);
     else prev.count = count;
     const key = `${p.name}\0${phase}\0${message}`;
@@ -347,6 +353,18 @@ export class RenderGraph<V = unknown> {
       }
     }
 
+    // compute nodes: once per frame, before any view draws (same encoder, one submit)
+    for (const p of this.list) {
+      if (!ran.has(p) || skipped.has(p) || !p.compute) continue;
+      if (this.errors_.get(p.name)?.disabled) continue;
+      try {
+        p.compute(encoder, frame, device);
+      } catch (err) {
+        this.fail(p, 'compute', err);
+        skipped.add(p);
+      }
+    }
+
     views.forEach((v, vi) => {
       const plan = plans[vi]!.filter((p) => !skipped.has(p));
       const size = renderSize(v);
@@ -393,7 +411,7 @@ export class RenderGraph<V = unknown> {
         if (this.errors_.get(p.name)?.disabled) continue; // failed in an earlier view this frame
         const t0 = nowMs();
         try {
-          p.encode(encoder, ctxs.get(p)!);
+          p.encode?.(encoder, ctxs.get(p)!);
         } catch (err) {
           this.fail(p, 'encode', err);
         }

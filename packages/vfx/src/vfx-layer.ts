@@ -1,5 +1,7 @@
 /**
- * The VFX lanes as one `Pass` (@render-riff/gpu-pass) in the `transparent` slot: resident lanes
+ * The VFX lanes as one `Pass` (@render-riff/gpu-pass) in the `transparent` slot, split (T406) into
+ * a compute node (`simulate`: once per frame, one dispatch per fixed step, game camera) and a draw
+ * hook (`drawTransparent`: per view, with that view's camera buffer, no simulation): resident lanes
  * from a lane config, each a LaneController (CPU: throttle, sleep, spawn request) + LaneGpu
  * (buffers, kernels, draw) + a ParamSet (`vfx.<effect id>`: throttle and the live node params,
  * lane-params.ts). GPU resources are created on the first `prepare` with the host's device and
@@ -17,12 +19,13 @@ import type {
   FrameContext,
   FrameTargets,
   Pass,
+  SimContext,
   PipelineApplyResult,
   SharedResourceRegistry,
   SharedUse,
 } from '@render-riff/gpu-pass';
 import { sharedSlots } from './codegen';
-import { LaneGpu, type LaneGpuStats } from './gpu/lane-gpu';
+import { LaneGpu, type LaneGpuStats, type LaneStepInput } from './gpu/lane-gpu';
 import { applyLaneParam, laneParamSchema, THROTTLE_PARAM } from './lane-params';
 import { DEFAULT_LANE_CONFIG, effectForLane, LaneController, type LaneConfig } from './lanes';
 import type { EffectDef } from './schema';
@@ -248,36 +251,54 @@ export class VfxLayer<
     }
   }
 
-  prepare(ctx: FrameContext): void {
-    if (this.device !== ctx.device) {
+  /**
+   * Compute node (T406): once per frame, one dispatch set per fixed step due (`sim.steps`, the
+   * host's TimeAccumulator) with `sim.fixedDt`, game camera. All lane state advances here and
+   * nowhere else; the draw hook only draws it.
+   */
+  simulate(encoder: GPUCommandEncoder, sim: SimContext): void {
+    if (this.device !== sim.device) {
       this.releaseGpu();
-      this.attach(ctx.device);
+      this.attach(sim.device);
     }
+    if (sim.steps <= 0) return; // no simulated time: nothing advances (lanes keep drawing)
     // Spawn reads the capture only once RGB + depth + pose of a frame are live.
-    const c = ctx.capture;
+    const c = sim.capture;
     const capture: CaptureTextures | null =
-      c.hasRgb && c.hasDepth && ctx.cam.hasCapture && c.frameId !== null ? c : null;
+      c.hasRgb && c.hasDepth && sim.cam.hasCapture && c.frameId !== null ? c : null;
     const frameId = capture?.frameId ?? null;
     const refreshed = frameId !== null && frameId !== this.lastFrameId;
     this.lastFrameId = frameId;
     const midi = this.o.midiSlots?.() ?? null;
     for (const l of this.lanes) {
-      const f = l.ctl.frame(ctx.dt, refreshed);
-      l.gpu?.prepare({
-        run: f.run,
-        time: ctx.time,
-        dt: ctx.dt,
+      const steps: LaneStepInput[] = [];
+      for (let i = 0; i < sim.steps; i++) {
+        // a capture refresh bursts once (first step); rate spawning runs every step
+        const f = l.ctl.frame(sim.fixedDt, refreshed && i === 0);
+        steps.push({
+          run: f.run,
+          // the last step is the frame's time; earlier ones are one fixedDt apart before it
+          time: sim.time - (sim.steps - 1 - i) * sim.fixedDt,
+          spawnRequest: f.spawnRequest,
+        });
+      }
+      l.gpu?.simulate(encoder, {
+        fixedDt: sim.fixedDt,
         throttle: l.ctl.throttle,
-        spawnRequest: f.spawnRequest,
+        steps,
         midi,
-        camera: ctx.cameraBuffer,
+        camera: sim.cameraBuffer,
         capture,
       });
     }
   }
 
-  encode(encoder: GPUCommandEncoder, targets: FrameTargets): void {
-    for (const l of this.lanes) l.gpu?.encode(encoder, targets);
+  /**
+   * Draw hook, `transparent` queue: draws every awake lane's current state with this view's
+   * camera buffer. Never simulates: call it for any number of views.
+   */
+  drawTransparent(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext): void {
+    for (const l of this.lanes) l.gpu?.drawTransparent(encoder, targets, ctx.cameraBuffer);
   }
 
   afterSubmit(): void {

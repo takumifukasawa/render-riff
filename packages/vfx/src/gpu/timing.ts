@@ -47,11 +47,19 @@ export class LaneTimer {
     }
   }
 
-  /** `timestampWrites` for the compute pass (undefined on the CPU fallback). */
-  passWrites(): GPUComputePassTimestampWrites | undefined {
-    this.cpuStart = performance.now();
-    if (!this.querySet) return undefined;
-    return { querySet: this.querySet, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 };
+  /**
+   * `timestampWrites` for a compute pass (undefined on the CPU fallback, or for a middle pass).
+   * One timer spans several passes (the fixed steps of a frame): `first` writes the begin stamp,
+   * `last` the end stamp; both for a single pass.
+   */
+  passWrites(first = true, last = true): GPUComputePassTimestampWrites | undefined {
+    if (first) this.cpuStart = performance.now();
+    if (!this.querySet || (!first && !last)) return undefined;
+    return {
+      querySet: this.querySet,
+      ...(first ? { beginningOfPassWriteIndex: 0 } : {}),
+      ...(last ? { endOfPassWriteIndex: 1 } : {}),
+    };
   }
 
   /** After the pass ended: resolve + copy when a readback is wanted and none is in flight. */

@@ -1,0 +1,121 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.stubGlobal('GPUBufferUsage', {
+  MAP_READ: 1,
+  COPY_SRC: 4,
+  COPY_DST: 8,
+  INDEX: 16,
+  VERTEX: 32,
+  UNIFORM: 64,
+  STORAGE: 128,
+  INDIRECT: 256,
+  QUERY_RESOLVE: 512,
+});
+vi.stubGlobal('GPUShaderStage', { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
+
+import type { FrameContext, FrameTargets, SimContext } from '@render-riff/gpu-pass';
+import { VfxLayer } from './vfx-layer';
+import { DEFAULT_LANE_CONFIG } from './lanes';
+
+const any = (): unknown => new Proxy(function () {}, { get: () => any(), apply: () => any() });
+
+function fakeDevice() {
+  const d = {
+    limits: {},
+    features: new Set<string>(),
+    createBuffer: () => ({ destroy() {} }),
+    queue: { writeBuffer() {} },
+  };
+  const dev = new Proxy(d, { get: (t, k) => (k in t ? (t as never)[k] : any()) });
+  return dev as unknown as GPUDevice;
+}
+
+/** Counts what a frame's encoder receives: compute passes, copies, draws. */
+function fakeEncoder() {
+  const c = { compute: 0, copies: 0, renderPasses: 0, drawn: 0 };
+  const encoder = {
+    beginComputePass: () => {
+      c.compute++;
+      return new Proxy({}, { get: (_t, k) => (k === 'end' ? () => {} : () => {}) });
+    },
+    beginRenderPass: () => {
+      c.renderPasses++;
+      return {
+        setPipeline() {},
+        setBindGroup() {},
+        drawIndirect: () => c.drawn++,
+        draw: () => c.drawn++,
+        end() {},
+      };
+    },
+    copyBufferToBuffer: () => c.copies++,
+    resolveQuerySet() {},
+  };
+  return { encoder: encoder as unknown as GPUCommandEncoder, c };
+}
+
+const sim = (device: GPUDevice, steps: number): SimContext => ({
+  device,
+  cam: { hasCapture: false },
+  cameraBuffer: {} as GPUBuffer,
+  capture: { hasRgb: false, hasDepth: false, frameId: null, version: 0 } as never,
+  time: 1,
+  fixedDt: 1 / 120,
+  steps,
+  frameIndex: 0,
+});
+
+function layer(device: GPUDevice) {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const l = new VfxLayer({ log: { info() {}, warn() {} } });
+  // wake every lane (throttle 0 = asleep)
+  for (const id of l.laneIds()) l.setThrottle(id, 1);
+  l.simulate(fakeEncoder().encoder, sim(device, 0)); // attach GPU, no steps
+  return l;
+}
+
+describe('VfxLayer compute node + draw hooks (T406)', () => {
+  const lanes = DEFAULT_LANE_CONFIG.lanes.length;
+
+  it('records one compute pass per lane per fixed step due (0, 1, 2, 3)', () => {
+    for (const steps of [0, 1, 2, 3]) {
+      const dev = fakeDevice();
+      const l = layer(dev);
+      const { encoder, c } = fakeEncoder();
+      l.simulate(encoder, sim(dev, steps));
+      expect(c.compute).toBe(steps * lanes);
+      // each step copies its staged uniforms (lane + update params) into place first
+      // (plus the throttled counter readback copies)
+      expect(c.copies).toBeGreaterThanOrEqual(steps * lanes * 2);
+      if (steps === 0) expect(c.copies).toBe(0);
+      expect(c.renderPasses).toBe(0); // simulating never draws
+    }
+  });
+
+  it('draw hooks draw per view without simulating', () => {
+    const dev = fakeDevice();
+    const l = layer(dev);
+    const sim2 = fakeEncoder();
+    l.simulate(sim2.encoder, sim(dev, 2));
+    const before = { ...sim2.c };
+    const ctx = (cam: unknown) => ({ cameraBuffer: cam }) as unknown as FrameContext;
+    const targets = {} as FrameTargets;
+    const draws = fakeEncoder();
+    l.drawTransparent(draws.encoder, targets, ctx({ id: 'game' }));
+    l.drawTransparent(draws.encoder, targets, ctx({ id: 'scene' }));
+    expect(draws.c.compute).toBe(0);
+    expect(draws.c.copies).toBe(0);
+    expect(draws.c.renderPasses).toBeGreaterThanOrEqual(2); // both views drew
+    expect(sim2.c).toEqual(before);
+  });
+
+  it('a frame with no step still draws the current state', () => {
+    const dev = fakeDevice();
+    const l = layer(dev);
+    l.simulate(fakeEncoder().encoder, sim(dev, 1));
+    l.simulate(fakeEncoder().encoder, sim(dev, 0));
+    const draws = fakeEncoder();
+    l.drawTransparent(draws.encoder, {} as FrameTargets, { cameraBuffer: {} } as never);
+    expect(draws.c.renderPasses).toBeGreaterThan(0);
+  });
+});

@@ -35,8 +35,8 @@ Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synth
 | T403 | Integrated host (one window): device + frame loop out of Engine, TimeSkipper (render, time-based) + TimeAccumulator (simulation, fixed dt, catch-up <= 2), one command/event interface for editor -> engine (in-process transport), no visual change | - | done | opus |
 | T418 | `packages/scene`: flat entity/component types (state) + behaviour registry per component type (start / fixedUpdate(dt) / update(time)), example + tests; dep-direction check | - | done | sonnet |
 | T404 | Migration 1b: existing passes on the graph, pixel-identical; render resolution param (720p/1080p/4K/native) + letterboxed canvas blit | T402, T403 | done | opus |
-| T405 | Migration 1c: linear HDR target, capture linearisation (CaptureTextures contract), encode pass, overlay/hud queues, list of changed looks + intended e2e threshold updates | T404 | todo | opus |
-| T406 | VFX: compute node + per-queue draw hooks (transparent first), emissive HDR on output blocks | T405 | todo | sonnet |
+| T405 | Migration 1c: linear HDR target, capture linearisation (CaptureTextures contract), encode pass, overlay/hud queues, list of changed looks + intended e2e threshold updates | T404 | done | opus |
+| T406 | VFX: compute node + per-queue draw hooks (transparent first), emissive HDR on output blocks | T405 | done | sonnet |
 | T407 | Bloom (decision 0011 #17) + tonemap (enum) + grade stage frame, NaN/Inf guard, CPU reference vitest (A1-A3) | T405 | todo | opus |
 | T408 | Look comparison sheet vs LiMixer (A10) -> feedback into T407 and the effect fix list | T406, T407 | todo | human |
 | T409 | Live editing: `grade()` slot + Recolor/Blackout/Vignette/CA/LUT params; full fragment-pass mode (scene source or post stage; time, resolution, previous frame, capture, params) | T401, T407 | todo | sonnet |
@@ -45,6 +45,7 @@ Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synth
 | T411 | Window split: output page + editor page, transport -> MessagePort, MIDI + capture on the output side, test hooks split (A11, A12) | T403, T410 | todo | opus |
 | T412 | Output window placement (decision 0011 #5) + human checklist (A9) | T411 | todo | sonnet + human |
 | T413 | Budget measurement stage-4 version (A6), projector row | T407, T411 | todo | sonnet |
+| T422 | Convert remaining classes to plain data + functions (packages first: gpu-pass, vfx, field, params, render-graph, scene; then apps/desktop), behaviour unchanged | T411 | todo | sonnet |
 | T419 | Dynamic resolution (opt-in, viewport-only, hysteresis) | T404 | backlog-4a | sonnet |
 | T420 | FXAA param (default off until compared) | T407 | backlog-4a | sonnet |
 | T414 | (4b) G-buffer layout + deferred lighting, light buffer, PBR-lite BRDF (WGSL), `surface()` slot, background as unlit id, lit voxels | T406, T409 | todo | opus |
@@ -64,9 +65,13 @@ Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T40
 
 - 2026-11-27: T404: RenderHost owns one RenderGraph (scene / depth / external output, present last); native preset is pixel-identical (maxDiff 0), 1080p default letterboxes. Follow-ups: the Engine compute still has its own submit (merge in T406); measure-budget frame times now include stage 1's draw (T413).
 - 2026-11-27: T405: scene = rgba16float linear; capture RGB linearised by an rgba8unorm-srgb view (not a shader decode); `encode` (clamp + hand-written OETF) -> `encoded` (canvas format) -> `hud` -> `present` (own last queue). sRGB-authored constants linearised; weights (alpha, gain, additive 0.08, Lambert) now act in linear (expected looks: brighter cube shading / blended lines / sparse additive particles, softer additive overlaps). e2e thresholds: none changed (M1/M2/M3/T315/T316/stage 1 green as before); structural updates only (pass lists gain `encode`, native pixel identity compares `encoded` instead of `scene`); added A1 + capture round-trip + encodeMaxDiff <= 1.
+- 2026-11-27: T407: post = bloom (Kawase multi-res Gaussian, levels = mips of one rgba16float texture at half size, Karis-weighted prefilter, spread = URP scatter -> level weights (1-s)s^i summing to 1) -> tonemap (ACES Hill fit default, no 1/0.6 pre-scale: 0.18 -> 0.106; enum aces / narkowicz / neutral (Khronos PBR Neutral, chosen over AgX) / none; exposure in EV) -> grade (pass-through + guard; T409 fills it) -> encode (OETF only). NaN/Inf guard by bit pattern at the bloom prefilter, on the tonemap inputs, after grade. Params `bloom.*` / `tonemap.*` on RenderHost.post (default intensity 1; T408 tunes against LiMixer). Cost 0.4 ms at 1080p, ~1.8 ms at 4K (GPU timestamps). Stage-3 M2 runs with post off (its colour classifier is tuned on untonemapped colours; it checks occlusion geometry, not look).
+
+- 2026-11-27: classes -> functions (user left it to the orchestrator): convert a class when a task substantially rewrites it; the rest in one dedicated task T422 after the window split (T411), when no parallel task touches those files, to avoid merge conflicts mid-4a.
 
 ## Open questions
 - (none for 4a/4b/4c design) G-buffer layout and count are decided at the start of 4b after measuring bandwidth.
 
 ## Progress
 - 2026-11-27: plan created; starting T401, T402, T403, T418 in parallel.
+- 2026-11-27: T406: compute is a graph node (`GraphPass.compute`, once per frame before any view, one dispatch set per fixed step; per-step uniforms staged and copied in the encoder); draw hooks (`drawTransparent`, shape for `drawOpaque` / `drawShadow`) take the calling view's camera buffer and never simulate, so the scene view (T421) can draw lanes / field / free particles after both branches land (free particles' `prepare` still game-only). One submit per frame (the Engine's compute is `stage1-particles.compute`). Output blocks got a live `emissive` multiplier (default 1).

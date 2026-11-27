@@ -47,6 +47,7 @@ const clipTime = (id: number): number => (id - 1) / FPS;
 
 interface VfxHook {
   setThrottle(id: string, v: number): void;
+  setParam(id: string, param: string, v: number): void;
   stats(): { id: string; alive: number | null; sleeping: boolean; ms: number | null }[];
   sampleParticles(id: string, max?: number): Promise<Particles | null>;
   sampleMotion(id: string): Promise<{ alive: number; meanVelocity: number[] } | null>;
@@ -596,4 +597,39 @@ test('T407: game view runs bloom -> tonemap -> grade before encode; frame span w
   );
   expect(c.meanCanvas).toBeGreaterThan(5);
   await page.evaluate(() => window.__renderRiffStage3!.setFreeThrottle(0));
+});
+
+test('T406: emissive 4.0 on a lane output reaches the linear scene target above 1; default 1 keeps the look', async () => {
+  test.setTimeout(60_000);
+  test.skip(!SYNTHETIC, 'the clip geometry is the synthetic one');
+  const sceneMax = () =>
+    page.evaluate(
+      async () => (await window.__renderRiffTest!.graph.compareCanvas('game', 'stage3')).sceneMax,
+    );
+  await vfx((h) => {
+    h.setThrottle('pointcloud', 1);
+    // big quads so a pixel is surely covered; the lane colour is the capture's (<= 1)
+    h.setParam('pointcloud', 'out.sizeScale', 25);
+    h.setParam('pointcloud', 'out.emissive', 1);
+  });
+  await expect
+    .poll(() => vfx((h) => h.stats().find((s) => s.id === 'pointcloud')!.alive ?? 0), {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(1000);
+  const base = await sceneMax();
+  await vfx((h) => h.setParam('pointcloud', 'out.emissive', 4));
+  await page.waitForTimeout(500);
+  // the lane's particles are refreshed per capture burst: poll for a frame that shows them
+  let hdr = 0;
+  await expect
+    .poll(async () => (hdr = Math.max(hdr, await sceneMax())), { timeout: 15_000 })
+    .toBeGreaterThan(1);
+  console.log(`[stage3] T406 sceneMax emissive 1: ${base}, emissive 4: ${hdr}`);
+  expect(hdr).toBeGreaterThan(base * 1.3);
+  await vfx((h) => {
+    h.setParam('pointcloud', 'out.emissive', 1);
+    h.setParam('pointcloud', 'out.sizeScale', 1);
+    h.setThrottle('pointcloud', 0);
+  });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RenderGraph } from './graph';
-import type { GraphPass, PassContext } from './pass';
+import { frameSteps, type GraphPass, type PassContext } from './pass';
 import { fakeDevice, fakeEncoder } from './testing/fake-gpu';
 import type { View } from './view';
 
@@ -146,6 +146,58 @@ describe('execute', () => {
       'encode a scene',
       'after a',
     ]);
+  });
+
+  it('records the compute node once per frame, before any view draws, per fixed step', () => {
+    const device = fakeDevice();
+    const g = new RenderGraph({ device });
+    const calls: string[] = [];
+    g.add({
+      name: 'sim',
+      queue: 'transparent',
+      compute: (_e, f) => {
+        const { steps, fixedDt } = frameSteps(f);
+        for (let i = 0; i < steps; i++) calls.push(`dispatch ${fixedDt.toFixed(4)}`);
+      },
+      encode: (_e, c) => calls.push(`draw ${c.view.name}`),
+    });
+    g.add({ name: 'only-draw', queue: 'post', encode: () => calls.push('draw only') });
+    const f = { time: 0, dt: 2 / 120, frameIndex: 0, steps: 2, fixedDt: 1 / 120 };
+    const enc = fakeEncoder();
+    g.execute(enc, [game, { ...scene, exclude: ['only-draw'] }], f);
+    // two dispatches (not one with the summed dt), then every view draws the same state
+    expect(calls).toEqual([
+      'dispatch 0.0083',
+      'dispatch 0.0083',
+      'draw game',
+      'draw only',
+      'draw scene',
+    ]);
+    calls.length = 0;
+    g.execute(enc, [game], { ...f, steps: 0 });
+    expect(calls).toEqual(['draw game', 'draw only']); // no step: nothing simulates, draws go on
+    // a frame without host steps counts as one step of dt
+    calls.length = 0;
+    g.execute(enc, [game], { time: 0, dt: 0.01, frameIndex: 1 });
+    expect(calls[0]).toBe('dispatch 0.0100');
+  });
+
+  it('a compute node that throws is disabled, its draw skipped, the rest runs', () => {
+    const device = fakeDevice();
+    const g = new RenderGraph({ device, log: silent });
+    const calls: string[] = [];
+    g.add({
+      name: 'bad',
+      queue: 'opaque',
+      compute: () => {
+        throw new Error('boom');
+      },
+      encode: () => calls.push('draw bad'),
+    });
+    g.add(pass('ok', 'post', { encode: () => calls.push('draw ok') }));
+    g.execute(fakeEncoder(), [game], frame);
+    expect(calls).toEqual(['draw ok']);
+    expect(g.errors()[0]).toMatchObject({ pass: 'bad', phase: 'compute', disabled: true });
   });
 
   it('hands out only declared resources', () => {
