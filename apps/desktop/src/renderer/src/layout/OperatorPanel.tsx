@@ -2,6 +2,7 @@ import type { ApplySample } from '../live/apply-metrics';
 import { readoutRows } from '../live/apply-stages';
 import { MidiPanel } from '../midi/MidiPanel';
 import { PRESETS } from '../look/presets';
+import { MonitorControl } from '../ui/MonitorControl';
 import { RenderResolutionControl } from '../ui/RenderResolutionControl';
 import { PostControl } from '../ui/PostControl';
 import { FailureControl } from '../ui/FailureControl';
@@ -94,6 +95,7 @@ export function OperatorPanel({
       <RenderResolutionControl />
       <PostControl />
       <FailureControl />
+      <MonitorControl />
       <MidiPanel />
       <MetricsReadout samples={samples} />
     </div>

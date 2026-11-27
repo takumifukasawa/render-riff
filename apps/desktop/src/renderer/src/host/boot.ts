@@ -24,6 +24,8 @@ export function bootEngine(): void {
     compiler: window.api?.compiler,
     sketch: window.api?.sketch,
     lastGood: window.api?.lastGood,
+    // the scene monitor's input travels as protocol messages, like the UI's
+    sendCommand: (cmd) => client.send(cmd),
   });
   setEngineClient(client);
 }

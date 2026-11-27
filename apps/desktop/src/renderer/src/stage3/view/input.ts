@@ -12,6 +12,7 @@
  */
 import { STAGE3_TOGGLE_KEY } from '../../../../shared/stage3-toggle';
 import type { CameraMode, CameraRig } from '../camera/camera-rig';
+import type { FreeCamera } from '../camera/free-camera';
 import type { Stage3Input } from '../../host/protocol';
 
 const mod = (e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>): boolean =>
@@ -86,40 +87,48 @@ export interface Stage3InputTarget {
 }
 
 /**
+ * Apply a camera input (keys / drag / wheel) to a free camera; `reframe` handles F. Returns false
+ * for inputs that are not camera moves (view switch, actions). Shared by the game view's rig and
+ * the scene view's own camera (T421).
+ */
+export function applyFreeCameraInput(
+  free: FreeCamera,
+  i: Stage3Input,
+  reframe: () => void,
+): boolean {
+  switch (i.kind) {
+    case 'cameraKey':
+      if (i.dolly) free.dolly(i.dolly);
+      if (i.yaw) free.orbit(i.yaw, 0);
+      if (i.lift) free.pan(0, i.lift);
+      if (i.reframe) reframe();
+      return true;
+    case 'drag': {
+      if (i.pan) {
+        const k = (free.state.distance / Math.max(1, i.viewHeight)) * 0.8;
+        free.pan(-i.dx * k, i.dy * k);
+      } else {
+        free.orbit(-i.dx * 0.005, i.dy * 0.005);
+      }
+      return true;
+    }
+    case 'wheel':
+      free.zoom(Math.exp(i.deltaY * 0.001));
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
  * Engine side: apply one input message (protocol `stage3.input`) to the rig. Camera moves apply
  * in the free view only (the UI may not know the mode yet when it sends).
  */
 export function applyStage3Input(t: Stage3InputTarget, i: Stage3Input): void {
   const rig = t.rig;
-  switch (i.kind) {
-    case 'viewSwitch':
-      rig.toggle();
-      return;
-    case 'action':
-      t.act(i.action);
-      return;
-    case 'cameraKey':
-      if (rig.mode !== 'free') return;
-      if (i.dolly) rig.free.dolly(i.dolly);
-      if (i.yaw) rig.free.orbit(i.yaw, 0);
-      if (i.lift) rig.free.pan(0, i.lift);
-      if (i.reframe) rig.reframe();
-      return;
-    case 'drag': {
-      if (rig.mode !== 'free') return;
-      if (i.pan) {
-        const k = (rig.free.state.distance / Math.max(1, i.viewHeight)) * 0.8;
-        rig.free.pan(-i.dx * k, i.dy * k);
-      } else {
-        rig.free.orbit(-i.dx * 0.005, i.dy * 0.005);
-      }
-      return;
-    }
-    case 'wheel':
-      if (rig.mode !== 'free') return;
-      rig.free.zoom(Math.exp(i.deltaY * 0.001));
-      return;
-  }
+  if (i.kind === 'viewSwitch') rig.toggle();
+  else if (i.kind === 'action') t.act(i.action);
+  else if (rig.mode === 'free') applyFreeCameraInput(rig.free, i, () => rig.reframe());
 }
 
 /**
@@ -131,6 +140,8 @@ export function attachStage3Input(
   canvas: HTMLCanvasElement,
   send: (i: Stage3Input) => void,
   mode: () => CameraMode,
+  /** Where keys are read (default this page's window; a monitor window for the scene view). */
+  keys: Pick<Window, 'addEventListener' | 'removeEventListener'> = window,
 ): () => void {
   let drag: { x: number; y: number; pan: boolean } | null = null;
   const onDown = (e: PointerEvent) => {
@@ -179,14 +190,14 @@ export function attachStage3Input(
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('contextmenu', onContext);
-  window.addEventListener('keydown', onKey);
+  keys.addEventListener('keydown', onKey);
   return () => {
     canvas.removeEventListener('pointerdown', onDown);
     canvas.removeEventListener('pointermove', onMove);
     canvas.removeEventListener('pointerup', onUp);
     canvas.removeEventListener('wheel', onWheel);
     canvas.removeEventListener('contextmenu', onContext);
-    window.removeEventListener('keydown', onKey);
+    keys.removeEventListener('keydown', onKey);
   };
 }
 

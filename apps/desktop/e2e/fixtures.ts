@@ -3,13 +3,14 @@
 // On macOS the binary is the LSUIElement copy of Electron (scripts/electron-bg.mjs), so not even
 // the launch itself can bring the app to the front.
 import { _electron as electron, test as base, expect, type Page } from '@playwright/test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {} from '../src/renderer/src/live/test-hooks'; // Window.__renderRiffTest typing
 import { seedSketchRoot } from './sketch-root';
 import { electronBgExecutable } from '../../../scripts/electron-bg.mjs';
+import { MARKER, STALE_MESSAGE } from '../../../scripts/e2e-build-marker.mjs';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -92,6 +93,7 @@ export interface Launched {
 export async function launchApp(opts: { userData?: string } = {}): Promise<Launched> {
   // The app's sketch root is a temp copy of the tracked sketches/, so a run never writes the
   // repo tree (RENDER_RIFF_SKETCH_ROOT is honoured by unpackaged builds only).
+  if (!existsSync(join(appDir, MARKER))) throw new Error(STALE_MESSAGE);
   const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sketches-')));
   const ownsUserData = !opts.userData;
   const userData = opts.userData ?? mkdtempSync(join(tmpdir(), 'rr-e2e-userdata-'));

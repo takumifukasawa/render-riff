@@ -5,7 +5,8 @@ import type { PreloadApi } from '../../../shared/preload-api';
 import type { Engine, EngineStatus } from '../engine/engine';
 import { resetActiveField } from '../stage3/field/active-field';
 import { resetActiveVfxLayer } from '../stage3/vfx/active-layer';
-import type { EngineEvent } from './protocol';
+import type { MonitorName } from '../../../shared/monitors';
+import type { EngineCommand, EngineEvent } from './protocol';
 import { RenderHost } from './render-host';
 import { startEngineService } from './engine-service';
 import { OutputSurfaces } from './surfaces';
@@ -54,12 +55,52 @@ function stubEngine() {
   };
 }
 
-function setup(o: { ok?: boolean; lastGood?: PreloadApi['lastGood'] } = {}) {
+function fakeTarget() {
+  const listeners = new Map<string, Set<(e: unknown) => void>>();
+  return {
+    listeners,
+    addEventListener: (t: string, l: (e: unknown) => void) => {
+      if (!listeners.has(t)) listeners.set(t, new Set());
+      listeners.get(t)!.add(l);
+    },
+    removeEventListener: (t: string, l: (e: unknown) => void) => void listeners.get(t)?.delete(l),
+    fire: (t: string, e: unknown) => {
+      for (const l of [...(listeners.get(t) ?? [])]) l(e);
+    },
+  };
+}
+
+function fakeMonitor(name: MonitorName, onClosed: () => void) {
+  const canvas = { ...fakeTarget(), clientHeight: 540 };
+  const win = fakeTarget();
+  const close = vi.fn();
+  return {
+    m: {
+      name,
+      canvas: canvas as unknown as HTMLCanvasElement,
+      window: win as unknown as Window,
+      close,
+    },
+    canvas,
+    win,
+    close,
+    onClosed,
+  };
+}
+
+function setup(
+  o: {
+    sendCommand?: (cmd: EngineCommand) => void;
+    ok?: boolean;
+    lastGood?: PreloadApi['lastGood'];
+  } = {},
+) {
   const { client, endpoint } = createInProcessTransport({
     log: { warn: () => {}, error: () => {} },
   });
   const e = stubEngine();
   const surfaces = new OutputSurfaces();
+  const monitors: ReturnType<typeof fakeMonitor>[] = [];
   let hudTick: (() => void) | null = null;
   // The compiler host is down: the stage-1 apply ends as 'host-error' with one Host diagnostic.
   const compile = vi.fn(async (req: CompileRequest) => ({
@@ -93,18 +134,30 @@ function setup(o: { ok?: boolean; lastGood?: PreloadApi['lastGood'] } = {}) {
     stage3Open: false,
     lastGood: o.lastGood,
     setInterval: (cb) => void (hudTick = cb),
+    sendCommand: o.sendCommand,
+    openMonitor: (name, mo) => {
+      const f = fakeMonitor(name, mo.onClosed);
+      monitors.push(f);
+      return f.m;
+    },
   });
   const events: EngineEvent[] = [];
-  for (const t of ['engine.status', 'hud.tick', 'stage3.open', 'function.diagnostics'] as const)
+  for (const t of [
+    'engine.status',
+    'hud.tick',
+    'stage3.open',
+    'function.diagnostics',
+    'monitor.state',
+  ] as const)
     client.on(t, (ev) => events.push(ev));
-  return { client, service, surfaces, events, e, compile, host, hud: () => hudTick?.() };
+  return { client, service, surfaces, events, e, compile, host, monitors, hud: () => hudTick?.() };
 }
 
 describe('engine service (engine side of the protocol)', () => {
   it('announces status and the stage-3 open state; status changes become events', async () => {
     const s = setup();
     await tick();
-    expect(s.events.map((e) => e.type)).toEqual(['engine.status', 'stage3.open']);
+    expect(s.events.map((e) => e.type)).toEqual(['engine.status', 'stage3.open', 'monitor.state']);
     s.e.emitStatus({ state: 'running' });
     await tick();
     expect(s.events.at(-1)).toEqual({ type: 'engine.status', status: { state: 'running' } });
@@ -274,5 +327,49 @@ describe('engine service (engine side of the protocol)', () => {
   it('compiler.restart is answered after the compiler restarted', async () => {
     const s = setup();
     expect(await s.client.request('compiler.restart', {})).toEqual({ ok: true });
+  });
+
+  it('T421: monitor windows open / close by message or by themselves; the canvas is an output surface', async () => {
+    const sent: EngineCommand[] = [];
+    const s = setup({ sendCommand: (cmd) => sent.push(cmd) });
+    const state = () =>
+      s.events.filter((e) => e.type === 'monitor.state').at(-1) as Extract<
+        EngineEvent,
+        { type: 'monitor.state' }
+      >;
+    s.client.send({ type: 'monitor.setOpen', monitor: 'scene', open: true });
+    s.client.send({ type: 'monitor.setOpen', monitor: 'scene', open: true }); // already open
+    s.client.send({ type: 'monitor.setOpen', monitor: 'game', open: true });
+    await tick();
+    expect(s.monitors.map((m) => m.m.name)).toEqual(['scene', 'game']);
+    expect(state().open).toEqual({ game: true, scene: true });
+    expect(state().scene).toEqual({ post: true, scale: 0.5, divisor: 2 });
+    expect(s.surfaces.get('sceneMonitor')).toBe(s.monitors[0]!.m.canvas);
+    expect(s.surfaces.get('gameMonitor')).toBe(s.monitors[1]!.m.canvas);
+    // scene monitor DOM input -> `scene.input` protocol messages (free camera, keys on its window)
+    const sc = s.monitors[0]!;
+    sc.win.fire('keydown', {
+      key: 'w',
+      target: null,
+      preventDefault: () => {},
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+    });
+    expect(sent).toEqual([{ type: 'scene.input', input: { kind: 'cameraKey', dolly: 0.15 } }]);
+    // the window's own close button
+    sc.onClosed();
+    await tick();
+    expect(state().open).toEqual({ game: true, scene: false });
+    expect(s.surfaces.get('sceneMonitor')).toBeNull();
+    expect(sc.win.listeners.get('keydown')?.size ?? 0).toBe(0);
+    s.client.send({ type: 'monitor.setOpen', monitor: 'game', open: false });
+    s.client.send({ type: 'scene.settings', settings: { post: false, scale: 0.25, divisor: 0 } });
+    await tick();
+    expect(s.monitors[1]!.close).toHaveBeenCalled();
+    expect(state().open).toEqual({ game: false, scene: false });
+    // divisor 0 is invalid: kept at 2
+    expect(state().scene).toEqual({ post: false, scale: 0.25, divisor: 2 });
   });
 });

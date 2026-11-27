@@ -115,3 +115,13 @@ The orchestrator ran `git merge ... | grep CONFLICT; orca worktree rm --delete-b
 - Symptom: a GLSL shader compiles through naga but `createShaderModule` fails with "must only be called from uniform control flow" (or, the other way round, a workaround stops working after an Electron bump). A std140 `float[]` / `vec2[]` uniform block compiles everywhere and silently reads wrong values.
 - Cause: naga validates GLSL, Tint validates WGSL uniformity on its own; Chromium's `uniform_buffer_standard_layout` removed the stride error for std140 arrays.
 - Fix / if it recurs: run `npm run test:tint-probes -w @render-riff/desktop` (`docs/references/tint-probes.md`); a flipped probe tells which rule changed. User uniform blocks are linted in `crates/shader-compiler` (`uniform_layout_diagnostics`); slots only get explicit-LOD helpers.
+
+## 2026-11-27 Parallel tasks that all edit the render host re-conflict on every merge
+- Symptom: T421 had to merge stage4 three times (after T405, T406, T407), each time in host/render-host.ts, host-graph.ts, graph-test-hook.ts, stage3.spec.ts and docs/architecture.md; each round cost a full check (~10 min under load).
+- Cause: tasks running in parallel from the same base all edited the same host registration files and the same e2e spec.
+- If it recurs: before launching a parallel batch, list the files each task will touch; do not run two tasks that both restructure apps/desktop/src/renderer/src/host/* at the same time. Merge the long-running one first, or give the other task a narrow registration hook to call instead of editing the host.
+
+## 2026-11-27 Checks flake under machine load (vitest timeouts, e2e after the packaged smoke)
+- Symptom: vitest fails with 5000 ms timeouts in file-scanning tests or "Timeout waiting for worker to respond" while parallel worktrees run checks; the e2e check fails 1 test without a name; a manual Playwright run times out waiting for `window.__renderRiffTest` after the packaged smoke ran.
+- Cause: vitest's worker start timeout is a fixed constant (not configurable), so many simultaneous worker starts on a loaded machine lose; the production build / packaged smoke overwrites `apps/desktop/out/` without test hooks.
+- Fix / if it recurs: `vitest.config.ts` caps workers (`RENDER_RIFF_VITEST_WORKERS` overrides) and sets a 30 s test/hook timeout; look there first and lower the worker count rather than weakening a test. `run-check.sh` now prints the failing/flaky test names. `npm run build:e2e` writes `out/.e2e-build`; the fixture and `run-check.sh` fail with "run build:e2e" when it is missing, so after a smoke run just rebuild.

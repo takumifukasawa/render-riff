@@ -13,6 +13,8 @@
  * - `encoded` the canvas format, display-referred sRGB: `encode` (OETF only) of `graded`, then the `hud`
  *             queue (depth-less, after encode) draws into it.
  * - `output`  external: the view's canvas texture, written by `present` only.
+ * - `monitor` external: the view's monitor-window canvas (T421), written by `present-monitor`
+ *             only (views without one exclude it).
  *
  * Queues: the render-graph defaults plus `present` last, so a `hud` pass added later still runs
  * before the letterboxed blit.
@@ -42,6 +44,24 @@ export const POST_FALLBACK_PASS = 'post-fallback';
 /** External: the view's canvas texture (written by the `present` pass only). */
 export const GRAPH_OUTPUT = 'output';
 
+/**
+ * External: a view's second canvas (a monitor window, T421), written by `present-monitor` only.
+ * Views without one this frame skip that pass (`exclude`).
+ */
+export const GRAPH_MONITOR = 'monitor';
+/** The pass that presents a view into its monitor canvas (letterboxed like `present`). */
+export const PRESENT_MONITOR = 'present-monitor';
+/** What both presents show: the final display-referred target. */
+export const PRESENT_SOURCE = GRAPH_ENCODED;
+/**
+ * The encode of a view that skips the `post` queue (the scene view's post toggle, T421): the
+ * linear `scene` clamped + sRGB-encoded straight into `encoded`. Every view runs exactly one of
+ * `encode` (post on, reads `graded`) and this (post off); the render host picks per view.
+ */
+export const ENCODE_RAW = 'encode-raw';
+/** Passes a standalone graph built with declareHostGraph (probes, no canvas) leaves out. */
+export const STANDALONE_EXCLUDE: readonly string[] = ['present', PRESENT_MONITOR, ENCODE_RAW];
+
 /** Format of `scene` (decision 0011 #11). */
 export const GRAPH_SCENE_FORMAT: GPUTextureFormat = SCENE_COLOR_FORMAT;
 
@@ -61,7 +81,8 @@ export function declareHostGraph(
   g.declare({ kind: 'texture', name: GRAPH_SCENE, format: GRAPH_SCENE_FORMAT })
     .declare({ kind: 'texture', name: GRAPH_DEPTH, format: DEFAULT_DEPTH_FORMAT })
     .declare({ kind: 'texture', name: GRAPH_ENCODED, format: canvasFormat })
-    .declare({ kind: 'texture', name: GRAPH_OUTPUT, format: canvasFormat, external: true });
+    .declare({ kind: 'texture', name: GRAPH_OUTPUT, format: canvasFormat, external: true })
+    .declare({ kind: 'texture', name: GRAPH_MONITOR, format: canvasFormat, external: true });
   declarePost(g, GRAPH_SCENE, post);
   g.add(
     createFallbackPass({
@@ -72,5 +93,14 @@ export function declareHostGraph(
     }),
   );
   g.add(createEncodePass({ source: GRAPH_GRADED, target: GRAPH_ENCODED }));
-  g.add(createPresentPass({ source: GRAPH_ENCODED, target: GRAPH_OUTPUT, queue: 'present' }));
+  g.add(createEncodePass({ name: ENCODE_RAW, source: GRAPH_SCENE, target: GRAPH_ENCODED }));
+  g.add(createPresentPass({ source: PRESENT_SOURCE, target: GRAPH_OUTPUT, queue: 'present' }));
+  g.add(
+    createPresentPass({
+      name: PRESENT_MONITOR,
+      source: PRESENT_SOURCE,
+      target: GRAPH_MONITOR,
+      queue: 'present',
+    }),
+  );
 }
