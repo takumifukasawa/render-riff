@@ -12,7 +12,7 @@ import { installMidiPermission } from './midi-permission';
 import { buildMenuTemplate } from './menu';
 import { CHANNELS } from '../shared/channels';
 import { ROLE_TITLE, type AppRole } from '../shared/app-windows';
-import { besideBounds, createPortLinker, createReloadGuard } from './app-windows';
+import { createPortLinker, createReloadGuard } from './app-windows';
 import { createOutputPlacer, type OutputPlacer } from './output-placement';
 import {
   loadPlacementSettings,

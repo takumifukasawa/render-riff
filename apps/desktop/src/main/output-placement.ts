@@ -99,13 +99,15 @@ export function decidePlacement(i: PlacementInput): PlacementPlan {
   // the editor's display is never covered (the operator would lose the UI)
   const free = (k: number) =>
     displays[k] !== undefined && !(editor && centerIn(editor, bounds[k]!));
-  let k = -1;
-  if (c.kind === 'display') k = free(c.index) ? c.index : -1;
-  else {
-    // external: the first non-built-in display that is free, else any free display
-    k = displays.findIndex((d, n) => !d.internal && free(n));
-    if (k < 0) k = displays.findIndex((_, n) => free(n));
-  }
+  const k =
+    c.kind === 'display'
+      ? free(c.index)
+        ? c.index
+        : -1
+      : // external: the first non-built-in display that is free, else any free display
+        displays.findIndex((d, n) => !d.internal && free(n)) >= 0
+        ? displays.findIndex((d, n) => !d.internal && free(n))
+        : displays.findIndex((_, n) => free(n));
   if (k < 0) return beside(true);
   return {
     target: 'display',
