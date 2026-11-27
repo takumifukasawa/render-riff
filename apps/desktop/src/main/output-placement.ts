@@ -90,6 +90,16 @@ export function displayIndexAt(r: Rect, displays: readonly PlaceDisplay[]): numb
   return displays.findIndex((d) => centerIn(r, d.bounds));
 }
 
+/** A persisted windowed rect may be at most this many times the largest display (corrupt file guard). */
+export const MAX_WINDOWED_SCALE = 2;
+
+/** The rect is not absurdly larger than the displays (a hand-edited / corrupt placement file). */
+export function windowedSizeOk(r: Rect, displays: readonly PlaceDisplay[]): boolean {
+  const maxW = Math.max(0, ...displays.map((d) => d.bounds.width));
+  const maxH = Math.max(0, ...displays.map((d) => d.bounds.height));
+  return r.width <= maxW * MAX_WINDOWED_SCALE && r.height <= maxH * MAX_WINDOWED_SCALE;
+}
+
 export function decidePlacement(i: PlacementInput): PlacementPlan {
   const { displays, settings, editor, size } = i;
   const manual = i.manual ?? AUTO;
@@ -115,7 +125,11 @@ export function decidePlacement(i: PlacementInput): PlacementPlan {
     // where the user left the window (T423), if still on a display; a fallback never reuses it
     // (the editor must stay reachable), the plain "beside" choice and the manual windowed mode do
     const saved = settings.windowed;
-    const keep = useSaved && saved !== undefined && displayIndexAt(saved, displays) >= 0;
+    const keep =
+      useSaved &&
+      saved !== undefined &&
+      displayIndexAt(saved, displays) >= 0 &&
+      windowedSizeOk(saved, displays);
     return {
       target: 'beside',
       displayIndex: null,
@@ -242,8 +256,15 @@ export interface PlacerScreen {
     id: number;
   }>;
   getPrimaryDisplay(): { id: number };
-  on(event: 'display-added' | 'display-removed' | 'display-metrics-changed', cb: () => void): void;
+  on(event: PlacerScreenEvent, cb: () => void): void;
+  off(event: PlacerScreenEvent, cb: () => void): void;
 }
+export type PlacerScreenEvent = 'display-added' | 'display-removed' | 'display-metrics-changed';
+const SCREEN_EVENTS: readonly PlacerScreenEvent[] = [
+  'display-added',
+  'display-removed',
+  'display-metrics-changed',
+];
 
 export interface OutputPlacer {
   /** Apply the current settings now; `show` = showInactive() when the window is hidden. */
@@ -254,6 +275,11 @@ export interface OutputPlacer {
   toggleFullscreen(): PlacementState;
   /** T423: the user moved / resized the window; remember it when it is windowed. */
   noteBounds(b: Rect): void;
+  /**
+   * Stop listening to display events and act no more. The owner calls it when the output window is
+   * recreated (macOS activate), so only the new placer places the new window.
+   */
+  dispose(): void;
 }
 
 export function createOutputPlacer(o: {
@@ -292,7 +318,9 @@ export function createOutputPlacer(o: {
       manual,
     };
   };
+  let disposed = false;
   const place = (show = false): PlacementState => {
+    if (disposed) return last ?? placementState(input(), decidePlacement(input()));
     const inp = input();
     const w = o.getWindow();
     const plan = decidePlacement(inp);
@@ -328,12 +356,17 @@ export function createOutputPlacer(o: {
   const replace = () => {
     place(false);
   };
-  for (const ev of ['display-added', 'display-removed', 'display-metrics-changed'] as const)
-    o.screen.on(ev, replace);
+  for (const ev of SCREEN_EVENTS) o.screen.on(ev, replace);
   return {
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const ev of SCREEN_EVENTS) o.screen.off(ev, replace);
+    },
     place,
     state: () => last ?? place(false),
     set(next) {
+      if (disposed) return last ?? place(false);
       // the editor's copy never carries newer windowed bounds than main's own
       const choiceChanged = JSON.stringify(next.choice) !== JSON.stringify(settings.choice);
       settings = {
@@ -347,6 +380,7 @@ export function createOutputPlacer(o: {
       return place(false);
     },
     toggleFullscreen() {
+      if (disposed) return last ?? place(false);
       const w = o.getWindow();
       const winBounds = w && !w.isDestroyed() ? w.getBounds() : null;
       const inp = input();
@@ -369,7 +403,7 @@ export function createOutputPlacer(o: {
       return place(false);
     },
     noteBounds(b) {
-      if (o.background || !lastPlan) return;
+      if (disposed || o.background || !lastPlan) return;
       const next = nextWindowedBounds(lastPlan, applied, b, settings.windowed);
       if (!next) return;
       settings = { ...settings, windowed: next };

@@ -137,6 +137,9 @@ function createAppWindow(role: AppRole): BrowserWindow {
 
 function createOutputWindow(): void {
   const background = isBackgroundMode(process.env);
+  // a recreated output window (macOS activate) gets a fresh placer; the old one must stop
+  // listening to display events or both would place the same window
+  placer?.dispose();
   placer = createOutputPlacer({
     getWindow: () => live('output'),
     getEditorBounds: () => live('editor')?.getBounds() ?? null,
