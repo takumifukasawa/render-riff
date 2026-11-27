@@ -1,8 +1,9 @@
-// WebGPU Engine (no React): the stage-1 HOST of the free-particles lane (packages/vfx
-// `FreeParticlesGpu`: particle buffer, layouts, seeding, shaders). The Engine owns the device,
-// canvas context, frame loop, and the "WGSL -> diagnostics -> pipeline -> swap at frame boundary"
-// path; the particle system itself is the package's, shared with the stage-3 `FreeParticlesPass`.
-// GPU objects live here only; React mounts a canvas and reads status (EngineView).
+// WebGPU Engine (no React): the stage-1 owner of the free-particles lane (packages/vfx
+// `FreeParticlesGpu`: particle buffer, layouts, seeding, shaders) and a CLIENT of the render host
+// (host/render-host.ts, T403): the host owns the device and the one frame loop; the Engine owns
+// its canvas context, the simulation stepping (fixed dt from the host's TimeAccumulator) and the
+// "WGSL -> diagnostics -> pipeline -> swap at frame boundary" path. The particle system itself
+// is the package's, shared with the stage-3 `FreeParticlesPass`.
 import {
   buildPipeline,
   RevisionSlot,
@@ -12,45 +13,16 @@ import {
   type SlotEntry,
 } from '@render-riff/gpu-pass';
 import { FREE_LAYOUT, freeParticleBytes, freeRenderWgsl, FreeParticlesGpu } from '@render-riff/vfx';
+import { RenderHost, type HostClient, type HostFrame } from '../host/render-host';
 
-/** Default WebGPU limit; larger particle buffers request the adapter's limit. */
-const DEFAULT_MAX_STORAGE_BINDING = 128 * 1024 * 1024;
-/** Clamp for deltaTime after a stall (seconds). */
-const MAX_DELTA = 0.1;
-
-export type EngineStatus =
-  | { state: 'idle' }
-  | { state: 'initializing' }
-  | { state: 'ready' }
-  | { state: 'running' }
-  | { state: 'stopped' }
-  | { state: 'error'; message: string }
-  | { state: 'device-lost'; reason: string; message: string }
-  | { state: 'disposed' };
+export type { EngineStatus } from './status';
+export { describeStatus, deviceLostText } from './status';
+import type { EngineStatus } from './status';
 
 export type ShaderKind = 'compute' | 'render';
 
-export interface DeviceLost {
-  reason: string;
-  message: string;
-}
-
-/** User-facing text for a lost device (status line and the diagnostics panel). */
-export function deviceLostText(lost: DeviceLost): string {
-  return `GPU device lost: ${lost.reason}${lost.message ? ` (${lost.message})` : ''} — restart the app`;
-}
-
-/** Status line text (EngineView). */
-export function describeStatus(s: EngineStatus): string {
-  switch (s.state) {
-    case 'error':
-      return `error: ${s.message}`;
-    case 'device-lost':
-      return deviceLostText(s);
-    default:
-      return s.state;
-  }
-}
+export type { DeviceLost } from '../host/render-host';
+import type { DeviceLost } from '../host/render-host';
 
 export interface ApplyTimings extends BuildTimings {
   /** `now()` right after submitting the first frame that used the new pipeline; else null. */
@@ -96,10 +68,17 @@ export interface EngineOptions {
   seed?: number;
   /** Fixed render shader (entry points vs / fs). */
   renderWgsl?: string;
-  /** Defaults to navigator.gpu. */
+  /**
+   * The render host (device + frame loop). Absent: the Engine creates and owns one from the
+   * options below (tests); `dispose()` then disposes it (and destroys its device).
+   */
+  host?: RenderHost;
+  /** Own host only: defaults to navigator.gpu. */
   gpu?: GPU;
   requestFrame?: (cb: FrameRequestCallback) => number;
   cancelFrame?: (handle: number) => void;
+  /** Own host only: fixed simulation step (s), default 1 / 120. */
+  fixedDt?: number;
   now?: () => number;
   log?: Pick<Console, 'log' | 'warn' | 'error'>;
 }
@@ -127,9 +106,9 @@ export class Engine {
   initCount = 0;
 
   private readonly opts: EngineOptions;
-  private readonly gpuApi: GPU | undefined;
-  private readonly requestFrame: (cb: FrameRequestCallback) => number;
-  private readonly cancelFrame: (handle: number) => void;
+  /** The render host this Engine is a client of. */
+  readonly host: RenderHost;
+  private readonly ownsHost: boolean;
   private readonly now: () => number;
   private readonly log: Pick<Console, 'log' | 'warn' | 'error'>;
 
@@ -142,9 +121,8 @@ export class Engine {
   private lost: DeviceLost | null = null;
 
   private wantRunning = false;
-  private frameHandle: number | null = null;
-  private lastFrameAt: number | null = null;
-  private simTime = 0;
+  /** Registered with the host (the frame loop calls `client.frame`). */
+  private attached = false;
   private midiSource: (() => ArrayLike<number>) | null = null;
   private freePaused = false;
 
@@ -177,12 +155,24 @@ export class Engine {
     ) {
       throw new Error(`particleCount must be 1..=${FREE_LAYOUT.maxParticleCount}`);
     }
-    this.gpuApi = 'gpu' in opts ? opts.gpu : globalThis.navigator?.gpu;
-    this.requestFrame = opts.requestFrame ?? ((cb) => requestAnimationFrame(cb));
-    this.cancelFrame = opts.cancelFrame ?? ((h) => cancelAnimationFrame(h));
     this.now = opts.now ?? (() => performance.now());
     this.log = opts.log ?? console;
+    this.ownsHost = !opts.host;
+    this.host =
+      opts.host ??
+      new RenderHost({
+        ...('gpu' in opts ? { gpu: opts.gpu } : {}),
+        ...(opts.requestFrame ? { requestFrame: opts.requestFrame } : {}),
+        ...(opts.cancelFrame ? { cancelFrame: opts.cancelFrame } : {}),
+        ...(opts.fixedDt ? { fixedDt: opts.fixedDt } : {}),
+        now: this.now,
+        log: this.log,
+        storageBytes: freeParticleBytes(this.particleCount),
+      });
   }
+
+  /** The host client: simulation owner, so it runs before the views (order -10). */
+  private readonly client: HostClient = { order: -10, frame: (f) => this.frame(f) };
 
   /** The shared GPU device once initialised (null before init, after dispose / device loss). */
   getDevice(): GPUDevice | null {
@@ -209,8 +199,7 @@ export class Engine {
     } else if (canvas !== this.canvas) {
       this.canvas = canvas;
       this.initPromise = this.initPromise.then(() => {
-        if (this.gpu)
-          this.gpu.context = this.configureCanvas(canvas, this.gpu.device, this.gpu.format);
+        if (this.gpu) this.gpu.context = this.host.configureCanvas(canvas).context;
       });
     }
     return this.initPromise;
@@ -224,9 +213,7 @@ export class Engine {
 
   stop(): void {
     this.wantRunning = false;
-    if (this.frameHandle !== null) this.cancelFrame(this.frameHandle);
-    this.frameHandle = null;
-    this.lastFrameAt = null;
+    this.detach();
     if (this.gpu && !this.dead) {
       this.setStatus({ state: 'stopped' });
       // No frame boundary is coming: a staged apply goes live now (see swapWhileStopped).
@@ -243,9 +230,10 @@ export class Engine {
     this.slots.render.clear();
     if (this.gpu) {
       this.gpu.free.dispose();
-      this.gpu.device.destroy();
       this.gpu = null;
     }
+    // The device belongs to the host: destroyed only when this Engine created the host.
+    if (this.ownsHost) this.host.dispose();
     this.setStatus({ state: 'disposed' });
   }
 
@@ -393,7 +381,7 @@ export class Engine {
       );
       // Typed per kind above; the slot for `kind` holds that pipeline type.
       (slot as RevisionSlot<unknown>).stage(revision, built.pipeline);
-      if (this.frameHandle === null) this.swapWhileStopped();
+      if (!this.attached) this.swapWhileStopped();
     });
   }
 
@@ -436,35 +424,15 @@ export class Engine {
     this.initCount++;
     this.log.log(`[engine] init #${this.initCount} (${this.particleCount} particles)`);
     this.setStatus({ state: 'initializing' });
-    const api = this.gpuApi;
-    if (!api) throw new Error('WebGPU unavailable (navigator.gpu missing)');
-    const adapter = await api.requestAdapter({ powerPreference: 'high-performance' });
-    if (!adapter) throw new Error('WebGPU: no adapter');
-
-    const particleBytes = freeParticleBytes(this.particleCount);
-    const requiredLimits: Record<string, number> = {};
-    if (particleBytes > DEFAULT_MAX_STORAGE_BINDING && adapter.limits) {
-      requiredLimits['maxStorageBufferBindingSize'] = adapter.limits.maxStorageBufferBindingSize;
-      requiredLimits['maxBufferSize'] = adapter.limits.maxBufferSize;
-    }
-    // Optional: stage-3 VFX lanes time their compute passes with it (T304); absent = CPU fallback.
-    const requiredFeatures: GPUFeatureName[] = adapter.features?.has('timestamp-query')
-      ? ['timestamp-query']
-      : [];
-    const device = await adapter.requestDevice({ requiredLimits, requiredFeatures });
-    if (this.dead) {
-      device.destroy();
+    const device = await this.host.acquireDevice();
+    if (this.dead) return;
+    const lost = this.host.lost;
+    if (lost) {
+      this.onDeviceLost(lost);
       return;
     }
-    void device.lost.then((info) => this.onDeviceLost(info));
-    device.addEventListener('uncapturederror', (e) => {
-      this.log.error(
-        `[engine] uncaptured WebGPU error: ${(e as GPUUncapturedErrorEvent).error.message}`,
-      );
-    });
-
-    const format = api.getPreferredCanvasFormat();
-    const context = this.configureCanvas(canvas, device, format);
+    this.host.onDeviceLost((l) => this.onDeviceLost(l));
+    const { context, format } = this.host.configureCanvas(canvas);
 
     const free = new FreeParticlesGpu(device, {
       count: this.particleCount,
@@ -508,52 +476,43 @@ export class Engine {
     this.ensureLoop();
   }
 
-  private configureCanvas(
-    canvas: HTMLCanvasElement,
-    device: GPUDevice,
-    format: GPUTextureFormat,
-  ): GPUCanvasContext {
-    const context = canvas.getContext('webgpu');
-    if (!context) throw new Error('WebGPU: canvas.getContext("webgpu") returned null');
-    context.configure({ device, format, alphaMode: 'opaque' });
-    return context;
-  }
-
   // No recovery: the engine stays dead and every apply resolves 'disposed' with
   // `deviceLost` (shown as "restart the app"). Re-creating the device, buffers
   // and pipelines is tracked in docs/tech-debt.md (GPU device-loss recovery).
-  private onDeviceLost(info: GPUDeviceLostInfo): void {
-    if (this.status.state === 'disposed') return; // device.destroy() from dispose()
+  private onDeviceLost(info: DeviceLost): void {
+    if (this.status.state === 'disposed' || this.dead) return;
     this.log.error(`[engine] device lost (${info.reason}): ${info.message}`);
     this.dead = true;
     this.lost = { reason: info.reason, message: info.message };
     this.wantRunning = false;
-    if (this.frameHandle !== null) this.cancelFrame(this.frameHandle);
-    this.frameHandle = null;
+    this.detach();
     this.resolveAllWaiters('disposed');
     this.gpu = null;
     this.setStatus({ state: 'device-lost', reason: info.reason, message: info.message });
   }
 
-  // --- frame loop ----------------------------------------------------------
+  // --- frame (host client) -------------------------------------------------
 
   private ensureLoop(): void {
-    if (!this.wantRunning || this.dead || !this.gpu || this.frameHandle !== null) return;
-    this.frameHandle = this.requestFrame(this.frame);
+    if (!this.wantRunning || this.dead || !this.gpu || this.attached) return;
+    this.attached = true;
+    this.host.addClient(this.client);
     this.setStatus({ state: 'running' });
   }
 
-  private readonly frame = (): void => {
-    this.frameHandle = null;
+  private detach(): void {
+    if (!this.attached) return;
+    this.attached = false;
+    this.host.removeClient(this.client);
+  }
+
+  /**
+   * One host frame: swap staged pipelines (frame boundary), step the simulation `f.steps` times
+   * with the fixed dt (shader `time` = real elapsed time), draw the orbit view, submit.
+   */
+  private frame(f: HostFrame): void {
     const gpu = this.gpu;
     if (!this.wantRunning || this.dead || !gpu) return;
-    this.frameHandle = this.requestFrame(this.frame);
-
-    const t = this.now();
-    const dt =
-      this.lastFrameAt === null ? 1 / 60 : Math.min((t - this.lastFrameAt) / 1000, MAX_DELTA);
-    this.lastFrameAt = t;
-    this.simTime += dt;
     this.resizeCanvas();
     const canvas = this.canvas!;
 
@@ -564,8 +523,8 @@ export class Engine {
     ];
 
     gpu.free.writeParams({
-      time: this.simTime,
-      deltaTime: dt,
+      time: f.time,
+      deltaTime: f.fixedDt,
       width: canvas.width,
       height: canvas.height,
       midi: this.midiSource?.(),
@@ -573,7 +532,10 @@ export class Engine {
 
     const encoder = gpu.device.createCommandEncoder();
     const compute = this.slots.compute.current;
-    if (compute && !this.freePaused) gpu.free.encodeCompute(encoder, compute.value);
+    // Same uniform for every step (fixed dt; time is the frame's), one dispatch per step.
+    if (compute && !this.freePaused) {
+      for (let i = 0; i < f.steps; i++) gpu.free.encodeCompute(encoder, compute.value);
+    }
     const render = this.slots.render.current;
     const pass = encoder.beginRenderPass({
       colorAttachments: [
@@ -594,7 +556,7 @@ export class Engine {
       if (entry?.revision != null) this.resolveWaiter(kind, entry.revision, 'applied', submittedAt);
     }
     this.countFrame(submittedAt);
-  };
+  }
 
   private resizeCanvas(): void {
     const c = this.canvas;

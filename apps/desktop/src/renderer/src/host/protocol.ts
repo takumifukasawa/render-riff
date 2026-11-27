@@ -1,0 +1,120 @@
+/**
+ * THE editor/UI <-> engine message protocol (decision 0011 #2, #3; T403). Every call from React /
+ * UI code into the engine side, and every engine -> UI notification, is one of the messages
+ * below. Today they travel over an in-process transport (transport.ts); T411 swaps it for a
+ * `MessagePort` between the editor and the output window, so:
+ *
+ * - every payload is structured-clone-able plain data (no functions, no class instances, no GPU
+ *   objects); the in-process transport clones by default to keep that true;
+ * - compilation stays on the engine side: the UI sends GLSL source, the engine compiles, applies
+ *   (RevisionGate) and answers with the revision, status and diagnostics.
+ *
+ * Kinds: `EngineCommand` (UI -> engine, fire and forget), `EngineRequests` (UI -> engine with one
+ * reply), `EngineEvent` (engine -> UI). Type-only imports: this module has no runtime deps.
+ *
+ * Not in the protocol (output-side, move with the host in T411): the canvases the host renders
+ * into (`host/surfaces.ts`), the capture debug view, the e2e / dev test hooks.
+ */
+import type { FieldStats } from '@render-riff/field';
+import type { ParamValue } from '@render-riff/params';
+import type { FreeParticlesStats } from '@render-riff/vfx';
+import type { EditorDiagnostic } from '../editor/diagnostics';
+import type { EngineStatus } from '../engine/status';
+import type { ApplySample } from '../live/apply-metrics';
+import type { ApplyOutcomeStatus } from '../live/apply-metrics';
+import type { OrientationMode } from '../stage3/camera/pose-orientation';
+import type { FieldAction } from '../stage3/field/field';
+import type { VfxLaneStats } from '../stage3/vfx/vfx-layer';
+import type { Stage3Action } from '../stage3/view/input';
+import type { Stage3ViewState } from '../stage3/view/stage3-view';
+import type { HostStats } from './render-host';
+
+/** Stage-3 view input (keys already classified by the pure predicates in stage3/view/input.ts). */
+export type Stage3Input =
+  /** V / Cmd+Shift+V: phone <-> free camera. */
+  | { kind: 'viewSwitch' }
+  /** C / B / O: place cube, cycle background debug, cycle orientation mode. */
+  | { kind: 'action'; action: Stage3Action }
+  /** Free-camera keys W/S/A/D/Q/E/F (applied in the free view only). */
+  | { kind: 'cameraKey'; dolly?: number; yaw?: number; lift?: number; reframe?: true }
+  /** Mouse drag on the view: pixels since the last move; `viewHeight` = canvas CSS height. */
+  | { kind: 'drag'; dx: number; dy: number; pan: boolean; viewHeight: number }
+  /** Wheel zoom. */
+  | { kind: 'wheel'; deltaY: number };
+
+export type EngineCommand =
+  /** Set a registry param (`<namespace>.<id>`), e.g. the HUD's lane Throttle / on-off. */
+  | { type: 'param.set'; id: string; value: ParamValue }
+  /** The 16 normalized MIDI slots (on every change): Params uniform `midi[16]` + param bindings. */
+  | { type: 'midi.slots'; slots: number[] }
+  /** Show / hide the stage-3 view (Cmd/Ctrl+Shift+C, View menu). */
+  | { type: 'stage3.toggle' }
+  | { type: 'stage3.setOpen'; open: boolean }
+  | { type: 'stage3.orientationMode'; mode: OrientationMode }
+  | { type: 'stage3.input'; input: Stage3Input }
+  /** Field keys G / H. */
+  | { type: 'field.action'; action: FieldAction }
+  /** Place the free-particles cloud again in front of the phone / free camera. */
+  | { type: 'free.reanchor' }
+  /** `npm run measure` (VITE_RENDER_RIFF_MEASURE=N): run the scripted applies on the engine side. */
+  | { type: 'dev.measure'; count: number };
+
+/** Reply of `function.apply` (the "applied" message). */
+export interface FunctionApplied {
+  id: string;
+  /** Revision issued for this apply (null when queued: no runtime for the function is open). */
+  revision: number | null;
+  status: ApplyOutcomeStatus | 'queued';
+  /** What the editor should show (empty on success); null when stale or queued. */
+  diagnostics: EditorDiagnostic[] | null;
+}
+
+/** Request name -> { request payload, reply }. */
+export interface EngineRequests {
+  /** Compile + apply GLSL to an editable function (ids: editor/functions/app-functions.ts). */
+  'function.apply': { req: { id: string; text: string }; res: FunctionApplied };
+  /** Respawn the shader compiler (after it gave up). */
+  'compiler.restart': { req: Record<string, never>; res: { ok: true } };
+}
+export type EngineRequestType = keyof EngineRequests;
+
+/** Stage-3 part of the HUD tick (null when the view is closed). */
+export interface Stage3Hud {
+  state: Stage3ViewState;
+  lanes: VfxLaneStats[];
+  free: FreeParticlesStats;
+  field: { pass: FieldStats; debug: { timing: string; ms: number | null; view: string } } | null;
+  /** Current values of the HUD's params (lane throttles, `field.enabled`), by global id. */
+  params: Record<string, ParamValue>;
+}
+
+export interface EngineHud {
+  fps: number;
+  frames: number;
+  particleCount: number;
+  computeRevision: number | null;
+  host: HostStats;
+}
+
+export type EngineEvent =
+  /** Engine lifecycle (status line). */
+  | { type: 'engine.status'; status: EngineStatus }
+  /** 4 Hz HUD snapshot: engine stats + the stage-3 view's state and lane / field stats. */
+  | { type: 'hud.tick'; engine: EngineHud; stage3: Stage3Hud | null }
+  /** Diagnostics of one editable function changed (also from applies the UI did not start). */
+  | { type: 'function.diagnostics'; id: string; diagnostics: EditorDiagnostic[] }
+  /** The stage-1 apply timing ring changed (operator panel readout). */
+  | { type: 'apply.metrics'; samples: ApplySample[] }
+  /** The stage-3 view opened / closed (engine-side truth; the UI shows its surface while open). */
+  | { type: 'stage3.open'; open: boolean };
+export type EngineEventType = EngineEvent['type'];
+export type EventOf<T extends EngineEventType> = Extract<EngineEvent, { type: T }>;
+export type CommandOf<T extends EngineCommand['type']> = Extract<EngineCommand, { type: T }>;
+
+/** What crosses the transport (one FIFO per direction). */
+export type Envelope =
+  | { kind: 'command'; msg: EngineCommand }
+  | { kind: 'request'; id: number; type: EngineRequestType; req: unknown }
+  | { kind: 'response'; id: number; ok: true; res: unknown }
+  | { kind: 'response'; id: number; ok: false; error: string }
+  | { kind: 'event'; msg: EngineEvent };

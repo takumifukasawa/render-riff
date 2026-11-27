@@ -3,6 +3,7 @@
 import defaultComputeWgsl from '../fixtures/acceleration-default.wgsl?raw';
 import { Engine } from './engine';
 import { FREE_LAYOUT } from '@render-riff/vfx';
+import { getAppHost } from '../host/app-host';
 
 export { Engine } from './engine';
 export type { ApplyResult, EngineStatus, EngineStats, ShaderKind } from './engine';
@@ -15,6 +16,7 @@ export function getEngine(): Engine {
     engine = new Engine({
       initialComputeWgsl: defaultComputeWgsl,
       particleCount: FREE_LAYOUT.defaultParticleCount,
+      host: getAppHost(),
     });
   }
   return engine;

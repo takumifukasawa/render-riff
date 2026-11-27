@@ -1,57 +1,28 @@
 // React shell for the stage-3 camera view: mounts a 16:9 canvas (largest that fits the visual
-// slot) over the stage-1 visual while open, and hands it to the imperative Stage3View. All GPU work
-// and camera math stay outside React.
+// slot) over the stage-1 visual while open. Since T403 the view itself (Stage3View on the render
+// host, lanes, field, params, MIDI bindings) is engine-side (stage3/stage3-runtime.ts, driven by
+// host/engine-service.ts); this shell only places the canvas surface, turns DOM input into
+// protocol messages and renders the HUD / status panel from `hud.tick` events.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getDebugSource } from '../capture/view/source';
 import { parseCaptureTarget } from '../capture/target';
-import { getEngine } from '../engine';
-import { BACKGROUND_DEBUG_MODES } from './background/params';
+import { getFunctionSessions } from '../editor/functions/app-functions';
+import { getEngineClient, useEngineEvent } from '../host/engine-client';
+import type { EngineCommand, Stage3Hud } from '../host/protocol';
+import { getOutputSurfaces } from '../host/surfaces';
+import type { CameraMode } from './camera/camera-rig';
 import { OUTPUT_ASPECT_16_9 } from './camera/projection';
 import { ORIENTATION_MODES } from './camera/pose-orientation';
-import { isEditableTarget, isStage3Toggle } from './view/input';
-import { shortcutHint } from './view/shortcut-table';
-import { Stage3View as Controller, type Stage3ViewState } from './view/stage3-view';
-import { orientationUvTransform } from '../../../shared/orientation';
-import { ParamRegistry } from '@render-riff/params';
-import { SharedResourceRegistry } from '@render-riff/gpu-pass';
-import { FreeParticlesPass } from '@render-riff/vfx';
-import { installStage3TestHook, STAGE3_TEST_HOOK } from './test-hook';
-import { createAppField, fieldActionKey, type AppField } from './field/field';
+import { fieldActionKey } from './field/field';
 import { FieldHud } from './field/FieldHud';
-import { bindMidiToParams, getMidi } from '../midi';
-import { installVfxDevHook, VFX_FREE_ON, VFX_INITIAL_THROTTLE } from './vfx/dev';
-import { VfxHud, type VfxHudSources } from './vfx/VfxHud';
-import { ViewThrottleFollower } from './vfx/view-throttle';
-import { bindCameraParams } from './camera/camera-params';
-import { smoothstep } from './camera/camera-rig';
-import { createAppVfxLayer } from './vfx/vfx-layer';
-import { setActiveVfxLayer } from './vfx/active-layer';
-import { setActiveFieldPass } from './field/active-field';
-import {
-  FIELD_FUNCTION_ID,
-  laneFunctionId,
-  loadFieldSource,
-  loadLaneSources,
-  getFunctionSessions,
-} from '../editor/functions/app-functions';
+import { attachStage3Input, isEditableTarget, isStage3Toggle } from './view/input';
+import { shortcutHint } from './view/shortcut-table';
+import type { Stage3ViewState } from './view/stage3-view';
+import { VfxHud } from './vfx/VfxHud';
 
 /** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
 const AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
-/** Dev: VITE_CAMERA_VIEW_AUTOSWITCH_MS=N toggles phone <-> free every N ms (screenshots of both views). */
-const AUTOSWITCH_MS = Number(import.meta.env['VITE_CAMERA_VIEW_AUTOSWITCH_MS'] ?? 0);
-/** Dev: VITE_CAMERA_VIEW_CUBE=<distance>[,<size>] auto-places the M2 cube on the first capture frame. */
-const DEV_CUBE = parseDevCube(import.meta.env['VITE_CAMERA_VIEW_CUBE'] as string | undefined);
-/** Dev: VITE_CAMERA_VIEW_DEBUG=depth|occlusion|points starts in that background debug view. */
-const DEV_DEBUG = BACKGROUND_DEBUG_MODES.find(
-  (m) => m === import.meta.env['VITE_CAMERA_VIEW_DEBUG'],
-);
 
-function parseDevCube(v: string | undefined): { distance: number; size?: number } | null {
-  if (!v) return null;
-  const [d, sz] = v.split(',').map(Number);
-  if (!(d! > 0)) return null;
-  return sz! > 0 ? { distance: d!, size: sz! } : { distance: d! };
-}
+const send = (cmd: EngineCommand) => getEngineClient().send(cmd);
 
 const ORIENTATION_MODE_LABEL = { landscape: 'landscape', lock: 'lock', auto4: '4-way' } as const;
 const ORIENTATION_MODE_HINT = {
@@ -81,9 +52,10 @@ function statusLine(state: Stage3ViewState | null): string {
   );
 }
 
+/** Open state = the engine side's (`stage3.open`); the key and the View menu send `stage3.toggle`. */
 export function useStage3Toggle(): [boolean, () => void] {
-  const [open, setOpen] = useState(AUTOSHOW);
-  const toggle = useCallback(() => setOpen((v) => !v), []);
+  const open = useEngineEvent('stage3.open')?.open ?? AUTOSHOW;
+  const toggle = useCallback(() => send({ type: 'stage3.toggle' }), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!isStage3Toggle(e)) return;
@@ -108,128 +80,41 @@ export function Stage3Layer({ open }: { open: boolean }) {
 function Stage3Canvas() {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const ctl = useRef<Controller | null>(null);
-  const [state, setState] = useState<Stage3ViewState | null>(null);
-  const [hud, setHud] = useState<VfxHudSources | null>(null);
-  const [field, setField] = useState<AppField | null>(null);
+  const hud: Stage3Hud | null = useEngineEvent('hud.tick')?.stage3 ?? null;
+  const state = hud?.state ?? null;
+  // The UI's knowledge of the camera mode (preventDefault / whether a drag is sent); the engine
+  // re-checks. Follows the ticks; a view switch flips it at once.
+  const mode = useRef<CameraMode>('phone');
+  useEffect(() => {
+    if (state) mode.current = state.mode;
+  }, [state]);
   // The shortcut hint is long; collapsed by default so it hides little code in the overlay layout.
   const [hintOpen, setHintOpen] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const compile = window.api?.compiler;
-    // Shared GPU buffers between passes (T308 contract): the field provides, lanes / debug read.
-    const shared = new SharedResourceRegistry();
-    const layer = createAppVfxLayer({
-      compile: compile ? (req) => compile.compile(req) : null,
-      midiSlots: () => getMidi().slots,
-      initialThrottle: VFX_INITIAL_THROTTLE,
-      shared,
-      // Lane `update` diagnostics belong to that lane's editable function (editor switcher).
-      onDiagnostics: (laneId, list) =>
-        getFunctionSessions().setDiagnostics(laneFunctionId(laneId), list),
-    });
-    // The editor applies lane edits through this layer; saved lane sources go live on open.
-    setActiveVfxLayer(layer);
-    void loadLaneSources(window.api?.sketch);
-    const unHook = installVfxDevHook(layer);
-    const c = new Controller({
+    // The canvas is an output surface: the engine service builds the stage-3 runtime on it.
+    const detach = getOutputSurfaces().attach('stage3', canvas);
+    const detachInput = attachStage3Input(
       canvas,
-      source: getDebugSource(),
-      getDevice: () => getEngine().getDevice(),
-      uvTransformFor: orientationUvTransform,
-      cube: DEV_CUBE ? { ...DEV_CUBE, autoPlace: true } : undefined,
-      background: DEV_DEBUG ? { debug: DEV_DEBUG } : undefined,
-    });
-    // 3D grid field (T308): transparent slot BEFORE the lanes (they read / splat this frame's
-    // field); its debug views in the overlay slot.
-    const fieldCtl = createAppField({
-      shared,
-      compile: compile ? (req) => compile.compile(req) : null,
-      pose: () => c.rig.capturePose(),
-      midiSlots: () => getMidi().slots,
-      onDiagnostics: (list) => getFunctionSessions().setDiagnostics(FIELD_FUNCTION_ID, list),
-    });
-    setField(fieldCtl);
-    setActiveFieldPass(fieldCtl.pass);
-    void loadFieldSource(window.api?.sketch);
-    c.passes.add(fieldCtl.pass);
-    c.passes.add(fieldCtl.debug);
-    // VFX lanes: transparent slot, after the cube (opaque) and background filled the depth.
-    c.passes.add(layer);
+      (input) => {
+        if (input.kind === 'viewSwitch') mode.current = mode.current === 'free' ? 'phone' : 'free';
+        send({ type: 'stage3.input', input });
+      },
+      () => mode.current,
+    );
     const onFieldKey = (e: KeyboardEvent) => {
       const a = fieldActionKey(e, isEditableTarget(e.target));
       if (!a) return;
       e.preventDefault();
-      fieldCtl.act(a);
+      send({ type: 'field.action', action: a });
     };
     window.addEventListener('keydown', onFieldKey);
-    // Free particles (stage 1's 1M particles as a lane): draws the Engine-hosted simulation in
-    // the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
-    const free = new FreeParticlesPass({
-      source: () => getEngine().getFreeParticles(),
-      initialThrottle: VFX_FREE_ON ? 1 : 0,
-      pose: () => c.rig.capturePose(),
-      // No phone pose yet: anchor in front of the free camera (not the origin).
-      fallbackPose: () => c.rig.free.cameraToWorld(),
-      // Asleep (Throttle <= 0.01 for 1 s): the Engine stops stepping the simulation; the Engine
-      // is resumed on close (cleanup), so stage 1 is unaffected while this view is closed.
-      setSimulationPaused: (p) => getEngine().setFreeParticlesPaused(p),
-    });
-    c.passes.add(free);
-    // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
-    const params = new ParamRegistry();
-    params.register(c.background);
-    for (const s of layer.paramSets()) params.register(s);
-    params.register(fieldCtl.pass.params);
-    params.register(free.params);
-    // Output fit (crop / letterbox, crop offset): MIDI-bindable, applied to the rig live.
-    const cam = bindCameraParams(c.rig, c);
-    // The O key (and the panel buttons) change the view's mode: keep the param (MIDI) in step.
-    c.onOrientationMode = (m) => cam.params.set('orientationMode', m);
-    params.register(cam.params);
-    // View transition: the PointCloud lane's Throttle follows firstPersonWeight (manual wins).
-    const follower = layer.laneIds().includes('pointcloud')
-      ? new ViewThrottleFollower(layer.params('pointcloud'))
-      : null;
-    if (follower) {
-      c.passes.add({
-        name: 'view-throttle-link',
-        slot: 'opaque',
-        prepare: () => follower.update(c.rig.mode, smoothstep(c.rig.linearWeight)),
-        encode: () => {},
-      });
-    }
-    setHud({
-      stats: () => layer.stats(),
-      free: () => free.stats(),
-      reanchorFree: () => free.reanchor(),
-      registry: params,
-      diagnostics: (id) => getFunctionSessions().diagnostics(id),
-    });
-    const unMidi = bindMidiToParams(params);
-    const unStage3Hook = STAGE3_TEST_HOOK ? installStage3TestHook(c, canvas, free) : () => {};
-    ctl.current = c;
-    c.start();
-    const poll = setInterval(() => setState(c.getState()), 250);
-    const sw = AUTOSWITCH_MS > 0 ? setInterval(() => c.rig.toggle(), AUTOSWITCH_MS) : null;
     return () => {
-      clearInterval(poll);
-      if (sw) clearInterval(sw);
-      c.stop();
       window.removeEventListener('keydown', onFieldKey);
-      fieldCtl.dispose();
-      layer.dispose();
-      setActiveVfxLayer(null);
-      setActiveFieldPass(null);
-      unMidi();
-      follower?.dispose();
-      cam.dispose();
-      getEngine().setFreeParticlesPaused(false);
-      unHook();
-      unStage3Hook();
-      ctl.current = null;
+      detachInput();
+      detach();
     };
   }, []);
 
@@ -265,7 +150,9 @@ function Stage3Canvas() {
       data-slot="stage3"
     >
       <canvas ref={canvasRef} className="block" />
-      {hud ? <VfxHud src={hud} /> : null}
+      {hud ? (
+        <VfxHud hud={hud} send={send} diagnostics={(id) => getFunctionSessions().diagnostics(id)} />
+      ) : null}
       {/* ONE bottom-left panel (T316): view state, orientation (+ mode control), field line, foldable
           key hint. z-20: above the editor slot (z-10) in the overlay layout; a dark panel keeps it
           readable over code. Nothing sits at the top-left, so the editor's first lines stay visible. */}
@@ -289,9 +176,7 @@ function Stage3Canvas() {
               data-testid={`orientation-mode-${m}`}
               aria-pressed={state?.orientationMode === m}
               title={ORIENTATION_MODE_HINT[m]}
-              onClick={() => {
-                if (ctl.current) ctl.current.orientationMode = m;
-              }}
+              onClick={() => send({ type: 'stage3.orientationMode', mode: m })}
               className={`rounded px-1 ${state?.orientationMode === m ? 'bg-emerald-600 text-white' : 'bg-neutral-700 text-neutral-300'}`}
             >
               {ORIENTATION_MODE_LABEL[m]}
@@ -309,7 +194,7 @@ function Stage3Canvas() {
             {hintOpen ? '- keys' : '+ keys'}
           </button>
         </div>
-        {field ? <FieldHud field={field} /> : null}
+        {hud?.field ? <FieldHud field={hud.field} /> : null}
       </div>
     </div>
   );

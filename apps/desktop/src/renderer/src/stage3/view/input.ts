@@ -11,7 +11,8 @@
  *   the orientation mode (landscape / lock / 4-way).
  */
 import { STAGE3_TOGGLE_KEY } from '../../../../shared/stage3-toggle';
-import type { CameraRig } from '../camera/camera-rig';
+import type { CameraMode, CameraRig } from '../camera/camera-rig';
+import type { Stage3Input } from '../../host/protocol';
 
 const mod = (e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>): boolean =>
   Boolean(e.metaKey || e.ctrlKey);
@@ -78,12 +79,58 @@ export function stage3ActionKey(e: KeyLike, editable: boolean): Stage3Action | n
   }
 }
 
-/** Binds mouse (on `canvas`) and keys (window) to the rig. Returns the detach function. */
-export function attachInput(
+/** What `applyStage3Input` drives: the rig and the view-independent key actions. */
+export interface Stage3InputTarget {
+  rig: CameraRig;
+  act(a: Stage3Action): void;
+}
+
+/**
+ * Engine side: apply one input message (protocol `stage3.input`) to the rig. Camera moves apply
+ * in the free view only (the UI may not know the mode yet when it sends).
+ */
+export function applyStage3Input(t: Stage3InputTarget, i: Stage3Input): void {
+  const rig = t.rig;
+  switch (i.kind) {
+    case 'viewSwitch':
+      rig.toggle();
+      return;
+    case 'action':
+      t.act(i.action);
+      return;
+    case 'cameraKey':
+      if (rig.mode !== 'free') return;
+      if (i.dolly) rig.free.dolly(i.dolly);
+      if (i.yaw) rig.free.orbit(i.yaw, 0);
+      if (i.lift) rig.free.pan(0, i.lift);
+      if (i.reframe) rig.reframe();
+      return;
+    case 'drag': {
+      if (rig.mode !== 'free') return;
+      if (i.pan) {
+        const k = (rig.free.state.distance / Math.max(1, i.viewHeight)) * 0.8;
+        rig.free.pan(-i.dx * k, i.dy * k);
+      } else {
+        rig.free.orbit(-i.dx * 0.005, i.dy * 0.005);
+      }
+      return;
+    }
+    case 'wheel':
+      if (rig.mode !== 'free') return;
+      rig.free.zoom(Math.exp(i.deltaY * 0.001));
+      return;
+  }
+}
+
+/**
+ * UI side: bind mouse (on `canvas`) and keys (window) and turn them into input messages. `mode`
+ * is the UI's best knowledge of the camera mode (it only decides preventDefault and whether a
+ * drag / wheel is worth sending; the engine re-checks). Returns the detach function.
+ */
+export function attachStage3Input(
   canvas: HTMLCanvasElement,
-  rig: CameraRig,
-  onChange: () => void,
-  onAction: (a: Stage3Action) => void = () => {},
+  send: (i: Stage3Input) => void,
+  mode: () => CameraMode,
 ): () => void {
   let drag: { x: number; y: number; pan: boolean } | null = null;
   const onDown = (e: PointerEvent) => {
@@ -91,50 +138,41 @@ export function attachInput(
     canvas.setPointerCapture(e.pointerId);
   };
   const onMove = (e: PointerEvent) => {
-    if (!drag || rig.mode !== 'free') return;
+    if (!drag || mode() !== 'free') return;
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
     drag.x = e.clientX;
     drag.y = e.clientY;
-    if (drag.pan) {
-      const k = (rig.free.state.distance / Math.max(1, canvas.clientHeight)) * 0.8;
-      rig.free.pan(-dx * k, dy * k);
-    } else {
-      rig.free.orbit(-dx * 0.005, dy * 0.005);
-    }
+    send({ kind: 'drag', dx, dy, pan: drag.pan, viewHeight: canvas.clientHeight });
   };
   const onUp = (e: PointerEvent) => {
     drag = null;
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
   };
   const onWheel = (e: WheelEvent) => {
-    if (rig.mode !== 'free') return;
+    if (mode() !== 'free') return;
     e.preventDefault();
-    rig.free.zoom(Math.exp(e.deltaY * 0.001));
+    send({ kind: 'wheel', deltaY: e.deltaY });
   };
   const onContext = (e: MouseEvent) => e.preventDefault();
   const onKey = (e: KeyboardEvent) => {
     const editable = isEditableTarget(e.target);
     if (isViewSwitch(e, editable)) {
       e.preventDefault();
-      rig.toggle();
-      onChange();
+      send({ kind: 'viewSwitch' });
       return;
     }
     const action = stage3ActionKey(e, editable);
     if (action) {
       e.preventDefault();
-      onAction(action);
+      send({ kind: 'action', action });
       return;
     }
-    if (editable || mod(e) || e.altKey || rig.mode !== 'free') return;
+    if (editable || mod(e) || e.altKey || mode() !== 'free') return;
     const a = freeCameraKey(e.key);
     if (!a) return;
     e.preventDefault();
-    if (a.dolly) rig.free.dolly(a.dolly);
-    if (a.yaw) rig.free.orbit(a.yaw, 0);
-    if (a.lift) rig.free.pan(0, a.lift);
-    if (a.reframe) rig.reframe();
+    send({ kind: 'cameraKey', ...a });
   };
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
@@ -150,4 +188,21 @@ export function attachInput(
     canvas.removeEventListener('contextmenu', onContext);
     window.removeEventListener('keydown', onKey);
   };
+}
+
+/** Binds mouse (on `canvas`) and keys (window) straight to the rig (same page, no messages). */
+export function attachInput(
+  canvas: HTMLCanvasElement,
+  rig: CameraRig,
+  onChange: () => void,
+  onAction: (a: Stage3Action) => void = () => {},
+): () => void {
+  return attachStage3Input(
+    canvas,
+    (i) => {
+      applyStage3Input({ rig, act: onAction }, i);
+      if (i.kind === 'viewSwitch') onChange();
+    },
+    () => rig.mode,
+  );
 }

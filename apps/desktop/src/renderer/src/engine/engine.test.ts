@@ -15,6 +15,8 @@ function setup(particleCount = 1000) {
     gpu: g.gpu,
     requestFrame: f.requestFrame,
     cancelFrame: f.cancelFrame,
+    // fakeFrames ticks 16 ms apart: one fixed simulation step per tick
+    fixedDt: 0.016,
     log: quietLog,
   });
   const lastCompute = () => g.computeSetPipeline.at(-1) as { code: string } | undefined;

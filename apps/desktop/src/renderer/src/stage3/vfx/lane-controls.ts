@@ -4,7 +4,7 @@
  * very ones the MIDI targets drive (`vfx.<lane>.throttle`, `field.enabled`), so whoever wrote
  * last wins and the HUD, which reads the registry, always shows the current value.
  */
-import type { ParamRegistry } from '@render-riff/params';
+import type { ParamRegistry, ParamValue } from '@render-riff/params';
 import { FREE_PARTICLES_LANE_ID } from '@render-riff/vfx';
 import {
   FIELD_FUNCTION_ID,
@@ -50,27 +50,52 @@ export interface LaneState {
   on: boolean;
 }
 
-function resolve(reg: ParamRegistry, id: string) {
-  const r = reg.resolve(id);
-  if (!r) throw new Error(`lane control: unknown param ${id}`);
-  return r;
+/**
+ * Get / set params by global id. A `ParamRegistry` (engine side, tests) or the UI's view of the
+ * values from the `hud.tick` event, writing through `param.set` messages (VfxHud, T403).
+ */
+export interface ParamAccess {
+  get(id: string): ParamValue | undefined;
+  set(id: string, v: ParamValue): void;
 }
 
-export function readLane(reg: ParamRegistry, spec: LaneControlSpec): LaneState {
+/** A registry as ParamAccess (setAny clamps to the param's range). */
+export function registryAccess(reg: ParamRegistry): ParamAccess {
+  return {
+    get: (id) => {
+      const r = reg.resolve(id);
+      return r ? (r.set.get(r.param) as ParamValue) : undefined;
+    },
+    set: (id, v) => {
+      const r = reg.resolve(id);
+      if (!r) throw new Error(`lane control: unknown param ${id}`);
+      r.set.setAny(r.param, v);
+    },
+  };
+}
+
+type Params = ParamRegistry | ParamAccess;
+const access = (p: Params): ParamAccess => ('resolve' in p ? registryAccess(p) : p);
+
+function read(p: ParamAccess, id: string): ParamValue {
+  const v = p.get(id);
+  if (v === undefined) throw new Error(`lane control: unknown param ${id}`);
+  return v;
+}
+
+export function readLane(reg: Params, spec: LaneControlSpec): LaneState {
+  const p = access(reg);
   if (spec.throttle) {
-    const r = resolve(reg, spec.throttle);
-    const v = r.set.get(r.param) as number;
+    const v = read(p, spec.throttle) as number;
     return { throttle: v, on: v > LANE_ON_THRESHOLD };
   }
-  const r = resolve(reg, spec.enabled!);
-  return { throttle: null, on: Boolean(r.set.get(r.param)) };
+  return { throttle: null, on: Boolean(read(p, spec.enabled!)) };
 }
 
 /** Set the lane's Throttle (clamped by the param's range). No-op for lanes without one. */
-export function setLaneThrottle(reg: ParamRegistry, spec: LaneControlSpec, v: number): void {
+export function setLaneThrottle(reg: Params, spec: LaneControlSpec, v: number): void {
   if (!spec.throttle) return;
-  const r = resolve(reg, spec.throttle);
-  r.set.setAny(r.param, Number.isFinite(v) ? v : 0);
+  access(reg).set(spec.throttle, Number.isFinite(v) ? v : 0);
 }
 
 /**
@@ -78,7 +103,7 @@ export function setLaneThrottle(reg: ParamRegistry, spec: LaneControlSpec, v: nu
  * or 1. The field's on/off is its `enabled` bool.
  */
 export function toggleLane(
-  reg: ParamRegistry,
+  reg: Params,
   spec: LaneControlSpec,
   memory: Map<string, number>,
 ): LaneState {
@@ -92,8 +117,7 @@ export function toggleLane(
       setLaneThrottle(reg, spec, m !== undefined && m > LANE_ON_THRESHOLD ? m : 1);
     }
   } else {
-    const r = resolve(reg, spec.enabled!);
-    r.set.setAny(r.param, !s.on);
+    access(reg).set(spec.enabled!, !s.on);
   }
   return readLane(reg, spec);
 }

@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import { fakeFrames, fakeGpu } from '../engine/testing/fake-gpu';
+import { RenderHost, type HostFrame } from './render-host';
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+const quietLog = { log: () => {}, warn: () => {}, error: () => {} };
+
+function setup(o: { divisor?: number; fixedDt?: number } = {}) {
+  const g = fakeGpu();
+  const f = fakeFrames(); // 16 ms ticks
+  const host = new RenderHost({
+    gpu: g.gpu,
+    requestFrame: f.requestFrame,
+    cancelFrame: f.cancelFrame,
+    log: quietLog,
+    ...o,
+  });
+  return { g, f, host };
+}
+
+function recorder(order?: number) {
+  const frames: HostFrame[] = [];
+  return {
+    frames,
+    client: {
+      ...(order === undefined ? {} : { order }),
+      frame: (fr: HostFrame) => void frames.push(fr),
+    },
+  };
+}
+
+describe('RenderHost', () => {
+  it('acquires ONE device for every caller and configures canvases on it', async () => {
+    const { g, host } = setup();
+    const [a, b] = await Promise.all([host.acquireDevice(), host.acquireDevice()]);
+    expect(a).toBe(b);
+    expect(g.rawGpu.requestAdapter).toHaveBeenCalledTimes(1);
+    expect(g.adapter.requestDevice).toHaveBeenCalledTimes(1);
+    const { format } = host.configureCanvas(g.canvas);
+    expect(format).toBe('bgra8unorm');
+    expect(g.context.configure).toHaveBeenCalledWith(
+      expect.objectContaining({ device: a, format: 'bgra8unorm', alphaMode: 'opaque' }),
+    );
+  });
+
+  it('one loop for all clients, called in order; no loop without clients', async () => {
+    const { f, host } = setup();
+    await host.acquireDevice();
+    expect(f.pendingCount).toBe(0);
+    const calls: string[] = [];
+    const removeView = host.addClient({ order: 0, frame: () => void calls.push('view') });
+    host.addClient({ order: -10, frame: () => void calls.push('sim') });
+    expect(f.pendingCount).toBe(1);
+    f.tick();
+    expect(calls).toEqual(['sim', 'view']);
+    expect(f.pendingCount).toBe(1);
+    removeView();
+    f.tick();
+    expect(calls).toEqual(['sim', 'view', 'sim']);
+  });
+
+  it('frames carry real time / dt and fixed simulation steps (accumulator)', async () => {
+    const { f, host } = setup({ fixedDt: 0.008 });
+    await host.acquireDevice();
+    const r = recorder();
+    host.addClient(r.client);
+    f.tick();
+    f.tick();
+    f.tick();
+    const [a, b, c] = r.frames;
+    expect(a).toMatchObject({ time: 0, steps: 1, fixedDt: 0.008, index: 0 });
+    expect(b!.dt).toBeCloseTo(0.016, 9);
+    expect(b!.time).toBeCloseTo(0.016, 9);
+    expect(b!.steps).toBe(2);
+    expect(c!.simDt).toBeCloseTo(0.016, 9);
+    expect(host.stats()).toMatchObject({ rendered: 3, steps: 5, droppedSteps: 0 });
+  });
+
+  it('skips ticks below the target interval (divisor) and counts dropped catch-up steps', async () => {
+    const { f, host } = setup({ divisor: 2, fixedDt: 0.016 });
+    await host.acquireDevice();
+    const r = recorder();
+    host.addClient(r.client);
+    for (let i = 0; i < 100; i++) f.tick();
+    // after the interval estimate settles (16 ms ticks), every other tick renders
+    const s = host.stats();
+    expect(s.ticks).toBe(100);
+    expect(s.skipped).toBeGreaterThan(40);
+    expect(r.frames.at(-1)!.dt).toBeCloseTo(0.032, 9);
+    expect(r.frames.at(-1)!.steps).toBe(2);
+  });
+
+  it('one-shot frame callbacks run in the same loop, before the clients', async () => {
+    const { f, host } = setup();
+    const order: string[] = [];
+    host.requestFrame(() => order.push('early')); // before the device: still runs
+    expect(f.pendingCount).toBe(1);
+    f.tick();
+    expect(order).toEqual(['early']);
+    expect(f.pendingCount).toBe(0);
+    await host.acquireDevice();
+    host.addClient({ frame: () => void order.push('client') });
+    const h = host.requestFrame(() => order.push('cancelled'));
+    host.cancelFrame(h);
+    host.requestFrame(() => order.push('shot'));
+    f.tick();
+    expect(order).toEqual(['early', 'shot', 'client']);
+  });
+
+  it('a throwing client does not stop the others or the loop', async () => {
+    const { f, host } = setup();
+    await host.acquireDevice();
+    const r = recorder(1);
+    host.addClient({
+      frame: () => {
+        throw new Error('boom');
+      },
+    });
+    host.addClient(r.client);
+    f.tick();
+    f.tick();
+    expect(r.frames.length).toBe(2);
+  });
+
+  it('device loss stops the loop, clears the device and notifies once', async () => {
+    const { g, f, host } = setup();
+    await host.acquireDevice();
+    const seen: string[] = [];
+    host.onDeviceLost((l) => seen.push(l.reason));
+    host.addClient({ frame: () => {} });
+    g.lose('unknown');
+    await flush();
+    expect(seen).toEqual(['unknown']);
+    expect(host.device).toBeNull();
+    expect(host.lost).toEqual({ reason: 'unknown', message: 'gone' });
+    expect(f.pendingCount).toBe(0);
+  });
+
+  it('no WebGPU: acquire rejects; dispose destroys the device', async () => {
+    const none = new RenderHost({ gpu: undefined, log: quietLog });
+    await expect(none.acquireDevice()).rejects.toThrow(/WebGPU unavailable/);
+    const { g, host } = setup();
+    await host.acquireDevice();
+    host.dispose();
+    expect(g.device.destroy).toHaveBeenCalled();
+    expect(host.device).toBeNull();
+    await expect(host.acquireDevice()).rejects.toThrow(/disposed/);
+  });
+});

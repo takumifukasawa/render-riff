@@ -55,15 +55,29 @@ export function freeParticlesFunction(
   };
 }
 
-export function laneFunction(laneId: string, name: string, defaultText: string): EditableFunction {
+/**
+ * Routes an apply to the engine side (UI registry: the `function.apply` protocol request). Absent
+ * = apply in this module directly (the engine side, and the unit tests).
+ */
+export type FunctionRoute = (id: string, text: string) => Promise<FunctionApplyResult>;
+
+export function laneFunction(
+  laneId: string,
+  name: string,
+  defaultText: string,
+  route?: FunctionRoute,
+): EditableFunction {
+  const id = laneFunctionId(laneId);
   return {
-    id: laneFunctionId(laneId),
+    id,
     label: `${name} · update`,
     group: 'VFX lane',
     sketch: laneSketch(laneId),
     file: 'update.glsl',
     defaultText: () => defaultText,
-    apply: async (text) => toResult(await applyLaneUpdate(laneId, text)),
+    apply: route
+      ? (text) => route(id, text)
+      : async (text) => toResult(await applyLaneUpdate(laneId, text)),
   };
 }
 
@@ -72,7 +86,10 @@ export function laneFunction(laneId: string, name: string, defaultText: string):
  * `fieldUpdate` (fragment id `fieldUpdate`), applied through the stage-3 field pass
  * (`stage3/field/active-field.ts`, queued while the view is closed).
  */
-export function fieldFunction(defaultText: string = DEFAULT_FIELD_UPDATE): EditableFunction {
+export function fieldFunction(
+  defaultText: string = DEFAULT_FIELD_UPDATE,
+  route?: FunctionRoute,
+): EditableFunction {
   return {
     id: FIELD_FUNCTION_ID,
     label: 'Field · fieldUpdate',
@@ -80,7 +97,9 @@ export function fieldFunction(defaultText: string = DEFAULT_FIELD_UPDATE): Edita
     sketch: 'field',
     file: 'fieldUpdate.glsl',
     defaultText: () => defaultText,
-    apply: async (text) => toResult(await applyFieldUpdate(text)),
+    apply: route
+      ? (text) => route(FIELD_FUNCTION_ID, text)
+      : async (text) => toResult(await applyFieldUpdate(text)),
   };
 }
 
@@ -96,10 +115,10 @@ export async function loadFieldSource(api: SketchApi | undefined) {
 }
 
 /** One function per configured lane. */
-export function laneFunctions(config = appLaneConfig()): EditableFunction[] {
+export function laneFunctions(config = appLaneConfig(), route?: FunctionRoute): EditableFunction[] {
   return config.lanes.map((entry) => {
     const e = effectForLane(entry);
-    return laneFunction(e.def.id, e.def.name, e.def.update.source);
+    return laneFunction(e.def.id, e.def.name, e.def.update.source, route);
   });
 }
 
@@ -125,19 +144,26 @@ let registry: FunctionRegistry | null = null;
 let sessions: FunctionSessions | null = null;
 
 /**
- * The app-wide registry. First use registers the stage-1 function (`freeApply` = the Engine's
- * apply controller) and the lane functions; later calls return the same registry.
+ * The app-wide registry. First use registers the stage-1 function (`free.apply` = the Engine's
+ * apply controller) and the lane functions; later calls return the same registry. With
+ * `free.route` EVERY function applies through it instead (the UI: the engine-side dispatch over
+ * the protocol, host/engine-service.ts).
  */
 export function getFunctionRegistry(free?: {
-  apply: (text: string) => Promise<ApplyOutcome> | undefined;
+  apply?: (text: string) => Promise<ApplyOutcome> | undefined;
   defaultText: () => string;
+  route?: FunctionRoute;
 }): FunctionRegistry {
   if (!registry) {
     if (!free) throw new Error('getFunctionRegistry: first call must supply the stage-1 function');
+    const route = free.route;
     registry = new FunctionRegistry();
-    registry.register(freeParticlesFunction(free.apply, free.defaultText));
-    for (const fn of laneFunctions()) registry.register(fn);
-    registry.register(fieldFunction());
+    const freeFn = freeParticlesFunction(free.apply ?? (() => undefined), free.defaultText);
+    registry.register(
+      route ? { ...freeFn, apply: (text) => route(FREE_PARTICLES_FUNCTION_ID, text) } : freeFn,
+    );
+    for (const fn of laneFunctions(undefined, route)) registry.register(fn);
+    registry.register(fieldFunction(undefined, route));
   }
   return registry;
 }

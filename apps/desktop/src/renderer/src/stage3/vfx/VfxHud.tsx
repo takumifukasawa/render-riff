@@ -2,10 +2,12 @@
 // registry params the MIDI targets drive: last writer wins, the HUD shows the current value),
 // awake/asleep, alive count, lane GPU ms (timestamp-query; "cpu" = fallback encode time), update
 // revision, and which function has compile errors (also when another is open in the editor).
-// Polls at 4 Hz. Present in release builds (an operator control, not a dev tool).
-import { useEffect, useRef, useState } from 'react';
-import type { ParamRegistry } from '@render-riff/params';
+// Fed by the engine's 4 Hz `hud.tick` (T403: stats + param values arrive as data; writes go out
+// as `param.set` / `free.reanchor` messages). Present in release builds (an operator control).
+import { useRef, useState } from 'react';
+import type { ParamValue } from '@render-riff/params';
 import { FREE_PARTICLES_LANE_ID, type FreeParticlesStats } from '@render-riff/vfx';
+import type { EngineCommand, Stage3Hud } from '../../host/protocol';
 import type { VfxLaneStats } from './vfx-layer';
 import {
   functionErrors,
@@ -17,6 +19,7 @@ import {
   type FunctionError,
   type LaneControlSpec,
   type LaneState,
+  type ParamAccess,
 } from './lane-controls';
 
 export interface VfxHudSources {
@@ -24,10 +27,8 @@ export interface VfxHudSources {
   stats: () => VfxLaneStats[];
   /** Free-particles lane (draw + sleep + GPU ms). */
   free: () => FreeParticlesStats;
-  /** Place the free-particles cloud again, 1.5 m in front of the phone / free camera. */
-  reanchorFree?: () => void;
-  /** The registry the MIDI targets drive. */
-  registry: ParamRegistry;
+  /** The params the MIDI targets drive (read / write). */
+  registry: ParamAccess;
   /** Diagnostics per editable function id (all of them, not only the open one). */
   diagnostics: (functionId: string) => readonly { message: string }[];
 }
@@ -73,14 +74,45 @@ export function collectRows(src: VfxHudSources): Row[] {
   });
 }
 
-export function VfxHud({ src }: { src: VfxHudSources }) {
-  const [rows, setRows] = useState<Row[]>(() => collectRows(src));
+/**
+ * The HUD's params: the tick's values with this HUD's own writes laid over them until the next
+ * tick arrives (so a click shows at once); writes go to the engine as `param.set`.
+ */
+function useParamAccess(
+  values: Record<string, ParamValue>,
+  send: (c: EngineCommand) => void,
+): ParamAccess {
+  const [local, setLocal] = useState<{
+    base: Record<string, ParamValue>;
+    over: Map<string, ParamValue>;
+  }>(() => ({ base: values, over: new Map() }));
+  const over = local.base === values ? local.over : null;
+  return {
+    get: (id) => (over?.has(id) ? over.get(id) : values[id]),
+    set: (id, value) => {
+      setLocal((prev) => {
+        const next = new Map(prev.base === values ? prev.over : []);
+        next.set(id, value);
+        return { base: values, over: next };
+      });
+      send({ type: 'param.set', id, value });
+    },
+  };
+}
+
+export function VfxHud({
+  hud,
+  send,
+  diagnostics,
+}: {
+  hud: Stage3Hud;
+  send: (c: EngineCommand) => void;
+  diagnostics: (functionId: string) => readonly { message: string }[];
+}) {
+  const registry = useParamAccess(hud.params, send);
   const memory = useRef(new Map<string, number>());
-  const refresh = () => setRows(collectRows(src));
-  useEffect(() => {
-    const id = setInterval(() => setRows(collectRows(src)), 250);
-    return () => clearInterval(id);
-  }, [src]);
+  const rows = collectRows({ stats: () => hud.lanes, free: () => hud.free, registry, diagnostics });
+  const src = { registry, reanchorFree: () => send({ type: 'free.reanchor' }) };
   return (
     <div
       data-layer="operator"
@@ -98,7 +130,6 @@ export function VfxHud({ src }: { src: VfxHudSources }) {
               className={`w-7 rounded px-1 text-center ${r.state.on ? 'bg-emerald-600 text-white' : 'bg-neutral-700 text-neutral-300'}`}
               onClick={() => {
                 toggleLane(src.registry, r.spec, memory.current);
-                refresh();
               }}
             >
               {r.state.on ? 'on' : 'off'}
@@ -117,7 +148,6 @@ export function VfxHud({ src }: { src: VfxHudSources }) {
                   className="h-3 w-24"
                   onChange={(e) => {
                     setLaneThrottle(src.registry, r.spec, Number(e.currentTarget.value));
-                    refresh();
                   }}
                 />
                 <span className="w-8 text-right">{r.state.throttle.toFixed(2)}</span>
