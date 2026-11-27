@@ -33,4 +33,6 @@ export const CHANNELS = {
   placementGet: 'placement:get',
   placementSet: 'placement:set',
   placementChanged: 'placement:changed',
+  /** T423: output page key / editor button -> main: toggle the manual borderless fullscreen. */
+  placementToggleFullscreen: 'placement:toggle-fullscreen',
 } as const;

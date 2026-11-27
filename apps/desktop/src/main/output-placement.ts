@@ -10,6 +10,10 @@
  *   (display unplugged, or it is the editor's own display) falls back to beside the editor.
  * - `createOutputPlacer`: applies a plan to the BrowserWindow (`setBounds`, `showInactive`, optional
  *   always-on-top + all workspaces) and re-places on display added / removed / metrics changed.
+ * - T423: windowed placement is draggable (the output window has a hidden title bar). `windowed`
+ *   settings remember where the user left it; a manual toggle (`decideToggle`, pure) switches
+ *   between borderless fullscreen on the display the window is on and the windowed bounds. The
+ *   manual override is runtime-only and is cleared by choosing a placement in the picker.
  * - `parsePlacementFile` / `serializePlacement`: the persisted choice (never display ids).
  */
 import {
@@ -18,6 +22,7 @@ import {
   type DisplayChoice,
   type PlacementSettings,
   type PlacementState,
+  type ManualMode,
   type PlacementTarget,
 } from '../shared/output-placement';
 import { besideBounds } from './app-windows';
@@ -33,6 +38,13 @@ export interface PlaceDisplay {
   label: string;
 }
 
+/** T423 manual override: the mode and, for `fullscreen`, the display (index in the current list). */
+export interface ManualState {
+  mode: ManualMode;
+  displayIndex: number | null;
+}
+export const AUTO: ManualState = { mode: 'auto', displayIndex: null };
+
 export interface PlacementInput {
   displays: readonly PlaceDisplay[];
   settings: PlacementSettings;
@@ -41,6 +53,8 @@ export interface PlacementInput {
   editor: Rect | null;
   /** Output window size to use when it is not covering a display. */
   size: { width: number; height: number };
+  /** T423 manual override (absent = auto). */
+  manual?: ManualState;
 }
 
 export interface PlacementPlan {
@@ -50,6 +64,8 @@ export interface PlacementPlan {
   bounds: Rect;
   /** Covers a display: always-on-top 'screen-saver' level + visible on all workspaces. */
   alwaysOnTop: boolean;
+  /** T423: a manual fullscreen could not be honoured (its display is gone): the caller drops it. */
+  manualDropped?: boolean;
 }
 
 const centerIn = (r: Rect, d: Rect) => {
@@ -69,8 +85,14 @@ export function displayChoices(displays: readonly PlaceDisplay[]): DisplayChoice
   }));
 }
 
+/** Index of the display whose area holds the centre of `r`, or -1. */
+export function displayIndexAt(r: Rect, displays: readonly PlaceDisplay[]): number {
+  return displays.findIndex((d) => centerIn(r, d.bounds));
+}
+
 export function decidePlacement(i: PlacementInput): PlacementPlan {
   const { displays, settings, editor, size } = i;
+  const manual = i.manual ?? AUTO;
   const bounds = displays.map((d) => d.bounds);
   if (i.background) {
     return {
@@ -81,21 +103,44 @@ export function decidePlacement(i: PlacementInput): PlacementPlan {
       alwaysOnTop: false,
     };
   }
-  const beside = (fellBack: boolean): PlacementPlan => ({
-    target: 'beside',
-    displayIndex: null,
-    fellBack,
-    bounds: editor
+  const besideEditor = (): Rect =>
+    editor
       ? besideBounds(
           editor,
           size,
           displays.map((d) => d.workArea),
         )
-      : { x: 0, y: 0, ...size },
-    alwaysOnTop: false,
+      : { x: 0, y: 0, ...size };
+  const beside = (fellBack: boolean, useSaved = false): PlacementPlan => {
+    // where the user left the window (T423), if still on a display; a fallback never reuses it
+    // (the editor must stay reachable), the plain "beside" choice and the manual windowed mode do
+    const saved = settings.windowed;
+    const keep = useSaved && saved !== undefined && displayIndexAt(saved, displays) >= 0;
+    return {
+      target: 'beside',
+      displayIndex: null,
+      fellBack,
+      bounds: keep ? { ...saved } : besideEditor(),
+      alwaysOnTop: false,
+    };
+  };
+  const cover = (k: number): PlacementPlan => ({
+    target: 'display',
+    displayIndex: k,
+    fellBack: false,
+    bounds: { ...bounds[k]! },
+    alwaysOnTop: settings.alwaysOnTop,
   });
+  if (manual.mode === 'windowed') return beside(false, true);
+  if (manual.mode === 'fullscreen') {
+    const k = manual.displayIndex ?? -1;
+    // the user asked for this display explicitly (the output key brings the window back); if it
+    // is gone, fall back like a chosen display does
+    if (k >= 0 && displays[k] !== undefined) return cover(k);
+    return { ...beside(true), manualDropped: true };
+  }
   const c = settings.choice;
-  if (c.kind === 'beside') return beside(false);
+  if (c.kind === 'beside') return beside(false, true);
   // the editor's display is never covered (the operator would lose the UI)
   const free = (k: number) =>
     displays[k] !== undefined && !(editor && centerIn(editor, bounds[k]!));
@@ -109,14 +154,48 @@ export function decidePlacement(i: PlacementInput): PlacementPlan {
         ? displays.findIndex((d, n) => !d.internal && free(n))
         : displays.findIndex((_, n) => free(n));
   if (k < 0) return beside(true);
-  return {
-    target: 'display',
-    displayIndex: k,
-    fellBack: false,
-    bounds: { ...bounds[k]! },
-    alwaysOnTop: settings.alwaysOnTop,
-  };
+  return cover(k);
 }
+
+/**
+ * T423: what the manual fullscreen toggle does (pure).
+ * - fullscreen now -> windowed (last windowed bounds, else beside the editor).
+ * - windowed now -> fullscreen on the display the window is on (its centre); `windowBounds` null or
+ *   on no display -> no change (null). Background mode: there is no real window position, so the
+ *   toggle flips a logical state over the primary display and the window itself stays off-screen.
+ */
+export function decideToggle(t: {
+  fullscreenNow: boolean;
+  windowBounds: Rect | null;
+  displays: readonly PlaceDisplay[];
+  background: boolean;
+}): ManualState | null {
+  if (t.fullscreenNow) return { mode: 'windowed', displayIndex: null };
+  if (t.background) {
+    const p = t.displays.findIndex((d) => d.primary);
+    return { mode: 'fullscreen', displayIndex: p >= 0 ? p : t.displays.length > 0 ? 0 : null };
+  }
+  if (!t.windowBounds) return null;
+  const k = displayIndexAt(t.windowBounds, t.displays);
+  return k < 0 ? null : { mode: 'fullscreen', displayIndex: k };
+}
+
+/** Where the persisted windowed bounds should change to, or null (no change). */
+export function nextWindowedBounds(
+  plan: PlacementPlan,
+  applied: Rect | null,
+  now: Rect,
+  saved: Rect | undefined,
+): Rect | null {
+  if (plan.target !== 'beside') return null;
+  // the placer's own setBounds also raises 'moved': only a real user move counts
+  if (applied && sameRect(applied, now)) return null;
+  if (saved && sameRect(saved, now)) return null;
+  return { ...now };
+}
+
+const sameRect = (a: Rect, b: Rect) =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 export function placementState(i: PlacementInput, plan: PlacementPlan): PlacementState {
   return {
@@ -126,6 +205,8 @@ export function placementState(i: PlacementInput, plan: PlacementPlan): Placemen
     displayIndex: plan.displayIndex,
     fellBack: plan.fellBack,
     background: i.background,
+    manual: i.manual?.mode ?? 'auto',
+    fullscreen: i.background ? i.manual?.mode === 'fullscreen' : plan.target === 'display',
   };
 }
 
@@ -144,7 +225,10 @@ export const serializePlacement = (s: PlacementSettings): string => JSON.stringi
 export interface PlacerWindow {
   isDestroyed(): boolean;
   isVisible(): boolean;
+  getBounds(): Rect;
   setBounds(b: Rect): void;
+  /** macOS, hidden title bar only (T423): the traffic lights, shown while windowed. */
+  setWindowButtonVisibility?(visible: boolean): void;
   showInactive(): void;
   setAlwaysOnTop(flag: boolean, level?: 'screen-saver'): void;
   setVisibleOnAllWorkspaces(visible: boolean, o?: { visibleOnFullScreen?: boolean }): void;
@@ -166,6 +250,10 @@ export interface OutputPlacer {
   place(show?: boolean): PlacementState;
   state(): PlacementState;
   set(next: PlacementSettings): PlacementState;
+  /** T423: manual borderless fullscreen toggle (see `decideToggle`). */
+  toggleFullscreen(): PlacementState;
+  /** T423: the user moved / resized the window; remember it when it is windowed. */
+  noteBounds(b: Rect): void;
 }
 
 export function createOutputPlacer(o: {
@@ -175,13 +263,18 @@ export function createOutputPlacer(o: {
   background: boolean;
   size: { width: number; height: number };
   initial?: PlacementSettings;
+  /** The window has a hidden title bar (foreground macOS): show the traffic lights while windowed. */
+  trafficLights?: boolean;
   /** Called after every `set` (persistence; omitted in background mode). */
   onSettings?: (s: PlacementSettings) => void;
   onChange?: (s: PlacementState) => void;
   log?: (line: string) => void;
 }): OutputPlacer {
   let settings = o.initial ?? DEFAULT_PLACEMENT;
+  let manual: ManualState = AUTO;
   let last: PlacementState | null = null;
+  let lastPlan: PlacementPlan | null = null;
+  let applied: Rect | null = null;
   const input = (): PlacementInput => {
     const primary = o.screen.getPrimaryDisplay().id;
     return {
@@ -196,21 +289,35 @@ export function createOutputPlacer(o: {
       background: o.background,
       editor: o.getEditorBounds(),
       size: o.size,
+      manual,
     };
   };
   const place = (show = false): PlacementState => {
     const inp = input();
     const w = o.getWindow();
     const plan = decidePlacement(inp);
+    if (plan.manualDropped) manual = { mode: 'windowed', displayIndex: null };
+    lastPlan = plan;
+    applied = plan.bounds;
     if (w && !w.isDestroyed()) {
       const on = plan.alwaysOnTop;
       w.setAlwaysOnTop(on, on ? 'screen-saver' : undefined);
       w.setVisibleOnAllWorkspaces(on, { visibleOnFullScreen: on });
       w.setBounds(plan.bounds);
+      // a hidden-title-bar window may be clamped by the OS (e.g. below the menu bar): say so, retry once
+      if (plan.target === 'display' && !sameRect(w.getBounds(), plan.bounds)) {
+        w.setBounds(plan.bounds);
+        if (!sameRect(w.getBounds(), plan.bounds))
+          o.log?.(
+            `[placement] bounds were adjusted by the OS: wanted ${JSON.stringify(plan.bounds)} got ${JSON.stringify(w.getBounds())}`,
+          );
+      }
+      // traffic lights only while windowed (a covered display must show nothing but the image)
+      if (o.trafficLights) w.setWindowButtonVisibility?.(plan.target === 'beside');
       // showInactive() orders the window front: only when it is hidden (first show)
       if (show && !w.isVisible()) w.showInactive();
     }
-    const st = placementState(inp, plan);
+    const st = placementState({ ...inp, manual }, plan);
     last = st;
     o.log?.(
       `[placement] target=${plan.target} display=${plan.displayIndex ?? '-'} fellBack=${plan.fellBack} onTop=${plan.alwaysOnTop} background=${o.background}`,
@@ -227,9 +334,46 @@ export function createOutputPlacer(o: {
     place,
     state: () => last ?? place(false),
     set(next) {
-      settings = next;
-      o.onSettings?.(next);
+      // the editor's copy never carries newer windowed bounds than main's own
+      const choiceChanged = JSON.stringify(next.choice) !== JSON.stringify(settings.choice);
+      settings = {
+        choice: next.choice,
+        alwaysOnTop: next.alwaysOnTop,
+        ...(settings.windowed ? { windowed: settings.windowed } : {}),
+      };
+      // picking a placement ends the manual override (the on-top checkbox does not)
+      if (choiceChanged) manual = AUTO;
+      o.onSettings?.(settings);
       return place(false);
+    },
+    toggleFullscreen() {
+      const w = o.getWindow();
+      const winBounds = w && !w.isDestroyed() ? w.getBounds() : null;
+      const inp = input();
+      const fullscreenNow = inp.background
+        ? manual.mode === 'fullscreen'
+        : (lastPlan ?? decidePlacement(inp)).target === 'display';
+      const next = decideToggle({
+        fullscreenNow,
+        windowBounds: winBounds,
+        displays: inp.displays,
+        background: inp.background,
+      });
+      if (!next) return last ?? place(false);
+      // leaving windowed: remember where it was so the toggle back restores it exactly
+      if (!fullscreenNow && !inp.background && winBounds) {
+        settings = { ...settings, windowed: { ...winBounds } };
+        o.onSettings?.(settings);
+      }
+      manual = next;
+      return place(false);
+    },
+    noteBounds(b) {
+      if (o.background || !lastPlan) return;
+      const next = nextWindowedBounds(lastPlan, applied, b, settings.windowed);
+      if (!next) return;
+      settings = { ...settings, windowed: next };
+      o.onSettings?.(settings);
     },
   };
 }

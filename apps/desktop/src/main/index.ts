@@ -28,6 +28,7 @@ import {
   backgroundSwitches,
   isBackgroundMode,
   isOffscreen,
+  outputFrameOptions,
   windowOptionsFor,
 } from './window-options';
 
@@ -70,6 +71,7 @@ const linker = createPortLinker<Electron.MessagePortMain>({
   log: (l) => console.log(l),
 });
 const OUTPUT_SIZE = { width: 1280, height: 800 };
+const outputFrame = outputFrameOptions(process.env, process.platform);
 
 function displayBounds() {
   return screen.getAllDisplays().map((d) => d.bounds);
@@ -85,7 +87,7 @@ function createAppWindow(role: AppRole): BrowserWindow {
     title: ROLE_TITLE[role],
     // The output window is a projection surface: frameless (no title bar / menu bar space) and
     // allowed to be as large as a display so setBounds(display.bounds) is not clamped (T412).
-    ...(output ? { frame: false, enableLargerThanScreen: true } : {}),
+    ...(output ? outputFrame.options : {}),
     ...opts.offscreen,
     show: output ? false : opts.show,
     backgroundColor: '#000000',
@@ -141,15 +143,20 @@ function createOutputWindow(): void {
     screen,
     background,
     size: OUTPUT_SIZE,
+    trafficLights: outputFrame.trafficLights,
     initial: loadPlacementSettings(background),
     onSettings: background ? undefined : savePlacementSettings,
     onChange: (st) => {
-      const ed = live('editor');
-      if (ed && !ed.webContents.isDestroyed()) ed.webContents.send(CHANNELS.placementChanged, st);
+      // both pages: the editor's picker / button and the output page's drag strip (T423)
+      for (const w of [live('editor'), live('output')])
+        if (w && !w.webContents.isDestroyed()) w.webContents.send(CHANNELS.placementChanged, st);
     },
     log: (l) => console.log(l),
   });
   const win = createAppWindow('output');
+  // the user dragged / resized the windowed output: remember it (T423; ignored in background mode)
+  win.on('moved', () => placer?.noteBounds(win.getBounds()));
+  win.on('resized', () => placer?.noteBounds(win.getBounds()));
   // Monitor windows (T421) are children of the output page (its renderer draws into them).
   installMonitorWindows(win, process.env, displayBounds);
   capture?.attachWindow(win);

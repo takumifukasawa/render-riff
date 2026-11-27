@@ -5,6 +5,7 @@ import {
   isOffscreen,
   offscreenPosition,
   OFFSCREEN_GAP,
+  outputFrameOptions,
   windowOptionsFor,
 } from './window-options';
 
@@ -78,5 +79,28 @@ describe('backgroundSwitches', () => {
       'disable-background-timer-throttling',
     ]);
     expect(backgroundSwitches({ CLAUDECODE: '1' })).toHaveLength(3);
+  });
+});
+
+describe('outputFrameOptions (T423)', () => {
+  it('macOS foreground: hidden title bar with traffic lights, never frame:false', () => {
+    const f = outputFrameOptions({}, 'darwin');
+    expect(f.options).toMatchObject({ titleBarStyle: 'hidden', enableLargerThanScreen: true });
+    expect(f.options).not.toHaveProperty('frame');
+    expect(f.trafficLights).toBe(true);
+  });
+  it('background mode: frameless on every platform (off-screen clamp), no traffic lights', () => {
+    for (const p of ['darwin', 'win32', 'linux']) {
+      const f = outputFrameOptions({ RENDER_RIFF_BACKGROUND: '1' }, p);
+      expect(f.options).toEqual({ frame: false, enableLargerThanScreen: true });
+      expect(f.trafficLights).toBe(false);
+    }
+    expect(outputFrameOptions({ CLAUDECODE: '1' }, 'darwin').trafficLights).toBe(false);
+  });
+  it('other platforms foreground: frameless, the page drag strip moves it', () => {
+    expect(outputFrameOptions({}, 'win32').options).toEqual({
+      frame: false,
+      enableLargerThanScreen: true,
+    });
   });
 });

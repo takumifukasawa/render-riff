@@ -30,8 +30,20 @@ export function placementOptions(
   ];
 }
 
+/** The output page shows its drag strip only while the window is a normal (windowed) one. */
+export const showsDragStrip = (s: PlacementState | null): boolean => s?.target === 'beside';
+
+export function fullscreenButtonLabel(s: PlacementState): string {
+  return s.fullscreen ? 'windowed' : 'fullscreen';
+}
+
 export function placementStatus(s: PlacementState): string {
-  if (s.background) return 'background mode: stays off-screen';
+  if (s.background)
+    return s.fullscreen
+      ? 'background mode: stays off-screen (fullscreen toggled)'
+      : 'background mode: stays off-screen';
+  if (s.target === 'display' && s.manual === 'fullscreen')
+    return `fullscreen on display ${(s.displayIndex ?? 0) + 1}`;
   if (s.target === 'display') return `on display ${(s.displayIndex ?? 0) + 1}`;
   return s.fellBack ? 'beside the editor (chosen display not available)' : 'beside the editor';
 }

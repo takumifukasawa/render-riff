@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PLACEMENT, type PlacementSettings } from '../shared/output-placement';
 import {
+  AUTO,
   createOutputPlacer,
   decidePlacement,
+  decideToggle,
+  nextWindowedBounds,
   displayChoices,
   parsePlacementFile,
   serializePlacement,
@@ -10,7 +13,7 @@ import {
   type PlacementInput,
   type PlacerScreen,
 } from './output-placement';
-import { isOffscreen } from './window-options';
+import { isOffscreen, type Rect } from './window-options';
 
 const disp = (x: number, w: number, h: number, o: Partial<PlaceDisplay> = {}): PlaceDisplay => ({
   bounds: { x, y: 0, width: w, height: h },
@@ -154,10 +157,15 @@ describe('createOutputPlacer', () => {
       },
     };
     let visible = false;
+    let bounds = { x: 1400, y: 100, width: 1280, height: 800 };
     const win = {
       isDestroyed: () => false,
       isVisible: () => visible,
-      setBounds: vi.fn(),
+      getBounds: () => bounds,
+      setWindowButtonVisibility: vi.fn(),
+      setBounds: vi.fn((b: typeof bounds) => {
+        bounds = b;
+      }),
       showInactive: vi.fn(() => {
         visible = true;
       }),
@@ -241,5 +249,221 @@ describe('createOutputPlacer', () => {
     f.handlers['display-added']!();
     const b2 = f.win.setBounds.mock.calls.at(-1)![0] as typeof b;
     expect(isOffscreen(b2, [builtin.bounds, projector.bounds, second.bounds])).toBe(true);
+  });
+});
+
+describe('manual fullscreen toggle (T423)', () => {
+  const ds = [builtin, projector];
+  const W = { x: 1600, y: 120, width: 1000, height: 600 }; // dragged onto the projector
+  const R = { x: 200, y: 100, width: 900, height: 500 };
+
+  it('decideToggle: windowed -> fullscreen on the display the window centre is on', () => {
+    expect(
+      decideToggle({ fullscreenNow: false, windowBounds: W, displays: ds, background: false }),
+    ).toEqual({ mode: 'fullscreen', displayIndex: 1 });
+    expect(
+      decideToggle({ fullscreenNow: false, windowBounds: R, displays: ds, background: false }),
+    ).toEqual({ mode: 'fullscreen', displayIndex: 0 });
+  });
+  it('decideToggle: fullscreen -> windowed; no window / off every display -> no change', () => {
+    expect(
+      decideToggle({ fullscreenNow: true, windowBounds: W, displays: ds, background: false }),
+    ).toEqual({ mode: 'windowed', displayIndex: null });
+    expect(
+      decideToggle({ fullscreenNow: false, windowBounds: null, displays: ds, background: false }),
+    ).toBeNull();
+    expect(
+      decideToggle({
+        fullscreenNow: false,
+        windowBounds: { x: 9000, y: 0, width: 100, height: 100 },
+        displays: ds,
+        background: false,
+      }),
+    ).toBeNull();
+  });
+  it('decideToggle: background flips a logical state over the primary display', () => {
+    const t = (fullscreenNow: boolean) =>
+      decideToggle({ fullscreenNow, windowBounds: null, displays: ds, background: true });
+    expect(t(false)).toEqual({ mode: 'fullscreen', displayIndex: 0 });
+    expect(t(true)).toEqual({ mode: 'windowed', displayIndex: null });
+  });
+
+  it('decidePlacement: manual fullscreen covers its display; windowed reuses saved bounds', () => {
+    const fs = decidePlacement(input({ manual: { mode: 'fullscreen', displayIndex: 1 } }));
+    expect(fs).toMatchObject({ target: 'display', displayIndex: 1 });
+    expect(fs.bounds).toEqual(projector.bounds);
+    const win = decidePlacement(
+      input({
+        settings: { ...pick({ kind: 'external' }), windowed: W },
+        manual: { mode: 'windowed', displayIndex: null },
+      }),
+    );
+    expect(win).toMatchObject({ target: 'beside', fellBack: false });
+    expect(win.bounds).toEqual(W);
+  });
+  it('decidePlacement: windowed without saved bounds, or saved bounds off every display -> beside the editor', () => {
+    const none = decidePlacement(input({ manual: { mode: 'windowed', displayIndex: null } }));
+    const stale = decidePlacement(
+      input({
+        settings: { ...DEFAULT_PLACEMENT, windowed: { x: 9000, y: 0, width: 500, height: 300 } },
+      }),
+    );
+    expect(none.bounds).toEqual(stale.bounds);
+  });
+  it('decidePlacement: manual fullscreen on an unplugged display falls back beside and is dropped', () => {
+    const p = decidePlacement(
+      input({ displays: [builtin], manual: { mode: 'fullscreen', displayIndex: 1 } }),
+    );
+    expect(p).toMatchObject({ target: 'beside', fellBack: true, manualDropped: true });
+  });
+  it('decidePlacement: a fallback never reuses saved windowed bounds', () => {
+    const p = decidePlacement(
+      input({
+        displays: [builtin],
+        settings: { ...pick({ kind: 'external' }), windowed: R },
+      }),
+    );
+    expect(p).toMatchObject({ target: 'beside', fellBack: true });
+    expect(p.bounds).not.toEqual(R);
+  });
+  it('nextWindowedBounds: only a real windowed move counts', () => {
+    const plan = decidePlacement(input({}));
+    expect(nextWindowedBounds(plan, plan.bounds, plan.bounds, undefined)).toBeNull();
+    expect(nextWindowedBounds(plan, plan.bounds, W, undefined)).toEqual(W);
+    expect(nextWindowedBounds(plan, plan.bounds, W, W)).toBeNull();
+    const cover = decidePlacement(input({ settings: pick({ kind: 'external' }) }));
+    expect(nextWindowedBounds(cover, cover.bounds, W, undefined)).toBeNull();
+  });
+
+  const make = (
+    f: ReturnType<typeof placerFake>,
+    o: { background?: boolean; settings?: PlacementSettings } = {},
+  ) => {
+    const saved: PlacementSettings[] = [];
+    const placer = createOutputPlacer({
+      getWindow: () => f.win,
+      getEditorBounds: () => (o.background ? null : editorOnBuiltin),
+      screen: f.screen,
+      background: o.background ?? false,
+      size: SIZE,
+      trafficLights: !o.background,
+      initial: o.settings,
+      onSettings: (s) => saved.push(s),
+    });
+    return { placer, saved };
+  };
+  const placerFake = (list: PlaceDisplay[]) => {
+    const handlers: Record<string, () => void> = {};
+    let cur = list;
+    let bounds = { x: 1700, y: 100, width: 1000, height: 600 };
+    const win = {
+      isDestroyed: () => false,
+      isVisible: () => true,
+      getBounds: () => bounds,
+      setWindowButtonVisibility: vi.fn(),
+      setBounds: vi.fn((b: typeof bounds) => {
+        bounds = b;
+      }),
+      showInactive: vi.fn(),
+      setAlwaysOnTop: vi.fn(),
+      setVisibleOnAllWorkspaces: vi.fn(),
+    };
+    const screen: PlacerScreen = {
+      getAllDisplays: () => cur.map((d, i) => ({ ...d, id: i + 1 })),
+      getPrimaryDisplay: () => ({ id: 1 }),
+      on: (ev, cb) => {
+        handlers[ev] = cb;
+      },
+    };
+    return {
+      win,
+      screen,
+      handlers,
+      setDisplays: (n: PlaceDisplay[]) => (cur = n),
+      move: (b: typeof bounds) => (bounds = b),
+    };
+  };
+
+  it("placer: windowed -> toggle covers the window's display, toggle again restores the exact bounds", () => {
+    const f = placerFake([builtin, projector]);
+    const { placer, saved } = make(f);
+    placer.place(false); // beside
+    f.move(W); // the user dragged it onto the projector
+    placer.noteBounds(W);
+    expect(saved.at(-1)!.windowed).toEqual(W);
+
+    const st = placer.toggleFullscreen();
+    expect(st).toMatchObject({
+      target: 'display',
+      displayIndex: 1,
+      manual: 'fullscreen',
+      fullscreen: true,
+    });
+    expect(f.win.setBounds).toHaveBeenLastCalledWith(projector.bounds);
+    expect(f.win.setWindowButtonVisibility).toHaveBeenLastCalledWith(false);
+
+    const back = placer.toggleFullscreen();
+    expect(back).toMatchObject({ target: 'beside', manual: 'windowed', fullscreen: false });
+    expect(f.win.setBounds).toHaveBeenLastCalledWith(W);
+    expect(f.win.setWindowButtonVisibility).toHaveBeenLastCalledWith(true);
+  });
+  it('placer: placed on a display by choice, the toggle returns to windowed; picking again re-covers', () => {
+    const f = placerFake([builtin, projector]);
+    const { placer } = make(f);
+    placer.set(pick({ kind: 'external' }));
+    expect(placer.state()).toMatchObject({ target: 'display', manual: 'auto' });
+    expect(placer.toggleFullscreen()).toMatchObject({ target: 'beside', manual: 'windowed' });
+    // the windowed window sits beside the editor (display 0), so that is the display it covers now
+    expect(placer.toggleFullscreen()).toMatchObject({ target: 'display', displayIndex: 0 });
+    placer.toggleFullscreen(); // windowed again
+    // picking a different placement ends the override; the same choice with a flag does not
+    expect(placer.set({ ...pick({ kind: 'external' }, true) })).toMatchObject({ target: 'beside' });
+    expect(placer.set(pick({ kind: 'display', index: 1 }))).toMatchObject({
+      target: 'display',
+      manual: 'auto',
+    });
+  });
+  it('placer: unplugging the display of a manual fullscreen falls back beside and stays windowed', () => {
+    const f = placerFake([builtin, projector]);
+    const { placer } = make(f);
+    placer.noteBounds(W);
+    placer.toggleFullscreen();
+    f.setDisplays([builtin]);
+    f.handlers['display-removed']!();
+    expect(placer.state()).toMatchObject({ target: 'beside', fellBack: true, manual: 'windowed' });
+    f.setDisplays([builtin, projector]);
+    f.handlers['display-added']!();
+    expect(placer.state()).toMatchObject({ target: 'beside', manual: 'windowed' });
+  });
+  it("placer: the editor's stale copy of the settings never overwrites the windowed bounds", () => {
+    const f = placerFake([builtin, projector]);
+    const { placer } = make(f);
+    placer.place(false);
+    placer.noteBounds(W);
+    const st = placer.set(DEFAULT_PLACEMENT);
+    expect(st.settings.windowed).toEqual(W);
+  });
+  it('placer: background mode flips the logical state but the window stays off-screen', () => {
+    const f = placerFake([builtin, projector]);
+    const { placer, saved } = make(f, { background: true });
+    placer.place(false);
+    const check = (st: ReturnType<typeof placer.state>) => {
+      expect(st.target).toBe('offscreen');
+      const b = f.win.setBounds.mock.calls.at(-1)![0] as Rect;
+      expect(isOffscreen(b, [builtin.bounds, projector.bounds])).toBe(true);
+      expect(f.win.setAlwaysOnTop).toHaveBeenLastCalledWith(false, undefined);
+    };
+    const on = placer.toggleFullscreen();
+    check(on);
+    expect(on).toMatchObject({ manual: 'fullscreen', fullscreen: true, background: true });
+    const off = placer.toggleFullscreen();
+    check(off);
+    expect(off).toMatchObject({ manual: 'windowed', fullscreen: false });
+    placer.noteBounds(W); // a (bogus) move event in background mode is ignored
+    expect(saved.every((s) => s.windowed === undefined)).toBe(true);
+    expect(f.win.showInactive).not.toHaveBeenCalled();
+  });
+  it('AUTO is the no-override default', () => {
+    expect(AUTO).toEqual({ mode: 'auto', displayIndex: null });
   });
 });

@@ -2,6 +2,7 @@
 // is): the command is accepted and remembered, but the output window stays off-screen and never
 // takes focus. Real-display placement is a human check (docs/references/output-placement-checklist.md).
 import type { ElectronApplication } from '@playwright/test';
+import { FULLSCREEN_PLAYWRIGHT } from '../src/shared/fullscreen-key';
 import { expect, test } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
@@ -58,5 +59,60 @@ test('background mode: sending the output to a display keeps the window off-scre
   expect(bad).toBe('rejected');
   expect(await outputState(app)).toMatchObject({ off: true });
   // and the output keeps drawing
+  await hook.waitFrames(10);
+});
+
+// T423: the manual borderless fullscreen toggle (panel button, key on the output window, IPC) in
+// BACKGROUND mode: the logical state flips, the window never leaves its off-screen position, never
+// takes focus, and the output page shows no drag strip (nothing but the image is ever drawn over
+// the canvas). The frontmost app / topmost window is watched by running this spec under
+// scripts/frontmost-watch.sh (see docs/references/output-placement-checklist.md).
+test('background mode: the manual fullscreen toggle keeps the window off-screen and unfocused', async ({
+  hook,
+}) => {
+  const { editor, app, page } = hook;
+  const button = editor.getByTestId('placement-fullscreen');
+  await expect(button).toBeVisible();
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await expect(button).toHaveAttribute('title', /Cmd\/Ctrl\+Shift\+F/);
+  const stable = async () => {
+    expect(await outputState(app)).toMatchObject({ off: true, focused: false, onTop: false });
+    await expect(page.getByTestId('output-drag-strip')).toHaveCount(0);
+  };
+
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  expect(await editor.evaluate(() => window.api!.placement.get())).toMatchObject({
+    target: 'offscreen',
+    background: true,
+    manual: 'fullscreen',
+    fullscreen: true,
+  });
+  await stable();
+
+  // the key on the OUTPUT window toggles back (the output page handles it, main applies it)
+  await page.keyboard.press(FULLSCREEN_PLAYWRIGHT);
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(await editor.evaluate(() => window.api!.placement.get())).toMatchObject({
+    target: 'offscreen',
+    manual: 'windowed',
+    fullscreen: false,
+  });
+  await stable();
+
+  // and the IPC form (what both of them use), twice
+  for (const want of [true, false]) {
+    const st = await editor.evaluate(() => window.api!.placement.toggleFullscreen());
+    expect(st).toMatchObject({ target: 'offscreen', fullscreen: want });
+    await stable();
+  }
+  // picking a placement ends the override
+  await editor.getByTestId('placement-select').selectOption('display:0');
+  expect(await editor.evaluate(() => window.api!.placement.get())).toMatchObject({
+    target: 'offscreen',
+    manual: 'auto',
+  });
+  await editor.getByTestId('placement-select').selectOption('beside');
+  await stable();
   await hook.waitFrames(10);
 });

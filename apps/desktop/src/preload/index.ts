@@ -28,6 +28,8 @@ function createPlacementApi(): PreloadApi['placement'] {
     get: () => ipcRenderer.invoke(CHANNELS.placementGet) as Promise<PlacementState>,
     set: (settings) =>
       ipcRenderer.invoke(CHANNELS.placementSet, settings) as Promise<PlacementState>,
+    toggleFullscreen: () =>
+      ipcRenderer.invoke(CHANNELS.placementToggleFullscreen) as Promise<PlacementState>,
     onChange: (cb) => {
       const listener = (_e: unknown, s: PlacementState) => cb(s);
       ipcRenderer.on(CHANNELS.placementChanged, listener);
