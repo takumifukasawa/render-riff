@@ -171,6 +171,53 @@ max stored value 2^31 (`FIELD_FIXED_SCALE`, `FIELD_MAX_FIXED`).
 `fieldTemplateLayout()`. The desktop compiler utility routes fragment id
 `fieldUpdate` to it (`compileOptionsFor`).
 
+## Fragment templates
+
+`src/fragment_template.rs` (T401, decision 0011 #7 / #8) adds the stage-4
+fragment path. `compile_glsl(src, naga::ShaderStage)` is the generic entry (vertex /
+fragment / compute; `compile_glsl_compute` is a wrapper); the templates assemble the
+user GLSL into a host-owned fragment shader and compile it with `ShaderStage::Fragment`.
+Errors from naga and Tint map back through the same WGSL -> GLSL map.
+
+Two modes, one input contract (`FRAGMENT_PRELUDE`, bind group 0):
+
+| binding | GLSL | WebGPU |
+| ------- | ---- | ------ |
+| 0 | `uniform Frame { vec2 resolution; float time; float deltaTime; vec4 audioPacked[2]; vec4 midiPacked[4]; vec4 paramsPacked[4]; }` | uniform, 176 B |
+| 1 | `texture2D rrPrevTex` (previous frame) | float, filterable |
+| 2 | `texture2D rrCaptureTex` (capture RGB) | float, filterable |
+| 3 | `texture2D rrDepthTex` (capture depth) | unfilterable-float, `rrDepthFetch` only |
+| 4 | `sampler rrSmp` | filtering |
+| 5 | `texture2D rrSceneTex` (pass input; the slot's source) | float, filterable |
+
+In: `vec2 vUv` (location 0, from the library full-screen vertex shader
+`FULLSCREEN_VERTEX_WGSL`, entry `vs`). Out: `vec4 outColor` (location 0).
+Helpers (explicit LOD / texelFetch only): `rr{Scene,Prev,Capture}Lod(uv, lod)`,
+`rr{Scene,Prev,Capture}Fetch(ivec2)`, `rrDepthFetch(ivec2)`; `rrParam(i)` (16),
+`rrMidi(i)` (16), `rrAudio(i)` (8) read the packed arrays.
+
+- **Slot `grade`** (`compile(src, { template: 'fragmentGrade' })`, fragment id `grade`):
+  `vec3 grade(vec3 color, vec2 uv)`. The template `main` reads `rrSceneTex` at the pixel,
+  calls the slot in uniform control flow, replaces NaN with 0 and clamps to `[0, 65000]`
+  (decision 0011 #15), keeps alpha. A slot fragment may not use `texture*`, `dFdx/dFdy`,
+  `fwidth` (list: `SLOT_FORBIDDEN`): a located `template` diagnostic names the helpers to use.
+  New slots (`surface()`, `map(p)`) add a `FragmentKind` variant with its own `main`; the
+  prelude, lint and compile path are shared.
+- **Full pass** (`template: 'fragmentFull'`, fragment id `fragmentPass`): the user fragment
+  is the whole shader (`void main()`), raw texture objects included. WebGPU may reject it
+  (uniformity); the error maps to the GLSL line. Probe set: `docs/references/tint-probes.md`.
+
+`fragmentTemplateLayout()` (WASM) returns the bindings, the `Frame` layout, the library
+vertex shader and the forbidden list. The desktop utility routes fragment ids `grade` and
+`fragmentPass` to these templates (`compileOptionsFor`). The pass that uses them is T409.
+
+### std140 uniform arrays
+
+`compile_glsl` rejects `float` / `int` / `uint` / `vec2` arrays in any `uniform` block
+(`uniform_layout_diagnostics`): Chromium's `uniform_buffer_standard_layout` makes Tint accept
+the tight WGSL stride while GLSL std140 pads to 16 bytes, so the shader would read wrong
+data. Pack into `vec4` arrays. (`matCx2` is already refused by naga's parser.)
+
 ## WASM
 
 `crates/shader-compiler-wasm` (cdylib, wasm-bindgen `=0.2.130`,

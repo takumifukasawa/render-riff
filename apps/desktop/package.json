@@ -14,7 +14,9 @@
     "pretest:e2e": "bash ../../scripts/ensure-wasm.sh",
     "test:e2e": "npm run build:e2e && RENDER_RIFF_BACKGROUND=1 playwright test",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.web-test.json && tsc --noEmit -p tsconfig.e2e.json",
-    "package:dir": "bash ../../scripts/package-dir.sh"
+    "package:dir": "bash ../../scripts/package-dir.sh",
+    "test:tint-probes": "npm run build:e2e && RENDER_RIFF_BACKGROUND=1 playwright test e2e/tint-probes.spec.ts",
+    "pretest:tint-probes": "bash ../../scripts/ensure-wasm.sh"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.1",
