@@ -13,91 +13,103 @@ import { type EditorDiagnostic, toLintDiagnostics } from './diagnostics';
 import { glsl } from './glsl';
 import { editorKeymap } from './keymap';
 import { vjHighlighting, vjTheme } from './theme';
-
 /** Imperative CodeMirror 6 wrapper. Create once, `destroy()` on unmount (StrictMode-safe). */
-export class CodeEditor {
-  private view: EditorView | null = null;
-  private applyCb: (text: string) => void = () => {};
-  private saveCb: (text: string) => void = () => {};
-  private changeCb: (text: string) => void = () => {};
+export type CodeEditor = {
+  view: EditorView | null;
+  applyCb: (text: string) => void;
+  saveCb: (text: string) => void;
+  changeCb: (text: string) => void;
+};
 
-  create(parent: HTMLElement, initialDoc = ''): void {
-    if (this.view) throw new Error('CodeEditor already created');
-    this.view = new EditorView({
-      parent,
-      state: EditorState.create({
-        doc: initialDoc,
-        extensions: [
-          editorKeymap(() => ({
-            apply: (t) => this.applyCb(t),
-            save: (t) => this.saveCb(t),
-          })),
-          EditorView.updateListener.of((u) => {
-            if (u.docChanged) this.changeCb(u.state.doc.toString());
-          }),
-          lineNumbers(),
-          history(),
-          drawSelection(),
-          highlightActiveLine(),
-          indentOnInput(),
-          bracketMatching(),
-          lintGutter(),
-          keymap.of([...defaultKeymap, ...historyKeymap]),
-          glsl,
-          vjTheme,
-          vjHighlighting,
-        ],
-      }),
-    });
-  }
+export function createCodeEditor(): CodeEditor {
+  const self: CodeEditor = {
+    view: null,
+    applyCb: () => {},
+    saveCb: () => {},
+    changeCb: () => {},
+  };
+  return self;
+}
 
-  private need(): EditorView {
-    if (!this.view) throw new Error('CodeEditor not created');
-    return this.view;
-  }
+export function mountCodeEditor(self: CodeEditor, parent: HTMLElement, initialDoc = ''): void {
+  if (self.view) throw new Error('CodeEditor already created');
+  self.view = new EditorView({
+    parent,
+    state: EditorState.create({
+      doc: initialDoc,
+      extensions: [
+        editorKeymap(() => ({
+          apply: (t) => self.applyCb(t),
+          save: (t) => self.saveCb(t),
+        })),
+        EditorView.updateListener.of((u) => {
+          if (u.docChanged) self.changeCb(u.state.doc.toString());
+        }),
+        lineNumbers(),
+        history(),
+        drawSelection(),
+        highlightActiveLine(),
+        indentOnInput(),
+        bracketMatching(),
+        lintGutter(),
+        keymap.of([...defaultKeymap, ...historyKeymap]),
+        glsl,
+        vjTheme,
+        vjHighlighting,
+      ],
+    }),
+  });
+}
 
-  /** Replace the whole document, keeping the cursor where possible. Clears diagnostics. */
-  setDoc(text: string): void {
-    const view = this.need();
-    const { main } = view.state.selection;
-    const len = text.length;
-    view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: text },
-      selection: { anchor: Math.min(main.anchor, len), head: Math.min(main.head, len) },
-    });
-    view.dispatch(setDiagnostics(view.state, []));
-  }
+function needCodeEditor(self: CodeEditor): EditorView {
+  if (!self.view) throw new Error('CodeEditor not created');
+  return self.view;
+}
 
-  getDoc(): string {
-    return this.need().state.doc.toString();
-  }
+/** Replace the whole document, keeping the cursor where possible. Clears diagnostics. */
+export function setDocCodeEditor(self: CodeEditor, text: string): void {
+  const view = needCodeEditor(self);
+  const { main } = view.state.selection;
+  const len = text.length;
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: text },
+    selection: { anchor: Math.min(main.anchor, len), head: Math.min(main.head, len) },
+  });
+  view.dispatch(setDiagnostics(view.state, []));
+}
 
-  /** Underline located diagnostics; positionless ones are ignored here (shown in the panel). */
-  setDiagnostics(list: readonly EditorDiagnostic[]): void {
-    const view = this.need();
-    view.dispatch(setDiagnostics(view.state, toLintDiagnostics(list, view.state.doc.length)));
-  }
+export function getDocCodeEditor(self: CodeEditor): string {
+  return needCodeEditor(self).state.doc.toString();
+}
 
-  onApply(cb: (text: string) => void): void {
-    this.applyCb = cb;
-  }
+/** Underline located diagnostics; positionless ones are ignored here (shown in the panel). */
+export function setDiagnosticsCodeEditor(
+  self: CodeEditor,
+  list: readonly EditorDiagnostic[],
+): void {
+  const view = needCodeEditor(self);
+  view.dispatch(setDiagnostics(view.state, toLintDiagnostics(list, view.state.doc.length)));
+}
 
-  onSave(cb: (text: string) => void): void {
-    this.saveCb = cb;
-  }
+export function onApplyCodeEditor(self: CodeEditor, cb: (text: string) => void): void {
+  self.applyCb = cb;
+}
 
-  /** Fires after every document change (typing and `setDoc`). */
-  onChange(cb: (text: string) => void): void {
-    this.changeCb = cb;
-  }
+export function onSaveCodeEditor(self: CodeEditor, cb: (text: string) => void): void {
+  self.saveCb = cb;
+}
 
-  /** The underlying view (tests and focus handling). */
-  get editorView(): EditorView {
-    return this.need();
-  }
+/** Fires after every document change (typing and `setDoc`). */
+export function onChangeCodeEditor(self: CodeEditor, cb: (text: string) => void): void {
+  self.changeCb = cb;
+}
 
-  destroy(): void {
-    this.view?.destroy();
-    this.view = null;
-  }
+/** The underlying view (tests and focus handling). */
+export function editorViewCodeEditor(self: CodeEditor): EditorView {
+  return needCodeEditor(self);
+}
+
+export function destroyCodeEditor(self: CodeEditor): void {
+  self.view?.destroy();
+  self.view = null;
 }

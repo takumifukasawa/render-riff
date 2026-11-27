@@ -48,155 +48,173 @@ function defaultStorage(): MidiStorage | null {
     return null;
   }
 }
-
-export class MidiInput {
+export type MidiInput = {
   /** Live slot values (shared array; do not mutate). */
-  readonly slots = new Float32Array(MIDI_SLOTS);
+  readonly slots: Float32Array<ArrayBuffer>;
+  readonly requestAccess: () => Promise<MIDIAccess>;
+  readonly storage: MidiStorage | null;
+  access: MIDIAccess | null;
+  initPromise: Promise<void> | null;
+  state: MidiState;
+  readonly slotListeners: Set<SlotsListener>;
+  readonly stateListeners: Set<(s: MidiState) => void>;
+  onMidiSlots(cb: SlotsListener): () => void;
+  getState(): MidiState;
+  subscribe(cb: (s: MidiState) => void): () => void;
+  startLearn(slot: number): void;
+  cancelLearn(): void;
+  resetMapping(): void;
+};
 
-  private readonly requestAccess: () => Promise<MIDIAccess>;
-  private readonly storage: MidiStorage | null;
-  private access: MIDIAccess | null = null;
-  private initPromise: Promise<void> | null = null;
-  private state: MidiState;
-  private readonly slotListeners = new Set<SlotsListener>();
-  private readonly stateListeners = new Set<(s: MidiState) => void>();
-
-  constructor(opts: MidiInputOptions = {}) {
-    this.requestAccess =
+export function createMidiInput(opts: MidiInputOptions = {}): MidiInput {
+  const self = {
+    slots: new Float32Array(MIDI_SLOTS),
+    requestAccess:
       opts.requestAccess ??
       (() =>
         typeof navigator !== 'undefined' && navigator.requestMIDIAccess
           ? navigator.requestMIDIAccess({ sysex: false })
-          : Promise.reject(new Error('Web MIDI unavailable')));
-    this.storage = opts.storage === undefined ? defaultStorage() : opts.storage;
-    this.state = {
-      status: 'idle',
-      devices: [],
-      mapping: this.loadMapping(),
-      learning: null,
-    };
+          : Promise.reject(new Error('Web MIDI unavailable'))),
+    storage: opts.storage === undefined ? defaultStorage() : opts.storage,
+    access: null,
+    initPromise: null,
+    slotListeners: new Set<SlotsListener>(),
+    stateListeners: new Set<(s: MidiState) => void>(),
+    onMidiSlots: (cb) => onMidiSlotsMidiInput(self, cb),
+    getState: () => getStateMidiInput(self),
+    subscribe: (cb) => subscribeMidiInput(self, cb),
+    startLearn: (slot) => startLearnMidiInput(self, slot),
+    cancelLearn: () => cancelLearnMidiInput(self),
+    resetMapping: () => resetMappingMidiInput(self),
+  } as MidiInput;
+  self.state = {
+    status: 'idle',
+    devices: [],
+    mapping: loadMappingMidiInput(self),
+    learning: null,
+  };
+  return self;
+}
+
+/** Idempotent (StrictMode-safe). Never rejects: failure becomes status 'unavailable'. */
+export function initMidiInput(self: MidiInput): Promise<void> {
+  self.initPromise ??= self.requestAccess().then(
+    (access) => {
+      self.access = access;
+      access.onstatechange = () => scanMidiInput(self);
+      scanMidiInput(self);
+      setStateMidiInput(self, { status: 'ready' });
+    },
+    () => setStateMidiInput(self, { status: 'unavailable' }),
+  );
+  return self.initPromise;
+}
+
+export function getStateMidiInput(self: MidiInput): MidiState {
+  return self.state;
+}
+
+export function subscribeMidiInput(self: MidiInput, cb: (s: MidiState) => void): () => void {
+  self.stateListeners.add(cb);
+  return () => self.stateListeners.delete(cb);
+}
+
+/** Subscribe to slot changes (stage-3 lanes). Returns unsubscribe. */
+export function onMidiSlotsMidiInput(self: MidiInput, cb: SlotsListener): () => void {
+  self.slotListeners.add(cb);
+  return () => self.slotListeners.delete(cb);
+}
+
+export function startLearnMidiInput(self: MidiInput, slot: number): void {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= MIDI_SLOTS) return;
+  setStateMidiInput(self, { learning: slot });
+}
+
+export function cancelLearnMidiInput(self: MidiInput): void {
+  setStateMidiInput(self, { learning: null });
+}
+
+export function resetMappingMidiInput(self: MidiInput): void {
+  setMappingMidiInput(self, defaultNanoKontrol2Mapping());
+  setStateMidiInput(self, { learning: null });
+}
+
+export function disposeMidiInput(self: MidiInput): void {
+  if (self.access) self.access.onstatechange = null;
+  detachAllMidiInput(self);
+  self.slotListeners.clear();
+  self.stateListeners.clear();
+}
+
+// --- internals ---
+
+function loadMappingMidiInput(self: MidiInput): (MidiBinding | null)[] {
+  let text: string | null = null;
+  try {
+    text = self.storage?.getItem(STORAGE_KEY) ?? null;
+  } catch {
+    /* storage blocked: default */
   }
+  return parseMapping(text) ?? defaultNanoKontrol2Mapping();
+}
 
-  /** Idempotent (StrictMode-safe). Never rejects: failure becomes status 'unavailable'. */
-  init(): Promise<void> {
-    this.initPromise ??= this.requestAccess().then(
-      (access) => {
-        this.access = access;
-        access.onstatechange = () => this.scan();
-        this.scan();
-        this.setState({ status: 'ready' });
-      },
-      () => this.setState({ status: 'unavailable' }),
-    );
-    return this.initPromise;
+function setMappingMidiInput(self: MidiInput, mapping: (MidiBinding | null)[]): void {
+  try {
+    self.storage?.setItem(STORAGE_KEY, serializeMapping(mapping));
+  } catch {
+    /* not persisted; still applied for this session */
   }
+  setStateMidiInput(self, { mapping });
+}
 
-  getState(): MidiState {
-    return this.state;
-  }
+function setStateMidiInput(self: MidiInput, patch: Partial<MidiState>): void {
+  self.state = { ...self.state, ...patch };
+  for (const cb of self.stateListeners) cb(self.state);
+}
 
-  subscribe(cb: (s: MidiState) => void): () => void {
-    this.stateListeners.add(cb);
-    return () => this.stateListeners.delete(cb);
-  }
+function detachAllMidiInput(self: MidiInput): void {
+  if (!self.access) return;
+  for (const input of self.access.inputs.values()) input.onmidimessage = null;
+}
 
-  /** Subscribe to slot changes (stage-3 lanes). Returns unsubscribe. */
-  onMidiSlots(cb: SlotsListener): () => void {
-    this.slotListeners.add(cb);
-    return () => this.slotListeners.delete(cb);
-  }
-
-  startLearn(slot: number): void {
-    if (!Number.isInteger(slot) || slot < 0 || slot >= MIDI_SLOTS) return;
-    this.setState({ learning: slot });
-  }
-
-  cancelLearn(): void {
-    this.setState({ learning: null });
-  }
-
-  resetMapping(): void {
-    this.setMapping(defaultNanoKontrol2Mapping());
-    this.setState({ learning: null });
-  }
-
-  dispose(): void {
-    if (this.access) this.access.onstatechange = null;
-    this.detachAll();
-    this.slotListeners.clear();
-    this.stateListeners.clear();
-  }
-
-  // --- internals ---
-
-  private loadMapping(): (MidiBinding | null)[] {
-    let text: string | null = null;
-    try {
-      text = this.storage?.getItem(STORAGE_KEY) ?? null;
-    } catch {
-      /* storage blocked: default */
+/** (Re)scan inputs: attach handlers to connected ones, refresh the device list. */
+function scanMidiInput(self: MidiInput): void {
+  if (!self.access) return;
+  const devices: MidiDevice[] = [];
+  for (const input of self.access.inputs.values()) {
+    if (input.state === 'connected') {
+      input.onmidimessage = (e) => onMessageMidiInput(self, e);
+      devices.push({ id: input.id, name: input.name ?? input.id });
+    } else {
+      input.onmidimessage = null;
     }
-    return parseMapping(text) ?? defaultNanoKontrol2Mapping();
   }
+  setStateMidiInput(self, { devices });
+}
 
-  private setMapping(mapping: (MidiBinding | null)[]): void {
-    try {
-      this.storage?.setItem(STORAGE_KEY, serializeMapping(mapping));
-    } catch {
-      /* not persisted; still applied for this session */
-    }
-    this.setState({ mapping });
+function onMessageMidiInput(self: MidiInput, e: MIDIMessageEvent): void {
+  const d = e.data;
+  if (!d || d.length < 3) return;
+  const status = d[0]!;
+  if ((status & 0xf0) !== 0xb0) return; // control change only
+  const channel = status & 0x0f;
+  const cc = d[1]! & 0x7f;
+  const value = (d[2]! & 0x7f) / 127;
+
+  const learning = self.state.learning;
+  if (learning !== null) {
+    setMappingMidiInput(self, bindSlot(self.state.mapping, learning, { channel, cc }));
+    setStateMidiInput(self, { learning: null });
+    self.slots[learning] = value;
+    emitSlotsMidiInput(self);
+    return;
   }
+  const slot = findSlot(self.state.mapping, channel, cc);
+  if (slot < 0) return;
+  self.slots[slot] = value;
+  emitSlotsMidiInput(self);
+}
 
-  private setState(patch: Partial<MidiState>): void {
-    this.state = { ...this.state, ...patch };
-    for (const cb of this.stateListeners) cb(this.state);
-  }
-
-  private detachAll(): void {
-    if (!this.access) return;
-    for (const input of this.access.inputs.values()) input.onmidimessage = null;
-  }
-
-  /** (Re)scan inputs: attach handlers to connected ones, refresh the device list. */
-  private scan(): void {
-    if (!this.access) return;
-    const devices: MidiDevice[] = [];
-    for (const input of this.access.inputs.values()) {
-      if (input.state === 'connected') {
-        input.onmidimessage = (e) => this.onMessage(e);
-        devices.push({ id: input.id, name: input.name ?? input.id });
-      } else {
-        input.onmidimessage = null;
-      }
-    }
-    this.setState({ devices });
-  }
-
-  private onMessage(e: MIDIMessageEvent): void {
-    const d = e.data;
-    if (!d || d.length < 3) return;
-    const status = d[0]!;
-    if ((status & 0xf0) !== 0xb0) return; // control change only
-    const channel = status & 0x0f;
-    const cc = d[1]! & 0x7f;
-    const value = (d[2]! & 0x7f) / 127;
-
-    const learning = this.state.learning;
-    if (learning !== null) {
-      this.setMapping(bindSlot(this.state.mapping, learning, { channel, cc }));
-      this.setState({ learning: null });
-      this.slots[learning] = value;
-      this.emitSlots();
-      return;
-    }
-    const slot = findSlot(this.state.mapping, channel, cc);
-    if (slot < 0) return;
-    this.slots[slot] = value;
-    this.emitSlots();
-  }
-
-  private emitSlots(): void {
-    for (const cb of this.slotListeners) cb(this.slots);
-  }
+function emitSlotsMidiInput(self: MidiInput): void {
+  for (const cb of self.slotListeners) cb(self.slots);
 }

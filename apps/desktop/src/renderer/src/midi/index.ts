@@ -9,10 +9,10 @@ import {
   checkControlBindings,
   applyControlSlots,
 } from '@render-riff/params';
-import { MidiInput } from './midi-input';
+import { type MidiInput, createMidiInput, initMidiInput } from './midi-input';
 import { DEFAULT_MIDI_TARGETS } from './targets';
 
-export { MidiInput } from './midi-input';
+export { createMidiInput, type MidiInput } from './midi-input';
 export type { MidiState, MidiDevice } from './midi-input';
 export { DEFAULT_MIDI_TARGETS } from './targets';
 
@@ -20,8 +20,8 @@ let midi: MidiInput | null = null;
 
 export function getMidi(): MidiInput {
   if (!midi) {
-    midi = new MidiInput();
-    void midi.init();
+    midi = createMidiInput();
+    void initMidiInput(midi);
   }
   return midi;
 }

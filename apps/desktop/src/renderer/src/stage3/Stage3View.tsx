@@ -14,6 +14,7 @@ import { AUTOSHOW, sendStage3 as send, fit16x9, useStage3Input } from './stage3-
 import { shortcutHint } from './view/shortcut-table';
 import type { Stage3ViewState } from './view/stage3-view';
 import { VfxHud } from './vfx/VfxHud';
+import { diagnosticsFunctionSessions } from '../editor/functions/sessions';
 
 const ORIENTATION_MODE_LABEL = { landscape: 'landscape', lock: 'lock', auto4: '4-way' } as const;
 const ORIENTATION_MODE_HINT = {
@@ -84,7 +85,11 @@ function Stage3Canvas() {
         title="Stage-3 view input (the frames are in the output window)"
       />
       {hud ? (
-        <VfxHud hud={hud} send={send} diagnostics={(id) => getFunctionSessions().diagnostics(id)} />
+        <VfxHud
+          hud={hud}
+          send={send}
+          diagnostics={(id) => diagnosticsFunctionSessions(getFunctionSessions(), id)}
+        />
       ) : null}
       {/* ONE bottom-left panel (T316): view state, orientation (+ mode control), field line, foldable
           key hint. z-20: above the editor slot (z-10) in the overlay layout; a dark panel keeps it

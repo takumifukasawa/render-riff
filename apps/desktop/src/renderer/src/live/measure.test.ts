@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ApplySample } from './apply-metrics';
 import { accelBodies, buildMeasureResult } from './measure';
+import { recordApplyMetrics, beginRunApplyMetrics, samplesApplyMetrics } from './apply-metrics';
 
 const sample = (phase: 'first' | 'continuous', pipelineMs: number): ApplySample => ({
   revision: 1,
@@ -52,21 +53,21 @@ describe('accelBodies', () => {
 describe('runMeasure', () => {
   it('reports only samples of its own run and the average fps', async () => {
     const { runMeasure } = await import('./measure');
-    const { ApplyMetrics } = await import('./apply-metrics');
-    const metrics = new ApplyMetrics(256);
-    metrics.record({ ...sample('first', 1), revision: 99 }); // recorded before the run
+    const { createApplyMetrics } = await import('./apply-metrics');
+    const metrics = createApplyMetrics(256);
+    recordApplyMetrics(metrics, { ...sample('first', 1), revision: 99 }); // recorded before the run
     let frames = 0;
     let t = 0;
     let n = 0;
     const result = await runMeasure(
       {
         apply: async () => {
-          metrics.record(sample(n++ === 0 ? 'first' : 'continuous', 2));
+          recordApplyMetrics(metrics, sample(n++ === 0 ? 'first' : 'continuous', 2));
           return { revision: n, status: 'applied' } as never;
         },
         frames: () => (frames += 30),
-        beginRun: (id) => metrics.beginRun(id),
-        samples: (id) => metrics.samples(id),
+        beginRun: (id) => beginRunApplyMetrics(metrics, id),
+        samples: (id) => samplesApplyMetrics(metrics, id),
         now: () => (t += 500),
         meta: () => ({}),
         print: () => {},

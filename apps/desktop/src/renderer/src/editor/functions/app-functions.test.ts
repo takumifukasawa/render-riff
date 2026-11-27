@@ -60,7 +60,7 @@ import {
 } from './app-functions';
 // T411: the engine-side apply / loaders (the output window's route)
 import { directRoute, loadFieldSource, loadLaneSources } from '../../stage3/function-apply';
-import { functionPath } from './registry';
+import { functionPath, listFunctionRegistry, findFunctionRegistry } from './registry';
 
 afterEach(() => {
   resetActiveVfxLayer();
@@ -93,11 +93,11 @@ describe('app editable functions', () => {
   it('registers the stage-1 acceleration first, then one update per configured lane', () => {
     const apply = vi.fn(async () => outcome('applied'));
     const reg = getFunctionRegistry({ apply, defaultText: () => '// accel' });
-    const list = reg.list();
+    const list = listFunctionRegistry(reg);
     expect(list[0]!.id).toBe(FREE_PARTICLES_FUNCTION_ID);
     expect(functionPath(list[0]!)).toBe('sketches/default/acceleration.glsl');
     expect(list.map((f) => f.id)).toContain('vfx.pointcloud.update');
-    const pc = reg.get('vfx.pointcloud.update')!;
+    const pc = findFunctionRegistry(reg, 'vfx.pointcloud.update')!;
     expect(functionPath(pc)).toBe('sketches/vfx-pointcloud/update.glsl');
     expect(pc.defaultText()).toContain('vec3 update(vec3 position');
     // The registry is a singleton: later calls reuse it.
@@ -153,11 +153,11 @@ describe('app editable functions', () => {
 
   it('registers the field fieldUpdate after the lanes, on its own file', () => {
     const reg = getFunctionRegistry({ apply: vi.fn(), defaultText: () => '' });
-    const ids = reg.list().map((f) => f.id);
+    const ids = listFunctionRegistry(reg).map((f) => f.id);
     expect(ids.indexOf(FIELD_FUNCTION_ID)).toBeGreaterThan(ids.indexOf(LANE_ID_FOR_TEST));
     // T409: the post chain's two functions follow the field
     expect(ids.slice(-2)).toEqual([POST_GRADE_FUNCTION_ID, POST_FULLPASS_FUNCTION_ID]);
-    const fn = reg.get(FIELD_FUNCTION_ID)!;
+    const fn = findFunctionRegistry(reg, FIELD_FUNCTION_ID)!;
     expect(functionPath(fn)).toBe('sketches/field/fieldUpdate.glsl');
     expect(fn.defaultText()).toContain('float fieldUpdate(float density');
   });

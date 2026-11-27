@@ -20,7 +20,13 @@ import {
 } from '../../../shared/revision-gate';
 import { fromCompilerDiagnostic, type EditorDiagnostic } from '../editor/diagnostics';
 import { deviceLostText, type ApplyResult } from '../engine/engine';
-import { ApplyMetrics, type ApplyOutcomeStatus, type ApplySample } from './apply-metrics';
+import {
+  ApplyMetrics,
+  type ApplyOutcomeStatus,
+  type ApplySample,
+  createApplyMetrics,
+  recordApplyMetrics,
+} from './apply-metrics';
 import { backmapWebGpuMessage } from './wgsl-backmap';
 import { substituteWgsl, type Substitution, type SubstitutionKind } from './wgsl-substitution';
 
@@ -92,7 +98,7 @@ export function webGpuDiagnostics(
 export function createApplyController(deps: ApplyControllerDeps) {
   const fragmentId = deps.fragmentId ?? 'acceleration';
   const now = deps.now ?? (() => performance.now());
-  const metrics = deps.metrics ?? new ApplyMetrics();
+  const metrics = deps.metrics ?? createApplyMetrics();
   const log = deps.log ?? console;
   const gate = createRevisionGate();
   const target = `${deps.sketchPath}\u0000${fragmentId}`;
@@ -133,7 +139,7 @@ export function createApplyController(deps: ApplyControllerDeps) {
       const end =
         sample.firstFrameAt ?? sample.engineReturnedAt ?? sample.compileReturnedAt ?? now();
       sample.totalMs = end - pressedAt;
-      metrics.record(sample);
+      recordApplyMetrics(metrics, sample);
       if (diagnostics) {
         shown = diagnostics;
         deps.onDiagnostics(diagnostics);

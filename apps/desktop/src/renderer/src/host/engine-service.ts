@@ -35,7 +35,12 @@ import {
   type ApplyController,
   type ApplyOutcome,
 } from '../live/apply-controller';
-import { ApplyMetrics } from '../live/apply-metrics';
+import {
+  createApplyMetrics,
+  subscribeApplyMetrics,
+  samplesApplyMetrics,
+  beginRunApplyMetrics,
+} from '../live/apply-metrics';
 import { MEASURE_COUNT, runMeasure } from '../live/measure';
 import { applyFieldUpdate } from '../stage3/field/active-field';
 import { createStage3Runtime, STAGE3_AUTOSHOW, type Stage3Runtime } from '../stage3/stage3-runtime';
@@ -148,15 +153,16 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         onDiagnostics: (list) => emitDiagnostics(FREE_PARTICLES_FUNCTION_ID, list),
         sketchPath: SKETCH,
         displayPath: SKETCH_PATH,
-        metrics: new ApplyMetrics(
+        metrics: createApplyMetrics(
           256,
           import.meta.env['VITE_APPLY_METRICS'] === '1' ? (line) => console.info(line) : null,
         ),
       })
     : null;
-  controller?.metrics.subscribe(() =>
-    endpoint.emit({ type: 'apply.metrics', samples: controller.metrics.samples() }),
-  );
+  if (controller?.metrics)
+    subscribeApplyMetrics(controller?.metrics, () =>
+      endpoint.emit({ type: 'apply.metrics', samples: samplesApplyMetrics(controller.metrics) }),
+    );
 
   // --- editable functions (engine-side dispatch; ids from app-functions.ts) ------------------
   const appliers = new Map<string, (text: string) => Promise<ApplyOutcome | null>>();
@@ -480,8 +486,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       {
         apply: (text) => controller.apply(text),
         frames: () => engine.getStats().frames,
-        beginRun: (id) => controller.metrics.beginRun(id),
-        samples: (runId) => controller.metrics.samples(runId),
+        beginRun: (id) => beginRunApplyMetrics(controller.metrics, id),
+        samples: (runId) => samplesApplyMetrics(controller.metrics, runId),
         meta: () => ({ ...window.api?.versions, particleCount: engine.getStats().particleCount }),
       },
       count,
@@ -502,7 +508,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     endpoint.emit({ type: 'engine.status', status: engine.getStatus() });
     endpoint.emit({ type: 'stage3.open', open: stage3Open });
     emitMonitors();
-    if (controller) endpoint.emit({ type: 'apply.metrics', samples: controller.metrics.samples() });
+    if (controller)
+      endpoint.emit({ type: 'apply.metrics', samples: samplesApplyMetrics(controller.metrics) });
     emitMidi();
     emitSources();
     endpoint.emit({ type: 'captureDebug.open', open: captureDebugOpen });

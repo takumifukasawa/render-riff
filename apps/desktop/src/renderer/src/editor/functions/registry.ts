@@ -42,49 +42,62 @@ export interface EditableFunction {
 /** Display path of a function's file (diagnostics, switcher tooltip). */
 export const functionPath = (f: Pick<EditableFunction, 'sketch' | 'file'>): string =>
   `sketches/${f.sketch}/${f.file}`;
+export type FunctionRegistry = {
+  readonly fns: EditableFunction[];
+  readonly listeners: Set<() => void>;
+};
 
-export class FunctionRegistry {
-  private readonly fns: EditableFunction[] = [];
-  private readonly listeners = new Set<() => void>();
+export function createFunctionRegistry(): FunctionRegistry {
+  const self: FunctionRegistry = {
+    fns: [],
+    listeners: new Set<() => void>(),
+  };
+  return self;
+}
 
-  /** Registration order = switcher order. Returns an unregister function. */
-  register(fn: EditableFunction): () => void {
-    if (this.fns.some((f) => f.id === fn.id))
-      throw new Error(`duplicate editable function ${fn.id}`);
-    const clash = this.fns.find((f) => f.sketch === fn.sketch && f.file === fn.file);
-    if (clash) throw new Error(`${fn.id} and ${clash.id} share ${functionPath(fn)}`);
-    this.fns.push(fn);
-    this.emit();
-    return () => {
-      const i = this.fns.indexOf(fn);
-      if (i < 0) return;
-      this.fns.splice(i, 1);
-      this.emit();
-    };
-  }
+/** Registration order = switcher order. Returns an unregister function. */
+export function registerFunctionRegistry(self: FunctionRegistry, fn: EditableFunction): () => void {
+  if (self.fns.some((f) => f.id === fn.id)) throw new Error(`duplicate editable function ${fn.id}`);
+  const clash = self.fns.find((f) => f.sketch === fn.sketch && f.file === fn.file);
+  if (clash) throw new Error(`${fn.id} and ${clash.id} share ${functionPath(fn)}`);
+  self.fns.push(fn);
+  emitFunctionRegistry(self);
+  return () => {
+    const i = self.fns.indexOf(fn);
+    if (i < 0) return;
+    self.fns.splice(i, 1);
+    emitFunctionRegistry(self);
+  };
+}
 
-  list(): readonly EditableFunction[] {
-    return [...this.fns];
-  }
+export function listFunctionRegistry(self: FunctionRegistry): readonly EditableFunction[] {
+  return [...self.fns];
+}
 
-  get(id: string): EditableFunction | undefined {
-    return this.fns.find((f) => f.id === id);
-  }
+export function findFunctionRegistry(
+  self: FunctionRegistry,
+  id: string,
+): EditableFunction | undefined {
+  return self.fns.find((f) => f.id === id);
+}
 
-  /** The function after (`step` 1) or before (`step` -1) `id`, wrapping; `id` unknown = first. */
-  cycle(id: string, step: 1 | -1 = 1): EditableFunction | undefined {
-    const n = this.fns.length;
-    if (n === 0) return undefined;
-    const i = this.fns.findIndex((f) => f.id === id);
-    return this.fns[i < 0 ? 0 : (i + step + n) % n];
-  }
+/** The function after (`step` 1) or before (`step` -1) `id`, wrapping; `id` unknown = first. */
+export function cycleFunctionRegistry(
+  self: FunctionRegistry,
+  id: string,
+  step: 1 | -1 = 1,
+): EditableFunction | undefined {
+  const n = self.fns.length;
+  if (n === 0) return undefined;
+  const i = self.fns.findIndex((f) => f.id === id);
+  return self.fns[i < 0 ? 0 : (i + step + n) % n];
+}
 
-  subscribe(cb: () => void): () => void {
-    this.listeners.add(cb);
-    return () => void this.listeners.delete(cb);
-  }
+export function subscribeFunctionRegistry(self: FunctionRegistry, cb: () => void): () => void {
+  self.listeners.add(cb);
+  return () => void self.listeners.delete(cb);
+}
 
-  private emit(): void {
-    for (const l of [...this.listeners]) l();
-  }
+function emitFunctionRegistry(self: FunctionRegistry): void {
+  for (const l of [...self.listeners]) l();
 }

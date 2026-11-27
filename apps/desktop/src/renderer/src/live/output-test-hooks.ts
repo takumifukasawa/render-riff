@@ -5,6 +5,7 @@ import { getEngineService } from '../host/output-boot';
 import { graphTestHook } from '../host/graph-test-hook';
 import { getCaptureSource } from '../capture/shared-sources';
 import type { CaptureLogEntry, RenderRiffTestHook } from './test-hooks';
+import { samplesApplyMetrics } from './apply-metrics';
 
 const CAPTURE_LOG_MAX = 20_000;
 
@@ -54,7 +55,7 @@ export function installOutputTestHooks(): RenderRiffTestHook | null {
     diagnostics: () => ctl.diagnostics(),
     engineStats: () => engine.getStats(),
     readParticles: async (n) => [...(await engine.readParticles(n))],
-    metrics: () => ctl.metrics.samples(),
+    metrics: () => samplesApplyMetrics(ctl.metrics),
     graph: graphTestHook(engine.host),
     userPass: {
       apply: async (id, text) => {
