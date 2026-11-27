@@ -1,3 +1,4 @@
+import { createPanic } from '../host/panic';
 import { ControlBindings, ParamRegistry } from '@render-riff/params';
 import { describe, expect, it } from 'vitest';
 import { createBackgroundParams } from '../stage3/background/params';
@@ -27,7 +28,9 @@ describe('MIDI slot -> param targets', () => {
       'camera.fitMode',
       'camera.orientationMode',
     ]);
-    expect(DEFAULT_MIDI_TARGETS.slice(11).every((t) => t === null)).toBe(true);
+    // T410: slot 11 = the panic action (off / bypass / blackout in thirds); 12..15 unbound
+    expect(DEFAULT_MIDI_TARGETS[11]).toBe('panic.mode');
+    expect(DEFAULT_MIDI_TARGETS.slice(12).every((t) => t === null)).toBe(true);
     // every lane (config lanes + free-particles) has its Throttle on a slot
     for (const id of [...appLaneConfig().lanes.map((l) => l.effect), 'free-particles'])
       expect(DEFAULT_MIDI_TARGETS, id).toContain(`vfx.${id}.throttle`);
@@ -43,6 +46,7 @@ describe('MIDI slot -> param targets', () => {
     reg.register(new FreeParticlesPass({ source: () => null }).params);
     reg.register(createFieldParams());
     reg.register(bindCameraParams(new CameraRig()).params);
+    reg.register(createPanic().set); // slot 11 (T410): the host's panic action
     const slots = new Float32Array(MIDI_SLOTS);
     const b = new ControlBindings(reg, DEFAULT_MIDI_TARGETS, slots);
     expect(b.check()).toEqual([]);

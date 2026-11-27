@@ -9,9 +9,9 @@ Entries below use one heading per item (date + title).
 - WebGPU-only errors in constant-evaluated calls (`smoothstep` with equal edges, `ldexp` overflow) underline the enclosing `vec3(...)` instead of the call (T06), because the WGSL writer inlines constant expressions without a span entry.
 - Accepted for stage 1 as "narrowest available evidence". Fix: record spans for inlined const expressions in `crates/shader-compiler/patches/0002-record-span-map.patch`.
 
-## 2026-11-25 GPU device loss has no recovery
-- After device loss the app shows a diagnostic (final review fix F1) but does not re-create the device, buffers and pipelines; the user must restart.
-- Fix: re-request adapter/device, rebuild buffers (reseed), re-apply the last good WGSL.
+## 2026-11-25 GPU device loss has no recovery — 返済済 (T410)
+- Recovered without a restart since T410 (see architecture.md "Failure modes"): new device, graph rebound, Engine pipelines rebuilt from the last-good WGSL, particles re-seeded.
+- Remaining: no recovery from an uncaptured validation-error storm (no loss occurs there).
 
 ## 2026-11-25 Monospace font not bundled
 - Spec says the font is bundled; which font is still undecided (spec 未確定). Currently the system fallback `ui-monospace, 'SF Mono', Menlo, 'Hiragino Sans'` is used; drop a file per `apps/desktop/src/renderer/src/assets/fonts/README.md`.

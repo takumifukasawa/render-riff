@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CompileRequest } from '../../../shared/compiler-protocol';
+import type { LastGood } from '../../../shared/last-good';
+import type { PreloadApi } from '../../../shared/preload-api';
 import type { Engine, EngineStatus } from '../engine/engine';
 import { resetActiveField } from '../stage3/field/active-field';
 import { resetActiveVfxLayer } from '../stage3/vfx/active-layer';
@@ -86,7 +88,13 @@ function fakeMonitor(name: MonitorName, onClosed: () => void) {
   };
 }
 
-function setup(o: { sendCommand?: (cmd: EngineCommand) => void } = {}) {
+function setup(
+  o: {
+    sendCommand?: (cmd: EngineCommand) => void;
+    ok?: boolean;
+    lastGood?: PreloadApi['lastGood'];
+  } = {},
+) {
   const { client, endpoint } = createInProcessTransport({
     log: { warn: () => {}, error: () => {} },
   });
@@ -99,19 +107,32 @@ function setup(o: { sendCommand?: (cmd: EngineCommand) => void } = {}) {
     sketchPath: req.sketchPath,
     fragmentId: req.fragmentId,
     revision: req.revision,
-    result: null,
-    hostError: 'utility crashed',
+    result: (o.ok ? { wgsl: '/* wgsl */', diagnostics: [], map: [] } : null) as never,
+    hostError: o.ok ? null : 'utility crashed',
     timing: { convertMs: 1, utilityRoundTripMs: 2, ipcRoundTripMs: 3 },
     wasmLoads: 1,
   }));
+  const host = new RenderHost({ gpu: undefined });
+  if (o.ok) {
+    e.raw.applyCompute.mockResolvedValue({
+      kind: 'compute',
+      revision: 1,
+      status: 'applied',
+      messages: [],
+      pipelineError: null,
+      timings: { moduleMs: 0, compilationInfoMs: 0, pipelineMs: 0, firstFrameAt: 1 },
+      deviceLost: null,
+    });
+  }
   const service = startEngineService({
     endpoint,
-    host: new RenderHost({ gpu: undefined }),
+    host,
     engine: e.engine,
     surfaces,
     compiler: { compile, restart: vi.fn(async () => {}) },
     sketch: undefined,
     stage3Open: false,
+    lastGood: o.lastGood,
     setInterval: (cb) => void (hudTick = cb),
     sendCommand: o.sendCommand,
     openMonitor: (name, mo) => {
@@ -129,7 +150,7 @@ function setup(o: { sendCommand?: (cmd: EngineCommand) => void } = {}) {
     'monitor.state',
   ] as const)
     client.on(t, (ev) => events.push(ev));
-  return { client, service, surfaces, events, e, compile, monitors, hud: () => hudTick?.() };
+  return { client, service, surfaces, events, e, compile, host, monitors, hud: () => hudTick?.() };
 }
 
 describe('engine service (engine side of the protocol)', () => {
@@ -215,6 +236,92 @@ describe('engine service (engine side of the protocol)', () => {
     expect(t.engine).toMatchObject({ fps: 120, frames: 7, particleCount: 1000 });
     expect(t.engine.host).toMatchObject({ divisor: 1 });
     expect(t.stage3).toBeNull();
+  });
+
+  it('panic.set / panic.toggle drive the host panic action (toggling the active mode restores)', async () => {
+    const s = setup();
+    s.client.send({ type: 'panic.toggle', mode: 'bypass' });
+    await tick();
+    expect(s.host.panic.mode()).toBe('bypass');
+    s.client.send({ type: 'panic.toggle', mode: 'blackout' });
+    await tick();
+    expect(s.host.panic.mode()).toBe('blackout');
+    s.client.send({ type: 'panic.toggle', mode: 'blackout' });
+    await tick();
+    expect(s.host.panic.mode()).toBe('off');
+    s.client.send({ type: 'panic.set', mode: 'bypass' });
+    await tick();
+    expect(s.host.panic.mode()).toBe('bypass');
+    s.client.send({ type: 'param.set', id: 'panic.mode', value: 'off' });
+    await tick();
+    expect(s.host.panic.mode()).toBe('off');
+    s.hud();
+    await tick();
+    const t = s.events.find((e) => e.type === 'hud.tick') as Extract<
+      EngineEvent,
+      { type: 'hud.tick' }
+    >;
+    expect(t.engine.host).toMatchObject({ panic: 'off', recovery: { state: 'ok' } });
+  });
+
+  it('MIDI slot 11 is the panic param (thirds: off / bypass / blackout) with the stage-3 view closed', async () => {
+    const s = setup();
+    const slots = (v: number) => Array.from({ length: 16 }, (_, i) => (i === 11 ? v : 0));
+    s.client.send({ type: 'midi.slots', slots: slots(0.5) });
+    await tick();
+    expect(s.host.panic.mode()).toBe('bypass');
+    s.client.send({ type: 'midi.slots', slots: slots(1) });
+    await tick();
+    expect(s.host.panic.mode()).toBe('blackout');
+    s.client.send({ type: 'midi.slots', slots: slots(0) });
+    await tick();
+    expect(s.host.panic.mode()).toBe('off');
+  });
+
+  it('last-good: a successful apply saves sources + params; a failed one saves nothing', async () => {
+    const saved: LastGood[] = [];
+    const lastGood = {
+      load: vi.fn(async () => null),
+      save: vi.fn(async (d: LastGood) => void saved.push(d)),
+    };
+    const bad = setup({ lastGood });
+    await bad.client.request('function.apply', { id: 'free-particles.acceleration', text: 'x' });
+    expect(saved).toEqual([]);
+    const s = setup({ ok: true, lastGood });
+    const r = await s.client.request('function.apply', {
+      id: 'free-particles.acceleration',
+      text: 'vec3 acceleration(vec3 p, vec3 v, float t) { return vec3(1.0); }',
+    });
+    expect(r.status).toBe('applied');
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.sources).toEqual({
+      'free-particles.acceleration':
+        'vec3 acceleration(vec3 p, vec3 v, float t) { return vec3(1.0); }',
+    });
+    expect(saved[0]!.params['bloom.enabled']).toBe(true);
+    expect(saved[0]!.params['tonemap.mode']).toBe('aces');
+  });
+
+  it('last-good: at start the saved params apply at once and the sources go through the apply path', async () => {
+    const lastGood = {
+      load: vi.fn(async (): Promise<LastGood> => ({
+        version: 1,
+        sources: { 'free-particles.acceleration': '// restored' },
+        params: { 'bloom.enabled': false, 'tonemap.mode': 'neutral', 'gone.param': 3 },
+      })),
+      save: vi.fn(async () => {}),
+    };
+    const s = setup({ ok: true, lastGood });
+    s.e.emitStatus({ state: 'running' }); // engine ready
+    s.e.raw.getStatus = () => ({ state: 'running' }) as EngineStatus;
+    await s.service.restored;
+    expect(s.host.post.values()).toMatchObject({
+      'bloom.enabled': false,
+      'tonemap.mode': 'neutral',
+    });
+    expect(s.compile).toHaveBeenCalledTimes(1);
+    expect(s.compile.mock.calls[0]![0].code).toBe('// restored');
+    expect(s.e.raw.applyCompute).toHaveBeenCalledTimes(1);
   });
 
   it('compiler.restart is answered after the compiler restarted', async () => {

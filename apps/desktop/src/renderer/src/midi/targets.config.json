@@ -12,7 +12,7 @@
     "camera.cropOffset",
     "camera.fitMode",
     "camera.orientationMode",
-    null,
+    "panic.mode",
     null,
     null,
     null,

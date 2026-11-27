@@ -23,6 +23,13 @@
  * Also: canvas configuration on the device (`configureCanvas`), one-shot frame callbacks in the
  * same loop (`requestFrame`, used by the capture schedulers instead of their own rAF), device-loss
  * notification. Device ownership is here only, so T411 can move the host to the output page.
+ *
+ * Failure modes (T410, decision 0011 #15): device loss is recovered here without an app restart:
+ * a new adapter + device, the graph rebound (declarations and passes stay), then every client's
+ * `onDeviceRestored` handler (ordered) rebuilds its GPU state from its last-good sources, then the
+ * loop restarts (`HostStats.recovery`). The panic action (`panic.ts`: bypass / blackout) and the
+ * post fallback blit (a post pass disabled by an encode throw still leaves an image) are applied in
+ * `renderGraph`.
  */
 import {
   RenderGraph,
@@ -39,8 +46,10 @@ import {
   GRAPH_MONITOR,
   GRAPH_OUTPUT,
   HOST_QUEUES,
+  POST_FALLBACK_PASS,
   PRESENT_MONITOR,
 } from './host-graph';
+import { createPanic, type PanicMode } from './panic';
 import { createPostParams, postSettings, type PostParams } from './post-params';
 import {
   DEFAULT_RENDER_RESOLUTION,
@@ -134,6 +143,18 @@ export interface HostRenderStats {
   views: Array<{ name: string; width: number; height: number }>;
 }
 
+export type RecoveryState = 'ok' | 'recovering' | 'failed';
+
+export interface HostRecoveryStats {
+  state: RecoveryState;
+  /** Completed recoveries since start. */
+  count: number;
+  /** Device loss -> first rendered frame of the last recovery (ms); null before the first. */
+  lastMs: number | null;
+  /** Reason of the last loss ('destroyed', 'unknown', ...); null before the first. */
+  lastReason: string | null;
+}
+
 export interface HostStats {
   ticks: number;
   rendered: number;
@@ -143,6 +164,13 @@ export interface HostStats {
   divisor: number;
   fixedDt: number;
   render: HostRenderStats;
+  recovery: HostRecoveryStats;
+  /** Panic action in effect (T410). */
+  panic: PanicMode;
+  /** The post chain draws the fixed fallback blit (a post pass failed, or panic bypass). */
+  postFallback: boolean;
+  /** Graph passes disabled after a throw (until reset). */
+  failedPasses: string[];
   /** Graph frames each view was executed in, by view name (since it was added). */
   viewFrames: Record<string, number>;
 }
@@ -163,7 +191,16 @@ export interface RenderHostOptions extends TimeAccumulatorOptions {
   divisor?: number;
   /** Largest storage buffer a client will bind (bytes); above 128 MiB the adapter limit is requested. */
   storageBytes?: number;
+  /** Recover from device loss (default true). */
+  recover?: boolean;
+  /** Waits between failed recovery attempts (ms); the last one repeats. After 8 attempts: 'failed'. */
+  recoverDelaysMs?: readonly number[];
+  setTimeout?: (cb: () => void, ms: number) => unknown;
 }
+
+/** Restores a client's GPU state on the new device (see `onDeviceRestored`). */
+export type DeviceRestoreHandler = (device: GPUDevice) => void | Promise<void>;
+const MAX_RECOVERY_ATTEMPTS = 8;
 
 export class RenderHost {
   private readonly gpuApi: GPU | undefined;
@@ -176,6 +213,8 @@ export class RenderHost {
   readonly accumulator: TimeAccumulator;
   /** T407: the post chain's params (`bloom.*`, `tonemap.*`), read by the graph every frame. */
   readonly post: PostParams = createPostParams();
+  /** T410: the panic action (`panic.mode`: off / bypass / blackout), read every frame. */
+  readonly panic = createPanic();
 
   private devicePromise: Promise<GPUDevice> | null = null;
   private dev: GPUDevice | null = null;
@@ -183,6 +222,21 @@ export class RenderHost {
   private lostInfo: DeviceLost | null = null;
   private disposed = false;
   private readonly lostListeners = new Set<(l: DeviceLost) => void>();
+  private readonly failedListeners = new Set<(l: DeviceLost) => void>();
+  private readonly restoreHandlers: Array<{ order: number; cb: DeviceRestoreHandler }> = [];
+  private readonly autoRecover: boolean;
+  private readonly recoverDelays: readonly number[];
+  private readonly timeout: (cb: () => void, ms: number) => unknown;
+  private recovering = false;
+  private recoveryStats: HostRecoveryStats = {
+    state: 'ok',
+    count: 0,
+    lastMs: null,
+    lastReason: null,
+  };
+  private lostAt = 0;
+  private awaitingFirstFrame = false;
+  private postFailed: string[] = [];
 
   private readonly clients: HostClient[] = [];
   private readonly oneShots = new Map<number, (t: number) => void>();
@@ -208,6 +262,9 @@ export class RenderHost {
     this.now = o.now ?? (() => performance.now());
     this.log = o.log ?? console;
     this.storageBytes = o.storageBytes ?? 0;
+    this.autoRecover = o.recover ?? true;
+    this.recoverDelays = o.recoverDelaysMs ?? [100, 250, 500, 1000, 2000];
+    this.timeout = o.setTimeout ?? ((cb, ms) => setTimeout(cb, ms));
     this.skipper = createTimeSkipper({ divisor: o.divisor ?? 1 });
     this.accumulator = createTimeAccumulator(o);
   }
@@ -236,6 +293,18 @@ export class RenderHost {
   }
 
   private async doAcquire(): Promise<GPUDevice> {
+    const device = await this.requestDevice();
+    if (this.disposed) {
+      device.destroy();
+      throw new Error('render host disposed');
+    }
+    this.bindDevice(device);
+    this.ensureLoop();
+    return device;
+  }
+
+  /** Adapter + device (also used by recovery). */
+  private async requestDevice(): Promise<GPUDevice> {
     const api = this.gpuApi;
     if (!api) throw new Error('WebGPU unavailable (navigator.gpu missing)');
     const adapter = await api.requestAdapter({ powerPreference: 'high-performance' });
@@ -249,22 +318,21 @@ export class RenderHost {
     const requiredFeatures: GPUFeatureName[] = adapter.features?.has('timestamp-query')
       ? ['timestamp-query']
       : [];
-    const device = await adapter.requestDevice({ requiredLimits, requiredFeatures });
-    if (this.disposed) {
-      device.destroy();
-      throw new Error('render host disposed');
-    }
-    void device.lost.then((info) => this.onLost(info));
+    return adapter.requestDevice({ requiredLimits, requiredFeatures });
+  }
+
+  /** Make `device` the host device: loss / error listeners, format, graph (created or rebound). */
+  private bindDevice(device: GPUDevice): void {
+    void device.lost.then((info) => this.onLost(device, info));
     device.addEventListener('uncapturederror', (e) => {
       this.log.error(
         `[host] uncaptured WebGPU error: ${(e as GPUUncapturedErrorEvent).error.message}`,
       );
     });
-    this.fmt = api.getPreferredCanvasFormat();
+    this.fmt = this.gpuApi!.getPreferredCanvasFormat();
     this.dev = device;
-    this.createGraph(device, this.fmt);
-    this.ensureLoop();
-    return device;
+    if (this.graph_) this.graph_.rebind(device);
+    else this.createGraph(device, this.fmt);
   }
 
   /** Configure `canvas` for the host device (opaque, preferred format). Needs the device. */
@@ -286,13 +354,90 @@ export class RenderHost {
     return () => void this.lostListeners.delete(cb);
   }
 
-  // No recovery yet (decision 0011 #15 lands in T410): the host stays dead.
-  private onLost(info: GPUDeviceLostInfo): void {
-    if (this.disposed) return; // device.destroy() from dispose()
+  /**
+   * Called once per lost device. Without `recover: false` a new device is acquired and every
+   * client restored (`recover`); until then `device` is null and the loop is stopped.
+   */
+  private onLost(device: GPUDevice, info: GPUDeviceLostInfo): void {
+    if (this.disposed || device !== this.dev) return; // dispose() / an already replaced device
     this.log.error(`[host] device lost (${info.reason}): ${info.message}`);
     this.lostInfo = { reason: info.reason, message: info.message };
+    this.recoveryStats = { ...this.recoveryStats, lastReason: info.reason };
+    this.lostAt = this.now();
     this.stopLoop();
     for (const l of [...this.lostListeners]) l(this.lostInfo);
+    if (this.autoRecover) void this.recover();
+  }
+
+  /**
+   * Client restore handlers run on the new device, lower `order` first (the Engine's simulation
+   * state before the views that draw it). Returns unsubscribe.
+   */
+  onDeviceRestored(cb: DeviceRestoreHandler, order = 0): () => void {
+    const h = { order, cb };
+    this.restoreHandlers.push(h);
+    this.restoreHandlers.sort((a, b) => a.order - b.order);
+    return () => {
+      const i = this.restoreHandlers.indexOf(h);
+      if (i >= 0) this.restoreHandlers.splice(i, 1);
+    };
+  }
+
+  /** Test hook: lose the device on purpose (`device.destroy()`), as a driver reset would. */
+  loseDeviceForTest(): void {
+    this.dev?.destroy();
+  }
+
+  private async recover(): Promise<void> {
+    if (this.recovering) return;
+    this.recovering = true;
+    this.recoveryStats = { ...this.recoveryStats, state: 'recovering' };
+    for (let attempt = 0; !this.disposed; attempt++) {
+      try {
+        const device = await this.requestDevice();
+        if (this.disposed) {
+          device.destroy();
+          return;
+        }
+        this.lostInfo = null;
+        this.bindDevice(device);
+        this.devicePromise = Promise.resolve(device);
+        // A handler that throws fails this attempt: the next one starts on a fresh device.
+        for (const h of [...this.restoreHandlers]) await h.cb(device);
+        if (this.lostInfo) {
+          attempt = -1; // lost again while restoring: start over
+          continue;
+        }
+        this.recovering = false;
+        this.awaitingFirstFrame = true;
+        this.recoveryStats = { ...this.recoveryStats, state: 'ok' };
+        this.log.log('[host] device recovered; waiting for the first frame');
+        this.ensureLoop();
+        return;
+      } catch (e) {
+        this.log.error(`[host] device recovery attempt ${attempt + 1} failed`, e);
+        // drop the half-restored device (its loss must not start another recovery)
+        const bad = this.dev;
+        if (bad && !this.lostInfo) {
+          this.dev = null;
+          bad.destroy();
+        }
+        if (attempt + 1 >= MAX_RECOVERY_ATTEMPTS) break;
+        const wait = this.recoverDelays[Math.min(attempt, this.recoverDelays.length - 1)] ?? 500;
+        await new Promise<void>((r) => void this.timeout(r, wait));
+      }
+    }
+    this.recovering = false;
+    if (this.disposed) return;
+    this.recoveryStats = { ...this.recoveryStats, state: 'failed' };
+    const lost = this.lostInfo ?? { reason: 'unknown', message: 'device recovery failed' };
+    for (const l of [...this.failedListeners]) l(lost);
+  }
+
+  /** Recovery gave up (after the retries): the host stays dead. Returns unsubscribe. */
+  onRecoveryFailed(cb: (l: DeviceLost) => void): () => void {
+    this.failedListeners.add(cb);
+    return () => void this.failedListeners.delete(cb);
   }
 
   dispose(): void {
@@ -321,9 +466,28 @@ export class RenderHost {
     });
     // T405 / T407: linear HDR `scene` -> post (bloom, tonemap, grade) -> `encode` (sRGB, canvas
     // format) -> `hud` -> `present`.
-    declareHostGraph(g, format, postSettings(this.post));
+    declareHostGraph(g, format, postSettings(this.post), () => this.fallbackActive());
     for (const { pass, at } of this.pendingPasses.splice(0)) g.add(pass, at);
     this.graph_ = g;
+  }
+
+  /**
+   * Does the post chain draw the fixed fallback blit this frame: panic bypass, or a post pass was
+   * disabled after an encode throw (`failedPasses`), so the chain still leaves an image.
+   */
+  private fallbackActive(): boolean {
+    return this.panic.mode() === 'bypass' || this.postFailed.length > 0;
+  }
+
+  /** Passes disabled after a throw (until `resetFailedPasses`). */
+  failedPasses(): string[] {
+    return (this.graph_?.errors() ?? []).filter((e) => e.disabled).map((e) => e.pass);
+  }
+
+  /** Give every pass disabled by a throw another try (the fix was applied / the operator asked). */
+  resetFailedPasses(): void {
+    const g = this.graph_;
+    if (g) for (const e of g.errors()) if (e.disabled) g.reset(e.pass);
   }
 
   /** The page's render graph (null before the device). */
@@ -432,6 +596,20 @@ export class RenderHost {
     }
     if (views.length === 0) return;
     this.lastViews = views;
+    const mode = this.panic.mode();
+    // The post chain failed (a pass disabled by a throw): the fallback blit stands in for it.
+    this.postFailed = g
+      .errors()
+      .filter((e) => e.disabled && g.get(e.pass)?.queue === 'post' && e.pass !== POST_FALLBACK_PASS)
+      .map((e) => e.pass);
+    if (mode === 'bypass') {
+      // Skip the post chain and the user passes; the fallback blit then feeds `encode` the scene.
+      const skip = g
+        .passes()
+        .filter((p) => (p.queue === 'post' && p.name !== POST_FALLBACK_PASS) || p.user)
+        .map((p) => p.name);
+      for (const v of views) v.exclude = [...(v.exclude ?? []), ...skip];
+    }
     try {
       const encoder = device.createCommandEncoder({ label: 'host graph' });
       // ONE encoder, ONE submit per frame: the compute nodes (VFX lanes, field, the stage-1
@@ -443,8 +621,19 @@ export class RenderHost {
         steps: f.steps,
         fixedDt: f.fixedDt,
       });
+      if (mode === 'blackout') blackoutOutputs(encoder, views);
       device.queue.submit([encoder.finish()]);
       g.afterSubmit(device.queue);
+      if (this.awaitingFirstFrame) {
+        this.awaitingFirstFrame = false;
+        const ms = this.now() - this.lostAt;
+        this.recoveryStats = {
+          ...this.recoveryStats,
+          count: this.recoveryStats.count + 1,
+          lastMs: ms,
+        };
+        this.log.log(`[host] first frame after device loss: ${ms.toFixed(0)} ms`);
+      }
     } catch (e) {
       // e.g. finish() on an encoder a failed pass left half-recorded: skip the frame, keep looping
       this.log.error('[host] graph frame failed', e);
@@ -543,6 +732,10 @@ export class RenderHost {
         preset: this.preset,
         views: this.lastViews.map((v) => ({ name: v.name, ...renderSize(v) })),
       },
+      recovery: { ...this.recoveryStats },
+      panic: this.panic.mode(),
+      postFallback: this.fallbackActive(),
+      failedPasses: this.failedPasses(),
       viewFrames: Object.fromEntries(
         this.views.map((v) => [v.name, this.viewRates.get(v)!.frames]),
       ),
@@ -550,7 +743,7 @@ export class RenderHost {
   }
 
   private wantsLoop(): boolean {
-    if (this.disposed || this.lostInfo) return false;
+    if (this.disposed || this.lostInfo || this.recovering) return false;
     return this.oneShots.size > 0 || (this.clients.length > 0 && this.dev !== null);
   }
 
@@ -611,4 +804,28 @@ export class RenderHost {
     }
     this.renderGraph(frame);
   };
+}
+
+/** Panic blackout: clear every view's output to opaque black after the graph drew into it. */
+function blackoutOutputs(encoder: GPUCommandEncoder, views: readonly View[]): void {
+  for (const v of views) {
+    // the view's canvas and, when open, its monitor window canvas
+    for (const key of [GRAPH_OUTPUT, GRAPH_MONITOR]) {
+      const out = v.external?.[key];
+      if (!out) continue;
+      encoder
+        .beginRenderPass({
+          label: 'panic blackout',
+          colorAttachments: [
+            {
+              view: out.createView(),
+              loadOp: 'clear',
+              clearValue: { r: 0, g: 0, b: 0, a: 1 },
+              storeOp: 'store',
+            },
+          ],
+        })
+        .end();
+    }
+  }
 }

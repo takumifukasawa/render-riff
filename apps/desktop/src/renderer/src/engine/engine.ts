@@ -14,6 +14,7 @@
 // GRAPH_SCENE_FORMAT, not the canvas format); the host's `encode` makes it sRGB before `present`.
 import {
   buildPipeline,
+  createRevisionGroup,
   RevisionSlot,
   type BuildTimings,
   type PipelineError,
@@ -50,7 +51,8 @@ export interface ApplyTimings extends BuildTimings {
 }
 
 export interface ApplyResult {
-  kind: ShaderKind;
+  /** `group`: a multi-pipeline edit (compute + render swapped together, `applyGroup`). */
+  kind: ShaderKind | 'group';
   revision: number;
   /**
    * applied: swapped in at a frame boundary (or immediately, with
@@ -111,7 +113,10 @@ interface Gpu {
   free: FreeParticlesGpu;
 }
 
-type Waiter = (status: 'applied' | 'stale' | 'disposed', firstFrameAt: number | null) => void;
+type WaiterStatus = 'applied' | 'stale' | 'disposed' | 'failed';
+type Waiter = (status: WaiterStatus, firstFrameAt: number | null, message?: string) => void;
+
+const RECOVERING_MESSAGE = 'GPU device lost, recovering: apply again once the picture is back';
 
 const NO_TIMINGS: ApplyTimings = {
   moduleMs: 0,
@@ -139,6 +144,17 @@ export class Engine {
   private gpu: Gpu | null = null;
   private dead = false; // disposed or device lost
   private lost: DeviceLost | null = null;
+  /** Device loss in progress (the host is bringing up a new device); applies fail until restored. */
+  private recovering = false;
+  /** Bumps on every device loss: a build started on an older device must not be staged. */
+  private epoch = 0;
+  /** WGSL of the pipelines that last went live (restored on a new device, T410). */
+  private readonly lastGood: { compute: string | null; render: string | null } = {
+    compute: null,
+    render: null,
+  };
+  /** WGSL of staged builds by `kind:revision`, promoted to `lastGood` when they swap in. */
+  private readonly stagedCode = new Map<string, string>();
 
   private wantRunning = false;
   /** Registered with the host (the frame loop calls `client.frame`). */
@@ -154,6 +170,11 @@ export class Engine {
     compute: new RevisionSlot<GPUComputePipeline>(),
     render: new RevisionSlot<GPURenderPipeline>(),
   };
+  /** Compute + render staged and swapped together (one edit that needs both, T410). */
+  private readonly group = createRevisionGroup({
+    compute: this.slots.compute,
+    render: this.slots.render,
+  });
   private readonly waiters = {
     compute: new Map<number, Waiter>(),
     render: new Map<number, Waiter>(),
@@ -371,6 +392,9 @@ export class Engine {
         pipelineError: { kind: 'pipeline', message: 'engine not initialized' },
       });
     }
+    if (this.recovering) {
+      return result('failed', { pipelineError: { kind: 'pipeline', message: RECOVERING_MESSAGE } });
+    }
     const slot = this.slots[kind];
     // Accept synchronously so call order defines "latest".
     const { accepted, dropped } = slot.accept(revision);
@@ -385,7 +409,11 @@ export class Engine {
       });
     }
     const gpu = this.gpu;
-    if (this.dead || !gpu) return result('disposed');
+    if (this.dead) return result('disposed');
+    if (!gpu || this.recovering) {
+      return result('failed', { pipelineError: { kind: 'pipeline', message: RECOVERING_MESSAGE } });
+    }
+    const epoch = this.epoch;
 
     const built =
       kind === 'compute'
@@ -408,14 +436,113 @@ export class Engine {
     };
     if (this.dead) return result('disposed', fields);
     if (!slot.isLatest(revision)) return result('stale', fields);
+    // Built on a device that was lost meanwhile: never stage it on the new one.
+    if (this.epoch !== epoch) {
+      return result('failed', {
+        ...fields,
+        pipelineError: { kind: 'pipeline', message: RECOVERING_MESSAGE },
+      });
+    }
     if (!built.ok) return result('failed', fields);
 
     return new Promise<ApplyResult>((resolve) => {
-      this.waiters[kind].set(revision, (status, firstFrameAt) =>
-        resolve(result(status, { ...fields, timings: { ...fields.timings, firstFrameAt } })),
+      this.waiters[kind].set(revision, (status, firstFrameAt, message) =>
+        resolve(
+          status === 'failed'
+            ? result('failed', {
+                ...fields,
+                pipelineError: { kind: 'pipeline', message: message ?? RECOVERING_MESSAGE },
+              })
+            : result(status, { ...fields, timings: { ...fields.timings, firstFrameAt } }),
+        ),
       );
+      this.stagedCode.set(`${kind}:${revision}`, code);
       // Typed per kind above; the slot for `kind` holds that pipeline type.
       (slot as RevisionSlot<unknown>).stage(revision, built.pipeline);
+      if (!this.attached) this.swapWhileStopped();
+    });
+  }
+
+  /**
+   * One edit that needs BOTH pipelines (compute step + the render shader that draws its output):
+   * both are built, then staged and swapped together at one frame boundary (decision 0011 #15:
+   * never half applied). If either fails to build nothing changes and the last-good pair keeps
+   * running. Revisions are shared with the single-kind applies (the newest accept wins per slot).
+   */
+  async applyGroup(
+    code: { compute: string; render: string },
+    revision: number,
+  ): Promise<ApplyResult> {
+    const result = (
+      status: ApplyResult['status'],
+      extra: Partial<Omit<ApplyResult, 'kind' | 'revision' | 'status' | 'deviceLost'>> = {},
+    ): ApplyResult => ({
+      kind: 'group',
+      revision,
+      status,
+      messages: [],
+      pipelineError: null,
+      timings: { ...NO_TIMINGS },
+      ...extra,
+      deviceLost: status === 'disposed' ? this.lost : null,
+    });
+    const failed = (message: string) =>
+      result('failed', { pipelineError: { kind: 'pipeline', message } });
+    if (this.dead) return result('disposed');
+    if (!this.initPromise) return failed('engine not initialized');
+    if (this.recovering) return failed(RECOVERING_MESSAGE);
+    const { accepted, dropped } = this.group.accept(revision);
+    if (!accepted) return result('stale');
+    for (const kind of ['compute', 'render'] as const) {
+      const d = dropped[kind];
+      if (d?.revision != null) this.resolveWaiter(kind, d.revision, 'stale', null);
+    }
+    try {
+      await this.initPromise;
+    } catch {
+      return failed('engine failed to initialize');
+    }
+    const gpu = this.gpu;
+    if (this.dead) return result('disposed');
+    if (!gpu || this.recovering) return failed(RECOVERING_MESSAGE);
+    const epoch = this.epoch;
+    const [compute, render] = await Promise.all([
+      buildPipeline(
+        gpu.device,
+        code.compute,
+        (m) => gpu.device.createComputePipelineAsync(gpu.free.computeDescriptor(m)),
+        this.now,
+      ),
+      buildPipeline(
+        gpu.device,
+        code.render,
+        (m) => gpu.device.createRenderPipelineAsync(gpu.free.renderDescriptor(m)),
+        this.now,
+      ),
+    ]);
+    const bad = !compute.ok ? compute : !render.ok ? render : null;
+    const fields = {
+      messages: [...compute.messages, ...render.messages],
+      pipelineError: bad && !bad.ok ? bad.pipelineError : null,
+      timings: { ...compute.timings, firstFrameAt: null },
+    };
+    if (this.dead) return result('disposed', fields);
+    if (!this.group.isLatest(revision)) return result('stale', fields);
+    if (this.epoch !== epoch) return failed(RECOVERING_MESSAGE);
+    if (bad || !compute.ok || !render.ok) return result('failed', fields);
+
+    return new Promise<ApplyResult>((resolve) => {
+      // The compute waiter stands for the group; the render key resolves with it (no waiter).
+      this.waiters.compute.set(revision, (status, firstFrameAt, message) =>
+        resolve(
+          status === 'failed'
+            ? failed(message ?? RECOVERING_MESSAGE)
+            : result(status, { ...fields, timings: { ...fields.timings, firstFrameAt } }),
+        ),
+      );
+      this.stagedCode.set(`compute:${revision}`, code.compute);
+      this.stagedCode.set(`render:${revision}`, code.render);
+      this.group.stageAll(revision, { compute: compute.pipeline, render: render.pipeline });
       if (!this.attached) this.swapWhileStopped();
     });
   }
@@ -429,27 +556,45 @@ export class Engine {
    * waits for its next frame.
    */
   private swapWhileStopped(): void {
+    const swapped = this.group.swapAll();
+    this.commitSwaps(swapped);
     for (const kind of ['compute', 'render'] as const) {
-      const entry = this.slots[kind].swap();
+      const entry = swapped[kind];
       if (entry?.revision != null) this.resolveWaiter(kind, entry.revision, 'applied', null);
+    }
+  }
+
+  /** Remember the source of every pipeline that just went live (device recovery rebuilds them). */
+  private commitSwaps(swapped: Partial<Record<ShaderKind, SlotEntry<unknown>>>): void {
+    for (const kind of ['compute', 'render'] as const) {
+      const rev = swapped[kind]?.revision;
+      if (rev == null) continue;
+      const code = this.stagedCode.get(`${kind}:${rev}`);
+      if (code !== undefined) this.lastGood[kind] = code;
+      for (const key of [...this.stagedCode.keys()]) {
+        if (key.startsWith(`${kind}:`) && Number(key.slice(kind.length + 1)) <= rev)
+          this.stagedCode.delete(key);
+      }
     }
   }
 
   private resolveWaiter(
     kind: ShaderKind,
     revision: number,
-    status: 'applied' | 'stale' | 'disposed',
+    status: WaiterStatus,
     firstFrameAt: number | null,
+    message?: string,
   ): void {
     const w = this.waiters[kind].get(revision);
     if (!w) return;
     this.waiters[kind].delete(revision);
-    w(status, firstFrameAt);
+    w(status, firstFrameAt, message);
   }
 
-  private resolveAllWaiters(status: 'stale' | 'disposed'): void {
+  private resolveAllWaiters(status: 'stale' | 'disposed' | 'failed', message?: string): void {
     for (const kind of ['compute', 'render'] as const) {
-      for (const rev of [...this.waiters[kind].keys()]) this.resolveWaiter(kind, rev, status, null);
+      for (const rev of [...this.waiters[kind].keys()])
+        this.resolveWaiter(kind, rev, status, null, message);
     }
   }
 
@@ -467,6 +612,13 @@ export class Engine {
       return;
     }
     this.host.onDeviceLost((l) => this.onDeviceLost(l));
+    // Before the views that draw the particles (stage-3 passes restore at order 0).
+    this.host.onDeviceRestored((d) => this.restore(d), -10);
+    this.host.onRecoveryFailed((l) => {
+      if (this.dead) return;
+      this.dead = true;
+      this.setStatus({ state: 'device-lost', reason: l.reason, message: l.message });
+    });
     const { context, format } = this.host.configureCanvas(canvas);
 
     const free = new FreeParticlesGpu(device, {
@@ -557,19 +709,63 @@ export class Engine {
     ];
   }
 
-  // No recovery: the engine stays dead and every apply resolves 'disposed' with
-  // `deviceLost` (shown as "restart the app"). Re-creating the device, buffers
-  // and pipelines is tracked in docs/tech-debt.md (GPU device-loss recovery).
+  /**
+   * The device is gone (T410, decision 0011 #15): the host brings up a new one and calls
+   * `restore`. Until then there is no GPU state (`gpu` null: the view draws nothing, applies fail
+   * with a short "recovering" message). The slots (revisions, last-good sources) are kept.
+   */
   private onDeviceLost(info: DeviceLost): void {
     if (this.status.state === 'disposed' || this.dead) return;
-    this.log.error(`[engine] device lost (${info.reason}): ${info.message}`);
-    this.dead = true;
+    this.log.error(`[engine] device lost (${info.reason}): ${info.message}; recovering`);
     this.lost = { reason: info.reason, message: info.message };
-    this.wantRunning = false;
-    this.detach();
-    this.resolveAllWaiters('disposed');
+    this.recovering = true;
+    this.epoch++;
     this.gpu = null;
-    this.setStatus({ state: 'device-lost', reason: info.reason, message: info.message });
+    this.resolveAllWaiters('failed', RECOVERING_MESSAGE);
+    this.setStatus({ state: 'recovering', reason: info.reason, message: info.message });
+  }
+
+  /**
+   * Host restore handler: rebuild the engine's GPU state on the new device from the last-good
+   * sources (the pipelines that last went live, else the built-in initial ones). Particle state is
+   * re-seeded (the buffer died with the device); params / MIDI / revisions are untouched.
+   */
+  private async restore(device: GPUDevice): Promise<void> {
+    if (this.dead || !this.canvas || !this.initPromise) return;
+    const { context, format } = this.host.configureCanvas(this.canvas);
+    const free = new FreeParticlesGpu(device, {
+      count: this.particleCount,
+      seed: this.opts.seed ?? 1,
+      format: GRAPH_SCENE_FORMAT,
+    });
+    const [compute, render] = await Promise.all([
+      buildPipeline(
+        device,
+        this.lastGood.compute ?? this.opts.initialComputeWgsl,
+        (m) => device.createComputePipelineAsync(free.computeDescriptor(m)),
+        this.now,
+      ),
+      buildPipeline(
+        device,
+        this.lastGood.render ?? this.opts.renderWgsl ?? freeRenderWgsl('orbit'),
+        (m) => device.createRenderPipelineAsync(free.renderDescriptor(m)),
+        this.now,
+      ),
+    ]);
+    if (this.dead) return;
+    if (!render.ok) {
+      throw new Error(
+        `render pipeline failed on the new device: ${JSON.stringify(render.messages)} ${render.pipelineError?.message ?? ''}`,
+      );
+    }
+    this.slots.render.replaceLive(render.pipeline);
+    if (compute.ok) this.slots.compute.replaceLive(compute.pipeline);
+    else this.log.error('[engine] compute pipeline failed on the new device', compute.messages);
+    this.gpu = { device, context, format, free };
+    this.lost = null;
+    this.recovering = false;
+    this.setStatus(this.attached ? { state: 'running' } : { state: 'ready' });
+    this.log.log('[engine] restored on the new device');
   }
 
   // --- frame (host client) -------------------------------------------------
@@ -602,10 +798,8 @@ export class Engine {
     const canvas = this.canvas!;
 
     // Frame boundary: swap in staged latest revisions before encoding.
-    const swapped: [ShaderKind, SlotEntry<unknown> | null][] = [
-      ['compute', this.slots.compute.swap()],
-      ['render', this.slots.render.swap()],
-    ];
+    const swapped = this.group.swapAll();
+    this.commitSwaps(swapped);
 
     // The orbit projection's aspect = the render target's (render resolution, not the canvas).
     const size = this.host.viewRenderSize({ width: canvas.width, height: canvas.height });
@@ -619,7 +813,8 @@ export class Engine {
 
     // The compute dispatches and the submit are the graph's (`stage1-particles.compute`, T406);
     // applies resolve in its afterSubmit.
-    this.pendingSwaps.push(...swapped);
+    for (const kind of ['compute', 'render'] as const)
+      this.pendingSwaps.push([kind, swapped[kind] ?? null]);
   }
 
   /** After the graph frame's submit: resolve the applies swapped in at its boundary, count it. */

@@ -113,7 +113,7 @@ export class RenderGraph<V = unknown> {
   private readonly disabledByUser = new Set<string>();
   private readonly errors_ = new Map<string, GraphPassError>();
   private readonly reported = new Set<string>();
-  private readonly device: GPUDevice | undefined;
+  private device: GPUDevice | undefined;
   private pool_: ResourcePool | null = null;
   private timers_: PassTimers | null = null;
   readonly frameSpan: FrameSpan;
@@ -421,6 +421,31 @@ export class RenderGraph<V = unknown> {
       }
     });
     timers.endFrame(encoder);
+  }
+
+  /**
+   * Device recovery (decision 0011 #15): the GPU device was lost and a new one is in use. Keeps the
+   * declarations and the passes in their places (the standard passes re-create their pipelines
+   * when `ctx.device` changes); drops everything bound to the old device: resource pool, timers,
+   * handles, and the failure state (a pass disabled by an encode throw gets another try).
+   */
+  rebind(device: GPUDevice): void {
+    try {
+      this.pool_?.destroy();
+    } catch {
+      // objects of a destroyed device: nothing left to free
+    }
+    this.pool_ = null;
+    try {
+      this.timers_?.dispose();
+    } catch {
+      // same
+    }
+    this.timers_ = null;
+    this.lastHandles.clear();
+    this.errors_.clear();
+    this.reported.clear();
+    this.device = device;
   }
 
   /** After the host's `queue.submit`: pass readbacks, timer maps, frame span. */

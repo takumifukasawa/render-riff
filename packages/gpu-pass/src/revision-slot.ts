@@ -86,6 +86,17 @@ export class RevisionSlot<T> {
     return s;
   }
 
+  /**
+   * Device recovery: the live pipeline was rebuilt from the same source on a new device. Keeps the
+   * live revision (stats / diagnostics stay truthful), drops a staged value (it belongs to the old
+   * device; its build was cancelled with it). Revision counters are untouched.
+   */
+  replaceLive(value: T): SlotEntry<T> | null {
+    const dropped = this.takeStaged();
+    this.live = { revision: this.live?.revision ?? null, value };
+    return dropped;
+  }
+
   /** Drop everything (dispose); returns the staged entry, if any. */
   clear(): SlotEntry<T> | null {
     const s = this.staged;

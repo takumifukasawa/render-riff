@@ -6,3 +6,4 @@ export * from './bloom';
 export * from './tonemap';
 export * from './grade';
 export * from './post';
+export * from './fallback';

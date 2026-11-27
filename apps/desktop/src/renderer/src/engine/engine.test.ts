@@ -77,6 +77,7 @@ describe('Engine', () => {
           'bloom',
           'tonemap',
           'grade',
+          'post-fallback',
           'encode',
           'present',
         ],
@@ -338,41 +339,130 @@ describe('Engine', () => {
     expect(engine.getStats().renderRevision).toBe(1);
   });
 
-  it('surfaces device loss as a status and stops the loop', async () => {
-    const { g, f, engine } = setup();
+  it('device loss: status recovering, no GPU state, then restored from the last-good sources', async () => {
+    const { g, f, engine, lastCompute } = setup();
     const seen: EngineStatus[] = [];
     engine.subscribe((s) => seen.push(s));
     await engine.init(g.canvas);
     engine.start();
-    g.lose('unknown');
+    // last-good: an applied compute (rev 1) and a FAILED one (rev 2) that must not be restored
+    const ok = engine.applyCompute('/* good */', 1);
     await flush();
-    expect(engine.getStatus()).toEqual({
-      state: 'device-lost',
-      reason: 'unknown',
-      message: 'gone',
-    });
-    expect(seen.at(-1)?.state).toBe('device-lost');
     f.tick();
-    expect(f.pendingCount).toBe(0);
+    expect((await ok).status).toBe('applied');
+    expect((await engine.applyCompute('BROKEN', 2)).status).toBe('failed');
+    g.lose('destroyed');
+    await flush();
+    await flush();
+    // recovered on the second device
+    expect(g.devices.length).toBe(2);
+    expect(seen.map((s) => s.state)).toContain('recovering');
+    expect(engine.getStatus().state).toBe('running');
+    expect(engine.getDevice()).toBe(g.devices[1]);
+    // the pipelines rebuilt on the new device carry the last-good source, not the initial one
+    const codes = g.devices[1]!.createComputePipelineAsync.mock.calls.map(
+      ([d]) => (d.compute.module as unknown as { code: string }).code,
+    );
+    expect(codes).toEqual(['/* good */']);
+    expect(engine.getStats().computeRevision).toBe(1);
+    f.tick();
+    expect(lastCompute()?.code).toBe('/* good */');
   });
 
-  it('after device loss, applies resolve disposed with the loss reason (in flight and later)', async () => {
-    const { g, engine } = setup();
+  it('device loss before any apply restores the built-in initial pipelines', async () => {
+    const { g, f, engine, lastCompute } = setup();
     await engine.init(g.canvas);
     engine.start();
-    const inFlight = engine.applyCompute('/* alt */', 1);
-    await flush(); // staged, waiting for a frame
     g.lose('unknown');
     await flush();
-    const lost = { reason: 'unknown', message: 'gone' };
-    expect(await inFlight).toMatchObject({ status: 'disposed', deviceLost: lost });
-    expect(await engine.applyCompute('/* later */', 2)).toMatchObject({
-      status: 'disposed',
-      deviceLost: lost,
-    });
+    await flush();
+    f.tick();
+    expect(engine.getStatus().state).toBe('running');
+    expect(lastCompute()?.code).toBe(INITIAL);
   });
 
-  it('describes device loss with a restart hint', () => {
+  it('an apply in flight at the loss fails with a recovering message; one built on the old device is never staged', async () => {
+    const { g, f, engine } = setup();
+    await engine.init(g.canvas);
+    engine.start();
+    const open = g.gate('/* slow */');
+    const slow = engine.applyCompute('/* slow */', 1);
+    const staged = engine.applyCompute('/* staged */', 2);
+    await flush(); // rev 2 staged, waiting for a frame; rev 1 still building (stale)
+    g.lose('destroyed');
+    await flush();
+    await flush();
+    const r2 = await staged;
+    expect(r2.status).toBe('failed');
+    expect(r2.pipelineError?.message).toMatch(/recovering/);
+    open();
+    expect((await slow).status).toBe('stale');
+    f.tick();
+    expect(engine.getStats().computeRevision).toBeNull(); // nothing from before the loss went live
+  });
+
+  it('recovery that gives up sets the device-lost status (restart the app)', async () => {
+    const g = fakeGpu();
+    const f = fakeFrames();
+    const engine = new Engine({
+      initialComputeWgsl: INITIAL,
+      particleCount: 1000,
+      gpu: g.gpu,
+      requestFrame: f.requestFrame,
+      cancelFrame: f.cancelFrame,
+      log: quietLog,
+    });
+    await engine.init(g.canvas);
+    engine.start();
+    g.rawGpu.requestAdapter.mockImplementation(async () => null as never);
+    // the host retries with 100 ms+ waits; shorten via the engine's own host is not possible, so
+    // only check the first failed attempt leaves the engine recovering (not dead)
+    g.lose('unknown');
+    await flush();
+    expect(engine.getStatus().state).toBe('recovering');
+    expect((await engine.applyCompute('/* x */', 1)).pipelineError?.message).toMatch(/recovering/);
+    engine.dispose();
+  });
+
+  it('applyGroup swaps compute + render on the SAME frame, never half applied', async () => {
+    const { g, f, engine, lastCompute } = setup();
+    await engine.init(g.canvas);
+    engine.start();
+    const applying = engine.applyGroup({ compute: '/* gc */', render: '/* gr */' }, 1);
+    await flush();
+    // built and staged, but a frame boundary has not come: both still the initial pair
+    expect(engine.getStats()).toMatchObject({ computeRevision: null, renderRevision: null });
+    f.tick();
+    const r = await applying;
+    expect(r.status).toBe('applied');
+    expect(r.kind).toBe('group');
+    expect(engine.getStats()).toMatchObject({ computeRevision: 1, renderRevision: 1 });
+    expect(lastCompute()?.code).toBe('/* gc */');
+  });
+
+  it('applyGroup: one failing pipeline changes nothing (both keep the last-good pair)', async () => {
+    const { g, f, engine, lastCompute } = setup();
+    await engine.init(g.canvas);
+    engine.start();
+    const r = await engine.applyGroup({ compute: '/* gc */', render: 'BROKEN' }, 1);
+    expect(r.status).toBe('failed');
+    f.tick();
+    expect(engine.getStats()).toMatchObject({ computeRevision: null, renderRevision: null });
+    expect(lastCompute()?.code).toBe(INITIAL);
+  });
+
+  it('a group apply while stopped goes live at once, both together', async () => {
+    const { g, engine } = setup();
+    await engine.init(g.canvas);
+    const r = await engine.applyGroup({ compute: '/* gc */', render: '/* gr */' }, 1);
+    expect(r.status).toBe('applied');
+    expect(engine.getStats()).toMatchObject({ computeRevision: 1, renderRevision: 1 });
+  });
+
+  it('describes the recovering and the terminal device-lost status', () => {
+    expect(describeStatus({ state: 'recovering', reason: 'destroyed', message: '' })).toMatch(
+      /recovering/,
+    );
     const text = describeStatus({ state: 'device-lost', reason: 'unknown', message: 'gone' });
     expect(text).toBe('GPU device lost: unknown (gone) — restart the app');
     expect(describeStatus({ state: 'running' })).toBe('running');

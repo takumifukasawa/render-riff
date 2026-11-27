@@ -57,6 +57,11 @@ export interface GraphPass<V = unknown> {
   readonly writes?: readonly string[];
   /** Restrict to these views (by name). Default: every view that runs the pass's queue. */
   readonly views?: readonly string[];
+  /**
+   * Runs user code (a grade slot, a full pass; T409): the panic `bypass` (decision 0011 #15)
+   * skips these, together with the whole `post` queue, and draws the plain scene.
+   */
+  readonly user?: boolean;
   /** Once per frame, before any view. */
   prepareFrame?(frame: FrameInfo, device: GPUDevice): void;
   /**

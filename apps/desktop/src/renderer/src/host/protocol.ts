@@ -29,6 +29,7 @@ import type { MonitorName } from '../../../shared/monitors';
 import type { Stage3Action } from '../stage3/view/input';
 import type { SceneViewSettings } from './scene-settings';
 import type { Stage3ViewState } from '../stage3/view/stage3-view';
+import type { PanicMode } from './panic';
 import type { HostStats } from './render-host';
 import type { RenderResolutionPreset } from './render-resolution';
 
@@ -61,6 +62,13 @@ export type EngineCommand =
   | { type: 'free.reanchor' }
   /** Render resolution preset of every view (decision 0011 #13): reallocates the targets once. */
   | { type: 'render.resolution'; preset: RenderResolutionPreset }
+  /**
+   * Panic action (T410, decision 0011 #15): `panic.set` picks the mode, `panic.toggle` switches a
+   * mode on, or back to `off` when it is already the active one (the keys). Handled on the output
+   * side: it works with the editor / stage-3 view in any state.
+   */
+  | { type: 'panic.set'; mode: PanicMode }
+  | { type: 'panic.toggle'; mode: Exclude<PanicMode, 'off'> }
   /** Open / close a monitor window (T421): `game` shows the game view, `scene` the scene view. */
   | { type: 'monitor.setOpen'; monitor: MonitorName; open: boolean }
   /** Scene-view camera input (from the scene monitor window; same shapes as `stage3.input`). */

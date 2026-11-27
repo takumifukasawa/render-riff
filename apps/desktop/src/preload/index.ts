@@ -5,6 +5,7 @@ import { CHANNELS } from '../shared/channels';
 import type { CompileRequest, CompileResponse } from '../shared/compiler-protocol';
 import type { PreloadApi } from '../shared/preload-api';
 import { createCaptureApi } from './capture';
+import { createLastGoodApi } from './last-good';
 import { createSketchApi } from './sketch';
 
 function createMenuApi(): PreloadApi['menu'] {
@@ -44,6 +45,7 @@ const api: PreloadApi = {
   },
   sketch: createSketchApi(ipcRenderer),
   menu: createMenuApi(),
+  lastGood: createLastGoodApi(ipcRenderer),
   capture: createCaptureApi(ipcRenderer, (port) => {
     // Hand the port to the main world (contextBridge cannot carry MessagePorts).
     window.postMessage({ type: CAPTURE_PORT_TAG }, '*', [port]);

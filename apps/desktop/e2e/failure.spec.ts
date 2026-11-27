@@ -1,0 +1,264 @@
+// T410 (decision 0011 #15; plan A13): failure modes during a show, with real WebGPU.
+//  - device lost -> recovery on a new device from the last-good sources, <= 2 s to the first frame
+//  - panic action: key + protocol, bypass (plain scene) and blackout, toggle back restores
+//  - fallback blit: a post pass that throws is disabled, the chain still leaves an image
+//  - last-good persistence: an applied edit survives an app restart on the same user data dir
+//  - A13: an edit that makes NaN does not break the frame
+import { expect, launchApp, test, FAST_GLSL, BASE_GLSL } from './fixtures';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Hook } from './fixtures';
+import { PANIC_BLACKOUT_PLAYWRIGHT, PANIC_BYPASS_PLAYWRIGHT } from '../src/shared/panic-keys';
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
+import type { CanvasCompare } from '../src/renderer/src/host/graph-test-hook';
+import type { HostStats } from '../src/renderer/src/host/render-host';
+
+const FREE_FN = 'free-particles.acceleration';
+
+const hostStats = (h: Hook): Promise<HostStats> =>
+  h.page.evaluate(() => window.__renderRiffTest!.graph.failure.stats());
+const passes = (h: Hook): Promise<string[]> =>
+  h.page.evaluate(() => window.__renderRiffTest!.graph.json()!.views[0]!.passes);
+const canvas = (h: Hook): Promise<CanvasCompare> =>
+  h.page.evaluate(() => window.__renderRiffTest!.graph.compareCanvas('stage1', 'stage1'));
+/** Apply through the same protocol request the editor uses (so last-good is saved). */
+const applyFn = (h: Hook, text: string) =>
+  h.page.evaluate(([id, t]) => window.__renderRiffTest!.functions!.apply(id!, t!), [
+    FREE_FN,
+    text,
+  ] as const);
+
+test.describe.configure({ mode: 'serial' });
+
+test('device lost: recovers on a new device with the last-good shader, <= 2 s to the first frame', async ({
+  hook,
+}) => {
+  const out = await hook.apply(FAST_GLSL);
+  expect(out.status).toBe('applied');
+  const before = await hook.stats();
+  expect(before.computeRevision).toBe(out.revision);
+  const was = (await hostStats(hook)).recovery.count;
+
+  // device.destroy() through the test hook; time from there to the first rendered frame
+  const t0 = await hook.page.evaluate(() => {
+    window.__renderRiffTest!.graph.failure.loseDevice();
+    return performance.now();
+  });
+  await expect
+    .poll(async () => (await hostStats(hook)).recovery.count, { timeout: 15_000 })
+    .toBe(was + 1);
+  const hs = await hostStats(hook);
+  const wall = (await hook.page.evaluate(() => performance.now())) - t0;
+  console.log(
+    `[failure] device lost -> first frame: host ${hs.recovery.lastMs?.toFixed(0)} ms (poll wall ${wall.toFixed(0)} ms), reason ${hs.recovery.lastReason}`,
+  );
+  expect(hs.recovery.state).toBe('ok');
+  expect(hs.recovery.lastMs!).toBeLessThanOrEqual(2000);
+
+  // drawing resumed with the SAME last-good compute shader (revision kept) and the sim runs
+  await hook.waitFrames(10);
+  expect((await hook.stats()).computeRevision).toBe(out.revision);
+  const a = await hook.particles(8);
+  await hook.waitFrames(10);
+  const b = await hook.particles(8);
+  expect(b).not.toEqual(a);
+  const c = await canvas(hook);
+  expect(c.meanCanvas).toBeGreaterThan(0);
+  // HUD status line
+  await expect(hook.page.getByTestId('failure-status')).toContainText('GPU recovered');
+  // a second loss recovers again (no restart needed, still the same shader)
+  await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.loseDevice());
+  await expect
+    .poll(async () => (await hostStats(hook)).recovery.count, { timeout: 15_000 })
+    .toBe(was + 2);
+  await hook.waitFrames(5);
+  expect((await hook.stats()).computeRevision).toBe(out.revision);
+  // an apply after recovery works
+  expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
+});
+
+test('device lost with the stage-3 view open: the view is rebuilt on the new device and draws again', async ({
+  hook,
+}) => {
+  const viewNames = () =>
+    hook.page.evaluate(() => window.__renderRiffTest!.graph.json()!.views.map((v) => v.name));
+  await hook.page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await expect.poll(viewNames, { timeout: 30_000 }).toContain('game');
+  const was = (await hostStats(hook)).recovery.count;
+  await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.loseDevice());
+  await expect
+    .poll(async () => (await hostStats(hook)).recovery.count, { timeout: 15_000 })
+    .toBe(was + 1);
+  await expect
+    .poll(viewNames, { timeout: 30_000 })
+    .toEqual(expect.arrayContaining(['stage1', 'game']));
+  await hook.waitFrames(10);
+  const hs = await hostStats(hook);
+  expect(hs.failedPasses).toEqual([]);
+  expect(hs.recovery.state).toBe('ok');
+  // both canvases are drawn on the new device (the stage-3 view was re-created, not stale)
+  const game = await hook.page.evaluate(() =>
+    window.__renderRiffTest!.graph.compareCanvas('game', 'stage3'),
+  );
+  expect(Number.isFinite(game.meanCanvas)).toBe(true);
+  expect((await canvas(hook)).meanCanvas).toBeGreaterThan(0);
+  await hook.page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await expect.poll(viewNames, { timeout: 30_000 }).toEqual(['stage1']);
+});
+
+test('panic: bypass (key) draws the plain scene without post; the key again restores', async ({
+  hook,
+}) => {
+  const full = await passes(hook);
+  expect(full).toContain('bloom');
+  await hook.page.keyboard.press(PANIC_BYPASS_PLAYWRIGHT);
+  await expect.poll(async () => (await hostStats(hook)).panic).toBe('bypass');
+  await hook.waitFrames(3);
+  const bypassed = await passes(hook);
+  expect(bypassed).not.toContain('bloom');
+  expect(bypassed).not.toContain('tonemap');
+  expect(bypassed).not.toContain('grade');
+  expect(bypassed).toEqual(expect.arrayContaining(['post-fallback', 'encode', 'present']));
+  const c = await canvas(hook);
+  expect(c.meanCanvas).toBeGreaterThan(0); // the plain scene, not black
+  await expect(hook.page.getByTestId('failure-bypass')).toHaveAttribute('aria-pressed', 'true');
+  await hook.page.keyboard.press(PANIC_BYPASS_PLAYWRIGHT);
+  await expect.poll(async () => (await hostStats(hook)).panic).toBe('off');
+  await hook.waitFrames(3);
+  expect(await passes(hook)).toEqual(full);
+});
+
+test('panic: blackout (key) blacks the output while the simulation keeps running; toggle back restores', async ({
+  hook,
+}) => {
+  expect((await canvas(hook)).meanCanvas).toBeGreaterThan(0);
+  await hook.page.keyboard.press(PANIC_BLACKOUT_PLAYWRIGHT);
+  await expect.poll(async () => (await hostStats(hook)).panic).toBe('blackout');
+  await hook.waitFrames(3);
+  expect((await canvas(hook)).meanCanvas).toBe(0);
+  const a = await hook.particles(8);
+  await hook.waitFrames(10);
+  expect(await hook.particles(8)).not.toEqual(a); // the simulation did not stop
+  await hook.page.keyboard.press(PANIC_BLACKOUT_PLAYWRIGHT);
+  await expect.poll(async () => (await hostStats(hook)).panic).toBe('off');
+  await hook.waitFrames(3);
+  expect((await canvas(hook)).meanCanvas).toBeGreaterThan(0);
+  // the HUD buttons and the param path do the same
+  await hook.page.getByTestId('failure-blackout').click();
+  await expect.poll(async () => (await hostStats(hook)).panic).toBe('blackout');
+  await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.setPanic('off'));
+  await expect.poll(async () => (await hostStats(hook)).panic).toBe('off');
+});
+
+test('fallback blit: a post pass that throws is disabled and the chain still produces an image', async ({
+  hook,
+}) => {
+  const base = await canvas(hook);
+  expect(base.meanCanvas).toBeGreaterThan(0);
+  await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.breakPass('grade'));
+  await expect.poll(async () => (await hostStats(hook)).failedPasses).toEqual(['grade']);
+  await hook.waitFrames(5);
+  const hs = await hostStats(hook);
+  expect(hs.postFallback).toBe(true);
+  const c = await canvas(hook);
+  expect(c.meanCanvas).toBeGreaterThan(0); // not black
+  expect(c.sceneMax).toBeGreaterThan(0);
+  expect(await passes(hook)).not.toContain('grade'); // disabled until reset
+  await expect(hook.page.getByTestId('failure-status')).toContainText('pass disabled: grade');
+  // repair + reset: the chain is back
+  await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.repairPasses());
+  await expect.poll(async () => (await hostStats(hook)).failedPasses).toEqual([]);
+  await hook.waitFrames(3);
+  expect((await hostStats(hook)).postFallback).toBe(false);
+  expect(await passes(hook)).toContain('grade');
+});
+
+test('A13: an edit that makes NaN does not break the frame (post guard, loop keeps running)', async () => {
+  const app = await launchApp();
+  try {
+    const h = app.hook;
+    // runtime NaN (0 / 0) in the acceleration: every particle's state becomes NaN
+    const nan = `vec3 acceleration(vec3 position, vec3 velocity, float time) {
+    float z = position.x - position.x;
+    return vec3(z / z);
+}
+`;
+    expect((await h.apply(nan)).status).toBe('applied');
+    await h.waitFrames(30);
+    const hs = await hostStats(h);
+    expect(hs.failedPasses).toEqual([]);
+    expect(hs.recovery.state).toBe('ok');
+    const c = await canvas(h);
+    expect(Number.isFinite(c.meanCanvas)).toBe(true);
+    expect(Number.isFinite(c.encodeMaxDiff)).toBe(true);
+    // the live graph's post output is finite where the scene itself holds NaN: probe the guard
+    // with non-finite texels in `scene` (A2 (iv), post.spec) on the running host graph
+    const p = await h.page.evaluate(() =>
+      window.__renderRiffTest!.graph.postProbe({
+        pattern: { kind: 'nonfinite' },
+        bloom: { enabled: true },
+        tonemap: { mode: 'aces', exposure: 0 },
+      }),
+    );
+    for (const [name, ok] of Object.entries(p.finite)) expect(ok, name).toBe(true);
+    // and a good edit brings the sim back after a restart of the state is not needed for the frame
+    expect((await h.apply(BASE_GLSL)).status).toBe('applied');
+    await h.waitFrames(5);
+  } finally {
+    await app.close();
+  }
+});
+
+test('last-good persistence: an applied edit + params come back after a restart on the same user data', async () => {
+  // the test owns the dir (launchApp removes only a dir it created itself)
+  const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-lastgood-'));
+  const first = await launchApp({ userData });
+  try {
+    const h = first.hook;
+    const r = await applyFn(h, FAST_GLSL);
+    expect(r.status).toBe('applied');
+    await h.page.evaluate(() => window.__renderRiffTest!.graph.setPost({ 'bloom.enabled': false }));
+    const file = join(userData, 'last-good.json');
+    // the apply saved at once; the changed param within ~1 s (HUD tick)
+    await expect
+      .poll(
+        () =>
+          existsSync(file)
+            ? (JSON.parse(readFileSync(file, 'utf8')).params?.['bloom.enabled'] as unknown)
+            : null,
+        { timeout: 15_000 },
+      )
+      .toBe(false);
+    const doc = JSON.parse(readFileSync(file, 'utf8')) as {
+      version: number;
+      sources: Record<string, string>;
+      params: Record<string, unknown>;
+    };
+    console.log(
+      `[failure] last-good file ${file}: ${JSON.stringify({ ...doc, sources: Object.keys(doc.sources) })}`,
+    );
+    expect(doc.version).toBe(1);
+    expect(doc.sources[FREE_FN]).toBe(FAST_GLSL);
+    expect((await hostStats(h)).panic).toBe('off'); // panic is never persisted
+    expect(doc.params['panic.mode']).toBeUndefined();
+  } finally {
+    await first.close();
+  }
+  // restart on the same user data dir: a fresh app (default shader file) shows the saved edit
+  const second = await launchApp({ userData });
+  try {
+    const h = second.hook;
+    await h.page.evaluate(() => window.__renderRiffTest!.lastGood.restored());
+    await expect
+      .poll(async () => (await h.stats()).computeRevision, { timeout: 30_000 })
+      .not.toBeNull();
+    const post = await h.page.evaluate(() => window.__renderRiffTest!.graph.failure.postValues());
+    expect(post['bloom.enabled']).toBe(false);
+    expect(post['tonemap.mode']).toBe('aces');
+    expect(second.hook.consoleLog.join('\n')).toContain('last-good restored: 1 sources');
+  } finally {
+    await second.close();
+    rmSync(userData, { recursive: true, force: true });
+  }
+});
