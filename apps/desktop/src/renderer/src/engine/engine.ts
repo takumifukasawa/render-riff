@@ -30,7 +30,20 @@ import {
   setRevisionSlotInitial,
   replaceRevisionSlotLive,
 } from '@render-riff/gpu-pass';
-import { FREE_LAYOUT, freeParticleBytes, freeRenderWgsl, FreeParticlesGpu, disposeFreeParticlesGpu, readParticlesFreeParticlesGpu, computeDescriptorFreeParticlesGpu, renderDescriptorFreeParticlesGpu, createFreeParticlesGpu, encodeComputeFreeParticlesGpu, drawOrbitFreeParticlesGpu, writeParamsFreeParticlesGpu } from '@render-riff/vfx';
+import {
+  FREE_LAYOUT,
+  freeParticleBytes,
+  freeRenderWgsl,
+  FreeParticlesGpu,
+  disposeFreeParticlesGpu,
+  readParticlesFreeParticlesGpu,
+  computeDescriptorFreeParticlesGpu,
+  renderDescriptorFreeParticlesGpu,
+  createFreeParticlesGpu,
+  encodeComputeFreeParticlesGpu,
+  drawOrbitFreeParticlesGpu,
+  writeParamsFreeParticlesGpu,
+} from '@render-riff/vfx';
 import { frameSteps, type GraphPass } from '@render-riff/render-graph';
 import { clearPass } from '@render-riff/render-graph/standard';
 import {
@@ -432,13 +445,15 @@ export class Engine {
         ? await buildPipeline(
             gpu.device,
             code,
-            (m) => gpu.device.createComputePipelineAsync(computeDescriptorFreeParticlesGpu(gpu.free, m)),
+            (m) =>
+              gpu.device.createComputePipelineAsync(computeDescriptorFreeParticlesGpu(gpu.free, m)),
             this.now,
           )
         : await buildPipeline(
             gpu.device,
             code,
-            (m) => gpu.device.createRenderPipelineAsync(renderDescriptorFreeParticlesGpu(gpu.free, m)),
+            (m) =>
+              gpu.device.createRenderPipelineAsync(renderDescriptorFreeParticlesGpu(gpu.free, m)),
             this.now,
           );
     const fields = {
@@ -522,7 +537,8 @@ export class Engine {
       buildPipeline(
         gpu.device,
         code.compute,
-        (m) => gpu.device.createComputePipelineAsync(computeDescriptorFreeParticlesGpu(gpu.free, m)),
+        (m) =>
+          gpu.device.createComputePipelineAsync(computeDescriptorFreeParticlesGpu(gpu.free, m)),
         this.now,
       ),
       buildPipeline(
@@ -689,7 +705,8 @@ export class Engine {
         const compute = revisionSlotCurrent(this.slots.compute);
         if (!gpu || !compute || this.freePaused) return;
         const { steps } = frameSteps(frame);
-        for (let i = 0; i < steps; i++) encodeComputeFreeParticlesGpu(gpu.free, encoder, compute.value);
+        for (let i = 0; i < steps; i++)
+          encodeComputeFreeParticlesGpu(gpu.free, encoder, compute.value);
         this.dispatches += steps;
       },
       // the graph frame was submitted: staged applies are live, count the frame
