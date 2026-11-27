@@ -26,7 +26,7 @@ import type {
 } from '@render-riff/gpu-pass';
 import { acquireSharedResource } from '@render-riff/gpu-pass';
 import { sharedSlots } from './codegen';
-import { LaneGpu, type LaneGpuStats, type LaneStepInput } from './gpu/lane-gpu';
+import { capacityLaneGpu, type LaneGpu, type LaneGpuStats, type LaneStepInput, sampleMotionLaneGpu, sampleParticlesLaneGpu, getStatsLaneGpu, createLaneGpu, applyUpdateLaneGpu, supersedeLaneGpu, simulateLaneGpu, drawTransparentLaneGpu, afterSubmitLaneGpu, disposeLaneGpu } from './gpu/lane-gpu';
 import { applyLaneParam, laneParamSchema, THROTTLE_PARAM } from './lane-params';
 import { DEFAULT_LANE_CONFIG, effectForLane, LaneController, type LaneConfig, createLaneController, setThrottleLaneController, idLaneController, sleepingLaneController, throttleLaneController, frameLaneController } from './lanes';
 import type { EffectDef } from './schema';
@@ -192,18 +192,18 @@ export class VfxLayer<
 
   async sampleMotion(id: string) {
     const g = this.lane(id).gpu;
-    return g ? g.sampleMotion() : null;
+    return g ? sampleMotionLaneGpu(g) : null;
   }
 
   /** Dev / e2e: up to `max` alive particles of a lane (null before its GPU exists). */
   async sampleParticles(id: string, max = 2000) {
     const g = this.lane(id).gpu;
-    return g ? g.sampleParticles(max) : null;
+    return g ? sampleParticlesLaneGpu(g, max) : null;
   }
 
   stats(): VfxLaneStats[] {
     return this.lanes.map((l) => {
-      const g = l.gpu?.getStats() ?? {
+      const g = (l.gpu ? getStatsLaneGpu(l.gpu) : undefined) ?? {
         alive: null,
         spawned: null,
         requested: null,
@@ -219,7 +219,7 @@ export class VfxLayer<
         name: l.ctl.effect.def.name,
         throttle: throttleLaneController(l.ctl),
         sleeping: sleepingLaneController(l.ctl),
-        capacity: l.gpu?.capacity ?? l.ctl.effect.def.capacity,
+        capacity: l.gpu ? capacityLaneGpu(l.gpu) : l.ctl.effect.def.capacity,
         diagnostics: l.diagnostics.length,
         firstDiagnostic: l.diagnostics[0]?.message ?? null,
       };
@@ -229,7 +229,7 @@ export class VfxLayer<
   private attach(device: GPUDevice): void {
     this.device = device;
     for (const l of this.lanes) {
-      const gpu = new LaneGpu(device, l.ctl.effect, undefined, l.shared);
+      const gpu = createLaneGpu(device, l.ctl.effect, undefined, l.shared);
       l.gpu = gpu;
       const factory = this.o.liveUpdate;
       if (factory) {
@@ -237,8 +237,8 @@ export class VfxLayer<
         l.apply = factory(
           {
             laneId: id,
-            applyCompute: (wgsl, rev) => gpu.applyUpdate(wgsl, rev),
-            supersede: (rev) => gpu.supersede(rev),
+            applyCompute: (wgsl, rev) => applyUpdateLaneGpu(gpu, wgsl, rev),
+            supersede: (rev) => supersedeLaneGpu(gpu, rev),
           },
           (list) => {
             l.diagnostics = list;
@@ -283,7 +283,7 @@ export class VfxLayer<
           spawnRequest: f.spawnRequest,
         });
       }
-      l.gpu?.simulate(encoder, {
+      if (l.gpu) simulateLaneGpu(l.gpu, encoder, {
         fixedDt: sim.fixedDt,
         throttle: throttleLaneController(l.ctl),
         steps,
@@ -299,16 +299,16 @@ export class VfxLayer<
    * camera buffer. Never simulates: call it for any number of views.
    */
   drawTransparent(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext): void {
-    for (const l of this.lanes) l.gpu?.drawTransparent(encoder, targets, ctx.cameraBuffer);
+    for (const l of this.lanes) if (l.gpu) drawTransparentLaneGpu(l.gpu, encoder, targets, ctx.cameraBuffer);
   }
 
   afterSubmit(): void {
-    for (const l of this.lanes) l.gpu?.afterSubmit();
+    for (const l of this.lanes) if (l.gpu) afterSubmitLaneGpu(l.gpu);
   }
 
   private releaseGpu(): void {
     for (const l of this.lanes) {
-      l.gpu?.dispose();
+      if (l.gpu) disposeLaneGpu(l.gpu);
       l.gpu = null;
       l.apply = null;
     }

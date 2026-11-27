@@ -13,7 +13,7 @@ vi.stubGlobal('GPUBufferUsage', {
 });
 vi.stubGlobal('GPUShaderStage', { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
 
-import { maxLaneCapacity, LaneGpu } from './lane-gpu';
+import { maxLaneCapacity, LaneGpu, createLaneGpu, capacityLaneGpu, getStatsLaneGpu } from './lane-gpu';
 import { POINT_CLOUD } from '../effects/point-cloud';
 import { resolveEffect } from '../schema';
 import { VFX_PARTICLE_BYTES } from '../layout';
@@ -53,18 +53,18 @@ describe('VFX lane capacity vs device limits (F301-7)', () => {
       maxBufferSize: 256 * 2 ** 20,
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const gpu = new LaneGpu(dev, effect);
-    expect(gpu.capacity).toBe(2_097_152);
+    const gpu = createLaneGpu(dev, effect);
+    expect(capacityLaneGpu(gpu)).toBe(2_097_152);
     expect(sizes['vfx:pointcloud particles']).toBeLessThanOrEqual(128 * 2 ** 20);
-    expect(gpu.getStats().error).toMatch(/clamped to 2097152/);
+    expect(getStatsLaneGpu(gpu).error).toMatch(/clamped to 2097152/);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });
 
   it('a capacity within the limit is untouched', () => {
     const { dev } = device({ maxStorageBufferBindingSize: 128 * 2 ** 20 });
-    const gpu = new LaneGpu(dev, resolveEffect(POINT_CLOUD));
-    expect(gpu.capacity).toBe(POINT_CLOUD.capacity);
-    expect(gpu.getStats().error).toBeNull();
+    const gpu = createLaneGpu(dev, resolveEffect(POINT_CLOUD));
+    expect(capacityLaneGpu(gpu)).toBe(POINT_CLOUD.capacity);
+    expect(getStatsLaneGpu(gpu).error).toBeNull();
   });
 });

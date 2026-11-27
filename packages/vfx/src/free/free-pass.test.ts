@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FrameContext, FrameTargets } from '@render-riff/gpu-pass';
-import { FreeParticlesGpu } from './free-gpu';
+import { FreeParticlesGpu, createFreeParticlesGpu } from './free-gpu';
 import { FREE_PARTICLES_LANE_ID, freeDrawCount, FreeParticlesPass } from './free-pass';
 import { freeRenderWgsl } from './render';
 import { FREE_WORLD_DEFAULTS, writeFreeWorld } from './world';
@@ -52,7 +52,7 @@ describe('freeDrawCount', () => {
 describe('FreeParticlesGpu', () => {
   it('allocates 32 B x count + the 112 B Params uniform and seeds the buffer', () => {
     const f = fakeDevice();
-    const g = new FreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
+    const g = createFreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
     expect(f.created.map((c) => c.size)).toEqual([32_000, 112]);
     expect(f.raw.queue.writeBuffer).toHaveBeenCalledTimes(1);
     expect(g.count).toBe(1000);
@@ -72,7 +72,7 @@ describe('FreeParticlesPass (stage-3 draw of the host-owned lane)', () => {
 
   it('draws nothing while off or without a host, the throttled count otherwise', () => {
     const f = fakeDevice();
-    const g = new FreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
+    const g = createFreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
     let host: FreeParticlesGpu | null = null;
     const pass = new FreeParticlesPass({ source: () => host });
     const e = passEncoder();
@@ -94,7 +94,7 @@ describe('FreeParticlesPass (stage-3 draw of the host-owned lane)', () => {
   it('ignores a host on another device', () => {
     const f = fakeDevice();
     const other = fakeDevice();
-    const g = new FreeParticlesGpu(f.device, { count: 10, format: 'bgra8unorm' });
+    const g = createFreeParticlesGpu(f.device, { count: 10, format: 'bgra8unorm' });
     const pass = new FreeParticlesPass({ source: () => g, initialThrottle: 1 });
     const e = passEncoder();
     pass.encode(e.encoder, targets, ctxFor(other.device));
@@ -162,7 +162,7 @@ describe('free-particles lane parity (F303): sleep pauses the host simulation, G
 
   it('times the draw (cpu fallback without timestamp-query) and reports it in stats()', () => {
     const f = fakeDevice();
-    const g = new FreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
+    const g = createFreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
     const pass = new FreeParticlesPass({ source: () => g, initialThrottle: 1 });
     expect(pass.stats()).toMatchObject({ count: 1000, drawn: 1000, ms: null, timing: 'cpu' });
     const e = passEncoder();

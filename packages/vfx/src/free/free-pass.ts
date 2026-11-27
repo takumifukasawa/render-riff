@@ -26,6 +26,7 @@ import { defineParams, createParamSet, setParamAny, getParam } from '@render-rif
 import { LaneTimer, type TimingSource, createLaneTimer, passWritesLaneTimer, afterPassLaneTimer, afterSubmitLaneTimer, disposeLaneTimer } from '../gpu/timing';
 import { SleepTimer, createSleepTimer, sleepingSleepTimer, updateSleepTimer } from '../spawn';
 import type { FreeParticlesGpu } from './free-gpu';
+import { drawWorldFreeParticlesGpu } from './free-gpu';
 import { FREE_WORLD_DEFAULTS, pointInFront, type FreeWorldLook } from './world';
 
 export const FREE_PARTICLES_LANE_ID = 'free-particles';
@@ -260,7 +261,7 @@ export class FreeParticlesPass implements Pass {
       },
       ...(writes && this.sampling ? { timestampWrites: writes } : {}),
     });
-    g.drawWorld(pass, {
+    drawWorldFreeParticlesGpu(g, pass, {
       look: this.look(),
       cameraBuffer: ctx.cameraBuffer,
       colorFormat: targets.colorFormat,

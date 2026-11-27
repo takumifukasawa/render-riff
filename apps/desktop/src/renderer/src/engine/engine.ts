@@ -30,7 +30,7 @@ import {
   setRevisionSlotInitial,
   replaceRevisionSlotLive,
 } from '@render-riff/gpu-pass';
-import { FREE_LAYOUT, freeParticleBytes, freeRenderWgsl, FreeParticlesGpu } from '@render-riff/vfx';
+import { FREE_LAYOUT, freeParticleBytes, freeRenderWgsl, FreeParticlesGpu, disposeFreeParticlesGpu, readParticlesFreeParticlesGpu, computeDescriptorFreeParticlesGpu, renderDescriptorFreeParticlesGpu, createFreeParticlesGpu, encodeComputeFreeParticlesGpu, drawOrbitFreeParticlesGpu, writeParamsFreeParticlesGpu } from '@render-riff/vfx';
 import { frameSteps, type GraphPass } from '@render-riff/render-graph';
 import { clearPass } from '@render-riff/render-graph/standard';
 import {
@@ -294,7 +294,7 @@ export class Engine {
     clearRevisionSlot(this.slots.render);
     for (const r of this.removePasses.splice(0)) r();
     if (this.gpu) {
-      this.gpu.free.dispose();
+      disposeFreeParticlesGpu(this.gpu.free);
       this.gpu = null;
     }
     // The device belongs to the host: destroyed only when this Engine created the host.
@@ -331,7 +331,7 @@ export class Engine {
   async readParticles(count: number): Promise<Float32Array> {
     const gpu = this.gpu;
     if (!gpu || this.dead) throw new Error('engine not ready');
-    return gpu.free.readParticles(count);
+    return readParticlesFreeParticlesGpu(gpu.free, count);
   }
 
   /**
@@ -432,13 +432,13 @@ export class Engine {
         ? await buildPipeline(
             gpu.device,
             code,
-            (m) => gpu.device.createComputePipelineAsync(gpu.free.computeDescriptor(m)),
+            (m) => gpu.device.createComputePipelineAsync(computeDescriptorFreeParticlesGpu(gpu.free, m)),
             this.now,
           )
         : await buildPipeline(
             gpu.device,
             code,
-            (m) => gpu.device.createRenderPipelineAsync(gpu.free.renderDescriptor(m)),
+            (m) => gpu.device.createRenderPipelineAsync(renderDescriptorFreeParticlesGpu(gpu.free, m)),
             this.now,
           );
     const fields = {
@@ -522,13 +522,13 @@ export class Engine {
       buildPipeline(
         gpu.device,
         code.compute,
-        (m) => gpu.device.createComputePipelineAsync(gpu.free.computeDescriptor(m)),
+        (m) => gpu.device.createComputePipelineAsync(computeDescriptorFreeParticlesGpu(gpu.free, m)),
         this.now,
       ),
       buildPipeline(
         gpu.device,
         code.render,
-        (m) => gpu.device.createRenderPipelineAsync(gpu.free.renderDescriptor(m)),
+        (m) => gpu.device.createRenderPipelineAsync(renderDescriptorFreeParticlesGpu(gpu.free, m)),
         this.now,
       ),
     ]);
@@ -633,7 +633,7 @@ export class Engine {
     });
     const { context, format } = this.host.configureCanvas(canvas);
 
-    const free = new FreeParticlesGpu(device, {
+    const free = createFreeParticlesGpu(device, {
       count: this.particleCount,
       seed: this.opts.seed ?? 1,
       format: GRAPH_SCENE_FORMAT,
@@ -644,13 +644,13 @@ export class Engine {
       buildPipeline(
         device,
         this.opts.initialComputeWgsl,
-        (m) => device.createComputePipelineAsync(free.computeDescriptor(m)),
+        (m) => device.createComputePipelineAsync(computeDescriptorFreeParticlesGpu(free, m)),
         this.now,
       ),
       buildPipeline(
         device,
         this.opts.renderWgsl ?? freeRenderWgsl('orbit'),
-        (m) => device.createRenderPipelineAsync(free.renderDescriptor(m)),
+        (m) => device.createRenderPipelineAsync(renderDescriptorFreeParticlesGpu(free, m)),
         this.now,
       ),
     ]);
@@ -689,7 +689,7 @@ export class Engine {
         const compute = revisionSlotCurrent(this.slots.compute);
         if (!gpu || !compute || this.freePaused) return;
         const { steps } = frameSteps(frame);
-        for (let i = 0; i < steps; i++) gpu.free.encodeCompute(encoder, compute.value);
+        for (let i = 0; i < steps; i++) encodeComputeFreeParticlesGpu(gpu.free, encoder, compute.value);
         this.dispatches += steps;
       },
       // the graph frame was submitted: staged applies are live, count the frame
@@ -704,7 +704,7 @@ export class Engine {
             { view: ctx.resources.texture(GRAPH_SCENE).mip(0), loadOp: 'load', storeOp: 'store' },
           ],
         });
-        gpu.free.drawOrbit(pass, render.value);
+        drawOrbitFreeParticlesGpu(gpu.free, pass, render.value);
         pass.end();
       },
     };
@@ -745,7 +745,7 @@ export class Engine {
   private async restore(device: GPUDevice): Promise<void> {
     if (this.dead || !this.canvas || !this.initPromise) return;
     const { context, format } = this.host.configureCanvas(this.canvas);
-    const free = new FreeParticlesGpu(device, {
+    const free = createFreeParticlesGpu(device, {
       count: this.particleCount,
       seed: this.opts.seed ?? 1,
       format: GRAPH_SCENE_FORMAT,
@@ -754,13 +754,13 @@ export class Engine {
       buildPipeline(
         device,
         this.lastGood.compute ?? this.opts.initialComputeWgsl,
-        (m) => device.createComputePipelineAsync(free.computeDescriptor(m)),
+        (m) => device.createComputePipelineAsync(computeDescriptorFreeParticlesGpu(free, m)),
         this.now,
       ),
       buildPipeline(
         device,
         this.lastGood.render ?? this.opts.renderWgsl ?? freeRenderWgsl('orbit'),
-        (m) => device.createRenderPipelineAsync(free.renderDescriptor(m)),
+        (m) => device.createRenderPipelineAsync(renderDescriptorFreeParticlesGpu(free, m)),
         this.now,
       ),
     ]);
@@ -815,7 +815,7 @@ export class Engine {
 
     // The orbit projection's aspect = the render target's (render resolution, not the canvas).
     const size = this.host.viewRenderSize({ width: canvas.width, height: canvas.height });
-    gpu.free.writeParams({
+    writeParamsFreeParticlesGpu(gpu.free, {
       time: f.time,
       deltaTime: f.fixedDt,
       width: size.width,
