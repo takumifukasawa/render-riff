@@ -67,7 +67,7 @@ test('stage 1 draws on the graph at 1080p (not the canvas size), letterboxed int
 test('window resize reconfigures only the canvas; the HUD control reallocates once', async ({
   hook,
 }) => {
-  const { page } = hook;
+  const { page, editor } = hook;
   const v0 = await version(page);
   expect(v0).not.toBeNull();
   const canvas0 = await canvasSize(page);
@@ -80,7 +80,7 @@ test('window resize reconfigures only the canvas; the HUD control reallocates on
   expect(await version(page)).toBe(v0);
   expect((await stage1(page))?.renderSize).toEqual({ width: 1920, height: 1080 });
 
-  await page.getByTestId('render-resolution-720p').click();
+  await editor.getByTestId('render-resolution-720p').click();
   await expect
     .poll(async () => (await stage1(page))?.renderSize)
     .toEqual({ width: 1280, height: 720 });
@@ -88,7 +88,10 @@ test('window resize reconfigures only the canvas; the HUD control reallocates on
   expect(v1).not.toBe(v0);
   await hook.waitFrames(20);
   expect(await version(page)).toBe(v1); // once, not per frame
-  await expect(page.getByTestId('render-resolution-720p')).toHaveAttribute('aria-pressed', 'true');
+  await expect(editor.getByTestId('render-resolution-720p')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await page.setViewportSize(vp);
 });
 

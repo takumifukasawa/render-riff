@@ -6,9 +6,7 @@
  */
 import type { SharedResourceRegistry } from '@render-riff/gpu-pass';
 import {
-  parseLaneConfig,
   VfxLayer,
-  type LaneConfig,
   type LiveUpdateFactory,
   type VfxLaneStats as PackageLaneStats,
 } from '@render-riff/vfx';
@@ -16,17 +14,13 @@ import type { CompileRequest, CompileResponse } from '../../../../shared/compile
 import { VFX_UPDATE_FRAGMENT_ID } from '../../../../shared/compiler-protocol';
 import type { EditorDiagnostic } from '../../editor/diagnostics';
 import { createApplyController, type ApplyOutcome } from '../../live/apply-controller';
-import laneConfigJson from './lanes.config.json';
 
 export type AppVfxLayer = VfxLayer<ApplyOutcome, EditorDiagnostic>;
 export type VfxLaneStats = PackageLaneStats;
 
-/** The checked-in lane config (lanes.config.json); invalid = error (fix the file). */
-export function appLaneConfig(json: unknown = laneConfigJson): LaneConfig {
-  const r = parseLaneConfig(json);
-  if (!r.ok) throw new Error(`stage3/vfx/lanes.config.json: ${r.errors.join('; ')}`);
-  return r.config;
-}
+import { appLaneConfig } from './lane-config';
+
+export { appLaneConfig };
 
 /** Per-lane apply controller over the compiler IPC (fragment id `update` = vfxUpdate template). */
 export function compilerLiveUpdate(

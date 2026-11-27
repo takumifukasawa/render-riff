@@ -1,0 +1,223 @@
+// T411 (decision 0011 #2; plan A11 / A12): the output window and the editor window are two
+// renderer processes linked by a MessagePort.
+//  - A11: an editor long task (200 ms busy loop every 1 s for 10 s) does not stall the output:
+//    output frame-interval p95 changes < 1 ms and no interval is longer than 2 vsync.
+//  - A12: reloading / crashing the editor does not stop the output (its frame counter keeps
+//    advancing, params unchanged) and the editor gets the running sources back; reloading the
+//    output restores it from last-good and the editor links again.
+import type { Page } from '@playwright/test';
+import { BASE_GLSL, FAST_GLSL, expect, launchApp, test, type Hook } from './fixtures';
+import { PANIC_BYPASS_PLAYWRIGHT } from '../src/shared/panic-keys';
+
+const FREE_FN = 'free-particles.acceleration';
+
+test.describe.configure({ mode: 'serial' });
+
+const sorted = (xs: number[]) => [...xs].sort((a, b) => a - b);
+const pct = (xs: number[], p: number) => {
+  const s = sorted(xs);
+  return s[Math.min(s.length - 1, Math.floor(p * s.length))] ?? NaN;
+};
+const summary = (xs: number[]) => ({
+  n: xs.length,
+  median: +pct(xs, 0.5).toFixed(3),
+  p95: +pct(xs, 0.95).toFixed(3),
+  max: +Math.max(...xs).toFixed(3),
+});
+
+/** Host tick intervals of the output window over `ms` (ms). */
+const intervals = (output: Page, ms: number): Promise<number[]> =>
+  output.evaluate((m) => window.__renderRiffTest!.timing.intervals(m), ms);
+
+/** Apply through the editor's protocol request (so the output side records it as live / last-good). */
+const applyFromEditor = (h: Hook, text: string) =>
+  h.editor.evaluate(([id, t]) => window.__renderRiffTest!.functions!.apply(id!, t!), [
+    FREE_FN,
+    text,
+  ] as const);
+
+const waitHook = (p: Page) =>
+  p.waitForFunction(() => window.__renderRiffTest !== undefined, null, { timeout: 90_000 });
+
+test('A11: an editor long task (200 ms every 1 s, 10 s) does not stall the output frames', async ({
+  hook,
+}) => {
+  test.setTimeout(120_000);
+  const { page: output, editor } = hook;
+  await hook.waitFrames(30);
+  const base = await intervals(output, 10_000);
+  // the editor's main thread is blocked 200 ms out of every second
+  await editor.evaluate(() => {
+    const w = window as unknown as { __busy?: ReturnType<typeof setInterval>; __busyRuns: number };
+    w.__busyRuns = 0;
+    w.__busy = setInterval(() => {
+      const t = performance.now();
+      while (performance.now() - t < 200) {
+        /* busy */
+      }
+      w.__busyRuns++;
+    }, 1000);
+  });
+  const busy = await intervals(output, 10_000);
+  const runs = await editor.evaluate(() => {
+    const w = window as unknown as { __busy?: ReturnType<typeof setInterval>; __busyRuns: number };
+    clearInterval(w.__busy);
+    return w.__busyRuns;
+  });
+  // control: the same long task ON the output page does show up (the measurement can see a stall)
+  const control = await output.evaluate(async () => {
+    const h = window.__renderRiffTest!;
+    const p = h.timing.intervals(2500);
+    await new Promise((r) => setTimeout(r, 1000));
+    const t = performance.now();
+    while (performance.now() - t < 200) {
+      /* busy */
+    }
+    return p;
+  });
+  const vsync = pct(base, 0.5);
+  const long = busy.filter((x) => x > 2.5 * vsync);
+  console.log(
+    `[window-split] A11 vsync ${vsync.toFixed(3)} ms, editor busy runs ${runs}; base ${JSON.stringify(summary(base))} busy ${JSON.stringify(summary(busy))} p95 delta ${(pct(busy, 0.95) - pct(base, 0.95)).toFixed(3)} ms, intervals > 2 vsync: ${long.length} ${JSON.stringify(long.map((x) => +x.toFixed(1)))}; control (busy on the output page) max ${Math.max(...control).toFixed(1)} ms`,
+  );
+  expect(runs).toBeGreaterThanOrEqual(8);
+  expect(Math.max(...control)).toBeGreaterThan(150);
+  expect(Math.abs(pct(busy, 0.95) - pct(base, 0.95))).toBeLessThan(1);
+  expect(long).toEqual([]);
+});
+
+test('A12: reloading the editor keeps the output running, params unchanged; the editor gets the sources back', async () => {
+  test.setTimeout(180_000);
+  const app = await launchApp();
+  try {
+    const h = app.hook;
+    const { page: output, editor } = h;
+    expect((await applyFromEditor(h, FAST_GLSL)).status).toBe('applied');
+    await output.evaluate(() =>
+      window.__renderRiffTest!.graph.setPost({ 'bloom.intensity': 2.5, 'tonemap.mode': 'neutral' }),
+    );
+    const postBefore = await output.evaluate(() =>
+      window.__renderRiffTest!.graph.failure.postValues(),
+    );
+    const revBefore = (await h.stats()).computeRevision;
+    const f0 = (await h.stats()).frames;
+
+    const during = intervals(output, 5000);
+    await editor.reload();
+    await waitHook(editor);
+    const iv = await during;
+    const f1 = (await h.stats()).frames;
+    console.log(
+      `[window-split] A12 editor reload: output frames ${f0} -> ${f1}, intervals ${JSON.stringify(summary(iv))}`,
+    );
+    expect(f1 - f0).toBeGreaterThan(100);
+    expect(Math.max(...iv)).toBeLessThan(100);
+    expect(
+      await output.evaluate(() => window.__renderRiffTest!.graph.failure.postValues()),
+    ).toEqual(postBefore);
+    expect((await h.stats()).computeRevision).toBe(revBefore);
+
+    // the reloaded editor shows the code the output runs (unsaved: the file still has the old text)
+    await expect
+      .poll(() => editor.evaluate((id) => window.__renderRiffTest!.functions!.text(id), FREE_FN), {
+        timeout: 20_000,
+      })
+      .toBe(FAST_GLSL);
+    expect(await editor.evaluate(() => window.__renderRiffTest!.functions!.dirty())).toContain(
+      FREE_FN,
+    );
+    await expect(editor.locator('.cm-content')).toContainText('* 4.0');
+    // and its input reaches the output again (forwarded key; the output never had focus)
+    const panic = () => output.evaluate(() => window.__renderRiffTest!.graph.failure.stats().panic);
+    await editor.keyboard.press(PANIC_BYPASS_PLAYWRIGHT);
+    await expect.poll(panic).toBe('bypass');
+    await editor.keyboard.press(PANIC_BYPASS_PLAYWRIGHT);
+    await expect.poll(panic).toBe('off');
+    expect((await applyFromEditor(h, BASE_GLSL)).status).toBe('applied');
+  } finally {
+    await app.close();
+  }
+});
+
+test('A12: an editor crash keeps the output running; main reloads the editor and it links again', async () => {
+  test.setTimeout(180_000);
+  const app = await launchApp();
+  try {
+    const h = app.hook;
+    const output = h.page;
+    expect((await applyFromEditor(h, FAST_GLSL)).status).toBe('applied');
+    const f0 = (await h.stats()).frames;
+    const during = intervals(output, 5000);
+    await h.app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows().find((x) =>
+        x.webContents.getURL().includes('role=editor'),
+      );
+      w!.webContents.forcefullyCrashRenderer();
+    });
+    const iv = await during;
+    const f1 = (await h.stats()).frames;
+    console.log(
+      `[window-split] A12 editor crash: output frames ${f0} -> ${f1}, intervals ${JSON.stringify(summary(iv))}`,
+    );
+    expect(f1 - f0).toBeGreaterThan(100);
+    expect(Math.max(...iv)).toBeLessThan(100);
+    // main reloads the crashed editor; it gets the running source back and can apply again.
+    // (Playwright's page object stays "crashed" after the renderer is replaced: drive the
+    // reloaded page through main's webContents instead.)
+    const inEditor = (js: string) =>
+      h.app.evaluate(async ({ BrowserWindow }, code) => {
+        const w = BrowserWindow.getAllWindows().find((x) =>
+          x.webContents.getURL().includes('role=editor'),
+        );
+        if (!w || w.webContents.isCrashed() || w.webContents.isLoading()) return null;
+        return (await w.webContents.executeJavaScript(code)) as unknown;
+      }, js);
+    await expect
+      .poll(
+        () =>
+          inEditor(
+            `window.__renderRiffTest?.functions?.text(${JSON.stringify(FREE_FN)}) ?? null`,
+          ).catch(() => null),
+        { timeout: 60_000, intervals: [500] },
+      )
+      .toBe(FAST_GLSL);
+    const r = (await inEditor(
+      `window.__renderRiffTest.functions.apply(${JSON.stringify(FREE_FN)}, ${JSON.stringify(BASE_GLSL)})`,
+    )) as { status: string };
+    expect(r.status).toBe('applied');
+    expect(h.consoleLog.join('\n')).not.toContain('[engine] command');
+  } finally {
+    await app.close();
+  }
+});
+
+test('reloading the output restores it from last-good; the editor links to the new page', async () => {
+  test.setTimeout(180_000);
+  const app = await launchApp();
+  try {
+    const h = app.hook;
+    const { page: output, editor } = h;
+    expect((await applyFromEditor(h, FAST_GLSL)).status).toBe('applied');
+    await output.evaluate(() => window.__renderRiffTest!.graph.setPost({ 'bloom.enabled': false }));
+    // the param reaches last-good.json within ~1 s (HUD tick)
+    await output.waitForTimeout(1500);
+    await output.reload();
+    await waitHook(output);
+    await output.evaluate(() => window.__renderRiffTest!.lastGood.restored());
+    await expect
+      .poll(async () => (await h.stats()).computeRevision, { timeout: 30_000 })
+      .not.toBeNull();
+    expect(
+      (await output.evaluate(() => window.__renderRiffTest!.graph.failure.postValues()))[
+        'bloom.enabled'
+      ],
+    ).toBe(false);
+    expect(h.consoleLog.join('\n')).toContain('last-good restored: 1 sources');
+    // the editor (not reloaded) talks to the new output page
+    const r = await applyFromEditor(h, BASE_GLSL);
+    expect(r.status).toBe('applied');
+    await expect(editor.getByTestId('post-bloom')).toHaveAttribute('aria-pressed', 'false');
+  } finally {
+    await app.close();
+  }
+});

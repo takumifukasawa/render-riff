@@ -1,0 +1,28 @@
+// The OUTPUT window's page (T411, decision 0011 #2): only what people see. The stage-1 canvas,
+// the stage-3 canvas while that view is open, and the capture debug view (a dev view) while it
+// is toggled on. No editor, no HUD text. Its state comes from the engine side over this page's
+// in-process client (host/output-boot.ts). Panic keys work here too, in case a human focuses it;
+// the editor forwards the same keys as protocol messages, so the output never needs focus.
+import { CaptureDebugPanel } from './capture/view/CaptureDebugView';
+import { useDebugViewToggle } from './capture/view/shortcut';
+import { EngineCanvas } from './engine/EngineView';
+import { Stage3Output } from './stage3/Stage3Output';
+import { useStage3Toggle } from './stage3/stage3-shell';
+import { usePanicKeys } from './ui/FailureControl';
+
+export function OutputApp() {
+  usePanicKeys();
+  const [stage3Open] = useStage3Toggle();
+  const [debugOpen] = useDebugViewToggle();
+  return (
+    <main className="relative h-screen w-screen overflow-hidden bg-black" data-slot="output">
+      <EngineCanvas />
+      <Stage3Output open={stage3Open} />
+      {debugOpen ? (
+        <div className="absolute inset-x-0 bottom-0 z-30 max-h-[70%] overflow-auto">
+          <CaptureDebugPanel open />
+        </div>
+      ) : null}
+    </main>
+  );
+}

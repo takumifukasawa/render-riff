@@ -1,8 +1,8 @@
 /**
- * THE editor/UI <-> engine message protocol (decision 0011 #2, #3; T403). Every call from React /
- * UI code into the engine side, and every engine -> UI notification, is one of the messages
- * below. Today they travel over an in-process transport (transport.ts); T411 swaps it for a
- * `MessagePort` between the editor and the output window, so:
+ * THE editor/UI <-> engine message protocol (decision 0011 #2, #3; T403, T411). Every call from
+ * the editor window (React / UI code) into the engine side (the output window), and every
+ * engine -> UI notification, is one of the messages below. They travel over a `MessagePort`
+ * between the two windows (T411; transport.ts), so:
  *
  * - every payload is structured-clone-able plain data (no functions, no class instances, no GPU
  *   objects); the in-process transport clones by default to keep that true;
@@ -12,8 +12,9 @@
  * Kinds: `EngineCommand` (UI -> engine, fire and forget), `EngineRequests` (UI -> engine with one
  * reply), `EngineEvent` (engine -> UI). Type-only imports: this module has no runtime deps.
  *
- * Not in the protocol (output-side, move with the host in T411): the canvases the host renders
- * into (`host/surfaces.ts`), the capture debug view, the e2e / dev test hooks.
+ * Not in the protocol (output page only): the canvases the host renders into
+ * (`host/surfaces.ts`), the capture debug view's canvases, the e2e / dev test hooks (one set per
+ * window, live/test-hooks.ts).
  */
 import type { FieldStats } from '@render-riff/field';
 import type { ParamValue } from '@render-riff/params';
@@ -23,9 +24,10 @@ import type { EngineStatus } from '../engine/status';
 import type { ApplySample } from '../live/apply-metrics';
 import type { ApplyOutcomeStatus } from '../live/apply-metrics';
 import type { OrientationMode } from '../stage3/camera/pose-orientation';
-import type { FieldAction } from '../stage3/field/field';
+import type { FieldAction } from '../stage3/field/keys';
 import type { VfxLaneStats } from '../stage3/vfx/vfx-layer';
 import type { MonitorName } from '../../../shared/monitors';
+import type { MidiBinding } from '../midi/mapping';
 import type { Stage3Action } from '../stage3/view/input';
 import type { SceneViewSettings } from './scene-settings';
 import type { Stage3ViewState } from '../stage3/view/stage3-view';
@@ -49,8 +51,17 @@ export type Stage3Input =
 export type EngineCommand =
   /** Set a registry param (`<namespace>.<id>`), e.g. the HUD's lane Throttle / on-off. */
   | { type: 'param.set'; id: string; value: ParamValue }
-  /** The 16 normalized MIDI slots (on every change): Params uniform `midi[16]` + param bindings. */
+  /**
+   * The 16 normalized MIDI slots: Params uniform `midi[16]` + param bindings. Since T411 the
+   * output window reads Web MIDI itself (this command stays for tests / other inputs).
+   */
   | { type: 'midi.slots'; slots: number[] }
+  /** MIDI learn (T411, the output side owns the MIDI input): slot = learn the next CC, null = cancel. */
+  | { type: 'midi.learn'; slot: number | null }
+  /** Back to the default (nanoKONTROL2) mapping. */
+  | { type: 'midi.resetMapping' }
+  /** Show / hide the capture debug view (a dev view drawn in the output window). */
+  | { type: 'captureDebug.toggle' }
   /** Show / hide the stage-3 view (Cmd/Ctrl+Shift+C, View menu). */
   | { type: 'stage3.toggle' }
   | { type: 'stage3.setOpen'; open: boolean }
@@ -125,6 +136,15 @@ export interface EngineHud {
   post: Record<string, ParamValue>;
 }
 
+/** The output side's MIDI input (T411): what the editor's MIDI panel shows. */
+export interface MidiStateEvent {
+  status: 'idle' | 'ready' | 'unavailable';
+  devices: { id: string; name: string }[];
+  mapping: (MidiBinding | null)[];
+  learning: number | null;
+  slots: number[];
+}
+
 export type EngineEvent =
   /** Engine lifecycle (status line). */
   | { type: 'engine.status'; status: EngineStatus }
@@ -137,7 +157,17 @@ export type EngineEvent =
   /** The stage-3 view opened / closed (engine-side truth; the UI shows its surface while open). */
   | { type: 'stage3.open'; open: boolean }
   /** A monitor window opened / closed (also by its own close button) or the scene settings changed. */
-  | ({ type: 'monitor.state' } & MonitorState);
+  | ({ type: 'monitor.state' } & MonitorState)
+  /** MIDI devices / mapping / learn state / slot values (on change; slot values at most ~30 Hz). */
+  | ({ type: 'midi.state' } & MidiStateEvent)
+  /**
+   * The source of every editable function that is live on the output side (applied, or restored
+   * from last-good at start), by function id. Sent to every window that connects (an editor that
+   * (re)loads gets the running code back) and after the last-good restore.
+   */
+  | { type: 'sources.current'; sources: Record<string, string> }
+  /** The capture debug view is shown in the output window. */
+  | { type: 'captureDebug.open'; open: boolean };
 export type EngineEventType = EngineEvent['type'];
 export type EventOf<T extends EngineEventType> = Extract<EngineEvent, { type: T }>;
 export type CommandOf<T extends EngineCommand['type']> = Extract<EngineCommand, { type: T }>;

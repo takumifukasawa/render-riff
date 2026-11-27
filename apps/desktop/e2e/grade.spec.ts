@@ -278,7 +278,7 @@ test('built-in grade: Blackout, Recolor, Vignette, CA match the CPU references',
 test('LUT: a .cube file loaded from the HUD path field is applied by strength', async ({
   hook,
 }) => {
-  const { page } = hook;
+  const { page, editor } = hook;
   mkdirSync(join(hook.sketchRoot, 'post'), { recursive: true });
   // inverts every channel (display-encoded): out = 1 - in
   const rows: string[] = [];
@@ -287,7 +287,7 @@ test('LUT: a .cube file loaded from the HUD path field is applied by strength', 
   writeFileSync(join(hook.sketchRoot, 'post/invert.cube'), `LUT_3D_SIZE 2\n${rows.join('\n')}\n`);
   await setPost(page, { 'fullpass.enabled': true, 'fullpass.mode': 'scene' });
   await apply(page, FULL, colorShader(0.25, 0.5, 0.75));
-  const input = page.getByTestId('grade-lut-path');
+  const input = editor.getByTestId('grade-lut-path');
   await input.fill('post/invert.cube');
   await input.press('Enter');
   await setPost(page, { 'grade.lut.strength': 1 });
@@ -304,7 +304,7 @@ test('LUT: a .cube file loaded from the HUD path field is applied by strength', 
   // a bad path reports an error and does not break the picture
   await input.fill('post/missing.cube');
   await input.press('Enter');
-  await expect(page.getByTestId('grade-lut-error')).toBeVisible({ timeout: 20_000 });
+  await expect(editor.getByTestId('grade-lut-error')).toBeVisible({ timeout: 20_000 });
   await setPost(page, { 'grade.lut.strength': 0 });
   await input.fill('');
   await input.press('Enter');

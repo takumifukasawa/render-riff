@@ -24,10 +24,7 @@ import { DEFAULT_FIELD_UPDATE } from '@render-riff/field';
 import { DEFAULT_FULL_PASS_GLSL, DEFAULT_GRADE_GLSL } from '@render-riff/render-graph/standard';
 import { effectForLane } from '@render-riff/vfx';
 import type { ApplyOutcome } from '../../live/apply-controller';
-import type { SketchApi } from '../../../../shared/preload-api';
-import { applyLaneUpdate, seedLaneSource } from '../../stage3/vfx/active-layer';
-import { applyFieldUpdate, seedFieldSource } from '../../stage3/field/active-field';
-import { appLaneConfig } from '../../stage3/vfx/vfx-layer';
+import { appLaneConfig } from '../../stage3/vfx/lane-config';
 import { FunctionRegistry, type EditableFunction, type FunctionApplyResult } from './registry';
 import { FunctionSessions } from './sessions';
 
@@ -43,10 +40,12 @@ export const laneFunctionId = (laneId: string): string => `vfx.${laneId}.update`
 /** Sketch directory of a lane's `update` file. */
 export const laneSketch = (laneId: string): string => `vfx-${laneId}`;
 
-const toResult = (o: ApplyOutcome | null): FunctionApplyResult =>
+export const toResult = (o: ApplyOutcome | null): FunctionApplyResult =>
   o === null
     ? { status: 'queued', diagnostics: null }
     : { status: o.status, diagnostics: o.diagnostics };
+
+const QUEUED = async (): Promise<FunctionApplyResult> => ({ status: 'queued', diagnostics: null });
 
 /** The stage-1 function; `apply` is the Engine's apply controller (created by the app). */
 export function freeParticlesFunction(
@@ -65,8 +64,9 @@ export function freeParticlesFunction(
 }
 
 /**
- * Routes an apply to the engine side (UI registry: the `function.apply` protocol request). Absent
- * = apply in this module directly (the engine side, and the unit tests).
+ * Routes an apply to the engine side (UI registry: the `function.apply` protocol request; on the
+ * output side and in unit tests `stage3/function-apply.ts` `directRoute`). Absent = queued: this
+ * module never reaches the engine side itself (the editor window imports it, T411).
  */
 export type FunctionRoute = (id: string, text: string) => Promise<FunctionApplyResult>;
 
@@ -84,9 +84,7 @@ export function laneFunction(
     sketch: laneSketch(laneId),
     file: 'update.glsl',
     defaultText: () => defaultText,
-    apply: route
-      ? (text) => route(id, text)
-      : async (text) => toResult(await applyLaneUpdate(laneId, text)),
+    apply: route ? (text) => route(id, text) : QUEUED,
   };
 }
 
@@ -106,9 +104,7 @@ export function fieldFunction(
     sketch: 'field',
     file: 'fieldUpdate.glsl',
     defaultText: () => defaultText,
-    apply: route
-      ? (text) => route(FIELD_FUNCTION_ID, text)
-      : async (text) => toResult(await applyFieldUpdate(text)),
+    apply: route ? (text) => route(FIELD_FUNCTION_ID, text) : QUEUED,
   };
 }
 
@@ -121,9 +117,7 @@ export function postGradeFunction(route?: FunctionRoute): EditableFunction {
     sketch: 'post',
     file: 'grade.glsl',
     defaultText: () => DEFAULT_GRADE_GLSL,
-    apply: route
-      ? (text) => route(POST_GRADE_FUNCTION_ID, text)
-      : async () => ({ status: 'queued', diagnostics: null }),
+    apply: route ? (text) => route(POST_GRADE_FUNCTION_ID, text) : QUEUED,
   };
 }
 
@@ -136,21 +130,8 @@ export function postFullPassFunction(route?: FunctionRoute): EditableFunction {
     sketch: 'post',
     file: 'fullpass.glsl',
     defaultText: () => DEFAULT_FULL_PASS_GLSL,
-    apply: route
-      ? (text) => route(POST_FULLPASS_FUNCTION_ID, text)
-      : async () => ({ status: 'queued', diagnostics: null }),
+    apply: route ? (text) => route(POST_FULLPASS_FUNCTION_ID, text) : QUEUED,
   };
-}
-
-/** Read the saved `fieldUpdate.glsl` (created from the default when missing) for the open view. */
-export async function loadFieldSource(api: SketchApi | undefined) {
-  if (!api) return;
-  const fn = fieldFunction();
-  try {
-    seedFieldSource(await api.load(fn.sketch, fn.file, fn.defaultText()));
-  } catch (e) {
-    console.warn(`[functions] cannot load ${fn.sketch}/${fn.file}:`, e);
-  }
 }
 
 /** One function per configured lane. */
@@ -159,24 +140,6 @@ export function laneFunctions(config = appLaneConfig(), route?: FunctionRoute): 
     const e = effectForLane(entry);
     return laneFunction(e.def.id, e.def.name, e.def.update.source, route);
   });
-}
-
-/**
- * Read every lane's saved `update.glsl` (created from the effect default when missing) and hand it
- * to the running layer, so a saved lane edit is live as soon as the stage-3 view opens.
- */
-export async function loadLaneSources(api: SketchApi | undefined, config = appLaneConfig()) {
-  if (!api) return;
-  await Promise.all(
-    laneFunctions(config).map(async (fn) => {
-      try {
-        const id = fn.id.slice('vfx.'.length, -'.update'.length);
-        seedLaneSource(id, await api.load(fn.sketch, fn.file, fn.defaultText()));
-      } catch (e) {
-        console.warn(`[functions] cannot load ${fn.sketch}/${fn.file}:`, e);
-      }
-    }),
-  );
 }
 
 let registry: FunctionRegistry | null = null;

@@ -1,8 +1,8 @@
-// App-wide MidiInput singleton (outside React, like the Engine singleton). The slots go to the
-// engine side as `midi.slots` messages (T403): the Engine's `midi[16]` uniform, the lanes / field
-// and the slot -> param bindings read the engine side's mirror (host/engine-service.ts).
+// Output-window MidiInput singleton (T411: Web MIDI is read where the frame loop runs, so a busy
+// or reloading editor never delays a knob). The engine service mirrors its slots into the
+// Engine's `midi[16]` uniform, the lanes / field and the slot -> param bindings, and sends its
+// state to the editor's MIDI panel as `midi.state` (host/engine-service.ts).
 import { ControlBindings, type ControlTargets, type ParamRegistry } from '@render-riff/params';
-import { getEngineClient } from '../host/engine-client';
 import { MidiInput } from './midi-input';
 import { DEFAULT_MIDI_TARGETS } from './targets';
 
@@ -15,11 +15,7 @@ let midi: MidiInput | null = null;
 export function getMidi(): MidiInput {
   if (!midi) {
     midi = new MidiInput();
-    const m = midi;
-    const post = () => getEngineClient().send({ type: 'midi.slots', slots: Array.from(m.slots) });
-    m.onMidiSlots(post);
-    post();
-    void m.init();
+    void midi.init();
   }
   return midi;
 }

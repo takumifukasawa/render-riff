@@ -24,7 +24,7 @@ const canvas = (h: Hook): Promise<CanvasCompare> =>
   h.page.evaluate(() => window.__renderRiffTest!.graph.compareCanvas('stage1', 'stage1'));
 /** Apply through the same protocol request the editor uses (so last-good is saved). */
 const applyFn = (h: Hook, text: string) =>
-  h.page.evaluate(([id, t]) => window.__renderRiffTest!.functions!.apply(id!, t!), [
+  h.editor.evaluate(([id, t]) => window.__renderRiffTest!.functions!.apply(id!, t!), [
     FREE_FN,
     text,
   ] as const);
@@ -66,7 +66,7 @@ test('device lost: recovers on a new device with the last-good shader, <= 2 s to
   const c = await canvas(hook);
   expect(c.meanCanvas).toBeGreaterThan(0);
   // HUD status line
-  await expect(hook.page.getByTestId('failure-status')).toContainText('GPU recovered');
+  await expect(hook.editor.getByTestId('failure-status')).toContainText('GPU recovered');
   // a second loss recovers again (no restart needed, still the same shader)
   await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.loseDevice());
   await expect
@@ -83,7 +83,7 @@ test('device lost with the stage-3 view open: the view is rebuilt on the new dev
 }) => {
   const viewNames = () =>
     hook.page.evaluate(() => window.__renderRiffTest!.graph.json()!.views.map((v) => v.name));
-  await hook.page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await hook.editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
   await expect.poll(viewNames, { timeout: 30_000 }).toContain('game');
   const was = (await hostStats(hook)).recovery.count;
   await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.loseDevice());
@@ -103,7 +103,7 @@ test('device lost with the stage-3 view open: the view is rebuilt on the new dev
   );
   expect(Number.isFinite(game.meanCanvas)).toBe(true);
   expect((await canvas(hook)).meanCanvas).toBeGreaterThan(0);
-  await hook.page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await hook.editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
   await expect.poll(viewNames, { timeout: 30_000 }).toEqual(['stage1']);
 });
 
@@ -112,7 +112,7 @@ test('panic: bypass (key) draws the plain scene without post; the key again rest
 }) => {
   const full = await passes(hook);
   expect(full).toContain('bloom');
-  await hook.page.keyboard.press(PANIC_BYPASS_PLAYWRIGHT);
+  await hook.editor.keyboard.press(PANIC_BYPASS_PLAYWRIGHT);
   await expect.poll(async () => (await hostStats(hook)).panic).toBe('bypass');
   await hook.waitFrames(3);
   const bypassed = await passes(hook);
@@ -122,8 +122,8 @@ test('panic: bypass (key) draws the plain scene without post; the key again rest
   expect(bypassed).toEqual(expect.arrayContaining(['post-fallback', 'encode', 'present']));
   const c = await canvas(hook);
   expect(c.meanCanvas).toBeGreaterThan(0); // the plain scene, not black
-  await expect(hook.page.getByTestId('failure-bypass')).toHaveAttribute('aria-pressed', 'true');
-  await hook.page.keyboard.press(PANIC_BYPASS_PLAYWRIGHT);
+  await expect(hook.editor.getByTestId('failure-bypass')).toHaveAttribute('aria-pressed', 'true');
+  await hook.editor.keyboard.press(PANIC_BYPASS_PLAYWRIGHT);
   await expect.poll(async () => (await hostStats(hook)).panic).toBe('off');
   await hook.waitFrames(3);
   expect(await passes(hook)).toEqual(full);
@@ -133,19 +133,19 @@ test('panic: blackout (key) blacks the output while the simulation keeps running
   hook,
 }) => {
   expect((await canvas(hook)).meanCanvas).toBeGreaterThan(0);
-  await hook.page.keyboard.press(PANIC_BLACKOUT_PLAYWRIGHT);
+  await hook.editor.keyboard.press(PANIC_BLACKOUT_PLAYWRIGHT);
   await expect.poll(async () => (await hostStats(hook)).panic).toBe('blackout');
   await hook.waitFrames(3);
   expect((await canvas(hook)).meanCanvas).toBe(0);
   const a = await hook.particles(8);
   await hook.waitFrames(10);
   expect(await hook.particles(8)).not.toEqual(a); // the simulation did not stop
-  await hook.page.keyboard.press(PANIC_BLACKOUT_PLAYWRIGHT);
+  await hook.editor.keyboard.press(PANIC_BLACKOUT_PLAYWRIGHT);
   await expect.poll(async () => (await hostStats(hook)).panic).toBe('off');
   await hook.waitFrames(3);
   expect((await canvas(hook)).meanCanvas).toBeGreaterThan(0);
   // the HUD buttons and the param path do the same
-  await hook.page.getByTestId('failure-blackout').click();
+  await hook.editor.getByTestId('failure-blackout').click();
   await expect.poll(async () => (await hostStats(hook)).panic).toBe('blackout');
   await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.setPanic('off'));
   await expect.poll(async () => (await hostStats(hook)).panic).toBe('off');
@@ -165,7 +165,7 @@ test('fallback blit: a post pass that throws is disabled and the chain still pro
   expect(c.meanCanvas).toBeGreaterThan(0); // not black
   expect(c.sceneMax).toBeGreaterThan(0);
   expect(await passes(hook)).not.toContain('grade'); // disabled until reset
-  await expect(hook.page.getByTestId('failure-status')).toContainText('pass disabled: grade');
+  await expect(hook.editor.getByTestId('failure-status')).toContainText('pass disabled: grade');
   // repair + reset: the chain is back
   await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.repairPasses());
   await expect.poll(async () => (await hostStats(hook)).failedPasses).toEqual([]);

@@ -213,16 +213,16 @@ test('timing: the post chain alone at 1080p and 4K, defaults vs bloom off + tone
 });
 
 test('HUD: bloom on / off and the tonemap mode drive the host post params', async ({ hook }) => {
-  const { page } = hook;
-  const bloom = page.getByTestId('post-bloom');
+  const { editor } = hook;
+  const bloom = editor.getByTestId('post-bloom');
   await expect(bloom).toHaveAttribute('aria-pressed', 'true');
   await bloom.click();
   await expect(bloom).toHaveAttribute('aria-pressed', 'false');
-  await page.getByTestId('post-tonemap-neutral').click();
-  await expect(page.getByTestId('post-tonemap-neutral')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('post-tonemap-aces')).toHaveAttribute('aria-pressed', 'false');
+  await editor.getByTestId('post-tonemap-neutral').click();
+  await expect(editor.getByTestId('post-tonemap-neutral')).toHaveAttribute('aria-pressed', 'true');
+  await expect(editor.getByTestId('post-tonemap-aces')).toHaveAttribute('aria-pressed', 'false');
   await bloom.click();
-  await page.getByTestId('post-tonemap-aces').click();
+  await editor.getByTestId('post-tonemap-aces').click();
   await expect(bloom).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('post-tonemap-aces')).toHaveAttribute('aria-pressed', 'true');
+  await expect(editor.getByTestId('post-tonemap-aces')).toHaveAttribute('aria-pressed', 'true');
 });

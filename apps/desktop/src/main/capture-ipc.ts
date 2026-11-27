@@ -50,6 +50,8 @@ function forkCaptureUtility(): CaptureUtilityHandle {
 export function setupCapture() {
   let win: BrowserWindow | null = null;
   const live = () => (win && !win.isDestroyed() ? win : null);
+  /** T411: the editor shows the capture status too (frames go to the output window only). */
+  const statusWins = new Set<BrowserWindow>();
   const host = createCaptureHost(forkCaptureUtility, {
     makePortPair: () => {
       const { port1, port2 } = new MessageChannelMain();
@@ -61,7 +63,13 @@ export function setupCapture() {
         w.webContents.postMessage(CHANNELS.capturePort, null, [port as Electron.MessagePortMain]);
       else (port as Electron.MessagePortMain).close();
     },
-    onStatus: (s) => live()?.webContents.send(CHANNELS.captureStatus, s),
+    onStatus: (s) => {
+      live()?.webContents.send(CHANNELS.captureStatus, s);
+      for (const w of [...statusWins]) {
+        if (w.isDestroyed()) statusWins.delete(w);
+        else if (w !== win) w.webContents.send(CHANNELS.captureStatus, s);
+      }
+    },
   });
   guardedHandle(ipcMain, CHANNELS.captureList, async (_e, opts: unknown) => {
     const includeWifi =
@@ -113,13 +121,20 @@ export function setupCapture() {
   // A page that released its frame port (last listener left) asks for a new one.
   ipcMain.on(CHANNELS.captureRequestPort, (e) => {
     if (!isTrustedSenderUrl(e.senderFrame?.url ?? '', trustedOrigins())) return;
+    if (e.sender !== live()?.webContents) return; // only the frame consumer (output window)
     host.attachRenderer();
   });
   installQuitFinalizer(app, host);
   return {
+    /** The window whose page consumes the frames (T411: the output window). */
     attachWindow(w: BrowserWindow): void {
       win = w;
       w.webContents.on('did-finish-load', () => host.attachRenderer());
+    },
+    /** Another window that only shows the status (T411: the editor). */
+    addStatusWindow(w: BrowserWindow): void {
+      statusWins.add(w);
+      w.on('closed', () => statusWins.delete(w));
     },
   };
 }

@@ -55,9 +55,9 @@ const stats = (page: import('@playwright/test').Page) =>
 test('toggle a lane from the HUD: alive count rises; slider = the shared throttle param', async ({
   hook,
 }) => {
-  const { page } = hook;
+  const { page, editor } = hook;
   const sender = await startSender();
-  const layout = () => page.locator('[data-layout]').getAttribute('data-layout');
+  const layout = () => editor.locator('[data-layout]').getAttribute('data-layout');
   try {
     await page.evaluate(
       (p) => window.api!.capture.connect({ kind: 'tcp', host: '127.0.0.1', port: p }),
@@ -65,10 +65,10 @@ test('toggle a lane from the HUD: alive count rises; slider = the shared throttl
     );
     // T315: the HUD sits above the editor, so it is clickable in the OVERLAY layout (Playwright
     // clicks fail when another element covers the target). Cmd/Ctrl+Shift+L switches layouts.
-    if ((await layout()) !== 'overlay') await page.keyboard.press('Control+Shift+L');
+    if ((await layout()) !== 'overlay') await editor.keyboard.press('Control+Shift+L');
     await expect.poll(layout).toBe('overlay');
-    await page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
-    const hud = page.getByTestId('vfx-hud');
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    const hud = editor.getByTestId('vfx-hud');
     await expect(hud).toBeVisible({ timeout: 30_000 });
     // One row per lane, the free-particles lane and the field.
     for (const id of [
@@ -79,11 +79,11 @@ test('toggle a lane from the HUD: alive count rises; slider = the shared throttl
       'free-particles',
       'field',
     ])
-      await expect(page.getByTestId(`vfx-row-${id}`)).toBeVisible();
+      await expect(editor.getByTestId(`vfx-row-${id}`)).toBeVisible();
 
     // T319: the free-particles row has an explicit re-anchor action; the cloud sits 1.5 m in front
     // of the phone (or the free camera), never at a non-finite place.
-    const reanchor = page.getByTestId('free-reanchor');
+    const reanchor = editor.getByTestId('free-reanchor');
     await expect(reanchor).toBeVisible();
     await reanchor.click();
     const off = await page.evaluate(() => window.__renderRiffStage3!.freeOffset());
@@ -91,15 +91,15 @@ test('toggle a lane from the HUD: alive count rises; slider = the shared throttl
     expect(Math.hypot(...off)).toBeGreaterThan(0.1);
 
     // The status block is above the editor too; its hint folds away.
-    const hint = page.getByTestId('stage3-hint');
+    const hint = editor.getByTestId('stage3-hint');
     await expect(hint).toHaveCount(0);
-    await page.getByTestId('stage3-hint-toggle').click();
+    await editor.getByTestId('stage3-hint-toggle').click();
     await expect(hint).toBeVisible();
-    await page.getByTestId('stage3-hint-toggle').click();
+    await editor.getByTestId('stage3-hint-toggle').click();
     await expect(hint).toHaveCount(0);
 
-    const toggle = page.getByTestId('lane-toggle-pointcloud');
-    const slider = page.getByTestId('lane-throttle-pointcloud');
+    const toggle = editor.getByTestId('lane-toggle-pointcloud');
+    const slider = editor.getByTestId('lane-throttle-pointcloud');
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
     expect((await stats(page)).find((s) => s.id === 'pointcloud')?.alive ?? 0).toBe(0);
 
@@ -126,9 +126,9 @@ test('toggle a lane from the HUD: alive count rises; slider = the shared throttl
   } finally {
     await page.evaluate(() => window.api!.capture.disconnect().catch(() => undefined));
     sender.proc.kill();
-    if ((await layout()) !== 'overlay') await page.keyboard.press('Control+Shift+L');
-    if ((await page.locator('[data-slot="stage3"]').count()) > 0)
-      await page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
-    await expect(page.locator('[data-slot="stage3"]')).toHaveCount(0);
+    if ((await layout()) !== 'overlay') await editor.keyboard.press('Control+Shift+L');
+    if ((await editor.locator('[data-slot="stage3"]').count()) > 0)
+      await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await expect(editor.locator('[data-slot="stage3"]')).toHaveCount(0);
   }
 });

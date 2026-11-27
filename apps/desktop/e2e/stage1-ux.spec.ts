@@ -34,14 +34,14 @@ test.beforeEach(async ({ hook }) => {
   // Known applied state, and the editor adopts BASE_GLSL as its clean (loaded) text.
   expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
   await hook.waitFrames(5);
-  await settleWatcher(hook.page);
+  await settleWatcher(hook.editor);
 });
 test.afterEach(async () => {
   await writeFile(sketchFile, original);
 });
 
 test('Cmd+S saves the file without applying', async ({ hook }) => {
-  const { page } = hook;
+  const { editor: page } = hook;
   const revBefore = (await hook.stats()).computeRevision;
 
   await page.locator('.cm-content').click();
@@ -56,7 +56,7 @@ test('Cmd+S saves the file without applying', async ({ hook }) => {
 });
 
 test('an external file change reloads a clean editor without applying', async ({ hook }) => {
-  const { page } = hook;
+  const { editor: page } = hook;
   const revBefore = (await hook.stats()).computeRevision;
 
   await writeFile(sketchFile, FAST_GLSL);
@@ -68,7 +68,7 @@ test('an external file change reloads a clean editor without applying', async ({
 });
 
 test('Cmd+Shift+L toggles the layout', async ({ hook }) => {
-  const { page } = hook;
+  const { editor: page } = hook;
   const layout = () => page.locator('[data-layout]').getAttribute('data-layout');
   const start = await layout();
   expect(['overlay', 'split']).toContain(start);
@@ -79,7 +79,7 @@ test('Cmd+Shift+L toggles the layout', async ({ hook }) => {
 });
 
 test('Cmd+2 switches the look preset (CSS vars on the document root change)', async ({ hook }) => {
-  const { page } = hook;
+  const { editor: page } = hook;
   const fontSize = () =>
     page.evaluate(() => document.documentElement.style.getPropertyValue('--vj-font-size'));
   await page.keyboard.press('Meta+1');
@@ -93,7 +93,7 @@ test('Cmd+2 switches the look preset (CSS vars on the document root change)', as
 test('after the compiler crash cap, "Restart compiler" recovers the apply path', async ({
   hook,
 }) => {
-  const { page } = hook;
+  const { editor: page } = hook;
   await hook.forceCompilerCap();
   const down = await hook.apply(FAST_GLSL);
   expect(down.status).toBe('host-error');
@@ -110,7 +110,7 @@ test('after the compiler crash cap, "Restart compiler" recovers the apply path',
 test('an error underline (CodeMirror data: SVG) raises no Content-Security-Policy violation', async ({
   hook,
 }) => {
-  const { page } = hook;
+  const { editor: page } = hook;
   await page.evaluate(() => {
     const w = window as unknown as { __csp: string[] };
     w.__csp = [];

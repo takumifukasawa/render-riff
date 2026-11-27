@@ -91,4 +91,24 @@ describe('FunctionSessions', () => {
     s.edited('never', 'x');
     expect(s.text('never')).toBeNull();
   });
+
+  it('T411: running code from the output side shows as an unsaved draft in a clean editor', () => {
+    const s = new FunctionSessions('a');
+    // before the first load: kept for it
+    expect(s.offerLive('b', 'live b')).toBe(false);
+    expect(s.loaded('b', 'disk b')).toEqual({ kind: 'draft', text: 'live b', baseline: 'disk b' });
+    expect(s.isDirty('b')).toBe(true);
+    // after the load: a clean editor takes it at once
+    s.loaded('a', 'disk a');
+    expect(s.offerLive('a', 'live a')).toBe(true);
+    expect(s.text('a')).toBe('live a');
+    expect(s.baseline('a')).toBe('disk a');
+    // unsaved edits win; the same text is no change
+    s.edited('a', 'mine');
+    expect(s.offerLive('a', 'live a2')).toBe(false);
+    expect(s.text('a')).toBe('mine');
+    // the file text itself is no draft
+    expect(s.offerLive('c', 'same')).toBe(false);
+    expect(s.loaded('c', 'same')).toEqual({ kind: 'disk', text: 'same', baseline: 'same' });
+  });
 });

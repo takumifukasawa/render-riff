@@ -12,10 +12,9 @@ import {
 import { type EditableFunction } from './editor/functions/registry';
 import { functionCycleStep } from './editor/functions/shortcut';
 import defaultAccelerationGlsl from './fixtures/acceleration-default.glsl?raw';
-import { CaptureDebugPanel } from './capture/view/CaptureDebugView';
 import { useDebugViewToggle } from './capture/view/shortcut';
 import { OperatorPanel } from './layout/OperatorPanel';
-import { EngineView } from './engine/EngineView';
+import { EngineStatusLine } from './engine/EngineView';
 import { getEngineClient, useEngineEvent } from './host/engine-client';
 import { MEASURE_COUNT } from './live/measure';
 import type { ApplySample } from './live/apply-metrics';
@@ -28,10 +27,12 @@ import { LoadScreen, StatusBar } from './ui/StatusBar';
 import { useSketchFile, type Notice } from './ui/useSketchFile';
 
 const NOTICE_MS = 3000;
-// Build-time switches. The hook and self-test modules are only reachable through dynamic imports
-// behind these constants, so a production build (flags unset) contains no `__renderRiffTest`.
-const SELFTEST = import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
-const TEST_HOOKS = import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' || SELFTEST;
+// Build-time switch. The hook module is only reachable through a dynamic import behind this
+// constant, so a production build (flag unset) contains no `__renderRiffTest`. (The self-test
+// runs in the output window, output-main.tsx.)
+const TEST_HOOKS =
+  import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
+  import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
 
 const NO_SAMPLES: readonly ApplySample[] = [];
 
@@ -93,7 +94,21 @@ export function App() {
     fnId: active.id,
   });
   const doc = file.loaded?.text ?? null;
-  const { adopt } = file;
+  const { adopt, showDraft } = file;
+
+  // T411: the code the output side runs (sent when this window connects, e.g. after a reload or
+  // the last-good restore) is shown as an unsaved draft where the editor is clean.
+  // Each event is offered once (a later save / reload must not bring an older running text back).
+  const live = useEngineEvent('sources.current');
+  const offered = useRef<typeof live>(null);
+  const shownLoaded = file.loaded !== null;
+  useEffect(() => {
+    if (!live || !shownLoaded || offered.current === live) return;
+    offered.current = live;
+    for (const [id, text] of Object.entries(live.sources)) {
+      if (sessions.offerLive(id, text) && id === sessions.active) showDraft(text);
+    }
+  }, [live, sessions, showDraft, shownLoaded]);
 
   const selectFunction = useCallback(
     (id: string) => {
@@ -133,24 +148,19 @@ export function App() {
   );
 
   const loaded = doc !== null;
-  const docRef = useRef(doc);
-  useEffect(() => {
-    docRef.current = doc;
-  });
   // The hook must not be re-installed when the shown function (and so `adopt`) changes: tests
   // would see `window.__renderRiffTest` vanish while the async re-install is in flight.
   const adoptRef = useRef(adopt);
   useEffect(() => {
     adoptRef.current = adopt;
   });
-  const selftestStarted = useRef(false);
   useEffect(() => {
     if (!TEST_HOOKS || !loaded || !window.api?.compiler) return;
-    let live = true;
+    let mounted = true;
     let uninstall = () => {};
-    void import('./live/test-hooks').then(async ({ installTestHooks }) => {
-      if (!live) return;
-      uninstall = installTestHooks({
+    void import('./live/test-hooks').then(({ installEditorTestHooks }) => {
+      if (!mounted) return;
+      uninstall = installEditorTestHooks({
         // Stage-1 hook: always the free-particles function; its text is put in the editor only
         // while that function is the one shown.
         adopt: (text) => {
@@ -175,15 +185,9 @@ export function App() {
           diagnostics: (id) => sessions.diagnostics(id),
         },
       });
-      const hook = window.__renderRiffTest;
-      if (SELFTEST && hook && docRef.current !== null && !selftestStarted.current) {
-        selftestStarted.current = true;
-        const { runSelftest } = await import('./live/dev-selftest');
-        void runSelftest(hook, docRef.current);
-      }
     });
     return () => {
-      live = false;
+      mounted = false;
       uninstall();
     };
   }, [loaded, registry, sessions, selectFunction]);
@@ -208,10 +212,12 @@ export function App() {
         <Stage
           mode={look.mode}
           visual={
-            <>
-              <EngineView />
+            // The frames are drawn in the output window (T411); here: the status line and, while
+            // the stage-3 view is open, its input pad + HUD.
+            <div className="absolute inset-0 bg-black" data-slot="editor-visual">
+              <EngineStatusLine />
               <Stage3Layer open={stage3Open} />
-            </>
+            </div>
           }
           editor={
             <EditorView
@@ -256,7 +262,6 @@ export function App() {
         onToggleDebug={toggleDebug}
         functionSwitcher={{ functions, activeId: active.id, dirtyIds, onSelect: selectFunction }}
       />
-      <CaptureDebugPanel open={debugOpen} />
     </main>
   );
 }

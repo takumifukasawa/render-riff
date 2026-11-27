@@ -4,7 +4,9 @@ import { CAPTURE_PORT_TAG } from '../shared/capture';
 import { CHANNELS } from '../shared/channels';
 import type { CompileRequest, CompileResponse } from '../shared/compiler-protocol';
 import type { PreloadApi } from '../shared/preload-api';
+import { ENGINE_PORT_TAG } from '../shared/app-windows';
 import { createCaptureApi } from './capture';
+import { createEnginePortApi } from './engine-port';
 import { createLastGoodApi } from './last-good';
 import { createSketchApi } from './sketch';
 
@@ -46,6 +48,9 @@ const api: PreloadApi = {
   sketch: createSketchApi(ipcRenderer),
   menu: createMenuApi(),
   lastGood: createLastGoodApi(ipcRenderer),
+  engine: createEnginePortApi(ipcRenderer, (port) => {
+    window.postMessage({ type: ENGINE_PORT_TAG }, '*', [port]);
+  }),
   capture: createCaptureApi(ipcRenderer, (port) => {
     // Hand the port to the main world (contextBridge cannot carry MessagePorts).
     window.postMessage({ type: CAPTURE_PORT_TAG }, '*', [port]);

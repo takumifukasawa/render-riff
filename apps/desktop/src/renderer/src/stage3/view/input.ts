@@ -132,12 +132,13 @@ export function applyStage3Input(t: Stage3InputTarget, i: Stage3Input): void {
 }
 
 /**
- * UI side: bind mouse (on `canvas`) and keys (window) and turn them into input messages. `mode`
- * is the UI's best knowledge of the camera mode (it only decides preventDefault and whether a
- * drag / wheel is worth sending; the engine re-checks). Returns the detach function.
+ * UI side: bind mouse (on `canvas`: the output canvas, or the editor's input pad, T411) and keys
+ * (window) and turn them into input messages. `mode` is the UI's best knowledge of the camera
+ * mode (it only decides preventDefault and whether a drag / wheel is worth sending; the engine
+ * re-checks). Returns the detach function.
  */
 export function attachStage3Input(
-  canvas: HTMLCanvasElement,
+  canvas: HTMLElement,
   send: (i: Stage3Input) => void,
   mode: () => CameraMode,
   /** Where keys are read (default this page's window; a monitor window for the scene view). */

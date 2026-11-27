@@ -13,6 +13,7 @@ import type { CaptureStatus, CaptureTarget } from '../../../shared/capture';
 import type { CaptureSource } from './capture-source';
 import { getCaptureSource } from './shared-sources';
 import { parseCaptureTarget } from './target';
+import { roleFromSearch } from '../../../shared/app-windows';
 
 function run(): void {
   const api = window.api?.capture;
@@ -154,4 +155,5 @@ async function recordThenLoop(
   }
 }
 
-run();
+// T411: frames arrive in the output window only.
+if (roleFromSearch(location.search) === 'output') run();
