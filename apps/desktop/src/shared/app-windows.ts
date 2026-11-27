@@ -15,6 +15,8 @@ export function roleFromSearch(search: string): AppRole {
 
 /** main -> preload: one end of the editor <-> output channel (CHANNELS.enginePort). */
 export const ENGINE_PORT_TAG = 'render-riff:engine-port';
+/** preload -> page (window message): the output window went away. */
+export const ENGINE_LINK_DOWN_TAG = 'render-riff:engine-link-down';
 
 /** Window titles (the page `<title>` is set from the role). */
 export const ROLE_TITLE: Record<AppRole, string> = {

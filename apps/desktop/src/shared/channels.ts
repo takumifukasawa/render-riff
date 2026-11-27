@@ -29,6 +29,8 @@ export const CHANNELS = {
   captureRequestPort: 'capture:request-port',
   /** main -> preload (both app windows): one end of the editor <-> output MessageChannelMain (T411). */
   enginePort: 'engine:port',
+  /** main -> editor: the output window went away (closed / crashed / reloading): no link until the next port. */
+  engineLinkDown: 'engine:link-down',
   /** Output window placement (T412): editor -> main `get` / `set` (invoke), main -> editor `changed`. */
   placementGet: 'placement:get',
   placementSet: 'placement:set',

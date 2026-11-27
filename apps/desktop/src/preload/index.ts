@@ -4,7 +4,7 @@ import { CAPTURE_PORT_TAG } from '../shared/capture';
 import { CHANNELS } from '../shared/channels';
 import type { CompileRequest, CompileResponse } from '../shared/compiler-protocol';
 import type { PreloadApi } from '../shared/preload-api';
-import { ENGINE_PORT_TAG, roleFromSearch } from '../shared/app-windows';
+import { ENGINE_LINK_DOWN_TAG, ENGINE_PORT_TAG, roleFromSearch } from '../shared/app-windows';
 import { apiForRole } from './role-api';
 import { createCaptureApi } from './capture';
 import { createEnginePortApi } from './engine-port';
@@ -68,9 +68,15 @@ const full: PreloadApi = {
   menu: createMenuApi(),
   lastGood: createLastGoodApi(ipcRenderer),
   placement: createPlacementApi(),
-  engine: createEnginePortApi(ipcRenderer, (port) => {
-    window.postMessage({ type: ENGINE_PORT_TAG }, '*', [port]);
-  }),
+  engine: createEnginePortApi(
+    ipcRenderer,
+    (port) => {
+      window.postMessage({ type: ENGINE_PORT_TAG }, '*', [port]);
+    },
+    () => {
+      window.postMessage({ type: ENGINE_LINK_DOWN_TAG }, '*');
+    },
+  ),
   capture: createCaptureApi(ipcRenderer, (port) => {
     // Hand the port to the main world (contextBridge cannot carry MessagePorts).
     window.postMessage({ type: CAPTURE_PORT_TAG }, '*', [port]);

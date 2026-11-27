@@ -10,6 +10,7 @@ import type { EnginePortApi } from '../shared/preload-api';
 export function createEnginePortApi(
   ipc: Pick<IpcRenderer, 'on'>,
   postToMainWorld: (port: MessagePort) => void,
+  postLinkDown: () => void = () => {},
 ): EnginePortApi {
   let held: MessagePort | null = null;
   let wanted = false;
@@ -21,6 +22,12 @@ export function createEnginePortApi(
       held?.close();
       held = port;
     }
+  });
+  ipc.on(CHANNELS.engineLinkDown, () => {
+    // a held (not yet requested) port belongs to the link that just went down
+    held?.close();
+    held = null;
+    postLinkDown();
   });
   return {
     requestPort: () => {

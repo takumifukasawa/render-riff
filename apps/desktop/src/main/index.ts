@@ -69,6 +69,11 @@ const linker = createPortLinker<Electron.MessagePortMain>({
     return true;
   },
   close: (port) => port.close(),
+  down: (role) => {
+    if (role !== 'output') return;
+    const w = live('editor');
+    if (w && !w.webContents.isDestroyed()) w.webContents.send(CHANNELS.engineLinkDown);
+  },
   log: (l) => console.log(l),
 });
 const OUTPUT_SIZE = { width: 1280, height: 800 };
@@ -119,6 +124,8 @@ function createAppWindow(role: AppRole): BrowserWindow {
   // A new link on every (re)load of either page; a crashed page is reloaded (A12: the other
   // window keeps running meanwhile; the output restores itself from last-good).
   win.webContents.on('did-finish-load', () => linker.loaded(role));
+  // a reload (Cmd+R, crash reload) drops the page's old port: the other window must know at once
+  win.webContents.on('did-start-loading', () => linker.gone(role));
   const mayReload = createReloadGuard();
   win.webContents.on('render-process-gone', (_e, details) => {
     linker.gone(role);

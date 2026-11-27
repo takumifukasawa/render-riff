@@ -34,6 +34,8 @@ export function createPortLinker<P>(o: {
   /** Post one end to the page of `role` (false = that window is gone: the link is dropped). */
   send: (role: AppRole, port: P) => boolean;
   close?: (port: P) => void;
+  /** A page went away (closed / crashed / started loading again): tell the other window. */
+  down?: (role: AppRole) => void;
   log?: (line: string) => void;
 }): PortLinker {
   const up: Record<AppRole, boolean> = { output: false, editor: false };
@@ -55,7 +57,10 @@ export function createPortLinker<P>(o: {
       return true;
     },
     gone(role) {
+      const was = up[role];
       up[role] = false;
+      // only a page that had loaded can have left a link behind (the first load is not "down")
+      if (was) o.down?.(role);
     },
     links: () => links,
   };
