@@ -31,7 +31,13 @@ import { clearPass } from '@render-riff/render-graph/standard';
 import type { GraphJSON } from '@render-riff/render-graph';
 import { linearToSrgb } from '@render-riff/gpu-pass';
 import { captureTextureView, createCaptureTexture } from '../capture/capture-textures';
-import { declareHostGraph, GRAPH_ENCODED, GRAPH_SCENE, HOST_QUEUES } from './host-graph';
+import {
+  declareHostGraph,
+  GRAPH_ENCODED,
+  GRAPH_SCENE,
+  HOST_QUEUES,
+  PRESENT_MONITOR,
+} from './host-graph';
 import type { HostStats, RenderHost } from './render-host';
 import { letterbox, type RenderResolutionPreset } from './render-resolution';
 import type { SurfaceName } from './surfaces';
@@ -401,7 +407,7 @@ async function hdrProbe(
     name: 'hdr-probe',
     camera: null,
     resolution: { width: HDR_W, height: HDR_H },
-    exclude: ['present'], // no canvas: `encoded` is the last target
+    exclude: ['present', PRESENT_MONITOR], // no canvas: `encoded` is the last target
   };
   try {
     g.runFrame([view], { time: 0, dt: 0, frameIndex: 0 });
