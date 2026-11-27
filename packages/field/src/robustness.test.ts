@@ -20,6 +20,7 @@ import {
 } from './fixed-point';
 import { FIELD_MAX_CELLS, fitGrid } from './grid';
 import { PassTimers } from './timer';
+import { setParam, paramValues } from '@render-riff/params';
 
 function fakeDevice() {
   const buffers: { size: number; destroyed: boolean; destroy(): void }[] = [];
@@ -124,9 +125,9 @@ describe('field grid robustness (F301-1)', () => {
 
   it('the declared param ranges alone can never exceed the cap', () => {
     const p = new FieldPass({ shared: createSharedResourceRegistry(), log: quiet });
-    p.params.set('size', [1e9, 1e9, 1e9] as never);
-    p.params.set('cell', 1e-9);
-    const v = p.params.values();
+    setParam(p.params, 'size', [1e9, 1e9, 1e9] as never);
+    setParam(p.params, 'cell', 1e-9);
+    const v = paramValues(p.params);
     const dims = (v.size as unknown as number[]).map((s) => Math.ceil(s / v.cell));
     expect(dims[0]! * dims[1]! * dims[2]!).toBeLessThanOrEqual(FIELD_MAX_CELLS);
   });
@@ -141,7 +142,7 @@ describe('field grid robustness (F301-1)', () => {
     });
     simulate(pass, device);
     // bypass the declared range (a host hook or a stale saved value)
-    (pass.params as unknown as { values(): unknown }).values = () => ({
+    Object.assign(pass.params.vals, {
       enabled: true,
       size: [16, 16, 16],
       cell: 0.02,
@@ -169,7 +170,7 @@ describe('field grid robustness (F301-1)', () => {
     const pass = new FieldPass({ shared: createSharedResourceRegistry(), log: quiet });
     simulate(pass, device);
     const before = pass.grid;
-    (pass.params as unknown as { values(): unknown }).values = () => ({
+    Object.assign(pass.params.vals, {
       enabled: true,
       size: [4, 2.5, 4],
       cell: Number.NaN,

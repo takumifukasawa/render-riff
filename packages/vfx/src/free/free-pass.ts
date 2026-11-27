@@ -22,7 +22,7 @@
  * `acceleration`).
  */
 import { type FrameContext, type FrameTargets, type Pass } from '@render-riff/gpu-pass';
-import { defineParams, ParamSet } from '@render-riff/params';
+import { defineParams, createParamSet, setParamAny, getParam } from '@render-riff/params';
 import { LaneTimer, type TimingSource } from '../gpu/timing';
 import { SleepTimer } from '../spawn';
 import type { FreeParticlesGpu } from './free-gpu';
@@ -153,7 +153,7 @@ const TIMING_INTERVAL_MS = 250;
 export class FreeParticlesPass implements Pass {
   readonly name = 'free-particles';
   readonly slot = 'transparent' as const;
-  readonly params = new ParamSet(FREE_PARTICLES_PARAMS);
+  readonly params = createParamSet(FREE_PARTICLES_PARAMS);
   /** 1.5 m in front of the first phone pose, or of the fallback camera (null until latched). */
   private anchor: [number, number, number] | null = null;
   /** Where `anchor` came from; a `fallback` one is re-latched whenever the lane wakes. */
@@ -165,13 +165,13 @@ export class FreeParticlesPass implements Pass {
   private sampling = false;
 
   constructor(private readonly o: FreeParticlesPassOptions) {
-    if (o.initialThrottle !== undefined) this.params.setAny('throttle', o.initialThrottle);
+    if (o.initialThrottle !== undefined) setParamAny(this.params, 'throttle', o.initialThrottle);
   }
 
   /** Throttle <= 0.01 for 1 s -> pause the host's simulation; wake immediately. */
   prepare(ctx: FrameContext): void {
     const wasSleeping = this.sleep.sleeping;
-    const sleeping = this.sleep.update(this.params.get('throttle') as number, ctx.dt);
+    const sleeping = this.sleep.update(getParam(this.params, 'throttle') as number, ctx.dt);
     // Waking up: a provisional (non-phone) anchor is placed again in front of the camera now.
     if (wasSleeping && !sleeping && this.anchorFrom === 'fallback') this.clearAnchor();
     this.setPaused(sleeping);
@@ -195,7 +195,7 @@ export class FreeParticlesPass implements Pass {
 
   stats(): FreeParticlesStats {
     const g = this.o.source();
-    const throttle = this.params.get('throttle') as number;
+    const throttle = getParam(this.params, 'throttle') as number;
     return {
       throttle,
       sleeping: this.sleep.sleeping,
@@ -209,7 +209,7 @@ export class FreeParticlesPass implements Pass {
   /** Particles drawn this frame, for the HUD / dev hook. */
   drawn(): number {
     const g = this.o.source();
-    return g ? freeDrawCount(g.count, this.params.get('throttle') as number) : 0;
+    return g ? freeDrawCount(g.count, getParam(this.params, 'throttle') as number) : 0;
   }
 
   /** The stage-3 world transform + look from the params. */
@@ -226,23 +226,23 @@ export class FreeParticlesPass implements Pass {
         this.anchorFrom = 'fallback';
       }
     }
-    const base = p.get('world.anchor') && this.anchor ? this.anchor : [0, 0, 0];
+    const base = getParam(p, 'world.anchor') && this.anchor ? this.anchor : [0, 0, 0];
     return {
       offset: [
-        base[0]! + p.get('world.x'),
-        base[1]! + p.get('world.y'),
-        base[2]! + p.get('world.z'),
+        base[0]! + getParam(p, 'world.x'),
+        base[1]! + getParam(p, 'world.y'),
+        base[2]! + getParam(p, 'world.z'),
       ],
-      scale: p.get('world.scale'),
-      pointSize: p.get('pointSize'),
-      opacity: p.get('opacity'),
+      scale: getParam(p, 'world.scale'),
+      pointSize: getParam(p, 'pointSize'),
+      opacity: getParam(p, 'opacity'),
     };
   }
 
   encode(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext): void {
     const g = this.o.source();
     if (!g || g.device !== ctx.device) return;
-    const count = freeDrawCount(g.count, this.params.get('throttle') as number);
+    const count = freeDrawCount(g.count, getParam(this.params, 'throttle') as number);
     if (count === 0) return;
     if (!this.timer || this.timer.device !== ctx.device)
       this.timer = { device: ctx.device, t: new LaneTimer(ctx.device, 'free-particles') };

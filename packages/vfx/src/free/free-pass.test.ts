@@ -4,6 +4,7 @@ import { FreeParticlesGpu } from './free-gpu';
 import { FREE_PARTICLES_LANE_ID, freeDrawCount, FreeParticlesPass } from './free-pass';
 import { freeRenderWgsl } from './render';
 import { FREE_WORLD_DEFAULTS, writeFreeWorld } from './world';
+import { getParam, setParamAny } from '@render-riff/params';
 
 function fakeDevice() {
   const created: { size: number; label?: string }[] = [];
@@ -66,7 +67,7 @@ describe('FreeParticlesPass (stage-3 draw of the host-owned lane)', () => {
     const pass = new FreeParticlesPass({ source: () => null });
     expect(pass.slot).toBe('transparent');
     expect(pass.params.schema.id).toBe(`vfx.${FREE_PARTICLES_LANE_ID}`);
-    expect(pass.params.get('throttle')).toBe(0);
+    expect(getParam(pass.params, 'throttle')).toBe(0);
   });
 
   it('draws nothing while off or without a host, the throttled count otherwise', () => {
@@ -81,7 +82,7 @@ describe('FreeParticlesPass (stage-3 draw of the host-owned lane)', () => {
     expect(e.draws).toEqual([]);
     expect(e.encoder.beginRenderPass).not.toHaveBeenCalled();
 
-    pass.params.setAny('throttle', 0.5);
+    setParamAny(pass.params, 'throttle', 0.5);
     pass.encode(e.encoder, targets, ctxFor(f.device));
     expect(e.draws).toEqual([250 * 6]); // quads: 6 vertices per particle
     expect(pass.drawn()).toBe(250);
@@ -115,7 +116,7 @@ describe('free-particles lane parity (F303): sleep pauses the host simulation, G
     });
     pass.prepare(ctx(f.device, 0.5));
     expect(calls).toEqual([]);
-    pass.params.setAny('throttle', 0.01);
+    setParamAny(pass.params, 'throttle', 0.01);
     pass.prepare(ctx(f.device, 0.5));
     expect(calls).toEqual([]); // 0.5 s low
     expect(pass.stats().sleeping).toBe(false);
@@ -124,7 +125,7 @@ describe('free-particles lane parity (F303): sleep pauses the host simulation, G
     expect(pass.stats().sleeping).toBe(true);
     pass.prepare(ctx(f.device, 1)); // stays asleep: no repeat call
     expect(calls).toEqual([true]);
-    pass.params.setAny('throttle', 0.3);
+    setParamAny(pass.params, 'throttle', 0.3);
     pass.prepare(ctx(f.device, 1 / 60));
     expect(calls).toEqual([true, false]);
   });
@@ -137,11 +138,11 @@ describe('free-particles lane parity (F303): sleep pauses the host simulation, G
       initialThrottle: 1,
       setSimulationPaused: (p) => calls.push(p),
     });
-    pass.params.setAny('throttle', 0);
+    setParamAny(pass.params, 'throttle', 0);
     pass.prepare(ctx(f.device, 0.9));
-    pass.params.setAny('throttle', 0.5);
+    setParamAny(pass.params, 'throttle', 0.5);
     pass.prepare(ctx(f.device, 0.1));
-    pass.params.setAny('throttle', 0);
+    setParamAny(pass.params, 'throttle', 0);
     pass.prepare(ctx(f.device, 0.9));
     expect(calls).toEqual([]);
   });
@@ -186,8 +187,8 @@ describe('free-particles stage-3 world look (T309i)', () => {
     ])
       expect(pass.params.schema.params.find((d) => d.id === id)?.midi, id).toBe(true);
     expect(pass.look()).toEqual(FREE_WORLD_DEFAULTS);
-    pass.params.setAny('world.z', -2);
-    pass.params.setAny('pointSize', 5);
+    setParamAny(pass.params, 'world.z', -2);
+    setParamAny(pass.params, 'pointSize', 5);
     expect(pass.look()).toMatchObject({ offset: [0, 0, -2], pointSize: 5 });
   });
 
@@ -215,9 +216,9 @@ describe('free-particles anchor (T309i)', () => {
     p = pose;
     expect(pass.look().offset).toEqual([0, 1.4, -1.2]);
     p = [...pose.slice(0, 12), 5, 5, 5, 1]; // later poses do not move it
-    pass.params.setAny('world.y', 0.5);
+    setParamAny(pass.params, 'world.y', 0.5);
     expect(pass.look().offset).toEqual([0, 1.9, -1.2]);
-    pass.params.setAny('world.anchor', false);
+    setParamAny(pass.params, 'world.anchor', false);
     expect(pass.look().offset).toEqual([0, 0.5, 0]);
   });
 });
@@ -266,7 +267,7 @@ describe('free-particles anchor fallback and re-anchor (T319)', () => {
     expect(pass.look().offset).toEqual([2, 1, -1.5]);
     pass.prepare(ctx(2)); // throttle 0 for > 1 s: asleep
     cam = camPose(5, 0);
-    pass.params.setAny('throttle', 1);
+    setParamAny(pass.params, 'throttle', 1);
     pass.prepare(ctx(0.016)); // wakes
     expect(pass.look().offset).toEqual([5, 1, -1.5]);
   });

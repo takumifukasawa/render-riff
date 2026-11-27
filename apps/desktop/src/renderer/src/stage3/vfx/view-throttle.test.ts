@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { VfxLayer } from '@render-riff/vfx';
 import { ViewThrottleFollower } from './view-throttle';
+import { getParam, setParamAny } from '@render-riff/params';
 
 function setup(initial = 0) {
   const layer = new VfxLayer({ initialThrottle: [initial] });
   const set = layer.params('pointcloud');
   const f = new ViewThrottleFollower(set);
-  const thr = () => set.get('throttle') as number;
+  const thr = () => getParam(set, 'throttle') as number;
   return { set, f, thr };
 }
 
@@ -33,7 +34,7 @@ describe('PointCloud throttle follows the view transition', () => {
   it('manual wins: a value set while idle skips the next transition, then following resumes', () => {
     const { set, f, thr } = setup(0);
     f.update('phone', 1);
-    set.setAny('throttle', 0.7); // operator / MIDI
+    setParamAny(set, 'throttle', 0.7); // operator / MIDI
     f.update('free', 1);
     f.update('free', 0.5);
     f.update('free', 0);
@@ -55,7 +56,7 @@ describe('PointCloud throttle follows the view transition', () => {
     f.update('free', 1);
     f.update('free', 0.6);
     expect(thr()).toBeCloseTo(0.4);
-    set.setAny('throttle', 0.05); // knob moved during the transition
+    setParamAny(set, 'throttle', 0.05); // knob moved during the transition
     f.update('free', 0.3);
     f.update('free', 0);
     expect(thr()).toBe(0.05);

@@ -8,7 +8,14 @@
 import { MONITOR_NAMES, type MonitorName } from '../../../shared/monitors';
 import type { PreloadApi, SketchApi } from '../../../shared/preload-api';
 import { parseLastGood, type LastGood, type LastGoodParam } from '../../../shared/last-good';
-import { ControlBindings, ParamRegistry, type ParamValue } from '@render-riff/params';
+import {
+  type ParamValue,
+  setParamAny,
+  createParamRegistry,
+  registerParamSet,
+  createControlBindings,
+  applyControlSlots,
+} from '@render-riff/params';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 
 type CompilerApi = PreloadApi['compiler'];
@@ -342,7 +349,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // host post params (`bloom.*`, `tonemap.*`, T407) exist without the stage-3 view
     if (d.host.post.set(id, value)) return;
     if (id.startsWith('panic.')) {
-      d.host.panic.set.setAny(id.slice('panic.'.length), value);
+      setParamAny(d.host.panic.set, id.slice('panic.'.length), value);
       return;
     }
     if (!runtime?.setParam(id, value))
@@ -393,11 +400,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('panic.set', ({ mode }) => d.host.panic.setMode(mode));
   endpoint.onCommand('panic.toggle', ({ mode }) => d.host.panic.toggle(mode));
   // MIDI -> `panic.mode` (only that target: the stage-3 view binds the rest, and only while open)
-  const panicRegistry = new ParamRegistry();
-  panicRegistry.register(d.host.panic.set);
+  const panicRegistry = createParamRegistry();
+  registerParamSet(panicRegistry, d.host.panic.set);
   const panicTargets = DEFAULT_MIDI_TARGETS.map((t) => (t?.startsWith('panic.') ? t : null));
-  const panicBindings = new ControlBindings(panicRegistry, panicTargets, midi);
-  midiListeners.add((slots) => panicBindings.apply(slots));
+  const panicBindings = createControlBindings(panicRegistry, panicTargets, midi);
+  midiListeners.add((slots) => applyControlSlots(panicBindings, slots));
 
   // --- monitor windows + scene view (T421) ---------------------------------------------------
   const monitors = new Map<MonitorName, { win: MonitorWindow; detach: () => void }>();

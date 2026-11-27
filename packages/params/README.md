@@ -22,9 +22,9 @@ const BLOOM = defineParams('post.bloom', [
     liveSafe: false,
   },
 ]);
-const bloom = new ParamSet(BLOOM);
-bloom.get('quality'); // typed 'low' | 'high'
-bloom.setNormalized('intensity', 0.5); // 2
+const bloom = createParamSet(BLOOM);
+getParam(bloom, 'quality'); // typed 'low' | 'high'
+setParamNormalized(bloom, 'intensity', 0.5); // 2
 ```
 
 Example: `npm run example -w @render-riff/params` (`examples/basic.ts`, tested by `examples/basic.test.ts`).
@@ -66,10 +66,12 @@ option at `index / (n - 1)`. Non-scalars return `false` / `NaN`.
 
 ## ParamSet
 
-`new ParamSet(schema, initial?)`: `get` / `set` (typed), `setAny` (untyped, validated), `values()`
-(the live object, read every frame without allocating), `snapshot()`, `reset(id?)`,
-`subscribe(cb)` (fires only on an actual change, with `{ id, value, previous }`),
-`applyValues(partial, { strict?, liveOnly? })`, `toJSON()` / `load(json | text, opts)`.
+`ParamSet` is plain data; `createParamSet(schema, initial?)` and functions over it: `getParam` /
+`setParam` (typed), `setParamAny` (untyped, validated), `paramValues` (the live object, read every
+frame without allocating), `snapshotParams`, `resetParams(set, id?)`, `subscribeParams(set, cb)`
+(fires only on an actual change, with `{ id, value, previous }`),
+`applyParamValues(set, partial, { strict?, liveOnly? })`, `paramSetToJSON` / `loadParamSet(set, json | text, opts)`,
+`getParamNormalized` / `setParamNormalized`, `paramDecl`, `hasParam`.
 
 ### JSON (schema version 1)
 
@@ -97,20 +99,20 @@ older / newer builds still load) unless `strict: true`. Missing ids keep their c
 }
 ```
 
-`PresetBank(setId)`: `save(set, name, ids?)`, `put`, `get`, `remove`, `names`,
-`apply(set, name, { mode, liveOnly })`, `toJSON()`; `parsePresets(json | text, decls?)` validates
+`createPresetBank(setId)`: `savePreset(bank, set, name, ids?)`, `putPreset`, `getPreset`,
+`removePreset`, `presetNames`, `applyBankPreset(bank, set, name, { mode, liveOnly })`, `presetBankToJSON`; `parsePresets(json | text, decls?)` validates
 the envelope, unique names and (with `decls`) every known value. `mode: 'replace'` (default)
 resets params not in the preset to their defaults; `merge` changes only the preset's values.
 `capturePreset` / `applyPreset` are the free-function forms.
 
 ## Registry and control bindings
 
-`ParamRegistry.register(set, namespace = set.id)` gives each param a global id
-`<namespace>.<id>` (`background.frontFill`, `vfx.pointcloud.throttle`); `resolve` takes the
-longest registered namespace prefix; `list()` is the inspector listing.
+`createParamRegistry()` + `registerParamSet(registry, set, namespace = set.id)` gives each param a global id
+`<namespace>.<id>` (`background.frontFill`, `vfx.pointcloud.throttle`); `resolveParam` takes the
+longest registered namespace prefix; `listParams` is the inspector listing.
 
-`ControlBindings(registry, targets, initial?)`: `targets[i]` = global param id or `null` for
-control slot `i` (MIDI `midi[16]`). `apply(slots)` sets a target from its slot **only when that
+`createControlBindings(registry, targets, initial?)`: `targets[i]` = global param id or `null` for
+control slot `i` (MIDI `midi[16]`). `applyControlSlots(bindings, slots)` sets a target from its slot **only when that
 slot's value changed** since the last call (or since `initial`), so values set elsewhere (UI,
 preset, dev flag) stay until the bound knob moves. Targets that are unknown or not `midi: true`
 are skipped with one warning; `check()` lists them. `parseControlTargets(json, n)` reads

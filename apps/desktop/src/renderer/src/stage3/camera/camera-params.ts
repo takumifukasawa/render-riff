@@ -13,7 +13,13 @@
  * `bindCameraParams(rig, orientation)` applies changes to the rig (the rig reads the fit every
  * frame) and to the orientation target (the view's resolver) live.
  */
-import { defineParams, ParamSet, type ParamValues } from '@render-riff/params';
+import {
+  defineParams,
+  ParamSet,
+  type ParamValues,
+  createParamSet,
+  subscribeParams,
+} from '@render-riff/params';
 import type { CameraRig } from '../camera/camera-rig';
 import type { FitMode } from '../camera/projection';
 import { ORIENTATION_MODES, type OrientationMode } from './pose-orientation';
@@ -69,12 +75,12 @@ export function bindCameraParams(
   rig: CameraRig,
   orientation?: OrientationModeTarget,
 ): { params: CameraParamSet; dispose(): void } {
-  const params = new ParamSet(CAMERA_PARAMS, {
+  const params = createParamSet(CAMERA_PARAMS, {
     fitMode: rig.fitMode,
     cropOffset: rig.cropOffset,
     ...(orientation ? { orientationMode: orientation.orientationMode } : {}),
   });
-  const off = params.subscribe(({ id, value }) => {
+  const off = subscribeParams(params, ({ id, value }) => {
     if (id === 'fitMode') rig.fitMode = value as FitMode;
     else if (id === 'cropOffset') rig.cropOffset = value as number;
     else if (id === 'orientationMode' && orientation)

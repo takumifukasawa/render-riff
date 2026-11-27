@@ -17,7 +17,15 @@ import {
   runPasses,
   afterSubmitPasses,
 } from '@render-riff/gpu-pass';
-import { isScalar, type ParamSet } from '@render-riff/params';
+import {
+  isScalar,
+  type ParamSet,
+  paramDecl,
+  getParamNormalized,
+  getParam,
+  setParamNormalized,
+  subscribeParams,
+} from '@render-riff/params';
 import { VfxLayer } from '../src';
 import { packCameraBlock, syntheticCapture, viewerCamera } from './synthetic';
 
@@ -26,7 +34,7 @@ const controls = document.getElementById('controls')!;
 
 function sliders(set: ParamSet, ids: string[]): void {
   for (const id of ids) {
-    const d = set.decl(id);
+    const d = paramDecl(set, id);
     if (!isScalar(d)) continue;
     const label = document.createElement('label');
     label.textContent = d.label;
@@ -35,11 +43,11 @@ function sliders(set: ParamSet, ids: string[]): void {
     input.min = '0';
     input.max = '1';
     input.step = '0.001';
-    input.value = String(set.getNormalized(id));
+    input.value = String(getParamNormalized(set, id));
     const value = document.createElement('span');
-    const show = () => (value.textContent = String(set.get(id)));
-    input.oninput = () => set.setNormalized(id, Number(input.value));
-    set.subscribe((c) => c.id === id && show());
+    const show = () => (value.textContent = String(getParam(set, id)));
+    input.oninput = () => setParamNormalized(set, id, Number(input.value));
+    subscribeParams(set, (c) => c.id === id && show());
     show();
     controls.append(label, input, value);
   }

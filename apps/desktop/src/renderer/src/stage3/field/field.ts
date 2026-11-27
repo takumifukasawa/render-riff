@@ -55,6 +55,7 @@ export function parseFieldDebugFlag(v: string | undefined): Partial<FieldParams>
 
 export { fieldActionKey, type FieldAction } from './keys';
 import type { FieldAction } from './keys';
+import { applyParamValues, setParam, getParam, setParamAny } from '@render-riff/params';
 
 /** Apply controller over the compiler IPC (fragment id `fieldUpdate`). */
 export function compilerFieldUpdate(
@@ -102,13 +103,14 @@ export function createAppField(o: AppFieldOptions): AppField {
     log: o.log,
   });
   const dbg = parseFieldDebugFlag(DEV_DEBUG);
-  if (dbg) pass.params.applyValues(dbg);
+  if (dbg) applyParamValues(pass.params, dbg);
   // Demo: only people make the field dense (the wall is where the demo particles start).
-  if (FIELD_DEMO) pass.params.applyValues({ 'depth.includeNonHuman': false });
+  if (FIELD_DEMO) applyParamValues(pass.params, { 'depth.includeNonHuman': false });
   const debug = new FieldDebugPass(o.shared, pass.params);
   const act = (a: FieldAction) => {
     if (a === 'recenter') pass.recenterFromPose();
-    else pass.params.set('debug.view', nextFieldDebugView(pass.params.get('debug.view')));
+    else
+      setParam(pass.params, 'debug.view', nextFieldDebugView(getParam(pass.params, 'debug.view')));
   };
   const unHook = installFieldDevHook(pass, Boolean(dbg) || FIELD_DEMO || TEST_HOOKS);
   return {
@@ -143,7 +145,7 @@ function installFieldDevHook(pass: AppFieldPass, on: boolean): () => void {
   window.__renderRiffField = {
     stats: () => pass.stats(),
     recenter: () => pass.recenterFromPose(),
-    set: (id, v) => pass.params.setAny(id, v),
+    set: (id, v) => setParamAny(pass.params, id, v),
     apply: (glsl) => pass.applyUpdate(glsl),
     diagnostics: () => pass.diagnostics(),
     readDensity: async () => {

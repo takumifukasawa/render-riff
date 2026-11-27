@@ -13,7 +13,7 @@
  * revision) and returns a controller whose `apply(glsl)` compiles (GLSL -> WGSL with the app's
  * compiler host), reports diagnostics and calls `target.applyCompute`.
  */
-import { ParamSet } from '@render-riff/params';
+import { ParamSet, createParamSet, subscribeParams, setParamAny } from '@render-riff/params';
 import type {
   CaptureTextures,
   FrameContext,
@@ -120,12 +120,12 @@ export class VfxLayer<
     this.lanes = this.config.lanes.map((entry, i) => {
       const effect = effectForLane(entry, o.effects);
       const ctl = new LaneController(i, effect);
-      const params = new ParamSet(laneParamSchema(effect));
-      params.subscribe(({ id, value }) => {
+      const params = createParamSet(laneParamSchema(effect));
+      subscribeParams(params, ({ id, value }) => {
         if (id === THROTTLE_PARAM) ctl.setThrottle(value as number);
         else applyLaneParam(effect, id, value);
       });
-      params.setAny(THROTTLE_PARAM, finiteOr0(o.initialThrottle?.[i]));
+      setParamAny(params, THROTTLE_PARAM, finiteOr0(o.initialThrottle?.[i]));
       const shared = new Map<string, SharedUse>();
       if (o.shared) {
         const nodes = [effect.spawn, ...effect.initialize, ...effect.update, effect.output];
@@ -171,7 +171,7 @@ export class VfxLayer<
 
   /** Same as `params(id).set('throttle', v)` (clamped to 0..1; non-finite = 0). */
   setThrottle(id: string, v: number): void {
-    this.lane(id).params.setAny(THROTTLE_PARAM, finiteOr0(v));
+    setParamAny(this.lane(id).params, THROTTLE_PARAM, finiteOr0(v));
   }
 
   updateSource(id: string): string {

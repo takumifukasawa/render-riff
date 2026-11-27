@@ -3,7 +3,7 @@
  * `field.decay`, `field.depth.weight`, `field.debug.view`, ... Grid size / cell are not liveSafe
  * (changing them reallocates the buffers and clears the field).
  */
-import { defineParams, ParamSet, type ParamValues } from '@render-riff/params';
+import { defineParams, ParamSet, type ParamValues, createParamSet } from '@render-riff/params';
 import { DEFAULT_FIELD_CELL, DEFAULT_FIELD_SIZE } from './grid';
 
 export const FIELD_DEBUG_VIEWS = ['off', 'slice', 'boxes', 'both'] as const;
@@ -213,7 +213,7 @@ export type FieldParams = ParamValues<typeof FIELD_PARAMS.params>;
 export type FieldParamSet = ParamSet<typeof FIELD_PARAMS.params>;
 
 export function createFieldParams(initial?: Partial<FieldParams>): FieldParamSet {
-  return new ParamSet(FIELD_PARAMS, initial);
+  return createParamSet(FIELD_PARAMS, initial);
 }
 
 export function nextFieldDebugView(v: FieldDebugView): FieldDebugView {

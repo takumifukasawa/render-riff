@@ -5,6 +5,7 @@
  */
 import { coerce, type ParamDecl, type ParamValue } from './decl';
 import type { LoadResult, ParamSet } from './param-set';
+import { snapshotParams, paramDecl, applyParamValues } from './param-set';
 
 export const PRESETS_SCHEMA_ID = 'render-riff.params-presets';
 export const PRESETS_SCHEMA_VERSION = 1;
@@ -30,10 +31,10 @@ export interface ApplyPresetOptions {
 
 /** Snapshot `set` (optionally only `ids`) as a preset. */
 export function capturePreset(set: ParamSet, name: string, ids?: readonly string[]): Preset {
-  const all = set.snapshot() as Record<string, ParamValue>;
+  const all = snapshotParams(set) as Record<string, ParamValue>;
   const values: Record<string, ParamValue> = {};
   for (const k of ids ?? Object.keys(all)) {
-    set.decl(k);
+    paramDecl(set, k);
     values[k] = all[k]!;
   }
   return { name, values };
@@ -48,7 +49,7 @@ export function applyPreset(
   if ((opts.mode ?? 'replace') === 'replace')
     for (const d of set.schema.params) values[d.id] = d.default;
   for (const [k, x] of Object.entries(preset.values)) if (!FORBIDDEN_KEYS.has(k)) values[k] = x;
-  return set.applyValues(values, { liveOnly: opts.liveOnly });
+  return applyParamValues(set, values, { liveOnly: opts.liveOnly });
 }
 
 /** Keys that must never be accepted as preset value ids (prototype pollution vectors). */
@@ -58,65 +59,75 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Ordered, name-unique presets for one schema id. */
-export class PresetBank {
-  private readonly list: Preset[] = [];
+export type PresetBank = {
+  readonly setId: string;
+  readonly list: Preset[];
+};
 
-  constructor(
-    readonly setId: string,
-    presets: readonly Preset[] = [],
-  ) {
-    for (const p of presets) this.put(p);
-  }
+export function createPresetBank(setId: string, presets: readonly Preset[] = []): PresetBank {
+  const bank: PresetBank = { setId, list: [] };
+  for (const p of presets) putPreset(bank, p);
+  return bank;
+}
 
-  names(): string[] {
-    return this.list.map((p) => p.name);
-  }
+export function presetNames(b: PresetBank): string[] {
+  return b.list.map((p) => p.name);
+}
 
-  get(name: string): Preset | undefined {
-    return this.list.find((p) => p.name === name);
-  }
+export function getPreset(b: PresetBank, name: string): Preset | undefined {
+  return b.list.find((p) => p.name === name);
+}
 
-  /** Insert or replace by name (keeps the position of a replaced preset). */
-  put(p: Preset): void {
-    if (typeof p.name !== 'string' || p.name.length === 0) throw new Error('preset: name required');
-    const values = Object.create(null) as Record<string, ParamValue>;
-    for (const [k, x] of Object.entries(p.values)) if (!FORBIDDEN_KEYS.has(k)) values[k] = x;
-    const copy = { name: p.name, values };
-    const i = this.list.findIndex((x) => x.name === p.name);
-    if (i >= 0) this.list[i] = copy;
-    else this.list.push(copy);
-  }
+/** Insert or replace by name (keeps the position of a replaced preset). */
+export function putPreset(b: PresetBank, p: Preset): void {
+  if (typeof p.name !== 'string' || p.name.length === 0) throw new Error('preset: name required');
+  const values = Object.create(null) as Record<string, ParamValue>;
+  for (const [k, x] of Object.entries(p.values)) if (!FORBIDDEN_KEYS.has(k)) values[k] = x;
+  const copy = { name: p.name, values };
+  const i = b.list.findIndex((x) => x.name === p.name);
+  if (i >= 0) b.list[i] = copy;
+  else b.list.push(copy);
+}
 
-  save(set: ParamSet, name: string, ids?: readonly string[]): Preset {
-    if (set.id !== this.setId) throw new Error(`preset bank ${this.setId}: set ${set.id}`);
-    const p = capturePreset(set, name, ids);
-    this.put(p);
-    return p;
-  }
+export function savePreset(
+  b: PresetBank,
+  set: ParamSet,
+  name: string,
+  ids?: readonly string[],
+): Preset {
+  if (set.id !== b.setId) throw new Error(`preset bank ${b.setId}: set ${set.id}`);
+  const p = capturePreset(set, name, ids);
+  putPreset(b, p);
+  return p;
+}
 
-  remove(name: string): boolean {
-    const i = this.list.findIndex((x) => x.name === name);
-    if (i < 0) return false;
-    this.list.splice(i, 1);
-    return true;
-  }
+export function removePreset(b: PresetBank, name: string): boolean {
+  const i = b.list.findIndex((x) => x.name === name);
+  if (i < 0) return false;
+  b.list.splice(i, 1);
+  return true;
+}
 
-  apply(set: ParamSet, name: string, opts?: ApplyPresetOptions): LoadResult {
-    const p = this.get(name);
-    if (!p) return { ok: false, errors: [`no preset ${JSON.stringify(name)}`] };
-    if (set.id !== this.setId)
-      return { ok: false, errors: [`preset bank ${this.setId} cannot apply to set ${set.id}`] };
-    return applyPreset(set, p, opts);
-  }
+export function applyBankPreset(
+  b: PresetBank,
+  set: ParamSet,
+  name: string,
+  opts?: ApplyPresetOptions,
+): LoadResult {
+  const p = getPreset(b, name);
+  if (!p) return { ok: false, errors: [`no preset ${JSON.stringify(name)}`] };
+  if (set.id !== b.setId)
+    return { ok: false, errors: [`preset bank ${b.setId} cannot apply to set ${set.id}`] };
+  return applyPreset(set, p, opts);
+}
 
-  toJSON(): PresetsJson {
-    return {
-      schema: PRESETS_SCHEMA_ID,
-      version: PRESETS_SCHEMA_VERSION,
-      set: this.setId,
-      presets: this.list.map((p) => ({ name: p.name, values: { ...p.values } })),
-    };
-  }
+export function presetBankToJSON(b: PresetBank): PresetsJson {
+  return {
+    schema: PRESETS_SCHEMA_ID,
+    version: PRESETS_SCHEMA_VERSION,
+    set: b.setId,
+    presets: b.list.map((p) => ({ name: p.name, values: { ...p.values } })),
+  };
 }
 
 /**
@@ -170,5 +181,5 @@ export function parsePresets(
     presets.push({ name: p['name'], values });
   });
   if (errors.length > 0) return { ok: false, errors };
-  return { ok: true, bank: new PresetBank(v['set'] as string, presets) };
+  return { ok: true, bank: createPresetBank(v['set'] as string, presets) };
 }

@@ -41,6 +41,7 @@ import {
 import { createFieldParams, nextFieldDebugView } from './params';
 import { DEFAULT_FIELD_UPDATE } from './shaders';
 import { fieldStepCpu, totalDensity } from './step-cpu';
+import { getParam } from '@render-riff/params';
 
 describe('fixed point', () => {
   it('round-trips at 1/256 resolution', () => {
@@ -180,7 +181,7 @@ describe('layout', () => {
 
   it('params: debug off by default; H cycles off -> slice -> boxes -> both', () => {
     const p = createFieldParams();
-    expect(p.get('debug.view')).toBe('off');
+    expect(getParam(p, 'debug.view')).toBe('off');
     expect(nextFieldDebugView('off')).toBe('slice');
     expect(nextFieldDebugView('both')).toBe('off');
   });

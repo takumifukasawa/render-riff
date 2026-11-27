@@ -13,6 +13,7 @@
  */
 import type { AppVfxLayer as VfxLayer } from './vfx-layer';
 import { appLaneConfig } from './vfx-layer';
+import { setParamAny } from '@render-riff/params';
 
 export const VFX_FREE_ON = import.meta.env['VITE_VFX_FREE_ON'] === '1';
 export const VFX_DEV_EDIT_MS = Number(import.meta.env['VITE_VFX_DEV_EDIT_MS'] ?? 0);
@@ -71,7 +72,7 @@ export function installVfxDevHook(layer: VfxLayer): () => void {
     lanes: () => layer.laneIds(),
     stats: () => layer.stats(),
     setThrottle: (id, v) => layer.setThrottle(id, v),
-    setParam: (id, param, value) => layer.params(id).setAny(param, value),
+    setParam: (id, param, value) => setParamAny(layer.params(id), param, value),
     source: (id) => layer.updateSource(id),
     apply: (id, glsl) => layer.applyUpdate(id, glsl),
     diagnostics: (id) => layer.diagnostics(id),

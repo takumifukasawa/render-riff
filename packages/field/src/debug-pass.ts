@@ -18,6 +18,7 @@ import { FIELD_DENSITY_CONTRACT, FIELD_GRID_CONTRACT } from './layout';
 import { FIELD_SLICE_AXES, type FieldParamSet } from './params';
 import { DEBUG_WGSL } from './shaders';
 import { PassTimers, type TimingSource } from './timer';
+import { getParam, paramValues } from '@render-riff/params';
 
 const V = 0x1;
 const F = 0x2;
@@ -58,7 +59,7 @@ export class FieldDebugPass implements Pass {
     return {
       timing: this.gpu?.timers.source ?? 'cpu',
       ms: this.active ? (this.gpu?.timers.ms.debug ?? null) : null,
-      view: this.params.get('debug.view'),
+      view: getParam(this.params, 'debug.view'),
     };
   }
 
@@ -87,7 +88,7 @@ export class FieldDebugPass implements Pass {
         timers: new PassTimers(device, ['debug'], 'field debug'),
       };
     }
-    const p = this.params.values();
+    const p = paramValues(this.params);
     const u = new Uint32Array(this.data, 0, 4);
     const f = new Float32Array(this.data, 16, 4);
     u[0] = FIELD_SLICE_AXES.indexOf(p['debug.axis']);
@@ -126,7 +127,7 @@ export class FieldDebugPass implements Pass {
 
   encode(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext): void {
     const g = this.gpu;
-    const view = this.params.get('debug.view');
+    const view = getParam(this.params, 'debug.view');
     const d = this.density.get();
     const grid = this.gridUse.get();
     this.active = false;

@@ -5,7 +5,18 @@
  * engine service (host/engine-service.ts) through protocol messages. The React shell only mounts
  * the canvas surface and renders the HUD from `hud.tick` events.
  */
-import { ControlBindings, ParamRegistry, type ParamValue } from '@render-riff/params';
+import {
+  type ParamValue,
+  setParam,
+  getParam,
+  setParamAny,
+  createParamRegistry,
+  registerParamSet,
+  resolveParam,
+  createControlBindings,
+  checkControlBindings,
+  applyControlSlots,
+} from '@render-riff/params';
 import { createSharedResourceRegistry } from '@render-riff/gpu-pass';
 import { FreeParticlesPass } from '@render-riff/vfx';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
@@ -143,20 +154,20 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   });
   c.passes.add(free, { scene: true });
   // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
-  const params = new ParamRegistry();
-  params.register(c.background);
-  for (const s of layer.paramSets()) params.register(s);
-  params.register(fieldCtl.pass.params);
-  params.register(free.params);
+  const params = createParamRegistry();
+  registerParamSet(params, c.background);
+  for (const s of layer.paramSets()) registerParamSet(params, s);
+  registerParamSet(params, fieldCtl.pass.params);
+  registerParamSet(params, free.params);
   // Host post chain (`bloom.*`, `tonemap.*`, T407): MIDI-bindable from this view's targets too.
-  for (const set of d.host.post.sets) params.register(set);
+  for (const set of d.host.post.sets) registerParamSet(params, set);
   // Panic (T410): bound by the engine service as well (works without this view); same ParamSet.
-  params.register(d.host.panic.set);
+  registerParamSet(params, d.host.panic.set);
   // Output fit (crop / letterbox, crop offset): MIDI-bindable, applied to the rig live.
   const cam = bindCameraParams(c.rig, c);
   // The O key (and the panel buttons) change the view's mode: keep the param (MIDI) in step.
-  c.onOrientationMode = (m) => cam.params.set('orientationMode', m);
-  params.register(cam.params);
+  c.onOrientationMode = (m) => setParam(cam.params, 'orientationMode', m);
+  registerParamSet(params, cam.params);
   // View transition: the PointCloud lane's Throttle follows firstPersonWeight (manual wins).
   const follower = layer.laneIds().includes('pointcloud')
     ? new ViewThrottleFollower(layer.params('pointcloud'))
@@ -170,9 +181,9 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     });
   }
   // MIDI slot -> param (only slots that change after this point move their param).
-  const bindings = new ControlBindings(params, DEFAULT_MIDI_TARGETS, d.midiSlots());
-  for (const e of bindings.check()) console.warn(`[midi] ${e}`);
-  const unMidi = d.onMidiSlots((slots) => bindings.apply(slots));
+  const bindings = createControlBindings(params, DEFAULT_MIDI_TARGETS, d.midiSlots());
+  for (const e of checkControlBindings(bindings)) console.warn(`[midi] ${e}`);
+  const unMidi = d.onMidiSlots((slots) => applyControlSlots(bindings, slots));
   const unStage3Hook = STAGE3_TEST_HOOK ? installStage3TestHook(c, canvas, free) : () => {};
   c.start();
   const sw = AUTOSWITCH_MS > 0 ? setInterval(() => c.rig.toggle(), AUTOSWITCH_MS) : null;
@@ -181,8 +192,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     [s.throttle, s.enabled].filter((x): x is string => x !== null),
   );
   const readParam = (id: string): ParamValue | undefined => {
-    const r = params.resolve(id);
-    return r ? (r.set.get(r.param) as ParamValue) : undefined;
+    const r = resolveParam(params, id);
+    return r ? (getParam(r.set, r.param) as ParamValue) : undefined;
   };
 
   return {
@@ -202,9 +213,9 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     fieldAction: (a) => fieldCtl.act(a),
     reanchorFree: () => free.reanchor(),
     setParam: (id, value) => {
-      const r = params.resolve(id);
+      const r = resolveParam(params, id);
       if (!r) return false;
-      r.set.setAny(r.param, value);
+      setParamAny(r.set, r.param, value);
       return true;
     },
     snapshot: () => {

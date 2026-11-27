@@ -76,6 +76,7 @@ import {
   type CanvasTarget,
 } from '../../host/canvas-target';
 import { createSceneView, SCENE_VIEW, type SceneView, type SceneViewSettings } from './scene-view';
+import { getParam, setParam } from '@render-riff/params';
 
 /** The stage-3 view's graph view name (the game view, decision 0011 #4). */
 export const GAME_VIEW = 'game';
@@ -280,7 +281,7 @@ export class Stage3View {
     this.passes.add(
       new OverlayPass({
         captureIntrinsics: () => this.rig.captureIntrinsics(),
-        forcePoints: () => this.background.get('debug') === 'points',
+        forcePoints: () => getParam(this.background, 'debug') === 'points',
       }),
       { scene: true },
     );
@@ -327,7 +328,7 @@ export class Stage3View {
       ...this.state,
       mode: this.rig.mode,
       cubePlaced: this.cubePass.model !== null,
-      debug: this.background.get('debug'),
+      debug: getParam(this.background, 'debug'),
       droppedFrames: this.droppedFrames,
       orientationMode: this.orientation.mode,
     };
@@ -374,8 +375,8 @@ export class Stage3View {
   }
 
   cycleDebug(): BackgroundDebug {
-    this.background.set('debug', nextDebugMode(this.background.get('debug')));
-    return this.background.get('debug');
+    setParam(this.background, 'debug', nextDebugMode(getParam(this.background, 'debug')));
+    return getParam(this.background, 'debug');
   }
 
   /** The view-independent key actions (C / B / O), from the keys or from `stage3.input`. */

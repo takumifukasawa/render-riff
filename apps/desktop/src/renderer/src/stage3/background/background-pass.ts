@@ -6,6 +6,7 @@
 import { beginLoadPass, type FrameContext, type FrameTargets, type Pass } from '../pipeline/pass';
 import { BG_PARAMS_BYTES, packBackgroundParams, type BackgroundParamSet } from './params';
 import { BACKGROUND_WGSL } from './shaders';
+import { paramValues } from '@render-riff/params';
 
 export class BackgroundPass implements Pass {
   readonly name = 'background';
@@ -70,7 +71,7 @@ export class BackgroundPass implements Pass {
     device.queue.writeBuffer(
       this.paramsBuf!,
       0,
-      packBackgroundParams(this.params.values(), 0, this.paramsData),
+      packBackgroundParams(paramValues(this.params), 0, this.paramsData),
     );
   }
 

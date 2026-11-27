@@ -59,6 +59,7 @@ import {
 import { createFieldParams, type FieldParamSet } from './params';
 import { BUILTIN_UPDATE_WGSL, DEFAULT_FIELD_UPDATE, DEPTH_SPLAT_WGSL } from './shaders';
 import { PassTimers, type TimingSource } from './timer';
+import { subscribeParams, paramValues, getParam } from '@render-riff/params';
 
 export interface FieldLiveUpdateTarget {
   readonly id: string;
@@ -195,7 +196,7 @@ export class FieldPass<
         description: 'Grid placement: origin, cell, dims, live flag (packages/field layout.ts).',
       }),
     ];
-    this.params.subscribe(({ id }) => {
+    subscribeParams(this.params, ({ id }) => {
       if (id === 'size' || id === 'cell') this.regridPending = true;
     });
   }
@@ -206,7 +207,7 @@ export class FieldPass<
    * throws, so `prepare()` cannot fail per frame because of a param.
    */
   private makeGrid(center: Vec3): FieldGrid {
-    const p = this.params.values();
+    const p = paramValues(this.params);
     const size = p.size as unknown as Vec3;
     try {
       const { grid, clamped } = fitGrid({ size, cell: p.cell, center });
@@ -249,7 +250,7 @@ export class FieldPass<
   recenterFromPose(): boolean {
     const pose = this.o.pose?.();
     if (!pose) return false;
-    this.recenter(centerInFront(pose, this.params.get('recenterDistance')));
+    this.recenter(centerInFront(pose, getParam(this.params, 'recenterDistance')));
     return true;
   }
 
@@ -274,7 +275,7 @@ export class FieldPass<
       cells: this.grid_.cells,
       cell: this.grid_.cell,
       center: this.grid_.center,
-      enabled: this.params.get('enabled'),
+      enabled: getParam(this.params, 'enabled'),
       timing: t?.source ?? 'cpu',
       ms: { field: t?.ms.field ?? null, updateCpu: this.updateCpu, splatCpu: this.splatCpu },
       updateRevision: this.swappedRevision,
@@ -498,7 +499,7 @@ export class FieldPass<
     if (this.o.autoRecenter !== false && !this.centered && sim.cam.hasCapture)
       this.recenterFromPose();
     const g = this.gpu!;
-    const p = this.params.values();
+    const p = paramValues(this.params);
     writeFieldGrid(this.gridData, this.grid_, p.enabled);
     g.device.queue.writeBuffer(g.gridBuf, 0, this.gridData);
     if (this.clearPending) {

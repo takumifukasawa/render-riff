@@ -6,6 +6,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { createAppVfxLayer } from '../vfx/vfx-layer';
 import { createAppField, fieldActionKey, parseFieldDebugFlag } from './field';
+import { getParam } from '@render-riff/params';
 
 const key = (k: string, mods: Partial<KeyboardEvent> = {}) => ({
   key: k,
@@ -46,7 +47,7 @@ describe('stage-3 field adapter', () => {
       ['field.grid', ['field-debug', 'vfx:pointcloudAvoid']],
     ]);
     f.act('cycleDebug');
-    expect(f.pass.params.get('debug.view')).toBe('slice');
+    expect(getParam(f.pass.params, 'debug.view')).toBe('slice');
     expect(f.pass.recenterFromPose()).toBe(false);
     f.dispose();
     expect(getSharedResource(shared, 'field.density')).toBeNull();

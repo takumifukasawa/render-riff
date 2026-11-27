@@ -4,7 +4,13 @@
  * very ones the MIDI targets drive (`vfx.<lane>.throttle`, `field.enabled`), so whoever wrote
  * last wins and the HUD, which reads the registry, always shows the current value.
  */
-import type { ParamRegistry, ParamValue } from '@render-riff/params';
+import {
+  getParam,
+  resolveParam,
+  setParamAny,
+  type ParamRegistry,
+  type ParamValue,
+} from '@render-riff/params';
 import { FREE_PARTICLES_LANE_ID } from '@render-riff/vfx';
 import {
   FIELD_FUNCTION_ID,
@@ -63,19 +69,19 @@ export interface ParamAccess {
 export function registryAccess(reg: ParamRegistry): ParamAccess {
   return {
     get: (id) => {
-      const r = reg.resolve(id);
-      return r ? (r.set.get(r.param) as ParamValue) : undefined;
+      const r = resolveParam(reg, id);
+      return r ? (getParam(r.set, r.param) as ParamValue) : undefined;
     },
     set: (id, v) => {
-      const r = reg.resolve(id);
+      const r = resolveParam(reg, id);
       if (!r) throw new Error(`lane control: unknown param ${id}`);
-      r.set.setAny(r.param, v);
+      setParamAny(r.set, r.param, v);
     },
   };
 }
 
 type Params = ParamRegistry | ParamAccess;
-const access = (p: Params): ParamAccess => ('resolve' in p ? registryAccess(p) : p);
+const access = (p: Params): ParamAccess => ('sets' in p ? registryAccess(p) : p);
 
 function read(p: ParamAccess, id: string): ParamValue {
   const v = p.get(id);

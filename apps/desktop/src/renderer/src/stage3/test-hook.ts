@@ -16,6 +16,7 @@
  * `sampleColors` runs inside the frame task right after the submit (Stage3View.afterFrame), the
  * only moment a WebGPU canvas can be read back with drawImage.
  */
+import { setParamAny, type ParamSet } from '@render-riff/params';
 import { mat4, transformPoint } from './camera/mat4';
 import type { Stage3View } from './view/stage3-view';
 
@@ -84,7 +85,7 @@ export function classify(r: number, g: number, b: number): 'cube' | 'marker' | '
 export function installStage3TestHook(
   view: Stage3View,
   canvas: HTMLCanvasElement,
-  free: { params: { setAny(id: string, v: number): void }; look(): { offset: readonly number[] } },
+  free: { params: ParamSet; look(): { offset: readonly number[] } },
 ): () => void {
   const hook: Stage3TestHook = {
     state: () => {
@@ -153,7 +154,7 @@ export function installStage3TestHook(
         };
       }),
     setMode: (m) => view.rig.setMode(m),
-    setFreeThrottle: (v) => free.params.setAny('throttle', v),
+    setFreeThrottle: (v) => setParamAny(free.params, 'throttle', v),
     freeOffset: () => {
       const o = free.look().offset;
       return [o[0]!, o[1]!, o[2]!];

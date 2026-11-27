@@ -2,14 +2,37 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   applyPreset,
   capturePreset,
-  ControlBindings,
   defineParams,
-  ParamRegistry,
-  ParamSet,
   parseControlTargets,
   parseParamsJson,
   parsePresets,
-  PresetBank,
+  createParamSet,
+  getParam,
+  paramValues,
+  setParam,
+  setParamAny,
+  setParamNormalized,
+  getParamNormalized,
+  subscribeParams,
+  loadParamSet,
+  snapshotParams,
+  paramSetToJSON,
+  applyParamValues,
+  resetParams,
+  createPresetBank,
+  savePreset,
+  presetNames,
+  applyBankPreset,
+  presetBankToJSON,
+  getPreset,
+  putPreset,
+  createParamRegistry,
+  registerParamSet,
+  resolveParam,
+  listParams,
+  createControlBindings,
+  checkControlBindings,
+  applyControlSlots,
 } from './index';
 
 const LOOK = defineParams('look', [
@@ -58,143 +81,149 @@ describe('defineParams', () => {
 
 describe('ParamSet', () => {
   it('starts at defaults (with optional initial values) and reads typed values', () => {
-    const s = new ParamSet(LOOK, { gain: 1.5 });
-    expect(s.get('gain')).toBe(1.5);
-    expect(s.get('mode')).toBe('a');
-    expect(s.get('pos')).toEqual([0, 1, 0]);
-    expect(s.values().level).toBe(1);
+    const s = createParamSet(LOOK, { gain: 1.5 });
+    expect(getParam(s, 'gain')).toBe(1.5);
+    expect(getParam(s, 'mode')).toBe('a');
+    expect(getParam(s, 'pos')).toEqual([0, 1, 0]);
+    expect(paramValues(s).level).toBe(1);
   });
 
   it('clamps, snaps and rejects wrong types', () => {
-    const s = new ParamSet(LOOK);
-    s.set('gain', 7);
-    expect(s.get('gain')).toBe(2);
-    s.set('level', 1.6);
-    expect(s.get('level')).toBe(2);
-    s.set('snap', 0.33);
-    expect(s.get('snap')).toBe(0.3);
-    s.set('offset', [-3, 0.25]);
-    expect(s.get('offset')).toEqual([-1, 0.25]);
-    s.set('tint', [2, -1, 0.5]);
-    expect(s.get('tint')).toEqual([1, 0, 0.5]);
-    expect(() => s.setAny('gain', '1')).toThrow(/finite number/);
-    expect(() => s.setAny('mode', 'z')).toThrow(/one of/);
-    expect(() => s.setAny('nope', 1)).toThrow(/no param/);
-    expect(() => s.setAny('pos', [1, 2])).toThrow(/3 finite numbers/);
+    const s = createParamSet(LOOK);
+    setParam(s, 'gain', 7);
+    expect(getParam(s, 'gain')).toBe(2);
+    setParam(s, 'level', 1.6);
+    expect(getParam(s, 'level')).toBe(2);
+    setParam(s, 'snap', 0.33);
+    expect(getParam(s, 'snap')).toBe(0.3);
+    setParam(s, 'offset', [-3, 0.25]);
+    expect(getParam(s, 'offset')).toEqual([-1, 0.25]);
+    setParam(s, 'tint', [2, -1, 0.5]);
+    expect(getParam(s, 'tint')).toEqual([1, 0, 0.5]);
+    expect(() => setParamAny(s, 'gain', '1')).toThrow(/finite number/);
+    expect(() => setParamAny(s, 'mode', 'z')).toThrow(/one of/);
+    expect(() => setParamAny(s, 'nope', 1)).toThrow(/no param/);
+    expect(() => setParamAny(s, 'pos', [1, 2])).toThrow(/3 finite numbers/);
   });
 
   it('normalized get / set for scalars', () => {
-    const s = new ParamSet(LOOK);
-    expect(s.setNormalized('gain', 0.25)).toBe(true);
-    expect(s.get('gain')).toBe(0.5);
-    expect(s.getNormalized('gain')).toBe(0.25);
-    s.setNormalized('level', 0.8); // 1.6 -> 2
-    expect(s.get('level')).toBe(2);
-    s.setNormalized('gain', 7); // clamped to 1
-    expect(s.get('gain')).toBe(2);
-    s.setNormalized('gain', NaN); // non-finite = 0
-    expect(s.get('gain')).toBe(0);
-    s.setNormalized('on', 0.6);
-    expect(s.get('on')).toBe(true);
-    s.setNormalized('mode', 0.5);
-    expect(s.get('mode')).toBe('b');
-    expect(s.getNormalized('mode')).toBe(0.5);
-    expect(s.setNormalized('pos', 0.5)).toBe(false);
-    expect(Number.isNaN(s.getNormalized('pos'))).toBe(true);
+    const s = createParamSet(LOOK);
+    expect(setParamNormalized(s, 'gain', 0.25)).toBe(true);
+    expect(getParam(s, 'gain')).toBe(0.5);
+    expect(getParamNormalized(s, 'gain')).toBe(0.25);
+    setParamNormalized(s, 'level', 0.8); // 1.6 -> 2
+    expect(getParam(s, 'level')).toBe(2);
+    setParamNormalized(s, 'gain', 7); // clamped to 1
+    expect(getParam(s, 'gain')).toBe(2);
+    setParamNormalized(s, 'gain', NaN); // non-finite = 0
+    expect(getParam(s, 'gain')).toBe(0);
+    setParamNormalized(s, 'on', 0.6);
+    expect(getParam(s, 'on')).toBe(true);
+    setParamNormalized(s, 'mode', 0.5);
+    expect(getParam(s, 'mode')).toBe('b');
+    expect(getParamNormalized(s, 'mode')).toBe(0.5);
+    expect(setParamNormalized(s, 'pos', 0.5)).toBe(false);
+    expect(Number.isNaN(getParamNormalized(s, 'pos'))).toBe(true);
   });
 
   it('notifies on actual changes only', () => {
-    const s = new ParamSet(LOOK);
+    const s = createParamSet(LOOK);
     const cb = vi.fn();
-    const off = s.subscribe(cb);
-    s.set('gain', 1); // same
-    s.set('gain', 0.5);
-    s.set('pos', [0, 1, 0]); // same tuple
+    const off = subscribeParams(s, cb);
+    setParam(s, 'gain', 1); // same
+    setParam(s, 'gain', 0.5);
+    setParam(s, 'pos', [0, 1, 0]); // same tuple
     expect(cb).toHaveBeenCalledTimes(1);
     expect(cb).toHaveBeenCalledWith({ id: 'gain', value: 0.5, previous: 1 });
     off();
-    s.set('gain', 0.25);
+    setParam(s, 'gain', 0.25);
     expect(cb).toHaveBeenCalledTimes(1);
   });
 
   it('round-trips JSON with schema version and validates on load', () => {
-    const a = new ParamSet(LOOK);
-    a.set('gain', 0.75);
-    a.set('mode', 'c');
-    a.set('pos', [1, 2, 3]);
-    const text = JSON.stringify(a);
-    const b = new ParamSet(LOOK);
-    expect(b.load(text)).toEqual({
+    const a = createParamSet(LOOK);
+    setParam(a, 'gain', 0.75);
+    setParam(a, 'mode', 'c');
+    setParam(a, 'pos', [1, 2, 3]);
+    const text = JSON.stringify(paramSetToJSON(a));
+    const b = createParamSet(LOOK);
+    expect(loadParamSet(b, text)).toEqual({
       ok: true,
       applied: expect.arrayContaining(['gain', 'mode', 'pos']),
     });
-    expect(b.snapshot()).toEqual(a.snapshot());
+    expect(snapshotParams(b)).toEqual(snapshotParams(a));
 
-    expect(parseParamsJson({ ...a.toJSON(), version: 2 }).ok).toBe(false);
-    expect(b.load({ ...a.toJSON(), set: 'other' })).toMatchObject({ ok: false });
+    expect(parseParamsJson({ ...paramSetToJSON(a), version: 2 }).ok).toBe(false);
+    expect(loadParamSet(b, { ...paramSetToJSON(a), set: 'other' })).toMatchObject({ ok: false });
     // all-or-nothing
-    const bad = { ...a.toJSON(), values: { gain: 0.1, mode: 'zz' } };
-    expect(b.load(bad)).toMatchObject({
+    const bad = { ...paramSetToJSON(a), values: { gain: 0.1, mode: 'zz' } };
+    expect(loadParamSet(b, bad)).toMatchObject({
       ok: false,
       errors: ['values.mode: expected one of a | b | c'],
     });
-    expect(b.get('gain')).toBe(0.75);
+    expect(getParam(b, 'gain')).toBe(0.75);
     // unknown ids: ignored, or errors when strict
-    const extra = { ...a.toJSON(), values: { gain: 0.2, removed: 1 } };
-    expect(b.load(extra, { strict: true }).ok).toBe(false);
-    expect(b.load(extra).ok).toBe(true);
-    expect(b.get('gain')).toBe(0.2);
-    expect(b.load('{nope').ok).toBe(false);
+    const extra = { ...paramSetToJSON(a), values: { gain: 0.2, removed: 1 } };
+    expect(loadParamSet(b, extra, { strict: true }).ok).toBe(false);
+    expect(loadParamSet(b, extra).ok).toBe(true);
+    expect(getParam(b, 'gain')).toBe(0.2);
+    expect(loadParamSet(b, '{nope').ok).toBe(false);
   });
 
   it('liveOnly skips non-liveSafe params', () => {
-    const s = new ParamSet(LOOK);
-    const r = s.applyValues({ mode: 'b', gain: 0.5 }, { liveOnly: true });
+    const s = createParamSet(LOOK);
+    const r = applyParamValues(s, { mode: 'b', gain: 0.5 }, { liveOnly: true });
     expect(r).toEqual({ ok: true, applied: ['gain'] });
-    expect(s.get('mode')).toBe('a');
+    expect(getParam(s, 'mode')).toBe('a');
   });
 });
 
 describe('presets', () => {
   it('capture / apply replace and merge', () => {
-    const s = new ParamSet(LOOK);
-    s.set('gain', 0.5);
-    s.set('level', 2);
+    const s = createParamSet(LOOK);
+    setParam(s, 'gain', 0.5);
+    setParam(s, 'level', 2);
     const p = capturePreset(s, 'half', ['gain']);
     expect(p).toEqual({ name: 'half', values: { gain: 0.5 } });
-    s.set('gain', 2);
+    setParam(s, 'gain', 2);
     applyPreset(s, p, { mode: 'merge' });
-    expect(s.get('gain')).toBe(0.5);
-    expect(s.get('level')).toBe(2);
+    expect(getParam(s, 'gain')).toBe(0.5);
+    expect(getParam(s, 'level')).toBe(2);
     applyPreset(s, p); // replace: level back to default
-    expect(s.get('level')).toBe(1);
+    expect(getParam(s, 'level')).toBe(1);
   });
 
   it('bank: save, apply, serialize, parse with validation', () => {
-    const s = new ParamSet(LOOK);
-    const bank = new PresetBank('look');
-    s.set('mode', 'c');
-    s.set('gain', 0.3);
-    bank.save(s, 'one');
-    s.reset();
-    bank.save(s, 'zero');
-    expect(bank.names()).toEqual(['one', 'zero']);
-    expect(bank.apply(s, 'one', { liveOnly: true }).ok).toBe(true);
-    expect(s.get('gain')).toBe(0.3);
-    expect(s.get('mode')).toBe('a'); // not liveSafe
-    bank.apply(s, 'one');
-    expect(s.get('mode')).toBe('c');
-    expect(bank.apply(s, 'missing').ok).toBe(false);
+    const s = createParamSet(LOOK);
+    const bank = createPresetBank('look');
+    setParam(s, 'mode', 'c');
+    setParam(s, 'gain', 0.3);
+    savePreset(bank, s, 'one');
+    resetParams(s);
+    savePreset(bank, s, 'zero');
+    expect(presetNames(bank)).toEqual(['one', 'zero']);
+    expect(applyBankPreset(bank, s, 'one', { liveOnly: true }).ok).toBe(true);
+    expect(getParam(s, 'gain')).toBe(0.3);
+    expect(getParam(s, 'mode')).toBe('a'); // not liveSafe
+    applyBankPreset(bank, s, 'one');
+    expect(getParam(s, 'mode')).toBe('c');
+    expect(applyBankPreset(bank, s, 'missing').ok).toBe(false);
 
-    const parsed = parsePresets(JSON.stringify(bank), LOOK.params);
+    const parsed = parsePresets(JSON.stringify(presetBankToJSON(bank)), LOOK.params);
     expect(parsed.ok).toBe(true);
-    if (parsed.ok) expect(parsed.bank.toJSON()).toEqual(bank.toJSON());
-    const broken = { ...bank.toJSON(), presets: [{ name: 'x', values: { gain: 'loud' } }] };
+    if (parsed.ok) expect(presetBankToJSON(parsed.bank)).toEqual(presetBankToJSON(bank));
+    const broken = {
+      ...presetBankToJSON(bank),
+      presets: [{ name: 'x', values: { gain: 'loud' } }],
+    };
     expect(parsePresets(broken, LOOK.params)).toMatchObject({ ok: false });
-    const dup = { ...bank.toJSON(), presets: [bank.get('one'), bank.get('one')] };
+    const dup = {
+      ...presetBankToJSON(bank),
+      presets: [getPreset(bank, 'one'), getPreset(bank, 'one')],
+    };
     expect(parsePresets(dup).ok).toBe(false);
-    expect(parsePresets({ ...bank.toJSON(), version: 9 }).ok).toBe(false);
-    expect(() => bank.save(new ParamSet(defineParams('other', [])), 'x')).toThrow();
+    expect(parsePresets({ ...presetBankToJSON(bank), version: 9 }).ok).toBe(false);
+    expect(() => savePreset(bank, createParamSet(defineParams('other', [])), 'x')).toThrow();
   });
 });
 
@@ -205,57 +234,57 @@ describe('registry + control bindings', () => {
   ]);
 
   it('resolves global ids by the longest namespace', () => {
-    const r = new ParamRegistry();
-    const look = new ParamSet(LOOK);
-    const lane = new ParamSet(VFX);
-    r.register(look);
-    const off = r.register(lane, 'vfx.pointcloud');
-    expect(r.resolve('look.gain')?.param).toBe('gain');
-    expect(r.resolve('vfx.pointcloud.size.size')?.set).toBe(lane);
-    expect(r.resolve('vfx.pointcloud.nope')).toBeNull();
-    expect(r.resolve('nothing.gain')).toBeNull();
-    expect(() => r.register(look)).toThrow(/already/);
-    expect(r.list().map((x) => x.id)).toContain('vfx.pointcloud.throttle');
+    const r = createParamRegistry();
+    const look = createParamSet(LOOK);
+    const lane = createParamSet(VFX);
+    registerParamSet(r, look);
+    const off = registerParamSet(r, lane, 'vfx.pointcloud');
+    expect(resolveParam(r, 'look.gain')?.param).toBe('gain');
+    expect(resolveParam(r, 'vfx.pointcloud.size.size')?.set).toBe(lane);
+    expect(resolveParam(r, 'vfx.pointcloud.nope')).toBeNull();
+    expect(resolveParam(r, 'nothing.gain')).toBeNull();
+    expect(() => registerParamSet(r, look)).toThrow(/already/);
+    expect(listParams(r).map((x) => x.id)).toContain('vfx.pointcloud.throttle');
     off();
-    expect(r.resolve('vfx.pointcloud.throttle')).toBeNull();
+    expect(resolveParam(r, 'vfx.pointcloud.throttle')).toBeNull();
   });
 
   it('a param follows its slot only when the slot changes', () => {
-    const r = new ParamRegistry();
-    const look = new ParamSet(LOOK);
-    const lane = new ParamSet(VFX);
-    r.register(look);
-    r.register(lane, 'vfx.pointcloud');
+    const r = createParamRegistry();
+    const look = createParamSet(LOOK);
+    const lane = createParamSet(VFX);
+    registerParamSet(r, look);
+    registerParamSet(r, lane, 'vfx.pointcloud');
     const slots = new Float32Array(4);
-    const b = new ControlBindings(
+    const b = createControlBindings(
       r,
       ['vfx.pointcloud.throttle', 'look.gain', null, 'look.mode'],
       slots,
     );
-    expect(b.check()).toEqual(['slot 3: look.mode is not midi-bindable']);
-    lane.set('throttle', 1); // e.g. dev flag
+    expect(checkControlBindings(b)).toEqual(['slot 3: look.mode is not midi-bindable']);
+    setParam(lane, 'throttle', 1); // e.g. dev flag
     slots[1] = 0.5;
-    b.apply(slots);
-    expect(lane.get('throttle')).toBe(1); // slot 0 did not change
-    expect(look.get('gain')).toBe(1);
+    applyControlSlots(b, slots);
+    expect(getParam(lane, 'throttle')).toBe(1); // slot 0 did not change
+    expect(getParam(look, 'gain')).toBe(1);
     slots[0] = 0.25;
-    b.apply(slots);
-    expect(lane.get('throttle')).toBe(0.25);
-    look.set('gain', 2);
-    b.apply(slots); // no change
-    expect(look.get('gain')).toBe(2);
+    applyControlSlots(b, slots);
+    expect(getParam(lane, 'throttle')).toBe(0.25);
+    setParam(look, 'gain', 2);
+    applyControlSlots(b, slots); // no change
+    expect(getParam(look, 'gain')).toBe(2);
   });
 
   it('without initial values the first value of a slot applies; non-bindable targets warn once', () => {
-    const r = new ParamRegistry();
-    const look = new ParamSet(LOOK);
-    r.register(look);
+    const r = createParamRegistry();
+    const look = createParamSet(LOOK);
+    registerParamSet(r, look);
     const warn = vi.fn();
-    const b = new ControlBindings(r, ['look.gain', 'look.mode'], undefined, { warn });
-    b.apply([0, 0.4]);
-    b.apply([0, 0.9]);
-    expect(look.get('gain')).toBe(0);
-    expect(look.get('mode')).toBe('a');
+    const b = createControlBindings(r, ['look.gain', 'look.mode'], undefined, { warn });
+    applyControlSlots(b, [0, 0.4]);
+    applyControlSlots(b, [0, 0.9]);
+    expect(getParam(look, 'gain')).toBe(0);
+    expect(getParam(look, 'mode')).toBe('a');
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
@@ -272,16 +301,16 @@ describe('registry + control bindings', () => {
 
 describe('typing (checked by tsc)', () => {
   it('get / set are typed by the declarations', () => {
-    const s = new ParamSet(LOOK);
-    const mode: 'a' | 'b' | 'c' = s.get('mode');
-    const pos: readonly [number, number, number] = s.get('pos');
+    const s = createParamSet(LOOK);
+    const mode: 'a' | 'b' | 'c' = getParam(s, 'mode');
+    const pos: readonly [number, number, number] = getParam(s, 'pos');
     expect([mode, pos.length]).toEqual(['a', 3]);
     // @ts-expect-error unknown id
-    expect(() => s.get('nope')).toThrow();
+    expect(() => getParam(s, 'nope')).toThrow();
     // @ts-expect-error wrong value type
-    expect(() => s.set('gain', 'loud')).toThrow();
+    expect(() => setParam(s, 'gain', 'loud')).toThrow();
     // @ts-expect-error not an option
-    expect(() => s.set('mode', 'z')).toThrow();
+    expect(() => setParam(s, 'mode', 'z')).toThrow();
   });
 
   it('parsePresets drops undeclared and prototype-polluting keys', () => {
@@ -292,21 +321,24 @@ describe('typing (checked by tsc)', () => {
     const parsed = parsePresets(text, LOOK.params);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    const values = parsed.bank.get('p')!.values;
+    const values = getPreset(parsed.bank, 'p')!.values;
     expect(Object.keys(values)).toEqual(['gain']);
     expect(Object.getPrototypeOf(values)).toBeNull();
     expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
     // without decls: unknown ids are kept (forward compat) but never the forbidden keys
     const loose = parsePresets(text);
-    expect(loose.ok && Object.keys(loose.bank.get('p')!.values).sort()).toEqual(['gain', 'stray']);
+    expect(loose.ok && Object.keys(getPreset(loose.bank, 'p')!.values).sort()).toEqual([
+      'gain',
+      'stray',
+    ]);
     // applying a preset that carries an own __proto__ never touches the prototype
-    const s = new ParamSet(LOOK);
-    const bank = new PresetBank(LOOK.id);
-    bank.put({
+    const s = createParamSet(LOOK);
+    const bank = createPresetBank(LOOK.id);
+    putPreset(bank, {
       name: 'q',
       values: JSON.parse('{"__proto__":{"gain":9},"gain":0.2}') as Record<string, number>,
     });
-    expect(bank.apply(s, 'q').ok).toBe(true);
-    expect(s.get('gain')).toBe(0.2);
+    expect(applyBankPreset(bank, s, 'q').ok).toBe(true);
+    expect(getParam(s, 'gain')).toBe(0.2);
   });
 });

@@ -1,4 +1,12 @@
-import { ControlBindings, ParamRegistry } from '@render-riff/params';
+import {
+  getParam,
+  setParamAny,
+  createParamRegistry,
+  registerParamSet,
+  createControlBindings,
+  checkControlBindings,
+  applyControlSlots,
+} from '@render-riff/params';
 import { describe, expect, it, vi } from 'vitest';
 import { BUILTIN_EFFECT_LIST } from './effects';
 import { POINT_CLOUD } from './effects/point-cloud';
@@ -66,28 +74,28 @@ describe('VfxLayer (no GPU)', () => {
     const layer = new VfxLayer({ initialThrottle: [1] });
     expect(layer.laneIds()).toEqual(BUILTIN_EFFECT_LIST.map((e) => e.id));
     const p = layer.params('pointcloud');
-    expect(p.get('throttle')).toBe(1);
+    expect(getParam(p, 'throttle')).toBe(1);
     expect(layer.stats()[0]!.throttle).toBe(1);
     layer.setThrottle('pointcloud', 7);
-    expect(p.get('throttle')).toBe(1);
+    expect(getParam(p, 'throttle')).toBe(1);
     layer.setThrottle('pointcloud', NaN);
     expect(layer.stats()[0]!.throttle).toBe(0);
-    p.setAny('spawn.gridCols', 10);
-    p.setAny('spawn.gridRows', 10);
-    p.setAny('throttle', 1);
+    setParamAny(p, 'spawn.gridCols', 10);
+    setParamAny(p, 'spawn.gridRows', 10);
+    setParamAny(p, 'throttle', 1);
     expect(layer.paramSets()[0]).toBe(p);
     expect(layer.paramSets().length).toBe(BUILTIN_EFFECT_LIST.length);
   });
 
   it('MIDI targets bind lane throttle by param id (vfx.<lane>.throttle)', () => {
     const layer = new VfxLayer();
-    const reg = new ParamRegistry();
-    for (const s of layer.paramSets()) reg.register(s);
+    const reg = createParamRegistry();
+    for (const s of layer.paramSets()) registerParamSet(reg, s);
     const slots = new Float32Array(16);
-    const b = new ControlBindings(reg, ['vfx.pointcloud.throttle'], slots);
-    expect(b.check()).toEqual([]);
+    const b = createControlBindings(reg, ['vfx.pointcloud.throttle'], slots);
+    expect(checkControlBindings(b)).toEqual([]);
     slots[0] = 0.25;
-    b.apply(slots);
+    applyControlSlots(b, slots);
     expect(layer.stats()[0]!.throttle).toBe(0.25);
   });
 
