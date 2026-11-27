@@ -26,7 +26,7 @@ import {
   setParamNormalized,
   subscribeParams,
 } from '@render-riff/params';
-import { VfxLayer } from '../src';
+import { createVfxLayer, paramsVfxLayer, statsVfxLayer } from '../src';
 import { packCameraBlock, syntheticCapture, viewerCamera } from './synthetic';
 
 const hud = document.getElementById('hud')!;
@@ -92,14 +92,14 @@ async function main(): Promise<void> {
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
 
-  const layer = new VfxLayer({
+  const layer = createVfxLayer({
     config: {
       version: 2,
       lanes: [{ effect: 'pointcloud', params: { spawn: { includeNonHuman: true } } }],
     },
     initialThrottle: [1],
   });
-  const lane = layer.params('pointcloud');
+  const lane = paramsVfxLayer(layer, 'pointcloud');
   sliders(lane, [
     'throttle',
     'size.size',
@@ -158,7 +158,7 @@ async function main(): Promise<void> {
     });
     device.queue.submit([enc.finish()]);
     afterSubmitPasses(passes);
-    const s = layer.stats()[0]!;
+    const s = statsVfxLayer(layer)[0]!;
     hud.textContent = `${s.name} · throttle ${s.throttle.toFixed(2)} · ${s.sleeping ? 'asleep' : 'awake'} · alive ${s.alive ?? '-'}/${s.capacity} · ${s.timing} ${s.ms?.toFixed(3) ?? '-'} ms`;
     requestAnimationFrame(frame);
   };

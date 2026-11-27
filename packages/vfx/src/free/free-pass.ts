@@ -22,8 +22,23 @@
  * `acceleration`).
  */
 import { type FrameContext, type FrameTargets, type Pass } from '@render-riff/gpu-pass';
-import { defineParams, createParamSet, setParamAny, getParam } from '@render-riff/params';
-import { LaneTimer, type TimingSource, createLaneTimer, passWritesLaneTimer, afterPassLaneTimer, afterSubmitLaneTimer, disposeLaneTimer } from '../gpu/timing';
+import {
+  defineParams,
+  createParamSet,
+  type ParamSet,
+  type ParamSchema,
+  setParamAny,
+  getParam,
+} from '@render-riff/params';
+import {
+  LaneTimer,
+  type TimingSource,
+  createLaneTimer,
+  passWritesLaneTimer,
+  afterPassLaneTimer,
+  afterSubmitLaneTimer,
+  disposeLaneTimer,
+} from '../gpu/timing';
 import { SleepTimer, createSleepTimer, sleepingSleepTimer, updateSleepTimer } from '../spawn';
 import type { FreeParticlesGpu } from './free-gpu';
 import { drawWorldFreeParticlesGpu } from './free-gpu';
@@ -150,135 +165,168 @@ export interface FreeParticlesStats {
 
 /** Sample the draw time at most this often. */
 const TIMING_INTERVAL_MS = 250;
+/** The free-particles param set (typed ids). */
+export type FreeParamSet = ParamSet<
+  typeof FREE_PARTICLES_PARAMS extends ParamSchema<infer Ds> ? Ds : never
+>;
 
-export class FreeParticlesPass implements Pass {
-  readonly name = 'free-particles';
-  readonly slot = 'transparent' as const;
-  readonly params = createParamSet(FREE_PARTICLES_PARAMS);
+export type FreeParticlesPass = Pass & {
+  readonly name: 'free-particles';
+  readonly slot: 'transparent';
+  readonly params: FreeParamSet;
   /** 1.5 m in front of the first phone pose, or of the fallback camera (null until latched). */
-  private anchor: [number, number, number] | null = null;
+  anchor: [number, number, number] | null;
   /** Where `anchor` came from; a `fallback` one is re-latched whenever the lane wakes. */
-  private anchorFrom: 'phone' | 'fallback' | null = null;
-  private readonly sleep = createSleepTimer(false);
-  private paused = false;
-  private timer: { device: GPUDevice; t: LaneTimer } | null = null;
-  private lastSample = -Infinity;
-  private sampling = false;
+  anchorFrom: 'phone' | 'fallback' | null;
+  readonly sleep: SleepTimer;
+  paused: boolean;
+  timer: { device: GPUDevice; t: LaneTimer } | null;
+  lastSample: number;
+  sampling: boolean;
+  readonly o: FreeParticlesPassOptions;
+};
 
-  constructor(private readonly o: FreeParticlesPassOptions) {
-    if (o.initialThrottle !== undefined) setParamAny(this.params, 'throttle', o.initialThrottle);
-  }
+export function createFreeParticlesPass(o: FreeParticlesPassOptions): FreeParticlesPass {
+  const self: FreeParticlesPass = {
+    name: 'free-particles',
+    slot: 'transparent' as const,
+    params: createParamSet(FREE_PARTICLES_PARAMS),
+    anchor: null,
+    anchorFrom: null,
+    sleep: createSleepTimer(false),
+    paused: false,
+    timer: null,
+    lastSample: -Infinity,
+    sampling: false,
+    o,
+    prepare: (ctx) => prepareFreeParticlesPass(self, ctx),
+    encode: (encoder, targets, ctx) => encodeFreeParticlesPass(self, encoder, targets, ctx),
+    afterSubmit: () => afterSubmitFreeParticlesPass(self),
+    destroy: () => destroyFreeParticlesPass(self),
+  };
+  if (o.initialThrottle !== undefined) setParamAny(self.params, 'throttle', o.initialThrottle);
+  return self;
+}
 
-  /** Throttle <= 0.01 for 1 s -> pause the host's simulation; wake immediately. */
-  prepare(ctx: FrameContext): void {
-    const wasSleeping = sleepingSleepTimer(this.sleep);
-    const sleeping = updateSleepTimer(this.sleep, getParam(this.params, 'throttle') as number, ctx.dt);
-    // Waking up: a provisional (non-phone) anchor is placed again in front of the camera now.
-    if (wasSleeping && !sleeping && this.anchorFrom === 'fallback') this.clearAnchor();
-    this.setPaused(sleeping);
-  }
+/** Throttle <= 0.01 for 1 s -> pause the host's simulation; wake immediately. */
+export function prepareFreeParticlesPass(self: FreeParticlesPass, ctx: FrameContext): void {
+  const wasSleeping = sleepingSleepTimer(self.sleep);
+  const sleeping = updateSleepTimer(
+    self.sleep,
+    getParam(self.params, 'throttle') as number,
+    ctx.dt,
+  );
+  // Waking up: a provisional (non-phone) anchor is placed again in front of the camera now.
+  if (wasSleeping && !sleeping && self.anchorFrom === 'fallback')
+    clearAnchorFreeParticlesPass(self);
+  setPausedFreeParticlesPass(self, sleeping);
+}
 
-  /** Place the cloud again: 1.5 m in front of the phone (or, without one, the free camera) now. */
-  reanchor(): void {
-    this.clearAnchor();
-  }
+/** Place the cloud again: 1.5 m in front of the phone (or, without one, the free camera) now. */
+export function reanchorFreeParticlesPass(self: FreeParticlesPass): void {
+  clearAnchorFreeParticlesPass(self);
+}
 
-  private clearAnchor(): void {
-    this.anchor = null;
-    this.anchorFrom = null;
-  }
+function clearAnchorFreeParticlesPass(self: FreeParticlesPass): void {
+  self.anchor = null;
+  self.anchorFrom = null;
+}
 
-  private setPaused(paused: boolean): void {
-    if (paused === this.paused) return;
-    this.paused = paused;
-    this.o.setSimulationPaused?.(paused);
-  }
+function setPausedFreeParticlesPass(self: FreeParticlesPass, paused: boolean): void {
+  if (paused === self.paused) return;
+  self.paused = paused;
+  self.o.setSimulationPaused?.(paused);
+}
 
-  stats(): FreeParticlesStats {
-    const g = this.o.source();
-    const throttle = getParam(this.params, 'throttle') as number;
-    return {
-      throttle,
-      sleeping: sleepingSleepTimer(this.sleep),
-      count: g?.count ?? 0,
-      drawn: g ? freeDrawCount(g.count, throttle) : 0,
-      ms: this.timer?.t.ms ?? null,
-      timing: this.timer?.t.source ?? 'cpu',
-    };
-  }
+export function statsFreeParticlesPass(self: FreeParticlesPass): FreeParticlesStats {
+  const g = self.o.source();
+  const throttle = getParam(self.params, 'throttle') as number;
+  return {
+    throttle,
+    sleeping: sleepingSleepTimer(self.sleep),
+    count: g?.count ?? 0,
+    drawn: g ? freeDrawCount(g.count, throttle) : 0,
+    ms: self.timer?.t.ms ?? null,
+    timing: self.timer?.t.source ?? 'cpu',
+  };
+}
 
-  /** Particles drawn this frame, for the HUD / dev hook. */
-  drawn(): number {
-    const g = this.o.source();
-    return g ? freeDrawCount(g.count, getParam(this.params, 'throttle') as number) : 0;
-  }
+/** Particles drawn this frame, for the HUD / dev hook. */
+export function drawnFreeParticlesPass(self: FreeParticlesPass): number {
+  const g = self.o.source();
+  return g ? freeDrawCount(g.count, getParam(self.params, 'throttle') as number) : 0;
+}
 
-  /** The stage-3 world transform + look from the params. */
-  look(): FreeWorldLook {
-    const p = this.params;
-    if (!this.anchor) {
-      const phone = this.o.pose?.();
-      const fallback = phone ? null : this.o.fallbackPose?.();
-      if (phone) {
-        this.anchor = pointInFront(phone);
-        this.anchorFrom = 'phone';
-      } else if (fallback) {
-        this.anchor = pointInFront(fallback);
-        this.anchorFrom = 'fallback';
-      }
+/** The stage-3 world transform + look from the params. */
+export function lookFreeParticlesPass(self: FreeParticlesPass): FreeWorldLook {
+  const p = self.params;
+  if (!self.anchor) {
+    const phone = self.o.pose?.();
+    const fallback = phone ? null : self.o.fallbackPose?.();
+    if (phone) {
+      self.anchor = pointInFront(phone);
+      self.anchorFrom = 'phone';
+    } else if (fallback) {
+      self.anchor = pointInFront(fallback);
+      self.anchorFrom = 'fallback';
     }
-    const base = getParam(p, 'world.anchor') && this.anchor ? this.anchor : [0, 0, 0];
-    return {
-      offset: [
-        base[0]! + getParam(p, 'world.x'),
-        base[1]! + getParam(p, 'world.y'),
-        base[2]! + getParam(p, 'world.z'),
-      ],
-      scale: getParam(p, 'world.scale'),
-      pointSize: getParam(p, 'pointSize'),
-      opacity: getParam(p, 'opacity'),
-    };
   }
+  const base = getParam(p, 'world.anchor') && self.anchor ? self.anchor : [0, 0, 0];
+  return {
+    offset: [
+      base[0]! + getParam(p, 'world.x'),
+      base[1]! + getParam(p, 'world.y'),
+      base[2]! + getParam(p, 'world.z'),
+    ],
+    scale: getParam(p, 'world.scale'),
+    pointSize: getParam(p, 'pointSize'),
+    opacity: getParam(p, 'opacity'),
+  };
+}
 
-  encode(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext): void {
-    const g = this.o.source();
-    if (!g || g.device !== ctx.device) return;
-    const count = freeDrawCount(g.count, getParam(this.params, 'throttle') as number);
-    if (count === 0) return;
-    if (!this.timer || this.timer.device !== ctx.device)
-      this.timer = { device: ctx.device, t: createLaneTimer(ctx.device, 'free-particles') };
-    const now = performance.now();
-    this.sampling = now - this.lastSample >= TIMING_INTERVAL_MS;
-    if (this.sampling) this.lastSample = now;
-    const writes = passWritesLaneTimer(this.timer.t) as GPURenderPassTimestampWrites | undefined;
-    const pass = encoder.beginRenderPass({
-      label: 'free-particles',
-      colorAttachments: [{ view: targets.color, loadOp: 'load', storeOp: 'store' }],
-      depthStencilAttachment: {
-        view: targets.depth,
-        depthLoadOp: 'load',
-        depthStoreOp: 'store',
-      },
-      ...(writes && this.sampling ? { timestampWrites: writes } : {}),
-    });
-    drawWorldFreeParticlesGpu(g, pass, {
-      look: this.look(),
-      cameraBuffer: ctx.cameraBuffer,
-      colorFormat: targets.colorFormat,
-      depthFormat: targets.depthFormat,
-      count,
-    });
-    pass.end();
-    afterPassLaneTimer(this.timer.t, encoder, this.sampling);
-  }
+export function encodeFreeParticlesPass(
+  self: FreeParticlesPass,
+  encoder: GPUCommandEncoder,
+  targets: FrameTargets,
+  ctx: FrameContext,
+): void {
+  const g = self.o.source();
+  if (!g || g.device !== ctx.device) return;
+  const count = freeDrawCount(g.count, getParam(self.params, 'throttle') as number);
+  if (count === 0) return;
+  if (!self.timer || self.timer.device !== ctx.device)
+    self.timer = { device: ctx.device, t: createLaneTimer(ctx.device, 'free-particles') };
+  const now = performance.now();
+  self.sampling = now - self.lastSample >= TIMING_INTERVAL_MS;
+  if (self.sampling) self.lastSample = now;
+  const writes = passWritesLaneTimer(self.timer.t) as GPURenderPassTimestampWrites | undefined;
+  const pass = encoder.beginRenderPass({
+    label: 'free-particles',
+    colorAttachments: [{ view: targets.color, loadOp: 'load', storeOp: 'store' }],
+    depthStencilAttachment: {
+      view: targets.depth,
+      depthLoadOp: 'load',
+      depthStoreOp: 'store',
+    },
+    ...(writes && self.sampling ? { timestampWrites: writes } : {}),
+  });
+  drawWorldFreeParticlesGpu(g, pass, {
+    look: lookFreeParticlesPass(self),
+    cameraBuffer: ctx.cameraBuffer,
+    colorFormat: targets.colorFormat,
+    depthFormat: targets.depthFormat,
+    count,
+  });
+  pass.end();
+  afterPassLaneTimer(self.timer.t, encoder, self.sampling);
+}
 
-  afterSubmit(): void {
-    if (this.timer) afterSubmitLaneTimer(this.timer.t);
-  }
+export function afterSubmitFreeParticlesPass(self: FreeParticlesPass): void {
+  if (self.timer) afterSubmitLaneTimer(self.timer.t);
+}
 
-  destroy(): void {
-    if (this.timer) disposeLaneTimer(this.timer.t);
-    this.timer = null;
-    this.setPaused(false);
-  }
+export function destroyFreeParticlesPass(self: FreeParticlesPass): void {
+  if (self.timer) disposeLaneTimer(self.timer.t);
+  self.timer = null;
+  setPausedFreeParticlesPass(self, false);
 }

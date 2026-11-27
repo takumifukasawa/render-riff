@@ -26,9 +26,35 @@ import type {
 } from '@render-riff/gpu-pass';
 import { acquireSharedResource } from '@render-riff/gpu-pass';
 import { sharedSlots } from './codegen';
-import { capacityLaneGpu, type LaneGpu, type LaneGpuStats, type LaneStepInput, sampleMotionLaneGpu, sampleParticlesLaneGpu, getStatsLaneGpu, createLaneGpu, applyUpdateLaneGpu, supersedeLaneGpu, simulateLaneGpu, drawTransparentLaneGpu, afterSubmitLaneGpu, disposeLaneGpu } from './gpu/lane-gpu';
+import {
+  capacityLaneGpu,
+  type LaneGpu,
+  type LaneGpuStats,
+  type LaneStepInput,
+  sampleMotionLaneGpu,
+  sampleParticlesLaneGpu,
+  getStatsLaneGpu,
+  createLaneGpu,
+  applyUpdateLaneGpu,
+  supersedeLaneGpu,
+  simulateLaneGpu,
+  drawTransparentLaneGpu,
+  afterSubmitLaneGpu,
+  disposeLaneGpu,
+} from './gpu/lane-gpu';
 import { applyLaneParam, laneParamSchema, THROTTLE_PARAM } from './lane-params';
-import { DEFAULT_LANE_CONFIG, effectForLane, LaneController, type LaneConfig, createLaneController, setThrottleLaneController, idLaneController, sleepingLaneController, throttleLaneController, frameLaneController } from './lanes';
+import {
+  DEFAULT_LANE_CONFIG,
+  effectForLane,
+  LaneController,
+  type LaneConfig,
+  createLaneController,
+  setThrottleLaneController,
+  idLaneController,
+  sleepingLaneController,
+  throttleLaneController,
+  frameLaneController,
+} from './lanes';
 import type { EffectDef } from './schema';
 
 /** What a live-update controller may do with one lane's GPU `update` slot. */
@@ -103,21 +129,29 @@ interface Lane<O extends VfxApplyOutcome, D extends VfxDiagnostic> {
   diagnostics: readonly D[];
   shared: Map<string, SharedUse>;
 }
-
-export class VfxLayer<
+export type VfxLayer<
   O extends VfxApplyOutcome = VfxApplyOutcome,
   D extends VfxDiagnostic = VfxDiagnostic,
-> implements Pass {
-  readonly name = 'vfx-lanes';
-  readonly slot = 'transparent' as const;
-  private readonly config: LaneConfig;
-  private readonly lanes: Lane<O, D>[];
-  private device: GPUDevice | null = null;
-  private lastFrameId: number | null = null;
+> = Pass & {
+  readonly name: 'vfx-lanes';
+  readonly slot: 'transparent';
+  readonly config: LaneConfig;
+  readonly lanes: Lane<O, D>[];
+  device: GPUDevice | null;
+  lastFrameId: number | null;
+  readonly o: VfxLayerOptions<O, D>;
+};
 
-  constructor(private readonly o: VfxLayerOptions<O, D> = {}) {
-    this.config = o.config ?? DEFAULT_LANE_CONFIG;
-    this.lanes = this.config.lanes.map((entry, i) => {
+export function createVfxLayer<
+  O extends VfxApplyOutcome = VfxApplyOutcome,
+  D extends VfxDiagnostic = VfxDiagnostic,
+>(o: VfxLayerOptions<O, D> = {}): VfxLayer<O, D> {
+  const config = o.config ?? DEFAULT_LANE_CONFIG;
+  const self: VfxLayer<O, D> = {
+    name: 'vfx-lanes',
+    slot: 'transparent' as const,
+    config,
+    lanes: config.lanes.map((entry, i) => {
       const effect = effectForLane(entry, o.effects);
       const ctl = createLaneController(i, effect);
       const params = createParamSet(laneParamSchema(effect));
@@ -141,149 +175,202 @@ export class VfxLayer<
         apply: null,
         diagnostics: [],
       };
-    });
-  }
+    }),
+    device: null,
+    lastFrameId: null,
+    o,
+    simulate: (encoder, sim) => simulateVfxLayer(self, encoder, sim),
+    drawTransparent: (encoder, targets, ctx) =>
+      drawTransparentVfxLayer(self, encoder, targets, ctx),
+    afterSubmit: () => afterSubmitVfxLayer(self),
+    destroy: () => destroyVfxLayer(self),
+  };
+  return self;
+}
 
-  laneIds(): string[] {
-    return this.lanes.map((l) => idLaneController(l.ctl));
-  }
+export function laneIdsVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+): string[] {
+  return self.lanes.map((l) => idLaneController(l.ctl));
+}
 
-  /** The lane's ParamSet (schema id = registry namespace `vfx.<effect id>`). */
-  params(id: string): ParamSet {
-    return this.lane(id).params;
-  }
+/** The lane's ParamSet (schema id = registry namespace `vfx.<effect id>`). */
+export function paramsVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  id: string,
+): ParamSet {
+  return laneVfxLayer(self, id).params;
+}
 
-  /** Every lane's ParamSet (register them on the host's ParamRegistry). */
-  paramSets(): ParamSet[] {
-    return this.lanes.map((l) => l.params);
-  }
+/** Every lane's ParamSet (register them on the host's ParamRegistry). */
+export function paramSetsVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+): ParamSet[] {
+  return self.lanes.map((l) => l.params);
+}
 
-  private lane(id: string): Lane<O, D> {
-    const l = this.lanes.find((x) => idLaneController(x.ctl) === id);
-    if (!l) throw new Error(`no VFX lane "${id}"`);
-    return l;
-  }
+function laneVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  id: string,
+): Lane<O, D> {
+  const l = self.lanes.find((x) => idLaneController(x.ctl) === id);
+  if (!l) throw new Error(`no VFX lane "${id}"`);
+  return l;
+}
 
-  /** Any lane awake (dispatching / drawing)? */
-  anyAwake(): boolean {
-    return this.lanes.some((l) => !sleepingLaneController(l.ctl));
-  }
+/** Any lane awake (dispatching / drawing)? */
+export function anyAwakeVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+): boolean {
+  return self.lanes.some((l) => !sleepingLaneController(l.ctl));
+}
 
-  /** Same as `params(id).set('throttle', v)` (clamped to 0..1; non-finite = 0). */
-  setThrottle(id: string, v: number): void {
-    setParamAny(this.lane(id).params, THROTTLE_PARAM, finiteOr0(v));
-  }
+/** Same as `params(id).set('throttle', v)` (clamped to 0..1; non-finite = 0). */
+export function setThrottleVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  id: string,
+  v: number,
+): void {
+  setParamAny(laneVfxLayer(self, id).params, THROTTLE_PARAM, finiteOr0(v));
+}
 
-  updateSource(id: string): string {
-    return this.lane(id).source;
-  }
+export function updateSourceVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  id: string,
+): string {
+  return laneVfxLayer(self, id).source;
+}
 
-  diagnostics(id: string): readonly D[] {
-    return this.lane(id).diagnostics;
-  }
+export function diagnosticsVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  id: string,
+): readonly D[] {
+  return laneVfxLayer(self, id).diagnostics;
+}
 
-  /** Compile + swap a lane's `update` GLSL (null when the lane has no GPU yet or no compiler). */
-  async applyUpdate(id: string, glsl: string): Promise<O | null> {
-    const l = this.lane(id);
-    l.source = glsl;
-    if (!l.apply) return null;
-    return l.apply.apply(glsl);
-  }
+/** Compile + swap a lane's `update` GLSL (null when the lane has no GPU yet or no compiler). */
+export async function applyUpdateVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  id: string,
+  glsl: string,
+): Promise<O | null> {
+  const l = laneVfxLayer(self, id);
+  l.source = glsl;
+  if (!l.apply) return null;
+  return l.apply.apply(glsl);
+}
 
-  async sampleMotion(id: string) {
-    const g = this.lane(id).gpu;
-    return g ? sampleMotionLaneGpu(g) : null;
-  }
+export async function sampleMotionVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  id: string,
+) {
+  const g = laneVfxLayer(self, id).gpu;
+  return g ? sampleMotionLaneGpu(g) : null;
+}
 
-  /** Dev / e2e: up to `max` alive particles of a lane (null before its GPU exists). */
-  async sampleParticles(id: string, max = 2000) {
-    const g = this.lane(id).gpu;
-    return g ? sampleParticlesLaneGpu(g, max) : null;
-  }
+/** Dev / e2e: up to `max` alive particles of a lane (null before its GPU exists). */
+export async function sampleParticlesVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  id: string,
+  max = 2000,
+) {
+  const g = laneVfxLayer(self, id).gpu;
+  return g ? sampleParticlesLaneGpu(g, max) : null;
+}
 
-  stats(): VfxLaneStats[] {
-    return this.lanes.map((l) => {
-      const g = (l.gpu ? getStatsLaneGpu(l.gpu) : undefined) ?? {
-        alive: null,
-        spawned: null,
-        requested: null,
-        ms: null,
-        timing: 'cpu' as const,
-        updateRevision: null,
-        trails: null,
-        error: null,
-      };
-      return {
-        ...g,
-        id: idLaneController(l.ctl),
-        name: l.ctl.effect.def.name,
-        throttle: throttleLaneController(l.ctl),
-        sleeping: sleepingLaneController(l.ctl),
-        capacity: l.gpu ? capacityLaneGpu(l.gpu) : l.ctl.effect.def.capacity,
-        diagnostics: l.diagnostics.length,
-        firstDiagnostic: l.diagnostics[0]?.message ?? null,
-      };
-    });
-  }
+export function statsVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+): VfxLaneStats[] {
+  return self.lanes.map((l) => {
+    const g = (l.gpu ? getStatsLaneGpu(l.gpu) : undefined) ?? {
+      alive: null,
+      spawned: null,
+      requested: null,
+      ms: null,
+      timing: 'cpu' as const,
+      updateRevision: null,
+      trails: null,
+      error: null,
+    };
+    return {
+      ...g,
+      id: idLaneController(l.ctl),
+      name: l.ctl.effect.def.name,
+      throttle: throttleLaneController(l.ctl),
+      sleeping: sleepingLaneController(l.ctl),
+      capacity: l.gpu ? capacityLaneGpu(l.gpu) : l.ctl.effect.def.capacity,
+      diagnostics: l.diagnostics.length,
+      firstDiagnostic: l.diagnostics[0]?.message ?? null,
+    };
+  });
+}
 
-  private attach(device: GPUDevice): void {
-    this.device = device;
-    for (const l of this.lanes) {
-      const gpu = createLaneGpu(device, l.ctl.effect, undefined, l.shared);
-      l.gpu = gpu;
-      const factory = this.o.liveUpdate;
-      if (factory) {
-        const id = idLaneController(l.ctl);
-        l.apply = factory(
-          {
-            laneId: id,
-            applyCompute: (wgsl, rev) => applyUpdateLaneGpu(gpu, wgsl, rev),
-            supersede: (rev) => supersedeLaneGpu(gpu, rev),
-          },
-          (list) => {
-            l.diagnostics = list;
-            this.o.onDiagnostics?.(id, list);
-          },
-        );
-        void l.apply.apply(l.source).then((r) => {
-          (this.o.log ?? console).info(`[vfx] ${id} update rev ${r.revision}: ${r.status}`);
-        });
-      }
+function attachVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  device: GPUDevice,
+): void {
+  self.device = device;
+  for (const l of self.lanes) {
+    const gpu = createLaneGpu(device, l.ctl.effect, undefined, l.shared);
+    l.gpu = gpu;
+    const factory = self.o.liveUpdate;
+    if (factory) {
+      const id = idLaneController(l.ctl);
+      l.apply = factory(
+        {
+          laneId: id,
+          applyCompute: (wgsl, rev) => applyUpdateLaneGpu(gpu, wgsl, rev),
+          supersede: (rev) => supersedeLaneGpu(gpu, rev),
+        },
+        (list) => {
+          l.diagnostics = list;
+          self.o.onDiagnostics?.(id, list);
+        },
+      );
+      void l.apply.apply(l.source).then((r) => {
+        (self.o.log ?? console).info(`[vfx] ${id} update rev ${r.revision}: ${r.status}`);
+      });
     }
   }
+}
 
-  /**
-   * Compute node (T406): once per frame, one dispatch set per fixed step due (`sim.steps`, the
-   * host's TimeAccumulator) with `sim.fixedDt`, game camera. All lane state advances here and
-   * nowhere else; the draw hook only draws it.
-   */
-  simulate(encoder: GPUCommandEncoder, sim: SimContext): void {
-    if (this.device !== sim.device) {
-      this.releaseGpu();
-      this.attach(sim.device);
+/**
+ * Compute node (T406): once per frame, one dispatch set per fixed step due (`sim.steps`, the
+ * host's TimeAccumulator) with `sim.fixedDt`, game camera. All lane state advances here and
+ * nowhere else; the draw hook only draws it.
+ */
+export function simulateVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  encoder: GPUCommandEncoder,
+  sim: SimContext,
+): void {
+  if (self.device !== sim.device) {
+    releaseGpuVfxLayer(self);
+    attachVfxLayer(self, sim.device);
+  }
+  if (sim.steps <= 0) return; // no simulated time: nothing advances (lanes keep drawing)
+  // Spawn reads the capture only once RGB + depth + pose of a frame are live.
+  const c = sim.capture;
+  const capture: CaptureTextures | null =
+    c.hasRgb && c.hasDepth && sim.cam.hasCapture && c.frameId !== null ? c : null;
+  const frameId = capture?.frameId ?? null;
+  const refreshed = frameId !== null && frameId !== self.lastFrameId;
+  self.lastFrameId = frameId;
+  const midi = self.o.midiSlots?.() ?? null;
+  for (const l of self.lanes) {
+    const steps: LaneStepInput[] = [];
+    for (let i = 0; i < sim.steps; i++) {
+      // a capture refresh bursts once (first step); rate spawning runs every step
+      const f = frameLaneController(l.ctl, sim.fixedDt, refreshed && i === 0);
+      steps.push({
+        run: f.run,
+        // the last step is the frame's time; earlier ones are one fixedDt apart before it
+        time: sim.time - (sim.steps - 1 - i) * sim.fixedDt,
+        spawnRequest: f.spawnRequest,
+      });
     }
-    if (sim.steps <= 0) return; // no simulated time: nothing advances (lanes keep drawing)
-    // Spawn reads the capture only once RGB + depth + pose of a frame are live.
-    const c = sim.capture;
-    const capture: CaptureTextures | null =
-      c.hasRgb && c.hasDepth && sim.cam.hasCapture && c.frameId !== null ? c : null;
-    const frameId = capture?.frameId ?? null;
-    const refreshed = frameId !== null && frameId !== this.lastFrameId;
-    this.lastFrameId = frameId;
-    const midi = this.o.midiSlots?.() ?? null;
-    for (const l of this.lanes) {
-      const steps: LaneStepInput[] = [];
-      for (let i = 0; i < sim.steps; i++) {
-        // a capture refresh bursts once (first step); rate spawning runs every step
-        const f = frameLaneController(l.ctl, sim.fixedDt, refreshed && i === 0);
-        steps.push({
-          run: f.run,
-          // the last step is the frame's time; earlier ones are one fixedDt apart before it
-          time: sim.time - (sim.steps - 1 - i) * sim.fixedDt,
-          spawnRequest: f.spawnRequest,
-        });
-      }
-      if (l.gpu) simulateLaneGpu(l.gpu, encoder, {
+    if (l.gpu)
+      simulateLaneGpu(l.gpu, encoder, {
         fixedDt: sim.fixedDt,
         throttle: throttleLaneController(l.ctl),
         steps,
@@ -291,46 +378,59 @@ export class VfxLayer<
         camera: sim.cameraBuffer,
         capture,
       });
-    }
   }
+}
 
-  /**
-   * Draw hook, `transparent` queue: draws every awake lane's current state with this view's
-   * camera buffer. Never simulates: call it for any number of views.
-   */
-  drawTransparent(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext): void {
-    for (const l of this.lanes) if (l.gpu) drawTransparentLaneGpu(l.gpu, encoder, targets, ctx.cameraBuffer);
+/**
+ * Draw hook, `transparent` queue: draws every awake lane's current state with this view's
+ * camera buffer. Never simulates: call it for any number of views.
+ */
+export function drawTransparentVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  encoder: GPUCommandEncoder,
+  targets: FrameTargets,
+  ctx: FrameContext,
+): void {
+  for (const l of self.lanes)
+    if (l.gpu) drawTransparentLaneGpu(l.gpu, encoder, targets, ctx.cameraBuffer);
+}
+
+export function afterSubmitVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+): void {
+  for (const l of self.lanes) if (l.gpu) afterSubmitLaneGpu(l.gpu);
+}
+
+function releaseGpuVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+): void {
+  for (const l of self.lanes) {
+    if (l.gpu) disposeLaneGpu(l.gpu);
+    l.gpu = null;
+    l.apply = null;
   }
+  self.device = null;
+}
 
-  afterSubmit(): void {
-    for (const l of this.lanes) if (l.gpu) afterSubmitLaneGpu(l.gpu);
-  }
+export function destroyVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+): void {
+  releaseGpuVfxLayer(self);
+  self.lastFrameId = null;
+}
 
-  private releaseGpu(): void {
-    for (const l of this.lanes) {
-      if (l.gpu) disposeLaneGpu(l.gpu);
-      l.gpu = null;
-      l.apply = null;
-    }
-    this.device = null;
-  }
-
-  destroy(): void {
-    this.releaseGpu();
-    this.lastFrameId = null;
-  }
-
-  /**
-   * The layer is gone for good: destroy() plus release of the SharedUse registrations made in the
-   * constructor (a registry that outlives the layer would otherwise keep ghost users that still
-   * constrain `declare` / `provide`). `destroy()` alone keeps them: the host may start again.
-   */
-  dispose(): void {
-    this.destroy();
-    for (const l of this.lanes) {
-      for (const u of l.shared.values()) u.release();
-      l.shared.clear();
-    }
+/**
+ * The layer is gone for good: destroy() plus release of the SharedUse registrations made in the
+ * constructor (a registry that outlives the layer would otherwise keep ghost users that still
+ * constrain `declare` / `provide`). `destroy()` alone keeps them: the host may start again.
+ */
+export function disposeVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+): void {
+  destroyVfxLayer(self);
+  for (const l of self.lanes) {
+    for (const u of l.shared.values()) u.release();
+    l.shared.clear();
   }
 }
 

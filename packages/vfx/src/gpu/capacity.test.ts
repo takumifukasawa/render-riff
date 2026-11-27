@@ -13,7 +13,7 @@ vi.stubGlobal('GPUBufferUsage', {
 });
 vi.stubGlobal('GPUShaderStage', { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
 
-import { maxLaneCapacity, LaneGpu, createLaneGpu, capacityLaneGpu, getStatsLaneGpu } from './lane-gpu';
+import { maxLaneCapacity, createLaneGpu, capacityLaneGpu, getStatsLaneGpu } from './lane-gpu';
 import { POINT_CLOUD } from '../effects/point-cloud';
 import { resolveEffect } from '../schema';
 import { VFX_PARTICLE_BYTES } from '../layout';

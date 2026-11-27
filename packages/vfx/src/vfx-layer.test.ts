@@ -14,7 +14,13 @@ vi.stubGlobal('GPUBufferUsage', {
 vi.stubGlobal('GPUShaderStage', { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
 
 import type { FrameContext, FrameTargets, SimContext } from '@render-riff/gpu-pass';
-import { VfxLayer } from './vfx-layer';
+import {
+  createVfxLayer,
+  laneIdsVfxLayer,
+  setThrottleVfxLayer,
+  simulateVfxLayer,
+  drawTransparentVfxLayer,
+} from './vfx-layer';
 import { DEFAULT_LANE_CONFIG } from './lanes';
 
 const any = (): unknown => new Proxy(function () {}, { get: () => any(), apply: () => any() });
@@ -67,10 +73,10 @@ const sim = (device: GPUDevice, steps: number): SimContext => ({
 
 function layer(device: GPUDevice) {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const l = new VfxLayer({ log: { info() {}, warn() {} } });
+  const l = createVfxLayer({ log: { info() {}, warn() {} } });
   // wake every lane (throttle 0 = asleep)
-  for (const id of l.laneIds()) l.setThrottle(id, 1);
-  l.simulate(fakeEncoder().encoder, sim(device, 0)); // attach GPU, no steps
+  for (const id of laneIdsVfxLayer(l)) setThrottleVfxLayer(l, id, 1);
+  simulateVfxLayer(l, fakeEncoder().encoder, sim(device, 0)); // attach GPU, no steps
   return l;
 }
 
@@ -82,7 +88,7 @@ describe('VfxLayer compute node + draw hooks (T406)', () => {
       const dev = fakeDevice();
       const l = layer(dev);
       const { encoder, c } = fakeEncoder();
-      l.simulate(encoder, sim(dev, steps));
+      simulateVfxLayer(l, encoder, sim(dev, steps));
       expect(c.compute).toBe(steps * lanes);
       // each step copies its staged uniforms (lane + update params) into place first
       // (plus the throttled counter readback copies)
@@ -96,13 +102,13 @@ describe('VfxLayer compute node + draw hooks (T406)', () => {
     const dev = fakeDevice();
     const l = layer(dev);
     const sim2 = fakeEncoder();
-    l.simulate(sim2.encoder, sim(dev, 2));
+    simulateVfxLayer(l, sim2.encoder, sim(dev, 2));
     const before = { ...sim2.c };
     const ctx = (cam: unknown) => ({ cameraBuffer: cam }) as unknown as FrameContext;
     const targets = {} as FrameTargets;
     const draws = fakeEncoder();
-    l.drawTransparent(draws.encoder, targets, ctx({ id: 'game' }));
-    l.drawTransparent(draws.encoder, targets, ctx({ id: 'scene' }));
+    drawTransparentVfxLayer(l, draws.encoder, targets, ctx({ id: 'game' }));
+    drawTransparentVfxLayer(l, draws.encoder, targets, ctx({ id: 'scene' }));
     expect(draws.c.compute).toBe(0);
     expect(draws.c.copies).toBe(0);
     expect(draws.c.renderPasses).toBeGreaterThanOrEqual(2); // both views drew
@@ -112,10 +118,10 @@ describe('VfxLayer compute node + draw hooks (T406)', () => {
   it('a frame with no step still draws the current state', () => {
     const dev = fakeDevice();
     const l = layer(dev);
-    l.simulate(fakeEncoder().encoder, sim(dev, 1));
-    l.simulate(fakeEncoder().encoder, sim(dev, 0));
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 0));
     const draws = fakeEncoder();
-    l.drawTransparent(draws.encoder, {} as FrameTargets, { cameraBuffer: {} } as never);
+    drawTransparentVfxLayer(l, draws.encoder, {} as FrameTargets, { cameraBuffer: {} } as never);
     expect(draws.c.renderPasses).toBeGreaterThan(0);
   });
 });

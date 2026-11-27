@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { VfxLayer } from '@render-riff/vfx';
+import { createVfxLayer, paramsVfxLayer } from '@render-riff/vfx';
 import { ViewThrottleFollower } from './view-throttle';
 import { getParam, setParamAny } from '@render-riff/params';
 
 function setup(initial = 0) {
-  const layer = new VfxLayer({ initialThrottle: [initial] });
-  const set = layer.params('pointcloud');
+  const layer = createVfxLayer({ initialThrottle: [initial] });
+  const set = paramsVfxLayer(layer, 'pointcloud');
   const f = new ViewThrottleFollower(set);
   const thr = () => getParam(set, 'throttle') as number;
   return { set, f, thr };

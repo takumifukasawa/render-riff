@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   burstCount,
-  RateAccumulator,
   SLEEP_AFTER_S,
-  SleepTimer,
-  spawnCountPerFrame, createRateAccumulator, nextRateAccumulator, createSleepTimer, sleepingSleepTimer, updateSleepTimer,
+  spawnCountPerFrame,
+  createRateAccumulator,
+  nextRateAccumulator,
+  createSleepTimer,
+  sleepingSleepTimer,
+  updateSleepTimer,
 } from './spawn';
 
 describe('spawn count = round(base * Throttle^2 * dt), capped by free slots', () => {

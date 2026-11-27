@@ -1,6 +1,11 @@
 import { getParam, createParamRegistry, registerParamSet } from '@render-riff/params';
 import { createFieldParams } from '@render-riff/field';
-import { FreeParticlesPass } from '@render-riff/vfx';
+import {
+  createFreeParticlesPass,
+  paramSetsVfxLayer,
+  laneIdsVfxLayer,
+  paramsVfxLayer,
+} from '@render-riff/vfx';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MIDI_TARGETS } from '../../midi/targets';
 import { MIDI_SLOTS } from '../../midi/mapping';
@@ -16,13 +21,13 @@ import { createAppVfxLayer } from './vfx-layer';
 
 function setup() {
   const layer = createAppVfxLayer({ compile: null });
-  const free = new FreeParticlesPass({ source: () => null });
+  const free = createFreeParticlesPass({ source: () => null });
   const reg = createParamRegistry();
-  for (const s of layer.paramSets()) registerParamSet(reg, s);
+  for (const s of paramSetsVfxLayer(layer)) registerParamSet(reg, s);
   registerParamSet(reg, free.params);
   const field = createFieldParams();
   registerParamSet(reg, field);
-  const specs = laneControlSpecs(layer.laneIds());
+  const specs = laneControlSpecs(laneIdsVfxLayer(layer));
   return { layer, free, field, reg, specs };
 }
 
@@ -46,7 +51,7 @@ describe('lane controls (HUD) share the MIDI-driven params', () => {
     const pc = specs[0]!;
     expect(readLane(reg, pc)).toEqual({ throttle: 0, on: false });
     expect(toggleLane(reg, pc, memory).on).toBe(true);
-    expect(getParam(layer.params('pointcloud'), 'throttle')).toBe(1);
+    expect(getParam(paramsVfxLayer(layer, 'pointcloud'), 'throttle')).toBe(1);
     setLaneThrottle(reg, pc, 0.4);
     expect(toggleLane(reg, pc, memory)).toEqual({ throttle: 0, on: false });
     expect(toggleLane(reg, pc, memory)).toEqual({ throttle: 0.4, on: true });

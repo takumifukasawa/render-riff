@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { PoolSim, createPoolSim, alivePoolSim, deadPoolSim, checkConservationPoolSim, stepPoolSim } from './pool-sim';
+import {
+  createPoolSim,
+  alivePoolSim,
+  deadPoolSim,
+  checkConservationPoolSim,
+  stepPoolSim,
+} from './pool-sim';
 
 describe('alive / dead bookkeeping (CPU mirror of the lane kernels)', () => {
   it('starts with every slot dead', () => {

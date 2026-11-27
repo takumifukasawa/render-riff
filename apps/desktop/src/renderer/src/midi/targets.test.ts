@@ -13,7 +13,7 @@ import { createAppVfxLayer, appLaneConfig } from '../stage3/vfx/vfx-layer';
 import { bindCameraParams } from '../stage3/camera/camera-params';
 import { CameraRig } from '../stage3/camera/camera-rig';
 import { createFieldParams } from '@render-riff/field';
-import { FreeParticlesPass } from '@render-riff/vfx';
+import { createFreeParticlesPass, paramSetsVfxLayer, paramsVfxLayer } from '@render-riff/vfx';
 import { MIDI_SLOTS } from './mapping';
 import { DEFAULT_MIDI_TARGETS, parseMidiTargets } from './targets';
 
@@ -49,8 +49,8 @@ describe('MIDI slot -> param targets', () => {
     const bg = createBackgroundParams();
     registerParamSet(reg, bg);
     const layer = createAppVfxLayer({ compile: null });
-    for (const s of layer.paramSets()) registerParamSet(reg, s);
-    registerParamSet(reg, new FreeParticlesPass({ source: () => null }).params);
+    for (const s of paramSetsVfxLayer(layer)) registerParamSet(reg, s);
+    registerParamSet(reg, createFreeParticlesPass({ source: () => null }).params);
     registerParamSet(reg, createFieldParams());
     registerParamSet(reg, bindCameraParams(new CameraRig()).params);
     registerParamSet(reg, createPanic().set); // slot 11 (T410): the host's panic action
@@ -61,11 +61,11 @@ describe('MIDI slot -> param targets', () => {
     slots[5] = 0.3;
     applyControlSlots(b, slots);
     expect(getParam(bg, 'frontFill')).toBe(1);
-    expect(getParam(layer.params('pointcloud'), 'throttle')).toBe(0);
+    expect(getParam(paramsVfxLayer(layer, 'pointcloud'), 'throttle')).toBe(0);
     slots[0] = 1;
     slots[2] = 0.5;
     applyControlSlots(b, slots);
-    expect(getParam(layer.params('pointcloud'), 'throttle')).toBe(1);
+    expect(getParam(paramsVfxLayer(layer, 'pointcloud'), 'throttle')).toBe(1);
     expect(getParam(bg, 'backFill')).toBe(0.5);
     expect(getParam(bg, 'frontFill')).toBe(1);
   });

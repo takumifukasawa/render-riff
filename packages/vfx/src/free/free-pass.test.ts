@@ -1,7 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FrameContext, FrameTargets } from '@render-riff/gpu-pass';
 import { FreeParticlesGpu, createFreeParticlesGpu } from './free-gpu';
-import { FREE_PARTICLES_LANE_ID, freeDrawCount, FreeParticlesPass } from './free-pass';
+import {
+  FREE_PARTICLES_LANE_ID,
+  freeDrawCount,
+  createFreeParticlesPass,
+  encodeFreeParticlesPass,
+  drawnFreeParticlesPass,
+  prepareFreeParticlesPass,
+  statsFreeParticlesPass,
+  destroyFreeParticlesPass,
+  lookFreeParticlesPass,
+  reanchorFreeParticlesPass,
+} from './free-pass';
 import { freeRenderWgsl } from './render';
 import { FREE_WORLD_DEFAULTS, writeFreeWorld } from './world';
 import { getParam, setParamAny } from '@render-riff/params';
@@ -64,7 +75,7 @@ describe('FreeParticlesPass (stage-3 draw of the host-owned lane)', () => {
     ({ device, cameraBuffer: { id: 'cam' } as unknown as GPUBuffer }) as FrameContext;
 
   it('is a transparent-slot pass whose params are the lane `vfx.free-particles`', () => {
-    const pass = new FreeParticlesPass({ source: () => null });
+    const pass = createFreeParticlesPass({ source: () => null });
     expect(pass.slot).toBe('transparent');
     expect(pass.params.schema.id).toBe(`vfx.${FREE_PARTICLES_LANE_ID}`);
     expect(getParam(pass.params, 'throttle')).toBe(0);
@@ -74,20 +85,20 @@ describe('FreeParticlesPass (stage-3 draw of the host-owned lane)', () => {
     const f = fakeDevice();
     const g = createFreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
     let host: FreeParticlesGpu | null = null;
-    const pass = new FreeParticlesPass({ source: () => host });
+    const pass = createFreeParticlesPass({ source: () => host });
     const e = passEncoder();
-    pass.encode(e.encoder, targets, ctxFor(f.device));
+    encodeFreeParticlesPass(pass, e.encoder, targets, ctxFor(f.device));
     host = g;
-    pass.encode(e.encoder, targets, ctxFor(f.device)); // throttle 0
+    encodeFreeParticlesPass(pass, e.encoder, targets, ctxFor(f.device)); // throttle 0
     expect(e.draws).toEqual([]);
     expect(e.encoder.beginRenderPass).not.toHaveBeenCalled();
 
     setParamAny(pass.params, 'throttle', 0.5);
-    pass.encode(e.encoder, targets, ctxFor(f.device));
+    encodeFreeParticlesPass(pass, e.encoder, targets, ctxFor(f.device));
     expect(e.draws).toEqual([250 * 6]); // quads: 6 vertices per particle
-    expect(pass.drawn()).toBe(250);
+    expect(drawnFreeParticlesPass(pass)).toBe(250);
     // The pipeline is created once per format pair and reused.
-    pass.encode(e.encoder, targets, ctxFor(f.device));
+    encodeFreeParticlesPass(pass, e.encoder, targets, ctxFor(f.device));
     expect(f.raw.createRenderPipeline).toHaveBeenCalledTimes(1);
   });
 
@@ -95,9 +106,9 @@ describe('FreeParticlesPass (stage-3 draw of the host-owned lane)', () => {
     const f = fakeDevice();
     const other = fakeDevice();
     const g = createFreeParticlesGpu(f.device, { count: 10, format: 'bgra8unorm' });
-    const pass = new FreeParticlesPass({ source: () => g, initialThrottle: 1 });
+    const pass = createFreeParticlesPass({ source: () => g, initialThrottle: 1 });
     const e = passEncoder();
-    pass.encode(e.encoder, targets, ctxFor(other.device));
+    encodeFreeParticlesPass(pass, e.encoder, targets, ctxFor(other.device));
     expect(e.draws).toEqual([]);
   });
 });
@@ -109,65 +120,73 @@ describe('free-particles lane parity (F303): sleep pauses the host simulation, G
   it('Throttle <= 0.01 for 1 s pauses the simulation; waking resumes at once', () => {
     const f = fakeDevice();
     const calls: boolean[] = [];
-    const pass = new FreeParticlesPass({
+    const pass = createFreeParticlesPass({
       source: () => null,
       initialThrottle: 1,
       setSimulationPaused: (p) => calls.push(p),
     });
-    pass.prepare(ctx(f.device, 0.5));
+    prepareFreeParticlesPass(pass, ctx(f.device, 0.5));
     expect(calls).toEqual([]);
     setParamAny(pass.params, 'throttle', 0.01);
-    pass.prepare(ctx(f.device, 0.5));
+    prepareFreeParticlesPass(pass, ctx(f.device, 0.5));
     expect(calls).toEqual([]); // 0.5 s low
-    expect(pass.stats().sleeping).toBe(false);
-    pass.prepare(ctx(f.device, 0.5));
+    expect(statsFreeParticlesPass(pass).sleeping).toBe(false);
+    prepareFreeParticlesPass(pass, ctx(f.device, 0.5));
     expect(calls).toEqual([true]);
-    expect(pass.stats().sleeping).toBe(true);
-    pass.prepare(ctx(f.device, 1)); // stays asleep: no repeat call
+    expect(statsFreeParticlesPass(pass).sleeping).toBe(true);
+    prepareFreeParticlesPass(pass, ctx(f.device, 1)); // stays asleep: no repeat call
     expect(calls).toEqual([true]);
     setParamAny(pass.params, 'throttle', 0.3);
-    pass.prepare(ctx(f.device, 1 / 60));
+    prepareFreeParticlesPass(pass, ctx(f.device, 1 / 60));
     expect(calls).toEqual([true, false]);
   });
 
   it('a brief dip below 0.01 does not pause (the timer resets)', () => {
     const f = fakeDevice();
     const calls: boolean[] = [];
-    const pass = new FreeParticlesPass({
+    const pass = createFreeParticlesPass({
       source: () => null,
       initialThrottle: 1,
       setSimulationPaused: (p) => calls.push(p),
     });
     setParamAny(pass.params, 'throttle', 0);
-    pass.prepare(ctx(f.device, 0.9));
+    prepareFreeParticlesPass(pass, ctx(f.device, 0.9));
     setParamAny(pass.params, 'throttle', 0.5);
-    pass.prepare(ctx(f.device, 0.1));
+    prepareFreeParticlesPass(pass, ctx(f.device, 0.1));
     setParamAny(pass.params, 'throttle', 0);
-    pass.prepare(ctx(f.device, 0.9));
+    prepareFreeParticlesPass(pass, ctx(f.device, 0.9));
     expect(calls).toEqual([]);
   });
 
   it('destroy resumes a paused simulation', () => {
     const f = fakeDevice();
     const calls: boolean[] = [];
-    const pass = new FreeParticlesPass({
+    const pass = createFreeParticlesPass({
       source: () => null,
       setSimulationPaused: (p) => calls.push(p),
     });
-    pass.prepare(ctx(f.device, 2));
+    prepareFreeParticlesPass(pass, ctx(f.device, 2));
     expect(calls).toEqual([true]);
-    pass.destroy();
+    destroyFreeParticlesPass(pass);
     expect(calls).toEqual([true, false]);
   });
 
   it('times the draw (cpu fallback without timestamp-query) and reports it in stats()', () => {
     const f = fakeDevice();
     const g = createFreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
-    const pass = new FreeParticlesPass({ source: () => g, initialThrottle: 1 });
-    expect(pass.stats()).toMatchObject({ count: 1000, drawn: 1000, ms: null, timing: 'cpu' });
+    const pass = createFreeParticlesPass({ source: () => g, initialThrottle: 1 });
+    expect(statsFreeParticlesPass(pass)).toMatchObject({
+      count: 1000,
+      drawn: 1000,
+      ms: null,
+      timing: 'cpu',
+    });
     const e = passEncoder();
-    pass.encode(e.encoder, targets, { device: f.device, cameraBuffer: {} } as FrameContext);
-    const st = pass.stats();
+    encodeFreeParticlesPass(pass, e.encoder, targets, {
+      device: f.device,
+      cameraBuffer: {},
+    } as FrameContext);
+    const st = statsFreeParticlesPass(pass);
     expect(st.timing).toBe('cpu');
     expect(st.ms).not.toBeNull();
   });
@@ -175,7 +194,7 @@ describe('free-particles lane parity (F303): sleep pauses the host simulation, G
 
 describe('free-particles stage-3 world look (T309i)', () => {
   it('params: offset / scale / point size / opacity, MIDI-bindable, anchored 1.5 m in front', () => {
-    const pass = new FreeParticlesPass({ source: () => null });
+    const pass = createFreeParticlesPass({ source: () => null });
     for (const id of [
       'world.anchor',
       'world.x',
@@ -186,10 +205,10 @@ describe('free-particles stage-3 world look (T309i)', () => {
       'opacity',
     ])
       expect(pass.params.schema.params.find((d) => d.id === id)?.midi, id).toBe(true);
-    expect(pass.look()).toEqual(FREE_WORLD_DEFAULTS);
+    expect(lookFreeParticlesPass(pass)).toEqual(FREE_WORLD_DEFAULTS);
     setParamAny(pass.params, 'world.z', -2);
     setParamAny(pass.params, 'pointSize', 5);
-    expect(pass.look()).toMatchObject({ offset: [0, 0, -2], pointSize: 5 });
+    expect(lookFreeParticlesPass(pass)).toMatchObject({ offset: [0, 0, -2], pointSize: 5 });
   });
 
   it('packs the World uniform as (offset, scale), (pointSize, opacity)', () => {
@@ -211,15 +230,15 @@ describe('free-particles anchor (T309i)', () => {
   const pose = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.4, 0.3, 1];
   it('latches 1.5 m in front of the first pose; offset adds; anchor off = absolute', () => {
     let p: number[] | null = null;
-    const pass = new FreeParticlesPass({ source: () => null, pose: () => p });
-    expect(pass.look().offset).toEqual([0, 0, 0]); // no pose yet
+    const pass = createFreeParticlesPass({ source: () => null, pose: () => p });
+    expect(lookFreeParticlesPass(pass).offset).toEqual([0, 0, 0]); // no pose yet
     p = pose;
-    expect(pass.look().offset).toEqual([0, 1.4, -1.2]);
+    expect(lookFreeParticlesPass(pass).offset).toEqual([0, 1.4, -1.2]);
     p = [...pose.slice(0, 12), 5, 5, 5, 1]; // later poses do not move it
     setParamAny(pass.params, 'world.y', 0.5);
-    expect(pass.look().offset).toEqual([0, 1.9, -1.2]);
+    expect(lookFreeParticlesPass(pass).offset).toEqual([0, 1.9, -1.2]);
     setParamAny(pass.params, 'world.anchor', false);
-    expect(pass.look().offset).toEqual([0, 0.5, 0]);
+    expect(lookFreeParticlesPass(pass).offset).toEqual([0, 0.5, 0]);
   });
 });
 
@@ -230,67 +249,69 @@ describe('free-particles anchor fallback and re-anchor (T319)', () => {
 
   it('without a phone pose the anchor is 1.5 m in front of the fallback camera, not the origin', () => {
     const cam = camPose(2, 0);
-    const pass = new FreeParticlesPass({ source: () => null, fallbackPose: () => cam });
-    expect(pass.look().offset).toEqual([2, 1, -1.5]);
+    const pass = createFreeParticlesPass({ source: () => null, fallbackPose: () => cam });
+    expect(lookFreeParticlesPass(pass).offset).toEqual([2, 1, -1.5]);
   });
 
   it('stays put while the camera moves, and a later phone pose does not move it', () => {
     let cam = camPose(2, 0);
     let phone: number[] | null = null;
-    const pass = new FreeParticlesPass({
+    const pass = createFreeParticlesPass({
       source: () => null,
       pose: () => phone,
       fallbackPose: () => cam,
     });
-    pass.look();
+    lookFreeParticlesPass(pass);
     cam = camPose(9, 9);
     phone = pose;
-    expect(pass.look().offset).toEqual([2, 1, -1.5]);
+    expect(lookFreeParticlesPass(pass).offset).toEqual([2, 1, -1.5]);
   });
 
   it('the phone pose wins over the fallback camera', () => {
-    const pass = new FreeParticlesPass({
+    const pass = createFreeParticlesPass({
       source: () => null,
       pose: () => pose,
       fallbackPose: () => camPose(2, 0),
     });
-    expect(pass.look().offset).toEqual([0, 1.4, -1.2]);
+    expect(lookFreeParticlesPass(pass).offset).toEqual([0, 1.4, -1.2]);
   });
 
   it('a provisional anchor is re-placed in front of the camera when the lane wakes', () => {
     let cam = camPose(2, 0);
-    const pass = new FreeParticlesPass({
+    const pass = createFreeParticlesPass({
       source: () => null,
       fallbackPose: () => cam,
       initialThrottle: 0,
     });
-    expect(pass.look().offset).toEqual([2, 1, -1.5]);
-    pass.prepare(ctx(2)); // throttle 0 for > 1 s: asleep
+    expect(lookFreeParticlesPass(pass).offset).toEqual([2, 1, -1.5]);
+    prepareFreeParticlesPass(pass, ctx(2)); // throttle 0 for > 1 s: asleep
     cam = camPose(5, 0);
     setParamAny(pass.params, 'throttle', 1);
-    pass.prepare(ctx(0.016)); // wakes
-    expect(pass.look().offset).toEqual([5, 1, -1.5]);
+    prepareFreeParticlesPass(pass, ctx(0.016)); // wakes
+    expect(lookFreeParticlesPass(pass).offset).toEqual([5, 1, -1.5]);
   });
 
   it('reanchor() re-latches (phone pose if any, else the camera) on the next look', () => {
     let cam = camPose(2, 0);
     let phone: number[] | null = null;
-    const pass = new FreeParticlesPass({
+    const pass = createFreeParticlesPass({
       source: () => null,
       pose: () => phone,
       fallbackPose: () => cam,
     });
-    pass.look();
+    lookFreeParticlesPass(pass);
     cam = camPose(7, 0);
-    pass.reanchor();
-    expect(pass.look().offset).toEqual([7, 1, -1.5]);
+    reanchorFreeParticlesPass(pass);
+    expect(lookFreeParticlesPass(pass).offset).toEqual([7, 1, -1.5]);
     phone = pose;
-    pass.reanchor();
-    expect(pass.look().offset).toEqual([0, 1.4, -1.2]);
+    reanchorFreeParticlesPass(pass);
+    expect(lookFreeParticlesPass(pass).offset).toEqual([0, 1.4, -1.2]);
   });
 
   it('with neither a phone nor a fallback camera the offset stays 0 (as before)', () => {
-    expect(new FreeParticlesPass({ source: () => null }).look().offset).toEqual([0, 0, 0]);
+    expect(lookFreeParticlesPass(createFreeParticlesPass({ source: () => null })).offset).toEqual([
+      0, 0, 0,
+    ]);
   });
 });
 

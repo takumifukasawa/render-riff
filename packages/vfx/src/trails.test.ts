@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   EVENT_BYTES,
-  EventBuffersSim,
   eventBufferBytes,
   eventsInFrame,
   MAX_EVENTS_PER_FRAME,
@@ -14,8 +13,20 @@ import {
   stripPointsBytes,
   stripStateBytes,
   stripStateOffsets,
-  StripPoolSim,
-  stripWidth, createEventBuffersSim, beginFrameEventBuffersSim, appendEventBuffersSim, writtenEventBuffersSim, droppedEventBuffersSim, createStripPoolSim, freeCountStripPoolSim, allocStripPoolSim, inUseStripPoolSim, writeStripPoolSim, headDiedStripPoolSim, sweepStripPoolSim, visibleSegmentsStripPoolSim,
+  stripWidth,
+  createEventBuffersSim,
+  beginFrameEventBuffersSim,
+  appendEventBuffersSim,
+  writtenEventBuffersSim,
+  droppedEventBuffersSim,
+  createStripPoolSim,
+  freeCountStripPoolSim,
+  allocStripPoolSim,
+  inUseStripPoolSim,
+  writeStripPoolSim,
+  headDiedStripPoolSim,
+  sweepStripPoolSim,
+  visibleSegmentsStripPoolSim,
 } from './trails';
 
 describe('event rate per head', () => {
@@ -137,7 +148,12 @@ describe('strip allocation', () => {
   it('starts with every strip free; alloc pops the stack and returns -1 when empty', () => {
     const p = createStripPoolSim(cfg);
     expect(freeCountStripPoolSim(p)).toBe(4);
-    const ids = [allocStripPoolSim(p), allocStripPoolSim(p), allocStripPoolSim(p), allocStripPoolSim(p)];
+    const ids = [
+      allocStripPoolSim(p),
+      allocStripPoolSim(p),
+      allocStripPoolSim(p),
+      allocStripPoolSim(p),
+    ];
     expect(ids).toEqual([0, 1, 2, 3]); // freeList[i] = n - 1 - i, popped from the top
     expect(new Set(ids).size).toBe(4);
     expect(allocStripPoolSim(p)).toBe(-1);

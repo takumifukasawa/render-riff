@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 vi.stubGlobal('GPUBufferUsage', { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, QUERY_RESOLVE: 512 });
 vi.stubGlobal('GPUMapMode', { READ: 1 });
 
-import { LaneTimer, createLaneTimer, afterPassLaneTimer, afterSubmitLaneTimer, disposeLaneTimer } from './timing';
+import {
+  createLaneTimer,
+  afterPassLaneTimer,
+  afterSubmitLaneTimer,
+  disposeLaneTimer,
+} from './timing';
 
 describe('LaneTimer dispose guard (F301-5)', () => {
   it('a map that resolves after dispose() does not touch the destroyed buffer', async () => {

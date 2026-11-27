@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LANE_CONFIG, effectForLane, LaneController, parseLaneConfig, createLaneController, throttleLaneController, frameLaneController, setThrottleLaneController, sleepingLaneController } from './lanes';
+import {
+  DEFAULT_LANE_CONFIG,
+  effectForLane,
+  parseLaneConfig,
+  createLaneController,
+  throttleLaneController,
+  frameLaneController,
+  setThrottleLaneController,
+  sleepingLaneController,
+} from './lanes';
 import { POINT_CLOUD } from './effects/point-cloud';
 import { resolveEffect } from './schema';
 

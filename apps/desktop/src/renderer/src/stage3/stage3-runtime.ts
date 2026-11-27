@@ -18,7 +18,16 @@ import {
   applyControlSlots,
 } from '@render-riff/params';
 import { createSharedResourceRegistry } from '@render-riff/gpu-pass';
-import { FreeParticlesPass } from '@render-riff/vfx';
+import {
+  createFreeParticlesPass,
+  reanchorFreeParticlesPass,
+  statsFreeParticlesPass,
+  paramSetsVfxLayer,
+  laneIdsVfxLayer,
+  paramsVfxLayer,
+  statsVfxLayer,
+  disposeVfxLayer,
+} from '@render-riff/vfx';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
 import { orientationUvTransform } from '../../../shared/orientation';
 import type { SketchApi } from '../../../shared/preload-api';
@@ -143,7 +152,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   c.passes.add(layer, { scene: true }); // simulate once (compute node), draw per view
   // Free particles (stage 1's 1M particles as a lane): draws the Engine-hosted simulation in
   // the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
-  const free = new FreeParticlesPass({
+  const free = createFreeParticlesPass({
     source: () => engine.getFreeParticles(),
     initialThrottle: VFX_FREE_ON ? 1 : 0,
     pose: () => c.rig.capturePose(),
@@ -157,7 +166,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
   const params = createParamRegistry();
   registerParamSet(params, c.background);
-  for (const s of layer.paramSets()) registerParamSet(params, s);
+  for (const s of paramSetsVfxLayer(layer)) registerParamSet(params, s);
   registerParamSet(params, fieldCtl.pass.params);
   registerParamSet(params, free.params);
   // Host post chain (`bloom.*`, `tonemap.*`, T407): MIDI-bindable from this view's targets too.
@@ -170,8 +179,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   c.onOrientationMode = (m) => setParam(cam.params, 'orientationMode', m);
   registerParamSet(params, cam.params);
   // View transition: the PointCloud lane's Throttle follows firstPersonWeight (manual wins).
-  const follower = layer.laneIds().includes('pointcloud')
-    ? new ViewThrottleFollower(layer.params('pointcloud'))
+  const follower = laneIdsVfxLayer(layer).includes('pointcloud')
+    ? new ViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'))
     : null;
   if (follower) {
     c.passes.add({
@@ -189,7 +198,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   c.start();
   const sw = AUTOSWITCH_MS > 0 ? setInterval(() => c.rig.toggle(), AUTOSWITCH_MS) : null;
 
-  const hudParamIds = laneControlSpecs(layer.laneIds()).flatMap((s) =>
+  const hudParamIds = laneControlSpecs(laneIdsVfxLayer(layer)).flatMap((s) =>
     [s.throttle, s.enabled].filter((x): x is string => x !== null),
   );
   const readParam = (id: string): ParamValue | undefined => {
@@ -212,7 +221,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       c.orientationMode = m;
     },
     fieldAction: (a) => fieldCtl.act(a),
-    reanchorFree: () => free.reanchor(),
+    reanchorFree: () => reanchorFreeParticlesPass(free),
     setParam: (id, value) => {
       const r = resolveParam(params, id);
       if (!r) return false;
@@ -227,8 +236,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       }
       return {
         state: c.getState(),
-        lanes: layer.stats(),
-        free: free.stats(),
+        lanes: statsVfxLayer(layer),
+        free: statsFreeParticlesPass(free),
         field: { pass: statsFieldPass(fieldCtl.pass), debug: statsFieldDebugPass(fieldCtl.debug) },
         params: values,
       };
@@ -237,7 +246,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       if (sw) clearInterval(sw);
       c.stop();
       fieldCtl.dispose();
-      layer.dispose();
+      disposeVfxLayer(layer);
       setActiveVfxLayer(null);
       setActiveFieldPass(null);
       unMidi();

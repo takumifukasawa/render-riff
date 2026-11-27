@@ -45,7 +45,21 @@ import {
   afterSubmitLaneTimer,
   disposeLaneTimer,
 } from './timing';
-import { TrailsGpu, type TrailsStats, createTrailsGpu, kernelLayoutEntriesTrailsGpu, getStatsTrailsGpu, kernelResourcesTrailsGpu, beginFrameTrailsGpu, consumeTrailsGpu, sweepTrailsGpu, copyStatsTrailsGpu, encodeDrawTrailsGpu, afterSubmitTrailsGpu, disposeTrailsGpu } from './trails-gpu';
+import {
+  TrailsGpu,
+  type TrailsStats,
+  createTrailsGpu,
+  kernelLayoutEntriesTrailsGpu,
+  getStatsTrailsGpu,
+  kernelResourcesTrailsGpu,
+  beginFrameTrailsGpu,
+  consumeTrailsGpu,
+  sweepTrailsGpu,
+  copyStatsTrailsGpu,
+  encodeDrawTrailsGpu,
+  afterSubmitTrailsGpu,
+  disposeTrailsGpu,
+} from './trails-gpu';
 
 const READBACK_MS = 250; // 4 Hz
 
