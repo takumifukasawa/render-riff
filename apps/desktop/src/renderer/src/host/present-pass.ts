@@ -5,8 +5,8 @@
  * canvas gets the target's texels unchanged: `native` is pixel-identical to rendering straight
  * into the canvas); otherwise bilinear.
  *
- * A graph pass in the last queue (`hud` by default), added by the render host after every other
- * pass. Plain object + closures (no class).
+ * A graph pass in the last queue (`hud` by default; the render host puts it in its own `present`
+ * queue after `hud`, T405), blitting the sRGB `encoded` target. Plain object + closures (no class).
  */
 import type { GraphPass } from '@render-riff/render-graph';
 import { letterbox } from './render-resolution';

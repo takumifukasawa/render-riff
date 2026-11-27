@@ -5,3 +5,4 @@ export * from './pass';
 export * from './revision-slot';
 export * from './shared-resources';
 export * from './rolling-mean';
+export * from './color';

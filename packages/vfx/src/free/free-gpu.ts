@@ -31,7 +31,7 @@ const ADD: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one', operation: 
 export interface FreeParticlesGpuOptions {
   count: number;
   seed?: number;
-  /** Colour format of the stage-1 canvas (the orbit view's render pipelines). */
+  /** Colour format the orbit view draws into (stage 1: the host graph scene, rgba16float). */
   format: GPUTextureFormat;
 }
 

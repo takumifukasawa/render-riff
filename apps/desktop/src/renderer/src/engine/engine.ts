@@ -9,6 +9,8 @@
 // `stage1-particles`, then the host's letterboxed `present` into the canvas, at the render
 // resolution). The simulation (swap + compute dispatches) stays in the Engine's host-client frame,
 // submitted before the graph frame; it moves to a graph compute node in T406.
+// T405: the orbit draw writes the linear rgba16float `scene` (its render pipelines are created for
+// GRAPH_SCENE_FORMAT, not the canvas format); the host's `encode` makes it sRGB before `present`.
 import {
   buildPipeline,
   RevisionSlot,
@@ -22,6 +24,7 @@ import type { GraphPass } from '@render-riff/render-graph';
 import { clearPass } from '@render-riff/render-graph/standard';
 import {
   GRAPH_SCENE,
+  GRAPH_SCENE_FORMAT,
   RenderHost,
   type HostClient,
   type HostFrame,
@@ -464,7 +467,7 @@ export class Engine {
     const free = new FreeParticlesGpu(device, {
       count: this.particleCount,
       seed: this.opts.seed ?? 1,
-      format,
+      format: GRAPH_SCENE_FORMAT,
     });
     const gpu: Gpu = { device, context, format, free };
 
