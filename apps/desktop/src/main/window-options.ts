@@ -69,6 +69,44 @@ export function windowOptionsFor(env: Env, displays: readonly Rect[] = []): Wind
   return o;
 }
 
+export interface OutputFrameOptions {
+  /** BrowserWindow constructor options for the output window's frame. */
+  options: {
+    frame?: false;
+    titleBarStyle?: 'hidden';
+    trafficLightPosition?: { x: number; y: number };
+    enableLargerThanScreen: true;
+  };
+  /** Hidden title bar: the traffic lights exist and are shown only while windowed (T423). */
+  trafficLights: boolean;
+}
+
+/**
+ * The output window's frame, the one per-platform decision (decision 0011 #5 / #6, T423). The
+ * frame cannot be toggled after creation and recreating the window would reset the GPU device, so
+ * the same window serves windowed (draggable) and fullscreen (borderless) use:
+ * - macOS foreground: `titleBarStyle: 'hidden'` (content under the title bar, traffic lights
+ *   toggled with `setWindowButtonVisibility`); the page draws a drag strip while windowed.
+ * - everything else: frameless (`frame: false`); the page's drag strip (`-webkit-app-region`) moves
+ *   it, there are no native buttons (Windows / Linux are not checked in stage 4).
+ * - background mode (agent runs): frameless off-screen (see `WindowOptions.offscreen`); a framed
+ *   window would be clamped back onto a display by macOS.
+ * `enableLargerThanScreen` always: setBounds(display.bounds) must not be clamped.
+ */
+export function outputFrameOptions(env: Env, platform: string): OutputFrameOptions {
+  const hidden = platform === 'darwin' && !isBackgroundMode(env);
+  return hidden
+    ? {
+        options: {
+          titleBarStyle: 'hidden',
+          trafficLightPosition: { x: 10, y: 8 },
+          enableLargerThanScreen: true,
+        },
+        trafficLights: true,
+      }
+    : { options: { frame: false, enableLargerThanScreen: true }, trafficLights: false };
+}
+
 /**
  * Chromium switches for background mode: an off-screen (occluded) window would otherwise be
  * treated as hidden and stop rendering / have its timers throttled.

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   choiceToValue,
+  fullscreenButtonLabel,
+  showsDragStrip,
   placementOptions,
   placementStatus,
   valueToChoice,
@@ -36,6 +38,8 @@ describe('output placement picker model', () => {
       displayIndex: null,
       fellBack: true,
       background: false,
+      manual: 'auto' as const,
+      fullscreen: false,
     };
     expect(placementStatus(base)).toMatch(/not available/);
     expect(placementStatus({ ...base, background: true, target: 'offscreen' })).toMatch(
@@ -44,5 +48,34 @@ describe('output placement picker model', () => {
     expect(placementStatus({ ...base, target: 'display', displayIndex: 1, fellBack: false })).toBe(
       'on display 2',
     );
+  });
+  it('T423: drag strip only while windowed; the button label says what it will do', () => {
+    const st = {
+      displays: [],
+      settings: { choice: { kind: 'beside' as const }, alwaysOnTop: false },
+      target: 'beside' as const,
+      displayIndex: null,
+      fellBack: false,
+      background: false,
+      manual: 'auto' as const,
+      fullscreen: false,
+    };
+    expect(showsDragStrip(st)).toBe(true);
+    expect(showsDragStrip({ ...st, target: 'display', displayIndex: 0, fullscreen: true })).toBe(
+      false,
+    );
+    expect(showsDragStrip({ ...st, target: 'offscreen', background: true })).toBe(false);
+    expect(showsDragStrip(null)).toBe(false);
+    expect(fullscreenButtonLabel(st)).toBe('fullscreen');
+    expect(fullscreenButtonLabel({ ...st, fullscreen: true })).toBe('windowed');
+    expect(
+      placementStatus({
+        ...st,
+        target: 'display',
+        displayIndex: 1,
+        manual: 'fullscreen',
+        fullscreen: true,
+      }),
+    ).toBe('fullscreen on display 2');
   });
 });

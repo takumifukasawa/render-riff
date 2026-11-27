@@ -103,6 +103,12 @@ export interface EnginePortApi {
 export interface PlacementApi {
   get(): Promise<PlacementState>;
   set(settings: PlacementSettings): Promise<PlacementState>;
+  /**
+   * T423: toggle the manual borderless fullscreen (fills the display the output window is on; again
+   * = back to the windowed bounds). Reaches main through IPC like `set` (main owns the window).
+   * Background mode: the state flips but the window stays off-screen.
+   */
+  toggleFullscreen(): Promise<PlacementState>;
   /** Pushed on every re-placement (display added / removed / changed, new settings). */
   onChange(cb: (s: PlacementState) => void): () => void;
 }

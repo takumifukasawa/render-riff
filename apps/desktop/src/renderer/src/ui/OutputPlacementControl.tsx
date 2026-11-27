@@ -3,8 +3,10 @@
 // (agent runs) the choice is accepted but the window stays off-screen.
 import { useEffect, useState } from 'react';
 import type { PlacementSettings, PlacementState } from '../../../shared/output-placement';
+import { FULLSCREEN_LABEL } from '../../../shared/fullscreen-key';
 import {
   choiceToValue,
+  fullscreenButtonLabel,
   placementOptions,
   placementStatus,
   valueToChoice,
@@ -54,6 +56,16 @@ export function OutputPlacementControl({ testId = 'placement' }: { testId?: stri
         />
         on top
       </label>
+      <button
+        type="button"
+        className="rounded bg-neutral-700 px-1 text-neutral-300"
+        data-testid={`${testId}-fullscreen`}
+        aria-pressed={state.fullscreen}
+        title={`Borderless fullscreen on the display the output window is on, and back to the windowed bounds (${FULLSCREEN_LABEL} on the output window). Never macOS native fullscreen.`}
+        onClick={() => void window.api?.placement.toggleFullscreen().then(setState, () => {})}
+      >
+        {fullscreenButtonLabel(state)}
+      </button>
       <span className="opacity-60" data-testid={`${testId}-status`}>
         {placementStatus(state)}
       </span>

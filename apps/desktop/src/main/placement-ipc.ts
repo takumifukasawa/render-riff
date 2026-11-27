@@ -41,6 +41,9 @@ export function registerPlacementIpc(getPlacer: () => OutputPlacer | null): void
     return p;
   };
   guardedHandle(ipcMain, CHANNELS.placementGet, (): PlacementState => need().state());
+  guardedHandle(ipcMain, CHANNELS.placementToggleFullscreen, (): PlacementState =>
+    need().toggleFullscreen(),
+  );
   guardedHandle(ipcMain, CHANNELS.placementSet, (_e, settings: unknown): PlacementState => {
     assertPlacementSettings(settings);
     return need().set(settings);
