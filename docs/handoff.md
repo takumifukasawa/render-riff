@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-段階3 完了（main、push 済み）。段階4 は設計確定（decisions/0011・0012）、4a を実装中（ブランチ `stage4`、未 push）。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)。済み: T401〜T405、T418。検査段階: T421（scene view・monitor 窓、stage4 を取り込み済み）、T406（VFX compute node・発光・1 submit）、T407（bloom・tonemap・grade）。
+段階3 完了（main、push 済み）。段階4 は設計確定（decisions/0011・0012）、4a を実装中（ブランチ `stage4`、未 push）。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)。済み（stage4 に merge 済み）: T401〜T406、T418。実装済みで stage4 との衝突解消中（各実装役が自分の worktree で `git merge stage4`）: T421（scene view に VFX の draw も追加）、T407（bloom・tonemap・grade）。
 
 ## 状態
 
