@@ -5,6 +5,7 @@
  * functions (no class).
  */
 import type { RenderHost } from './render-host';
+import { deviceRenderHost, configureCanvasRenderHost } from './render-host';
 import type { Size } from './render-resolution';
 
 /** Largest canvas side we configure (the device limit is also applied). */
@@ -28,7 +29,7 @@ export function canvasPixelSize(cssW: number, cssH: number, dpr: number, max: nu
 
 /** Resize + (re)configure, then this frame's canvas texture; null without a device. */
 export function canvasTargetTexture(t: CanvasTarget, host: RenderHost): GPUTexture | null {
-  const device = host.device;
+  const device = deviceRenderHost(host);
   if (!device) {
     t.device = null;
     t.context = null;
@@ -41,7 +42,7 @@ export function canvasTargetTexture(t: CanvasTarget, host: RenderHost): GPUTextu
   if (c.width !== size.width) c.width = size.width;
   if (c.height !== size.height) c.height = size.height;
   if (t.device !== device || !t.context) {
-    t.context = host.configureCanvas(c).context;
+    t.context = configureCanvasRenderHost(host, c).context;
     t.device = device;
   }
   return t.context.getCurrentTexture();

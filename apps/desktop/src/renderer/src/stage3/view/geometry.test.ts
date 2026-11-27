@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { projectionFromIntrinsics } from '../camera/conventions';
 import { invert, mat4, multiply, transform4 } from '../camera/mat4';
-import { addAxes, addFrustum, addGrid, frustumCorners, LineBuilder } from './geometry';
+import {
+  addAxes,
+  addFrustum,
+  addGrid,
+  frustumCorners,
+  createLineBuilder,
+  vertexCountLineBuilder,
+  toFloat32LineBuilder,
+} from './geometry';
 
 const K = { fx: 212, fy: 212, cx: 130, cy: 94, referenceWidth: 256, referenceHeight: 192 };
 // prettier-ignore
@@ -31,16 +39,16 @@ describe('stage-3 line geometry', () => {
   });
 
   it('builds axes, grid and frustum line lists (even vertex counts, hidden frustum at alpha 0)', () => {
-    const b = new LineBuilder();
+    const b = createLineBuilder();
     addAxes(b);
-    expect(b.vertexCount).toBe(6);
+    expect(vertexCountLineBuilder(b)).toBe(6);
     addGrid(b, 1, 0.5);
-    expect(b.vertexCount).toBe(6 + 5 * 4);
-    const before = b.vertexCount;
+    expect(vertexCountLineBuilder(b)).toBe(6 + 5 * 4);
+    const before = vertexCountLineBuilder(b);
     addFrustum(b, C2W, K, 0);
-    expect(b.vertexCount).toBe(before);
+    expect(vertexCountLineBuilder(b)).toBe(before);
     addFrustum(b, C2W, K, 1);
-    expect(b.vertexCount).toBe(before + 16 + 4);
-    expect(b.toFloat32().length).toBe(b.vertexCount * 7);
+    expect(vertexCountLineBuilder(b)).toBe(before + 16 + 4);
+    expect(toFloat32LineBuilder(b).length).toBe(vertexCountLineBuilder(b) * 7);
   });
 });

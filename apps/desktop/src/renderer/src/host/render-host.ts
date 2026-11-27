@@ -63,7 +63,7 @@ import {
   POST_FALLBACK_PASS,
   PRESENT_MONITOR,
 } from './host-graph';
-import { createPanic, type PanicMode } from './panic';
+import { createPanic, type PanicMode, type PanicState } from './panic';
 import { createPostParams, postSettings, type PostParams } from './post-params';
 import {
   DEFAULT_RENDER_RESOLUTION,
@@ -215,618 +215,665 @@ export interface RenderHostOptions extends TimeAccumulatorOptions {
 /** Restores a client's GPU state on the new device (see `onDeviceRestored`). */
 export type DeviceRestoreHandler = (device: GPUDevice) => void | Promise<void>;
 const MAX_RECOVERY_ATTEMPTS = 8;
-
-export class RenderHost {
-  private readonly gpuApi: GPU | undefined;
-  private readonly raf: (cb: FrameRequestCallback) => number;
-  private readonly caf: (handle: number) => void;
-  private readonly now: () => number;
-  private readonly log: Pick<Console, 'log' | 'warn' | 'error'>;
-  private readonly storageBytes: number;
+export type RenderHost = {
+  readonly gpuApi: GPU | undefined;
+  readonly raf: (cb: FrameRequestCallback) => number;
+  readonly caf: (handle: number) => void;
+  readonly now: () => number;
+  readonly log: Pick<Console, 'log' | 'warn' | 'error'>;
+  readonly storageBytes: number;
   readonly skipper: TimeSkipper;
   readonly accumulator: TimeAccumulator;
   /** T407: the post chain's params (`bloom.*`, `tonemap.*`), read by the graph every frame. */
-  readonly post: PostParams = createPostParams();
+  readonly post: PostParams;
   /** T409: the user `grade()` slot, the full fragment pass, the LUT and their inputs. */
-  readonly user: PostUser = createPostUser({
-    device: () => this.device,
-    acquire: () => this.acquireDevice(),
-  });
+  readonly user: PostUser;
   /** T410: the panic action (`panic.mode`: off / bypass / blackout), read every frame. */
-  readonly panic = createPanic();
-
-  private devicePromise: Promise<GPUDevice> | null = null;
-  private dev: GPUDevice | null = null;
-  private fmt: GPUTextureFormat | null = null;
-  private lostInfo: DeviceLost | null = null;
-  private disposed = false;
-  private readonly lostListeners = new Set<(l: DeviceLost) => void>();
-  private readonly failedListeners = new Set<(l: DeviceLost) => void>();
-  private readonly restoreHandlers: Array<{ order: number; cb: DeviceRestoreHandler }> = [];
-  private readonly autoRecover: boolean;
-  private readonly recoverDelays: readonly number[];
-  private readonly timeout: (cb: () => void, ms: number) => unknown;
-  private recovering = false;
-  private recoveryStats: HostRecoveryStats = {
-    state: 'ok',
-    count: 0,
-    lastMs: null,
-    lastReason: null,
-  };
-  private lostAt = 0;
-  private awaitingFirstFrame = false;
-  private postFailed: string[] = [];
-
-  private readonly clients: HostClient[] = [];
-  private readonly oneShots = new Map<number, (t: number) => void>();
-  private nextOneShot = 1;
-  private handle: number | null = null;
-  private index = 0;
-
-  private graph_: RenderGraph | null = null;
+  readonly panic: PanicState;
+  devicePromise: Promise<GPUDevice> | null;
+  dev: GPUDevice | null;
+  fmt: GPUTextureFormat | null;
+  lostInfo: DeviceLost | null;
+  disposed: boolean;
+  readonly lostListeners: Set<(l: DeviceLost) => void>;
+  readonly failedListeners: Set<(l: DeviceLost) => void>;
+  readonly restoreHandlers: Array<{ order: number; cb: DeviceRestoreHandler }>;
+  readonly autoRecover: boolean;
+  readonly recoverDelays: readonly number[];
+  readonly timeout: (cb: () => void, ms: number) => unknown;
+  recovering: boolean;
+  recoveryStats: HostRecoveryStats;
+  lostAt: number;
+  awaitingFirstFrame: boolean;
+  postFailed: string[];
+  readonly clients: HostClient[];
+  readonly oneShots: Map<number, (t: number) => void>;
+  nextOneShot: number;
+  handle: number | null;
+  index: number;
+  graph_: RenderGraph | null;
   /** Passes added before the device (and so the graph) exists, in order. */
-  private readonly pendingPasses: Array<{ pass: GraphPass; at: InsertAt }> = [];
-  private readonly views: HostView[] = [];
+  readonly pendingPasses: Array<{ pass: GraphPass; at: InsertAt }>;
+  readonly views: HostView[];
   /** Per-view rate (TimeSkipper fed with the rendered frames' timestamps) + executed frames. */
-  private readonly viewRates = new Map<HostView, { skipper: TimeSkipper; frames: number }>();
-  private lastViews: View[] = [];
-  private preset: RenderResolutionPreset = DEFAULT_RENDER_RESOLUTION;
-  private readonly passErrorListeners = new Set<(e: GraphPassError) => void>();
-  private afterGraph: Array<() => void> = [];
-
-  constructor(o: RenderHostOptions = {}) {
-    this.gpuApi = 'gpu' in o ? o.gpu : globalThis.navigator?.gpu;
-    this.raf = o.requestFrame ?? ((cb) => requestAnimationFrame(cb));
-    this.caf = o.cancelFrame ?? ((h) => cancelAnimationFrame(h));
-    this.now = o.now ?? (() => performance.now());
-    this.log = o.log ?? console;
-    this.storageBytes = o.storageBytes ?? 0;
-    this.autoRecover = o.recover ?? true;
-    this.recoverDelays = o.recoverDelaysMs ?? [100, 250, 500, 1000, 2000];
-    this.timeout = o.setTimeout ?? ((cb, ms) => setTimeout(cb, ms));
-    this.skipper = createTimeSkipper({ divisor: o.divisor ?? 1 });
-    this.accumulator = createTimeAccumulator(o);
-  }
-
-  // --- device ----------------------------------------------------------------
-
-  /** The device once acquired; null before, after loss or dispose. */
-  get device(): GPUDevice | null {
-    return this.lostInfo || this.disposed ? null : this.dev;
-  }
-
-  /** Preferred canvas format (known once the device is acquired). */
-  get format(): GPUTextureFormat | null {
-    return this.fmt;
-  }
-
-  get lost(): DeviceLost | null {
-    return this.lostInfo;
-  }
-
-  /** Idempotent: the first call requests adapter + device; later calls share the promise. */
-  acquireDevice(): Promise<GPUDevice> {
-    if (this.disposed) return Promise.reject(new Error('render host disposed'));
-    this.devicePromise ??= this.doAcquire();
-    return this.devicePromise;
-  }
-
-  private async doAcquire(): Promise<GPUDevice> {
-    const device = await this.requestDevice();
-    if (this.disposed) {
-      device.destroy();
-      throw new Error('render host disposed');
-    }
-    this.bindDevice(device);
-    this.ensureLoop();
-    return device;
-  }
-
-  /** Adapter + device (also used by recovery). */
-  private async requestDevice(): Promise<GPUDevice> {
-    const api = this.gpuApi;
-    if (!api) throw new Error('WebGPU unavailable (navigator.gpu missing)');
-    const adapter = await api.requestAdapter({ powerPreference: 'high-performance' });
-    if (!adapter) throw new Error('WebGPU: no adapter');
-    const requiredLimits: Record<string, number> = {};
-    if (this.storageBytes > DEFAULT_MAX_STORAGE_BINDING && adapter.limits) {
-      requiredLimits['maxStorageBufferBindingSize'] = adapter.limits.maxStorageBufferBindingSize;
-      requiredLimits['maxBufferSize'] = adapter.limits.maxBufferSize;
-    }
-    // Optional: stage-3 VFX lanes time their compute passes with it (T304); absent = CPU fallback.
-    const requiredFeatures: GPUFeatureName[] = adapter.features?.has('timestamp-query')
-      ? ['timestamp-query']
-      : [];
-    return adapter.requestDevice({ requiredLimits, requiredFeatures });
-  }
-
-  /** Make `device` the host device: loss / error listeners, format, graph (created or rebound). */
-  private bindDevice(device: GPUDevice): void {
-    void device.lost.then((info) => this.onLost(device, info));
-    device.addEventListener('uncapturederror', (e) => {
-      this.log.error(
-        `[host] uncaptured WebGPU error: ${(e as GPUUncapturedErrorEvent).error.message}`,
-      );
-    });
-    this.fmt = this.gpuApi!.getPreferredCanvasFormat();
-    this.dev = device;
-    if (this.graph_) rebindGraph(this.graph_, device);
-    else this.createGraph(device, this.fmt);
-  }
-
-  /** Configure `canvas` for the host device (opaque, preferred format). Needs the device. */
-  configureCanvas(canvas: HTMLCanvasElement): {
-    context: GPUCanvasContext;
-    format: GPUTextureFormat;
-  } {
-    const device = this.device;
-    if (!device || !this.fmt) throw new Error('render host: no device');
-    const context = canvas.getContext('webgpu');
-    if (!context) throw new Error('WebGPU: canvas.getContext("webgpu") returned null');
-    context.configure({ device, format: this.fmt, alphaMode: 'opaque' });
-    return { context, format: this.fmt };
-  }
-
-  /** Called once when the device is lost (not on dispose). Returns unsubscribe. */
-  onDeviceLost(cb: (l: DeviceLost) => void): () => void {
-    this.lostListeners.add(cb);
-    return () => void this.lostListeners.delete(cb);
-  }
-
-  /**
-   * Called once per lost device. Without `recover: false` a new device is acquired and every
-   * client restored (`recover`); until then `device` is null and the loop is stopped.
-   */
-  private onLost(device: GPUDevice, info: GPUDeviceLostInfo): void {
-    if (this.disposed || device !== this.dev) return; // dispose() / an already replaced device
-    this.log.error(`[host] device lost (${info.reason}): ${info.message}`);
-    this.lostInfo = { reason: info.reason, message: info.message };
-    this.recoveryStats = { ...this.recoveryStats, lastReason: info.reason };
-    this.lostAt = this.now();
-    this.stopLoop();
-    for (const l of [...this.lostListeners]) l(this.lostInfo);
-    if (this.autoRecover) void this.recover();
-  }
-
-  /**
-   * Client restore handlers run on the new device, lower `order` first (the Engine's simulation
-   * state before the views that draw it). Returns unsubscribe.
-   */
-  onDeviceRestored(cb: DeviceRestoreHandler, order = 0): () => void {
-    const h = { order, cb };
-    this.restoreHandlers.push(h);
-    this.restoreHandlers.sort((a, b) => a.order - b.order);
-    return () => {
-      const i = this.restoreHandlers.indexOf(h);
-      if (i >= 0) this.restoreHandlers.splice(i, 1);
-    };
-  }
-
-  /** Test hook: lose the device on purpose (`device.destroy()`), as a driver reset would. */
-  loseDeviceForTest(): void {
-    this.dev?.destroy();
-  }
-
-  private async recover(): Promise<void> {
-    if (this.recovering) return;
-    this.recovering = true;
-    this.recoveryStats = { ...this.recoveryStats, state: 'recovering' };
-    for (let attempt = 0; !this.disposed; attempt++) {
-      try {
-        const device = await this.requestDevice();
-        if (this.disposed) {
-          device.destroy();
-          return;
-        }
-        this.lostInfo = null;
-        this.bindDevice(device);
-        this.devicePromise = Promise.resolve(device);
-        // A handler that throws fails this attempt: the next one starts on a fresh device.
-        for (const h of [...this.restoreHandlers]) await h.cb(device);
-        if (this.lostInfo) {
-          attempt = -1; // lost again while restoring: start over
-          continue;
-        }
-        this.recovering = false;
-        this.awaitingFirstFrame = true;
-        this.recoveryStats = { ...this.recoveryStats, state: 'ok' };
-        this.log.log('[host] device recovered; waiting for the first frame');
-        this.ensureLoop();
-        return;
-      } catch (e) {
-        this.log.error(`[host] device recovery attempt ${attempt + 1} failed`, e);
-        // drop the half-restored device (its loss must not start another recovery)
-        const bad = this.dev;
-        if (bad && !this.lostInfo) {
-          this.dev = null;
-          bad.destroy();
-        }
-        if (attempt + 1 >= MAX_RECOVERY_ATTEMPTS) break;
-        const wait = this.recoverDelays[Math.min(attempt, this.recoverDelays.length - 1)] ?? 500;
-        await new Promise<void>((r) => void this.timeout(r, wait));
-      }
-    }
-    this.recovering = false;
-    if (this.disposed) return;
-    this.recoveryStats = { ...this.recoveryStats, state: 'failed' };
-    const lost = this.lostInfo ?? { reason: 'unknown', message: 'device recovery failed' };
-    for (const l of [...this.failedListeners]) l(lost);
-  }
-
-  /** Recovery gave up (after the retries): the host stays dead. Returns unsubscribe. */
-  onRecoveryFailed(cb: (l: DeviceLost) => void): () => void {
-    this.failedListeners.add(cb);
-    return () => void this.failedListeners.delete(cb);
-  }
-
-  dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-    this.stopLoop();
-    this.clients.length = 0;
-    this.oneShots.clear();
-    if (this.graph_) destroyGraph(this.graph_);
-    this.graph_ = null;
-    this.views.length = 0;
-    this.dev?.destroy();
-    this.dev = null;
-  }
-
-  // --- render graph ----------------------------------------------------------
-
-  private createGraph(device: GPUDevice, format: GPUTextureFormat): void {
-    const g = createRenderGraph({
-      device,
-      queues: HOST_QUEUES,
-      log: this.log,
-      onError: (e) => {
-        for (const l of [...this.passErrorListeners]) l(e);
-      },
-    });
-    // T405 / T407: linear HDR `scene` -> post (bloom, tonemap, grade) -> `encode` (sRGB, canvas
-    // format) -> `hud` -> `present`.
-    declareHostGraph(g, format, postSettings(this.post), this.user, () => this.fallbackActive());
-    for (const { pass, at } of this.pendingPasses.splice(0)) addGraphPass(g, pass, at);
-    this.graph_ = g;
-  }
-
-  /**
-   * Does the post chain draw the fixed fallback blit this frame: panic bypass, or a post pass was
-   * disabled after an encode throw (`failedPasses`), so the chain still leaves an image.
-   */
-  private fallbackActive(): boolean {
-    return this.panic.mode() === 'bypass' || this.postFailed.length > 0;
-  }
-
-  /** Passes disabled after a throw (until `resetFailedPasses`). */
-  failedPasses(): string[] {
-    return (this.graph_ ? graphErrors(this.graph_) : [])
-      .filter((e) => e.disabled)
-      .map((e) => e.pass);
-  }
-
-  /** Give every pass disabled by a throw another try (the fix was applied / the operator asked). */
-  resetFailedPasses(): void {
-    const g = this.graph_;
-    if (g) for (const e of graphErrors(g)) if (e.disabled) resetGraphPass(g, e.pass);
-  }
-
-  /** The page's render graph (null before the device). */
-  get graph(): RenderGraph | null {
-    return this.graph_;
-  }
-
-  /**
-   * Add a pass to the graph (queued until the device exists; order is kept). Without a position
-   * it goes to the end of its queue group, so always before the final `present`. Returns a remover
-   * (which also destroys the pass).
-   */
-  addPass(pass: GraphPass, at: InsertAt = {}): () => void {
-    if (this.graph_) addGraphPass(this.graph_, pass, at);
-    else {
-      if (this.pendingPasses.some((p) => p.pass.name === pass.name))
-        throw new Error(`duplicate pass ${pass.name}`);
-      this.pendingPasses.push({ pass, at });
-    }
-    return () => {
-      const i = this.pendingPasses.findIndex((p) => p.pass === pass);
-      if (i >= 0) this.pendingPasses.splice(i, 1)[0]!.pass.destroy?.();
-      else if (this.graph_ && getGraphPass(this.graph_, pass.name) === pass)
-        removeGraphPass(this.graph_, pass.name);
-    };
-  }
-
-  /** Render `v` every frame from now on. Returns a remover (which frees the view's targets). */
-  addView(v: HostView): () => void {
-    if (this.views.some((x) => x.name === v.name)) throw new Error(`duplicate view ${v.name}`);
-    this.views.push(v);
-    this.viewRates.set(v, { skipper: createTimeSkipper({ divisor: v.divisor ?? 1 }), frames: 0 });
-    return () => {
-      const i = this.views.indexOf(v);
-      if (i < 0) return;
-      this.views.splice(i, 1);
-      this.viewRates.delete(v);
-      if (this.graph_) releaseGraphView(this.graph_, v.name);
-      this.lastViews = this.lastViews.filter((x) => x.name !== v.name);
-    };
-  }
-
-  /** A graph pass failed (once per distinct pass / phase / message). Returns unsubscribe. */
-  onPassError(cb: (e: GraphPassError) => void): () => void {
-    this.passErrorListeners.add(cb);
-    return () => void this.passErrorListeners.delete(cb);
-  }
-
-  get renderResolution(): RenderResolutionPreset {
-    return this.preset;
-  }
-
-  /**
-   * The explicit resolution change (#13): the next frame renders at the new size, so each
-   * view's targets are reallocated once. Window resizes never reallocate a fixed preset.
-   */
-  setRenderResolution(p: RenderResolutionPreset): void {
-    if (!isRenderResolutionPreset(p)) throw new Error(`unknown render resolution ${String(p)}`);
-    this.preset = p;
-  }
-
-  /** Render size of a view with this canvas pixel size and scale (preset x scale). */
-  viewRenderSize(canvas: Size, scale = 1): Size {
-    return renderSize({ resolution: presetSize(this.preset, canvas), scale });
-  }
-
-  /** Graph JSON for the views of the last frame (stage 5 E3, test hooks). */
-  graphJSON(): GraphJSON | null {
-    return this.graph_ ? graphToJSON(this.graph_, this.lastViews) : null;
-  }
-
-  private renderGraph(f: HostFrame): void {
-    const g = this.graph_;
-    const device = this.device;
-    if (!g || !device || this.views.length === 0) return;
-    const ran: HostView[] = [];
-    const views: View[] = [];
-    for (const v of [...this.views]) {
-      try {
-        if (!this.viewDue(v, f.timestamp)) continue;
-        const output = v.output();
-        if (!output) continue;
-        const monitor = v.monitor?.() ?? null;
-        // one encode per view: from `graded` (post on) or from `scene` (the view skips `post`)
-        const postOn = !v.queues || v.queues.includes('post');
-        const exclude = [
-          ...(v.exclude ?? []),
-          postOn ? ENCODE_RAW : 'encode',
-          ...(monitor ? [] : [PRESENT_MONITOR]),
-        ];
-        views.push({
-          name: v.name,
-          camera: v.camera(),
-          resolution: presetSize(this.preset, v.canvasSize()),
-          scale: v.scale ?? 1,
-          exclude,
-          queues: v.queues,
-          external: monitor
-            ? { [GRAPH_OUTPUT]: output, [GRAPH_MONITOR]: monitor }
-            : { [GRAPH_OUTPUT]: output },
-        });
-        ran.push(v);
-        this.viewRates.get(v)!.frames++;
-      } catch (e) {
-        this.log.error(`[host] view ${v.name} failed`, e);
-      }
-    }
-    if (views.length === 0) return;
-    this.lastViews = views;
-    const mode = this.panic.mode();
-    // The post chain failed (a pass disabled by a throw): the fallback blit stands in for it.
-    this.postFailed = graphErrors(g)
-      .filter(
-        (e) =>
-          e.disabled && getGraphPass(g, e.pass)?.queue === 'post' && e.pass !== POST_FALLBACK_PASS,
-      )
-      .map((e) => e.pass);
-    if (mode === 'bypass') {
-      // Skip the post chain and the user passes; the fallback blit then feeds `encode` the scene.
-      const skip = graphPasses(g)
-        .filter((p) => (p.queue === 'post' && p.name !== POST_FALLBACK_PASS) || p.user)
-        .map((p) => p.name);
-      for (const v of views) v.exclude = [...(v.exclude ?? []), ...skip];
-    }
-    try {
-      const encoder = device.createCommandEncoder({ label: 'host graph' });
-      // ONE encoder, ONE submit per frame: the compute nodes (VFX lanes, field, the stage-1
-      // free-particles simulation) record their fixed steps first, then every view draws.
-      executeGraph(g, encoder, views, {
-        time: f.time,
-        dt: f.simDt,
-        frameIndex: f.index,
-        steps: f.steps,
-        fixedDt: f.fixedDt,
-      });
-      if (mode === 'blackout') blackoutOutputs(encoder, views);
-      device.queue.submit([encoder.finish()]);
-      afterSubmitGraph(g, device.queue);
-      if (this.awaitingFirstFrame) {
-        this.awaitingFirstFrame = false;
-        const ms = this.now() - this.lostAt;
-        this.recoveryStats = {
-          ...this.recoveryStats,
-          count: this.recoveryStats.count + 1,
-          lastMs: ms,
-        };
-        this.log.log(`[host] first frame after device loss: ${ms.toFixed(0)} ms`);
-      }
-    } catch (e) {
-      // e.g. finish() on an encoder a failed pass left half-recorded: skip the frame, keep looping
-      this.log.error('[host] graph frame failed', e);
-    }
-    for (const v of ran) {
-      try {
-        v.afterSubmit?.();
-      } catch (e) {
-        this.log.error(`[host] view ${v.name} afterSubmit failed`, e);
-      }
-    }
-    for (const cb of this.afterGraph.splice(0)) {
-      try {
-        cb();
-      } catch (e) {
-        this.log.error('[host] after-graph callback failed', e);
-      }
-    }
-  }
-
-  /** Rate divisor of a view: is it due on this rendered frame? (divisor 1: always) */
-  private viewDue(v: HostView, timestamp: number): boolean {
-    const r = this.viewRates.get(v);
-    if (!r) return false;
-    const n = v.divisor ?? 1;
-    if (r.skipper.divisor !== n) setTimeSkipperDivisor(r.skipper, n);
-    return execTimeSkipper(r.skipper, timestamp) !== null;
-  }
-
-  /**
-   * One-shot: runs right after the next graph frame's submit, in the same task (the canvases hold
-   * that frame; a debug-tap readback started here reads that frame). Test hooks / probes.
-   */
-  afterNextGraphFrame(cb: () => void): void {
-    this.afterGraph.push(cb);
-  }
-
-  // --- loop ------------------------------------------------------------------
-
-  /** Register a client; returns its removal function. The loop runs while a client is present. */
-  addClient(c: HostClient): () => void {
-    if (!this.clients.includes(c)) {
-      this.clients.push(c);
-      // stable: equal orders keep registration order
-      this.clients.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-    }
-    this.ensureLoop();
-    return () => this.removeClient(c);
-  }
-
-  removeClient(c: HostClient): void {
-    const i = this.clients.indexOf(c);
-    if (i >= 0) this.clients.splice(i, 1);
-    if (!this.wantsLoop()) this.stopLoop();
-  }
-
-  hasClient(c: HostClient): boolean {
-    return this.clients.includes(c);
-  }
-
-  /** Is a frame scheduled (the loop is live)? */
-  get running(): boolean {
-    return this.handle !== null;
-  }
-
+  readonly viewRates: Map<HostView, { skipper: TimeSkipper; frames: number }>;
+  lastViews: View[];
+  preset: RenderResolutionPreset;
+  readonly passErrorListeners: Set<(e: GraphPassError) => void>;
+  afterGraph: Array<() => void>;
   /**
    * One-shot callback at the start of the next host tick (before the clients), rAF-shaped so it
    * drops into schedulers that take a `requestFrame`. Keeps the loop alive until it ran.
    */
-  readonly requestFrame = (cb: (t: number) => void): number => {
-    const h = this.nextOneShot++;
-    this.oneShots.set(h, cb);
-    this.ensureLoop();
-    return h;
-  };
+  readonly requestFrame: (cb: (t: number) => void) => number;
+  readonly cancelFrame: (h: number) => void;
+  readonly tick: (timestamp?: number) => void;
+};
 
-  readonly cancelFrame = (h: number): void => {
-    this.oneShots.delete(h);
-    if (!this.wantsLoop()) this.stopLoop();
-  };
+export function createRenderHost(o: RenderHostOptions = {}): RenderHost {
+  const self: RenderHost = {
+    gpuApi: 'gpu' in o ? o.gpu : globalThis.navigator?.gpu,
+    raf: o.requestFrame ?? ((cb) => requestAnimationFrame(cb)),
+    caf: o.cancelFrame ?? ((h) => cancelAnimationFrame(h)),
+    now: o.now ?? (() => performance.now()),
+    log: o.log ?? console,
+    storageBytes: o.storageBytes ?? 0,
+    skipper: createTimeSkipper({ divisor: o.divisor ?? 1 }),
+    accumulator: createTimeAccumulator(o),
+    post: createPostParams(),
+    user: createPostUser({
+      device: () => deviceRenderHost(self),
+      acquire: () => acquireDeviceRenderHost(self),
+    }),
+    panic: createPanic(),
+    devicePromise: null,
+    dev: null,
+    fmt: null,
+    lostInfo: null,
+    disposed: false,
+    lostListeners: new Set<(l: DeviceLost) => void>(),
+    failedListeners: new Set<(l: DeviceLost) => void>(),
+    restoreHandlers: [],
+    autoRecover: o.recover ?? true,
+    recoverDelays: o.recoverDelaysMs ?? [100, 250, 500, 1000, 2000],
+    timeout: o.setTimeout ?? ((cb, ms) => setTimeout(cb, ms)),
+    recovering: false,
+    recoveryStats: {
+      state: 'ok',
+      count: 0,
+      lastMs: null,
+      lastReason: null,
+    },
+    lostAt: 0,
+    awaitingFirstFrame: false,
+    postFailed: [],
+    clients: [],
+    oneShots: new Map<number, (t: number) => void>(),
+    nextOneShot: 1,
+    handle: null,
+    index: 0,
+    graph_: null,
+    pendingPasses: [],
+    views: [],
+    viewRates: new Map<HostView, { skipper: TimeSkipper; frames: number }>(),
+    lastViews: [],
+    preset: DEFAULT_RENDER_RESOLUTION,
+    passErrorListeners: new Set<(e: GraphPassError) => void>(),
+    afterGraph: [],
+    requestFrame: (cb: (t: number) => void): number => {
+      const h = self.nextOneShot++;
+      self.oneShots.set(h, cb);
+      ensureLoopRenderHost(self);
+      return h;
+    },
+    cancelFrame: (h: number): void => {
+      self.oneShots.delete(h);
+      if (!wantsLoopRenderHost(self)) stopLoopRenderHost(self);
+    },
+    tick: (timestamp?: number): void => {
+      self.handle = null;
+      if (!wantsLoopRenderHost(self)) return;
+      self.handle = self.raf(self.tick);
+      const t = typeof timestamp === 'number' ? timestamp : self.now();
 
-  setDivisor(n: number): void {
-    setTimeSkipperDivisor(this.skipper, n);
-  }
-
-  stats(): HostStats {
-    return {
-      ticks: this.skipper.ticks,
-      rendered: this.skipper.rendered,
-      skipped: this.skipper.skipped,
-      steps: this.accumulator.totalSteps,
-      droppedSteps: this.accumulator.droppedSteps,
-      divisor: this.skipper.divisor,
-      fixedDt: this.accumulator.fixedDt,
-      render: {
-        preset: this.preset,
-        views: this.lastViews.map((v) => ({ name: v.name, ...renderSize(v) })),
-      },
-      recovery: { ...this.recoveryStats },
-      panic: this.panic.mode(),
-      postFallback: this.fallbackActive(),
-      failedPasses: this.failedPasses(),
-      viewFrames: Object.fromEntries(
-        this.views.map((v) => [v.name, this.viewRates.get(v)!.frames]),
-      ),
-    };
-  }
-
-  private wantsLoop(): boolean {
-    if (this.disposed || this.lostInfo || this.recovering) return false;
-    return this.oneShots.size > 0 || (this.clients.length > 0 && this.dev !== null);
-  }
-
-  private ensureLoop(): void {
-    if (this.handle !== null || !this.wantsLoop()) return;
-    this.handle = this.raf(this.tick);
-  }
-
-  private stopLoop(): void {
-    if (this.handle !== null) this.caf(this.handle);
-    this.handle = null;
-  }
-
-  private readonly tick = (timestamp?: number): void => {
-    this.handle = null;
-    if (!this.wantsLoop()) return;
-    this.handle = this.raf(this.tick);
-    const t = typeof timestamp === 'number' ? timestamp : this.now();
-
-    if (this.oneShots.size > 0) {
-      const due = [...this.oneShots.values()];
-      this.oneShots.clear();
-      for (const cb of due) {
-        try {
-          cb(t);
-        } catch (e) {
-          this.log.error('[host] frame callback failed', e);
+      if (self.oneShots.size > 0) {
+        const due = [...self.oneShots.values()];
+        self.oneShots.clear();
+        for (const cb of due) {
+          try {
+            cb(t);
+          } catch (e) {
+            self.log.error('[host] frame callback failed', e);
+          }
         }
       }
-    }
-    if (this.clients.length === 0 || !this.device) {
-      if (!this.wantsLoop()) this.stopLoop(); // only one-shots kept it alive
-      return;
-    }
-
-    const d = execTimeSkipper(this.skipper, t);
-    if (!d) return;
-    const fixedDt = this.accumulator.fixedDt;
-    // First rendered frame: one nominal step, so simulation starts moving at once.
-    const dt = d.first ? fixedDt : Math.min(d.dt, MAX_FRAME_DT);
-    const { steps } = execTimeAccumulator(this.accumulator, dt);
-    const frame: HostFrame = {
-      timestamp: t,
-      time: d.time,
-      dt,
-      steps,
-      fixedDt,
-      simDt: steps * fixedDt,
-      index: this.index++,
-    };
-    for (const c of [...this.clients]) {
-      if (!this.clients.includes(c)) continue; // removed by an earlier client this frame
-      try {
-        c.frame(frame);
-      } catch (e) {
-        this.log.error('[host] client frame failed', e);
+      if (self.clients.length === 0 || !deviceRenderHost(self)) {
+        if (!wantsLoopRenderHost(self)) stopLoopRenderHost(self); // only one-shots kept it alive
+        return;
       }
-    }
-    this.renderGraph(frame);
+
+      const d = execTimeSkipper(self.skipper, t);
+      if (!d) return;
+      const fixedDt = self.accumulator.fixedDt;
+      // First rendered frame: one nominal step, so simulation starts moving at once.
+      const dt = d.first ? fixedDt : Math.min(d.dt, MAX_FRAME_DT);
+      const { steps } = execTimeAccumulator(self.accumulator, dt);
+      const frame: HostFrame = {
+        timestamp: t,
+        time: d.time,
+        dt,
+        steps,
+        fixedDt,
+        simDt: steps * fixedDt,
+        index: self.index++,
+      };
+      for (const c of [...self.clients]) {
+        if (!self.clients.includes(c)) continue; // removed by an earlier client this frame
+        try {
+          c.frame(frame);
+        } catch (e) {
+          self.log.error('[host] client frame failed', e);
+        }
+      }
+      renderGraphRenderHost(self, frame);
+    },
   };
+  return self;
+}
+
+// --- device ----------------------------------------------------------------
+
+/** The device once acquired; null before, after loss or dispose. */
+export function deviceRenderHost(self: RenderHost): GPUDevice | null {
+  return self.lostInfo || self.disposed ? null : self.dev;
+}
+
+/** Preferred canvas format (known once the device is acquired). */
+export function formatRenderHost(self: RenderHost): GPUTextureFormat | null {
+  return self.fmt;
+}
+
+export function lostRenderHost(self: RenderHost): DeviceLost | null {
+  return self.lostInfo;
+}
+
+/** Idempotent: the first call requests adapter + device; later calls share the promise. */
+export function acquireDeviceRenderHost(self: RenderHost): Promise<GPUDevice> {
+  if (self.disposed) return Promise.reject(new Error('render host disposed'));
+  self.devicePromise ??= doAcquireRenderHost(self);
+  return self.devicePromise;
+}
+
+async function doAcquireRenderHost(self: RenderHost): Promise<GPUDevice> {
+  const device = await requestDeviceRenderHost(self);
+  if (self.disposed) {
+    device.destroy();
+    throw new Error('render host disposed');
+  }
+  bindDeviceRenderHost(self, device);
+  ensureLoopRenderHost(self);
+  return device;
+}
+
+/** Adapter + device (also used by recovery). */
+async function requestDeviceRenderHost(self: RenderHost): Promise<GPUDevice> {
+  const api = self.gpuApi;
+  if (!api) throw new Error('WebGPU unavailable (navigator.gpu missing)');
+  const adapter = await api.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) throw new Error('WebGPU: no adapter');
+  const requiredLimits: Record<string, number> = {};
+  if (self.storageBytes > DEFAULT_MAX_STORAGE_BINDING && adapter.limits) {
+    requiredLimits['maxStorageBufferBindingSize'] = adapter.limits.maxStorageBufferBindingSize;
+    requiredLimits['maxBufferSize'] = adapter.limits.maxBufferSize;
+  }
+  // Optional: stage-3 VFX lanes time their compute passes with it (T304); absent = CPU fallback.
+  const requiredFeatures: GPUFeatureName[] = adapter.features?.has('timestamp-query')
+    ? ['timestamp-query']
+    : [];
+  return adapter.requestDevice({ requiredLimits, requiredFeatures });
+}
+
+/** Make `device` the host device: loss / error listeners, format, graph (created or rebound). */
+function bindDeviceRenderHost(self: RenderHost, device: GPUDevice): void {
+  void device.lost.then((info) => onLostRenderHost(self, device, info));
+  device.addEventListener('uncapturederror', (e) => {
+    self.log.error(
+      `[host] uncaptured WebGPU error: ${(e as GPUUncapturedErrorEvent).error.message}`,
+    );
+  });
+  self.fmt = self.gpuApi!.getPreferredCanvasFormat();
+  self.dev = device;
+  if (self.graph_) rebindGraph(self.graph_, device);
+  else createGraphRenderHost(self, device, self.fmt);
+}
+
+/** Configure `canvas` for the host device (opaque, preferred format). Needs the device. */
+export function configureCanvasRenderHost(
+  self: RenderHost,
+  canvas: HTMLCanvasElement,
+): {
+  context: GPUCanvasContext;
+  format: GPUTextureFormat;
+} {
+  const device = deviceRenderHost(self);
+  if (!device || !self.fmt) throw new Error('render host: no device');
+  const context = canvas.getContext('webgpu');
+  if (!context) throw new Error('WebGPU: canvas.getContext("webgpu") returned null');
+  context.configure({ device, format: self.fmt, alphaMode: 'opaque' });
+  return { context, format: self.fmt };
+}
+
+/** Called once when the device is lost (not on dispose). Returns unsubscribe. */
+export function onDeviceLostRenderHost(self: RenderHost, cb: (l: DeviceLost) => void): () => void {
+  self.lostListeners.add(cb);
+  return () => void self.lostListeners.delete(cb);
+}
+
+/**
+ * Called once per lost device. Without `recover: false` a new device is acquired and every
+ * client restored (`recover`); until then `device` is null and the loop is stopped.
+ */
+function onLostRenderHost(self: RenderHost, device: GPUDevice, info: GPUDeviceLostInfo): void {
+  if (self.disposed || device !== self.dev) return; // dispose() / an already replaced device
+  self.log.error(`[host] device lost (${info.reason}): ${info.message}`);
+  self.lostInfo = { reason: info.reason, message: info.message };
+  self.recoveryStats = { ...self.recoveryStats, lastReason: info.reason };
+  self.lostAt = self.now();
+  stopLoopRenderHost(self);
+  for (const l of [...self.lostListeners]) l(self.lostInfo);
+  if (self.autoRecover) void recoverRenderHost(self);
+}
+
+/**
+ * Client restore handlers run on the new device, lower `order` first (the Engine's simulation
+ * state before the views that draw it). Returns unsubscribe.
+ */
+export function onDeviceRestoredRenderHost(
+  self: RenderHost,
+  cb: DeviceRestoreHandler,
+  order = 0,
+): () => void {
+  const h = { order, cb };
+  self.restoreHandlers.push(h);
+  self.restoreHandlers.sort((a, b) => a.order - b.order);
+  return () => {
+    const i = self.restoreHandlers.indexOf(h);
+    if (i >= 0) self.restoreHandlers.splice(i, 1);
+  };
+}
+
+/** Test hook: lose the device on purpose (`device.destroy()`), as a driver reset would. */
+export function loseDeviceForTestRenderHost(self: RenderHost): void {
+  self.dev?.destroy();
+}
+
+async function recoverRenderHost(self: RenderHost): Promise<void> {
+  if (self.recovering) return;
+  self.recovering = true;
+  self.recoveryStats = { ...self.recoveryStats, state: 'recovering' };
+  for (let attempt = 0; !self.disposed; attempt++) {
+    try {
+      const device = await requestDeviceRenderHost(self);
+      if (self.disposed) {
+        device.destroy();
+        return;
+      }
+      self.lostInfo = null;
+      bindDeviceRenderHost(self, device);
+      self.devicePromise = Promise.resolve(device);
+      // A handler that throws fails this attempt: the next one starts on a fresh device.
+      for (const h of [...self.restoreHandlers]) await h.cb(device);
+      if (self.lostInfo) {
+        attempt = -1; // lost again while restoring: start over
+        continue;
+      }
+      self.recovering = false;
+      self.awaitingFirstFrame = true;
+      self.recoveryStats = { ...self.recoveryStats, state: 'ok' };
+      self.log.log('[host] device recovered; waiting for the first frame');
+      ensureLoopRenderHost(self);
+      return;
+    } catch (e) {
+      self.log.error(`[host] device recovery attempt ${attempt + 1} failed`, e);
+      // drop the half-restored device (its loss must not start another recovery)
+      const bad = self.dev;
+      if (bad && !self.lostInfo) {
+        self.dev = null;
+        bad.destroy();
+      }
+      if (attempt + 1 >= MAX_RECOVERY_ATTEMPTS) break;
+      const wait = self.recoverDelays[Math.min(attempt, self.recoverDelays.length - 1)] ?? 500;
+      await new Promise<void>((r) => void self.timeout(r, wait));
+    }
+  }
+  self.recovering = false;
+  if (self.disposed) return;
+  self.recoveryStats = { ...self.recoveryStats, state: 'failed' };
+  const lost = self.lostInfo ?? { reason: 'unknown', message: 'device recovery failed' };
+  for (const l of [...self.failedListeners]) l(lost);
+}
+
+/** Recovery gave up (after the retries): the host stays dead. Returns unsubscribe. */
+export function onRecoveryFailedRenderHost(
+  self: RenderHost,
+  cb: (l: DeviceLost) => void,
+): () => void {
+  self.failedListeners.add(cb);
+  return () => void self.failedListeners.delete(cb);
+}
+
+export function disposeRenderHost(self: RenderHost): void {
+  if (self.disposed) return;
+  self.disposed = true;
+  stopLoopRenderHost(self);
+  self.clients.length = 0;
+  self.oneShots.clear();
+  if (self.graph_) destroyGraph(self.graph_);
+  self.graph_ = null;
+  self.views.length = 0;
+  self.dev?.destroy();
+  self.dev = null;
+}
+
+// --- render graph ----------------------------------------------------------
+
+function createGraphRenderHost(
+  self: RenderHost,
+  device: GPUDevice,
+  format: GPUTextureFormat,
+): void {
+  const g = createRenderGraph({
+    device,
+    queues: HOST_QUEUES,
+    log: self.log,
+    onError: (e) => {
+      for (const l of [...self.passErrorListeners]) l(e);
+    },
+  });
+  // T405 / T407: linear HDR `scene` -> post (bloom, tonemap, grade) -> `encode` (sRGB, canvas
+  // format) -> `hud` -> `present`.
+  declareHostGraph(g, format, postSettings(self.post), self.user, () =>
+    fallbackActiveRenderHost(self),
+  );
+  for (const { pass, at } of self.pendingPasses.splice(0)) addGraphPass(g, pass, at);
+  self.graph_ = g;
+}
+
+/**
+ * Does the post chain draw the fixed fallback blit this frame: panic bypass, or a post pass was
+ * disabled after an encode throw (`failedPasses`), so the chain still leaves an image.
+ */
+function fallbackActiveRenderHost(self: RenderHost): boolean {
+  return self.panic.mode() === 'bypass' || self.postFailed.length > 0;
+}
+
+/** Passes disabled after a throw (until `resetFailedPasses`). */
+export function failedPassesRenderHost(self: RenderHost): string[] {
+  return (self.graph_ ? graphErrors(self.graph_) : []).filter((e) => e.disabled).map((e) => e.pass);
+}
+
+/** Give every pass disabled by a throw another try (the fix was applied / the operator asked). */
+export function resetFailedPassesRenderHost(self: RenderHost): void {
+  const g = self.graph_;
+  if (g) for (const e of graphErrors(g)) if (e.disabled) resetGraphPass(g, e.pass);
+}
+
+/** The page's render graph (null before the device). */
+export function graphRenderHost(self: RenderHost): RenderGraph | null {
+  return self.graph_;
+}
+
+/**
+ * Add a pass to the graph (queued until the device exists; order is kept). Without a position
+ * it goes to the end of its queue group, so always before the final `present`. Returns a remover
+ * (which also destroys the pass).
+ */
+export function addPassRenderHost(
+  self: RenderHost,
+  pass: GraphPass,
+  at: InsertAt = {},
+): () => void {
+  if (self.graph_) addGraphPass(self.graph_, pass, at);
+  else {
+    if (self.pendingPasses.some((p) => p.pass.name === pass.name))
+      throw new Error(`duplicate pass ${pass.name}`);
+    self.pendingPasses.push({ pass, at });
+  }
+  return () => {
+    const i = self.pendingPasses.findIndex((p) => p.pass === pass);
+    if (i >= 0) self.pendingPasses.splice(i, 1)[0]!.pass.destroy?.();
+    else if (self.graph_ && getGraphPass(self.graph_, pass.name) === pass)
+      removeGraphPass(self.graph_, pass.name);
+  };
+}
+
+/** Render `v` every frame from now on. Returns a remover (which frees the view's targets). */
+export function addViewRenderHost(self: RenderHost, v: HostView): () => void {
+  if (self.views.some((x) => x.name === v.name)) throw new Error(`duplicate view ${v.name}`);
+  self.views.push(v);
+  self.viewRates.set(v, { skipper: createTimeSkipper({ divisor: v.divisor ?? 1 }), frames: 0 });
+  return () => {
+    const i = self.views.indexOf(v);
+    if (i < 0) return;
+    self.views.splice(i, 1);
+    self.viewRates.delete(v);
+    if (self.graph_) releaseGraphView(self.graph_, v.name);
+    self.lastViews = self.lastViews.filter((x) => x.name !== v.name);
+  };
+}
+
+/** A graph pass failed (once per distinct pass / phase / message). Returns unsubscribe. */
+export function onPassErrorRenderHost(
+  self: RenderHost,
+  cb: (e: GraphPassError) => void,
+): () => void {
+  self.passErrorListeners.add(cb);
+  return () => void self.passErrorListeners.delete(cb);
+}
+
+export function renderResolutionRenderHost(self: RenderHost): RenderResolutionPreset {
+  return self.preset;
+}
+
+/**
+ * The explicit resolution change (#13): the next frame renders at the new size, so each
+ * view's targets are reallocated once. Window resizes never reallocate a fixed preset.
+ */
+export function setRenderResolutionRenderHost(self: RenderHost, p: RenderResolutionPreset): void {
+  if (!isRenderResolutionPreset(p)) throw new Error(`unknown render resolution ${String(p)}`);
+  self.preset = p;
+}
+
+/** Render size of a view with this canvas pixel size and scale (preset x scale). */
+export function viewRenderSizeRenderHost(self: RenderHost, canvas: Size, scale = 1): Size {
+  return renderSize({ resolution: presetSize(self.preset, canvas), scale });
+}
+
+/** Graph JSON for the views of the last frame (stage 5 E3, test hooks). */
+export function graphJSONRenderHost(self: RenderHost): GraphJSON | null {
+  return self.graph_ ? graphToJSON(self.graph_, self.lastViews) : null;
+}
+
+function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
+  const g = self.graph_;
+  const device = deviceRenderHost(self);
+  if (!g || !device || self.views.length === 0) return;
+  const ran: HostView[] = [];
+  const views: View[] = [];
+  for (const v of [...self.views]) {
+    try {
+      if (!viewDueRenderHost(self, v, f.timestamp)) continue;
+      const output = v.output();
+      if (!output) continue;
+      const monitor = v.monitor?.() ?? null;
+      // one encode per view: from `graded` (post on) or from `scene` (the view skips `post`)
+      const postOn = !v.queues || v.queues.includes('post');
+      const exclude = [
+        ...(v.exclude ?? []),
+        postOn ? ENCODE_RAW : 'encode',
+        ...(monitor ? [] : [PRESENT_MONITOR]),
+      ];
+      views.push({
+        name: v.name,
+        camera: v.camera(),
+        resolution: presetSize(self.preset, v.canvasSize()),
+        scale: v.scale ?? 1,
+        exclude,
+        queues: v.queues,
+        external: monitor
+          ? { [GRAPH_OUTPUT]: output, [GRAPH_MONITOR]: monitor }
+          : { [GRAPH_OUTPUT]: output },
+      });
+      ran.push(v);
+      self.viewRates.get(v)!.frames++;
+    } catch (e) {
+      self.log.error(`[host] view ${v.name} failed`, e);
+    }
+  }
+  if (views.length === 0) return;
+  self.lastViews = views;
+  const mode = self.panic.mode();
+  // The post chain failed (a pass disabled by a throw): the fallback blit stands in for it.
+  self.postFailed = graphErrors(g)
+    .filter(
+      (e) =>
+        e.disabled && getGraphPass(g, e.pass)?.queue === 'post' && e.pass !== POST_FALLBACK_PASS,
+    )
+    .map((e) => e.pass);
+  if (mode === 'bypass') {
+    // Skip the post chain and the user passes; the fallback blit then feeds `encode` the scene.
+    const skip = graphPasses(g)
+      .filter((p) => (p.queue === 'post' && p.name !== POST_FALLBACK_PASS) || p.user)
+      .map((p) => p.name);
+    for (const v of views) v.exclude = [...(v.exclude ?? []), ...skip];
+  }
+  try {
+    const encoder = device.createCommandEncoder({ label: 'host graph' });
+    // ONE encoder, ONE submit per frame: the compute nodes (VFX lanes, field, the stage-1
+    // free-particles simulation) record their fixed steps first, then every view draws.
+    executeGraph(g, encoder, views, {
+      time: f.time,
+      dt: f.simDt,
+      frameIndex: f.index,
+      steps: f.steps,
+      fixedDt: f.fixedDt,
+    });
+    if (mode === 'blackout') blackoutOutputs(encoder, views);
+    device.queue.submit([encoder.finish()]);
+    afterSubmitGraph(g, device.queue);
+    if (self.awaitingFirstFrame) {
+      self.awaitingFirstFrame = false;
+      const ms = self.now() - self.lostAt;
+      self.recoveryStats = {
+        ...self.recoveryStats,
+        count: self.recoveryStats.count + 1,
+        lastMs: ms,
+      };
+      self.log.log(`[host] first frame after device loss: ${ms.toFixed(0)} ms`);
+    }
+  } catch (e) {
+    // e.g. finish() on an encoder a failed pass left half-recorded: skip the frame, keep looping
+    self.log.error('[host] graph frame failed', e);
+  }
+  for (const v of ran) {
+    try {
+      v.afterSubmit?.();
+    } catch (e) {
+      self.log.error(`[host] view ${v.name} afterSubmit failed`, e);
+    }
+  }
+  for (const cb of self.afterGraph.splice(0)) {
+    try {
+      cb();
+    } catch (e) {
+      self.log.error('[host] after-graph callback failed', e);
+    }
+  }
+}
+
+/** Rate divisor of a view: is it due on this rendered frame? (divisor 1: always) */
+function viewDueRenderHost(self: RenderHost, v: HostView, timestamp: number): boolean {
+  const r = self.viewRates.get(v);
+  if (!r) return false;
+  const n = v.divisor ?? 1;
+  if (r.skipper.divisor !== n) setTimeSkipperDivisor(r.skipper, n);
+  return execTimeSkipper(r.skipper, timestamp) !== null;
+}
+
+/**
+ * One-shot: runs right after the next graph frame's submit, in the same task (the canvases hold
+ * that frame; a debug-tap readback started here reads that frame). Test hooks / probes.
+ */
+export function afterNextGraphFrameRenderHost(self: RenderHost, cb: () => void): void {
+  self.afterGraph.push(cb);
+}
+
+// --- loop ------------------------------------------------------------------
+
+/** Register a client; returns its removal function. The loop runs while a client is present. */
+export function addClientRenderHost(self: RenderHost, c: HostClient): () => void {
+  if (!self.clients.includes(c)) {
+    self.clients.push(c);
+    // stable: equal orders keep registration order
+    self.clients.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  }
+  ensureLoopRenderHost(self);
+  return () => removeClientRenderHost(self, c);
+}
+
+export function removeClientRenderHost(self: RenderHost, c: HostClient): void {
+  const i = self.clients.indexOf(c);
+  if (i >= 0) self.clients.splice(i, 1);
+  if (!wantsLoopRenderHost(self)) stopLoopRenderHost(self);
+}
+
+export function hasClientRenderHost(self: RenderHost, c: HostClient): boolean {
+  return self.clients.includes(c);
+}
+
+/** Is a frame scheduled (the loop is live)? */
+export function runningRenderHost(self: RenderHost): boolean {
+  return self.handle !== null;
+}
+
+export function setDivisorRenderHost(self: RenderHost, n: number): void {
+  setTimeSkipperDivisor(self.skipper, n);
+}
+
+export function statsRenderHost(self: RenderHost): HostStats {
+  return {
+    ticks: self.skipper.ticks,
+    rendered: self.skipper.rendered,
+    skipped: self.skipper.skipped,
+    steps: self.accumulator.totalSteps,
+    droppedSteps: self.accumulator.droppedSteps,
+    divisor: self.skipper.divisor,
+    fixedDt: self.accumulator.fixedDt,
+    render: {
+      preset: self.preset,
+      views: self.lastViews.map((v) => ({ name: v.name, ...renderSize(v) })),
+    },
+    recovery: { ...self.recoveryStats },
+    panic: self.panic.mode(),
+    postFallback: fallbackActiveRenderHost(self),
+    failedPasses: failedPassesRenderHost(self),
+    viewFrames: Object.fromEntries(self.views.map((v) => [v.name, self.viewRates.get(v)!.frames])),
+  };
+}
+
+function wantsLoopRenderHost(self: RenderHost): boolean {
+  if (self.disposed || self.lostInfo || self.recovering) return false;
+  return self.oneShots.size > 0 || (self.clients.length > 0 && self.dev !== null);
+}
+
+function ensureLoopRenderHost(self: RenderHost): void {
+  if (self.handle !== null || !wantsLoopRenderHost(self)) return;
+  self.handle = self.raf(self.tick);
+}
+
+function stopLoopRenderHost(self: RenderHost): void {
+  if (self.handle !== null) self.caf(self.handle);
+  self.handle = null;
 }
 
 /** Panic blackout: clear every view's output to opaque black after the graph drew into it. */

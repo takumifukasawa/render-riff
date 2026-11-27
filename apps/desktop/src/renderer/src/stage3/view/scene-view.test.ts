@@ -1,8 +1,26 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { GraphPass } from '@render-riff/render-graph';
 import type { HostView, RenderHost } from '../../host/render-host';
-import { CameraRig } from '../camera/camera-rig';
-import { FreeCamera } from '../camera/free-camera';
+
+// The view is driven with a stub host (below): route the RenderHost functions
+// (`<member>RenderHost(host, ...)`) to the stub's member of the same name.
+vi.mock('../../host/render-host', async (importActual) => {
+  const actual = await importActual<Record<string, unknown>>();
+  const out: Record<string, unknown> = { ...actual };
+  for (const [k, v] of Object.entries(actual)) {
+    if (typeof v !== 'function' || !k.endsWith('RenderHost') || k === 'createRenderHost') continue;
+    const member = k.slice(0, -'RenderHost'.length);
+    out[k] = (h: Record<string, unknown>, ...a: unknown[]) =>
+      typeof h[member] === 'function'
+        ? (h[member] as (...x: unknown[]) => unknown)(...a)
+        : member in h
+          ? h[member]
+          : (v as (...x: unknown[]) => unknown)(h, ...a);
+  }
+  return out;
+});
+import { createCameraRig, pushCaptureCameraRig, frameCameraRig } from '../camera/camera-rig';
+import { createFreeCamera, cameraToWorldFreeCamera } from '../camera/free-camera';
 import { CAMERA_UNIFORM_BYTES } from '../camera/uniforms';
 import {
   createSceneView,
@@ -40,21 +58,21 @@ describe('scene view (T421)', () => {
   });
 
   it('the scene camera is its own free camera at the scene size, third person, same capture', () => {
-    const rig = new CameraRig();
-    rig.pushCapture({
+    const rig = createCameraRig();
+    pushCaptureCameraRig(rig, {
       time: 0,
       localMs: 0,
       cameraToWorld: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, 1.2, 0, 1],
       intrinsics: { fx: 500, fy: 500, cx: 320, cy: 240, referenceWidth: 640, referenceHeight: 480 },
     });
-    const game = rig.frame(0, 1920, 1080);
+    const game = frameCameraRig(rig, 0, 1920, 1080);
     expect(game.firstPersonWeight).toBe(1);
-    const free = new FreeCamera(defaultSceneCameraState());
+    const free = createFreeCamera(defaultSceneCameraState());
     const cam = sceneCameraFrame(free, game, 960, 540);
     expect(cam.mode).toBe('free');
     expect(cam.firstPersonWeight).toBe(0);
     expect([cam.outputWidth, cam.outputHeight]).toEqual([960, 540]);
-    expect(cam.invView).toEqual(free.cameraToWorld());
+    expect(cam.invView).toEqual(cameraToWorldFreeCamera(free));
     expect(cam.viewProj).not.toEqual(game.viewProj);
     expect(cam.captureCameraToWorld).toEqual(game.captureCameraToWorld);
     expect(cam.hasCapture).toBe(true);
@@ -101,8 +119,8 @@ describe('scene view (T421)', () => {
       clientHeight: 540,
       ownerDocument: { defaultView: { devicePixelRatio: 2 } },
     } as unknown as HTMLCanvasElement;
-    const rig = new CameraRig();
-    const gameCam = rig.frame(0, 1920, 1080);
+    const rig = createCameraRig();
+    const gameCam = frameCameraRig(rig, 0, 1920, 1080);
     const gameBuf = { label: 'game camera' } as unknown as GPUBuffer;
     let game: { cam: typeof gameCam; cameraBuffer: GPUBuffer; capture: never } | null = null;
     const sv = createSceneView({
@@ -136,9 +154,9 @@ describe('scene view (T421)', () => {
       CAMERA_UNIFORM_BYTES,
     );
     // input moves its own camera only
-    const before = sv.free.cameraToWorld();
+    const before = cameraToWorldFreeCamera(sv.free);
     sv.input({ kind: 'wheel', deltaY: 300 });
-    expect(sv.free.cameraToWorld()).not.toEqual(before);
+    expect(cameraToWorldFreeCamera(sv.free)).not.toEqual(before);
     sv.setSettings({ post: false, divisor: 3 });
     expect([v.divisor, v.queues?.includes('post')]).toEqual([3, false]);
     sv.dispose();

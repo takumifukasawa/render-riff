@@ -1,8 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { CameraRig, smoothstep, TO_FREE_SECONDS, TO_PHONE_SECONDS } from './camera-rig';
+import {
+  CameraRig,
+  smoothstep,
+  TO_FREE_SECONDS,
+  TO_PHONE_SECONDS,
+  pushCaptureCameraRig,
+  createCameraRig,
+  frameCameraRig,
+  setModeCameraRig,
+  updateCameraRig,
+  linearWeightCameraRig,
+  toggleCameraRig,
+} from './camera-rig';
 import { composeRigid, decomposeRigid, mat4, transform4, transformPoint } from './mat4';
-import { PoseInterpolator } from './pose-interpolator';
+import {
+  createPoseInterpolator,
+  pushPoseInterpolator,
+  samplePoseInterpolator,
+} from './pose-interpolator';
 import { CAMERA_OFFSETS, CAMERA_UNIFORM_BYTES, CAMERA_WGSL, packCamera } from './uniforms';
+import { cameraToWorldFreeCamera, eyeFreeCamera } from './free-camera';
 
 const K = { fx: 200, fy: 200, cx: 128, cy: 96, referenceWidth: 256, referenceHeight: 192 };
 
@@ -18,11 +35,15 @@ function yawPose(a: number, x: number): number[] {
 
 describe('PoseInterpolator', () => {
   it('renders one capture interval behind: prev at arrival, halfway, newest after the interval', () => {
-    const ip = new PoseInterpolator();
-    ip.push({ time: 10, localMs: 1000, cameraToWorld: mat4(yawPose(0, 0)) });
-    expect(ip.sample(1000)!.alpha).toBe(1); // single pose: hold it
-    ip.push({ time: 10 + 1 / 30, localMs: 1033, cameraToWorld: mat4(yawPose(0.2, 0.3)) });
-    const at = (ms: number) => ip.sample(ms)!.cameraToWorld;
+    const ip = createPoseInterpolator();
+    pushPoseInterpolator(ip, { time: 10, localMs: 1000, cameraToWorld: mat4(yawPose(0, 0)) });
+    expect(samplePoseInterpolator(ip, 1000)!.alpha).toBe(1); // single pose: hold it
+    pushPoseInterpolator(ip, {
+      time: 10 + 1 / 30,
+      localMs: 1033,
+      cameraToWorld: mat4(yawPose(0.2, 0.3)),
+    });
+    const at = (ms: number) => samplePoseInterpolator(ip, ms)!.cameraToWorld;
     expect(at(1033)[12]).toBeCloseTo(0, 9);
     const half = at(1033 + 1000 / 60);
     expect(half[12]).toBeCloseTo(0.15, 6);
@@ -30,16 +51,16 @@ describe('PoseInterpolator', () => {
     const want = decomposeRigid(mat4(yawPose(0.1, 0))).rotation;
     for (let i = 0; i < 4; i++) expect(yawHalf[i]).toBeCloseTo(want[i]!, 6);
     expect(at(1100)[12]).toBeCloseTo(0.3, 9);
-    expect(ip.sample(1100)!.alpha).toBe(1);
+    expect(samplePoseInterpolator(ip, 1100)!.alpha).toBe(1);
   });
 
   it('does not interpolate across a timestamp reset (loop) or a long gap', () => {
-    const ip = new PoseInterpolator(0.25);
-    ip.push({ time: 5, localMs: 0, cameraToWorld: mat4(yawPose(0, 0)) });
-    ip.push({ time: 1, localMs: 33, cameraToWorld: mat4(yawPose(0, 1)) });
-    expect(ip.sample(33)!.cameraToWorld[12]).toBe(1);
-    ip.push({ time: 2, localMs: 66, cameraToWorld: mat4(yawPose(0, 2)) });
-    expect(ip.sample(66)!.cameraToWorld[12]).toBe(2);
+    const ip = createPoseInterpolator(0.25);
+    pushPoseInterpolator(ip, { time: 5, localMs: 0, cameraToWorld: mat4(yawPose(0, 0)) });
+    pushPoseInterpolator(ip, { time: 1, localMs: 33, cameraToWorld: mat4(yawPose(0, 1)) });
+    expect(samplePoseInterpolator(ip, 33)!.cameraToWorld[12]).toBe(1);
+    pushPoseInterpolator(ip, { time: 2, localMs: 66, cameraToWorld: mat4(yawPose(0, 2)) });
+    expect(samplePoseInterpolator(ip, 66)!.cameraToWorld[12]).toBe(2);
   });
 
   it('rigid compose/decompose round-trips', () => {
@@ -52,20 +73,20 @@ describe('PoseInterpolator', () => {
 
 describe('CameraRig', () => {
   const push = (rig: CameraRig, t: number, localMs: number, c2w = yawPose(0, 0)) =>
-    rig.pushCapture({ time: t, localMs, cameraToWorld: c2w, intrinsics: K });
+    pushCaptureCameraRig(rig, { time: t, localMs, cameraToWorld: c2w, intrinsics: K });
 
   it('without capture it uses the free camera and reports weight 0', () => {
-    const rig = new CameraRig();
-    const f = rig.frame(0, 1920, 1080);
+    const rig = createCameraRig();
+    const f = frameCameraRig(rig, 0, 1920, 1080);
     expect(f.hasCapture).toBe(false);
     expect(f.firstPersonWeight).toBe(0);
-    expect(f.invView).toEqual(rig.free.cameraToWorld());
+    expect(f.invView).toEqual(cameraToWorldFreeCamera(rig.free));
   });
 
   it('phone mode copies the phone pose and the fitted intrinsics projection', () => {
-    const rig = new CameraRig();
+    const rig = createCameraRig();
     push(rig, 1, 0, yawPose(0.3, 0.5));
-    const f = rig.frame(0, 1920, 1080);
+    const f = frameCameraRig(rig, 0, 1920, 1080);
     expect(f.firstPersonWeight).toBe(1);
     expect(Array.from(f.invView)).toEqual(yawPose(0.3, 0.5));
     // a point on the optical axis lands at the image centre (cx, cy at the centre)
@@ -79,55 +100,60 @@ describe('CameraRig', () => {
   });
 
   it('switch to free takes 2 s, back takes 0.5 s, reversible mid-way', () => {
-    const rig = new CameraRig();
+    const rig = createCameraRig();
     push(rig, 1, 0);
-    rig.setMode('free');
-    rig.update(TO_FREE_SECONDS / 2);
-    expect(rig.linearWeight).toBeCloseTo(0.5, 9);
-    expect(rig.frame(0, 16, 9).firstPersonWeight).toBeCloseTo(0.5, 9);
-    rig.update(TO_FREE_SECONDS);
-    expect(rig.linearWeight).toBe(0);
-    expect(rig.frame(0, 16, 9).invView).toEqual(rig.free.cameraToWorld());
-    rig.setMode('phone');
-    rig.update(TO_PHONE_SECONDS / 4);
-    expect(rig.linearWeight).toBeCloseTo(0.25, 9);
-    rig.setMode('free'); // reverse mid-way: continues from 0.25 at the free rate
-    rig.update(0.1);
-    expect(rig.linearWeight).toBeCloseTo(0.25 - 0.1 / TO_FREE_SECONDS, 9);
-    expect(rig.toggle()).toBe('phone');
-    rig.update(10);
-    expect(rig.linearWeight).toBe(1);
+    setModeCameraRig(rig, 'free');
+    updateCameraRig(rig, TO_FREE_SECONDS / 2);
+    expect(linearWeightCameraRig(rig)).toBeCloseTo(0.5, 9);
+    expect(frameCameraRig(rig, 0, 16, 9).firstPersonWeight).toBeCloseTo(0.5, 9);
+    updateCameraRig(rig, TO_FREE_SECONDS);
+    expect(linearWeightCameraRig(rig)).toBe(0);
+    expect(frameCameraRig(rig, 0, 16, 9).invView).toEqual(cameraToWorldFreeCamera(rig.free));
+    setModeCameraRig(rig, 'phone');
+    updateCameraRig(rig, TO_PHONE_SECONDS / 4);
+    expect(linearWeightCameraRig(rig)).toBeCloseTo(0.25, 9);
+    setModeCameraRig(rig, 'free'); // reverse mid-way: continues from 0.25 at the free rate
+    updateCameraRig(rig, 0.1);
+    expect(linearWeightCameraRig(rig)).toBeCloseTo(0.25 - 0.1 / TO_FREE_SECONDS, 9);
+    expect(toggleCameraRig(rig)).toBe('phone');
+    updateCameraRig(rig, 10);
+    expect(linearWeightCameraRig(rig)).toBe(1);
   });
 
   it('weight is eased with smoothstep and the blended camera lies between both', () => {
     expect(smoothstep(0)).toBe(0);
     expect(smoothstep(0.5)).toBe(0.5);
     expect(smoothstep(0.25)).toBeCloseTo(0.15625, 12);
-    const rig = new CameraRig();
+    const rig = createCameraRig();
     push(rig, 1, 0, yawPose(0, 0));
-    rig.setMode('free');
-    const freeEye = rig.free.eye();
-    rig.update(TO_FREE_SECONDS * 0.5);
-    const f = rig.frame(0, 16, 9);
+    setModeCameraRig(rig, 'free');
+    const freeEye = eyeFreeCamera(rig.free);
+    updateCameraRig(rig, TO_FREE_SECONDS * 0.5);
+    const f = frameCameraRig(rig, 0, 16, 9);
     expect(f.invView[12]).toBeCloseTo(freeEye[0] * 0.5, 9);
     expect(f.invView[13]).toBeCloseTo((freeEye[1] + 1.4) * 0.5, 9);
   });
 
   it('first switch to free frames the phone (target ahead of it, eye behind)', () => {
-    const rig = new CameraRig();
+    const rig = createCameraRig();
     push(rig, 1, 0, yawPose(0, 0)); // phone at (0,1.4,0) looking -Z
-    rig.setMode('free');
+    setModeCameraRig(rig, 'free');
     const t = rig.free.state.target;
     expect(t[2]).toBeCloseTo(-1.5, 9);
-    expect(rig.free.eye()[2]).toBeGreaterThan(0);
+    expect(eyeFreeCamera(rig.free)[2]).toBeGreaterThan(0);
   });
 });
 
 describe('camera uniforms', () => {
   it('packs the frame at the documented offsets', () => {
-    const rig = new CameraRig();
-    rig.pushCapture({ time: 1, localMs: 0, cameraToWorld: yawPose(0, 0.25), intrinsics: K });
-    const f = rig.frame(0, 1920, 1080);
+    const rig = createCameraRig();
+    pushCaptureCameraRig(rig, {
+      time: 1,
+      localMs: 0,
+      cameraToWorld: yawPose(0, 0.25),
+      intrinsics: K,
+    });
+    const f = frameCameraRig(rig, 0, 1920, 1080);
     const buf = packCamera(f);
     expect(buf.byteLength).toBe(CAMERA_UNIFORM_BYTES);
     expect(buf[CAMERA_OFFSETS.invView / 4 + 12]).toBeCloseTo(0.25, 6);

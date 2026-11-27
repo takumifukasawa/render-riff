@@ -23,41 +23,50 @@ export interface InterpolatedPose {
   /** 0 = previous sample, 1 = newest. */
   alpha: number;
 }
+export type PoseInterpolator = {
+  prev: PoseSample | null;
+  latest: PoseSample | null;
+  readonly maxGapS: number;
+};
 
-export class PoseInterpolator {
-  private prev: PoseSample | null = null;
-  private latest: PoseSample | null = null;
+export function createPoseInterpolator(maxGapS = 0.25): PoseInterpolator {
+  const self: PoseInterpolator = {
+    prev: null,
+    latest: null,
+    maxGapS,
+  };
+  return self;
+}
 
-  /** Gaps longer than this (s) are not interpolated across. */
-  constructor(private readonly maxGapS = 0.25) {}
-
-  push(s: PoseSample): void {
-    const l = this.latest;
-    if (l && s.time > l.time && s.time - l.time <= this.maxGapS) {
-      this.prev = l;
-    } else {
-      this.prev = null;
-    }
-    this.latest = s;
+export function pushPoseInterpolator(self: PoseInterpolator, s: PoseSample): void {
+  const l = self.latest;
+  if (l && s.time > l.time && s.time - l.time <= self.maxGapS) {
+    self.prev = l;
+  } else {
+    self.prev = null;
   }
+  self.latest = s;
+}
 
-  reset(): void {
-    this.prev = null;
-    this.latest = null;
-  }
+export function resetPoseInterpolator(self: PoseInterpolator): void {
+  self.prev = null;
+  self.latest = null;
+}
 
-  get hasPose(): boolean {
-    return this.latest !== null;
-  }
+export function hasPosePoseInterpolator(self: PoseInterpolator): boolean {
+  return self.latest !== null;
+}
 
-  sample(nowMs: number): InterpolatedPose | null {
-    const l = this.latest;
-    if (!l) return null;
-    const p = this.prev;
-    if (!p) return { cameraToWorld: l.cameraToWorld, alpha: 1 };
-    const interval = l.time - p.time;
-    const alpha = Math.max(0, Math.min(1, (nowMs - l.localMs) / 1000 / interval));
-    if (alpha >= 1) return { cameraToWorld: l.cameraToWorld, alpha: 1 };
-    return { cameraToWorld: interpolateRigid(p.cameraToWorld, l.cameraToWorld, alpha), alpha };
-  }
+export function samplePoseInterpolator(
+  self: PoseInterpolator,
+  nowMs: number,
+): InterpolatedPose | null {
+  const l = self.latest;
+  if (!l) return null;
+  const p = self.prev;
+  if (!p) return { cameraToWorld: l.cameraToWorld, alpha: 1 };
+  const interval = l.time - p.time;
+  const alpha = Math.max(0, Math.min(1, (nowMs - l.localMs) / 1000 / interval));
+  if (alpha >= 1) return { cameraToWorld: l.cameraToWorld, alpha: 1 };
+  return { cameraToWorld: interpolateRigid(p.cameraToWorld, l.cameraToWorld, alpha), alpha };
 }

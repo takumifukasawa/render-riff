@@ -29,13 +29,29 @@ import {
   laneFunctions,
 } from '../editor/functions/app-functions';
 import type { Engine } from '../engine/engine';
+import {
+  getStatusEngine,
+  subscribeEngine,
+  applyComputeEngine,
+  supersedeEngine,
+  setMidiSourceEngine,
+  stopEngine,
+  initEngine,
+  startEngine,
+  getStatsEngine,
+} from '../engine/engine';
 import type { EngineStatus } from '../engine/status';
 import {
   createApplyController,
   type ApplyController,
   type ApplyOutcome,
 } from '../live/apply-controller';
-import { ApplyMetrics } from '../live/apply-metrics';
+import {
+  createApplyMetrics,
+  subscribeApplyMetrics,
+  samplesApplyMetrics,
+  beginRunApplyMetrics,
+} from '../live/apply-metrics';
 import { MEASURE_COUNT, runMeasure } from '../live/measure';
 import { applyFieldUpdate } from '../stage3/field/active-field';
 import { createStage3Runtime, STAGE3_AUTOSHOW, type Stage3Runtime } from '../stage3/stage3-runtime';
@@ -56,7 +72,13 @@ import { openMonitorWindow, type MonitorWindow, type OpenMonitorOptions } from '
 import type { EngineCommand, FunctionApplied, MidiStateEvent } from './protocol';
 import type { MidiInput } from '../midi/midi-input';
 import type { RenderHost } from './render-host';
+import {
+  onDeviceRestoredRenderHost,
+  setRenderResolutionRenderHost,
+  statsRenderHost,
+} from './render-host';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
+import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
 import type { EngineEndpoint } from './transport';
 
 const SKETCH = 'default';
@@ -118,13 +140,13 @@ export interface EngineService {
 /** Wait (bounded) until the engine has a running / ready GPU state (init done). */
 function whenEngineReady(engine: Engine, timeoutMs: number): Promise<boolean> {
   const ready = (s: EngineStatus) => s.state === 'ready' || s.state === 'running';
-  if (ready(engine.getStatus())) return Promise.resolve(true);
+  if (ready(getStatusEngine(engine))) return Promise.resolve(true);
   return new Promise((resolve) => {
     const t = setTimeout(() => {
       off();
       resolve(false);
     }, timeoutMs);
-    const off = engine.subscribe((s) => {
+    const off = subscribeEngine(engine, (s) => {
       if (!ready(s)) return;
       clearTimeout(t);
       off();
@@ -143,20 +165,21 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const controller: ApplyController | null = compiler
     ? createApplyController({
         compile: (req) => compiler.compile(req),
-        applyCompute: (wgsl, revision) => engine.applyCompute(wgsl, revision),
-        supersede: (revision) => engine.supersede('compute', revision),
+        applyCompute: (wgsl, revision) => applyComputeEngine(engine, wgsl, revision),
+        supersede: (revision) => supersedeEngine(engine, 'compute', revision),
         onDiagnostics: (list) => emitDiagnostics(FREE_PARTICLES_FUNCTION_ID, list),
         sketchPath: SKETCH,
         displayPath: SKETCH_PATH,
-        metrics: new ApplyMetrics(
+        metrics: createApplyMetrics(
           256,
           import.meta.env['VITE_APPLY_METRICS'] === '1' ? (line) => console.info(line) : null,
         ),
       })
     : null;
-  controller?.metrics.subscribe(() =>
-    endpoint.emit({ type: 'apply.metrics', samples: controller.metrics.samples() }),
-  );
+  if (controller?.metrics)
+    subscribeApplyMetrics(controller?.metrics, () =>
+      endpoint.emit({ type: 'apply.metrics', samples: samplesApplyMetrics(controller.metrics) }),
+    );
 
   // --- editable functions (engine-side dispatch; ids from app-functions.ts) ------------------
   const appliers = new Map<string, (text: string) => Promise<ApplyOutcome | null>>();
@@ -241,7 +264,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // --- MIDI mirror ---------------------------------------------------------------------------
   const midi = new Float32Array(MIDI_SLOTS);
   const midiListeners = new Set<(s: Float32Array) => void>();
-  engine.setMidiSource(() => midi);
+  setMidiSourceEngine(engine, () => midi);
   const setSlots = (slots: ArrayLike<number>) => {
     for (let i = 0; i < MIDI_SLOTS; i++) midi[i] = slots[i] ?? 0;
     for (const l of [...midiListeners]) l(midi);
@@ -281,16 +304,16 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('midi.resetMapping', () => midiIn?.resetMapping());
 
   // --- engine status + stage-1 surface -------------------------------------------------------
-  endpoint.emit({ type: 'engine.status', status: engine.getStatus() });
-  engine.subscribe((status) => endpoint.emit({ type: 'engine.status', status }));
+  endpoint.emit({ type: 'engine.status', status: getStatusEngine(engine) });
+  subscribeEngine(engine, (status) => endpoint.emit({ type: 'engine.status', status }));
   const attachStage1 = (canvas: HTMLCanvasElement | null) => {
     if (!canvas) {
-      engine.stop();
+      stopEngine(engine);
       return;
     }
     // init() is idempotent for the same canvas; a new canvas is reconfigured on the same device.
-    engine.init(canvas).catch(() => {}); // failure is surfaced via status
-    engine.start();
+    initEngine(engine, canvas).catch(() => {}); // failure is surfaced via status
+    startEngine(engine);
   };
 
   // --- stage 3 -------------------------------------------------------------------------------
@@ -302,10 +325,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     scene: 'sceneMonitor',
   };
   const syncMonitors = () => {
-    for (const m of MONITOR_NAMES) runtime?.setMonitor(m, d.surfaces.get(MONITOR_SURFACE[m]));
+    for (const m of MONITOR_NAMES)
+      runtime?.setMonitor(m, canvasOutputSurfaces(d.surfaces, MONITOR_SURFACE[m]));
   };
   const syncStage3 = () => {
-    const canvas = d.surfaces.get('stage3');
+    const canvas = canvasOutputSurfaces(d.surfaces, 'stage3');
     if (stage3Open && canvas && !runtime) {
       runtime = createStage3Runtime({
         canvas,
@@ -364,20 +388,20 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     });
   });
 
-  d.surfaces.subscribe((name, canvas) => {
+  subscribeOutputSurfaces(d.surfaces, (name, canvas) => {
     if (name === 'stage1') attachStage1(canvas);
     else if (name === 'gameMonitor') runtime?.setMonitor('game', canvas);
     else if (name === 'sceneMonitor') runtime?.setMonitor('scene', canvas);
     else syncStage3();
   });
-  const s1 = d.surfaces.get('stage1');
+  const s1 = canvasOutputSurfaces(d.surfaces, 'stage1');
   if (s1) attachStage1(s1);
   syncStage3();
 
   // --- device recovery (T410): the Engine restores itself (order -10); the stage-3 runtime has no
   // state worth migrating (sources live in active-layer / active-field, params in `paramState`),
   // so it is closed and opened again on the new device ----------------------------------------
-  d.host.onDeviceRestored(() => {
+  onDeviceRestoredRenderHost(d.host, () => {
     readParams(); // (the HUD tick may be up to 250 ms behind the loss)
     if (runtime) {
       runtime.dispose();
@@ -445,7 +469,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
             win.window,
           )
         : () => {};
-    const unSurface = d.surfaces.attach(MONITOR_SURFACE[m], win.canvas);
+    const unSurface = attachOutputSurfaces(d.surfaces, MONITOR_SURFACE[m], win.canvas);
     monitors.set(m, {
       win,
       detach: () => {
@@ -469,7 +493,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
 
   // --- render resolution (all views) ---------------------------------------------------------
-  endpoint.onCommand('render.resolution', ({ preset }) => d.host.setRenderResolution(preset));
+  endpoint.onCommand('render.resolution', ({ preset }) =>
+    setRenderResolutionRenderHost(d.host, preset),
+  );
 
   // --- dev: measure --------------------------------------------------------------------------
   let measured = false;
@@ -479,10 +505,13 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     void runMeasure(
       {
         apply: (text) => controller.apply(text),
-        frames: () => engine.getStats().frames,
-        beginRun: (id) => controller.metrics.beginRun(id),
-        samples: (runId) => controller.metrics.samples(runId),
-        meta: () => ({ ...window.api?.versions, particleCount: engine.getStats().particleCount }),
+        frames: () => getStatsEngine(engine).frames,
+        beginRun: (id) => beginRunApplyMetrics(controller.metrics, id),
+        samples: (runId) => samplesApplyMetrics(controller.metrics, runId),
+        meta: () => ({
+          ...window.api?.versions,
+          particleCount: getStatsEngine(engine).particleCount,
+        }),
       },
       count,
     );
@@ -499,10 +528,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const emitSources = () =>
     endpoint.emit({ type: 'sources.current', sources: Object.fromEntries(applied) });
   endpoint.onConnect(() => {
-    endpoint.emit({ type: 'engine.status', status: engine.getStatus() });
+    endpoint.emit({ type: 'engine.status', status: getStatusEngine(engine) });
     endpoint.emit({ type: 'stage3.open', open: stage3Open });
     emitMonitors();
-    if (controller) endpoint.emit({ type: 'apply.metrics', samples: controller.metrics.samples() });
+    if (controller)
+      endpoint.emit({ type: 'apply.metrics', samples: samplesApplyMetrics(controller.metrics) });
     emitMidi();
     emitSources();
     endpoint.emit({ type: 'captureDebug.open', open: captureDebugOpen });
@@ -511,7 +541,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // --- HUD tick ------------------------------------------------------------------------------
   const every = d.setInterval ?? ((cb, ms) => setInterval(cb, ms));
   every(() => {
-    const s = engine.getStats();
+    const s = getStatsEngine(engine);
     endpoint.emit({
       type: 'hud.tick',
       engine: {
@@ -519,7 +549,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         frames: s.frames,
         particleCount: s.particleCount,
         computeRevision: s.computeRevision,
-        host: d.host.stats(),
+        host: statsRenderHost(d.host),
         post: {
           ...d.host.post.values(),
           'grade.lut.path': lut.path,

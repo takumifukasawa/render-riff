@@ -3,8 +3,20 @@ import { CHANNELS } from '../shared/channels';
 import { assertSketchLoad, assertSketchSave } from '../shared/ipc-validation';
 import { guardedHandle } from './ipc-guard';
 import { resolveSketchRoot } from './sketch-root';
-import { SKETCH_FILE, SketchFiles } from './sketch-files';
-import { WatchLimits } from './sketch-watch-limits';
+import {
+  SKETCH_FILE,
+  createSketchFiles,
+  loadSketchFiles,
+  watchSketchFiles,
+  saveSketchFiles,
+  disposeSketchFiles,
+} from './sketch-files';
+import {
+  WatchLimits,
+  createWatchLimits,
+  checkWatchLimits,
+  addWatchLimits,
+} from './sketch-watch-limits';
 
 function sketchRoot(): string {
   return resolveSketchRoot({
@@ -20,7 +32,7 @@ export function registerSketchIpc(): {
   watchFor(win: BrowserWindow): void;
   load(name: string): Promise<string>;
 } {
-  const files = new SketchFiles(sketchRoot());
+  const files = createSketchFiles(sketchRoot());
   // Non-default files (the editable functions of T309) are watched from their first load, per
   // sending window; the default file is watched by `watchFor` (window creation).
   const watched = new WeakMap<object, WatchLimits>();
@@ -30,19 +42,21 @@ export function registerSketchIpc(): {
     async (e, name: unknown, file: unknown, fallback: unknown) => {
       assertSketchLoad(name, file, fallback);
       const watching = file !== undefined && file !== SKETCH_FILE;
-      const seen = watching ? (watched.get(e.sender) ?? new WatchLimits()) : undefined;
+      const seen = watching ? (watched.get(e.sender) ?? createWatchLimits()) : undefined;
       if (seen) {
         watched.set(e.sender, seen);
-        seen.check(name as string, file as string); // reject before touching the disk
+        checkWatchLimits(seen, name as string, file as string); // reject before touching the disk
       }
-      const text = await files.load(
+      const text = await loadSketchFiles(
+        files,
         name as string,
         file as string | undefined,
         fallback as string | undefined,
       );
       if (seen) {
-        if (seen.add(name as string, file as string)) {
-          const dispose = await files.watch(
+        if (addWatchLimits(seen, name as string, file as string)) {
+          const dispose = await watchSketchFiles(
+            files,
             name as string,
             (change) => {
               if (!e.sender.isDestroyed()) e.sender.send(CHANNELS.sketchExternalChange, change);
@@ -57,14 +71,14 @@ export function registerSketchIpc(): {
   );
   guardedHandle(ipcMain, CHANNELS.sketchSave, (_e, name: unknown, text: unknown, file: unknown) => {
     assertSketchSave(name, text, file);
-    return files.save(name as string, text as string, file as string | undefined);
+    return saveSketchFiles(files, name as string, text as string, file as string | undefined);
   });
-  app.on('will-quit', () => files.dispose());
+  app.on('will-quit', () => disposeSketchFiles(files));
   return {
-    load: (name) => files.load(name),
+    load: (name) => loadSketchFiles(files, name),
     /** One shared OS watcher; every live window gets the change; removed on window close. */
     watchFor(win) {
-      const disposed = files.watch('default', (change) => {
+      const disposed = watchSketchFiles(files, 'default', (change) => {
         if (!win.isDestroyed()) win.webContents.send(CHANNELS.sketchExternalChange, change);
       });
       win.once('closed', () => void disposed.then((dispose) => dispose()));

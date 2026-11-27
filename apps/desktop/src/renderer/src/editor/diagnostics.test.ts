@@ -10,7 +10,13 @@ import {
   toLintDiagnostics,
   type EditorDiagnostic,
 } from './diagnostics';
-import { CodeEditor } from './code-editor';
+import {
+  createCodeEditor,
+  mountCodeEditor,
+  setDiagnosticsCodeEditor,
+  editorViewCodeEditor,
+  destroyCodeEditor,
+} from './code-editor';
 
 // "あ" and "😀" differ in UTF-8 bytes vs UTF-16 units; ranges are UTF-16.
 const SRC = '// あ😀 コメント\nvec3 acceleration(vec3 p, vec3 v, float t) {\n  return q;\n}\n';
@@ -105,14 +111,14 @@ describe('lint decorations land in the editor state', () => {
   it('CodeEditor.setDiagnostics underlines only located diagnostics', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const ed = new CodeEditor();
-    ed.create(parent, SRC);
-    ed.setDiagnostics([located, positionless]);
+    const ed = createCodeEditor();
+    mountCodeEditor(ed, parent, SRC);
+    setDiagnosticsCodeEditor(ed, [located, positionless]);
     const seen: [number, number][] = [];
-    forEachDiagnostic(ed.editorView.state, (_d, from, to) => seen.push([from, to]));
+    forEachDiagnostic(editorViewCodeEditor(ed).state, (_d, from, to) => seen.push([from, to]));
     expect(seen).toEqual([[Q, Q + 1]]);
     expect(parent.querySelectorAll('.cm-lintRange').length).toBe(1);
-    ed.destroy();
+    destroyCodeEditor(ed);
     parent.remove();
   });
 });

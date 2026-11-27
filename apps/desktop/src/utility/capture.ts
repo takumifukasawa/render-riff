@@ -8,7 +8,7 @@ import type { CaptureRequest, CaptureUtilityMessage } from '../shared/capture';
 import { createBonjourBrowser } from './capture/discovery';
 import type { FramePortLike } from './capture/forwarder';
 import { createCaptureService } from './capture/service';
-import { UsbmuxClient } from './capture/usbmux';
+import { createUsbmuxClient } from './capture/usbmux';
 
 const parentPort = process.parentPort;
 
@@ -33,7 +33,7 @@ function wrapPort(port: MessagePortMain): FramePortLike {
 }
 
 const service = createCaptureService({
-  usbmux: process.platform === 'darwin' ? new UsbmuxClient() : null,
+  usbmux: process.platform === 'darwin' ? createUsbmuxClient() : null,
   bonjour: createBonjourBrowser(),
   recordingsDir,
   emitStatus: (status) => send({ type: 'status', status }),

@@ -20,6 +20,17 @@ import { setParamAny } from '@render-riff/params';
 import { lookFreeParticlesPass, type FreeParticlesPass } from '@render-riff/vfx';
 import { mat4, transformPoint } from './camera/mat4';
 import type { Stage3View } from './view/stage3-view';
+import {
+  cubeModelStage3View,
+  getStateStage3View,
+  renderSizeStage3View,
+  placeCubeStage3View,
+  placeCubeFromPoseStage3View,
+  canvasRectStage3View,
+  sceneStage3View,
+} from './view/stage3-view';
+import { cameraToWorldFreeCamera } from './camera/free-camera';
+import { setModeCameraRig } from './camera/camera-rig';
 
 export interface ColorBlob {
   count: number;
@@ -37,7 +48,7 @@ export interface ColorSample {
 }
 
 export interface Stage3TestHook {
-  state(): ReturnType<Stage3View['getState']> & {
+  state(): ReturnType<typeof getStateStage3View> & {
     canvas: { width: number; height: number };
     /** Render target size (render resolution x the view's scale). */
     render: { width: number; height: number };
@@ -90,11 +101,11 @@ export function installStage3TestHook(
 ): () => void {
   const hook: Stage3TestHook = {
     state: () => {
-      const m = view.cubeModel();
+      const m = cubeModelStage3View(view);
       return {
-        ...view.getState(),
+        ...getStateStage3View(view),
         canvas: { width: canvas.width, height: canvas.height },
-        render: view.renderSize(),
+        render: renderSizeStage3View(view),
         cube: m
           ? {
               center: [m[12]!, m[13]!, m[14]!],
@@ -103,8 +114,8 @@ export function installStage3TestHook(
           : null,
       };
     },
-    placeCube: () => view.placeCube(),
-    placeCubeFromPose: (c, d, s) => view.placeCubeFromPose(mat4(c), d, s),
+    placeCube: () => placeCubeStage3View(view),
+    placeCubeFromPose: (c, d, s) => placeCubeFromPoseStage3View(view, mat4(c), d, s),
     project: (w) => {
       const cam = view.lastCam;
       if (!cam) return null;
@@ -118,7 +129,7 @@ export function installStage3TestHook(
         view.afterFrame = () => {
           view.afterFrame = null;
           // T404: the render target is blitted letterboxed into the canvas: sample that rect only
-          const r = view.canvasRect();
+          const r = canvasRectStage3View(view);
           const w = Math.max(1, Math.floor(r.width / SCALE));
           const h = Math.max(1, Math.floor(r.height / SCALE));
           const c2 = new OffscreenCanvas(w, h);
@@ -147,21 +158,21 @@ export function installStage3TestHook(
           });
           resolve({
             total: w * h,
-            frameId: view.getState().lastFrameId,
+            frameId: getStateStage3View(view).lastFrameId,
             cube: blob(acc.cube),
             marker: blob(acc.marker),
             hand: blob(acc.hand),
           });
         };
       }),
-    setMode: (m) => view.rig.setMode(m),
+    setMode: (m) => setModeCameraRig(view.rig, m),
     setFreeThrottle: (v) => setParamAny(free.params, 'throttle', v),
     freeOffset: () => {
       const o = lookFreeParticlesPass(free).offset;
       return [o[0]!, o[1]!, o[2]!];
     },
     freeCameraPosition: () => {
-      const m = view.rig.free.cameraToWorld();
+      const m = cameraToWorldFreeCamera(view.rig.free);
       return [m[12]!, m[13]!, m[14]!];
     },
     frameTimes: (reset = false) => {
@@ -171,7 +182,7 @@ export function installStage3TestHook(
       return out;
     },
     sceneCamera: () => {
-      const c = view.scene?.lastCam();
+      const c = sceneStage3View(view)?.lastCam();
       return c ? Array.from(c.invView) : null;
     },
   };

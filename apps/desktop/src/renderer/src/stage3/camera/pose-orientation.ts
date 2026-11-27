@@ -132,81 +132,93 @@ export interface PoseOrientationOptions {
   /** Only landscapeLeft / landscapeRight are ever returned (T316 `landscape` mode). */
   landscapeOnly?: boolean;
 }
-
 /** Pose -> orientation with hysteresis (see the module comment). */
-export class PoseOrientationTracker {
-  private readonly marginDeg: number;
-  private readonly stableFrames: number;
-  private readonly minPlane: number;
-  private current: InterfaceOrientation | null = null;
-  private pending: InterfaceOrientation | null = null;
-  private pendingCount = 0;
+export type PoseOrientationTracker = {
+  readonly marginDeg: number;
+  readonly stableFrames: number;
+  readonly minPlane: number;
+  current: InterfaceOrientation | null;
+  pending: InterfaceOrientation | null;
+  pendingCount: number;
   /** Only the two landscape orientations are produced (a portrait pose keeps the current value). */
   landscapeOnly: boolean;
+};
 
-  constructor(o: PoseOrientationOptions = {}) {
-    this.landscapeOnly = o.landscapeOnly ?? false;
-    this.marginDeg = o.marginDeg ?? 30;
-    this.stableFrames = Math.max(1, Math.round(o.stableFrames ?? 8));
-    this.minPlane = o.minImagePlaneGravity ?? 0.35;
-  }
+export function createPoseOrientationTracker(
+  o: PoseOrientationOptions = {},
+): PoseOrientationTracker {
+  const self: PoseOrientationTracker = {
+    marginDeg: o.marginDeg ?? 30,
+    stableFrames: Math.max(1, Math.round(o.stableFrames ?? 8)),
+    minPlane: o.minImagePlaneGravity ?? 0.35,
+    current: null,
+    pending: null,
+    pendingCount: 0,
+    landscapeOnly: o.landscapeOnly ?? false,
+  };
+  return self;
+}
 
-  /** Current pose-derived orientation (null until a usable pose was seen). */
-  get value(): InterfaceOrientation | null {
-    return this.current;
-  }
+/** Current pose-derived orientation (null until a usable pose was seen). */
+export function valuePoseOrientationTracker(
+  self: PoseOrientationTracker,
+): InterfaceOrientation | null {
+  return self.current;
+}
 
-  /**
-   * Feeds one frame's pose. Returns the pose-derived orientation, or null when this pose is unusable
-   * (`gravityInCamera` null) or no orientation was established yet (first poses all flat).
-   */
-  update(cameraToWorld: readonly number[] | undefined): InterfaceOrientation | null {
-    const g = gravityInCamera(cameraToWorld);
-    if (!g) return null;
-    const [gx, gy] = g;
-    if (Math.hypot(gx, gy) < this.minPlane) {
-      this.pending = null;
-      this.pendingCount = 0;
-      return this.current;
-    }
-    if (this.landscapeOnly && !isLandscape(this.current)) this.current = null;
-    const nearest = nearestOrientation(gx, gy);
-    if (this.landscapeOnly && !isLandscape(nearest)) {
-      // A portrait-ish pose: the first value is the nearer landscape side (gravity's y sign; a tie
-      // is landscapeLeft), later it changes nothing.
-      this.pending = null;
-      this.pendingCount = 0;
-      if (this.current === null) this.current = gy < 0 ? 'landscapeRight' : 'landscapeLeft';
-      return this.current;
-    }
-    if (this.current === null) {
-      this.current = nearest;
-      return nearest;
-    }
-    const far = angleFromOrientationDeg(gx, gy, this.current) > 45 + this.marginDeg;
-    if (nearest === this.current || !far) {
-      this.pending = null;
-      this.pendingCount = 0;
-      return this.current;
-    }
-    if (this.pending === nearest) this.pendingCount++;
-    else {
-      this.pending = nearest;
-      this.pendingCount = 1;
-    }
-    if (this.pendingCount >= this.stableFrames) {
-      this.current = nearest;
-      this.pending = null;
-      this.pendingCount = 0;
-    }
-    return this.current;
+/**
+ * Feeds one frame's pose. Returns the pose-derived orientation, or null when this pose is unusable
+ * (`gravityInCamera` null) or no orientation was established yet (first poses all flat).
+ */
+export function updatePoseOrientationTracker(
+  self: PoseOrientationTracker,
+  cameraToWorld: readonly number[] | undefined,
+): InterfaceOrientation | null {
+  const g = gravityInCamera(cameraToWorld);
+  if (!g) return null;
+  const [gx, gy] = g;
+  if (Math.hypot(gx, gy) < self.minPlane) {
+    self.pending = null;
+    self.pendingCount = 0;
+    return self.current;
   }
+  if (self.landscapeOnly && !isLandscape(self.current)) self.current = null;
+  const nearest = nearestOrientation(gx, gy);
+  if (self.landscapeOnly && !isLandscape(nearest)) {
+    // A portrait-ish pose: the first value is the nearer landscape side (gravity's y sign; a tie
+    // is landscapeLeft), later it changes nothing.
+    self.pending = null;
+    self.pendingCount = 0;
+    if (self.current === null) self.current = gy < 0 ? 'landscapeRight' : 'landscapeLeft';
+    return self.current;
+  }
+  if (self.current === null) {
+    self.current = nearest;
+    return nearest;
+  }
+  const far = angleFromOrientationDeg(gx, gy, self.current) > 45 + self.marginDeg;
+  if (nearest === self.current || !far) {
+    self.pending = null;
+    self.pendingCount = 0;
+    return self.current;
+  }
+  if (self.pending === nearest) self.pendingCount++;
+  else {
+    self.pending = nearest;
+    self.pendingCount = 1;
+  }
+  if (self.pendingCount >= self.stableFrames) {
+    self.current = nearest;
+    self.pending = null;
+    self.pendingCount = 0;
+  }
+  return self.current;
+}
 
-  reset(): void {
-    this.current = null;
-    this.pending = null;
-    this.pendingCount = 0;
-  }
+export function resetPoseOrientationTracker(self: PoseOrientationTracker): void {
+  self.current = null;
+  self.pending = null;
+  self.pendingCount = 0;
 }
 
 export interface OrientationResolverOptions extends PoseOrientationOptions {
@@ -221,128 +233,137 @@ export interface OrientationResolverOptions extends PoseOrientationOptions {
   /** Initial mode (default `landscape`). */
   mode?: OrientationMode;
 }
-
 /**
  * Per-frame display orientation: the pose wins, metadata is the fallback when there is no usable
  * pose. A metadata / pose disagreement is logged once per distinct pair, at most once per
  * `logIntervalMs`.
  */
-export class OrientationResolver {
-  readonly tracker: PoseOrientationTracker;
-  private readonly log: (message: string) => void;
-  private readonly now: () => number;
-  private readonly logIntervalMs: number;
-  private readonly gapMs: number;
-  private lastLogAt = -Infinity;
-  private lastLoggedPair: string | null = null;
-  private modeValue: OrientationMode;
-  private locked: InterfaceOrientation = 'landscapeLeft';
+export type OrientationResolver = {
+  tracker: PoseOrientationTracker;
+  log: (message: string) => void;
+  now: () => number;
+  logIntervalMs: number;
+  gapMs: number;
+  lastLogAt: number;
+  lastLoggedPair: string | null;
+  modeValue: OrientationMode;
+  locked: InterfaceOrientation;
   /** Last non-null value handed out (what `lock` freezes). */
-  private lastValue: InterfaceOrientation | null = null;
+  lastValue: InterfaceOrientation | null;
+  last: { key: string; frameId: number | null; at: number | null } | null;
+};
 
-  constructor(o: OrientationResolverOptions = {}) {
-    this.modeValue = o.mode ?? 'landscape';
-    this.tracker = new PoseOrientationTracker({
-      ...o,
-      landscapeOnly: this.modeValue === 'landscape',
-    });
-    if (this.modeValue === 'lock') this.locked = 'landscapeLeft';
-    this.log = o.log ?? ((m) => console.warn(m));
-    this.now = o.now ?? (() => globalThis.performance?.now() ?? Date.now());
-    this.logIntervalMs = o.logIntervalMs ?? 10_000;
-    this.gapMs = o.gapMs ?? 500;
+export function createOrientationResolver(o: OrientationResolverOptions = {}): OrientationResolver {
+  const self = {
+    lastLogAt: -Infinity,
+    lastLoggedPair: null,
+    modeValue: o.mode ?? 'landscape',
+    locked: 'landscapeLeft',
+    lastValue: null,
+    last: null,
+  } as OrientationResolver;
+  self.tracker = createPoseOrientationTracker({
+    ...o,
+    landscapeOnly: self.modeValue === 'landscape',
+  });
+  if (self.modeValue === 'lock') self.locked = 'landscapeLeft';
+  self.log = o.log ?? ((m) => console.warn(m));
+  self.now = o.now ?? (() => globalThis.performance?.now() ?? Date.now());
+  self.logIntervalMs = o.logIntervalMs ?? 10_000;
+  self.gapMs = o.gapMs ?? 500;
+  return self;
+}
+
+export function modeOrientationResolver(self: OrientationResolver): OrientationMode {
+  return self.modeValue;
+}
+
+/**
+ * Changing the mode makes the new one decide afresh (the tracker is reset), except that `lock`
+ * freezes the value last shown (landscapeLeft if none ever was).
+ */
+export function setModeOrientationResolver(self: OrientationResolver, m: OrientationMode): void {
+  if (m === self.modeValue) return;
+  self.modeValue = m;
+  if (m === 'lock') self.locked = self.lastValue ?? 'landscapeLeft';
+  self.tracker.landscapeOnly = m === 'landscape';
+  resetPoseOrientationTracker(self.tracker);
+}
+
+/**
+ * `ctx` identifies the frame's stream. A discontinuity (different input kind, new capture
+ * sessionId, frameId going backwards = restart / seek / loop wrap, or a silence longer than
+ * `gapMs` = stop -> play, reconnect) resets the tracker, so the FIRST usable pose of the new stream
+ * decides at once (no hysteresis against the previous stream's last value).
+ */
+export function resolveOrientationResolver(
+  self: OrientationResolver,
+  meta: Pick<FrameMeta, 'cameraToWorld' | 'orientation'> &
+    Partial<Pick<FrameMeta, 'frameId' | 'sessionId'>>,
+  ctx: { source?: string; receivedAt?: number } = {},
+): ResolvedOrientation {
+  const r = resolveModeOrientationResolver(self, meta, ctx);
+  if (r.orientation !== null) self.lastValue = r.orientation;
+  return r;
+}
+
+function resolveModeOrientationResolver(
+  self: OrientationResolver,
+  meta: Pick<FrameMeta, 'cameraToWorld' | 'orientation'> &
+    Partial<Pick<FrameMeta, 'frameId' | 'sessionId'>>,
+  ctx: { source?: string; receivedAt?: number },
+): ResolvedOrientation {
+  detectDiscontinuityOrientationResolver(self, meta, ctx);
+  if (self.modeValue === 'lock') return { orientation: self.locked, source: 'locked' };
+  const fromPose = updatePoseOrientationTracker(self.tracker, meta.cameraToWorld);
+  const hint = meta.orientation ?? null;
+  if (self.modeValue === 'landscape' && fromPose === null) {
+    if (isLandscape(hint)) return { orientation: hint, source: 'metadata' };
+    const held = valuePoseOrientationTracker(self.tracker);
+    return held
+      ? { orientation: held, source: 'pose' }
+      : { orientation: 'landscapeLeft', source: 'default' };
   }
-
-  get mode(): OrientationMode {
-    return this.modeValue;
+  if (fromPose === null) {
+    return hint ? { orientation: hint, source: 'metadata' } : { orientation: null, source: null };
   }
-
-  /**
-   * Changing the mode makes the new one decide afresh (the tracker is reset), except that `lock`
-   * freezes the value last shown (landscapeLeft if none ever was).
-   */
-  set mode(m: OrientationMode) {
-    if (m === this.modeValue) return;
-    this.modeValue = m;
-    if (m === 'lock') this.locked = this.lastValue ?? 'landscapeLeft';
-    this.tracker.landscapeOnly = m === 'landscape';
-    this.tracker.reset();
-  }
-
-  /**
-   * `ctx` identifies the frame's stream. A discontinuity (different input kind, new capture
-   * sessionId, frameId going backwards = restart / seek / loop wrap, or a silence longer than
-   * `gapMs` = stop -> play, reconnect) resets the tracker, so the FIRST usable pose of the new stream
-   * decides at once (no hysteresis against the previous stream's last value).
-   */
-  resolve(
-    meta: Pick<FrameMeta, 'cameraToWorld' | 'orientation'> &
-      Partial<Pick<FrameMeta, 'frameId' | 'sessionId'>>,
-    ctx: { source?: string; receivedAt?: number } = {},
-  ): ResolvedOrientation {
-    const r = this.resolveMode(meta, ctx);
-    if (r.orientation !== null) this.lastValue = r.orientation;
-    return r;
-  }
-
-  private resolveMode(
-    meta: Pick<FrameMeta, 'cameraToWorld' | 'orientation'> &
-      Partial<Pick<FrameMeta, 'frameId' | 'sessionId'>>,
-    ctx: { source?: string; receivedAt?: number },
-  ): ResolvedOrientation {
-    this.detectDiscontinuity(meta, ctx);
-    if (this.modeValue === 'lock') return { orientation: this.locked, source: 'locked' };
-    const fromPose = this.tracker.update(meta.cameraToWorld);
-    const hint = meta.orientation ?? null;
-    if (this.modeValue === 'landscape' && fromPose === null) {
-      if (isLandscape(hint)) return { orientation: hint, source: 'metadata' };
-      const held = this.tracker.value;
-      return held
-        ? { orientation: held, source: 'pose' }
-        : { orientation: 'landscapeLeft', source: 'default' };
+  if (hint !== null && hint !== fromPose) {
+    const pair = `${hint}->${fromPose}`;
+    const t = self.now();
+    if (pair !== self.lastLoggedPair && t - self.lastLogAt >= self.logIntervalMs) {
+      self.lastLoggedPair = pair;
+      self.lastLogAt = t;
+      self.log(
+        `[stage3] orientation: frame metadata says ${hint}, the camera pose says ${fromPose}; using the pose`,
+      );
     }
-    if (fromPose === null) {
-      return hint ? { orientation: hint, source: 'metadata' } : { orientation: null, source: null };
-    }
-    if (hint !== null && hint !== fromPose) {
-      const pair = `${hint}->${fromPose}`;
-      const t = this.now();
-      if (pair !== this.lastLoggedPair && t - this.lastLogAt >= this.logIntervalMs) {
-        this.lastLoggedPair = pair;
-        this.lastLogAt = t;
-        this.log(
-          `[stage3] orientation: frame metadata says ${hint}, the camera pose says ${fromPose}; using the pose`,
-        );
-      }
-    }
-    return { orientation: fromPose, source: 'pose' };
   }
+  return { orientation: fromPose, source: 'pose' };
+}
 
-  private last: { key: string; frameId: number | null; at: number | null } | null = null;
-
-  private detectDiscontinuity(
-    meta: Partial<Pick<FrameMeta, 'frameId' | 'sessionId'>>,
-    ctx: { source?: string; receivedAt?: number },
-  ): void {
-    const key = `${ctx.source ?? ''}|${meta.sessionId ?? ''}`;
-    const frameId = typeof meta.frameId === 'number' ? meta.frameId : null;
-    const at = typeof ctx.receivedAt === 'number' ? ctx.receivedAt : null;
-    const l = this.last;
-    if (
-      l &&
-      (l.key !== key ||
-        (frameId !== null && l.frameId !== null && frameId < l.frameId) ||
-        (at !== null && l.at !== null && at - l.at > this.gapMs))
-    ) {
-      this.tracker.reset();
-    }
-    this.last = { key, frameId, at };
+function detectDiscontinuityOrientationResolver(
+  self: OrientationResolver,
+  meta: Partial<Pick<FrameMeta, 'frameId' | 'sessionId'>>,
+  ctx: { source?: string; receivedAt?: number },
+): void {
+  const key = `${ctx.source ?? ''}|${meta.sessionId ?? ''}`;
+  const frameId = typeof meta.frameId === 'number' ? meta.frameId : null;
+  const at = typeof ctx.receivedAt === 'number' ? ctx.receivedAt : null;
+  const l = self.last;
+  if (
+    l &&
+    (l.key !== key ||
+      (frameId !== null && l.frameId !== null && frameId < l.frameId) ||
+      (at !== null && l.at !== null && at - l.at > self.gapMs))
+  ) {
+    resetPoseOrientationTracker(self.tracker);
   }
+  self.last = { key, frameId, at };
+}
 
-  reset(): void {
-    this.tracker.reset();
-    this.last = null;
-  }
+export function resetOrientationResolver(self: OrientationResolver): void {
+  resetPoseOrientationTracker(self.tracker);
+  self.last = null;
 }
 
 /**

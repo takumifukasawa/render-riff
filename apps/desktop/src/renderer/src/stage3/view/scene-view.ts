@@ -27,10 +27,24 @@ import {
 } from '../../host/canvas-target';
 import { HOST_QUEUES } from '../../host/host-graph';
 import type { HostView, RenderHost } from '../../host/render-host';
+import {
+  deviceRenderHost,
+  viewRenderSizeRenderHost,
+  addPassRenderHost,
+  addViewRenderHost,
+} from '../../host/render-host';
 import type { Stage3Input } from '../../host/protocol';
 import type { Size } from '../../host/render-resolution';
 import type { CameraFrame } from '../camera/camera-rig';
-import { FREE_FOV_DEG, FreeCamera, type FreeCameraState } from '../camera/free-camera';
+import {
+  FREE_FOV_DEG,
+  FreeCamera,
+  type FreeCameraState,
+  cameraToWorldFreeCamera,
+  projectionFreeCamera,
+  createFreeCamera,
+  frameFromFreeCamera,
+} from '../camera/free-camera';
 import { invert, multiply, type Mat4 } from '../camera/mat4';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
 import { applyFreeCameraInput } from './input';
@@ -76,8 +90,8 @@ export function sceneCameraFrame(
   height: number,
 ): CameraFrame {
   const aspect = width > 0 && height > 0 ? width / height : 1;
-  const c2w: Mat4 = free.cameraToWorld();
-  const proj = free.projection(aspect, game.near, game.far);
+  const c2w: Mat4 = cameraToWorldFreeCamera(free);
+  const proj = projectionFreeCamera(free, aspect, game.near, game.far);
   const view = invert(c2w);
   return {
     ...game,
@@ -134,17 +148,17 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     disposed: false,
     target: createCanvasTarget(d.canvas),
   };
-  const free = new FreeCamera(defaultSceneCameraState());
+  const free = createFreeCamera(defaultSceneCameraState());
 
   const frame = (): boolean => {
     const pose = d.capturePose();
     if (!pose) return false;
-    free.frameFrom(pose, 4);
+    frameFromFreeCamera(free, pose, 4);
     return true;
   };
 
   const ensureGpu = (): SceneGpu | null => {
-    const device = d.host.device;
+    const device = deviceRenderHost(d.host);
     if (s.gpu && s.gpu.device === device) return s.gpu;
     releaseGpu();
     if (!device) return null;
@@ -180,7 +194,7 @@ export function createSceneView(d: SceneViewDeps): SceneView {
       s.copy = null;
       return null;
     }
-    const size = d.host.viewRenderSize(canvasTargetSize(s.target), s.settings.scale);
+    const size = viewRenderSizeRenderHost(d.host, canvasTargetSize(s.target), s.settings.scale);
     if (!s.framed) s.framed = frame();
     const cam = sceneCameraFrame(free, game.cam, size.width, size.height);
     packCamera(cam, s.data);
@@ -218,8 +232,8 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     },
   };
   // Right after the clear: before every stage-3 pass of the scene view.
-  const removePass = d.host.addPass(copyPass, { after: 'stage3-clear' });
-  const removeView = d.host.addView(hostView);
+  const removePass = addPassRenderHost(d.host, copyPass, { after: 'stage3-clear' });
+  const removeView = addViewRenderHost(d.host, hostView);
 
   return {
     free,

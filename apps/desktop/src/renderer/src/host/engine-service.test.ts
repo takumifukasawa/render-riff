@@ -7,9 +7,9 @@ import { resetActiveField } from '../stage3/field/active-field';
 import { resetActiveVfxLayer } from '../stage3/vfx/active-layer';
 import type { MonitorName } from '../../../shared/monitors';
 import type { EngineCommand, EngineEvent } from './protocol';
-import { RenderHost } from './render-host';
+import { createRenderHost } from './render-host';
 import { startEngineService } from './engine-service';
-import { OutputSurfaces } from './surfaces';
+import { createOutputSurfaces, attachOutputSurfaces, canvasOutputSurfaces } from './surfaces';
 import {
   createEngineClient,
   createInProcessPorts,
@@ -17,6 +17,22 @@ import {
   type EngineEndpoint,
 } from './transport';
 import type { MidiSource } from './engine-service';
+
+// The service is driven with a stub engine (stubEngine below): route the Engine functions
+// (`<method>Engine(engine, ...)`) to the stub's member of the same name.
+vi.mock('../engine/engine', async (importActual) => {
+  const actual = await importActual<Record<string, unknown>>();
+  const out: Record<string, unknown> = { ...actual };
+  for (const [k, v] of Object.entries(actual)) {
+    if (typeof v !== 'function' || !k.endsWith('Engine') || k === 'createEngine') continue;
+    const member = k.slice(0, -'Engine'.length);
+    out[k] = (e: Record<string, unknown>, ...a: unknown[]) =>
+      typeof e[member] === 'function'
+        ? (e[member] as (...x: unknown[]) => unknown)(...a)
+        : (v as (...x: unknown[]) => unknown)(e, ...a);
+  }
+  return out;
+});
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -106,7 +122,7 @@ function setup(
     log: { warn: () => {}, error: () => {} },
   });
   const e = stubEngine();
-  const surfaces = new OutputSurfaces();
+  const surfaces = createOutputSurfaces();
   const monitors: ReturnType<typeof fakeMonitor>[] = [];
   let hudTick: (() => void) | null = null;
   // The compiler host is down: the stage-1 apply ends as 'host-error' with one Host diagnostic.
@@ -119,7 +135,7 @@ function setup(
     timing: { convertMs: 1, utilityRoundTripMs: 2, ipcRoundTripMs: 3 },
     wasmLoads: 1,
   }));
-  const host = new RenderHost({ gpu: undefined });
+  const host = createRenderHost({ gpu: undefined });
   if (o.ok) {
     e.raw.applyCompute.mockResolvedValue({
       kind: 'compute',
@@ -211,7 +227,7 @@ describe('engine service (engine side of the protocol)', () => {
   it('the stage-1 surface starts / stops the Engine', async () => {
     const s = setup();
     const canvas = {} as HTMLCanvasElement;
-    const detach = s.surfaces.attach('stage1', canvas);
+    const detach = attachOutputSurfaces(s.surfaces, 'stage1', canvas);
     expect(s.e.raw.init).toHaveBeenCalledWith(canvas);
     expect(s.e.raw.start).toHaveBeenCalled();
     detach();
@@ -481,8 +497,8 @@ describe('engine service (engine side of the protocol)', () => {
     expect(s.monitors.map((m) => m.m.name)).toEqual(['scene', 'game']);
     expect(state().open).toEqual({ game: true, scene: true });
     expect(state().scene).toEqual({ post: true, scale: 0.5, divisor: 2 });
-    expect(s.surfaces.get('sceneMonitor')).toBe(s.monitors[0]!.m.canvas);
-    expect(s.surfaces.get('gameMonitor')).toBe(s.monitors[1]!.m.canvas);
+    expect(canvasOutputSurfaces(s.surfaces, 'sceneMonitor')).toBe(s.monitors[0]!.m.canvas);
+    expect(canvasOutputSurfaces(s.surfaces, 'gameMonitor')).toBe(s.monitors[1]!.m.canvas);
     // scene monitor DOM input -> `scene.input` protocol messages (free camera, keys on its window)
     const sc = s.monitors[0]!;
     sc.win.fire('keydown', {
@@ -499,7 +515,7 @@ describe('engine service (engine side of the protocol)', () => {
     sc.onClosed();
     await tick();
     expect(state().open).toEqual({ game: true, scene: false });
-    expect(s.surfaces.get('sceneMonitor')).toBeNull();
+    expect(canvasOutputSurfaces(s.surfaces, 'sceneMonitor')).toBeNull();
     expect(sc.win.listeners.get('keydown')?.size ?? 0).toBe(0);
     s.client.send({ type: 'monitor.setOpen', monitor: 'game', open: false });
     s.client.send({ type: 'scene.settings', settings: { post: false, scale: 0.25, divisor: 0 } });

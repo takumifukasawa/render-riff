@@ -34,48 +34,57 @@ export interface ApplySample {
 
 export type ApplyOutcomeStatus =
   'applied' | 'compile-failed' | 'gpu-failed' | 'host-error' | 'stale' | 'disposed';
+export type ApplyMetrics = {
+  readonly ring: ApplySample[];
+  runId: string | null;
+  readonly listeners: Set<() => void>;
+  readonly capacity: number;
+  readonly echo: ((line: string, sample: ApplySample) => void) | null;
+};
 
-export class ApplyMetrics {
-  private readonly ring: ApplySample[] = [];
+export function createApplyMetrics(
+  capacity = 256,
+  echo: ((line: string, sample: ApplySample) => void) | null = null,
+): ApplyMetrics {
+  const self: ApplyMetrics = {
+    ring: [],
+    runId: null,
+    listeners: new Set<() => void>(),
+    capacity,
+    echo,
+  };
+  return self;
+}
 
-  constructor(
-    readonly capacity = 256,
-    private readonly echo: ((line: string, sample: ApplySample) => void) | null = null,
-  ) {}
+/** Tag every sample recorded from now on with `id` (a measure run). The run's 'first' sample is never evicted. */
+export function beginRunApplyMetrics(self: ApplyMetrics, id: string): void {
+  self.runId = id;
+}
 
-  private runId: string | null = null;
-  private readonly listeners = new Set<() => void>();
-
-  /** Tag every sample recorded from now on with `id` (a measure run). The run's 'first' sample is never evicted. */
-  beginRun(id: string): void {
-    this.runId = id;
+export function recordApplyMetrics(self: ApplyMetrics, s: ApplySample): void {
+  if (self.runId !== null) s = { ...s, runId: self.runId };
+  self.ring.push(s);
+  if (self.ring.length > self.capacity) {
+    const i = self.ring.findIndex((x) => !(x.runId === self.runId && x.phase === 'first'));
+    self.ring.splice(i === -1 ? 0 : i, 1);
   }
+  self.echo?.(formatSample(s), s);
+  for (const l of [...self.listeners]) l();
+}
 
-  record(s: ApplySample): void {
-    if (this.runId !== null) s = { ...s, runId: this.runId };
-    this.ring.push(s);
-    if (this.ring.length > this.capacity) {
-      const i = this.ring.findIndex((x) => !(x.runId === this.runId && x.phase === 'first'));
-      this.ring.splice(i === -1 ? 0 : i, 1);
-    }
-    this.echo?.(formatSample(s), s);
-    for (const l of [...this.listeners]) l();
-  }
+/** Called after every `record`. Returns an unsubscribe function. */
+export function subscribeApplyMetrics(self: ApplyMetrics, listener: () => void): () => void {
+  self.listeners.add(listener);
+  return () => self.listeners.delete(listener);
+}
 
-  /** Called after every `record`. Returns an unsubscribe function. */
-  subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
+/** Oldest first. With `runId`, only that measure run's samples. */
+export function samplesApplyMetrics(self: ApplyMetrics, runId?: string): ApplySample[] {
+  return runId === undefined ? [...self.ring] : self.ring.filter((s) => s.runId === runId);
+}
 
-  /** Oldest first. With `runId`, only that measure run's samples. */
-  samples(runId?: string): ApplySample[] {
-    return runId === undefined ? [...this.ring] : this.ring.filter((s) => s.runId === runId);
-  }
-
-  clear(): void {
-    this.ring.length = 0;
-  }
+export function clearApplyMetrics(self: ApplyMetrics): void {
+  self.ring.length = 0;
 }
 
 const ms = (v: number | null) => (v === null ? '-' : v.toFixed(2));

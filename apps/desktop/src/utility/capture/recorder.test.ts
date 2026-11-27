@@ -1,8 +1,16 @@
 import { bytesSource, openClip, readClipFrame } from '@render-riff/frame-format';
 import { describe, expect, it } from 'vitest';
-import { FakeClock } from './testing/fake-clock';
+import { createFakeClock, advanceFakeClock } from './testing/fake-clock';
 import { framePayload } from './testing/fake-link';
-import { ClipRecorder, type OpenedClip } from './recorder';
+import {
+  type OpenedClip,
+  createClipRecorder,
+  startClipRecorder,
+  pushClipRecorder,
+  stopClipRecorder,
+  statusClipRecorder,
+  isRecordingClipRecorder,
+} from './recorder';
 import type { ForwardedFrame } from './session';
 
 function frame(id: number): ForwardedFrame {
@@ -40,9 +48,9 @@ function memoryDisk(opts: { gate?: () => Promise<void>; failAfter?: number } = {
 }
 
 function rig(disk: ReturnType<typeof memoryDisk>, maxQueuedBytes?: number) {
-  const clock = new FakeClock();
+  const clock = createFakeClock();
   let changes = 0;
-  const rec = new ClipRecorder({
+  const rec = createClipRecorder({
     open: () => Promise.resolve(disk.clip),
     newFileName: () => 'a.rrclip',
     now: clock.now,
@@ -58,10 +66,10 @@ describe('ClipRecorder', () => {
   it('records frames and finishes with a readable index', async () => {
     const disk = memoryDisk();
     const { rec, clock } = rig(disk);
-    rec.start(60);
-    for (let i = 1; i <= 5; i++) rec.push(frame(i));
+    startClipRecorder(rec, 60);
+    for (let i = 1; i <= 5; i++) pushClipRecorder(rec, frame(i));
     clock.t += 1500;
-    const st = await rec.stop();
+    const st = await stopClipRecorder(rec);
     expect(st).toMatchObject({
       active: false,
       file: 'a.rrclip',
@@ -80,24 +88,24 @@ describe('ClipRecorder', () => {
   it('ignores frames when not recording and rejects a second start', async () => {
     const disk = memoryDisk();
     const { rec } = rig(disk);
-    rec.push(frame(1));
-    rec.start();
-    expect(() => rec.start()).toThrow(/already/);
-    await rec.stop();
-    rec.push(frame(2));
-    expect(rec.status().frames).toBe(0);
-    expect(rec.status().active).toBe(false);
+    pushClipRecorder(rec, frame(1));
+    startClipRecorder(rec);
+    expect(() => startClipRecorder(rec)).toThrow(/already/);
+    await stopClipRecorder(rec);
+    pushClipRecorder(rec, frame(2));
+    expect(statusClipRecorder(rec).frames).toBe(0);
+    expect(statusClipRecorder(rec).active).toBe(false);
   });
 
   it('stops by itself after maxSeconds', async () => {
     const disk = memoryDisk();
     const { rec, clock, changes } = rig(disk);
-    rec.start(2);
-    rec.push(frame(1));
-    await clock.advance(1999);
-    expect(rec.isRecording).toBe(true);
-    await clock.advance(2);
-    expect(rec.isRecording).toBe(false);
+    startClipRecorder(rec, 2);
+    pushClipRecorder(rec, frame(1));
+    await advanceFakeClock(clock, 1999);
+    expect(isRecordingClipRecorder(rec)).toBe(true);
+    await advanceFakeClock(clock, 2);
+    expect(isRecordingClipRecorder(rec)).toBe(false);
     expect(changes()).toBeGreaterThan(0);
     expect((await openClip(bytesSource(disk.bytes()))).count).toBe(1);
   });
@@ -108,15 +116,15 @@ describe('ClipRecorder', () => {
     const disk = memoryDisk({ gate: () => gate });
     const size = framePayload(1).length + 8;
     const { rec } = rig(disk, size * 3);
-    rec.start();
+    startClipRecorder(rec);
     const t0 = performance.now();
-    for (let i = 1; i <= 20; i++) rec.push(frame(i)); // synchronous, disk is stuck
+    for (let i = 1; i <= 20; i++) pushClipRecorder(rec, frame(i)); // synchronous, disk is stuck
     expect(performance.now() - t0).toBeLessThan(100);
-    const mid = rec.status();
+    const mid = statusClipRecorder(rec);
     expect(mid.droppedToDisk).toBe(17);
     expect(mid.frames).toBe(0);
     release();
-    const st = await rec.stop();
+    const st = await stopClipRecorder(rec);
     expect(st.frames).toBe(3);
     expect(st.droppedToDisk).toBe(17);
     expect((await openClip(bytesSource(disk.bytes()))).entries.map((e) => e.frameId)).toEqual([
@@ -127,18 +135,18 @@ describe('ClipRecorder', () => {
   it('a write error stops writing and is reported, push stays safe', async () => {
     const disk = memoryDisk({ failAfter: 2 }); // header + first frame ok
     const { rec } = rig(disk);
-    rec.start();
-    rec.push(frame(1));
-    rec.push(frame(2));
-    const st = await rec.stop();
+    startClipRecorder(rec);
+    pushClipRecorder(rec, frame(1));
+    pushClipRecorder(rec, frame(2));
+    const st = await stopClipRecorder(rec);
     expect(st.error).toBe('disk full');
     expect(st.frames).toBe(1);
-    expect(() => rec.push(frame(3))).not.toThrow();
+    expect(() => pushClipRecorder(rec, frame(3))).not.toThrow();
   });
 
   it('validates maxSeconds', () => {
     const { rec } = rig(memoryDisk());
-    expect(() => rec.start(0)).toThrow();
-    expect(() => rec.start(100000)).toThrow();
+    expect(() => startClipRecorder(rec, 0)).toThrow();
+    expect(() => startClipRecorder(rec, 100000)).toThrow();
   });
 });

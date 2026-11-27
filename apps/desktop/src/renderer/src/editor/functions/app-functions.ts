@@ -25,8 +25,14 @@ import { DEFAULT_FULL_PASS_GLSL, DEFAULT_GRADE_GLSL } from '@render-riff/render-
 import { effectForLane } from '@render-riff/vfx';
 import type { ApplyOutcome } from '../../live/apply-controller';
 import { appLaneConfig } from '../../stage3/vfx/lane-config';
-import { FunctionRegistry, type EditableFunction, type FunctionApplyResult } from './registry';
-import { FunctionSessions } from './sessions';
+import {
+  FunctionRegistry,
+  type EditableFunction,
+  type FunctionApplyResult,
+  createFunctionRegistry,
+  registerFunctionRegistry,
+} from './registry';
+import { FunctionSessions, createFunctionSessions } from './sessions';
 
 export const FREE_PARTICLES_FUNCTION_ID = 'free-particles.acceleration';
 
@@ -159,20 +165,21 @@ export function getFunctionRegistry(free?: {
   if (!registry) {
     if (!free) throw new Error('getFunctionRegistry: first call must supply the stage-1 function');
     const route = free.route;
-    registry = new FunctionRegistry();
+    registry = createFunctionRegistry();
     const freeFn = freeParticlesFunction(free.apply ?? (() => undefined), free.defaultText);
-    registry.register(
+    registerFunctionRegistry(
+      registry,
       route ? { ...freeFn, apply: (text) => route(FREE_PARTICLES_FUNCTION_ID, text) } : freeFn,
     );
-    for (const fn of laneFunctions(undefined, route)) registry.register(fn);
-    registry.register(fieldFunction(undefined, route));
-    registry.register(postGradeFunction(route));
-    registry.register(postFullPassFunction(route));
+    for (const fn of laneFunctions(undefined, route)) registerFunctionRegistry(registry, fn);
+    registerFunctionRegistry(registry, fieldFunction(undefined, route));
+    registerFunctionRegistry(registry, postGradeFunction(route));
+    registerFunctionRegistry(registry, postFullPassFunction(route));
   }
   return registry;
 }
 
 export function getFunctionSessions(): FunctionSessions {
-  sessions ??= new FunctionSessions(FREE_PARTICLES_FUNCTION_ID);
+  sessions ??= createFunctionSessions(FREE_PARTICLES_FUNCTION_ID);
   return sessions;
 }

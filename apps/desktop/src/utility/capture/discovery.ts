@@ -182,66 +182,79 @@ export function createBonjourBrowser(
 export type UsbmuxLike = Pick<UsbmuxClient, 'connect'> & {
   listen(h: ListenHandlers): Promise<{ close(): void }>;
 };
-
 /**
  * Keeps the set of attached USB devices from usbmuxd Listen. If usbmuxd is missing or restarts,
  * re-subscribes every `retryMs` (devices are cleared meanwhile).
  */
-export class UsbWatcher {
-  private readonly devices = new Map<number, UsbDevice>();
-  private sub: { close(): void } | null = null;
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  private stopped = false;
+export type UsbWatcher = {
+  readonly devices: Map<number, UsbDevice>;
+  sub: { close(): void } | null;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  stopped: boolean;
+  readonly mux: UsbmuxLike;
+  readonly onChange: () => void;
+  readonly retryMs: number;
+};
 
-  constructor(
-    private readonly mux: UsbmuxLike,
-    private readonly onChange: () => void,
-    private readonly retryMs = 2000,
-  ) {}
+export function createUsbWatcher(
+  mux: UsbmuxLike,
+  onChange: () => void,
+  retryMs = 2000,
+): UsbWatcher {
+  const self: UsbWatcher = {
+    devices: new Map<number, UsbDevice>(),
+    sub: null,
+    timer: undefined,
+    stopped: false,
+    mux,
+    onChange,
+    retryMs,
+  };
+  return self;
+}
 
-  start(): void {
-    this.stopped = false;
-    void this.subscribe();
+export function startUsbWatcher(self: UsbWatcher): void {
+  self.stopped = false;
+  void subscribeUsbWatcher(self);
+}
+
+export function listUsbWatcher(self: UsbWatcher): UsbDevice[] {
+  return [...self.devices.values()].sort((a, b) => a.deviceId - b.deviceId);
+}
+
+export function stopUsbWatcher(self: UsbWatcher): void {
+  self.stopped = true;
+  clearTimeout(self.timer);
+  self.sub?.close();
+  self.sub = null;
+}
+
+async function subscribeUsbWatcher(self: UsbWatcher): Promise<void> {
+  try {
+    const sub = await self.mux.listen({
+      onAttach: (d) => {
+        self.devices.set(d.deviceId, d);
+        self.onChange();
+      },
+      onDetach: (id) => {
+        if (self.devices.delete(id)) self.onChange();
+      },
+      onClose: () => lostUsbWatcher(self),
+    });
+    if (self.stopped) sub.close();
+    else self.sub = sub;
+  } catch {
+    lostUsbWatcher(self);
   }
+}
 
-  list(): UsbDevice[] {
-    return [...this.devices.values()].sort((a, b) => a.deviceId - b.deviceId);
+function lostUsbWatcher(self: UsbWatcher): void {
+  self.sub = null;
+  if (self.devices.size > 0) {
+    self.devices.clear();
+    self.onChange();
   }
-
-  stop(): void {
-    this.stopped = true;
-    clearTimeout(this.timer);
-    this.sub?.close();
-    this.sub = null;
-  }
-
-  private async subscribe(): Promise<void> {
-    try {
-      const sub = await this.mux.listen({
-        onAttach: (d) => {
-          this.devices.set(d.deviceId, d);
-          this.onChange();
-        },
-        onDetach: (id) => {
-          if (this.devices.delete(id)) this.onChange();
-        },
-        onClose: () => this.lost(),
-      });
-      if (this.stopped) sub.close();
-      else this.sub = sub;
-    } catch {
-      this.lost();
-    }
-  }
-
-  private lost(): void {
-    this.sub = null;
-    if (this.devices.size > 0) {
-      this.devices.clear();
-      this.onChange();
-    }
-    if (this.stopped) return;
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.subscribe(), this.retryMs);
-  }
+  if (self.stopped) return;
+  clearTimeout(self.timer);
+  self.timer = setTimeout(() => void subscribeUsbWatcher(self), self.retryMs);
 }

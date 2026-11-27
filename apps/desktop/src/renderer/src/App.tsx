@@ -9,7 +9,13 @@ import {
   getFunctionRegistry,
   getFunctionSessions,
 } from './editor/functions/app-functions';
-import { type EditableFunction } from './editor/functions/registry';
+import {
+  type EditableFunction,
+  listFunctionRegistry,
+  subscribeFunctionRegistry,
+  findFunctionRegistry,
+  cycleFunctionRegistry,
+} from './editor/functions/registry';
 import { functionCycleStep } from './editor/functions/shortcut';
 import defaultAccelerationGlsl from './fixtures/acceleration-default.glsl?raw';
 import { useDebugViewToggle } from './capture/view/shortcut';
@@ -25,6 +31,16 @@ import { useLook } from './look/useLook';
 import { usePanicKeys } from './ui/FailureControl';
 import { LoadScreen, StatusBar } from './ui/StatusBar';
 import { useSketchFile, type Notice } from './ui/useSketchFile';
+import {
+  setDiagnosticsFunctionSessions,
+  activeFunctionSessions,
+  diagnosticsFunctionSessions,
+  dirtyIdsFunctionSessions,
+  subscribeFunctionSessions,
+  offerLiveFunctionSessions,
+  selectFunctionSessions,
+  textFunctionSessions,
+} from './editor/functions/sessions';
 
 const NOTICE_MS = 3000;
 // Build-time switch. The hook module is only reachable through a dynamic import behind this
@@ -45,7 +61,7 @@ function wireEngineEvents(): void {
   if (wired) return;
   wired = true;
   getEngineClient().on('function.diagnostics', (e) =>
-    getFunctionSessions().setDiagnostics(e.id, e.diagnostics),
+    setDiagnosticsFunctionSessions(getFunctionSessions(), e.id, e.diagnostics),
   );
 }
 
@@ -69,22 +85,27 @@ export function App() {
   const [stage3Open] = useStage3Toggle();
   const registry = appRegistry();
   const sessions = getFunctionSessions();
-  const [functions, setFunctions] = useState<readonly EditableFunction[]>(() => registry.list());
-  const [activeId, setActiveId] = useState(sessions.active);
+  const [functions, setFunctions] = useState<readonly EditableFunction[]>(() =>
+    listFunctionRegistry(registry),
+  );
+  const [activeId, setActiveId] = useState(activeFunctionSessions(sessions));
   const [diagnostics, setDiagnostics] = useState<readonly EditorDiagnostic[]>(() =>
-    sessions.diagnostics(sessions.active),
+    diagnosticsFunctionSessions(sessions, activeFunctionSessions(sessions)),
   );
   const [dirtyIds, setDirtyIds] = useState<readonly string[]>([]);
   const [fnNotice, setFnNotice] = useState<Notice | null>(null);
-  useEffect(() => registry.subscribe(() => setFunctions(registry.list())), [registry]);
+  useEffect(
+    () => subscribeFunctionRegistry(registry, () => setFunctions(listFunctionRegistry(registry))),
+    [registry],
+  );
   useEffect(() => {
     const sync = () => {
-      setActiveId(sessions.active);
-      setDiagnostics(sessions.diagnostics(sessions.active));
-      setDirtyIds(sessions.dirtyIds());
+      setActiveId(activeFunctionSessions(sessions));
+      setDiagnostics(diagnosticsFunctionSessions(sessions, activeFunctionSessions(sessions)));
+      setDirtyIds(dirtyIdsFunctionSessions(sessions));
     };
     sync();
-    return sessions.subscribe(sync);
+    return subscribeFunctionSessions(sessions, sync);
   }, [sessions]);
   const active = functions.find((f) => f.id === activeId) ?? functions[0]!;
   const file = useSketchFile(active.sketch, window.api?.sketch, {
@@ -106,13 +127,14 @@ export function App() {
     if (!live || !shownLoaded || offered.current === live) return;
     offered.current = live;
     for (const [id, text] of Object.entries(live.sources)) {
-      if (sessions.offerLive(id, text) && id === sessions.active) showDraft(text);
+      if (offerLiveFunctionSessions(sessions, id, text) && id === activeFunctionSessions(sessions))
+        showDraft(text);
     }
   }, [live, sessions, showDraft, shownLoaded]);
 
   const selectFunction = useCallback(
     (id: string) => {
-      if (registry.get(id)) sessions.select(id);
+      if (findFunctionRegistry(registry, id)) selectFunctionSessions(sessions, id);
     },
     [registry, sessions],
   );
@@ -121,8 +143,8 @@ export function App() {
       const step = functionCycleStep(e);
       if (step === 0) return;
       e.preventDefault();
-      const next = registry.cycle(sessions.active, step);
-      if (next) sessions.select(next.id);
+      const next = cycleFunctionRegistry(registry, activeFunctionSessions(sessions), step);
+      if (next) selectFunctionSessions(sessions, next.id);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -141,7 +163,7 @@ export function App() {
         });
         noticeTimer.current = setTimeout(() => setFnNotice(null), NOTICE_MS * 2);
       } else if (r.diagnostics) {
-        sessions.setDiagnostics(fn.id, r.diagnostics);
+        setDiagnosticsFunctionSessions(sessions, fn.id, r.diagnostics);
       }
     },
     [sessions],
@@ -164,25 +186,29 @@ export function App() {
         // Stage-1 hook: always the free-particles function; its text is put in the editor only
         // while that function is the one shown.
         adopt: (text) => {
-          if (sessions.active === FREE_PARTICLES_FUNCTION_ID) adoptRef.current(text);
+          if (activeFunctionSessions(sessions) === FREE_PARTICLES_FUNCTION_ID)
+            adoptRef.current(text);
         },
         functions: {
           list: () =>
-            registry
-              .list()
-              .map((f) => ({ id: f.id, label: f.label, sketch: f.sketch, file: f.file })),
-          active: () => sessions.active,
+            listFunctionRegistry(registry).map((f) => ({
+              id: f.id,
+              label: f.label,
+              sketch: f.sketch,
+              file: f.file,
+            })),
+          active: () => activeFunctionSessions(sessions),
           select: (id) => selectFunction(id),
-          text: (id) => sessions.text(id),
-          dirty: () => sessions.dirtyIds(),
+          text: (id) => textFunctionSessions(sessions, id),
+          dirty: () => dirtyIdsFunctionSessions(sessions),
           apply: async (id, text) => {
-            const fn = registry.get(id);
+            const fn = findFunctionRegistry(registry, id);
             if (!fn) throw new Error(`unknown function ${id}`);
             const r = await fn.apply(text);
-            if (r.diagnostics) sessions.setDiagnostics(id, r.diagnostics);
+            if (r.diagnostics) setDiagnosticsFunctionSessions(sessions, id, r.diagnostics);
             return { status: r.status, diagnostics: r.diagnostics?.length ?? null };
           },
-          diagnostics: (id) => sessions.diagnostics(id),
+          diagnostics: (id) => diagnosticsFunctionSessions(sessions, id),
         },
       });
     });
@@ -239,7 +265,7 @@ export function App() {
           void getEngineClient()
             .request('compiler.restart', {})
             .then(() => {
-              const text = sessions.text(active.id);
+              const text = textFunctionSessions(sessions, active.id);
               if (text !== null) void applyActive(active, text);
             });
         }}

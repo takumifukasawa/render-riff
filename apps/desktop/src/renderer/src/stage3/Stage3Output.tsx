@@ -4,7 +4,7 @@
 // may click it), but the output never needs focus: the editor forwards the same input.
 import { useEffect, useRef } from 'react';
 import { useEngineEvent } from '../host/engine-client';
-import { getOutputSurfaces } from '../host/surfaces';
+import { getOutputSurfaces, attachOutputSurfaces } from '../host/surfaces';
 import { fit16x9, useStage3Input } from './stage3-shell';
 
 export function Stage3Output({ open }: { open: boolean }) {
@@ -18,7 +18,7 @@ function Stage3OutputCanvas() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    return getOutputSurfaces().attach('stage3', canvas);
+    return attachOutputSurfaces(getOutputSurfaces(), 'stage3', canvas);
   }, []);
   useStage3Input(canvasRef, state);
   useEffect(() => {

@@ -40,128 +40,136 @@ fn turbo(t0: f32) -> vec3<f32> {
   return vec4(turbo((d - u.near) / span), 1.0);
 }
 `;
-
-export class DepthGpu {
+export type DepthGpu = {
   /** Number of queue.submit calls made by this instance (evidence for "no GPU work when hidden"). */
-  submits = 0;
-  private readonly context: GPUCanvasContext;
-  private readonly format: GPUTextureFormat;
-  private readonly pipeline: GPURenderPipeline;
-  private readonly uniform: GPUBuffer;
-  private texture: GPUTexture | null = null;
-  private bind: GPUBindGroup | null = null;
-  private destroyed = false;
+  submits: number;
+  context: GPUCanvasContext;
+  format: GPUTextureFormat;
+  pipeline: GPURenderPipeline;
+  uniform: GPUBuffer;
+  texture: GPUTexture | null;
+  bind: GPUBindGroup | null;
+  destroyed: boolean;
+  readonly device: GPUDevice;
+  readonly canvas: HTMLCanvasElement;
+};
 
-  constructor(
-    private readonly device: GPUDevice,
-    private readonly canvas: HTMLCanvasElement,
-  ) {
-    const ctx = canvas.getContext('webgpu');
-    if (!ctx) throw new Error('webgpu canvas context unavailable');
-    this.context = ctx;
-    this.format = navigator.gpu.getPreferredCanvasFormat();
-    this.context.configure({ device, format: this.format, alphaMode: 'opaque' });
-    const module = device.createShaderModule({ code: DEPTH_WGSL });
-    this.pipeline = device.createRenderPipeline({
-      layout: 'auto',
-      vertex: { module, entryPoint: 'vs' },
-      fragment: { module, entryPoint: 'fs', targets: [{ format: this.format }] },
-      primitive: { topology: 'triangle-list' },
-    });
-    this.uniform = device.createBuffer({
-      size: 64,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-  }
+export function createDepthGpu(device: GPUDevice, canvas: HTMLCanvasElement): DepthGpu {
+  const ctx = canvas.getContext('webgpu');
+  const self = {
+    submits: 0,
+    texture: null,
+    bind: null,
+    destroyed: false,
+    device,
+    canvas,
+  } as DepthGpu;
+  if (!ctx) throw new Error('webgpu canvas context unavailable');
+  self.context = ctx;
+  self.format = navigator.gpu.getPreferredCanvasFormat();
+  self.context.configure({ device, format: self.format, alphaMode: 'opaque' });
+  const module = device.createShaderModule({ code: DEPTH_WGSL });
+  self.pipeline = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: { module, entryPoint: 'vs' },
+    fragment: { module, entryPoint: 'fs', targets: [{ format: self.format }] },
+    primitive: { topology: 'triangle-list' },
+  });
+  self.uniform = device.createBuffer({
+    size: 64,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  return self;
+}
 
-  /**
-   * Upload tightly packed f32 depth (width*height) and draw with the given range. `uv` maps output
-   * (upright) UV to sensor UV (shared/orientation.ts); the canvas must already have the upright size.
-   */
-  draw(
-    depth: Float32Array,
-    width: number,
-    height: number,
-    near: number,
-    far: number,
-    uv: Affine2x3 = IDENTITY_UV,
-  ): void {
-    if (this.destroyed) return;
-    // Untrusted dims: never size a texture from them unvalidated.
-    if (!isSaneSection(width, height, depth.byteLength, 4)) return;
-    const d = this.device;
-    if (!this.texture || this.texture.width !== width || this.texture.height !== height) {
-      this.texture?.destroy();
-      this.texture = d.createTexture({
-        size: [width, height],
-        format: 'r32float',
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-      });
-      this.bind = d.createBindGroup({
-        layout: this.pipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: this.texture.createView() },
-          { binding: 1, resource: { buffer: this.uniform } },
-        ],
-      });
-    }
-    d.queue.writeTexture(
-      { texture: this.texture },
-      depth as Float32Array<ArrayBuffer>,
-      { bytesPerRow: width * 4 },
-      [width, height],
-    );
-    const [ir, ig, ib] = INVALID_DEPTH_RGB;
-    d.queue.writeBuffer(
-      this.uniform,
-      0,
-      new Float32Array([
-        near,
-        far,
-        this.canvas.width,
-        this.canvas.height,
-        ir,
-        ig,
-        ib,
-        1,
-        uv[0],
-        uv[1],
-        uv[2],
-        0,
-        uv[3],
-        uv[4],
-        uv[5],
-        0,
-      ]),
-    );
-    const enc = d.createCommandEncoder();
-    const pass = enc.beginRenderPass({
-      colorAttachments: [
-        {
-          view: this.context.getCurrentTexture().createView(),
-          loadOp: 'clear',
-          storeOp: 'store',
-          clearValue: { r: 0, g: 0, b: 0, a: 1 },
-        },
+/**
+ * Upload tightly packed f32 depth (width*height) and draw with the given range. `uv` maps output
+ * (upright) UV to sensor UV (shared/orientation.ts); the canvas must already have the upright size.
+ */
+export function drawDepthGpu(
+  self: DepthGpu,
+  depth: Float32Array,
+  width: number,
+  height: number,
+  near: number,
+  far: number,
+  uv: Affine2x3 = IDENTITY_UV,
+): void {
+  if (self.destroyed) return;
+  // Untrusted dims: never size a texture from them unvalidated.
+  if (!isSaneSection(width, height, depth.byteLength, 4)) return;
+  const d = self.device;
+  if (!self.texture || self.texture.width !== width || self.texture.height !== height) {
+    self.texture?.destroy();
+    self.texture = d.createTexture({
+      size: [width, height],
+      format: 'r32float',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    self.bind = d.createBindGroup({
+      layout: self.pipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: self.texture.createView() },
+        { binding: 1, resource: { buffer: self.uniform } },
       ],
     });
-    pass.setPipeline(this.pipeline);
-    pass.setBindGroup(0, this.bind!);
-    pass.draw(3);
-    pass.end();
-    d.queue.submit([enc.finish()]);
-    this.submits++;
   }
+  d.queue.writeTexture(
+    { texture: self.texture },
+    depth as Float32Array<ArrayBuffer>,
+    { bytesPerRow: width * 4 },
+    [width, height],
+  );
+  const [ir, ig, ib] = INVALID_DEPTH_RGB;
+  d.queue.writeBuffer(
+    self.uniform,
+    0,
+    new Float32Array([
+      near,
+      far,
+      self.canvas.width,
+      self.canvas.height,
+      ir,
+      ig,
+      ib,
+      1,
+      uv[0],
+      uv[1],
+      uv[2],
+      0,
+      uv[3],
+      uv[4],
+      uv[5],
+      0,
+    ]),
+  );
+  const enc = d.createCommandEncoder();
+  const pass = enc.beginRenderPass({
+    colorAttachments: [
+      {
+        view: self.context.getCurrentTexture().createView(),
+        loadOp: 'clear',
+        storeOp: 'store',
+        clearValue: { r: 0, g: 0, b: 0, a: 1 },
+      },
+    ],
+  });
+  pass.setPipeline(self.pipeline);
+  pass.setBindGroup(0, self.bind!);
+  pass.draw(3);
+  pass.end();
+  d.queue.submit([enc.finish()]);
+  self.submits++;
+}
 
-  destroy(): void {
-    if (this.destroyed) return;
-    this.destroyed = true;
-    this.texture?.destroy();
-    this.uniform.destroy();
-    try {
-      this.context.unconfigure();
-    } catch {
-      /* canvas may be gone */
-    }
+export function destroyDepthGpu(self: DepthGpu): void {
+  if (self.destroyed) return;
+  self.destroyed = true;
+  self.texture?.destroy();
+  self.uniform.destroy();
+  try {
+    self.context.unconfigure();
+  } catch {
+    /* canvas may be gone */
   }
 }

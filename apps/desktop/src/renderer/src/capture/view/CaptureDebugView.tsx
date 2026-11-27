@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CaptureCandidate, CaptureStatus } from '../../../../shared/capture';
-import { getAppHost } from '../../host/app-host';
+import { getAppDevice, getAppHost } from '../../host/app-host';
 import { parseCaptureTarget } from '../target';
 import { legendStops, DEFAULT_FAR_M, DEFAULT_NEAR_M } from './colormap';
-import { CaptureDebugView as Controller, type Panels, type ViewStats } from './debug-view';
+import {
+  CaptureDebugView as Controller,
+  type Panels,
+  type ViewStats,
+  createCaptureDebugView,
+  showCaptureDebugView,
+  disposeCaptureDebugView,
+  setRangeCaptureDebugView,
+  setMaskAlphaCaptureDebugView,
+} from './debug-view';
 import { AUTOSHOW } from './shortcut';
 import { getDebugSource } from './source';
 import { listOptions, WIFI_HINT } from './list-options';
@@ -166,19 +175,19 @@ function PanelBody() {
     };
     if (!source || Object.values(p).some((c) => !c)) return;
     const panels = p as Panels;
-    const c = new Controller({
+    const c = createCaptureDebugView({
       source,
       panels,
       // Output-side surface: the host's device, ingest scheduled in the host's one loop.
-      getDevice: () => getAppHost().device,
+      getDevice: () => getAppDevice(),
       requestFrame: (cb) => getAppHost().requestFrame(() => cb()),
       cancelFrame: (h) => getAppHost().cancelFrame(h),
       onStats: setStats,
     });
     ctl.current = c;
-    c.show();
+    showCaptureDebugView(c);
     return () => {
-      c.dispose();
+      disposeCaptureDebugView(c);
       ctl.current = null;
     };
   }, []);
@@ -191,8 +200,14 @@ function PanelBody() {
       .connect(parseCaptureTarget(import.meta.env['VITE_CAPTURE_TARGET'] as string | undefined))
       .catch((e: unknown) => console.warn('[capture-view] autoconnect failed', e));
   }, []);
-  useEffect(() => ctl.current?.setRange(range[0], range[1]), [range]);
-  useEffect(() => ctl.current?.setMaskAlpha(maskAlpha), [maskAlpha]);
+  useEffect(
+    () => (ctl.current ? setRangeCaptureDebugView(ctl.current, range[0], range[1]) : undefined),
+    [range],
+  );
+  useEffect(
+    () => (ctl.current ? setMaskAlphaCaptureDebugView(ctl.current, maskAlpha) : undefined),
+    [maskAlpha],
+  );
 
   const dev = status?.device;
   return (

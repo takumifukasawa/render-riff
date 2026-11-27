@@ -12,6 +12,7 @@ import {
   encodeUsbmuxPacket,
   toNetworkPort,
   type UsbDevice,
+  createUsbmuxClient,
 } from './usbmux';
 
 function until(cond: () => boolean, ms = 2000): Promise<void> {
@@ -52,7 +53,7 @@ describe('UsbmuxClient against a fake usbmuxd', () => {
   let client: UsbmuxClient;
   beforeEach(async () => {
     mux = await startFakeUsbmuxd();
-    client = new UsbmuxClient({ socketPath: mux.socketPath, timeoutMs: 1000 });
+    client = createUsbmuxClient({ socketPath: mux.socketPath, timeoutMs: 1000 });
   });
   afterEach(async () => {
     await mux.close();
@@ -105,7 +106,7 @@ describe('UsbmuxClient against a fake usbmuxd', () => {
     });
     await new Promise<void>((r) => server.listen(path, r));
     try {
-      const c = new UsbmuxClient({ socketPath: path, timeoutMs: 1000 });
+      const c = createUsbmuxClient({ socketPath: path, timeoutMs: 1000 });
       await expect(
         c.listen({ onAttach: () => {}, onDetach: () => {}, onClose: () => {} }),
       ).rejects.toThrow(/bad packet length/);
@@ -157,7 +158,7 @@ describe('UsbmuxClient against a fake usbmuxd', () => {
   });
 
   it('fails fast when usbmuxd is not there', async () => {
-    const c = new UsbmuxClient({ socketPath: `${mux.socketPath}.missing`, timeoutMs: 500 });
+    const c = createUsbmuxClient({ socketPath: `${mux.socketPath}.missing`, timeoutMs: 500 });
     await expect(c.listDevices()).rejects.toThrow(/usbmux/);
   });
 });

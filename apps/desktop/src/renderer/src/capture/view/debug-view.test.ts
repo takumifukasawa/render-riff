@@ -4,18 +4,16 @@ import type { CapturedFrame, CaptureSource } from '../capture-source';
 
 const gpu = vi.hoisted(() => ({ created: 0, destroyed: 0, draws: 0 }));
 vi.mock('./depth-gpu', () => ({
-  DepthGpu: class {
-    submits = 0;
-    constructor() {
-      gpu.created++;
-    }
-    draw() {
-      this.submits++;
-      gpu.draws++;
-    }
-    destroy() {
-      gpu.destroyed++;
-    }
+  createDepthGpu: () => {
+    gpu.created++;
+    return { submits: 0 };
+  },
+  drawDepthGpu: (self: { submits: number }) => {
+    self.submits++;
+    gpu.draws++;
+  },
+  destroyDepthGpu: () => {
+    gpu.destroyed++;
   },
 }));
 vi.mock('./jpeg', () => ({
@@ -23,7 +21,15 @@ vi.mock('./jpeg', () => ({
   decodeJpeg: async () => ({ source: {}, width: 4, height: 3, close() {} }),
 }));
 
-import { CaptureDebugView, type Panels } from './debug-view';
+import {
+  type Panels,
+  createCaptureDebugView,
+  showCaptureDebugView,
+  skippedCaptureDebugView,
+  hideCaptureDebugView,
+  hasGpuResourcesCaptureDebugView,
+  setRangeCaptureDebugView,
+} from './debug-view';
 
 function fakeSource() {
   const cbs = new Set<(f: CapturedFrame) => void>();
@@ -99,7 +105,7 @@ describe('CaptureDebugView hidden / shown', () => {
   it('does no GPU work and holds no subscription while hidden', async () => {
     const { source, emit, count } = fakeSource();
     const raf: (() => void)[] = [];
-    const view = new CaptureDebugView({
+    const view = createCaptureDebugView({
       source,
       panels: panels(),
       getDevice: () => ({}) as GPUDevice,
@@ -112,7 +118,7 @@ describe('CaptureDebugView hidden / shown', () => {
     expect(raf.length).toBe(0);
     expect(gpu.created).toBe(0);
 
-    view.show();
+    showCaptureDebugView(view);
     expect(count()).toBe(1);
     emit(2);
     emit(3);
@@ -120,15 +126,15 @@ describe('CaptureDebugView hidden / shown', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(gpu.created).toBe(1);
     expect(gpu.draws).toBe(1); // newest frame only
-    expect(view.skipped).toBe(1);
+    expect(skippedCaptureDebugView(view)).toBe(1);
 
-    view.hide();
+    hideCaptureDebugView(view);
     expect(count()).toBe(0);
     expect(gpu.destroyed).toBe(1);
-    expect(view.hasGpuResources).toBe(false);
+    expect(hasGpuResourcesCaptureDebugView(view)).toBe(false);
     const drawsAtHide = gpu.draws;
     emit(4);
-    view.setRange(1, 2);
+    setRangeCaptureDebugView(view, 1, 2);
     raf.splice(0).forEach((f) => f());
     await new Promise((r) => setTimeout(r, 0));
     expect(gpu.draws).toBe(drawsAtHide);
@@ -139,7 +145,7 @@ describe('CaptureDebugView hidden / shown', () => {
     const { source, emit } = fakeSource();
     const raf: (() => void)[] = [];
     const stats: number[] = [];
-    const view = new CaptureDebugView({
+    const view = createCaptureDebugView({
       source,
       panels: panels(),
       getDevice: () => ({}) as GPUDevice,
@@ -147,7 +153,7 @@ describe('CaptureDebugView hidden / shown', () => {
       requestFrame: (cb) => raf.push(cb),
       cancelFrame: () => {},
     });
-    view.show();
+    showCaptureDebugView(view);
     emit(1);
     raf.splice(0).forEach((f) => f());
     await new Promise((r) => setTimeout(r, 0));
@@ -158,7 +164,7 @@ describe('CaptureDebugView hidden / shown', () => {
     const { source, emit } = fakeSource();
     const bad = vi.fn();
     const raf: (() => void)[] = [];
-    const view = new CaptureDebugView({
+    const view = createCaptureDebugView({
       source: {
         ...source,
         onFrame: (cb) =>
@@ -178,7 +184,7 @@ describe('CaptureDebugView hidden / shown', () => {
       requestFrame: (cb) => raf.push(cb),
       cancelFrame: () => {},
     });
-    view.show();
+    showCaptureDebugView(view);
     emit(1);
     raf.splice(0).forEach((f) => f());
     await new Promise((r) => setTimeout(r, 0));
@@ -193,7 +199,7 @@ describe('CaptureDebugView orientation', () => {
     const { source, emit } = fakeSource();
     const raf: (() => void)[] = [];
     const p = panels();
-    const view = new CaptureDebugView({
+    const view = createCaptureDebugView({
       source,
       panels: p,
       getDevice: () => ({}) as GPUDevice,
@@ -201,7 +207,7 @@ describe('CaptureDebugView orientation', () => {
       requestFrame: (cb) => raf.push(cb),
       cancelFrame: () => {},
     });
-    view.show();
+    showCaptureDebugView(view);
     emit(1);
     raf.splice(0).forEach((f) => f());
     await new Promise((r) => setTimeout(r, 0));

@@ -1,6 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { describeStatus, Engine, type EngineStatus } from './engine';
+import {
+  describeStatus,
+  type EngineStatus,
+  createEngine,
+  initEngine,
+  startEngine,
+  stopEngine,
+  getStatusEngine,
+  setFreeParticlesPausedEngine,
+  isFreeParticlesPausedEngine,
+  setMidiSourceEngine,
+  applyComputeEngine,
+  getStatsEngine,
+  supersedeEngine,
+  applyRenderEngine,
+  subscribeEngine,
+  getDeviceEngine,
+  disposeEngine,
+  applyGroupEngine,
+} from './engine';
 import { fakeFrames, fakeGpu } from './testing/fake-gpu';
+import {
+  graphJSONRenderHost,
+  setRenderResolutionRenderHost,
+  statsRenderHost,
+} from '../host/render-host';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const INITIAL = '/* initial compute */';
@@ -9,7 +33,7 @@ const quietLog = { log: () => {}, warn: () => {}, error: () => {} };
 function setup(particleCount = 1000) {
   const g = fakeGpu();
   const f = fakeFrames();
-  const engine = new Engine({
+  const engine = createEngine({
     initialComputeWgsl: INITIAL,
     particleCount,
     gpu: g.gpu,
@@ -27,26 +51,26 @@ describe('Engine', () => {
   it('initializes once under StrictMode-style double effects and runs one loop', async () => {
     const { g, f, engine } = setup();
     // mount -> cleanup -> mount (React StrictMode dev behaviour)
-    const p1 = engine.init(g.canvas);
-    engine.start();
-    engine.stop();
-    const p2 = engine.init(g.canvas);
-    engine.start();
+    const p1 = initEngine(engine, g.canvas);
+    startEngine(engine);
+    stopEngine(engine);
+    const p2 = initEngine(engine, g.canvas);
+    startEngine(engine);
     expect(p2).toBe(p1);
     await p1;
     expect(g.rawGpu.requestAdapter).toHaveBeenCalledTimes(1);
     expect(g.adapter.requestDevice).toHaveBeenCalledTimes(1);
     expect(engine.initCount).toBe(1);
     expect(f.pendingCount).toBe(1);
-    engine.start();
+    startEngine(engine);
     expect(f.pendingCount).toBe(1);
-    expect(engine.getStatus().state).toBe('running');
+    expect(getStatusEngine(engine).state).toBe('running');
   });
 
   it('allocates particle storage for the configured count and dispatches every frame', async () => {
     const { g, f, engine, lastCompute } = setup(1_000_000);
-    await engine.init(g.canvas);
-    engine.start();
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
     f.tick();
     const sizes = g.device.createBuffer.mock.calls.map(([d]) => d.size);
     expect(sizes).toContain(32_000_000);
@@ -63,10 +87,10 @@ describe('Engine', () => {
 
   it('draws on the host render graph: view stage1 at the render resolution, presented into the canvas', async () => {
     const { g, f, engine } = setup();
-    await engine.init(g.canvas);
-    engine.start();
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
     f.tick();
-    const json = engine.host.graphJSON()!;
+    const json = graphJSONRenderHost(engine.host)!;
     expect(json.views).toEqual([
       expect.objectContaining({
         name: 'stage1',
@@ -115,7 +139,7 @@ describe('Engine', () => {
     f.tick();
     f.tick();
     expect(graphTextures()).toHaveLength(7);
-    engine.host.setRenderResolution('native');
+    setRenderResolutionRenderHost(engine.host, 'native');
     f.tick();
     f.tick();
     expect(graphTextures().map((t) => `${t.width}x${t.height}`)).toEqual([
@@ -123,15 +147,15 @@ describe('Engine', () => {
       ...['640x200', '320x100', '320x100', '640x200', '640x200', '640x200', '640x200'],
     ]);
     // stop: the view is gone (no more graph frames for it)
-    engine.stop();
-    expect(engine.host.stats().render.views).toEqual([]);
+    stopEngine(engine);
+    expect(statsRenderHost(engine.host).render.views).toEqual([]);
   });
 
   it('T406: dispatches once per fixed step the accumulator gives, in ONE submit per frame', async () => {
     const g = fakeGpu();
     const f = fakeFrames();
     // 16 ms ticks over 8 ms steps: the accumulator gives 2 steps per tick
-    const engine = new Engine({
+    const engine = createEngine({
       initialComputeWgsl: INITIAL,
       particleCount: 1000,
       gpu: g.gpu,
@@ -140,8 +164,8 @@ describe('Engine', () => {
       fixedDt: 0.008,
       log: quietLog,
     });
-    await engine.init(g.canvas);
-    engine.start();
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
     f.tick(); // first frame: one nominal step
     const dispatches = () => g.computeSetPipeline.length;
     const submits = () => g.device.queue.submit.mock.calls.length;
@@ -162,20 +186,20 @@ describe('Engine', () => {
 
   it('setFreeParticlesPaused skips the compute dispatch and keeps drawing; resume steps again', async () => {
     const { g, f, engine } = setup();
-    await engine.init(g.canvas);
-    engine.start();
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
     f.tick();
     const steps = () => g.computeSetPipeline.length;
     expect(steps()).toBe(1);
-    engine.setFreeParticlesPaused(true);
-    expect(engine.isFreeParticlesPaused()).toBe(true);
+    setFreeParticlesPausedEngine(engine, true);
+    expect(isFreeParticlesPausedEngine(engine)).toBe(true);
     const particleDraws = () => g.draws.filter((n) => n === 1000).length;
     const draws = particleDraws();
     f.tick();
     f.tick();
     expect(steps()).toBe(1); // no new dispatch
     expect(particleDraws()).toBe(draws + 2); // the draw continues
-    engine.setFreeParticlesPaused(false);
+    setFreeParticlesPausedEngine(engine, false);
     f.tick();
     expect(steps()).toBe(2);
   });
@@ -185,9 +209,9 @@ describe('Engine', () => {
     const slots = new Float32Array(16);
     slots[0] = 0.5;
     slots[15] = 1;
-    engine.setMidiSource(() => slots);
-    await engine.init(g.canvas);
-    engine.start();
+    setMidiSourceEngine(engine, () => slots);
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
     f.tick();
     const calls = g.device.queue.writeBuffer.mock.calls.filter(
       ([b]) => (b as GPUBuffer).label === 'params',
@@ -200,14 +224,14 @@ describe('Engine', () => {
 
   it('swaps a new compute pipeline at the next frame and keeps the particle buffers', async () => {
     const { g, f, engine, lastCompute } = setup();
-    await engine.init(g.canvas);
-    engine.start();
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
     f.tick();
     const buffers = g.device.createBuffer.mock.calls.length;
     const bindGroup = g.computeSetBindGroup.at(-1);
 
     let settled = false;
-    const applying = engine.applyCompute('/* alt */', 1).then((r) => {
+    const applying = applyComputeEngine(engine, '/* alt */', 1).then((r) => {
       settled = true;
       return r;
     });
@@ -226,14 +250,14 @@ describe('Engine', () => {
     expect(layouts[1]).toBe(layouts[0]);
     expect(g.device.createBuffer.mock.calls.length).toBe(buffers);
     expect(g.computeSetBindGroup.at(-1)).toBe(bindGroup);
-    expect(engine.getStats().computeRevision).toBe(1);
+    expect(getStatsEngine(engine).computeRevision).toBe(1);
   });
 
   it('keeps rendering the last good pipeline and returns diagnostics on failure', async () => {
     const { g, f, engine, lastCompute } = setup();
-    await engine.init(g.canvas);
-    engine.start();
-    const r = await engine.applyCompute('BROKEN', 1);
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
+    const r = await applyComputeEngine(engine, 'BROKEN', 1);
     expect(r.status).toBe('failed');
     expect(r.messages).toEqual([
       { type: 'error', message: 'bad', lineNum: 1, linePos: 1, offset: 0, length: 6 },
@@ -244,11 +268,11 @@ describe('Engine', () => {
 
   it('drops a late result of an older revision', async () => {
     const { g, f, engine, lastCompute } = setup();
-    await engine.init(g.canvas);
-    engine.start();
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
     const open = g.gate('/* slow */');
-    const slow = engine.applyCompute('/* slow */', 1);
-    const fast = engine.applyCompute('/* fast */', 2);
+    const slow = applyComputeEngine(engine, '/* slow */', 1);
+    const fast = applyComputeEngine(engine, '/* fast */', 2);
     await flush();
     f.tick();
     expect((await fast).status).toBe('applied');
@@ -258,17 +282,17 @@ describe('Engine', () => {
     expect(lastCompute()?.code).toBe('/* fast */');
     // A revision not newer than the latest is stale without compiling.
     const before = g.device.createShaderModule.mock.calls.length;
-    expect((await engine.applyCompute('/* old */', 2)).status).toBe('stale');
+    expect((await applyComputeEngine(engine, '/* old */', 2)).status).toBe('stale');
     expect(g.device.createShaderModule.mock.calls.length).toBe(before);
   });
 
   it('drops a staged pipeline superseded by a newer (failing) revision', async () => {
     const { g, f, engine, lastCompute } = setup();
-    await engine.init(g.canvas);
-    engine.start();
-    const first = engine.applyCompute('/* ok */', 1);
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
+    const first = applyComputeEngine(engine, '/* ok */', 1);
     await flush(); // staged, no frame yet
-    const second = engine.applyCompute('BROKEN', 2);
+    const second = applyComputeEngine(engine, 'BROKEN', 2);
     expect((await first).status).toBe('stale');
     expect((await second).status).toBe('failed');
     f.tick();
@@ -277,123 +301,123 @@ describe('Engine', () => {
 
   it('supersede: an older build is not swapped in when the newer revision never reaches the engine', async () => {
     const { g, f, engine, lastCompute } = setup();
-    await engine.init(g.canvas);
-    engine.start();
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
     const open = g.gate('/* A */');
-    const a = engine.applyCompute('/* A */', 1);
+    const a = applyComputeEngine(engine, '/* A */', 1);
     await flush(); // A is building
-    engine.supersede('compute', 2); // B issued upstream; it fails before the engine
+    supersedeEngine(engine, 'compute', 2); // B issued upstream; it fails before the engine
     open();
     expect((await a).status).toBe('stale');
     f.tick();
     expect(lastCompute()?.code).toBe(INITIAL);
-    expect(engine.getStats().computeRevision).toBeNull();
+    expect(getStatsEngine(engine).computeRevision).toBeNull();
   });
 
   it('supersede resolves a staged older revision as stale; the superseding one still applies', async () => {
     const { g, f, engine, lastCompute } = setup();
-    await engine.init(g.canvas);
-    engine.start();
-    const a = engine.applyCompute('/* A */', 1);
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
+    const a = applyComputeEngine(engine, '/* A */', 1);
     await flush(); // staged, no frame yet
-    engine.supersede('compute', 2);
+    supersedeEngine(engine, 'compute', 2);
     expect((await a).status).toBe('stale');
     f.tick();
     expect(lastCompute()?.code).toBe(INITIAL);
-    const b = engine.applyCompute('/* B */', 2);
+    const b = applyComputeEngine(engine, '/* B */', 2);
     await flush();
     f.tick();
     expect((await b).status).toBe('applied');
-    expect(engine.getStats().computeRevision).toBe(2);
+    expect(getStatsEngine(engine).computeRevision).toBe(2);
   });
 
   it('frame loop not running: the apply swaps immediately and resolves applied (no first frame)', async () => {
     const { g, f, engine, lastCompute } = setup();
-    await engine.init(g.canvas); // never started
+    await initEngine(engine, g.canvas); // never started
     expect(f.pendingCount).toBe(0);
-    const r = await engine.applyCompute('/* alt */', 1);
+    const r = await applyComputeEngine(engine, '/* alt */', 1);
     expect(r.status).toBe('applied');
     expect(r.timings.firstFrameAt).toBeNull();
-    expect(engine.getStats().computeRevision).toBe(1);
-    engine.start();
+    expect(getStatsEngine(engine).computeRevision).toBe(1);
+    startEngine(engine);
     f.tick();
     expect(lastCompute()?.code).toBe('/* alt */');
   });
 
   it('stop() with a staged apply swaps it and resolves applied; later applies do not hang', async () => {
     const { g, f, engine } = setup();
-    await engine.init(g.canvas);
-    engine.start();
-    const staged = engine.applyCompute('/* a */', 1);
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
+    const staged = applyComputeEngine(engine, '/* a */', 1);
     await flush(); // staged, waiting for a frame
-    engine.stop();
+    stopEngine(engine);
     expect(await staged).toMatchObject({ status: 'applied', revision: 1 });
-    expect(engine.getStats().computeRevision).toBe(1);
-    expect((await engine.applyCompute('/* b */', 2)).status).toBe('applied');
-    expect(engine.getStats().computeRevision).toBe(2);
+    expect(getStatsEngine(engine).computeRevision).toBe(1);
+    expect((await applyComputeEngine(engine, '/* b */', 2)).status).toBe('applied');
+    expect(getStatsEngine(engine).computeRevision).toBe(2);
     expect(f.pendingCount).toBe(0);
   });
 
   it('applies a render shader through the same path', async () => {
     const { g, f, engine } = setup();
-    await engine.init(g.canvas);
-    engine.start();
-    const applying = engine.applyRender('/* render2 */', 1);
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
+    const applying = applyRenderEngine(engine, '/* render2 */', 1);
     await flush();
     f.tick();
     expect((await applying).status).toBe('applied');
-    expect(engine.getStats().renderRevision).toBe(1);
+    expect(getStatsEngine(engine).renderRevision).toBe(1);
   });
 
   it('device loss: status recovering, no GPU state, then restored from the last-good sources', async () => {
     const { g, f, engine, lastCompute } = setup();
     const seen: EngineStatus[] = [];
-    engine.subscribe((s) => seen.push(s));
-    await engine.init(g.canvas);
-    engine.start();
+    subscribeEngine(engine, (s) => seen.push(s));
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
     // last-good: an applied compute (rev 1) and a FAILED one (rev 2) that must not be restored
-    const ok = engine.applyCompute('/* good */', 1);
+    const ok = applyComputeEngine(engine, '/* good */', 1);
     await flush();
     f.tick();
     expect((await ok).status).toBe('applied');
-    expect((await engine.applyCompute('BROKEN', 2)).status).toBe('failed');
+    expect((await applyComputeEngine(engine, 'BROKEN', 2)).status).toBe('failed');
     g.lose('destroyed');
     await flush();
     await flush();
     // recovered on the second device
     expect(g.devices.length).toBe(2);
     expect(seen.map((s) => s.state)).toContain('recovering');
-    expect(engine.getStatus().state).toBe('running');
-    expect(engine.getDevice()).toBe(g.devices[1]);
+    expect(getStatusEngine(engine).state).toBe('running');
+    expect(getDeviceEngine(engine)).toBe(g.devices[1]);
     // the pipelines rebuilt on the new device carry the last-good source, not the initial one
     const codes = g.devices[1]!.createComputePipelineAsync.mock.calls.map(
       ([d]) => (d.compute.module as unknown as { code: string }).code,
     );
     expect(codes).toEqual(['/* good */']);
-    expect(engine.getStats().computeRevision).toBe(1);
+    expect(getStatsEngine(engine).computeRevision).toBe(1);
     f.tick();
     expect(lastCompute()?.code).toBe('/* good */');
   });
 
   it('device loss before any apply restores the built-in initial pipelines', async () => {
     const { g, f, engine, lastCompute } = setup();
-    await engine.init(g.canvas);
-    engine.start();
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
     g.lose('unknown');
     await flush();
     await flush();
     f.tick();
-    expect(engine.getStatus().state).toBe('running');
+    expect(getStatusEngine(engine).state).toBe('running');
     expect(lastCompute()?.code).toBe(INITIAL);
   });
 
   it('an apply in flight at the loss fails with a recovering message; one built on the old device is never staged', async () => {
     const { g, f, engine } = setup();
-    await engine.init(g.canvas);
-    engine.start();
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
     const open = g.gate('/* slow */');
-    const slow = engine.applyCompute('/* slow */', 1);
-    const staged = engine.applyCompute('/* staged */', 2);
+    const slow = applyComputeEngine(engine, '/* slow */', 1);
+    const staged = applyComputeEngine(engine, '/* staged */', 2);
     await flush(); // rev 2 staged, waiting for a frame; rev 1 still building (stale)
     g.lose('destroyed');
     await flush();
@@ -404,13 +428,13 @@ describe('Engine', () => {
     open();
     expect((await slow).status).toBe('stale');
     f.tick();
-    expect(engine.getStats().computeRevision).toBeNull(); // nothing from before the loss went live
+    expect(getStatsEngine(engine).computeRevision).toBeNull(); // nothing from before the loss went live
   });
 
   it('recovery that gives up sets the device-lost status (restart the app)', async () => {
     const g = fakeGpu();
     const f = fakeFrames();
-    const engine = new Engine({
+    const engine = createEngine({
       initialComputeWgsl: INITIAL,
       particleCount: 1000,
       gpu: g.gpu,
@@ -418,51 +442,53 @@ describe('Engine', () => {
       cancelFrame: f.cancelFrame,
       log: quietLog,
     });
-    await engine.init(g.canvas);
-    engine.start();
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
     g.rawGpu.requestAdapter.mockImplementation(async () => null as never);
     // the host retries with 100 ms+ waits; shorten via the engine's own host is not possible, so
     // only check the first failed attempt leaves the engine recovering (not dead)
     g.lose('unknown');
     await flush();
-    expect(engine.getStatus().state).toBe('recovering');
-    expect((await engine.applyCompute('/* x */', 1)).pipelineError?.message).toMatch(/recovering/);
-    engine.dispose();
+    expect(getStatusEngine(engine).state).toBe('recovering');
+    expect((await applyComputeEngine(engine, '/* x */', 1)).pipelineError?.message).toMatch(
+      /recovering/,
+    );
+    disposeEngine(engine);
   });
 
   it('applyGroup swaps compute + render on the SAME frame, never half applied', async () => {
     const { g, f, engine, lastCompute } = setup();
-    await engine.init(g.canvas);
-    engine.start();
-    const applying = engine.applyGroup({ compute: '/* gc */', render: '/* gr */' }, 1);
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
+    const applying = applyGroupEngine(engine, { compute: '/* gc */', render: '/* gr */' }, 1);
     await flush();
     // built and staged, but a frame boundary has not come: both still the initial pair
-    expect(engine.getStats()).toMatchObject({ computeRevision: null, renderRevision: null });
+    expect(getStatsEngine(engine)).toMatchObject({ computeRevision: null, renderRevision: null });
     f.tick();
     const r = await applying;
     expect(r.status).toBe('applied');
     expect(r.kind).toBe('group');
-    expect(engine.getStats()).toMatchObject({ computeRevision: 1, renderRevision: 1 });
+    expect(getStatsEngine(engine)).toMatchObject({ computeRevision: 1, renderRevision: 1 });
     expect(lastCompute()?.code).toBe('/* gc */');
   });
 
   it('applyGroup: one failing pipeline changes nothing (both keep the last-good pair)', async () => {
     const { g, f, engine, lastCompute } = setup();
-    await engine.init(g.canvas);
-    engine.start();
-    const r = await engine.applyGroup({ compute: '/* gc */', render: 'BROKEN' }, 1);
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
+    const r = await applyGroupEngine(engine, { compute: '/* gc */', render: 'BROKEN' }, 1);
     expect(r.status).toBe('failed');
     f.tick();
-    expect(engine.getStats()).toMatchObject({ computeRevision: null, renderRevision: null });
+    expect(getStatsEngine(engine)).toMatchObject({ computeRevision: null, renderRevision: null });
     expect(lastCompute()?.code).toBe(INITIAL);
   });
 
   it('a group apply while stopped goes live at once, both together', async () => {
     const { g, engine } = setup();
-    await engine.init(g.canvas);
-    const r = await engine.applyGroup({ compute: '/* gc */', render: '/* gr */' }, 1);
+    await initEngine(engine, g.canvas);
+    const r = await applyGroupEngine(engine, { compute: '/* gc */', render: '/* gr */' }, 1);
     expect(r.status).toBe('applied');
-    expect(engine.getStats()).toMatchObject({ computeRevision: 1, renderRevision: 1 });
+    expect(getStatsEngine(engine)).toMatchObject({ computeRevision: 1, renderRevision: 1 });
   });
 
   it('describes the recovering and the terminal device-lost status', () => {
@@ -476,21 +502,21 @@ describe('Engine', () => {
   });
 
   it('reports a missing WebGPU as an error status', async () => {
-    const engine = new Engine({ initialComputeWgsl: INITIAL, gpu: undefined, log: quietLog });
+    const engine = createEngine({ initialComputeWgsl: INITIAL, gpu: undefined, log: quietLog });
     const canvas = fakeGpu().canvas;
-    await expect(engine.init(canvas)).rejects.toThrow(/WebGPU/);
-    expect(engine.getStatus().state).toBe('error');
+    await expect(initEngine(engine, canvas)).rejects.toThrow(/WebGPU/);
+    expect(getStatusEngine(engine).state).toBe('error');
   });
 
   it('dispose resolves pending applies and destroys the device', async () => {
     const { g, engine } = setup();
-    await engine.init(g.canvas);
-    engine.start();
-    const applying = engine.applyCompute('/* alt */', 1);
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
+    const applying = applyComputeEngine(engine, '/* alt */', 1);
     await flush();
-    engine.dispose();
+    disposeEngine(engine);
     expect(await applying).toMatchObject({ status: 'disposed', deviceLost: null });
     expect(g.device.destroy).toHaveBeenCalled();
-    expect(engine.getStatus().state).toBe('disposed');
+    expect(getStatusEngine(engine).state).toBe('disposed');
   });
 });

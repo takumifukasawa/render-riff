@@ -78,9 +78,20 @@ import {
 import { fixedPostSettings } from './post-params';
 import type { PanicMode } from './panic';
 import type { HostStats, RenderHost } from './render-host';
+import {
+  afterNextGraphFrameRenderHost,
+  graphJSONRenderHost,
+  graphRenderHost,
+  loseDeviceForTestRenderHost,
+  statsRenderHost,
+  resetFailedPassesRenderHost,
+  setRenderResolutionRenderHost,
+  deviceRenderHost,
+  formatRenderHost,
+} from './render-host';
 import { letterbox, type RenderResolutionPreset } from './render-resolution';
 import type { SurfaceName } from './surfaces';
-import { getOutputSurfaces } from './surfaces';
+import { getOutputSurfaces, canvasOutputSurfaces } from './surfaces';
 
 export interface ProbeResult {
   rgba8: { width: number; height: number; uniform: boolean; first: number[] };
@@ -252,8 +263,8 @@ async function probe(device: GPUDevice): Promise<ProbeResult> {
  * WebGPU canvas only holds a readable image in the task of the frame that drew it).
  */
 function afterFrameOf(host: RenderHost, view: string, cb: () => void, tries = 16): void {
-  host.afterNextGraphFrame(() => {
-    const ran = host.graphJSON()?.views.some((v) => v.name === view) ?? false;
+  afterNextGraphFrameRenderHost(host, () => {
+    const ran = graphJSONRenderHost(host)?.views.some((v) => v.name === view) ?? false;
     if (ran || tries <= 0) cb();
     else afterFrameOf(host, view, cb, tries - 1);
   });
@@ -266,8 +277,8 @@ function compareCanvas(
 ): Promise<CanvasCompare> {
   return new Promise((resolve, reject) => {
     afterFrameOf(host, view, () => {
-      const g = host.graph;
-      const canvas = getOutputSurfaces().get(surface);
+      const g = graphRenderHost(host);
+      const canvas = canvasOutputSurfaces(getOutputSurfaces(), surface);
       const h = g ? graphHandle(g, view, GRAPH_ENCODED) : undefined;
       if (!g || !canvas || !h || h.kind !== 'texture') {
         reject(new Error(`no ${view}/${GRAPH_ENCODED} or no ${surface} canvas`));
@@ -342,7 +353,7 @@ interface Rgb {
 }
 
 async function readRgb(host: RenderHost, view: string): Promise<Rgb> {
-  const g = host.graph;
+  const g = graphRenderHost(host);
   if (!g) throw new Error('no graph');
   const rb = await readbackGraphTexture(g, view, GRAPH_ENCODED);
   const bgra = rb.format.startsWith('bgra');
@@ -891,8 +902,8 @@ function sample(
   region?: { x: number; y: number; width: number; height: number },
 ): Promise<SampleResult> {
   return new Promise((resolve, reject) => {
-    host.afterNextGraphFrame(() => {
-      const g = host.graph;
+    afterNextGraphFrameRenderHost(host, () => {
+      const g = graphRenderHost(host);
       if (!g) {
         reject(new Error('no graph'));
         return;
@@ -926,10 +937,11 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
   return {
     sample: (view, name, region) => sample(host, view, name, region),
     failure: {
-      loseDevice: () => host.loseDeviceForTest(),
-      stats: () => host.stats(),
+      loseDevice: () => loseDeviceForTestRenderHost(host),
+      stats: () => statsRenderHost(host),
       breakPass: (name) => {
-        const p = host.graph ? getGraphPass(host.graph, name) : undefined;
+        const graph = graphRenderHost(host);
+        const p = graph ? getGraphPass(graph, name) : undefined;
         if (!p) throw new Error(`no pass ${name}`);
         if (!broken.has(name)) broken.set(name, p.encode);
         (p as { encode?: GraphPass['encode'] }).encode = () => {
@@ -938,29 +950,33 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
       },
       repairPasses: () => {
         for (const [name, encode] of broken) {
-          const p = host.graph ? getGraphPass(host.graph, name) : undefined;
+          const graph = graphRenderHost(host);
+          const p = graph ? getGraphPass(graph, name) : undefined;
           if (p) (p as { encode?: GraphPass['encode'] }).encode = encode;
         }
         broken.clear();
-        host.resetFailedPasses();
+        resetFailedPassesRenderHost(host);
       },
       setPanic: (mode) => host.panic.setMode(mode),
       postValues: () => host.post.values(),
     },
-    json: () => host.graphJSON(),
-    setResolution: (p) => host.setRenderResolution(p),
-    version: (view, name) =>
-      (host.graph ? graphHandle(host.graph, view, name) : undefined)?.version ?? null,
+    json: () => graphJSONRenderHost(host),
+    setResolution: (p) => setRenderResolutionRenderHost(host, p),
+    version: (view, name) => {
+      const graph = graphRenderHost(host);
+      return (graph ? graphHandle(graph, view, name) : undefined)?.version ?? null;
+    },
     probe: () => {
-      const device = host.device;
+      const device = deviceRenderHost(host);
       if (!device) return Promise.reject(new Error('no device'));
       return probe(device);
     },
     compareCanvas: (view, surface) => compareCanvas(host, view, surface),
     hdrProbe: () => {
-      const device = host.device;
-      if (!device || !host.format) return Promise.reject(new Error('no device'));
-      return hdrProbe(device, host.format);
+      const device = deviceRenderHost(host);
+      const format = formatRenderHost(host);
+      if (!device || !format) return Promise.reject(new Error('no device'));
+      return hdrProbe(device, format);
     },
     setPost: (values) => {
       if (values === null) host.post.reset();
@@ -968,21 +984,26 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
         for (const [id, v] of Object.entries(values))
           if (!host.post.set(id, v)) throw new Error(`no post param ${id}`);
     },
-    timings: () => (host.graph ? graphTimings(host.graph) : null),
+    timings: () => {
+      const graph = graphRenderHost(host);
+      return graph ? graphTimings(graph) : null;
+    },
     postTiming: (o) => {
-      const device = host.device;
-      if (!device || !host.format) return Promise.reject(new Error('no device'));
-      return postTiming(device, host.format, o);
+      const device = deviceRenderHost(host);
+      const format = formatRenderHost(host);
+      if (!device || !format) return Promise.reject(new Error('no device'));
+      return postTiming(device, format, o);
     },
     postProbe: (spec) => {
-      const device = host.device;
-      if (!device || !host.format) return Promise.reject(new Error('no device'));
-      return postProbe(device, host.format, spec);
+      const device = deviceRenderHost(host);
+      const format = formatRenderHost(host);
+      if (!device || !format) return Promise.reject(new Error('no device'));
+      return postProbe(device, format, spec);
     },
-    stats: () => host.stats(),
+    stats: () => statsRenderHost(host),
     diffViews: (a, b) => diffViews(host, a, b),
     keyOnSurface: (surface, key, times = 1) => {
-      const w = getOutputSurfaces().get(surface)?.ownerDocument.defaultView;
+      const w = canvasOutputSurfaces(getOutputSurfaces(), surface)?.ownerDocument.defaultView;
       if (!w) return false;
       for (let i = 0; i < times; i++) w.dispatchEvent(new KeyboardEvent('keydown', { key }));
       return true;
