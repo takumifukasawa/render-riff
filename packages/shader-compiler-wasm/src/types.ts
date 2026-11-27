@@ -68,7 +68,16 @@ export interface CompileOptions {
   template?: TemplateKind;
 }
 
-export type TemplateKind = 'particle' | 'vfxUpdate' | 'fieldUpdate';
+/**
+ * `fragmentGrade` / `fragmentFull` (T401): stage-4 fragment templates, fragment ids `grade` /
+ * `fragmentPass`. The WGSL result has a fragment entry `main`; see `FragmentTemplateLayout`.
+ */
+export type TemplateKind =
+  | 'particle'
+  | 'vfxUpdate'
+  | 'fieldUpdate'
+  | 'fragmentGrade'
+  | 'fragmentFull';
 
 export interface LayoutField {
   name: string;
@@ -129,6 +138,38 @@ export interface FieldTemplateLayout {
   params: StructLayout;
 }
 
+/**
+ * GPU contract of the stage-4 fragment templates (T401, crates/shader-compiler/src/fragment_template.rs).
+ * One bind group; the user fragment of a slot (`grade`) cannot sample, the full pass can.
+ */
+export interface FragmentTemplateLayout {
+  gradeFragmentId: string;
+  fullFragmentId: string;
+  bindGroup: number;
+  /** std140 `Frame` uniform (see `frame`). */
+  frameBinding: number;
+  /** texture2D, filterable float: previous frame. */
+  prevBinding: number;
+  /** texture2D, filterable float: capture RGB. */
+  captureBinding: number;
+  /** texture2D, unfilterable float: capture depth (texelFetch only). */
+  depthBinding: number;
+  /** filtering sampler, clamp-to-edge. */
+  samplerBinding: number;
+  /** texture2D, filterable float: the pass input (scene HDR; the slot's source). */
+  sceneBinding: number;
+  paramsLength: number;
+  midiLength: number;
+  audioLength: number;
+  frame: StructLayout;
+  /** Library full-screen vertex shader (WGSL); outputs `@location(0) vUv`. */
+  vertexWgsl: string;
+  vertexEntry: string;
+  fragmentEntry: string;
+  /** Identifiers a slot fragment may not use (a located `template` diagnostic). */
+  slotForbidden: string[];
+}
+
 export interface ShaderCompiler {
   /** Throws only for malformed options; shader errors are `diagnostics`. */
   compile(fragmentSrc: string, options?: CompileOptions): CompileResult;
@@ -137,4 +178,6 @@ export interface ShaderCompiler {
   vfxTemplateLayout(): VfxTemplateLayout;
   /** Layout of the `fieldUpdate` template (T308). */
   fieldTemplateLayout(): FieldTemplateLayout;
+  /** Layout of the stage-4 fragment templates (T401). */
+  fragmentTemplateLayout(): FragmentTemplateLayout;
 }

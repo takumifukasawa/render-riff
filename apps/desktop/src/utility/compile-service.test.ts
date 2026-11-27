@@ -20,14 +20,21 @@ describe('createCompileService (fake compiler)', () => {
       fieldTemplateLayout: () => {
         throw new Error('unused');
       },
+      fragmentTemplateLayout: () => {
+        throw new Error('unused');
+      },
     }));
     svc.handle({ id: 1, fragmentId: 'acceleration', code: 'a' });
     svc.handle({ id: 2, fragmentId: 'update', code: 'b' });
     svc.handle({ id: 3, fragmentId: 'fieldUpdate', code: 'c' });
+    svc.handle({ id: 4, fragmentId: 'grade', code: 'd' });
+    svc.handle({ id: 5, fragmentId: 'fragmentPass', code: 'e' });
     expect(calls).toEqual([
       ['a'],
       ['b', { template: 'vfxUpdate' }],
       ['c', { template: 'fieldUpdate' }],
+      ['d', { template: 'fragmentGrade' }],
+      ['e', { template: 'fragmentFull' }],
     ]);
   });
 
