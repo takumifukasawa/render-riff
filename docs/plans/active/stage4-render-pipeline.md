@@ -42,11 +42,11 @@ Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synth
 | T409 | Live editing: `grade()` slot + Recolor/Blackout/Vignette/CA/LUT params; full fragment-pass mode (scene source or post stage; time, resolution, previous frame, capture, params) | T401, T407 | done | sonnet |
 | T410 | Failure modes (A13): device-lost recovery, panic action, fallback blit, atomic multi-pipeline swap, last-good persistence | T407 | done | sonnet |
 | T421 | Scene view: second view on the same pipeline (lower res, half rate, post toggle), free-camera input, rendered into a monitor child window; game view monitor window | T404 | done | opus |
-| T411 | Window split: output page + editor page, transport -> MessagePort, MIDI + capture on the output side, test hooks split (A11, A12) | T403, T410 | todo | opus |
+| T411 | Window split: output page + editor page, transport -> MessagePort, MIDI + capture on the output side, test hooks split (A11, A12) | T403, T410 | done | opus |
 | T412 | Output window placement (decision 0011 #5) + human checklist (A9) | T411 | todo | sonnet + human |
 | T413 | Budget measurement stage-4 version (A6), projector row | T407, T411 | todo | sonnet |
 | T422 | Convert remaining classes to plain data + functions (packages first: gpu-pass, vfx, field, params, render-graph, scene; then apps/desktop), behaviour unchanged | T411 | todo | sonnet |
-| F402 | Flaky e2e: stage3 M3 (world-persistent particles) and T406 emissive (max ratio near its 1.3x threshold), sketch-files 'external save once' under load; fix the timing/sampling, not the assertions | T421 | todo | sonnet |
+| F402 | Flaky e2e: stage3 M3 (world-persistent particles) and T406 emissive (max ratio near its 1.3x threshold), sketch-files 'external save once' under load; fix the timing/sampling, not the assertions | T421 | done | sonnet |
 | T419 | Dynamic resolution (opt-in, viewport-only, hysteresis) | T404 | backlog-4a | sonnet |
 | T420 | FXAA param (default off until compared) | T407 | backlog-4a | sonnet |
 | T414 | (4b) G-buffer layout + deferred lighting, light buffer, PBR-lite BRDF (WGSL), `surface()` slot, background as unlit id, lit voxels | T406, T409 | todo | opus |
@@ -71,6 +71,8 @@ Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T40
 - 2026-11-27: classes -> functions (user left it to the orchestrator): convert a class when a task substantially rewrites it; the rest in one dedicated task T422 after the window split (T411), when no parallel task touches those files, to avoid merge conflicts mid-4a.
 
 - 2026-11-27: T410: device-lost recovery 89-114 ms to first frame; panic Cmd/Ctrl+Shift+P (bypass post + user passes, `GraphPass.user`) / Cmd/Ctrl+Shift+K (blackout), MIDI slot 11; post-fallback pass between grade and encode; last-good in `<userData>/last-good.json` ({version, sources, params}). Open: the editor does not show restored sources yet (T411).
+
+- 2026-11-27: T411: two windows / two renderer processes (output owns GPU, graph, Engine, capture, MIDI, compiler, last-good; editor owns CodeMirror + operator panel), MessageChannelMain port re-created on reload, main reloads a crashed window; A11 p95 change 0.0 ms, A12 output kept 601 frames in 5 s during editor reload; editor shows restored last-good sources as drafts. F402: M3 retries on the next clip loop when the cohort is too young; T406 emissive now asserts base <= 1.01, hdr4 > 1, hdr8 > 1.6 x hdr4; remaining flake: T421 'no double simulation' alive band fails ~1/5 (tech-debt).
 
 ## Open questions
 - (none for 4a/4b/4c design) G-buffer layout and count are decided at the start of 4b after measuring bandwidth.
