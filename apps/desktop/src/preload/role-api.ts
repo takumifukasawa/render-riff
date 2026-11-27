@@ -9,6 +9,8 @@ import type { PreloadApi } from '../shared/preload-api';
  */
 export function apiForRole(role: AppRole, full: PreloadApi): PreloadApi {
   if (role === 'output') return full;
-  const { compiler: _compiler, lastGood: _lastGood, ...editor } = full;
+  const editor = { ...full };
+  delete editor.compiler;
+  delete editor.lastGood;
   return editor;
 }
