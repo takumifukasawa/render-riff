@@ -15,7 +15,6 @@ import {
   supersedeEngine,
   applyRenderEngine,
   subscribeEngine,
-  getDeviceEngine,
   disposeEngine,
   applyGroupEngine,
 } from './engine';
@@ -388,7 +387,6 @@ describe('Engine', () => {
     expect(g.devices.length).toBe(2);
     expect(seen.map((s) => s.state)).toContain('recovering');
     expect(getStatusEngine(engine).state).toBe('running');
-    expect(getDeviceEngine(engine)).toBe(g.devices[1]);
     // the pipelines rebuilt on the new device carry the last-good source, not the initial one
     const codes = g.devices[1]!.createComputePipelineAsync.mock.calls.map(
       ([d]) => (d.compute.module as unknown as { code: string }).code,

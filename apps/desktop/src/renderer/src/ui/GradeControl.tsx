@@ -2,50 +2,25 @@
 // chromatic aberration and LUT strength sliders (`grade.*` params), and the full fragment pass
 // (`fullpass.enabled`, placement, blend, scale). All are `param.set` on the host's post params
 // (MIDI-bindable like the rest); current values come from the 4 Hz `hud.tick`. The LUT file is
-// chosen by the `grade.lut` command (path under the sketches root).
+// chosen by the `grade.lut` command (path under the sketches root). The collapsed "grade + full
+// pass params" group holds the rest (R404): recolor amount + colours, vignette smoothness,
+// CA radial, `grade.user0..3` and `fullpass.p0..7` (= `rrParam(i)` in the user shaders).
 import { useState } from 'react';
 import type { EngineCommand } from '../host/protocol';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
 import { FULL_PASS_BLENDS, FULL_PASS_MODES } from '@render-riff/render-graph/standard';
+import { ParamColor, ParamGroup, ParamSlider } from './PostSliders';
+import { FULL_PASS_SLIDERS, GRADE_COLORS, GRADE_SLIDERS, sliderSpec } from './post-param-model';
 
 const send = (cmd: EngineCommand) => getEngineClient().send(cmd);
 
+const BLACKOUT = sliderSpec('grade.blackout');
+const VIGNETTE = sliderSpec('grade.vignette.intensity', 'vignette');
+const CA = sliderSpec('grade.ca.amount', 'CA');
+const LUT_STRENGTH = sliderSpec('grade.lut.strength', 'LUT');
+
 const btn = (on: boolean) =>
   `rounded px-1 ${on ? 'bg-emerald-600 text-white' : 'bg-neutral-700 text-neutral-300'}`;
-
-function Slider(p: {
-  id: string;
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  testId: string;
-}) {
-  const [drag, setDrag] = useState<number | null>(null);
-  const shown = drag ?? p.value;
-  return (
-    <label className="flex items-center gap-1" title={`${p.id} (MIDI-bindable)`}>
-      <span className="text-neutral-400">{p.label}</span>
-      <input
-        type="range"
-        data-testid={p.testId}
-        min={p.min}
-        max={p.max}
-        step={p.step}
-        value={shown}
-        className="w-16"
-        onChange={(e) => {
-          const v = Number(e.target.value);
-          setDrag(v);
-          send({ type: 'param.set', id: p.id, value: v });
-        }}
-        onPointerUp={() => setDrag(null)}
-        onBlur={() => setDrag(null)}
-      />
-    </label>
-  );
-}
 
 export function GradeControl({ testId = 'grade' }: { testId?: string }) {
   const post = useEngineEvent('hud.tick')?.engine.post;
@@ -56,6 +31,10 @@ export function GradeControl({ testId = 'grade' }: { testId?: string }) {
   const blend = post?.['fullpass.blend'];
   const scale = num('fullpass.scale', 1);
   const lutError = post?.['grade.lut.error'];
+  // controlled: shows the LUT the engine reports (also after an editor reload); typing is a draft
+  // until blur, so the text is not overwritten by a hud.tick while it is being edited
+  const lutPath = typeof post?.['grade.lut.path'] === 'string' ? post['grade.lut.path'] : '';
+  const [lutDraft, setLutDraft] = useState<string | null>(null);
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid={testId}>
       <button
@@ -68,48 +47,22 @@ export function GradeControl({ testId = 'grade' }: { testId?: string }) {
       >
         recolor
       </button>
-      <Slider
-        testId={`${testId}-blackout`}
-        id="grade.blackout"
-        label="blackout"
-        value={num('grade.blackout')}
-        min={0}
-        max={1}
-        step={0.01}
-      />
-      <Slider
+      <ParamSlider testId={`${testId}-blackout`} spec={BLACKOUT} value={num('grade.blackout')} />
+      <ParamSlider
         testId={`${testId}-vignette`}
-        id="grade.vignette.intensity"
-        label="vignette"
+        spec={VIGNETTE}
         value={num('grade.vignette.intensity')}
-        min={0}
-        max={1}
-        step={0.01}
       />
-      <Slider
-        testId={`${testId}-ca`}
-        id="grade.ca.amount"
-        label="CA"
-        value={num('grade.ca.amount')}
-        min={0}
-        max={0.05}
-        step={0.001}
-      />
-      <Slider
-        testId={`${testId}-lut`}
-        id="grade.lut.strength"
-        label="LUT"
-        value={num('grade.lut.strength')}
-        min={0}
-        max={1}
-        step={0.01}
-      />
+      <ParamSlider testId={`${testId}-ca`} spec={CA} value={num('grade.ca.amount')} />
+      <ParamSlider testId={`${testId}-lut`} spec={LUT_STRENGTH} value={num('grade.lut.strength')} />
       <input
         type="text"
         data-testid={`${testId}-lut-path`}
         placeholder="LUT: sketch/file.cube"
         title="Path of a .cube LUT under the sketches root; Enter loads it, empty clears (grade.lut)"
-        defaultValue={typeof post?.['grade.lut.path'] === 'string' ? post['grade.lut.path'] : ''}
+        value={lutDraft ?? lutPath}
+        onChange={(e) => setLutDraft(e.target.value)}
+        onBlur={() => setLutDraft(null)}
         className="w-36 rounded bg-neutral-800 px-1 text-neutral-200"
         onKeyDown={(e) => {
           if (e.key === 'Enter') send({ type: 'grade.lut', path: e.currentTarget.value.trim() });
@@ -170,6 +123,28 @@ export function GradeControl({ testId = 'grade' }: { testId?: string }) {
           x{sc}
         </button>
       ))}
+      <ParamGroup summary="grade + full pass params" testId={`${testId}-params`}>
+        {GRADE_SLIDERS.map((sp) => (
+          <ParamSlider
+            key={sp.id}
+            spec={sp}
+            value={num(sp.id, sp.def)}
+            testId={`${testId}-${sp.key}`}
+          />
+        ))}
+        {GRADE_COLORS.map((sp) => (
+          <ParamColor key={sp.id} spec={sp} value={post?.[sp.id]} testId={`${testId}-${sp.key}`} />
+        ))}
+        <span className="text-neutral-500">full pass:</span>
+        {FULL_PASS_SLIDERS.map((sp) => (
+          <ParamSlider
+            key={sp.id}
+            spec={sp}
+            value={num(sp.id, sp.def)}
+            testId={`${testId}-${sp.key}`}
+          />
+        ))}
+      </ParamGroup>
     </div>
   );
 }

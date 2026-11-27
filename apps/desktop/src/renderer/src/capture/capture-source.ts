@@ -184,8 +184,3 @@ export function createCaptureSource(kind: CaptureInputKind, hub: PortHub): Captu
 export function createLiveCaptureSource(ports: FramePortProvider): CaptureSource {
   return createCaptureSource('live', createPortHub(ports));
 }
-
-/** Recorded clip playback over the frame port (owns its own hub). */
-export function createRecordedCaptureSource(ports: FramePortProvider): CaptureSource {
-  return createCaptureSource('recorded', createPortHub(ports));
-}

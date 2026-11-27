@@ -132,7 +132,7 @@ export interface EngineServiceDeps {
   sendCommand?: (cmd: EngineCommand) => void;
   /**
    * The output side's MIDI input (T411: Web MIDI is read in the output window). Its slots drive
-   * the same mirror as `midi.slots`; its state goes to the editor as `midi.state`.
+   * the mirror the Engine reads; its state goes to the editor as `midi.state`.
    */
   midi?: MidiSource;
   /**
@@ -318,7 +318,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     for (let i = 0; i < MIDI_SLOTS; i++) midi[i] = slots[i] ?? 0;
     for (const l of [...midiListeners]) l(midi);
   };
-  endpoint.onCommand('midi.slots', ({ slots }) => setSlots(slots));
   // T411: the output window's own Web MIDI input
   const midiIn = d.midi;
   const midiState = (): MidiStateEvent => {
@@ -416,7 +415,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     endpoint.emit({ type: 'stage3.open', open });
   };
   endpoint.emit({ type: 'stage3.open', open: stage3Open });
-  endpoint.onCommand('stage3.toggle', () => setStage3Open(!stage3Open));
   endpoint.onCommand('stage3.setOpen', ({ open }) => setStage3Open(open));
   endpoint.onCommand('stage3.input', ({ input }) => runtime?.input(input));
   endpoint.onCommand('stage3.orientationMode', ({ mode }) => runtime?.setOrientationMode(mode));
@@ -478,7 +476,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
 
   // --- panic action (T410): works with the editor / stage-3 view in any state --------------------
-  endpoint.onCommand('panic.set', ({ mode }) => d.host.panic.setMode(mode));
   endpoint.onCommand('panic.toggle', ({ mode }) => d.host.panic.toggle(mode));
   // MIDI -> `panic.mode` (only that target: the stage-3 view binds the rest, and only while open)
   const panicRegistry = createParamRegistry();

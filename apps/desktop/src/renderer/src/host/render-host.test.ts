@@ -39,6 +39,17 @@ function setup(o: { divisor?: number; fixedDt?: number; recover?: boolean } = {}
   return { g, f, host };
 }
 
+describe('host timings (R404)', () => {
+  it('stats carry empty timings before a graph exists', () => {
+    const { host } = setup();
+    expect(statsRenderHost(host).timings).toEqual({
+      source: 'none',
+      frameSpanMs: null,
+      passes: [],
+    });
+  });
+});
+
 function recorder(order?: number) {
   const frames: HostFrame[] = [];
   return {

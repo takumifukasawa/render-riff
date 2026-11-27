@@ -52,6 +52,8 @@ import {
   destroyGraph,
   releaseGraphView,
   graphToJSON,
+  graphTimings,
+  type GraphTimings,
 } from '@render-riff/render-graph';
 import { createPostUser, type PostUser } from '@render-riff/render-graph/standard';
 import {
@@ -169,6 +171,30 @@ export interface HostRecoveryStats {
   lastReason: string | null;
 }
 
+/** Pass timings for the HUD (R404): the graph's rolling means, sent at the 4 Hz hud tick. */
+export interface HostTimings {
+  /** `gpu` = timestamp queries are live; `none` = only CPU encode times exist. */
+  source: 'gpu' | 'none';
+  /** Submit -> GPU done of a whole frame, averaged (ms); null until measured. */
+  frameSpanMs: number | null;
+  /** By `<view>/<pass>`. Display only: the GPU sum over-counts on TBDR GPUs. */
+  passes: { name: string; gpuMs: number | null; cpuMs: number | null }[];
+}
+
+/** Plain-data copy of the graph timings (no per-frame work: called per hud tick). */
+export function hostTimings(t: GraphTimings | null): HostTimings {
+  if (!t) return { source: 'none', frameSpanMs: null, passes: [] };
+  return {
+    source: t.source,
+    frameSpanMs: t.frameSpanMs,
+    passes: Object.entries(t.passes).map(([name, p]) => ({
+      name,
+      gpuMs: p.gpuMs,
+      cpuMs: p.cpuMs,
+    })),
+  };
+}
+
 export interface HostStats {
   ticks: number;
   rendered: number;
@@ -187,6 +213,8 @@ export interface HostStats {
   failedPasses: string[];
   /** Graph frames each view was executed in, by view name (since it was added). */
   viewFrames: Record<string, number>;
+  /** Frame span + per-pass times (R404: the HUD's "GPU timings" section). */
+  timings: HostTimings;
 }
 
 export interface DeviceLost {
@@ -836,19 +864,6 @@ export function removeClientRenderHost(self: RenderHost, c: HostClient): void {
   if (!wantsLoopRenderHost(self)) stopLoopRenderHost(self);
 }
 
-export function hasClientRenderHost(self: RenderHost, c: HostClient): boolean {
-  return self.clients.includes(c);
-}
-
-/** Is a frame scheduled (the loop is live)? */
-export function runningRenderHost(self: RenderHost): boolean {
-  return self.handle !== null;
-}
-
-export function setDivisorRenderHost(self: RenderHost, n: number): void {
-  setTimeSkipperDivisor(self.skipper, n);
-}
-
 export function statsRenderHost(self: RenderHost): HostStats {
   return {
     ticks: self.skipper.ticks,
@@ -867,6 +882,7 @@ export function statsRenderHost(self: RenderHost): HostStats {
     postFallback: fallbackActiveRenderHost(self),
     failedPasses: failedPassesRenderHost(self),
     viewFrames: Object.fromEntries(self.views.map((v) => [v.name, self.viewRates.get(v)!.frames])),
+    timings: hostTimings(self.graph_ ? graphTimings(self.graph_) : null),
   };
 }
 

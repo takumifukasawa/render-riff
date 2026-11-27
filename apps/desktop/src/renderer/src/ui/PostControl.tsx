@@ -1,10 +1,12 @@
 // Post chain control (T407, decision 0011 #17 / #18): bloom on / off and the tonemap mode, as
 // `param.set` on the host's post params (`bloom.enabled`, `tonemap.mode`); the current values come
-// from the 4 Hz `hud.tick`. The other post params (threshold, intensity, spread, ...) are
-// MIDI-bindable and settable through the same message.
+// from the 4 Hz `hud.tick`. The other post params (threshold, knee, intensity, spread, levels,
+// tint, exposure; R404) are sliders in the collapsed "post params" group, same message.
 import type { EngineCommand } from '../host/protocol';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
 import { TONEMAP_MODES } from '@render-riff/render-graph/standard';
+import { ParamColor, ParamGroup, ParamSlider } from './PostSliders';
+import { POST_COLORS, POST_SLIDERS } from './post-param-model';
 
 const send = (cmd: EngineCommand) => getEngineClient().send(cmd);
 
@@ -47,6 +49,19 @@ export function PostControl({ testId = 'post' }: { testId?: string }) {
           {LABEL[m]}
         </button>
       ))}
+      <ParamGroup summary="post params" testId={`${testId}-params`}>
+        {POST_SLIDERS.map((sp) => (
+          <ParamSlider
+            key={sp.id}
+            spec={sp}
+            value={typeof post?.[sp.id] === 'number' ? (post[sp.id] as number) : sp.def}
+            testId={`${testId}-${sp.key}`}
+          />
+        ))}
+        {POST_COLORS.map((sp) => (
+          <ParamColor key={sp.id} spec={sp} value={post?.[sp.id]} testId={`${testId}-${sp.key}`} />
+        ))}
+      </ParamGroup>
     </div>
   );
 }

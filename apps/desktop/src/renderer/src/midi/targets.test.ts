@@ -6,6 +6,7 @@ import {
   createControlBindings,
   checkControlBindings,
   applyControlSlots,
+  listParams,
 } from '@render-riff/params';
 import { describe, expect, it } from 'vitest';
 import { createBackgroundParams } from '../stage3/background/params';
@@ -15,7 +16,36 @@ import { createCameraRig } from '../stage3/camera/camera-rig';
 import { createFieldParams } from '@render-riff/field';
 import { createFreeParticlesPass, paramSetsVfxLayer, paramsVfxLayer } from '@render-riff/vfx';
 import { MIDI_SLOTS } from './mapping';
-import { DEFAULT_MIDI_TARGETS, parseMidiTargets } from './targets';
+import { createPostParams } from '../host/post-params';
+import { DEFAULT_MIDI_TARGETS, MIDI_BINDABLE_POST_TARGETS, parseMidiTargets } from './targets';
+
+describe('MIDI-bindable post params (R404)', () => {
+  it('lists every midi post param, bound to no slot by default', () => {
+    const post = createPostParams();
+    const midiIds = listParams(post.registry)
+      .filter((p) => p.decl.midi === true)
+      .map((p) => p.id);
+    expect([...MIDI_BINDABLE_POST_TARGETS].sort()).toEqual(midiIds.sort());
+    expect(MIDI_BINDABLE_POST_TARGETS).toContain('grade.user0');
+    expect(MIDI_BINDABLE_POST_TARGETS).toContain('fullpass.p7');
+    for (const id of MIDI_BINDABLE_POST_TARGETS) expect(DEFAULT_MIDI_TARGETS, id).not.toContain(id);
+  });
+
+  it('a listed id put on a slot drives the param', () => {
+    const post = createPostParams();
+    const slots = new Float32Array(MIDI_SLOTS);
+    const targets = DEFAULT_MIDI_TARGETS.map(() => null as string | null);
+    targets[12] = 'grade.user0';
+    targets[13] = 'bloom.intensity';
+    const b = createControlBindings(post.registry, targets, slots);
+    expect(checkControlBindings(b)).toEqual([]);
+    slots[12] = 0.5;
+    slots[13] = 0.5;
+    applyControlSlots(b, slots);
+    expect(post.values()['grade.user0']).toBeCloseTo(0.5);
+    expect(post.values()['bloom.intensity']).toBeCloseTo(5);
+  });
+});
 
 describe('MIDI slot -> param targets', () => {
   it('defaults: slots 0..2 as before, then every other lane throttle, field, camera fit', () => {

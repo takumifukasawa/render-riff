@@ -16,13 +16,13 @@ describe('in-process transport', () => {
     const { client, endpoint } = createInProcessTransport({ log: quiet });
     const seen: EngineCommand[] = [];
     endpoint.onCommand('param.set', (c) => seen.push(c));
-    endpoint.onCommand('stage3.toggle', (c) => seen.push(c));
+    endpoint.onCommand('free.reanchor', (c) => seen.push(c));
     client.send({ type: 'param.set', id: 'vfx.pointcloud.throttle', value: 0.5 });
-    client.send({ type: 'stage3.toggle' });
+    client.send({ type: 'free.reanchor' });
     client.send({ type: 'param.set', id: 'field.enabled', value: true });
     expect(seen).toEqual([]); // not synchronous
     await tick();
-    expect(seen.map((c) => c.type)).toEqual(['param.set', 'stage3.toggle', 'param.set']);
+    expect(seen.map((c) => c.type)).toEqual(['param.set', 'free.reanchor', 'param.set']);
     expect(seen[2]).toEqual({ type: 'param.set', id: 'field.enabled', value: true });
   });
 
@@ -111,9 +111,9 @@ describe('MessagePort transport (T411: editor <-> output window)', () => {
     const endpoint = createEngineEndpoint(quiet);
     const client = createEngineClient();
     const seen: string[] = [];
-    endpoint.onCommand('stage3.toggle', (c) => seen.push(c.type));
+    endpoint.onCommand('stage3.setOpen', (c) => seen.push(c.type));
     endpoint.onCommand('free.reanchor', (c) => seen.push(c.type));
-    client.send({ type: 'stage3.toggle' });
+    client.send({ type: 'stage3.setOpen', open: true });
     client.send({ type: 'free.reanchor' });
     expect(client.connected()).toBe(false);
     const [ui, engine] = createInProcessPorts();
@@ -121,7 +121,7 @@ describe('MessagePort transport (T411: editor <-> output window)', () => {
     client.setPort(ui);
     expect(client.connected()).toBe(true);
     await tick();
-    expect(seen).toEqual(['stage3.toggle', 'free.reanchor']);
+    expect(seen).toEqual(['stage3.setOpen', 'free.reanchor']);
   });
 
   it('a new port (editor reload / output reload) replaces the old one; pending requests reject', async () => {
@@ -167,15 +167,15 @@ describe('MessagePort transport (T411: editor <-> output window)', () => {
     expect(states).toEqual(['unlinked']);
     expect(client.connected()).toBe(false);
     // not queued, not silently dropped: send says so, request rejects
-    expect(client.send({ type: 'stage3.toggle' })).toBe(false);
+    expect(client.send({ type: 'free.reanchor' })).toBe(false);
     await expect(client.request('compiler.restart', {})).rejects.toThrow(/not connected/);
     // the output comes back: a new port works and nothing stale is replayed
     const seen = vi.fn();
-    endpoint.onCommand('stage3.toggle', seen);
+    endpoint.onCommand('free.reanchor', seen);
     const [ui2, en2] = createInProcessPorts();
     endpoint.connect(en2);
     client.setPort(ui2);
-    expect(client.send({ type: 'stage3.toggle' })).toBe(true);
+    expect(client.send({ type: 'free.reanchor' })).toBe(true);
     await tick();
     expect(seen).toHaveBeenCalledTimes(1);
   });

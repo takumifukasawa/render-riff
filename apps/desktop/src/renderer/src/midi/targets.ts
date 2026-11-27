@@ -16,6 +16,9 @@
 //   slot 10 -> camera.orientationMode        (landscape / lock / 4-way; the knob picks its third)
 //   slot 11 -> panic.mode                    (T410: off / bypass / blackout in thirds; host-side)
 //   slots 12..15 unbound
+// `bindable` (targets.config.json, R404): the post params that can be put on a slot by editing
+// `slots` but are on none by default (bloom / tonemap / grade / full-pass `rrParam` knobs). They
+// resolve in the stage-3 view's registry, which registers the host post sets.
 // The same params are driven by the VFX HUD sliders / toggles (last writer wins).
 // A param follows its slot only when that slot's value changes (ControlBindings).
 import { parseControlTargets, type ControlTargets } from '@render-riff/params';
@@ -29,3 +32,8 @@ export function parseMidiTargets(json: unknown): (string | null)[] {
 }
 
 export const DEFAULT_MIDI_TARGETS: ControlTargets = Object.freeze(parseMidiTargets(targetsJson));
+
+/** Post params that are MIDI-bindable but on no slot by default (see the header). */
+export const MIDI_BINDABLE_POST_TARGETS: readonly string[] = Object.freeze(
+  (targetsJson as { bindable?: string[] }).bindable ?? [],
+);

@@ -88,10 +88,6 @@ export function samplesApplyMetrics(self: ApplyMetrics, runId?: string): ApplySa
   return runId === undefined ? [...self.ring] : self.ring.filter((s) => s.runId === runId);
 }
 
-export function clearApplyMetrics(self: ApplyMetrics): void {
-  self.ring.length = 0;
-}
-
 const ms = (v: number | null) => (v === null ? '-' : v.toFixed(2));
 
 export function formatSample(s: ApplySample): string {

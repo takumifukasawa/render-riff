@@ -226,3 +226,41 @@ test('HUD: bloom on / off and the tonemap mode drive the host post params', asyn
   await expect(bloom).toHaveAttribute('aria-pressed', 'true');
   await expect(editor.getByTestId('post-tonemap-aces')).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('HUD: params without a button are sliders in the collapsed groups (R404)', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  // an open group floats above the panel (it covers its neighbours): use one at a time
+  const toggle = (id: string) => editor.getByTestId(id).locator('summary').click();
+  await toggle('post-params');
+  const intensity = editor.getByTestId('post-bloom-intensity');
+  await intensity.fill('3');
+  await intensity.blur(); // drop the local drag value: the slider now shows what the engine reports
+  await expect(intensity).toHaveValue('3');
+  const tintG = editor.getByTestId('post-bloom-tint-g');
+  await tintG.fill('0.52');
+  await tintG.blur();
+  await expect(tintG).toHaveValue('0.52');
+  await toggle('post-params');
+  await toggle('grade-params'); // also holds the full pass rrParam sliders
+  const user0 = editor.getByTestId('grade-grade-user0');
+  await user0.fill('0.4');
+  await user0.blur();
+  await expect(user0).toHaveValue('0.4');
+  const p7 = editor.getByTestId('grade-fullpass-p7');
+  await p7.fill('0.8');
+  await p7.blur();
+  await expect(p7).toHaveValue('0.8');
+});
+
+test('HUD: the GPU timings section shows the frame span and the passes (R404)', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  await editor.getByTestId('timings').locator('summary').click();
+  await expect(editor.getByTestId('timings-head')).toContainText('frame span');
+  await expect(editor.getByTestId('timings-passes').locator('li').first()).toBeVisible({
+    timeout: 20_000,
+  });
+});

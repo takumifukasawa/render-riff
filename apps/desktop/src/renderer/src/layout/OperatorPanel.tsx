@@ -8,6 +8,7 @@ import { RenderResolutionControl } from '../ui/RenderResolutionControl';
 import { PostControl } from '../ui/PostControl';
 import { GradeControl } from '../ui/GradeControl';
 import { FailureControl } from '../ui/FailureControl';
+import { TimingsControl } from '../ui/TimingsControl';
 import { FunctionSwitcher, type FunctionSwitcherProps } from '../editor/functions/FunctionSwitcher';
 import type { LayoutMode } from './shortcuts';
 
@@ -96,6 +97,7 @@ export function OperatorPanel({
       )}
       <RenderResolutionControl />
       <PostControl />
+      <TimingsControl />
       <GradeControl />
       <FailureControl />
       <MonitorControl />

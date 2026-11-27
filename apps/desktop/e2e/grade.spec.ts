@@ -290,6 +290,9 @@ test('LUT: a .cube file loaded from the HUD path field is applied by strength', 
   const input = editor.getByTestId('grade-lut-path');
   await input.fill('post/invert.cube');
   await input.press('Enter');
+  await input.blur();
+  // the field shows the path the engine reports (R404: controlled, survives an editor reload)
+  await expect(input).toHaveValue('post/invert.cube', { timeout: 20_000 });
   await setPost(page, { 'grade.lut.strength': 1 });
   await expect
     .poll(async () => (await sample(page, 'graded')).mean[0]!, { timeout: 20_000 })
