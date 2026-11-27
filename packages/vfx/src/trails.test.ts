@@ -15,7 +15,7 @@ import {
   stripStateBytes,
   stripStateOffsets,
   StripPoolSim,
-  stripWidth,
+  stripWidth, createEventBuffersSim, beginFrameEventBuffersSim, appendEventBuffersSim, writtenEventBuffersSim, droppedEventBuffersSim, createStripPoolSim, freeCountStripPoolSim, allocStripPoolSim, inUseStripPoolSim, writeStripPoolSim, headDiedStripPoolSim, sweepStripPoolSim, visibleSegmentsStripPoolSim,
 } from './trails';
 
 describe('event rate per head', () => {
@@ -91,29 +91,29 @@ describe('width / alpha over life', () => {
 
 describe('GPU event buffers (ping-pong)', () => {
   it('events appended in frame N are consumed in frame N+1, not N', () => {
-    const b = new EventBuffersSim(8);
-    expect(b.beginFrame().read).toEqual([]);
-    b.append({ strip: 1, seq: 0, time: 0 });
-    b.append({ strip: 2, seq: 0, time: 0 });
-    const f2 = b.beginFrame();
+    const b = createEventBuffersSim(8);
+    expect(beginFrameEventBuffersSim(b).read).toEqual([]);
+    appendEventBuffersSim(b, { strip: 1, seq: 0, time: 0 });
+    appendEventBuffersSim(b, { strip: 2, seq: 0, time: 0 });
+    const f2 = beginFrameEventBuffersSim(b);
     expect(f2.read.map((e) => e.strip)).toEqual([1, 2]);
     expect(f2.dispatchWorkgroups).toBe(1);
-    b.append({ strip: 3, seq: 0, time: 0.016 });
-    const f3 = b.beginFrame();
+    appendEventBuffersSim(b, { strip: 3, seq: 0, time: 0.016 });
+    const f3 = beginFrameEventBuffersSim(b);
     expect(f3.read.map((e) => e.strip)).toEqual([3]);
-    expect(b.beginFrame().read).toEqual([]);
+    expect(beginFrameEventBuffersSim(b).read).toEqual([]);
   });
 
   it('counts past capacity are dropped (counter keeps counting) and the dispatch is clamped', () => {
-    const b = new EventBuffersSim(100);
-    for (let i = 0; i < 130; i++) b.append({ strip: 0, seq: i, time: 0 });
-    expect(b.written).toBe(130);
-    expect(b.dropped).toBe(30);
-    const f = b.beginFrame();
+    const b = createEventBuffersSim(100);
+    for (let i = 0; i < 130; i++) appendEventBuffersSim(b, { strip: 0, seq: i, time: 0 });
+    expect(writtenEventBuffersSim(b)).toBe(130);
+    expect(droppedEventBuffersSim(b)).toBe(30);
+    const f = beginFrameEventBuffersSim(b);
     expect(f.read.length).toBe(100);
     expect(f.dispatchWorkgroups).toBe(2); // ceil(100 / 64)
-    expect(b.written).toBe(0);
-    expect(b.dropped).toBe(0);
+    expect(writtenEventBuffersSim(b)).toBe(0);
+    expect(droppedEventBuffersSim(b)).toBe(0);
   });
 
   it('dispatch size is ceil(count / 64)', () => {
@@ -124,9 +124,9 @@ describe('GPU event buffers (ping-pong)', () => {
       [65, 2],
       [1024, 16],
     ] as const) {
-      const b = new EventBuffersSim(4096);
-      for (let i = 0; i < n; i++) b.append({ strip: 0, seq: i, time: 0 });
-      expect(b.beginFrame().dispatchWorkgroups).toBe(wg);
+      const b = createEventBuffersSim(4096);
+      for (let i = 0; i < n; i++) appendEventBuffersSim(b, { strip: 0, seq: i, time: 0 });
+      expect(beginFrameEventBuffersSim(b).dispatchWorkgroups).toBe(wg);
     }
   });
 });
@@ -135,68 +135,68 @@ describe('strip allocation', () => {
   const cfg = { stripCount: 4, points: 8 };
 
   it('starts with every strip free; alloc pops the stack and returns -1 when empty', () => {
-    const p = new StripPoolSim(cfg);
-    expect(p.freeCount).toBe(4);
-    const ids = [p.alloc(), p.alloc(), p.alloc(), p.alloc()];
+    const p = createStripPoolSim(cfg);
+    expect(freeCountStripPoolSim(p)).toBe(4);
+    const ids = [allocStripPoolSim(p), allocStripPoolSim(p), allocStripPoolSim(p), allocStripPoolSim(p)];
     expect(ids).toEqual([0, 1, 2, 3]); // freeList[i] = n - 1 - i, popped from the top
     expect(new Set(ids).size).toBe(4);
-    expect(p.alloc()).toBe(-1);
-    expect(p.inUse).toBe(4);
+    expect(allocStripPoolSim(p)).toBe(-1);
+    expect(inUseStripPoolSim(p)).toBe(4);
   });
 
   it('a dead head keeps its strip for one grace frame plus pointLife, then frees it', () => {
-    const p = new StripPoolSim(cfg);
-    const s = p.alloc();
-    for (let k = 0; k < 5; k++) p.write({ strip: s, seq: k, time: 1 + k / 60 });
-    p.headDied(s);
+    const p = createStripPoolSim(cfg);
+    const s = allocStripPoolSim(p);
+    for (let k = 0; k < 5; k++) writeStripPoolSim(p, { strip: s, seq: k, time: 1 + k / 60 });
+    headDiedStripPoolSim(p, s);
     const life = 0.15;
     const last = 1 + 4 / 60;
-    expect(p.sweep(last + 0.01, life)).toEqual([]); // grace frame (events still in flight)
-    expect(p.sweep(last + 0.1, life)).toEqual([]); // newest point still visible
-    expect(p.sweep(last + life, life)).toEqual([]); // age == life: not yet (<=)
-    expect(p.sweep(last + life + 1e-4, life)).toEqual([s]);
-    expect(p.freeCount).toBe(4);
-    expect(p.alloc()).toBe(s); // reused, with a fresh ring
+    expect(sweepStripPoolSim(p, last + 0.01, life)).toEqual([]); // grace frame (events still in flight)
+    expect(sweepStripPoolSim(p, last + 0.1, life)).toEqual([]); // newest point still visible
+    expect(sweepStripPoolSim(p, last + life, life)).toEqual([]); // age == life: not yet (<=)
+    expect(sweepStripPoolSim(p, last + life + 1e-4, life)).toEqual([s]);
+    expect(freeCountStripPoolSim(p)).toBe(4);
+    expect(allocStripPoolSim(p)).toBe(s); // reused, with a fresh ring
     expect(p.strips[s]!.count).toBe(0);
   });
 
   it('a live head never loses its strip; a head that never emitted frees after the grace frame', () => {
-    const p = new StripPoolSim(cfg);
-    const a = p.alloc();
-    const b = p.alloc();
-    p.write({ strip: a, seq: 0, time: 0.1 });
-    expect(p.sweep(100, 0.15)).toEqual([]);
-    p.headDied(b);
-    expect(p.sweep(100, 0.15)).toEqual([]);
-    expect(p.sweep(100, 0.15)).toEqual([b]);
+    const p = createStripPoolSim(cfg);
+    const a = allocStripPoolSim(p);
+    const b = allocStripPoolSim(p);
+    writeStripPoolSim(p, { strip: a, seq: 0, time: 0.1 });
+    expect(sweepStripPoolSim(p, 100, 0.15)).toEqual([]);
+    headDiedStripPoolSim(p, b);
+    expect(sweepStripPoolSim(p, 100, 0.15)).toEqual([]);
+    expect(sweepStripPoolSim(p, 100, 0.15)).toEqual([b]);
   });
 
   it('ring writes: out-of-order seqs land in seq % points, count = max seq + 1, wrap overwrites oldest', () => {
-    const p = new StripPoolSim(cfg);
-    const s = p.alloc();
-    for (const seq of [2, 0, 1, 3]) p.write({ strip: s, seq, time: seq * 0.01 });
+    const p = createStripPoolSim(cfg);
+    const s = allocStripPoolSim(p);
+    for (const seq of [2, 0, 1, 3]) writeStripPoolSim(p, { strip: s, seq, time: seq * 0.01 });
     expect(p.strips[s]!.count).toBe(4);
-    for (let seq = 4; seq < 12; seq++) p.write({ strip: s, seq, time: seq * 0.01 });
+    for (let seq = 4; seq < 12; seq++) writeStripPoolSim(p, { strip: s, seq, time: seq * 0.01 });
     const st = p.strips[s]!;
     expect(st.count).toBe(12);
     expect(st.ring[3]!.seq).toBe(11);
     expect(st.ring[4]!.seq).toBe(4);
-    expect(p.visibleSegments(s, 0.12, 1).length).toBe(7); // 8 points -> 7 segments
-    expect(p.visibleSegments(s, 0.12, 1)[0]).toEqual({ a: 10, b: 11 });
+    expect(visibleSegmentsStripPoolSim(p, s, 0.12, 1).length).toBe(7); // 8 points -> 7 segments
+    expect(visibleSegmentsStripPoolSim(p, s, 0.12, 1)[0]).toEqual({ a: 10, b: 11 });
   });
 
   it('segments with stale ring entries (dropped events) or expired points are not drawn', () => {
-    const p = new StripPoolSim(cfg);
-    const s = p.alloc();
-    for (const seq of [0, 1, 2, 4, 5]) p.write({ strip: s, seq, time: seq * 0.05 }); // 3 dropped
-    const segs = p.visibleSegments(s, 0.26, 10);
+    const p = createStripPoolSim(cfg);
+    const s = allocStripPoolSim(p);
+    for (const seq of [0, 1, 2, 4, 5]) writeStripPoolSim(p, { strip: s, seq, time: seq * 0.05 }); // 3 dropped
+    const segs = visibleSegmentsStripPoolSim(p, s, 0.26, 10);
     expect(segs).toEqual([
       { a: 4, b: 5 },
       { a: 1, b: 2 },
       { a: 0, b: 1 },
     ]);
     // pointLife 0.15 at t = 0.26: points older than 0.11 are gone -> only (4, 5) (a age 0.06)
-    expect(p.visibleSegments(s, 0.26, 0.15)).toEqual([{ a: 4, b: 5 }]);
-    expect(p.visibleSegments(3, 0, 1)).toEqual([]); // unallocated
+    expect(visibleSegmentsStripPoolSim(p, s, 0.26, 0.15)).toEqual([{ a: 4, b: 5 }]);
+    expect(visibleSegmentsStripPoolSim(p, 3, 0, 1)).toEqual([]); // unallocated
   });
 });

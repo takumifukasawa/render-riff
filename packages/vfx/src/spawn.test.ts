@@ -4,7 +4,7 @@ import {
   RateAccumulator,
   SLEEP_AFTER_S,
   SleepTimer,
-  spawnCountPerFrame,
+  spawnCountPerFrame, createRateAccumulator, nextRateAccumulator, createSleepTimer, sleepingSleepTimer, updateSleepTimer,
 } from './spawn';
 
 describe('spawn count = round(base * Throttle^2 * dt), capped by free slots', () => {
@@ -31,36 +31,36 @@ describe('spawn count = round(base * Throttle^2 * dt), capped by free slots', ()
   });
 
   it('the accumulator carries the remainder so low rates still spawn', () => {
-    const acc = new RateAccumulator();
+    const acc = createRateAccumulator();
     let total = 0;
-    for (let i = 0; i < 600; i++) total += acc.next(10, 1, 1 / 60, 1e9);
+    for (let i = 0; i < 600; i++) total += nextRateAccumulator(acc, 10, 1, 1 / 60, 1e9);
     expect(total).toBe(100); // 10/s for 10 s; plain rounding would give 0
-    const full = new RateAccumulator();
-    expect(full.next(1000, 1, 1, 10)).toBe(10);
-    expect(full.next(0, 1, 1, 1e9)).toBe(0); // no banked backlog after a cap
+    const full = createRateAccumulator();
+    expect(nextRateAccumulator(full, 1000, 1, 1, 10)).toBe(10);
+    expect(nextRateAccumulator(full, 0, 1, 1, 1e9)).toBe(0); // no banked backlog after a cap
   });
 });
 
 describe('sleep timer (Throttle <= 0.01 for 1 s)', () => {
   it('starts asleep and wakes immediately', () => {
-    const t = new SleepTimer();
-    expect(t.sleeping).toBe(true);
-    expect(t.update(0.02, 0)).toBe(false);
+    const t = createSleepTimer();
+    expect(sleepingSleepTimer(t)).toBe(true);
+    expect(updateSleepTimer(t, 0.02, 0)).toBe(false);
   });
 
   it('falls asleep only after a full second at or below the threshold', () => {
-    const t = new SleepTimer(false);
-    expect(t.update(0.01, 0.5)).toBe(false);
-    expect(t.update(0.005, 0.49)).toBe(false);
-    expect(t.update(0, 0.02)).toBe(true);
+    const t = createSleepTimer(false);
+    expect(updateSleepTimer(t, 0.01, 0.5)).toBe(false);
+    expect(updateSleepTimer(t, 0.005, 0.49)).toBe(false);
+    expect(updateSleepTimer(t, 0, 0.02)).toBe(true);
     expect(SLEEP_AFTER_S).toBe(1);
   });
 
   it('a throttle blip above the threshold resets the timer', () => {
-    const t = new SleepTimer(false);
-    t.update(0, 0.9);
-    t.update(0.5, 0.016);
-    expect(t.update(0, 0.9)).toBe(false);
-    expect(t.update(0, 0.2)).toBe(true);
+    const t = createSleepTimer(false);
+    updateSleepTimer(t, 0, 0.9);
+    updateSleepTimer(t, 0.5, 0.016);
+    expect(updateSleepTimer(t, 0, 0.9)).toBe(false);
+    expect(updateSleepTimer(t, 0, 0.2)).toBe(true);
   });
 });

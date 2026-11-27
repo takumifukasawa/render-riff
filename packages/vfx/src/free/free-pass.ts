@@ -23,8 +23,8 @@
  */
 import { type FrameContext, type FrameTargets, type Pass } from '@render-riff/gpu-pass';
 import { defineParams, createParamSet, setParamAny, getParam } from '@render-riff/params';
-import { LaneTimer, type TimingSource } from '../gpu/timing';
-import { SleepTimer } from '../spawn';
+import { LaneTimer, type TimingSource, createLaneTimer, passWritesLaneTimer, afterPassLaneTimer, afterSubmitLaneTimer, disposeLaneTimer } from '../gpu/timing';
+import { SleepTimer, createSleepTimer, sleepingSleepTimer, updateSleepTimer } from '../spawn';
 import type { FreeParticlesGpu } from './free-gpu';
 import { FREE_WORLD_DEFAULTS, pointInFront, type FreeWorldLook } from './world';
 
@@ -158,7 +158,7 @@ export class FreeParticlesPass implements Pass {
   private anchor: [number, number, number] | null = null;
   /** Where `anchor` came from; a `fallback` one is re-latched whenever the lane wakes. */
   private anchorFrom: 'phone' | 'fallback' | null = null;
-  private readonly sleep = new SleepTimer(false);
+  private readonly sleep = createSleepTimer(false);
   private paused = false;
   private timer: { device: GPUDevice; t: LaneTimer } | null = null;
   private lastSample = -Infinity;
@@ -170,8 +170,8 @@ export class FreeParticlesPass implements Pass {
 
   /** Throttle <= 0.01 for 1 s -> pause the host's simulation; wake immediately. */
   prepare(ctx: FrameContext): void {
-    const wasSleeping = this.sleep.sleeping;
-    const sleeping = this.sleep.update(getParam(this.params, 'throttle') as number, ctx.dt);
+    const wasSleeping = sleepingSleepTimer(this.sleep);
+    const sleeping = updateSleepTimer(this.sleep, getParam(this.params, 'throttle') as number, ctx.dt);
     // Waking up: a provisional (non-phone) anchor is placed again in front of the camera now.
     if (wasSleeping && !sleeping && this.anchorFrom === 'fallback') this.clearAnchor();
     this.setPaused(sleeping);
@@ -198,7 +198,7 @@ export class FreeParticlesPass implements Pass {
     const throttle = getParam(this.params, 'throttle') as number;
     return {
       throttle,
-      sleeping: this.sleep.sleeping,
+      sleeping: sleepingSleepTimer(this.sleep),
       count: g?.count ?? 0,
       drawn: g ? freeDrawCount(g.count, throttle) : 0,
       ms: this.timer?.t.ms ?? null,
@@ -245,11 +245,11 @@ export class FreeParticlesPass implements Pass {
     const count = freeDrawCount(g.count, getParam(this.params, 'throttle') as number);
     if (count === 0) return;
     if (!this.timer || this.timer.device !== ctx.device)
-      this.timer = { device: ctx.device, t: new LaneTimer(ctx.device, 'free-particles') };
+      this.timer = { device: ctx.device, t: createLaneTimer(ctx.device, 'free-particles') };
     const now = performance.now();
     this.sampling = now - this.lastSample >= TIMING_INTERVAL_MS;
     if (this.sampling) this.lastSample = now;
-    const writes = this.timer.t.passWrites() as GPURenderPassTimestampWrites | undefined;
+    const writes = passWritesLaneTimer(this.timer.t) as GPURenderPassTimestampWrites | undefined;
     const pass = encoder.beginRenderPass({
       label: 'free-particles',
       colorAttachments: [{ view: targets.color, loadOp: 'load', storeOp: 'store' }],
@@ -268,15 +268,15 @@ export class FreeParticlesPass implements Pass {
       count,
     });
     pass.end();
-    this.timer.t.afterPass(encoder, this.sampling);
+    afterPassLaneTimer(this.timer.t, encoder, this.sampling);
   }
 
   afterSubmit(): void {
-    this.timer?.t.afterSubmit();
+    if (this.timer) afterSubmitLaneTimer(this.timer.t);
   }
 
   destroy(): void {
-    this.timer?.t.dispose();
+    if (this.timer) disposeLaneTimer(this.timer.t);
     this.timer = null;
     this.setPaused(false);
   }

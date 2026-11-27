@@ -108,53 +108,65 @@ export interface SimEvent {
   time: number;
   parent?: number;
 }
-
 /**
  * CPU mirror of the ping-pong event buffers: `append` = the parent's atomicAdd + bounds check,
  * `swap` = what `evPrepare` does at the start of a frame (consumer gets last frame's events, the
  * write buffer is cleared).
  */
-export class EventBuffersSim {
-  private bufs: [SimEvent[], SimEvent[]] = [[], []];
-  private counts: [number, number] = [0, 0];
-  private dropped_: [number, number] = [0, 0];
-  private w: 0 | 1 = 0;
+export type EventBuffersSim = {
+  bufs: [SimEvent[], SimEvent[]];
+  counts: [number, number];
+  dropped_: [number, number];
+  w: 0 | 1;
+  readonly capacity: number;
+};
 
-  constructor(readonly capacity: number) {}
+export function createEventBuffersSim(capacity: number): EventBuffersSim {
+  const self: EventBuffersSim = {
+    bufs: [[], []],
+    counts: [0, 0],
+    dropped_: [0, 0],
+    w: 0,
+    capacity,
+  };
+  return self;
+}
 
-  /** Start a frame: returns the events the consumer reads (the previous frame's, clamped). */
-  beginFrame(): { read: SimEvent[]; dispatchWorkgroups: number } {
-    this.w = this.w === 0 ? 1 : 0;
-    const r = this.w === 0 ? 1 : 0;
-    const n = Math.min(this.counts[r], this.capacity);
-    this.counts[this.w] = 0;
-    this.dropped_[this.w] = 0;
-    this.bufs[this.w] = [];
-    return {
-      read: this.bufs[r].slice(0, n),
-      dispatchWorkgroups: Math.ceil(n / TRAIL_WORKGROUP),
-    };
+/** Start a frame: returns the events the consumer reads (the previous frame's, clamped). */
+export function beginFrameEventBuffersSim(self: EventBuffersSim): {
+  read: SimEvent[];
+  dispatchWorkgroups: number;
+} {
+  self.w = self.w === 0 ? 1 : 0;
+  const r = self.w === 0 ? 1 : 0;
+  const n = Math.min(self.counts[r], self.capacity);
+  self.counts[self.w] = 0;
+  self.dropped_[self.w] = 0;
+  self.bufs[self.w] = [];
+  return {
+    read: self.bufs[r].slice(0, n),
+    dispatchWorkgroups: Math.ceil(n / TRAIL_WORKGROUP),
+  };
+}
+
+/** Parent append (any order on the GPU; sequential here). Returns false when dropped. */
+export function appendEventBuffersSim(self: EventBuffersSim, e: SimEvent): boolean {
+  const i = self.counts[self.w]++;
+  if (i >= self.capacity) {
+    self.dropped_[self.w]++;
+    return false;
   }
+  self.bufs[self.w][i] = e;
+  return true;
+}
 
-  /** Parent append (any order on the GPU; sequential here). Returns false when dropped. */
-  append(e: SimEvent): boolean {
-    const i = this.counts[this.w]++;
-    if (i >= this.capacity) {
-      this.dropped_[this.w]++;
-      return false;
-    }
-    this.bufs[this.w][i] = e;
-    return true;
-  }
+/** The write buffer's raw counter (may exceed capacity when events were dropped). */
+export function writtenEventBuffersSim(self: EventBuffersSim): number {
+  return self.counts[self.w];
+}
 
-  /** The write buffer's raw counter (may exceed capacity when events were dropped). */
-  get written(): number {
-    return this.counts[this.w];
-  }
-
-  get dropped(): number {
-    return this.dropped_[this.w];
-  }
+export function droppedEventBuffersSim(self: EventBuffersSim): number {
+  return self.dropped_[self.w];
 }
 
 interface SimStrip {
@@ -164,94 +176,101 @@ interface SimStrip {
   /** seq -> time of the point currently stored (ring), for tests. */
   ring: ({ seq: number; time: number } | null)[];
 }
-
 /** CPU mirror of the strip free stack, per-strip state machine and ring writes. */
-export class StripPoolSim {
+export type StripPoolSim = {
   readonly strips: SimStrip[];
-  private freeList: number[];
-  private free: number;
+  freeList: number[];
+  free: number;
+  readonly cfg: Pick<TrailsConfig, 'stripCount' | 'points'>;
+};
 
-  constructor(readonly cfg: Pick<TrailsConfig, 'stripCount' | 'points'>) {
-    this.strips = Array.from({ length: cfg.stripCount }, () => ({
+export function createStripPoolSim(cfg: Pick<TrailsConfig, 'stripCount' | 'points'>): StripPoolSim {
+  const self: StripPoolSim = {
+    strips: Array.from({ length: cfg.stripCount }, () => ({
       count: 0,
       flags: 0,
       last: 0,
       ring: new Array<{ seq: number; time: number } | null>(cfg.points).fill(null),
-    }));
-    // Same initial content as the GPU: freeList[i] = n - 1 - i, free = n (pop takes the top).
-    this.freeList = Array.from({ length: cfg.stripCount }, (_, i) => cfg.stripCount - 1 - i);
-    this.free = cfg.stripCount;
-  }
+    })),
+    freeList: Array.from({ length: cfg.stripCount }, (_, i) => cfg.stripCount - 1 - i),
+    free: cfg.stripCount,
+    cfg,
+  };
+  return self;
+}
 
-  get freeCount(): number {
-    return this.free;
-  }
+export function freeCountStripPoolSim(self: StripPoolSim): number {
+  return self.free;
+}
 
-  get inUse(): number {
-    return this.cfg.stripCount - this.free;
-  }
+export function inUseStripPoolSim(self: StripPoolSim): number {
+  return self.cfg.stripCount - self.free;
+}
 
-  /** `AllocStrip`: -1 when the free stack is empty (the head is rejected). */
-  alloc(): number {
-    if (this.free === 0) return -1;
-    const s = this.freeList[--this.free]!;
-    const st = this.strips[s]!;
-    st.count = 0;
-    st.last = 0;
-    st.flags = STRIP_FLAG.headAlive | STRIP_FLAG.allocated;
-    st.ring.fill(null);
-    return s;
-  }
+/** `AllocStrip`: -1 when the free stack is empty (the head is rejected). */
+export function allocStripPoolSim(self: StripPoolSim): number {
+  if (self.free === 0) return -1;
+  const s = self.freeList[--self.free]!;
+  const st = self.strips[s]!;
+  st.count = 0;
+  st.last = 0;
+  st.flags = STRIP_FLAG.headAlive | STRIP_FLAG.allocated;
+  st.ring.fill(null);
+  return s;
+}
 
-  /** The head died (post kernel kill path). */
-  headDied(s: number): void {
-    const st = this.strips[s]!;
-    st.flags = (st.flags & ~STRIP_FLAG.headAlive) | STRIP_FLAG.justDied;
-  }
+/** The head died (post kernel kill path). */
+export function headDiedStripPoolSim(self: StripPoolSim, s: number): void {
+  const st = self.strips[s]!;
+  st.flags = (st.flags & ~STRIP_FLAG.headAlive) | STRIP_FLAG.justDied;
+}
 
-  /** Consume kernel: write one event into the ring. */
-  write(e: SimEvent): void {
-    const st = this.strips[e.strip];
-    if (!st) return;
-    st.ring[ringSlot(e.seq, this.cfg.points)] = { seq: e.seq, time: e.time };
-    st.count = Math.max(st.count, e.seq + 1);
-    st.last = Math.max(st.last, Math.max(e.time, 0));
-  }
+/** Consume kernel: write one event into the ring. */
+export function writeStripPoolSim(self: StripPoolSim, e: SimEvent): void {
+  const st = self.strips[e.strip];
+  if (!st) return;
+  st.ring[ringSlot(e.seq, self.cfg.points)] = { seq: e.seq, time: e.time };
+  st.count = Math.max(st.count, e.seq + 1);
+  st.last = Math.max(st.last, Math.max(e.time, 0));
+}
 
-  /** Sweep kernel (after consume + spawn): returns the strips freed this frame. */
-  sweep(time: number, pointLife: number): number[] {
-    const freed: number[] = [];
-    this.strips.forEach((st, s) => {
-      if ((st.flags & STRIP_FLAG.allocated) === 0 || (st.flags & STRIP_FLAG.headAlive) !== 0)
-        return;
-      if ((st.flags & STRIP_FLAG.justDied) !== 0) {
-        st.flags &= ~STRIP_FLAG.justDied; // one frame grace: last events are still in flight
-        return;
-      }
-      if (st.count > 0 && time - st.last <= pointLife) return;
-      st.count = 0;
-      st.flags = 0;
-      st.last = 0;
-      this.freeList[this.free++] = s;
-      freed.push(s);
-    });
-    return freed;
-  }
-
-  /** Segments the vertex shader would draw for strip `s` at `time` (newest first, valid only). */
-  visibleSegments(s: number, time: number, pointLife: number): { a: number; b: number }[] {
-    const st = this.strips[s]!;
-    if ((st.flags & STRIP_FLAG.allocated) === 0) return [];
-    const out: { a: number; b: number }[] = [];
-    const n = segmentCount(st.count, this.cfg.points);
-    for (let j = 0; j < n; j++) {
-      const seg = segmentSeqs(st.count, j);
-      const pa = st.ring[ringSlot(seg.a, this.cfg.points)];
-      const pb = st.ring[ringSlot(seg.b, this.cfg.points)];
-      if (!pa || !pb || pa.seq !== seg.a || pb.seq !== seg.b) continue;
-      if (time - pa.time >= pointLife) continue;
-      out.push(seg);
+/** Sweep kernel (after consume + spawn): returns the strips freed this frame. */
+export function sweepStripPoolSim(self: StripPoolSim, time: number, pointLife: number): number[] {
+  const freed: number[] = [];
+  self.strips.forEach((st, s) => {
+    if ((st.flags & STRIP_FLAG.allocated) === 0 || (st.flags & STRIP_FLAG.headAlive) !== 0) return;
+    if ((st.flags & STRIP_FLAG.justDied) !== 0) {
+      st.flags &= ~STRIP_FLAG.justDied; // one frame grace: last events are still in flight
+      return;
     }
-    return out;
+    if (st.count > 0 && time - st.last <= pointLife) return;
+    st.count = 0;
+    st.flags = 0;
+    st.last = 0;
+    self.freeList[self.free++] = s;
+    freed.push(s);
+  });
+  return freed;
+}
+
+/** Segments the vertex shader would draw for strip `s` at `time` (newest first, valid only). */
+export function visibleSegmentsStripPoolSim(
+  self: StripPoolSim,
+  s: number,
+  time: number,
+  pointLife: number,
+): { a: number; b: number }[] {
+  const st = self.strips[s]!;
+  if ((st.flags & STRIP_FLAG.allocated) === 0) return [];
+  const out: { a: number; b: number }[] = [];
+  const n = segmentCount(st.count, self.cfg.points);
+  for (let j = 0; j < n; j++) {
+    const seg = segmentSeqs(st.count, j);
+    const pa = st.ring[ringSlot(seg.a, self.cfg.points)];
+    const pb = st.ring[ringSlot(seg.b, self.cfg.points)];
+    if (!pa || !pb || pa.seq !== seg.a || pb.seq !== seg.b) continue;
+    if (time - pa.time >= pointLife) continue;
+    out.push(seg);
   }
+  return out;
 }

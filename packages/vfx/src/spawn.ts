@@ -29,48 +29,62 @@ export function burstCount(base: number, throttle: number, freeSlots: number): n
   const t = clamp01(throttle);
   return Math.max(0, Math.min(Math.round(Math.max(0, base) * t * t), Math.floor(freeSlots)));
 }
-
 /**
  * `spawnCountPerFrame` with the rounding remainder carried to the next frame, so low rates
  * still spawn (10/s at 60 fps would round to 0 every frame). Over many frames the total equals
  * round(baseRate * Throttle^2 * sum(dt)) within one particle.
  */
-export class RateAccumulator {
-  private carry = 0;
+export type RateAccumulator = {
+  carry: number;
+};
 
-  next(baseRate: number, throttle: number, dt: number, freeSlots: number): number {
-    const t = clamp01(throttle);
-    const want = Math.max(0, baseRate) * t * t * Math.max(0, dt) + this.carry;
-    const n = Math.max(0, Math.round(want));
-    this.carry = want - n;
-    const capped = Math.min(n, Math.max(0, Math.floor(freeSlots)));
-    if (capped < n) this.carry = 0; // full: do not bank a backlog
-    return capped;
-  }
-
-  reset(): void {
-    this.carry = 0;
-  }
+export function createRateAccumulator(): RateAccumulator {
+  const self: RateAccumulator = {
+    carry: 0,
+  };
+  return self;
 }
 
+export function nextRateAccumulator(
+  self: RateAccumulator,
+  baseRate: number,
+  throttle: number,
+  dt: number,
+  freeSlots: number,
+): number {
+  const t = clamp01(throttle);
+  const want = Math.max(0, baseRate) * t * t * Math.max(0, dt) + self.carry;
+  const n = Math.max(0, Math.round(want));
+  self.carry = want - n;
+  const capped = Math.min(n, Math.max(0, Math.floor(freeSlots)));
+  if (capped < n) self.carry = 0; // full: do not bank a backlog
+  return capped;
+}
+
+export function resetRateAccumulator(self: RateAccumulator): void {
+  self.carry = 0;
+}
 /**
  * Sleeping = Throttle has been <= SLEEP_THRESHOLD for SLEEP_AFTER_S seconds (no dispatch, no
  * draw). Waking is immediate. Starts asleep (lanes default to off).
  */
-export class SleepTimer {
-  private low: number;
+export type SleepTimer = {
+  low: number;
+};
 
-  constructor(startAsleep = true) {
-    this.low = startAsleep ? SLEEP_AFTER_S : 0;
-  }
+export function createSleepTimer(startAsleep = true): SleepTimer {
+  const self: SleepTimer = {
+    low: startAsleep ? SLEEP_AFTER_S : 0,
+  };
+  return self;
+}
 
-  update(throttle: number, dt: number): boolean {
-    if (throttle > SLEEP_THRESHOLD) this.low = 0;
-    else this.low = Math.min(SLEEP_AFTER_S, this.low + Math.max(0, dt));
-    return this.sleeping;
-  }
+export function updateSleepTimer(self: SleepTimer, throttle: number, dt: number): boolean {
+  if (throttle > SLEEP_THRESHOLD) self.low = 0;
+  else self.low = Math.min(SLEEP_AFTER_S, self.low + Math.max(0, dt));
+  return sleepingSleepTimer(self);
+}
 
-  get sleeping(): boolean {
-    return this.low >= SLEEP_AFTER_S;
-  }
+export function sleepingSleepTimer(self: SleepTimer): boolean {
+  return self.low >= SLEEP_AFTER_S;
 }

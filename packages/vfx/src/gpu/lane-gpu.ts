@@ -35,7 +35,7 @@ import {
   writeUpdateParams,
 } from '../layout';
 import type { ResolvedEffect } from '../schema';
-import { LaneTimer, type TimingSource } from './timing';
+import { LaneTimer, type TimingSource, createLaneTimer, passWritesLaneTimer, afterPassLaneTimer, afterSubmitLaneTimer, disposeLaneTimer } from './timing';
 import { TrailsGpu, type TrailsStats } from './trails-gpu';
 
 const READBACK_MS = 250; // 4 Hz
@@ -216,7 +216,7 @@ export class LaneGpu {
       VFX_UPDATE_LAYOUT.params.size * MAX_SIM_STEPS,
       GPUBufferUsage.COPY_SRC | D,
     );
-    this.timer = new LaneTimer(device, label);
+    this.timer = createLaneTimer(device, label);
     this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     this.stats = {
       alive: 0,
@@ -656,7 +656,7 @@ export class LaneGpu {
       const pass = encoder.beginComputePass({
         label: `vfx:${this.effect.def.id}`,
         // one timestamp pair spans the first .. last step of the frame
-        timestampWrites: this.timer.passWrites(k === 0, k === ran.length - 1),
+        timestampWrites: passWritesLaneTimer(this.timer, k === 0, k === ran.length - 1),
       });
       pass.setPipeline(this.prepareP);
       pass.setBindGroup(0, this.fixedBind);
@@ -687,7 +687,7 @@ export class LaneGpu {
       this.cur = next;
     });
     this.simulated = true;
-    this.timer.afterPass(encoder, this.readbackDue);
+    afterPassLaneTimer(this.timer, encoder, this.readbackDue);
     if (this.readbackDue && !this.mapping) {
       encoder.copyBufferToBuffer(this.counters, 0, this.countersRead, 0, COUNTERS_BYTES);
       tr?.copyStats(encoder);
@@ -717,7 +717,7 @@ export class LaneGpu {
       this.resolve(this.pendingApplied, 'applied', this.now());
       this.pendingApplied = null;
     }
-    this.timer.afterSubmit();
+    afterSubmitLaneTimer(this.timer);
     this.trails?.afterSubmit();
     if (!this.readbackDue) return;
     this.readbackDue = false;
@@ -862,6 +862,6 @@ export class LaneGpu {
     ])
       b.destroy();
     this.trails?.dispose();
-    this.timer.dispose();
+    disposeLaneTimer(this.timer);
   }
 }

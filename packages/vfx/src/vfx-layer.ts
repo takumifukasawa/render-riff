@@ -28,7 +28,7 @@ import { acquireSharedResource } from '@render-riff/gpu-pass';
 import { sharedSlots } from './codegen';
 import { LaneGpu, type LaneGpuStats, type LaneStepInput } from './gpu/lane-gpu';
 import { applyLaneParam, laneParamSchema, THROTTLE_PARAM } from './lane-params';
-import { DEFAULT_LANE_CONFIG, effectForLane, LaneController, type LaneConfig } from './lanes';
+import { DEFAULT_LANE_CONFIG, effectForLane, LaneController, type LaneConfig, createLaneController, setThrottleLaneController, idLaneController, sleepingLaneController, throttleLaneController, frameLaneController } from './lanes';
 import type { EffectDef } from './schema';
 
 /** What a live-update controller may do with one lane's GPU `update` slot. */
@@ -119,10 +119,10 @@ export class VfxLayer<
     this.config = o.config ?? DEFAULT_LANE_CONFIG;
     this.lanes = this.config.lanes.map((entry, i) => {
       const effect = effectForLane(entry, o.effects);
-      const ctl = new LaneController(i, effect);
+      const ctl = createLaneController(i, effect);
       const params = createParamSet(laneParamSchema(effect));
       subscribeParams(params, ({ id, value }) => {
-        if (id === THROTTLE_PARAM) ctl.setThrottle(value as number);
+        if (id === THROTTLE_PARAM) setThrottleLaneController(ctl, value as number);
         else applyLaneParam(effect, id, value);
       });
       setParamAny(params, THROTTLE_PARAM, finiteOr0(o.initialThrottle?.[i]));
@@ -145,7 +145,7 @@ export class VfxLayer<
   }
 
   laneIds(): string[] {
-    return this.lanes.map((l) => l.ctl.id);
+    return this.lanes.map((l) => idLaneController(l.ctl));
   }
 
   /** The lane's ParamSet (schema id = registry namespace `vfx.<effect id>`). */
@@ -159,14 +159,14 @@ export class VfxLayer<
   }
 
   private lane(id: string): Lane<O, D> {
-    const l = this.lanes.find((x) => x.ctl.id === id);
+    const l = this.lanes.find((x) => idLaneController(x.ctl) === id);
     if (!l) throw new Error(`no VFX lane "${id}"`);
     return l;
   }
 
   /** Any lane awake (dispatching / drawing)? */
   anyAwake(): boolean {
-    return this.lanes.some((l) => !l.ctl.sleeping);
+    return this.lanes.some((l) => !sleepingLaneController(l.ctl));
   }
 
   /** Same as `params(id).set('throttle', v)` (clamped to 0..1; non-finite = 0). */
@@ -215,10 +215,10 @@ export class VfxLayer<
       };
       return {
         ...g,
-        id: l.ctl.id,
+        id: idLaneController(l.ctl),
         name: l.ctl.effect.def.name,
-        throttle: l.ctl.throttle,
-        sleeping: l.ctl.sleeping,
+        throttle: throttleLaneController(l.ctl),
+        sleeping: sleepingLaneController(l.ctl),
         capacity: l.gpu?.capacity ?? l.ctl.effect.def.capacity,
         diagnostics: l.diagnostics.length,
         firstDiagnostic: l.diagnostics[0]?.message ?? null,
@@ -233,7 +233,7 @@ export class VfxLayer<
       l.gpu = gpu;
       const factory = this.o.liveUpdate;
       if (factory) {
-        const id = l.ctl.id;
+        const id = idLaneController(l.ctl);
         l.apply = factory(
           {
             laneId: id,
@@ -275,7 +275,7 @@ export class VfxLayer<
       const steps: LaneStepInput[] = [];
       for (let i = 0; i < sim.steps; i++) {
         // a capture refresh bursts once (first step); rate spawning runs every step
-        const f = l.ctl.frame(sim.fixedDt, refreshed && i === 0);
+        const f = frameLaneController(l.ctl, sim.fixedDt, refreshed && i === 0);
         steps.push({
           run: f.run,
           // the last step is the frame's time; earlier ones are one fixedDt apart before it
@@ -285,7 +285,7 @@ export class VfxLayer<
       }
       l.gpu?.simulate(encoder, {
         fixedDt: sim.fixedDt,
-        throttle: l.ctl.throttle,
+        throttle: throttleLaneController(l.ctl),
         steps,
         midi,
         camera: sim.cameraBuffer,
