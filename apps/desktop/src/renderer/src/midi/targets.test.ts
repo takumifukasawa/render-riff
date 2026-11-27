@@ -42,7 +42,7 @@ describe('MIDI-bindable post params (R404)', () => {
     slots[12] = 0.5;
     slots[13] = 0.5;
     applyControlSlots(b, slots);
-    expect(post.grade.values['user0'] ?? post.values()['grade.user0']).toBeCloseTo(0.5);
+    expect(post.values()['grade.user0']).toBeCloseTo(0.5);
     expect(post.values()['bloom.intensity']).toBeCloseTo(5);
   });
 });
