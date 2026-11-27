@@ -57,6 +57,9 @@ describe('createCompileService (fake compiler)', () => {
       fieldTemplateLayout: () => {
         throw new Error('unused');
       },
+      fragmentTemplateLayout: () => {
+        throw new Error('unused');
+      },
     }));
     const svc = createCompileService(load);
     for (let i = 0; i < 25; i++) {
@@ -79,6 +82,9 @@ describe('createCompileService (fake compiler)', () => {
         throw new Error('unused');
       },
       fieldTemplateLayout: () => {
+        throw new Error('unused');
+      },
+      fragmentTemplateLayout: () => {
         throw new Error('unused');
       },
     }));

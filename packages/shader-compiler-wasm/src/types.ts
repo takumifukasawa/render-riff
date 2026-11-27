@@ -73,11 +73,7 @@ export interface CompileOptions {
  * `fragmentPass`. The WGSL result has a fragment entry `main`; see `FragmentTemplateLayout`.
  */
 export type TemplateKind =
-  | 'particle'
-  | 'vfxUpdate'
-  | 'fieldUpdate'
-  | 'fragmentGrade'
-  | 'fragmentFull';
+  'particle' | 'vfxUpdate' | 'fieldUpdate' | 'fragmentGrade' | 'fragmentFull';
 
 export interface LayoutField {
   name: string;

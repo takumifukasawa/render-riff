@@ -181,14 +181,14 @@ Errors from naga and Tint map back through the same WGSL -> GLSL map.
 
 Two modes, one input contract (`FRAGMENT_PRELUDE`, bind group 0):
 
-| binding | GLSL | WebGPU |
-| ------- | ---- | ------ |
-| 0 | `uniform Frame { vec2 resolution; float time; float deltaTime; vec4 audioPacked[2]; vec4 midiPacked[4]; vec4 paramsPacked[4]; }` | uniform, 176 B |
-| 1 | `texture2D rrPrevTex` (previous frame) | float, filterable |
-| 2 | `texture2D rrCaptureTex` (capture RGB) | float, filterable |
-| 3 | `texture2D rrDepthTex` (capture depth) | unfilterable-float, `rrDepthFetch` only |
-| 4 | `sampler rrSmp` | filtering |
-| 5 | `texture2D rrSceneTex` (pass input; the slot's source) | float, filterable |
+| binding | GLSL                                                                                                                             | WebGPU                                  |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| 0       | `uniform Frame { vec2 resolution; float time; float deltaTime; vec4 audioPacked[2]; vec4 midiPacked[4]; vec4 paramsPacked[4]; }` | uniform, 176 B                          |
+| 1       | `texture2D rrPrevTex` (previous frame)                                                                                           | float, filterable                       |
+| 2       | `texture2D rrCaptureTex` (capture RGB)                                                                                           | float, filterable                       |
+| 3       | `texture2D rrDepthTex` (capture depth)                                                                                           | unfilterable-float, `rrDepthFetch` only |
+| 4       | `sampler rrSmp`                                                                                                                  | filtering                               |
+| 5       | `texture2D rrSceneTex` (pass input; the slot's source)                                                                           | float, filterable                       |
 
 In: `vec2 vUv` (location 0, from the library full-screen vertex shader
 `FULLSCREEN_VERTEX_WGSL`, entry `vs`). Out: `vec4 outColor` (location 0).
