@@ -43,6 +43,14 @@ import {
 const FRAGMENT = 2;
 const TEX_BINDING_COPY_DST = 0x04 | 0x02; // TEXTURE_BINDING | COPY_DST
 
+/**
+ * The failure an apply reports when the host device was lost before (or while) it was built: the
+ * pipeline would belong to the dead device and never draw (R401). The host rebuilds the last good
+ * sources on the new device; the edit has to be applied again.
+ */
+export const USER_FRAGMENT_RECOVERING_MESSAGE =
+  'GPU device lost, recovering: apply again once the picture is back';
+
 /** User fragments write to this format (every target of the post chain / scene). */
 export const USER_FRAGMENT_FORMAT: GPUTextureFormat = 'rgba16float';
 
@@ -148,14 +156,13 @@ export function fragmentShared(device: GPUDevice): Shared {
 export function createUserFragment(o: UserFragmentOptions): UserFragment {
   const now = o.now ?? (() => performance.now());
   const slot = createRevisionSlot<GPURenderPipeline>();
-  const waiters = new Map<
-    number,
-    (status: 'applied' | 'stale', firstFrameAt: number | null) => void
-  >();
+  type Settled = 'applied' | 'stale' | 'failed';
+  const waiters = new Map<number, (status: Settled, firstFrameAt: number | null) => void>();
+  /** Device of the current (and staged) pipeline. */
   let owner: GPUDevice | null = null;
   let disposed = false;
 
-  const resolve = (rev: number, status: 'applied' | 'stale', at: number | null) => {
+  const resolve = (rev: number, status: Settled, at: number | null) => {
     const w = waiters.get(rev);
     if (!w) return;
     waiters.delete(rev);
@@ -198,6 +205,13 @@ export function createUserFragment(o: UserFragmentOptions): UserFragment {
         });
       }
       if (disposed) return result(revision, 'disposed');
+      // `acquire` hands out the lost device while the host recovers (device() is null then):
+      // never build on it
+      const lostError: PipelineError = {
+        kind: 'pipeline',
+        message: USER_FRAGMENT_RECOVERING_MESSAGE,
+      };
+      if (o.device() !== device) return result(revision, 'failed', { pipelineError: lostError });
       const sh = fragmentShared(device);
       const built = await buildPipeline(
         device,
@@ -224,11 +238,14 @@ export function createUserFragment(o: UserFragmentOptions): UserFragment {
       if (disposed) return result(revision, 'disposed', fields);
       if (!isLatestRevision(slot, revision)) return result(revision, 'stale', fields);
       if (!built.ok) return result(revision, 'failed', fields);
+      if (o.device() !== device)
+        return result(revision, 'failed', { ...fields, pipelineError: lostError });
       return new Promise<FragmentApplyResult>((done) => {
         waiters.set(revision, (status, at) =>
           done(
             result(revision, status, {
               ...fields,
+              ...(status === 'failed' ? { pipelineError: lostError } : {}),
               timings: { ...fields.timings, firstFrameAt: at },
             }),
           ),
@@ -239,7 +256,9 @@ export function createUserFragment(o: UserFragmentOptions): UserFragment {
     },
     swap() {
       const e = swapRevisionSlot(slot);
-      if (e?.revision != null) resolve(e.revision, 'applied', now());
+      // staged on a device lost before this frame: it never draws (current() ignores it)
+      if (e?.revision != null)
+        resolve(e.revision, owner === o.device() ? 'applied' : 'failed', now());
     },
     current(device) {
       return owner === device ? (revisionSlotCurrent(slot)?.value ?? null) : null;
