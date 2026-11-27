@@ -1,0 +1,26 @@
+{
+  "name": "@render-riff/render-graph",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./standard": "./src/standard/index.ts"
+  },
+  "renderRiff": {
+    "env": "browser"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p tsconfig.examples.json",
+    "example": "tsx examples/plan.ts"
+  },
+  "dependencies": {
+    "@render-riff/gpu-pass": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@webgpu/types": "^0.1.74"
+  }
+}
