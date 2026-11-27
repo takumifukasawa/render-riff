@@ -526,3 +526,70 @@ test('T404: the game view renders on the graph; native shows the render target p
   expect(c.encodeMaxDiff).toBeLessThanOrEqual(1);
   await page.evaluate(() => window.__renderRiffTest!.graph.setResolution('1080p'));
 });
+
+// T407: the post chain on the demo clip in the game view. Logs the GPU frame span (submit ->
+// GPU done, rolling mean) and the post passes' GPU ms at 1080p with the defaults (bloom +
+// ACES) vs bloom off + tonemap none, with the free-particles lane on, and writes a canvas
+// screenshot per setting to e2e/.results.
+test('T407: game view runs bloom -> tonemap -> grade before encode; frame span with post on / off', async () => {
+  test.setTimeout(90_000);
+  const g = () => page.evaluate(() => window.__renderRiffTest!.graph.json());
+  const game = (await g())!.views.find((v) => v.name === 'game')!;
+  expect(game.renderSize).toEqual({ width: 1920, height: 1080 });
+  const at = (n: string) => game.passes.indexOf(n);
+  expect(at('bloom')).toBeGreaterThan(at('check-overlays'));
+  expect([at('tonemap'), at('grade'), at('encode')]).toEqual([
+    at('bloom') + 1,
+    at('bloom') + 2,
+    at('bloom') + 3,
+  ]);
+  const sample = async (label: string) => {
+    await page.waitForTimeout(2500); // the rolling means (window 16) settle
+    const spans: number[] = [];
+    let passes: Record<string, number | null> = {};
+    for (let i = 0; i < 20; i++) {
+      const t = await page.evaluate(() => window.__renderRiffTest!.graph.timings());
+      if (t?.frameSpanMs != null) spans.push(t.frameSpanMs);
+      passes = Object.fromEntries(
+        ['bloom', 'tonemap', 'grade', 'encode'].map((n) => [
+          n,
+          t?.passes[`game/${n}`]?.gpuMs ?? null,
+        ]),
+      );
+      await page.waitForTimeout(100);
+    }
+    spans.sort((a, b) => a - b);
+    const median = spans[Math.floor(spans.length / 2)] ?? null;
+    await page
+      .locator('canvas')
+      .last()
+      .screenshot({ path: `e2e/.results/t407-${label}.png` })
+      .catch(() => {});
+    console.log(
+      `[stage3] T407 ${label} frameSpanMs median=${median?.toFixed(3)} min=${spans[0]?.toFixed(3)} max=${spans.at(-1)?.toFixed(3)} passGpuMs=${JSON.stringify(passes)}`,
+    );
+    return median;
+  };
+  // the 1M free particles (additive, HDR where they overlap) give the bloom something to do
+  await page.evaluate(() => window.__renderRiffStage3!.setFreeThrottle(1));
+  const on = await sample('post-on');
+  await page.evaluate(() =>
+    window.__renderRiffTest!.graph.setPost({ 'bloom.enabled': false, 'tonemap.mode': 'none' }),
+  );
+  const off = await sample('post-off');
+  await page.evaluate(() => window.__renderRiffTest!.graph.setPost(null));
+  const on2 = await sample('post-on-again');
+  expect(on).not.toBeNull();
+  expect(off).not.toBeNull();
+  console.log(
+    `[stage3] T407 frame span delta (on - off) ${((on! + on2!) / 2 - off!).toFixed(3)} ms`,
+  );
+  const c = await page.evaluate(() =>
+    window.__renderRiffTest!.graph.compareCanvas('game', 'stage3'),
+  );
+  console.log(
+    `[stage3] T407 game ${JSON.stringify({ sceneMax: c.sceneMax, meanCanvas: c.meanCanvas, encodeMaxDiff: c.encodeMaxDiff })}`,
+  );
+  expect(c.meanCanvas).toBeGreaterThan(5);
+  await page.evaluate(() => window.__renderRiffStage3!.setFreeThrottle(0));
+});

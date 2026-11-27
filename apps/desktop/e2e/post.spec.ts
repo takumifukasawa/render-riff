@@ -188,6 +188,30 @@ test('A2 (iv): NaN / Inf / huge input -> every post output finite (each tonemap 
   }
 });
 
+test('timing: the post chain alone at 1080p and 4K, defaults vs bloom off + tonemap none (logged)', async ({
+  hook,
+}) => {
+  test.setTimeout(120_000);
+  for (const [width, height] of [
+    [1920, 1080],
+    [3840, 2160],
+  ] as const) {
+    const t = await hook.page.evaluate((o) => window.__renderRiffTest!.graph.postTiming(o), {
+      width,
+      height,
+      frames: 200,
+    });
+    console.log(
+      `[post] timing ${width}x${height} submit->done ms: on median ${t.on.median.toFixed(3)} mean ${t.on.mean.toFixed(3)} | off median ${t.off.median.toFixed(3)} mean ${t.off.mean.toFixed(3)} | delta median ${(t.on.median - t.off.median).toFixed(3)}`,
+    );
+    if (t.gpuOn && t.gpuOff)
+      console.log(
+        `[post] timing ${width}x${height} GPU ms (timestamps, pattern end -> after grade): on median ${t.gpuOn.median.toFixed(3)} mean ${t.gpuOn.mean.toFixed(3)} | off median ${t.gpuOff.median.toFixed(3)} mean ${t.gpuOff.mean.toFixed(3)}`,
+      );
+    for (const v of [t.on.median, t.off.median]) expect(Number.isFinite(v)).toBe(true);
+  }
+});
+
 test('HUD: bloom on / off and the tonemap mode drive the host post params', async ({ hook }) => {
   const { page } = hook;
   const bloom = page.getByTestId('post-bloom');

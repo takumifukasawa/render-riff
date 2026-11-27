@@ -20,6 +20,11 @@
  *                                     bloom off + tonemap `none`: the T405 round trip)
  *   graph.setPost(values | null)      T407: set host post params by global id (`bloom.enabled`,
  *                                     `tonemap.mode`, ...); null = back to the defaults
+ *   graph.timings()                   T407: the host graph's frame span + per-pass ms
+ *   graph.postTiming(o)               T407: GPU cost of the post chain alone: a host graph at
+ *                                     o.width x o.height, frames run one at a time (submit ->
+ *                                     onSubmittedWorkDone wall ms), alternating blocks with the
+ *                                     defaults (bloom + ACES) and with bloom off + tonemap none
  *   graph.postProbe(spec)             T407 (A2, A3): a 256x144 host graph (declareHostGraph) with
  *                                     fixed post settings; a test pass writes a pattern (impulse
  *                                     block / patches / non-finite texels) into `scene`; reads
@@ -36,7 +41,7 @@ import {
   type TonemapSettings,
 } from '@render-riff/render-graph/standard';
 import type { ParamValue } from '@render-riff/params';
-import type { GraphJSON } from '@render-riff/render-graph';
+import type { GraphJSON, GraphTimings } from '@render-riff/render-graph';
 import { linearToSrgb } from '@render-riff/gpu-pass';
 import { captureTextureView, createCaptureTexture } from '../capture/capture-textures';
 import {
@@ -86,7 +91,10 @@ export interface GraphTestHook {
   compareCanvas(view: string, surface: SurfaceName): Promise<CanvasCompare>;
   hdrProbe(): Promise<HdrProbeResult>;
   setPost(values: Record<string, ParamValue> | null): void;
+  /** The host graph's timings (frame span + per-pass GPU / CPU ms). */
+  timings(): GraphTimings | null;
   postProbe(spec: PostProbeSpec): Promise<PostProbeResult>;
+  postTiming(o: PostTimingOptions): Promise<PostTimingResult>;
 }
 
 /** One probed texel: `scene` (linear RGBA, float) and `encoded` (sRGB RGBA, 0..255). */
@@ -432,6 +440,169 @@ function postPattern(p: PostPattern, w: number, h: number): Float32Array<ArrayBu
   return d;
 }
 
+export interface PostTimingOptions {
+  width: number;
+  height: number;
+  /** Frames per setting (split into alternating blocks of 10). */
+  frames: number;
+}
+
+export interface PostTimingResult {
+  /** Median / mean submit -> GPU-done wall ms per frame. */
+  on: { median: number; mean: number };
+  off: { median: number; mean: number };
+  /**
+   * GPU ms between the end of the pattern pass and the end of a marker render pass after
+   * `grade` (render-pass timestampWrites; null without `timestamp-query`).
+   */
+  gpuOn: { median: number; mean: number } | null;
+  gpuOff: { median: number; mean: number } | null;
+}
+
+async function postTiming(
+  device: GPUDevice,
+  canvasFormat: GPUTextureFormat,
+  o: PostTimingOptions,
+): Promise<PostTimingResult> {
+  const pat = device.createTexture({
+    label: 'post timing pattern',
+    size: [o.width, o.height],
+    format: 'rgba32float',
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+  });
+  device.queue.writeTexture(
+    { texture: pat },
+    postPattern({ kind: 'patches', values: [0.05, 0.5, 2, 10, 0.2, 40] }, o.width, o.height),
+    { bytesPerRow: o.width * 16 },
+    [o.width, o.height],
+  );
+  const bloom = { ...fixedPostSettings().bloom() };
+  const tone = { ...fixedPostSettings().tonemap() };
+  const g = new RenderGraph({ device, queues: HOST_QUEUES });
+  declareHostGraph(g, canvasFormat, { bloom: () => bloom, tonemap: () => tone });
+  const module = device.createShaderModule({ label: 'post timing', code: POST_PROBE_WGSL });
+  let pipeline: GPURenderPipeline | null = null;
+  let group: GPUBindGroup | null = null;
+  g.add({
+    name: 'post-timing',
+    queue: 'transparent',
+    writes: [GRAPH_SCENE],
+    encode(encoder, ctx) {
+      const scene = ctx.resources.texture(GRAPH_SCENE);
+      pipeline ??= device.createRenderPipeline({
+        label: 'post timing',
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vs' },
+        fragment: { module, entryPoint: 'fs', targets: [{ format: scene.format }] },
+      });
+      group ??= device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: pat.createView() }],
+      });
+      const pass = encoder.beginRenderPass({
+        label: 'post timing',
+        colorAttachments: [{ view: scene.mip(0), loadOp: 'clear', storeOp: 'store' }],
+        timestampWrites: qs ? { querySet: qs, endOfPassWriteIndex: 0 } : undefined,
+      });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.draw(3);
+      pass.end();
+    },
+  });
+  const ts = device.features.has('timestamp-query');
+  const qs = ts ? device.createQuerySet({ type: 'timestamp', count: 2 }) : null;
+  const qResolve = ts
+    ? device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
+      })
+    : null;
+  const qRead = ts
+    ? device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
+    : null;
+  g.declare({ kind: 'texture', name: 'post-timing-marker', size: { width: 1, height: 1 } });
+  g.add(
+    {
+      name: 'post-timing-marker',
+      queue: 'post',
+      writes: ['post-timing-marker'],
+      encode(encoder, ctx) {
+        encoder
+          .beginRenderPass({
+            label: 'post timing marker',
+            colorAttachments: [
+              {
+                view: ctx.resources.texture('post-timing-marker').mip(0),
+                loadOp: 'clear',
+                storeOp: 'store',
+              },
+            ],
+            timestampWrites: qs ? { querySet: qs, endOfPassWriteIndex: 1 } : undefined,
+          })
+          .end();
+        if (qs) {
+          encoder.resolveQuerySet(qs, 0, 2, qResolve!, 0);
+          encoder.copyBufferToBuffer(qResolve!, 0, qRead!, 0, 16);
+        }
+      },
+    },
+    { after: 'grade' },
+  );
+  const gpu = { on: [] as number[], off: [] as number[] };
+  const view = {
+    name: 'post-timing',
+    camera: null,
+    resolution: { width: o.width, height: o.height },
+    exclude: ['present'],
+  };
+  const times = { on: [] as number[], off: [] as number[] };
+  const stat = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b);
+    return { median: s[Math.floor(s.length / 2)]!, mean: s.reduce((a, b) => a + b, 0) / s.length };
+  };
+  try {
+    // warm-up: pipelines + allocation for both settings
+    for (const on of [true, false, true]) {
+      bloom.enabled = on;
+      tone.mode = on ? 'aces' : 'none';
+      g.runFrame([view], { time: 0, dt: 0, frameIndex: 0 });
+      await device.queue.onSubmittedWorkDone();
+    }
+    let frame = 0;
+    for (let block = 0; block < Math.ceil(o.frames / 10) * 2; block++) {
+      const on = block % 2 === 0;
+      bloom.enabled = on;
+      tone.mode = on ? 'aces' : 'none';
+      for (let i = 0; i < 10; i++) {
+        const t0 = performance.now();
+        g.runFrame([view], { time: 0, dt: 0, frameIndex: ++frame });
+        await device.queue.onSubmittedWorkDone();
+        (on ? times.on : times.off).push(performance.now() - t0);
+        if (qRead) {
+          await qRead.mapAsync(GPUMapMode.READ);
+          const t = new BigInt64Array(qRead.getMappedRange().slice(0));
+          qRead.unmap();
+          const ms = Number(t[1]! - t[0]!) / 1e6;
+          if (ms >= 0 && ms < 1000) (on ? gpu.on : gpu.off).push(ms);
+        }
+      }
+    }
+    return {
+      on: stat(times.on),
+      off: stat(times.off),
+      gpuOn: gpu.on.length ? stat(gpu.on) : null,
+      gpuOff: gpu.off.length ? stat(gpu.off) : null,
+    };
+  } finally {
+    g.destroy();
+    pat.destroy();
+    qs?.destroy();
+    qResolve?.destroy();
+    qRead?.destroy();
+  }
+}
+
 async function postProbe(
   device: GPUDevice,
   canvasFormat: GPUTextureFormat,
@@ -562,6 +733,12 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
       else
         for (const [id, v] of Object.entries(values))
           if (!host.post.set(id, v)) throw new Error(`no post param ${id}`);
+    },
+    timings: () => host.graph?.timings() ?? null,
+    postTiming: (o) => {
+      const device = host.device;
+      if (!device || !host.format) return Promise.reject(new Error('no device'));
+      return postTiming(device, host.format, o);
     },
     postProbe: (spec) => {
       const device = host.device;
