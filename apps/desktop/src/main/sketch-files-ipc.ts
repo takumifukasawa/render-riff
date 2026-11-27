@@ -4,7 +4,6 @@ import { assertSketchLoad, assertSketchSave } from '../shared/ipc-validation';
 import { guardedHandle } from './ipc-guard';
 import { resolveSketchRoot } from './sketch-root';
 import {
-  SKETCH_FILE,
   createSketchFiles,
   loadSketchFiles,
   watchSketchFiles,
@@ -16,6 +15,7 @@ import {
   createWatchLimits,
   checkWatchLimits,
   addWatchLimits,
+  isWatchedSketchFile,
 } from './sketch-watch-limits';
 
 function sketchRoot(): string {
@@ -41,7 +41,7 @@ export function registerSketchIpc(): {
     CHANNELS.sketchLoad,
     async (e, name: unknown, file: unknown, fallback: unknown) => {
       assertSketchLoad(name, file, fallback);
-      const watching = file !== undefined && file !== SKETCH_FILE;
+      const watching = isWatchedSketchFile(file as string | undefined);
       const seen = watching ? (watched.get(e.sender) ?? createWatchLimits()) : undefined;
       if (seen) {
         watched.set(e.sender, seen);
