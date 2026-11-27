@@ -1,6 +1,6 @@
 // npm run measure:budget [-- --seconds 30] [--warmup 5] [--rows a,b,c,d,s] [--no-build]
 //                          [--clip FILE.rrclip] [--no-doc]
-// Stage-4 frame budget (T413, acceptance A6). Runs the built e2e app (test hooks on, background
+// Stage-4 frame budget (T413, acceptance A6; judging logic revised T424, 2026-11-28). Runs the built e2e app (test hooks on, background
 // mode, through the LSUIElement Electron copy; two windows, the engine hooks live on the OUTPUT
 // page) with a clip looping and the PointCloud + Voxels + Trails lanes at full Throttle, then
 // measures one configuration (row) after another: WARMUP s of warm-up, SECONDS s of sampling.
@@ -13,6 +13,16 @@
 //   e  3 lanes + the free-particles lane (1M) at full Throttle, post on   reference only (opt-in)
 //   s  stage 3 closed: the stage-1 view alone (1M particle draw + its own post chain)
 // Default rows: a,b,c,d,s.
+//
+// A6 (revised): rows a and c are judged, row s is the baseline (same run), the others are reference.
+//   interval p95 <= row s interval p95 + 0.5 ms; 0 intervals over 2 vsync; GPU busy p95 <= vsync / 2
+//   (row a only; row c reports it); frame span is recorded, not judged. Judged rows and the baseline
+//   sample at least 30 s of intervals (budget-verdict.mjs holds the pure verdict function).
+// GPU busy (ms per frame) = p95 of the per-moment sum of the three lanes' compute passes
+//   (pointcloud + voxels + trails, GPU timestamps, ~4 Hz rolling-mean series) + the median GPU time of
+//   the post chain (graph.postTiming, render passes from the end of the scene pass to after grade, the
+//   game view's resolution). NOT included: the lanes' and the stage-1 view's draw passes (their
+//   timestamps over-count 9-10x on Apple GPUs, so the frame span is recorded instead).
 //
 // Per row: frame span (submit -> onSubmittedWorkDone of the one graph submit), wall time (rAF
 // frame timestamp -> GPU done), frame interval (distinct rAF timestamps) against vsync, intervals
@@ -34,6 +44,7 @@ import { URL } from 'node:url';
 import { register } from 'tsx/esm/api';
 import { _electron as electron } from '@playwright/test';
 import { electronBgExecutable } from './electron-bg.mjs';
+import { judgeRow, TARGET } from './budget-verdict.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const appDir = join(root, 'apps', 'desktop');
@@ -45,8 +56,7 @@ const warmup = Number(opt('--warmup', 5));
 const clipArg = opt('--clip', null);
 const wantRows = opt('--rows', 'a,b,c,d,s').split(',');
 
-// ---- A6 targets (docs/plans/active/stage4-render-pipeline.md) ----
-const TARGET = { spanP95: 8, wallP95: 12, intervalFactor: 1.05, over2Vsync: 0 };
+// A6 targets: scripts/budget-verdict.mjs (TARGET, judgeRow).
 
 const ROWS = [
   {
@@ -56,6 +66,7 @@ const ROWS = [
     res: '1080p',
     scene: false,
     stage3: true,
+    judged: true,
   },
   { id: 'b', name: '(b) post off', post: false, res: '1080p', scene: false, stage3: true },
   {
@@ -65,6 +76,8 @@ const ROWS = [
     res: '1080p',
     scene: true,
     stage3: true,
+    judged: true,
+    judgeGpu: false,
   },
   {
     id: 'd',
@@ -93,6 +106,7 @@ const ROWS = [
     scene: false,
     stage3: false,
     reference: true,
+    baseline: true,
   },
 ].filter((r) => wantRows.includes(r.id));
 
@@ -285,7 +299,10 @@ try {
   };
 
   for (const row of ROWS) {
-    console.log(`[budget] ${row.name}: ${warmup} s warm-up + ${seconds} s`);
+    // judged rows and the baseline sample >= 30 s of intervals (A6)
+    const rowSeconds = row.judged || row.baseline ? Math.max(seconds, TARGET.minSampleSeconds) : seconds;
+    const loadStart = loads();
+    console.log(`[budget] ${row.name}: ${warmup} s warm-up + ${rowSeconds} s (load ${loadStart.join('/')})`);
     const reopened = row.stage3 && !(await stage3Present());
     await setStage3(row.stage3);
     if (row.stage3) {
@@ -303,9 +320,8 @@ try {
     await page.evaluate((r) => window.__renderRiffTest.graph.setResolution(r), row.res);
     await page.waitForTimeout(warmup * 1000);
     if (row.stage3) canvas ??= await readCanvas(); // after layout: the canvas has its real size
-    const loadBefore = loads();
-    const phase = await samplePhase(page, seconds * 1000);
-    const loadAfter = loads();
+    const phase = await samplePhase(page, rowSeconds * 1000);
+    const loadEnd = loads();
     const views = await page.evaluate(() =>
       window.__renderRiffTest.graph
         .json()
@@ -317,7 +333,7 @@ try {
       ...size,
       frames: 200,
     });
-    results[row.id] = { row, phase, loadBefore, loadAfter, views, postTiming };
+    results[row.id] = { row, phase, loadBefore: loadStart, loadAfter: loadEnd, rowSeconds, views, postTiming };
   }
   await setScene(false).catch(() => {});
   await page.evaluate(() => window.__renderRiffTest.graph.setResolution('1080p'));
@@ -350,6 +366,8 @@ const summarize = (r) => {
     hookSpan: stats(phase.hookSpan),
     interval: stats(intervals),
     intervalsRaw: intervals,
+    sampledSeconds: intervals.reduce((a, b) => a + b, 0) / 1000,
+    rowSeconds: r.rowSeconds,
     fps: intervals.length ? 1000 / (intervals.reduce((a, b) => a + b, 0) / intervals.length) : null,
     postOn: r.postTiming.gpuOn,
     postOff: r.postTiming.gpuOff,
@@ -362,15 +380,22 @@ const summarize = (r) => {
 const summary = ROWS.map((row) => summarize(results[row.id]));
 // vsync estimate: the median frame interval of the main row (or the first row measured)
 const vsync = (summary.find((s) => s.id === 'a') ?? summary[0]).interval.median;
+const baseline = summary.find((s) => ROWS.find((r) => r.id === s.id).baseline);
 for (const s of summary) {
   s.over2 = s.intervalsRaw.filter((x) => x > 2 * vsync).length;
-  s.intervalRatio = s.interval.p95 / vsync;
-  s.pass = {
-    span: s.span.p95 <= TARGET.spanP95,
-    wall: s.wall.p95 <= TARGET.wallP95,
-    interval: s.interval.p95 <= TARGET.intervalFactor * vsync,
-    over2: s.over2 <= TARGET.over2Vsync,
-  };
+  const post = s.id === 'b' ? s.postOff : s.postOn;
+  s.gpuBusyP95 =
+    s.lanesTotal.n && post?.median != null ? s.lanesTotal.p95 + post.median : null;
+  s.judged = !!ROWS.find((r) => r.id === s.id).judged;
+  s.verdict = judgeRow({
+    intervalP95: s.interval.p95,
+    baselineP95: baseline?.interval.p95 ?? null,
+    over2: s.over2,
+    gpuBusyP95: s.gpuBusyP95,
+    vsync,
+    sampledSeconds: s.sampledSeconds,
+    judgeGpu: ROWS.find((r) => r.id === s.id).judgeGpu,
+  });
   delete s.intervalsRaw;
 }
 const machine = {
@@ -388,6 +413,7 @@ const json = {
   warmup,
   vsyncMs: vsync,
   targets: TARGET,
+  baselineRow: baseline?.id ?? null,
   clip: clipArg ? 'real recording' : 'synthetic demo clip',
   canvas,
   summary,
@@ -401,34 +427,58 @@ console.log(`[budget] json: ${out}`);
 // ---- document ----
 const f = (v, d = 2) => (v == null ? '-' : v.toFixed(d));
 const tri = (s) => `${f(s.median)} / ${f(s.p95)} / ${f(s.max)}`;
-const ok = (b) => (b ? 'ok' : 'FAIL');
 const maxLoad = Math.max(...summary.flatMap((s) => [s.loadBefore[0], s.loadAfter[0]]));
+const word = (v) => (v == null ? 'n/a' : v ? 'ok' : 'FAIL');
 const rowVerdict = (s) => {
-  const parts = Object.entries(s.pass)
-    .filter(([, v]) => !v)
-    .map(([k]) => k);
-  if (s.reference)
-    return parts.length ? `reference (${parts.join(', ')} over)` : 'reference (within)';
-  return parts.length ? `**FAIL** (${parts.join(', ')})` : '**PASS**';
+  const v = s.verdict;
+  if (!s.judged) {
+    if (ROWS.find((r) => r.id === s.id).baseline) return 'baseline';
+    return v.failed.length ? `reference (${v.failed.join(', ')} over)` : 'reference (within)';
+  }
+  if (v.failed.length) return `**FAIL** (${v.failed.join(', ')})`;
+  if (v.unknown.length) return `**UNDECIDED** (${v.unknown.join(', ')} missing)`;
+  return '**PASS**';
 };
+const heavyLoad = maxLoad > 4;
+const judgedRows = summary.filter((s) => s.judged);
+const a6 = judgedRows.every((s) => s.verdict.ok);
+// a hand-written history section survives a re-run: everything from "## History" down
+const docPath = join(root, 'docs', 'references', 'stage4-budget.md');
+let history = '';
+try {
+  const old = readFileSync(docPath, 'utf8');
+  const k = old.indexOf('\n## History');
+  if (k >= 0) history = old.slice(k);
+} catch {
+  /* first run */
+}
 const a = summary.find((s) => s.id === 'a');
 const sOnly = summary.find((s) => s.id === 's');
-const md = `# Stage 4 frame budget (T413, A6)
+const md = `# Stage 4 frame budget (T413, A6 revised T424)
 
-Acceptance A6 (\`docs/plans/active/stage4-render-pipeline.md\`): 3 lanes + bloom + tonemap, game view only: frame span p95 <= ${TARGET.spanP95} ms, wall p95 <= ${TARGET.wallP95} ms, frame interval p95 <= ${TARGET.intervalFactor} x vsync, 0 intervals over 2 vsync. Scene view open (960x540, half rate) as a separate row.
+Acceptance A6 (\`docs/plans/active/stage4-render-pipeline.md\`), game view at 1080p, 3 lanes + bloom + tonemap:
 
-Generated by \`npm run measure:budget\` (\`scripts/measure-budget.mjs\`); this file is overwritten by each run (\`--no-doc\` to skip). Raw numbers: \`out/measure/stage4-budget-*.json\` (not committed). The stage-3 version of this measurement is kept in \`stage3-budget.md\` (history).
+- frame interval p95 <= baseline row (row s, stage 1 alone, same run) + ${TARGET.intervalAboveBaselineMs} ms;
+- 0 intervals over 2 vsync in >= ${TARGET.minSampleSeconds} s;
+- GPU busy time p95 <= half a frame (vsync / 2 = ${f(vsync / 2, 2)} ms at ${f(1000 / vsync, 1)} Hz);
+- frame span recorded, not judged;
+- scene view open (960x540, half rate, row c) judged on the game view's interval and over-2-vsync count with the same rule (its GPU busy time is reported only).
+
+Generated by \`npm run measure:budget\` (\`scripts/measure-budget.mjs\`, verdict function in \`scripts/budget-verdict.mjs\`); everything above "## History" is overwritten by each run (\`--no-doc\` to skip). Raw numbers: \`out/measure/stage4-budget-*.json\` (not committed). The stage-3 version of this measurement is kept in \`stage3-budget.md\` (history).
+
+## Result of this run
+
+**A6 ${a6 ? 'holds' : 'does NOT hold'} in this run${heavyLoad ? ' (LOADED: the machine was busy, see Machine conditions)' : ''}.** ${judgedRows.map((s) => `Row ${s.id}: ${rowVerdict(s).replace(/\*/g, '')}`).join('; ')}.
 
 ## Method
 
 - The e2e build (test hooks on) runs in background mode through the LSUIElement Electron copy, two windows (output + editor); all engine hooks and the timing probe live on the **output** page. The stage-3 view is opened with its toggle key from the editor, the demo clip loops, PointCloud + Voxels + Trails are at Throttle 1.
-- Per row: ${warmup} s warm-up after the configuration change, then ${seconds} s of sampling. Rows run one after another in one app session.
-- **Frame span** = submit -> \`queue.onSubmittedWorkDone()\` of the one host graph submit (all views, stage 1 included), taken per frame by wrapping \`GPUQueue.onSubmittedWorkDone\` in the page (the last call inside each rAF tick). The per-pass timestamps are not used (they over-count 9-10x on Apple GPUs, \`stage4-probes-s402.md\`; they read 0 on Metal).
-- **Wall** = the same GPU-done moment minus the rAF frame timestamp of that tick (frame start), so it includes the CPU part of the tick and rAF dispatch latency.
+- Per row: ${warmup} s warm-up after the configuration change, then ${seconds} s of sampling (judged rows and the baseline: at least ${TARGET.minSampleSeconds} s; actual sampled seconds are in the table). Rows run one after another in one app session, so the baseline row is from the same run.
 - **Frame interval** = differences of distinct rAF timestamps (every host tick). vsync = the median interval of row (a) = **${f(vsync, 2)} ms** (${f(1000 / vsync, 1)} Hz). "Over 2 vsync" counts intervals > ${f(2 * vsync, 2)} ms.
-- **Lanes** = sum of the three lanes' compute passes (timestamp-query, 16-reading rolling mean refreshed with each readback, sampled every 100 ms, changed values only). Draw passes are inside the frame span.
-- **Post chain** = \`graph.postTiming\` (isolated host graph at the row's resolution, render-pass GPU timestamps from end of the scene pass to after grade, 200 frames, median). Row (b) shows the "off" value (bloom off, tonemap none).
-- Stage 1: the stage-1 Engine view (1M particles drawn + its own post chain) renders into the same graph submit underneath stage 3 in the app. It cannot be hidden from outside while stage 3 stays open (no hook), so row (s) measures it alone (stage 3 closed). The stage-3 share of the span is read as the difference and is indicative only.
+- **GPU busy** (per frame, ms) = p95 of the per-moment sum of the three lanes' compute passes (pointcloud + voxels + trails; GPU timestamps; the app publishes a 16-reading rolling mean ~4 Hz, sampled every 100 ms, changed values only) **plus** the median GPU time of the post chain (\`graph.postTiming\`: isolated host graph at the row's resolution, render-pass GPU timestamps from the end of the scene pass to after grade, 200 frames; row b uses the "off" value). Not included: the lanes' and the stage-1 view's draw passes, because per-pass timestamps over-count 9-10x on Apple GPUs (\`stage4-probes-s402.md\`) and read 0 on Metal. Those draws are inside the frame span. Because the lane series is a rolling mean its p95 understates single-frame spikes; the over-2-vsync count and the interval p95 cover the tail.
+- **Frame span** = submit -> \`queue.onSubmittedWorkDone()\` of the one host graph submit (all views, stage 1 included), by wrapping \`GPUQueue.onSubmittedWorkDone\` (the last call inside each rAF tick). It includes waiting for vsync-paced presentation, so it is recorded (info) and not judged. **Wall** = the same GPU-done moment minus the rAF timestamp of that tick (info).
+- Stage 1: the stage-1 Engine view (1M particles + its own post chain) renders in the same graph submit underneath stage 3. Row (s) measures it alone (stage 3 closed) and is the interval baseline.
+- Load: \`os.loadavg()\` (the \`uptime\` figures) at the start of each row (before its warm-up) and at the end of its sampling.
 
 ## Machine conditions
 
@@ -440,21 +490,31 @@ Generated by \`npm run measure:budget\` (\`scripts/measure-budget.mjs\`); this f
 | Clip | ${json.clip}, looping |
 | Render resolution | 1920x1080 (row d: 3840x2160); canvas ${canvas ? `${canvas.width} x ${canvas.height} px (devicePixelRatio ${canvas.dpr})` : 'n/a'} |
 | Views | ${[...new Set(summary.flatMap((s) => s.views))].join('; ')} |
-| Load average (1/5/15 min) per row, before -> after | ${summary.map((s) => `${s.id}: ${s.loadBefore.join('/')} -> ${s.loadAfter.join('/')}`).join('; ')} |
-| Max 1-min load seen | ${f(maxLoad, 1)}${maxLoad > 8 ? ' (**above 8: other processes were competing for the GPU / CPU; treat as pessimistic and repeat on a quiet machine**)' : ''} |
+| Load average (1/5/15 min) per row, start -> end | ${summary.map((s) => `${s.id}: ${s.loadBefore.join('/')} -> ${s.loadAfter.join('/')}`).join('; ')} |
+| Max 1-min load seen | ${f(maxLoad, 1)}${heavyLoad ? ' (**above 4: LOADED run, other processes were competing for the GPU / CPU; the result is pessimistic and should be repeated on a quiet machine**)' : ' (quiet)'} |
 
-## Results (median / p95 / max, ms)
+## Verdict per row
 
-| Row | frame span | wall | interval | intervals > 2 vsync | interval p95 / vsync | lanes compute (3, median / p95) | post chain GPU | fps |
-| --- | --- | --- | --- | ---: | ---: | --- | ---: | ---: |
+| Row | sampled s | interval p95 (ms) | baseline p95 | delta (limit +${TARGET.intervalAboveBaselineMs}) | > 2 vsync (${f(2 * vsync, 2)} ms) | GPU busy p95 (limit ${f(vsync / 2, 2)}) | span p95 (info) | verdict |
+| --- | ---: | ---: | ---: | --- | --- | --- | ---: | --- |
 ${summary
   .map(
     (s) =>
-      `| ${s.name} | ${tri(s.span)} | ${tri(s.wall)} | ${tri(s.interval)} | ${s.over2} | ${f(s.intervalRatio, 3)} | ${s.lanesTotal.n ? `${f(s.lanesTotal.median)} / ${f(s.lanesTotal.p95)}` : '-'} | ${s.id === 'b' ? `${f(s.postOff?.median, 3)} (off)` : s.id === 's' ? '-' : f(s.postOn?.median, 3)} | ${f(s.fps, 1)} |`,
+      `| ${s.name} | ${f(s.sampledSeconds, 1)} | ${f(s.interval.p95)} | ${baseline ? f(baseline.interval.p95) : '-'} | ${s.verdict.intervalDelta == null ? '-' : `${s.verdict.intervalDelta >= 0 ? '+' : ''}${f(s.verdict.intervalDelta)} ${word(s.verdict.pass.interval)}`} | ${s.over2} ${word(s.verdict.pass.over2)} | ${s.gpuBusyP95 == null ? '-' : f(s.gpuBusyP95, 3)}${s.judged && s.verdict.pass.gpu != null && s.id === 'a' ? ` ${word(s.verdict.pass.gpu)}` : ''} | ${f(s.span.p95)} | ${rowVerdict(s)} |`,
   )
   .join('\n')}
 
-Targets: span p95 <= ${TARGET.spanP95}, wall p95 <= ${TARGET.wallP95}, interval p95 <= ${f(TARGET.intervalFactor * vsync, 2)} (${TARGET.intervalFactor} x vsync), 0 intervals > ${f(2 * vsync, 2)}.
+## Details (median / p95 / max, ms)
+
+| Row | frame span | wall | interval | lanes compute (3, median / p95) | post chain GPU (isolated, median) | fps |
+| --- | --- | --- | --- | --- | ---: | ---: |
+${summary
+  .map(
+    (s) =>
+      `| ${s.name} | ${tri(s.span)} | ${tri(s.wall)} | ${tri(s.interval)} | ${s.lanesTotal.n ? `${f(s.lanesTotal.median)} / ${f(s.lanesTotal.p95)}` : '-'} | ${s.id === 'b' ? `${f(s.postOff?.median, 3)} (off)` : s.id === 's' ? '-' : f(s.postOn?.median, 3)} | ${f(s.fps, 1)} |`,
+  )
+  .join('\n')}
+
 Post chain alone (isolated): ${summary
   .filter((s) => s.postOn)
   .map(
@@ -463,50 +523,37 @@ Post chain alone (isolated): ${summary
   )
   .join('; ')}.
 
-## Verdict per row
-
-| Row | span p95 | wall p95 | interval p95 | over 2 vsync | verdict |
-| --- | --- | --- | --- | --- | --- |
-${summary
-  .map(
-    (s) =>
-      `| ${s.name} | ${ok(s.pass.span)} (${f(s.span.p95)}) | ${ok(s.pass.wall)} (${f(s.wall.p95)}) | ${ok(s.pass.interval)} (${f(s.interval.p95)}) | ${ok(s.pass.over2)} (${s.over2}) | ${rowVerdict(s)} |`,
-  )
-  .join('\n')}
-
 ${
   a && sOnly
-    ? `### Stage 1 underneath
-
-Stage-1 view alone (row s): span median / p95 ${f(sOnly.span.median)} / ${f(sOnly.span.p95)} ms. Row (a) with stage 3 on top: ${f(a.span.median)} / ${f(a.span.p95)} ms. Difference (stage-3 share, indicative): median ${f(a.span.median - sOnly.span.median)} ms, p95 ${f(a.span.p95 - sOnly.span.p95)} ms. The 1M-particle draw and the stage-1 post chain are part of every row's span.
+    ? `Stage-1 view alone (row s): span median / p95 ${f(sOnly.span.median)} / ${f(sOnly.span.p95)} ms. Row (a) with stage 3 on top: ${f(a.span.median)} / ${f(a.span.p95)} ms (stage-3 share, indicative only: median ${f(a.span.median - sOnly.span.median)} ms, p95 ${f(a.span.p95 - sOnly.span.p95)} ms).
 `
     : ''
 }
 ## Notes
 
-- The frame span follows the submit of ALL views of the host graph, so every row includes the stage-1 view's 1M-particle draw and its own post chain (stage 1 stays attached under stage 3, as in the running app).
-- A busy machine inflates the span and the intervals (load above 8 in "Machine conditions" means the numbers are pessimistic). Numbers here are measurements of one session, not a guarantee; re-run on a quiet machine before relying on a margin.
-- The hook-side per-frame span of the stage-3 view (\`__renderRiffStage3.frameTimes\`), taken in the same run as a cross-check of the wrapper: ${
+- Every row's span includes the stage-1 view's 1M-particle draw and its own post chain (stage 1 stays attached under stage 3, as in the running app).
+- A busy machine inflates the intervals. A 1-min load above 4 marks the run "loaded". Numbers are one session, not a guarantee.
+- The hook-side per-frame span of the stage-3 view (\`__renderRiffStage3.frameTimes\`), same run, cross-check of the wrapper: ${
   summary
     .filter((s) => s.hookSpan.n)
     .map((s) => `row ${s.id} median / p95 ${f(s.hookSpan.median)} / ${f(s.hookSpan.p95)} ms`)
     .join('; ') || 'n/a'
 }.
-- Rows (d), (e) and (s) are reference only (4K and the free-particles lane are not A6 conditions).
+- Rows (b), (d), (e) and (s) are not judged (post off, 4K, free particles, baseline).
 
 ## Re-run
 
 \`\`\`sh
-npm run measure:budget                       # all rows, ${warmup} s warm-up + ${seconds} s each, builds the e2e app first
-npm run measure:budget -- --rows a,b --seconds 10 --no-build --no-doc   # quick look, nothing written
+npm run build:e2e -w @render-riff/desktop       # the script builds first unless --no-build; a stale out/ is a trap
+npm run measure:budget                       # all rows, ${warmup} s warm-up + ${seconds} s each (judged rows >= ${TARGET.minSampleSeconds} s)
+npm run measure:budget -- --rows a,s --no-build --no-doc   # quick look, nothing written (needs row s for the baseline)
 npm run measure:budget -- --clip FILE.rrclip # a real recording instead of the demo clip
 \`\`\`
 
-Never run it at the same time as another Playwright / Electron run. Check \`uptime\` first; above a load average of 8 repeat later.
-`;
+Never run it at the same time as another Playwright / Electron run. Check \`uptime\` first; above a 1-min load of 4 the run is marked loaded.
+${history}`;
 if (!flag('--no-doc')) {
-  const doc = join(root, 'docs', 'references', 'stage4-budget.md');
-  writeFileSync(doc, md);
-  console.log(`[budget] wrote ${doc}`);
+  writeFileSync(docPath, md);
+  console.log(`[budget] wrote ${docPath}`);
 }
 console.log(md);
