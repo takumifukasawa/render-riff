@@ -25,7 +25,6 @@ const GRADE = 'post.grade';
 const FULL = 'post.fullpass';
 const VIEW = 'stage1';
 
-type Rgba = [number, number, number, number];
 const setPost = (page: Page, v: Record<string, unknown> | null) =>
   page.evaluate((x) => window.__renderRiffTest!.graph.setPost(x as never), v);
 const sample = (

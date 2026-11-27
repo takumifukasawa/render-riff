@@ -5,6 +5,7 @@
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BASE_GLSL, FAST_GLSL, expect, test } from './fixtures';
+import { DEFAULT_FULL_PASS_GLSL, DEFAULT_GRADE_GLSL } from '@render-riff/render-graph/standard';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 
 const FREE = 'free-particles.acceleration';
@@ -184,7 +185,16 @@ test('every editable function applies: free-particles, each lane update, field f
 
   // A known-valid text per function kind (the sessions of earlier tests may hold broken drafts).
   const fieldText = await readFile(fieldFile, 'utf8');
-  const textFor = (id: string) => (id === FREE ? BASE_GLSL : id === FIELD ? fieldText : LANE_EDIT);
+  const textFor = (id: string) =>
+    id === FREE
+      ? BASE_GLSL
+      : id === FIELD
+        ? fieldText
+        : id === 'post.grade'
+          ? DEFAULT_GRADE_GLSL
+          : id === 'post.fullpass'
+            ? DEFAULT_FULL_PASS_GLSL
+            : LANE_EDIT;
   for (const id of ids) {
     // Lanes / field attach their GPU asynchronously: `queued` = not running yet, retry.
     let r = { status: '', diagnostics: null as number | null };

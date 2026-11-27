@@ -545,8 +545,8 @@ test('T407: game view runs bloom -> tonemap -> grade before encode; frame span w
   expect(at('bloom')).toBeGreaterThan(at('check-overlays'));
   expect([at('tonemap'), at('grade'), at('encode')]).toEqual([
     at('bloom') + 1,
-    at('bloom') + 2,
-    at('bloom') + 3,
+    at('bloom') + 3, // T409: `fullPass.post` sits between the tonemap and grade
+    at('bloom') + 5, // ... and `gradeUser` follows grade
   ]);
   const sample = async (label: string) => {
     await page.waitForTimeout(2500); // the rolling means (window 16) settle
