@@ -1,0 +1,62 @@
+/**
+ * Output window placement (T412, decision 0011 #5): which display the output window covers.
+ * Display ids are never stored or shown: a choice is "external if present", "beside the editor"
+ * or the N-th display of the current `screen.getAllDisplays()` order, resolved at runtime.
+ */
+export type PlacementChoice =
+  { kind: 'beside' } | { kind: 'external' } | { kind: 'display'; index: number };
+
+export interface PlacementSettings {
+  choice: PlacementChoice;
+  /** `setAlwaysOnTop(true, 'screen-saver')` + visible on all workspaces while covering a display. */
+  alwaysOnTop: boolean;
+}
+
+export const DEFAULT_PLACEMENT: PlacementSettings = {
+  choice: { kind: 'beside' },
+  alwaysOnTop: false,
+};
+
+/** One display as the editor's picker shows it (human-readable label, size; no ids). */
+export interface DisplayChoice {
+  index: number;
+  label: string;
+  width: number;
+  height: number;
+  primary: boolean;
+}
+
+export type PlacementTarget = 'offscreen' | 'display' | 'beside';
+
+/** Main -> editor: the current picture (list, settings, where the output window really is). */
+export interface PlacementState {
+  displays: DisplayChoice[];
+  settings: PlacementSettings;
+  target: PlacementTarget;
+  /** Index of the display the output covers (target 'display'), else null. */
+  displayIndex: number | null;
+  /** The choice could not be honoured (display gone / only the editor's display): beside instead. */
+  fellBack: boolean;
+  /** Background mode: the window stays off-screen whatever the choice. */
+  background: boolean;
+}
+
+export function isPlacementSettings(v: unknown): v is PlacementSettings {
+  if (typeof v !== 'object' || v === null) return false;
+  const { choice, alwaysOnTop } = v as Record<string, unknown>;
+  if (typeof alwaysOnTop !== 'boolean' || typeof choice !== 'object' || choice === null)
+    return false;
+  const c = choice as Record<string, unknown>;
+  if (c['kind'] === 'beside' || c['kind'] === 'external') return true;
+  return (
+    c['kind'] === 'display' &&
+    typeof c['index'] === 'number' &&
+    Number.isInteger(c['index']) &&
+    c['index'] >= 0 &&
+    c['index'] < 64
+  );
+}
+
+export function assertPlacementSettings(v: unknown): asserts v is PlacementSettings {
+  if (!isPlacementSettings(v)) throw new Error('invalid output placement settings');
+}

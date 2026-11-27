@@ -1,0 +1,48 @@
+import { app, ipcMain } from 'electron';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CHANNELS } from '../shared/channels';
+import {
+  DEFAULT_PLACEMENT,
+  assertPlacementSettings,
+  type PlacementSettings,
+  type PlacementState,
+} from '../shared/output-placement';
+import { guardedHandle } from './ipc-guard';
+import { parsePlacementFile, serializePlacement, type OutputPlacer } from './output-placement';
+
+const file = () => join(app.getPath('userData'), 'output-placement.json');
+
+/** The persisted choice (foreground only: background / agent runs never read or write it). */
+export function loadPlacementSettings(background: boolean): PlacementSettings {
+  if (background) return DEFAULT_PLACEMENT;
+  try {
+    return parsePlacementFile(readFileSync(file(), 'utf8'));
+  } catch {
+    return DEFAULT_PLACEMENT;
+  }
+}
+
+export function savePlacementSettings(s: PlacementSettings): void {
+  try {
+    const tmp = `${file()}.tmp`;
+    writeFileSync(tmp, serializePlacement(s));
+    renameSync(tmp, file());
+  } catch (e) {
+    console.log(`[placement] could not save the choice: ${String(e)}`);
+  }
+}
+
+/** editor -> main: read / change the output placement (the placer exists once the output window does). */
+export function registerPlacementIpc(getPlacer: () => OutputPlacer | null): void {
+  const need = (): OutputPlacer => {
+    const p = getPlacer();
+    if (!p) throw new Error('output window not ready');
+    return p;
+  };
+  guardedHandle(ipcMain, CHANNELS.placementGet, (): PlacementState => need().state());
+  guardedHandle(ipcMain, CHANNELS.placementSet, (_e, settings: unknown): PlacementState => {
+    assertPlacementSettings(settings);
+    return need().set(settings);
+  });
+}
