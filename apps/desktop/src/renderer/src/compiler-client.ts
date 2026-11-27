@@ -13,7 +13,7 @@ import {
  * diagnostics, no pipeline swap).
  */
 export function createCompilerClient(
-  api: { compiler: Pick<PreloadApi['compiler'], 'compile'> },
+  api: { compiler: Pick<NonNullable<PreloadApi['compiler']>, 'compile'> },
   gate = createRevisionGate(),
 ) {
   return {
@@ -32,8 +32,8 @@ export function createCompilerClient(
 
 /** Dev-only smoke: VITE_COMPILER_SMOKE=1 npm run dev logs a few compiles. */
 export async function runCompilerSmoke(): Promise<void> {
-  if (import.meta.env['VITE_COMPILER_SMOKE'] !== '1' || !window.api) return;
-  const client = createCompilerClient(window.api);
+  if (import.meta.env['VITE_COMPILER_SMOKE'] !== '1' || !window.api?.compiler) return;
+  const client = createCompilerClient({ compiler: window.api.compiler });
   const code =
     'vec3 acceleration(vec3 position, vec3 velocity, float time) { return -position; }\n';
   for (let i = 0; i < 5; i++) {

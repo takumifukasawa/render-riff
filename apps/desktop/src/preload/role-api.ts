@@ -1,0 +1,14 @@
+import type { AppRole } from '../shared/app-windows';
+import type { PreloadApi } from '../shared/preload-api';
+
+/**
+ * The `window.api` a window of `role` gets (decision 0011 #2: the editor is protocol messages
+ * only). The compiler and last-good belong to the output window; the editor's preload does not
+ * even carry them. Defence in depth only: main checks the sender's window on every channel
+ * (main/ipc-guard.ts), the page can claim any `?role=`.
+ */
+export function apiForRole(role: AppRole, full: PreloadApi): PreloadApi {
+  if (role === 'output') return full;
+  const { compiler: _compiler, lastGood: _lastGood, ...editor } = full;
+  return editor;
+}

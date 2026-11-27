@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { guardedHandle, registerSenderRole } from './ipc-guard';
+
+const PAGE = 'http://localhost:5173/?role=editor';
+
+function harness() {
+  const handlers = new Map<string, (e: unknown, ...a: unknown[]) => unknown>();
+  const ipc = {
+    handle: (ch: string, fn: (e: never, ...a: never[]) => unknown) =>
+      void handlers.set(ch, fn as never),
+  };
+  const call = (ch: string, sender: object, url = PAGE) =>
+    handlers.get(ch)!({ sender, senderFrame: { url } });
+  return { ipc, call };
+}
+
+describe('guardedHandle roles', () => {
+  process.env['ELECTRON_RENDERER_URL'] = 'http://localhost:5173';
+  const editor = {};
+  const output = {};
+  const stranger = {};
+  registerSenderRole(editor, 'editor');
+  registerSenderRole(output, 'output');
+
+  it('an output-only channel rejects the editor window even from the app page', () => {
+    const { ipc, call } = harness();
+    guardedHandle(ipc, 'last-good:save', () => 'ok', ['output']);
+    expect(call('last-good:save', output)).toBe('ok');
+    expect(() => call('last-good:save', editor)).toThrow(/not available to this window/);
+    expect(() => call('last-good:save', stranger)).toThrow(/not available/);
+  });
+
+  it('the role is the registered window identity, not the ?role= the page puts in its URL', () => {
+    const { ipc, call } = harness();
+    guardedHandle(ipc, 'compiler:compile', () => 'ok', ['output']);
+    expect(() => call('compiler:compile', editor, 'http://localhost:5173/?role=output')).toThrow(
+      /not available/,
+    );
+  });
+
+  it('a channel without roles stays open to both windows; a foreign URL is still rejected', () => {
+    const { ipc, call } = harness();
+    guardedHandle(ipc, 'sketch:load', () => 'ok');
+    expect(call('sketch:load', editor)).toBe('ok');
+    expect(call('sketch:load', output)).toBe('ok');
+    expect(() => call('sketch:load', editor, 'https://evil.example/')).toThrow(/untrusted sender/);
+  });
+});

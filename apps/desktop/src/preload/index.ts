@@ -4,7 +4,8 @@ import { CAPTURE_PORT_TAG } from '../shared/capture';
 import { CHANNELS } from '../shared/channels';
 import type { CompileRequest, CompileResponse } from '../shared/compiler-protocol';
 import type { PreloadApi } from '../shared/preload-api';
-import { ENGINE_PORT_TAG } from '../shared/app-windows';
+import { ENGINE_PORT_TAG, roleFromSearch } from '../shared/app-windows';
+import { apiForRole } from './role-api';
 import { createCaptureApi } from './capture';
 import { createEnginePortApi } from './engine-port';
 import { createLastGoodApi } from './last-good';
@@ -40,7 +41,7 @@ function createPlacementApi(): PreloadApi['placement'] {
   };
 }
 
-const api: PreloadApi = {
+const full: PreloadApi = {
   versions: {
     electron: process.versions.electron ?? '',
     chrome: process.versions.chrome ?? '',
@@ -76,4 +77,4 @@ const api: PreloadApi = {
   }),
 };
 
-contextBridge.exposeInMainWorld('api', api);
+contextBridge.exposeInMainWorld('api', apiForRole(roleFromSearch(location.search), full));

@@ -11,11 +11,17 @@ import { lastGoodPath, readLastGood, writeLastGood } from './last-good-file';
 export function registerLastGoodIpc(): void {
   const path = () => lastGoodPath(app.getPath('userData'));
   let queue: Promise<unknown> = Promise.resolve();
-  guardedHandle(ipcMain, CHANNELS.lastGoodLoad, () => readLastGood(path()));
-  guardedHandle(ipcMain, CHANNELS.lastGoodSave, (_e, data: unknown) => {
-    assertLastGood(data);
-    const next = queue.then(() => writeLastGood(path(), data as LastGood));
-    queue = next.catch(() => {});
-    return next;
-  });
+  // the output window owns last-good (the editor is protocol messages only)
+  guardedHandle(ipcMain, CHANNELS.lastGoodLoad, () => readLastGood(path()), ['output']);
+  guardedHandle(
+    ipcMain,
+    CHANNELS.lastGoodSave,
+    (_e, data: unknown) => {
+      assertLastGood(data);
+      const next = queue.then(() => writeLastGood(path(), data as LastGood));
+      queue = next.catch(() => {});
+      return next;
+    },
+    ['output'],
+  );
 }

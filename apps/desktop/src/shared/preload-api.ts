@@ -115,7 +115,8 @@ export interface PlacementApi {
 
 export interface PreloadApi {
   versions: { electron: string; chrome: string };
-  compiler: {
+  /** Output window only (the editor's preload has no compiler: it sends protocol messages). */
+  compiler?: {
     /** Only (sketchPath, fragmentId, code, revision) crosses; the reply echoes the revision. */
     compile(req: CompileRequest): Promise<CompileResponse>;
     /** Respawn the compiler process after it gave up (crash cap): the "Restart compiler" action. */
@@ -124,7 +125,8 @@ export interface PreloadApi {
   sketch: SketchApi;
   capture: CaptureApi;
   menu: MenuApi;
-  lastGood: LastGoodApi;
+  /** Output window only. */
+  lastGood?: LastGoodApi;
   engine: EnginePortApi;
   placement: PlacementApi;
 }
