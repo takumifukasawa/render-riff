@@ -43,7 +43,7 @@ Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synth
 | T410 | Failure modes (A13): device-lost recovery, panic action, fallback blit, atomic multi-pipeline swap, last-good persistence | T407 | done | sonnet |
 | T421 | Scene view: second view on the same pipeline (lower res, half rate, post toggle), free-camera input, rendered into a monitor child window; game view monitor window | T404 | done | opus |
 | T411 | Window split: output page + editor page, transport -> MessagePort, MIDI + capture on the output side, test hooks split (A11, A12) | T403, T410 | done | opus |
-| T412 | Output window placement (decision 0011 #5) + human checklist (A9) | T411 | todo | sonnet + human |
+| T412 | Output window placement (decision 0011 #5) + human checklist (A9) | T411 | done (human checklist pending) | sonnet + human |
 | T413 | Budget measurement stage-4 version (A6), projector row | T407, T411 | done | sonnet |
 | T422 | Convert remaining classes to plain data + functions (packages first: gpu-pass, vfx, field, params, render-graph, scene; then apps/desktop), behaviour unchanged | T411 | todo | sonnet |
 | F402 | Flaky e2e: stage3 M3 (world-persistent particles) and T406 emissive (max ratio near its 1.3x threshold), sketch-files 'external save once' under load; fix the timing/sampling, not the assertions | T421 | done | sonnet |
@@ -74,6 +74,8 @@ Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T40
 
 - 2026-11-27: T411: two windows / two renderer processes (output owns GPU, graph, Engine, capture, MIDI, compiler, last-good; editor owns CodeMirror + operator panel), MessageChannelMain port re-created on reload, main reloads a crashed window; A11 p95 change 0.0 ms, A12 output kept 601 frames in 5 s during editor reload; editor shows restored last-good sources as drafts. F402: M3 retries on the next clip loop when the cohort is too young; T406 emissive now asserts base <= 1.01, hdr4 > 1, hdr8 > 1.6 x hdr4; remaining flake: T421 'no double simulation' alive band fails ~1/5 (tech-debt).
 - 2026-11-27 T413: A6 measured (`npm run measure:budget`, `docs/references/stage4-budget.md`), machine load 7-17 throughout (other agents), so not a clean reading: medians ~1 vsync (8.3 ms), span p95 10-12 ms and interval p95 ~1.2 x vsync in every 1080p row incl. post off and stage 1 alone, wall p95 within 12 ms in rows a/b, scene monitor row p95 15-16 ms. Verdict: A6 span/interval not shown to hold; repeat on a quiet machine and decide the interval criterion (1.05 x vsync vs measured baseline). Stage 3 with stage 1 hidden needs a test hook.
+
+- 2026-11-27: T412: placement in main/output-placement.ts (pure decidePlacement + createOutputPlacer), editor -> main over IPC (the BrowserWindow lives in main), choice persisted in <userData>/output-placement.json (foreground only, no display ids), default beside the editor, the editor display is never covered; human checklist docs/references/output-placement-checklist.md.
 
 ## Open questions
 - (none for 4a/4b/4c design) G-buffer layout and count are decided at the start of 4b after measuring bandwidth.
