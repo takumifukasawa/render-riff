@@ -15,6 +15,7 @@ export default defineConfig({
       'apps/*/src/**/*.test.{ts,tsx}',
       'packages/*/src/**/*.test.{ts,tsx}',
       'packages/*/examples/**/*.test.{ts,tsx}',
+      'scripts/*.test.mjs',
     ],
     passWithNoTests: false,
     maxWorkers: workers,
