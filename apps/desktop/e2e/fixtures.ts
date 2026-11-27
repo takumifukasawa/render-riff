@@ -97,6 +97,33 @@ export function pageRole(p: Page): 'output' | 'editor' | null {
   return (m?.[1] as 'output' | 'editor' | undefined) ?? null;
 }
 
+/**
+ * Decision 0011 #16: one `capturePage` "not black" smoke per window. Captures every BrowserWindow
+ * (output, editor, monitor windows) in the main process and returns the mean of its RGB bytes
+ * (0..255) with the window's URL. The off-screen background windows keep rendering, so this does
+ * not need a visible window; it never focuses anything.
+ */
+export async function captureWindows(
+  app: ElectronApplication,
+): Promise<Array<{ url: string; width: number; height: number; mean: number }>> {
+  return app.evaluate(async ({ BrowserWindow }) => {
+    const out: Array<{ url: string; width: number; height: number; mean: number }> = [];
+    for (const w of BrowserWindow.getAllWindows()) {
+      const img = await w.webContents.capturePage();
+      const { width, height } = img.getSize();
+      const bmp = img.toBitmap(); // BGRA
+      let sum = 0;
+      let n = 0;
+      for (let i = 0; i + 3 < bmp.length; i += 4 * 7) {
+        sum += bmp[i]! + bmp[i + 1]! + bmp[i + 2]!;
+        n += 3;
+      }
+      out.push({ url: w.webContents.getURL(), width, height, mean: n ? sum / n : 0 });
+    }
+    return out;
+  });
+}
+
 /** The two app windows (T411): waits until both exist. */
 export async function appPages(
   app: ElectronApplication,

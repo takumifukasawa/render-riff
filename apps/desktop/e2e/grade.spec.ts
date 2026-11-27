@@ -320,21 +320,42 @@ function stats(v: number[]) {
   };
 }
 
+/**
+ * A7 limits (plan): apply -> first frame with the new pipeline p95 <= N ms per slot kind (20 runs
+ * each), and no host tick interval over 2 vsync while a pipeline swaps in. N = 250 ms (plan left N
+ * open): measured p95 14.0 ms (grade) / 11.6 ms (full pass) on a quiet machine on 2026-11-28, 133 ms
+ * (grade) right after a reboot with a 1-min load of 11-30; 250 ms keeps a loaded machine green and
+ * still catches a compile / pipeline regression of an order of magnitude.
+ */
+const A7_P95_MS = { grade: 250, fullpass: 250 } as const;
+
 test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
+  test.setTimeout(240_000);
   const { page } = hook;
   const lat: Record<string, number[]> = { grade: [], fullpass: [] };
   const phases: Record<string, Array<Record<string, number | null>>> = { grade: [], fullpass: [] };
+  const swapIntervals: number[] = [];
   await setPost(page, { 'fullpass.enabled': true, 'fullpass.mode': 'scene' });
+  await frames(page, 30);
+  // host tick intervals sampled around each apply (300 ms: the apply takes ~15 ms, so the window covers the swap and the first frames after it)
+  const withIntervals = async (run: () => ReturnType<typeof apply>) => {
+    const iv = page.evaluate(() => window.__renderRiffTest!.timing.intervals(300));
+    const r = await run();
+    swapIntervals.push(...(await iv));
+    return r;
+  };
   for (let i = 0; i < 20; i++) {
-    const g = await apply(
-      page,
-      GRADE,
-      `vec3 grade(vec3 color, vec2 uv) {\n    return color * ${(0.5 + i * 0.01).toFixed(2)};\n}\n`,
+    const g = await withIntervals(() =>
+      apply(
+        page,
+        GRADE,
+        `vec3 grade(vec3 color, vec2 uv) {\n    return color * ${(0.5 + i * 0.01).toFixed(2)};\n}\n`,
+      ),
     );
     expect(g.status).toBe('applied');
     lat['grade']!.push(g.totalMs);
     phases['grade']!.push(g.phases);
-    const f = await apply(page, FULL, colorShader(0.2 + i * 0.01, 0.3, 0.4));
+    const f = await withIntervals(() => apply(page, FULL, colorShader(0.2 + i * 0.01, 0.3, 0.4)));
     expect(f.status).toBe('applied');
     lat['fullpass']!.push(f.totalMs);
     phases['fullpass']!.push(f.phases);
@@ -351,6 +372,14 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
       `[t409] apply phases ${k} (median ms): compile ${med('compileRoundTrip')} (wasm ${med('convertMs')}), module ${med('moduleMs')}, info ${med('compilationInfoMs')}, pipeline ${med('pipelineMs')}, engine total ${med('engineMs')}, swap wait ${med('swapWaitMs')}`,
     );
   }
-  expect(stats(lat['grade']!).median).toBeLessThan(1000);
-  expect(stats(lat['fullpass']!).median).toBeLessThan(1000);
+  const vsync = stats(swapIntervals).median;
+  const over = swapIntervals.filter((x) => x > 2 * vsync);
+  console.log(
+    `[t409] A7 swap intervals: n ${swapIntervals.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...swapIntervals).toFixed(1)} ms, over 2 vsync ${over.length} ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
+  );
+  expect(lat['grade']!.length).toBe(20);
+  expect(lat['fullpass']!.length).toBe(20);
+  expect(stats(lat['grade']!).p95).toBeLessThanOrEqual(A7_P95_MS.grade);
+  expect(stats(lat['fullpass']!).p95).toBeLessThanOrEqual(A7_P95_MS.fullpass);
+  expect(over).toEqual([]);
 });

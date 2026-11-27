@@ -14,7 +14,7 @@ WebGPU types, `@render-riff/gpu-pass` (Pass / FrameContext / Camera block / pipe
 | `lanes.ts`, `spawn.ts`, `filter.ts`, `pool-sim.ts` | Lane config (v2), LaneController (throttle, sleep, spawn request), CPU mirrors                                                                                                   |
 | `lane-params.ts`                                   | A lane's ParamSet `vfx.<effect id>`: `throttle` + live node params (`<node>.<param>`)                                                                                            |
 | `gpu/lane-gpu.ts`, `gpu/timing.ts`                 | Buffers, kernels, `update` hot swap by revision, draw, counters / timestamp readback                                                                                             |
-| `vfx-layer.ts`                                     | `VfxLayer`: all lanes as one `Pass`; `params(id)`, `paramSets()`, `applyUpdate`, `stats`                                                                                         |
+| `vfx-layer.ts`                                     | `VfxLayer`: all lanes as one `Pass`; plain data + functions: `paramsVfxLayer(layer, id)`, `paramSetsVfxLayer(layer)`, `applyUpdateVfxLayer`, `statsVfxLayer`                     |
 | `free/*`, `effects/free-particles.ts`              | Free-particles lane (stage 1's 1M particles): `FreeParticlesGpu` (buffer, layouts, compute / draw helpers), `FreeParticlesPass` (stage-3 draw), layout mirror, seed, render WGSL |
 
 ## Host contract
@@ -28,7 +28,7 @@ WebGPU types, `@render-riff/gpu-pass` (Pass / FrameContext / Camera block / pipe
 - **Shared buffers** (T308): pass `options.shared` (the host's `SharedResourceRegistry`); lanes
   whose blocks bind shared buffers register as users `vfx:<lane>` in `createVfxLayer` (a mismatch
   throws there). Without it the field blocks see zeroed fallbacks and do nothing.
-- **Params**: register `layer.paramSets()` on a `ParamRegistry`; MIDI / UI / presets address
+- **Params**: register `paramSetsVfxLayer(layer)` on a `ParamRegistry`; MIDI / UI / presets address
   `vfx.<lane>.throttle`, `vfx.<lane>.size.size`, ... Lane config v2 has no MIDI field.
 
 ## Example (no Electron)

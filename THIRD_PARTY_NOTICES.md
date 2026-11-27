@@ -8,11 +8,14 @@ Rule (docs/spec/lidar-livecoding.md, ライセンス): only MIT-compatible sourc
 CC BY-NC-SA, CC BY-SA or "All Rights Reserved" without a grant is rewritten from the idea instead.
 When adding a snippet, add a row here and a short source comment next to it.
 
-| What                                                 | Where                                              | Source                                                                               | License                                                                                                                |
-| ---------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| Naga WGSL writer (vendored, patched for source maps) | `crates/shader-compiler/vendor/naga-wgsl-writer/`  | gfx-rs/wgpu, naga 30.0.2 (`UPSTREAM.md`)                                             | MIT OR Apache-2.0 (`LICENSE.MIT`, `LICENSE.APACHE` in that folder)                                                     |
-| 3D value-noise hash `vfxHash3`                       | `packages/vfx/src/blocks.ts`                       | Inigo Quilez, value noise shaders on Shadertoy                                       | MIT (iq's noise shaders state MIT; the header could not be fetched automatically on 2026-11-26 — confirm in a browser) |
-| PCG integer hash `pcgHash` / `bgHash01`              | `apps/desktop/src/renderer/src/stage3/background/` | Algorithm from M. Jarzynski, M. Olano, "Hash Functions for GPU Rendering", JCGT 2020 | Re-implemented from the paper (algorithm, no code copied)                                                              |
+| What                                                    | Where                                                         | Source                                                                                            | License                                                                                                                |
+| ------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Naga WGSL writer (vendored, patched for source maps)    | `crates/shader-compiler/vendor/naga-wgsl-writer/`             | gfx-rs/wgpu, naga 30.0.2 (`UPSTREAM.md`)                                                          | MIT OR Apache-2.0 (`LICENSE.MIT`, `LICENSE.APACHE` in that folder)                                                     |
+| 3D value-noise hash `vfxHash3`                          | `packages/vfx/src/blocks.ts`                                  | Inigo Quilez, value noise shaders on Shadertoy                                                    | MIT (iq's noise shaders state MIT; the header could not be fetched automatically on 2026-11-26 — confirm in a browser) |
+| PCG integer hash `pcgHash` / `bgHash01`                 | `apps/desktop/src/renderer/src/stage3/background/`            | Algorithm from M. Jarzynski, M. Olano, "Hash Functions for GPU Rendering", JCGT 2020              | Re-implemented from the paper (algorithm, no code copied)                                                              |
+| ACES fit matrices + `RRTAndODTFit` (Stephen Hill's fit) | `packages/render-graph/src/standard/post-math.ts` (TS + WGSL) | MJP / David Neubelt, BakingLab `ACES.hlsl` (fit by Stephen Hill), github.com/TheRealMJP/BakingLab | MIT (notice below)                                                                                                     |
+| ACES filmic curve (Narkowicz fit)                       | `packages/render-graph/src/standard/post-math.ts` (TS + WGSL) | Krzysztof Narkowicz, "ACES Filmic Tone Mapping Curve", knarkowicz.wordpress.com, 2016             | Author states "free to use under public domain CC0 or MIT license" (used under MIT; notice below)                      |
+| PBR Neutral tone mapper                                 | `packages/render-graph/src/standard/post-math.ts` (TS + WGSL) | KhronosGroup/ToneMapping `PBR_Neutral/pbrNeutral.glsl`, Copyright 2024 The Khronos Group Inc.     | Apache-2.0 (notice below; full text `LICENSES/Apache-2.0.txt`)                                                         |
 
 ## Notice for MIT-licensed snippets
 
@@ -28,3 +31,31 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR C
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+The MIT License (MIT). Copyright (c) 2016 MJP (BakingLab, `ACES.hlsl`; the fit was written by Stephen
+Hill, who is credited in the original file). Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated documentation files (the "Software"), to
+deal in the Software without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions: The above
+copyright notice and this permission notice shall be included in all copies or substantial portions
+of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
+OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The Narkowicz curve carries no licence file; the author's blog post offers the HLSL source as "free to
+use under public domain CC0 or MIT license". It is used here under the MIT option, with attribution:
+Krzysztof Narkowicz, https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/ (2016).
+
+## Notice for Apache-2.0 snippets
+
+PBR Neutral tone mapper: Copyright 2024 The Khronos Group Inc., licensed under the Apache License,
+Version 2.0 (SPDX-License-Identifier: Apache-2.0; the licence of `PBR_Neutral/pbrNeutral.glsl` per the
+repository's `.reuse/dep5`). You may obtain a copy of the License at
+http://www.apache.org/licenses/LICENSE-2.0 (also `LICENSES/Apache-2.0.txt` in this repo). Unless
+required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+implied. Changes: translated from GLSL to TypeScript (CPU reference) and WGSL (shader), with a final
+`saturate` added.

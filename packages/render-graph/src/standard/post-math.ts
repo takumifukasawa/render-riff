@@ -36,7 +36,10 @@ export function finite(x: number): number {
 export const TONEMAP_MODES = ['aces', 'narkowicz', 'neutral', 'none'] as const;
 export type TonemapMode = (typeof TONEMAP_MODES)[number];
 
-/** Stephen Hill's ACES fit: sRGB-linear -> ACES AP1-ish input matrix (rows). */
+/**
+ * Stephen Hill's ACES fit: sRGB-linear -> ACES AP1-ish input matrix (rows).
+ * ref: Stephen Hill's ACES fit via MJP / David Neubelt, BakingLab ACES.hlsl (MIT, Copyright (c) 2016 MJP), https://github.com/TheRealMJP/BakingLab; matrices + RRTAndODTFit constants copied, see THIRD_PARTY_NOTICES.md
+ */
 export const ACES_INPUT: readonly Rgb[] = [
   [0.59719, 0.35458, 0.04823],
   [0.076, 0.90834, 0.01566],
@@ -65,7 +68,10 @@ export function acesHill(c: Rgb): Rgb {
   return [saturate(b[0]), saturate(b[1]), saturate(b[2])];
 }
 
-/** Krzysztof Narkowicz's ACES filmic fit (per channel, no pre-exposure). */
+/**
+ * Krzysztof Narkowicz's ACES filmic fit (per channel, no pre-exposure).
+ * ref: Krzysztof Narkowicz, "ACES Filmic Tone Mapping Curve" 2016, https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/ (author: free to use under public domain CC0 or MIT); see THIRD_PARTY_NOTICES.md
+ */
 export const narkowiczChannel = (x: number): number =>
   saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
 
@@ -75,7 +81,10 @@ export const narkowicz = (c: Rgb): Rgb => [
   narkowiczChannel(c[2]),
 ];
 
-/** Khronos PBR Neutral tone mapper (as specified by the Khronos 3D Commerce group). */
+/**
+ * Khronos PBR Neutral tone mapper (as specified by the Khronos 3D Commerce group).
+ * ref: Khronos PBR Neutral, KhronosGroup/ToneMapping PBR_Neutral/pbrNeutral.glsl (Apache-2.0, Copyright 2024 The Khronos Group Inc.), https://github.com/KhronosGroup/ToneMapping; translated to TypeScript / WGSL, see THIRD_PARTY_NOTICES.md
+ */
 export function pbrNeutral(c: Rgb): Rgb {
   const start = 0.8 - 0.04;
   const desaturation = 0.15;
@@ -199,6 +208,7 @@ fn finite3(c: vec3f) -> vec3f {
 
 fn luma(c: vec3f) -> f32 { return dot(c, ${v3(LUMA)}); }
 
+// ref: Stephen Hill's ACES fit via MJP / David Neubelt, BakingLab ACES.hlsl (MIT, Copyright (c) 2016 MJP), https://github.com/TheRealMJP/BakingLab; matrices + RRTAndODTFit constants copied, see THIRD_PARTY_NOTICES.md
 fn rrtOdtFit(v: vec3f) -> vec3f {
   return (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.432951) + 0.238081);
 }
@@ -210,10 +220,12 @@ fn acesHill(c: vec3f) -> vec3f {
   return saturate(b);
 }
 
+// ref: Krzysztof Narkowicz, "ACES Filmic Tone Mapping Curve" 2016, https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/ (author: free to use under public domain CC0 or MIT); see THIRD_PARTY_NOTICES.md
 fn narkowicz(x: vec3f) -> vec3f {
   return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
 }
 
+// ref: Khronos PBR Neutral, KhronosGroup/ToneMapping PBR_Neutral/pbrNeutral.glsl (Apache-2.0, Copyright 2024 The Khronos Group Inc.), https://github.com/KhronosGroup/ToneMapping; translated to TypeScript / WGSL, see THIRD_PARTY_NOTICES.md
 fn pbrNeutral(cIn: vec3f) -> vec3f {
   let start = 0.8 - 0.04;
   let desaturation = 0.15;
