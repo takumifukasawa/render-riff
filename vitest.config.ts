@@ -7,7 +7,7 @@ import { defineConfig } from 'vitest/config';
 // CPU are contended. Neither weakens an assertion. RENDER_RIFF_VITEST_WORKERS overrides.
 const workers =
   Number(process.env.RENDER_RIFF_VITEST_WORKERS) ||
-  Math.max(2, Math.min(4, Math.floor(availableParallelism() / 2)));
+  Math.max(2, Math.min(2, Math.floor(availableParallelism() / 2)));
 
 export default defineConfig({
   test: {
