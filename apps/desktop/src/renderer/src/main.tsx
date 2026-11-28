@@ -10,6 +10,14 @@ const role = roleFromSearch(location.search);
 document.title = ROLE_TITLE[role];
 document.documentElement.dataset['role'] = role;
 logPreloadStatus();
+// Build-time switch: the soak probes (P01, live/soak-probes.ts) are only reachable through this
+// dynamic import, so a production build contains none of them. They go in before the window's
+// entry so its timers, GPU objects and React commits are counted from the start.
+const TEST_HOOKS =
+  import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
+  import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
+const probes = TEST_HOOKS
+  ? import('./live/soak-probes').then((m) => m.installSoakProbes())
+  : Promise.resolve();
 // Module-level, called once: not inside a React effect (StrictMode would double-init).
-if (role === 'output') void import('./output-main');
-else void import('./editor-main');
+void probes.then(() => (role === 'output' ? import('./output-main') : import('./editor-main')));
