@@ -10,6 +10,7 @@ import { createCaptureApi } from './capture';
 import { createEnginePortApi } from './engine-port';
 import { createLastGoodApi } from './last-good';
 import { createSketchApi } from './sketch';
+import { createUiLayoutApi } from './ui-layout';
 import type { PlacementState } from '../shared/output-placement';
 
 function createMenuApi(): PreloadApi['menu'] {
@@ -68,6 +69,7 @@ const full: PreloadApi = {
   menu: createMenuApi(),
   lastGood: createLastGoodApi(ipcRenderer),
   placement: createPlacementApi(),
+  uiLayout: createUiLayoutApi(ipcRenderer),
   engine: createEnginePortApi(
     ipcRenderer,
     (port) => {

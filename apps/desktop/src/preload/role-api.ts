@@ -8,7 +8,11 @@ import type { PreloadApi } from '../shared/preload-api';
  * (main/ipc-guard.ts), the page can claim any `?role=`.
  */
 export function apiForRole(role: AppRole, full: PreloadApi): PreloadApi {
-  if (role === 'output') return full;
+  if (role === 'output') {
+    const output = { ...full };
+    delete output.uiLayout; // the docking layout is the editor's (U02)
+    return output;
+  }
   const editor = { ...full };
   delete editor.compiler;
   delete editor.lastGood;

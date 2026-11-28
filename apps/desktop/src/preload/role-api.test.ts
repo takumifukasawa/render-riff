@@ -11,16 +11,23 @@ const full = {
   menu: {},
   engine: {},
   placement: {},
+  uiLayout: {},
 } as unknown as PreloadApi;
 
 describe('apiForRole', () => {
-  it('the editor gets no compiler and no last-good; the output gets everything', () => {
+  it('the editor gets no compiler and no last-good; the output gets everything but the UI layout', () => {
     const editor = apiForRole('editor', full);
     expect('compiler' in editor).toBe(false);
     expect('lastGood' in editor).toBe(false);
     expect(Object.keys(editor).sort()).toEqual(
-      ['capture', 'engine', 'menu', 'placement', 'sketch', 'versions'].sort(),
+      ['capture', 'engine', 'menu', 'placement', 'sketch', 'uiLayout', 'versions'].sort(),
     );
-    expect(apiForRole('output', full)).toBe(full);
+    const output = apiForRole('output', full);
+    expect('uiLayout' in output).toBe(false);
+    expect(Object.keys(output).sort()).toEqual(
+      Object.keys(full)
+        .filter((k) => k !== 'uiLayout')
+        .sort(),
+    );
   });
 });

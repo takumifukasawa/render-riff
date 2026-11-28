@@ -18,7 +18,8 @@ import {
   isWatchedSketchFile,
 } from './sketch-watch-limits';
 
-function sketchRoot(): string {
+/** The sketch folder in use (also the "project folder" of the per-project layout hook). */
+export function sketchRoot(): string {
   return resolveSketchRoot({
     packaged: app.isPackaged,
     userData: app.isPackaged ? app.getPath('userData') : '',

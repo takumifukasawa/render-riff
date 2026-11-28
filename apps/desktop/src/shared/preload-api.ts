@@ -10,6 +10,7 @@ import type {
 import type { CompileRequest, CompileResponse } from './compiler-protocol';
 import type { LastGood } from './last-good';
 import type { PlacementSettings, PlacementState } from './output-placement';
+import type { UiLayoutState } from './ui-layout';
 
 /** Shape of `window.api` exposed by the preload script. Later tasks extend it. */
 export interface SketchApi {
@@ -113,6 +114,14 @@ export interface PlacementApi {
   onChange(cb: (s: PlacementState) => void): () => void;
 }
 
+/** U02: the editor's docking layout state, persisted app-wide by main. Editor window only. */
+export interface UiLayoutApi {
+  /** The saved state (the default when none / unreadable / unknown version). */
+  load(): Promise<UiLayoutState>;
+  /** Atomically replace the saved state. */
+  save(state: UiLayoutState): Promise<void>;
+}
+
 export interface PreloadApi {
   versions: { electron: string; chrome: string };
   /** Output window only (the editor's preload has no compiler: it sends protocol messages). */
@@ -129,4 +138,6 @@ export interface PreloadApi {
   lastGood?: LastGoodApi;
   engine: EnginePortApi;
   placement: PlacementApi;
+  /** Editor window only. */
+  uiLayout?: UiLayoutApi;
 }
