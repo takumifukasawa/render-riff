@@ -1,0 +1,29 @@
+# 0014: Scene document and editing (source of truth, edit ops, files, runtime layer)
+
+- Date: 2026-11-28
+- Status: adopted (Q17 pending the user's explicit confirmation)
+- Related: 0011 #21 (entity model, `packages/scene`), 0011 #4 (scene view monitor window), 0013, plans/active/ui-redesign.md
+
+## Context
+`packages/scene` defines a flat entity list (id, name, parent, transform, components; `Animatable<T>` param refs; behaviours registered on the output side, never serialized), but nothing owns, edits or saves a scene yet. The user wants Unity / UE5-like scene editing (hierarchy, inspector, gizmo, undo), scenes that do not depend on the set list, and, later, behaviours that create / destroy objects at run time (their earlier engine did that in actor behaviours).
+
+## Decision
+- **Q17 source of truth: the editor window** owns the authoritative scene document (undo, hierarchy, inspector live there) and sends patches to the output window over the existing port. The output window renders the last scene it received, so an editor crash does not stop the output.
+- **Q18 / Q32 edit model**: every change is one of four ops: set a value at a path, add an entity, remove an entity, reparent. Ops are grouped into transactions (Unity Undo group / UE5 transaction): one transaction = one undo step. Create / delete / duplicate (Cmd+D), drag-to-reparent in the hierarchy, add / remove component, inspector edits and gizmo drags (one transaction on release) all go through it. The same ops drive undo / redo, MIDI-driven changes, sync to the output window and saving.
+- **Prefabs later**; an entity keeps an optional, empty-for-now "source" field (where it was instantiated from).
+- **Q31 two layers**: the *scene* (authored in the editor, undoable, saved) and the *runtime layer* (what behaviours create / destroy / move; not saved, cleared when the scene is reloaded). No Play / Stop mode: the app is always running; reloading the scene plays the role of Stop. The hierarchy shows runtime objects greyed. Behaviour-side create / destroy comes later; the data is built for the two layers now.
+- **Q19 files**: `scenes/<name>.scene.json` in the sketch folder, independent of any set list (a set list will later only reference scene / timeline files). Autosave after a short debounce; included in last-good.
+- **Q33 timeline is a separate asset**: `timelines/<name>.timeline.json`, referenced by a scene component that plays it (Unity PlayableDirector / UE5 Level Sequence actor). A scene may have several; timelines can be reused. Timeline contents are designed after 4b.
+- **Q20 code vs scene**: entities reference shader files (vfx lane, surface, SDF `map`); code does not create entities for now (the runtime layer is where that will land).
+- **Q21 first slice**: Hierarchy Add > Cube -> visible in output and scene view -> select -> inspector edits transform + colour live -> undo / redo -> survives restart. Existing particles, grid and capture source appear as entities. Simple normal shading first; 4b's G-buffer lighting replaces it. Gizmo after the slice (placement: Q16).
+
+## Rejected
+- Output window owns the scene (editor shows a copy): undo and inspector state would live across a process boundary, and an output stall would block editing.
+- Free-form whole-document replacement per edit: no cheap undo, sync or MIDI path; a bigger payload per keystroke.
+- Timeline embedded in the scene file: no reuse, and timeline edits would bloat scene undo.
+- One scene file per set-list song: ties scenes to a set list the user may not have.
+- Behaviour changes written back into the scene: a running show would rewrite the saved scene.
+
+## Revisit when
+- Q16 (scene view in the monitor window vs an editor tab) is answered.
+- Prefabs or runtime create / destroy are scheduled.

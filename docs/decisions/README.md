@@ -17,6 +17,7 @@
 | [0011](0011-stage4-pipeline-design.md) | Stage-4 pipeline design (windows, languages, color, graph, time, lighting, scene data) | adopted | 2026-11-27 |
 | [0012](0012-palegl-porting-policy.md) | Porting from PaleGL (own code MIT; third-party per file) | adopted | 2026-11-27 |
 | [0013](0013-editor-ui-shell.md) | Editor UI shell (Production / Show layouts, inspector from params, command registry; command scope addendum) | adopted (design provisional) | 2026-11-28 |
+| [0014](0014-scene-document-and-editing.md) | Scene document and editing (editor owns it, 4 ops in transactions, scene / runtime layers, scene + timeline files) | adopted | 2026-11-28 |
 
 ## テンプレート
 
