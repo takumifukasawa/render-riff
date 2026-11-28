@@ -24,6 +24,10 @@ Rethink the editor UI from design, together with the features it has to hold now
 - Q8 AI panel: not now; AI works from outside tools (the app reloads changed files). Keep a possible panel slot in mind.
 - Q9 Unity / UE5-like: place console, asset list and transport (play / stop / pause) in this design; reserve inspector and timeline; profiler goes into the developer view.
 - Q10 interactive demos: both running inside the app and exporting (standalone app / web page) are possible; written into the spec as future scope, not handled in the UI now.
+- Q11 project: a project = folder with shaders, scenes, assets, MIDI map, layout. Layouts are saved app-wide by default (like Unity); a project may override.
+- Q12 order: design -> shell (docking, 2 layouts, move current controls, console, asset list, transport) -> 4b (lights / shadow land in the new shell) -> rest of stage 5 (inspector contents etc.).
+- Q13 look: keep the dark tokens (`vj-tokens.css`), dense (Unity / UE5 / TouchDesigner direction); do not light up a dark venue.
+- Q14 tool: drafts as claude.ai Design artifacts (private), each in small-screen and laptop + projector variants, reviewed by Fable first.
 - Note: spec stage 5 (editor, E1-E5) already plans inspector, hierarchy, render-graph view, node editor, timeline. This redesign is the shell those land in.
 
 ## Decision log
