@@ -1,7 +1,8 @@
 import { writeFileSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_ACCELERATION,
@@ -45,6 +46,18 @@ describe('SketchFiles', () => {
     expect(text).toBe(DEFAULT_ACCELERATION);
     expect(text).toContain('vec3 acceleration(vec3 position, vec3 velocity, float time)');
     expect(await readFile(join(root, 'default', 'acceleration.glsl'), 'utf8')).toBe(text);
+  });
+
+  it('the created default is the committed sketch and the engine default (U09)', async () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const repo = resolve(here, '../../../..');
+    const sketch = await readFile(join(repo, 'sketches/default/acceleration.glsl'), 'utf8');
+    const engine = await readFile(
+      join(here, '../renderer/src/fixtures/acceleration-default.glsl'),
+      'utf8',
+    );
+    expect(DEFAULT_ACCELERATION).toBe(sketch);
+    expect(DEFAULT_ACCELERATION).toBe(engine);
   });
 
   it('rejects path traversal names', async () => {
