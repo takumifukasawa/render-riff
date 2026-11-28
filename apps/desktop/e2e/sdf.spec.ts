@@ -321,6 +321,17 @@ test('T416 A5: an SDF sphere is hidden by nearer real depth and hides the wall b
     const g = [];
     for (let k = 0; k < 2; k++) g.push({ on: await spanMs(true), off: await spanMs(false) });
     console.log(`[t416] early-out gain (1080p, heavy map behind the wall): ${JSON.stringify(g)}`);
+    // R414 (review 4b L7): a regression guard (a broken early-out still passes the IoU checks,
+    // the picture is identical by design). Measured (T416 / F403, median of 10 per-pass samples):
+    // on 0.03-0.07 ms, off 2.6-4.5 ms, i.e. >= ~37x. The bound is 5x, so load that inflates the
+    // on-pass several times still passes; one of the two rounds has to show it (a round disturbed
+    // by another GPU user is tolerated). An early-out that does nothing reads ~1x.
+    for (const r of g) {
+      expect(r.on.passGpuMs, 'per-pass GPU time (early-out on)').not.toBeNull();
+      expect(r.off.passGpuMs, 'per-pass GPU time (early-out off)').not.toBeNull();
+    }
+    const gain = Math.max(...g.map((r) => r.off.passGpuMs! / Math.max(r.on.passGpuMs!, 0.001)));
+    expect(gain, `early-out gain off / on (rounds ${JSON.stringify(g)})`).toBeGreaterThanOrEqual(5);
     await page.evaluate(() =>
       window.__renderRiffStage3!.setSdf({ earlyOut: true, maxSteps: 96, epsilon: 0.0005 }),
     );

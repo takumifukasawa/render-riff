@@ -1,7 +1,7 @@
 # Stage 4: own render pipeline (4a look foundation -> 4b lit -> 4c SDF)
 
 - Started: 2026-11-27
-- Status: in progress (4a)
+- Status: 4a + 4b + 4c merged on branch stage4 (final review 4b/4c fixes R411-R415 merged, R414 docs merge pending); not pushed; open: T408 look comparison, user try-out, the user's answers to the open questions in the log
 - Related: docs/spec/lidar-livecoding.md 段階4, docs/decisions/0010, 0011, references/multiwindow-webgpu-spike.md (SC01), references/stage4-probes-s402.md (SC02), references/look-gap-limixer-rcam4.md. Detailed design draft (v2) and its review live in the private notes folder (they quote PaleGL, a private repo).
 
 ## Goal
@@ -25,6 +25,20 @@ Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synth
 | A11 | (after split) Editor busy loop 200 ms/s for 10 s -> output frame-interval p95 changes < 1 ms, 0 intervals over 2 vsync | Playwright, 2 pages |
 | A12 | (after split) Editor reload: output frame counter keeps advancing, params unchanged | Playwright |
 | A13 | Failure: NaN-producing `grade()` does not break the whole frame; `device.destroy()` -> drawing resumes from last-good without restart (<= 2 s); panic action bypasses post + user code / blacks out | e2e |
+
+## Endurance criteria (PROPOSED, not adopted: pending the user's agreement)
+Asked for by the user (long VJ shows, ui-redesign log 2026-11-28); proposed by P01 (review 4b spec M2). Implemented as `node scripts/soak-ui.mjs --analyze <json> --assert` (or `--assert` on a live soak run; exit 1 on a failed criterion). Runs shorter than 30 min are skipped. The last 15 min are compared with minutes 5-15 (the first 5 min are warm-up):
+
+| # | Criterion |
+|---|---|
+| E1 | fps: frame p50 never above the minutes 5-15 median + 1 ms; frame p95 <= 2 vsync in >= 90 % of samples |
+| E2 | GPU: frame span in the last 15 min <= 1.5 x minutes 5-15 + 1 ms; live Buffer / Texture / QuerySet <= baseline + 8 |
+| E3 | CPU: each process (main, editor, output, GPU) in the last 15 min <= minutes 5-15 + 5 points |
+| E4 | Memory: RSS growth <= 50 MB/h per process; editor heap after GC <= 5 MB/h; editor DOM nodes and listeners after GC (fitted per layout) <= 5 % of baseline per hour |
+| E5 | Timers: live intervals per window never above baseline |
+| E6 | Particles: the default fragment keeps < 5 % of the particles on one pixel for 30 min (unit test, every run) |
+
+P01's busy-long run passes all of them. Open question for the user: the 30-min minimum. The pre-fix idle runs (15 min) would have failed E1 (p95 50 ms vs 16.7) and E2 (span 133 vs ~10 ms) but were skipped as too short; lower the minimum (e.g. 15 min, compare minutes 10-15 with 2-5) if the check should catch that collapse, or keep 30 min and accept that a soak must run that long.
 
 ## Tasks (dependency order)
 
@@ -55,13 +69,23 @@ Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synth
 | F402 | Flaky e2e: stage3 M3 (world-persistent particles) and T406 emissive (max ratio near its 1.3x threshold), sketch-files 'external save once' under load; fix the timing/sampling, not the assertions | T421 | done | sonnet |
 | T419 | Dynamic resolution (opt-in, viewport-only, hysteresis) | T404 | backlog-4a | sonnet |
 | T420 | FXAA param (default off until compared) | T407 | backlog-4a | sonnet |
-| SC01 | (4b) Scene document in the editor (decision 0014): plain-data store, 4 ops (set path / add / remove / reparent) in transactions, undo / redo, scene + runtime layers, entity `source` field, `scenes/<name>.scene.json` load / autosave / last-good, minimal validation; patch protocol to the output window (full snapshot on connect, then op batches) | T411 | todo | opus |
-| SC02 | (4b) Output side: apply snapshots / op batches to its scene state, render mesh(cube) entities with simple normal shading in game + scene views (instanced, one pass via the render graph), existing particles / grid / capture source mapped to entities | SC01 | todo | opus |
-| SC03 | (4b) Hierarchy panel (tree, selection store, Add > Cube, delete, duplicate Cmd+D, rename, drag to reparent, runtime objects greyed) + inspector component sections (transform, mesh colour) bound to transactions; scene undo / redo commands active outside the code editor; e2e of the Q21 slice incl. restart persistence | SC01 | todo | sonnet |
-| SC04 | (4b) Move gizmo (after Q16: monitor window vs editor tab), one transaction per drag | SC02, SC03 | todo | sonnet |
-| T414 | (4b) G-buffer layout + deferred lighting, light buffer, PBR-lite BRDF (WGSL), `surface()` slot, background as unlit id, lit voxels | T406, T409 | todo | opus |
-| T415 | (4b) Directional shadow, A4 | T414 | todo | sonnet |
-| T416 | (4c) SDF: proxy box + march template + `map(p)` writing the G-buffer, real-depth early-out measurement, shadow, A5 | T401, T415 | todo | opus |
+| SC01 | (4b) Scene document in the editor (decision 0014): plain-data store, 4 ops (set path / add / remove / reparent) in transactions, undo / redo, scene + runtime layers, entity `source` field, `scenes/<name>.scene.json` load / autosave / last-good, minimal validation; patch protocol to the output window (full snapshot on connect, then op batches) | T411 | done (merge df817b1) | opus |
+| SC02 | (4b) Output side: apply snapshots / op batches to its scene state, render mesh(cube) entities with simple normal shading in game + scene views (instanced, one pass via the render graph), existing particles / grid / capture source mapped to entities | SC01 | done (merge e1afdac) | opus |
+| SC03 | (4b) Hierarchy panel (tree, selection store, Add > Cube, delete, duplicate Cmd+D, rename, drag to reparent, runtime objects greyed) + inspector component sections (transform, mesh colour) bound to transactions; scene undo / redo commands active outside the code editor; e2e of the Q21 slice incl. restart persistence | SC01 | done (merge 48274ad) | sonnet |
+| SC04 | (4b) Move gizmo (after Q16: monitor window vs editor tab), one transaction per drag | SC02, SC03 | done (merge 810d676) | sonnet |
+| T414 | (4b) G-buffer layout + deferred lighting, light buffer, PBR-lite BRDF (WGSL), `surface()` slot, background as unlit id, lit voxels | T406, T409 | done (merge b04c96b) | opus |
+| T415 | (4b) Directional shadow, A4 | T414 | done (merge dbd8c19) | sonnet |
+| T416 | (4c) SDF: proxy box + march template + `map(p)` writing the G-buffer, real-depth early-out measurement, shadow, A5 | T401, T415 | done (merge cd31baa) | opus |
+| SC05 | (4b) Hierarchy e2e follows the default scene; inspector Enabled toggles for grid / captureSource / vfxLane; bad scene file + no last-good -> defaultScene() | SC02, SC03 | done (merge 91456c1) | - |
+| SC06 | (4b) Hierarchy UX answers Q34-Q39: Add at root + row context menu, scene-edit key scopes, Euler hint, saved tree state | SC05 | done (merge d259a10) | - |
+| SC07 | (4b, spike) Scene view in an editor tab: transport measured, transferred ImageBitmap chosen (0014 addendum) | SC02 | done (merge 2180a66) | - |
+| SC08 | (4b) Scene view as an editor dock tab (offscreen output canvas, ImageBitmap stream, debounce 120 ms, max 2 frames in flight); monitor window via Window > Scene Monitor Window | SC07 | done (merge fdd85f3) | - |
+| F403 | Flaky e2e (narrow V01, sdf A5): wait for the built dock tree, poll graph passes, SDF gain median of 10 | T416 | done (merge 37267c6) | - |
+| R411 | Review 4b fixes, scene data / files / SDF loading: full component validation (light), unreadable scene files kept, SDF map cap + backoff, crash-loop breaker covers SDF auto-load, last-good cleaned + capped | review 4b | done (merge f0c594d) | - |
+| R412 | Review 4b fixes, editor edits / UI: edits refused while a drag is open, immediate pagehide flush, NumberField capture loss, Add menu for every kind, SDF Edit shows Code, SDF picking | review 4b | done (merge 8958ffc) | - |
+| R413 | Review 4b fixes, output runtime + build: stage-3 open state restored, closed-view edits kept, editor link-down, one resync per gap, test hooks out of production, acks by seq, smoke compiles surface / map | R411 | done (merge 86ea814) | - |
+| R414 | Review 4b fixes, docs (spec L1-L5, L7, M2, completeness F8, F9) + start-restore marker window 10 frames per host frame | R413 | done (branch r414-docs, merge pending) | - |
+| R415 | Review 4b follow-up: refused scene edits shown in the Console and the inspector; SDF map cap also checked on set | R412 | done (merge 932c395) | - |
 
 4b order (2026-11-28, decision 0014): SC01 -> {SC02, SC03} -> SC04 -> T414 (surface() on mesh entities) -> T415.
 

@@ -6,7 +6,8 @@
  *
  * Own code (decision 0012: the structure follows PaleGL's object-space raymarch material — a proxy
  * box rasterised, the ray marched in the object's space, G-buffer + depth written — rewritten
- * here; sphere tracing ref: J. C. Hart, "Sphere Tracing", The Visual Computer 1996; the normal is
+ * here; sphere tracing ref: J. C. Hart, "Sphere Tracing", The Visual Computer 1996,
+ * https://doi.org/10.1007/s003710050084; the normal is
  * the central-difference gradient; nothing third-party is ported).
  *
  * Per SDF object = one proxy box (half extents `halfSize`, object units) placed by its model
