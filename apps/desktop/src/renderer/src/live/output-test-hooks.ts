@@ -7,6 +7,7 @@ import { getCaptureSource } from '../capture/shared-sources';
 import type { CaptureLogEntry, RenderRiffTestHook } from './test-hooks';
 import { samplesApplyMetrics } from './apply-metrics';
 import { getStatsEngine, readParticlesEngine } from '../engine/engine';
+import { installSceneTabProbe } from '../spike/scene-tab-probe';
 
 const CAPTURE_LOG_MAX = 20_000;
 
@@ -98,6 +99,7 @@ export function installOutputTestHooks(): RenderRiffTestHook | null {
     },
   };
   window.__renderRiffTest = hook;
+  installSceneTabProbe(engine.host); // spike SC07
   void unsubs; // the output page lives as long as its hooks
   return hook;
 }
