@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CaptureStatus, RecordingInfo } from '../../../shared/capture';
+import { FIELD_CLASS, buttonClass } from '../inspector/controls';
 import { clampSeekIndex, clipLabel, formatElapsed, summarizeConnection } from './controls-model';
 
-const BTN =
-  'shrink-0 whitespace-nowrap rounded bg-neutral-800 px-2 py-0.5 hover:bg-neutral-700 disabled:opacity-40';
+/**
+ * V03 (0013: control borders >= 3:1, Show targets >= 32 px): the inspector's bordered controls,
+ * 28 px high, 32 px under the Show layout (the app root carries `data-ui-layout`).
+ */
+const SHOW_32 = '[[data-ui-layout=show]_&]:h-8 [[data-ui-layout=show]_&]:min-w-8';
+const BTN = `${buttonClass()} whitespace-nowrap ${SHOW_32}`;
 
 /**
  * Operator controls for recording / playback (Tailwind, operator layer only): Record / Stop with
@@ -88,7 +93,7 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
           (label / detail text) changes. Long text truncates; the title carries it in full. */}
       <button
         type="button"
-        className={`inline-block w-48 max-w-full shrink-0 truncate rounded px-2 py-0.5 text-left ${TONE[conn.tone]}`}
+        className={`border-vj-control-border inline-block h-7 w-48 max-w-full shrink-0 truncate rounded border px-2 text-left leading-[26px] [[data-ui-layout=show]_&]:h-8 [[data-ui-layout=show]_&]:leading-[30px] ${TONE[conn.tone]}`}
         data-slot="capture-conn"
         data-tone={conn.tone}
         title={`${conn.label} - click to open the capture debug view (Cmd/Ctrl+Shift+D)`}
@@ -125,7 +130,7 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
       </span>
       <span className="opacity-40">|</span>
       <select
-        className="w-72 max-w-full shrink-0 rounded bg-neutral-800 px-1 py-0.5"
+        className={`${FIELD_CLASS} w-72 max-w-full shrink-0 ${SHOW_32}`}
         value={selected}
         onChange={(e) => setSelected(e.target.value)}
         onFocus={refresh}
@@ -138,8 +143,13 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
           </option>
         ))}
       </select>
-      <label className="flex shrink-0 items-center gap-1">
-        <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} />
+      <label className={`flex h-7 shrink-0 items-center gap-1 ${SHOW_32}`}>
+        <input
+          type="checkbox"
+          className="h-4 w-4 accent-emerald-500"
+          checked={loop}
+          onChange={(e) => setLoop(e.target.checked)}
+        />
         Loop
       </label>
       <button
@@ -164,7 +174,7 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
         type="range"
         aria-label="Seek"
         data-slot="play-seek"
-        className="w-40 shrink-0"
+        className={`h-7 w-40 shrink-0 accent-emerald-500 ${SHOW_32}`}
         disabled={!playing}
         min={0}
         max={playing ? Math.max(0, play.count - 1) : 0}

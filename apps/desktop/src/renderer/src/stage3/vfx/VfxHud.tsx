@@ -153,14 +153,14 @@ export function VfxHud({
                 <span className="w-8 text-right">{r.state.throttle.toFixed(2)}</span>
               </>
             ) : (
-              <span className="text-neutral-500">no throttle</span>
+              <span className="text-neutral-400">no throttle</span>
             )}
             {r.spec.id === FREE_PARTICLES_LANE_ID && src.reanchorFree ? (
               <button
                 type="button"
                 data-testid="free-reanchor"
                 title="Place the cloud again, 1.5 m in front of the phone (or the free camera without one)"
-                className="rounded bg-neutral-700 px-1 text-neutral-200 hover:bg-neutral-600"
+                className="border-vj-control-border rounded border bg-neutral-700 px-1 text-neutral-200 hover:bg-neutral-600"
                 onClick={src.reanchorFree}
               >
                 re-anchor

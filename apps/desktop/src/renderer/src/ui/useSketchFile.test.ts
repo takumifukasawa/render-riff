@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SketchApi } from '../../../shared/preload-api';
 import { EditorView } from '../editor/EditorView';
 import { ErrorStrip } from '../editor/ErrorStrip';
-import { LoadScreen } from './StatusBar';
+import { LoadScreen } from './LoadScreen';
 import { useSketchFile } from './useSketchFile';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

@@ -81,7 +81,7 @@ function Stage3Canvas() {
       <div
         ref={padRef}
         data-slot="stage3-pad"
-        className="block border border-neutral-800"
+        className="block border border-neutral-500"
         title="Stage-3 view input (the frames are in the output window)"
       />
       {hud ? (
@@ -120,14 +120,14 @@ function Stage3Canvas() {
               {ORIENTATION_MODE_LABEL[m]}
             </button>
           ))}
-          <span className="text-neutral-500">(O)</span>
+          <span className="text-neutral-400">(O)</span>
           <button
             type="button"
             data-testid="stage3-hint-toggle"
             aria-expanded={hintOpen}
             title="Show / hide the shortcut hint"
             onClick={() => setHintOpen((v) => !v)}
-            className="ml-auto rounded bg-neutral-700 px-1 text-neutral-300"
+            className="border-vj-control-border ml-auto rounded border bg-neutral-700 px-1 text-neutral-300"
           >
             {hintOpen ? '- keys' : '+ keys'}
           </button>
