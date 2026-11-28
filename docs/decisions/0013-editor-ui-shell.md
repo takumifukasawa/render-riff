@@ -61,3 +61,9 @@ Every stage added its controls to one operator row under the editor (`layout/Ope
 - **Window > Panels** (app menu) lists every panel (`shared/panels.ts`, also the renderer registry's ids / titles / order). Choosing one runs command `panel.show`: in the layout whose default places the panel (switching layout when the current one does not, e.g. Inspector from Show), its tab is activated, or a closed panel is added back to its default group (else its default side, `reAddPosition`); a rail panel of the narrow window opens in the drawer.
 - **Tabs can be closed** now. The layout file records, per layout, the default panels missing from the saved dock (`closed`, optional field, same version 1), so a dock with a closed panel is still loaded, while a dock that lacks a panel without listing it (saved before the panel existed) still falls back to the default. Floating groups and the tab context menu stay off.
 - **Default layout at first start: Production** (its panels are real since U03-U05).
+
+## Addendum (final review, 2026-11-28): scope of "every action is a command"
+- Required now: every action that has a key or a MIDI binding is a command, and its buttons invoke that command (so a button, a key and MIDI can never disagree).
+- Not required yet: buttons with no key and no MIDI binding may call their handler directly; they become commands when a key or binding is added.
+- Latching actions (panics, layout switch) send the requested absolute state, not a toggle, and ignore key auto-repeat.
+- Rejected: converting every button now. High cost, no behaviour gain until the action gets a key or binding.
