@@ -1,10 +1,11 @@
 /**
  * Per-pass GPU timers and the frame span (decision 0011 #24).
  *
- * Per-pass: the graph writes a timestamp marker (an empty compute pass with `timestampWrites`)
- * at the start of each view and after each pass, so ANY pass is timed (also wrapped stage-3
+ * Per-pass: the graph writes a timestamp marker (a compute pass with `timestampWrites` and one
+ * no-op 1-workgroup dispatch) at the start of each view and after each pass, so ANY pass is timed (also wrapped stage-3
  * passes that open their own render passes without timestamp writes). Pass time = the marker
- * interval. These are for display only: on Apple (TBDR) the per-pass sum over-counts the frame
+ * interval. The dispatch is required: Dawn on Metal writes no timestamp for a compute pass with
+ * no dispatch, so empty markers resolved to 0 and every pass read 0.00 ms (P02). These are for display only: on Apple (TBDR) the per-pass sum over-counts the frame
  * 9-10x (S402), so the budget number is the frame span, never the sum.
  *
  * Frame span: `queue.submit` -> `onSubmittedWorkDone` resolve, wall clock.
@@ -72,6 +73,8 @@ export type PassTimers = {
   readonly source: TimingSource;
   capacity: number;
   querySet: GPUQuerySet | null;
+  /** No-op compute pipeline the markers dispatch (created once per timers / device). */
+  markerPipeline: GPUComputePipeline | null;
   resolveBuf: GPUBuffer | null;
   readBuf: GPUBuffer | null;
   labels: (string | null)[];
@@ -90,6 +93,7 @@ export function createPassTimers(device: GPUDevice, window = 16, initialCapacity
     source: device.features.has('timestamp-query') ? 'gpu' : 'none',
     capacity: initialCapacity,
     querySet: null,
+    markerPipeline: null,
     resolveBuf: null,
     readBuf: null,
     labels: [],
@@ -105,7 +109,17 @@ export function createPassTimers(device: GPUDevice, window = 16, initialCapacity
   return t;
 }
 
+const MARKER_WGSL = '@compute @workgroup_size(1) fn main() {}';
+
 function ensureQuerySet(t: PassTimers): void {
+  t.markerPipeline ??= t.device.createComputePipeline({
+    label: 'render-graph marker',
+    layout: 'auto',
+    compute: {
+      module: t.device.createShaderModule({ label: 'render-graph marker', code: MARKER_WGSL }),
+      entryPoint: 'main',
+    },
+  });
   if (t.querySet) return;
   t.querySet = t.device.createQuerySet({
     label: 'render-graph ts',
@@ -141,13 +155,14 @@ export function beginTimersFrame(t: PassTimers, markers: number): void {
 
 /** Writes a marker; `label` names the interval that ends here (null = start of a view). */
 export function markTimer(t: PassTimers, encoder: GPUCommandEncoder, label: string | null): void {
-  if (!t.active || !t.querySet || t.labels.length >= t.capacity) return;
-  encoder
-    .beginComputePass({
-      label: 'render-graph marker',
-      timestampWrites: { querySet: t.querySet, beginningOfPassWriteIndex: t.labels.length },
-    })
-    .end();
+  if (!t.active || !t.querySet || !t.markerPipeline || t.labels.length >= t.capacity) return;
+  const pass = encoder.beginComputePass({
+    label: 'render-graph marker',
+    timestampWrites: { querySet: t.querySet, beginningOfPassWriteIndex: t.labels.length },
+  });
+  pass.setPipeline(t.markerPipeline);
+  pass.dispatchWorkgroups(1);
+  pass.end();
   t.labels.push(label);
 }
 
@@ -215,6 +230,7 @@ function releaseTimerGpu(t: PassTimers): void {
 export function disposePassTimers(t: PassTimers): void {
   t.disposed = true;
   releaseTimerGpu(t);
+  t.markerPipeline = null;
 }
 
 /**

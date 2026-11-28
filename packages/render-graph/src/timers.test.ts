@@ -47,6 +47,32 @@ describe('PassTimers', () => {
     expect(passTimerStats(t)['game/a']).toMatchObject({ gpuMs: 0, gpuMsRaw: 0 });
   });
 
+  it('marker passes dispatch work (an empty pass writes no timestamp on Dawn / Metal: P02)', async () => {
+    const device = fakeDevice(['timestamp-query']);
+    const t = createPassTimers(device, 2, 4);
+    for (let frame = 0; frame < 3; frame++) {
+      const enc = fakeEncoder(device.log);
+      const from = device.log.calls.length;
+      beginTimersFrame(t, 2);
+      markTimer(t, enc, null);
+      markTimer(t, enc, 'game/a');
+      endTimersFrame(t, enc);
+      const calls = device.log.calls.slice(from);
+      // every marker pass is followed by a 1-workgroup dispatch
+      const markers = calls.flatMap((c, i) => (c === 'compute render-graph marker' ? [i] : []));
+      expect(markers).toHaveLength(2);
+      for (const i of markers) expect(calls[i + 1]).toBe('dispatch 1x1x1');
+      afterSubmitTimers(t);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    // bounded overhead: one pipeline and one query set for the timers' lifetime
+    const created = device.log.calls.filter(
+      (c) => c.startsWith('createComputePipeline') || c.startsWith('createQuerySet'),
+    );
+    expect(created).toEqual(['createComputePipeline render-graph marker', 'createQuerySet 4']);
+  });
+
   it('is inert without timestamp-query', () => {
     const t = createPassTimers(fakeDevice());
     const enc = fakeEncoder();
