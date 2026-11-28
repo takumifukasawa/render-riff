@@ -1,8 +1,10 @@
 /**
  * Shadows of the deferred lighting behind a swappable provider (T415, decision 0011 #19 and the
  * 4b log: "shadow as a swappable provider: single map first, CSM later; every built-in pass uses
- * the same Pass API"). Own code (decision 0012: nothing ported; the techniques are the textbook
- * stable-fit directional map, normal-offset + constant depth bias and comparison-sampler PCF).
+ * the same Pass API"). Own code (decision 0012: nothing ported from PaleGL or elsewhere; the
+ * techniques are the textbook stable-fit directional map (ref: M. Valient, "Stable Rendering of
+ * Cascaded Shadow Maps", ShaderX6 2008), normal-offset + constant depth bias (ref: D. Holbert,
+ * "Normal Offset Shadows", GDC 2011) and comparison-sampler PCF; THIRD_PARTY_NOTICES.md).
  *
  * A `ShadowProvider` gives the lighting pass:
  * - WGSL declaring its bindings in `@group(2)` and
