@@ -160,7 +160,7 @@ export function VfxHud({
                 type="button"
                 data-testid="free-reanchor"
                 title="Place the cloud again, 1.5 m in front of the phone (or the free camera without one)"
-                className="border-vj-control-border rounded border bg-neutral-700 px-1 text-neutral-200 hover:bg-neutral-600"
+                className="ring-vj-control-border rounded bg-neutral-700 ring-1 ring-inset px-1 text-neutral-200 hover:bg-neutral-600"
                 onClick={src.reanchorFree}
               >
                 re-anchor

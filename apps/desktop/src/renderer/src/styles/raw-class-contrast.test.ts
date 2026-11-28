@@ -103,6 +103,12 @@ describe('raw Tailwind class contrast (decision 0013, V03)', () => {
   });
 
   it('a rounded control with a raw fill and no border stands out >= 3:1 from the panel', () => {
+    expect(
+      unoutlinedFills(
+        'x.tsx',
+        "a = 'rounded bg-neutral-700';\nb = 'rounded border bg-neutral-700';\nc = 'rounded bg-neutral-700 ring-1';",
+      ),
+    ).toEqual([{ file: 'x.tsx', line: 1, fill: 'neutral-700' }]);
     const bad = sources(src)
       .flatMap((f) => unoutlinedFills(relative(src, f), readFileSync(f, 'utf8')))
       .map((u) => ({ u, r: contrastLinear(palette.get(u.fill)!, token('panel')) }))

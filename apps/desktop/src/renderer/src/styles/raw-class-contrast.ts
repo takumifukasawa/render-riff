@@ -107,7 +107,7 @@ export function rawClassUses(file: string, source: string): ClassUse[] {
 
 /**
  * Class strings that draw a rounded box with a raw palette fill and no outline (`border`): a
- * control (button / select / chip) whose only edge is its fill. The test checks that fill against
+ * control (button / select / chip) whose only edge is its fill (a `ring` counts as an outline). The test checks that fill against
  * the panel (0013: the boundary of a control >= 3:1).
  */
 export function unoutlinedFills(
@@ -118,7 +118,8 @@ export function unoutlinedFills(
   for (const m of source.matchAll(/'([^'\n]*)'|"([^"\n]*)"|`([^`]*)`/g)) {
     const text = (m[1] ?? m[2] ?? m[3] ?? '').replace(/\$\{[^}]*\}/g, ' ');
     if (!/(?:^|\s)rounded(?:-[a-z]+)?(?=\s|$)/.test(text)) continue;
-    if (/(?:^|\s)border(?=\s|$)/.test(text)) continue;
+    // A full border, or a ring (box-shadow: an outline that does not change the layout)
+    if (/(?:^|\s)(?:border|ring|ring-1)(?=\s|$)/.test(text)) continue;
     const fill = /(?:^|\s)bg-([a-z]+-\d{2,3})(?=\s|$)/.exec(text)?.[1];
     if (!fill) continue;
     out.push({ file, line: source.slice(0, m.index).split('\n').length, fill });

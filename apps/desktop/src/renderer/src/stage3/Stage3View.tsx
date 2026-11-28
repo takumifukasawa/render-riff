@@ -127,7 +127,7 @@ function Stage3Canvas() {
             aria-expanded={hintOpen}
             title="Show / hide the shortcut hint"
             onClick={() => setHintOpen((v) => !v)}
-            className="border-vj-control-border ml-auto rounded border bg-neutral-700 px-1 text-neutral-300"
+            className="ring-vj-control-border ml-auto rounded bg-neutral-700 ring-1 ring-inset px-1 text-neutral-300"
           >
             {hintOpen ? '- keys' : '+ keys'}
           </button>
