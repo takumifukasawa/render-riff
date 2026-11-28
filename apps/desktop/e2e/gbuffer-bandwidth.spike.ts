@@ -23,3 +23,40 @@ test('gbuffer bandwidth at 1080p and 4K', async ({ hook }) => {
       );
   }
 });
+
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
+import type {} from '../src/renderer/src/stage3/test-hook';
+import type {} from '../src/renderer/src/preload-check';
+
+test('lighting on / off A/B in the running app (clip + lanes)', async ({ hook }) => {
+  test.setTimeout(300_000);
+  const { page, editor } = hook;
+  await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+    timeout: 30_000,
+  });
+  await page.evaluate(() =>
+    window.api!.capture.play({ file: 'demo.rrclip', loop: true }).catch(() => null),
+  );
+  await page.evaluate(() =>
+    ['pointcloud', 'voxels', 'trails'].forEach((id) =>
+      (
+        window as unknown as { __renderRiffVfx: { setThrottle(i: string, v: number): void } }
+      ).__renderRiffVfx.setThrottle(id, 1),
+    ),
+  );
+  for (let round = 0; round < 3; round++)
+    for (const enabled of [true, false]) {
+      await page.evaluate((e) => window.__renderRiffStage3!.setLighting({ enabled: e }), enabled);
+      await page.waitForTimeout(3000);
+      const t = await page.evaluate(() => window.__renderRiffTest!.graph.timings());
+      const st = await page.evaluate(() => window.__renderRiffStage3!.state());
+      const pass = Object.entries(t?.passes ?? {})
+        .filter(([k]) => /lighting|gbuffer|scene-meshes|background|vfx/.test(k))
+        .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+        .join(' ');
+      console.log(
+        `[ab] lighting ${enabled ? 'on ' : 'off'} span ${t?.frameSpanMs?.toFixed(2)} frames ${st.framesShown} err ${st.error} ${pass}`,
+      );
+    }
+});

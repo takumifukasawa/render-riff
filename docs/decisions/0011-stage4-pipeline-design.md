@@ -48,3 +48,30 @@ Stage 4 replaces the stage-1 Engine + stage-3 display with one pipeline and spli
 - Many lights or SSAO/SSR arrive (tiled/clustered lighting, G-buffer layout).
 - Windows becomes an acceptance platform.
 - The G-buffer bandwidth at 1080p measured at the start of 4b is over budget.
+
+## Addendum (T414, 2026-11-29): G-buffer layout, measured
+
+Measured at the start of 4b as #19 asked (`apps/desktop/src/renderer/src/host/gbuffer-probe.ts`, driver `apps/desktop/e2e/gbuffer-bandwidth.spike.ts`, run `npx playwright test -c playwright.spike.config.ts` after `npm run build:e2e`). Per candidate one frame = a full-screen triangle writing `scene` (rgba16float) + the G-buffer targets + depth32float with per-pixel values, then a full-screen lighting pass that `textureLoad`s every target + depth and adds a one-light GGX-like result into `scene`; `forward` = the write with the shading inline and no G-buffer. GPU ms = timestamp at the start of the write to the end of the lighting, 300 frames per layout run one at a time, layouts alternating in blocks of 10; Apple M4 Pro, Electron 45.5.0, two runs (load average about 4-5; the timer step is 0.0655 ms, medians are multiples of it).
+
+| Layout (targets beyond `scene`) | B/px | 1080p GPU median (run 1 / run 2) | 4K GPU median (run 1 / run 2) |
+| --- | ---: | --- | --- |
+| forward (no G-buffer) | 0 | 0.066 / 0.066 | 0.262 / 0.197 |
+| fat: 3 x rgba16float | 24 | 0.459 / 0.459 | 2.359 / 1.769 |
+| **mixed: rgba8unorm(-srgb) + rgba16float + rg16float** | **16** | **0.328 / 0.328** | 2.032 / 1.442 |
+| compact: rgba8unorm + rgb10a2unorm + rg16float | 12 | 0.328 / 0.328 | 1.835 / 1.376 |
+| compact without velocity | 8 | 0.197 / 0.237 (mean) | 1.114 / 1.049 |
+
+**Adopted: "mixed", 16 B/px, three targets + `scene` as the emissive target** (gpu-pass `gbuffer.ts`): `gbuffer.albedo` rgba8unorm-srgb (base colour stored sRGB-encoded so darks keep precision; alpha = shading id / 255: 0 unlit = the clear value, 1 lit), `gbuffer.normal` rgba16float (octahedral world normal in xy, roughness, metallic), `gbuffer.velocity` rg16float (screen-uv motion from the per-view `prevViewProj` now in the Camera block). Emissive / unlit colour goes straight into `scene` (no extra target): the lighting pass adds into it (blend one + one) and discards unlit pixels and depth 1. Cost at 1080p: +0.26 ms GPU over forward for a full-screen write + read, about 6 % of the half-frame GPU limit (4.15 ms); one directional light + ambient.
+Rejected:
+- fat 3 x rgba16float: +40 % over mixed (0.46 vs 0.33 ms at 1080p) for precision nothing uses (albedo does not need half floats).
+- compact (rgb10a2 normal + 2-bit id, metallic in the albedo alpha): the same time as mixed at 1080p (0.328 ms both runs, the bandwidth is not the limit there) and 5-10 % less at 4K, but 10-bit oct normals, only 4 shading ids and 8-bit metallic; revisit if 4K becomes the target or the G-buffer grows.
+- no velocity: 0.13 ms cheaper at 1080p, but the velocity slot was decided in the 4b grilling (author-written motion blur / TAA through the same pass API).
+- more targets (separate emissive, AO, flags): not needed yet; emissive lives in `scene`.
+
+Also settled by T414 (4b decision-log items made concrete):
+- Lighting = PaleGL's model ported (decision 0012; render-graph `standard/brdf.ts`, CPU reference + WGSL): normalised Lambert + GGX D + Smith-Schlick G with k = (roughness + 1)^2 / 8 (Karis 2013; PaleGL had roughness^4 / 2) + Schlick F, f0 = mix(0.04, albedo, metallic); no `x PI` on punctual irradiance (light colour x intensity = irradiance; the default sun has intensity 3, about PI). Not energy-conserving between the diffuse and specular lobes (a white dielectric reflects up to ~5 % more than it receives at grazing view): accepted for now, revisit with split-sum IBL.
+- Lights: a storage-buffer array (`standard/lights.ts`, 48 B per light) filled every scene revision from the scene's `light` entities (directional = its local -Z, point = its position with inverse-square falloff); `light.color` is sRGB-authored like `mesh.color`; an intensity `{ param }` is resolved every frame. No tiling yet (one loop over all lights).
+- Ambient: `AmbientProvider` (WGSL + group-1 bindings); the only provider is PaleGL's cube-mip "fake IBL" over a procedural sky-gradient cube (32 px, box-filtered mips) until a real environment exists. Params `lighting.enabled` / `lighting.direct` / `lighting.ambient`.
+- `surface()` slot: GLSL `Surface surface(Surface s)` (template `fragmentSurface`, function `scene.surface`, file `sketches/materials/surface.glsl`) replaces only the scene meshes' fragment stage; same revision protocol, diagnostics on GLSL lines and last-good as the `grade()` slot; panic bypass draws the built-in material. Velocity is camera motion only (no per-instance previous matrix yet).
+- Lit voxels: the VFX `OutputMesh` lanes have a G-buffer variant drawn in the opaque queue on a deferred host (`VfxLayerOptions.deferred`, `opaqueViewVfxLayer`); point / quad / strip lanes stay forward.
+- Queue `lighting` sits between `background` and `transparent` in the host's queue list.

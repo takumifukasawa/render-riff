@@ -30,6 +30,14 @@ WebGPU types.
   `minElements`). Used by `packages/field` (`field.density`, `field.grid`) and the VFX blocks
   reading them; meant for the 0007 skeleton buffers next.
 
+- `gbuffer.ts` (T414, decision 0011 #19): the G-buffer contract every opaque writer of a
+  deferred host follows: resource names / formats (`scene` emissive + `gbuffer.albedo`
+  rgba8unorm-srgb albedo + shading id, `gbuffer.normal` rgba16float oct normal + roughness +
+  metallic, `gbuffer.velocity` rg16float), `GBUFFER_WGSL` (`gbufferLit` / `gbufferUnlit` /
+  `gbufferVelocity`, octahedral encode / decode + CPU mirror), `beginGBufferPass`;
+  `FrameTargets.gbuffer` carries the views. `camera-block.ts` gained `invViewProj` and
+  `prevViewProj` (the previous frame's matrix of the same view).
+
 Chosen over putting the interface in `packages/vfx` (then the app's background / cube / overlay
 passes and the stage-4 graph would depend on the particle package for a 100-line interface) and
 over keeping it in the app (packages may not import apps/*). See docs/architecture.md.

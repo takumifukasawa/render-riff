@@ -91,7 +91,7 @@ describe('names and ids', () => {
 
   it('newEntityId never gives a default entity id (SC05), even when nothing is taken', () => {
     const reserved = new Set<string>(Object.values(DEFAULT_ENTITY_IDS));
-    expect(reserved.size).toBe(3);
+    expect(reserved.size).toBe(4); // particles, grid, capture-source, sun (T414)
     for (const id of reserved) expect(isReservedEntityId(id)).toBe(true);
     expect(isReservedEntityId('e-0000000000')).toBe(false);
     for (const r of [() => 0, () => 0.999999, Math.random])
