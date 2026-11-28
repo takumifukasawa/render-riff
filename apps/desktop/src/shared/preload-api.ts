@@ -149,13 +149,19 @@ export type SceneLoadOrigin =
   /** the file was bad and last-good has no scene of that name: the default scene (SC05) */
   | 'default'
   /** no scene API, or the load failed (renderer side): an empty scene, not saved over the file */
-  | 'empty';
+  | 'empty'
+  /**
+   * R411: the file exists but could not be read (EACCES / EBUSY / EMFILE...), or it is bad and
+   * its `.bad` copy could not be made: last-good's scene, else the default, shown but never saved
+   * over the file (no autosave in this page; reload once the file is readable)
+   */
+  | 'unreadable';
 
 export interface SceneLoadResult {
   name: string;
   scene: Scene;
   origin: SceneLoadOrigin;
-  /** Why the file was not used (origin `last-good` / `empty`). */
+  /** Why the file was not used (origin `last-good` / `default` / `empty` / `unreadable`). */
   problem?: string;
 }
 

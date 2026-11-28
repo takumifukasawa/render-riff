@@ -5,6 +5,7 @@
  */
 import { DEFAULT_SCENE_NAME } from '@render-riff/scene';
 import type { SceneApi, SceneLoadResult } from '../../../shared/preload-api';
+import { appendConsoleLog, getConsoleLog, type ConsoleEntry } from '../console/console-log';
 import type { EngineClient } from '../host/transport';
 import { createSceneAutosave, flushSceneAutosave, type SceneAutosave } from './scene-autosave';
 import { createEditorScene, type EditorScene } from './scene-store';
@@ -34,6 +35,28 @@ const readyListeners = new Set<() => void>();
  */
 export function resavesOnBoot(loaded: SceneLoadResult): boolean {
   return !!loaded.problem && (loaded.origin === 'last-good' || loaded.origin === 'default');
+}
+
+/**
+ * R411 (review 4b A2): whether this page autosaves the scene at all. Not when main could not read
+ * the file (or keep a copy of a bad one: `unreadable`), nor when the load itself failed here
+ * (`empty`): the file may be fine, and the first edit would replace it.
+ */
+export function autosavesScene(loaded: SceneLoadResult): boolean {
+  return loaded.origin !== 'unreadable' && loaded.origin !== 'empty';
+}
+
+/** The Console line for a scene that was not loaded from its file (null when it was). */
+export function sceneLoadEntry(loaded: SceneLoadResult): ConsoleEntry | null {
+  if (!loaded.problem) return null;
+  const saved = autosavesScene(loaded)
+    ? 'it replaces the file on the next save'
+    : 'edits are NOT saved until the file can be read (fix it, then reload the window)';
+  return {
+    level: autosavesScene(loaded) ? 'warn' : 'error',
+    source: 'file',
+    message: `scene ${loaded.name}: ${loaded.problem}; showing the ${loaded.origin} scene, ${saved}`,
+  };
 }
 
 /** The page's scene (null until loaded). */
@@ -68,9 +91,14 @@ export function bootEditorScene(deps: {
     }
     if (loaded.problem)
       console.warn(`[scene] ${name}: ${loaded.problem}; started from ${loaded.origin}`);
+    const entry = sceneLoadEntry(loaded);
+    if (entry) appendConsoleLog(getConsoleLog(), entry);
     const store = createEditorScene(loaded.name, loaded.scene);
     const api = deps.api;
-    const autosave = api ? createSceneAutosave(store, { save: (n, s) => api.save(n, s) }) : null;
+    const autosave =
+      api && autosavesScene(loaded)
+        ? createSceneAutosave(store, { save: (n, s) => api.save(n, s) })
+        : null;
     if (autosave && resavesOnBoot(loaded)) {
       autosave.pending = true;
       void flushSceneAutosave(autosave);

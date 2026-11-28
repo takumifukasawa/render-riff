@@ -99,6 +99,13 @@ export const DEFAULT_SDF_MAP_FILE = 'sphere.glsl';
 export const SDF_MAP_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.glsl$/;
 export const isSdfMapFile = (v: unknown): v is string =>
   typeof v === 'string' && SDF_MAP_FILE_RE.test(v);
+/**
+ * R411: most distinct SDF map files a scene layer may reference. Each file is one watched sketch
+ * file in the window that loads it, and main caps those at 16 per sketch
+ * (`main/sketch-watch-limits.ts` MAX_FILES_PER_SKETCH; a test keeps this at or below it). The
+ * engine also caps its slots at this number (host/sdf-maps.ts).
+ */
+export const MAX_SDF_MAP_FILES = 16;
 
 export interface ComponentMap {
   mesh: MeshComponent;

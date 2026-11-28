@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_SDF_MAP_FILES } from '@render-riff/scene';
 import {
   MAX_FILES_PER_SKETCH,
   MAX_WATCHED_PAIRS_PER_RENDERER,
@@ -42,5 +43,14 @@ describe('WatchLimits', () => {
       if (isWatchedSketchFile(file)) addWatchLimits(w, 'a', file);
     }
     expect(w.pairs.size).toBe(0);
+  });
+});
+
+describe('SDF map files vs the watch caps (R411, review 4b A3)', () => {
+  it('a scene can never reference more SDF map files than one window may load from sdf/', () => {
+    expect(MAX_SDF_MAP_FILES).toBeLessThanOrEqual(MAX_FILES_PER_SKETCH);
+    const w = createWatchLimits();
+    for (let i = 0; i < MAX_SDF_MAP_FILES; i++) addWatchLimits(w, 'sdf', `m${i}.glsl`);
+    expect(w.perSketch.get('sdf')).toBe(MAX_SDF_MAP_FILES);
   });
 });

@@ -2,10 +2,18 @@
  * Minimal scene validation (decision 0014): the shape of every entity, unique ids, parents that
  * exist, no parent cycles. Used on load (a bad file is kept aside and not trusted) and by every
  * edit op (an op whose result would not validate is refused), so a scene held by the editor or the
- * output window always passes. Component contents are checked only where a renderer reads them
- * (`mesh`; SC02: `vfxLane`, `grid`, `captureSource`; T415: `light.castShadows`; T416: `sdf`); the rest is "a plain object". Full validation + migrations stay stage 5 (E2).
+ * output window always passes. Every component's fields are checked to its type in types.ts
+ * (R411: before, only the fields a renderer read; extra keys stay allowed as plain JSON), so no
+ * renderer reading a valid scene can meet a missing / wrong field. Migrations stay stage 5 (E2).
  */
-import { COMPONENT_TYPES, SCENE_VERSION, isSdfMapFile, type Entity, type Scene } from './types';
+import {
+  COMPONENT_TYPES,
+  MAX_SDF_MAP_FILES,
+  SCENE_VERSION,
+  isSdfMapFile,
+  type Entity,
+  type Scene,
+} from './types';
 
 /** Most entities a scene (one layer) may hold. */
 export const MAX_SCENE_ENTITIES = 10_000;
@@ -81,7 +89,7 @@ export function entityProblem(raw: unknown): string | null {
   return componentFieldsProblem(at, c);
 }
 
-/** The renderer-read fields of `vfxLane`, `grid` and `captureSource` (SC02), `light.castShadows` (T415), `sdf` (T416). */
+/** The fields of `vfxLane`, `grid` and `captureSource` (SC02), `sdf` (T416), `light` (T415 / R411), `camera` / `output` (R411). */
 function componentFieldsProblem(at: string, c: Record<string, unknown>): string | null {
   const lane = c['vfxLane'] as Record<string, unknown> | undefined;
   if (lane !== undefined) {
@@ -100,12 +108,61 @@ function componentFieldsProblem(at: string, c: Record<string, unknown>): string 
       return `${at}: sdf.enabled must be a boolean`;
   }
   const light = c['light'] as Record<string, unknown> | undefined;
-  if (light !== undefined && 'castShadows' in light && typeof light['castShadows'] !== 'boolean')
-    return `${at}: light.castShadows must be a boolean`;
+  if (light !== undefined) {
+    // R411: kind / color / intensity are read by the output's light packing every frame
+    if (light['kind'] !== 'directional' && light['kind'] !== 'point')
+      return `${at}: light.kind must be 'directional' or 'point'`;
+    if (!finiteTuple(light['color'], 3)) return `${at}: light.color must be 3 finite numbers`;
+    if (!isAnimatableNumber(light['intensity']))
+      return `${at}: light.intensity must be a finite number or {param: "<ns>.<id>"}`;
+    if ('castShadows' in light && typeof light['castShadows'] !== 'boolean')
+      return `${at}: light.castShadows must be a boolean`;
+  }
+  const p = cameraOutputProblem(at, c);
+  if (p) return p;
   for (const type of ['grid', 'captureSource'] as const) {
     const v = c[type] as Record<string, unknown> | undefined;
     if (v !== undefined && typeof v['enabled'] !== 'boolean')
       return `${at}: ${type}.enabled must be a boolean`;
+  }
+  return null;
+}
+
+/** A literal finite number or `{ param: <id> }` (an `Animatable<number>`). */
+function isAnimatableNumber(v: unknown): boolean {
+  if (typeof v === 'number') return Number.isFinite(v);
+  return isPlainObject(v) && Object.keys(v).length === 1 && isId(v['param']);
+}
+
+const RESOLUTIONS: ReadonlySet<unknown> = new Set(['720p', '1080p', '4K', 'native']);
+
+/**
+ * `camera` / `output` (R411): nothing renders them yet, but they are checked to their types now so
+ * a scene saved today does not start to break a renderer once one reads them.
+ */
+function cameraOutputProblem(at: string, c: Record<string, unknown>): string | null {
+  const cam = c['camera'] as Record<string, unknown> | undefined;
+  if (cam !== undefined) {
+    if (!isAnimatableNumber(cam['fov']))
+      return `${at}: camera.fov must be a finite number or {param: "<ns>.<id>"}`;
+    const near = cam['near'];
+    const far = cam['far'];
+    if (typeof near !== 'number' || !Number.isFinite(near) || near <= 0)
+      return `${at}: camera.near must be a positive number`;
+    if (typeof far !== 'number' || !Number.isFinite(far) || far <= near)
+      return `${at}: camera.far must be a number above camera.near`;
+    if (cam['role'] !== 'game' && cam['role'] !== 'scene')
+      return `${at}: camera.role must be 'game' or 'scene'`;
+  }
+  const out = c['output'] as Record<string, unknown> | undefined;
+  if (out !== undefined) {
+    if (out['camera'] !== null && !isId(out['camera']))
+      return `${at}: output.camera must be an entity id or null`;
+    if (!RESOLUTIONS.has(out['resolution']))
+      return `${at}: output.resolution must be one of 720p, 1080p, 4K, native`;
+    const scale = out['scale'];
+    if (typeof scale !== 'number' || !(scale > 0 && scale <= 1))
+      return `${at}: output.scale must be in (0, 1]`;
   }
   return null;
 }
@@ -121,12 +178,19 @@ export function entitiesProblem(
   if (entities.length > MAX_SCENE_ENTITIES)
     return `too many entities (${entities.length}, limit ${MAX_SCENE_ENTITIES})`;
   const parentOf = new Map<string, string | null>();
+  const maps = new Set<string>();
   for (const raw of entities) {
     const p = entityProblem(raw);
     if (p) return p;
     const e = raw as Entity;
     if (parentOf.has(e.id) || reserved?.(e.id)) return `duplicate entity id ${e.id}`;
     parentOf.set(e.id, e.parent);
+    const map = e.components.sdf?.map;
+    if (map !== undefined && !maps.has(map)) {
+      maps.add(map);
+      if (maps.size > MAX_SDF_MAP_FILES)
+        return `entity ${e.id}: too many SDF map files (limit ${MAX_SDF_MAP_FILES} distinct files per scene)`;
+    }
   }
   for (const [id, parent] of parentOf) {
     if (parent !== null && !parentOf.has(parent))

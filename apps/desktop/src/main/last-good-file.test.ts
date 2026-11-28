@@ -2,6 +2,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { MAX_LAST_GOOD_FILE_BYTES } from '../shared/last-good';
 import { lastGoodPath, readLastGood, writeLastGood } from './last-good-file';
 
 const dirs: string[] = [];
@@ -24,6 +25,12 @@ describe('last-good file', () => {
     await writeLastGood(p, { ...doc, sources: { a: 'y' } });
     expect(await readLastGood(p)).toEqual({ ...doc, sources: { a: 'y' } });
     expect(readdirSync(join(dir, 'nested'))).toEqual(['last-good.json']);
+  });
+
+  it('a file over the size cap is not read (R411, review 4b A4)', async () => {
+    const p = lastGoodPath(tmp());
+    writeFileSync(p, JSON.stringify({ version: 1, pad: ' '.repeat(MAX_LAST_GOOD_FILE_BYTES) }));
+    expect(await readLastGood(p)).toBeNull();
   });
 
   it('a corrupt file reads as null', async () => {

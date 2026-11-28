@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { emptyLastGood, parseLastGood } from './last-good';
+import { MAX_SCENE_FILE_BYTES } from '@render-riff/scene';
+import { cleanLastGood, emptyLastGood, parseLastGood } from './last-good';
 
 describe('last-good document', () => {
   it('round trips sources and params', () => {
@@ -59,5 +60,36 @@ describe('last-good document', () => {
       undefined,
     );
     expect(parseLastGood({ version: 1, scene: { name: '../x', scene } })?.scene).toBe(undefined);
+  });
+
+  // R411 (review 4b A4)
+  const bigScene = (bytes: number) => ({
+    version: 1,
+    entities: [
+      {
+        id: 'a',
+        name: 'a',
+        parent: null,
+        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+        components: { mesh: { primitive: 'cube', color: [1, 1, 1], blob: 'x'.repeat(bytes) } },
+      },
+    ],
+  });
+  it('drops a scene too large for a scene file (same 4 MB cap)', () => {
+    const small = parseLastGood({ version: 1, scene: { name: 'main', scene: bigScene(10) } });
+    expect(small?.scene?.name).toBe('main');
+    const big = { version: 1, scene: { name: 'main', scene: bigScene(MAX_SCENE_FILE_BYTES) } };
+    expect(parseLastGood(big)).toEqual(emptyLastGood());
+  });
+  it('a save writes the cleaned document, not the raw payload', () => {
+    const raw = {
+      version: 1,
+      sources: { ok: 'text', bad: 5 },
+      params: { a: 1 },
+      extra: 'x'.repeat(1000),
+      scene: { name: '../x', scene: bigScene(1) },
+    };
+    expect(cleanLastGood(raw)).toEqual({ version: 1, sources: { ok: 'text' }, params: { a: 1 } });
+    expect(() => cleanLastGood({ version: 2 })).toThrow(/invalid last-good/);
   });
 });

@@ -1,6 +1,6 @@
 import { app, ipcMain } from 'electron';
 import { CHANNELS } from '../shared/channels';
-import { assertLastGood, type LastGood } from '../shared/last-good';
+import { cleanLastGood } from '../shared/last-good';
 import { guardedHandle } from './ipc-guard';
 import { lastGoodPath, readLastGood, writeLastGood } from './last-good-file';
 
@@ -17,8 +17,8 @@ export function registerLastGoodIpc(): void {
     ipcMain,
     CHANNELS.lastGoodSave,
     (_e, data: unknown) => {
-      assertLastGood(data);
-      const next = queue.then(() => writeLastGood(path(), data as LastGood));
+      const doc = cleanLastGood(data); // R411: what was validated is what is written
+      const next = queue.then(() => writeLastGood(path(), doc));
       queue = next.catch(() => {});
       return next;
     },

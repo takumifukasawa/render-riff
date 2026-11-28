@@ -15,13 +15,25 @@
  * touches the disk, and both read it back through the same function (a bad / foreign file is
  * dropped entry by entry, never trusted).
  */
-import { isSceneName, validateScene, type Scene } from '@render-riff/scene';
+import {
+  MAX_SCENE_FILE_BYTES,
+  isSceneName,
+  serializeSceneFile,
+  validateScene,
+  type Scene,
+} from '@render-riff/scene';
 import { MAX_CODE_BYTES, utf8Length } from './ipc-validation';
 
 export const LAST_GOOD_VERSION = 1;
 export const LAST_GOOD_FILE = 'last-good.json';
 const MAX_ENTRIES = 256;
 const MAX_ID_LEN = 128;
+/**
+ * R411: the largest last-good file read: the scene (scene-file cap) + every source at its cap,
+ * doubled for JSON escaping, + 1 MB for params and keys. A bigger file is not a last-good file.
+ */
+export const MAX_LAST_GOOD_FILE_BYTES =
+  MAX_SCENE_FILE_BYTES + 2 * MAX_ENTRIES * MAX_CODE_BYTES + 1024 * 1024;
 
 /** A param value as the registry stores it: number, bool, enum string, or a vector / colour. */
 export type LastGoodParam = number | boolean | string | number[];
@@ -78,7 +90,13 @@ export function parseLastGood(raw: unknown): LastGood | null {
   if (typeof scene === 'object' && scene !== null) {
     const sc = scene as Record<string, unknown>;
     const v = validateScene(sc['scene']);
-    if (isSceneName(sc['name']) && v.ok) out.scene = { name: sc['name'], scene: v.scene };
+    // R411: a scene too large for its scene file is not kept either (it could never be saved)
+    if (
+      isSceneName(sc['name']) &&
+      v.ok &&
+      utf8Length(serializeSceneFile(v.scene)) <= MAX_SCENE_FILE_BYTES
+    )
+      out.scene = { name: sc['name'], scene: v.scene };
   }
   const params = r['params'];
   if (typeof params === 'object' && params !== null) {
@@ -89,7 +107,13 @@ export function parseLastGood(raw: unknown): LastGood | null {
   return out;
 }
 
-/** Throws unless `raw` is a last-good document (IPC argument check). */
-export function assertLastGood(raw: unknown): asserts raw is LastGood {
-  if (parseLastGood(raw) === null) throw new Error('invalid last-good document');
+/**
+ * The document to write for an IPC save (R411): the cleaned parse of `raw` (dropped entries, extra
+ * keys and an invalid / oversized scene left out), never the raw payload. Throws unless `raw` is a
+ * last-good document.
+ */
+export function cleanLastGood(raw: unknown): LastGood {
+  const d = parseLastGood(raw);
+  if (d === null) throw new Error('invalid last-good document');
+  return d;
 }
