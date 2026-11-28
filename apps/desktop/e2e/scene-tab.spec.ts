@@ -6,7 +6,8 @@
 //  - a resize reaches the output (debounced) and the bitmap takes the new size;
 //  - a hidden tab (another tab in front, Show layout via F5) stops rendering and sending (the
 //    sent counter stands still, the view leaves the graph); shown again, it resumes with the
-//    same camera; free-camera keys in the focused tab move the scene camera; Delete with the tab
+//    same camera; free-camera keys in the focused tab move the scene camera (W with the right
+//    button held, SC04); Delete with the tab
 //    focused deletes the selected entity (scene edit scope);
 //  - narrow width keeps it streaming; an output reload, then a device loss, the stream resumes.
 import type { Page } from '@playwright/test';
@@ -164,9 +165,12 @@ test('SC08: the scene view tab streams the scene, follows resize, stops when hid
     expect(await page.evaluate(() => window.__renderRiffStage3!.sceneCamera())).toEqual(camBefore);
 
     // --- input in the focused tab: free-camera keys move the scene camera -----------------------
+    // (SC04, Unity: W flies only while the right button is held; plain W is the Move tool)
     await editor.getByTestId('scene-view').click();
     await expect(editor.getByTestId('scene-view')).toBeFocused();
+    await editor.mouse.down({ button: 'right' });
     await editor.keyboard.press('w');
+    await editor.mouse.up({ button: 'right' });
     await expect
       .poll(() => page.evaluate(() => window.__renderRiffStage3!.sceneCamera()))
       .not.toEqual(camBefore);

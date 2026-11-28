@@ -1,0 +1,70 @@
+/**
+ * EDITOR window, Scene view tab (SC04): the keys the focused tab reads, as data + one pure
+ * predicate (Unity's scene view):
+ *
+ * - W = Move tool (the only tool until stage 5's rotate / scale), X = gizmo axes world / local.
+ * - While the RIGHT mouse button is held on the picture: W / S = fly forward / back, A / D =
+ *   turn left / right, Q / E = down / up (the free-camera keys; key repeat keeps it going).
+ *   Without the right button, A / S / D / Q / E do nothing here (reserved, as in Unity) and are
+ *   swallowed so the window-level stage-3 pad does not move the GAME camera instead.
+ * - F = re-frame on the phone (unchanged), V = phone / free view, C / B / O = the stage-3 actions
+ *   (as before SC04).
+ * - Escape = cancel a gizmo drag (handled by the input controller; nothing otherwise).
+ *
+ * `scene-view-keys.test.ts` checks that none of these chords is an editor keymap row.
+ */
+import type { Stage3Input } from '../host/protocol';
+import { freeCameraKey, isViewSwitch, stage3ActionKey } from '../stage3/view/input';
+
+type KeyLike = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>;
+
+export type SceneViewKeyAction =
+  | { kind: 'tool'; tool: 'move' }
+  | { kind: 'toggleSpace' }
+  /** A `scene.input` message (camera keys, view switch, stage-3 actions). */
+  | { kind: 'input'; input: Stage3Input }
+  /** Ours, but nothing to do now (A / S / D / Q / E without the right button). */
+  | { kind: 'swallow' };
+
+export type SceneViewKeyRow = { key: string; when: string; action: string };
+
+/** The tab's keys (docs / hint; the predicate below is the behaviour). */
+export const SCENE_VIEW_KEYS: readonly SceneViewKeyRow[] = [
+  { key: 'w', when: 'always', action: 'Move tool' },
+  { key: 'x', when: 'always', action: 'gizmo axes: world / local' },
+  { key: 'w', when: 'right mouse held', action: 'fly forward' },
+  { key: 's', when: 'right mouse held', action: 'fly back' },
+  { key: 'a', when: 'right mouse held', action: 'turn left' },
+  { key: 'd', when: 'right mouse held', action: 'turn right' },
+  { key: 'q', when: 'right mouse held', action: 'down' },
+  { key: 'e', when: 'right mouse held', action: 'up' },
+  { key: 'f', when: 'always', action: 're-frame the phone' },
+  { key: 'v', when: 'always', action: 'phone / free view' },
+  { key: 'c', when: 'always', action: 'place cube' },
+  { key: 'b', when: 'always', action: 'background debug view' },
+  { key: 'o', when: 'always', action: 'orientation mode' },
+];
+
+const FLY = new Set(['w', 'a', 's', 'd', 'q', 'e']);
+
+/** What a key press in the focused Scene view tab does (null: not ours, let it through). */
+export function sceneViewKey(
+  e: KeyLike,
+  editable: boolean,
+  rmbHeld: boolean,
+): SceneViewKeyAction | null {
+  if (isViewSwitch(e, editable)) return { kind: 'input', input: { kind: 'viewSwitch' } };
+  const action = stage3ActionKey(e, editable);
+  if (action) return { kind: 'input', input: { kind: 'action', action } };
+  if (editable || e.metaKey || e.ctrlKey || e.altKey) return null;
+  const k = e.key.toLowerCase();
+  if (FLY.has(k)) {
+    if (rmbHeld) return { kind: 'input', input: { kind: 'cameraKey', ...freeCameraKey(k)! } };
+    if (e.shiftKey) return null;
+    return k === 'w' ? { kind: 'tool', tool: 'move' } : { kind: 'swallow' };
+  }
+  if (e.shiftKey) return null;
+  if (k === 'x') return { kind: 'toggleSpace' };
+  if (k === 'f') return { kind: 'input', input: { kind: 'cameraKey', reframe: true } };
+  return null;
+}

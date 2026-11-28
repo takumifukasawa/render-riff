@@ -1,0 +1,30 @@
+// SC04 (decision 0013 non-text >= 3:1): the gizmo / selection colours against the scene view's
+// dark background and against their dark outline, and the outline against light objects.
+import { describe, expect, it } from 'vitest';
+import { GIZMO_COLORS } from './gizmo-draw';
+
+function luminance(hex: string): number {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const lin = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * lin[0]! + 0.7152 * lin[1]! + 0.0722 * lin[2]!;
+}
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+
+/** The scene view's background (SC08 measured ~rgb 28 / 25 / 25) and a darker one. */
+const DARK = ['#1c1919', '#0a0a0a'];
+/** Light / mid objects (the default cube is 0.8 grey, lit). */
+const LIGHT = ['#808080', '#cccccc', '#ffffff'];
+
+describe('gizmo colours (SC04)', () => {
+  const fills = ['x', 'y', 'z', 'active', 'box'] as const;
+  it.each(fills)('%s >= 3:1 on the dark background and on its outline', (k) => {
+    for (const bg of DARK) expect(contrast(GIZMO_COLORS[k], bg)).toBeGreaterThanOrEqual(3);
+    expect(contrast(GIZMO_COLORS[k], GIZMO_COLORS.outline)).toBeGreaterThanOrEqual(3);
+  });
+  it.each(LIGHT)('the outline >= 3:1 on a light object %s', (bg) => {
+    expect(contrast(GIZMO_COLORS.outline, bg)).toBeGreaterThanOrEqual(3);
+  });
+});

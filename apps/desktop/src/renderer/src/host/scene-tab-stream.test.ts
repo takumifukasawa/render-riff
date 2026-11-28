@@ -11,6 +11,8 @@ import {
   setPortFrameSender,
   subscribeFrameReceiver,
   type PortLike,
+  readSceneFrameCamera,
+  type SceneFrameCamera,
   type SceneFrameMsg,
 } from './scene-tab-stream';
 
@@ -189,5 +191,34 @@ describe('scene tab stream (SC08)', () => {
     setPortFrameReceiver(r, null);
     expect(b.close).toHaveBeenCalled();
     expect(r.stats.size).toBeNull();
+  });
+
+  it('SC04: the camera travels with its frame; a malformed one reaches the editor as null', async () => {
+    const { a, b } = fakePorts();
+    const cams: (SceneFrameCamera | null)[] = [];
+    const r = createFrameReceiver({
+      draw: (_bmp, cam) => {
+        cams.push(cam);
+        return true;
+      },
+    });
+    setPortFrameReceiver(r, b as unknown as PortLike);
+    const s = createFrameSender({ snapshot: async () => bitmap(8, 3) });
+    setPortFrameSender(s, a as unknown as PortLike);
+    const id = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const cam: SceneFrameCamera = { view: id, proj: id.map((x) => x * 2), width: 8, height: 3 };
+    offerFrameSender(s, canvas(8, 3), cam);
+    await flush();
+    expect((a.posted[0]!.msg as SceneFrameMsg).cam).toEqual(cam);
+    expect(cams).toEqual([cam]);
+    offerFrameSender(s, canvas(8, 3));
+    await flush();
+    expect('cam' in (a.posted.at(-1)!.msg as object)).toBe(false);
+    expect(cams.at(-1)).toBeNull();
+    expect(readSceneFrameCamera({ ...cam, view: id.slice(1) })).toBeNull();
+    expect(readSceneFrameCamera({ ...cam, proj: [...id.slice(1), Number.NaN] })).toBeNull();
+    expect(readSceneFrameCamera({ ...cam, width: 0 })).toBeNull();
+    expect(readSceneFrameCamera('x')).toBeNull();
+    expect(readSceneFrameCamera(cam)).toEqual(cam);
   });
 });

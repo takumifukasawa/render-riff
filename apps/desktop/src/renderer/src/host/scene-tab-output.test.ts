@@ -71,16 +71,16 @@ describe('scene tab output (SC08)', () => {
     expect(linkSceneTabOutput(t, one as unknown as PortLike)).toBe(false);
     setSceneTabOutput(t, true, 300, 150);
     const s1 = t.surface!;
-    s1.onFrame();
-    s1.onFrame();
-    s1.onFrame(); // 2 in flight: dropped
+    s1.onFrame(null);
+    s1.onFrame(null);
+    s1.onFrame(null); // 2 in flight: dropped
     await flush();
     expect(statsSceneTabOutput(t)).toMatchObject({ open: true, sent: 2, dropped: 1, inFlight: 2 });
     one.ack(1);
     expect(statsSceneTabOutput(t)).toMatchObject({ acked: 1, inFlight: 1 });
     // hidden: a stale surface (the view still holds it this frame) sends nothing
     setSceneTabOutput(t, false, 300, 150);
-    s1.onFrame();
+    s1.onFrame(null);
     await flush();
     expect(statsSceneTabOutput(t).sent).toBe(2);
     // new link: old port closed, tab closed until the editor asks again

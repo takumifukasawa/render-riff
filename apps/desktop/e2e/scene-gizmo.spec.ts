@@ -1,0 +1,233 @@
+// SC04 (decision 0014): the move gizmo in the editor's Scene view tab, with the real mouse.
+//  - click on a cube in the picture selects it (pick against the frame's camera), a click on
+//    empty space clears the selection (Unity);
+//  - dragging the X arrow moves the cube in x only (the OUTPUT's scene state: y / z exactly
+//    unchanged), one Cmd/Ctrl+Z restores it; the XZ plane square moves x and z, not y;
+//  - Escape mid-drag restores the position and records nothing;
+//  - Cmd/Ctrl held while dragging snaps to the 0.25 grid;
+//  - a drag on empty space still orbits the scene camera (and keeps the selection);
+//  - keys: plain W is the Move tool (the camera does not move), W with the right button held
+//    flies; X toggles world / local.
+import type { Page } from '@playwright/test';
+import type { Entity } from '@render-riff/scene';
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
+import type {} from '../src/renderer/src/stage3/test-hook';
+import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
+import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
+import { expect, launchApp, test } from './fixtures';
+import { activateTab, toLayout } from './ui';
+
+type Vec3 = [number, number, number];
+type Pt = { x: number; y: number };
+
+const state = (p: Page) =>
+  p.evaluate(
+    () => window.__renderRiffTest!.scene?.state() ?? null,
+  ) as Promise<SceneStateView | null>;
+const posOf = async (p: Page, id: string): Promise<Vec3 | null> =>
+  ((await state(p))?.scene.entities.find((e) => e.id === id)?.transform.t as Vec3) ?? null;
+const gizmo = (p: Page) => p.evaluate(() => window.__renderRiffSceneTab!.gizmo());
+const clientPoint = (p: Page, w: Vec3) =>
+  p.evaluate((x) => window.__renderRiffSceneTab!.clientPoint(x), w);
+const sceneCam = (p: Page) => p.evaluate(() => window.__renderRiffStage3!.sceneCamera());
+
+/** RGBA of the gizmo overlay canvas at a client point. */
+const overlayPx = (p: Page, pt: Pt) =>
+  p.evaluate(({ x, y }) => {
+    const c = document.querySelector<HTMLCanvasElement>('[data-testid="scene-view-overlay"]')!;
+    const r = c.getBoundingClientRect();
+    const k = c.width / r.width;
+    const d = c
+      .getContext('2d')!
+      .getImageData(Math.round((x - r.left) * k), Math.round((y - r.top) * k), 1, 1).data;
+    return [...d];
+  }, pt);
+
+/** The scene camera once it stopped changing (the orbit's last inputs reached the output). */
+async function stableCam(p: Page): Promise<number[] | null> {
+  let last = await sceneCam(p);
+  for (;;) {
+    await p.waitForTimeout(250);
+    const now = await sceneCam(p);
+    if (JSON.stringify(now) === JSON.stringify(last)) return now;
+    last = now;
+  }
+}
+
+/** 3 m along the camera's forward axis (-Z column of cameraToWorld). */
+const ahead = (c2w: number[], d = 3): Vec3 => [
+  c2w[12]! - d * c2w[8]!,
+  c2w[13]! - d * c2w[9]!,
+  c2w[14]! - d * c2w[10]!,
+];
+
+/** Press at `from`, move in steps to `to` (optionally Escape before releasing), release. */
+async function drag(p: Page, from: Pt, to: Pt, o: { escape?: boolean; steps?: number } = {}) {
+  await p.mouse.move(from.x, from.y);
+  await p.mouse.down();
+  const n = o.steps ?? 12;
+  for (let i = 1; i <= n; i++)
+    await p.mouse.move(from.x + ((to.x - from.x) * i) / n, from.y + ((to.y - from.y) * i) / n);
+  if (o.escape) await p.keyboard.press('Escape');
+  await p.mouse.up();
+}
+
+/** `to` = `from` pushed `px` along the screen direction from the gizmo origin to `handle`. */
+function along(origin: Pt, handle: Pt, px: number): Pt {
+  const dx = handle.x - origin.x;
+  const dy = handle.y - origin.y;
+  const l = Math.hypot(dx, dy) || 1;
+  return { x: handle.x + (dx / l) * px, y: handle.y + (dy / l) * px };
+}
+
+test.describe.configure({ mode: 'serial' });
+
+test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, keys', async () => {
+  test.setTimeout(240_000);
+  const app = await launchApp();
+  try {
+    const { editor, page: output } = app.hook;
+    await expect
+      .poll(async () => (await state(editor))?.origin, { timeout: 30_000 })
+      .toBe('created');
+    await toLayout(editor, 'production');
+    await activateTab(editor, 'Scene view');
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await output.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    await expect
+      .poll(() => editor.getByTestId('scene-view').getAttribute('data-status'), { timeout: 30_000 })
+      .toBe('live');
+
+    // a cube 3 m in front of the scene camera (y / z are checked for exact equality later)
+    const cam0 = (await sceneCam(output))!;
+    const at = ahead(cam0);
+    const cube: Entity = {
+      id: 'gizmo-cube',
+      name: 'Gizmo cube',
+      parent: null,
+      transform: { t: at, r: [0, 0, 0, 1], s: [0.6, 0.6, 0.6] },
+      components: { mesh: { primitive: 'cube', color: [0.8, 0.8, 0.8] } },
+    };
+    await editor.evaluate(
+      (c) => window.__renderRiffTest!.scene!.apply!([{ op: 'add', entities: [c] }]),
+      cube,
+    );
+    await expect.poll(() => posOf(output, 'gizmo-cube')).toEqual(at);
+
+    // --- click to pick: the cube's centre in the picture selects it, the gizmo appears ---------
+    const centre = (await clientPoint(editor, at))!;
+    expect(centre).not.toBeNull();
+    // nudge off the gizmo origin: the pick ray still hits the cube (it is 0.6 m wide)
+    const pickAt = { x: centre.x - 14, y: centre.y + 14 };
+    await editor.mouse.click(pickAt.x, pickAt.y);
+    await expect.poll(async () => (await gizmo(editor)).target).toBe('gizmo-cube');
+    await expect(editor.getByTestId('scene-view')).toBeFocused();
+    await expect.poll(async () => (await gizmo(editor)).handles?.x ?? null).not.toBeNull();
+
+    // --- hover highlight --------------------------------------------------------------------------
+    let g = await gizmo(editor);
+    await editor.mouse.move(g.handles!.x!.x, g.handles!.x!.y);
+    await expect.poll(async () => (await gizmo(editor)).hover).toBe('x');
+    // drawn on the overlay: the hovered X arrow in the active yellow, the Y arrow green
+    await expect.poll(() => overlayPx(editor, g.handles!.x!)).toEqual([255, 216, 74, 255]);
+    const yPx = await overlayPx(editor, g.handles!.y!);
+    expect(yPx[1]).toBeGreaterThan(180);
+    expect(yPx[0]).toBeLessThan(160);
+
+    // --- X arrow drag: x changes, y / z exactly unchanged; one Cmd+Z restores -----------------
+    const originPt = (await clientPoint(editor, at))!;
+    await drag(editor, g.handles!.x!, along(originPt, g.handles!.x!, 60));
+    await expect.poll(async () => (await posOf(output, 'gizmo-cube'))?.[0]).not.toBe(at[0]);
+    const moved = (await posOf(output, 'gizmo-cube'))!;
+    console.log(`[sc04] x drag ${JSON.stringify(at)} -> ${JSON.stringify(moved)}`);
+    expect(Math.abs(moved[0] - at[0])).toBeGreaterThan(0.05);
+    expect(moved[1]).toBe(at[1]);
+    expect(moved[2]).toBe(at[2]);
+    expect(await posOf(editor, 'gizmo-cube')).toEqual(moved);
+    await editor.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => posOf(output, 'gizmo-cube')).toEqual(at);
+
+    // --- XZ plane drag: x and z change, y does not ------------------------------------------------
+    g = await gizmo(editor);
+    expect(g.handles!.xz).toBeTruthy();
+    await drag(editor, g.handles!.xz!, { x: g.handles!.xz!.x + 40, y: g.handles!.xz!.y + 25 });
+    await expect.poll(async () => (await posOf(output, 'gizmo-cube'))?.[0]).not.toBe(at[0]);
+    const onPlane = (await posOf(output, 'gizmo-cube'))!;
+    console.log(`[sc04] xz drag -> ${JSON.stringify(onPlane)}`);
+    expect(onPlane[1]).toBe(at[1]);
+    expect(onPlane[2]).not.toBe(at[2]);
+    await editor.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => posOf(output, 'gizmo-cube')).toEqual(at);
+    const undoable = (await state(editor))!.canRedo;
+    expect(undoable).toBe(true);
+
+    // --- Escape mid-drag: live while dragging, restored after, nothing recorded -------------------
+    g = await gizmo(editor);
+    const h = g.handles!.x!;
+    const to = along(originPt, h, 50);
+    await editor.mouse.move(h.x, h.y);
+    await editor.mouse.down();
+    for (let i = 1; i <= 10; i++)
+      await editor.mouse.move(h.x + ((to.x - h.x) * i) / 10, h.y + ((to.y - h.y) * i) / 10);
+    await expect.poll(async () => (await posOf(editor, 'gizmo-cube'))?.[0]).not.toBe(at[0]);
+    expect((await gizmo(editor)).active).toBe('x');
+    await editor.keyboard.press('Escape');
+    await editor.mouse.up();
+    await expect.poll(() => posOf(output, 'gizmo-cube')).toEqual(at);
+    expect(await posOf(editor, 'gizmo-cube')).toEqual(at);
+    // the redo of the plane drag is still there: the cancelled drag recorded nothing
+    expect((await state(editor))!.canRedo).toBe(true);
+
+    // --- Cmd/Ctrl held: the moved coordinate lands on the 0.25 grid ------------------------------
+    g = await gizmo(editor);
+    await editor.keyboard.down('ControlOrMeta');
+    await drag(editor, g.handles!.x!, along(originPt, g.handles!.x!, 70));
+    await editor.keyboard.up('ControlOrMeta');
+    await expect.poll(async () => (await posOf(output, 'gizmo-cube'))?.[0]).not.toBe(at[0]);
+    const snapped = (await posOf(output, 'gizmo-cube'))!;
+    console.log(`[sc04] snapped x drag -> ${JSON.stringify(snapped)}`);
+    expect(Math.abs(snapped[0] / 0.25 - Math.round(snapped[0] / 0.25))).toBeLessThan(1e-9);
+    expect(snapped.slice(1)).toEqual(at.slice(1));
+    await editor.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => posOf(output, 'gizmo-cube')).toEqual(at);
+
+    // --- drag on empty space orbits the camera and keeps the selection ----------------------------
+    const box = (await editor.getByTestId('scene-view-canvas').boundingBox())!;
+    const empty = { x: box.x + box.width * 0.9, y: box.y + box.height * 0.85 };
+    const camA = await sceneCam(output);
+    await drag(editor, empty, { x: empty.x - 80, y: empty.y - 10 });
+    await expect.poll(() => sceneCam(output)).not.toEqual(camA);
+    expect((await gizmo(editor)).target).toBe('gizmo-cube');
+    expect(await posOf(output, 'gizmo-cube')).toEqual(at);
+
+    // --- keys: plain W = Move tool (no camera move); W with the right button held flies -----------
+    await editor.mouse.move(empty.x, empty.y);
+    const camB = await stableCam(output);
+    await editor.keyboard.press('w');
+    await editor.waitForTimeout(300);
+    expect(await sceneCam(output)).toEqual(camB);
+    await editor.mouse.down({ button: 'right' });
+    await editor.keyboard.press('w');
+    await editor.mouse.up({ button: 'right' });
+    await expect.poll(() => sceneCam(output)).not.toEqual(camB);
+    // X: world <-> local
+    expect((await gizmo(editor)).space).toBe('world');
+    await editor.keyboard.press('x');
+    await expect(editor.getByTestId('scene-view-space')).toHaveText('Local');
+    await editor.keyboard.press('x');
+    await expect(editor.getByTestId('scene-view-space')).toHaveText('World');
+
+    // --- click on empty space clears the selection (Unity) ----------------------------------------
+    const emptyNow = { x: box.x + box.width * 0.06, y: box.y + box.height * 0.9 };
+    await editor.mouse.click(emptyNow.x, emptyNow.y);
+    await expect.poll(async () => (await gizmo(editor)).target).toBeNull();
+    // and picking it again works from the new camera
+    const c2 = (await clientPoint(editor, at))!;
+    await editor.mouse.click(c2.x - 10, c2.y + 10);
+    await expect.poll(async () => (await gizmo(editor)).target).toBe('gizmo-cube');
+  } finally {
+    await app.close();
+  }
+});

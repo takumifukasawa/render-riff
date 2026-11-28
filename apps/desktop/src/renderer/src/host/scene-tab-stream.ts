@@ -30,6 +30,19 @@ export const SCENE_TAB_MAX_SIDE = 4096;
 /** How many timing samples the stats keep (ring). */
 export const SCENE_TAB_SAMPLES = 600;
 
+/**
+ * The scene camera of one frame (SC04): column-major view (world -> camera) and projection
+ * (camera -> clip, WebGPU: y up, depth 0..1) matrices, 16 numbers each, and the render size the
+ * frame was drawn at (= the bitmap's size). The editor hit-tests its gizmo and picks entities
+ * against exactly the frame it shows.
+ */
+export type SceneFrameCamera = {
+  view: number[];
+  proj: number[];
+  width: number;
+  height: number;
+};
+
 /** Output -> editor on the frame port. `sentAt` = performance.timeOrigin + now() at the post. */
 export type SceneFrameMsg = {
   type: 'frame';
@@ -38,7 +51,23 @@ export type SceneFrameMsg = {
   height: number;
   sentAt: number;
   bitmap: ImageBitmap;
+  /** SC04: the camera this frame was rendered with (absent from an older sender). */
+  cam?: SceneFrameCamera;
 };
+
+/** Off the port (untrusted): a well-formed camera or null. */
+export function readSceneFrameCamera(v: unknown): SceneFrameCamera | null {
+  const c = v as Partial<SceneFrameCamera> | null;
+  if (!c || typeof c !== 'object') return null;
+  const mat = (m: unknown): m is number[] =>
+    Array.isArray(m) &&
+    m.length === 16 &&
+    m.every((x) => typeof x === 'number' && Number.isFinite(x));
+  if (!mat(c.view) || !mat(c.proj)) return null;
+  if (typeof c.width !== 'number' || typeof c.height !== 'number') return null;
+  if (!(c.width >= 1) || !(c.height >= 1)) return null;
+  return { view: c.view.slice(), proj: c.proj.slice(), width: c.width, height: c.height };
+}
 /** Editor -> output: frame `seq` was drawn (or could not be read: seq -1). */
 export type SceneAckMsg = { type: 'ack'; seq: number };
 
@@ -169,6 +198,8 @@ export function setPortFrameSender(s: FrameSender, port: PortLike | null): void 
 export function offerFrameSender(
   s: FrameSender,
   source: CanvasImageSource & { width: number; height: number },
+  /** SC04: the camera the frame was rendered with (sent with it). */
+  cam?: SceneFrameCamera | null,
 ): 'sent' | 'dropped' | 'idle' {
   if (!s.port) return 'idle';
   if (s.inFlight >= s.maxInFlight) {
@@ -201,7 +232,9 @@ export function offerFrameSender(
     const t1 = s.now();
     push(s.stats.createMs, t1 - t0);
     try {
-      postSceneFrame(s.port, { type: 'frame', seq: ++s.seq, width, height, sentAt: t1, bitmap });
+      const msg: SceneFrameMsg = { type: 'frame', seq: ++s.seq, width, height, sentAt: t1, bitmap };
+      if (cam) msg.cam = cam;
+      postSceneFrame(s.port, msg);
     } catch (e) {
       bitmap.close();
       fail(e);
@@ -227,7 +260,7 @@ export type FrameReceiverStats = {
 
 export type FrameReceiver = {
   port: PortLike | null;
-  readonly draw: (bitmap: ImageBitmap) => boolean;
+  readonly draw: (bitmap: ImageBitmap, cam: SceneFrameCamera | null) => boolean;
   readonly now: () => number;
   readonly onMessage: (e: MessageEvent) => void;
   readonly onError: () => void;
@@ -236,8 +269,11 @@ export type FrameReceiver = {
 };
 
 export type FrameReceiverOptions = {
-  /** Show the bitmap; true = it took ownership (bitmaprenderer), false = close it here. */
-  draw: (bitmap: ImageBitmap) => boolean;
+  /**
+   * Show the bitmap; true = it took ownership (bitmaprenderer), false = close it here. `cam` = the
+   * frame's camera (SC04; null when the message had none or a malformed one).
+   */
+  draw: (bitmap: ImageBitmap, cam: SceneFrameCamera | null) => boolean;
   now?: () => number;
 };
 
@@ -265,7 +301,7 @@ export function createFrameReceiver(o: FrameReceiverOptions): FrameReceiver {
       if (typeof m.sentAt === 'number') push(r.stats.latencyMs, r.now() - m.sentAt);
       let kept = false;
       try {
-        kept = r.draw(bitmap);
+        kept = r.draw(bitmap, readSceneFrameCamera(m.cam));
       } finally {
         if (!kept) bitmap.close();
         ack(typeof m.seq === 'number' ? m.seq : -1);

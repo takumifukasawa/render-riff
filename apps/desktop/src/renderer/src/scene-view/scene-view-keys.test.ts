@@ -1,0 +1,65 @@
+// SC04: the focused Scene view tab's keys (Unity): W = Move tool, WASDQE fly only while the right
+// mouse button is held, X = world / local, F / V / C / B / O as before; none is an editor keymap row.
+import { describe, expect, it } from 'vitest';
+import { matchChord, parseChord } from '../commands/chord';
+import { keymapFor } from '../commands/keymap';
+import { SCENE_VIEW_KEYS, sceneViewKey } from './scene-view-keys';
+
+const key = (k: string, o: Partial<{ meta: boolean; shift: boolean; alt: boolean }> = {}) => ({
+  key: o.shift ? k.toUpperCase() : k,
+  code: `Key${k.toUpperCase()}`,
+  metaKey: !!o.meta,
+  ctrlKey: false,
+  shiftKey: !!o.shift,
+  altKey: !!o.alt,
+});
+
+describe('scene view keys (SC04)', () => {
+  it('W = Move tool; with the right button held W / A / S / D / Q / E fly', () => {
+    expect(sceneViewKey(key('w'), false, false)).toEqual({ kind: 'tool', tool: 'move' });
+    expect(sceneViewKey(key('w'), false, true)).toEqual({
+      kind: 'input',
+      input: { kind: 'cameraKey', dolly: 0.15 },
+    });
+    for (const k of ['a', 's', 'd', 'q', 'e']) {
+      expect(sceneViewKey(key(k), false, false)).toEqual({ kind: 'swallow' });
+      expect(sceneViewKey(key(k), false, true)?.kind).toBe('input');
+    }
+  });
+
+  it('X toggles world / local; F / V / C / B / O keep their stage-3 meaning', () => {
+    expect(sceneViewKey(key('x'), false, false)).toEqual({ kind: 'toggleSpace' });
+    expect(sceneViewKey(key('f'), false, false)).toEqual({
+      kind: 'input',
+      input: { kind: 'cameraKey', reframe: true },
+    });
+    expect(sceneViewKey(key('v'), false, false)).toEqual({
+      kind: 'input',
+      input: { kind: 'viewSwitch' },
+    });
+    expect(sceneViewKey(key('c'), false, false)).toEqual({
+      kind: 'input',
+      input: { kind: 'action', action: 'placeCube' },
+    });
+  });
+
+  it('modified keys and text fields are not ours (Mod+D duplicate, Mod+Z undo reach the keymap)', () => {
+    expect(sceneViewKey(key('d', { meta: true }), false, false)).toBeNull();
+    expect(sceneViewKey(key('z', { meta: true }), false, false)).toBeNull();
+    expect(sceneViewKey(key('w'), true, false)).toBeNull();
+    expect(sceneViewKey(key('x', { alt: true }), false, false)).toBeNull();
+    expect(sceneViewKey(key('Delete'), false, false)).toBeNull();
+    expect(sceneViewKey(key('F2'), false, false)).toBeNull();
+  });
+
+  it('no scene view key is also an editor keymap row', () => {
+    const rows = keymapFor('editor');
+    for (const k of SCENE_VIEW_KEYS) {
+      const hit = rows.filter((r) => matchChord(parseChord(r.key), key(k.key), 'mac'));
+      expect(
+        hit.map((r) => r.command),
+        k.key,
+      ).toEqual([]);
+    }
+  });
+});

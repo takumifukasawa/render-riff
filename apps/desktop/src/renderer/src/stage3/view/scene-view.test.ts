@@ -1,3 +1,4 @@
+import type { SceneFrameCamera } from '../../host/scene-tab-stream';
 import { describe, expect, it, vi } from 'vitest';
 import type { GraphPass } from '@render-riff/render-graph';
 import type { HostView, RenderHost } from '../../host/render-host';
@@ -234,6 +235,12 @@ describe('scene view (T421)', () => {
     expect(v.monitor!()).toBeNull();
     v.afterSubmit!();
     expect(onFrame).toHaveBeenCalledTimes(1);
+    // SC04: the frame's camera goes with it (view / projection of this frame, render size)
+    const sent = onFrame.mock.calls[0]![0] as SceneFrameCamera;
+    const last = sv.lastCam()!;
+    expect(sent.view).toEqual(Array.from(last.view));
+    expect(sent.proj).toEqual(Array.from(last.proj));
+    expect([sent.width, sent.height]).toEqual([960, 540]);
     // a tall, small tab: its own aspect, below the preset box
     tabSize = { width: 400, height: 800 };
     v.output();

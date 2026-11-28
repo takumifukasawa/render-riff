@@ -5,6 +5,9 @@
  */
 import { onSceneFramePort } from '../host/editor-boot';
 import { getEngineClient, latestEvent } from '../host/engine-client';
+import type { Handle } from './gizmo-math';
+import { getGizmoSettingsStore } from './gizmo-settings';
+import { clientHandles, clientPoint, gizmoView } from './gizmo-view';
 import {
   createSceneTabClient,
   linkSceneTabClient,
@@ -27,6 +30,20 @@ export type SceneTabTestHook = {
    * (null without a canvas or a frame); `lit` = fraction of the whole canvas brighter than ~10 %.
    */
   sample(u: number, v: number, box?: number): { rgb: [number, number, number]; lit: number } | null;
+  /**
+   * SC04: the move gizmo as last drawn: the entity it is on, each visible handle's point in
+   * client CSS px (an axis 75 % along its shaft, a plane square's centre: where a real mouse
+   * grabs it), hover / active handle, the axes space; null fields before a frame.
+   */
+  gizmo(): {
+    target: string | null;
+    handles: Partial<Record<Handle, { x: number; y: number }>> | null;
+    hover: Handle | null;
+    active: Handle | null;
+    space: 'world' | 'local';
+  };
+  /** SC04: a world point in client CSS px through the shown frame's camera (null: off / none). */
+  clientPoint(world: [number, number, number]): { x: number; y: number } | null;
 };
 
 declare global {
@@ -58,6 +75,14 @@ function sceneTabTestHook(c: SceneTabClient): SceneTabTestHook {
   return {
     stats: () => statsSceneTabClient(c),
     canvasSize: () => ({ width: c.canvas?.width ?? 0, height: c.canvas?.height ?? 0 }),
+    gizmo: () => ({
+      target: gizmoView.target,
+      handles: clientHandles(gizmoView),
+      hover: gizmoView.hover,
+      active: gizmoView.active,
+      space: getGizmoSettingsStore().state.space,
+    }),
+    clientPoint: (w) => clientPoint(gizmoView, w),
     sample: (u, v, box = 9) => {
       const src = c.canvas;
       if (!src || !c.receiver.stats.size || src.width < 1 || src.height < 1) return null;

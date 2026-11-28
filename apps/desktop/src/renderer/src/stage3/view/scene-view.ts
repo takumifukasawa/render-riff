@@ -44,6 +44,7 @@ import {
 } from '../../host/render-host';
 import type { Stage3Input } from '../../host/protocol';
 import type { Size } from '../../host/render-resolution';
+import type { SceneFrameCamera } from '../../host/scene-tab-stream';
 import type { CameraFrame } from '../camera/camera-rig';
 import {
   FREE_FOV_DEG,
@@ -115,6 +116,16 @@ export function sceneCameraFrame(
   };
 }
 
+/** SC04: what the editor gets with each frame (view / projection + render size). */
+export function sceneFrameCamera(cam: CameraFrame): SceneFrameCamera {
+  return {
+    view: Array.from(cam.view),
+    proj: Array.from(cam.proj),
+    width: cam.outputWidth,
+    height: cam.outputHeight,
+  };
+}
+
 /** The editor tab's surface (SC08): an off-screen canvas of an explicit pixel size. */
 export type SceneTabSurface = {
   canvas: HTMLCanvasElement;
@@ -124,8 +135,11 @@ export type SceneTabSurface = {
    * the render size (the editor scales the bitmap up to the tab with CSS).
    */
   size: () => Size;
-  /** After the submit of each frame this view rendered (the canvas holds that frame). */
-  onFrame: () => void;
+  /**
+   * After the submit of each frame this view rendered (the canvas holds that frame), with the
+   * camera it was rendered with (SC04: sent with the frame, the editor's gizmo hit-tests on it).
+   */
+  onFrame: (cam: SceneFrameCamera | null) => void;
 };
 
 /** Where the scene view draws; at least one is set while it is open. */
@@ -284,7 +298,7 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     resolution: () => (s.surfaces.tab ? s.tabResolution : null),
     // the monitor too while the tab is the main target (letterboxed present, no second render)
     monitor: () => (s.mirror && s.inputs ? canvasTargetTexture(s.mirror, d.host) : null),
-    afterSubmit: () => s.surfaces.tab?.onFrame(),
+    afterSubmit: () => s.surfaces.tab?.onFrame(s.cam ? sceneFrameCamera(s.cam) : null),
     camera: () => s.inputs,
     get scale() {
       return s.settings.scale;

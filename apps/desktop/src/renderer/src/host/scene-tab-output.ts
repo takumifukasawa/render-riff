@@ -79,8 +79,8 @@ export function setSceneTabOutput(
   const surface: SceneTabSurface = {
     canvas,
     size: () => t.size,
-    onFrame: () => {
-      if (t.surface === surface) offerFrameSender(t.sender, canvas);
+    onFrame: (cam) => {
+      if (t.surface === surface) offerFrameSender(t.sender, canvas, cam);
     },
   };
   t.surface = surface;

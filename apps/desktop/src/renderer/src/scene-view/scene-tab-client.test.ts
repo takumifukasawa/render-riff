@@ -7,6 +7,7 @@ import {
   linkSceneTabClient,
   setViewSceneTabClient,
   statusSceneTabClient,
+  subscribeFramesSceneTabClient,
 } from './scene-tab-client';
 
 function setup() {
@@ -40,10 +41,10 @@ function fakePort() {
       void listeners.get(t)?.delete(l),
     start: () => {},
     close: vi.fn(),
-    frame: (seq: number, width: number, height: number) => {
+    frame: (seq: number, width: number, height: number, cam?: unknown) => {
       const bitmap = { width, height, close: vi.fn() };
       for (const l of listeners.get('message') ?? [])
-        l({ data: { type: 'frame', seq, width, height, sentAt: 0, bitmap } } as MessageEvent);
+        l({ data: { type: 'frame', seq, width, height, sentAt: 0, bitmap, cam } } as MessageEvent);
       return bitmap;
     },
   };
@@ -114,8 +115,17 @@ describe('scene tab client (SC08)', () => {
     linkSceneTabClient(c, two as unknown as PortLike);
     expect(sent.slice(before)).toEqual([set(true, 640, 360)]);
     expect(statusSceneTabClient(c)).toBe('waiting');
-    two.frame(1, 320, 180);
+    // SC04: the frame's camera is kept for the gizmo, frame listeners run per frame
+    const frames = vi.fn();
+    const off = subscribeFramesSceneTabClient(c, frames);
+    const id = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    two.frame(1, 320, 180, { view: id, proj: id, width: 320, height: 180 });
     expect(statusSceneTabClient(c)).toBe('live');
+    expect(c.camera).toEqual({ view: id, proj: id, width: 320, height: 180 });
+    expect(frames).toHaveBeenCalledTimes(1);
+    off();
+    linkSceneTabClient(c, two as unknown as PortLike);
+    expect(c.camera).toBeNull(); // a new link: no camera until its first frame
     // no canvas (panel unmounted): the bitmap is closed, still acked
     attachCanvasSceneTabClient(c, null);
     const lost = two.frame(2, 320, 180);
