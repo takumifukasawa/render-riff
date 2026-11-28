@@ -44,6 +44,8 @@ export const KEYMAP: readonly KeymapEntry[] = [
     windows: ['editor'],
   })),
   { key: 'Mod+Shift+L', command: 'layout.toggle', windows: ['editor'] },
+  // U02: the named dock layouts (decision 0013); Mod+Shift+L stays the stage's overlay / split
+  { key: 'F5', command: 'layout.toggleShowProduction', windows: ['editor'] },
   { key: 'Mod+Shift+F', command: 'function.next', windows: ['editor'] },
   { key: 'Mod+Alt+Shift+F', command: 'function.previous', windows: ['editor'] },
   { key: 'Mod+Enter', command: 'editor.apply', windows: ['editor'], when: 'editorFocus' },

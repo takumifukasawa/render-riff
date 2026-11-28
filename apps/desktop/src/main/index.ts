@@ -24,7 +24,8 @@ import { createMeasureWriter } from './measure-writer';
 import { installMonitorWindows } from './monitor-windows';
 import { isSmokeMode, runSmoke } from './smoke';
 import { registerLastGoodIpc } from './last-good-ipc';
-import { registerSketchIpc } from './sketch-files-ipc';
+import { registerSketchIpc, sketchRoot } from './sketch-files-ipc';
+import { registerUiLayoutIpc } from './ui-layout-ipc';
 import {
   backgroundSwitches,
   isBackgroundMode,
@@ -37,6 +38,7 @@ let placer: OutputPlacer | null = null;
 const sketchIpc = registerSketchIpc();
 registerPlacementIpc(() => placer);
 registerLastGoodIpc();
+registerUiLayoutIpc(sketchRoot);
 
 // Background launch (agents/tests): no activation, no Dock icon, no focus steal.
 if (isBackgroundMode(process.env) && process.platform === 'darwin') {

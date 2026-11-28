@@ -37,4 +37,7 @@ export const CHANNELS = {
   placementChanged: 'placement:changed',
   /** T423: output page key / editor button -> main: toggle the manual borderless fullscreen. */
   placementToggleFullscreen: 'placement:toggle-fullscreen',
+  /** U02: editor -> main, the docking layout state (`<userData>/ui-layout.json`). Editor only. */
+  uiLayoutLoad: 'ui-layout:load',
+  uiLayoutSave: 'ui-layout:save',
 } as const;

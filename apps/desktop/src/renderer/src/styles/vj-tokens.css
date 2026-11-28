@@ -36,6 +36,10 @@
   --vj-panel: #111318;
   --vj-panel-fg: #d4d4d8;
   --vj-panel-border: #2a2d34;
+  /* U02 dock chrome: tab strip, inactive tab text, splitters / focus edges (>= 3:1 on --vj-panel) */
+  --vj-panel-header: #181b21;
+  --vj-panel-fg-muted: #a1a1aa;
+  --vj-control-border: #6b7280;
 }
 
 @theme inline {
