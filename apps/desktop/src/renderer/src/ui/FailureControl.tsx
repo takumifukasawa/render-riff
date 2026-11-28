@@ -1,11 +1,13 @@
 // Failure-mode HUD (T410, decision 0011 #15): the panic action (bypass / blackout, same as the
-// keys and the MIDI param `panic.mode`) and a short status line for what the output side is
-// doing about a failure: GPU device recovery, a post pass that was disabled (fallback blit).
+// keys and the MIDI param `panic.mode`; inspector Output section since U03) and a short status
+// line for what the output side is doing about a failure: GPU device recovery, a post pass that
+// was disabled (fallback blit) (developer panel since U03).
 import { PANIC_BLACKOUT_LABEL, PANIC_BYPASS_LABEL } from '../../../shared/panic-keys';
 import { useCommand } from '../commands/window-commands';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
 import type { EngineHud } from '../host/protocol';
 import type { HostStats } from '../host/render-host';
+import { Toggle } from '../inspector/controls';
 
 const togglePanic = (mode: 'bypass' | 'blackout') =>
   getEngineClient().send({ type: 'panic.toggle', mode });
@@ -43,42 +45,44 @@ export function failureStatus(
   return parts.length > 0 ? parts.join('; ') : null;
 }
 
-export function FailureControl({ testId = 'failure' }: { testId?: string }) {
-  const hud = useEngineEvent('hud.tick')?.engine;
-  const host = hud?.host;
-  const status = failureStatus(host, hud?.lastGood);
-  const mode = host?.panic ?? 'off';
-  const send = (m: 'bypass' | 'blackout') =>
-    getEngineClient().send({ type: 'panic.toggle', mode: m });
-  const btn = (on: boolean) =>
-    `rounded px-1 ${on ? 'bg-red-600 text-white' : 'bg-neutral-700 text-neutral-300'}`;
+/** Panic buttons (inspector Output section; U04 moves them to the header). */
+export function PanicControl({ testId = 'failure' }: { testId?: string }) {
+  const mode = useEngineEvent('hud.tick')?.engine.host.panic ?? 'off';
   return (
-    <div className="flex items-center gap-1" data-testid={testId}>
-      <button
-        type="button"
-        data-testid={`${testId}-bypass`}
-        aria-pressed={mode === 'bypass'}
+    <>
+      <Toggle
+        on={mode === 'bypass'}
+        tone="danger"
+        testId={`${testId}-bypass`}
         title={`Panic: plain scene, no post / user passes (${PANIC_BYPASS_LABEL}; panic.mode)`}
-        onClick={() => send('bypass')}
-        className={btn(mode === 'bypass')}
+        onClick={toggleBypass}
       >
         bypass
-      </button>
-      <button
-        type="button"
-        data-testid={`${testId}-blackout`}
-        aria-pressed={mode === 'blackout'}
+      </Toggle>
+      <Toggle
+        on={mode === 'blackout'}
+        tone="danger"
+        testId={`${testId}-blackout`}
         title={`Panic: black output (${PANIC_BLACKOUT_LABEL}; panic.mode)`}
-        onClick={() => send('blackout')}
-        className={btn(mode === 'blackout')}
+        onClick={toggleBlackout}
       >
         blackout
-      </button>
-      {status && (
-        <span data-testid={`${testId}-status`} className="text-amber-400">
-          {status}
-        </span>
-      )}
-    </div>
+      </Toggle>
+    </>
+  );
+}
+
+/** What the output side is doing about a failure (developer panel); "ok" when nothing. */
+export function FailureStatus({ testId = 'failure' }: { testId?: string }) {
+  const hud = useEngineEvent('hud.tick')?.engine;
+  const status = failureStatus(hud?.host, hud?.lastGood);
+  return status ? (
+    <span data-testid={`${testId}-status`} className="text-xs text-amber-300">
+      {status}
+    </span>
+  ) : (
+    <span className="text-vj-panel-fg-muted text-xs" data-testid={`${testId}-ok`}>
+      no failures
+    </span>
   );
 }

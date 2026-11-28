@@ -20,7 +20,9 @@ import defaultAccelerationGlsl from './fixtures/acceleration-default.glsl?raw';
 import { useDebugViewToggle } from './capture/view/shortcut';
 import { execCommand } from './commands/registry';
 import { getWindowCommands, useCommand, useKeymap } from './commands/window-commands';
-import { OperatorPanel } from './layout/OperatorPanel';
+import { DeveloperPanel } from './developer/DeveloperPanel';
+import { FunctionSwitcher } from './editor/functions/FunctionSwitcher';
+import { Inspector } from './inspector/Inspector';
 import { createAppPanels, PanelSlotsContext } from './shell/app-panels';
 import { DockShell } from './shell/DockShell';
 import { PANEL_IDS } from './shell/layouts';
@@ -257,48 +259,63 @@ export function App() {
       <LoadScreen message={file.loadError} apiMissing={file.apiMissing} onRetry={file.retry} />
     );
   const slots = {
-    // the stage: code over the image (overlay) or side by side (split, Cmd/Ctrl+Shift+L)
+    // the stage: code over the image (overlay) or side by side (split, Cmd/Ctrl+Shift+L), with the
+    // function switcher above it (U05 replaces it with function tabs) and the capture bar (iPhone
+    // connection, record / playback) under it (U03: both were in the old Controls panel)
     [PANEL_IDS.code]: (
-      <div className="relative h-full w-full bg-black">
-        <Stage
-          mode={look.mode}
-          visual={
-            // The frames are drawn in the output window (T411); here: the status line and, while
-            // the stage-3 view is open, its input pad + HUD.
-            <div className="absolute inset-0 bg-black" data-slot="editor-visual">
-              <EngineStatusLine />
-              <Stage3Layer open={stage3Open} />
-            </div>
-          }
-          editor={
-            <EditorView
-              doc={doc}
-              reloadKey={file.loaded?.seq}
-              docKey={active.id}
-              onChange={file.onEditorChange}
-              diagnostics={diagnostics}
-              onApply={(text) => execCommand(getWindowCommands(), 'editor.apply', { text })}
-              onSave={(text) => execCommand(getWindowCommands(), 'editor.save', { text })}
-            />
-          }
-        />
+      <div className="flex h-full w-full flex-col bg-black">
+        <div
+          className="border-vj-panel-border bg-vj-panel text-vj-panel-fg flex h-8 flex-none items-center gap-3 border-b px-3 text-xs"
+          data-slot="code-toolbar"
+        >
+          <FunctionSwitcher
+            functions={functions}
+            activeId={active.id}
+            dirtyIds={dirtyIds}
+            onSelect={selectFunction}
+          />
+        </div>
+        <div className="relative min-h-0 flex-1">
+          <Stage
+            mode={look.mode}
+            visual={
+              // The frames are drawn in the output window (T411); here: the status line and,
+              // while the stage-3 view is open, its input pad + HUD.
+              <div className="absolute inset-0 bg-black" data-slot="editor-visual">
+                <EngineStatusLine />
+                <Stage3Layer open={stage3Open} />
+              </div>
+            }
+            editor={
+              <EditorView
+                doc={doc}
+                reloadKey={file.loaded?.seq}
+                docKey={active.id}
+                onChange={file.onEditorChange}
+                diagnostics={diagnostics}
+                onApply={(text) => execCommand(getWindowCommands(), 'editor.apply', { text })}
+                onSave={(text) => execCommand(getWindowCommands(), 'editor.save', { text })}
+              />
+            }
+          />
+        </div>
+        <CaptureControls onOpenDebug={toggleDebug} />
       </div>
     ),
-    // every operator control as one panel until U03 splits it into the Inspector
-    [PANEL_IDS.controls]: (
-      <div className="bg-vj-panel min-h-full" data-slot="controls-panel">
-        <CaptureControls onOpenDebug={toggleDebug} />
-        <OperatorPanel
-          presetId={look.presetId}
-          onPreset={look.choose}
-          mode={look.mode}
-          onToggleLayout={look.toggleLayout}
-          samples={samples}
-          debugOpen={debugOpen}
-          onToggleDebug={toggleDebug}
-          functionSwitcher={{ functions, activeId: active.id, dirtyIds, onSelect: selectFunction }}
-        />
-      </div>
+    // U03: Post / Grade / Full pass / Render / Output / MIDI / Editor look (decision 0013)
+    [PANEL_IDS.inspector]: (
+      <Inspector
+        look={{
+          presetId: look.presetId,
+          onPreset: look.choose,
+          mode: look.mode,
+          onToggleLayout: look.toggleLayout,
+        }}
+      />
+    ),
+    // U03: capture debug, GPU timings, apply metrics, failure details (Production only)
+    [PANEL_IDS.developer]: (
+      <DeveloperPanel debugOpen={debugOpen} onToggleDebug={toggleDebug} samples={samples} />
     ),
   };
   return (

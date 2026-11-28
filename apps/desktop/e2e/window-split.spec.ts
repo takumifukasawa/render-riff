@@ -216,7 +216,10 @@ test('reloading the output restores it from last-good; the editor links to the n
     // the editor (not reloaded) talks to the new output page
     const r = await applyFromEditor(h, BASE_GLSL);
     expect(r.status).toBe('applied');
-    await expect(editor.getByTestId('post-bloom')).toHaveAttribute('aria-pressed', 'false');
+    await expect(editor.getByTestId('param-bloom-enabled')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
   } finally {
     await app.close();
   }

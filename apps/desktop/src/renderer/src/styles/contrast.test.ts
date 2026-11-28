@@ -1,0 +1,45 @@
+// Decision 0013: text >= 4.5:1, control borders / other non-text >= 3:1, on the dark tokens of
+// vj-tokens.css (U03: the inspector / developer controls use exactly these pairs).
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'vj-tokens.css'), 'utf8');
+
+function token(name: string): string {
+  const m = new RegExp(`--vj-${name}:\\s*(#[0-9a-fA-F]{6})\\s*;`).exec(css);
+  if (!m) throw new Error(`no hex token --vj-${name}`);
+  return m[1]!;
+}
+
+function luminance(hex: string): number {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const lin = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * lin[0]! + 0.7152 * lin[1]! + 0.0722 * lin[2]!;
+}
+
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+
+describe('operator UI contrast (decision 0013)', () => {
+  const text: [string, string][] = [
+    ['panel-fg', 'panel'],
+    ['panel-fg-muted', 'panel'],
+    ['control-fg', 'control-bg'],
+    ['panel-fg-muted', 'control-bg'],
+  ];
+  it.each(text)('text --vj-%s on --vj-%s >= 4.5:1', (fg, bg) => {
+    expect(contrast(token(fg), token(bg))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(['control-on', 'control-danger'])('white text on --vj-%s >= 4.5:1', (bg) => {
+    expect(contrast('#ffffff', token(bg))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(['panel', 'control-bg', 'panel-header'])('control border on --vj-%s >= 3:1', (bg) => {
+    expect(contrast(token('control-border'), token(bg))).toBeGreaterThanOrEqual(3);
+  });
+});

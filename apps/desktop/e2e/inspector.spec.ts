@@ -1,0 +1,216 @@
+// U03 (decision 0013): the Inspector (sections generated from the params declarations,
+// collapsible, searchable, remembered open state) and the Developer panel replace the old
+// Controls panel. Every control of the old panel is reachable in both layouts (Show: the
+// inspector strip under the stage; Production: the right column), the developer readouts in
+// Production (bottom Developer tab).
+import type { Page } from '@playwright/test';
+import { MIDI_SLOTS } from '../src/renderer/src/midi/mapping';
+import { expect, test } from './fixtures';
+import { toLayout, uiLayout, withDeveloper } from './ui';
+
+test.describe.configure({ mode: 'serial' });
+
+const inspector = (p: Page) => p.locator('[data-slot="inspector"]');
+const section = (p: Page, id: string) => p.getByTestId(`inspector-section-${id}`);
+
+const GLOBAL_SECTIONS = ['post', 'grade', 'fullpass', 'render', 'output', 'midi', 'look'];
+const RESERVED = ['lights', 'sdf'];
+
+/** The old Controls panel's controls, by their place now (inspector test ids). */
+const INSPECTOR_CONTROLS = [
+  // Post (was PostControl + "post params")
+  'param-bloom-enabled',
+  ...['aces', 'narkowicz', 'neutral', 'none'].map((m) => `param-tonemap-mode-${m}`),
+  'param-bloom-threshold',
+  'param-bloom-knee',
+  'param-bloom-intensity',
+  'param-bloom-spread',
+  'param-bloom-levels',
+  ...['r', 'g', 'b'].map((c) => `param-bloom-tint-${c}`),
+  'param-tonemap-exposure',
+  // Grade (was GradeControl + "grade + full pass params")
+  'param-grade-recolor-enabled',
+  'param-grade-recolor-amount',
+  ...['dark', 'mid', 'light'].flatMap((k) =>
+    ['r', 'g', 'b'].map((c) => `param-grade-recolor-${k}-${c}`),
+  ),
+  'param-grade-blackout',
+  'param-grade-vignette-intensity',
+  'param-grade-vignette-smoothness',
+  'param-grade-ca-amount',
+  'param-grade-ca-radial',
+  'param-grade-lut-strength',
+  ...[0, 1, 2, 3].map((i) => `param-grade-user${i}`),
+  'grade-lut-path',
+  // Full pass (was GradeControl; the x1 / x0.5 / x0.25 buttons are the declared scale slider)
+  'param-fullpass-enabled',
+  'param-fullpass-mode-scene',
+  'param-fullpass-mode-post',
+  'param-fullpass-blend-replace',
+  'param-fullpass-blend-add',
+  'param-fullpass-scale',
+  ...Array.from({ length: 8 }, (_, i) => `param-fullpass-p${i}`),
+  // Render (was RenderResolutionControl + MonitorControl)
+  ...['720p', '1080p', '4k', 'native'].map((p) => `render-resolution-${p}`),
+  'monitor-game',
+  'monitor-scene',
+  'monitor-scene-post',
+  ...[0.25, 0.5, 1].map((v) => `monitor-scene-scale-${v}`),
+  ...[1, 2, 3, 4].map((v) => `monitor-scene-rate-${v}`),
+  // Output (was OutputPlacementControl + the FailureControl panic buttons)
+  'placement-select',
+  'placement-on-top',
+  'placement-fullscreen',
+  'placement-status',
+  'failure-bypass',
+  'failure-blackout',
+  // MIDI (was MidiPanel: 16 meters that were the learn buttons, reset) + the bindable list
+  ...Array.from({ length: MIDI_SLOTS }, (_, i) => `midi-learn-${i}`),
+  ...Array.from({ length: MIDI_SLOTS }, (_, i) => `midi-meter-${i}`),
+  'midi-reset',
+  'midi-bindable',
+  // Editor look (was the Preset select + the "Layout: overlay / split" button)
+  ...['clear', 'dense', 'glow', 'hidden'].map((id) => `look-preset-${id}`),
+  'look-layout-overlay',
+  'look-layout-split',
+];
+
+/** The old panel's developer readouts, now in the Developer panel (Production only). */
+const DEVELOPER_CONTROLS = [
+  'developer-capture-debug',
+  'developer-failures',
+  'developer-metrics',
+  'timings-head',
+];
+
+async function expectControls(editor: Page, where: string) {
+  const ins = inspector(editor);
+  for (const id of INSPECTOR_CONTROLS)
+    await expect(ins.getByTestId(id), `${where}: ${id}`).toBeVisible();
+  await expect(ins.locator('[data-slot="midi-device"]'), `${where}: midi device`).toBeVisible();
+  // the function switcher and the capture bar stay with the code (U05 / U04 replace them)
+  await expect(editor.getByLabel('Editable function'), `${where}: function`).toBeVisible();
+  await expect(editor.locator('[data-slot="capture-controls"]'), `${where}: capture`).toBeVisible();
+}
+
+test('every control of the old Controls panel is reachable in both layouts', async ({ hook }) => {
+  const { editor } = hook;
+  await expect.poll(() => uiLayout(editor)).toBe('show');
+  for (const id of [...GLOBAL_SECTIONS, ...RESERVED])
+    await expect(section(editor, id)).toBeVisible();
+  for (const id of GLOBAL_SECTIONS)
+    await expect(section(editor, id), id).toHaveAttribute('data-open', 'true');
+  await expectControls(editor, 'show');
+  // no developer readouts in Show
+  for (const id of DEVELOPER_CONTROLS) await expect(editor.getByTestId(id), id).toHaveCount(0);
+
+  await toLayout(editor, 'production');
+  await expectControls(editor, 'production');
+  await withDeveloper(editor, async () => {
+    for (const id of DEVELOPER_CONTROLS) await expect(editor.getByTestId(id), id).toBeVisible();
+  });
+  await toLayout(editor, 'show');
+});
+
+test('reserved sections are labelled and disabled', async ({ hook }) => {
+  const { editor } = hook;
+  await expect(section(editor, 'lights').getByRole('button')).toHaveText(/Lights — 4b/);
+  await expect(section(editor, 'lights').getByRole('button')).toBeDisabled();
+  await expect(section(editor, 'sdf').getByRole('button')).toHaveText(/SDF — 4c/);
+  await expect(section(editor, 'sdf').getByRole('button')).toBeDisabled();
+});
+
+test('the search filters the inspector sections and rows by label', async ({ hook }) => {
+  const { editor } = hook;
+  const search = editor.getByTestId('inspector-search');
+  const ins = inspector(editor);
+  const sections = ins.locator('[data-testid^="inspector-section-"]');
+  const all = GLOBAL_SECTIONS.length + RESERVED.length;
+  await expect(sections).toHaveCount(all);
+  try {
+    await search.fill('vignette');
+    await expect(sections).toHaveCount(1);
+    await expect(section(editor, 'grade')).toBeVisible();
+    await expect(section(editor, 'grade').locator('[data-row]')).toHaveCount(2);
+    await expect(ins.getByTestId('param-grade-vignette-intensity')).toBeVisible();
+    await expect(ins.getByTestId('param-grade-vignette-smoothness')).toBeVisible();
+    await expect(ins.getByTestId('param-grade-blackout')).toHaveCount(0);
+
+    // a section title keeps the whole section; keywords find non-param rows
+    await search.fill('midi');
+    await expect(section(editor, 'midi').locator('[data-row]')).toHaveCount(MIDI_SLOTS + 3);
+    await search.fill('blackout');
+    await expect(sections).toHaveCount(2); // grade.blackout + the Output panic row
+    await expect(ins.getByTestId('failure-blackout')).toBeVisible();
+
+    // nothing matches
+    await search.fill('no such control');
+    await expect(sections).toHaveCount(0);
+    await expect(ins.getByTestId('inspector-empty')).toBeVisible();
+
+    // Escape clears
+    await search.press('Escape');
+    await expect(search).toHaveValue('');
+    await expect(sections).toHaveCount(all);
+  } finally {
+    await search.fill('');
+  }
+});
+
+test("a section's open state is remembered and survives F5 (layout switch)", async ({ hook }) => {
+  const { editor } = hook;
+  await expect.poll(() => uiLayout(editor)).toBe('show');
+  const post = section(editor, 'post');
+  const toggle = editor.getByTestId('inspector-toggle-post');
+  const stored = () =>
+    editor.evaluate(() => JSON.parse(localStorage.getItem('rr.inspector') ?? 'null') as unknown);
+  await expect(post).toHaveAttribute('data-open', 'true');
+  try {
+    await toggle.click();
+    await expect(post).toHaveAttribute('data-open', 'false');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(editor.getByTestId('param-bloom-enabled')).toHaveCount(0);
+    await expect.poll(stored).toEqual({ version: 1, closed: ['post'] });
+
+    await toLayout(editor, 'production');
+    await expect(post).toHaveAttribute('data-open', 'false');
+    await expect(editor.getByTestId('param-bloom-enabled')).toHaveCount(0);
+    await expect(section(editor, 'grade')).toHaveAttribute('data-open', 'true');
+    await toLayout(editor, 'show');
+    await expect(post).toHaveAttribute('data-open', 'false');
+
+    // a search shows the matching rows of a closed section without changing the remembered state
+    await editor.getByTestId('inspector-search').fill('bloom');
+    await expect(editor.getByTestId('param-bloom-enabled')).toBeVisible();
+    await editor.getByTestId('inspector-search').fill('');
+    await expect(post).toHaveAttribute('data-open', 'false');
+  } finally {
+    if ((await post.getAttribute('data-open')) === 'false') await toggle.click();
+  }
+  await expect(post).toHaveAttribute('data-open', 'true');
+  await expect.poll(stored).toEqual({ version: 1, closed: [] });
+});
+
+test('inspector controls are at least 28 px high (decision 0013, Production)', async ({ hook }) => {
+  const { editor } = hook;
+  await toLayout(editor, 'production');
+  try {
+    const ins = inspector(editor);
+    const small = await ins.evaluate((root) =>
+      [
+        ...root.querySelectorAll<HTMLElement>(
+          'button, input[type="range"], select, input[type="search"], input[type="text"]',
+        ),
+      ]
+        .filter((el) => el.offsetParent !== null)
+        .map((el) => ({
+          id: el.dataset['testid'] ?? el.textContent,
+          h: el.getBoundingClientRect().height,
+        }))
+        .filter((x) => x.h < 28),
+    );
+    expect(small).toEqual([]);
+  } finally {
+    await toLayout(editor, 'show');
+  }
+});

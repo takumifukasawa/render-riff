@@ -1,7 +1,7 @@
 /**
- * The editor window's panels (U02). Code and Controls show live app UI that App owns (it has the
- * editor / file state), handed in through `PanelSlotsContext`; the rest are labelled placeholders
- * that later tasks fill (the label says which).
+ * The editor window's panels (U02). Code, Inspector and Developer show live app UI that App owns
+ * (it has the editor / file / look state), handed in through `PanelSlotsContext`; the rest are
+ * labelled placeholders that later tasks fill (the label says which).
  */
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 import { PANEL_IDS } from './layouts';
@@ -41,13 +41,12 @@ export function createAppPanels(): PanelRegistry {
   const add = (id: string, title: string, component: ComponentType) =>
     registerPanel(reg, { id, title, component });
   add(P.code, 'Code', slotPanel(P.code));
-  add(P.controls, 'Controls', slotPanel(P.controls));
   add(P.project, 'Project', placeholderPanel('Project — U05'));
   add(P.hierarchy, 'Hierarchy', placeholderPanel('Hierarchy — 4b'));
-  add(P.inspector, 'Inspector', placeholderPanel('Inspector — U03 (Controls has the controls)'));
+  add(P.inspector, 'Inspector', slotPanel(P.inspector));
   add(P.console, 'Console', placeholderPanel('Console — U04'));
   add(P.assets, 'Assets', placeholderPanel('Assets — U05'));
-  add(P.developer, 'Developer', placeholderPanel('Developer — U05'));
+  add(P.developer, 'Developer', slotPanel(P.developer));
   add(P.sceneView, 'Scene view', placeholderPanel('Scene view — 4b'));
   add(P.gameView, 'Game view', placeholderPanel('Game view — 4b (the projector shows it)'));
   return reg;

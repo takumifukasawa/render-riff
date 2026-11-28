@@ -29,7 +29,6 @@ export type LayoutTree = SplitNode<TabsNode | SplitNode<TabsNode>>;
 
 export const PANEL_IDS = {
   code: 'code',
-  controls: 'controls',
   project: 'project',
   hierarchy: 'hierarchy',
   inspector: 'inspector',
@@ -44,7 +43,7 @@ const P = PANEL_IDS;
 
 export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
   // left Project | Hierarchy; centre Code | Scene view | Game view over Console | Assets |
-  // Developer; right Inspector (U03 fills it; until then Controls holds the operator controls).
+  // Developer; right Inspector.
   production: {
     kind: 'split',
     direction: 'row',
@@ -58,16 +57,17 @@ export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
           { kind: 'tabs', panels: [P.console, P.assets, P.developer], size: 180 },
         ],
       },
-      { kind: 'tabs', panels: [P.controls, P.inspector], size: 360 },
+      { kind: 'tabs', panels: [P.inspector], size: 360 },
     ],
   },
-  // the stage (code over the image) with the controls in a bottom strip (U06 replaces the strip)
+  // the stage (code over the image) with the inspector in a bottom strip (U06 replaces the strip
+  // with the show deck); no Developer panel in Show (decision 0013: no developer readouts)
   show: {
     kind: 'split',
     direction: 'column',
     children: [
       { kind: 'tabs', panels: [P.code] },
-      { kind: 'tabs', panels: [P.controls], size: 150 },
+      { kind: 'tabs', panels: [P.inspector], size: 180 },
     ],
   },
 };

@@ -40,6 +40,13 @@
   --vj-panel-header: #181b21;
   --vj-panel-fg-muted: #a1a1aa;
   --vj-control-border: #6b7280;
+  /* U03 inspector controls (decision 0013): fill of a control, an "on" toggle, a latched panic.
+     White text on the two "on" fills >= 4.5:1; the border (--vj-control-border) >= 3:1 on both
+     --vj-panel and --vj-control-bg (styles/contrast.test.ts) */
+  --vj-control-bg: #1c1f26;
+  --vj-control-on: #047857;
+  --vj-control-danger: #b91c1c;
+  --vj-control-fg: #e4e4e7;
 }
 
 @theme inline {
@@ -49,6 +56,13 @@
   --color-vj-panel-fg: var(--vj-panel-fg);
   --color-vj-panel-border: var(--vj-panel-border);
   --color-vj-error: var(--vj-error-underline);
+  --color-vj-panel-header: var(--vj-panel-header);
+  --color-vj-panel-fg-muted: var(--vj-panel-fg-muted);
+  --color-vj-control-border: var(--vj-control-border);
+  --color-vj-control-bg: var(--vj-control-bg);
+  --color-vj-control-on: var(--vj-control-on);
+  --color-vj-control-danger: var(--vj-control-danger);
+  --color-vj-control-fg: var(--vj-control-fg);
 }
 
 /* Bundled-font slot: uncomment after adding assets/fonts/RenderRiffMono.woff2 (see README there).
