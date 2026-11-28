@@ -7,7 +7,7 @@
 import type { Page } from '@playwright/test';
 import { MIDI_SLOTS } from '../src/renderer/src/midi/mapping';
 import { expect, test } from './fixtures';
-import { toLayout, uiLayout, withDeveloper, withLayout } from './ui';
+import { toLayout, withDeveloper, withLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -115,7 +115,7 @@ test('every control is reachable in the layout it lives in (Show: deck; Producti
   hook,
 }) => {
   const { editor } = hook;
-  await expect.poll(() => uiLayout(editor)).toBe('show');
+  await toLayout(editor, 'show');
   // Show: the performance deck, the header panics, the capture bar; no inspector, no developer
   const deck = editor.getByTestId('show-deck');
   for (const id of DECK_CONTROLS) await expect(deck.getByTestId(id), `show: ${id}`).toBeVisible();
@@ -199,7 +199,7 @@ test('the search filters the inspector sections and rows by label', async ({ hoo
 
 test("a section's open state is remembered and survives F5 (layout switch)", async ({ hook }) => {
   const { editor } = hook;
-  await expect.poll(() => uiLayout(editor)).toBe('show');
+  await toLayout(editor, 'show');
   await toLayout(editor, 'production'); // U06: the Inspector is in Production
   const post = section(editor, 'post');
   const toggle = editor.getByTestId('inspector-toggle-post');

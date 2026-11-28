@@ -1,13 +1,14 @@
 // U02 (decision 0013): the editor window's docking shell. F5 switches the named layouts Show <->
 // Production (state on the root: `data-ui-layout`) without remounting the code editor; the layout
 // is saved app-wide (`<userData>/ui-layout.json`) and restored on the next start; a corrupt file
-// starts on the default (Show).
+// starts on the default (Production since U07). A closed tab stays closed after a restart (U07).
 import { readFile, writeFile } from 'node:fs/promises';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, launchApp, test } from './fixtures';
+import { toLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -18,7 +19,7 @@ const shot = process.env['U02_SHOT'];
 
 test('F5 switches Show <-> Production; the code editor is not remounted', async ({ hook }) => {
   const { editor } = hook;
-  await expect.poll(() => uiLayout(editor)).toBe('show');
+  await toLayout(editor, 'show'); // U07: the app starts in Production
   await expect(editor.locator('.cm-editor')).toHaveCount(1);
   await expect(tab(editor, 'Code')).toBeVisible();
   await expect(tab(editor, 'Deck')).toBeVisible(); // U06: the show deck under the stage
@@ -85,18 +86,30 @@ test('the layout survives a restart; a corrupt layout file starts on the default
   };
   try {
     await run(async (editor) => {
+      // first start (no file): Production (U07)
+      await expect.poll(() => uiLayout(editor)).toBe('production');
+      await expect(tab(editor, 'Hierarchy')).toBeVisible();
+      // close the Console tab (U07): saved with the layout as closed
+      await tab(editor, 'Console').locator('.dv-default-tab-action').click();
+      await expect(tab(editor, 'Console')).toHaveCount(0);
+      await editor.keyboard.press('F5');
+      await expect.poll(() => uiLayout(editor)).toBe('show');
+      await expect.poll(savedActive).toBe('show'); // saved (debounced) app-wide by main
+    });
+    await run(async (editor) => {
       await expect.poll(() => uiLayout(editor)).toBe('show');
       await editor.keyboard.press('F5');
       await expect.poll(() => uiLayout(editor)).toBe('production');
-      await expect.poll(savedActive).toBe('production'); // saved (debounced) app-wide by main
-    });
-    await run(async (editor) => {
-      await expect.poll(() => uiLayout(editor)).toBe('production');
+      // the saved Production dock (without the closed Console) is used, not the default
       await expect(tab(editor, 'Hierarchy')).toBeVisible();
+      await expect(tab(editor, 'Assets')).toBeVisible();
+      await expect(tab(editor, 'Console')).toHaveCount(0);
+      await expect.poll(savedActive).toBe('production');
     });
     await writeFile(file, '{ not json');
     await run(async (editor) => {
-      await expect.poll(() => uiLayout(editor)).toBe('show');
+      await expect.poll(() => uiLayout(editor)).toBe('production');
+      await expect(tab(editor, 'Console')).toBeVisible(); // the default again
       await expect(editor.locator('.cm-editor')).toHaveCount(1);
     });
   } finally {

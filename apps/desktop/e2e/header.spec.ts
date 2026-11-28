@@ -12,8 +12,15 @@ import {
   PANIC_BYPASS_SHOW_PLAYWRIGHT,
 } from '../src/shared/panic-keys';
 import type { HostStats } from '../src/renderer/src/host/render-host';
+import { toLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
+
+// U07: the app starts in Production; these tests start from Show (the slim header, the strip
+// above the code) and switch to Production where they say so
+test.beforeEach(async ({ hook }) => {
+  await toLayout(hook.editor, 'show');
+});
 
 const uiLayout = (p: Page) => p.locator('[data-ui-layout]').getAttribute('data-ui-layout');
 const panicMode = async (h: Hook): Promise<HostStats['panic']> =>
@@ -57,7 +64,7 @@ test('header: status chips show text in both layouts; record is a disabled place
     await expect(header.getByTestId('panic-black')).toHaveText('Black');
     await expect(header.getByTestId('transport-state')).toHaveText('stopped');
   };
-  await expect(header).toHaveAttribute('data-variant', 'slim'); // the e2e app starts in Show
+  await expect(header).toHaveAttribute('data-variant', 'slim');
   await check();
   await inProduction(editor, async () => {
     await expect(header).toHaveAttribute('data-variant', 'full');
