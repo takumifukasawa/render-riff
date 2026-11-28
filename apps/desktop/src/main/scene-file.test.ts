@@ -94,12 +94,13 @@ describe('scene file (SC01)', () => {
     expect(logs.join('\n')).toMatch(/kept a copy/);
   });
 
-  it('without a last-good scene a bad file starts empty', async () => {
+  it('without a last-good scene a bad file starts from the default scene (SC05)', async () => {
     const path = scenePath(tmp(), 'main');
     mkdirSync(join(path, '..'), { recursive: true });
     writeFileSync(path, 'garbage');
     const r = await readSceneFile(path, 'main', noLastGood, () => {});
-    expect(r).toMatchObject({ origin: 'empty', scene: { version: 1, entities: [] } });
+    expect(r).toMatchObject({ origin: 'default', scene: defaultScene() });
+    expect(r.problem).toBeTruthy();
     expect(existsSync(sceneBackupPath(path))).toBe(true);
   });
 
@@ -108,7 +109,8 @@ describe('scene file (SC01)', () => {
     mkdirSync(join(path, '..'), { recursive: true });
     writeFileSync(path, ' '.repeat(MAX_SCENE_FILE_BYTES + 1));
     const r = await readSceneFile(path, 'main', noLastGood, () => {});
-    expect(r.origin).toBe('empty');
+    expect(r.origin).toBe('default');
+    expect(r.scene).toEqual(defaultScene());
     expect(r.problem).toMatch(/too large/);
   });
 });

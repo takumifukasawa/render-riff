@@ -27,6 +27,15 @@ let current: EditorSceneRuntime | null = null;
 let booting: Promise<EditorSceneRuntime | null> | null = null;
 const readyListeners = new Set<() => void>();
 
+/**
+ * A scene main substituted for a bad file (last-good's, else the default, SC05) is saved once, so
+ * the file is good again. The renderer's own empty fallback (no API, or the load failed) is not:
+ * saving it would overwrite a file that may be fine.
+ */
+export function resavesOnBoot(loaded: SceneLoadResult): boolean {
+  return !!loaded.problem && (loaded.origin === 'last-good' || loaded.origin === 'default');
+}
+
 /** The page's scene (null until loaded). */
 export function getEditorScene(): EditorSceneRuntime | null {
   return current;
@@ -62,12 +71,7 @@ export function bootEditorScene(deps: {
     const store = createEditorScene(loaded.name, loaded.scene);
     const api = deps.api;
     const autosave = api ? createSceneAutosave(store, { save: (n, s) => api.save(n, s) }) : null;
-    // a scene that did not come from its file is saved once, so the file is good again
-    if (
-      autosave &&
-      (loaded.origin === 'last-good' || loaded.origin === 'empty') &&
-      loaded.problem
-    ) {
+    if (autosave && resavesOnBoot(loaded)) {
       autosave.pending = true;
       void flushSceneAutosave(autosave);
     }

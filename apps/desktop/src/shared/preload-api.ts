@@ -143,7 +143,9 @@ export type SceneLoadOrigin =
   | 'created'
   /** the file was bad (kept as `.bad`): the scene the output last rendered (last-good.json) */
   | 'last-good'
-  /** the file was bad and last-good has no scene of that name: an empty scene */
+  /** the file was bad and last-good has no scene of that name: the default scene (SC05) */
+  | 'default'
+  /** no scene API, or the load failed (renderer side): an empty scene, not saved over the file */
   | 'empty';
 
 export interface SceneLoadResult {

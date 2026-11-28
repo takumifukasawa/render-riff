@@ -5,14 +5,14 @@
  * is created with the default scene; a corrupt, foreign, newer-version or oversized file is first
  * copied to `<file>.bad` (the next autosave replaces the file itself) and the editor starts from
  * the scene the output last rendered (last-good.json, when it has a scene of that name), else
- * from an empty scene.
+ * from the default scene (SC05: not an empty one, which would turn the grid, capture and
+ * particles off).
  */
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   MAX_SCENE_FILE_BYTES,
   defaultScene,
-  emptyScene,
   parseSceneFile,
   sceneFileName,
   serializeSceneFile,
@@ -51,11 +51,11 @@ export async function readSceneFile(
     }
     const good = await lastGood().catch(() => null);
     log(
-      `[scene] scene file ${path} ${problem}: starting from ${good ? 'the last-good scene' : 'an empty scene'} (${kept})`,
+      `[scene] scene file ${path} ${problem}: starting from ${good ? 'the last-good scene' : 'the default scene'} (${kept})`,
     );
     return good
       ? { name, scene: good, origin: 'last-good', problem }
-      : { name, scene: emptyScene(), origin: 'empty', problem };
+      : { name, scene: defaultScene(), origin: 'default', problem };
   };
   let text: string;
   try {

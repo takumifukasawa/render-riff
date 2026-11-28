@@ -48,7 +48,7 @@ export interface SceneStateView {
   seq: number | null;
   /** Output: where its scene came from (`none` / `last-good` / `editor`). */
   source?: string;
-  /** Editor: how the scene was loaded (`file` / `created` / `last-good` / `empty`). */
+  /** Editor: how the scene was loaded (`file` / `created` / `last-good` / `default` / `empty`). */
   origin?: string;
   canUndo?: boolean;
   canRedo?: boolean;

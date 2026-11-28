@@ -1,7 +1,9 @@
 // SC02 (decision 0014 Q21): the output window renders the scene it mirrors. Cubes added through
 // the editor's scene test hook (the same store functions the UI uses) are drawn by the
 // `scene-meshes` pass in the game view and in the scene view (scene monitor open), a colour edit
-// shows, a remove takes them away again; disabling the default `Grid` entity hides the grid.
+// shows, a remove takes them away again; turning the default `Grid` entity off in the inspector
+// (SC05: its on / off toggle, one undo step per click) hides the grid; Capture Source and
+// Particles switch their systems the same way.
 // Pixels are read from the linear `scene` target (debug tap) at each cube's projected centre, so
 // the check is independent of post / encode. No capture runs: the background is the clear colour.
 import type { Page } from '@playwright/test';
@@ -10,7 +12,7 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRiffStage3 typing
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
-import { toLayout } from './ui';
+import { activateTab, toLayout } from './ui';
 
 type Vec3 = [number, number, number];
 type ViewName = 'game' | 'scene';
@@ -181,18 +183,45 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
       return m;
     };
     const withGrid = await steady();
-    const setGrid = (enabled: boolean) =>
-      apply(editor, [
-        { op: 'set', id: 'grid', path: ['components', 'grid', 'enabled'], value: enabled },
-      ]);
-    await setGrid(false);
+    // the inspector's toggle of the selected Grid entity (SC05)
+    await activateTab(editor, 'Hierarchy');
+    const toggle = async (id: string, type: string, on: boolean) => {
+      await editor.getByTestId(`hierarchy-row-${id}`).click();
+      const t = editor.getByTestId(`inspector-${type}-enabled`);
+      await expect(t).toHaveAttribute('aria-pressed', String(!on));
+      await t.click();
+      await expect(t).toHaveAttribute('aria-pressed', String(on));
+      await expect
+        .poll(async () => {
+          const c = (await state(page))?.scene.entities.find((e) => e.id === id)?.components;
+          return (c as Record<string, { enabled?: boolean }> | undefined)?.[type]?.enabled;
+        })
+        .toBe(on);
+    };
+    await toggle('grid', 'grid', false);
+    await expect(editor.getByTestId('inspector-section-entity-c-grid')).toBeVisible();
     await expect.poll(systems).toMatchObject({ grids: 0 });
     const withoutGrid = await steady();
     console.log(`[sc02] scene view mean with grid ${withGrid}, without ${withoutGrid}`);
     expect(withoutGrid).toBeLessThan(withGrid * 0.9);
-    await setGrid(true);
+    await toggle('grid', 'grid', true);
     await expect.poll(systems).toMatchObject({ grids: 1 });
     await expect.poll(steady).toBeGreaterThan(withoutGrid + (withGrid - withoutGrid) * 0.5);
+    // each click was one undo step
+    const undo = () => editor.evaluate(() => window.__renderRiffTest!.scene!.undo!());
+    expect(await undo()).toBe(true);
+    await expect.poll(systems).toMatchObject({ grids: 0 });
+    expect(await undo()).toBe(true);
+    await expect.poll(systems).toMatchObject({ grids: 1 });
+    // Capture Source and Particles (vfxLane) switch their systems the same way
+    await toggle('capture-source', 'captureSource', false);
+    await expect.poll(systems).toMatchObject({ capture: false });
+    await toggle('capture-source', 'captureSource', true);
+    await toggle('particles', 'vfxLane', false);
+    await expect(editor.getByTestId('inspector-vfxLane-lane')).toHaveText('free-particles');
+    await expect.poll(systems).toMatchObject({ particles: false, capture: true });
+    await toggle('particles', 'vfxLane', true);
+    await expect.poll(systems).toMatchObject({ particles: true, capture: true, grids: 1 });
   } finally {
     await app.close();
   }

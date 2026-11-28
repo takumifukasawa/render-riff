@@ -3,9 +3,9 @@
 // the port (snapshot on link, then op batches); undo / redo too. The scene is autosaved to
 // `<sketch folder>/scenes/main.scene.json` and a fresh app on the same sketch folder restores it;
 // a corrupt file is kept as `.bad` and the editor starts from the scene the output last rendered
-// (last-good.json).
+// (last-good.json), or from the default scene when last-good has none (SC05).
 import { mkdtempSync, rmSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -43,7 +43,7 @@ async function expectInSync(editor: Page, output: Page): Promise<void> {
     .toEqual({ scene: e!.scene, runtime: e!.runtime, source: 'editor' });
 }
 
-test('editor edits reach the output; the scene survives a restart; a bad file falls back to last-good', async () => {
+test('editor edits reach the output; the scene survives a restart; a bad file falls back to last-good, else the default', async () => {
   test.setTimeout(300_000);
   const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-sc01-'));
   const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sc01-sketches-')));
@@ -135,6 +135,19 @@ test('editor edits reach the output; the scene survives a restart; a bad file fa
       await expect
         .poll(async () => (JSON.parse(await readFile(file, 'utf8')) as { scene: unknown }).scene)
         .toEqual(expected);
+    });
+
+    // 4) a corrupt file and no last-good: the default scene (SC05), saved over the bad file
+    await rm(lastGoodFile, { force: true });
+    await writeFile(file, '{ corrupt again');
+    await run(async (editor, output) => {
+      await expect.poll(async () => (await state(editor))?.origin).toBe('default');
+      expect((await state(editor))!.scene).toEqual(defaultScene());
+      expect(await readFile(`${file}.bad`, 'utf8')).toBe('{ corrupt again');
+      await expectInSync(editor, output);
+      await expect
+        .poll(async () => (JSON.parse(await readFile(file, 'utf8')) as { scene: unknown }).scene)
+        .toEqual(defaultScene());
     });
   } finally {
     rmSync(userData, { recursive: true, force: true });
