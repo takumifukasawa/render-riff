@@ -8,7 +8,11 @@ import { resetActiveVfxLayer } from '../stage3/vfx/active-layer';
 import type { MonitorName } from '../../../shared/monitors';
 import type { EngineCommand, EngineEvent } from './protocol';
 import { createRenderHost, statsRenderHost } from './render-host';
-import { AUTO_LOAD_STABLE_FRAMES, startEngineService } from './engine-service';
+import {
+  AUTO_LOAD_STABLE_FRAMES,
+  RESTORE_STABLE_FRAMES,
+  startEngineService,
+} from './engine-service';
 import { createOutputSurfaces, attachOutputSurfaces, canvasOutputSurfaces } from './surfaces';
 import {
   createEngineClient,
@@ -721,6 +725,26 @@ describe('engine service last-good restore (R401)', () => {
     expect(lg.saved.at(-1)!.restoring).toBe(true); // no good frames yet
     (s.host.skipper as { rendered: number }).rendered += 200;
     s.hud();
+    expect(lg.saved.at(-1)!.restoring).toBeUndefined();
+    expect(lg.saved.at(-1)!.sources).toEqual({ [ACCEL]: '// saved' });
+  });
+
+  it('R414: the start-restore marker goes RESTORE_STABLE_FRAMES (10) host frames after the restore, checked every frame', async () => {
+    // a clean quit ~2 s after a start used to leave the marker set (120 frames on the HUD
+    // tick), so the next start skipped every saved source
+    const lg = deferredLastGood({ version: 1, sources: { [ACCEL]: '// saved' }, params: {} });
+    const s = setup({ ok: true, lastGood: lg.api });
+    lg.release();
+    ready(s);
+    await s.service.restored;
+    const frame = () => s.host.clients.find((c) => c.order === -100)!.frame({} as never);
+    frame();
+    await tick();
+    expect(lg.saved.at(-1)!.restoring).toBe(true); // no good frames yet
+    expect(RESTORE_STABLE_FRAMES).toBe(10);
+    (s.host.skipper as { rendered: number }).rendered += RESTORE_STABLE_FRAMES;
+    frame(); // no HUD tick needed
+    await tick();
     expect(lg.saved.at(-1)!.restoring).toBeUndefined();
     expect(lg.saved.at(-1)!.sources).toEqual({ [ACCEL]: '// saved' });
   });

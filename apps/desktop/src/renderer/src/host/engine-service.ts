@@ -146,9 +146,11 @@ const RESERVED_PARAM_IDS: ReadonlySet<string> = new Set([
 ]);
 /**
  * Crash-loop breaker (R401): rendered host frames after the restore applies before the
- * `restoring` marker is cleared from the last-good file.
+ * `restoring` marker is cleared from the last-good file. R414: 10, checked every host frame (was
+ * 120 on the HUD tick: a clean quit ~2 s after a start left the marker set, and the next start
+ * skipped every saved source). A GPU-killing source shows on its first draws.
  */
-export const RESTORE_STABLE_FRAMES = 120;
+export const RESTORE_STABLE_FRAMES = 10;
 /**
  * R413: the same for an SDF map auto-load (one file, during normal editing): a shorter window,
  * checked every host frame, because a clean quit inside the window would make the next start skip
@@ -356,6 +358,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     order: -100,
     frame: () => {
       surfaceSlot.swap();
+      checkRestoreStable(); // R414: the start-restore marker, every host frame
       // R413: the SDF auto-load marker goes after a few good frames
       if (
         autoGuard.running === 0 &&
@@ -420,6 +423,17 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
    * marker goes AUTO_LOAD_STABLE_FRAMES later).
    */
   const autoGuard: { running: number; baseFrame: number | null } = { running: 0, baseFrame: null };
+  /** Crash-loop breaker: the restored sources drew a run of frames, the marker goes. */
+  const checkRestoreStable = (): void => {
+    if (
+      restore.state === 'restoring' &&
+      restore.baseFrame !== null &&
+      statsRenderHost(d.host).rendered - restore.baseFrame >= RESTORE_STABLE_FRAMES
+    ) {
+      restore.state = 'restored';
+      void saveLastGood();
+    }
+  };
   // SC01: the scene mirror (decision 0014 Q17: the editor owns the scene, this window renders the
   // last one it received); saved in last-good with the params, restored at start
   const sceneMirror = createSceneMirror();
@@ -884,15 +898,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       stage3: runtime?.snapshot() ?? null,
     });
     saveParamsIfChanged();
-    // crash-loop breaker: the restored sources drew a run of frames, the marker goes
-    if (
-      restore.state === 'restoring' &&
-      restore.baseFrame !== null &&
-      statsRenderHost(d.host).rendered - restore.baseFrame >= RESTORE_STABLE_FRAMES
-    ) {
-      restore.state = 'restored';
-      void saveLastGood();
-    }
+    checkRestoreStable();
   }, HUD_MS);
 
   // --- restore the last-good document at start (T410) -------------------------------------------
