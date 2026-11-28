@@ -3,8 +3,11 @@
  * sibling order), the runtime layer below them greyed and read-only. Selection = the shared
  * selection store (kind `entity`), so the inspector shows what is clicked here.
  *
- * - Add > Cube (command `scene.addCube`): under the selected entity, else at the root; selected.
+ * - Add > Cube (command `scene.addCube`): at the root (as Unity); selected.
+ * - Row context menu (RowMenu.tsx; right-click, or the context-menu key / Shift+F10 on the focused
+ *   tree): Add Cube as child, Rename, Duplicate, Delete = the scene commands.
  * - Delete / Backspace, Mod+D, F2 (commands, keymap.ts) while the focus is in this panel.
+ * - Expanded / collapsed rows are an editor setting (tree-state.ts, localStorage per scene name).
  * - Rename: F2 or a double-click on the name; Enter commits, Escape cancels, leaving commits.
  * - Drag a row: onto the middle of a row = make it the last child; the top / bottom quarter =
  *   before / after that row among its siblings; the empty area below = last root. A drop into the
@@ -35,9 +38,22 @@ import {
   setRenaming,
   useRenaming,
 } from './hierarchy-state';
+import { isContextMenuKey } from './row-menu';
+import { RowMenu } from './RowMenu';
+import {
+  collapsedIds,
+  getTreeStore,
+  pruneTreeStore,
+  setTreeRowCollapsed,
+  useTreeState,
+} from './tree-state';
 
 const DRAG_THRESHOLD_PX = 4;
 const STATUS_MS = 4000;
+/** A context menu event this soon after a secondary press on the empty area came from it. */
+const EMPTY_PRESS_MS = 1000;
+
+type Menu = { id: string; x: number; y: number };
 
 type Zone = 'before' | 'into' | 'after' | 'end';
 type Drag = {
@@ -107,9 +123,16 @@ export function HierarchyPanel() {
   const view = useEditorScene();
   const selection = useSelection();
   const renaming = useRenaming();
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const treeState = useTreeState();
+  const sceneName = view?.store.name ?? null;
+  const collapsed = useMemo<ReadonlySet<string>>(
+    () => new Set(sceneName === null ? [] : collapsedIds(treeState, sceneName)),
+    [treeState, sceneName],
+  );
   const [drag, setDragState] = useState<Drag | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [rowMenu, setRowMenu] = useState<Menu | null>(null);
+  const emptyPress = useRef(-Infinity);
   const [status, setStatus] = useState<string | null>(null);
   const tree = useRef<HTMLDivElement>(null);
   // the pointer handlers read the drag from the ref (several moves can come before a render)
@@ -125,6 +148,15 @@ export function HierarchyPanel() {
   );
   const selected = new Set(selectedEntityIds(selection));
   const current = selectedEntityIds(selection)[0] ?? null;
+
+  // the remembered collapsed rows follow the scene: ids no longer in it are dropped
+  useEffect(() => {
+    if (!view) return;
+    const live = new Set<string>();
+    for (const e of view.scene.entities) live.add(e.id);
+    for (const e of view.runtime.entities) live.add(e.id);
+    pruneTreeStore(getTreeStore(), view.store.name, live);
+  }, [view]);
 
   useEffect(() => {
     if (!status) return;
@@ -165,16 +197,31 @@ export function HierarchyPanel() {
     setSelection(getAppSelection(), id === null ? [] : entityItems([id]));
   const focusTree = () => tree.current?.focus({ preventScroll: true });
 
-  const toggle = (id: string, open?: boolean) =>
-    setCollapsed((c) => {
-      const isOpen = !c.has(id);
-      const want = open ?? !isOpen;
-      if (want === isOpen) return c;
-      const n = new Set(c);
-      if (want) n.delete(id);
-      else n.add(id);
-      return n;
-    });
+  const toggle = (id: string, open?: boolean) => {
+    if (sceneName === null) return;
+    const isOpen = !collapsed.has(id);
+    const want = open ?? !isOpen;
+    if (want !== isOpen) setTreeRowCollapsed(getTreeStore(), sceneName, id, !want);
+  };
+
+  /** Open the row menu of `id` at (x, y), or below its row when no point is given. */
+  const openRowMenu = (id: string, at?: { x: number; y: number }) => {
+    let pt = at;
+    if (!pt) {
+      const r = document.getElementById(rowDomId(id))?.getBoundingClientRect();
+      pt = r ? { x: r.left + 16, y: r.bottom } : { x: 0, y: 0 };
+    }
+    setRowMenu({ id, ...pt });
+  };
+  const closeRowMenu = (refocus: boolean) => {
+    setRowMenu(null);
+    if (refocus) focusTree();
+  };
+  const runRowMenu = (command: string) => {
+    setRowMenu(null);
+    focusTree(); // the entity commands act while the focus is in the Hierarchy
+    execCommand(getWindowCommands(), command);
+  };
 
   const hover = (x: number, y: number, d: Drag): Drag['over'] => {
     if (!view) return null;
@@ -217,6 +264,11 @@ export function HierarchyPanel() {
 
   const onTreeKey = (e: ReactKeyboardEvent) => {
     if (e.target !== e.currentTarget) return; // the rename field handles its own keys
+    if (isContextMenuKey(e)) {
+      e.preventDefault();
+      if (current && rows.some((r) => r.id === current)) openRowMenu(current);
+      return;
+    }
     const nav = navigateTree(rows, current, e.key);
     if (!nav) return;
     e.preventDefault();
@@ -288,9 +340,25 @@ export function HierarchyPanel() {
           drag?.active && drag.over?.zone === 'end' ? dropStyle('into', drag.over.ok) : undefined
         }
         onKeyDown={onTreeKey}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const rowEl = (e.target as Element).closest<HTMLElement>('[data-entity-id]');
+          const id = rowEl?.dataset['entityId'];
+          if (id && rowEl && e.currentTarget.contains(rowEl)) {
+            select(id);
+            focusTree();
+            openRowMenu(id, { x: e.clientX, y: e.clientY });
+            return;
+          }
+          // the context-menu key on the focused tree (not a right-click on the empty area)
+          if (performance.now() - emptyPress.current < EMPTY_PRESS_MS) return;
+          if (current && rows.some((r) => r.id === current)) openRowMenu(current);
+        }}
         onPointerDown={(e) => {
+          if (e.target !== e.currentTarget) return;
           // a click on the empty area clears the selection
-          if (e.target === e.currentTarget && e.button === 0) select(null);
+          if (e.button === 0 && !e.ctrlKey) select(null);
+          else emptyPress.current = performance.now();
         }}
         onPointerMove={(e) => {
           const d = dragRef.current;
@@ -406,6 +474,17 @@ export function HierarchyPanel() {
       >
         {status ?? (view ? `${view.scene.entities.length} entities` : '')}
       </div>
+      {rowMenu && rows.some((r) => r.id === rowMenu.id) && (
+        <RowMenu
+          key={rowMenu.id}
+          id={rowMenu.id}
+          x={rowMenu.x}
+          y={rowMenu.y}
+          authored={rows.find((r) => r.id === rowMenu.id)?.layer === 'scene'}
+          onRun={runRowMenu}
+          onClose={closeRowMenu}
+        />
+      )}
     </div>
   );
 }

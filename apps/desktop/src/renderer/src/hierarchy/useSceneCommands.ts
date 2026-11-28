@@ -5,10 +5,14 @@
  *   outside the code editor and outside text fields. In CodeMirror (its own undo) and in a text
  *   field (native undo) the command is disabled, so the key is left to them.
  * - `scene.delete` (Delete / Backspace), `scene.duplicate` (Mod+D), `scene.rename` (F2): on the
- *   selected authored entities, while the focus is in the Hierarchy panel (not in its rename
- *   field). Elsewhere the keys keep their meaning (Mod+D in the code editor, Backspace in a field).
- * - `scene.addCube` (no key; the Hierarchy's Add > Cube): a cube under the selected authored
- *   entity, else at the root; selects it.
+ *   selected authored entities, while the focus is in a scene edit scope (the Hierarchy panel or
+ *   the scene view, `sceneEditScopes` in hierarchy-state.ts; not in a text field, the inspector or
+ *   a menu). Elsewhere the keys keep their meaning (Mod+D in the code editor, Backspace in a field).
+ *   The Hierarchy's row menu runs them after moving the focus back to the tree.
+ * - `scene.addCube` (no key; the Hierarchy's Add > Cube): a cube at the root (decision 0014
+ *   addendum, as Unity); selects it.
+ * - `scene.addCubeChild` (no key; the row menu's "Add Cube as child"): a cube as the last child of
+ *   the selected authored entity; selects it.
  *
  * Mounted once by App (the commands live as long as the page).
  */
@@ -24,6 +28,7 @@ import {
 import { getAppSelection, getSelection, setSelection } from '../selection/selection';
 import {
   entityItems,
+  entityKeysEnabled,
   focusScope,
   getHierarchyState,
   selectedEntityIds,
@@ -46,7 +51,11 @@ function selectedAuthored(): string[] {
   );
 }
 
-const inHierarchyWithSelection = () => scope() === 'hierarchy' && selectedAuthored().length > 0;
+const inSceneEditWithSelection = () =>
+  entityKeysEnabled(
+    typeof document === 'undefined' ? null : document.activeElement,
+    selectedAuthored().length > 0,
+  );
 
 export function useSceneCommands(): void {
   useCommand(
@@ -80,7 +89,7 @@ export function useSceneCommands(): void {
       const s = store();
       if (s && deleteEntities(s, selectedAuthored())) setSelection(getAppSelection(), []);
     },
-    inHierarchyWithSelection,
+    inSceneEditWithSelection,
   );
   useCommand(
     'scene.duplicate',
@@ -90,7 +99,7 @@ export function useSceneCommands(): void {
       const ids = s ? duplicateEntities(s, selectedAuthored()) : null;
       if (ids && ids.length > 0) setSelection(getAppSelection(), entityItems(ids));
     },
-    inHierarchyWithSelection,
+    inSceneEditWithSelection,
   );
   useCommand(
     'scene.rename',
@@ -99,7 +108,7 @@ export function useSceneCommands(): void {
       const id = selectedAuthored()[0];
       if (id) setRenaming(getHierarchyState(), id);
     },
-    inHierarchyWithSelection,
+    inSceneEditWithSelection,
   );
   useCommand(
     'scene.addCube',
@@ -107,9 +116,21 @@ export function useSceneCommands(): void {
     () => {
       const s = store();
       if (!s) return;
-      const id = addCube(s, selectedAuthored()[0] ?? null);
+      const id = addCube(s, null);
       if (id) setSelection(getAppSelection(), entityItems([id]));
     },
     () => store() !== null,
+  );
+  useCommand(
+    'scene.addCubeChild',
+    'Add cube as child',
+    () => {
+      const s = store();
+      const parent = selectedAuthored()[0];
+      if (!s || !parent) return;
+      const id = addCube(s, parent);
+      if (id) setSelection(getAppSelection(), entityItems([id]));
+    },
+    () => selectedAuthored().length > 0,
   );
 }

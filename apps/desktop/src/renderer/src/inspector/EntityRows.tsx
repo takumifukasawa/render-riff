@@ -16,7 +16,7 @@ import {
   setEntityValue,
   type ValueDrag,
 } from '../scene/scene-edits';
-import { eulerDegToQuat, quatToEulerDeg } from '../scene/rotation';
+import { eulerDegToQuat } from '../scene/rotation';
 import type { EditorScene } from '../scene/scene-store';
 import { FIELD_CLASS, Row, Toggle } from './controls';
 import {
@@ -27,6 +27,7 @@ import {
   type ComponentSectionRegistry,
 } from './entity-sections';
 import type { SectionSpec } from './inspector-model';
+import { getEulerHints, setEulerHint, shownEuler } from './euler-hint';
 import { NumberField } from './NumberField';
 
 export type EntityRowCtx = { entity: Entity; store: EditorScene; readOnly: boolean };
@@ -118,8 +119,14 @@ function VecRow(p: {
   );
 }
 
+/**
+ * Rotation in Euler degrees: the entity's last typed / dragged degrees while they still give the
+ * stored quaternion (euler-hint.ts; so values near |y| = 90 stay as typed), else computed from it.
+ */
 function RotationRow({ ctx }: { ctx: EntityRowCtx }) {
-  const euler = quatToEulerDeg(ctx.entity.transform.r);
+  const hints = getEulerHints();
+  const id = ctx.entity.id;
+  const euler = shownEuler(hints, id, ctx.entity.transform.r);
   return (
     <Axes>
       {AXES.map((n, i) => (
@@ -131,6 +138,7 @@ function RotationRow({ ctx }: { ctx: EntityRowCtx }) {
             encode={(v) => {
               const e = [...euler];
               e[i] = v;
+              setEulerHint(hints, id, e);
               return eulerDegToQuat(e);
             }}
             step={0.5}
