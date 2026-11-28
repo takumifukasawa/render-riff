@@ -178,7 +178,7 @@ export function FunctionTabs({
         tabIndex={active ? 0 : -1}
         data-function-id={f.id}
         data-error={error || undefined}
-        title={`${functionPath(f)} (Cmd/Ctrl+Shift+F: next)`}
+        title={`${functionPath(f)} (Ctrl+Tab or Cmd/Ctrl+Shift+F: next)`}
         ref={(el) => {
           if (el) tabRefs.current.set(f.id, el);
           else tabRefs.current.delete(f.id);
