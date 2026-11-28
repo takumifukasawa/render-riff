@@ -1,7 +1,7 @@
 # 0014: Scene document and editing (source of truth, edit ops, files, runtime layer)
 
 - Date: 2026-11-28
-- Status: adopted (Q17 pending the user's explicit confirmation)
+- Status: adopted (Q17 confirmed by the user 2026-11-28: "the output is just a renderer")
 - Related: 0011 #21 (entity model, `packages/scene`), 0011 #4 (scene view monitor window), 0013, plans/active/ui-redesign.md
 
 ## Context
