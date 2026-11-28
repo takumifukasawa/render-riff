@@ -17,7 +17,7 @@ import type { Page } from '@playwright/test';
 import { DEFAULT_GRADE_GLSL } from '@render-riff/render-graph/standard';
 import { BASE_GLSL, UNDEFINED_VAR_GLSL, expect, test } from './fixtures';
 import type { Hook } from './fixtures';
-import { activateTab, dockTab, toLayout, uiLayout } from './ui';
+import { activateTab, dockBoxes, dockTab, menuShowPanel, toLayout, uiLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -43,15 +43,6 @@ async function setEditorSize(
   return was;
 }
 
-/** Clicks Window > Panels > `id` in the application menu (main process; no OS menu). */
-async function menuShowPanel(hook: Hook, id: string): Promise<void> {
-  await hook.app.evaluate(({ Menu }, itemId) => {
-    const item = Menu.getApplicationMenu()?.getMenuItemById(itemId);
-    if (!item) throw new Error(`no menu item ${itemId}`);
-    item.click();
-  }, `panel:${id}`);
-}
-
 const SIZES = [
   { width: 760, height: 900 },
   { width: 1440, height: 900 },
@@ -69,6 +60,8 @@ const AREAS: Record<string, string> = {
   // V01: the error strip (under the header) and the narrow window's console line
   strip: '[data-slot="status"]',
   console: '[data-testid="console-status"]',
+  // U08: the Source panel (input, clip playback, recordings)
+  source: '[data-slot="source-panel"]',
 };
 
 type Overflow = { problems: string[]; found: Record<string, number> };
@@ -184,6 +177,7 @@ async function withInspectorOpen<T>(editor: Page, body: () => Promise<T>): Promi
 const RAIL_CONTENT: Record<string, string> = {
   project: '[data-slot="project-panel"]',
   hierarchy: '[data-slot="panel-placeholder"]',
+  source: '[data-slot="source-panel"]',
   inspector: '[data-slot="inspector"]',
   assets: '[data-slot="assets-panel"]',
   console: '[data-testid="console"]',
@@ -192,6 +186,7 @@ const RAIL_CONTENT: Record<string, string> = {
 const RAIL_LABEL: Record<string, string> = {
   project: 'Project',
   hierarchy: 'Hierarchy',
+  source: 'Source',
   inspector: 'Inspector',
   assets: 'Assets',
   console: 'Console',
@@ -235,7 +230,15 @@ test('narrow Production: labelled rail + resizable drawer + one console line; th
     await setEditorSize(hook, { width: 760, height: 900 });
     await expect.poll(() => narrowState(editor)).toBe('rail');
     // the side panels left the dock; the centre group (code) stayed
-    for (const t of ['Project', 'Hierarchy', 'Inspector', 'Assets', 'Console', 'Developer'])
+    for (const t of [
+      'Project',
+      'Hierarchy',
+      'Source',
+      'Inspector',
+      'Assets',
+      'Console',
+      'Developer',
+    ])
       await expect(dockTab(editor, t), t).toHaveCount(0);
     await expect(dockTab(editor, 'Code')).toBeVisible();
     await expect(editor.locator('.cm-editor[data-u07="1"]')).toBeVisible();
@@ -265,8 +268,12 @@ test('narrow Production: labelled rail + resizable drawer + one console line; th
       );
     const errorsBefore = await errors();
     expect(errorsBefore).toBeGreaterThanOrEqual(0);
+    // U08: the error line is a fixed slot here too: "OK" now, and the dock / code do not move
+    await expect(editor.getByTestId('error-line-ok')).toHaveText('OK');
+    const okBoxes = await dockBoxes(editor);
     expect((await hook.apply(UNDEFINED_VAR_GLSL)).status).toBe('compile-failed');
     await expect(editor.getByTestId('error-strip')).toBeVisible();
+    expect(await dockBoxes(editor)).toEqual(okBoxes);
     await expect.poll(errors).toBeGreaterThan(errorsBefore);
     await expect(status.getByTestId('console-status-latest')).toHaveText(
       /ERROR: .*acceleration\.glsl/,
@@ -274,6 +281,8 @@ test('narrow Production: labelled rail + resizable drawer + one console line; th
     if (shot) await editor.screenshot({ path: join(shot, 'u07-narrow-error.png') });
     expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
     await expect(editor.getByTestId('error-strip')).toHaveCount(0);
+    await expect(editor.getByTestId('error-line-ok')).toHaveText('OK');
+    expect(await dockBoxes(editor)).toEqual(okBoxes);
 
     // the console line opens the Console in the drawer
     await status.click();
@@ -411,6 +420,12 @@ test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows 
             }),
         );
         if (shot) await editor.screenshot({ path: join(shot, `u07-production-${size.width}.png`) });
+        // U08: the Source panel in its tab of the left group (220 px) fits too
+        await activateTab(editor, 'Source');
+        await expect
+          .poll(() => overflow(editor), { message: `Production ${at}, Source` })
+          .toMatchObject({ problems: [], found: { source: 1 } });
+        await activateTab(editor, 'Project');
       }
     }
   } finally {

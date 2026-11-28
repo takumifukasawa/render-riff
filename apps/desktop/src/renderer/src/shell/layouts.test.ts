@@ -28,10 +28,11 @@ describe('default layouts (U02, decision 0013)', () => {
     }
   });
 
-  it('Production: left Project|Hierarchy, centre Code|Scene|Game, bottom Console|Assets|Timeline|Developer, right Inspector', () => {
+  it('Production: left Project|Hierarchy|Source, centre Code|Scene|Game, bottom Console|Assets|Timeline|Developer, right Inspector', () => {
     const groups = tabsOf(DEFAULT_LAYOUTS.production).map((t) => t.panels);
     expect(groups).toEqual([
-      ['project', 'hierarchy'],
+      // U08: the input with its clip playback, next to the project and the scene tree
+      ['project', 'hierarchy', 'source'],
       ['code', 'scene-view', 'game-view'],
       // V01: the Timeline's place is reserved (decision 0013: "Timeline (later)")
       ['console', 'assets', 'timeline', 'developer'],
@@ -99,6 +100,9 @@ describe('default layouts (U02, decision 0013)', () => {
     expect(layoutForPanel('show', 'inspector')).toBe('production');
     expect(layoutForPanel('show', 'developer')).toBe('production');
     expect(layoutForPanel('production', 'show-deck')).toBe('show');
+    // U08: Source opens in the layout that is up (Show too, though only Production places it)
+    expect(layoutForPanel('show', 'source')).toBe('show');
+    expect(layoutForPanel('production', 'source')).toBe('production');
   });
 
   it('a closed panel goes back into its default group, else to its default side (U07)', () => {
@@ -110,7 +114,7 @@ describe('default layouts (U02, decision 0013)', () => {
       direction: 'within',
     });
     // the whole left group closed: back on the left, at its default width
-    expect(reAddPosition(prod, 'project', minus('project', 'hierarchy'))).toEqual({
+    expect(reAddPosition(prod, 'project', minus('project', 'hierarchy', 'source'))).toEqual({
       direction: 'left',
       initialWidth: 220,
     });
@@ -133,6 +137,17 @@ describe('default layouts (U02, decision 0013)', () => {
     });
     expect(reAddPosition(DEFAULT_LAYOUTS.show, 'inspector', ['code'])).toEqual({
       direction: 'right',
+    });
+    // U08: a panel Show does not place (Source) goes beside the deck, not beside the whole dock
+    expect(reAddPosition(DEFAULT_LAYOUTS.show, 'source', ['code', 'show-deck'])).toEqual({
+      referencePanel: 'show-deck',
+      direction: 'right',
+      initialWidth: 320,
+    });
+    // back into its own group in Production
+    expect(reAddPosition(prod, 'source', minus('source'))).toEqual({
+      referencePanel: 'project',
+      direction: 'within',
     });
   });
 

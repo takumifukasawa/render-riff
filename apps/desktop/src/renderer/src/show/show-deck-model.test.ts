@@ -9,6 +9,7 @@ import {
   RESERVED_DECK_ITEMS,
   deckLooks,
   faderBank,
+  faderValueText,
   midiParamLabel,
 } from './show-deck-model';
 
@@ -52,6 +53,19 @@ describe('show deck faders (U06, decision 0013: generated from the params MIDI b
     expect(b[0]).toMatchObject({ param: 'camera.cropOffset', label: 'crop offset', cc: 'ch1 cc0' });
     expect(b[3]).toMatchObject({ param: 'panic.mode', label: 'panic' });
     expect(b[4]).toMatchObject({ param: null, label: 'unbound' });
+  });
+
+  it('U08: the panic fader says the mode by its UI name (Off / Safe / Blackout), in thirds', () => {
+    const slot = DEFAULT_MIDI_TARGETS.indexOf('panic.mode');
+    const at = (v: number) => {
+      const slots = Array.from({ length: MIDI_SLOTS }, () => 0);
+      slots[slot] = v;
+      return faderBank('B', state({ slots })).find((f) => f.slot === slot)!.valueText;
+    };
+    expect([at(0), at(0.5), at(1)]).toEqual(['Off', 'Safe', 'Blackout']);
+    expect(faderValueText('panic.mode', 0.4)).toBe('Safe');
+    expect(faderValueText('background.frontFill', 0.25)).toBe('25%');
+    expect(faderValueText(null, 0.25)).toBe('25%');
   });
 
   it('every default target has a declared label (no raw id fallback)', () => {

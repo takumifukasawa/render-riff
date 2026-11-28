@@ -6,6 +6,7 @@
  */
 import type { CaptureStatus } from '../../../shared/capture';
 import type { PlacementState } from '../../../shared/output-placement';
+import { PANIC_DESCRIPTIONS, PANIC_NAMES } from '../../../shared/panic-keys';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import { errorStripSummary } from '../editor/error-strip-model';
 import type { EngineHud, EventOf, MidiStateEvent } from '../host/protocol';
@@ -133,13 +134,13 @@ export function panicEntry(prev: PanicMode, next: PanicMode): ConsoleEntry | nul
     return {
       level: 'warn',
       source: 'panic',
-      message: 'Bypass on: plain scene, no post / user passes',
+      message: `${PANIC_NAMES.bypass} on: ${PANIC_DESCRIPTIONS.bypass}`,
     };
   if (next === 'blackout')
     return {
       level: 'warn',
       source: 'panic',
-      message: 'Black on: the output draws black (everything keeps running)',
+      message: `${PANIC_NAMES.blackout} on: ${PANIC_DESCRIPTIONS.blackout}`,
     };
   return { level: 'info', source: 'panic', message: 'panic off: output restored' };
 }

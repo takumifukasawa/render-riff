@@ -4,6 +4,7 @@
 // instance as they found it.
 import type { Page } from '@playwright/test';
 import { expect } from './fixtures';
+import type { Hook } from './fixtures';
 
 export const uiLayout = (p: Page) => p.locator('[data-ui-layout]').getAttribute('data-ui-layout');
 export const dockTab = (p: Page, title: string) => p.locator('.dv-tab', { hasText: title });
@@ -57,4 +58,29 @@ export async function withDeveloper<T>(editor: Page, body: () => Promise<T>): Pr
     await activateTab(editor, 'Console');
     await toLayout(editor, was);
   }
+}
+
+/** Clicks Window > Panels > `id` in the application menu (main process; no OS menu). */
+export async function menuShowPanel(hook: Hook, id: string): Promise<void> {
+  await hook.app.evaluate(({ Menu }, itemId) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById(itemId);
+    if (!item) throw new Error(`no menu item ${itemId}`);
+    item.click();
+  }, `panel:${id}`);
+}
+
+/**
+ * U08: the boxes of the parts under the error line (the dock and the code editor), to assert that
+ * an error appearing / clearing moves nothing.
+ */
+export async function dockBoxes(editor: Page): Promise<Record<string, unknown>> {
+  const box = async (sel: string) => {
+    const b = await editor.locator(sel).first().boundingBox();
+    return b && { x: b.x, y: b.y, width: b.width, height: b.height };
+  };
+  return {
+    line: await box('[data-testid="error-line"]'),
+    dock: await box('[data-dock-narrow]'),
+    code: await box('.cm-editor'),
+  };
 }

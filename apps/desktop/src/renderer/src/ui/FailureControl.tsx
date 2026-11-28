@@ -3,6 +3,7 @@
 // line for what the output side is doing about a failure: GPU device recovery, a post pass that
 // was disabled (fallback blit) (developer panel since U03).
 import { useSyncExternalStore } from 'react';
+import { PANIC_DESCRIPTIONS, PANIC_NAMES } from '../../../shared/panic-keys';
 import { useCommand } from '../commands/window-commands';
 import { getEngineClient, latestEvent, useEngineEvent } from '../host/engine-client';
 import type { PanicMode } from '../host/panic';
@@ -37,8 +38,17 @@ const pressBlackout = () => pressPanic('blackout');
  * held key does not repeat (commands/window-commands.ts).
  */
 export function usePanicKeys(): void {
-  useCommand('panic.bypass', 'Panic: bypass (plain scene)', pressBypass);
-  useCommand('panic.blackout', 'Panic: blackout', pressBlackout);
+  // U08: the UI names (Safe / Blackout); the command ids stay
+  useCommand(
+    'panic.bypass',
+    `Panic: ${PANIC_NAMES.bypass} (${PANIC_DESCRIPTIONS.bypass})`,
+    pressBypass,
+  );
+  useCommand(
+    'panic.blackout',
+    `Panic: ${PANIC_NAMES.blackout} (${PANIC_DESCRIPTIONS.blackout})`,
+    pressBlackout,
+  );
 }
 
 const shownNow = (): PanicMode => shownPanicMode(enginePanic(), request, performance.now());

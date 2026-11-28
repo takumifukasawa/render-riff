@@ -1,28 +1,28 @@
 // The editor window's header bar (U04, decision 0013): above the dock in both layouts, slimmer in
-// Show. Project name, transport, status chips (text, not colour only), the layout switch and the
-// two latching panics. The layout switch and the panics run their named commands (the same as F5 /
-// the panic keys, decision 0013 addendum); the transport has no key or MIDI binding yet and calls
-// the capture API (it becomes a command when it gets one). Nothing here owns state beyond what it
-// shows.
-import { useEffect, useState } from 'react';
-import type { CaptureStatus } from '../../../shared/capture';
+// Show. Project name, status chips (text, not colour only), the layout switch and the two latching
+// panics, Safe and Blackout (U08 names). The layout switch and the panics run their named commands
+// (the same as F5 / the panic keys, decision 0013 addendum). U08: the transport moved into the
+// Source panel (playback is part of the input); the header keeps a source chip. Nothing here owns
+// state beyond what it shows.
 import {
   PANIC_BLACKOUT_LABEL,
   PANIC_BLACKOUT_SHOW_LABEL,
   PANIC_BYPASS_LABEL,
   PANIC_BYPASS_SHOW_LABEL,
+  PANIC_DESCRIPTIONS,
+  PANIC_NAMES,
 } from '../../../shared/panic-keys';
 import type { UiLayoutName } from '../../../shared/ui-layout';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
-import { appendConsoleLog, getConsoleLog } from '../console/console-log';
+import { sourceChip } from '../capture/source-model';
+import { useSource } from '../capture/source-store';
 import { useEngineEvent } from '../host/engine-client';
 import {
   captureChip,
   failureChip,
   midiChip,
   outputChip,
-  transportState,
   type Chip,
   type ChipTone,
 } from './header-model';
@@ -53,40 +53,6 @@ function ChipView({ chip, testId }: { chip: Chip; testId: string }) {
   );
 }
 
-/** Capture status pushes (null until the first one). */
-function useCaptureStatus(): CaptureStatus | null {
-  const [s, set] = useState<CaptureStatus | null>(null);
-  useEffect(() => window.api?.capture?.onStatus(set), []);
-  return s;
-}
-
-const playbackError = (what: string) => (e: unknown) =>
-  appendConsoleLog(getConsoleLog(), {
-    level: 'error',
-    source: 'playback',
-    message: `${what} failed: ${e instanceof Error ? e.message : String(e)}`,
-  });
-
-/** Play: resume a paused clip, else start the newest recording (looped). */
-async function play(paused: boolean): Promise<void> {
-  const api = window.api?.capture;
-  if (!api) return;
-  if (paused) {
-    await api.pausePlayback(false);
-    return;
-  }
-  const [newest] = await api.listRecordings();
-  if (!newest) {
-    appendConsoleLog(getConsoleLog(), {
-      level: 'warn',
-      source: 'playback',
-      message: 'nothing to play: no iPhone recordings yet (record one in the capture controls)',
-    });
-    return;
-  }
-  await api.play({ file: newest.file, loop: true });
-}
-
 export type HeaderProps = {
   layout: UiLayoutName;
   /** Shown in Production (the sketch folder until projects exist). */
@@ -95,17 +61,15 @@ export type HeaderProps = {
 
 export function Header({ layout, projectName }: HeaderProps) {
   const show = layout === 'show';
-  const capture = useCaptureStatus();
+  const { status: capture, recordings } = useSource();
   const placement = usePlacement();
   const midi = useEngineEvent('midi.state');
   const hud = useEngineEvent('hud.tick')?.engine;
   const panic = usePanicMode();
-  const t = transportState(capture?.playback);
   // V02: GPU loss / disabled passes / last good not restored, in both layouts (only when wrong)
   const gpu = failureChip(hud?.host, hud?.lastGood);
-  const hasCapture = Boolean(window.api?.capture);
   const run = (id: string) => () => void execCommand(getWindowCommands(), id);
-  // decision 0013: Show targets are at least 32 px (V02: the transport and the layout switch too)
+  // decision 0013: Show targets are at least 32 px (V02: the layout switch too)
   const target = show ? 'min-h-8' : 'min-h-6';
   const bypass = panic === 'bypass';
   const black = panic === 'blackout';
@@ -129,59 +93,9 @@ export function Header({ layout, projectName }: HeaderProps) {
           {projectName}
         </span>
       )}
-      <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Transport">
-        <button
-          type="button"
-          className={`${BTN} ${target}`}
-          data-testid="transport-play"
-          disabled={!hasCapture || !t.canPlay}
-          title={
-            t.state === 'paused'
-              ? 'Resume the iPhone clip'
-              : 'Play the newest iPhone recording, looped (pick another clip in the capture controls). Scene playback comes with the timeline.'
-          }
-          onClick={() => void play(t.state === 'paused').catch(playbackError('play'))}
-        >
-          Play
-        </button>
-        <button
-          type="button"
-          className={`${BTN} ${target}`}
-          data-testid="transport-pause"
-          disabled={!t.canPause}
-          title="Pause the iPhone clip (the output keeps rendering)"
-          onClick={() =>
-            void window.api?.capture?.pausePlayback(true).catch(playbackError('pause'))
-          }
-        >
-          Pause
-        </button>
-        <button
-          type="button"
-          className={`${BTN} ${target}`}
-          data-testid="transport-stop"
-          disabled={!t.canStop}
-          title="Stop the iPhone clip (back to the live feed)"
-          onClick={() => void window.api?.capture?.stopPlayback().catch(playbackError('stop'))}
-        >
-          Stop
-        </button>
-        {!show && (
-          <button
-            type="button"
-            className={`${BTN} ${target}`}
-            data-testid="transport-record"
-            disabled
-            title="Video recording is not built yet (iPhone recording is in the capture controls)"
-          >
-            Rec
-          </button>
-        )}
-        <span className="w-14 shrink-0 text-neutral-300" data-testid="transport-state">
-          {t.state}
-        </span>
-      </div>
       <div className="flex min-w-0 flex-wrap items-center gap-1" role="status" aria-label="Status">
+        {/* U08: what feeds the frames (picked in the Source panel) */}
+        <ChipView chip={sourceChip(capture, recordings)} testId="chip-source" />
         <ChipView chip={captureChip(capture)} testId="chip-iphone" />
         <ChipView chip={midiChip(midi)} testId="chip-midi" />
         <ChipView chip={outputChip(placement, hud ? hud.fps : null)} testId="chip-output" />
@@ -202,20 +116,22 @@ export function Header({ layout, projectName }: HeaderProps) {
           className={panicBtn(bypass)}
           data-testid="panic-bypass"
           aria-pressed={bypass}
-          title={`Panic Bypass, latching: plain scene, no post / user passes (${PANIC_BYPASS_SHOW_LABEL} or ${PANIC_BYPASS_LABEL})`}
+          aria-description={`Latching panic: ${PANIC_DESCRIPTIONS.bypass}`}
+          title={`${PANIC_NAMES.bypass}, latching panic: ${PANIC_DESCRIPTIONS.bypass} (${PANIC_BYPASS_SHOW_LABEL} or ${PANIC_BYPASS_LABEL})`}
           onClick={run('panic.bypass')}
         >
-          {bypass ? 'BYPASS ON' : 'Bypass'}
+          {bypass ? `${PANIC_NAMES.bypass.toUpperCase()} ON` : PANIC_NAMES.bypass}
         </button>
         <button
           type="button"
           className={panicBtn(black)}
           data-testid="panic-black"
           aria-pressed={black}
-          title={`Panic Black, latching: the output draws black, everything keeps running (${PANIC_BLACKOUT_SHOW_LABEL} or ${PANIC_BLACKOUT_LABEL})`}
+          aria-description={`Latching panic: ${PANIC_DESCRIPTIONS.blackout}`}
+          title={`${PANIC_NAMES.blackout}, latching panic: ${PANIC_DESCRIPTIONS.blackout} (${PANIC_BLACKOUT_SHOW_LABEL} or ${PANIC_BLACKOUT_LABEL})`}
           onClick={run('panic.blackout')}
         >
-          {black ? 'BLACK ON' : 'Black'}
+          {black ? `${PANIC_NAMES.blackout.toUpperCase()} ON` : PANIC_NAMES.blackout}
         </button>
       </div>
     </header>

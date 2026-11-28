@@ -10,7 +10,8 @@
  */
 import { FIELD_PARAMS } from '@render-riff/field';
 import { THROTTLE_PARAM } from '@render-riff/vfx';
-import type { ParamSchema } from '@render-riff/params';
+import { fromNormalized, type ParamDecl, type ParamSchema } from '@render-riff/params';
+import { panicName } from '../../../shared/panic-keys';
 import { POST_PARAM_SOURCES } from '../inspector/inspector-model';
 import type { MidiStateEvent } from '../host/protocol';
 import { PANIC_PARAMS } from '../host/panic';
@@ -35,14 +36,34 @@ const NAMESPACES: readonly (readonly [string, ParamSchema])[] = [
  * from the effect at run time) is `<lane> Throttle`. Unknown: the id itself.
  */
 export function midiParamLabel(id: string): string {
-  for (const [ns, schema] of NAMESPACES) {
-    if (!id.startsWith(`${ns}.`)) continue;
-    const decl = schema.get(id.slice(ns.length + 1));
-    if (decl) return decl.label;
-  }
+  const decl = midiParamDecl(id);
+  if (decl) return decl.label;
   const lane = /^vfx\.(.+)\.([^.]+)$/.exec(id);
   if (lane && lane[2] === THROTTLE_PARAM) return `${lane[1]} Throttle`;
   return id;
+}
+
+/** The declaration of global param `id` (a registered namespace), or undefined. */
+function midiParamDecl(id: string): ParamDecl | undefined {
+  for (const [ns, schema] of NAMESPACES) {
+    if (!id.startsWith(`${ns}.`)) continue;
+    const decl = schema.get(id.slice(ns.length + 1));
+    if (decl) return decl;
+  }
+  return undefined;
+}
+
+/**
+ * A fader's value text: the option an enum param is at (U08: the panic slot says "Off" / "Safe" /
+ * "Blackout", the UI names of `off` / `bypass` / `blackout`), else the slot value in percent.
+ */
+export function faderValueText(param: string | null, value: number): string {
+  const decl = param ? midiParamDecl(param) : undefined;
+  if (decl?.type === 'enum') {
+    const option = String(fromNormalized(decl, value));
+    return param === 'panic.mode' ? panicName(option) : option;
+  }
+  return `${Math.round(value * 100)}%`;
 }
 
 export type FaderSpec = {
@@ -79,7 +100,7 @@ export function faderBank(
       param,
       label: param ? midiParamLabel(param) : 'unbound',
       value,
-      valueText: `${Math.round(value * 100)}%`,
+      valueText: faderValueText(param, value),
       cc: b ? `ch${b.channel + 1} cc${b.cc}` : 'no CC',
       learning: midi?.learning === slot,
     };

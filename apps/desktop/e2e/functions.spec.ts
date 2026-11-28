@@ -154,12 +154,17 @@ test('switch between the free-particles acceleration and a lane update; both app
   await page.keyboard.insertText(LANE_BROKEN);
   await page.keyboard.press('Meta+Enter');
   await expect.poll(() => f.diags(LANE), { timeout: 20_000 }).toBeGreaterThan(0);
+  // U08: the error is on the fixed error line; its details open on demand
+  await expect(page.getByTestId('error-strip')).toBeVisible();
+  await page.getByTestId('error-strip-details').click();
   await expect(page.getByRole('list', { name: 'Diagnostics' })).toBeVisible();
+  await page.getByTestId('error-strip-details').click();
 
   // Back to the stage-1 function: unsaved edit restored, no lane diagnostics shown, apply works.
   await selectFunctionTab(page, FREE);
   await expect(editor).toContainText('* 4.0', { timeout: 10_000 });
   await expect(page.getByRole('list', { name: 'Diagnostics' })).toHaveCount(0);
+  await expect(page.getByTestId('error-strip')).toHaveCount(0);
   const revBefore = (await hook.stats()).computeRevision;
   await focusEditor();
   await page.keyboard.press('Meta+Enter');
@@ -171,7 +176,11 @@ test('switch between the free-particles acceleration and a lane update; both app
   // The lane's error is still there when switching back to it, with its text.
   await selectFunctionTab(page, LANE);
   await expect(editor).toContainText('nope', { timeout: 10_000 });
+  // U08: the lane's error is back on the error line (details on demand)
+  await expect(page.getByTestId('error-strip')).toBeVisible();
+  await page.getByTestId('error-strip-details').click();
   await expect(page.getByRole('list', { name: 'Diagnostics' })).toBeVisible();
+  await page.getByTestId('error-strip-details').click();
 
   // Cmd/Ctrl+Shift+F cycles back to the next function (wraps to the first).
   const order = await page.evaluate(() =>

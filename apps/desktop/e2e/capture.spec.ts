@@ -20,6 +20,7 @@ import type { CaptureStatus } from '../src/shared/capture';
 import type { CaptureLogEntry } from '../src/renderer/src/live/test-hooks';
 import { seedSketchRoot } from './sketch-root';
 import { appPages } from './fixtures';
+import { activateTab } from './ui';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = resolve(appDir, '../..');
@@ -138,16 +139,29 @@ async function recordClip(n: number): Promise<string> {
   return stopped.file!;
 }
 
-const transport = (id: 'play' | 'pause' | 'stop') => editor.getByTestId(`transport-${id}`);
+/** U08: the Source panel (Production's left group; the transport left the header). */
+const sourcePanel = () => editor.locator('[data-slot="source-panel"]');
+const sourceBtn = (id: 'play' | 'pause' | 'stop' | 'input-live' | 'input-clip' | 'input-none') =>
+  sourcePanel().getByTestId(`source-${id}`);
+async function showSource(): Promise<void> {
+  await activateTab(editor, 'Source');
+  await expect(sourcePanel()).toBeVisible();
+}
 
-test('V02: header Play with no recordings says so in the console (nothing starts)', async () => {
+test('U08: Source Play with no recordings says so in the panel and the console (nothing starts)', async () => {
   // first test of the file: the temp userData has no clips yet
   expect(await page.evaluate(() => window.api!.capture.listRecordings())).toEqual([]);
-  await transport('play').click();
+  await showSource();
+  await expect(sourcePanel().getByTestId('source-no-clips')).toBeVisible();
+  await sourceBtn('play').click();
+  await expect(sourcePanel().getByTestId('source-error')).toContainText('nothing to play');
   await expect(
     editor.getByTestId('console-line').filter({ hasText: 'nothing to play' }),
   ).toHaveCount(1);
-  await expect(editor.getByTestId('transport-state')).toHaveText('stopped');
+  // the input switch says the same for "Recorded clip"
+  await sourceBtn('input-clip').click();
+  await expect(sourcePanel().getByTestId('source-position')).toHaveText('stopped');
+  await expect(editor.getByTestId('chip-source')).toHaveText('Source: none');
   expect((await status())?.playback?.active ?? false).toBe(false);
 });
 
@@ -282,13 +296,20 @@ test('T317: capture controls keep their layout when playback starts', async () =
     const stopped = await page.evaluate(() => window.api!.capture.stopRecording());
 
     const bar = editor.locator('[data-slot="capture-controls"]');
+    await showSource();
+    // U08: the playback controls are the Source panel's; neither it nor the bar shifts
     const targets = {
       bar,
       record: bar.getByRole('button', { name: /^(Record|Stop rec)$/ }),
-      select: bar.getByLabel('Recorded clip'),
-      loop: bar.getByLabel('Loop'),
-      play: bar.getByRole('button', { name: 'Play', exact: true }),
-      stop: bar.getByRole('button', { name: 'Stop', exact: true }),
+      live: sourceBtn('input-live'),
+      clip: sourceBtn('input-clip'),
+      none: sourceBtn('input-none'),
+      loop: sourcePanel().getByTestId('source-loop'),
+      play: sourceBtn('play'),
+      pause: sourceBtn('pause'),
+      stop: sourceBtn('stop'),
+      seek: sourcePanel().getByTestId('source-seek'),
+      position: sourcePanel().getByTestId('source-position'),
     };
     const measure = async () => {
       const out: Record<string, { x: number; y: number; width: number; height: number }> = {};
@@ -300,19 +321,23 @@ test('T317: capture controls keep their layout when playback starts', async () =
       return out;
     };
     const file = stopped.file!;
-    await expect(targets.select.locator(`option[value="${file}"]`)).toHaveCount(1);
-    await targets.select.selectOption(file);
+    const row = sourcePanel().locator(`[data-file="${file}"]`);
+    await expect(row).toHaveCount(1); // listed again when the recording ended
+    await row.click();
+    await expect(row).toHaveAttribute('aria-pressed', 'true');
     const shot = process.env.T317_SHOT; // optional: save before/after screenshots of the bar
     if (shot) await bar.screenshot({ path: `${shot}-idle.png` });
     const idle = await measure();
 
     await page.evaluate((f) => window.api!.capture.play({ file: f, loop: true }), file);
-    await expect(bar.locator('[data-slot="play-state"]')).toContainText('playing');
-    await expect(bar.locator('[data-slot="play-seek"]')).toBeEnabled();
+    await expect(targets.position).toContainText('playing');
+    await expect(targets.seek).toBeEnabled();
+    await expect(editor.getByTestId('chip-source')).toHaveText(/^Source: Clip ▶ \d+:\d\d$/);
     const playing = await measure();
     if (shot) await bar.screenshot({ path: `${shot}-playing.png` });
     await page.evaluate(() => window.api!.capture.pausePlayback(true));
-    await expect(bar.locator('[data-slot="play-state"]')).toContainText('paused');
+    await expect(targets.position).toContainText('paused');
+    await expect(editor.getByTestId('chip-source')).toHaveText(/^Source: Clip paused \d+:\d\d$/);
     const paused = await measure();
 
     for (const state of [playing, paused]) {
@@ -341,15 +366,18 @@ test('T319: the connection chip has a fixed-width slot: controls never shift on 
   const sender = await startSender([]);
   try {
     const bar = editor.locator('[data-slot="capture-controls"]');
+    await showSource();
     const targets = {
       chip: bar.locator('[data-slot="capture-conn"]'),
       detail: bar.locator('[data-slot="capture-conn-detail"]'),
       record: bar.getByRole('button', { name: /^(Record|Stop rec)$/ }),
-      select: bar.getByLabel('Recorded clip'),
-      loop: bar.getByLabel('Loop'),
-      play: bar.getByRole('button', { name: 'Play', exact: true }),
-      stop: bar.getByRole('button', { name: 'Stop', exact: true }),
-      seek: bar.locator('[data-slot="play-seek"]'),
+      // U08: the Source panel's controls (its link line changes with the connection)
+      live: sourceBtn('input-live'),
+      link: sourcePanel().getByTestId('source-link'),
+      loop: sourcePanel().getByTestId('source-loop'),
+      play: sourceBtn('play'),
+      stop: sourceBtn('stop'),
+      seek: sourcePanel().getByTestId('source-seek'),
     };
     const measure = async () => {
       const out: Record<string, { x: number; y: number; width: number; height: number }> = {};
@@ -388,7 +416,7 @@ test('T319: the connection chip has a fixed-width slot: controls never shift on 
 
 // Last in the file: `stats.reconnects` counts every connect after the app's first one
 // (shared/capture.ts), and the reconnect test above expects to be the second connect.
-test('V02: header transport: Play starts the NEWEST clip looped, Pause / Play resume, Stop', async () => {
+test('U08: Source panel: Play starts the NEWEST clip looped, Pause / Resume, Stop; the input switch and the header chip', async () => {
   const sender = await startSender([]);
   try {
     await connect(sender.port);
@@ -398,27 +426,51 @@ test('V02: header transport: Play starts the NEWEST clip looped, Pause / Play re
       .toBeGreaterThanOrEqual(10);
     const older = await recordClip(20);
     const newer = await recordClip(20);
-    // the header's assumption: listRecordings() is newest first
+    // the default pick: listRecordings() is newest first
     const list = await page.evaluate(() => window.api!.capture.listRecordings());
     expect(list.map((c) => c.file).indexOf(newer)).toBe(0);
     expect(list.map((c) => c.file)).toContain(older);
+    await showSource();
+    const chip = editor.getByTestId('chip-source');
+    const position = sourcePanel().getByTestId('source-position');
+    await expect(chip).toHaveText('Source: Live');
+    await expect(sourceBtn('input-live')).toHaveAttribute('aria-pressed', 'true');
+    // the panel and the Assets panel list the same recordings (one shared list)
+    await expect(sourcePanel().locator(`[data-file="${newer}"]`)).toHaveCount(1);
+    await expect(sourcePanel().locator(`[data-file="${older}"]`)).toHaveCount(1);
 
-    await transport('play').click();
+    await sourceBtn('play').click();
     await expect.poll(async () => (await status())?.playback?.file).toBe(newer);
     expect((await status())!.playback!.loop).toBe(true);
-    await expect(editor.getByTestId('transport-state')).toHaveText('playing');
-    await expect(transport('play')).toBeDisabled();
+    await expect(position).toContainText('playing');
+    await expect(chip).toHaveText(/^Source: Clip ▶ /);
+    await expect(sourceBtn('input-clip')).toHaveAttribute('aria-pressed', 'true');
+    await expect(sourceBtn('play')).toBeDisabled();
 
-    await transport('pause').click();
+    await sourceBtn('pause').click();
     await expect.poll(async () => (await status())?.playback?.paused).toBe(true);
-    await expect(editor.getByTestId('transport-state')).toHaveText('paused');
-    await transport('play').click(); // resume the same clip, not a new start
+    await expect(position).toContainText('paused');
+    await expect(sourceBtn('play')).toHaveText('Resume');
+    await sourceBtn('play').click(); // resume the same clip, not a new start
     await expect.poll(async () => (await status())?.playback?.paused).toBe(false);
     expect((await status())!.playback!.file).toBe(newer);
 
-    await transport('stop').click();
+    await sourceBtn('stop').click();
     await expect.poll(async () => (await status())?.playback?.active).toBe(false);
-    await expect(editor.getByTestId('transport-state')).toHaveText('stopped');
+    await expect(position).toHaveText('stopped');
+    await expect(chip).toHaveText('Source: Live');
+
+    // the input switch: a chosen older clip, back to live, then none (drops the link)
+    await sourcePanel().locator(`[data-file="${older}"]`).click();
+    await sourceBtn('input-clip').click();
+    await expect.poll(async () => (await status())?.playback?.file).toBe(older);
+    await sourceBtn('input-live').click();
+    await expect.poll(async () => (await status())?.playback?.active).toBe(false);
+    await expect(chip).toHaveText('Source: Live');
+    await sourceBtn('input-none').click();
+    await expect.poll(async () => (await status())?.state).toBe('idle');
+    await expect(chip).toHaveText('Source: none');
+    await expect(sourceBtn('input-none')).toHaveAttribute('aria-pressed', 'true');
   } finally {
     // disconnect before the sender goes away: otherwise the link retries it and the reconnect
     // counter the next test reads has grown already

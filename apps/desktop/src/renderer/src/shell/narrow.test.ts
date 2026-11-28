@@ -25,6 +25,7 @@ describe('narrow window (U07)', () => {
     expect(RAIL_PANELS).toEqual([
       'project',
       'hierarchy',
+      'source',
       'inspector',
       'assets',
       'console',

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CaptureStatus, RecordingInfo } from '../../../shared/capture';
-import { clampSeekIndex, clipLabel, formatElapsed, summarizeConnection } from './controls-model';
+import { useEffect, useState } from 'react';
+import { formatElapsed, summarizeConnection } from './controls-model';
+import { useSource } from './source-store';
 
 /**
  * V03 (0013: control borders >= 3:1, Show targets >= 32 px): the inspector's control colours with
@@ -13,9 +13,11 @@ const EDGE = 'rounded border border-vj-control-border bg-vj-control-bg text-vj-c
 const BTN = `inline-flex h-5 shrink-0 items-center justify-center whitespace-nowrap px-2 ${EDGE} hover:brightness-125 disabled:cursor-not-allowed disabled:opacity-50 ${SHOW_32}`;
 
 /**
- * Operator controls for recording / playback (Tailwind, operator layer only): Record / Stop with
- * elapsed time, the clip list, Play / Loop / Stop. Talks to `window.api.capture`; frames reach
- * the renderer through the usual capture source, nothing here touches them.
+ * Operator controls for the iPhone link and recording (Tailwind, operator layer only): the link
+ * state (opens the capture debug view) and Record / Stop with elapsed time. U08: clip playback
+ * (clip list, Play / Pause / Stop, Loop, seek) moved to the Source panel (`SourcePanel.tsx`).
+ * Talks to `window.api.capture`; frames reach the renderer through the usual capture source,
+ * nothing here touches them.
  */
 const TONE: Record<string, string> = {
   idle: 'bg-neutral-800 text-neutral-300',
@@ -29,57 +31,22 @@ export type CaptureControlsProps = {
   /**
    * V02, Show layout (decision 0013 "no developer readouts"): only what a performer needs here,
    * recording (Record / Stop rec, elapsed, dropped frames, errors). The link state is the header's
-   * iPhone chip; playback is the header transport; the connection detail / capture debug link, the
-   * clip list, seek and the frame counts are Production tools.
+   * iPhone chip; playback is the Source panel (U08); the connection detail / capture debug link and
+   * the frame counts are Production tools.
    */
   show?: boolean;
 };
 
 export function CaptureControls({ onOpenDebug, show = false }: CaptureControlsProps = {}) {
   const api = window.api?.capture;
-  const [status, setStatus] = useState<CaptureStatus | null>(null);
-  const [clips, setClips] = useState<RecordingInfo[]>([]);
-  const [selected, setSelected] = useState('');
-  const [loop, setLoop] = useState(true);
+  // U08: the window's shared capture status (capture/source-store.ts; it also re-lists the
+  // recordings when one ends, for the Source and Assets panels)
+  const { status } = useSource();
   const [error, setError] = useState<string | null>(null);
   const [, tick] = useState(0);
 
-  const applyList = useCallback((list: RecordingInfo[]) => {
-    setClips(list);
-    setSelected((cur) => (list.some((c) => c.file === cur) ? cur : (list[0]?.file ?? '')));
-  }, []);
-  const refresh = useCallback(() => {
-    api
-      ?.listRecordings()
-      .then(applyList)
-      .catch((e: unknown) => setError(String(e)));
-  }, [api, applyList]);
-
-  const wasRecording = useRef(false);
-  useEffect(() => {
-    if (!api) return;
-    api
-      .listRecordings()
-      .then(applyList)
-      .catch((e: unknown) => setError(String(e)));
-    return api.onStatus((s) => {
-      setStatus(s);
-      // Re-list when a recording ends (also when it stopped by itself at maxSeconds).
-      const active = s.recording?.active === true;
-      if (wasRecording.current && !active) {
-        api
-          .listRecordings()
-          .then(applyList)
-          .catch((e: unknown) => setError(String(e)));
-      }
-      wasRecording.current = active;
-    });
-  }, [api, applyList]);
-
   const rec = status?.recording;
-  const play = status?.playback;
   const recording = rec?.active === true;
-  const playing = play?.active === true;
 
   // Smooth elapsed display between the ~2 Hz status pushes.
   useEffect(() => {
@@ -145,75 +112,6 @@ export function CaptureControls({ onOpenDebug, show = false }: CaptureControlsPr
         {rec && rec.droppedToDisk > 0 ? ` · ${rec.droppedToDisk} dropped` : ''}
         {rec?.error ? ` · ${rec.error}` : ''}
       </span>
-      {!show && (
-        <>
-          <span className="opacity-40">|</span>
-          <select
-            className={`h-5 w-72 max-w-full shrink-0 px-1 ${EDGE} ${SHOW_32}`}
-            value={selected}
-            onChange={(e) => setSelected(e.target.value)}
-            onFocus={refresh}
-            aria-label="Recorded clip"
-          >
-            {clips.length === 0 ? <option value="">no clips</option> : null}
-            {clips.map((c) => (
-              <option key={c.file} value={c.file}>
-                {clipLabel(c)}
-              </option>
-            ))}
-          </select>
-          <label className={`flex shrink-0 items-center gap-1 ${SHOW_32}`}>
-            <input
-              type="checkbox"
-              className="h-4 w-4 accent-emerald-500"
-              checked={loop}
-              onChange={(e) => setLoop(e.target.checked)}
-            />
-            Loop
-          </label>
-          <button
-            className={BTN}
-            disabled={!selected}
-            onClick={run(() => api.play({ file: selected, loop }))}
-          >
-            Play
-          </button>
-          <button className={BTN} disabled={!playing} onClick={run(() => api.stopPlayback())}>
-            Stop
-          </button>
-          <button
-            className={`${BTN} w-16`}
-            data-slot="play-pause"
-            disabled={!playing}
-            onClick={run(() => api.pausePlayback(!play?.paused))}
-          >
-            {playing && play.paused ? 'Resume' : 'Pause'}
-          </button>
-          <input
-            type="range"
-            aria-label="Seek"
-            data-slot="play-seek"
-            className={`h-4 w-40 shrink-0 accent-emerald-500 ${SHOW_32}`}
-            disabled={!playing}
-            min={0}
-            max={playing ? Math.max(0, play.count - 1) : 0}
-            step={1}
-            value={playing ? clampSeekIndex(play.index, play.count) : 0}
-            onChange={(e) =>
-              playing &&
-              run(() => api.seekPlayback(clampSeekIndex(Number(e.target.value), play.count)))()
-            }
-          />
-          <span
-            className="inline-block w-48 max-w-full shrink-0 truncate font-mono tabular-nums opacity-80"
-            data-slot="play-state"
-          >
-            {playing
-              ? `${play.paused ? 'paused' : 'playing'} ${Math.max(0, play.index) + 1}/${play.count}${play.loop ? ` · loop ${play.loops + 1}` : ''}`
-              : 'stopped'}
-          </span>
-        </>
-      )}
       {error ? <span className="min-w-0 truncate text-red-400">{error}</span> : null}
     </div>
   );

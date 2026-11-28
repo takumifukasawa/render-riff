@@ -1,13 +1,13 @@
 /**
  * Assets panel (U05, Production layout's bottom dock): read-only lists of the LUT files the grade
  * LUT field can load (`<sketch>/<name>.cube` under the sketches root, listed by main: editor role
- * only) and the recordings recording playback lists. Choosing a LUT loads it through the existing
+ * only) and the recordings the Source panel plays (U08: the same shared list). Choosing a LUT loads it through the existing
  * `grade.lut` command (the same as typing its path into the grade LUT field). A list whose source
  * has nothing says "none yet".
  */
 import { useCallback, useEffect, useState } from 'react';
-import type { RecordingInfo } from '../../../shared/capture';
 import type { LutFileInfo } from '../../../shared/preload-api';
+import { getSourceStore, refreshRecordingsSourceStore, useSource } from '../capture/source-store';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
 import { assetRows, type AssetRow } from './project-model';
 
@@ -30,15 +30,18 @@ function RowText({ row }: { row: AssetRow }) {
 
 export function AssetsPanel() {
   const [luts, setLuts] = useState<LutFileInfo[]>([]);
-  const [recordings, setRecordings] = useState<RecordingInfo[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  // U08: the recordings are the window's shared list (capture/source-store.ts, also the Source
+  // panel's), not a second listing
+  const { recordings, listError } = useSource();
+  const [lutError, setError] = useState<string | null>(null);
+  const error = lutError ?? listError;
   const post = useEngineEvent('hud.tick')?.engine.post;
   const lutPath = typeof post?.['grade.lut.path'] === 'string' ? post['grade.lut.path'] : '';
 
   const refresh = useCallback(() => {
     const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
     void window.api?.assets?.listLuts().then(setLuts, fail);
-    void window.api?.capture?.listRecordings().then(setRecordings, fail);
+    void refreshRecordingsSourceStore(getSourceStore());
   }, []);
   useEffect(refresh, [refresh]);
 

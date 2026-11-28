@@ -28,3 +28,11 @@
 [data-ui-layout='show'] .rr-dock {
   --dv-tabs-and-actions-container-height: 32px;
 }
+/* U08: a closable tab in Show (e.g. Source opened from Window > Panels) has a 32 px close target */
+[data-ui-layout='show'] .rr-dock .dv-default-tab-action {
+  min-width: 32px;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

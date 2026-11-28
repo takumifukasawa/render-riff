@@ -1,8 +1,8 @@
 /**
  * The header bar's text (U04, decision 0013): status chips that say their state in words (colour
- * only adds to it), and the transport state. Pure; header/Header.tsx renders it.
+ * only adds to it). U08: the clip playback state moved to capture/source-model.ts. Pure; header/Header.tsx renders it.
  */
-import type { CaptureStatus, PlaybackStatus } from '../../../shared/capture';
+import type { CaptureStatus } from '../../../shared/capture';
 import type { PlacementState } from '../../../shared/output-placement';
 import type { EngineHud, MidiStateEvent } from '../host/protocol';
 import type { HostStats } from '../host/render-host';
@@ -73,20 +73,6 @@ export function outputChip(s: PlacementState | null, fps: number | null): Chip {
     tone: s.fellBack ? 'warn' : 'ok',
     detail: outputDescription(s),
   };
-}
-
-export type TransportState = {
-  state: 'stopped' | 'playing' | 'paused';
-  /** Play starts the newest clip, or resumes a paused one. */
-  canPlay: boolean;
-  canPause: boolean;
-  canStop: boolean;
-};
-
-export function transportState(p: PlaybackStatus | undefined): TransportState {
-  if (!p?.active) return { state: 'stopped', canPlay: true, canPause: false, canStop: false };
-  if (p.paused) return { state: 'paused', canPlay: true, canPause: false, canStop: true };
-  return { state: 'playing', canPlay: false, canPause: true, canStop: true };
 }
 
 /**

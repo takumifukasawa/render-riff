@@ -26,3 +26,19 @@ export const PANIC_BYPASS_SHOW_LABEL = 'Cmd/Ctrl+.';
 export const PANIC_BLACKOUT_SHOW_LABEL = 'Cmd/Ctrl+Shift+.';
 export const PANIC_BYPASS_SHOW_PLAYWRIGHT = 'Control+Period';
 export const PANIC_BLACKOUT_SHOW_PLAYWRIGHT = 'Control+Shift+Period';
+
+/**
+ * U08 (decision 0013 addendum "user try-out"): what the UI calls the two panics. The mode values
+ * stay `bypass` / `blackout` (protocol, MIDI slot thirds, command ids `panic.bypass` /
+ * `panic.blackout`); every user-visible text (buttons, command titles, console lines, the deck)
+ * uses these names and descriptions.
+ */
+export const PANIC_NAMES = { off: 'Off', bypass: 'Safe', blackout: 'Blackout' } as const;
+/** What each panic does, for tooltips and accessible descriptions. */
+export const PANIC_DESCRIPTIONS = {
+  bypass: 'user code and post effects off: the plain scene',
+  blackout: 'the output goes black (everything keeps running underneath)',
+} as const;
+/** A panic mode's display name (`off` / `bypass` / `blackout`; anything else as it is). */
+export const panicName = (mode: string): string =>
+  (PANIC_NAMES as Record<string, string>)[mode] ?? mode;

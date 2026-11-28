@@ -1,9 +1,13 @@
 // U04 (decision 0013): the header bar, the Console panel, the error strip and the latching panics.
 //  - the header chips say their state in text (iPhone, MIDI, output), in both layouts
-//  - Black latches and releases (header button and Cmd/Ctrl+Shift+.): output pixels black, then
-//    not; the simulation keeps running; Bypass latches with Cmd/Ctrl+.
+//  - Blackout latches and releases (header button and Cmd/Ctrl+Shift+.): output pixels black, then
+//    not; the simulation keeps running; Safe latches with Cmd/Ctrl+. (U08: the UI names of Black /
+//    Bypass, each with a description)
 //  - a compile error shows the strip ("last good still running") and a console line; fixing it
 //    clears the strip
+//  - U08: the error line is a fixed slot ("OK" when nothing fails): an error appearing / clearing
+//    moves neither the dock nor the code editor, in both layouts; the header shows a source chip
+//    instead of the transport (playback is in the Source panel)
 import type { Page } from '@playwright/test';
 import { BASE_GLSL, UNDEFINED_VAR_GLSL, expect, test } from './fixtures';
 import type { Hook } from './fixtures';
@@ -12,7 +16,7 @@ import {
   PANIC_BYPASS_SHOW_PLAYWRIGHT,
 } from '../src/shared/panic-keys';
 import type { HostStats } from '../src/renderer/src/host/render-host';
-import { toLayout } from './ui';
+import { dockBoxes, toLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -46,7 +50,7 @@ async function inProduction(editor: Page, body: () => Promise<void>) {
   }
 }
 
-test('header: status chips show text in both layouts; record is a disabled placeholder', async ({
+test('header: status chips show text in both layouts; the source chip replaced the transport', async ({
   hook,
 }) => {
   const { editor } = hook;
@@ -60,9 +64,26 @@ test('header: status chips show text in both layouts; record is a disabled place
       /^Output: .+ · (windowed|fullscreen) · \d+ fps$/,
       { timeout: 10_000 },
     );
-    await expect(header.getByTestId('panic-bypass')).toHaveText('Bypass');
-    await expect(header.getByTestId('panic-black')).toHaveText('Black');
-    await expect(header.getByTestId('transport-state')).toHaveText('stopped');
+    // U08: what feeds the frames; no Play / Pause / Stop / Rec in the header any more
+    await expect(header.getByTestId('chip-source')).toHaveText(/^Source: (Live|Clip|none)/);
+    for (const id of ['transport-play', 'transport-pause', 'transport-stop', 'transport-record'])
+      await expect(header.getByTestId(id), id).toHaveCount(0);
+    // U08: the panics are Safe / Blackout, each saying what it does
+    const safe = header.getByTestId('panic-bypass');
+    const blackout = header.getByTestId('panic-black');
+    await expect(safe).toHaveText('Safe');
+    await expect(blackout).toHaveText('Blackout');
+    await expect(safe).toHaveAttribute(
+      'title',
+      /^Safe, latching panic: user code and post effects off/,
+    );
+    await expect(safe).toHaveAttribute('aria-description', /user code and post effects off/);
+    await expect(blackout).toHaveAttribute(
+      'title',
+      /^Blackout, latching panic: the output goes black/,
+    );
+    await expect(blackout).toHaveAttribute('aria-description', /the output goes black/);
+    await expect(safe).toHaveAccessibleDescription(/user code and post effects off/);
   };
   await expect(header).toHaveAttribute('data-variant', 'slim');
   await check();
@@ -70,12 +91,11 @@ test('header: status chips show text in both layouts; record is a disabled place
     await expect(header).toHaveAttribute('data-variant', 'full');
     await check();
     await expect(header.getByTestId('header-project')).toHaveText(/^sketches\//);
-    await expect(header.getByTestId('transport-record')).toBeDisabled();
     await expect(editor.getByTestId('console')).toBeVisible();
   });
 });
 
-test('panic Black latches and releases (button and Cmd/Ctrl+Shift+.); the editor and the simulation keep running', async ({
+test('panic Blackout latches and releases (button and Cmd/Ctrl+Shift+.); the editor and the simulation keep running', async ({
   hook,
 }) => {
   const { editor } = hook;
@@ -85,7 +105,7 @@ test('panic Black latches and releases (button and Cmd/Ctrl+Shift+.); the editor
   await black.click();
   await expect.poll(() => panicMode(hook)).toBe('blackout');
   await expect(black).toHaveAttribute('aria-pressed', 'true');
-  await expect(black).toHaveText('BLACK ON');
+  await expect(black).toHaveText('BLACKOUT ON');
   await hook.waitFrames(3);
   expect(await meanCanvas(hook)).toBe(0);
   const a = await hook.particles(8);
@@ -114,7 +134,7 @@ test('panic Black latches and releases (button and Cmd/Ctrl+Shift+.); the editor
   expect(await meanCanvas(hook)).toBeGreaterThan(0);
   await editor.keyboard.press(PANIC_BYPASS_SHOW_PLAYWRIGHT);
   await expect.poll(() => panicMode(hook)).toBe('bypass');
-  await expect(editor.getByTestId('panic-bypass')).toHaveText('BYPASS ON');
+  await expect(editor.getByTestId('panic-bypass')).toHaveText('SAFE ON');
   await editor.keyboard.press(PANIC_BYPASS_SHOW_PLAYWRIGHT);
   await expect.poll(() => panicMode(hook)).toBe('off');
   // the code was not changed by the keys
@@ -164,7 +184,7 @@ test('V02: panics latch: a held key (auto-repeat) does not flip them; two quick 
     await expect(black).toHaveAttribute('aria-pressed', 'false');
     await hook.waitFrames(5);
     await expect.poll(() => panicMode(hook)).toBe('off');
-    await expect(black).toHaveText('Black');
+    await expect(black).toHaveText('Blackout');
   } finally {
     await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.setPanic('off'));
   }
@@ -209,4 +229,45 @@ test('a compile error shows the error strip and a console line; fixing it clears
     await editor.getByTestId('console-clear').click();
     await expect(editor.getByTestId('console-line')).toHaveCount(0);
   });
+});
+
+test('U08: the error line is a fixed slot: OK when fine, red on error, and nothing below moves (both layouts)', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  const line = editor.getByTestId('error-line');
+  try {
+    for (const layout of ['show', 'production'] as const) {
+      await toLayout(editor, layout);
+      expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
+      await expect(line).toHaveAttribute('data-state', 'ok');
+      const ok = editor.getByTestId('error-line-ok');
+      await expect(ok).toHaveText('OK');
+      // decision 0013: never under 11 px (the contrast of the muted token is a unit test)
+      expect(
+        await ok.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
+      ).toBeGreaterThanOrEqual(11);
+      const before = await dockBoxes(editor);
+      expect(before['line'], layout).not.toBeNull();
+
+      expect((await hook.apply(UNDEFINED_VAR_GLSL)).status).toBe('compile-failed');
+      await expect(line).toHaveAttribute('data-state', 'error');
+      await expect(editor.getByTestId('error-strip-message')).toHaveText(/acceleration\.glsl:\d+/);
+      await expect(ok).toHaveCount(0);
+      expect(await dockBoxes(editor), `${layout}: error`).toEqual(before);
+      // the details open over the dock, not above it
+      await editor.getByTestId('error-strip-details').click();
+      await expect(editor.getByTestId('error-strip-details-panel')).toBeVisible();
+      expect(await dockBoxes(editor), `${layout}: details`).toEqual(before);
+      await editor.getByTestId('error-strip-details').click();
+      await expect(editor.getByTestId('error-strip-details-panel')).toHaveCount(0);
+
+      expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
+      await expect(line).toHaveAttribute('data-state', 'ok');
+      expect(await dockBoxes(editor), `${layout}: fixed`).toEqual(before);
+    }
+  } finally {
+    expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
+    await toLayout(editor, 'show');
+  }
 });
