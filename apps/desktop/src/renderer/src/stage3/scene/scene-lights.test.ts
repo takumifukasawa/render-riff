@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { defaultScene, rotationFromZ, type Entity, type Scene } from '@render-riff/scene';
 import { LIGHT_FLOATS, LIGHT_KIND_POINT } from '@render-riff/render-graph/standard';
 import { srgbToLinear } from '@render-riff/gpu-pass';
@@ -91,5 +91,47 @@ describe('scene lights: shadow light (T415)', () => {
     const none: Scene = { version: 1, entities: scene.entities.slice(0, 2) };
     syncSceneLights(s, { scene: none, runtime: empty(), revision: 2 });
     expect(s.list.shadow).toBe(-1);
+  });
+});
+
+describe('scene lights: unreadable light fields (R411, review 4b A1)', () => {
+  const id = {
+    t: [0, 0, 0] as [number, number, number],
+    r: [0, 0, 0, 1] as [number, number, number, number],
+    s: [1, 1, 1] as [number, number, number],
+  };
+  const bad = (l: unknown): Entity['components']['light'] => l as Entity['components']['light'];
+  it('skips a light without intensity / colour (no throw), keeps the good ones, warns once per entity', () => {
+    const scene: Scene = {
+      version: 1,
+      entities: [
+        light('empty', bad({}), id),
+        light('noIntensity', bad({ kind: 'directional', color: [1, 1, 1] }), id),
+        light('nullIntensity', bad({ kind: 'point', color: [1, 1, 1], intensity: null }), id),
+        light('red', bad({ kind: 'point', color: 'red', intensity: 1 }), id),
+        light('ok', { kind: 'point', color: [1, 1, 1], intensity: 2 }, id),
+      ],
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const s = createSceneLights();
+      expect(() => syncSceneLights(s, { scene, runtime: empty(), revision: 1 })).not.toThrow();
+      expect(s.list.count).toBe(1);
+      expect(s.revision).toBe(1);
+      expect(warn).toHaveBeenCalledTimes(4);
+      // a later revision with the same bad entities does not warn again
+      syncSceneLights(s, { scene, runtime: empty(), revision: 2 });
+      expect(warn).toHaveBeenCalledTimes(4);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+  it('an unresolved or non-finite param intensity packs as 1, not NaN', () => {
+    const scene: Scene = {
+      version: 1,
+      entities: [light('p', { kind: 'point', color: [1, 1, 1], intensity: { param: 'x.k' } }, id)],
+    };
+    const { lights } = sceneLightRecords({ scene, runtime: empty(), revision: 1 }, () => NaN);
+    expect(lights[0]!.intensity).toBe(1);
   });
 });

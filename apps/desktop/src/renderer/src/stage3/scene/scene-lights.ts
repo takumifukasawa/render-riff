@@ -15,6 +15,9 @@
  *   layer first) is the shadow map's light.
  * Repacked when the mirror's `revision` changes, and every frame while an intensity is a param
  * reference (params move without a scene revision).
+ * R411: validation refuses bad light fields, but the packing does not trust it: a light whose
+ * kind / colour / intensity cannot be read is skipped (one warning per entity), so one bad entity
+ * cannot throw every frame and take the stage-3 tick down.
  */
 import { srgbToLinear } from '@render-riff/gpu-pass';
 import {
@@ -28,6 +31,8 @@ import type { MeshSceneSource } from './mesh-instances';
 
 export type SceneLights = {
   readonly list: LightList;
+  /** Entity ids already warned about (a skipped, unreadable light). */
+  readonly warned: Set<string>;
   /** Revision the list was built from (-1 never, -2 no source). */
   revision: number;
   /** Some intensity is a param reference: rebuild every frame. */
@@ -36,15 +41,35 @@ export type SceneLights = {
 };
 
 export function createSceneLights(): SceneLights {
-  return { list: createLightList(), revision: -1, animated: false, rebuilds: 0 };
+  return { list: createLightList(), warned: new Set(), revision: -1, animated: false, rebuilds: 0 };
 }
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** Why the light fields cannot be packed, or null (the checks of validate.ts, kept here too). */
+export function lightProblem(l: unknown): string | null {
+  if (typeof l !== 'object' || l === null) return 'light is not an object';
+  const o = l as Record<string, unknown>;
+  if (o['kind'] !== 'directional' && o['kind'] !== 'point') return 'light.kind is not a kind';
+  const c = o['color'];
+  if (!Array.isArray(c) || c.length !== 3 || !c.every(finite))
+    return 'light.color is not 3 numbers';
+  const i = o['intensity'];
+  if (finite(i)) return null;
+  if (typeof i === 'object' && i !== null && typeof (i as { param?: unknown }).param === 'string')
+    return null;
+  return 'light.intensity is not a number or a param reference';
+}
+
+export type BadLight = (entityId: string, problem: string) => void;
 
 function layerLights(
   scene: Scene,
   resolve: (id: string) => number | undefined,
   out: LightRecord[],
+  bad: BadLight | undefined,
 ): boolean {
   const lights = findByComponent(scene, 'light');
   if (lights.length === 0) return false;
@@ -53,12 +78,18 @@ function layerLights(
   for (const { entity, component } of lights) {
     const w = world.get(entity.id);
     if (!w) continue;
+    const problem = lightProblem(component);
+    if (problem) {
+      bad?.(entity.id, problem);
+      continue;
+    }
     const i = component.intensity;
     let intensity: number;
     if (typeof i === 'number') intensity = i;
     else {
       animated = true;
-      intensity = resolve(i.param) ?? 1;
+      const r = resolve(i.param);
+      intensity = finite(r) ? r : 1;
     }
     const c = component.color;
     const color = [
@@ -86,10 +117,11 @@ function layerLights(
 export function sceneLightRecords(
   src: MeshSceneSource,
   resolve: (id: string) => number | undefined = () => undefined,
+  bad?: BadLight,
 ): { lights: LightRecord[]; animated: boolean } {
   const lights: LightRecord[] = [];
-  const a = layerLights(src.scene, resolve, lights);
-  const b = layerLights(src.runtime, resolve, lights);
+  const a = layerLights(src.scene, resolve, lights, bad);
+  const b = layerLights(src.runtime, resolve, lights, bad);
   return { lights, animated: a || b };
 }
 
@@ -108,7 +140,11 @@ export function syncSceneLights(
     return true;
   }
   if (src.revision === s.revision && !s.animated) return false;
-  const r = sceneLightRecords(src, resolve);
+  const r = sceneLightRecords(src, resolve, (id, problem) => {
+    if (s.warned.has(id)) return;
+    s.warned.add(id);
+    console.warn(`[scene] light ${id} skipped: ${problem}`);
+  });
   setLights(s.list, r.lights);
   s.revision = src.revision;
   s.animated = r.animated;

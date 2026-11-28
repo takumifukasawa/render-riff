@@ -65,6 +65,75 @@ describe('validateScene', () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.problem).toMatch(problem);
   });
+
+  // R411 (review 4b A1 / M1): every field a renderer reads is checked, so a hand-edited file
+  // cannot make the output's per-frame packing throw.
+  const withComponents = (components: Record<string, unknown>): unknown =>
+    scene({ ...ent('a'), components } as unknown as Entity);
+  const light = { kind: 'directional', color: [1, 1, 1], intensity: 1 };
+  it.each<[string, Record<string, unknown>, RegExp]>([
+    ['an empty light', { light: {} }, /light\.kind/],
+    ['a light without colour / intensity', { light: { kind: 'directional' } }, /light\.color/],
+    ['a light with an unknown kind', { light: { ...light, kind: 'spot' } }, /light\.kind/],
+    ['a light with a string colour', { light: { ...light, color: 'red' } }, /light\.color/],
+    ['a light with 2 colour numbers', { light: { ...light, color: [1, 1] } }, /light\.color/],
+    ['a light with a null intensity', { light: { ...light, intensity: null } }, /intensity/],
+    ['a light without intensity', { light: { kind: 'point', color: [1, 1, 1] } }, /intensity/],
+    ['a light with a string intensity', { light: { ...light, intensity: '2' } }, /intensity/],
+    ['a light with a bad param ref', { light: { ...light, intensity: { param: 3 } } }, /intensity/],
+    [
+      'a light with extra keys in the param ref',
+      { light: { ...light, intensity: { param: 'a.b', x: 1 } } },
+      /intensity/,
+    ],
+    ['a light with castShadows 1', { light: { ...light, castShadows: 1 } }, /castShadows/],
+    ['a camera without fields', { camera: {} }, /camera\.fov/],
+    [
+      'a camera with an unknown role',
+      { camera: { fov: 1, near: 0.1, far: 100, role: 'x' } },
+      /camera\.role/,
+    ],
+    [
+      'a camera with a string near',
+      { camera: { fov: 1, near: '0', far: 1, role: 'game' } },
+      /near/,
+    ],
+    ['an output without fields', { output: {} }, /output\.camera/],
+    [
+      'an output with a bad resolution',
+      { output: { camera: null, resolution: '8K', scale: 1 } },
+      /output\.resolution/,
+    ],
+    [
+      'an output with scale 0',
+      { output: { camera: 'cam', resolution: '1080p', scale: 0 } },
+      /output\.scale/,
+    ],
+    ['a grid without enabled', { grid: {} }, /grid\.enabled/],
+    ['a vfx lane without lane', { vfxLane: { enabled: true } }, /vfxLane\.lane/],
+    [
+      'an sdf with a folder map',
+      { sdf: { map: '../x.glsl', size: [1, 1, 1], color: [1, 1, 1] } },
+      /sdf\.map/,
+    ],
+  ])('rejects %s', (_what, components, problem) => {
+    const r = validateScene(withComponents(components));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.problem).toMatch(problem);
+  });
+  it.each<[string, Record<string, unknown>]>([
+    ['a literal-intensity light', { light }],
+    [
+      'a param-intensity point light',
+      {
+        light: { kind: 'point', color: [0, 0, 0], intensity: { param: 'x.y' }, castShadows: false },
+      },
+    ],
+    ['a game camera', { camera: { fov: { param: 'cam.fov' }, near: 0.1, far: 100, role: 'game' } }],
+    ['an output', { output: { camera: 'cam', resolution: 'native', scale: 0.5 } }],
+  ])('accepts %s', (_what, components) => {
+    expect(validateScene(withComponents(components)).ok).toBe(true);
+  });
 });
 
 describe('scene file envelope', () => {
