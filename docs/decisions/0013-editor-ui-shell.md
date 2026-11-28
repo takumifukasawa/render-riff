@@ -76,3 +76,9 @@ Every stage added its controls to one operator row under the editor (`layout/Ope
 - Show targets: dock tabs and the strip's buttons are 32 px in Show.
 - A reparented panel host keeps its focus and scroll offsets (`shell/view-keeper.ts`): F5, crossing the breakpoint, a tab switch.
 - The layout save (250 ms debounce) is flushed on pagehide (quit, reload). A guaranteed flush on quit from main is not done (main would have to ask the editor before quitting).
+
+## Addendum (user try-out, 2026-11-28): error line, Source panel, panic names, extensions
+- **Error line has a fixed one-line slot** under the header (both layouts, every width): it shows a quiet "OK" when nothing fails and turns red with the error, so nothing below moves when an error appears or clears. Rejected: a strip that appears only on error (the user found the layout shift unusable); an overlay over the code (hides the first lines being edited); only a mark in the header (too easy to miss in a show).
+- **Clip playback moves into a Source panel**: the header transport goes; the panel picks the input (iPhone live / recorded clip / none) and holds play / pause, seek and the recording list. The header keeps a small chip ("Source: Live", "Source: Clip ▶ 0:12"). Reason: playback is part of the input, not a global transport, and the header button was not understood.
+- **Panics renamed**: Bypass -> "Safe" (user code + post off, plain scene) and Black -> "Blackout", each with a tooltip saying what it does. Still one mode (off / safe / blackout); command ids may stay.
+- **Extensions (later design, after 4b)**: inputs (iPhone, clips), MIDI, faders are to become extension-like units. Promise now: each extension owns its panel(s) and connects to the core only through the panel registry and the command registry. Draggable deck faders and their place are decided with that design.
