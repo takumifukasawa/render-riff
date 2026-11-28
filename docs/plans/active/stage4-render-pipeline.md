@@ -114,3 +114,4 @@ Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T40
 - 2026-11-29 SC05 merged (862bef5): hierarchy e2e follows the default scene; Enabled toggles (On / Off button, accepted) for grid / captureSource / vfxLane; bad file + no last-good -> defaultScene(). Full check e2e 134. SC06 (Q34-Q39) started.
 - 2026-11-29 Q16: scene view as an editor tab (0014 addendum). Spike SC07 measures how; SC04 gizmo waits for it.
 - 2026-11-29 SC06 merged (0c7da2f): add at root + row context menu, scene-edit key scopes (SC04 hooks sceneEditScopeProps('scene-view')), Euler hint, saved tree state. Full check e2e 135.
+- 2026-11-29 SC07 spike merged (235dd0c): transferred ImageBitmap chosen (0014 addendum). SC08 builds the Scene view tab; SC04 (move gizmo) after it.
