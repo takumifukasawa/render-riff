@@ -38,3 +38,5 @@ Entries below use one heading per item (date + title).
 - stage3.spec T421 "no double simulation" alive check (open vs closed monitor, +-20-25 %) still flakes about 1 run in 5 (alive means 3.5k..5.2k for the same clip phases, even over two phase-aligned loops). Not sampling noise alone: look at whether opening the scene-monitor window stalls frames / drops fixed steps before widening anything. (F402, 2026-11-27)
 - Colour params declare their space only by convention (linear); decision 0011 #9 asks for a declared space. Add a `space` field when the first non-linear colour param appears. (4a review, 2026-11-28)
 - `packages/scene` (types, hierarchy, BehaviourRegistry/Runner) is not used by the host yet; 4b wires it (decision 0011 #21/#22 says types only; the package also holds behaviour helpers). (4a review, 2026-11-28)
+
+- **UI layout save on quit relies on `pagehide`** (2026-11-28, V01): the renderer flushes the debounced layout save on pagehide; main does not request a final flush before quitting. A crash or a forced quit within 250 ms of a layout change loses that change. Fix: main asks the editor to flush (IPC with a short timeout) in `before-quit`.
