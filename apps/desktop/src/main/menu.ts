@@ -7,16 +7,24 @@
  * handler performs the toggle, so the key and the menu never both fire. On Windows / Linux the
  * renderer calls preventDefault on the key, which stops the menu accelerator as well. The item
  * itself (a mouse click, or the key while the renderer is not focused) sends the IPC message.
+ *
+ * U07: Window > Panels lists every editor panel (shared/panels.ts); choosing one tells the editor
+ * window to show it (command `panel.show`: re-added to its default group when closed, else its tab
+ * is activated). Item ids are `panel:<id>` (e2e clicks them through `Menu.getMenuItemById`).
  */
 import type { MenuItemConstructorOptions } from 'electron';
+import { PANELS, type PanelId } from '../shared/panels';
 import { STAGE3_TOGGLE_ACCELERATOR } from '../shared/stage3-toggle';
 
 export const STAGE3_ACCELERATOR = STAGE3_TOGGLE_ACCELERATOR;
+
+export const panelMenuItemId = (id: PanelId): string => `panel:${id}`;
 
 export function buildMenuTemplate(
   isMac: boolean,
   onToggleStage3: () => void,
   appName = 'render-riff',
+  onShowPanel: (id: PanelId) => void = () => {},
 ): MenuItemConstructorOptions[] {
   const view: MenuItemConstructorOptions = {
     label: 'View',
@@ -51,6 +59,28 @@ export function buildMenuTemplate(
       ],
     });
   }
-  template.push({ role: 'editMenu' }, view, { role: 'windowMenu' });
+  // the default Window menu's items (roles), plus Panels
+  const window: MenuItemConstructorOptions = {
+    role: 'window',
+    submenu: [
+      { role: 'minimize' },
+      { role: 'zoom' },
+      { type: 'separator' },
+      {
+        id: 'panels',
+        label: 'Panels',
+        submenu: PANELS.map((p): MenuItemConstructorOptions => ({
+          id: panelMenuItemId(p.id),
+          label: p.title,
+          click: () => onShowPanel(p.id),
+        })),
+      },
+      { type: 'separator' },
+      ...(isMac
+        ? ([{ role: 'front' }] satisfies MenuItemConstructorOptions[])
+        : ([{ role: 'close' }] satisfies MenuItemConstructorOptions[])),
+    ],
+  };
+  template.push({ role: 'editMenu' }, view, window);
   return template;
 }

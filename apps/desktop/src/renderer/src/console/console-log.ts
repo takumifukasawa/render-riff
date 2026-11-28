@@ -82,3 +82,17 @@ export function useConsoleLines(log: ConsoleLog = getConsoleLog()): readonly Con
     () => linesConsoleLog(log),
   );
 }
+
+export type ConsoleSummary = {
+  /** The newest line (null: empty log). */
+  latest: ConsoleLine | null;
+  errors: number;
+};
+
+/** U07: what the narrow window's one console line shows (the newest line + the error count). */
+export function summarizeConsoleLog(lines: readonly ConsoleLine[]): ConsoleSummary {
+  return {
+    latest: lines.at(-1) ?? null,
+    errors: lines.reduce((n, l) => n + (l.level === 'error' ? 1 : 0), 0),
+  };
+}

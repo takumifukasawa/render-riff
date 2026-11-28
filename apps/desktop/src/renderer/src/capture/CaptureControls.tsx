@@ -77,16 +77,18 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
 
   if (!api) return null;
   const conn = summarizeConnection(status);
+  // U07: the bar wraps onto more rows in a narrow Code panel (760 px window) instead of being cut
+  // off on the right
   return (
     <div
-      className="border-vj-panel-border bg-vj-panel text-vj-panel-fg h-8 flex-none flex-nowrap overflow-hidden whitespace-nowrap flex items-center gap-3 border-t px-3 text-xs"
+      className="border-vj-panel-border bg-vj-panel text-vj-panel-fg flex min-h-8 flex-none flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-1 text-xs whitespace-nowrap"
       data-slot="capture-controls"
     >
       {/* Fixed-width slots: the controls after them never shift when the connection state
           (label / detail text) changes. Long text truncates; the title carries it in full. */}
       <button
         type="button"
-        className={`inline-block w-48 shrink-0 truncate rounded px-2 py-0.5 text-left ${TONE[conn.tone]}`}
+        className={`inline-block w-48 max-w-full shrink-0 truncate rounded px-2 py-0.5 text-left ${TONE[conn.tone]}`}
         data-slot="capture-conn"
         data-tone={conn.tone}
         title={`${conn.label} - click to open the capture debug view (Cmd/Ctrl+Shift+D)`}
@@ -95,7 +97,7 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
         {conn.label}
       </button>
       <span
-        className={`inline-block h-5 w-48 shrink-0 truncate leading-5 ${conn.tone === 'error' ? 'text-red-400' : 'text-amber-300'}`}
+        className={`inline-block h-5 w-48 max-w-full shrink-0 truncate leading-5 ${conn.tone === 'error' ? 'text-red-400' : 'text-amber-300'}`}
         data-slot="capture-conn-detail"
         title={conn.detail}
       >
@@ -112,7 +114,7 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
         </button>
       )}
       <span
-        className="inline-block w-44 shrink-0 truncate font-mono tabular-nums"
+        className="inline-block w-44 max-w-full shrink-0 truncate font-mono tabular-nums"
         data-slot="rec-elapsed"
       >
         {recording ? <span className="text-red-400">● </span> : null}
@@ -123,7 +125,7 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
       </span>
       <span className="opacity-40">|</span>
       <select
-        className="w-72 shrink-0 rounded bg-neutral-800 px-1 py-0.5"
+        className="w-72 max-w-full shrink-0 rounded bg-neutral-800 px-1 py-0.5"
         value={selected}
         onChange={(e) => setSelected(e.target.value)}
         onFocus={refresh}
@@ -174,7 +176,7 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
         }
       />
       <span
-        className="inline-block w-48 shrink-0 truncate font-mono tabular-nums opacity-80"
+        className="inline-block w-48 max-w-full shrink-0 truncate font-mono tabular-nums opacity-80"
         data-slot="play-state"
       >
         {playing

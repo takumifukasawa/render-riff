@@ -6,6 +6,7 @@ import {
   formatConsoleTime,
   linesConsoleLog,
   subscribeConsoleLog,
+  summarizeConsoleLog,
 } from './console-log';
 
 describe('console log (U04)', () => {
@@ -60,5 +61,19 @@ describe('console log (U04)', () => {
   it('formats the time as local HH:MM:SS', () => {
     const t = new Date(2026, 10, 28, 9, 5, 7).getTime();
     expect(formatConsoleTime(t)).toBe('09:05:07');
+  });
+});
+
+describe('console summary (U07: the narrow window keeps one console line)', () => {
+  it('the newest line and the number of errors', () => {
+    const log = createConsoleLog();
+    expect(summarizeConsoleLog(log.lines)).toEqual({ latest: null, errors: 0 });
+    appendConsoleLog(log, { level: 'error', source: 'compile', message: 'a' }, 1);
+    appendConsoleLog(log, { level: 'info', source: 'midi', message: 'b' }, 2);
+    appendConsoleLog(log, { level: 'error', source: 'compile', message: 'c' }, 3);
+    appendConsoleLog(log, { level: 'warn', source: 'file', message: 'd' }, 4);
+    const s = summarizeConsoleLog(log.lines);
+    expect(s.latest?.message).toBe('d');
+    expect(s.errors).toBe(2);
   });
 });

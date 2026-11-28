@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { STAGE3_TOGGLE_ACCELERATOR } from '../shared/stage3-toggle';
-import { buildMenuTemplate, STAGE3_ACCELERATOR } from './menu';
+import { PANELS } from '../shared/panels';
+import { buildMenuTemplate, panelMenuItemId, STAGE3_ACCELERATOR } from './menu';
 
 describe('application menu', () => {
   it('View has the stage-3 item with the shared accelerator', () => {
@@ -17,5 +18,22 @@ describe('application menu', () => {
   it('has the macOS app menu only on macOS', () => {
     expect(buildMenuTemplate(true, () => {}).some((m) => m.label === 'render-riff')).toBe(true);
     expect(buildMenuTemplate(false, () => {}).some((m) => m.label === 'render-riff')).toBe(false);
+  });
+
+  it('Window > Panels lists every panel; an item asks the editor to show it (U07)', () => {
+    for (const mac of [true, false]) {
+      const show = vi.fn();
+      const win = buildMenuTemplate(mac, () => {}, 'render-riff', show).find(
+        (m) => m.role === 'window',
+      );
+      const sub = win?.submenu as { id?: string; label?: string; submenu?: unknown }[];
+      const panels = sub.find((i) => i.id === 'panels');
+      expect(panels?.label).toBe('Panels');
+      const items = panels?.submenu as { id?: string; label?: string; click?: () => void }[];
+      expect(items.map((i) => i.label)).toEqual(PANELS.map((p) => p.title));
+      expect(items.map((i) => i.id)).toEqual(PANELS.map((p) => panelMenuItemId(p.id)));
+      items.find((i) => i.id === 'panel:console')?.click?.();
+      expect(show).toHaveBeenCalledWith('console');
+    }
   });
 });

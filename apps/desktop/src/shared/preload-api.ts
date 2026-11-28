@@ -1,3 +1,4 @@
+import type { PanelId } from './panels';
 import type {
   CaptureCandidate,
   CaptureStatus,
@@ -84,6 +85,8 @@ export interface LastGoodApi {
 export interface MenuApi {
   /** The View > Stage 3 camera view menu item was chosen. Returns unsubscribe. */
   onStage3Toggle(cb: () => void): () => void;
+  /** U07: Window > Panels > <panel> was chosen (only known panel ids arrive). Returns unsubscribe. */
+  onShowPanel(cb: (id: PanelId) => void): () => void;
 }
 
 /** The editor <-> output protocol port (T411). */

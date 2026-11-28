@@ -2,6 +2,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { CAPTURE_PORT_TAG } from '../shared/capture';
 import { CHANNELS } from '../shared/channels';
+import { isPanelId } from '../shared/panels';
 import type { CompileRequest, CompileResponse } from '../shared/compiler-protocol';
 import type { PreloadApi } from '../shared/preload-api';
 import { ENGINE_LINK_DOWN_TAG, ENGINE_PORT_TAG, roleFromSearch } from '../shared/app-windows';
@@ -20,6 +21,15 @@ function createMenuApi(): PreloadApi['menu'] {
       ipcRenderer.on(CHANNELS.menuStage3Toggle, listener);
       return () => {
         ipcRenderer.removeListener(CHANNELS.menuStage3Toggle, listener);
+      };
+    },
+    onShowPanel: (cb) => {
+      const listener = (_e: unknown, id: unknown) => {
+        if (isPanelId(id)) cb(id);
+      };
+      ipcRenderer.on(CHANNELS.menuShowPanel, listener);
+      return () => {
+        ipcRenderer.removeListener(CHANNELS.menuShowPanel, listener);
       };
     },
   };

@@ -63,11 +63,20 @@ export function useUiLayout(api: UiLayoutApi | undefined = window.api?.uiLayout)
     [update],
   );
   const onDockChange = useCallback(
-    (layout: UiLayoutName, dock: DockJson) =>
-      update((s) => ({ ...s, docks: { ...s.docks, [layout]: dock } })),
+    (layout: UiLayoutName, dock: DockJson, closed: string[]) =>
+      update((s) => ({
+        ...s,
+        docks: { ...s.docks, [layout]: dock },
+        closed: { ...s.closed, [layout]: closed },
+      })),
+    [update],
+  );
+  /** U07: switch to `layout` (command `panel.show` for a panel of the other layout). */
+  const setLayout = useCallback(
+    (layout: UiLayoutName) => update((s) => (s.active === layout ? s : { ...s, active: layout })),
     [update],
   );
   useCommand('layout.toggleShowProduction', 'Switch layout (Show / Production)', toggle);
 
-  return { state, toggle, onDockChange };
+  return { state, toggle, onDockChange, setLayout };
 }
