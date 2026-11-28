@@ -296,9 +296,17 @@ test('T317: capture controls keep their layout when playback starts', async () =
           expect(Math.abs(state[k]![d] - idle[k]![d]), `${k}.${d}`).toBeLessThanOrEqual(1);
       }
     }
-    // The bar never overflows its box (nothing wraps to a second row).
-    const bb = idle.bar!;
-    expect(bb.height).toBeLessThan(48);
+    // The bar never overflows its box. U07: it wraps onto more rows when the Code panel is
+    // narrower than one row (before U07 it stayed one 32 px row and cut the controls off on the
+    // right); its height is the same in every state (checked above), nothing sticks out of it.
+    const fit = await bar.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      const out = [...el.querySelectorAll('button, input, select')]
+        .map((c) => c.getBoundingClientRect())
+        .filter((r) => r.width > 0 && (r.left < b.left - 0.5 || r.right > b.right + 0.5));
+      return { over: el.scrollWidth - el.clientWidth, out: out.length };
+    });
+    expect(fit).toEqual({ over: 0, out: 0 });
   } finally {
     stopSender(sender);
   }

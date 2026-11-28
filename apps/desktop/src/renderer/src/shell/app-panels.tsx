@@ -5,6 +5,7 @@
  */
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 import { ConsolePanel } from '../console/ConsolePanel';
+import { PANELS, type PanelId } from '../../../shared/panels';
 import { PANEL_IDS } from './layouts';
 import { createPanelRegistry, registerPanel, type PanelRegistry } from './panels';
 
@@ -39,17 +40,19 @@ export function placeholderPanel(label: string): ComponentType {
 export function createAppPanels(): PanelRegistry {
   const reg = createPanelRegistry();
   const P = PANEL_IDS;
-  const add = (id: string, title: string, component: ComponentType) =>
-    registerPanel(reg, { id, title, component });
-  add(P.code, 'Code', slotPanel(P.code));
-  add(P.project, 'Project', slotPanel(P.project));
-  add(P.hierarchy, 'Hierarchy', placeholderPanel('Hierarchy — 4b'));
-  add(P.inspector, 'Inspector', slotPanel(P.inspector));
-  add(P.console, 'Console', ConsolePanel);
-  add(P.assets, 'Assets', slotPanel(P.assets));
-  add(P.developer, 'Developer', slotPanel(P.developer));
-  add(P.sceneView, 'Scene view', placeholderPanel('Scene view — 4b'));
-  add(P.gameView, 'Game view', placeholderPanel('Game view — 4b (the projector shows it)'));
-  add(P.showDeck, 'Deck', slotPanel(P.showDeck));
+  // ids, titles and order from the shared list (shared/panels.ts: also the Window > Panels menu, U07)
+  const components: Record<PanelId, ComponentType> = {
+    [P.code]: slotPanel(P.code),
+    [P.project]: slotPanel(P.project),
+    [P.hierarchy]: placeholderPanel('Hierarchy — 4b'),
+    [P.inspector]: slotPanel(P.inspector),
+    [P.console]: ConsolePanel,
+    [P.assets]: slotPanel(P.assets),
+    [P.developer]: slotPanel(P.developer),
+    [P.sceneView]: placeholderPanel('Scene view — 4b'),
+    [P.gameView]: placeholderPanel('Game view — 4b (the projector shows it)'),
+    [P.showDeck]: slotPanel(P.showDeck),
+  };
+  for (const { id, title } of PANELS) registerPanel(reg, { id, title, component: components[id] });
   return reg;
 }

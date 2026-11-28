@@ -26,6 +26,8 @@ export const CHANNELS = {
   /** preload -> main: the page released its frame port and wants a new one. */
   /** main -> renderer: the View > Stage 3 camera view menu item was chosen. */
   menuStage3Toggle: 'menu:stage3-toggle',
+  /** main -> editor (U07): Window > Panels > <panel> was chosen; payload = the panel id. */
+  menuShowPanel: 'menu:show-panel',
   captureRequestPort: 'capture:request-port',
   /** main -> preload (both app windows): one end of the editor <-> output MessageChannelMain (T411). */
   enginePort: 'engine:port',

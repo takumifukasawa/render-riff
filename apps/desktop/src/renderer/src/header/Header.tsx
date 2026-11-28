@@ -40,8 +40,9 @@ function ChipView({ chip, testId }: { chip: Chip; testId: string }) {
     <span
       data-testid={testId}
       data-tone={chip.tone}
-      title={chip.detail}
-      className={`shrink-0 rounded border px-1.5 py-0.5 whitespace-nowrap ${TONE[chip.tone]}`}
+      // the full text stays in the title when a very narrow bar truncates the chip (U07)
+      title={chip.detail ? `${chip.text} (${chip.detail})` : chip.text}
+      className={`max-w-full shrink-0 truncate rounded border px-1.5 py-0.5 whitespace-nowrap ${TONE[chip.tone]}`}
     >
       {chip.text}
     </span>
@@ -106,12 +107,14 @@ export function Header({ layout, projectName }: HeaderProps) {
         ? 'border-red-300 bg-red-600 text-white'
         : 'border-[var(--vj-control-border)] bg-neutral-800 text-neutral-100 hover:bg-neutral-700'
     }`;
-  const h = show ? 'h-10' : 'h-9';
+  // U07: the bar wraps onto a second row when it does not fit (760 px narrow window) instead of
+  // scrolling or running the chips under the layout switch
+  const h = show ? 'min-h-10' : 'min-h-9';
   return (
     <header
       data-testid="header"
       data-variant={show ? 'slim' : 'full'}
-      className={`bg-vj-panel text-vj-panel-fg border-vj-panel-border flex ${h} shrink-0 items-center gap-2 overflow-x-auto border-b px-2 text-xs`}
+      className={`bg-vj-panel text-vj-panel-fg border-vj-panel-border flex ${h} shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-2 py-1 text-xs`}
     >
       {!show && (
         <span className="shrink-0 font-semibold text-neutral-100" data-testid="header-project">
@@ -170,7 +173,7 @@ export function Header({ layout, projectName }: HeaderProps) {
           {t.state}
         </span>
       </div>
-      <div className="flex min-w-0 items-center gap-1" role="status" aria-label="Status">
+      <div className="flex min-w-0 flex-wrap items-center gap-1" role="status" aria-label="Status">
         <ChipView chip={captureChip(capture)} testId="chip-iphone" />
         <ChipView chip={midiChip(midi)} testId="chip-midi" />
         <ChipView chip={outputChip(placement, hud ? hud.fps : null)} testId="chip-output" />

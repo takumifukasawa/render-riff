@@ -8,7 +8,13 @@
  * keeps its document, undo history and selection, controls keep their local state.
  *
  * Loading a layout: its saved docking state when it only names registered panels, holds every panel
- * of the layout's default and the library accepts it; otherwise (none saved, unknown panel, library error) the layout's default, logged.
+ * of the layout's default (or the user closed it, U07) and the library accepts it; otherwise (none
+ * saved, unknown panel, library error) the layout's default, logged.
+ *
+ * U07: tabs can be closed (the panel's tree stays alive in its host, so nothing is lost) and command
+ * `panel.show` (Window > Panels menu) brings a panel back. Below the narrow breakpoint
+ * (shell/narrow.ts) Production's side panels leave the dock for a labelled rail + resizable drawer,
+ * with one console line under the dock; the narrow dock is not saved (the wide one is kept).
  */
 import 'dockview-react/dist/styles/dockview.css';
 import './dock.css';
@@ -33,14 +39,28 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { DockJson, UiLayoutName } from '../../../shared/ui-layout';
+import { execCommand } from '../commands/registry';
+import { getWindowCommands, useCommand } from '../commands/window-commands';
+import { ConsoleLine } from '../console/ConsoleLine';
 import {
+  closedPanels,
   DEFAULT_LAYOUTS,
+  layoutForPanel,
+  reAddPosition,
   savedDockUsable,
   savedPanelIds,
   tabsOf,
   type LayoutTree,
   type TabsNode,
 } from './layouts';
+import {
+  clampDrawerWidth,
+  DRAWER_DEFAULT,
+  dockTree,
+  isNarrowWidth,
+  RAIL_PANELS,
+  usesRail,
+} from './narrow';
 import { findPanel, listPanels, type PanelRegistry } from './panels';
 
 const THEME: DockviewTheme = {
@@ -75,9 +95,9 @@ function panelHost(hosts: Map<string, HTMLDivElement>, id: string): HTMLDivEleme
   return el;
 }
 
-/** No panel menu yet to bring a closed panel back: tabs have no close button. */
+/** U07: tabs can be closed; Window > Panels (command `panel.show`) brings a panel back. */
 function Tab(props: IDockviewPanelHeaderProps) {
-  return <DockviewDefaultTab {...props} hideClose />;
+  return <DockviewDefaultTab {...props} />;
 }
 
 type Dir = 'left' | 'right' | 'above' | 'below';
@@ -171,10 +191,12 @@ export function loadDock(
   saved: DockJson | undefined,
   reg: PanelRegistry,
   log: (msg: string) => void = (m) => console.warn(m),
+  closed: readonly string[] = [],
 ): 'saved' | 'default' {
   if (saved) {
     const ids = savedPanelIds(saved);
-    if (savedDockUsable(ids, DEFAULT_LAYOUTS[name], (id) => findPanel(reg, id) !== undefined)) {
+    const known = (id: string) => findPanel(reg, id) !== undefined;
+    if (savedDockUsable(ids, DEFAULT_LAYOUTS[name], known, closed)) {
       try {
         api.fromJSON(saved as unknown as SerializedDockview);
         return 'saved';
@@ -187,11 +209,177 @@ export function loadDock(
       log(`[ui-layout] saved ${name} layout names unknown panels or lacks one, using the default`);
     }
   }
-  const tree = DEFAULT_LAYOUTS[name];
-  buildLayoutTree(api, tree, reg);
-  // the first build can run before the dock has been measured: size again on the next frame
-  requestAnimationFrame(() => applyTreeSizes(api, tree));
+  buildTree(api, DEFAULT_LAYOUTS[name], reg);
   return 'default';
+}
+
+/** Builds `tree` and sizes it again on the next frame (the dock may not be measured yet). */
+function buildTree(api: DockviewApi, tree: LayoutTree, reg: PanelRegistry): void {
+  buildLayoutTree(api, tree, reg);
+  requestAnimationFrame(() => applyTreeSizes(api, tree));
+}
+
+/**
+ * U07: shows panel `id` in the dock: activates its tab, or adds it back where `tree` places it
+ * (layouts.ts `reAddPosition`) when it was closed.
+ */
+export function revealInDock(
+  api: DockviewApi,
+  tree: LayoutTree,
+  id: string,
+  reg: PanelRegistry,
+): void {
+  const open = api.getPanel(id);
+  if (open) {
+    open.api.setActive();
+    return;
+  }
+  const present = api.panels.map((p) => p.id);
+  const title = findPanel(reg, id)?.title ?? id;
+  if (present.length === 0) {
+    api.addPanel({ id, component: id, title });
+    return;
+  }
+  const pos = reAddPosition(tree, id, present);
+  if (pos.direction === 'within') {
+    api.addPanel({ id, component: id, title, position: pos });
+    return;
+  }
+  const { initialWidth, initialHeight, referencePanel, direction } = pos;
+  api.addPanel({
+    id,
+    component: id,
+    title,
+    position: referencePanel ? { referencePanel, direction } : { direction },
+    ...(initialWidth === undefined ? {} : { initialWidth }),
+    ...(initialHeight === undefined ? {} : { initialHeight }),
+  });
+}
+
+/** The window's inner width, kept up to date. */
+function useWindowWidth(): number {
+  const [w, setW] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const on = () => setW(window.innerWidth);
+    window.addEventListener('resize', on);
+    on();
+    return () => window.removeEventListener('resize', on);
+  }, []);
+  return w;
+}
+
+/** Rail width (px): the longest label ("Hierarchy", "Developer") at 12 px plus padding. */
+const RAIL_WIDTH = 88;
+const DRAWER_ID = 'rr-panel-drawer';
+
+/** The narrow window's labelled rail (U07): one full-word button per side panel. */
+function Rail({
+  reg,
+  open,
+  onPick,
+}: {
+  reg: PanelRegistry;
+  open: string | null;
+  onPick: (id: string) => void;
+}) {
+  return (
+    <nav
+      aria-label="Panels"
+      data-testid="panel-rail"
+      className="bg-vj-panel border-vj-panel-border flex shrink-0 flex-col gap-1 overflow-y-auto border-r p-1"
+      style={{ width: RAIL_WIDTH }}
+    >
+      {RAIL_PANELS.map((id) => {
+        const on = open === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            data-testid={`rail-${id}`}
+            aria-expanded={on}
+            aria-controls={on ? DRAWER_ID : undefined}
+            title={on ? `Close the ${findPanel(reg, id)?.title} drawer` : undefined}
+            className={`min-h-7 w-full rounded border px-1 text-left text-xs ${
+              on
+                ? 'border-neutral-300 bg-neutral-700 text-white'
+                : 'border-[var(--vj-control-border)] bg-neutral-800 text-neutral-100 hover:bg-neutral-700'
+            }`}
+            onClick={() => onPick(id)}
+          >
+            {findPanel(reg, id)?.title ?? id}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** The drawer (U07): the chosen side panel's kept-alive host, a Close button, a resize handle. */
+function Drawer({
+  title,
+  host,
+  width,
+  onWidth,
+  onClose,
+}: {
+  title: string;
+  host: HTMLElement;
+  width: number;
+  onWidth: (w: number) => void;
+  onClose: () => void;
+}) {
+  const drag = useRef<{ x: number; w: number } | null>(null);
+  return (
+    <>
+      <section
+        id={DRAWER_ID}
+        aria-label={`${title} drawer`}
+        data-testid="panel-drawer"
+        className="bg-vj-panel flex min-w-0 shrink-0 flex-col"
+        style={{ width }}
+      >
+        <div className="bg-vj-panel-header border-vj-panel-border text-vj-panel-fg flex h-[26px] shrink-0 items-center gap-2 border-b px-2 text-xs">
+          <span className="min-w-0 flex-1 truncate font-semibold text-neutral-100">{title}</span>
+          <button
+            type="button"
+            data-testid="panel-drawer-close"
+            className="rounded border border-[var(--vj-control-border)] px-2 hover:bg-neutral-700"
+            onClick={onClose}
+          >
+            Close
+          </button>
+        </div>
+        <div className="min-h-0 flex-1">
+          <PanelSlot host={host} />
+        </div>
+      </section>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={`Resize the ${title} drawer`}
+        aria-valuenow={width}
+        tabIndex={0}
+        data-testid="panel-drawer-resize"
+        className="w-1.5 shrink-0 cursor-col-resize bg-[var(--vj-control-border)] hover:bg-neutral-400 focus:bg-neutral-300 focus:outline-none"
+        onPointerDown={(e) => {
+          drag.current = { x: e.clientX, w: width };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (drag.current) onWidth(drag.current.w + e.clientX - drag.current.x);
+        }}
+        onPointerUp={() => {
+          drag.current = null;
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            onWidth(width + (e.key === 'ArrowRight' ? 16 : -16));
+          }
+        }}
+      />
+    </>
+  );
 }
 
 export type DockShellProps = {
@@ -199,11 +387,20 @@ export type DockShellProps = {
   layout: UiLayoutName;
   /** Saved docking states (read when a layout is loaded). */
   docks: Partial<Record<UiLayoutName, DockJson>>;
-  /** The user changed the dock of `layout` (drag, resize, tab switch). */
-  onChange: (layout: UiLayoutName, dock: DockJson) => void;
+  /** Per layout, the default panels the user closed (saved with its dock, U07). */
+  closed?: Partial<Record<UiLayoutName, readonly string[]>>;
+  /**
+   * The user changed the dock of `layout` (drag, resize, tab switch, close); `closed` = the panels
+   * of the layout's default it no longer holds.
+   */
+  onChange: (layout: UiLayoutName, dock: DockJson, closed: string[]) => void;
+  /** U07: command `panel.show` needs the other layout (e.g. the deck asked for in Production). */
+  onLayout?: (layout: UiLayoutName) => void;
 };
 
-export function DockShell({ registry, layout, docks, onChange }: DockShellProps) {
+type Shown = { layout: UiLayoutName; rail: boolean };
+
+export function DockShell({ registry, layout, docks, closed, onChange, onLayout }: DockShellProps) {
   const panels = listPanels(registry);
   // one kept-alive host element per panel id (created once, never replaced)
   const [hosts] = useState(() => new Map<string, HTMLDivElement>());
@@ -216,54 +413,127 @@ export function DockShell({ registry, layout, docks, onChange }: DockShellProps)
     return out;
   }, [registry, hosts]);
 
-  const latest = useRef({ layout, docks, onChange, registry });
+  const width = useWindowWidth();
+  const narrow = isNarrowWidth(width);
+  const rail = usesRail(layout, narrow);
+  const [drawer, setDrawer] = useState<string | null>(null);
+  const [drawerWidth, setDrawerWidth] = useState(DRAWER_DEFAULT);
+  const shownDrawerWidth = clampDrawerWidth(drawerWidth, width, RAIL_WIDTH);
+
+  const latest = useRef({ layout, rail, docks, closed, onChange, onLayout, registry });
   useEffect(() => {
-    latest.current = { layout, docks, onChange, registry };
+    latest.current = { layout, rail, docks, closed, onChange, onLayout, registry };
   });
   const apiRef = useRef<DockviewApi | null>(null);
-  const shown = useRef<UiLayoutName | null>(null);
+  const shown = useRef<Shown | null>(null);
   const loading = useRef(false);
+  /** A panel `panel.show` asked for while switching to the layout that holds it. */
+  const pending = useRef<string | null>(null);
 
-  const show = (api: DockviewApi, name: UiLayoutName) => {
+  const show = (api: DockviewApi, name: UiLayoutName, withRail: boolean) => {
     loading.current = true;
     try {
-      loadDock(api, name, latest.current.docks[name], latest.current.registry);
+      const l = latest.current;
+      if (withRail) buildTree(api, dockTree(name, true), l.registry);
+      else loadDock(api, name, l.docks[name], l.registry, undefined, l.closed?.[name] ?? []);
     } finally {
       loading.current = false;
     }
-    shown.current = name;
+    shown.current = { layout: name, rail: withRail };
   };
+
+  /** Shows `id` where the current view has it: the drawer (rail panels when narrow) or the dock. */
+  const reveal = (id: string) => {
+    const l = latest.current;
+    if (l.rail && RAIL_PANELS.includes(id)) {
+      setDrawer(id);
+      return;
+    }
+    const api = apiRef.current;
+    if (api) revealInDock(api, dockTree(l.layout, l.rail), id, l.registry);
+  };
+
+  useCommand('panel.show', 'Show panel', (args) => {
+    const id = (args as { id?: unknown } | undefined)?.id;
+    if (typeof id !== 'string' || !findPanel(latest.current.registry, id)) return;
+    const target = layoutForPanel(latest.current.layout, id);
+    if (target !== latest.current.layout && latest.current.onLayout) {
+      pending.current = id;
+      latest.current.onLayout(target);
+      return;
+    }
+    reveal(id);
+  });
+
+  // Window > Panels > <panel> (main/menu.ts) runs the same command
+  useEffect(
+    () =>
+      window.api?.menu?.onShowPanel((id) => execCommand(getWindowCommands(), 'panel.show', { id })),
+    [],
+  );
 
   const onReady = (e: DockviewReadyEvent) => {
     apiRef.current = e.api;
     const save = () => {
-      const name = shown.current;
-      if (loading.current || !name) return;
-      latest.current.onChange(name, e.api.toJSON() as unknown as DockJson);
+      const s = shown.current;
+      // the narrow Production dock is derived (centre group only): the wide one stays saved
+      if (loading.current || !s || s.rail) return;
+      const dock = e.api.toJSON() as unknown as DockJson;
+      const ids = e.api.panels.map((p) => p.id);
+      latest.current.onChange(s.layout, dock, closedPanels(DEFAULT_LAYOUTS[s.layout], ids));
     };
     e.api.onDidLayoutChange(save);
     // a tab click inside a group changes no layout, but the active tab is part of the saved state
     e.api.onDidActivePanelChange(save);
-    show(e.api, latest.current.layout);
+    show(e.api, latest.current.layout, latest.current.rail);
   };
 
   useEffect(() => {
     const api = apiRef.current;
-    if (api && shown.current !== layout) show(api, layout);
-  }, [layout]);
+    if (!api) return;
+    const s = shown.current;
+    if (!s || s.layout !== layout || s.rail !== rail) show(api, layout, rail);
+    const id = pending.current;
+    if (id && layoutForPanel(layout, id) === layout) {
+      pending.current = null;
+      reveal(id);
+    }
+  }, [layout, rail]);
 
+  const drawerPanel = rail && drawer ? findPanel(registry, drawer) : undefined;
   return (
-    <>
-      <DockviewReact
-        className="h-full w-full"
-        theme={THEME}
-        components={components}
-        defaultTabComponent={Tab}
-        onReady={onReady}
-        disableFloatingGroups
-        getTabContextMenuItems={() => []}
-      />
+    <div className="flex h-full w-full flex-col" data-dock-narrow={rail ? 'rail' : 'off'}>
+      <div className="flex min-h-0 flex-1">
+        {rail && (
+          <Rail
+            reg={registry}
+            open={drawer}
+            onPick={(id) => setDrawer(drawer === id ? null : id)}
+          />
+        )}
+        {drawerPanel && (
+          <Drawer
+            title={drawerPanel.title}
+            host={panelHost(hosts, drawerPanel.id)}
+            width={shownDrawerWidth}
+            onWidth={(w) => setDrawerWidth(clampDrawerWidth(w, width, RAIL_WIDTH))}
+            onClose={() => setDrawer(null)}
+          />
+        )}
+        <div className="h-full min-w-0 flex-1">
+          <DockviewReact
+            className="h-full w-full"
+            theme={THEME}
+            components={components}
+            defaultTabComponent={Tab}
+            onReady={onReady}
+            disableFloatingGroups
+            getTabContextMenuItems={() => []}
+          />
+        </div>
+      </div>
+      {rail && <ConsoleLine onOpen={() => setDrawer('console')} />}
       {panels.map((p) => createPortal(<p.component />, panelHost(hosts, p.id), p.id))}
-    </>
+    </div>
   );
 }

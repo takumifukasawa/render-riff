@@ -231,10 +231,16 @@ void app.whenReady().then(() => {
   }
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
-      buildMenuTemplate(process.platform === 'darwin', () => {
-        // the editor turns the menu item into a protocol message (like the key)
-        live('editor')?.webContents.send(CHANNELS.menuStage3Toggle);
-      }),
+      buildMenuTemplate(
+        process.platform === 'darwin',
+        () => {
+          // the editor turns the menu item into a protocol message (like the key)
+          live('editor')?.webContents.send(CHANNELS.menuStage3Toggle);
+        },
+        undefined,
+        // U07: Window > Panels: the editor window shows the panel (command `panel.show`)
+        (id) => live('editor')?.webContents.send(CHANNELS.menuShowPanel, id),
+      ),
     ),
   );
   installMidiPermission(session.defaultSession, process.env['ELECTRON_RENDERER_URL']);

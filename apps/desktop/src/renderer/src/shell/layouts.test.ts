@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { UI_LAYOUT_NAMES } from '../../../shared/ui-layout';
 import {
+  closedPanels,
   DEFAULT_LAYOUTS,
+  layoutForPanel,
   PANEL_IDS,
   panelIdsOf,
+  reAddPosition,
   savedDockUsable,
   savedPanelIds,
   tabsOf,
@@ -60,6 +63,59 @@ describe('default layouts (U02, decision 0013)', () => {
     expect(savedDockUsable(['code', 'show-deck', 'controls'], show, known)).toBe(false);
     expect(savedDockUsable([], show, known)).toBe(false);
     expect(savedDockUsable(null, show, known)).toBe(false);
+  });
+
+  it('a saved dock may lack the panels the user closed (U07), not others', () => {
+    const known = (id: string) => (Object.values(PANEL_IDS) as string[]).includes(id);
+    const prod = DEFAULT_LAYOUTS.production;
+    const all = panelIdsOf(prod);
+    const without = all.filter((id) => id !== 'console');
+    expect(savedDockUsable(without, prod, known)).toBe(false);
+    expect(savedDockUsable(without, prod, known, ['console'])).toBe(true);
+    expect(savedDockUsable(without, prod, known, ['assets'])).toBe(false);
+    expect(closedPanels(prod, without)).toEqual(['console']);
+    expect(closedPanels(prod, all)).toEqual([]);
+  });
+
+  it('the Panels menu shows a panel in the layout that places it (U07)', () => {
+    expect(layoutForPanel('production', 'console')).toBe('production');
+    expect(layoutForPanel('show', 'code')).toBe('show');
+    expect(layoutForPanel('show', 'inspector')).toBe('production');
+    expect(layoutForPanel('show', 'developer')).toBe('production');
+    expect(layoutForPanel('production', 'show-deck')).toBe('show');
+  });
+
+  it('a closed panel goes back into its default group, else to its default side (U07)', () => {
+    const prod = DEFAULT_LAYOUTS.production;
+    const all = panelIdsOf(prod);
+    const minus = (...ids: string[]) => all.filter((id) => !ids.includes(id));
+    expect(reAddPosition(prod, 'console', minus('console'))).toEqual({
+      referencePanel: 'assets',
+      direction: 'within',
+    });
+    // the whole left group closed: back on the left, at its default width
+    expect(reAddPosition(prod, 'project', minus('project', 'hierarchy'))).toEqual({
+      direction: 'left',
+      initialWidth: 220,
+    });
+    expect(reAddPosition(prod, 'inspector', minus('inspector'))).toEqual({
+      direction: 'right',
+      initialWidth: 360,
+    });
+    // the whole bottom group closed: below the code group, at its default height
+    expect(reAddPosition(prod, 'console', minus('console', 'assets', 'developer'))).toEqual({
+      referencePanel: 'code',
+      direction: 'below',
+      initialHeight: 180,
+    });
+    // Show: the deck under the code
+    expect(reAddPosition(DEFAULT_LAYOUTS.show, 'show-deck', ['code'])).toEqual({
+      direction: 'below',
+      initialHeight: 230,
+    });
+    expect(reAddPosition(DEFAULT_LAYOUTS.show, 'inspector', ['code'])).toEqual({
+      direction: 'right',
+    });
   });
 
   it('the old Controls panel is gone (U03: its controls are in the Inspector / Developer)', () => {

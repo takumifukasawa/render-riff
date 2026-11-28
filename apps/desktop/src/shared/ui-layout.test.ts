@@ -28,10 +28,10 @@ describe('ui layout state (U02)', () => {
     expect(back.state).toEqual(s);
   });
 
-  it('the default is the Show layout with no saved docks', () => {
+  it('the default is the Production layout with no saved docks (U07)', () => {
     expect(defaultUiLayoutState()).toEqual({
       version: UI_LAYOUT_VERSION,
-      active: 'show',
+      active: 'production',
       docks: {},
     });
   });
@@ -65,6 +65,25 @@ describe('ui layout state (U02)', () => {
       active: 'production',
       docks: { production: dock() },
     });
+  });
+
+  it('the closed panels of each layout round-trip; a bad list is dropped (U07)', () => {
+    const s: UiLayoutState = {
+      version: UI_LAYOUT_VERSION,
+      active: 'production',
+      docks: { production: dock() },
+      closed: { production: ['console', 'assets'], show: [] },
+    };
+    const back = parseUiLayoutText(serializeUiLayout(s));
+    expect(back.problem).toBeNull();
+    expect(back.state).toEqual(s);
+    for (const bad of [{ production: 'console' }, { production: ['Bad Id'] }, { nope: [] }, 3]) {
+      const r = parseUiLayout({ ...s, closed: bad });
+      expect(r.problem, JSON.stringify(bad)).toBe('corrupt');
+      expect(r.state.docks).toEqual(s.docks);
+    }
+    expect(() => assertUiLayout(s)).not.toThrow();
+    expect(() => assertUiLayout({ ...s, closed: { show: [5] } })).toThrow();
   });
 
   it('an oversized file is rejected', () => {

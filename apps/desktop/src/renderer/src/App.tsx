@@ -407,7 +407,9 @@ export function App() {
               registry={APP_PANELS}
               layout={ui.state.active}
               docks={ui.state.docks}
+              closed={ui.state.closed}
               onChange={ui.onDockChange}
+              onLayout={ui.setLayout}
             />
           </PanelSlotsContext.Provider>
         )}
