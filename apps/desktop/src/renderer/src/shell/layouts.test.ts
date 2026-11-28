@@ -133,7 +133,7 @@ describe('default layouts (U02, decision 0013)', () => {
     // Show: the deck under the code
     expect(reAddPosition(DEFAULT_LAYOUTS.show, 'show-deck', ['code'])).toEqual({
       direction: 'below',
-      initialHeight: 230,
+      initialHeight: 250,
     });
     expect(reAddPosition(DEFAULT_LAYOUTS.show, 'inspector', ['code'])).toEqual({
       direction: 'right',
