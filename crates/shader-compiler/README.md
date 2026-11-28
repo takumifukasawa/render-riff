@@ -214,13 +214,28 @@ vec3 albedo; float roughness; float metallic; vec3 emissive; vec3 normal; }`, de
   colour / 0.5 / 0 / 0 / the face normal (`SURFACE_DEFAULT_*`). The template `main` guards
   non-finite values, normalises the normal (falls back to the face normal) and encodes exactly
   like the host's built-in WGSL (e2e `lighting.spec.ts` compares the two). Same lint as `grade`.
+- **SDF object** (T416, `template: 'fragmentSdf'`, fragment id `map`): `float map(vec3 p)` in
+  object space, optionally `Surface surface(Surface s)` in the same text (`defines_function`
+  finds it; absent = identity). Own prelude (`sdf_prelude()`): inputs `rrClip` (0, the proxy
+  box fragment's clip position) and `flat uint rrObject` (1, the record index) from the library
+  vertex stage (render-graph `standard/sdf.ts` `SDF_VERTEX_WGSL`); the G-buffer outputs +
+  `gl_FragDepth`; group 0 the Camera block (gpu-pass `CAMERA_WGSL` layout, fields `rr*`), group 1
+  `Frame`, group 2 binding 0 `readonly buffer RrSdfObjects { SdfObject rrObjects[]; }` (std430,
+  `SDF_OBJECT_SIZE` 176 B: `model`, `invModel`, `halfSize`, `color`, `march` = steps, hit epsilon,
+  early-out 0/1, normal step), binding 1 `texture2D rrSceneDepth` (the real depth before the pass,
+  unfilterable), binding 2 `sampler rrDepthSmp`. `main` (`sdf_main()`): the ray unprojected
+  through `rrInvViewProj` at the fragment's NDC (z 0 and 1), to object space, slab-clipped to the
+  box and the far plane, clipped to the real depth (`texelFetch` at the pixel, clamped to the
+  texture), sphere-traced up to `SDF_MAX_STEPS` (512), central-difference normal, frag depth, then
+  `surface()` and the same G-buffer encode as the `surface` slot (`GBUFFER_ENCODE_GLSL`). Same
+  lint as the slots.
 - **Full pass** (`template: 'fragmentFull'`, fragment id `fragmentPass`): the user fragment
   is the whole shader (`void main()`), raw texture objects included. WebGPU may reject it
   (uniformity); the error maps to the GLSL line. Probe set: `docs/references/tint-probes.md`.
 
 `fragmentTemplateLayout()` (WASM) returns the bindings, the `Frame` layout, the library
 vertex shader and the forbidden list (+ T414 the surface slot's id, frame group and
-defaults). The desktop utility routes fragment ids `grade`, `fragmentPass` and `surface` to
+defaults; + T416 the SDF template's id, groups, bindings, record size and step cap). The desktop utility routes fragment ids `grade`, `fragmentPass` and `surface` to
 these templates (`compileOptionsFor`). The passes that use them are T409 (post) and T414 (scene
 meshes).
 
@@ -230,6 +245,15 @@ meshes).
 (`uniform_layout_diagnostics`): Chromium's `uniform_buffer_standard_layout` makes Tint accept
 the tight WGSL stride while GLSL std140 pads to 16 bytes, so the shader would read wrong
 data. Pack into `vec4` arrays. (`matCx2` is already refused by naga's parser.)
+
+## Library WGSL validation
+
+`validate_wgsl(src)` (T416) parses + validates hand-written WGSL with naga's WGSL front end
+(feature `wgsl-in`) and returns the first problem with its byte range; WASM `validateWgsl(src)`
+-> `{ ok, message, bytes }`. The desktop vitest `utility/library-wgsl.test.ts` runs the library
+WGSL through it (a reserved word, a type error or a bad binding fails a unit test instead of the
+whole command buffer). naga is not Tint (uniformity, some limits): the e2e still builds the real
+pipelines.
 
 ## WASM
 

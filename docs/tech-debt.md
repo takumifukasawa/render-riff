@@ -54,3 +54,11 @@ Entries below use one heading per item (date + title).
 - Caster bounds are known only for scene meshes; any lit VFX lane drawing (Voxels) forces the frustum fit with a fixed 4 r pull toward the light, so a caster farther toward the light than that is clipped. Fix: a GPU-side bounds reduction of the lit lanes, or a per-lane bound from the effect.
 - The shadow map is provider-owned (not a graph resource): the debug tap and graph JSON do not show it. Fix: declare it as a global graph resource once resources can change size at run time.
 - The m2-cube and other forward passes do not cast shadows (no `drawShadow`).
+
+## 2026-11-29 SDF objects first cut (T416)
+- Only the object-space mode exists; the screen-space full-screen march (4c log: "SDF in two modes") is a later task. Fix: a full-screen pass with the same template main and no proxy box (ray from the pixel, early-out from the same depth copy).
+- The shadow pass marches every proxy fragment of the light camera (no early-out there: nothing nearer is known). A large SDF box costs the full march in the shadow map. Fix: a depth-only prepass of the meshes into the map first, then copy it for the SDF shadow draw.
+- No per-object material params: `rrParam(i)` reads 0 and `resolution` is the game view's (one Frame buffer for both views), like `surface()`. Fix: per-object params in the record, a Frame buffer per view.
+- Map files stay registered as editor functions once referenced in a session, and the engine keeps their slots (no unload when the last entity goes). Fix: drop slots unused for a while (and unregister when no tab shows them).
+- The proxy box is clipped by the far plane like any mesh; an object whose box reaches beyond the far plane loses the back-face fragments there. Fix: draw front faces when the camera is outside, or clamp in the vertex stage.
+- `validateWgsl` covers the SDF / mesh / G-buffer library WGSL only; the lighting / shadow / bloom / tonemap modules are assembled inside their builders. Fix: export their assembled WGSL (or a builder per module) and add them to `utility/library-wgsl.test.ts`.

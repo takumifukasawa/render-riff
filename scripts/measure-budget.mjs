@@ -15,6 +15,8 @@
 //   m  row c with the deferred lighting pass off                                 reference only (opt-in)
 //   n  row a with the T415 directional shadow off (`shadow.enabled` false)         reference only (opt-in)
 //   o  row c with the directional shadow off                                       reference only (opt-in)
+//   p  row a + one T416 SDF object (default sphere map, 1 m radius, 3 m ahead)     reference only (opt-in)
+//   q  row p with the SDF real-depth early-out off                                 reference only (opt-in)
 //   s  stage 3 closed: the stage-1 view alone (1M particle draw + its own post chain)
 // Default rows: a,b,c,d,s.
 //
@@ -140,6 +142,27 @@ const ROWS = [
     scene: true,
     stage3: true,
     shadowOff: true,
+    reference: true,
+  },
+  {
+    id: 'p',
+    name: '(p) row a + one SDF object (reference)',
+    post: true,
+    res: '1080p',
+    scene: false,
+    stage3: true,
+    sdf: true,
+    reference: true,
+  },
+  {
+    id: 'q',
+    name: '(q) row p with the SDF early-out off (reference)',
+    post: true,
+    res: '1080p',
+    scene: false,
+    stage3: true,
+    sdf: true,
+    sdfEarlyOut: false,
     reference: true,
   },
   {
@@ -300,6 +323,10 @@ try {
   // T411: two windows. `page` = the OUTPUT window (engine hooks), `editor` = the EDITOR window (keys).
   const { page, editor } = await appWindows(app);
   await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, { timeout: 90000 });
+  // the toggle key goes to the editor: wait until its page (keymap, scene hooks) is up too
+  await editor.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
+    timeout: 90000,
+  });
   electronVersion = await app.evaluate(() => process.versions.electron);
   // The toggle key has one definition (shared/stage3-toggle.ts); a .mjs cannot import .ts, so read it.
   const toggleKey = readFileSync(
@@ -355,8 +382,41 @@ try {
     if (row.stage3) {
       if (reopened) await setLanes(); // a new stage-3 runtime starts from its defaults
       await setScene(row.scene);
+      // T416: rows p / q add one SDF object 3 m in front of the game camera (removed otherwise)
+      await editor.evaluate((want) => {
+        const sc = window.__renderRiffTest.scene;
+        const has = sc.state()?.scene.entities.some((e) => e.id === 'budget-sdf');
+        if (has && !want) sc.apply([{ op: 'remove', id: 'budget-sdf' }]);
+      }, !!row.sdf);
+      if (row.sdf) {
+        const c2w = await page.evaluate(() => window.__renderRiffStage3.gameCamera());
+        const t = [0, 1, 2].map((k) => c2w[12 + k] - 3 * c2w[8 + k]);
+        await editor.evaluate((pos) => {
+          const sc = window.__renderRiffTest.scene;
+          if (sc.state()?.scene.entities.some((e) => e.id === 'budget-sdf')) return;
+          sc.apply([
+            {
+              op: 'add',
+              entities: [
+                {
+                  id: 'budget-sdf',
+                  name: 'budget SDF',
+                  parent: null,
+                  transform: { t: pos, r: [0, 0, 0, 1], s: [2, 2, 2] },
+                  components: {
+                    sdf: { map: 'sphere.glsl', size: [0.5, 0.5, 0.5], color: [0.9, 0.5, 0.2] },
+                  },
+                },
+              ],
+            },
+          ]);
+        }, t);
+        await page.waitForFunction(() => window.__renderRiffStage3.sdf().drawn === 1, null, {
+          timeout: 30000,
+        });
+      }
       await page.evaluate(
-        ({ post, free, lightingOff, shadowOff }) => {
+        ({ post, free, lightingOff, shadowOff, sdfEarlyOut }) => {
           const h = window.__renderRiffTest.graph;
           h.setPost(post ? null : { 'bloom.enabled': false, 'tonemap.mode': 'none' });
           window.__renderRiffStage3.setFreeThrottle(free ? 1 : 0);
@@ -364,12 +424,15 @@ try {
           window.__renderRiffStage3.setLighting?.({ enabled: !lightingOff });
           // T415: rows n / o switch the directional shadow map off
           window.__renderRiffStage3.setShadow?.({ enabled: !shadowOff });
+          // T416: row q switches the SDF real-depth early-out off
+          window.__renderRiffStage3.setSdf?.({ earlyOut: sdfEarlyOut });
         },
         {
           post: row.post,
           free: !!row.free,
           lightingOff: !!row.lightingOff,
           shadowOff: !!row.shadowOff,
+          sdfEarlyOut: row.sdfEarlyOut !== false,
         },
       );
     }
@@ -393,7 +456,9 @@ try {
     const deferredPasses = await page.evaluate(() => {
       const p = window.__renderRiffTest.graph.timings()?.passes ?? {};
       return Object.fromEntries(
-        Object.entries(p).filter(([k]) => /shadow-map|lighting|scene-meshes|vfx-lanes-lit/.test(k)),
+        Object.entries(p).filter(([k]) =>
+          /shadow-map|lighting|scene-meshes|vfx-lanes-lit|sdf-objects/.test(k),
+        ),
       );
     });
     console.log(`[budget] ${row.id} deferred passes ${JSON.stringify(deferredPasses)}`);
