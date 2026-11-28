@@ -20,7 +20,7 @@
 
 ## NEXT（依存順）
 
-1. UI の骨組み（decision 0013、計画 plans/active/ui-redesign.md の U01〜U07）。デザインは仮で確定（2026-11-28）。U07 の後にユーザーが触って（プロジェクターでも）配置と見た目を直す。
+1. UI の骨組み（U01〜U07）と最終レビューの修正（V01〜V03）は `stage4` に merge 済み（2026-11-28、e2e 124、push はまだ）。次はユーザーが触る（プロジェクターでも）。確認事項は plans/active/ui-redesign.md の最後の決定ログ。直したら `harness check --full` → push の確認。
 2. その後 4b（ライト・影に加えて、ヒエラルキー・インスペクター・移動のギズモ。Q15）。
 3. 人の作業: T408（LiMixer とのルック比較。ユーザーが後でまとめて確認）、プロジェクターでの配置の確認（docs/references/output-placement-checklist.md、T423 の 17〜24 番を含む。titleBarStyle hidden の窓が macOS に押し込まれないか）。
 4. その後 4b（T414 G-buffer + PaleGL のライティング、T415 shadow）→ 4c（T416 SDF）。
