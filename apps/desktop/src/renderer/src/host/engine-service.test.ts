@@ -8,7 +8,7 @@ import { resetActiveVfxLayer } from '../stage3/vfx/active-layer';
 import type { MonitorName } from '../../../shared/monitors';
 import type { EngineCommand, EngineEvent } from './protocol';
 import { createRenderHost, statsRenderHost } from './render-host';
-import { startEngineService } from './engine-service';
+import { AUTO_LOAD_STABLE_FRAMES, startEngineService } from './engine-service';
 import { createOutputSurfaces, attachOutputSurfaces, canvasOutputSurfaces } from './surfaces';
 import {
   createEngineClient,
@@ -807,6 +807,40 @@ describe('engine service last-good restore (R401)', () => {
     expect(s.compile).toHaveBeenCalledTimes(1);
   });
 
+  it('R413 (R411 residual): an SDF auto-load runs under the crash-loop marker, its text in the file', async () => {
+    const lg = deferredLastGood({ version: 1, sources: {}, params: {}, scene: sdfScene });
+    const sk = sdfSketch();
+    const s = setup({ ok: true, lastGood: lg.api, sketch: sk.api });
+    let savedAtCompile: LastGood | undefined;
+    s.compile.mockImplementationOnce(async (req: CompileRequest) => {
+      savedAtCompile = lg.saved.at(-1);
+      return {
+        sketchPath: req.sketchPath,
+        fragmentId: req.fragmentId,
+        revision: req.revision,
+        result: { wgsl: '/* wgsl */', diagnostics: [], map: [] } as never,
+        hostError: null,
+        timing: { convertMs: 1, utilityRoundTripMs: 2, ipcRoundTripMs: 3 },
+        wasmLoads: 1,
+      };
+    });
+    lg.release();
+    ready(s);
+    await s.service.restored;
+    frame(s);
+    await vi.waitFor(() => expect(s.compile).toHaveBeenCalled());
+    // a crash or GPU hang from here on: the next start finds the marker and this source, and
+    // skips both (the breaker test above: a skipped SDF source is not auto-loaded either)
+    expect(savedAtCompile?.restoring).toBe(true);
+    expect(Object.keys(savedAtCompile?.sources ?? {})).toEqual([SDF_ID]);
+    for (let i = 0; i < 10; i++) await tick();
+    frame(s);
+    expect(lg.saved.at(-1)!.restoring).toBe(true); // no good frames yet
+    (s.host.skipper as { rendered: number }).rendered += AUTO_LOAD_STABLE_FRAMES;
+    frame(s); // checked every host frame (a short window: a clean quit inside it costs a start)
+    expect(lg.saved.at(-1)!.restoring).toBeUndefined();
+  });
+
   it('a restore that never ran (engine not ready in time) does not block the SDF auto-load', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
@@ -863,6 +897,39 @@ describe('engine service scene mirror (SC01)', () => {
     s.client.send({ type: 'sceneDoc.ops', seq: 3, layer: 'scene', ops: [] });
     await tick();
     expect(resync).toEqual([{ type: 'sceneDoc.resync', seq: 1 }]);
+  });
+
+  it('asks for one resync per gap: later out-of-order batches wait for the snapshot (R413, review 4b F5)', async () => {
+    const s = setup();
+    const resync: EngineEvent[] = [];
+    s.client.on('sceneDoc.resync', (e) => resync.push(e));
+    const snap = (seq: number) =>
+      s.client.send({
+        type: 'sceneDoc.snapshot',
+        name: 'main',
+        seq,
+        scene: scene(cube),
+        runtime: scene(),
+      });
+    const ops = (seq: number) =>
+      s.client.send({ type: 'sceneDoc.ops', seq, layer: 'scene', ops: [] });
+    snap(0);
+    ops(2); // a gap
+    ops(3);
+    ops(4); // the batches already in flight behind it
+    await tick();
+    expect(resync).toEqual([{ type: 'sceneDoc.resync', seq: 0 }]);
+    snap(4); // the editor's answer
+    ops(5);
+    await tick();
+    expect(s.service.scene.seq).toBe(5);
+    ops(7); // a new gap after the snapshot: asked again, once
+    ops(8);
+    await tick();
+    expect(resync).toEqual([
+      { type: 'sceneDoc.resync', seq: 0 },
+      { type: 'sceneDoc.resync', seq: 5 },
+    ]);
   });
 
   it('saves the mirrored scene in last-good (HUD tick) and starts from it', async () => {

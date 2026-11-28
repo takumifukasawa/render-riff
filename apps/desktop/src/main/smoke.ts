@@ -1,9 +1,15 @@
-import type { CompileRequest, CompileResponse } from '../shared/compiler-protocol';
+import { DEFAULT_SDF_MAP_GLSL, DEFAULT_SURFACE_GLSL } from '@render-riff/render-graph/standard';
+import {
+  SDF_MAP_FRAGMENT_ID,
+  SURFACE_FRAGMENT_ID,
+  type CompileRequest,
+  type CompileResponse,
+} from '../shared/compiler-protocol';
 
 /**
  * Honoured in packaged builds on purpose: `npm run smoke:packaged` depends on it. Acceptable
- * because smoke mode can only compile the bundled default sketch through the utility, print one
- * line and exit; it opens no window, takes no input and writes no files from the environment.
+ * because smoke mode can only compile the bundled default sketch (and the built-in default
+ * surface() / SDF map(p) texts) through the utility, print one line and exit; it opens no window, takes no input and writes no files from the environment.
  */
 export function isSmokeMode(env: Record<string, string | undefined>): boolean {
   return env['RENDER_RIFF_SMOKE'] === '1';
@@ -17,7 +23,23 @@ export interface SmokeDeps {
   log(line: string): void;
 }
 
-/** Compile the default sketch once through the real utility process. Returns the exit code. */
+/**
+ * Stage-4 templates compiled after the stage-1 sketch (R413, review 4b F7: T414 / T416 added them
+ * and naga wgsl-in): the built-in default texts, so the packaged WASM is proven on every template
+ * a fresh scene uses. Logged as `<fragment id>=ok|failed`.
+ */
+const STAGE4_TEMPLATES: ReadonlyArray<{ fragmentId: string; code: string }> = [
+  { fragmentId: SURFACE_FRAGMENT_ID, code: DEFAULT_SURFACE_GLSL },
+  { fragmentId: SDF_MAP_FRAGMENT_ID, code: DEFAULT_SDF_MAP_GLSL },
+];
+
+const compiled = (res: CompileResponse): boolean =>
+  res.result?.ok === true && res.hostError === null;
+
+/**
+ * Compile the default sketch once through the real utility process, then the stage-4 templates.
+ * Returns the exit code.
+ */
 export async function runSmoke(deps: SmokeDeps): Promise<number> {
   const code = await deps.loadDefaultSketch();
   const res = await deps.compile({
@@ -26,10 +48,19 @@ export async function runSmoke(deps: SmokeDeps): Promise<number> {
     code,
     revision: 1,
   });
-  const ok = res.result?.ok === true && res.hostError === null;
+  let ok = compiled(res);
+  const templates: string[] = [];
+  let revision = 1;
+  for (const t of STAGE4_TEMPLATES) {
+    const r = await deps.compile({ sketchPath: 'smoke.riff', ...t, revision: ++revision });
+    const good = compiled(r);
+    ok &&= good;
+    templates.push(`${t.fragmentId}=${good ? 'ok' : 'failed'}`);
+  }
   deps.log(
     `[smoke] ok=${String(ok)} wgslLen=${res.result?.wgsl?.length ?? 0} wasmLoads=${res.wasmLoads} ` +
-      `hostError=${String(res.hostError)} packaged=${String(deps.isPackaged)} wasm=${deps.wasmEntry}`,
+      `hostError=${String(res.hostError)} packaged=${String(deps.isPackaged)} wasm=${deps.wasmEntry} ` +
+      templates.join(' '),
   );
   return ok ? 0 : 1;
 }

@@ -104,7 +104,7 @@ export function bootEditorScene(deps: {
       void flushSceneAutosave(autosave);
     }
     const sync = createSceneSync(store, { send: (cmd) => deps.client.send(cmd) });
-    deps.client.on('sceneDoc.resync', () => onResyncSceneSync(sync));
+    deps.client.on('sceneDoc.resync', (e) => onResyncSceneSync(sync, e.seq));
     deps.onLink((up) => (up ? linkSceneSync(sync) : unlinkSceneSync(sync)));
     if (autosave)
       window.addEventListener('pagehide', () => {

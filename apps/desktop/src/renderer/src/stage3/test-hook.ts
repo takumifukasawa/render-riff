@@ -123,8 +123,8 @@ declare global {
 
 /** Same build flags as live/test-hooks.ts (literal reads, so Vite strips them from production). */
 export const STAGE3_TEST_HOOK =
-  import.meta.env['VITE_RENDER_RIFF_TEST_HOOKS'] === '1' ||
-  import.meta.env['VITE_RENDER_RIFF_SELFTEST'] === '1';
+  import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
+  import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
 
 const SCALE = 2;
 

@@ -605,7 +605,7 @@ test('T416: the SDF casts into the shadow map (CPU mask IoU), map(p) apply + a f
     app = await launchApp({ userData, sketchRoot: sketches });
     const p2 = app.hook.page;
     await p2.evaluate(() => window.__renderRiffTest!.lastGood.restored());
-    await app.hook.editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    // R413 (review 4b F1): the stage-3 view was open at quit: the restart reopens it by itself
     await p2.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
       timeout: 30_000,
     });

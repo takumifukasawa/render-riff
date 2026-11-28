@@ -41,12 +41,17 @@ export const VFX_ON: Readonly<Record<string, boolean>> = {
 };
 export const VFX_ANY_ON = Object.values(VFX_ON).some(Boolean);
 const TEST_HOOKS =
-  import.meta.env['VITE_RENDER_RIFF_TEST_HOOKS'] === '1' ||
-  import.meta.env['VITE_RENDER_RIFF_SELFTEST'] === '1';
+  import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
+  import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
 /** Initial Throttle per lane index, following lanes.config.json order. */
 export const VFX_INITIAL_THROTTLE: readonly number[] = appLaneConfig().lanes.map((l) =>
   VFX_ON[l.effect] ? 1 : 0,
 );
+/**
+ * R413 (review 4b A5): a build that can install the dev hook at all. Static (Vite replaces both
+ * reads), so a production build drops the hook code; the dev flags only act under the dev server.
+ */
+const HOOK_BUILD = import.meta.env.DEV || TEST_HOOKS;
 export const VFX_DEV_HOOK = VFX_ANY_ON || VFX_FREE_ON || VFX_DEV_EDIT_MS > 0 || TEST_HOOKS;
 
 /** Rising, swirling update used by the dev edit (visibly different from the default). */
@@ -78,7 +83,7 @@ declare global {
 }
 
 export function installVfxDevHook(layer: VfxLayer): () => void {
-  if (!VFX_DEV_HOOK) return () => {};
+  if (!HOOK_BUILD || !VFX_DEV_HOOK) return () => {};
   window.__renderRiffVfx = {
     lanes: () => laneIdsVfxLayer(layer),
     stats: () => statsVfxLayer(layer),

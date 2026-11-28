@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import type { EngineCommand } from '../host/protocol';
+import { applyEditorScene, createEditorScene, loadEditorScene } from './scene-store';
+import { createSceneSync, linkSceneSync, onResyncSceneSync } from './scene-sync';
+
+const cube = (id: string) => ({
+  id,
+  name: id,
+  parent: null,
+  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  components: { mesh: { primitive: 'cube', color: [1, 1, 1] } },
+});
+
+function synced() {
+  const sent: EngineCommand[] = [];
+  const store = createEditorScene('main', { version: 1, entities: [] });
+  const sync = createSceneSync(store, {
+    send: (c) => {
+      sent.push(c);
+      return true;
+    },
+  });
+  const snapshots = () => sent.filter((c) => c.type === 'sceneDoc.snapshot').length;
+  return { store, sync, sent, snapshots };
+}
+
+describe('scene sync resync requests (R413, review 4b F5)', () => {
+  it('answers a resync with a snapshot', () => {
+    const { store, sync, snapshots } = synced();
+    linkSceneSync(sync);
+    applyEditorScene(store, { op: 'add', entities: [cube('a')] as never });
+    expect(snapshots()).toBe(1);
+    onResyncSceneSync(sync, 0); // the output lost batch 1
+    expect(snapshots()).toBe(2);
+  });
+
+  it('ignores a resync that predates the last snapshot sent (that snapshot answers it)', () => {
+    const { store, sync, snapshots } = synced();
+    linkSceneSync(sync); // snapshot at seq 0
+    applyEditorScene(store, { op: 'add', entities: [cube('a')] as never }); // seq 1
+    applyEditorScene(store, { op: 'add', entities: [cube('b')] as never }); // seq 2
+    onResyncSceneSync(sync, 0); // answered: snapshot at seq 2
+    expect(snapshots()).toBe(2);
+    // the output asked again before it saw that snapshot (an older request in flight)
+    onResyncSceneSync(sync, 0);
+    onResyncSceneSync(sync, 1);
+    onResyncSceneSync(sync, null);
+    expect(snapshots()).toBe(2);
+    // a scene reload sends a snapshot too: requests from before it are answered by it
+    loadEditorScene(store, 'other', { version: 1, entities: [] });
+    expect(snapshots()).toBe(3);
+    onResyncSceneSync(sync, 1);
+    expect(snapshots()).toBe(3);
+    // the output applied the snapshot (seq 2) and then lost a later batch: answered
+    applyEditorScene(store, { op: 'add', entities: [cube('c')] as never }); // seq 3
+    onResyncSceneSync(sync, 2);
+    expect(snapshots()).toBe(4);
+  });
+});

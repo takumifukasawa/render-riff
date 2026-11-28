@@ -44,4 +44,41 @@ describe('smoke', () => {
     });
     expect(code).toBe(1);
   });
+
+  it('also compiles the default surface() and SDF map(p) templates (R413, review 4b F7)', async () => {
+    const seen: string[] = [];
+    const log = vi.fn();
+    const code = await runSmoke({
+      compile: (req) => {
+        seen.push(`${req.fragmentId}:${req.code.length > 0}`);
+        return Promise.resolve(resp({ fragmentId: req.fragmentId }));
+      },
+      loadDefaultSketch: () => Promise.resolve('vec3 acceleration(){}'),
+      wasmEntry: '/R/shader.js',
+      isPackaged: true,
+      log,
+    });
+    expect(code).toBe(0);
+    expect(seen).toEqual(['acceleration:true', 'surface:true', 'map:true']);
+    expect(log.mock.calls[0]?.[0]).toContain('surface=ok map=ok');
+  });
+
+  it('fails when a stage-4 template does not compile', async () => {
+    const log = vi.fn();
+    const code = await runSmoke({
+      compile: (req) =>
+        Promise.resolve(
+          req.fragmentId === 'map'
+            ? resp({ result: { ok: false } as CompileResponse['result'] })
+            : resp({}),
+        ),
+      loadDefaultSketch: () => Promise.resolve('vec3 acceleration(){}'),
+      wasmEntry: 'x',
+      isPackaged: true,
+      log,
+    });
+    expect(code).toBe(1);
+    expect(log.mock.calls[0]?.[0]).toContain('ok=false');
+    expect(log.mock.calls[0]?.[0]).toContain('surface=ok map=failed');
+  });
 });

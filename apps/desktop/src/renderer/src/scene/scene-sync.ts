@@ -21,12 +21,21 @@ export type SceneSync = {
   readonly deps: SceneSyncDeps;
   /** Last batch number sent (a snapshot carries it). */
   seq: number;
+  /** `seq` carried by the last snapshot sent (null: none on this link yet). */
+  snapshotSeq: number | null;
   linked: boolean;
   unsubscribe: () => void;
 };
 
 export function createSceneSync(store: EditorScene, deps: SceneSyncDeps): SceneSync {
-  const s: SceneSync = { store, deps, seq: 0, linked: false, unsubscribe: () => {} };
+  const s: SceneSync = {
+    store,
+    deps,
+    seq: 0,
+    snapshotSeq: null,
+    linked: false,
+    unsubscribe: () => {},
+  };
   s.unsubscribe = subscribeEditorScene(store, (c) => {
     if (!s.linked) return;
     if (c.kind === 'reset') sendSnapshotSceneSync(s);
@@ -49,6 +58,7 @@ export function sendSnapshotSceneSync(s: SceneSync): void {
     runtime: doc.runtime,
   });
   if (!ok) s.linked = false;
+  else s.snapshotSeq = s.seq;
 }
 
 /** A new link to the output window: start with a snapshot. */
@@ -59,11 +69,18 @@ export function linkSceneSync(s: SceneSync): void {
 
 export function unlinkSceneSync(s: SceneSync): void {
   s.linked = false;
+  s.snapshotSeq = null;
 }
 
-/** The output lost the sequence. */
-export function onResyncSceneSync(s: SceneSync): void {
-  if (s.linked) sendSnapshotSceneSync(s);
+/**
+ * The output lost the sequence; `seq` = the last batch it applied (null: none). R413 (review 4b
+ * F5): a request older than the last snapshot sent (`seq` below its seq, or null) is already
+ * answered by that snapshot, which is still on its way: no second snapshot.
+ */
+export function onResyncSceneSync(s: SceneSync, seq: number | null): void {
+  if (!s.linked) return;
+  if (s.snapshotSeq !== null && (seq === null || seq < s.snapshotSeq)) return;
+  sendSnapshotSceneSync(s);
 }
 
 export function disposeSceneSync(s: SceneSync): void {

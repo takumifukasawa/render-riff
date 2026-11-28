@@ -209,7 +209,14 @@ test('SC08: the scene view tab streams the scene, follows resize, stops when hid
     await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
       timeout: 90_000,
     });
-    // the reloaded output starts with the stage-3 view closed: open it from the tab
+    // R413 (review 4b F1): the reloaded output reopens the stage-3 view (last-good) by itself
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 60_000,
+    });
+    await streams(h);
+    expect((await outputStats(page)).open).toBe(true);
+    // closed from the editor: the tab says so, and its button opens the view again
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
     await expect.poll(() => status(editor), { timeout: 30_000 }).toBe('stage3-closed');
     await editor.getByTestId('scene-view-open-stage3').click();
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {

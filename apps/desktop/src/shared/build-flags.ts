@@ -30,6 +30,23 @@ export const BUILD_TIME_FLAGS = [
   'VITE_FIELD_DEMO',
 ] as const;
 
+/**
+ * R413 (review 4b A5): every `window.<global>` a test / dev hook installs in a renderer page. A
+ * production build must not contain an assignment to any of them (scripts/smoke-packaged.sh reads
+ * this list; build-flags.test.ts checks it against the renderer sources). Each install is gated by
+ * a constant Vite replaces at build time (`import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS` in dot
+ * form, `import.meta.env.DEV`), never by bracket access, which the build leaves as a runtime read.
+ * (Main's `__renderRiffCompilerHost` is not listed: it is gated at run time by `app.isPackaged`.)
+ */
+export const TEST_HOOK_GLOBALS = [
+  '__renderRiffTest',
+  '__renderRiffSceneTab',
+  '__renderRiffStage3',
+  '__renderRiffField',
+  '__renderRiffVfx',
+  '__renderRiffSoak',
+] as const;
+
 export const E2E_MODE = 'e2e';
 
 /** True when the flags must be ignored for this build. */

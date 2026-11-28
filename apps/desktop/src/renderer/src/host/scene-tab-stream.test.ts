@@ -112,6 +112,38 @@ describe('scene tab stream (SC08)', () => {
     expect(s.stats.createMs.length).toBe(2);
   });
 
+  it('an ack frees a place only for a frame in flight (R413, review 4b A6)', async () => {
+    const { a } = fakePorts();
+    a.peer = null; // acks are delivered by hand
+    const s = createFrameSender({ snapshot: async () => bitmap() });
+    setPortFrameSender(s, a as unknown as PortLike);
+    offerFrameSender(s, canvas());
+    offerFrameSender(s, canvas());
+    await flush();
+    expect(s.inFlight).toBe(2);
+    // unknown, duplicate, malformed acks: nothing is freed
+    a.deliver('message', { type: 'ack', seq: 7 });
+    a.deliver('message', { type: 'ack' });
+    a.deliver('message', { type: 'ack', seq: '1' });
+    expect(s.inFlight).toBe(2);
+    expect(offerFrameSender(s, canvas())).toBe('dropped');
+    a.deliver('message', { type: 'ack', seq: 1 });
+    a.deliver('message', { type: 'ack', seq: 1 }); // a duplicate
+    expect(s.inFlight).toBe(1);
+    expect(s.stats.acked).toBe(1);
+    // -1 = a frame the editor could not read: frees the oldest frame in flight
+    a.deliver('message', { type: 'ack', seq: -1 });
+    expect(s.inFlight).toBe(0);
+    a.deliver('message', { type: 'ack', seq: -1 }); // nothing in flight: ignored
+    a.deliver('message', { type: 'ack', seq: 2 }); // already freed by the -1
+    expect(s.inFlight).toBe(0);
+    expect(s.stats.acked).toBe(2);
+    // the cap holds: two more go out, the third is dropped
+    expect(offerFrameSender(s, canvas())).toBe('sent');
+    expect(offerFrameSender(s, canvas())).toBe('sent');
+    expect(offerFrameSender(s, canvas())).toBe('dropped');
+  });
+
   it('a new link closes the old port, resets the in-flight count and closes bitmaps of the old link', async () => {
     const one = fakePorts().a;
     const two = fakePorts().a;

@@ -45,8 +45,13 @@ export type AppFieldPass = FieldPass<ApplyOutcome, EditorDiagnostic>;
 export const FIELD_DEMO = import.meta.env['VITE_FIELD_DEMO'] === '1';
 const DEV_DEBUG = import.meta.env['VITE_FIELD_DEBUG'] as string | undefined;
 const TEST_HOOKS =
-  import.meta.env['VITE_RENDER_RIFF_TEST_HOOKS'] === '1' ||
-  import.meta.env['VITE_RENDER_RIFF_SELFTEST'] === '1';
+  import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
+  import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
+/**
+ * R413 (review 4b A5): a build that can install the dev hook at all. Static (Vite replaces both
+ * reads), so a production build drops the hook code; the dev flags only act under the dev server.
+ */
+const HOOK_BUILD = import.meta.env.DEV || TEST_HOOKS;
 
 /** `slice|boxes|both[,axis,position]` -> initial debug params (null = not set / invalid). */
 export function parseFieldDebugFlag(v: string | undefined): Partial<FieldParams> | null {
@@ -150,7 +155,7 @@ declare global {
 }
 
 function installFieldDevHook(pass: AppFieldPass, on: boolean): () => void {
-  if (!on) return () => {};
+  if (!HOOK_BUILD || !on) return () => {};
   window.__renderRiffField = {
     stats: () => statsFieldPass(pass),
     recenter: () => recenterFromPoseFieldPass(pass),

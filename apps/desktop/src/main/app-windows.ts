@@ -66,6 +66,15 @@ export function createPortLinker<P>(o: {
   };
 }
 
+/**
+ * The window told when `gone` went away (`createPortLinker` `down`): the other one. The editor
+ * marks its client down; the output (R413, review 4b F3) drops the editor connection and stops
+ * rendering / sending the Scene view tab, which nobody shows any more.
+ */
+export function linkDownNotified(gone: AppRole): AppRole {
+  return gone === 'output' ? 'editor' : 'output';
+}
+
 /** Gap between the editor and the output window (foreground mode). */
 export const BESIDE_GAP = 8;
 

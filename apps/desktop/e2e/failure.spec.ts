@@ -274,7 +274,7 @@ test('A13: a grade() that outputs NaN does not break the frame (float readback o
   }
 });
 
-test('last-good persistence: an applied edit + params come back after a restart on the same user data', async () => {
+test('last-good persistence: an applied edit + params + the open stage-3 view come back after a restart on the same user data', async () => {
   // the test owns the dir (launchApp removes only a dir it created itself)
   const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-lastgood-'));
   const first = await launchApp({ userData });
@@ -283,6 +283,11 @@ test('last-good persistence: an applied edit + params come back after a restart 
     const r = await applyFn(h, FAST_GLSL);
     expect(r.status).toBe('applied');
     await h.page.evaluate(() => window.__renderRiffTest!.graph.setPost({ 'bloom.enabled': false }));
+    // R413 (review 4b F1): the stage-3 view (it draws the scene) is open when the app quits
+    await h.editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await h.page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
     const file = join(userData, 'last-good.json');
     // the apply saved at once; the changed param within ~1 s (HUD tick)
     await expect
@@ -304,6 +309,9 @@ test('last-good persistence: an applied edit + params come back after a restart 
     );
     expect(doc.version).toBe(1);
     expect(doc.sources[FREE_FN]).toBe(FAST_GLSL);
+    await expect
+      .poll(() => (JSON.parse(readFileSync(file, 'utf8')) as { stage3Open?: boolean }).stage3Open)
+      .toBe(true);
     expect((await hostStats(h)).panic).toBe('off'); // panic is never persisted
     expect(doc.params['panic.mode']).toBeUndefined();
   } finally {
@@ -321,6 +329,10 @@ test('last-good persistence: an applied edit + params come back after a restart 
     expect(post['bloom.enabled']).toBe(false);
     expect(post['tonemap.mode']).toBe('aces');
     expect(second.hook.consoleLog.join('\n')).toContain('last-good restored: 1 sources');
+    // the same picture: the stage-3 view is open again without anyone opening it
+    await h.page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
   } finally {
     await second.close();
     rmSync(userData, { recursive: true, force: true });

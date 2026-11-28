@@ -214,7 +214,10 @@ export function SceneViewPanel() {
     status === 'unlinked' ? (
       <Notice title="Output not running" detail="The output window is closed or reloading." />
     ) : !stage3Open ? (
-      <Notice title="Stage-3 view is closed" detail="The scene view shows the stage-3 scene.">
+      <Notice
+        title="Stage-3 view is closed"
+        detail="Meshes, lights, shadows and SDF objects are drawn by the stage-3 view: the output shows the stage-1 picture until it is open."
+      >
         <button
           type="button"
           data-testid="scene-view-open-stage3"

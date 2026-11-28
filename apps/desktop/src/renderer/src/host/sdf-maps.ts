@@ -76,6 +76,15 @@ export interface SdfMapsDeps {
   hasSource: (id: string) => boolean;
   /** An auto-load applied `text` (the service records it for last-good). */
   onAutoApplied?: (id: string, text: string) => void;
+  /**
+   * R413 (R411 residual): wraps an auto-load's apply; the service puts the crash-loop marker (and
+   * the text) on disk before `run` and clears it after a run of good frames. Absent = plain run.
+   */
+  guardAutoApply?: (
+    id: string,
+    text: string,
+    run: () => Promise<ApplyOutcome['status']>,
+  ) => Promise<ApplyOutcome['status']>;
   now?: () => number;
 }
 
@@ -223,9 +232,18 @@ async function autoLoad(self: SdfMaps, s: SdfMapSlot): Promise<void> {
     return;
   }
   const before = self.d.device();
+  const run = async (): Promise<ApplyOutcome['status']> => {
+    // an editor apply that arrived while the guard saved: it wins (no older text over it)
+    if (s.state !== 'loading' || self.disposed) return 'stale';
+    try {
+      return (await s.controller.apply(text)).status;
+    } catch {
+      return 'host-error';
+    }
+  };
   let status: ApplyOutcome['status'];
   try {
-    status = (await s.controller.apply(text)).status;
+    status = self.d.guardAutoApply ? await self.d.guardAutoApply(s.id, text, run) : await run();
   } catch {
     status = 'host-error';
   }

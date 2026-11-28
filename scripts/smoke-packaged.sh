@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Packaged-app smoke (T11, spec acceptance 8): build the unsigned arm64 .app (dir target),
-# launch its binary in background mode with RENDER_RIFF_SMOKE=1 (one compile through the
-# real utility process using the WASM under Resources/, then quit) and assert ok=true.
+# launch its binary in background mode with RENDER_RIFF_SMOKE=1 (compiles through the real
+# utility process using the WASM under Resources/: the default sketch, then the default surface()
+# and SDF map(p) templates; then quit) and assert ok=true.
 # Uses a throwaway userData dir so the user's real sketches are never touched.
 # Never uses `open`: the binary is run directly with RENDER_RIFF_BACKGROUND=1, and from an APFS
 # clone of the built .app whose Info.plist has LSUIElement=true (re-signed ad-hoc), so macOS
@@ -17,10 +18,17 @@ fi
 npm run package:dir >/dev/null 2>&1 || { echo "package:dir failed; run: npm run package:dir"; exit 1; }
 APP=apps/desktop/dist/package/mac-arm64/RenderRiff.app
 # Packaging must never bake test hooks: neither the build output that went into app.asar nor the
-# asar itself may contain the hook name (it is only referenced when VITE_RENDER_RIFF_TEST_HOOKS=1).
-if grep -rq '__renderRiffTest' apps/desktop/out/renderer || grep -aq '__renderRiffTest' "$APP/Contents/Resources/app.asar"; then
-  echo "packaged renderer bundle contains __renderRiffTest (test hooks were baked in)"; exit 1
-fi
+# asar itself may install any test-hook global. The names are listed once, in
+# apps/desktop/src/shared/build-flags.ts (TEST_HOOK_GLOBALS; R413). A name may still appear in a
+# comment, so the check looks for an assignment (`__renderRiffX =`, not `==` / `===`).
+HOOKS=$(grep -oE "'__renderRiff[A-Za-z0-9]+'" apps/desktop/src/shared/build-flags.ts | tr -d "'" | sort -u)
+[ -n "$HOOKS" ] || { echo "no TEST_HOOK_GLOBALS found in apps/desktop/src/shared/build-flags.ts"; exit 1; }
+for H in $HOOKS; do
+  PAT="${H}[[:space:]]*=[^=]"
+  if grep -rqE "$PAT" apps/desktop/out/renderer || grep -aqE "$PAT" "$APP/Contents/Resources/app.asar"; then
+    echo "packaged renderer bundle installs $H (test hooks were baked in; gate it on a build-time constant, see build-flags.ts)"; exit 1
+  fi
+done
 UD=$(mktemp -d)
 LOG=$(mktemp)
 BG=$(mktemp -d)
@@ -41,6 +49,10 @@ wait "$PID" || true
 LINE=$(grep '^\[smoke\]' "$LOG" | tail -1 || true)
 echo "$LINE"
 echo "$LINE" | grep -q 'ok=true' || { echo "packaged app did not compile. full log:"; cat "$LOG"; exit 1; }
+# R413 (review 4b F7): the stage-4 templates (surface(), SDF map(p)) compiled too
+for T in surface map; do
+  echo "$LINE" | grep -q " $T=ok" || { echo "packaged app did not compile the $T template. full log:"; cat "$LOG"; exit 1; }
+done
 echo "$LINE" | grep -q 'packaged=true' || { echo "not running as packaged"; exit 1; }
 echo "$LINE" | grep -q "wasm=.*/Contents/Resources/shader-compiler-wasm/" || { echo "wasm not under Resources"; exit 1; }
 if echo "$LINE" | grep -q 'app.asar'; then echo "wasm path is inside app.asar"; exit 1; fi
