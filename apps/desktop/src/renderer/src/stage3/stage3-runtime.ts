@@ -63,16 +63,15 @@ import {
   disposeViewThrottleFollower,
 } from './vfx/view-throttle';
 import { createAppVfxLayer } from './vfx/vfx-layer';
-import type { MonitorName } from '../../../shared/monitors';
 import { applyStage3Input } from './view/input';
-import type { SceneViewSettings } from './view/scene-view';
+import type { SceneSurfaces, SceneViewSettings } from './view/scene-view';
 import {
   createStage3View,
   orientationModeStage3View,
   setOrientationModeStage3View,
   startStage3View,
   setMonitorCanvasStage3View,
-  setSceneCanvasStage3View,
+  setSceneSurfacesStage3View,
   actStage3View,
   sceneStage3View,
   getStateStage3View,
@@ -112,7 +111,7 @@ export interface Stage3RuntimeDeps {
   onMidiSlots: (cb: (slots: Float32Array) => void) => () => void;
   /** Diagnostics of an editable function (lane `update`, `fieldUpdate`) -> `function.diagnostics`. */
   onDiagnostics: (functionId: string, list: readonly EditorDiagnostic[]) => void;
-  /** Scene view settings when the scene monitor opens (the engine service keeps them). */
+  /** Scene view settings when the scene view opens (the engine service keeps them). */
   sceneSettings?: () => SceneViewSettings;
   /** SC02: the scene this window renders (the engine service's scene mirror). */
   scene?: () => SceneSystemsSource | null;
@@ -123,11 +122,16 @@ export interface Stage3RuntimeDeps {
 export interface Stage3Runtime {
   input(i: Stage3Input): void;
   /**
-   * A monitor window's canvas (T421) or null when it closed: `game` = present the game view into
-   * it too, `scene` = open / close the scene view there.
+   * The game monitor window's canvas (T421) or null when it closed: the game view is presented
+   * into it too.
    */
-  setMonitor(m: MonitorName, canvas: HTMLCanvasElement | null): void;
-  /** Input from the scene monitor (protocol `scene.input`): its camera, and the C / B / O keys. */
+  setGameMonitor(canvas: HTMLCanvasElement | null): void;
+  /**
+   * SC08: where the scene view draws (the editor tab's off-screen canvas and / or the scene
+   * monitor window); none = closed (removed from the graph).
+   */
+  setSceneSurfaces(surfaces: SceneSurfaces): void;
+  /** Input from the scene tab / monitor (protocol `scene.input`): its camera, and C / B / O. */
   sceneInput(i: Stage3Input): void;
   setSceneSettings(s: SceneViewSettings): void;
   setOrientationMode(m: OrientationMode): void;
@@ -261,10 +265,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
 
   return {
     input: (i) => applyStage3Input({ rig: c.rig, act: (a) => actStage3View(c, a) }, i),
-    setMonitor: (m, canvas) => {
-      if (m === 'game') setMonitorCanvasStage3View(c, canvas);
-      else setSceneCanvasStage3View(c, canvas, d.sceneSettings?.());
-    },
+    setGameMonitor: (canvas) => setMonitorCanvasStage3View(c, canvas),
+    setSceneSurfaces: (surfaces) => setSceneSurfacesStage3View(c, surfaces, d.sceneSettings?.()),
     sceneInput: (i) => {
       if (i.kind === 'action') actStage3View(c, i.action);
       else sceneStage3View(c)?.input(i); // a view switch means nothing in the scene view

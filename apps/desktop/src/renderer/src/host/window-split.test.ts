@@ -91,6 +91,8 @@ const OUTPUT_ONLY = [
   'scene/scene-mirror.ts',
   // SC02: the output renders the mirror's entities
   'stage3/scene/mesh-pass.ts',
+  // SC08: the scene view's off-screen canvas + frame sender (the editor only receives)
+  'host/scene-tab-output.ts',
 ];
 
 describe('window split: what each window loads (T411)', () => {

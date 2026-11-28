@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { STAGE3_TOGGLE_ACCELERATOR } from '../shared/stage3-toggle';
 import { PANELS } from '../shared/panels';
-import { buildMenuTemplate, panelMenuItemId, STAGE3_ACCELERATOR } from './menu';
+import {
+  buildMenuTemplate,
+  panelMenuItemId,
+  SCENE_MONITOR_ITEM_ID,
+  STAGE3_ACCELERATOR,
+} from './menu';
 
 describe('application menu', () => {
   it('View has the stage-3 item with the shared accelerator', () => {
@@ -35,5 +40,21 @@ describe('application menu', () => {
       items.find((i) => i.id === 'panel:console')?.click?.();
       expect(show).toHaveBeenCalledWith('console');
     }
+  });
+
+  it('SC08: Window > Scene Monitor Window asks the editor to flip the scene monitor', () => {
+    const monitor = vi.fn();
+    const win = buildMenuTemplate(
+      true,
+      () => {},
+      'render-riff',
+      () => {},
+      monitor,
+    ).find((m) => m.role === 'window');
+    const sub = win?.submenu as { id?: string; label?: string; click?: () => void }[];
+    const item = sub.find((i) => i.id === SCENE_MONITOR_ITEM_ID);
+    expect(item?.label).toBe('Scene Monitor Window');
+    item?.click?.();
+    expect(monitor).toHaveBeenCalledTimes(1);
   });
 });

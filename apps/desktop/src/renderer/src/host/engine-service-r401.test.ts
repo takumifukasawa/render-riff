@@ -21,7 +21,8 @@ vi.mock('../stage3/stage3-runtime', () => ({
     runtimes.push({ params, set });
     return {
       input: () => {},
-      setMonitor: () => {},
+      setGameMonitor: () => {},
+      setSceneSurfaces: () => {},
       sceneInput: () => {},
       setSceneSettings: () => {},
       setOrientationMode: () => {},

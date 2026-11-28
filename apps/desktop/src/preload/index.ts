@@ -32,6 +32,13 @@ function createMenuApi(): PreloadApi['menu'] {
         ipcRenderer.removeListener(CHANNELS.menuShowPanel, listener);
       };
     },
+    onSceneMonitorToggle: (cb) => {
+      const listener = () => cb();
+      ipcRenderer.on(CHANNELS.menuSceneMonitor, listener);
+      return () => {
+        ipcRenderer.removeListener(CHANNELS.menuSceneMonitor, listener);
+      };
+    },
   };
 }
 
@@ -84,8 +91,8 @@ const full: PreloadApi = {
   scene: createSceneApi(ipcRenderer),
   engine: createEnginePortApi(
     ipcRenderer,
-    (port) => {
-      window.postMessage({ type: ENGINE_PORT_TAG }, '*', [port]);
+    (ports) => {
+      window.postMessage({ type: ENGINE_PORT_TAG }, '*', ports);
     },
     () => {
       window.postMessage({ type: ENGINE_LINK_DOWN_TAG }, '*');

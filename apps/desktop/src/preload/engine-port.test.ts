@@ -11,7 +11,8 @@ function fakeIpc() {
     ipc: {
       on: (ch: string, fn: Listener) => void (ch === CHANNELS.enginePort && listeners.push(fn)),
     },
-    deliver: (p: MessagePort) => listeners.forEach((fn) => fn({ ports: [p] })),
+    deliver: (p: MessagePort, frames?: MessagePort) =>
+      listeners.forEach((fn) => fn({ ports: frames ? [p, frames] : [p] })),
   };
 }
 const port = (n: number) => ({ n, close: vi.fn() }) as unknown as MessagePort & { n: number };
@@ -19,7 +20,7 @@ const port = (n: number) => ({ n, close: vi.fn() }) as unknown as MessagePort & 
 describe('engine port preload (T411)', () => {
   it('holds the latest port until the page asks, closing an older held one', () => {
     const f = fakeIpc();
-    const posted: MessagePort[] = [];
+    const posted: MessagePort[][] = [];
     const api = createEnginePortApi(f.ipc as never, (p) => posted.push(p));
     const a = port(1);
     const b = port(2);
@@ -28,12 +29,12 @@ describe('engine port preload (T411)', () => {
     expect(a.close).toHaveBeenCalled();
     expect(posted).toEqual([]);
     api.requestPort();
-    expect(posted).toEqual([b]);
+    expect(posted).toEqual([[b]]);
   });
 
   it('after the page asked, every new link is forwarded at once (reloads)', () => {
     const f = fakeIpc();
-    const posted: MessagePort[] = [];
+    const posted: MessagePort[][] = [];
     const api = createEnginePortApi(f.ipc as never, (p) => posted.push(p));
     api.requestPort();
     expect(posted).toEqual([]);
@@ -41,14 +42,27 @@ describe('engine port preload (T411)', () => {
     const b = port(2);
     f.deliver(a);
     f.deliver(b);
-    expect(posted).toEqual([a, b]);
+    expect(posted).toEqual([[a], [b]]);
+  });
+
+  it('SC08: the frame port travels with its link (held, replaced and closed together)', () => {
+    const f = fakeIpc();
+    const posted: MessagePort[][] = [];
+    const api = createEnginePortApi(f.ipc as never, (p) => posted.push(p));
+    const [a, fa, b, fb] = [port(1), port(2), port(3), port(4)];
+    f.deliver(a, fa);
+    f.deliver(b, fb);
+    expect(a.close).toHaveBeenCalled();
+    expect(fa.close).toHaveBeenCalled();
+    api.requestPort();
+    expect(posted).toEqual([[b, fb]]);
   });
 
   it('a link-down message drops a held port and tells the page', () => {
     const handlers = new Map<string, Listener>();
     const ipc = { on: (ch: string, fn: Listener) => void handlers.set(ch, fn) };
     const down = vi.fn();
-    const posted: MessagePort[] = [];
+    const posted: MessagePort[][] = [];
     const api = createEnginePortApi(ipc as never, (p) => posted.push(p), down);
     const a = port(1);
     handlers.get(CHANNELS.enginePort)!({ ports: [a] });

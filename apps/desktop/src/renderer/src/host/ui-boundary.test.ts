@@ -20,6 +20,7 @@ const ENGINE_SIDE = [
   /view\/stage3-view'(?!.*import type)/,
   /view\/scene-view'/,
   /host\/monitor-windows'/,
+  /host\/scene-tab-output'/,
   /vfx\/active-layer'/,
   /field\/active-field'/,
   /live\/apply-controller'/,

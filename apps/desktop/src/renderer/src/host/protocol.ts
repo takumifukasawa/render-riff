@@ -83,8 +83,14 @@ export type EngineCommand =
   | { type: 'panic.set'; mode: PanicMode }
   /** Open / close a monitor window (T421): `game` shows the game view, `scene` the scene view. */
   | { type: 'monitor.setOpen'; monitor: MonitorName; open: boolean }
-  /** Scene-view camera input (from the scene monitor window; same shapes as `stage3.input`). */
+  /** Scene-view camera input (the editor's Scene view tab or the scene monitor window; same shapes as `stage3.input`). */
   | { type: 'scene.input'; input: Stage3Input }
+  /**
+   * SC08: the editor's Scene view tab is shown (`open`) at `width` x `height` pixels (CSS x dpr),
+   * or hidden / closed. Sent on every change (size debounced) and on every new link. While open,
+   * the output renders the scene view at the tab's aspect and streams it on the link's frame port.
+   */
+  | { type: 'sceneTab.set'; open: boolean; width: number; height: number }
   /** Scene view: post on / off, resolution scale, rate divisor (invalid values are ignored). */
   | { type: 'scene.settings'; settings: Partial<SceneViewSettings> }
   /** `npm run measure` (VITE_RENDER_RIFF_MEASURE=N): run the scripted applies on the engine side. */

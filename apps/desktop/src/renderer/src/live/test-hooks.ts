@@ -38,6 +38,7 @@ import type { ApplyOptions, ApplyOutcome } from './apply-controller';
 import type { ApplySample } from './apply-metrics';
 import type { CaptureInputKind } from '../../../shared/capture';
 import type { Scene, SceneLayer, SceneOp } from '@render-riff/scene';
+import type { SceneTabOutputStats } from '../host/scene-tab-output';
 
 /** SC01: what a window holds of the scene document (plain copies). */
 export interface SceneStateView {
@@ -128,6 +129,12 @@ export interface RenderRiffTestHook {
   timing: { intervals(ms: number): Promise<number[]> };
   /** SC01: scene document (editor) / scene mirror (output). */
   scene?: SceneTestHook;
+  /**
+   * SC08, OUTPUT window: the Scene view tab stream (open / asked size / canvas size, frames sent,
+   * dropped, acked, createImageBitmap and post times). The editor's half is
+   * `window.__renderRiffSceneTab` (scene-view/scene-tab-client.ts).
+   */
+  sceneTab?: { stats(): SceneTabOutputStats };
 }
 
 /** What the EDITOR window installs as `window.__renderRiffTest` (T411). */

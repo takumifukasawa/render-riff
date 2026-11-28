@@ -1,12 +1,19 @@
 /**
  * The scene view (T421, decision 0011 #4): a second view of the host's render graph, drawn with
- * the same passes as the game view into a monitor window's canvas, from its own free camera, at
+ * the same passes as the game view, from its own free camera, at
  * a lower resolution (scale, default 0.5) and rate (divisor, default 2 = every other rendered
  * frame, TimeSkipper style in the host). Simulation runs once per frame in the graph compute
  * nodes (T406) with the game camera; only the game view prepares the stage-3 passes, and the
  * scene view only draws (VFX lanes' `drawTransparent`, free particles, field debug, cube,
  * background, overlays: `passes.add(p, { scene: true })` in stage3-view.ts). Closed = removed
  * from the graph (not executed, targets released).
+ *
+ * Surfaces (SC08, decision 0014 Q16): the editor's Scene view tab = an off-screen canvas in the
+ * output page at the tab's pixel size, whose frames go to the editor as transferred ImageBitmaps
+ * (`tab.onFrame` right after the submit; host/scene-tab-output.ts); and / or the scene monitor
+ * window's canvas. With both, the view renders into the tab's canvas and is also presented into
+ * the monitor (`HostView.monitor`, letterboxed, like the game monitor). The free camera can be
+ * handed in so it survives the view being closed and opened again (tab hidden / shown).
  *
  * Camera: the stage-3 passes bind the game view's Camera uniform buffer in `prepare` (bind
  * groups cached), so the scene view does not rebind; its first pass (`scene-camera`, opaque,
@@ -24,11 +31,13 @@ import {
   canvasTargetTexture,
   createCanvasTarget,
   releaseCanvasTarget,
+  type CanvasTarget,
 } from '../../host/canvas-target';
 import { HOST_QUEUES } from '../../host/host-graph';
 import type { HostView, RenderHost } from '../../host/render-host';
 import {
   deviceRenderHost,
+  fitViewResolutionRenderHost,
   viewRenderSizeRenderHost,
   addPassRenderHost,
   addViewRenderHost,
@@ -106,10 +115,38 @@ export function sceneCameraFrame(
   };
 }
 
+/** The editor tab's surface (SC08): an off-screen canvas of an explicit pixel size. */
+export type SceneTabSurface = {
+  canvas: HTMLCanvasElement;
+  /**
+   * The tab's pixel size, read every frame (the editor's tab size x dpr, clamped). The view
+   * renders at this aspect, fitted into the render preset x scale, and the canvas has exactly
+   * the render size (the editor scales the bitmap up to the tab with CSS).
+   */
+  size: () => Size;
+  /** After the submit of each frame this view rendered (the canvas holds that frame). */
+  onFrame: () => void;
+};
+
+/** Where the scene view draws; at least one is set while it is open. */
+export type SceneSurfaces = {
+  tab: SceneTabSurface | null;
+  /** The scene monitor window's canvas (configured on the host device on the first frame). */
+  monitor: HTMLCanvasElement | null;
+};
+
+/** The scene camera kept across scene views (tab hidden / shown keeps where the user looked). */
+export type SceneCamera = { free: FreeCamera; framed: boolean };
+
+export function createSceneCamera(): SceneCamera {
+  return { free: createFreeCamera(defaultSceneCameraState()), framed: false };
+}
+
 export interface SceneViewDeps {
   host: RenderHost;
-  /** The monitor window's canvas (configured on the host device on the first frame). */
-  canvas: HTMLCanvasElement;
+  surfaces: SceneSurfaces;
+  /** Default: a fresh camera (framed from the phone on the first frame with a capture). */
+  camera?: SceneCamera;
   /** The game view's inputs this frame; null = the game view does not render (nor does this). */
   game(): Stage3Inputs<CameraFrame> | null;
   /** Latest capture pose: frames the camera on the first frame that has one, and on F. */
@@ -121,8 +158,10 @@ export interface SceneView {
   readonly free: FreeCamera;
   settings(): SceneViewSettings;
   setSettings(patch: Partial<SceneViewSettings>): SceneViewSettings;
-  /** Camera input from the scene monitor (protocol `scene.input`). */
+  /** Camera input from the scene tab / monitor (protocol `scene.input`). */
   input(i: Stage3Input): void;
+  /** SC08: the tab / monitor surfaces changed (both null = the caller disposes instead). */
+  setSurfaces(surfaces: SceneSurfaces): void;
   /** Render size of the last rendered frame. */
   renderSize(): Size;
   /** Camera of the last rendered frame (test hooks). */
@@ -143,12 +182,34 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     copy: null as { src: GPUBuffer; dst: GPUBuffer } | null,
     size: { width: 1, height: 1 } as Size,
     cam: null as CameraFrame | null,
-    framed: false,
     data: new Float32Array(CAMERA_UNIFORM_BYTES / 4),
     disposed: false,
-    target: createCanvasTarget(d.canvas),
+    surfaces: d.surfaces,
+    /** The tab's canvas when there is a tab, else the monitor's. */
+    target: null as CanvasTarget | null,
+    /** The monitor's canvas while the tab is the main target. */
+    mirror: null as CanvasTarget | null,
+    /** Tab only: base resolution (tab aspect fitted into the preset) and render size (x scale). */
+    tabResolution: { width: 1, height: 1 } as Size,
+    tabRender: { width: 1, height: 1 } as Size,
   };
-  const free = createFreeCamera(defaultSceneCameraState());
+  const camera = d.camera ?? createSceneCamera();
+  const free = camera.free;
+
+  const setTargets = (next: SceneSurfaces) => {
+    s.surfaces = next;
+    const main = next.tab?.canvas ?? next.monitor;
+    const mirror = next.tab ? next.monitor : null;
+    if (s.target?.canvas !== main) {
+      if (s.target) releaseCanvasTarget(s.target);
+      s.target = main ? createCanvasTarget(main, next.tab ? () => s.tabRender : null) : null;
+    }
+    if (s.mirror?.canvas !== mirror) {
+      if (s.mirror) releaseCanvasTarget(s.mirror);
+      s.mirror = mirror ? createCanvasTarget(mirror) : null;
+    }
+  };
+  setTargets(d.surfaces);
 
   const frame = (): boolean => {
     const pose = d.capturePose();
@@ -176,7 +237,8 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     s.gpu = null;
     s.inputs = null;
     s.copy = null;
-    releaseCanvasTarget(s.target);
+    if (s.target) releaseCanvasTarget(s.target);
+    if (s.mirror) releaseCanvasTarget(s.mirror);
     g?.buf.destroy();
   };
 
@@ -188,14 +250,23 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     if (s.disposed) return null;
     const game = d.game();
     const g = game ? ensureGpu() : null;
-    const texture = g ? canvasTargetTexture(s.target, d.host) : null;
-    if (!game || !g || !texture) {
+    const tab = s.surfaces.tab;
+    if (tab) {
+      // the tab: its aspect, at most the preset's size x scale; the canvas = the render size
+      const fit = fitViewResolutionRenderHost(d.host, tab.size(), s.settings.scale);
+      s.tabResolution = fit.resolution;
+      s.tabRender = fit.render;
+    }
+    const texture = g && s.target ? canvasTargetTexture(s.target, d.host) : null;
+    if (!game || !g || !texture || !s.target) {
       s.inputs = null;
       s.copy = null;
       return null;
     }
-    const size = viewRenderSizeRenderHost(d.host, canvasTargetSize(s.target), s.settings.scale);
-    if (!s.framed) s.framed = frame();
+    const size = tab
+      ? { ...s.tabRender }
+      : viewRenderSizeRenderHost(d.host, canvasTargetSize(s.target), s.settings.scale);
+    if (!camera.framed) camera.framed = frame();
     const cam = sceneCameraFrame(free, game.cam, size.width, size.height);
     packCamera(cam, s.data);
     g.device.queue.writeBuffer(g.buf, 0, s.data);
@@ -208,8 +279,12 @@ export function createSceneView(d: SceneViewDeps): SceneView {
 
   const hostView: HostView = {
     name: SCENE_VIEW,
-    canvasSize: () => canvasTargetSize(s.target),
+    canvasSize: () => (s.target ? canvasTargetSize(s.target) : { width: 1, height: 1 }),
     output,
+    resolution: () => (s.surfaces.tab ? s.tabResolution : null),
+    // the monitor too while the tab is the main target (letterboxed present, no second render)
+    monitor: () => (s.mirror && s.inputs ? canvasTargetTexture(s.mirror, d.host) : null),
+    afterSubmit: () => s.surfaces.tab?.onFrame(),
     camera: () => s.inputs,
     get scale() {
       return s.settings.scale;
@@ -241,6 +316,9 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     setSettings: (patch) => (s.settings = mergeSceneSettings(s.settings, patch)),
     input: (i) => {
       applyFreeCameraInput(free, i, () => void frame());
+    },
+    setSurfaces: (next) => {
+      if (!s.disposed) setTargets(next);
     },
     renderSize: () => ({ ...s.size }),
     lastCam: () => s.cam,

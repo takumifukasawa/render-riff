@@ -116,7 +116,15 @@ import {
   releaseCanvasTarget,
   type CanvasTarget,
 } from '../../host/canvas-target';
-import { createSceneView, SCENE_VIEW, type SceneView, type SceneViewSettings } from './scene-view';
+import {
+  createSceneCamera,
+  createSceneView,
+  SCENE_VIEW,
+  type SceneCamera,
+  type SceneSurfaces,
+  type SceneView,
+  type SceneViewSettings,
+} from './scene-view';
 import { gatePass } from '../pipeline/gate-pass';
 import { createMeshPass, type MeshPass } from '../scene/mesh-pass';
 import { createSceneLights, syncSceneLights, type SceneLights } from '../scene/scene-lights';
@@ -244,6 +252,8 @@ export type Stage3View = {
   /** The game monitor window's canvas (T421): the game view is presented into it too. */
   monitor: CanvasTarget | null;
   scene_: SceneView | null;
+  /** SC08: the scene camera, kept while the scene view closes and opens again (tab hide / show). */
+  readonly sceneCamera: SceneCamera;
   /** Background params (frontFill / backFill / minConfidence / depthMinWeight / debug), namespace `background`. */
   readonly background: BackgroundParamSet;
   readonly cubePass: CubePass;
@@ -334,6 +344,7 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     },
     monitor: null,
     scene_: null,
+    sceneCamera: createSceneCamera(),
     background: createBackgroundParams(o.background),
     cubePass: createCubePass(),
     meshPass: createMeshPass({
@@ -445,23 +456,28 @@ export function sceneStage3View(self: Stage3View): SceneView | null {
 }
 
 /**
- * Open the scene view into `canvas` (the scene monitor window), or close it (null). Its passes
- * are this view's `{ scene: true }` passes; it lives while this view is started.
+ * Open the scene view into its surfaces (SC08: the editor tab's off-screen canvas and / or the
+ * scene monitor window), update them, or close it (none). Its passes are this view's
+ * `{ scene: true }` passes; it lives while this view is started. The camera survives a close.
  */
-export function setSceneCanvasStage3View(
+export function setSceneSurfacesStage3View(
   self: Stage3View,
-  canvas: HTMLCanvasElement | null,
+  surfaces: SceneSurfaces,
   settings?: Partial<SceneViewSettings>,
 ): void {
-  if (!canvas || !self.started) {
+  if ((!surfaces.tab && !surfaces.monitor) || !self.started) {
     self.scene_?.dispose();
     self.scene_ = null;
     return;
   }
-  self.scene_?.dispose();
+  if (self.scene_) {
+    self.scene_.setSurfaces(surfaces);
+    return;
+  }
   self.scene_ = createSceneView({
     host: self.o.host,
-    canvas,
+    surfaces,
+    camera: self.sceneCamera,
     game: () => self.inputs,
     capturePose: () => capturePoseCameraRig(self.rig),
     settings,
@@ -563,7 +579,7 @@ export function startStage3View(self: Stage3View): void {
 }
 
 export function stopStage3View(self: Stage3View): void {
-  setSceneCanvasStage3View(self, null);
+  setSceneSurfacesStage3View(self, { tab: null, monitor: null });
   setMonitorCanvasStage3View(self, null);
   self.started = false;
   removeClientRenderHost(self.o.host, self.client);

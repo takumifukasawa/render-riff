@@ -11,6 +11,10 @@
  * U07: Window > Panels lists every editor panel (shared/panels.ts); choosing one tells the editor
  * window to show it (command `panel.show`: re-added to its default group when closed, else its tab
  * is activated). Item ids are `panel:<id>` (e2e clicks them through `Menu.getMenuItemById`).
+ *
+ * SC08: the scene view is a dock tab now (Panels > Scene view); Window > Scene Monitor Window
+ * (id `scene-monitor`) still opens / closes the separate scene monitor window (the editor sends
+ * `monitor.setOpen` with the flipped state).
  */
 import type { MenuItemConstructorOptions } from 'electron';
 import { PANELS, type PanelId } from '../shared/panels';
@@ -19,12 +23,14 @@ import { STAGE3_TOGGLE_ACCELERATOR } from '../shared/stage3-toggle';
 export const STAGE3_ACCELERATOR = STAGE3_TOGGLE_ACCELERATOR;
 
 export const panelMenuItemId = (id: PanelId): string => `panel:${id}`;
+export const SCENE_MONITOR_ITEM_ID = 'scene-monitor';
 
 export function buildMenuTemplate(
   isMac: boolean,
   onToggleStage3: () => void,
   appName = 'render-riff',
   onShowPanel: (id: PanelId) => void = () => {},
+  onSceneMonitor: () => void = () => {},
 ): MenuItemConstructorOptions[] {
   const view: MenuItemConstructorOptions = {
     label: 'View',
@@ -75,6 +81,7 @@ export function buildMenuTemplate(
           click: () => onShowPanel(p.id),
         })),
       },
+      { id: SCENE_MONITOR_ITEM_ID, label: 'Scene Monitor Window', click: onSceneMonitor },
       { type: 'separator' },
       ...(isMac
         ? ([{ role: 'front' }] satisfies MenuItemConstructorOptions[])

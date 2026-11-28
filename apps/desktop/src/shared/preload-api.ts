@@ -88,14 +88,17 @@ export interface MenuApi {
   onStage3Toggle(cb: () => void): () => void;
   /** U07: Window > Panels > <panel> was chosen (only known panel ids arrive). Returns unsubscribe. */
   onShowPanel(cb: (id: PanelId) => void): () => void;
+  /** SC08: Window > Scene Monitor Window was chosen. Returns unsubscribe. */
+  onSceneMonitorToggle(cb: () => void): () => void;
 }
 
 /** The editor <-> output protocol port (T411). */
 export interface EnginePortApi {
   /**
    * Ask for this window's end of the editor <-> output channel. It is delivered to the page as a
-   * window `message` event `{ type: ENGINE_PORT_TAG }` with the port in `event.ports[0]`: now if
-   * one is held, and again whenever main links the windows anew (either window reloaded).
+   * window `message` event `{ type: ENGINE_PORT_TAG }` with the port in `event.ports[0]` (and the
+   * scene-view frame port in `event.ports[1]`, SC08): now if one is held, and again whenever main
+   * links the windows anew (either window reloaded).
    */
   requestPort(): void;
 }

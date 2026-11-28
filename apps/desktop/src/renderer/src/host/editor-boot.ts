@@ -12,6 +12,8 @@ import { createEngineClient, type EngineClient } from './transport';
 let client: EngineClient | null = null;
 let linked = false;
 const linkListeners = new Set<(up: boolean) => void>();
+let framePort: MessagePort | null = null;
+const framePortListeners = new Set<(port: MessagePort | null) => void>();
 
 /**
  * Called with true on every new link to the output window (also at once when linked now) and
@@ -21,6 +23,21 @@ export function onEngineLink(cb: (up: boolean) => void): () => void {
   linkListeners.add(cb);
   if (linked) cb(true);
   return () => void linkListeners.delete(cb);
+}
+
+/**
+ * SC08: the scene-view frame port of the current link (now, and on every new link; null when the
+ * link went down). The Scene view tab's receiver owns it (closes the previous one).
+ */
+export function onSceneFramePort(cb: (port: MessagePort | null) => void): () => void {
+  framePortListeners.add(cb);
+  cb(framePort);
+  return () => void framePortListeners.delete(cb);
+}
+
+function setFramePort(port: MessagePort | null): void {
+  framePort = port;
+  for (const l of [...framePortListeners]) l(port);
 }
 
 function setLinked(up: boolean): void {
@@ -34,15 +51,17 @@ export function bootEditor(): void {
   client = c;
   setEngineClient(c);
   onEnginePort(
-    (port) => {
+    (port, frames) => {
       c.setPort(port);
       console.info('[editor] linked to the output window');
+      setFramePort(frames);
       setLinked(true);
     },
     // output window closed / crashed / reloading: pending requests reject, commands are refused,
     // and the status line says so until the next port arrives
     () => {
       c.setLinkDown('output window closed or reloading');
+      setFramePort(null);
       setLinked(false);
     },
   );
