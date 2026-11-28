@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_UI_LAYOUT_BYTES,
   UI_LAYOUT_VERSION,
-  assertUiLayout,
   defaultUiLayoutState,
   nextUiLayoutName,
   parseUiLayout,
   parseUiLayoutText,
   serializeUiLayout,
+  uiLayoutBytes,
+  validUiLayout,
   type UiLayoutState,
 } from './ui-layout';
 
@@ -82,8 +83,8 @@ describe('ui layout state (U02)', () => {
       expect(r.problem, JSON.stringify(bad)).toBe('corrupt');
       expect(r.state.docks).toEqual(s.docks);
     }
-    expect(() => assertUiLayout(s)).not.toThrow();
-    expect(() => assertUiLayout({ ...s, closed: { show: [5] } })).toThrow();
+    expect(() => validUiLayout(s)).not.toThrow();
+    expect(() => validUiLayout({ ...s, closed: { show: [5] } })).toThrow();
   });
 
   it('an oversized file is rejected', () => {
@@ -91,18 +92,40 @@ describe('ui layout state (U02)', () => {
     expect(parseUiLayoutText(big).problem).toBe('too-large');
   });
 
-  it('assertUiLayout accepts a valid state and rejects anything else (IPC save)', () => {
-    expect(() => assertUiLayout(defaultUiLayoutState())).not.toThrow();
-    expect(() => assertUiLayout({ version: 2, active: 'show', docks: {} })).toThrow();
+  it('validUiLayout accepts a valid state and rejects anything else (IPC save)', () => {
+    expect(() => validUiLayout(defaultUiLayoutState())).not.toThrow();
+    expect(() => validUiLayout({ version: 2, active: 'show', docks: {} })).toThrow();
     expect(() =>
-      assertUiLayout({ version: UI_LAYOUT_VERSION, active: 'show', docks: { show: 5 } }),
+      validUiLayout({ version: UI_LAYOUT_VERSION, active: 'show', docks: { show: 5 } }),
     ).toThrow();
     const huge = {
       version: UI_LAYOUT_VERSION,
       active: 'show',
       docks: { show: { ...dock(), pad: 'x'.repeat(MAX_UI_LAYOUT_BYTES) } },
     };
-    expect(() => assertUiLayout(huge)).toThrow();
+    expect(() => validUiLayout(huge)).toThrow();
+  });
+
+  it('validUiLayout returns the normalised state: unknown top-level keys are not written (V03)', () => {
+    const raw = {
+      ...defaultUiLayoutState(),
+      junk: 'x'.repeat(5 * MAX_UI_LAYOUT_BYTES),
+      docks: { show: dock() },
+    };
+    const s = validUiLayout(raw);
+    expect('junk' in s).toBe(false);
+    expect(s).toEqual({ ...defaultUiLayoutState(), docks: { show: dock() } });
+  });
+
+  it('the size cap counts UTF-8 bytes, not UTF-16 units (V03)', () => {
+    expect(uiLayoutBytes('ab')).toBe(2);
+    expect(uiLayoutBytes('\u3042')).toBe(3);
+    // Under the cap in string length, over it in bytes.
+    const title = '\u3042'.repeat(Math.ceil(MAX_UI_LAYOUT_BYTES / 2));
+    const s = { ...defaultUiLayoutState(), docks: { show: { ...dock(), title } } };
+    expect(serializeUiLayout(s as UiLayoutState).length).toBeLessThan(MAX_UI_LAYOUT_BYTES);
+    expect(() => validUiLayout(s)).toThrow(/too-large/);
+    expect(parseUiLayoutText(serializeUiLayout(s as UiLayoutState)).problem).toBe('too-large');
   });
 
   it('F5 toggles between the two named layouts', () => {

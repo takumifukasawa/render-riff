@@ -8,16 +8,18 @@
  *
  * `<dock>` is the docking library's own serialised form (dockview `toJSON()`), kept opaque here:
  * only its outer shape and size are checked. The renderer checks the panel ids against its panel
- * registry before it loads one (renderer/src/shell/dock-state.ts); a layout without a saved dock
- * starts from its default (renderer/src/shell/layouts.ts).
+ * registry before it loads one (`loadDock` in renderer/src/shell/DockShell.tsx, with
+ * `savedPanelIds` / `savedDockUsable` in renderer/src/shell/layouts.ts); a layout without a saved
+ * dock starts from its default (renderer/src/shell/layouts.ts).
  *
- * Pure (no fs, no DOM): main validates with it before touching the disk, the renderer reads with
- * it. An unknown version or a corrupt file falls back to the default (and the caller logs it).
+ * Pure (no fs, no DOM): main validates with it before touching the disk (and writes only the
+ * normalised state `validUiLayout` returns), the renderer reads with it. An unknown version or a
+ * corrupt file falls back to the default (and the caller logs it and keeps a backup of the file).
  */
 
 export const UI_LAYOUT_VERSION = 1;
 export const UI_LAYOUT_FILE = 'ui-layout.json';
-/** Upper bound of the serialised state (a hand-edited / runaway file is not loaded). */
+/** Upper bound of the serialised state in UTF-8 bytes (a hand-edited / runaway file is not loaded). */
 export const MAX_UI_LAYOUT_BYTES = 256 * 1024;
 
 export const UI_LAYOUT_NAMES = ['production', 'show'] as const;
@@ -115,8 +117,13 @@ export function parseUiLayout(raw: unknown): ParsedUiLayout {
   return { state, problem };
 }
 
+/** UTF-8 size of `text` (what the cap counts; a string's length counts UTF-16 units). */
+export function uiLayoutBytes(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
 export function parseUiLayoutText(text: string): ParsedUiLayout {
-  if (text.length > MAX_UI_LAYOUT_BYTES)
+  if (uiLayoutBytes(text) > MAX_UI_LAYOUT_BYTES)
     return { state: defaultUiLayoutState(), problem: 'too-large' };
   let raw: unknown;
   try {
@@ -131,10 +138,15 @@ export function serializeUiLayout(s: UiLayoutState): string {
   return JSON.stringify(s);
 }
 
-/** IPC save guard: throws unless `raw` is a whole, valid state of this version and size. */
-export function assertUiLayout(raw: unknown): asserts raw is UiLayoutState {
+/**
+ * IPC save guard: the normalised state (only the known keys, as `parseUiLayout` copies them) when
+ * `raw` is a whole, valid state of this version and size; throws otherwise. Main writes the
+ * returned state, never `raw` (an extra top-level key would bypass the size cap).
+ */
+export function validUiLayout(raw: unknown): UiLayoutState {
   const r = parseUiLayout(raw);
   if (r.problem) throw new Error(`invalid ui layout (${r.problem})`);
-  if (serializeUiLayout(r.state).length > MAX_UI_LAYOUT_BYTES)
+  if (uiLayoutBytes(serializeUiLayout(r.state)) > MAX_UI_LAYOUT_BYTES)
     throw new Error('invalid ui layout (too-large)');
+  return r.state;
 }
