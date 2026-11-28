@@ -7,8 +7,14 @@
 //    under another; every rail panel opens
 //  - tabs can be closed; Window > Panels (driven through Electron's Menu, not OS clicks) brings a
 //    closed panel back with its state, activates a hidden tab, and switches layout when needed
+// V01: the overflow guard also covers the error strip and the console line, and vertically (a
+// control below the window or clipped by its area); the Code / Deck tabs have no close action, Show
+// tabs are >= 32 px and the error strip (under the header) stays visible whatever tab is in front,
+// naming the other failing functions; the code editor keeps focus + scroll across F5, the breakpoint
+// and a tab switch; closed panels vs the narrow rail (nothing done narrow changes the wide dock).
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
+import { DEFAULT_GRADE_GLSL } from '@render-riff/render-graph/standard';
 import { BASE_GLSL, UNDEFINED_VAR_GLSL, expect, test } from './fixtures';
 import type { Hook } from './fixtures';
 import { activateTab, dockTab, toLayout, uiLayout } from './ui';
@@ -60,6 +66,9 @@ const AREAS: Record<string, string> = {
   tabs: '[data-slot="function-tabs"]',
   rail: '[data-testid="panel-rail"]',
   drawer: '[data-testid="panel-drawer"]',
+  // V01: the error strip (under the header) and the narrow window's console line
+  strip: '[data-slot="status"]',
+  console: '[data-testid="console-status"]',
 };
 
 type Overflow = { problems: string[]; found: Record<string, number> };
@@ -67,12 +76,24 @@ type Overflow = { problems: string[]; found: Record<string, number> };
 /**
  * Every visible area: no horizontal overflow (scrollWidth <= clientWidth, also of the dock panel
  * host it sits in), and every visible control inside both the area and the window horizontally.
+ * V01, vertically too: the area lies inside the window and does not clip its content (unless it
+ * scrolls), and every control that is not inside a scrolling container lies inside the window.
  */
 function overflow(editor: Page): Promise<Overflow> {
   return editor.evaluate((areas) => {
     const problems: string[] = [];
     const found: Record<string, number> = {};
     const W = window.innerWidth;
+    const H = window.innerHeight;
+    const scrollsY = (el: Element) => /(auto|scroll)/.test(getComputedStyle(el).overflowY);
+    /** A scrolling ancestor of `el` (up to the panel host) that has more than it shows. */
+    const inScroller = (el: Element) => {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (scrollsY(p) && p.scrollHeight > p.clientHeight + 1) return true;
+        if (p.dataset['panel']) break;
+      }
+      return false;
+    };
     const shown = (el: Element) => {
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
@@ -102,12 +123,24 @@ function overflow(editor: Page): Promise<Overflow> {
         const box = root.getBoundingClientRect();
         const left = Math.max(0, box.left) - 0.5;
         const right = Math.min(W, box.right) + 0.5;
+        if (!inScroller(root) && (box.top < -0.5 || box.bottom > H + 0.5))
+          problems.push(
+            `${area}: [${Math.round(box.top)}, ${Math.round(box.bottom)}] outside the window height ${H}`,
+          );
+        if (!scrollsY(root) && root.scrollHeight > root.clientHeight + 1)
+          problems.push(
+            `${area}: scrollHeight ${root.scrollHeight} > clientHeight ${root.clientHeight}`,
+          );
         const controls = [...root.querySelectorAll(CONTROLS)].filter(shown);
         for (const el of controls) {
           const r = el.getBoundingClientRect();
           if (r.left < left || r.right > right)
             problems.push(
               `${area}: ${name(el)} at [${Math.round(r.left)}, ${Math.round(r.right)}] outside [${Math.round(left)}, ${Math.round(right)}]`,
+            );
+          if (!inScroller(el) && (r.top < -0.5 || r.bottom > H + 0.5))
+            problems.push(
+              `${area}: ${name(el)} at y [${Math.round(r.top)}, ${Math.round(r.bottom)}] outside the window height ${H}`,
             );
         }
         // a control running under another one (the 760 px header: the Output chip under the
@@ -164,6 +197,16 @@ const RAIL_LABEL: Record<string, string> = {
   console: 'Console',
   developer: 'Developer',
 };
+
+/** V01: the Inspector tab is back in Production (Window > Panels) with an empty search. */
+async function restoreInspector(hook: Hook): Promise<void> {
+  const { editor } = hook;
+  await toLayout(editor, 'production');
+  if ((await dockTab(editor, 'Inspector').count()) === 0) await menuShowPanel(hook, 'inspector');
+  await expect(dockTab(editor, 'Inspector')).toBeVisible();
+  const search = editor.getByTestId('inspector-search');
+  if ((await search.inputValue()) !== '') await search.fill('');
+}
 
 test.beforeEach(async ({ hook }) => {
   await toLayout(hook.editor, 'production');
@@ -286,13 +329,16 @@ test('narrow Production: labelled rail + resizable drawer + one console line; th
   }
 });
 
-test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows horizontally and every control is reachable', async ({
+test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows (horizontally or vertically) and every control is reachable', async ({
   hook,
 }) => {
   test.setTimeout(120_000);
   const { editor } = hook;
   const was = await setEditorSize(hook, null);
   try {
+    // V01: with a compile error, so the error strip (and its details) is measured too
+    expect((await hook.apply(UNDEFINED_VAR_GLSL)).status).toBe('compile-failed');
+    await expect(editor.getByTestId('error-strip')).toBeVisible();
     for (const size of SIZES) {
       await setEditorSize(hook, size);
       const at = `${size.width} x ${size.height}`;
@@ -305,7 +351,16 @@ test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows 
         .poll(() => overflow(editor), { message: `Show ${at}` })
         .toMatchObject({
           problems: [],
-          found: { header: 1, deck: 1, capture: 1, tabs: 1, inspector: 0, rail: 0 },
+          found: {
+            header: 1,
+            deck: 1,
+            capture: 1,
+            tabs: 1,
+            inspector: 0,
+            rail: 0,
+            strip: 1,
+            console: 0,
+          },
         });
       if (shot) await editor.screenshot({ path: join(shot, `u07-show-${size.width}.png`) });
 
@@ -317,7 +372,7 @@ test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows 
           .poll(() => overflow(editor), { message: `Production ${at}` })
           .toMatchObject({
             problems: [],
-            found: { header: 1, capture: 1, tabs: 1, rail: 1, drawer: 0 },
+            found: { header: 1, capture: 1, tabs: 1, rail: 1, drawer: 0, strip: 1, console: 1 },
           });
         // every side panel is reachable from the rail, and fits in the drawer
         for (const [id, content] of Object.entries(RAIL_CONTENT)) {
@@ -344,13 +399,22 @@ test('overflow guard: 760 x 900 and 1440 x 900, both layouts, nothing overflows 
             .poll(() => overflow(editor), { message: `Production ${at}` })
             .toMatchObject({
               problems: [],
-              found: { header: 1, inspector: 1, capture: 1, tabs: 1, rail: 0 },
+              found: {
+                header: 1,
+                inspector: 1,
+                capture: 1,
+                tabs: 1,
+                rail: 0,
+                strip: 1,
+                console: 0,
+              },
             }),
         );
         if (shot) await editor.screenshot({ path: join(shot, `u07-production-${size.width}.png`) });
       }
     }
   } finally {
+    expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
     await setEditorSize(hook, was);
   }
 });
@@ -402,6 +466,185 @@ test('Window > Panels: a closed tab comes back with its state; a hidden tab is a
     await expect(editor.locator('[data-testid="show-deck"]')).toBeVisible();
     await toLayout(editor, 'production');
   } finally {
+    // V01: a failure midway must not leave the Inspector closed (saved) or filtered for later files
+    await setEditorSize(hook, { width: 1440, height: 900 });
+    await restoreInspector(hook);
     await setEditorSize(hook, was);
+  }
+});
+
+test('V01: the Code and Deck tabs cannot be closed; Show tabs are >= 32 px; the error strip stays visible whatever tab is in front', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  const was = await setEditorSize(hook, null);
+  try {
+    await setEditorSize(hook, { width: 1440, height: 900 });
+    await expect.poll(() => narrowState(editor)).toBe('off');
+    // Production: no close action on Code (not even a middle click), other tabs keep theirs
+    await expect(dockTab(editor, 'Code').locator('.dv-default-tab-action')).toHaveCount(0);
+    await expect(dockTab(editor, 'Inspector').locator('.dv-default-tab-action')).toHaveCount(1);
+    await dockTab(editor, 'Code').click({ button: 'middle' });
+    await expect(dockTab(editor, 'Code')).toBeVisible();
+    await expect(editor.locator('.cm-editor')).toHaveCount(1);
+
+    // a compile error, then the Game view in front of the code: the strip (under the header) stays
+    expect((await hook.apply(UNDEFINED_VAR_GLSL)).status).toBe('compile-failed');
+    await activateTab(editor, 'Game view');
+    await expect(editor.locator('.cm-editor')).toBeHidden();
+    await expect(editor.getByTestId('error-strip')).toBeVisible();
+    const strip = (await editor.locator('[data-slot="status"]').boundingBox())!;
+    const header = (await editor.getByTestId('header').boundingBox())!;
+    expect(strip.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+    await activateTab(editor, 'Code');
+
+    // Show: neither tab has a close action; tabs and the strip's buttons are >= 32 px
+    await toLayout(editor, 'show');
+    for (const t of ['Code', 'Deck']) {
+      await expect(dockTab(editor, t).locator('.dv-default-tab-action'), t).toHaveCount(0);
+      expect((await dockTab(editor, t).boundingBox())!.height, t).toBeGreaterThanOrEqual(32);
+    }
+    await expect(editor.getByTestId('error-strip')).toBeVisible();
+    const small = await editor
+      .locator('[data-slot="status"] button')
+      .evaluateAll((bs) =>
+        bs
+          .filter((b) => b.getBoundingClientRect().height < 32)
+          .map((b) => `${b.textContent} ${b.getBoundingClientRect().height}`),
+      );
+    expect(small).toEqual([]);
+  } finally {
+    expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
+    await toLayout(editor, 'production');
+    await activateTab(editor, 'Code');
+    await setEditorSize(hook, was);
+  }
+});
+
+test('V01: the code editor keeps its focus and scroll position across F5, the breakpoint and a tab switch', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  const was = await setEditorSize(hook, null);
+  const long = `${BASE_GLSL}${Array.from({ length: 300 }, (_, i) => `// line ${i}`).join('\n')}\n`;
+  const scroller = editor.locator('.cm-scroller');
+  const scrollTop = () => scroller.evaluate((el) => Math.round(el.scrollTop));
+  try {
+    await setEditorSize(hook, { width: 1440, height: 900 });
+    await expect.poll(() => narrowState(editor)).toBe('off');
+    await editor.evaluate((t) => window.__renderRiffTest!.adopt!(t), long);
+    await expect(editor.locator('.cm-content')).toContainText('// line 0'); // CodeMirror renders the viewport only
+    await editor.locator('.cm-content').click();
+    await scroller.evaluate((el) => {
+      el.scrollTop = 1500;
+    });
+    await expect.poll(scrollTop).toBe(1500);
+    const kept = async (what: string) => {
+      await expect(editor.locator('.cm-content'), what).toBeFocused();
+      await expect.poll(scrollTop, { message: what }).toBeGreaterThanOrEqual(1498);
+      expect(await scrollTop(), what).toBeLessThanOrEqual(1502);
+    };
+
+    await editor.keyboard.press('F5');
+    await expect.poll(() => uiLayout(editor)).toBe('show');
+    await kept('F5 to Show');
+    await editor.keyboard.press('F5');
+    await expect.poll(() => uiLayout(editor)).toBe('production');
+    await kept('F5 to Production');
+    await setEditorSize(hook, { width: 760, height: 900 });
+    await expect.poll(() => narrowState(editor)).toBe('rail');
+    await kept('narrow');
+    await setEditorSize(hook, { width: 1440, height: 900 });
+    await expect.poll(() => narrowState(editor)).toBe('off');
+    await kept('wide');
+
+    // a tab switch: the scroll position is kept (the focus went to the tab the user clicked)
+    await activateTab(editor, 'Scene view');
+    await activateTab(editor, 'Code');
+    await expect.poll(scrollTop).toBeGreaterThanOrEqual(1498);
+    expect(await scrollTop()).toBeLessThanOrEqual(1502);
+  } finally {
+    await toLayout(editor, 'production');
+    await activateTab(editor, 'Code');
+    expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
+    await setEditorSize(hook, was);
+  }
+});
+
+test('V01: closed panels and the narrow rail: nothing done at a narrow width changes the wide dock', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  const was = await setEditorSize(hook, null);
+  try {
+    await setEditorSize(hook, { width: 1440, height: 900 });
+    await expect.poll(() => narrowState(editor)).toBe('off');
+    // close the Inspector in the wide dock
+    await dockTab(editor, 'Inspector').locator('.dv-default-tab-action').click();
+    await expect(dockTab(editor, 'Inspector')).toHaveCount(0);
+
+    // narrow: the rail still offers it; Window > Panels opens it in the drawer
+    await setEditorSize(hook, { width: 760, height: 900 });
+    await expect.poll(() => narrowState(editor)).toBe('rail');
+    await expect(editor.getByTestId('rail-inspector')).toBeVisible();
+    await menuShowPanel(hook, 'inspector');
+    const drawer = editor.getByTestId('panel-drawer');
+    await expect(drawer.locator('[data-slot="inspector"]')).toBeVisible();
+    await editor.getByTestId('panel-drawer-close').click();
+    // a centre tab closed in the narrow dock (its close action shows on the active tab)
+    await activateTab(editor, 'Scene view');
+    await dockTab(editor, 'Scene view').locator('.dv-default-tab-action').click();
+    await expect(dockTab(editor, 'Scene view')).toHaveCount(0);
+
+    // wide again: the wide dock as it was (Inspector still closed, Scene view there)
+    await setEditorSize(hook, { width: 1440, height: 900 });
+    await expect.poll(() => narrowState(editor)).toBe('off');
+    await expect(dockTab(editor, 'Scene view')).toBeVisible();
+    await expect(dockTab(editor, 'Inspector')).toHaveCount(0);
+    // narrow again: the narrow dock is derived, the closed Scene view is back
+    await setEditorSize(hook, { width: 760, height: 900 });
+    await expect.poll(() => narrowState(editor)).toBe('rail');
+    await expect(dockTab(editor, 'Scene view')).toBeVisible();
+  } finally {
+    const close = editor.getByTestId('panel-drawer-close');
+    if ((await close.count()) > 0) await close.click();
+    await setEditorSize(hook, { width: 1440, height: 900 });
+    await restoreInspector(hook);
+    await activateTab(editor, 'Code');
+    await setEditorSize(hook, was);
+  }
+});
+
+test('V01: the error strip names a failing function that is not shown; its button shows it', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  const GRADE = 'post.grade';
+  const fnApply = (id: string, text: string) =>
+    editor.evaluate(([i, t]) => window.__renderRiffTest!.functions!.apply(i!, t!), [
+      id,
+      text,
+    ] as const);
+  const active = () => editor.evaluate(() => window.__renderRiffTest!.functions!.active());
+  const was = await active();
+  const others = editor.getByTestId('error-strip-others');
+  try {
+    expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
+    await expect(others).toHaveCount(0);
+    const bad = 'vec3 grade(vec3 color, vec2 uv) {\n    return nope * 0.5;\n}\n';
+    expect((await fnApply(GRADE, bad)).status).toBe('compile-failed');
+    await expect(others).toBeVisible();
+    await expect(others).toContainText('1 other function failing:');
+    await expect(others).toContainText('last good still running');
+    await expect(editor.getByTestId('error-strip')).toHaveCount(0); // the shown function is fine
+    await others.getByTestId('error-strip-show-other').click();
+    await expect.poll(active).toBe(GRADE);
+    await expect(editor.getByTestId('error-strip')).toBeVisible(); // now the shown one's error
+    await expect(others).toHaveCount(0);
+  } finally {
+    expect((await fnApply(GRADE, DEFAULT_GRADE_GLSL)).status).toBe('applied');
+    await editor.evaluate((id) => window.__renderRiffTest!.functions!.select(id), was);
+    await expect.poll(active).toBe(was);
+    await expect(others).toHaveCount(0);
   }
 });
