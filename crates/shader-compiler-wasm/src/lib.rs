@@ -46,6 +46,8 @@ pub const TEMPLATE_FIELD_UPDATE: &str = "fieldUpdate";
 /// Stage-4 fragment templates (T401): the `grade` slot and a whole fragment pass.
 pub const TEMPLATE_FRAGMENT_GRADE: &str = "fragmentGrade";
 pub const TEMPLATE_FRAGMENT_FULL: &str = "fragmentFull";
+/// T414: the `surface()` slot of the scene meshes' G-buffer pass.
+pub const TEMPLATE_FRAGMENT_SURFACE: &str = "fragmentSurface";
 
 impl From<&CompileOptions> for TemplateOptions {
     fn from(o: &CompileOptions) -> Self {
@@ -165,6 +167,9 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
         ),
         Some(TEMPLATE_FRAGMENT_GRADE) => fr::compile_fragment(FragmentKind::Grade, fragment_src),
         Some(TEMPLATE_FRAGMENT_FULL) => fr::compile_fragment(FragmentKind::Full, fragment_src),
+        Some(TEMPLATE_FRAGMENT_SURFACE) => {
+            fr::compile_fragment(FragmentKind::Surface, fragment_src)
+        }
         Some(other) => t::ParticleCompile {
             assembled_glsl: String::new(),
             fragments: Vec::new(),
@@ -173,7 +178,7 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
             diagnostics: vec![t::LocatedDiagnostic {
                 stage: Stage::Template,
                 message: format!(
-                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_VFX_UPDATE}`, `{TEMPLATE_FIELD_UPDATE}`, `{TEMPLATE_FRAGMENT_GRADE}` or `{TEMPLATE_FRAGMENT_FULL}`)"
+                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_VFX_UPDATE}`, `{TEMPLATE_FIELD_UPDATE}`, `{TEMPLATE_FRAGMENT_GRADE}`, `{TEMPLATE_FRAGMENT_FULL}` or `{TEMPLATE_FRAGMENT_SURFACE}`)"
                 ),
                 location: None,
             }],
@@ -361,6 +366,11 @@ pub fn field_layout() -> FieldLayout {
 pub struct FragmentLayout {
     pub grade_fragment_id: &'static str,
     pub full_fragment_id: &'static str,
+    /// T414: the `surface` slot (Frame block in `surface_frame_group`, binding 0).
+    pub surface_fragment_id: &'static str,
+    pub surface_frame_group: u32,
+    pub surface_default_roughness: f32,
+    pub surface_default_metallic: f32,
     pub bind_group: u32,
     pub frame_binding: u32,
     pub prev_binding: u32,
@@ -384,6 +394,10 @@ pub fn fragment_layout() -> FragmentLayout {
     FragmentLayout {
         grade_fragment_id: fr::GRADE_FRAGMENT_ID,
         full_fragment_id: fr::FULL_FRAGMENT_ID,
+        surface_fragment_id: fr::SURFACE_FRAGMENT_ID,
+        surface_frame_group: fr::SURFACE_FRAME_GROUP,
+        surface_default_roughness: fr::SURFACE_DEFAULT_ROUGHNESS,
+        surface_default_metallic: fr::SURFACE_DEFAULT_METALLIC,
         bind_group: fr::FRAGMENT_BIND_GROUP,
         frame_binding: fr::FRAGMENT_BINDING_FRAME,
         prev_binding: fr::FRAGMENT_BINDING_PREV,
@@ -552,6 +566,13 @@ mod tests {
         };
         let r = compile_result("void main() { outColor = vec4(vUv, 0.0, 1.0); }\n", &f);
         assert!(r.ok, "{:?}", r.diagnostics);
+        let sf = CompileOptions {
+            template: Some(TEMPLATE_FRAGMENT_SURFACE.into()),
+            ..CompileOptions::default()
+        };
+        let r = compile_result("Surface surface(Surface s) { return s; }\n", &sf);
+        assert!(r.ok, "{:?}", r.diagnostics);
+        assert_eq!(r.fragments[0].fragment_id, "surface");
         let l = fragment_layout();
         assert_eq!(l.frame.size, 176);
         assert_eq!(l.scene_binding, 5);

@@ -33,10 +33,13 @@ import {
   FREE_PARTICLES_FUNCTION_ID,
   POST_FULLPASS_FUNCTION_ID,
   POST_GRADE_FUNCTION_ID,
+  SCENE_SURFACE_FUNCTION_ID,
   laneFunctionId,
   laneFunctions,
 } from '../editor/functions/app-functions';
 import type { Engine } from '../engine/engine';
+import { createUserFragment } from '@render-riff/render-graph/standard';
+import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';
 import {
   getStatusEngine,
   subscribeEngine,
@@ -86,6 +89,9 @@ import type {
 import type { MidiInput } from '../midi/midi-input';
 import type { RenderHost } from './render-host';
 import {
+  acquireDeviceRenderHost,
+  addPassRenderHost,
+  deviceRenderHost,
   onDeviceRestoredRenderHost,
   renderResolutionRenderHost,
   resetFailedPassesRenderHost,
@@ -161,6 +167,16 @@ export type MidiSource = Pick<
   'slots' | 'onMidiSlots' | 'getState' | 'subscribe' | 'startLearn' | 'cancelLearn' | 'resetMapping'
 >;
 
+/** T414: the graph pass that swaps a staged `surface()` pipeline in at the frame boundary. */
+export const SURFACE_SLOT_PASS = 'surface-slot';
+
+/** Functions applied through host user pipelines (T409 post, T414 surface). */
+const USER_PASS_FUNCTION_IDS = [
+  POST_GRADE_FUNCTION_ID,
+  POST_FULLPASS_FUNCTION_ID,
+  SCENE_SURFACE_FUNCTION_ID,
+] as const;
+
 /** Slot meters in the editor: at most this often (ms). */
 const MIDI_STATE_MS = 33;
 
@@ -233,16 +249,32 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   }
   appliers.set(FIELD_FUNCTION_ID, (text) => applyFieldUpdate(text));
 
+  // T414: the scene meshes' `surface()` slot: lives as long as the service (the stage-3 view
+  // reads its current pipeline; the swap runs every frame in any view, so an apply resolves
+  // while the stage-3 view is closed too)
+  const surfaceSlot = createUserFragment({
+    label: 'surface slot',
+    device: () => deviceRenderHost(d.host),
+    acquire: () => acquireDeviceRenderHost(d.host),
+    build: buildSurfacePipeline,
+  });
+  addPassRenderHost(d.host, {
+    name: SURFACE_SLOT_PASS,
+    queue: 'opaque',
+    prepareFrame: () => surfaceSlot.swap(),
+  });
+
   // T409: the post chain's user pipelines (grade slot, full fragment pass) live on the host
   const userPasses = compiler
     ? createUserPassApply({
         host: d.host,
         compile: (req) => compiler.compile(req),
         onDiagnostics: emitDiagnostics,
+        surface: surfaceSlot,
       })
     : null;
   if (userPasses) {
-    for (const id of [POST_GRADE_FUNCTION_ID, POST_FULLPASS_FUNCTION_ID])
+    for (const id of USER_PASS_FUNCTION_IDS)
       appliers.set(id, async (text) => (await userPasses.apply(id, text)) ?? null);
   }
   d.host.user.inputs.midi = () => midi;
@@ -424,6 +456,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         sceneSettings: () => sceneSettings,
         // SC02: the stage-3 views render the mirror's entities
         scene: () => sceneMirror,
+        // T414: the applied surface() material
+        surface: (dev) => surfaceSlot.current(dev),
       });
       // A new runtime starts from its defaults: bring back the saved / last known values.
       for (const [id, v] of Object.entries(paramState)) {
@@ -497,7 +531,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // T409: the user pipelines belonged to the lost device; build them again from the last-good
     // sources. Not awaited: an apply resolves at a frame boundary and the loop restarts after
     // the restore handlers (the passes draw their defaults until the swap).
-    for (const id of [POST_GRADE_FUNCTION_ID, POST_FULLPASS_FUNCTION_ID]) {
+    for (const id of USER_PASS_FUNCTION_IDS) {
       const text = applied.get(id);
       if (text !== undefined)
         void appliers

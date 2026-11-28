@@ -16,12 +16,19 @@
  *   fragment-shader pass (`sketches/post/grade.glsl`, `fullpass.glsl`), applied on the engine side
  *   through the host's user pipelines (host/user-passes.ts); no stage-3 view needed.
  *
+ * - `scene.surface` (T414): the scene meshes' `surface()` material slot
+ *   (`sketches/materials/surface.glsl`), applied on the engine side like the post functions.
+ *
  * Adding a function: build an `EditableFunction` and
  * `getFunctionRegistry().register(...)`; the switcher, shortcut, per-function files, unsaved-edit
  * keeping and diagnostics need nothing else.
  */
 import { DEFAULT_FIELD_UPDATE } from '@render-riff/field';
-import { DEFAULT_FULL_PASS_GLSL, DEFAULT_GRADE_GLSL } from '@render-riff/render-graph/standard';
+import {
+  DEFAULT_FULL_PASS_GLSL,
+  DEFAULT_GRADE_GLSL,
+  DEFAULT_SURFACE_GLSL,
+} from '@render-riff/render-graph/standard';
 import { effectForLane } from '@render-riff/vfx';
 import type { ApplyOutcome } from '../../live/apply-controller';
 import { appLaneConfig } from '../../stage3/vfx/lane-config';
@@ -41,6 +48,9 @@ export const FIELD_FUNCTION_ID = 'field.fieldUpdate';
 export const POST_GRADE_FUNCTION_ID = 'post.grade';
 
 export const POST_FULLPASS_FUNCTION_ID = 'post.fullpass';
+
+/** T414: the scene meshes' `surface()` material slot. */
+export const SCENE_SURFACE_FUNCTION_ID = 'scene.surface';
 
 export const laneFunctionId = (laneId: string): string => `vfx.${laneId}.update`;
 /** Sketch directory of a lane's `update` file. */
@@ -140,6 +150,22 @@ export function postFullPassFunction(route?: FunctionRoute): EditableFunction {
   };
 }
 
+/**
+ * The scene meshes' `surface()` material slot (T414): `sketches/materials/surface.glsl`, fragment
+ * id `surface` (template `fragmentSurface`), applied on the engine side (host/user-passes.ts).
+ */
+export function sceneSurfaceFunction(route?: FunctionRoute): EditableFunction {
+  return {
+    id: SCENE_SURFACE_FUNCTION_ID,
+    label: 'Scene · surface',
+    group: 'Scene',
+    sketch: 'materials',
+    file: 'surface.glsl',
+    defaultText: () => DEFAULT_SURFACE_GLSL,
+    apply: route ? (text) => route(SCENE_SURFACE_FUNCTION_ID, text) : QUEUED,
+  };
+}
+
 /** One function per configured lane. */
 export function laneFunctions(config = appLaneConfig(), route?: FunctionRoute): EditableFunction[] {
   return config.lanes.map((entry) => {
@@ -175,6 +201,7 @@ export function getFunctionRegistry(free?: {
     registerFunctionRegistry(registry, fieldFunction(undefined, route));
     registerFunctionRegistry(registry, postGradeFunction(route));
     registerFunctionRegistry(registry, postFullPassFunction(route));
+    registerFunctionRegistry(registry, sceneSurfaceFunction(route));
   }
   return registry;
 }

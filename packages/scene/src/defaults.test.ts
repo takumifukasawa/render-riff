@@ -4,6 +4,9 @@ import {
   componentEnabled,
   defaultScene,
   DEFAULT_ENTITY_IDS,
+  DEFAULT_SUN_FROM,
+  rotationFromZ,
+  worldMatrices,
   FREE_PARTICLES_LANE,
   SceneOpError,
   validateScene,
@@ -22,14 +25,16 @@ const ent = (components: Record<string, unknown>): Entity =>
 const scene = (e: Entity): Scene => ({ version: 1, entities: [e] });
 
 describe('default scene (SC02)', () => {
-  it('validates and holds the particles, grid and capture source entities', () => {
+  it('validates and holds the particles, grid, capture source and (T414) light entities', () => {
     const s = defaultScene();
     expect(validateScene(s).ok).toBe(true);
     expect(s.entities.map((e) => e.id)).toEqual([
       DEFAULT_ENTITY_IDS.particles,
       DEFAULT_ENTITY_IDS.grid,
       DEFAULT_ENTITY_IDS.captureSource,
+      DEFAULT_ENTITY_IDS.sun,
     ]);
+    expect(s.entities[3]!.components.light?.kind).toBe('directional');
     expect(s.entities[0]!.components.vfxLane).toEqual({ lane: FREE_PARTICLES_LANE, enabled: true });
     expect(s.entities[1]!.components.grid).toEqual({ enabled: true });
     expect(s.entities[2]!.components.captureSource).toEqual({ enabled: true });
@@ -91,5 +96,28 @@ describe('component validation (SC02)', () => {
     expect(componentEnabled({ lane: 'x' })).toBe(true);
     expect(componentEnabled({ enabled: false })).toBe(false);
     expect(componentEnabled(undefined)).toBe(true);
+  });
+});
+
+describe('default light (T414)', () => {
+  it('rotationFromZ maps local +Z to the direction (the world matrix +Z column)', () => {
+    for (const d of [DEFAULT_SUN_FROM, [0, 0, 1], [1, 0, 0], [0, -1, 0.2]] as const) {
+      const q = rotationFromZ(d);
+      const s: Scene = {
+        version: 1,
+        entities: [
+          {
+            id: 'l',
+            name: 'l',
+            parent: null,
+            transform: { t: [0, 0, 0], r: q, s: [1, 1, 1] },
+            components: {},
+          },
+        ],
+      };
+      const m = worldMatrices(s).get('l')!;
+      const l = Math.hypot(...d);
+      for (let i = 0; i < 3; i++) expect(m[8 + i]).toBeCloseTo(d[i]! / l, 6); // world matrices are f32
+    }
   });
 });

@@ -7,6 +7,9 @@
  * - `scene`   rgba16float, scene-linear Rec.709: every pass up to `post` writes linear values
  *             (gpu-pass color.ts). HDR > 1 is kept (A1).
  * - `depth`   depth32float.
+ * - `gbuffer.albedo` / `gbuffer.normal` / `gbuffer.velocity` (T414, gpu-pass gbuffer.ts): the
+ *             stage-3 views' G-buffer; `scene` doubles as its emissive target. Queue `lighting`
+ *             (between `background` and `transparent`) adds the lit result into `scene`.
  * - post     (queue `post`, render-graph `declarePost`): [`fullPass.scene`] -> `bloom` -> `tonemap`
  *             -> [`fullPass.post`] -> `grade` -> `gradeUser` (T409: built-in grade, then the user
  *             `grade()` slot); textures `bloom` / `bloomCombine` (half size, mips), `tonemapped`,
@@ -35,7 +38,8 @@ import {
   type PostSettingsSource,
   type PostUser,
 } from '@render-riff/render-graph/standard';
-import { SCENE_COLOR_FORMAT } from '@render-riff/gpu-pass';
+import { GBUFFER_FORMATS, GBUFFER_NAMES, SCENE_COLOR_FORMAT } from '@render-riff/gpu-pass';
+import { LIGHTING_QUEUE } from '@render-riff/render-graph/standard';
 import { createEncodePass } from './encode-pass';
 import { createPresentPass } from './present-pass';
 
@@ -74,8 +78,15 @@ export const STANDALONE_EXCLUDE: readonly string[] = ['present', PRESENT_MONITOR
 /** Format of `scene` (decision 0011 #11). */
 export const GRAPH_SCENE_FORMAT: GPUTextureFormat = SCENE_COLOR_FORMAT;
 
-/** The host graph's queue list: the defaults, then `present`. */
-export const HOST_QUEUES: readonly string[] = [...DEFAULT_QUEUES, 'present'];
+/**
+ * The host graph's queue list: the defaults with `lighting` (T414: the full-screen deferred
+ * lighting, after the opaque + background G-buffer writers, before the forward transparent
+ * passes), then `present`.
+ */
+export const HOST_QUEUES: readonly string[] = [
+  ...DEFAULT_QUEUES.flatMap((q) => (q === 'background' ? [q, LIGHTING_QUEUE] : [q])),
+  'present',
+];
 
 /**
  * Declares the host resources and adds post (bloom, tonemap, grade, then the fallback blit that
@@ -90,6 +101,9 @@ export function declareHostGraph(
 ): void {
   declareResource(g, { kind: 'texture', name: GRAPH_SCENE, format: GRAPH_SCENE_FORMAT });
   declareResource(g, { kind: 'texture', name: GRAPH_DEPTH, format: DEFAULT_DEPTH_FORMAT });
+  // T414 G-buffer (gpu-pass gbuffer.ts; allocated only in views whose passes use it)
+  for (const name of GBUFFER_NAMES)
+    declareResource(g, { kind: 'texture', name, format: GBUFFER_FORMATS[name] });
   declareResource(g, { kind: 'texture', name: GRAPH_ENCODED, format: canvasFormat });
   declareResource(g, { kind: 'texture', name: GRAPH_OUTPUT, format: canvasFormat, external: true });
   declareResource(g, {

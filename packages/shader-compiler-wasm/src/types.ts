@@ -71,9 +71,11 @@ export interface CompileOptions {
 /**
  * `fragmentGrade` / `fragmentFull` (T401): stage-4 fragment templates, fragment ids `grade` /
  * `fragmentPass`. The WGSL result has a fragment entry `main`; see `FragmentTemplateLayout`.
+ * `fragmentSurface` (T414): the scene meshes' `surface()` slot (fragment id `surface`), a G-buffer
+ * fragment entry `main` whose `Frame` block is in group `surfaceFrameGroup`.
  */
 export type TemplateKind =
-  'particle' | 'vfxUpdate' | 'fieldUpdate' | 'fragmentGrade' | 'fragmentFull';
+  'particle' | 'vfxUpdate' | 'fieldUpdate' | 'fragmentGrade' | 'fragmentFull' | 'fragmentSurface';
 
 export interface LayoutField {
   name: string;
@@ -141,6 +143,11 @@ export interface FieldTemplateLayout {
 export interface FragmentTemplateLayout {
   gradeFragmentId: string;
   fullFragmentId: string;
+  /** T414: the `surface` slot; its `Frame` block is binding 0 of `surfaceFrameGroup`. */
+  surfaceFragmentId: string;
+  surfaceFrameGroup: number;
+  surfaceDefaultRoughness: number;
+  surfaceDefaultMetallic: number;
   bindGroup: number;
   /** std140 `Frame` uniform (see `frame`). */
   frameBinding: number;

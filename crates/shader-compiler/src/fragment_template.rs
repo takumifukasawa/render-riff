@@ -33,6 +33,14 @@ use crate::Stage;
 pub const GRADE_FRAGMENT_ID: &str = "grade";
 /// Fragment id of a whole user fragment shader.
 pub const FULL_FRAGMENT_ID: &str = "fragmentPass";
+/// Fragment id of the user-edited `surface` slot (T414: scene mesh material -> G-buffer).
+pub const SURFACE_FRAGMENT_ID: &str = "surface";
+/// The surface template reads its `Frame` block from this bind group (group 0 = the Camera
+/// block of the host's mesh vertex shader).
+pub const SURFACE_FRAME_GROUP: u32 = 1;
+/// Material defaults before `surface()` runs (the host's built-in WGSL uses the same values).
+pub const SURFACE_DEFAULT_ROUGHNESS: f32 = 0.5;
+pub const SURFACE_DEFAULT_METALLIC: f32 = 0.0;
 
 pub const FRAGMENT_BIND_GROUP: u32 = 0;
 /// `Frame` uniform block (std140).
@@ -119,6 +127,8 @@ pub enum FragmentKind {
     Grade,
     /// A whole fragment shader (`void main()`).
     Full,
+    /// `Surface surface(Surface s)` slot of the scene meshes' G-buffer pass (T414).
+    Surface,
 }
 
 impl FragmentKind {
@@ -126,7 +136,13 @@ impl FragmentKind {
         match self {
             FragmentKind::Grade => GRADE_FRAGMENT_ID,
             FragmentKind::Full => FULL_FRAGMENT_ID,
+            FragmentKind::Surface => SURFACE_FRAGMENT_ID,
         }
+    }
+
+    /// Slots get the lint ([`SLOT_FORBIDDEN`]); a full pass does not.
+    pub fn is_slot(self) -> bool {
+        self != FragmentKind::Full
     }
 }
 
@@ -150,12 +166,18 @@ pub const SLOT_FORBIDDEN: &[&str] = &[
 
 fn splice(kind: FragmentKind, src: &str) -> Assembly {
     let mut a = Assembler::default();
-    a.push(FRAGMENT_PRELUDE);
+    if kind == FragmentKind::Surface {
+        a.push(&surface_prelude());
+    } else {
+        a.push(FRAGMENT_PRELUDE);
+    }
     a.push(&format!("// ---- fragment: {} ----\n", kind.fragment_id()));
     a.fragment(kind.fragment_id(), src);
     a.push("\n// ---- end fragment ----\n\n");
-    if kind == FragmentKind::Grade {
-        a.push(GRADE_MAIN);
+    match kind {
+        FragmentKind::Grade => a.push(GRADE_MAIN),
+        FragmentKind::Surface => a.push(SURFACE_MAIN),
+        FragmentKind::Full => {}
     }
     Assembly {
         glsl: a.glsl,
@@ -172,14 +194,20 @@ pub fn assemble_fragment(kind: FragmentKind, src: &str) -> Assembly {
 /// other templates).
 pub fn compile_fragment(kind: FragmentKind, src: &str) -> ParticleCompile {
     let assembly = splice(kind, src);
-    if kind == FragmentKind::Grade {
+    if kind.is_slot() {
         let base = assembly.fragments[0].assembled_range.start;
+        let id = kind.fragment_id();
+        let instead = if kind == FragmentKind::Grade {
+            "Use rrSceneLod(uv, lod) / rrSceneFetch(px) / rrPrevLod / rrPrevFetch / rrCaptureLod / rrCaptureFetch / rrDepthFetch instead"
+        } else {
+            "The surface slot has no textures yet; compute values from vWorldPos / vObjectPos / time instead"
+        };
         let diagnostics: Vec<LocatedDiagnostic> = forbidden_calls(src)
             .into_iter()
             .map(|(name, r)| LocatedDiagnostic {
                 stage: Stage::Template,
                 message: format!(
-                    "`{name}` is not available in the `grade` slot: implicit-LOD sampling and derivatives fail WebGPU's uniformity analysis outside uniform control flow. Use rrSceneLod(uv, lod) / rrSceneFetch(px) / rrPrevLod / rrPrevFetch / rrCaptureLod / rrCaptureFetch / rrDepthFetch instead"
+                    "`{name}` is not available in the `{id}` slot: implicit-LOD sampling and derivatives fail WebGPU's uniformity analysis outside uniform control flow. {instead}"
                 ),
                 location: Some(assembly.locate(base + r.start..base + r.end)),
             })
@@ -280,6 +308,82 @@ vec4 rrPrevFetch(ivec2 px) { return texelFetch(sampler2D(rrPrevTex, rrSmp), px, 
 vec4 rrCaptureFetch(ivec2 px) { return texelFetch(sampler2D(rrCaptureTex, rrSmp), px, 0); }
 float rrDepthFetch(ivec2 px) { return texelFetch(sampler2D(rrDepthTex, rrSmp), px, 0).r; }
 
+";
+
+/// Host-owned declarations of the `surface` slot (T414): the varyings of the host's mesh vertex
+/// shader, the four G-buffer outputs (gpu-pass `gbuffer.ts`: scene / albedo + id / oct normal +
+/// roughness + metallic / velocity), the `Frame` block in group [`SURFACE_FRAME_GROUP`] and the
+/// `Surface` struct. No textures (a later task may add capture sampling helpers).
+pub fn surface_prelude() -> String {
+    format!(
+        "#version 450
+// render-riff surface template (host-owned). Contract: crates/shader-compiler/README.md#fragment-templates
+layout(location = 0) in vec3 vWorldPos;
+layout(location = 1) in vec3 vNormal;
+layout(location = 2) in vec3 vColor;
+layout(location = 3) in vec3 vObjectPos;
+layout(location = 4) in vec4 rrClip;
+layout(location = 5) in vec4 rrPrevClip;
+layout(location = 0) out vec4 outScene;
+layout(location = 1) out vec4 outAlbedo;
+layout(location = 2) out vec4 outNormal;
+layout(location = 3) out vec2 outVelocity;
+
+layout(std140, set = {group}, binding = 0) uniform Frame {{
+    vec2 resolution;
+    float time;
+    float deltaTime;
+    vec4 audioPacked[2];
+    vec4 midiPacked[4];
+    vec4 paramsPacked[4];
+}};
+
+float rrParam(int i) {{ return paramsPacked[i / 4][i % 4]; }}
+float rrMidi(int i) {{ return midiPacked[i / 4][i % 4]; }}
+float rrAudio(int i) {{ return audioPacked[i / 4][i % 4]; }}
+
+// Material of one pixel: linear base colour, roughness / metallic 0..1, linear emissive (may be
+// > 1), unit world normal.
+struct Surface {{
+    vec3 albedo;
+    float roughness;
+    float metallic;
+    vec3 emissive;
+    vec3 normal;
+}};
+
+",
+        group = SURFACE_FRAME_GROUP
+    )
+}
+
+/// `main` of the `surface` slot: defaults, the slot, then the G-buffer encode (same as gpu-pass
+/// `GBUFFER_WGSL` `gbufferLit`; the e2e compares the two).
+const SURFACE_MAIN: &str = "float rrFinite(float v) {
+    return (v >= 0.0 && v <= 65000.0) ? v : (v > 65000.0 ? 65000.0 : 0.0);
+}
+float rrUnit(float v) {
+    return min(rrFinite(v), 1.0);
+}
+vec2 rrSignNotZero(vec2 v) {
+    return vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
+}
+vec2 rrOctEncode(vec3 n) {
+    vec2 p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+    return n.z < 0.0 ? (1.0 - abs(p.yx)) * rrSignNotZero(p) : p;
+}
+
+void main() {
+    vec3 n = normalize(gl_FrontFacing ? vNormal : -vNormal);
+    Surface s = Surface(vColor, 0.5, 0.0, vec3(0.0), n);
+    s = surface(s);
+    float l = length(s.normal);
+    vec3 nn = (l > 1e-6 && l < 1e6) ? s.normal / l : n;
+    outScene = vec4(rrFinite(s.emissive.x), rrFinite(s.emissive.y), rrFinite(s.emissive.z), 1.0);
+    outAlbedo = vec4(rrUnit(s.albedo.x), rrUnit(s.albedo.y), rrUnit(s.albedo.z), 1.0 / 255.0);
+    outNormal = vec4(rrOctEncode(nn), rrUnit(s.roughness), rrUnit(s.metallic));
+    outVelocity = (rrClip.xy / rrClip.w - rrPrevClip.xy / rrPrevClip.w) * vec2(0.5, -0.5);
+}
 ";
 
 /// `main` of the `grade` slot: read the input, call the slot in uniform flow, clamp to finite.

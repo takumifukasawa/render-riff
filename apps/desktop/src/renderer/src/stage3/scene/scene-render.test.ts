@@ -183,6 +183,8 @@ describe('mesh pass on a fake device (SC02)', () => {
       createShaderModule: () => ({}),
       createRenderPipeline: () => ({ getBindGroupLayout: () => ({}) }),
       createBindGroup: () => ({}),
+      createBindGroupLayout: () => ({}),
+      createPipelineLayout: () => ({}),
       queue: { writeBuffer: (b: GPUBuffer) => void writes.push(b.label) },
     } as unknown as GPUDevice;
     const draws: number[] = [];
@@ -198,6 +200,9 @@ describe('mesh pass on a fake device (SC02)', () => {
     const ctx = {
       device,
       cameraBuffer: { label: 'cam' },
+      cam: { outputWidth: 256, outputHeight: 144 },
+      time: 0,
+      dt: 0,
       colorFormat: 'rgba16float',
       depthFormat: 'depth32float',
     } as unknown as FrameContext;
@@ -207,16 +212,45 @@ describe('mesh pass on a fake device (SC02)', () => {
   it('uploads the instances only when the scene revision changes; one instanced draw', () => {
     const f = fake();
     let src: Mirror | null = mirror(scene(cube('a'), cube('b', [2, 0, 0])), emptyScene(), 1);
-    const pass = createMeshPass({ scene: () => src });
-    const targets = { color: {}, depth: {} } as unknown as FrameTargets;
+    let user: GPURenderPipeline | null = null;
+    let bypass = false;
+    const pass = createMeshPass({
+      scene: () => src,
+      surface: () => user,
+      bypassUser: () => bypass,
+    });
+    const targets = {
+      color: {},
+      depth: {},
+      gbuffer: { albedo: {}, normal: {}, velocity: {} },
+    } as unknown as FrameTargets;
     for (let i = 0; i < 5; i++) {
       prepareMeshPass(pass, f.ctx);
-      encodeMeshPass(pass, f.encoder, targets);
+      encodeMeshPass(pass, f.encoder, targets, f.ctx);
     }
     const instWrites = () => f.writes.filter((w) => w === 'scene meshes: instances').length;
     expect(instWrites()).toBe(1);
     expect(f.draws).toEqual([2, 2, 2, 2, 2]);
-    expect(statsMeshPass(pass)).toEqual({ count: 2, rebuilds: 1, uploads: 1, capacity: 16 });
+    expect(statsMeshPass(pass)).toEqual({
+      count: 2,
+      rebuilds: 1,
+      uploads: 1,
+      capacity: 16,
+      userSurface: false,
+    });
+    // T414: an applied surface() pipeline draws; the panic bypass falls back to the built-in
+    user = {} as GPURenderPipeline;
+    encodeMeshPass(pass, f.encoder, targets, f.ctx);
+    expect(statsMeshPass(pass).userSurface).toBe(true);
+    bypass = true;
+    encodeMeshPass(pass, f.encoder, targets, f.ctx);
+    expect(statsMeshPass(pass).userSurface).toBe(false);
+    bypass = false;
+    user = null;
+    // without a G-buffer the pass refuses to draw (a deferred writer never drops it silently)
+    expect(() =>
+      encodeMeshPass(pass, f.encoder, { color: {}, depth: {} } as unknown as FrameTargets, f.ctx),
+    ).toThrow(/G-buffer/);
     // a change: one more upload into the same buffer
     src = mirror(scene(cube('a')), emptyScene(), 2);
     prepareMeshPass(pass, f.ctx);
@@ -231,7 +265,7 @@ describe('mesh pass on a fake device (SC02)', () => {
     src = mirror(emptyScene(), emptyScene(), 4);
     prepareMeshPass(pass, f.ctx);
     const before = f.draws.length;
-    encodeMeshPass(pass, f.encoder, targets);
+    encodeMeshPass(pass, f.encoder, targets, f.ctx);
     expect(f.draws.length).toBe(before);
   });
 });

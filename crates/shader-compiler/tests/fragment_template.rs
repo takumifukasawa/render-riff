@@ -3,7 +3,8 @@
 
 use shader_compiler::fragment_template::{
     compile_fragment, FragmentKind, FRAGMENT_FRAME_FIELDS, FRAGMENT_FRAME_SIZE, FULL_FRAGMENT_ID,
-    GRADE_FRAGMENT_ID,
+    GRADE_FRAGMENT_ID, SURFACE_DEFAULT_METALLIC, SURFACE_DEFAULT_ROUGHNESS, SURFACE_FRAGMENT_ID,
+    SURFACE_FRAME_GROUP,
 };
 use shader_compiler::{compile_glsl, Stage};
 
@@ -143,4 +144,70 @@ void main() {
 ";
     let out = compile_glsl(src, naga::ShaderStage::Vertex).expect("vertex");
     assert!(out.wgsl.contains("@vertex"), "{}", out.wgsl);
+}
+
+const SURFACE_OK: &str = "\
+// T414 surface slot
+Surface surface(Surface s) {
+    float stripe = step(0.5, fract(vObjectPos.y * 4.0 + time));
+    s.albedo = mix(s.albedo, vec3(1.0, 0.2, 0.1), stripe);
+    s.roughness = 0.2 + rrParam(0) * 0.0;
+    s.emissive = vec3(stripe * 2.0);
+    s.normal = normalize(s.normal + vec3(0.0, 0.0, 0.0) * vWorldPos);
+    return s;
+}
+";
+
+#[test]
+fn surface_slot_compiles_with_four_gbuffer_outputs_and_the_frame_in_group_1() {
+    let c = compile_fragment(FragmentKind::Surface, SURFACE_OK);
+    assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
+    let wgsl = c.wgsl.unwrap();
+    assert!(wgsl.contains("@fragment"), "{wgsl}");
+    for l in 0..4 {
+        assert!(
+            wgsl.contains(&format!("@location({l})")),
+            "location {l}\n{wgsl}"
+        );
+    }
+    assert!(
+        wgsl.contains(&format!("@group({SURFACE_FRAME_GROUP}) @binding(0)")),
+        "{wgsl}"
+    );
+    assert!(
+        !wgsl.contains("@group(0)"),
+        "group 0 is the host's Camera block\n{wgsl}"
+    );
+    assert!(wgsl.contains("front_facing"), "{wgsl}");
+    assert_eq!(c.fragments[0].fragment_id, SURFACE_FRAGMENT_ID);
+}
+
+#[test]
+fn surface_slot_defaults_match_the_constants_and_the_slot_is_linted() {
+    let asm = shader_compiler::fragment_template::assemble_fragment(
+        FragmentKind::Surface,
+        "Surface surface(Surface s) { return s; }\n",
+    );
+    assert!(asm.glsl.contains(&format!(
+        "Surface(vColor, {:.1}, {:.1}, vec3(0.0), n)",
+        SURFACE_DEFAULT_ROUGHNESS, SURFACE_DEFAULT_METALLIC
+    )));
+    let src =
+        "Surface surface(Surface s) {\n    s.albedo *= fwidth(vWorldPos);\n    return s;\n}\n";
+    let c = compile_fragment(FragmentKind::Surface, src);
+    assert!(c.wgsl.is_none());
+    assert_eq!(c.diagnostics.len(), 1, "{:?}", c.diagnostics);
+    let d = &c.diagnostics[0];
+    assert!(d.message.contains("`surface` slot"), "{}", d.message);
+    let loc = d.location.as_ref().unwrap();
+    assert_eq!(&src[loc.bytes.clone()], "fwidth");
+    // a type error is located in the fragment
+    let bad = "Surface surface(Surface s) {\n    s.albedo = 1;\n    return t;\n}\n";
+    let c = compile_fragment(FragmentKind::Surface, bad);
+    assert!(c.wgsl.is_none());
+    assert!(c.diagnostics.iter().any(|d| d
+        .location
+        .as_ref()
+        .and_then(|l| l.fragment_id.as_deref())
+        == Some(SURFACE_FRAGMENT_ID)));
 }

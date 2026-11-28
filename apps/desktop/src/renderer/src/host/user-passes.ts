@@ -7,6 +7,10 @@
  * back), and the host's `UserFragment` builds the pipeline and swaps it in at a frame boundary.
  * A failing edit leaves the last good pipeline drawing.
  *
+ * T414: the scene meshes' `surface()` slot (function `scene.surface`, fragment id `surface`,
+ * template `fragmentSurface`) goes through the same path; its `UserFragment` builds a G-buffer
+ * mesh pipeline (stage3/scene/mesh-pass.ts `buildSurfacePipeline`).
+ *
  * Plus the grade LUT: `grade.lut` loads `<sketch>/<file>.cube` through the sketch files API.
  * Plain functions over the host.
  */
@@ -14,6 +18,7 @@ import { parseCube, setLut, type UserFragment } from '@render-riff/render-graph/
 import {
   FRAGMENT_PASS_FRAGMENT_ID,
   GRADE_FRAGMENT_ID,
+  SURFACE_FRAGMENT_ID,
   type CompileRequest,
   type CompileResponse,
 } from '../../../shared/compiler-protocol';
@@ -24,6 +29,8 @@ import {
   POST_GRADE_FUNCTION_ID,
   postFullPassFunction,
   postGradeFunction,
+  SCENE_SURFACE_FUNCTION_ID,
+  sceneSurfaceFunction,
 } from '../editor/functions/app-functions';
 import {
   createApplyController,
@@ -42,6 +49,8 @@ export function createUserPassApply(d: {
   host: RenderHost;
   compile: (req: CompileRequest) => Promise<CompileResponse>;
   onDiagnostics: (id: string, list: readonly EditorDiagnostic[]) => void;
+  /** T414: the scene meshes' `surface()` slot (function `scene.surface`). */
+  surface?: UserFragment;
 }): UserPassApply {
   const controllers = new Map<string, ApplyController>();
   const add = (id: string, fragmentId: string, slot: UserFragment, sketch: string, file: string) =>
@@ -67,6 +76,10 @@ export function createUserPassApply(d: {
     full.sketch,
     full.file,
   );
+  if (d.surface) {
+    const sf = sceneSurfaceFunction();
+    add(SCENE_SURFACE_FUNCTION_ID, SURFACE_FRAGMENT_ID, d.surface, sf.sketch, sf.file);
+  }
   return {
     apply: (id, text) => controllers.get(id)?.apply(text),
     controller: (id) => controllers.get(id),

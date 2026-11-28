@@ -12,6 +12,10 @@
  *   or `encode`); such a pass may run in any number of views (T406).
  */
 import {
+  GBUFFER_ALBEDO,
+  GBUFFER_NAMES,
+  GBUFFER_NORMAL,
+  GBUFFER_VELOCITY,
   SLOT_DRAW_HOOK,
   type CaptureTextures,
   type FrameContext,
@@ -32,6 +36,11 @@ export interface Stage3PassOptions<C extends PassCamera, V> {
   depth: string;
   /** Other graph resources the pass reads (for JSON / validation only). */
   reads?: readonly string[];
+  /**
+   * T414: hand the view's G-buffer (gpu-pass gbuffer.ts resources) to the pass as
+   * `FrameTargets.gbuffer` (deferred hosts, opaque / background writers). Default false.
+   */
+  gbuffer?: boolean;
   /** Restrict to these views. */
   views?: readonly string[];
   /**
@@ -68,8 +77,8 @@ export function stage3Pass<C extends PassCamera, V = unknown>(
   return {
     name: pass.name,
     queue: pass.slot,
-    reads: [...(opts.reads ?? []), opts.color, opts.depth],
-    writes: [opts.color, opts.depth],
+    reads: [...(opts.reads ?? []), opts.color, opts.depth, ...(opts.gbuffer ? GBUFFER_NAMES : [])],
+    writes: [opts.color, opts.depth, ...(opts.gbuffer ? GBUFFER_NAMES : [])],
     views: opts.views,
     prepare: pass.prepare ? (ctx) => pass.prepare!(frameContext(ctx)) : undefined,
     compute: pass.simulate
@@ -103,6 +112,13 @@ export function stage3Pass<C extends PassCamera, V = unknown>(
               depthFormat: depth.format,
               width: color.width,
               height: color.height,
+              gbuffer: opts.gbuffer
+                ? {
+                    albedo: ctx.resources.texture(GBUFFER_ALBEDO).mip(0),
+                    normal: ctx.resources.texture(GBUFFER_NORMAL).mip(0),
+                    velocity: ctx.resources.texture(GBUFFER_VELOCITY).mip(0),
+                  }
+                : undefined,
             },
             frameContext(ctx),
           );

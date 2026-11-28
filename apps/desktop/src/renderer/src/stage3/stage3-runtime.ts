@@ -115,6 +115,8 @@ export interface Stage3RuntimeDeps {
   sceneSettings?: () => SceneViewSettings;
   /** SC02: the scene this window renders (the engine service's scene mirror). */
   scene?: () => SceneSystemsSource | null;
+  /** T414: the applied `surface()` pipeline on a device (null = built-in material). */
+  surface?: (device: GPUDevice) => GPURenderPipeline | null;
 }
 
 export interface Stage3Runtime {
@@ -162,6 +164,12 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     // Input arrives as `stage3.input` messages (the UI binds the DOM, see attachStage3Input).
     domInput: false,
     scene: d.scene,
+    surface: d.surface,
+    // T414: a light intensity given as `{ param }` reads this view's registry
+    resolveParam: (id) => {
+      const v = readParam(id);
+      return typeof v === 'number' ? v : undefined;
+    },
   });
   // 3D grid field (T308): transparent slot BEFORE the lanes (they read / splat this frame's
   // field); its debug views in the overlay slot.
@@ -198,6 +206,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
   const params = createParamRegistry();
   registerParamSet(params, c.background);
+  registerParamSet(params, c.lighting); // T414 `lighting.*`
   for (const s of paramSetsVfxLayer(layer)) registerParamSet(params, s);
   registerParamSet(params, fieldCtl.pass.params);
   registerParamSet(params, free.params);

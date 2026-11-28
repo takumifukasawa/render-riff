@@ -146,7 +146,7 @@ ${ambient.wgsl}
   c += params.ambient * ambientLight(n, v, brdfDiffuse(a.rgb, metallic), brdfF0(a.rgb, metallic),
     max(roughness, BRDF_MIN_ROUGHNESS));
   // finite guard (decision 0011 #15): never add NaN / Inf to the scene
-  let ok = c == c && all(abs(c) < vec3f(65000.0));
+  let ok = all(c == c) && all(abs(c) < vec3f(65000.0));
   return vec4f(select(vec3f(0.0), max(c, vec3f(0.0)), ok), 0.0);
 }
 `;
