@@ -67,3 +67,6 @@ xcuserdata/
 
 # the dev app auto-creates per-lane sketch files (e2e uses a temp root); only tracked ones are kept
 /sketches/vfx-*/
+
+# Scene files written by dev runs (the user's working scenes; decision 0014)
+sketches/scenes/
