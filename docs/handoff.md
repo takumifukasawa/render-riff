@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-段階4 の 4b（シーン編集 + ライティング + 影）と 4c（SDF オブジェクト）の実装タスクがすべて `stage4` に merge 済み（2026-11-29、push はまだ）。次は 4b/4c の最終レビュー（1 回）→ 修正 → ユーザーの試用 → `harness check --full` → push の確認。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)、UI: [plans/active/ui-redesign.md](plans/active/ui-redesign.md)、シーン: decisions/0014。
+段階4 の 4a・4b（シーン編集・Scene view タブ・移動ギズモ・ライティング・影）・4c（SDF オブジェクト）と、4b/4c の最終レビューの修正（R411〜R415、F403）がすべて `stage4` に merge 済み（2026-11-29、`harness check --full` 18/18、e2e 143）。push はまだ（ユーザーの確認待ち）。次はユーザーの試用と質問への回答。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)。
 
 ## 状態
 
@@ -20,11 +20,11 @@
 
 ## NEXT（依存順）
 
-1. 4b/4c の最終レビュー（範囲 a1a8e62..HEAD: P01/P02、U08/U09、SC01〜SC08、T414〜T416）→ 修正タスク。
-2. ユーザーの試用: キューブを置く・選ぶ・ギズモで動かす・元に戻す・再起動、Scene view タブ、ライト・影・SDF。ユーザーへの質問は stage4-render-pipeline.md の決定ログ末尾（SC04 の UX、T414/T415/T416 の質問）。
-3. `harness check --full` → push の確認（ユーザーが「作業が落ち着いてから」と言っている）。
-4. 人の作業: T408（LiMixer とのルック比較）、プロジェクターでの配置の確認（docs/references/output-placement-checklist.md）。
-5. 後で決める: 拡張（プラグイン的な仕組み）とデッキのフェーダー、タイムラインの中身、ビヘイビアからの生成・破棄、打ち込み中のエラー表示、SDF の画面空間モード、surface.user0..3。
+1. ユーザーの試用: Add メニュー（キューブ・SDF・ライトなど）、選択、Scene view タブとギズモ、元に戻す、再起動、ライト・影・SDF・`surface()` / `map(p)` のライブ編集。
+2. ユーザーへの質問（stage4-render-pipeline.md の決定ログ末尾）: 耐久基準 E1〜E6 の採否と 30 分の下限、stage-3 を自動で開かないこと、インスペクターの param 欄が undo の対象外なこと（0014）、SC04 のギズモの UX、ライトの約束（sRGB・ローカル -Z）、surface.user0..3。
+3. push の確認（`push-gate.sh --stamp` → push。tip で `--full` 済みなら stamp だけ）。
+4. 人の作業: T408（LiMixer とのルック比較）、プロジェクターでの配置の確認。
+5. 後で決める: 拡張（プラグイン的な仕組み）とデッキのフェーダー、タイムラインの中身、ビヘイビアからの生成・破棄、打ち込み中のエラー表示、SDF の画面空間モード、Game view のプレビュー、複数選択、回転・拡大縮小のギズモ（段階5）。
 
 ## 未確定事項（人間の判断待ち）
 
