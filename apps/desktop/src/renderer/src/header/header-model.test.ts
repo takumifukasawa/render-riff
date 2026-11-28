@@ -3,14 +3,7 @@ import type { CaptureStatus } from '../../../shared/capture';
 import type { PlacementState } from '../../../shared/output-placement';
 import type { MidiStateEvent } from '../host/protocol';
 import type { HostStats } from '../host/render-host';
-import {
-  captureChip,
-  failureChip,
-  midiChip,
-  outputChip,
-  outputDescription,
-  transportState,
-} from './header-model';
+import { captureChip, failureChip, midiChip, outputChip, outputDescription } from './header-model';
 
 const capture = (o: Partial<CaptureStatus> = {}): CaptureStatus =>
   ({
@@ -95,32 +88,6 @@ describe('header chips (U04): always text, the tone only adds to it', () => {
     expect(outputDescription(placement({ background: true, fullscreen: true }))).toBe(
       'off-screen (background mode), fullscreen',
     );
-  });
-});
-
-describe('transport (U04): drives the capture clip playback, the only playback the app has', () => {
-  it('stopped: play enabled, pause / stop disabled', () => {
-    expect(transportState(undefined)).toEqual({
-      state: 'stopped',
-      canPlay: true,
-      canPause: false,
-      canStop: false,
-    });
-  });
-  it('playing / paused', () => {
-    const p = { active: true, file: 'a', loop: true, paused: false, index: 3, count: 9, loops: 0 };
-    expect(transportState(p)).toEqual({
-      state: 'playing',
-      canPlay: false,
-      canPause: true,
-      canStop: true,
-    });
-    expect(transportState({ ...p, paused: true })).toEqual({
-      state: 'paused',
-      canPlay: true,
-      canPause: false,
-      canStop: true,
-    });
   });
 });
 

@@ -174,13 +174,17 @@ test('4. positionless pipeline error shows a panel entry (path/stage/message) an
   expect(d[0]!.stage).toBe('Pipeline');
   expect(d[0]!.path).toContain('acceleration.glsl');
   expect(d[0]!.message.length).toBeGreaterThan(0);
-  // Panel row is rendered with path, stage and message; the editor has no underline.
+  // Panel row is rendered with path, stage and message; the editor has no underline. U08: the
+  // details open on demand over the dock (the error line is one fixed line)
+  await hook.editor.getByTestId('error-strip-details').click();
   const row = hook.editor.locator('li', { hasText: '(no source position)' });
   await expect(row).toBeVisible();
   await expect(row).toContainText('Pipeline');
   await expect(row).toContainText('acceleration.glsl');
   await expect(row).toContainText(d[0]!.message.slice(0, 20));
   expect(await hook.underlines()).toEqual([]);
+  await hook.editor.getByTestId('error-strip-details').click(); // closed again, as found
+  await expect(row).toHaveCount(0);
 });
 
 test.describe('5. out-of-order / overlapping applies surface only the latest revision', () => {

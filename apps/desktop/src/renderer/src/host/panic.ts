@@ -37,7 +37,7 @@ export const PANIC_PARAMS = defineParams('panic', [
     options: PANIC_MODES,
     midi: true,
     description:
-      'off = normal, bypass = skip post + user passes (plain scene), blackout = black output.',
+      'off = normal, bypass = "Safe" in the UI (user code and post effects off: the plain scene), blackout = "Blackout" (black output).',
   },
 ]);
 

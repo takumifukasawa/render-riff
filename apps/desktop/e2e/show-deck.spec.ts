@@ -6,7 +6,7 @@
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test, type Hook } from './fixtures';
-import { toLayout, uiLayout } from './ui';
+import { dockTab, menuShowPanel, toLayout, uiLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -193,12 +193,9 @@ test('Show sizes: deck targets >= 32 px, deck text >= 12 px', async ({ hook }) =
  */
 const SIZED_ELSEWHERE: readonly { selector: string; owner: string }[] = [];
 
-test('V02: Show sizes: every target of the Show window (header, code panel, deck) >= 32 px', async ({
-  hook,
-}) => {
-  const { editor } = hook;
-  await expect(editor.getByTestId('header')).toHaveAttribute('data-variant', 'slim');
-  const bad = await editor.evaluate(
+/** Every visible target of the Show window under 32 x 32 px (V02), `SIZED_ELSEWHERE` skipped. */
+function smallTargets(editor: Page): Promise<string[]> {
+  return editor.evaluate(
     (skip) => {
       const small: string[] = [];
       const targets = document.querySelectorAll<HTMLElement>(
@@ -219,10 +216,48 @@ test('V02: Show sizes: every target of the Show window (header, code panel, deck
     },
     SIZED_ELSEWHERE.map((x) => x.selector),
   );
-  expect(bad).toEqual([]);
-  // the transport, the layout switch and the panics are counted (not skipped as invisible)
-  for (const id of ['transport-play', 'transport-stop', 'header-layout', 'panic-black'])
+}
+
+test('V02: Show sizes: every target of the Show window (header, code panel, deck) >= 32 px', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  await expect(editor.getByTestId('header')).toHaveAttribute('data-variant', 'slim');
+  expect(await smallTargets(editor)).toEqual([]);
+  // the layout switch and the panics are counted (not skipped as invisible); U08: the transport
+  // left the header for the Source panel
+  for (const id of ['header-layout', 'panic-bypass', 'panic-black'])
     expect((await editor.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(32);
+});
+
+test('U08: Window > Panels > Source opens it in Show (beside the deck, no layout switch), targets >= 32 px', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  const panel = editor.locator('[data-slot="source-panel"]');
+  // Show does not place it by default
+  await expect(dockTab(editor, 'Source')).toHaveCount(0);
+  try {
+    await menuShowPanel(hook, 'source');
+    await expect(panel).toBeVisible();
+    expect(await uiLayout(editor)).toBe('show');
+    await expect(deck(editor)).toBeVisible();
+    // beside the deck: same row band, to its right
+    const d = (await deck(editor).boundingBox())!;
+    const p = (await panel.boundingBox())!;
+    expect(p.x).toBeGreaterThanOrEqual(d.x + d.width - 1);
+    expect(p.y + p.height).toBeGreaterThan(d.y);
+    for (const id of ['source-input-live', 'source-input-clip', 'source-input-none'])
+      await expect(panel.getByTestId(id), id).toBeVisible();
+    await expect(panel.getByTestId('source-play')).toBeVisible();
+    expect(await smallTargets(editor)).toEqual([]);
+  } finally {
+    // leave the Show dock as found: close the Source tab again
+    const tab = dockTab(editor, 'Source');
+    if ((await tab.count()) > 0) await tab.locator('.dv-default-tab-action').click();
+    await expect(dockTab(editor, 'Source')).toHaveCount(0);
+    await expect(deck(editor)).toBeVisible();
+  }
 });
 
 test('V02: no developer readouts in Show; Production keeps them', async ({ hook }) => {
@@ -244,12 +279,15 @@ test('V02: no developer readouts in Show; Production keeps them', async ({ hook 
   await expect(bar.getByRole('button', { name: /^(Record|Stop rec)$/ })).toBeVisible();
   await expect(bar.locator('[data-slot="rec-elapsed"]')).toBeVisible();
   await expect(editor.getByTestId('chip-iphone')).toHaveText(/^iPhone: /);
+  await expect(editor.getByTestId('chip-source')).toHaveText(/^Source: /);
   await toLayout(editor, 'production');
   try {
     await expect(status).toHaveText(/fps · [\d,]+ particles/);
     await expect(bar.locator('[data-slot="capture-conn"]')).toBeVisible();
-    await expect(bar.locator('[data-slot="play-seek"]')).toBeVisible();
-    await expect(bar.getByRole('combobox', { name: 'Recorded clip' })).toBeVisible();
+    // U08: the clip list and seek are the Source panel's (left group), not the capture bar's
+    for (const slot of ['play-seek', 'play-state', 'play-pause'])
+      await expect(bar.locator(`[data-slot="${slot}"]`), slot).toHaveCount(0);
+    await expect(dockTab(editor, 'Source')).toBeVisible();
   } finally {
     await toLayout(editor, 'show');
   }

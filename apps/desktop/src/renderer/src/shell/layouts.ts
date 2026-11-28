@@ -33,13 +33,15 @@ export { PANEL_IDS } from '../../../shared/panels';
 const P = PANEL_IDS;
 
 export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
-  // left Project | Hierarchy; centre Code | Scene view | Game view over Console | Assets |
-  // Timeline (a reserved place, V01) | Developer; right Inspector.
+  // left Project | Hierarchy | Source (U08: the input and its clip playback sit with the project
+  // and the scene tree, the things that make the picture, not with the bottom readouts); centre
+  // Code | Scene view | Game view over Console | Assets | Timeline (a reserved place, V01) |
+  // Developer; right Inspector.
   production: {
     kind: 'split',
     direction: 'row',
     children: [
-      { kind: 'tabs', panels: [P.project, P.hierarchy], size: 220 },
+      { kind: 'tabs', panels: [P.project, P.hierarchy, P.source], size: 220 },
       {
         kind: 'split',
         direction: 'column',
@@ -108,12 +110,23 @@ export function closedPanels(tree: LayoutTree, ids: readonly string[]): string[]
 }
 
 /**
+ * U08: panels Window > Panels opens in the layout that is up, even one whose default does not place
+ * them: Source in Show (a performer changes the clip without leaving the Show layout). Added there
+ * beside the last group (`reAddPosition`: right of the deck), closable, saved with that dock.
+ */
+export const EVERY_LAYOUT_PANELS: readonly string[] = [P.source];
+
+/** Width (px) of an every-layout panel added beside a layout that does not place it. */
+export const BESIDE_WIDTH = 320;
+
+/**
  * The layout a panel is shown in when the Window > Panels menu asks for it: the current layout if
- * its default places the panel, else the other layout that does (U07: the deck is Show's, the
- * inspector / developer readouts are Production's; decision 0013).
+ * its default places the panel (or it opens in every layout, U08), else the other layout that does
+ * (U07: the deck is Show's, the inspector / developer readouts are Production's; decision 0013).
  */
 export function layoutForPanel(current: UiLayoutName, id: string): UiLayoutName {
-  if (panelIdsOf(DEFAULT_LAYOUTS[current]).includes(id)) return current;
+  if (panelIdsOf(DEFAULT_LAYOUTS[current]).includes(id) || EVERY_LAYOUT_PANELS.includes(id))
+    return current;
   const other = (Object.keys(DEFAULT_LAYOUTS) as UiLayoutName[]).find((n) =>
     panelIdsOf(DEFAULT_LAYOUTS[n]).includes(id),
   );
@@ -134,7 +147,8 @@ export type ReAddPosition =
  * U07: where to put panel `id` back into a dock that holds `present`: as a tab of its default group
  * when any panel of that group is there; else as a new group on its default side (left / right of
  * the whole dock for a top-level group, above / below its sibling inside a nested split), with the
- * default size. A panel the tree does not place goes to the right.
+ * default size. A panel the tree does not place goes to the right: U08, of the tree's last group
+ * when that is there (Show: beside the deck), else of the whole dock.
  */
 export function reAddPosition(
   tree: LayoutTree,
@@ -167,7 +181,12 @@ export function reAddPosition(
       return { direction: side(i), ...size(tree.direction, child.size) };
     }
   }
-  return { direction: 'right' };
+  const last = kids[kids.length - 1];
+  const lastLeaves = last ? (last.kind === 'tabs' ? [last] : last.children) : [];
+  const ref = lastLeaves.map(groupHas).find((r) => r !== undefined);
+  return ref
+    ? { referencePanel: ref, direction: 'right', initialWidth: BESIDE_WIDTH }
+    : { direction: 'right' };
 }
 
 /**

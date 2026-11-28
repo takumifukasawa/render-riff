@@ -76,9 +76,69 @@ describe('ErrorStrip (V01)', () => {
     expect(q('error-strip-others')?.textContent).toContain('2 other functions failing');
   });
 
-  it('nothing to say: no strip', () => {
+  it('U08: nothing failing: the same one-line slot says a quiet OK (no red, no alert)', () => {
     render({ others: null });
-    expect(host.firstChild).toBeNull();
+    const line = q('error-line');
+    expect(line).not.toBeNull();
+    expect(line?.getAttribute('data-state')).toBe('ok');
+    expect(q('error-line-ok')?.textContent).toBe('OK');
+    // decision 0013: text >= 4.5:1 (the muted panel token, styles/contrast.test.ts), 12 px
+    expect(q('error-line-ok')?.className).toContain('text-vj-panel-fg-muted');
+    expect(line?.className).toContain('text-xs');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(q('error-strip')).toBeNull();
+  });
+
+  it('U08: the line has one fixed height with and without an error, per layout', () => {
+    const line = () => q('error-line')!.firstElementChild as HTMLElement;
+    const heightClass = () => /\bh-\d+\b/.exec(line().className)?.[0] ?? 'none';
+    for (const large of [false, true]) {
+      render({ large });
+      const ok = heightClass();
+      expect(ok, `large=${large}`).toBe(large ? 'h-9' : 'h-7');
+      expect(line().className).toContain('overflow-hidden');
+      expect(line().className).toContain('whitespace-nowrap');
+      render({
+        large,
+        diagnostics: [diag],
+        conflict: true,
+        notice: { kind: 'info', text: 'Saved' },
+        others: {
+          count: 2,
+          firstId: 'b',
+          firstLabel: 'lane 1',
+          text: '2 other functions failing: lane 1, lane 2',
+        },
+        onShowFunction: () => {},
+      });
+      expect(q('error-line')?.getAttribute('data-state')).toBe('error');
+      expect(heightClass(), `large=${large}, error`).toBe(ok);
+      // everything is on that one line (no second row)
+      expect(q('error-line')!.children.length).toBe(1);
+    }
+  });
+
+  it('U08: the details open over the dock (absolute), closed by default', () => {
+    render({ diagnostics: [diag] });
+    expect(q('error-strip-details-panel')).toBeNull();
+    act(() => (q('error-strip-details') as HTMLButtonElement).click());
+    const panel = q('error-strip-details-panel');
+    expect(panel?.className).toContain('absolute');
+    expect(panel?.textContent).toContain('undefined variable nope');
+  });
+
+  it('U08: after the compiler gave up, Restart compiler is on the line itself', () => {
+    const onRestartCompiler = vi.fn();
+    const down: EditorDiagnostic = {
+      ...diag,
+      stage: 'Host',
+      message: 'compiler unavailable: restart it',
+    };
+    render({ diagnostics: [down], onRestartCompiler });
+    const b = host.querySelector<HTMLButtonElement>('[data-slot="restart-compiler"]');
+    expect(b?.closest('[data-testid="error-strip"]')).not.toBeNull();
+    act(() => b!.click());
+    expect(onRestartCompiler).toHaveBeenCalled();
   });
 
   it('the conflict row buttons have a border that stands out on amber (3:1, not the grey token)', () => {

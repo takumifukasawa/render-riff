@@ -161,10 +161,12 @@ describe('console feed entries (U04)', () => {
     expect(panicEntry('off', 'blackout')).toEqual({
       level: 'warn',
       source: 'panic',
-      message: 'Black on: the output draws black (everything keeps running)',
+      message: 'Blackout on: the output goes black (everything keeps running underneath)',
     });
     expect(panicEntry('blackout', 'off')?.message).toBe('panic off: output restored');
-    expect(panicEntry('off', 'bypass')?.message).toMatch(/^Bypass on/);
+    expect(panicEntry('off', 'bypass')?.message).toBe(
+      'Safe on: user code and post effects off: the plain scene',
+    );
   });
 });
 
@@ -241,7 +243,7 @@ describe('startConsoleFeeds (U04)', () => {
       'compile|Free: compiles again, errors cleared',
       'midi|MIDI device connected: Pad',
       'last-good|restoring the last good code',
-      'panic|Black on: the output draws black (everything keeps running)',
+      'panic|Blackout on: the output goes black (everything keeps running underneath)',
       'last-good|last good code restored',
       'capture|iPhone connected (USB)',
       'output|output: on display 1, fullscreen',

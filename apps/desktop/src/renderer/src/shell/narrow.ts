@@ -24,6 +24,7 @@ const P = PANEL_IDS;
 export const RAIL_PANELS: readonly string[] = [
   P.project,
   P.hierarchy,
+  P.source,
   P.inspector,
   P.assets,
   P.console,

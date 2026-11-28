@@ -1,15 +1,17 @@
 // V03 (review M5, decision 0013): the capture bar's controls have a visible edge (a border >= 3:1
 // against the bar) in both layouts, and are >= 32 px high in Show. Before V03 they were dark grey
 // fills (1.23:1) about 20 px high.
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { toLayout, uiLayout } from './ui';
+import { activateTab, toLayout, uiLayout } from './ui';
 
 const bar = (p: Page) => p.locator('[data-slot="capture-controls"]');
+/** U08: the clip playback moved from the bar into the Source panel. */
+const source = (p: Page) => p.locator('[data-slot="source-panel"]');
 
-/** Each visible control of the bar: its border contrast against the bar and its height. */
-function measure(p: Page) {
-  return bar(p).evaluate((root) => {
+/** Each visible control of the bar (or `root`): its border contrast against it and its height. */
+function measure(p: Page, root: Locator = bar(p)) {
+  return root.evaluate((root) => {
     const rgb = (s: string): [number, number, number] | null => {
       const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/.exec(s);
       if (!m || (m[4] !== undefined && Number(m[4]) < 1)) return null;
@@ -52,8 +54,9 @@ test('capture bar buttons and the clip select have a >= 3:1 border (both layouts
       await toLayout(editor, layout);
       await expect(bar(editor)).toBeVisible();
       const controls = (await measure(editor)).filter((c) => !c.name.startsWith('input'));
-      // Production: conn, Record, select, Play, Stop, Pause; Show (V02): only Record / Stop rec
-      expect(controls.length, layout).toBeGreaterThanOrEqual(layout === 'production' ? 6 : 1);
+      // Production: conn, Record (U08: the clip select / Play / Stop / Pause are in the Source
+      // panel, checked below); Show (V02): only Record / Stop rec
+      expect(controls.length, layout).toBeGreaterThanOrEqual(layout === 'production' ? 2 : 1);
       const bad = controls.filter((c) => c.border === null || c.border < 3);
       expect(bad, layout).toEqual([]);
     }
@@ -77,6 +80,28 @@ test('capture bar targets are >= 32 px high in Show, dense (20 px, as before V03
     const prod = await measure(editor);
     expect(prod.filter((c) => !c.name.startsWith('input') && c.height < 20)).toEqual([]);
   } finally {
+    await toLayout(editor, was);
+  }
+});
+
+test('U08: the Source panel buttons have a >= 3:1 border and are >= 20 px high (Production)', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  const was = (await uiLayout(editor)) as 'show' | 'production';
+  try {
+    await toLayout(editor, 'production');
+    await activateTab(editor, 'Source');
+    await expect(source(editor)).toBeVisible();
+    const controls = (await measure(editor, source(editor))).filter(
+      (c) => !c.name.startsWith('input'),
+    );
+    // Live / Recorded clip / None, Play, Pause, Stop, Refresh (+ one per recording)
+    expect(controls.length).toBeGreaterThanOrEqual(7);
+    expect(controls.filter((c) => c.border === null || c.border < 3)).toEqual([]);
+    expect(controls.filter((c) => c.height < 20)).toEqual([]);
+  } finally {
+    await activateTab(editor, 'Project');
     await toLayout(editor, was);
   }
 });
