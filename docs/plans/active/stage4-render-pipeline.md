@@ -112,3 +112,4 @@ Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T40
 - 2026-11-29 SC03 merged (d16b00b; architecture.md conflict resolved by keeping both sections). After merging with SC02 one e2e fails (hierarchy.spec toBeVisible): SC05 fixes it, adds inspector toggles for grid / captureSource / vfxLane, and starts from defaultScene() when the file is bad with no last-good. UX questions to the user: Add > Cube parent, key scope, Euler hint, duplicate names, multi-select, expanded state.
 - 2026-11-29 SC03 UX answers (Q34-Q39) -> 0014 addendum; task SC06 after SC05 (same files).
 - 2026-11-29 SC05 merged (862bef5): hierarchy e2e follows the default scene; Enabled toggles (On / Off button, accepted) for grid / captureSource / vfxLane; bad file + no last-good -> defaultScene(). Full check e2e 134. SC06 (Q34-Q39) started.
+- 2026-11-29 Q16: scene view as an editor tab (0014 addendum). Spike SC07 measures how; SC04 gizmo waits for it.

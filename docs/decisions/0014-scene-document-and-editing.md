@@ -35,3 +35,7 @@
 - Duplicate names stay "Cube 1", "Cube 2" (no answer from the user; unchanged default).
 - No multi-select in 4b; add it when the gizmo needs to move several objects.
 - Tree expanded / collapsed state is saved as an editor setting, not in the scene file.
+
+## Addendum (Q16, 2026-11-29): scene view as an editor tab
+- The user chose the scene view (with the gizmo) as a tab in the editor window (Unity / UE5 feel) over the separate monitor window of 0011 #4. Known cost: only the output window has the GPU device, so the picture must reach the editor some way. How is decided after spike SC07 measures the candidates: (1) frames transferred over the port (ImageBitmap / VideoFrame) into an editor canvas; (2) the output's scene-view child window kept as a borderless window that tracks the tab's bounds exactly; (3) a second renderer in the editor drawing from its own scene document; (4) Electron shared-texture offscreen rendering. Criteria: added latency, output-frame cost on a single laptop, input / overlay (menus over the view), robustness.
+- Rejected for now: keep the separate monitor window as the main scene view (the user prefers the tab).
