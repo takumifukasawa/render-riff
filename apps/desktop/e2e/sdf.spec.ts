@@ -36,7 +36,7 @@ import {
   generateDemoClip,
 } from '../../../packages/frame-format/tools/demo-clip';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, toLayout } from './ui';
+import { activateTab, dockTab, toLayout } from './ui';
 import { seedSketchRoot } from './sketch-root';
 
 type Vec3 = [number, number, number];
@@ -575,11 +575,15 @@ test('T416: the SDF casts into the shadow map (CPU mask IoU), map(p) apply + a f
     await mapField.fill('../escape.glsl');
     await mapField.press('Enter');
     await expect(mapField).toHaveValue('ring.glsl');
-    // Edit shows the file's function in the code editor
+    // Edit shows the file's function in the code editor; R412: the Code tab comes to the front
+    // (it shares the centre group with the Scene view, which is in front here)
+    await activateTab(editor, 'Scene view');
     await editor.getByTestId('inspector-sdf-edit').click();
     await expect
       .poll(() => editor.evaluate(() => window.__renderRiffTest!.functions!.active()))
       .toBe('sdf.ring');
+    await expect(dockTab(editor, 'Code')).toHaveClass(/dv-active-tab/);
+    await expect(editor.locator('.cm-content')).toBeVisible();
     await toLayout(editor, 'show');
 
     // --- restart: the last good map(p) (the box, not the sphere on disk) is restored ------------

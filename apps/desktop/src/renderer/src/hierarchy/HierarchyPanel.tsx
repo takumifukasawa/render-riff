@@ -3,8 +3,11 @@
  * sibling order), the runtime layer below them greyed and read-only. Selection = the shared
  * selection store (kind `entity`), so the inspector shows what is clicked here.
  *
- * - Add > Cube (command `scene.addCube`): at the root (as Unity); selected.
- * - Add > SDF Object (command `scene.addSdf`, T416): an SDF object with the default sphere map.
+ * - Add menu (command `scene.add { kind }`, R412; items = `ADD_KINDS`): Cube, SDF Object (default
+ *   sphere map, T416), Directional / Point Light, Grid, Particles, Capture Source; at the root (as
+ *   Unity); selected. A deleted default entity (sun, grid, particles, capture source) comes back
+ *   with its own id; a second grid draws a second grid, a second particles / capture source entity
+ *   changes nothing visible (those systems are on while any entity carries the component).
  * - Row context menu (RowMenu.tsx; right-click, or the context-menu key / Shift+F10 on the focused
  *   tree): Add Cube as child, Rename, Duplicate, Delete = the scene commands.
  * - Delete / Backspace, Mod+D, F2 (commands, keymap.ts) while the focus is in this panel.
@@ -29,7 +32,15 @@ import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import { buttonClass, FIELD_CLASS } from '../inspector/controls';
 import { moveEntity, renameEntity } from '../scene/scene-edits';
-import { moveOp, navigateTree, treeRows, type DropTarget, type TreeRow } from '../scene/scene-tree';
+import {
+  ADD_KINDS,
+  moveOp,
+  navigateTree,
+  treeRows,
+  type AddKind,
+  type DropTarget,
+  type TreeRow,
+} from '../scene/scene-tree';
 import { useEditorScene } from '../scene/use-editor-scene';
 import { getAppSelection, setSelection, useSelection } from '../selection/selection';
 import {
@@ -53,6 +64,8 @@ const DRAG_THRESHOLD_PX = 4;
 const STATUS_MS = 4000;
 /** A context menu event this soon after a secondary press on the empty area came from it. */
 const EMPTY_PRESS_MS = 1000;
+/** Event time for the empty-area press check (a module function: only called from handlers). */
+const nowMs = (): number => performance.now();
 
 type Menu = { id: string; x: number; y: number };
 
@@ -281,14 +294,9 @@ export function HierarchyPanel() {
     if (nav.collapse) toggle(nav.collapse, false);
   };
 
-  const addCube = () => {
+  const add = (kind: AddKind) => {
     setMenuOpen(false);
-    execCommand(getWindowCommands(), 'scene.addCube');
-    focusTree();
-  };
-  const addSdf = () => {
-    setMenuOpen(false);
-    execCommand(getWindowCommands(), 'scene.addSdf');
+    execCommand(getWindowCommands(), 'scene.add', { kind });
     focusTree();
   };
 
@@ -313,27 +321,21 @@ export function HierarchyPanel() {
           {menuOpen && (
             <div
               role="menu"
-              className="bg-vj-control-bg border-vj-control-border absolute top-full left-0 z-20 mt-1 min-w-32 rounded border py-1 shadow-lg"
+              className="bg-vj-control-bg border-vj-control-border absolute top-full left-0 z-20 mt-1 min-w-36 rounded border py-1 shadow-lg"
             >
-              <button
-                type="button"
-                role="menuitem"
-                autoFocus
-                className="text-vj-control-fg hover:bg-vj-panel-header flex h-7 w-full items-center px-2 text-left text-xs"
-                data-testid="hierarchy-add-cube"
-                onClick={addCube}
-              >
-                Cube
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="text-vj-control-fg hover:bg-vj-panel-header flex h-7 w-full items-center px-2 text-left text-xs"
-                data-testid="hierarchy-add-sdf"
-                onClick={addSdf}
-              >
-                SDF Object
-              </button>
+              {ADD_KINDS.map((k, i) => (
+                <button
+                  key={k.kind}
+                  type="button"
+                  role="menuitem"
+                  autoFocus={i === 0}
+                  className="text-vj-control-fg hover:bg-vj-panel-header flex h-7 w-full items-center px-2 text-left text-xs"
+                  data-testid={`hierarchy-add-${k.slug}`}
+                  onClick={() => add(k.kind)}
+                >
+                  {k.label}
+                </button>
+              ))}
             </div>
           )}
         </div>
@@ -366,14 +368,14 @@ export function HierarchyPanel() {
             return;
           }
           // the context-menu key on the focused tree (not a right-click on the empty area)
-          if (performance.now() - emptyPress.current < EMPTY_PRESS_MS) return;
+          if (nowMs() - emptyPress.current < EMPTY_PRESS_MS) return;
           if (current && rows.some((r) => r.id === current)) openRowMenu(current);
         }}
         onPointerDown={(e) => {
           if (e.target !== e.currentTarget) return;
           // a click on the empty area clears the selection
           if (e.button === 0 && !e.ctrlKey) select(null);
-          else emptyPress.current = performance.now();
+          else emptyPress.current = nowMs();
         }}
         onPointerMove={(e) => {
           const d = dragRef.current;

@@ -1,15 +1,22 @@
 /**
  * EDITOR window, Scene view tab (SC04): the move gizmo against the editor's own scene document.
  * What the gizmo is on (the first selected AUTHORED entity: runtime-layer entities are not
- * movable), what a click can pick (entities with a mesh, both layers: the bounds = unit cube x
- * world matrix, as the mesh pass draws them), and a move = one coalescing transaction through
+ * movable), what a click can pick (meshes, both layers: the bounds = unit cube x world matrix, as
+ * the mesh pass draws them; R412: SDF objects too, by their proxy box), and a move = one coalescing transaction through
  * `beginValueDrag` on `transform.t` (live `set` ops while dragging, one undo step on release,
  * Escape restores). The parent's world matrix is taken at the start, so a child moved in world
  * space gets the matching LOCAL position.
  *
  * Plain data + functions.
  */
-import { buildIndex, worldMatrices, type Entity, type Mat4, type Scene } from '@render-riff/scene';
+import {
+  buildIndex,
+  componentEnabled,
+  worldMatrices,
+  type Entity,
+  type Mat4,
+  type Scene,
+} from '@render-riff/scene';
 import { beginValueDrag, isAuthored } from '../scene/scene-edits';
 import type { EditorScene } from '../scene/scene-store';
 import {
@@ -34,14 +41,28 @@ export function sceneWorlds(scene: Scene, runtime: Scene): Map<string, Mat4> {
   return worldMatrices(all, buildIndex(all));
 }
 
-const hasMesh = (e: Entity) => e.components.mesh !== undefined;
+/**
+ * The box an entity is drawn in, as unit cube (-0.5..0.5) x matrix: a mesh = its world matrix
+ * (as the mesh pass draws it); an SDF object (R412) = its proxy box, world x scale(2 x half
+ * extents) (as the SDF pass marches it; not drawn when `enabled: false` = no box). Else null.
+ */
+export function boundsOf(e: Entity, world: Mat4): Mat4 | null {
+  if (e.components.mesh !== undefined) return world;
+  const sdf = e.components.sdf;
+  if (!sdf || !componentEnabled(sdf)) return null;
+  const out: Mat4 = new Float32Array(world);
+  for (let c = 0; c < 3; c++)
+    for (let r = 0; r < 4; r++) out[c * 4 + r] = world[c * 4 + r]! * 2 * sdf.size[c]!;
+  return out;
+}
 
-/** What a click in the picture can select: entities with a mesh (both layers). */
+/** What a click in the picture can select: meshes and SDF objects (both layers), by their box. */
 export function pickablesOf(scene: Scene, runtime: Scene, worlds: Map<string, Mat4>): Pickable[] {
   const out: Pickable[] = [];
   for (const e of [...scene.entities, ...runtime.entities]) {
     const world = worlds.get(e.id);
-    if (world && hasMesh(e)) out.push({ id: e.id, world });
+    const box = world && boundsOf(e, world);
+    if (box) out.push({ id: e.id, world: box });
   }
   return out;
 }
@@ -52,7 +73,7 @@ export type GizmoTarget = {
   /** Its world position (the gizmo's origin). */
   position: V3;
   basis: Basis;
-  /** Show the bounds box (mesh entities). */
+  /** Show the bounds box (meshes, SDF objects). */
   box: boolean;
 };
 
@@ -74,7 +95,7 @@ export function gizmoTargetOf(
     // and a drag along x must leave y / z exactly as they were
     position: e.parent === null ? [...e.transform.t] : translationOf(world),
     basis: gizmoBasis(world, space),
-    box: hasMesh(e),
+    box: boundsOf(e, world) !== null,
   };
 }
 
@@ -88,7 +109,7 @@ export function highlightOf(
   if (selectedId === null) return null;
   const e = [...scene.entities, ...runtime.entities].find((x) => x.id === selectedId);
   const w = worlds.get(selectedId);
-  return e && w && hasMesh(e) ? w : null;
+  return (e && w && boundsOf(e, w)) || null;
 }
 
 /**

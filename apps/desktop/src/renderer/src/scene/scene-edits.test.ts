@@ -2,9 +2,16 @@
 // refused edits change nothing and record nothing; a drag-scrub is one coalesced step and Escape
 // (cancel) puts the value back. The editor hook re-renders on changes (subscribeEditorSceneView).
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_ENTITY_IDS, defaultScene, type Entity, type Scene } from '@render-riff/scene';
+import {
+  DEFAULT_ENTITY_IDS,
+  defaultScene,
+  validateScene,
+  type Entity,
+  type Scene,
+} from '@render-riff/scene';
 import {
   addCube,
+  addEntity,
   beginValueDrag,
   deleteEntities,
   duplicateEntities,
@@ -97,6 +104,55 @@ describe('scene edits (SC03)', () => {
     undoEditorScene(store);
     expect(ids(store.doc.scene)).toEqual([a, b]);
     expect(c).toBeTruthy();
+  });
+
+  it('Add > Light / Grid / Particles / Capture Source (R412): a deleted default comes back as it was', () => {
+    const { store } = make(defaultScene());
+    const def = (id: string) => structuredClone(byId(defaultScene(), id));
+    const kinds = [
+      ['directionalLight', DEFAULT_ENTITY_IDS.sun],
+      ['grid', DEFAULT_ENTITY_IDS.grid],
+      ['particles', DEFAULT_ENTITY_IDS.particles],
+      ['captureSource', DEFAULT_ENTITY_IDS.captureSource],
+    ] as const;
+    for (const [, id] of kinds) expect(deleteEntities(store, [id])).toBe(true);
+    expect(store.doc.scene.entities).toHaveLength(0);
+    for (const [kind, id] of kinds) {
+      // the default's own id is free again: the entity is the default one (id, name, transform)
+      expect(addEntity(store, kind, null)).toBe(id);
+      expect(byId(store.doc.scene, id)).toEqual(def(id));
+    }
+    expect(store.doc.undo).toHaveLength(8); // one step each
+    // a second one: a fresh (never reserved) id, a unique name, the same components
+    const reserved = new Set<string>(Object.values(DEFAULT_ENTITY_IDS));
+    for (const [kind, id] of kinds) {
+      const n = addEntity(store, kind, null)!;
+      expect(reserved.has(n)).toBe(false);
+      const e = byId(store.doc.scene, n);
+      expect(e.name).toBe(`${def(id).name} 1`);
+      expect(e.components).toEqual(def(id).components);
+    }
+    undoEditorScene(store);
+    expect(store.doc.scene.entities).toHaveLength(7);
+  });
+
+  it('Add > Point Light: a point light above the origin; under a parent when given', () => {
+    const { store } = make(scene(cubeEntity('a', 'A', null)));
+    const id = addEntity(store, 'pointLight', 'a')!;
+    const e = byId(store.doc.scene, id);
+    expect(e.name).toBe('Point Light');
+    expect(e.parent).toBe('a');
+    expect(e.components.light).toMatchObject({ kind: 'point', color: [1, 1, 1] });
+    expect(e.transform.t[1]).toBeGreaterThan(0);
+    expect(validateScene(store.doc.scene).ok).toBe(true);
+    expect(addEntity(store, 'cube', null)).toBeTruthy();
+    expect(addEntity(store, 'sdf', null)).toBeTruthy();
+    expect(store.doc.scene.entities.map((x) => x.name)).toEqual([
+      'A',
+      'Point Light',
+      'Cube',
+      'SDF Object',
+    ]);
   });
 
   it('delete removes the subtree in one step; undo restores it in place', () => {
