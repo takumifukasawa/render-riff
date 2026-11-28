@@ -3,6 +3,7 @@ import { UI_LAYOUT_NAMES } from '../../../shared/ui-layout';
 import {
   closedPanels,
   DEFAULT_LAYOUTS,
+  isClosablePanel,
   layoutForPanel,
   PANEL_IDS,
   panelIdsOf,
@@ -27,12 +28,13 @@ describe('default layouts (U02, decision 0013)', () => {
     }
   });
 
-  it('Production: left Project|Hierarchy, centre Code|Scene|Game, bottom Console|Assets|Developer, right Inspector', () => {
+  it('Production: left Project|Hierarchy, centre Code|Scene|Game, bottom Console|Assets|Timeline|Developer, right Inspector', () => {
     const groups = tabsOf(DEFAULT_LAYOUTS.production).map((t) => t.panels);
     expect(groups).toEqual([
       ['project', 'hierarchy'],
       ['code', 'scene-view', 'game-view'],
-      ['console', 'assets', 'developer'],
+      // V01: the Timeline's place is reserved (decision 0013: "Timeline (later)")
+      ['console', 'assets', 'timeline', 'developer'],
       ['inspector'],
     ]);
     // every panel the registry has is reachable in Production, except the Show-only deck
@@ -77,6 +79,20 @@ describe('default layouts (U02, decision 0013)', () => {
     expect(closedPanels(prod, all)).toEqual([]);
   });
 
+  it('V01: the Code and Deck panels cannot be closed; a saved "closed" naming them is ignored', () => {
+    const known = (id: string) => (Object.values(PANEL_IDS) as string[]).includes(id);
+    expect(isClosablePanel('code')).toBe(false);
+    expect(isClosablePanel('show-deck')).toBe(false);
+    expect(isClosablePanel('inspector')).toBe(true);
+    expect(isClosablePanel('scene-view')).toBe(true);
+    // a dock saved without the code (closed before V01): not usable, the default is loaded
+    const prod = DEFAULT_LAYOUTS.production;
+    const noCode = panelIdsOf(prod).filter((id) => id !== 'code');
+    expect(savedDockUsable(noCode, prod, known, ['code'])).toBe(false);
+    expect(savedDockUsable(['code'], DEFAULT_LAYOUTS.show, known, ['show-deck'])).toBe(false);
+    expect(closedPanels(prod, noCode)).toEqual([]);
+  });
+
   it('the Panels menu shows a panel in the layout that places it (U07)', () => {
     expect(layoutForPanel('production', 'console')).toBe('production');
     expect(layoutForPanel('show', 'code')).toBe('show');
@@ -103,7 +119,7 @@ describe('default layouts (U02, decision 0013)', () => {
       initialWidth: 360,
     });
     // the whole bottom group closed: below the code group, at its default height
-    expect(reAddPosition(prod, 'console', minus('console', 'assets', 'developer'))).toEqual({
+    expect(reAddPosition(prod, 'console', minus('console', 'assets', 'timeline', 'developer'))).toEqual({
       referencePanel: 'code',
       direction: 'below',
       initialHeight: 180,

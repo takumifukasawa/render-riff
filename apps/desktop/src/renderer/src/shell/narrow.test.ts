@@ -28,6 +28,7 @@ describe('narrow window (U07)', () => {
       'inspector',
       'assets',
       'console',
+      'timeline',
       'developer',
     ]);
   });

@@ -34,7 +34,7 @@ const P = PANEL_IDS;
 
 export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
   // left Project | Hierarchy; centre Code | Scene view | Game view over Console | Assets |
-  // Developer; right Inspector.
+  // Timeline (a reserved place, V01) | Developer; right Inspector.
   production: {
     kind: 'split',
     direction: 'row',
@@ -45,7 +45,7 @@ export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
         direction: 'column',
         children: [
           { kind: 'tabs', panels: [P.code, P.sceneView, P.gameView] },
-          { kind: 'tabs', panels: [P.console, P.assets, P.developer], size: 180 },
+          { kind: 'tabs', panels: [P.console, P.assets, P.timeline, P.developer], size: 180 },
         ],
       },
       { kind: 'tabs', panels: [P.inspector], size: 360 },
@@ -63,6 +63,15 @@ export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
     ],
   },
 };
+
+/**
+ * V01: panels whose tab has no close action (decision 0013: the code with its error strip and the
+ * Show deck are always there, so a show never starts from a broken arrangement). A saved `closed`
+ * naming one of them is ignored.
+ */
+const UNCLOSABLE: readonly string[] = [P.code, P.showDeck];
+
+export const isClosablePanel = (id: string): boolean => !UNCLOSABLE.includes(id);
 
 /** Every `tabs` group of the tree, in order (depth first). */
 export function tabsOf(tree: LayoutTree): TabsNode[] {
@@ -88,12 +97,14 @@ export function savedDockUsable(
   closed: readonly string[] = [],
 ): boolean {
   if (!ids || ids.length === 0 || !ids.every(isRegistered)) return false;
-  return panelIdsOf(tree).every((id) => ids.includes(id) || closed.includes(id));
+  return panelIdsOf(tree).every(
+    (id) => ids.includes(id) || (closed.includes(id) && isClosablePanel(id)),
+  );
 }
 
 /** The panels of `tree` a dock holding `ids` lacks (closed by the user; saved with the dock). */
 export function closedPanels(tree: LayoutTree, ids: readonly string[]): string[] {
-  return panelIdsOf(tree).filter((id) => !ids.includes(id));
+  return panelIdsOf(tree).filter((id) => !ids.includes(id) && isClosablePanel(id));
 }
 
 /**
