@@ -1,0 +1,237 @@
+// SC02: the output renders the scene mirror: mesh instances (packing, revision-driven rebuild,
+// buffer reuse), the systems the scene switches (particles / grid / capture source), the draw
+// gate, and the mesh pass's uploads on a fake device.
+import { srgbToLinear } from '@render-riff/gpu-pass';
+import {
+  applySceneOp,
+  defaultScene,
+  DEFAULT_ENTITY_IDS,
+  emptyScene,
+  type Entity,
+  type Scene,
+} from '@render-riff/scene';
+import { describe, expect, it, vi } from 'vitest';
+import type { FrameContext, FrameTargets, Pass } from '../pipeline/pass';
+import { gatePass } from '../pipeline/gate-pass';
+import {
+  createMeshInstances,
+  MESH_INSTANCE_FLOATS,
+  syncMeshInstances,
+  type MeshSceneSource,
+} from './mesh-instances';
+import { createMeshPass, encodeMeshPass, prepareMeshPass, statsMeshPass } from './mesh-pass';
+import { createSceneSystems, syncSceneSystems, type SceneSystemsSource } from './scene-systems';
+
+vi.stubGlobal('GPUBufferUsage', { VERTEX: 32, COPY_DST: 8, UNIFORM: 64 });
+
+const cube = (
+  id: string,
+  t: [number, number, number] = [0, 0, 0],
+  color: [number, number, number] = [1, 0.5, 0],
+  parent: string | null = null,
+): Entity => ({
+  id,
+  name: id,
+  parent,
+  transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
+  components: { mesh: { primitive: 'cube', color } },
+});
+
+type Mirror = SceneSystemsSource & MeshSceneSource;
+const mirror = (scene: Scene, runtime: Scene = emptyScene(), revision = 1): Mirror => ({
+  scene,
+  runtime,
+  revision,
+  source: 'editor',
+});
+const scene = (...entities: Entity[]): Scene => ({ version: 1, entities });
+
+describe('mesh instances (SC02)', () => {
+  it('packs world matrix + linear colour per mesh entity, authored layer then runtime', () => {
+    const m = createMeshInstances();
+    const s = scene(cube('a', [1, 2, 3]), cube('b', [0, 1, 0], [0, 0, 1], 'a'), {
+      ...cube('nomesh'),
+      components: {},
+    });
+    const rt = scene(cube('r', [5, 0, 0], [0.5, 0.5, 0.5]));
+    expect(syncMeshInstances(m, mirror(s, rt))).toBe(true);
+    expect(m.count).toBe(3);
+    const at = (i: number) => Array.from(m.data.subarray(i * 20, i * 20 + 20));
+    // a: translation in column 3, colour sRGB -> linear
+    expect(at(0).slice(12, 15)).toEqual([1, 2, 3]);
+    expect(at(0)[16]).toBeCloseTo(1);
+    expect(at(0)[17]).toBeCloseTo(srgbToLinear(0.5));
+    expect(at(0)[18]).toBe(0);
+    expect(at(0)[19]).toBe(1);
+    // b: child of a -> world = parent * local
+    expect(at(1).slice(12, 15)).toEqual([1, 3, 3]);
+    expect(at(1).slice(16, 19)).toEqual([0, 0, 1]);
+    // runtime entity after the authored ones
+    expect(at(2).slice(12, 15)).toEqual([5, 0, 0]);
+    expect(MESH_INSTANCE_FLOATS).toBe(20);
+  });
+
+  it('rebuilds only when the revision changes; reuses the array while it fits', () => {
+    const m = createMeshInstances(4);
+    const src = mirror(scene(cube('a')));
+    syncMeshInstances(m, src);
+    const data = m.data;
+    expect(m.rebuilds).toBe(1);
+    for (let i = 0; i < 10; i++) expect(syncMeshInstances(m, src)).toBe(false);
+    expect(m.rebuilds).toBe(1);
+    expect(m.version).toBe(1);
+    // a change: rebuilt into the same array
+    const moved = applySceneOp(src.scene, {
+      op: 'set',
+      id: 'a',
+      path: ['transform', 't', 0],
+      value: 2,
+    }).scene;
+    expect(syncMeshInstances(m, mirror(moved, emptyScene(), 2))).toBe(true);
+    expect(m.rebuilds).toBe(2);
+    expect(m.data).toBe(data);
+    expect(m.data[12]).toBe(2);
+    // more instances than fit: grows (doubling) and keeps every instance
+    const many = scene(...Array.from({ length: 9 }, (_, i) => cube(`c${i}`, [i, 0, 0])));
+    syncMeshInstances(m, mirror(many, emptyScene(), 3));
+    expect(m.count).toBe(9);
+    expect(m.data.length).toBe(16 * MESH_INSTANCE_FLOATS);
+    expect(m.data[8 * 20 + 12]).toBe(8);
+    // no source (no mirror): nothing drawn, once
+    expect(syncMeshInstances(m, null)).toBe(true);
+    expect(m.count).toBe(0);
+    expect(syncMeshInstances(m, null)).toBe(false);
+  });
+});
+
+describe('scene systems (SC02)', () => {
+  it('everything on before any scene; the default scene keeps everything on', () => {
+    const s = createSceneSystems();
+    syncSceneSystems(s, { ...mirror(emptyScene()), source: 'none' });
+    expect(s).toMatchObject({ particles: true, capture: true });
+    expect(s.grids).toHaveLength(1);
+    expect(syncSceneSystems(s, mirror(defaultScene(), emptyScene(), 5))).toBe(true);
+    expect(s).toMatchObject({ particles: true, capture: true, revision: 5 });
+    expect(Array.from(s.grids[0]!)).toEqual([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    expect(syncSceneSystems(s, mirror(defaultScene(), emptyScene(), 5))).toBe(false);
+  });
+
+  it('presence + enabled switch each system; the grid entity places the grid', () => {
+    const s = createSceneSystems();
+    let sc = defaultScene();
+    const set = (id: string, path: (string | number)[], value?: unknown) =>
+      (sc = applySceneOp(sc, { op: 'set', id, path, value }).scene);
+    set(DEFAULT_ENTITY_IDS.grid, ['components', 'grid', 'enabled'], false);
+    set(DEFAULT_ENTITY_IDS.particles, ['components', 'vfxLane', 'enabled'], false);
+    syncSceneSystems(s, mirror(sc, emptyScene(), 1));
+    expect(s).toMatchObject({ particles: false, capture: true, grids: [] });
+    sc = applySceneOp(sc, { op: 'remove', id: DEFAULT_ENTITY_IDS.captureSource }).scene;
+    set(DEFAULT_ENTITY_IDS.grid, ['components', 'grid', 'enabled'], true);
+    set(DEFAULT_ENTITY_IDS.grid, ['transform', 't'], [0, 1, 0]);
+    syncSceneSystems(s, mirror(sc, emptyScene(), 2));
+    expect(s.capture).toBe(false);
+    expect(s.grids).toHaveLength(1);
+    expect(s.grids[0]![13]).toBe(1);
+    // an empty scene: nothing; a runtime entity counts too; another lane id is not the particles
+    syncSceneSystems(
+      s,
+      mirror(
+        scene({ ...cube('x'), components: { vfxLane: { lane: 'pointcloud' } } }),
+        scene({ ...cube('r'), components: { grid: { enabled: true } } }),
+        3,
+      ),
+    );
+    expect(s).toMatchObject({ particles: false, capture: false });
+    expect(s.grids).toHaveLength(1);
+  });
+});
+
+describe('gatePass (SC02)', () => {
+  it('skips only the draw hooks while off', () => {
+    const calls: string[] = [];
+    const p: Pass = {
+      name: 'p',
+      slot: 'transparent',
+      prepare: () => void calls.push('prepare'),
+      encode: () => void calls.push('encode'),
+      drawTransparent: () => void calls.push('draw'),
+    };
+    let on = false;
+    const g = gatePass(p, () => on);
+    const args = [{} as GPUCommandEncoder, {} as FrameTargets, {} as FrameContext] as const;
+    g.prepare!(args[2]);
+    g.encode!(...args);
+    g.drawTransparent!(...args);
+    on = true;
+    g.encode!(...args);
+    g.drawTransparent!(...args);
+    expect(calls).toEqual(['prepare', 'encode', 'draw']);
+    expect(g.name).toBe('p');
+    expect(g.drawOpaque).toBeUndefined();
+  });
+});
+
+describe('mesh pass on a fake device (SC02)', () => {
+  const fake = () => {
+    const writes: string[] = [];
+    const created: string[] = [];
+    const device = {
+      createBuffer: (d: GPUBufferDescriptor) => {
+        created.push(`${d.label} ${d.size}`);
+        return { label: d.label, size: d.size, destroy: () => {} };
+      },
+      createShaderModule: () => ({}),
+      createRenderPipeline: () => ({ getBindGroupLayout: () => ({}) }),
+      createBindGroup: () => ({}),
+      queue: { writeBuffer: (b: GPUBuffer) => void writes.push(b.label) },
+    } as unknown as GPUDevice;
+    const draws: number[] = [];
+    const encoder = {
+      beginRenderPass: () => ({
+        setPipeline: () => {},
+        setBindGroup: () => {},
+        setVertexBuffer: () => {},
+        draw: (_v: number, n: number) => void draws.push(n),
+        end: () => {},
+      }),
+    } as unknown as GPUCommandEncoder;
+    const ctx = {
+      device,
+      cameraBuffer: { label: 'cam' },
+      colorFormat: 'rgba16float',
+      depthFormat: 'depth32float',
+    } as unknown as FrameContext;
+    return { writes, created, draws, encoder, ctx };
+  };
+
+  it('uploads the instances only when the scene revision changes; one instanced draw', () => {
+    const f = fake();
+    let src: Mirror | null = mirror(scene(cube('a'), cube('b', [2, 0, 0])), emptyScene(), 1);
+    const pass = createMeshPass({ scene: () => src });
+    const targets = { color: {}, depth: {} } as unknown as FrameTargets;
+    for (let i = 0; i < 5; i++) {
+      prepareMeshPass(pass, f.ctx);
+      encodeMeshPass(pass, f.encoder, targets);
+    }
+    const instWrites = () => f.writes.filter((w) => w === 'scene meshes: instances').length;
+    expect(instWrites()).toBe(1);
+    expect(f.draws).toEqual([2, 2, 2, 2, 2]);
+    expect(statsMeshPass(pass)).toEqual({ count: 2, rebuilds: 1, uploads: 1, capacity: 16 });
+    // a change: one more upload into the same buffer
+    src = mirror(scene(cube('a')), emptyScene(), 2);
+    prepareMeshPass(pass, f.ctx);
+    prepareMeshPass(pass, f.ctx);
+    expect(instWrites()).toBe(2);
+    expect(f.created.filter((c) => c.startsWith('scene meshes: instances'))).toHaveLength(1);
+    // 20 instances: the buffer grows once (16 -> 32)
+    src = mirror(scene(...Array.from({ length: 20 }, (_, i) => cube(`c${i}`))), emptyScene(), 3);
+    prepareMeshPass(pass, f.ctx);
+    expect(statsMeshPass(pass).capacity).toBe(32);
+    // nothing to draw: no render pass at all
+    src = mirror(emptyScene(), emptyScene(), 4);
+    prepareMeshPass(pass, f.ctx);
+    const before = f.draws.length;
+    encodeMeshPass(pass, f.encoder, targets);
+    expect(f.draws.length).toBe(before);
+  });
+});

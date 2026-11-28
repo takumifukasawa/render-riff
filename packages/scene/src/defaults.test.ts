@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applySceneOp,
+  componentEnabled,
+  defaultScene,
+  DEFAULT_ENTITY_IDS,
+  FREE_PARTICLES_LANE,
+  SceneOpError,
+  validateScene,
+  type Entity,
+  type Scene,
+} from './index';
+
+const ent = (components: Record<string, unknown>): Entity =>
+  ({
+    id: 'a',
+    name: 'a',
+    parent: null,
+    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    components,
+  }) as Entity;
+const scene = (e: Entity): Scene => ({ version: 1, entities: [e] });
+
+describe('default scene (SC02)', () => {
+  it('validates and holds the particles, grid and capture source entities', () => {
+    const s = defaultScene();
+    expect(validateScene(s).ok).toBe(true);
+    expect(s.entities.map((e) => e.id)).toEqual([
+      DEFAULT_ENTITY_IDS.particles,
+      DEFAULT_ENTITY_IDS.grid,
+      DEFAULT_ENTITY_IDS.captureSource,
+    ]);
+    expect(s.entities[0]!.components.vfxLane).toEqual({ lane: FREE_PARTICLES_LANE, enabled: true });
+    expect(s.entities[1]!.components.grid).toEqual({ enabled: true });
+    expect(s.entities[2]!.components.captureSource).toEqual({ enabled: true });
+    // fresh copies: editing one never changes the next
+    s.entities[1]!.components.grid!.enabled = false;
+    expect(defaultScene().entities[1]!.components.grid!.enabled).toBe(true);
+  });
+});
+
+describe('component validation (SC02)', () => {
+  it('accepts grid / captureSource / vfxLane with and without enabled', () => {
+    for (const c of [
+      { grid: { enabled: true } },
+      { grid: { enabled: false } },
+      { captureSource: { enabled: true } },
+      { vfxLane: { lane: 'pointcloud' } },
+      { vfxLane: { lane: 'free-particles', enabled: false } },
+    ])
+      expect(validateScene(scene(ent(c))).ok, JSON.stringify(c)).toBe(true);
+  });
+
+  it('refuses bad fields with a message naming them', () => {
+    const cases: [Record<string, unknown>, RegExp][] = [
+      [{ grid: {} }, /grid\.enabled/],
+      [{ grid: { enabled: 1 } }, /grid\.enabled/],
+      [{ captureSource: { enabled: 'yes' } }, /captureSource\.enabled/],
+      [{ vfxLane: { lane: '' } }, /vfxLane\.lane/],
+      [{ vfxLane: { lane: 3 } }, /vfxLane\.lane/],
+      [{ vfxLane: { lane: 'x', enabled: null } }, /vfxLane\.enabled/],
+    ];
+    for (const [c, re] of cases) {
+      const r = validateScene(scene(ent(c)));
+      expect(r.ok, JSON.stringify(c)).toBe(false);
+      if (!r.ok) expect(r.problem).toMatch(re);
+    }
+  });
+
+  it('an edit op that breaks a new component is refused', () => {
+    const s = defaultScene();
+    expect(() =>
+      applySceneOp(s, {
+        op: 'set',
+        id: DEFAULT_ENTITY_IDS.grid,
+        path: ['components', 'grid', 'enabled'],
+        value: 'off',
+      }),
+    ).toThrow(SceneOpError);
+    const r = applySceneOp(s, {
+      op: 'set',
+      id: DEFAULT_ENTITY_IDS.grid,
+      path: ['components', 'grid', 'enabled'],
+      value: false,
+    });
+    expect(r.scene.entities[1]!.components.grid!.enabled).toBe(false);
+  });
+
+  it('componentEnabled: on unless enabled is false', () => {
+    expect(componentEnabled({ enabled: true })).toBe(true);
+    expect(componentEnabled({ lane: 'x' })).toBe(true);
+    expect(componentEnabled({ enabled: false })).toBe(false);
+    expect(componentEnabled(undefined)).toBe(true);
+  });
+});

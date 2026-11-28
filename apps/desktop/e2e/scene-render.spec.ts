@@ -1,0 +1,199 @@
+// SC02 (decision 0014 Q21): the output window renders the scene it mirrors. Cubes added through
+// the editor's scene test hook (the same store functions the UI uses) are drawn by the
+// `scene-meshes` pass in the game view and in the scene view (scene monitor open), a colour edit
+// shows, a remove takes them away again; disabling the default `Grid` entity hides the grid.
+// Pixels are read from the linear `scene` target (debug tap) at each cube's projected centre, so
+// the check is independent of post / encode. No capture runs: the background is the clear colour.
+import type { Page } from '@playwright/test';
+import type { Entity, SceneOp } from '@render-riff/scene';
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
+import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRiffStage3 typing
+import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
+import { expect, launchApp, test } from './fixtures';
+import { toLayout } from './ui';
+
+type Vec3 = [number, number, number];
+type ViewName = 'game' | 'scene';
+type Rgb = [number, number, number];
+
+const state = (p: Page) =>
+  p.evaluate(
+    () => window.__renderRiffTest!.scene?.state() ?? null,
+  ) as Promise<SceneStateView | null>;
+const apply = (p: Page, ops: SceneOp[]) =>
+  p.evaluate((o) => window.__renderRiffTest!.scene!.apply!(o), ops);
+const cube = (id: string, t: Vec3, color: Rgb): Entity => ({
+  id,
+  name: id,
+  parent: null,
+  transform: { t, r: [0, 0, 0, 1], s: [0.6, 0.6, 0.6] },
+  components: { mesh: { primitive: 'cube', color } },
+});
+
+/** 3 m along the camera's forward axis (-Z column of cameraToWorld). */
+const ahead = (c2w: number[]): Vec3 => [
+  c2w[12]! - 3 * c2w[8]!,
+  c2w[13]! - 3 * c2w[9]!,
+  c2w[14]! - 3 * c2w[10]!,
+];
+
+test.describe.configure({ mode: 'serial' });
+
+test('SC02: scene cubes render in the game and scene views (colour edits, remove); the grid entity switches the grid', async () => {
+  test.setTimeout(300_000);
+  const app = await launchApp();
+  try {
+    const { editor, page } = app.hook;
+    // the editor loaded (created) the default scene and the output mirrors it
+    await expect
+      .poll(async () => (await state(editor))?.origin, { timeout: 30_000 })
+      .toBe('created');
+    await expect.poll(async () => (await state(page))?.source, { timeout: 30_000 }).toBe('editor');
+    expect((await state(page))!.scene.entities.map((e) => e.id)).toEqual([
+      'particles',
+      'grid',
+      'capture-source',
+    ]);
+
+    // open the stage-3 view (game) and the scene monitor (scene view)
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    const systems = () => page.evaluate(() => window.__renderRiffStage3!.systems());
+    await expect.poll(systems).toMatchObject({ particles: true, capture: true, grids: 1 });
+    await toLayout(editor, 'production');
+    await editor.getByTestId('monitor-scene').click();
+    await expect(editor.getByTestId('monitor-scene')).toHaveAttribute('aria-pressed', 'true');
+    await expect
+      .poll(
+        async () =>
+          (await page.evaluate(() => window.__renderRiffTest!.graph.stats())).viewFrames['scene'] ??
+          0,
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThan(10);
+    // the scene view renders every other frame: a frame's graph JSON may not list it
+    for (const v of ['game', 'scene'])
+      await expect
+        .poll(async () =>
+          (await page.evaluate(() => window.__renderRiffTest!.graph.json()))?.views
+            .find((x) => x.name === v)
+            ?.passes.includes('scene-meshes'),
+        )
+        .toBe(true);
+
+    const cams = await page.evaluate(() => ({
+      game: window.__renderRiffStage3!.gameCamera(),
+      scene: window.__renderRiffStage3!.sceneCamera(),
+    }));
+    expect(cams.game).not.toBeNull();
+    expect(cams.scene).not.toBeNull();
+    const at: Record<ViewName, Vec3> = { game: ahead(cams.game!), scene: ahead(cams.scene!) };
+
+    /** Mean linear rgb of the `scene` target in a 9x9 box at the projection of `w` (this frame). */
+    const pixel = async (view: ViewName, w: Vec3): Promise<Rgb | null> => {
+      const r = await page.evaluate(
+        async ([view, w]) => {
+          const t = window.__renderRiffTest!;
+          const p = window.__renderRiffStage3!.project(w, view);
+          const size = t.graph.json()?.views.find((v) => v.name === view)?.renderSize;
+          if (!p || !size || p.distance <= 0 || p.u < 0 || p.u > 1 || p.v < 0 || p.v > 1)
+            return null;
+          const x = Math.min(size.width - 9, Math.max(0, Math.round(p.u * size.width) - 4));
+          const y = Math.min(size.height - 9, Math.max(0, Math.round(p.v * size.height) - 4));
+          return (await t.graph.sample(view, 'scene', { x, y, width: 9, height: 9 })).mean;
+        },
+        [view, w] as const,
+      );
+      return r ? [r[0], r[1], r[2]] : null;
+    };
+    /** A pixel once the view is in the frame's graph JSON (see above). */
+    const pixelSoon = async (view: ViewName, w: Vec3): Promise<Rgb> => {
+      let c: Rgb | null = null;
+      await expect.poll(async () => (c = await pixel(view, w)) !== null).toBe(true);
+      return c!;
+    };
+    const base = {
+      game: await pixelSoon('game', at.game),
+      scene: await pixelSoon('scene', at.scene),
+    };
+    console.log(`[sc02] background ${JSON.stringify(base)}`);
+
+    // add one red cube in front of each camera
+    await apply(editor, [
+      {
+        op: 'add',
+        entities: [cube('cube-game', at.game, [1, 0, 0]), cube('cube-scene', at.scene, [1, 0, 0])],
+      },
+    ]);
+    const red = (c: Rgb | null) => !!c && c[0] > 0.1 && c[0] > 4 * c[1] && c[0] > 4 * c[2];
+    const blue = (c: Rgb | null) => !!c && c[2] > 0.1 && c[2] > 4 * c[0] && c[2] > 4 * c[1];
+    for (const v of ['game', 'scene'] as const)
+      await expect.poll(async () => red(await pixel(v, at[v])), { timeout: 15_000 }).toBe(true);
+    console.log(
+      `[sc02] red ${JSON.stringify([await pixel('game', at.game), await pixel('scene', at.scene)])}`,
+    );
+    const meshes = await page.evaluate(() => window.__renderRiffStage3!.meshes());
+    expect(meshes.count).toBe(2);
+
+    // no rebuild while nothing changes
+    const r0 = meshes.rebuilds;
+    await page.waitForTimeout(500);
+    expect((await page.evaluate(() => window.__renderRiffStage3!.meshes())).rebuilds).toBe(r0);
+
+    // colour edits reach the pixels
+    await apply(
+      editor,
+      ['cube-game', 'cube-scene'].map((id) => ({
+        op: 'set' as const,
+        id,
+        path: ['components', 'mesh', 'color'],
+        value: [0, 0, 1],
+      })),
+    );
+    for (const v of ['game', 'scene'] as const)
+      await expect.poll(async () => blue(await pixel(v, at[v])), { timeout: 15_000 }).toBe(true);
+
+    // remove: back to the background
+    await apply(editor, [
+      { op: 'remove', id: 'cube-game' },
+      { op: 'remove', id: 'cube-scene' },
+    ]);
+    const near = (a: Rgb | null, b: Rgb | null) =>
+      !!a && !!b && a.every((x, i) => Math.abs(x - b[i]!) < 0.02);
+    for (const v of ['game', 'scene'] as const)
+      await expect
+        .poll(async () => near(await pixel(v, at[v]), base[v]), { timeout: 15_000 })
+        .toBe(true);
+    expect((await page.evaluate(() => window.__renderRiffStage3!.meshes())).count).toBe(0);
+
+    // the grid entity: disabled -> no grid lines in the scene view (it looks down at the grid)
+    const sceneMean = async () => {
+      const m = (await page.evaluate(() => window.__renderRiffTest!.graph.sample('scene', 'scene')))
+        .mean;
+      return m[0] + m[1] + m[2];
+    };
+    /** Max over a short window (the scene view renders every other frame). */
+    const steady = async () => {
+      let m = 0;
+      for (let i = 0; i < 5; i++) m = Math.max(m, await sceneMean());
+      return m;
+    };
+    const withGrid = await steady();
+    const setGrid = (enabled: boolean) =>
+      apply(editor, [
+        { op: 'set', id: 'grid', path: ['components', 'grid', 'enabled'], value: enabled },
+      ]);
+    await setGrid(false);
+    await expect.poll(systems).toMatchObject({ grids: 0 });
+    const withoutGrid = await steady();
+    console.log(`[sc02] scene view mean with grid ${withGrid}, without ${withoutGrid}`);
+    expect(withoutGrid).toBeLessThan(withGrid * 0.9);
+    await setGrid(true);
+    await expect.poll(systems).toMatchObject({ grids: 1 });
+    await expect.poll(steady).toBeGreaterThan(withoutGrid + (withGrid - withoutGrid) * 0.5);
+  } finally {
+    await app.close();
+  }
+});

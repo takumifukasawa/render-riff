@@ -43,15 +43,27 @@ export function addAxes(b: LineBuilder, length = 1): void {
   lineLineBuilder(b, [0, 0, 0], [0, 0, length], [0.35, 0.55, 1, 1]);
 }
 
-/** Square grid on y = 0, centred on the origin. */
-export function addGrid(b: LineBuilder, halfExtent = 5, step = 0.5): void {
+/**
+ * Square grid on y = 0, centred on the origin; `model` (SC02: the grid entity's world matrix)
+ * places it, default = world.
+ */
+export function addGrid(
+  b: LineBuilder,
+  halfExtent = 5,
+  step = 0.5,
+  model?: ArrayLike<number>,
+): void {
   const n = Math.round(halfExtent / step);
+  // column-major affine transform of (x, 0, z)
+  const m = model;
+  const p = (x: number, z: number): number[] =>
+    m ? [0, 1, 2].map((r) => m[r]! * x + m[8 + r]! * z + m[12 + r]!) : [x, 0, z];
   for (let i = -n; i <= n; i++) {
     const t = i * step;
     const major = i % 2 === 0;
     const c: Rgba = major ? [0.45, 0.45, 0.5, 0.6] : [0.3, 0.3, 0.35, 0.35];
-    lineLineBuilder(b, [t, 0, -halfExtent], [t, 0, halfExtent], c);
-    lineLineBuilder(b, [-halfExtent, 0, t], [halfExtent, 0, t], c);
+    lineLineBuilder(b, p(t, -halfExtent), p(t, halfExtent), c);
+    lineLineBuilder(b, p(-halfExtent, t), p(halfExtent, t), c);
   }
 }
 

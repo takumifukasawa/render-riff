@@ -10,8 +10,9 @@
  * letterboxed `present` into the canvas. Per host frame this client updates the rig and the
  * Camera buffer (at the render size) and hands the graph the view's camera inputs.
  *
- * Registered here: `stage3-clear`, `m2-cube` (opaque), `background` (background),
- * `check-overlays` (overlay). The T304 VFX lanes (vfx/vfx-layer.ts) register into the
+ * Registered here: `stage3-clear`, `m2-cube`, `scene-meshes` (SC02: the scene's mesh entities)
+ * (opaque), `background` (background), `check-overlays` (overlay). SC02: the scene's `grid` /
+ * `captureSource` entities switch the grid lines and the capture background + gizmo. The T304 VFX lanes (vfx/vfx-layer.ts) register into the
  * `transparent` queue via `view.passes.add(...)` (stage3-runtime.ts).
  *
  * Capture frames: latest-only (LatestScheduler). After the RGB is decoded, depth / mask /
@@ -105,6 +106,14 @@ import {
   type CanvasTarget,
 } from '../../host/canvas-target';
 import { createSceneView, SCENE_VIEW, type SceneView, type SceneViewSettings } from './scene-view';
+import { gatePass } from '../pipeline/gate-pass';
+import { createMeshPass, type MeshPass } from '../scene/mesh-pass';
+import {
+  createSceneSystems,
+  syncSceneSystems,
+  type SceneSystems,
+  type SceneSystemsSource,
+} from '../scene/scene-systems';
 import { getParam, setParam } from '@render-riff/params';
 
 /** The stage-3 view's graph view name (the game view, decision 0011 #4). */
@@ -172,6 +181,12 @@ export interface Stage3ViewOptions {
   background?: Partial<BackgroundParams>;
   /** Resolution scale of this view (x the host's render resolution). Default 1. */
   scale?: number;
+  /**
+   * SC02: the scene this window renders (the engine service's scene mirror): its `mesh` entities
+   * are drawn (`scene-meshes`) and its entities switch the grid / capture source / free particles
+   * (scene/scene-systems.ts). Absent = no meshes, every system on.
+   */
+  scene?: () => SceneSystemsSource | null;
 }
 
 interface Gpu {
@@ -211,6 +226,10 @@ export type Stage3View = {
   /** Background params (frontFill / backFill / minConfidence / depthMinWeight / debug), namespace `background`. */
   readonly background: BackgroundParamSet;
   readonly cubePass: CubePass;
+  /** SC02: the scene's mesh entities (one instanced draw, game + scene view). */
+  readonly meshPass: MeshPass;
+  /** SC02: which systems the scene turns on (synced once per host frame). */
+  readonly systems: SceneSystems;
   gpu: Gpu | null;
   started: boolean;
   readonly client: { order: number; frame: (f: HostFrame) => void };
@@ -289,6 +308,8 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     scene_: null,
     background: createBackgroundParams(o.background),
     cubePass: createCubePass(),
+    meshPass: createMeshPass({ scene: () => o.scene?.() ?? null }),
+    systems: createSceneSystems(),
     gpu: null,
     started: false,
     client: { order: 0, frame: (f: HostFrame) => tickStage3View(self, f) },
@@ -339,11 +360,18 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     ),
   );
   self.passes.add(self.cubePass, { scene: true });
-  self.passes.add(createBackgroundPass(self.background), { scene: true });
+  self.passes.add(self.meshPass, { scene: true });
+  // the capture source entity (SC02) switches the background draw
+  self.passes.add(
+    gatePass(createBackgroundPass(self.background), () => self.systems.capture),
+    { scene: true },
+  );
   self.passes.add(
     createOverlayPass({
       captureIntrinsics: () => captureIntrinsicsCameraRig(self.rig),
       forcePoints: () => getParam(self.background, 'debug') === 'points',
+      grids: () => self.systems.grids,
+      capture: () => self.systems.capture,
     }),
     { scene: true },
   );
@@ -744,6 +772,7 @@ function afterSubmitStage3View(self: Stage3View): void {
  * are performance.now based).
  */
 function tickStage3View(self: Stage3View, f: HostFrame): void {
+  syncSceneSystems(self.systems, self.o.scene?.() ?? null);
   const g = ensureGpuStage3View(self);
   updateCameraRig(self.rig, f.dt);
   if (!g) {

@@ -422,6 +422,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         },
         onDiagnostics: emitDiagnostics,
         sceneSettings: () => sceneSettings,
+        // SC02: the stage-3 views render the mirror's entities
+        scene: () => sceneMirror,
       });
       // A new runtime starts from its defaults: bring back the saved / last known values.
       for (const [id, v] of Object.entries(paramState)) {

@@ -22,6 +22,7 @@ export interface Transform {
 
 export interface MeshComponent {
   primitive: 'cube';
+  /** sRGB-authored 0..1 (like a colour picker); renderers linearise it. */
   color: [number, number, number];
 }
 export interface LightComponent {
@@ -46,8 +47,28 @@ export interface OutputComponent {
   scale: number;
 }
 export interface VfxLaneComponent {
-  /** Lane id in the vfx lane config. */
+  /**
+   * Lane id: a lane of the vfx lane config (`pointcloud`, ...) or `free-particles` (the stage-1
+   * particles drawn in the stage-3 views, SC02).
+   */
   lane: string;
+  /** Absent = true. The lane is drawn only while an enabled entity references it (SC02). */
+  enabled?: boolean;
+}
+/**
+ * The ground grid of the stage-3 views (SC02): lines on the entity's local y = 0 plane, centred on
+ * its origin (the world matrix places it). Drawn while enabled.
+ */
+export interface GridComponent {
+  enabled: boolean;
+}
+/**
+ * The capture source (SC02): the phone's RGB + depth background, its frustum gizmo and depth
+ * test points. Drawn while enabled. The transform is not used yet (the capture pose is in ARKit
+ * world coordinates).
+ */
+export interface CaptureSourceComponent {
+  enabled: boolean;
 }
 export interface SdfComponent {
   /** Placeholder until stage 4c. */
@@ -62,6 +83,8 @@ export interface ComponentMap {
   output: OutputComponent;
   vfxLane: VfxLaneComponent;
   sdf: SdfComponent;
+  grid: GridComponent;
+  captureSource: CaptureSourceComponent;
 }
 export type ComponentType = keyof ComponentMap;
 export const COMPONENT_TYPES: readonly ComponentType[] = [
@@ -71,6 +94,8 @@ export const COMPONENT_TYPES: readonly ComponentType[] = [
   'output',
   'vfxLane',
   'sdf',
+  'grid',
+  'captureSource',
 ];
 
 export interface Entity {

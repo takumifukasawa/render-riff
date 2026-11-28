@@ -11,6 +11,7 @@ import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/
 import { dirname, join } from 'node:path';
 import {
   MAX_SCENE_FILE_BYTES,
+  defaultScene,
   emptyScene,
   parseSceneFile,
   sceneFileName,
@@ -29,12 +30,10 @@ export function sceneBackupPath(path: string): string {
 }
 
 /**
- * The default scene of a new sketch folder: empty for now. The existing renderers (stage-1
- * particles, field grid, capture source) have no component types yet; SC02 maps them to entities.
+ * The default scene of a new sketch folder (SC02): the free particles, the ground grid and the
+ * capture source as entities (`@render-riff/scene` `defaultScene`).
  */
-export function defaultScene(): Scene {
-  return emptyScene();
-}
+export { defaultScene };
 
 export async function readSceneFile(
   path: string,

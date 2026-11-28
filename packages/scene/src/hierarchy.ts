@@ -60,3 +60,8 @@ export function findByComponent<K extends ComponentType>(
   }
   return out;
 }
+
+/** A component is on unless it carries `enabled: false` (SC02: `grid`, `captureSource`, `vfxLane`). */
+export function componentEnabled(component: unknown): boolean {
+  return (component as { enabled?: unknown } | null)?.enabled !== false;
+}

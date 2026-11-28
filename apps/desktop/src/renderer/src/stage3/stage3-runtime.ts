@@ -79,6 +79,8 @@ import {
 } from './view/stage3-view';
 import { statsFieldDebugPass, statsFieldPass } from '@render-riff/field';
 import { cameraToWorldFreeCamera } from './camera/free-camera';
+import { gatePass } from './pipeline/gate-pass';
+import type { SceneSystemsSource } from './scene/scene-systems';
 
 /** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
 export const STAGE3_AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
@@ -111,6 +113,8 @@ export interface Stage3RuntimeDeps {
   onDiagnostics: (functionId: string, list: readonly EditorDiagnostic[]) => void;
   /** Scene view settings when the scene monitor opens (the engine service keeps them). */
   sceneSettings?: () => SceneViewSettings;
+  /** SC02: the scene this window renders (the engine service's scene mirror). */
+  scene?: () => SceneSystemsSource | null;
 }
 
 export interface Stage3Runtime {
@@ -157,6 +161,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     background: DEV_DEBUG ? { debug: DEV_DEBUG } : undefined,
     // Input arrives as `stage3.input` messages (the UI binds the DOM, see attachStage3Input).
     domInput: false,
+    scene: d.scene,
   });
   // 3D grid field (T308): transparent slot BEFORE the lanes (they read / splat this frame's
   // field); its debug views in the overlay slot.
@@ -185,7 +190,11 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     // is resumed on close (dispose), so stage 1 is unaffected while this view is closed.
     setSimulationPaused: (p) => setFreeParticlesPausedEngine(engine, p),
   });
-  c.passes.add(free, { scene: true });
+  // SC02: drawn while the scene has an enabled `vfxLane` entity for it (the default `Particles`)
+  c.passes.add(
+    gatePass(free, () => c.systems.particles),
+    { scene: true },
+  );
   // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
   const params = createParamRegistry();
   registerParamSet(params, c.background);

@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { Entity, SceneOp } from '@render-riff/scene';
+import { defaultScene } from '../../../packages/scene/src/defaults';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
@@ -58,13 +59,14 @@ test('editor edits reach the output; the scene survives a restart; a bad file fa
   };
   let expected: SceneStateView['scene'] | null = null;
   try {
-    // 1) first start: no scene file -> created empty; edits, a coalesced drag, undo / redo
+    // 1) first start: no scene file -> created (default scene); edits, a coalesced drag, undo / redo
     await run(async (editor, output) => {
       await expect.poll(async () => (await state(editor))?.origin).toBe('created');
       expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({
         kind: 'render-riff.scene',
         version: 1,
-        scene: { version: 1, entities: [] },
+        // SC02: the default scene holds the particles / grid / capture source entities
+        scene: defaultScene(),
       });
       await apply(editor, [{ op: 'add', entities: [cube('a'), cube('b', 'a')] }]);
       await apply(editor, [{ op: 'add', entities: [cube('c')] }]);
