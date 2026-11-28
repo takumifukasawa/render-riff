@@ -2,13 +2,22 @@
  * One inspector row generated from a param declaration (U03): bool = toggle, enum = one button per
  * option, float / int = slider + readout, color / vec = one slider per component. Every change is
  * `param.set` (the same message MIDI and the keys use); the shown value follows the 4 Hz
- * `hud.tick` except while a slider is dragged. Test ids: `param-<id with . -> ->` (+ `-<option>`
+ * `hud.tick` except while a slider is dragged, and briefly after a key / release until the HUD
+ * reports the sent value (`held-value.ts`): a focused slider still shows MIDI / external changes. Test ids: `param-<id with . -> ->` (+ `-<option>`
  * for an enum, `-r|g|b` / `-x|y|z` for a component).
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ParamValue } from '@render-riff/params';
 import { getEngineClient } from '../host/engine-client';
 import { RANGE_CLASS, Row, Segmented, Toggle } from './controls';
+import {
+  changedHeld,
+  expiredHeld,
+  heldShown,
+  releasedHeld,
+  settledHeld,
+  type HeldValue,
+} from './held-value';
 import {
   formatValue,
   paramKey,
@@ -40,11 +49,53 @@ function Label({ row }: { row: ParamRowSpec }) {
   );
 }
 
+/**
+ * A slider's shown value: `external` (the engine's, from the HUD) unless the user's change is held
+ * (pointer drag, or until the HUD reports it / `HOLD_MS`). `raw` is the HUD value as received.
+ */
+function useHeldValue<T extends number | number[]>(raw: unknown, external: T) {
+  const [held, setHeld] = useState<HeldValue | null>(null);
+  const pointer = useRef(false);
+  // A new HUD value may end the hold (adjusted during render, not in an effect).
+  const [prevRaw, setPrevRaw] = useState(raw);
+  if (raw !== prevRaw) {
+    setPrevRaw(raw);
+    const settled = settledHeld(held, raw);
+    if (settled !== held) setHeld(settled);
+  }
+  useEffect(() => {
+    if (!held || held.until === null) return;
+    const t = setTimeout(
+      () => setHeld((h) => (h === held ? expiredHeld(h, held.until!) : h)),
+      Math.max(0, held.until - Date.now()),
+    );
+    return () => clearTimeout(t);
+  }, [held]);
+  return {
+    shown: heldShown(held, external),
+    change: (v: T) => setHeld(changedHeld(v, pointer.current, Date.now())),
+    handlers: {
+      onPointerDown: () => void (pointer.current = true),
+      onPointerUp: () => {
+        pointer.current = false;
+        setHeld((h) => releasedHeld(h, Date.now()));
+      },
+      onPointerCancel: () => {
+        pointer.current = false;
+        setHeld((h) => releasedHeld(h, Date.now()));
+      },
+      onBlur: () => {
+        pointer.current = false;
+        setHeld((h) => releasedHeld(h, Date.now()));
+      },
+    },
+  };
+}
+
 function NumberControl({ row, value }: { row: ParamRowSpec; value: unknown }) {
   const d = row.decl;
   const def = typeof d.default === 'number' ? d.default : 0;
-  const [drag, setDrag] = useState<number | null>(null);
-  const shown = drag ?? (typeof value === 'number' ? value : def);
+  const { shown, change, handlers } = useHeldValue(value, typeof value === 'number' ? value : def);
   const { min, max, step } = sliderRange(d);
   return (
     <>
@@ -59,11 +110,10 @@ function NumberControl({ row, value }: { row: ParamRowSpec; value: unknown }) {
         className={RANGE_CLASS}
         onChange={(e) => {
           const v = Number(e.target.value);
-          setDrag(v);
+          change(v);
           send(row.id, v);
         }}
-        onPointerUp={() => setDrag(null)}
-        onBlur={() => setDrag(null)}
+        {...handlers}
       />
       <span className="text-vj-panel-fg w-16 shrink-0 text-right font-mono text-xs tabular-nums">
         {formatValue(shown, d)}
@@ -82,8 +132,7 @@ function VectorControl({ row, value }: { row: ParamRowSpec; value: unknown }) {
   const d = row.decl;
   const names = COMPONENTS[d.type] ?? [];
   const def = Array.isArray(d.default) ? (d.default as readonly number[]) : names.map(() => 0);
-  const [drag, setDrag] = useState<number[] | null>(null);
-  const shown = drag ?? vectorValue(value, def);
+  const { shown, change, handlers } = useHeldValue(value, vectorValue(value, def));
   const { min, max, step } = sliderRange(d);
   const swatch =
     d.type === 'color'
@@ -105,11 +154,10 @@ function VectorControl({ row, value }: { row: ParamRowSpec; value: unknown }) {
             className={RANGE_CLASS}
             onChange={(e) => {
               const next = withComponent(shown, i, Number(e.target.value));
-              setDrag(next);
+              change(next);
               send(row.id, next);
             }}
-            onPointerUp={() => setDrag(null)}
-            onBlur={() => setDrag(null)}
+            {...handlers}
           />
           <span className="text-vj-panel-fg w-10 shrink-0 text-right font-mono text-xs tabular-nums">
             {shown[i]!.toFixed(2)}
