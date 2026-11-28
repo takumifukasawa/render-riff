@@ -33,7 +33,8 @@ export function EngineStatusLine() {
   return (
     <div
       data-slot="engine-status"
-      className={`pointer-events-none absolute bottom-2 left-2 font-mono text-xs ${bad ? 'text-red-400' : 'text-neutral-400'}`}
+      // U04 (decision 0013): text over the image gets a backing
+      className={`pointer-events-none absolute bottom-2 left-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-xs ${bad ? 'text-red-300' : 'text-neutral-300'}`}
     >
       {describeStatus(status)} · {(hud?.fps ?? 0).toFixed(0)} fps ·{' '}
       {(hud?.particleCount ?? FREE_LAYOUT.defaultParticleCount).toLocaleString()} particles

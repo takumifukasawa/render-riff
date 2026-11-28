@@ -5,7 +5,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SketchApi } from '../../../shared/preload-api';
 import { EditorView } from '../editor/EditorView';
-import { LoadScreen, StatusBar } from './StatusBar';
+import { ErrorStrip } from '../editor/ErrorStrip';
+import { LoadScreen } from './StatusBar';
 import { useSketchFile } from './useSketchFile';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -52,7 +53,10 @@ function Probe({ api }: { api: SketchApi | undefined }) {
       onSave: file.save,
       onChange: file.onEditorChange,
     }),
-    createElement(StatusBar, {
+    // U04: the strip above the code carries what the old status bar showed
+    createElement(ErrorStrip, {
+      diagnostics: [],
+      text: null,
       apiMissing: file.apiMissing,
       conflict: file.conflict,
       notice: file.notice,

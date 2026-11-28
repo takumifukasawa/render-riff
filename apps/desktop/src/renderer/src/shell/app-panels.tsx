@@ -4,6 +4,7 @@
  * that later tasks fill (the label says which).
  */
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
+import { ConsolePanel } from '../console/ConsolePanel';
 import { PANEL_IDS } from './layouts';
 import { createPanelRegistry, registerPanel, type PanelRegistry } from './panels';
 
@@ -45,7 +46,7 @@ export function createAppPanels(): PanelRegistry {
   add(P.project, 'Project', placeholderPanel('Project — U05'));
   add(P.hierarchy, 'Hierarchy', placeholderPanel('Hierarchy — 4b'));
   add(P.inspector, 'Inspector', placeholderPanel('Inspector — U03 (Controls has the controls)'));
-  add(P.console, 'Console', placeholderPanel('Console — U04'));
+  add(P.console, 'Console', ConsolePanel);
   add(P.assets, 'Assets', placeholderPanel('Assets — U05'));
   add(P.developer, 'Developer', placeholderPanel('Developer — U05'));
   add(P.sceneView, 'Scene view', placeholderPanel('Scene view — 4b'));

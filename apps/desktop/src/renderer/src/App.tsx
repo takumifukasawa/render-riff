@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { STAGE3_TOGGLE_LABEL } from '../../shared/stage3-toggle';
 import { CaptureControls } from './capture/CaptureControls';
-import { DiagnosticsPanel } from './editor/DiagnosticsPanel';
 import type { EditorDiagnostic } from './editor/diagnostics';
 import { EditorView } from './editor/EditorView';
+import { ErrorStrip } from './editor/ErrorStrip';
 import {
   FREE_PARTICLES_FUNCTION_ID,
   getFunctionRegistry,
@@ -34,7 +34,10 @@ import { Stage } from './layout/Stage';
 import { Stage3Layer, useStage3Toggle } from './stage3/Stage3View';
 import { useLook } from './look/useLook';
 import { usePanicKeys } from './ui/FailureControl';
-import { LoadScreen, StatusBar } from './ui/StatusBar';
+import { LoadScreen } from './ui/StatusBar';
+import { appendConsoleLog, getConsoleLog } from './console/console-log';
+import { applyEntry, startConsoleFeeds } from './console/feeds';
+import { Header } from './header/Header';
 import { useSketchFile, type Notice } from './ui/useSketchFile';
 import {
   setDiagnosticsFunctionSessions,
@@ -81,9 +84,17 @@ function appRegistry() {
     // Every function compiles + applies on the engine side (protocol `function.apply`).
     route: async (id, text) => {
       const r = await getEngineClient().request('function.apply', { id, text });
+      logApply(id, r.status);
       return { status: r.status, diagnostics: r.diagnostics };
     },
   });
+}
+
+/** U04: an apply reply in the console (failures arrive as `function.diagnostics`, console/feeds.ts). */
+function logApply(id: string, status: Parameters<typeof applyEntry>[1]): void {
+  const label = findFunctionRegistry(getFunctionRegistry(), id)?.label ?? id;
+  const e = applyEntry(label, status);
+  if (e) appendConsoleLog(getConsoleLog(), e);
 }
 
 /** `{ text }` of an editor command (`editor.apply` / `editor.save`), or null. */
@@ -161,6 +172,31 @@ export function App() {
   // Cmd/Ctrl+Shift+F (+Alt: previous), commands/keymap.ts
   useCommand('function.next', 'Next editable function', () => cycleFunction(1));
   useCommand('function.previous', 'Previous editable function', () => cycleFunction(-1));
+
+  // U04: the console's feeds (compile errors, capture link, MIDI, panics, last good, output), once
+  useEffect(
+    () =>
+      startConsoleFeeds(getConsoleLog(), {
+        engine: getEngineClient(),
+        capture: window.api?.capture,
+        placement: window.api?.placement,
+        functionInfo: (id) => {
+          const fn = findFunctionRegistry(registry, id);
+          return fn ? { label: fn.label, text: textFunctionSessions(sessions, id) } : null;
+        },
+      }),
+    [registry, sessions],
+  );
+  // file / function notices (Saved, Reloaded from disk, save failures, queued applies) as well
+  const notice = fnNotice ?? file.notice;
+  useEffect(() => {
+    if (notice)
+      appendConsoleLog(getConsoleLog(), {
+        level: notice.kind === 'error' ? 'error' : 'info',
+        source: 'file',
+        message: notice.text,
+      });
+  }, [notice]);
 
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(noticeTimer.current), []);
@@ -256,32 +292,54 @@ export function App() {
     return (
       <LoadScreen message={file.loadError} apiMissing={file.apiMissing} onRetry={file.retry} />
     );
+  const restartCompiler = () => {
+    // Respawn the compiler, then re-apply the active function's text so it recovers at once.
+    void getEngineClient()
+      .request('compiler.restart', {})
+      .then(() => {
+        const text = textFunctionSessions(sessions, active.id);
+        if (text !== null) void applyActive(active, text);
+      });
+  };
   const slots = {
-    // the stage: code over the image (overlay) or side by side (split, Cmd/Ctrl+Shift+L)
+    // U04: the error strip above the code, then the stage: code over the image (overlay) or side
+    // by side (split, Cmd/Ctrl+Shift+L)
     [PANEL_IDS.code]: (
-      <div className="relative h-full w-full bg-black">
-        <Stage
-          mode={look.mode}
-          visual={
-            // The frames are drawn in the output window (T411); here: the status line and, while
-            // the stage-3 view is open, its input pad + HUD.
-            <div className="absolute inset-0 bg-black" data-slot="editor-visual">
-              <EngineStatusLine />
-              <Stage3Layer open={stage3Open} />
-            </div>
-          }
-          editor={
-            <EditorView
-              doc={doc}
-              reloadKey={file.loaded?.seq}
-              docKey={active.id}
-              onChange={file.onEditorChange}
-              diagnostics={diagnostics}
-              onApply={(text) => execCommand(getWindowCommands(), 'editor.apply', { text })}
-              onSave={(text) => execCommand(getWindowCommands(), 'editor.save', { text })}
-            />
-          }
+      <div className="flex h-full w-full flex-col bg-black">
+        <ErrorStrip
+          diagnostics={diagnostics}
+          text={textFunctionSessions(sessions, active.id)}
+          apiMissing={file.apiMissing}
+          conflict={file.conflict}
+          notice={notice}
+          onReload={file.reload}
+          onKeepMine={file.keepMine}
+          onRestartCompiler={restartCompiler}
         />
+        <div className="relative min-h-0 flex-1">
+          <Stage
+            mode={look.mode}
+            visual={
+              // The frames are drawn in the output window (T411); here: the status line and, while
+              // the stage-3 view is open, its input pad + HUD.
+              <div className="absolute inset-0 bg-black" data-slot="editor-visual">
+                <EngineStatusLine />
+                <Stage3Layer open={stage3Open} />
+              </div>
+            }
+            editor={
+              <EditorView
+                doc={doc}
+                reloadKey={file.loaded?.seq}
+                docKey={active.id}
+                onChange={file.onEditorChange}
+                diagnostics={diagnostics}
+                onApply={(text) => execCommand(getWindowCommands(), 'editor.apply', { text })}
+                onSave={(text) => execCommand(getWindowCommands(), 'editor.save', { text })}
+              />
+            }
+          />
+        </div>
       </div>
     ),
     // every operator control as one panel until U03 splits it into the Inspector
@@ -306,6 +364,7 @@ export function App() {
       className="flex h-screen flex-col bg-black"
       data-ui-layout={ui.state?.active ?? 'loading'}
     >
+      {ui.state && <Header layout={ui.state.active} projectName={`sketches/${active.sketch}`} />}
       <div className="min-h-0 flex-1">
         {ui.state && (
           <PanelSlotsContext.Provider value={slots}>
@@ -318,25 +377,6 @@ export function App() {
           </PanelSlotsContext.Provider>
         )}
       </div>
-      <DiagnosticsPanel
-        diagnostics={diagnostics}
-        onRestartCompiler={() => {
-          // Respawn the compiler, then re-apply the active function's text so it recovers at once.
-          void getEngineClient()
-            .request('compiler.restart', {})
-            .then(() => {
-              const text = textFunctionSessions(sessions, active.id);
-              if (text !== null) void applyActive(active, text);
-            });
-        }}
-      />
-      <StatusBar
-        apiMissing={file.apiMissing}
-        conflict={file.conflict}
-        notice={fnNotice ?? file.notice}
-        onReload={file.reload}
-        onKeepMine={file.keepMine}
-      />
     </main>
   );
 }
