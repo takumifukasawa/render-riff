@@ -2,7 +2,8 @@
 import { createElement, act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
-import { useKeymap } from '../commands/window-commands';
+import { execCommand } from '../commands/registry';
+import { getWindowCommands, useKeymap } from '../commands/window-commands';
 import { Stage } from '../layout/Stage';
 import { PRESETS, presetToCssVars } from './presets';
 import { useLook } from './useLook';
@@ -71,6 +72,23 @@ describe('useLook (commands, keys through the editor keymap)', () => {
       );
     });
     expect(layout()).toBe('split');
+    act(() => root.unmount());
+  });
+
+  it('V02: look.preset also takes { id } (the inspector picker runs the same command as the keys)', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(Probe)));
+    const third = PRESETS[2]!;
+    let ran = false;
+    act(() => {
+      ran = execCommand(getWindowCommands(), 'look.preset', { id: third.id });
+    });
+    expect(ran).toBe(true);
+    expect(localStorage.getItem('vj.preset')).toBe(third.id);
+    // an unknown id is a disabled command (nothing runs)
+    expect(execCommand(getWindowCommands(), 'look.preset', { id: 'nope' })).toBe(false);
     act(() => root.unmount());
   });
 });

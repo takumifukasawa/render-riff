@@ -104,6 +104,9 @@ function logApply(id: string, status: Parameters<typeof applyEntry>[1]): void {
   if (e) appendConsoleLog(getConsoleLog(), e);
 }
 
+/** V02 (decision 0013 addendum): a keyed action's buttons run the same command as its key. */
+const runCommand = (id: string) => () => void execCommand(getWindowCommands(), id);
+
 /** `{ text }` of an editor command (`editor.apply` / `editor.save`), or null. */
 const textArg = (args: unknown): string | null => {
   const t = (args as { text?: unknown } | undefined)?.text;
@@ -114,7 +117,8 @@ export function App() {
   useKeymap('editor');
   const look = useLook();
   usePanicKeys();
-  const [debugOpen, toggleDebug] = useDebugViewToggle();
+  const [debugOpen] = useDebugViewToggle();
+  const toggleDebug = runCommand('captureDebug.toggle');
   const [stage3Open] = useStage3Toggle();
   const ui = useUiLayout();
   const registry = appRegistry();
@@ -381,9 +385,9 @@ export function App() {
       <Inspector
         look={{
           presetId: look.presetId,
-          onPreset: look.choose,
+          onPreset: (id) => void execCommand(getWindowCommands(), 'look.preset', { id }),
           mode: look.mode,
-          onToggleLayout: look.toggleLayout,
+          onToggleLayout: runCommand('layout.toggle'),
         }}
       />
     ),

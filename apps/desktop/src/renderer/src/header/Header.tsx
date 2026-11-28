@@ -1,7 +1,9 @@
 // The editor window's header bar (U04, decision 0013): above the dock in both layouts, slimmer in
 // Show. Project name, transport, status chips (text, not colour only), the layout switch and the
-// two latching panics. Every button runs a named command or the capture API; nothing here owns
-// state beyond what it shows.
+// two latching panics. The layout switch and the panics run their named commands (the same as F5 /
+// the panic keys, decision 0013 addendum); the transport has no key or MIDI binding yet and calls
+// the capture API (it becomes a command when it gets one). Nothing here owns state beyond what it
+// shows.
 import { useEffect, useState } from 'react';
 import type { CaptureStatus } from '../../../shared/capture';
 import {
