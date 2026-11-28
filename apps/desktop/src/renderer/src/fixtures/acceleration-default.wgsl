@@ -32,7 +32,7 @@ fn acceleration(position: vec3<f32>, velocity: vec3<f32>, time: f32) -> vec3<f32
     var time_1: f32;
     var toCenter: vec3<f32>;
     var swirl: vec3<f32>;
-    var wave: vec3<f32>;
+    var flow: vec3<f32>;
 
     position_1 = position;
     velocity_1 = velocity;
@@ -41,14 +41,18 @@ fn acceleration(position: vec3<f32>, velocity: vec3<f32>, time: f32) -> vec3<f32
     toCenter = (-(_e21) * 1.5f);
     let _e30 = position_1;
     swirl = (cross(vec3<f32>(0f, 1f, 0f), _e30) * 1.2f);
-    let _e36 = time_1;
-    let _e37 = position_1;
-    wave = vec3<f32>(0f, (sin((_e36 + (_e37.x * 2f))) * 0.5f), 0f);
-    let _e48 = toCenter;
-    let _e49 = swirl;
-    let _e50 = velocity_1;
-    let _e55 = wave;
-    return ((_e48 + ((_e49 - _e50) * 0.6f)) + _e55);
+    let _e35 = position_1;
+    let _e39 = time_1;
+    let _e42 = position_1;
+    let _e46 = time_1;
+    let _e51 = position_1;
+    let _e55 = time_1;
+    flow = vec3<f32>(sin(((_e35.y * 3f) + _e39)), sin(((_e42.z * 3f) + (_e46 * 1.3f))), sin(((_e51.x * 3f) + (_e55 * 0.7f))));
+    let _e62 = toCenter;
+    let _e63 = swirl;
+    let _e64 = velocity_1;
+    let _e69 = flow;
+    return ((_e62 + ((_e63 - _e64) * 0.6f)) + _e69);
 }
 
 fn main_1() {

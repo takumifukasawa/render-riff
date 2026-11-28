@@ -32,7 +32,7 @@
 // and writes the samples as
 // JSON to --out (default out/soak/<mode>-<stamp>.json). Needs a Mac with WebGPU.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import console from 'node:console';
@@ -73,12 +73,15 @@ mkdirSync(join(userData, 'recordings'), { recursive: true });
 if (mode === 'busy')
   writeFileSync(join(userData, 'recordings', 'demo.rrclip'), await generateDemoClip());
 
-const BASE = `vec3 acceleration(vec3 position, vec3 velocity, float time) {
-    vec3 swirl = vec3(-position.z, 0.0, position.x) * 0.5;
-    return swirl - velocity * 0.1;
-}
-`;
-const texts = [BASE, BASE.replace('* 0.5;', '* 2.0;')];
+// busy applies: the boot default and a variant of it (a realistic live edit that keeps the cloud
+// in view; the tracked sketches/default text diverges to infinity within minutes)
+const BASE = readFileSync(
+  join(appDir, 'src', 'renderer', 'src', 'fixtures', 'acceleration-default.glsl'),
+  'utf8',
+);
+const texts = [BASE, BASE.replace('* 1.2;', '* 2.0;')];
+if (texts[0] === texts[1])
+  throw new Error('soak: the busy variant did not change the default text');
 
 const vtAtStart = (() => {
   try {
@@ -256,6 +259,29 @@ const samples = [];
 const sample = async () => {
   const intervals = await output.evaluate(() => window.__renderRiffTest.timing.intervals(2000));
   const host = await output.evaluate(() => window.__renderRiffTest.graph.stats());
+  // stage-1 particle state (first 4096): how far out they are, how fast, how many are not finite
+  const particles = await output.evaluate(async () => {
+    const f = await window.__renderRiffTest.readParticles(4096);
+    let maxR = 0;
+    let sumR = 0;
+    let maxV = 0;
+    let bad = 0;
+    let n = 0;
+    for (let i = 0; i + 7 < f.length; i += 8) {
+      const [x, y, z, , vx, vy, vz] = f.slice(i, i + 7);
+      const r = Math.hypot(x, y, z);
+      const v = Math.hypot(vx, vy, vz);
+      if (!Number.isFinite(r) || !Number.isFinite(v)) {
+        bad++;
+        continue;
+      }
+      n++;
+      sumR += r;
+      maxR = Math.max(maxR, r);
+      maxV = Math.max(maxV, v);
+    }
+    return { meanR: n ? sumR / n : null, maxR, maxV, nonFinite: bad };
+  });
   readPs();
   const s = {
     t: (Date.now() - t0) / 1000,
@@ -270,6 +296,7 @@ const sample = async () => {
     gpuSpanMs: host.timings.frameSpanMs,
     gpuPassSumMs: host.timings.passes.reduce((a, p) => a + (p.gpuMs ?? 0), 0),
     gpuPasses: host.timings.passes,
+    particles,
     console: consoleCount,
     layout: await layout(),
   };
@@ -290,7 +317,7 @@ const sample = async () => {
       ` nodes ed=${s.perf.editor.nodes} lis ed=${s.perf.editor.listeners}` +
       ` commits=${s.probes.editor?.react.commits} App=${s.probes.editor?.react.renders.App ?? 0}` +
       ` ivl ed=${s.probes.editor?.timers.liveIntervals} out=${s.probes.output?.timers.liveIntervals}` +
-      ` frame p50=${f(s.frame.p50, 1)} p95=${f(s.frame.p95, 1)} span=${f(s.gpuSpanMs, 2)} console=${s.console}` +
+      ` part r=${f(s.particles.meanR, 1)}/${f(s.particles.maxR, 1)} bad=${s.particles.nonFinite} frame p50=${f(s.frame.p50, 1)} p95=${f(s.frame.p95, 1)} span=${f(s.gpuSpanMs, 2)} console=${s.console}` +
       ` gpuobj ${gpuLive(s.probes.output)}`,
   );
 };
@@ -370,6 +397,10 @@ const metrics = {
   'frame p95 ms': (s) => s.frame.p95,
   'GPU frame span ms': (s) => s.gpuSpanMs,
   'GPU sum of pass times ms': (s) => s.gpuPassSumMs,
+  'stage-1 particles mean radius': (s) => s.particles?.meanR,
+  'stage-1 particles max radius': (s) => s.particles?.maxR,
+  'stage-1 particles max speed': (s) => s.particles?.maxV,
+  'stage-1 particles not finite (of 4096)': (s) => s.particles?.nonFinite,
   'frame count (2 s window)': (s) => s.frame.n,
   'console messages (total)': (s) => s.console,
 };
