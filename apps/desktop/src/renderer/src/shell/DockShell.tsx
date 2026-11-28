@@ -70,12 +70,7 @@ import {
   usesRail,
 } from './narrow';
 import { findPanel, listPanels, type PanelRegistry } from './panels';
-import {
-  createViewKeeper,
-  hideViewKeeper,
-  restoreViewKeeper,
-  type ViewKeeper,
-} from './view-keeper';
+import { createViewKeeper, restoreViewKeeper, type ViewKeeper } from './view-keeper';
 
 const THEME: DockviewTheme = {
   name: 'render-riff',
@@ -96,10 +91,15 @@ function PanelSlot({ host }: { host: HTMLElement }) {
     const el = ref.current;
     if (!el) return;
     el.appendChild(host);
+    // now, and once the rebuild that moved it has finished (other dock panels mount after this one)
     const keeper = keepers.get(host);
-    if (keeper) restoreViewKeeper(keeper);
+    let frame = 0;
+    if (keeper) {
+      restoreViewKeeper(keeper);
+      frame = requestAnimationFrame(() => restoreViewKeeper(keeper));
+    }
     return () => {
-      if (keeper) hideViewKeeper(keeper);
+      cancelAnimationFrame(frame);
       if (host.parentNode === el) el.removeChild(host);
     };
   }, [host]);

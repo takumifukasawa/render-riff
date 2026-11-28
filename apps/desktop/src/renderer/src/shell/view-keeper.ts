@@ -8,7 +8,9 @@
  * it and each scrolled element's offset, and puts both back when the host is shown again.
  *
  * Focus is given back only when nothing else has it (the document body) and the user did not move
- * focus out of the host since (a focus outside clears the record). Plain data + functions.
+ * it away since: a focus outside the host clears the record, and so does a blur to the body while
+ * the host and the element stay in the document (a click on empty space). A blur caused by the move
+ * (the element left the document) or by the window losing focus keeps it. Plain data + functions.
  */
 
 type Offset = { top: number; left: number };
@@ -17,8 +19,6 @@ export type ViewKeeper = {
   host: HTMLElement;
   scroll: Map<Element, Offset>;
   focused: HTMLElement | null;
-  /** The host was seen without a layout box (detached / hidden) since it was last restored. */
-  hidden: boolean;
   dispose: () => void;
 };
 
@@ -29,7 +29,6 @@ export function createViewKeeper(host: HTMLElement): ViewKeeper {
     host,
     scroll: new Map(),
     focused: null,
-    hidden: !shownNow(host),
     dispose: () => {},
   };
   const onScroll = (e: Event) => {
@@ -42,39 +41,42 @@ export function createViewKeeper(host: HTMLElement): ViewKeeper {
     if (t instanceof HTMLElement && host.contains(t)) self.focused = t;
     else self.focused = null;
   };
+  const onFocusOut = (e: FocusEvent) => {
+    const t = e.target;
+    if (e.relatedTarget !== null || !(t instanceof HTMLElement) || t !== self.focused) return;
+    queueMicrotask(() => {
+      const leftByUser =
+        document.hasFocus() &&
+        (document.activeElement === null || document.activeElement === document.body) &&
+        host.isConnected &&
+        t.isConnected;
+      if (leftByUser && self.focused === t) self.focused = null;
+    });
+  };
   host.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  host.addEventListener('focusout', onFocusOut);
   document.addEventListener('focusin', onFocusIn, true);
   let ro: ResizeObserver | null = null;
   if (typeof ResizeObserver !== 'undefined') {
-    ro = new ResizeObserver(() => {
-      if (!shownNow(host)) self.hidden = true;
-      else restoreViewKeeper(self);
-    });
+    ro = new ResizeObserver(() => restoreViewKeeper(self));
     ro.observe(host);
   }
   self.dispose = () => {
     host.removeEventListener('scroll', onScroll, true);
+    host.removeEventListener('focusout', onFocusOut);
     document.removeEventListener('focusin', onFocusIn, true);
     ro?.disconnect();
   };
   return self;
 }
 
-/** The host is about to leave its place (the dock panel showing it unmounts). */
-export function hideViewKeeper(self: ViewKeeper): void {
-  self.hidden = true;
-}
-
 /**
- * Puts the recorded scroll offsets back (when they differ) and, after the host was hidden, the
- * focus. A no-op while the host has no layout box (it runs again when it gets one).
+ * Puts the recorded scroll offsets back (when they differ) and the focus (when the body has it). A
+ * no-op while the host has no layout box (it runs again when it gets one).
  */
 export function restoreViewKeeper(self: ViewKeeper): void {
   const { host } = self;
-  if (!shownNow(host)) {
-    self.hidden = true;
-    return;
-  }
+  if (!shownNow(host)) return;
   for (const [el, o] of self.scroll) {
     if (!host.contains(el)) {
       self.scroll.delete(el);
@@ -83,8 +85,6 @@ export function restoreViewKeeper(self: ViewKeeper): void {
     if (el.scrollTop !== o.top) el.scrollTop = o.top;
     if (el.scrollLeft !== o.left) el.scrollLeft = o.left;
   }
-  if (!self.hidden) return;
-  self.hidden = false;
   const f = self.focused;
   const nobody = document.activeElement === null || document.activeElement === document.body;
   if (f && nobody && f.isConnected && host.contains(f)) f.focus({ preventScroll: true });
