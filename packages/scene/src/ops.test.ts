@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applySceneOp,
   applySceneOps,
+  MAX_SDF_MAP_FILES,
   SceneOpError,
   type Entity,
   type Scene,
@@ -83,6 +84,36 @@ describe('set', () => {
     ['deleting a required key', { op: 'set', id: 'a', path: ['transform'] }],
   ])('rejects %s and leaves the scene unchanged', (_what, op) => {
     expect(() => applySceneOp(base, op)).toThrow(SceneOpError);
+  });
+  it("R415: refuses a map change that would be the scene's 17th distinct SDF map file", () => {
+    const sdf = (id: string, map: string): Entity => ({
+      ...ent(id),
+      components: { sdf: { map, size: [0.5, 0.5, 0.5], color: [1, 1, 1] } },
+    });
+    const s = scene(
+      ...Array.from({ length: MAX_SDF_MAP_FILES }, (_, i) => sdf(`s${i}`, `m${i}.glsl`)),
+      sdf('x', 'm0.glsl'),
+    );
+    const set = (id: string, map: string): SceneOp => ({
+      op: 'set',
+      id,
+      path: ['components', 'sdf', 'map'],
+      value: map,
+    });
+    // a file in use, or replacing the only user of a file, keeps 16
+    expect(applySceneOp(s, set('x', 'm1.glsl')).scene.entities.at(-1)!.components.sdf!.map).toBe(
+      'm1.glsl',
+    );
+    expect(() => applySceneOp(s, set('s1', 'new.glsl'))).not.toThrow();
+    expect(() => applySceneOp(s, set('x', 'new.glsl'))).toThrow(/too many SDF map files/);
+    expect(() =>
+      applySceneOp(s, {
+        op: 'set',
+        id: 'x',
+        path: ['components', 'sdf'],
+        value: { map: 'n.glsl', size: [1, 1, 1], color: [1, 1, 1] },
+      }),
+    ).toThrow(/too many SDF map files/);
   });
 });
 
