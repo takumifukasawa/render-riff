@@ -585,7 +585,7 @@ function drawShadowCastersStage3View(
   }
   // T416: the SDF objects packed this frame (the SDF pass's prepareFrame ran before any view)
   try {
-    drawShadowSdfPass(self.sdfPass, encoder, target, lightCamera, ctx.device);
+    drawShadowSdfPass(self.sdfPass, encoder, target, lightCamera, ctx.device, ctx.frame.frameIndex);
   } catch (e) {
     console.warn(`[shadow] sdf objects failed: ${(e as Error).message}`);
   }

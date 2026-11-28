@@ -495,6 +495,11 @@ export interface SdfPassStats {
   shadowDraws: number;
   /** The maps drawn this frame. */
   maps: string[];
+  /**
+   * Frame index of the last prepareFrame (-1 never). The graph skips the pass (and its
+   * prepareFrame) while the panic bypass excludes user passes: then it stops advancing.
+   */
+  frame: number;
 }
 
 export type SdfPass<V = unknown> = GraphPass<V> & {
@@ -537,7 +542,7 @@ export function createSdfPass<V = unknown>(o: SdfPassOptions<V>): SdfPass<V> {
     objectBinds: new Map(),
     objectBindsFor: null,
     settingsNow: { ...DEFAULT_SDF },
-    stats: { drawn: 0, skipped: 0, copies: 0, shadowDraws: 0, maps: [] },
+    stats: { drawn: 0, skipped: 0, copies: 0, shadowDraws: 0, maps: [], frame: -1 },
     prepareFrame: (frame, device) => prepareFrameSdfPass(self, frame, device),
     encode: (encoder, ctx) => encodeSdfPass(self, encoder, ctx),
     destroy: () => destroySdfPass(self),
@@ -548,9 +553,10 @@ export function createSdfPass<V = unknown>(o: SdfPassOptions<V>): SdfPass<V> {
 /** Once per frame: settings, records, upload (the objects buffer grows by doubling). */
 export function prepareFrameSdfPass<V>(
   self: SdfPass<V>,
-  frame: { time: number; dt: number },
+  frame: { time: number; dt: number; frameIndex: number },
   device: GPUDevice,
 ): void {
+  self.stats.frame = frame.frameIndex;
   if (self.device !== device) {
     destroySdfPass(self);
     self.device = device;
@@ -706,7 +712,8 @@ export function encodeSdfPass<V>(
 
 /**
  * Shadow caster: every drawn object (when `castShadows`) depth-only into the shadow map with the
- * light's Camera block (`lightCamera`). The objects were packed this frame in prepareFrame.
+ * light's Camera block (`lightCamera`). Only when the objects were packed THIS frame
+ * (`frameIndex`): a pass the graph skipped (panic bypass) casts nothing either.
  */
 export function drawShadowSdfPass<V>(
   self: SdfPass<V>,
@@ -714,9 +721,10 @@ export function drawShadowSdfPass<V>(
   target: { depth: GPUTextureView; depthFormat: GPUTextureFormat },
   lightCamera: GPUBuffer,
   device: GPUDevice,
+  frameIndex: number,
 ): void {
   const n = self.draws.length;
-  if (n === 0 || !self.settingsNow.castShadows) return;
+  if (n === 0 || !self.settingsNow.castShadows || self.stats.frame !== frameIndex) return;
   if (self.device !== device || !self.objects || !self.frameBind) return;
   if (target.depthFormat !== SDF_SHADOW_FORMAT)
     throw new Error(`sdf shadow: map format ${target.depthFormat}, want ${SDF_SHADOW_FORMAT}`);
