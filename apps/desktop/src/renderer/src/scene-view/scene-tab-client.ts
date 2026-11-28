@@ -18,6 +18,7 @@ import {
   type FrameReceiver,
   type FrameReceiverStats,
   type PortLike,
+  type SceneFrameCamera,
 } from '../host/scene-tab-stream';
 
 /** Resize -> new size to the output after this quiet time (ms). */
@@ -39,6 +40,10 @@ export type SceneTabClient = {
   context: ImageBitmapRenderingContext | null;
   readonly receiver: FrameReceiver;
   readonly listeners: Set<() => void>;
+  /** SC04: the camera of the frame on screen (null: none yet on this link / an older output). */
+  camera: SceneFrameCamera | null;
+  /** SC04: called after every frame drawn (the gizmo overlay redraws with its camera). */
+  readonly frameListeners: Set<() => void>;
 };
 
 export type SceneTabClientOptions = {
@@ -61,17 +66,21 @@ export function createSceneTabClient(o: SceneTabClientOptions): SceneTabClient {
     canvas: null,
     context: null,
     receiver: createFrameReceiver({
-      draw: (bitmap) => {
+      draw: (bitmap, cam) => {
         const canvas = c.canvas;
         if (!c.context || !canvas) return false;
         // the canvas' pixel size = the frame's (bitmaprenderer does not resize it; CSS scales it)
         if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
         if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
         c.context.transferFromImageBitmap(bitmap);
+        c.camera = cam;
+        for (const l of [...c.frameListeners]) l();
         return true;
       },
     }),
     listeners: new Set(),
+    camera: null,
+    frameListeners: new Set(),
   };
   subscribeFrameReceiver(c.receiver, () => notify(c));
   return c;
@@ -128,6 +137,7 @@ export function setViewSceneTabClient(c: SceneTabClient, size: Size | null): voi
  */
 export function linkSceneTabClient(c: SceneTabClient, port: PortLike | null): void {
   setPortFrameReceiver(c.receiver, port);
+  c.camera = null;
   c.linked = port !== null;
   c.sent = null;
   if (c.linked) flush(c);
@@ -140,6 +150,12 @@ export function attachCanvasSceneTabClient(c: SceneTabClient, canvas: HTMLCanvas
   if (c.canvas === canvas) return;
   c.canvas = canvas;
   c.context = canvas ? canvas.getContext('bitmaprenderer') : null;
+}
+
+/** SC04: `cb` after every frame drawn (`c.camera` = that frame's camera). */
+export function subscribeFramesSceneTabClient(c: SceneTabClient, cb: () => void): () => void {
+  c.frameListeners.add(cb);
+  return () => void c.frameListeners.delete(cb);
 }
 
 export function subscribeSceneTabClient(c: SceneTabClient, cb: () => void): () => void {

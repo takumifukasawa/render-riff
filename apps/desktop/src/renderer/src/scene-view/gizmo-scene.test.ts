@@ -1,0 +1,135 @@
+// SC04: the move gizmo against the editor's scene document: what it is on (authored only), what
+// a click picks (mesh entities), a move = one undo step with the child's LOCAL position written
+// under a transformed parent, Escape (cancel) restores, a click without movement records nothing.
+import { describe, expect, it } from 'vitest';
+import type { Entity, Scene } from '@render-riff/scene';
+import { applyEditorScene, createEditorScene, undoEditorScene } from '../scene/scene-store';
+import { cubeEntity } from '../scene/scene-tree';
+import { WORLD_BASIS, xformPoint, type Ray, type V3 } from './gizmo-math';
+import {
+  beginGizmoMove,
+  gizmoTargetOf,
+  highlightOf,
+  pickablesOf,
+  sceneWorlds,
+} from './gizmo-scene';
+
+const scene = (...entities: Entity[]): Scene => ({ version: 1, entities });
+const down = (x: number, z: number): Ray => ({ o: [x, 10, z], d: [0, -1, 0] });
+const q = Math.SQRT1_2;
+
+function setup() {
+  const parent: Entity = {
+    ...cubeEntity('p', 'Parent', null),
+    transform: { t: [1, 0, 0], r: [0, q, 0, q], s: [2, 2, 2] }, // 90 deg about +y, x2
+  };
+  const child: Entity = {
+    ...cubeEntity('c', 'Child', 'p'),
+    transform: { t: [0.5, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  };
+  const empty: Entity = {
+    id: 'g',
+    name: 'Grid',
+    parent: null,
+    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    components: { grid: { enabled: true } },
+  };
+  const store = createEditorScene('main', scene(parent, child, empty));
+  return { store };
+}
+
+describe('gizmo on the scene document (SC04)', () => {
+  it('targets authored entities only; picks mesh entities of both layers', () => {
+    const { store } = setup();
+    const rt: Entity = {
+      ...cubeEntity('r', 'Runtime', null),
+      transform: { t: [5, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    };
+    applyEditorScene(store, { op: 'add', entities: [rt] }, 'runtime');
+    const { scene: s, runtime } = store.doc;
+    const worlds = sceneWorlds(s, runtime);
+    // the child's world position: parent (1,0,0) + R(90 y) * 2 * (0.5,0,0) = (1, 0, -1)
+    const t = gizmoTargetOf(s, worlds, 'c', 'world')!;
+    expect(t.position.map((v) => +v.toFixed(5))).toEqual([1, 0, -1]);
+    expect(t.basis).toBe(WORLD_BASIS);
+    expect(t.box).toBe(true);
+    expect(gizmoTargetOf(s, worlds, 'r', 'world')).toBeNull(); // runtime: not movable
+    expect(gizmoTargetOf(s, worlds, null, 'world')).toBeNull();
+    expect(gizmoTargetOf(s, worlds, 'g', 'world')!.box).toBe(false);
+    expect(highlightOf(s, runtime, worlds, 'r')).not.toBeNull(); // runtime: highlighted
+    expect(highlightOf(s, runtime, worlds, 'g')).toBeNull(); // no mesh: no box
+    expect(pickablesOf(s, runtime, worlds).map((p) => p.id)).toEqual(['p', 'c', 'r']);
+  });
+
+  it('X drag of a child under a rotated, scaled parent: world x moves, local t written; one undo step', () => {
+    const { store } = setup();
+    const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);
+    const t = gizmoTargetOf(store.doc.scene, worlds, 'c', 'world')!;
+    const undo0 = store.doc.undo.length;
+    const m = beginGizmoMove(store, t, 'x', down(1, -1), worlds)!;
+    m.update(down(1.5, -1), null);
+    m.update(down(2, -1), null); // +1 in world x
+    m.end();
+    expect(store.doc.undo.length).toBe(undo0 + 1);
+    const c = store.doc.scene.entities.find((e) => e.id === 'c')!;
+    const w2 = sceneWorlds(store.doc.scene, store.doc.runtime).get('c')!;
+    const pos: V3 = [w2[12]!, w2[13]!, w2[14]!];
+    expect(pos.map((v) => +v.toFixed(5))).toEqual([2, 0, -1]);
+    // local: inverse parent: world +x = parent's local +z / 2
+    expect(c.transform.t.map((v) => +v.toFixed(5))).toEqual([0.5, 0, 0.5]);
+    // and it is the parent's inverse applied to the world position
+    const p = worlds.get('p')!;
+    expect(xformPoint(p, c.transform.t as V3).map((v) => +v.toFixed(5))).toEqual([2, 0, -1]);
+    undoEditorScene(store);
+    expect(store.doc.scene.entities.find((e) => e.id === 'c')!.transform.t).toEqual([0.5, 0, 0]);
+  });
+
+  it('Escape (cancel) restores and records nothing; a click without moving records nothing', () => {
+    const { store } = setup();
+    const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);
+    const t = gizmoTargetOf(store.doc.scene, worlds, 'p', 'world')!;
+    const undo0 = store.doc.undo.length;
+    const m = beginGizmoMove(store, t, 'xz', down(1, 0), worlds)!;
+    m.update(down(3, 2), { step: 0.25, space: 'world' });
+    expect(store.doc.scene.entities[0]!.transform.t).toEqual([3, 0, 2]);
+    m.cancel();
+    expect(store.doc.scene.entities[0]!.transform.t).toEqual([1, 0, 0]);
+    expect(store.doc.undo.length).toBe(undo0);
+    const still = beginGizmoMove(store, t, 'x', down(1, 0), worlds)!;
+    still.update(down(1, 0), null);
+    still.end();
+    expect(store.doc.undo.length).toBe(undo0);
+    expect(store.doc.open).toBeFalsy();
+  });
+
+  it('a ray that misses the axis line (parallel) does not start a move', () => {
+    const { store } = setup();
+    const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);
+    const t = gizmoTargetOf(store.doc.scene, worlds, 'p', 'world')!;
+    expect(beginGizmoMove(store, t, 'y', down(1, 0), worlds)).toBeNull();
+    expect(store.doc.open).toBeFalsy();
+  });
+
+  it('a root moved along x keeps y / z bit-exact (float64 translation, not the float32 matrix)', () => {
+    const e: Entity = {
+      ...cubeEntity('r', 'Root', null),
+      transform: { t: [0.1, 2.0449162800700025, 1.364475283693962], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    };
+    const store = createEditorScene('main', scene(e));
+    const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);
+    const t = gizmoTargetOf(store.doc.scene, worlds, 'r', 'world')!;
+    const m = beginGizmoMove(
+      store,
+      t,
+      'x',
+      { o: [0.1, 10, 1.364475283693962], d: [0, -1, 0] },
+      worlds,
+    )!;
+    m.update({ o: [0.6, 10, 1.364475283693962], d: [0, -1, 0] }, null);
+    m.end();
+    const p = store.doc.scene.entities[0]!.transform.t;
+    expect(p[0]).toBeCloseTo(0.6, 12);
+    expect(p[1]).toBe(2.0449162800700025);
+    expect(p[2]).toBe(1.364475283693962);
+  });
+});
