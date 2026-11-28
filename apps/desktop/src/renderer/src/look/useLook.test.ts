@@ -2,6 +2,7 @@
 import { createElement, act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
+import { useKeymap } from '../commands/window-commands';
 import { Stage } from '../layout/Stage';
 import { PRESETS, presetToCssVars } from './presets';
 import { useLook } from './useLook';
@@ -9,6 +10,7 @@ import { useLook } from './useLook';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function Probe() {
+  useKeymap('editor'); // the editor window's dispatcher (App.tsx)
   const look = useLook();
   return createElement(Stage, {
     mode: look.mode,
@@ -24,7 +26,7 @@ const key = (init: KeyboardEventInit) =>
     );
   });
 
-describe('useLook (shortcuts wired to the DOM)', () => {
+describe('useLook (commands, keys through the editor keymap)', () => {
   afterEach(() => {
     document.body.innerHTML = '';
     document.documentElement.removeAttribute('style');
@@ -51,6 +53,24 @@ describe('useLook (shortcuts wired to the DOM)', () => {
       presetToCssVars(second)['--vj-font-size'],
     );
     expect(localStorage.getItem('vj.preset')).toBe(second.id);
+    // the keys work while the code editor (a contenteditable) has focus: capture phase
+    const cm = document.createElement('div');
+    cm.contentEditable = 'true';
+    document.body.append(cm);
+    const swallow = (e: Event) => e.stopPropagation();
+    cm.addEventListener('keydown', swallow);
+    act(() => {
+      cm.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'L',
+          metaKey: true,
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(layout()).toBe('split');
     act(() => root.unmount());
   });
 });

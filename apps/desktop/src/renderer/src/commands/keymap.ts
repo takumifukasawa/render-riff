@@ -1,0 +1,77 @@
+/**
+ * THE keymap (U01, decision 0013): every app-wide key of both windows, as data. A key only names a
+ * command (commands/registry.ts); the window's dispatcher (window-commands.ts) runs it.
+ *
+ * How to add a key:
+ * 1. Register the command where its state lives: `useCommand('area.action', 'Title', run)` in the
+ *    window that owns it (or `registerCommand(getWindowCommands(), ...)` outside React).
+ * 2. Add a row here: `{ key: 'Mod+Shift+X', command: 'area.action', windows: ['editor'] }`
+ *    (chord syntax: commands/chord.ts; `args` is passed to the command's `run`).
+ * 3. `keymap.test.ts` fails when the chord clashes with another row of the same window, or with a
+ *    stage-3 view key (stage3/view/shortcut-table.ts); pick another chord.
+ *
+ * Rows without `when` work anywhere in the window, also while the code editor has focus (the
+ * dispatcher listens in the capture phase, before CodeMirror). `when: 'editorFocus'` rows are
+ * bound inside CodeMirror instead (editor/keymap.ts) and receive `{ text }` (the editor's text).
+ * Not here: the stage-3 view's own keys (plain letters, Cmd+Shift+V; view-local, they depend on
+ * the camera mode and the focused element: stage3/view/input.ts) and the Electron menu's roles.
+ */
+import { FULLSCREEN_KEY } from '../../../shared/fullscreen-key';
+import { PANIC_BLACKOUT_KEY, PANIC_BYPASS_KEY } from '../../../shared/panic-keys';
+import { STAGE3_TOGGLE_KEY } from '../../../shared/stage3-toggle';
+
+export type WindowKind = 'editor' | 'output';
+
+export type KeymapEntry = {
+  /** Chord, e.g. `Mod+Shift+D` (commands/chord.ts). */
+  key: string;
+  command: string;
+  args?: unknown;
+  /** The windows whose dispatcher binds the row. */
+  windows: readonly WindowKind[];
+  /** Only while the code editor has focus (bound inside CodeMirror). Default: the whole window. */
+  when?: 'editorFocus';
+};
+
+const up = (k: string) => k.toUpperCase();
+
+export const KEYMAP: readonly KeymapEntry[] = [
+  // Editor look presets (Cmd/Ctrl+1..9 -> preset 0..8)
+  ...Array.from({ length: 9 }, (_, i): KeymapEntry => ({
+    key: `Mod+${i + 1}`,
+    command: 'look.preset',
+    args: { index: i },
+    windows: ['editor'],
+  })),
+  { key: 'Mod+Shift+L', command: 'layout.toggle', windows: ['editor'] },
+  { key: 'Mod+Shift+F', command: 'function.next', windows: ['editor'] },
+  { key: 'Mod+Alt+Shift+F', command: 'function.previous', windows: ['editor'] },
+  { key: 'Mod+Enter', command: 'editor.apply', windows: ['editor'], when: 'editorFocus' },
+  { key: 'Mod+S', command: 'editor.save', windows: ['editor'], when: 'editorFocus' },
+  { key: 'Mod+Shift+D', command: 'captureDebug.toggle', windows: ['editor', 'output'] },
+  {
+    key: `Mod+Shift+${up(STAGE3_TOGGLE_KEY)}`,
+    command: 'stage3.toggle',
+    windows: ['editor', 'output'],
+  },
+  {
+    key: `Mod+Shift+${up(PANIC_BYPASS_KEY)}`,
+    command: 'panic.bypass',
+    windows: ['editor', 'output'],
+  },
+  {
+    key: `Mod+Shift+${up(PANIC_BLACKOUT_KEY)}`,
+    command: 'panic.blackout',
+    windows: ['editor', 'output'],
+  },
+  // Output window only (it needs focus there; the editor's panel button does the same).
+  {
+    key: `Mod+Shift+${up(FULLSCREEN_KEY)}`,
+    command: 'output.toggleFullscreen',
+    windows: ['output'],
+  },
+];
+
+export function keymapFor(kind: WindowKind, keymap = KEYMAP): readonly KeymapEntry[] {
+  return keymap.filter((e) => e.windows.includes(kind));
+}

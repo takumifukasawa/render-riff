@@ -5,22 +5,18 @@
 // rendered at all in fullscreen / display placement or in background mode, so nothing but the image
 // is ever on a projector (and a capturePage of a fullscreen output never shows it).
 import { useEffect, useState } from 'react';
-import { isFullscreenToggleKey } from '../../../shared/fullscreen-key';
+import { useCommand } from '../commands/window-commands';
 import type { PlacementState } from '../../../shared/output-placement';
 import { showsDragStrip } from './output-placement-model';
 
-/** Cmd/Ctrl+Shift+F on the output window toggles the manual borderless fullscreen. */
+const toggleFullscreen = () => void window.api?.placement.toggleFullscreen().catch(() => {});
+
+/**
+ * `output.toggleFullscreen`: the manual borderless fullscreen (Cmd/Ctrl+Shift+F on the output
+ * window, commands/keymap.ts).
+ */
 export function useFullscreenKey(): void {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!isFullscreenToggleKey(e)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      void window.api?.placement.toggleFullscreen().catch(() => {});
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
+  useCommand('output.toggleFullscreen', 'Output: toggle fullscreen', toggleFullscreen);
 }
 
 export function usePlacementState(): PlacementState | null {

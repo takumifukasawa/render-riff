@@ -1,29 +1,24 @@
 // Failure-mode HUD (T410, decision 0011 #15): the panic action (bypass / blackout, same as the
 // keys and the MIDI param `panic.mode`) and a short status line for what the output side is
 // doing about a failure: GPU device recovery, a post pass that was disabled (fallback blit).
-import { useEffect } from 'react';
-import {
-  PANIC_BLACKOUT_LABEL,
-  PANIC_BYPASS_LABEL,
-  panicModeForKey,
-} from '../../../shared/panic-keys';
+import { PANIC_BLACKOUT_LABEL, PANIC_BYPASS_LABEL } from '../../../shared/panic-keys';
+import { useCommand } from '../commands/window-commands';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
 import type { EngineHud } from '../host/protocol';
 import type { HostStats } from '../host/render-host';
 
-/** Cmd/Ctrl+Shift+P / K toggle bypass / blackout, wherever the focus is (editor included). */
+const togglePanic = (mode: 'bypass' | 'blackout') =>
+  getEngineClient().send({ type: 'panic.toggle', mode });
+const toggleBypass = () => togglePanic('bypass');
+const toggleBlackout = () => togglePanic('blackout');
+
+/**
+ * The panic commands `panic.bypass` / `panic.blackout` (Cmd/Ctrl+Shift+P / K in
+ * commands/keymap.ts: they work wherever the focus is, editor included).
+ */
 export function usePanicKeys(): void {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const mode = panicModeForKey(e);
-      if (!mode) return;
-      e.preventDefault();
-      e.stopPropagation();
-      getEngineClient().send({ type: 'panic.toggle', mode });
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
+  useCommand('panic.bypass', 'Panic: bypass (plain scene)', toggleBypass);
+  useCommand('panic.blackout', 'Panic: blackout', toggleBlackout);
 }
 
 /** The status text, or null when nothing is wrong (pure: unit tested). */

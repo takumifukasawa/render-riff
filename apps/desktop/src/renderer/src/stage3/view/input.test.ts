@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STAGE3_TOGGLE_KEY } from '../../../../shared/stage3-toggle';
-import {
-  freeCameraKey,
-  isEditableTarget,
-  isStage3Toggle,
-  isViewSwitch,
-  stage3ActionKey,
-} from './input';
+import { freeCameraKey, isEditableTarget, isViewSwitch, stage3ActionKey } from './input';
 
 const k = (
   key: string,
@@ -20,14 +13,6 @@ const k = (
 });
 
 describe('stage-3 shortcuts', () => {
-  it('Cmd/Ctrl+Shift+<toggle key> toggles the view (not Cmd+Shift+3: macOS screenshot)', () => {
-    const key = STAGE3_TOGGLE_KEY;
-    expect(isStage3Toggle(k(key.toUpperCase(), { meta: true, shift: true }))).toBe(true);
-    expect(isStage3Toggle(k(key, { ctrl: true, shift: true }))).toBe(true);
-    expect(isStage3Toggle(k(key, { meta: true }))).toBe(false);
-    expect(isStage3Toggle(k('3', { meta: true, shift: true }))).toBe(false);
-  });
-
   it('V switches only outside text fields; Cmd/Ctrl+Shift+V always', () => {
     expect(isViewSwitch(k('v'), false)).toBe(true);
     expect(isViewSwitch(k('V'), false)).toBe(true);
