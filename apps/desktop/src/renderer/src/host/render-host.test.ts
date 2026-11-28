@@ -295,6 +295,46 @@ describe('RenderHost', () => {
     expect(statsRenderHost(host).postFallback).toBe(false);
   });
 
+  it('panic black (U04): the output is cleared to black after the graph drew; clients and graph keep running; off restores', async () => {
+    const { g, f, host } = setup();
+    await acquireDeviceRenderHost(host);
+    const canvasTex = g.context.getCurrentTexture();
+    let frames = 0;
+    addClientRenderHost(host, { frame: () => void frames++ });
+    addViewRenderHost(host, {
+      name: 'v',
+      canvasSize: () => ({ width: 64, height: 36 }),
+      output: () => canvasTex as unknown as GPUTexture,
+      camera: () => null,
+    });
+    const tickLabels = () => {
+      g.renderPasses.length = 0;
+      f.tick();
+      return g.renderPasses.map((p) => p.label);
+    };
+    expect(tickLabels()).not.toContain('panic blackout');
+    host.panic.setMode('blackout');
+    const black = tickLabels();
+    // the graph still drew this frame (present ran), then the black clear went over the output
+    expect(black).toContain('present');
+    expect(black[black.length - 1]).toBe('panic blackout');
+    const clear = g.renderPasses[g.renderPasses.length - 1]!;
+    const att = [...clear.colorAttachments][0]!;
+    expect(att).toMatchObject({
+      loadOp: 'clear',
+      storeOp: 'store',
+      clearValue: { r: 0, g: 0, b: 0, a: 1 },
+    });
+    expect((att.view as unknown as { label?: string }).label).toBe('canvas');
+    const before = frames;
+    tickLabels();
+    expect(frames).toBe(before + 1); // the simulation keeps running under black
+    expect(statsRenderHost(host).panic).toBe('blackout');
+    host.panic.toggle('blackout'); // release
+    expect(tickLabels()).not.toContain('panic blackout');
+    expect(statsRenderHost(host).panic).toBe('off');
+  });
+
   it('no WebGPU: acquire rejects; dispose destroys the device', async () => {
     const none = createRenderHost({ gpu: undefined, log: quietLog });
     await expect(acquireDeviceRenderHost(none)).rejects.toThrow(/WebGPU unavailable/);

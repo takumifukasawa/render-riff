@@ -1,0 +1,237 @@
+/**
+ * What feeds the console (U04): compile results / errors, the iPhone capture link, MIDI devices,
+ * the last-good restore, panics, GPU failure notices and output placement changes. The entry
+ * functions are pure (state before -> state now -> line or null: only changes are logged, not the
+ * 4 Hz HUD ticks); `startConsoleFeeds` subscribes them to the page's sources.
+ */
+import type { CaptureStatus } from '../../../shared/capture';
+import type { PlacementState } from '../../../shared/output-placement';
+import type { EditorDiagnostic } from '../editor/diagnostics';
+import { errorStripSummary } from '../editor/error-strip-model';
+import type { EngineHud, EventOf, MidiStateEvent } from '../host/protocol';
+import type { PanicMode } from '../host/panic';
+import type { FunctionApplied } from '../host/protocol';
+import { outputDescription } from '../header/header-model';
+import { failureStatus } from '../ui/FailureControl';
+import { appendConsoleLog, type ConsoleEntry, type ConsoleLog } from './console-log';
+
+export function diagnosticsEntry(
+  label: string,
+  list: readonly EditorDiagnostic[],
+  prevCount: number,
+  text: string | null,
+): ConsoleEntry | null {
+  const s = errorStripSummary(list, text);
+  if (s) {
+    const more = s.more > 0 ? ` (+${s.more} more)` : '';
+    return {
+      level: 'error',
+      source: 'compile',
+      message: `${label}: ${s.location} ${s.message}${more}`,
+    };
+  }
+  if (prevCount > 0)
+    return {
+      level: 'info',
+      source: 'compile',
+      message: `${label}: compiles again, errors cleared`,
+    };
+  return null;
+}
+
+/** An apply reply the editor got. Failures are logged from their diagnostics (diagnosticsEntry). */
+export function applyEntry(label: string, status: FunctionApplied['status']): ConsoleEntry | null {
+  if (status === 'applied')
+    return { level: 'info', source: 'compile', message: `${label}: compiled and applied` };
+  if (status === 'queued')
+    return {
+      level: 'info',
+      source: 'compile',
+      message: `${label}: not running, applied when it starts`,
+    };
+  return null;
+}
+
+const linkName = (l: CaptureStatus['link']) =>
+  l === 'usb' ? 'USB' : l === 'wifi' ? 'Wi-Fi' : 'link';
+const captureKey = (s: CaptureStatus | null) =>
+  s ? `${s.state}|${s.link ?? ''}|${s.lastError ?? ''}` : 'idle||';
+
+export function captureEntry(prev: CaptureStatus | null, next: CaptureStatus): ConsoleEntry | null {
+  if (captureKey(prev) === captureKey(next)) return null;
+  if (!prev && next.state === 'idle' && !next.lastError) return null; // nothing happened yet
+  const err = next.lastError ? `: ${next.lastError}` : '';
+  const level: ConsoleEntry['level'] = next.lastError
+    ? 'error'
+    : next.state === 'connecting' || next.state === 'reconnecting'
+      ? 'warn'
+      : 'info';
+  const msg =
+    next.state === 'connected'
+      ? `iPhone connected (${linkName(next.link)})`
+      : next.state === 'idle'
+        ? 'iPhone disconnected'
+        : `iPhone ${next.state}${next.link ? ` (${linkName(next.link)})` : ''}`;
+  return { level, source: 'capture', message: `${msg}${err}` };
+}
+
+export function midiEntries(prev: MidiStateEvent | null, next: MidiStateEvent): ConsoleEntry[] {
+  const out: ConsoleEntry[] = [];
+  if (next.status === 'unavailable' && prev?.status !== 'unavailable')
+    out.push({
+      level: 'warn',
+      source: 'midi',
+      message: 'MIDI unavailable (Web MIDI refused or missing)',
+    });
+  const key = (d: { id: string; name: string }) => `${d.id}\u0000${d.name}`;
+  const before = new Map((prev?.devices ?? []).map((d) => [key(d), d.name]));
+  const now = new Map(next.devices.map((d) => [key(d), d.name]));
+  for (const [id, name] of now)
+    if (!before.has(id))
+      out.push({ level: 'info', source: 'midi', message: `MIDI device connected: ${name}` });
+  for (const [id, name] of before)
+    if (!now.has(id))
+      out.push({ level: 'warn', source: 'midi', message: `MIDI device disconnected: ${name}` });
+  return out;
+}
+
+export function lastGoodEntry(
+  prev: EngineHud['lastGood'] | null,
+  next: EngineHud['lastGood'],
+): ConsoleEntry | null {
+  if (prev?.state === next.state) return null;
+  switch (next.state) {
+    case 'restoring':
+      return { level: 'info', source: 'last-good', message: 'restoring the last good code' };
+    case 'restored':
+      return { level: 'info', source: 'last-good', message: 'last good code restored' };
+    case 'skipped':
+      return {
+        level: 'warn',
+        source: 'last-good',
+        message: `last good not restored (the previous start crashed restoring it): ${next.skipped.join(', ')}; apply again`,
+      };
+    default:
+      return null;
+  }
+}
+
+export function placementEntry(
+  prev: PlacementState | null,
+  next: PlacementState,
+): ConsoleEntry | null {
+  const text = (s: PlacementState) =>
+    `${outputDescription(s)}${s.settings.alwaysOnTop ? ', always on top' : ''}`;
+  if (prev && text(prev) === text(next)) return null;
+  return { level: 'info', source: 'output', message: `output: ${text(next)}` };
+}
+
+export function panicEntry(prev: PanicMode, next: PanicMode): ConsoleEntry | null {
+  if (prev === next) return null;
+  if (next === 'bypass')
+    return {
+      level: 'warn',
+      source: 'panic',
+      message: 'Bypass on: plain scene, no post / user passes',
+    };
+  if (next === 'blackout')
+    return {
+      level: 'warn',
+      source: 'panic',
+      message: 'Black on: the output draws black (everything keeps running)',
+    };
+  return { level: 'info', source: 'panic', message: 'panic off: output restored' };
+}
+
+export type ConsoleFeedDeps = {
+  engine?: {
+    on<T extends 'function.diagnostics' | 'midi.state' | 'hud.tick'>(
+      type: T,
+      h: (e: EventOf<T>) => void,
+    ): () => void;
+  };
+  capture?: { onStatus(cb: (s: CaptureStatus) => void): () => void };
+  placement?: {
+    get(): Promise<PlacementState>;
+    onChange(cb: (s: PlacementState) => void): () => void;
+  };
+  /** Label + current editor text of an editable function (for file:line), null when unknown. */
+  functionInfo?: (id: string) => { label: string; text: string | null } | null;
+  now?: () => number;
+};
+
+/** Subscribes the feeds; returns the function that detaches them all. */
+export function startConsoleFeeds(log: ConsoleLog, deps: ConsoleFeedDeps): () => void {
+  const now = deps.now ?? Date.now;
+  const add = (e: ConsoleEntry | null) => {
+    if (e) appendConsoleLog(log, e, now());
+  };
+  const offs: (() => void)[] = [];
+  const e = deps.engine;
+  if (e) {
+    const counts = new Map<string, number>();
+    offs.push(
+      e.on('function.diagnostics', ({ id, diagnostics }) => {
+        const info = deps.functionInfo?.(id) ?? null;
+        add(
+          diagnosticsEntry(info?.label ?? id, diagnostics, counts.get(id) ?? 0, info?.text ?? null),
+        );
+        counts.set(id, diagnostics.length);
+      }),
+    );
+    let midi: MidiStateEvent | null = null;
+    offs.push(
+      e.on('midi.state', (m) => {
+        for (const x of midiEntries(midi, m)) add(x);
+        midi = m;
+      }),
+    );
+    let panic: PanicMode = 'off';
+    let lastGood: EngineHud['lastGood'] | null = null;
+    let failure: string | null = null;
+    offs.push(
+      e.on('hud.tick', ({ engine }) => {
+        add(panicEntry(panic, engine.host.panic));
+        panic = engine.host.panic;
+        add(lastGoodEntry(lastGood, engine.lastGood));
+        lastGood = engine.lastGood;
+        // GPU recovery / disabled passes (the last-good skip is logged above)
+        const f = failureStatus(engine.host);
+        if (f !== null && f !== failure)
+          add({
+            level: /failed|lost|disabled/.test(f) ? 'error' : 'warn',
+            source: 'gpu',
+            message: f,
+          });
+        failure = f;
+      }),
+    );
+  }
+  if (deps.capture) {
+    let cap: CaptureStatus | null = null;
+    offs.push(
+      deps.capture.onStatus((s) => {
+        add(captureEntry(cap, s));
+        cap = s;
+      }),
+    );
+  }
+  if (deps.placement) {
+    let place: PlacementState | null = null;
+    let live = true;
+    const on = (s: PlacementState) => {
+      if (!live) return;
+      add(placementEntry(place, s));
+      place = s;
+    };
+    void deps.placement.get().then(on, () => {});
+    const off = deps.placement.onChange(on);
+    offs.push(() => {
+      live = false;
+      off();
+    });
+  }
+  return () => {
+    for (const off of offs.splice(0)) off();
+  };
+}

@@ -10,6 +10,7 @@ export function fakeGpu() {
   const computeSetPipeline: unknown[] = [];
   const computeSetBindGroup: unknown[] = [];
   const draws: number[] = [];
+  const renderPasses: GPURenderPassDescriptor[] = [];
   const texture = (d: {
     label?: string;
     format: GPUTextureFormat;
@@ -93,13 +94,16 @@ export function fakeGpu() {
         dispatchWorkgroups: vi.fn(),
         end: vi.fn(),
       }),
-      beginRenderPass: () => ({
-        setViewport: vi.fn(),
-        setPipeline: vi.fn(),
-        setBindGroup: vi.fn(),
-        draw: (n: number) => draws.push(n),
-        end: vi.fn(),
-      }),
+      beginRenderPass: (d: GPURenderPassDescriptor) => (
+        renderPasses.push(d),
+        {
+          setViewport: vi.fn(),
+          setPipeline: vi.fn(),
+          setBindGroup: vi.fn(),
+          draw: (n: number) => draws.push(n),
+          end: vi.fn(),
+        }
+      ),
       finish: () => ({}),
     })),
   });
@@ -160,6 +164,8 @@ export function fakeGpu() {
     computeSetBindGroup,
     /** Vertex counts of every draw (the host's `present` blit draws 3). */
     draws,
+    /** Every render pass descriptor, in encode order (labels, attachments, clear values). */
+    renderPasses,
     /** Textures the graph allocated (render targets). */
     textures,
   };

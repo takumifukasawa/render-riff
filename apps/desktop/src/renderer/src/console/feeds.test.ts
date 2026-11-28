@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import type { CaptureStatus } from '../../../shared/capture';
+import type { PlacementState } from '../../../shared/output-placement';
+import type { EditorDiagnostic } from '../editor/diagnostics';
+import type { EngineHud, EventOf, MidiStateEvent } from '../host/protocol';
+import type { HostStats } from '../host/render-host';
+import { createConsoleLog, linesConsoleLog } from './console-log';
+import {
+  applyEntry,
+  captureEntry,
+  diagnosticsEntry,
+  lastGoodEntry,
+  midiEntries,
+  panicEntry,
+  placementEntry,
+  startConsoleFeeds,
+  type ConsoleFeedDeps,
+} from './feeds';
+
+const diag = (o: Partial<EditorDiagnostic> = {}): EditorDiagnostic => ({
+  path: 'sketches/default/acceleration.glsl',
+  stage: 'Validate',
+  message: 'undefined nope',
+  range: { from: 2, to: 6 },
+  ...o,
+});
+
+const capture = (o: Partial<CaptureStatus> = {}): CaptureStatus =>
+  ({
+    state: 'idle',
+    target: null,
+    link: null,
+    endpoint: null,
+    lastError: null,
+    device: null,
+    stats: { fps: 0 },
+    ...o,
+  }) as CaptureStatus;
+
+const midi = (names: string[], status: MidiStateEvent['status'] = 'ready'): MidiStateEvent => ({
+  status,
+  devices: names.map((name, i) => ({ id: String(i), name })),
+  mapping: [],
+  learning: null,
+  slots: [],
+});
+
+const placement = (o: Partial<PlacementState> = {}): PlacementState => ({
+  displays: [],
+  settings: { choice: { kind: 'beside' }, alwaysOnTop: false } as PlacementState['settings'],
+  target: 'beside',
+  displayIndex: null,
+  fellBack: false,
+  background: false,
+  manual: 'auto' as PlacementState['manual'],
+  fullscreen: false,
+  ...o,
+});
+
+describe('console feed entries (U04)', () => {
+  it('compile: an error line with file:line, a line when the errors clear, nothing otherwise', () => {
+    const e = diagnosticsEntry('Free particles', [diag(), diag()], 0, 'a\nbcdef');
+    expect(e).toEqual({
+      level: 'error',
+      source: 'compile',
+      message: 'Free particles: sketches/default/acceleration.glsl:2 undefined nope (+1 more)',
+    });
+    expect(diagnosticsEntry('Free particles', [], 2, null)).toEqual({
+      level: 'info',
+      source: 'compile',
+      message: 'Free particles: compiles again, errors cleared',
+    });
+    expect(diagnosticsEntry('Free particles', [], 0, null)).toBeNull();
+  });
+
+  it('apply results: applied and queued are logged; failures come with their diagnostics', () => {
+    expect(applyEntry('Lane', 'applied')).toEqual({
+      level: 'info',
+      source: 'compile',
+      message: 'Lane: compiled and applied',
+    });
+    expect(applyEntry('Lane', 'queued')?.message).toMatch(/not running/);
+    expect(applyEntry('Lane', 'stale')).toBeNull();
+  });
+
+  it('capture: link changes only (not every fps push)', () => {
+    const usb = capture({ state: 'connected', link: 'usb' });
+    expect(captureEntry(null, capture())).toBeNull(); // idle at start: nothing happened
+    expect(captureEntry(null, usb)).toEqual({
+      level: 'info',
+      source: 'capture',
+      message: 'iPhone connected (USB)',
+    });
+    expect(
+      captureEntry(usb, capture({ state: 'connected', link: 'usb', stats: { fps: 30 } as never })),
+    ).toBeNull();
+    expect(captureEntry(usb, capture({ lastError: 'link closed' }))).toEqual({
+      level: 'error',
+      source: 'capture',
+      message: 'iPhone disconnected: link closed',
+    });
+    expect(captureEntry(usb, capture({ state: 'reconnecting', link: 'wifi' }))?.level).toBe('warn');
+  });
+
+  it('MIDI: a line per device that came or went, and when MIDI is unavailable', () => {
+    expect(midiEntries(null, midi(['Pad']))).toEqual([
+      { level: 'info', source: 'midi', message: 'MIDI device connected: Pad' },
+    ]);
+    expect(midiEntries(midi(['Pad']), midi(['Pad']))).toEqual([]);
+    expect(midiEntries(midi(['Pad']), midi(['Knobs'])).map((e) => e.message)).toEqual([
+      'MIDI device connected: Knobs',
+      'MIDI device disconnected: Pad',
+    ]);
+    expect(midiEntries(null, midi([], 'unavailable'))).toEqual([
+      { level: 'warn', source: 'midi', message: 'MIDI unavailable (Web MIDI refused or missing)' },
+    ]);
+  });
+
+  it('last good: restoring / restored / skipped notices on change', () => {
+    const lg = (state: EngineHud['lastGood']['state'], skipped: string[] = []) => ({
+      state,
+      skipped,
+    });
+    expect(lastGoodEntry(null, lg('none'))).toBeNull();
+    expect(lastGoodEntry(null, lg('restoring'))?.message).toMatch(/restoring/);
+    expect(lastGoodEntry(lg('restoring'), lg('restored'))).toEqual({
+      level: 'info',
+      source: 'last-good',
+      message: 'last good code restored',
+    });
+    expect(lastGoodEntry(lg('restored'), lg('restored'))).toBeNull();
+    expect(lastGoodEntry(null, lg('skipped', ['a', 'b']))).toMatchObject({
+      level: 'warn',
+      message: expect.stringContaining('a, b'),
+    });
+  });
+
+  it('output placement: a line when where / how the output is shown changes', () => {
+    expect(placementEntry(null, placement())).toEqual({
+      level: 'info',
+      source: 'output',
+      message: 'output: beside the editor, windowed',
+    });
+    expect(placementEntry(placement(), placement())).toBeNull();
+    expect(
+      placementEntry(
+        placement(),
+        placement({ target: 'display', displayIndex: 1, fullscreen: true }),
+      )?.message,
+    ).toBe('output: on display 2, fullscreen');
+    expect(
+      placementEntry(
+        placement(),
+        placement({ settings: { ...placement().settings, alwaysOnTop: true } }),
+      )?.message,
+    ).toBe('output: beside the editor, windowed, always on top');
+  });
+
+  it('panic: on / off lines', () => {
+    expect(panicEntry('off', 'off')).toBeNull();
+    expect(panicEntry('off', 'blackout')).toEqual({
+      level: 'warn',
+      source: 'panic',
+      message: 'Black on: the output draws black (everything keeps running)',
+    });
+    expect(panicEntry('blackout', 'off')?.message).toBe('panic off: output restored');
+    expect(panicEntry('off', 'bypass')?.message).toMatch(/^Bypass on/);
+  });
+});
+
+describe('startConsoleFeeds (U04)', () => {
+  type Handler = (e: unknown) => void;
+  const fakeEngine = () => {
+    const hs = new Map<string, Set<Handler>>();
+    return {
+      on: (type: string, h: Handler) => {
+        if (!hs.has(type)) hs.set(type, new Set());
+        hs.get(type)!.add(h);
+        return () => void hs.get(type)!.delete(h);
+      },
+      emit: (type: string, e: unknown) => {
+        for (const h of hs.get(type) ?? []) h(e);
+      },
+      count: () => [...hs.values()].reduce((n, s) => n + s.size, 0),
+    };
+  };
+  const hud = (panic: HostStats['panic'], lastGood: EngineHud['lastGood']['state'] = 'none') =>
+    ({
+      type: 'hud.tick',
+      stage3: null,
+      engine: {
+        host: {
+          panic,
+          recovery: { state: 'ok', count: 0, lastMs: null, lastReason: null },
+          failedPasses: [],
+        },
+        lastGood: { state: lastGood, skipped: [] },
+      },
+    }) as unknown as EventOf<'hud.tick'>;
+
+  it('feeds compile, MIDI, panic, last-good, capture and placement events into the log; stop detaches', async () => {
+    const log = createConsoleLog();
+    const engine = fakeEngine();
+    let captureCb: ((s: CaptureStatus) => void) | null = null;
+    let placementCb: ((s: PlacementState) => void) | null = null;
+    let t = 0;
+    const stop = startConsoleFeeds(log, {
+      engine: engine as unknown as NonNullable<ConsoleFeedDeps['engine']>,
+      capture: {
+        onStatus: (cb) => {
+          captureCb = cb;
+          return () => (captureCb = null);
+        },
+      },
+      placement: {
+        get: async () => placement(),
+        onChange: (cb) => {
+          placementCb = cb;
+          return () => (placementCb = null);
+        },
+      },
+      functionInfo: (id) => ({ label: id === 'f' ? 'Free' : id, text: 'ab\ncdef' }),
+      now: () => ++t,
+    });
+    await Promise.resolve();
+    engine.emit('function.diagnostics', {
+      id: 'f',
+      diagnostics: [diag({ range: { from: 4, to: 5 } })],
+    });
+    engine.emit('function.diagnostics', { id: 'f', diagnostics: [] });
+    engine.emit('midi.state', { type: 'midi.state', ...midi(['Pad']) });
+    engine.emit('hud.tick', hud('off', 'restoring'));
+    engine.emit('hud.tick', hud('blackout', 'restored'));
+    engine.emit('hud.tick', hud('blackout', 'restored'));
+    captureCb!(capture({ state: 'connected', link: 'usb' }));
+    placementCb!(placement({ fullscreen: true, target: 'display', displayIndex: 0 }));
+    const msgs = linesConsoleLog(log).map((l) => `${l.source}|${l.message}`);
+    expect(msgs).toEqual([
+      'output|output: beside the editor, windowed',
+      'compile|Free: sketches/default/acceleration.glsl:2 undefined nope',
+      'compile|Free: compiles again, errors cleared',
+      'midi|MIDI device connected: Pad',
+      'last-good|restoring the last good code',
+      'panic|Black on: the output draws black (everything keeps running)',
+      'last-good|last good code restored',
+      'capture|iPhone connected (USB)',
+      'output|output: on display 1, fullscreen',
+    ]);
+    expect(linesConsoleLog(log)[0]!.time).toBe(1);
+    stop();
+    expect(engine.count()).toBe(0);
+    expect(captureCb).toBeNull();
+    expect(placementCb).toBeNull();
+  });
+});

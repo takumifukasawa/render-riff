@@ -17,7 +17,7 @@
  * the camera mode and the focused element: stage3/view/input.ts) and the Electron menu's roles.
  */
 import { FULLSCREEN_KEY } from '../../../shared/fullscreen-key';
-import { PANIC_BLACKOUT_KEY, PANIC_BYPASS_KEY } from '../../../shared/panic-keys';
+import { PANIC_BLACKOUT_KEY, PANIC_BYPASS_KEY, PANIC_SHOW_KEY } from '../../../shared/panic-keys';
 import { STAGE3_TOGGLE_KEY } from '../../../shared/stage3-toggle';
 
 export type WindowKind = 'editor' | 'output';
@@ -66,6 +66,9 @@ export const KEYMAP: readonly KeymapEntry[] = [
     command: 'panic.blackout',
     windows: ['editor', 'output'],
   },
+  // U04: the show keys for the same panics (decision 0013): Cmd/Ctrl+. bypass, +Shift black
+  { key: `Mod+${PANIC_SHOW_KEY}`, command: 'panic.bypass', windows: ['editor', 'output'] },
+  { key: `Mod+Shift+${PANIC_SHOW_KEY}`, command: 'panic.blackout', windows: ['editor', 'output'] },
   // Output window only (it needs focus there; the editor's panel button does the same).
   {
     key: `Mod+Shift+${up(FULLSCREEN_KEY)}`,

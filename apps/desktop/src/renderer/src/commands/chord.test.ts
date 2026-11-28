@@ -106,6 +106,28 @@ describe('chordsOverlap', () => {
   });
 });
 
+describe('punctuation keys (U04)', () => {
+  it('Mod+Shift+. matches the shifted character by its physical key; Mod+. does not take Shift', () => {
+    const black = parseChord('Mod+Shift+.');
+    const bypass = parseChord('Mod+.');
+    expect(
+      matchChord(black, { key: '>', code: 'Period', metaKey: true, shiftKey: true }, 'mac'),
+    ).toBe(true);
+    expect(
+      matchChord(black, { key: '.', code: 'Period', ctrlKey: true, shiftKey: true }, 'other'),
+    ).toBe(true);
+    expect(
+      matchChord(black, { key: '>', code: 'Comma', metaKey: true, shiftKey: true }, 'mac'),
+    ).toBe(false);
+    expect(matchChord(bypass, { key: '.', code: 'Period', metaKey: true }, 'mac')).toBe(true);
+    expect(
+      matchChord(bypass, { key: '>', code: 'Period', metaKey: true, shiftKey: true }, 'mac'),
+    ).toBe(false);
+    expect(chordsOverlap(black, bypass, 'mac')).toBe(false);
+    expect(formatChord(black, 'mac')).toBe('Cmd+Shift+.');
+  });
+});
+
 describe('formatChord / codeMirrorKeys / platform', () => {
   it('labels follow the platform', () => {
     expect(formatChord(parseChord('Mod+Shift+D'), 'mac')).toBe('Cmd+Shift+D');

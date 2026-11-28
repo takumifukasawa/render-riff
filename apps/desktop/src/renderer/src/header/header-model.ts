@@ -1,0 +1,88 @@
+/**
+ * The header bar's text (U04, decision 0013): status chips that say their state in words (colour
+ * only adds to it), and the transport state. Pure; header/Header.tsx renders it.
+ */
+import type { CaptureStatus, PlaybackStatus } from '../../../shared/capture';
+import type { PlacementState } from '../../../shared/output-placement';
+import type { MidiStateEvent } from '../host/protocol';
+
+export type ChipTone = 'idle' | 'ok' | 'warn' | 'error';
+export type Chip = { text: string; tone: ChipTone; detail?: string };
+
+const linkName = (l: CaptureStatus['link']) =>
+  l === 'usb' ? 'USB' : l === 'wifi' ? 'Wi-Fi' : 'link';
+
+export function captureChip(s: CaptureStatus | null): Chip {
+  if (!s) return { text: 'iPhone: no status', tone: 'idle' };
+  const detail = s.lastError ?? undefined;
+  const d = detail ? { detail } : {};
+  if (s.state === 'connected') {
+    const bad = Boolean(s.lastError) || s.device?.state === 'error';
+    return {
+      text: `iPhone: ${linkName(s.link)} · ${s.stats.fps.toFixed(0)} fps`,
+      tone: bad ? 'error' : s.link === 'wifi' ? 'warn' : 'ok',
+      ...(s.link === 'wifi' && !detail ? { detail: 'Wi-Fi link is unencrypted' } : d),
+    };
+  }
+  if (s.state === 'connecting' || s.state === 'reconnecting')
+    return { text: `iPhone: ${s.state}`, tone: detail ? 'error' : 'warn', ...d };
+  return detail
+    ? { text: 'iPhone: disconnected', tone: 'error', detail }
+    : { text: 'iPhone: not connected', tone: 'idle' };
+}
+
+export function midiChip(m: MidiStateEvent | null): Chip {
+  if (!m || m.status === 'idle') return { text: 'MIDI: starting', tone: 'idle' };
+  if (m.status === 'unavailable')
+    return { text: 'MIDI: unavailable', tone: 'error', detail: 'Web MIDI refused or missing' };
+  const n = m.devices.length;
+  if (n === 0) return { text: 'MIDI: no devices', tone: 'idle' };
+  return {
+    text: `MIDI: ${n} device${n === 1 ? '' : 's'}`,
+    tone: 'ok',
+    detail: m.devices.map((d) => d.name).join(', '),
+  };
+}
+
+const mode = (s: PlacementState) => (s.fullscreen ? 'fullscreen' : 'windowed');
+
+/** Where and how the output window is, as a sentence part (console lines). */
+export function outputDescription(s: PlacementState): string {
+  const where = s.background
+    ? 'off-screen (background mode)'
+    : s.target === 'display'
+      ? `on display ${(s.displayIndex ?? 0) + 1}`
+      : s.fellBack
+        ? 'beside the editor (chosen display not available)'
+        : 'beside the editor';
+  return `${where}, ${mode(s)}`;
+}
+
+export function outputChip(s: PlacementState | null, fps: number | null): Chip {
+  if (!s) return { text: 'Output: -', tone: 'idle' };
+  const where = s.background
+    ? 'off-screen'
+    : s.target === 'display'
+      ? `display ${(s.displayIndex ?? 0) + 1}`
+      : 'beside editor';
+  const rate = fps === null ? '' : ` · ${fps.toFixed(0)} fps`;
+  return {
+    text: `Output: ${where} · ${mode(s)}${rate}`,
+    tone: s.fellBack ? 'warn' : 'ok',
+    detail: outputDescription(s),
+  };
+}
+
+export type TransportState = {
+  state: 'stopped' | 'playing' | 'paused';
+  /** Play starts the newest clip, or resumes a paused one. */
+  canPlay: boolean;
+  canPause: boolean;
+  canStop: boolean;
+};
+
+export function transportState(p: PlaybackStatus | undefined): TransportState {
+  if (!p?.active) return { state: 'stopped', canPlay: true, canPause: false, canStop: false };
+  if (p.paused) return { state: 'paused', canPlay: true, canPause: false, canStop: true };
+  return { state: 'playing', canPlay: false, canPause: true, canStop: true };
+}
