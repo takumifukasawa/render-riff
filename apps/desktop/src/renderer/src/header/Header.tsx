@@ -105,10 +105,12 @@ export function Header({ layout, projectName }: HeaderProps) {
   const gpu = failureChip(hud?.host, hud?.lastGood);
   const hasCapture = Boolean(window.api?.capture);
   const run = (id: string) => () => void execCommand(getWindowCommands(), id);
+  // decision 0013: Show targets are at least 32 px (V02: the transport and the layout switch too)
+  const target = show ? 'min-h-8' : 'min-h-6';
   const bypass = panic === 'bypass';
   const black = panic === 'blackout';
   const panicBtn = (on: boolean) =>
-    `rounded border px-3 font-semibold ${show ? 'min-h-8' : 'min-h-6'} ${
+    `rounded border px-3 font-semibold ${target} ${
       on
         ? 'border-red-300 bg-red-600 text-white'
         : 'border-[var(--vj-control-border)] bg-neutral-800 text-neutral-100 hover:bg-neutral-700'
@@ -130,7 +132,7 @@ export function Header({ layout, projectName }: HeaderProps) {
       <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Transport">
         <button
           type="button"
-          className={`${BTN} min-h-6`}
+          className={`${BTN} ${target}`}
           data-testid="transport-play"
           disabled={!hasCapture || !t.canPlay}
           title={
@@ -144,7 +146,7 @@ export function Header({ layout, projectName }: HeaderProps) {
         </button>
         <button
           type="button"
-          className={`${BTN} min-h-6`}
+          className={`${BTN} ${target}`}
           data-testid="transport-pause"
           disabled={!t.canPause}
           title="Pause the iPhone clip (the output keeps rendering)"
@@ -156,7 +158,7 @@ export function Header({ layout, projectName }: HeaderProps) {
         </button>
         <button
           type="button"
-          className={`${BTN} min-h-6`}
+          className={`${BTN} ${target}`}
           data-testid="transport-stop"
           disabled={!t.canStop}
           title="Stop the iPhone clip (back to the live feed)"
@@ -167,7 +169,7 @@ export function Header({ layout, projectName }: HeaderProps) {
         {!show && (
           <button
             type="button"
-            className={`${BTN} min-h-6`}
+            className={`${BTN} ${target}`}
             data-testid="transport-record"
             disabled
             title="Video recording is not built yet (iPhone recording is in the capture controls)"
@@ -188,7 +190,7 @@ export function Header({ layout, projectName }: HeaderProps) {
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <button
           type="button"
-          className={`${BTN} min-h-6`}
+          className={`${BTN} ${target}`}
           data-testid="header-layout"
           title="Switch layout: Show / Production (F5)"
           onClick={run('layout.toggleShowProduction')}

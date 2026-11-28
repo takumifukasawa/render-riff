@@ -324,12 +324,15 @@ export function App() {
         if (text !== null) void applyActive(active, text);
       });
   };
+  // V02: Show sizes (32 px targets) and no developer readouts in the code panel
+  const show = ui.state?.active === 'show';
   const slots = {
     // U04: the function tabs and the error strip above the code, then the stage: code over the
     // image (overlay) or side by side (split, Cmd/Ctrl+Shift+L), with the capture bar under it (U03)
     [PANEL_IDS.code]: (
       <div className="flex h-full w-full flex-col bg-black">
         <FunctionTabs
+          tall={show}
           functions={functions}
           activeId={active.id}
           dirtyIds={dirtyIds}
@@ -353,7 +356,7 @@ export function App() {
               // The frames are drawn in the output window (T411); here: the status line and, while
               // the stage-3 view is open, its input pad + HUD.
               <div className="absolute inset-0 bg-black" data-slot="editor-visual">
-                <EngineStatusLine />
+                <EngineStatusLine show={show} />
                 <Stage3Layer open={stage3Open} />
               </div>
             }
@@ -370,7 +373,7 @@ export function App() {
             }
           />
         </div>
-        <CaptureControls onOpenDebug={toggleDebug} />
+        <CaptureControls onOpenDebug={toggleDebug} show={show} />
       </div>
     ),
     [PANEL_IDS.project]: (
