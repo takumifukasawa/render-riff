@@ -4,7 +4,7 @@
  * through the same op applier the editor uses (`@render-riff/scene`), without history. It never
  * edits the authored scene. Until the editor's first snapshot it shows the last-good scene (the
  * one it last received, saved in last-good.json), so an editor crash or a slow editor start does
- * not blank the output. Rendering the entities is SC02.
+ * not blank the output. Rendered by the stage-3 views (stage3/scene/, SC02).
  */
 import {
   applySceneOps,

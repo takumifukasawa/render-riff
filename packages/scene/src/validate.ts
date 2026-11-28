@@ -3,7 +3,7 @@
  * exist, no parent cycles. Used on load (a bad file is kept aside and not trusted) and by every
  * edit op (an op whose result would not validate is refused), so a scene held by the editor or the
  * output window always passes. Component contents are checked only where a renderer reads them
- * (`mesh`); the rest is "a plain object". Full validation + migrations stay stage 5 (E2).
+ * (`mesh`; SC02: `vfxLane`, `grid`, `captureSource`); the rest is "a plain object". Full validation + migrations stay stage 5 (E2).
  */
 import { COMPONENT_TYPES, SCENE_VERSION, type Entity, type Scene } from './types';
 
@@ -77,6 +77,22 @@ export function entityProblem(raw: unknown): string | null {
     const m = mesh as Record<string, unknown>;
     if (m['primitive'] !== 'cube') return `${at}: mesh.primitive must be 'cube'`;
     if (!finiteTuple(m['color'], 3)) return `${at}: mesh.color must be 3 finite numbers`;
+  }
+  return componentFieldsProblem(at, c);
+}
+
+/** The renderer-read fields of `vfxLane`, `grid` and `captureSource` (SC02). */
+function componentFieldsProblem(at: string, c: Record<string, unknown>): string | null {
+  const lane = c['vfxLane'] as Record<string, unknown> | undefined;
+  if (lane !== undefined) {
+    if (!isId(lane['lane'])) return `${at}: vfxLane.lane must be a non-empty string`;
+    if ('enabled' in lane && typeof lane['enabled'] !== 'boolean')
+      return `${at}: vfxLane.enabled must be a boolean`;
+  }
+  for (const type of ['grid', 'captureSource'] as const) {
+    const v = c[type] as Record<string, unknown> | undefined;
+    if (v !== undefined && typeof v['enabled'] !== 'boolean')
+      return `${at}: ${type}.enabled must be a boolean`;
   }
   return null;
 }

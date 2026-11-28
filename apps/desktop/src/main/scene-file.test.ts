@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { MAX_SCENE_FILE_BYTES, parseSceneFile, type Scene } from '@render-riff/scene';
+import { MAX_SCENE_FILE_BYTES, defaultScene, parseSceneFile, type Scene } from '@render-riff/scene';
 import { readSceneFile, sceneBackupPath, scenePath, writeSceneFile } from './scene-file';
 
 const dirs: string[] = [];
@@ -46,7 +46,8 @@ describe('scene file (SC01)', () => {
   it('a missing file is created with the default scene', async () => {
     const path = scenePath(tmp(), 'main');
     const r = await readSceneFile(path, 'main', noLastGood);
-    expect(r).toEqual({ name: 'main', scene: { version: 1, entities: [] }, origin: 'created' });
+    // SC02: the particles / grid / capture source entities
+    expect(r).toEqual({ name: 'main', scene: defaultScene(), origin: 'created' });
     expect(parseSceneFile(readFileSync(path, 'utf8'))).toEqual({ ok: true, scene: r.scene });
   });
 

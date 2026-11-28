@@ -6,11 +6,15 @@
  *     state()              view state + canvas size + render size + placed cube centre / size (world)
  *     placeCube()          as the C key (in front of the live rig pose)
  *     placeCubeFromPose(cameraToWorld, distance, size)   place from an explicit pose
- *     project(world)       world point -> {u, v (render target 0..1, top-left), distance (view z, m)} | null
+ *     project(world, view?) world point -> {u, v (render target 0..1, top-left), distance (view z, m)} | null
+ *                          (`view` 'game' default, or 'scene': the scene view's last camera, SC02)
  *     sampleColors()       one frame's canvas pixels classified by colour (cube / marker / hand),
  *                          read inside the letterbox rect (so u, v are render-target 0..1 too)
  *     setMode('phone' | 'free'), setFreeThrottle(v) (free-particles lane), frameTimes(reset?) -> submit -> GPU-done wall ms per frame
  *     sceneCamera()        the scene view's camera-to-world (T421), null while closed
+ *     gameCamera()         the game view's camera-to-world of its last frame (SC02)
+ *     meshes()             SC02 scene mesh pass stats (instances, rebuilds, uploads, capacity)
+ *     systems()            SC02 systems the rendered scene turns on (particles, capture, grid count)
  *   }
  *
  * `sampleColors` runs inside the frame task right after the submit (Stage3View.afterFrame), the
@@ -31,6 +35,7 @@ import {
 } from './view/stage3-view';
 import { cameraToWorldFreeCamera } from './camera/free-camera';
 import { setModeCameraRig } from './camera/camera-rig';
+import { statsMeshPass, type MeshPassStats } from './scene/mesh-pass';
 
 export interface ColorBlob {
   count: number;
@@ -56,7 +61,10 @@ export interface Stage3TestHook {
   };
   placeCube(): boolean;
   placeCubeFromPose(cameraToWorld: number[], distance: number, size: number): void;
-  project(world: [number, number, number]): { u: number; v: number; distance: number } | null;
+  project(
+    world: [number, number, number],
+    view?: 'game' | 'scene',
+  ): { u: number; v: number; distance: number } | null;
   sampleColors(): Promise<ColorSample>;
   setMode(mode: 'phone' | 'free'): void;
   /** Throttle of the free-particles lane (the 1M stage-1 particles drawn in the stage-3 view). */
@@ -68,6 +76,10 @@ export interface Stage3TestHook {
   frameTimes(reset?: boolean): number[];
   /** The scene view's camera (cameraToWorld of its last frame), null while it is closed (T421). */
   sceneCamera(): number[] | null;
+  /** The game view's camera (cameraToWorld of its last frame), null before the first (SC02). */
+  gameCamera(): number[] | null;
+  meshes(): MeshPassStats;
+  systems(): { particles: boolean; capture: boolean; grids: number; revision: number };
 }
 
 declare global {
@@ -116,8 +128,8 @@ export function installStage3TestHook(
     },
     placeCube: () => placeCubeStage3View(view),
     placeCubeFromPose: (c, d, s) => placeCubeFromPoseStage3View(view, mat4(c), d, s),
-    project: (w) => {
-      const cam = view.lastCam;
+    project: (w, which = 'game') => {
+      const cam = which === 'scene' ? (sceneStage3View(view)?.lastCam() ?? null) : view.lastCam;
       if (!cam) return null;
       const p = transformPoint(cam.viewProj, w);
       // transformPoint divides by clip w; the view-space distance comes from the view matrix
@@ -185,6 +197,14 @@ export function installStage3TestHook(
       const c = sceneStage3View(view)?.lastCam();
       return c ? Array.from(c.invView) : null;
     },
+    gameCamera: () => (view.lastCam ? Array.from(view.lastCam.invView) : null),
+    meshes: () => statsMeshPass(view.meshPass),
+    systems: () => ({
+      particles: view.systems.particles,
+      capture: view.systems.capture,
+      grids: view.systems.grids.length,
+      revision: view.systems.revision,
+    }),
   };
   window.__renderRiffStage3 = hook;
   return () => {

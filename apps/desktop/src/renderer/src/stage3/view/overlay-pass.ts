@@ -32,6 +32,13 @@ export interface OverlayInputs {
   captureIntrinsics(): Intrinsics | null;
   /** Debug `points` view forces the test pattern on. */
   forcePoints(): boolean;
+  /**
+   * SC02: one ground grid per matrix (the enabled `grid` entities' world matrices; empty = none).
+   * Default: one grid at the world origin.
+   */
+  grids?(): readonly ArrayLike<number>[];
+  /** SC02: the capture source entity is on (frustum gizmo + depth test points). Default true. */
+  capture?(): boolean;
 }
 export type OverlayPass = Pass & {
   readonly name: 'check-overlays';
@@ -155,10 +162,13 @@ export function prepareOverlayPass(self: OverlayPass, ctx: FrameContext): void {
   }
 
   const lb = createLineBuilder();
-  addGrid(lb);
+  const grids = self.inputs.grids?.();
+  if (grids) for (const m of grids) addGrid(lb, undefined, undefined, m);
+  else addGrid(lb);
   addAxes(lb);
+  const capture = self.inputs.capture?.() ?? true;
   const cap = self.inputs.captureIntrinsics();
-  if (cam.hasCapture && cap)
+  if (capture && cam.hasCapture && cap)
     addFrustum(lb, cam.captureCameraToWorld, cap, 1 - cam.firstPersonWeight);
   self.lineCount = Math.min(MAX_LINE_VERTICES, vertexCountLineBuilder(lb));
   device.queue.writeBuffer(
@@ -170,7 +180,7 @@ export function prepareOverlayPass(self: OverlayPass, ctx: FrameContext): void {
   );
 
   const force = self.inputs.forcePoints();
-  self.showPoints = force || cam.firstPersonWeight < 1;
+  self.showPoints = capture && (force || cam.firstPersonWeight < 1);
   const gridU = new ArrayBuffer(16);
   new Uint32Array(gridU, 0, 2).set([GRID_COLS, GRID_ROWS]);
   new Float32Array(gridU, 8, 2).set([

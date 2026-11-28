@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { defaultScene } from '@render-riff/scene';
 import { CHANNELS } from '../shared/channels';
 import { defaultUiLayoutState } from '../shared/ui-layout';
 import { registerSenderRole } from './ipc-guard';
@@ -78,10 +79,9 @@ describe('editor-only channels (V03)', () => {
   });
 
   it('SC01: the editor window loads (creates) and saves a scene; a bad scene or name is refused', async () => {
-    const empty = { version: 1, entities: [] };
     expect(await call(CHANNELS.sceneLoad, editor, 'main')).toEqual({
       name: 'main',
-      scene: empty,
+      scene: defaultScene(), // SC02: particles / grid / capture source
       origin: 'created',
     });
     const scene = {
