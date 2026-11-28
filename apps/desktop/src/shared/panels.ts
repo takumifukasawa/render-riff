@@ -1,0 +1,46 @@
+/**
+ * The editor window's panel ids and titles (U07), shared by the renderer's panel registry
+ * (renderer/src/shell/app-panels.tsx, which adds the components) and main's Window > Panels menu
+ * (main/menu.ts). Ids are saved in docking states: never rename one without a layout version bump.
+ */
+
+export const PANEL_IDS = {
+  code: 'code',
+  project: 'project',
+  hierarchy: 'hierarchy',
+  inspector: 'inspector',
+  console: 'console',
+  assets: 'assets',
+  developer: 'developer',
+  sceneView: 'scene-view',
+  gameView: 'game-view',
+  showDeck: 'show-deck',
+} as const;
+
+export type PanelId = (typeof PANEL_IDS)[keyof typeof PANEL_IDS];
+
+export type PanelInfo = { id: PanelId; title: string };
+
+const P = PANEL_IDS;
+
+/** Every panel, in menu order. */
+export const PANELS: readonly PanelInfo[] = [
+  { id: P.code, title: 'Code' },
+  { id: P.sceneView, title: 'Scene view' },
+  { id: P.gameView, title: 'Game view' },
+  { id: P.project, title: 'Project' },
+  { id: P.hierarchy, title: 'Hierarchy' },
+  { id: P.inspector, title: 'Inspector' },
+  { id: P.assets, title: 'Assets' },
+  { id: P.console, title: 'Console' },
+  { id: P.developer, title: 'Developer' },
+  { id: P.showDeck, title: 'Deck' },
+];
+
+export function isPanelId(v: unknown): v is PanelId {
+  return typeof v === 'string' && PANELS.some((p) => p.id === v);
+}
+
+export function panelTitle(id: PanelId): string {
+  return PANELS.find((p) => p.id === id)?.title ?? id;
+}

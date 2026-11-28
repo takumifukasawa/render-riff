@@ -3,7 +3,8 @@
  * "Show") and, per layout, the docking state the user left it in. Saved app-wide by main
  * (`<userData>/ui-layout.json`, main/ui-layout-file.ts), read back at start:
  *
- *   { "version": 1, "active": "show", "docks": { "production": <dock>, "show": <dock> } }
+ *   { "version": 1, "active": "production", "docks": { "production": <dock>, "show": <dock> },
+ *     "closed": { "production": ["console"] } }
  *
  * `<dock>` is the docking library's own serialised form (dockview `toJSON()`), kept opaque here:
  * only its outer shape and size are checked. The renderer checks the panel ids against its panel
@@ -37,7 +38,17 @@ export type UiLayoutState = {
   version: typeof UI_LAYOUT_VERSION;
   active: UiLayoutName;
   docks: Partial<Record<UiLayoutName, DockJson>>;
+  /**
+   * U07: per layout, the panels of its default the user closed when its dock was saved (so a dock
+   * without them is still loaded; a panel missing without being listed means the dock predates it).
+   * Absent in files written before U07 (same version: it only adds a field).
+   */
+  closed?: Partial<Record<UiLayoutName, readonly string[]>>;
 };
+
+/** At most this many closed panel ids per layout. */
+const MAX_CLOSED = 64;
+const PANEL_ID_RE = /^[a-z][a-z0-9-]*$/;
 
 export type UiLayoutProblem = 'unknown-version' | 'corrupt' | 'too-large';
 
@@ -47,9 +58,9 @@ export type ParsedUiLayout = {
   problem: UiLayoutProblem | null;
 };
 
-/** First start: the Show layout (closest to the pre-U02 window: stage + controls strip). */
+/** First start: the Production layout (U07: its panels are real since U03-U05). */
 export function defaultUiLayoutState(): UiLayoutState {
-  return { version: UI_LAYOUT_VERSION, active: 'show', docks: {} };
+  return { version: UI_LAYOUT_VERSION, active: 'production', docks: {} };
 }
 
 export function isUiLayoutName(v: unknown): v is UiLayoutName {
@@ -83,6 +94,22 @@ export function parseUiLayout(raw: unknown): ParsedUiLayout {
     for (const [k, v] of Object.entries(docks)) {
       if (isUiLayoutName(k) && isDockJson(v)) state.docks[k] = v;
       else problem = 'corrupt';
+    }
+  }
+  const closed = raw['closed'];
+  if (closed !== undefined) {
+    if (!isObject(closed)) problem = 'corrupt';
+    else {
+      state.closed = {};
+      for (const [k, v] of Object.entries(closed)) {
+        const ok =
+          isUiLayoutName(k) &&
+          Array.isArray(v) &&
+          v.length <= MAX_CLOSED &&
+          v.every((id) => typeof id === 'string' && PANEL_ID_RE.test(id));
+        if (ok) state.closed[k] = [...(v as string[])];
+        else problem = 'corrupt';
+      }
     }
   }
   return { state, problem };

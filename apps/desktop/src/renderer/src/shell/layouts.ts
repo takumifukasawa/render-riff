@@ -8,6 +8,7 @@
  * `size` is the group's initial px size along its parent split (width in a row, height in a
  * column); a group without `size` takes the rest.
  */
+import { PANEL_IDS } from '../../../shared/panels';
 import type { UiLayoutName } from '../../../shared/ui-layout';
 
 export type TabsNode = {
@@ -27,18 +28,7 @@ export type SplitNode<C> = {
 
 export type LayoutTree = SplitNode<TabsNode | SplitNode<TabsNode>>;
 
-export const PANEL_IDS = {
-  code: 'code',
-  project: 'project',
-  hierarchy: 'hierarchy',
-  inspector: 'inspector',
-  console: 'console',
-  assets: 'assets',
-  developer: 'developer',
-  sceneView: 'scene-view',
-  gameView: 'game-view',
-  showDeck: 'show-deck',
-} as const;
+export { PANEL_IDS } from '../../../shared/panels';
 
 const P = PANEL_IDS;
 
@@ -86,17 +76,87 @@ export function panelIdsOf(tree: LayoutTree): string[] {
 
 /**
  * Whether a saved docking state of a layout (its panel ids, `savedPanelIds`) may be loaded: it names
- * only registered panels and holds every panel the layout's default places (tabs cannot be closed,
- * so a saved state without one predates that panel, e.g. a Show layout saved before the show deck,
- * U06: it starts from the default instead).
+ * only registered panels and holds every panel the layout's default places, except the ones the
+ * user closed (`closed`, U07: recorded when the dock was saved). A panel missing without being
+ * closed means the state predates that panel (e.g. a Show layout saved before the show deck, U06):
+ * it starts from the default instead.
  */
 export function savedDockUsable(
   ids: readonly string[] | null,
   tree: LayoutTree,
   isRegistered: (id: string) => boolean,
+  closed: readonly string[] = [],
 ): boolean {
   if (!ids || ids.length === 0 || !ids.every(isRegistered)) return false;
-  return panelIdsOf(tree).every((id) => ids.includes(id));
+  return panelIdsOf(tree).every((id) => ids.includes(id) || closed.includes(id));
+}
+
+/** The panels of `tree` a dock holding `ids` lacks (closed by the user; saved with the dock). */
+export function closedPanels(tree: LayoutTree, ids: readonly string[]): string[] {
+  return panelIdsOf(tree).filter((id) => !ids.includes(id));
+}
+
+/**
+ * The layout a panel is shown in when the Window > Panels menu asks for it: the current layout if
+ * its default places the panel, else the other layout that does (U07: the deck is Show's, the
+ * inspector / developer readouts are Production's; decision 0013).
+ */
+export function layoutForPanel(current: UiLayoutName, id: string): UiLayoutName {
+  if (panelIdsOf(DEFAULT_LAYOUTS[current]).includes(id)) return current;
+  const other = (Object.keys(DEFAULT_LAYOUTS) as UiLayoutName[]).find((n) =>
+    panelIdsOf(DEFAULT_LAYOUTS[n]).includes(id),
+  );
+  return other ?? current;
+}
+
+/** Where a closed panel is added back (dockview add-panel position + initial size). */
+export type ReAddPosition =
+  | { referencePanel: string; direction: 'within' }
+  | {
+      referencePanel?: string;
+      direction: 'left' | 'right' | 'above' | 'below';
+      initialWidth?: number;
+      initialHeight?: number;
+    };
+
+/**
+ * U07: where to put panel `id` back into a dock that holds `present`: as a tab of its default group
+ * when any panel of that group is there; else as a new group on its default side (left / right of
+ * the whole dock for a top-level group, above / below its sibling inside a nested split), with the
+ * default size. A panel the tree does not place goes to the right.
+ */
+export function reAddPosition(
+  tree: LayoutTree,
+  id: string,
+  present: readonly string[],
+): ReAddPosition {
+  const groupHas = (t: TabsNode) => t.panels.find((p) => p !== id && present.includes(p));
+  const kids = tree.children;
+  const centre = kids.findIndex((c) => c.size === undefined);
+  const side = (i: number): 'left' | 'right' | 'above' | 'below' =>
+    tree.direction === 'row' ? (i < centre ? 'left' : 'right') : i < centre ? 'above' : 'below';
+  const size = (d: 'row' | 'column', s: number | undefined) =>
+    s === undefined ? {} : d === 'row' ? { initialWidth: s } : { initialHeight: s };
+  for (const [i, child] of kids.entries()) {
+    const leaves = child.kind === 'tabs' ? [child] : child.children;
+    for (const [j, leaf] of leaves.entries()) {
+      if (!leaf.panels.includes(id)) continue;
+      const ref = groupHas(leaf);
+      if (ref) return { referencePanel: ref, direction: 'within' };
+      if (child.kind === 'split') {
+        // a sibling leaf of the nested split that is present: above / below (left / right) of it
+        for (const [k, other] of leaves.entries()) {
+          const r = k === j ? undefined : groupHas(other);
+          if (!r) continue;
+          const d =
+            child.direction === 'column' ? (j < k ? 'above' : 'below') : j < k ? 'left' : 'right';
+          return { referencePanel: r, direction: d, ...size(child.direction, leaf.size) };
+        }
+      }
+      return { direction: side(i), ...size(tree.direction, child.size) };
+    }
+  }
+  return { direction: 'right' };
 }
 
 /**
