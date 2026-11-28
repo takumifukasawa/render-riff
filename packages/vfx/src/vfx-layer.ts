@@ -39,6 +39,8 @@ import {
   supersedeLaneGpu,
   simulateLaneGpu,
   drawTransparentLaneGpu,
+  drawOpaqueLaneGpu,
+  litLaneGpu,
   afterSubmitLaneGpu,
   disposeLaneGpu,
 } from './gpu/lane-gpu';
@@ -118,6 +120,12 @@ export interface VfxLayerOptions<
    * zeroed fallback buffers and do nothing.
    */
   shared?: SharedResourceRegistry;
+  /**
+   * T414: the host is deferred (G-buffer + lighting): lanes with an opaque lit variant
+   * (OutputMesh, the Voxels) draw through `drawOpaque` (register the layer's opaque view in the
+   * host's opaque queue) and are skipped by `drawTransparent`. Default false (forward).
+   */
+  deferred?: boolean;
 }
 
 interface Lane<O extends VfxApplyOutcome, D extends VfxDiagnostic> {
@@ -182,6 +190,7 @@ export function createVfxLayer<
     simulate: (encoder, sim) => simulateVfxLayer(self, encoder, sim),
     drawTransparent: (encoder, targets, ctx) =>
       drawTransparentVfxLayer(self, encoder, targets, ctx),
+    drawOpaque: (encoder, targets, ctx) => drawOpaqueVfxLayer(self, encoder, targets, ctx),
     afterSubmit: () => afterSubmitVfxLayer(self),
     destroy: () => destroyVfxLayer(self),
   };
@@ -392,7 +401,35 @@ export function drawTransparentVfxLayer<O extends VfxApplyOutcome, D extends Vfx
   ctx: FrameContext,
 ): void {
   for (const l of self.lanes)
-    if (l.gpu) drawTransparentLaneGpu(l.gpu, encoder, targets, ctx.cameraBuffer);
+    if (l.gpu && !(self.o.deferred && litLaneGpu(l.gpu)))
+      drawTransparentLaneGpu(l.gpu, encoder, targets, ctx.cameraBuffer);
+}
+
+/**
+ * T414 draw hook, `opaque` queue of a deferred host (`deferred: true`): the lanes with a lit
+ * variant (OutputMesh) draw into the G-buffer. The layer itself sits in the transparent slot,
+ * so a host registers `opaqueViewVfxLayer(layer)` in its opaque queue to call this.
+ */
+export function drawOpaqueVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  encoder: GPUCommandEncoder,
+  targets: FrameTargets,
+  ctx: FrameContext,
+): void {
+  if (!self.o.deferred) return;
+  for (const l of self.lanes)
+    if (l.gpu) drawOpaqueLaneGpu(l.gpu, encoder, targets, ctx.cameraBuffer);
+}
+
+/** The opaque-queue side of the layer (T414): a draw-only Pass, no simulate / prepare. */
+export function opaqueViewVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+): Pass & { readonly name: 'vfx-lanes-lit'; readonly slot: 'opaque' } {
+  return {
+    name: 'vfx-lanes-lit',
+    slot: 'opaque',
+    drawOpaque: (encoder, targets, ctx) => drawOpaqueVfxLayer(self, encoder, targets, ctx),
+  };
 }
 
 export function afterSubmitVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(

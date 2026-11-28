@@ -57,6 +57,7 @@ import {
   laneFunctions,
   POST_FULLPASS_FUNCTION_ID,
   POST_GRADE_FUNCTION_ID,
+  SCENE_SURFACE_FUNCTION_ID,
 } from './app-functions';
 // T411: the engine-side apply / loaders (the output window's route)
 import { directRoute, loadFieldSource, loadLaneSources } from '../../stage3/function-apply';
@@ -156,7 +157,15 @@ describe('app editable functions', () => {
     const ids = listFunctionRegistry(reg).map((f) => f.id);
     expect(ids.indexOf(FIELD_FUNCTION_ID)).toBeGreaterThan(ids.indexOf(LANE_ID_FOR_TEST));
     // T409: the post chain's two functions follow the field
-    expect(ids.slice(-2)).toEqual([POST_GRADE_FUNCTION_ID, POST_FULLPASS_FUNCTION_ID]);
+    // T414: the scene meshes' surface() slot after the post functions
+    expect(ids.slice(-3)).toEqual([
+      POST_GRADE_FUNCTION_ID,
+      POST_FULLPASS_FUNCTION_ID,
+      SCENE_SURFACE_FUNCTION_ID,
+    ]);
+    expect(functionPath(findFunctionRegistry(reg, SCENE_SURFACE_FUNCTION_ID)!)).toBe(
+      'sketches/materials/surface.glsl',
+    );
     const fn = findFunctionRegistry(reg, FIELD_FUNCTION_ID)!;
     expect(functionPath(fn)).toBe('sketches/field/fieldUpdate.glsl');
     expect(fn.defaultText()).toContain('float fieldUpdate(float density');

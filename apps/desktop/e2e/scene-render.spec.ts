@@ -55,6 +55,7 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
       'particles',
       'grid',
       'capture-source',
+      'sun', // T414: the default directional light (the cubes are deferred-lit)
     ]);
 
     // open the stage-3 view (game) and the scene monitor (scene view)

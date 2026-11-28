@@ -201,15 +201,28 @@ Helpers (explicit LOD / texelFetch only): `rr{Scene,Prev,Capture}Lod(uv, lod)`,
   calls the slot in uniform control flow, replaces NaN with 0 and clamps to `[0, 65000]`
   (decision 0011 #15), keeps alpha. A slot fragment may not use `texture*`, `dFdx/dFdy`,
   `fwidth` (list: `SLOT_FORBIDDEN`): a located `template` diagnostic names the helpers to use.
-  New slots (`surface()`, `map(p)`) add a `FragmentKind` variant with its own `main`; the
-  prelude, lint and compile path are shared.
+  New slots (`map(p)`) add a `FragmentKind` variant with its own `main`; the lint and compile
+  path are shared.
+- **Slot `surface`** (T414, `template: 'fragmentSurface'`, fragment id `surface`): `Surface
+surface(Surface s)` for the scene meshes' G-buffer pass. Own prelude (`surface_prelude()`):
+  inputs = the host mesh vertex shader's varyings (`vWorldPos` 0, `vNormal` 1, `vColor` 2,
+  `vObjectPos` 3, `rrClip` 4, `rrPrevClip` 5) + `gl_FrontFacing`; outputs = the four G-buffer
+  targets of gpu-pass `gbuffer.ts` (`outScene` emissive, `outAlbedo` + shading id, `outNormal`
+  oct normal + roughness + metallic, `outVelocity`); the same `Frame` block but in group
+  `SURFACE_FRAME_GROUP` (1; group 0 is the host's Camera block); no textures. `struct Surface {
+vec3 albedo; float roughness; float metallic; vec3 emissive; vec3 normal; }`, defaults
+  colour / 0.5 / 0 / 0 / the face normal (`SURFACE_DEFAULT_*`). The template `main` guards
+  non-finite values, normalises the normal (falls back to the face normal) and encodes exactly
+  like the host's built-in WGSL (e2e `lighting.spec.ts` compares the two). Same lint as `grade`.
 - **Full pass** (`template: 'fragmentFull'`, fragment id `fragmentPass`): the user fragment
   is the whole shader (`void main()`), raw texture objects included. WebGPU may reject it
   (uniformity); the error maps to the GLSL line. Probe set: `docs/references/tint-probes.md`.
 
 `fragmentTemplateLayout()` (WASM) returns the bindings, the `Frame` layout, the library
-vertex shader and the forbidden list. The desktop utility routes fragment ids `grade` and
-`fragmentPass` to these templates (`compileOptionsFor`). The pass that uses them is T409.
+vertex shader and the forbidden list (+ T414 the surface slot's id, frame group and
+defaults). The desktop utility routes fragment ids `grade`, `fragmentPass` and `surface` to
+these templates (`compileOptionsFor`). The passes that use them are T409 (post) and T414 (scene
+meshes).
 
 ### std140 uniform arrays
 

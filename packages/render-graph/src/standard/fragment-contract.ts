@@ -29,6 +29,13 @@ export const FRAGMENT_ENTRY = 'main';
 /** Fragment ids the compiler utility routes to the templates (`compileOptionsFor`). */
 export const GRADE_FRAGMENT = 'grade';
 export const FULL_PASS_FRAGMENT = 'fragmentPass';
+/** T414: the scene meshes' `surface()` slot (template `fragmentSurface`). */
+export const SURFACE_FRAGMENT = 'surface';
+/** The surface template's `Frame` block (binding 0) lives in this group; group 0 = Camera. */
+export const SURFACE_FRAME_GROUP = 1;
+/** Material defaults before `surface()` runs (built-in WGSL and the template agree). */
+export const SURFACE_DEFAULT_ROUGHNESS = 0.5;
+export const SURFACE_DEFAULT_METALLIC = 0;
 
 /** Library full-screen triangle; `vUv` (0,0) top-left, like texture coordinates. */
 export const FRAGMENT_VERTEX_WGSL = `struct RrVsOut {
@@ -65,6 +72,18 @@ export const DEFAULT_FULL_PASS_GLSL = `// Whole fragment shader (VEDA / KodeLife
 // the tonemap (post).
 void main() {
     outColor = vec4(rrSceneLod(vUv, 0.0).rgb, 1.0);
+}
+`;
+
+/** Default text of the `surface()` slot (identity: the mesh colour, roughness 0.5, metallic 0). */
+export const DEFAULT_SURFACE_GLSL = `// surface(): the material of every scene mesh, written to the G-buffer and lit by the
+// scene's light entities (deferred). s.albedo = the mesh colour (linear), s.roughness = 0.5,
+// s.metallic = 0, s.emissive = 0 (linear, may be > 1: glows through bloom), s.normal = the world
+// normal (unit). Also visible: vWorldPos, vObjectPos (-0.5..0.5 on the cube), vNormal, vColor,
+// time, deltaTime, resolution, rrMidi(i), rrAudio(i); rrParam(i) reads 0 for now.
+// No texture() / derivatives in a slot.
+Surface surface(Surface s) {
+    return s;
 }
 `;
 

@@ -11,6 +11,8 @@
 //   c  scene monitor open (960x540, half rate), post on
 //   d  4K render resolution, post on                  reference only
 //   e  3 lanes + the free-particles lane (1M) at full Throttle, post on   reference only (opt-in)
+//   l  row a with the T414 deferred lighting pass off (G-buffer still written)   reference only (opt-in)
+//   m  row c with the deferred lighting pass off                                 reference only (opt-in)
 //   s  stage 3 closed: the stage-1 view alone (1M particle draw + its own post chain)
 // Default rows: a,b,c,d,s.
 //
@@ -96,6 +98,26 @@ const ROWS = [
     scene: false,
     stage3: true,
     free: true,
+    reference: true,
+  },
+  {
+    id: 'l',
+    name: '(l) row a with the deferred lighting pass off (reference)',
+    post: true,
+    res: '1080p',
+    scene: false,
+    stage3: true,
+    lightingOff: true,
+    reference: true,
+  },
+  {
+    id: 'm',
+    name: '(m) row c with the deferred lighting pass off (reference)',
+    post: true,
+    res: '1080p',
+    scene: true,
+    stage3: true,
+    lightingOff: true,
     reference: true,
   },
   {
@@ -312,12 +334,14 @@ try {
       if (reopened) await setLanes(); // a new stage-3 runtime starts from its defaults
       await setScene(row.scene);
       await page.evaluate(
-        ({ post, free }) => {
+        ({ post, free, lightingOff }) => {
           const h = window.__renderRiffTest.graph;
           h.setPost(post ? null : { 'bloom.enabled': false, 'tonemap.mode': 'none' });
           window.__renderRiffStage3.setFreeThrottle(free ? 1 : 0);
+          // T414: rows l / m switch the full-screen deferred lighting pass off
+          window.__renderRiffStage3.setLighting?.({ enabled: !lightingOff });
         },
-        { post: row.post, free: !!row.free },
+        { post: row.post, free: !!row.free, lightingOff: !!row.lightingOff },
       );
     }
     await page.evaluate((r) => window.__renderRiffTest.graph.setResolution(r), row.res);

@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { defaultScene, rotationFromZ, type Entity, type Scene } from '@render-riff/scene';
+import { LIGHT_FLOATS, LIGHT_KIND_POINT } from '@render-riff/render-graph/standard';
+import { srgbToLinear } from '@render-riff/gpu-pass';
+import { createSceneLights, sceneLightRecords, syncSceneLights } from './scene-lights';
+
+const empty = (): Scene => ({ version: 1, entities: [] });
+const light = (id: string, l: Entity['components']['light'], t: Entity['transform']): Entity => ({
+  id,
+  name: id,
+  parent: null,
+  transform: t,
+  components: { light: l },
+});
+
+describe('scene lights (T414)', () => {
+  it('the default scene has one directional light pointing from its +Z axis', () => {
+    const { lights } = sceneLightRecords({ scene: defaultScene(), runtime: empty(), revision: 1 });
+    expect(lights).toHaveLength(1);
+    const d = lights[0]!.direction!;
+    const l = Math.hypot(0.4, 0.8, 0.3);
+    [0.4, 0.8, 0.3].forEach((v, i) => expect(d[i]).toBeCloseTo(v / l, 5));
+    expect(lights[0]!.intensity).toBe(3);
+  });
+
+  it('linearises the sRGB colour, takes point positions, resolves param intensities each frame', () => {
+    const s: Scene = {
+      version: 1,
+      entities: [
+        light(
+          'p',
+          { kind: 'point', color: [0.5, 1, 0], intensity: { param: 'x.k' } },
+          { t: [1, 2, 3], r: [0, 0, 0, 1], s: [1, 1, 1] },
+        ),
+        light(
+          'd',
+          { kind: 'directional', color: [1, 1, 1], intensity: 2 },
+          { t: [0, 0, 0], r: rotationFromZ([0, 1, 0]), s: [1, 1, 1] },
+        ),
+      ],
+    };
+    let k = 5;
+    const sl = createSceneLights();
+    const src = { scene: s, runtime: empty(), revision: 7 };
+    expect(syncSceneLights(sl, src, () => k)).toBe(true);
+    const d = sl.list.data;
+    expect(d[0]).toBeCloseTo(srgbToLinear(0.5) * 5, 6);
+    expect(d[3]).toBe(LIGHT_KIND_POINT);
+    expect(Array.from(d.slice(8, 11))).toEqual([1, 2, 3]);
+    expect(d[LIGHT_FLOATS + 5]).toBeCloseTo(1, 6);
+    // a param reference re-packs every frame (no revision change)
+    k = 1;
+    expect(syncSceneLights(sl, src, () => k)).toBe(true);
+    expect(sl.list.data[0]).toBeCloseTo(srgbToLinear(0.5), 6);
+    // literal-only scenes repack only on a revision change
+    const lit = { scene: defaultScene(), runtime: empty(), revision: 1 };
+    expect(syncSceneLights(sl, lit)).toBe(true);
+    expect(syncSceneLights(sl, lit)).toBe(false);
+    expect(syncSceneLights(sl, null)).toBe(true);
+    expect(sl.list.count).toBe(0);
+  });
+});

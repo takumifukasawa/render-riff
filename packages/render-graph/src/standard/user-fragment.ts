@@ -86,6 +86,12 @@ export interface UserFragmentOptions {
   /** Resolves the device once it exists (apply before the device was acquired waits for it). */
   acquire: () => Promise<GPUDevice>;
   now?: () => number;
+  /**
+   * Builds the pipeline from the compiled fragment module (T414: the `surface()` slot draws
+   * meshes into the G-buffer, not a full-screen triangle). Default: the full-screen contract
+   * (library vertex shader, bind group 0 of fragment-contract.ts, one `rgba16float` target).
+   */
+  build?: (device: GPUDevice, fragment: GPUShaderModule) => Promise<GPURenderPipeline>;
 }
 
 interface Shared {
@@ -212,15 +218,15 @@ export function createUserFragment(o: UserFragmentOptions): UserFragment {
         message: USER_FRAGMENT_RECOVERING_MESSAGE,
       };
       if (o.device() !== device) return result(revision, 'failed', { pipelineError: lostError });
-      const sh = fragmentShared(device);
       const built = await buildPipeline(
         device,
         wgsl,
         (m) =>
+          o.build?.(device, m) ??
           device.createRenderPipelineAsync({
             label: o.label,
-            layout: sh.pipelineLayout,
-            vertex: { module: sh.vertex, entryPoint: FRAGMENT_VERTEX_ENTRY },
+            layout: fragmentShared(device).pipelineLayout,
+            vertex: { module: fragmentShared(device).vertex, entryPoint: FRAGMENT_VERTEX_ENTRY },
             fragment: {
               module: m,
               entryPoint: FRAGMENT_ENTRY,

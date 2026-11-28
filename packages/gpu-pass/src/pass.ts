@@ -16,6 +16,8 @@
  * opens its own render (or compute) pass on `encoder`; render passes load and store the targets
  * (`beginLoadPass`), so the host owns clearing and the order is the registry's.
  */
+import type { GBufferTargets } from './gbuffer';
+
 /**
  * Ordered slots (documented contract):
  * - opaque:      CG meshes. Depth less + write. (M2 cube)
@@ -64,6 +66,11 @@ export interface FrameTargets {
   depthFormat: GPUTextureFormat;
   width: number;
   height: number;
+  /**
+   * T414: the view's G-buffer (gbuffer.ts), handed to the opaque / background slots of a deferred
+   * host. Writers use `beginGBufferPass` + `GBUFFER_WGSL`; absent = a forward-only host.
+   */
+  gbuffer?: GBufferTargets;
 }
 
 /** The least a pass may assume about the host's CPU camera. */

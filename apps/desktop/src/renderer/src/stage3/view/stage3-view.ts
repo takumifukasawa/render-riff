@@ -10,8 +10,11 @@
  * letterboxed `present` into the canvas. Per host frame this client updates the rig and the
  * Camera buffer (at the render size) and hands the graph the view's camera inputs.
  *
- * Registered here: `stage3-clear`, `m2-cube`, `scene-meshes` (SC02: the scene's mesh entities)
- * (opaque), `background` (background), `check-overlays` (overlay). SC02: the scene's `grid` /
+ * Registered here: `stage3-clear`, `gbuffer-clear`, `m2-cube`, `scene-meshes` (SC02: the scene's
+ * mesh entities; T414: G-buffer writer with the `surface()` slot) (opaque), `background`
+ * (background; T414: writes the unlit id), `lighting` (T414: full-screen deferred lighting from
+ * the scene's `light` entities, queue `lighting`), `check-overlays` (overlay). The opaque and
+ * background passes get the view's G-buffer (`stage3Pass` `gbuffer`). SC02: the scene's `grid` /
  * `captureSource` entities switch the grid lines and the capture background + gizmo. The T304 VFX lanes (vfx/vfx-layer.ts) register into the
  * `transparent` queue via `view.passes.add(...)` (stage3-runtime.ts).
  *
@@ -77,7 +80,15 @@ import {
 } from '../camera/pose-orientation';
 import type { UvAffine } from '../camera/projection';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
-import { clearPass, stage3Pass, type Stage3Inputs } from '@render-riff/render-graph/standard';
+import {
+  clearPass,
+  createLightingPass,
+  DEFAULT_LIGHTING,
+  gbufferClearPass,
+  stage3Pass,
+  type LightingSettings,
+  type Stage3Inputs,
+} from '@render-riff/render-graph/standard';
 import { srgbColorToLinear } from '@render-riff/gpu-pass';
 import type { CaptureTextures, Pass } from '../pipeline/pass';
 import { clampTargetSize, shouldDropFrame } from './frame-guards';
@@ -108,6 +119,12 @@ import {
 import { createSceneView, SCENE_VIEW, type SceneView, type SceneViewSettings } from './scene-view';
 import { gatePass } from '../pipeline/gate-pass';
 import { createMeshPass, type MeshPass } from '../scene/mesh-pass';
+import { createSceneLights, syncSceneLights, type SceneLights } from '../scene/scene-lights';
+import {
+  createLightingParams,
+  lightingSettings,
+  type LightingParamSet,
+} from '../scene/lighting-params';
 import {
   createSceneSystems,
   syncSceneSystems,
@@ -187,6 +204,10 @@ export interface Stage3ViewOptions {
    * (scene/scene-systems.ts). Absent = no meshes, every system on.
    */
   scene?: () => SceneSystemsSource | null;
+  /** T414: the applied `surface()` pipeline on a device (null / absent = built-in material). */
+  surface?: (device: GPUDevice) => GPURenderPipeline | null;
+  /** T414: a light intensity given as `{ param }` (absent / undefined = 1). */
+  resolveParam?: (id: string) => number | undefined;
 }
 
 interface Gpu {
@@ -230,6 +251,11 @@ export type Stage3View = {
   readonly meshPass: MeshPass;
   /** SC02: which systems the scene turns on (synced once per host frame). */
   readonly systems: SceneSystems;
+  /** T414: the scene's light entities as the lighting pass's light list (synced per frame). */
+  readonly lights: SceneLights;
+  /** T414: `lighting.*` params (enabled, direct, ambient). */
+  readonly lighting: LightingParamSet;
+  readonly lightingNow: LightingSettings;
   gpu: Gpu | null;
   started: boolean;
   readonly client: { order: number; frame: (f: HostFrame) => void };
@@ -269,6 +295,8 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
         const gp = stage3Pass<CameraFrame, unknown>(p, {
           color: GRAPH_SCENE,
           depth: GRAPH_DEPTH,
+          // T414: opaque / background writers fill the G-buffer (deferred lighting)
+          gbuffer: p.slot === 'opaque' || p.slot === 'background',
           views: o.scene ? [GAME_VIEW, SCENE_VIEW] : [GAME_VIEW],
           // compute nodes (lanes, field) simulate once per frame with the GAME camera
           frameInputs: () => self.inputs,
@@ -308,8 +336,16 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     scene_: null,
     background: createBackgroundParams(o.background),
     cubePass: createCubePass(),
-    meshPass: createMeshPass({ scene: () => o.scene?.() ?? null }),
+    meshPass: createMeshPass({
+      scene: () => o.scene?.() ?? null,
+      surface: (d) => o.surface?.(d) ?? null,
+      // panic bypass skips user code: the built-in material draws (decision 0011 #15)
+      bypassUser: () => o.host.panic.mode() === 'bypass',
+    }),
     systems: createSceneSystems(),
+    lights: createSceneLights(),
+    lighting: createLightingParams(),
+    lightingNow: { ...DEFAULT_LIGHTING },
     gpu: null,
     started: false,
     client: { order: 0, frame: (f: HostFrame) => tickStage3View(self, f) },
@@ -359,12 +395,27 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
       }),
     ),
   );
+  self.removers.push(
+    addPassRenderHost(o.host, gbufferClearPass({ views: [GAME_VIEW, SCENE_VIEW] })),
+  );
   self.passes.add(self.cubePass, { scene: true });
   self.passes.add(self.meshPass, { scene: true });
   // the capture source entity (SC02) switches the background draw
   self.passes.add(
-    gatePass(createBackgroundPass(self.background), () => self.systems.capture),
+    gatePass(createBackgroundPass(self.background, { gbuffer: true }), () => self.systems.capture),
     { scene: true },
+  );
+  self.removers.push(
+    addPassRenderHost(
+      o.host,
+      createLightingPass({
+        views: [GAME_VIEW, SCENE_VIEW],
+        camera: (ctx) =>
+          (ctx.view.camera as Stage3Inputs<CameraFrame> | null)?.cameraBuffer ?? null,
+        lights: () => self.lights.list,
+        settings: () => lightingSettings(self.lighting, self.lightingNow),
+      }),
+    ),
   );
   self.passes.add(
     createOverlayPass({
@@ -773,6 +824,7 @@ function afterSubmitStage3View(self: Stage3View): void {
  */
 function tickStage3View(self: Stage3View, f: HostFrame): void {
   syncSceneSystems(self.systems, self.o.scene?.() ?? null);
+  syncSceneLights(self.lights, self.o.scene?.() ?? null, self.o.resolveParam);
   const g = ensureGpuStage3View(self);
   updateCameraRig(self.rig, f.dt);
   if (!g) {

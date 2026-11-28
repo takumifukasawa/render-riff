@@ -1,7 +1,8 @@
 /**
  * The rows of a selected scene entity's inspector sections (SC03; specs in entity-sections.ts):
  * Entity (name), Transform (position, rotation as Euler degrees stored as a quaternion, scale),
- * and the component sections of the app's registry (`getComponentSections()`; mesh = colour). A
+ * and the component sections of the app's registry (`getComponentSections()`; mesh = colour,
+ * light = kind / colour / intensity (T414)). A
  * component type registers its section with `registerComponentSection(getComponentSections(),
  * {...})`; an unregistered type shows a read-only summary. Every typed entry is one transaction,
  * every drag-scrub one coalesced transaction (Escape cancels it). Runtime-layer entities are shown
@@ -18,7 +19,7 @@ import {
 } from '../scene/scene-edits';
 import { eulerDegToQuat } from '../scene/rotation';
 import type { EditorScene } from '../scene/scene-store';
-import { FIELD_CLASS, Row, Toggle } from './controls';
+import { FIELD_CLASS, Row, Segmented, Toggle } from './controls';
 import {
   componentSummary,
   createComponentSections,
@@ -294,6 +295,93 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
                 aria-hidden
               />
             </div>
+          );
+        },
+      },
+    ],
+  });
+  // T414: the deferred lighting reads light entities (kind, sRGB colour, intensity)
+  registerComponentSection(appSections, {
+    type: 'light',
+    title: 'Light',
+    rows: [
+      {
+        key: 'light-kind',
+        label: 'Kind',
+        keywords: ['directional', 'point', 'sun'],
+        render: (ctx) => (
+          <div className="flex gap-1">
+            <Segmented
+              options={['directional', 'point'] as const}
+              value={ctx.entity.components.light?.kind}
+              onPick={(k) =>
+                ctx.readOnly
+                  ? undefined
+                  : void setEntityValue(
+                      ctx.store,
+                      ctx.entity.id,
+                      ['components', 'light', 'kind'],
+                      k,
+                      'Set light kind',
+                    )
+              }
+              testId={(k) => `inspector-light-kind-${k}`}
+            />
+          </div>
+        ),
+      },
+      {
+        key: 'light-color',
+        label: 'Colour',
+        keywords: ['color', 'rgb'],
+        render: (ctx) => {
+          const color = (ctx.entity.components.light?.color ?? [1, 1, 1]) as readonly number[];
+          return (
+            <div className="flex w-full min-w-0 items-center gap-1">
+              <VecRow
+                ctx={ctx}
+                base={['components', 'light', 'color']}
+                values={color}
+                names={['r', 'g', 'b']}
+                label="Light colour"
+                testId="inspector-light-color"
+                step={0.005}
+                precision={3}
+              />
+              <span
+                className="border-vj-control-border h-4 w-4 shrink-0 rounded-sm border"
+                style={{ background: colorCss(color) }}
+                aria-hidden
+              />
+            </div>
+          );
+        },
+      },
+      {
+        key: 'light-intensity',
+        label: 'Intensity',
+        keywords: ['brightness', 'strength'],
+        render: (ctx) => {
+          const i = ctx.entity.components.light?.intensity;
+          if (typeof i === 'object' && i !== null)
+            return (
+              <span
+                className="text-vj-panel-fg min-w-0 truncate font-mono text-xs"
+                data-testid="inspector-light-intensity-param"
+              >
+                {`param ${i.param}`}
+              </span>
+            );
+          return (
+            <SceneNumber
+              ctx={ctx}
+              path={['components', 'light', 'intensity']}
+              value={typeof i === 'number' ? i : 1}
+              step={0.05}
+              precision={2}
+              label="Light intensity"
+              testId="inspector-light-intensity"
+            />
           );
         },
       },

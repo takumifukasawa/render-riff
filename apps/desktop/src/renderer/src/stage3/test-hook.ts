@@ -15,6 +15,8 @@
  *     gameCamera()         the game view's camera-to-world of its last frame (SC02)
  *     meshes()             SC02 scene mesh pass stats (instances, rebuilds, uploads, capacity)
  *     systems()            SC02 systems the rendered scene turns on (particles, capture, grid count)
+ *     lights()             T414 the lighting pass's light list (count, rebuilds, packed floats)
+ *     setLighting(v)       T414 `lighting.*` params (enabled / direct / ambient)
  *   }
  *
  * `sampleColors` runs inside the frame task right after the submit (Stage3View.afterFrame), the
@@ -80,6 +82,8 @@ export interface Stage3TestHook {
   gameCamera(): number[] | null;
   meshes(): MeshPassStats;
   systems(): { particles: boolean; capture: boolean; grids: number; revision: number };
+  lights(): { count: number; rebuilds: number; data: number[] };
+  setLighting(v: { enabled?: boolean; direct?: number; ambient?: number }): void;
 }
 
 declare global {
@@ -199,6 +203,14 @@ export function installStage3TestHook(
     },
     gameCamera: () => (view.lastCam ? Array.from(view.lastCam.invView) : null),
     meshes: () => statsMeshPass(view.meshPass),
+    lights: () => ({
+      count: view.lights.list.count,
+      rebuilds: view.lights.rebuilds,
+      data: Array.from(view.lights.list.data.slice(0, view.lights.list.count * 12)),
+    }),
+    setLighting: (v) => {
+      for (const [k, x] of Object.entries(v)) if (x !== undefined) setParamAny(view.lighting, k, x);
+    },
     systems: () => ({
       particles: view.systems.particles,
       capture: view.systems.capture,

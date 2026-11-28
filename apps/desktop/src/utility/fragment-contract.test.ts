@@ -6,6 +6,11 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_FULL_PASS_GLSL,
   DEFAULT_GRADE_GLSL,
+  DEFAULT_SURFACE_GLSL,
+  SURFACE_DEFAULT_METALLIC,
+  SURFACE_DEFAULT_ROUGHNESS,
+  SURFACE_FRAGMENT,
+  SURFACE_FRAME_GROUP,
   FRAGMENT_AUDIO,
   FRAGMENT_BIND_GROUP,
   FRAGMENT_CAPTURE_BINDING,
@@ -48,6 +53,12 @@ describe('fragment template contract mirror (T409)', () => {
     expect(FRAGMENT_VERTEX_WGSL).toBe(l.vertexWgsl);
     expect(GRADE_FRAGMENT).toBe(l.gradeFragmentId);
     expect(FULL_PASS_FRAGMENT).toBe(l.fullFragmentId);
+    expect(SURFACE_FRAGMENT).toBe(l.surfaceFragmentId);
+    expect(SURFACE_FRAME_GROUP).toBe(l.surfaceFrameGroup);
+    expect([SURFACE_DEFAULT_ROUGHNESS, SURFACE_DEFAULT_METALLIC]).toEqual([
+      l.surfaceDefaultRoughness,
+      l.surfaceDefaultMetallic,
+    ]);
     const at = Object.fromEntries(l.frame.fields.map((f) => [f.name, f.offset]));
     // writeFrameUniform's float offsets x 4
     expect([at['resolution'], at['time'], at['deltaTime']]).toEqual([0, 8, 12]);
@@ -61,5 +72,8 @@ describe('fragment template contract mirror (T409)', () => {
     const f = sc.compile(DEFAULT_FULL_PASS_GLSL, { template: 'fragmentFull' });
     expect(f.diagnostics).toEqual([]);
     expect(f.wgsl).toContain('@fragment');
+    const s = sc.compile(DEFAULT_SURFACE_GLSL, { template: 'fragmentSurface' });
+    expect(s.diagnostics).toEqual([]);
+    expect(s.wgsl).toContain('@fragment');
   });
 });

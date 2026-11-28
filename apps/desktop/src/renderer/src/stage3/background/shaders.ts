@@ -107,6 +107,30 @@ fn usableDepth(d: f32, confidence: f32) -> bool {
 }
 `;
 
+/**
+ * T414: the background as a G-buffer writer (decision 0011 #19 "background as unlit id"): the
+ * same shader with the three G-buffer outputs (gpu-pass gbuffer.ts) set to the unlit values
+ * (shading id 0, velocity 0), so where the real image wins the depth test the deferred lighting
+ * leaves its colour alone. `scene` alpha keeps the person mask.
+ */
+function withGBuffer(wgsl: string): string {
+  const out = 'struct FsOut { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 };';
+  const end = '  o.depth = z;\n';
+  if (!wgsl.includes(out) || !wgsl.includes(end))
+    throw new Error('background shader: G-buffer variant anchors not found');
+  return wgsl
+    .replace(
+      out,
+      'struct FsOut { @location(0) color: vec4f, @location(1) albedo: vec4f, @location(2) normal: vec4f, @location(3) velocity: vec2f, @builtin(frag_depth) depth: f32 };',
+    )
+    .replace(
+      end,
+      `${end}  o.albedo = vec4f(0.0);\n  o.normal = vec4f(0.0, 0.0, 1.0, 0.0);\n  o.velocity = vec2f(0.0);\n`,
+    );
+}
+
+export const BACKGROUND_GBUFFER_WGSL = withGBuffer(BACKGROUND_WGSL);
+
 /** M2 cube: opaque, Lambert + ambient with a fixed world light. `cube.color` is uploaded linear. */
 export const CUBE_WGSL = /* wgsl */ `
 ${CAMERA_WGSL}

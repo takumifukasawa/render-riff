@@ -8,10 +8,13 @@
  * checks it). The mesh is picked by the `OutputMesh.mesh` enum (codegen param); further meshes
  * are added to `MESHES` and the enum.
  *
- * Lighting is a PLACEHOLDER until the stage-4 lit blocks: Lambert with one fixed key light
- * (world space) plus a constant ambient term. Opaque: alpha blend state with alpha 1, depth
- * write + test (lane-gpu: depthWriteEnabled for `blend: 'alpha'`).
+ * Lighting: on a forward host a PLACEHOLDER (Lambert with one fixed key light (world space)
+ * plus a constant ambient term; opaque: alpha blend state with alpha 1, depth write + test).
+ * T414 lit voxels: on a deferred host the lane draws `meshRenderShaderLit` in the opaque queue
+ * instead (gpu-pass G-buffer: albedo = particle colour, default roughness / metallic, the
+ * lane's `emissive` above 1 adds glow), lit by the host's light entities.
  */
+import { GBUFFER_WGSL } from '@render-riff/gpu-pass';
 import type { ResolvedNode } from './schema';
 
 export type Vec3 = readonly [number, number, number];
@@ -224,6 +227,50 @@ const KEY_DIR = normalize(${wv(KEY_LIGHT_DIR)});
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
   let shade = ${f(AMBIENT)} + ${f(KEY_INTENSITY)} * max(dot(normalize(i.normal), KEY_DIR), 0.0);
   return vec4f(i.color.rgb * shade * i.color.a, i.color.a);
+}
+`;
+}
+
+/** Roughness / metallic of lit voxels (the scene meshes' defaults). */
+export const LIT_MESH_ROUGHNESS = 0.5;
+export const LIT_MESH_METALLIC = 0;
+
+/**
+ * T414: the G-buffer variant of `meshRenderShader` (same vertex placement; fragment = gpu-pass
+ * `gbufferLit`). Albedo = the particle colour; `emissive` (default 1) above 1 adds
+ * colour x (emissive - 1) as glow; velocity from the camera's previous viewProj.
+ */
+export function meshRenderShaderLit(base: string, out: ResolvedNode): string {
+  const mesh = MESHES.get(String(out.raw['mesh'])) ?? CUBE_MESH;
+  return `${base}
+${SNAP_WGSL}
+${meshWgsl(mesh)}
+${GBUFFER_WGSL}
+struct VOut {
+  @builtin(position) pos: vec4f,
+  @location(0) color: vec4f,
+  @location(1) normal: vec3f,
+  @location(2) clip: vec4f,
+  @location(3) prevClip: vec4f,
+  @location(4) glow: f32,
+};
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
+  let pt = particles[aliveList[ii]];
+  let center = vfxSnapToGrid(pt.position.xyz, P(${out.slots['snapCell']}u));
+  let scale = pt.attrib.x * P(${out.slots['sizeScale']}u);
+  let world = vec4f(center + MESH_POS[vi] * scale, 1.0);
+  var o: VOut;
+  o.pos = cam.viewProj * world;
+  o.clip = o.pos;
+  o.prevClip = cam.prevViewProj * world;
+  o.color = pt.color;
+  o.normal = MESH_NRM[vi / 3u];
+  o.glow = max(P(${out.slots['emissive']}u) - 1.0, 0.0);
+  return o;
+}
+@fragment fn fs(i: VOut) -> GBufferOut {
+  return gbufferLit(i.color.rgb, i.normal, ${f(LIT_MESH_ROUGHNESS)}, ${f(LIT_MESH_METALLIC)},
+    i.color.rgb * i.glow, gbufferVelocity(i.clip, i.prevClip));
 }
 `;
 }

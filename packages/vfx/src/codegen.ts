@@ -14,7 +14,7 @@
 import { CAMERA_WGSL } from '@render-riff/gpu-pass';
 import { WGSL_TYPE, type BlockDef, type BlockSharedBinding } from './blocks';
 import { LANE_FLAG } from './layout';
-import { meshRenderShader, meshVertexCount } from './mesh';
+import { meshRenderShader, meshRenderShaderLit, meshVertexCount } from './mesh';
 import { VFX_PARAM_SLOTS, type ResolvedEffect, type ResolvedNode } from './schema';
 import {
   killExt,
@@ -68,6 +68,11 @@ export interface LaneShaders {
   spawn: string;
   finalize: string;
   render: string;
+  /**
+   * T414: the G-buffer variant of `render` for an opaque output (OutputMesh: lit voxels), drawn
+   * in the opaque queue on a deferred host; null = the output draws forward only.
+   */
+  renderLit: string | null;
   /** GPU events + strips (trails.ts); null when the effect has no strip output. */
   trails: TrailShaders | null;
   output: { kind: OutputKind; blend: BlendKind; vertsPerParticle: number };
@@ -295,7 +300,11 @@ ${body}  // Accepted: take a dead slot (budget <= dead, so this never underflows
 `;
 }
 
-function renderShader(eff: ResolvedEffect): { code: string; output: LaneShaders['output'] } {
+function renderShader(eff: ResolvedEffect): {
+  code: string;
+  lit?: string;
+  output: LaneShaders['output'];
+} {
   const out = eff.output;
   const head = `
 ${COMMON}
@@ -311,6 +320,7 @@ fn P(k: u32) -> f32 { return lane.vp[k / 4u][k % 4u]; }
   if (out.block.id === 'OutputMesh') {
     return {
       code: meshRenderShader(head, out),
+      lit: meshRenderShaderLit(head, out),
       output: {
         kind: 'mesh',
         blend: 'alpha',
@@ -373,6 +383,7 @@ export function generateLaneShaders(eff: ResolvedEffect): LaneShaders {
     spawn: spawnKernel(eff),
     finalize: FINALIZE_WGSL,
     render: r.code,
+    renderLit: trails ? null : (r.lit ?? null),
     trails,
     output: trails ? { kind: 'strip', blend: trails.blend, vertsPerParticle: 0 } : r.output,
   };

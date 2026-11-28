@@ -27,6 +27,7 @@ import {
   paramsVfxLayer,
   statsVfxLayer,
   disposeVfxLayer,
+  opaqueViewVfxLayer,
 } from '@render-riff/vfx';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
 import { orientationUvTransform } from '../../../shared/orientation';
@@ -115,6 +116,8 @@ export interface Stage3RuntimeDeps {
   sceneSettings?: () => SceneViewSettings;
   /** SC02: the scene this window renders (the engine service's scene mirror). */
   scene?: () => SceneSystemsSource | null;
+  /** T414: the applied `surface()` pipeline on a device (null = built-in material). */
+  surface?: (device: GPUDevice) => GPURenderPipeline | null;
 }
 
 export interface Stage3Runtime {
@@ -147,6 +150,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     shared,
     // Lane `update` diagnostics belong to that lane's editable function (editor switcher).
     onDiagnostics: (laneId, list) => d.onDiagnostics(laneFunctionId(laneId), list),
+    deferred: true, // T414: the Voxels are lit through the G-buffer
   });
   // The editor applies lane edits through this layer; saved lane sources go live on open.
   setActiveVfxLayer(layer);
@@ -162,6 +166,12 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     // Input arrives as `stage3.input` messages (the UI binds the DOM, see attachStage3Input).
     domInput: false,
     scene: d.scene,
+    surface: d.surface,
+    // T414: a light intensity given as `{ param }` reads this view's registry
+    resolveParam: (id) => {
+      const v = readParam(id);
+      return typeof v === 'number' ? v : undefined;
+    },
   });
   // 3D grid field (T308): transparent slot BEFORE the lanes (they read / splat this frame's
   // field); its debug views in the overlay slot.
@@ -178,6 +188,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   c.passes.add(fieldCtl.debug, { scene: true });
   // VFX lanes: transparent slot, after the cube (opaque) and background filled the depth.
   c.passes.add(layer, { scene: true }); // simulate once (compute node), draw per view
+  // T414: lit lanes (Voxels) draw into the G-buffer in the opaque queue, before the lighting
+  c.passes.add(opaqueViewVfxLayer(layer), { scene: true });
   // Free particles (stage 1's 1M particles as a lane): draws the Engine-hosted simulation in
   // the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
   const free = createFreeParticlesPass({
@@ -198,6 +210,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   // Params of this view (namespaces `background`, `vfx.<lane>`), driven by the MIDI targets.
   const params = createParamRegistry();
   registerParamSet(params, c.background);
+  registerParamSet(params, c.lighting); // T414 `lighting.*`
   for (const s of paramSetsVfxLayer(layer)) registerParamSet(params, s);
   registerParamSet(params, fieldCtl.pass.params);
   registerParamSet(params, free.params);
