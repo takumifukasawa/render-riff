@@ -9,7 +9,8 @@
  * plus `"scene": {"name", "scene"}` = the authored scene the output last rendered (SC01, decision
  * 0014 "included in last-good": the output shows it at start before the editor links, and a bad
  * scene file starts from it), and `"restoring": true` while a restore at start has not yet reached a stable picture (the
- * crash-loop breaker, R401: a start that finds it set starts without the saved sources).
+ * crash-loop breaker, R401: a start that finds it set starts without the saved sources), and
+ * `"stage3Open": <bool>` = whether the stage-3 view was open (R413; reopened at start).
  *
  * Pure (no fs, no GPU): the renderer builds it, main validates it with `parseLastGood` before it
  * touches the disk, and both read it back through the same function (a bad / foreign file is
@@ -49,6 +50,11 @@ export interface LastGood {
   restoring?: true;
   /** SC01: the authored scene the output window last received (absent = none yet). */
   scene?: LastGoodScene;
+  /**
+   * R413 (review 4b F1): the stage-3 view was open (it draws the scene's meshes, lights, shadows
+   * and SDF objects): a restart reopens it. Absent (older files) = closed, as before.
+   */
+  stage3Open?: boolean;
 }
 
 export interface LastGoodScene {
@@ -79,6 +85,7 @@ export function parseLastGood(raw: unknown): LastGood | null {
   if (r['version'] !== LAST_GOOD_VERSION) return null;
   const out = emptyLastGood();
   if (r['restoring'] === true) out.restoring = true;
+  if (typeof r['stage3Open'] === 'boolean') out.stage3Open = r['stage3Open'];
   const src = r['sources'];
   if (typeof src === 'object' && src !== null) {
     for (const [id, text] of Object.entries(src).slice(0, MAX_ENTRIES)) {

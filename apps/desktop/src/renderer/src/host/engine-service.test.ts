@@ -807,6 +807,40 @@ describe('engine service last-good restore (R401)', () => {
     expect(s.compile).toHaveBeenCalledTimes(1);
   });
 
+  it('R413 (R411 residual): an SDF auto-load runs under the crash-loop marker, its text in the file', async () => {
+    const lg = deferredLastGood({ version: 1, sources: {}, params: {}, scene: sdfScene });
+    const sk = sdfSketch();
+    const s = setup({ ok: true, lastGood: lg.api, sketch: sk.api });
+    let savedAtCompile: LastGood | undefined;
+    s.compile.mockImplementationOnce(async (req: CompileRequest) => {
+      savedAtCompile = lg.saved.at(-1);
+      return {
+        sketchPath: req.sketchPath,
+        fragmentId: req.fragmentId,
+        revision: req.revision,
+        result: { wgsl: '/* wgsl */', diagnostics: [], map: [] } as never,
+        hostError: null,
+        timing: { convertMs: 1, utilityRoundTripMs: 2, ipcRoundTripMs: 3 },
+        wasmLoads: 1,
+      };
+    });
+    lg.release();
+    ready(s);
+    await s.service.restored;
+    frame(s);
+    await vi.waitFor(() => expect(s.compile).toHaveBeenCalled());
+    // a crash or GPU hang from here on: the next start finds the marker and this source, and
+    // skips both (the breaker test above: a skipped SDF source is not auto-loaded either)
+    expect(savedAtCompile?.restoring).toBe(true);
+    expect(Object.keys(savedAtCompile?.sources ?? {})).toEqual([SDF_ID]);
+    for (let i = 0; i < 10; i++) await tick();
+    s.hud();
+    expect(lg.saved.at(-1)!.restoring).toBe(true); // no good frames yet
+    (s.host.skipper as { rendered: number }).rendered += 200;
+    s.hud();
+    expect(lg.saved.at(-1)!.restoring).toBeUndefined();
+  });
+
   it('a restore that never ran (engine not ready in time) does not block the SDF auto-load', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {

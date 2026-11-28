@@ -9,7 +9,9 @@ import type { MonitorName } from '../../../shared/monitors';
 import type { PreloadApi, SketchApi } from '../../../shared/preload-api';
 import { parseLastGood, type LastGood, type LastGoodParam } from '../../../shared/last-good';
 import {
+  type ParamDecl,
   type ParamValue,
+  coerce,
   setParamAny,
   createParamRegistry,
   registerParamSet,
@@ -77,6 +79,9 @@ import {
 import { MEASURE_COUNT, runMeasure } from '../live/measure';
 import { applyFieldUpdate } from '../stage3/field/active-field';
 import { createStage3Runtime, STAGE3_AUTOSHOW, type Stage3Runtime } from '../stage3/stage3-runtime';
+import { LIGHTING_PARAMS } from '../stage3/scene/lighting-params';
+import { SHADOW_PARAMS } from '../stage3/scene/shadow-params';
+import { SDF_PARAMS } from '../stage3/scene/sdf-params';
 import { applyLaneUpdate } from '../stage3/vfx/active-layer';
 import {
   createUserPassApply,
@@ -199,6 +204,17 @@ const USER_PASS_FUNCTION_IDS = [
 /** T416: an SDF map file's function id (`sdf.<name>`). */
 const isSdfMapId = (id: string): boolean => sdfMapFileOf(id) !== null;
 
+/**
+ * R413 (review 4b F1): stage-3 params the editor sets while the view is closed (the Inspector's
+ * Lighting / Shadow / SDF sections): checked against their declaration, kept in `paramState` and
+ * applied when the view opens (and saved in last-good meanwhile).
+ */
+const CLOSED_VIEW_PARAMS: ReadonlyMap<string, ParamDecl> = new Map(
+  [LIGHTING_PARAMS, SHADOW_PARAMS, SDF_PARAMS].flatMap((schema) =>
+    schema.params.map((p): [string, ParamDecl] => [`${schema.id}.${p.id}`, p]),
+  ),
+);
+
 /** Slot meters in the editor: at most this often (ms). */
 const MIDI_STATE_MS = 33;
 
@@ -306,6 +322,26 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           applied.set(id, text);
           void saveLastGood();
         },
+        // R413 (R411 residual): an auto-loaded file was never in last-good, so the start restore's
+        // marker did not cover it: the same marker around its apply, with its text in the file, so
+        // a start after a crash / GPU hang skips it (`restore.skipped`, `hasSource` above)
+        guardAutoApply: async (id, text, run) => {
+          const mine = !applied.has(id) && !userApplied.has(id);
+          if (mine) applied.set(id, text);
+          autoGuard.running++;
+          autoGuard.baseFrame = null;
+          try {
+            await saveLastGood();
+            const status = await run();
+            if (status !== 'applied' && mine && !userApplied.has(id) && applied.get(id) === text)
+              applied.delete(id);
+            return status;
+          } finally {
+            autoGuard.running--;
+            autoGuard.baseFrame = statsRenderHost(d.host).rendered;
+            void saveLastGood();
+          }
+        },
       })
     : null;
   let sdfScanned = -1;
@@ -361,12 +397,24 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     baseFrame: null,
   };
   let savedParams = '';
+  let savedStage3Open = false;
   let lastSaveAt = -Infinity;
+  /**
+   * R413 (R411 residual): crash-loop marker around SDF map auto-loads (files never in last-good):
+   * `running` applies in flight; `baseFrame` = host frame count when the last one ended (the
+   * marker goes RESTORE_STABLE_FRAMES later, like the start restore's).
+   */
+  const autoGuard: { running: number; baseFrame: number | null } = { running: 0, baseFrame: null };
   // SC01: the scene mirror (decision 0014 Q17: the editor owns the scene, this window renders the
   // last one it received); saved in last-good with the params, restored at start
   const sceneMirror = createSceneMirror();
   let savedSceneRevision = sceneMirror.revision;
   const lastGoodApi = d.lastGood;
+  /**
+   * R413: the saved last-good file was read (or there is none): from then on an open / close of
+   * the stage-3 view is saved at once (before, a save could only drop what the file holds).
+   */
+  let lastGoodRead = !lastGoodApi || MEASURE_COUNT > 0;
   const readParams = (): void => {
     for (const [id, v] of Object.entries(d.host.post.values())) paramState[id] = v as LastGoodParam;
     const hud = runtime?.snapshot().params;
@@ -381,13 +429,18 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       version: 1,
       sources: Object.fromEntries(applied),
       params: { ...paramState },
-      ...(restore.state === 'restoring' ? { restoring: true as const } : {}),
+      ...(restore.state === 'restoring' || autoGuard.running > 0 || autoGuard.baseFrame !== null
+        ? { restoring: true as const }
+        : {}),
       ...(sceneMirror.source !== 'none' && sceneMirror.name !== null
         ? { scene: { name: sceneMirror.name, scene: sceneMirror.scene } }
         : {}),
+      // R413: a reopen the start restore is about to do counts as open (a save meanwhile keeps it)
+      stage3Open: stage3Open || reopenPending,
     };
     savedParams = JSON.stringify(doc.params);
     savedSceneRevision = sceneMirror.revision;
+    savedStage3Open = doc.stage3Open === true;
     lastSaveAt = Date.now();
     return lastGoodApi
       .save(doc)
@@ -397,7 +450,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const saveParamsIfChanged = (): void => {
     readParams();
     if (!lastGoodApi || Date.now() - lastSaveAt < 1000) return;
-    if (JSON.stringify(paramState) !== savedParams || sceneMirror.revision !== savedSceneRevision)
+    if (
+      JSON.stringify(paramState) !== savedParams ||
+      sceneMirror.revision !== savedSceneRevision ||
+      (stage3Open || reopenPending) !== savedStage3Open
+    )
       void saveLastGood();
   };
 
@@ -497,6 +554,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   // --- stage 3 -------------------------------------------------------------------------------
   let stage3Open = d.stage3Open ?? STAGE3_AUTOSHOW;
+  /** R413: the editor opened / closed the view this session (the start restore never overrides it). */
+  let userStage3 = false;
+  /** R413: the start restore will reopen the view (saved last-good `stage3Open`). */
+  let reopenPending = false;
+  /** R413: monitor windows asked for while the view was closed: opened with it. */
+  const pendingMonitors = new Set<MonitorName>();
   const monitors = new Map<MonitorName, { win: MonitorWindow; detach: () => void }>();
   let runtime: Stage3Runtime | null = null;
   let sceneSettings: SceneViewSettings = { ...DEFAULT_SCENE_SETTINGS };
@@ -558,9 +621,21 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // the monitors show views of the stage-3 runtime: they close with it (R401)
     if (!open) for (const m of [...monitors.keys()]) closeMonitor(m, true);
     endpoint.emit({ type: 'stage3.open', open });
+    // R413: monitor windows asked for while it was closed
+    if (open)
+      for (const m of [...pendingMonitors]) {
+        pendingMonitors.delete(m);
+        setMonitorOpen(m, true);
+      }
+    // R413 (review 4b F1): a restart comes back with the view as it is now
+    if (lastGoodRead) void saveLastGood();
   };
   endpoint.emit({ type: 'stage3.open', open: stage3Open });
-  endpoint.onCommand('stage3.setOpen', ({ open }) => setStage3Open(open));
+  endpoint.onCommand('stage3.setOpen', ({ open }) => {
+    userStage3 = true;
+    reopenPending = false;
+    setStage3Open(open);
+  });
   endpoint.onCommand('stage3.input', ({ input }) => runtime?.input(input));
   endpoint.onCommand('stage3.orientationMode', ({ mode }) => runtime?.setOrientationMode(mode));
   endpoint.onCommand('field.action', ({ action }) => runtime?.fieldAction(action));
@@ -573,8 +648,22 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       setParamAny(d.host.panic.set, id.slice('panic.'.length), value);
       return;
     }
-    if (!runtime?.setParam(id, value))
-      console.warn(`[engine] param.set: no param ${id} (stage-3 view closed?)`);
+    if (runtime) {
+      if (!runtime.setParam(id, value)) console.warn(`[engine] param.set: no param ${id}`);
+      return;
+    }
+    // R413 (review 4b F1): the view is closed: a Lighting / Shadow / SDF value waits for it
+    const decl = CLOSED_VIEW_PARAMS.get(id);
+    if (!decl) {
+      console.warn(`[engine] param.set: ${id} needs the stage-3 view (closed)`);
+      return;
+    }
+    const c = coerce(decl, value);
+    if (!c.ok) {
+      console.warn(`[engine] param.set: ${id}: ${c.error}`);
+      return;
+    }
+    paramState[id] = (Array.isArray(c.value) ? [...c.value] : c.value) as LastGoodParam;
   });
 
   const setLut = (path: string) =>
@@ -652,11 +741,16 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     emitMonitors();
   };
   const setMonitorOpen = (m: MonitorName, open: boolean) => {
-    if (!open) return closeMonitor(m, true);
+    if (!open) {
+      pendingMonitors.delete(m);
+      return closeMonitor(m, true);
+    }
     if (monitors.has(m)) return;
     if (!stage3Open) {
-      // R401: the monitors are views of the stage-3 runtime; without it they would stay black
-      console.warn(`[engine] monitor ${m}: open the stage-3 view first`);
+      // R401: the monitors are views of the stage-3 runtime; without it they would stay black.
+      // R413 (review 4b F1): the request is kept and the window opens with the view.
+      pendingMonitors.add(m);
+      console.info(`[engine] monitor ${m}: opens with the stage-3 view`);
       emitMonitors(); // the editor's button goes back to the real (closed) state
       return;
     }
@@ -784,6 +878,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       restore.state = 'restored';
       void saveLastGood();
     }
+    if (
+      autoGuard.running === 0 &&
+      autoGuard.baseFrame !== null &&
+      statsRenderHost(d.host).rendered - autoGuard.baseFrame >= RESTORE_STABLE_FRAMES
+    ) {
+      autoGuard.baseFrame = null;
+      void saveLastGood();
+    }
   }, HUD_MS);
 
   // --- restore the last-good document at start (T410) -------------------------------------------
@@ -818,23 +920,28 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     lastGoodApi && MEASURE_COUNT <= 0
       ? (async () => {
           const saved = parseLastGood(await lastGoodApi.load().catch(() => null));
+          lastGoodRead = true;
           if (!saved) return;
           // the scene first: every save below writes the mirror's scene back
           if (saved.scene && restoreSceneMirror(sceneMirror, saved.scene))
             savedSceneRevision = sceneMirror.revision;
           await restoreParams(saved.params);
           const sources = Object.entries(saved.sources).filter(([id]) => applierOf(id));
+          // R413 (review 4b F1): the stage-3 view was open; reopened under the marker below (a
+          // view the editor opened / closed meanwhile is the user's choice and stays)
+          const reopen = saved.stage3Open === true && !userStage3 && !stage3Open;
           if (saved.restoring) {
             restore.state = 'skipped';
             restore.skipped = sources.map(([id]) => id);
             console.warn(
-              `[engine] last-good: the previous start did not survive restoring its sources; started without them (${restore.skipped.join(', ')})`,
+              `[engine] last-good: the previous start did not survive restoring its sources; started without them (${restore.skipped.join(', ')})${reopen ? '; the stage-3 view stays closed' : ''}`,
             );
             await saveLastGood(); // clears the marker (and drops the sources: they are not live)
             return;
           }
           for (const [id, v] of sources) if (!userApplied.has(id)) applied.set(id, v);
-          if (sources.length === 0) return;
+          if (sources.length === 0 && !reopen) return;
+          reopenPending = reopen;
           if (!(await whenEngineReady(engine, 30_000))) {
             // R411 (review 4b F4): the restore never ran; SDF map texts that never went live must
             // not block their files' auto-load (the other texts stay for the next start)
@@ -845,6 +952,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           }
           restore.state = 'restoring';
           await saveLastGood(); // the marker is on disk before any saved code runs
+          // the stage-3 view first (the restored surface / SDF sources then draw in it)
+          if (reopenPending && !userStage3) {
+            reopenPending = false;
+            setStage3Open(true);
+          }
+          reopenPending = false;
           for (const [id, text] of sources) {
             if (userApplied.has(id)) continue; // the editor applied this function meanwhile
             const apply = applierOf(id)!;

@@ -3,8 +3,11 @@
  * (host/editor-boot.ts `onSceneFramePort`). Test builds also expose `window.__renderRiffSceneTab`
  * (stats + a pixel sample of the tab's canvas) for the e2e and the budget script.
  */
+import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { onSceneFramePort } from '../host/editor-boot';
 import { getEngineClient, latestEvent } from '../host/engine-client';
+import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
+import { subscribeEditorScene } from '../scene/scene-store';
 import type { Handle } from './gizmo-math';
 import { getGizmoSettingsStore } from './gizmo-settings';
 import { clientHandles, clientPoint, gizmoView } from './gizmo-view';
@@ -15,6 +18,12 @@ import {
   type SceneTabClient,
   type SceneTabClientStats,
 } from './scene-tab-client';
+import {
+  createStage3ClosedNotice,
+  monitorWaitsEntry,
+  noteSceneOpsStage3ClosedNotice,
+  noteStage3OpenStage3ClosedNotice,
+} from './stage3-closed-notice';
 
 const TEST_HOOKS =
   import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
@@ -66,8 +75,26 @@ export function bootSceneTab(): void {
   // Window > Scene Monitor Window: the separate monitor window (flip the engine side's state)
   window.api?.menu?.onSceneMonitorToggle?.(() => {
     const open = latestEvent('monitor.state')?.open.scene ?? false;
+    // R413: while the stage-3 view is closed the output opens the window with the view: say so
+    if (!open && latestEvent('stage3.open')?.open === false)
+      appendConsoleLog(getConsoleLog(), monitorWaitsEntry('scene'));
     getEngineClient().send({ type: 'monitor.setOpen', monitor: 'scene', open: !open });
   });
+  // R413 (review 4b F1): a cube / light / SDF object added while the stage-3 view is closed does
+  // not show on the output: one Console line per closed period says why
+  const notice = createStage3ClosedNotice();
+  getEngineClient().on('stage3.open', (e) => noteStage3OpenStage3ClosedNotice(notice, e.open));
+  const watchScene = () => {
+    const scene = getEditorScene();
+    if (!scene) return;
+    subscribeEditorScene(scene.store, (ch) => {
+      if (ch.kind !== 'ops' || ch.layer !== 'scene') return;
+      const entry = noteSceneOpsStage3ClosedNotice(notice, ch.ops);
+      if (entry) appendConsoleLog(getConsoleLog(), entry);
+    });
+  };
+  if (getEditorScene()) watchScene();
+  else onEditorSceneReady(watchScene);
   if (TEST_HOOKS) window.__renderRiffSceneTab = sceneTabTestHook(c);
 }
 

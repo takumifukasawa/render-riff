@@ -59,7 +59,10 @@ export function createAppPanels(): PanelRegistry {
     [P.timeline]: placeholderPanel('Timeline — later'),
     // SC08: the output's scene view streamed into the tab (scene-view/SceneViewPanel.tsx)
     [P.sceneView]: SceneViewPanel,
-    [P.gameView]: placeholderPanel('Game view — 4b (the projector shows it)'),
+    // R413 (review 4b F6): no preview yet (docs/tech-debt.md "Game view tab has no preview")
+    [P.gameView]: placeholderPanel(
+      'Game view: not previewed here yet. The output window shows the game picture.',
+    ),
     [P.showDeck]: slotPanel(P.showDeck),
   };
   for (const { id, title } of PANELS) registerPanel(reg, { id, title, component: components[id] });

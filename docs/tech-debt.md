@@ -62,3 +62,8 @@ Entries below use one heading per item (date + title).
 - Map files stay registered as editor functions once referenced in a session, and the engine keeps their slots (no unload when the last entity goes). Fix: drop slots unused for a while (and unregister when no tab shows them).
 - The proxy box is clipped by the far plane like any mesh; an object whose box reaches beyond the far plane loses the back-face fragments there. Fix: draw front faces when the camera is outside, or clamp in the vertex stage.
 - `validateWgsl` covers the SDF / mesh / G-buffer library WGSL only; the lighting / shadow / bloom / tonemap modules are assembled inside their builders. Fix: export their assembled WGSL (or a builder per module) and add them to `utility/library-wgsl.test.ts`.
+
+## 2026-11-29 Game view tab has no preview (R413, review 4b F6)
+- The editor's Game view tab is a placeholder that points to the output window (the projector), which shows the game picture (and the Game monitor window, while the stage-3 view is open).
+- Not built in R413: a preview needs a second transferred-bitmap stream (the SC08 frame port carries only the scene view's frames and acks by seq), a `createImageBitmap` of the game canvas on the output every frame it is shown, and its own size / visibility requests. That is new work on the frame protocol, not a review fix; the picture it would show is already visible.
+- Fix: tag frames per view on the frame port (or a third channel per link) and reuse `scene-tab-stream.ts` / `scene-tab-client.ts` for a `game` view (no camera, no gizmo); only while the tab is visible.
