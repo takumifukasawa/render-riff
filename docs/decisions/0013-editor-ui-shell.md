@@ -42,3 +42,11 @@ Every stage added its controls to one operator row under the editor (`layout/Ope
 ## Revisit when
 - The user has tried the shell: adjust the placement and the look before 4b.
 - The proposed keys clash with CodeMirror or macOS. Proposed: F5 layout, Option+1..9 set list, Enter go, Ctrl+Tab function, Cmd+. bypass, Cmd+Shift+. black.
+
+## Addendum (U02, 2026-11-28): docking library
+- **Chosen: dockview** (`dockview-react` 8.x, MIT, zero runtime dependencies, React 16-19 peer range, latest release 2026-11-25). Tabs, splits, drag-and-drop, `toJSON` / `fromJSON` layouts; its CSS has no backdrop filter (checked by `styles/no-backdrop-filter.test.ts`). Our state wraps its JSON in a versioned envelope (`shared/ui-layout.ts`).
+- **Rejected: flexlayout-react** (MIT, React 18/19, also fits). Its JSON model with relative weights is nicer for hand-written defaults, but dockview has the larger user base, a React panel API with no model class to drive, and room for popout / floating groups later.
+- **Rejected: own split/tab layout.** Both libraries fit the requirements; drag-and-drop docking is the expensive part to write.
+- Panels are rendered once into kept-alive portals and moved between dock panels, so switching layouts (which rebuilds the dock) never remounts the code editor or the controls.
+- Tabs cannot be closed and floating groups / the tab context menu are off until a panel menu exists to bring a panel back.
+- Default layout at first start: Show (closest to the pre-U02 window). Revisit with the user.

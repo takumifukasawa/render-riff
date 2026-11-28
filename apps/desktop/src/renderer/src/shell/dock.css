@@ -1,0 +1,26 @@
+/*
+ * Dock chrome (U02): dockview's dark theme re-pointed at the --vj-* tokens (ADR 0003), dense.
+ * Contrast (decision 0013): tab text >= 4.5:1, splitters / focus edges >= 3:1 on --vj-panel;
+ * text never under 11 px. No backdrop filter.
+ */
+.rr-dock {
+  --dv-group-view-background-color: var(--vj-panel);
+  --dv-tabs-and-actions-container-background-color: var(--vj-panel-header);
+  --dv-tabs-and-actions-container-height: 26px;
+  --dv-tabs-and-actions-container-font-size: 12px;
+  --dv-activegroup-visiblepanel-tab-background-color: var(--vj-panel);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--vj-panel-header);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--vj-panel);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--vj-panel-header);
+  --dv-activegroup-visiblepanel-tab-color: var(--vj-fg);
+  --dv-activegroup-hiddenpanel-tab-color: var(--vj-panel-fg-muted);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--vj-panel-fg);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--vj-panel-fg-muted);
+  --dv-tab-divider-color: var(--vj-panel-border);
+  --dv-separator-border: var(--vj-control-border);
+  --dv-paneview-header-border-color: var(--vj-control-border);
+  --dv-active-sash-color: var(--vj-control-border);
+  --dv-drag-over-background-color: rgb(107 114 128 / 0.35);
+  --dv-drag-over-border-color: var(--vj-control-border);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}

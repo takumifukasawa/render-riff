@@ -70,14 +70,15 @@ export function ParamColor(p: { spec: ColorSpec; value: unknown; testId: string 
 }
 
 /**
- * A collapsed group of controls (off by default). Opened, it floats above the operator panel
- * (which sits at the bottom edge) instead of growing it: the panel must not cover the editor.
+ * A collapsed group of controls (off by default). Opened, it takes its own row inside the
+ * Controls panel (U02: the panel is a dock panel that scrolls, so it never covers the editor; a
+ * popup floating above it would be clipped by the panel).
  */
 export function ParamGroup(p: { summary: string; testId: string; children: React.ReactNode }) {
   return (
-    <details data-testid={p.testId} className="relative">
+    <details data-testid={p.testId} className="open:basis-full">
       <summary className="cursor-pointer text-neutral-400">{p.summary}</summary>
-      <div className="border-vj-panel-border bg-vj-panel absolute bottom-full left-0 z-20 flex w-max max-w-[90vw] flex-wrap items-center gap-2 border p-2">
+      <div className="border-vj-panel-border bg-vj-panel mt-1 flex max-w-full flex-wrap items-center gap-2 border p-2">
         {p.children}
       </div>
     </details>

@@ -21,6 +21,10 @@ import { useDebugViewToggle } from './capture/view/shortcut';
 import { execCommand } from './commands/registry';
 import { getWindowCommands, useCommand, useKeymap } from './commands/window-commands';
 import { OperatorPanel } from './layout/OperatorPanel';
+import { createAppPanels, PanelSlotsContext } from './shell/app-panels';
+import { DockShell } from './shell/DockShell';
+import { PANEL_IDS } from './shell/layouts';
+import { useUiLayout } from './shell/useUiLayout';
 import { EngineStatusLine } from './engine/EngineView';
 import { getEngineClient, useEngineEvent } from './host/engine-client';
 import { MEASURE_COUNT } from './live/measure';
@@ -52,6 +56,9 @@ const TEST_HOOKS =
   import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
 
 const NO_SAMPLES: readonly ApplySample[] = [];
+
+/** The editor window's panels (U02); one registry per page. */
+const APP_PANELS = createAppPanels();
 
 /**
  * UI <- engine wiring, once per page: a function's diagnostics (also from applies the editor did
@@ -91,6 +98,7 @@ export function App() {
   usePanicKeys();
   const [debugOpen, toggleDebug] = useDebugViewToggle();
   const [stage3Open] = useStage3Toggle();
+  const ui = useUiLayout();
   const registry = appRegistry();
   const sessions = getFunctionSessions();
   const [functions, setFunctions] = useState<readonly EditableFunction[]>(() =>
@@ -248,9 +256,10 @@ export function App() {
     return (
       <LoadScreen message={file.loadError} apiMissing={file.apiMissing} onRetry={file.retry} />
     );
-  return (
-    <main className="flex h-screen flex-col bg-black">
-      <div className="min-h-0 flex-1">
+  const slots = {
+    // the stage: code over the image (overlay) or side by side (split, Cmd/Ctrl+Shift+L)
+    [PANEL_IDS.code]: (
+      <div className="relative h-full w-full bg-black">
         <Stage
           mode={look.mode}
           visual={
@@ -274,6 +283,41 @@ export function App() {
           }
         />
       </div>
+    ),
+    // every operator control as one panel until U03 splits it into the Inspector
+    [PANEL_IDS.controls]: (
+      <div className="bg-vj-panel min-h-full" data-slot="controls-panel">
+        <CaptureControls onOpenDebug={toggleDebug} />
+        <OperatorPanel
+          presetId={look.presetId}
+          onPreset={look.choose}
+          mode={look.mode}
+          onToggleLayout={look.toggleLayout}
+          samples={samples}
+          debugOpen={debugOpen}
+          onToggleDebug={toggleDebug}
+          functionSwitcher={{ functions, activeId: active.id, dirtyIds, onSelect: selectFunction }}
+        />
+      </div>
+    ),
+  };
+  return (
+    <main
+      className="flex h-screen flex-col bg-black"
+      data-ui-layout={ui.state?.active ?? 'loading'}
+    >
+      <div className="min-h-0 flex-1">
+        {ui.state && (
+          <PanelSlotsContext.Provider value={slots}>
+            <DockShell
+              registry={APP_PANELS}
+              layout={ui.state.active}
+              docks={ui.state.docks}
+              onChange={ui.onDockChange}
+            />
+          </PanelSlotsContext.Provider>
+        )}
+      </div>
       <DiagnosticsPanel
         diagnostics={diagnostics}
         onRestartCompiler={() => {
@@ -292,17 +336,6 @@ export function App() {
         notice={fnNotice ?? file.notice}
         onReload={file.reload}
         onKeepMine={file.keepMine}
-      />
-      <CaptureControls onOpenDebug={toggleDebug} />
-      <OperatorPanel
-        presetId={look.presetId}
-        onPreset={look.choose}
-        mode={look.mode}
-        onToggleLayout={look.toggleLayout}
-        samples={samples}
-        debugOpen={debugOpen}
-        onToggleDebug={toggleDebug}
-        functionSwitcher={{ functions, activeId: active.id, dirtyIds, onSelect: selectFunction }}
       />
     </main>
   );

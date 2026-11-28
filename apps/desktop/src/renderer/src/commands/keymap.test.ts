@@ -107,6 +107,7 @@ describe('dispatchKey', () => {
       [ev('K', 'MS'), 'panic.blackout'],
       [ev('F', 'MS', 'KeyF'), 'function.next'],
       [ev('Ï', 'MSA', 'KeyF'), 'function.previous'],
+      [ev('F5'), 'layout.toggleShowProduction'],
     ];
     for (const p of PLATFORMS)
       for (const [e, id, args] of cases) {
