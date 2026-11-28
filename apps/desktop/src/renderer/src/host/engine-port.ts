@@ -1,15 +1,14 @@
 /**
  * This window's end of the editor <-> output channel (T411): the preload hands it over as a window
  * `message` tagged ENGINE_PORT_TAG (contextBridge cannot carry ports), now and after every new
- * link (either window reloaded). `cb` gets each port wrapped as an EndpointPort.
+ * link (either window reloaded). `cb` gets each port wrapped as an EndpointPort, plus the raw
+ * scene-view frame port of the same link (SC08, `ports[1]`; null when absent).
  */
 import { ENGINE_LINK_DOWN_TAG, ENGINE_PORT_TAG } from '../../../shared/app-windows';
 import { messagePortEndpoint, type EndpointPort } from './transport';
 
-const SPIKE_RAW_PORT = import.meta.env['VITE_RENDER_RIFF_TEST_HOOKS'] === '1';
-
 export function onEnginePort(
-  cb: (port: EndpointPort) => void,
+  cb: (port: EndpointPort, frames: MessagePort | null) => void,
   onLinkDown: () => void = () => {},
 ): () => void {
   const onMessage = (e: MessageEvent) => {
@@ -22,10 +21,7 @@ export function onEnginePort(
     if (data?.type !== ENGINE_PORT_TAG) return;
     const port = e.ports[0];
     if (!port) return;
-    // spike SC07 (test builds only): the raw port, so a probe can post transferables on it
-    if (SPIKE_RAW_PORT)
-      (window as { __renderRiffRawEnginePort?: MessagePort }).__renderRiffRawEnginePort = port;
-    cb(messagePortEndpoint(port));
+    cb(messagePortEndpoint(port), e.ports[1] ?? null);
   };
   window.addEventListener('message', onMessage);
   if (window.api?.engine) window.api.engine.requestPort();

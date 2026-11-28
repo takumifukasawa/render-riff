@@ -23,6 +23,7 @@ import { createCameraRig, pushCaptureCameraRig, frameCameraRig } from '../camera
 import { createFreeCamera, cameraToWorldFreeCamera } from '../camera/free-camera';
 import { CAMERA_UNIFORM_BYTES } from '../camera/uniforms';
 import {
+  createSceneCamera,
   createSceneView,
   DEFAULT_SCENE_SETTINGS,
   defaultSceneCameraState,
@@ -125,7 +126,7 @@ describe('scene view (T421)', () => {
     let game: { cam: typeof gameCam; cameraBuffer: GPUBuffer; capture: never } | null = null;
     const sv = createSceneView({
       host,
-      canvas,
+      surfaces: { tab: null, monitor: canvas },
       game: () => game,
       capturePose: () => null,
     });
@@ -164,5 +165,101 @@ describe('scene view (T421)', () => {
     expect(passes[0]!.removed).toBe(true);
     expect(buffers[0]!.destroy).toHaveBeenCalled();
     expect(context.unconfigure).toHaveBeenCalled();
+  });
+
+  it('SC08: the tab renders at its aspect fitted into preset x scale, canvas = render size; monitor mirrored; camera kept', () => {
+    const device = {
+      createBuffer: vi.fn(() => ({ destroy: vi.fn() })),
+      queue: { writeBuffer: () => {} },
+      limits: { maxTextureDimension2D: 8192 },
+    };
+    const textures = new Map<string, { label: string }>();
+    const contextOf = (name: string) => {
+      const tex = { label: name };
+      textures.set(name, tex);
+      return { getCurrentTexture: () => tex, unconfigure: vi.fn() };
+    };
+    let view: HostView | null = null;
+    const host = {
+      device,
+      preset: '1080p',
+      configureCanvas: vi.fn((c: { name: string }) => ({
+        context: contextOf(c.name),
+        format: 'bgra8unorm',
+      })),
+      viewRenderSize: (c: { width: number; height: number }, scale: number) => ({
+        width: c.width * scale,
+        height: c.height * scale,
+      }),
+      addPass: () => () => {},
+      addView: (v: HostView) => {
+        view = v;
+        return () => void (view = null);
+      },
+    } as unknown as RenderHost;
+    const tabCanvas = { name: 'tab', width: 300, height: 150 } as unknown as HTMLCanvasElement;
+    const monitor = {
+      name: 'monitor',
+      width: 300,
+      height: 150,
+      clientWidth: 640,
+      clientHeight: 360,
+      ownerDocument: { defaultView: { devicePixelRatio: 1 } },
+    } as unknown as HTMLCanvasElement;
+    let tabSize = { width: 3200, height: 1800 }; // a 1600 x 900 CSS tab at dpr 2
+    const onFrame = vi.fn();
+    const tab = { canvas: tabCanvas, size: () => tabSize, onFrame };
+    const rig = createCameraRig();
+    const game = {
+      cam: frameCameraRig(rig, 0, 1920, 1080),
+      cameraBuffer: {} as GPUBuffer,
+      capture: {} as never,
+    };
+    const camera = createSceneCamera();
+    const sv = createSceneView({
+      host,
+      surfaces: { tab, monitor: null },
+      camera,
+      game: () => game,
+      capturePose: () => null,
+    });
+    expect(sv.free).toBe(camera.free);
+    const v = view! as HostView;
+    expect(v.output()).toBe(textures.get('tab'));
+    expect(v.resolution!()).toEqual({ width: 1920, height: 1080 });
+    expect([tabCanvas.width, tabCanvas.height]).toEqual([960, 540]);
+    expect(sv.renderSize()).toEqual({ width: 960, height: 540 });
+    expect(v.monitor!()).toBeNull();
+    v.afterSubmit!();
+    expect(onFrame).toHaveBeenCalledTimes(1);
+    // a tall, small tab: its own aspect, below the preset box
+    tabSize = { width: 400, height: 800 };
+    v.output();
+    expect(v.resolution!()).toEqual({ width: 400, height: 800 });
+    expect([tabCanvas.width, tabCanvas.height]).toEqual([200, 400]);
+    // the monitor opens too: the view stays in the tab's canvas and is presented into the monitor
+    sv.setSurfaces({ tab, monitor });
+    v.output();
+    expect(v.monitor!()).toBe(textures.get('monitor'));
+    // the tab hides: the monitor becomes the main target (preset resolution, CSS x dpr canvas)
+    sv.setSurfaces({ tab: null, monitor });
+    expect(v.output()).toBe(textures.get('monitor'));
+    expect(v.resolution!()).toBeNull();
+    expect([monitor.width, monitor.height]).toEqual([640, 360]);
+    expect(v.monitor!()).toBeNull();
+    v.afterSubmit!();
+    expect(onFrame).toHaveBeenCalledTimes(1);
+    sv.input({ kind: 'wheel', deltaY: 300 });
+    const moved = cameraToWorldFreeCamera(camera.free);
+    sv.dispose();
+    // a new view with the same camera starts where the user left it
+    createSceneView({
+      host,
+      surfaces: { tab, monitor: null },
+      camera,
+      game: () => game,
+      capturePose: () => null,
+    });
+    expect(cameraToWorldFreeCamera(camera.free)).toEqual(moved);
   });
 });

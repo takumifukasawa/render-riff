@@ -34,6 +34,17 @@ export function presetSize(preset: RenderResolutionPreset, canvas: Size): Size {
   return { ...FIXED[preset] };
 }
 
+/**
+ * SC08: a base size of `target`'s aspect that fits in `box` (never larger than `target`): the
+ * scene view tab renders at its own aspect (no letterbox), at most at the preset's size.
+ */
+export function fitResolution(target: Size, box: Size): Size {
+  const w = Math.max(1, target.width);
+  const h = Math.max(1, target.height);
+  const k = Math.min(1, box.width / w, box.height / h);
+  return { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) };
+}
+
 export interface Rect {
   x: number;
   y: number;

@@ -64,15 +64,21 @@ const live = (role: AppRole): BrowserWindow | null => {
   const w = wins[role];
   return w && !w.isDestroyed() ? w : null;
 };
-const linker = createPortLinker<Electron.MessagePortMain>({
-  makeChannel: () => new MessageChannelMain(),
-  send: (role, port) => {
+// One link = two channels: the protocol channel and the scene-view frame channel (SC08: the
+// output posts transferred ImageBitmaps on it, the editor acks), both replaced on every link.
+const linker = createPortLinker<Electron.MessagePortMain[]>({
+  makeChannel: () => {
+    const msg = new MessageChannelMain();
+    const frames = new MessageChannelMain();
+    return { port1: [msg.port1, frames.port1], port2: [msg.port2, frames.port2] };
+  },
+  send: (role, ports) => {
     const w = live(role);
     if (!w) return false;
-    w.webContents.postMessage(CHANNELS.enginePort, null, [port]);
+    w.webContents.postMessage(CHANNELS.enginePort, null, ports);
     return true;
   },
-  close: (port) => port.close(),
+  close: (ports) => ports.forEach((p) => p.close()),
   down: (role) => {
     if (role !== 'output') return;
     const w = live('editor');
@@ -242,6 +248,8 @@ void app.whenReady().then(() => {
         undefined,
         // U07: Window > Panels: the editor window shows the panel (command `panel.show`)
         (id) => live('editor')?.webContents.send(CHANNELS.menuShowPanel, id),
+        // SC08: the separate scene monitor window (the scene view itself is a dock tab)
+        () => live('editor')?.webContents.send(CHANNELS.menuSceneMonitor),
       ),
     ),
   );

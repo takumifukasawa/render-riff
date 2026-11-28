@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RENDER_RESOLUTION,
+  fitResolution,
   isRenderResolutionPreset,
   letterbox,
   presetSize,
@@ -17,6 +18,18 @@ describe('render resolution', () => {
     expect(presetSize('native', { width: 0, height: 0 })).toEqual({ width: 1, height: 1 });
     expect(isRenderResolutionPreset('4k')).toBe(true);
     expect(isRenderResolutionPreset('8k')).toBe(false);
+  });
+
+  it('SC08 fitResolution: the target aspect inside the box, never above the target', () => {
+    const box = { width: 1920, height: 1080 };
+    expect(fitResolution({ width: 3200, height: 1800 }, box)).toEqual(box);
+    expect(fitResolution({ width: 2000, height: 2000 }, box)).toEqual({
+      width: 1080,
+      height: 1080,
+    });
+    expect(fitResolution({ width: 4000, height: 1000 }, box)).toEqual({ width: 1920, height: 480 });
+    expect(fitResolution({ width: 800, height: 600 }, box)).toEqual({ width: 800, height: 600 });
+    expect(fitResolution({ width: 0, height: 0 }, box)).toEqual({ width: 1, height: 1 });
   });
 
   it('letterbox: same size = full target; wider target = pillarbox; taller = letterbox', () => {

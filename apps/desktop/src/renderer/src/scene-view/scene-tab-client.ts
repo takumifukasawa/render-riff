@@ -1,0 +1,172 @@
+/**
+ * EDITOR side of the Scene view tab (SC08, decision 0014 addendum Q16): what the tab asks of the
+ * output (`sceneTab.set {open, width, height}`: shown + its pixel size; a resize is debounced,
+ * show / hide is sent at once, and the state is sent again on every new link) and the receiver
+ * of the frames on the link's frame port (host/scene-tab-stream.ts), drawn into the tab's
+ * `bitmaprenderer` canvas. One per editor page (`getSceneTabClient`); the panel attaches its
+ * canvas and reports its size (null = hidden: another tab, panel closed, layout without it,
+ * window hidden).
+ *
+ * Plain data + functions (no class).
+ */
+import type { EngineCommand } from '../host/protocol';
+import type { Size } from '../host/render-resolution';
+import {
+  createFrameReceiver,
+  setPortFrameReceiver,
+  subscribeFrameReceiver,
+  type FrameReceiver,
+  type FrameReceiverStats,
+  type PortLike,
+} from '../host/scene-tab-stream';
+
+/** Resize -> new size to the output after this quiet time (ms). */
+export const SCENE_TAB_RESIZE_DEBOUNCE_MS = 120;
+
+export type SceneTabClient = {
+  readonly send: (cmd: EngineCommand) => void;
+  readonly setTimer: (cb: () => void, ms: number) => unknown;
+  readonly clearTimer: (h: unknown) => void;
+  readonly debounceMs: number;
+  /** The tab's current pixel size (null = hidden). */
+  view: Size | null;
+  /** What the output was last told (null = closed / nothing yet on this link). */
+  sent: Size | null;
+  timer: unknown;
+  linked: boolean;
+  /** The tab's canvas (bitmaprenderer) while mounted. */
+  canvas: HTMLCanvasElement | null;
+  context: ImageBitmapRenderingContext | null;
+  readonly receiver: FrameReceiver;
+  readonly listeners: Set<() => void>;
+};
+
+export type SceneTabClientOptions = {
+  send: (cmd: EngineCommand) => void;
+  setTimeout?: (cb: () => void, ms: number) => unknown;
+  clearTimeout?: (h: unknown) => void;
+  debounceMs?: number;
+};
+
+export function createSceneTabClient(o: SceneTabClientOptions): SceneTabClient {
+  const c: SceneTabClient = {
+    send: o.send,
+    setTimer: o.setTimeout ?? ((cb, ms) => setTimeout(cb, ms)),
+    clearTimer: o.clearTimeout ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>)),
+    debounceMs: o.debounceMs ?? SCENE_TAB_RESIZE_DEBOUNCE_MS,
+    view: null,
+    sent: null,
+    timer: null,
+    linked: false,
+    canvas: null,
+    context: null,
+    receiver: createFrameReceiver({
+      draw: (bitmap) => {
+        if (!c.context) return false;
+        c.context.transferFromImageBitmap(bitmap);
+        return true;
+      },
+    }),
+    listeners: new Set(),
+  };
+  subscribeFrameReceiver(c.receiver, () => notify(c));
+  return c;
+}
+
+function notify(c: SceneTabClient): void {
+  for (const l of [...c.listeners]) l();
+}
+
+function cancelTimer(c: SceneTabClient): void {
+  if (c.timer === null) return;
+  c.clearTimer(c.timer);
+  c.timer = null;
+}
+
+function flush(c: SceneTabClient): void {
+  cancelTimer(c);
+  if (!c.linked) return;
+  const v = c.view;
+  if (!v) {
+    if (c.sent === null) return;
+    c.sent = null;
+    c.send({ type: 'sceneTab.set', open: false, width: 1, height: 1 });
+    return;
+  }
+  if (c.sent && c.sent.width === v.width && c.sent.height === v.height) return;
+  c.sent = { ...v };
+  c.send({ type: 'sceneTab.set', open: true, width: v.width, height: v.height });
+}
+
+/**
+ * The tab's pixel size now (null = hidden). Showing or hiding is sent at once; a new size while
+ * shown waits until the size has been still for `debounceMs`.
+ */
+export function setViewSceneTabClient(c: SceneTabClient, size: Size | null): void {
+  const was = c.view;
+  if (was && size && was.width === size.width && was.height === size.height) return;
+  if (!was && !size) return;
+  c.view = size ? { ...size } : null;
+  if (!was || !size) {
+    flush(c);
+    return;
+  }
+  cancelTimer(c);
+  c.timer = c.setTimer(() => {
+    c.timer = null;
+    flush(c);
+  }, c.debounceMs);
+}
+
+/**
+ * A link went up (with its frame port) or down (null). Up: the receiver takes the new port and
+ * the output (which counts the tab as closed on a new link) is told the current state at once.
+ */
+export function linkSceneTabClient(c: SceneTabClient, port: PortLike | null): void {
+  setPortFrameReceiver(c.receiver, port);
+  c.linked = port !== null;
+  c.sent = null;
+  if (c.linked) flush(c);
+  else cancelTimer(c);
+  notify(c);
+}
+
+/** The tab's canvas (or null when it unmounts): frames are drawn there with `bitmaprenderer`. */
+export function attachCanvasSceneTabClient(c: SceneTabClient, canvas: HTMLCanvasElement | null) {
+  if (c.canvas === canvas) return;
+  c.canvas = canvas;
+  c.context = canvas ? canvas.getContext('bitmaprenderer') : null;
+}
+
+export function subscribeSceneTabClient(c: SceneTabClient, cb: () => void): () => void {
+  c.listeners.add(cb);
+  return () => void c.listeners.delete(cb);
+}
+
+/** What the tab shows over / instead of the picture. */
+export type SceneTabStatus = 'unlinked' | 'hidden' | 'waiting' | 'live';
+
+export function statusSceneTabClient(c: SceneTabClient): SceneTabStatus {
+  if (!c.linked) return 'unlinked';
+  if (!c.view) return 'hidden';
+  return c.receiver.stats.size ? 'live' : 'waiting';
+}
+
+export type SceneTabClientStats = FrameReceiverStats & {
+  status: SceneTabStatus;
+  /** The tab's pixel size (null = hidden) and what the output was last told. */
+  view: Size | null;
+  sent: Size | null;
+};
+
+export function statsSceneTabClient(c: SceneTabClient): SceneTabClientStats {
+  const r = c.receiver.stats;
+  return {
+    ...r,
+    size: r.size ? { ...r.size } : null,
+    latencyMs: r.latencyMs.slice(),
+    status: statusSceneTabClient(c),
+    view: c.view ? { ...c.view } : null,
+    sent: c.sent ? { ...c.sent } : null,
+  };
+}

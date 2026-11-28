@@ -5,7 +5,7 @@
  * MIDI slot mirror (+ param bindings), the stage-3 runtime (open state, input, params, HUD) and the
  * 4 Hz HUD tick. Everything arrives as protocol messages on `endpoint`; nothing here imports React.
  */
-import { MONITOR_NAMES, type MonitorName } from '../../../shared/monitors';
+import type { MonitorName } from '../../../shared/monitors';
 import type { PreloadApi, SketchApi } from '../../../shared/preload-api';
 import { parseLastGood, type LastGood, type LastGoodParam } from '../../../shared/last-good';
 import {
@@ -77,6 +77,15 @@ import {
   type SceneViewSettings,
 } from '../stage3/view/scene-view';
 import { openMonitorWindow, type MonitorWindow, type OpenMonitorOptions } from './monitor-windows';
+import {
+  createSceneTabOutput,
+  linkSceneTabOutput,
+  setSceneTabOutput,
+  statsSceneTabOutput,
+  type SceneTabOutputOptions,
+  type SceneTabOutputStats,
+} from './scene-tab-output';
+import type { PortLike } from './scene-tab-stream';
 import type {
   EngineCommand,
   FunctionApplied,
@@ -148,6 +157,8 @@ export interface EngineServiceDeps {
    * > 0). Off = the command does not exist on the port.
    */
   devMeasure?: boolean;
+  /** SC08: scene tab canvas / snapshot (tests); default this page's document, createImageBitmap. */
+  sceneTab?: SceneTabOutputOptions;
   /** Monitor window opener (tests); default host/monitor-windows.ts on this page. */
   openMonitor?: (
     name: MonitorName,
@@ -175,6 +186,13 @@ export interface EngineService {
   readonly scene: SceneMirror;
   /** Resolves once the saved last-good document was applied (or there was none). */
   readonly restored: Promise<void>;
+  /**
+   * SC08: a new editor link's scene-view frame port (null = none). The Scene view tab counts as
+   * closed until the editor sends `sceneTab.set` on the new link.
+   */
+  linkSceneTab(port: PortLike | null): void;
+  /** SC08: the tab stream's state (test hooks, measurement). */
+  sceneTab(): SceneTabOutputStats;
 }
 
 /** Wait (bounded) until the engine has a running / ready GPU state (init done). */
@@ -402,9 +420,17 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     game: 'gameMonitor',
     scene: 'sceneMonitor',
   };
+  // SC08: the editor's Scene view tab (off-screen canvas + frame port); with the scene monitor,
+  // the scene view's surfaces
+  const sceneTab = createSceneTabOutput(d.sceneTab);
+  const syncScene = () =>
+    runtime?.setSceneSurfaces({
+      tab: sceneTab.surface,
+      monitor: canvasOutputSurfaces(d.surfaces, 'sceneMonitor'),
+    });
   const syncMonitors = () => {
-    for (const m of MONITOR_NAMES)
-      runtime?.setMonitor(m, canvasOutputSurfaces(d.surfaces, MONITOR_SURFACE[m]));
+    runtime?.setGameMonitor(canvasOutputSurfaces(d.surfaces, 'gameMonitor'));
+    syncScene();
   };
   const syncStage3 = () => {
     const canvas = canvasOutputSurfaces(d.surfaces, 'stage3');
@@ -475,8 +501,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   subscribeOutputSurfaces(d.surfaces, (name, canvas) => {
     if (name === 'stage1') attachStage1(canvas);
-    else if (name === 'gameMonitor') runtime?.setMonitor('game', canvas);
-    else if (name === 'sceneMonitor') runtime?.setMonitor('scene', canvas);
+    else if (name === 'gameMonitor') runtime?.setGameMonitor(canvas);
+    else if (name === 'sceneMonitor') syncScene();
     else syncStage3();
   });
   const s1 = canvasOutputSurfaces(d.surfaces, 'stage1');
@@ -576,6 +602,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   emitMonitors();
   endpoint.onCommand('monitor.setOpen', ({ monitor, open }) => setMonitorOpen(monitor, open));
   endpoint.onCommand('scene.input', ({ input }) => runtime?.sceneInput(input));
+  endpoint.onCommand('sceneTab.set', ({ open, width, height }) => {
+    if (setSceneTabOutput(sceneTab, open, width, height)) syncScene();
+  });
   endpoint.onCommand('scene.settings', ({ settings }) => {
     sceneSettings = mergeSceneSettings(sceneSettings, settings);
     runtime?.setSceneSettings(sceneSettings);
@@ -741,5 +770,16 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         })()
       : Promise.resolve();
 
-  return { controller, engine, userPasses, stage3: () => runtime, scene: sceneMirror, restored };
+  return {
+    controller,
+    engine,
+    userPasses,
+    stage3: () => runtime,
+    scene: sceneMirror,
+    restored,
+    linkSceneTab: (port) => {
+      if (linkSceneTabOutput(sceneTab, port)) syncScene();
+    },
+    sceneTab: () => statsSceneTabOutput(sceneTab),
+  };
 }

@@ -1,0 +1,309 @@
+/**
+ * Scene view in an editor tab (SC08, decision 0014 addendum Q16 "Chosen after spike SC07"): the
+ * frame stream between the two windows. Pure logic over a MessagePort-like object, used by both
+ * sides (no GPU, no DOM beyond the port), so the editor may import it.
+ *
+ * - The OUTPUT renders the scene view into its own canvas at the size the tab asked for and, right
+ *   after the graph submit of a frame in which the scene view rendered, calls `offerFrameSender`:
+ *   `createImageBitmap(canvas)` (a GPU-backed snapshot taken synchronously) and, once it resolves,
+ *   posts it WITH a transfer list (`postSceneFrame`, the only place a frame is posted). At most
+ *   `maxInFlight` (2) frames are unacknowledged; a frame offered beyond that is dropped (counted).
+ * - The EDITOR draws each bitmap (`bitmaprenderer` canvas: ownership moves into the canvas) and
+ *   acks it, which frees one in-flight place.
+ * - One dedicated port per link (main/index.ts makes a second MessageChannelMain next to the
+ *   protocol one): `setPort*` closes the previous port and resets the in-flight count, so a stalled
+ *   or reloaded editor never blocks the next link.
+ *
+ * SC07 measured the transfer at 0.2 ms of output main thread per frame; posting WITHOUT a transfer
+ * list makes Chromium read the bitmap back synchronously (14.5 / 23.5 ms p50 / p95 per frame), so
+ * frames are only ever posted through `postSceneFrame` (scene-tab-stream.test.ts checks the
+ * transfer list). `postMs` in the stats is the guard across Electron upgrades.
+ *
+ * Plain data + functions (no class).
+ */
+import type { Size } from './render-resolution';
+
+/** Unacknowledged frames allowed on the port (SC07: 2 kept every frame, 0 drops at 60 /s). */
+export const SCENE_TAB_MAX_IN_FLIGHT = 2;
+/** Largest side the tab may ask for (pixels); the output also applies the device limit. */
+export const SCENE_TAB_MAX_SIDE = 4096;
+/** How many timing samples the stats keep (ring). */
+export const SCENE_TAB_SAMPLES = 600;
+
+/** Output -> editor on the frame port. `sentAt` = performance.timeOrigin + now() at the post. */
+export type SceneFrameMsg = {
+  type: 'frame';
+  seq: number;
+  width: number;
+  height: number;
+  sentAt: number;
+  bitmap: ImageBitmap;
+};
+/** Editor -> output: frame `seq` was drawn (or could not be read: seq -1). */
+export type SceneAckMsg = { type: 'ack'; seq: number };
+
+export type PortLike = {
+  postMessage(msg: unknown, transfer?: Transferable[]): void;
+  addEventListener(type: 'message' | 'messageerror', l: (e: MessageEvent) => void): void;
+  removeEventListener(type: 'message' | 'messageerror', l: (e: MessageEvent) => void): void;
+  start?(): void;
+  close(): void;
+};
+
+/** The one place a frame is posted: always with the bitmap in the transfer list (see top). */
+export function postSceneFrame(port: Pick<PortLike, 'postMessage'>, msg: SceneFrameMsg): void {
+  port.postMessage(msg, [msg.bitmap]);
+}
+
+/**
+ * Pixel size of a tab of CSS size `cssW` x `cssH` on a `dpr` display, clamped to [1, max] per side;
+ * null when the tab has no area (hidden: `display: none`, detached, collapsed).
+ */
+export function sceneTabPixelSize(
+  cssW: number,
+  cssH: number,
+  dpr: number,
+  max: number = SCENE_TAB_MAX_SIDE,
+): Size | null {
+  if (!(cssW > 0) || !(cssH > 0)) return null;
+  const d = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  const clamp = (v: number) => Math.max(1, Math.min(max, Math.round(v * d)));
+  return { width: clamp(cssW), height: clamp(cssH) };
+}
+
+/** Output side: a size off the port (untrusted) -> integer pixels in [1, max], or null. */
+export function clampSceneTabSize(
+  w: unknown,
+  h: unknown,
+  max: number = SCENE_TAB_MAX_SIDE,
+): Size | null {
+  if (typeof w !== 'number' || typeof h !== 'number') return null;
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1) return null;
+  return { width: Math.min(max, Math.round(w)), height: Math.min(max, Math.round(h)) };
+}
+
+const push = (ring: number[], v: number) => {
+  ring.push(v);
+  if (ring.length > SCENE_TAB_SAMPLES) ring.splice(0, ring.length - SCENE_TAB_SAMPLES);
+};
+
+// --- output: sender ---------------------------------------------------------------------------
+
+export type FrameSenderStats = {
+  /** Frames posted. */
+  sent: number;
+  /** Frames not sent because `maxInFlight` were unacknowledged. */
+  dropped: number;
+  acked: number;
+  /** createImageBitmap / post failures. */
+  errors: number;
+  /** Offer -> bitmap resolved (ms), last SCENE_TAB_SAMPLES. */
+  createMs: number[];
+  /** postMessage duration (ms): ~0 when the transfer is zero-copy (SC07). */
+  postMs: number[];
+};
+
+export type FrameSender = {
+  port: PortLike | null;
+  /** Bumped by every `setPortFrameSender`: a bitmap resolved for an older port is closed. */
+  gen: number;
+  inFlight: number;
+  seq: number;
+  readonly maxInFlight: number;
+  readonly snapshot: (source: CanvasImageSource) => Promise<ImageBitmap>;
+  readonly now: () => number;
+  readonly onMessage: (e: MessageEvent) => void;
+  stats: FrameSenderStats;
+};
+
+export type FrameSenderOptions = {
+  /** Default `createImageBitmap(source)`. Must take its snapshot synchronously (Chromium does). */
+  snapshot?: (source: CanvasImageSource) => Promise<ImageBitmap>;
+  /** Wall-clock ms (default performance.timeOrigin + performance.now()). */
+  now?: () => number;
+  maxInFlight?: number;
+};
+
+const wallNow = () => performance.timeOrigin + performance.now();
+
+export function createFrameSender(o: FrameSenderOptions = {}): FrameSender {
+  const s: FrameSender = {
+    port: null,
+    gen: 0,
+    inFlight: 0,
+    seq: 0,
+    maxInFlight: o.maxInFlight ?? SCENE_TAB_MAX_IN_FLIGHT,
+    snapshot: o.snapshot ?? ((src) => createImageBitmap(src)),
+    now: o.now ?? wallNow,
+    onMessage: (e) => {
+      const m = e.data as Partial<SceneAckMsg> | null;
+      if (m?.type !== 'ack') return;
+      s.inFlight = Math.max(0, s.inFlight - 1);
+      s.stats.acked++;
+    },
+    stats: { sent: 0, dropped: 0, acked: 0, errors: 0, createMs: [], postMs: [] },
+  };
+  return s;
+}
+
+/** A new link's frame port (or null = none): closes the previous one, nothing is in flight. */
+export function setPortFrameSender(s: FrameSender, port: PortLike | null): void {
+  if (s.port === port) return;
+  if (s.port) {
+    s.port.removeEventListener('message', s.onMessage);
+    s.port.close();
+  }
+  s.port = port;
+  s.gen++;
+  s.inFlight = 0;
+  if (port) {
+    port.addEventListener('message', s.onMessage);
+    port.start?.();
+  }
+}
+
+/**
+ * Call right after the submit of a frame in which the scene view rendered `source` (same task:
+ * the canvas holds that frame). 'idle' = no port; 'dropped' = too many in flight.
+ */
+export function offerFrameSender(
+  s: FrameSender,
+  source: CanvasImageSource & { width: number; height: number },
+): 'sent' | 'dropped' | 'idle' {
+  if (!s.port) return 'idle';
+  if (s.inFlight >= s.maxInFlight) {
+    s.stats.dropped++;
+    return 'dropped';
+  }
+  const gen = s.gen;
+  const t0 = s.now();
+  const width = source.width;
+  const height = source.height;
+  s.inFlight++;
+  const fail = (e: unknown) => {
+    s.stats.errors++;
+    if (gen === s.gen) s.inFlight = Math.max(0, s.inFlight - 1);
+    console.warn('[scene-tab] frame not sent', e);
+  };
+  let p: Promise<ImageBitmap>;
+  try {
+    p = s.snapshot(source);
+  } catch (e) {
+    fail(e);
+    return 'dropped';
+  }
+  p.then((bitmap) => {
+    // the link changed while the snapshot resolved: this frame belongs to nobody
+    if (gen !== s.gen || !s.port) {
+      bitmap.close();
+      return;
+    }
+    const t1 = s.now();
+    push(s.stats.createMs, t1 - t0);
+    try {
+      postSceneFrame(s.port, { type: 'frame', seq: ++s.seq, width, height, sentAt: t1, bitmap });
+    } catch (e) {
+      bitmap.close();
+      fail(e);
+      return;
+    }
+    push(s.stats.postMs, s.now() - t1);
+    s.stats.sent++;
+  }, fail);
+  return 'sent';
+}
+
+// --- editor: receiver -------------------------------------------------------------------------
+
+export type FrameReceiverStats = {
+  received: number;
+  /** `messageerror`s (a frame that could not be deserialised; acked so the sender goes on). */
+  errors: number;
+  /** Size of the last frame drawn (null before the first frame of this port). */
+  size: Size | null;
+  /** post -> receive (ms, both wall clocks of this machine), last SCENE_TAB_SAMPLES. */
+  latencyMs: number[];
+};
+
+export type FrameReceiver = {
+  port: PortLike | null;
+  readonly draw: (bitmap: ImageBitmap) => boolean;
+  readonly now: () => number;
+  readonly onMessage: (e: MessageEvent) => void;
+  readonly onError: () => void;
+  readonly listeners: Set<() => void>;
+  stats: FrameReceiverStats;
+};
+
+export type FrameReceiverOptions = {
+  /** Show the bitmap; true = it took ownership (bitmaprenderer), false = close it here. */
+  draw: (bitmap: ImageBitmap) => boolean;
+  now?: () => number;
+};
+
+export function createFrameReceiver(o: FrameReceiverOptions): FrameReceiver {
+  const notify = () => {
+    for (const l of [...r.listeners]) l();
+  };
+  const ack = (seq: number) => {
+    const m: SceneAckMsg = { type: 'ack', seq };
+    r.port?.postMessage(m);
+  };
+  const r: FrameReceiver = {
+    port: null,
+    draw: o.draw,
+    now: o.now ?? wallNow,
+    listeners: new Set(),
+    onMessage: (e) => {
+      const m = e.data as Partial<SceneFrameMsg> | null;
+      if (m?.type !== 'frame' || !m.bitmap) return;
+      const bitmap = m.bitmap;
+      // read before drawing: a bitmap transferred into a canvas is detached (0 x 0)
+      const width = typeof m.width === 'number' ? m.width : bitmap.width;
+      const height = typeof m.height === 'number' ? m.height : bitmap.height;
+      r.stats.received++;
+      if (typeof m.sentAt === 'number') push(r.stats.latencyMs, r.now() - m.sentAt);
+      let kept = false;
+      try {
+        kept = r.draw(bitmap);
+      } finally {
+        if (!kept) bitmap.close();
+        ack(typeof m.seq === 'number' ? m.seq : -1);
+      }
+      const prev = r.stats.size;
+      if (!prev || prev.width !== width || prev.height !== height) {
+        r.stats.size = { width, height };
+        notify();
+      }
+    },
+    onError: () => {
+      r.stats.errors++;
+      ack(-1);
+    },
+    stats: { received: 0, errors: 0, size: null, latencyMs: [] },
+  };
+  return r;
+}
+
+/** A new link's frame port (or null): closes the previous one; "no frame yet" until one arrives. */
+export function setPortFrameReceiver(r: FrameReceiver, port: PortLike | null): void {
+  if (r.port === port) return;
+  if (r.port) {
+    r.port.removeEventListener('message', r.onMessage);
+    r.port.removeEventListener('messageerror', r.onError);
+    r.port.close();
+  }
+  r.port = port;
+  r.stats.size = null;
+  if (port) {
+    port.addEventListener('message', r.onMessage);
+    port.addEventListener('messageerror', r.onError);
+    port.start?.();
+  }
+  for (const l of [...r.listeners]) l();
+}
+
+export function subscribeFrameReceiver(r: FrameReceiver, cb: () => void): () => void {
+  r.listeners.add(cb);
+  return () => void r.listeners.delete(cb);
+}

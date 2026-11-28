@@ -6,10 +6,13 @@ import { App } from './App';
 import { bootEditor, onEngineLink } from './host/editor-boot';
 import { getEngineClient } from './host/engine-client';
 import { bootEditorScene } from './scene/scene-boot';
+import { bootSceneTab } from './scene-view/scene-tab-boot';
 
 bootEditor();
 // SC01: the editor owns the scene document (load, autosave, patches to the output window)
 void bootEditorScene({ api: window.api?.scene, client: getEngineClient(), onLink: onEngineLink });
+// SC08: the Scene view tab's link to the output (size requests, frame port)
+bootSceneTab();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');

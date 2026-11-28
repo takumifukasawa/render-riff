@@ -69,6 +69,7 @@ import { createPanic, type PanicMode, type PanicState } from './panic';
 import { createPostParams, postSettings, type PostParams } from './post-params';
 import {
   DEFAULT_RENDER_RESOLUTION,
+  fitResolution,
   isRenderResolutionPreset,
   presetSize,
   type RenderResolutionPreset,
@@ -136,6 +137,11 @@ export interface HostView {
   output(): GPUTexture | null;
   /** Camera data for the passes (`ctx.view.camera`). */
   camera(): unknown;
+  /**
+   * Base resolution before `scale` (SC08: the scene view tab renders at the tab's aspect); read
+   * after `output()` each frame. Absent / null = the render resolution preset.
+   */
+  resolution?(): Size | null;
   /** Per-view resolution scale (default 1). */
   readonly scale?: number;
   /** Pass names this view skips. */
@@ -724,6 +730,19 @@ export function viewRenderSizeRenderHost(self: RenderHost, canvas: Size, scale =
   return renderSize({ resolution: presetSize(self.preset, canvas), scale });
 }
 
+/**
+ * SC08: the base resolution of a view of `target`'s aspect under the current preset (fitted into
+ * the preset's size; `native` = the target itself), and its render size at `scale`.
+ */
+export function fitViewResolutionRenderHost(
+  self: RenderHost,
+  target: Size,
+  scale = 1,
+): { resolution: Size; render: Size } {
+  const resolution = fitResolution(target, presetSize(self.preset, target));
+  return { resolution, render: renderSize({ resolution, scale }) };
+}
+
 /** Graph JSON for the views of the last frame (stage 5 E3, test hooks). */
 export function graphJSONRenderHost(self: RenderHost): GraphJSON | null {
   return self.graph_ ? graphToJSON(self.graph_, self.lastViews) : null;
@@ -751,7 +770,7 @@ function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
       views.push({
         name: v.name,
         camera: v.camera(),
-        resolution: presetSize(self.preset, v.canvasSize()),
+        resolution: v.resolution?.() ?? presetSize(self.preset, v.canvasSize()),
         scale: v.scale ?? 1,
         exclude,
         queues: v.queues,

@@ -1,0 +1,193 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  SCENE_TAB_MAX_IN_FLIGHT,
+  clampSceneTabSize,
+  createFrameReceiver,
+  createFrameSender,
+  offerFrameSender,
+  postSceneFrame,
+  sceneTabPixelSize,
+  setPortFrameReceiver,
+  setPortFrameSender,
+  subscribeFrameReceiver,
+  type PortLike,
+  type SceneFrameMsg,
+} from './scene-tab-stream';
+
+type Posted = { msg: unknown; transfer: Transferable[] | undefined };
+
+/** A port pair: what one end posts is delivered (synchronously) to the other's listeners. */
+function fakePorts() {
+  const make = () => {
+    const listeners = new Map<string, Set<(e: MessageEvent) => void>>();
+    const posted: Posted[] = [];
+    const port = {
+      posted,
+      listeners,
+      closed: false,
+      peer: null as null | { deliver: (type: string, data: unknown) => void },
+      postMessage: (msg: unknown, transfer?: Transferable[]) => {
+        posted.push({ msg, transfer });
+        port.peer?.deliver('message', msg);
+      },
+      addEventListener: (t: string, l: (e: MessageEvent) => void) => {
+        if (!listeners.has(t)) listeners.set(t, new Set());
+        listeners.get(t)!.add(l);
+      },
+      removeEventListener: (t: string, l: (e: MessageEvent) => void) =>
+        void listeners.get(t)?.delete(l),
+      start: vi.fn(),
+      close: vi.fn(() => void (port.closed = true)),
+      deliver: (type: string, data: unknown) => {
+        for (const l of [...(listeners.get(type) ?? [])]) l({ data } as MessageEvent);
+      },
+    };
+    return port;
+  };
+  const a = make();
+  const b = make();
+  a.peer = b;
+  b.peer = a;
+  return { a, b };
+}
+
+const bitmap = (w = 4, h = 3) =>
+  ({ width: w, height: h, close: vi.fn() }) as unknown as ImageBitmap & { close: () => void };
+const canvas = (w = 4, h = 3) =>
+  ({ width: w, height: h }) as unknown as HTMLCanvasElement & { width: number; height: number };
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe('scene tab stream (SC08)', () => {
+  it('posts every frame WITH the bitmap in the transfer list (never a structured clone)', () => {
+    const port = { postMessage: vi.fn() };
+    const b = bitmap();
+    const msg: SceneFrameMsg = { type: 'frame', seq: 1, width: 4, height: 3, sentAt: 0, bitmap: b };
+    postSceneFrame(port, msg);
+    expect(port.postMessage).toHaveBeenCalledWith(msg, [b]);
+  });
+
+  it('tab pixel size = CSS x dpr, clamped; no area = hidden (null)', () => {
+    expect(sceneTabPixelSize(480, 270, 2)).toEqual({ width: 960, height: 540 });
+    expect(sceneTabPixelSize(100.4, 50.2, 1)).toEqual({ width: 100, height: 50 });
+    expect(sceneTabPixelSize(5000, 10, 2)).toEqual({ width: 4096, height: 20 });
+    expect(sceneTabPixelSize(100, 100, 0)).toEqual({ width: 100, height: 100 });
+    expect(sceneTabPixelSize(0, 300, 2)).toBeNull();
+    expect(sceneTabPixelSize(300, Number.NaN, 2)).toBeNull();
+    // the output re-checks what comes off the port
+    expect(clampSceneTabSize(960.4, 540)).toEqual({ width: 960, height: 540 });
+    expect(clampSceneTabSize(99999, 2)).toEqual({ width: 4096, height: 2 });
+    expect(clampSceneTabSize(0, 10)).toBeNull();
+    expect(clampSceneTabSize('10', 10)).toBeNull();
+    expect(clampSceneTabSize(Infinity, 10)).toBeNull();
+  });
+
+  it(`keeps at most ${SCENE_TAB_MAX_IN_FLIGHT} frames in flight and drops the rest until acked`, async () => {
+    const { a } = fakePorts();
+    a.peer = null; // nobody acks
+    const snaps: ImageBitmap[] = [];
+    const s = createFrameSender({
+      snapshot: async () => {
+        const b = bitmap();
+        snaps.push(b);
+        return b;
+      },
+    });
+    expect(offerFrameSender(s, canvas())).toBe('idle');
+    setPortFrameSender(s, a as unknown as PortLike);
+    expect(a.start).toHaveBeenCalled();
+    expect(offerFrameSender(s, canvas())).toBe('sent');
+    expect(offerFrameSender(s, canvas())).toBe('sent');
+    expect(offerFrameSender(s, canvas())).toBe('dropped');
+    await flush();
+    expect(s.stats).toMatchObject({ sent: 2, dropped: 1, acked: 0, errors: 0 });
+    expect(a.posted.map((p) => (p.msg as SceneFrameMsg).seq)).toEqual([1, 2]);
+    for (const p of a.posted) expect(p.transfer).toEqual([(p.msg as SceneFrameMsg).bitmap]);
+    // one ack frees one place
+    a.deliver('message', { type: 'ack', seq: 1 });
+    expect(offerFrameSender(s, canvas())).toBe('sent');
+    expect(offerFrameSender(s, canvas())).toBe('dropped');
+    expect(s.stats.postMs.length).toBe(2);
+    expect(s.stats.createMs.length).toBe(2);
+  });
+
+  it('a new link closes the old port, resets the in-flight count and closes bitmaps of the old link', async () => {
+    const one = fakePorts().a;
+    const two = fakePorts().a;
+    one.peer = null;
+    two.peer = null;
+    let resolve: ((b: ImageBitmap) => void) | null = null;
+    const s = createFrameSender({ snapshot: () => new Promise((r) => (resolve = r)) });
+    setPortFrameSender(s, one as unknown as PortLike);
+    expect(offerFrameSender(s, canvas())).toBe('sent');
+    const late = bitmap();
+    setPortFrameSender(s, two as unknown as PortLike);
+    expect(one.close).toHaveBeenCalled();
+    expect(s.inFlight).toBe(0);
+    resolve!(late);
+    await flush();
+    expect(late.close).toHaveBeenCalled();
+    expect(one.posted).toEqual([]);
+    expect(two.posted).toEqual([]);
+    // acks on the old port no longer count
+    one.deliver('message', { type: 'ack', seq: 1 });
+    expect(s.stats.acked).toBe(0);
+    setPortFrameSender(s, null);
+    expect(two.close).toHaveBeenCalled();
+    expect(offerFrameSender(s, canvas())).toBe('idle');
+  });
+
+  it('a failed snapshot frees its place and is counted', async () => {
+    const { a } = fakePorts();
+    a.peer = null;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const s = createFrameSender({ snapshot: () => Promise.reject(new Error('lost')) });
+    setPortFrameSender(s, a as unknown as PortLike);
+    offerFrameSender(s, canvas());
+    offerFrameSender(s, canvas());
+    await flush();
+    expect(s.stats.errors).toBe(2);
+    expect(s.inFlight).toBe(0);
+    warn.mockRestore();
+  });
+
+  it('sender -> receiver: drawn, acked, size reported; an undrawn bitmap is closed', async () => {
+    const { a, b } = fakePorts();
+    const drawn: ImageBitmap[] = [];
+    let take = true;
+    const r = createFrameReceiver({
+      draw: (bmp) => {
+        drawn.push(bmp);
+        return take;
+      },
+    });
+    const changes = vi.fn();
+    subscribeFrameReceiver(r, changes);
+    setPortFrameReceiver(r, b as unknown as PortLike);
+    expect(changes).toHaveBeenCalledTimes(1); // "waiting for output" again
+    const s = createFrameSender({
+      snapshot: async (src) => bitmap((src as HTMLCanvasElement).width, 3),
+    });
+    setPortFrameSender(s, a as unknown as PortLike);
+    for (let i = 0; i < 5; i++) {
+      offerFrameSender(s, canvas(8, 3));
+      await flush();
+    }
+    expect(s.stats).toMatchObject({ sent: 5, acked: 5, dropped: 0 });
+    expect(r.stats.received).toBe(5);
+    expect(r.stats.size).toEqual({ width: 8, height: 3 });
+    expect(changes).toHaveBeenCalledTimes(2); // + the first frame (size known)
+    take = false;
+    offerFrameSender(s, canvas(16, 3));
+    await flush();
+    expect((drawn.at(-1) as unknown as { close: () => void }).close).toHaveBeenCalled();
+    expect(r.stats.size).toEqual({ width: 16, height: 3 });
+    // a frame that cannot be deserialised is acked so the sender goes on
+    b.deliver('messageerror', null);
+    expect(r.stats.errors).toBe(1);
+    expect(b.posted.at(-1)!.msg).toEqual({ type: 'ack', seq: -1 });
+    // a new port: no frame yet
+    setPortFrameReceiver(r, null);
+    expect(b.close).toHaveBeenCalled();
+    expect(r.stats.size).toBeNull();
+  });
+});

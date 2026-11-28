@@ -1,5 +1,5 @@
 /**
- * The editor window's panels (U02). Console, Source (U08) and Hierarchy (SC03) render their own component. Code, Inspector, Developer and the show deck show live app UI that App owns
+ * The editor window's panels (U02). Console, Source (U08), Hierarchy (SC03) and Scene view (SC08) render their own component. Code, Inspector, Developer and the show deck show live app UI that App owns
  * (it has the editor / file / look state), handed in through `PanelSlotsContext`; the rest are
  * labelled placeholders that later tasks fill (the label says which).
  */
@@ -7,6 +7,7 @@ import { createContext, useContext, type ComponentType, type ReactNode } from 'r
 import { SourcePanel } from '../capture/SourcePanel';
 import { ConsolePanel } from '../console/ConsolePanel';
 import { HierarchyPanel } from '../hierarchy/HierarchyPanel';
+import { SceneViewPanel } from '../scene-view/SceneViewPanel';
 import { PANELS, type PanelId } from '../../../shared/panels';
 import { PANEL_IDS } from './layouts';
 import { createPanelRegistry, registerPanel, type PanelRegistry } from './panels';
@@ -56,7 +57,8 @@ export function createAppPanels(): PanelRegistry {
     [P.developer]: slotPanel(P.developer),
     // V01: the place is reserved (decision 0013); the timeline itself is a later stage
     [P.timeline]: placeholderPanel('Timeline — later'),
-    [P.sceneView]: placeholderPanel('Scene view — 4b'),
+    // SC08: the output's scene view streamed into the tab (scene-view/SceneViewPanel.tsx)
+    [P.sceneView]: SceneViewPanel,
     [P.gameView]: placeholderPanel('Game view — 4b (the projector shows it)'),
     [P.showDeck]: slotPanel(P.showDeck),
   };

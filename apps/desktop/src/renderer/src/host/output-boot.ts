@@ -43,10 +43,13 @@ export function bootOutput(): void {
   // the editor window (one at a time: a new link replaces the old one)
   let detachEditor: (() => void) | null = null;
   let editorPort: { close(): void } | null = null;
-  onEnginePort((port) => {
+  onEnginePort((port, frames) => {
     detachEditor?.();
     editorPort?.close();
     editorPort = port;
+    // SC08: the scene-view frame port of this link (the previous one is closed); the tab is shown
+    // again only when the new editor says so, which can only arrive on the port connected below
+    service?.linkSceneTab(frames);
     detachEditor = endpoint.connect(port);
     console.info('[engine] editor linked');
   });
