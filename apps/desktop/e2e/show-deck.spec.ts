@@ -95,6 +95,26 @@ test('Learn arms the faders; a fader then starts MIDI learn for its slot; Learn 
   await expect(fader(editor, 2)).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('V02: leaving Show cancels Learn (armed deck and the slot being learnt)', async ({ hook }) => {
+  const { editor } = hook;
+  const learn = deck(editor).getByTestId('deck-learn');
+  try {
+    await learn.click();
+    await fader(editor, 3).click();
+    await expect(fader(editor, 3)).toHaveAttribute('aria-pressed', 'true');
+    await toLayout(editor, 'production');
+    await toLayout(editor, 'show');
+    // the next MIDI CC must not bind slot 4 while the user is in Production
+    await expect(fader(editor, 3)).toHaveAttribute('aria-pressed', 'false');
+    await expect(learn).toHaveAttribute('aria-pressed', 'false');
+    await expect(fader(editor, 3)).toBeDisabled();
+  } finally {
+    if ((await fader(editor, 3).getAttribute('aria-pressed')) === 'true')
+      await fader(editor, 3).click();
+    if ((await learn.getAttribute('aria-pressed')) === 'true') await learn.click();
+  }
+});
+
 test('an editor look button changes the look like Cmd/Ctrl+2 (command look.preset)', async ({
   hook,
 }) => {

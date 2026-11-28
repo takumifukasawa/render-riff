@@ -388,7 +388,9 @@ export function App() {
       />
     ),
     // U06: the Show layout's performance deck (editor looks, MIDI faders, output state)
-    [PANEL_IDS.showDeck]: <ShowDeck presetId={look.presetId} />,
+    [PANEL_IDS.showDeck]: (
+      <ShowDeck presetId={look.presetId} active={ui.state?.active === 'show'} />
+    ),
     // U03: capture debug, GPU timings, apply metrics, failure details (Production only)
     [PANEL_IDS.developer]: (
       <DeveloperPanel debugOpen={debugOpen} onToggleDebug={toggleDebug} samples={samples} />
