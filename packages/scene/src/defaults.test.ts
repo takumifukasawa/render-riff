@@ -10,6 +10,7 @@ import {
   FREE_PARTICLES_LANE,
   SceneOpError,
   validateScene,
+  isSdfMapFile,
   type Entity,
   type Scene,
 } from './index';
@@ -146,5 +147,39 @@ describe('light castShadows (T415)', () => {
     const bad = validateScene(withLight({ ...base, castShadows: 'yes' }));
     expect(bad.ok).toBe(false);
     if (!bad.ok) expect(bad.problem).toContain('light.castShadows');
+  });
+});
+
+describe('sdf component (T416)', () => {
+  const withSdf = (sdf: unknown): unknown => ({
+    version: 1,
+    entities: [
+      {
+        id: 's',
+        name: 's',
+        parent: null,
+        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+        components: { sdf },
+      },
+    ],
+  });
+  const base = { map: 'sphere.glsl', size: [0.5, 0.5, 0.5], color: [1, 1, 1] };
+  it('references a map file in sdf/ and has a positive proxy size and a colour', () => {
+    expect(validateScene(withSdf(base)).ok).toBe(true);
+    expect(validateScene(withSdf({ ...base, enabled: false })).ok).toBe(true);
+    expect(isSdfMapFile('my-blob_2.glsl')).toBe(true);
+    for (const [bad, field] of [
+      [{ ...base, map: '../x.glsl' }, 'sdf.map'],
+      [{ ...base, map: 'sub/x.glsl' }, 'sdf.map'],
+      [{ ...base, map: 'x.frag' }, 'sdf.map'],
+      [{ ...base, size: [0.5, 0, 0.5] }, 'sdf.size'],
+      [{ ...base, size: [0.5, 0.5] }, 'sdf.size'],
+      [{ ...base, color: [1, 1] }, 'sdf.color'],
+      [{ ...base, enabled: 1 }, 'sdf.enabled'],
+    ] as const) {
+      const r = validateScene(withSdf(bad));
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.problem).toContain(field);
+    }
   });
 });

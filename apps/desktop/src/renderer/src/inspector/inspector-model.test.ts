@@ -19,7 +19,7 @@ const ids = (ss: readonly SectionSpec[]) => ss.map((s) => s.id);
 const rowKeys = (s: SectionSpec | undefined) => (s?.rows ?? []).map((r) => r.key);
 
 describe('inspector sections', () => {
-  it('global sections in the order of decision 0013: T415 Lighting / Shadow replace the reserved Lights 4b, SDF 4c last', () => {
+  it('global sections in the order of decision 0013: T415 Lighting / Shadow replace the reserved Lights 4b, T416 SDF (generated) last', () => {
     expect(ids(globalSections())).toEqual([
       'post',
       'grade',
@@ -33,7 +33,15 @@ describe('inspector sections', () => {
       'sdf',
     ]);
     const byId = new Map(globalSections().map((s) => [s.id, s]));
-    expect(byId.get('sdf')).toMatchObject({ reserved: 'SDF — 4c', rows: [] });
+    expect(byId.get('sdf')?.reserved).toBeUndefined();
+    expect(rowKeys(byId.get('sdf'))).toEqual([
+      'sdf.enabled',
+      'sdf.maxSteps',
+      'sdf.epsilon',
+      'sdf.normalEpsilon',
+      'sdf.earlyOut',
+      'sdf.castShadows',
+    ]);
     expect(rowKeys(byId.get('shadow'))).toEqual([
       'shadow.enabled',
       'shadow.resolution',
@@ -150,8 +158,11 @@ describe('inspector search', () => {
     expect(all.flatMap((s) => s.rows.map((x) => x.key))).not.toContain('output-panic');
   });
 
-  it('reserved sections match by title only', () => {
-    expect(ids(filterSections(all, '4c'))).toEqual(['sdf']);
+  it('reserved sections match by title only (none left: SDF is generated since T416)', () => {
+    expect(ids(filterSections(all, '4c'))).toEqual([]);
+    const reserved: SectionSpec = { id: 'x', title: 'Later', rows: [], reserved: 'Later — 5' };
+    expect(ids(filterSections([...all, reserved], '5'))).toContain('x');
+    expect(ids(filterSections(all, 'early-out'))).toEqual(['sdf']);
   });
 
   it('nothing matches', () => {

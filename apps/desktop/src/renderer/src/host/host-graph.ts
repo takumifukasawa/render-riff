@@ -12,6 +12,8 @@
  *             (between `background` and `transparent`) adds the lit result into `scene`; queue
  *             `shadow` (T415, before `lighting`) draws the shadow provider's map (provider-owned
  *             texture, not a graph resource).
+ * - `sdf.depth` (T416) depth32float copy of `depth` taken by the SDF pass (queue `sdf`) for its
+ *             real-depth early-out; allocated only in views that run it.
  * - post     (queue `post`, render-graph `declarePost`): [`fullPass.scene`] -> `bloom` -> `tonemap`
  *             -> [`fullPass.post`] -> `grade` -> `gradeUser` (T409: built-in grade, then the user
  *             `grade()` slot); textures `bloom` / `bloomCombine` (half size, mips), `tonemapped`,
@@ -41,7 +43,12 @@ import {
   type PostUser,
 } from '@render-riff/render-graph/standard';
 import { GBUFFER_FORMATS, GBUFFER_NAMES, SCENE_COLOR_FORMAT } from '@render-riff/gpu-pass';
-import { LIGHTING_QUEUE, SHADOW_QUEUE } from '@render-riff/render-graph/standard';
+import {
+  LIGHTING_QUEUE,
+  SDF_DEPTH_COPY,
+  SDF_QUEUE,
+  SHADOW_QUEUE,
+} from '@render-riff/render-graph/standard';
 import { createEncodePass } from './encode-pass';
 import { createPresentPass } from './present-pass';
 
@@ -81,13 +88,16 @@ export const STANDALONE_EXCLUDE: readonly string[] = ['present', PRESENT_MONITOR
 export const GRAPH_SCENE_FORMAT: GPUTextureFormat = SCENE_COLOR_FORMAT;
 
 /**
- * The host graph's queue list: the defaults with `shadow` (T415: the shadow provider's map draw,
+ * The host graph's queue list: the defaults with `sdf` (T416: the SDF objects' raymarch into the
+ * G-buffer, after `background` so the capture depth is in `depth` for the early-out), `shadow` (T415: the shadow provider's map draw,
  * after the opaque passes' prepare synced the casters) and `lighting` (T414: the full-screen
  * deferred lighting, after the opaque + background G-buffer writers, before the forward
  * transparent passes), then `present`.
  */
 export const HOST_QUEUES: readonly string[] = [
-  ...DEFAULT_QUEUES.flatMap((q) => (q === 'background' ? [q, SHADOW_QUEUE, LIGHTING_QUEUE] : [q])),
+  ...DEFAULT_QUEUES.flatMap((q) =>
+    q === 'background' ? [q, SDF_QUEUE, SHADOW_QUEUE, LIGHTING_QUEUE] : [q],
+  ),
   'present',
 ];
 
@@ -107,6 +117,13 @@ export function declareHostGraph(
   // T414 G-buffer (gpu-pass gbuffer.ts; allocated only in views whose passes use it)
   for (const name of GBUFFER_NAMES)
     declareResource(g, { kind: 'texture', name, format: GBUFFER_FORMATS[name] });
+  // T416: the depth before the SDF pass (its early-out reads it; a copy target, not rendered to)
+  declareResource(g, {
+    kind: 'texture',
+    name: SDF_DEPTH_COPY,
+    format: DEFAULT_DEPTH_FORMAT,
+    usage: ['sampled', 'copy-dst'],
+  });
   declareResource(g, { kind: 'texture', name: GRAPH_ENCODED, format: canvasFormat });
   declareResource(g, { kind: 'texture', name: GRAPH_OUTPUT, format: canvasFormat, external: true });
   declareResource(g, {

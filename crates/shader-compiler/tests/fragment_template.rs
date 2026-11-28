@@ -211,3 +211,130 @@ fn surface_slot_defaults_match_the_constants_and_the_slot_is_linted() {
         .and_then(|l| l.fragment_id.as_deref())
         == Some(SURFACE_FRAGMENT_ID)));
 }
+
+// T416 SDF object: `float map(vec3 p)` (+ optional `surface()`) inside the object-space march.
+const SDF_SPHERE: &str = "\
+// T416 sdf: a sphere of radius 0.5 (object units)
+float map(vec3 p) {
+    return length(p) - 0.5 + 0.0 * time;
+}
+";
+
+#[test]
+fn sdf_template_compiles_with_gbuffer_outputs_frag_depth_and_three_groups() {
+    use shader_compiler::fragment_template::{
+        SDF_BINDING_DEPTH, SDF_BINDING_OBJECTS, SDF_BINDING_SAMPLER, SDF_CAMERA_GROUP,
+        SDF_FRAGMENT_ID, SDF_FRAME_GROUP, SDF_OBJECT_GROUP,
+    };
+    let c = compile_fragment(FragmentKind::Sdf, SDF_SPHERE);
+    assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
+    let wgsl = c.wgsl.unwrap();
+    assert!(wgsl.contains("@fragment"), "{wgsl}");
+    assert!(wgsl.contains("frag_depth"), "{wgsl}");
+    for l in 0..4 {
+        assert!(
+            wgsl.contains(&format!("@location({l})")),
+            "location {l}\n{wgsl}"
+        );
+    }
+    for (g, b) in [
+        (SDF_CAMERA_GROUP, 0),
+        (SDF_FRAME_GROUP, 0),
+        (SDF_OBJECT_GROUP, SDF_BINDING_OBJECTS),
+        (SDF_OBJECT_GROUP, SDF_BINDING_DEPTH),
+        (SDF_OBJECT_GROUP, SDF_BINDING_SAMPLER),
+    ] {
+        assert!(
+            wgsl.contains(&format!("@group({g}) @binding({b})")),
+            "group {g} binding {b}\n{wgsl}"
+        );
+    }
+    assert!(
+        wgsl.contains("var<storage>") || wgsl.contains("var<storage, read>"),
+        "{wgsl}"
+    );
+    assert!(wgsl.contains("@interpolate(flat)"), "{wgsl}");
+    assert_eq!(c.fragments[0].fragment_id, SDF_FRAGMENT_ID);
+}
+
+#[test]
+fn sdf_template_object_record_matches_the_constant_size() {
+    use shader_compiler::fragment_template::{assemble_fragment, SDF_MAX_STEPS, SDF_OBJECT_SIZE};
+    // model + invModel (2 x 64) + halfSize + color + march (3 x 16)
+    assert_eq!(SDF_OBJECT_SIZE, 2 * 64 + 3 * 16);
+    let asm = assemble_fragment(FragmentKind::Sdf, SDF_SPHERE);
+    for f in [
+        "mat4 model;",
+        "mat4 invModel;",
+        "vec4 halfSize;",
+        "vec4 color;",
+        "vec4 march;",
+    ] {
+        assert!(asm.glsl.contains(f), "{f}");
+    }
+    assert!(asm.glsl.contains(&format!("i < {SDF_MAX_STEPS}")));
+    // no surface() in the fragment: the template adds the identity one
+    assert!(asm
+        .glsl
+        .contains("Surface surface(Surface s) {\n    return s;\n}"));
+}
+
+#[test]
+fn sdf_template_takes_an_optional_surface_and_lints_like_a_slot() {
+    use shader_compiler::fragment_template::{
+        assemble_fragment, defines_function, SDF_FRAGMENT_ID,
+    };
+    let with = format!(
+        "{SDF_SPHERE}Surface surface(Surface s) {{\n    s.emissive = vec3(vObjectPos.y > 0.0 ? 1.0 : 0.0);\n    s.roughness = 0.2;\n    return s;\n}}\n"
+    );
+    assert!(defines_function(&with, "Surface", "surface"));
+    assert!(!defines_function(
+        "// Surface surface(Surface s)\n",
+        "Surface",
+        "surface"
+    ));
+    assert!(!defines_function(
+        "MySurface surface(Surface s)",
+        "Surface",
+        "surface"
+    ));
+    assert!(defines_function(
+        "Surface\n  surface (Surface s)",
+        "Surface",
+        "surface"
+    ));
+    let asm = assemble_fragment(FragmentKind::Sdf, &with);
+    assert!(!asm
+        .glsl
+        .contains("Surface surface(Surface s) {\n    return s;\n}"));
+    let c = compile_fragment(FragmentKind::Sdf, &with);
+    assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
+    // derivatives are refused at their place in the fragment
+    let src = "float map(vec3 p) {\n    return length(p) - fwidth(p.x);\n}\n";
+    let c = compile_fragment(FragmentKind::Sdf, src);
+    assert!(c.wgsl.is_none());
+    assert_eq!(c.diagnostics.len(), 1, "{:?}", c.diagnostics);
+    let loc = c.diagnostics[0].location.as_ref().unwrap();
+    assert_eq!(&src[loc.bytes.clone()], "fwidth");
+    assert!(
+        c.diagnostics[0].message.contains("`map` slot"),
+        "{}",
+        c.diagnostics[0].message
+    );
+    // a type error is located in the fragment, on its line
+    let bad = "float map(vec3 p) {\n    float r = 0.5;\n    return length(p) - rr;\n}\n";
+    let c = compile_fragment(FragmentKind::Sdf, bad);
+    assert!(c.wgsl.is_none());
+    let d = c
+        .diagnostics
+        .iter()
+        .find(|d| {
+            d.location.as_ref().and_then(|l| l.fragment_id.as_deref()) == Some(SDF_FRAGMENT_ID)
+        })
+        .expect("located in the map fragment");
+    let r = d.location.as_ref().unwrap().bytes.clone();
+    assert_eq!(bad[..r.start].matches('\n').count(), 2, "{:?}", d);
+    // a missing map() is an error too (the template calls it)
+    let c = compile_fragment(FragmentKind::Sdf, "float other(vec3 p) { return 0.0; }\n");
+    assert!(c.wgsl.is_none());
+}

@@ -32,6 +32,7 @@ import {
 } from '@render-riff/vfx';
 import { LIGHTING_PARAMS } from './scene/lighting-params';
 import { SHADOW_PARAMS } from './scene/shadow-params';
+import { SDF_PARAMS } from './scene/sdf-params';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
 import { orientationUvTransform } from '../../../shared/orientation';
 import type { SketchApi } from '../../../shared/preload-api';
@@ -120,6 +121,8 @@ export interface Stage3RuntimeDeps {
   scene?: () => SceneSystemsSource | null;
   /** T414: the applied `surface()` pipeline on a device (null = built-in material). */
   surface?: (device: GPUDevice) => GPURenderPipeline | null;
+  /** T416: the applied `map(p)` pipeline of an SDF map file (null = not compiled yet). */
+  sdfPipeline?: (file: string, device: GPUDevice) => GPURenderPipeline | null;
 }
 
 export interface Stage3Runtime {
@@ -174,6 +177,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     domInput: false,
     scene: d.scene,
     surface: d.surface,
+    sdfPipeline: d.sdfPipeline,
     // T414: a light intensity given as `{ param }` reads this view's registry
     resolveParam: (id) => {
       const v = readParam(id);
@@ -221,6 +225,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   registerParamSet(params, c.background);
   registerParamSet(params, c.lighting); // T414 `lighting.*`
   registerParamSet(params, c.shadowParams); // T415 `shadow.*`
+  registerParamSet(params, c.sdfParams); // T416 `sdf.*`
   for (const s of paramSetsVfxLayer(layer)) registerParamSet(params, s);
   registerParamSet(params, fieldCtl.pass.params);
   registerParamSet(params, free.params);
@@ -268,6 +273,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     // T415: the inspector's generated Lighting / Shadow rows show these values
     ...LIGHTING_PARAMS.params.map((p) => `lighting.${p.id}`),
     ...SHADOW_PARAMS.params.map((p) => `shadow.${p.id}`),
+    ...SDF_PARAMS.params.map((p) => `sdf.${p.id}`),
   ];
   const readParam = (id: string): ParamValue | undefined => {
     const r = resolveParam(params, id);

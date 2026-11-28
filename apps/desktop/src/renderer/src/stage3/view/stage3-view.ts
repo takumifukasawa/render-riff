@@ -84,6 +84,12 @@ import {
 import type { UvAffine } from '../camera/projection';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
 import {
+  createSdfPass,
+  drawShadowSdfPass,
+  sdfObjectsBounds,
+  DEFAULT_SDF,
+  type SdfPass,
+  type SdfSettings,
   clearPass,
   createDirectionalShadow,
   createLightingPass,
@@ -140,6 +146,8 @@ import { gatePass } from '../pipeline/gate-pass';
 import { createMeshPass, type MeshPass } from '../scene/mesh-pass';
 import { meshInstanceBounds, syncMeshInstances } from '../scene/mesh-instances';
 import { createShadowParams, shadowSettings, type ShadowParamSet } from '../scene/shadow-params';
+import { createSdfParams, sdfSettings, type SdfParamSet } from '../scene/sdf-params';
+import { createSdfObjects, syncSdfObjects, type SdfObjects } from '../scene/sdf-objects';
 import { createSceneLights, syncSceneLights, type SceneLights } from '../scene/scene-lights';
 import {
   createLightingParams,
@@ -229,6 +237,8 @@ export interface Stage3ViewOptions {
   surface?: (device: GPUDevice) => GPURenderPipeline | null;
   /** T414: a light intensity given as `{ param }` (absent / undefined = 1). */
   resolveParam?: (id: string) => number | undefined;
+  /** T416: the applied `map(p)` pipeline of an SDF map file (null = not compiled: not drawn). */
+  sdfPipeline?: (file: string, device: GPUDevice) => GPURenderPipeline | null;
 }
 
 interface Gpu {
@@ -283,6 +293,11 @@ export type Stage3View = {
   readonly shadowParams: ShadowParamSet;
   readonly shadowNow: ShadowSettings;
   readonly shadow: DirectionalShadow<unknown>;
+  /** T416: the scene's SDF entities, the `sdf.*` params and the SDF pass (queue `sdf`). */
+  readonly sdfObjects: SdfObjects;
+  readonly sdfParams: SdfParamSet;
+  readonly sdfNow: SdfSettings;
+  readonly sdfPass: SdfPass<unknown>;
   /** T415: registered passes with a `drawShadow` hook (the shadow map's casters). */
   readonly shadowCasters: Set<Pass>;
   /** Casters whose `drawShadow` threw: skipped until removed (warned once). */
@@ -399,6 +414,22 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
       draw: (encoder, target, lightCamera, ctx) =>
         drawShadowCastersStage3View(self, encoder, target, lightCamera, ctx),
     }),
+    sdfObjects: createSdfObjects(),
+    sdfParams: createSdfParams(),
+    sdfNow: { ...DEFAULT_SDF },
+    sdfPass: createSdfPass<unknown>({
+      views: [GAME_VIEW, SCENE_VIEW],
+      objects: () => {
+        syncSdfObjects(self.sdfObjects, o.scene?.() ?? null);
+        return self.sdfObjects.list;
+      },
+      pipeline: (file, device) => o.sdfPipeline?.(file, device) ?? null,
+      camera: (ctx) => (ctx.view.camera as Stage3Inputs<CameraFrame> | null)?.cameraBuffer ?? null,
+      settings: () => sdfSettings(self.sdfParams, self.sdfNow),
+      // panic bypass skips user code: no SDF object is drawn (decision 0011 #15)
+      bypassUser: () => o.host.panic.mode() === 'bypass',
+      frameSize: () => self.renderSize_,
+    }),
     shadowCasters: new Set<Pass>(),
     brokenCasters: new WeakSet<Pass>(),
     unboundedCasters: null,
@@ -461,6 +492,8 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     gatePass(createBackgroundPass(self.background, { gbuffer: true }), () => self.systems.capture),
     { scene: true },
   );
+  // T416: SDF objects (queue `sdf`, after the background: the real depth is in `depth`)
+  self.removers.push(addPassRenderHost(o.host, self.sdfPass));
   // T415: the shadow map (queue `shadow`, game view), read by the lighting of both views
   for (const p of self.shadow.passes) self.removers.push(addPassRenderHost(o.host, p));
   self.removers.push(
@@ -493,9 +526,29 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
  * mesh pass's own prepare, so the fit never lags a frame) + whether a GPU caster is unbounded.
  */
 function shadowCasterBoundsStage3View(self: Stage3View): ShadowCasterBounds {
-  syncMeshInstances(self.meshPass.instances, self.o.scene?.() ?? null);
+  const src = self.o.scene?.() ?? null;
+  syncMeshInstances(self.meshPass.instances, src);
+  syncSdfObjects(self.sdfObjects, src);
+  const meshes = meshInstanceBounds(self.meshPass.instances);
+  // T416: the SDF objects' proxy boxes cast too (only while they cast and are drawn)
+  const s = sdfSettings(self.sdfParams, self.sdfNow);
+  const sdf = s.enabled && s.castShadows ? sdfObjectsBounds(self.sdfObjects.list) : null;
   return {
-    bounds: meshInstanceBounds(self.meshPass.instances),
+    bounds:
+      meshes && sdf
+        ? {
+            min: [0, 1, 2].map((k) => Math.min(meshes.min[k]!, sdf.min[k]!)) as [
+              number,
+              number,
+              number,
+            ],
+            max: [0, 1, 2].map((k) => Math.max(meshes.max[k]!, sdf.max[k]!)) as [
+              number,
+              number,
+              number,
+            ],
+          }
+        : (meshes ?? sdf),
     unbounded: self.unboundedCasters?.() ?? false,
   };
 }
@@ -529,6 +582,12 @@ function drawShadowCastersStage3View(
       self.brokenCasters.add(p);
       console.warn(`[shadow] caster ${p.name} failed, skipped: ${(e as Error).message}`);
     }
+  }
+  // T416: the SDF objects packed this frame (the SDF pass's prepareFrame ran before any view)
+  try {
+    drawShadowSdfPass(self.sdfPass, encoder, target, lightCamera, ctx.device, ctx.frame.frameIndex);
+  } catch (e) {
+    console.warn(`[shadow] sdf objects failed: ${(e as Error).message}`);
   }
 }
 

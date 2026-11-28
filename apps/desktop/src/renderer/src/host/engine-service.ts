@@ -36,10 +36,21 @@ import {
   SCENE_SURFACE_FUNCTION_ID,
   laneFunctionId,
   laneFunctions,
+  sdfMapFileOf,
 } from '../editor/functions/app-functions';
 import type { Engine } from '../engine/engine';
 import { createUserFragment } from '@render-riff/render-graph/standard';
 import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';
+import { sdfMapFiles } from '@render-riff/scene';
+import {
+  applySdfMaps,
+  createSdfMaps,
+  pipelineSdfMaps,
+  statsSdfMaps,
+  swapSdfMaps,
+  syncSdfMaps,
+  type SdfMapsStats,
+} from './sdf-maps';
 import {
   getStatusEngine,
   subscribeEngine,
@@ -185,6 +196,9 @@ const USER_PASS_FUNCTION_IDS = [
   SCENE_SURFACE_FUNCTION_ID,
 ] as const;
 
+/** T416: an SDF map file's function id (`sdf.<name>`). */
+const isSdfMapId = (id: string): boolean => sdfMapFileOf(id) !== null;
+
 /** Slot meters in the editor: at most this often (ms). */
 const MIDI_STATE_MS = 33;
 
@@ -206,6 +220,8 @@ export interface EngineService {
   linkSceneTab(port: PortLike | null): void;
   /** SC08: the tab stream's state (test hooks, measurement). */
   sceneTab(): SceneTabOutputStats;
+  /** T416: the SDF map files' slots (test hooks). */
+  sdfMaps(): SdfMapsStats | null;
 }
 
 /** Wait (bounded) until the engine has a running / ready GPU state (init done). */
@@ -273,8 +289,37 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     acquire: () => acquireDeviceRenderHost(d.host),
     build: buildSurfacePipeline,
   });
+  // T416: one slot per SDF map file the scene references (function ids `sdf.<name>`); files are
+  // found on scene changes and auto-loaded once the start restore is done (host/sdf-maps.ts)
+  const sdfMaps = compiler
+    ? createSdfMaps({
+        device: () => deviceRenderHost(d.host),
+        acquire: () => acquireDeviceRenderHost(d.host),
+        compile: (req) => compiler.compile(req),
+        onDiagnostics: emitDiagnostics,
+        sketch: d.sketch,
+        ready: () => restored,
+        hasSource: (id) => applied.has(id) || userApplied.has(id),
+        onAutoApplied: (id, text) => {
+          applied.set(id, text);
+          void saveLastGood();
+        },
+      })
+    : null;
+  let sdfScanned = -1;
   // a host client (runs before every graph frame), not a graph pass: no view lists it
-  addClientRenderHost(d.host, { order: -100, frame: () => surfaceSlot.swap() });
+  addClientRenderHost(d.host, {
+    order: -100,
+    frame: () => {
+      surfaceSlot.swap();
+      if (!sdfMaps) return;
+      swapSdfMaps(sdfMaps);
+      if (sceneMirror.revision !== sdfScanned) {
+        sdfScanned = sceneMirror.revision;
+        syncSdfMaps(sdfMaps, sdfMapFiles([sceneMirror.scene, sceneMirror.runtime]));
+      }
+    },
+  });
 
   // T409: the post chain's user pipelines (grade slot, full fragment pass) live on the host
   const userPasses = compiler
@@ -290,6 +335,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       appliers.set(id, async (text) => (await userPasses.apply(id, text)) ?? null);
   }
   d.host.user.inputs.midi = () => midi;
+  /** The applier of a function id: the fixed ones, or an SDF map file's (`sdf.<name>`, T416). */
+  const applierOf = (id: string): ((text: string) => Promise<ApplyOutcome | null>) | undefined =>
+    appliers.get(id) ??
+    (sdfMaps && sdfMapFileOf(id)
+      ? async (text) => (await applySdfMaps(sdfMaps, id, text)) ?? null
+      : undefined);
 
   // --- last-good persistence (T410): sources that went live + the param values ----------------
   // `applied` = the text of every function whose apply succeeded; `paramState` = the last known
@@ -359,7 +410,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
 
   endpoint.handle('function.apply', async ({ id, text }): Promise<FunctionApplied> => {
-    const apply = appliers.get(id);
+    const apply = applierOf(id);
     if (!apply) throw new Error(`unknown function ${id}`);
     userApplied.add(id);
     const o = await apply(text);
@@ -478,6 +529,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         scene: () => sceneMirror,
         // T414: the applied surface() material
         surface: (dev) => surfaceSlot.current(dev),
+        // T416: the applied map(p) pipeline of each SDF map file
+        sdfPipeline: (file, dev) => (sdfMaps ? pipelineSdfMaps(sdfMaps, file, dev) : null),
       });
       // A new runtime starts from its defaults: bring back the saved / last known values.
       for (const [id, v] of Object.entries(paramState)) {
@@ -551,12 +604,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // T409: the user pipelines belonged to the lost device; build them again from the last-good
     // sources. Not awaited: an apply resolves at a frame boundary and the loop restarts after
     // the restore handlers (the passes draw their defaults until the swap).
-    for (const id of USER_PASS_FUNCTION_IDS) {
+    for (const id of [...USER_PASS_FUNCTION_IDS, ...[...applied.keys()].filter(isSdfMapId)]) {
       const text = applied.get(id);
-      if (text !== undefined)
-        void appliers
-          .get(id)?.(text)
-          .catch(() => null);
+      if (text !== undefined) void applierOf(id)?.(text).catch(() => null);
     }
   });
 
@@ -766,7 +816,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           if (saved.scene && restoreSceneMirror(sceneMirror, saved.scene))
             savedSceneRevision = sceneMirror.revision;
           await restoreParams(saved.params);
-          const sources = Object.entries(saved.sources).filter(([id]) => appliers.has(id));
+          const sources = Object.entries(saved.sources).filter(([id]) => applierOf(id));
           if (saved.restoring) {
             restore.state = 'skipped';
             restore.skipped = sources.map(([id]) => id);
@@ -783,7 +833,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           await saveLastGood(); // the marker is on disk before any saved code runs
           for (const [id, text] of sources) {
             if (userApplied.has(id)) continue; // the editor applied this function meanwhile
-            const apply = appliers.get(id)!;
+            const apply = applierOf(id)!;
             const o = await apply(text).catch(() => null);
             const failed = o && o.status !== 'applied' && o.status !== 'stale';
             // only drop our own text (a user apply that went live meanwhile stays)
@@ -809,5 +859,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
     sceneTab: () => statsSceneTabOutput(sceneTab),
+    sdfMaps: () => (sdfMaps ? statsSdfMaps(sdfMaps) : null),
   };
 }

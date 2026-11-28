@@ -75,11 +75,30 @@ export interface GridComponent {
 export interface CaptureSourceComponent {
   enabled: boolean;
 }
+/**
+ * T416: an object-space raymarched SDF object (decision 0014 Q20: entities reference shader
+ * files). `map` names its `float map(vec3 p)` GLSL file in the sketch folder `sdf/`
+ * (`sketches/sdf/<map>`, e.g. `sphere.glsl`; one compiled pipeline per file, shared by every
+ * entity that references it). `size` = the proxy box's half extents in object units (the march
+ * runs only inside it; the transform scales / places it). `color` is sRGB-authored like
+ * `mesh.color`.
+ */
 export interface SdfComponent {
-  /** Placeholder until stage 4c. */
-  shape: 'sphere' | 'box';
+  map: string;
   size: Vec3;
+  color: [number, number, number];
+  /** Absent = true: drawn. */
+  enabled?: boolean;
 }
+
+/** The sketch folder of SDF map files (`sketches/sdf/<file>`). */
+export const SDF_MAP_SKETCH = 'sdf';
+/** The map file of a new SDF object (created from the default text when missing). */
+export const DEFAULT_SDF_MAP_FILE = 'sphere.glsl';
+/** A map file name: `<name>.glsl`, name of letters, digits, `_` and `-` (no folders). */
+export const SDF_MAP_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.glsl$/;
+export const isSdfMapFile = (v: unknown): v is string =>
+  typeof v === 'string' && SDF_MAP_FILE_RE.test(v);
 
 export interface ComponentMap {
   mesh: MeshComponent;

@@ -4,6 +4,7 @@
  * selection store (kind `entity`), so the inspector shows what is clicked here.
  *
  * - Add > Cube (command `scene.addCube`): at the root (as Unity); selected.
+ * - Add > SDF Object (command `scene.addSdf`, T416): an SDF object with the default sphere map.
  * - Row context menu (RowMenu.tsx; right-click, or the context-menu key / Shift+F10 on the focused
  *   tree): Add Cube as child, Rename, Duplicate, Delete = the scene commands.
  * - Delete / Backspace, Mod+D, F2 (commands, keymap.ts) while the focus is in this panel.
@@ -285,6 +286,11 @@ export function HierarchyPanel() {
     execCommand(getWindowCommands(), 'scene.addCube');
     focusTree();
   };
+  const addSdf = () => {
+    setMenuOpen(false);
+    execCommand(getWindowCommands(), 'scene.addSdf');
+    focusTree();
+  };
 
   return (
     <div
@@ -318,6 +324,15 @@ export function HierarchyPanel() {
                 onClick={addCube}
               >
                 Cube
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="text-vj-control-fg hover:bg-vj-panel-header flex h-7 w-full items-center px-2 text-left text-xs"
+                data-testid="hierarchy-add-sdf"
+                onClick={addSdf}
+              >
+                SDF Object
               </button>
             </div>
           )}

@@ -299,3 +299,30 @@ fn error_chain(err: &dyn std::error::Error) -> String {
     }
     msg
 }
+
+/// A library-WGSL problem found by [`validate_wgsl`]: naga's message and the byte range.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WgslProblem {
+    pub message: String,
+    pub bytes: Option<Range<usize>>,
+}
+
+/// Parse + validate hand-written library WGSL with naga (T416; T415 hit a reserved word that only
+/// the e2e caught). Not Tint: uniformity and some limits differ, so the e2e still builds the real
+/// pipelines; this catches syntax, reserved words, types and bindings in unit tests.
+pub fn validate_wgsl(src: &str) -> Result<(), WgslProblem> {
+    let module = naga::front::wgsl::parse_str(src).map_err(|e| WgslProblem {
+        message: e.emit_to_string(src),
+        bytes: e
+            .location(src)
+            .map(|l| l.offset as usize..(l.offset + l.length) as usize),
+    })?;
+    let mut v = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::empty(),
+    );
+    v.validate(&module).map(|_| ()).map_err(|e| WgslProblem {
+        message: e.emit_to_string(src),
+        bytes: e.spans().next().and_then(|(s, _)| s.to_range()),
+    })
+}
