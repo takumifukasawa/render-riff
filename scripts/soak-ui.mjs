@@ -4,6 +4,8 @@
 //   node scripts/soak-ui.mjs --mode idle --minutes 15 [--interval 30] [--out out/soak/idle.json]
 //   node scripts/soak-ui.mjs --mode busy --minutes 15 [--interval 30] [--out out/soak/busy.json]
 //   [--gc-output]   also force a full GC in the output window before each sample
+//   [--assert]      exit 1 when an endurance criterion fails (runs of >= 30 min, see endurance())
+//   node scripts/soak-ui.mjs --analyze out/soak/busy.json [--assert]   # re-read saved samples
 // Run it under `caffeinate -dims` (a locked / sleeping display throttles the output frames and
 // looks like a degradation), and wrap it in scripts/frontmost-watch.sh to prove no focus steal
 // (that watcher matches ANY Electron app: check the pid it names is this app's).
@@ -60,6 +62,13 @@ const intervalS = Number(arg('interval', '30'));
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const out = arg('out', join(root, 'out', 'soak', `${mode}-${stamp}.json`));
 if (!['idle', 'busy'].includes(mode)) throw new Error(`--mode idle|busy, got ${mode}`);
+const analyzeFile = arg('analyze', null);
+if (analyzeFile) {
+  const d = JSON.parse(readFileSync(analyzeFile, 'utf8'));
+  report(d.samples, d.mode, d.minutes);
+  const ok = endurance(d.samples);
+  process.exit(process.argv.includes('--assert') && !ok ? 1 : 0);
+}
 
 const { existsSync } = await import('node:fs');
 if (!existsSync(join(appDir, MARKER))) {
@@ -358,88 +367,199 @@ try {
   await cleanup();
 }
 
-// --- trend table: metric, start, end, slope per 10 min (least squares over all samples) --------
-const metrics = {
-  'rss main MB': (s) => s.proc.main?.rssMB,
-  'rss editor MB': (s) => s.proc.editor?.rssMB,
-  'rss output MB': (s) => s.proc.output?.rssMB,
-  'rss GPU MB': (s) => s.proc.GPU?.rssMB,
-  'cpu editor %': (s) => s.proc.editor?.cpu,
-  'cpu output %': (s) => s.proc.output?.cpu,
-  'cpu GPU %': (s) => s.proc.GPU?.cpu,
-  'cpu main %': (s) => s.proc.main?.cpu,
-  'cpu (ps) main %': (s) => s.proc.main?.cpuPs,
-  'cpu (ps) editor %': (s) => s.proc.editor?.cpuPs,
-  'cpu (ps) output %': (s) => s.proc.output?.cpuPs,
-  'cpu (ps) GPU %': (s) => s.proc.GPU?.cpuPs,
-  'VTDecoder cpu %, pre-existing processes (other apps too)': (s) => s.vtDecoderCpu.preexisting,
-  'VTDecoder cpu %, processes started during the run': (s) => s.vtDecoderCpu.appeared,
-  'heap editor MB': (s) => s.perf.editor.heapMB,
-  'heap output MB': (s) => s.perf.output.heapMB,
-  'nodes editor': (s) => s.perf.editor.nodes,
-  'nodes output': (s) => s.perf.output.nodes,
-  'listeners editor': (s) => s.perf.editor.listeners,
-  'listeners output': (s) => s.perf.output.listeners,
-  'DOM elements editor': (s) => s.probes.editor?.dom.elements,
-  'react commits editor (total)': (s) => s.probes.editor?.react.commits,
-  'react fibers rendered editor (total)': (s) => s.probes.editor?.react.fibersRendered,
-  'App renders (total)': (s) => s.probes.editor?.react.renders.App,
-  'react commits output (total)': (s) => s.probes.output?.react.commits,
-  'live intervals editor': (s) => s.probes.editor?.timers.liveIntervals,
-  'live intervals output': (s) => s.probes.output?.timers.liveIntervals,
-  'pending timeouts editor': (s) => s.probes.editor?.timers.liveTimeouts,
-  'pending timeouts output': (s) => s.probes.output?.timers.liveTimeouts,
-  'rAF calls editor (total)': (s) => s.probes.editor?.timers.rafCalls,
-  'rAF calls output (total)': (s) => s.probes.output?.timers.rafCalls,
-  'editor task s (total)': (s) => s.perf.editor.taskS,
-  'output task s (total)': (s) => s.perf.output.taskS,
-  'frame p50 ms': (s) => s.frame.p50,
-  'frame p95 ms': (s) => s.frame.p95,
-  'GPU frame span ms': (s) => s.gpuSpanMs,
-  'GPU sum of pass times ms': (s) => s.gpuPassSumMs,
-  'stage-1 particles mean radius': (s) => s.particles?.meanR,
-  'stage-1 particles max radius': (s) => s.particles?.maxR,
-  'stage-1 particles max speed': (s) => s.particles?.maxV,
-  'stage-1 particles not finite (of 4096)': (s) => s.particles?.nonFinite,
-  'frame count (2 s window)': (s) => s.frame.n,
-  'console messages (total)': (s) => s.console,
-};
-const kinds = new Set(samples.flatMap((s) => Object.keys(s.probes.output?.gpu ?? {})));
-for (const k of kinds) {
-  metrics[`gpu ${k} created`] = (s) => s.probes.output?.gpu[k]?.created;
-  metrics[`gpu ${k} live (created-destroyed)`] = (s) => {
-    const g = s.probes.output?.gpu[k];
-    return g ? g.created - g.destroyed : undefined;
-  };
-}
-const slope = (xs, ys) => {
-  const n = xs.length;
-  if (n < 2) return null;
-  const mx = xs.reduce((a, b) => a + b, 0) / n;
-  const my = ys.reduce((a, b) => a + b, 0) / n;
-  let num = 0;
-  let den = 0;
-  for (let i = 0; i < n; i++) {
-    num += (xs[i] - mx) * (ys[i] - my);
-    den += (xs[i] - mx) ** 2;
-  }
-  return den === 0 ? 0 : (num / den) * 600; // per 10 min
-};
-const fmt = (v) => (v == null ? '-' : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2));
-console.log(`\n| metric (${mode}, ${minutes} min) | start | end | slope / 10 min | fit at 4 h |`);
-console.log('|---|---|---|---|---|');
-for (const [name, get] of Object.entries(metrics)) {
-  const pts = samples.map((s) => [s.t, get(s)]).filter(([, v]) => typeof v === 'number');
-  if (pts.length === 0) continue;
-  // skip the first sample for the slope of process metrics (warm-up), keep it for start
-  const fit = pts.length > 3 ? pts.slice(1) : pts;
-  const xs = fit.map((p) => p[0]);
-  const ys = fit.map((p) => p[1]);
-  const k = slope(xs, ys);
-  // the least-squares line evaluated at t = 4 h (a 4-hour show)
-  const mx = xs.reduce((a, b) => a + b, 0) / xs.length;
-  const my = ys.reduce((a, b) => a + b, 0) / ys.length;
-  const at4h = k === null ? null : my + (k / 600) * (4 * 3600 - mx);
-  console.log(`| ${name} | ${fmt(pts[0][1])} | ${fmt(pts.at(-1)[1])} | ${fmt(k)} | ${fmt(at4h)} |`);
-}
+report(samples, mode, minutes);
+const passed = endurance(samples);
 console.log(`[soak] json: ${out}`);
+if (process.argv.includes('--assert') && !passed) process.exit(1);
+
+/** Trend table: metric, start, end, slope per 10 min (least squares), the fitted line at 4 h. */
+function report(samples, mode, minutes) {
+  const metrics = {
+    'rss main MB': (s) => s.proc.main?.rssMB,
+    'rss editor MB': (s) => s.proc.editor?.rssMB,
+    'rss output MB': (s) => s.proc.output?.rssMB,
+    'rss GPU MB': (s) => s.proc.GPU?.rssMB,
+    'cpu editor %': (s) => s.proc.editor?.cpu,
+    'cpu output %': (s) => s.proc.output?.cpu,
+    'cpu GPU %': (s) => s.proc.GPU?.cpu,
+    'cpu main %': (s) => s.proc.main?.cpu,
+    'cpu (ps) main %': (s) => s.proc.main?.cpuPs,
+    'cpu (ps) editor %': (s) => s.proc.editor?.cpuPs,
+    'cpu (ps) output %': (s) => s.proc.output?.cpuPs,
+    'cpu (ps) GPU %': (s) => s.proc.GPU?.cpuPs,
+    'VTDecoder cpu %, pre-existing processes (other apps too)': (s) => s.vtDecoderCpu.preexisting,
+    'VTDecoder cpu %, processes started during the run': (s) => s.vtDecoderCpu.appeared,
+    'heap editor MB': (s) => s.perf.editor.heapMB,
+    'heap output MB': (s) => s.perf.output.heapMB,
+    'nodes editor': (s) => s.perf.editor.nodes,
+    'nodes output': (s) => s.perf.output.nodes,
+    'listeners editor': (s) => s.perf.editor.listeners,
+    'listeners output': (s) => s.perf.output.listeners,
+    'DOM elements editor': (s) => s.probes.editor?.dom.elements,
+    'react commits editor (total)': (s) => s.probes.editor?.react.commits,
+    'react fibers rendered editor (total)': (s) => s.probes.editor?.react.fibersRendered,
+    'App renders (total)': (s) => s.probes.editor?.react.renders.App,
+    'react commits output (total)': (s) => s.probes.output?.react.commits,
+    'live intervals editor': (s) => s.probes.editor?.timers.liveIntervals,
+    'live intervals output': (s) => s.probes.output?.timers.liveIntervals,
+    'pending timeouts editor': (s) => s.probes.editor?.timers.liveTimeouts,
+    'pending timeouts output': (s) => s.probes.output?.timers.liveTimeouts,
+    'rAF calls editor (total)': (s) => s.probes.editor?.timers.rafCalls,
+    'rAF calls output (total)': (s) => s.probes.output?.timers.rafCalls,
+    'editor task s (total)': (s) => s.perf.editor.taskS,
+    'output task s (total)': (s) => s.perf.output.taskS,
+    'frame p50 ms': (s) => s.frame.p50,
+    'frame p95 ms': (s) => s.frame.p95,
+    'GPU frame span ms': (s) => s.gpuSpanMs,
+    'GPU sum of pass times ms': (s) => s.gpuPassSumMs,
+    'stage-1 particles mean radius': (s) => s.particles?.meanR,
+    'stage-1 particles max radius': (s) => s.particles?.maxR,
+    'stage-1 particles max speed': (s) => s.particles?.maxV,
+    'stage-1 particles not finite (of 4096)': (s) => s.particles?.nonFinite,
+    'frame count (2 s window)': (s) => s.frame.n,
+    'console messages (total)': (s) => s.console,
+  };
+  const kinds = new Set(samples.flatMap((s) => Object.keys(s.probes.output?.gpu ?? {})));
+  for (const k of kinds) {
+    metrics[`gpu ${k} created`] = (s) => s.probes.output?.gpu[k]?.created;
+    // only these kinds have destroy(); the others are released by GC (no live count)
+    if (!['Buffer', 'Texture', 'QuerySet'].includes(k)) continue;
+    metrics[`gpu ${k} live (created-destroyed)`] = (s) => {
+      const g = s.probes.output?.gpu[k];
+      return g ? g.created - g.destroyed : undefined;
+    };
+  }
+  const slope = (xs, ys) => {
+    const n = xs.length;
+    if (n < 2) return null;
+    const mx = xs.reduce((a, b) => a + b, 0) / n;
+    const my = ys.reduce((a, b) => a + b, 0) / n;
+    let num = 0;
+    let den = 0;
+    for (let i = 0; i < n; i++) {
+      num += (xs[i] - mx) * (ys[i] - my);
+      den += (xs[i] - mx) ** 2;
+    }
+    return den === 0 ? 0 : (num / den) * 600; // per 10 min
+  };
+  const fmt = (v) => (v == null ? '-' : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2));
+  console.log(`\n| metric (${mode}, ${minutes} min) | start | end | slope / 10 min | fit at 4 h |`);
+  console.log('|---|---|---|---|---|');
+  for (const [name, get] of Object.entries(metrics)) {
+    const pts = samples.map((s) => [s.t, get(s)]).filter(([, v]) => typeof v === 'number');
+    if (pts.length === 0) continue;
+    // skip the first sample for the slope of process metrics (warm-up), keep it for start
+    const fit = pts.length > 3 ? pts.slice(1) : pts;
+    const xs = fit.map((p) => p[0]);
+    const ys = fit.map((p) => p[1]);
+    const k = slope(xs, ys);
+    // the least-squares line evaluated at t = 4 h (a 4-hour show)
+    const mx = xs.reduce((a, b) => a + b, 0) / xs.length;
+    const my = ys.reduce((a, b) => a + b, 0) / ys.length;
+    const at4h = k === null ? null : my + (k / 600) * (4 * 3600 - mx);
+    console.log(
+      `| ${name} | ${fmt(pts[0][1])} | ${fmt(pts.at(-1)[1])} | ${fmt(k)} | ${fmt(at4h)} |`,
+    );
+  }
+}
+
+/**
+ * Endurance criteria (P01, proposed): compares the last 15 min with minutes 5-15 (the first 5 min
+ * are warm-up). Needs >= 30 min of samples; prints one line per criterion and returns whether
+ * all passed. `--assert` turns a failure into exit code 1.
+ */
+function endurance(samples) {
+  const T = samples.at(-1)?.t ?? 0;
+  if (T < 1800) {
+    console.log(`[endurance] skipped: ${Math.round(T / 60)} min of samples (needs >= 30)`);
+    return true;
+  }
+  const win = (a, b) => samples.filter((s) => s.t >= a && s.t < b);
+  const warm = samples.filter((s) => s.t >= 300);
+  const base = win(300, 900);
+  const last = win(T - 900, T + 1);
+  const num = (xs) => xs.filter((v) => typeof v === 'number' && Number.isFinite(v));
+  const mean = (xs) =>
+    num(xs).length ? num(xs).reduce((a, b) => a + b, 0) / num(xs).length : null;
+  const median = (xs) => {
+    const b = num(xs).sort((x, y) => x - y);
+    return b.length ? b[Math.floor(b.length / 2)] : null;
+  };
+  const perHour = (get) => {
+    const pts = warm.map((s) => [s.t, get(s)]).filter(([, v]) => typeof v === 'number');
+    if (pts.length < 2) return null;
+    const mx = mean(pts.map((p) => p[0]));
+    const my = mean(pts.map((p) => p[1]));
+    let n = 0;
+    let d = 0;
+    for (const [x, y] of pts) {
+      n += (x - mx) * (y - my);
+      d += (x - mx) ** 2;
+    }
+    return d === 0 ? 0 : (n / d) * 3600;
+  };
+  const results = [];
+  const check = (name, value, limit, ok) =>
+    results.push({ name, value, limit, ok: value === null || ok });
+  const vsync = median(base.map((s) => s.frame.p50));
+  check(
+    'fps: frame p50 never above minutes 5-15 + 1 ms',
+    Math.max(...num(warm.map((s) => s.frame.p50))),
+    vsync + 1,
+    Math.max(...num(warm.map((s) => s.frame.p50))) <= vsync + 1,
+  );
+  const p95ok = warm.filter((s) => s.frame.p95 !== null && s.frame.p95 <= 2 * vsync).length;
+  check(
+    'fps: frame p95 <= 2 vsync in >= 90% of samples',
+    p95ok / warm.length,
+    0.9,
+    p95ok / warm.length >= 0.9,
+  );
+  const spanBase = mean(base.map((s) => s.gpuSpanMs));
+  const spanLast = mean(last.map((s) => s.gpuSpanMs));
+  check(
+    'GPU: frame span, last 15 min <= 1.5 x minutes 5-15 + 1 ms',
+    spanLast,
+    1.5 * spanBase + 1,
+    spanLast <= 1.5 * spanBase + 1,
+  );
+  for (const p of ['main', 'editor', 'output', 'GPU']) {
+    const b = mean(base.map((s) => s.proc[p]?.cpuPs));
+    const l = mean(last.map((s) => s.proc[p]?.cpuPs));
+    check(`CPU: ${p} %, last 15 min <= minutes 5-15 + 5`, l, b + 5, l <= b + 5);
+    const k = perHour((s) => s.proc[p]?.rssMB);
+    check(`memory: ${p} RSS growth MB/h <= 50`, k, 50, k <= 50);
+  }
+  const heap = perHour((s) => s.perf.editor.heapMB);
+  check('memory: editor JS heap (after GC) growth MB/h <= 5', heap, 5, heap <= 5);
+  for (const m of ['nodes', 'listeners']) {
+    const k = perHour((s) => s.perf.editor[m]);
+    const b = mean(base.map((s) => s.perf.editor[m]));
+    check(
+      `memory: editor ${m} (after GC) growth per hour <= 5% of minutes 5-15`,
+      k,
+      0.05 * b,
+      k <= 0.05 * b,
+    );
+  }
+  for (const kind of ['Buffer', 'Texture', 'QuerySet']) {
+    const live = (s) => {
+      const g = s.probes.output?.gpu[kind];
+      return g ? g.created - g.destroyed : null;
+    };
+    const b = Math.max(...num(base.map(live)));
+    const l = Math.max(...num(last.map(live)));
+    check(`GPU objects: live ${kind}, last 15 min <= minutes 5-15 + 8`, l, b + 8, l <= b + 8);
+  }
+  for (const w of ['editor', 'output']) {
+    const b = Math.max(...num(base.map((s) => s.probes[w]?.timers.liveIntervals)));
+    const l = Math.max(...num(last.map((s) => s.probes[w]?.timers.liveIntervals)));
+    check(`timers: live intervals ${w}, last 15 min <= minutes 5-15`, l, b, l <= b);
+  }
+  const f = (v) => (v === null ? '-' : Number(v).toFixed(2));
+  for (const r of results)
+    console.log(
+      `[endurance] ${r.ok ? 'PASS' : 'FAIL'} ${r.name}: ${f(r.value)} (limit ${f(r.limit)})`,
+    );
+  return results.every((r) => r.ok);
+}
