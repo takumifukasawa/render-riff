@@ -8,9 +8,13 @@ import { keymapFor } from '../commands/keymap';
 import { createCommandRegistry, registerCommand } from '../commands/registry';
 import { dispatchKey } from '../commands/window-commands';
 import {
+  addSceneEditScope,
   createHierarchyState,
   entityItems,
+  entityKeysEnabled,
   focusScope,
+  sceneEditScopeOf,
+  sceneEditScopeProps,
   selectedEntityIds,
   setRenaming,
   subscribeHierarchyState,
@@ -33,10 +37,45 @@ describe('focusScope', () => {
     expect(at('text')).toBe('text');
     expect(at('ta')).toBe('text');
     expect(at('range')).toBe('other'); // a slider has no text undo
-    expect(at('tree')).toBe('hierarchy');
+    expect(at('tree')).toBe('scene-edit');
     expect(at('rename')).toBe('text');
     expect(at('btn')).toBe('other');
     expect(focusScope(null)).toBe('other');
+  });
+
+  it('the scene view (SC04) is a scene edit scope through its props or a registered selector', () => {
+    const attr = Object.entries(sceneEditScopeProps('scene-view'))
+      .map(([k, v]) => `${k}="${v}"`)
+      .join(' ');
+    const b = dom(`
+      <div ${attr}><canvas id="view" tabindex="0"></canvas></div>
+      <div class="later-view"><div id="later" tabindex="0"></div></div>`);
+    expect(focusScope(b.querySelector('#view'))).toBe('scene-edit');
+    expect(sceneEditScopeOf(b.querySelector('#view'))).toBe('scene-view');
+    expect(focusScope(b.querySelector('#later'))).toBe('other');
+    const remove = addSceneEditScope({ name: 'later', selector: '.later-view' });
+    expect(focusScope(b.querySelector('#later'))).toBe('scene-edit');
+    expect(sceneEditScopeOf(b.querySelector('#later'))).toBe('later');
+    remove();
+    expect(focusScope(b.querySelector('#later'))).toBe('other');
+  });
+
+  it('the inspector (incl. its number fields) and menus are never scene edit scopes', () => {
+    const b = dom(`
+      <div data-slot="inspector">
+        <div id="spin" role="spinbutton" tabindex="0"></div>
+        <input id="typing" type="text"><button id="toggle"></button>
+      </div>
+      <div data-slot="hierarchy">
+        <div data-slot="inspector"><div id="nested" role="spinbutton" tabindex="0"></div></div>
+        <div role="menu"><button id="item" role="menuitem"></button></div>
+      </div>`);
+    const at = (id: string) => focusScope(b.querySelector(`#${id}`));
+    expect(at('spin')).toBe('other');
+    expect(at('typing')).toBe('text');
+    expect(at('toggle')).toBe('other');
+    expect(at('nested')).toBe('other');
+    expect(at('item')).toBe('other');
   });
 });
 
@@ -95,5 +134,60 @@ describe('scene keys (keymap rows)', () => {
       }
       expect(runs).toEqual(enabled ? cases.map(([, id]) => id) : []);
     }
+  });
+});
+
+describe('entity keys follow the focus (real predicate, real keymap rows)', () => {
+  const entries = keymapFor('editor').map((entry) => ({ entry, chord: parseChord(entry.key) }));
+  const press = (key: string, meta = false) => ({
+    key,
+    metaKey: meta,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    preventDefault: vi.fn(),
+    stopPropagation: vi.fn(),
+  });
+
+  it('Delete / Backspace / Mod+D / F2 run in the hierarchy and the scene view, never in the inspector', () => {
+    document.body.innerHTML = `
+      <div data-slot="hierarchy"><div id="tree" role="tree" tabindex="0"></div>
+        <input id="rename" type="text"></div>
+      <div data-scene-edit-scope="scene-view"><canvas id="view" tabindex="0"></canvas></div>
+      <div data-slot="inspector">
+        <div id="spin" role="spinbutton" tabindex="0"></div>
+        <input id="typing" type="text" inputmode="decimal">
+        <button id="toggle" aria-pressed="true"></button>
+      </div>`;
+    const reg = createCommandRegistry();
+    const runs: string[] = [];
+    for (const id of ['scene.delete', 'scene.duplicate', 'scene.rename'])
+      registerCommand(reg, {
+        id,
+        title: id,
+        run: () => runs.push(id),
+        enabled: () => entityKeysEnabled(document.activeElement, true),
+      });
+    const keys = () => [press('Delete'), press('Backspace'), press('d', true), press('F2')];
+    for (const [id, want] of [
+      ['tree', true],
+      ['view', true],
+      ['rename', false],
+      ['spin', false],
+      ['typing', false],
+      ['toggle', false],
+    ] as const) {
+      (document.getElementById(id) as HTMLElement).focus();
+      expect(document.activeElement?.id).toBe(id);
+      runs.length = 0;
+      for (const e of keys()) {
+        dispatchKey(reg, entries, e, 'mac');
+        expect(e.preventDefault, `${id} ${e.key}`).toHaveBeenCalledTimes(want ? 1 : 0);
+      }
+      expect(runs.length, id).toBe(want ? 4 : 0);
+    }
+    // no selection: never
+    (document.getElementById('tree') as HTMLElement).focus();
+    expect(entityKeysEnabled(document.activeElement, false)).toBe(false);
   });
 });
