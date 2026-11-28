@@ -21,7 +21,6 @@ import { useDebugViewToggle } from './capture/view/shortcut';
 import { execCommand } from './commands/registry';
 import { getWindowCommands, useCommand, useKeymap } from './commands/window-commands';
 import { DeveloperPanel } from './developer/DeveloperPanel';
-import { FunctionSwitcher } from './editor/functions/FunctionSwitcher';
 import { Inspector } from './inspector/Inspector';
 import { createAppPanels, PanelSlotsContext } from './shell/app-panels';
 import { DockShell } from './shell/DockShell';
@@ -110,6 +109,9 @@ export function App() {
   const [diagnostics, setDiagnostics] = useState<readonly EditorDiagnostic[]>(() =>
     diagnosticsFunctionSessions(sessions, activeFunctionSessions(sessions)),
   );
+  // U03: unused on this branch since the function switcher was deleted; stage4's FunctionTabs
+  // (U05) reads it: drop this disable when merging.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [dirtyIds, setDirtyIds] = useState<readonly string[]>([]);
   const [fnNotice, setFnNotice] = useState<Notice | null>(null);
   useEffect(
@@ -260,21 +262,9 @@ export function App() {
     );
   const slots = {
     // the stage: code over the image (overlay) or side by side (split, Cmd/Ctrl+Shift+L), with the
-    // function switcher above it (U05 replaces it with function tabs) and the capture bar (iPhone
-    // connection, record / playback) under it (U03: both were in the old Controls panel)
+    // capture bar (iPhone connection, record / playback) under it (U03: was in the Controls panel)
     [PANEL_IDS.code]: (
       <div className="flex h-full w-full flex-col bg-black">
-        <div
-          className="border-vj-panel-border bg-vj-panel text-vj-panel-fg flex h-8 flex-none items-center gap-3 border-b px-3 text-xs"
-          data-slot="code-toolbar"
-        >
-          <FunctionSwitcher
-            functions={functions}
-            activeId={active.id}
-            dirtyIds={dirtyIds}
-            onSelect={selectFunction}
-          />
-        </div>
         <div className="relative min-h-0 flex-1">
           <Stage
             mode={look.mode}

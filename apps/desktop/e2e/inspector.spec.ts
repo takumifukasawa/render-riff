@@ -88,8 +88,7 @@ async function expectControls(editor: Page, where: string) {
   for (const id of INSPECTOR_CONTROLS)
     await expect(ins.getByTestId(id), `${where}: ${id}`).toBeVisible();
   await expect(ins.locator('[data-slot="midi-device"]'), `${where}: midi device`).toBeVisible();
-  // the function switcher and the capture bar stay with the code (U05 / U04 replace them)
-  await expect(editor.getByLabel('Editable function'), `${where}: function`).toBeVisible();
+  // the capture bar moved under the code (the function switcher is U05's function tabs)
   await expect(editor.locator('[data-slot="capture-controls"]'), `${where}: capture`).toBeVisible();
 }
 
