@@ -83,7 +83,7 @@ describe('behaviour runner', () => {
     });
     const a = ent('a', null);
     a.components.mesh = { primitive: 'cube', color: [1, 1, 1] };
-    a.components.sdf = { shape: 'sphere', size: [1, 1, 1] };
+    a.components.sdf = { map: 'sphere.glsl', size: [1, 1, 1], color: [1, 1, 1] };
     const r = createBehaviourRunner(reg, scene([a]), { tag: 'x' });
     fixedUpdateBehaviours(r, 0.5);
     fixedUpdateBehaviours(r, 0.5);

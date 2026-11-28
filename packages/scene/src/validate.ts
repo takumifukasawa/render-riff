@@ -3,9 +3,9 @@
  * exist, no parent cycles. Used on load (a bad file is kept aside and not trusted) and by every
  * edit op (an op whose result would not validate is refused), so a scene held by the editor or the
  * output window always passes. Component contents are checked only where a renderer reads them
- * (`mesh`; SC02: `vfxLane`, `grid`, `captureSource`; T415: `light.castShadows`); the rest is "a plain object". Full validation + migrations stay stage 5 (E2).
+ * (`mesh`; SC02: `vfxLane`, `grid`, `captureSource`; T415: `light.castShadows`; T416: `sdf`); the rest is "a plain object". Full validation + migrations stay stage 5 (E2).
  */
-import { COMPONENT_TYPES, SCENE_VERSION, type Entity, type Scene } from './types';
+import { COMPONENT_TYPES, SCENE_VERSION, isSdfMapFile, type Entity, type Scene } from './types';
 
 /** Most entities a scene (one layer) may hold. */
 export const MAX_SCENE_ENTITIES = 10_000;
@@ -81,13 +81,23 @@ export function entityProblem(raw: unknown): string | null {
   return componentFieldsProblem(at, c);
 }
 
-/** The renderer-read fields of `vfxLane`, `grid` and `captureSource` (SC02), `light.castShadows` (T415). */
+/** The renderer-read fields of `vfxLane`, `grid` and `captureSource` (SC02), `light.castShadows` (T415), `sdf` (T416). */
 function componentFieldsProblem(at: string, c: Record<string, unknown>): string | null {
   const lane = c['vfxLane'] as Record<string, unknown> | undefined;
   if (lane !== undefined) {
     if (!isId(lane['lane'])) return `${at}: vfxLane.lane must be a non-empty string`;
     if ('enabled' in lane && typeof lane['enabled'] !== 'boolean')
       return `${at}: vfxLane.enabled must be a boolean`;
+  }
+  const sdf = c['sdf'] as Record<string, unknown> | undefined;
+  if (sdf !== undefined) {
+    if (!isSdfMapFile(sdf['map'])) return `${at}: sdf.map must be a <name>.glsl file name`;
+    const size = sdf['size'];
+    if (!finiteTuple(size, 3) || !(size as number[]).every((x) => x > 0))
+      return `${at}: sdf.size must be 3 positive numbers`;
+    if (!finiteTuple(sdf['color'], 3)) return `${at}: sdf.color must be 3 finite numbers`;
+    if ('enabled' in sdf && typeof sdf['enabled'] !== 'boolean')
+      return `${at}: sdf.enabled must be a boolean`;
   }
   const light = c['light'] as Record<string, unknown> | undefined;
   if (light !== undefined && 'castShadows' in light && typeof light['castShadows'] !== 'boolean')

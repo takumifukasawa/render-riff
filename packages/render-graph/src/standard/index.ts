@@ -17,3 +17,4 @@ export * from './lights';
 export * from './ambient';
 export * from './lighting';
 export * from './shadow';
+export * from './sdf';

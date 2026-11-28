@@ -48,6 +48,8 @@ pub const TEMPLATE_FRAGMENT_GRADE: &str = "fragmentGrade";
 pub const TEMPLATE_FRAGMENT_FULL: &str = "fragmentFull";
 /// T414: the `surface()` slot of the scene meshes' G-buffer pass.
 pub const TEMPLATE_FRAGMENT_SURFACE: &str = "fragmentSurface";
+/// T416: `map(p)` of an SDF object (object-space raymarch writing the G-buffer).
+pub const TEMPLATE_FRAGMENT_SDF: &str = "fragmentSdf";
 
 impl From<&CompileOptions> for TemplateOptions {
     fn from(o: &CompileOptions) -> Self {
@@ -170,6 +172,7 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
         Some(TEMPLATE_FRAGMENT_SURFACE) => {
             fr::compile_fragment(FragmentKind::Surface, fragment_src)
         }
+        Some(TEMPLATE_FRAGMENT_SDF) => fr::compile_fragment(FragmentKind::Sdf, fragment_src),
         Some(other) => t::ParticleCompile {
             assembled_glsl: String::new(),
             fragments: Vec::new(),
@@ -178,7 +181,7 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
             diagnostics: vec![t::LocatedDiagnostic {
                 stage: Stage::Template,
                 message: format!(
-                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_VFX_UPDATE}`, `{TEMPLATE_FIELD_UPDATE}`, `{TEMPLATE_FRAGMENT_GRADE}`, `{TEMPLATE_FRAGMENT_FULL}` or `{TEMPLATE_FRAGMENT_SURFACE}`)"
+                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_VFX_UPDATE}`, `{TEMPLATE_FIELD_UPDATE}`, `{TEMPLATE_FRAGMENT_GRADE}`, `{TEMPLATE_FRAGMENT_FULL}`, `{TEMPLATE_FRAGMENT_SURFACE}` or `{TEMPLATE_FRAGMENT_SDF}`)"
                 ),
                 location: None,
             }],
@@ -371,6 +374,16 @@ pub struct FragmentLayout {
     pub surface_frame_group: u32,
     pub surface_default_roughness: f32,
     pub surface_default_metallic: f32,
+    /// T416: the SDF template (`map` fragment): groups, group-2 bindings, record size, step cap.
+    pub sdf_fragment_id: &'static str,
+    pub sdf_camera_group: u32,
+    pub sdf_frame_group: u32,
+    pub sdf_object_group: u32,
+    pub sdf_objects_binding: u32,
+    pub sdf_depth_binding: u32,
+    pub sdf_sampler_binding: u32,
+    pub sdf_object_size: u32,
+    pub sdf_max_steps: u32,
     pub bind_group: u32,
     pub frame_binding: u32,
     pub prev_binding: u32,
@@ -398,6 +411,15 @@ pub fn fragment_layout() -> FragmentLayout {
         surface_frame_group: fr::SURFACE_FRAME_GROUP,
         surface_default_roughness: fr::SURFACE_DEFAULT_ROUGHNESS,
         surface_default_metallic: fr::SURFACE_DEFAULT_METALLIC,
+        sdf_fragment_id: fr::SDF_FRAGMENT_ID,
+        sdf_camera_group: fr::SDF_CAMERA_GROUP,
+        sdf_frame_group: fr::SDF_FRAME_GROUP,
+        sdf_object_group: fr::SDF_OBJECT_GROUP,
+        sdf_objects_binding: fr::SDF_BINDING_OBJECTS,
+        sdf_depth_binding: fr::SDF_BINDING_DEPTH,
+        sdf_sampler_binding: fr::SDF_BINDING_SAMPLER,
+        sdf_object_size: fr::SDF_OBJECT_SIZE,
+        sdf_max_steps: fr::SDF_MAX_STEPS,
         bind_group: fr::FRAGMENT_BIND_GROUP,
         frame_binding: fr::FRAGMENT_BINDING_FRAME,
         prev_binding: fr::FRAGMENT_BINDING_PREV,
@@ -475,9 +497,55 @@ pub fn fragment_template_layout() -> Result<JsValue, JsError> {
     to_js(&fragment_layout())
 }
 
+/// Result of `validateWgsl`: `ok`, and the first problem with its byte range in the source.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WgslCheck {
+    pub ok: bool,
+    pub message: Option<String>,
+    pub bytes: Option<Span>,
+}
+
+pub fn validate_wgsl_result(src: &str) -> WgslCheck {
+    match shader_compiler::validate_wgsl(src) {
+        Ok(()) => WgslCheck {
+            ok: true,
+            message: None,
+            bytes: None,
+        },
+        Err(p) => WgslCheck {
+            ok: false,
+            message: Some(p.message),
+            bytes: p.bytes.map(Into::into),
+        },
+    }
+}
+
+/// `validateWgsl(src)` -> `{ ok, message, bytes }` (see [`validate_wgsl_result`]).
+#[wasm_bindgen(js_name = validateWgsl)]
+pub fn validate_wgsl(src: &str) -> Result<JsValue, JsError> {
+    to_js(&validate_wgsl_result(src))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validate_wgsl_accepts_good_and_locates_bad_sources() {
+        let ok = validate_wgsl_result(
+            "@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }\n",
+        );
+        assert!(ok.ok, "{:?}", ok.message);
+        // `target` is a WGSL reserved word (the T415 failure)
+        let src = "fn f() -> f32 { let target = 1.0; return target; }\n";
+        let bad = validate_wgsl_result(src);
+        assert!(!bad.ok);
+        let b = bad.bytes.expect("located");
+        assert_eq!(&src[b.start..b.end], "target");
+        let ty = validate_wgsl_result("fn f() -> f32 { return vec2f(1.0); }\n");
+        assert!(!ty.ok);
+    }
 
     #[test]
     fn default_options_compile() {
@@ -573,7 +641,15 @@ mod tests {
         let r = compile_result("Surface surface(Surface s) { return s; }\n", &sf);
         assert!(r.ok, "{:?}", r.diagnostics);
         assert_eq!(r.fragments[0].fragment_id, "surface");
+        let sd = CompileOptions {
+            template: Some(TEMPLATE_FRAGMENT_SDF.into()),
+            ..CompileOptions::default()
+        };
+        let r = compile_result("float map(vec3 p) { return length(p) - 0.5; }\n", &sd);
+        assert!(r.ok, "{:?}", r.diagnostics);
+        assert_eq!(r.fragments[0].fragment_id, "map");
         let l = fragment_layout();
+        assert_eq!(l.sdf_object_size, 176);
         assert_eq!(l.frame.size, 176);
         assert_eq!(l.scene_binding, 5);
     }

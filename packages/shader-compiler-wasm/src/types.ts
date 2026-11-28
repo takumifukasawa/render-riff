@@ -73,9 +73,17 @@ export interface CompileOptions {
  * `fragmentPass`. The WGSL result has a fragment entry `main`; see `FragmentTemplateLayout`.
  * `fragmentSurface` (T414): the scene meshes' `surface()` slot (fragment id `surface`), a G-buffer
  * fragment entry `main` whose `Frame` block is in group `surfaceFrameGroup`.
+ * `fragmentSdf` (T416): `float map(vec3 p)` of an SDF object (fragment id `map`, optional
+ * `surface()`): the object-space march writing the G-buffer + frag depth, groups `sdf*Group`.
  */
 export type TemplateKind =
-  'particle' | 'vfxUpdate' | 'fieldUpdate' | 'fragmentGrade' | 'fragmentFull' | 'fragmentSurface';
+  | 'particle'
+  | 'vfxUpdate'
+  | 'fieldUpdate'
+  | 'fragmentGrade'
+  | 'fragmentFull'
+  | 'fragmentSurface'
+  | 'fragmentSdf';
 
 export interface LayoutField {
   name: string;
@@ -148,6 +156,21 @@ export interface FragmentTemplateLayout {
   surfaceFrameGroup: number;
   surfaceDefaultRoughness: number;
   surfaceDefaultMetallic: number;
+  /**
+   * T416: the SDF template (fragment id `map`): group 0 Camera (gpu-pass CAMERA_WGSL layout),
+   * group 1 `Frame`, group 2 = read-only storage of `sdfObjectSize`-byte object records
+   * (`sdfObjectsBinding`), the real-depth copy (`sdfDepthBinding`, unfilterable float) and a
+   * non-filtering sampler (`sdfSamplerBinding`). The march loop is capped at `sdfMaxSteps`.
+   */
+  sdfFragmentId: string;
+  sdfCameraGroup: number;
+  sdfFrameGroup: number;
+  sdfObjectGroup: number;
+  sdfObjectsBinding: number;
+  sdfDepthBinding: number;
+  sdfSamplerBinding: number;
+  sdfObjectSize: number;
+  sdfMaxSteps: number;
   bindGroup: number;
   /** std140 `Frame` uniform (see `frame`). */
   frameBinding: number;
@@ -183,4 +206,16 @@ export interface ShaderCompiler {
   fieldTemplateLayout(): FieldTemplateLayout;
   /** Layout of the stage-4 fragment templates (T401). */
   fragmentTemplateLayout(): FragmentTemplateLayout;
+  /**
+   * T416: parse + validate hand-written (library) WGSL with naga. Not Tint (uniformity and some
+   * limits differ): unit tests use it to catch syntax / reserved-word / type errors early.
+   */
+  validateWgsl(src: string): WgslCheck;
+}
+
+/** Result of `validateWgsl`: the first problem and its byte range in the source. */
+export interface WgslCheck {
+  ok: boolean;
+  message: string | null;
+  bytes: Span | null;
 }

@@ -27,6 +27,17 @@ import {
   FRAGMENT_VERTEX_WGSL,
   FULL_PASS_FRAGMENT,
   GRADE_FRAGMENT,
+  DEFAULT_SDF_MAP_GLSL,
+  SDF_CAMERA_GROUP,
+  SDF_DEPTH_BINDING,
+  SDF_FRAGMENT,
+  SDF_FRAME_GROUP,
+  SDF_MAX_STEPS,
+  SDF_OBJECT_BYTES,
+  SDF_OBJECT_GROUP,
+  SDF_OBJECTS_BINDING,
+  SDF_SAMPLER_BINDING,
+  SDF_VERTEX_WGSL,
 } from '@render-riff/render-graph/standard';
 import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
 
@@ -59,6 +70,20 @@ describe('fragment template contract mirror (T409)', () => {
       l.surfaceDefaultRoughness,
       l.surfaceDefaultMetallic,
     ]);
+    // T416 SDF template
+    expect(SDF_FRAGMENT).toBe(l.sdfFragmentId);
+    expect([SDF_CAMERA_GROUP, SDF_FRAME_GROUP, SDF_OBJECT_GROUP]).toEqual([
+      l.sdfCameraGroup,
+      l.sdfFrameGroup,
+      l.sdfObjectGroup,
+    ]);
+    expect([SDF_OBJECTS_BINDING, SDF_DEPTH_BINDING, SDF_SAMPLER_BINDING]).toEqual([
+      l.sdfObjectsBinding,
+      l.sdfDepthBinding,
+      l.sdfSamplerBinding,
+    ]);
+    expect(SDF_OBJECT_BYTES).toBe(l.sdfObjectSize);
+    expect(SDF_MAX_STEPS).toBe(l.sdfMaxSteps);
     const at = Object.fromEntries(l.frame.fields.map((f) => [f.name, f.offset]));
     // writeFrameUniform's float offsets x 4
     expect([at['resolution'], at['time'], at['deltaTime']]).toEqual([0, 8, 12]);
@@ -75,5 +100,24 @@ describe('fragment template contract mirror (T409)', () => {
     const s = sc.compile(DEFAULT_SURFACE_GLSL, { template: 'fragmentSurface' });
     expect(s.diagnostics).toEqual([]);
     expect(s.wgsl).toContain('@fragment');
+    const m = sc.compile(DEFAULT_SDF_MAP_GLSL, { template: 'fragmentSdf' });
+    expect(m.diagnostics).toEqual([]);
+    expect(m.wgsl).toContain('frag_depth');
+  });
+
+  it('T416: the SDF template main is generated around map(p) and the vertex stage links to it', () => {
+    const m = sc.compile(DEFAULT_SDF_MAP_GLSL, { template: 'fragmentSdf' });
+    // the template owns the march: the box slab test, the early-out read and the step loop
+    expect(m.assembledGlsl).toContain('textureSize(sampler2D(rrSceneDepth, rrDepthSmp), 0)');
+    expect(m.assembledGlsl).toContain(`for (int i = 0; i < ${SDF_MAX_STEPS}; i++)`);
+    expect(m.assembledGlsl).toContain('Surface surface(Surface s) {\n    return s;\n}');
+    expect(m.fragments.map((f) => f.fragmentId)).toEqual([SDF_FRAGMENT]);
+    // the library vertex outputs exactly what the fragment reads: clip (0) + flat object (1)
+    expect(m.wgsl).toMatch(/@location\(0\) rrClip\w*: vec4<f32>/);
+    expect(m.wgsl).toMatch(/@location\(1\) @interpolate\(flat\) rrObject\w*: u32/);
+    expect(SDF_VERTEX_WGSL).toContain('@location(1) @interpolate(flat) object: u32');
+    // the storage record is the same in both stages
+    for (const f of ['model', 'invModel', 'halfSize', 'color', 'march'])
+      expect(m.wgsl).toMatch(new RegExp(`\\b${f}: (mat4x4|vec4)<f32>`));
   });
 });

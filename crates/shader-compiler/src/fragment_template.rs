@@ -42,6 +42,25 @@ pub const SURFACE_FRAME_GROUP: u32 = 1;
 pub const SURFACE_DEFAULT_ROUGHNESS: f32 = 0.5;
 pub const SURFACE_DEFAULT_METALLIC: f32 = 0.0;
 
+/// Fragment id of the user-edited `map(p)` of an SDF object (T416: object-space raymarch).
+pub const SDF_FRAGMENT_ID: &str = "map";
+/// The SDF template's bind groups: 0 = the host's Camera block (the view's, or the light's in
+/// the shadow pass), 1 = `Frame`, 2 = the object records + the real-depth copy.
+pub const SDF_CAMERA_GROUP: u32 = 0;
+pub const SDF_FRAME_GROUP: u32 = 1;
+pub const SDF_OBJECT_GROUP: u32 = 2;
+/// `readonly buffer RrSdfObjects { SdfObject rrObjects[]; }` (std430, [`SDF_OBJECT_SIZE`] B each).
+pub const SDF_BINDING_OBJECTS: u32 = 0;
+/// `texture2D rrSceneDepth`: the view's depth before the SDF pass (depth32float bound as
+/// unfilterable float), read with `texelFetch` for the real-depth early-out.
+pub const SDF_BINDING_DEPTH: u32 = 1;
+/// `sampler rrDepthSmp` (non-filtering; only combined for `texelFetch` / `textureSize`).
+pub const SDF_BINDING_SAMPLER: u32 = 2;
+/// Bytes per `SdfObject` record: model, invModel (mat4), halfSize, color, march (vec4).
+pub const SDF_OBJECT_SIZE: u32 = 176;
+/// Upper bound of the march loop (`march.x` steps are clamped to it).
+pub const SDF_MAX_STEPS: u32 = 512;
+
 pub const FRAGMENT_BIND_GROUP: u32 = 0;
 /// `Frame` uniform block (std140).
 pub const FRAGMENT_BINDING_FRAME: u32 = 0;
@@ -129,6 +148,8 @@ pub enum FragmentKind {
     Full,
     /// `Surface surface(Surface s)` slot of the scene meshes' G-buffer pass (T414).
     Surface,
+    /// `float map(vec3 p)` of an SDF object (T416), optionally with `Surface surface(Surface s)`.
+    Sdf,
 }
 
 impl FragmentKind {
@@ -137,6 +158,7 @@ impl FragmentKind {
             FragmentKind::Grade => GRADE_FRAGMENT_ID,
             FragmentKind::Full => FULL_FRAGMENT_ID,
             FragmentKind::Surface => SURFACE_FRAGMENT_ID,
+            FragmentKind::Sdf => SDF_FRAGMENT_ID,
         }
     }
 
@@ -166,17 +188,27 @@ pub const SLOT_FORBIDDEN: &[&str] = &[
 
 fn splice(kind: FragmentKind, src: &str) -> Assembly {
     let mut a = Assembler::default();
-    if kind == FragmentKind::Surface {
-        a.push(&surface_prelude());
-    } else {
-        a.push(FRAGMENT_PRELUDE);
+    match kind {
+        FragmentKind::Surface => a.push(&surface_prelude()),
+        FragmentKind::Sdf => a.push(&sdf_prelude()),
+        _ => a.push(FRAGMENT_PRELUDE),
     }
     a.push(&format!("// ---- fragment: {} ----\n", kind.fragment_id()));
     a.fragment(kind.fragment_id(), src);
     a.push("\n// ---- end fragment ----\n\n");
     match kind {
         FragmentKind::Grade => a.push(GRADE_MAIN),
-        FragmentKind::Surface => a.push(SURFACE_MAIN),
+        FragmentKind::Surface => {
+            a.push(GBUFFER_ENCODE_GLSL);
+            a.push(SURFACE_MAIN);
+        }
+        FragmentKind::Sdf => {
+            if !defines_function(src, "Surface", "surface") {
+                a.push(SDF_DEFAULT_SURFACE);
+            }
+            a.push(GBUFFER_ENCODE_GLSL);
+            a.push(&sdf_main());
+        }
         FragmentKind::Full => {}
     }
     Assembly {
@@ -197,10 +229,10 @@ pub fn compile_fragment(kind: FragmentKind, src: &str) -> ParticleCompile {
     if kind.is_slot() {
         let base = assembly.fragments[0].assembled_range.start;
         let id = kind.fragment_id();
-        let instead = if kind == FragmentKind::Grade {
-            "Use rrSceneLod(uv, lod) / rrSceneFetch(px) / rrPrevLod / rrPrevFetch / rrCaptureLod / rrCaptureFetch / rrDepthFetch instead"
-        } else {
-            "The surface slot has no textures yet; compute values from vWorldPos / vObjectPos / time instead"
+        let instead = match kind {
+            FragmentKind::Grade => "Use rrSceneLod(uv, lod) / rrSceneFetch(px) / rrPrevLod / rrPrevFetch / rrCaptureLod / rrCaptureFetch / rrDepthFetch instead",
+            FragmentKind::Sdf => "map(p) has no textures; compute the distance from p / time instead",
+            _ => "The surface slot has no textures yet; compute values from vWorldPos / vObjectPos / time instead",
         };
         let diagnostics: Vec<LocatedDiagnostic> = forbidden_calls(src)
             .into_iter()
@@ -246,6 +278,46 @@ pub fn forbidden_calls(src: &str) -> Vec<(&'static str, std::ops::Range<usize>)>
         }
     }
     out
+}
+
+/// Whether `src` (comments ignored) defines `<ret> <name>(`: e.g. the optional `surface()` of an
+/// SDF fragment. Whitespace between the tokens is free; a prototype also counts (naga then reports
+/// the missing body).
+pub fn defines_function(src: &str, ret: &str, name: &str) -> bool {
+    let masked = mask_comments(src);
+    let b = masked.as_bytes();
+    let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let skip_ws = |mut i: usize| {
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        i
+    };
+    let mut from = 0;
+    while let Some(p) = masked[from..].find(ret) {
+        let s = from + p;
+        from = s + ret.len();
+        if s > 0 && ident(b[s - 1]) {
+            continue;
+        }
+        let mut i = s + ret.len();
+        if i < b.len() && ident(b[i]) {
+            continue;
+        }
+        i = skip_ws(i);
+        if !masked[i..].starts_with(name) {
+            continue;
+        }
+        i += name.len();
+        if i < b.len() && ident(b[i]) {
+            continue;
+        }
+        i = skip_ws(i);
+        if b.get(i) == Some(&b'(') {
+            return true;
+        }
+    }
+    false
 }
 
 /// `src` with `//` and `/* */` comments replaced by spaces (newlines and byte length kept).
@@ -357,9 +429,9 @@ struct Surface {{
     )
 }
 
-/// `main` of the `surface` slot: defaults, the slot, then the G-buffer encode (same as gpu-pass
+/// G-buffer encode helpers shared by the `surface` and SDF templates (same as gpu-pass
 /// `GBUFFER_WGSL` `gbufferLit`; the e2e compares the two).
-const SURFACE_MAIN: &str = "float rrFinite(float v) {
+const GBUFFER_ENCODE_GLSL: &str = "float rrFinite(float v) {
     return (v >= 0.0 && v <= 65000.0) ? v : (v > 65000.0 ? 65000.0 : 0.0);
 }
 float rrUnit(float v) {
@@ -372,7 +444,10 @@ vec2 rrOctEncode(vec3 n) {
     vec2 p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
     return n.z < 0.0 ? (1.0 - abs(p.yx)) * rrSignNotZero(p) : p;
 }
+";
 
+/// `main` of the `surface` slot: defaults, the slot, then the G-buffer encode.
+const SURFACE_MAIN: &str = "
 void main() {
     vec3 n = normalize(gl_FrontFacing ? vNormal : -vNormal);
     Surface s = Surface(vColor, 0.5, 0.0, vec3(0.0), n);
@@ -385,6 +460,196 @@ void main() {
     outVelocity = (rrClip.xy / rrClip.w - rrPrevClip.xy / rrPrevClip.w) * vec2(0.5, -0.5);
 }
 ";
+
+/// Host-owned declarations of the SDF template (T416): the varyings of the host's proxy-box
+/// vertex shader (render-graph `standard/sdf.ts`: `rrClip` = this fragment's clip position on
+/// the box, `rrObject` = the object record), the G-buffer outputs, the Camera block (group
+/// [`SDF_CAMERA_GROUP`], gpu-pass `CAMERA_WGSL` layout, fields prefixed `rr`), `Frame` (group
+/// [`SDF_FRAME_GROUP`]), the object records + real-depth copy (group [`SDF_OBJECT_GROUP`]), the
+/// `Surface` struct and the hit globals `vWorldPos` / `vObjectPos` (set before `surface()`).
+pub fn sdf_prelude() -> String {
+    format!(
+        "#version 450
+// render-riff SDF template (host-owned). Contract: crates/shader-compiler/README.md#fragment-templates
+layout(location = 0) in vec4 rrClip;
+layout(location = 1) flat in uint rrObject;
+layout(location = 0) out vec4 outScene;
+layout(location = 1) out vec4 outAlbedo;
+layout(location = 2) out vec4 outNormal;
+layout(location = 3) out vec2 outVelocity;
+
+layout(std140, set = {cam}, binding = 0) uniform RrCamera {{
+    mat4 rrViewProj;
+    mat4 rrView;
+    mat4 rrInvView;
+    mat4 rrProj;
+    mat4 rrCaptureCameraToWorld;
+    vec4 rrCaptureInvProj;
+    vec4 rrFit;
+    vec4 rrUvRow0;
+    vec4 rrUvRow1;
+    vec4 rrNearFarSize;
+    vec4 rrMisc;
+    mat4 rrInvViewProj;
+    mat4 rrPrevViewProj;
+}};
+
+layout(std140, set = {frame}, binding = 0) uniform Frame {{
+    vec2 resolution;
+    float time;
+    float deltaTime;
+    vec4 audioPacked[2];
+    vec4 midiPacked[4];
+    vec4 paramsPacked[4];
+}};
+
+// One SDF object: object -> world, its inverse, the proxy box half extents (object units), the
+// linear base colour, march = (max steps, hit epsilon, real-depth early-out 0/1, normal step).
+struct SdfObject {{
+    mat4 model;
+    mat4 invModel;
+    vec4 halfSize;
+    vec4 color;
+    vec4 march;
+}};
+layout(std430, set = {obj}, binding = {objects}) readonly buffer RrSdfObjects {{
+    SdfObject rrObjects[];
+}};
+layout(set = {obj}, binding = {depth}) uniform texture2D rrSceneDepth;
+layout(set = {obj}, binding = {smp}) uniform sampler rrDepthSmp;
+
+float rrParam(int i) {{ return paramsPacked[i / 4][i % 4]; }}
+float rrMidi(int i) {{ return midiPacked[i / 4][i % 4]; }}
+float rrAudio(int i) {{ return audioPacked[i / 4][i % 4]; }}
+
+// Material of one pixel: linear base colour, roughness / metallic 0..1, linear emissive (may be
+// > 1), unit world normal.
+struct Surface {{
+    vec3 albedo;
+    float roughness;
+    float metallic;
+    vec3 emissive;
+    vec3 normal;
+}};
+
+// The hit point (set before surface() runs): world position, object-space position.
+vec3 vWorldPos;
+vec3 vObjectPos;
+
+",
+        cam = SDF_CAMERA_GROUP,
+        frame = SDF_FRAME_GROUP,
+        obj = SDF_OBJECT_GROUP,
+        objects = SDF_BINDING_OBJECTS,
+        depth = SDF_BINDING_DEPTH,
+        smp = SDF_BINDING_SAMPLER,
+    )
+}
+
+/// The SDF template's `surface()` when the fragment defines none: the defaults unchanged.
+const SDF_DEFAULT_SURFACE: &str = "Surface surface(Surface s) {
+    return s;
+}
+
+";
+
+/// `main` of the SDF template: the pixel's ray (unprojected from this fragment's clip position,
+/// so perspective and orthographic cameras work alike) in object space, clipped to the proxy box
+/// and to the real depth already in the view (early-out), sphere-traced through `map`, normal from
+/// the central-difference gradient, frag depth + G-buffer like the `surface` slot. A miss
+/// discards. In the shadow pass the depth copy is a 1x1 far texture (no limit).
+fn sdf_main() -> String {
+    format!(
+        "vec3 rrUnproject(vec2 ndc, float z) {{
+    vec4 w = rrInvViewProj * vec4(ndc, z, 1.0);
+    return w.xyz / w.w;
+}}
+float rrSafeInv(float v) {{
+    return abs(v) > 1e-12 ? 1.0 / v : (v >= 0.0 ? 1e30 : -1e30);
+}}
+
+void main() {{
+    SdfObject o = rrObjects[rrObject];
+    vec2 ndc = rrClip.xy / rrClip.w;
+    vec3 w0 = rrUnproject(ndc, 0.0);
+    vec3 w1 = rrUnproject(ndc, 1.0);
+    vec3 ro = (o.invModel * vec4(w0, 1.0)).xyz;
+    vec3 rdu = (o.invModel * vec4(w1 - w0, 0.0)).xyz;
+    float far = length(rdu);
+    vec3 rd = rdu / max(far, 1e-20);
+    vec3 h = o.halfSize.xyz;
+    vec3 inv = vec3(rrSafeInv(rd.x), rrSafeInv(rd.y), rrSafeInv(rd.z));
+    vec3 ta = (-h - ro) * inv;
+    vec3 tb = (h - ro) * inv;
+    vec3 tn = min(ta, tb);
+    vec3 tf = max(ta, tb);
+    float tEnter = max(max(tn.x, tn.y), max(tn.z, 0.0));
+    float tExit = min(min(tf.x, tf.y), min(tf.z, far));
+    if (o.march.z > 0.5) {{
+        ivec2 size = textureSize(sampler2D(rrSceneDepth, rrDepthSmp), 0);
+        ivec2 px = clamp(ivec2(gl_FragCoord.xy), ivec2(0), size - ivec2(1));
+        float d = texelFetch(sampler2D(rrSceneDepth, rrDepthSmp), px, 0).r;
+        if (d < 1.0) {{
+            vec3 hitReal = (o.invModel * vec4(rrUnproject(ndc, d), 1.0)).xyz;
+            tExit = min(tExit, dot(hitReal - ro, rd));
+        }}
+    }}
+    if (!(tEnter < tExit)) {{
+        discard;
+    }}
+    int steps = int(clamp(o.march.x, 1.0, {max_steps}.0));
+    float eps = max(o.march.y, 1e-7);
+    float t = tEnter;
+    bool hit = false;
+    for (int i = 0; i < {max_steps}; i++) {{
+        if (i >= steps) {{
+            break;
+        }}
+        float dist = map(ro + rd * t);
+        if (dist < eps) {{
+            hit = true;
+            break;
+        }}
+        t += dist;
+        if (!(t <= tExit)) {{
+            break;
+        }}
+    }}
+    if (!hit) {{
+        discard;
+    }}
+    vec3 p = ro + rd * t;
+    float e = max(o.march.w, 1e-6);
+    vec3 g = vec3(
+        map(p + vec3(e, 0.0, 0.0)) - map(p - vec3(e, 0.0, 0.0)),
+        map(p + vec3(0.0, e, 0.0)) - map(p - vec3(0.0, e, 0.0)),
+        map(p + vec3(0.0, 0.0, e)) - map(p - vec3(0.0, 0.0, e)));
+    float glen = length(g);
+    vec3 nObj = (glen > 1e-12 && glen < 1e12) ? g / glen : -rd;
+    vec3 nWorld = transpose(mat3(o.invModel)) * nObj;
+    float nl = length(nWorld);
+    vec3 n = nl > 1e-12 ? nWorld / nl : vec3(0.0, 0.0, 1.0);
+    vec4 world = o.model * vec4(p, 1.0);
+    vec4 clip = rrViewProj * world;
+    vec4 prevClip = rrPrevViewProj * world;
+    gl_FragDepth = clamp(clip.z / clip.w, 0.0, 1.0);
+    vWorldPos = world.xyz;
+    vObjectPos = p;
+    Surface s = Surface(o.color.rgb, {roughness:.1}, {metallic:.1}, vec3(0.0), n);
+    s = surface(s);
+    float sl = length(s.normal);
+    vec3 nn = (sl > 1e-6 && sl < 1e6) ? s.normal / sl : n;
+    outScene = vec4(rrFinite(s.emissive.x), rrFinite(s.emissive.y), rrFinite(s.emissive.z), 1.0);
+    outAlbedo = vec4(rrUnit(s.albedo.x), rrUnit(s.albedo.y), rrUnit(s.albedo.z), 1.0 / 255.0);
+    outNormal = vec4(rrOctEncode(nn), rrUnit(s.roughness), rrUnit(s.metallic));
+    outVelocity = (clip.xy / clip.w - prevClip.xy / prevClip.w) * vec2(0.5, -0.5);
+}}
+",
+        max_steps = SDF_MAX_STEPS,
+        roughness = SURFACE_DEFAULT_ROUGHNESS,
+        metallic = SURFACE_DEFAULT_METALLIC,
+    )
+}
 
 /// `main` of the `grade` slot: read the input, call the slot in uniform flow, clamp to finite.
 const GRADE_MAIN: &str = "float rrFinite(float v) {
