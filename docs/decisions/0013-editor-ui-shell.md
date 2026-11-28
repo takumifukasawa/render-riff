@@ -48,5 +48,16 @@ Every stage added its controls to one operator row under the editor (`layout/Ope
 - **Rejected: flexlayout-react** (MIT, React 18/19, also fits). Its JSON model with relative weights is nicer for hand-written defaults, but dockview has the larger user base, a React panel API with no model class to drive, and room for popout / floating groups later.
 - **Rejected: own split/tab layout.** Both libraries fit the requirements; drag-and-drop docking is the expensive part to write.
 - Panels are rendered once into kept-alive portals and moved between dock panels, so switching layouts (which rebuilds the dock) never remounts the code editor or the controls.
-- Tabs cannot be closed and floating groups / the tab context menu are off until a panel menu exists to bring a panel back.
-- Default layout at first start: Show (closest to the pre-U02 window). Revisit with the user.
+- Tabs cannot be closed and floating groups / the tab context menu are off until a panel menu exists to bring a panel back. (U07: tabs can be closed, see below.)
+- Default layout at first start: Show (closest to the pre-U02 window). Revisit with the user. (U07: Production.)
+
+## Addendum (U07, 2026-11-28): narrow window, panel menu, default layout
+- **Narrow breakpoint: below 1000 px** window width (`shell/narrow.ts`). Production's side columns take 220 + 360 px; below 1000 px the code would get under ~420 px. The design width of the narrow window is 760 px (half a laptop screen, editor beside the output).
+  - Production below it: the dock holds only the centre group (Code / Scene view / Game view); a labelled rail (Project, Hierarchy, Inspector, Assets, Console, Developer, full words, 12 px) opens one side panel in a resizable drawer (pushes the dock, which keeps >= 280 px); one console line (newest line + error count) stays under the dock; the error strip stays above the code. The narrow dock is derived and never saved (the wide Production dock is kept).
+  - Show is a stack (code over the deck) at every width: no rail.
+  - Crossing the breakpoint rebuilds the dock like a layout switch; panels stay in their kept-alive hosts (the drawer shows the same host), so nothing remounts.
+  - Rejected: an overlay drawer over the code (hides the code being edited); a horizontal rail (six full words do not fit next to the function tabs at 760 px); collapsing the dock groups in place (dockview has no collapsed group, and the inspector would still squeeze the code).
+- **Header and capture bar wrap** onto a second row when they do not fit (chips keep their full text; the title repeats it). Rejected: shortening the chips (state words would need abbreviations).
+- **Window > Panels** (app menu) lists every panel (`shared/panels.ts`, also the renderer registry's ids / titles / order). Choosing one runs command `panel.show`: in the layout whose default places the panel (switching layout when the current one does not, e.g. Inspector from Show), its tab is activated, or a closed panel is added back to its default group (else its default side, `reAddPosition`); a rail panel of the narrow window opens in the drawer.
+- **Tabs can be closed** now. The layout file records, per layout, the default panels missing from the saved dock (`closed`, optional field, same version 1), so a dock with a closed panel is still loaded, while a dock that lacks a panel without listing it (saved before the panel existed) still falls back to the default. Floating groups and the tab context menu stay off.
+- **Default layout at first start: Production** (its panels are real since U03-U05).
