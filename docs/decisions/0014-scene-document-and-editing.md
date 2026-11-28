@@ -27,3 +27,11 @@
 ## Revisit when
 - Q16 (scene view in the monitor window vs an editor tab) is answered.
 - Prefabs or runtime create / destroy are scheduled.
+
+## Addendum (SC03 UX, 2026-11-29)
+- Add > Cube goes to the root (Unity); "Add as child" in the row's context menu puts it under that row.
+- Delete / duplicate / rename keys work while the Hierarchy or the scene view (SC04) has focus, never in the inspector (Backspace in a field must not delete an entity).
+- Rotation: the inspector keeps the last typed Euler angles per entity as a display hint (not saved) so values near |y| = 90 do not jump; the stored rotation stays a quaternion.
+- Duplicate names stay "Cube 1", "Cube 2" (no answer from the user; unchanged default).
+- No multi-select in 4b; add it when the gizmo needs to move several objects.
+- Tree expanded / collapsed state is saved as an editor setting, not in the scene file.
