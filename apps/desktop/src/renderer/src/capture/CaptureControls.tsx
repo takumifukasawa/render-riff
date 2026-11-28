@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CaptureStatus, RecordingInfo } from '../../../shared/capture';
-import { FIELD_CLASS, buttonClass } from '../inspector/controls';
 import { clampSeekIndex, clipLabel, formatElapsed, summarizeConnection } from './controls-model';
 
 /**
- * V03 (0013: control borders >= 3:1, Show targets >= 32 px): the inspector's bordered controls,
- * 28 px high, 32 px under the Show layout (the app root carries `data-ui-layout`).
+ * V03 (0013: control borders >= 3:1, Show targets >= 32 px): the inspector's control colours with
+ * a --vj-control-border edge. Production keeps the dense 20 px rows the bar had (the border is
+ * inside that height, so the wrapped bar does not grow); 32 px under the Show layout (the app root
+ * carries `data-ui-layout`).
  */
 const SHOW_32 = '[[data-ui-layout=show]_&]:h-8 [[data-ui-layout=show]_&]:min-w-8';
-const BTN = `${buttonClass()} whitespace-nowrap ${SHOW_32}`;
+const EDGE = 'rounded border border-vj-control-border bg-vj-control-bg text-vj-control-fg';
+const BTN = `inline-flex h-5 shrink-0 items-center justify-center whitespace-nowrap px-2 ${EDGE} hover:brightness-125 disabled:cursor-not-allowed disabled:opacity-50 ${SHOW_32}`;
 
 /**
  * Operator controls for recording / playback (Tailwind, operator layer only): Record / Stop with
@@ -93,7 +95,7 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
           (label / detail text) changes. Long text truncates; the title carries it in full. */}
       <button
         type="button"
-        className={`border-vj-control-border inline-block h-7 w-48 max-w-full shrink-0 truncate rounded border px-2 text-left leading-[26px] [[data-ui-layout=show]_&]:h-8 [[data-ui-layout=show]_&]:leading-[30px] ${TONE[conn.tone]}`}
+        className={`border-vj-control-border inline-block h-5 w-48 max-w-full shrink-0 truncate rounded border px-2 text-left leading-[18px] [[data-ui-layout=show]_&]:h-8 [[data-ui-layout=show]_&]:leading-[30px] ${TONE[conn.tone]}`}
         data-slot="capture-conn"
         data-tone={conn.tone}
         title={`${conn.label} - click to open the capture debug view (Cmd/Ctrl+Shift+D)`}
@@ -130,7 +132,7 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
       </span>
       <span className="opacity-40">|</span>
       <select
-        className={`${FIELD_CLASS} w-72 max-w-full shrink-0 ${SHOW_32}`}
+        className={`h-5 w-72 max-w-full shrink-0 px-1 ${EDGE} ${SHOW_32}`}
         value={selected}
         onChange={(e) => setSelected(e.target.value)}
         onFocus={refresh}
@@ -143,7 +145,7 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
           </option>
         ))}
       </select>
-      <label className={`flex h-7 shrink-0 items-center gap-1 ${SHOW_32}`}>
+      <label className={`flex shrink-0 items-center gap-1 ${SHOW_32}`}>
         <input
           type="checkbox"
           className="h-4 w-4 accent-emerald-500"
@@ -174,7 +176,7 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
         type="range"
         aria-label="Seek"
         data-slot="play-seek"
-        className={`h-7 w-40 shrink-0 accent-emerald-500 ${SHOW_32}`}
+        className={`h-4 w-40 shrink-0 accent-emerald-500 ${SHOW_32}`}
         disabled={!playing}
         min={0}
         max={playing ? Math.max(0, play.count - 1) : 0}

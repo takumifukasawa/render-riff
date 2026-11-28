@@ -61,7 +61,7 @@ test('capture bar buttons and the clip select have a >= 3:1 border (both layouts
   }
 });
 
-test('capture bar targets are >= 32 px high in Show, denser (28 px) in Production', async ({
+test('capture bar targets are >= 32 px high in Show, dense (20 px, as before V03) in Production', async ({
   hook,
 }) => {
   const { editor } = hook;
@@ -74,7 +74,7 @@ test('capture bar targets are >= 32 px high in Show, denser (28 px) in Productio
     expect(show.filter((c) => c.height < 32)).toEqual([]);
     await toLayout(editor, 'production');
     const prod = await measure(editor);
-    expect(prod.filter((c) => c.height < 28)).toEqual([]);
+    expect(prod.filter((c) => !c.name.startsWith('input') && c.height < 20)).toEqual([]);
   } finally {
     await toLayout(editor, was);
   }
