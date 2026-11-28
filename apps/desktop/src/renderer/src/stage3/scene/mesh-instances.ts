@@ -104,3 +104,32 @@ export function syncMeshInstances(m: MeshInstances, src: MeshSceneSource | null)
   packMeshInstances(m, src);
   return true;
 }
+
+/** World AABB of the scene's mesh instances (unit cubes -0.5..0.5 under their world matrices). */
+export type MeshBounds = {
+  min: [number, number, number];
+  max: [number, number, number];
+};
+
+/**
+ * T415: the union of every mesh instance's world box (both layers), null = no mesh. What the
+ * shadow fit reads as the bounded casters (render-graph `shadow-fit.ts`). Exact for the unit
+ * cube: |M3x3| x 0.5 per axis around the translation.
+ */
+export function meshInstanceBounds(m: MeshInstances): MeshBounds | null {
+  if (m.count === 0) return null;
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < m.count; i++) {
+    const o = i * MESH_INSTANCE_FLOATS;
+    const d = m.data;
+    for (let k = 0; k < 3; k++) {
+      const e = 0.5 * (Math.abs(d[o + k]!) + Math.abs(d[o + 4 + k]!) + Math.abs(d[o + 8 + k]!));
+      const c = d[o + 12 + k]!;
+      if (!Number.isFinite(e) || !Number.isFinite(c)) continue;
+      min[k] = Math.min(min[k]!, c - e);
+      max[k] = Math.max(max[k]!, c + e);
+    }
+  }
+  return min.every(Number.isFinite) && max.every(Number.isFinite) ? { min, max } : null;
+}

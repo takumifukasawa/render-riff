@@ -20,12 +20,20 @@
  * (`prevViewProj`; per-instance previous matrices are not kept yet).
  * Bindings: group 0 = the Camera block (vertex + fragment), group 1 = the fragment `Frame`
  * uniform (render-graph `fragment-contract.ts`, 176 B: resolution, time, dt, ...).
+ * T415 shadow caster: `drawShadow` draws the same instances depth-only (the vertex stage, no
+ * fragment) into the shadow map with the light's Camera block (bind group cached per buffer).
  * Plain data + functions.
  */
 import { CAMERA_WGSL } from '../camera/uniforms';
 import { cubeVertices, CUBE_VERTEX_COUNT, CUBE_VERTEX_FLOATS } from '../background/cube';
 import type { FrameContext, FrameTargets, Pass } from '../pipeline/pass';
-import { beginGBufferPass, GBUFFER_WGSL, gbufferColorTargets } from '@render-riff/gpu-pass';
+import {
+  beginGBufferPass,
+  beginShadowPass,
+  GBUFFER_WGSL,
+  gbufferColorTargets,
+  type ShadowTargets,
+} from '@render-riff/gpu-pass';
 import {
   FRAGMENT_ENTRY,
   FRAGMENT_FRAME_BYTES,
@@ -236,9 +244,15 @@ export type MeshPass = Pass & {
   bind: GPUBindGroup | null;
   bindCamera: GPUBuffer | null;
   userSurface: boolean;
+  /** T415: depth-only pipeline + the light camera's bind group. */
+  shadowPipeline: { format: GPUTextureFormat; pipeline: GPURenderPipeline } | null;
+  shadowBind: { camera: GPUBuffer; group: GPUBindGroup } | null;
+  /** Times `drawShadow` drew instances. */
+  shadowDraws: number;
   readonly o: MeshPassOptions;
   prepare(ctx: FrameContext): void;
   encode(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext): void;
+  drawShadow(encoder: GPUCommandEncoder, targets: ShadowTargets, ctx: FrameContext): void;
   destroy(): void;
 };
 
@@ -260,9 +274,13 @@ export function createMeshPass(o: MeshPassOptions): MeshPass {
     bind: null,
     bindCamera: null,
     userSurface: false,
+    shadowPipeline: null,
+    shadowBind: null,
+    shadowDraws: 0,
     o,
     prepare: (ctx) => prepareMeshPass(self, ctx),
     encode: (encoder, targets, ctx) => encodeMeshPass(self, encoder, targets, ctx),
+    drawShadow: (encoder, targets, ctx) => drawShadowMeshPass(self, encoder, targets, ctx),
     destroy: () => destroyMeshPass(self),
   };
   return self;
@@ -377,6 +395,54 @@ export function encodeMeshPass(
   rp.end();
 }
 
+/** T415 shadow caster: the instances depth-only into the shadow map, light camera = ctx's. */
+export function drawShadowMeshPass(
+  self: MeshPass,
+  encoder: GPUCommandEncoder,
+  targets: ShadowTargets,
+  ctx: FrameContext,
+): void {
+  const n = Math.min(self.instances.count, self.capacity);
+  const device = self.device;
+  if (n === 0 || !device || device !== ctx.device || !self.inst || !self.verts || !self.frameBind)
+    return;
+  const s = meshShared(device);
+  if (self.shadowPipeline?.format !== targets.depthFormat) {
+    const d = meshPipelineDescriptor(device, s.vertex, 'scene meshes shadow');
+    self.shadowPipeline = {
+      format: targets.depthFormat,
+      pipeline: device.createRenderPipeline({
+        ...d,
+        fragment: undefined,
+        depthStencil: {
+          format: targets.depthFormat,
+          depthWriteEnabled: true,
+          depthCompare: 'less',
+        },
+      }),
+    };
+  }
+  if (self.shadowBind?.camera !== ctx.cameraBuffer) {
+    self.shadowBind = {
+      camera: ctx.cameraBuffer,
+      group: device.createBindGroup({
+        label: 'scene meshes: shadow camera',
+        layout: s.camLayout,
+        entries: [{ binding: 0, resource: { buffer: ctx.cameraBuffer } }],
+      }),
+    };
+  }
+  const rp = beginShadowPass(encoder, targets, 'scene meshes shadow');
+  rp.setPipeline(self.shadowPipeline.pipeline);
+  rp.setBindGroup(0, self.shadowBind.group);
+  rp.setBindGroup(1, self.frameBind);
+  rp.setVertexBuffer(0, self.verts);
+  rp.setVertexBuffer(1, self.inst);
+  rp.draw(CUBE_VERTEX_COUNT, n);
+  rp.end();
+  self.shadowDraws++;
+}
+
 export function destroyMeshPass(self: MeshPass): void {
   self.verts?.destroy();
   self.inst?.destroy();
@@ -390,5 +456,7 @@ export function destroyMeshPass(self: MeshPass): void {
   self.pipeline = null;
   self.bind = null;
   self.bindCamera = null;
+  self.shadowPipeline = null;
+  self.shadowBind = null;
   self.device = null;
 }

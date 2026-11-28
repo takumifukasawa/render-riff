@@ -9,6 +9,7 @@ import {
   paramKey,
   paramRows,
   sliderRange,
+  STAGE3_PARAM_SOURCES,
   vectorValue,
   withComponent,
   type SectionSpec,
@@ -18,7 +19,7 @@ const ids = (ss: readonly SectionSpec[]) => ss.map((s) => s.id);
 const rowKeys = (s: SectionSpec | undefined) => (s?.rows ?? []).map((r) => r.key);
 
 describe('inspector sections', () => {
-  it('global sections in the order of decision 0013, with the reserved Lights 4b / SDF 4c last', () => {
+  it('global sections in the order of decision 0013: T415 Lighting / Shadow replace the reserved Lights 4b, SDF 4c last', () => {
     expect(ids(globalSections())).toEqual([
       'post',
       'grade',
@@ -27,12 +28,25 @@ describe('inspector sections', () => {
       'render',
       'midi',
       'look',
-      'lights',
+      'lighting',
+      'shadow',
       'sdf',
     ]);
     const byId = new Map(globalSections().map((s) => [s.id, s]));
-    expect(byId.get('lights')).toMatchObject({ reserved: 'Lights — 4b', rows: [] });
     expect(byId.get('sdf')).toMatchObject({ reserved: 'SDF — 4c', rows: [] });
+    expect(rowKeys(byId.get('shadow'))).toEqual([
+      'shadow.enabled',
+      'shadow.resolution',
+      'shadow.bias',
+      'shadow.normalBias',
+      'shadow.pcfRadius',
+      'shadow.distance',
+    ]);
+    expect(rowKeys(byId.get('lighting'))).toEqual([
+      'lighting.enabled',
+      'lighting.direct',
+      'lighting.ambient',
+    ]);
   });
 
   it('every post param is a generated row, exactly once, in the section of its declared group', () => {
@@ -40,8 +54,11 @@ describe('inspector sections', () => {
     const params = globalSections()
       .flatMap((s) => s.rows.map((r) => ({ s: s.id, r })))
       .filter((x) => x.r.kind === 'param');
-    const declared = listParams(post.registry);
-    expect(params.map((x) => x.r.key).sort()).toEqual(declared.map((p) => p.id).sort());
+    const declared = [
+      ...listParams(post.registry).map((p) => p.id),
+      ...STAGE3_PARAM_SOURCES.flatMap(([ns, s]) => s.params.map((p) => `${ns}.${p.id}`)),
+    ];
+    expect(params.map((x) => x.r.key).sort()).toEqual(declared.sort());
     for (const { s, r } of params) {
       if (r.kind !== 'param') continue;
       expect(s, r.id).toBe(r.decl.group);
@@ -134,7 +151,6 @@ describe('inspector search', () => {
   });
 
   it('reserved sections match by title only', () => {
-    expect(ids(filterSections(all, 'lights'))).toEqual(['lights']);
     expect(ids(filterSections(all, '4c'))).toEqual(['sdf']);
   });
 

@@ -18,6 +18,20 @@ describe('light list (T414)', () => {
     expect(p.slice(8, 11)).toEqual([1, 2, 3]);
   });
 
+  it('T415: the first directional light with castShadows is the shadow light', () => {
+    const l = createLightList();
+    expect(l.shadow).toBe(-1);
+    setLights(l, [
+      { kind: 'point', color: [1, 1, 1], intensity: 1, castShadows: true },
+      { kind: 'directional', color: [1, 1, 1], intensity: 1 },
+      { kind: 'directional', color: [1, 1, 1], intensity: 1, castShadows: true },
+      { kind: 'directional', color: [1, 1, 1], intensity: 1, castShadows: true },
+    ]);
+    expect(l.shadow).toBe(2);
+    setLights(l, [{ kind: 'directional', color: [1, 1, 1], intensity: 1, castShadows: false }]);
+    expect(l.shadow).toBe(-1);
+  });
+
   it('replaces non-finite and negative values', () => {
     const l = createLightList();
     setLights(l, [{ kind: 'directional', color: [NaN, 1, -1], intensity: Infinity }]);

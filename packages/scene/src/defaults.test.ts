@@ -121,3 +121,30 @@ describe('default light (T414)', () => {
     }
   });
 });
+
+describe('light castShadows (T415)', () => {
+  const withLight = (light: unknown): unknown => ({
+    version: 1,
+    entities: [
+      {
+        id: 'l',
+        name: 'l',
+        parent: null,
+        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+        components: { light },
+      },
+    ],
+  });
+  it('the default sun casts shadows', () => {
+    const sun = defaultScene().entities.find((e) => e.id === DEFAULT_ENTITY_IDS.sun)!;
+    expect(sun.components.light?.castShadows).toBe(true);
+  });
+  it('castShadows is optional and must be a boolean', () => {
+    const base = { kind: 'directional', color: [1, 1, 1], intensity: 1 };
+    expect(validateScene(withLight(base)).ok).toBe(true);
+    expect(validateScene(withLight({ ...base, castShadows: false })).ok).toBe(true);
+    const bad = validateScene(withLight({ ...base, castShadows: 'yes' }));
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.problem).toContain('light.castShadows');
+  });
+});

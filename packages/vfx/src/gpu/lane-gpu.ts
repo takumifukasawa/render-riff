@@ -22,7 +22,12 @@ import {
   swapRevisionSlot,
   revisionSlotCurrent,
 } from '@render-riff/gpu-pass';
-import { beginGBufferPass, gbufferColorTargets } from '@render-riff/gpu-pass';
+import {
+  beginGBufferPass,
+  beginShadowPass,
+  gbufferColorTargets,
+  type ShadowTargets,
+} from '@render-riff/gpu-pass';
 import { B, generateLaneShaders, EXT_GROUP, type LaneShaders, type SharedSlot } from '../codegen';
 import {
   ARGS,
@@ -165,6 +170,8 @@ export type LaneGpu = {
   renderP: { key: string; pipeline: GPURenderPipeline } | null;
   /** T414: the G-buffer pipeline of an opaque output (lit voxels). */
   renderLitP: { key: string; pipeline: GPURenderPipeline } | null;
+  /** T415: the depth-only shadow-map pipeline of an opaque output (lit voxels cast shadows). */
+  renderShadowP: { key: string; pipeline: GPURenderPipeline } | null;
   readonly updateSlot: RevisionSlot<GPUComputePipeline>;
   readonly waiters: Map<number, Waiter>;
   swappedRevision: number | null;
@@ -214,6 +221,7 @@ export function createLaneGpu(
     updData: new Float32Array(VFX_UPDATE_LAYOUT.params.size / 4),
     renderP: null,
     renderLitP: null,
+    renderShadowP: null,
     updateSlot: createRevisionSlot<GPUComputePipeline>(),
     waiters: new Map<number, Waiter>(),
     swappedRevision: null,
@@ -724,6 +732,48 @@ export function drawOpaqueLaneGpu(
   rp.setBindGroup(0, renderBindsLaneGpu(self, camera)[self.cur]);
   rp.drawIndirect(self.args, ARGS.draw);
   rp.end();
+}
+
+function renderShadowPipelineLaneGpu(self: LaneGpu, format: GPUTextureFormat): GPURenderPipeline {
+  if (self.renderShadowP?.key === format) return self.renderShadowP.pipeline;
+  const module = self.device.createShaderModule({
+    label: `vfx:${self.effect.def.id} shadow`,
+    code: self.shaders.renderLit!,
+  });
+  const pipeline = self.device.createRenderPipeline({
+    label: `vfx:${self.effect.def.id} shadow`,
+    layout: self.device.createPipelineLayout({ bindGroupLayouts: [self.layouts.render] }),
+    vertex: { module, entryPoint: 'vs' },
+    primitive: { topology: 'triangle-list' },
+    depthStencil: { format, depthWriteEnabled: true, depthCompare: 'less' },
+  });
+  self.renderShadowP = { key: format, pipeline };
+  return pipeline;
+}
+
+/**
+ * T415 draw hook for the shadow map: a lit (opaque) output draws its vertex stage depth-only
+ * with the LIGHT's camera buffer (`camera`), so lit voxels cast shadows. Pure draw; lanes
+ * without a lit variant draw nothing.
+ */
+export function drawShadowLaneGpu(
+  self: LaneGpu,
+  encoder: GPUCommandEncoder,
+  targets: ShadowTargets,
+  camera: GPUBuffer,
+): void {
+  if (self.dead_ || !self.simulated || !self.running) return;
+  if (!litLaneGpu(self)) return;
+  const rp = beginShadowPass(encoder, targets, `vfx:${self.effect.def.id} shadow`);
+  rp.setPipeline(renderShadowPipelineLaneGpu(self, targets.depthFormat));
+  rp.setBindGroup(0, renderBindsLaneGpu(self, camera)[self.cur]);
+  rp.drawIndirect(self.args, ARGS.draw);
+  rp.end();
+}
+
+/** T415: is this lane drawing lit (opaque) output now (a shadow caster with unknown bounds)? */
+export function castsShadowLaneGpu(self: LaneGpu): boolean {
+  return !self.dead_ && self.simulated && self.running && litLaneGpu(self);
 }
 
 /**

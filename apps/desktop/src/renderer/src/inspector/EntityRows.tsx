@@ -2,7 +2,7 @@
  * The rows of a selected scene entity's inspector sections (SC03; specs in entity-sections.ts):
  * Entity (name), Transform (position, rotation as Euler degrees stored as a quaternion, scale),
  * and the component sections of the app's registry (`getComponentSections()`; mesh = colour,
- * light = kind / colour / intensity (T414)). A
+ * light = kind / colour / intensity (T414), cast shadows (T415)). A
  * component type registers its section with `registerComponentSection(getComponentSections(),
  * {...})`; an unregistered type shows a read-only summary. Every typed entry is one transaction,
  * every drag-scrub one coalesced transaction (Escape cancels it). Runtime-layer entities are shown
@@ -250,6 +250,41 @@ function EnabledToggle({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
   );
 }
 
+/**
+ * `light.castShadows` (absent = on, T415): one transaction per click. Point lights have no
+ * shadow yet: shown off and disabled. Test id `inspector-light-cast-shadows` (`aria-pressed`).
+ */
+function CastShadowsToggle({ ctx }: { ctx: EntityRowCtx }) {
+  const light = ctx.entity.components.light;
+  const point = light?.kind === 'point';
+  const on = !point && light?.castShadows !== false;
+  return (
+    <Toggle
+      on={on}
+      testId="inspector-light-cast-shadows"
+      title={
+        point
+          ? 'Point lights cast no shadow (directional only)'
+          : on
+            ? 'Casts the shadow map: click to turn off'
+            : 'No shadow: click to cast'
+      }
+      disabled={ctx.readOnly || point}
+      onClick={() =>
+        void setEntityValue(
+          ctx.store,
+          ctx.entity.id,
+          ['components', 'light', 'castShadows'],
+          !on,
+          on ? 'Light: no shadows' : 'Light: cast shadows',
+        )
+      }
+    >
+      {on ? 'On' : 'Off'}
+    </Toggle>
+  );
+}
+
 const enabledRow = (type: string) => ({
   key: `${type}-enabled`,
   label: 'Enabled',
@@ -384,6 +419,13 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
             />
           );
         },
+      },
+      {
+        // T415: the first directional light with it on casts the shadow map's shadow
+        key: 'light-cast-shadows',
+        label: 'Cast shadows',
+        keywords: ['shadow', 'shadows'],
+        render: (ctx) => <CastShadowsToggle ctx={ctx} />,
       },
     ],
   });

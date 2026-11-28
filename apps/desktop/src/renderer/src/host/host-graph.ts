@@ -9,7 +9,9 @@
  * - `depth`   depth32float.
  * - `gbuffer.albedo` / `gbuffer.normal` / `gbuffer.velocity` (T414, gpu-pass gbuffer.ts): the
  *             stage-3 views' G-buffer; `scene` doubles as its emissive target. Queue `lighting`
- *             (between `background` and `transparent`) adds the lit result into `scene`.
+ *             (between `background` and `transparent`) adds the lit result into `scene`; queue
+ *             `shadow` (T415, before `lighting`) draws the shadow provider's map (provider-owned
+ *             texture, not a graph resource).
  * - post     (queue `post`, render-graph `declarePost`): [`fullPass.scene`] -> `bloom` -> `tonemap`
  *             -> [`fullPass.post`] -> `grade` -> `gradeUser` (T409: built-in grade, then the user
  *             `grade()` slot); textures `bloom` / `bloomCombine` (half size, mips), `tonemapped`,
@@ -39,7 +41,7 @@ import {
   type PostUser,
 } from '@render-riff/render-graph/standard';
 import { GBUFFER_FORMATS, GBUFFER_NAMES, SCENE_COLOR_FORMAT } from '@render-riff/gpu-pass';
-import { LIGHTING_QUEUE } from '@render-riff/render-graph/standard';
+import { LIGHTING_QUEUE, SHADOW_QUEUE } from '@render-riff/render-graph/standard';
 import { createEncodePass } from './encode-pass';
 import { createPresentPass } from './present-pass';
 
@@ -79,12 +81,13 @@ export const STANDALONE_EXCLUDE: readonly string[] = ['present', PRESENT_MONITOR
 export const GRAPH_SCENE_FORMAT: GPUTextureFormat = SCENE_COLOR_FORMAT;
 
 /**
- * The host graph's queue list: the defaults with `lighting` (T414: the full-screen deferred
- * lighting, after the opaque + background G-buffer writers, before the forward transparent
- * passes), then `present`.
+ * The host graph's queue list: the defaults with `shadow` (T415: the shadow provider's map draw,
+ * after the opaque passes' prepare synced the casters) and `lighting` (T414: the full-screen
+ * deferred lighting, after the opaque + background G-buffer writers, before the forward
+ * transparent passes), then `present`.
  */
 export const HOST_QUEUES: readonly string[] = [
-  ...DEFAULT_QUEUES.flatMap((q) => (q === 'background' ? [q, LIGHTING_QUEUE] : [q])),
+  ...DEFAULT_QUEUES.flatMap((q) => (q === 'background' ? [q, SHADOW_QUEUE, LIGHTING_QUEUE] : [q])),
   'present',
 ];
 

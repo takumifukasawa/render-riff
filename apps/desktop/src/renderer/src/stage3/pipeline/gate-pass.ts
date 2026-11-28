@@ -6,7 +6,7 @@
  */
 import type { Pass } from './pass';
 
-const DRAW_HOOKS = ['encode', 'drawOpaque', 'drawTransparent', 'drawShadow'] as const;
+const DRAW_HOOKS = ['encode', 'drawOpaque', 'drawTransparent'] as const;
 
 export function gatePass(p: Pass, on: () => boolean): Pass {
   const out: Pass = { ...p };
@@ -14,5 +14,9 @@ export function gatePass(p: Pass, on: () => boolean): Pass {
     const hook = p[k];
     if (hook) out[k] = (encoder, targets, ctx) => (on() ? hook(encoder, targets, ctx) : undefined);
   }
+  const shadow = p.drawShadow;
+  if (shadow)
+    out.drawShadow = (encoder, targets, ctx) =>
+      on() ? shadow.call(p, encoder, targets, ctx) : undefined;
   return out;
 }

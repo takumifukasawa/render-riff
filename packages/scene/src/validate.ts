@@ -3,7 +3,7 @@
  * exist, no parent cycles. Used on load (a bad file is kept aside and not trusted) and by every
  * edit op (an op whose result would not validate is refused), so a scene held by the editor or the
  * output window always passes. Component contents are checked only where a renderer reads them
- * (`mesh`; SC02: `vfxLane`, `grid`, `captureSource`); the rest is "a plain object". Full validation + migrations stay stage 5 (E2).
+ * (`mesh`; SC02: `vfxLane`, `grid`, `captureSource`; T415: `light.castShadows`); the rest is "a plain object". Full validation + migrations stay stage 5 (E2).
  */
 import { COMPONENT_TYPES, SCENE_VERSION, type Entity, type Scene } from './types';
 
@@ -81,7 +81,7 @@ export function entityProblem(raw: unknown): string | null {
   return componentFieldsProblem(at, c);
 }
 
-/** The renderer-read fields of `vfxLane`, `grid` and `captureSource` (SC02). */
+/** The renderer-read fields of `vfxLane`, `grid` and `captureSource` (SC02), `light.castShadows` (T415). */
 function componentFieldsProblem(at: string, c: Record<string, unknown>): string | null {
   const lane = c['vfxLane'] as Record<string, unknown> | undefined;
   if (lane !== undefined) {
@@ -89,6 +89,9 @@ function componentFieldsProblem(at: string, c: Record<string, unknown>): string 
     if ('enabled' in lane && typeof lane['enabled'] !== 'boolean')
       return `${at}: vfxLane.enabled must be a boolean`;
   }
+  const light = c['light'] as Record<string, unknown> | undefined;
+  if (light !== undefined && 'castShadows' in light && typeof light['castShadows'] !== 'boolean')
+    return `${at}: light.castShadows must be a boolean`;
   for (const type of ['grid', 'captureSource'] as const) {
     const v = c[type] as Record<string, unknown> | undefined;
     if (v !== undefined && typeof v['enabled'] !== 'boolean')

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alignedBytesPerRow, decodeRows, halfToFloat, texelFormat } from './readback';
+import { alignedBytesPerRow, cropReadback, decodeRows, halfToFloat, texelFormat } from './readback';
 
 describe('debug tap decoding', () => {
   it('half floats', () => {
@@ -43,5 +43,20 @@ describe('debug tap decoding', () => {
     new Float32Array(d, 0, 1)[0] = 0.25;
     expect(Array.from(decodeRows(d, 'depth32float', 1, 1, 256).data)).toEqual([0.25]);
     expect(() => texelFormat('bc1-rgba-unorm')).toThrow(/not supported/);
+  });
+});
+
+describe('debug tap crop (T415: depth formats are copied whole, then cropped)', () => {
+  it('keeps the rows and channels of the sub-rectangle', () => {
+    const data = new Float32Array(4 * 3).map((_, i) => i); // 4 x 3, one channel
+    const r = cropReadback(
+      { format: 'depth32float', width: 4, height: 3, channels: 1, data },
+      1,
+      1,
+      2,
+      2,
+    );
+    expect([r.width, r.height, r.channels]).toEqual([2, 2, 1]);
+    expect(Array.from(r.data)).toEqual([5, 6, 9, 10]);
   });
 });

@@ -23,6 +23,11 @@ export interface LightRecord {
   position?: readonly [number, number, number];
   /** Point: falloff window radius in metres (0 = inverse square only). */
   range?: number;
+  /**
+   * T415: directional only: this light may cast the shadow map's shadow. The FIRST directional
+   * record with it set becomes `LightList.shadow` (one directional map; CSM later).
+   */
+  castShadows?: boolean;
 }
 
 export const LIGHT_FLOATS = 12;
@@ -46,15 +51,25 @@ export type LightList = {
   count: number;
   /** Bumped on every `setLights` (the GPU side re-uploads). */
   version: number;
+  /** T415: index of the shadow-casting directional light (-1 = none). */
+  shadow: number;
 };
 
 export function createLightList(capacity = 4): LightList {
-  return { data: new Float32Array(Math.max(1, capacity) * LIGHT_FLOATS), count: 0, version: 0 };
+  return {
+    data: new Float32Array(Math.max(1, capacity) * LIGHT_FLOATS),
+    count: 0,
+    version: 0,
+    shadow: -1,
+  };
 }
 
 const finiteOr = (v: number, d: number) => (Number.isFinite(v) ? v : d);
 
-/** Pack `lights` (non-finite values are replaced; negative intensity counts as 0). */
+/**
+ * Pack `lights` (non-finite values are replaced; negative intensity counts as 0); `shadow` = the
+ * first directional light with `castShadows`.
+ */
 export function setLights(list: LightList, lights: readonly LightRecord[]): void {
   const need = lights.length * LIGHT_FLOATS;
   if (list.data.length < need) {
@@ -76,5 +91,6 @@ export function setLights(list: LightList, lights: readonly LightRecord[]): void
     for (let c = 0; c < 3; c++) list.data[o + 8 + c] = finiteOr(p[c]!, 0);
   });
   list.count = lights.length;
+  list.shadow = lights.findIndex((l) => l.kind === 'directional' && l.castShadows === true);
   list.version++;
 }

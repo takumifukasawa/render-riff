@@ -17,6 +17,9 @@
  *     systems()            SC02 systems the rendered scene turns on (particles, capture, grid count)
  *     lights()             T414 the lighting pass's light list (count, rebuilds, packed floats)
  *     setLighting(v)       T414 `lighting.*` params (enabled / direct / ambient)
+ *     gameViewProj()       T415 the game view's viewProj of its last frame (column-major)
+ *     shadow()             T415 shadow provider stats (active, fit, light index, draws, casters)
+ *     setShadow(v)         T415 `shadow.*` params (enabled / resolution / bias / normalBias / pcfRadius / distance)
  *   }
  *
  * `sampleColors` runs inside the frame task right after the submit (Stage3View.afterFrame), the
@@ -38,6 +41,7 @@ import {
 import { cameraToWorldFreeCamera } from './camera/free-camera';
 import { setModeCameraRig } from './camera/camera-rig';
 import { statsMeshPass, type MeshPassStats } from './scene/mesh-pass';
+import type { DirectionalShadowStats } from '@render-riff/render-graph/standard';
 
 export interface ColorBlob {
   count: number;
@@ -84,6 +88,16 @@ export interface Stage3TestHook {
   systems(): { particles: boolean; capture: boolean; grids: number; revision: number };
   lights(): { count: number; rebuilds: number; data: number[] };
   setLighting(v: { enabled?: boolean; direct?: number; ambient?: number }): void;
+  gameViewProj(): number[] | null;
+  shadow(): DirectionalShadowStats & { casters: string[]; meshShadowDraws: number };
+  setShadow(v: {
+    enabled?: boolean;
+    resolution?: string;
+    bias?: number;
+    normalBias?: number;
+    pcfRadius?: number;
+    distance?: number;
+  }): void;
 }
 
 declare global {
@@ -210,6 +224,16 @@ export function installStage3TestHook(
     }),
     setLighting: (v) => {
       for (const [k, x] of Object.entries(v)) if (x !== undefined) setParamAny(view.lighting, k, x);
+    },
+    gameViewProj: () => (view.lastCam ? Array.from(view.lastCam.viewProj) : null),
+    shadow: () => ({
+      ...view.shadow.stats(),
+      casters: [...view.shadowCasters].map((p) => p.name),
+      meshShadowDraws: view.meshPass.shadowDraws,
+    }),
+    setShadow: (v) => {
+      for (const [k, x] of Object.entries(v))
+        if (x !== undefined) setParamAny(view.shadowParams, k, x);
     },
     systems: () => ({
       particles: view.systems.particles,

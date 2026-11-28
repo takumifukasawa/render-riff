@@ -43,6 +43,7 @@
  *                                     resource of the live host graph (`scene`, `graded`,
  *                                     `tonemapped`, ...): mean RGBA of the region (default
  *                                     the whole target) and whether every texel is finite
+ *   graph.read(view, name, region)    T415: the same readback, raw texels (shadow mask e2e)
  *
  * Plain functions over the host (no class).
  */
@@ -174,6 +175,15 @@ export interface GraphTestHook {
     name: string,
     region?: { x: number; y: number; width: number; height: number },
   ): Promise<SampleResult>;
+  /**
+   * T415: at the next frame, the raw texels of a region (row-major, `channels` per texel; floats
+   * for float / depth formats, 0..1 for 8-bit). Keep regions small (the result crosses CDP).
+   */
+  read(
+    view: string,
+    name: string,
+    region: { x: number; y: number; width: number; height: number },
+  ): Promise<ReadResult>;
   stats(): HostStats;
   diffViews(a: string, b: string): Promise<ViewDiff>;
   keyOnSurface(surface: SurfaceName, key: string, times?: number): boolean;
@@ -187,6 +197,13 @@ export interface SampleResult {
   /** Texel (0, 0) of the region. */
   first: [number, number, number, number];
   finite: boolean;
+}
+
+export interface ReadResult {
+  width: number;
+  height: number;
+  channels: number;
+  data: number[];
 }
 
 /** One probed texel: `scene` (linear RGBA, float) and `encoded` (sRGB RGBA, 0..255). */
@@ -937,10 +954,37 @@ function sample(
   });
 }
 
+function read(
+  host: RenderHost,
+  view: string,
+  name: string,
+  region: { x: number; y: number; width: number; height: number },
+): Promise<ReadResult> {
+  return new Promise((resolve, reject) => {
+    afterNextGraphFrameRenderHost(host, () => {
+      const g = graphRenderHost(host);
+      if (!g) {
+        reject(new Error('no graph'));
+        return;
+      }
+      readbackGraphTexture(g, view, name, region)
+        .then((rb) => {
+          const n = rb.width * rb.height;
+          const channels = Math.max(1, Math.round(rb.data.length / n));
+          const scale = rb.data instanceof Uint8Array ? 1 / 255 : 1;
+          const data = Array.from(rb.data, (v) => Number(v) * scale);
+          resolve({ width: rb.width, height: rb.height, channels, data });
+        })
+        .catch(reject);
+    });
+  });
+}
+
 export function graphTestHook(host: RenderHost): GraphTestHook {
   const broken = new Map<string, GraphPass['encode']>();
   return {
     sample: (view, name, region) => sample(host, view, name, region),
+    read: (view, name, region) => read(host, view, name, region),
     failure: {
       loseDevice: () => loseDeviceForTestRenderHost(host),
       stats: () => statsRenderHost(host),

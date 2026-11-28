@@ -173,7 +173,14 @@ export function Inspector({ look }: InspectorProps) {
   const shown = useMemo(() => filterSections(sections, query), [sections, query]);
   const state = useInspectorState();
   const store = getInspectorStore();
-  const post = useEngineEvent('hud.tick')?.engine.post;
+  const tick = useEngineEvent('hud.tick');
+  // T415: the generated Lighting / Shadow rows read the stage-3 view's params (absent while closed)
+  const enginePost = tick?.engine.post;
+  const stage3Params = tick?.stage3?.params;
+  const post = useMemo(
+    () => (stage3Params ? { ...enginePost, ...stage3Params } : enginePost),
+    [enginePost, stage3Params],
+  );
   const searching = query.trim() !== '';
   const ctx: Ctx = { look, scene };
   return (

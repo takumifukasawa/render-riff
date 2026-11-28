@@ -98,7 +98,30 @@ export function decodeRows(
   return { format, width, height, channels: f.channels, data };
 }
 
-/** Copy a texture region to a buffer, submit, map and decode. Resolves after the GPU is done. */
+/** A sub-rectangle of a decoded readback (pure). */
+export function cropReadback(
+  rb: Readback,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): Readback {
+  const c = rb.channels;
+  const data =
+    rb.data instanceof Uint8Array
+      ? new Uint8Array(width * height * c)
+      : new Float32Array(width * height * c);
+  for (let r = 0; r < height; r++) {
+    const from = ((y + r) * rb.width + x) * c;
+    data.set(rb.data.subarray(from, from + width * c), r * width * c);
+  }
+  return { format: rb.format, width, height, channels: c, data };
+}
+
+/**
+ * Copy a texture region to a buffer, submit, map and decode. Resolves after the GPU is done.
+ * Depth formats can only be copied whole (WebGPU): the whole mip is read and cropped (T415).
+ */
 export async function readTexture(
   device: GPUDevice,
   texture: GPUTexture,
@@ -116,6 +139,10 @@ export async function readTexture(
       `debug tap: region ${x},${y} ${width}x${height} outside mip ${mip} (${mw}x${mh})`,
     );
   const f = texelFormat(texture.format);
+  if (texture.format.startsWith('depth') && (x !== 0 || y !== 0 || width !== mw || height !== mh)) {
+    const whole = await readTexture(device, texture, { mip });
+    return cropReadback(whole, x, y, width, height);
+  }
   const bytesPerRow = alignedBytesPerRow(width, f.bytesPerTexel);
   const buf = device.createBuffer({
     label: 'render-graph debug tap',

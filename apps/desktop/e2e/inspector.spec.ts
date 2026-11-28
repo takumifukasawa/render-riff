@@ -14,8 +14,18 @@ test.describe.configure({ mode: 'serial' });
 const inspector = (p: Page) => p.locator('[data-slot="inspector"]');
 const section = (p: Page, id: string) => p.getByTestId(`inspector-section-${id}`);
 
-const GLOBAL_SECTIONS = ['post', 'grade', 'fullpass', 'render', 'output', 'midi', 'look'];
-const RESERVED = ['lights', 'sdf'];
+const GLOBAL_SECTIONS = [
+  'post',
+  'grade',
+  'fullpass',
+  'render',
+  'output',
+  'midi',
+  'look',
+  'lighting', // T415: generated from the stage-3 `lighting.*` / `shadow.*` params
+  'shadow',
+];
+const RESERVED = ['sdf'];
 
 /** The old Controls panel's controls, by their place now (inspector test ids). */
 const INSPECTOR_CONTROLS = [
@@ -148,8 +158,6 @@ test('every control is reachable in the layout it lives in (Show: deck; Producti
 test('reserved sections are labelled and disabled', async ({ hook }) => {
   const { editor } = hook;
   await withLayout(editor, 'production', async () => {
-    await expect(section(editor, 'lights').getByRole('button')).toHaveText(/Lights — 4b/);
-    await expect(section(editor, 'lights').getByRole('button')).toBeDisabled();
     await expect(section(editor, 'sdf').getByRole('button')).toHaveText(/SDF — 4c/);
     await expect(section(editor, 'sdf').getByRole('button')).toBeDisabled();
   });
