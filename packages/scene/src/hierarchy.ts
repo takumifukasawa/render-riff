@@ -65,3 +65,11 @@ export function findByComponent<K extends ComponentType>(
 export function componentEnabled(component: unknown): boolean {
   return (component as { enabled?: unknown } | null)?.enabled !== false;
 }
+
+/** T416: every SDF map file referenced by an `sdf` component in these layers (enabled or not). */
+export function sdfMapFiles(layers: readonly Scene[]): string[] {
+  const files = new Set<string>();
+  for (const s of layers)
+    for (const { component } of findByComponent(s, 'sdf')) files.add(component.map);
+  return [...files];
+}

@@ -9,7 +9,8 @@
  *   rows are named here (label = what the search matches) and rendered by key.
  * - Lighting / Shadow (T415) are generated the same way from the stage-3 view's `lighting` /
  *   `shadow` declarations (stage3/scene/*-params.ts; values from the HUD's stage-3 params).
- * - SDF (4c) is reserved: shown, disabled, labelled.
+ * - SDF (T416) is generated the same way from the stage-3 view's `sdf` declarations (it was the
+ *   reserved "SDF — 4c" section). The `reserved` field stays for later placeholders.
  * - The selection's sections come first (SC03: a scene entity's, entity-sections.ts), then the
  *   global sections.
  */
@@ -23,6 +24,7 @@ import {
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { LIGHTING_PARAMS } from '../stage3/scene/lighting-params';
 import { SHADOW_PARAMS } from '../stage3/scene/shadow-params';
+import { SDF_PARAMS } from '../stage3/scene/sdf-params';
 import { MIDI_SLOTS } from '../midi/mapping';
 import { PRESETS } from '../look/presets';
 import type { SelectionItem } from '../selection/selection';
@@ -80,6 +82,7 @@ export const POST_PARAM_SOURCES: readonly (readonly [string, ParamSchema])[] = [
 export const STAGE3_PARAM_SOURCES: readonly (readonly [string, ParamSchema])[] = [
   ['lighting', LIGHTING_PARAMS],
   ['shadow', SHADOW_PARAMS],
+  ['sdf', SDF_PARAMS], // T416
 ];
 
 /** Every param source of the generated global sections. */
@@ -99,6 +102,8 @@ export const PARAM_GROUP_SECTIONS: readonly { group: string; id: string; title: 
 export const LATE_PARAM_GROUP_SECTIONS: readonly { group: string; id: string; title: string }[] = [
   { group: 'lighting', id: 'lighting', title: 'Lighting' },
   { group: 'shadow', id: 'shadow', title: 'Shadow' },
+  // T416: replaces the reserved "SDF — 4c" (same place: last)
+  { group: 'sdf', id: 'sdf', title: 'SDF' },
 ];
 
 /** Test id / DOM key of a param: the id with `.` -> `-` (`param-bloom-intensity`). */
@@ -194,7 +199,6 @@ export function globalSections(): SectionSpec[] {
       ],
     },
     ...LATE_PARAM_GROUP_SECTIONS.map(section),
-    { id: 'sdf', title: 'SDF', rows: [], reserved: 'SDF — 4c' },
   ];
 }
 

@@ -50,6 +50,7 @@ describe('scene view (T421)', () => {
     expect(sceneQueues(false)).toEqual([
       'opaque',
       'background',
+      'sdf', // T416
       'shadow',
       'lighting', // T414
       'transparent',

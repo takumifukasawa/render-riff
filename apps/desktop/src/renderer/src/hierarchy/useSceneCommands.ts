@@ -13,12 +13,20 @@
  *   addendum, as Unity); selects it.
  * - `scene.addCubeChild` (no key; the row menu's "Add Cube as child"): a cube as the last child of
  *   the selected authored entity; selects it.
+ * - `scene.addSdf` (no key; the Hierarchy's Add > SDF Object, T416): an SDF object (the default
+ *   sphere map `sketches/sdf/sphere.glsl`) at the root; selects it.
  *
  * Mounted once by App (the commands live as long as the page).
  */
 import { useCommand } from '../commands/window-commands';
 import { getEditorScene } from '../scene/scene-boot';
-import { addCube, deleteEntities, duplicateEntities, isAuthored } from '../scene/scene-edits';
+import {
+  addCube,
+  addSdfObject,
+  deleteEntities,
+  duplicateEntities,
+  isAuthored,
+} from '../scene/scene-edits';
 import {
   canRedoEditorScene,
   canUndoEditorScene,
@@ -117,6 +125,17 @@ export function useSceneCommands(): void {
       const s = store();
       if (!s) return;
       const id = addCube(s, null);
+      if (id) setSelection(getAppSelection(), entityItems([id]));
+    },
+    () => store() !== null,
+  );
+  useCommand(
+    'scene.addSdf',
+    'Add SDF object',
+    () => {
+      const s = store();
+      if (!s) return;
+      const id = addSdfObject(s, null);
       if (id) setSelection(getAppSelection(), entityItems([id]));
     },
     () => store() !== null,

@@ -24,8 +24,9 @@ const GLOBAL_SECTIONS = [
   'look',
   'lighting', // T415: generated from the stage-3 `lighting.*` / `shadow.*` params
   'shadow',
+  'sdf', // T416: generated from `sdf.*` (was the reserved "SDF — 4c")
 ];
-const RESERVED = ['sdf'];
+const RESERVED: string[] = [];
 
 /** The old Controls panel's controls, by their place now (inspector test ids). */
 const INSPECTOR_CONTROLS = [
@@ -155,11 +156,15 @@ test('every control is reachable in the layout it lives in (Show: deck; Producti
   }
 });
 
-test('reserved sections are labelled and disabled', async ({ hook }) => {
+test('T416: the SDF section is generated from the sdf.* params (no reserved section left)', async ({
+  hook,
+}) => {
   const { editor } = hook;
   await withLayout(editor, 'production', async () => {
-    await expect(section(editor, 'sdf').getByRole('button')).toHaveText(/SDF — 4c/);
-    await expect(section(editor, 'sdf').getByRole('button')).toBeDisabled();
+    await expect(editor.locator('[data-reserved="true"]')).toHaveCount(0);
+    await expect(section(editor, 'sdf')).toBeVisible();
+    for (const id of ['enabled', 'earlyOut', 'castShadows'])
+      await expect(section(editor, 'sdf').getByTestId(`param-sdf-${id}`)).toHaveCount(1);
   });
 });
 

@@ -9,7 +9,12 @@ import {
   FREE_PARTICLES_FUNCTION_ID,
   getFunctionRegistry,
   getFunctionSessions,
+  syncSdfMapFunctions,
+  type FunctionRoute,
 } from './editor/functions/app-functions';
+import { sdfMapFiles } from '@render-riff/scene';
+import { getEditorScene, onEditorSceneReady } from './scene/scene-boot';
+import { subscribeEditorSceneView } from './scene/use-editor-scene';
 import {
   type EditableFunction,
   listFunctionRegistry,
@@ -86,18 +91,42 @@ function wireEngineEvents(): void {
   );
 }
 
+/**
+ * T416: one editable function per SDF map file the scene document references (registered when
+ * the document changes; see app-functions.ts `syncSdfMapFunctions`). Once per page.
+ */
+let sdfWired = false;
+function wireSdfMapFunctions(
+  registry: ReturnType<typeof getFunctionRegistry>,
+  route: FunctionRoute,
+) {
+  if (sdfWired) return;
+  sdfWired = true;
+  const get = () => getEditorScene()?.store ?? null;
+  const sync = () => {
+    const s = get();
+    if (s) syncSdfMapFunctions(registry, sdfMapFiles([s.doc.scene, s.doc.runtime]), route);
+  };
+  subscribeEditorSceneView(get, onEditorSceneReady, sync);
+  sync();
+}
+
+/** Every function compiles + applies on the engine side (protocol `function.apply`). */
+const engineRoute: FunctionRoute = async (id, text) => {
+  const r = await getEngineClient().request('function.apply', { id, text });
+  logApply(id, r.status);
+  return { status: r.status, diagnostics: r.diagnostics };
+};
+
 /** The editable functions (stage-1 acceleration + every VFX lane's update); see app-functions.ts. */
 function appRegistry() {
   wireEngineEvents();
-  return getFunctionRegistry({
+  const registry = getFunctionRegistry({
     defaultText: () => defaultAccelerationGlsl,
-    // Every function compiles + applies on the engine side (protocol `function.apply`).
-    route: async (id, text) => {
-      const r = await getEngineClient().request('function.apply', { id, text });
-      logApply(id, r.status);
-      return { status: r.status, diagnostics: r.diagnostics };
-    },
+    route: engineRoute,
   });
+  wireSdfMapFunctions(registry, engineRoute);
+  return registry;
 }
 
 /** U04: an apply reply in the console (failures arrive as `function.diagnostics`, console/feeds.ts). */

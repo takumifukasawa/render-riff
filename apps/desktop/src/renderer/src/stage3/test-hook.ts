@@ -20,6 +20,8 @@
  *     gameViewProj()       T415 the game view's viewProj of its last frame (column-major)
  *     shadow()             T415 shadow provider stats (active, fit, light index, draws, casters)
  *     setShadow(v)         T415 `shadow.*` params (enabled / resolution / bias / normalBias / pcfRadius / distance)
+ *     sdf()                T416 SDF pass stats (drawn / skipped objects, maps, depth copies, shadow draws)
+ *     setSdf(v)            T416 `sdf.*` params (enabled / maxSteps / epsilon / normalEpsilon / earlyOut / castShadows)
  *   }
  *
  * `sampleColors` runs inside the frame task right after the submit (Stage3View.afterFrame), the
@@ -41,7 +43,11 @@ import {
 import { cameraToWorldFreeCamera } from './camera/free-camera';
 import { setModeCameraRig } from './camera/camera-rig';
 import { statsMeshPass, type MeshPassStats } from './scene/mesh-pass';
-import type { DirectionalShadowStats } from '@render-riff/render-graph/standard';
+import {
+  statsSdfPass,
+  type DirectionalShadowStats,
+  type SdfPassStats,
+} from '@render-riff/render-graph/standard';
 
 export interface ColorBlob {
   count: number;
@@ -97,6 +103,15 @@ export interface Stage3TestHook {
     normalBias?: number;
     pcfRadius?: number;
     distance?: number;
+  }): void;
+  sdf(): SdfPassStats & { objects: number; rebuilds: number };
+  setSdf(v: {
+    enabled?: boolean;
+    maxSteps?: number;
+    epsilon?: number;
+    normalEpsilon?: number;
+    earlyOut?: boolean;
+    castShadows?: boolean;
   }): void;
 }
 
@@ -234,6 +249,15 @@ export function installStage3TestHook(
     setShadow: (v) => {
       for (const [k, x] of Object.entries(v))
         if (x !== undefined) setParamAny(view.shadowParams, k, x);
+    },
+    sdf: () => ({
+      ...statsSdfPass(view.sdfPass),
+      objects: view.sdfObjects.list.length,
+      rebuilds: view.sdfObjects.rebuilds,
+    }),
+    setSdf: (v) => {
+      for (const [k, x] of Object.entries(v))
+        if (x !== undefined) setParamAny(view.sdfParams, k, x);
     },
     systems: () => ({
       particles: view.systems.particles,

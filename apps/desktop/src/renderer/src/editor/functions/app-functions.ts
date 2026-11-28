@@ -19,6 +19,10 @@
  * - `scene.surface` (T414): the scene meshes' `surface()` material slot
  *   (`sketches/materials/surface.glsl`), applied on the engine side like the post functions.
  *
+ * - `sdf.<name>` (T416): one per SDF map file the scene references (`sketches/sdf/<name>.glsl`,
+ *   fragment id `map`): registered by the editor when the scene document references the file
+ *   (`syncSdfMapFunctions`), applied on the engine side (host/sdf-maps.ts).
+ *
  * Adding a function: build an `EditableFunction` and
  * `getFunctionRegistry().register(...)`; the switcher, shortcut, per-function files, unsaved-edit
  * keeping and diagnostics need nothing else.
@@ -27,8 +31,10 @@ import { DEFAULT_FIELD_UPDATE } from '@render-riff/field';
 import {
   DEFAULT_FULL_PASS_GLSL,
   DEFAULT_GRADE_GLSL,
+  DEFAULT_SDF_MAP_GLSL,
   DEFAULT_SURFACE_GLSL,
 } from '@render-riff/render-graph/standard';
+import { isSdfMapFile, SDF_MAP_SKETCH } from '@render-riff/scene';
 import { effectForLane } from '@render-riff/vfx';
 import type { ApplyOutcome } from '../../live/apply-controller';
 import { appLaneConfig } from '../../stage3/vfx/lane-config';
@@ -51,6 +57,15 @@ export const POST_FULLPASS_FUNCTION_ID = 'post.fullpass';
 
 /** T414: the scene meshes' `surface()` material slot. */
 export const SCENE_SURFACE_FUNCTION_ID = 'scene.surface';
+
+/** T416: the function id of an SDF map file (`sphere.glsl` -> `sdf.sphere`). */
+export const sdfMapFunctionId = (file: string): string => `sdf.${file.replace(/\.glsl$/, '')}`;
+/** The map file of an `sdf.<name>` function id (null = not one). */
+export function sdfMapFileOf(id: string): string | null {
+  if (!id.startsWith('sdf.')) return null;
+  const file = `${id.slice('sdf.'.length)}.glsl`;
+  return isSdfMapFile(file) ? file : null;
+}
 
 export const laneFunctionId = (laneId: string): string => `vfx.${laneId}.update`;
 /** Sketch directory of a lane's `update` file. */
@@ -164,6 +179,45 @@ export function sceneSurfaceFunction(route?: FunctionRoute): EditableFunction {
     defaultText: () => DEFAULT_SURFACE_GLSL,
     apply: route ? (text) => route(SCENE_SURFACE_FUNCTION_ID, text) : QUEUED,
   };
+}
+
+/**
+ * An SDF object's `map(p)` file (T416): `sketches/sdf/<file>`, fragment id `map` (template
+ * `fragmentSdf`), applied on the engine side (host/sdf-maps.ts). New files start from
+ * `DEFAULT_SDF_MAP_GLSL` (a sphere).
+ */
+export function sdfMapFunction(file: string, route?: FunctionRoute): EditableFunction {
+  const id = sdfMapFunctionId(file);
+  return {
+    id,
+    label: `SDF · ${file.replace(/\.glsl$/, '')}`,
+    group: 'SDF',
+    sketch: SDF_MAP_SKETCH,
+    file,
+    defaultText: () => DEFAULT_SDF_MAP_GLSL,
+    apply: route ? (text) => route(id, text) : QUEUED,
+  };
+}
+
+/**
+ * Register a function for every SDF map file in `files` not registered yet (the editor calls it
+ * when its scene document changes). Files stay registered once seen (an open editor tab is never
+ * pulled away). Returns the ids added.
+ */
+export function syncSdfMapFunctions(
+  registry: FunctionRegistry,
+  files: Iterable<string>,
+  route?: FunctionRoute,
+): string[] {
+  const added: string[] = [];
+  for (const file of files) {
+    if (!isSdfMapFile(file)) continue;
+    const id = sdfMapFunctionId(file);
+    if (registry.fns.some((f) => f.id === id)) continue;
+    registerFunctionRegistry(registry, sdfMapFunction(file, route));
+    added.push(id);
+  }
+  return added;
 }
 
 /** One function per configured lane. */

@@ -9,7 +9,9 @@
  * read-only.
  */
 import { useRef, useState, type ReactNode } from 'react';
-import { componentEnabled, type Entity, type ScenePath } from '@render-riff/scene';
+import { componentEnabled, isSdfMapFile, type Entity, type ScenePath } from '@render-riff/scene';
+import { getFunctionSessions, sdfMapFunctionId } from '../editor/functions/app-functions';
+import { selectFunctionSessions } from '../editor/functions/sessions';
 import {
   beginValueDrag,
   renameEntity,
@@ -19,7 +21,7 @@ import {
 } from '../scene/scene-edits';
 import { eulerDegToQuat } from '../scene/rotation';
 import type { EditorScene } from '../scene/scene-store';
-import { FIELD_CLASS, Row, Segmented, Toggle } from './controls';
+import { buttonClass, FIELD_CLASS, Row, Segmented, Toggle } from './controls';
 import {
   componentSummary,
   createComponentSections,
@@ -189,6 +191,72 @@ function NameRow({ ctx }: { ctx: EntityRowCtx }) {
         if (!renameEntity(ctx.store, ctx.entity.id, text)) setText(name);
       }}
     />
+  );
+}
+
+/**
+ * T416: the SDF object's map file (`sketches/sdf/<file>`): typed + Enter / blur sets it (one
+ * transaction; an invalid name reverts), Escape cancels. "Edit" shows the file's `sdf.<name>`
+ * function in the code editor (registered once the scene references the file).
+ */
+function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
+  const map = ctx.entity.components.sdf?.map ?? '';
+  const [text, setText] = useState(map);
+  const [prev, setPrev] = useState(map);
+  if (map !== prev) {
+    setPrev(map);
+    setText(map);
+  }
+  const cancelled = useRef(false);
+  return (
+    <div className="flex w-full min-w-0 items-center gap-1">
+      <input
+        type="text"
+        aria-label="SDF map file"
+        data-testid="inspector-sdf-map"
+        className={`${FIELD_CLASS} min-w-0 flex-1 font-mono`}
+        value={text}
+        readOnly={ctx.readOnly}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+          else if (e.key === 'Escape') {
+            e.preventDefault();
+            cancelled.current = true;
+            setText(map);
+            e.currentTarget.blur();
+          }
+        }}
+        onBlur={() => {
+          const t = text.trim();
+          if (cancelled.current || ctx.readOnly || t === map || !isSdfMapFile(t)) {
+            cancelled.current = false;
+            setText(map);
+            return;
+          }
+          if (
+            !setEntityValue(
+              ctx.store,
+              ctx.entity.id,
+              ['components', 'sdf', 'map'],
+              t,
+              'Set SDF map',
+            )
+          )
+            setText(map);
+        }}
+      />
+      <button
+        type="button"
+        className={buttonClass(false)}
+        data-testid="inspector-sdf-edit"
+        title={`Edit sketches/sdf/${map} in the code editor`}
+        disabled={!isSdfMapFile(map)}
+        onClick={() => void selectFunctionSessions(getFunctionSessions(), sdfMapFunctionId(map))}
+      >
+        Edit
+      </button>
+    </div>
   );
 }
 
@@ -427,6 +495,64 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         keywords: ['shadow', 'shadows'],
         render: (ctx) => <CastShadowsToggle ctx={ctx} />,
       },
+    ],
+  });
+  // T416: SDF objects (object-space raymarch of the referenced map(p) file)
+  registerComponentSection(appSections, {
+    type: 'sdf',
+    title: 'SDF Object',
+    rows: [
+      {
+        key: 'sdf-map',
+        label: 'Map file',
+        keywords: ['map', 'glsl', 'raymarch', 'distance'],
+        render: (ctx) => <SdfMapRow ctx={ctx} />,
+      },
+      {
+        key: 'sdf-size',
+        label: 'Size',
+        keywords: ['proxy', 'box', 'bounds', 'half extents'],
+        render: (ctx) => (
+          <VecRow
+            ctx={ctx}
+            base={['components', 'sdf', 'size']}
+            values={(ctx.entity.components.sdf?.size ?? [0.5, 0.5, 0.5]) as readonly number[]}
+            names={AXES}
+            label="SDF size"
+            testId="inspector-sdf-size"
+            step={0.01}
+            precision={3}
+          />
+        ),
+      },
+      {
+        key: 'sdf-color',
+        label: 'Colour',
+        keywords: ['color', 'albedo', 'rgb'],
+        render: (ctx) => {
+          const color = (ctx.entity.components.sdf?.color ?? [1, 1, 1]) as readonly number[];
+          return (
+            <div className="flex w-full min-w-0 items-center gap-1">
+              <VecRow
+                ctx={ctx}
+                base={['components', 'sdf', 'color']}
+                values={color}
+                names={['r', 'g', 'b']}
+                label="SDF colour"
+                testId="inspector-sdf-color"
+                step={0.005}
+                precision={3}
+              />
+              <span
+                className="border-vj-control-border h-4 w-4 shrink-0 rounded-sm border"
+                style={{ background: colorCss(color) }}
+                aria-hidden
+              />
+            </div>
+          );
+        },
+      },
+      enabledRow('sdf'),
     ],
   });
   registerComponentSection(appSections, {

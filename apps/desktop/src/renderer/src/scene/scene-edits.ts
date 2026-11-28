@@ -21,6 +21,7 @@ import {
 } from './scene-store';
 import {
   cubeEntity,
+  sdfEntity,
   duplicateOp,
   moveOp,
   newEntityId,
@@ -67,6 +68,21 @@ export function addCube(s: EditorScene, parent: string | null): string | null {
   );
   return transact(s, 'Add Cube', () => {
     applyEditorScene(s, { op: 'add', entities: [cubeEntity(id, name, p)] });
+    return id;
+  });
+}
+
+/** T416: add an SDF object (default sphere map) under `parent` (null / runtime = root); its id. */
+export function addSdfObject(s: EditorScene, parent: string | null): string | null {
+  const p = parent !== null && isAuthored(s.doc.scene, parent) ? parent : null;
+  const taken = allIds(s);
+  const id = newEntityId((x) => taken.has(x));
+  const name = uniqueName(
+    'SDF Object',
+    s.doc.scene.entities.map((e) => e.name),
+  );
+  return transact(s, 'Add SDF Object', () => {
+    applyEditorScene(s, { op: 'add', entities: [sdfEntity(id, name, p)] });
     return id;
   });
 }

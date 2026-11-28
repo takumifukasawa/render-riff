@@ -7,6 +7,7 @@
 import {
   buildIndex,
   DEFAULT_ENTITY_IDS,
+  DEFAULT_SDF_MAP_FILE,
   subtreeIds,
   type Entity,
   type Scene,
@@ -116,6 +117,27 @@ export function cubeEntity(id: string, name: string, parent: string | null): Ent
     parent,
     transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
     components: { mesh: { primitive: 'cube', color: [...DEFAULT_CUBE_COLOR] } },
+  };
+}
+
+/** T416: a new SDF object's colour (sRGB-authored) and proxy half extents. */
+export const DEFAULT_SDF_COLOR: [number, number, number] = [0.85, 0.55, 0.3];
+export const DEFAULT_SDF_SIZE: [number, number, number] = [0.5, 0.5, 0.5];
+
+/** T416: a new SDF object (the default sphere map file, `sketches/sdf/sphere.glsl`). */
+export function sdfEntity(id: string, name: string, parent: string | null): Entity {
+  return {
+    id,
+    name,
+    parent,
+    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    components: {
+      sdf: {
+        map: DEFAULT_SDF_MAP_FILE,
+        size: [...DEFAULT_SDF_SIZE],
+        color: [...DEFAULT_SDF_COLOR],
+      },
+    },
   };
 }
 
