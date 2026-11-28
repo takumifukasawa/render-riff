@@ -110,10 +110,16 @@ describe('inspector search', () => {
   });
 
   it('custom rows match their keywords', () => {
+    const r = filterSections(all, 'projector');
+    // the Output display row (keyword)
+    expect(ids(r)).toEqual(['output']);
+    expect(rowKeys(r[0])).toEqual(['output-display']);
+  });
+
+  it('the panics are not in the inspector (U06: header only)', () => {
     const r = filterSections(all, 'blackout');
-    // grade.blackout (param label) and the Output panic row (keyword)
-    expect(ids(r)).toEqual(['grade', 'output']);
-    expect(rowKeys(r[1])).toEqual(['output-panic']);
+    expect(ids(r)).toEqual(['grade']); // grade.blackout, a post param
+    expect(all.flatMap((s) => s.rows.map((x) => x.key))).not.toContain('output-panic');
   });
 
   it('reserved sections match by title only', () => {

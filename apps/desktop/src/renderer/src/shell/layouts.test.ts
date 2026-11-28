@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { UI_LAYOUT_NAMES } from '../../../shared/ui-layout';
-import { DEFAULT_LAYOUTS, PANEL_IDS, panelIdsOf, savedPanelIds, tabsOf } from './layouts';
+import {
+  DEFAULT_LAYOUTS,
+  PANEL_IDS,
+  panelIdsOf,
+  savedDockUsable,
+  savedPanelIds,
+  tabsOf,
+} from './layouts';
 
 describe('default layouts (U02, decision 0013)', () => {
-  it('each places only known panels, each at most once, and always the code + inspector (U03)', () => {
+  it('each places only known panels, each at most once, and always the code', () => {
     const known = new Set<string>(Object.values(PANEL_IDS));
     for (const name of UI_LAYOUT_NAMES) {
       const ids = panelIdsOf(DEFAULT_LAYOUTS[name]);
@@ -13,7 +20,6 @@ describe('default layouts (U02, decision 0013)', () => {
       ).toBe(true);
       expect(new Set(ids).size, name).toBe(ids.length);
       expect(ids, name).toContain(PANEL_IDS.code);
-      expect(ids, name).toContain(PANEL_IDS.inspector);
       for (const t of tabsOf(DEFAULT_LAYOUTS[name])) expect(t.panels.length).toBeGreaterThan(0);
     }
   });
@@ -26,16 +32,34 @@ describe('default layouts (U02, decision 0013)', () => {
       ['console', 'assets', 'developer'],
       ['inspector'],
     ]);
-    // every panel the registry has is reachable in Production
+    // every panel the registry has is reachable in Production, except the Show-only deck
     expect(new Set(panelIdsOf(DEFAULT_LAYOUTS.production))).toEqual(
-      new Set(Object.values(PANEL_IDS)),
+      new Set(Object.values(PANEL_IDS).filter((id) => id !== PANEL_IDS.showDeck)),
     );
   });
 
-  it('Show: the stage over an inspector strip, no developer readouts (decision 0013)', () => {
+  it('Show: the stage over the show deck (U06); no inspector, no developer readouts (decision 0013)', () => {
     expect(DEFAULT_LAYOUTS.show.direction).toBe('column');
-    expect(tabsOf(DEFAULT_LAYOUTS.show).map((t) => t.panels)).toEqual([['code'], ['inspector']]);
+    expect(tabsOf(DEFAULT_LAYOUTS.show).map((t) => t.panels)).toEqual([['code'], ['show-deck']]);
     expect(panelIdsOf(DEFAULT_LAYOUTS.show)).not.toContain(PANEL_IDS.developer);
+    expect(panelIdsOf(DEFAULT_LAYOUTS.show)).not.toContain(PANEL_IDS.inspector);
+  });
+
+  it('every panel is placed by at least one layout', () => {
+    const placed = new Set(UI_LAYOUT_NAMES.flatMap((n) => panelIdsOf(DEFAULT_LAYOUTS[n])));
+    expect(placed).toEqual(new Set(Object.values(PANEL_IDS)));
+  });
+
+  it('a saved dock is used only with registered panels and every panel of the default (U06)', () => {
+    const known = (id: string) => (Object.values(PANEL_IDS) as string[]).includes(id);
+    const show = DEFAULT_LAYOUTS.show;
+    expect(savedDockUsable(['show-deck', 'code'], show, known)).toBe(true);
+    expect(savedDockUsable(['code', 'show-deck', 'inspector'], show, known)).toBe(true);
+    // a Show layout saved before U06 (code over the inspector strip): back to the default
+    expect(savedDockUsable(['code', 'inspector'], show, known)).toBe(false);
+    expect(savedDockUsable(['code', 'show-deck', 'controls'], show, known)).toBe(false);
+    expect(savedDockUsable([], show, known)).toBe(false);
+    expect(savedDockUsable(null, show, known)).toBe(false);
   });
 
   it('the old Controls panel is gone (U03: its controls are in the Inspector / Developer)', () => {

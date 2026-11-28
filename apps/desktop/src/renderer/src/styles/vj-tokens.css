@@ -47,6 +47,8 @@
   --vj-control-on: #047857;
   --vj-control-danger: #b91c1c;
   --vj-control-fg: #e4e4e7;
+  /* U06 show deck: a fader / level bar's fill (non-text, >= 3:1 on --vj-control-bg) */
+  --vj-meter: #34d399;
 }
 
 @theme inline {
@@ -63,6 +65,7 @@
   --color-vj-control-on: var(--vj-control-on);
   --color-vj-control-danger: var(--vj-control-danger);
   --color-vj-control-fg: var(--vj-control-fg);
+  --color-vj-meter: var(--vj-meter);
 }
 
 /* Bundled-font slot: uncomment after adding assets/fonts/RenderRiffMono.woff2 (see README there).

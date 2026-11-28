@@ -1,13 +1,11 @@
 // Failure-mode HUD (T410, decision 0011 #15): the panic action (bypass / blackout, same as the
-// keys and the MIDI param `panic.mode`; inspector Output section since U03) and a short status
+// keys and the MIDI param `panic.mode`; the buttons are the header's since U06) and a short status
 // line for what the output side is doing about a failure: GPU device recovery, a post pass that
 // was disabled (fallback blit) (developer panel since U03).
-import { PANIC_BLACKOUT_LABEL, PANIC_BYPASS_LABEL } from '../../../shared/panic-keys';
 import { useCommand } from '../commands/window-commands';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
 import type { EngineHud } from '../host/protocol';
 import type { HostStats } from '../host/render-host';
-import { Toggle } from '../inspector/controls';
 
 const togglePanic = (mode: 'bypass' | 'blackout') =>
   getEngineClient().send({ type: 'panic.toggle', mode });
@@ -43,33 +41,6 @@ export function failureStatus(
   if (r.count > 0 && r.lastMs !== null)
     parts.push(`GPU recovered in ${(r.lastMs / 1000).toFixed(1)} s (x${r.count})`);
   return parts.length > 0 ? parts.join('; ') : null;
-}
-
-/** Panic buttons (inspector Output section; U04 moves them to the header). */
-export function PanicControl({ testId = 'failure' }: { testId?: string }) {
-  const mode = useEngineEvent('hud.tick')?.engine.host.panic ?? 'off';
-  return (
-    <>
-      <Toggle
-        on={mode === 'bypass'}
-        tone="danger"
-        testId={`${testId}-bypass`}
-        title={`Panic: plain scene, no post / user passes (${PANIC_BYPASS_LABEL}; panic.mode)`}
-        onClick={toggleBypass}
-      >
-        bypass
-      </Toggle>
-      <Toggle
-        on={mode === 'blackout'}
-        tone="danger"
-        testId={`${testId}-blackout`}
-        title={`Panic: black output (${PANIC_BLACKOUT_LABEL}; panic.mode)`}
-        onClick={toggleBlackout}
-      >
-        blackout
-      </Toggle>
-    </>
-  );
 }
 
 /** What the output side is doing about a failure (developer panel); "ok" when nothing. */

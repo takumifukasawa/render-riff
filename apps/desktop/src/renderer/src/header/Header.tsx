@@ -4,7 +4,6 @@
 // state beyond what it shows.
 import { useEffect, useState } from 'react';
 import type { CaptureStatus } from '../../../shared/capture';
-import type { PlacementState } from '../../../shared/output-placement';
 import {
   PANIC_BLACKOUT_LABEL,
   PANIC_BLACKOUT_SHOW_LABEL,
@@ -24,6 +23,7 @@ import {
   type Chip,
   type ChipTone,
 } from './header-model';
+import { usePlacement } from './use-placement';
 
 const TONE: Record<ChipTone, string> = {
   idle: 'border-[var(--vj-control-border)] text-neutral-200',
@@ -52,25 +52,6 @@ function ChipView({ chip, testId }: { chip: Chip; testId: string }) {
 function useCaptureStatus(): CaptureStatus | null {
   const [s, set] = useState<CaptureStatus | null>(null);
   useEffect(() => window.api?.capture?.onStatus(set), []);
-  return s;
-}
-
-function usePlacement(): PlacementState | null {
-  const [s, set] = useState<PlacementState | null>(null);
-  useEffect(() => {
-    const api = window.api?.placement;
-    if (!api) return;
-    let live = true;
-    void api.get().then(
-      (v) => live && set(v),
-      () => {},
-    );
-    const off = api.onChange((v) => live && set(v));
-    return () => {
-      live = false;
-      off();
-    };
-  }, []);
   return s;
 }
 
