@@ -89,7 +89,7 @@ function ConnectionBar({ status }: { status: CaptureStatus | null }) {
   return (
     <div className="flex flex-wrap items-center gap-2" data-slot="capture-connection">
       <select
-        className="rounded bg-neutral-800 px-1 py-0.5"
+        className="border-vj-control-border rounded border bg-neutral-800 px-1 py-0.5"
         value={sel}
         onChange={(e) => setSel(e.target.value)}
       >
@@ -101,7 +101,11 @@ function ConnectionBar({ status }: { status: CaptureStatus | null }) {
           </option>
         ))}
       </select>
-      <button type="button" className="rounded bg-neutral-800 px-2 py-0.5" onClick={refresh}>
+      <button
+        type="button"
+        className="border-vj-control-border rounded border bg-neutral-800 px-2 py-0.5"
+        onClick={refresh}
+      >
         Refresh
       </button>
       <label className="flex items-center gap-1" title={WIFI_HINT}>
@@ -114,7 +118,7 @@ function ConnectionBar({ status }: { status: CaptureStatus | null }) {
       </label>
       <span className="text-[10px] opacity-70">{WIFI_HINT}</span>
       <input
-        className="w-36 rounded bg-neutral-800 px-1 py-0.5"
+        className="border-vj-control-border w-36 rounded border bg-neutral-800 px-1 py-0.5"
         placeholder="host[:port] / usb:id"
         value={manual}
         onChange={(e) => setManual(e.target.value)}
@@ -122,13 +126,17 @@ function ConnectionBar({ status }: { status: CaptureStatus | null }) {
       {connected ? (
         <button
           type="button"
-          className="rounded bg-neutral-700 px-2 py-0.5"
+          className="border-vj-control-border rounded border bg-neutral-700 px-2 py-0.5"
           onClick={() => void api?.disconnect()}
         >
           Disconnect
         </button>
       ) : (
-        <button type="button" className="rounded bg-neutral-700 px-2 py-0.5" onClick={connect}>
+        <button
+          type="button"
+          className="border-vj-control-border rounded border bg-neutral-700 px-2 py-0.5"
+          onClick={connect}
+        >
           Connect
         </button>
       )}

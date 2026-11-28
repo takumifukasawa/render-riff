@@ -1,6 +1,6 @@
 import { watch, type FSWatcher } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { MAX_CODE_BYTES } from '../shared/ipc-validation';
 import type { LutFileInfo } from '../shared/preload-api';
 
@@ -11,10 +11,19 @@ export const MAX_CUBE_BYTES = 4 * 1024 * 1024;
 
 /**
  * Read a sketch file, refusing one above the cap (the text must be able to come back through the
- * save / compile IPC, which is capped at 256 KB; a LUT has its own larger cap).
+ * save / compile IPC, which is capped at 256 KB; a LUT has its own larger cap). A LUT that is, or
+ * sits in, a symbolic link is refused, as `listLutsSketchFiles` skips it (nothing outside the
+ * sketch folders is read through the grade LUT field; the error is not ENOENT, so no fallback is
+ * written over the link).
  */
 async function readCapped(path: string, file: string): Promise<string> {
-  const limit = file.endsWith('.cube') ? MAX_CUBE_BYTES : MAX_CODE_BYTES;
+  const lut = file.endsWith('.cube');
+  const limit = lut ? MAX_CUBE_BYTES : MAX_CODE_BYTES;
+  if (lut) {
+    const [dirStat, fileStat] = await Promise.all([lstat(dirname(path)), lstat(path)]);
+    if (dirStat.isSymbolicLink() || fileStat.isSymbolicLink())
+      throw new Error(`sketch file ${file} refused: a LUT may not be a symbolic link`);
+  }
   const { size } = await stat(path);
   if (size > limit)
     throw new Error(`sketch file ${file} too large (${size} bytes, limit ${limit} bytes)`);

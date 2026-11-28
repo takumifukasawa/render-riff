@@ -36,7 +36,7 @@ import { Stage } from './layout/Stage';
 import { Stage3Layer, useStage3Toggle } from './stage3/Stage3View';
 import { useLook } from './look/useLook';
 import { usePanicKeys } from './ui/FailureControl';
-import { LoadScreen } from './ui/StatusBar';
+import { LoadScreen } from './ui/LoadScreen';
 import { appendConsoleLog, getConsoleLog } from './console/console-log';
 import { applyEntry, startConsoleFeeds } from './console/feeds';
 import { Header } from './header/Header';

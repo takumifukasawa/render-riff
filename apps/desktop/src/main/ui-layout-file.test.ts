@@ -1,9 +1,20 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { UI_LAYOUT_VERSION, defaultUiLayoutState, type UiLayoutState } from '../shared/ui-layout';
-import { projectUiLayout, readUiLayout, uiLayoutPath, writeUiLayout } from './ui-layout-file';
+import {
+  MAX_UI_LAYOUT_BYTES,
+  UI_LAYOUT_VERSION,
+  defaultUiLayoutState,
+  type UiLayoutState,
+} from '../shared/ui-layout';
+import {
+  projectUiLayout,
+  readUiLayout,
+  uiLayoutBackupPath,
+  uiLayoutPath,
+  writeUiLayout,
+} from './ui-layout-file';
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -48,6 +59,40 @@ describe('ui layout file (U02)', () => {
       expect(logs.length).toBe(1);
       expect(logs[0]).toMatch(/\[ui-layout\] layout file (unknown-version|corrupt)/);
     }
+  });
+
+  it('a newer-version or corrupt file is kept as a backup before the next save replaces it (V03)', async () => {
+    for (const text of [JSON.stringify({ ...state, version: 7 }), '{broken']) {
+      const p = uiLayoutPath(tmp());
+      writeFileSync(p, text);
+      const logs: string[] = [];
+      await readUiLayout(p, (m) => logs.push(m));
+      expect(readFileSync(uiLayoutBackupPath(p), 'utf8')).toBe(text);
+      expect(logs.join('\n')).toContain(uiLayoutBackupPath(p));
+      await writeUiLayout(p, state);
+      expect(readFileSync(uiLayoutBackupPath(p), 'utf8')).toBe(text);
+    }
+  });
+
+  it('a good file leaves no backup; a partly bad file is backed up too (V03)', async () => {
+    const p = uiLayoutPath(tmp());
+    writeFileSync(p, JSON.stringify(state));
+    expect(await readUiLayout(p)).toEqual(state);
+    expect(existsSync(uiLayoutBackupPath(p))).toBe(false);
+    const partly = JSON.stringify({ ...state, docks: { ...state.docks, show: 5 } });
+    writeFileSync(p, partly);
+    expect(await readUiLayout(p, () => {})).toEqual(state);
+    expect(readFileSync(uiLayoutBackupPath(p), 'utf8')).toBe(partly);
+  });
+
+  it('an oversized file is refused from its size on disk, without reading it (V03)', async () => {
+    const p = uiLayoutPath(tmp());
+    // Under the cap in string length, over it in bytes: the byte size decides.
+    writeFileSync(p, `"${'\u3042'.repeat(Math.ceil(MAX_UI_LAYOUT_BYTES / 2))}"`);
+    const logs: string[] = [];
+    expect(await readUiLayout(p, (m) => logs.push(m))).toEqual(defaultUiLayoutState());
+    expect(logs.join('\n')).toMatch(/too-large/);
+    expect(existsSync(uiLayoutBackupPath(p))).toBe(true);
   });
 
   it('the per-project override hook returns null for now', () => {

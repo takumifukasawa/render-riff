@@ -18,13 +18,13 @@ const ids = (ss: readonly SectionSpec[]) => ss.map((s) => s.id);
 const rowKeys = (s: SectionSpec | undefined) => (s?.rows ?? []).map((r) => r.key);
 
 describe('inspector sections', () => {
-  it('global sections in order, with the reserved Lights 4b / SDF 4c last', () => {
+  it('global sections in the order of decision 0013, with the reserved Lights 4b / SDF 4c last', () => {
     expect(ids(globalSections())).toEqual([
       'post',
       'grade',
       'fullpass',
-      'render',
       'output',
+      'render',
       'midi',
       'look',
       'lights',
@@ -114,6 +114,17 @@ describe('inspector search', () => {
     // the Output display row (keyword)
     expect(ids(r)).toEqual(['output']);
     expect(rowKeys(r[0])).toEqual(['output-display']);
+  });
+
+  it('the editor look row says "Look", not "Preset"; "preset" still finds it (0013 rename, V03)', () => {
+    const look = all.find((s) => s.id === 'look');
+    const row = look?.rows.find((x) => x.key === 'look-preset');
+    expect(row).toMatchObject({ label: 'Look' });
+    const labels = all.flatMap((s) => s.rows.map((x) => (x.kind === 'custom' ? x.label : '')));
+    expect(labels).not.toContain('Preset');
+    const r = filterSections(all, 'preset');
+    expect(ids(r)).toEqual(['look']);
+    expect(rowKeys(r[0])).toEqual(['look-preset']);
   });
 
   it('the panics are not in the inspector (U06: header only)', () => {

@@ -193,10 +193,6 @@ test('Show sizes: deck targets >= 32 px, deck text >= 12 px', async ({ hook }) =
  */
 const SIZED_ELSEWHERE: readonly { selector: string; owner: string }[] = [
   { selector: '.dv-tab', owner: 'V01: dock tabs >= 32 px in Show' },
-  {
-    selector: '[data-slot="capture-controls"]',
-    owner: 'V03: capture bar buttons >= 32 px in Show',
-  },
 ];
 
 test('V02: Show sizes: every target of the Show window (header, code panel, deck) >= 32 px', async ({

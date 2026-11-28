@@ -229,6 +229,30 @@ describe('listLutsSketchFiles (U05 Assets panel)', () => {
     }
   });
 
+  it('loading a LUT refuses a symlinked file or sketch folder, like the list (V03)', async () => {
+    const { symlink } = await import('node:fs/promises');
+    const outside = await mkdtemp(join(tmpdir(), 'outside-'));
+    try {
+      await writeFile(join(outside, 'secret.cube'), 'x');
+      await mkdir(join(root, 'a'));
+      await writeFile(join(root, 'a', 'plain.cube'), 'ok');
+      await symlink(join(outside, 'secret.cube'), join(root, 'a', 'link.cube'));
+      await symlink(outside, join(root, 'linked'));
+      expect(await loadSketchFiles(files, 'a', 'plain.cube')).toBe('ok');
+      await expect(loadSketchFiles(files, 'a', 'link.cube')).rejects.toThrow(/symbolic link/);
+      await expect(loadSketchFiles(files, 'linked', 'secret.cube')).rejects.toThrow(
+        /symbolic link/,
+      );
+      // Refused, not treated as missing: nothing is written over the link.
+      await expect(loadSketchFiles(files, 'a', 'link.cube', 'fallback')).rejects.toThrow(
+        /symbolic link/,
+      );
+      expect(await readFile(join(outside, 'secret.cube'), 'utf8')).toBe('x');
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
   it('an absent root lists nothing; the list is capped', async () => {
     expect(await listLutsSketchFiles(createSketchFiles(join(root, 'missing')))).toEqual([]);
     await mkdir(join(root, 'many'));

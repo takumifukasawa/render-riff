@@ -106,7 +106,7 @@ export function midiSlotLabel(i: number): string {
   return `Slot ${i + 1}`;
 }
 
-/** The global sections (no selection), in order. */
+/** The global sections (no selection), in the order of decision 0013 (Production, right). */
 export function globalSections(): SectionSpec[] {
   const rows = paramRows();
   const generated = PARAM_GROUP_SECTIONS.map((s): SectionSpec => ({
@@ -117,6 +117,16 @@ export function globalSections(): SectionSpec[] {
   return [
     ...generated,
     {
+      id: 'output',
+      title: 'Output',
+      rows: [
+        custom('output-display', 'Display', ['placement', 'projector', 'beside', 'external']),
+        custom('output-on-top', 'Always on top'),
+        custom('output-fullscreen', 'Fullscreen', ['borderless']),
+        // U06: Bypass / Black only in the header (latching panics, both layouts)
+      ],
+    },
+    {
       id: 'render',
       title: 'Render',
       rows: [
@@ -125,16 +135,6 @@ export function globalSections(): SectionSpec[] {
         custom('scene-post', 'Scene view post'),
         custom('scene-scale', 'Scene view resolution', ['scale']),
         custom('scene-rate', 'Scene view rate', ['divisor', 'fps']),
-      ],
-    },
-    {
-      id: 'output',
-      title: 'Output',
-      rows: [
-        custom('output-display', 'Display', ['placement', 'projector', 'beside', 'external']),
-        custom('output-on-top', 'Always on top'),
-        custom('output-fullscreen', 'Fullscreen', ['borderless']),
-        // U06: Bypass / Black only in the header (latching panics, both layouts)
       ],
     },
     {
@@ -156,11 +156,8 @@ export function globalSections(): SectionSpec[] {
       id: 'look',
       title: 'Editor look',
       rows: [
-        custom(
-          'look-preset',
-          'Preset',
-          PRESETS.map((p) => p.name),
-        ),
+        // 0013: "Presets" is renamed "Editor look" (the row says Look; "preset" still finds it)
+        custom('look-preset', 'Look', ['preset', ...PRESETS.map((p) => p.name)]),
         custom('look-layout', 'Code layout', ['overlay', 'split']),
       ],
     },

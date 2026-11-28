@@ -1,4 +1,4 @@
-const BTN = 'rounded bg-neutral-700 px-2 py-0.5 hover:bg-neutral-600';
+import { buttonClass } from '../inspector/controls';
 
 export interface LoadErrorProps {
   message: string | null;
@@ -20,7 +20,7 @@ export function LoadScreen({ message, apiMissing, onRetry }: LoadErrorProps) {
     <main className="flex h-screen items-center justify-center bg-neutral-900 text-sm text-red-200">
       <div role="alert" className="flex flex-col items-center gap-3">
         <div>Could not load the sketch: {message}</div>
-        <button type="button" className={BTN} onClick={onRetry}>
+        <button type="button" className={buttonClass()} onClick={onRetry}>
           Retry
         </button>
       </div>
