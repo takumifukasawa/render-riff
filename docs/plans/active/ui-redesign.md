@@ -1,0 +1,31 @@
+# UI redesign (editor window)
+
+Started 2026-11-28, after stage-4 4a. Trigger: the user tried 4a and the operator panel (one unwrapped row) ran off screen; every stage had added its controls to that row. Stopgap: the row wraps (121f176).
+
+## Goal
+
+Rethink the editor UI from design, together with the features it has to hold now and later, before 4b adds lighting / shadow / SDF controls.
+
+## Steps
+
+1. Feature inventory with the user (this file, "Inventory").
+2. 2-3 design drafts (small single screen and laptop + projector), reviewed by a Fable agent before they go to the user.
+3. The chosen draft becomes tasks (here or in the stage-4 plan) for implementers.
+
+## Inventory (answers, 2026-11-28)
+
+- Q1 use: both live performance (projector, editing on the spot) and solo preparation / production (recording, export). Controls used during a show get the most reachable places.
+- Q2 screens: base = laptop with the editor + output on a projector; a single small screen (editor and output side by side) must still reach every control.
+- Q3 weight: not only a live-coding tool; the user sees it also as an everyday video production tool and for interactive demos. So code is not automatically the main area; the layout has to serve coding, parameter work and scene work.
+- Q4 current controls: capture debug view, GPU timings, apply timings and failure details go into a developer view, hidden during a show.
+- Q5 wanted later: scene / set-list switching, recording playback + seek, audio reactivity, tap tempo. Unsure: a hierarchy / scene editor (Unity / UE5 style editor), a panel for instructing an AI. The user expects more Unity / UE5-like needs.
+- Q6 layout: dockable panels (Unity / UE5 style); start with 2 fixed layouts ("show", "production") switchable with one key, built so free rearranging can be added. Layouts are saved (per project or app-wide: open, Q11).
+- Q7 hierarchy / inspector: reserve the place now, contents in 4b or later.
+- Q8 AI panel: not now; AI works from outside tools (the app reloads changed files). Keep a possible panel slot in mind.
+- Q9 Unity / UE5-like: place console, asset list and transport (play / stop / pause) in this design; reserve inspector and timeline; profiler goes into the developer view.
+- Q10 interactive demos: both running inside the app and exporting (standalone app / web page) are possible; written into the spec as future scope, not handled in the UI now.
+- Note: spec stage 5 (editor, E1-E5) already plans inspector, hierarchy, render-graph view, node editor, timeline. This redesign is the shell those land in.
+
+## Decision log
+
+- 2026-11-28: plan opened (user agreed: push stage4 as is, stopgap wrap, then redesign).
