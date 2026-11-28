@@ -1,6 +1,6 @@
 /**
  * The editor window's console (U04, decision 0013): a bounded log of what happened (compile
- * results, capture link, MIDI devices, last-good restore, output placement, panics, file notices).
+ * results, capture link, MIDI devices, last-good restore, output placement, panics, file notices, refused scene edits).
  * Plain data + functions; one log per page (`getConsoleLog()`), fed by console/feeds.ts and shown
  * by console/ConsolePanel.tsx. Nothing here is persisted.
  */
@@ -9,7 +9,17 @@ import { useSyncExternalStore } from 'react';
 export type ConsoleLevel = 'info' | 'warn' | 'error';
 
 export type ConsoleSource =
-  'compile' | 'capture' | 'midi' | 'last-good' | 'output' | 'panic' | 'gpu' | 'file' | 'playback';
+  | 'compile'
+  | 'capture'
+  | 'midi'
+  | 'last-good'
+  | 'output'
+  | 'panic'
+  | 'gpu'
+  | 'file'
+  | 'playback'
+  /** R415: a refused scene edit (scene/scene-refusals.ts). */
+  | 'scene';
 
 export type ConsoleEntry = { level: ConsoleLevel; source: ConsoleSource; message: string };
 

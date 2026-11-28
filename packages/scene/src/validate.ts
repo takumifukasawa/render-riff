@@ -178,25 +178,37 @@ export function entitiesProblem(
   if (entities.length > MAX_SCENE_ENTITIES)
     return `too many entities (${entities.length}, limit ${MAX_SCENE_ENTITIES})`;
   const parentOf = new Map<string, string | null>();
-  const maps = new Set<string>();
   for (const raw of entities) {
     const p = entityProblem(raw);
     if (p) return p;
     const e = raw as Entity;
     if (parentOf.has(e.id) || reserved?.(e.id)) return `duplicate entity id ${e.id}`;
     parentOf.set(e.id, e.parent);
-    const map = e.components.sdf?.map;
-    if (map !== undefined && !maps.has(map)) {
-      maps.add(map);
-      if (maps.size > MAX_SDF_MAP_FILES)
-        return `entity ${e.id}: too many SDF map files (limit ${MAX_SDF_MAP_FILES} distinct files per scene)`;
-    }
   }
+  const maps = sdfMapFilesProblem(entities as readonly Entity[]);
+  if (maps) return maps;
   for (const [id, parent] of parentOf) {
     if (parent !== null && !parentOf.has(parent))
       return `entity ${id}: parent ${parent} does not exist`;
   }
   return cycleProblem(parentOf);
+}
+
+/**
+ * More distinct `sdf.map` files among `entities` (valid entities) than `MAX_SDF_MAP_FILES`
+ * (R411), or null. The op applier checks it on an `add` (with the rest of `entitiesProblem`) and,
+ * R415, on a `set` that changes a map.
+ */
+export function sdfMapFilesProblem(entities: readonly Entity[]): string | null {
+  const maps = new Set<string>();
+  for (const e of entities) {
+    const map = e.components.sdf?.map;
+    if (map === undefined || maps.has(map)) continue;
+    maps.add(map);
+    if (maps.size > MAX_SDF_MAP_FILES)
+      return `entity ${e.id}: too many SDF map files (limit ${MAX_SDF_MAP_FILES} distinct files per scene)`;
+  }
+  return null;
 }
 
 /** A parent cycle among `parentOf` (every parent known to exist), or null. */

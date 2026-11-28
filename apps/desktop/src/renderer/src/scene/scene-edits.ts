@@ -2,7 +2,8 @@
  * EDITOR window (SC03): the hierarchy's and the inspector's edits, each ONE transaction (one undo
  * step) through the scene store (scene-store.ts). Authored layer only: runtime-layer entities are
  * not edited here. A refused op (`SceneOpError`) leaves the scene unchanged and returns null /
- * false; nothing throws to the UI.
+ * false; nothing throws to the UI. R415: the refusal is reported in the Console panel in plain
+ * words and kept for the inspector (scene-refusals.ts).
  *
  * R412 rule: while a drag is open (`editorSceneBusy`: the gizmo or a field scrub holds its
  * coalescing transaction) every other edit here is refused (null / false, nothing recorded) and
@@ -26,6 +27,7 @@ import {
   editorSceneBusy,
   type EditorScene,
 } from './scene-store';
+import { clearSceneRefusal, reportBusyRefusal, reportOpRefusal } from './scene-refusals';
 import {
   baseNameOf,
   defaultIdOf,
@@ -48,22 +50,30 @@ export const isAuthored = (scene: Scene, id: string): boolean =>
 
 /**
  * Runs `body` as one transaction; a refused op rolls everything back (returns null). Refused
- * (null, nothing runs) while a drag is open (R412).
+ * (null, nothing runs) while a drag is open (R412). R415: every refusal is reported (a Console
+ * line; busy ones once per drag) and kept for the inspector (scene-refusals.ts); `entity` is the
+ * entity the edit is about (null: structural).
  */
-function transact<T>(s: EditorScene, label: string, body: () => T): T | null {
+function transact<T>(
+  s: EditorScene,
+  label: string,
+  entity: string | null,
+  body: () => T,
+): T | null {
   if (editorSceneBusy(s)) {
-    console.warn(`[scene] ${label} ignored: a drag is in progress`);
+    reportBusyRefusal(s, label, s.doc.open!.tx);
     return null;
   }
   beginEditorScene(s, label);
   try {
     const r = body();
     commitEditorScene(s);
+    clearSceneRefusal(s, entity);
     return r;
   } catch (e) {
     cancelEditorScene(s);
     if (e instanceof SceneOpError) {
-      console.warn(`[scene] ${label} refused: ${e.message}`);
+      reportOpRefusal(s, label, e.message, entity);
       return null;
     }
     throw e;
@@ -87,7 +97,7 @@ export function addEntity(s: EditorScene, kind: AddKind, parent: string | null):
     base,
     s.doc.scene.entities.map((e) => e.name),
   );
-  return transact(s, `Add ${base}`, () => {
+  return transact(s, `Add ${base}`, null, () => {
     applyEditorScene(s, { op: 'add', entities: [entityOfKind(kind, id, name, p)] });
     return id;
   });
@@ -106,7 +116,7 @@ export function deleteEntities(s: EditorScene, ids: readonly string[]): boolean 
   const top = topLevelIds(s.doc.scene, ids);
   if (top.length === 0) return false;
   return (
-    transact(s, top.length > 1 ? 'Delete' : 'Delete entity', () => {
+    transact(s, top.length > 1 ? 'Delete' : 'Delete entity', null, () => {
       applyEditorScene(
         s,
         top.map((id): SceneOp => ({ op: 'remove', id })),
@@ -120,7 +130,7 @@ export function deleteEntities(s: EditorScene, ids: readonly string[]): boolean 
 export function duplicateEntities(s: EditorScene, ids: readonly string[]): string[] | null {
   const top = topLevelIds(s.doc.scene, ids);
   if (top.length === 0) return null;
-  return transact(s, 'Duplicate', () => {
+  return transact(s, 'Duplicate', null, () => {
     const roots: string[] = [];
     for (const id of top) {
       const taken = allIds(s);
@@ -139,7 +149,7 @@ export function renameEntity(s: EditorScene, id: string, name: string): boolean 
   const n = name.trim();
   if (!e || n === '' || n === e.name) return false;
   return (
-    transact(s, 'Rename', () => {
+    transact(s, 'Rename', id, () => {
       applyEditorScene(s, { op: 'set', id, path: ['name'], value: n });
       return true;
     }) ?? false
@@ -150,7 +160,7 @@ export function renameEntity(s: EditorScene, id: string, name: string): boolean 
 export function moveEntity(s: EditorScene, id: string, target: DropTarget): MoveResult {
   const m = moveOp(s.doc.scene, id, target);
   if (!m.ok) return m;
-  const done = transact(s, 'Move', () => {
+  const done = transact(s, 'Move', null, () => {
     applyEditorScene(s, m.op);
     return true;
   });
@@ -167,7 +177,7 @@ export function setEntityValue(
 ): boolean {
   if (!isAuthored(s.doc.scene, id)) return false;
   return (
-    transact(s, label, () => {
+    transact(s, label, id, () => {
       applyEditorScene(s, { op: 'set', id, path, value });
       return true;
     }) ?? false
@@ -214,7 +224,11 @@ export function beginValueDrag(
   path: ScenePath,
   label = 'Drag',
 ): ValueDrag | null {
-  if (!isAuthored(s.doc.scene, id) || editorSceneBusy(s)) return null;
+  if (!isAuthored(s.doc.scene, id)) return null;
+  if (editorSceneBusy(s)) {
+    reportBusyRefusal(s, label, s.doc.open!.tx);
+    return null;
+  }
   beginEditorScene(s, label, { coalesce: true });
   const tx = s.doc.open!.tx;
   let open = true;

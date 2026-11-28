@@ -23,6 +23,7 @@ import {
   type ValueDrag,
 } from '../scene/scene-edits';
 import { eulerDegToQuat } from '../scene/rotation';
+import { sdfMapRefusalOf, useSceneRefusal } from '../scene/scene-refusals';
 import type { EditorScene } from '../scene/scene-store';
 import { buttonClass, FIELD_CLASS, Row, Segmented, Toggle } from './controls';
 import {
@@ -200,10 +201,13 @@ function NameRow({ ctx }: { ctx: EntityRowCtx }) {
 /**
  * T416: the SDF object's map file (`sketches/sdf/<file>`): typed + Enter / blur sets it (one
  * transaction; an invalid name reverts), Escape cancels. "Edit" shows the file's `sdf.<name>`
- * function in the code editor (registered once the scene references the file).
+ * function in the code editor (registered once the scene references the file). R415: a map the
+ * scene cannot take (the SDF map file cap) leaves a note under the field until the next edit of
+ * this entity that goes through.
  */
 function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
   const map = ctx.entity.components.sdf?.map ?? '';
+  const refused = sdfMapRefusalOf(useSceneRefusal(ctx.store), ctx.entity.id);
   const [text, setText] = useState(map);
   const [prev, setPrev] = useState(map);
   if (map !== prev) {
@@ -212,57 +216,68 @@ function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
   }
   const cancelled = useRef(false);
   return (
-    <div className="flex w-full min-w-0 items-center gap-1">
-      <input
-        type="text"
-        aria-label="SDF map file"
-        data-testid="inspector-sdf-map"
-        className={`${FIELD_CLASS} min-w-0 flex-1 font-mono`}
-        value={text}
-        readOnly={ctx.readOnly}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-          else if (e.key === 'Escape') {
-            e.preventDefault();
-            cancelled.current = true;
-            setText(map);
-            e.currentTarget.blur();
-          }
-        }}
-        onBlur={() => {
-          const t = text.trim();
-          if (cancelled.current || ctx.readOnly || t === map || !isSdfMapFile(t)) {
-            cancelled.current = false;
-            setText(map);
-            return;
-          }
-          if (
-            !setEntityValue(
-              ctx.store,
-              ctx.entity.id,
-              ['components', 'sdf', 'map'],
-              t,
-              'Set SDF map',
+    <div className="flex w-full min-w-0 flex-col gap-1">
+      <div className="flex w-full min-w-0 items-center gap-1">
+        <input
+          type="text"
+          aria-label="SDF map file"
+          data-testid="inspector-sdf-map"
+          className={`${FIELD_CLASS} min-w-0 flex-1 font-mono`}
+          value={text}
+          readOnly={ctx.readOnly}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+            else if (e.key === 'Escape') {
+              e.preventDefault();
+              cancelled.current = true;
+              setText(map);
+              e.currentTarget.blur();
+            }
+          }}
+          onBlur={() => {
+            const t = text.trim();
+            if (cancelled.current || ctx.readOnly || t === map || !isSdfMapFile(t)) {
+              cancelled.current = false;
+              setText(map);
+              return;
+            }
+            if (
+              !setEntityValue(
+                ctx.store,
+                ctx.entity.id,
+                ['components', 'sdf', 'map'],
+                t,
+                'Set SDF map',
+              )
             )
-          )
-            setText(map);
-        }}
-      />
-      <button
-        type="button"
-        className={buttonClass(false)}
-        data-testid="inspector-sdf-edit"
-        title={`Edit sketches/sdf/${map} in the code editor`}
-        disabled={!isSdfMapFile(map)}
-        onClick={() => {
-          // R412: bring the Code tab to the front too (it shares a group with the Scene view)
-          selectFunctionSessions(getFunctionSessions(), sdfMapFunctionId(map));
-          execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.code });
-        }}
-      >
-        Edit
-      </button>
+              setText(map);
+          }}
+        />
+        <button
+          type="button"
+          className={buttonClass(false)}
+          data-testid="inspector-sdf-edit"
+          title={`Edit sketches/sdf/${map} in the code editor`}
+          disabled={!isSdfMapFile(map)}
+          onClick={() => {
+            // R412: bring the Code tab to the front too (it shares a group with the Scene view)
+            selectFunctionSessions(getFunctionSessions(), sdfMapFunctionId(map));
+            execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.code });
+          }}
+        >
+          Edit
+        </button>
+      </div>
+      {refused && (
+        <p
+          role="status"
+          data-testid="inspector-sdf-refused"
+          className="bg-amber-950 px-1 py-0.5 text-xs text-amber-100"
+        >
+          {refused.label} was not applied: {refused.reason}.
+        </p>
+      )}
     </div>
   );
 }

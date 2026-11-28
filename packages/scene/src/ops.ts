@@ -13,7 +13,14 @@
  * order), so positions are final indices in `scene.entities`.
  */
 import type { Entity, Scene } from './types';
-import { entitiesProblem, entityProblem, isJson, isPlainObject, cycleProblem } from './validate';
+import {
+  entitiesProblem,
+  entityProblem,
+  isJson,
+  isPlainObject,
+  cycleProblem,
+  sdfMapFilesProblem,
+} from './validate';
 
 /** Keys from the entity root, e.g. `['transform', 't', 1]`, `['components', 'mesh', 'color']`. */
 export type ScenePath = readonly (string | number)[];
@@ -143,6 +150,11 @@ function applySet(scene: Scene, op: Extract<SceneOp, { op: 'set' }>): SceneOpRes
   if (problem) fail(`set ${path.join('.')}: ${problem}`);
   const entities = scene.entities.slice();
   entities[i] = next;
+  // R415: a set that changes a map file may be the scene's 17th distinct one (R411 cap)
+  if (next.components.sdf?.map !== before.components.sdf?.map) {
+    const maps = sdfMapFilesProblem(entities);
+    if (maps) fail(`set ${path.join('.')}: ${maps}`);
+  }
   const inverse: SceneOp =
     prev === undefined
       ? { op: 'set', id, path: [...path] }
