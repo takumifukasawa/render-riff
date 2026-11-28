@@ -2,7 +2,8 @@
 // Show. Project name, status chips (text, not colour only), the layout switch and the two latching
 // panics, Safe and Blackout (U08 names). The layout switch and the panics run their named commands
 // (the same as F5 / the panic keys, decision 0013 addendum). U08: the transport moved into the
-// Source panel (playback is part of the input); the header keeps a source chip. Nothing here owns
+// Source panel (playback is part of the input); the header keeps a source chip (U09: a button that
+// opens the Source panel, command `panel.show`). Nothing here owns
 // state beyond what it shows.
 import {
   PANIC_BLACKOUT_LABEL,
@@ -12,6 +13,7 @@ import {
   PANIC_DESCRIPTIONS,
   PANIC_NAMES,
 } from '../../../shared/panic-keys';
+import { PANEL_IDS } from '../../../shared/panels';
 import type { UiLayoutName } from '../../../shared/ui-layout';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
@@ -39,6 +41,8 @@ const TONE: Record<ChipTone, string> = {
 const BTN =
   'rounded border border-[var(--vj-control-border)] bg-neutral-800 px-2 text-neutral-100 hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-50';
 
+const CHIP = 'max-w-full shrink-0 truncate rounded border px-1.5 py-0.5 whitespace-nowrap';
+
 function ChipView({ chip, testId }: { chip: Chip; testId: string }) {
   return (
     <span
@@ -46,10 +50,43 @@ function ChipView({ chip, testId }: { chip: Chip; testId: string }) {
       data-tone={chip.tone}
       // the full text stays in the title when a very narrow bar truncates the chip (U07)
       title={chip.detail ? `${chip.text} (${chip.detail})` : chip.text}
-      className={`max-w-full shrink-0 truncate rounded border px-1.5 py-0.5 whitespace-nowrap ${TONE[chip.tone]}`}
+      className={`${CHIP} ${TONE[chip.tone]}`}
     >
       {chip.text}
     </span>
+  );
+}
+
+/**
+ * U09: a chip that opens its panel (the source chip opens the Source panel). Same look as a chip,
+ * plus a hover / focus state; `target` is the layout's minimum target height.
+ */
+function ChipButton({
+  chip,
+  testId,
+  target,
+  action,
+  onClick,
+}: {
+  chip: Chip;
+  testId: string;
+  target: string;
+  /** What a click does, appended to the title. */
+  action: string;
+  onClick: () => void;
+}) {
+  const text = chip.detail ? `${chip.text} (${chip.detail})` : chip.text;
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      data-tone={chip.tone}
+      title={`${text}. ${action}`}
+      className={`${CHIP} ${target} ${TONE[chip.tone]} hover:bg-neutral-700 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-[var(--vj-control-border)]`}
+      onClick={onClick}
+    >
+      {chip.text}
+    </button>
   );
 }
 
@@ -94,8 +131,16 @@ export function Header({ layout, projectName }: HeaderProps) {
         </span>
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-1" role="status" aria-label="Status">
-        {/* U08: what feeds the frames (picked in the Source panel) */}
-        <ChipView chip={sourceChip(capture, recordings)} testId="chip-source" />
+        {/* U08: what feeds the frames (picked in the Source panel); U09: opens that panel */}
+        <ChipButton
+          chip={sourceChip(capture, recordings)}
+          testId="chip-source"
+          target={target}
+          action="Open the Source panel"
+          onClick={() =>
+            void execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.source })
+          }
+        />
         <ChipView chip={captureChip(capture)} testId="chip-iphone" />
         <ChipView chip={midiChip(midi)} testId="chip-midi" />
         <ChipView chip={outputChip(placement, hud ? hud.fps : null)} testId="chip-output" />
