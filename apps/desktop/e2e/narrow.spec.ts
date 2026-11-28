@@ -176,7 +176,7 @@ async function withInspectorOpen<T>(editor: Page, body: () => Promise<T>): Promi
 /** The content each rail panel shows in the drawer. */
 const RAIL_CONTENT: Record<string, string> = {
   project: '[data-slot="project-panel"]',
-  hierarchy: '[data-slot="panel-placeholder"]',
+  hierarchy: '[data-slot="hierarchy"]',
   source: '[data-slot="source-panel"]',
   inspector: '[data-slot="inspector"]',
   assets: '[data-slot="assets-panel"]',

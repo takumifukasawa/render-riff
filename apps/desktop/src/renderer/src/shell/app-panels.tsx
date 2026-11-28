@@ -1,11 +1,12 @@
 /**
- * The editor window's panels (U02). Console and Source (U08) render their own component. Code, Inspector, Developer and the show deck show live app UI that App owns
+ * The editor window's panels (U02). Console, Source (U08) and Hierarchy (SC03) render their own component. Code, Inspector, Developer and the show deck show live app UI that App owns
  * (it has the editor / file / look state), handed in through `PanelSlotsContext`; the rest are
  * labelled placeholders that later tasks fill (the label says which).
  */
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 import { SourcePanel } from '../capture/SourcePanel';
 import { ConsolePanel } from '../console/ConsolePanel';
+import { HierarchyPanel } from '../hierarchy/HierarchyPanel';
 import { PANELS, type PanelId } from '../../../shared/panels';
 import { PANEL_IDS } from './layouts';
 import { createPanelRegistry, registerPanel, type PanelRegistry } from './panels';
@@ -45,7 +46,8 @@ export function createAppPanels(): PanelRegistry {
   const components: Record<PanelId, ComponentType> = {
     [P.code]: slotPanel(P.code),
     [P.project]: slotPanel(P.project),
-    [P.hierarchy]: placeholderPanel('Hierarchy — 4b'),
+    // SC03: the scene's entity tree (hierarchy/HierarchyPanel.tsx)
+    [P.hierarchy]: HierarchyPanel,
     // U08: the input (iPhone live / clip / none) with the clip playback (capture/SourcePanel.tsx)
     [P.source]: SourcePanel,
     [P.inspector]: slotPanel(P.inspector),

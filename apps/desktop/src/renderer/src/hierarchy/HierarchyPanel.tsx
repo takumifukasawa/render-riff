@@ -1,0 +1,411 @@
+/**
+ * The Hierarchy panel (SC03, decisions 0013 / 0014): the scene's entities as a tree (parent /
+ * sibling order), the runtime layer below them greyed and read-only. Selection = the shared
+ * selection store (kind `entity`), so the inspector shows what is clicked here.
+ *
+ * - Add > Cube (command `scene.addCube`): under the selected entity, else at the root; selected.
+ * - Delete / Backspace, Mod+D, F2 (commands, keymap.ts) while the focus is in this panel.
+ * - Rename: F2 or a double-click on the name; Enter commits, Escape cancels, leaving commits.
+ * - Drag a row: onto the middle of a row = make it the last child; the top / bottom quarter =
+ *   before / after that row among its siblings; the empty area below = last root. A drop into the
+ *   entity's own subtree is refused (shown in red, a status line says why). Escape cancels a drag.
+ * - Keys: Up / Down, Home / End, Right (expand / first child), Left (collapse / parent).
+ * Every edit is one transaction (scene/scene-edits.ts).
+ */
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
+import { buildIndex, type Scene } from '@render-riff/scene';
+import { execCommand } from '../commands/registry';
+import { getWindowCommands } from '../commands/window-commands';
+import { buttonClass, FIELD_CLASS } from '../inspector/controls';
+import { moveEntity, renameEntity } from '../scene/scene-edits';
+import { moveOp, navigateTree, treeRows, type DropTarget, type TreeRow } from '../scene/scene-tree';
+import { useEditorScene } from '../scene/use-editor-scene';
+import { getAppSelection, setSelection, useSelection } from '../selection/selection';
+import {
+  entityItems,
+  getHierarchyState,
+  selectedEntityIds,
+  setRenaming,
+  useRenaming,
+} from './hierarchy-state';
+
+const DRAG_THRESHOLD_PX = 4;
+const STATUS_MS = 4000;
+
+type Zone = 'before' | 'into' | 'after' | 'end';
+type Drag = {
+  id: string;
+  pointer: number;
+  x: number;
+  y: number;
+  active: boolean;
+  over: { row: string | null; zone: Zone; target: DropTarget; ok: boolean } | null;
+};
+
+/** The drop target of hovering `row` in `zone` (after = before the row's next sibling). */
+function dropTarget(scene: Scene, row: TreeRow | null, zone: Zone): DropTarget {
+  if (!row || zone === 'end') return { parent: null, before: null };
+  if (zone === 'into') return { parent: row.id, before: null };
+  if (zone === 'before') return { parent: row.parent, before: row.id };
+  const idx = buildIndex(scene);
+  const sibs = row.parent === null ? idx.roots : (idx.children.get(row.parent) ?? []);
+  const i = sibs.findIndex((e) => e.id === row.id);
+  return { parent: row.parent, before: sibs[i + 1]?.id ?? null };
+}
+
+const rowDomId = (id: string) => `hierarchy-row-${id}`;
+
+function dropStyle(zone: Zone | null, ok: boolean): CSSProperties | undefined {
+  if (!zone || zone === 'end') return undefined;
+  const c = ok ? 'var(--vj-meter)' : 'var(--vj-error-underline)';
+  if (zone === 'into') return { boxShadow: `inset 0 0 0 2px ${c}` };
+  return { boxShadow: `inset 0 ${zone === 'before' ? 2 : -2}px 0 0 ${c}` };
+}
+
+function RenameField(p: { name: string; onDone: (name: string | null) => void }) {
+  const [text, setText] = useState(p.name);
+  const done = useRef(false);
+  const finish = (v: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    p.onDone(v);
+  };
+  return (
+    <input
+      type="text"
+      autoFocus
+      aria-label="Entity name"
+      data-testid="hierarchy-rename"
+      className={`${FIELD_CLASS} min-w-0 flex-1`}
+      value={text}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setText(e.target.value)}
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          finish(text);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          finish(null);
+        }
+      }}
+      onBlur={() => finish(text)}
+    />
+  );
+}
+
+export function HierarchyPanel() {
+  const view = useEditorScene();
+  const selection = useSelection();
+  const renaming = useRenaming();
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const [drag, setDragState] = useState<Drag | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const tree = useRef<HTMLDivElement>(null);
+  // the pointer handlers read the drag from the ref (several moves can come before a render)
+  const dragRef = useRef<Drag | null>(null);
+  const setDrag = (d: Drag | null) => {
+    dragRef.current = d;
+    setDragState(d);
+  };
+
+  const rows = useMemo(
+    () => (view ? treeRows(view.scene, view.runtime, collapsed) : []),
+    [view, collapsed],
+  );
+  const selected = new Set(selectedEntityIds(selection));
+  const current = selectedEntityIds(selection)[0] ?? null;
+
+  useEffect(() => {
+    if (!status) return;
+    const t = setTimeout(() => setStatus(null), STATUS_MS);
+    return () => clearTimeout(t);
+  }, [status]);
+
+  // Escape cancels a drag (capture phase: before anything else sees it)
+  useEffect(() => {
+    if (!drag?.active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDrag(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [drag?.active]);
+
+  // the menu closes on Escape / a click elsewhere
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== 'Escape') return;
+      if (e.target instanceof Element && e.target.closest('[data-hierarchy-menu]')) return;
+      setMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', close, true);
+    window.addEventListener('keydown', close, true);
+    return () => {
+      window.removeEventListener('pointerdown', close, true);
+      window.removeEventListener('keydown', close, true);
+    };
+  }, [menuOpen]);
+
+  const select = (id: string | null) =>
+    setSelection(getAppSelection(), id === null ? [] : entityItems([id]));
+  const focusTree = () => tree.current?.focus({ preventScroll: true });
+
+  const toggle = (id: string, open?: boolean) =>
+    setCollapsed((c) => {
+      const isOpen = !c.has(id);
+      const want = open ?? !isOpen;
+      if (want === isOpen) return c;
+      const n = new Set(c);
+      if (want) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  const hover = (x: number, y: number, d: Drag): Drag['over'] => {
+    if (!view) return null;
+    const el = document.elementFromPoint(x, y);
+    if (!el || !tree.current?.contains(el)) return null;
+    const rowEl = el.closest<HTMLElement>('[data-entity-id]');
+    const row = rowEl ? (rows.find((r) => r.id === rowEl.dataset['entityId']) ?? null) : null;
+    if (rowEl && (!row || row.layer !== 'scene'))
+      return {
+        row: row?.id ?? null,
+        zone: 'into',
+        target: { parent: null, before: null },
+        ok: false,
+      };
+    let zone: Zone = 'end';
+    if (row && rowEl) {
+      const r = rowEl.getBoundingClientRect();
+      const f = (y - r.top) / Math.max(1, r.height);
+      zone = f < 0.25 ? 'before' : f > 0.75 ? 'after' : 'into';
+    }
+    const target = dropTarget(view.scene, row, zone);
+    const m = moveOp(view.scene, d.id, target);
+    return { row: row?.id ?? null, zone, target, ok: m.ok || m.reason === 'unchanged' };
+  };
+
+  const drop = (d: Drag) => {
+    if (!view || !d.over) return;
+    if (!d.over.ok) {
+      const name = view.scene.entities.find((e) => e.id === d.id)?.name ?? d.id;
+      setStatus(
+        d.over.row && view.runtime.entities.some((e) => e.id === d.over!.row)
+          ? 'Runtime objects cannot be parents'
+          : `Cannot move “${name}” into itself or its children`,
+      );
+      return;
+    }
+    const r = moveEntity(view.store, d.id, d.over.target);
+    if (r.ok && d.over.target.parent !== null) toggle(d.over.target.parent, true);
+  };
+
+  const onTreeKey = (e: ReactKeyboardEvent) => {
+    if (e.target !== e.currentTarget) return; // the rename field handles its own keys
+    const nav = navigateTree(rows, current, e.key);
+    if (!nav) return;
+    e.preventDefault();
+    if (nav.select) {
+      select(nav.select);
+      document.getElementById(rowDomId(nav.select))?.scrollIntoView({ block: 'nearest' });
+    }
+    if (nav.expand) toggle(nav.expand, true);
+    if (nav.collapse) toggle(nav.collapse, false);
+  };
+
+  const addCube = () => {
+    setMenuOpen(false);
+    execCommand(getWindowCommands(), 'scene.addCube');
+    focusTree();
+  };
+
+  return (
+    <div
+      className="bg-vj-panel text-vj-panel-fg flex h-full min-h-0 flex-col text-xs"
+      data-slot="hierarchy"
+    >
+      <div className="border-vj-panel-border relative flex items-center gap-1 border-b p-1">
+        <div data-hierarchy-menu className="relative">
+          <button
+            type="button"
+            className={buttonClass(menuOpen)}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            data-testid="hierarchy-add"
+            disabled={!view}
+            onClick={() => setMenuOpen((o) => !o)}
+          >
+            Add ▾
+          </button>
+          {menuOpen && (
+            <div
+              role="menu"
+              className="bg-vj-control-bg border-vj-control-border absolute top-full left-0 z-20 mt-1 min-w-32 rounded border py-1 shadow-lg"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                autoFocus
+                className="text-vj-control-fg hover:bg-vj-panel-header flex h-7 w-full items-center px-2 text-left text-xs"
+                data-testid="hierarchy-add-cube"
+                onClick={addCube}
+              >
+                Cube
+              </button>
+            </div>
+          )}
+        </div>
+        <span className="text-vj-panel-fg-muted ml-auto truncate px-1" title="Scene file">
+          {view ? view.store.name : 'loading…'}
+        </span>
+      </div>
+      <div
+        ref={tree}
+        role="tree"
+        tabIndex={0}
+        aria-label="Scene hierarchy"
+        aria-activedescendant={
+          current && rows.some((r) => r.id === current) ? rowDomId(current) : undefined
+        }
+        data-testid="hierarchy-tree"
+        className="relative min-h-0 flex-1 overflow-auto py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-[var(--vj-control-border)]"
+        style={
+          drag?.active && drag.over?.zone === 'end' ? dropStyle('into', drag.over.ok) : undefined
+        }
+        onKeyDown={onTreeKey}
+        onPointerDown={(e) => {
+          // a click on the empty area clears the selection
+          if (e.target === e.currentTarget && e.button === 0) select(null);
+        }}
+        onPointerMove={(e) => {
+          const d = dragRef.current;
+          if (!d || d.pointer !== e.pointerId) return;
+          if (!d.active) {
+            if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_THRESHOLD_PX) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }
+          setDrag({ ...d, active: true, over: hover(e.clientX, e.clientY, d) });
+        }}
+        onPointerUp={(e) => {
+          const d = dragRef.current;
+          if (!d || d.pointer !== e.pointerId) return;
+          setDrag(null);
+          if (d.active) drop({ ...d, over: hover(e.clientX, e.clientY, d) });
+        }}
+        onPointerCancel={() => setDrag(null)}
+      >
+        {view && rows.length === 0 && (
+          <div className="text-vj-panel-fg-muted p-2" data-testid="hierarchy-empty">
+            No entities yet: Add › Cube
+          </div>
+        )}
+        {rows.map((r) => {
+          const isSel = selected.has(r.id);
+          const runtime = r.layer === 'runtime';
+          const over = drag?.active && drag.over?.row === r.id ? drag.over : null;
+          return (
+            <div
+              key={`${r.layer}:${r.id}`}
+              id={rowDomId(r.id)}
+              role="treeitem"
+              aria-level={r.depth + 1}
+              aria-selected={isSel}
+              aria-expanded={r.hasChildren ? r.expanded : undefined}
+              data-entity-id={r.id}
+              data-layer={r.layer}
+              data-testid={rowDomId(r.id)}
+              title={
+                runtime ? `${r.name} (runtime: made by a behaviour, not saved, read-only)` : r.name
+              }
+              className={`flex h-7 cursor-default items-center gap-1 pr-2 select-none ${
+                isSel ? 'bg-vj-control-on text-white' : 'hover:bg-vj-panel-header'
+              } ${runtime && !isSel ? 'text-vj-panel-fg-muted italic' : ''}`}
+              style={{
+                paddingLeft: 4 + r.depth * 14,
+                ...dropStyle(over?.zone ?? null, over?.ok ?? true),
+                ...(drag?.active && drag.id === r.id ? { opacity: 0.6 } : {}),
+              }}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                select(r.id);
+                focusTree();
+                e.preventDefault(); // keep the focus on the tree (no text selection)
+                if (runtime || renaming === r.id) return;
+                setDrag({
+                  id: r.id,
+                  pointer: e.pointerId,
+                  x: e.clientX,
+                  y: e.clientY,
+                  active: false,
+                  over: null,
+                });
+              }}
+              onDoubleClick={() => {
+                if (!runtime) setRenaming(getHierarchyState(), r.id);
+              }}
+            >
+              <span
+                aria-hidden
+                className={`text-vj-panel-fg-muted inline-flex h-7 w-4 shrink-0 items-center justify-center ${
+                  isSel ? 'text-white' : ''
+                }`}
+                data-testid={r.hasChildren ? `hierarchy-toggle-${r.id}` : undefined}
+                onPointerDown={(e) => {
+                  if (!r.hasChildren) return;
+                  e.stopPropagation();
+                  e.preventDefault();
+                  toggle(r.id);
+                }}
+              >
+                {r.hasChildren ? (r.expanded ? '▾' : '▸') : ''}
+              </span>
+              {renaming === r.id ? (
+                <RenameField
+                  name={r.name}
+                  onDone={(name) => {
+                    setRenaming(getHierarchyState(), null);
+                    if (name !== null) renameEntity(view!.store, r.id, name);
+                    focusTree();
+                  }}
+                />
+              ) : (
+                <span className="min-w-0 truncate" data-testid={`hierarchy-name-${r.id}`}>
+                  {r.name}
+                </span>
+              )}
+              {runtime && (
+                <span
+                  className={`ml-auto shrink-0 not-italic ${isSel ? 'text-white' : 'text-vj-panel-fg-muted'}`}
+                >
+                  runtime
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div
+        className="border-vj-panel-border text-vj-panel-fg-muted flex h-7 shrink-0 items-center border-t px-2"
+        data-testid="hierarchy-status"
+        aria-live="polite"
+      >
+        {status ?? (view ? `${view.scene.entities.length} entities` : '')}
+      </div>
+    </div>
+  );
+}

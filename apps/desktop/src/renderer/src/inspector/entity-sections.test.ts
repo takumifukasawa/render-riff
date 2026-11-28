@@ -1,0 +1,127 @@
+// SC03: the entity inspector sections (fixed Entity / Transform + a registry keyed by component
+// type; an unregistered type = a read-only summary) and the number field's pure part.
+import { describe, expect, it } from 'vitest';
+import type { Entity } from '@render-riff/scene';
+import { cubeEntity } from '../scene/scene-tree';
+import {
+  componentSummary,
+  createComponentSections,
+  entitySectionSpecs,
+  findComponentSection,
+  registerComponentSection,
+  SUMMARY_ROW,
+} from './entity-sections';
+import { filterSections, globalSections, inspectorSections } from './inspector-model';
+import { decimalsOf, formatNumber, parseNumberText, scrubValue } from './number-field-model';
+import { getComponentSections } from './EntityRows';
+
+const reg = () => {
+  const r = createComponentSections<string>();
+  registerComponentSection(r, {
+    type: 'mesh',
+    title: 'Mesh',
+    rows: [{ key: 'mesh-color', label: 'Colour', keywords: ['color'], render: 'color' }],
+  });
+  return r;
+};
+
+describe('component section registry', () => {
+  it('register / find / unregister; a type registers once', () => {
+    const r = reg();
+    expect(findComponentSection(r, 'mesh')?.title).toBe('Mesh');
+    expect(() => registerComponentSection(r, { type: 'mesh', title: 'X', rows: [] })).toThrow(
+      /already registered/,
+    );
+    const off = registerComponentSection(r, { type: 'grid', title: 'Grid', rows: [] });
+    expect(findComponentSection(r, 'grid')).toBeDefined();
+    off();
+    expect(findComponentSection(r, 'grid')).toBeUndefined();
+  });
+
+  it("the app's registry has the mesh section (colour)", () => {
+    const mesh = findComponentSection(getComponentSections(), 'mesh');
+    expect(mesh?.rows.map((x) => x.key)).toEqual(['mesh-color']);
+  });
+});
+
+describe('entitySectionSpecs', () => {
+  const cube = cubeEntity('c', 'Cube', null);
+
+  it('Entity, Transform, then components in key order (bound to the entity)', () => {
+    const specs = entitySectionSpecs(cube, reg());
+    expect(specs.map((s) => [s.id, s.title])).toEqual([
+      ['entity', 'Entity'],
+      ['entity-transform', 'Transform'],
+      ['entity-c-mesh', 'Mesh'],
+    ]);
+    expect(specs[1]!.rows.map((r) => r.label)).toEqual(['Position', 'Rotation', 'Scale']);
+    expect(specs.every((s) => s.entity.id === 'c')).toBe(true);
+    expect(specs[2]!.entity).toEqual({ id: 'c', component: 'mesh' });
+  });
+
+  it('an unregistered component type: one read-only summary row', () => {
+    const e = {
+      ...cube,
+      components: { ...cube.components, grid: { size: [4, 4], spacing: 1 } },
+    } as unknown as Entity;
+    const specs = entitySectionSpecs(e, reg());
+    const grid = specs.find((s) => s.id === 'entity-c-grid')!;
+    expect(grid.entity).toEqual({ id: 'c', component: 'grid', unknown: true });
+    expect(grid.rows.map((r) => r.key)).toEqual([SUMMARY_ROW]);
+    expect(componentSummary({ size: [4, 4], spacing: 1 })).toBe('{"size":[4,4],"spacing":1}');
+    expect(componentSummary({ long: 'x'.repeat(200) }, 20)).toHaveLength(20);
+  });
+
+  it('the inspector: the selected entity first, then the global sections; search works on them', () => {
+    const sectionsOf = () => entitySectionSpecs(cube, reg());
+    const all = inspectorSections([{ kind: 'entity', id: 'c' }], sectionsOf);
+    expect(all.map((s) => s.id)).toEqual([
+      'entity',
+      'entity-transform',
+      'entity-c-mesh',
+      ...globalSections().map((s) => s.id),
+    ]);
+    expect(inspectorSections([], sectionsOf).map((s) => s.id)).toEqual(
+      globalSections().map((s) => s.id),
+    );
+    // several selected: the first one's sections only (ids never repeat)
+    expect(
+      inspectorSections(
+        [
+          { kind: 'entity', id: 'c' },
+          { kind: 'entity', id: 'd' },
+        ],
+        sectionsOf,
+      ).filter((s) => s.id === 'entity'),
+    ).toHaveLength(1);
+    const r = filterSections(all, 'rotation');
+    expect(r.map((s) => s.id)).toEqual(['entity-transform']);
+    expect(r[0]!.rows.map((x) => x.label)).toEqual(['Rotation']);
+    expect(filterSections(all, 'color').map((s) => s.id)).toContain('entity-c-mesh');
+  });
+});
+
+describe('number field model', () => {
+  it('scrub: step per pixel, Shift x10, Alt x0.1, tidy rounding', () => {
+    expect(scrubValue(1, 25, 0.01)).toBe(1.25);
+    expect(scrubValue(1, -25, 0.01)).toBe(0.75);
+    expect(scrubValue(0, 10, 0.01, { shift: true })).toBe(1);
+    expect(scrubValue(0, 10, 0.01, { alt: true })).toBe(0.01);
+    expect(scrubValue(0, 3, 0.1)).toBe(0.3); // not 0.30000000000000004
+  });
+
+  it('decimals, parsing, formatting', () => {
+    expect([decimalsOf(1), decimalsOf(0.01), decimalsOf(0.25), decimalsOf(1e-7)]).toEqual([
+      0, 2, 2, 7,
+    ]);
+    expect(parseNumberText(' 2.5 ')).toBe(2.5);
+    expect(parseNumberText('-3')).toBe(-3);
+    expect(parseNumberText('')).toBeNull();
+    expect(parseNumberText('abc')).toBeNull();
+    expect(parseNumberText('Infinity')).toBeNull();
+    expect(formatNumber(1.5, 3)).toBe('1.5');
+    expect(formatNumber(2, 3)).toBe('2');
+    expect(formatNumber(-0.0001, 3)).toBe('0');
+    expect(formatNumber(0.1234, 3)).toBe('0.123');
+  });
+});
