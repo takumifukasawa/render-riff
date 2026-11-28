@@ -191,9 +191,7 @@ test('Show sizes: deck targets >= 32 px, deck text >= 12 px', async ({ hook }) =
  * Parts of the Show window whose sizes other review-fix tasks own (V02 wrote this test over the
  * whole window): remove a row when its task has landed. Never add one to make a failure pass.
  */
-const SIZED_ELSEWHERE: readonly { selector: string; owner: string }[] = [
-  { selector: '.dv-tab', owner: 'V01: dock tabs >= 32 px in Show' },
-];
+const SIZED_ELSEWHERE: readonly { selector: string; owner: string }[] = [];
 
 test('V02: Show sizes: every target of the Show window (header, code panel, deck) >= 32 px', async ({
   hook,

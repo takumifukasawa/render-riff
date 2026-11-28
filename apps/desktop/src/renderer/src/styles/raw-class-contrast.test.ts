@@ -45,8 +45,6 @@ const uses: ClassUse[] = sources(src).flatMap((f) =>
  * `file:class` -> why. Remove an entry once its file is fixed.
  */
 const KNOWN: Record<string, string> = {
-  'editor/DiagnosticsPanel.tsx:text-neutral-500': 'V01 fixes the details text (review L2)',
-  'editor/DiagnosticsPanel.tsx:bg-neutral-700': 'V01 owns the file: Restart compiler button',
   'editor/DiagnosticsPanel.tsx:bg-neutral-950': 'the WGSL source block, not a control',
   'editor/ErrorStrip.tsx:bg-red-900': 'the stage label on the red strip, not a control',
 };
