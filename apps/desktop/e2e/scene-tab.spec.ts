@@ -17,7 +17,7 @@ import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRi
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot'; // __renderRiffSceneTab typing
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test, type Hook } from './fixtures';
-import { activateTab, toLayout } from './ui';
+import { activateTab, toLayout, waitDockForWidth } from './ui';
 
 type Vec3 = [number, number, number];
 
@@ -49,7 +49,10 @@ async function setEditorSize(hook: Hook, size: { width: number; height: number }
     if (s) win.setContentSize(s.width, s.height);
     return { width, height };
   }, size);
-  if (size) await expect.poll(() => hook.editor.evaluate(() => window.innerWidth)).toBe(size.width);
+  if (size) {
+    await expect.poll(() => hook.editor.evaluate(() => window.innerWidth)).toBe(size.width);
+    await waitDockForWidth(hook.editor); // F403: the dock tree for that width is built
+  }
   return was;
 }
 

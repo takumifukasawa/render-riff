@@ -5,6 +5,7 @@
 import type { Page } from '@playwright/test';
 import { expect } from './fixtures';
 import type { Hook } from './fixtures';
+import { NARROW_BELOW } from '../src/renderer/src/shell/narrow';
 
 export const uiLayout = (p: Page) => p.locator('[data-ui-layout]').getAttribute('data-ui-layout');
 export const dockTab = (p: Page, title: string) => p.locator('.dv-tab', { hasText: title });
@@ -22,6 +23,31 @@ export async function activateTab(p: Page, title: string): Promise<void> {
 export async function toLayout(editor: Page, name: 'show' | 'production'): Promise<void> {
   if ((await uiLayout(editor)) !== name) await editor.keyboard.press('F5');
   await expect.poll(() => uiLayout(editor)).toBe(name);
+  // F403: the dock tree of `name` is built in an effect after the render that flips the layout
+  // flag; a Window > Panels click before it would still be routed by the previous layout
+  await expect.poll(async () => (await dockShown(editor))?.split(':')[0]).toBe(name);
+}
+
+/** The dock tree DockShell actually built: `<layout>:<rail|off>` (`data-dock-shown`, F403). */
+export const dockShown = (p: Page) =>
+  p.locator('[data-dock-narrow]').getAttribute('data-dock-shown');
+
+/**
+ * F403: after a window resize, waits until the dock tree for the current width and layout is built
+ * (an effect after the render that flips `data-dock-narrow`; a Window > Panels click before it is
+ * routed by the previous width: the rail's drawer instead of the dock, or the other way round).
+ */
+export async function waitDockForWidth(editor: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      editor.evaluate((below) => {
+        const layout = document.querySelector('[data-ui-layout]')?.getAttribute('data-ui-layout');
+        const rail = layout === 'production' && window.innerWidth < below ? 'rail' : 'off';
+        const shown = document.querySelector('[data-dock-narrow]')?.getAttribute('data-dock-shown');
+        return shown === `${layout}:${rail}`;
+      }, NARROW_BELOW),
+    )
+    .toBe(true);
 }
 
 /**

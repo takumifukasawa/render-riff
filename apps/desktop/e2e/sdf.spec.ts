@@ -133,11 +133,17 @@ test('T416 A5: an SDF sphere is hidden by nearer real depth and hides the wall b
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
       timeout: 30_000,
     });
-    expect(
-      (await page.evaluate(() => window.__renderRiffTest!.graph.json()))?.views
-        .find((v) => v.name === 'game')
-        ?.passes.indexOf('sdf-objects'),
-    ).toBeGreaterThanOrEqual(0);
+    // graph.json() describes the LAST frame's views, and the stage-3 hook is installed before the
+    // first stage-3 frame: under load the first poll still sees the stage-1 graph (no game view)
+    await expect
+      .poll(
+        async () =>
+          (await page.evaluate(() => window.__renderRiffTest!.graph.json()))?.views
+            .find((v) => v.name === 'game')
+            ?.passes.indexOf('sdf-objects') ?? -1,
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThanOrEqual(0);
     await page.evaluate(() => window.__renderRiffTest!.graph.setResolution('720p'));
     await expect.poll(async () => (await gameSize(page)).height).toBe(720);
 
@@ -294,10 +300,17 @@ test('T416 A5: an SDF sphere is hidden by nearer real depth and hides the wall b
       await page.evaluate((e) => window.__renderRiffStage3!.setSdf({ earlyOut: e }), earlyOut);
       await page.waitForTimeout(500);
       await page.evaluate(() => window.__renderRiffStage3!.frameTimes(true));
-      await page.waitForTimeout(2000);
+      // the per-pass GPU time is one frame's resolved stamps: sample it across the window and take
+      // the median (a single sample under GPU load can be several times the typical value)
+      const passSamples: number[] = [];
+      for (let k = 0; k < 10; k++) {
+        await page.waitForTimeout(200);
+        const t = await page.evaluate(() => window.__renderRiffTest!.graph.timings());
+        const ms = t?.passes['game/sdf-objects']?.gpuMs;
+        if (typeof ms === 'number') passSamples.push(ms);
+      }
       const spans = await page.evaluate(() => window.__renderRiffStage3!.frameTimes(true));
-      const t = await page.evaluate(() => window.__renderRiffTest!.graph.timings());
-      const pass = t?.passes['game/sdf-objects']?.gpuMs ?? null;
+      const pass = median(passSamples);
       const m = median(spans);
       return {
         frameSpanMedian: m === null ? null : Number(m.toFixed(2)),
