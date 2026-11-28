@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { EditorDiagnostic } from './diagnostics';
-import { diagnosticLocation, errorStripSummary, lineAt } from './error-strip-model';
+import {
+  diagnosticLocation,
+  errorStripSummary,
+  lineAt,
+  otherFailingFunctions,
+} from './error-strip-model';
 
 const d = (o: Partial<EditorDiagnostic> = {}): EditorDiagnostic => ({
   path: 'sketches/default/acceleration.glsl',
@@ -43,5 +48,34 @@ describe('error strip model (U04)', () => {
       stage: 'Validate',
       more: 1,
     });
+  });
+});
+
+describe('error strip: the other functions (V01)', () => {
+  const fns = [
+    { id: 'a', label: 'acceleration' },
+    { id: 'b', label: 'lane 1' },
+    { id: 'c', label: 'lane 2' },
+  ];
+  it('null when no function other than the shown one fails', () => {
+    expect(otherFailingFunctions([], 'a', fns)).toBeNull();
+    expect(otherFailingFunctions(['a'], 'a', fns)).toBeNull();
+  });
+  it('counts the failing functions that are not shown; the first one (in tab order) is named', () => {
+    expect(otherFailingFunctions(['c', 'a', 'b'], 'a', fns)).toEqual({
+      count: 2,
+      firstId: 'b',
+      firstLabel: 'lane 1',
+      text: '2 other functions failing: lane 1, lane 2',
+    });
+    expect(otherFailingFunctions(['c'], 'a', fns)).toEqual({
+      count: 1,
+      firstId: 'c',
+      firstLabel: 'lane 2',
+      text: '1 other function failing: lane 2',
+    });
+  });
+  it('an id without a registered function is still counted, by its id', () => {
+    expect(otherFailingFunctions(['x'], 'a', fns)?.text).toBe('1 other function failing: x');
   });
 });
