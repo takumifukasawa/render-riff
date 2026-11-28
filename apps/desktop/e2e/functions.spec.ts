@@ -107,6 +107,10 @@ test('switch between the free-particles acceleration and a lane update; both app
   });
   const f = fns();
   const editor = page.locator('.cm-content');
+  // Focus the code on its first line: the stage-3 HUD lies over the lower part of the code, and the
+  // centre of a short text lands on it when the error strip (V01: also naming other failing
+  // functions) takes a row from the stage.
+  const focusEditor = () => editor.locator('.cm-line').first().click();
   // Dev hook of the VFX layer (stage3/vfx/dev.ts), installed with the test hooks.
   const laneRev = () =>
     output.evaluate(
@@ -123,7 +127,7 @@ test('switch between the free-particles acceleration and a lane update; both app
   await expect.poll(laneRev, { timeout: 30_000 }).not.toBeNull();
 
   // Unsaved edit in the stage-1 function (not applied, not saved).
-  await editor.click();
+  await focusEditor();
   await page.keyboard.press('Meta+a');
   await page.keyboard.insertText(FAST_GLSL);
   await expect.poll(f.dirty).toEqual([FREE]);
@@ -137,7 +141,7 @@ test('switch between the free-particles acceleration and a lane update; both app
 
   // Apply an edit to the lane: its update pipeline is swapped (revision moves), no errors.
   const before = await laneRev();
-  await editor.click();
+  await focusEditor();
   await page.keyboard.press('Meta+a');
   await page.keyboard.insertText(LANE_EDIT);
   await page.keyboard.press('Meta+Enter');
@@ -157,7 +161,7 @@ test('switch between the free-particles acceleration and a lane update; both app
   await expect(editor).toContainText('* 4.0', { timeout: 10_000 });
   await expect(page.getByRole('list', { name: 'Diagnostics' })).toHaveCount(0);
   const revBefore = (await hook.stats()).computeRevision;
-  await editor.click();
+  await focusEditor();
   await page.keyboard.press('Meta+Enter');
   await expect
     .poll(async () => (await hook.stats()).computeRevision, { timeout: 20_000 })
