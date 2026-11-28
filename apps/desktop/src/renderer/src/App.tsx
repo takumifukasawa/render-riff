@@ -33,6 +33,7 @@ import { getEngineClient, useEngineEvent } from './host/engine-client';
 import { MEASURE_COUNT } from './live/measure';
 import type { ApplySample } from './live/apply-metrics';
 import type {} from './live/test-hooks'; // Window.__renderRiffTest typing only (erased)
+import type {} from './live/soak-probes'; // Window.__renderRiffSoak typing only (erased)
 import { Stage } from './layout/Stage';
 import { Stage3Layer, useStage3Toggle } from './stage3/Stage3View';
 import { useLook } from './look/useLook';
@@ -115,6 +116,7 @@ const textArg = (args: unknown): string | null => {
 };
 
 export function App() {
+  if (TEST_HOOKS) window.__renderRiffSoak?.count('App');
   useKeymap('editor');
   const look = useLook();
   usePanicKeys();
