@@ -12,6 +12,7 @@ import type { EngineHud, EventOf, MidiStateEvent } from '../host/protocol';
 import type { PanicMode } from '../host/panic';
 import type { FunctionApplied } from '../host/protocol';
 import { outputDescription } from '../header/header-model';
+import { watchPlacement } from '../header/use-placement';
 import { failureStatus } from '../ui/FailureControl';
 import { appendConsoleLog, type ConsoleEntry, type ConsoleLog } from './console-log';
 
@@ -218,18 +219,13 @@ export function startConsoleFeeds(log: ConsoleLog, deps: ConsoleFeedDeps): () =>
   }
   if (deps.placement) {
     let place: PlacementState | null = null;
-    let live = true;
-    const on = (s: PlacementState) => {
-      if (!live) return;
-      add(placementEntry(place, s));
-      place = s;
-    };
-    void deps.placement.get().then(on, () => {});
-    const off = deps.placement.onChange(on);
-    offs.push(() => {
-      live = false;
-      off();
-    });
+    // V02: the get() reply is dropped once a newer push arrived (header/use-placement.ts)
+    offs.push(
+      watchPlacement(deps.placement, (s) => {
+        add(placementEntry(place, s));
+        place = s;
+      }),
+    );
   }
   return () => {
     for (const off of offs.splice(0)) off();

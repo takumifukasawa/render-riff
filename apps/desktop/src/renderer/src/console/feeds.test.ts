@@ -252,4 +252,26 @@ describe('startConsoleFeeds (U04)', () => {
     expect(captureCb).toBeNull();
     expect(placementCb).toBeNull();
   });
+
+  it('V02: a placement push before the get() reply is not undone by the older reply', async () => {
+    const log = createConsoleLog();
+    let placementCb: ((s: PlacementState) => void) | null = null;
+    let reply: (s: PlacementState) => void = () => {};
+    startConsoleFeeds(log, {
+      placement: {
+        get: () => new Promise<PlacementState>((res) => (reply = res)),
+        onChange: (cb) => {
+          placementCb = cb;
+          return () => (placementCb = null);
+        },
+      },
+    });
+    placementCb!(placement({ fullscreen: true, target: 'display', displayIndex: 0 }));
+    reply(placement()); // read before the change, answered after it
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(linesConsoleLog(log).map((l) => l.message)).toEqual([
+      'output: on display 1, fullscreen',
+    ]);
+  });
 });
