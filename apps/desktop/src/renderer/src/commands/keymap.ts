@@ -52,6 +52,16 @@ export const KEYMAP: readonly KeymapEntry[] = [
   // system app switcher); Mod+Shift+F stays as the older chord
   { key: 'Ctrl+Tab', command: 'function.next', windows: ['editor'] },
   { key: 'Ctrl+Shift+Tab', command: 'function.previous', windows: ['editor'] },
+  // SC03: the scene document (hierarchy/useSceneCommands.ts). Each command is disabled where the
+  // key means something else, so the key is left to the page: undo / redo in the code editor
+  // (CodeMirror's own history) and in text fields; delete / duplicate / rename outside the
+  // Hierarchy panel (Mod+D = CodeMirror's select-next, Backspace in a field).
+  { key: 'Mod+Z', command: 'scene.undo', windows: ['editor'] },
+  { key: 'Mod+Shift+Z', command: 'scene.redo', windows: ['editor'] },
+  { key: 'Delete', command: 'scene.delete', windows: ['editor'] },
+  { key: 'Backspace', command: 'scene.delete', windows: ['editor'] },
+  { key: 'Mod+D', command: 'scene.duplicate', windows: ['editor'] },
+  { key: 'F2', command: 'scene.rename', windows: ['editor'] },
   { key: 'Mod+Enter', command: 'editor.apply', windows: ['editor'], when: 'editorFocus' },
   { key: 'Mod+S', command: 'editor.save', windows: ['editor'], when: 'editorFocus' },
   { key: 'Mod+Shift+D', command: 'captureDebug.toggle', windows: ['editor', 'output'] },

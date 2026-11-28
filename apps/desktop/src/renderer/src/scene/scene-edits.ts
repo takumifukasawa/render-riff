@@ -1,0 +1,180 @@
+/**
+ * EDITOR window (SC03): the hierarchy's and the inspector's edits, each ONE transaction (one undo
+ * step) through the scene store (scene-store.ts). Authored layer only: runtime-layer entities are
+ * not edited here. A refused op (`SceneOpError`) leaves the scene unchanged and returns null /
+ * false; nothing throws to the UI.
+ */
+import { SceneOpError, type Scene, type SceneOp, type ScenePath } from '@render-riff/scene';
+import {
+  applyEditorScene,
+  beginEditorScene,
+  cancelEditorScene,
+  commitEditorScene,
+  type EditorScene,
+} from './scene-store';
+import {
+  cubeEntity,
+  duplicateOp,
+  moveOp,
+  newEntityId,
+  topLevelIds,
+  uniqueName,
+  type DropTarget,
+  type MoveResult,
+} from './scene-tree';
+
+const allIds = (s: EditorScene) =>
+  new Set([...s.doc.scene.entities, ...s.doc.runtime.entities].map((e) => e.id));
+
+export const isAuthored = (scene: Scene, id: string): boolean =>
+  scene.entities.some((e) => e.id === id);
+
+/** Runs `body` as one transaction; a refused op rolls everything back (returns null). */
+function transact<T>(s: EditorScene, label: string, body: () => T): T | null {
+  beginEditorScene(s, label);
+  try {
+    const r = body();
+    commitEditorScene(s);
+    return r;
+  } catch (e) {
+    cancelEditorScene(s);
+    if (e instanceof SceneOpError) {
+      console.warn(`[scene] ${label} refused: ${e.message}`);
+      return null;
+    }
+    throw e;
+  }
+}
+
+/**
+ * Add a cube named "Cube" (or "Cube 1", ... unique among the scene's names) under `parent` (an
+ * authored entity) or at the root. Returns its id.
+ */
+export function addCube(s: EditorScene, parent: string | null): string | null {
+  const p = parent !== null && isAuthored(s.doc.scene, parent) ? parent : null;
+  const taken = allIds(s);
+  const id = newEntityId((x) => taken.has(x));
+  const name = uniqueName(
+    'Cube',
+    s.doc.scene.entities.map((e) => e.name),
+  );
+  return transact(s, 'Add Cube', () => {
+    applyEditorScene(s, { op: 'add', entities: [cubeEntity(id, name, p)] });
+    return id;
+  });
+}
+
+/** Delete the authored entities `ids` with their subtrees (one step). */
+export function deleteEntities(s: EditorScene, ids: readonly string[]): boolean {
+  const top = topLevelIds(s.doc.scene, ids);
+  if (top.length === 0) return false;
+  return (
+    transact(s, top.length > 1 ? 'Delete' : 'Delete entity', () => {
+      applyEditorScene(
+        s,
+        top.map((id): SceneOp => ({ op: 'remove', id })),
+      );
+      return true;
+    }) ?? false
+  );
+}
+
+/** Duplicate the authored entities `ids` with their subtrees, fresh ids (one step). New root ids. */
+export function duplicateEntities(s: EditorScene, ids: readonly string[]): string[] | null {
+  const top = topLevelIds(s.doc.scene, ids);
+  if (top.length === 0) return null;
+  return transact(s, 'Duplicate', () => {
+    const roots: string[] = [];
+    for (const id of top) {
+      const taken = allIds(s);
+      const d = duplicateOp(s.doc.scene, id, (t) => newEntityId((x) => t(x) || taken.has(x)));
+      if (!d) continue;
+      applyEditorScene(s, d.op);
+      roots.push(d.root);
+    }
+    return roots;
+  });
+}
+
+/** Rename an authored entity; an empty (trimmed) or unchanged name does nothing. */
+export function renameEntity(s: EditorScene, id: string, name: string): boolean {
+  const e = s.doc.scene.entities.find((x) => x.id === id);
+  const n = name.trim();
+  if (!e || n === '' || n === e.name) return false;
+  return (
+    transact(s, 'Rename', () => {
+      applyEditorScene(s, { op: 'set', id, path: ['name'], value: n });
+      return true;
+    }) ?? false
+  );
+}
+
+/** Move (reparent / reorder) an authored entity; a cycle or a no-op is refused, not applied. */
+export function moveEntity(s: EditorScene, id: string, target: DropTarget): MoveResult {
+  const m = moveOp(s.doc.scene, id, target);
+  if (!m.ok) return m;
+  const done = transact(s, 'Move', () => {
+    applyEditorScene(s, m.op);
+    return true;
+  });
+  return done ? m : { ok: false, reason: 'unknown' };
+}
+
+/** Set one value of an authored entity (an inspector field's typed entry: one step). */
+export function setEntityValue(
+  s: EditorScene,
+  id: string,
+  path: ScenePath,
+  value: unknown,
+  label = 'Edit',
+): boolean {
+  if (!isAuthored(s.doc.scene, id)) return false;
+  return (
+    transact(s, label, () => {
+      applyEditorScene(s, { op: 'set', id, path, value });
+      return true;
+    }) ?? false
+  );
+}
+
+/**
+ * A drag on an inspector field (drag-scrub): `begin` opens a coalescing transaction, every
+ * `update` sets the value (live in the output), `end` commits ONE undo step, `cancel` (Escape)
+ * rolls back to the value before the drag.
+ */
+export type ValueDrag = {
+  update: (value: unknown) => void;
+  end: () => void;
+  cancel: () => void;
+};
+
+export function beginValueDrag(
+  s: EditorScene,
+  id: string,
+  path: ScenePath,
+  label = 'Drag',
+): ValueDrag | null {
+  if (!isAuthored(s.doc.scene, id)) return null;
+  beginEditorScene(s, label, { coalesce: true });
+  let open = true;
+  return {
+    update: (value) => {
+      if (!open) return;
+      try {
+        applyEditorScene(s, { op: 'set', id, path, value });
+      } catch (e) {
+        if (!(e instanceof SceneOpError)) throw e;
+      }
+    },
+    end: () => {
+      if (!open) return;
+      open = false;
+      commitEditorScene(s);
+    },
+    cancel: () => {
+      if (!open) return;
+      open = false;
+      cancelEditorScene(s);
+    },
+  };
+}

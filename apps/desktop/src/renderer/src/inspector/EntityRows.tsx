@@ -1,0 +1,294 @@
+/**
+ * The rows of a selected scene entity's inspector sections (SC03; specs in entity-sections.ts):
+ * Entity (name), Transform (position, rotation as Euler degrees stored as a quaternion, scale),
+ * and the component sections of the app's registry (`getComponentSections()`; mesh = colour). A
+ * component type registers its section with `registerComponentSection(getComponentSections(),
+ * {...})`; an unregistered type shows a read-only summary. Every typed entry is one transaction,
+ * every drag-scrub one coalesced transaction (Escape cancels it). Runtime-layer entities are shown
+ * read-only.
+ */
+import { useRef, useState, type ReactNode } from 'react';
+import type { Entity, ScenePath } from '@render-riff/scene';
+import { beginValueDrag, renameEntity, setEntityValue, type ValueDrag } from '../scene/scene-edits';
+import { eulerDegToQuat, quatToEulerDeg } from '../scene/rotation';
+import type { EditorScene } from '../scene/scene-store';
+import { FIELD_CLASS, Row } from './controls';
+import {
+  componentSummary,
+  createComponentSections,
+  registerComponentSection,
+  SUMMARY_ROW,
+  type ComponentSectionRegistry,
+} from './entity-sections';
+import type { SectionSpec } from './inspector-model';
+import { NumberField } from './NumberField';
+
+export type EntityRowCtx = { entity: Entity; store: EditorScene; readOnly: boolean };
+export type EntityRowRender = (ctx: EntityRowCtx) => ReactNode;
+
+/** One number of an entity at `path`, stored as `encode(v)` (default: the number itself). */
+function SceneNumber(p: {
+  ctx: EntityRowCtx;
+  path: ScenePath;
+  value: number;
+  /** The stored value for a shown value (captured when a drag starts). */
+  encode?: (v: number) => unknown;
+  step: number;
+  precision: number;
+  label: string;
+  testId: string;
+}) {
+  const drag = useRef<ValueDrag | null>(null);
+  const encodeAtStart = useRef<(v: number) => unknown>((v) => v);
+  const { store, entity, readOnly } = p.ctx;
+  const encode = p.encode ?? ((v: number) => v);
+  return (
+    <NumberField
+      value={p.value}
+      step={p.step}
+      precision={p.precision}
+      label={p.label}
+      testId={p.testId}
+      disabled={readOnly}
+      onDragStart={() => {
+        encodeAtStart.current = encode;
+        drag.current = beginValueDrag(store, entity.id, p.path, `Drag ${p.label}`);
+      }}
+      onDrag={(v) => drag.current?.update(encodeAtStart.current(v))}
+      onDragEnd={() => {
+        drag.current?.end();
+        drag.current = null;
+      }}
+      onDragCancel={() => {
+        drag.current?.cancel();
+        drag.current = null;
+      }}
+      onSubmit={(v) => void setEntityValue(store, entity.id, p.path, encode(v), `Set ${p.label}`)}
+    />
+  );
+}
+
+const AXES = ['x', 'y', 'z'] as const;
+
+function Axes(p: { children: ReactNode }) {
+  return <div className="grid w-full min-w-0 grid-cols-3 gap-1">{p.children}</div>;
+}
+
+function Axis(p: { name: string; children: ReactNode }) {
+  return (
+    <label className="flex min-w-0 items-center gap-1">
+      <span className="text-vj-panel-fg-muted w-2.5 shrink-0 text-xs">{p.name}</span>
+      {p.children}
+    </label>
+  );
+}
+
+function VecRow(p: {
+  ctx: EntityRowCtx;
+  base: ScenePath;
+  values: readonly number[];
+  names: readonly string[];
+  label: string;
+  testId: string;
+  step: number;
+  precision: number;
+}) {
+  return (
+    <Axes>
+      {p.names.map((n, i) => (
+        <Axis key={n} name={n}>
+          <SceneNumber
+            ctx={p.ctx}
+            path={[...p.base, i]}
+            value={p.values[i] ?? 0}
+            step={p.step}
+            precision={p.precision}
+            label={`${p.label} ${n}`}
+            testId={`${p.testId}-${n}`}
+          />
+        </Axis>
+      ))}
+    </Axes>
+  );
+}
+
+function RotationRow({ ctx }: { ctx: EntityRowCtx }) {
+  const euler = quatToEulerDeg(ctx.entity.transform.r);
+  return (
+    <Axes>
+      {AXES.map((n, i) => (
+        <Axis key={n} name={n}>
+          <SceneNumber
+            ctx={ctx}
+            path={['transform', 'r']}
+            value={euler[i]!}
+            encode={(v) => {
+              const e = [...euler];
+              e[i] = v;
+              return eulerDegToQuat(e);
+            }}
+            step={0.5}
+            precision={2}
+            label={`Rotation ${n}`}
+            testId={`inspector-transform-rotation-${n}`}
+          />
+        </Axis>
+      ))}
+    </Axes>
+  );
+}
+
+function NameRow({ ctx }: { ctx: EntityRowCtx }) {
+  const name = ctx.entity.name;
+  const [text, setText] = useState(name);
+  const [prev, setPrev] = useState(name);
+  if (name !== prev) {
+    setPrev(name);
+    setText(name);
+  }
+  const cancelled = useRef(false);
+  return (
+    <input
+      type="text"
+      aria-label="Entity name"
+      data-testid="inspector-entity-name"
+      className={`${FIELD_CLASS} w-full`}
+      value={text}
+      readOnly={ctx.readOnly}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+        else if (e.key === 'Escape') {
+          e.preventDefault();
+          cancelled.current = true;
+          setText(name);
+          e.currentTarget.blur();
+        }
+      }}
+      onBlur={() => {
+        if (cancelled.current || ctx.readOnly) {
+          cancelled.current = false;
+          setText(name);
+          return;
+        }
+        if (!renameEntity(ctx.store, ctx.entity.id, text)) setText(name);
+      }}
+    />
+  );
+}
+
+function colorCss(c: readonly number[]): string {
+  // linear -> sRGB for the swatch
+  const enc = (v: number) => {
+    const x = Math.min(1, Math.max(0, v));
+    return Math.round((x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055) * 255);
+  };
+  return `rgb(${enc(c[0] ?? 0)} ${enc(c[1] ?? 0)} ${enc(c[2] ?? 0)})`;
+}
+
+/** Fixed rows (Entity / Transform sections) by key. */
+const FIXED_ROWS: Readonly<Record<string, EntityRowRender>> = {
+  'entity-name': (ctx) => <NameRow ctx={ctx} />,
+  'transform-position': (ctx) => (
+    <VecRow
+      ctx={ctx}
+      base={['transform', 't']}
+      values={ctx.entity.transform.t}
+      names={AXES}
+      label="Position"
+      testId="inspector-transform-position"
+      step={0.01}
+      precision={3}
+    />
+  ),
+  'transform-rotation': (ctx) => <RotationRow ctx={ctx} />,
+  'transform-scale': (ctx) => (
+    <VecRow
+      ctx={ctx}
+      base={['transform', 's']}
+      values={ctx.entity.transform.s}
+      names={AXES}
+      label="Scale"
+      testId="inspector-transform-scale"
+      step={0.01}
+      precision={3}
+    />
+  ),
+};
+
+let appSections: ComponentSectionRegistry<EntityRowRender> | null = null;
+
+/** The editor window's component section registry (mesh registered here; others add theirs). */
+export function getComponentSections(): ComponentSectionRegistry<EntityRowRender> {
+  if (appSections) return appSections;
+  appSections = createComponentSections<EntityRowRender>();
+  registerComponentSection(appSections, {
+    type: 'mesh',
+    title: 'Mesh',
+    rows: [
+      {
+        key: 'mesh-color',
+        label: 'Colour',
+        keywords: ['color', 'albedo', 'rgb'],
+        render: (ctx) => {
+          const color = (ctx.entity.components.mesh?.color ?? [0, 0, 0]) as readonly number[];
+          return (
+            <div className="flex w-full min-w-0 items-center gap-1">
+              <VecRow
+                ctx={ctx}
+                base={['components', 'mesh', 'color']}
+                values={color}
+                names={['r', 'g', 'b']}
+                label="Colour"
+                testId="inspector-mesh-color"
+                step={0.005}
+                precision={3}
+              />
+              <span
+                className="border-vj-control-border h-4 w-4 shrink-0 rounded-sm border"
+                style={{ background: colorCss(color) }}
+                data-testid="inspector-mesh-swatch"
+                aria-hidden
+              />
+            </div>
+          );
+        },
+      },
+    ],
+  });
+  return appSections;
+}
+
+/** The control of row `key` in entity section `section` (null when nothing renders it). */
+export function renderEntityRow(section: SectionSpec, key: string, ctx: EntityRowCtx): ReactNode {
+  const b = section.entity;
+  if (!b) return null;
+  if (b.component === null) return FIXED_ROWS[key]?.(ctx) ?? null;
+  if (b.unknown || key === SUMMARY_ROW) {
+    const v = (ctx.entity.components as Record<string, unknown>)[b.component];
+    return (
+      <span
+        className="text-vj-panel-fg min-w-0 truncate font-mono text-xs"
+        data-testid={`inspector-component-summary-${b.component}`}
+        title={componentSummary(v, 2000)}
+      >
+        {componentSummary(v)}
+      </span>
+    );
+  }
+  const def = getComponentSections().sections.get(b.component);
+  return def?.rows.find((r) => r.key === key)?.render(ctx) ?? null;
+}
+
+export function EntityRow(p: {
+  section: SectionSpec;
+  rowKey: string;
+  label: string;
+  ctx: EntityRowCtx;
+}) {
+  return (
+    <Row label={p.label} rowKey={p.rowKey}>
+      {renderEntityRow(p.section, p.rowKey, p.ctx)}
+    </Row>
+  );
+}

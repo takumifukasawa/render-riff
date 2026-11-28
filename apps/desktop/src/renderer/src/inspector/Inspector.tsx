@@ -1,6 +1,7 @@
 /**
  * The Inspector panel (U03, decision 0013): one searchable list of collapsible sections, the
- * selection's sections first (none before 4b), then the global ones (inspector-model.ts). Rows
+ * selection's sections first (SC03: a scene entity's, entity-sections.ts + EntityRows.tsx), then
+ * the global ones (inspector-model.ts). Rows
  * generated from param declarations render as `ParamRow`; the other rows by key (CUSTOM_ROWS).
  * Open / closed sections are remembered (inspector-state.ts). While a search is typed the matching
  * sections are shown open (the remembered state is not changed, the headers do not toggle). In a wide dock the sections flow
@@ -8,7 +9,10 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { useEngineEvent } from '../host/engine-client';
-import { useSelection } from '../selection/selection';
+import { useSelection, type SelectionItem } from '../selection/selection';
+import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
+import { entitySectionSpecs } from './entity-sections';
+import { EntityRow, getComponentSections, type EntityRowCtx } from './EntityRows';
 import { MIDI_SLOTS } from '../midi/mapping';
 import { LutFileControl } from '../ui/LutFileControl';
 import {
@@ -24,7 +28,12 @@ import {
 } from '../ui/OutputPlacementControl';
 import { RenderResolutionControl } from '../ui/RenderResolutionControl';
 import { FIELD_CLASS, Row } from './controls';
-import { filterSections, inspectorSections, type SectionSpec } from './inspector-model';
+import {
+  filterSections,
+  inspectorSections,
+  type SectionSpec,
+  type SelectionSectionsOf,
+} from './inspector-model';
 import { getInspectorStore, isSectionOpen, useInspectorState } from './inspector-state';
 import { LookLayoutControl, LookPresetControl, type LookProps } from './LookRows';
 import { MidiBindableList, MidiDeviceControl, MidiResetControl, MidiSlotControl } from './MidiRows';
@@ -32,7 +41,29 @@ import { ParamRow } from './ParamRow';
 
 export type InspectorProps = { look: LookProps };
 
-type Ctx = InspectorProps;
+type Ctx = InspectorProps & { scene: EditorSceneView | null };
+
+/** The entity behind a selected item (authored first, then the runtime layer; read-only). */
+function entityOf(view: EditorSceneView | null, item: SelectionItem) {
+  if (!view || item.kind !== 'entity') return null;
+  const authored = view.scene.entities.find((e) => e.id === item.id);
+  if (authored) return { entity: authored, readOnly: false };
+  const runtime = view.runtime.entities.find((e) => e.id === item.id);
+  return runtime ? { entity: runtime, readOnly: true } : null;
+}
+
+/** SC03: a selected scene entity's sections (Entity, Transform, its components). */
+function entitySectionsOf(view: EditorSceneView | null): SelectionSectionsOf {
+  return (item) => {
+    const found = entityOf(view, item);
+    return found ? entitySectionSpecs(found.entity, getComponentSections()) : [];
+  };
+}
+
+function entityCtx(view: EditorSceneView | null, id: string): EntityRowCtx | null {
+  const found = view ? entityOf(view, { kind: 'entity', id }) : null;
+  return found && view ? { ...found, store: view.store } : null;
+}
 
 /** Non-param rows by key (inspector-model.ts names them; a missing key is a test failure). */
 export const CUSTOM_ROWS: Readonly<Record<string, (ctx: Ctx) => ReactNode>> = {
@@ -110,7 +141,9 @@ function Section(p: {
       {p.open && (
         <div className="pb-1">
           {s.rows.map((r) =>
-            r.kind === 'param' ? (
+            s.entity ? (
+              <EntityEntityRow key={r.key} section={s} rowKey={r.key} label={r.label} ctx={p.ctx} />
+            ) : r.kind === 'param' ? (
               <ParamRow key={r.key} row={r} value={p.post?.[r.id]} />
             ) : (
               <Row key={r.key} label={r.label} rowKey={r.key}>
@@ -124,16 +157,25 @@ function Section(p: {
   );
 }
 
+function EntityEntityRow(p: { section: SectionSpec; rowKey: string; label: string; ctx: Ctx }) {
+  const ctx = p.section.entity ? entityCtx(p.ctx.scene, p.section.entity.id) : null;
+  return ctx ? <EntityRow section={p.section} rowKey={p.rowKey} label={p.label} ctx={ctx} /> : null;
+}
+
 export function Inspector({ look }: InspectorProps) {
   const selection = useSelection();
-  const sections = useMemo(() => inspectorSections(selection), [selection]);
+  const scene = useEditorScene();
+  const sections = useMemo(
+    () => inspectorSections(selection, entitySectionsOf(scene)),
+    [selection, scene],
+  );
   const [query, setQuery] = useState('');
   const shown = useMemo(() => filterSections(sections, query), [sections, query]);
   const state = useInspectorState();
   const store = getInspectorStore();
   const post = useEngineEvent('hud.tick')?.engine.post;
   const searching = query.trim() !== '';
-  const ctx: Ctx = { look };
+  const ctx: Ctx = { look, scene };
   return (
     <div className="bg-vj-panel text-vj-panel-fg min-h-full text-xs" data-slot="inspector">
       <div className="bg-vj-panel border-vj-panel-border sticky top-0 z-10 border-b p-1.5">

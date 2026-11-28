@@ -25,10 +25,17 @@ export type EditorSceneRuntime = {
 
 let current: EditorSceneRuntime | null = null;
 let booting: Promise<EditorSceneRuntime | null> | null = null;
+const readyListeners = new Set<() => void>();
 
 /** The page's scene (null until loaded). */
 export function getEditorScene(): EditorSceneRuntime | null {
   return current;
+}
+
+/** Calls `cb` once the page's scene is loaded (SC03: `useEditorScene`). Returns the unsubscribe. */
+export function onEditorSceneReady(cb: () => void): () => void {
+  readyListeners.add(cb);
+  return () => void readyListeners.delete(cb);
 }
 
 export function bootEditorScene(deps: {
@@ -72,6 +79,7 @@ export function bootEditorScene(deps: {
         void flushSceneAutosave(autosave);
       });
     current = { store, autosave, sync, loaded };
+    for (const cb of [...readyListeners]) cb();
     return current;
   })();
   return booting;

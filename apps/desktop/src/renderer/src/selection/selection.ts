@@ -1,6 +1,6 @@
 /**
  * The one selection shared by the hierarchy, the scene view and the inspector (U03, decision 0013
- * "bones" #2). Plain data + functions. Empty until 4b adds the hierarchy (nothing selects yet);
+ * "bones" #2). Plain data + functions. SC03: the Hierarchy panel selects scene entities (kind `entity`);
  * the inspector shows the selection's sections first when it is not empty, then the global ones.
  */
 import { useSyncExternalStore } from 'react';

@@ -8,7 +8,8 @@
  * - Render / Output / MIDI / Editor look hold controls that are not params (commands, IPC): their
  *   rows are named here (label = what the search matches) and rendered by key.
  * - Lights (4b) and SDF (4c) are reserved: shown, disabled, labelled.
- * - The selection's sections (none exist before 4b) come first, then the global sections.
+ * - The selection's sections come first (SC03: a scene entity's, entity-sections.ts), then the
+ *   global sections.
  */
 import type { ParamDecl, ParamSchema } from '@render-riff/params';
 import {
@@ -53,6 +54,11 @@ export type SectionSpec = {
   rows: readonly RowSpec[];
   /** Reserved for a later stage: shown disabled with this text, no rows. */
   reserved?: string;
+  /**
+   * SC03: a section of a selected scene entity (entity-sections.ts); its rows are rendered by the
+   * entity row renderers, not CUSTOM_ROWS.
+   */
+  entity?: { id: string; component: string | null; unknown?: boolean };
 };
 
 /** Param sets of the host post chain with their registry namespaces (global id = ns.id). */
@@ -166,17 +172,28 @@ export function globalSections(): SectionSpec[] {
   ];
 }
 
+/** The sections of one selected item (none for a kind nobody resolves). */
+export type SelectionSectionsOf = (item: SelectionItem) => readonly SectionSpec[];
+
 /**
- * The sections of the selected items (none before 4b: no kind has inspector sections yet), in
- * selection order, ids prefixed so they never clash with the global ones.
+ * The sections of the selected items in selection order (SC03: `entity` items through
+ * `sectionsOf`; other kinds have none yet). With several items only the first one's are shown
+ * (multi-object editing is not designed yet), so section ids never repeat.
  */
-export function selectionSections(items: readonly SelectionItem[]): SectionSpec[] {
-  return items.flatMap((): SectionSpec[] => []);
+export function selectionSections(
+  items: readonly SelectionItem[],
+  sectionsOf: SelectionSectionsOf = () => [],
+): SectionSpec[] {
+  const first = items[0];
+  return first ? [...sectionsOf(first)] : [];
 }
 
 /** What the inspector shows: the selection's sections, then the global sections. */
-export function inspectorSections(items: readonly SelectionItem[]): SectionSpec[] {
-  return [...selectionSections(items), ...globalSections()];
+export function inspectorSections(
+  items: readonly SelectionItem[],
+  sectionsOf?: SelectionSectionsOf,
+): SectionSpec[] {
+  return [...selectionSections(items, sectionsOf), ...globalSections()];
 }
 
 const norm = (s: string) => s.toLowerCase().trim();

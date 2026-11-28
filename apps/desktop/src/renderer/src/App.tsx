@@ -23,6 +23,7 @@ import { execCommand } from './commands/registry';
 import { getWindowCommands, useCommand, useKeymap } from './commands/window-commands';
 import { DeveloperPanel } from './developer/DeveloperPanel';
 import { Inspector } from './inspector/Inspector';
+import { useSceneCommands } from './hierarchy/useSceneCommands';
 import { ShowDeck } from './show/ShowDeck';
 import { createAppPanels, PanelSlotsContext } from './shell/app-panels';
 import { DockShell } from './shell/DockShell';
@@ -198,6 +199,8 @@ export function App() {
   // Cmd/Ctrl+Shift+F (+Alt: previous), commands/keymap.ts
   useCommand('function.next', 'Next editable function', () => cycleFunction(1));
   useCommand('function.previous', 'Previous editable function', () => cycleFunction(-1));
+  // SC03: scene undo / redo, delete, duplicate, rename, add (commands/keymap.ts)
+  useSceneCommands();
 
   // U04: the console's feeds (compile errors, capture link, MIDI, panics, last good, output), once
   useEffect(
