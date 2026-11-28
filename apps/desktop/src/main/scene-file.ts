@@ -7,6 +7,10 @@
  * the scene the output last rendered (last-good.json, when it has a scene of that name), else
  * from the default scene (SC05: not an empty one, which would turn the grid, capture and
  * particles off).
+ * R411: a file that could not be *read* (EACCES, EBUSY / EPERM of a lock on Windows, EMFILE,
+ * EIO...) may be fine, and a bad file whose `.bad` copy could not be made is the only copy: both
+ * come back as origin `unreadable` (same substitute scene), which the editor shows with an error
+ * and never saves over (scene-boot.ts).
  */
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -41,27 +45,34 @@ export async function readSceneFile(
   lastGood: () => Promise<Scene | null>,
   log: (msg: string) => void = (m) => console.log(m),
 ): Promise<SceneLoadResult> {
-  const fallback = async (problem: string): Promise<SceneLoadResult> => {
+  /** `readable`: the content was read and is bad (a `.bad` copy is made); else it was not read. */
+  const fallback = async (problem: string, readable: boolean): Promise<SceneLoadResult> => {
     const to = sceneBackupPath(path);
-    let kept = `kept a copy at ${to}`;
-    try {
-      await copyFile(path, to);
-    } catch (e) {
-      kept = `could not keep a copy: ${String(e)}`;
+    let kept = readable ? `kept a copy at ${to}` : 'the file is kept as it is, not saved over';
+    let keep = !readable;
+    if (readable) {
+      try {
+        await copyFile(path, to);
+      } catch (e) {
+        kept = `could not keep a copy: ${String(e)}; the file is not saved over`;
+        keep = true;
+      }
     }
     const good = await lastGood().catch(() => null);
     log(
       `[scene] scene file ${path} ${problem}: starting from ${good ? 'the last-good scene' : 'the default scene'} (${kept})`,
     );
+    const scene = good ?? defaultScene();
+    if (keep) return { name, scene, origin: 'unreadable', problem };
     return good
-      ? { name, scene: good, origin: 'last-good', problem }
-      : { name, scene: defaultScene(), origin: 'default', problem };
+      ? { name, scene, origin: 'last-good', problem }
+      : { name, scene, origin: 'default', problem };
   };
   let text: string;
   try {
     const { size } = await stat(path);
     if (size > MAX_SCENE_FILE_BYTES)
-      return await fallback(`is too large (${size} bytes, limit ${MAX_SCENE_FILE_BYTES})`);
+      return await fallback(`is too large (${size} bytes, limit ${MAX_SCENE_FILE_BYTES})`, true);
     text = await readFile(path, 'utf8');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -69,10 +80,12 @@ export async function readSceneFile(
       await writeSceneFile(path, scene);
       return { name, scene, origin: 'created' };
     }
-    return fallback(`could not be read (${String(e)})`);
+    return fallback(`could not be read (${String(e)})`, false);
   }
   const r = parseSceneFile(text);
-  return r.ok ? { name, scene: r.scene, origin: 'file' } : fallback(`is unusable: ${r.problem}`);
+  return r.ok
+    ? { name, scene: r.scene, origin: 'file' }
+    : fallback(`is unusable: ${r.problem}`, true);
 }
 
 let tmpSeq = 0;

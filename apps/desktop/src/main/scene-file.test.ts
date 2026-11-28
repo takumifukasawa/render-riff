@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -103,6 +104,50 @@ describe('scene file (SC01)', () => {
     expect(r.problem).toBeTruthy();
     expect(existsSync(sceneBackupPath(path))).toBe(true);
   });
+
+  // R411 (review 4b A2): a file that cannot be read may be fine (permissions, a lock held by
+  // another process on Windows, EMFILE): it must not be treated as corrupt and saved over.
+  const posixNonRoot = process.platform !== 'win32' && process.getuid?.() !== 0;
+  it.runIf(posixNonRoot)('an unreadable file is kept as it is and marked unreadable', async () => {
+    const path = scenePath(tmp(), 'main');
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, JSON.stringify({ kind: 'render-riff.scene', version: 1, scene: cube }));
+    chmodSync(path, 0o000);
+    try {
+      const logs: string[] = [];
+      const r = await readSceneFile(
+        path,
+        'main',
+        async () => cube,
+        (m) => logs.push(m),
+      );
+      expect(r.origin).toBe('unreadable');
+      expect(r.scene).toEqual(cube); // shown, not saved
+      expect(r.problem).toMatch(/could not be read/);
+      expect(existsSync(sceneBackupPath(path))).toBe(false);
+      expect(logs.join('\n')).toMatch(/not saved over/);
+    } finally {
+      chmodSync(path, 0o644);
+    }
+  });
+  it.runIf(posixNonRoot)(
+    'a bad file whose .bad copy cannot be made is not saved over either',
+    async () => {
+      const path = scenePath(tmp(), 'main');
+      const dir = join(path, '..');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path, '{ nope');
+      chmodSync(dir, 0o555); // readable, but no new file (the .bad copy) can be made
+      try {
+        const r = await readSceneFile(path, 'main', noLastGood, () => {});
+        expect(r.origin).toBe('unreadable');
+        expect(r.scene).toEqual(defaultScene());
+        expect(r.problem).toMatch(/unusable/);
+      } finally {
+        chmodSync(dir, 0o755);
+      }
+    },
+  );
 
   it('an oversized file is not read', async () => {
     const path = scenePath(tmp(), 'main');

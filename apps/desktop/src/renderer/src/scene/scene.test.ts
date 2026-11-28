@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Entity, Scene, SceneOp } from '@render-riff/scene';
 import { createInProcessTransport } from '../host/transport';
 import { createSceneAutosave, flushSceneAutosave } from './scene-autosave';
-import { resavesOnBoot } from './scene-boot';
+import { autosavesScene, resavesOnBoot, sceneLoadEntry } from './scene-boot';
+import type { SceneLoadOrigin } from '../../../shared/preload-api';
 import {
   createSceneMirror,
   opsSceneMirror,
@@ -249,7 +250,7 @@ describe('scene autosave', () => {
 describe('scene boot (SC05)', () => {
   const scene: Scene = { version: 1, entities: [] };
   it("saves main's substitute for a bad file once, never the renderer's empty fallback", () => {
-    const r = (origin: 'file' | 'created' | 'last-good' | 'default' | 'empty', problem?: string) =>
+    const r = (origin: SceneLoadOrigin, problem?: string) =>
       resavesOnBoot({ name: 'main', scene, origin, ...(problem ? { problem } : {}) });
     expect(r('last-good', 'bad')).toBe(true);
     expect(r('default', 'bad')).toBe(true);
@@ -257,5 +258,26 @@ describe('scene boot (SC05)', () => {
     expect(r('empty')).toBe(false);
     expect(r('file')).toBe(false);
     expect(r('created')).toBe(false);
+    // R411 (review 4b A2): a file main could not read (or back up) is never saved over
+    expect(r('unreadable', 'could not be read (EACCES)')).toBe(false);
+  });
+  it('a scene that must not be saved gets no autosave (R411)', () => {
+    expect(autosavesScene({ name: 'main', scene, origin: 'unreadable', problem: 'x' })).toBe(false);
+    expect(autosavesScene({ name: 'main', scene, origin: 'empty', problem: 'ipc' })).toBe(false);
+    expect(autosavesScene({ name: 'main', scene, origin: 'file' })).toBe(true);
+    expect(autosavesScene({ name: 'main', scene, origin: 'default', problem: 'bad' })).toBe(true);
+  });
+  it('tells the Console why the file was not used: an error when edits are not saved (R411)', () => {
+    expect(sceneLoadEntry({ name: 'main', scene, origin: 'file' })).toBeNull();
+    expect(
+      sceneLoadEntry({ name: 'main', scene, origin: 'unreadable', problem: 'could not be read' }),
+    ).toMatchObject({
+      level: 'error',
+      source: 'file',
+      message: expect.stringMatching(/NOT saved/),
+    });
+    expect(
+      sceneLoadEntry({ name: 'main', scene, origin: 'last-good', problem: 'is unusable' }),
+    ).toMatchObject({ level: 'warn', source: 'file' });
   });
 });
