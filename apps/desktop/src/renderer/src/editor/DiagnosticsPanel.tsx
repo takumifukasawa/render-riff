@@ -13,16 +13,17 @@ export function WgslView({ text, range }: { text: string; range?: { from: number
   );
 }
 
-function Row({ d }: { d: EditorDiagnostic }) {
+function Row({ d, large }: { d: EditorDiagnostic; large: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <li className="border-b border-neutral-800 px-3 py-2">
       <div className="flex flex-wrap items-baseline gap-2 text-xs">
         <span className="rounded bg-red-900/60 px-1.5 py-0.5 font-semibold">{d.stage}</span>
         <span className="font-mono text-neutral-400">{d.path}</span>
-        {!d.range && <span className="text-neutral-500">(no source position)</span>}
+        {/* V01: neutral-400 on neutral-900 is 6.9:1 (neutral-500 was 3.79:1, under 4.5:1) */}
+        {!d.range && <span className="text-neutral-400">(no source position)</span>}
         {d.wgsl?.position && (
-          <span className="font-mono text-neutral-500">
+          <span className="font-mono text-neutral-400">
             WGSL {d.wgsl.position.line}:{d.wgsl.position.column}
           </span>
         )}
@@ -32,7 +33,7 @@ function Row({ d }: { d: EditorDiagnostic }) {
         <div className="mt-1">
           <button
             type="button"
-            className="text-xs text-sky-400 underline"
+            className={`text-xs text-sky-400 underline ${large ? 'min-h-8' : ''}`}
             onClick={() => setOpen((o) => !o)}
           >
             {open ? 'Hide generated WGSL' : 'Show generated WGSL'}
@@ -51,9 +52,12 @@ function Row({ d }: { d: EditorDiagnostic }) {
 export function DiagnosticsPanel({
   diagnostics,
   onRestartCompiler,
+  large = false,
 }: {
   diagnostics: readonly EditorDiagnostic[];
   onRestartCompiler?: () => void;
+  /** Show layout: buttons >= 32 px (V01, decision 0013). */
+  large?: boolean;
 }) {
   if (diagnostics.length === 0) return null;
   return (
@@ -63,7 +67,7 @@ export function DiagnosticsPanel({
           <button
             type="button"
             data-slot="restart-compiler"
-            className="rounded bg-neutral-700 px-2 py-0.5 text-xs hover:bg-neutral-600"
+            className={`rounded border border-[var(--vj-control-border)] bg-neutral-700 px-2 text-xs hover:bg-neutral-600 ${large ? 'min-h-8 py-1' : 'py-0.5'}`}
             onClick={onRestartCompiler}
           >
             Restart compiler
@@ -72,7 +76,7 @@ export function DiagnosticsPanel({
       )}
       <ul aria-label="Diagnostics" className="max-h-60 overflow-auto">
         {diagnostics.map((d, i) => (
-          <Row key={`${i}:${d.stage}:${d.message}`} d={d} />
+          <Row key={`${i}:${d.stage}:${d.message}`} d={d} large={large} />
         ))}
       </ul>
     </div>

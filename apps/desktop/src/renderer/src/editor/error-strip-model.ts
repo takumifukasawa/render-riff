@@ -40,3 +40,38 @@ export function errorStripSummary(
     more: list.length - 1,
   };
 }
+
+export type OtherFailing = {
+  count: number;
+  /** The first failing function in tab order (the strip's "Show" selects it). */
+  firstId: string;
+  firstLabel: string;
+  text: string;
+};
+
+/**
+ * V01: the functions other than the shown one (`activeId`) whose last apply failed (`errorIds`), in
+ * tab order (`functions`; ids it does not list come last, named by id). Null when there are none.
+ * The strip names them so an error in a function that is not shown is not only a tab marker.
+ */
+export function otherFailingFunctions(
+  errorIds: readonly string[],
+  activeId: string,
+  functions: readonly { id: string; label: string }[],
+): OtherFailing | null {
+  const failing = new Set(errorIds.filter((id) => id !== activeId));
+  if (failing.size === 0) return null;
+  const known = functions.filter((f) => failing.has(f.id));
+  const unknown = [...failing]
+    .filter((id) => !functions.some((f) => f.id === id))
+    .map((id) => ({ id, label: id }));
+  const list = [...known, ...unknown];
+  const first = list[0]!;
+  const n = list.length;
+  return {
+    count: n,
+    firstId: first.id,
+    firstLabel: first.label,
+    text: `${n} other function${n === 1 ? '' : 's'} failing: ${list.map((f) => f.label).join(', ')}`,
+  };
+}

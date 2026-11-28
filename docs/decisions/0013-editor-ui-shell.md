@@ -67,3 +67,12 @@ Every stage added its controls to one operator row under the editor (`layout/Ope
 - Not required yet: buttons with no key and no MIDI binding may call their handler directly; they become commands when a key or binding is added.
 - Latching actions (panics, layout switch) send the requested absolute state, not a toggle, and ignore key auto-repeat.
 - Rejected: converting every button now. High cost, no behaviour gain until the action gets a key or binding.
+
+## Addendum (V01, 2026-11-28): always-visible error strip, fixed panels, closed panels when narrow
+- **The error strip sits under the header, outside the dock** (both layouts, every width), so no tab state hides it: a sibling tab in front of Code, a narrow window, a closed tab. It names the shown function's error and also the other functions whose last apply failed ("N other functions failing: ...", with a button that shows the first one). Rejected: keeping it in the Code panel and only making Code non-closable (a Scene view / Game view tab in front still hid it).
+- **Code and Deck tabs cannot be closed** (no close button, no middle-click; `layouts.ts isClosablePanel`). A saved `closed` naming them is ignored, so a dock saved without them falls back to the default once.
+- **Timeline's place is reserved** in Production's bottom group (Console / Assets / Timeline / Developer) and in the narrow rail, as a placeholder until the timeline exists. Saved Production docks fall back to the default once (they lack the new panel).
+- **Closed panels and the narrow window**: the narrow dock is derived (every default panel of Production's centre group) and never saved; nothing done at a narrow width changes the saved wide dock. A centre tab closed while narrow comes back on the next rebuild; a side panel closed in the wide dock is still offered by the rail (and Window > Panels opens it in the drawer) but stays closed in the wide dock after widening. Rejected: carrying narrow closes / drawer opens into the wide dock (the narrow dock holds a subset, so its state cannot say what the wide one should hold).
+- Show targets: dock tabs and the strip's buttons are 32 px in Show.
+- A reparented panel host keeps its focus and scroll offsets (`shell/view-keeper.ts`): F5, crossing the breakpoint, a tab switch.
+- The layout save (250 ms debounce) is flushed on pagehide (quit, reload). A guaranteed flush on quit from main is not done (main would have to ask the editor before quitting).

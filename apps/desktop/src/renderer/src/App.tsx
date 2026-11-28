@@ -4,6 +4,7 @@ import { CaptureControls } from './capture/CaptureControls';
 import type { EditorDiagnostic } from './editor/diagnostics';
 import { EditorView } from './editor/EditorView';
 import { ErrorStrip } from './editor/ErrorStrip';
+import { otherFailingFunctions } from './editor/error-strip-model';
 import {
   FREE_PARTICLES_FUNCTION_ID,
   getFunctionRegistry,
@@ -327,7 +328,7 @@ export function App() {
   // V02: Show sizes (32 px targets) and no developer readouts in the code panel
   const show = ui.state?.active === 'show';
   const slots = {
-    // U04: the function tabs and the error strip above the code, then the stage: code over the
+    // U04: the function tabs above the code (V01: the error strip is under the header), then the stage: code over the
     // image (overlay) or side by side (split, Cmd/Ctrl+Shift+L), with the capture bar under it (U03)
     [PANEL_IDS.code]: (
       <div className="flex h-full w-full flex-col bg-black">
@@ -338,16 +339,6 @@ export function App() {
           dirtyIds={dirtyIds}
           errorIds={errorIds}
           onSelect={selectFunction}
-        />
-        <ErrorStrip
-          diagnostics={diagnostics}
-          text={textFunctionSessions(sessions, active.id)}
-          apiMissing={file.apiMissing}
-          conflict={file.conflict}
-          notice={notice}
-          onReload={file.reload}
-          onKeepMine={file.keepMine}
-          onRestartCompiler={restartCompiler}
         />
         <div className="relative min-h-0 flex-1">
           <Stage
@@ -409,6 +400,20 @@ export function App() {
       data-ui-layout={ui.state?.active ?? 'loading'}
     >
       {ui.state && <Header layout={ui.state.active} projectName={`sketches/${active.sketch}`} />}
+      {/* V01 (decision 0013: always visible): outside the dock, so no tab state hides it */}
+      <ErrorStrip
+        diagnostics={diagnostics}
+        text={textFunctionSessions(sessions, active.id)}
+        apiMissing={file.apiMissing}
+        conflict={file.conflict}
+        notice={notice}
+        onReload={file.reload}
+        onKeepMine={file.keepMine}
+        onRestartCompiler={restartCompiler}
+        others={otherFailingFunctions(errorIds, active.id, functions)}
+        onShowFunction={selectFunction}
+        large={ui.state?.active === 'show'}
+      />
       <div className="min-h-0 flex-1">
         {ui.state && (
           <PanelSlotsContext.Provider value={slots}>

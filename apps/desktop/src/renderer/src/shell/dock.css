@@ -24,3 +24,7 @@
   --dv-drag-over-border-color: var(--vj-control-border);
   font-family: ui-sans-serif, system-ui, sans-serif;
 }
+/* V01: Show targets are at least 32 px (decision 0013); the Code and Deck tabs have no close x */
+[data-ui-layout='show'] .rr-dock {
+  --dv-tabs-and-actions-container-height: 32px;
+}

@@ -49,6 +49,8 @@ export function createAppPanels(): PanelRegistry {
     [P.console]: ConsolePanel,
     [P.assets]: slotPanel(P.assets),
     [P.developer]: slotPanel(P.developer),
+    // V01: the place is reserved (decision 0013); the timeline itself is a later stage
+    [P.timeline]: placeholderPanel('Timeline — later'),
     [P.sceneView]: placeholderPanel('Scene view — 4b'),
     [P.gameView]: placeholderPanel('Game view — 4b (the projector shows it)'),
     [P.showDeck]: slotPanel(P.showDeck),

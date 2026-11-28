@@ -12,6 +12,7 @@ export const PANEL_IDS = {
   console: 'console',
   assets: 'assets',
   developer: 'developer',
+  timeline: 'timeline',
   sceneView: 'scene-view',
   gameView: 'game-view',
   showDeck: 'show-deck',
@@ -33,6 +34,7 @@ export const PANELS: readonly PanelInfo[] = [
   { id: P.inspector, title: 'Inspector' },
   { id: P.assets, title: 'Assets' },
   { id: P.console, title: 'Console' },
+  { id: P.timeline, title: 'Timeline' },
   { id: P.developer, title: 'Developer' },
   { id: P.showDeck, title: 'Deck' },
 ];
