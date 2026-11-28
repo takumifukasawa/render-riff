@@ -3,13 +3,12 @@
  * selection's sections first (none before 4b), then the global ones (inspector-model.ts). Rows
  * generated from param declarations render as `ParamRow`; the other rows by key (CUSTOM_ROWS).
  * Open / closed sections are remembered (inspector-state.ts). While a search is typed the matching
- * sections are shown open (the remembered state is not changed, the headers do not toggle). In a wide dock (the Show strip)
- * the sections flow into columns.
+ * sections are shown open (the remembered state is not changed, the headers do not toggle). In a wide dock the sections flow
+ * into columns.
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { useEngineEvent } from '../host/engine-client';
 import { useSelection } from '../selection/selection';
-import { PanicControl } from '../ui/FailureControl';
 import { MIDI_SLOTS } from '../midi/mapping';
 import { LutFileControl } from '../ui/LutFileControl';
 import {
@@ -46,7 +45,6 @@ export const CUSTOM_ROWS: Readonly<Record<string, (ctx: Ctx) => ReactNode>> = {
   'output-display': () => <PlacementDisplayControl />,
   'output-on-top': () => <PlacementOnTopControl />,
   'output-fullscreen': () => <PlacementFullscreenControl />,
-  'output-panic': () => <PanicControl />,
   'midi-device': () => <MidiDeviceControl />,
   ...Object.fromEntries(
     Array.from({ length: MIDI_SLOTS }, (_, i) => [

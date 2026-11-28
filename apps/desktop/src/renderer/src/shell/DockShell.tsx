@@ -7,8 +7,8 @@
  * layouts (which rebuilds the dock) never remounts the code editor or the controls: CodeMirror
  * keeps its document, undo history and selection, controls keep their local state.
  *
- * Loading a layout: its saved docking state when it only names registered panels and the library
- * accepts it; otherwise (none saved, unknown panel, library error) the layout's default, logged.
+ * Loading a layout: its saved docking state when it only names registered panels, holds every panel
+ * of the layout's default and the library accepts it; otherwise (none saved, unknown panel, library error) the layout's default, logged.
  */
 import 'dockview-react/dist/styles/dockview.css';
 import './dock.css';
@@ -33,7 +33,14 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { DockJson, UiLayoutName } from '../../../shared/ui-layout';
-import { DEFAULT_LAYOUTS, savedPanelIds, tabsOf, type LayoutTree, type TabsNode } from './layouts';
+import {
+  DEFAULT_LAYOUTS,
+  savedDockUsable,
+  savedPanelIds,
+  tabsOf,
+  type LayoutTree,
+  type TabsNode,
+} from './layouts';
 import { findPanel, listPanels, type PanelRegistry } from './panels';
 
 const THEME: DockviewTheme = {
@@ -167,7 +174,7 @@ export function loadDock(
 ): 'saved' | 'default' {
   if (saved) {
     const ids = savedPanelIds(saved);
-    if (ids && ids.length > 0 && ids.every((id) => findPanel(reg, id))) {
+    if (savedDockUsable(ids, DEFAULT_LAYOUTS[name], (id) => findPanel(reg, id) !== undefined)) {
       try {
         api.fromJSON(saved as unknown as SerializedDockview);
         return 'saved';
@@ -177,7 +184,7 @@ export function loadDock(
         );
       }
     } else {
-      log(`[ui-layout] saved ${name} layout names unknown panels, using the default`);
+      log(`[ui-layout] saved ${name} layout names unknown panels or lacks one, using the default`);
     }
   }
   const tree = DEFAULT_LAYOUTS[name];

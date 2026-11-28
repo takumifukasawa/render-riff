@@ -22,6 +22,7 @@ import { execCommand } from './commands/registry';
 import { getWindowCommands, useCommand, useKeymap } from './commands/window-commands';
 import { DeveloperPanel } from './developer/DeveloperPanel';
 import { Inspector } from './inspector/Inspector';
+import { ShowDeck } from './show/ShowDeck';
 import { createAppPanels, PanelSlotsContext } from './shell/app-panels';
 import { DockShell } from './shell/DockShell';
 import { PANEL_IDS } from './shell/layouts';
@@ -386,6 +387,8 @@ export function App() {
         }}
       />
     ),
+    // U06: the Show layout's performance deck (editor looks, MIDI faders, output state)
+    [PANEL_IDS.showDeck]: <ShowDeck presetId={look.presetId} />,
     // U03: capture debug, GPU timings, apply metrics, failure details (Production only)
     [PANEL_IDS.developer]: (
       <DeveloperPanel debugOpen={debugOpen} onToggleDebug={toggleDebug} samples={samples} />

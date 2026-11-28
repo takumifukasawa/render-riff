@@ -1,5 +1,5 @@
 /**
- * The editor window's panels (U02). Code, Inspector and Developer show live app UI that App owns
+ * The editor window's panels (U02). Code, Inspector, Developer and the show deck show live app UI that App owns
  * (it has the editor / file / look state), handed in through `PanelSlotsContext`; the rest are
  * labelled placeholders that later tasks fill (the label says which).
  */
@@ -50,5 +50,6 @@ export function createAppPanels(): PanelRegistry {
   add(P.developer, 'Developer', slotPanel(P.developer));
   add(P.sceneView, 'Scene view', placeholderPanel('Scene view — 4b'));
   add(P.gameView, 'Game view', placeholderPanel('Game view — 4b (the projector shows it)'));
+  add(P.showDeck, 'Deck', slotPanel(P.showDeck));
   return reg;
 }

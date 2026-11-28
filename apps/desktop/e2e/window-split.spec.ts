@@ -8,6 +8,7 @@
 import type { Page } from '@playwright/test';
 import { BASE_GLSL, FAST_GLSL, expect, launchApp, test, type Hook } from './fixtures';
 import { PANIC_BYPASS_PLAYWRIGHT } from '../src/shared/panic-keys';
+import { toLayout } from './ui';
 
 const FREE_FN = 'free-particles.acceleration';
 
@@ -216,6 +217,7 @@ test('reloading the output restores it from last-good; the editor links to the n
     // the editor (not reloaded) talks to the new output page
     const r = await applyFromEditor(h, BASE_GLSL);
     expect(r.status).toBe('applied');
+    await toLayout(editor, 'production'); // U06: the Inspector is in Production (own app instance)
     await expect(editor.getByTestId('param-bloom-enabled')).toHaveAttribute(
       'aria-pressed',
       'false',

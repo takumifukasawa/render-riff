@@ -128,7 +128,8 @@ test('panic: bypass (key) draws the plain scene without post; the key again rest
   expect(bypassed).toEqual(expect.arrayContaining(['post-fallback', 'encode', 'present']));
   const c = await canvas(hook);
   expect(c.meanCanvas).toBeGreaterThan(0); // the plain scene, not black
-  await expect(hook.editor.getByTestId('failure-bypass')).toHaveAttribute('aria-pressed', 'true');
+  // U06: the latching panic buttons are the header's (both layouts)
+  await expect(hook.editor.getByTestId('panic-bypass')).toHaveAttribute('aria-pressed', 'true');
   await hook.editor.keyboard.press(PANIC_BYPASS_PLAYWRIGHT);
   await expect.poll(async () => (await hostStats(hook)).panic).toBe('off');
   await hook.waitFrames(3);
@@ -150,8 +151,8 @@ test('panic: blackout (key) blacks the output while the simulation keeps running
   await expect.poll(async () => (await hostStats(hook)).panic).toBe('off');
   await hook.waitFrames(3);
   expect((await canvas(hook)).meanCanvas).toBeGreaterThan(0);
-  // the HUD buttons and the param path do the same
-  await hook.editor.getByTestId('failure-blackout').click();
+  // the header button and the param path do the same
+  await hook.editor.getByTestId('panic-black').click();
   await expect.poll(async () => (await hostStats(hook)).panic).toBe('blackout');
   await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.setPanic('off'));
   await expect.poll(async () => (await hostStats(hook)).panic).toBe('off');

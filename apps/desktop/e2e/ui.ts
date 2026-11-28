@@ -1,4 +1,4 @@
-// U03: e2e helpers for the docking shell. The Developer panel (capture debug, GPU timings, apply
+// U03: e2e helpers for the docking shell (U06: the Inspector is in Production only). The Developer panel (capture debug, GPU timings, apply
 // metrics, failure details) is a bottom tab of the Production layout only (decision 0013: no
 // developer readouts in Show); these helpers switch to it and back, leaving the shared app
 // instance as they found it.
@@ -21,6 +21,25 @@ export async function activateTab(p: Page, title: string): Promise<void> {
 export async function toLayout(editor: Page, name: 'show' | 'production'): Promise<void> {
   if ((await uiLayout(editor)) !== name) await editor.keyboard.press('F5');
   await expect.poll(() => uiLayout(editor)).toBe(name);
+}
+
+/**
+ * Runs `body` in layout `name`, then returns to the layout the editor was on. U06: the Inspector is
+ * in Production only (Show has the performance deck instead), so inspector controls are used inside
+ * `withLayout(editor, 'production', ...)`.
+ */
+export async function withLayout<T>(
+  editor: Page,
+  name: 'show' | 'production',
+  body: () => Promise<T>,
+): Promise<T> {
+  const was = (await uiLayout(editor)) as 'show' | 'production';
+  await toLayout(editor, name);
+  try {
+    return await body();
+  } finally {
+    await toLayout(editor, was);
+  }
 }
 
 /**

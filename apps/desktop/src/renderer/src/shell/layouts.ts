@@ -37,6 +37,7 @@ export const PANEL_IDS = {
   developer: 'developer',
   sceneView: 'scene-view',
   gameView: 'game-view',
+  showDeck: 'show-deck',
 } as const;
 
 const P = PANEL_IDS;
@@ -60,14 +61,15 @@ export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
       { kind: 'tabs', panels: [P.inspector], size: 360 },
     ],
   },
-  // the stage (code over the image) with the inspector in a bottom strip (U06 replaces the strip
-  // with the show deck); no Developer panel in Show (decision 0013: no developer readouts)
+  // the stage (code over the image) over the performance deck (U06: editor looks, MIDI faders,
+  // output state; the inspector is in Production); no Developer panel in Show (decision 0013: no
+  // developer readouts)
   show: {
     kind: 'split',
     direction: 'column',
     children: [
       { kind: 'tabs', panels: [P.code] },
-      { kind: 'tabs', panels: [P.inspector], size: 180 },
+      { kind: 'tabs', panels: [P.showDeck], size: 230 },
     ],
   },
 };
@@ -80,6 +82,21 @@ export function tabsOf(tree: LayoutTree): TabsNode[] {
 /** Every panel id the tree places, in order. */
 export function panelIdsOf(tree: LayoutTree): string[] {
   return tabsOf(tree).flatMap((t) => [...t.panels]);
+}
+
+/**
+ * Whether a saved docking state of a layout (its panel ids, `savedPanelIds`) may be loaded: it names
+ * only registered panels and holds every panel the layout's default places (tabs cannot be closed,
+ * so a saved state without one predates that panel, e.g. a Show layout saved before the show deck,
+ * U06: it starts from the default instead).
+ */
+export function savedDockUsable(
+  ids: readonly string[] | null,
+  tree: LayoutTree,
+  isRegistered: (id: string) => boolean,
+): boolean {
+  if (!ids || ids.length === 0 || !ids.every(isRegistered)) return false;
+  return panelIdsOf(tree).every((id) => ids.includes(id));
 }
 
 /**

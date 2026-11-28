@@ -12,6 +12,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './fixtures';
+import { withLayout } from './ui';
 import type { Page } from '@playwright/test';
 import { linearToSrgb, srgbToLinear } from '@render-riff/gpu-pass';
 import {
@@ -279,38 +280,42 @@ test('LUT: a .cube file loaded from the HUD path field is applied by strength', 
   hook,
 }) => {
   const { page, editor } = hook;
-  mkdirSync(join(hook.sketchRoot, 'post'), { recursive: true });
-  // inverts every channel (display-encoded): out = 1 - in
-  const rows: string[] = [];
-  for (let b = 0; b < 2; b++)
-    for (let g = 0; g < 2; g++) for (let r = 0; r < 2; r++) rows.push(`${1 - r} ${1 - g} ${1 - b}`);
-  writeFileSync(join(hook.sketchRoot, 'post/invert.cube'), `LUT_3D_SIZE 2\n${rows.join('\n')}\n`);
-  await setPost(page, { 'fullpass.enabled': true, 'fullpass.mode': 'scene' });
-  await apply(page, FULL, colorShader(0.25, 0.5, 0.75));
-  const input = editor.getByTestId('grade-lut-path');
-  await input.fill('post/invert.cube');
-  await input.press('Enter');
-  await input.blur();
-  // the field shows the path the engine reports (R404: controlled, survives an editor reload)
-  await expect(input).toHaveValue('post/invert.cube', { timeout: 20_000 });
-  await setPost(page, { 'grade.lut.strength': 1 });
-  await expect
-    .poll(async () => (await sample(page, 'graded')).mean[0]!, { timeout: 20_000 })
-    .toBeLessThan(0.22); // 0.25 without the LUT
-  const want = [0.25, 0.5, 0.75].map((c) => srgbToLinear(1 - linearToSrgb(c)));
-  near((await sample(page, 'graded')).mean, want, 0.01, 'inverted LUT');
-  await setPost(page, { 'grade.lut.strength': 0.5 });
-  await frames(page);
-  const half = [0.25, 0.5, 0.75].map((c, i) => 0.5 * c + 0.5 * want[i]!);
-  near((await sample(page, 'graded')).mean, half, 0.01, 'LUT strength 0.5');
+  // U06: the LUT path field is in the Inspector (Production)
+  await withLayout(editor, 'production', async () => {
+    mkdirSync(join(hook.sketchRoot, 'post'), { recursive: true });
+    // inverts every channel (display-encoded): out = 1 - in
+    const rows: string[] = [];
+    for (let b = 0; b < 2; b++)
+      for (let g = 0; g < 2; g++)
+        for (let r = 0; r < 2; r++) rows.push(`${1 - r} ${1 - g} ${1 - b}`);
+    writeFileSync(join(hook.sketchRoot, 'post/invert.cube'), `LUT_3D_SIZE 2\n${rows.join('\n')}\n`);
+    await setPost(page, { 'fullpass.enabled': true, 'fullpass.mode': 'scene' });
+    await apply(page, FULL, colorShader(0.25, 0.5, 0.75));
+    const input = editor.getByTestId('grade-lut-path');
+    await input.fill('post/invert.cube');
+    await input.press('Enter');
+    await input.blur();
+    // the field shows the path the engine reports (R404: controlled, survives an editor reload)
+    await expect(input).toHaveValue('post/invert.cube', { timeout: 20_000 });
+    await setPost(page, { 'grade.lut.strength': 1 });
+    await expect
+      .poll(async () => (await sample(page, 'graded')).mean[0]!, { timeout: 20_000 })
+      .toBeLessThan(0.22); // 0.25 without the LUT
+    const want = [0.25, 0.5, 0.75].map((c) => srgbToLinear(1 - linearToSrgb(c)));
+    near((await sample(page, 'graded')).mean, want, 0.01, 'inverted LUT');
+    await setPost(page, { 'grade.lut.strength': 0.5 });
+    await frames(page);
+    const half = [0.25, 0.5, 0.75].map((c, i) => 0.5 * c + 0.5 * want[i]!);
+    near((await sample(page, 'graded')).mean, half, 0.01, 'LUT strength 0.5');
 
-  // a bad path reports an error and does not break the picture
-  await input.fill('post/missing.cube');
-  await input.press('Enter');
-  await expect(editor.getByTestId('grade-lut-error')).toBeVisible({ timeout: 20_000 });
-  await setPost(page, { 'grade.lut.strength': 0 });
-  await input.fill('');
-  await input.press('Enter');
+    // a bad path reports an error and does not break the picture
+    await input.fill('post/missing.cube');
+    await input.press('Enter');
+    await expect(editor.getByTestId('grade-lut-error')).toBeVisible({ timeout: 20_000 });
+    await setPost(page, { 'grade.lut.strength': 0 });
+    await input.fill('');
+    await input.press('Enter');
+  });
 });
 
 function stats(v: number[]) {

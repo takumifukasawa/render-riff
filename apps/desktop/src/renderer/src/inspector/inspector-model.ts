@@ -134,7 +134,7 @@ export function globalSections(): SectionSpec[] {
         custom('output-display', 'Display', ['placement', 'projector', 'beside', 'external']),
         custom('output-on-top', 'Always on top'),
         custom('output-fullscreen', 'Fullscreen', ['borderless']),
-        custom('output-panic', 'Panic', ['bypass', 'blackout']),
+        // U06: Bypass / Black only in the header (latching panics, both layouts)
       ],
     },
     {

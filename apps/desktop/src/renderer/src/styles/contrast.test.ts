@@ -42,4 +42,8 @@ describe('operator UI contrast (decision 0013)', () => {
   it.each(['panel', 'control-bg', 'panel-header'])('control border on --vj-%s >= 3:1', (bg) => {
     expect(contrast(token('control-border'), token(bg))).toBeGreaterThanOrEqual(3);
   });
+
+  it.each(['control-bg', 'panel'])('U06 fader bar --vj-meter on --vj-%s >= 3:1', (bg) => {
+    expect(contrast(token('meter'), token(bg))).toBeGreaterThanOrEqual(3);
+  });
 });
