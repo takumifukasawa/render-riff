@@ -10,9 +10,11 @@ function apply(id: string): boolean {
   return true;
 }
 
+/** `{ index }` (the keys Cmd/Ctrl+1..9, the deck) or `{ id }` (the inspector picker, V02). */
 const presetAt = (args: unknown) => {
-  const i = (args as { index?: unknown } | undefined)?.index;
-  return typeof i === 'number' ? PRESETS[i] : undefined;
+  const a = args as { index?: unknown; id?: unknown } | undefined;
+  if (typeof a?.index === 'number') return PRESETS[a.index];
+  return typeof a?.id === 'string' ? PRESETS.find((p) => p.id === a.id) : undefined;
 };
 
 /**

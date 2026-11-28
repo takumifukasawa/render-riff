@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Hook } from './fixtures';
-import { withDeveloper } from './ui';
+import { withDeveloper, withLayout } from './ui';
 import { PANIC_BLACKOUT_PLAYWRIGHT, PANIC_BYPASS_PLAYWRIGHT } from '../src/shared/panic-keys';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type { CanvasCompare } from '../src/renderer/src/host/graph-test-hook';
@@ -73,6 +73,8 @@ test('device lost: recovers on a new device with the last-good shader, <= 2 s to
   await withDeveloper(hook.editor, () =>
     expect(hook.editor.getByTestId('failure-status')).toContainText('GPU recovered'),
   );
+  // V02: a finished recovery is no header chip (it is a console line)
+  await expect(hook.editor.getByTestId('chip-gpu')).toHaveCount(0);
   // a second loss recovers again (no restart needed, still the same shader)
   await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.loseDevice());
   await expect
@@ -175,12 +177,21 @@ test('fallback blit: a post pass that throws is disabled and the chain still pro
   await withDeveloper(hook.editor, () =>
     expect(hook.editor.getByTestId('failure-status')).toContainText('pass disabled: grade'),
   );
+  // V02: the header says it in both layouts (Show has no Developer panel)
+  const chip = hook.editor.getByTestId('header').getByTestId('chip-gpu');
+  for (const name of ['show', 'production'] as const)
+    await withLayout(hook.editor, name, async () => {
+      await expect(chip, name).toHaveText('Pass disabled: grade');
+      await expect(chip, name).toHaveAttribute('data-tone', 'error');
+      await expect(chip, name).toHaveAttribute('title', /fallback blit/);
+    });
   // repair + reset: the chain is back
   await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.repairPasses());
   await expect.poll(async () => (await hostStats(hook)).failedPasses).toEqual([]);
   await hook.waitFrames(3);
   expect((await hostStats(hook)).postFallback).toBe(false);
   expect(await passes(hook)).toContain('grade');
+  await expect(chip).toHaveCount(0); // nothing wrong: no chip
 });
 
 test('A13: an edit that makes NaN does not break the frame (post guard, loop keeps running)', async () => {

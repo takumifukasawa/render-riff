@@ -8,12 +8,12 @@
  * Show sizes: every target >= 32 px, text >= 12 px, borders / bars >= 3:1 (styles/contrast.test.ts).
  * The deck is its own dock panel (opaque `--vj-panel`), never drawn over the image.
  */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import { outputChip } from '../header/header-model';
 import { usePlacement } from '../header/use-placement';
-import { getEngineClient, useEngineEvent } from '../host/engine-client';
+import { getEngineClient, latestEvent, useEngineEvent } from '../host/engine-client';
 import {
   DECK_BANKS,
   RESERVED_DECK_ITEMS,
@@ -23,7 +23,11 @@ import {
   type FaderSpec,
 } from './show-deck-model';
 
-export type ShowDeckProps = { presetId: string };
+export type ShowDeckProps = {
+  presetId: string;
+  /** The Show layout is the active one (the deck stays mounted, kept alive, in Production). */
+  active: boolean;
+};
 
 /** A Show-size button: >= 32 px high, 12 px text. */
 function deckButton(on: boolean): string {
@@ -95,7 +99,7 @@ function Fader({ f, armed }: { f: FaderSpec; armed: boolean }) {
   );
 }
 
-export function ShowDeck({ presetId }: ShowDeckProps) {
+export function ShowDeck({ presetId, active }: ShowDeckProps) {
   const midi = useEngineEvent('midi.state');
   const hud = useEngineEvent('hud.tick')?.engine;
   const placement = usePlacement();
@@ -103,6 +107,23 @@ export function ShowDeck({ presetId }: ShowDeckProps) {
   const [armed, setArmed] = useState(false);
   const faders = faderBank(bank, midi);
   const output = outputChip(placement, hud ? hud.fps : null);
+  // V02: leaving Show disarms Learn and cancels the slot it was learning, so the next MIDI CC does
+  // not rebind a fader while the user is in Production (adjusting state on the prop change)
+  const [wasActive, setWasActive] = useState(active);
+  if (wasActive !== active) {
+    setWasActive(active);
+    if (!active) setArmed(false);
+  }
+  const armedRef = useRef(armed);
+  useEffect(() => {
+    if (active) armedRef.current = armed;
+  });
+  useEffect(() => {
+    if (active || !armedRef.current) return;
+    armedRef.current = false;
+    if (latestEvent('midi.state')?.learning != null)
+      getEngineClient().send({ type: 'midi.learn', slot: null });
+  }, [active]);
   const toggleLearn = () => {
     if (armed && midi?.learning != null) getEngineClient().send({ type: 'midi.learn', slot: null });
     setArmed(!armed);

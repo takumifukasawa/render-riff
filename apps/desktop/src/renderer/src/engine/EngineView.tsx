@@ -26,18 +26,29 @@ export function EngineCanvas() {
   );
 }
 
-export function EngineStatusLine() {
+/**
+ * `show` (V02, decision 0013 "no developer readouts" in Show): the line is hidden while the engine
+ * runs, and says only the engine state when it is in error (no fps / particle count).
+ */
+export function EngineStatusLine({ show = false }: { show?: boolean } = {}) {
   const status = useEngineEvent('engine.status')?.status ?? { state: 'idle' as const };
   const hud = useEngineEvent('hud.tick')?.engine;
   const bad = status.state === 'error' || status.state === 'device-lost';
+  if (show && !bad) return null;
   return (
     <div
       data-slot="engine-status"
       // U04 (decision 0013): text over the image gets a backing
       className={`pointer-events-none absolute bottom-2 left-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-xs ${bad ? 'text-red-300' : 'text-neutral-300'}`}
     >
-      {describeStatus(status)} · {(hud?.fps ?? 0).toFixed(0)} fps ·{' '}
-      {(hud?.particleCount ?? FREE_LAYOUT.defaultParticleCount).toLocaleString()} particles
+      {describeStatus(status)}
+      {!show && (
+        <>
+          {' '}
+          · {(hud?.fps ?? 0).toFixed(0)} fps ·{' '}
+          {(hud?.particleCount ?? FREE_LAYOUT.defaultParticleCount).toLocaleString()} particles
+        </>
+      )}
     </div>
   );
 }

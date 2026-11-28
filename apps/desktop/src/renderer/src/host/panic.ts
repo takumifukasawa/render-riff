@@ -12,7 +12,9 @@
  * The param is MIDI-bindable (`panic.mode`, default slot 11 in midi/targets.config.json: a
  * normalized value picks off / bypass / blackout in thirds) and the keys / protocol commands
  * (`panic.set`, `panic.toggle`) write the same ParamSet. Toggling a mode that is already active
- * returns to `off` (restore). Plain object + closures.
+ * returns to `off` (restore). The editor / output UI sends `panic.set` with the absolute mode it
+ * shows the user (V02, ui/panic-request.ts); `panic.toggle` stays for callers without a view of
+ * the state. Plain object + closures.
  */
 import {
   defineParams,

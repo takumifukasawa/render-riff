@@ -95,6 +95,26 @@ test('Learn arms the faders; a fader then starts MIDI learn for its slot; Learn 
   await expect(fader(editor, 2)).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('V02: leaving Show cancels Learn (armed deck and the slot being learnt)', async ({ hook }) => {
+  const { editor } = hook;
+  const learn = deck(editor).getByTestId('deck-learn');
+  try {
+    await learn.click();
+    await fader(editor, 3).click();
+    await expect(fader(editor, 3)).toHaveAttribute('aria-pressed', 'true');
+    await toLayout(editor, 'production');
+    await toLayout(editor, 'show');
+    // the next MIDI CC must not bind slot 4 while the user is in Production
+    await expect(fader(editor, 3)).toHaveAttribute('aria-pressed', 'false');
+    await expect(learn).toHaveAttribute('aria-pressed', 'false');
+    await expect(fader(editor, 3)).toBeDisabled();
+  } finally {
+    if ((await fader(editor, 3).getAttribute('aria-pressed')) === 'true')
+      await fader(editor, 3).click();
+    if ((await learn.getAttribute('aria-pressed')) === 'true') await learn.click();
+  }
+});
+
 test('an editor look button changes the look like Cmd/Ctrl+2 (command look.preset)', async ({
   hook,
 }) => {
@@ -165,6 +185,80 @@ test('Show sizes: deck targets >= 32 px, deck text >= 12 px', async ({ hook }) =
     return small;
   });
   expect(bad).toEqual([]);
+});
+
+/**
+ * Parts of the Show window whose sizes other review-fix tasks own (V02 wrote this test over the
+ * whole window): remove a row when its task has landed. Never add one to make a failure pass.
+ */
+const SIZED_ELSEWHERE: readonly { selector: string; owner: string }[] = [
+  { selector: '.dv-tab', owner: 'V01: dock tabs >= 32 px in Show' },
+  {
+    selector: '[data-slot="capture-controls"]',
+    owner: 'V03: capture bar buttons >= 32 px in Show',
+  },
+];
+
+test('V02: Show sizes: every target of the Show window (header, code panel, deck) >= 32 px', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  await expect(editor.getByTestId('header')).toHaveAttribute('data-variant', 'slim');
+  const bad = await editor.evaluate(
+    (skip) => {
+      const small: string[] = [];
+      const targets = document.querySelectorAll<HTMLElement>(
+        'button, select, input, textarea, a[href], [role="tab"], [role="button"]',
+      );
+      for (const el of targets) {
+        if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+        if (el.closest('[aria-hidden="true"]')) continue; // measuring copies
+        if (skip.some((sel) => el.closest(sel))) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        if (r.height < 32 || r.width < 32)
+          small.push(
+            `${el.dataset['testid'] ?? el.getAttribute('aria-label') ?? el.textContent?.trim()}: ${Math.round(r.width)}x${Math.round(r.height)}`,
+          );
+      }
+      return small;
+    },
+    SIZED_ELSEWHERE.map((x) => x.selector),
+  );
+  expect(bad).toEqual([]);
+  // the transport, the layout switch and the panics are counted (not skipped as invisible)
+  for (const id of ['transport-play', 'transport-stop', 'header-layout', 'panic-black'])
+    expect((await editor.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(32);
+});
+
+test('V02: no developer readouts in Show; Production keeps them', async ({ hook }) => {
+  const { editor } = hook;
+  const status = editor.locator('[data-slot="engine-status"]');
+  const bar = editor.locator('[data-slot="capture-controls"]');
+  // Show: no fps / particle count over the code, no capture debug link, clip list or seek
+  await expect(status).toHaveCount(0);
+  for (const slot of [
+    'capture-conn',
+    'capture-conn-detail',
+    'play-seek',
+    'play-state',
+    'play-pause',
+  ])
+    await expect(bar.locator(`[data-slot="${slot}"]`), slot).toHaveCount(0);
+  await expect(bar.getByRole('combobox', { name: 'Recorded clip' })).toHaveCount(0);
+  // what a performer needs stays: recording (start / stop, elapsed) here, the iPhone link in the header
+  await expect(bar.getByRole('button', { name: /^(Record|Stop rec)$/ })).toBeVisible();
+  await expect(bar.locator('[data-slot="rec-elapsed"]')).toBeVisible();
+  await expect(editor.getByTestId('chip-iphone')).toHaveText(/^iPhone: /);
+  await toLayout(editor, 'production');
+  try {
+    await expect(status).toHaveText(/fps · [\d,]+ particles/);
+    await expect(bar.locator('[data-slot="capture-conn"]')).toBeVisible();
+    await expect(bar.locator('[data-slot="play-seek"]')).toBeVisible();
+    await expect(bar.getByRole('combobox', { name: 'Recorded clip' })).toBeVisible();
+  } finally {
+    await toLayout(editor, 'show');
+  }
 });
 
 test('no horizontal overflow of the deck at 1440 and at 760 px editor width', async ({ hook }) => {

@@ -17,7 +17,18 @@ const TONE: Record<string, string> = {
   error: 'bg-red-900 text-red-200',
 };
 
-export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = {}) {
+export type CaptureControlsProps = {
+  onOpenDebug?: () => void;
+  /**
+   * V02, Show layout (decision 0013 "no developer readouts"): only what a performer needs here,
+   * recording (Record / Stop rec, elapsed, dropped frames, errors). The link state is the header's
+   * iPhone chip; playback is the header transport; the connection detail / capture debug link, the
+   * clip list, seek and the frame counts are Production tools.
+   */
+  show?: boolean;
+};
+
+export function CaptureControls({ onOpenDebug, show = false }: CaptureControlsProps = {}) {
   const api = window.api?.capture;
   const [status, setStatus] = useState<CaptureStatus | null>(null);
   const [clips, setClips] = useState<RecordingInfo[]>([]);
@@ -86,24 +97,28 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
     >
       {/* Fixed-width slots: the controls after them never shift when the connection state
           (label / detail text) changes. Long text truncates; the title carries it in full. */}
-      <button
-        type="button"
-        className={`inline-block w-48 max-w-full shrink-0 truncate rounded px-2 py-0.5 text-left ${TONE[conn.tone]}`}
-        data-slot="capture-conn"
-        data-tone={conn.tone}
-        title={`${conn.label} - click to open the capture debug view (Cmd/Ctrl+Shift+D)`}
-        onClick={onOpenDebug}
-      >
-        {conn.label}
-      </button>
-      <span
-        className={`inline-block h-5 w-48 max-w-full shrink-0 truncate leading-5 ${conn.tone === 'error' ? 'text-red-400' : 'text-amber-300'}`}
-        data-slot="capture-conn-detail"
-        title={conn.detail}
-      >
-        {conn.detail}
-      </span>
-      <span className="opacity-40">|</span>
+      {!show && (
+        <>
+          <button
+            type="button"
+            className={`inline-block w-48 max-w-full shrink-0 truncate rounded px-2 py-0.5 text-left ${TONE[conn.tone]}`}
+            data-slot="capture-conn"
+            data-tone={conn.tone}
+            title={`${conn.label} - click to open the capture debug view (Cmd/Ctrl+Shift+D)`}
+            onClick={onOpenDebug}
+          >
+            {conn.label}
+          </button>
+          <span
+            className={`inline-block h-5 w-48 max-w-full shrink-0 truncate leading-5 ${conn.tone === 'error' ? 'text-red-400' : 'text-amber-300'}`}
+            data-slot="capture-conn-detail"
+            title={conn.detail}
+          >
+            {conn.detail}
+          </span>
+          <span className="opacity-40">|</span>
+        </>
+      )}
       {recording ? (
         <button className={`${BTN} w-16`} onClick={run(() => api.stopRecording())}>
           Stop rec
@@ -119,70 +134,74 @@ export function CaptureControls({ onOpenDebug }: { onOpenDebug?: () => void } = 
       >
         {recording ? <span className="text-red-400">● </span> : null}
         {formatElapsed(rec?.elapsedMs ?? 0, true)}
-        {rec && rec.file ? ` · ${rec.frames} fr` : ''}
+        {!show && rec && rec.file ? ` · ${rec.frames} fr` : ''}
         {rec && rec.droppedToDisk > 0 ? ` · ${rec.droppedToDisk} dropped` : ''}
         {rec?.error ? ` · ${rec.error}` : ''}
       </span>
-      <span className="opacity-40">|</span>
-      <select
-        className="w-72 max-w-full shrink-0 rounded bg-neutral-800 px-1 py-0.5"
-        value={selected}
-        onChange={(e) => setSelected(e.target.value)}
-        onFocus={refresh}
-        aria-label="Recorded clip"
-      >
-        {clips.length === 0 ? <option value="">no clips</option> : null}
-        {clips.map((c) => (
-          <option key={c.file} value={c.file}>
-            {clipLabel(c)}
-          </option>
-        ))}
-      </select>
-      <label className="flex shrink-0 items-center gap-1">
-        <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} />
-        Loop
-      </label>
-      <button
-        className={BTN}
-        disabled={!selected}
-        onClick={run(() => api.play({ file: selected, loop }))}
-      >
-        Play
-      </button>
-      <button className={BTN} disabled={!playing} onClick={run(() => api.stopPlayback())}>
-        Stop
-      </button>
-      <button
-        className={`${BTN} w-16`}
-        data-slot="play-pause"
-        disabled={!playing}
-        onClick={run(() => api.pausePlayback(!play?.paused))}
-      >
-        {playing && play.paused ? 'Resume' : 'Pause'}
-      </button>
-      <input
-        type="range"
-        aria-label="Seek"
-        data-slot="play-seek"
-        className="w-40 shrink-0"
-        disabled={!playing}
-        min={0}
-        max={playing ? Math.max(0, play.count - 1) : 0}
-        step={1}
-        value={playing ? clampSeekIndex(play.index, play.count) : 0}
-        onChange={(e) =>
-          playing &&
-          run(() => api.seekPlayback(clampSeekIndex(Number(e.target.value), play.count)))()
-        }
-      />
-      <span
-        className="inline-block w-48 max-w-full shrink-0 truncate font-mono tabular-nums opacity-80"
-        data-slot="play-state"
-      >
-        {playing
-          ? `${play.paused ? 'paused' : 'playing'} ${Math.max(0, play.index) + 1}/${play.count}${play.loop ? ` · loop ${play.loops + 1}` : ''}`
-          : 'stopped'}
-      </span>
+      {!show && (
+        <>
+          <span className="opacity-40">|</span>
+          <select
+            className="w-72 max-w-full shrink-0 rounded bg-neutral-800 px-1 py-0.5"
+            value={selected}
+            onChange={(e) => setSelected(e.target.value)}
+            onFocus={refresh}
+            aria-label="Recorded clip"
+          >
+            {clips.length === 0 ? <option value="">no clips</option> : null}
+            {clips.map((c) => (
+              <option key={c.file} value={c.file}>
+                {clipLabel(c)}
+              </option>
+            ))}
+          </select>
+          <label className="flex shrink-0 items-center gap-1">
+            <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} />
+            Loop
+          </label>
+          <button
+            className={BTN}
+            disabled={!selected}
+            onClick={run(() => api.play({ file: selected, loop }))}
+          >
+            Play
+          </button>
+          <button className={BTN} disabled={!playing} onClick={run(() => api.stopPlayback())}>
+            Stop
+          </button>
+          <button
+            className={`${BTN} w-16`}
+            data-slot="play-pause"
+            disabled={!playing}
+            onClick={run(() => api.pausePlayback(!play?.paused))}
+          >
+            {playing && play.paused ? 'Resume' : 'Pause'}
+          </button>
+          <input
+            type="range"
+            aria-label="Seek"
+            data-slot="play-seek"
+            className="w-40 shrink-0"
+            disabled={!playing}
+            min={0}
+            max={playing ? Math.max(0, play.count - 1) : 0}
+            step={1}
+            value={playing ? clampSeekIndex(play.index, play.count) : 0}
+            onChange={(e) =>
+              playing &&
+              run(() => api.seekPlayback(clampSeekIndex(Number(e.target.value), play.count)))()
+            }
+          />
+          <span
+            className="inline-block w-48 max-w-full shrink-0 truncate font-mono tabular-nums opacity-80"
+            data-slot="play-state"
+          >
+            {playing
+              ? `${play.paused ? 'paused' : 'playing'} ${Math.max(0, play.index) + 1}/${play.count}${play.loop ? ` · loop ${play.loops + 1}` : ''}`
+              : 'stopped'}
+          </span>
+        </>
+      )}
       {error ? <span className="min-w-0 truncate text-red-400">{error}</span> : null}
     </div>
   );

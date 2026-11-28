@@ -8,6 +8,7 @@ import { keymapFor, type KeymapEntry, type WindowKind } from './keymap';
 import {
   createCommandRegistry,
   execCommand,
+  isEnabledCommand,
   registerCommand,
   type CommandRegistry,
 } from './registry';
@@ -24,6 +25,8 @@ export function currentPlatform(): Platform {
 }
 
 type KeyEventLike = Parameters<typeof matchChord>[1] & {
+  /** Key auto-repeat (the key is held). */
+  repeat?: boolean;
   preventDefault(): void;
   stopPropagation(): void;
 };
@@ -32,6 +35,10 @@ type KeyEventLike = Parameters<typeof matchChord>[1] & {
  * Runs the first enabled command whose chord matches; then preventDefault + stopPropagation (the
  * key is consumed: CodeMirror and the page do not see it). `when: 'editorFocus'` rows are skipped
  * (CodeMirror binds them). Returns the command id that ran, or null.
+ *
+ * V02 (decision 0013 addendum): key auto-repeat runs nothing. A held Cmd+Shift+. must not flip a
+ * latching panic at the repeat rate, a held F5 must not flip the layout; the repeats of a chord that
+ * would run are still consumed, so the editor does not receive them either.
  */
 export function dispatchKey(
   reg: CommandRegistry,
@@ -41,6 +48,12 @@ export function dispatchKey(
 ): string | null {
   for (const { entry, chord } of entries) {
     if (entry.when || !matchChord(chord, e, platform)) continue;
+    if (e.repeat) {
+      if (!isEnabledCommand(reg, entry.command, entry.args)) continue;
+      e.preventDefault();
+      e.stopPropagation();
+      return null;
+    }
     if (!execCommand(reg, entry.command, entry.args)) continue;
     e.preventDefault();
     e.stopPropagation();

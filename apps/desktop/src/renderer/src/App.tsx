@@ -104,6 +104,9 @@ function logApply(id: string, status: Parameters<typeof applyEntry>[1]): void {
   if (e) appendConsoleLog(getConsoleLog(), e);
 }
 
+/** V02 (decision 0013 addendum): a keyed action's buttons run the same command as its key. */
+const runCommand = (id: string) => () => void execCommand(getWindowCommands(), id);
+
 /** `{ text }` of an editor command (`editor.apply` / `editor.save`), or null. */
 const textArg = (args: unknown): string | null => {
   const t = (args as { text?: unknown } | undefined)?.text;
@@ -114,7 +117,8 @@ export function App() {
   useKeymap('editor');
   const look = useLook();
   usePanicKeys();
-  const [debugOpen, toggleDebug] = useDebugViewToggle();
+  const [debugOpen] = useDebugViewToggle();
+  const toggleDebug = runCommand('captureDebug.toggle');
   const [stage3Open] = useStage3Toggle();
   const ui = useUiLayout();
   const registry = appRegistry();
@@ -320,12 +324,15 @@ export function App() {
         if (text !== null) void applyActive(active, text);
       });
   };
+  // V02: Show sizes (32 px targets) and no developer readouts in the code panel
+  const show = ui.state?.active === 'show';
   const slots = {
     // U04: the function tabs and the error strip above the code, then the stage: code over the
     // image (overlay) or side by side (split, Cmd/Ctrl+Shift+L), with the capture bar under it (U03)
     [PANEL_IDS.code]: (
       <div className="flex h-full w-full flex-col bg-black">
         <FunctionTabs
+          tall={show}
           functions={functions}
           activeId={active.id}
           dirtyIds={dirtyIds}
@@ -349,7 +356,7 @@ export function App() {
               // The frames are drawn in the output window (T411); here: the status line and, while
               // the stage-3 view is open, its input pad + HUD.
               <div className="absolute inset-0 bg-black" data-slot="editor-visual">
-                <EngineStatusLine />
+                <EngineStatusLine show={show} />
                 <Stage3Layer open={stage3Open} />
               </div>
             }
@@ -366,7 +373,7 @@ export function App() {
             }
           />
         </div>
-        <CaptureControls onOpenDebug={toggleDebug} />
+        <CaptureControls onOpenDebug={toggleDebug} show={show} />
       </div>
     ),
     [PANEL_IDS.project]: (
@@ -381,14 +388,16 @@ export function App() {
       <Inspector
         look={{
           presetId: look.presetId,
-          onPreset: look.choose,
+          onPreset: (id) => void execCommand(getWindowCommands(), 'look.preset', { id }),
           mode: look.mode,
-          onToggleLayout: look.toggleLayout,
+          onToggleLayout: runCommand('layout.toggle'),
         }}
       />
     ),
     // U06: the Show layout's performance deck (editor looks, MIDI faders, output state)
-    [PANEL_IDS.showDeck]: <ShowDeck presetId={look.presetId} />,
+    [PANEL_IDS.showDeck]: (
+      <ShowDeck presetId={look.presetId} active={ui.state?.active === 'show'} />
+    ),
     // U03: capture debug, GPU timings, apply metrics, failure details (Production only)
     [PANEL_IDS.developer]: (
       <DeveloperPanel debugOpen={debugOpen} onToggleDebug={toggleDebug} samples={samples} />

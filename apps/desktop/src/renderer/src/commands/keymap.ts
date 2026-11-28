@@ -48,6 +48,10 @@ export const KEYMAP: readonly KeymapEntry[] = [
   { key: 'F5', command: 'layout.toggleShowProduction', windows: ['editor'] },
   { key: 'Mod+Shift+F', command: 'function.next', windows: ['editor'] },
   { key: 'Mod+Alt+Shift+F', command: 'function.previous', windows: ['editor'] },
+  // V02: the function keys proposed in decision 0013 (real Ctrl on macOS too: Cmd+Tab is the
+  // system app switcher); Mod+Shift+F stays as the older chord
+  { key: 'Ctrl+Tab', command: 'function.next', windows: ['editor'] },
+  { key: 'Ctrl+Shift+Tab', command: 'function.previous', windows: ['editor'] },
   { key: 'Mod+Enter', command: 'editor.apply', windows: ['editor'], when: 'editorFocus' },
   { key: 'Mod+S', command: 'editor.save', windows: ['editor'], when: 'editorFocus' },
   { key: 'Mod+Shift+D', command: 'captureDebug.toggle', windows: ['editor', 'output'] },

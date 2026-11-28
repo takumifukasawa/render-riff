@@ -4,7 +4,9 @@
  */
 import type { CaptureStatus, PlaybackStatus } from '../../../shared/capture';
 import type { PlacementState } from '../../../shared/output-placement';
-import type { MidiStateEvent } from '../host/protocol';
+import type { EngineHud, MidiStateEvent } from '../host/protocol';
+import type { HostStats } from '../host/render-host';
+import { failureStatus } from '../ui/FailureControl';
 
 export type ChipTone = 'idle' | 'ok' | 'warn' | 'error';
 export type Chip = { text: string; tone: ChipTone; detail?: string };
@@ -85,4 +87,26 @@ export function transportState(p: PlaybackStatus | undefined): TransportState {
   if (!p?.active) return { state: 'stopped', canPlay: true, canPause: false, canStop: false };
   if (p.paused) return { state: 'paused', canPlay: true, canPause: false, canStop: true };
   return { state: 'playing', canPlay: false, canPause: true, canStop: true };
+}
+
+/**
+ * V02 (decision 0013: Show has no developer panel): what the output side is doing about a failure,
+ * as a header chip in both layouts. Null while nothing is wrong and for a finished recovery (that
+ * one is a console line). The worst failure is the text; the full status (failureStatus, also in
+ * the Developer panel) is the detail.
+ */
+export function failureChip(
+  host: HostStats | undefined,
+  lastGood: EngineHud['lastGood'] | undefined,
+): Chip | null {
+  const detail = failureStatus(host, lastGood);
+  if (detail === null) return null;
+  const r = host?.recovery.state;
+  if (r === 'failed') return { text: 'GPU: failed, restart the app', tone: 'error', detail };
+  if (r === 'recovering') return { text: 'GPU: lost, recovering', tone: 'error', detail };
+  if (host && host.failedPasses.length > 0)
+    return { text: `Pass disabled: ${host.failedPasses.join(', ')}`, tone: 'error', detail };
+  if (lastGood?.state === 'skipped')
+    return { text: 'Last good not restored', tone: 'warn', detail };
+  return null; // only "GPU recovered in ...": informational
 }

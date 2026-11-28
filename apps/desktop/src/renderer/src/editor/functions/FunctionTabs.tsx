@@ -19,6 +19,8 @@ export type FunctionTabsProps = {
   /** Ids whose last apply left diagnostics (compile error). */
   errorIds: readonly string[];
   onSelect: (id: string) => void;
+  /** Show layout: 32 px targets (decision 0013; + the 1 px bottom border), else the dense strip. */
+  tall?: boolean;
 };
 
 const TAB =
@@ -60,6 +62,7 @@ export function FunctionTabs({
   dirtyIds,
   errorIds,
   onSelect,
+  tall = false,
 }: FunctionTabsProps) {
   const stripRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
@@ -178,7 +181,7 @@ export function FunctionTabs({
         tabIndex={active ? 0 : -1}
         data-function-id={f.id}
         data-error={error || undefined}
-        title={`${functionPath(f)} (Cmd/Ctrl+Shift+F: next)`}
+        title={`${functionPath(f)} (Ctrl+Tab or Cmd/Ctrl+Shift+F: next)`}
         ref={(el) => {
           if (el) tabRefs.current.set(f.id, el);
           else tabRefs.current.delete(f.id);
@@ -195,7 +198,7 @@ export function FunctionTabs({
 
   return (
     <div
-      className="relative h-7 shrink-0 border-b border-[var(--vj-panel-border)] bg-[var(--vj-panel-header)]"
+      className={`relative ${tall ? 'h-[33px]' : 'h-7'} shrink-0 border-b border-[var(--vj-panel-border)] bg-[var(--vj-panel-header)]`}
       data-slot="function-tabs"
     >
       <div ref={stripRef} className="flex h-full min-w-0 overflow-hidden">

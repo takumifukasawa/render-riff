@@ -113,6 +113,9 @@ describe('dispatchKey', () => {
       [ev('F', 'MS', 'KeyF'), 'function.next'],
       [ev('Ï', 'MSA', 'KeyF'), 'function.previous'],
       [ev('F5'), 'layout.toggleShowProduction'],
+      // V02: the proposed function keys of decision 0013 (real Ctrl on macOS too)
+      [ev('Tab', 'C', 'Tab'), 'function.next'],
+      [ev('Tab', 'CS', 'Tab'), 'function.previous'],
     ];
     for (const p of PLATFORMS)
       for (const [e, id, args] of cases) {
@@ -165,6 +168,31 @@ describe('dispatchKey', () => {
     const e = ev('9', 'M');
     expect(dispatchKey(reg, entries('editor'), e, 'mac')).toBeNull();
     expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(runs).toEqual([]);
+  });
+
+  it('V02: key auto-repeat runs nothing but still consumes the key (panics latch, F5 does not flip)', () => {
+    for (const [e, id] of [
+      [ev('>', 'MS', 'Period'), 'panic.blackout'],
+      [ev('.', 'C', 'Period'), 'panic.bypass'],
+      [ev('K', 'MS'), 'panic.blackout'],
+      [ev('F5'), 'layout.toggleShowProduction'],
+      [ev('F', 'MS', 'KeyF'), 'function.next'],
+    ] as const) {
+      const { reg, runs } = recorder();
+      const held = { ...e, repeat: true };
+      expect(dispatchKey(reg, entries('editor'), held, 'mac'), id).toBeNull();
+      expect(runs, id).toEqual([]);
+      // CodeMirror / the page must not see the held chord either (Cmd+. would reach the editor)
+      expect(held.preventDefault, id).toHaveBeenCalled();
+      expect(held.stopPropagation, id).toHaveBeenCalled();
+    }
+  });
+
+  it('V02: Ctrl+Tab is not taken by Cmd+Tab (macOS app switcher) or plain Tab', () => {
+    const { reg, runs } = recorder();
+    expect(dispatchKey(reg, entries('editor'), ev('Tab', 'M', 'Tab'), 'mac')).toBeNull();
+    expect(dispatchKey(reg, entries('editor'), ev('Tab', '', 'Tab'), 'mac')).toBeNull();
     expect(runs).toEqual([]);
   });
 

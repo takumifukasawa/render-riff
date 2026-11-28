@@ -175,6 +175,11 @@ test('switch between the free-particles acceleration and a lane update; both app
   );
   await page.keyboard.press('Meta+Shift+F');
   await expect.poll(f.active).toBe(order[(order.indexOf(LANE) + 1) % order.length]);
+  // V02: Ctrl+Tab / Ctrl+Shift+Tab (decision 0013's proposed keys) do the same
+  await page.keyboard.press('Control+Tab');
+  await expect.poll(f.active).toBe(order[(order.indexOf(LANE) + 2) % order.length]);
+  await page.keyboard.press('Control+Shift+Tab');
+  await expect.poll(f.active).toBe(order[(order.indexOf(LANE) + 1) % order.length]);
 
   await page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT); // close the stage-3 view again
 });
