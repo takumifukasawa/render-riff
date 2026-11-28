@@ -265,6 +265,28 @@ test('HUD: every post param is an inspector row (R404; U03: generated from the d
   });
 });
 
+test('per-pass GPU timings are measured, not all 0 ms (P02)', async ({ hook }) => {
+  const { page } = hook;
+  // P01 found every pass at 0.00 ms while the frame span worked. With timestamp-query at least
+  // one pass of the host graph must read > 0 (the rolling means settle within a few seconds).
+  let passes: Record<string, { gpuMs: number | null }> = {};
+  await expect
+    .poll(
+      async () => {
+        const t = await page.evaluate(() => window.__renderRiffTest!.graph.timings());
+        if (!t || t.source !== 'gpu') return `source ${t?.source ?? 'none'}`;
+        passes = t.passes;
+        const max = Math.max(0, ...Object.values(t.passes).map((p) => p.gpuMs ?? 0));
+        return max > 0 ? 'ok' : `max ${max} over ${Object.keys(t.passes).length} passes`;
+      },
+      { timeout: 20_000 },
+    )
+    .toBe('ok');
+  console.log(
+    `[post] P02 passGpuMs=${JSON.stringify(Object.fromEntries(Object.entries(passes).map(([k, v]) => [k, v.gpuMs])))}`,
+  );
+});
+
 test('HUD: the GPU timings section shows the frame span and the passes (R404)', async ({
   hook,
 }) => {

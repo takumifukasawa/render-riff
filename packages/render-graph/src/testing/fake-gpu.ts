@@ -68,6 +68,10 @@ export function fakeDevice(features: string[] = []): GPUDevice & { log: FakeLog 
       log.calls.push(`createRenderPipeline ${d.label}`);
       return { label: d.label };
     },
+    createComputePipeline(d: GPUComputePipelineDescriptor) {
+      log.calls.push(`createComputePipeline ${d.label}`);
+      return { label: d.label };
+    },
     createBindGroup: (d: GPUBindGroupDescriptor) => ({ label: d.label, entries: d.entries }),
     createSampler: (d?: GPUSamplerDescriptor) => ({ label: d?.label }),
     queue: {
@@ -103,7 +107,7 @@ export function fakeEncoder(log: FakeLog = { calls: [] }): GPUCommandEncoder & {
       setBindGroup: () => {},
       setViewport: () => {},
       draw: () => {},
-      dispatchWorkgroups: () => {},
+      dispatchWorkgroups: (x: number, y = 1, z = 1) => log.calls.push(`dispatch ${x}x${y}x${z}`),
     };
   };
   return {
