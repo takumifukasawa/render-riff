@@ -17,14 +17,32 @@ import type { Page } from '@playwright/test';
 import { DEFAULT_GRADE_GLSL } from '@render-riff/render-graph/standard';
 import { BASE_GLSL, UNDEFINED_VAR_GLSL, expect, test } from './fixtures';
 import type { Hook } from './fixtures';
-import { activateTab, dockBoxes, dockTab, menuShowPanel, toLayout, uiLayout } from './ui';
+import {
+  activateTab,
+  dockBoxes,
+  dockTab,
+  menuShowPanel,
+  toLayout,
+  uiLayout,
+  waitDockForWidth,
+} from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
 /** Optional: screenshots (U07_SHOT=<dir>). */
 const shot = process.env['U07_SHOT'];
 
-const narrowState = (p: Page) => p.locator('[data-dock-narrow]').getAttribute('data-dock-narrow');
+/**
+ * 'rail' / 'off' once the narrow flag (render) AND the dock tree built for it (`data-dock-shown`,
+ * set in the effect after that render) agree; 'pending' in between. Under load a Window > Panels
+ * click in that gap still routed by the previous width (F403: the drawer never opened).
+ */
+const narrowState = (p: Page) =>
+  p.locator('[data-dock-narrow]').evaluate((el) => {
+    const flag = el.getAttribute('data-dock-narrow');
+    const built = el.getAttribute('data-dock-shown')?.split(':')[1];
+    return flag === built ? flag : 'pending';
+  });
 
 /** Sets the editor window's content size; returns the size it had. */
 async function setEditorSize(
@@ -39,7 +57,10 @@ async function setEditorSize(
     if (s) win.setContentSize(s.width, s.height);
     return { width, height };
   }, size);
-  if (size) await expect.poll(() => hook.editor.evaluate(() => window.innerWidth)).toBe(size.width);
+  if (size) {
+    await expect.poll(() => hook.editor.evaluate(() => window.innerWidth)).toBe(size.width);
+    await waitDockForWidth(hook.editor);
+  }
   return was;
 }
 

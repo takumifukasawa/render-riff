@@ -454,6 +454,12 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
   const apiRef = useRef<DockviewApi | null>(null);
   const shown = useRef<Shown | null>(null);
   const loading = useRef(false);
+  /**
+   * The root element: `data-dock-shown` names the dock tree actually built (set by `show`, which
+   * runs in an effect after the commit that flips `data-dock-narrow`). Until both agree, the menu
+   * and `reveal` still see the previous width (`latest` is synced in the same effect pass).
+   */
+  const rootRef = useRef<HTMLDivElement>(null);
   /** A panel `panel.show` asked for while switching to the layout that holds it. */
   const pending = useRef<string | null>(null);
 
@@ -467,6 +473,7 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
       loading.current = false;
     }
     shown.current = { layout: name, rail: withRail };
+    rootRef.current?.setAttribute('data-dock-shown', `${name}:${withRail ? 'rail' : 'off'}`);
   };
 
   /** Shows `id` where the current view has it: the drawer (rail panels when narrow) or the dock. */
@@ -529,7 +536,11 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
 
   const drawerPanel = rail && drawer ? findPanel(registry, drawer) : undefined;
   return (
-    <div className="flex h-full w-full flex-col" data-dock-narrow={rail ? 'rail' : 'off'}>
+    <div
+      ref={rootRef}
+      className="flex h-full w-full flex-col"
+      data-dock-narrow={rail ? 'rail' : 'off'}
+    >
       <div className="flex min-h-0 flex-1">
         {rail && (
           <Rail

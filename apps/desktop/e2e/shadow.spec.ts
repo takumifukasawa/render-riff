@@ -71,11 +71,15 @@ test('T415 A4: directional shadow mask vs the CPU mask (IoU >= 0.9), castShadows
     await expect.poll(async () => (await hook()).lightIndex).toBe(0);
     const s0 = await hook();
     expect(s0.casters).toEqual(expect.arrayContaining(['scene-meshes', 'vfx-lanes-lit']));
-    expect(
-      (await page.evaluate(() => window.__renderRiffTest!.graph.json()))?.views
-        .find((v) => v.name === 'game')
-        ?.passes.indexOf('shadow-map'),
-    ).toBeGreaterThanOrEqual(0);
+    // graph.json() is the last frame's views (F403: poll, the stage-3 graph may not have run yet)
+    await expect
+      .poll(
+        async () =>
+          (await page.evaluate(() => window.__renderRiffTest!.graph.json()))?.views
+            .find((v) => v.name === 'game')
+            ?.passes.indexOf('shadow-map') ?? -1,
+      )
+      .toBeGreaterThanOrEqual(0);
 
     // --- the scene: a cube over a ground slab in front of the game camera ---------------------
     const c2w = (await page.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
