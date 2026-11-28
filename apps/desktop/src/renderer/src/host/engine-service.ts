@@ -402,13 +402,18 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   };
 
   // --- scene document mirror (SC01): snapshots / op batches from the editor ---------------------
+  // R413 (review 4b F5): one resync per gap. The batches already in flight behind a refused one
+  // are refused too; they wait for the snapshot instead of each asking for another one.
+  let resyncAsked = false;
   endpoint.onCommand('sceneDoc.snapshot', (snap) => {
+    resyncAsked = false; // (a refused snapshot too: the next refused batch may ask again)
     if (!snapshotSceneMirror(sceneMirror, snap))
       console.warn('[engine] scene snapshot refused (does not validate)');
   });
   endpoint.onCommand('sceneDoc.ops', (msg) => {
-    if (opsSceneMirror(sceneMirror, msg) === 'resync')
-      endpoint.emit({ type: 'sceneDoc.resync', seq: sceneMirror.seq });
+    if (opsSceneMirror(sceneMirror, msg) !== 'resync' || resyncAsked) return;
+    resyncAsked = true;
+    endpoint.emit({ type: 'sceneDoc.resync', seq: sceneMirror.seq });
   });
 
   endpoint.handle('function.apply', async ({ id, text }): Promise<FunctionApplied> => {

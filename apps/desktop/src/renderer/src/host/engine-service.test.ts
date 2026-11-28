@@ -865,6 +865,39 @@ describe('engine service scene mirror (SC01)', () => {
     expect(resync).toEqual([{ type: 'sceneDoc.resync', seq: 1 }]);
   });
 
+  it('asks for one resync per gap: later out-of-order batches wait for the snapshot (R413, review 4b F5)', async () => {
+    const s = setup();
+    const resync: EngineEvent[] = [];
+    s.client.on('sceneDoc.resync', (e) => resync.push(e));
+    const snap = (seq: number) =>
+      s.client.send({
+        type: 'sceneDoc.snapshot',
+        name: 'main',
+        seq,
+        scene: scene(cube),
+        runtime: scene(),
+      });
+    const ops = (seq: number) =>
+      s.client.send({ type: 'sceneDoc.ops', seq, layer: 'scene', ops: [] });
+    snap(0);
+    ops(2); // a gap
+    ops(3);
+    ops(4); // the batches already in flight behind it
+    await tick();
+    expect(resync).toEqual([{ type: 'sceneDoc.resync', seq: 0 }]);
+    snap(4); // the editor's answer
+    ops(5);
+    await tick();
+    expect(s.service.scene.seq).toBe(5);
+    ops(7); // a new gap after the snapshot: asked again, once
+    ops(8);
+    await tick();
+    expect(resync).toEqual([
+      { type: 'sceneDoc.resync', seq: 0 },
+      { type: 'sceneDoc.resync', seq: 5 },
+    ]);
+  });
+
   it('saves the mirrored scene in last-good (HUD tick) and starts from it', async () => {
     const saved: LastGood[] = [];
     const save = vi.fn(async (d: LastGood) => void saved.push(JSON.parse(JSON.stringify(d))));

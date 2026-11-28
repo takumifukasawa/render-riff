@@ -54,7 +54,7 @@ function linked(start: Scene = scene()) {
   });
   const store = createEditorScene('main', start);
   const sync = createSceneSync(store, { send: (c) => client.send(c) });
-  client.on('sceneDoc.resync', () => onResyncSceneSync(sync));
+  client.on('sceneDoc.resync', (e) => onResyncSceneSync(sync, e.seq));
   return { store, sync, mirror, endpoint };
 }
 
