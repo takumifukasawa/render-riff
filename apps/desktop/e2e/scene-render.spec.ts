@@ -73,9 +73,15 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
         { timeout: 30_000 },
       )
       .toBeGreaterThan(10);
-    const graph = await page.evaluate(() => window.__renderRiffTest!.graph.json());
+    // the scene view renders every other frame: a frame's graph JSON may not list it
     for (const v of ['game', 'scene'])
-      expect(graph!.views.find((x) => x.name === v)!.passes).toContain('scene-meshes');
+      await expect
+        .poll(async () =>
+          (await page.evaluate(() => window.__renderRiffTest!.graph.json()))?.views
+            .find((x) => x.name === v)
+            ?.passes.includes('scene-meshes'),
+        )
+        .toBe(true);
 
     const cams = await page.evaluate(() => ({
       game: window.__renderRiffStage3!.gameCamera(),
@@ -102,13 +108,17 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
       );
       return r ? [r[0], r[1], r[2]] : null;
     };
+    /** A pixel once the view is in the frame's graph JSON (see above). */
+    const pixelSoon = async (view: ViewName, w: Vec3): Promise<Rgb> => {
+      let c: Rgb | null = null;
+      await expect.poll(async () => (c = await pixel(view, w)) !== null).toBe(true);
+      return c!;
+    };
     const base = {
-      game: await pixel('game', at.game),
-      scene: await pixel('scene', at.scene),
+      game: await pixelSoon('game', at.game),
+      scene: await pixelSoon('scene', at.scene),
     };
     console.log(`[sc02] background ${JSON.stringify(base)}`);
-    expect(base.game).not.toBeNull();
-    expect(base.scene).not.toBeNull();
 
     // add one red cube in front of each camera
     await apply(editor, [
