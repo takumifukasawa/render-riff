@@ -4,7 +4,8 @@
 //  - dragging the X arrow moves the cube in x only (the OUTPUT's scene state: y / z exactly
 //    unchanged), one Cmd/Ctrl+Z restores it; the XZ plane square moves x and z, not y;
 //  - Escape mid-drag restores the position and records nothing;
-//  - Cmd/Ctrl held while dragging snaps to the 0.25 grid;
+//  - Cmd/Ctrl held while dragging snaps to the 0.25 grid; Cmd+Z mid-drag is ignored (R412): the
+//    release records exactly one undo step;
 //  - a drag on empty space still orbits the scene camera (and keeps the selection);
 //  - keys: plain W is the Move tool (the camera does not move), W with the right button held
 //    flies; X toggles world / local.
@@ -181,17 +182,35 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
     expect((await state(editor))!.canRedo).toBe(true);
 
     // --- Cmd/Ctrl held: the moved coordinate lands on the 0.25 grid ------------------------------
+    // R412: Z pressed mid-drag (Cmd is held for the snap, so it is Cmd+Z) is ignored: the drag
+    // goes on, its release records exactly ONE undo step, and one Cmd+Z restores
     g = await gizmo(editor);
+    const depth0 = (await state(editor))!.undoDepth!;
+    const sh = g.handles!.x!;
+    const sto = along(originPt, sh, 70);
     await editor.keyboard.down('ControlOrMeta');
-    await drag(editor, g.handles!.x!, along(originPt, g.handles!.x!, 70));
+    await editor.mouse.move(sh.x, sh.y);
+    await editor.mouse.down();
+    for (let i = 1; i <= 6; i++)
+      await editor.mouse.move(sh.x + ((sto.x - sh.x) * i) / 12, sh.y + ((sto.y - sh.y) * i) / 12);
+    await expect.poll(async () => (await posOf(editor, 'gizmo-cube'))?.[0]).not.toBe(at[0]);
+    await editor.keyboard.press('z');
+    expect((await posOf(editor, 'gizmo-cube'))![0]).not.toBe(at[0]); // not undone
+    expect((await gizmo(editor)).active).toBe('x');
+    for (let i = 7; i <= 12; i++)
+      await editor.mouse.move(sh.x + ((sto.x - sh.x) * i) / 12, sh.y + ((sto.y - sh.y) * i) / 12);
+    expect((await state(editor))!.undoDepth).toBe(depth0); // the moves recorded nothing yet
+    await editor.mouse.up();
     await editor.keyboard.up('ControlOrMeta');
     await expect.poll(async () => (await posOf(output, 'gizmo-cube'))?.[0]).not.toBe(at[0]);
     const snapped = (await posOf(output, 'gizmo-cube'))!;
     console.log(`[sc04] snapped x drag -> ${JSON.stringify(snapped)}`);
     expect(Math.abs(snapped[0] / 0.25 - Math.round(snapped[0] / 0.25))).toBeLessThan(1e-9);
     expect(snapped.slice(1)).toEqual(at.slice(1));
+    expect((await state(editor))!.undoDepth).toBe(depth0 + 1);
     await editor.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => posOf(output, 'gizmo-cube')).toEqual(at);
+    expect((await state(editor))!.undoDepth).toBe(depth0);
 
     // --- drag on empty space orbits the camera and keeps the selection ----------------------------
     const box = (await editor.getByTestId('scene-view-canvas').boundingBox())!;

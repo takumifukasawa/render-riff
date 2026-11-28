@@ -136,6 +136,14 @@ export function NumberField(p: NumberFieldProps) {
         press.current = null;
         if (pr?.dragging) p.onDragCancel();
       }}
+      // R412: the capture was taken away without a pointerup (window lost focus, ...): keep what
+      // was done and close the transaction, as the gizmo does (after a pointerup: press is null)
+      onLostPointerCapture={(e) => {
+        const pr = press.current;
+        if (!pr || pr.id !== e.pointerId) return;
+        press.current = null;
+        if (pr.dragging) p.onDragEnd();
+      }}
       onKeyDown={(e) => {
         if (p.disabled) return;
         if (e.key === 'Enter') {

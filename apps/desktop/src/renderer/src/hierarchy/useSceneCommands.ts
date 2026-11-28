@@ -16,6 +16,10 @@
  * - `scene.addSdf` (no key; the Hierarchy's Add > SDF Object, T416): an SDF object (the default
  *   sphere map `sketches/sdf/sphere.glsl`) at the root; selects it.
  *
+ * R412: all of them are disabled while a drag is open (`editorSceneBusy`: the gizmo or an
+ * inspector field scrub holds its transaction; Cmd is also the gizmo's snap key, so Cmd+Z mid-drag
+ * is a real case): the drag stays one undo step and its Escape still restores.
+ *
  * Mounted once by App (the commands live as long as the page).
  */
 import { useCommand } from '../commands/window-commands';
@@ -30,6 +34,7 @@ import {
 import {
   canRedoEditorScene,
   canUndoEditorScene,
+  editorSceneBusy,
   redoEditorScene,
   undoEditorScene,
 } from '../scene/scene-store';
@@ -44,6 +49,11 @@ import {
 } from './hierarchy-state';
 
 const store = () => getEditorScene()?.store ?? null;
+/** The store, when no drag holds it (R412). */
+const idle = () => {
+  const s = store();
+  return s && !editorSceneBusy(s) ? s : null;
+};
 const scope = () => focusScope(typeof document === 'undefined' ? null : document.activeElement);
 const outsideText = () => {
   const s = scope();
@@ -60,6 +70,7 @@ function selectedAuthored(): string[] {
 }
 
 const inSceneEditWithSelection = () =>
+  idle() !== null &&
   entityKeysEnabled(
     typeof document === 'undefined' ? null : document.activeElement,
     selectedAuthored().length > 0,
@@ -127,7 +138,7 @@ export function useSceneCommands(): void {
       const id = addCube(s, null);
       if (id) setSelection(getAppSelection(), entityItems([id]));
     },
-    () => store() !== null,
+    () => idle() !== null,
   );
   useCommand(
     'scene.addSdf',
@@ -138,7 +149,7 @@ export function useSceneCommands(): void {
       const id = addSdfObject(s, null);
       if (id) setSelection(getAppSelection(), entityItems([id]));
     },
-    () => store() !== null,
+    () => idle() !== null,
   );
   useCommand(
     'scene.addCubeChild',
@@ -150,6 +161,6 @@ export function useSceneCommands(): void {
       const id = addCube(s, parent);
       if (id) setSelection(getAppSelection(), entityItems([id]));
     },
-    () => selectedAuthored().length > 0,
+    () => idle() !== null && selectedAuthored().length > 0,
   );
 }
