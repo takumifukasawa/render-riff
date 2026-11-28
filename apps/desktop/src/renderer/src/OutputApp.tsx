@@ -5,6 +5,7 @@
 // the editor forwards the same keys as protocol messages, so the output never needs focus.
 // T423: Cmd/Ctrl+Shift+F toggles borderless fullscreen; a drag strip shows while windowed.
 import { CaptureDebugPanel } from './capture/view/CaptureDebugView';
+import { useKeymap } from './commands/window-commands';
 import { useDebugViewToggle } from './capture/view/shortcut';
 import { EngineCanvas } from './engine/EngineView';
 import { Stage3Output } from './stage3/Stage3Output';
@@ -13,6 +14,7 @@ import { usePanicKeys } from './ui/FailureControl';
 import { OutputDragStrip, useFullscreenKey, usePlacementState } from './ui/OutputChrome';
 
 export function OutputApp() {
+  useKeymap('output');
   usePanicKeys();
   useFullscreenKey();
   const placement = usePlacementState();

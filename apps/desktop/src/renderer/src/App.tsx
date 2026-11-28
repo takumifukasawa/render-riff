@@ -16,9 +16,10 @@ import {
   findFunctionRegistry,
   cycleFunctionRegistry,
 } from './editor/functions/registry';
-import { functionCycleStep } from './editor/functions/shortcut';
 import defaultAccelerationGlsl from './fixtures/acceleration-default.glsl?raw';
 import { useDebugViewToggle } from './capture/view/shortcut';
+import { execCommand } from './commands/registry';
+import { getWindowCommands, useCommand, useKeymap } from './commands/window-commands';
 import { OperatorPanel } from './layout/OperatorPanel';
 import { EngineStatusLine } from './engine/EngineView';
 import { getEngineClient, useEngineEvent } from './host/engine-client';
@@ -78,7 +79,14 @@ function appRegistry() {
   });
 }
 
+/** `{ text }` of an editor command (`editor.apply` / `editor.save`), or null. */
+const textArg = (args: unknown): string | null => {
+  const t = (args as { text?: unknown } | undefined)?.text;
+  return typeof t === 'string' ? t : null;
+};
+
 export function App() {
+  useKeymap('editor');
   const look = useLook();
   usePanicKeys();
   const [debugOpen, toggleDebug] = useDebugViewToggle();
@@ -138,17 +146,13 @@ export function App() {
     },
     [registry, sessions],
   );
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const step = functionCycleStep(e);
-      if (step === 0) return;
-      e.preventDefault();
-      const next = cycleFunctionRegistry(registry, activeFunctionSessions(sessions), step);
-      if (next) selectFunctionSessions(sessions, next.id);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [registry, sessions]);
+  const cycleFunction = (step: 1 | -1) => {
+    const next = cycleFunctionRegistry(registry, activeFunctionSessions(sessions), step);
+    if (next) selectFunctionSessions(sessions, next.id);
+  };
+  // Cmd/Ctrl+Shift+F (+Alt: previous), commands/keymap.ts
+  useCommand('function.next', 'Next editable function', () => cycleFunction(1));
+  useCommand('function.previous', 'Previous editable function', () => cycleFunction(-1));
 
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(noticeTimer.current), []);
@@ -168,6 +172,18 @@ export function App() {
     },
     [sessions],
   );
+
+  // Cmd/Ctrl+Enter / Cmd/Ctrl+S in the code editor (commands/keymap.ts, `when: 'editorFocus'`).
+  // Without `{ text }`: the active function's current text.
+  const commandText = (args: unknown) => textArg(args) ?? textFunctionSessions(sessions, active.id);
+  useCommand('editor.apply', 'Apply', (args) => {
+    const text = commandText(args);
+    if (text !== null) void applyActive(active, text);
+  });
+  useCommand('editor.save', 'Save', (args) => {
+    const text = commandText(args);
+    if (text !== null) file.save(text);
+  });
 
   const loaded = doc !== null;
   // The hook must not be re-installed when the shown function (and so `adopt`) changes: tests
@@ -252,8 +268,8 @@ export function App() {
               docKey={active.id}
               onChange={file.onEditorChange}
               diagnostics={diagnostics}
-              onApply={(text) => void applyActive(active, text)}
-              onSave={file.save}
+              onApply={(text) => execCommand(getWindowCommands(), 'editor.apply', { text })}
+              onSave={(text) => execCommand(getWindowCommands(), 'editor.save', { text })}
             />
           }
         />

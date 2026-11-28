@@ -1,0 +1,169 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { chordsOverlap, parseChord, type Platform } from './chord';
+import { KEYMAP, keymapFor, type WindowKind } from './keymap';
+import { createCommandRegistry, registerCommand } from './registry';
+import { attachKeymap, dispatchKey } from './window-commands';
+
+const WINDOWS: readonly WindowKind[] = ['editor', 'output'];
+const PLATFORMS: readonly Platform[] = ['mac', 'other'];
+
+const ev = (key: string, m = '', code?: string) => ({
+  key,
+  ...(code ? { code } : {}),
+  metaKey: m.includes('M'),
+  ctrlKey: m.includes('C'),
+  shiftKey: m.includes('S'),
+  altKey: m.includes('A'),
+  preventDefault: vi.fn(),
+  stopPropagation: vi.fn(),
+});
+
+/** A registry with every keymap command recording its runs. */
+function recorder(opts: { presets?: number } = {}) {
+  const reg = createCommandRegistry();
+  const runs: { id: string; args: unknown }[] = [];
+  for (const id of new Set(KEYMAP.map((e) => e.command))) {
+    registerCommand(reg, {
+      id,
+      title: id,
+      run: (args) => runs.push({ id, args }),
+      ...(id === 'look.preset'
+        ? { enabled: (a) => (a as { index: number }).index < (opts.presets ?? 9) }
+        : {}),
+    });
+  }
+  return { reg, runs };
+}
+
+const entries = (kind: WindowKind) =>
+  keymapFor(kind).map((entry) => ({ entry, chord: parseChord(entry.key) }));
+
+describe('keymap table (U01)', () => {
+  it('no two rows of the same window share a key (both platforms)', () => {
+    for (const w of WINDOWS)
+      for (const p of PLATFORMS) {
+        const rows = keymapFor(w);
+        for (let i = 0; i < rows.length; i++)
+          for (let j = i + 1; j < rows.length; j++) {
+            const a = rows[i]!;
+            const b = rows[j]!;
+            expect(
+              chordsOverlap(parseChord(a.key), parseChord(b.key), p),
+              `${w}/${p}: ${a.key} (${a.command}) vs ${b.key} (${b.command})`,
+            ).toBe(false);
+          }
+      }
+  });
+
+  it('every row parses and names a window', () => {
+    for (const e of KEYMAP) {
+      expect(() => parseChord(e.key)).not.toThrow();
+      expect(e.windows.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('the output page binds only its own keys (fullscreen, panic, stage-3, capture debug)', () => {
+    expect(new Set(keymapFor('output').map((e) => e.command))).toEqual(
+      new Set([
+        'output.toggleFullscreen',
+        'panic.bypass',
+        'panic.blackout',
+        'stage3.toggle',
+        'captureDebug.toggle',
+      ]),
+    );
+  });
+
+  it('every command in the table is registered somewhere in the renderer', () => {
+    const root = join(__dirname, '..');
+    const src: string[] = [];
+    const walk = (dir: string) => {
+      for (const n of readdirSync(dir)) {
+        const p = join(dir, n);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (/\.tsx?$/.test(n) && !/\.test\.tsx?$/.test(n) && !p.endsWith('keymap.ts'))
+          src.push(readFileSync(p, 'utf8'));
+      }
+    };
+    walk(root);
+    const all = src.join('\n');
+    for (const id of new Set(KEYMAP.map((e) => e.command)))
+      expect(all, id).toMatch(new RegExp(`useCommand\\(\\s*'${id.replace('.', '\\.')}'`));
+  });
+});
+
+describe('dispatchKey', () => {
+  it('editor: the moved shortcuts run their commands (Cmd on macOS, Ctrl elsewhere)', () => {
+    const cases: [ReturnType<typeof ev>, string, unknown?][] = [
+      [ev('L', 'MS'), 'layout.toggle'],
+      [ev('l', 'CS'), 'layout.toggle'],
+      [ev('2', 'M'), 'look.preset', { index: 1 }],
+      [ev('9', 'C'), 'look.preset', { index: 8 }],
+      [ev('D', 'MS'), 'captureDebug.toggle'],
+      [ev('C', 'MS'), 'stage3.toggle'],
+      [ev('P', 'CS'), 'panic.bypass'],
+      [ev('K', 'MS'), 'panic.blackout'],
+      [ev('F', 'MS', 'KeyF'), 'function.next'],
+      [ev('Ï', 'MSA', 'KeyF'), 'function.previous'],
+    ];
+    for (const p of PLATFORMS)
+      for (const [e, id, args] of cases) {
+        const { reg, runs } = recorder();
+        expect(dispatchKey(reg, entries('editor'), e, p), `${p} ${e.key}`).toBe(id);
+        expect(runs).toEqual([{ id, args }]);
+        expect(e.preventDefault).toHaveBeenCalled();
+        expect(e.stopPropagation).toHaveBeenCalled();
+      }
+  });
+
+  it('output: Cmd/Ctrl+Shift+F is the fullscreen toggle (not the function switch)', () => {
+    const { reg, runs } = recorder();
+    expect(dispatchKey(reg, entries('output'), ev('F', 'MS'), 'mac')).toBe(
+      'output.toggleFullscreen',
+    );
+    expect(dispatchKey(reg, entries('output'), ev('f', 'CSA', 'KeyF'), 'mac')).toBeNull();
+    expect(dispatchKey(reg, entries('output'), ev('l', 'CS'), 'mac')).toBeNull();
+    expect(runs.map((r) => r.id)).toEqual(['output.toggleFullscreen']);
+  });
+
+  it('unbound chords and editor-focus rows are left alone', () => {
+    const { reg, runs } = recorder();
+    for (const e of [
+      ev('f', 'M'), // Cmd+F
+      ev('f', 'S'), // no modifier
+      ev('0', 'C'), // Cmd/Ctrl+0
+      ev('1', 'CS'), // Shift
+      ev('f'), // plain F (stage-3 re-frame)
+      ev('Enter', 'M'), // Cmd+Enter: CodeMirror binds it
+      ev('s', 'C'), // Cmd+S: CodeMirror binds it
+    ]) {
+      expect(dispatchKey(reg, entries('editor'), e, 'mac'), e.key).toBeNull();
+      expect(e.preventDefault).not.toHaveBeenCalled();
+    }
+    expect(runs).toEqual([]);
+  });
+
+  it('a disabled command does not consume the key (Cmd+9 with fewer presets)', () => {
+    const { reg, runs } = recorder({ presets: 3 });
+    const e = ev('9', 'M');
+    expect(dispatchKey(reg, entries('editor'), e, 'mac')).toBeNull();
+    expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(runs).toEqual([]);
+  });
+
+  it('attachKeymap listens in the capture phase and detaches', () => {
+    const add = vi.fn();
+    const remove = vi.fn();
+    const off = attachKeymap(
+      { addEventListener: add, removeEventListener: remove },
+      createCommandRegistry(),
+      'editor',
+      'mac',
+    );
+    expect(add).toHaveBeenCalledWith('keydown', expect.any(Function), true);
+    off();
+    expect(remove).toHaveBeenCalledWith('keydown', add.mock.calls[0]![1], true);
+  });
+});

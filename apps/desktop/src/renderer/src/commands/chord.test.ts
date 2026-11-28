@@ -42,13 +42,11 @@ describe('parseChord', () => {
 
 describe('matchChord: Mod = Cmd on macOS, Ctrl elsewhere', () => {
   const d = parseChord('Mod+Shift+D');
-  it('macOS: Cmd; Ctrl is accepted as Mod too (Playwright drives Control)', () => {
+  it('macOS: Cmd; elsewhere: Ctrl; the other one is accepted too (before U01; e2e press Control)', () => {
     expect(matchChord(d, k('D', 'MS'), 'mac')).toBe(true);
-    expect(matchChord(d, k('d', 'CS'), 'mac')).toBe(true);
-  });
-  it('elsewhere: Ctrl only (not the Windows / Super key)', () => {
     expect(matchChord(d, k('d', 'CS'), 'other')).toBe(true);
-    expect(matchChord(d, k('d', 'MS'), 'other')).toBe(false);
+    expect(matchChord(d, k('d', 'CS'), 'mac')).toBe(true);
+    expect(matchChord(d, k('d', 'MS'), 'other')).toBe(true);
   });
   it('shift and alt must match exactly; no modifier = no match', () => {
     for (const p of ['mac', 'other'] as const) {
@@ -85,6 +83,9 @@ describe('matchChord: Mod = Cmd on macOS, Ctrl elsewhere', () => {
     const modCtrl = parseChord('Mod+Ctrl+F');
     expect(matchChord(modCtrl, k('f', 'MC'), 'mac')).toBe(true);
     expect(matchChord(modCtrl, k('f', 'C'), 'mac')).toBe(false);
+    const cmdK = parseChord('Cmd+K');
+    expect(matchChord(cmdK, k('k', 'M'), 'mac')).toBe(true);
+    expect(matchChord(cmdK, k('k', 'C'), 'mac')).toBe(false);
   });
 });
 
@@ -92,10 +93,10 @@ describe('chordsOverlap', () => {
   it('same chord, written differently', () => {
     expect(chordsOverlap(parseChord('Mod+Shift+F'), parseChord('Shift+Mod+f'), 'mac')).toBe(true);
   });
-  it('macOS: Ctrl+X and Mod+X can be the same key press; elsewhere they are too', () => {
+  it('Ctrl+X / Cmd+X and Mod+X can be the same key press', () => {
     expect(chordsOverlap(parseChord('Ctrl+X'), parseChord('Mod+X'), 'mac')).toBe(true);
-    expect(chordsOverlap(parseChord('Ctrl+X'), parseChord('Mod+X'), 'other')).toBe(true);
-    expect(chordsOverlap(parseChord('Cmd+X'), parseChord('Mod+X'), 'other')).toBe(false);
+    expect(chordsOverlap(parseChord('Cmd+X'), parseChord('Mod+X'), 'other')).toBe(true);
+    expect(chordsOverlap(parseChord('Cmd+X'), parseChord('Ctrl+X'), 'mac')).toBe(false);
   });
   it('different keys or modifiers do not overlap', () => {
     expect(chordsOverlap(parseChord('Mod+Shift+F'), parseChord('Mod+Alt+Shift+F'), 'mac')).toBe(
@@ -111,11 +112,15 @@ describe('formatChord / codeMirrorKeys / platform', () => {
     expect(formatChord(parseChord('Mod+Shift+D'), 'other')).toBe('Ctrl+Shift+D');
     expect(formatChord(parseChord('Mod+Enter'), 'mac')).toBe('Cmd+Enter');
   });
-  it('CodeMirror bindings: Cmd and Ctrl on macOS, Ctrl elsewhere', () => {
+  it('CodeMirror bindings: Mod = a Cmd and a Ctrl binding', () => {
     expect(codeMirrorKeys(parseChord('Mod+Enter'), 'mac')).toEqual(['Meta-Enter', 'Ctrl-Enter']);
-    expect(codeMirrorKeys(parseChord('Mod+S'), 'mac')).toEqual(['Meta-s', 'Ctrl-s']);
-    expect(codeMirrorKeys(parseChord('Mod+S'), 'other')).toEqual(['Ctrl-s']);
-    expect(codeMirrorKeys(parseChord('Mod+Shift+S'), 'other')).toEqual(['Shift-Ctrl-s']);
+    expect(codeMirrorKeys(parseChord('Mod+S'), 'other')).toEqual(['Meta-s', 'Ctrl-s']);
+    expect(codeMirrorKeys(parseChord('Shift+Mod+S'), 'other')).toEqual([
+      'Shift-Meta-s',
+      'Shift-Ctrl-s',
+    ]);
+    expect(codeMirrorKeys(parseChord('Ctrl+Tab'), 'mac')).toEqual(['Ctrl-Tab']);
+    expect(codeMirrorKeys(parseChord('Mod+Ctrl+F'), 'mac')).toEqual(['Ctrl-Meta-f']);
   });
   it('platformFromNavigator', () => {
     expect(platformFromNavigator({ platform: 'MacIntel' })).toBe('mac');

@@ -5,8 +5,9 @@
  * Modifiers: `Mod` (Cmd on macOS, Ctrl elsewhere), `Ctrl`, `Cmd` (= `Meta`), `Shift`, `Alt`
  * (= `Option`). The last part is the key (`event.key`, case-insensitive: `D`, `1`, `Enter`).
  *
- * macOS also accepts Ctrl for `Mod` when the chord names no Ctrl of its own (the behaviour before
- * U01, and how the e2e specs drive the app: Playwright presses Control).
+ * `Mod` alone is satisfied by either Cmd or Ctrl on every platform (the behaviour before U01, and
+ * how the e2e specs drive the app: Playwright presses Control on macOS). The platform picks the
+ * label and what `Mod` means next to an explicit `Ctrl` / `Cmd` (`Mod+Ctrl+F` on macOS = Cmd+Ctrl).
  */
 
 export type Platform = 'mac' | 'other';
@@ -64,11 +65,10 @@ function codeOf(key: string): string | null {
 function modifiersMatch(c: Chord, e: KeyLike, platform: Platform): boolean {
   const meta = Boolean(e.metaKey);
   const ctrl = Boolean(e.ctrlKey);
-  if (platform === 'mac') {
-    if (c.mod && !c.ctrl && !c.meta) return meta || ctrl; // Ctrl works as Mod (see header)
-    return meta === (c.mod || c.meta) && ctrl === c.ctrl;
-  }
-  return ctrl === (c.mod || c.ctrl) && meta === c.meta;
+  if (c.mod && !c.ctrl && !c.meta) return meta || ctrl; // see the header
+  const wantMeta = c.meta || (c.mod && platform === 'mac');
+  const wantCtrl = c.ctrl || (c.mod && platform === 'other');
+  return meta === wantMeta && ctrl === wantCtrl;
 }
 
 export function matchChord(c: Chord, e: KeyLike, platform: Platform): boolean {
@@ -103,18 +103,22 @@ export function formatChord(c: Chord, platform: Platform): string {
   return parts.join('+');
 }
 
-/** The CodeMirror `keymap` names for a chord (macOS: Cmd and Ctrl for Mod, as matchChord). */
+/** The CodeMirror `keymap` names for a chord (`Mod` alone: a Cmd and a Ctrl binding, as matchChord). */
 export function codeMirrorKeys(c: Chord, platform: Platform): string[] {
   const key = c.key.length === 1 ? c.key : keyLabel(c.key);
   const base = `${c.shift ? 'Shift-' : ''}${c.alt ? 'Alt-' : ''}`;
-  const variants: { ctrl: boolean; meta: boolean }[] = [];
-  if (c.mod && platform === 'mac' && !c.ctrl && !c.meta) {
-    variants.push({ ctrl: false, meta: true }, { ctrl: true, meta: false });
-  } else if (platform === 'mac') {
-    variants.push({ ctrl: c.ctrl, meta: c.mod || c.meta });
-  } else {
-    variants.push({ ctrl: c.mod || c.ctrl, meta: c.meta });
-  }
+  const variants: { ctrl: boolean; meta: boolean }[] =
+    c.mod && !c.ctrl && !c.meta
+      ? [
+          { ctrl: false, meta: true },
+          { ctrl: true, meta: false },
+        ]
+      : [
+          {
+            ctrl: c.ctrl || (c.mod && platform === 'other'),
+            meta: c.meta || (c.mod && platform === 'mac'),
+          },
+        ];
   return variants.map((v) => `${base}${v.ctrl ? 'Ctrl-' : ''}${v.meta ? 'Meta-' : ''}${key}`);
 }
 

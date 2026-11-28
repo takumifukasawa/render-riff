@@ -2,7 +2,8 @@
  * Stage-3 shortcuts and free-camera input. Key predicates are pure (input.test.ts); `attachInput`
  * binds them to the DOM.
  *
- * - Cmd/Ctrl+Shift+<STAGE3_TOGGLE_KEY>: show / hide the stage-3 view (over the stage-1 visual).
+ * - Cmd/Ctrl+Shift+<STAGE3_TOGGLE_KEY>: show / hide the stage-3 view (command `stage3.toggle`,
+ *   bound in commands/keymap.ts; not here).
  * - V (when no text field / editor has focus) or Cmd/Ctrl+Shift+V (always): phone <-> free view.
  * - Free camera: left drag = orbit, right drag or Shift+left drag = pan, wheel = zoom;
  *   keys (no text focus) W/S = dolly, A/D = orbit, Q/E = up/down, F = re-frame the phone.
@@ -10,7 +11,6 @@
  *   re-place), B = cycle the background debug view (off / depth / occlusion / points), O = cycle
  *   the orientation mode (landscape / lock / 4-way).
  */
-import { STAGE3_TOGGLE_KEY } from '../../../../shared/stage3-toggle';
 import type { CameraMode, CameraRig } from '../camera/camera-rig';
 import { toggleCameraRig, modeCameraRig, reframeCameraRig } from '../camera/camera-rig';
 import type { FreeCamera } from '../camera/free-camera';
@@ -26,10 +26,6 @@ const mod = (e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>): boolean =>
   Boolean(e.metaKey || e.ctrlKey);
 
 type KeyLike = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>;
-
-export function isStage3Toggle(e: KeyLike): boolean {
-  return mod(e) && Boolean(e.shiftKey) && !e.altKey && e.key.toLowerCase() === STAGE3_TOGGLE_KEY;
-}
 
 /** `editable`: the event target is a text input / contenteditable (the code editor). */
 export function isViewSwitch(e: KeyLike, editable: boolean): boolean {

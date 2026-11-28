@@ -9,7 +9,9 @@ import type { EngineCommand } from '../host/protocol';
 import type { CameraMode } from './camera/camera-rig';
 import { OUTPUT_ASPECT_16_9 } from './camera/projection';
 import { fieldActionKey } from './field/keys';
-import { attachStage3Input, isEditableTarget, isStage3Toggle } from './view/input';
+import { execCommand } from '../commands/registry';
+import { getWindowCommands, useCommand } from '../commands/window-commands';
+import { attachStage3Input, isEditableTarget } from './view/input';
 
 /** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
 export const AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
@@ -84,19 +86,11 @@ export function useStage3Toggle(): [boolean, () => void] {
     setRequested({ open: next, since: latestEvent('stage3.open') });
     sendStage3({ type: 'stage3.setOpen', open: next });
   }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!isStage3Toggle(e)) return;
-      e.preventDefault();
-      toggle();
-    };
-    window.addEventListener('keydown', onKey);
-    // Same action from View > Stage 3 camera view (main -> renderer).
-    const unMenu = window.api?.menu?.onStage3Toggle(toggle);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      unMenu?.();
-    };
-  }, [toggle]);
+  // Cmd/Ctrl+Shift+C (commands/keymap.ts) and View > Stage 3 camera view (main -> renderer).
+  useCommand('stage3.toggle', 'Stage 3 camera view', toggle);
+  useEffect(
+    () => window.api?.menu?.onStage3Toggle(() => execCommand(getWindowCommands(), 'stage3.toggle')),
+    [],
+  );
   return [open, toggle];
 }
