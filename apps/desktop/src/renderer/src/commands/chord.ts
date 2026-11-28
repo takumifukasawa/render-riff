@@ -3,7 +3,7 @@
  * CodeMirror key syntax. Pure; no DOM.
  *
  * Modifiers: `Mod` (Cmd on macOS, Ctrl elsewhere), `Ctrl`, `Cmd` (= `Meta`), `Shift`, `Alt`
- * (= `Option`). The last part is the key (`event.key`, case-insensitive: `D`, `1`, `Enter`).
+ * (= `Option`). The last part is the key (`event.key`, case-insensitive: `D`, `1`, `Enter`, `.`).
  *
  * `Mod` alone is satisfied by either Cmd or Ctrl on every platform (the behaviour before U01, and
  * how the e2e specs drive the app: Playwright presses Control on macOS). The platform picks the
@@ -55,11 +55,18 @@ export function parseChord(text: string): Chord {
   return c;
 }
 
-/** The physical key (`KeyboardEvent.code`) of a letter / digit chord key, else null. */
+/** Punctuation chord keys and their physical key (U04: `Mod+Shift+.` = Black). */
+const PUNCTUATION_CODES: Record<string, string> = {
+  '.': 'Period',
+  ',': 'Comma',
+  '/': 'Slash',
+};
+
+/** The physical key (`KeyboardEvent.code`) of a letter / digit / punctuation chord key, else null. */
 function codeOf(key: string): string | null {
   if (/^[a-z]$/.test(key)) return `Key${key.toUpperCase()}`;
   if (/^[0-9]$/.test(key)) return `Digit${key}`;
-  return null;
+  return PUNCTUATION_CODES[key] ?? null;
 }
 
 function modifiersMatch(c: Chord, e: KeyLike, platform: Platform): boolean {
@@ -75,8 +82,10 @@ export function matchChord(c: Chord, e: KeyLike, platform: Platform): boolean {
   if (Boolean(e.shiftKey) !== c.shift || Boolean(e.altKey) !== c.alt) return false;
   if (!modifiersMatch(c, e, platform)) return false;
   if (e.key.toLowerCase() === c.key) return true;
-  // macOS Alt turns the letter into another character (Alt+Shift+F = 'Ï'): use the physical key.
-  return c.alt && e.code !== undefined && e.code === codeOf(c.key);
+  // macOS Alt turns the letter into another character (Alt+Shift+F = 'Ï'), and Shift turns
+  // punctuation into another one (Shift+. = '>' on US layouts): use the physical key.
+  const shifted = c.shift && c.key in PUNCTUATION_CODES;
+  return (c.alt || shifted) && e.code !== undefined && e.code === codeOf(c.key);
 }
 
 /** True when one key press can match both chords (the keymap's clash test). */

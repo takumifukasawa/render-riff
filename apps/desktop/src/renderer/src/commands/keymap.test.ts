@@ -105,6 +105,11 @@ describe('dispatchKey', () => {
       [ev('C', 'MS'), 'stage3.toggle'],
       [ev('P', 'CS'), 'panic.bypass'],
       [ev('K', 'MS'), 'panic.blackout'],
+      // U04 show keys; Shift+. arrives as '>' on US layouts (matched on the physical key)
+      [ev('.', 'M', 'Period'), 'panic.bypass'],
+      [ev('.', 'C', 'Period'), 'panic.bypass'],
+      [ev('>', 'MS', 'Period'), 'panic.blackout'],
+      [ev('.', 'CS', 'Period'), 'panic.blackout'],
       [ev('F', 'MS', 'KeyF'), 'function.next'],
       [ev('Ï', 'MSA', 'KeyF'), 'function.previous'],
       [ev('F5'), 'layout.toggleShowProduction'],
@@ -117,6 +122,15 @@ describe('dispatchKey', () => {
         expect(e.preventDefault).toHaveBeenCalled();
         expect(e.stopPropagation).toHaveBeenCalled();
       }
+  });
+
+  it('output: the panic show keys work there too (U04)', () => {
+    const { reg, runs } = recorder();
+    expect(dispatchKey(reg, entries('output'), ev('.', 'M', 'Period'), 'mac')).toBe('panic.bypass');
+    expect(dispatchKey(reg, entries('output'), ev('>', 'CS', 'Period'), 'other')).toBe(
+      'panic.blackout',
+    );
+    expect(runs.map((r) => r.id)).toEqual(['panic.bypass', 'panic.blackout']);
   });
 
   it('output: Cmd/Ctrl+Shift+F is the fullscreen toggle (not the function switch)', () => {

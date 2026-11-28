@@ -15,3 +15,14 @@ export const PANIC_BLACKOUT_LABEL = `Cmd/Ctrl+Shift+${PANIC_BLACKOUT_KEY.toUpper
 /** Playwright chords (Control works as the modifier in the renderer). */
 export const PANIC_BYPASS_PLAYWRIGHT = `Control+Shift+${PANIC_BYPASS_KEY.toUpperCase()}`;
 export const PANIC_BLACKOUT_PLAYWRIGHT = `Control+Shift+${PANIC_BLACKOUT_KEY.toUpperCase()}`;
+
+/**
+ * U04 (decision 0013): the show keys for the same two panics, next to P / K (which stay):
+ * Cmd/Ctrl+. = bypass, Cmd/Ctrl+Shift+. = black. Matched on the physical key too (Shift+. is '>'
+ * on US layouts: commands/chord.ts). Free in the keymap, CodeMirror's default keymap and the menu.
+ */
+export const PANIC_SHOW_KEY = '.';
+export const PANIC_BYPASS_SHOW_LABEL = 'Cmd/Ctrl+.';
+export const PANIC_BLACKOUT_SHOW_LABEL = 'Cmd/Ctrl+Shift+.';
+export const PANIC_BYPASS_SHOW_PLAYWRIGHT = 'Control+Period';
+export const PANIC_BLACKOUT_SHOW_PLAYWRIGHT = 'Control+Shift+Period';
