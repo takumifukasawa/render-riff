@@ -90,7 +90,7 @@ import type { MidiInput } from '../midi/midi-input';
 import type { RenderHost } from './render-host';
 import {
   acquireDeviceRenderHost,
-  addPassRenderHost,
+  addClientRenderHost,
   deviceRenderHost,
   onDeviceRestoredRenderHost,
   renderResolutionRenderHost,
@@ -166,9 +166,6 @@ export type MidiSource = Pick<
   MidiInput,
   'slots' | 'onMidiSlots' | 'getState' | 'subscribe' | 'startLearn' | 'cancelLearn' | 'resetMapping'
 >;
-
-/** T414: the graph pass that swaps a staged `surface()` pipeline in at the frame boundary. */
-export const SURFACE_SLOT_PASS = 'surface-slot';
 
 /** Functions applied through host user pipelines (T409 post, T414 surface). */
 const USER_PASS_FUNCTION_IDS = [
@@ -250,19 +247,16 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   appliers.set(FIELD_FUNCTION_ID, (text) => applyFieldUpdate(text));
 
   // T414: the scene meshes' `surface()` slot: lives as long as the service (the stage-3 view
-  // reads its current pipeline; the swap runs every frame in any view, so an apply resolves
-  // while the stage-3 view is closed too)
+  // reads its current pipeline; the swap runs at every host frame boundary, so an apply
+  // resolves while the stage-3 view is closed too)
   const surfaceSlot = createUserFragment({
     label: 'surface slot',
     device: () => deviceRenderHost(d.host),
     acquire: () => acquireDeviceRenderHost(d.host),
     build: buildSurfacePipeline,
   });
-  addPassRenderHost(d.host, {
-    name: SURFACE_SLOT_PASS,
-    queue: 'opaque',
-    prepareFrame: () => surfaceSlot.swap(),
-  });
+  // a host client (runs before every graph frame), not a graph pass: no view lists it
+  addClientRenderHost(d.host, { order: -100, frame: () => surfaceSlot.swap() });
 
   // T409: the post chain's user pipelines (grade slot, full fragment pass) live on the host
   const userPasses = compiler
