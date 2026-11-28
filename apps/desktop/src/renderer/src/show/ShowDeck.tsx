@@ -65,11 +65,17 @@ function Fader({ f, armed }: { f: FaderSpec; armed: boolean }) {
           : 'border-vj-control-border bg-vj-control-bg'
       } ${armed ? 'cursor-pointer hover:brightness-125' : 'cursor-default'}`}
     >
-      <span
-        className="text-vj-control-fg w-full truncate font-semibold"
-        data-testid={`deck-fader-label-${f.slot}`}
-      >
-        {f.label}
+      <span className="flex w-full min-w-0 items-baseline gap-1.5">
+        <span className="text-vj-panel-fg-muted shrink-0 font-mono" data-slot="fader-slot">
+          {f.slot + 1}
+        </span>
+        <span
+          className="text-vj-control-fg min-w-0 truncate font-semibold"
+          data-testid={`deck-fader-label-${f.slot}`}
+          title={f.param ?? 'unbound'}
+        >
+          {f.label}
+        </span>
       </span>
       <span
         className="border-vj-control-border relative h-3 w-full overflow-hidden rounded-sm border"
@@ -82,8 +88,8 @@ function Fader({ f, armed }: { f: FaderSpec; armed: boolean }) {
         <span className="bg-vj-meter absolute inset-y-0 left-0" style={{ width: `${pct}%` }} />
       </span>
       <span className="text-vj-panel-fg-muted flex w-full min-w-0 justify-between gap-1 font-mono">
-        <span className="truncate">{f.learning ? 'learning…' : `${f.slot + 1} · ${f.cc}`}</span>
-        <span>{f.valueText}</span>
+        <span className="truncate">{f.learning ? 'learning…' : f.cc}</span>
+        <span className="shrink-0">{f.valueText}</span>
       </span>
     </button>
   );
@@ -176,7 +182,7 @@ export function ShowDeck({ presetId }: ShowDeckProps) {
           </div>
         </Group>
         <Group title="Later" testId="deck-reserved">
-          <div className="grid grid-cols-2 gap-1">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-1">
             {RESERVED_DECK_ITEMS.map((r) => (
               <button
                 key={r.id}

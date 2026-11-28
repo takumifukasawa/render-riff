@@ -69,7 +69,7 @@ export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
     direction: 'column',
     children: [
       { kind: 'tabs', panels: [P.code] },
-      { kind: 'tabs', panels: [P.showDeck], size: 210 },
+      { kind: 'tabs', panels: [P.showDeck], size: 230 },
     ],
   },
 };

@@ -21,7 +21,8 @@ test('F5 switches Show <-> Production; the code editor is not remounted', async 
   await expect.poll(() => uiLayout(editor)).toBe('show');
   await expect(editor.locator('.cm-editor')).toHaveCount(1);
   await expect(tab(editor, 'Code')).toBeVisible();
-  await expect(tab(editor, 'Inspector')).toBeVisible();
+  await expect(tab(editor, 'Deck')).toBeVisible(); // U06: the show deck under the stage
+  await expect(tab(editor, 'Inspector')).toHaveCount(0); // U06: in Production only
   await expect(tab(editor, 'Controls')).toHaveCount(0); // U03: replaced by Inspector + Developer
   await expect(tab(editor, 'Developer')).toHaveCount(0); // no developer readouts in Show
   await expect(tab(editor, 'Hierarchy')).toHaveCount(0);
@@ -38,6 +39,7 @@ test('F5 switches Show <-> Production; the code editor is not remounted', async 
     await expect(tab(editor, t), t).toBeVisible();
   for (const t of ['Assets', 'Developer', 'Inspector'])
     await expect(tab(editor, t), t).toBeVisible();
+  await expect(tab(editor, 'Deck')).toHaveCount(0); // U06: Show only
   await expect(tab(editor, 'Controls')).toHaveCount(0);
   await expect(editor.locator('.cm-editor[data-u02="1"]')).toBeVisible();
   await expect(editor.locator('.cm-editor')).toHaveCount(1);

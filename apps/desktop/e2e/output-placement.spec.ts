@@ -4,8 +4,17 @@
 import type { ElectronApplication } from '@playwright/test';
 import { FULLSCREEN_PLAYWRIGHT } from '../src/shared/fullscreen-key';
 import { expect, test } from './fixtures';
+import { toLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
+
+// U06: the placement controls are in the Inspector (Production); leave the editor on Show
+test.beforeEach(async ({ hook }) => {
+  await toLayout(hook.editor, 'production');
+});
+test.afterEach(async ({ hook }) => {
+  await toLayout(hook.editor, 'show');
+});
 
 const outputState = (app: ElectronApplication) =>
   app.evaluate(({ BrowserWindow, screen }) => {

@@ -1,0 +1,201 @@
+// U06 (decision 0013 "Show"): the Show layout's performance deck under the stage, in place of the
+// inspector strip. MIDI fader banks A / B generated from the params MIDI bindings (+ Learn through
+// the existing `midi.learn` path), editor look buttons (the same command as Cmd/Ctrl+1..9), the
+// output state, and reserved (disabled, labelled) places for later stages. Show sizes: targets
+// >= 32 px, text >= 12 px; the deck never overflows horizontally (1440 and 760 px editor width).
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, test, type Hook } from './fixtures';
+import { toLayout, uiLayout } from './ui';
+
+test.describe.configure({ mode: 'serial' });
+
+/** Optional: screenshots of the Show layout at both widths (U06_SHOT=<dir>). */
+const shot = process.env['U06_SHOT'];
+
+const deck = (p: Page) => p.getByTestId('show-deck');
+const fader = (p: Page, slot: number) => deck(p).getByTestId(`deck-fader-${slot}`);
+const label = (p: Page, slot: number) => deck(p).getByTestId(`deck-fader-label-${slot}`);
+
+/** Editor window content width (main process): sets it, returns the previous one. */
+async function setEditorWidth(hook: Hook, width: number | null): Promise<number> {
+  return hook.app.evaluate(({ BrowserWindow }, w) => {
+    const win = BrowserWindow.getAllWindows().find((x) =>
+      x.webContents.getURL().includes('role=editor'),
+    )!;
+    const [cw, ch] = win.getContentSize() as [number, number];
+    if (w !== null) win.setContentSize(w, ch);
+    return cw;
+  }, width);
+}
+
+test.beforeEach(async ({ hook }) => {
+  await toLayout(hook.editor, 'show');
+  await expect(deck(hook.editor)).toBeVisible();
+});
+
+test('the deck shows bank A: one fader per slot 1-8 with its bound param label, value and CC', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  await expect(deck(editor).getByTestId('deck-bank-A')).toHaveAttribute('aria-pressed', 'true');
+  await expect(deck(editor).locator('[data-testid^="deck-fader-label-"]')).toHaveCount(8);
+  for (let i = 0; i < 8; i++) await expect(fader(editor, i), `slot ${i + 1}`).toBeVisible();
+  await expect(fader(editor, 8)).toHaveCount(0);
+  // midi/targets.config.json slots 0..7, labelled with the params' declared labels
+  await expect(label(editor, 0)).toHaveText('pointcloud Throttle');
+  await expect(fader(editor, 0)).toHaveAttribute('data-param', 'vfx.pointcloud.throttle');
+  await expect(label(editor, 1)).toHaveText('person opacity');
+  await expect(label(editor, 2)).toHaveText('background opacity');
+  await expect(label(editor, 7)).toHaveText('field on');
+  // the slot number, its CC (default nanoKONTROL2 mapping: knobs CC 16..23) and the value
+  await expect(fader(editor, 0)).toContainText('ch1 cc16');
+  await expect(fader(editor, 0).locator('[data-slot="fader-slot"]')).toHaveText('1');
+  await expect(fader(editor, 0)).toContainText(/\d+%/);
+  await expect(fader(editor, 0).getByRole('meter')).toHaveAttribute('aria-valuenow', /^\d+$/);
+});
+
+test('the bank switch shows bank B (slots 9-16) and back', async ({ hook }) => {
+  const { editor } = hook;
+  const b = deck(editor).getByTestId('deck-bank-B');
+  try {
+    await b.click();
+    await expect(b).toHaveAttribute('aria-pressed', 'true');
+    await expect(deck(editor).getByTestId('deck-bank-A')).toHaveAttribute('aria-pressed', 'false');
+    await expect(fader(editor, 0)).toHaveCount(0);
+    for (let i = 8; i < 16; i++) await expect(fader(editor, i), `slot ${i + 1}`).toBeVisible();
+    await expect(label(editor, 8)).toHaveText('crop offset');
+    await expect(fader(editor, 8)).toContainText('ch1 cc0');
+    await expect(label(editor, 11)).toHaveText('panic');
+    await expect(label(editor, 12)).toHaveText('unbound');
+  } finally {
+    await deck(editor).getByTestId('deck-bank-A').click();
+  }
+  await expect(fader(editor, 0)).toBeVisible();
+});
+
+test('Learn arms the faders; a fader then starts MIDI learn for its slot; Learn again cancels', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  const learn = deck(editor).getByTestId('deck-learn');
+  await expect(learn).toHaveAttribute('aria-pressed', 'false');
+  await expect(fader(editor, 2)).toBeDisabled(); // not armed: a click does nothing
+  try {
+    await learn.click();
+    await expect(learn).toHaveAttribute('aria-pressed', 'true');
+    await fader(editor, 2).click();
+    // the output side's MIDI input reports the learning slot back (`midi.state`)
+    await expect(fader(editor, 2)).toHaveAttribute('aria-pressed', 'true');
+    await expect(fader(editor, 2)).toContainText('learning');
+  } finally {
+    if ((await learn.getAttribute('aria-pressed')) === 'true') await learn.click();
+  }
+  await expect(learn).toHaveAttribute('aria-pressed', 'false');
+  await expect(fader(editor, 2)).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('an editor look button changes the look like Cmd/Ctrl+2 (command look.preset)', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  const fontSize = () =>
+    editor.evaluate(() => document.documentElement.style.getPropertyValue('--vj-font-size'));
+  const dense = deck(editor).getByTestId('deck-look-dense');
+  const clear = deck(editor).getByTestId('deck-look-clear');
+  await expect(dense).toHaveAttribute('title', /Cmd\/Ctrl\+2/);
+  await clear.click();
+  await expect.poll(fontSize).toBe('16px');
+  try {
+    await dense.click();
+    await expect.poll(fontSize).toBe('12px'); // the Dense preset, as Cmd/Ctrl+2 sets it
+    await expect(dense).toHaveAttribute('aria-pressed', 'true');
+    await expect(clear).toHaveAttribute('aria-pressed', 'false');
+    // and the key drives the same state the buttons show
+    await editor.keyboard.press('ControlOrMeta+1');
+    await expect(clear).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    await clear.click(); // leave the persisted preset at the default
+  }
+  await expect.poll(fontSize).toBe('16px');
+});
+
+test('reserved places (set list / Go, BPM / Tap, audio level, elapsed) are disabled and labelled', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  const want: Record<string, RegExp> = {
+    setlist: /Set list/,
+    bpm: /BPM/,
+    audio: /Audio level/,
+    elapsed: /Elapsed/,
+  };
+  for (const [id, text] of Object.entries(want)) {
+    const r = deck(editor).getByTestId(`deck-reserved-${id}`);
+    await expect(r, id).toBeDisabled();
+    await expect(r, id).toHaveText(text);
+    await expect(r, id).toHaveAttribute('title', /later/);
+  }
+  await expect(deck(editor).getByTestId('deck-reserved-setlist')).toHaveAttribute(
+    'title',
+    /Option\+1\.\.9.*Enter/,
+  );
+  // the output state (from the placement + the HUD fps), and no second copy of the panics
+  await expect(deck(editor).getByTestId('deck-output-state')).toContainText(/windowed|fullscreen/);
+  await expect(deck(editor).getByTestId('panic-bypass')).toHaveCount(0);
+  await expect(deck(editor).getByTestId('panic-black')).toHaveCount(0);
+});
+
+test('Show sizes: deck targets >= 32 px, deck text >= 12 px', async ({ hook }) => {
+  const { editor } = hook;
+  const bad = await deck(editor).evaluate((root) => {
+    const small: string[] = [];
+    for (const el of root.querySelectorAll<HTMLElement>('button')) {
+      const r = el.getBoundingClientRect();
+      if (r.height < 32 || r.width < 32)
+        small.push(`${el.dataset['testid'] ?? el.textContent}: ${r.width}x${r.height}`);
+    }
+    for (const el of root.querySelectorAll<HTMLElement>('*')) {
+      const hasText = [...el.childNodes].some(
+        (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '',
+      );
+      const px = parseFloat(getComputedStyle(el).fontSize);
+      if (hasText && px < 12) small.push(`text "${el.textContent}": ${px}px`);
+    }
+    return small;
+  });
+  expect(bad).toEqual([]);
+});
+
+test('no horizontal overflow of the deck at 1440 and at 760 px editor width', async ({ hook }) => {
+  const { editor } = hook;
+  const was = await setEditorWidth(hook, null);
+  try {
+    for (const width of [1440, 760]) {
+      await setEditorWidth(hook, width);
+      await expect.poll(() => editor.evaluate(() => window.innerWidth)).toBe(width);
+      await expect.poll(() => uiLayout(editor)).toBe('show');
+      // the deck and its dock panel host: nothing wider than the box, no child past its right edge
+      const over = async () =>
+        editor.evaluate(() => {
+          const root = document.querySelector<HTMLElement>('[data-testid="show-deck"]')!;
+          const host = root.closest<HTMLElement>('[data-panel="show-deck"]')!;
+          const right = root.getBoundingClientRect().right + 0.5;
+          const out = [...root.querySelectorAll<HTMLElement>('*')]
+            .filter((el) => el.getBoundingClientRect().right > right)
+            .map((el) => el.dataset['testid'] ?? el.tagName);
+          return {
+            deck: root.scrollWidth - root.clientWidth,
+            host: host.scrollWidth - host.clientWidth,
+            out,
+          };
+        });
+      await expect.poll(over, { message: `${width} px` }).toEqual({ deck: 0, host: 0, out: [] });
+      for (let i = 0; i < 8; i++) await expect(fader(editor, i)).toBeVisible();
+      await expect(deck(editor).getByTestId('deck-reserved-elapsed')).toBeVisible();
+      if (shot) await editor.screenshot({ path: join(shot, `u06-show-${width}.png`) });
+    }
+  } finally {
+    await setEditorWidth(hook, was);
+  }
+});

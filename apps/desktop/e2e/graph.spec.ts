@@ -3,6 +3,7 @@
 // the render resolution, the letterboxed present, `native` = pixel-identical to the render
 // target, and that only an explicit resolution change reallocates the targets.
 import { expect, test } from './fixtures';
+import { withLayout } from './ui';
 import type { Page } from '@playwright/test';
 
 const json = (page: Page) => page.evaluate(() => window.__renderRiffTest!.graph.json());
@@ -80,18 +81,21 @@ test('window resize reconfigures only the canvas; the HUD control reallocates on
   expect(await version(page)).toBe(v0);
   expect((await stage1(page))?.renderSize).toEqual({ width: 1920, height: 1080 });
 
-  await editor.getByTestId('render-resolution-720p').click();
-  await expect
-    .poll(async () => (await stage1(page))?.renderSize)
-    .toEqual({ width: 1280, height: 720 });
-  const v1 = await version(page);
-  expect(v1).not.toBe(v0);
-  await hook.waitFrames(20);
-  expect(await version(page)).toBe(v1); // once, not per frame
-  await expect(editor.getByTestId('render-resolution-720p')).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  // U06: the resolution buttons are in the Inspector (Production)
+  await withLayout(editor, 'production', async () => {
+    await editor.getByTestId('render-resolution-720p').click();
+    await expect
+      .poll(async () => (await stage1(page))?.renderSize)
+      .toEqual({ width: 1280, height: 720 });
+    const v1 = await version(page);
+    expect(v1).not.toBe(v0);
+    await hook.waitFrames(20);
+    expect(await version(page)).toBe(v1); // once, not per frame
+    await expect(editor.getByTestId('render-resolution-720p')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
   await page.setViewportSize(vp);
 });
 
