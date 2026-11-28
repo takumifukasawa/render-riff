@@ -1,5 +1,6 @@
 // T309: the editor switches between editable functions (stage-1 acceleration = the free-particles
-// lane, and the PointCloud lane's `update`). Real keyboard / select input against the built app;
+// lane, and the PointCloud lane's `update`). Real keyboard / tab input (U05: function tabs above the
+// code editor, the ones that do not fit in a "More" menu) against the built app;
 // each function applies on its own and keeps its unsaved edits across switches. The stage-3 view is
 // opened (STAGE3_TOGGLE key) so the lane has a GPU; sketch files (in the temp root) are reset afterwards.
 import { readFile, rm, writeFile } from 'node:fs/promises';
@@ -7,6 +8,7 @@ import { join } from 'node:path';
 import { BASE_GLSL, FAST_GLSL, expect, test } from './fixtures';
 import { DEFAULT_FULL_PASS_GLSL, DEFAULT_GRADE_GLSL } from '@render-riff/render-graph/standard';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
+import type { Page } from '@playwright/test';
 
 const FREE = 'free-particles.acceleration';
 const LANE = 'vfx.pointcloud.update';
@@ -24,6 +26,40 @@ vec3 update(vec3 position, vec3 velocity, float age, float lifetime, float time)
 const LANE_BROKEN = LANE_EDIT.replace('vec3(0.0, 1.0, 0.0)', 'nope');
 
 test.describe.configure({ mode: 'serial' });
+
+/** The More menu of the function tabs (null when every tab fits). */
+async function openMore(page: Page) {
+  const more = page.locator('[data-slot="function-tabs-more"]');
+  if ((await more.count()) === 0) return null;
+  await more.click();
+  const menu = page.getByRole('menu', { name: 'More functions' });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** Labels of every function tab, including those in the More menu. */
+async function functionLabels(page: Page): Promise<string[]> {
+  const tabs = page.getByRole('tablist', { name: 'Editable functions' }).getByRole('tab');
+  const labels = await tabs.allTextContents();
+  const menu = await openMore(page);
+  if (menu) {
+    labels.push(...(await menu.getByRole('menuitem').allTextContents()));
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+  }
+  return labels;
+}
+
+/** Click a function's tab (or its More menu item when the tab does not fit). */
+async function selectFunctionTab(page: Page, id: string): Promise<void> {
+  const tab = page.locator(`[role="tab"][data-function-id="${id}"]`);
+  if ((await tab.count()) > 0) await tab.click();
+  else await (await openMore(page))!.locator(`[data-function-id="${id}"]`).click();
+  await expect(page.locator(`[role="tab"][data-function-id="${id}"]`)).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+}
 
 let freeOriginal = '';
 let laneOriginal: string | null = null;
@@ -51,13 +87,10 @@ test.afterEach(async ({ hook }) => {
   else await writeFile(fieldFile, fieldOriginal);
 });
 
-test('the switcher lists the stage-1 function and every lane update', async ({ hook }) => {
+test('the function tabs list the stage-1 function and every lane update', async ({ hook }) => {
   const list = await hook.editor.evaluate(() => window.__renderRiffTest!.functions!.list());
   expect(list.map((f) => f.id)).toEqual(expect.arrayContaining([FREE, LANE]));
-  const options = await hook.editor
-    .getByLabel('Editable function')
-    .locator('option')
-    .allTextContents();
+  const options = await functionLabels(hook.editor);
   expect(options.join('|')).toContain('Free particles');
   expect(options.join('|')).toContain('update');
 });
@@ -73,7 +106,6 @@ test('switch between the free-particles acceleration and a lane update; both app
       page.evaluate((i) => window.__renderRiffTest!.functions!.diagnostics(i).length, id),
   });
   const f = fns();
-  const select = page.getByLabel('Editable function');
   const editor = page.locator('.cm-content');
   // Dev hook of the VFX layer (stage3/vfx/dev.ts), installed with the test hooks.
   const laneRev = () =>
@@ -97,7 +129,7 @@ test('switch between the free-particles acceleration and a lane update; both app
   await expect.poll(f.dirty).toEqual([FREE]);
 
   // Switch to the lane: its own file text, the stage-1 edit stays parked.
-  await select.selectOption(LANE);
+  await selectFunctionTab(page, LANE);
   await expect.poll(f.active).toBe(LANE);
   await expect(editor).toContainText('vec3 update(', { timeout: 10_000 });
   await expect(editor).not.toContainText('* 4.0');
@@ -121,7 +153,7 @@ test('switch between the free-particles acceleration and a lane update; both app
   await expect(page.getByRole('list', { name: 'Diagnostics' })).toBeVisible();
 
   // Back to the stage-1 function: unsaved edit restored, no lane diagnostics shown, apply works.
-  await select.selectOption(FREE);
+  await selectFunctionTab(page, FREE);
   await expect(editor).toContainText('* 4.0', { timeout: 10_000 });
   await expect(page.getByRole('list', { name: 'Diagnostics' })).toHaveCount(0);
   const revBefore = (await hook.stats()).computeRevision;
@@ -133,7 +165,7 @@ test('switch between the free-particles acceleration and a lane update; both app
   expect(await f.diags(FREE)).toBe(0);
 
   // The lane's error is still there when switching back to it, with its text.
-  await select.selectOption(LANE);
+  await selectFunctionTab(page, LANE);
   await expect(editor).toContainText('nope', { timeout: 10_000 });
   await expect(page.getByRole('list', { name: 'Diagnostics' })).toBeVisible();
 
@@ -147,7 +179,7 @@ test('switch between the free-particles acceleration and a lane update; both app
   await page.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT); // close the stage-3 view again
 });
 
-// Every registered function lists in the switcher and applies by itself (log evidence: one line per
+// Every registered function lists in the function tabs and applies by itself (log evidence: one line per
 // function with its status), the stage-1 acceleration, each lane's update and the field's update.
 test('every editable function applies: free-particles, each lane update, field fieldUpdate', async ({
   hook,
@@ -165,10 +197,7 @@ test('every editable function applies: free-particles, each lane update, field f
   expect(ids.filter((i) => i.startsWith('vfx.') && i.endsWith('.update')).length).toBeGreaterThan(
     0,
   );
-  const options = await hook.editor
-    .getByLabel('Editable function')
-    .locator('option')
-    .allTextContents();
+  const options = await functionLabels(hook.editor);
   expect(options.join('|')).toContain('fieldUpdate');
 
   const fieldRev = () =>

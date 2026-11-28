@@ -40,4 +40,6 @@ export const CHANNELS = {
   /** U02: editor -> main, the docking layout state (`<userData>/ui-layout.json`). Editor only. */
   uiLayoutLoad: 'ui-layout:load',
   uiLayoutSave: 'ui-layout:save',
+  /** U05: editor -> main, the `.cube` LUTs under the sketches root (Assets panel). Editor only. */
+  assetsListLuts: 'assets:list-luts',
 } as const;

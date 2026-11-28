@@ -1,7 +1,8 @@
 import { watch, type FSWatcher } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { MAX_CODE_BYTES } from '../shared/ipc-validation';
+import type { LutFileInfo } from '../shared/preload-api';
 
 export const SKETCH_FILE = 'acceleration.glsl';
 
@@ -219,6 +220,29 @@ function unwatchSketchFiles(self: SketchFiles, key: string): void {
   clearTimeout(entry.timer);
   entry.watcher.close();
   self.watchers.delete(key);
+}
+
+/** Most LUT files `listLutsSketchFiles` returns (the Assets panel is a plain list). */
+export const MAX_LISTED_LUTS = 256;
+
+/**
+ * The `.cube` files the grade LUT can load (`<sketch>/<name>.cube`, U05 Assets panel): one level
+ * under the root, names as `load` accepts them, plain files and directories only (symlinks are
+ * skipped so nothing outside the sketch folders is listed). Sorted by path, capped.
+ */
+export async function listLutsSketchFiles(self: SketchFiles): Promise<LutFileInfo[]> {
+  const dirs = await readdir(self.root, { withFileTypes: true }).catch(() => []);
+  const out: LutFileInfo[] = [];
+  for (const d of dirs.filter((x) => x.isDirectory() && NAME_RE.test(x.name))) {
+    const entries = await readdir(join(self.root, d.name), { withFileTypes: true }).catch(() => []);
+    for (const f of entries) {
+      if (!f.isFile() || !f.name.endsWith('.cube') || !SKETCH_FILE_RE.test(f.name)) continue;
+      const st = await lstat(join(self.root, d.name, f.name)).catch(() => null);
+      if (st?.isFile()) out.push({ path: `${d.name}/${f.name}`, bytes: st.size });
+    }
+  }
+  out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return out.slice(0, MAX_LISTED_LUTS);
 }
 
 export function disposeSketchFiles(self: SketchFiles): void {
