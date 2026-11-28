@@ -135,3 +135,8 @@ The orchestrator ran `git merge ... | grep CONFLICT; orca worktree rm --delete-b
 
 ## Implementer instruction files in the scratchpad vanish on reboot (2026-11-28)
 A power loss cleared `/private/tmp/...` (the session scratchpad), so a later implementer found its shared instruction file missing and stopped. If an agent reports missing instruction files, first look in `.harness/state/instructions/` (gitignored copy) and recover from there; keep the copy there whenever the scratchpad version changes.
+
+## 2026-11-28 The app "gets heavy" after ~10 min with nothing changing (P01)
+- Symptom: left open, the output drops from 120 fps to ~40 fps after about 9 minutes; the GPU frame span goes from ~6 ms to 100+ ms while the app's CPU use FALLS (GPU-bound). Memory, DOM, listeners and timers stay flat.
+- Cause: the stage-1 particle dynamics collapsed: a damped field whose force does not depend on each particle's own position enough pulls every particle onto one trajectory, and drawing 1M additive points into the same few pixels serialises on the GPU (a damped spring collapsing in seconds: 6 ms -> 380 ms). The boot default (fixtures/acceleration-default.glsl) did this; any user shader that is dissipative and position-poor does the same.
+- Fix / if it recurs: first look at the particles' spread, not at memory: `node scripts/soak-ui.mjs --mode idle --minutes 15` prints the particle radius spread next to the frame span (run it under `caffeinate -dims`: a locked display throttles frames too and looks the same). The default is guarded by `fixtures/default-spread.test.ts`. `frontmost-watch.sh` exit 3 names the Electron pid: other Electron apps on the machine trigger it too.
