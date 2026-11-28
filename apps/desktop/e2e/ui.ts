@@ -8,6 +8,15 @@ import { expect } from './fixtures';
 export const uiLayout = (p: Page) => p.locator('[data-ui-layout]').getAttribute('data-ui-layout');
 export const dockTab = (p: Page, title: string) => p.locator('.dv-tab', { hasText: title });
 
+/**
+ * Clicks a dock tab and waits until it is the active one: dockview applies the click a moment
+ * later, and a layout switch before that would save the previous tab as active.
+ */
+export async function activateTab(p: Page, title: string): Promise<void> {
+  await dockTab(p, title).click();
+  await expect(dockTab(p, title)).toHaveClass(/dv-active-tab/);
+}
+
 /** Switch the editor to layout `name` (F5 toggles Show <-> Production). */
 export async function toLayout(editor: Page, name: 'show' | 'production'): Promise<void> {
   if ((await uiLayout(editor)) !== name) await editor.keyboard.press('F5');
@@ -21,12 +30,12 @@ export async function toLayout(editor: Page, name: 'show' | 'production'): Promi
 export async function withDeveloper<T>(editor: Page, body: () => Promise<T>): Promise<T> {
   const was = (await uiLayout(editor)) as 'show' | 'production';
   await toLayout(editor, 'production');
-  await dockTab(editor, 'Developer').click();
+  await activateTab(editor, 'Developer');
   await expect(editor.locator('[data-slot="developer"]')).toBeVisible();
   try {
     return await body();
   } finally {
-    await dockTab(editor, 'Console').click();
+    await activateTab(editor, 'Console');
     await toLayout(editor, was);
   }
 }

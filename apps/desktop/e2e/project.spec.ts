@@ -5,6 +5,7 @@
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
+import { activateTab } from './ui';
 import { BASE_GLSL, UNDEFINED_VAR_GLSL, expect, test, type Hook } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
@@ -128,7 +129,7 @@ test('Assets panel: LUTs and recordings listed; choosing a LUT loads it as the g
     await lutField.press('Enter');
     await expect(lutField).toHaveValue('', { timeout: 20_000 });
     rmSync(dir, { recursive: true, force: true });
-    if ((await uiLayout(editor)) === 'production') await dockTab(editor, 'Console').click();
+    if ((await uiLayout(editor)) === 'production') await activateTab(editor, 'Console');
   }
 });
 

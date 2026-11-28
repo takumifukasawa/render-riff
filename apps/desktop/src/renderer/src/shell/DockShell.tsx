@@ -229,11 +229,14 @@ export function DockShell({ registry, layout, docks, onChange }: DockShellProps)
 
   const onReady = (e: DockviewReadyEvent) => {
     apiRef.current = e.api;
-    e.api.onDidLayoutChange(() => {
+    const save = () => {
       const name = shown.current;
       if (loading.current || !name) return;
       latest.current.onChange(name, e.api.toJSON() as unknown as DockJson);
-    });
+    };
+    e.api.onDidLayoutChange(save);
+    // a tab click inside a group changes no layout, but the active tab is part of the saved state
+    e.api.onDidActivePanelChange(save);
     show(e.api, latest.current.layout);
   };
 
