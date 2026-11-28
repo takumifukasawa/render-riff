@@ -1,7 +1,8 @@
 /**
  * The manual borderless-fullscreen toggle key of the output window (T423, decision 0011 #5
  * amendment). ONE place for the chord; the output page's keymap row (commands/keymap.ts,
- * `output.toggleFullscreen`), the operator panel tooltip and the e2e specs derive from it.
+ * `output.toggleFullscreen`), the Inspector's Output section tooltip
+ * (`ui/OutputPlacementControl.tsx`) and the e2e specs derive from it.
  *
  * Cmd/Ctrl+Shift+F. Taken elsewhere: Cmd/Ctrl+Shift+P / K (panic), +C (stage-3 view), +L (layout),
  * +D (capture debug view); Cmd+Shift+3/4/5 are macOS screenshots; Cmd+Ctrl+F is macOS NATIVE
