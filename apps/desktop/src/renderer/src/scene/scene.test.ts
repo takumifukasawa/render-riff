@@ -240,6 +240,50 @@ describe('scene autosave', () => {
     expect(saved).toHaveLength(1);
   });
 
+  it('a flush sends the latest save at once while an earlier save is still in flight (R412)', async () => {
+    // pagehide during a debounced save's round trip: the page may die before that save answers,
+    // so the flush must not wait for it (main serialises the writes per file, in send order)
+    const sent: number[] = [];
+    let answerFirst!: () => void;
+    const store = createEditorScene('main', scene(ent('a')));
+    const a = createSceneAutosave(store, {
+      save: (_n, s) => {
+        sent.push(s.entities[0]!.transform.t[0]);
+        return sent.length === 1 ? new Promise<void>((r) => (answerFirst = r)) : Promise.resolve();
+      },
+    });
+    applyEditorScene(store, setX('a', 1));
+    const first = flushSceneAutosave(a); // the debounce fired; main has not answered yet
+    applyEditorScene(store, setX('a', 2));
+    const last = flushSceneAutosave(a); // pagehide
+    expect(sent).toEqual([1, 2]); // both IPC messages left synchronously
+    let done = false;
+    void last.then(() => (done = true));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(done).toBe(false); // the chain still covers the first save
+    answerFirst();
+    await first;
+    await last;
+    expect(done).toBe(true);
+    expect(a.saves).toBe(2);
+  });
+
+  it('a save that throws synchronously is reported and stays pending', async () => {
+    const errors: unknown[] = [];
+    const store = createEditorScene('main', scene(ent('a')));
+    const a = createSceneAutosave(store, {
+      save: () => {
+        throw new Error('no api');
+      },
+      onError: (e) => void errors.push(e),
+    });
+    applyEditorScene(store, setX('a', 1));
+    await flushSceneAutosave(a);
+    expect(errors).toHaveLength(1);
+    expect(a.pending).toBe(true);
+  });
+
   it('a load is not saved back', async () => {
     const saved: Scene[] = [];
     const store = createEditorScene('main', scene(ent('a')));

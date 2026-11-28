@@ -53,6 +53,8 @@ export interface SceneStateView {
   origin?: string;
   canUndo?: boolean;
   canRedo?: boolean;
+  /** Editor: undo steps recorded (R412: a drag is exactly one). */
+  undoDepth?: number;
 }
 
 /** SC01: the editor's scene document (EDITOR window) / the output's mirror (OUTPUT window). */

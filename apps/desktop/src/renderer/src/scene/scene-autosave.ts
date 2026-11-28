@@ -1,8 +1,10 @@
 /**
  * EDITOR window: autosave of the authored scene (SC01, decision 0014 Q19). A change to the scene
  * layer arms a short debounce; while a transaction is open (a drag) nothing is saved until it is
- * committed. Saves are serialized and always write the latest scene. `flushSceneAutosave` saves at
- * once (pagehide: the IPC message leaves before the page goes). Runtime-layer changes never save.
+ * committed. Every save sends the latest scene at once (the IPC message leaves synchronously, so
+ * a pagehide flush reaches main even while an earlier save is still waiting for its answer, R412);
+ * main serialises the writes per file in arrival order (main/scene-ipc.ts), so the last one sent
+ * wins. `chain` settles when every save sent so far has. Runtime-layer changes never save.
  */
 import type { Scene } from '@render-riff/scene';
 import { subscribeEditorScene, type EditorScene } from './scene-store';
@@ -76,12 +78,17 @@ export function flushSceneAutosave(a: SceneAutosave): Promise<void> {
   const name = a.store.name;
   const scene = a.store.doc.scene;
   a.saves++;
-  a.chain = a.chain
-    .then(() => a.deps.save(name, scene))
-    .catch((e: unknown) => {
-      a.pending = true; // try again with the next change / flush
-      (a.deps.onError ?? ((x) => console.warn('[scene] autosave failed', x)))(e);
-    });
+  let sent: Promise<void>;
+  try {
+    sent = a.deps.save(name, scene); // now, not after the previous save answered
+  } catch (e) {
+    sent = Promise.reject(e);
+  }
+  const settled = sent.catch((e: unknown) => {
+    a.pending = true; // try again with the next change / flush
+    (a.deps.onError ?? ((x) => console.warn('[scene] autosave failed', x)))(e);
+  });
+  a.chain = Promise.all([a.chain, settled]).then(() => {});
   return a.chain;
 }
 

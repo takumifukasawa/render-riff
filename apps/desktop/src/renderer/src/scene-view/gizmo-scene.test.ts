@@ -4,8 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Entity, Scene } from '@render-riff/scene';
 import { applyEditorScene, createEditorScene, undoEditorScene } from '../scene/scene-store';
-import { cubeEntity } from '../scene/scene-tree';
-import { WORLD_BASIS, xformPoint, type Ray, type V3 } from './gizmo-math';
+import { cubeEntity, sdfEntity } from '../scene/scene-tree';
+import { pickEntity, WORLD_BASIS, xformPoint, type Ray, type V3 } from './gizmo-math';
 import {
   beginGizmoMove,
   gizmoTargetOf,
@@ -59,6 +59,35 @@ describe('gizmo on the scene document (SC04)', () => {
     expect(highlightOf(s, runtime, worlds, 'r')).not.toBeNull(); // runtime: highlighted
     expect(highlightOf(s, runtime, worlds, 'g')).toBeNull(); // no mesh: no box
     expect(pickablesOf(s, runtime, worlds).map((p) => p.id)).toEqual(['p', 'c', 'r']);
+  });
+
+  it('picks SDF objects by their proxy box (half extents x world, R412); disabled ones are not picked', () => {
+    const sdf = (id: string, x: number, enabled?: boolean): Entity => ({
+      ...sdfEntity(id, id, null),
+      transform: { t: [x, 0, 0], r: [0, 0, 0, 1], s: [2, 1, 1] },
+      components: {
+        sdf: {
+          map: 'sphere.glsl',
+          size: [0.25, 0.5, 0.5],
+          color: [1, 1, 1],
+          ...(enabled === undefined ? {} : { enabled }),
+        },
+      },
+    });
+    const store = createEditorScene('main', scene(sdf('s', 0), sdf('off', 4, false)));
+    const { scene: sc, runtime } = store.doc;
+    const worlds = sceneWorlds(sc, runtime);
+    const items = pickablesOf(sc, runtime, worlds);
+    expect(items.map((p) => p.id)).toEqual(['s']);
+    // world x extent = scale 2 x half size 0.25 = +-0.5: x 0.45 hits, x 0.55 misses
+    expect(pickEntity(down(0.45, 0), items)?.id).toBe('s');
+    expect(pickEntity(down(0.55, 0), items)).toBeNull();
+    expect(pickEntity(down(0, 0.45), items)?.id).toBe('s');
+    expect(pickEntity(down(4, 0), items)).toBeNull();
+    // the selection box is the proxy box too, and the gizmo shows it
+    const hl = highlightOf(sc, runtime, worlds, 's')!;
+    expect(xformPoint(hl, [0.5, 0.5, 0.5]).map((v) => +v.toFixed(5))).toEqual([0.5, 0.5, 0.5]);
+    expect(gizmoTargetOf(sc, worlds, 's', 'world')!.box).toBe(true);
   });
 
   it('X drag of a child under a rotated, scaled parent: world x moves, local t written; one undo step', () => {

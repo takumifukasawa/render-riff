@@ -13,6 +13,11 @@
  * gizmo / slider drags) keeps one entry per (entity, path): many sets become one op whose inverse
  * is the value before the drag.
  *
+ * R412 rule (Unity-like): while a transaction is open (a drag in progress) undo / redo are
+ * refused (`undoSceneDoc` / `redoSceneDoc` return null, `canUndoSceneDoc` is false), so the drag
+ * stays one step and its cancel still restores. The editor's other edits are refused there too
+ * (apps/desktop scene-edits.ts `transact` / `beginValueDrag`).
+ *
  * Plain data + functions; the scenes inside are immutable (ops.ts), the doc record is mutated.
  */
 import { applySceneOps, cloneSceneOp, type SceneOp, type ScenePath } from './ops';
@@ -172,16 +177,15 @@ const inverseOf = (tx: SceneTx): SceneOp[] =>
     .reverse()
     .flatMap((e) => e.inverse);
 
-export const canUndoSceneDoc = (doc: SceneDoc): boolean =>
-  doc.undo.length > 0 || !!doc.open?.tx.entries.length;
+export const canUndoSceneDoc = (doc: SceneDoc): boolean => doc.undo.length > 0 && !doc.open;
 export const canRedoSceneDoc = (doc: SceneDoc): boolean => doc.redo.length > 0 && !doc.open;
 
 /**
- * Undo the last step (an open transaction is committed first). Returns the ops applied (for the
- * output window), or null when there is nothing to undo.
+ * Undo the last step. Returns the ops applied (for the output window), or null when there is
+ * nothing to undo or a transaction is open (R412: a drag in progress is not interrupted).
  */
 export function undoSceneDoc(doc: SceneDoc): SceneOp[] | null {
-  while (doc.open) commitSceneTx(doc);
+  if (doc.open) return null;
   const tx = doc.undo.pop();
   if (!tx) return null;
   const ops = inverseOf(tx);
@@ -195,7 +199,7 @@ export function undoSceneDoc(doc: SceneDoc): SceneOp[] | null {
   return ops;
 }
 
-/** Redo the last undone step. Returns the ops applied, or null. */
+/** Redo the last undone step. Returns the ops applied, or null (nothing to redo / a tx is open). */
 export function redoSceneDoc(doc: SceneDoc): SceneOp[] | null {
   if (doc.open) return null;
   const tx = doc.redo.pop();

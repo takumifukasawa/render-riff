@@ -35,6 +35,7 @@ export function editorSceneTestHook(): SceneTestHook {
         origin: s.loaded.origin,
         canUndo: canUndoEditorScene(s.store),
         canRedo: canRedoEditorScene(s.store),
+        undoDepth: s.store.doc.undo.length,
       };
     },
     apply: (ops, layer) => void applyEditorScene(need().store, ops, layer),

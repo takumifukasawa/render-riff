@@ -105,6 +105,11 @@ export function redoEditorScene(s: EditorScene): boolean {
 }
 
 export const canUndoEditorScene = (s: EditorScene): boolean => canUndoSceneDoc(s.doc);
+/**
+ * R412: a transaction is open (a gizmo / field drag in progress). Undo / redo and every other
+ * edit are refused until it ends (scene-edits.ts); the commands are disabled meanwhile.
+ */
+export const editorSceneBusy = (s: EditorScene): boolean => s.doc.open !== null;
 export const canRedoEditorScene = (s: EditorScene): boolean => canRedoSceneDoc(s.doc);
 
 /** Load / reload a scene: history and runtime layer are cleared (the "Stop" of decision 0014 Q31). */

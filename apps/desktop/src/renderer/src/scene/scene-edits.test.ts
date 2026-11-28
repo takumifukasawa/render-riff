@@ -2,9 +2,16 @@
 // refused edits change nothing and record nothing; a drag-scrub is one coalesced step and Escape
 // (cancel) puts the value back. The editor hook re-renders on changes (subscribeEditorSceneView).
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_ENTITY_IDS, defaultScene, type Entity, type Scene } from '@render-riff/scene';
+import {
+  DEFAULT_ENTITY_IDS,
+  defaultScene,
+  validateScene,
+  type Entity,
+  type Scene,
+} from '@render-riff/scene';
 import {
   addCube,
+  addEntity,
   beginValueDrag,
   deleteEntities,
   duplicateEntities,
@@ -16,7 +23,9 @@ import {
 import { cubeEntity } from './scene-tree';
 import {
   applyEditorScene,
+  canUndoEditorScene,
   createEditorScene,
+  editorSceneBusy,
   loadEditorScene,
   redoEditorScene,
   subscribeEditorScene,
@@ -95,6 +104,55 @@ describe('scene edits (SC03)', () => {
     undoEditorScene(store);
     expect(ids(store.doc.scene)).toEqual([a, b]);
     expect(c).toBeTruthy();
+  });
+
+  it('Add > Light / Grid / Particles / Capture Source (R412): a deleted default comes back as it was', () => {
+    const { store } = make(defaultScene());
+    const def = (id: string) => structuredClone(byId(defaultScene(), id));
+    const kinds = [
+      ['directionalLight', DEFAULT_ENTITY_IDS.sun],
+      ['grid', DEFAULT_ENTITY_IDS.grid],
+      ['particles', DEFAULT_ENTITY_IDS.particles],
+      ['captureSource', DEFAULT_ENTITY_IDS.captureSource],
+    ] as const;
+    for (const [, id] of kinds) expect(deleteEntities(store, [id])).toBe(true);
+    expect(store.doc.scene.entities).toHaveLength(0);
+    for (const [kind, id] of kinds) {
+      // the default's own id is free again: the entity is the default one (id, name, transform)
+      expect(addEntity(store, kind, null)).toBe(id);
+      expect(byId(store.doc.scene, id)).toEqual(def(id));
+    }
+    expect(store.doc.undo).toHaveLength(8); // one step each
+    // a second one: a fresh (never reserved) id, a unique name, the same components
+    const reserved = new Set<string>(Object.values(DEFAULT_ENTITY_IDS));
+    for (const [kind, id] of kinds) {
+      const n = addEntity(store, kind, null)!;
+      expect(reserved.has(n)).toBe(false);
+      const e = byId(store.doc.scene, n);
+      expect(e.name).toBe(`${def(id).name} 1`);
+      expect(e.components).toEqual(def(id).components);
+    }
+    undoEditorScene(store);
+    expect(store.doc.scene.entities).toHaveLength(7);
+  });
+
+  it('Add > Point Light: a point light above the origin; under a parent when given', () => {
+    const { store } = make(scene(cubeEntity('a', 'A', null)));
+    const id = addEntity(store, 'pointLight', 'a')!;
+    const e = byId(store.doc.scene, id);
+    expect(e.name).toBe('Point Light');
+    expect(e.parent).toBe('a');
+    expect(e.components.light).toMatchObject({ kind: 'point', color: [1, 1, 1] });
+    expect(e.transform.t[1]).toBeGreaterThan(0);
+    expect(validateScene(store.doc.scene).ok).toBe(true);
+    expect(addEntity(store, 'cube', null)).toBeTruthy();
+    expect(addEntity(store, 'sdf', null)).toBeTruthy();
+    expect(store.doc.scene.entities.map((x) => x.name)).toEqual([
+      'A',
+      'Point Light',
+      'Cube',
+      'SDF Object',
+    ]);
   });
 
   it('delete removes the subtree in one step; undo restores it in place', () => {
@@ -189,6 +247,74 @@ describe('scene edits (SC03)', () => {
     c.end();
     expect(byId(store.doc.scene, 'a').transform.t[0]).toBe(2);
     expect(store.doc.undo).toHaveLength(1);
+    expect(store.doc.open).toBeNull();
+  });
+});
+
+describe('edits while a drag is open (R412: the drag owns the document until it ends)', () => {
+  it('undo / redo mid-drag are ignored: the drag stays ONE step, Escape still restores', () => {
+    const { store } = make(scene(cubeEntity('a', 'A', null), cubeEntity('b', 'B', null)));
+    expect(renameEntity(store, 'b', 'Bee')).toBe(true); // one real prior step
+    const d = beginValueDrag(store, 'a', ['transform', 't', 0], 'Move')!;
+    d.update(1);
+    d.update(2);
+    expect(undoEditorScene(store)).toBe(false); // Cmd+Z while the mouse is held
+    expect(redoEditorScene(store)).toBe(false);
+    expect(canUndoEditorScene(store)).toBe(false);
+    for (let i = 3; i < 10; i++) d.update(i); // the pointer keeps moving
+    expect(store.doc.undo).toHaveLength(1);
+    expect(byId(store.doc.scene, 'b').name).toBe('Bee');
+    d.cancel(); // Escape
+    expect(byId(store.doc.scene, 'a').transform.t[0]).toBe(0);
+    expect(store.doc.undo).toHaveLength(1);
+
+    const e = beginValueDrag(store, 'a', ['transform', 't', 0], 'Move')!;
+    e.update(1);
+    undoEditorScene(store);
+    e.update(4);
+    e.end();
+    expect(store.doc.undo).toHaveLength(2); // the rename + exactly one drag step
+    expect(store.doc.undo[1]!.label).toBe('Move');
+    undoEditorScene(store);
+    expect(byId(store.doc.scene, 'a').transform.t[0]).toBe(0);
+    expect(byId(store.doc.scene, 'b').name).toBe('Bee');
+  });
+
+  it('other edits mid-drag are ignored (not folded into the drag, a refusal never cancels it)', () => {
+    const w = warn();
+    const { store } = make(scene(cubeEntity('a', 'A', null), cubeEntity('b', 'B', null)));
+    const d = beginValueDrag(store, 'a', ['transform', 't', 0], 'Move')!;
+    d.update(1);
+    expect(editorSceneBusy(store)).toBe(true);
+    expect(deleteEntities(store, ['b'])).toBe(false);
+    expect(addCube(store, null)).toBeNull();
+    expect(duplicateEntities(store, ['b'])).toBeNull();
+    expect(renameEntity(store, 'b', 'X')).toBe(false);
+    expect(setEntityValue(store, 'b', ['transform', 't', 0], 3)).toBe(false);
+    expect(moveEntity(store, 'b', { parent: 'a', before: null }).ok).toBe(false);
+    // a second drag (another field / the gizmo) cannot start inside this one
+    expect(beginValueDrag(store, 'b', ['transform', 't', 0])).toBeNull();
+    expect(ids(store.doc.scene)).toEqual(['a', 'b']);
+    d.update(2);
+    expect(byId(store.doc.scene, 'a').transform.t[0]).toBe(2); // the drag keeps going
+    d.cancel();
+    expect(byId(store.doc.scene, 'a').transform.t[0]).toBe(0);
+    expect(store.doc.undo).toHaveLength(0);
+    expect(editorSceneBusy(store)).toBe(false);
+    w.mockRestore();
+  });
+
+  it('a drag whose transaction was closed under it (scene reload) stops editing', () => {
+    const { store } = make(scene(cubeEntity('a', 'A', null)));
+    const d = beginValueDrag(store, 'a', ['transform', 't', 0])!;
+    d.update(1);
+    loadEditorScene(store, 'main', scene(cubeEntity('a', 'A', null)));
+    d.update(2);
+    d.update(3);
+    d.end();
+    d.cancel();
+    expect(byId(store.doc.scene, 'a').transform.t[0]).toBe(0);
+    expect(store.doc.undo).toHaveLength(0);
     expect(store.doc.open).toBeNull();
   });
 });

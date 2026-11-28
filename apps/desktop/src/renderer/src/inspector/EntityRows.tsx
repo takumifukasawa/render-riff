@@ -10,6 +10,9 @@
  */
 import { useRef, useState, type ReactNode } from 'react';
 import { componentEnabled, isSdfMapFile, type Entity, type ScenePath } from '@render-riff/scene';
+import { PANEL_IDS } from '../../../shared/panels';
+import { execCommand } from '../commands/registry';
+import { getWindowCommands } from '../commands/window-commands';
 import { getFunctionSessions, sdfMapFunctionId } from '../editor/functions/app-functions';
 import { selectFunctionSessions } from '../editor/functions/sessions';
 import {
@@ -252,7 +255,11 @@ function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
         data-testid="inspector-sdf-edit"
         title={`Edit sketches/sdf/${map} in the code editor`}
         disabled={!isSdfMapFile(map)}
-        onClick={() => void selectFunctionSessions(getFunctionSessions(), sdfMapFunctionId(map))}
+        onClick={() => {
+          // R412: bring the Code tab to the front too (it shares a group with the Scene view)
+          selectFunctionSessions(getFunctionSessions(), sdfMapFunctionId(map));
+          execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.code });
+        }}
       >
         Edit
       </button>

@@ -3,6 +3,12 @@
  * step) through the scene store (scene-store.ts). Authored layer only: runtime-layer entities are
  * not edited here. A refused op (`SceneOpError`) leaves the scene unchanged and returns null /
  * false; nothing throws to the UI.
+ *
+ * R412 rule: while a drag is open (`editorSceneBusy`: the gizmo or a field scrub holds its
+ * coalescing transaction) every other edit here is refused (null / false, nothing recorded) and
+ * undo / redo are refused by the history (packages/scene history.ts): the drag stays one undo
+ * step, its Escape still restores, and a refused edit never cancels it. Unity does the same
+ * (the drag owns the scene until the mouse is released).
  */
 import {
   componentEnabled,
@@ -17,16 +23,19 @@ import {
   beginEditorScene,
   cancelEditorScene,
   commitEditorScene,
+  editorSceneBusy,
   type EditorScene,
 } from './scene-store';
 import {
-  cubeEntity,
-  sdfEntity,
+  baseNameOf,
+  defaultIdOf,
   duplicateOp,
+  entityOfKind,
   moveOp,
   newEntityId,
   topLevelIds,
   uniqueName,
+  type AddKind,
   type DropTarget,
   type MoveResult,
 } from './scene-tree';
@@ -37,8 +46,15 @@ const allIds = (s: EditorScene) =>
 export const isAuthored = (scene: Scene, id: string): boolean =>
   scene.entities.some((e) => e.id === id);
 
-/** Runs `body` as one transaction; a refused op rolls everything back (returns null). */
+/**
+ * Runs `body` as one transaction; a refused op rolls everything back (returns null). Refused
+ * (null, nothing runs) while a drag is open (R412).
+ */
 function transact<T>(s: EditorScene, label: string, body: () => T): T | null {
+  if (editorSceneBusy(s)) {
+    console.warn(`[scene] ${label} ignored: a drag is in progress`);
+    return null;
+  }
   beginEditorScene(s, label);
   try {
     const r = body();
@@ -55,37 +71,35 @@ function transact<T>(s: EditorScene, label: string, body: () => T): T | null {
 }
 
 /**
- * Add a cube named "Cube" (or "Cube 1", ... unique among the scene's names) under `parent` (an
- * authored entity) or at the root. Returns its id.
+ * Add an entity of `kind` (R412: the Hierarchy's Add menu) under `parent` (an authored entity;
+ * null / runtime / missing = the root), named "<Kind>" (or "<Kind> 1", ... unique among the
+ * scene's names). A kind with a default entity (lights, grid, particles, capture source) takes
+ * that default's reserved id back when it is free, so a deleted default comes back as it was;
+ * otherwise a fresh id (never a reserved one). One undo step; returns the id.
  */
-export function addCube(s: EditorScene, parent: string | null): string | null {
+export function addEntity(s: EditorScene, kind: AddKind, parent: string | null): string | null {
   const p = parent !== null && isAuthored(s.doc.scene, parent) ? parent : null;
   const taken = allIds(s);
-  const id = newEntityId((x) => taken.has(x));
+  const d = defaultIdOf(kind);
+  const id = d !== null && !taken.has(d) ? d : newEntityId((x) => taken.has(x));
+  const base = baseNameOf(kind);
   const name = uniqueName(
-    'Cube',
+    base,
     s.doc.scene.entities.map((e) => e.name),
   );
-  return transact(s, 'Add Cube', () => {
-    applyEditorScene(s, { op: 'add', entities: [cubeEntity(id, name, p)] });
+  return transact(s, `Add ${base}`, () => {
+    applyEditorScene(s, { op: 'add', entities: [entityOfKind(kind, id, name, p)] });
     return id;
   });
 }
 
-/** T416: add an SDF object (default sphere map) under `parent` (null / runtime = root); its id. */
-export function addSdfObject(s: EditorScene, parent: string | null): string | null {
-  const p = parent !== null && isAuthored(s.doc.scene, parent) ? parent : null;
-  const taken = allIds(s);
-  const id = newEntityId((x) => taken.has(x));
-  const name = uniqueName(
-    'SDF Object',
-    s.doc.scene.entities.map((e) => e.name),
-  );
-  return transact(s, 'Add SDF Object', () => {
-    applyEditorScene(s, { op: 'add', entities: [sdfEntity(id, name, p)] });
-    return id;
-  });
-}
+/** A cube named "Cube" (unique) under `parent` or at the root; its id. */
+export const addCube = (s: EditorScene, parent: string | null): string | null =>
+  addEntity(s, 'cube', parent);
+
+/** T416: an SDF object (default sphere map) under `parent` (null / runtime = root); its id. */
+export const addSdfObject = (s: EditorScene, parent: string | null): string | null =>
+  addEntity(s, 'sdf', parent);
 
 /** Delete the authored entities `ids` with their subtrees (one step). */
 export function deleteEntities(s: EditorScene, ids: readonly string[]): boolean {
@@ -186,7 +200,7 @@ export function setComponentEnabled(
 /**
  * A drag on an inspector field (drag-scrub): `begin` opens a coalescing transaction, every
  * `update` sets the value (live in the output), `end` commits ONE undo step, `cancel` (Escape)
- * rolls back to the value before the drag.
+ * rolls back to the value before the drag. Null while another drag is open (R412).
  */
 export type ValueDrag = {
   update: (value: unknown) => void;
@@ -200,12 +214,18 @@ export function beginValueDrag(
   path: ScenePath,
   label = 'Drag',
 ): ValueDrag | null {
-  if (!isAuthored(s.doc.scene, id)) return null;
+  if (!isAuthored(s.doc.scene, id) || editorSceneBusy(s)) return null;
   beginEditorScene(s, label, { coalesce: true });
+  const tx = s.doc.open!.tx;
   let open = true;
+  // still ours: a scene load closes the transaction under the drag; it then edits nothing more
+  const live = () => {
+    if (open && s.doc.open?.tx !== tx) open = false;
+    return open;
+  };
   return {
     update: (value) => {
-      if (!open) return;
+      if (!live()) return;
       try {
         applyEditorScene(s, { op: 'set', id, path, value });
       } catch (e) {
@@ -213,12 +233,12 @@ export function beginValueDrag(
       }
     },
     end: () => {
-      if (!open) return;
+      if (!live()) return;
       open = false;
       commitEditorScene(s);
     },
     cancel: () => {
-      if (!open) return;
+      if (!live()) return;
       open = false;
       cancelEditorScene(s);
     },

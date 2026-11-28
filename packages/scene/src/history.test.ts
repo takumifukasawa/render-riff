@@ -130,13 +130,24 @@ describe('undo / redo', () => {
   it('nothing to undo -> null', () => {
     expect(undoSceneDoc(createSceneDoc())).toBeNull();
   });
-  it('undo commits an open transaction first', () => {
+  it('undo / redo are refused while a transaction is open (a drag in progress, R412)', () => {
     const doc = createSceneDoc(scene(ent('a')));
+    applySceneDoc(doc, setX('a', 1));
+    applySceneDoc(doc, setX('a', 2));
+    undoSceneDoc(doc); // x = 1: one undo, one redo entry
     beginSceneTx(doc, 'drag', { coalesce: true });
     applySceneDoc(doc, setX('a', 4));
-    undoSceneDoc(doc);
-    expect(doc.open).toBeNull();
-    expect(xOf(doc, 'a')).toBe(0);
+    expect(canUndoSceneDoc(doc)).toBe(false);
+    expect(undoSceneDoc(doc)).toBeNull();
+    expect(redoSceneDoc(doc)).toBeNull();
+    // the drag is untouched: still open, still one coalesced entry, the history as before
+    expect(doc.open?.tx.entries).toHaveLength(1);
+    expect([doc.undo.length, doc.redo.length]).toEqual([1, 1]);
+    applySceneDoc(doc, setX('a', 5));
+    expect([doc.undo.length, doc.redo.length]).toEqual([1, 1]);
+    cancelSceneTx(doc); // Escape still restores
+    expect(xOf(doc, 'a')).toBe(1);
+    expect(canUndoSceneDoc(doc)).toBe(true);
     expect(canRedoSceneDoc(doc)).toBe(true);
   });
   it('keeps at most `limit` steps (the oldest go)', () => {

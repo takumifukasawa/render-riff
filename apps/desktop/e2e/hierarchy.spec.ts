@@ -5,7 +5,8 @@
 // reparents it (a drop into its own child is refused); Cmd/Ctrl+D duplicates, Delete removes; a
 // fresh app on the same sketch folder keeps the result. Pixels are SC02's: this checks state.
 // The scene starts as the default scene (SC02: Particles, Grid, Capture Source); the cubes are
-// added next to those entities, which every step leaves untouched.
+// added next to those entities, which every step leaves untouched. R412: after the restart the
+// deleted Directional Light comes back from Add (its own id, as it was), Add > Point Light adds one.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -58,7 +59,7 @@ async function scrub(p: Page, field: Locator, dx: number, escape = false): Promi
   await p.mouse.up();
 }
 
-test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate, delete, restart', async () => {
+test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate, delete, restart, add a default back', async () => {
   test.setTimeout(300_000);
   const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-sc03-'));
   const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sc03-sketches-')));
@@ -222,6 +223,37 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
       await activateTab(editor, 'Hierarchy');
       await expect(editor.getByTestId(`hierarchy-name-${boxId}`)).toHaveText('Box');
       await expect(row(editor, cubeId)).toHaveAttribute('aria-level', '2');
+
+      // 9) R412: a deleted default comes back from the Add menu (no history after the restart)
+      const sun = DEFAULTS.find((d) => d.id === 'sun')!;
+      await row(editor, 'sun').click();
+      await editor.keyboard.press('Delete');
+      await expect.poll(async () => (await entity(output, 'sun')) ?? null).toBeNull();
+      await editor.getByTestId('hierarchy-add').click();
+      for (const slug of [
+        'cube',
+        'sdf',
+        'directional-light',
+        'point-light',
+        'grid',
+        'particles',
+        'capture-source',
+      ])
+        await expect(editor.getByTestId(`hierarchy-add-${slug}`)).toBeVisible();
+      await editor.getByTestId('hierarchy-add-directional-light').click();
+      await expect.poll(() => entity(output, 'sun')).toEqual(sun);
+      await expect(row(editor, 'sun')).toHaveAttribute('aria-selected', 'true');
+      await editor.getByTestId('hierarchy-add').click();
+      await editor.getByTestId('hierarchy-add-point-light').click();
+      await expect
+        .poll(async () => (await added(output)).filter((x) => x.components.light).length)
+        .toBe(1);
+      const point = (await added(output)).find((x) => x.components.light)!;
+      expect(point).toMatchObject({
+        name: 'Point Light',
+        components: { light: { kind: 'point' } },
+      });
+      await expect(row(editor, point.id)).toHaveAttribute('aria-selected', 'true');
       // leave the shared layout as found: the Project tab in front
       await activateTab(editor, 'Project');
     } finally {

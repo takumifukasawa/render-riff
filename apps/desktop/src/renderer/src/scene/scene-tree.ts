@@ -8,6 +8,7 @@ import {
   buildIndex,
   DEFAULT_ENTITY_IDS,
   DEFAULT_SDF_MAP_FILE,
+  defaultScene,
   subtreeIds,
   type Entity,
   type Scene,
@@ -139,6 +140,72 @@ export function sdfEntity(id: string, name: string, parent: string | null): Enti
       },
     },
   };
+}
+
+/**
+ * R412: what the Hierarchy's Add menu makes (in menu order). The defaults' kinds (lights, grid,
+ * particles, capture source) let a deleted default entity be brought back from the UI.
+ */
+export type AddKind =
+  'cube' | 'sdf' | 'directionalLight' | 'pointLight' | 'grid' | 'particles' | 'captureSource';
+
+/** `slug`: the menu item's test id suffix (`hierarchy-add-<slug>`). */
+export const ADD_KINDS: readonly { kind: AddKind; label: string; slug: string }[] = [
+  { kind: 'cube', label: 'Cube', slug: 'cube' },
+  { kind: 'sdf', label: 'SDF Object', slug: 'sdf' },
+  { kind: 'directionalLight', label: 'Directional Light', slug: 'directional-light' },
+  { kind: 'pointLight', label: 'Point Light', slug: 'point-light' },
+  { kind: 'grid', label: 'Grid', slug: 'grid' },
+  { kind: 'particles', label: 'Particles', slug: 'particles' },
+  { kind: 'captureSource', label: 'Capture Source', slug: 'capture-source' },
+];
+
+export const isAddKind = (x: unknown): x is AddKind => ADD_KINDS.some((k) => k.kind === x);
+
+/** The default scene's entity a kind recreates (`defaults.ts`), if any. */
+const DEFAULT_ID_OF: Partial<Record<AddKind, string>> = {
+  directionalLight: DEFAULT_ENTITY_IDS.sun,
+  grid: DEFAULT_ENTITY_IDS.grid,
+  particles: DEFAULT_ENTITY_IDS.particles,
+  captureSource: DEFAULT_ENTITY_IDS.captureSource,
+};
+
+/**
+ * The reserved default id a new entity of `kind` takes back when it is free (the default was
+ * deleted): the entity then IS the default again. Null for kinds without a default.
+ */
+export const defaultIdOf = (kind: AddKind): string | null => DEFAULT_ID_OF[kind] ?? null;
+
+/** The base name of a new entity of `kind` ("Cube", "Directional Light", ...). */
+export const baseNameOf = (kind: AddKind): string =>
+  ADD_KINDS.find((k) => k.kind === kind)?.label ?? kind;
+
+/** R412: a new point light's irradiance scale (inverse square: about 1.25 at 2 m) and height. */
+export const DEFAULT_POINT_LIGHT_INTENSITY = 5;
+export const DEFAULT_POINT_LIGHT_POSITION: [number, number, number] = [0, 2, 0];
+
+/** A new entity of `kind`: the defaults' kinds copy the default entity (components, transform). */
+export function entityOfKind(
+  kind: AddKind,
+  id: string,
+  name: string,
+  parent: string | null,
+): Entity {
+  if (kind === 'cube') return cubeEntity(id, name, parent);
+  if (kind === 'sdf') return sdfEntity(id, name, parent);
+  if (kind === 'pointLight')
+    return {
+      id,
+      name,
+      parent,
+      transform: { t: [...DEFAULT_POINT_LIGHT_POSITION], r: [0, 0, 0, 1], s: [1, 1, 1] },
+      components: {
+        light: { kind: 'point', color: [1, 1, 1], intensity: DEFAULT_POINT_LIGHT_INTENSITY },
+      },
+    };
+  const d = defaultScene().entities.find((e) => e.id === DEFAULT_ID_OF[kind]);
+  if (!d) throw new Error(`no default entity for ${kind}`);
+  return { ...d, id, name, parent };
 }
 
 /**
