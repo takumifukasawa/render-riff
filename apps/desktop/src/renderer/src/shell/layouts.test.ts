@@ -119,7 +119,9 @@ describe('default layouts (U02, decision 0013)', () => {
       initialWidth: 360,
     });
     // the whole bottom group closed: below the code group, at its default height
-    expect(reAddPosition(prod, 'console', minus('console', 'assets', 'timeline', 'developer'))).toEqual({
+    expect(
+      reAddPosition(prod, 'console', minus('console', 'assets', 'timeline', 'developer')),
+    ).toEqual({
       referencePanel: 'code',
       direction: 'below',
       initialHeight: 180,

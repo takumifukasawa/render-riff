@@ -15,6 +15,13 @@
  * `panel.show` (Window > Panels menu) brings a panel back. Below the narrow breakpoint
  * (shell/narrow.ts) Production's side panels leave the dock for a labelled rail + resizable drawer,
  * with one console line under the dock; the narrow dock is not saved (the wide one is kept).
+ *
+ * V01: the Code and Deck tabs have no close action (layouts.ts `isClosablePanel`); each host keeps
+ * its focus and scroll offsets across a reparent (shell/view-keeper.ts). The narrow window and
+ * closed panels: the narrow dock is derived (Production's centre group, every one of its default
+ * panels) and never saved, so a tab closed there comes back on the next rebuild, and nothing done
+ * at a narrow width (closing a centre tab, opening a rail panel from Window > Panels) changes the
+ * saved wide dock: a panel closed in the wide dock is still closed after widening.
  */
 import 'dockview-react/dist/styles/dockview.css';
 import './dock.css';
@@ -45,6 +52,7 @@ import { ConsoleLine } from '../console/ConsoleLine';
 import {
   closedPanels,
   DEFAULT_LAYOUTS,
+  isClosablePanel,
   layoutForPanel,
   reAddPosition,
   savedDockUsable,
@@ -62,6 +70,12 @@ import {
   usesRail,
 } from './narrow';
 import { findPanel, listPanels, type PanelRegistry } from './panels';
+import {
+  createViewKeeper,
+  hideViewKeeper,
+  restoreViewKeeper,
+  type ViewKeeper,
+} from './view-keeper';
 
 const THEME: DockviewTheme = {
   name: 'render-riff',
@@ -69,14 +83,23 @@ const THEME: DockviewTheme = {
   colorScheme: 'dark',
 };
 
-/** Puts the panel's kept-alive host element into the dock panel while that is mounted. */
+/** Each kept-alive host's focus / scroll keeper (V01), created with the host. */
+const keepers = new WeakMap<HTMLElement, ViewKeeper>();
+
+/**
+ * Puts the panel's kept-alive host element into the dock panel while that is mounted, and gives it
+ * back its focus and scroll offsets (V01).
+ */
 function PanelSlot({ host }: { host: HTMLElement }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.appendChild(host);
+    const keeper = keepers.get(host);
+    if (keeper) restoreViewKeeper(keeper);
     return () => {
+      if (keeper) hideViewKeeper(keeper);
       if (host.parentNode === el) el.removeChild(host);
     };
   }, [host]);
@@ -91,13 +114,17 @@ function panelHost(hosts: Map<string, HTMLDivElement>, id: string): HTMLDivEleme
     el.className = 'h-full w-full overflow-auto';
     el.dataset['panel'] = id;
     hosts.set(id, el);
+    keepers.set(el, createViewKeeper(el));
   }
   return el;
 }
 
-/** U07: tabs can be closed; Window > Panels (command `panel.show`) brings a panel back. */
+/**
+ * U07: tabs can be closed; Window > Panels (command `panel.show`) brings a panel back. V01: not the
+ * Code and Deck tabs (no close button, no middle-click close).
+ */
 function Tab(props: IDockviewPanelHeaderProps) {
-  return <DockviewDefaultTab {...props} />;
+  return <DockviewDefaultTab {...props} hideClose={!isClosablePanel(props.api.id)} />;
 }
 
 type Dir = 'left' | 'right' | 'above' | 'below';

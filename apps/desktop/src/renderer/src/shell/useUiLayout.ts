@@ -1,7 +1,8 @@
 /**
  * The editor's UI layout state (U02): which named layout is shown and each layout's docking state.
  * Loaded from main at start (app-wide, `window.api.uiLayout`), saved back (debounced) on every
- * change. Command `layout.toggleShowProduction` (F5, commands/keymap.ts) switches the layout.
+ * change, and at once on pagehide (V01: quit / reload inside the debounce). Command
+ * `layout.toggleShowProduction` (F5, commands/keymap.ts) switches the layout.
  * Without the preload API (plain browser / tests) it runs on the default and saves nothing.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -14,6 +15,7 @@ import {
 } from '../../../shared/ui-layout';
 import type { UiLayoutApi } from '../../../shared/preload-api';
 import { useCommand } from '../commands/window-commands';
+import { createLayoutSaver, flushLayoutSaver, scheduleLayoutSaver } from './layout-saver';
 
 const SAVE_DEBOUNCE_MS = 250;
 
@@ -39,16 +41,27 @@ export function useUiLayout(api: UiLayoutApi | undefined = window.api?.uiLayout)
     };
   }, [api]);
 
+  // V01: debounced, and flushed on pagehide (quit / reload) and unmount so the last change stays
+  const [saver] = useState(() =>
+    createLayoutSaver<UiLayoutState>((s) => {
+      api
+        ?.save(s)
+        .catch((e: unknown) => console.warn(`[ui-layout] could not save the layout: ${String(e)}`));
+    }, SAVE_DEBOUNCE_MS),
+  );
   useEffect(() => {
     if (!api || !state || !dirty.current) return;
-    const t = setTimeout(() => {
-      dirty.current = false;
-      api
-        .save(state)
-        .catch((e: unknown) => console.warn(`[ui-layout] could not save the layout: ${String(e)}`));
-    }, SAVE_DEBOUNCE_MS);
-    return () => clearTimeout(t);
-  }, [api, state]);
+    dirty.current = false;
+    scheduleLayoutSaver(saver, state);
+  }, [api, state, saver]);
+  useEffect(() => {
+    const flush = () => flushLayoutSaver(saver);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, [saver]);
 
   const update = useCallback((f: (s: UiLayoutState) => UiLayoutState) => {
     setState((s) => {
