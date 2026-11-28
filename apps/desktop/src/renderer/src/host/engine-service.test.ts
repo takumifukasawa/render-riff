@@ -8,7 +8,7 @@ import { resetActiveVfxLayer } from '../stage3/vfx/active-layer';
 import type { MonitorName } from '../../../shared/monitors';
 import type { EngineCommand, EngineEvent } from './protocol';
 import { createRenderHost, statsRenderHost } from './render-host';
-import { startEngineService } from './engine-service';
+import { AUTO_LOAD_STABLE_FRAMES, startEngineService } from './engine-service';
 import { createOutputSurfaces, attachOutputSurfaces, canvasOutputSurfaces } from './surfaces';
 import {
   createEngineClient,
@@ -834,10 +834,10 @@ describe('engine service last-good restore (R401)', () => {
     expect(savedAtCompile?.restoring).toBe(true);
     expect(Object.keys(savedAtCompile?.sources ?? {})).toEqual([SDF_ID]);
     for (let i = 0; i < 10; i++) await tick();
-    s.hud();
+    frame(s);
     expect(lg.saved.at(-1)!.restoring).toBe(true); // no good frames yet
-    (s.host.skipper as { rendered: number }).rendered += 200;
-    s.hud();
+    (s.host.skipper as { rendered: number }).rendered += AUTO_LOAD_STABLE_FRAMES;
+    frame(s); // checked every host frame (a short window: a clean quit inside it costs a start)
     expect(lg.saved.at(-1)!.restoring).toBeUndefined();
   });
 

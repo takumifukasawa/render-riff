@@ -149,6 +149,12 @@ const RESERVED_PARAM_IDS: ReadonlySet<string> = new Set([
  * `restoring` marker is cleared from the last-good file.
  */
 export const RESTORE_STABLE_FRAMES = 120;
+/**
+ * R413: the same for an SDF map auto-load (one file, during normal editing): a shorter window,
+ * checked every host frame, because a clean quit inside the window would make the next start skip
+ * every saved source (a GPU-killing map shows on its first draws).
+ */
+export const AUTO_LOAD_STABLE_FRAMES = 10;
 
 export interface EngineServiceDeps {
   endpoint: EngineEndpoint;
@@ -350,6 +356,15 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     order: -100,
     frame: () => {
       surfaceSlot.swap();
+      // R413: the SDF auto-load marker goes after a few good frames
+      if (
+        autoGuard.running === 0 &&
+        autoGuard.baseFrame !== null &&
+        statsRenderHost(d.host).rendered - autoGuard.baseFrame >= AUTO_LOAD_STABLE_FRAMES
+      ) {
+        autoGuard.baseFrame = null;
+        void saveLastGood();
+      }
       if (!sdfMaps) return;
       swapSdfMaps(sdfMaps);
       if (sceneMirror.revision !== sdfScanned) {
@@ -402,7 +417,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   /**
    * R413 (R411 residual): crash-loop marker around SDF map auto-loads (files never in last-good):
    * `running` applies in flight; `baseFrame` = host frame count when the last one ended (the
-   * marker goes RESTORE_STABLE_FRAMES later, like the start restore's).
+   * marker goes AUTO_LOAD_STABLE_FRAMES later).
    */
   const autoGuard: { running: number; baseFrame: number | null } = { running: 0, baseFrame: null };
   // SC01: the scene mirror (decision 0014 Q17: the editor owns the scene, this window renders the
@@ -876,14 +891,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       statsRenderHost(d.host).rendered - restore.baseFrame >= RESTORE_STABLE_FRAMES
     ) {
       restore.state = 'restored';
-      void saveLastGood();
-    }
-    if (
-      autoGuard.running === 0 &&
-      autoGuard.baseFrame !== null &&
-      statsRenderHost(d.host).rendered - autoGuard.baseFrame >= RESTORE_STABLE_FRAMES
-    ) {
-      autoGuard.baseFrame = null;
       void saveLastGood();
     }
   }, HUD_MS);
