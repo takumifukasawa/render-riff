@@ -121,6 +121,10 @@ test.beforeAll(async () => {
   await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
     timeout: 90_000,
   });
+  // The key goes to the editor window: wait until its page is up (keymap bound) too.
+  await editor.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
+    timeout: 90_000,
+  });
   // Open the stage-3 view (STAGE3_TOGGLE_PLAYWRIGHT) and loop the clip.
   await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
   await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
