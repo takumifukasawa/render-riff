@@ -2,11 +2,11 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-11-28
+最終更新: 2026-11-29
 
 ## いま何をしているか（1〜3 行）
 
-段階4 の 4a は完了し、`stage4` を push 済み（2026-11-28。main へは未マージ）。最終レビューの修正 R401〜R404 も入っている。ユーザーが動きを見て、下の操作パネルが横 1 行に伸びて画面に収まらないと指摘した。応急処置で折り返すようにした。次は UI をデザインから考え直す段階（機能の棚卸し → デザイン案 → 実装）。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)。
+段階4 の 4b（シーン編集 + ライティング + 影）と 4c（SDF オブジェクト）の実装タスクがすべて `stage4` に merge 済み（2026-11-29、push はまだ）。次は 4b/4c の最終レビュー（1 回）→ 修正 → ユーザーの試用 → `harness check --full` → push の確認。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)、UI: [plans/active/ui-redesign.md](plans/active/ui-redesign.md)、シーン: decisions/0014。
 
 ## 状態
 
@@ -20,10 +20,11 @@
 
 ## NEXT（依存順）
 
-1. UI の骨組み（U01〜U07）と最終レビューの修正（V01〜V03）は `stage4` に merge 済み（2026-11-28、e2e 124、push はまだ）。次はユーザーが触る（プロジェクターでも）。確認事項は plans/active/ui-redesign.md の最後の決定ログ。直したら `harness check --full` → push の確認。
-2. その後 4b（ライト・影に加えて、ヒエラルキー・インスペクター・移動のギズモ。Q15）。
-3. 人の作業: T408（LiMixer とのルック比較。ユーザーが後でまとめて確認）、プロジェクターでの配置の確認（docs/references/output-placement-checklist.md、T423 の 17〜24 番を含む。titleBarStyle hidden の窓が macOS に押し込まれないか）。
-4. その後 4b（T414 G-buffer + PaleGL のライティング、T415 shadow）→ 4c（T416 SDF）。
+1. 4b/4c の最終レビュー（範囲 a1a8e62..HEAD: P01/P02、U08/U09、SC01〜SC08、T414〜T416）→ 修正タスク。
+2. ユーザーの試用: キューブを置く・選ぶ・ギズモで動かす・元に戻す・再起動、Scene view タブ、ライト・影・SDF。ユーザーへの質問は stage4-render-pipeline.md の決定ログ末尾（SC04 の UX、T414/T415/T416 の質問）。
+3. `harness check --full` → push の確認（ユーザーが「作業が落ち着いてから」と言っている）。
+4. 人の作業: T408（LiMixer とのルック比較）、プロジェクターでの配置の確認（docs/references/output-placement-checklist.md）。
+5. 後で決める: 拡張（プラグイン的な仕組み）とデッキのフェーダー、タイムラインの中身、ビヘイビアからの生成・破棄、打ち込み中のエラー表示、SDF の画面空間モード、surface.user0..3。
 
 ## 未確定事項（人間の判断待ち）
 
