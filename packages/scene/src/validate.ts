@@ -6,7 +6,14 @@
  * (R411: before, only the fields a renderer read; extra keys stay allowed as plain JSON), so no
  * renderer reading a valid scene can meet a missing / wrong field. Migrations stay stage 5 (E2).
  */
-import { COMPONENT_TYPES, SCENE_VERSION, isSdfMapFile, type Entity, type Scene } from './types';
+import {
+  COMPONENT_TYPES,
+  MAX_SDF_MAP_FILES,
+  SCENE_VERSION,
+  isSdfMapFile,
+  type Entity,
+  type Scene,
+} from './types';
 
 /** Most entities a scene (one layer) may hold. */
 export const MAX_SCENE_ENTITIES = 10_000;
@@ -171,12 +178,19 @@ export function entitiesProblem(
   if (entities.length > MAX_SCENE_ENTITIES)
     return `too many entities (${entities.length}, limit ${MAX_SCENE_ENTITIES})`;
   const parentOf = new Map<string, string | null>();
+  const maps = new Set<string>();
   for (const raw of entities) {
     const p = entityProblem(raw);
     if (p) return p;
     const e = raw as Entity;
     if (parentOf.has(e.id) || reserved?.(e.id)) return `duplicate entity id ${e.id}`;
     parentOf.set(e.id, e.parent);
+    const map = e.components.sdf?.map;
+    if (map !== undefined && !maps.has(map)) {
+      maps.add(map);
+      if (maps.size > MAX_SDF_MAP_FILES)
+        return `entity ${e.id}: too many SDF map files (limit ${MAX_SDF_MAP_FILES} distinct files per scene)`;
+    }
   }
   for (const [id, parent] of parentOf) {
     if (parent !== null && !parentOf.has(parent))

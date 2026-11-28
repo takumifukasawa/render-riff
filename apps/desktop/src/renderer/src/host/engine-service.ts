@@ -299,7 +299,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         onDiagnostics: emitDiagnostics,
         sketch: d.sketch,
         ready: () => restored,
-        hasSource: (id) => applied.has(id) || userApplied.has(id),
+        // R411 (review 4b F3): a source the crash-loop breaker skipped is not auto-loaded from
+        // its file either (the file normally holds the same text): the user applies it again
+        hasSource: (id) => applied.has(id) || userApplied.has(id) || restore.skipped.includes(id),
         onAutoApplied: (id, text) => {
           applied.set(id, text);
           void saveLastGood();
@@ -828,7 +830,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           }
           for (const [id, v] of sources) if (!userApplied.has(id)) applied.set(id, v);
           if (sources.length === 0) return;
-          if (!(await whenEngineReady(engine, 30_000))) return;
+          if (!(await whenEngineReady(engine, 30_000))) {
+            // R411 (review 4b F4): the restore never ran; SDF map texts that never went live must
+            // not block their files' auto-load (the other texts stay for the next start)
+            for (const [id, v] of sources)
+              if (isSdfMapId(id) && !userApplied.has(id) && applied.get(id) === v)
+                applied.delete(id);
+            return;
+          }
           restore.state = 'restoring';
           await saveLastGood(); // the marker is on disk before any saved code runs
           for (const [id, text] of sources) {

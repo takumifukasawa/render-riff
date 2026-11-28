@@ -748,6 +748,86 @@ describe('engine service last-good restore (R401)', () => {
     >;
     expect(hud.engine.lastGood).toEqual({ state: 'skipped', skipped: [ACCEL] });
   });
+
+  // R411: SDF map auto-load vs the start restore (review 4b completeness F3, concurrency F4)
+  const SDF_ID = 'sdf.sphere';
+  const sdfScene = {
+    name: 'main',
+    scene: {
+      version: 1 as const,
+      entities: [
+        {
+          id: 's1',
+          name: 'SDF',
+          parent: null,
+          transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+          components: { sdf: { map: 'sphere.glsl', size: [1, 1, 1], color: [1, 1, 1] } },
+        },
+      ],
+    } as never,
+  };
+  const sdfSketch = () => {
+    const loads: string[] = [];
+    const api = {
+      load: vi.fn(async (name: string, file?: string) => {
+        loads.push(`${name}/${file}`);
+        return 'float map(vec3 p) { return length(p) - 0.5; }';
+      }),
+      save: vi.fn(async () => {}),
+      onExternalChange: () => () => {},
+    } as unknown as PreloadApi['sketch'];
+    return { api, loads };
+  };
+  /** Run the service's host client (the SDF map scan) as a host frame would. */
+  const frame = (s: ReturnType<typeof setup>) =>
+    s.host.clients.find((c) => c.order === -100)!.frame({} as never);
+
+  it('crash-loop breaker: an SDF map source it skipped is not auto-loaded from its file either', async () => {
+    const lg = deferredLastGood({
+      version: 1,
+      sources: { [SDF_ID]: 'float map(vec3 p) { /* hangs the GPU */ return 1.0; }' },
+      params: {},
+      restoring: true,
+      scene: sdfScene,
+    });
+    const sk = sdfSketch();
+    const s = setup({ ok: true, lastGood: lg.api, sketch: sk.api });
+    lg.release();
+    ready(s);
+    await s.service.restored;
+    frame(s);
+    for (let i = 0; i < 5; i++) await tick();
+    expect(sk.loads).toEqual([]);
+    expect(s.compile).not.toHaveBeenCalled();
+    // the user applies it again: that apply runs
+    await s.client.request('function.apply', {
+      id: SDF_ID,
+      text: 'float map(vec3 p) { return 1.0; }',
+    });
+    expect(s.compile).toHaveBeenCalledTimes(1);
+  });
+
+  it('a restore that never ran (engine not ready in time) does not block the SDF auto-load', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const lg = deferredLastGood({
+        version: 1,
+        sources: { [SDF_ID]: 'float map(vec3 p) { return 1.0; }' },
+        params: {},
+        scene: sdfScene,
+      });
+      const sk = sdfSketch();
+      const s = setup({ ok: true, lastGood: lg.api, sketch: sk.api });
+      lg.release();
+      // never ready(s): whenEngineReady times out after 30 s
+      await vi.advanceTimersByTimeAsync(31_000);
+      await s.service.restored;
+      frame(s);
+      await vi.waitFor(() => expect(sk.loads).toEqual(['sdf/sphere.glsl']));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('engine service scene mirror (SC01)', () => {

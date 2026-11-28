@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_SDF_MAP_FILES,
   emptyScene,
   parseSceneFile,
   sceneFileName,
@@ -120,6 +121,19 @@ describe('validateScene', () => {
     const r = validateScene(withComponents(components));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.problem).toMatch(problem);
+  });
+  it('caps the distinct SDF map files of a layer (R411, review 4b A3)', () => {
+    const sdf = (id: string, map: string): Entity => ({
+      ...ent(id),
+      components: { sdf: { map, size: [1, 1, 1], color: [1, 1, 1] } },
+    });
+    const n = (count: number, distinct: number) =>
+      scene(...Array.from({ length: count }, (_, i) => sdf(`e${i}`, `m${i % distinct}.glsl`)));
+    expect(validateScene(n(MAX_SDF_MAP_FILES, MAX_SDF_MAP_FILES)).ok).toBe(true);
+    expect(validateScene(n(40, 4)).ok).toBe(true); // many objects, few files
+    const r = validateScene(n(MAX_SDF_MAP_FILES + 1, MAX_SDF_MAP_FILES + 1));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.problem).toMatch(/too many SDF map files/);
   });
   it.each<[string, Record<string, unknown>]>([
     ['a literal-intensity light', { light }],
