@@ -12,10 +12,16 @@ import { getMidi } from '../midi';
 import { AUTOSHOW as CAPTURE_DEBUG_AUTOSHOW } from '../capture/view/shortcut';
 import { getAppHost } from './app-host';
 import { setEngineClient } from './engine-client';
+import { createEditorLink } from './editor-link';
 import { onEnginePort } from './engine-port';
 import { startEngineService, type EngineService } from './engine-service';
 import { getOutputSurfaces } from './surfaces';
-import { createEngineClient, createEngineEndpoint, createInProcessPorts } from './transport';
+import {
+  createEngineClient,
+  createEngineEndpoint,
+  createInProcessPorts,
+  type EndpointPort,
+} from './transport';
 
 let service: EngineService | null = null;
 
@@ -40,19 +46,17 @@ export function bootOutput(): void {
   });
   endpoint.connect(engineSide);
   setEngineClient(local);
-  // the editor window (one at a time: a new link replaces the old one)
-  let detachEditor: (() => void) | null = null;
-  let editorPort: { close(): void } | null = null;
-  onEnginePort((port, frames) => {
-    detachEditor?.();
-    editorPort?.close();
-    editorPort = port;
-    // SC08: the scene-view frame port of this link (the previous one is closed); the tab is shown
-    // again only when the new editor says so, which can only arrive on the port connected below
-    service?.linkSceneTab(frames);
-    detachEditor = endpoint.connect(port);
-    console.info('[engine] editor linked');
+  // the editor window (one at a time: a new link replaces the old one; R413: a link-down notice
+  // from main drops it and closes the Scene view tab)
+  const editor = createEditorLink({
+    connect: (port: EndpointPort) => endpoint.connect(port),
+    linkSceneTab: (frames) => service?.linkSceneTab(frames),
+    log: (l) => console.info(l),
   });
+  onEnginePort(
+    (port, frames) => editor.link(port, frames),
+    () => editor.down(),
+  );
 }
 
 /** Engine-side handle for the output page's dev / test hooks (not for UI code). */

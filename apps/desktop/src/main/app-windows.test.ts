@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { BESIDE_GAP, besideBounds, createPortLinker, createReloadGuard } from './app-windows';
+import {
+  BESIDE_GAP,
+  besideBounds,
+  createPortLinker,
+  createReloadGuard,
+  linkDownNotified,
+} from './app-windows';
 
 function linker(sendOk = () => true, down?: (r: string) => void) {
   let n = 0;
@@ -53,6 +59,11 @@ describe('engine port linker (T411)', () => {
     );
     first.l.gone('output'); // a page that never loaded has no link to lose
     expect(downs).toEqual(['output']);
+  });
+
+  it('a page that went away is told to the OTHER window, both ways (R413, review 4b F3)', () => {
+    expect(linkDownNotified('output')).toBe('editor');
+    expect(linkDownNotified('editor')).toBe('output');
   });
 
   it('a gone page (crash) gets no link until it loaded again', () => {

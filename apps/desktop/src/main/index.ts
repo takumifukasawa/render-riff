@@ -13,7 +13,7 @@ import { buildMenuTemplate } from './menu';
 import { CHANNELS } from '../shared/channels';
 import { ROLE_TITLE, type AppRole } from '../shared/app-windows';
 import { registerSenderRole } from './ipc-guard';
-import { createPortLinker, createReloadGuard } from './app-windows';
+import { createPortLinker, createReloadGuard, linkDownNotified } from './app-windows';
 import { createOutputPlacer, type OutputPlacer } from './output-placement';
 import {
   loadPlacementSettings,
@@ -80,8 +80,7 @@ const linker = createPortLinker<Electron.MessagePortMain[]>({
   },
   close: (ports) => ports.forEach((p) => p.close()),
   down: (role) => {
-    if (role !== 'output') return;
-    const w = live('editor');
+    const w = live(linkDownNotified(role));
     if (w && !w.webContents.isDestroyed()) w.webContents.send(CHANNELS.engineLinkDown);
   },
   log: (l) => console.log(l),
