@@ -2,13 +2,13 @@
 
 - Started: 2026-11-27
 - Status: in progress (4a)
-- Related: docs/spec/lidar-livecoding.md 段階4, docs/decisions/0010, 0011, references/multiwindow-webgpu-spike.md (S401), references/stage4-probes-s402.md (S402), references/look-gap-limixer-rcam4.md. Detailed design draft (v2) and its review live in the private notes folder (they quote PaleGL, a private repo).
+- Related: docs/spec/lidar-livecoding.md 段階4, docs/decisions/0010, 0011, references/multiwindow-webgpu-spike.md (SC01), references/stage4-probes-s402.md (SC02), references/look-gap-limixer-rcam4.md. Detailed design draft (v2) and its review live in the private notes folder (they quote PaleGL, a private repo).
 
 ## Goal
 4a: one host (device + frame loop) for stage 1 and stage 3, a declarative render graph, linear HDR, bloom, ACES, grade stage, emissive HDR, scene view + game view, live editing of `grade()` and of whole fragment passes, failure recovery, then the output/editor window split. 4b: hybrid deferred lighting + one directional shadow. 4c: object-space raymarched SDF objects. Decisions: decisions/0011.
 
 ## Acceptance (4a unless noted)
-Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synthetic demo clip, 5 s warm-up then 30 s, background mode. GPU time = frame span (submit -> GPU done), not the sum of per-pass timestamps (S402).
+Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synthetic demo clip, 5 s warm-up then 30 s, background mode. GPU time = frame span (submit -> GPU done), not the sum of per-pass timestamps (SC02).
 
 | # | Condition | How |
 |---|---|---|
@@ -55,15 +55,15 @@ Measurement: M4 Pro, built-in 120 Hz display, render resolution 1920x1080, synth
 | F402 | Flaky e2e: stage3 M3 (world-persistent particles) and T406 emissive (max ratio near its 1.3x threshold), sketch-files 'external save once' under load; fix the timing/sampling, not the assertions | T421 | done | sonnet |
 | T419 | Dynamic resolution (opt-in, viewport-only, hysteresis) | T404 | backlog-4a | sonnet |
 | T420 | FXAA param (default off until compared) | T407 | backlog-4a | sonnet |
-| S401 | (4b) Scene document in the editor (decision 0014): plain-data store, 4 ops (set path / add / remove / reparent) in transactions, undo / redo, scene + runtime layers, entity `source` field, `scenes/<name>.scene.json` load / autosave / last-good, minimal validation; patch protocol to the output window (full snapshot on connect, then op batches) | T411 | todo | opus |
-| S402 | (4b) Output side: apply snapshots / op batches to its scene state, render mesh(cube) entities with simple normal shading in game + scene views (instanced, one pass via the render graph), existing particles / grid / capture source mapped to entities | S401 | todo | opus |
-| S403 | (4b) Hierarchy panel (tree, selection store, Add > Cube, delete, duplicate Cmd+D, rename, drag to reparent, runtime objects greyed) + inspector component sections (transform, mesh colour) bound to transactions; scene undo / redo commands active outside the code editor; e2e of the Q21 slice incl. restart persistence | S401 | todo | sonnet |
-| S404 | (4b) Move gizmo (after Q16: monitor window vs editor tab), one transaction per drag | S402, S403 | todo | sonnet |
+| SC01 | (4b) Scene document in the editor (decision 0014): plain-data store, 4 ops (set path / add / remove / reparent) in transactions, undo / redo, scene + runtime layers, entity `source` field, `scenes/<name>.scene.json` load / autosave / last-good, minimal validation; patch protocol to the output window (full snapshot on connect, then op batches) | T411 | todo | opus |
+| SC02 | (4b) Output side: apply snapshots / op batches to its scene state, render mesh(cube) entities with simple normal shading in game + scene views (instanced, one pass via the render graph), existing particles / grid / capture source mapped to entities | SC01 | todo | opus |
+| SC03 | (4b) Hierarchy panel (tree, selection store, Add > Cube, delete, duplicate Cmd+D, rename, drag to reparent, runtime objects greyed) + inspector component sections (transform, mesh colour) bound to transactions; scene undo / redo commands active outside the code editor; e2e of the Q21 slice incl. restart persistence | SC01 | todo | sonnet |
+| SC04 | (4b) Move gizmo (after Q16: monitor window vs editor tab), one transaction per drag | SC02, SC03 | todo | sonnet |
 | T414 | (4b) G-buffer layout + deferred lighting, light buffer, PBR-lite BRDF (WGSL), `surface()` slot, background as unlit id, lit voxels | T406, T409 | todo | opus |
 | T415 | (4b) Directional shadow, A4 | T414 | todo | sonnet |
 | T416 | (4c) SDF: proxy box + march template + `map(p)` writing the G-buffer, real-depth early-out measurement, shadow, A5 | T401, T415 | todo | opus |
 
-4b order (2026-11-28, decision 0014): S401 -> {S402, S403} -> S404 -> T414 (surface() on mesh entities) -> T415.
+4b order (2026-11-28, decision 0014): SC01 -> {SC02, SC03} -> SC04 -> T414 (surface() on mesh entities) -> T415.
 
 Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T407} -> {T409, T410, T408} -> T411 -> {T412, T413}. Worktrees via Orca CLI, each with its own Cargo target.
 
@@ -106,4 +106,4 @@ Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T40
 - 2026-11-28: R404 merged: post params in collapsed floating groups (panel does not grow; colours as 3 sliders since colour params cannot be MIDI-bound), MIDI-bindable list `bindable` in targets.config.json (no default slots), GPU timings popup (built at the 4 Hz hud tick), `stage3.toggle` / `midi.slots` / `panic.set` removed, dead code removed. Kept: applyRenderEngine / applyGroupEngine (engine swap machinery used by tests); unreferenced package exports kept as public API. All review fixes done.
 - 2026-11-28: Q34 (user: ok for now): the manual fullscreen toggle stays allowed on the editor's own display (covers the editor; exit = click the output, Cmd/Ctrl+Shift+F). Recorded in decision 0011 #5.
 - 2026-11-28: stage4 pushed (tip 68f8dba, full check 18/18). User tried the app: the operator panel was one unwrapped row and ran off screen (every 4a control was added to it; e2e windows are wide). Stopgap: the panel wraps (the R404 timings test now closes its popup, which otherwise covered the editor in the shared app). Agreed next: rethink the UI from design (feature inventory with the user, 2-3 drafts reviewed by Fable, then tasks) before 4b.
-- 2026-11-28: scene editing designed with the user (decision 0014; Q17 the editor owns the scene, the output is only a renderer). 4b re-planned: S401-S404 (scene document, output rendering of cubes, hierarchy + inspector slice, move gizmo) before T414 / T415.
+- 2026-11-28: scene editing designed with the user (decision 0014; Q17 the editor owns the scene, the output is only a renderer). 4b re-planned: SC01-SC04 (scene document, output rendering of cubes, hierarchy + inspector slice, move gizmo) before T414 / T415.
