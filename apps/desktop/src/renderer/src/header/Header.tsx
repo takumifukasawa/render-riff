@@ -17,6 +17,7 @@ import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { useEngineEvent } from '../host/engine-client';
 import {
   captureChip,
+  failureChip,
   midiChip,
   outputChip,
   transportState,
@@ -98,6 +99,8 @@ export function Header({ layout, projectName }: HeaderProps) {
   const hud = useEngineEvent('hud.tick')?.engine;
   const panic = usePanicMode();
   const t = transportState(capture?.playback);
+  // V02: GPU loss / disabled passes / last good not restored, in both layouts (only when wrong)
+  const gpu = failureChip(hud?.host, hud?.lastGood);
   const hasCapture = Boolean(window.api?.capture);
   const run = (id: string) => () => void execCommand(getWindowCommands(), id);
   const bypass = panic === 'bypass';
@@ -178,6 +181,7 @@ export function Header({ layout, projectName }: HeaderProps) {
         <ChipView chip={captureChip(capture)} testId="chip-iphone" />
         <ChipView chip={midiChip(midi)} testId="chip-midi" />
         <ChipView chip={outputChip(placement, hud ? hud.fps : null)} testId="chip-output" />
+        {gpu && <ChipView chip={gpu} testId="chip-gpu" />}
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <button

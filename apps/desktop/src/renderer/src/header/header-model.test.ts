@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { CaptureStatus } from '../../../shared/capture';
 import type { PlacementState } from '../../../shared/output-placement';
 import type { MidiStateEvent } from '../host/protocol';
+import type { HostStats } from '../host/render-host';
 import {
   captureChip,
+  failureChip,
   midiChip,
   outputChip,
   outputDescription,
@@ -119,5 +121,69 @@ describe('transport (U04): drives the capture clip playback, the only playback t
       canPause: false,
       canStop: true,
     });
+  });
+});
+
+describe('failureChip (V02: GPU / pass failures in the header, both layouts)', () => {
+  const host = (o: Partial<HostStats> = {}): HostStats =>
+    ({
+      recovery: { state: 'ok', count: 0, lastMs: null, lastReason: null },
+      panic: 'off',
+      postFallback: false,
+      failedPasses: [],
+      ...o,
+    }) as HostStats;
+  const restored = { state: 'restored' as const, skipped: [] };
+
+  it('no chip while nothing is wrong, nor for a finished recovery (that one is in the console)', () => {
+    expect(failureChip(undefined, undefined)).toBeNull();
+    expect(failureChip(host(), restored)).toBeNull();
+    expect(
+      failureChip(
+        host({ recovery: { state: 'ok', count: 2, lastMs: 900, lastReason: 'x' } }),
+        restored,
+      ),
+    ).toBeNull();
+  });
+
+  it('says the failure in words, with the full status as its detail', () => {
+    const lost = failureChip(
+      host({ recovery: { state: 'recovering', count: 0, lastMs: null, lastReason: 'destroyed' } }),
+      restored,
+    );
+    expect(lost).toMatchObject({ text: 'GPU: lost, recovering', tone: 'error' });
+    expect(lost!.detail).toMatch(/GPU lost \(destroyed\)/);
+    expect(
+      failureChip(
+        host({ recovery: { state: 'failed', count: 0, lastMs: null, lastReason: null } }),
+        restored,
+      ),
+    ).toMatchObject({ text: 'GPU: failed, restart the app', tone: 'error' });
+    expect(failureChip(host({ failedPasses: ['grade', 'bloom'] }), restored)).toMatchObject({
+      text: 'Pass disabled: grade, bloom',
+      tone: 'error',
+      detail: 'pass disabled: grade, bloom (fallback blit)',
+    });
+    expect(failureChip(host(), { state: 'skipped', skipped: ['a', 'b'] })).toMatchObject({
+      text: 'Last good not restored',
+      tone: 'warn',
+    });
+  });
+
+  it('the worst failure is the chip text; the others stay in the detail', () => {
+    const c = failureChip(
+      host({
+        failedPasses: ['grade'],
+        recovery: { state: 'failed', count: 0, lastMs: null, lastReason: null },
+      }),
+      { state: 'skipped', skipped: ['a'] },
+    );
+    expect(c!.text).toBe('GPU: failed, restart the app');
+    const both = failureChip(host({ failedPasses: ['grade'] }), {
+      state: 'skipped',
+      skipped: ['a'],
+    });
+    expect(both!.text).toBe('Pass disabled: grade');
+    expect(both!.detail).toMatch(/last-good not restored.*pass disabled: grade/);
   });
 });
