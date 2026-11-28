@@ -1,7 +1,7 @@
 # Stage 4: own render pipeline (4a look foundation -> 4b lit -> 4c SDF)
 
 - Started: 2026-11-27
-- Status: 4a + 4b + 4c merged on branch stage4 (final review 4b/4c fixes R411-R415 merged, R414 docs in progress); not pushed; open: T408 look comparison, user try-out, the user's answers to the open questions in the log
+- Status: 4a + 4b + 4c merged on branch stage4 (final review 4b/4c fixes R411-R415 merged, R414 docs merge pending); not pushed; open: T408 look comparison, user try-out, the user's answers to the open questions in the log
 - Related: docs/spec/lidar-livecoding.md 段階4, docs/decisions/0010, 0011, references/multiwindow-webgpu-spike.md (SC01), references/stage4-probes-s402.md (SC02), references/look-gap-limixer-rcam4.md. Detailed design draft (v2) and its review live in the private notes folder (they quote PaleGL, a private repo).
 
 ## Goal
@@ -84,7 +84,7 @@ P01's busy-long run passes all of them. Open question for the user: the 30-min m
 | R411 | Review 4b fixes, scene data / files / SDF loading: full component validation (light), unreadable scene files kept, SDF map cap + backoff, crash-loop breaker covers SDF auto-load, last-good cleaned + capped | review 4b | done (merge f0c594d) | - |
 | R412 | Review 4b fixes, editor edits / UI: edits refused while a drag is open, immediate pagehide flush, NumberField capture loss, Add menu for every kind, SDF Edit shows Code, SDF picking | review 4b | done (merge 8958ffc) | - |
 | R413 | Review 4b fixes, output runtime + build: stage-3 open state restored, closed-view edits kept, editor link-down, one resync per gap, test hooks out of production, acks by seq, smoke compiles surface / map | R411 | done (merge 86ea814) | - |
-| R414 | Review 4b fixes, docs (spec L1-L5, L7, M2, completeness F8, F9) + start-restore marker window 10 frames per host frame | R413 | in progress (branch r414-docs) | - |
+| R414 | Review 4b fixes, docs (spec L1-L5, L7, M2, completeness F8, F9) + start-restore marker window 10 frames per host frame | R413 | done (branch r414-docs, merge pending) | - |
 | R415 | Review 4b follow-up: refused scene edits shown in the Console and the inspector; SDF map cap also checked on set | R412 | done (merge 932c395) | - |
 
 4b order (2026-11-28, decision 0014): SC01 -> {SC02, SC03} -> SC04 -> T414 (surface() on mesh entities) -> T415.
