@@ -88,7 +88,11 @@ describe('scene tab client (SC08)', () => {
   it('frames are drawn into the canvas, acked; a new link re-sends the state and waits again', () => {
     const { c, sent } = setup();
     const ctx = { transferFromImageBitmap: vi.fn() };
-    const canvas = { getContext: vi.fn(() => ctx) } as unknown as HTMLCanvasElement;
+    const canvas = {
+      width: 300,
+      height: 150,
+      getContext: vi.fn(() => ctx),
+    } as unknown as HTMLCanvasElement;
     attachCanvasSceneTabClient(c, canvas);
     expect(canvas.getContext).toHaveBeenCalledWith('bitmaprenderer');
     const one = fakePort();
@@ -96,6 +100,7 @@ describe('scene tab client (SC08)', () => {
     setViewSceneTabClient(c, { width: 640, height: 360 });
     const b = one.frame(1, 320, 180);
     expect(ctx.transferFromImageBitmap).toHaveBeenCalledWith(b);
+    expect([canvas.width, canvas.height]).toEqual([320, 180]);
     expect(b.close).not.toHaveBeenCalled();
     expect(one.posted).toEqual([{ type: 'ack', seq: 1 }]);
     expect(statusSceneTabClient(c)).toBe('live');

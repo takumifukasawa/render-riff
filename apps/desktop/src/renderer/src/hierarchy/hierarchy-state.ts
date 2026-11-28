@@ -64,9 +64,9 @@ export type SceneEditScope = { name: string; selector: string };
 export const SCENE_EDIT_SCOPE_ATTR = 'data-scene-edit-scope';
 
 /**
- * The scene edit scopes (decision 0014 addendum: the Hierarchy or the scene view). The scene view
- * of the editor does not exist yet (SC04 decides where it goes): it marks its focusable root with
- * `sceneEditScopeProps('scene-view')`, or registers another selector with `addSceneEditScope`.
+ * The scene edit scopes (decision 0014 addendum: the Hierarchy or the scene view). The Scene view
+ * tab (SC08, scene-view/SceneViewPanel.tsx) marks its focusable root with
+ * `sceneEditScopeProps('scene-view')`; other views can register a selector with `addSceneEditScope`.
  */
 const scopes: SceneEditScope[] = [
   { name: 'hierarchy', selector: '[data-slot="hierarchy"]' },

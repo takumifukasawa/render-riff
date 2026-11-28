@@ -62,7 +62,11 @@ export function createSceneTabClient(o: SceneTabClientOptions): SceneTabClient {
     context: null,
     receiver: createFrameReceiver({
       draw: (bitmap) => {
-        if (!c.context) return false;
+        const canvas = c.canvas;
+        if (!c.context || !canvas) return false;
+        // the canvas' pixel size = the frame's (bitmaprenderer does not resize it; CSS scales it)
+        if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
+        if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
         c.context.transferFromImageBitmap(bitmap);
         return true;
       },

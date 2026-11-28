@@ -71,9 +71,12 @@ export function SceneViewPanel() {
   // free camera input while the tab has focus (keys) / under the pointer (drag, wheel)
   useEffect(() => {
     const el = rootRef.current;
-    if (!el) return;
+    const canvas = canvasRef.current;
+    if (!el || !canvas) return;
+    // pointer on the picture only (it captures the pointer: the overlay's buttons must not be
+    // under it), keys on the focused tab
     const detach = attachStage3Input(
-      el,
+      canvas,
       (input) => sendStage3({ type: 'scene.input', input }),
       () => 'free',
       el,
