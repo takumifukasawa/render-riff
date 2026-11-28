@@ -8,7 +8,12 @@
 // - light colour / intensity edits (scene ops on the default `sun` entity) reach the pixels;
 // - the `surface()` slot: the default text reproduces the built-in material, an edit changes
 //   the G-buffer, a failing edit reports its GLSL line and keeps the last good material.
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer, connect as netConnect } from 'node:net';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
+import type {} from '../src/renderer/src/preload-check'; // Window.api typing
 import type { Entity, SceneOp } from '@render-riff/scene';
 import { rotationFromZ } from '@render-riff/scene';
 import { octDecode, srgbToLinear } from '@render-riff/gpu-pass';
@@ -18,6 +23,8 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 type Vec3 = [number, number, number];
 type Rgba = [number, number, number, number];
@@ -266,5 +273,94 @@ test('T414: deferred lighting of scene cubes (G-buffer, light direction / colour
     await expect.poll(async () => (await sunLight())?.kind).toBe('point');
   } finally {
     await app.close();
+  }
+});
+
+async function freePort(): Promise<number> {
+  return new Promise((res, rej) => {
+    const s = createServer();
+    s.once('error', rej);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as { port: number };
+      s.close(() => res(port));
+    });
+  });
+}
+
+async function startSender(): Promise<{ port: number; proc: ChildProcess }> {
+  const port = await freePort();
+  const proc = spawn(
+    process.execPath,
+    [join(repoRoot, 'scripts/fake-sender.mjs'), '--port', String(port), '--no-bonjour', '--quiet'],
+    { cwd: repoRoot, stdio: 'ignore' },
+  );
+  const deadline = Date.now() + 40_000;
+  for (;;) {
+    const ok = await new Promise<boolean>((res) => {
+      const c = netConnect(port, '127.0.0.1');
+      c.once('connect', () => (c.destroy(), res(true)));
+      c.once('error', () => res(false));
+    });
+    if (ok) return { port, proc };
+    if (Date.now() > deadline) throw new Error('fake sender did not start');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+type LaneStat = { id: string; throttle: number; alive: number | null };
+type VfxHook = { stats(): LaneStat[]; setThrottle(id: string, v: number): void };
+
+test('T414: lit voxels write the G-buffer (lit id) and the capture background stays unlit', async ({
+  hook,
+}) => {
+  test.setTimeout(180_000);
+  const { page, editor } = hook;
+  const sender = await startSender();
+  try {
+    await page.evaluate(
+      (p) => window.api!.capture.connect({ kind: 'tcp', host: '127.0.0.1', port: p }),
+      sender.port,
+    );
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    const litFraction = async () =>
+      (await page.evaluate(() => window.__renderRiffTest!.graph.sample('game', 'gbuffer.albedo')))
+        .mean[3] * 255;
+    // the capture background fills the view: unlit (id 0) everywhere before the voxels
+    await expect
+      .poll(
+        async () => (await page.evaluate(() => window.__renderRiffStage3!.state())).framesShown,
+        {
+          timeout: 30_000,
+        },
+      )
+      .toBeGreaterThan(3);
+    const before = await litFraction();
+    await page.evaluate(() =>
+      (window as unknown as { __renderRiffVfx: VfxHook }).__renderRiffVfx.setThrottle('voxels', 1),
+    );
+    await expect
+      .poll(
+        async () =>
+          (
+            await page.evaluate(() =>
+              (window as unknown as { __renderRiffVfx: VfxHook }).__renderRiffVfx.stats(),
+            )
+          ).find((s) => s.id === 'voxels')?.alive ?? 0,
+        { timeout: 45_000 },
+      )
+      .toBeGreaterThan(5); // short-lived, human-only spawns: a few dozen alive
+    await expect.poll(litFraction, { timeout: 15_000 }).toBeGreaterThan(before + 1e-4);
+    console.log(`[t414] lit pixel fraction: before ${before}, with voxels ${await litFraction()}`);
+    expect((await page.evaluate(() => window.__renderRiffStage3!.state())).error).toBeNull();
+    await page.evaluate(() =>
+      (window as unknown as { __renderRiffVfx: VfxHook }).__renderRiffVfx.setThrottle('voxels', 0),
+    );
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  } finally {
+    await page.evaluate(() => window.api!.capture.disconnect()).catch(() => {});
+    sender.proc.kill();
   }
 });

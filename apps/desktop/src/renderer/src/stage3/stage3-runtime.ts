@@ -27,6 +27,7 @@ import {
   paramsVfxLayer,
   statsVfxLayer,
   disposeVfxLayer,
+  opaqueViewVfxLayer,
 } from '@render-riff/vfx';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
 import { orientationUvTransform } from '../../../shared/orientation';
@@ -149,6 +150,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     shared,
     // Lane `update` diagnostics belong to that lane's editable function (editor switcher).
     onDiagnostics: (laneId, list) => d.onDiagnostics(laneFunctionId(laneId), list),
+    deferred: true, // T414: the Voxels are lit through the G-buffer
   });
   // The editor applies lane edits through this layer; saved lane sources go live on open.
   setActiveVfxLayer(layer);
@@ -186,6 +188,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   c.passes.add(fieldCtl.debug, { scene: true });
   // VFX lanes: transparent slot, after the cube (opaque) and background filled the depth.
   c.passes.add(layer, { scene: true }); // simulate once (compute node), draw per view
+  // T414: lit lanes (Voxels) draw into the G-buffer in the opaque queue, before the lighting
+  c.passes.add(opaqueViewVfxLayer(layer), { scene: true });
   // Free particles (stage 1's 1M particles as a lane): draws the Engine-hosted simulation in
   // the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
   const free = createFreeParticlesPass({

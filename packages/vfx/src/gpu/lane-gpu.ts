@@ -22,6 +22,7 @@ import {
   swapRevisionSlot,
   revisionSlotCurrent,
 } from '@render-riff/gpu-pass';
+import { beginGBufferPass, gbufferColorTargets } from '@render-riff/gpu-pass';
 import { B, generateLaneShaders, EXT_GROUP, type LaneShaders, type SharedSlot } from '../codegen';
 import {
   ARGS,
@@ -162,6 +163,8 @@ export type LaneGpu = {
   postP: GPUComputePipeline;
   spawnP: GPUComputePipeline;
   renderP: { key: string; pipeline: GPURenderPipeline } | null;
+  /** T414: the G-buffer pipeline of an opaque output (lit voxels). */
+  renderLitP: { key: string; pipeline: GPURenderPipeline } | null;
   readonly updateSlot: RevisionSlot<GPUComputePipeline>;
   readonly waiters: Map<number, Waiter>;
   swappedRevision: number | null;
@@ -210,6 +213,7 @@ export function createLaneGpu(
     laneData: new ArrayBuffer(LANE_UNIFORM_BYTES),
     updData: new Float32Array(VFX_UPDATE_LAYOUT.params.size / 4),
     renderP: null,
+    renderLitP: null,
     updateSlot: createRevisionSlot<GPUComputePipeline>(),
     waiters: new Map<number, Waiter>(),
     swappedRevision: null,
@@ -675,6 +679,51 @@ function renderPipelineLaneGpu(self: LaneGpu, t: FrameTargets): GPURenderPipelin
   });
   self.renderP = { key, pipeline };
   return pipeline;
+}
+
+/** T414: does this lane draw into the G-buffer (opaque queue) on a deferred host? */
+export function litLaneGpu(self: LaneGpu): boolean {
+  return self.shaders.renderLit !== null;
+}
+
+function renderLitPipelineLaneGpu(self: LaneGpu, t: FrameTargets): GPURenderPipeline {
+  const key = `${t.colorFormat}/${t.depthFormat}`;
+  if (self.renderLitP?.key === key) return self.renderLitP.pipeline;
+  const module = self.device.createShaderModule({
+    label: `vfx:${self.effect.def.id} render lit`,
+    code: self.shaders.renderLit!,
+  });
+  const pipeline = self.device.createRenderPipeline({
+    label: `vfx:${self.effect.def.id} render lit`,
+    layout: self.device.createPipelineLayout({ bindGroupLayouts: [self.layouts.render] }),
+    vertex: { module, entryPoint: 'vs' },
+    fragment: { module, entryPoint: 'fs', targets: gbufferColorTargets(t.colorFormat) },
+    primitive: { topology: 'triangle-list' },
+    depthStencil: { format: t.depthFormat, depthWriteEnabled: true, depthCompare: 'less' },
+  });
+  self.renderLitP = { key, pipeline };
+  return pipeline;
+}
+
+/**
+ * T414 draw hook for the `opaque` queue of a deferred host: an opaque output (OutputMesh) draws
+ * into the G-buffer (`targets.gbuffer`), lit by the host's deferred lighting. Pure draw, like
+ * `drawTransparentLaneGpu`; a lane without a lit variant or a host without a G-buffer draws
+ * nothing here.
+ */
+export function drawOpaqueLaneGpu(
+  self: LaneGpu,
+  encoder: GPUCommandEncoder,
+  targets: FrameTargets,
+  camera: GPUBuffer,
+): void {
+  if (self.dead_ || !self.simulated || !self.running) return;
+  if (!litLaneGpu(self) || !targets.gbuffer) return;
+  const rp = beginGBufferPass(encoder, targets, `vfx:${self.effect.def.id} output lit`);
+  rp.setPipeline(renderLitPipelineLaneGpu(self, targets));
+  rp.setBindGroup(0, renderBindsLaneGpu(self, camera)[self.cur]);
+  rp.drawIndirect(self.args, ARGS.draw);
+  rp.end();
 }
 
 /**

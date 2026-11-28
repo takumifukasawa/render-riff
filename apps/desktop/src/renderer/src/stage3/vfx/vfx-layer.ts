@@ -51,6 +51,8 @@ export interface AppVfxLayerOptions {
   log?: Pick<Console, 'info' | 'warn'>;
   /** The view's shared-buffer registry (T308: field blocks bind `field.*`). */
   shared?: SharedResourceRegistry;
+  /** T414: deferred host: lit lanes (Voxels) draw into the G-buffer (`opaqueViewVfxLayer`). */
+  deferred?: boolean;
 }
 
 export function createAppVfxLayer(o: AppVfxLayerOptions): AppVfxLayer {
@@ -62,5 +64,6 @@ export function createAppVfxLayer(o: AppVfxLayerOptions): AppVfxLayer {
     initialThrottle: o.initialThrottle,
     ...(o.onDiagnostics ? { onDiagnostics: o.onDiagnostics } : {}),
     log: o.log,
+    deferred: o.deferred ?? false,
   });
 }
