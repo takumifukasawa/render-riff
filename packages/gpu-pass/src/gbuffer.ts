@@ -93,7 +93,8 @@ fn gbSignNotZero(v: vec2f) -> vec2f {
   return vec2f(select(-1.0, 1.0, v.x >= 0.0), select(-1.0, 1.0, v.y >= 0.0));
 }
 // Octahedral normal encoding (Cigolle et al., "A Survey of Efficient Representations for
-// Independent Unit Vectors", JCGT 2014; written from the paper).
+// Independent Unit Vectors", JCGT 2014; written from the paper;
+// ref: https://jcgt.org/published/0003/02/01/).
 fn gbOctEncode(n: vec3f) -> vec2f {
   let p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
   return select(p, (1.0 - abs(p.yx)) * gbSignNotZero(p), n.z < 0.0);

@@ -4,8 +4,9 @@
  *
  * - tonemap curves (ACES Stephen Hill fit, Narkowicz ACES fit, Khronos PBR Neutral, none = clamp);
  * - the bloom bright pass (threshold + quadratic soft knee), the Karis weight (Jimenez,
- *   SIGGRAPH 2014: 1 / (1 + luma) against fireflies), separable Gaussian weights, the level
- *   weights from `spread`;
+ *   SIGGRAPH 2014: 1 / (1 + luma) against fireflies; ref:
+ *   http://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare),
+ *   separable Gaussian weights, the level weights from `spread`;
  * - the NaN / Inf guard (non-finite -> finite, clamped to [0, POST_MAX]).
  *
  * Written from the published formulas only (no engine code copied). Plain functions.

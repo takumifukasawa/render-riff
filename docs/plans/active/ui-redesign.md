@@ -43,6 +43,10 @@ Design is provisional: after U07 the user tries the shell (also with a projector
 | U05 | Project panel + function tabs: shader list and assets (LUTs, recordings) from the sketch folder; function tabs with overflow menu replace FunctionSwitcher. | U02 | done (805fdb6) |
 | U06 | Show layout deck: editor look buttons, MIDI fader banks A/B (from params bindings) + Learn, panics, output state; places reserved (disabled, labelled) for set list / Go, BPM / tap, audio level, elapsed. | U03, U04 | done (merge after d018371) |
 | U07 | Narrow window: below a width breakpoint the side panels become a labelled rail + resizable drawer; error strip + one console line stay visible; e2e at 760 x 900 and 1440 x 900 asserting no control is clipped or overflows horizontally (the 4a regression) for both layouts; default layout at first start becomes Production; a Window > Panels menu reopens closed panels, then tabs may be closed. | U03-U06 | done (merge after 9928373) |
+| P01 | Endurance investigation ("heavy after a while"): soak harness `scripts/soak-ui.mjs` + proposed endurance criteria (`--analyze <json> --assert`, see stage-4 plan "Endurance criteria (PROPOSED)"); default acceleration keeps particles spread (the collapse stalled the GPU after ~9 min); timing rows keyed by pass | U07 | done (merge 58ab277) |
+| P02 | Per-pass GPU timings read 0.00 ms: timestamp marker passes dispatch one no-op workgroup; unit + e2e regression tests | P01 | done (merge 1f869a4) |
+| U08 | Try-out round 2 Q25-Q27: fixed one-line error slot (28 px Production / 36 px Show, details over the dock), Source panel replaces the header transport, Safe / Blackout names + tooltips | V01-V03 | done (merge ef676a4) |
+| U09 | Sketch acceleration = engine default (finite + spread tests), Show deck 250 px, Source chip opens the panel | U08 | done (merge aa24c0f) |
 
 ### Review fixes (final review 2026-11-28; reports in .harness/state/reports/review-ui-{spec,state,ipc,completeness}.md)
 

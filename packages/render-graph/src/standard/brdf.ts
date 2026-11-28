@@ -11,13 +11,17 @@
  * shader chunks (MIT, THIRD_PARTY_NOTICES.md). Two fixes on the port (decision 0012):
  * - Smith k: PaleGL used k = a^2 / 2 with a = roughness^2 (= roughness^4 / 2). Here the
  *   Schlick-GGX k for punctual lights, k = (roughness + 1)^2 / 8 (B. Karis, "Real Shading in
- *   Unreal Engine 4", SIGGRAPH 2013 course notes).
+ *   Unreal Engine 4", SIGGRAPH 2013 course notes; ref: https://blog.selfshadow.com/publications/s2013-shading-course/karis/s2013_pbs_epic_notes_v2.pdf).
  * - no legacy `x PI` on punctual irradiance (three.js' old convention): a light's colour x
  *   intensity is the irradiance E at normal incidence, so a white Lambert surface facing a light
  *   of intensity PI shows 1.
- * GGX: B. Walter et al., "Microfacet Models for Refraction through Rough Surfaces", EGSR 2007.
- * Schlick: C. Schlick, "An Inexpensive BRDF Model for Physically-based Rendering", CGF 1994.
- * Point light falloff: inverse square with Karis' window (same 2013 notes).
+ * GGX: B. Walter et al., "Microfacet Models for Refraction through Rough Surfaces", EGSR 2007
+ *   (ref: https://www.cs.cornell.edu/~srm/publications/EGSR07-btdf.pdf).
+ * Schlick: C. Schlick, "An Inexpensive BRDF Model for Physically-based Rendering", CGF 1994
+ *   (ref: https://doi.org/10.1111/1467-8659.1330233).
+ * Point light falloff: inverse square with Karis' window (same 2013 notes, ref above).
+ * The tutorial write-ups named above are PaleGL's own citations for the same textbook formulas;
+ * the formulas here are checked against the papers listed (their URLs are the refs).
  * Plain functions.
  */
 
