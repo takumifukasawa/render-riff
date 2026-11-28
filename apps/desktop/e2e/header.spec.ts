@@ -8,6 +8,8 @@
 //  - U08: the error line is a fixed slot ("OK" when nothing fails): an error appearing / clearing
 //    moves neither the dock nor the code editor, in both layouts; the header shows a source chip
 //    instead of the transport (playback is in the Source panel)
+//  - U09: the source chip is a button that opens the Source panel (command `panel.show`), in both
+//    layouts (Show: beside the deck, no layout switch)
 import type { Page } from '@playwright/test';
 import { BASE_GLSL, UNDEFINED_VAR_GLSL, expect, test } from './fixtures';
 import type { Hook } from './fixtures';
@@ -16,7 +18,7 @@ import {
   PANIC_BYPASS_SHOW_PLAYWRIGHT,
 } from '../src/shared/panic-keys';
 import type { HostStats } from '../src/renderer/src/host/render-host';
-import { dockBoxes, toLayout } from './ui';
+import { activateTab, dockBoxes, dockTab, toLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -92,6 +94,39 @@ test('header: status chips show text in both layouts; the source chip replaced t
     await check();
     await expect(header.getByTestId('header-project')).toHaveText(/^sketches\//);
     await expect(editor.getByTestId('console')).toBeVisible();
+  });
+});
+
+test('U09: the source chip opens the Source panel in both layouts', async ({ hook }) => {
+  const { editor } = hook;
+  const chip = editor.getByTestId('header').getByRole('button', { name: /^Source: / });
+  const panel = editor.locator('[data-slot="source-panel"]');
+  // Show: not placed by default; the chip opens it beside the deck without a layout switch
+  await expect(dockTab(editor, 'Source')).toHaveCount(0);
+  expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(32);
+  try {
+    await chip.click();
+    await expect(panel).toBeVisible();
+    expect(await uiLayout(editor)).toBe('show');
+    await expect(editor.getByTestId('show-deck')).toBeVisible();
+  } finally {
+    // leave the Show dock as found: close the Source tab again
+    const tab = dockTab(editor, 'Source');
+    if ((await tab.count()) > 0) await tab.locator('.dv-default-tab-action').click();
+    await expect(dockTab(editor, 'Source')).toHaveCount(0);
+  }
+  // Production: the Source tab of the left group comes to the front
+  await inProduction(editor, async () => {
+    await activateTab(editor, 'Project');
+    await expect(panel).toBeHidden();
+    try {
+      await chip.click();
+      await expect(panel).toBeVisible();
+      await expect(dockTab(editor, 'Source')).toHaveClass(/dv-active-tab/);
+      expect(await uiLayout(editor)).toBe('production');
+    } finally {
+      await activateTab(editor, 'Project');
+    }
   });
 });
 

@@ -9,6 +9,8 @@
 import { describe, expect, it } from 'vitest';
 import { seedFreeParticles } from '@render-riff/vfx';
 import defaultGlsl from './acceleration-default.glsl?raw';
+// U09 (Q23): the committed sketch is what `npm run dev` loads, so it gets the same check.
+import sketchGlsl from '../../../../../../sketches/default/acceleration.glsl?raw';
 
 type Vec = [number, number, number];
 type Accel = (p: Vec, v: Vec, t: number) => Vec;
@@ -45,12 +47,36 @@ const previousDefault: Accel = ([x, y, z], [vx, vy, vz], t) => [
   f(-z * 1.5 + (-x * 1.2 - vz) * 0.6),
 ];
 
+/** The committed sketch before U09 (swirl - 0.1 * velocity): grows without bound in f32. */
+const previousSketch: Accel = ([x, , z], [vx, vy, vz]) => [
+  f(-z * 0.5 - vx * 0.1),
+  f(0 - vy * 0.1),
+  f(x * 0.5 - vz * 0.1),
+];
+
+/** The fragment lines of a sketch file (comments, signature and closing brace dropped). */
+function fragmentBody(glsl: string): string[] {
+  return glsl
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(
+      (l) => l !== '' && !l.startsWith('//') && !l.startsWith('vec3 acceleration') && l !== '}',
+    );
+}
+
+type Run = {
+  /** Per sampled minute: share of particles on the most crowded pixel. */
+  crowding: number[];
+  /** Per sampled minute: whether every position and velocity is finite. */
+  finite: boolean[];
+};
+
 /**
  * Runs `n` seeded particles for `minutes` of simulated time; returns, per sampled minute, the
  * share of particles on the most crowded pixel of the stage-1 orbit camera at 1920x1080
  * (packages/vfx/src/free/render.ts ORBIT_VS).
  */
-function crowding(accel: Accel, n: number, minutes: number): number[] {
+function simulate(accel: Accel, n: number, minutes: number): Run {
   const seed = seedFreeParticles(n);
   const p: Vec[] = [];
   const v: Vec[] = [];
@@ -60,6 +86,7 @@ function crowding(accel: Accel, n: number, minutes: number): number[] {
   }
   const dt = f(1 / 120);
   const out: number[] = [];
+  const finite: boolean[] = [];
   const steps = minutes * 60 * 120;
   for (let s = 0; s <= steps; s++) {
     const t = f(s / 120);
@@ -77,6 +104,7 @@ function crowding(accel: Accel, n: number, minutes: number): number[] {
         pixels.set(k, (pixels.get(k) ?? 0) + 1);
       }
       out.push(Math.max(...pixels.values()) / n);
+      finite.push(p.every((q, i) => [...q, ...v[i]!].every(Number.isFinite)));
     }
     for (let i = 0; i < n; i++) {
       const a = accel(p[i]!, v[i]!, t);
@@ -88,27 +116,33 @@ function crowding(accel: Accel, n: number, minutes: number): number[] {
       }
     }
   }
-  return out;
+  return { crowding: out, finite };
 }
 
 describe('acceleration-default keeps the particles spread (P01)', () => {
   it('is the fragment the CPU model integrates', () => {
-    const body = defaultGlsl
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(
-        (l) => l !== '' && !l.startsWith('//') && !l.startsWith('vec3 acceleration') && l !== '}',
-      );
-    expect(body).toEqual(DEFAULT_BODY);
+    expect(fragmentBody(defaultGlsl)).toEqual(DEFAULT_BODY);
   });
 
   it('the check sees the previous default collapse within 15 min', () => {
-    const c = crowding(previousDefault, 512, 15);
+    const c = simulate(previousDefault, 512, 15).crowding;
     expect(c.at(-1)).toBeGreaterThan(0.1);
   }, 120_000);
 
   it('the default never puts more than 5% of the particles on one pixel over 30 min', () => {
-    const c = crowding(fixtureDefault, 512, 30);
-    expect(Math.max(...c)).toBeLessThan(0.05);
+    const r = simulate(fixtureDefault, 512, 30);
+    expect(Math.max(...r.crowding)).toBeLessThan(0.05);
+    expect(r.finite.every(Boolean)).toBe(true);
+  }, 120_000);
+});
+
+describe('sketches/default/acceleration.glsl keeps the particles spread (U09, Q23)', () => {
+  it('is the fragment the CPU model integrates (the default above, 30 min spread + finite)', () => {
+    expect(fragmentBody(sketchGlsl)).toEqual(DEFAULT_BODY);
+  });
+
+  it('the check sees the previous sketch blow up within 5 min', () => {
+    const r = simulate(previousSketch, 512, 5);
+    expect(r.finite.at(-1)).toBe(false);
   }, 120_000);
 });

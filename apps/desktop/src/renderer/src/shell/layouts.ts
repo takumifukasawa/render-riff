@@ -61,7 +61,8 @@ export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
     direction: 'column',
     children: [
       { kind: 'tabs', panels: [P.code] },
-      { kind: 'tabs', panels: [P.showDeck], size: 230 },
+      // U09: 250 px, so the deck (~208 px + the tab bar) does not scroll at 1440x900
+      { kind: 'tabs', panels: [P.showDeck], size: 250 },
     ],
   },
 };

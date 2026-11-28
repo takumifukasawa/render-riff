@@ -5,7 +5,7 @@
 // >= 32 px, text >= 12 px; the deck never overflows horizontally (1440 and 760 px editor width).
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, test, type Hook } from './fixtures';
+import { expect, launchApp, test, type Hook } from './fixtures';
 import { dockTab, menuShowPanel, toLayout, uiLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
@@ -27,6 +27,16 @@ async function setEditorWidth(hook: Hook, width: number | null): Promise<number>
     if (w !== null) win.setContentSize(w, ch);
     return cw;
   }, width);
+}
+
+/** Sets the editor window content size (main process). */
+async function setEditorSize(hook: Hook, size: [number, number]): Promise<void> {
+  await hook.app.evaluate(({ BrowserWindow }, s) => {
+    const win = BrowserWindow.getAllWindows().find((x) =>
+      x.webContents.getURL().includes('role=editor'),
+    )!;
+    win.setContentSize(s[0], s[1]);
+  }, size);
 }
 
 test.beforeEach(async ({ hook }) => {
@@ -290,6 +300,34 @@ test('V02: no developer readouts in Show; Production keeps them', async ({ hook 
     await expect(dockTab(editor, 'Source')).toBeVisible();
   } finally {
     await toLayout(editor, 'show');
+  }
+});
+
+test('U09: at 1440x900 the deck does not scroll (its default group height fits the content)', async () => {
+  // a fresh app: the shared one already built (and saved) its Show dock at another window size,
+  // and dockview scales a group with the window, so only a Show dock first built at 1440x900 shows
+  // the default height there
+  const { hook: h, close } = await launchApp();
+  try {
+    const { editor } = h;
+    await setEditorSize(h, [1440, 900]);
+    await expect
+      .poll(() => editor.evaluate(() => [window.innerWidth, window.innerHeight]))
+      .toEqual([1440, 900]);
+    await toLayout(editor, 'show');
+    await expect(deck(editor)).toBeVisible();
+    const scroll = () =>
+      editor.evaluate(() => {
+        const root = document.querySelector<HTMLElement>('[data-testid="show-deck"]')!;
+        const host = root.closest<HTMLElement>('[data-panel="show-deck"]')!;
+        return {
+          deck: root.scrollHeight - root.clientHeight,
+          host: host.scrollHeight - host.clientHeight,
+        };
+      });
+    await expect.poll(scroll).toEqual({ deck: 0, host: 0 });
+  } finally {
+    await close();
   }
 });
 
