@@ -6,6 +6,8 @@
 import { ENGINE_LINK_DOWN_TAG, ENGINE_PORT_TAG } from '../../../shared/app-windows';
 import { messagePortEndpoint, type EndpointPort } from './transport';
 
+const SPIKE_RAW_PORT = import.meta.env['VITE_RENDER_RIFF_TEST_HOOKS'] === '1';
+
 export function onEnginePort(
   cb: (port: EndpointPort) => void,
   onLinkDown: () => void = () => {},
@@ -19,7 +21,11 @@ export function onEnginePort(
     }
     if (data?.type !== ENGINE_PORT_TAG) return;
     const port = e.ports[0];
-    if (port) cb(messagePortEndpoint(port));
+    if (!port) return;
+    // spike SC07 (test builds only): the raw port, so a probe can post transferables on it
+    if (SPIKE_RAW_PORT)
+      (window as { __renderRiffRawEnginePort?: MessagePort }).__renderRiffRawEnginePort = port;
+    cb(messagePortEndpoint(port));
   };
   window.addEventListener('message', onMessage);
   if (window.api?.engine) window.api.engine.requestPort();
