@@ -10,6 +10,7 @@ import {
   applySceneOps,
   emptyScene,
   entitiesProblem,
+  isSceneName,
   validateScene,
   type Scene,
   type SceneLayer,
@@ -45,7 +46,8 @@ export function createSceneMirror(): SceneMirror {
 export function snapshotSceneMirror(m: SceneMirror, snap: SceneSnapshot): boolean {
   const scene = validateScene(snap.scene);
   const runtime = validateScene(snap.runtime);
-  if (!scene.ok || !runtime.ok || !Number.isInteger(snap.seq) || typeof snap.name !== 'string')
+  // R411: the name must be a scene name, or last-good would drop the scene on its next read
+  if (!scene.ok || !runtime.ok || !Number.isInteger(snap.seq) || !isSceneName(snap.name))
     return false;
   const ids = new Set(scene.scene.entities.map((e) => e.id));
   if (entitiesProblem(runtime.scene.entities, (id) => ids.has(id))) return false;

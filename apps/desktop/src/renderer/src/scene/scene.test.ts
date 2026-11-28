@@ -134,6 +134,10 @@ describe('output scene mirror', () => {
         runtime: scene(ent('a')),
       }),
     ).toBe(false); // ids unique across layers
+    // R411 (review 4b A4): a name last-good could not keep is refused here already
+    expect(
+      snapshotSceneMirror(m, { name: '../x', seq: 0, scene: scene(ent('a')), runtime: scene() }),
+    ).toBe(false);
     expect(m.source).toBe('none');
   });
   it('an op that does not apply asks for a resync and changes nothing', () => {
