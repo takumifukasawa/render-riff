@@ -167,6 +167,11 @@ export function diagnosticsFunctionSessions(
   return self.by.get(id)?.diagnostics ?? NONE;
 }
 
+/** U05: those of `ids` whose current diagnostics are not empty (Project panel / tab error marks). */
+export function errorIdsFunctionSessions(self: FunctionSessions, ids: readonly string[]): string[] {
+  return ids.filter((id) => (self.by.get(id)?.diagnostics.length ?? 0) > 0);
+}
+
 export function subscribeFunctionSessions(self: FunctionSessions, cb: () => void): () => void {
   self.listeners.add(cb);
   return () => void self.listeners.delete(cb);

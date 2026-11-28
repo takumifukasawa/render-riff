@@ -42,11 +42,11 @@ export function createAppPanels(): PanelRegistry {
     registerPanel(reg, { id, title, component });
   add(P.code, 'Code', slotPanel(P.code));
   add(P.controls, 'Controls', slotPanel(P.controls));
-  add(P.project, 'Project', placeholderPanel('Project — U05'));
+  add(P.project, 'Project', slotPanel(P.project));
   add(P.hierarchy, 'Hierarchy', placeholderPanel('Hierarchy — 4b'));
   add(P.inspector, 'Inspector', placeholderPanel('Inspector — U03 (Controls has the controls)'));
   add(P.console, 'Console', placeholderPanel('Console — U04'));
-  add(P.assets, 'Assets', placeholderPanel('Assets — U05'));
+  add(P.assets, 'Assets', slotPanel(P.assets));
   add(P.developer, 'Developer', placeholderPanel('Developer — U05'));
   add(P.sceneView, 'Scene view', placeholderPanel('Scene view — 4b'));
   add(P.gameView, 'Game view', placeholderPanel('Game view — 4b (the projector shows it)'));

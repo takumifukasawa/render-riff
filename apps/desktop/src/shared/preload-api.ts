@@ -122,6 +122,15 @@ export interface UiLayoutApi {
   save(state: UiLayoutState): Promise<void>;
 }
 
+/** One `.cube` LUT under the sketches root; `path` (`<sketch>/<name>.cube`) is what `grade.lut` loads. */
+export type LutFileInfo = { path: string; bytes: number };
+
+/** U05: read-only asset lists for the editor's Assets panel. Editor window only. */
+export interface AssetsApi {
+  /** `.cube` files one level under the sketches root, sorted by path (capped). */
+  listLuts(): Promise<LutFileInfo[]>;
+}
+
 export interface PreloadApi {
   versions: { electron: string; chrome: string };
   /** Output window only (the editor's preload has no compiler: it sends protocol messages). */
@@ -140,4 +149,6 @@ export interface PreloadApi {
   placement: PlacementApi;
   /** Editor window only. */
   uiLayout?: UiLayoutApi;
+  /** Editor window only. */
+  assets?: AssetsApi;
 }

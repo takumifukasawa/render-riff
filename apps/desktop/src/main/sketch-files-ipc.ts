@@ -9,6 +9,7 @@ import {
   watchSketchFiles,
   saveSketchFiles,
   disposeSketchFiles,
+  listLutsSketchFiles,
 } from './sketch-files';
 import {
   WatchLimits,
@@ -74,6 +75,9 @@ export function registerSketchIpc(): {
     assertSketchSave(name, text, file);
     return saveSketchFiles(files, name as string, text as string, file as string | undefined);
   });
+  // U05 Assets panel: the LUTs the grade LUT field can load (no arguments: nothing but the
+  // sketches root's own `<sketch>/<name>.cube` files can be listed). Editor only.
+  guardedHandle(ipcMain, CHANNELS.assetsListLuts, () => listLutsSketchFiles(files), ['editor']);
   app.on('will-quit', () => disposeSketchFiles(files));
   return {
     load: (name) => loadSketchFiles(files, name),

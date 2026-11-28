@@ -15,6 +15,7 @@ import {
   subscribeFunctionSessions,
   offerLiveFunctionSessions,
   baselineFunctionSessions,
+  errorIdsFunctionSessions,
 } from './sessions';
 
 const diag = (message: string): EditorDiagnostic => ({
@@ -91,6 +92,15 @@ describe('FunctionSessions', () => {
     expect(loadedFunctionSessions(s, 'b', 'text').kind).toBe('disk');
     expect(diagnosticsFunctionSessions(s, 'b')).toHaveLength(1);
     expect(isDirtyFunctionSessions(s, 'b')).toBe(false);
+  });
+
+  it('U05: errorIds lists the given ids that hold diagnostics, in the given order', () => {
+    const s = createFunctionSessions('a');
+    setDiagnosticsFunctionSessions(s, 'b', [diag('x')]);
+    setDiagnosticsFunctionSessions(s, 'c', [diag('y')]);
+    setDiagnosticsFunctionSessions(s, 'c', []);
+    setDiagnosticsFunctionSessions(s, 'z', [diag('unregistered')]);
+    expect(errorIdsFunctionSessions(s, ['a', 'b', 'c'])).toEqual(['b']);
   });
 
   it('notifies subscribers on selection, edits and diagnostics', () => {

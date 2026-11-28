@@ -45,7 +45,12 @@ import {
   offerLiveFunctionSessions,
   selectFunctionSessions,
   textFunctionSessions,
+  errorIdsFunctionSessions,
 } from './editor/functions/sessions';
+import { FunctionTabs } from './editor/functions/FunctionTabs';
+import { AssetsPanel } from './project/AssetsPanel';
+import { ProjectPanel } from './project/ProjectPanel';
+import { projectGroups } from './project/project-model';
 
 const NOTICE_MS = 3000;
 // Build-time switch. The hook module is only reachable through a dynamic import behind this
@@ -109,6 +114,7 @@ export function App() {
     diagnosticsFunctionSessions(sessions, activeFunctionSessions(sessions)),
   );
   const [dirtyIds, setDirtyIds] = useState<readonly string[]>([]);
+  const [errorIds, setErrorIds] = useState<readonly string[]>([]);
   const [fnNotice, setFnNotice] = useState<Notice | null>(null);
   useEffect(
     () => subscribeFunctionRegistry(registry, () => setFunctions(listFunctionRegistry(registry))),
@@ -119,10 +125,21 @@ export function App() {
       setActiveId(activeFunctionSessions(sessions));
       setDiagnostics(diagnosticsFunctionSessions(sessions, activeFunctionSessions(sessions)));
       setDirtyIds(dirtyIdsFunctionSessions(sessions));
+      setErrorIds(
+        errorIdsFunctionSessions(
+          sessions,
+          listFunctionRegistry(registry).map((f) => f.id),
+        ),
+      );
     };
     sync();
-    return subscribeFunctionSessions(sessions, sync);
-  }, [sessions]);
+    const offSessions = subscribeFunctionSessions(sessions, sync);
+    const offRegistry = subscribeFunctionRegistry(registry, sync);
+    return () => {
+      offSessions();
+      offRegistry();
+    };
+  }, [registry, sessions]);
   const active = functions.find((f) => f.id === activeId) ?? functions[0]!;
   const file = useSketchFile(active.sketch, window.api?.sketch, {
     file: active.file,
@@ -259,31 +276,47 @@ export function App() {
   const slots = {
     // the stage: code over the image (overlay) or side by side (split, Cmd/Ctrl+Shift+L)
     [PANEL_IDS.code]: (
-      <div className="relative h-full w-full bg-black">
-        <Stage
-          mode={look.mode}
-          visual={
-            // The frames are drawn in the output window (T411); here: the status line and, while
-            // the stage-3 view is open, its input pad + HUD.
-            <div className="absolute inset-0 bg-black" data-slot="editor-visual">
-              <EngineStatusLine />
-              <Stage3Layer open={stage3Open} />
-            </div>
-          }
-          editor={
-            <EditorView
-              doc={doc}
-              reloadKey={file.loaded?.seq}
-              docKey={active.id}
-              onChange={file.onEditorChange}
-              diagnostics={diagnostics}
-              onApply={(text) => execCommand(getWindowCommands(), 'editor.apply', { text })}
-              onSave={(text) => execCommand(getWindowCommands(), 'editor.save', { text })}
-            />
-          }
+      <div className="flex h-full w-full flex-col bg-black">
+        <FunctionTabs
+          functions={functions}
+          activeId={active.id}
+          dirtyIds={dirtyIds}
+          errorIds={errorIds}
+          onSelect={selectFunction}
         />
+        <div className="relative min-h-0 flex-1">
+          <Stage
+            mode={look.mode}
+            visual={
+              // The frames are drawn in the output window (T411); here: the status line and, while
+              // the stage-3 view is open, its input pad + HUD.
+              <div className="absolute inset-0 bg-black" data-slot="editor-visual">
+                <EngineStatusLine />
+                <Stage3Layer open={stage3Open} />
+              </div>
+            }
+            editor={
+              <EditorView
+                doc={doc}
+                reloadKey={file.loaded?.seq}
+                docKey={active.id}
+                onChange={file.onEditorChange}
+                diagnostics={diagnostics}
+                onApply={(text) => execCommand(getWindowCommands(), 'editor.apply', { text })}
+                onSave={(text) => execCommand(getWindowCommands(), 'editor.save', { text })}
+              />
+            }
+          />
+        </div>
       </div>
     ),
+    [PANEL_IDS.project]: (
+      <ProjectPanel
+        groups={projectGroups(functions, { activeId: active.id, dirtyIds, errorIds })}
+        onSelect={selectFunction}
+      />
+    ),
+    [PANEL_IDS.assets]: <AssetsPanel />,
     // every operator control as one panel until U03 splits it into the Inspector
     [PANEL_IDS.controls]: (
       <div className="bg-vj-panel min-h-full" data-slot="controls-panel">

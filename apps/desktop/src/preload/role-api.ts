@@ -11,6 +11,7 @@ export function apiForRole(role: AppRole, full: PreloadApi): PreloadApi {
   if (role === 'output') {
     const output = { ...full };
     delete output.uiLayout; // the docking layout is the editor's (U02)
+    delete output.assets; // the Assets panel's lists are the editor's (U05)
     return output;
   }
   const editor = { ...full };
