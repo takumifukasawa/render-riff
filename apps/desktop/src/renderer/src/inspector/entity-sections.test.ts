@@ -1,7 +1,7 @@
 // SC03: the entity inspector sections (fixed Entity / Transform + a registry keyed by component
 // type; an unregistered type = a read-only summary) and the number field's pure part.
 import { describe, expect, it } from 'vitest';
-import type { Entity } from '@render-riff/scene';
+import { defaultScene, type Entity } from '@render-riff/scene';
 import { cubeEntity } from '../scene/scene-tree';
 import {
   componentSummary,
@@ -41,6 +41,20 @@ describe('component section registry', () => {
   it("the app's registry has the mesh section (colour)", () => {
     const mesh = findComponentSection(getComponentSections(), 'mesh');
     expect(mesh?.rows.map((x) => x.key)).toEqual(['mesh-color']);
+  });
+
+  it("the app's registry has on / off sections for the default entities' components (SC05)", () => {
+    const r = getComponentSections();
+    expect(findComponentSection(r, 'grid')?.rows.map((x) => x.key)).toEqual(['grid-enabled']);
+    expect(findComponentSection(r, 'captureSource')?.rows.map((x) => x.key)).toEqual([
+      'captureSource-enabled',
+    ]);
+    expect(findComponentSection(r, 'vfxLane')?.rows.map((x) => x.key)).toEqual([
+      'vfxLane-lane',
+      'vfxLane-enabled',
+    ]);
+    for (const e of defaultScene().entities)
+      expect(entitySectionSpecs(e, r).some((s) => s.entity.unknown)).toBe(false);
   });
 });
 

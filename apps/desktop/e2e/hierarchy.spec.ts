@@ -4,11 +4,14 @@
 // redo there (not inside the code editor, which keeps its own history); F2 renames; dragging a row
 // reparents it (a drop into its own child is refused); Cmd/Ctrl+D duplicates, Delete removes; a
 // fresh app on the same sketch folder keeps the result. Pixels are SC02's: this checks state.
+// The scene starts as the default scene (SC02: Particles, Grid, Capture Source); the cubes are
+// added next to those entities, which every step leaves untouched.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import type { Entity } from '@render-riff/scene';
+import { defaultScene } from '../../../packages/scene/src/defaults';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, toLayout } from './ui';
@@ -21,6 +24,14 @@ const state = (p: Page) =>
     () => window.__renderRiffTest!.scene?.state() ?? null,
   ) as Promise<SceneStateView | null>;
 const entities = async (p: Page): Promise<Entity[]> => (await state(p))?.scene.entities ?? [];
+const DEFAULTS = defaultScene().entities;
+const DEFAULT_IDS = new Set(DEFAULTS.map((e) => e.id));
+/** The entities this test added (everything but the default scene's). */
+const added = async (p: Page): Promise<Entity[]> =>
+  (await entities(p)).filter((e) => !DEFAULT_IDS.has(e.id));
+/** The default entities, unchanged (and first, in their order). */
+const expectDefaultsKept = async (p: Page) =>
+  expect((await entities(p)).slice(0, DEFAULTS.length)).toEqual(DEFAULTS);
 const entity = async (p: Page, id: string) => (await entities(p)).find((e) => e.id === id);
 const row = (p: Page, id: string) => p.getByTestId(`hierarchy-row-${id}`);
 
@@ -61,13 +72,20 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
       await toLayout(editor, 'production');
       await activateTab(editor, 'Hierarchy');
       const tree = editor.getByTestId('hierarchy-tree');
-      await expect(editor.getByTestId('hierarchy-empty')).toBeVisible();
+      // the default scene's entities are the tree's first rows, in order, none selected
+      await expect(editor.getByTestId('hierarchy-empty')).toHaveCount(0);
+      await expect(tree.getByRole('treeitem')).toHaveCount(DEFAULTS.length);
+      for (const [i, d] of DEFAULTS.entries()) {
+        await expect(tree.getByRole('treeitem').nth(i)).toHaveAttribute('data-entity-id', d.id);
+        await expect(editor.getByTestId(`hierarchy-name-${d.id}`)).toHaveText(d.name);
+        await expect(row(editor, d.id)).toHaveAttribute('aria-selected', 'false');
+      }
 
       // 1) Add > Cube: in the tree, selected, in the output's scene
       await editor.getByTestId('hierarchy-add').click();
       await editor.getByTestId('hierarchy-add-cube').click();
-      await expect.poll(async () => (await entities(output)).length).toBe(1);
-      const cube = (await entities(output))[0]!;
+      await expect.poll(async () => (await added(output)).length).toBe(1);
+      const cube = (await added(output))[0]!;
       boxId = cube.id;
       expect(cube).toMatchObject({
         name: 'Cube',
@@ -149,8 +167,8 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
       await expect(row(editor, boxId)).toHaveAttribute('aria-selected', 'false');
       await editor.getByTestId('hierarchy-add').click();
       await editor.getByTestId('hierarchy-add-cube').click();
-      await expect.poll(async () => (await entities(output)).length).toBe(2);
-      cubeId = (await entities(output)).find((e) => e.id !== boxId)!.id;
+      await expect.poll(async () => (await added(output)).length).toBe(2);
+      cubeId = (await added(output)).find((e) => e.id !== boxId)!.id;
       expect((await entity(output, cubeId))!).toMatchObject({ name: 'Cube', parent: null });
       await dragRow(editor, row(editor, cubeId), row(editor, boxId));
       await expect.poll(async () => (await entity(output, cubeId))?.parent).toBe(boxId);
@@ -174,12 +192,13 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
 
       // 7) Cmd/Ctrl+D duplicates the selection (new id, unique name), Delete removes it
       await editor.keyboard.press('Control+d');
-      await expect.poll(async () => (await entities(output)).length).toBe(3);
-      const dup = (await entities(output)).find((e) => e.id !== boxId && e.id !== cubeId)!;
+      await expect.poll(async () => (await added(output)).length).toBe(3);
+      const dup = (await added(output)).find((e) => e.id !== boxId && e.id !== cubeId)!;
       expect(dup).toMatchObject({ name: 'Cube 1', parent: boxId });
       await expect(row(editor, dup.id)).toHaveAttribute('aria-selected', 'true');
       await editor.keyboard.press('Delete');
-      await expect.poll(async () => (await entities(output)).length).toBe(2);
+      await expect.poll(async () => (await added(output)).length).toBe(2);
+      await expectDefaultsKept(output);
 
       // the output mirrors the editor exactly; the autosave wrote it
       const e = (await state(editor))!;
@@ -197,6 +216,8 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
       await expect.poll(async () => (await entity(output, cubeId))?.parent).toBe(boxId);
       expect(await entity(editor, boxId)).toMatchObject({ name: 'Box', parent: null });
       expect((await entity(editor, boxId))!.transform.t[0]).toBe(2.5);
+      await expectDefaultsKept(editor);
+      expect((await added(editor)).map((x) => x.id).sort()).toEqual([boxId, cubeId].sort());
       await toLayout(editor, 'production');
       await activateTab(editor, 'Hierarchy');
       await expect(editor.getByTestId(`hierarchy-name-${boxId}`)).toHaveText('Box');

@@ -6,6 +6,7 @@
  */
 import {
   buildIndex,
+  DEFAULT_ENTITY_IDS,
   subtreeIds,
   type Entity,
   type Scene,
@@ -83,12 +84,24 @@ export function uniqueName(base: string, taken: Iterable<string>): string {
   }
 }
 
-/** A fresh entity id (`e-` + 10 base-36 chars) that `taken` does not hold. */
+const RESERVED_IDS: ReadonlySet<string> = new Set(Object.values(DEFAULT_ENTITY_IDS));
+
+/**
+ * The default scene's ids (`particles`, `grid`, `capture-source`, SC02) stay reserved even after
+ * the entity is deleted, so a new entity never takes the place of a system entity (SC05).
+ */
+export const isReservedEntityId = (id: string): boolean => RESERVED_IDS.has(id);
+
+/**
+ * A fresh entity id (`e-` + 10 base-36 chars) that `taken` does not hold and that is not a
+ * reserved default id (the `e-` prefix already rules those out; the check keeps it so if either
+ * changes).
+ */
 export function newEntityId(taken: (id: string) => boolean, random: () => number = Math.random) {
   for (;;) {
     let s = 'e-';
     for (let i = 0; i < 10; i++) s += Math.floor(random() * 36).toString(36);
-    if (!taken(s)) return s;
+    if (!taken(s) && !isReservedEntityId(s)) return s;
   }
 }
 

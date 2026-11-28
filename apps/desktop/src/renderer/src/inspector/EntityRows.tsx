@@ -8,11 +8,17 @@
  * read-only.
  */
 import { useRef, useState, type ReactNode } from 'react';
-import type { Entity, ScenePath } from '@render-riff/scene';
-import { beginValueDrag, renameEntity, setEntityValue, type ValueDrag } from '../scene/scene-edits';
+import { componentEnabled, type Entity, type ScenePath } from '@render-riff/scene';
+import {
+  beginValueDrag,
+  renameEntity,
+  setComponentEnabled,
+  setEntityValue,
+  type ValueDrag,
+} from '../scene/scene-edits';
 import { eulerDegToQuat, quatToEulerDeg } from '../scene/rotation';
 import type { EditorScene } from '../scene/scene-store';
-import { FIELD_CLASS, Row } from './controls';
+import { FIELD_CLASS, Row, Toggle } from './controls';
 import {
   componentSummary,
   createComponentSections,
@@ -216,9 +222,38 @@ const FIXED_ROWS: Readonly<Record<string, EntityRowRender>> = {
   ),
 };
 
+/**
+ * On / off of component `type` (`enabled`; absent = on, SC02): one transaction per click
+ * (`setComponentEnabled`). Test id `inspector-<type>-enabled` (`aria-pressed`).
+ */
+function EnabledToggle({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
+  const on = componentEnabled((ctx.entity.components as Record<string, unknown>)[type]);
+  return (
+    <Toggle
+      on={on}
+      testId={`inspector-${type}-enabled`}
+      title={on ? 'On: click to turn off' : 'Off: click to turn on'}
+      disabled={ctx.readOnly}
+      onClick={() => void setComponentEnabled(ctx.store, ctx.entity.id, type, !on)}
+    >
+      {on ? 'On' : 'Off'}
+    </Toggle>
+  );
+}
+
+const enabledRow = (type: string) => ({
+  key: `${type}-enabled`,
+  label: 'Enabled',
+  keywords: ['on', 'off', 'visible', 'show', 'hide'],
+  render: (ctx: EntityRowCtx) => <EnabledToggle ctx={ctx} type={type} />,
+});
+
 let appSections: ComponentSectionRegistry<EntityRowRender> | null = null;
 
-/** The editor window's component section registry (mesh registered here; others add theirs). */
+/**
+ * The editor window's component section registry (mesh, and the default entities' components:
+ * grid, captureSource, vfxLane as on / off toggles; others add theirs).
+ */
 export function getComponentSections(): ComponentSectionRegistry<EntityRowRender> {
   if (appSections) return appSections;
   appSections = createComponentSections<EntityRowRender>();
@@ -254,6 +289,36 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
           );
         },
       },
+    ],
+  });
+  registerComponentSection(appSections, {
+    type: 'grid',
+    title: 'Grid',
+    rows: [enabledRow('grid')],
+  });
+  registerComponentSection(appSections, {
+    type: 'captureSource',
+    title: 'Capture Source',
+    rows: [enabledRow('captureSource')],
+  });
+  registerComponentSection(appSections, {
+    type: 'vfxLane',
+    title: 'VFX Lane',
+    rows: [
+      {
+        key: 'vfxLane-lane',
+        label: 'Lane',
+        keywords: ['particles'],
+        render: (ctx) => (
+          <span
+            className="text-vj-panel-fg min-w-0 truncate font-mono text-xs"
+            data-testid="inspector-vfxLane-lane"
+          >
+            {String(ctx.entity.components.vfxLane?.lane ?? '')}
+          </span>
+        ),
+      },
+      enabledRow('vfxLane'),
     ],
   });
   return appSections;

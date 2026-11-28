@@ -4,7 +4,14 @@
  * not edited here. A refused op (`SceneOpError`) leaves the scene unchanged and returns null /
  * false; nothing throws to the UI.
  */
-import { SceneOpError, type Scene, type SceneOp, type ScenePath } from '@render-riff/scene';
+import {
+  componentEnabled,
+  isPlainObject,
+  SceneOpError,
+  type Scene,
+  type SceneOp,
+  type ScenePath,
+} from '@render-riff/scene';
 import {
   applyEditorScene,
   beginEditorScene,
@@ -134,6 +141,29 @@ export function setEntityValue(
       applyEditorScene(s, { op: 'set', id, path, value });
       return true;
     }) ?? false
+  );
+}
+
+/**
+ * Switch a component on / off (`components.<type>.enabled`, SC05: grid / captureSource / vfxLane):
+ * one step. An absent `enabled` counts as on (`componentEnabled`), so setting it on is a no-op
+ * there; a no-op, a missing entity or component, or a refused op records nothing.
+ */
+export function setComponentEnabled(
+  s: EditorScene,
+  id: string,
+  type: string,
+  enabled: boolean,
+): boolean {
+  const e = s.doc.scene.entities.find((x) => x.id === id);
+  const c = e && (e.components as Record<string, unknown>)[type];
+  if (!isPlainObject(c) || componentEnabled(c) === enabled) return false;
+  return setEntityValue(
+    s,
+    id,
+    ['components', type, 'enabled'],
+    enabled,
+    `${enabled ? 'Enable' : 'Disable'} ${type}`,
   );
 }
 

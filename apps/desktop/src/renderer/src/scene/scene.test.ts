@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Entity, Scene, SceneOp } from '@render-riff/scene';
 import { createInProcessTransport } from '../host/transport';
 import { createSceneAutosave, flushSceneAutosave } from './scene-autosave';
+import { resavesOnBoot } from './scene-boot';
 import {
   createSceneMirror,
   opsSceneMirror,
@@ -242,5 +243,19 @@ describe('scene autosave', () => {
     loadEditorScene(store, 'main', scene(ent('b')));
     await flushSceneAutosave(a);
     expect(saved).toHaveLength(0);
+  });
+});
+
+describe('scene boot (SC05)', () => {
+  const scene: Scene = { version: 1, entities: [] };
+  it("saves main's substitute for a bad file once, never the renderer's empty fallback", () => {
+    const r = (origin: 'file' | 'created' | 'last-good' | 'default' | 'empty', problem?: string) =>
+      resavesOnBoot({ name: 'main', scene, origin, ...(problem ? { problem } : {}) });
+    expect(r('last-good', 'bad')).toBe(true);
+    expect(r('default', 'bad')).toBe(true);
+    expect(r('empty', 'load failed')).toBe(false);
+    expect(r('empty')).toBe(false);
+    expect(r('file')).toBe(false);
+    expect(r('created')).toBe(false);
   });
 });

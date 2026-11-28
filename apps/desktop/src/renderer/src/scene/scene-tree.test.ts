@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applySceneOp,
   buildIndex,
+  DEFAULT_ENTITY_IDS,
   entitiesProblem,
   traverse,
   type Entity,
@@ -17,6 +18,7 @@ import {
   moveOp,
   nameBase,
   navigateTree,
+  isReservedEntityId,
   newEntityId,
   topLevelIds,
   treeRows,
@@ -85,6 +87,15 @@ describe('names and ids', () => {
     );
     expect(id).toBe('e-i000000000');
     expect(newEntityId(() => false)).toMatch(/^e-[0-9a-z]{10}$/);
+  });
+
+  it('newEntityId never gives a default entity id (SC05), even when nothing is taken', () => {
+    const reserved = new Set<string>(Object.values(DEFAULT_ENTITY_IDS));
+    expect(reserved.size).toBe(3);
+    for (const id of reserved) expect(isReservedEntityId(id)).toBe(true);
+    expect(isReservedEntityId('e-0000000000')).toBe(false);
+    for (const r of [() => 0, () => 0.999999, Math.random])
+      for (let i = 0; i < 200; i++) expect(reserved.has(newEntityId(() => false, r))).toBe(false);
   });
 
   it('a new cube: unit transform, mesh cube with the default colour, a valid entity', () => {

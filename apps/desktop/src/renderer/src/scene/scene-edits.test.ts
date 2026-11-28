@@ -2,7 +2,7 @@
 // refused edits change nothing and record nothing; a drag-scrub is one coalesced step and Escape
 // (cancel) puts the value back. The editor hook re-renders on changes (subscribeEditorSceneView).
 import { describe, expect, it, vi } from 'vitest';
-import type { Entity, Scene } from '@render-riff/scene';
+import { DEFAULT_ENTITY_IDS, defaultScene, type Entity, type Scene } from '@render-riff/scene';
 import {
   addCube,
   beginValueDrag,
@@ -10,6 +10,7 @@ import {
   duplicateEntities,
   moveEntity,
   renameEntity,
+  setComponentEnabled,
   setEntityValue,
 } from './scene-edits';
 import { cubeEntity } from './scene-tree';
@@ -36,6 +37,46 @@ const byId = (s: Scene, id: string) => s.entities.find((e) => e.id === id)!;
 const warn = () => vi.spyOn(console, 'warn').mockImplementation(() => {});
 
 describe('scene edits (SC03)', () => {
+  it('component on / off (SC05): one undo step, absent vfxLane.enabled written explicitly', () => {
+    const s0 = defaultScene();
+    delete s0.entities[0]!.components.vfxLane!.enabled; // absent = on
+    const { store } = make(s0);
+    expect(setComponentEnabled(store, 'grid', 'grid', false)).toBe(true);
+    expect(byId(store.doc.scene, 'grid').components.grid).toEqual({ enabled: false });
+    expect(store.doc.undo).toHaveLength(1);
+    expect(setComponentEnabled(store, 'particles', 'vfxLane', false)).toBe(true);
+    expect(byId(store.doc.scene, 'particles').components.vfxLane).toEqual({
+      lane: 'free-particles',
+      enabled: false,
+    });
+    expect(setComponentEnabled(store, 'capture-source', 'captureSource', false)).toBe(true);
+    expect(store.doc.undo).toHaveLength(3);
+    undoEditorScene(store);
+    undoEditorScene(store);
+    // undo puts the key back to absent, not to true
+    expect(byId(store.doc.scene, 'particles').components.vfxLane).toEqual({
+      lane: 'free-particles',
+    });
+    undoEditorScene(store);
+    expect(byId(store.doc.scene, 'grid').components.grid).toEqual({ enabled: true });
+    redoEditorScene(store);
+    expect(byId(store.doc.scene, 'grid').components.grid).toEqual({ enabled: false });
+    // no-ops and refusals record nothing
+    const n = store.doc.undo.length;
+    expect(setComponentEnabled(store, 'grid', 'grid', false)).toBe(false); // unchanged
+    expect(setComponentEnabled(store, 'grid', 'mesh', true)).toBe(false); // no such component
+    expect(setComponentEnabled(store, 'nope', 'grid', true)).toBe(false);
+    expect(store.doc.undo).toHaveLength(n);
+  });
+
+  it('new ids never take a default entity id (SC05)', () => {
+    const { store } = make(defaultScene());
+    const reserved = new Set<string>(Object.values(DEFAULT_ENTITY_IDS));
+    deleteEntities(store, ['grid']); // a deleted default id stays reserved
+    for (let i = 0; i < 20; i++) expect(reserved.has(addCube(store, null)!)).toBe(false);
+    for (const id of duplicateEntities(store, ['particles'])!) expect(reserved.has(id)).toBe(false);
+  });
+
   it('Add > Cube: unique names, under the parent or at the root, one undo step each', () => {
     const { store } = make();
     const a = addCube(store, null)!;
