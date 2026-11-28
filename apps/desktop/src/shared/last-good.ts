@@ -6,13 +6,16 @@
  *
  *   { "version": 1, "sources": { "<function id>": "<glsl text>" }, "params": { "<param id>": <value> } }
  *
- * plus `"restoring": true` while a restore at start has not yet reached a stable picture (the
+ * plus `"scene": {"name", "scene"}` = the authored scene the output last rendered (SC01, decision
+ * 0014 "included in last-good": the output shows it at start before the editor links, and a bad
+ * scene file starts from it), and `"restoring": true` while a restore at start has not yet reached a stable picture (the
  * crash-loop breaker, R401: a start that finds it set starts without the saved sources).
  *
  * Pure (no fs, no GPU): the renderer builds it, main validates it with `parseLastGood` before it
  * touches the disk, and both read it back through the same function (a bad / foreign file is
  * dropped entry by entry, never trusted).
  */
+import { isSceneName, validateScene, type Scene } from '@render-riff/scene';
 import { MAX_CODE_BYTES, utf8Length } from './ipc-validation';
 
 export const LAST_GOOD_VERSION = 1;
@@ -32,6 +35,14 @@ export interface LastGood {
    * Still set at the next start = that restore crashed or hung: start without the sources.
    */
   restoring?: true;
+  /** SC01: the authored scene the output window last received (absent = none yet). */
+  scene?: LastGoodScene;
+}
+
+export interface LastGoodScene {
+  /** Scene name (`scenes/<name>.scene.json`). */
+  name: string;
+  scene: Scene;
 }
 
 export function emptyLastGood(): LastGood {
@@ -62,6 +73,12 @@ export function parseLastGood(raw: unknown): LastGood | null {
       if (id.length <= MAX_ID_LEN && typeof text === 'string' && utf8Length(text) <= MAX_CODE_BYTES)
         out.sources[id] = text;
     }
+  }
+  const scene = r['scene'];
+  if (typeof scene === 'object' && scene !== null) {
+    const sc = scene as Record<string, unknown>;
+    const v = validateScene(sc['scene']);
+    if (isSceneName(sc['name']) && v.ok) out.scene = { name: sc['name'], scene: v.scene };
   }
   const params = r['params'];
   if (typeof params === 'object' && params !== null) {

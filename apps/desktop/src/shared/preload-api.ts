@@ -12,6 +12,7 @@ import type { CompileRequest, CompileResponse } from './compiler-protocol';
 import type { LastGood } from './last-good';
 import type { PlacementSettings, PlacementState } from './output-placement';
 import type { UiLayoutState } from './ui-layout';
+import type { Scene } from '@render-riff/scene';
 
 /** Shape of `window.api` exposed by the preload script. Later tasks extend it. */
 export interface SketchApi {
@@ -134,6 +135,32 @@ export interface AssetsApi {
   listLuts(): Promise<LutFileInfo[]>;
 }
 
+/** Where a loaded scene came from (SC01). */
+export type SceneLoadOrigin =
+  /** the scene file */
+  | 'file'
+  /** no file yet: the default scene was created and written */
+  | 'created'
+  /** the file was bad (kept as `.bad`): the scene the output last rendered (last-good.json) */
+  | 'last-good'
+  /** the file was bad and last-good has no scene of that name: an empty scene */
+  | 'empty';
+
+export interface SceneLoadResult {
+  name: string;
+  scene: Scene;
+  origin: SceneLoadOrigin;
+  /** Why the file was not used (origin `last-good` / `empty`). */
+  problem?: string;
+}
+
+/** SC01: the authored scene files (`<sketch folder>/scenes/<name>.scene.json`). Editor only. */
+export interface SceneApi {
+  load(name: string): Promise<SceneLoadResult>;
+  /** Atomically replace the file (main validates the scene first). */
+  save(name: string, scene: Scene): Promise<void>;
+}
+
 export interface PreloadApi {
   versions: { electron: string; chrome: string };
   /** Output window only (the editor's preload has no compiler: it sends protocol messages). */
@@ -154,4 +181,6 @@ export interface PreloadApi {
   uiLayout?: UiLayoutApi;
   /** Editor window only. */
   assets?: AssetsApi;
+  /** Editor window only (SC01). */
+  scene?: SceneApi;
 }

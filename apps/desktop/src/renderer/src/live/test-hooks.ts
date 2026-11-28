@@ -37,6 +37,36 @@ import type { GraphTestHook } from '../host/graph-test-hook';
 import type { ApplyOptions, ApplyOutcome } from './apply-controller';
 import type { ApplySample } from './apply-metrics';
 import type { CaptureInputKind } from '../../../shared/capture';
+import type { Scene, SceneLayer, SceneOp } from '@render-riff/scene';
+
+/** SC01: what a window holds of the scene document (plain copies). */
+export interface SceneStateView {
+  name: string | null;
+  scene: Scene;
+  runtime: Scene;
+  /** Editor: last batch sent; output: last batch applied (null before a snapshot). */
+  seq: number | null;
+  /** Output: where its scene came from (`none` / `last-good` / `editor`). */
+  source?: string;
+  /** Editor: how the scene was loaded (`file` / `created` / `last-good` / `empty`). */
+  origin?: string;
+  canUndo?: boolean;
+  canRedo?: boolean;
+}
+
+/** SC01: the editor's scene document (EDITOR window) / the output's mirror (OUTPUT window). */
+export interface SceneTestHook {
+  /** Null until the scene was loaded (editor) / always present (output). */
+  state(): SceneStateView | null;
+  /** EDITOR only: the edit API the UI will use. */
+  apply?(ops: SceneOp[], layer?: SceneLayer): void;
+  begin?(label: string, coalesce?: boolean): void;
+  commit?(): void;
+  undo?(): boolean;
+  redo?(): boolean;
+  /** EDITOR only: save now (resolves when written). */
+  flush?(): Promise<void>;
+}
 
 /** One frame as delivered to the renderer (decoded by the shared input adapter). */
 export interface CaptureLogEntry {
@@ -96,10 +126,12 @@ export interface RenderRiffTestHook {
    * as intervals between consecutive ticks.
    */
   timing: { intervals(ms: number): Promise<number[]> };
+  /** SC01: scene document (editor) / scene mirror (output). */
+  scene?: SceneTestHook;
 }
 
 /** What the EDITOR window installs as `window.__renderRiffTest` (T411). */
-export type EditorTestHook = Pick<RenderRiffTestHook, 'underlines' | 'functions'> & {
+export type EditorTestHook = Pick<RenderRiffTestHook, 'underlines' | 'functions' | 'scene'> & {
   adopt(text: string): void;
 };
 
@@ -135,11 +167,13 @@ export function installEditorTestHooks(deps: {
   /** Show the stage-1 text in the editor (when that function is shown). */
   adopt: (text: string) => void;
   functions: FunctionsHook;
+  scene?: SceneTestHook;
 }): () => void {
   const hook: EditorTestHook = {
     adopt: deps.adopt,
     underlines: () => readUnderlines(),
     functions: deps.functions,
+    ...(deps.scene ? { scene: deps.scene } : {}),
   };
   window.__renderRiffTest = hook as unknown as RenderRiffTestHook;
   return () => {

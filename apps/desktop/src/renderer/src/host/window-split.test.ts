@@ -87,6 +87,8 @@ const OUTPUT_ONLY = [
   'live/apply-controller.ts',
   'stage3/stage3-runtime.ts',
   'stage3/view/stage3-view.ts',
+  // SC01: the output's copy of the scene (the editor owns the document: scene/scene-store.ts)
+  'scene/scene-mirror.ts',
 ];
 
 describe('window split: what each window loads (T411)', () => {

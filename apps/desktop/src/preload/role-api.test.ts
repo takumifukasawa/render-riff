@@ -13,22 +13,34 @@ const full = {
   placement: {},
   uiLayout: {},
   assets: {},
+  scene: {},
 } as unknown as PreloadApi;
 
 describe('apiForRole', () => {
-  it('the editor gets no compiler and no last-good; the output gets everything but the UI layout and the asset lists', () => {
+  it('the editor gets no compiler and no last-good; the output gets everything but the UI layout, the asset lists and the scene files', () => {
     const editor = apiForRole('editor', full);
     expect('compiler' in editor).toBe(false);
     expect('lastGood' in editor).toBe(false);
     expect(Object.keys(editor).sort()).toEqual(
-      ['assets', 'capture', 'engine', 'menu', 'placement', 'sketch', 'uiLayout', 'versions'].sort(),
+      [
+        'assets',
+        'capture',
+        'engine',
+        'menu',
+        'placement',
+        'scene',
+        'sketch',
+        'uiLayout',
+        'versions',
+      ].sort(),
     );
     const output = apiForRole('output', full);
     expect('uiLayout' in output).toBe(false);
     expect('assets' in output).toBe(false);
+    expect('scene' in output).toBe(false);
     expect(Object.keys(output).sort()).toEqual(
       Object.keys(full)
-        .filter((k) => k !== 'uiLayout' && k !== 'assets')
+        .filter((k) => k !== 'uiLayout' && k !== 'assets' && k !== 'scene')
         .sort(),
     );
   });
