@@ -67,6 +67,10 @@ if (!flag('--no-build')) {
 const userData = mkdtempSync(join(tmpdir(), 'render-riff-sc07-'));
 mkdirSync(join(userData, 'recordings'), { recursive: true });
 register();
+// a temp copy of sketches/: the app autosaves scenes / VFX sources into its sketch root, and the
+// repo tree must not change (run-check.sh fails the e2e check on any change under sketches/)
+const { seedSketchRoot } = await import('../apps/desktop/e2e/sketch-root.ts');
+const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'render-riff-sc07-sketches-')));
 const { generateDemoClip } = await import('../packages/frame-format/tools/demo-clip.ts');
 writeFileSync(join(userData, 'recordings', 'demo.rrclip'), await generateDemoClip());
 
@@ -529,11 +533,18 @@ const app = await electron.launch({
   args: ['.', `--user-data-dir=${userData}`],
   cwd: appDir,
   executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
-  env: { ...process.env, RENDER_RIFF_BACKGROUND: '1' },
+  env: { ...process.env, RENDER_RIFF_BACKGROUND: '1', RENDER_RIFF_SKETCH_ROOT: sketchRoot },
 });
 const log = (row, obj) => console.log(`[SC07] ${row} ${JSON.stringify(obj)}`);
 try {
   const { page, editor } = await appWindows(app);
+  for (const [n, p] of [
+    ['output', page],
+    ['editor', editor],
+  ])
+    p.on('console', (m) => {
+      if (m.type() === 'error' || process.env.SC07_DEBUG) console.log(`[${n}] ${m.text()}`);
+    });
   await page.waitForFunction(() => window.__renderRiffTest !== undefined, null, { timeout: 90000 });
   await page.waitForFunction(() => window.__spikeSceneTab !== undefined, null, { timeout: 30000 });
   const electronVersion = await app.evaluate(() => process.versions.electron);
@@ -1007,4 +1018,5 @@ try {
 } finally {
   await app.close();
   rmSync(userData, { recursive: true, force: true });
+  rmSync(sketchRoot, { recursive: true, force: true });
 }
