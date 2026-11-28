@@ -9,7 +9,7 @@
  *   posts it WITH a transfer list (`postSceneFrame`, the only place a frame is posted). At most
  *   `maxInFlight` (2) frames are unacknowledged; a frame offered beyond that is dropped (counted).
  * - The EDITOR draws each bitmap (`bitmaprenderer` canvas: ownership moves into the canvas) and
- *   acks it, which frees one in-flight place.
+ *   acks its seq, which frees that frame's in-flight place (an ack for no frame in flight frees nothing).
  * - One dedicated port per link (main/index.ts makes a second MessageChannelMain next to the
  *   protocol one): `setPort*` closes the previous port and resets the in-flight count, so a stalled
  *   or reloaded editor never blocks the next link.
@@ -136,7 +136,13 @@ export type FrameSender = {
   port: PortLike | null;
   /** Bumped by every `setPortFrameSender`: a bitmap resolved for an older port is closed. */
   gen: number;
+  /** Frames counted against `maxInFlight`: snapshots being taken + posted, not yet acked. */
   inFlight: number;
+  /**
+   * R413 (review 4b A6): the seqs posted on this port and not yet acked, oldest first. An ack
+   * frees a place only for one of these (a stray / duplicate ack frees nothing).
+   */
+  posted: number[];
   seq: number;
   readonly maxInFlight: number;
   readonly snapshot: (source: CanvasImageSource) => Promise<ImageBitmap>;
@@ -160,13 +166,18 @@ export function createFrameSender(o: FrameSenderOptions = {}): FrameSender {
     port: null,
     gen: 0,
     inFlight: 0,
+    posted: [],
     seq: 0,
     maxInFlight: o.maxInFlight ?? SCENE_TAB_MAX_IN_FLIGHT,
     snapshot: o.snapshot ?? ((src) => createImageBitmap(src)),
     now: o.now ?? wallNow,
     onMessage: (e) => {
       const m = e.data as Partial<SceneAckMsg> | null;
-      if (m?.type !== 'ack') return;
+      if (m?.type !== 'ack' || typeof m.seq !== 'number') return;
+      // -1 = a frame the editor could not read (it cannot know which): the oldest one in flight
+      const i = m.seq === -1 ? (s.posted.length > 0 ? 0 : -1) : s.posted.indexOf(m.seq);
+      if (i < 0) return;
+      s.posted.splice(i, 1);
       s.inFlight = Math.max(0, s.inFlight - 1);
       s.stats.acked++;
     },
@@ -185,6 +196,7 @@ export function setPortFrameSender(s: FrameSender, port: PortLike | null): void 
   s.port = port;
   s.gen++;
   s.inFlight = 0;
+  s.posted = [];
   if (port) {
     port.addEventListener('message', s.onMessage);
     port.start?.();
@@ -234,7 +246,14 @@ export function offerFrameSender(
     try {
       const msg: SceneFrameMsg = { type: 'frame', seq: ++s.seq, width, height, sentAt: t1, bitmap };
       if (cam) msg.cam = cam;
-      postSceneFrame(s.port, msg);
+      s.posted.push(msg.seq);
+      try {
+        postSceneFrame(s.port, msg);
+      } catch (e) {
+        const i = s.posted.indexOf(msg.seq);
+        if (i >= 0) s.posted.splice(i, 1);
+        throw e;
+      }
     } catch (e) {
       bitmap.close();
       fail(e);
