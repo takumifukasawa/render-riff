@@ -11,6 +11,8 @@
  * - directional: the light travels along the entity's local -Z axis, so the vector TO the light
  *   is the world matrix's +Z column (normalised);
  * - point: the world matrix's translation; inverse-square falloff, no range window (0).
+ * - T415: a directional light's `castShadows` (absent = true); the FIRST one with it on (authored
+ *   layer first) is the shadow map's light.
  * Repacked when the mirror's `revision` changes, and every frame while an intensity is a param
  * reference (params move without a scene revision).
  */
@@ -67,7 +69,14 @@ function layerLights(
     if (component.kind === 'point') {
       out.push({ kind: 'point', color, intensity, position: [w[12]!, w[13]!, w[14]!] });
     } else {
-      out.push({ kind: 'directional', color, intensity, direction: [w[8]!, w[9]!, w[10]!] });
+      out.push({
+        kind: 'directional',
+        color,
+        intensity,
+        direction: [w[8]!, w[9]!, w[10]!],
+        // T415: absent = on; the first such light gets the shadow map (LightList.shadow)
+        castShadows: component.castShadows !== false,
+      });
     }
   }
   return animated;

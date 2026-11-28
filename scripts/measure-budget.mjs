@@ -13,6 +13,8 @@
 //   e  3 lanes + the free-particles lane (1M) at full Throttle, post on   reference only (opt-in)
 //   l  row a with the T414 deferred lighting pass off (G-buffer still written)   reference only (opt-in)
 //   m  row c with the deferred lighting pass off                                 reference only (opt-in)
+//   n  row a with the T415 directional shadow off (`shadow.enabled` false)         reference only (opt-in)
+//   o  row c with the directional shadow off                                       reference only (opt-in)
 //   s  stage 3 closed: the stage-1 view alone (1M particle draw + its own post chain)
 // Default rows: a,b,c,d,s.
 //
@@ -118,6 +120,26 @@ const ROWS = [
     scene: true,
     stage3: true,
     lightingOff: true,
+    reference: true,
+  },
+  {
+    id: 'n',
+    name: '(n) row a with the directional shadow off (reference)',
+    post: true,
+    res: '1080p',
+    scene: false,
+    stage3: true,
+    shadowOff: true,
+    reference: true,
+  },
+  {
+    id: 'o',
+    name: '(o) row c with the directional shadow off (reference)',
+    post: true,
+    res: '1080p',
+    scene: true,
+    stage3: true,
+    shadowOff: true,
     reference: true,
   },
   {
@@ -334,14 +356,21 @@ try {
       if (reopened) await setLanes(); // a new stage-3 runtime starts from its defaults
       await setScene(row.scene);
       await page.evaluate(
-        ({ post, free, lightingOff }) => {
+        ({ post, free, lightingOff, shadowOff }) => {
           const h = window.__renderRiffTest.graph;
           h.setPost(post ? null : { 'bloom.enabled': false, 'tonemap.mode': 'none' });
           window.__renderRiffStage3.setFreeThrottle(free ? 1 : 0);
           // T414: rows l / m switch the full-screen deferred lighting pass off
           window.__renderRiffStage3.setLighting?.({ enabled: !lightingOff });
+          // T415: rows n / o switch the directional shadow map off
+          window.__renderRiffStage3.setShadow?.({ enabled: !shadowOff });
         },
-        { post: row.post, free: !!row.free, lightingOff: !!row.lightingOff },
+        {
+          post: row.post,
+          free: !!row.free,
+          lightingOff: !!row.lightingOff,
+          shadowOff: !!row.shadowOff,
+        },
       );
     }
     await page.evaluate((r) => window.__renderRiffTest.graph.setResolution(r), row.res);
@@ -360,8 +389,17 @@ try {
       ...size,
       frames: 200,
     });
+    // T415: per-pass GPU ms of the deferred passes (display only, rolling mean), end of the row
+    const deferredPasses = await page.evaluate(() => {
+      const p = window.__renderRiffTest.graph.timings()?.passes ?? {};
+      return Object.fromEntries(
+        Object.entries(p).filter(([k]) => /shadow-map|lighting|scene-meshes|vfx-lanes-lit/.test(k)),
+      );
+    });
+    console.log(`[budget] ${row.id} deferred passes ${JSON.stringify(deferredPasses)}`);
     results[row.id] = {
       row,
+      deferredPasses,
       phase,
       loadBefore: loadStart,
       loadAfter: loadEnd,
@@ -410,6 +448,7 @@ const summarize = (r) => {
     postWallOff: r.postTiming.off,
     loadBefore: r.loadBefore,
     loadAfter: r.loadAfter,
+    deferredPasses: r.deferredPasses,
   };
 };
 const summary = ROWS.map((row) => summarize(results[row.id]));

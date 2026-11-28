@@ -29,6 +29,11 @@ export interface LightComponent {
   kind: 'directional' | 'point';
   color: [number, number, number];
   intensity: Animatable<number>;
+  /**
+   * T415: a directional light may cast the shadow map's shadow (the first directional light with
+   * it on does; one map, CSM later). Absent = true. Point lights ignore it (no point shadows yet).
+   */
+  castShadows?: boolean;
 }
 export interface CameraComponent {
   /** Vertical field of view, radians. */

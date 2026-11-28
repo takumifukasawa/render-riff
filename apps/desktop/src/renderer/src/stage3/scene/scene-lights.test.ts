@@ -60,3 +60,36 @@ describe('scene lights (T414)', () => {
     expect(sl.list.count).toBe(0);
   });
 });
+
+describe('scene lights: shadow light (T415)', () => {
+  const id = {
+    t: [0, 0, 0] as [number, number, number],
+    r: [0, 0, 0, 1] as [number, number, number, number],
+    s: [1, 1, 1] as [number, number, number],
+  };
+  it('the default sun is the shadow light', () => {
+    const s = createSceneLights();
+    syncSceneLights(s, { scene: defaultScene(), runtime: empty(), revision: 1 });
+    expect(s.list.shadow).toBe(0);
+  });
+  it('the first directional light without castShadows: false casts; absent = on', () => {
+    const scene: Scene = {
+      version: 1,
+      entities: [
+        light('p', { kind: 'point', color: [1, 1, 1], intensity: 1 }, id),
+        light(
+          'off',
+          { kind: 'directional', color: [1, 1, 1], intensity: 1, castShadows: false },
+          id,
+        ),
+        light('on', { kind: 'directional', color: [1, 1, 1], intensity: 1 }, id),
+      ],
+    };
+    const s = createSceneLights();
+    syncSceneLights(s, { scene, runtime: empty(), revision: 1 });
+    expect(s.list.shadow).toBe(2);
+    const none: Scene = { version: 1, entities: scene.entities.slice(0, 2) };
+    syncSceneLights(s, { scene: none, runtime: empty(), revision: 2 });
+    expect(s.list.shadow).toBe(-1);
+  });
+});

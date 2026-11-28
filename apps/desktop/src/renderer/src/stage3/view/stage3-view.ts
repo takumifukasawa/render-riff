@@ -14,7 +14,10 @@
  * mesh entities; T414: G-buffer writer with the `surface()` slot) (opaque), `background`
  * (background; T414: writes the unlit id), `lighting` (T414: full-screen deferred lighting from
  * the scene's `light` entities, queue `lighting`), `check-overlays` (overlay). The opaque and
- * background passes get the view's G-buffer (`stage3Pass` `gbuffer`). SC02: the scene's `grid` /
+ * background passes get the view's G-buffer (`stage3Pass` `gbuffer`). T415: `shadow-map` (queue
+ * `shadow`, game view): the directional shadow provider draws every registered pass's
+ * `drawShadow` hook (scene meshes, lit VFX lanes) into its map with the light's camera; the
+ * lighting pass reads it (`shadow.*` params). SC02: the scene's `grid` /
  * `captureSource` entities switch the grid lines and the capture background + gizmo. The T304 VFX lanes (vfx/vfx-layer.ts) register into the
  * `transparent` queue via `view.passes.add(...)` (stage3-runtime.ts).
  *
@@ -82,13 +85,20 @@ import type { UvAffine } from '../camera/projection';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
 import {
   clearPass,
+  createDirectionalShadow,
   createLightingPass,
   DEFAULT_LIGHTING,
+  DEFAULT_SHADOW,
   gbufferClearPass,
   stage3Pass,
+  type DirectionalShadow,
   type LightingSettings,
+  type ShadowCasterBounds,
+  type ShadowCasterTarget,
+  type ShadowSettings,
   type Stage3Inputs,
 } from '@render-riff/render-graph/standard';
+import type { PassContext } from '@render-riff/render-graph';
 import { srgbColorToLinear } from '@render-riff/gpu-pass';
 import type { CaptureTextures, Pass } from '../pipeline/pass';
 import { clampTargetSize, shouldDropFrame } from './frame-guards';
@@ -97,6 +107,7 @@ import { createOverlayPass } from './overlay-pass';
 import {
   GRAPH_DEPTH,
   GRAPH_SCENE,
+  GRAPH_SCENE_FORMAT,
   type HostFrame,
   type HostView,
   type RenderHost,
@@ -127,6 +138,8 @@ import {
 } from './scene-view';
 import { gatePass } from '../pipeline/gate-pass';
 import { createMeshPass, type MeshPass } from '../scene/mesh-pass';
+import { meshInstanceBounds, syncMeshInstances } from '../scene/mesh-instances';
+import { createShadowParams, shadowSettings, type ShadowParamSet } from '../scene/shadow-params';
 import { createSceneLights, syncSceneLights, type SceneLights } from '../scene/scene-lights';
 import {
   createLightingParams,
@@ -266,6 +279,19 @@ export type Stage3View = {
   /** T414: `lighting.*` params (enabled, direct, ambient). */
   readonly lighting: LightingParamSet;
   readonly lightingNow: LightingSettings;
+  /** T415: `shadow.*` params and the directional shadow provider (map pass + receivers). */
+  readonly shadowParams: ShadowParamSet;
+  readonly shadowNow: ShadowSettings;
+  readonly shadow: DirectionalShadow<unknown>;
+  /** T415: registered passes with a `drawShadow` hook (the shadow map's casters). */
+  readonly shadowCasters: Set<Pass>;
+  /** Casters whose `drawShadow` threw: skipped until removed (warned once). */
+  readonly brokenCasters: WeakSet<Pass>;
+  /**
+   * T415: some caster has no CPU bounds this frame (lit GPU particles): the shadow fit keeps the
+   * camera frustum. Set by the stage-3 runtime (the VFX layer); null = none.
+   */
+  unboundedCasters: (() => boolean) | null;
   gpu: Gpu | null;
   started: boolean;
   readonly client: { order: number; frame: (f: HostFrame) => void };
@@ -302,6 +328,7 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     passes: {
       add: (p: Pass, o: StagePassOptions = {}): (() => void) => {
         self.passNames.add(p.name);
+        if (p.drawShadow) self.shadowCasters.add(p);
         const gp = stage3Pass<CameraFrame, unknown>(p, {
           color: GRAPH_SCENE,
           depth: GRAPH_DEPTH,
@@ -323,6 +350,7 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
         self.removers.push(remove);
         return () => {
           self.passNames.delete(p.name);
+          self.shadowCasters.delete(p);
           remove();
         };
       },
@@ -357,6 +385,23 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     lights: createSceneLights(),
     lighting: createLightingParams(),
     lightingNow: { ...DEFAULT_LIGHTING },
+    shadowParams: createShadowParams(),
+    shadowNow: { ...DEFAULT_SHADOW },
+    shadow: createDirectionalShadow<unknown>({
+      views: [GAME_VIEW],
+      lights: () => self.lights.list,
+      settings: () => shadowSettings(self.shadowParams, self.shadowNow),
+      camera: () => {
+        const c = self.inputs?.cam;
+        return c ? { viewProj: c.viewProj, proj: c.proj, near: c.near } : null;
+      },
+      casters: () => shadowCasterBoundsStage3View(self),
+      draw: (encoder, target, lightCamera, ctx) =>
+        drawShadowCastersStage3View(self, encoder, target, lightCamera, ctx),
+    }),
+    shadowCasters: new Set<Pass>(),
+    brokenCasters: new WeakSet<Pass>(),
+    unboundedCasters: null,
     gpu: null,
     started: false,
     client: { order: 0, frame: (f: HostFrame) => tickStage3View(self, f) },
@@ -416,6 +461,8 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     gatePass(createBackgroundPass(self.background, { gbuffer: true }), () => self.systems.capture),
     { scene: true },
   );
+  // T415: the shadow map (queue `shadow`, game view), read by the lighting of both views
+  for (const p of self.shadow.passes) self.removers.push(addPassRenderHost(o.host, p));
   self.removers.push(
     addPassRenderHost(
       o.host,
@@ -425,6 +472,7 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
           (ctx.view.camera as Stage3Inputs<CameraFrame> | null)?.cameraBuffer ?? null,
         lights: () => self.lights.list,
         settings: () => lightingSettings(self.lighting, self.lightingNow),
+        shadow: self.shadow,
       }),
     ),
   );
@@ -438,6 +486,50 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     { scene: true },
   );
   return self;
+}
+
+/**
+ * T415: what the shadow casters cover: the scene meshes' world box (synced here, before the
+ * mesh pass's own prepare, so the fit never lags a frame) + whether a GPU caster is unbounded.
+ */
+function shadowCasterBoundsStage3View(self: Stage3View): ShadowCasterBounds {
+  syncMeshInstances(self.meshPass.instances, self.o.scene?.() ?? null);
+  return {
+    bounds: meshInstanceBounds(self.meshPass.instances),
+    unbounded: self.unboundedCasters?.() ?? false,
+  };
+}
+
+/** T415: every registered caster's `drawShadow` with the light's camera (failures isolated). */
+function drawShadowCastersStage3View(
+  self: Stage3View,
+  encoder: GPUCommandEncoder,
+  target: ShadowCasterTarget,
+  lightCamera: GPUBuffer,
+  ctx: PassContext<unknown>,
+): void {
+  const i = self.inputs;
+  if (!i) return;
+  const fc = {
+    device: ctx.device,
+    cam: i.cam,
+    cameraBuffer: lightCamera,
+    capture: i.capture,
+    colorFormat: GRAPH_SCENE_FORMAT,
+    depthFormat: target.depthFormat,
+    time: ctx.frame.time,
+    dt: ctx.frame.dt,
+    frameIndex: ctx.frame.frameIndex,
+  };
+  for (const p of self.shadowCasters) {
+    if (self.brokenCasters.has(p)) continue;
+    try {
+      p.drawShadow!(encoder, target, fc);
+    } catch (e) {
+      self.brokenCasters.add(p);
+      console.warn(`[shadow] caster ${p.name} failed, skipped: ${(e as Error).message}`);
+    }
+  }
 }
 
 /** Present the game view into this canvas too (the game monitor window); null = stop. */

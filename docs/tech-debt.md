@@ -47,3 +47,10 @@ Entries below use one heading per item (date + title).
 - The ambient is a procedural sky-gradient cube (`createCubeMipAmbient`), not the scene's environment; diffuse + specular are not energy-compensated (decision 0011 addendum). Fix: an environment source (HDRI / capture) and SH + split-sum behind the same `AmbientProvider`.
 - One loop over every light per lit pixel (no tiles / clusters) and no range on `light` components (point lights fall off with inverse square only). Fix when lights grow (decision 0011 #19).
 - The M2 cube (`m2-cube`) stays forward-shaded and does not write the unlit id; correct only because it draws before every G-buffer writer.
+
+## 2026-11-29 Directional shadow first cut (T415)
+- One map fitted to the GAME camera; the scene view reads the same map, so far from the game camera it shows unshadowed surfaces. Fix: a per-view fit (a second map) or the CSM provider fitted per view.
+- Only the first directional light with `castShadows` gets a shadow; point lights and further directional lights cast none. Fix: more maps in the provider (array texture) when a scene needs them.
+- Caster bounds are known only for scene meshes; any lit VFX lane drawing (Voxels) forces the frustum fit with a fixed 4 r pull toward the light, so a caster farther toward the light than that is clipped. Fix: a GPU-side bounds reduction of the lit lanes, or a per-lane bound from the effect.
+- The shadow map is provider-owned (not a graph resource): the debug tap and graph JSON do not show it. Fix: declare it as a global graph resource once resources can change size at run time.
+- The m2-cube and other forward passes do not cast shadows (no `drawShadow`).

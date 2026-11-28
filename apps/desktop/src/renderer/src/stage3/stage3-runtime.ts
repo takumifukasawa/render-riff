@@ -28,7 +28,10 @@ import {
   statsVfxLayer,
   disposeVfxLayer,
   opaqueViewVfxLayer,
+  castsShadowsVfxLayer,
 } from '@render-riff/vfx';
+import { LIGHTING_PARAMS } from './scene/lighting-params';
+import { SHADOW_PARAMS } from './scene/shadow-params';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
 import { orientationUvTransform } from '../../../shared/orientation';
 import type { SketchApi } from '../../../shared/preload-api';
@@ -193,7 +196,9 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   // VFX lanes: transparent slot, after the cube (opaque) and background filled the depth.
   c.passes.add(layer, { scene: true }); // simulate once (compute node), draw per view
   // T414: lit lanes (Voxels) draw into the G-buffer in the opaque queue, before the lighting
+  // T415: ... and cast into the shadow map (`drawShadow`); their bounds are GPU-side only
   c.passes.add(opaqueViewVfxLayer(layer), { scene: true });
+  c.unboundedCasters = () => castsShadowsVfxLayer(layer);
   // Free particles (stage 1's 1M particles as a lane): draws the Engine-hosted simulation in
   // the same slot; Throttle 0 (off) unless VITE_VFX_FREE_ON=1.
   const free = createFreeParticlesPass({
@@ -215,6 +220,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const params = createParamRegistry();
   registerParamSet(params, c.background);
   registerParamSet(params, c.lighting); // T414 `lighting.*`
+  registerParamSet(params, c.shadowParams); // T415 `shadow.*`
   for (const s of paramSetsVfxLayer(layer)) registerParamSet(params, s);
   registerParamSet(params, fieldCtl.pass.params);
   registerParamSet(params, free.params);
@@ -255,9 +261,14 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   startStage3View(c);
   const sw = AUTOSWITCH_MS > 0 ? setInterval(() => toggleCameraRig(c.rig), AUTOSWITCH_MS) : null;
 
-  const hudParamIds = laneControlSpecs(laneIdsVfxLayer(layer)).flatMap((s) =>
-    [s.throttle, s.enabled].filter((x): x is string => x !== null),
-  );
+  const hudParamIds = [
+    ...laneControlSpecs(laneIdsVfxLayer(layer)).flatMap((s) =>
+      [s.throttle, s.enabled].filter((x): x is string => x !== null),
+    ),
+    // T415: the inspector's generated Lighting / Shadow rows show these values
+    ...LIGHTING_PARAMS.params.map((p) => `lighting.${p.id}`),
+    ...SHADOW_PARAMS.params.map((p) => `shadow.${p.id}`),
+  ];
   const readParam = (id: string): ParamValue | undefined => {
     const r = resolveParam(params, id);
     return r ? (getParam(r.set, r.param) as ParamValue) : undefined;

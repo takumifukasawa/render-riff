@@ -8,7 +8,8 @@
  *   with a lit shading id and depth < 1, reconstructs the world position from `depth` and the
  *   Camera block's `invViewProj`, decodes the material, sums every light of the light list
  *   (storage buffer, `lights.ts`) through the PBR-lite BRDF (`brdf.ts`) plus the ambient
- *   provider (`ambient.ts`), and ADDS the result into `scene` (blend one + one): `scene` already
+ *   provider (`ambient.ts`), each light scaled by the shadow provider's `shadowFactor` (T415,
+ *   `shadow.ts`, group 2; none = 1), and ADDS the result into `scene` (blend one + one): `scene` already
  *   holds the emissive / unlit colour the writers put there. Unlit pixels are discarded (the
  *   capture background, forward CG). Transparent / additive passes draw forward after it.
  *
@@ -29,6 +30,7 @@ import type { GraphPass, PassContext } from '../pass';
 import { createCubeMipAmbient, type AmbientProvider } from './ambient';
 import { BRDF_WGSL } from './brdf';
 import { LIGHT_BYTES, LIGHT_WGSL, type LightList } from './lights';
+import { NO_SHADOW_WGSL, type ShadowProvider } from './shadow';
 
 export const LIGHTING_QUEUE = 'lighting';
 export const LIGHTING_PASS = 'lighting';
@@ -90,11 +92,16 @@ export interface LightingPassOptions<V> {
   settings?: () => LightingSettings;
   /** Default: the cube-mip sky ambient. */
   ambient?: AmbientProvider;
+  /**
+   * T415: shadows (group 2, `shadow.ts`); absent = none. The host adds the provider's `passes`
+   * (the map draw) to the graph itself.
+   */
+  shadow?: ShadowProvider<V>;
 }
 
 const PARAMS_BYTES = 16;
 
-export function lightingWgsl(ambient: AmbientProvider): string {
+export function lightingWgsl(ambient: AmbientProvider, shadow?: { wgsl: string }): string {
   return /* wgsl */ `
 ${CAMERA_WGSL}
 ${GBUFFER_WGSL}
@@ -108,6 +115,7 @@ struct LightingParams { count: u32, ambient: f32, direct: f32, unused: f32 };
 @group(0) @binding(4) var<storage, read> lights: array<Light>;
 @group(0) @binding(5) var<uniform> params: LightingParams;
 ${ambient.wgsl}
+${shadow?.wgsl ?? NO_SHADOW_WGSL}
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
@@ -140,6 +148,7 @@ ${ambient.wgsl}
       l = toL / max(dist, 1e-4);
       e = e * brdfPointFalloff(dist, li.dirRange.w);
     }
+    e = e * shadowFactor(world, n, i);
     c += brdfDirect(a.rgb, roughness, metallic, n, v, l, e);
   }
   c *= params.direct;
@@ -165,6 +174,8 @@ export function createLightingPass<V = unknown>(o: LightingPassOptions<V>): Ligh
   let pipeline: GPURenderPipeline | null = null;
   let layout0: GPUBindGroupLayout | null = null;
   let layout1: GPUBindGroupLayout | null = null;
+  let layout2: GPUBindGroupLayout | null = null;
+  let noShadowGroup: GPUBindGroup | null = null;
   let format = '';
   let lightBuf: GPUBuffer | null = null;
   let capacity = 0;
@@ -238,7 +249,10 @@ export function createLightingPass<V = unknown>(o: LightingPassOptions<V>): Ligh
       const albedo = ctx.resources.texture(GBUFFER_ALBEDO);
       const normal = ctx.resources.texture(GBUFFER_NORMAL);
       if (!pipeline || format !== scene.format) {
-        const module = d.createShaderModule({ label: 'lighting', code: lightingWgsl(ambient) });
+        const module = d.createShaderModule({
+          label: 'lighting',
+          code: lightingWgsl(ambient, o.shadow),
+        });
         layout0 = d.createBindGroupLayout({
           label: 'lighting',
           entries: [
@@ -254,11 +268,18 @@ export function createLightingPass<V = unknown>(o: LightingPassOptions<V>): Ligh
           label: 'lighting ambient',
           entries: ambient.layoutEntries(),
         });
+        layout2 = d.createBindGroupLayout({
+          label: 'lighting shadow',
+          entries: o.shadow?.layoutEntries() ?? [],
+        });
+        noShadowGroup = o.shadow
+          ? null
+          : d.createBindGroup({ label: 'lighting no shadow', layout: layout2, entries: [] });
         const add: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one', operation: 'add' };
         const keep: GPUBlendComponent = { srcFactor: 'zero', dstFactor: 'one', operation: 'add' };
         pipeline = d.createRenderPipeline({
           label: 'lighting',
-          layout: d.createPipelineLayout({ bindGroupLayouts: [layout0, layout1] }),
+          layout: d.createPipelineLayout({ bindGroupLayouts: [layout0, layout1, layout2] }),
           vertex: { module, entryPoint: 'vs' },
           fragment: {
             module,
@@ -295,6 +316,7 @@ export function createLightingPass<V = unknown>(o: LightingPassOptions<V>): Ligh
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, g.group);
       pass.setBindGroup(1, ambient.bindGroup(d, layout1!));
+      pass.setBindGroup(2, o.shadow ? o.shadow.bindGroup(d, layout2!) : noShadowGroup!);
       pass.draw(3);
       pass.end();
     },

@@ -7,7 +7,9 @@
  *   declared param shows up by itself with its declared label, type and range.
  * - Render / Output / MIDI / Editor look hold controls that are not params (commands, IPC): their
  *   rows are named here (label = what the search matches) and rendered by key.
- * - Lights (4b) and SDF (4c) are reserved: shown, disabled, labelled.
+ * - Lighting / Shadow (T415) are generated the same way from the stage-3 view's `lighting` /
+ *   `shadow` declarations (stage3/scene/*-params.ts; values from the HUD's stage-3 params).
+ * - SDF (4c) is reserved: shown, disabled, labelled.
  * - The selection's sections come first (SC03: a scene entity's, entity-sections.ts), then the
  *   global sections.
  */
@@ -19,6 +21,8 @@ import {
   TONEMAP_PARAMS,
 } from '../host/post-params';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
+import { LIGHTING_PARAMS } from '../stage3/scene/lighting-params';
+import { SHADOW_PARAMS } from '../stage3/scene/shadow-params';
 import { MIDI_SLOTS } from '../midi/mapping';
 import { PRESETS } from '../look/presets';
 import type { SelectionItem } from '../selection/selection';
@@ -69,11 +73,32 @@ export const POST_PARAM_SOURCES: readonly (readonly [string, ParamSchema])[] = [
   ['fullpass', FULL_PASS_PARAM_DECLS],
 ];
 
+/**
+ * T415: the stage-3 view's deferred lighting / shadow params (registered by the stage-3 runtime;
+ * `param.set` reaches them while stage 3 is open, the HUD reports their values).
+ */
+export const STAGE3_PARAM_SOURCES: readonly (readonly [string, ParamSchema])[] = [
+  ['lighting', LIGHTING_PARAMS],
+  ['shadow', SHADOW_PARAMS],
+];
+
+/** Every param source of the generated global sections. */
+export const GLOBAL_PARAM_SOURCES: readonly (readonly [string, ParamSchema])[] = [
+  ...POST_PARAM_SOURCES,
+  ...STAGE3_PARAM_SOURCES,
+];
+
 /** Declaration `group` -> section (id + title), in inspector order. */
 export const PARAM_GROUP_SECTIONS: readonly { group: string; id: string; title: string }[] = [
   { group: 'post', id: 'post', title: 'Post' },
   { group: 'grade', id: 'grade', title: 'Grade' },
   { group: 'fullpass', id: 'fullpass', title: 'Full pass' },
+];
+
+/** T415: generated sections placed after the fixed ones (where the reserved Lights 4b was). */
+export const LATE_PARAM_GROUP_SECTIONS: readonly { group: string; id: string; title: string }[] = [
+  { group: 'lighting', id: 'lighting', title: 'Lighting' },
+  { group: 'shadow', id: 'shadow', title: 'Shadow' },
 ];
 
 /** Test id / DOM key of a param: the id with `.` -> `-` (`param-bloom-intensity`). */
@@ -114,12 +139,13 @@ export function midiSlotLabel(i: number): string {
 
 /** The global sections (no selection), in the order of decision 0013 (Production, right). */
 export function globalSections(): SectionSpec[] {
-  const rows = paramRows();
-  const generated = PARAM_GROUP_SECTIONS.map((s): SectionSpec => ({
+  const rows = paramRows(GLOBAL_PARAM_SOURCES);
+  const section = (s: { group: string; id: string; title: string }): SectionSpec => ({
     id: s.id,
     title: s.title,
     rows: [...rows.filter((r) => r.decl.group === s.group), ...(EXTRA_ROWS[s.id] ?? [])],
-  }));
+  });
+  const generated = PARAM_GROUP_SECTIONS.map(section);
   return [
     ...generated,
     {
@@ -167,7 +193,7 @@ export function globalSections(): SectionSpec[] {
         custom('look-layout', 'Code layout', ['overlay', 'split']),
       ],
     },
-    { id: 'lights', title: 'Lights', rows: [], reserved: 'Lights — 4b' },
+    ...LATE_PARAM_GROUP_SECTIONS.map(section),
     { id: 'sdf', title: 'SDF', rows: [], reserved: 'SDF — 4c' },
   ];
 }

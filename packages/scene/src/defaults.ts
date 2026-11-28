@@ -2,7 +2,8 @@
  * The default scene of a new sketch folder (SC02, decision 0014 Q21): the systems that existed
  * before scenes (the stage-1 free particles drawn in the stage-3 views, the ground grid, the
  * capture source) as entities, so the first scene looks like the app did before and each system
- * can be switched off (or removed) like any entity. T414 adds one directional light (`sun`).
+ * can be switched off (or removed) like any entity. T414 adds one directional light (`sun`;
+ * T415: it casts the shadow).
  */
 import { SCENE_VERSION, type Entity, type Quat, type Scene, type Transform } from './types';
 
@@ -58,7 +59,12 @@ export function defaultScene(): Scene {
       // T414: one directional light so the deferred-lit meshes look lit
       {
         ...entity(DEFAULT_ENTITY_IDS.sun, 'Directional Light', {
-          light: { kind: 'directional', color: [1, 1, 1], intensity: DEFAULT_SUN_INTENSITY },
+          light: {
+            kind: 'directional',
+            color: [1, 1, 1],
+            intensity: DEFAULT_SUN_INTENSITY,
+            castShadows: true, // T415: the directional shadow map
+          },
         }),
         transform: { t: [0, 3, 0], r: rotationFromZ(DEFAULT_SUN_FROM), s: [1, 1, 1] },
       },

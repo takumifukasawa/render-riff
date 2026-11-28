@@ -73,6 +73,31 @@ export interface FrameTargets {
   gbuffer?: GBufferTargets;
 }
 
+/**
+ * T415: where a `drawShadow` hook draws: a shadow map's depth view (depth-only; the provider
+ * cleared it, the hook loads + stores it: `beginShadowPass`). The hook's `ctx.cameraBuffer` is
+ * the LIGHT's Camera block (CAMERA_WGSL layout: draw with its `viewProj`).
+ */
+export interface ShadowTargets {
+  depth: GPUTextureView;
+  depthFormat: GPUTextureFormat;
+  width: number;
+  height: number;
+}
+
+/** A depth-only render pass into a shadow map (load + store). */
+export function beginShadowPass(
+  encoder: GPUCommandEncoder,
+  t: ShadowTargets,
+  label: string,
+): GPURenderPassEncoder {
+  return encoder.beginRenderPass({
+    label,
+    colorAttachments: [],
+    depthStencilAttachment: { view: t.depth, depthLoadOp: 'load', depthStoreOp: 'store' },
+  });
+}
+
 /** The least a pass may assume about the host's CPU camera. */
 export interface PassCamera {
   /** True once a capture frame (pose + intrinsics) has been seen. */
@@ -120,15 +145,17 @@ export interface SimContext<C extends PassCamera = PassCamera> {
  * the view's own camera (`ctx.cameraBuffer`): it never advances simulation state, so any number of
  * views can call it per frame. A pass implements the hooks of the queues it draws in; the graph
  * runs `drawOpaque` in the `opaque` queue, `drawTransparent` in `transparent` (the `encode` of a
- * pass is the hook of its `slot`). `drawShadow` is the 4b shadow-map draw (not run yet).
+ * pass is the hook of its `slot`). `drawShadow` (T415) is called by the host's shadow provider
+ * (once per frame, game view) for every registered pass that has it: depth only, into
+ * `ShadowTargets`, with the light's camera buffer as `ctx.cameraBuffer`.
  */
 export interface DrawHooks<C extends PassCamera = PassCamera> {
-  /** G-buffer draw (4b; the queue exists, nothing calls it before then). */
+  /** G-buffer draw (T414: the opaque queue of a deferred host). */
   drawOpaque?(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext<C>): void;
   /** Additive / alpha particles and other blended CG: depth-tested, forward. */
   drawTransparent?(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext<C>): void;
-  /** Depth-only draw into a shadow map (4b). */
-  drawShadow?(encoder: GPUCommandEncoder, targets: FrameTargets, ctx: FrameContext<C>): void;
+  /** Depth-only draw into a shadow map (T415; `ctx.cameraBuffer` = the light's Camera block). */
+  drawShadow?(encoder: GPUCommandEncoder, targets: ShadowTargets, ctx: FrameContext<C>): void;
 }
 
 /** The hook the graph calls for a pass whose slot is `slot` (slots without a hook: `encode`). */

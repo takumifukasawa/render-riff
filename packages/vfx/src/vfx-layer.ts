@@ -23,6 +23,7 @@ import type {
   PipelineApplyResult,
   SharedResourceRegistry,
   SharedUse,
+  ShadowTargets,
 } from '@render-riff/gpu-pass';
 import { acquireSharedResource } from '@render-riff/gpu-pass';
 import { sharedSlots } from './codegen';
@@ -40,6 +41,8 @@ import {
   simulateLaneGpu,
   drawTransparentLaneGpu,
   drawOpaqueLaneGpu,
+  drawShadowLaneGpu,
+  castsShadowLaneGpu,
   litLaneGpu,
   afterSubmitLaneGpu,
   disposeLaneGpu,
@@ -421,7 +424,35 @@ export function drawOpaqueVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagn
     if (l.gpu) drawOpaqueLaneGpu(l.gpu, encoder, targets, ctx.cameraBuffer);
 }
 
-/** The opaque-queue side of the layer (T414): a draw-only Pass, no simulate / prepare. */
+/**
+ * T415 draw hook for the host's shadow map (deferred hosts): the lit lanes (OutputMesh) draw
+ * depth-only with the light's camera buffer (`ctx.cameraBuffer`).
+ */
+export function drawShadowVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+  encoder: GPUCommandEncoder,
+  targets: ShadowTargets,
+  ctx: FrameContext,
+): void {
+  if (!self.o.deferred) return;
+  for (const l of self.lanes)
+    if (l.gpu) drawShadowLaneGpu(l.gpu, encoder, targets, ctx.cameraBuffer);
+}
+
+/**
+ * T415: some lane draws lit (shadow-casting) output now. Their bounds are unknown on the CPU
+ * (GPU particles), so the shadow fit keeps the camera frustum while this is true.
+ */
+export function castsShadowsVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+): boolean {
+  return !!self.o.deferred && self.lanes.some((l) => l.gpu !== null && castsShadowLaneGpu(l.gpu));
+}
+
+/**
+ * The opaque-queue side of the layer (T414): a draw-only Pass, no simulate / prepare; T415: also
+ * the shadow-map caster (`drawShadow`).
+ */
 export function opaqueViewVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
   self: VfxLayer<O, D>,
 ): Pass & { readonly name: 'vfx-lanes-lit'; readonly slot: 'opaque' } {
@@ -429,6 +460,7 @@ export function opaqueViewVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagn
     name: 'vfx-lanes-lit',
     slot: 'opaque',
     drawOpaque: (encoder, targets, ctx) => drawOpaqueVfxLayer(self, encoder, targets, ctx),
+    drawShadow: (encoder, targets, ctx) => drawShadowVfxLayer(self, encoder, targets, ctx),
   };
 }
 
