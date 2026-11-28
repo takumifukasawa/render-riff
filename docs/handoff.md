@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-段階4 の 4a を実装済み（ブランチ `stage4`、未 push）。T401〜T413、T418、T421〜T424、F401、F402 は merge 済み。最終レビュー（4 観点）の指摘を修正タスク R401〜R404 で直している（R401・R402・R403 が並列で作業中、R404 は R401 の後）。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)。
+段階4 の 4a は完了し、`stage4` を push 済み（2026-11-28。main へは未マージ）。最終レビューの修正 R401〜R404 も入っている。ユーザーが動きを見て、下の操作パネルが横 1 行に伸びて画面に収まらないと指摘した。応急処置で折り返すようにした。次は UI をデザインから考え直す段階（機能の棚卸し → デザイン案 → 実装）。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)。
 
 ## 状態
 
@@ -16,12 +16,12 @@
 | 適用レイテンシ | 記録済み | [references/apply-latency.md](references/apply-latency.md) |
 | 段階2 | 検証済み（実機確認込み、main、push 済み） | [plans/completed/stage2-iphone-capture.md](plans/completed/stage2-iphone-capture.md)、docs/references/live-capture-s08.md、docs/references/device-check-stage2.md |
 | 段階3 | 完了（`harness check --full` 18/18、e2e 31、leak-audit main..stage3 clean、実機で縦持ちでも横のまま確認、2026-11-27）。main、push 済み | [plans/completed/stage3-rcam-look.md](plans/completed/stage3-rcam-look.md)、decisions/0008・0009・0010、[references/stage3-budget.md](references/stage3-budget.md) |
-| 段階4 | 4a 実装済み・最終レビューの修正中（`stage4`、未 push、`harness check --full` 18/18 は 2026-11-28 のレビュー前）。A6 は負荷ありの測定で満たす（docs/references/stage4-budget.md）。設計は decisions/0011・0012 | 非公開ノート `~/Documents/developer/render-riff-notes/stage4-design-draft-v2.md`・`stage4-design-review.md`、[references/multiwindow-webgpu-spike.md](references/multiwindow-webgpu-spike.md)、[references/look-gap-limixer-rcam4.md](references/look-gap-limixer-rcam4.md)、[references/stage4-probes-s402.md](references/stage4-probes-s402.md)（試作コードはブランチ `takumifukasawa/s401-multiwindow`・`takumifukasawa/s402-probes` に残す） |
+| 段階4 | 4a 完了（`stage4`、push 済み 2026-11-28、`harness check --full` 18/18 at 68f8dba）。A6 は負荷ありの測定で満たす（docs/references/stage4-budget.md）。設計は decisions/0011・0012 | 非公開ノート `~/Documents/developer/render-riff-notes/stage4-design-draft-v2.md`・`stage4-design-review.md`、[references/multiwindow-webgpu-spike.md](references/multiwindow-webgpu-spike.md)、[references/look-gap-limixer-rcam4.md](references/look-gap-limixer-rcam4.md)、[references/stage4-probes-s402.md](references/stage4-probes-s402.md)（試作コードはブランチ `takumifukasawa/s401-multiwindow`・`takumifukasawa/s402-probes` に残す） |
 
 ## NEXT（依存順）
 
-1. R401（engine 側）・R402（main / IPC）・R403（テスト・docs）の報告を受けて `stage4` に merge（worktree は Orca で削除）。次に R404（UI / params、dead code）。
-2. 修正が全部入ったら `harness check --full`（負荷が低いときに）→ leak-audit の stamp → ユーザーに push の確認。
+1. UI デザインの見直し（2026-11-28 ユーザーと合意）: 機能の棚卸し（今ある操作と 4b・4c で増える操作、本番中・準備・たまにの頻度）をユーザーと詰める → デザインのツールで 2〜3 案（小さい窓・プロジェクター接続時）、Fable でレビューしてから提示 → 決まった案を計画のタスクにして実装役へ。操作パネルが全部 1 行だったのは応急処置で折り返しにした（`layout/OperatorPanel.tsx`）。浮かぶ小窓（GPU timings など）が開いたままだとエディターに重なる。
+2. 4b・4c に入る前に、1 の結果を計画に反映する。
 3. 人の作業: T408（LiMixer とのルック比較。ユーザーが後でまとめて確認）、プロジェクターでの配置の確認（docs/references/output-placement-checklist.md、T423 の 17〜24 番を含む。titleBarStyle hidden の窓が macOS に押し込まれないか）。
 4. その後 4b（T414 G-buffer + PaleGL のライティング、T415 shadow）→ 4c（T416 SDF）。
 

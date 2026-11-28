@@ -263,4 +263,6 @@ test('HUD: the GPU timings section shows the frame span and the passes (R404)', 
   await expect(editor.getByTestId('timings-passes').locator('li').first()).toBeVisible({
     timeout: 20_000,
   });
+  // Close it again: the app is shared per worker and the open popup floats over the editor.
+  await editor.getByTestId('timings').locator('summary').click();
 });

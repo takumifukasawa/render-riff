@@ -38,7 +38,7 @@ function MetricsReadout({ samples }: { samples: readonly ApplySample[] }) {
   const rows = readoutRows(samples);
   return (
     <span
-      className="ml-auto flex items-center gap-3 font-mono opacity-80"
+      className="ml-auto flex flex-wrap items-center gap-3 font-mono opacity-80"
       data-slot="metrics"
       title="Apply -> first frame (ms). last | median / p95 over continuous edits"
     >
@@ -64,7 +64,7 @@ export function OperatorPanel({
   functionSwitcher,
 }: OperatorPanelProps) {
   return (
-    <div className="border-vj-panel-border bg-vj-panel text-vj-panel-fg flex items-center gap-3 border-t px-3 py-1 text-xs">
+    <div className="border-vj-panel-border bg-vj-panel text-vj-panel-fg flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-1 text-xs">
       {functionSwitcher && <FunctionSwitcher {...functionSwitcher} />}
       <label className="flex items-center gap-1">
         Preset
