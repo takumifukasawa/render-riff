@@ -264,6 +264,12 @@ const pct = (a, q) => {
   return b[Math.min(b.length - 1, Math.floor(q * b.length))];
 };
 
+// the app's own pids, so a frontmost-watch.sh report naming an Electron pid can be attributed
+const appPids = await app.evaluate(({ app: a }) =>
+  a.getAppMetrics().map((m) => `${m.type}:${m.pid}`),
+);
+console.log(`[soak] app pids ${appPids.join(' ')}`);
+
 const samples = [];
 const sample = async () => {
   const intervals = await output.evaluate(() => window.__renderRiffTest.timing.intervals(2000));
@@ -363,7 +369,10 @@ try {
   await sample();
 } finally {
   mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, JSON.stringify({ mode, minutes, intervalS, samples }, null, 2) + '\n');
+  writeFileSync(
+    out,
+    JSON.stringify({ mode, minutes, intervalS, appPids, samples }, null, 2) + '\n',
+  );
   await cleanup();
 }
 
@@ -532,14 +541,25 @@ function endurance(samples) {
   }
   const heap = perHour((s) => s.perf.editor.heapMB);
   check('memory: editor JS heap (after GC) growth MB/h <= 5', heap, 5, heap <= 5);
+  // DOM nodes / listeners differ by layout (Show vs Production): fit each layout on its own
   for (const m of ['nodes', 'listeners']) {
-    const k = perHour((s) => s.perf.editor[m]);
-    const b = mean(base.map((s) => s.perf.editor[m]));
+    let worst = null;
+    let limit = null;
+    for (const name of new Set(warm.map((s) => s.layout))) {
+      const of = (s) => (s.layout === name ? s.perf.editor[m] : null);
+      const k = perHour(of);
+      const b = mean(base.map(of));
+      if (k === null || b === null) continue;
+      if (worst === null || k / b > worst / limit) {
+        worst = k;
+        limit = 0.05 * b;
+      }
+    }
     check(
-      `memory: editor ${m} (after GC) growth per hour <= 5% of minutes 5-15`,
-      k,
-      0.05 * b,
-      k <= 0.05 * b,
+      `memory: editor ${m} (after GC, per layout) growth per hour <= 5% of minutes 5-15`,
+      worst,
+      limit,
+      worst === null || worst <= limit,
     );
   }
   for (const kind of ['Buffer', 'Texture', 'QuerySet']) {
