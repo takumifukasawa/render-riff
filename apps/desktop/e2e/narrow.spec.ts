@@ -535,9 +535,15 @@ test('V01: the code editor keeps its focus and scroll position across F5, the br
     await editor.evaluate((t) => window.__renderRiffTest!.adopt!(t), long);
     await expect(editor.locator('.cm-content')).toContainText('// line 0'); // CodeMirror renders the viewport only
     await editor.locator('.cm-content').click();
-    await scroller.evaluate((el) => {
-      el.scrollTop = 1500;
-    });
+    // a set scrollTop dispatches its scroll event on the next frame (a user's scroll is long done
+    // before they press F5): wait for it
+    await scroller.evaluate(
+      (el) =>
+        new Promise<void>((done) => {
+          el.addEventListener('scroll', () => done(), { once: true });
+          el.scrollTop = 1500;
+        }),
+    );
     await expect.poll(scrollTop).toBe(1500);
     const kept = async (what: string) => {
       await expect(editor.locator('.cm-content'), what).toBeFocused();
