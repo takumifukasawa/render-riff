@@ -80,6 +80,18 @@ export function installOutputTestHooks(): RenderRiffTestHook | null {
     },
     lastGood: { restored: () => service.restored },
     timing: { intervals: (ms) => frameIntervals(engine.host.requestFrame, ms) },
+    scene: {
+      state: () => {
+        const m = service.scene;
+        return {
+          name: m.name,
+          scene: structuredClone(m.scene),
+          runtime: structuredClone(m.runtime),
+          seq: m.seq,
+          source: m.source,
+        };
+      },
+    },
     // editor-only members do not exist here (they belong to the editor window's hook)
     underlines: () => {
       throw new Error('underlines(): evaluate it in the editor window (T411)');

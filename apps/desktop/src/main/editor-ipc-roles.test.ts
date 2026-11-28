@@ -38,14 +38,22 @@ beforeAll(async () => {
   registerSenderRole(editor, 'editor');
   registerSenderRole(output, 'output');
   const { registerUiLayoutIpc } = await import('./ui-layout-ipc');
-  const { registerSketchIpc } = await import('./sketch-files-ipc');
+  const { registerSketchIpc, sketchRoot } = await import('./sketch-files-ipc');
+  const { registerSceneIpc } = await import('./scene-ipc');
   registerUiLayoutIpc(() => null);
   registerSketchIpc();
+  registerSceneIpc(sketchRoot);
 });
 afterAll(() => rmSync(userData, { recursive: true, force: true }));
 
 describe('editor-only channels (V03)', () => {
-  for (const ch of [CHANNELS.uiLayoutLoad, CHANNELS.uiLayoutSave, CHANNELS.assetsListLuts]) {
+  for (const ch of [
+    CHANNELS.uiLayoutLoad,
+    CHANNELS.uiLayoutSave,
+    CHANNELS.assetsListLuts,
+    CHANNELS.sceneLoad,
+    CHANNELS.sceneSave,
+  ]) {
     it(`${ch} rejects the output window`, () => {
       expect(() => call(ch, output, defaultUiLayoutState())).toThrow(
         /not available to this window/,
@@ -67,5 +75,38 @@ describe('editor-only channels (V03)', () => {
 
   it('an invalid layout save is rejected before the disk is touched', () => {
     expect(() => call(CHANNELS.uiLayoutSave, editor, { version: 2 })).toThrow(/invalid ui layout/);
+  });
+
+  it('SC01: the editor window loads (creates) and saves a scene; a bad scene or name is refused', async () => {
+    const empty = { version: 1, entities: [] };
+    expect(await call(CHANNELS.sceneLoad, editor, 'main')).toEqual({
+      name: 'main',
+      scene: empty,
+      origin: 'created',
+    });
+    const scene = {
+      version: 1,
+      entities: [
+        {
+          id: 'a',
+          name: 'Cube',
+          parent: null,
+          transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+          components: {},
+        },
+      ],
+    };
+    await call(CHANNELS.sceneSave, editor, 'main', scene);
+    const file = join(userData, 'sketches', 'scenes', 'main.scene.json');
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      kind: 'render-riff.scene',
+      version: 1,
+      scene,
+    });
+    expect(() =>
+      call(CHANNELS.sceneSave, editor, 'main', { version: 1, entities: [{ id: 'x' }] }),
+    ).toThrow(/invalid scene/);
+    expect(() => call(CHANNELS.sceneSave, editor, '../evil', scene)).toThrow(/invalid scene name/);
+    await expect(call(CHANNELS.sceneLoad, editor, 'a/b')).rejects.toThrow(/invalid scene name/);
   });
 });

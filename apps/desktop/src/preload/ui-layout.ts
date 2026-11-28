@@ -1,6 +1,12 @@
 import type { IpcRenderer } from 'electron';
 import { CHANNELS } from '../shared/channels';
-import type { AssetsApi, LutFileInfo, UiLayoutApi } from '../shared/preload-api';
+import type {
+  AssetsApi,
+  LutFileInfo,
+  SceneApi,
+  SceneLoadResult,
+  UiLayoutApi,
+} from '../shared/preload-api';
 import type { UiLayoutState } from '../shared/ui-layout';
 
 export function createUiLayoutApi(ipc: IpcRenderer): UiLayoutApi {
@@ -14,5 +20,13 @@ export function createUiLayoutApi(ipc: IpcRenderer): UiLayoutApi {
 export function createAssetsApi(ipc: IpcRenderer): AssetsApi {
   return {
     listLuts: () => ipc.invoke(CHANNELS.assetsListLuts) as Promise<LutFileInfo[]>,
+  };
+}
+
+/** SC01: the authored scene files (editor only; main checks the role and validates the scene). */
+export function createSceneApi(ipc: IpcRenderer): SceneApi {
+  return {
+    load: (name) => ipc.invoke(CHANNELS.sceneLoad, name) as Promise<SceneLoadResult>,
+    save: (name, scene) => ipc.invoke(CHANNELS.sceneSave, name, scene) as Promise<void>,
   };
 }

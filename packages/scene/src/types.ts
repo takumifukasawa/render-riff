@@ -80,6 +80,11 @@ export interface Entity {
   parent: string | null;
   transform: Transform;
   components: { [K in ComponentType]?: ComponentMap[K] };
+  /**
+   * Where the entity was instantiated from (a prefab, decision 0014). Reserved: nothing sets or
+   * reads it yet; absent = authored directly.
+   */
+  source?: string;
 }
 
 export interface Scene {

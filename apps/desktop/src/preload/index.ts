@@ -11,7 +11,7 @@ import { createCaptureApi } from './capture';
 import { createEnginePortApi } from './engine-port';
 import { createLastGoodApi } from './last-good';
 import { createSketchApi } from './sketch';
-import { createAssetsApi, createUiLayoutApi } from './ui-layout';
+import { createAssetsApi, createSceneApi, createUiLayoutApi } from './ui-layout';
 import type { PlacementState } from '../shared/output-placement';
 
 function createMenuApi(): PreloadApi['menu'] {
@@ -81,6 +81,7 @@ const full: PreloadApi = {
   placement: createPlacementApi(),
   uiLayout: createUiLayoutApi(ipcRenderer),
   assets: createAssetsApi(ipcRenderer),
+  scene: createSceneApi(ipcRenderer),
   engine: createEnginePortApi(
     ipcRenderer,
     (port) => {

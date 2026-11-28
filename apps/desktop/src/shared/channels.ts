@@ -44,4 +44,10 @@ export const CHANNELS = {
   uiLayoutSave: 'ui-layout:save',
   /** U05: editor -> main, the `.cube` LUTs under the sketches root (Assets panel). Editor only. */
   assetsListLuts: 'assets:list-luts',
+  /**
+   * SC01 (decision 0014): editor -> main, `<sketch folder>/scenes/<name>.scene.json` (the editor
+   * owns the authored scene; the output only gets it over the port). Editor only.
+   */
+  sceneLoad: 'scene:load',
+  sceneSave: 'scene:save',
 } as const;

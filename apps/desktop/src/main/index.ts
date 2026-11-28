@@ -26,6 +26,7 @@ import { isSmokeMode, runSmoke } from './smoke';
 import { registerLastGoodIpc } from './last-good-ipc';
 import { registerSketchIpc, sketchRoot } from './sketch-files-ipc';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
+import { registerSceneIpc } from './scene-ipc';
 import {
   backgroundSwitches,
   isBackgroundMode,
@@ -39,6 +40,7 @@ const sketchIpc = registerSketchIpc();
 registerPlacementIpc(() => placer);
 registerLastGoodIpc();
 registerUiLayoutIpc(sketchRoot);
+registerSceneIpc(sketchRoot);
 
 // Background launch (agents/tests): no activation, no Dock icon, no focus steal.
 if (isBackgroundMode(process.env) && process.platform === 'darwin') {

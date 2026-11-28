@@ -749,3 +749,66 @@ describe('engine service last-good restore (R401)', () => {
     expect(hud.engine.lastGood).toEqual({ state: 'skipped', skipped: [ACCEL] });
   });
 });
+
+describe('engine service scene mirror (SC01)', () => {
+  const cube = {
+    id: 'c1',
+    name: 'Cube',
+    parent: null,
+    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    components: { mesh: { primitive: 'cube', color: [1, 0, 0] } },
+  } as const;
+  const scene = (...entities: unknown[]) => ({ version: 1, entities }) as never;
+
+  it('mirrors snapshots and op batches; a gap asks for a resync', async () => {
+    const s = setup();
+    const resync: EngineEvent[] = [];
+    s.client.on('sceneDoc.resync', (e) => resync.push(e));
+    s.client.send({
+      type: 'sceneDoc.snapshot',
+      name: 'main',
+      seq: 0,
+      scene: scene(cube),
+      runtime: scene(),
+    });
+    s.client.send({
+      type: 'sceneDoc.ops',
+      seq: 1,
+      layer: 'scene',
+      ops: [{ op: 'set', id: 'c1', path: ['transform', 't', 1], value: 2 }],
+    });
+    await tick();
+    expect(s.service.scene.scene.entities[0]!.transform.t).toEqual([0, 2, 0]);
+    expect(s.service.scene.seq).toBe(1);
+    s.client.send({ type: 'sceneDoc.ops', seq: 3, layer: 'scene', ops: [] });
+    await tick();
+    expect(resync).toEqual([{ type: 'sceneDoc.resync', seq: 1 }]);
+  });
+
+  it('saves the mirrored scene in last-good (HUD tick) and starts from it', async () => {
+    const saved: LastGood[] = [];
+    const save = vi.fn(async (d: LastGood) => void saved.push(JSON.parse(JSON.stringify(d))));
+    const s = setup({ lastGood: { load: vi.fn(async () => null), save } });
+    await s.service.restored;
+    s.client.send({
+      type: 'sceneDoc.snapshot',
+      name: 'main',
+      seq: 0,
+      scene: scene(cube),
+      runtime: scene(),
+    });
+    await tick();
+    s.hud();
+    expect(saved.at(-1)!.scene).toEqual({ name: 'main', scene: scene(cube) });
+    const n = saved.length;
+    s.hud(); // unchanged: no second save
+    expect(saved.length).toBe(n);
+
+    const next = setup({
+      lastGood: { load: vi.fn(async () => saved.at(-1)!), save: vi.fn(async () => {}) },
+    });
+    await next.service.restored;
+    expect(next.service.scene.source).toBe('last-good');
+    expect(next.service.scene.scene).toEqual(scene(cube));
+  });
+});

@@ -1,0 +1,287 @@
+/**
+ * The four scene edit ops (decision 0014 Q18 / Q32): set a value at a path, add entities, remove
+ * an entity with its subtree, reparent. Every change to a scene (editor UI, undo / redo, MIDI,
+ * sync to the output window) is a list of these ops.
+ *
+ * Pure and immutable: `applySceneOp(scene, op)` returns a NEW scene (untouched entities and arrays
+ * keep their identity) plus the ops that undo it, computed at apply time. An op that is not valid
+ * against the scene, or whose result would not pass `entitiesProblem` (validate.ts), throws a
+ * `SceneOpError` and changes nothing. Ops are plain data (structured-clone-able, JSON except that
+ * a `set` without `value` deletes the key).
+ *
+ * Order: `scene.entities` order is the sibling order (the hierarchy shows children in array
+ * order), so positions are final indices in `scene.entities`.
+ */
+import type { Entity, Scene } from './types';
+import { entitiesProblem, entityProblem, isJson, isPlainObject, cycleProblem } from './validate';
+
+/** Keys from the entity root, e.g. `['transform', 't', 1]`, `['components', 'mesh', 'color']`. */
+export type ScenePath = readonly (string | number)[];
+
+export type SceneOp =
+  /**
+   * Set the value at `path` inside entity `id` (a new key may be created in an object, e.g. a
+   * component; array elements only replaced). `value` absent / undefined = delete the key (remove
+   * a component, clear `source`). `id` and `parent` cannot be set (reparent moves).
+   */
+  | { op: 'set'; id: string; path: ScenePath; value?: unknown }
+  /**
+   * Add entities (a batch: a parent and its children may come together). `at[i]` = the final
+   * index of `entities[i]` in `scene.entities`, strictly ascending; default: appended in order.
+   */
+  | { op: 'add'; entities: Entity[]; at?: number[] }
+  /** Remove entity `id` and every descendant. */
+  | { op: 'remove'; id: string }
+  /** Move `id` under `parent` (null = root); `index` = its final index (default: unchanged). */
+  | { op: 'reparent'; id: string; parent: string | null; index?: number };
+
+export class SceneOpError extends Error {
+  override name = 'SceneOpError';
+}
+
+export interface SceneOpOptions {
+  /** Ids taken elsewhere (the other layer): an `add` may not use them. */
+  reserved?: (id: string) => boolean;
+}
+
+export interface SceneOpResult {
+  scene: Scene;
+  /** Ops that restore the previous scene, in apply order. */
+  inverse: SceneOp[];
+}
+
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+const fail = (msg: string): never => {
+  throw new SceneOpError(msg);
+};
+
+/** Deep copy of a JSON value (throws on anything that is not plain JSON). */
+export function cloneJson<T>(v: T): T {
+  if (v === undefined) return v;
+  if (!isJson(v)) fail('value must be plain JSON (finite numbers, strings, arrays, objects)');
+  return JSON.parse(JSON.stringify(v)) as T;
+}
+
+/** A deep copy of an op (a `set` without a value stays without one). Throws on non-JSON values. */
+export function cloneSceneOp(op: SceneOp): SceneOp {
+  switch (op.op) {
+    case 'set':
+      return op.value === undefined
+        ? { op: 'set', id: op.id, path: [...op.path] }
+        : { op: 'set', id: op.id, path: [...op.path], value: cloneJson(op.value) };
+    case 'add':
+      return op.at
+        ? { op: 'add', entities: cloneJson(op.entities), at: [...op.at] }
+        : { op: 'add', entities: cloneJson(op.entities) };
+    default:
+      return { ...op };
+  }
+}
+
+function indexOfEntity(scene: Scene, id: string): number {
+  const i = scene.entities.findIndex((e) => e.id === id);
+  if (i < 0) fail(`no entity ${id}`);
+  return i;
+}
+
+function checkKey(key: string | number): void {
+  if (typeof key === 'string' && FORBIDDEN_KEYS.has(key)) fail(`forbidden key ${key}`);
+}
+
+/** The value at `path` (undefined when the LAST key is absent; throws on a missing container). */
+function getIn(node: unknown, path: ScenePath): unknown {
+  let cur = node;
+  for (let i = 0; i < path.length; i++) {
+    const key = path[i]!;
+    checkKey(key);
+    if (Array.isArray(cur)) {
+      if (typeof key !== 'number' || !Number.isInteger(key) || key < 0 || key >= cur.length)
+        fail(`index ${String(key)} out of range at ${path.slice(0, i).join('.')}`);
+      cur = cur[key as number];
+    } else if (isPlainObject(cur)) {
+      if (typeof key !== 'string') fail(`numeric key into an object at ${path.join('.')}`);
+      if (!Object.prototype.hasOwnProperty.call(cur, key)) {
+        if (i === path.length - 1) return undefined;
+        fail(`no ${path.slice(0, i + 1).join('.')}`);
+      }
+      cur = cur[key as string];
+    } else fail(`not a container at ${path.slice(0, i).join('.')}`);
+  }
+  return cur;
+}
+
+/** A copy of `node` with `path` set (copy along the path only). */
+function setIn(node: unknown, path: ScenePath, i: number, value: unknown): unknown {
+  const key = path[i]!;
+  const last = i === path.length - 1;
+  if (Array.isArray(node)) {
+    if (last && value === undefined) fail('array elements cannot be deleted');
+    const copy = node.slice();
+    copy[key as number] = last ? value : setIn(node[key as number], path, i + 1, value);
+    return copy;
+  }
+  const obj = node as Record<string, unknown>;
+  const copy: Record<string, unknown> = { ...obj };
+  if (last) {
+    if (value === undefined) delete copy[key as string];
+    else copy[key as string] = value;
+  } else copy[key as string] = setIn(obj[key as string], path, i + 1, value);
+  return copy;
+}
+
+function applySet(scene: Scene, op: Extract<SceneOp, { op: 'set' }>): SceneOpResult {
+  const { id, path } = op;
+  if (!Array.isArray(path) || path.length === 0) fail('set: empty path');
+  if (path[0] === 'id' || path[0] === 'parent')
+    fail(`set: ${String(path[0])} cannot be set (reparent moves an entity)`);
+  const i = indexOfEntity(scene, id);
+  const before = scene.entities[i]!;
+  const prev = getIn(before, path);
+  const value = cloneJson(op.value);
+  const next = setIn(before, path, 0, value) as Entity;
+  const problem = entityProblem(next);
+  if (problem) fail(`set ${path.join('.')}: ${problem}`);
+  const entities = scene.entities.slice();
+  entities[i] = next;
+  const inverse: SceneOp =
+    prev === undefined
+      ? { op: 'set', id, path: [...path] }
+      : { op: 'set', id, path: [...path], value: cloneJson(prev) };
+  return { scene: { ...scene, entities }, inverse: [inverse] };
+}
+
+function applyAdd(
+  scene: Scene,
+  op: Extract<SceneOp, { op: 'add' }>,
+  opts: SceneOpOptions,
+): SceneOpResult {
+  const added = op.entities;
+  if (!Array.isArray(added) || added.length === 0) fail('add: no entities');
+  const total = scene.entities.length + added.length;
+  const at = op.at ?? added.map((_, k) => scene.entities.length + k);
+  if (at.length !== added.length) fail('add: one index per entity');
+  for (let k = 0; k < at.length; k++) {
+    const x = at[k]!;
+    if (!Number.isInteger(x) || x < 0 || x >= total) fail(`add: index ${x} out of range`);
+    if (k > 0 && x <= at[k - 1]!) fail('add: indices must be strictly ascending');
+  }
+  const copies = added.map((e) => {
+    const p = entityProblem(e);
+    if (p) fail(`add: ${p}`);
+    return cloneJson(e);
+  });
+  const entities = scene.entities.slice();
+  for (let k = 0; k < copies.length; k++) entities.splice(at[k]!, 0, copies[k]!);
+  const problem = entitiesProblem(entities, opts.reserved);
+  if (problem) fail(`add: ${problem.replace('duplicate entity id', 'entity id already exists:')}`);
+  // inverse: remove each batch root (its batch children go with it; nothing else can be under a new id)
+  const batch = new Set(copies.map((e) => e.id));
+  const inverse: SceneOp[] = copies
+    .filter((e) => e.parent === null || !batch.has(e.parent))
+    .map((e) => ({ op: 'remove', id: e.id }));
+  return { scene: { ...scene, entities }, inverse };
+}
+
+/** Ids of `id` and all its descendants. */
+export function subtreeIds(scene: Scene, id: string): Set<string> {
+  const children = new Map<string, string[]>();
+  for (const e of scene.entities) {
+    if (e.parent === null) continue;
+    const list = children.get(e.parent);
+    if (list) list.push(e.id);
+    else children.set(e.parent, [e.id]);
+  }
+  const out = new Set<string>();
+  const stack = [id];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (out.has(cur)) continue;
+    out.add(cur);
+    for (const c of children.get(cur) ?? []) stack.push(c);
+  }
+  return out;
+}
+
+function applyRemove(scene: Scene, op: Extract<SceneOp, { op: 'remove' }>): SceneOpResult {
+  indexOfEntity(scene, op.id);
+  const gone = subtreeIds(scene, op.id);
+  const removed: Entity[] = [];
+  const at: number[] = [];
+  const entities: Entity[] = [];
+  scene.entities.forEach((e, i) => {
+    if (gone.has(e.id)) {
+      removed.push(e);
+      at.push(i);
+    } else entities.push(e);
+  });
+  return {
+    scene: { ...scene, entities },
+    inverse: [{ op: 'add', entities: removed.map((e) => cloneJson(e)), at }],
+  };
+}
+
+function applyReparent(scene: Scene, op: Extract<SceneOp, { op: 'reparent' }>): SceneOpResult {
+  const from = indexOfEntity(scene, op.id);
+  const entity = scene.entities[from]!;
+  const parent = op.parent;
+  if (parent !== null) {
+    if (parent === op.id) fail(`reparent: ${op.id} cannot be its own parent`);
+    indexOfEntity(scene, parent);
+    if (subtreeIds(scene, op.id).has(parent))
+      fail(`reparent: ${parent} is inside ${op.id} (would make a cycle)`);
+  }
+  const to = op.index ?? from;
+  if (!Number.isInteger(to) || to < 0 || to >= scene.entities.length)
+    fail(`reparent: index ${to} out of range`);
+  const entities = scene.entities.slice();
+  entities.splice(from, 1);
+  entities.splice(to, 0, { ...entity, parent });
+  // belt and braces: the checks above already rule a cycle out
+  const parentOf = new Map(entities.map((e) => [e.id, e.parent] as const));
+  const cycle = cycleProblem(parentOf);
+  if (cycle) fail(`reparent: ${cycle}`);
+  return {
+    scene: { ...scene, entities },
+    inverse: [{ op: 'reparent', id: op.id, parent: entity.parent, index: from }],
+  };
+}
+
+/** Apply one op (see the module comment). Throws `SceneOpError`; `scene` is never mutated. */
+export function applySceneOp(scene: Scene, op: SceneOp, opts: SceneOpOptions = {}): SceneOpResult {
+  if (!isPlainObject(op)) fail('op must be an object');
+  switch (op.op) {
+    case 'set':
+      return applySet(scene, op);
+    case 'add':
+      return applyAdd(scene, op, opts);
+    case 'remove':
+      return applyRemove(scene, op);
+    case 'reparent':
+      return applyReparent(scene, op);
+    default:
+      return fail(`unknown op ${String((op as { op?: unknown }).op)}`);
+  }
+}
+
+/**
+ * Apply ops in order, all or nothing. `inverse` undoes the whole list (apply it in order);
+ * `entries` pairs each op with its own inverse (the history keeps them for coalescing).
+ */
+export function applySceneOps(
+  scene: Scene,
+  ops: readonly SceneOp[],
+  opts: SceneOpOptions = {},
+): SceneOpResult & { entries: { op: SceneOp; inverse: SceneOp[] }[] } {
+  let cur = scene;
+  const entries: { op: SceneOp; inverse: SceneOp[] }[] = [];
+  for (const op of ops) {
+    const r = applySceneOp(cur, op, opts);
+    cur = r.scene;
+    entries.push({ op, inverse: r.inverse });
+  }
+  const inverse = entries
+    .slice()
+    .reverse()
+    .flatMap((e) => e.inverse);
+  return { scene: cur, inverse, entries };
+}

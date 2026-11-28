@@ -1,0 +1,115 @@
+/**
+ * EDITOR window: the authoritative scene document (SC01, decision 0014 Q17). A thin layer over
+ * `@render-riff/scene`'s `SceneDoc` (two layers, transactions, coalescing, undo / redo) that tells
+ * its subscribers what changed: the ops as applied (the output sync sends them on), a commit (the
+ * autosave saves after a drag ends) and a reset (a scene was loaded: the sync sends a snapshot).
+ *
+ * Every edit path (hierarchy, inspector, gizmo, MIDI, undo / redo commands; SC03 onwards) goes
+ * through these functions. Plain data + functions.
+ */
+import {
+  applySceneDoc,
+  beginSceneTx,
+  cancelSceneTx,
+  canRedoSceneDoc,
+  canUndoSceneDoc,
+  commitSceneTx,
+  createSceneDoc,
+  loadSceneDoc,
+  redoSceneDoc,
+  undoSceneDoc,
+  type Scene,
+  type SceneDoc,
+  type SceneLayer,
+  type SceneOp,
+} from '@render-riff/scene';
+
+export type SceneChange =
+  { kind: 'ops'; layer: SceneLayer; ops: SceneOp[] } | { kind: 'commit' } | { kind: 'reset' };
+
+export type EditorScene = {
+  name: string;
+  doc: SceneDoc;
+  readonly listeners: Set<(c: SceneChange) => void>;
+};
+
+export function createEditorScene(
+  name: string,
+  scene: Scene,
+  opts: { limit?: number } = {},
+): EditorScene {
+  return { name, doc: createSceneDoc(scene, opts), listeners: new Set() };
+}
+
+export function subscribeEditorScene(
+  s: EditorScene,
+  listener: (c: SceneChange) => void,
+): () => void {
+  s.listeners.add(listener);
+  return () => void s.listeners.delete(listener);
+}
+
+function emit(s: EditorScene, c: SceneChange): void {
+  for (const l of [...s.listeners]) l(c);
+}
+
+/** Apply ops (all or nothing; throws `SceneOpError`). Scene-layer ops join the open transaction. */
+export function applyEditorScene(
+  s: EditorScene,
+  ops: SceneOp | readonly SceneOp[],
+  layer: SceneLayer = 'scene',
+  label?: string,
+): SceneOp[] {
+  const applied = applySceneDoc(s.doc, ops, layer, label);
+  if (applied.length > 0) emit(s, { kind: 'ops', layer, ops: applied });
+  if (layer === 'scene' && !s.doc.open && applied.length > 0) emit(s, { kind: 'commit' });
+  return applied;
+}
+
+/** Open a transaction (one undo step); `coalesce` for drags (many sets -> one entry per path). */
+export function beginEditorScene(
+  s: EditorScene,
+  label: string,
+  opts: { coalesce?: boolean } = {},
+): void {
+  beginSceneTx(s.doc, label, opts);
+}
+
+export function commitEditorScene(s: EditorScene): void {
+  const wasOpen = s.doc.open !== null;
+  commitSceneTx(s.doc);
+  if (wasOpen && !s.doc.open) emit(s, { kind: 'commit' });
+}
+
+/** Roll the open transaction back (e.g. Escape during a drag). */
+export function cancelEditorScene(s: EditorScene): void {
+  const ops = cancelSceneTx(s.doc);
+  if (ops.length > 0) emit(s, { kind: 'ops', layer: 'scene', ops });
+  emit(s, { kind: 'commit' });
+}
+
+export function undoEditorScene(s: EditorScene): boolean {
+  const ops = undoSceneDoc(s.doc);
+  if (!ops) return false;
+  emit(s, { kind: 'ops', layer: 'scene', ops });
+  emit(s, { kind: 'commit' });
+  return true;
+}
+
+export function redoEditorScene(s: EditorScene): boolean {
+  const ops = redoSceneDoc(s.doc);
+  if (!ops) return false;
+  emit(s, { kind: 'ops', layer: 'scene', ops });
+  emit(s, { kind: 'commit' });
+  return true;
+}
+
+export const canUndoEditorScene = (s: EditorScene): boolean => canUndoSceneDoc(s.doc);
+export const canRedoEditorScene = (s: EditorScene): boolean => canRedoSceneDoc(s.doc);
+
+/** Load / reload a scene: history and runtime layer are cleared (the "Stop" of decision 0014 Q31). */
+export function loadEditorScene(s: EditorScene, name: string, scene: Scene): void {
+  s.name = name;
+  loadSceneDoc(s.doc, scene);
+  emit(s, { kind: 'reset' });
+}

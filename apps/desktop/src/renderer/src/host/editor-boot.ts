@@ -10,6 +10,23 @@ import { onEnginePort } from './engine-port';
 import { createEngineClient, type EngineClient } from './transport';
 
 let client: EngineClient | null = null;
+let linked = false;
+const linkListeners = new Set<(up: boolean) => void>();
+
+/**
+ * Called with true on every new link to the output window (also at once when linked now) and
+ * false when it goes down. The scene sync sends its snapshot there (SC01).
+ */
+export function onEngineLink(cb: (up: boolean) => void): () => void {
+  linkListeners.add(cb);
+  if (linked) cb(true);
+  return () => void linkListeners.delete(cb);
+}
+
+function setLinked(up: boolean): void {
+  linked = up;
+  for (const l of [...linkListeners]) l(up);
+}
 
 export function bootEditor(): void {
   if (client) return;
@@ -20,9 +37,13 @@ export function bootEditor(): void {
     (port) => {
       c.setPort(port);
       console.info('[editor] linked to the output window');
+      setLinked(true);
     },
     // output window closed / crashed / reloading: pending requests reject, commands are refused,
     // and the status line says so until the next port arrives
-    () => c.setLinkDown('output window closed or reloading'),
+    () => {
+      c.setLinkDown('output window closed or reloading');
+      setLinked(false);
+    },
   );
 }

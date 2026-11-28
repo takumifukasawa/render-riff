@@ -18,6 +18,7 @@
  */
 import type { FieldStats } from '@render-riff/field';
 import type { ParamValue } from '@render-riff/params';
+import type { Scene, SceneLayer, SceneOp } from '@render-riff/scene';
 import type { FreeParticlesStats } from '@render-riff/vfx';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import type { EngineStatus } from '../engine/status';
@@ -87,7 +88,28 @@ export type EngineCommand =
   /** Scene view: post on / off, resolution scale, rate divisor (invalid values are ignored). */
   | { type: 'scene.settings'; settings: Partial<SceneViewSettings> }
   /** `npm run measure` (VITE_RENDER_RIFF_MEASURE=N): run the scripted applies on the engine side. */
-  | { type: 'dev.measure'; count: number };
+  | { type: 'dev.measure'; count: number }
+  /**
+   * SC01 (decision 0014 Q17): the editor owns the scene document; the output only mirrors it.
+   * The whole document (both layers) on every new link (editor or output (re)loaded) and when the
+   * output asks (`sceneDoc.resync`). `seq` = the editor's batch counter at the snapshot.
+   */
+  | ({ type: 'sceneDoc.snapshot' } & SceneSnapshot)
+  /**
+   * Ops applied in the editor since the last batch (edits, undo / redo, runtime changes), batch
+   * number `seq` = the previous one + 1. A batch that does not follow (or does not apply) is
+   * dropped and the output asks for a snapshot.
+   */
+  | { type: 'sceneDoc.ops'; seq: number; layer: SceneLayer; ops: SceneOp[] };
+
+/** A whole scene document as the editor sends it (SC01). */
+export interface SceneSnapshot {
+  /** Scene name (`scenes/<name>.scene.json`). */
+  name: string;
+  seq: number;
+  scene: Scene;
+  runtime: Scene;
+}
 
 /** Reply of `function.apply` (the "applied" message). */
 export interface FunctionApplied {
@@ -173,7 +195,9 @@ export type EngineEvent =
    */
   | { type: 'sources.current'; sources: Record<string, string> }
   /** The capture debug view is shown in the output window. */
-  | { type: 'captureDebug.open'; open: boolean };
+  | { type: 'captureDebug.open'; open: boolean }
+  /** SC01: the output's scene mirror lost the sequence (`seq` = its last batch): send a snapshot. */
+  | { type: 'sceneDoc.resync'; seq: number | null };
 export type EngineEventType = EngineEvent['type'];
 export type EventOf<T extends EngineEventType> = Extract<EngineEvent, { type: T }>;
 export type CommandOf<T extends EngineCommand['type']> = Extract<EngineCommand, { type: T }>;

@@ -1,0 +1,95 @@
+/**
+ * OUTPUT window: the scene it renders (SC01, decision 0014 Q17: "the output is just a renderer").
+ * A mirror of the editor's document, fed by `sceneDoc.snapshot` / `sceneDoc.ops` (host/protocol.ts)
+ * through the same op applier the editor uses (`@render-riff/scene`), without history. It never
+ * edits the authored scene. Until the editor's first snapshot it shows the last-good scene (the
+ * one it last received, saved in last-good.json), so an editor crash or a slow editor start does
+ * not blank the output. Rendering the entities is SC02.
+ */
+import {
+  applySceneOps,
+  emptyScene,
+  entitiesProblem,
+  validateScene,
+  type Scene,
+  type SceneLayer,
+  type SceneOp,
+} from '@render-riff/scene';
+import type { SceneSnapshot } from '../host/protocol';
+
+export type SceneMirrorSource = 'none' | 'last-good' | 'editor';
+
+export type SceneMirror = {
+  name: string | null;
+  /** Last batch applied (null: no editor snapshot yet). */
+  seq: number | null;
+  scene: Scene;
+  runtime: Scene;
+  /** Bumped on every change (renderers / last-good compare it). */
+  revision: number;
+  source: SceneMirrorSource;
+};
+
+export function createSceneMirror(): SceneMirror {
+  return {
+    name: null,
+    seq: null,
+    scene: emptyScene(),
+    runtime: emptyScene(),
+    revision: 0,
+    source: 'none',
+  };
+}
+
+/** Replace the state with an editor snapshot. False (state unchanged) when it does not validate. */
+export function snapshotSceneMirror(m: SceneMirror, snap: SceneSnapshot): boolean {
+  const scene = validateScene(snap.scene);
+  const runtime = validateScene(snap.runtime);
+  if (!scene.ok || !runtime.ok || !Number.isInteger(snap.seq) || typeof snap.name !== 'string')
+    return false;
+  const ids = new Set(scene.scene.entities.map((e) => e.id));
+  if (entitiesProblem(runtime.scene.entities, (id) => ids.has(id))) return false;
+  m.name = snap.name;
+  m.seq = snap.seq;
+  m.scene = scene.scene;
+  m.runtime = runtime.scene;
+  m.source = 'editor';
+  m.revision++;
+  return true;
+}
+
+/**
+ * Apply an op batch. `resync` (state unchanged) when it is not the next batch or does not apply:
+ * the caller asks the editor for a snapshot.
+ */
+export function opsSceneMirror(
+  m: SceneMirror,
+  msg: { seq: number; layer: SceneLayer; ops: SceneOp[] },
+): 'applied' | 'resync' {
+  if (m.source !== 'editor' || m.seq === null || msg.seq !== m.seq + 1) return 'resync';
+  const runtime = msg.layer === 'runtime';
+  const other = new Set((runtime ? m.scene : m.runtime).entities.map((e) => e.id));
+  try {
+    const r = applySceneOps(runtime ? m.runtime : m.scene, msg.ops, {
+      reserved: (id) => other.has(id),
+    });
+    if (runtime) m.runtime = r.scene;
+    else m.scene = r.scene;
+  } catch {
+    return 'resync';
+  }
+  m.seq = msg.seq;
+  m.revision++;
+  return 'applied';
+}
+
+/** Start from the last-good scene (only before the editor's first snapshot). */
+export function restoreSceneMirror(m: SceneMirror, saved: { name: string; scene: Scene }): boolean {
+  if (m.source !== 'none') return false;
+  m.name = saved.name;
+  m.scene = saved.scene;
+  m.runtime = emptyScene();
+  m.source = 'last-good';
+  m.revision++;
+  return true;
+}

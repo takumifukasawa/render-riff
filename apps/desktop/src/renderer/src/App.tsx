@@ -266,38 +266,41 @@ export function App() {
     if (!TEST_HOOKS || !loaded || !window.api) return;
     let mounted = true;
     let uninstall = () => {};
-    void import('./live/test-hooks').then(({ installEditorTestHooks }) => {
-      if (!mounted) return;
-      uninstall = installEditorTestHooks({
-        // Stage-1 hook: always the free-particles function; its text is put in the editor only
-        // while that function is the one shown.
-        adopt: (text) => {
-          if (activeFunctionSessions(sessions) === FREE_PARTICLES_FUNCTION_ID)
-            adoptRef.current(text);
-        },
-        functions: {
-          list: () =>
-            listFunctionRegistry(registry).map((f) => ({
-              id: f.id,
-              label: f.label,
-              sketch: f.sketch,
-              file: f.file,
-            })),
-          active: () => activeFunctionSessions(sessions),
-          select: (id) => selectFunction(id),
-          text: (id) => textFunctionSessions(sessions, id),
-          dirty: () => dirtyIdsFunctionSessions(sessions),
-          apply: async (id, text) => {
-            const fn = findFunctionRegistry(registry, id);
-            if (!fn) throw new Error(`unknown function ${id}`);
-            const r = await fn.apply(text);
-            if (r.diagnostics) setDiagnosticsFunctionSessions(sessions, id, r.diagnostics);
-            return { status: r.status, diagnostics: r.diagnostics?.length ?? null };
+    void Promise.all([import('./live/test-hooks'), import('./scene/scene-test-hook')]).then(
+      ([{ installEditorTestHooks }, { editorSceneTestHook }]) => {
+        if (!mounted) return;
+        uninstall = installEditorTestHooks({
+          scene: editorSceneTestHook(),
+          // Stage-1 hook: always the free-particles function; its text is put in the editor only
+          // while that function is the one shown.
+          adopt: (text) => {
+            if (activeFunctionSessions(sessions) === FREE_PARTICLES_FUNCTION_ID)
+              adoptRef.current(text);
           },
-          diagnostics: (id) => diagnosticsFunctionSessions(sessions, id),
-        },
-      });
-    });
+          functions: {
+            list: () =>
+              listFunctionRegistry(registry).map((f) => ({
+                id: f.id,
+                label: f.label,
+                sketch: f.sketch,
+                file: f.file,
+              })),
+            active: () => activeFunctionSessions(sessions),
+            select: (id) => selectFunction(id),
+            text: (id) => textFunctionSessions(sessions, id),
+            dirty: () => dirtyIdsFunctionSessions(sessions),
+            apply: async (id, text) => {
+              const fn = findFunctionRegistry(registry, id);
+              if (!fn) throw new Error(`unknown function ${id}`);
+              const r = await fn.apply(text);
+              if (r.diagnostics) setDiagnosticsFunctionSessions(sessions, id, r.diagnostics);
+              return { status: r.status, diagnostics: r.diagnostics?.length ?? null };
+            },
+            diagnostics: (id) => diagnosticsFunctionSessions(sessions, id),
+          },
+        });
+      },
+    );
     return () => {
       mounted = false;
       uninstall();

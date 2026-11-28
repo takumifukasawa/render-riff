@@ -1,0 +1,246 @@
+import { describe, expect, it } from 'vitest';
+import type { Entity, Scene, SceneOp } from '@render-riff/scene';
+import { createInProcessTransport } from '../host/transport';
+import { createSceneAutosave, flushSceneAutosave } from './scene-autosave';
+import {
+  createSceneMirror,
+  opsSceneMirror,
+  restoreSceneMirror,
+  snapshotSceneMirror,
+} from './scene-mirror';
+import {
+  applyEditorScene,
+  beginEditorScene,
+  cancelEditorScene,
+  commitEditorScene,
+  createEditorScene,
+  loadEditorScene,
+  redoEditorScene,
+  undoEditorScene,
+} from './scene-store';
+import { createSceneSync, linkSceneSync, onResyncSceneSync, unlinkSceneSync } from './scene-sync';
+
+const quiet = { warn: () => {}, error: () => {} };
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const ent = (id: string, parent: string | null = null): Entity => ({
+  id,
+  name: id,
+  parent,
+  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  components: {},
+});
+const scene = (...entities: Entity[]): Scene => ({ version: 1, entities });
+const cube = (id: string): Entity => ({
+  ...ent(id),
+  components: { mesh: { primitive: 'cube', color: [1, 1, 1] } },
+});
+const setX = (id: string, x: number): SceneOp => ({
+  op: 'set',
+  id,
+  path: ['transform', 't', 0],
+  value: x,
+});
+
+/** Editor store + sync wired to an output mirror through the in-process transport (cloning). */
+function linked(start: Scene = scene()) {
+  const { client, endpoint } = createInProcessTransport({ log: quiet });
+  const mirror = createSceneMirror();
+  endpoint.onCommand('sceneDoc.snapshot', (s) => void snapshotSceneMirror(mirror, s));
+  endpoint.onCommand('sceneDoc.ops', (m) => {
+    if (opsSceneMirror(mirror, m) === 'resync')
+      endpoint.emit({ type: 'sceneDoc.resync', seq: mirror.seq });
+  });
+  const store = createEditorScene('main', start);
+  const sync = createSceneSync(store, { send: (c) => client.send(c) });
+  client.on('sceneDoc.resync', () => onResyncSceneSync(sync));
+  return { store, sync, mirror, endpoint };
+}
+
+describe('editor -> output scene sync', () => {
+  it('snapshot on link, then op batches; the mirror follows edits, undo and redo', async () => {
+    const { store, sync, mirror } = linked(scene(ent('a')));
+    applyEditorScene(store, { op: 'add', entities: [cube('c1')] }); // before the link: not sent
+    linkSceneSync(sync);
+    await tick();
+    expect(mirror.source).toBe('editor');
+    expect(mirror.scene).toEqual(store.doc.scene);
+    beginEditorScene(store, 'drag', { coalesce: true });
+    for (let i = 1; i <= 10; i++) applyEditorScene(store, setX('c1', i));
+    await tick();
+    expect(mirror.scene.entities[1]!.transform.t[0]).toBe(10); // live during the drag
+    commitEditorScene(store);
+    applyEditorScene(store, { op: 'reparent', id: 'c1', parent: 'a' });
+    applyEditorScene(store, { op: 'add', entities: [ent('spark')] }, 'runtime');
+    await tick();
+    expect(mirror.scene).toEqual(store.doc.scene);
+    expect(mirror.runtime).toEqual(store.doc.runtime);
+    undoEditorScene(store);
+    undoEditorScene(store);
+    await tick();
+    expect(mirror.scene).toEqual(store.doc.scene);
+    expect(mirror.scene.entities[1]!.transform.t[0]).toBe(0);
+    redoEditorScene(store);
+    await tick();
+    expect(mirror.scene).toEqual(store.doc.scene);
+    expect(mirror.seq).toBe(sync.seq);
+  });
+
+  it('a gap makes the output ask for a snapshot, which repairs it', async () => {
+    const { store, sync, mirror } = linked(scene(ent('a')));
+    linkSceneSync(sync);
+    await tick();
+    unlinkSceneSync(sync); // e.g. edits while the output reloads ...
+    applyEditorScene(store, setX('a', 3));
+    sync.seq += 5; // ... and a batch that went missing
+    sync.linked = true;
+    applyEditorScene(store, setX('a', 4));
+    await tick(); // mirror: resync -> editor sends a snapshot
+    await tick();
+    expect(mirror.scene).toEqual(store.doc.scene);
+    expect(mirror.seq).toBe(sync.seq);
+  });
+
+  it('a scene reload sends a snapshot (runtime layer cleared)', async () => {
+    const { store, sync, mirror } = linked(scene(ent('a')));
+    linkSceneSync(sync);
+    applyEditorScene(store, { op: 'add', entities: [ent('r')] }, 'runtime');
+    loadEditorScene(store, 'other', scene(ent('z')));
+    await tick();
+    expect(mirror.name).toBe('other');
+    expect(mirror.scene).toEqual(scene(ent('z')));
+    expect(mirror.runtime.entities).toEqual([]);
+  });
+});
+
+describe('output scene mirror', () => {
+  it('refuses an invalid snapshot and batches before any snapshot', () => {
+    const m = createSceneMirror();
+    expect(opsSceneMirror(m, { seq: 1, layer: 'scene', ops: [] })).toBe('resync');
+    expect(
+      snapshotSceneMirror(m, {
+        name: 'main',
+        seq: 0,
+        scene: scene(ent('a', 'missing')),
+        runtime: scene(),
+      }),
+    ).toBe(false);
+    expect(
+      snapshotSceneMirror(m, {
+        name: 'main',
+        seq: 0,
+        scene: scene(ent('a')),
+        runtime: scene(ent('a')),
+      }),
+    ).toBe(false); // ids unique across layers
+    expect(m.source).toBe('none');
+  });
+  it('an op that does not apply asks for a resync and changes nothing', () => {
+    const m = createSceneMirror();
+    snapshotSceneMirror(m, { name: 'main', seq: 0, scene: scene(ent('a')), runtime: scene() });
+    expect(opsSceneMirror(m, { seq: 1, layer: 'scene', ops: [{ op: 'remove', id: 'x' }] })).toBe(
+      'resync',
+    );
+    expect(m.seq).toBe(0);
+    expect(opsSceneMirror(m, { seq: 1, layer: 'scene', ops: [{ op: 'remove', id: 'a' }] })).toBe(
+      'applied',
+    );
+    expect(m.scene.entities).toEqual([]);
+  });
+  it('starts from last-good only until the editor speaks', () => {
+    const m = createSceneMirror();
+    expect(restoreSceneMirror(m, { name: 'main', scene: scene(ent('lg')) })).toBe(true);
+    expect(m.source).toBe('last-good');
+    expect(opsSceneMirror(m, { seq: 1, layer: 'scene', ops: [] })).toBe('resync');
+    snapshotSceneMirror(m, { name: 'main', seq: 0, scene: scene(ent('ed')), runtime: scene() });
+    expect(restoreSceneMirror(m, { name: 'main', scene: scene(ent('lg')) })).toBe(false);
+    expect(m.scene.entities[0]!.id).toBe('ed');
+  });
+});
+
+describe('scene autosave', () => {
+  const fakeTimers = () => {
+    const timers = new Map<number, () => void>();
+    let id = 0;
+    return {
+      timers,
+      setTimer: (cb: () => void) => (timers.set(++id, cb), id),
+      clearTimer: (t: unknown) => void timers.delete(t as number),
+      fire: () => {
+        const cbs = [...timers.values()];
+        timers.clear();
+        for (const cb of cbs) cb();
+      },
+    };
+  };
+
+  it('debounces scene changes, waits for a transaction to commit, never saves the runtime layer', async () => {
+    const t = fakeTimers();
+    const saved: Scene[] = [];
+    const store = createEditorScene('main', scene(ent('a')));
+    const a = createSceneAutosave(store, {
+      save: async (_n, s) => void saved.push(s),
+      setTimer: t.setTimer,
+      clearTimer: t.clearTimer,
+    });
+    applyEditorScene(store, { op: 'add', entities: [ent('r')] }, 'runtime');
+    expect(t.timers.size).toBe(0);
+    applyEditorScene(store, setX('a', 1));
+    applyEditorScene(store, setX('a', 2));
+    expect(t.timers.size).toBe(1); // one debounce for both
+    beginEditorScene(store, 'drag', { coalesce: true });
+    applyEditorScene(store, setX('a', 3));
+    expect(t.timers.size).toBe(0); // the drag holds the save back
+    commitEditorScene(store);
+    expect(t.timers.size).toBe(1);
+    t.fire();
+    await a.chain;
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.entities[0]!.transform.t[0]).toBe(3);
+    expect(saved[0]!.entities.map((e) => e.id)).toEqual(['a']); // no runtime entity
+  });
+
+  it('flush saves at once (pagehide), also mid-drag; nothing pending = no save', async () => {
+    const saved: Scene[] = [];
+    const store = createEditorScene('main', scene(ent('a')));
+    const a = createSceneAutosave(store, { save: async (_n, s) => void saved.push(s) });
+    await flushSceneAutosave(a);
+    expect(saved).toHaveLength(0);
+    beginEditorScene(store, 'drag', { coalesce: true });
+    applyEditorScene(store, setX('a', 7));
+    await flushSceneAutosave(a);
+    expect(saved).toHaveLength(1);
+    cancelEditorScene(store);
+    await flushSceneAutosave(a);
+    expect(saved).toHaveLength(2);
+    expect(saved[1]!.entities[0]!.transform.t[0]).toBe(0);
+  });
+
+  it('a failed save stays pending and is retried by the next flush', async () => {
+    let fail = true;
+    const saved: Scene[] = [];
+    const store = createEditorScene('main', scene(ent('a')));
+    const a = createSceneAutosave(store, {
+      save: async (_n, s) => {
+        if (fail) throw new Error('disk full');
+        saved.push(s);
+      },
+      onError: () => {},
+    });
+    applyEditorScene(store, setX('a', 1));
+    await flushSceneAutosave(a);
+    expect(a.pending).toBe(true);
+    fail = false;
+    await flushSceneAutosave(a);
+    expect(saved).toHaveLength(1);
+  });
+
+  it('a load is not saved back', async () => {
+    const saved: Scene[] = [];
+    const store = createEditorScene('main', scene(ent('a')));
+    const a = createSceneAutosave(store, { save: async (_n, s) => void saved.push(s) });
+    applyEditorScene(store, setX('a', 1));
+    loadEditorScene(store, 'main', scene(ent('b')));
+    await flushSceneAutosave(a);
+    expect(saved).toHaveLength(0);
+  });
+});

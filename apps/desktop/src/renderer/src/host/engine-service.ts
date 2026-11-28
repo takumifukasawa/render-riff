@@ -18,6 +18,13 @@ import {
 } from '@render-riff/params';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { isPanicMode } from './panic';
+import {
+  createSceneMirror,
+  opsSceneMirror,
+  restoreSceneMirror,
+  snapshotSceneMirror,
+  type SceneMirror,
+} from '../scene/scene-mirror';
 
 type CompilerApi = PreloadApi['compiler'];
 import type { EditorDiagnostic } from '../editor/diagnostics';
@@ -164,6 +171,8 @@ export interface EngineService {
   /** T409: apply of the post chain's user pipelines (null without the compiler API). */
   readonly userPasses: UserPassApply | null;
   stage3(): Stage3Runtime | null;
+  /** SC01: the scene this window renders (a mirror of the editor's document). */
+  readonly scene: SceneMirror;
   /** Resolves once the saved last-good document was applied (or there was none). */
   readonly restored: Promise<void>;
 }
@@ -256,6 +265,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   };
   let savedParams = '';
   let lastSaveAt = -Infinity;
+  // SC01: the scene mirror (decision 0014 Q17: the editor owns the scene, this window renders the
+  // last one it received); saved in last-good with the params, restored at start
+  const sceneMirror = createSceneMirror();
+  let savedSceneRevision = sceneMirror.revision;
   const lastGoodApi = d.lastGood;
   const readParams = (): void => {
     for (const [id, v] of Object.entries(d.host.post.values())) paramState[id] = v as LastGoodParam;
@@ -272,8 +285,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       sources: Object.fromEntries(applied),
       params: { ...paramState },
       ...(restore.state === 'restoring' ? { restoring: true as const } : {}),
+      ...(sceneMirror.source !== 'none' && sceneMirror.name !== null
+        ? { scene: { name: sceneMirror.name, scene: sceneMirror.scene } }
+        : {}),
     };
     savedParams = JSON.stringify(doc.params);
+    savedSceneRevision = sceneMirror.revision;
     lastSaveAt = Date.now();
     return lastGoodApi
       .save(doc)
@@ -283,8 +300,19 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const saveParamsIfChanged = (): void => {
     readParams();
     if (!lastGoodApi || Date.now() - lastSaveAt < 1000) return;
-    if (JSON.stringify(paramState) !== savedParams) void saveLastGood();
+    if (JSON.stringify(paramState) !== savedParams || sceneMirror.revision !== savedSceneRevision)
+      void saveLastGood();
   };
+
+  // --- scene document mirror (SC01): snapshots / op batches from the editor ---------------------
+  endpoint.onCommand('sceneDoc.snapshot', (snap) => {
+    if (!snapshotSceneMirror(sceneMirror, snap))
+      console.warn('[engine] scene snapshot refused (does not validate)');
+  });
+  endpoint.onCommand('sceneDoc.ops', (msg) => {
+    if (opsSceneMirror(sceneMirror, msg) === 'resync')
+      endpoint.emit({ type: 'sceneDoc.resync', seq: sceneMirror.seq });
+  });
 
   endpoint.handle('function.apply', async ({ id, text }): Promise<FunctionApplied> => {
     const apply = appliers.get(id);
@@ -675,6 +703,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       ? (async () => {
           const saved = parseLastGood(await lastGoodApi.load().catch(() => null));
           if (!saved) return;
+          // the scene first: every save below writes the mirror's scene back
+          if (saved.scene && restoreSceneMirror(sceneMirror, saved.scene))
+            savedSceneRevision = sceneMirror.revision;
           await restoreParams(saved.params);
           const sources = Object.entries(saved.sources).filter(([id]) => appliers.has(id));
           if (saved.restoring) {
@@ -708,5 +739,5 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         })()
       : Promise.resolve();
 
-  return { controller, engine, userPasses, stage3: () => runtime, restored };
+  return { controller, engine, userPasses, stage3: () => runtime, scene: sceneMirror, restored };
 }

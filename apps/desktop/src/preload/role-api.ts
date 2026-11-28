@@ -12,6 +12,7 @@ export function apiForRole(role: AppRole, full: PreloadApi): PreloadApi {
     const output = { ...full };
     delete output.uiLayout; // the docking layout is the editor's (U02)
     delete output.assets; // the Assets panel's lists are the editor's (U05)
+    delete output.scene; // the editor owns the authored scene (SC01, decision 0014)
     return output;
   }
   const editor = { ...full };
