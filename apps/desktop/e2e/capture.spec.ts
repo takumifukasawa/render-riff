@@ -126,6 +126,67 @@ test.afterEach(async () => {
   await page.evaluate(() => window.api!.capture.disconnect().catch(() => undefined));
 });
 
+/** Records ~`n` frames of the connected sender; returns the clip file. */
+async function recordClip(n: number): Promise<string> {
+  await page.evaluate(() => window.api!.capture.startRecording({ maxSeconds: 30 }));
+  const recStart = (await frames()).length;
+  await expect
+    .poll(async () => (await frames()).length - recStart, { timeout: 30_000 })
+    .toBeGreaterThanOrEqual(n);
+  const stopped = await page.evaluate(() => window.api!.capture.stopRecording());
+  expect(stopped.file).toBeTruthy();
+  return stopped.file!;
+}
+
+const transport = (id: 'play' | 'pause' | 'stop') => editor.getByTestId(`transport-${id}`);
+
+test('V02: header Play with no recordings says so in the console (nothing starts)', async () => {
+  // first test of the file: the temp userData has no clips yet
+  expect(await page.evaluate(() => window.api!.capture.listRecordings())).toEqual([]);
+  await transport('play').click();
+  await expect(
+    editor.getByTestId('console-line').filter({ hasText: 'nothing to play' }),
+  ).toHaveCount(1);
+  await expect(editor.getByTestId('transport-state')).toHaveText('stopped');
+  expect((await status())?.playback?.active ?? false).toBe(false);
+});
+
+test('V02: header transport: Play starts the NEWEST clip looped, Pause / Play resume, Stop', async () => {
+  const sender = await startSender([]);
+  try {
+    await connect(sender.port);
+    const start = (await frames()).length;
+    await expect
+      .poll(async () => (await frames()).length - start, { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(10);
+    const older = await recordClip(20);
+    const newer = await recordClip(20);
+    // the header's assumption: listRecordings() is newest first
+    const list = await page.evaluate(() => window.api!.capture.listRecordings());
+    expect(list.map((c) => c.file).indexOf(newer)).toBe(0);
+    expect(list.map((c) => c.file)).toContain(older);
+
+    await transport('play').click();
+    await expect.poll(async () => (await status())?.playback?.file).toBe(newer);
+    expect((await status())!.playback!.loop).toBe(true);
+    await expect(editor.getByTestId('transport-state')).toHaveText('playing');
+    await expect(transport('play')).toBeDisabled();
+
+    await transport('pause').click();
+    await expect.poll(async () => (await status())?.playback?.paused).toBe(true);
+    await expect(editor.getByTestId('transport-state')).toHaveText('paused');
+    await transport('play').click(); // resume the same clip, not a new start
+    await expect.poll(async () => (await status())?.playback?.paused).toBe(false);
+    expect((await status())!.playback!.file).toBe(newer);
+
+    await transport('stop').click();
+    await expect.poll(async () => (await status())?.playback?.active).toBe(false);
+    await expect(editor.getByTestId('transport-state')).toHaveText('stopped');
+  } finally {
+    stopSender(sender);
+  }
+});
+
 test('receive, record, loop playback, stop -> live resumes', async () => {
   const sender = await startSender([]);
   try {
