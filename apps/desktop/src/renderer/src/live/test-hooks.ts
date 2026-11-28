@@ -149,9 +149,9 @@ declare global {
 }
 
 export const TEST_HOOKS_ENABLED =
-  import.meta.env['VITE_RENDER_RIFF_TEST_HOOKS'] === '1' ||
-  import.meta.env['VITE_RENDER_RIFF_SELFTEST'] === '1';
-export const SELFTEST_ENABLED = import.meta.env['VITE_RENDER_RIFF_SELFTEST'] === '1';
+  import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
+  import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
+export const SELFTEST_ENABLED = import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
 
 /** Error-underlined texts in the editor, adjacent mark spans joined. */
 export function readUnderlines(root: ParentNode = document): string[] {

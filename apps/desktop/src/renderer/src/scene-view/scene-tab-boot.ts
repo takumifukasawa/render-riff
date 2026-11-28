@@ -17,8 +17,8 @@ import {
 } from './scene-tab-client';
 
 const TEST_HOOKS =
-  import.meta.env['VITE_RENDER_RIFF_TEST_HOOKS'] === '1' ||
-  import.meta.env['VITE_RENDER_RIFF_SELFTEST'] === '1';
+  import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
+  import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
 
 /** EDITOR test hook (test builds only). */
 export type SceneTabTestHook = {
