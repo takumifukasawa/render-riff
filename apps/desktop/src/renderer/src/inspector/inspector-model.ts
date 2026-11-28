@@ -1,0 +1,249 @@
+/**
+ * The inspector's sections as plain data (U03, decision 0013 "bones" #3). Pure (tested): the
+ * components (inspector/Inspector.tsx) only render these specs.
+ *
+ * - Post / Grade / Full pass are GENERATED from the `params` declarations of the host post chain
+ *   (host/post-params.ts): one row per declaration, grouped by the declaration's `group`, so a new
+ *   declared param shows up by itself with its declared label, type and range.
+ * - Render / Output / MIDI / Editor look hold controls that are not params (commands, IPC): their
+ *   rows are named here (label = what the search matches) and rendered by key.
+ * - Lights (4b) and SDF (4c) are reserved: shown, disabled, labelled.
+ * - The selection's sections (none exist before 4b) come first, then the global sections.
+ */
+import type { ParamDecl, ParamSchema } from '@render-riff/params';
+import {
+  BLOOM_PARAMS,
+  FULL_PASS_PARAM_DECLS,
+  GRADE_PARAMS,
+  TONEMAP_PARAMS,
+} from '../host/post-params';
+import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
+import { MIDI_SLOTS } from '../midi/mapping';
+import { PRESETS } from '../look/presets';
+import type { SelectionItem } from '../selection/selection';
+
+/** A row generated from a param declaration. */
+export type ParamRowSpec = {
+  kind: 'param';
+  /** Unique in the inspector (= the global param id). */
+  key: string;
+  label: string;
+  /** Global param id (`bloom.intensity`): what `param.set` takes. */
+  id: string;
+  decl: ParamDecl;
+  /** The MIDI slot (0-based) the param is on by default, or null. */
+  midiSlot: number | null;
+};
+
+/** A row whose control is not a param (rendered by `key`). */
+export type CustomRowSpec = {
+  kind: 'custom';
+  key: string;
+  label: string;
+  /** More words the search matches (option names, what the control does). */
+  keywords?: readonly string[];
+};
+
+export type RowSpec = ParamRowSpec | CustomRowSpec;
+
+export type SectionSpec = {
+  /** Stable id (the remembered open state is keyed by it). */
+  id: string;
+  title: string;
+  rows: readonly RowSpec[];
+  /** Reserved for a later stage: shown disabled with this text, no rows. */
+  reserved?: string;
+};
+
+/** Param sets of the host post chain with their registry namespaces (global id = ns.id). */
+export const POST_PARAM_SOURCES: readonly (readonly [string, ParamSchema])[] = [
+  ['bloom', BLOOM_PARAMS],
+  ['tonemap', TONEMAP_PARAMS],
+  ['grade', GRADE_PARAMS],
+  ['fullpass', FULL_PASS_PARAM_DECLS],
+];
+
+/** Declaration `group` -> section (id + title), in inspector order. */
+export const PARAM_GROUP_SECTIONS: readonly { group: string; id: string; title: string }[] = [
+  { group: 'post', id: 'post', title: 'Post' },
+  { group: 'grade', id: 'grade', title: 'Grade' },
+  { group: 'fullpass', id: 'fullpass', title: 'Full pass' },
+];
+
+/** Test id / DOM key of a param: the id with `.` -> `-` (`param-bloom-intensity`). */
+export const paramKey = (id: string): string => id.replace(/\./g, '-');
+
+/** Every declared post param as a row, in declaration order. */
+export function paramRows(
+  sources: readonly (readonly [string, ParamSchema])[] = POST_PARAM_SOURCES,
+  targets: readonly (string | null)[] = DEFAULT_MIDI_TARGETS,
+): ParamRowSpec[] {
+  return sources.flatMap(([ns, schema]) =>
+    schema.params.map((decl): ParamRowSpec => {
+      const id = `${ns}.${decl.id}`;
+      const slot = targets.indexOf(id);
+      return {
+        kind: 'param',
+        key: id,
+        label: decl.label,
+        id,
+        decl,
+        midiSlot: slot < 0 ? null : slot,
+      };
+    }),
+  );
+}
+
+const custom = (key: string, label: string, keywords?: readonly string[]): CustomRowSpec =>
+  keywords ? { kind: 'custom', key, label, keywords } : { kind: 'custom', key, label };
+
+/** Extra (non-param) rows appended to a generated section. */
+const EXTRA_ROWS: Readonly<Record<string, readonly CustomRowSpec[]>> = {
+  grade: [custom('grade-lut-file', 'LUT file', ['cube', 'lut path'])],
+};
+
+export function midiSlotLabel(i: number): string {
+  return `Slot ${i + 1}`;
+}
+
+/** The global sections (no selection), in order. */
+export function globalSections(): SectionSpec[] {
+  const rows = paramRows();
+  const generated = PARAM_GROUP_SECTIONS.map((s): SectionSpec => ({
+    id: s.id,
+    title: s.title,
+    rows: [...rows.filter((r) => r.decl.group === s.group), ...(EXTRA_ROWS[s.id] ?? [])],
+  }));
+  return [
+    ...generated,
+    {
+      id: 'render',
+      title: 'Render',
+      rows: [
+        custom('render-resolution', 'Resolution', ['720p', '1080p', '4k', 'native']),
+        custom('monitor-windows', 'Monitor windows', ['game', 'scene']),
+        custom('scene-post', 'Scene view post'),
+        custom('scene-scale', 'Scene view resolution', ['scale']),
+        custom('scene-rate', 'Scene view rate', ['divisor', 'fps']),
+      ],
+    },
+    {
+      id: 'output',
+      title: 'Output',
+      rows: [
+        custom('output-display', 'Display', ['placement', 'projector', 'beside', 'external']),
+        custom('output-on-top', 'Always on top'),
+        custom('output-fullscreen', 'Fullscreen', ['borderless']),
+        custom('output-panic', 'Panic', ['bypass', 'blackout']),
+      ],
+    },
+    {
+      id: 'midi',
+      title: 'MIDI',
+      rows: [
+        custom('midi-device', 'Device'),
+        ...Array.from({ length: MIDI_SLOTS }, (_, i) =>
+          custom(`midi-slot-${i}`, midiSlotLabel(i), [
+            'learn',
+            ...(DEFAULT_MIDI_TARGETS[i] ? [DEFAULT_MIDI_TARGETS[i]] : ['unbound']),
+          ]),
+        ),
+        custom('midi-reset', 'Reset mapping'),
+        custom('midi-bindable', 'Bindable params', ['targets']),
+      ],
+    },
+    {
+      id: 'look',
+      title: 'Editor look',
+      rows: [
+        custom(
+          'look-preset',
+          'Preset',
+          PRESETS.map((p) => p.name),
+        ),
+        custom('look-layout', 'Code layout', ['overlay', 'split']),
+      ],
+    },
+    { id: 'lights', title: 'Lights', rows: [], reserved: 'Lights — 4b' },
+    { id: 'sdf', title: 'SDF', rows: [], reserved: 'SDF — 4c' },
+  ];
+}
+
+/**
+ * The sections of the selected items (none before 4b: no kind has inspector sections yet), in
+ * selection order, ids prefixed so they never clash with the global ones.
+ */
+export function selectionSections(items: readonly SelectionItem[]): SectionSpec[] {
+  return items.flatMap((): SectionSpec[] => []);
+}
+
+/** What the inspector shows: the selection's sections, then the global sections. */
+export function inspectorSections(items: readonly SelectionItem[]): SectionSpec[] {
+  return [...selectionSections(items), ...globalSections()];
+}
+
+const norm = (s: string) => s.toLowerCase().trim();
+
+function rowMatches(r: RowSpec, q: string): boolean {
+  if (norm(r.label).includes(q)) return true;
+  if (r.kind === 'param') return r.id.toLowerCase().includes(q);
+  return (r.keywords ?? []).some((k) => norm(k).includes(q));
+}
+
+/**
+ * Sections and rows matching the search `query` (case-insensitive substring): a section whose
+ * title matches keeps all its rows; otherwise only its matching rows, and it is dropped when none
+ * match. Reserved sections match by title only. An empty query keeps everything.
+ */
+export function filterSections(sections: readonly SectionSpec[], query: string): SectionSpec[] {
+  const q = norm(query);
+  if (q === '') return [...sections];
+  const out: SectionSpec[] = [];
+  for (const s of sections) {
+    if (norm(s.title).includes(q) || (s.reserved && norm(s.reserved).includes(q))) {
+      out.push(s);
+      continue;
+    }
+    const rows = s.rows.filter((r) => rowMatches(r, q));
+    if (rows.length > 0) out.push({ ...s, rows });
+  }
+  return out;
+}
+
+/** Current value of a colour / vector param as numbers (default until the HUD reports it). */
+export function vectorValue(v: unknown, fallback: readonly number[]): number[] {
+  return Array.isArray(v) && v.length === fallback.length && v.every((x) => typeof x === 'number')
+    ? (v as number[])
+    : [...fallback];
+}
+
+/** The same vector with component `i` replaced. */
+export function withComponent(c: readonly number[], i: number, v: number): number[] {
+  const out = [...c];
+  out[i] = v;
+  return out;
+}
+
+/** Slider range / step of a float / int / vector declaration. */
+export function sliderRange(d: ParamDecl): { min: number; max: number; step: number } {
+  if (d.type === 'color') {
+    const max = d.max ?? 1;
+    return { min: 0, max, step: max / 100 };
+  }
+  if (d.type === 'float' || d.type === 'int' || d.type === 'vec2' || d.type === 'vec3') {
+    const min = d.min ?? 0;
+    const max = d.max ?? 1;
+    const step = d.step ?? (d.type === 'int' ? 1 : (max - min) / 200);
+    return { min, max, step };
+  }
+  return { min: 0, max: 1, step: 1 };
+}
+
+/** Short text of a number value for the row's readout. */
+export function formatValue(v: number, d: ParamDecl): string {
+  if (d.type === 'int') return String(Math.round(v));
+  const { step } = sliderRange(d);
+  const digits = step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
+  const unit = 'unit' in d && d.unit ? ` ${d.unit}` : '';
+  return `${v.toFixed(digits)}${unit}`;
+}

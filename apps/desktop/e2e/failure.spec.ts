@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Hook } from './fixtures';
+import { withDeveloper } from './ui';
 import { PANIC_BLACKOUT_PLAYWRIGHT, PANIC_BYPASS_PLAYWRIGHT } from '../src/shared/panic-keys';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type { CanvasCompare } from '../src/renderer/src/host/graph-test-hook';
@@ -68,8 +69,10 @@ test('device lost: recovers on a new device with the last-good shader, <= 2 s to
   expect(b).not.toEqual(a);
   const c = await canvas(hook);
   expect(c.meanCanvas).toBeGreaterThan(0);
-  // HUD status line
-  await expect(hook.editor.getByTestId('failure-status')).toContainText('GPU recovered');
+  // HUD status line (U03: in the Developer panel)
+  await withDeveloper(hook.editor, () =>
+    expect(hook.editor.getByTestId('failure-status')).toContainText('GPU recovered'),
+  );
   // a second loss recovers again (no restart needed, still the same shader)
   await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.loseDevice());
   await expect
@@ -168,7 +171,9 @@ test('fallback blit: a post pass that throws is disabled and the chain still pro
   expect(c.meanCanvas).toBeGreaterThan(0); // not black
   expect(c.sceneMax).toBeGreaterThan(0);
   expect(await passes(hook)).not.toContain('grade'); // disabled until reset
-  await expect(hook.editor.getByTestId('failure-status')).toContainText('pass disabled: grade');
+  await withDeveloper(hook.editor, () =>
+    expect(hook.editor.getByTestId('failure-status')).toContainText('pass disabled: grade'),
+  );
   // repair + reset: the chain is back
   await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.repairPasses());
   await expect.poll(async () => (await hostStats(hook)).failedPasses).toEqual([]);

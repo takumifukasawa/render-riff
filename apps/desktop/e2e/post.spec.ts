@@ -4,6 +4,7 @@
 // `tonemapped` (display-linear), `encoded` (sRGB) and the bloom mips. CPU references:
 // @render-riff/render-graph/standard post-math (also covered by vitest).
 import { expect, test } from './fixtures';
+import { withDeveloper } from './ui';
 import type { Page } from '@playwright/test';
 import { linearToSrgb } from '@render-riff/gpu-pass';
 import { tonemap, TONEMAP_MODES } from '@render-riff/render-graph/standard';
@@ -214,41 +215,45 @@ test('timing: the post chain alone at 1080p and 4K, defaults vs bloom off + tone
 
 test('HUD: bloom on / off and the tonemap mode drive the host post params', async ({ hook }) => {
   const { editor } = hook;
-  const bloom = editor.getByTestId('post-bloom');
+  const bloom = editor.getByTestId('param-bloom-enabled');
   await expect(bloom).toHaveAttribute('aria-pressed', 'true');
   await bloom.click();
   await expect(bloom).toHaveAttribute('aria-pressed', 'false');
-  await editor.getByTestId('post-tonemap-neutral').click();
-  await expect(editor.getByTestId('post-tonemap-neutral')).toHaveAttribute('aria-pressed', 'true');
-  await expect(editor.getByTestId('post-tonemap-aces')).toHaveAttribute('aria-pressed', 'false');
+  await editor.getByTestId('param-tonemap-mode-neutral').click();
+  await expect(editor.getByTestId('param-tonemap-mode-neutral')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(editor.getByTestId('param-tonemap-mode-aces')).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
   await bloom.click();
-  await editor.getByTestId('post-tonemap-aces').click();
+  await editor.getByTestId('param-tonemap-mode-aces').click();
   await expect(bloom).toHaveAttribute('aria-pressed', 'true');
-  await expect(editor.getByTestId('post-tonemap-aces')).toHaveAttribute('aria-pressed', 'true');
+  await expect(editor.getByTestId('param-tonemap-mode-aces')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 });
 
-test('HUD: params without a button are sliders in the collapsed groups (R404)', async ({
+test('HUD: every post param is an inspector row (R404; U03: generated from the declarations)', async ({
   hook,
 }) => {
   const { editor } = hook;
-  // an open group floats above the panel (it covers its neighbours): use one at a time
-  const toggle = (id: string) => editor.getByTestId(id).locator('summary').click();
-  await toggle('post-params');
-  const intensity = editor.getByTestId('post-bloom-intensity');
+  const intensity = editor.getByTestId('param-bloom-intensity');
   await intensity.fill('3');
   await intensity.blur(); // drop the local drag value: the slider now shows what the engine reports
   await expect(intensity).toHaveValue('3');
-  const tintG = editor.getByTestId('post-bloom-tint-g');
+  const tintG = editor.getByTestId('param-bloom-tint-g');
   await tintG.fill('0.52');
   await tintG.blur();
   await expect(tintG).toHaveValue('0.52');
-  await toggle('post-params');
-  await toggle('grade-params'); // also holds the full pass rrParam sliders
-  const user0 = editor.getByTestId('grade-grade-user0');
+  const user0 = editor.getByTestId('param-grade-user0');
   await user0.fill('0.4');
   await user0.blur();
   await expect(user0).toHaveValue('0.4');
-  const p7 = editor.getByTestId('grade-fullpass-p7');
+  const p7 = editor.getByTestId('param-fullpass-p7');
   await p7.fill('0.8');
   await p7.blur();
   await expect(p7).toHaveValue('0.8');
@@ -258,11 +263,11 @@ test('HUD: the GPU timings section shows the frame span and the passes (R404)', 
   hook,
 }) => {
   const { editor } = hook;
-  await editor.getByTestId('timings').locator('summary').click();
-  await expect(editor.getByTestId('timings-head')).toContainText('frame span');
-  await expect(editor.getByTestId('timings-passes').locator('li').first()).toBeVisible({
-    timeout: 20_000,
+  // U03: the timings are in the Developer panel (Production only)
+  await withDeveloper(editor, async () => {
+    await expect(editor.getByTestId('timings-head')).toContainText('frame span');
+    await expect(editor.getByTestId('timings-passes').locator('li').first()).toBeVisible({
+      timeout: 20_000,
+    });
   });
-  // Close it again: the app is shared per worker and the open popup floats over the editor.
-  await editor.getByTestId('timings').locator('summary').click();
 });

@@ -20,7 +20,8 @@ import defaultAccelerationGlsl from './fixtures/acceleration-default.glsl?raw';
 import { useDebugViewToggle } from './capture/view/shortcut';
 import { execCommand } from './commands/registry';
 import { getWindowCommands, useCommand, useKeymap } from './commands/window-commands';
-import { OperatorPanel } from './layout/OperatorPanel';
+import { DeveloperPanel } from './developer/DeveloperPanel';
+import { Inspector } from './inspector/Inspector';
 import { createAppPanels, PanelSlotsContext } from './shell/app-panels';
 import { DockShell } from './shell/DockShell';
 import { PANEL_IDS } from './shell/layouts';
@@ -319,8 +320,8 @@ export function App() {
       });
   };
   const slots = {
-    // U04: the error strip above the code, then the stage: code over the image (overlay) or side
-    // by side (split, Cmd/Ctrl+Shift+L)
+    // U04: the function tabs and the error strip above the code, then the stage: code over the
+    // image (overlay) or side by side (split, Cmd/Ctrl+Shift+L), with the capture bar under it (U03)
     [PANEL_IDS.code]: (
       <div className="flex h-full w-full flex-col bg-black">
         <FunctionTabs
@@ -364,6 +365,7 @@ export function App() {
             }
           />
         </div>
+        <CaptureControls onOpenDebug={toggleDebug} />
       </div>
     ),
     [PANEL_IDS.project]: (
@@ -373,21 +375,20 @@ export function App() {
       />
     ),
     [PANEL_IDS.assets]: <AssetsPanel />,
-    // every operator control as one panel until U03 splits it into the Inspector
-    [PANEL_IDS.controls]: (
-      <div className="bg-vj-panel min-h-full" data-slot="controls-panel">
-        <CaptureControls onOpenDebug={toggleDebug} />
-        <OperatorPanel
-          presetId={look.presetId}
-          onPreset={look.choose}
-          mode={look.mode}
-          onToggleLayout={look.toggleLayout}
-          samples={samples}
-          debugOpen={debugOpen}
-          onToggleDebug={toggleDebug}
-          functionSwitcher={{ functions, activeId: active.id, dirtyIds, onSelect: selectFunction }}
-        />
-      </div>
+    // U03: Post / Grade / Full pass / Render / Output / MIDI / Editor look (decision 0013)
+    [PANEL_IDS.inspector]: (
+      <Inspector
+        look={{
+          presetId: look.presetId,
+          onPreset: look.choose,
+          mode: look.mode,
+          onToggleLayout: look.toggleLayout,
+        }}
+      />
+    ),
+    // U03: capture debug, GPU timings, apply metrics, failure details (Production only)
+    [PANEL_IDS.developer]: (
+      <DeveloperPanel debugOpen={debugOpen} onToggleDebug={toggleDebug} samples={samples} />
     ),
   };
   return (

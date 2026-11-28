@@ -1,35 +1,33 @@
-// Monitor windows + scene view controls (T421, decision 0011 #4): open / close the Game and Scene
-// monitor windows, and the scene view's post toggle, resolution scale and rate divisor. Every
-// action is a protocol message (`monitor.setOpen`, `scene.settings`); the state shown is the
-// engine side's (`monitor.state`). The monitors are views of the stage-3 runtime: their buttons
-// are disabled while the stage-3 view is closed (the engine refuses / closes them then, R401).
-import type { EngineCommand, MonitorState } from '../host/protocol';
+// Monitor windows + scene view controls (T421, decision 0011 #4; inspector Render section since
+// U03): open / close the Game and Scene monitor windows, and the scene view's post toggle,
+// resolution scale and rate divisor. Every action is a protocol message (`monitor.setOpen`,
+// `scene.settings`); the state shown is the engine side's (`monitor.state`). The monitors are
+// views of the stage-3 runtime: their buttons are disabled while the stage-3 view is closed (the
+// engine refuses / closes them then, R401).
+import type { EngineCommand } from '../host/protocol';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
 import { MONITOR_NAMES } from '../../../shared/monitors';
 import { SCENE_DIVISORS, SCENE_SCALES } from '../host/scene-settings';
+import { Segmented, Toggle } from '../inspector/controls';
 
 const send = (cmd: EngineCommand) => getEngineClient().send(cmd);
 
 const LABEL = { game: 'Game', scene: 'Scene' } as const;
+const T = 'monitor';
 
-const btn = (on: boolean) =>
-  `rounded px-1 ${on ? 'bg-emerald-600 text-white' : 'bg-neutral-700 text-neutral-300'}`;
-
-export function MonitorControl({ testId = 'monitor' }: { testId?: string }) {
-  const s: MonitorState | null = useEngineEvent('monitor.state');
-  const scene = s?.scene;
+/** Game / Scene monitor window open toggles. */
+export function MonitorWindowsControl() {
+  const s = useEngineEvent('monitor.state');
   const stage3Open = useEngineEvent('stage3.open')?.open ?? false;
   return (
-    <div className="flex flex-wrap items-center gap-1" data-testid={testId}>
-      <span className="text-neutral-400">monitor</span>
+    <>
       {MONITOR_NAMES.map((m) => {
         const open = s?.open[m] ?? false;
         return (
-          <button
+          <Toggle
             key={m}
-            type="button"
-            data-testid={`${testId}-${m}`}
-            aria-pressed={open}
+            on={open}
+            testId={`${T}-${m}`}
             disabled={!open && !stage3Open}
             title={
               !open && !stage3Open
@@ -37,49 +35,55 @@ export function MonitorControl({ testId = 'monitor' }: { testId?: string }) {
                 : `${open ? 'Close' : 'Open'} the ${LABEL[m]} monitor window`
             }
             onClick={() => send({ type: 'monitor.setOpen', monitor: m, open: !open })}
-            className={`${btn(open)} disabled:opacity-40`}
           >
             {LABEL[m]}
-          </button>
+          </Toggle>
         );
       })}
-      <span className="ml-1 text-neutral-400">scene</span>
-      <button
-        type="button"
-        data-testid={`${testId}-scene-post`}
-        aria-pressed={scene?.post ?? true}
-        title="Scene view: run the post queue (same look as the game view)"
-        onClick={() => send({ type: 'scene.settings', settings: { post: !(scene?.post ?? true) } })}
-        className={btn(scene?.post ?? true)}
-      >
-        post
-      </button>
-      {SCENE_SCALES.map((v) => (
-        <button
-          key={`s${v}`}
-          type="button"
-          data-testid={`${testId}-scene-scale-${v}`}
-          aria-pressed={scene?.scale === v}
-          title={`Scene view resolution x${v}`}
-          onClick={() => send({ type: 'scene.settings', settings: { scale: v } })}
-          className={btn(scene?.scale === v)}
-        >
-          x{v}
-        </button>
-      ))}
-      {SCENE_DIVISORS.map((v) => (
-        <button
-          key={`d${v}`}
-          type="button"
-          data-testid={`${testId}-scene-rate-${v}`}
-          aria-pressed={scene?.divisor === v}
-          title={v === 1 ? 'Scene view every frame' : `Scene view every ${v}th frame`}
-          onClick={() => send({ type: 'scene.settings', settings: { divisor: v } })}
-          className={btn(scene?.divisor === v)}
-        >
-          1/{v}
-        </button>
-      ))}
-    </div>
+    </>
+  );
+}
+
+const useScene = () => useEngineEvent('monitor.state')?.scene;
+
+export function ScenePostControl() {
+  const on = useScene()?.post ?? true;
+  return (
+    <Toggle
+      on={on}
+      testId={`${T}-scene-post`}
+      title="Scene view: run the post queue (same look as the game view)"
+      onClick={() => send({ type: 'scene.settings', settings: { post: !on } })}
+    >
+      {on ? 'on' : 'off'}
+    </Toggle>
+  );
+}
+
+export function SceneScaleControl() {
+  const scene = useScene();
+  return (
+    <Segmented
+      options={SCENE_SCALES}
+      value={scene?.scale}
+      onPick={(v) => send({ type: 'scene.settings', settings: { scale: v } })}
+      label={(v) => `x${v}`}
+      title={(v) => `Scene view resolution x${v}`}
+      testId={(v) => `${T}-scene-scale-${v}`}
+    />
+  );
+}
+
+export function SceneRateControl() {
+  const scene = useScene();
+  return (
+    <Segmented
+      options={SCENE_DIVISORS}
+      value={scene?.divisor}
+      onPick={(v) => send({ type: 'scene.settings', settings: { divisor: v } })}
+      label={(v) => `1/${v}`}
+      title={(v) => (v === 1 ? 'Scene view every frame' : `Scene view every ${v}th frame`)}
+      testId={(v) => `${T}-scene-rate-${v}`}
+    />
   );
 }

@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest';
+import { defineParams, listParams } from '@render-riff/params';
+import { createPostParams } from '../host/post-params';
+import {
+  filterSections,
+  formatValue,
+  globalSections,
+  inspectorSections,
+  paramKey,
+  paramRows,
+  sliderRange,
+  vectorValue,
+  withComponent,
+  type SectionSpec,
+} from './inspector-model';
+
+const ids = (ss: readonly SectionSpec[]) => ss.map((s) => s.id);
+const rowKeys = (s: SectionSpec | undefined) => (s?.rows ?? []).map((r) => r.key);
+
+describe('inspector sections', () => {
+  it('global sections in order, with the reserved Lights 4b / SDF 4c last', () => {
+    expect(ids(globalSections())).toEqual([
+      'post',
+      'grade',
+      'fullpass',
+      'render',
+      'output',
+      'midi',
+      'look',
+      'lights',
+      'sdf',
+    ]);
+    const byId = new Map(globalSections().map((s) => [s.id, s]));
+    expect(byId.get('lights')).toMatchObject({ reserved: 'Lights — 4b', rows: [] });
+    expect(byId.get('sdf')).toMatchObject({ reserved: 'SDF — 4c', rows: [] });
+  });
+
+  it('every post param is a generated row, exactly once, in the section of its declared group', () => {
+    const post = createPostParams();
+    const params = globalSections()
+      .flatMap((s) => s.rows.map((r) => ({ s: s.id, r })))
+      .filter((x) => x.r.kind === 'param');
+    const declared = listParams(post.registry);
+    expect(params.map((x) => x.r.key).sort()).toEqual(declared.map((p) => p.id).sort());
+    for (const { s, r } of params) {
+      if (r.kind !== 'param') continue;
+      expect(s, r.id).toBe(r.decl.group);
+      expect(r.label).toBe(r.decl.label);
+    }
+  });
+
+  it('section keys are unique across the inspector', () => {
+    const keys = globalSections().flatMap((s) => rowKeys(s));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('a new declaration shows up as a row with its own label (nothing hand-listed)', () => {
+    const extra = defineParams('demo', [
+      { id: 'gain', label: 'Gain', group: 'post', type: 'float', default: 1, min: 0, max: 2 },
+    ]);
+    const rows = paramRows([['demo', extra]], ['demo.gain']);
+    expect(rows).toEqual([
+      expect.objectContaining({ id: 'demo.gain', label: 'Gain', midiSlot: 0, kind: 'param' }),
+    ]);
+  });
+
+  it('marks the default MIDI slot of a param (panic.mode is slot 12, not a post param)', () => {
+    const rows = paramRows(undefined, ['bloom.intensity', null]);
+    expect(rows.find((r) => r.id === 'bloom.intensity')?.midiSlot).toBe(0);
+    expect(rows.find((r) => r.id === 'bloom.knee')?.midiSlot).toBeNull();
+  });
+
+  it('MIDI: 16 slots + learn, device, reset and the bindable list', () => {
+    const midi = globalSections().find((s) => s.id === 'midi');
+    const keys = rowKeys(midi);
+    expect(keys.filter((k) => k.startsWith('midi-slot-'))).toHaveLength(16);
+    expect(keys).toEqual(expect.arrayContaining(['midi-device', 'midi-reset', 'midi-bindable']));
+  });
+
+  it('no selection: only the global sections', () => {
+    expect(ids(inspectorSections([]))).toEqual(ids(globalSections()));
+    // no kind has sections before 4b
+    expect(ids(inspectorSections([{ kind: 'light', id: 'x' }]))).toEqual(ids(globalSections()));
+  });
+
+  it('paramKey', () => {
+    expect(paramKey('grade.vignette.intensity')).toBe('grade-vignette-intensity');
+  });
+});
+
+describe('inspector search', () => {
+  const all = globalSections();
+
+  it('empty query keeps everything', () => {
+    expect(filterSections(all, '  ')).toEqual(all);
+  });
+
+  it('a section title keeps all its rows', () => {
+    const r = filterSections(all, 'full pass');
+    expect(ids(r)).toContain('fullpass');
+    expect(r.find((s) => s.id === 'fullpass')?.rows).toEqual(
+      all.find((s) => s.id === 'fullpass')?.rows,
+    );
+  });
+
+  it('row labels filter rows and drop empty sections (case-insensitive)', () => {
+    const r = filterSections(all, 'VIGNETTE');
+    expect(ids(r)).toEqual(['grade']);
+    expect(rowKeys(r[0])).toEqual(['grade.vignette.intensity', 'grade.vignette.smoothness']);
+  });
+
+  it('custom rows match their keywords', () => {
+    const r = filterSections(all, 'blackout');
+    // grade.blackout (param label) and the Output panic row (keyword)
+    expect(ids(r)).toEqual(['grade', 'output']);
+    expect(rowKeys(r[1])).toEqual(['output-panic']);
+  });
+
+  it('reserved sections match by title only', () => {
+    expect(ids(filterSections(all, 'lights'))).toEqual(['lights']);
+    expect(ids(filterSections(all, '4c'))).toEqual(['sdf']);
+  });
+
+  it('nothing matches', () => {
+    expect(filterSections(all, 'zzzz')).toEqual([]);
+  });
+});
+
+describe('row value helpers', () => {
+  it('vectorValue falls back to the default for a missing / malformed value', () => {
+    expect(vectorValue(undefined, [1, 1, 1])).toEqual([1, 1, 1]);
+    expect(vectorValue([0.1, 0.2], [1, 1, 1])).toEqual([1, 1, 1]);
+    expect(vectorValue([0.1, 0.2, 0.3], [1, 1, 1])).toEqual([0.1, 0.2, 0.3]);
+  });
+
+  it('withComponent replaces one component', () => {
+    expect(withComponent([1, 2, 3], 1, 9)).toEqual([1, 9, 3]);
+  });
+
+  it('sliderRange follows the declaration', () => {
+    const p = createPostParams();
+    expect(sliderRange(p.fullpass.schema.get('scale')!)).toEqual({ min: 0.25, max: 1, step: 0.25 });
+    expect(sliderRange(p.bloom.schema.get('levels')!)).toMatchObject({ min: 1, step: 1 });
+    expect(sliderRange(p.bloom.schema.get('tint')!)).toEqual({ min: 0, max: 4, step: 0.04 });
+  });
+
+  it('formatValue', () => {
+    const p = createPostParams();
+    expect(formatValue(3, p.bloom.schema.get('levels')!)).toBe('3');
+    expect(formatValue(1.5, p.tonemap.schema.get('exposure')!)).toBe('1.50 EV');
+  });
+});

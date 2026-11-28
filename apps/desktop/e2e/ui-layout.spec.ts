@@ -21,7 +21,9 @@ test('F5 switches Show <-> Production; the code editor is not remounted', async 
   await expect.poll(() => uiLayout(editor)).toBe('show');
   await expect(editor.locator('.cm-editor')).toHaveCount(1);
   await expect(tab(editor, 'Code')).toBeVisible();
-  await expect(tab(editor, 'Controls')).toBeVisible();
+  await expect(tab(editor, 'Inspector')).toBeVisible();
+  await expect(tab(editor, 'Controls')).toHaveCount(0); // U03: replaced by Inspector + Developer
+  await expect(tab(editor, 'Developer')).toHaveCount(0); // no developer readouts in Show
   await expect(tab(editor, 'Hierarchy')).toHaveCount(0);
   // mark the live CodeMirror node: the same node must be shown after the switches
   await editor.evaluate(() => document.querySelector('.cm-editor')!.setAttribute('data-u02', '1'));
@@ -34,13 +36,14 @@ test('F5 switches Show <-> Production; the code editor is not remounted', async 
   await expect.poll(() => uiLayout(editor)).toBe('production');
   for (const t of ['Project', 'Hierarchy', 'Code', 'Scene view', 'Game view', 'Console'])
     await expect(tab(editor, t), t).toBeVisible();
-  for (const t of ['Assets', 'Developer', 'Controls', 'Inspector'])
+  for (const t of ['Assets', 'Developer', 'Inspector'])
     await expect(tab(editor, t), t).toBeVisible();
+  await expect(tab(editor, 'Controls')).toHaveCount(0);
   await expect(editor.locator('.cm-editor[data-u02="1"]')).toBeVisible();
   await expect(editor.locator('.cm-editor')).toHaveCount(1);
   expect(await editor.locator('.cm-content').textContent()).toBe(text);
-  // the controls are still one panel, live
-  await expect(editor.locator('[data-slot="controls-panel"]')).toBeVisible();
+  // the inspector and the capture bar (under the code) are live
+  await expect(editor.locator('[data-slot="inspector"]')).toBeVisible();
   await expect(editor.locator('[data-slot="capture-controls"]')).toBeVisible();
   // the stage's overlay / split toggle still works inside the Code panel
   const stage = () => editor.locator('[data-layout]').getAttribute('data-layout');
