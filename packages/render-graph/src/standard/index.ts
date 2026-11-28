@@ -12,3 +12,7 @@ export * from './grade-math';
 export * from './lut';
 export * from './full-pass';
 export * from './fallback';
+export * from './brdf';
+export * from './lights';
+export * from './ambient';
+export * from './lighting';

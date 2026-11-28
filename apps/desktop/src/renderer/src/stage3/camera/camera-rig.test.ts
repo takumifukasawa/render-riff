@@ -170,6 +170,41 @@ describe('camera uniforms', () => {
     const names = [...CAMERA_WGSL.matchAll(/^\s*(\w+):/gm)].map((m) => m[1]);
     expect(names).toEqual(Object.keys(CAMERA_OFFSETS));
     const last = Object.values(CAMERA_OFFSETS).at(-1)!;
-    expect(CAMERA_UNIFORM_BYTES).toBe(last + 16);
+    // the block ends with a mat4x4f (prevViewProj, T414)
+    expect(CAMERA_WGSL).toMatch(/prevViewProj: mat4x4f,\s*\};/);
+    expect(CAMERA_UNIFORM_BYTES).toBe(last + 64);
+  });
+
+  it('T414: invViewProj inverts viewProj; prevViewProj is the previous pack (this frame on the first)', () => {
+    const rig = createCameraRig();
+    pushCaptureCameraRig(rig, {
+      time: 1,
+      localMs: 0,
+      cameraToWorld: yawPose(0, 0.25),
+      intrinsics: K,
+    });
+    const a = frameCameraRig(rig, 0, 1920, 1080);
+    const buf = packCamera(a);
+    const vp = (o: number) => Array.from(buf.slice(o / 4, o / 4 + 16));
+    expect(vp(CAMERA_OFFSETS.prevViewProj)).toEqual(vp(CAMERA_OFFSETS.viewProj));
+    // viewProj x invViewProj = identity
+    const m = vp(CAMERA_OFFSETS.viewProj);
+    const inv = vp(CAMERA_OFFSETS.invViewProj);
+    for (let r = 0; r < 4; r++)
+      for (let c = 0; c < 4; c++) {
+        let s = 0;
+        for (let k = 0; k < 4; k++) s += m[k * 4 + r]! * inv[c * 4 + k]!;
+        expect(s).toBeCloseTo(r === c ? 1 : 0, 3);
+      }
+    const before = vp(CAMERA_OFFSETS.viewProj);
+    pushCaptureCameraRig(rig, {
+      time: 2,
+      localMs: 1,
+      cameraToWorld: yawPose(0.3, 0.5),
+      intrinsics: K,
+    });
+    packCamera(frameCameraRig(rig, 10_000, 1920, 1080), buf as Float32Array<ArrayBuffer>);
+    expect(vp(CAMERA_OFFSETS.prevViewProj)).toEqual(before);
+    expect(vp(CAMERA_OFFSETS.viewProj)).not.toEqual(before);
   });
 });

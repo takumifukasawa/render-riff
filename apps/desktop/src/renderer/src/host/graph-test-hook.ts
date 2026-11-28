@@ -25,6 +25,8 @@
  *                                     o.width x o.height, frames run one at a time (submit ->
  *                                     onSubmittedWorkDone wall ms), alternating blocks with the
  *                                     defaults (bloom + ACES) and with bloom off + tonemap none
+ *   graph.gbufferTiming(o)            T414: GPU ms of a full-screen G-buffer write + lighting
+ *                                     read per candidate layout (gbuffer-probe.ts)
  *   graph.postProbe(spec)             T407 (A2, A3): a 256x144 host graph (declareHostGraph) with
  *                                     fixed post settings; a test pass writes a pattern (impulse
  *                                     block / patches / non-finite texels) into `scene`; reads
@@ -76,6 +78,7 @@ import {
   STANDALONE_EXCLUDE,
 } from './host-graph';
 import { fixedPostSettings } from './post-params';
+import { gbufferTiming, type GBufferTimingOptions, type GBufferTimingRow } from './gbuffer-probe';
 import type { PanicMode } from './panic';
 import type { HostStats, RenderHost } from './render-host';
 import {
@@ -164,6 +167,8 @@ export interface GraphTestHook {
   timings(): GraphTimings | null;
   postProbe(spec: PostProbeSpec): Promise<PostProbeResult>;
   postTiming(o: PostTimingOptions): Promise<PostTimingResult>;
+  /** T414: G-buffer write + lighting read GPU ms per candidate layout (gbuffer-probe.ts). */
+  gbufferTiming(o: GBufferTimingOptions): Promise<GBufferTimingRow[]>;
   sample(
     view: string,
     name: string,
@@ -993,6 +998,11 @@ export function graphTestHook(host: RenderHost): GraphTestHook {
       const format = formatRenderHost(host);
       if (!device || !format) return Promise.reject(new Error('no device'));
       return postTiming(device, format, o);
+    },
+    gbufferTiming: (o) => {
+      const device = deviceRenderHost(host);
+      if (!device) return Promise.reject(new Error('no device'));
+      return gbufferTiming(device, o);
     },
     postProbe: (spec) => {
       const device = deviceRenderHost(host);
