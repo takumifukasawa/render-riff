@@ -16,6 +16,7 @@
 | [0010](0010-own-render-pipeline.md) | Own rendering pipeline (no three.js); design properly before stage 4 build | adopted | 2026-11-26 |
 | [0011](0011-stage4-pipeline-design.md) | Stage-4 pipeline design (windows, languages, color, graph, time, lighting, scene data) | adopted | 2026-11-27 |
 | [0012](0012-palegl-porting-policy.md) | Porting from PaleGL (own code MIT; third-party per file) | adopted | 2026-11-27 |
+| [0013](0013-editor-ui-shell.md) | Editor UI shell (Production / Show layouts, inspector from params, command registry) | adopted (design provisional) | 2026-11-28 |
 
 ## テンプレート
 
