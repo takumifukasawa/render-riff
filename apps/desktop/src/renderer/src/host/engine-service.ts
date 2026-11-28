@@ -17,6 +17,7 @@ import {
   applyControlSlots,
 } from '@render-riff/params';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
+import { isPanicMode } from './panic';
 
 type CompilerApi = PreloadApi['compiler'];
 import type { EditorDiagnostic } from '../editor/diagnostics';
@@ -477,6 +478,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   // --- panic action (T410): works with the editor / stage-3 view in any state --------------------
   endpoint.onCommand('panic.toggle', ({ mode }) => d.host.panic.toggle(mode));
+  endpoint.onCommand('panic.set', ({ mode }) => {
+    if (isPanicMode(mode)) d.host.panic.setMode(mode);
+    else console.warn(`[engine] panic.set: unknown mode ${String(mode)}`);
+  });
   // MIDI -> `panic.mode` (only that target: the stage-3 view binds the rest, and only while open)
   const panicRegistry = createParamRegistry();
   registerParamSet(panicRegistry, d.host.panic.set);

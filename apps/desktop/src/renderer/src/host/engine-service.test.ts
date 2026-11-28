@@ -318,6 +318,21 @@ describe('engine service (engine side of the protocol)', () => {
     expect(t.stage3).toBeNull();
   });
 
+  it('V02: panic.set requests an absolute mode (the same request twice stays put; unknown modes are ignored)', async () => {
+    const s = setup();
+    s.client.send({ type: 'panic.set', mode: 'blackout' });
+    s.client.send({ type: 'panic.set', mode: 'blackout' });
+    await tick();
+    expect(s.host.panic.mode()).toBe('blackout');
+    s.client.send({ type: 'panic.set', mode: 'nope' as never });
+    await tick();
+    expect(s.host.panic.mode()).toBe('blackout');
+    s.client.send({ type: 'panic.set', mode: 'off' });
+    s.client.send({ type: 'panic.set', mode: 'off' });
+    await tick();
+    expect(s.host.panic.mode()).toBe('off');
+  });
+
   it('panic.toggle / param.set panic.mode drive the host panic action (toggling the active mode restores)', async () => {
     const s = setup();
     s.client.send({ type: 'panic.toggle', mode: 'bypass' });

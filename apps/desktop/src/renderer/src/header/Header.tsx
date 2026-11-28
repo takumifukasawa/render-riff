@@ -23,6 +23,7 @@ import {
   type Chip,
   type ChipTone,
 } from './header-model';
+import { usePanicMode } from '../ui/FailureControl';
 import { usePlacement } from './use-placement';
 
 const TONE: Record<ChipTone, string> = {
@@ -95,7 +96,7 @@ export function Header({ layout, projectName }: HeaderProps) {
   const placement = usePlacement();
   const midi = useEngineEvent('midi.state');
   const hud = useEngineEvent('hud.tick')?.engine;
-  const panic = hud?.host.panic ?? 'off';
+  const panic = usePanicMode();
   const t = transportState(capture?.playback);
   const hasCapture = Boolean(window.api?.capture);
   const run = (id: string) => () => void execCommand(getWindowCommands(), id);

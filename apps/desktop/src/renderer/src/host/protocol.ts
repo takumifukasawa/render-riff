@@ -75,6 +75,11 @@ export type EngineCommand =
    * editor / stage-3 view in any state. (Picking a mode directly is `param.set panic.mode`.)
    */
   | { type: 'panic.toggle'; mode: Exclude<PanicMode, 'off'> }
+  /**
+   * V02: the absolute mode the UI's keys / buttons ask for (latching: a repeat or a double press
+   * cannot invert it; ui/panic-request.ts). Unknown modes are ignored.
+   */
+  | { type: 'panic.set'; mode: PanicMode }
   /** Open / close a monitor window (T421): `game` shows the game view, `scene` the scene view. */
   | { type: 'monitor.setOpen'; monitor: MonitorName; open: boolean }
   /** Scene-view camera input (from the scene monitor window; same shapes as `stage3.input`). */

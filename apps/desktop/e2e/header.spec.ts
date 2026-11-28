@@ -121,6 +121,55 @@ test('panic Black latches and releases (button and Cmd/Ctrl+Shift+.); the editor
   expect(await editor.locator('.cm-content').textContent()).toBe(code);
 });
 
+test('V02: panics latch: a held key (auto-repeat) does not flip them; two quick clicks are on then off', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  const black = editor.getByTestId('panic-black');
+  /** Key auto-repeat as the OS sends it while Cmd/Ctrl+Shift+. is held. */
+  const repeats = (n: number) =>
+    editor.evaluate((count) => {
+      for (let i = 0; i < count; i++)
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: '>',
+            code: 'Period',
+            ctrlKey: true,
+            shiftKey: true,
+            repeat: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+    }, n);
+  try {
+    await editor.keyboard.down('Control');
+    await editor.keyboard.down('Shift');
+    await editor.keyboard.down('Period'); // the first keydown latches Black
+    await repeats(7); // an odd count: as toggles they would leave it off
+    await editor.keyboard.up('Period');
+    await editor.keyboard.up('Shift');
+    await editor.keyboard.up('Control');
+    await expect.poll(() => panicMode(hook)).toBe('blackout');
+    await hook.waitFrames(5);
+    expect(await panicMode(hook)).toBe('blackout');
+    await expect(black).toHaveAttribute('aria-pressed', 'true');
+
+    // release, then two clicks faster than the HUD (250 ms): on, then off, as the button shows
+    await black.click();
+    await expect.poll(() => panicMode(hook)).toBe('off');
+    await black.click();
+    await expect(black).toHaveAttribute('aria-pressed', 'true'); // at once, before the HUD
+    await black.click();
+    await expect(black).toHaveAttribute('aria-pressed', 'false');
+    await hook.waitFrames(5);
+    await expect.poll(() => panicMode(hook)).toBe('off');
+    await expect(black).toHaveText('Black');
+  } finally {
+    await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.setPanic('off'));
+  }
+});
+
 test('a compile error shows the error strip and a console line; fixing it clears the strip', async ({
   hook,
 }) => {
