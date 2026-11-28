@@ -151,13 +151,18 @@ export interface Launched {
 /**
  * Launch the built app in background mode on a temp sketch root and a temp `--user-data-dir`
  * (T410: last-good persistence writes there, so a run never reads or writes the real userData).
- * Pass `userData` to restart an app on the same user data.
+ * Pass `userData` to restart an app on the same user data, `sketchRoot` (seeded by the caller with
+ * `seedSketchRoot`, not removed on close) to restart it on the same sketch folder (SC01 scenes).
  */
-export async function launchApp(opts: { userData?: string } = {}): Promise<Launched> {
+export async function launchApp(
+  opts: { userData?: string; sketchRoot?: string } = {},
+): Promise<Launched> {
   // The app's sketch root is a temp copy of the tracked sketches/, so a run never writes the
   // repo tree (RENDER_RIFF_SKETCH_ROOT is honoured by unpackaged builds only).
   if (!existsSync(join(appDir, MARKER))) throw new Error(STALE_MESSAGE);
-  const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sketches-')));
+  const ownsSketchRoot = !opts.sketchRoot;
+  const sketchRoot =
+    opts.sketchRoot ?? seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sketches-')));
   const ownsUserData = !opts.userData;
   const userData = opts.userData ?? mkdtempSync(join(tmpdir(), 'rr-e2e-userdata-'));
   const app = await electron.launch({
@@ -173,7 +178,7 @@ export async function launchApp(opts: { userData?: string } = {}): Promise<Launc
   });
   const close = async () => {
     await app.close();
-    rmSync(sketchRoot, { recursive: true, force: true });
+    if (ownsSketchRoot) rmSync(sketchRoot, { recursive: true, force: true });
     if (ownsUserData) rmSync(userData, { recursive: true, force: true });
   };
   try {
