@@ -12,6 +12,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './fixtures';
+import { classifyVsyncs } from '../../../scripts/vsync.mjs';
 import { clearSelection, withLayout } from './ui';
 import type { Page } from '@playwright/test';
 import { linearToSrgb, srgbToLinear } from '@render-riff/gpu-pass';
@@ -391,9 +392,7 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
   // ms around the 8.30 ms median (+-2.3 ms); the single missed vsync seen read 17.0 ms (> 16.6 =
   // 2 * median, failed `x > 2 * vsync`, about 1 run in 35). A 2-vsync interval reads <= ~18.9 ms,
   // a 3-vsync one >= ~22.6 ms: 2.5 vsync separates them. Intervals of 2 vsync are logged.
-  const vsync = stats(swapIntervals).median;
-  const over = swapIntervals.filter((x) => x > 2.5 * vsync);
-  const twoVsync = swapIntervals.filter((x) => x > 1.5 * vsync && x <= 2.5 * vsync);
+  const { vsync, over, twoVsync } = classifyVsyncs(swapIntervals, stats(swapIntervals).median);
   console.log(
     `[t409] A7 swap intervals: n ${swapIntervals.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...swapIntervals).toFixed(1)} ms, 2 vsync ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync ${over.length} ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
   );

@@ -15,6 +15,7 @@ import { seedFreeParticles } from '../../../packages/vfx/src/free/seed';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { BASE_GLSL, FLOATS, expect, test, type Hook } from './fixtures';
 import { stopPlay, toLayout } from './ui';
+import { classifyVsyncs } from '../../../scripts/vsync.mjs';
 
 test.describe.configure({ mode: 'serial' });
 // Own app: the spec reads particle state and the host clock (F406).
@@ -137,10 +138,7 @@ test('Restart: time ~0, particles at spawn, bloom authored, runtime layer empty,
 
   // frame continuity (F407 classification: the vsyncs an interval spans)
   const iv = await intervals;
-  const sorted = [...iv].sort((a, b) => a - b);
-  const vsync = sorted[Math.floor(sorted.length / 2)]!;
-  const over = iv.filter((x) => x > 2.5 * vsync);
-  const twoVsync = iv.filter((x) => x > 1.5 * vsync && x <= 2.5 * vsync);
+  const { vsync, over, twoVsync } = classifyVsyncs(iv);
   console.log(
     `[c403] restart intervals: n ${iv.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...iv).toFixed(1)} ms, 2 vsync ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync ${over.length} ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
   );
@@ -205,11 +203,9 @@ test('Restart with the stage-3 view open (Mod+Alt+R): the Orbit params back to t
   await editor.keyboard.press('ControlOrMeta+Alt+R'); // the key works in the editor
   await expect.poll(off, { timeout: 5_000 }).toBeLessThan(1e-3);
   const iv = await intervals;
-  const sorted = [...iv].sort((a, b) => a - b);
-  const vsync = sorted[Math.floor(sorted.length / 2)]!;
-  const over = iv.filter((x) => x > 2.5 * vsync);
+  const { vsync, over, twoVsync } = classifyVsyncs(iv);
   console.log(
-    `[c403] restart (stage 3 open) intervals: n ${iv.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...iv).toFixed(1)} ms, over 2 vsync ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
+    `[c403] restart (stage 3 open) intervals: n ${iv.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...iv).toFixed(1)} ms, 2 vsync ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
   );
   console.log(`[c403] ${hook.consoleLog.filter((l) => l.includes('scene.restart')).at(-1)}`);
   expect(over).toEqual([]);

@@ -16,6 +16,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, dockTab, toLayout } from './ui';
+import { classifyVsyncs } from '../../../scripts/vsync.mjs';
 
 type Vec3 = [number, number, number];
 
@@ -111,7 +112,8 @@ test('D401: capture one game-view frame: pass list, HDR readout, G-buffer normal
     const summary = (iv: number[]) => ({
       n: iv.length,
       max: +Math.max(...iv).toFixed(1),
-      over2vsync: iv.filter((x) => x > 2 * vsync).length,
+      twoVsync: classifyVsyncs(iv, vsync).twoVsync.length,
+      over2vsync: classifyVsyncs(iv, vsync).over.length,
     });
     // control: the same window without a capture (other worktrees' e2e runs load the machine)
     const control = summary(await tickWindow());
