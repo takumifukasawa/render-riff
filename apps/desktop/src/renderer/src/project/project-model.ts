@@ -25,6 +25,8 @@ export type TreeRow = {
   label: string;
   /** Greyed and not clickable. */
   inert: boolean;
+  /** RV01 (review try-out F6): why an inert file row does nothing (the row's tooltip). */
+  reason?: string;
   /** Shader / SDF rows with an editable function: the function id (clicking shows it). */
   functionId?: string;
   active?: boolean;
@@ -99,24 +101,36 @@ function fileRow(path: string, depth: number, ctx: TreeContext): TreeRow {
       kind: 'project',
       label: 'project',
       inert: true,
+      reason: 'the project file (its name is shown in the header)',
       ...(ctx.projectName !== null ? { projectName: ctx.projectName } : {}),
     };
   if (path.endsWith(SCENE_SUFFIX)) {
     const sceneName = name.slice(0, -SCENE_SUFFIX.length);
+    const open = segments.length === 2 && segments[0] === 'scenes' && sceneName === ctx.sceneName;
     return {
       ...base,
       kind: 'scene',
       label: 'scene',
       // opening another scene is not offered yet (the editor loads `main` at start)
       inert: true,
-      open: segments.length === 2 && segments[0] === 'scenes' && sceneName === ctx.sceneName,
+      open,
+      reason: open
+        ? 'the scene open in the editor'
+        : 'opening another scene is not available yet (the editor opens scenes/main at start)',
     };
   }
   if (name.endsWith('.cube')) {
     // `grade.lut` loads `<folder>/<name>.cube`, one level under the project root
     return segments.length === 2
       ? { ...base, kind: 'lut', label: 'LUT', inert: false, lutPath: path }
-      : { ...base, kind: 'lut', label: 'LUT', inert: true };
+      : {
+          ...base,
+          kind: 'lut',
+          label: 'LUT',
+          inert: true,
+          reason:
+            'not loadable: the grade LUT loads only a .cube one folder under the project (<folder>/<name>.cube)',
+        };
   }
   if (name.endsWith('.glsl')) {
     const fn =
@@ -125,7 +139,17 @@ function fileRow(path: string, depth: number, ctx: TreeContext): TreeRow {
         : undefined;
     const kind = segments[0] === 'sdf' && segments.length === 2 ? 'sdf' : 'shader';
     const label = kind === 'sdf' ? 'SDF' : 'GLSL';
-    if (!fn) return { ...base, kind, label, inert: true };
+    if (!fn)
+      return {
+        ...base,
+        kind,
+        label,
+        inert: true,
+        reason:
+          kind === 'sdf'
+            ? 'an SDF map the scene does not use (no SDF object references it)'
+            : 'not an editable function of this project (no lane or scene uses this file)',
+      };
     return {
       ...base,
       kind,
@@ -137,7 +161,7 @@ function fileRow(path: string, depth: number, ctx: TreeContext): TreeRow {
       error: ctx.errorIds.includes(fn.id),
     };
   }
-  return { ...base, kind: 'other', label: '', inert: true };
+  return { ...base, kind: 'other', label: '', inert: true, reason: 'not a file type the app uses' };
 }
 
 /** The rows to draw, top to bottom (children of a collapsed folder are left out). */

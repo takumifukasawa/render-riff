@@ -17,7 +17,7 @@ import {
   projectInfo,
   setProjectRoot,
 } from './project';
-import { isDirSync, listRecent } from './project-recent';
+import { goneFolders, listRecent } from './project-recent';
 import {
   clearRecentProjects,
   projectsPath,
@@ -97,7 +97,8 @@ async function askImport(
   return r.response === 1 ? 'cancel' : { import: r.checkboxChecked };
 }
 
-export function readRecentProjects(userData = app.getPath('userData')): RecentProject[] {
+/** RV01: async (bounded probes): a hung mount in the list never blocks main. */
+export function readRecentProjects(userData = app.getPath('userData')): Promise<RecentProject[]> {
   return listRecent(readProjectsSync(projectsPath(userData)));
 }
 
@@ -111,10 +112,33 @@ export async function updateProjects(
   return readRecentProjects(userData);
 }
 
-export const removeMissingRecent = () => updateProjects((p) => removeMissingProjects(p, isDirSync));
+/** Remove Missing: only folders that are really gone (a folder that timed out is kept). */
+export async function removeMissingRecent(
+  userData = app.getPath('userData'),
+): Promise<RecentProject[]> {
+  const gone = await goneFolders(readProjectsSync(projectsPath(userData)).recent);
+  return updateProjects((p) => removeMissingProjects(p, (x) => !gone.has(x)), userData);
+}
+
+/**
+ * RV01 (review try-out authz L): `project:switch` only takes a folder main handed out itself: the
+ * last answer of this flow's native dialog (New / Open), or an entry of the recent list (Open
+ * Recent, the picker). A page cannot make main create / open an arbitrary path. Plain data.
+ */
+export type ChosenFolders = { new: string | null; open: string | null };
+
+export function switchPathAllowed(
+  target: { kind: 'new' | 'open'; path: string },
+  chosen: ChosenFolders,
+  recent: readonly string[],
+): boolean {
+  if (target.kind === 'new') return chosen.new === target.path;
+  return chosen.open === target.path || recent.includes(target.path);
+}
 
 export function registerProjectIpc(onRecentChanged: () => void): void {
   const editor = ['editor'] as const;
+  const chosen: ChosenFolders = { new: null, open: null };
   const changed = async (edit: (p: Projects) => Projects) => {
     const list = await updateProjects(edit);
     onRecentChanged();
@@ -127,7 +151,7 @@ export function registerProjectIpc(onRecentChanged: () => void): void {
     CHANNELS.projectChoose,
     (e, kind: unknown) => {
       if (kind !== 'new' && kind !== 'open') throw new Error('invalid project choice');
-      return chooseFolder(kind, e);
+      return chooseFolder(kind, e).then((folder) => (chosen[kind] = folder));
     },
     editor,
   );
@@ -147,6 +171,10 @@ export function registerProjectIpc(onRecentChanged: () => void): void {
       if (!isProjectSwitch(target)) throw new Error('invalid project switch');
       if (target.kind === 'sample') return openSampleProject();
       if (!isAbsolute(target.path)) throw new Error('project folder must be absolute');
+      const recent = readProjectsSync(projectsPath(app.getPath('userData'))).recent;
+      if (!switchPathAllowed(target, chosen, recent))
+        throw new Error('project folder was not chosen in the dialog or the recent list');
+      chosen[target.kind] = null; // one answer, one switch
       return target.kind === 'new'
         ? newProjectAt(target.path, target.importWork === true)
         : setProjectRoot(target.path);

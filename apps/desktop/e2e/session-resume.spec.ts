@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
-import { expect, launchApp, test, type Hook } from './fixtures';
+import { expect, lastGoodFileOf, launchApp, test, type Hook } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -105,7 +105,7 @@ test('output reload / renderer crash resume the live values; a new app starts au
         .poll(
           () =>
             (
-              JSON.parse(readFileSync(join(userData, 'last-good.json'), 'utf8')) as {
+              JSON.parse(readFileSync(lastGoodFileOf(userData, h.sketchRoot), 'utf8')) as {
                 restoring?: true;
               }
             ).restoring,

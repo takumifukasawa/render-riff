@@ -26,7 +26,8 @@ import { isSmokeMode, runSmoke } from './smoke';
 import { registerLastGoodIpc } from './last-good-ipc';
 import { registerSessionValuesIpc } from './session-values-ipc';
 import { registerSketchIpc } from './sketch-files-ipc';
-import { openProjectAtStart, projectRoot } from './project';
+import { openProjectAtStart, projectRoot, sampleDir } from './project';
+import { checkSampleProjectDir } from './project-new';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
 import { registerSceneIpc } from './scene-ipc';
 import {
@@ -36,6 +37,7 @@ import {
   updateProjects,
 } from './project-ipc';
 import { clearRecentProjects } from './projects-file';
+import type { RecentProject } from '../shared/project-switch';
 import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
 import {
   backgroundSwitches,
@@ -51,13 +53,13 @@ let placer: OutputPlacer | null = null;
 void openProjectAtStart();
 const sketchIpc = registerSketchIpc();
 registerPlacementIpc(() => placer);
-registerLastGoodIpc();
+registerLastGoodIpc(projectRoot); // RV01: one last-good file per project
 registerSessionValuesIpc();
 registerUiLayoutIpc(projectRoot);
 registerSceneIpc(projectRoot);
 registerPlaySettingsIpc();
 // PJ02: File > New / Open / Open Recent and the first-start picker (the menu is rebuilt when the recent list changes)
-registerProjectIpc(() => installMenu());
+registerProjectIpc(() => recentChanged());
 
 // Background launch (agents/tests): no activation, no Dock icon, no focus steal.
 if (isBackgroundMode(process.env) && process.platform === 'darwin') {
@@ -242,6 +244,26 @@ function createWindows(): void {
   if (!live('editor')) createEditorWindow();
 }
 
+/**
+ * RV01: the recent list as last probed (async, bounded: main/project-recent.ts). The menu is
+ * built from it synchronously; a hung network mount in the list cannot freeze main.
+ */
+let recentCache: RecentProject[] = [];
+
+/** RV01: the recent list changed: probe it again, rebuild the menu, push it to the editor. */
+function recentChanged(): void {
+  void readRecentProjects().then(
+    (list) => {
+      recentCache = list;
+      installMenu();
+      const w = live('editor');
+      if (w && !w.webContents.isDestroyed())
+        w.webContents.send(CHANNELS.projectRecentChanged, list);
+    },
+    (e: unknown) => console.log(`[project] recent list: ${String(e)}`),
+  );
+}
+
 /** (Re)build the application menu; File > Open Recent reads projects.json each time. */
 function installMenu(): void {
   Menu.setApplicationMenu(
@@ -265,11 +287,11 @@ function installMenu(): void {
           else placer.show();
         },
         {
-          recent: readRecentProjects(),
+          recent: recentCache,
           // the editor flushes the scene and stops Play, then switches (renderer/src/projects/)
           onCommand: (req) => live('editor')?.webContents.send(CHANNELS.menuProject, req),
-          onRemoveMissing: () => void removeMissingRecent().then(() => installMenu()),
-          onClearRecent: () => void updateProjects(clearRecentProjects).then(() => installMenu()),
+          onRemoveMissing: () => void removeMissingRecent().then(() => recentChanged()),
+          onClearRecent: () => void updateProjects(clearRecentProjects).then(() => recentChanged()),
         },
       ),
     ),
@@ -290,6 +312,8 @@ void app.whenReady().then(() => {
       wasmEntry: compiler.wasmEntry,
       isPackaged: app.isPackaged,
       log: (l) => console.log(l),
+      // RV01: the sample project a first New Project copies is in the build
+      checkSampleProject: () => checkSampleProjectDir(sampleDir()),
     })
       .catch((e: unknown) => {
         console.log(`[smoke] ok=false error=${String(e)}`);
@@ -302,6 +326,7 @@ void app.whenReady().then(() => {
     return;
   }
   installMenu();
+  recentChanged(); // RV01: the menu's Open Recent fills in once the folders are probed
   installMidiPermission(session.defaultSession, process.env['ELECTRON_RENDERER_URL']);
   capture = setupCapture();
   createWindows();

@@ -1,14 +1,26 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { newProject, serializeProjectFile } from '../shared/project';
 import { PACKAGED_SAMPLE_DIR, SAMPLE_PROJECT_ENTRIES } from '../shared/project-switch';
 import {
+  assertRealInside,
+  createSwitchGate,
   ensureProjectFile,
   insideProject,
   projectPath,
+  relaunchViaQuit,
   resolveProjectRoot,
+  runGatedSwitch,
   sampleProjectDir,
   shouldShowPicker,
   switchProject,
@@ -216,4 +228,63 @@ describe('sampleProjectDir', () => {
     const repo = resolve(import.meta.dirname, '../../../../sketches');
     for (const e of SAMPLE_PROJECT_ENTRIES) expect(existsSync(join(repo, e))).toBe(true);
   });
+});
+
+describe('relaunchViaQuit / runGatedSwitch (RV01)', () => {
+  it('relaunches, then quits through the normal path (never app.exit: before-quit must run)', () => {
+    const calls: string[] = [];
+    relaunchViaQuit({ relaunch: () => calls.push('relaunch'), quit: () => calls.push('quit') });
+    expect(calls).toEqual(['relaunch', 'quit']);
+  });
+
+  it('refuses a second switch while one runs, and every switch once relaunching', async () => {
+    const gate = createSwitchGate();
+    let release!: () => void;
+    const first = runGatedSwitch(gate, () => new Promise<void>((r) => (release = r)));
+    await expect(runGatedSwitch(gate, async () => 1)).rejects.toThrow(/already in progress/);
+    release();
+    await first;
+    expect(await runGatedSwitch(gate, async () => 2)).toBe(2); // free again
+    await expect(runGatedSwitch(gate, async () => Promise.reject(new Error('x')))).rejects.toThrow(
+      'x',
+    );
+    expect(gate.busy).toBe(false); // a failure frees it too
+    gate.relaunching = true;
+    await expect(runGatedSwitch(gate, async () => 3)).rejects.toThrow(/already in progress/);
+  });
+});
+
+describe('assertRealInside (RV01: links may not lead out of the project)', () => {
+  const canLink = process.platform !== 'win32';
+  it.runIf(canLink)('refuses a symlinked folder or file that points outside', async () => {
+    const root = tmp();
+    const outside = tmp();
+    writeFileSync(join(outside, 'secret.json'), 'x');
+    symlinkSync(outside, join(root, 'scenes'));
+    await expect(assertRealInside(root, join(root, 'scenes', 'main.scene.json'))).rejects.toThrow(
+      /outside the project folder/,
+    );
+    mkdirSync(join(root, 'default'));
+    symlinkSync(join(outside, 'secret.json'), join(root, 'default', 'acceleration.glsl'));
+    await expect(
+      assertRealInside(root, join(root, 'default', 'acceleration.glsl')),
+    ).rejects.toThrow(/outside/);
+  });
+
+  it.runIf(canLink)(
+    'accepts real folders, not-yet-existing paths and a linked project root',
+    async () => {
+      const root = tmp();
+      mkdirSync(join(root, 'default'));
+      writeFileSync(join(root, 'default', 'acceleration.glsl'), 'x');
+      await assertRealInside(root, join(root, 'default', 'acceleration.glsl'));
+      await assertRealInside(root, join(root, 'scenes', 'new.scene.json')); // nothing there yet
+      const link = join(tmp(), 'link-to-root');
+      symlinkSync(root, link);
+      await assertRealInside(link, join(link, 'default', 'acceleration.glsl'));
+      const inner = join(root, 'alias');
+      symlinkSync(join(root, 'default'), inner); // a link that stays inside is fine
+      await assertRealInside(root, join(inner, 'acceleration.glsl'));
+    },
+  );
 });

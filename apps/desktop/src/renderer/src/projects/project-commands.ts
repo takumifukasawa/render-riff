@@ -10,13 +10,16 @@ import { useEffect, useRef } from 'react';
 import { PROJECT_COMMANDS, type RecentProject } from '../../../shared/project-switch';
 import { execCommand, registerCommand } from '../commands/registry';
 import { getWindowCommands, useCommand } from '../commands/window-commands';
+import { getSourceStore, startSourceStore } from '../capture/source-store';
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { getPlayController } from '../play/play-boot';
 import { runPlayController } from '../play/play-controller';
 import { isPlaying } from '../play/play-mode';
 import { flushSceneAutosave } from '../scene/scene-autosave';
+import { pageFlowErrors, setFlowError } from './flow-error';
 import { getEditorScene } from '../scene/scene-boot';
 import {
+  createProjectFlowGuard,
   prepareProjectSwitch,
   runProjectFlow,
   type ProjectFlow,
@@ -35,27 +38,43 @@ export function pageSwitchDeps(unsavedCode: () => readonly string[]): SwitchPrep
       return !a.pending; // a failed write leaves it pending
     },
     unsavedCode,
+    // RV01: the window's capture status (useProjectCommands keeps the store subscribed)
+    recording: () => getSourceStore().snapshot.status?.recording?.active === true,
+    stopRecording: async () => {
+      await window.api?.capture?.stopRecording();
+    },
     confirm: (m) => window.confirm(m),
   };
 }
 
-/** Run one project action of this page (File menu, palette, key, the first-start picker). */
+/** RV01: one project flow at a time in this page (File menu, palette, key, picker). */
+const flowGuard = createProjectFlowGuard();
+
+/**
+ * Run one project action of this page (File menu, palette, key, the first-start picker).
+ * Resolves to the error message of a failed switch (also a Console line), else null.
+ */
 export function runPageProjectFlow(
   flow: ProjectFlow,
   unsavedCode: () => readonly string[],
-): Promise<void> {
+): Promise<string | null> {
   const api = window.api?.project;
-  if (!api) return Promise.resolve();
+  if (!api) return Promise.resolve(null);
+  if (!flowGuard.running) setFlowError(pageFlowErrors, null); // a new attempt clears the line
   return runProjectFlow(
     {
       api,
+      guard: flowGuard,
       prepare: () => prepareProjectSwitch(pageSwitchDeps(unsavedCode)),
-      onError: (message) =>
+      onError: (message) => {
+        // RV01: the picker shows it inline; the Console keeps the line too
+        setFlowError(pageFlowErrors, message);
         appendConsoleLog(getConsoleLog(), {
           level: 'error',
           source: 'file',
           message: `Project switch failed: ${message}`,
-        }),
+        });
+      },
     },
     flow,
   );
@@ -97,6 +116,8 @@ export function useProjectCommands(
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [key],
   );
+  // RV01: the switch flow asks about an active recording: keep this window's capture status live
+  useEffect(() => startSourceStore(getSourceStore()), []);
   useEffect(
     () =>
       window.api?.menu.onProject((req) => {

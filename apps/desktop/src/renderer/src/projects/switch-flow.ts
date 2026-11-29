@@ -17,11 +17,23 @@ export type SwitchPrepDeps = {
   flushScene(): Promise<boolean>;
   /** Names of the shader functions with unsaved text. */
   unsavedCode(): readonly string[];
+  /** RV01: a capture recording is running. */
+  recording(): boolean;
+  /** RV01: stop the recording and wait until its file is finalized. */
+  stopRecording(): Promise<void>;
   confirm(message: string): boolean;
 };
 
 /** Make the switch safe; false = the user chose to stay (nothing to relaunch). */
 export async function prepareProjectSwitch(d: SwitchPrepDeps): Promise<boolean> {
+  // RV01: asked before anything stops (no = nothing changed); main's quit also finalizes it
+  if (d.recording()) {
+    const ok = d.confirm(
+      'A recording is running. Stop and save the recording, then switch project?',
+    );
+    if (!ok) return false;
+    await d.stopRecording().catch(() => {}); // main's before-quit finalizer is the backstop
+  }
   if (d.playing()) d.stop();
   const saved = await d.flushScene().catch(() => false);
   if (!saved) {
@@ -40,10 +52,23 @@ export async function prepareProjectSwitch(d: SwitchPrepDeps): Promise<boolean> 
   return true;
 }
 
+/**
+ * RV01 (review try-out L4): one project flow at a time per page: `running` while a flow is in its
+ * dialogs / preparation / main call (a second File-menu / palette / key / picker action is
+ * ignored). Once main accepted a switch it refuses every further one while the app quits into
+ * the new project (main/project-root.ts `runGatedSwitch`).
+ */
+export type ProjectFlowGuard = { running: boolean };
+
+export function createProjectFlowGuard(): ProjectFlowGuard {
+  return { running: false };
+}
+
 export type ProjectFlowDeps = {
   api: Pick<ProjectApi, 'choose' | 'chooseImport' | 'switchTo'>;
   prepare(): Promise<boolean>;
   onError(message: string): void;
+  guard: ProjectFlowGuard;
 };
 
 export type ProjectFlow =
@@ -54,9 +79,15 @@ export type ProjectFlow =
 
 /**
  * One File-menu action: the dialog first (cancelling changes nothing, Play keeps running), then
- * the preparation, then main creates / opens and relaunches.
+ * the preparation, then main creates / opens and relaunches. Resolves to the error message of a
+ * failed switch (also passed to `onError`), else null.
  */
-export async function runProjectFlow(d: ProjectFlowDeps, flow: ProjectFlow): Promise<void> {
+export async function runProjectFlow(
+  d: ProjectFlowDeps,
+  flow: ProjectFlow,
+): Promise<string | null> {
+  if (d.guard.running) return null;
+  d.guard.running = true;
   try {
     const choice: ProjectChoice | null =
       flow.command === PROJECT_COMMANDS.new
@@ -67,21 +98,31 @@ export async function runProjectFlow(d: ProjectFlowDeps, flow: ProjectFlow): Pro
     let path: string | null = flow.command === PROJECT_COMMANDS.openRecent ? flow.path : null;
     if (choice) {
       path = await d.api.choose(choice);
-      if (path === null) return;
+      if (path === null) return null;
     }
     // PJ04: New Project may offer to import the current work (asked before Play stops; cancel = nothing happens)
     let importWork = false;
     if (choice === 'new') {
       const a = await d.api.chooseImport();
-      if (a === 'cancel') return;
+      if (a === 'cancel') return null;
       importWork = a.import;
     }
-    if (!(await d.prepare())) return;
+    if (!(await d.prepare())) return null;
     if (flow.command === 'project.sample') await d.api.switchTo({ kind: 'sample' });
     else if (path !== null && choice === 'new')
       await d.api.switchTo({ kind: 'new', path, importWork });
     else if (path !== null) await d.api.switchTo({ kind: 'open', path });
+    return null;
   } catch (e) {
-    d.onError(e instanceof Error ? e.message : String(e));
+    const message = ipcErrorText(e instanceof Error ? e.message : String(e));
+    d.onError(message);
+    return message;
+  } finally {
+    d.guard.running = false;
   }
+}
+
+/** RV01: the user-facing part of an IPC rejection ("Error invoking remote method 'x': Error: m" -> "m"). */
+export function ipcErrorText(message: string): string {
+  return message.replace(/^Error invoking remote method '[^']*': (?:[A-Za-z]*Error: )?/, '');
 }

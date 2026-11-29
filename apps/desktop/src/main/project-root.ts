@@ -11,8 +11,8 @@
  *      before, its `scenes/` / `sdf/` / `vfx-*` are gitignored); packaged = `<userData>/sketches`
  *      (until PJ02's project picker)
  */
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   MAX_PROJECT_FILE_BYTES,
   PROJECT_FILE,
@@ -104,6 +104,35 @@ export function projectPath(root: string, ...segments: string[]): string {
   return p;
 }
 
+/**
+ * RV01 (review try-out L): `projectPath` is lexical only, so a symlinked `scenes/` or sketch
+ * folder (or file) inside the project could still lead a read / write outside it. This resolves
+ * the deepest existing part of `path` through the file system (realpath) and refuses it when it
+ * lands outside the real project folder (the folder itself may be a link: it is resolved too).
+ * Call it right before the disk access; a path whose parts do not exist yet passes (it is made
+ * under a checked parent).
+ */
+export async function assertRealInside(root: string, path: string): Promise<void> {
+  const [realRoot, real] = await Promise.all([realOrNearest(root), realOrNearest(path)]);
+  const rel = relative(realRoot, real);
+  if (rel.startsWith('..') || isAbsolute(rel))
+    throw new Error(`path outside the project folder refused (a link leads out): ${path}`);
+}
+
+/** realpath of the deepest existing ancestor of `p`, with the parts that do not exist yet appended. */
+async function realOrNearest(p: string): Promise<string> {
+  let cur = resolve(p);
+  const rest: string[] = [];
+  for (;;) {
+    const real = await realpath(cur).catch(() => null);
+    if (real !== null) return rest.length === 0 ? real : join(real, ...rest.reverse());
+    const up = dirname(cur);
+    if (up === cur) return resolve(p);
+    rest.push(cur.slice(up.length).replace(/^[\\/]+/, ''));
+    cur = up;
+  }
+}
+
 export type ProjectOpen = {
   project: Project;
   /** project.json was missing and has been written. */
@@ -176,4 +205,36 @@ export async function switchProject(
   await writeProjects(file, recordOpenedProject(readProjectsSync(file), folder));
   delete deps.env[PROJECT_ROOT_ENV];
   deps.relaunch();
+}
+
+/**
+ * RV01 (review try-out F3 / M): relaunch through the normal quit. `app.exit()` skipped
+ * `before-quit` (the active recording was never finalized, main/capture-quit.ts; the hosts were
+ * not disposed) and closed the pages without their pagehide flushes (layout, last-good). Relaunch
+ * first (Electron then starts the new instance when this one has quit), then quit.
+ */
+export function relaunchViaQuit(a: { relaunch(): void; quit(): void }): void {
+  a.relaunch();
+  a.quit();
+}
+
+/**
+ * RV01 (review try-out L4): one project switch at a time in main. `busy` while one runs (a second
+ * request is refused, not queued), `relaunching` for good once the app is quitting into the new
+ * project. Plain data.
+ */
+export type SwitchGate = { busy: boolean; relaunching: boolean };
+
+export function createSwitchGate(): SwitchGate {
+  return { busy: false, relaunching: false };
+}
+
+export async function runGatedSwitch<T>(gate: SwitchGate, fn: () => Promise<T>): Promise<T> {
+  if (gate.busy || gate.relaunching) throw new Error('a project switch is already in progress');
+  gate.busy = true;
+  try {
+    return await fn();
+  } finally {
+    gate.busy = false;
+  }
 }

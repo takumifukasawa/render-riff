@@ -1,8 +1,9 @@
 /**
  * Last-good persistence (decision 0011 #15, T410): after every successful apply the output side
  * saves the sources that are live (GLSL text per editable-function id) and the settings among the
- * params (P402: live param values are NOT saved; a start begins from the scene's authored values). One small JSON file in
- * userData (`last-good.json`, written atomically by main/last-good-file.ts):
+ * params (P402: live param values are NOT saved; a start begins from the scene's authored values). One small JSON file per
+ * project folder in userData (`last-good/<key>.json`, RV01; written atomically by
+ * main/last-good-file.ts):
  *
  *   { "version": 1, "sources": { "<function id>": "<glsl text>" }, "params": { "<param id>": <value> } }
  *
@@ -26,7 +27,6 @@ import {
 import { MAX_CODE_BYTES, utf8Length } from './ipc-validation';
 
 export const LAST_GOOD_VERSION = 1;
-export const LAST_GOOD_FILE = 'last-good.json';
 const MAX_ENTRIES = 256;
 const MAX_ID_LEN = 128;
 /**

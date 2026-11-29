@@ -43,6 +43,25 @@ export type RecentProject = {
   exists: boolean;
 };
 
+/** RV01: the most entries a pushed recent list may have (projects.json keeps far fewer). */
+const MAX_RECENT_PUSH = 64;
+
+/** RV01: a recent list as main pushes it (`project:recent-changed`), checked in the preload. */
+export function isRecentProjectList(v: unknown): v is RecentProject[] {
+  return (
+    Array.isArray(v) &&
+    v.length <= MAX_RECENT_PUSH &&
+    v.every(
+      (r: unknown) =>
+        typeof r === 'object' &&
+        r !== null &&
+        typeof (r as RecentProject).path === 'string' &&
+        typeof (r as RecentProject).name === 'string' &&
+        typeof (r as RecentProject).exists === 'boolean',
+    )
+  );
+}
+
 /** The project this app run opened. */
 export type ProjectInfo = {
   name: string;
@@ -71,16 +90,43 @@ export type ProjectSwitch =
  */
 export type ProjectImportAnswer = 'cancel' | { import: boolean };
 
+/**
+ * RV01: which bound of the import scan was hit (main/project-import.ts IMPORT_LIMITS): the folder
+ * walk (too many entries / too deep), the file count or the total size.
+ */
+export type ImportCap = 'entries' | 'depth' | 'files' | 'bytes';
+
 /** PJ04: what an import would copy, per top-level folder (root-level files under "."). */
 export type ImportSummary = {
   total: number;
   folders: { folder: string; count: number }[];
+  /** RV01: total size of the files (bytes). */
+  bytes?: number;
+  /** RV01: the scan or the import was cut short (null / absent = everything is in). */
+  capped?: ImportCap | null;
 };
 
+const CAP_TEXT: Record<ImportCap, string> = {
+  entries: 'the folder has too many entries to scan completely',
+  depth: 'some folders are nested too deep to scan',
+  files: 'only the first files are imported (file limit reached)',
+  bytes: 'some files are left out (total size limit reached)',
+};
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
 export function formatImportSummary(s: ImportSummary): string {
-  return s.folders
-    .map((f) => `${f.folder === '.' ? '(project root)' : f.folder + '/'}: ${f.count}`)
-    .join('\n');
+  const lines = s.folders.map(
+    (f) => `${f.folder === '.' ? '(project root)' : f.folder + '/'}: ${f.count}`,
+  );
+  if (s.bytes !== undefined) lines.push(`Total: ${s.total} files, ${formatBytes(s.bytes)}`);
+  if (s.capped) lines.push(`Not everything is imported: ${CAP_TEXT[s.capped]}.`);
+  return lines.join('\n');
 }
 
 export function isProjectSwitch(v: unknown): v is ProjectSwitch {

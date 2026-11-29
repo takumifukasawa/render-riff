@@ -2,7 +2,7 @@
 # Packaged-app smoke (T11, spec acceptance 8): build the unsigned arm64 .app (dir target),
 # launch its binary in background mode with RENDER_RIFF_SMOKE=1 (compiles through the real
 # utility process using the WASM under Resources/: the default sketch, then the default surface()
-# and SDF map(p) templates; then quit) and assert ok=true.
+# and SDF map(p) templates; checks the shipped sample project (RV01); then quit) and assert ok=true.
 # Uses a throwaway userData dir so the user's real sketches are never touched.
 # Never uses `open`: the binary is run directly with RENDER_RIFF_BACKGROUND=1, and from an APFS
 # clone of the built .app whose Info.plist has LSUIElement=true (re-signed ad-hoc), so macOS
@@ -57,4 +57,8 @@ echo "$LINE" | grep -q 'packaged=true' || { echo "not running as packaged"; exit
 echo "$LINE" | grep -q "wasm=.*/Contents/Resources/shader-compiler-wasm/" || { echo "wasm not under Resources"; exit 1; }
 if echo "$LINE" | grep -q 'app.asar'; then echo "wasm path is inside app.asar"; exit 1; fi
 test -f "$UD/sketches/default/acceleration.glsl" || { echo "default sketch not created in userData"; exit 1; }
+# RV01: the sample project a first New Project copies ships in Resources (electron-builder
+# extraResources) with its project.json; the app checked it too (main/project-new.ts checkSampleProjectDir)
+test -f "$APP/Contents/Resources/sample-project/project.json" || { echo "Resources/sample-project/project.json missing from the build"; exit 1; }
+echo "$LINE" | grep -q ' sample=ok' || { echo "packaged app found no usable sample project. full log:"; cat "$LOG"; exit 1; }
 echo "smoke-packaged: OK"

@@ -2,7 +2,7 @@ import { watch, type FSWatcher } from 'node:fs';
 import { lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { MAX_CODE_BYTES } from '../shared/ipc-validation';
-import { projectPath } from './project-root';
+import { assertRealInside, projectPath } from './project-root';
 
 export const SKETCH_FILE = 'acceleration.glsl';
 
@@ -16,7 +16,7 @@ export const MAX_CUBE_BYTES = 4 * 1024 * 1024;
  * sketch folders is read through the grade LUT field; the error is not ENOENT, so no fallback is
  * written over the link).
  */
-async function readCapped(path: string, file: string): Promise<string> {
+async function readCapped(root: string, path: string, file: string): Promise<string> {
   const lut = file.endsWith('.cube');
   const limit = lut ? MAX_CUBE_BYTES : MAX_CODE_BYTES;
   if (lut) {
@@ -24,6 +24,7 @@ async function readCapped(path: string, file: string): Promise<string> {
     if (dirStat.isSymbolicLink() || fileStat.isSymbolicLink())
       throw new Error(`sketch file ${file} refused: a LUT may not be a symbolic link`);
   }
+  await assertRealInside(root, path); // RV01: no link out of the project folder (any file)
   const { size } = await stat(path);
   if (size > limit)
     throw new Error(`sketch file ${file} too large (${size} bytes, limit ${limit} bytes)`);
@@ -127,7 +128,7 @@ export async function loadSketchFiles(
 ): Promise<string> {
   let text: string;
   try {
-    text = await readCapped(fileSketchFiles(self, name, file), file);
+    text = await readCapped(self.root, fileSketchFiles(self, name, file), file);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     if (name === 'default' && file === SKETCH_FILE) text = DEFAULT_ACCELERATION;
@@ -178,8 +179,11 @@ async function writeAtomicSketchFiles(
   file: string,
   text: string,
 ): Promise<void> {
-  await mkdir(dirSketchFiles(self, name), { recursive: true });
+  const dir = dirSketchFiles(self, name);
+  await assertRealInside(self.root, dir); // RV01: before mkdir follows a linked parent
+  await mkdir(dir, { recursive: true });
   const target = fileSketchFiles(self, name, file);
+  await assertRealInside(self.root, target);
   const tmp = `${target}.${process.pid}.${++self.tmpSeq}.tmp`;
   try {
     await writeFile(tmp, text, 'utf8');
@@ -229,7 +233,7 @@ async function checkSketchFiles(self: SketchFiles, name: string, file: string): 
   const key = keySketchFiles(self, name, file);
   let text: string;
   try {
-    text = await readCapped(fileSketchFiles(self, name, file), file);
+    text = await readCapped(self.root, fileSketchFiles(self, name, file), file);
   } catch {
     return; // mid-rename or deleted (or grown past the read cap: not pushed to the editor): wait for the next event
   }

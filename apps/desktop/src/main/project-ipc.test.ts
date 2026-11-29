@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -100,5 +100,29 @@ describe('project channels (PJ02)', () => {
     const saved = JSON.parse(readFileSync(file, 'utf8')) as { last: string; recent: string[] };
     expect(saved.recent).toEqual([]);
     expect(saved.last).toBe(a);
+  });
+
+  it("RV01: a switch takes only a folder from this flow's dialog or the recent list", async () => {
+    const { switchPathAllowed } = await import('./project-ipc');
+    const chosen = { new: '/n', open: '/o' };
+    expect(switchPathAllowed({ kind: 'new', path: '/n' }, chosen, [])).toBe(true);
+    expect(switchPathAllowed({ kind: 'new', path: '/o' }, chosen, ['/n'])).toBe(false);
+    expect(switchPathAllowed({ kind: 'open', path: '/o' }, chosen, [])).toBe(true);
+    expect(switchPathAllowed({ kind: 'open', path: '/r' }, chosen, ['/r'])).toBe(true);
+    expect(switchPathAllowed({ kind: 'open', path: '/x' }, chosen, ['/r'])).toBe(false);
+    expect(switchPathAllowed({ kind: 'new', path: '/n' }, { new: null, open: null }, [])).toBe(
+      false,
+    );
+  });
+
+  it('RV01: project:switch refuses a folder the page made up (nothing is created)', async () => {
+    const made = join(userData, 'made-up');
+    await expect(call(CHANNELS.projectSwitch, editor, { kind: 'new', path: made })).rejects.toThrow(
+      /not chosen/,
+    );
+    await expect(
+      call(CHANNELS.projectSwitch, editor, { kind: 'open', path: made }),
+    ).rejects.toThrow(/not chosen/);
+    expect(existsSync(made)).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ import {
   SAMPLE_PROJECT_ENTRIES,
   isProjectMenuRequest,
   isProjectSwitch,
+  isRecentProjectList,
 } from './project-switch';
 
 describe('project switch vocabulary (PJ02)', () => {
@@ -35,5 +36,18 @@ describe('project switch vocabulary (PJ02)', () => {
       const pattern = e.endsWith('.json') ? e : `${e}/**`;
       expect(block, e).toContain(`- ${pattern}`);
     }
+  });
+});
+
+describe('isRecentProjectList (RV01: main pushes the list to the editor)', () => {
+  it('accepts a bounded list of {path, name, exists}, nothing else', () => {
+    expect(isRecentProjectList([])).toBe(true);
+    expect(isRecentProjectList([{ path: '/a', name: 'A', exists: true }])).toBe(true);
+    expect(isRecentProjectList([{ path: '/a', name: 'A' }])).toBe(false);
+    expect(isRecentProjectList([{ path: 1, name: 'A', exists: true }])).toBe(false);
+    expect(isRecentProjectList({ length: 0 })).toBe(false);
+    expect(isRecentProjectList(Array(1000).fill({ path: '/a', name: 'A', exists: true }))).toBe(
+      false,
+    );
   });
 });

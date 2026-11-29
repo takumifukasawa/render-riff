@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { prepareProjectSwitch, runProjectFlow, type SwitchPrepDeps } from './switch-flow';
+import {
+  createProjectFlowGuard,
+  ipcErrorText,
+  prepareProjectSwitch,
+  runProjectFlow,
+  type SwitchPrepDeps,
+} from './switch-flow';
 
 const prep = (over: Partial<SwitchPrepDeps> = {}) => {
   const calls: string[] = [];
@@ -11,6 +17,11 @@ const prep = (over: Partial<SwitchPrepDeps> = {}) => {
       return Promise.resolve(true);
     },
     unsavedCode: () => [],
+    recording: () => false,
+    stopRecording: () => {
+      calls.push('stop-recording');
+      return Promise.resolve();
+    },
     confirm: (m) => {
       calls.push(`confirm:${m.slice(0, 12)}`);
       return true;
@@ -54,6 +65,33 @@ describe('prepareProjectSwitch (PJ02)', () => {
   });
 });
 
+describe('prepareProjectSwitch: an active recording (RV01, review try-out F3)', () => {
+  it('asks first; yes = stop and finalize the recording before Play stops and the scene flushes', async () => {
+    const { deps, calls } = prep({ recording: () => true, playing: () => true });
+    expect(await prepareProjectSwitch(deps)).toBe(true);
+    expect(calls).toEqual(['confirm:A recording ', 'stop-recording', 'stop', 'flush']);
+  });
+
+  it('no = stay: nothing is stopped', async () => {
+    const { deps, calls } = prep({
+      recording: () => true,
+      playing: () => true,
+      confirm: () => false,
+    });
+    expect(await prepareProjectSwitch(deps)).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('a failed stop still switches (main finalizes on quit), never hangs the flow', async () => {
+    const { deps, calls } = prep({
+      recording: () => true,
+      stopRecording: () => Promise.reject(new Error('utility gone')),
+    });
+    expect(await prepareProjectSwitch(deps)).toBe(true);
+    expect(calls).toEqual(['confirm:A recording ', 'flush']);
+  });
+});
+
 describe('runProjectFlow (PJ02)', () => {
   const make = (
     chosen: string | null,
@@ -67,7 +105,8 @@ describe('runProjectFlow (PJ02)', () => {
     };
     const prepare = vi.fn().mockResolvedValue(ok);
     const onError = vi.fn();
-    return { api, prepare, onError, deps: { api, prepare, onError } };
+    const guard = createProjectFlowGuard();
+    return { api, prepare, onError, guard, deps: { api, prepare, onError, guard } };
   };
 
   it('New: dialog, prepare, then create + switch', async () => {
@@ -111,12 +150,42 @@ describe('runProjectFlow (PJ02)', () => {
     expect(ok.api.switchTo).toHaveBeenCalledWith({ kind: 'open', path: '/p/a' });
   });
 
-  it('the sample project switches without a path; an error is reported, not thrown', async () => {
+  it('the sample project switches without a path; an error is reported (and returned), not thrown', async () => {
     const m = make(null);
-    await runProjectFlow(m.deps, { command: 'project.sample' });
-    expect(m.api.switchTo).toHaveBeenCalledWith({ kind: 'sample' });
-    m.api.switchTo.mockRejectedValue(new Error('folder is not empty'));
-    await runProjectFlow(m.deps, { command: 'project.sample' });
+    m.api.switchTo.mockRejectedValueOnce(new Error('folder is not empty'));
+    expect(await runProjectFlow(m.deps, { command: 'project.sample' })).toBe('folder is not empty');
     expect(m.onError).toHaveBeenCalledWith('folder is not empty');
+    expect(await runProjectFlow(m.deps, { command: 'project.sample' })).toBeNull();
+    expect(m.api.switchTo).toHaveBeenLastCalledWith({ kind: 'sample' });
+  });
+
+  it('RV01 (review try-out L4): a second flow while one runs is ignored', async () => {
+    const m = make('/x/New');
+    let release!: () => void;
+    m.api.choose.mockReturnValueOnce(new Promise<string>((r) => (release = () => r('/x/New'))));
+    const first = runProjectFlow(m.deps, { command: 'project.new' });
+    expect(await runProjectFlow(m.deps, { command: 'project.open' })).toBeNull();
+    expect(m.api.choose).toHaveBeenCalledTimes(1);
+    release();
+    await first;
+    expect(m.api.switchTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('RV01: a cancelled or failed flow frees the guard', async () => {
+    const m = make(null);
+    await runProjectFlow(m.deps, { command: 'project.open' }); // cancelled
+    m.api.switchTo.mockRejectedValueOnce(new Error('nope'));
+    await runProjectFlow(m.deps, { command: 'project.sample' }); // failed
+    await runProjectFlow(m.deps, { command: 'project.sample' });
+    expect(m.api.switchTo).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ipcErrorText (RV01)', () => {
+  it('drops the IPC wrapper, keeps a plain message', () => {
+    expect(
+      ipcErrorText("Error invoking remote method 'project:switch': Error: folder is not empty: /x"),
+    ).toBe('folder is not empty: /x');
+    expect(ipcErrorText('folder is not empty')).toBe('folder is not empty');
   });
 });

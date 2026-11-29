@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { Entity, SceneOp } from '@render-riff/scene';
 import { defaultScene } from '../../../packages/scene/src/defaults';
-import { expect, launchApp, test } from './fixtures';
+import { expect, lastGoodFileOf, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 
@@ -49,7 +49,7 @@ test('editor edits reach the output; the scene survives a restart; a bad file fa
   const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-sc01-'));
   const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sc01-sketches-')));
   const file = join(sketchRoot, 'scenes', 'main.scene.json');
-  const lastGoodFile = join(userData, 'last-good.json');
+  const lastGoodFile = lastGoodFileOf(userData, sketchRoot);
   const run = async (body: (editor: Page, output: Page) => Promise<void>) => {
     const app = await launchApp({ userData, sketchRoot });
     try {

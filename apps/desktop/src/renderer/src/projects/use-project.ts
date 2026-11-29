@@ -21,8 +21,11 @@ export function useProject(): {
       (r) => live && setRecent(r),
       () => {},
     );
+    // RV01: the File menu's Remove Missing / Clear Recent change the list in main
+    const off = api.onRecentChanged?.((r) => live && setRecent(r));
     return () => {
       live = false;
+      off?.();
     };
   }, []);
   const removeRecent = useCallback((path: string) => {
