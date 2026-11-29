@@ -12,6 +12,8 @@
  * Order: `scene.entities` order is the sibling order (the hierarchy shows children in array
  * order), so positions are final indices in `scene.entities`.
  */
+import { sceneRegistry } from './core';
+import type { SceneRegistry } from './registry';
 import type { Entity, Scene } from './types';
 import {
   entitiesProblem,
@@ -20,6 +22,7 @@ import {
   isPlainObject,
   cycleProblem,
   sdfMapFilesProblem,
+  sdfMapOf,
 } from './validate';
 
 /** Keys from the entity root, e.g. `['transform', 't', 1]`, `['components', 'mesh', 'color']`. */
@@ -49,6 +52,8 @@ export class SceneOpError extends Error {
 export interface SceneOpOptions {
   /** Ids taken elsewhere (the other layer): an `add` may not use them. */
   reserved?: (id: string) => boolean;
+  /** The known types (default: the app-wide `sceneRegistry`). */
+  registry?: SceneRegistry;
 }
 
 export interface SceneOpResult {
@@ -136,8 +141,37 @@ function setIn(node: unknown, path: ScenePath, i: number, value: unknown): unkno
   return copy;
 }
 
-function applySet(scene: Scene, op: Extract<SceneOp, { op: 'set' }>): SceneOpResult {
+/**
+ * A401 (decision 0015 "Unknown types"): a Missing actor (type not registered) is only renamed
+ * (`set ['name']`), reparented or removed; a Missing component is only removed or put back whole
+ * (`set ['components', <type>]`, what undo of its removal does), never edited inside; and no set
+ * turns a known actor into a Missing one.
+ */
+function missingProblem(
+  before: Entity,
+  next: Entity,
+  path: ScenePath,
+  registry: SceneRegistry,
+): string | null {
+  if (!registry.actors.has(before.actor.type))
+    return path.length === 1 && path[0] === 'name'
+      ? null
+      : `${before.id} is a Missing actor (${before.actor.type}, extension not loaded): only rename, reparent and delete`;
+  if (!isPlainObject(next.actor)) return null; // entityProblem reports it
+  if (!registry.actors.has(next.actor.type))
+    return `actor type ${String(next.actor.type)} is not registered`;
+  if (path[0] === 'components' && path.length > 2 && !registry.components.has(String(path[1])))
+    return `component ${String(path[1])} is Missing (extension not loaded): it can only be removed`;
+  return null;
+}
+
+function applySet(
+  scene: Scene,
+  op: Extract<SceneOp, { op: 'set' }>,
+  opts: SceneOpOptions,
+): SceneOpResult {
   const { id, path } = op;
+  const registry = opts.registry ?? sceneRegistry;
   if (!Array.isArray(path) || path.length === 0) fail('set: empty path');
   if (path[0] === 'id' || path[0] === 'parent')
     fail(`set: ${String(path[0])} cannot be set (reparent moves an entity)`);
@@ -146,12 +180,12 @@ function applySet(scene: Scene, op: Extract<SceneOp, { op: 'set' }>): SceneOpRes
   const prev = getIn(before, path);
   const value = cloneJson(op.value);
   const next = setIn(before, path, 0, value) as Entity;
-  const problem = entityProblem(next);
+  const problem = missingProblem(before, next, path, registry) ?? entityProblem(next, registry);
   if (problem) fail(`set ${path.join('.')}: ${problem}`);
   const entities = scene.entities.slice();
   entities[i] = next;
   // R415: a set that changes a map file may be the scene's 17th distinct one (R411 cap)
-  if (next.components.sdf?.map !== before.components.sdf?.map) {
+  if (sdfMapOf(next) !== sdfMapOf(before)) {
     const maps = sdfMapFilesProblem(entities);
     if (maps) fail(`set ${path.join('.')}: ${maps}`);
   }
@@ -177,14 +211,15 @@ function applyAdd(
     if (!Number.isInteger(x) || x < 0 || x >= total) fail(`add: index ${x} out of range`);
     if (k > 0 && x <= at[k - 1]!) fail('add: indices must be strictly ascending');
   }
+  const registry = opts.registry ?? sceneRegistry;
   const copies = added.map((e) => {
-    const p = entityProblem(e);
+    const p = entityProblem(e, registry);
     if (p) fail(`add: ${p}`);
     return cloneJson(e);
   });
   const entities = scene.entities.slice();
   for (let k = 0; k < copies.length; k++) entities.splice(at[k]!, 0, copies[k]!);
-  const problem = entitiesProblem(entities, opts.reserved);
+  const problem = entitiesProblem(entities, opts.reserved, registry);
   if (problem) fail(`add: ${problem.replace('duplicate entity id', 'entity id already exists:')}`);
   // inverse: remove each batch root (its batch children go with it; nothing else can be under a new id)
   const batch = new Set(copies.map((e) => e.id));
@@ -263,7 +298,7 @@ export function applySceneOp(scene: Scene, op: SceneOp, opts: SceneOpOptions = {
   if (!isPlainObject(op)) fail('op must be an object');
   switch (op.op) {
     case 'set':
-      return applySet(scene, op);
+      return applySet(scene, op, opts);
     case 'add':
       return applyAdd(scene, op, opts);
     case 'remove':

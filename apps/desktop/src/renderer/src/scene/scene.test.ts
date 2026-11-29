@@ -29,12 +29,14 @@ const ent = (id: string, parent: string | null = null): Entity => ({
   name: id,
   parent,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: { type: 'empty', data: {} },
   components: {},
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 1, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 2, entities });
 const cube = (id: string): Entity => ({
   ...ent(id),
-  components: { mesh: { primitive: 'cube', color: [1, 1, 1] } },
+  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
+  components: {},
 });
 const setX = (id: string, x: number): SceneOp => ({
   op: 'set',
@@ -296,7 +298,7 @@ describe('scene autosave', () => {
 });
 
 describe('scene boot (SC05)', () => {
-  const scene: Scene = { version: 1, entities: [] };
+  const scene: Scene = { version: 2, entities: [] };
   it("saves main's substitute for a bad file once, never the renderer's empty fallback", () => {
     const r = (origin: SceneLoadOrigin, problem?: string) =>
       resavesOnBoot({ name: 'main', scene, origin, ...(problem ? { problem } : {}) });

@@ -7,6 +7,13 @@
  */
 import { SCENE_VERSION, type Entity, type Quat, type Scene, type Transform } from './types';
 
+/**
+ * The iPhone extension's capture-source actor type (apps/desktop `extensions/iphone`). Named here
+ * as data only, for the default scene and the v1 migration (`captureSource` -> this type); the
+ * core never imports the extension, and without it the entity is a Missing one.
+ */
+export const IPHONE_SOURCE_ACTOR = 'iphoneSource';
+
 /** Ids of the default scene's entities. */
 export const DEFAULT_ENTITY_IDS = {
   particles: 'particles',
@@ -39,28 +46,32 @@ export function identityTransform(): Transform {
 }
 
 export function defaultScene(): Scene {
-  const entity = (id: string, name: string, components: Entity['components']): Entity => ({
+  const entity = (id: string, name: string, actor: Entity['actor']): Entity => ({
     id,
     name,
     parent: null,
     transform: identityTransform(),
-    components,
+    actor,
+    components: {},
   });
   return {
     version: SCENE_VERSION,
     entities: [
       entity(DEFAULT_ENTITY_IDS.particles, 'Particles', {
-        vfxLane: { lane: FREE_PARTICLES_LANE, enabled: true },
+        type: 'particles',
+        data: { lane: FREE_PARTICLES_LANE, enabled: true },
       }),
-      entity(DEFAULT_ENTITY_IDS.grid, 'Grid', { grid: { enabled: true } }),
+      entity(DEFAULT_ENTITY_IDS.grid, 'Grid', { type: 'grid', data: { enabled: true } }),
       entity(DEFAULT_ENTITY_IDS.captureSource, 'Capture Source', {
-        captureSource: { enabled: true },
+        type: IPHONE_SOURCE_ACTOR,
+        data: { enabled: true },
       }),
       // T414: one directional light so the deferred-lit meshes look lit
       {
         ...entity(DEFAULT_ENTITY_IDS.sun, 'Directional Light', {
-          light: {
-            kind: 'directional',
+          type: 'light',
+          sub: 'directional',
+          data: {
             color: [1, 1, 1],
             intensity: DEFAULT_SUN_INTENSITY,
             castShadows: true, // T415: the directional shadow map

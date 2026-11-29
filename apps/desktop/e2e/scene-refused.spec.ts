@@ -28,7 +28,8 @@ const sdfEntity = (id: string, map: string, x: number): Entity => ({
   name: id,
   parent: null,
   transform: { t: [x, 0, -4], r: [0, 0, 0, 1], s: [0.2, 0.2, 0.2] },
-  components: { sdf: { map, size: [0.5, 0.5, 0.5], color: [0.9, 0.5, 0.2] } },
+  actor: { type: 'sdf', data: { map, size: [0.5, 0.5, 0.5], color: [0.9, 0.5, 0.2] } },
+  components: {},
 });
 
 const CAP_REASON =
@@ -73,7 +74,7 @@ test('R415: refused SDF edits (map file cap) show a Console line and an inspecto
       await apply(editor, [{ op: 'add', entities: [sdfEntity('r415-x', 'r415-m0.glsl', 2)] }]);
       await activateTab(editor, 'Hierarchy');
       await editor.getByTestId('hierarchy-row-r415-x').click();
-      await expect(editor.getByTestId('inspector-section-entity-c-sdf')).toBeVisible();
+      await expect(editor.getByTestId('inspector-section-entity-a-sdf')).toBeVisible();
       const mapField = editor.getByTestId('inspector-sdf-map');
       await expect(mapField).toHaveValue('r415-m0.glsl');
       const note = editor.getByTestId('inspector-sdf-refused');
@@ -84,7 +85,7 @@ test('R415: refused SDF edits (map file cap) show a Console line and an inspecto
       await expect(note).toBeVisible();
       await expect(note).toHaveText(`Set SDF map was not applied: ${CAP_REASON}.`);
       const x = async () => (await state(editor))!.scene.entities.find((e) => e.id === 'r415-x');
-      expect((await x())!.components.sdf!.map).toBe('r415-m0.glsl');
+      expect((await x())!.actor.data['map']).toBe('r415-m0.glsl');
       await activateTab(editor, 'Console');
       await expect(lines).toHaveCount(2);
       await expect(lines.last()).toContainText(`Set SDF map was not applied: ${CAP_REASON}`);
@@ -92,7 +93,7 @@ test('R415: refused SDF edits (map file cap) show a Console line and an inspecto
       // 3) a file already in use goes through and clears the note
       await mapField.fill('r415-m1.glsl');
       await mapField.press('Enter');
-      await expect.poll(async () => (await x())!.components.sdf!.map).toBe('r415-m1.glsl');
+      await expect.poll(async () => (await x())!.actor.data['map']).toBe('r415-m1.glsl');
       await expect(note).toHaveCount(0);
       await expect(lines).toHaveCount(2);
     } finally {

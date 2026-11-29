@@ -17,6 +17,7 @@ import {
   type SceneOp,
 } from '@render-riff/scene';
 import type { SceneSnapshot } from '../host/protocol';
+import { appSceneRegistry } from './app-registry';
 
 export type SceneMirrorSource = 'none' | 'last-good' | 'editor';
 
@@ -44,8 +45,8 @@ export function createSceneMirror(): SceneMirror {
 
 /** Replace the state with an editor snapshot. False (state unchanged) when it does not validate. */
 export function snapshotSceneMirror(m: SceneMirror, snap: SceneSnapshot): boolean {
-  const scene = validateScene(snap.scene);
-  const runtime = validateScene(snap.runtime);
+  const scene = validateScene(snap.scene, appSceneRegistry);
+  const runtime = validateScene(snap.runtime, appSceneRegistry);
   // R411: the name must be a scene name, or last-good would drop the scene on its next read
   if (!scene.ok || !runtime.ok || !Number.isInteger(snap.seq) || !isSceneName(snap.name))
     return false;

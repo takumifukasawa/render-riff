@@ -34,7 +34,8 @@ const cube = (
   name: id,
   parent,
   transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
-  components: { mesh: { primitive: 'cube', color } },
+  actor: { type: 'mesh', sub: 'cube', data: { color } },
+  components: {},
 });
 
 type Mirror = SceneSystemsSource & MeshSceneSource;
@@ -44,13 +45,14 @@ const mirror = (scene: Scene, runtime: Scene = emptyScene(), revision = 1): Mirr
   revision,
   source: 'editor',
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 1, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 2, entities });
 
 describe('mesh instances (SC02)', () => {
   it('packs world matrix + linear colour per mesh entity, authored layer then runtime', () => {
     const m = createMeshInstances();
     const s = scene(cube('a', [1, 2, 3]), cube('b', [0, 1, 0], [0, 0, 1], 'a'), {
       ...cube('nomesh'),
+      actor: { type: 'empty', data: {} },
       components: {},
     });
     const rt = scene(cube('r', [5, 0, 0], [0.5, 0.5, 0.5]));
@@ -121,12 +123,12 @@ describe('scene systems (SC02)', () => {
     let sc = defaultScene();
     const set = (id: string, path: (string | number)[], value?: unknown) =>
       (sc = applySceneOp(sc, { op: 'set', id, path, value }).scene);
-    set(DEFAULT_ENTITY_IDS.grid, ['components', 'grid', 'enabled'], false);
-    set(DEFAULT_ENTITY_IDS.particles, ['components', 'vfxLane', 'enabled'], false);
+    set(DEFAULT_ENTITY_IDS.grid, ['actor', 'data', 'enabled'], false);
+    set(DEFAULT_ENTITY_IDS.particles, ['actor', 'data', 'enabled'], false);
     syncSceneSystems(s, mirror(sc, emptyScene(), 1));
     expect(s).toMatchObject({ particles: false, capture: true, grids: [] });
     sc = applySceneOp(sc, { op: 'remove', id: DEFAULT_ENTITY_IDS.captureSource }).scene;
-    set(DEFAULT_ENTITY_IDS.grid, ['components', 'grid', 'enabled'], true);
+    set(DEFAULT_ENTITY_IDS.grid, ['actor', 'data', 'enabled'], true);
     set(DEFAULT_ENTITY_IDS.grid, ['transform', 't'], [0, 1, 0]);
     syncSceneSystems(s, mirror(sc, emptyScene(), 2));
     expect(s.capture).toBe(false);
@@ -136,13 +138,27 @@ describe('scene systems (SC02)', () => {
     syncSceneSystems(
       s,
       mirror(
-        scene({ ...cube('x'), components: { vfxLane: { lane: 'pointcloud' } } }),
-        scene({ ...cube('r'), components: { grid: { enabled: true } } }),
+        scene({ ...cube('x'), actor: { type: 'particles', data: { lane: 'pointcloud' } } }),
+        scene({ ...cube('r'), actor: { type: 'grid', data: { enabled: true } } }),
         3,
       ),
     );
     expect(s).toMatchObject({ particles: false, capture: false });
     expect(s.grids).toHaveLength(1);
+    // A401: the capture system follows the registry (`systems: ['capture']`, iPhone extension);
+    // a disabled one or a Missing type never counts
+    const src = (enabled: boolean, type = 'iphoneSource') =>
+      mirror(
+        scene({ ...cube('i'), actor: { type, data: { enabled } } }),
+        emptyScene(),
+        10 + Number(enabled),
+      );
+    syncSceneSystems(s, src(true));
+    expect(s.capture).toBe(true);
+    syncSceneSystems(s, src(false));
+    expect(s.capture).toBe(false);
+    syncSceneSystems(s, { ...src(true, 'futureSource'), revision: 20 });
+    expect(s.capture).toBe(false);
   });
 });
 

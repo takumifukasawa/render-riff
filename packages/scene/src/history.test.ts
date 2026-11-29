@@ -23,9 +23,10 @@ const ent = (id: string, parent: string | null = null): Entity => ({
   name: id,
   parent,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: { type: 'empty', data: {} },
   components: {},
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 1, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 2, entities });
 const setX = (id: string, x: number): SceneOp => ({
   op: 'set',
   id,
@@ -245,11 +246,18 @@ describe('property: random op sequences then full undo return to the start', () 
       {
         op: 'set',
         id: any(),
-        path: ['components', 'mesh'],
-        value: { primitive: 'cube', color: [r(), r(), r()] },
+        path: ['actor'],
+        value: { type: 'mesh', sub: 'cube', data: { color: [r(), r(), r()] } },
       },
-      { op: 'set', id: any(), path: ['components', 'mesh'] },
-      { op: 'set', id: any(), path: ['components', 'mesh', 'color', 1], value: r() },
+      { op: 'set', id: any(), path: ['actor'], value: { type: 'empty', data: {} } },
+      { op: 'set', id: any(), path: ['actor', 'data', 'color', 1], value: r() },
+      {
+        op: 'set',
+        id: any(),
+        path: ['components', 'camera'],
+        value: { fov: r() + 0.1, near: 0.1, far: 10, role: 'scene' },
+      },
+      { op: 'set', id: any(), path: ['components', 'camera'] },
     ];
     return pick(paths);
   };

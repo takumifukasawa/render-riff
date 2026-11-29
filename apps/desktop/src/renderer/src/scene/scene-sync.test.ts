@@ -8,12 +8,13 @@ const cube = (id: string) => ({
   name: id,
   parent: null,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  components: { mesh: { primitive: 'cube', color: [1, 1, 1] } },
+  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
+  components: {},
 });
 
 function synced() {
   const sent: EngineCommand[] = [];
-  const store = createEditorScene('main', { version: 1, entities: [] });
+  const store = createEditorScene('main', { version: 2, entities: [] });
   const sync = createSceneSync(store, {
     send: (c) => {
       sent.push(c);
@@ -47,7 +48,7 @@ describe('scene sync resync requests (R413, review 4b F5)', () => {
     onResyncSceneSync(sync, null);
     expect(snapshots()).toBe(2);
     // a scene reload sends a snapshot too: requests from before it are answered by it
-    loadEditorScene(store, 'other', { version: 1, entities: [] });
+    loadEditorScene(store, 'other', { version: 2, entities: [] });
     expect(snapshots()).toBe(3);
     onResyncSceneSync(sync, 1);
     expect(snapshots()).toBe(3);

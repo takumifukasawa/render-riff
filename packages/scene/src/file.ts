@@ -4,15 +4,17 @@
  *
  *   { "kind": "render-riff.scene", "version": 1, "scene": { "version": 1, "entities": [...] } }
  *
- * `version` is the envelope's (how the file is laid out), `scene.version` the state's. A file of
- * a newer envelope version, a foreign / corrupt file or a scene that does not validate is a
+ * `version` is the envelope's (how the file is laid out), `scene.version` the state's. A401:
+ * both are 2 (actors, decision 0015); a version-1 file (envelope 1, scene 1) is read and migrated
+ * (`readScene`, `migratedFrom: 1`) and written back as version 2 by the next save. A file of a
+ * newer envelope / scene version, a foreign / corrupt file or a scene that does not validate is a
  * `problem` (the caller keeps a `.bad` copy and starts from last-good / empty). Pure: no fs.
  */
 import type { Scene } from './types';
-import { isPlainObject, validateScene } from './validate';
+import { isPlainObject, readScene } from './validate';
 
 export const SCENE_FILE_KIND = 'render-riff.scene';
-export const SCENE_FILE_VERSION = 1;
+export const SCENE_FILE_VERSION = 2;
 /** The scene every sketch folder starts with (created when missing). */
 export const DEFAULT_SCENE_NAME = 'main';
 /** The scenes directory inside the sketch folder. */
@@ -44,7 +46,8 @@ export function serializeSceneFile(scene: Scene): string {
   return `${JSON.stringify(file, null, 2)}\n`;
 }
 
-export type SceneFileParse = { ok: true; scene: Scene } | { ok: false; problem: string };
+export type SceneFileParse =
+  { ok: true; scene: Scene; migratedFrom?: number } | { ok: false; problem: string };
 
 export function parseSceneFile(text: string): SceneFileParse {
   let raw: unknown;
@@ -61,9 +64,11 @@ export function parseSceneFile(text: string): SceneFileParse {
       ok: false,
       problem: `newer file version ${v} (this build reads ${SCENE_FILE_VERSION})`,
     };
-  if (v !== SCENE_FILE_VERSION) return { ok: false, problem: `unknown file version ${String(v)}` };
-  const r = validateScene(raw['scene']);
-  return r.ok
+  if (v !== 1 && v !== SCENE_FILE_VERSION)
+    return { ok: false, problem: `unknown file version ${String(v)}` };
+  const r = readScene(raw['scene']);
+  if (!r.ok) return { ok: false, problem: `invalid scene: ${r.problem}` };
+  return r.migratedFrom === undefined
     ? { ok: true, scene: r.scene }
-    : { ok: false, problem: `invalid scene: ${r.problem}` };
+    : { ok: true, scene: r.scene, migratedFrom: r.migratedFrom };
 }

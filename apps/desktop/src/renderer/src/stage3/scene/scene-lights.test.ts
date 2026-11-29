@@ -4,14 +4,20 @@ import { LIGHT_FLOATS, LIGHT_KIND_POINT } from '@render-riff/render-graph/standa
 import { srgbToLinear } from '@render-riff/gpu-pass';
 import { createSceneLights, sceneLightRecords, syncSceneLights } from './scene-lights';
 
-const empty = (): Scene => ({ version: 1, entities: [] });
-const light = (id: string, l: Entity['components']['light'], t: Entity['transform']): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: t,
-  components: { light: l },
-});
+const empty = (): Scene => ({ version: 2, entities: [] });
+/** A401: `l` is the v1-style light (kind = the sub-type, the rest = the actor data). */
+type LightIn = { kind: string } & Record<string, unknown>;
+const light = (id: string, l: LightIn, t: Entity['transform']): Entity => {
+  const { kind, ...data } = l;
+  return {
+    id,
+    name: id,
+    parent: null,
+    transform: t,
+    actor: { type: 'light', sub: kind, data },
+    components: {},
+  };
+};
 
 describe('scene lights (T414)', () => {
   it('the default scene has one directional light pointing from its +Z axis', () => {
@@ -25,7 +31,7 @@ describe('scene lights (T414)', () => {
 
   it('linearises the sRGB colour, takes point positions, resolves param intensities each frame', () => {
     const s: Scene = {
-      version: 1,
+      version: 2,
       entities: [
         light(
           'p',
@@ -74,7 +80,7 @@ describe('scene lights: shadow light (T415)', () => {
   });
   it('the first directional light without castShadows: false casts; absent = on', () => {
     const scene: Scene = {
-      version: 1,
+      version: 2,
       entities: [
         light('p', { kind: 'point', color: [1, 1, 1], intensity: 1 }, id),
         light(
@@ -88,7 +94,7 @@ describe('scene lights: shadow light (T415)', () => {
     const s = createSceneLights();
     syncSceneLights(s, { scene, runtime: empty(), revision: 1 });
     expect(s.list.shadow).toBe(2);
-    const none: Scene = { version: 1, entities: scene.entities.slice(0, 2) };
+    const none: Scene = { version: 2, entities: scene.entities.slice(0, 2) };
     syncSceneLights(s, { scene: none, runtime: empty(), revision: 2 });
     expect(s.list.shadow).toBe(-1);
   });
@@ -100,10 +106,10 @@ describe('scene lights: unreadable light fields (R411, review 4b A1)', () => {
     r: [0, 0, 0, 1] as [number, number, number, number],
     s: [1, 1, 1] as [number, number, number],
   };
-  const bad = (l: unknown): Entity['components']['light'] => l as Entity['components']['light'];
+  const bad = (l: unknown): LightIn => l as LightIn;
   it('skips a light without intensity / colour (no throw), keeps the good ones, warns once per entity', () => {
     const scene: Scene = {
-      version: 1,
+      version: 2,
       entities: [
         light('empty', bad({}), id),
         light('noIntensity', bad({ kind: 'directional', color: [1, 1, 1] }), id),
@@ -128,7 +134,7 @@ describe('scene lights: unreadable light fields (R411, review 4b A1)', () => {
   });
   it('an unresolved or non-finite param intensity packs as 1, not NaN', () => {
     const scene: Scene = {
-      version: 1,
+      version: 2,
       entities: [light('p', { kind: 'point', color: [1, 1, 1], intensity: { param: 'x.k' } }, id)],
     };
     const { lights } = sceneLightRecords({ scene, runtime: empty(), revision: 1 }, () => NaN);

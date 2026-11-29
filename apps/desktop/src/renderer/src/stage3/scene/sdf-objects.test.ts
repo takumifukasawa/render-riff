@@ -8,17 +8,19 @@ const sdf = (id: string, map: string, extra: Partial<Entity> = {}, enabled?: boo
   name: id,
   parent: null,
   transform: { t: [1, 2, 3], r: [0, 0, 0, 1], s: [2, 2, 2] },
-  components: {
-    sdf: {
+  actor: {
+    type: 'sdf',
+    data: {
       map,
       size: [0.5, 0.25, 0.5],
       color: [0.5, 1, 0],
       ...(enabled === undefined ? {} : { enabled }),
     },
   },
+  components: {},
   ...extra,
 });
-const scene = (entities: Entity[]): Scene => ({ version: 1, entities });
+const scene = (entities: Entity[]): Scene => ({ version: 2, entities });
 
 describe('sdf objects from the scene (T416)', () => {
   it('every enabled sdf entity of both layers, world matrix, linear colour, distinct files', () => {
@@ -63,6 +65,7 @@ describe('sdf objects from the scene (T416)', () => {
       name: 'p',
       parent: null,
       transform: { t: [10, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+      actor: { type: 'empty', data: {} },
       components: {},
     };
     syncSdfObjects(o, {

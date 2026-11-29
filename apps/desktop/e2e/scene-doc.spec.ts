@@ -28,7 +28,8 @@ const cube = (id: string, parent: string | null = null): Entity => ({
   name: id,
   parent,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  components: { mesh: { primitive: 'cube', color: [1, 0.5, 0] } },
+  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0.5, 0] } },
+  components: {},
 });
 
 /** The output mirror shows exactly the editor's document (both layers). */
@@ -64,7 +65,7 @@ test('editor edits reach the output; the scene survives a restart; a bad file fa
       await expect.poll(async () => (await state(editor))?.origin).toBe('created');
       expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({
         kind: 'render-riff.scene',
-        version: 1,
+        version: 2,
         // SC02: the default scene holds the particles / grid / capture source entities
         scene: defaultScene(),
       });
@@ -80,7 +81,7 @@ test('editor edits reach the output; the scene survives a restart; a bad file fa
       });
       await apply(
         editor,
-        [{ op: 'add', entities: [{ ...cube('spark'), components: {} }] }],
+        [{ op: 'add', entities: [{ ...cube('spark'), actor: { type: 'empty', data: {} } }] }],
         'runtime',
       );
       await expectInSync(editor, output);
@@ -95,7 +96,7 @@ test('editor edits reach the output; the scene survives a restart; a bad file fa
       );
       await editor.evaluate(() => window.__renderRiffTest!.scene!.redo!());
       await apply(editor, [
-        { op: 'set', id: 'a', path: ['components', 'mesh', 'color'], value: [0, 1, 0] },
+        { op: 'set', id: 'a', path: ['actor', 'data', 'color'], value: [0, 1, 0] },
       ]);
       await expectInSync(editor, output);
       expected = (await state(editor))!.scene;

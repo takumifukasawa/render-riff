@@ -26,11 +26,12 @@ const sdf = (id: string, map: string): Entity => ({
   name: id,
   parent: null,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  components: { sdf: { map, size: [0.5, 0.5, 0.5], color: [1, 1, 1] } },
+  actor: { type: 'sdf', data: { map, size: [0.5, 0.5, 0.5], color: [1, 1, 1] } },
+  components: {},
 });
 /** `n` SDF objects, each with its own map file (none of them the default sphere). */
 const sdfScene = (n: number): Scene => ({
-  version: 1,
+  version: 2,
   entities: Array.from({ length: n }, (_, i) => sdf(`s${i}`, `m${i}.glsl`)),
 });
 const make = (s: Scene): { store: EditorScene; log: ConsoleLog } => {
@@ -47,7 +48,7 @@ describe('refused scene edits (R415)', () => {
   it('explains the op applier messages in plain words', () => {
     expect(
       explainSceneOpError(
-        'set components.sdf.map: entity s3: too many SDF map files (limit 16 distinct files per scene)',
+        'set actor.data.map: entity s3: too many SDF map files (limit 16 distinct files per scene)',
       ),
     ).toEqual({
       kind: 'sdf-map-cap',
@@ -76,14 +77,14 @@ describe('refused scene edits (R415)', () => {
     const s0 = sdfScene(MAX_SDF_MAP_FILES);
     const { store, log } = make({ ...s0, entities: [...s0.entities, sdf('x', 'm0.glsl')] });
     // a file already in use is fine, a new one would be the 17th
-    expect(setEntityValue(store, 'x', ['components', 'sdf', 'map'], 'm1.glsl', 'Set SDF map')).toBe(
+    expect(setEntityValue(store, 'x', ['actor', 'data', 'map'], 'm1.glsl', 'Set SDF map')).toBe(
       true,
     );
     expect(log.lines).toHaveLength(0);
-    expect(
-      setEntityValue(store, 'x', ['components', 'sdf', 'map'], 'new.glsl', 'Set SDF map'),
-    ).toBe(false);
-    expect(store.doc.scene.entities.at(-1)!.components.sdf!.map).toBe('m1.glsl');
+    expect(setEntityValue(store, 'x', ['actor', 'data', 'map'], 'new.glsl', 'Set SDF map')).toBe(
+      false,
+    );
+    expect(store.doc.scene.entities.at(-1)!.actor.data['map']).toBe('m1.glsl');
     expect(log.lines).toHaveLength(1);
     expect(log.lines[0]).toMatchObject({ level: 'warn', source: 'scene' });
     expect(log.lines[0]!.message).toBe(
@@ -118,8 +119,8 @@ describe('refused scene edits (R415)', () => {
 
   it('any other validation failure is a Console line too (the reason quoted)', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { store, log } = make({ version: 1, entities: [cubeEntity('a', 'A', null)] });
-    expect(setEntityValue(store, 'a', ['components', 'mesh', 'primitive'], 'nope')).toBe(false);
+    const { store, log } = make({ version: 2, entities: [cubeEntity('a', 'A', null)] });
+    expect(setEntityValue(store, 'a', ['actor', 'sub'], 'nope')).toBe(false);
     expect(log.lines).toHaveLength(1);
     expect(log.lines[0]!.message).toMatch(/^Edit was not applied: the scene would not be valid \(/);
     // not an SDF map refusal: nothing for the inspector's SDF section
@@ -128,7 +129,7 @@ describe('refused scene edits (R415)', () => {
 
   it('edits while a drag is open: refused, one Console line per drag', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { store, log } = make({ version: 1, entities: [cubeEntity('a', 'A', null)] });
+    const { store, log } = make({ version: 2, entities: [cubeEntity('a', 'A', null)] });
     const drag = beginValueDrag(store, 'a', ['transform', 't', 0], 'Drag x')!;
     expect(drag).not.toBeNull();
     drag.update(1);

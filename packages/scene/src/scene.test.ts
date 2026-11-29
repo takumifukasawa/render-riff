@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildIndex,
   composeTRS,
+  findByActor,
   findByComponent,
   traverse,
   worldMatrices,
@@ -24,9 +25,10 @@ const ent = (
   name: id,
   parent,
   transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: { type: 'empty', data: {} },
   components: {},
 });
-const scene = (entities: Entity[]): Scene => ({ version: 1, entities });
+const scene = (entities: Entity[]): Scene => ({ version: 2, entities });
 
 describe('hierarchy', () => {
   it('indexes children and orders parents first', () => {
@@ -54,26 +56,29 @@ describe('hierarchy', () => {
     const m = composeTRS([1, 2, 3], [0, 0, 0, 1], [2, 3, 4]);
     expect([m[0], m[5], m[10], m[12], m[13], m[14], m[15]]).toEqual([2, 3, 4, 1, 2, 3, 1]);
   });
-  it('finds by component type', () => {
+  it('finds by actor type (A401) and by component type', () => {
     const a = ent('a', null);
-    a.components.light = {
-      kind: 'point',
-      color: [1, 1, 1],
-      intensity: { param: 'scene.lightGain' },
+    a.actor = {
+      type: 'light',
+      sub: 'point',
+      data: { color: [1, 1, 1], intensity: { param: 'scene.lightGain' } },
     };
-    const found = findByComponent(scene([a, ent('b', null)]), 'light');
-    expect(found.map((f) => f.entity.id)).toEqual(['a']);
+    const b = ent('b', null);
+    b.components['camera'] = { fov: 1, near: 0.1, far: 100, role: 'game' };
+    const found = findByActor(scene([a, b]), 'light');
+    expect(found.map((f) => [f.entity.id, f.sub])).toEqual([['a', 'point']]);
+    expect(findByComponent(scene([a, b]), 'camera').map((f) => f.entity.id)).toEqual(['b']);
   });
   it('scene state round-trips through JSON', () => {
     const a = ent('a', null);
-    a.components.camera = { fov: 1, near: 0.1, far: 100, role: 'game' };
+    a.components['camera'] = { fov: 1, near: 0.1, far: 100, role: 'game' };
     const s = scene([a]);
     expect(JSON.parse(JSON.stringify(s))).toEqual(s);
   });
 });
 
 describe('behaviour runner', () => {
-  it('start once, fixedUpdate per step, update per frame; unregistered types skipped', () => {
+  it('start once, fixedUpdate per step, update per frame; for the actor type and components', () => {
     const calls: string[] = [];
     const reg = createBehaviourRegistry<{ tag: string }>();
     registerBehaviour(reg, 'mesh', {
@@ -81,21 +86,31 @@ describe('behaviour runner', () => {
       fixedUpdate: (_c, e, _m, dt) => calls.push(`fixed ${e.id} ${dt}`),
       update: (_c, e, _m, t, d) => calls.push(`update ${e.id} ${t} ${d}`),
     });
+    registerBehaviour(reg, 'spin', {
+      update: (_c, e, d) => calls.push(`spin ${e.id} ${String(d['rate'])}`),
+    });
     const a = ent('a', null);
-    a.components.mesh = { primitive: 'cube', color: [1, 1, 1] };
-    a.components.sdf = { map: 'sphere.glsl', size: [1, 1, 1], color: [1, 1, 1] };
-    const r = createBehaviourRunner(reg, scene([a]), { tag: 'x' });
+    a.actor = { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } };
+    a.components['spin'] = { rate: 2 };
+    const b = ent('b', null); // an empty actor: no behaviour
+    const r = createBehaviourRunner(reg, scene([a, b]), { tag: 'x' });
     fixedUpdateBehaviours(r, 0.5);
     fixedUpdateBehaviours(r, 0.5);
     updateBehaviours(r, 1, 0.1);
-    expect(calls).toEqual(['start a x', 'fixed a 0.5', 'fixed a 0.5', 'update a 1 0.1']);
+    expect(calls).toEqual([
+      'start a x',
+      'fixed a 0.5',
+      'fixed a 0.5',
+      'update a 1 0.1',
+      'spin a 2',
+    ]);
   });
   it('re-starts an entity that was removed and added again', () => {
     const calls: string[] = [];
     const reg = createBehaviourRegistry();
     registerBehaviour(reg, 'mesh', { start: (_c, e) => calls.push(e.id) });
     const a = ent('a', null);
-    a.components.mesh = { primitive: 'cube', color: [1, 1, 1] };
+    a.actor = { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } };
     const r = createBehaviourRunner(reg, scene([a]), undefined);
     updateBehaviours(r, 0, 0);
     setBehaviourScene(r, scene([]));

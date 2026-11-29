@@ -23,6 +23,8 @@ import {
   type SceneLayer,
   type SceneOp,
 } from '@render-riff/scene';
+// A401: registers the built-in extensions' scene types before any edit is validated
+import './app-registry';
 
 export type SceneChange =
   { kind: 'ops'; layer: SceneLayer; ops: SceneOp[] } | { kind: 'commit' } | { kind: 'reset' };

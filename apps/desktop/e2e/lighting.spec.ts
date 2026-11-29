@@ -43,7 +43,8 @@ const cube = (id: string, t: Vec3): Entity => ({
   name: id,
   parent: null,
   transform: { t, r: [0, 0, 0, 1], s: [0.8, 0.8, 0.8] },
-  components: { mesh: { primitive: 'cube', color: CUBE_COLOR } },
+  actor: { type: 'mesh', sub: 'cube', data: { color: CUBE_COLOR } },
+  components: {},
 });
 
 test.describe.configure({ mode: 'serial' });
@@ -104,13 +105,13 @@ test('T414: deferred lighting of scene cubes (G-buffer, light direction / colour
           ops.color && {
             op: 'set' as const,
             id: 'sun',
-            path: ['components', 'light', 'color'],
+            path: ['actor', 'data', 'color'],
             value: ops.color,
           },
           ops.intensity !== undefined && {
             op: 'set' as const,
             id: 'sun',
-            path: ['components', 'light', 'intensity'],
+            path: ['actor', 'data', 'intensity'],
             value: ops.intensity,
           },
         ].filter((x): x is Exclude<typeof x, false | undefined> => !!x),
@@ -250,27 +251,31 @@ test('T414: deferred lighting of scene cubes (G-buffer, light direction / colour
     await toLayout(editor, 'production');
     await activateTab(editor, 'Hierarchy');
     await editor.getByTestId('hierarchy-row-sun').click();
-    await expect(editor.getByTestId('inspector-section-entity-c-light')).toBeVisible();
-    await expect(editor.getByTestId('inspector-light-kind-directional')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    const sunLight = async () =>
-      (await state(page))?.scene.entities.find((e) => e.id === 'sun')?.components.light;
+    await expect(editor.getByTestId('inspector-section-entity-a-light')).toBeVisible();
+    // A401: the header shows the type; the sub-type (directional / point) is a dropdown
+    await expect(editor.getByTestId('inspector-actor-type')).toHaveText('Light');
+    await expect(editor.getByTestId('inspector-actor-sub')).toHaveValue('directional');
+    const sunActor = async () =>
+      (await state(page))?.scene.entities.find((e) => e.id === 'sun')?.actor;
+    const sunLight = async () => (await sunActor())?.data;
     const intensity = editor.getByTestId('inspector-light-intensity');
     await intensity.click();
     await editor.keyboard.type('1.5');
     await editor.keyboard.press('Enter');
-    await expect.poll(async () => (await sunLight())?.intensity).toBe(1.5);
+    await expect.poll(async () => (await sunLight())?.['intensity']).toBe(1.5);
     await expect
       .poll(async () => (await page.evaluate(() => window.__renderRiffStage3!.lights())).data[0])
       .toBeCloseTo(1.5, 5);
     await editor.getByTestId('inspector-light-color-g').click();
     await editor.keyboard.type('0');
     await editor.keyboard.press('Enter');
-    await expect.poll(async () => (await sunLight())?.color).toEqual([1, 0, 1]);
-    await editor.getByTestId('inspector-light-kind-point').click();
-    await expect.poll(async () => (await sunLight())?.kind).toBe('point');
+    await expect.poll(async () => (await sunLight())?.['color']).toEqual([1, 0, 1]);
+    await editor.getByTestId('inspector-actor-sub').selectOption('point');
+    await expect.poll(async () => (await sunActor())?.sub).toBe('point');
+    // switching keeps the shared values (colour, intensity); one undo step brings it back
+    expect((await sunLight())?.['intensity']).toBe(1.5);
+    expect(await editor.evaluate(() => window.__renderRiffTest!.scene!.undo!())).toBe(true);
+    await expect.poll(async () => (await sunActor())?.sub).toBe('directional');
   } finally {
     await app.close();
   }

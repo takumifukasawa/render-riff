@@ -14,9 +14,10 @@ const ent = (id: string, parent: string | null = null): Entity => ({
   name: id,
   parent,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: { type: 'empty', data: {} },
   components: {},
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 1, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 2, entities });
 const ids = (s: Scene) => s.entities.map((e) => `${e.id}<${e.parent ?? '-'}`);
 /** Apply `op`, then its inverse: back to `s` (deep equal), and `s` itself never mutated. */
 const roundTrip = (s: Scene, op: SceneOp): Scene => {
@@ -40,13 +41,28 @@ describe('set', () => {
     const add: SceneOp = {
       op: 'set',
       id: 'a',
-      path: ['components', 'mesh'],
-      value: { primitive: 'cube', color: [1, 0, 0] },
+      path: ['components', 'camera'],
+      value: { fov: 1, near: 0.1, far: 10, role: 'game' },
     };
     const s = roundTrip(base, add);
-    expect(s.entities[0]!.components.mesh).toEqual({ primitive: 'cube', color: [1, 0, 0] });
-    const removed = roundTrip(s, { op: 'set', id: 'a', path: ['components', 'mesh'] });
-    expect('mesh' in removed.entities[0]!.components).toBe(false);
+    expect(s.entities[0]!.components['camera']).toEqual({
+      fov: 1,
+      near: 0.1,
+      far: 10,
+      role: 'game',
+    });
+    const removed = roundTrip(s, { op: 'set', id: 'a', path: ['components', 'camera'] });
+    expect('camera' in removed.entities[0]!.components).toBe(false);
+  });
+  it('A401: switches the actor (type / sub-type / data) with one set and inverts it', () => {
+    const s = roundTrip(base, {
+      op: 'set',
+      id: 'a',
+      path: ['actor'],
+      value: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
+    });
+    expect(s.entities[0]!.actor.type).toBe('mesh');
+    roundTrip(s, { op: 'set', id: 'a', path: ['actor', 'data', 'color', 2], value: 1 });
   });
   it('sets name and source', () => {
     expect(
@@ -70,7 +86,7 @@ describe('set', () => {
     ['an empty path', { op: 'set', id: 'a', path: [], value: 1 }],
     [
       'a missing intermediate key',
-      { op: 'set', id: 'a', path: ['components', 'mesh', 'color'], value: [1, 1, 1] },
+      { op: 'set', id: 'a', path: ['components', 'camera', 'fov'], value: 1 },
     ],
     ['an index out of range', { op: 'set', id: 'a', path: ['transform', 't', 3], value: 1 }],
     ['a string key into an array', { op: 'set', id: 'a', path: ['transform', 't', 'x'], value: 1 }],
@@ -79,7 +95,13 @@ describe('set', () => {
       { op: 'set', id: 'a', path: ['transform', 't', 0], value: 'x' },
     ],
     ['a non-finite number', { op: 'set', id: 'a', path: ['transform', 't', 0], value: Number.NaN }],
-    ['an unknown component type', { op: 'set', id: 'a', path: ['components', 'nope'], value: {} }],
+    [
+      'an actor type as a component',
+      { op: 'set', id: 'a', path: ['components', 'mesh'], value: { color: [1, 1, 1] } },
+    ],
+    ['data of another actor type', { op: 'set', id: 'a', path: ['actor', 'type'], value: 'mesh' }],
+    ['an unregistered actor type', { op: 'set', id: 'a', path: ['actor', 'type'], value: 'nope' }],
+    ['deleting the actor', { op: 'set', id: 'a', path: ['actor'] }],
     ['a prototype key', { op: 'set', id: 'a', path: ['components', '__proto__'], value: {} }],
     ['deleting a required key', { op: 'set', id: 'a', path: ['transform'] }],
   ])('rejects %s and leaves the scene unchanged', (_what, op) => {
@@ -88,7 +110,7 @@ describe('set', () => {
   it("R415: refuses a map change that would be the scene's 17th distinct SDF map file", () => {
     const sdf = (id: string, map: string): Entity => ({
       ...ent(id),
-      components: { sdf: { map, size: [0.5, 0.5, 0.5], color: [1, 1, 1] } },
+      actor: { type: 'sdf', data: { map, size: [0.5, 0.5, 0.5], color: [1, 1, 1] } },
     });
     const s = scene(
       ...Array.from({ length: MAX_SDF_MAP_FILES }, (_, i) => sdf(`s${i}`, `m${i}.glsl`)),
@@ -97,11 +119,11 @@ describe('set', () => {
     const set = (id: string, map: string): SceneOp => ({
       op: 'set',
       id,
-      path: ['components', 'sdf', 'map'],
+      path: ['actor', 'data', 'map'],
       value: map,
     });
     // a file in use, or replacing the only user of a file, keeps 16
-    expect(applySceneOp(s, set('x', 'm1.glsl')).scene.entities.at(-1)!.components.sdf!.map).toBe(
+    expect(applySceneOp(s, set('x', 'm1.glsl')).scene.entities.at(-1)!.actor.data['map']).toBe(
       'm1.glsl',
     );
     expect(() => applySceneOp(s, set('s1', 'new.glsl'))).not.toThrow();
@@ -110,7 +132,7 @@ describe('set', () => {
       applySceneOp(s, {
         op: 'set',
         id: 'x',
-        path: ['components', 'sdf'],
+        path: ['actor', 'data'],
         value: { map: 'n.glsl', size: [1, 1, 1], color: [1, 1, 1] },
       }),
     ).toThrow(/too many SDF map files/);

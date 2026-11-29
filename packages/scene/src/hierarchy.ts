@@ -1,5 +1,5 @@
 import { localMatrix, multiply, type Mat4 } from './math';
-import type { ComponentMap, ComponentType, Entity, Scene } from './types';
+import type { ActorDataMap, ComponentDataMap, Entity, JsonObject, Scene } from './types';
 
 export interface SceneIndex {
   byId: Map<string, Entity>;
@@ -49,27 +49,56 @@ export function worldMatrices(
   return out;
 }
 
-export function findByComponent<K extends ComponentType>(
+/** A401: every entity whose actor is of `type`, with its data and sub-type, in scene order. */
+export function findByActor<K extends string>(
   scene: Scene,
   type: K,
-): { entity: Entity; component: ComponentMap[K] }[] {
-  const out: { entity: Entity; component: ComponentMap[K] }[] = [];
+): {
+  entity: Entity;
+  data: K extends keyof ActorDataMap ? ActorDataMap[K] : JsonObject;
+  sub: string | undefined;
+}[] {
+  type D = K extends keyof ActorDataMap ? ActorDataMap[K] : JsonObject;
+  const out: { entity: Entity; data: D; sub: string | undefined }[] = [];
+  for (const entity of scene.entities)
+    if (entity.actor.type === type)
+      out.push({ entity, data: entity.actor.data as unknown as D, sub: entity.actor.sub });
+  return out;
+}
+
+/** The actor data of `e` when its actor is of `type`, else undefined. */
+export function actorData<K extends keyof ActorDataMap>(
+  e: Entity,
+  type: K,
+): ActorDataMap[K] | undefined {
+  return e.actor.type === type ? (e.actor.data as unknown as ActorDataMap[K]) : undefined;
+}
+
+/** Every entity carrying component `type` (extra components, not actors), in scene order. */
+export function findByComponent<K extends string>(
+  scene: Scene,
+  type: K,
+): {
+  entity: Entity;
+  component: K extends keyof ComponentDataMap ? ComponentDataMap[K] : JsonObject;
+}[] {
+  type C = K extends keyof ComponentDataMap ? ComponentDataMap[K] : JsonObject;
+  const out: { entity: Entity; component: C }[] = [];
   for (const entity of scene.entities) {
-    const component = entity.components[type] as ComponentMap[K] | undefined;
-    if (component !== undefined) out.push({ entity, component });
+    const component = entity.components[type];
+    if (component !== undefined) out.push({ entity, component: component as unknown as C });
   }
   return out;
 }
 
-/** A component is on unless it carries `enabled: false` (SC02: `grid`, `captureSource`, `vfxLane`). */
+/** Actor data / a component is on unless it carries `enabled: false` (SC02). */
 export function componentEnabled(component: unknown): boolean {
   return (component as { enabled?: unknown } | null)?.enabled !== false;
 }
 
-/** T416: every SDF map file referenced by an `sdf` component in these layers (enabled or not). */
+/** T416: every SDF map file referenced by an `sdf` actor in these layers (enabled or not). */
 export function sdfMapFiles(layers: readonly Scene[]): string[] {
   const files = new Set<string>();
-  for (const s of layers)
-    for (const { component } of findByComponent(s, 'sdf')) files.add(component.map);
+  for (const s of layers) for (const { data } of findByActor(s, 'sdf')) files.add(data.map);
   return [...files];
 }

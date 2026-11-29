@@ -10,13 +10,14 @@ import {
 } from '../src';
 
 export const exampleScene: Scene = {
-  version: 1,
+  version: 2,
   entities: [
     {
       id: 'rig',
       name: 'Rig',
       parent: null,
       transform: { t: [0, 1, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+      actor: { type: 'empty', data: {} },
       components: {},
     },
     {
@@ -24,7 +25,8 @@ export const exampleScene: Scene = {
       name: 'Cube',
       parent: 'rig',
       transform: { t: [2, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-      components: { mesh: { primitive: 'cube', color: [1, 0.5, 0.2] } },
+      actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0.5, 0.2] } },
+      components: {},
     },
   ],
 };

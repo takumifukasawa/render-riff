@@ -13,12 +13,16 @@
  */
 import {
   componentEnabled,
+  componentTypeDef,
+  isMissingActor,
   isPlainObject,
   SceneOpError,
+  switchedSubActor,
   type Scene,
   type SceneOp,
   type ScenePath,
 } from '@render-riff/scene';
+import { appSceneRegistry } from './app-registry';
 import {
   applyEditorScene,
   beginEditorScene,
@@ -32,12 +36,12 @@ import {
   baseNameOf,
   defaultIdOf,
   duplicateOp,
-  entityOfKind,
+  entityOfPreset,
+  isAddPreset,
   moveOp,
   newEntityId,
   topLevelIds,
   uniqueName,
-  type AddKind,
   type DropTarget,
   type MoveResult,
 } from './scene-tree';
@@ -81,13 +85,15 @@ function transact<T>(
 }
 
 /**
- * Add an entity of `kind` (R412: the Hierarchy's Add menu) under `parent` (an authored entity;
- * null / runtime / missing = the root), named "<Kind>" (or "<Kind> 1", ... unique among the
- * scene's names). A kind with a default entity (lights, grid, particles, capture source) takes
- * that default's reserved id back when it is free, so a deleted default comes back as it was;
- * otherwise a fresh id (never a reserved one). One undo step; returns the id.
+ * Add an entity of Add-menu preset `kind` (R412 / A401: the Hierarchy's Add menu, presets from
+ * the registry) under `parent` (an authored entity; null / runtime / missing = the root), named
+ * "<Label>" (or "<Label> 1", ... unique among the scene's names). A preset with a default entity
+ * (lights, grid, particles, iPhone source) takes that default's reserved id back when it is free,
+ * so a deleted default comes back as it was; otherwise a fresh id (never a reserved one). One
+ * undo step; returns the id.
  */
-export function addEntity(s: EditorScene, kind: AddKind, parent: string | null): string | null {
+export function addEntity(s: EditorScene, kind: string, parent: string | null): string | null {
+  if (!isAddPreset(kind)) return null;
   const p = parent !== null && isAuthored(s.doc.scene, parent) ? parent : null;
   const taken = allIds(s);
   const d = defaultIdOf(kind);
@@ -98,7 +104,7 @@ export function addEntity(s: EditorScene, kind: AddKind, parent: string | null):
     s.doc.scene.entities.map((e) => e.name),
   );
   return transact(s, `Add ${base}`, null, () => {
-    applyEditorScene(s, { op: 'add', entities: [entityOfKind(kind, id, name, p)] });
+    applyEditorScene(s, { op: 'add', entities: [entityOfPreset(kind, id, name, p)] });
     return id;
   });
 }
@@ -126,9 +132,15 @@ export function deleteEntities(s: EditorScene, ids: readonly string[]): boolean 
   );
 }
 
-/** Duplicate the authored entities `ids` with their subtrees, fresh ids (one step). New root ids. */
+/**
+ * Duplicate the authored entities `ids` with their subtrees, fresh ids (one step). New root ids.
+ * A401: a Missing actor is not duplicated (0015: only rename / reparent / delete).
+ */
 export function duplicateEntities(s: EditorScene, ids: readonly string[]): string[] | null {
-  const top = topLevelIds(s.doc.scene, ids);
+  const top = topLevelIds(s.doc.scene, ids).filter((id) => {
+    const e = s.doc.scene.entities.find((x) => x.id === id);
+    return e !== undefined && !isMissingActor(appSceneRegistry, e);
+  });
   if (top.length === 0) return null;
   return transact(s, 'Duplicate', null, () => {
     const roots: string[] = [];
@@ -185,10 +197,23 @@ export function setEntityValue(
 }
 
 /**
- * Switch a component on / off (`components.<type>.enabled`, SC05: grid / captureSource / vfxLane):
- * one step. An absent `enabled` counts as on (`componentEnabled`), so setting it on is a no-op
- * there; a no-op, a missing entity or component, or a refused op records nothing.
+ * Switch an actor on / off (`actor.data.enabled`, SC05 / A401: grid, iPhone source, particles,
+ * SDF objects): one step. An absent `enabled` counts as on (`componentEnabled`), so setting it on
+ * is a no-op there; a no-op, a missing entity or a refused op records nothing.
  */
+export function setActorEnabled(s: EditorScene, id: string, enabled: boolean): boolean {
+  const e = s.doc.scene.entities.find((x) => x.id === id);
+  if (!e || componentEnabled(e.actor.data) === enabled) return false;
+  return setEntityValue(
+    s,
+    id,
+    ['actor', 'data', 'enabled'],
+    enabled,
+    `${enabled ? 'Enable' : 'Disable'} ${e.actor.type}`,
+  );
+}
+
+/** Switch a component on / off (`components.<type>.enabled`): one step, as `setActorEnabled`. */
 export function setComponentEnabled(
   s: EditorScene,
   id: string,
@@ -196,7 +221,7 @@ export function setComponentEnabled(
   enabled: boolean,
 ): boolean {
   const e = s.doc.scene.entities.find((x) => x.id === id);
-  const c = e && (e.components as Record<string, unknown>)[type];
+  const c = e?.components[type];
   if (!isPlainObject(c) || componentEnabled(c) === enabled) return false;
   return setEntityValue(
     s,
@@ -205,6 +230,38 @@ export function setComponentEnabled(
     enabled,
     `${enabled ? 'Enable' : 'Disable'} ${type}`,
   );
+}
+
+/**
+ * A401: switch the actor's sub-type (inspector header, e.g. Light Directional -> Point): ONE set
+ * of `actor` (one undo step); the id, transform and components stay, the data keeps the values
+ * both sub-types share and takes the new sub-type's defaults for the rest (`switchedSubActor`).
+ */
+export function setActorSubType(s: EditorScene, id: string, sub: string): boolean {
+  const e = s.doc.scene.entities.find((x) => x.id === id);
+  if (!e || e.actor.sub === sub || isMissingActor(appSceneRegistry, e)) return false;
+  let actor;
+  try {
+    actor = switchedSubActor(appSceneRegistry, e, sub);
+  } catch {
+    return false;
+  }
+  return setEntityValue(s, id, ['actor'], actor, 'Set type');
+}
+
+/** A401: add a registered component (its default data) to an authored entity: one step. */
+export function addComponent(s: EditorScene, id: string, type: string): boolean {
+  const def = componentTypeDef(appSceneRegistry, type);
+  const e = s.doc.scene.entities.find((x) => x.id === id);
+  if (!def || !e || type in e.components) return false;
+  return setEntityValue(s, id, ['components', type], def.defaultData(), `Add ${def.label}`);
+}
+
+/** A401: remove a component (one step); the applier refuses a required one (reported). */
+export function removeComponent(s: EditorScene, id: string, type: string): boolean {
+  const e = s.doc.scene.entities.find((x) => x.id === id);
+  if (!e || !(type in e.components)) return false;
+  return setEntityValue(s, id, ['components', type], undefined, `Remove ${type}`);
 }
 
 /**

@@ -12,6 +12,7 @@
  * come back as origin `unreadable` (same substitute scene), which the editor shows with an error
  * and never saves over (scene-boot.ts).
  */
+import { constants as fsConstants } from 'node:fs';
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
@@ -83,9 +84,16 @@ export async function readSceneFile(
     return fallback(`could not be read (${String(e)})`, false);
   }
   const r = parseSceneFile(text);
-  return r.ok
-    ? { name, scene: r.scene, origin: 'file' }
-    : fallback(`is unusable: ${r.problem}`, true);
+  if (!r.ok) return fallback(`is unusable: ${r.problem}`, true);
+  if (r.migratedFrom === undefined) return { name, scene: r.scene, origin: 'file' };
+  // A401: an older version, migrated; the editor saves it back as the current version, so keep
+  // the old file next to it first (never replaced: the first copy is the original)
+  const keep = `${path}.v${r.migratedFrom}`;
+  await copyFile(path, keep, fsConstants.COPYFILE_EXCL).catch(() => undefined);
+  log(
+    `[scene] scene file ${path} is version ${r.migratedFrom}: migrated (old file kept at ${keep})`,
+  );
+  return { name, scene: r.scene, origin: 'file', migratedFrom: r.migratedFrom };
 }
 
 let tmpSeq = 0;

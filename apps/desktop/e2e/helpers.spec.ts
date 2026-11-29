@@ -239,7 +239,8 @@ test('V401: helpers only in the scene view, after post (bloom does not touch the
       name: 'Helper cube',
       parent: null,
       transform: { t: [0.5, 0, 0], r: [0, 0, 0, 1], s: [0.8, 0.8, 0.8] },
-      components: { mesh: { primitive: 'cube', color: [0, 0, 1] } },
+      actor: { type: 'mesh', sub: 'cube', data: { color: [0, 0, 1] } },
+      components: {},
     };
     await apply(editor, [{ op: 'add', entities: [cube] }]);
     await expect

@@ -14,7 +14,7 @@ import {
   sceneWorlds,
 } from './gizmo-scene';
 
-const scene = (...entities: Entity[]): Scene => ({ version: 1, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 2, entities });
 const down = (x: number, z: number): Ray => ({ o: [x, 10, z], d: [0, -1, 0] });
 const q = Math.SQRT1_2;
 
@@ -32,7 +32,8 @@ function setup() {
     name: 'Grid',
     parent: null,
     transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    components: { grid: { enabled: true } },
+    actor: { type: 'grid', data: { enabled: true } },
+    components: {},
   };
   const store = createEditorScene('main', scene(parent, child, empty));
   return { store };
@@ -65,8 +66,9 @@ describe('gizmo on the scene document (SC04)', () => {
     const sdf = (id: string, x: number, enabled?: boolean): Entity => ({
       ...sdfEntity(id, id, null),
       transform: { t: [x, 0, 0], r: [0, 0, 0, 1], s: [2, 1, 1] },
-      components: {
-        sdf: {
+      actor: {
+        type: 'sdf',
+        data: {
           map: 'sphere.glsl',
           size: [0.25, 0.5, 0.5],
           color: [1, 1, 1],

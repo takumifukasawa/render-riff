@@ -11,22 +11,24 @@ import {
   SceneOpError,
   validateScene,
   isSdfMapFile,
+  IPHONE_SOURCE_ACTOR,
   type Entity,
   type Scene,
 } from './index';
 
-const ent = (components: Record<string, unknown>): Entity =>
+const ent = (actor: Record<string, unknown>): Entity =>
   ({
     id: 'a',
     name: 'a',
     parent: null,
     transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    components,
-  }) as Entity;
-const scene = (e: Entity): Scene => ({ version: 1, entities: [e] });
+    actor,
+    components: {},
+  }) as unknown as Entity;
+const scene = (e: Entity): Scene => ({ version: 2, entities: [e] });
 
-describe('default scene (SC02)', () => {
-  it('validates and holds the particles, grid, capture source and (T414) light entities', () => {
+describe('default scene (SC02, A401 actors)', () => {
+  it('validates and holds the particles, grid, capture source and (T414) light actors', () => {
     const s = defaultScene();
     expect(validateScene(s).ok).toBe(true);
     expect(s.entities.map((e) => e.id)).toEqual([
@@ -35,61 +37,70 @@ describe('default scene (SC02)', () => {
       DEFAULT_ENTITY_IDS.captureSource,
       DEFAULT_ENTITY_IDS.sun,
     ]);
-    expect(s.entities[3]!.components.light?.kind).toBe('directional');
-    expect(s.entities[0]!.components.vfxLane).toEqual({ lane: FREE_PARTICLES_LANE, enabled: true });
-    expect(s.entities[1]!.components.grid).toEqual({ enabled: true });
-    expect(s.entities[2]!.components.captureSource).toEqual({ enabled: true });
+    expect(s.entities[3]!.actor).toMatchObject({ type: 'light', sub: 'directional' });
+    expect(s.entities[0]!.actor).toEqual({
+      type: 'particles',
+      data: { lane: FREE_PARTICLES_LANE, enabled: true },
+    });
+    expect(s.entities[1]!.actor).toEqual({ type: 'grid', data: { enabled: true } });
+    expect(s.entities[2]!.actor).toEqual({ type: IPHONE_SOURCE_ACTOR, data: { enabled: true } });
     // fresh copies: editing one never changes the next
-    s.entities[1]!.components.grid!.enabled = false;
-    expect(defaultScene().entities[1]!.components.grid!.enabled).toBe(true);
+    s.entities[1]!.actor.data['enabled'] = false;
+    expect(defaultScene().entities[1]!.actor.data['enabled']).toBe(true);
   });
 });
 
-describe('component validation (SC02)', () => {
-  it('accepts grid / captureSource / vfxLane with and without enabled', () => {
-    for (const c of [
-      { grid: { enabled: true } },
-      { grid: { enabled: false } },
-      { captureSource: { enabled: true } },
-      { vfxLane: { lane: 'pointcloud' } },
-      { vfxLane: { lane: 'free-particles', enabled: false } },
+describe('actor data validation (SC02 fields, A401)', () => {
+  it('accepts grid / particles with and without enabled', () => {
+    for (const a of [
+      { type: 'grid', data: { enabled: true } },
+      { type: 'grid', data: { enabled: false } },
+      { type: 'particles', data: { lane: 'pointcloud' } },
+      { type: 'particles', data: { lane: 'free-particles', enabled: false } },
+      { type: 'empty', data: {} },
+      { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
     ])
-      expect(validateScene(scene(ent(c))).ok, JSON.stringify(c)).toBe(true);
+      expect(validateScene(scene(ent(a))).ok, JSON.stringify(a)).toBe(true);
   });
 
-  it('refuses bad fields with a message naming them', () => {
+  it('refuses bad fields / sub-types with a message naming them', () => {
     const cases: [Record<string, unknown>, RegExp][] = [
-      [{ grid: {} }, /grid\.enabled/],
-      [{ grid: { enabled: 1 } }, /grid\.enabled/],
-      [{ captureSource: { enabled: 'yes' } }, /captureSource\.enabled/],
-      [{ vfxLane: { lane: '' } }, /vfxLane\.lane/],
-      [{ vfxLane: { lane: 3 } }, /vfxLane\.lane/],
-      [{ vfxLane: { lane: 'x', enabled: null } }, /vfxLane\.enabled/],
+      [{ type: 'grid', data: {} }, /grid\.enabled/],
+      [{ type: 'grid', data: { enabled: 1 } }, /grid\.enabled/],
+      [{ type: 'particles', data: { lane: '' } }, /particles\.lane/],
+      [{ type: 'particles', data: { lane: 3 } }, /particles\.lane/],
+      [{ type: 'particles', data: { lane: 'x', enabled: null } }, /particles\.enabled/],
+      [{ type: 'mesh', data: { color: [1, 1, 1] } }, /mesh sub-type/],
+      [{ type: 'mesh', sub: 'cone', data: { color: [1, 1, 1] } }, /mesh sub-type/],
+      [{ type: 'grid', sub: 'x', data: { enabled: true } }, /no sub-types/],
+      [{ type: 'grid' }, /actor\.data/],
+      [{ type: '', data: {} }, /actor\.type/],
+      [{ type: 'grid', data: { enabled: true }, extra: 1 }, /unknown actor key/],
     ];
-    for (const [c, re] of cases) {
-      const r = validateScene(scene(ent(c)));
-      expect(r.ok, JSON.stringify(c)).toBe(false);
+    for (const [a, re] of cases) {
+      const r = validateScene(scene(ent(a)));
+      expect(r.ok, JSON.stringify(a)).toBe(false);
       if (!r.ok) expect(r.problem).toMatch(re);
     }
   });
 
-  it('an edit op that breaks a new component is refused', () => {
+  it('an edit op that breaks actor data is refused', () => {
     const s = defaultScene();
     expect(() =>
       applySceneOp(s, {
         op: 'set',
         id: DEFAULT_ENTITY_IDS.grid,
-        path: ['components', 'grid', 'enabled'],
+        path: ['actor', 'data', 'enabled'],
         value: 'off',
       }),
     ).toThrow(SceneOpError);
     const r = applySceneOp(s, {
       op: 'set',
       id: DEFAULT_ENTITY_IDS.grid,
-      path: ['components', 'grid', 'enabled'],
+      path: ['actor', 'data', 'enabled'],
       value: false,
     });
-    expect(r.scene.entities[1]!.components.grid!.enabled).toBe(false);
+    expect(r.scene.entities[1]!.actor.data['enabled']).toBe(false);
   });
 
   it('componentEnabled: on unless enabled is false', () => {
@@ -105,13 +116,14 @@ describe('default light (T414)', () => {
     for (const d of [DEFAULT_SUN_FROM, [0, 0, 1], [1, 0, 0], [0, -1, 0.2]] as const) {
       const q = rotationFromZ(d);
       const s: Scene = {
-        version: 1,
+        version: 2,
         entities: [
           {
             id: 'l',
             name: 'l',
             parent: null,
             transform: { t: [0, 0, 0], r: q, s: [1, 1, 1] },
+            actor: { type: 'empty', data: {} },
             components: {},
           },
         ],
@@ -125,23 +137,24 @@ describe('default light (T414)', () => {
 
 describe('light castShadows (T415)', () => {
   const withLight = (light: unknown): unknown => ({
-    version: 1,
+    version: 2,
     entities: [
       {
         id: 'l',
         name: 'l',
         parent: null,
         transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-        components: { light },
+        actor: { type: 'light', sub: 'directional', data: light },
+        components: {},
       },
     ],
   });
   it('the default sun casts shadows', () => {
     const sun = defaultScene().entities.find((e) => e.id === DEFAULT_ENTITY_IDS.sun)!;
-    expect(sun.components.light?.castShadows).toBe(true);
+    expect(sun.actor.data['castShadows']).toBe(true);
   });
   it('castShadows is optional and must be a boolean', () => {
-    const base = { kind: 'directional', color: [1, 1, 1], intensity: 1 };
+    const base = { color: [1, 1, 1], intensity: 1 };
     expect(validateScene(withLight(base)).ok).toBe(true);
     expect(validateScene(withLight({ ...base, castShadows: false })).ok).toBe(true);
     const bad = validateScene(withLight({ ...base, castShadows: 'yes' }));
@@ -150,16 +163,17 @@ describe('light castShadows (T415)', () => {
   });
 });
 
-describe('sdf component (T416)', () => {
+describe('sdf actor (T416)', () => {
   const withSdf = (sdf: unknown): unknown => ({
-    version: 1,
+    version: 2,
     entities: [
       {
         id: 's',
         name: 's',
         parent: null,
         transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-        components: { sdf },
+        actor: { type: 'sdf', data: sdf },
+        components: {},
       },
     ],
   });

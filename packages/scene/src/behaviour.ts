@@ -1,4 +1,12 @@
-import type { ComponentMap, ComponentType, Entity, Scene } from './types';
+/**
+ * Behaviours (output side, never serialized): keyed by an actor type or a component type id (one
+ * id space, registry.ts). A behaviour registered for an actor type runs for every actor of that
+ * type with its `actor.data`; one registered for a component runs with that component's data.
+ */
+import type { Entity, JsonObject, Scene } from './types';
+
+type ComponentType = string;
+type ComponentMap = Record<string, JsonObject>;
 
 /** Passed to every behaviour call. `services` is the host's injection point (params, audio, ...). */
 export interface BehaviourContext<S = unknown> {
@@ -74,8 +82,7 @@ export function createBehaviourRunner<S = unknown>(
 export function setBehaviourScene<S>(r: BehaviourRunner<S>, scene: Scene): void {
   r.scene = scene;
   const live = new Set<string>();
-  for (const e of scene.entities)
-    for (const t of Object.keys(e.components)) live.add(`${e.id}\0${t}`);
+  for (const e of scene.entities) for (const t of behaviourKeys(e)) live.add(`${e.id}\0${t}`);
   for (const k of r.started) if (!live.has(k)) r.started.delete(k);
 }
 
@@ -98,10 +105,10 @@ function eachBehaviour<S>(
 ): void {
   const ctx: BehaviourContext<S> = { scene: r.scene, services: r.services };
   for (const e of r.scene.entities) {
-    for (const type of Object.keys(e.components) as ComponentType[]) {
+    for (const type of behaviourKeys(e)) {
       const b = getBehaviour(r.registry, type);
       if (!b) continue;
-      const c = e.components[type] as ComponentMap[ComponentType];
+      const c = (type === e.actor.type ? e.actor.data : e.components[type])!;
       const key = `${e.id}\0${type}`;
       if (!r.started.has(key)) {
         r.started.add(key);
@@ -110,4 +117,9 @@ function eachBehaviour<S>(
       call(b, ctx, e, c);
     }
   }
+}
+
+/** The actor type, then the component types (the ids a behaviour may be registered for). */
+function behaviourKeys(e: Entity): string[] {
+  return [e.actor.type, ...Object.keys(e.components).filter((t) => t !== e.actor.type)];
 }

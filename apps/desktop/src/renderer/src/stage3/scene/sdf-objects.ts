@@ -1,5 +1,5 @@
 /**
- * SDF objects of the rendered scene (T416): every entity with an `sdf` component (not
+ * SDF objects of the rendered scene (T416): every `sdf` actor (A401; not
  * `enabled: false`) in both layers (authored, then runtime), as the render-graph SDF pass's
  * inputs (`SdfObjectInput`: map file, world matrix, proxy half extents, linear colour). Pure (no
  * GPU). Rebuilt only when the scene mirror's revision changes; `files` = the distinct map files
@@ -7,7 +7,7 @@
  */
 import { srgbToLinear } from '@render-riff/gpu-pass';
 import type { SdfObjectInput } from '@render-riff/render-graph/standard';
-import { componentEnabled, findByComponent, worldMatrices, type Scene } from '@render-riff/scene';
+import { componentEnabled, findByActor, worldMatrices, type Scene } from '@render-riff/scene';
 import type { MeshSceneSource } from './mesh-instances';
 
 export type SdfObjects = {
@@ -26,10 +26,10 @@ export function createSdfObjects(): SdfObjects {
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 function packLayer(out: SdfObjectInput[], scene: Scene): void {
-  const found = findByComponent(scene, 'sdf');
+  const found = findByActor(scene, 'sdf');
   if (found.length === 0) return;
   const world = worldMatrices(scene);
-  for (const { entity, component } of found) {
+  for (const { entity, data: component } of found) {
     if (!componentEnabled(component)) continue;
     const w = world.get(entity.id);
     if (!w) continue; // parent cycle (refused by validation)

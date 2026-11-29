@@ -163,6 +163,11 @@ export interface SceneLoadResult {
   origin: SceneLoadOrigin;
   /** Why the file was not used (origin `last-good` / `default` / `empty` / `unreadable`). */
   problem?: string;
+  /**
+   * A401: origin `file` of an older scene version, migrated on load (the editor saves it back
+   * once as the current version; main kept a copy of the old file at `<file>.v<n>`).
+   */
+  migratedFrom?: number;
 }
 
 /** SC01: the authored scene files (`<sketch folder>/scenes/<name>.scene.json`). Editor only. */

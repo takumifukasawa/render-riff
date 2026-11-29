@@ -7,6 +7,7 @@ import {
   noteStage3OpenStage3ClosedNotice,
 } from './stage3-closed-notice';
 
+/** A401: the first key names the added actor's type (`{}` = an empty actor). */
 const add = (components: Record<string, unknown>): SceneOp =>
   ({
     op: 'add',
@@ -16,7 +17,8 @@ const add = (components: Record<string, unknown>): SceneOp =>
         name: 'E',
         parent: null,
         transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-        components,
+        actor: { type: Object.keys(components)[0] ?? 'empty', data: {} },
+        components: {},
       },
     ],
   }) as unknown as SceneOp;

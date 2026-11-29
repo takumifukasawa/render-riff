@@ -10,13 +10,17 @@ import {
   type Scene,
 } from '@render-riff/scene';
 import {
+  addComponent,
   addCube,
   addEntity,
   beginValueDrag,
   deleteEntities,
   duplicateEntities,
   moveEntity,
+  removeComponent,
   renameEntity,
+  setActorEnabled,
+  setActorSubType,
   setComponentEnabled,
   setEntityValue,
 } from './scene-edits';
@@ -34,7 +38,7 @@ import {
 } from './scene-store';
 import { editorSceneKey, subscribeEditorSceneView } from './use-editor-scene';
 
-const scene = (...entities: Entity[]): Scene => ({ version: 1, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 2, entities });
 const make = (s: Scene = scene()) => {
   const store = createEditorScene('main', s);
   const changes: SceneChange[] = [];
@@ -46,36 +50,81 @@ const byId = (s: Scene, id: string) => s.entities.find((e) => e.id === id)!;
 const warn = () => vi.spyOn(console, 'warn').mockImplementation(() => {});
 
 describe('scene edits (SC03)', () => {
-  it('component on / off (SC05): one undo step, absent vfxLane.enabled written explicitly', () => {
+  it('actor on / off (SC05, A401): one undo step, absent particles enabled written explicitly', () => {
     const s0 = defaultScene();
-    delete s0.entities[0]!.components.vfxLane!.enabled; // absent = on
+    delete s0.entities[0]!.actor.data['enabled']; // absent = on
     const { store } = make(s0);
-    expect(setComponentEnabled(store, 'grid', 'grid', false)).toBe(true);
-    expect(byId(store.doc.scene, 'grid').components.grid).toEqual({ enabled: false });
+    const data = (id: string) => byId(store.doc.scene, id).actor.data;
+    expect(setActorEnabled(store, 'grid', false)).toBe(true);
+    expect(data('grid')).toEqual({ enabled: false });
     expect(store.doc.undo).toHaveLength(1);
-    expect(setComponentEnabled(store, 'particles', 'vfxLane', false)).toBe(true);
-    expect(byId(store.doc.scene, 'particles').components.vfxLane).toEqual({
-      lane: 'free-particles',
-      enabled: false,
-    });
-    expect(setComponentEnabled(store, 'capture-source', 'captureSource', false)).toBe(true);
+    expect(setActorEnabled(store, 'particles', false)).toBe(true);
+    expect(data('particles')).toEqual({ lane: 'free-particles', enabled: false });
+    // the iPhone extension's actor (registered through extensions/): editable like a core one
+    expect(setActorEnabled(store, 'capture-source', false)).toBe(true);
     expect(store.doc.undo).toHaveLength(3);
     undoEditorScene(store);
     undoEditorScene(store);
     // undo puts the key back to absent, not to true
-    expect(byId(store.doc.scene, 'particles').components.vfxLane).toEqual({
-      lane: 'free-particles',
-    });
+    expect(data('particles')).toEqual({ lane: 'free-particles' });
     undoEditorScene(store);
-    expect(byId(store.doc.scene, 'grid').components.grid).toEqual({ enabled: true });
+    expect(data('grid')).toEqual({ enabled: true });
     redoEditorScene(store);
-    expect(byId(store.doc.scene, 'grid').components.grid).toEqual({ enabled: false });
+    expect(data('grid')).toEqual({ enabled: false });
     // no-ops and refusals record nothing
     const n = store.doc.undo.length;
-    expect(setComponentEnabled(store, 'grid', 'grid', false)).toBe(false); // unchanged
-    expect(setComponentEnabled(store, 'grid', 'mesh', true)).toBe(false); // no such component
-    expect(setComponentEnabled(store, 'nope', 'grid', true)).toBe(false);
+    expect(setActorEnabled(store, 'grid', false)).toBe(false); // unchanged
+    expect(setActorEnabled(store, 'nope', true)).toBe(false);
+    expect(setComponentEnabled(store, 'grid', 'camera', true)).toBe(false); // no such component
     expect(store.doc.undo).toHaveLength(n);
+  });
+
+  it('A401: light sub-type switch = one step (id / transform kept); components add / remove', () => {
+    const { store } = make(defaultScene());
+    const sun = () => byId(store.doc.scene, 'sun');
+    const before = structuredClone(sun());
+    expect(setActorSubType(store, 'sun', 'point')).toBe(true);
+    expect(sun().actor).toEqual({
+      type: 'light',
+      sub: 'point',
+      data: { color: [1, 1, 1], intensity: 3 },
+    });
+    expect(sun().transform).toEqual(before.transform);
+    expect(store.doc.undo).toHaveLength(1);
+    expect(setActorSubType(store, 'sun', 'point')).toBe(false); // unchanged
+    expect(setActorSubType(store, 'sun', 'nope')).toBe(false);
+    expect(setActorSubType(store, 'grid', 'x')).toBe(false); // no sub-types
+    undoEditorScene(store);
+    expect(sun()).toEqual(before);
+    // no addable component is registered yet (C401 adds Orbit / Follow); legacy ones are not
+    expect(addComponent(store, 'grid', 'camera')).toBe(true); // registered: allowed by code
+    expect(Object.keys(byId(store.doc.scene, 'grid').components)).toEqual(['camera']);
+    expect(removeComponent(store, 'grid', 'camera')).toBe(true);
+    expect(byId(store.doc.scene, 'grid').components).toEqual({});
+    expect(addComponent(store, 'grid', 'nope')).toBe(false);
+    expect(store.doc.undo).toHaveLength(2);
+  });
+
+  it('A401: a Missing actor is renamed / moved / deleted only (duplicate skips it)', () => {
+    warn();
+    const holo: Entity = {
+      id: 'h',
+      name: 'Holo',
+      parent: null,
+      transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+      actor: { type: 'hologram', data: { beams: 3 } },
+      components: { wobble: { amount: 1 } },
+    };
+    const { store } = make(scene(holo, cubeEntity('a', 'A', null)));
+    expect(setEntityValue(store, 'h', ['transform', 't', 0], 1)).toBe(false);
+    expect(setEntityValue(store, 'h', ['actor', 'data', 'beams'], 4)).toBe(false);
+    expect(renameEntity(store, 'h', 'Hologram')).toBe(true);
+    expect(moveEntity(store, 'h', { parent: 'a', before: null }).ok).toBe(true);
+    expect(duplicateEntities(store, ['h'])).toBeNull();
+    expect(deleteEntities(store, ['h'])).toBe(true);
+    undoEditorScene(store);
+    expect(byId(store.doc.scene, 'h').actor).toEqual(holo.actor);
+    expect(byId(store.doc.scene, 'h').components).toEqual(holo.components);
   });
 
   it('new ids never take a default entity id (SC05)', () => {
@@ -96,9 +145,10 @@ describe('scene edits (SC03)', () => {
       ['Cube 1', a],
       ['Cube 2', null],
     ]);
-    expect(byId(store.doc.scene, b).components.mesh).toEqual({
-      primitive: 'cube',
-      color: [0.8, 0.8, 0.8],
+    expect(byId(store.doc.scene, b).actor).toEqual({
+      type: 'mesh',
+      sub: 'cube',
+      data: { color: [0.8, 0.8, 0.8] },
     });
     expect(store.doc.undo).toHaveLength(3);
     undoEditorScene(store);
@@ -106,30 +156,31 @@ describe('scene edits (SC03)', () => {
     expect(c).toBeTruthy();
   });
 
-  it('Add > Light / Grid / Particles / Capture Source (R412): a deleted default comes back as it was', () => {
+  it('Add > Light / Grid / Particles / iPhone Source (R412): a deleted default comes back as it was', () => {
     const { store } = make(defaultScene());
     const def = (id: string) => structuredClone(byId(defaultScene(), id));
     const kinds = [
-      ['directionalLight', DEFAULT_ENTITY_IDS.sun],
-      ['grid', DEFAULT_ENTITY_IDS.grid],
-      ['particles', DEFAULT_ENTITY_IDS.particles],
-      ['captureSource', DEFAULT_ENTITY_IDS.captureSource],
+      ['directional-light', DEFAULT_ENTITY_IDS.sun, 'Directional Light'],
+      ['grid', DEFAULT_ENTITY_IDS.grid, 'Grid'],
+      ['particles', DEFAULT_ENTITY_IDS.particles, 'Particles'],
+      ['iphone-source', DEFAULT_ENTITY_IDS.captureSource, 'iPhone Source'],
     ] as const;
     for (const [, id] of kinds) expect(deleteEntities(store, [id])).toBe(true);
     expect(store.doc.scene.entities).toHaveLength(0);
-    for (const [kind, id] of kinds) {
-      // the default's own id is free again: the entity is the default one (id, name, transform)
+    for (const [kind, id, label] of kinds) {
+      // the default's own id is free again: the entity is the default one (id, transform, actor)
       expect(addEntity(store, kind, null)).toBe(id);
-      expect(byId(store.doc.scene, id)).toEqual(def(id));
+      expect(byId(store.doc.scene, id)).toEqual({ ...def(id), name: label });
     }
     expect(store.doc.undo).toHaveLength(8); // one step each
     // a second one: a fresh (never reserved) id, a unique name, the same components
     const reserved = new Set<string>(Object.values(DEFAULT_ENTITY_IDS));
-    for (const [kind, id] of kinds) {
+    for (const [kind, id, label] of kinds) {
       const n = addEntity(store, kind, null)!;
       expect(reserved.has(n)).toBe(false);
       const e = byId(store.doc.scene, n);
-      expect(e.name).toBe(`${def(id).name} 1`);
+      expect(e.name).toBe(`${label} 1`);
+      expect(e.actor).toEqual(def(id).actor);
       expect(e.components).toEqual(def(id).components);
     }
     undoEditorScene(store);
@@ -138,11 +189,11 @@ describe('scene edits (SC03)', () => {
 
   it('Add > Point Light: a point light above the origin; under a parent when given', () => {
     const { store } = make(scene(cubeEntity('a', 'A', null)));
-    const id = addEntity(store, 'pointLight', 'a')!;
+    const id = addEntity(store, 'point-light', 'a')!;
     const e = byId(store.doc.scene, id);
     expect(e.name).toBe('Point Light');
     expect(e.parent).toBe('a');
-    expect(e.components.light).toMatchObject({ kind: 'point', color: [1, 1, 1] });
+    expect(e.actor).toMatchObject({ type: 'light', sub: 'point', data: { color: [1, 1, 1] } });
     expect(e.transform.t[1]).toBeGreaterThan(0);
     expect(validateScene(store.doc.scene).ok).toBe(true);
     expect(addEntity(store, 'cube', null)).toBeTruthy();

@@ -1,8 +1,10 @@
 /**
- * Which pre-scene systems the rendered scene turns on (SC02, decision 0014 Q21): the free
- * particles (`vfxLane` with lane `free-particles`), the ground grid (`grid`) and the capture
- * source (`captureSource`). A system draws while at least one entity of either layer carries its
- * component without `enabled: false`; no such entity = not drawn (the entity IS the system).
+ * Which pre-scene systems the rendered scene turns on (SC02, decision 0014 Q21; A401 actors): the
+ * free particles (a `particles` actor with lane `free-particles`), the ground grid (`grid`
+ * actors) and the capture source (an actor whose registered type lists the `capture` system: the
+ * iPhone extension's iPhone Source, found through the registry so this core module never names
+ * the extension). A system draws while at least one actor of either layer is of its type without
+ * `enabled: false`; none = not drawn (the entity IS the system). Missing actor types never count.
  *
  * Before the output has any scene (mirror `source` `none`: no editor snapshot, no last-good
  * scene) everything is on, as before scenes existed. Pure; recomputed only when the mirror's
@@ -11,7 +13,7 @@
  * Wired today: presence + `enabled` of all three; the grid entity's world matrix places the grid
  * (one grid drawn per enabled entity). Not wired: the capture source's and the particles'
  * transforms (the capture pose is ARKit world; the particles have their own anchor params), and
- * the VfxLayer lanes (`pointcloud`, ...) are not gated by `vfxLane` entities yet.
+ * the VfxLayer lanes (`pointcloud`, ...) are not gated by `particles` actors yet.
  */
 import {
   componentEnabled,
@@ -19,7 +21,9 @@ import {
   worldMatrices,
   type Mat4,
   type Scene,
+  type SceneRegistry,
 } from '@render-riff/scene';
+import { appSceneRegistry } from '../../scene/app-registry';
 
 export interface SceneSystemsSource {
   scene: Scene;
@@ -47,7 +51,11 @@ export function createSceneSystems(): SceneSystems {
 }
 
 /** Recompute from `src` when its revision changed. True = recomputed. */
-export function syncSceneSystems(s: SceneSystems, src: SceneSystemsSource | null): boolean {
+export function syncSceneSystems(
+  s: SceneSystems,
+  src: SceneSystemsSource | null,
+  registry: SceneRegistry = appSceneRegistry,
+): boolean {
   if (!src || src.source === 'none') {
     if (s.revision === -2) return false;
     s.particles = true;
@@ -63,11 +71,11 @@ export function syncSceneSystems(s: SceneSystems, src: SceneSystemsSource | null
   for (const layer of [src.scene, src.runtime]) {
     let world: Map<string, Mat4> | null = null;
     for (const e of layer.entities) {
-      const c = e.components;
-      if (c.vfxLane && c.vfxLane.lane === FREE_PARTICLES_LANE && componentEnabled(c.vfxLane))
-        particles = true;
-      if (c.captureSource && componentEnabled(c.captureSource)) capture = true;
-      if (c.grid && componentEnabled(c.grid)) {
+      const { type, data } = e.actor;
+      if (!componentEnabled(data)) continue;
+      if (type === 'particles' && data['lane'] === FREE_PARTICLES_LANE) particles = true;
+      if (registry.actors.get(type)?.systems?.includes('capture')) capture = true;
+      if (type === 'grid') {
         world ??= worldMatrices(layer);
         const w = world.get(e.id);
         if (w) grids.push(w);

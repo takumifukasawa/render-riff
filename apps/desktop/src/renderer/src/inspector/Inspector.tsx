@@ -13,6 +13,7 @@ import { useSelection, type SelectionItem } from '../selection/selection';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
 import { entitySectionSpecs } from './entity-sections';
 import { EntityRow, getComponentSections, type EntityRowCtx } from './EntityRows';
+import { appSceneRegistry } from '../scene/app-registry';
 import { MIDI_SLOTS } from '../midi/mapping';
 import { LutFileControl } from '../ui/LutFileControl';
 import {
@@ -56,7 +57,7 @@ function entityOf(view: EditorSceneView | null, item: SelectionItem) {
 function entitySectionsOf(view: EditorSceneView | null): SelectionSectionsOf {
   return (item) => {
     const found = entityOf(view, item);
-    return found ? entitySectionSpecs(found.entity, getComponentSections()) : [];
+    return found ? entitySectionSpecs(found.entity, getComponentSections(), appSceneRegistry) : [];
   };
 }
 
