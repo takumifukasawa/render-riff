@@ -60,6 +60,7 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
       'main-camera', // C401: the default cameras
       'iphone-camera',
       'orbit-camera',
+      'post-process', // P401: the Post Process Volume
     ]);
 
     // open the stage-3 view (game) and the scene monitor (scene view)
