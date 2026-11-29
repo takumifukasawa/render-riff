@@ -1,6 +1,7 @@
 // C401 (decision 0015 "Cameras", "Live choice"): the Game view renders from the Main Camera's live
 // virtual camera.
-//  - default scene: Main Camera live on the iPhone Camera; while a clip plays the game camera is
+//  - S401: the default scene has no iPhone: it is Main Camera live on the Orbit Camera. With the
+//    iPhone added (Live = the iPhone Camera, as before S401): while a clip plays the game camera is
 //    the phone pose, composited (real-image background weight 1);
 //  - "capture off after a clip left the camera frozen" (0015 finding 2): play, stop, disable the
 //    iPhone Source -> the game camera moves to the fallback (the Orbit Camera) within its blend-in
@@ -19,7 +20,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, toLayout } from './ui';
+import { activateTab, addIphone, toLayout } from './ui';
 
 const sceneState = (p: Page) =>
   p.evaluate(
@@ -63,6 +64,17 @@ test('the Main Camera shows the iPhone Camera; capture off after a clip falls ba
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
       timeout: 30_000,
     });
+    // S401: the default scene is the Orbit Camera, no iPhone anywhere
+    expect(await live(editor)).toBe('orbit-camera');
+    expect((await sceneState(editor))!.scene.entities.some((e) => e.id === 'iphone-camera')).toBe(
+      false,
+    );
+    // adding the iPhone (Add > Input > iPhone) does not change Live
+    await addIphone(editor, page);
+    expect(await live(editor)).toBe('orbit-camera');
+    await apply(editor, [
+      { op: 'set', id: 'main-camera', path: ['actor', 'data', 'live'], value: 'iphone-camera' },
+    ]);
     // no capture yet: the first usable virtual camera (the Orbit Camera), no real image
     await expect
       .poll(async () => (await cameras(page)).live, { timeout: 15_000 })

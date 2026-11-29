@@ -35,7 +35,7 @@ import {
 } from '../../../packages/frame-format/tools/demo-clip';
 import { seedSketchRoot } from './sketch-root';
 import { appPages, captureWindows } from './fixtures';
-import { toLayout } from './ui';
+import { addIphone, toLayout } from './ui';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FPS = DEMO_DEFAULTS.fps;
@@ -134,6 +134,8 @@ test.beforeAll(async () => {
   await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
     timeout: 30_000,
   });
+  // S401: the default scene has no iPhone: add it (Source + Camera) and make the phone the live view
+  await addIphone(editor, page, { live: true });
   const pb = await page.evaluate(() =>
     window.api!.capture.play({ file: 'demo.rrclip', loop: true }),
   );

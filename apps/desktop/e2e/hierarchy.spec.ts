@@ -237,6 +237,7 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
         'point-light',
         'grid',
         'particles',
+        'iphone',
         'iphone-source',
       ])
         await expect(editor.getByTestId(`hierarchy-add-${slug}`)).toBeVisible();
@@ -254,6 +255,33 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
         actor: { type: 'light', sub: 'point' },
       });
       await expect(row(editor, point.id)).toHaveAttribute('aria-selected', 'true');
+      // 10) S401: Add > Input > iPhone adds the iPhone Source + iPhone Camera (one undo step) and
+      // leaves the Main Camera's Live alone (the default scene has neither)
+      expect(await entity(output, 'capture-source')).toBeUndefined();
+      expect(await entity(output, 'iphone-camera')).toBeUndefined();
+      const liveOf = async () => (await entity(output, 'main-camera'))!.actor.data['live'];
+      const liveBefore = await liveOf();
+      expect(liveBefore).toBe('orbit-camera');
+      await editor.getByTestId('hierarchy-add').click();
+      await editor.getByTestId('hierarchy-add-iphone').click();
+      await expect
+        .poll(() => entity(output, 'capture-source'))
+        .toMatchObject({
+          name: 'iPhone Source',
+          parent: null,
+          actor: { type: 'iphoneSource' },
+        });
+      expect(await entity(output, 'iphone-camera')).toMatchObject({
+        name: 'iPhone Camera',
+        parent: null,
+        actor: { type: 'iphoneCamera' },
+      });
+      expect(await liveOf()).toBe(liveBefore);
+      await expect(row(editor, 'capture-source')).toHaveAttribute('aria-selected', 'true');
+      await activateTab(editor, 'Hierarchy');
+      await editor.keyboard.press('ControlOrMeta+Z');
+      await expect.poll(() => entity(output, 'capture-source')).toBeUndefined();
+      expect(await entity(output, 'iphone-camera')).toBeUndefined();
       // leave the shared layout as found: the Project tab in front
       await activateTab(editor, 'Project');
     } finally {

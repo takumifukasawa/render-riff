@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { Entity } from '@render-riff/scene';
 import { defaultScene } from '../../../packages/scene/src/defaults';
+import { legacyDefaultScene } from '../../../packages/scene/src/fixtures-v1';
 import { DEFAULT_SCENE_V1 } from '../../../packages/scene/src/fixtures-v1';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
@@ -58,9 +59,10 @@ test('a version-1 scene file migrates: icons / labels, rewritten as v2 (old kept
       const { editor, page: output } = app.hook;
       await expect.poll(async () => (await state(editor))?.origin).toBe('file');
       const s = (await state(editor))!;
-      expect(s.scene.entities.slice(0, 4)).toEqual(defaultScene().entities.slice(0, 4));
+      // S401: an old file keeps its iPhone: it migrates to the pre-S401 default
+      expect(s.scene.entities.slice(0, 4)).toEqual(legacyDefaultScene().entities.slice(0, 4));
       // C401: the v2 -> v3 step appends the default cameras after the file's entities
-      expect(s.scene.entities.slice(5)).toEqual(defaultScene().entities.slice(4));
+      expect(s.scene.entities.slice(5)).toEqual(legacyDefaultScene().entities.slice(4));
       expect(s.scene.entities[4]).toMatchObject({
         id: 'old-cube',
         actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
