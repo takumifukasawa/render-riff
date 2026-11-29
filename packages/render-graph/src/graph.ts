@@ -827,12 +827,31 @@ async function finishCapture<V>(
     await queue.onSubmittedWorkDone();
     frameSpanMs = nowMs() - submitted;
   }
-  if (g.recording_ !== null && g.recording_ !== cap) return; // superseded (should not happen)
+  // RV02: cancelled (timeout / device loss / destroy: `recording_` cleared, the promise already
+  // rejected) or superseded: no readback of up to 96 MB into nobody; the staging buffers go
+  const gone = () => g.recording_ !== cap;
+  const dropFrom = (i: number) => {
+    for (const t of cap.taken.slice(i)) {
+      try {
+        t.buffer.destroy();
+      } catch {
+        // (device lost)
+      }
+    }
+  };
+  if (gone()) {
+    dropFrom(0);
+    return;
+  }
   const t0 = nowMs();
   const snapshots: CaptureSnapshot[] = [];
   const index = new Map<string, number[]>();
   // one buffer at a time: each map + copy is its own task (no long stall of the output loop)
-  for (const t of cap.taken) {
+  for (const [i, t] of cap.taken.entries()) {
+    if (gone()) {
+      dropFrom(i); // cancelled during the readback
+      return;
+    }
     try {
       const data = await readSnapshotBuffer(t.buffer, t.plan.width, t.plan.height);
       const list = index.get(t.plan.pass) ?? [];
