@@ -60,3 +60,6 @@
 - The user's UE5 / Unity round (decision 0015 addendum Q68) answered the open question for **Post / Grade**: they are scene data, the **Post Process Volume** actor (0015 "Implemented (P401)"). Editing them in its inspector section is a scene edit: one undo step per entry / drag, Mod+Z restores, saved with the scene, per scene.
 - MIDI / palette / timeline still drive them through the same param ids. Rule (two layers, Q31): the params are the live layer; the output pushes the winning volume's authored value into a param only when that authored value changes (edit, undo / redo, load) or the winning volume changes. A live move is never an undo step and never rewrites the saved scene; it stays until the field is edited. A field can instead reference its own param (`{param: "bloom.intensity"}`): then the live param is its only value (as before P401).
 - Lighting / Shadow / SDF / Full pass stay global params outside the scene undo (unchanged; revisit if they move into actors too).
+
+## Addendum (2026-11-29): Q31 superseded
+- The user chose a Unity-like Play / Stop after all (decision 0015 addendum Q106-Q114): Edit pauses behaviours and saves edits; Play starts from the app-start state and its scene edits are discarded on Stop. The two layers stay; Play's overrides live in the runtime layer plus a discarded copy of the authored scene.
