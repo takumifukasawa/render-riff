@@ -13,14 +13,14 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {} from '../src/renderer/src/live/test-hooks'; // Window.__renderRiffTest typing
 import { seedSketchRoot } from './sketch-root';
 import { electronBgExecutable } from '../../../scripts/electron-bg.mjs';
-import { MARKER, STALE_MESSAGE } from '../../../scripts/e2e-build-marker.mjs';
+import { checkMarker } from '../../../scripts/e2e-build-marker.mjs';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -159,7 +159,8 @@ export async function launchApp(
 ): Promise<Launched> {
   // The app's sketch root is a temp copy of the tracked sketches/, so a run never writes the
   // repo tree (RENDER_RIFF_SKETCH_ROOT is honoured by unpackaged builds only).
-  if (!existsSync(join(appDir, MARKER))) throw new Error(STALE_MESSAGE);
+  const stale = checkMarker(appDir);
+  if (stale) throw new Error(stale);
   const ownsSketchRoot = !opts.sketchRoot;
   const sketchRoot =
     opts.sketchRoot ?? seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sketches-')));
