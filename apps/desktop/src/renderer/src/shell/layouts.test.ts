@@ -36,8 +36,8 @@ describe('default layouts (U02, decision 0013)', () => {
       ['project', 'hierarchy', 'source'],
       ['code', 'scene-view', 'game-view'],
       // V01: the Timeline's place is reserved (decision 0013: "Timeline (later)")
-      // D401: the Frame Debugger with the other readouts
-      ['console', 'assets', 'timeline', 'developer', 'frame-debugger'],
+      // D401: the Frame Debugger with the other readouts; U10: Stage 3 (status + VFX HUD) after it
+      ['console', 'assets', 'timeline', 'developer', 'frame-debugger', 'stage3'],
       ['inspector'],
     ]);
     // every panel the registry has is reachable in Production, except the Show-only deck and the
@@ -49,6 +49,14 @@ describe('default layouts (U02, decision 0013)', () => {
         ),
       ),
     );
+  });
+
+  it('U10: the Stage 3 panel is Production-only, closable, after the Frame Debugger; Show has none', () => {
+    const bottom = tabsOf(DEFAULT_LAYOUTS.production).find((t) => t.panels.includes('console'));
+    expect(bottom?.panels.at(-1)).toBe(PANEL_IDS.stage3);
+    expect(panelIdsOf(DEFAULT_LAYOUTS.show)).not.toContain(PANEL_IDS.stage3);
+    expect(isClosablePanel(PANEL_IDS.stage3)).toBe(true);
+    expect(layoutForPanel('show', PANEL_IDS.stage3)).toBe('production');
   });
 
   it('Show: the stage over the show deck (U06); no inspector, no developer readouts (decision 0013)', () => {
@@ -158,7 +166,7 @@ describe('default layouts (U02, decision 0013)', () => {
       reAddPosition(
         prod,
         'console',
-        minus('console', 'assets', 'timeline', 'developer', 'frame-debugger'),
+        minus('console', 'assets', 'timeline', 'developer', 'frame-debugger', 'stage3'),
       ),
     ).toEqual({
       referencePanel: 'code',

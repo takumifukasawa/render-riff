@@ -388,7 +388,7 @@ export function App() {
               // the stage-3 view is open, its input pad + HUD.
               <div className="absolute inset-0 bg-black" data-slot="editor-visual">
                 <EngineStatusLine show={show} />
-                <Stage3Layer open={stage3Open} />
+                <Stage3Layer open={stage3Open} readouts={show} />
               </div>
             }
             editor={

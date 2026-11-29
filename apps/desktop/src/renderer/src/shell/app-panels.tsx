@@ -9,6 +9,7 @@ import { ConsolePanel } from '../console/ConsolePanel';
 import { FrameDebuggerPanel, FrameDebuggerView } from '../frame-debugger/FrameDebuggerPanel';
 import { HierarchyPanel } from '../hierarchy/HierarchyPanel';
 import { SceneViewPanel } from '../scene-view/SceneViewPanel';
+import { Stage3Readouts } from '../stage3/Stage3Readouts';
 import { PANELS, type PanelId } from '../../../shared/panels';
 import { PANEL_IDS } from './layouts';
 import { createPanelRegistry, registerPanel, type PanelRegistry } from './panels';
@@ -41,6 +42,11 @@ export function placeholderPanel(label: string): ComponentType {
   return PlaceholderPanel;
 }
 
+/** U10: Production's Stage 3 panel (stage3/Stage3Readouts.tsx). */
+function Stage3Panel() {
+  return <Stage3Readouts variant="panel" />;
+}
+
 export function createAppPanels(): PanelRegistry {
   const reg = createPanelRegistry();
   const P = PANEL_IDS;
@@ -68,6 +74,8 @@ export function createAppPanels(): PanelRegistry {
     // D401: capture one game-view frame (frame-debugger/), and its "Open large" centre tab
     [P.frameDebugger]: FrameDebuggerPanel,
     [P.frameDebuggerView]: FrameDebuggerView,
+    // U10: the stage-3 status line, orientation control, key hint and VFX lane HUD (Show: over the image)
+    [P.stage3]: Stage3Panel,
   };
   for (const { id, title } of PANELS) registerPanel(reg, { id, title, component: components[id] });
   return reg;

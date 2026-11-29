@@ -104,20 +104,30 @@ export function VfxHud({
   hud,
   send,
   diagnostics,
+  variant = 'overlay',
 }: {
   hud: Stage3Hud;
   send: (c: EngineCommand) => void;
+  /** `overlay`: absolute bottom-right over the image (Show, 32 px targets); `panel`: in flow (Stage 3 panel). */
+  variant?: 'panel' | 'overlay';
   diagnostics: (functionId: string) => readonly { message: string }[];
 }) {
   const registry = useParamAccess(hud.params, send);
   const memory = useRef(new Map<string, number>());
   const rows = collectRows({ stats: () => hud.lanes, free: () => hud.free, registry, diagnostics });
+  const overlay = variant === 'overlay';
+  // Show targets >= 32 px (decision 0013)
+  const tall = overlay ? 'min-h-8 ' : '';
   const src = { registry, reanchorFree: () => send({ type: 'free.reanchor' }) };
   return (
     <div
       data-layer="operator"
       data-testid="vfx-hud"
-      className="absolute right-2 bottom-2 z-20 max-w-[30rem] rounded bg-black/75 px-2 py-1 font-mono text-[11px] text-neutral-200"
+      className={
+        overlay
+          ? 'absolute right-2 bottom-2 z-20 max-w-[30rem] rounded bg-black/85 px-2 py-1 font-mono text-[11px] text-neutral-100'
+          : 'rounded bg-black/40 px-2 py-1'
+      }
     >
       {rows.map((r) => (
         <div key={r.spec.id} data-testid={`vfx-row-${r.spec.id}`} className="mb-0.5">
@@ -127,7 +137,7 @@ export function VfxHud({
               data-testid={`lane-toggle-${r.spec.id}`}
               aria-pressed={r.state.on}
               title={`${r.spec.id}: ${r.state.on ? 'on (click: off)' : 'off (click: on)'}`}
-              className={`w-7 rounded px-1 text-center ${r.state.on ? 'bg-emerald-600 text-white' : 'bg-neutral-700 text-neutral-300'}`}
+              className={`${tall}${overlay ? 'w-10' : 'w-7'} rounded px-1 text-center ${r.state.on ? 'bg-emerald-600 text-white' : 'bg-neutral-700 text-neutral-300'}`}
               onClick={() => {
                 toggleLane(src.registry, r.spec, memory.current);
               }}
@@ -145,7 +155,7 @@ export function VfxHud({
                   value={r.state.throttle}
                   data-testid={`lane-throttle-${r.spec.id}`}
                   aria-label={`${r.spec.id} throttle`}
-                  className="h-3 w-24"
+                  className={overlay ? 'h-8 w-24' : 'h-3 w-24'}
                   onChange={(e) => {
                     setLaneThrottle(src.registry, r.spec, Number(e.currentTarget.value));
                   }}
@@ -160,7 +170,7 @@ export function VfxHud({
                 type="button"
                 data-testid="free-reanchor"
                 title="Place the cloud again, 1.5 m in front of the phone (or the free camera without one)"
-                className="ring-vj-control-border rounded bg-neutral-700 ring-1 ring-inset px-1 text-neutral-200 hover:bg-neutral-600"
+                className={`${tall}ring-vj-control-border rounded bg-neutral-700 ring-1 ring-inset px-1 text-neutral-200 hover:bg-neutral-600`}
                 onClick={src.reanchorFree}
               >
                 re-anchor
