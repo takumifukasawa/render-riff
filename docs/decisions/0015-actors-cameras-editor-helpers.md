@@ -46,3 +46,15 @@ Scenes are a flat entity list with components (Unity-like data). PaleGL, the use
 - Scripts are designed (Q55): Orbit / Follow may be re-expressed as scripts.
 - Third-party extensions appear: enable / disable and what happens to scenes that use them.
 - The timeline is designed: virtual cameras animated by it.
+
+## Addendum (Q62-Q71, 2026-11-29): features borrowed from UE5 / Unity
+- **Bar**: the app stays thin. Borrow (UE5 first, the design is UE5-like) only what a show or video production needs, built on what exists (params, commands, G-buffer, render graph, Scene view), with no new large subsystem.
+- **Adopted**:
+  - Frame Debugger panel (Q62-Q65, task D401): capture one game-view frame without stopping the output, pass list by queue, per-pass snapshots (~480p, full size on demand), pass details, HDR pixel readout, G-buffer channel views. Not a render-graph resource viewer.
+  - Command palette Cmd+K (Q66, K401): UE5 console commands / console variables over the command and param registries.
+  - Scene view View Mode + Show Flags (Q67, V402), Scene view only.
+  - Post Process actor with infinite extent (Q68, P401): Post / Grade become scene data (scene undo, per scene); answers 0014's F9 question. Bounded volumes and blending later.
+  - Pilot + Align to View (Q69, in G401).
+- **Later**: Movie Render Queue and Take Recorder (after the timeline); OSC input (as an extension, like MIDI).
+- **Under consideration (nice to have, not planned)**: a Niagara-like particle graph and a material node graph. Code stays the base way to author (AI-era: code is what agents and diffs handle best); a graph would be a view over code, decided later.
+- **Not adopted**: Blueprint (scripts, Q55, cover it); World Partition / Data Layers / sub-levels (scenes are small); Editor Utility Widgets (extensions cover it); baked lightmaps (lights move); an undo history window; viewport bookmarks (virtual cameras); a full profiler (Frame Debugger + measurement scripts).
