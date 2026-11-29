@@ -3,7 +3,14 @@ import type { CaptureStatus } from '../../../shared/capture';
 import type { PlacementState } from '../../../shared/output-placement';
 import type { MidiStateEvent } from '../host/protocol';
 import type { HostStats } from '../host/render-host';
-import { captureChip, failureChip, midiChip, outputChip, outputDescription } from './header-model';
+import {
+  captureChip,
+  chipParts,
+  failureChip,
+  midiChip,
+  outputChip,
+  outputDescription,
+} from './header-model';
 
 const capture = (o: Partial<CaptureStatus> = {}): CaptureStatus =>
   ({
@@ -153,5 +160,35 @@ describe('failureChip (V02: GPU / pass failures in the header, both layouts)', (
     });
     expect(both!.text).toBe('Pass disabled: grade');
     expect(both!.detail).toMatch(/last-good not restored.*pass disabled: grade/);
+  });
+});
+
+describe('chipParts (F411: a ticking rate gets a fixed-width slot)', () => {
+  it('splits the digits of each "N fps" out of the text, nothing else', () => {
+    expect(chipParts('Output: off-screen · windowed · 121 fps')).toEqual([
+      { text: 'Output: off-screen · windowed · ', rate: false },
+      { text: '121', rate: true },
+      { text: ' fps', rate: false },
+    ]);
+    expect(chipParts('iPhone: USB · 0 fps').map((p) => p.rate)).toEqual([false, true, false]);
+    // other numbers are not rates
+    expect(chipParts('Output: display 2 · windowed')).toEqual([
+      { text: 'Output: display 2 · windowed', rate: false },
+    ]);
+    expect(chipParts('MIDI: 3 devices')).toEqual([{ text: 'MIDI: 3 devices', rate: false }]);
+    expect(chipParts('')).toEqual([]);
+  });
+
+  it('the parts join back to the text', () => {
+    for (const t of [
+      'iPhone: Wi-Fi · 60 fps',
+      'Output: -',
+      'Output: beside editor · windowed · 7 fps',
+    ])
+      expect(
+        chipParts(t)
+          .map((p) => p.text)
+          .join(''),
+      ).toBe(t);
   });
 });

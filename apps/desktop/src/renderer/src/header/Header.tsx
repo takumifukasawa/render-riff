@@ -22,6 +22,7 @@ import { useSource } from '../capture/source-store';
 import { useEngineEvent } from '../host/engine-client';
 import {
   captureChip,
+  chipParts,
   failureChip,
   midiChip,
   outputChip,
@@ -49,6 +50,22 @@ const PRESSED = 'aria-pressed:border-sky-300 aria-pressed:bg-sky-700 aria-presse
 
 const CHIP = 'max-w-full shrink-0 truncate rounded border px-1.5 py-0.5 whitespace-nowrap';
 
+/**
+ * F411: the chip text with each fps rate in a fixed-width slot (3 tabular digits, right-aligned:
+ * 0..999 fps keep one width), so a ticking rate never resizes the chip, wraps the header or moves the dock.
+ */
+function ChipText({ text }: { text: string }) {
+  return chipParts(text).map((p, i) =>
+    p.rate ? (
+      <span key={i} data-chip-rate className="inline-block min-w-[3ch] text-right tabular-nums">
+        {p.text}
+      </span>
+    ) : (
+      p.text
+    ),
+  );
+}
+
 function ChipView({ chip, testId }: { chip: Chip; testId: string }) {
   return (
     <span
@@ -58,7 +75,7 @@ function ChipView({ chip, testId }: { chip: Chip; testId: string }) {
       title={chip.detail ? `${chip.text} (${chip.detail})` : chip.text}
       className={`${CHIP} ${TONE[chip.tone]}`}
     >
-      {chip.text}
+      <ChipText text={chip.text} />
     </span>
   );
 }
@@ -91,7 +108,7 @@ function ChipButton({
       className={`${CHIP} ${target} ${TONE[chip.tone]} hover:bg-neutral-700 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-[var(--vj-control-border)]`}
       onClick={onClick}
     >
-      {chip.text}
+      <ChipText text={chip.text} />
     </button>
   );
 }
