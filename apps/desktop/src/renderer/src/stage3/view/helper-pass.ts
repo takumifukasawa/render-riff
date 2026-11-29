@@ -15,12 +15,13 @@ import type { Mat4 } from '../camera/mat4';
 import {
   addAxes,
   addFrustum,
-  addGrid,
+  addEditorGrid,
   createLineBuilder,
   LINE_VERTEX_FLOATS,
   toFloat32LineBuilder,
   vertexCountLineBuilder,
 } from './geometry';
+import { GRID } from './editor-palette';
 import { LINES_SRGB_WGSL } from './shaders';
 
 export const HELPER_PASS = 'scene-helpers';
@@ -45,8 +46,8 @@ export function buildHelperLines(i: HelperLinesInput): {
 } {
   if (!i.gizmos) return { data: new Float32Array(0), vertexCount: 0 };
   const lb = createLineBuilder();
-  addGrid(lb);
-  addAxes(lb);
+  addEditorGrid(lb);
+  addAxes(lb, 1, GRID.half);
   if (i.capture && i.pose && i.intrinsics) addFrustum(lb, i.pose, i.intrinsics, 1);
   const vertexCount = Math.min(MAX_LINE_VERTICES, vertexCountLineBuilder(lb));
   return {

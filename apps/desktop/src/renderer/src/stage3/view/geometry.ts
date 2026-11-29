@@ -4,6 +4,7 @@
  */
 import { inverseProjectionVec4, unprojectCamera, type Intrinsics } from '../camera/conventions';
 import { transformPoint, type Mat4 } from '../camera/mat4';
+import { GRID, rgbaOf } from './editor-palette';
 
 export const LINE_VERTEX_FLOATS = 7;
 type Rgba = readonly [number, number, number, number];
@@ -37,10 +38,40 @@ export function toFloat32LineBuilder(self: LineBuilder): Float32Array<ArrayBuffe
   return new Float32Array(self.data);
 }
 
-export function addAxes(b: LineBuilder, length = 1): void {
-  lineLineBuilder(b, [0, 0, 0], [length, 0, 0], [1, 0.25, 0.25, 1]);
-  lineLineBuilder(b, [0, 0, 0], [0, length, 0], [0.3, 1, 0.3, 1]);
-  lineLineBuilder(b, [0, 0, 0], [0, 0, length], [0.35, 0.55, 1, 1]);
+/**
+ * World axes in the editor palette's axis colours (G403, UE5 convention: X red, Y green, Z blue).
+ * `ground`: when given, X and Z run from -ground to +ground (the grid's centre lines, UE style);
+ * Y stays `length` up.
+ */
+export function addAxes(b: LineBuilder, length = 1, ground?: number): void {
+  const lo = ground === undefined ? 0 : -ground;
+  const hi = ground ?? length;
+  lineLineBuilder(b, [lo, 0, 0], [hi, 0, 0], rgbaOf('x'));
+  lineLineBuilder(b, [0, 0, 0], [0, length, 0], rgbaOf('y'));
+  lineLineBuilder(b, [0, 0, lo], [0, 0, hi], rgbaOf('z'));
+}
+
+/**
+ * G403: the editor's ground grid (the helper pass only): neutral grey lines every `GRID.step`, a
+ * stronger line every `GRID.majorEvery` steps (UE: every 10 m). The two centre lines are left out
+ * (the world axes lie there). `addGrid` stays for the grid actors.
+ */
+export function addEditorGrid(
+  b: LineBuilder,
+  half: number = GRID.half,
+  step: number = GRID.step,
+  majorEvery: number = GRID.majorEvery,
+): void {
+  const n = Math.round(half / step);
+  const minor = rgbaOf('gridMinor');
+  const major = rgbaOf('gridMajor');
+  for (let i = -n; i <= n; i++) {
+    if (i === 0) continue;
+    const t = i * step;
+    const c = i % majorEvery === 0 ? major : minor;
+    lineLineBuilder(b, [t, 0, -half], [t, 0, half], c);
+    lineLineBuilder(b, [-half, 0, t], [half, 0, t], c);
+  }
 }
 
 /**
@@ -97,7 +128,7 @@ export function addFrustum(
   depth = 0.35,
 ): void {
   if (alpha <= 0.001) return;
-  const c: Rgba = [1, 0.85, 0.2, alpha];
+  const c: Rgba = [...rgbaOf('capture').slice(0, 3), alpha] as unknown as Rgba;
   const { apex, corners } = frustumCorners(cameraToWorld, k, depth);
   for (let i = 0; i < 4; i++) {
     lineLineBuilder(b, apex, corners[i]!, c);

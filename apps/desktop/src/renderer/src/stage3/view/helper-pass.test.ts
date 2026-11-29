@@ -2,6 +2,7 @@
 // `hud` (after encode), scene view only; the in-scene overlay pass keeps content (grid entities,
 // depth test points).
 import { describe, expect, it } from 'vitest';
+import { rgbaOf } from './editor-palette';
 import { LINE_VERTEX_FLOATS } from './geometry';
 import { buildHelperLines, createHelperPass, HELPER_PASS, helperVertexColors } from './helper-pass';
 import { buildOverlayLines } from './overlay-pass';
@@ -10,9 +11,10 @@ import { HOST_QUEUES } from '../../host/host-graph';
 
 const K = { fx: 500, fy: 500, cx: 320, cy: 240, referenceWidth: 640, referenceHeight: 480 };
 const POSE = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, 1.2, 0, 1]);
-const AXIS_X: readonly number[] = [1, 0.25, 0.25, 1];
-const AXIS_Z: readonly number[] = [0.35, 0.55, 1, 1];
-const FRUSTUM: readonly number[] = [1, 0.85, 0.2, 1];
+// G403: the colours come from the shared palette module (editor-palette.test.ts checks the values)
+const AXIS_X: readonly number[] = rgbaOf('x');
+const AXIS_Z: readonly number[] = rgbaOf('z');
+const FRUSTUM: readonly number[] = rgbaOf('capture');
 
 function hasColor(lines: Float32Array, rgba: readonly number[]): boolean {
   const cols = helperVertexColors(lines);
