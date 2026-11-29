@@ -88,6 +88,11 @@ export interface Stage3TestHook {
   frameTimes(reset?: boolean): number[];
   /** The scene view's camera (cameraToWorld of its last frame), null while it is closed (T421). */
   sceneCamera(): number[] | null;
+  /** V401: place the scene view's orbit camera (and the game view's free camera with `game`). */
+  setViewCamera(
+    which: 'scene' | 'game',
+    state: { target: [number, number, number]; yaw: number; pitch: number; distance: number },
+  ): void;
   /** The game view's camera (cameraToWorld of its last frame), null before the first (SC02). */
   gameCamera(): number[] | null;
   meshes(): MeshPassStats;
@@ -225,6 +230,17 @@ export function installStage3TestHook(
       const out = view.frameGpuWallMs.slice();
       if (reset) view.frameGpuWallMs.length = 0;
       return out;
+    },
+    setViewCamera: (which, s) => {
+      const cam = which === 'scene' ? view.sceneCamera : view.rig;
+      const free = which === 'scene' ? view.sceneCamera.free : view.rig.free;
+      Object.assign(free.state, {
+        target: [...s.target],
+        yaw: s.yaw,
+        pitch: s.pitch,
+        distance: s.distance,
+      });
+      if (which === 'scene') (cam as typeof view.sceneCamera).framed = true;
     },
     sceneCamera: () => {
       const c = sceneStage3View(view)?.lastCam();

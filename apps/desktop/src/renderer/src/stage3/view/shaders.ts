@@ -76,3 +76,27 @@ struct Out { @builtin(position) pos: vec4f, @location(0) color: vec4f };
   return vec4f(srgbToLinear(i.color.rgb) * i.color.a, i.color.a);
 }
 `;
+
+/**
+ * The same world-space lines for a display-referred target (V401, queue `hud` after `encode`:
+ * editor-only helpers in the scene view): vertex colours are sRGB-authored and the target is
+ * already sRGB-encoded, so they are written as they are (premultiplied), no bloom / tonemap /
+ * grade ever touches them.
+ */
+export const LINES_SRGB_WGSL = /* wgsl */ `
+${CAMERA_WGSL}
+@group(0) @binding(0) var<uniform> cam: Camera;
+
+struct Out { @builtin(position) pos: vec4f, @location(0) color: vec4f };
+
+@vertex fn vs(@location(0) p: vec3f, @location(1) color: vec4f) -> Out {
+  var o: Out;
+  o.pos = cam.viewProj * vec4f(p, 1.0);
+  o.color = color;
+  return o;
+}
+
+@fragment fn fs(i: Out) -> @location(0) vec4f {
+  return vec4f(clamp(i.color.rgb, vec3f(0.0), vec3f(1.0)) * i.color.a, i.color.a);
+}
+`;

@@ -101,6 +101,13 @@ export function SceneViewPanel() {
     };
   }, [c]);
 
+  // V401: the output draws the editor-only helpers (grid, axes, frustum) while Gizmos is on;
+  // sent on every change and again whenever the link (re)comes up
+  useEffect(() => {
+    if (status === 'unlinked') return;
+    sendStage3({ type: 'scene.settings', settings: { gizmos: gizmo.gizmos } });
+  }, [gizmo.gizmos, status]);
+
   // SC04: the gizmo overlay + input (handles first, then pick / orbit), keys on the focused tab
   useEffect(() => {
     const el = rootRef.current;
@@ -128,7 +135,7 @@ export function SceneViewPanel() {
       let layout = null;
       let box = null;
       let target: string | null = null;
-      if (s && vc) {
+      if (s && vc && settings.state.gizmos) {
         const worlds = sceneWorlds(s.doc.scene, s.doc.runtime);
         const id = selectedId();
         const t = gizmoTargetOf(s.doc.scene, worlds, id, settings.state.space);
@@ -141,6 +148,7 @@ export function SceneViewPanel() {
       gizmoView.target = target;
       if (!g) return;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // V401: Gizmos off = no transform gizmo / selection box either (box, layout stay null)
       drawOverlay(g, vc, { box, gizmo: layout, hover: gizmoView.hover, active: gizmoView.active });
     };
 
@@ -255,7 +263,7 @@ export function SceneViewPanel() {
         className="pointer-events-none absolute inset-0 block h-full w-full"
         style={{ visibility: overlay ? 'hidden' : 'visible' }}
       />
-      {!overlay && <Toolbar space={gizmo.space} snap={gizmo.snap} />}
+      {!overlay && <Toolbar space={gizmo.space} snap={gizmo.snap} gizmos={gizmo.gizmos} />}
       {overlay}
     </div>
   );
@@ -264,8 +272,16 @@ export function SceneViewPanel() {
 const TOOL_BUTTON =
   'border-vj-control-border inline-flex min-h-6 items-center rounded border px-2 text-xs hover:brightness-125';
 
-/** Top left: the tool (Move, W), the gizmo axes (World / Local, X) and the Cmd-snap step. */
-function Toolbar({ space, snap }: { space: 'world' | 'local'; snap: number }) {
+/** Top left: the tool (Move, W), the gizmo axes (World / Local, X), the Cmd-snap step and the Gizmos toggle. */
+function Toolbar({
+  space,
+  snap,
+  gizmos,
+}: {
+  space: 'world' | 'local';
+  snap: number;
+  gizmos: boolean;
+}) {
   const store = getGizmoSettingsStore();
   return (
     <div
@@ -310,6 +326,16 @@ function Toolbar({ space, snap }: { space: 'world' | 'local'; snap: number }) {
           ))}
         </select>
       </label>
+      <button
+        type="button"
+        aria-pressed={gizmos}
+        title="Gizmos: editor-only helpers (grid, axes, capture frustum) and the transform gizmo"
+        data-testid="scene-view-gizmos"
+        className={`${TOOL_BUTTON} ${gizmos ? 'bg-vj-control-on text-white' : 'bg-vj-control-bg text-vj-control-fg'}`}
+        onClick={() => setGizmoSettings(store, { gizmos: !gizmos })}
+      >
+        Gizmos
+      </button>
     </div>
   );
 }

@@ -39,9 +39,9 @@ vi.stubGlobal('GPUBufferUsage', { COPY_SRC: 4, COPY_DST: 8 });
 
 describe('scene view (T421)', () => {
   it('settings: defaults 0.5 scale / every other frame / post on; invalid changes are ignored', () => {
-    expect(DEFAULT_SCENE_SETTINGS).toEqual({ post: true, scale: 0.5, divisor: 2 });
+    expect(DEFAULT_SCENE_SETTINGS).toEqual({ post: true, scale: 0.5, divisor: 2, gizmos: true });
     const s = mergeSceneSettings({ ...DEFAULT_SCENE_SETTINGS }, { scale: 0.25, divisor: 1 });
-    expect(s).toEqual({ post: true, scale: 0.25, divisor: 1 });
+    expect(s).toEqual({ post: true, scale: 0.25, divisor: 1, gizmos: true });
     expect(mergeSceneSettings(s, { scale: 0, divisor: 1.5, post: 'no' as never })).toEqual(s);
     expect(mergeSceneSettings(s, { scale: 2, divisor: 99 })).toEqual(s);
   });
