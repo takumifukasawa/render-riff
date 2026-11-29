@@ -306,3 +306,55 @@ test('U08: the error line is a fixed slot: OK when fine, red on error, and nothi
     await toLayout(editor, 'show');
   }
 });
+
+// F411: the Output chip's rate ticks with the 4 Hz HUD ("0 fps" -> "121 fps" -> "120 fps"). Its
+// width followed the digits, and at the e2e window width that pushed the header's right group onto a
+// second row and back: the whole dock moved 21 px under the pointer (hierarchy.spec dropped a dragged
+// row on the row above). The rate keeps one width for 0..999, so the header and the dock stay put.
+test('F411: a ticking fps never changes the chip width, the header height or the dock (both layouts)', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  const chip = editor.getByTestId('chip-output');
+  try {
+    for (const layout of ['show', 'production'] as const) {
+      await toLayout(editor, layout);
+      await expect(chip).toHaveText(/ · \d+ fps$/, { timeout: 10_000 });
+      // one synchronous pass (no HUD render in between): write each rate into the DOM text that
+      // holds the digits, measure, put the original back
+      const rows = await chip.evaluate((el) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const nodes: Text[] = [];
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
+        const all = nodes.map((n) => n.data).join('');
+        const m = /(\d+)(?= fps$)/.exec(all);
+        if (!m) return null;
+        let at = m.index;
+        const node = nodes.find((n) =>
+          at < n.data.length ? true : ((at -= n.data.length), false),
+        )!;
+        const original = node.data;
+        const header = document.querySelector('[data-testid=header]')!;
+        const line = document.querySelector('[data-testid=error-line]')!;
+        const out: { rate: string; chip: number; header: number; line: number }[] = [];
+        for (const rate of ['0', '7', '60', '88', '120', '121', '999']) {
+          node.data = original.slice(0, at) + rate + original.slice(at + m[1]!.length);
+          out.push({
+            rate,
+            chip: Math.round(el.getBoundingClientRect().width * 2) / 2,
+            header: Math.round(header.getBoundingClientRect().height),
+            line: Math.round(line.getBoundingClientRect().y),
+          });
+        }
+        node.data = original;
+        return out;
+      });
+      expect(rows, layout).not.toBeNull();
+      const [first] = rows!;
+      for (const r of rows!)
+        expect({ ...r, rate: first!.rate }, `${layout}: ${r.rate} fps`).toEqual(first);
+    }
+  } finally {
+    await toLayout(editor, 'show');
+  }
+});
