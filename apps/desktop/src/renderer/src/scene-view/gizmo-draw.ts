@@ -42,7 +42,11 @@ export const GIZMO_COLORS = {
   iconBg: '#1e1e1e',
   /** C402: a locked (greyed, not draggable) gizmo and its note. */
   locked: '#8c8c8c',
+  /** C403: the ghost of a behaviour-driven actor's authored pose (icon ring, dashed frustum). */
+  ghost: '#e6dcff',
 } as const;
+/** C403: the ghost is drawn at this opacity (it reads as "not where it renders from"). */
+export const GHOST_ALPHA = 0.6;
 
 const HELPER_COLOR: Record<HelperStyle, string> = {
   light: GIZMO_COLORS.light,
@@ -50,6 +54,7 @@ const HELPER_COLOR: Record<HelperStyle, string> = {
   camera: GIZMO_COLORS.camera,
   cameraLive: GIZMO_COLORS.cameraLive,
   cameraMain: GIZMO_COLORS.cameraMain,
+  ghost: GIZMO_COLORS.ghost,
 };
 const RING_COLOR = { rx: 'x', ry: 'y', rz: 'z', rv: 'view' } as const;
 
@@ -82,6 +87,7 @@ function helperLines(g: CanvasRenderingContext2D, vc: ViewCamera, lines: readonl
     const s = projectSegment(vc, l.a, l.b);
     if (!s) continue;
     g.setLineDash(l.dashed ? [5, 4] : []);
+    g.globalAlpha = l.style === 'ghost' ? GHOST_ALPHA : 1;
     const c = HELPER_COLOR[l.style];
     const w =
       l.style === 'cameraLive' || l.style === 'cameraMain' || l.style === 'lightSelected'
@@ -91,19 +97,26 @@ function helperLines(g: CanvasRenderingContext2D, vc: ViewCamera, lines: readonl
     g.setLineDash([]);
     if (l.arrow) arrowHead(g, s[0], s[1], c);
   }
+  g.globalAlpha = 1;
 }
 
 function icon(g: CanvasRenderingContext2D, l: IconLayout, selected: boolean) {
   const r = SCENE_ICON.sizePx / 2;
+  // C403: a ghost (the authored pose of a behaviour-driven actor) is translucent, dashed ring
+  const ghost = l.ghost === true;
+  g.save();
+  if (ghost) g.globalAlpha = GHOST_ALPHA;
   g.beginPath();
   g.arc(l.x, l.y, r, 0, Math.PI * 2);
   g.fillStyle = GIZMO_COLORS.iconBg;
-  g.globalAlpha = 0.85;
+  if (!ghost) g.globalAlpha = 0.85;
   g.fill();
-  g.globalAlpha = 1;
+  g.globalAlpha = ghost ? GHOST_ALPHA : 1;
   g.lineWidth = selected ? 2 : 1;
-  g.strokeStyle = selected ? GIZMO_COLORS.active : GIZMO_COLORS.icon;
+  g.strokeStyle = selected ? GIZMO_COLORS.active : ghost ? GIZMO_COLORS.ghost : GIZMO_COLORS.icon;
+  g.setLineDash(ghost ? [3, 3] : []);
   g.stroke();
+  g.setLineDash([]);
   // the 16 x 16 icon drawing scaled to 14 px, centred
   const k = 14 / 16;
   g.save();
@@ -131,6 +144,7 @@ function icon(g: CanvasRenderingContext2D, l: IconLayout, selected: boolean) {
     g.stroke();
   }
   g.setLineDash([]);
+  g.restore();
   g.restore();
 }
 

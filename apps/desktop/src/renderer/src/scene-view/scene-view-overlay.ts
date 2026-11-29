@@ -8,7 +8,10 @@
  *   (scene-icons.ts), and the transform gizmo of the tool (move arrows / rotate rings) on the
  *   selected authored entity (not on the piloted one). Gizmos off = none of them. C402: on the
  *   Main Camera while a Live shot drives it the gizmo is greyed, not draggable, with the note
- *   "Live: <name> drives the camera".
+ *   "Live: <name> drives the camera". C403: an actor a behaviour drives this frame (Orbit /
+ *   Follow / iPhone Camera, ghosts.ts) is drawn twice: its live pose normally (icon + frustum
+ *   where it renders from) and its authored pose as a ghost (translucent icon, dashed frustum);
+ *   the gizmo (always on the authored transform) and a ghost-icon click work on the ghost.
  * - input (scene-view-input.ts): gizmo handles first, then icons (a click selects), then the
  *   meshes; Pilot (pilot.ts) gets the navigation gestures and each frame; Escape leaves it.
  *
@@ -45,7 +48,8 @@ import {
 } from './gizmo-scene';
 import { getGizmoSettingsStore, setGizmoSettings, subscribeGizmoSettings } from './gizmo-settings';
 import { gizmoView, rayAt, viewCameraOf } from './gizmo-view';
-import { frustumLines, lightHelpers, type HelperLine } from './helper-gizmos';
+import { frustumLines, ghostFrustumLines, lightHelpers, type HelperLine } from './helper-gizmos';
+import { ghostsOf } from './ghosts';
 import { framePilot, navPilot, scenePilot, stopPilot, subscribePilot } from './pilot';
 import { getAppPilot } from './pilot-boot';
 import { hitRing, isRingHandle, rotateLayout } from './rotate-math';
@@ -95,6 +99,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     let target: string | null = null;
     let locked: string | null = null;
     let icons: typeof gizmoView.icons = [];
+    let ghostIds: string[] = [];
     const helpers: HelperLine[] = [];
     const id = selectedId();
     if (s && vc && settings.state.gizmos) {
@@ -109,14 +114,25 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
       target = t?.id ?? null;
       // C402: the Main Camera while a Live shot drives it: greyed, not draggable, with the note
       locked = t ? liveLockNote(scene, appSceneRegistry, t.id) : null;
+      // C403: the behaviour-driven actors of this frame get a ghost at their authored pose
+      const frameCameras = c.camera?.cameras ?? [];
+      const ghosts = ghostsOf(scene, appSceneRegistry, worlds, frameCameras).filter(
+        (gh) => gh.id !== piloted,
+      );
+      ghostIds = ghosts.map((gh) => gh.id);
       // the cameras where the Game view has them this frame (runtime poses)
       const at = new Map<string, V3>();
-      for (const v of c.camera?.cameras ?? []) {
-        // the Main Camera's entry is the rendered (blended) view: its icon stays at the actor
-        if (v.main) continue;
+      for (const v of frameCameras) {
+        // the Main Camera's entry is the rendered (blended) view: its icon stays at the actor,
+        // unless a behaviour drives it (C403: then the icon is live, the ghost at the actor)
+        if (v.main) {
+          if (ghostIds.includes(v.id)) at.set(v.id, translationOf(v.c2w));
+          continue;
+        }
         at.set(v.id, translationOf(v.c2w));
         if (v.id !== piloted) helpers.push(...frustumLines(v.c2w, v.proj, v.live));
       }
+      for (const gh of ghosts) helpers.push(...ghostFrustumLines(gh.authored, gh.proj));
       // G402: the Main Camera frustum last (on top of a settled live camera's)
       for (const v of c.camera?.cameras ?? [])
         if (v.main && v.id !== piloted) helpers.push(...frustumLines(v.c2w, v.proj, false, true));
@@ -124,7 +140,12 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
         const w: Mat4 | undefined = worlds.get(e.id);
         if (w && e.id !== piloted) helpers.push(...lightHelpers(e, w, e.id === id, vc));
       }
-      icons = iconLayouts(vc, sceneIconsOf(scene, runtime, worlds, appSceneRegistry, at, piloted));
+      const live = sceneIconsOf(scene, runtime, worlds, appSceneRegistry, at, piloted);
+      const ghostIcons = ghosts.flatMap((gh) => {
+        const i = live.find((x) => x.id === gh.id);
+        return i ? [{ ...i, world: translationOf(gh.authored), ghost: true as const }] : [];
+      });
+      icons = iconLayouts(vc, [...live, ...ghostIcons]);
     }
     gizmoView.layout = layout;
     gizmoView.rotate = rotate;
@@ -132,6 +153,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     gizmoView.helpers = helpers;
     gizmoView.target = target;
     gizmoView.locked = locked;
+    gizmoView.ghosts = ghostIds;
     if (locked) gizmoView.hover = null;
     if (!g) return;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -236,6 +258,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     gizmoView.helpers = [];
     gizmoView.target = null;
     gizmoView.locked = null;
+    gizmoView.ghosts = [];
     gizmoView.hover = null;
     gizmoView.active = null;
   };

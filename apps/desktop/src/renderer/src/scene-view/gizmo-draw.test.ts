@@ -1,7 +1,7 @@
 // SC04 (decision 0013 non-text >= 3:1): the gizmo / selection colours against the scene view's
 // dark background and against their dark outline, and the outline against light objects.
 import { describe, expect, it } from 'vitest';
-import { GIZMO_COLORS } from './gizmo-draw';
+import { GHOST_ALPHA, GIZMO_COLORS } from './gizmo-draw';
 
 function luminance(hex: string): number {
   const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -46,6 +46,22 @@ describe('gizmo colours (SC04)', () => {
     // the disc's edge (icon colour) against a light object behind it
     for (const bg of LIGHT.slice(0, 1))
       expect(contrast(GIZMO_COLORS.iconBg, bg)).toBeGreaterThanOrEqual(3);
+  });
+  it('C403: the ghost (authored pose, drawn translucent) >= 3:1 on the dark background as blended', () => {
+    const blend = (fg: string, bg: string, a: number) =>
+      '#' +
+      [1, 3, 5]
+        .map((i) => {
+          const v =
+            a * parseInt(fg.slice(i, i + 2), 16) + (1 - a) * parseInt(bg.slice(i, i + 2), 16);
+          return Math.round(v).toString(16).padStart(2, '0');
+        })
+        .join('');
+    for (const bg of DARK) {
+      const c = blend(GIZMO_COLORS.ghost, bg, GHOST_ALPHA);
+      expect(contrast(c, bg), bg).toBeGreaterThanOrEqual(3);
+    }
+    expect(GHOST_ALPHA).toBeLessThan(1); // translucent: reads as "not the live pose"
   });
   it.each(LIGHT)('the outline >= 3:1 on a light object %s', (bg) => {
     expect(contrast(GIZMO_COLORS.outline, bg)).toBeGreaterThanOrEqual(3);

@@ -49,6 +49,8 @@ export type SceneTabTestHook = {
     target: string | null;
     /** C402: the gizmo is greyed / not draggable with this note (the Main Camera under Live). */
     locked: string | null;
+    /** C403: the gizmo sits on the ghost of the target's authored pose (behaviour-driven). */
+    ghost: boolean;
     /** G401: rotate tool = the rings (`rx`, `ry`, `rz`, `rv`: a point on each drawn half). */
     handles: Partial<Record<ToolHandle, { x: number; y: number }>> | null;
     hover: ToolHandle | null;
@@ -56,9 +58,15 @@ export type SceneTabTestHook = {
     space: 'world' | 'local';
     tool: GizmoTool;
   };
-  /** G401: each drawn actor icon's centre in client CSS px, by entity id. */
+  /** G401: each drawn actor icon's centre in client CSS px, by entity id (the live icon). */
   icons(): Record<string, { x: number; y: number }>;
-  /** G401: the helper lines drawn, counted by style (+ dashed ones). */
+  /** C403: each ghost icon (an authored pose of a behaviour-driven actor), by entity id. */
+  ghostIcons(): Record<string, { x: number; y: number }>;
+  /**
+   * G401: the helper lines drawn, counted by style (+ dashed ones). C403: `dashed` counts the
+   * helpers' own dashes (far planes, inner cones, range hints), not the ghost frustums (all dashed:
+   * counted as `ghost`).
+   */
   helpers(): Record<HelperStyle | 'dashed', number>;
   /** G402: the drawn helper lines of one style (world endpoints), for the frustum corner checks. */
   helperLines(style: HelperStyle): {
@@ -122,6 +130,7 @@ function sceneTabTestHook(c: SceneTabClient): SceneTabTestHook {
     gizmo: () => ({
       target: gizmoView.target,
       locked: gizmoView.locked,
+      ghost: gizmoView.target !== null && gizmoView.ghosts.includes(gizmoView.target),
       handles: clientHandles(gizmoView),
       hover: gizmoView.hover,
       active: gizmoView.active,
@@ -129,6 +138,7 @@ function sceneTabTestHook(c: SceneTabClient): SceneTabTestHook {
       tool: getGizmoSettingsStore().state.tool,
     }),
     icons: () => clientIcons(gizmoView),
+    ghostIcons: () => clientIcons(gizmoView, true),
     helpers: () => {
       const out = {
         light: 0,
@@ -136,11 +146,12 @@ function sceneTabTestHook(c: SceneTabClient): SceneTabTestHook {
         camera: 0,
         cameraLive: 0,
         cameraMain: 0,
+        ghost: 0,
         dashed: 0,
       };
       for (const l of gizmoView.helpers) {
         out[l.style]++;
-        if (l.dashed) out.dashed++;
+        if (l.dashed && l.style !== 'ghost') out.dashed++;
       }
       return out;
     },
