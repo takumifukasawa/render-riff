@@ -237,6 +237,8 @@ export interface HostStats {
   viewFrames: Record<string, number>;
   /** Frame span + per-pass times (R404: the HUD's "GPU timings" section). */
   timings: HostTimings;
+  /** C403: shader `time` of the last rendered frame (s; 0 before one; Restart sets it back). */
+  time: number;
 }
 
 export interface DeviceLost {
@@ -303,6 +305,8 @@ export type RenderHost = {
   nextOneShot: number;
   handle: number | null;
   index: number;
+  /** C403: `HostFrame.time` of the last rendered frame. */
+  lastTime: number;
   graph_: RenderGraph | null;
   /** Passes added before the device (and so the graph) exists, in order. */
   readonly pendingPasses: Array<{ pass: GraphPass; at: InsertAt }>;
@@ -365,6 +369,7 @@ export function createRenderHost(o: RenderHostOptions = {}): RenderHost {
     nextOneShot: 1,
     handle: null,
     index: 0,
+    lastTime: 0,
     graph_: null,
     pendingPasses: [],
     views: [],
@@ -420,6 +425,7 @@ export function createRenderHost(o: RenderHostOptions = {}): RenderHost {
         simDt: steps * fixedDt,
         index: self.index++,
       };
+      self.lastTime = frame.time;
       for (const c of [...self.clients]) {
         if (!self.clients.includes(c)) continue; // removed by an earlier client this frame
         try {
@@ -938,6 +944,7 @@ export function statsRenderHost(self: RenderHost): HostStats {
     failedPasses: failedPassesRenderHost(self),
     viewFrames: Object.fromEntries(self.views.map((v) => [v.name, self.viewRates.get(v)!.frames])),
     timings: hostTimings(self.graph_ ? graphTimings(self.graph_) : null),
+    time: self.lastTime,
   };
 }
 

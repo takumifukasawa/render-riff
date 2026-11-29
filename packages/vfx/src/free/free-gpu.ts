@@ -50,6 +50,12 @@ export type FreeParticlesGpu = {
   reseedRead: 'idle' | 'pending' | 'mapping';
   /** R416: readbacks that found at least one re-seeded particle. */
   reseedHits: number;
+  /**
+   * C403: the spawn uploaded at creation, kept for `resetFreeParticlesGpu`: seeding 1M particles
+   * costs ~27 ms of main thread in the output (3+ vsyncs at 120 Hz), a re-upload of the kept data
+   * does not (Restart must not cost more than one frame).
+   */
+  readonly spawn: Float32Array<ArrayBuffer>;
   params: GPUBuffer;
   computeLayout: GPUPipelineLayout;
   renderLayout: GPUPipelineLayout;
@@ -98,7 +104,8 @@ export function createFreeParticlesGpu(
     device,
     o,
   } as FreeParticlesGpu;
-  device.queue.writeBuffer(self.particles, 0, seedFreeParticles(o.count));
+  (self as { spawn: Float32Array<ArrayBuffer> }).spawn = seedFreeParticles(o.count);
+  device.queue.writeBuffer(self.particles, 0, self.spawn);
   self.params = device.createBuffer({
     label: 'params',
     size: FREE_LAYOUT.params.size,
@@ -302,9 +309,9 @@ export async function readParticlesFreeParticlesGpu(
   return out;
 }
 
-/** R416 `particles.reset`: every particle back to its spawn (`seedFreeParticles`). */
+/** R416 `particles.reset`: every particle back to its spawn (`seedFreeParticles`, kept, C403). */
 export function resetFreeParticlesGpu(self: FreeParticlesGpu): void {
-  self.device.queue.writeBuffer(self.particles, 0, seedFreeParticles(self.count));
+  self.device.queue.writeBuffer(self.particles, 0, self.spawn);
 }
 
 /**

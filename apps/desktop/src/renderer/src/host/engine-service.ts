@@ -738,6 +738,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // and no GPU object is rebuilt (the next frame is an ordinary frame).
   const sceneRestart = createSceneRestartTrigger();
   const restart = (from: string) => {
+    const t0 = performance.now();
     restartClockRenderHost(d.host);
     resetParticles('restart');
     for (const set of d.host.post.sets) resetParams(set);
@@ -762,7 +763,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     if (!sessionResumed) sessionDropped = true;
     if (sessionLoaded !== null && !sessionResumed) sessionLoaded = {};
     sessionSender?.clear();
-    console.info(`[engine] scene.restart (${from}): the output restarted from the app-start state`);
+    console.info(
+      `[engine] scene.restart (${from}): the output restarted from the app-start state (${(performance.now() - t0).toFixed(1)} ms)`,
+    );
     endpoint.emit({ type: 'scene.restarted' });
   };
   let sceneSettings: SceneViewSettings = { ...DEFAULT_SCENE_SETTINGS };

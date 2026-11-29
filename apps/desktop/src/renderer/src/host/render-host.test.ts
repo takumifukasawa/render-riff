@@ -129,6 +129,7 @@ describe('RenderHost', () => {
     expect(a).toMatchObject({ time: 0, steps: 2 });
     expect(a!.dt).toBeCloseTo(0.016, 9);
     expect(b!.time).toBeCloseTo(0.016, 9);
+    expect(statsRenderHost(host).time).toBeCloseTo(0.016, 9);
   });
 
   it('skips ticks below the target interval (divisor) and counts dropped catch-up steps', async () => {
