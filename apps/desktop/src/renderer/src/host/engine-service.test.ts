@@ -398,11 +398,11 @@ describe('engine service (engine side of the protocol)', () => {
       'free-particles.acceleration':
         'vec3 acceleration(vec3 p, vec3 v, float t) { return vec3(1.0); }',
     });
-    expect(saved[0]!.params['bloom.enabled']).toBe(true);
-    expect(saved[0]!.params['tonemap.mode']).toBe('aces');
+    // P402: live values are not saved, only the settings (the render resolution)
+    expect(Object.keys(saved[0]!.params)).toEqual(['render.resolution']);
   });
 
-  it('last-good: at start the saved params apply at once and the sources go through the apply path', async () => {
+  it('last-good: at start the saved live params are NOT restored (P402) and the sources go through the apply path', async () => {
     const lastGood = {
       load: vi.fn(async (): Promise<LastGood> => ({
         version: 1,
@@ -415,10 +415,7 @@ describe('engine service (engine side of the protocol)', () => {
     s.e.emitStatus({ state: 'running' }); // engine ready
     s.e.raw.getStatus = () => ({ state: 'running' }) as EngineStatus;
     await s.service.restored;
-    expect(s.host.post.values()).toMatchObject({
-      'bloom.enabled': false,
-      'tonemap.mode': 'neutral',
-    });
+    expect(s.host.post.values()).toMatchObject({ 'bloom.enabled': true, 'tonemap.mode': 'aces' });
     expect(s.compile).toHaveBeenCalledTimes(1);
     expect(s.compile.mock.calls[0]![0].code).toBe('// restored');
     expect(s.e.raw.applyCompute).toHaveBeenCalledTimes(1);
@@ -659,7 +656,7 @@ describe('engine service last-good restore (R401)', () => {
     await s.service.restored;
     expect(s.compile.mock.calls.map((c) => c[0].code)).toEqual(['// user']);
     expect(s.host.post.values()['tonemap.mode']).toBe('none');
-    expect(s.host.post.values()['bloom.enabled']).toBe(false); // the user did not touch it
+    expect(s.host.post.values()['bloom.enabled']).toBe(true); // saved live value: not restored (P402)
     expect(lg.saved.at(-1)!.sources).toEqual({ [ACCEL]: '// user' });
   });
 
@@ -676,7 +673,7 @@ describe('engine service last-good restore (R401)', () => {
     expect(lg.saved.at(-1)!.sources).toEqual({});
   });
 
-  it('saves and restores the grade LUT path and the render resolution', async () => {
+  it('saves and restores the render resolution; the grade LUT path is live and not saved (P402)', async () => {
     const cube = ['LUT_3D_SIZE 2', ...Array.from({ length: 8 }, () => '0 0 0')].join('\n');
     const sketch = {
       load: vi.fn(async () => cube),
@@ -694,11 +691,8 @@ describe('engine service last-good restore (R401)', () => {
     await tick();
     await tick();
     await s.client.request('function.apply', { id: ACCEL, text: '// x' });
-    expect(saved.at(-1)!.params).toMatchObject({
-      'grade.lut.path': 'looks/teal.cube',
-      'render.resolution': '4k',
-    });
-    // a new start with that document loads the LUT and sets the preset
+    expect(saved.at(-1)!.params).toEqual({ 'render.resolution': '4k' });
+    // a new start with that document sets the preset; the LUT is live and stays unloaded
     const s2 = setup({
       ok: true,
       sketch,
@@ -713,7 +707,7 @@ describe('engine service last-good restore (R401)', () => {
       EngineEvent,
       { type: 'hud.tick' }
     >;
-    expect(hud.engine.post['grade.lut.path']).toBe('looks/teal.cube');
+    expect(hud.engine.post['grade.lut.path']).toBe(''); // live: not restored (P402)
   });
 
   it('crash-loop breaker: the marker is on disk before the saved code runs and goes after good frames', async () => {
@@ -776,7 +770,7 @@ describe('engine service last-good restore (R401)', () => {
     ready(s);
     await s.service.restored;
     expect(s.compile).not.toHaveBeenCalled();
-    expect(s.host.post.values()['bloom.enabled']).toBe(false); // params still come back
+    expect(s.host.post.values()['bloom.enabled']).toBe(true); // live params never come back (P402)
     expect(lg.saved.at(-1)!.restoring).toBeUndefined();
     expect(lg.saved.at(-1)!.sources).toEqual({});
     s.hud();
@@ -1059,7 +1053,7 @@ describe('engine service scene mirror (SC01)', () => {
     expect(post()['tonemap.mode']).toBe('aces');
   });
 
-  it('P401: at start the last-good scene authors the post first, then the live params come back', async () => {
+  it('P401 / P402: at start the last-good scene authors the post; the saved live params do not come back', async () => {
     const lastGood = {
       load: vi.fn(async (): Promise<LastGood> => ({
         version: 1,
@@ -1071,6 +1065,7 @@ describe('engine service scene mirror (SC01)', () => {
     };
     const s = setup({ lastGood });
     await s.service.restored;
-    expect(s.host.post.values()).toMatchObject({ 'tonemap.mode': 'none', 'bloom.intensity': 4 });
+    expect(s.host.post.values()['tonemap.mode']).toBe('none');
+    expect(s.host.post.values()['bloom.intensity']).not.toBe(4);
   });
 });
