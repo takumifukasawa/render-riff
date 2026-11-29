@@ -14,7 +14,7 @@ import type {} from '../src/renderer/src/play/play-boot';
 import { seedFreeParticles } from '../../../packages/vfx/src/free/seed';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { BASE_GLSL, FLOATS, expect, test, type Hook } from './fixtures';
-import { stopPlay, toLayout } from './ui';
+import { play, stopPlay, toLayout } from './ui';
 import { classifyVsyncs } from '../../../scripts/vsync.mjs';
 
 test.describe.configure({ mode: 'serial' });
@@ -172,6 +172,10 @@ test('Restart with the stage-3 view open (Mod+Alt+R): the Orbit params back to t
 }) => {
   test.setTimeout(120_000);
   const { editor, page } = hook;
+  // P404: the Orbit (and so the drag below) runs only in Play. The previous test leaves the app
+  // playing (its Restart from Edit = Play), but this one must not depend on it (run alone, or
+  // after a retry on a fresh app, it starts in Edit and the drag would move nothing)
+  await play(hook);
   await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
   await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
     timeout: 30_000,
