@@ -40,7 +40,8 @@ export function useStage3Input(
   el: RefObject<HTMLElement | null>,
   state: { mode: CameraMode } | null,
 ): void {
-  const mode = useRef<CameraMode>('phone');
+  // null until the first HUD tick with the view's state (attachStage3Input: unknown = send)
+  const mode = useRef<CameraMode | null>(null);
   useEffect(() => {
     if (state) mode.current = state.mode;
   }, [state]);

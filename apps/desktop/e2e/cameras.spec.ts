@@ -198,8 +198,15 @@ test('C402: the Main Camera is the camera: Game view drag, gizmo, Live iPhone lo
     // --- Game view mouse drag: the Main Camera's Orbit params (yaw), distance kept ----------------
     const canvas = (await page.locator('canvas').first().boundingBox())!;
     const c0 = { x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height / 2 };
+    // right after the view opens (before the output's first HUD tick): F407, the UI used to drop
+    // it as if the camera were the phone's
     await drag(page, c0, { x: c0.x + 120, y: c0.y });
-    await expect.poll(async () => dist(await gameEye(page), orbitEye())).toBeGreaterThan(0.1);
+    await expect
+      .poll(async () => dist(await gameEye(page), orbitEye()), {
+        message:
+          'the Game view drag did not move the Main Camera (dropped by the output UI? stage3-shell useStage3Input mode)',
+      })
+      .toBeGreaterThan(0.1);
     expect(Math.hypot(...(await gameEye(page)))).toBeCloseTo(DEFAULT_ORBIT.distance, 3);
     const dragged = await gameEye(page);
 
