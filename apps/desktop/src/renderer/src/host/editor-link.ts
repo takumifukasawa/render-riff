@@ -15,11 +15,13 @@ export type EditorLinkDeps<P extends Closable> = {
   connect(port: P): () => void;
   /** The engine service's `linkSceneTab` (null = no editor: the tab is closed). */
   linkSceneTab(frames: MessagePort | null): void;
+  /** P404: the engine service's `linkGameTab` (null = no editor: the Game view tab is closed). */
+  linkGameTab?(frames: MessagePort | null): void;
   log?: (line: string) => void;
 };
 
 export type EditorLink<P extends Closable> = {
-  link(port: P, frames: MessagePort | null): void;
+  link(port: P, frames: MessagePort | null, gameFrames?: MessagePort | null): void;
   down(): void;
   linked(): boolean;
 };
@@ -34,12 +36,13 @@ export function createEditorLink<P extends Closable>(d: EditorLinkDeps<P>): Edit
     port = null;
   };
   return {
-    link: (p, frames) => {
+    link: (p, frames, gameFrames = null) => {
       drop();
       port = p;
       // SC08: the scene-view frame port of this link (the previous one is closed); the tab is
       // shown again only when the new editor says so, which can only arrive on the port below
       d.linkSceneTab(frames);
+      d.linkGameTab?.(gameFrames); // P404: the same for the Game view tab
       detach = d.connect(p);
       d.log?.('[engine] editor linked');
     },
@@ -47,6 +50,7 @@ export function createEditorLink<P extends Closable>(d: EditorLinkDeps<P>): Edit
       if (!port) return;
       drop();
       d.linkSceneTab(null);
+      d.linkGameTab?.(null);
       d.log?.('[engine] editor link down: Scene view tab closed');
     },
     linked: () => port !== null,

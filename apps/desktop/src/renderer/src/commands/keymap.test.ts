@@ -69,6 +69,8 @@ describe('keymap table (U01)', () => {
       new Set([
         'output.toggleFullscreen',
         'scene.restart', // C403
+        'play.toggle', // P404
+        'play.standalone', // P404
         'panic.bypass',
         'panic.blackout',
         'stage3.toggle',
@@ -148,6 +150,21 @@ describe('dispatchKey', () => {
         expect(dispatchKey(reg, entries(w), ev('r', mod, 'KeyR'), p)).toBeNull();
         expect(dispatchKey(reg, entries(w), ev('R', `${mod}S`, 'KeyR'), p)).toBeNull();
         expect(runs.map((r) => r.id)).toEqual(['scene.restart']);
+      }
+  });
+
+  it('P404: Mod+P plays / stops, Mod+Alt+P plays Standalone, in both windows; Mod+Shift+P stays Safe', () => {
+    for (const w of WINDOWS)
+      for (const p of PLATFORMS) {
+        const { reg, runs } = recorder();
+        const mod = p === 'mac' ? 'M' : 'C';
+        expect(dispatchKey(reg, entries(w), ev('p', mod, 'KeyP'), p), `${w} ${p}`).toBe(
+          'play.toggle',
+        );
+        // macOS Option+P arrives as π
+        expect(dispatchKey(reg, entries(w), ev('π', `${mod}A`, 'KeyP'), p)).toBe('play.standalone');
+        expect(dispatchKey(reg, entries(w), ev('P', `${mod}S`, 'KeyP'), p)).toBe('panic.bypass');
+        expect(runs.map((r) => r.id)).toEqual(['play.toggle', 'play.standalone', 'panic.bypass']);
       }
   });
 

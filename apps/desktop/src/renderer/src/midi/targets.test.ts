@@ -1,6 +1,7 @@
 import { createPanic } from '../host/panic';
 import { createParticlesResetTrigger } from '../host/particles-reset';
 import { createSceneRestartTrigger } from '../host/scene-restart';
+import { createPlayTriggers } from '../host/play-triggers';
 import {
   getParam,
   createParamRegistry,
@@ -30,10 +31,17 @@ describe('MIDI-bindable params (R404 post, R416 particles.reset, C403 scene.rest
     const reset = createParamRegistry();
     registerParamSet(reset, createParticlesResetTrigger().set);
     registerParamSet(reset, createSceneRestartTrigger().set);
+    registerParamSet(reset, createPlayTriggers().set); // P404
     const resetIds = listParams(reset)
       .filter((p) => p.decl.midi === true)
       .map((p) => p.id);
-    expect(resetIds).toEqual(['particles.reset', 'scene.restart']);
+    expect(resetIds).toEqual([
+      'particles.reset',
+      'scene.restart',
+      'play.toggle',
+      'play.standalone',
+      'play.stop',
+    ]);
     expect([...MIDI_BINDABLE_TARGETS].sort()).toEqual([...midiIds, ...resetIds].sort());
     expect(MIDI_BINDABLE_TARGETS).toContain('grade.user0');
     expect(MIDI_BINDABLE_TARGETS).toContain('fullpass.p7');

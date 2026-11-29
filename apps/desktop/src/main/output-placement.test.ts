@@ -174,6 +174,9 @@ describe('createOutputPlacer', () => {
       showInactive: vi.fn(() => {
         visible = true;
       }),
+      hide: vi.fn(() => {
+        visible = false;
+      }),
       setAlwaysOnTop: vi.fn(),
       setVisibleOnAllWorkspaces: vi.fn(),
     };
@@ -205,7 +208,9 @@ describe('createOutputPlacer', () => {
     expect(f.win.setVisibleOnAllWorkspaces).toHaveBeenLastCalledWith(true, {
       visibleOnFullScreen: true,
     });
-    expect(f.win.showInactive).not.toHaveBeenCalled(); // set() never shows by itself
+    // P404: choosing a placement shows the (hidden at start) output window there, once
+    expect(f.win.showInactive).toHaveBeenCalledTimes(1);
+    expect(st.visible).toBe(true);
 
     f.setDisplays([builtin]);
     f.handlers['display-removed']!();
@@ -411,6 +416,7 @@ describe('manual fullscreen toggle (T423)', () => {
         bounds = b;
       }),
       showInactive: vi.fn(),
+      hide: vi.fn(),
       setAlwaysOnTop: vi.fn(),
       setVisibleOnAllWorkspaces: vi.fn(),
     };
@@ -508,7 +514,53 @@ describe('manual fullscreen toggle (T423)', () => {
     expect(off).toMatchObject({ manual: 'windowed', fullscreen: false });
     placer.noteBounds(W); // a (bogus) move event in background mode is ignored
     expect(saved.every((s) => s.windowed === undefined)).toBe(true);
-    expect(f.win.showInactive).not.toHaveBeenCalled();
+    expect(f.win.showInactive).not.toHaveBeenCalled(); // shown already (this fake is visible)
+  });
+  it('P404: show / hide; the toggle and a new choice show a hidden window (it starts hidden)', () => {
+    let visible = false;
+    let bounds = { x: 0, y: 0, width: 1280, height: 800 };
+    const win = {
+      isDestroyed: () => false,
+      isVisible: () => visible,
+      getBounds: () => bounds,
+      setBounds: (b: typeof bounds) => void (bounds = b),
+      showInactive: vi.fn(() => void (visible = true)),
+      hide: vi.fn(() => void (visible = false)),
+      setAlwaysOnTop: () => {},
+      setVisibleOnAllWorkspaces: () => {},
+    };
+    const ds = [builtin, projector];
+    const f = {
+      win,
+      screen: {
+        getAllDisplays: () => ds.map((d, i) => ({ ...d, id: i + 1 })),
+        getPrimaryDisplay: () => ({ id: 1 }),
+        on: () => {},
+        off: () => {},
+      } as PlacerScreen,
+    };
+    const changes: boolean[] = [];
+    const placer = createOutputPlacer({
+      getWindow: () => f.win,
+      getEditorBounds: () => editorOnBuiltin,
+      screen: f.screen,
+      background: true,
+      size: SIZE,
+      onChange: (st) => changes.push(st.visible),
+    });
+    expect(placer.place(false).visible).toBe(false); // the start: placed, not shown
+    expect(placer.show().visible).toBe(true);
+    expect(f.win.showInactive).toHaveBeenCalledTimes(1);
+    expect(isOffscreen(f.win.getBounds(), [builtin.bounds, projector.bounds])).toBe(true);
+    expect(placer.hide().visible).toBe(false);
+    expect(f.win.hide).toHaveBeenCalledTimes(1);
+    expect(placer.state().visible).toBe(false);
+    expect(placer.toggleFullscreen().visible).toBe(true);
+    placer.hide();
+    // the on-top checkbox alone does not show it; a new choice does
+    expect(placer.set({ choice: { kind: 'beside' }, alwaysOnTop: true }).visible).toBe(false);
+    expect(placer.set({ choice: { kind: 'external' }, alwaysOnTop: true }).visible).toBe(true);
+    expect(changes).toEqual([false, true, false, true, false, false, true]);
   });
   it('AUTO is the no-override default', () => {
     expect(AUTO).toEqual({ mode: 'auto', displayIndex: null });

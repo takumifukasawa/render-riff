@@ -29,7 +29,7 @@ import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, addIphone, toLayout } from './ui';
+import { activateTab, addIphone, play, toLayout } from './ui';
 
 type Vec3 = [number, number, number];
 type Pt = { x: number; y: number };
@@ -196,6 +196,8 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
     const main0 = await mainCamera(editor);
     expect(main0.actor.data['live']).toBeNull();
     expect(Object.keys(main0.components)).toEqual(['orbit']);
+    // P404: the behaviours (the Orbit) run in Play; Standalone keeps the Scene view tab in front
+    await play(app.hook);
     await expect.poll(async () => dist(await gameEye(page), orbitEye())).toBeLessThan(1e-3);
 
     // --- Game view mouse drag: the Main Camera's Orbit params (yaw), distance kept ----------------
@@ -231,18 +233,19 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
     const ghostIcons = () => editor.evaluate(() => window.__renderRiffSceneTab!.ghostIcons());
     const liveIcons = () => editor.evaluate(() => window.__renderRiffSceneTab!.icons());
     const at = (w: Vec3) => editor.evaluate((x) => window.__renderRiffSceneTab!.clientPoint(x), w);
-    // the ghost icon at the authored position (the origin), the live icon at the orbit eye
+    // the ghost icon at the authored position (P404: the default Main Camera sits at the Orbit's
+    // start eye), the live icon at the (dragged) orbit eye
+    const t0 = main0.transform.t as Vec3;
     await expect.poll(async () => (await ghostIcons())['main-camera'] ?? null).not.toBeNull();
     const px = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
-    expect(px((await ghostIcons())['main-camera']!, (await at([0, 0, 0]))!)).toBeLessThan(2);
+    expect(px((await ghostIcons())['main-camera']!, (await at(t0))!)).toBeLessThan(2);
     await expect
       .poll(async () => px((await liveIcons())['main-camera']!, (await at(await gameEye(page)))!))
       .toBeLessThan(2);
     expect((await editor.evaluate(() => window.__renderRiffSceneTab!.helpers())).ghost).toBe(14);
     const undo0 = (await sceneState(editor))!.undoDepth!;
-    const origin = (await editor.evaluate(() =>
-      window.__renderRiffSceneTab!.clientPoint([0, 0, 0]),
-    ))!;
+    // the gizmo's origin = the authored position
+    const origin = (await editor.evaluate((w) => window.__renderRiffSceneTab!.clientPoint(w), t0))!;
     const hx = (await gizmo(editor)).handles!.x!;
     const l = Math.hypot(hx.x - origin.x, hx.y - origin.y) || 1;
     const pushX = (h: Pt): Pt => ({
@@ -250,10 +253,12 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
       y: h.y + ((hx.y - origin.y) / l) * 80,
     });
     await drag(editor, hx, pushX(hx));
-    await expect.poll(async () => (await mainCamera(editor)).transform.t[0]).toBeGreaterThan(0.2);
+    await expect
+      .poll(async () => (await mainCamera(editor)).transform.t[0])
+      .toBeGreaterThan(t0[0] + 0.2);
     const t1 = (await mainCamera(editor)).transform.t as Vec3;
-    expect(t1[1]).toBe(0);
-    expect(t1[2]).toBe(0);
+    expect(t1[1]).toBe(t0[1]);
+    expect(t1[2]).toBe(t0[2]);
     expect((await sceneState(editor))!.undoDepth).toBe(undo0 + 1); // one transaction per drag
     // the ghost followed the authored transform; the Game view did not move (Q90: the Orbit
     // pivots on the world origin, the authored pose is the base only without the Orbit)

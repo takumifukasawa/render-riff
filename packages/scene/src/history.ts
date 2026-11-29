@@ -234,3 +234,43 @@ export function clearRuntimeSceneDoc(doc: SceneDoc): void {
   doc.runtime = emptyScene();
   doc.revision++;
 }
+
+/**
+ * P404 (decision 0015 Q110-Q112): what Play keeps aside. The authored scene (immutable, so the
+ * Play scene is a copy-on-write of it: an op makes new objects and never touches this one) and
+ * the Edit session's undo / redo stacks.
+ */
+export type ScenePlayState = {
+  readonly authored: Scene;
+  readonly undo: SceneTx[];
+  readonly redo: SceneTx[];
+};
+
+/**
+ * Enter Play: edits from now on are a temporary override of the authored scene (the doc's `scene`
+ * starts as the authored one and diverges with each op), the undo history covers only Play-time
+ * edits, the runtime layer starts empty. An open transaction is cancelled first (its ops are
+ * rolled back: a drag does not cross into Play). Returns what `endPlaySceneDoc` restores.
+ */
+export function beginPlaySceneDoc(doc: SceneDoc): ScenePlayState {
+  cancelSceneTx(doc);
+  const play: ScenePlayState = { authored: doc.scene, undo: doc.undo, redo: doc.redo };
+  doc.undo = [];
+  doc.redo = [];
+  doc.runtime = emptyScene();
+  doc.revision++;
+  return play;
+}
+
+/**
+ * Stop: the override, the runtime layer and the Play-time history are discarded; the authored
+ * scene and the Edit history come back as they were when Play began.
+ */
+export function endPlaySceneDoc(doc: SceneDoc, play: ScenePlayState): void {
+  doc.open = null;
+  doc.scene = play.authored;
+  doc.runtime = emptyScene();
+  doc.undo = play.undo;
+  doc.redo = play.redo;
+  doc.revision++;
+}

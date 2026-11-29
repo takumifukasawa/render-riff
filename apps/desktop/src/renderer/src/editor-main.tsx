@@ -7,12 +7,18 @@ import { bootEditor, onEngineLink } from './host/editor-boot';
 import { getEngineClient } from './host/engine-client';
 import { bootEditorScene } from './scene/scene-boot';
 import { bootSceneTab } from './scene-view/scene-tab-boot';
+import { bootPlay } from './play/play-boot';
+import { bootGameTab } from './game-view/game-tab-boot';
 
 bootEditor();
 // SC01: the editor owns the scene document (load, autosave, patches to the output window)
 void bootEditorScene({ api: window.api?.scene, client: getEngineClient(), onLink: onEngineLink });
 // SC08: the Scene view tab's link to the output (size requests, frame port)
 bootSceneTab();
+// P404: the Play state machine (owned here, mirrored to the output)
+bootPlay();
+// P404 PIE: the Game view tab's link to the output (size requests, frame port)
+bootGameTab();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');

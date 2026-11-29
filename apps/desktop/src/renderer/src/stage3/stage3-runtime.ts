@@ -125,6 +125,10 @@ export interface Stage3RuntimeDeps {
   particlesReset?: ParamSet;
   /** C403: the engine service's `scene.*` set (MIDI target `scene.restart`). */
   sceneRestart?: ParamSet;
+  /** P404: the engine service's `play.*` triggers (MIDI targets `play.toggle` / `standalone` / `stop`). */
+  playTriggers?: ParamSet;
+  /** P404: Edit = behaviours paused (the engine service's Play state, mirrored from the editor). */
+  behavioursPaused?: () => boolean;
 }
 
 export interface Stage3Runtime {
@@ -197,6 +201,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     },
     // C401: the Game view's mouse / keys write the live Orbit camera's params
     setParam: (id, value) => setParamById(id, value),
+    behavioursPaused: d.behavioursPaused,
   });
   // 3D grid field (T308): transparent slot BEFORE the lanes (they read / splat this frame's
   // field); its debug views in the overlay slot.
@@ -251,6 +256,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   if (d.particlesReset) registerParamSet(params, d.particlesReset);
   // C403: `scene.restart` (a trigger the engine service polls); same ParamSet
   if (d.sceneRestart) registerParamSet(params, d.sceneRestart);
+  // P404: `play.*` (triggers the engine service polls); same ParamSet
+  if (d.playTriggers) registerParamSet(params, d.playTriggers);
   // Output fit (crop / letterbox, crop offset): MIDI-bindable, applied to the rig live.
   const cam = bindCameraParams(c.rig, {
     get: () => orientationModeStage3View(c),
@@ -284,6 +291,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     d.host.panic.set,
     ...(d.particlesReset ? [d.particlesReset] : []),
     ...(d.sceneRestart ? [d.sceneRestart] : []),
+    ...(d.playTriggers ? [d.playTriggers] : []),
   ]);
   const startValues = [...params.sets.values()]
     .filter((set) => !serviceSets.has(set))

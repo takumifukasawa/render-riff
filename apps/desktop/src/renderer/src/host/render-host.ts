@@ -317,6 +317,8 @@ export type RenderHost = {
   preset: RenderResolutionPreset;
   readonly passErrorListeners: Set<(e: GraphPassError) => void>;
   afterGraph: Array<() => void>;
+  /** P404: runs after EVERY graph frame's submit (the Game view tab stream). */
+  readonly afterEveryGraph: Set<() => void>;
   /**
    * One-shot callback at the start of the next host tick (before the clients), rAF-shaped so it
    * drops into schedulers that take a `requestFrame`. Keeps the loop alive until it ran.
@@ -378,6 +380,7 @@ export function createRenderHost(o: RenderHostOptions = {}): RenderHost {
     preset: DEFAULT_RENDER_RESOLUTION,
     passErrorListeners: new Set<(e: GraphPassError) => void>(),
     afterGraph: [],
+    afterEveryGraph: new Set(),
     requestFrame: (cb: (t: number) => void): number => {
       const h = self.nextOneShot++;
       self.oneShots.set(h, cb);
@@ -880,6 +883,13 @@ function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
       self.log.error(`[host] view ${v.name} afterSubmit failed`, e);
     }
   }
+  for (const cb of [...self.afterEveryGraph]) {
+    try {
+      cb();
+    } catch (e) {
+      self.log.error('[host] after-graph listener failed', e);
+    }
+  }
   for (const cb of self.afterGraph.splice(0)) {
     try {
       cb();
@@ -904,6 +914,15 @@ function viewDueRenderHost(self: RenderHost, v: HostView, timestamp: number): bo
  */
 export function afterNextGraphFrameRenderHost(self: RenderHost, cb: () => void): void {
   self.afterGraph.push(cb);
+}
+
+/**
+ * P404: `cb` right after EVERY graph frame's submit, in the same task (the canvases hold that
+ * frame: the Game view tab snapshots the output canvas there). Returns the remover.
+ */
+export function onEveryGraphFrameRenderHost(self: RenderHost, cb: () => void): () => void {
+  self.afterEveryGraph.add(cb);
+  return () => void self.afterEveryGraph.delete(cb);
 }
 
 // --- loop ------------------------------------------------------------------

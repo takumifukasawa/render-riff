@@ -44,6 +44,8 @@ beforeAll(async () => {
   registerUiLayoutIpc(() => null);
   registerSketchIpc();
   registerSceneIpc(sketchRoot);
+  const { registerPlaySettingsIpc } = await import('./play-settings-ipc');
+  registerPlaySettingsIpc();
 });
 afterAll(() => rmSync(userData, { recursive: true, force: true }));
 
@@ -54,6 +56,8 @@ describe('editor-only channels (V03)', () => {
     CHANNELS.assetsListLuts,
     CHANNELS.sceneLoad,
     CHANNELS.sceneSave,
+    CHANNELS.playSettingsGet,
+    CHANNELS.playSettingsSet,
   ]) {
     it(`${ch} rejects the output window`, () => {
       expect(() => call(ch, output, defaultUiLayoutState())).toThrow(
@@ -72,6 +76,18 @@ describe('editor-only channels (V03)', () => {
     const text = readFileSync(join(userData, 'ui-layout.json'), 'utf8');
     expect(JSON.parse(text)).toEqual(defaultUiLayoutState());
     expect(await call(CHANNELS.assetsListLuts, editor)).toEqual([]);
+  });
+
+  it('P404: the editor reads / writes the Play settings (persisted); a bad value is refused', async () => {
+    expect(await call(CHANNELS.playSettingsGet, editor)).toEqual({ startStandalone: false });
+    expect(await call(CHANNELS.playSettingsSet, editor, { startStandalone: true })).toEqual({
+      startStandalone: true,
+    });
+    const text = readFileSync(join(userData, 'play-settings.json'), 'utf8');
+    expect(JSON.parse(text)).toEqual({ startStandalone: true });
+    expect(() => call(CHANNELS.playSettingsSet, editor, { startStandalone: 1 })).toThrow(
+      /invalid play settings/,
+    );
   });
 
   it('an invalid layout save is rejected before the disk is touched', () => {

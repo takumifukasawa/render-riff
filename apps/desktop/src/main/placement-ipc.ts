@@ -44,6 +44,9 @@ export function registerPlacementIpc(getPlacer: () => OutputPlacer | null): void
   guardedHandle(ipcMain, CHANNELS.placementToggleFullscreen, (): PlacementState =>
     need().toggleFullscreen(),
   );
+  // P404: Play Standalone / Window > Output Window (the editor's)
+  guardedHandle(ipcMain, CHANNELS.outputShow, (): PlacementState => need().show(), ['editor']);
+  guardedHandle(ipcMain, CHANNELS.outputHide, (): PlacementState => need().hide(), ['editor']);
   guardedHandle(
     ipcMain,
     CHANNELS.placementSet,

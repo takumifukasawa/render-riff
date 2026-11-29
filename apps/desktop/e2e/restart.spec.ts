@@ -1,4 +1,5 @@
-// C403 (decision 0015 Q97): Restart = the output from the app-start state.
+// C403 (decision 0015 Q97): Restart = the output from the app-start state. P404: Restart = Stop +
+// Play (from Edit: Play), so after it the app plays; the restart path is the same.
 //  - palette `bloom.intensity 4`, time running, particles moved, a scene edit and a runtime-layer
 //    entity -> the header's "⟲ Restart" -> shader time near 0, every particle at its spawn, bloom
 //    back to the scene's authored value, the runtime layer empty in both windows, the scene edit
@@ -9,10 +10,11 @@ import type { Page } from '@playwright/test';
 import { DEFAULT_ORBIT, type Entity } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
+import type {} from '../src/renderer/src/play/play-boot';
 import { seedFreeParticles } from '../../../packages/vfx/src/free/seed';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { BASE_GLSL, FLOATS, expect, test, type Hook } from './fixtures';
-import { toLayout } from './ui';
+import { stopPlay, toLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 // Own app: the spec reads particle state and the host clock (F406).
@@ -116,14 +118,17 @@ test('Restart: time ~0, particles at spawn, bloom authored, runtime layer empty,
   // the runtime layer is gone in the editor and in the output's mirror
   await expect.poll(async () => (await state(editor))?.runtime.entities.length).toBe(0);
   await expect.poll(async () => (await state(page))?.runtime.entities.length).toBe(0);
-  // the scene edit made before is still there (in memory, nothing reloaded), no undo step
+  // the scene edit made before (in Edit: authored) is still there, nothing reloaded
   const sun = (await state(editor))!.scene.entities.find((e) => e.id === 'sun')!;
   expect(sun.transform.t).toEqual([0.25, 3, 0.5]);
   expect((await state(page))!.scene.entities.find((e) => e.id === 'sun')!.transform.t).toEqual([
     0.25, 3, 0.5,
   ]);
-  expect((await state(editor))!.undoDepth).toBe(steps);
-  const line = hook.consoleLog.find((l) => l.includes('scene.restart (command)'));
+  // P404: now playing: undo covers only the Play-time edits (none yet); Stop brings the Edit
+  // history back (checked at the end)
+  expect((await state(editor))!.undoDepth).toBe(0);
+  expect(await editor.evaluate(() => window.__renderRiffPlay!.state().mode)).toBe('play');
+  const line = hook.consoleLog.find((l) => l.includes('scene.restart (play)'));
   expect(line, 'the engine logs the restart').toBeTruthy();
   console.log(`[c403] ${line}`);
   // the clock runs again from 0
@@ -142,6 +147,9 @@ test('Restart: time ~0, particles at spawn, bloom authored, runtime layer empty,
   expect(over, `host tick intervals spanning more than 2 vsync (${vsync.toFixed(2)} ms)`).toEqual(
     [],
   );
+  // P404: Stop brings the Edit history back (no undo step was added by the restart)
+  await stopPlay(hook);
+  expect((await state(editor))!.undoDepth).toBe(steps);
   await hook.apply(BASE_GLSL);
 });
 

@@ -30,11 +30,9 @@ import {
 } from './header-model';
 import { usePanicMode } from '../ui/FailureControl';
 import { usePlacement } from './use-placement';
-import {
-  SCENE_RESTART_COMMAND,
-  SCENE_RESTART_DESCRIPTION,
-  SCENE_RESTART_LABEL,
-} from '../ui/restart-commands';
+import { SCENE_RESTART_COMMAND, SCENE_RESTART_LABEL } from '../ui/restart-commands';
+import { PLAY_COMMANDS, PLAY_LABELS, PLAY_TITLES, usePlayState } from '../play/play-commands';
+import { isPlaying, playLabel } from '../play/play-mode';
 
 const TONE: Record<ChipTone, string> = {
   idle: 'border-[var(--vj-control-border)] text-neutral-200',
@@ -45,6 +43,9 @@ const TONE: Record<ChipTone, string> = {
 
 const BTN =
   'rounded border border-[var(--vj-control-border)] bg-neutral-800 px-2 text-neutral-100 hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-50';
+
+/** P404: a pressed Play / Standalone button (white on sky-700 >= 4.5:1; text says it too). */
+const PRESSED = 'aria-pressed:border-sky-300 aria-pressed:bg-sky-700 aria-pressed:text-white';
 
 const CHIP = 'max-w-full shrink-0 truncate rounded border px-1.5 py-0.5 whitespace-nowrap';
 
@@ -108,6 +109,8 @@ export function Header({ layout, projectName }: HeaderProps) {
   const midi = useEngineEvent('midi.state');
   const hud = useEngineEvent('hud.tick')?.engine;
   const panic = usePanicMode();
+  const play = usePlayState();
+  const playing = isPlaying(play);
   // V02: GPU loss / disabled passes / last good not restored, in both layouts (only when wrong)
   const gpu = failureChip(hud?.host, hud?.lastGood);
   const run = (id: string) => () => void execCommand(getWindowCommands(), id);
@@ -156,6 +159,11 @@ export function Header({ layout, projectName }: HeaderProps) {
         <ChipView chip={midiChip(midi)} testId="chip-midi" />
         <ChipView chip={outputChip(placement, hud ? hud.fps : null)} testId="chip-output" />
         {gpu && <ChipView chip={gpu} testId="chip-gpu" />}
+        {/* P404: the Play state in text (the tint is not the only cue) */}
+        <ChipView
+          chip={{ text: playLabel(play), tone: playing ? 'ok' : 'idle' }}
+          testId="chip-play"
+        />
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <button
@@ -167,12 +175,44 @@ export function Header({ layout, projectName }: HeaderProps) {
         >
           {show ? 'Show' : 'Production'} layout
         </button>
+        {/* P404 (decision 0015 Q110): Play (PIE: the Game view tab) / Standalone (the output
+            window) / Stop / Restart = Stop + Play; the same commands as the keys / palette / MIDI */}
+        <button
+          type="button"
+          className={`${BTN} ${PRESSED} ${target}`}
+          data-testid="header-play"
+          aria-pressed={playing && play.target === 'pie'}
+          title={`${PLAY_TITLES.toggle} (Cmd/Ctrl+P)`}
+          onClick={run(playing ? PLAY_COMMANDS.stop : PLAY_COMMANDS.toggle)}
+        >
+          {PLAY_LABELS.play}
+        </button>
+        <button
+          type="button"
+          className={`${BTN} ${PRESSED} ${target}`}
+          data-testid="header-standalone"
+          aria-pressed={playing && play.target === 'standalone'}
+          title={`${PLAY_TITLES.standalone} (Cmd/Ctrl+Alt+P)`}
+          onClick={run(PLAY_COMMANDS.standalone)}
+        >
+          {PLAY_LABELS.standalone}
+        </button>
+        <button
+          type="button"
+          className={`${BTN} ${target}`}
+          data-testid="header-stop"
+          disabled={!playing}
+          title={`${PLAY_TITLES.stop} (Cmd/Ctrl+P)`}
+          onClick={run(PLAY_COMMANDS.stop)}
+        >
+          {PLAY_LABELS.stop}
+        </button>
         {/* C403: Restart (decision 0015 Q97), the same command as Mod+Alt+R / the palette / MIDI */}
         <button
           type="button"
           className={`${BTN} ${target}`}
           data-testid="header-restart"
-          title={`Restart: ${SCENE_RESTART_DESCRIPTION} (Cmd/Ctrl+Alt+R)`}
+          title={`${PLAY_TITLES.restart} (Cmd/Ctrl+Alt+R)`}
           onClick={run(SCENE_RESTART_COMMAND)}
         >
           {SCENE_RESTART_LABEL}

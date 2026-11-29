@@ -14,6 +14,20 @@ let linked = false;
 const linkListeners = new Set<(up: boolean) => void>();
 let framePort: MessagePort | null = null;
 const framePortListeners = new Set<(port: MessagePort | null) => void>();
+let gamePort: MessagePort | null = null;
+const gamePortListeners = new Set<(port: MessagePort | null) => void>();
+
+/** P404: the Game view tab's frame port of the current link (now, on every new link; null = down). */
+export function onGameFramePort(cb: (port: MessagePort | null) => void): () => void {
+  gamePortListeners.add(cb);
+  cb(gamePort);
+  return () => void gamePortListeners.delete(cb);
+}
+
+function setGamePort(port: MessagePort | null): void {
+  gamePort = port;
+  for (const l of [...gamePortListeners]) l(port);
+}
 
 /**
  * Called with true on every new link to the output window (also at once when linked now) and
@@ -51,10 +65,11 @@ export function bootEditor(): void {
   client = c;
   setEngineClient(c);
   onEnginePort(
-    (port, frames) => {
+    (port, frames, game) => {
       c.setPort(port);
       console.info('[editor] linked to the output window');
       setFramePort(frames);
+      setGamePort(game);
       setLinked(true);
     },
     // output window closed / crashed / reloading: pending requests reject, commands are refused,
@@ -62,6 +77,7 @@ export function bootEditor(): void {
     () => {
       c.setLinkDown('output window closed or reloading');
       setFramePort(null);
+      setGamePort(null);
       setLinked(false);
     },
   );

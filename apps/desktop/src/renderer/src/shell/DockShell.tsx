@@ -494,6 +494,9 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
       const id = (args as { id?: unknown } | undefined)?.id;
       if (typeof id !== 'string' || !findPanel(latest.current.registry, id)) return;
       const target = layoutForPanel(latest.current.layout, id);
+      // P404: Play brings the Game view tab forward only where it is (never switches the layout:
+      // pressing Play in Show must not leave Show)
+      if (target !== latest.current.layout && (args as { keepLayout?: unknown }).keepLayout) return;
       if (target !== latest.current.layout && latest.current.onLayout) {
         pending.current = id;
         latest.current.onLayout(target);

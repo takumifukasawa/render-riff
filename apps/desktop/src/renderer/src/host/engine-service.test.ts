@@ -1252,3 +1252,106 @@ describe('engine service Restart (C403)', () => {
     expect(s.host.post.values()).toEqual(start);
   });
 });
+
+describe('engine service Play / Stop (P404)', () => {
+  const port = () =>
+    ({
+      postMessage: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      close: () => {},
+    }) as never;
+  const snapshot = (x: number) => ({
+    type: 'sceneDoc.snapshot' as const,
+    name: 'main',
+    seq: 0,
+    scene: {
+      version: 4,
+      entities: [
+        {
+          id: 'c1',
+          name: 'c1',
+          parent: null,
+          transform: { t: [x, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+          actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
+          components: {},
+        },
+      ],
+    } as never,
+    runtime: { version: 4 as const, entities: [] },
+  });
+
+  it('starts in Edit; play.set mirrors the editor and runs the restart path when asked', async () => {
+    const s = setup();
+    const states: EngineEvent[] = [];
+    s.client.on('play.state', (ev) => states.push(ev));
+    expect(s.service.playing()).toBe(false);
+    s.client.send({ type: 'play.set', playing: true, restart: true });
+    await tick();
+    expect(s.service.playing()).toBe(true);
+    expect(s.e.raw.resetParticles).toHaveBeenCalledTimes(1);
+    expect(s.host.skipper.restartPending).toBe(true);
+    s.client.send({ type: 'play.set', playing: false, restart: true });
+    await tick();
+    expect(s.service.playing()).toBe(false);
+    expect(s.e.raw.resetParticles).toHaveBeenCalledTimes(2); // Stop: back to the app-start state
+    // a new link re-sends the state without a restart
+    s.client.send({ type: 'play.set', playing: true, restart: false });
+    await tick();
+    expect(s.e.raw.resetParticles).toHaveBeenCalledTimes(2);
+    expect(states).toEqual([
+      { type: 'play.state', playing: true },
+      { type: 'play.state', playing: false },
+      { type: 'play.state', playing: true },
+    ]);
+  });
+
+  it('with an editor linked, Restart / Play requests go to the editor (it owns the state)', async () => {
+    const s = setup();
+    const requests: EngineEvent[] = [];
+    s.client.on('play.request', (ev) => requests.push(ev));
+    s.service.linkSceneTab(port());
+    s.client.send({ type: 'scene.restart' });
+    s.client.send({ type: 'play.request', action: 'standalone' });
+    s.client.send({ type: 'play.request', action: 'bogus' as never });
+    await tick();
+    expect(requests).toEqual([
+      { type: 'play.request', action: 'restart' },
+      { type: 'play.request', action: 'standalone' },
+    ]);
+    expect(s.e.raw.resetParticles).not.toHaveBeenCalled();
+    // no editor: Restart restarts the output itself (C403); Play is ignored
+    s.service.linkSceneTab(null);
+    s.client.send({ type: 'scene.restart' });
+    s.client.send({ type: 'play.request', action: 'toggle' });
+    await tick();
+    expect(requests).toHaveLength(2);
+    expect(s.e.raw.resetParticles).toHaveBeenCalledTimes(1);
+    expect(s.service.playing()).toBe(false);
+  });
+
+  it('last-good keeps the authored scene while playing (not the Play override)', async () => {
+    const saved: Array<Record<string, unknown>> = [];
+    const s = setup({
+      lastGood: {
+        load: vi.fn(async () => null),
+        save: vi.fn(async (d) => void saved.push(JSON.parse(JSON.stringify(d)))),
+      },
+    });
+    await s.service.restored;
+    s.client.send(snapshot(1));
+    await tick();
+    s.client.send({ type: 'play.set', playing: true, restart: true });
+    s.client.send(snapshot(9)); // the Play override reaches the mirror
+    await tick();
+    expect(s.service.scene.scene.entities[0]!.transform.t[0]).toBe(9);
+    const later = Date.now() + 5000;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(later);
+    s.hud();
+    now.mockRestore();
+    const doc = saved.at(-1) as {
+      scene: { scene: { entities: { transform: { t: number[] } }[] } };
+    };
+    expect(doc.scene.scene.entities[0]!.transform.t[0]).toBe(1);
+  });
+});

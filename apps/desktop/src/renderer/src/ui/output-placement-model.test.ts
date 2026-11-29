@@ -40,6 +40,7 @@ describe('output placement picker model', () => {
       background: false,
       manual: 'auto' as const,
       fullscreen: false,
+      visible: false,
     };
     expect(placementStatus(base)).toMatch(/not available/);
     expect(placementStatus({ ...base, background: true, target: 'offscreen' })).toMatch(
@@ -59,6 +60,7 @@ describe('output placement picker model', () => {
       background: false,
       manual: 'auto' as const,
       fullscreen: false,
+      visible: true,
     };
     expect(showsDragStrip(st)).toBe(true);
     expect(showsDragStrip({ ...st, target: 'display', displayIndex: 0, fullscreen: true })).toBe(

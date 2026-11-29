@@ -46,6 +46,19 @@ describe('operator UI contrast (decision 0013)', () => {
     expect(contrast(token('control-border'), token(bg))).toBeGreaterThanOrEqual(3);
   });
 
+  it.each(['panel-fg', 'panel-fg-muted', 'control-fg'])(
+    'P404 text --vj-%s on the Play tint >= 4.5:1',
+    (fg) => {
+      expect(contrast(token(fg), token('play-tint'))).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+  it('P404 the control border on the Play tint >= 3:1', () => {
+    expect(contrast(token('control-border'), token('play-tint'))).toBeGreaterThanOrEqual(3);
+  });
+  it.each(['panel', 'panel-header', 'play-tint'])('P404 Play frame on --vj-%s >= 3:1', (bg) => {
+    expect(contrast(token('play-frame'), token(bg))).toBeGreaterThanOrEqual(3);
+  });
+
   it.each(['control-bg', 'panel'])('U06 fader bar --vj-meter on --vj-%s >= 3:1', (bg) => {
     expect(contrast(token('meter'), token(bg))).toBeGreaterThanOrEqual(3);
   });

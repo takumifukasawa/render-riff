@@ -26,6 +26,8 @@ import {
   PlacementDisplayControl,
   PlacementFullscreenControl,
   PlacementOnTopControl,
+  OutputWindowControl,
+  StartStandaloneControl,
 } from '../ui/OutputPlacementControl';
 import { RenderResolutionControl } from '../ui/RenderResolutionControl';
 import { FIELD_CLASS, Row } from './controls';
@@ -81,6 +83,8 @@ export const CUSTOM_ROWS: Readonly<Record<string, (ctx: Ctx) => ReactNode>> = {
   'output-display': () => <PlacementDisplayControl />,
   'output-on-top': () => <PlacementOnTopControl />,
   'output-fullscreen': () => <PlacementFullscreenControl />,
+  'output-window': () => <OutputWindowControl />,
+  'output-start-standalone': () => <StartStandaloneControl />,
   'midi-device': () => <MidiDeviceControl />,
   ...Object.fromEntries(
     Array.from({ length: MIDI_SLOTS }, (_, i) => [

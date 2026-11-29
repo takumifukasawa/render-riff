@@ -44,6 +44,17 @@ export const CHANNELS = {
   placementChanged: 'placement:changed',
   /** T423: output page key / editor button -> main: toggle the manual borderless fullscreen. */
   placementToggleFullscreen: 'placement:toggle-fullscreen',
+  /**
+   * P404: editor -> main, show the output window (Play Standalone; placed as chosen) / hide it
+   * (it keeps rendering: the output page owns the GPU and streams the Game view tab). Editor only.
+   */
+  outputShow: 'output:show',
+  outputHide: 'output:hide',
+  /** P404: editor -> main, the Play settings (`<userData>/play-settings.json`). Editor only. */
+  playSettingsGet: 'play-settings:get',
+  playSettingsSet: 'play-settings:set',
+  /** P404: main -> editor, Window > Output Window was chosen (show / hide it). */
+  menuOutputWindow: 'menu:output-window',
   /** U02: editor -> main, the docking layout state (`<userData>/ui-layout.json`). Editor only. */
   uiLayoutLoad: 'ui-layout:load',
   uiLayoutSave: 'ui-layout:save',

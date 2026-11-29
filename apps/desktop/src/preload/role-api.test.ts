@@ -15,6 +15,7 @@ const full = {
   uiLayout: {},
   assets: {},
   scene: {},
+  playSettings: {},
 } as unknown as PreloadApi;
 
 describe('apiForRole', () => {
@@ -30,6 +31,7 @@ describe('apiForRole', () => {
         'engine',
         'menu',
         'placement',
+        'playSettings',
         'scene',
         'sketch',
         'uiLayout',
@@ -40,9 +42,10 @@ describe('apiForRole', () => {
     expect('uiLayout' in output).toBe(false);
     expect('assets' in output).toBe(false);
     expect('scene' in output).toBe(false);
+    expect('playSettings' in output).toBe(false); // P404: the editor owns the Play state
     expect(Object.keys(output).sort()).toEqual(
       Object.keys(full)
-        .filter((k) => k !== 'uiLayout' && k !== 'assets' && k !== 'scene')
+        .filter((k) => !['uiLayout', 'assets', 'scene', 'playSettings'].includes(k))
         .sort(),
     );
   });

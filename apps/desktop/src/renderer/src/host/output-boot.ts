@@ -52,10 +52,11 @@ export function bootOutput(): void {
   const editor = createEditorLink({
     connect: (port: EndpointPort) => endpoint.connect(port),
     linkSceneTab: (frames) => service?.linkSceneTab(frames),
+    linkGameTab: (frames) => service?.linkGameTab(frames),
     log: (l) => console.info(l),
   });
   onEnginePort(
-    (port, frames) => editor.link(port, frames),
+    (port, frames, game) => editor.link(port, frames, game),
     () => editor.down(),
   );
 }

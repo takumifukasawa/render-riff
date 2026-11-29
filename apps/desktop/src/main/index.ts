@@ -28,6 +28,7 @@ import { registerSessionValuesIpc } from './session-values-ipc';
 import { registerSketchIpc, sketchRoot } from './sketch-files-ipc';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
 import { registerSceneIpc } from './scene-ipc';
+import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
 import {
   backgroundSwitches,
   isBackgroundMode,
@@ -44,6 +45,7 @@ registerLastGoodIpc();
 registerSessionValuesIpc();
 registerUiLayoutIpc(sketchRoot);
 registerSceneIpc(sketchRoot);
+registerPlaySettingsIpc();
 
 // Background launch (agents/tests): no activation, no Dock icon, no focus steal.
 if (isBackgroundMode(process.env) && process.platform === 'darwin') {
@@ -67,13 +69,18 @@ const live = (role: AppRole): BrowserWindow | null => {
   const w = wins[role];
   return w && !w.isDestroyed() ? w : null;
 };
-// One link = two channels: the protocol channel and the scene-view frame channel (SC08: the
-// output posts transferred ImageBitmaps on it, the editor acks), both replaced on every link.
+// One link = three channels: the protocol channel, the scene-view frame channel (SC08: the
+// output posts transferred ImageBitmaps on it, the editor acks) and the Game view tab's frame
+// channel (P404, the same stream of the game picture), all replaced on every link.
 const linker = createPortLinker<Electron.MessagePortMain[]>({
   makeChannel: () => {
     const msg = new MessageChannelMain();
     const frames = new MessageChannelMain();
-    return { port1: [msg.port1, frames.port1], port2: [msg.port2, frames.port2] };
+    const game = new MessageChannelMain();
+    return {
+      port1: [msg.port1, frames.port1, game.port1],
+      port2: [msg.port2, frames.port2, game.port2],
+    };
   },
   send: (role, ports) => {
     const w = live(role);
@@ -126,7 +133,10 @@ function createAppWindow(role: AppRole): BrowserWindow {
       // placement (output): off-screen in background mode, else beside the editor / on the chosen
       // display; shown inactive so it never takes focus from the editor
       // showInactive() orders the window front (macOS); in background mode it is off-screen.
-      if (output && placer) placer.place(true);
+      // P404: the output starts HIDDEN (it renders anyway: it owns the GPU and streams the
+      // editor's Game / Scene view tabs); Play Standalone, Window > Output Window or a placement
+      // choice shows it. "Start in Play Standalone" (play settings) shows it at once.
+      if (output && placer) placer.place(loadPlaySettings().startStandalone);
       else win.showInactive();
       if (!opts.offscreen) return;
       const b = win.getBounds();
@@ -258,6 +268,13 @@ void app.whenReady().then(() => {
         (id) => live('editor')?.webContents.send(CHANNELS.menuShowPanel, id),
         // SC08: the separate scene monitor window (the scene view itself is a dock tab)
         () => live('editor')?.webContents.send(CHANNELS.menuSceneMonitor),
+        // P404: Window > Output Window shows / hides the output window (main owns it)
+        () => {
+          const out = live('output');
+          if (!placer || !out) return;
+          if (out.isVisible()) placer.hide();
+          else placer.show();
+        },
       ),
     ),
   );

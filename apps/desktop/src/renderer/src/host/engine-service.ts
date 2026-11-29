@@ -59,7 +59,7 @@ import {
 import type { Engine } from '../engine/engine';
 import { createUserFragment } from '@render-riff/render-graph/standard';
 import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';
-import { sdfMapFiles } from '@render-riff/scene';
+import { sdfMapFiles, type Scene } from '@render-riff/scene';
 import {
   applySdfMaps,
   createSdfMaps,
@@ -83,6 +83,16 @@ import {
 } from '../engine/engine';
 import { createParticlesResetTrigger, pollParticlesResetTrigger } from './particles-reset';
 import { createSceneRestartTrigger, pollSceneRestartTrigger } from './scene-restart';
+import { createPlayTriggers, pollPlayTriggers } from './play-triggers';
+import {
+  createGameTabOutput,
+  linkGameTabOutput,
+  offerGameTabOutput,
+  setGameTabOutput,
+  statsGameTabOutput,
+  type GameTabOutputStats,
+} from './game-tab-output';
+import { isPlayAction, type PlayAction } from '../play/play-mode';
 import type { EngineStatus } from '../engine/status';
 import {
   createApplyController,
@@ -123,7 +133,7 @@ import {
   type SceneTabOutputOptions,
   type SceneTabOutputStats,
 } from './scene-tab-output';
-import type { PortLike } from './scene-tab-stream';
+import type { FrameSenderOptions, PortLike } from './scene-tab-stream';
 import type {
   EngineCommand,
   FunctionApplied,
@@ -139,6 +149,7 @@ import {
   onDeviceRestoredRenderHost,
   renderResolutionRenderHost,
   resetFailedPassesRenderHost,
+  onEveryGraphFrameRenderHost,
   restartClockRenderHost,
   setRenderResolutionRenderHost,
   statsRenderHost,
@@ -215,6 +226,8 @@ export interface EngineServiceDeps {
   devMeasure?: boolean;
   /** SC08: scene tab canvas / snapshot (tests); default this page's document, createImageBitmap. */
   sceneTab?: SceneTabOutputOptions;
+  /** P404: Game view tab snapshot (tests); default createImageBitmap. */
+  gameTab?: FrameSenderOptions;
   /** Monitor window opener (tests); default host/monitor-windows.ts on this page. */
   openMonitor?: (
     name: MonitorName,
@@ -272,6 +285,12 @@ export interface EngineService {
   sceneTab(): SceneTabOutputStats;
   /** T416: the SDF map files' slots (test hooks). */
   sdfMaps(): SdfMapsStats | null;
+  /** P404: the Play state mirrored from the editor (false = Edit: behaviours paused). */
+  playing(): boolean;
+  /** P404: a new editor link's Game view tab frame port (null = none: the tab counts as closed). */
+  linkGameTab(port: PortLike | null): void;
+  /** P404: the Game view tab stream's state (test hooks). */
+  gameTab(): GameTabOutputStats;
 }
 
 /** Wait (bounded) until the engine has a running / ready GPU state (init done). */
@@ -463,6 +482,13 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // SC01: the scene mirror (decision 0014 Q17: the editor owns the scene, this window renders the
   // last one it received); saved in last-good with the params, restored at start
   const sceneMirror = createSceneMirror();
+  // P404 Play / Stop (decision 0015 Q110): the editor owns the state; the output runs in it.
+  // Edit (the start) = behaviours paused. Play / Stop come with C403's restart (`play.set`).
+  let playing = false;
+  /** P404: an editor is linked (a Play request has somewhere to go). */
+  let editorLinked = false;
+  /** P404: the authored scene while playing (last-good keeps it, not the Play override). */
+  let authoredMirror: { name: string; scene: Scene } | null = null;
   let savedSceneRevision = sceneMirror.revision;
   // P401: the winning Post Process Volume authors the host post params (live values stay until
   // that field is edited); run after every mirror change
@@ -518,9 +544,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       ...(restore.state === 'restoring' || autoGuard.running > 0 || autoGuard.baseFrame !== null
         ? { restoring: true as const }
         : {}),
-      ...(sceneMirror.source !== 'none' && sceneMirror.name !== null
-        ? { scene: { name: sceneMirror.name, scene: sceneMirror.scene } }
-        : {}),
+      // P404: while playing the mirror holds the Play override: last-good keeps the authored scene
+      ...(playing && authoredMirror
+        ? { scene: authoredMirror }
+        : sceneMirror.source !== 'none' && sceneMirror.name !== null
+          ? { scene: { name: sceneMirror.name, scene: sceneMirror.scene } }
+          : {}),
       // R413: a reopen the start restore is about to do counts as open (a save meanwhile keeps it)
       stage3Open: stage3Open || reopenPending,
     };
@@ -768,6 +797,29 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     );
     endpoint.emit({ type: 'scene.restarted' });
   };
+  const playTriggers = createPlayTriggers();
+  const requestPlay = (action: PlayAction, from: string) => {
+    if (editorLinked) {
+      endpoint.emit({ type: 'play.request', action });
+      return;
+    }
+    // no editor: Restart still restarts the output (C403); Play / Stop need the editor's scene
+    if (action === 'restart') restart(from);
+    else console.warn(`[engine] play.${action} (${from}): no editor linked, ignored`);
+  };
+  endpoint.onCommand('play.set', ({ playing: p, restart: r }) => {
+    const next = p === true;
+    if (next && !playing && sceneMirror.name !== null)
+      authoredMirror = { name: sceneMirror.name, scene: sceneMirror.scene };
+    if (!next) authoredMirror = null;
+    playing = next;
+    if (r === true) restart(next ? 'play' : 'stop');
+    console.info(`[engine] play.set: ${next ? 'Play' : 'Edit'}${r === true ? ' (restarted)' : ''}`);
+    endpoint.emit({ type: 'play.state', playing });
+  });
+  endpoint.onCommand('play.request', ({ action }) => {
+    if (isPlayAction(action)) requestPlay(action, 'command');
+  });
   let sceneSettings: SceneViewSettings = { ...DEFAULT_SCENE_SETTINGS };
   const MONITOR_SURFACE: Record<MonitorName, SurfaceName> = {
     game: 'gameMonitor',
@@ -811,6 +863,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         particlesReset: particlesReset.set,
         // C403: `scene.restart` too
         sceneRestart: sceneRestart.set,
+        // P404: `play.*` triggers too; Edit pauses the behaviours
+        playTriggers: playTriggers.set,
+        behavioursPaused: () => !playing,
       });
       // A new runtime starts from its defaults: bring back the saved / last known values.
       for (const [id, v] of Object.entries(paramState)) {
@@ -851,7 +906,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('field.action', ({ action }) => runtime?.fieldAction(action));
   endpoint.onCommand('free.reanchor', () => runtime?.reanchorFree());
   endpoint.onCommand('particles.reset', () => resetParticles('command'));
-  endpoint.onCommand('scene.restart', () => restart('command'));
+  // P404: Restart = Stop + Play, owned by the editor's Play state (a local restart without one)
+  endpoint.onCommand('scene.restart', () => requestPlay('restart', 'command'));
   endpoint.onCommand('param.set', ({ id, value }) => {
     userParams.add(id);
     // host post params (`bloom.*`, `tonemap.*`, T407) exist without the stage-3 view
@@ -931,14 +987,22 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   registerParamSet(panicRegistry, particlesReset.set);
   // C403: MIDI -> `scene.restart` (a trigger, host/scene-restart.ts), same registry
   registerParamSet(panicRegistry, sceneRestart.set);
+  // P404: MIDI -> `play.*` (triggers, host/play-triggers.ts), same registry
+  registerParamSet(panicRegistry, playTriggers.set);
   const panicTargets = DEFAULT_MIDI_TARGETS.map((t) =>
-    t?.startsWith('panic.') || t?.startsWith('particles.') || t?.startsWith('scene.') ? t : null,
+    t?.startsWith('panic.') ||
+    t?.startsWith('particles.') ||
+    t?.startsWith('scene.') ||
+    t?.startsWith('play.')
+      ? t
+      : null,
   );
   const panicBindings = createControlBindings(panicRegistry, panicTargets, midi);
   midiListeners.add((slots) => {
     applyControlSlots(panicBindings, slots);
     if (pollParticlesResetTrigger(particlesReset)) resetParticles('MIDI');
-    if (pollSceneRestartTrigger(sceneRestart)) restart('MIDI');
+    if (pollSceneRestartTrigger(sceneRestart)) requestPlay('restart', 'MIDI');
+    for (const a of pollPlayTriggers(playTriggers)) requestPlay(a, 'MIDI');
   });
 
   // --- monitor windows + scene view (T421) ---------------------------------------------------
@@ -1006,6 +1070,20 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('scene.input', ({ input }) => runtime?.sceneInput(input));
   endpoint.onCommand('sceneTab.set', ({ open, width, height }) => {
     if (setSceneTabOutput(sceneTab, open, width, height)) syncScene();
+  });
+  // P404 PIE: the Game view tab streams the picture the output renders anyway (stage 3 when open)
+  const gameTab = createGameTabOutput(d.gameTab);
+  endpoint.onCommand('gameTab.set', ({ open, width, height }) =>
+    setGameTabOutput(gameTab, open, width, height),
+  );
+  onEveryGraphFrameRenderHost(d.host, () => {
+    if (!gameTab.open) return;
+    offerGameTabOutput(
+      gameTab,
+      runtime
+        ? canvasOutputSurfaces(d.surfaces, 'stage3')
+        : canvasOutputSurfaces(d.surfaces, 'stage1'),
+    );
   });
   endpoint.onCommand('scene.settings', ({ settings }) => {
     sceneSettings = mergeSceneSettings(sceneSettings, settings);
@@ -1191,8 +1269,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     scene: sceneMirror,
     restored,
     linkSceneTab: (port) => {
+      editorLinked = port !== null; // P404: a new editor link / none
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
+    playing: () => playing,
+    linkGameTab: (port) => linkGameTabOutput(gameTab, port),
+    gameTab: () => statsGameTabOutput(gameTab),
     sceneTab: () => statsSceneTabOutput(sceneTab),
     sdfMaps: () => (sdfMaps ? statsSdfMaps(sdfMaps) : null),
   };

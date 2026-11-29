@@ -229,6 +229,11 @@ export interface Stage3ViewOptions {
   domInput?: boolean;
   /** C401: a `{ param }` value the cameras read (Orbit yaw / pitch / distance); absent = none. */
   setParam?: (id: string, value: number) => boolean;
+  /**
+   * P404 Edit (decision 0015 Q110): behaviours are paused (Orbit, Follow, iPhone Camera driving):
+   * the cameras sit at their authored pose. Absent = they run (Play).
+   */
+  behavioursPaused?: () => boolean;
   rig?: CameraRig;
   /**
    * Per-frame orientation: display (oriented image) uv -> sensor uv, row-major 2x3. Shaped for
@@ -1096,6 +1101,7 @@ function tickStage3View(self: Stage3View, f: HostFrame): void {
       capture: captureView,
       captureOn: self.systems.capture,
       dt: f.dt,
+      paused: self.o.behavioursPaused?.() === true,
       aspect: size.width > 0 && size.height > 0 ? size.width / size.height : 1,
       resolveParam: (id) => self.o.resolveParam?.(id),
     },

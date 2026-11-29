@@ -49,6 +49,9 @@
     "fullpass.p6",
     "fullpass.p7",
     "particles.reset",
-    "scene.restart"
+    "scene.restart",
+    "play.toggle",
+    "play.standalone",
+    "play.stop"
   ]
 }

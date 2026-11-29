@@ -49,6 +49,11 @@
   --vj-control-fg: #e4e4e7;
   /* U06 show deck: a fader / level bar's fill (non-text, >= 3:1 on --vj-control-bg) */
   --vj-meter: #34d399;
+  /* P404 Play indication (decision 0015 Q112): the header fill and the panel frames while playing.
+     Panel / control text >= 4.5:1 and the control border >= 3:1 on the tint; the frame >= 3:1 on
+     --vj-panel and --vj-panel-header (styles/contrast.test.ts) */
+  --vj-play-tint: #10233a;
+  --vj-play-frame: #3b82f6;
 }
 
 @theme inline {

@@ -8,6 +8,7 @@ import { SourcePanel } from '../capture/SourcePanel';
 import { ConsolePanel } from '../console/ConsolePanel';
 import { FrameDebuggerPanel, FrameDebuggerView } from '../frame-debugger/FrameDebuggerPanel';
 import { HierarchyPanel } from '../hierarchy/HierarchyPanel';
+import { GameViewPanel } from '../game-view/GameViewPanel';
 import { SceneViewPanel } from '../scene-view/SceneViewPanel';
 import { Stage3Readouts } from '../stage3/Stage3Readouts';
 import { PANELS, type PanelId } from '../../../shared/panels';
@@ -66,10 +67,8 @@ export function createAppPanels(): PanelRegistry {
     [P.timeline]: placeholderPanel('Timeline — later'),
     // SC08: the output's scene view streamed into the tab (scene-view/SceneViewPanel.tsx)
     [P.sceneView]: SceneViewPanel,
-    // R413 (review 4b F6): no preview yet (docs/tech-debt.md "Game view tab has no preview")
-    [P.gameView]: placeholderPanel(
-      'Game view: not previewed here yet. The output window shows the game picture.',
-    ),
+    // P404 PIE: the running world streamed from the output (game-view/GameViewPanel.tsx)
+    [P.gameView]: GameViewPanel,
     [P.showDeck]: slotPanel(P.showDeck),
     // D401: capture one game-view frame (frame-debugger/), and its "Open large" centre tab
     [P.frameDebugger]: FrameDebuggerPanel,

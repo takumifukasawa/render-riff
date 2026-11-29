@@ -214,3 +214,21 @@ describe('sdf actor (T416)', () => {
     }
   });
 });
+
+describe('default Main Camera pose (P404)', () => {
+  it('sits where its Orbit starts, looking at the origin (Edit = the first Play frame)', async () => {
+    const { defaultOrbitStartTransform, localMatrix } = await import('./index');
+    const tr = defaultOrbitStartTransform();
+    const m = localMatrix(tr);
+    const eye = [m[12]!, m[13]!, m[14]!];
+    const len = Math.hypot(...eye);
+    expect(len).toBeCloseTo(4, 6);
+    // +Z column (the camera looks along -Z) points from the origin to the eye
+    for (let k = 0; k < 3; k++) expect(m[8 + k]!).toBeCloseTo(eye[k]! / len, 6);
+    // +X column stays horizontal (no roll)
+    expect(m[1]!).toBeCloseTo(0, 6);
+    expect(Math.hypot(...tr.r)).toBeCloseTo(1, 9);
+    const main = defaultScene().entities.find((e) => e.id === DEFAULT_ENTITY_IDS.mainCamera)!;
+    expect(main.transform).toEqual(tr);
+  });
+});

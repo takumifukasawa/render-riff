@@ -8,6 +8,7 @@ import type { Hook } from './fixtures';
 import { NARROW_BELOW } from '../src/renderer/src/shell/narrow';
 import { legacyDefaultScene } from '../../../packages/scene/src/fixtures-v1';
 import { DEFAULT_ENTITY_IDS } from '../../../packages/scene/src/defaults';
+import type {} from '../src/renderer/src/play/play-boot';
 
 export const uiLayout = (p: Page) => p.locator('[data-ui-layout]').getAttribute('data-ui-layout');
 export const dockTab = (p: Page, title: string) => p.locator('.dv-tab', { hasText: title });
@@ -167,4 +168,28 @@ export async function addIphone(
       ),
     )
     .toBe(true);
+}
+
+/**
+ * P404: put the app in Play (the behaviours run; the app starts in Edit, where they are paused).
+ * `standalone` (default) keeps the dock as it is (PIE brings the Game view tab forward); both run
+ * the restart path, so do it before setting live values a test relies on.
+ */
+export async function play(hook: Hook, target: 'standalone' | 'pie' = 'standalone'): Promise<void> {
+  const want: 'toggle' | 'standalone' = target === 'pie' ? 'toggle' : 'standalone';
+  const now = await hook.editor.evaluate(() => window.__renderRiffPlay!.state());
+  if (now.mode === 'play' && now.target === target) return;
+  if (now.mode === 'play') await hook.editor.evaluate(() => window.__renderRiffPlay!.run('stop'));
+  await hook.editor.evaluate((a) => window.__renderRiffPlay!.run(a), want);
+  await expect
+    .poll(() => hook.page.evaluate(() => window.__renderRiffTest!.play!.playing()))
+    .toBe(true);
+}
+
+/** P404: back to Edit (behaviours paused, the Play-time scene changes discarded). */
+export async function stopPlay(hook: Hook): Promise<void> {
+  await hook.editor.evaluate(() => window.__renderRiffPlay!.run('stop'));
+  await expect
+    .poll(() => hook.page.evaluate(() => window.__renderRiffTest!.play!.playing()))
+    .toBe(false);
 }

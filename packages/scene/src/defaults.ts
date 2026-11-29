@@ -14,6 +14,7 @@
 import {
   CAMERA_ACTOR,
   DEFAULT_CAMERA_BLEND,
+  DEFAULT_ORBIT,
   DEFAULT_CAMERA_FAR,
   DEFAULT_CAMERA_FOV,
   DEFAULT_CAMERA_NEAR,
@@ -175,11 +176,34 @@ export function defaultPostProcessEntity(
  * Camera / iPhone Camera) are added when wanted. (`defaultCameraEntities` is the older migration
  * rig that also holds the iPhone Camera and the Orbit Camera.)
  */
+/**
+ * P404: the default Main Camera's authored pose = where its Orbit starts (yaw / pitch / distance
+ * at `DEFAULT_ORBIT` around the origin, looking at it): in Edit the behaviours are paused and the
+ * Game view shows the authored pose, so Edit and the first frame of Play show the same picture.
+ * (Camera looks along -Z, Y up: rotation = yaw about Y, then -pitch about X.)
+ */
+export function defaultOrbitStartTransform(): Transform {
+  const y = (DEFAULT_ORBIT.yaw * Math.PI) / 180;
+  const p = (DEFAULT_ORBIT.pitch * Math.PI) / 180;
+  const d = DEFAULT_ORBIT.distance;
+  const eye: [number, number, number] = [
+    d * Math.cos(p) * Math.sin(y),
+    d * Math.sin(p),
+    d * Math.cos(p) * Math.cos(y),
+  ];
+  const sy = Math.sin(y / 2);
+  const cy = Math.cos(y / 2);
+  const sx = Math.sin(-p / 2);
+  const cx = Math.cos(-p / 2);
+  return { t: eye, r: [cy * sx, cx * sy, -sy * sx, cy * cx], s: [1, 1, 1] };
+}
+
 export function defaultSceneCameras(): Entity[] {
   const [main] = defaultCameraEntities();
   return [
     {
       ...main!,
+      transform: defaultOrbitStartTransform(),
       actor: { type: CAMERA_ACTOR, data: defaultCameraData(null) },
       components: { [ORBIT_COMPONENT]: defaultOrbitCameraOrbit() },
     },

@@ -39,6 +39,7 @@ import type { ApplySample } from './apply-metrics';
 import type { CaptureInputKind } from '../../../shared/capture';
 import type { Scene, SceneLayer, SceneOp } from '@render-riff/scene';
 import type { SceneTabOutputStats } from '../host/scene-tab-output';
+import type { GameTabOutputStats } from '../host/game-tab-output';
 
 /** SC01: what a window holds of the scene document (plain copies). */
 export interface SceneStateView {
@@ -137,6 +138,10 @@ export interface RenderRiffTestHook {
    * `window.__renderRiffSceneTab` (scene-view/scene-tab-client.ts).
    */
   sceneTab?: { stats(): SceneTabOutputStats };
+  /** P404, OUTPUT window: the Game view tab stream (the editor's half: `__renderRiffGameTab`). */
+  gameTab?: { stats(): GameTabOutputStats };
+  /** P404, OUTPUT window: the Play state it runs in (mirrored from the editor). */
+  play?: { playing(): boolean };
 }
 
 /** What the EDITOR window installs as `window.__renderRiffTest` (T411). */
