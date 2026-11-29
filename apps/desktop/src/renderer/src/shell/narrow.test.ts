@@ -33,6 +33,8 @@ describe('narrow window (U07)', () => {
       'developer',
       // D401
       'frame-debugger',
+      // U10
+      'stage3',
     ]);
   });
 

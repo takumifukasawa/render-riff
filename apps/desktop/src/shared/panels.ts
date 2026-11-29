@@ -19,6 +19,7 @@ export const PANEL_IDS = {
   showDeck: 'show-deck',
   frameDebugger: 'frame-debugger',
   frameDebuggerView: 'frame-debugger-view',
+  stage3: 'stage3',
 } as const;
 
 export type PanelId = (typeof PANEL_IDS)[keyof typeof PANEL_IDS];
@@ -41,6 +42,8 @@ export const PANELS: readonly PanelInfo[] = [
   { id: P.timeline, title: 'Timeline' },
   { id: P.developer, title: 'Developer' },
   { id: P.frameDebugger, title: 'Frame Debugger' },
+  // U10: the stage-3 view's status line + orientation control + VFX lane HUD (off the code in Production)
+  { id: P.stage3, title: 'Stage 3' },
   // D401 "Open large": the Frame Debugger's preview as a centre tab (next to Code / Scene view)
   { id: P.frameDebuggerView, title: 'Frame Debugger (large)' },
   { id: P.showDeck, title: 'Deck' },
