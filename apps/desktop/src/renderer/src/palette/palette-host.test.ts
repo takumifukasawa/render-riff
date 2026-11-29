@@ -40,7 +40,13 @@ describe('withFocusAt', () => {
 
 describe('buildEntries', () => {
   const reg = createCommandRegistry();
-  registerCommand(reg, { id: 'editor.apply', title: 'Apply', run: () => {}, enabled: () => false });
+  registerCommand(reg, {
+    id: 'editor.apply',
+    title: 'Apply',
+    run: () => {},
+    enabled: () => false,
+    disabledReason: 'Needs the code editor focused',
+  });
   registerCommand(reg, { id: 'layout.toggle', title: 'Toggle layout', run: () => {} });
   registerCommand(reg, { id: 'palette.toggle', title: 'Command palette', run: () => {} });
   registerCommand(reg, {
@@ -74,9 +80,9 @@ describe('buildEntries', () => {
       buildEntries(reg, undefined, true).find((x) => x.id === closed?.id)?.disabled,
     ).toBeNull();
   });
-  it('reasons: the command own one wins, the prefix table then the fallback', () => {
+  it('reasons: the command own one wins, else the fallback (no prefix table)', () => {
     expect(disabledReasonOf({ id: 'a.b', disabledReason: 'mine' })).toBe('mine');
-    expect(disabledReasonOf({ id: 'scene.delete' })).toMatch(/Hierarchy/);
+    expect(disabledReasonOf({ id: 'scene.delete' })).toMatch(/Not available/);
     expect(disabledReasonOf({ id: 'x.y' })).toMatch(/Not available/);
   });
 });
