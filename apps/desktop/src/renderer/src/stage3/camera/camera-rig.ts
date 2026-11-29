@@ -35,7 +35,8 @@ export const DEFAULT_NEAR = 0.05;
 export const DEFAULT_FAR = 100;
 /**
  * C401: a capture with no new frame for this long is "no frames" (clip stopped, phone gone): the
- * iPhone Camera is not usable as live then and the Camera falls back.
+ * iPhone Camera is not usable as live then and the Camera falls back. A paused clip is not stale
+ * (`CameraRig.held`).
  */
 export const CAPTURE_STALE_MS = 1000;
 
@@ -99,6 +100,11 @@ export type CameraRig = {
   latestCapture: { cameraToWorld: Mat4; intrinsics: Intrinsics } | null;
   /** performance.now() of the latest capture frame (-Infinity before the first). */
   lastCaptureMs: number;
+  /**
+   * C401: a paused clip holds its frame on purpose: the capture stays fresh (usable) without new
+   * frames. Set from the capture status (stage3-runtime.ts).
+   */
+  held: boolean;
 };
 
 export function createCameraRig(o: RigOptions = {}): CameraRig {
@@ -112,6 +118,7 @@ export function createCameraRig(o: RigOptions = {}): CameraRig {
     poses: createPoseInterpolator(),
     latestCapture: null,
     lastCaptureMs: -Infinity,
+    held: false,
   };
 }
 
@@ -138,7 +145,7 @@ export type CaptureView = {
   pose: Mat4 | null;
   /** The capture projection fitted to the output (null: no capture yet). */
   proj: Mat4 | null;
-  /** A frame arrived within CAPTURE_STALE_MS. */
+  /** A frame arrived within CAPTURE_STALE_MS (or a paused clip holds its frame). */
   fresh: boolean;
   near: number;
   far: number;
@@ -179,7 +186,7 @@ export function captureViewCameraRig(
   return {
     pose: pose.cameraToWorld,
     proj: fp.proj,
-    fresh: nowMs - self.lastCaptureMs < CAPTURE_STALE_MS,
+    fresh: self.held || nowMs - self.lastCaptureMs < CAPTURE_STALE_MS,
     ...clip,
     fit: fp.fit,
     captureCameraToWorld: cap.cameraToWorld,

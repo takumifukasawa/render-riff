@@ -113,6 +113,8 @@ describe('CameraRig (C401: the capture side + the blend math)', () => {
     const stale = captureViewCameraRig(rig, 1000 + CAPTURE_STALE_MS, 16, 9);
     expect(stale.fresh).toBe(false);
     expect(stale.pose).not.toBeNull(); // the last pose is kept (the iPhone Camera holds it)
+    rig.held = true; // a paused clip holds its frame on purpose
+    expect(captureViewCameraRig(rig, 1000 + CAPTURE_STALE_MS * 5, 16, 9).fresh).toBe(true);
   });
 
   it('blend: smoothstep of the weight drives pose, projection, clip and background', () => {

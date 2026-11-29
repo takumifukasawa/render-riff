@@ -256,6 +256,11 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const unMidi = d.onMidiSlots((slots) => applyControlSlots(bindings, slots));
   const unStage3Hook = STAGE3_TEST_HOOK ? installStage3TestHook(c, canvas, free) : () => {};
   startStage3View(c);
+  // C401: a paused clip holds its frame: the iPhone Camera stays usable (no staleness fallback)
+  const unCaptureStatus =
+    window.api?.capture?.onStatus((st) => {
+      c.rig.held = st.playback?.active === true && st.playback.paused;
+    }) ?? (() => {});
 
   const hudParamIds = [
     ...laneControlSpecs(laneIdsVfxLayer(layer)).flatMap((s) =>
@@ -311,6 +316,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       };
     },
     dispose: () => {
+      unCaptureStatus();
       stopStage3View(c);
       fieldCtl.dispose();
       disposeVfxLayer(layer);
