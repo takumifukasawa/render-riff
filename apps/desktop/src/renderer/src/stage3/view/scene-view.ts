@@ -44,7 +44,7 @@ import {
 } from '../../host/render-host';
 import type { Stage3Input } from '../../host/protocol';
 import type { Size } from '../../host/render-resolution';
-import type { SceneFrameCamera } from '../../host/scene-tab-stream';
+import type { SceneFrameCamera, SceneFrameCameraView } from '../../host/scene-tab-stream';
 import type { CameraFrame } from '../camera/camera-rig';
 import {
   FREE_FOV_DEG,
@@ -118,14 +118,22 @@ export function sceneCameraFrame(
   };
 }
 
-/** SC04: what the editor gets with each frame (view / projection + render size). */
-export function sceneFrameCamera(cam: CameraFrame): SceneFrameCamera {
-  return {
+/**
+ * SC04: what the editor gets with each frame (view / projection + render size); G401: + the
+ * scene's cameras this frame (frustums / icons in the Scene view).
+ */
+export function sceneFrameCamera(
+  cam: CameraFrame,
+  cameras?: SceneFrameCameraView[],
+): SceneFrameCamera {
+  const out: SceneFrameCamera = {
     view: Array.from(cam.view),
     proj: Array.from(cam.proj),
     width: cam.outputWidth,
     height: cam.outputHeight,
   };
+  if (cameras) out.cameras = cameras;
+  return out;
 }
 
 /** The editor tab's surface (SC08): an off-screen canvas of an explicit pixel size. */
@@ -168,6 +176,8 @@ export interface SceneViewDeps {
   /** Latest capture pose: frames the camera on the first frame that has one, and on F. */
   capturePose(): Mat4 | null;
   settings?: Partial<SceneViewSettings>;
+  /** G401: the scene's cameras of this frame (sent with each tab frame). */
+  cameras?: () => SceneFrameCameraView[];
 }
 
 export interface SceneView {
@@ -305,7 +315,8 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     resolution: () => (s.surfaces.tab ? s.tabResolution : null),
     // the monitor too while the tab is the main target (letterboxed present, no second render)
     monitor: () => (s.mirror && s.inputs ? canvasTargetTexture(s.mirror, d.host) : null),
-    afterSubmit: () => s.surfaces.tab?.onFrame(s.cam ? sceneFrameCamera(s.cam) : null),
+    afterSubmit: () =>
+      s.surfaces.tab?.onFrame(s.cam ? sceneFrameCamera(s.cam, d.cameras?.()) : null),
     camera: () => s.inputs,
     get scale() {
       return s.settings.scale;

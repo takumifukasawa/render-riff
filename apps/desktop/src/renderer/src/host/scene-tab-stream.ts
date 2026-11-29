@@ -41,7 +41,16 @@ export type SceneFrameCamera = {
   proj: number[];
   width: number;
   height: number;
+  /**
+   * G401: the scene's virtual cameras as the Game view sees them this frame (runtime poses: an
+   * Orbit / Follow camera, the iPhone Camera at the capture pose; projection at the game view's
+   * aspect), for the Scene view's frustums and camera icons. Absent from an older sender.
+   */
+  cameras?: SceneFrameCameraView[];
 };
+
+/** One camera of a frame (G401): column-major camera-to-world and projection, `live` = blended to. */
+export type SceneFrameCameraView = { id: string; c2w: number[]; proj: number[]; live: boolean };
 
 /** Output -> editor on the frame port. `sentAt` = performance.timeOrigin + now() at the post. */
 export type SceneFrameMsg = {
@@ -66,7 +75,27 @@ export function readSceneFrameCamera(v: unknown): SceneFrameCamera | null {
   if (!mat(c.view) || !mat(c.proj)) return null;
   if (typeof c.width !== 'number' || typeof c.height !== 'number') return null;
   if (!(c.width >= 1) || !(c.height >= 1)) return null;
-  return { view: c.view.slice(), proj: c.proj.slice(), width: c.width, height: c.height };
+  const out: SceneFrameCamera = {
+    view: c.view.slice(),
+    proj: c.proj.slice(),
+    width: c.width,
+    height: c.height,
+  };
+  if (Array.isArray(c.cameras)) {
+    // a malformed entry is dropped, the frame stays usable
+    out.cameras = [];
+    for (const v of c.cameras as unknown[]) {
+      const x = v as Partial<SceneFrameCameraView> | null;
+      if (!x || typeof x.id !== 'string' || !mat(x.c2w) || !mat(x.proj)) continue;
+      out.cameras.push({
+        id: x.id,
+        c2w: x.c2w.slice(),
+        proj: x.proj.slice(),
+        live: x.live === true,
+      });
+    }
+  }
+  return out;
 }
 /** Editor -> output: frame `seq` was drawn (or could not be read: seq -1). */
 export type SceneAckMsg = { type: 'ack'; seq: number };
