@@ -46,3 +46,6 @@ Scenes are a flat entity list with components (Unity-like data). PaleGL, the use
 - Scripts are designed (Q55): Orbit / Follow may be re-expressed as scripts.
 - Third-party extensions appear: enable / disable and what happens to scenes that use them.
 - The timeline is designed: virtual cameras animated by it.
+
+## Implemented (V401)
+- Helper grid, world axes and capture frustum are the Scene view's `scene-helpers` pass in queue `hud` (after encode, depth-tested against the scene view's depth); `Gizmos` toolbar toggle (editor setting `rr.sceneView.gizmos`, sent as scene setting `gizmos`) hides them and the transform gizmo overlay. The T302 depth test points stay in the in-scene overlay (game view too) as a debug view under `points`. See docs/architecture.md, Editor-only helpers.
