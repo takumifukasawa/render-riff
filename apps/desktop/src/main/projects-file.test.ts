@@ -4,6 +4,9 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   MAX_RECENT_PROJECTS,
+  clearRecentProjects,
+  removeMissingProjects,
+  removeRecentProject,
   PROJECTS_FILE,
   emptyProjects,
   parseProjects,
@@ -77,5 +80,20 @@ describe('projects.json in userData (PJ01: recent list + last)', () => {
     expect(JSON.parse(readFileSync(file, 'utf8')).kind).toBe('render-riff.projects');
     writeFileSync(file, 'x'.repeat(1024 * 1024));
     expect(readProjectsSync(file)).toEqual(emptyProjects()); // oversized
+  });
+});
+
+describe('PJ02: editing the recent list', () => {
+  const c = resolve('/p/c');
+  const p = { last: a, recent: [a, b, c] };
+  it('removes one entry and keeps last', () => {
+    expect(removeRecentProject(p, b)).toEqual({ last: a, recent: [a, c] });
+    expect(removeRecentProject(p, resolve('/p/x'))).toEqual(p);
+  });
+  it('clears the list and keeps last', () => {
+    expect(clearRecentProjects(p)).toEqual({ last: a, recent: [] });
+  });
+  it('drops the missing folders only', () => {
+    expect(removeMissingProjects(p, (d) => d !== b)).toEqual({ last: a, recent: [a, c] });
   });
 });

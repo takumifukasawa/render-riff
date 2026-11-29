@@ -66,4 +66,13 @@ export const CHANNELS = {
    */
   sceneLoad: 'scene:load',
   sceneSave: 'scene:save',
+  /** PJ02 (decision 0016): editor -> main, which project is open / switching. Editor only. */
+  projectInfo: 'project:info',
+  projectRecent: 'project:recent',
+  projectChoose: 'project:choose',
+  projectSwitch: 'project:switch',
+  projectClearRecent: 'project:clear-recent',
+  projectRemoveRecent: 'project:remove-recent',
+  /** PJ02: main -> editor, File > New Project / Open Project / Open Recent was chosen. */
+  menuProject: 'menu:project',
 } as const;

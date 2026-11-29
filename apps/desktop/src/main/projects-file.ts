@@ -86,3 +86,18 @@ export async function writeProjects(path: string, p: Projects): Promise<void> {
     throw e;
   }
 }
+
+/** Forget one recent project; `last` (what the next start opens) is kept. */
+export function removeRecentProject(p: Projects, folder: string): Projects {
+  return { last: p.last, recent: p.recent.filter((r) => r !== folder) };
+}
+
+/** Forget every recent project; `last` is kept. */
+export function clearRecentProjects(p: Projects): Projects {
+  return { last: p.last, recent: [] };
+}
+
+/** Forget the recent projects whose folder is gone. */
+export function removeMissingProjects(p: Projects, isDir: (path: string) => boolean): Projects {
+  return { last: p.last, recent: p.recent.filter((r) => isDir(r)) };
+}

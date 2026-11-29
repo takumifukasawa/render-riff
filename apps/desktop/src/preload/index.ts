@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 import { CAPTURE_PORT_TAG } from '../shared/capture';
 import { CHANNELS } from '../shared/channels';
 import { isPanelId } from '../shared/panels';
+import { isProjectMenuRequest } from '../shared/project-switch';
+import { createProjectApi } from './project';
 import type { CompileRequest, CompileResponse } from '../shared/compiler-protocol';
 import type { PreloadApi } from '../shared/preload-api';
 import { ENGINE_LINK_DOWN_TAG, ENGINE_PORT_TAG, roleFromSearch } from '../shared/app-windows';
@@ -32,6 +34,15 @@ function createMenuApi(): PreloadApi['menu'] {
       ipcRenderer.on(CHANNELS.menuShowPanel, listener);
       return () => {
         ipcRenderer.removeListener(CHANNELS.menuShowPanel, listener);
+      };
+    },
+    onProject: (cb) => {
+      const listener = (_e: unknown, req: unknown) => {
+        if (isProjectMenuRequest(req)) cb(req);
+      };
+      ipcRenderer.on(CHANNELS.menuProject, listener);
+      return () => {
+        ipcRenderer.removeListener(CHANNELS.menuProject, listener);
       };
     },
     onSceneMonitorToggle: (cb) => {
@@ -94,6 +105,7 @@ const full: PreloadApi = {
   uiLayout: createUiLayoutApi(ipcRenderer),
   assets: createAssetsApi(ipcRenderer),
   scene: createSceneApi(ipcRenderer),
+  project: createProjectApi(ipcRenderer),
   playSettings: {
     get: () => ipcRenderer.invoke(CHANNELS.playSettingsGet) as Promise<PlaySettings>,
     set: (s) =>

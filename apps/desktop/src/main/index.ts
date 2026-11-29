@@ -29,6 +29,13 @@ import { registerSketchIpc } from './sketch-files-ipc';
 import { openProjectAtStart, projectRoot } from './project';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
 import { registerSceneIpc } from './scene-ipc';
+import {
+  readRecentProjects,
+  registerProjectIpc,
+  removeMissingRecent,
+  updateProjects,
+} from './project-ipc';
+import { clearRecentProjects } from './projects-file';
 import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
 import {
   backgroundSwitches,
@@ -49,6 +56,8 @@ registerSessionValuesIpc();
 registerUiLayoutIpc(projectRoot);
 registerSceneIpc(projectRoot);
 registerPlaySettingsIpc();
+// PJ02: File > New / Open / Open Recent and the first-start picker (the menu is rebuilt when the recent list changes)
+registerProjectIpc(() => installMenu());
 
 // Background launch (agents/tests): no activation, no Dock icon, no focus steal.
 if (isBackgroundMode(process.env) && process.platform === 'darwin') {
@@ -233,6 +242,40 @@ function createWindows(): void {
   if (!live('editor')) createEditorWindow();
 }
 
+/** (Re)build the application menu; File > Open Recent reads projects.json each time. */
+function installMenu(): void {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      buildMenuTemplate(
+        process.platform === 'darwin',
+        () => {
+          // the editor turns the menu item into a protocol message (like the key)
+          live('editor')?.webContents.send(CHANNELS.menuStage3Toggle);
+        },
+        undefined,
+        // U07: Window > Panels: the editor window shows the panel (command `panel.show`)
+        (id) => live('editor')?.webContents.send(CHANNELS.menuShowPanel, id),
+        // SC08: the separate scene monitor window (the scene view itself is a dock tab)
+        () => live('editor')?.webContents.send(CHANNELS.menuSceneMonitor),
+        // P404: Window > Output Window shows / hides the output window (main owns it)
+        () => {
+          const out = live('output');
+          if (!placer || !out) return;
+          if (out.isVisible()) placer.hide();
+          else placer.show();
+        },
+        {
+          recent: readRecentProjects(),
+          // the editor flushes the scene and stops Play, then switches (renderer/src/projects/)
+          onCommand: (req) => live('editor')?.webContents.send(CHANNELS.menuProject, req),
+          onRemoveMissing: () => void removeMissingRecent().then(() => installMenu()),
+          onClearRecent: () => void updateProjects(clearRecentProjects).then(() => installMenu()),
+        },
+      ),
+    ),
+  );
+}
+
 void app.whenReady().then(() => {
   const compiler = setupCompiler();
   if (isSmokeMode(process.env)) {
@@ -258,29 +301,7 @@ void app.whenReady().then(() => {
       });
     return;
   }
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate(
-      buildMenuTemplate(
-        process.platform === 'darwin',
-        () => {
-          // the editor turns the menu item into a protocol message (like the key)
-          live('editor')?.webContents.send(CHANNELS.menuStage3Toggle);
-        },
-        undefined,
-        // U07: Window > Panels: the editor window shows the panel (command `panel.show`)
-        (id) => live('editor')?.webContents.send(CHANNELS.menuShowPanel, id),
-        // SC08: the separate scene monitor window (the scene view itself is a dock tab)
-        () => live('editor')?.webContents.send(CHANNELS.menuSceneMonitor),
-        // P404: Window > Output Window shows / hides the output window (main owns it)
-        () => {
-          const out = live('output');
-          if (!placer || !out) return;
-          if (out.isVisible()) placer.hide();
-          else placer.show();
-        },
-      ),
-    ),
-  );
+  installMenu();
   installMidiPermission(session.defaultSession, process.env['ELECTRON_RENDERER_URL']);
   capture = setupCapture();
   createWindows();
