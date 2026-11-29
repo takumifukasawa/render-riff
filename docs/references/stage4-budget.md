@@ -75,7 +75,7 @@ Stage-1 view alone (row s): span median / p95 5.00 / 5.70 ms. Row (a) with stage
 ## Re-run
 
 ```sh
-npm run build:e2e -w @render-riff/desktop       # the script builds first unless --no-build; a stale out/ is a trap
+npm run build:e2e -w @render-riff/desktop       # the script builds first unless --no-build; a stale out-e2e/ is a trap
 npm run measure:budget                       # all rows, 5 s warm-up + 30 s each (judged rows >= 30 s)
 npm run measure:budget -- --rows a,s --no-build --no-doc   # quick look, nothing written (needs row s for the baseline)
 npm run measure:budget -- --clip FILE.rrclip # a real recording instead of the demo clip

@@ -43,6 +43,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { register } from 'tsx/esm/api';
 import { _electron as electron } from '@playwright/test';
 import { electronBgExecutable } from './electron-bg.mjs';
+import { e2eLaunchArgs, e2eLaunchEnv } from './e2e-launch.mjs';
 import { MARKER, STALE_MESSAGE } from './e2e-build-marker.mjs';
 
 /* global window -- used inside page.evaluate (browser context) */
@@ -104,11 +105,12 @@ const vtAtStart = (() => {
 })();
 console.log(`[soak] mode=${mode} minutes=${minutes} interval=${intervalS}s -> ${out}`);
 const app = await electron.launch({
-  args: ['.', `--user-data-dir=${userData}`],
+  args: e2eLaunchArgs(userData),
   cwd: appDir,
   executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
   env: {
     ...process.env,
+    ...e2eLaunchEnv(appDir),
     RENDER_RIFF_BACKGROUND: '1',
     RENDER_RIFF_SKETCH_ROOT: sketchRoot,
     RENDER_RIFF_E2E: '1',

@@ -37,6 +37,8 @@
 # Node / build outputs
 node_modules/
 out/
+out-e2e/
+out-package/
 dist/
 target/
 tsconfig.*.tsbuildinfo

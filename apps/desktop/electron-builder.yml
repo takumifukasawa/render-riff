@@ -6,7 +6,9 @@ directories:
 # Only the electron-vite output goes into app.asar; every runtime dependency is
 # already bundled by Vite, so node_modules stays out.
 files:
-  - out/**
+  # out-package/ (scripts/package-dir.sh, F408) becomes out/ in app.asar: package.json main is ./out/main/index.js
+  - from: out-package
+    to: out
   - package.json
   - '!node_modules'
 # The WASM + its CJS glue must live OUTSIDE app.asar: the compiler utility

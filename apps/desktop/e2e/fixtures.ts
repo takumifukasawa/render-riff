@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import type {} from '../src/renderer/src/live/test-hooks'; // Window.__renderRiffTest typing
 import { seedSketchRoot } from './sketch-root';
 import { electronBgExecutable } from '../../../scripts/electron-bg.mjs';
+import { e2eLaunchArgs, e2eLaunchEnv } from '../../../scripts/e2e-launch.mjs';
 import { checkMarker } from '../../../scripts/e2e-build-marker.mjs';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -173,11 +174,12 @@ export async function launchApp(
   const ownsUserData = !opts.userData;
   const userData = opts.userData ?? mkdtempSync(join(tmpdir(), 'rr-e2e-userdata-'));
   const app = await electron.launch({
-    args: ['.', `--user-data-dir=${userData}`],
+    args: e2eLaunchArgs(userData),
     cwd: appDir,
     executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
     env: {
       ...process.env,
+      ...e2eLaunchEnv(appDir),
       RENDER_RIFF_BACKGROUND: '1',
       RENDER_RIFF_SKETCH_ROOT: sketchRoot,
       RENDER_RIFF_E2E: '1',

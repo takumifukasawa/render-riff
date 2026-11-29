@@ -9,6 +9,7 @@
 // assertions only hold for the synthetic clip and are skipped for a real one (only the
 // "lanes alive" / "live edit" checks run).
 import { electronBgExecutable } from '../../../scripts/electron-bg.mjs';
+import { e2eLaunchArgs, e2eLaunchEnv } from '../../../scripts/e2e-launch.mjs';
 import { checkMarker } from '../../../scripts/e2e-build-marker.mjs';
 import {
   _electron as electron,
@@ -161,11 +162,12 @@ test.beforeAll(async () => {
   const stale = checkMarker(appDir);
   if (stale) throw new Error(stale);
   app = await electron.launch({
-    args: ['.', `--user-data-dir=${userData}`],
+    args: e2eLaunchArgs(userData),
     cwd: appDir,
     executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
     env: {
       ...process.env,
+      ...e2eLaunchEnv(appDir),
       RENDER_RIFF_BACKGROUND: '1',
       RENDER_RIFF_SKETCH_ROOT: seedSketchRoot(join(userData, 'e2e-sketches')),
     } as Record<string, string>,

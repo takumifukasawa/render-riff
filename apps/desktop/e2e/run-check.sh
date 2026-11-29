@@ -14,7 +14,7 @@ fail() {
 # macOS: build the LSUIElement Electron copy the fixtures launch (scripts/electron-bg.mjs) up front.
 node ../../scripts/electron-bg.mjs --strict >/dev/null || fail 'LSUIElement Electron コピーの作成失敗。node scripts/electron-bg.mjs の出力を見る。'
 npm run build:e2e --silent >/dev/null 2>&1 || fail 'E2E 用ビルド失敗。npm run build:e2e -w @render-riff/desktop の出力を見る。'
-node ../../scripts/e2e-build-marker.mjs check || fail 'E2E 用ビルドの印 (out/.e2e-build) が無い。'
+node ../../scripts/e2e-build-marker.mjs check || fail 'E2E 用ビルドの印 (out-e2e/.e2e-build) が無い。'
 
 # The e2e app runs on a temp sketch root (RENDER_RIFF_SKETCH_ROOT, set by e2e/fixtures.ts). A run
 # that still touches the repo's sketches/ (modified, created or deleted files) fails the check.

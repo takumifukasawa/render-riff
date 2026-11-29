@@ -50,6 +50,7 @@ import { URL } from 'node:url';
 import { register } from 'tsx/esm/api';
 import { _electron as electron } from '@playwright/test';
 import { electronBgExecutable } from './electron-bg.mjs';
+import { e2eLaunchArgs, e2eLaunchEnv } from './e2e-launch.mjs';
 import { judgeRow, TARGET } from './budget-verdict.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -314,10 +315,10 @@ const results = {};
 let electronVersion;
 let canvas;
 const app = await electron.launch({
-  args: ['.', `--user-data-dir=${userData}`],
+  args: e2eLaunchArgs(userData),
   cwd: appDir,
   executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
-  env: { ...process.env, RENDER_RIFF_BACKGROUND: '1' },
+  env: { ...process.env, ...e2eLaunchEnv(appDir), RENDER_RIFF_BACKGROUND: '1' },
 });
 try {
   // T411: two windows. `page` = the OUTPUT window (engine hooks), `editor` = the EDITOR window (keys).
@@ -682,7 +683,7 @@ ${
 ## Re-run
 
 \`\`\`sh
-npm run build:e2e -w @render-riff/desktop       # the script builds first unless --no-build; a stale out/ is a trap
+npm run build:e2e -w @render-riff/desktop       # the script builds first unless --no-build; a stale out-e2e/ is a trap
 npm run measure:budget                       # all rows, ${warmup} s warm-up + ${seconds} s each (judged rows >= ${TARGET.minSampleSeconds} s)
 npm run measure:budget -- --rows a,s --no-build --no-doc   # quick look, nothing written (needs row s for the baseline)
 npm run measure:budget -- --clip FILE.rrclip # a real recording instead of the demo clip

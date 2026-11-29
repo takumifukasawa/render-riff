@@ -2,6 +2,7 @@
 // loop playback, live resume, reconnect and clock offset. No iPhone needed. Uses a temp userData
 // dir so the real recordings directory is untouched. Run: npm run test:e2e -w @render-riff/desktop
 import { electronBgExecutable } from '../../../scripts/electron-bg.mjs';
+import { e2eLaunchArgs, e2eLaunchEnv } from '../../../scripts/e2e-launch.mjs';
 import {
   _electron as electron,
   test,
@@ -96,11 +97,12 @@ test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => {
   userData = mkdtempSync(join(tmpdir(), 'render-riff-e2e-'));
   app = await electron.launch({
-    args: ['.', `--user-data-dir=${userData}`],
+    args: e2eLaunchArgs(userData),
     cwd: appDir,
     executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
     env: {
       ...process.env,
+      ...e2eLaunchEnv(appDir),
       RENDER_RIFF_BACKGROUND: '1',
       RENDER_RIFF_SKETCH_ROOT: seedSketchRoot(join(userData, 'e2e-sketches')),
     } as Record<string, string>,
