@@ -385,14 +385,24 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
       `[t409] apply phases ${k} (median ms): compile ${med('compileRoundTrip')} (wasm ${med('convertMs')}), module ${med('moduleMs')}, info ${med('compilationInfoMs')}, pipeline ${med('pipelineMs')}, engine total ${med('engineMs')}, swap wait ${med('swapWaitMs')}`,
     );
   }
+  // "Over 2 vsync" counts the vsyncs an interval spans, not its raw ms (F407): rAF timestamps
+  // jitter around the vsync, so a 2-vsync interval (one missed vsync) can read above 2 * median.
+  // Measured on 2026-11-29 (120 Hz, 35 A7 runs, ~50,000 intervals): one-vsync intervals 6.0 .. 10.99
+  // ms around the 8.30 ms median (+-2.3 ms); the single missed vsync seen read 17.0 ms (> 16.6 =
+  // 2 * median, failed `x > 2 * vsync`, about 1 run in 35). A 2-vsync interval reads <= ~18.9 ms,
+  // a 3-vsync one >= ~22.6 ms: 2.5 vsync separates them. Intervals of 2 vsync are logged.
   const vsync = stats(swapIntervals).median;
-  const over = swapIntervals.filter((x) => x > 2 * vsync);
+  const over = swapIntervals.filter((x) => x > 2.5 * vsync);
+  const twoVsync = swapIntervals.filter((x) => x > 1.5 * vsync && x <= 2.5 * vsync);
   console.log(
-    `[t409] A7 swap intervals: n ${swapIntervals.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...swapIntervals).toFixed(1)} ms, over 2 vsync ${over.length} ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
+    `[t409] A7 swap intervals: n ${swapIntervals.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...swapIntervals).toFixed(1)} ms, 2 vsync ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync ${over.length} ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
   );
   expect(lat['grade']!.length).toBe(20);
   expect(lat['fullpass']!.length).toBe(20);
   expect(stats(lat['grade']!).p95).toBeLessThanOrEqual(A7_P95_MS.grade);
   expect(stats(lat['fullpass']!).p95).toBeLessThanOrEqual(A7_P95_MS.fullpass);
-  expect(over).toEqual([]);
+  expect(
+    over,
+    `host tick intervals spanning more than 2 vsync (${vsync.toFixed(2)} ms) during the swaps (ms)`,
+  ).toEqual([]);
 });
