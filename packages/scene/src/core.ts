@@ -42,6 +42,8 @@ export const DEFAULT_SDF_COLOR: [number, number, number] = [0.85, 0.55, 0.3];
 export const DEFAULT_SDF_SIZE: [number, number, number] = [0.5, 0.5, 0.5];
 /** R412: a new point light's irradiance scale (inverse square: about 1.25 at 2 m) and height. */
 export const DEFAULT_POINT_LIGHT_INTENSITY = 5;
+/** G402: a new point light's range (m; smooth window to 0 at the range, 0 = inverse square only). */
+export const DEFAULT_POINT_LIGHT_RANGE = 10;
 /** A402: a new spot light: irradiance scale, range (m), inner / outer half angle (radians), position. */
 export const DEFAULT_SPOT_LIGHT_INTENSITY = 10;
 export const DEFAULT_SPOT_LIGHT_RANGE = 10;
@@ -56,6 +58,15 @@ const enabledProblem = (d: JsonObject): string | null =>
   optionalBool(d, 'enabled') ? null : 'enabled must be a boolean';
 
 const positive = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v > 0;
+
+/** G402 point: `range` is optional (absent = 0 = no limit, so older files keep their look); present = finite >= 0. */
+function pointProblem(d: JsonObject): string | null {
+  const range = d['range'];
+  if (range === undefined) return null;
+  if (typeof range !== 'number' || !Number.isFinite(range) || range < 0)
+    return 'range must be a number >= 0';
+  return null;
+}
 
 /** A402 spot: `range` >= 0 (0 = inverse square only), 0 <= innerAngle <= outerAngle < PI/2 (radians). */
 function spotProblem(d: JsonObject): string | null {
@@ -153,7 +164,11 @@ export function registerCoreTypes(r: SceneRegistry): void {
         id: 'point',
         label: 'Point',
         icon: 'light-point',
-        defaultData: () => ({ color: [1, 1, 1], intensity: DEFAULT_POINT_LIGHT_INTENSITY }),
+        defaultData: () => ({
+          color: [1, 1, 1],
+          intensity: DEFAULT_POINT_LIGHT_INTENSITY,
+          range: DEFAULT_POINT_LIGHT_RANGE,
+        }),
       },
     ],
     defaultData: () => ({ color: [1, 1, 1], intensity: 1 }),
@@ -164,6 +179,7 @@ export function registerCoreTypes(r: SceneRegistry): void {
       if (!isAnimatableNumber(d['intensity']))
         return 'intensity must be a finite number or {param: "<ns>.<id>"}';
       if (!optionalBool(d, 'castShadows')) return 'castShadows must be a boolean';
+      if (sub === 'point') return pointProblem(d);
       return sub === 'spot' ? spotProblem(d) : null;
     },
   });

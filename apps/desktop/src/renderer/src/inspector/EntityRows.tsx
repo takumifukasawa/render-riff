@@ -977,9 +977,9 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
       // radians)
       {
         key: 'light-range',
-        label: 'Range',
-        keywords: ['distance', 'reach', 'falloff'],
-        subs: ['spot'],
+        label: 'Range (0 = no limit)',
+        keywords: ['distance', 'reach', 'falloff', 'attenuation', 'radius'],
+        subs: ['spot', 'point'],
         render: (ctx) => (
           <SceneNumber
             ctx={ctx}

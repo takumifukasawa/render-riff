@@ -342,3 +342,124 @@ describe('G401 pilot look', () => {
     expect(eyeFreeCamera(free)[1]).toBeCloseTo(3, 9);
   });
 });
+
+describe('G402 pilot in place (roll kept)', () => {
+  const rolled30 = () => {
+    // forward -Z, up tilted 30 deg about the view axis
+    const a = (30 * Math.PI) / 180;
+    return { eye: [1, 2, 3], forward: [0, 0, -1], up: [-Math.sin(a), Math.cos(a), 0] };
+  };
+  const rollOf = (m: ArrayLike<number>) => {
+    // horizon roll: the right vector's elevation over the horizontal plane (forward level here)
+    return Math.asin(m[1]!);
+  };
+
+  it('look with up sits in place with the exact orientation; leave rebuilds the orbit pose', async () => {
+    const { lookFreeCamera } = await import('./scene-view');
+    const { createFreeCamera, cameraToWorldFreeCamera, eyeFreeCamera } =
+      await import('../camera/free-camera');
+    const free = createFreeCamera();
+    lookFreeCamera(free, { ...rolled30(), fovYDeg: 50 });
+    expect(free.state.pilot).toBeTruthy();
+    const m = cameraToWorldFreeCamera(free);
+    expect(rollOf(m)).toBeCloseTo((30 * Math.PI) / 180, 9);
+    expect(Array.from(eyeFreeCamera(free))).toEqual([1, 2, 3]);
+    // a fov-only look keeps the pose
+    lookFreeCamera(free, { fovYDeg: 45 });
+    expect(free.state.pilot).toBeTruthy();
+    lookFreeCamera(free, { leave: true, fovYDeg: 40 });
+    expect(free.state.pilot).toBeNull();
+    const e = eyeFreeCamera(free);
+    for (let k = 0; k < 3; k++) expect(e[k]).toBeCloseTo([1, 2, 3][k]!, 9);
+  });
+
+  it('pitch-only keeps the right vector exactly; yaw-only keeps the up vector exactly; moves are local', async () => {
+    const { lookFreeCamera } = await import('./scene-view');
+    const { applyFreeCameraInput } = await import('./input');
+    const { createFreeCamera, cameraToWorldFreeCamera } = await import('../camera/free-camera');
+    const free = createFreeCamera();
+    lookFreeCamera(free, rolled30());
+    const m0 = Array.from(cameraToWorldFreeCamera(free));
+    applyFreeCameraInput(
+      free,
+      { kind: 'drag', dx: 0, dy: 40, pan: false, viewHeight: 400 },
+      () => {},
+    );
+    const m1 = cameraToWorldFreeCamera(free);
+    for (let k = 0; k < 3; k++) expect(m1[k]).toBeCloseTo(m0[k]!, 12); // right
+    expect(m1[9]).not.toBeCloseTo(m0[9]!, 3); // forward moved
+    applyFreeCameraInput(
+      free,
+      { kind: 'drag', dx: 25, dy: 0, pan: false, viewHeight: 400 },
+      () => {},
+    );
+    const m2 = cameraToWorldFreeCamera(free);
+    for (let k = 4; k < 7; k++) expect(m2[k]).toBeCloseTo(m1[k]!, 12); // up
+    // W moves along the camera's own forward, D along its right
+    const before = [m2[12]!, m2[13]!, m2[14]!];
+    applyFreeCameraInput(free, { kind: 'cameraKey', dolly: 1 }, () => {});
+    const m3 = cameraToWorldFreeCamera(free);
+    for (let k = 0; k < 3; k++) expect(m3[12 + k]! - before[k]!).toBeCloseTo(-m2[8 + k]!, 9);
+    expect(applyFreeCameraInput(free, { kind: 'cameraKey', reframe: true }, () => {})).toBe(true);
+  });
+
+  it('many gestures stay orthonormal, never NaN, no clamp (full loop over the pole)', async () => {
+    const { createFreeCamera, cameraToWorldFreeCamera, pilotPose } =
+      await import('../camera/free-camera');
+    const { applyFreeCameraInput } = await import('./input');
+    const free = createFreeCamera();
+    free.state.pilot = pilotPose([0, 0, 0], [0, 0, -1], [0, 1, 0]);
+    for (let i = 0; i < 2000; i++)
+      applyFreeCameraInput(
+        free,
+        { kind: 'drag', dx: 3, dy: -7, pan: false, viewHeight: 400 },
+        () => {},
+      );
+    const m = cameraToWorldFreeCamera(free);
+    expect(Array.from(m).every(Number.isFinite)).toBe(true);
+    expect(Math.hypot(m[0]!, m[1]!, m[2]!)).toBeCloseTo(1, 9);
+    const dotRU = m[0]! * m[4]! + m[1]! * m[5]! + m[2]! * m[6]!;
+    expect(dotRU).toBeCloseTo(0, 9);
+  });
+
+  it('RMB drag looks (pan + right), Shift drag moves in the right / up plane', async () => {
+    const { createFreeCamera, cameraToWorldFreeCamera, pilotPose } =
+      await import('../camera/free-camera');
+    const { applyFreeCameraInput } = await import('./input');
+    const free = createFreeCamera();
+    free.state.pilot = pilotPose([0, 0, 0], [0, 0, -1], [0, 1, 0]);
+    const drag = (extra: object) =>
+      applyFreeCameraInput(
+        free,
+        { kind: 'drag', dx: 50, dy: 0, pan: true, viewHeight: 400, ...extra } as never,
+        () => {},
+      );
+    drag({ right: true }); // look: turned right, did not move
+    const m = cameraToWorldFreeCamera(free);
+    expect(m[12]).toBe(0);
+    expect(m[8]).toBeLessThan(-0.1); // forward (-back) swings to +x: looking right
+    const e0 = [m[12]!, m[13]!, m[14]!];
+    drag({}); // Shift drag: moves, orientation untouched
+    const m2 = cameraToWorldFreeCamera(free);
+    expect(Array.from(m2).slice(0, 11)).toEqual(Array.from(m).slice(0, 11));
+    expect(Math.hypot(m2[12]! - e0[0]!, m2[13]! - e0[1]!, m2[14]! - e0[2]!)).toBeGreaterThan(0.1);
+  });
+
+  it('a straight-down light stays (nearly) straight down after a small yaw', async () => {
+    const { createFreeCamera, cameraToWorldFreeCamera, pilotPose } =
+      await import('../camera/free-camera');
+    const { applyFreeCameraInput } = await import('./input');
+    const free = createFreeCamera();
+    // light aimed down: forward -Y, up = +Z... (rotationFromZ style pose)
+    free.state.pilot = pilotPose([0, 3, 0], [0, -1, 0], [0, 0, 1]);
+    applyFreeCameraInput(
+      free,
+      { kind: 'drag', dx: 5, dy: 0, pan: false, viewHeight: 400 },
+      () => {},
+    );
+    const m = cameraToWorldFreeCamera(free);
+    // dx 5 px = 0.02 rad: the forward moved by that much, not levelled to 85 deg
+    expect(-m[9]!).toBeCloseTo(-Math.cos(0.02), 6);
+    expect(m[13]).toBeCloseTo(3, 12);
+  });
+});

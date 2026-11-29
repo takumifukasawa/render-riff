@@ -107,9 +107,14 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
       // the cameras where the Game view has them this frame (runtime poses)
       const at = new Map<string, V3>();
       for (const v of c.camera?.cameras ?? []) {
+        // the Main Camera's entry is the rendered (blended) view: its icon stays at the actor
+        if (v.main) continue;
         at.set(v.id, translationOf(v.c2w));
         if (v.id !== piloted) helpers.push(...frustumLines(v.c2w, v.proj, v.live));
       }
+      // G402: the Main Camera frustum last (on top of a settled live camera's)
+      for (const v of c.camera?.cameras ?? [])
+        if (v.main && v.id !== piloted) helpers.push(...frustumLines(v.c2w, v.proj, false, true));
       for (const e of [...scene.entities, ...runtime.entities]) {
         const w: Mat4 | undefined = worlds.get(e.id);
         if (w && e.id !== piloted) helpers.push(...lightHelpers(e, w, e.id === id, vc));

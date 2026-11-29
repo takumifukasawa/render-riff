@@ -173,7 +173,7 @@ describe('registry (A401)', () => {
     expect(point).toEqual({
       type: 'light',
       sub: 'point',
-      data: { color: [1, 0, 0], intensity: 7 },
+      data: { color: [1, 0, 0], intensity: 7, range: 10 },
     });
     const back = switchedSubActor(r, { ...tuned, actor: point }, 'directional');
     expect(back.data).toEqual({ color: [1, 0, 0], intensity: 7, castShadows: true });
@@ -254,11 +254,36 @@ describe('spot light (A402)', () => {
       actor: { ...sp, data: { ...sp.data, range: 3, outerAngle: 0.9 } },
     };
     const pt = switchedSubActor(r, tunedSpot, 'point');
-    expect(pt.data).toEqual({ color: [1, 0, 0], intensity: 7 });
+    expect(pt.data).toEqual({ color: [1, 0, 0], intensity: 7, range: 3 }); // range is shared (G402)
     const back = switchedSubActor(r, { ...tuned, actor: pt }, 'spot');
-    expect(back.data['range']).toBe(actorDefaultData(r, 'light', 'spot')['range']);
+    expect(back.data['range']).toBe(3);
     const res = applySceneOp(scene(tuned), { op: 'set', id: 'sun', path: ['actor'], value: sp });
     expect(validateScene(res.scene).ok).toBe(true);
+  });
+});
+
+describe('point light range (G402)', () => {
+  const point = (data: Record<string, unknown>) =>
+    ent('p', { type: 'light', sub: 'point', data: { color: [1, 1, 1], intensity: 1, ...data } });
+
+  it('new point lights default to 10 m', () => {
+    expect(actorDefaultData(sceneRegistry, 'light', 'point')['range']).toBe(10);
+  });
+
+  it('range is validated finite >= 0; absent stays valid (older files read as 0)', () => {
+    for (const ok of [{}, { range: 0 }, { range: 12.5 }])
+      expect(validateScene(scene(point(ok))).ok, JSON.stringify(ok)).toBe(true);
+    for (const bad of [{ range: -1 }, { range: 'far' }, { range: Infinity }, { range: null }])
+      expect(validateScene(scene(point(bad))).ok, JSON.stringify(bad)).toBe(false);
+  });
+
+  it('a Directional -> Point switch gets 10 m; Point <-> Spot keeps the range', () => {
+    const r = sceneRegistry;
+    const sun = defaultScene().entities.find((e) => e.id === 'sun')!;
+    const pt = switchedSubActor(r, sun, 'point');
+    expect(pt.data['range']).toBe(10);
+    const tuned = { ...sun, actor: { ...pt, data: { ...pt.data, range: 4 } } };
+    expect(switchedSubActor(r, tuned, 'spot').data['range']).toBe(4);
   });
 });
 

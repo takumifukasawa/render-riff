@@ -47,13 +47,23 @@ export type Stage3Input =
    */
   | { kind: 'cameraKey'; dolly?: number; yaw?: number; lift?: number; reframe?: true }
   /** Mouse drag on the view: pixels since the last move; `viewHeight` = canvas CSS height. */
-  | { kind: 'drag'; dx: number; dy: number; pan: boolean; viewHeight: number }
+  | {
+      kind: 'drag';
+      dx: number;
+      dy: number;
+      pan: boolean;
+      viewHeight: number;
+      /** G402: the right button is held (`pan` is true too): in Pilot mode that is a look drag. */
+      right?: true;
+    }
   /** Wheel zoom. */
   | { kind: 'wheel'; deltaY: number }
   /**
    * G401 (Pilot, Scene view only): put the scene camera's eye at `eye` looking along `forward`
    * (orbiting a point `distance` m ahead) and / or set its vertical fov (degrees). Each field is
    * optional; invalid values are ignored. The Game view ignores it.
+   * G402: with `up` (the actor's local +Y in world space) the camera sits IN PLACE at that pose
+   * (roll kept; look / move about its own axes, no orbit); `leave` ends that mode (the view stays).
    */
   | {
       kind: 'look';
@@ -61,6 +71,8 @@ export type Stage3Input =
       forward?: [number, number, number];
       distance?: number;
       fovYDeg?: number;
+      up?: [number, number, number];
+      leave?: true;
     };
 
 export type EngineCommand =

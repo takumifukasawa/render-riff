@@ -118,6 +118,7 @@ import type { CaptureTextures, Pass } from '../pipeline/pass';
 import { clampTargetSize, shouldDropFrame } from './frame-guards';
 import { attachInput, type Stage3Action } from './input';
 import type { Stage3Input } from '../../host/protocol';
+import type { SceneFrameCameraView } from '../../host/scene-tab-stream';
 import { createHelperPass } from './helper-pass';
 import { createModePass } from './mode-pass';
 import { createOverlayPass } from './overlay-pass';
@@ -689,13 +690,26 @@ export function setSceneSurfacesStage3View(
     game: () => self.inputs,
     capturePose: () => capturePoseCameraRig(self.rig),
     settings,
-    cameras: () =>
-      [...self.cameras.views].map(([id, v]) => ({
+    cameras: () => {
+      const out: SceneFrameCameraView[] = [...self.cameras.views].map(([id, v]) => ({
         id,
         c2w: Array.from(v.cameraToWorld),
         proj: Array.from(v.proj),
         live: id === self.cameras.live,
-      })),
+      }));
+      // G402: the Main Camera = what the Game view rendered this frame (blended pose + lens)
+      const main = self.cameras.camera;
+      const cam = self.lastCam;
+      if (main && cam)
+        out.push({
+          id: main.id,
+          c2w: Array.from(cam.invView),
+          proj: Array.from(cam.proj),
+          live: false,
+          main: true,
+        });
+      return out;
+    },
   });
 }
 

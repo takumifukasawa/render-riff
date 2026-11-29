@@ -58,6 +58,12 @@ export type SceneTabTestHook = {
   icons(): Record<string, { x: number; y: number }>;
   /** G401: the helper lines drawn, counted by style (+ dashed ones). */
   helpers(): Record<HelperStyle | 'dashed', number>;
+  /** G402: the drawn helper lines of one style (world endpoints), for the frustum corner checks. */
+  helperLines(style: HelperStyle): {
+    a: [number, number, number];
+    b: [number, number, number];
+    dashed: boolean;
+  }[];
   /** G401: the piloted actor (null: not piloting). */
   pilot(): string | null;
   /** SC04: a world point in client CSS px through the shown frame's camera (null: off / none). */
@@ -121,13 +127,24 @@ function sceneTabTestHook(c: SceneTabClient): SceneTabTestHook {
     }),
     icons: () => clientIcons(gizmoView),
     helpers: () => {
-      const out = { light: 0, lightSelected: 0, camera: 0, cameraLive: 0, dashed: 0 };
+      const out = {
+        light: 0,
+        lightSelected: 0,
+        camera: 0,
+        cameraLive: 0,
+        cameraMain: 0,
+        dashed: 0,
+      };
       for (const l of gizmoView.helpers) {
         out[l.style]++;
         if (l.dashed) out.dashed++;
       }
       return out;
     },
+    helperLines: (style) =>
+      gizmoView.helpers
+        .filter((l) => l.style === style)
+        .map((l) => ({ a: [...l.a], b: [...l.b], dashed: l.dashed === true })),
     pilot: () => getAppPilot().id,
     clientPoint: (w) => clientPoint(gizmoView, w),
     sample: (u, v, box = 9) => {

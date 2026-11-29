@@ -88,7 +88,7 @@ describe('scene edits (SC03)', () => {
     expect(sun().actor).toEqual({
       type: 'light',
       sub: 'point',
-      data: { color: [1, 1, 1], intensity: 3 },
+      data: { color: [1, 1, 1], intensity: 3, range: 10 },
     });
     expect(sun().transform).toEqual(before.transform);
     expect(store.doc.undo).toHaveLength(1);
@@ -232,7 +232,7 @@ describe('scene edits (SC03)', () => {
     expect(store.doc.undo).toHaveLength(1);
     expect(validateScene(store.doc.scene).ok).toBe(true);
     expect(setActorSubType(store, 'sun', 'point')).toBe(true);
-    expect(sun().actor.data).toEqual({ color: [1, 1, 1], intensity: 3 });
+    expect(sun().actor.data).toEqual({ color: [1, 1, 1], intensity: 3, range: 10 });
     undoEditorScene(store);
     undoEditorScene(store);
     expect(sun()).toEqual(before);

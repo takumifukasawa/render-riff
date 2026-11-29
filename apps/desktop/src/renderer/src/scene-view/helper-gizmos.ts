@@ -5,12 +5,17 @@
  *
  * - Directional / Spot light: a direction arrow along the light's local -Z (always; constant
  *   screen length, like the move gizmo).
- * - Selected Point light: the range sphere as 3 great circles (world planes). A point light has no
- *   range field (inverse square only): the radius is where its irradiance falls to
- *   `POINT_RANGE_IRRADIANCE` (`intensity / r^2`); a param-driven intensity uses `FALLBACK_RANGE`.
+ * - Selected Point light (G402): the range sphere as 3 great circles (world planes) at its `range`
+ *   (solid). Range 0 / absent = no limit: no sphere is real, so a DASHED hint sphere is drawn at
+ *   the radius where its irradiance falls to `POINT_RANGE_IRRADIANCE` (`intensity / r^2`; a
+ *   param-driven intensity uses `FALLBACK_RANGE`).
  * - Selected Spot light: the outer cone (4 lines apex -> rim + the rim circle at the range) and the
  *   inner cone dashed (same shape at the inner angle). Range 0 (inverse square only) uses the point
  *   light's rule.
+ * - Main Camera (G402): the frustum of the view the Game view rendered this frame (blended pose +
+ *   lens), near and far planes as rectangles, in its own colour (`cameraMain`); the far plane is
+ *   DASHED so a far clip of 100 m or more reads as "limit" rather than as geometry. No distance
+ *   fade. It is drawn after, so a settled live camera's blue frustum sits under it.
  * - Virtual / iPhone Cameras: the frustum from the camera's runtime pose + projection as the Game
  *   view uses them (sent with the frame: lens fov / near / far, the game view's aspect); the live
  *   one in the live colour.
@@ -35,7 +40,7 @@ import {
   type ViewCamera,
 } from './gizmo-math';
 
-export type HelperStyle = 'light' | 'lightSelected' | 'camera' | 'cameraLive';
+export type HelperStyle = 'light' | 'lightSelected' | 'camera' | 'cameraLive' | 'cameraMain';
 export type HelperLine = {
   a: V3;
   b: V3;
@@ -140,14 +145,17 @@ export function lightHelpers(
   }
   if (!selected) return out;
   if (kind === 'point') {
-    const r = pointRange(d['intensity']);
+    const range = num(d['range'], 0);
+    const limited = range > 0;
+    const r = limited ? range : pointRange(d['intensity']);
+    const dashed = !limited;
     const X: V3 = [1, 0, 0];
     const Y: V3 = [0, 1, 0];
     const Z: V3 = [0, 0, 1];
     out.push(
-      ...circleLines(p, r, X, Y, 'lightSelected'),
-      ...circleLines(p, r, Y, Z, 'lightSelected'),
-      ...circleLines(p, r, X, Z, 'lightSelected'),
+      ...circleLines(p, r, X, Y, 'lightSelected', dashed),
+      ...circleLines(p, r, Y, Z, 'lightSelected', dashed),
+      ...circleLines(p, r, X, Z, 'lightSelected', dashed),
     );
   } else if (kind === 'spot' && dir) {
     const range = num(d['range'], 0) > 0 ? num(d['range'], 0) : pointRange(d['intensity']);
@@ -163,10 +171,15 @@ export function lightHelpers(
  * A camera's frustum (camera-to-world + projection, WebGPU depth 0..1): the near and far
  * rectangles and the 4 edges between them.
  */
-export function frustumLines(c2w: ArrayLike<number>, proj: ArrayLike<number>, live: boolean) {
+export function frustumLines(
+  c2w: ArrayLike<number>,
+  proj: ArrayLike<number>,
+  live: boolean,
+  main = false,
+) {
   const inv = inv4(proj);
   if (!inv) return [];
-  const style: HelperStyle = live ? 'cameraLive' : 'camera';
+  const style: HelperStyle = main ? 'cameraMain' : live ? 'cameraLive' : 'camera';
   const corner = (x: number, y: number, z: number): V3 => {
     const [cx, cy, cz, cw] = xform4(inv, x, y, z, 1);
     return xformPoint(c2w, [cx / cw, cy / cw, cz / cw]);
@@ -182,7 +195,7 @@ export function frustumLines(c2w: ArrayLike<number>, proj: ArrayLike<number>, li
   const out: HelperLine[] = [];
   for (let i = 0; i < 4; i++) {
     out.push({ a: n[i]!, b: n[(i + 1) % 4]!, style });
-    out.push({ a: f[i]!, b: f[(i + 1) % 4]!, style });
+    out.push({ a: f[i]!, b: f[(i + 1) % 4]!, style, ...(main ? { dashed: true } : {}) });
     out.push({ a: n[i]!, b: f[i]!, style });
   }
   // the up side: a small triangle over the near rectangle's top edge (which way is up)

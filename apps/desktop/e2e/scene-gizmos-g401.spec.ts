@@ -249,13 +249,13 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
       },
     ]);
     await expect.poll(async () => (await icons(editor))['g-spot'] ?? null).not.toBeNull();
-    expect((await helpers(editor)).dashed).toBe(0);
+    expect((await helpers(editor)).dashed).toBe(4); // G402: the Main Camera frustum's far plane
     const spotIcon = (await icons(editor))['g-spot']!;
     await editor.mouse.click(spotIcon.x, spotIcon.y);
     await expect.poll(async () => (await gizmo(editor)).target).toBe('g-spot');
     const hs = await helpers(editor);
     console.log(`[g401] helpers with the spot selected ${JSON.stringify(hs)}`);
-    expect(hs.dashed).toBe(64 + 4); // the inner cone
+    expect(hs.dashed).toBe(64 + 4 + 4); // the inner cone + the Main Camera frustum's far plane
     expect(hs.lightSelected).toBeGreaterThanOrEqual(2 * (64 + 4)); // outer + inner (+ its arrow)
     // the live camera's frustum (the Main Camera's live, or its fallback) is drawn
     expect(hs.cameraLive).toBe(14);
@@ -296,15 +296,21 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
 
     // an orbit drag moves it: ONE undo step for the whole drag
     const pd0 = await undoDepth(editor);
+    const authoredR = (await entityOf(output, 'g-vcam'))!.transform.r;
     const e0 = await emptyPoint(editor);
     await editor.getByTestId('scene-view').focus();
     await drag(editor, e0, { x: e0.x - 90, y: e0.y - 20 }, { steps: 15 });
     await expect.poll(() => undoDepth(editor), { timeout: 5_000 }).toBe(pd0 + 1);
+    // G402: a drag looks in place (rotation changes, the position stays); the wheel dollies
     const moved = (await entityOf(output, 'g-vcam'))!.transform.t;
+    const turned = (await entityOf(output, 'g-vcam'))!.transform.r;
     console.log(`[g401] pilot drag ${JSON.stringify(pvcAt)} -> ${JSON.stringify(moved)}`);
     expect(
       Math.hypot(moved[0]! - pvcAt[0], moved[1]! - pvcAt[1], moved[2]! - pvcAt[2]),
-    ).toBeGreaterThan(0.1);
+    ).toBeLessThan(1e-4);
+    expect(forwardOf(turned).some((v, i) => Math.abs(v - forwardOf(authoredR)[i]!) > 0.05)).toBe(
+      true,
+    );
     // its transform is where the Scene view camera is
     const c1 = (await sceneCam(output))!;
     expect(Math.hypot(c1[12]! - moved[0]!, c1[13]! - moved[1]!, c1[14]! - moved[2]!)).toBeLessThan(

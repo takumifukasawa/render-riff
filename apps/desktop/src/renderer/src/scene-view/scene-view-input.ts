@@ -57,7 +57,7 @@ export type SceneViewInputDeps = {
 type Press =
   | { kind: 'move'; id: number; move: GizmoMove; cancelled: boolean }
   | { kind: 'pending'; id: number; x0: number; y0: number; x: number; y: number }
-  | { kind: 'camera'; id: number; x: number; y: number; pan: boolean };
+  | { kind: 'camera'; id: number; x: number; y: number; pan: boolean; right: boolean };
 
 export type SceneViewInput = {
   /** The right button is held on the picture (fly keys). */
@@ -136,14 +136,22 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
         x: e.clientX,
         y: e.clientY,
         pan: e.button === 2 || e.shiftKey,
+        right: e.button === 2,
       };
       d.navigate?.('press');
     }
     capture(e.pointerId);
   };
 
-  const sendDrag = (dx: number, dy: number, pan: boolean) =>
-    d.send({ kind: 'drag', dx, dy, pan, viewHeight: canvas.clientHeight });
+  const sendDrag = (dx: number, dy: number, pan: boolean, right: boolean) =>
+    d.send({
+      kind: 'drag',
+      dx,
+      dy,
+      pan,
+      viewHeight: canvas.clientHeight,
+      ...(right ? { right: true as const } : {}),
+    });
 
   const onMove = (e: PointerEvent) => {
     const p = press;
@@ -162,16 +170,16 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
     if (p.kind === 'pending') {
       if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) <= CLICK_SLOP_PX) return;
       // a drag on empty space: orbit, from where it was pressed
-      press = { kind: 'camera', id: p.id, x: e.clientX, y: e.clientY, pan: false };
+      press = { kind: 'camera', id: p.id, x: e.clientX, y: e.clientY, pan: false, right: false };
       d.navigate?.('press');
-      sendDrag(e.clientX - p.x, e.clientY - p.y, false);
+      sendDrag(e.clientX - p.x, e.clientY - p.y, false, false);
       return;
     }
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
     p.x = e.clientX;
     p.y = e.clientY;
-    sendDrag(dx, dy, p.pan);
+    sendDrag(dx, dy, p.pan, p.right);
   };
 
   const onUp = (e: PointerEvent) => {
