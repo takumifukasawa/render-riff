@@ -132,6 +132,32 @@ export function nextLive(
   return { camera: cam.id, live };
 }
 
+/**
+ * C402: the shot that drives the rendering Camera `id` from its authored `live`: an existing,
+ * known (registered camera kind), enabled virtual camera; else null (Live empty, unknown, Missing
+ * or disabled: the Main Camera's own view renders). A capture shot counts even without a capture
+ * pose (the editor does not know the output's capture state; the Game view then shows the Main
+ * Camera's own view until the pose comes, but the Live still names who takes over).
+ */
+export function liveShotOf(scene: Scene, r: SceneRegistry, id: string): Entity | null {
+  const cam = mainCamera(scene, r);
+  if (!cam || cam.id !== id) return null;
+  const live = cameraLive(cam);
+  const shot = live === null ? undefined : scene.entities.find((e) => e.id === live);
+  if (!shot || !cameraKindOf(r, shot) || !componentEnabled(shot.actor.data)) return null;
+  return shot;
+}
+
+/**
+ * C402: why `id`'s transform is locked in the editor (gizmo greyed, Pilot / Align to View off, the
+ * inspector's note): "Live: <name> drives the camera" while a shot drives the Main Camera, else
+ * null.
+ */
+export function liveLockNote(scene: Scene, r: SceneRegistry, id: string): string | null {
+  const shot = liveShotOf(scene, r, id);
+  return shot ? `Live: ${shot.name} drives the camera` : null;
+}
+
 const targetOf = (c: JsonObject | undefined): string | null =>
   typeof c?.['target'] === 'string' ? c['target'] : null;
 

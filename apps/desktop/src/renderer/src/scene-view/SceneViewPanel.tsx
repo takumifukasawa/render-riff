@@ -350,7 +350,7 @@ function Toolbar({
         title={
           pilot.canAlign
             ? 'Align to View: the selected actor takes the Scene view camera pose'
-            : 'Select an actor (not the runtime-driven iPhone Camera)'
+            : (pilot.lock ?? 'Select an actor (not the runtime-driven iPhone Camera)')
         }
         data-testid="scene-view-align"
         className={`${TOOL_BUTTON} bg-vj-control-bg text-vj-control-fg disabled:cursor-not-allowed disabled:opacity-60`}

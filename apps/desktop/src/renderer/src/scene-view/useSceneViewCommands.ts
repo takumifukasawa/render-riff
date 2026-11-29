@@ -5,11 +5,13 @@
  * - `sceneView.moveTool` (W in the tab) / `sceneView.rotateTool` (E in the tab): the transform tool.
  * - `sceneView.pilot` (toolbar Pilot): look through the selected camera / light, or leave
  *   (Escape in the tab leaves too). Disabled without a pilotable selection (the iPhone Camera is
- *   runtime-driven: disabled with that reason).
+ *   runtime-driven: disabled with that reason; C402: so is the Main Camera while a Live shot
+ *   drives it, reason "Live: <name> drives the camera").
  * - `sceneView.alignToView` (toolbar Align to View): the selected actor takes the Scene view
  *   camera's pose (one undo step).
  */
 import { useSyncExternalStore } from 'react';
+import { liveLockNote } from '@render-riff/scene';
 import { useCommand } from '../commands/window-commands';
 import { selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
@@ -44,6 +46,8 @@ export type PilotUi = {
   /** Can the selection be piloted (reason when not). */
   check: PilotCheck;
   canAlign: boolean;
+  /** C402: the selection is the Main Camera driven by a Live shot ("Live: <name> drives ..."). */
+  lock: string | null;
 };
 
 function pilotUiNow(): PilotUi {
@@ -53,12 +57,14 @@ function pilotUiNow(): PilotUi {
     ? pilotTargetOf(s.doc.scene, appSceneRegistry, id)
     : { ok: false, reason: PILOT_REASON_NONE };
   const e = s && id !== null ? s.doc.scene.entities.find((x) => x.id === id) : undefined;
+  const lock = s && e ? liveLockNote(s.doc.scene, appSceneRegistry, e.id) : null;
   const canAlign =
     !!s &&
     !!e &&
     isAuthored(s.doc.scene, e.id) &&
-    appSceneRegistry.actors.get(e.actor.type)?.driven === undefined;
-  return { piloting: getAppPilot().id, check, canAlign };
+    appSceneRegistry.actors.get(e.actor.type)?.driven === undefined &&
+    lock === null;
+  return { piloting: getAppPilot().id, check, canAlign, lock };
 }
 
 let cached: PilotUi | null = null;

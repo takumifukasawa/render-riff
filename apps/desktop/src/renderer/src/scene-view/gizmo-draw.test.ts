@@ -33,6 +33,8 @@ describe('gizmo colours (SC04)', () => {
     'cameraLive',
     'cameraMain',
     'icon',
+    // C402: the greyed gizmo of the Main Camera while a Live shot drives it, and its note
+    'locked',
   ] as const;
   it.each(fills)('%s >= 3:1 on the dark background and on its outline', (k) => {
     for (const bg of DARK) expect(contrast(GIZMO_COLORS[k], bg)).toBeGreaterThanOrEqual(3);
