@@ -282,7 +282,9 @@ test('last-good persistence: an applied edit + params + the open stage-3 view co
     const h = first.hook;
     const r = await applyFn(h, FAST_GLSL);
     expect(r.status).toBe('applied');
+    // P402: a live post value (never restored) and a setting (the render resolution, kept)
     await h.page.evaluate(() => window.__renderRiffTest!.graph.setPost({ 'bloom.enabled': false }));
+    await h.page.evaluate(() => window.__renderRiffTest!.graph.setResolution('720p'));
     // R413 (review 4b F1): the stage-3 view (it draws the scene) is open when the app quits
     await h.editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
     await h.page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
@@ -294,11 +296,11 @@ test('last-good persistence: an applied edit + params + the open stage-3 view co
       .poll(
         () =>
           existsSync(file)
-            ? (JSON.parse(readFileSync(file, 'utf8')).params?.['bloom.enabled'] as unknown)
+            ? (JSON.parse(readFileSync(file, 'utf8')).params?.['render.resolution'] as unknown)
             : null,
         { timeout: 15_000 },
       )
-      .toBe(false);
+      .toBe('720p');
     const doc = JSON.parse(readFileSync(file, 'utf8')) as {
       version: number;
       sources: Record<string, string>;
@@ -314,6 +316,7 @@ test('last-good persistence: an applied edit + params + the open stage-3 view co
       .toBe(true);
     expect((await hostStats(h)).panic).toBe('off'); // panic is never persisted
     expect(doc.params['panic.mode']).toBeUndefined();
+    expect(doc.params['bloom.enabled']).toBeUndefined(); // P402: live values are not saved
   } finally {
     await first.close();
   }
@@ -326,13 +329,98 @@ test('last-good persistence: an applied edit + params + the open stage-3 view co
       .poll(async () => (await h.stats()).computeRevision, { timeout: 30_000 })
       .not.toBeNull();
     const post = await h.page.evaluate(() => window.__renderRiffTest!.graph.failure.postValues());
-    expect(post['bloom.enabled']).toBe(false);
+    expect(post['bloom.enabled']).toBe(true); // P402: the live value did not come back
     expect(post['tonemap.mode']).toBe('aces');
+    // the setting did
+    await expect
+      .poll(() =>
+        h.page.evaluate(
+          () =>
+            window.__renderRiffTest!.graph.json()!.views.find((v) => v.name === 'stage1')!
+              .renderSize.width,
+        ),
+      )
+      .toBe(1280);
     expect(second.hook.consoleLog.join('\n')).toContain('last-good restored: 1 sources');
     // the same picture: the stage-3 view is open again without anyone opening it
     await h.page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
       timeout: 30_000,
     });
+  } finally {
+    await second.close();
+    rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('P402: app start and an output reload start from the scene authored values; settings stay', async () => {
+  test.setTimeout(240_000);
+  const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-p402-'));
+  const setLive = (h: Hook, v: number) =>
+    h.page.evaluate((x) => window.__renderRiffTest!.graph.setPost({ 'bloom.intensity': x }), v);
+  const intensity = async (h: Hook) =>
+    (await h.page.evaluate(() => window.__renderRiffTest!.graph.failure.postValues()))[
+      'bloom.intensity'
+    ];
+  let authored: unknown;
+  const first = await launchApp({ userData });
+  try {
+    const h = first.hook;
+    await h.page.evaluate(() => window.__renderRiffTest!.lastGood.restored());
+    authored = await intensity(h);
+    await setLive(h, 7.5);
+    expect(await intensity(h)).toBe(7.5);
+    await h.page.evaluate(() => window.__renderRiffTest!.graph.setResolution('720p'));
+    await h.editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await h.page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    const r = await applyFn(h, FAST_GLSL);
+    expect(r.status).toBe('applied');
+    // the output window reloads (main does it after a crash): authored value, settings kept
+    await h.page.reload();
+    await h.page.waitForFunction(() => window.__renderRiffTest?.lastGood !== undefined, null, {
+      timeout: 90_000,
+    });
+    await h.page.evaluate(() => window.__renderRiffTest!.lastGood.restored());
+    await expect.poll(() => intensity(h), { timeout: 30_000 }).toBe(authored);
+    await expect
+      .poll(() =>
+        h.page.evaluate(
+          () =>
+            window.__renderRiffTest!.graph.json()!.views.find((v) => v.name === 'stage1')!
+              .renderSize.width,
+        ),
+      )
+      .toBe(1280);
+    await h.page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    }); // the stage-3 open state is a setting
+    // the restore must be stable (the crash-loop marker cleared) before the app quits
+    await expect
+      .poll(
+        () =>
+          (
+            JSON.parse(readFileSync(join(userData, 'last-good.json'), 'utf8')) as {
+              restoring?: true;
+            }
+          ).restoring,
+        {
+          timeout: 30_000,
+        },
+      )
+      .toBeUndefined();
+    // and a live move after the reload, then a restart: authored again
+    await setLive(h, 6);
+  } finally {
+    await first.close();
+  }
+  const second = await launchApp({ userData });
+  try {
+    const h = second.hook;
+    await h.page.evaluate(() => window.__renderRiffTest!.lastGood.restored());
+    await expect.poll(() => intensity(h), { timeout: 30_000 }).toBe(authored);
+    // the last good shader source is saved work: it came back
+    expect(h.consoleLog.join('\n')).toContain('last-good restored: 1 sources');
   } finally {
     await second.close();
     rmSync(userData, { recursive: true, force: true });

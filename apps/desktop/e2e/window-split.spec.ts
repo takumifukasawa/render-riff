@@ -212,22 +212,19 @@ test('reloading the output restores it from last-good; the editor links to the n
       (await output.evaluate(() => window.__renderRiffTest!.graph.failure.postValues()))[
         'bloom.enabled'
       ],
-    ).toBe(false);
+    ).toBe(true); // P402: the live value did not come back; the scene's authored one (on) shows
     expect(h.consoleLog.join('\n')).toContain('last-good restored: 1 sources');
     // the editor (not reloaded) talks to the new output page
     const r = await applyFromEditor(h, BASE_GLSL);
     expect(r.status).toBe('applied');
     await toLayout(editor, 'production'); // U06: the Inspector is in Production (own app instance)
-    // P401: the live param came back; the volume's authored value (on) is unchanged and its row
-    // shows the live one
+    // P402: the volume's authored value (on) shows; there is no live override row
     await editor.getByTestId('inspector-post-volume-select').click();
     await expect(editor.getByTestId('inspector-post-bloom-enabled')).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await expect(editor.getByTestId('inspector-post-bloom-enabled-live')).toHaveText('live false', {
-      timeout: 10_000,
-    });
+    await expect(editor.getByTestId('inspector-post-bloom-enabled-live')).toHaveCount(0);
   } finally {
     await app.close();
   }
