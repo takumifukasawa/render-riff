@@ -19,6 +19,11 @@
 - Symptom: `electron` package installed but the binary is not downloaded.
 - Fix: run `node node_modules/electron/install.js` once after a fresh clone/install.
 
+## 2026-11-29 e2e seeded from untracked / ignored files in sketches/ (F404)
+- Symptom: 17 scene-related e2e specs (hierarchy, scene-doc, scene-render, lighting, shadow, sdf, gizmo, window-split last-good, ...) failed only in the main checkout; the same commit passed in a clean worktree.
+- Cause: `seedSketchRoot` (apps/desktop/e2e/sketch-root.ts) copied the whole `sketches/` folder, so the gitignored dev-run `sketches/scenes/main.scene.json` and an untracked `sketches/sdf/` became the e2e app's starting state.
+- Fix / if it recurs: the seed now copies only `git ls-files sketches` (fallback without git: everything except `sketches/scenes/`; test: scripts/sketch-root.test.mjs). If scene specs fail only in one checkout, first look at untracked / ignored files under `sketches/` (`git status --porcelain --ignored -- sketches`). Specs that need a file must have it tracked.
+
 ## 2026-11-25 Parallel implementers in git worktrees need setup
 - Symptom: in a fresh `.claude/worktrees/*` worktree, `harness check` fails `doctor` (harness distribution files are gitignored) and the WASM build is missing.
 - Fix: in the worktree run `npm ci`, `node node_modules/electron/install.js`, symlink `.tools` and `target` to the main repo, and copy `.harness/bin` + `.harness/scripts` (or run `harness install`). Judge `doctor` in the main tree after merging.
