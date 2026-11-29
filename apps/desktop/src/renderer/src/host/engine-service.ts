@@ -84,6 +84,14 @@ import {
 import { createParticlesResetTrigger, pollParticlesResetTrigger } from './particles-reset';
 import { createSceneRestartTrigger, pollSceneRestartTrigger } from './scene-restart';
 import { createPlayTriggers, pollPlayTriggers } from './play-triggers';
+import {
+  createGameTabOutput,
+  linkGameTabOutput,
+  offerGameTabOutput,
+  setGameTabOutput,
+  statsGameTabOutput,
+  type GameTabOutputStats,
+} from './game-tab-output';
 import { isPlayAction, type PlayAction } from '../play/play-mode';
 import type { EngineStatus } from '../engine/status';
 import {
@@ -125,7 +133,7 @@ import {
   type SceneTabOutputOptions,
   type SceneTabOutputStats,
 } from './scene-tab-output';
-import type { PortLike } from './scene-tab-stream';
+import type { FrameSenderOptions, PortLike } from './scene-tab-stream';
 import type {
   EngineCommand,
   FunctionApplied,
@@ -141,6 +149,7 @@ import {
   onDeviceRestoredRenderHost,
   renderResolutionRenderHost,
   resetFailedPassesRenderHost,
+  onEveryGraphFrameRenderHost,
   restartClockRenderHost,
   setRenderResolutionRenderHost,
   statsRenderHost,
@@ -217,6 +226,8 @@ export interface EngineServiceDeps {
   devMeasure?: boolean;
   /** SC08: scene tab canvas / snapshot (tests); default this page's document, createImageBitmap. */
   sceneTab?: SceneTabOutputOptions;
+  /** P404: Game view tab snapshot (tests); default createImageBitmap. */
+  gameTab?: FrameSenderOptions;
   /** Monitor window opener (tests); default host/monitor-windows.ts on this page. */
   openMonitor?: (
     name: MonitorName,
@@ -276,6 +287,10 @@ export interface EngineService {
   sdfMaps(): SdfMapsStats | null;
   /** P404: the Play state mirrored from the editor (false = Edit: behaviours paused). */
   playing(): boolean;
+  /** P404: a new editor link's Game view tab frame port (null = none: the tab counts as closed). */
+  linkGameTab(port: PortLike | null): void;
+  /** P404: the Game view tab stream's state (test hooks). */
+  gameTab(): GameTabOutputStats;
 }
 
 /** Wait (bounded) until the engine has a running / ready GPU state (init done). */
@@ -1056,6 +1071,20 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('sceneTab.set', ({ open, width, height }) => {
     if (setSceneTabOutput(sceneTab, open, width, height)) syncScene();
   });
+  // P404 PIE: the Game view tab streams the picture the output renders anyway (stage 3 when open)
+  const gameTab = createGameTabOutput(d.gameTab);
+  endpoint.onCommand('gameTab.set', ({ open, width, height }) =>
+    setGameTabOutput(gameTab, open, width, height),
+  );
+  onEveryGraphFrameRenderHost(d.host, () => {
+    if (!gameTab.open) return;
+    offerGameTabOutput(
+      gameTab,
+      runtime
+        ? canvasOutputSurfaces(d.surfaces, 'stage3')
+        : canvasOutputSurfaces(d.surfaces, 'stage1'),
+    );
+  });
   endpoint.onCommand('scene.settings', ({ settings }) => {
     sceneSettings = mergeSceneSettings(sceneSettings, settings);
     runtime?.setSceneSettings(sceneSettings);
@@ -1244,6 +1273,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
     playing: () => playing,
+    linkGameTab: (port) => linkGameTabOutput(gameTab, port),
+    gameTab: () => statsGameTabOutput(gameTab),
     sceneTab: () => statsSceneTabOutput(sceneTab),
     sdfMaps: () => (sdfMaps ? statsSdfMaps(sdfMaps) : null),
   };

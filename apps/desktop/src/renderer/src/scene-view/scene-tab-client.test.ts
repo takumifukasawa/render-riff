@@ -133,3 +133,22 @@ describe('scene tab client (SC08)', () => {
     expect(two.posted.at(-1)).toEqual({ type: 'ack', seq: 2 });
   });
 });
+
+describe('the same client for the Game view tab (P404)', () => {
+  it('sends gameTab.set instead of sceneTab.set', () => {
+    const sent: EngineCommand[] = [];
+    const c = createSceneTabClient({ send: (cmd) => void sent.push(cmd), command: 'gameTab.set' });
+    linkSceneTabClient(c, {
+      postMessage: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      close: () => {},
+    });
+    setViewSceneTabClient(c, { width: 640, height: 360 });
+    setViewSceneTabClient(c, null);
+    expect(sent).toEqual([
+      { type: 'gameTab.set', open: true, width: 640, height: 360 },
+      { type: 'gameTab.set', open: false, width: 1, height: 1 },
+    ]);
+  });
+});

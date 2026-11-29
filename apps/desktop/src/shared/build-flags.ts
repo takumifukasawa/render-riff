@@ -42,6 +42,7 @@ export const TEST_HOOK_GLOBALS = [
   '__renderRiffTest',
   '__renderRiffSceneTab',
   '__renderRiffPlay',
+  '__renderRiffGameTab',
   '__renderRiffStage3',
   '__renderRiffField',
   '__renderRiffVfx',

@@ -69,13 +69,18 @@ const live = (role: AppRole): BrowserWindow | null => {
   const w = wins[role];
   return w && !w.isDestroyed() ? w : null;
 };
-// One link = two channels: the protocol channel and the scene-view frame channel (SC08: the
-// output posts transferred ImageBitmaps on it, the editor acks), both replaced on every link.
+// One link = three channels: the protocol channel, the scene-view frame channel (SC08: the
+// output posts transferred ImageBitmaps on it, the editor acks) and the Game view tab's frame
+// channel (P404, the same stream of the game picture), all replaced on every link.
 const linker = createPortLinker<Electron.MessagePortMain[]>({
   makeChannel: () => {
     const msg = new MessageChannelMain();
     const frames = new MessageChannelMain();
-    return { port1: [msg.port1, frames.port1], port2: [msg.port2, frames.port2] };
+    const game = new MessageChannelMain();
+    return {
+      port1: [msg.port1, frames.port1, game.port1],
+      port2: [msg.port2, frames.port2, game.port2],
+    };
   },
   send: (role, ports) => {
     const w = live(role);

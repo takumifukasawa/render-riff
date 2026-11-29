@@ -8,7 +8,7 @@ import { ENGINE_LINK_DOWN_TAG, ENGINE_PORT_TAG } from '../../../shared/app-windo
 import { messagePortEndpoint, type EndpointPort } from './transport';
 
 export function onEnginePort(
-  cb: (port: EndpointPort, frames: MessagePort | null) => void,
+  cb: (port: EndpointPort, frames: MessagePort | null, gameFrames: MessagePort | null) => void,
   onLinkDown: () => void = () => {},
 ): () => void {
   const onMessage = (e: MessageEvent) => {
@@ -21,7 +21,8 @@ export function onEnginePort(
     if (data?.type !== ENGINE_PORT_TAG) return;
     const port = e.ports[0];
     if (!port) return;
-    cb(messagePortEndpoint(port), e.ports[1] ?? null);
+    // P404: `ports[2]` = the Game view tab's frame port
+    cb(messagePortEndpoint(port), e.ports[1] ?? null, e.ports[2] ?? null);
   };
   window.addEventListener('message', onMessage);
   if (window.api?.engine) window.api.engine.requestPort();

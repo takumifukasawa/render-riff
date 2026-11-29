@@ -26,6 +26,8 @@ export const SCENE_TAB_RESIZE_DEBOUNCE_MS = 120;
 
 export type SceneTabClient = {
   readonly send: (cmd: EngineCommand) => void;
+  /** What the size / visibility is sent as (P404: the Game view tab reuses this client). */
+  readonly command: 'sceneTab.set' | 'gameTab.set';
   readonly setTimer: (cb: () => void, ms: number) => unknown;
   readonly clearTimer: (h: unknown) => void;
   readonly debounceMs: number;
@@ -48,6 +50,8 @@ export type SceneTabClient = {
 
 export type SceneTabClientOptions = {
   send: (cmd: EngineCommand) => void;
+  /** Default `sceneTab.set`; P404's Game view tab: `gameTab.set`. */
+  command?: 'sceneTab.set' | 'gameTab.set';
   setTimeout?: (cb: () => void, ms: number) => unknown;
   clearTimeout?: (h: unknown) => void;
   debounceMs?: number;
@@ -56,6 +60,7 @@ export type SceneTabClientOptions = {
 export function createSceneTabClient(o: SceneTabClientOptions): SceneTabClient {
   const c: SceneTabClient = {
     send: o.send,
+    command: o.command ?? 'sceneTab.set',
     setTimer: o.setTimeout ?? ((cb, ms) => setTimeout(cb, ms)),
     clearTimer: o.clearTimeout ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>)),
     debounceMs: o.debounceMs ?? SCENE_TAB_RESIZE_DEBOUNCE_MS,
@@ -103,12 +108,12 @@ function flush(c: SceneTabClient): void {
   if (!v) {
     if (c.sent === null) return;
     c.sent = null;
-    c.send({ type: 'sceneTab.set', open: false, width: 1, height: 1 });
+    c.send({ type: c.command, open: false, width: 1, height: 1 });
     return;
   }
   if (c.sent && c.sent.width === v.width && c.sent.height === v.height) return;
   c.sent = { ...v };
-  c.send({ type: 'sceneTab.set', open: true, width: v.width, height: v.height });
+  c.send({ type: c.command, open: true, width: v.width, height: v.height });
 }
 
 /**

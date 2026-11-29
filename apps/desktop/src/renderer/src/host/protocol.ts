@@ -142,6 +142,12 @@ export type EngineCommand =
    * the output renders the scene view at the tab's aspect and streams it on the link's frame port.
    */
   | { type: 'sceneTab.set'; open: boolean; width: number; height: number }
+  /**
+   * P404 (PIE): the editor's Game view tab is shown (`open`) at `width` x `height` pixels, or
+   * hidden. While open, the output streams the game picture it renders anyway on the link's Game
+   * frame port (the SC08 transport). Sent on every change and on every new link.
+   */
+  | { type: 'gameTab.set'; open: boolean; width: number; height: number }
   /** Scene view: post on / off, resolution scale, rate divisor (invalid values are ignored). */
   | { type: 'scene.settings'; settings: Partial<SceneViewSettings> }
   /** `npm run measure` (VITE_RENDER_RIFF_MEASURE=N): run the scripted applies on the engine side. */
