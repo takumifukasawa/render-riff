@@ -20,17 +20,26 @@ import {
   setThrottleVfxLayer,
   simulateVfxLayer,
   drawTransparentVfxLayer,
+  resetVfxLayer,
 } from './vfx-layer';
 import { DEFAULT_LANE_CONFIG } from './lanes';
+import { LANE_FLAG, LANE_UNIFORM_BYTES } from './layout';
 
 const any = (): unknown => new Proxy(function () {}, { get: () => any(), apply: () => any() });
 
+/** Lane uniform `flags` (u32 7) of every staged lane uniform write, in order. */
+let laneFlags: number[] = [];
 function fakeDevice() {
   const d = {
     limits: {},
     features: new Set<string>(),
     createBuffer: () => ({ destroy() {} }),
-    queue: { writeBuffer() {} },
+    queue: {
+      writeBuffer(_b: unknown, _o: number, data: ArrayBuffer | ArrayBufferView) {
+        const buf = ArrayBuffer.isView(data) ? data.buffer : data;
+        if (buf.byteLength === LANE_UNIFORM_BYTES) laneFlags.push(new Uint32Array(buf)[7]!);
+      },
+    },
   };
   const dev = new Proxy(d, { get: (t, k) => (k in t ? (t as never)[k] : any()) });
   return dev as unknown as GPUDevice;
@@ -123,5 +132,21 @@ describe('VfxLayer compute node + draw hooks (T406)', () => {
     const draws = fakeEncoder();
     drawTransparentVfxLayer(l, draws.encoder, {} as FrameTargets, { cameraBuffer: {} } as never);
     expect(draws.c.renderPasses).toBeGreaterThan(0);
+  });
+
+  it('R416: resetVfxLayer sets the reset flag on the next step of every lane, once', () => {
+    const dev = fakeDevice();
+    const l = layer(dev);
+    laneFlags = [];
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+    expect(laneFlags).toHaveLength(lanes);
+    expect(laneFlags.every((f) => (f & LANE_FLAG.reset) === 0)).toBe(true);
+    resetVfxLayer(l);
+    laneFlags = [];
+    simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 2));
+    // per lane: step 1 resets, step 2 does not
+    expect(laneFlags.map((f) => (f & LANE_FLAG.reset) !== 0)).toEqual(
+      Array.from({ length: lanes }, () => [true, false]).flat(),
+    );
   });
 });

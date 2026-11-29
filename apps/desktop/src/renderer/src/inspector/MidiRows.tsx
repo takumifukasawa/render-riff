@@ -6,7 +6,7 @@
  * its `midi.state` and sends `midi.learn` / `midi.resetMapping`.
  */
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
-import { DEFAULT_MIDI_TARGETS, MIDI_BINDABLE_POST_TARGETS } from '../midi/targets';
+import { DEFAULT_MIDI_TARGETS, MIDI_BINDABLE_TARGETS } from '../midi/targets';
 import { Toggle, buttonClass } from './controls';
 
 export function MidiDeviceControl() {
@@ -86,7 +86,7 @@ export function MidiBindableList() {
       data-testid="midi-bindable"
       title="Bindable: put one on a slot in midi/targets.config.json (slots)"
     >
-      {MIDI_BINDABLE_POST_TARGETS.map((id) => (
+      {MIDI_BINDABLE_TARGETS.map((id) => (
         <li key={id}>{id}</li>
       ))}
     </ul>

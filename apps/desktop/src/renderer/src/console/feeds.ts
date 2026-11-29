@@ -145,6 +145,45 @@ export function panicEntry(prev: PanicMode, next: PanicMode): ConsoleEntry | nul
   return { level: 'info', source: 'panic', message: 'panic off: output restored' };
 }
 
+/** R416: at most one "particles re-seeded" line per this many ms. */
+export const RESEED_CONSOLE_MS = 10_000;
+
+/** R416: what the re-seed feed saw last (free-particle hits, per-lane counters, last line). */
+export type ReseedWatch = { free: number; lanes: Map<string, number>; loggedAt: number };
+
+export function createReseedWatch(): ReseedWatch {
+  return { free: 0, lanes: new Map(), loggedAt: Number.NEGATIVE_INFINITY };
+}
+
+/**
+ * R416: a warn line when particles were re-seeded since the last tick (the free particles'
+ * readback hits, a VFX lane's `reseeded` counter grew), rate-limited to one per
+ * RESEED_CONSOLE_MS. Re-seeds inside the window are folded into the next line's names only if
+ * they recur after it. A lane counter that went down (the lane was recreated) is a new baseline.
+ */
+export function reseedEntry(
+  w: ReseedWatch,
+  free: number,
+  lanes: readonly { id: string; reseeded: number | null }[],
+  now: number,
+): ConsoleEntry | null {
+  const grew: string[] = [];
+  if (free > w.free) grew.push('free particles');
+  w.free = Math.max(w.free, free);
+  for (const l of lanes) {
+    if (l.reseeded === null) continue;
+    if (l.reseeded > (w.lanes.get(l.id) ?? 0)) grew.push(l.id);
+    w.lanes.set(l.id, l.reseeded);
+  }
+  if (grew.length === 0 || now - w.loggedAt < RESEED_CONSOLE_MS) return null;
+  w.loggedAt = now;
+  return {
+    level: 'warn',
+    source: 'particles',
+    message: `particles re-seeded (non-finite): ${grew.join(', ')} — a particle went Inf / NaN or beyond 1,048,576 m (the acceleration / update diverges); particles.reset re-seeds all`,
+  };
+}
+
 export type ConsoleFeedDeps = {
   engine?: {
     on<T extends 'function.diagnostics' | 'midi.state' | 'hud.tick'>(
@@ -191,8 +230,10 @@ export function startConsoleFeeds(log: ConsoleLog, deps: ConsoleFeedDeps): () =>
     let panic: PanicMode = 'off';
     let lastGood: EngineHud['lastGood'] | null = null;
     let failure: string | null = null;
+    const reseeds = createReseedWatch();
     offs.push(
-      e.on('hud.tick', ({ engine }) => {
+      e.on('hud.tick', ({ engine, stage3 }) => {
+        add(reseedEntry(reseeds, engine.reseeds ?? 0, stage3?.lanes ?? [], now()));
         add(panicEntry(panic, engine.host.panic));
         panic = engine.host.panic;
         add(lastGoodEntry(lastGood, engine.lastGood));

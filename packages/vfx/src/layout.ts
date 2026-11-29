@@ -55,6 +55,8 @@ export const COUNTER = {
   spawnBudget: 3,
   spawned: 4,
   requested: 5,
+  /** R416: particles the post kernel killed for being non-finite / beyond the bound (cumulative). */
+  reseeded: 6,
 } as const;
 export const COUNTERS_BYTES = 32;
 
@@ -73,7 +75,10 @@ export const ARGS_BYTES = 64;
 
 /** `struct Lane` (uniform) used by the WGSL kernels and the output shader. */
 export const LANE_UNIFORM_BYTES = 32 + VFX_PARAM_SLOTS * 4;
-export const LANE_FLAG = { hasDepth: 1, hasConfidence: 2, hasMask: 4 } as const;
+/** `reset` (R416 `particles.reset`): the post kernel kills every alive particle this step. */
+export const LANE_FLAG = { hasDepth: 1, hasConfidence: 2, hasMask: 4, reset: 8 } as const;
+/** R416: a lane particle with |position.xyz| >= 2^20 m on any axis is killed (re-spawned). */
+export const LANE_RESEED_BOUND_EXP = 20;
 
 export interface LaneUniform {
   time: number;

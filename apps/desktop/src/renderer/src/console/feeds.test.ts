@@ -13,6 +13,9 @@ import {
   midiEntries,
   panicEntry,
   placementEntry,
+  reseedEntry,
+  createReseedWatch,
+  RESEED_CONSOLE_MS,
   startConsoleFeeds,
   type ConsoleFeedDeps,
 } from './feeds';
@@ -166,6 +169,31 @@ describe('console feed entries (U04)', () => {
     expect(panicEntry('blackout', 'off')?.message).toBe('panic off: output restored');
     expect(panicEntry('off', 'bypass')?.message).toBe(
       'Safe on: user code and post effects off: the plain scene',
+    );
+  });
+
+  it('R416: re-seeded particles: one warn line per window, naming the systems that grew', () => {
+    const w = createReseedWatch();
+    const lanes = (o: Record<string, number | null>) =>
+      Object.entries(o).map(([id, reseeded]) => ({ id, reseeded }));
+    expect(reseedEntry(w, 0, [], 0)).toBeNull();
+    expect(reseedEntry(w, 0, lanes({ trails: 0 }), 100)).toBeNull();
+    const e = reseedEntry(w, 3, lanes({ trails: 5 }), 200)!;
+    expect(e.level).toBe('warn');
+    expect(e.source).toBe('particles');
+    expect(e.message).toMatch(/^particles re-seeded \(non-finite\): free particles, trails/);
+    // more re-seeds inside the window: no line; after it: one line again
+    expect(reseedEntry(w, 9, lanes({ trails: 8 }), 200 + RESEED_CONSOLE_MS - 1)).toBeNull();
+    expect(reseedEntry(w, 9, lanes({ trails: 8 }), 200 + RESEED_CONSOLE_MS + 5)).toBeNull(); // nothing new
+    expect(reseedEntry(w, 10, lanes({ trails: 8 }), 200 + RESEED_CONSOLE_MS + 10)?.message).toMatch(
+      /: free particles —/,
+    );
+    // a lane recreated (counter back to 0) is not a re-seed; its next growth is
+    const w2 = createReseedWatch();
+    reseedEntry(w2, 0, lanes({ voxels: 4 }), 0);
+    expect(reseedEntry(w2, 0, lanes({ voxels: 0 }), RESEED_CONSOLE_MS * 3)).toBeNull();
+    expect(reseedEntry(w2, 0, lanes({ voxels: 1 }), RESEED_CONSOLE_MS * 4)?.message).toMatch(
+      /voxels/,
     );
   });
 });

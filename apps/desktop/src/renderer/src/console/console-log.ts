@@ -19,7 +19,9 @@ export type ConsoleSource =
   | 'file'
   | 'playback'
   /** R415: a refused scene edit (scene/scene-refusals.ts). */
-  | 'scene';
+  | 'scene'
+  /** R416: particles re-seeded (non-finite / beyond the bound), console/feeds.ts. */
+  | 'particles';
 
 export type ConsoleEntry = { level: ConsoleLevel; source: ConsoleSource; message: string };
 

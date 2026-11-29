@@ -1,4 +1,5 @@
 import { createPanic } from '../host/panic';
+import { createParticlesResetTrigger } from '../host/particles-reset';
 import {
   getParam,
   createParamRegistry,
@@ -17,18 +18,24 @@ import { createFieldParams } from '@render-riff/field';
 import { createFreeParticlesPass, paramSetsVfxLayer, paramsVfxLayer } from '@render-riff/vfx';
 import { MIDI_SLOTS } from './mapping';
 import { createPostParams } from '../host/post-params';
-import { DEFAULT_MIDI_TARGETS, MIDI_BINDABLE_POST_TARGETS, parseMidiTargets } from './targets';
+import { DEFAULT_MIDI_TARGETS, MIDI_BINDABLE_TARGETS, parseMidiTargets } from './targets';
 
-describe('MIDI-bindable post params (R404)', () => {
-  it('lists every midi post param, bound to no slot by default', () => {
+describe('MIDI-bindable params (R404 post, R416 particles.reset)', () => {
+  it('lists every midi post param and particles.reset, bound to no slot by default', () => {
     const post = createPostParams();
     const midiIds = listParams(post.registry)
       .filter((p) => p.decl.midi === true)
       .map((p) => p.id);
-    expect([...MIDI_BINDABLE_POST_TARGETS].sort()).toEqual(midiIds.sort());
-    expect(MIDI_BINDABLE_POST_TARGETS).toContain('grade.user0');
-    expect(MIDI_BINDABLE_POST_TARGETS).toContain('fullpass.p7');
-    for (const id of MIDI_BINDABLE_POST_TARGETS) expect(DEFAULT_MIDI_TARGETS, id).not.toContain(id);
+    const reset = createParamRegistry();
+    registerParamSet(reset, createParticlesResetTrigger().set);
+    const resetIds = listParams(reset)
+      .filter((p) => p.decl.midi === true)
+      .map((p) => p.id);
+    expect(resetIds).toEqual(['particles.reset']);
+    expect([...MIDI_BINDABLE_TARGETS].sort()).toEqual([...midiIds, ...resetIds].sort());
+    expect(MIDI_BINDABLE_TARGETS).toContain('grade.user0');
+    expect(MIDI_BINDABLE_TARGETS).toContain('fullpass.p7');
+    for (const id of MIDI_BINDABLE_TARGETS) expect(DEFAULT_MIDI_TARGETS, id).not.toContain(id);
   });
 
   it('a listed id put on a slot drives the param', () => {

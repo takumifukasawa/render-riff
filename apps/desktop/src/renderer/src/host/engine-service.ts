@@ -77,7 +77,9 @@ import {
   initEngine,
   startEngine,
   getStatsEngine,
+  resetParticlesEngine,
 } from '../engine/engine';
+import { createParticlesResetTrigger, pollParticlesResetTrigger } from './particles-reset';
 import type { EngineStatus } from '../engine/status';
 import {
   createApplyController,
@@ -709,6 +711,15 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const pendingMonitors = new Set<MonitorName>();
   const monitors = new Map<MonitorName, { win: MonitorWindow; detach: () => void }>();
   let runtime: Stage3Runtime | null = null;
+  // R416 `particles.reset`: the free particles back to their spawn, every VFX lane respawned
+  const particlesReset = createParticlesResetTrigger();
+  const resetParticles = (from: string) => {
+    const free = resetParticlesEngine(engine);
+    runtime?.resetParticles();
+    console.info(
+      `[engine] particles.reset (${from}): free particles ${free ? 're-seeded' : 'not running'}, VFX lanes ${runtime ? 'respawn' : 'closed'}`,
+    );
+  };
   let sceneSettings: SceneViewSettings = { ...DEFAULT_SCENE_SETTINGS };
   const MONITOR_SURFACE: Record<MonitorName, SurfaceName> = {
     game: 'gameMonitor',
@@ -748,6 +759,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         surface: (dev) => surfaceSlot.current(dev),
         // T416: the applied map(p) pipeline of each SDF map file
         sdfPipeline: (file, dev) => (sdfMaps ? pipelineSdfMaps(sdfMaps, file, dev) : null),
+        // R416: the `particles.reset` MIDI target resolves in the view's registry too
+        particlesReset: particlesReset.set,
       });
       // A new runtime starts from its defaults: bring back the saved / last known values.
       for (const [id, v] of Object.entries(paramState)) {
@@ -787,6 +800,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('stage3.orientationMode', ({ mode }) => runtime?.setOrientationMode(mode));
   endpoint.onCommand('field.action', ({ action }) => runtime?.fieldAction(action));
   endpoint.onCommand('free.reanchor', () => runtime?.reanchorFree());
+  endpoint.onCommand('particles.reset', () => resetParticles('command'));
   endpoint.onCommand('param.set', ({ id, value }) => {
     userParams.add(id);
     // host post params (`bloom.*`, `tonemap.*`, T407) exist without the stage-3 view
@@ -862,9 +876,16 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // MIDI -> `panic.mode` (only that target: the stage-3 view binds the rest, and only while open)
   const panicRegistry = createParamRegistry();
   registerParamSet(panicRegistry, d.host.panic.set);
-  const panicTargets = DEFAULT_MIDI_TARGETS.map((t) => (t?.startsWith('panic.') ? t : null));
+  // R416: MIDI -> `particles.reset` (a trigger, host/particles-reset.ts), same registry
+  registerParamSet(panicRegistry, particlesReset.set);
+  const panicTargets = DEFAULT_MIDI_TARGETS.map((t) =>
+    t?.startsWith('panic.') || t?.startsWith('particles.') ? t : null,
+  );
   const panicBindings = createControlBindings(panicRegistry, panicTargets, midi);
-  midiListeners.add((slots) => applyControlSlots(panicBindings, slots));
+  midiListeners.add((slots) => {
+    applyControlSlots(panicBindings, slots);
+    if (pollParticlesResetTrigger(particlesReset)) resetParticles('MIDI');
+  });
 
   // --- monitor windows + scene view (T421) ---------------------------------------------------
   const emitMonitors = () =>
@@ -1013,6 +1034,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           'grade.lut.error': lut.error,
         },
         lastGood: { state: restore.state, skipped: [...restore.skipped] },
+        reseeds: s.reseeds,
       },
       stage3: runtime?.snapshot() ?? null,
     });

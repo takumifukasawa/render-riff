@@ -44,6 +44,7 @@ import { Stage } from './layout/Stage';
 import { Stage3Layer, useStage3Toggle } from './stage3/Stage3View';
 import { useLook } from './look/useLook';
 import { usePanicKeys } from './ui/FailureControl';
+import { useParticlesCommands } from './ui/particles-commands';
 import { LoadScreen } from './ui/LoadScreen';
 import { appendConsoleLog, getConsoleLog } from './console/console-log';
 import { applyEntry, startConsoleFeeds } from './console/feeds';
@@ -151,6 +152,7 @@ export function App() {
   useKeymap('editor');
   const look = useLook();
   usePanicKeys();
+  useParticlesCommands(); // R416
   const [debugOpen] = useDebugViewToggle();
   const toggleDebug = runCommand('captureDebug.toggle');
   const [stage3Open] = useStage3Toggle();
