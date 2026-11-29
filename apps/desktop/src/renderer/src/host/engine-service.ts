@@ -133,7 +133,7 @@ import {
   type SceneTabOutputOptions,
   type SceneTabOutputStats,
 } from './scene-tab-output';
-import type { FrameSenderOptions, PortLike } from './scene-tab-stream';
+import { resetFrameSender, type FrameSenderOptions, type PortLike } from './scene-tab-stream';
 import type {
   EngineCommand,
   FunctionApplied,
@@ -1018,6 +1018,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // opened again on the new device -------------------------------------------------------------
   onDeviceRestoredRenderHost(d.host, () => {
     readParams(); // (the HUD tick may be up to 250 ms behind the loss)
+    // RV02: snapshots taken on the lost device may never settle: the Scene / Game view streams
+    // start over on the new one (nothing in flight; a late bitmap is closed)
+    resetFrameSender(sceneTab.sender);
+    resetFrameSender(gameTab.sender);
     if (runtime) {
       runtime.dispose();
       runtime = null;

@@ -27,6 +27,12 @@ import type { Size } from './render-resolution';
 export const SCENE_TAB_MAX_IN_FLIGHT = 2;
 /** Largest side the tab may ask for (pixels); the output also applies the device limit. */
 export const SCENE_TAB_MAX_SIDE = 4096;
+/**
+ * RV02: a snapshot (`createImageBitmap`) that has not settled after this long frees its in-flight
+ * place (a device loss can leave it hanging forever; two such would wedge the stream until the
+ * next link). Its bitmap, if it ever comes, is closed, never posted.
+ */
+export const SCENE_TAB_SNAPSHOT_TIMEOUT_MS = 1000;
 /** How many timing samples the stats keep (ring). */
 export const SCENE_TAB_SAMPLES = 600;
 
@@ -166,6 +172,8 @@ export type FrameSenderStats = {
   acked: number;
   /** createImageBitmap / post failures. */
   errors: number;
+  /** RV02: snapshots given up after SCENE_TAB_SNAPSHOT_TIMEOUT_MS (their place freed). */
+  timeouts: number;
   /** Offer -> bitmap resolved (ms), last SCENE_TAB_SAMPLES. */
   createMs: number[];
   /** postMessage duration (ms): ~0 when the transfer is zero-copy (SC07). */
@@ -187,6 +195,9 @@ export type FrameSender = {
   readonly maxInFlight: number;
   readonly snapshot: (source: CanvasImageSource) => Promise<ImageBitmap>;
   readonly now: () => number;
+  readonly snapshotTimeoutMs: number;
+  readonly setTimer: (cb: () => void, ms: number) => unknown;
+  readonly clearTimer: (t: unknown) => void;
   readonly onMessage: (e: MessageEvent) => void;
   stats: FrameSenderStats;
 };
@@ -197,6 +208,11 @@ export type FrameSenderOptions = {
   /** Wall-clock ms (default performance.timeOrigin + performance.now()). */
   now?: () => number;
   maxInFlight?: number;
+  /** RV02: default SCENE_TAB_SNAPSHOT_TIMEOUT_MS. */
+  snapshotTimeoutMs?: number;
+  /** Timers (default setTimeout / clearTimeout; tests pass fakes). */
+  setTimer?: (cb: () => void, ms: number) => unknown;
+  clearTimer?: (t: unknown) => void;
 };
 
 const wallNow = () => performance.timeOrigin + performance.now();
@@ -211,6 +227,9 @@ export function createFrameSender(o: FrameSenderOptions = {}): FrameSender {
     maxInFlight: o.maxInFlight ?? SCENE_TAB_MAX_IN_FLIGHT,
     snapshot: o.snapshot ?? ((src) => createImageBitmap(src)),
     now: o.now ?? wallNow,
+    snapshotTimeoutMs: o.snapshotTimeoutMs ?? SCENE_TAB_SNAPSHOT_TIMEOUT_MS,
+    setTimer: o.setTimer ?? ((cb, ms) => setTimeout(cb, ms)),
+    clearTimer: o.clearTimer ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>)),
     onMessage: (e) => {
       const m = e.data as Partial<SceneAckMsg> | null;
       if (m?.type !== 'ack' || typeof m.seq !== 'number') return;
@@ -221,7 +240,7 @@ export function createFrameSender(o: FrameSenderOptions = {}): FrameSender {
       s.inFlight = Math.max(0, s.inFlight - 1);
       s.stats.acked++;
     },
-    stats: { sent: 0, dropped: 0, acked: 0, errors: 0, createMs: [], postMs: [] },
+    stats: { sent: 0, dropped: 0, acked: 0, errors: 0, timeouts: 0, createMs: [], postMs: [] },
   };
   return s;
 }
@@ -244,6 +263,17 @@ export function setPortFrameSender(s: FrameSender, port: PortLike | null): void 
 }
 
 /**
+ * RV02: the GPU device was lost (or replaced): every snapshot in flight belongs to the old device
+ * and may never settle, and frames posted from it are void. Nothing counts as in flight any more;
+ * a late bitmap is closed (as after a new link). The port stays.
+ */
+export function resetFrameSender(s: FrameSender): void {
+  s.gen++;
+  s.inFlight = 0;
+  s.posted = [];
+}
+
+/**
  * Call right after the submit of a frame in which the scene view rendered `source` (same task:
  * the canvas holds that frame). 'idle' = no port; 'dropped' = too many in flight.
  */
@@ -263,9 +293,20 @@ export function offerFrameSender(
   const width = source.width;
   const height = source.height;
   s.inFlight++;
-  const fail = (e: unknown) => {
-    s.stats.errors++;
+  // RV02: the place is released once: by the ack path (posted), a failure or the timeout
+  let released = false;
+  let timer: unknown = null;
+  const release = () => {
+    if (timer !== null) s.clearTimer(timer);
+    timer = null;
+    if (released) return false;
+    released = true;
     if (gen === s.gen) s.inFlight = Math.max(0, s.inFlight - 1);
+    return true;
+  };
+  const fail = (e: unknown) => {
+    if (!release()) return; // (timed out already: counted there)
+    s.stats.errors++;
     console.warn('[scene-tab] frame not sent', e);
   };
   let p: Promise<ImageBitmap>;
@@ -275,12 +316,24 @@ export function offerFrameSender(
     fail(e);
     return 'dropped';
   }
+  timer = s.setTimer(() => {
+    timer = null;
+    if (!release()) return;
+    s.stats.timeouts++;
+    console.warn(`[scene-tab] snapshot did not settle in ${s.snapshotTimeoutMs} ms: given up`);
+  }, s.snapshotTimeoutMs);
   p.then((bitmap) => {
-    // the link changed while the snapshot resolved: this frame belongs to nobody
-    if (gen !== s.gen || !s.port) {
+    // the link changed (or the device was lost) while the snapshot resolved, or it timed out:
+    // this frame belongs to nobody
+    if (released || gen !== s.gen || !s.port) {
+      if (timer !== null) s.clearTimer(timer);
+      timer = null;
+      released = true;
       bitmap.close();
       return;
     }
+    if (timer !== null) s.clearTimer(timer);
+    timer = null;
     const t1 = s.now();
     push(s.stats.createMs, t1 - t0);
     try {
