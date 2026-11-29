@@ -85,6 +85,25 @@ Never run it at the same time as another Playwright / Electron run. Check `uptim
 
 ## History
 
+### 2026-11-30 (RV03), after P404: Play Standalone / PIE (Game view tab stream) / PIE + Scene view, A11 in both
+
+`node scripts/measure-play-budget.mjs --no-build --a11 standalone,pie` (new script; 5 s warm-up + 30 s per row, 10 s + 10 s per A11 mode; demo clip looping, PointCloud + Voxels + Trails at Throttle 1, 1080p render resolution, Production layout, output window hidden at start, background mode). Machine quiet: 1-min load 2.3-3.4 during the rows (5-min 6-8 falling, a Spotlight reindex had pushed it to 20-30 before; the first smoke runs at that load were discarded), 2.9-3.2 during A11. Electron 45.5.0, 120 Hz (vsync 8.30 ms), dpr 2. Raw numbers: `out/measure/rv03-*.json` (not committed).
+
+| Row | interval median / p95 / max (ms) | over 2 vsync (3+) | 2-vsync (info) | frame span median / p95 / max (ms) | CPU % output / editor / GPU process | stream |
+| --- | --- | ---: | ---: | --- | --- | --- |
+| edit: nothing playing, output hidden (baseline of this run) | 8.3 / 10.1 / 10.4 | 0 | 0 | 6.0 / 6.9 / 20.5 | 1.1 / 0.1 / 3.8 | - |
+| standalone: Play Standalone, output window shown (= row a) | 8.3 / 10.1 / 10.4 | 0 | 0 | 5.7 / 6.5 / 16.5 | 1.1 / 0.1 / 3.5 | - |
+| pie: Play (PIE), output hidden, Game view tab visible | 8.3 / 10.0 / 10.4 | 0 | 0 | 5.7 / 6.3 / 23.8 | 1.4 / 0.7 / 4.6 | Game 120.1 frames/s, 0 dropped, 2560x1440 bitmap (the stage-3 canvas), createImageBitmap p95 0.1 ms, postMs p95 0.2 ms, latency p95 0.2 ms |
+| pie-scene: PIE + Scene view tab visible side by side (Scene view dragged out of the Game view's group) | 8.3 / 10.0 / 10.4 | 0 | 0 | 6.1 / 7.0 / 21.4 | 1.6 / 0.8 / 5.5 | Game 120.1 frames/s, 0 dropped, createMs p95 0.2, postMs p95 0.2; Scene 60.1 frames/s (350x510 bitmap), 0 dropped, createMs p95 0.1, postMs p95 0.2 |
+
+Reading:
+- Interval p95 vs the same-run baseline (edit 10.1): standalone +0.0, pie -0.1, pie-scene -0.1 ms (A6 allows +0.5); 0 intervals over 2 vsync and 0 of exactly 2 vsyncs in every row (3 599 intervals each).
+- The Game view stream costs the output ~0.1 ms of main thread per frame (createImageBitmap p95 0.1-0.2, postMs p95 0.2, a zero-copy transfer) and no frame span (median 5.7 vs 6.0). It sends every frame (120 /s, 0 dropped, 2 in flight enough): the editor draws a frame in 0.01 ms (`transferFromImageBitmap`, measured by wrapping it) and uses 0.04-0.06 ms of CPU per streamed frame (editor process CPU 0.7 % at 120 frames/s; 0.8 % with both tabs). No editor long task. The cost is in the GPU process: +1.1 % (pie) and +2.0 % (pie-scene) of one core over the baseline.
+- The Game view bitmap is the stage-3 canvas (the output window's size x dpr, 2560x1440 here), not the 1920x1080 render resolution. It costs nothing measurable, so no cap to the tab's CSS size x dpr or half rate was added (RV03 item 3 not triggered).
+- GPU busy (`npm run measure:budget -- --rows a,s --no-build --no-doc`, same session, load 2.9-3.3): row a interval p95 10.1 vs baseline row s 9.7 (+0.4 ms), 0 over 2 vsync, GPU busy p95 0.16 (lanes) + 0.39 (post) = 0.56 ms (limit 4.15), verdict ok. The streaming does not touch the lanes or the post chain, so GPU busy is the same in the Play rows.
+- A11 (editor main thread blocked 200 ms every 1 s for 10 s, 10 runs each; base then busy over 10 s each; the editor also receives the 120 frames/s Game view stream in `pie`): standalone base 8.3 / 10.0 / 16.7 -> busy 8.3 / 10.0 / 10.4 (p95 change 0.0 ms, 0 over 2 vsync, 0 of 2 vsync); pie base 8.3 / 10.0 / 10.4 -> busy 8.3 / 9.9 / 10.4 (p95 change -0.1 ms, 0 over, 0 of 2 vsync). PASS in both.
+- Not measured: a Game view tab whose picture the editor cannot draw in time (the stream drops frames beyond 2 in flight; none dropped in these rows, also not under the 200 ms editor stall: output frames were unaffected, the stream's own drop count during A11 was not recorded).
+
 ### 2026-11-29 (R414), 4b / 4c rows, low load (not fully quiet)
 
 The run above (`RENDER_RIFF_SKETCH_ROOT=<temp copy> npm run measure:budget -- --no-build --rows a,c,l,n,o,p,s`). The run waited for a 1-min load under 6 and logged 4.5-5.9 (5-min 7-10). That is lower than any earlier stage-4 run, but above the script's "quiet" mark of 4. The load came from macOS background daemons (media analysis, Spotlight indexing), not from another Playwright / Electron / agent run. Reading:

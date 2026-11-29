@@ -38,6 +38,9 @@ describe('Game view tab, output side (P404)', () => {
     setGameTabOutput(t, false, 1, 1);
     expect(offerGameTabOutput(t, canvas)).toBe('idle');
     expect(statsGameTabOutput(t)).toMatchObject({ open: false, sent: 1 });
+    // RV03: the stream's timings are exposed for the budget measurement
+    expect(statsGameTabOutput(t).createMs).toHaveLength(1);
+    expect(statsGameTabOutput(t).postMs).toHaveLength(1);
   });
 
   it('an invalid size is ignored; no canvas / an empty one sends nothing; a new link closes it', () => {
