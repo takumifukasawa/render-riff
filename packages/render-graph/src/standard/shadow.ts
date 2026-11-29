@@ -306,6 +306,7 @@ export function createDirectionalShadow<V = unknown>(
   const pass: GraphPass<V> = {
     name: o.name ?? SHADOW_MAP_PASS,
     queue: o.queue ?? SHADOW_QUEUE,
+    source: { wgsl: ['packages/render-graph/src/standard/shadow.ts'] },
     views: o.views,
     prepareFrame(_frame, d) {
       const s = settings();

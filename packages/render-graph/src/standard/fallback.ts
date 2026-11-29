@@ -77,6 +77,7 @@ export function createFallbackPass<V = unknown>(o: FallbackPassOptions): GraphPa
   return {
     name: o.name ?? 'post-fallback',
     queue: o.queue ?? 'post',
+    source: { wgsl: ['packages/render-graph/src/standard/fallback.ts'] },
     reads: [o.source],
     writes: [o.target],
     encode(encoder, ctx) {

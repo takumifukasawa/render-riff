@@ -106,7 +106,12 @@ export function fakeEncoder(log: FakeLog = { calls: [] }): GPUCommandEncoder & {
       setPipeline: () => {},
       setBindGroup: () => {},
       setViewport: () => {},
-      draw: () => {},
+      draw: (v: number, i = 1) => log.calls.push(`draw ${v}x${i}`),
+      drawIndexed: (v: number, i = 1) => log.calls.push(`drawIndexed ${v}x${i}`),
+      drawIndirect: () => log.calls.push('drawIndirect'),
+      drawIndexedIndirect: () => log.calls.push('drawIndexedIndirect'),
+      executeBundles: (b: unknown[]) => log.calls.push(`bundles ${b.length}`),
+      dispatchWorkgroupsIndirect: () => log.calls.push('dispatchIndirect'),
       dispatchWorkgroups: (x: number, y = 1, z = 1) => log.calls.push(`dispatch ${x}x${y}x${z}`),
     };
   };
@@ -116,6 +121,12 @@ export function fakeEncoder(log: FakeLog = { calls: [] }): GPUCommandEncoder & {
     beginComputePass: (d?: GPUComputePassDescriptor) => pass('compute', d?.label),
     resolveQuerySet: () => log.calls.push('resolveQuerySet'),
     copyBufferToBuffer: () => log.calls.push('copyBufferToBuffer'),
+    copyTextureToBuffer: (
+      src: GPUTexelCopyTextureInfo,
+      _dst: GPUTexelCopyBufferInfo,
+      size: GPUExtent3DDict,
+    ) =>
+      log.calls.push(`copyTextureToBuffer ${src.texture.label} ${size.width}x${size.height ?? 1}`),
     finish: () => ({}) as GPUCommandBuffer,
   } as unknown as GPUCommandEncoder & { log: FakeLog };
 }

@@ -16,6 +16,33 @@ import type {
   PassPhase,
   PassResources,
 } from './pass';
+import {
+  CAPTURE_FULL_MAX_BYTES,
+  CAPTURE_MAX_BYTES,
+  CAPTURE_SNAPSHOT_HEIGHT,
+  captureBlitter,
+  createPassRecording,
+  createSnapshotScratch,
+  encodeSnapshot,
+  mainTarget,
+  pipelineInfo,
+  planCaptureSnapshots,
+  readSnapshotBuffer,
+  recordingEncoder,
+  releaseSnapshotTextures,
+  snapshotRefusal,
+  type CapturePass,
+  type CaptureRequest,
+  type CaptureResource,
+  type CaptureSkip,
+  type CaptureSnapshot,
+  type GraphCapture,
+  type PassRecording,
+  type PassSource,
+  type PlannedSnapshot,
+  type SnapshotCandidate,
+  type SnapshotScratch,
+} from './capture';
 import { DEFAULT_QUEUES } from './queues';
 import { readTexture, type Readback, type Region } from './readback';
 import {
@@ -127,6 +154,42 @@ export interface GraphJSON {
 }
 
 const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/** A capture asked for and not yet started (waits for a frame that runs its view). */
+type PendingCapture = {
+  readonly req: CaptureRequest;
+  readonly resolve: (c: GraphCapture) => void;
+  readonly reject: (e: Error) => void;
+};
+
+type CaptureRecord = PassRecording & {
+  phases: Set<'compute' | 'encode'>;
+  cpuMs: number;
+  error?: string;
+};
+
+/** The capture being recorded (one frame) or read back. */
+type ActiveCapture = PendingCapture & {
+  readonly view: string;
+  readonly frame: FrameInfo;
+  readonly t0: number;
+  readonly recs: Map<GraphPass<unknown>, CaptureRecord>;
+  readonly planned: Map<string, PlannedSnapshot[]>;
+  readonly taken: Array<{ plan: PlannedSnapshot; format: string; buffer: GPUBuffer }>;
+  readonly skipped: CaptureSkip[];
+  readonly scratch: SnapshotScratch;
+  readonly maxBytes: number;
+  readonly height: number;
+  readonly baselineSpanMs: number | null;
+  viewNames: Map<object, string>;
+  renderSize: { width: number; height: number };
+  bytes: number;
+  executeMs: number;
+  /** The frame was recorded (execute returned). */
+  executed: boolean;
+  /** afterSubmit started the readback. */
+  finishing: boolean;
+};
 export type RenderGraph<V = unknown> = {
   readonly queues: readonly string[];
   readonly list: GraphPass<V>[];
@@ -141,6 +204,10 @@ export type RenderGraph<V = unknown> = {
   /** Handles allocated in the last execute, by view. */
   readonly lastHandles: Map<string, Map<string, TextureHandle | BufferHandle>>;
   readonly opts: RenderGraphOptions;
+  /** D401: a requested frame capture (null = none: the only per-frame cost of capturing). */
+  capture_: PendingCapture | null;
+  /** D401: the capture recorded in the current frame / being read back. */
+  recording_: ActiveCapture | null;
 };
 
 export function createRenderGraph<V = unknown>(opts: RenderGraphOptions = {}): RenderGraph<V> {
@@ -157,6 +224,8 @@ export function createRenderGraph<V = unknown>(opts: RenderGraphOptions = {}): R
     frameSpan: createFrameSpan(opts.timerWindow ?? 16),
     lastHandles: new Map<string, Map<string, TextureHandle | BufferHandle>>(),
     opts,
+    capture_: null,
+    recording_: null,
   };
   if (new Set(g.queues).size !== g.queues.length) throw new Error('duplicate queue name');
   return g;
@@ -402,9 +471,15 @@ export function executeGraph<V = unknown>(
   }
   const plans = views.map((v) => planGraphView(g, v));
   const timers = graphTimers(g);
+  // a recorded frame that was never submitted (the host dropped it): its capture fails
+  if (g.recording_ && !g.recording_.finishing)
+    cancelGraphCapture(g, 'the captured frame was not submitted');
+  // D401: the captured frame (null on every other frame)
+  const cap = g.capture_ ? beginCapture(g, views, frame) : null;
+  const capIndex = cap ? views.findIndex((v) => v.name === cap.view) : -1;
   beginTimersFrame(
     timers,
-    plans.reduce((n, p) => n + p.length + 1, 0),
+    plans.reduce((n, p) => n + p.length + 1, 0) + (cap ? plans[capIndex]!.length : 0),
   );
 
   // once per frame, for every pass any view runs
@@ -425,12 +500,16 @@ export function executeGraph<V = unknown>(
   for (const p of g.list) {
     if (!ran.has(p) || skipped.has(p) || !p.compute) continue;
     if (g.errors_.get(p.name)?.disabled) continue;
+    const rec = cap ? captureRecord(cap, p, 'compute') : null;
+    const t0 = rec ? nowMs() : 0;
     try {
-      p.compute(encoder, frame, device);
+      p.compute(rec ? recordingEncoder(encoder, rec) : encoder, frame, device);
     } catch (err) {
       failGraphPass(g, p, 'compute', err);
       skipped.add(p);
+      if (rec) rec.error = errorText(err);
     }
+    if (rec) rec.cpuMs += nowMs() - t0;
   }
 
   views.forEach((v, vi) => {
@@ -439,6 +518,8 @@ export function executeGraph<V = unknown>(
     const used = new Set<string>();
     for (const p of plan) for (const n of [...(p.reads ?? []), ...(p.writes ?? [])]) used.add(n);
     const handles = allocateHandles(g, v, size, used);
+    const capturing = cap !== null && v.name === cap.view;
+    if (capturing) planCapture(g, cap, plan, handles, size);
     const ctxFor = (p: GraphPass<V>): PassContext<V> => {
       const allowed = new Set([...(p.reads ?? []), ...(p.writes ?? [])]);
       const get = (n: string) => {
@@ -472,23 +553,322 @@ export function executeGraph<V = unknown>(
         ok.push(p);
       } catch (err) {
         failGraphPass(g, p, 'prepare', err);
+        if (capturing) captureRecord(cap, p, null).error = errorText(err);
       }
     }
     markTimer(timers, encoder, null);
     for (const p of ok) {
       if (g.errors_.get(p.name)?.disabled) continue; // failed in an earlier view this frame
+      const rec = capturing && p.encode ? captureRecord(cap, p, 'encode') : null;
       const t0 = nowMs();
       try {
-        p.encode?.(encoder, ctxs.get(p)!);
+        p.encode?.(rec ? recordingEncoder(encoder, rec, cap!.viewNames) : encoder, ctxs.get(p)!);
       } catch (err) {
         failGraphPass(g, p, 'encode', err);
+        if (rec) rec.error = errorText(err);
       }
       const label = `${v.name}/${p.name}`;
-      recordTimerCpu(timers, label, nowMs() - t0);
+      const ms = nowMs() - t0;
+      recordTimerCpu(timers, label, ms);
       markTimer(timers, encoder, label);
+      if (rec) {
+        rec.cpuMs += ms;
+        // after the pass's marker, then a marker of its own: the blit is not timed as a pass
+        if (encodeCaptureSnapshots(cap!, p, encoder, handles, device))
+          markTimer(timers, encoder, null);
+      }
     }
   });
   endTimersFrame(timers, encoder);
+  if (cap) {
+    cap.executeMs = nowMs() - cap.t0;
+    cap.executed = true;
+  }
+}
+
+// ---- frame capture (D401) ----
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/**
+ * Capture the next frame that runs `req.view` (default: the frame's first view): the pass list
+ * with counters and resources, and a snapshot after each pass (capture.ts). Resolves after that
+ * frame's GPU work and the readback finished; rejects on device loss / `destroyGraph`. One
+ * capture at a time.
+ */
+export function requestGraphCapture<V>(
+  g: RenderGraph<V>,
+  req: CaptureRequest = {},
+): Promise<GraphCapture> {
+  if (g.capture_ || g.recording_)
+    return Promise.reject(new Error('a frame capture is already in progress'));
+  return new Promise<GraphCapture>((resolve, reject) => {
+    g.capture_ = { req, resolve, reject };
+  });
+}
+
+/** Drop a requested / running capture (its promise rejects with `why`). */
+export function cancelGraphCapture<V>(g: RenderGraph<V>, why: string): void {
+  const p = g.capture_ ?? g.recording_;
+  g.capture_ = null;
+  g.recording_ = null;
+  p?.reject(new Error(why));
+}
+
+/** Is a capture requested or running? */
+export function graphCapturePending<V>(g: RenderGraph<V>): boolean {
+  return g.capture_ !== null || g.recording_ !== null;
+}
+
+function beginCapture<V>(
+  g: RenderGraph<V>,
+  views: readonly View<V>[],
+  frame: FrameInfo,
+): ActiveCapture | null {
+  const p = g.capture_!;
+  const name = p.req.view ?? views[0]?.name;
+  if (name === undefined || !views.some((v) => v.name === name)) return null; // not this frame
+  g.capture_ = null;
+  const only = !!p.req.only;
+  const cap: ActiveCapture = {
+    ...p,
+    view: name,
+    frame: { ...frame },
+    t0: nowMs(),
+    recs: new Map(),
+    planned: new Map(),
+    taken: [],
+    skipped: [],
+    scratch: createSnapshotScratch(),
+    maxBytes: p.req.maxBytes ?? (only ? CAPTURE_FULL_MAX_BYTES : CAPTURE_MAX_BYTES),
+    height: p.req.snapshotHeight ?? (only ? Infinity : CAPTURE_SNAPSHOT_HEIGHT),
+    baselineSpanMs: g.frameSpan.ms,
+    viewNames: new Map(),
+    renderSize: { width: 0, height: 0 },
+    bytes: 0,
+    executeMs: 0,
+    executed: false,
+    finishing: false,
+  };
+  g.recording_ = cap;
+  return cap;
+}
+
+function captureRecord(
+  cap: ActiveCapture,
+  p: GraphPass<unknown>,
+  phase: 'compute' | 'encode' | null,
+): CaptureRecord {
+  let r = cap.recs.get(p);
+  if (!r) cap.recs.set(p, (r = { ...createPassRecording(), phases: new Set(), cpuMs: 0 }));
+  if (phase) r.phases.add(phase);
+  return r;
+}
+
+/** Name every texture view of the captured view (attachments -> resource names). */
+function captureViewNames(handles: Map<string, TextureHandle | BufferHandle>): Map<object, string> {
+  const out = new Map<object, string>();
+  for (const [name, h] of handles) {
+    if (h.kind !== 'texture') continue;
+    out.set(h.view, name);
+    for (let m = 0; m < h.mipLevelCount; m++)
+      out.set(h.mip(m), h.mipLevelCount > 1 ? `${name} (mip ${m})` : name);
+  }
+  return out;
+}
+
+function planCapture<V>(
+  g: RenderGraph<V>,
+  cap: ActiveCapture,
+  plan: readonly GraphPass<V>[],
+  handles: Map<string, TextureHandle | BufferHandle>,
+  size: { width: number; height: number },
+): void {
+  cap.renderSize = { ...size };
+  cap.viewNames = captureViewNames(handles);
+  const candidates: SnapshotCandidate[] = [];
+  const only = cap.req.only;
+  for (const p of plan) {
+    if (!p.encode) continue;
+    const targets = only
+      ? only.pass === p.name
+        ? [only.resource]
+        : []
+      : [mainTarget(p, g.decls), ...(cap.req.extraTargets?.(p as GraphPass) ?? [])];
+    const seen = new Set<string>();
+    targets.forEach((t, i) => {
+      if (t === null || seen.has(t)) return;
+      seen.add(t);
+      const refusal = snapshotRefusal(g.decls.get(t));
+      const h = handles.get(t);
+      if (refusal || !h || h.kind !== 'texture') {
+        cap.skipped.push({ pass: p.name, resource: t, reason: refusal ?? 'buffer' });
+        return;
+      }
+      candidates.push({
+        pass: p.name,
+        resource: t,
+        srcWidth: h.width,
+        srcHeight: h.height,
+        main: i === 0 && !only,
+      });
+    });
+  }
+  const r = planCaptureSnapshots(candidates, cap.maxBytes, cap.height);
+  cap.skipped.push(...r.skipped);
+  cap.bytes = r.bytes;
+  for (const s of r.planned) {
+    const list = cap.planned.get(s.pass) ?? [];
+    list.push(s);
+    cap.planned.set(s.pass, list);
+  }
+}
+
+/** The pass's planned snapshots into staging buffers. True when any was recorded. */
+function encodeCaptureSnapshots<V>(
+  cap: ActiveCapture,
+  p: GraphPass<V>,
+  encoder: GPUCommandEncoder,
+  handles: Map<string, TextureHandle | BufferHandle>,
+  device: GPUDevice,
+): boolean {
+  const list = cap.planned.get(p.name);
+  if (!list) return false;
+  let any = false;
+  for (const plan of list) {
+    const h = handles.get(plan.resource);
+    try {
+      if (!h || h.kind !== 'texture') throw new Error('not a texture');
+      const buffer = encodeSnapshot(
+        captureBlitter(device),
+        encoder,
+        cap.scratch,
+        h.texture,
+        h.format,
+        plan,
+      );
+      cap.taken.push({ plan, format: h.format, buffer });
+      any = true;
+    } catch {
+      cap.skipped.push({ pass: plan.pass, resource: plan.resource, reason: 'error' });
+      cap.bytes -= plan.bytes;
+    }
+  }
+  return any;
+}
+
+function captureResource<V>(
+  g: RenderGraph<V>,
+  handles: Map<string, TextureHandle | BufferHandle> | undefined,
+  name: string,
+): CaptureResource {
+  const d = g.decls.get(name);
+  const h = handles?.get(name);
+  if (d?.kind === 'buffer') return { name, kind: 'buffer', size: d.size };
+  const out: CaptureResource = { name, kind: 'texture', format: d?.format ?? DEFAULT_COLOR_FORMAT };
+  if (d?.external) out.external = true;
+  if (h?.kind === 'texture') {
+    out.format = h.format;
+    out.width = h.width;
+    out.height = h.height;
+    out.mips = h.mipLevelCount;
+  }
+  return out;
+}
+
+function mergeSource(a?: PassSource, b?: PassSource): PassSource | null {
+  if (!a && !b) return null;
+  const wgsl = [...new Set([...(a?.wgsl ?? []), ...(b?.wgsl ?? [])])];
+  const functions = [...new Set([...(a?.functions ?? []), ...(b?.functions ?? [])])];
+  return {
+    ...(wgsl.length ? { wgsl } : {}),
+    ...(functions.length ? { functions } : {}),
+  };
+}
+
+/** After the captured frame's submit: wait for the GPU, read the snapshots back, resolve. */
+async function finishCapture<V>(
+  g: RenderGraph<V>,
+  cap: ActiveCapture,
+  queue?: Pick<GPUQueue, 'onSubmittedWorkDone'>,
+): Promise<void> {
+  releaseSnapshotTextures(cap.scratch);
+  const timings = g.timers_ ? passTimerStats(g.timers_) : {};
+  const handles = g.lastHandles.get(cap.view);
+  const submitted = nowMs();
+  let frameSpanMs: number | null = null;
+  if (queue) {
+    await queue.onSubmittedWorkDone();
+    frameSpanMs = nowMs() - submitted;
+  }
+  if (g.recording_ !== null && g.recording_ !== cap) return; // superseded (should not happen)
+  const t0 = nowMs();
+  const snapshots: CaptureSnapshot[] = [];
+  const index = new Map<string, number[]>();
+  // one buffer at a time: each map + copy is its own task (no long stall of the output loop)
+  for (const t of cap.taken) {
+    try {
+      const data = await readSnapshotBuffer(t.buffer, t.plan.width, t.plan.height);
+      const list = index.get(t.plan.pass) ?? [];
+      list.push(snapshots.length);
+      index.set(t.plan.pass, list);
+      snapshots.push({
+        pass: t.plan.pass,
+        resource: t.plan.resource,
+        format: t.format,
+        srcWidth: t.plan.srcWidth,
+        srcHeight: t.plan.srcHeight,
+        width: t.plan.width,
+        height: t.plan.height,
+        data,
+      });
+    } catch {
+      cap.skipped.push({ pass: t.plan.pass, resource: t.plan.resource, reason: 'error' });
+    }
+  }
+  if (g.recording_ === cap) g.recording_ = null;
+  const passes: CapturePass[] = [];
+  for (const p of g.list) {
+    const r = cap.recs.get(p as GraphPass<unknown>);
+    if (!r) continue;
+    const t = timings[`${cap.view}/${p.name}`];
+    passes.push({
+      index: passes.length,
+      name: p.name,
+      queue: p.queue,
+      phases: (['compute', 'encode'] as const).filter((x) => r.phases.has(x)),
+      gpuMs: t?.gpuMs ?? null,
+      gpuMsRaw: t?.gpuMsRaw ?? null,
+      cpuMs: r.cpuMs,
+      reads: (p.reads ?? []).map((n) => captureResource(g, handles, n)),
+      writes: (p.writes ?? []).map((n) => captureResource(g, handles, n)),
+      counters: { ...r.counters },
+      pipelines: [...r.pipelines].map((x) => pipelineInfo(x)),
+      attachments: r.attachments,
+      source: mergeSource(p.source, cap.req.source?.(p as GraphPass)),
+      snapshots: index.get(p.name) ?? [],
+      ...(r.error !== undefined ? { error: r.error } : {}),
+    });
+  }
+  cap.resolve({
+    view: cap.view,
+    frameIndex: cap.frame.frameIndex,
+    time: cap.frame.time,
+    renderSize: cap.renderSize,
+    queues: [...g.queues],
+    passes,
+    snapshots,
+    skipped: cap.skipped,
+    bytes: cap.bytes,
+    maxBytes: cap.maxBytes,
+    snapshotHeight: cap.height,
+    stats: {
+      frameSpanMs,
+      baselineSpanMs: cap.baselineSpanMs,
+      executeMs: cap.executeMs,
+      readbackMs: nowMs() - t0,
+    },
+  });
 }
 
 /**
@@ -498,6 +878,7 @@ export function executeGraph<V = unknown>(
  * handles, and the failure state (a pass disabled by an encode throw gets another try).
  */
 export function rebindGraph<V>(g: RenderGraph<V>, device: GPUDevice): void {
+  cancelGraphCapture(g, 'device lost during the frame capture');
   try {
     if (g.pool_) destroyResourcePool(g.pool_);
   } catch {
@@ -522,6 +903,14 @@ export function afterSubmitGraph<V = unknown>(
   queue?: Pick<GPUQueue, 'onSubmittedWorkDone'>,
 ): void {
   if (queue) trackFrameSpan(g.frameSpan, queue);
+  const cap = g.recording_;
+  if (cap && cap.executed && !cap.finishing) {
+    cap.finishing = true;
+    finishCapture(g, cap, queue).catch((e: unknown) => {
+      if (g.recording_ === cap) g.recording_ = null;
+      cap.reject(e instanceof Error ? e : new Error(String(e)));
+    });
+  }
   for (const p of g.list) {
     if (!p.afterSubmit) continue;
     try {
@@ -584,6 +973,7 @@ export function releaseGraphView<V>(g: RenderGraph<V>, name: string): void {
 }
 
 export function destroyGraph<V>(g: RenderGraph<V>): void {
+  cancelGraphCapture(g, 'render graph destroyed');
   for (const p of g.list) p.destroy?.();
   if (g.pool_) destroyResourcePool(g.pool_);
   if (g.timers_) disposePassTimers(g.timers_);

@@ -126,6 +126,7 @@ export function createTonemapPass<V = unknown>(o: TonemapPassOptions): GraphPass
   return {
     name: o.name ?? 'tonemap',
     queue: o.queue ?? 'post',
+    source: { wgsl: ['packages/render-graph/src/standard/tonemap.ts'] },
     reads: [o.source, o.bloom],
     writes: [o.target],
     prepareFrame(_frame, device) {
