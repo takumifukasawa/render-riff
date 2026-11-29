@@ -55,30 +55,33 @@ export function fuzzyScore(query: string, text: string): number | null {
   const q = query.toLowerCase();
   if (q === '') return 0;
   const lower = text.toLowerCase();
-  let score = 0;
-  let ti = 0;
-  let prev = -2;
+  // best[i] = best score with the current query letter placed at text index i (null = impossible)
+  let best: (number | null)[] = [];
   for (let qi = 0; qi < q.length; qi++) {
-    const ch = q[qi]!;
-    let found = -1;
-    // prefer a word start; else the next occurrence
-    for (let i = ti; i < lower.length; i++) {
-      if (lower[i] !== ch) continue;
-      if (found < 0) found = i;
-      if (isWordStart(text, i)) {
-        found = i;
-        break;
+    const next: (number | null)[] = new Array<number | null>(lower.length).fill(null);
+    for (let i = 0; i < lower.length; i++) {
+      if (lower[i] !== q[qi]) continue;
+      let gain = 1;
+      if (isWordStart(text, i)) gain += 3;
+      if (i === 0) gain += 3;
+      if (qi === 0) {
+        next[i] = gain - Math.min(i, 6) * 0.25;
+        continue;
       }
+      let top: number | null = null;
+      for (let p = 0; p < i; p++) {
+        const prev = best[p];
+        if (prev == null) continue;
+        const s = prev + gain + (p === i - 1 ? 4 : 0) - Math.min(i - p - 1, 6) * 0.25;
+        if (top === null || s > top) top = s;
+      }
+      next[i] = top;
     }
-    if (found < 0) return null;
-    score += 1;
-    if (found === prev + 1) score += 4;
-    if (isWordStart(text, found)) score += 3;
-    if (found === 0) score += 3;
-    score -= Math.min(found - ti, 6) * 0.25;
-    prev = found;
-    ti = found + 1;
+    best = next;
   }
+  let score: number | null = null;
+  for (const v of best) if (v != null && (score === null || v > score)) score = v;
+  if (score === null) return null;
   if (lower.startsWith(q)) score += 6;
   if (lower === q) score += 10;
   // shorter haystacks first among equal matches

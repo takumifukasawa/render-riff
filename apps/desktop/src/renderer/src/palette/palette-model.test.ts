@@ -76,6 +76,10 @@ describe('fuzzyScore', () => {
     expect(fuzzyScore('BLOOM', 'bloom.intensity')).not.toBeNull();
     expect(fuzzyScore('xyz', 'bloom.intensity')).toBeNull();
     expect(fuzzyScore('', 'anything')).toBe(0);
+    // a later word start of the same letter must not hide an earlier usable one
+    expect(fuzzyScore('tonemap.mode', 'tonemap.mode')).not.toBeNull();
+    expect(fuzzyScore('bloom.int', 'bloom.intensity')).not.toBeNull();
+    expect(fuzzyScore('tm', 'tonemap.mode')).not.toBeNull();
   });
   it('prefers prefixes, consecutive letters and word starts', () => {
     const s = (q: string, t: string) => fuzzyScore(q, t)!;
