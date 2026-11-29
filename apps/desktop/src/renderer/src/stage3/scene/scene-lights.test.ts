@@ -24,6 +24,34 @@ const light = (id: string, l: LightIn, t: Entity['transform']): Entity => {
   };
 };
 
+describe('point light range (G402)', () => {
+  const at = { t: [0, 2, 0], r: [0, 0, 0, 1], s: [1, 1, 1] } as Entity['transform'];
+  const rangeOf = (data: Record<string, unknown>) => {
+    const sl = createSceneLights();
+    const scene: Scene = {
+      version: 4,
+      entities: [light('p', { kind: 'point', color: [1, 1, 1], intensity: 1, ...data }, at)],
+    };
+    syncSceneLights(sl, { scene, runtime: empty(), revision: 1 });
+    return sl.list.data[7];
+  };
+  it('packs the range; a point light without the field reads as 0 (no limit)', () => {
+    expect(rangeOf({ range: 6 })).toBe(6);
+    expect(rangeOf({})).toBe(0);
+    expect(rangeOf({ range: 0 })).toBe(0);
+  });
+  it('a negative range is an unreadable light (skipped)', () => {
+    const sl = createSceneLights();
+    const scene: Scene = {
+      version: 4,
+      entities: [light('p', { kind: 'point', color: [1, 1, 1], intensity: 1, range: -2 }, at)],
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    syncSceneLights(sl, { scene, runtime: empty(), revision: 1 });
+    expect(sl.list.count).toBe(0);
+  });
+});
+
 describe('scene lights (T414)', () => {
   it('the default scene has one directional light pointing from its +Z axis', () => {
     const { lights } = sceneLightRecords({ scene: defaultScene(), runtime: empty(), revision: 1 });

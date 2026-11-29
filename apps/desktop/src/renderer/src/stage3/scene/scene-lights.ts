@@ -10,7 +10,8 @@
  *   1); colour x intensity = irradiance at normal incidence (no x PI, decision 0012);
  * - directional: the light travels along the entity's local -Z axis, so the vector TO the light
  *   is the world matrix's +Z column (normalised);
- * - point: the world matrix's translation; inverse-square falloff, no range window (0).
+ * - point: the world matrix's translation; inverse-square falloff; G402 `range` (m, Karis
+ *   window, absent / 0 = none: files from before the field keep their look).
  * - A402 spot: position + the directional rule's axis (shines along local -Z), `range` (Karis
  *   window, 0 = none), `innerAngle` / `outerAngle` for the cone; `castShadows` is ignored (no spot
  *   shadows yet, the record never carries it).
@@ -70,6 +71,8 @@ export function lightProblem(l: unknown, sub: string | undefined): string | null
   if (!iOk) return 'light.intensity is not a number or a param reference';
   if (sub === 'spot' && !(finite(o['range']) && finite(o['innerAngle']) && finite(o['outerAngle'])))
     return 'light.range / innerAngle / outerAngle are not numbers';
+  if (sub === 'point' && o['range'] !== undefined && !(finite(o['range']) && o['range'] >= 0))
+    return 'light.range is not a number >= 0';
   return null;
 }
 
@@ -119,7 +122,13 @@ function layerLights(
         outerAngle: component.outerAngle!,
       });
     } else if (sub === 'point') {
-      out.push({ kind: 'point', color, intensity, position: [w[12]!, w[13]!, w[14]!] });
+      out.push({
+        kind: 'point',
+        color,
+        intensity,
+        position: [w[12]!, w[13]!, w[14]!],
+        range: typeof component.range === 'number' ? component.range : 0,
+      });
     } else {
       out.push({
         kind: 'directional',
