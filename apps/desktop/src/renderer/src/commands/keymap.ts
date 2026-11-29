@@ -74,6 +74,11 @@ export const KEYMAP: readonly KeymapEntry[] = [
   // force reload, plain R is free for the stage-3 view; Mod+Alt+R is in no menu, no CodeMirror
   // keymap and no stage-3 key. Both windows: a show may have the output focused.
   { key: 'Mod+Alt+R', command: 'scene.restart', windows: ['editor', 'output'] },
+  // P404 Play / Stop (play/play-commands.ts; Unity's Cmd/Ctrl+P): Mod+P is in no menu, no
+  // CodeMirror keymap and no stage-3 key (Mod+Shift+P is the Safe panic); Mod+Alt+P = Play
+  // Standalone. Stop = Mod+P again (no key of its own). Both windows, like Restart.
+  { key: 'Mod+P', command: 'play.toggle', windows: ['editor', 'output'] },
+  { key: 'Mod+Alt+P', command: 'play.standalone', windows: ['editor', 'output'] },
   { key: 'Mod+Enter', command: 'editor.apply', windows: ['editor'], when: 'editorFocus' },
   { key: 'Mod+S', command: 'editor.save', windows: ['editor'], when: 'editorFocus' },
   { key: 'Mod+Shift+D', command: 'captureDebug.toggle', windows: ['editor', 'output'] },

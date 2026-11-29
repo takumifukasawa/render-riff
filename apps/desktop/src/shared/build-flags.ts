@@ -41,6 +41,7 @@ export const BUILD_TIME_FLAGS = [
 export const TEST_HOOK_GLOBALS = [
   '__renderRiffTest',
   '__renderRiffSceneTab',
+  '__renderRiffPlay',
   '__renderRiffStage3',
   '__renderRiffField',
   '__renderRiffVfx',

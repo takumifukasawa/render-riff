@@ -45,7 +45,8 @@ import { Stage3Layer, useStage3Toggle } from './stage3/Stage3View';
 import { useLook } from './look/useLook';
 import { usePanicKeys } from './ui/FailureControl';
 import { useParticlesCommands } from './ui/particles-commands';
-import { useRestartCommand } from './ui/restart-commands';
+import { usePlayCommands, usePlayState } from './play/play-commands';
+import { isPlaying } from './play/play-mode';
 import { LoadScreen } from './ui/LoadScreen';
 import { appendConsoleLog, getConsoleLog } from './console/console-log';
 import { applyEntry, startConsoleFeeds } from './console/feeds';
@@ -154,7 +155,8 @@ export function App() {
   const look = useLook();
   usePanicKeys();
   useParticlesCommands(); // R416
-  useRestartCommand(); // C403
+  usePlayCommands(); // P404 (C403's Restart = Stop + Play)
+  const playing = isPlaying(usePlayState());
   const [debugOpen] = useDebugViewToggle();
   const toggleDebug = runCommand('captureDebug.toggle');
   const [stage3Open] = useStage3Toggle();
@@ -440,6 +442,8 @@ export function App() {
     <main
       className="flex h-screen flex-col bg-black"
       data-ui-layout={ui.state?.active ?? 'loading'}
+      // P404 (decision 0015 Q112): tinted header + panel frames while playing (dock.css)
+      data-playing={playing ? 'true' : 'false'}
     >
       {ui.state && <Header layout={ui.state.active} projectName={`sketches/${active.sketch}`} />}
       {/* V01 (decision 0013: always visible): outside the dock, so no tab state hides it */}

@@ -36,3 +36,15 @@
   align-items: center;
   justify-content: center;
 }
+
+/*
+ * P404 (decision 0015 Q112): while playing the editor is tinted: the header fill and a 2 px frame
+ * round every panel group (contrast: styles/contrast.test.ts). The state is also in text (the
+ * header's Play chip and pressed buttons), never colour only.
+ */
+[data-playing='true'] [data-testid='header'] {
+  background-color: var(--vj-play-tint);
+}
+[data-playing='true'] .rr-dock .dv-groupview {
+  box-shadow: inset 0 0 0 2px var(--vj-play-frame);
+}
