@@ -12,6 +12,10 @@
  * - Selected Spot light: the outer cone (4 lines apex -> rim + the rim circle at the range) and the
  *   inner cone dashed (same shape at the inner angle). Range 0 (inverse square only) uses the point
  *   light's rule.
+ * - Main Camera (G402): the frustum of the view the Game view rendered this frame (blended pose +
+ *   lens), near and far planes as rectangles, in its own colour (`cameraMain`); the far plane is
+ *   DASHED so a far clip of 100 m or more reads as "limit" rather than as geometry. No distance
+ *   fade. It is drawn after, so a settled live camera's blue frustum sits under it.
  * - Virtual / iPhone Cameras: the frustum from the camera's runtime pose + projection as the Game
  *   view uses them (sent with the frame: lens fov / near / far, the game view's aspect); the live
  *   one in the live colour.
@@ -36,7 +40,7 @@ import {
   type ViewCamera,
 } from './gizmo-math';
 
-export type HelperStyle = 'light' | 'lightSelected' | 'camera' | 'cameraLive';
+export type HelperStyle = 'light' | 'lightSelected' | 'camera' | 'cameraLive' | 'cameraMain';
 export type HelperLine = {
   a: V3;
   b: V3;
@@ -167,10 +171,15 @@ export function lightHelpers(
  * A camera's frustum (camera-to-world + projection, WebGPU depth 0..1): the near and far
  * rectangles and the 4 edges between them.
  */
-export function frustumLines(c2w: ArrayLike<number>, proj: ArrayLike<number>, live: boolean) {
+export function frustumLines(
+  c2w: ArrayLike<number>,
+  proj: ArrayLike<number>,
+  live: boolean,
+  main = false,
+) {
   const inv = inv4(proj);
   if (!inv) return [];
-  const style: HelperStyle = live ? 'cameraLive' : 'camera';
+  const style: HelperStyle = main ? 'cameraMain' : live ? 'cameraLive' : 'camera';
   const corner = (x: number, y: number, z: number): V3 => {
     const [cx, cy, cz, cw] = xform4(inv, x, y, z, 1);
     return xformPoint(c2w, [cx / cw, cy / cw, cz / cw]);
@@ -186,7 +195,7 @@ export function frustumLines(c2w: ArrayLike<number>, proj: ArrayLike<number>, li
   const out: HelperLine[] = [];
   for (let i = 0; i < 4; i++) {
     out.push({ a: n[i]!, b: n[(i + 1) % 4]!, style });
-    out.push({ a: f[i]!, b: f[(i + 1) % 4]!, style });
+    out.push({ a: f[i]!, b: f[(i + 1) % 4]!, style, ...(main ? { dashed: true } : {}) });
     out.push({ a: n[i]!, b: f[i]!, style });
   }
   // the up side: a small triangle over the near rectangle's top edge (which way is up)

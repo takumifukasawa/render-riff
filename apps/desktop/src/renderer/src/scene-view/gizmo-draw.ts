@@ -36,6 +36,8 @@ export const GIZMO_COLORS = {
   lightSelected: '#ffc94a',
   camera: '#d8dde6',
   cameraLive: '#5ad1ff',
+  /** G402: the Main Camera's frustum. */
+  cameraMain: '#ff6bd6',
   icon: '#f2f2f2',
   iconBg: '#1e1e1e',
 } as const;
@@ -45,6 +47,7 @@ const HELPER_COLOR: Record<HelperStyle, string> = {
   lightSelected: GIZMO_COLORS.lightSelected,
   camera: GIZMO_COLORS.camera,
   cameraLive: GIZMO_COLORS.cameraLive,
+  cameraMain: GIZMO_COLORS.cameraMain,
 };
 const RING_COLOR = { rx: 'x', ry: 'y', rz: 'z', rv: 'view' } as const;
 
@@ -73,7 +76,10 @@ function helperLines(g: CanvasRenderingContext2D, vc: ViewCamera, lines: readonl
     if (!s) continue;
     g.setLineDash(l.dashed ? [5, 4] : []);
     const c = HELPER_COLOR[l.style];
-    const w = l.style === 'cameraLive' || l.style === 'lightSelected' ? 1.75 : 1.25;
+    const w =
+      l.style === 'cameraLive' || l.style === 'cameraMain' || l.style === 'lightSelected'
+        ? 1.75
+        : 1.25;
     line(g, s[0], s[1], c, w);
     g.setLineDash([]);
     if (l.arrow) arrowHead(g, s[0], s[1], c);

@@ -136,6 +136,37 @@ describe('camera frustum (G401)', () => {
   });
 });
 
+describe('Main Camera frustum (G402)', () => {
+  const c2w = lookAtCameraToWorld([0, 0, 5], [0, 0, 0]);
+  const proj = perspectiveFov(60, 2, 0.5, 100);
+  const l = frustumLines(c2w, proj, false, true);
+
+  it('own style; near rectangle solid at the near plane, far rectangle dashed at the far plane', () => {
+    expect(l).toHaveLength(14);
+    expect(l.every((s) => s.style === 'cameraMain')).toBe(true);
+    const near = [0, 3, 6, 9].map((i) => l[i]!.a); // first line of each (n_i, f_i, edge_i) triple
+    for (const a of near) expect(a[2]).toBeCloseTo(5 - 0.5, 5);
+    const far = [1, 4, 7, 10].map((i) => l[i]!);
+    for (const s of far) {
+      expect(s.dashed).toBe(true);
+      expect(s.a[2]).toBeCloseTo(5 - 100, 3);
+    }
+    // near corners: half height = near * tan(fov / 2); far = 100 * tan(fov / 2) (aspect 2)
+    const th = Math.tan(Math.PI / 6);
+    expect(Math.abs(l[0]!.a[1])).toBeCloseTo(0.5 * th, 6);
+    expect(Math.abs(l[1]!.a[1])).toBeCloseTo(100 * th, 3);
+    expect(Math.abs(l[1]!.a[0])).toBeCloseTo(100 * th * 2, 3);
+    // the near rectangle and the 4 edges are not dashed
+    expect(l.filter((s) => s.dashed)).toHaveLength(4);
+  });
+
+  it('a live / plain camera is unchanged by the new argument', () => {
+    expect(frustumLines(c2w, proj, true).every((s) => s.style === 'cameraLive' && !s.dashed)).toBe(
+      true,
+    );
+  });
+});
+
 describe('projectSegment (G401)', () => {
   const vc = vcOf([0, 0, 5]);
   it('in front: both ends as projectPoint', () => {

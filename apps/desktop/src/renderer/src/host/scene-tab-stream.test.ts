@@ -257,5 +257,8 @@ describe('scene tab stream (SC08)', () => {
     expect(
       readSceneFrameCamera({ ...cam, cameras: [v, { id: 'bad', c2w: id.slice(1), proj: id }, 3] }),
     ).toEqual({ ...cam, cameras: [v] });
+    // G402: the Main Camera entry keeps its flag
+    const m = { id: 'main', c2w: id, proj: id, live: false, main: true };
+    expect(readSceneFrameCamera({ ...cam, cameras: [m] })).toEqual({ ...cam, cameras: [m] });
   });
 });

@@ -31,6 +31,7 @@ describe('gizmo colours (SC04)', () => {
     'lightSelected',
     'camera',
     'cameraLive',
+    'cameraMain',
     'icon',
   ] as const;
   it.each(fills)('%s >= 3:1 on the dark background and on its outline', (k) => {

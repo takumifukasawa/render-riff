@@ -121,7 +121,14 @@ function sceneTabTestHook(c: SceneTabClient): SceneTabTestHook {
     }),
     icons: () => clientIcons(gizmoView),
     helpers: () => {
-      const out = { light: 0, lightSelected: 0, camera: 0, cameraLive: 0, dashed: 0 };
+      const out = {
+        light: 0,
+        lightSelected: 0,
+        camera: 0,
+        cameraLive: 0,
+        cameraMain: 0,
+        dashed: 0,
+      };
       for (const l of gizmoView.helpers) {
         out[l.style]++;
         if (l.dashed) out.dashed++;

@@ -50,7 +50,17 @@ export type SceneFrameCamera = {
 };
 
 /** One camera of a frame (G401): column-major camera-to-world and projection, `live` = blended to. */
-export type SceneFrameCameraView = { id: string; c2w: number[]; proj: number[]; live: boolean };
+export type SceneFrameCameraView = {
+  id: string;
+  c2w: number[];
+  proj: number[];
+  live: boolean;
+  /**
+   * G402: the Main Camera entry: the view the Game view actually rendered this frame (the live
+   * camera's blended pose + lens, near / far included), drawn as the Main Camera frustum.
+   */
+  main?: boolean;
+};
 
 /** Output -> editor on the frame port. `sentAt` = performance.timeOrigin + now() at the post. */
 export type SceneFrameMsg = {
@@ -92,6 +102,7 @@ export function readSceneFrameCamera(v: unknown): SceneFrameCamera | null {
         c2w: x.c2w.slice(),
         proj: x.proj.slice(),
         live: x.live === true,
+        ...(x.main === true ? { main: true } : {}),
       });
     }
   }
