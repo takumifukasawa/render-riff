@@ -29,7 +29,8 @@ export type V2 = { x: number; y: number };
 export type Ray = { o: V3; d: V3 };
 type M4 = ArrayLike<number>;
 
-export type Handle = 'x' | 'y' | 'z' | 'xy' | 'yz' | 'xz';
+/** `screen` (G403): the circle at the origin that moves the entity in the screen plane (UE). */
+export type Handle = 'x' | 'y' | 'z' | 'xy' | 'yz' | 'xz' | 'screen';
 export const AXIS_HANDLES: readonly Handle[] = ['x', 'y', 'z'];
 export const PLANE_HANDLES: readonly Handle[] = ['xy', 'yz', 'xz'];
 
@@ -38,8 +39,10 @@ export const GIZMO = {
   /** Axis arrow length. */
   axisPx: 96,
   /** Arrow head length / half width. */
-  headPx: 16,
-  headHalfPx: 6,
+  headPx: 18,
+  headHalfPx: 5,
+  /** G403: radius of the screen-plane circle at the origin (hit and drawn). */
+  screenPx: 9,
   /** Plane handle square: from / to this fraction of the axis length along both of its axes. */
   planeFrom: 0.18,
   planeTo: 0.42,
@@ -244,7 +247,9 @@ export const PLANE_AXES: Record<'xy' | 'yz' | 'xz', [0 | 1 | 2, 0 | 1 | 2]> = {
   yz: [1, 2],
   xz: [0, 2],
 };
-export const isAxisHandle = (h: Handle): h is 'x' | 'y' | 'z' => h.length === 1;
+export const isAxisHandle = (h: Handle): h is 'x' | 'y' | 'z' =>
+  h === 'x' || h === 'y' || h === 'z';
+const isPlaneHandle = (h: Handle): h is 'xy' | 'yz' | 'xz' => h in PLANE_AXES;
 
 export type AxisLayout = { handle: 'x' | 'y' | 'z'; dir: V3; end: V2; visible: boolean };
 export type PlaneLayout = { handle: 'xy' | 'yz' | 'xz'; quad: [V2, V2, V2, V2]; visible: boolean };
@@ -332,6 +337,8 @@ export function distanceToSegment(p: V2, a: V2, b: V2): number {
 
 /** The handle under the screen point: a plane square first, then the nearest axis in reach. */
 export function hitGizmo(g: GizmoLayout, p: V2): Handle | null {
+  // G403: the screen-plane circle at the origin wins (planes start 17 px away)
+  if (Math.hypot(p.x - g.origin.x, p.y - g.origin.y) <= GIZMO.screenPx) return 'screen';
   for (const pl of g.planes) if (pl.visible && pointInPolygon(p, pl.quad)) return pl.handle;
   let best: Handle | null = null;
   let bestD: number = GIZMO.hitPx;
@@ -382,6 +389,8 @@ export type GizmoDrag = {
   /** Axis: the start parameter along the axis; plane: the start hit point. */
   s0: number;
   hit0: V3;
+  /** G403: the screen plane's normal (the pointer ray's direction at the start); else null. */
+  n: V3 | null;
 };
 
 /** Start a drag of `handle` with the pointer ray (null when the ray misses it, e.g. edge-on). */
@@ -393,12 +402,18 @@ export function beginGizmoDrag(
 ): GizmoDrag | null {
   if (isAxisHandle(handle)) {
     const s0 = closestOnAxis(start, basis[AXIS_INDEX[handle]], ray);
-    return s0 === null ? null : { handle, start, basis, s0, hit0: start };
+    return s0 === null ? null : { handle, start, basis, s0, hit0: start, n: null };
   }
+  if (handle === 'screen') {
+    const n = normalize(ray.d);
+    const hit0 = n && rayPlane(ray, start, n);
+    return n && hit0 ? { handle, start, basis, s0: 0, hit0, n } : null;
+  }
+  if (!isPlaneHandle(handle)) return null;
   const [i, j] = PLANE_AXES[handle];
   const n = normalize(cross(basis[i], basis[j]));
   const hit0 = n && rayPlane(ray, start, n);
-  return hit0 ? { handle, start, basis, s0: 0, hit0 } : null;
+  return hit0 ? { handle, start, basis, s0: 0, hit0, n: null } : null;
 }
 
 const snapTo = (v: number, step: number) => Math.round(v / step) * step;
@@ -421,6 +436,23 @@ export function dragGizmo(d: GizmoDrag, ray: Ray, snap: Snap | null = null): V3 
     if (step && snap!.space === 'world') p[k] = snapTo(p[k], step);
     return p;
   }
+  if (d.handle === 'screen') {
+    // G403: the plane through the start facing the camera at the press; all three axes move
+    const hit = d.n && rayPlane(ray, d.start, d.n);
+    if (!hit) return null;
+    const delta = sub(hit, d.hit0);
+    const da = d.basis.map((a) => {
+      const v = dot(delta, a);
+      return step && snap!.space === 'local' ? snapTo(v, step) : v;
+    });
+    const p = add(
+      d.start,
+      add(scale(d.basis[0], da[0]!), add(scale(d.basis[1], da[1]!), scale(d.basis[2], da[2]!))),
+    );
+    if (step && snap!.space === 'world') for (let k = 0; k < 3; k++) p[k] = snapTo(p[k]!, step);
+    return p;
+  }
+  if (!isPlaneHandle(d.handle)) return null;
   const [i, j] = PLANE_AXES[d.handle];
   const n = normalize(cross(d.basis[i], d.basis[j]));
   const hit = n && rayPlane(ray, d.start, n);

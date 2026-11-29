@@ -190,6 +190,31 @@ describe('gizmo math: drag', () => {
     close3(dragGizmo(d, screenRay(vc, to.x, to.y)!), [1.3, 1, -0.9], 5);
   });
 
+  it('G403: the screen-plane circle: hit at the origin, the drag moves in the plane facing the camera', () => {
+    const vc = vcOf([4, 3, 5]);
+    const g = gizmoLayout(vc, [0.3, 1, 0.1], WORLD_BASIS)!;
+    expect(hitGizmo(g, g.origin)).toBe('screen');
+    expect(hitGizmo(g, { x: g.origin.x + GIZMO.screenPx - 1, y: g.origin.y })).toBe('screen');
+    expect(hitGizmo(g, { x: g.origin.x + GIZMO.screenPx + 6, y: g.origin.y })).not.toBe('screen');
+    const start: V3 = [0.3, 1, 0.1];
+    const at = projectPoint(vc, start)!;
+    const ray0 = screenRay(vc, at.x, at.y)!;
+    const d = beginGizmoDrag('screen', start, WORLD_BASIS, ray0)!;
+    expect(d).not.toBeNull();
+    const to = projectPoint(vc, [1.3, 2, -0.4])!;
+    const p = dragGizmo(d, screenRay(vc, to.x, to.y)!)!;
+    // the move lies in the plane through the start whose normal is the press ray: the distance to
+    // that plane did not change, all three coordinates moved
+    const delta: V3 = [p[0] - start[0], p[1] - start[1], p[2] - start[2]];
+    expect(
+      Math.abs(delta[0] * ray0.d[0] + delta[1] * ray0.d[1] + delta[2] * ray0.d[2]),
+    ).toBeLessThan(1e-9);
+    expect(delta.every((v) => Math.abs(v) > 1e-3)).toBe(true);
+    // Cmd snap in world axes: every coordinate on the step grid
+    const snapped = dragGizmo(d, screenRay(vc, to.x, to.y)!, { step: 0.25, space: 'world' })!;
+    for (const v of snapped) expect(v / 0.25).toBeCloseTo(Math.round(v / 0.25), 9);
+  });
+
   it('local axes: moving along the entity x axis', () => {
     const q = Math.SQRT1_2;
     const m = composeTRS([0, 0, 0], [0, q, 0, q], [1, 1, 1]);

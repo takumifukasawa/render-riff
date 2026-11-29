@@ -1,6 +1,7 @@
 // SC04 (decision 0013 non-text >= 3:1): the gizmo / selection colours against the scene view's
 // dark background and against their dark outline, and the outline against light objects.
 import { describe, expect, it } from 'vitest';
+import { EDITOR_PALETTE } from '../stage3/view/editor-palette';
 import { GHOST_ALPHA, GIZMO_COLORS } from './gizmo-draw';
 
 function luminance(hex: string): number {
@@ -62,6 +63,15 @@ describe('gizmo colours (SC04)', () => {
       expect(contrast(c, bg), bg).toBeGreaterThanOrEqual(3);
     }
     expect(GHOST_ALPHA).toBeLessThan(1); // translucent: reads as "not the live pose"
+  });
+  it('G403: the overlay colours ARE the shared palette (one source for the 2D overlay and the WGSL lines)', () => {
+    expect(GIZMO_COLORS.x).toBe(EDITOR_PALETTE.x);
+    expect(GIZMO_COLORS.y).toBe(EDITOR_PALETTE.y);
+    expect(GIZMO_COLORS.z).toBe(EDITOR_PALETTE.z);
+    expect(GIZMO_COLORS.active).toBe(EDITOR_PALETTE.active);
+    expect(GIZMO_COLORS.box).toBe(EDITOR_PALETTE.selection);
+    expect(GIZMO_COLORS.lightSelected).toBe(EDITOR_PALETTE.selection);
+    expect(GIZMO_COLORS.view).toBe(EDITOR_PALETTE.screen);
   });
   it.each(LIGHT)('the outline >= 3:1 on a light object %s', (bg) => {
     expect(contrast(GIZMO_COLORS.outline, bg)).toBeGreaterThanOrEqual(3);

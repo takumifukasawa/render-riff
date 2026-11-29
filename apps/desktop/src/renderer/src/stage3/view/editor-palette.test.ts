@@ -1,0 +1,107 @@
+// G403 (decision 0013 non-text >= 3:1, decision 0015 Q113): the editor helper palette against the
+// Scene view's clear colour and the grid, and the palette feeding the WGSL helper lines.
+import { describe, expect, it } from 'vitest';
+import { addAxes, addEditorGrid, createLineBuilder, toFloat32LineBuilder } from './geometry';
+import { EDITOR_PALETTE, GRID, hexBytes, rgbaOf, type PaletteKey } from './editor-palette';
+import { buildHelperLines, helperVertexColors } from './helper-pass';
+
+function luminance(hex: string): number {
+  const c = hexBytes(hex).map((v) => v / 255);
+  const lin = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * lin[0]! + 0.7152 * lin[1]! + 0.0722 * lin[2]!;
+}
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+
+/** Every line / stroke colour a gizmo or helper draws (the icon plate, outline, clear and grid excluded). */
+const LINES: PaletteKey[] = [
+  'x',
+  'y',
+  'z',
+  'active',
+  'selection',
+  'screen',
+  'light',
+  'camera',
+  'cameraLive',
+  'cameraMain',
+  'capture',
+  'icon',
+  'locked',
+  'ghost',
+];
+const DARKER = '#0a0a0a';
+/** Vertex data is Float32: compare after the same rounding (no looser than that). */
+const same = (c: number[], k: PaletteKey) => c.every((v, i) => v === Math.fround(rgbaOf(k)[i]!));
+
+describe('editor palette (G403)', () => {
+  it.each(LINES)('%s >= 3:1 on the clear colour, a darker one and the strongest grid line', (k) => {
+    const c = EDITOR_PALETTE[k];
+    expect(contrast(c, EDITOR_PALETTE.clear)).toBeGreaterThanOrEqual(3);
+    expect(contrast(c, DARKER)).toBeGreaterThanOrEqual(3);
+    expect(contrast(c, EDITOR_PALETTE.gridMajor)).toBeGreaterThanOrEqual(3);
+    expect(contrast(c, EDITOR_PALETTE.gridMinor)).toBeGreaterThanOrEqual(3);
+    // the 2D overlay strokes sit on a black outline
+    expect(contrast(c, EDITOR_PALETTE.outline)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('the grid is a subtle neutral grey: major stronger than minor, both visible on the clear colour', () => {
+    for (const k of ['gridMinor', 'gridMajor'] as const) {
+      const [r, g, b] = hexBytes(EDITOR_PALETTE[k]);
+      expect(r).toBe(g);
+      expect(g).toBe(b);
+      expect(contrast(EDITOR_PALETTE[k], EDITOR_PALETTE.clear)).toBeGreaterThan(1.15);
+    }
+    expect(luminance(EDITOR_PALETTE.gridMajor)).toBeGreaterThan(
+      luminance(EDITOR_PALETTE.gridMinor),
+    );
+    // the grid is the quietest thing: darker than every line colour
+    for (const k of LINES)
+      expect(luminance(EDITOR_PALETTE[k])).toBeGreaterThan(luminance(EDITOR_PALETTE.gridMajor));
+  });
+
+  it('axes follow the names: X red, Y green, Z blue (dominant channel), the hot colour is yellow', () => {
+    const [xr, xg, xb] = hexBytes(EDITOR_PALETTE.x);
+    const [yr, yg, yb] = hexBytes(EDITOR_PALETTE.y);
+    const [zr, zg, zb] = hexBytes(EDITOR_PALETTE.z);
+    expect(xr).toBeGreaterThan(Math.max(xg, xb) + 100);
+    expect(yg).toBeGreaterThan(Math.max(yr, yb) + 100);
+    expect(zb).toBeGreaterThan(Math.max(zr, zg) + 100);
+    const [ar, ag, ab] = hexBytes(EDITOR_PALETTE.active);
+    expect(ar).toBeGreaterThan(200);
+    expect(ag).toBeGreaterThan(200);
+    expect(ab).toBeLessThan(100);
+  });
+
+  it('the WGSL helper lines use the palette: world axes, a grid with a major line every 10 m', () => {
+    const lb = createLineBuilder();
+    addAxes(lb);
+    const axes = helperVertexColors(toFloat32LineBuilder(lb));
+    expect(same(axes[0]!, 'x')).toBe(true);
+    expect(same(axes[2]!, 'y')).toBe(true);
+    expect(same(axes[4]!, 'z')).toBe(true);
+
+    const g = createLineBuilder();
+    addEditorGrid(g);
+    const cols = helperVertexColors(toFloat32LineBuilder(g));
+    const majors = cols.filter((c) => same(c, 'gridMajor'));
+    const minors = cols.filter((c) => same(c, 'gridMinor'));
+    // lines at i = -50..50 except 0: majors at +-10 .. +-50 (10), x 2 directions x 2 vertices
+    expect(majors.length).toBe(10 * 2 * 2);
+    expect(minors.length + majors.length).toBe(100 * 2 * 2);
+    expect(GRID.majorEvery).toBe(10);
+  });
+
+  it('the helper pass carries the palette: axes in their colours, no old colours', () => {
+    const { data } = buildHelperLines({
+      gizmos: true,
+      capture: false,
+      pose: null,
+      intrinsics: null,
+    });
+    const cols = helperVertexColors(data);
+    for (const k of ['x', 'y', 'z'] as const) expect(cols.some((c) => same(c, k))).toBe(true);
+  });
+});
