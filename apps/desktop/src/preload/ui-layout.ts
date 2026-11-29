@@ -7,6 +7,7 @@ import type {
   SceneLoadResult,
   UiLayoutApi,
 } from '../shared/preload-api';
+import type { ProjectTreeListing } from '../shared/project-tree';
 import type { UiLayoutState } from '../shared/ui-layout';
 
 export function createUiLayoutApi(ipc: IpcRenderer): UiLayoutApi {
@@ -20,6 +21,7 @@ export function createUiLayoutApi(ipc: IpcRenderer): UiLayoutApi {
 export function createAssetsApi(ipc: IpcRenderer): AssetsApi {
   return {
     listLuts: () => ipc.invoke(CHANNELS.assetsListLuts) as Promise<LutFileInfo[]>,
+    listTree: () => ipc.invoke(CHANNELS.projectListTree) as Promise<ProjectTreeListing>,
   };
 }
 
