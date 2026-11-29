@@ -11,8 +11,8 @@
  *      before, its `scenes/` / `sdf/` / `vfx-*` are gitignored); packaged = `<userData>/sketches`
  *      (until PJ02's project picker)
  */
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   MAX_PROJECT_FILE_BYTES,
   PROJECT_FILE,
@@ -102,6 +102,35 @@ export function projectPath(root: string, ...segments: string[]): string {
   if (segments.some((s) => isAbsolute(s)) || !insideProject(root, p))
     throw new Error(`path outside the project folder refused: ${segments.join('/')}`);
   return p;
+}
+
+/**
+ * RV01 (review try-out L): `projectPath` is lexical only, so a symlinked `scenes/` or sketch
+ * folder (or file) inside the project could still lead a read / write outside it. This resolves
+ * the deepest existing part of `path` through the file system (realpath) and refuses it when it
+ * lands outside the real project folder (the folder itself may be a link: it is resolved too).
+ * Call it right before the disk access; a path whose parts do not exist yet passes (it is made
+ * under a checked parent).
+ */
+export async function assertRealInside(root: string, path: string): Promise<void> {
+  const [realRoot, real] = await Promise.all([realOrNearest(root), realOrNearest(path)]);
+  const rel = relative(realRoot, real);
+  if (rel.startsWith('..') || isAbsolute(rel))
+    throw new Error(`path outside the project folder refused (a link leads out): ${path}`);
+}
+
+/** realpath of the deepest existing ancestor of `p`, with the parts that do not exist yet appended. */
+async function realOrNearest(p: string): Promise<string> {
+  let cur = resolve(p);
+  const rest: string[] = [];
+  for (;;) {
+    const real = await realpath(cur).catch(() => null);
+    if (real !== null) return rest.length === 0 ? real : join(real, ...rest.reverse());
+    const up = dirname(cur);
+    if (up === cur) return resolve(p);
+    rest.push(cur.slice(up.length).replace(/^[\\/]+/, ''));
+    cur = up;
+  }
 }
 
 export type ProjectOpen = {

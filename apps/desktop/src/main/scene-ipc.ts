@@ -4,6 +4,7 @@ import { CHANNELS } from '../shared/channels';
 import type { SceneLoadResult } from '../shared/preload-api';
 import { guardedHandle } from './ipc-guard';
 import { lastGoodFile, readLastGood } from './last-good-file';
+import { assertRealInside } from './project-root';
 import { readSceneFile, scenePath, writeSceneFile } from './scene-file';
 
 function assertSceneName(name: unknown): asserts name is string {
@@ -33,6 +34,7 @@ export function registerSceneIpc(root: () => string): void {
       const path = scenePath(root(), name);
       // a load waits for the saves already queued for that file
       await (queues.get(path) ?? Promise.resolve()).catch(() => {});
+      await assertRealInside(root(), path); // RV01: a linked scenes/ may not lead out
       // P401: a v3 file gets a Post Process Volume holding the post values the app had
       return readSceneFile(path, name, lastGoodScene(name), undefined, async () => ({
         postValues: (await lastGood())?.params ?? {},
@@ -50,7 +52,10 @@ export function registerSceneIpc(root: () => string): void {
       const path = scenePath(root(), name);
       const next = (queues.get(path) ?? Promise.resolve())
         .catch(() => {})
-        .then(() => writeSceneFile(path, v.scene));
+        .then(async () => {
+          await assertRealInside(root(), path); // RV01: a linked scenes/ may not lead out
+          await writeSceneFile(path, v.scene);
+        });
       queues.set(path, next);
       void next.then(
         () => queues.get(path) === next && queues.delete(path),

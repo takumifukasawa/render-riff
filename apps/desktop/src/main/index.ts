@@ -37,6 +37,7 @@ import {
   updateProjects,
 } from './project-ipc';
 import { clearRecentProjects } from './projects-file';
+import type { RecentProject } from '../shared/project-switch';
 import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
 import {
   backgroundSwitches,
@@ -243,12 +244,24 @@ function createWindows(): void {
   if (!live('editor')) createEditorWindow();
 }
 
-/** RV01: the recent list changed: rebuild the menu and push the list to the editor (picker, palette). */
+/**
+ * RV01: the recent list as last probed (async, bounded: main/project-recent.ts). The menu is
+ * built from it synchronously; a hung network mount in the list cannot freeze main.
+ */
+let recentCache: RecentProject[] = [];
+
+/** RV01: the recent list changed: probe it again, rebuild the menu, push it to the editor. */
 function recentChanged(): void {
-  installMenu();
-  const w = live('editor');
-  if (w && !w.webContents.isDestroyed())
-    w.webContents.send(CHANNELS.projectRecentChanged, readRecentProjects());
+  void readRecentProjects().then(
+    (list) => {
+      recentCache = list;
+      installMenu();
+      const w = live('editor');
+      if (w && !w.webContents.isDestroyed())
+        w.webContents.send(CHANNELS.projectRecentChanged, list);
+    },
+    (e: unknown) => console.log(`[project] recent list: ${String(e)}`),
+  );
 }
 
 /** (Re)build the application menu; File > Open Recent reads projects.json each time. */
@@ -274,7 +287,7 @@ function installMenu(): void {
           else placer.show();
         },
         {
-          recent: readRecentProjects(),
+          recent: recentCache,
           // the editor flushes the scene and stops Play, then switches (renderer/src/projects/)
           onCommand: (req) => live('editor')?.webContents.send(CHANNELS.menuProject, req),
           onRemoveMissing: () => void removeMissingRecent().then(() => recentChanged()),
@@ -313,6 +326,7 @@ void app.whenReady().then(() => {
     return;
   }
   installMenu();
+  recentChanged(); // RV01: the menu's Open Recent fills in once the folders are probed
   installMidiPermission(session.defaultSession, process.env['ELECTRON_RENDERER_URL']);
   capture = setupCapture();
   createWindows();

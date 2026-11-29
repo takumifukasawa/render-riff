@@ -274,3 +274,28 @@ describe('listLutsSketchFiles (U05 Assets panel)', () => {
     expect((await listLutsSketchFiles(files)).length).toBe(MAX_LISTED_LUTS);
   });
 });
+
+describe('symlinks out of the project folder (RV01, review try-out L)', () => {
+  it.runIf(process.platform !== 'win32')(
+    'a linked sketch folder pointing outside: shader reads and writes are refused',
+    async () => {
+      const { symlink } = await import('node:fs/promises');
+      const outside = await mkdtemp(join(tmpdir(), 'outside-'));
+      try {
+        await writeFile(join(outside, 'update.glsl'), 'theirs');
+        await symlink(outside, join(root, 'vfx-x'));
+        await expect(loadSketchFiles(files, 'vfx-x', 'update.glsl')).rejects.toThrow(/outside/);
+        await expect(saveSketchFiles(files, 'vfx-x', 'mine', 'update.glsl')).rejects.toThrow(
+          /outside/,
+        );
+        await expect(
+          loadSketchFiles(files, 'vfx-x', 'new.glsl', 'fallback'), // not even a fallback file
+        ).rejects.toThrow(/outside/);
+        expect(await readFile(join(outside, 'update.glsl'), 'utf8')).toBe('theirs');
+        expect((await readdir(outside)).sort()).toEqual(['update.glsl']);
+      } finally {
+        await rm(outside, { recursive: true, force: true });
+      }
+    },
+  );
+});
