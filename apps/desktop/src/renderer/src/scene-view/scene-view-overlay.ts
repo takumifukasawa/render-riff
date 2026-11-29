@@ -50,6 +50,8 @@ import { getGizmoSettingsStore, setGizmoSettings, subscribeGizmoSettings } from 
 import { gizmoView, rayAt, viewCameraOf } from './gizmo-view';
 import { frustumLines, ghostFrustumLines, lightHelpers, type HelperLine } from './helper-gizmos';
 import { ghostsOf } from './ghosts';
+import { getPlayController } from '../play/play-boot';
+import { isPlaying } from '../play/play-mode';
 import { framePilot, navPilot, scenePilot, stopPilot, subscribePilot } from './pilot';
 import { getAppPilot } from './pilot-boot';
 import { hitRing, isRingHandle, rotateLayout } from './rotate-math';
@@ -116,9 +118,10 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
       locked = t ? liveLockNote(scene, appSceneRegistry, t.id) : null;
       // C403: the behaviour-driven actors of this frame get a ghost at their authored pose
       const frameCameras = c.camera?.cameras ?? [];
-      const ghosts = ghostsOf(scene, appSceneRegistry, worlds, frameCameras).filter(
-        (gh) => gh.id !== piloted,
-      );
+      // P404: in Edit the behaviours are paused (every actor at its authored pose): no ghosts
+      const ghosts = isPlaying(getPlayController().state)
+        ? ghostsOf(scene, appSceneRegistry, worlds, frameCameras).filter((gh) => gh.id !== piloted)
+        : [];
       ghostIds = ghosts.map((gh) => gh.id);
       // the cameras where the Game view has them this frame (runtime poses)
       const at = new Map<string, V3>();

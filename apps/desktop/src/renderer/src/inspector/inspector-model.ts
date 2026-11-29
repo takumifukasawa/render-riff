@@ -201,6 +201,9 @@ export function globalSections(): SectionSpec[] {
         custom('output-display', 'Display', ['placement', 'projector', 'beside', 'external']),
         custom('output-on-top', 'Always on top'),
         custom('output-fullscreen', 'Fullscreen', ['borderless']),
+        // P404: shown by Play Standalone / Window > Output Window; it renders while hidden
+        custom('output-window', 'Output window', ['show', 'hide', 'standalone']),
+        custom('output-start-standalone', 'Start in Play Standalone', ['play', 'show']),
         // U06: Bypass / Black only in the header (latching panics, both layouts)
       ],
     },
