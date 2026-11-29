@@ -99,10 +99,18 @@ async function sphereRegion(
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
-const gameSize = async (page: Page) =>
-  (await page.evaluate(() => window.__renderRiffTest!.graph.json()))!.views.find(
-    (v) => v.name === 'game',
-  )!.renderSize;
+const readGameSize = (page: Page) =>
+  page.evaluate(
+    () =>
+      window.__renderRiffTest!.graph.json()?.views.find((v) => v.name === 'game')?.renderSize ??
+      null,
+  );
+
+/** The game view's render size; waits until the graph has the view (under load it can lag). */
+const gameSize = async (page: Page) => {
+  await expect.poll(() => readGameSize(page), { timeout: 30_000 }).not.toBeNull();
+  return (await readGameSize(page))!;
+};
 
 /** Two resources of the game view read back from the same frame. */
 const readPair = (page: Page, a: string, b: string, region: Region) =>
