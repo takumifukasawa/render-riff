@@ -24,6 +24,8 @@ describe('gizmo settings (SC04)', () => {
       space: 'local',
       snap: 1,
       gizmos: true,
+      viewMode: 'lit',
+      flags: { bloom: true, shadows: true, lighting: true, sdf: true, particles: true },
     });
   });
 
@@ -56,11 +58,38 @@ describe('gizmo settings (SC04)', () => {
       space: 'local',
       snap: 0.25,
       gizmos: true,
+      viewMode: 'lit',
+      flags: { bloom: true, shadows: true, lighting: true, sdf: true, particles: true },
     });
     expect(cb).toHaveBeenCalledTimes(1);
     setGizmoSettings(s, { space: 'local' });
     setGizmoSettings(s, { snap: 0.33 }); // not offered: ignored
     expect(storage.setItem).toHaveBeenCalledTimes(1);
     expect(createGizmoSettingsStore(storage).state.space).toBe('local');
+  });
+
+  it('V402: viewMode + Show Flags default to Lit / all on, persist, bad values fall back', () => {
+    expect(DEFAULT_GIZMO_SETTINGS.viewMode).toBe('lit');
+    expect(Object.values(DEFAULT_GIZMO_SETTINGS.flags).every(Boolean)).toBe(true);
+    const bad = parseGizmoSettings(
+      '{"version":1,"viewMode":"nope","flags":{"bloom":false,"shadows":"x","what":false}}',
+    );
+    expect(bad.viewMode).toBe('lit');
+    expect(bad.flags).toEqual({ ...DEFAULT_GIZMO_SETTINGS.flags, bloom: false });
+    const data = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+    };
+    const s = createGizmoSettingsStore(storage);
+    const cb = vi.fn();
+    subscribeGizmoSettings(s, cb);
+    setGizmoSettings(s, { viewMode: 'wireframe', flags: { shadows: false } });
+    setGizmoSettings(s, { flags: { sdf: false } }); // merged, not replaced
+    setGizmoSettings(s, { flags: { sdf: false } }); // no change: no write, no notify
+    expect(cb).toHaveBeenCalledTimes(2);
+    const back = createGizmoSettingsStore(storage).state;
+    expect(back.viewMode).toBe('wireframe');
+    expect(back.flags).toEqual({ ...DEFAULT_GIZMO_SETTINGS.flags, shadows: false, sdf: false });
   });
 });

@@ -37,6 +37,25 @@ export const DEFAULT_SHOW_FLAGS: Readonly<ShowFlags> = {
   particles: true,
 };
 
+export const VIEW_MODE_LABELS: Readonly<Record<ViewMode, string>> = {
+  lit: 'Lit',
+  unlit: 'Unlit',
+  wireframe: 'Wireframe',
+  baseColor: 'Base Color',
+  normal: 'Normal',
+  roughness: 'Roughness',
+  metallic: 'Metallic',
+  depth: 'Depth',
+  velocity: 'Velocity',
+};
+export const SHOW_FLAG_LABELS: Readonly<Record<ShowFlagName, string>> = {
+  bloom: 'Bloom',
+  shadows: 'Shadows',
+  lighting: 'Lighting',
+  sdf: 'SDF',
+  particles: 'Particles',
+};
+
 export function isViewMode(v: unknown): v is ViewMode {
   return typeof v === 'string' && (VIEW_MODES as readonly string[]).includes(v);
 }

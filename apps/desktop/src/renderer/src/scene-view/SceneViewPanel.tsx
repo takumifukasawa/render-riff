@@ -31,6 +31,15 @@ import {
   setSelection,
   subscribeSelection,
 } from '../selection/selection';
+import {
+  BUFFER_VIEW_MODES,
+  SHOW_FLAG_LABELS,
+  SHOW_FLAG_NAMES,
+  VIEW_MODE_LABELS,
+  isViewMode,
+  type ShowFlags,
+  type ViewMode,
+} from '../host/scene-settings';
 import { sendStage3 } from '../stage3/stage3-shell';
 import { drawOverlay } from './gizmo-draw';
 import { boxCorners, gizmoLayout, pickEntity, type Handle } from './gizmo-math';
@@ -107,6 +116,15 @@ export function SceneViewPanel() {
     if (status === 'unlinked') return;
     sendStage3({ type: 'scene.settings', settings: { gizmos: gizmo.gizmos } });
   }, [gizmo.gizmos, status]);
+
+  // V402: View Mode + Show Flags (Scene view only), sent on every change and when the link comes up
+  useEffect(() => {
+    if (status === 'unlinked') return;
+    sendStage3({
+      type: 'scene.settings',
+      settings: { viewMode: gizmo.viewMode, flags: gizmo.flags },
+    });
+  }, [gizmo.viewMode, gizmo.flags, status]);
 
   // SC04: the gizmo overlay + input (handles first, then pick / orbit), keys on the focused tab
   useEffect(() => {
@@ -263,7 +281,15 @@ export function SceneViewPanel() {
         className="pointer-events-none absolute inset-0 block h-full w-full"
         style={{ visibility: overlay ? 'hidden' : 'visible' }}
       />
-      {!overlay && <Toolbar space={gizmo.space} snap={gizmo.snap} gizmos={gizmo.gizmos} />}
+      {!overlay && (
+        <Toolbar
+          space={gizmo.space}
+          snap={gizmo.snap}
+          gizmos={gizmo.gizmos}
+          viewMode={gizmo.viewMode}
+          flags={gizmo.flags}
+        />
+      )}
       {overlay}
     </div>
   );
@@ -277,17 +303,21 @@ function Toolbar({
   space,
   snap,
   gizmos,
+  viewMode,
+  flags,
 }: {
   space: 'world' | 'local';
   snap: number;
   gizmos: boolean;
+  viewMode: ViewMode;
+  flags: ShowFlags;
 }) {
   const store = getGizmoSettingsStore();
   return (
     <div
       data-scene-toolbar=""
       data-testid="scene-view-toolbar"
-      className="absolute top-1.5 left-1.5 flex items-center gap-1"
+      className="absolute top-1.5 left-1.5 flex flex-wrap items-center gap-1"
     >
       <button
         type="button"
@@ -336,6 +366,54 @@ function Toolbar({
       >
         Gizmos
       </button>
+      <label
+        className="border-vj-control-border bg-vj-control-bg text-vj-control-fg inline-flex min-h-6 items-center gap-1 rounded border px-1.5 text-xs"
+        title="View Mode (Scene view only): Lit, Unlit, Wireframe, Buffer Visualization"
+      >
+        View
+        <select
+          data-testid="scene-view-mode"
+          value={viewMode}
+          className="bg-vj-control-bg text-vj-control-fg text-xs outline-none"
+          onChange={(e) => {
+            if (isViewMode(e.target.value)) setGizmoSettings(store, { viewMode: e.target.value });
+          }}
+        >
+          {(['lit', 'unlit', 'wireframe'] as const).map((m) => (
+            <option key={m} value={m}>
+              {VIEW_MODE_LABELS[m]}
+            </option>
+          ))}
+          <optgroup label="Buffer Visualization">
+            {BUFFER_VIEW_MODES.map((m) => (
+              <option key={m} value={m}>
+                {VIEW_MODE_LABELS[m]}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </label>
+      <details data-testid="scene-view-flags" className="relative">
+        <summary
+          className={`${TOOL_BUTTON} bg-vj-control-bg text-vj-control-fg cursor-pointer list-none`}
+          title="Show Flags (Scene view only)"
+        >
+          Show
+        </summary>
+        <div className="border-vj-control-border bg-vj-control-bg text-vj-control-fg absolute top-7 left-0 z-10 flex min-w-28 flex-col gap-1 rounded border p-1.5 text-xs">
+          {SHOW_FLAG_NAMES.map((k) => (
+            <label key={k} className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                data-testid={`scene-view-flag-${k}`}
+                checked={flags[k]}
+                onChange={(e) => setGizmoSettings(store, { flags: { [k]: e.target.checked } })}
+              />
+              {SHOW_FLAG_LABELS[k]}
+            </label>
+          ))}
+        </div>
+      </details>
     </div>
   );
 }
