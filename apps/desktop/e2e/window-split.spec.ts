@@ -200,7 +200,7 @@ test('reloading the output restores it from last-good; the editor links to the n
     const { page: output, editor } = h;
     expect((await applyFromEditor(h, FAST_GLSL)).status).toBe('applied');
     await output.evaluate(() => window.__renderRiffTest!.graph.setPost({ 'bloom.enabled': false }));
-    // the param reaches last-good.json within ~1 s (HUD tick)
+    // the value reaches main's session memory within a HUD tick (P403)
     await output.waitForTimeout(1500);
     await output.reload();
     await waitHook(output);
@@ -212,19 +212,19 @@ test('reloading the output restores it from last-good; the editor links to the n
       (await output.evaluate(() => window.__renderRiffTest!.graph.failure.postValues()))[
         'bloom.enabled'
       ],
-    ).toBe(true); // P402: the live value did not come back; the scene's authored one (on) shows
+    ).toBe(false); // P403: the live value came back with the new output page (app still running)
     expect(h.consoleLog.join('\n')).toContain('last-good restored: 1 sources');
     // the editor (not reloaded) talks to the new output page
     const r = await applyFromEditor(h, BASE_GLSL);
     expect(r.status).toBe('applied');
     await toLayout(editor, 'production'); // U06: the Inspector is in Production (own app instance)
-    // P402: the volume's authored value (on) shows; there is no live override row
+    // P403: the volume's authored value (on) shows with the resumed live override row (off)
     await editor.getByTestId('inspector-post-volume-select').click();
     await expect(editor.getByTestId('inspector-post-bloom-enabled')).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await expect(editor.getByTestId('inspector-post-bloom-enabled-live')).toHaveCount(0);
+    await expect(editor.getByTestId('inspector-post-bloom-enabled-live')).toHaveCount(1);
   } finally {
     await app.close();
   }

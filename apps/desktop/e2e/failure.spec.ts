@@ -352,7 +352,7 @@ test('last-good persistence: an applied edit + params + the open stage-3 view co
   }
 });
 
-test('P402: app start and an output reload start from the scene authored values; settings stay', async () => {
+test('P402 / P403: app start begins from the scene authored values; an output reload resumes the live values; settings stay', async () => {
   test.setTimeout(240_000);
   const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-p402-'));
   const setLive = (h: Hook, v: number) =>
@@ -376,13 +376,16 @@ test('P402: app start and an output reload start from the scene authored values;
     });
     const r = await applyFn(h, FAST_GLSL);
     expect(r.status).toBe('applied');
-    // the output window reloads (main does it after a crash): authored value, settings kept
+    // the output window reloads (main does it after a crash): P403 resumes the live value
+    // (main's session memory; the app keeps running), the settings are kept
+    await h.page.waitForTimeout(800); // the value reaches main within a HUD tick
     await h.page.reload();
     await h.page.waitForFunction(() => window.__renderRiffTest?.lastGood !== undefined, null, {
       timeout: 90_000,
     });
     await h.page.evaluate(() => window.__renderRiffTest!.lastGood.restored());
-    await expect.poll(() => intensity(h), { timeout: 30_000 }).toBe(authored);
+    await expect.poll(() => intensity(h), { timeout: 30_000 }).toBe(7.5);
+    expect(authored).not.toBe(7.5);
     await expect
       .poll(() =>
         h.page.evaluate(

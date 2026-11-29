@@ -39,6 +39,7 @@ export function bootOutput(): void {
     compiler: window.api?.compiler,
     sketch: window.api?.sketch,
     lastGood: window.api?.lastGood,
+    sessionValues: window.api?.sessionValues,
     midi: getMidi(),
     captureDebugOpen: CAPTURE_DEBUG_AUTOSHOW,
     // the scene monitor's input travels as protocol messages, like the editor's

@@ -1,0 +1,99 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createSessionSender,
+  createSessionValuesStore,
+  liveParams,
+  loadSessionValues,
+  saveSessionValues,
+} from './session-values';
+
+describe('session values store (P403)', () => {
+  it('keeps live values, drops settings and bad entries', () => {
+    const s = createSessionValuesStore();
+    saveSessionValues(s, {
+      'bloom.intensity': 4,
+      'render.resolution': '720p', // a setting: last-good keeps it
+      'grade.lut.path': 'a.cube',
+      'camera.orbit.pos': [1, 2, 3],
+      bad: Number.NaN,
+      worse: { x: 1 },
+    });
+    expect(loadSessionValues(s)).toEqual({
+      'bloom.intensity': 4,
+      'grade.lut.path': 'a.cube',
+      'camera.orbit.pos': [1, 2, 3],
+    });
+  });
+
+  it('a new store (a new app session) has nothing to restore', () => {
+    const a = createSessionValuesStore();
+    saveSessionValues(a, { 'bloom.intensity': 4 });
+    expect(loadSessionValues(createSessionValuesStore())).toEqual({});
+    expect(loadSessionValues(a)).toEqual({ 'bloom.intensity': 4 });
+  });
+
+  it('a non-object payload empties the store', () => {
+    const s = createSessionValuesStore();
+    saveSessionValues(s, { 'bloom.intensity': 4 });
+    saveSessionValues(s, null);
+    expect(loadSessionValues(s)).toEqual({});
+  });
+
+  it('liveParams drops the settings', () => {
+    expect(liveParams({ 'render.resolution': '720p', 'bloom.enabled': false })).toEqual({
+      'bloom.enabled': false,
+    });
+  });
+});
+
+describe('session sender (P403)', () => {
+  it('sends the first change at once, coalesces to one per gap, trailing value last', () => {
+    let t = 1000;
+    const send = vi.fn();
+    const s = createSessionSender(send, () => t, 250);
+    s.offer({ a: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+    t += 50;
+    s.offer({ a: 2 });
+    t += 50;
+    s.offer({ a: 3 });
+    expect(send).toHaveBeenCalledTimes(1); // inside the gap
+    t += 200;
+    s.offer({ a: 3 }); // the next tick after the gap carries the latest
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith({ a: 3 });
+  });
+
+  it('does not resend unchanged values', () => {
+    let t = 0;
+    const send = vi.fn();
+    const s = createSessionSender(send, () => t, 250);
+    s.offer({ a: 1 });
+    t += 1000;
+    s.offer({ a: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('flush sends the pending values regardless of the gap', () => {
+    const send = vi.fn();
+    const s = createSessionSender(send, () => 0, 250);
+    s.offer({ a: 1 });
+    s.offer({ a: 2 }); // held back
+    s.flush();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith({ a: 2 });
+    s.flush(); // nothing pending
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('bounds the rate: 100 changes in 1 s send at most 5 times', () => {
+    let t = 0;
+    const send = vi.fn();
+    const s = createSessionSender(send, () => t, 250);
+    for (let i = 0; i < 100; i++) {
+      t += 10;
+      s.offer({ a: i });
+    }
+    expect(send.mock.calls.length).toBeLessThanOrEqual(5);
+  });
+});

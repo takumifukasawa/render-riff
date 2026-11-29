@@ -8,6 +8,12 @@
 import type { MonitorName } from '../../../shared/monitors';
 import type { PreloadApi, SketchApi } from '../../../shared/preload-api';
 import {
+  cleanSessionValues,
+  createSessionSender,
+  liveParams,
+  type SessionValues,
+} from '../../../shared/session-values';
+import {
   LAST_GOOD_LUT_ID,
   LAST_GOOD_RESOLUTION_ID,
   parseLastGood,
@@ -176,6 +182,11 @@ export interface EngineServiceDeps {
   sketch: SketchApi | undefined;
   /** Last-good persistence (T410): absent = nothing is saved or restored. */
   lastGood?: PreloadApi['lastGood'] | undefined;
+  /**
+   * P403: the live param values of the running app session (kept in main's memory): sent while the
+   * page runs, loaded back after an output-window-only reload. Absent = no resume.
+   */
+  sessionValues?: PreloadApi['sessionValues'] | undefined;
   /** Capture debug view open at start (dev flag VITE_CAPTURE_DEBUG_AUTOSHOW). */
   captureDebugOpen?: boolean;
   /** Stage-3 view open at start (dev flag VITE_CAMERA_VIEW). */
@@ -456,6 +467,27 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       lut: (path) => void setLut(path),
     });
   const lastGoodApi = d.lastGood;
+  // --- live values of the running app session (P403, decision 0015 Q83 / Q85) --------------------
+  // P402 starts every output page from the scene's authored values; the live values (MIDI /
+  // palette / Orbit moves) are kept in main's memory so an output page reopened while the app
+  // keeps running (crash reload by main, Cmd+R) resumes them. A fresh app has none stored.
+  const sessionApi = MEASURE_COUNT > 0 ? undefined : d.sessionValues;
+  const sessionSender = sessionApi
+    ? createSessionSender(
+        (v) =>
+          void sessionApi
+            .save(v)
+            .catch((e: unknown) => console.warn('[engine] session save failed', e)),
+        () => Date.now(),
+      )
+    : null;
+  /** The previous page's values (null: not loaded yet). */
+  let sessionLoaded: SessionValues | null = sessionApi ? null : {};
+  /** The scene mirror has its first content (last-good restore) and syncPost ran for it. */
+  let sceneStageDone = !lastGoodApi || MEASURE_COUNT > 0;
+  let sessionResumed = false;
+  /** Sends are open: this page resumed (or had nothing to resume). */
+  let sessionLive = false;
   /**
    * R413: the saved last-good file was read (or there is none): from then on an open / close of
    * the stage-3 view is saved at once (before, a save could only drop what the file holds).
@@ -495,6 +527,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   /** Param changes between applies (HUD, MIDI): read every tick, saved at most once a second. */
   const saveParamsIfChanged = (): void => {
     readParams();
+    // P403: the live values go to main (coalesced to <= 4 Hz), but only once this page has
+    // resumed the previous page's values (before, they are the page's defaults, not the show's)
+    if (sessionLive) sessionSender?.offer(liveParams(paramState));
     if (!lastGoodApi || Date.now() - lastSaveAt < 1000) return;
     if (
       JSON.stringify(settingParams(paramState)) !== savedParams ||
@@ -503,6 +538,59 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     )
       void saveLastGood();
   };
+
+  /**
+   * Put the previous page's live values back (not the editor's moves of this page, not settings).
+   * Post params go straight in, the LUT through its loader, stage-3 values into the runtime or,
+   * while the view is not open yet, into `paramState` (a new runtime takes them from there).
+   * No scene op, no undo step: these are live values.
+   */
+  const applyLive = (values: SessionValues): void => {
+    for (const [id, v] of Object.entries(values)) {
+      if (userParams.has(id) || id.startsWith('panic.')) continue;
+      if (id === LAST_GOOD_LUT_ID) {
+        if (typeof v === 'string' && v !== lut.path) void setLut(v);
+        continue;
+      }
+      try {
+        if (d.host.post.set(id, v as ParamValue)) continue;
+      } catch (e) {
+        console.warn(`[engine] session value ${id}: ${String(e)}`);
+        continue;
+      }
+      if (runtime?.setParam(id, v as ParamValue)) continue;
+      paramState[id] = v;
+    }
+  };
+  /**
+   * Resume once the previous values are loaded AND the scene's authored values are in place
+   * (the first scene content: the last-good restore, else the editor's first snapshot; a scene
+   * sync after the resume pushes only fields the scene changed, so it cannot undo it).
+   */
+  const tryResumeSession = (): void => {
+    if (sessionResumed || sessionLoaded === null || !sceneStageDone) return;
+    if (sceneMirror.source === 'none') return;
+    sessionResumed = true;
+    applyLive(sessionLoaded);
+    const n = Object.keys(sessionLoaded).length;
+    if (n > 0) console.info(`[engine] session values resumed: ${n}`);
+    sessionLive = true;
+  };
+  sessionApi
+    ?.load()
+    .catch(() => ({}))
+    .then((raw) => {
+      sessionLoaded = cleanSessionValues(raw);
+      tryResumeSession();
+    });
+  // a planned reload (Cmd+R) hands over the latest values first
+  const g = globalThis as { addEventListener?: (t: string, cb: () => void) => void };
+  g.addEventListener?.('pagehide', () => {
+    if (!sessionLive) return;
+    readParams();
+    sessionSender?.offer(liveParams(paramState));
+    sessionSender?.flush();
+  });
 
   // --- scene document mirror (SC01): snapshots / op batches from the editor ---------------------
   // R413 (review 4b F5): one resync per gap. The batches already in flight behind a refused one
@@ -513,6 +601,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     if (!snapshotSceneMirror(sceneMirror, snap))
       console.warn('[engine] scene snapshot refused (does not validate)');
     syncPost();
+    tryResumeSession();
   });
   endpoint.onCommand('sceneDoc.ops', (msg) => {
     const r = opsSceneMirror(sceneMirror, msg);
@@ -955,13 +1044,19 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       ? (async () => {
           const saved = parseLastGood(await lastGoodApi.load().catch(() => null));
           lastGoodRead = true;
-          if (!saved) return;
+          if (!saved) {
+            sceneStageDone = true;
+            tryResumeSession();
+            return;
+          }
           // the scene first: every save below writes the mirror's scene back
           if (saved.scene && restoreSceneMirror(sceneMirror, saved.scene)) {
             savedSceneRevision = sceneMirror.revision;
-            // P401 / P402: the authored post values; nothing live is restored over them
+            // P401 / P402: the authored post values; the session's live values come after them
             syncPost();
           }
+          sceneStageDone = true;
+          tryResumeSession();
           restoreParams(saved.params);
           const sources = Object.entries(saved.sources).filter(([id]) => applierOf(id));
           // R413 (review 4b F1): the stage-3 view was open; reopened under the marker below (a

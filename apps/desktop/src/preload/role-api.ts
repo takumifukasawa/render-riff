@@ -18,5 +18,6 @@ export function apiForRole(role: AppRole, full: PreloadApi): PreloadApi {
   const editor = { ...full };
   delete editor.compiler;
   delete editor.lastGood;
+  delete editor.sessionValues;
   return editor;
 }

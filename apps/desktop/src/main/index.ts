@@ -24,6 +24,7 @@ import { createMeasureWriter } from './measure-writer';
 import { installMonitorWindows } from './monitor-windows';
 import { isSmokeMode, runSmoke } from './smoke';
 import { registerLastGoodIpc } from './last-good-ipc';
+import { registerSessionValuesIpc } from './session-values-ipc';
 import { registerSketchIpc, sketchRoot } from './sketch-files-ipc';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
 import { registerSceneIpc } from './scene-ipc';
@@ -39,6 +40,7 @@ let placer: OutputPlacer | null = null;
 const sketchIpc = registerSketchIpc();
 registerPlacementIpc(() => placer);
 registerLastGoodIpc();
+registerSessionValuesIpc();
 registerUiLayoutIpc(sketchRoot);
 registerSceneIpc(sketchRoot);
 
