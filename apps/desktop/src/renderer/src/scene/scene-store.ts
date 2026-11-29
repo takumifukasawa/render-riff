@@ -9,12 +9,14 @@
  */
 import {
   applySceneDoc,
+  beginPlaySceneDoc,
   beginSceneTx,
   cancelSceneTx,
   canRedoSceneDoc,
   canUndoSceneDoc,
   commitSceneTx,
   createSceneDoc,
+  endPlaySceneDoc,
   loadSceneDoc,
   redoSceneDoc,
   undoSceneDoc,
@@ -22,16 +24,26 @@ import {
   type SceneDoc,
   type SceneLayer,
   type SceneOp,
+  type ScenePlayState,
 } from '@render-riff/scene';
 // A401: registers the built-in extensions' scene types before any edit is validated
 import './app-registry';
 
 export type SceneChange =
-  { kind: 'ops'; layer: SceneLayer; ops: SceneOp[] } | { kind: 'commit' } | { kind: 'reset' };
+  | { kind: 'ops'; layer: SceneLayer; ops: SceneOp[] }
+  | { kind: 'commit' }
+  | { kind: 'reset' }
+  /**
+   * P404: Play began (`doc.scene` is now a temporary override) or ended (the authored scene is
+   * back in `doc.scene`). The sync sends a snapshot; the autosave saves only the authored scene.
+   */
+  | { kind: 'play'; playing: boolean };
 
 export type EditorScene = {
   name: string;
   doc: SceneDoc;
+  /** P404: set while playing (the authored scene + Edit history kept aside), else null. */
+  play: ScenePlayState | null;
   readonly listeners: Set<(c: SceneChange) => void>;
 };
 
@@ -40,7 +52,7 @@ export function createEditorScene(
   scene: Scene,
   opts: { limit?: number } = {},
 ): EditorScene {
-  return { name, doc: createSceneDoc(scene, opts), listeners: new Set() };
+  return { name, doc: createSceneDoc(scene, opts), play: null, listeners: new Set() };
 }
 
 export function subscribeEditorScene(
@@ -130,8 +142,41 @@ export function clearRuntimeEditorScene(s: EditorScene): void {
   );
 }
 
-/** Load / reload a scene: history and runtime layer are cleared (the "Stop" of decision 0014 Q31). */
+/**
+ * P404 Play (decision 0015 Q110-Q112): from now on scene edits (inspector, gizmo, hierarchy, MIDI
+ * through ops) are a temporary override of the authored scene: they reach the output like any
+ * edit but are never autosaved, and undo / redo cover only them. The runtime layer starts empty.
+ * No-op while already playing.
+ */
+export function beginPlayEditorScene(s: EditorScene): void {
+  if (s.play) return;
+  s.play = beginPlaySceneDoc(s.doc);
+  emit(s, { kind: 'play', playing: true });
+}
+
+/**
+ * P404 Stop: the override, the runtime layer and the Play-time undo history are discarded; the
+ * authored scene and the Edit history are back (the output gets a snapshot). No-op in Edit.
+ */
+export function endPlayEditorScene(s: EditorScene): void {
+  const play = s.play;
+  if (!play) return;
+  s.play = null;
+  endPlaySceneDoc(s.doc, play);
+  emit(s, { kind: 'play', playing: false });
+}
+
+export const playingEditorScene = (s: EditorScene): boolean => s.play !== null;
+
+/** The authored scene (what is saved): the Play override's base while playing. */
+export const authoredEditorScene = (s: EditorScene): Scene => s.play?.authored ?? s.doc.scene;
+
+/**
+ * Load / reload a scene: history and runtime layer are cleared (the "Stop" of decision 0014 Q31).
+ * P404: a load while playing ends Play first (the loaded scene is the authored one).
+ */
 export function loadEditorScene(s: EditorScene, name: string, scene: Scene): void {
+  endPlayEditorScene(s);
   s.name = name;
   loadSceneDoc(s.doc, scene);
   emit(s, { kind: 'reset' });

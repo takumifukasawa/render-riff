@@ -38,7 +38,8 @@ export function createSceneSync(store: EditorScene, deps: SceneSyncDeps): SceneS
   };
   s.unsubscribe = subscribeEditorScene(store, (c) => {
     if (!s.linked) return;
-    if (c.kind === 'reset') sendSnapshotSceneSync(s);
+    // P404: Play / Stop swap the whole scene (override in, authored back): a snapshot
+    if (c.kind === 'reset' || c.kind === 'play') sendSnapshotSceneSync(s);
     else if (c.kind === 'ops') {
       s.seq++;
       if (!deps.send({ type: 'sceneDoc.ops', seq: s.seq, layer: c.layer, ops: c.ops }))

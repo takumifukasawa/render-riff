@@ -4,10 +4,16 @@
  * committed. Every save sends the latest scene at once (the IPC message leaves synchronously, so
  * a pagehide flush reaches main even while an earlier save is still waiting for its answer, R412);
  * main serialises the writes per file in arrival order (main/scene-ipc.ts), so the last one sent
- * wins. `chain` settles when every save sent so far has. Runtime-layer changes never save.
+ * wins. `chain` settles when every save sent so far has. Runtime-layer changes never save, nor
+ * do Play-time edits (P404: the authored scene is saved, a pending Edit-time change included).
  */
 import type { Scene } from '@render-riff/scene';
-import { subscribeEditorScene, type EditorScene } from './scene-store';
+import {
+  authoredEditorScene,
+  playingEditorScene,
+  subscribeEditorScene,
+  type EditorScene,
+} from './scene-store';
 
 export const SCENE_AUTOSAVE_MS = 400;
 
@@ -42,13 +48,14 @@ export function createSceneAutosave(store: EditorScene, deps: SceneAutosaveDeps)
     unsubscribe: () => {},
   };
   a.unsubscribe = subscribeEditorScene(store, (c) => {
-    if (c.kind === 'ops' && c.layer === 'scene') a.pending = true;
+    // P404: a Play-time edit is a temporary override, never saved
+    if (c.kind === 'ops' && c.layer === 'scene' && !playingEditorScene(store)) a.pending = true;
     if (c.kind === 'reset') {
       a.pending = false; // a scene that was just loaded is what the file holds
       cancelTimer(a);
     }
     if (!a.pending) return;
-    if (store.doc.open)
+    if (store.doc.open && !playingEditorScene(store))
       cancelTimer(a); // a drag: saved once it is committed
     else schedule(a);
   });
@@ -76,7 +83,7 @@ export function flushSceneAutosave(a: SceneAutosave): Promise<void> {
   if (!a.pending) return a.chain;
   a.pending = false;
   const name = a.store.name;
-  const scene = a.store.doc.scene;
+  const scene = authoredEditorScene(a.store); // P404: never the Play override
   a.saves++;
   let sent: Promise<void>;
   try {
