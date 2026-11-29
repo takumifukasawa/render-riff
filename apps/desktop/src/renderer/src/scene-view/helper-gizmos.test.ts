@@ -75,7 +75,20 @@ describe('light helpers (G401)', () => {
     expect(l).toHaveLength(3 * HELPER.circleSegments);
     const r = Math.sqrt(5 / POINT_RANGE_IRRADIANCE);
     for (const s of l) expect(length(sub(s.a, [0, 3, 0]))).toBeCloseTo(r, 6);
+    // G402: no range = a dashed hint
+    expect(l.every((s) => s.dashed)).toBe(true);
     expect(pointRange({ param: 'x.y' })).toBe(2);
+  });
+
+  it('point with a range (G402): solid sphere of exactly `range`, whatever the intensity', () => {
+    const l = lightHelpers(light('point', { intensity: 5, range: 7 }), world, true, vc);
+    expect(l).toHaveLength(3 * HELPER.circleSegments);
+    for (const s of l) {
+      expect(length(sub(s.a, [0, 3, 0]))).toBeCloseTo(7, 6);
+      expect(s.dashed).toBeFalsy();
+    }
+    const zero = lightHelpers(light('point', { intensity: 5, range: 0 }), world, true, vc);
+    expect(zero.every((s) => s.dashed)).toBe(true);
   });
 
   it('spot selected: outer cone solid, inner cone dashed, rim at the range', () => {

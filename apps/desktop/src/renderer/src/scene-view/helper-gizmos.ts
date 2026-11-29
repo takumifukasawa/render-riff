@@ -5,9 +5,10 @@
  *
  * - Directional / Spot light: a direction arrow along the light's local -Z (always; constant
  *   screen length, like the move gizmo).
- * - Selected Point light: the range sphere as 3 great circles (world planes). A point light has no
- *   range field (inverse square only): the radius is where its irradiance falls to
- *   `POINT_RANGE_IRRADIANCE` (`intensity / r^2`); a param-driven intensity uses `FALLBACK_RANGE`.
+ * - Selected Point light (G402): the range sphere as 3 great circles (world planes) at its `range`
+ *   (solid). Range 0 / absent = no limit: no sphere is real, so a DASHED hint sphere is drawn at
+ *   the radius where its irradiance falls to `POINT_RANGE_IRRADIANCE` (`intensity / r^2`; a
+ *   param-driven intensity uses `FALLBACK_RANGE`).
  * - Selected Spot light: the outer cone (4 lines apex -> rim + the rim circle at the range) and the
  *   inner cone dashed (same shape at the inner angle). Range 0 (inverse square only) uses the point
  *   light's rule.
@@ -140,14 +141,17 @@ export function lightHelpers(
   }
   if (!selected) return out;
   if (kind === 'point') {
-    const r = pointRange(d['intensity']);
+    const range = num(d['range'], 0);
+    const limited = range > 0;
+    const r = limited ? range : pointRange(d['intensity']);
+    const dashed = !limited;
     const X: V3 = [1, 0, 0];
     const Y: V3 = [0, 1, 0];
     const Z: V3 = [0, 0, 1];
     out.push(
-      ...circleLines(p, r, X, Y, 'lightSelected'),
-      ...circleLines(p, r, Y, Z, 'lightSelected'),
-      ...circleLines(p, r, X, Z, 'lightSelected'),
+      ...circleLines(p, r, X, Y, 'lightSelected', dashed),
+      ...circleLines(p, r, Y, Z, 'lightSelected', dashed),
+      ...circleLines(p, r, X, Z, 'lightSelected', dashed),
     );
   } else if (kind === 'spot' && dir) {
     const range = num(d['range'], 0) > 0 ? num(d['range'], 0) : pointRange(d['intensity']);
