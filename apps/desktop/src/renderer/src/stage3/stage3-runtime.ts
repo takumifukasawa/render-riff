@@ -7,6 +7,7 @@
  */
 import {
   type ParamValue,
+  type ParamSet,
   setParam,
   getParam,
   setParamAny,
@@ -21,6 +22,7 @@ import { createSharedResourceRegistry } from '@render-riff/gpu-pass';
 import {
   createFreeParticlesPass,
   reanchorFreeParticlesPass,
+  resetVfxLayer,
   statsFreeParticlesPass,
   paramSetsVfxLayer,
   laneIdsVfxLayer,
@@ -116,6 +118,8 @@ export interface Stage3RuntimeDeps {
   surface?: (device: GPUDevice) => GPURenderPipeline | null;
   /** T416: the applied `map(p)` pipeline of an SDF map file (null = not compiled yet). */
   sdfPipeline?: (file: string, device: GPUDevice) => GPURenderPipeline | null;
+  /** R416: the engine service's `particles.*` set (MIDI target `particles.reset`). */
+  particlesReset?: ParamSet;
 }
 
 export interface Stage3Runtime {
@@ -136,6 +140,8 @@ export interface Stage3Runtime {
   setOrientationMode(m: OrientationMode): void;
   fieldAction(a: FieldAction): void;
   reanchorFree(): void;
+  /** R416 `particles.reset`: every VFX lane kills its particles on its next step (they respawn). */
+  resetParticles(): void;
   /** Set a registry param by global id; false when unknown. */
   setParam(id: string, value: ParamValue): boolean;
   snapshot(): Stage3Hud;
@@ -229,6 +235,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   for (const set of d.host.post.sets) registerParamSet(params, set);
   // Panic (T410): bound by the engine service as well (works without this view); same ParamSet.
   registerParamSet(params, d.host.panic.set);
+  // R416: `particles.reset` (a trigger the engine service polls); same ParamSet
+  if (d.particlesReset) registerParamSet(params, d.particlesReset);
   // Output fit (crop / letterbox, crop offset): MIDI-bindable, applied to the rig live.
   const cam = bindCameraParams(c.rig, {
     get: () => orientationModeStage3View(c),
@@ -300,6 +308,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     },
     fieldAction: (a) => fieldCtl.act(a),
     reanchorFree: () => reanchorFreeParticlesPass(free),
+    resetParticles: () => resetVfxLayer(layer),
     setParam: setParamById,
     snapshot: () => {
       const values: Record<string, ParamValue> = {};

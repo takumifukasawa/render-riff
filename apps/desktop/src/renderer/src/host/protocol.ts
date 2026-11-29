@@ -92,6 +92,11 @@ export type EngineCommand =
   | { type: 'field.action'; action: FieldAction }
   /** Place the free-particles cloud again in front of the phone / free camera. */
   | { type: 'free.reanchor' }
+  /**
+   * R416: re-seed every particle system (trigger): the free particles back to their spawn, every
+   * VFX lane's particles killed (they respawn at the lane's rate).
+   */
+  | { type: 'particles.reset' }
   /** Load a 3D LUT for the grade (`<sketch>/<name>.cube`, under the sketches root); '' clears it. */
   | { type: 'grade.lut'; path: string }
   /** Render resolution preset of every view (decision 0011 #13): reallocates the targets once. */
@@ -206,6 +211,11 @@ export interface EngineHud {
   /** Post chain params by global id (`bloom.*`, `tonemap.*`, `grade.*`, `fullpass.*`) + `grade.lut.path` / `grade.lut.error`. */
   post: Record<string, ParamValue>;
   lastGood: { state: LastGoodRestoreState; skipped: string[] };
+  /**
+   * R416: re-seed readbacks of the free particles that found particles re-seeded (non-finite or
+   * beyond the bound), cumulative. The VFX lanes count theirs in `Stage3Hud.lanes[].reseeded`.
+   */
+  reseeds: number;
 }
 
 /** The output side's MIDI input (T411): what the editor's MIDI panel shows. */

@@ -249,6 +249,12 @@ pub struct Layout {
     pub bind_group: u32,
     pub particles_binding: u32,
     pub params_binding: u32,
+    /// R416: `Reseeds` flag buffer (`uint reseeded`, set when a particle was re-seeded).
+    pub reseeds_binding: u32,
+    /// R416: seed of the spawn rule the template re-seeds with.
+    pub particle_seed: u32,
+    /// R416: re-seed when `|position.xyz| >= 2^reseedBoundExp` m on any axis.
+    pub reseed_bound_exp: u32,
     pub default_particle_count: u32,
     pub max_particle_count: u32,
     pub audio_length: usize,
@@ -275,6 +281,9 @@ pub fn layout() -> Layout {
         bind_group: t::BIND_GROUP,
         particles_binding: t::BINDING_PARTICLES,
         params_binding: t::BINDING_PARAMS,
+        reseeds_binding: t::BINDING_RESEEDS,
+        particle_seed: t::PARTICLE_SEED,
+        reseed_bound_exp: t::RESEED_BOUND_EXP,
         default_particle_count: t::DEFAULT_PARTICLE_COUNT,
         max_particle_count: t::MAX_PARTICLE_COUNT,
         audio_length: t::AUDIO_LEN,

@@ -73,6 +73,8 @@ export interface LaneGpuStats {
   alive: number | null;
   spawned: number | null;
   requested: number | null;
+  /** R416: particles killed for being non-finite / beyond the bound (cumulative; 4 Hz readback). */
+  reseeded: number | null;
   ms: number | null;
   timing: TimingSource;
   updateRevision: number | null;
@@ -204,6 +206,8 @@ export type LaneGpu = {
   capacityError: string | null;
   stats: LaneGpuStats;
   pendingApplied: number | null;
+  /** R416 `particles.reset`: the next simulated step kills every alive particle (LANE_FLAG.reset). */
+  resetPending: boolean;
   readonly device: GPUDevice;
   readonly effect: ResolvedEffect;
   readonly now: () => number;
@@ -238,6 +242,7 @@ export function createLaneGpu(
     mapping: false,
     dead_: false,
     pendingApplied: null,
+    resetPending: false,
     device,
     effect,
     now,
@@ -284,6 +289,7 @@ export function createLaneGpu(
     alive: 0,
     spawned: 0,
     requested: 0,
+    reseeded: 0,
     ms: null,
     timing: self.timer.source,
     updateRevision: null,
@@ -391,6 +397,14 @@ export function createLaneGpu(
     ],
   });
   return self;
+}
+
+/**
+ * R416 `particles.reset`: the next simulated step's post kernel kills every alive particle (the
+ * normal kill path: dead stack, trails strip end); the spawn kernel refills at the lane's rate.
+ */
+export function resetLaneGpu(self: LaneGpu): void {
+  self.resetPending = true;
 }
 
 export function getStatsLaneGpu(self: LaneGpu): LaneGpuStats {
@@ -630,6 +644,8 @@ function stageStepsLaneGpu(self: LaneGpu, f: LaneSimInput, n: number): number[] 
     const s = f.steps[i]!;
     if (!s.run) continue;
     ran.push(i);
+    const reset = self.resetPending ? LANE_FLAG.reset : 0;
+    self.resetPending = false;
     writeLaneUniform(self.laneData, {
       time: s.time,
       dt: f.fixedDt,
@@ -638,7 +654,7 @@ function stageStepsLaneGpu(self: LaneGpu, f: LaneSimInput, n: number): number[] 
       spawnRequest: cap ? s.spawnRequest : 0,
       frame: self.frame++,
       vertsPerParticle: self.shaders.output.vertsPerParticle,
-      flags,
+      flags: flags | reset,
       params: self.effect.paramValues,
     });
     self.device.queue.writeBuffer(self.laneStage, i * LANE_UNIFORM_BYTES, self.laneData);
@@ -891,6 +907,7 @@ export function afterSubmitLaneGpu(self: LaneGpu): void {
       self.stats.alive = c[COUNTER.alive] ?? null;
       self.stats.spawned = c[COUNTER.spawned] ?? null;
       self.stats.requested = c[COUNTER.requested] ?? null;
+      self.stats.reseeded = c[COUNTER.reseeded] ?? null;
       self.mapping = false;
     },
     () => {

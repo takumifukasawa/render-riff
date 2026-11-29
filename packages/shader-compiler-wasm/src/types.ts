@@ -104,6 +104,12 @@ export interface TemplateLayout {
   bindGroup: number;
   particlesBinding: number;
   paramsBinding: number;
+  /** R416: `Reseeds` flag buffer (u32 `reseeded`, set by every particle the template re-seeds). */
+  reseedsBinding: number;
+  /** R416: seed of the spawn rule the template re-seeds with (= seedFreeParticles' seed). */
+  particleSeed: number;
+  /** R416: a particle with |position| >= 2^reseedBoundExp m on any axis is re-seeded. */
+  reseedBoundExp: number;
   defaultParticleCount: number;
   maxParticleCount: number;
   audioLength: number;

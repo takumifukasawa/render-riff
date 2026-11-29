@@ -46,6 +46,7 @@ import {
   litLaneGpu,
   afterSubmitLaneGpu,
   disposeLaneGpu,
+  resetLaneGpu,
 } from './gpu/lane-gpu';
 import { applyLaneParam, laneParamSchema, THROTTLE_PARAM } from './lane-params';
 import {
@@ -237,6 +238,16 @@ export function anyAwakeVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnos
   return self.lanes.some((l) => !sleepingLaneController(l.ctl));
 }
 
+/**
+ * R416 `particles.reset`: every lane with GPU state kills all its particles on its next simulated
+ * step (they respawn at the lane's rate). Lanes not attached yet have nothing to reset.
+ */
+export function resetVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
+  self: VfxLayer<O, D>,
+): void {
+  for (const l of self.lanes) if (l.gpu) resetLaneGpu(l.gpu);
+}
+
 /** Same as `params(id).set('throttle', v)` (clamped to 0..1; non-finite = 0). */
 export function setThrottleVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic>(
   self: VfxLayer<O, D>,
@@ -298,6 +309,7 @@ export function statsVfxLayer<O extends VfxApplyOutcome, D extends VfxDiagnostic
       alive: null,
       spawned: null,
       requested: null,
+      reseeded: null,
       ms: null,
       timing: 'cpu' as const,
       updateRevision: null,

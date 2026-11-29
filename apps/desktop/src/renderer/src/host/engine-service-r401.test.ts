@@ -28,6 +28,7 @@ vi.mock('../stage3/stage3-runtime', () => ({
       setOrientationMode: () => {},
       fieldAction: () => {},
       reanchorFree: () => {},
+      resetParticles: () => {},
       setParam: set as unknown as Stage3Runtime['setParam'],
       snapshot: () =>
         ({ params: { ...params } }) as unknown as ReturnType<Stage3Runtime['snapshot']>,

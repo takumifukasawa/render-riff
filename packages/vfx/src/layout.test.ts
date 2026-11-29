@@ -58,3 +58,18 @@ describe('VFX lane layout', () => {
     expect(Array.from(out.slice(4))).toEqual(midi.map((m) => Math.fround(m)));
   });
 });
+
+describe('R416 post kernel re-seed check', () => {
+  it('every built-in lane post kernel validates in naga', async () => {
+    const { BUILTIN_EFFECT_LIST } = await import('./effects');
+    const { resolveEffect } = await import('./schema');
+    const sc = loadShaderCompiler();
+    for (const def of BUILTIN_EFFECT_LIST) {
+      const post = generateLaneShaders(resolveEffect(def)).post;
+      expect(post).toContain('vfxNeedsReseed(');
+      const r = sc.validateWgsl(post);
+      expect(r.message, def.id).toBeNull();
+      expect(r.ok, def.id).toBe(true);
+    }
+  });
+});

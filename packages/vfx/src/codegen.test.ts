@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateLaneShaders } from './codegen';
 import { POINT_CLOUD } from './effects/point-cloud';
+import { BUILTIN_EFFECT_LIST } from './effects';
 import { resolveEffect, type EffectDef } from './schema';
 
 const gen = (def: EffectDef = POINT_CLOUD) => generateLaneShaders(resolveEffect(def));
@@ -27,6 +28,24 @@ describe('lane codegen', () => {
     expect(p).toContain('if (!blk_AgeAndKill(&pt, &ctx)) {');
     expect(p).toContain('let d = atomicAdd(&counters.dead, 1u);');
     expect(p).toContain('aliveNext[a] = slot;');
+  });
+
+  it('R416: post kills a non-finite / out-of-bound particle (counted) or every one on reset, before the blocks', () => {
+    for (const def of BUILTIN_EFFECT_LIST) {
+      const p = gen(def).post;
+      const check = p.indexOf(
+        'if (vfxReset || vfxNeedsReseed(pt.position.xyz, pt.velocity.xyz)) {',
+      );
+      expect(check, def.id).toBeGreaterThan(0);
+      expect(p).toContain(`let vfxReset = (lane.flags & LANE_RESET) != 0u;`);
+      expect(p).toContain('if (!vfxReset) { atomicAdd(&counters.reseeded, 1u); }');
+      // the kill path after the check pushes the slot to the dead stack and returns
+      const kill = p.indexOf('let d = atomicAdd(&counters.dead, 1u);', check);
+      expect(kill, def.id).toBeGreaterThan(check);
+      const firstBlock = p.indexOf('blk_', p.indexOf('fn main('));
+      expect(check, def.id).toBeLessThan(firstBlock);
+      expect(p).toContain('vec3u(147u)'); // 127 + 20: |x| >= 2^20 m
+    }
   });
 
   it('update-stage blocks run in graph order before / after AgeAndKill', () => {

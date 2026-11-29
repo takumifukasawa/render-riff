@@ -9,6 +9,12 @@ export const FREE_LAYOUT = {
   bindGroup: 0,
   particlesBinding: 0,
   paramsBinding: 1,
+  /** R416: `Reseeds` flag buffer (u32; non-zero = a particle was re-seeded since cleared). */
+  reseedsBinding: 2,
+  /** R416: seed of the spawn rule (seedFreeParticles) the template re-seeds with. */
+  particleSeed: 1,
+  /** R416: a particle with |position| >= 2^20 m (1,048,576) on any axis is re-seeded. */
+  reseedBoundExp: 20,
   defaultParticleCount: 1_000_000,
   maxParticleCount: 4_194_240,
   audioLength: 8,

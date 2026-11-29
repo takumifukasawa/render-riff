@@ -13,7 +13,7 @@
  */
 import { CAMERA_WGSL } from '@render-riff/gpu-pass';
 import { WGSL_TYPE, type BlockDef, type BlockSharedBinding } from './blocks';
-import { LANE_FLAG } from './layout';
+import { LANE_FLAG, LANE_RESEED_BOUND_EXP } from './layout';
 import { meshRenderShader, meshRenderShaderLit, meshVertexCount } from './mesh';
 import { VFX_PARAM_SLOTS, type ResolvedEffect, type ResolvedNode } from './schema';
 import {
@@ -87,7 +87,7 @@ struct Lane {
 };
 struct Counters {
   alive: atomic<u32>, dead: atomic<u32>, aliveNext: atomic<u32>, spawnBudget: atomic<u32>,
-  spawned: atomic<u32>, requested: atomic<u32>, r0: u32, r1: u32,
+  spawned: atomic<u32>, requested: atomic<u32>, reseeded: atomic<u32>, r1: u32,
 };
 struct Args {
   updX: u32, updY: u32, updZ: u32, spX: u32, spY: u32, spZ: u32,
@@ -96,6 +96,20 @@ struct Args {
 const LANE_HAS_DEPTH: u32 = ${LANE_FLAG.hasDepth}u;
 const LANE_HAS_CONFIDENCE: u32 = ${LANE_FLAG.hasConfidence}u;
 const LANE_HAS_MASK: u32 = ${LANE_FLAG.hasMask}u;
+const LANE_RESET: u32 = ${LANE_FLAG.reset}u;
+`;
+
+/**
+ * R416: the re-seed predicate (same rule as the free-particles template, on the f32 exponent bits:
+ * a position component with |x| >= 2^LANE_RESEED_BOUND_EXP m or Inf / NaN, or an Inf / NaN
+ * velocity component). Bits, not \`x != x\`: fast-math shader compilers may fold NaN compares.
+ */
+const RESEED_WGSL = /* wgsl */ `
+fn vfxNeedsReseed(p: vec3f, v: vec3f) -> bool {
+  let ep = (bitcast<vec3u>(p) >> vec3u(23u)) & vec3u(255u);
+  let ev = (bitcast<vec3u>(v) >> vec3u(23u)) & vec3u(255u);
+  return any(ep >= vec3u(${127 + LANE_RESEED_BOUND_EXP}u)) || any(ev == vec3u(255u));
+}
 `;
 
 const CTX = /* wgsl */ `
@@ -236,6 +250,7 @@ ${bindings([
 ${sharedDecls(eff.update, sharedSlots(eff.update))}
 ${CTX}
 ${postExtDecls(eff)}
+${RESEED_WGSL}
 ${blockFunctions(eff.update)}
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
@@ -246,6 +261,12 @@ ${blockFunctions(eff.update)}
   ctx.rng = vfxPcg(slot ^ vfxPcg(lane.frame + 0x9e3779b9u));
   ctx.index = i;
   ctx.count = atomicLoad(&counters.alive);
+  // R416: after the user update (previous kernel), before the blocks: a diverged particle (or
+  // every particle on particles.reset) takes the kill path; the spawn kernel refills the slot.
+  let vfxReset = (lane.flags & LANE_RESET) != 0u;
+  if (vfxReset || vfxNeedsReseed(pt.position.xyz, pt.velocity.xyz)) {
+    if (!vfxReset) { atomicAdd(&counters.reseeded, 1u); }
+${kill}  }
 ${body}  particles[slot] = pt;
   let a = atomicAdd(&counters.aliveNext, 1u);
   aliveNext[a] = slot;

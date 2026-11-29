@@ -33,6 +33,20 @@ pub const BIND_GROUP: u32 = 0;
 pub const BINDING_PARTICLES: u32 = 0;
 /// `Params` uniform buffer (std140).
 pub const BINDING_PARAMS: u32 = 1;
+/// `Reseeds` storage buffer (std430, read_write): `uint reseeded`, set to 1 by
+/// every particle the template re-seeds (R416; a flag, not a count: naga's GLSL
+/// front end has no atomics, and every writer stores the same value). The host
+/// reads it back and clears it.
+pub const BINDING_RESEEDS: u32 = 2;
+
+/// Seed of the deterministic spawn (`seedFreeParticles(count, PARTICLE_SEED)` on
+/// the host; the template's re-seed computes the same per-index rule).
+pub const PARTICLE_SEED: u32 = 1;
+/// R416: after `acceleration`, a particle whose position has a component with
+/// `|x| >= 2^RESEED_BOUND_EXP` m (or Inf / NaN), or whose velocity has a non-finite
+/// component, is re-seeded as a fresh spawn of that index. Tested on the f32
+/// exponent bits (fast-math proof: no `isnan`, no NaN compares).
+pub const RESEED_BOUND_EXP: u32 = 20;
 
 /// Default particle count (spec: 1,000,000 at 60 fps is the baseline).
 pub const DEFAULT_PARTICLE_COUNT: u32 = 1_000_000;
@@ -218,6 +232,7 @@ pub fn assemble_particle_compute(
     ));
     a.fragment(ACCELERATION_FRAGMENT_ID, acceleration_src);
     a.push("\n// ---- end fragment ----\n\n");
+    a.push(&reseed_fns());
     a.push(&main_fn(options.inject_template_defect));
     Ok(Assembly {
         glsl: a.glsl,
@@ -435,12 +450,59 @@ fn main_fn(inject_defect: bool) -> String {
     vec3 v = vel.xyz;
     v += acceleration(p, v, time) * deltaTime;
     p += v * deltaTime;
+    if (renderRiffNeedsReseed(p, v)) {{
+        renderRiffSpawn(index, p, v);
+        reseeded = 1u;
+    }}
     particles[index].position = vec4(p, pos.w);
     particles[index].velocity = vec4(v, vel.w);
 }}
 ",
         audio = unpack("audioPacked", AUDIO_LEN),
         midi = unpack("midiPacked", MIDI_LEN),
+    )
+}
+
+/// R416 host declarations and functions (after the fragment, before `main`, so
+/// the fragment's naga expression numbering is unchanged; a fragment defining
+/// the same names fails as a redefinition):
+/// the re-seed predicate and the per-index spawn. `renderRiffRand(n)` is the n-th
+/// output (1-based) of mulberry32(PARTICLE_SEED): mulberry32's state after n
+/// steps is `seed + n * 0x6D2B79F5`, so particle `i` uses draws 3i+1..3i+3, the
+/// same as the host's sequential `seedFreeParticles` (packages/vfx/src/free/seed.ts).
+fn reseed_fns() -> String {
+    let bound = 127 + RESEED_BOUND_EXP;
+    format!(
+        "layout(std430, set = {BIND_GROUP}, binding = {BINDING_RESEEDS}) buffer Reseeds {{
+    uint reseeded;
+}};
+
+const uint PARTICLE_SEED = {PARTICLE_SEED}u;
+
+bool renderRiffNeedsReseed(vec3 p, vec3 v) {{
+    uvec3 ep = (floatBitsToUint(p) >> 23u) & uvec3(255u);
+    uvec3 ev = (floatBitsToUint(v) >> 23u) & uvec3(255u);
+    return any(greaterThanEqual(ep, uvec3({bound}u))) || any(equal(ev, uvec3(255u)));
+}}
+
+float renderRiffRand(uint n) {{
+    uint t = PARTICLE_SEED + n * 1831565813u;
+    t = (t ^ (t >> 15u)) * (t | 1u);
+    t ^= t + (t ^ (t >> 7u)) * (t | 61u);
+    return float(t ^ (t >> 14u)) / 4294967296.0;
+}}
+
+void renderRiffSpawn(uint index, out vec3 p, out vec3 v) {{
+    uint n = index * 3u;
+    float z = renderRiffRand(n + 1u) * 2.0 - 1.0;
+    float phi = renderRiffRand(n + 2u) * 6.283185307179586;
+    float s = sqrt(max(0.0, 1.0 - z * z));
+    float r = 0.2 + 1.3 * pow(renderRiffRand(n + 3u), 1.0 / 3.0);
+    p = vec3(s * cos(phi) * r, z * r, s * sin(phi) * r);
+    v = vec3(p.z, 0.0, -p.x);
+}}
+
+"
     )
 }
 

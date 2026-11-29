@@ -38,6 +38,9 @@ import {
   FreeParticlesGpu,
   disposeFreeParticlesGpu,
   readParticlesFreeParticlesGpu,
+  resetFreeParticlesGpu,
+  encodeReseedReadFreeParticlesGpu,
+  afterSubmitReseedFreeParticlesGpu,
   computeDescriptorFreeParticlesGpu,
   renderDescriptorFreeParticlesGpu,
   createFreeParticlesGpu,
@@ -115,6 +118,8 @@ export interface EngineStats {
   particleCount: number;
   width: number;
   height: number;
+  /** R416: re-seed readbacks that found re-seeded particles (Engine.reseeds). */
+  reseeds: number;
 }
 
 export interface EngineOptions {
@@ -122,8 +127,6 @@ export interface EngineOptions {
   initialComputeWgsl: string;
   /** Default FREE_LAYOUT.defaultParticleCount (1,000,000). */
   particleCount?: number;
-  /** Seed for the initial particle state. */
-  seed?: number;
   /** Fixed render shader (entry points vs / fs). */
   renderWgsl?: string;
   /**
@@ -151,6 +154,9 @@ interface Gpu {
 
 type WaiterStatus = 'applied' | 'stale' | 'disposed' | 'failed';
 type Waiter = (status: WaiterStatus, firstFrameAt: number | null, message?: string) => void;
+
+/** R416: how often the re-seed flag is read back. */
+const RESEED_READ_MS = 250;
 
 const RECOVERING_MESSAGE = 'GPU device lost, recovering: apply again once the picture is back';
 
@@ -195,6 +201,13 @@ export type Engine = {
   readonly pendingSwaps: [ShaderKind, SlotEntry<unknown> | null][];
   /** Compute dispatches recorded since creation (one per fixed step; tests / stats). */
   dispatches: number;
+  /**
+   * R416: re-seed flag readbacks (4 Hz) that found re-seeded particles (the template re-seeds a
+   * particle that went non-finite / beyond the bound), cumulative over devices. HUD `reseeds`.
+   */
+  reseeds: number;
+  /** R416: when the last re-seed flag copy was encoded (ms, `now()`). */
+  reseedReadAt: number;
   readonly slots: {
     compute: RevisionSlot<GPUComputePipeline>;
     render: RevisionSlot<GPURenderPipeline>;
@@ -267,6 +280,8 @@ export function createEngine(opts: EngineOptions): Engine {
     freePaused: false,
     pendingSwaps: [],
     dispatches: 0,
+    reseeds: 0,
+    reseedReadAt: Number.NEGATIVE_INFINITY,
     slots,
     group: createRevisionGroup({ compute: slots.compute, render: slots.render }),
     waiters: {
@@ -373,7 +388,19 @@ export function getStatsEngine(self: Engine): EngineStats {
     particleCount: self.particleCount,
     width: self.canvas?.width ?? 0,
     height: self.canvas?.height ?? 0,
+    reseeds: self.reseeds,
   };
+}
+
+/**
+ * R416 `particles.reset`: every free particle back to its spawn (the queue write lands before the
+ * next frame's compute). False when there is no GPU state (initializing / recovering).
+ */
+export function resetParticlesEngine(self: Engine): boolean {
+  const gpu = self.gpu;
+  if (!gpu || self.dead) return false;
+  resetFreeParticlesGpu(gpu.free);
+  return true;
 }
 
 /**
@@ -711,7 +738,6 @@ async function doInitEngine(self: Engine, canvas: HTMLCanvasElement): Promise<vo
 
   const free = createFreeParticlesGpu(device, {
     count: self.particleCount,
-    seed: self.opts.seed ?? 1,
     format: GRAPH_SCENE_FORMAT,
   });
   const gpu: Gpu = { device, context, format, free };
@@ -768,6 +794,11 @@ function addGraphPassesEngine(self: Engine): void {
       for (let i = 0; i < steps; i++)
         encodeComputeFreeParticlesGpu(gpu.free, encoder, compute.value);
       self.dispatches += steps;
+      // R416: the re-seed flag, 4 Hz (one copy in flight)
+      const t = self.now();
+      if (steps > 0 && t - self.reseedReadAt >= RESEED_READ_MS) {
+        if (encodeReseedReadFreeParticlesGpu(gpu.free, encoder)) self.reseedReadAt = t;
+      }
     },
     // the graph frame was submitted: staged applies are live, count the frame
     afterSubmit: () => afterGraphSubmitEngine(self),
@@ -825,7 +856,6 @@ async function restoreEngine(self: Engine, device: GPUDevice): Promise<void> {
   const { context, format } = configureCanvasRenderHost(self.host, self.canvas);
   const free = createFreeParticlesGpu(device, {
     count: self.particleCount,
-    seed: self.opts.seed ?? 1,
     format: GRAPH_SCENE_FORMAT,
   });
   const [compute, render] = await Promise.all([
@@ -910,6 +940,13 @@ function frameEngine(self: Engine, f: HostFrame): void {
 /** After the graph frame's submit: resolve the applies swapped in at its boundary, count it. */
 function afterGraphSubmitEngine(self: Engine): void {
   const submittedAt = self.now();
+  if (self.gpu) {
+    afterSubmitReseedFreeParticlesGpu(self.gpu.free, () => {
+      if (self.reseeds === 0)
+        self.log.warn('[engine] particles re-seeded (non-finite or beyond the bound)');
+      self.reseeds++;
+    });
+  }
   for (const [kind, entry] of self.pendingSwaps.splice(0)) {
     if (entry?.revision != null)
       resolveWaiterEngine(self, kind, entry.revision, 'applied', submittedAt);

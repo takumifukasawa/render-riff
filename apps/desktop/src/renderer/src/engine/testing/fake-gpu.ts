@@ -11,6 +11,8 @@ export function fakeGpu() {
   const computeSetBindGroup: unknown[] = [];
   const draws: number[] = [];
   const renderPasses: GPURenderPassDescriptor[] = [];
+  /** u32 word a mapped buffer returns, by label (default 0); R416 re-seed flag readback. */
+  const mappedWord = new Map<string, number>();
   const texture = (d: {
     label?: string;
     format: GPUTextureFormat;
@@ -63,6 +65,13 @@ export function fakeGpu() {
       usage: d.usage,
       label: d.label,
       destroy: vi.fn(),
+      mapAsync: vi.fn(async () => {}),
+      getMappedRange: () => {
+        const b = new Uint32Array(Math.max(1, Math.ceil(d.size / 4)));
+        b[0] = mappedWord.get(d.label ?? '') ?? 0;
+        return b.buffer;
+      },
+      unmap: vi.fn(),
     })),
     createBindGroupLayout: vi.fn((d: GPUBindGroupLayoutDescriptor) => ({ kind: 'bgl', d })),
     createPipelineLayout: vi.fn((d: GPUPipelineLayoutDescriptor) => ({ kind: 'pl', d })),
@@ -104,6 +113,8 @@ export function fakeGpu() {
           end: vi.fn(),
         }
       ),
+      copyBufferToBuffer: vi.fn(),
+      clearBuffer: vi.fn(),
       finish: () => ({}),
     })),
   });
@@ -168,6 +179,8 @@ export function fakeGpu() {
     renderPasses,
     /** Textures the graph allocated (render targets). */
     textures,
+    /** Set the u32 a mapped buffer with this label returns (default 0). */
+    setMapped: (label: string, word: number) => void mappedWord.set(label, word),
   };
 }
 

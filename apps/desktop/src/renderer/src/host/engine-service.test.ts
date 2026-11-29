@@ -68,7 +68,9 @@ function stubEngine() {
       particleCount: 1000,
       width: 1,
       height: 1,
+      reseeds: 2,
     }),
+    resetParticles: vi.fn(() => true),
     applyCompute: vi.fn(),
     supersede: vi.fn(),
     setFreeParticlesPaused: vi.fn(),
@@ -364,6 +366,25 @@ describe('engine service (engine side of the protocol)', () => {
       { type: 'hud.tick' }
     >;
     expect(t.engine.host).toMatchObject({ panic: 'off', recovery: { state: 'ok' } });
+  });
+
+  it('R416: particles.reset re-seeds the free particles (the stage-3 view closed); the HUD carries reseeds', async () => {
+    const s = setup();
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    s.client.send({ type: 'particles.reset' });
+    await tick();
+    expect(s.e.raw.resetParticles).toHaveBeenCalledTimes(1);
+    expect(info.mock.calls.some(([m]) => String(m).includes('particles.reset (command)'))).toBe(
+      true,
+    );
+    info.mockRestore();
+    s.hud();
+    await tick();
+    const t = s.events.find((e) => e.type === 'hud.tick') as Extract<
+      EngineEvent,
+      { type: 'hud.tick' }
+    >;
+    expect(t.engine.reseeds).toBe(2);
   });
 
   it('MIDI slot 11 is the panic param (thirds: off / bypass / blackout) with the stage-3 view closed', async () => {
