@@ -11,6 +11,26 @@ import { failureStatus } from '../ui/FailureControl';
 export type ChipTone = 'idle' | 'ok' | 'warn' | 'error';
 export type Chip = { text: string; tone: ChipTone; detail?: string };
 
+/** A piece of a chip's text; `rate` = the digits of a "N fps" rate (they tick with the HUD). */
+export type ChipPart = { text: string; rate: boolean };
+
+/**
+ * F411: split a chip's text so the header can give each rate a fixed width. A rate that ticks
+ * ("0 fps" -> "121 fps" -> "99 fps") must not change the chip's width: near the wrap width the
+ * header then flips between one and two rows and the whole dock jumps under the pointer.
+ */
+export function chipParts(text: string): ChipPart[] {
+  const parts: ChipPart[] = [];
+  let last = 0;
+  for (const m of text.matchAll(/\d+(?= fps\b)/g)) {
+    if (m.index > last) parts.push({ text: text.slice(last, m.index), rate: false });
+    parts.push({ text: m[0], rate: true });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push({ text: text.slice(last), rate: false });
+  return parts;
+}
+
 const linkName = (l: CaptureStatus['link']) =>
   l === 'usb' ? 'USB' : l === 'wifi' ? 'Wi-Fi' : 'link';
 
