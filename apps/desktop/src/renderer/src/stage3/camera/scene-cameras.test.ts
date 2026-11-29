@@ -401,3 +401,26 @@ describe('scene cameras: Restart (C403)', () => {
     expect(Math.hypot(...pos(r.view.cameraToWorld))).toBeCloseTo(8, 6);
   });
 });
+
+describe('scene cameras: Edit pauses behaviours (P404)', () => {
+  it('paused: Orbit / Follow / iPhone Camera sit at their authored pose; resumed: they drive again', () => {
+    const s = createSceneCameras();
+    const authoredAt = edit(defaultScene(), ids.mainCamera, (e) => ({
+      ...e,
+      transform: { ...e.transform, t: [1, 2, 3] },
+    }));
+    load(s, authoredAt);
+    const paused = step(s, { paused: true });
+    expect(pos(paused.view.cameraToWorld)).toEqual([1, 2, 3]);
+    // the Game view input still writes the Orbit params (they take effect when Play starts)
+    expect(liveOrbitParams(s)?.yaw).toBe(ORBIT_PARAM_IDS.yaw);
+    near(Array.from(step(s).view.cameraToWorld), Array.from(ORBIT_POSE));
+    // the iPhone Camera (capture-driven) and a Follow at the authored pose too
+    const legacy = createSceneCameras();
+    const phone = withLive(legacyDefaultScene(), ids.iphoneCamera);
+    load(legacy, phone);
+    const pv = step(legacy, { paused: true });
+    expect(pos(pv.view.cameraToWorld)).toEqual([0, 0, 0]); // the iPhone Camera's authored pose
+    expect(pos(step(legacy).view.cameraToWorld)).toEqual([0.5, 1.4, 2]); // the capture pose
+  });
+});

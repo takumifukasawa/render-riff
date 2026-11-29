@@ -34,6 +34,7 @@ import type { Stage3Action } from '../stage3/view/input';
 import type { SceneViewSettings } from './scene-settings';
 import type { Stage3ViewState } from '../stage3/view/stage3-view';
 import type { PanicMode } from './panic';
+import type { PlayAction } from '../play/play-mode';
 import type { HostStats } from './render-host';
 import type { RenderResolutionPreset } from './render-resolution';
 
@@ -103,6 +104,19 @@ export type EngineCommand =
    * `scene.restarted`. Settings and saved work stay; no scene reload, no undo step.
    */
   | { type: 'scene.restart' }
+  /**
+   * P404 (decision 0015 Q110): the editor's Play state, mirrored to the output (the editor owns
+   * it, it owns the scene). `playing` false = Edit: behaviours paused (the cameras at their
+   * authored pose). `restart`: run C403's restart path first (Play starts / Stop returns from the
+   * app-start state: time 0, particles re-seeded, live values back to the scene's, session values
+   * cleared); false on a new link (the state again, not a new start).
+   */
+  | { type: 'play.set'; playing: boolean; restart: boolean }
+  /**
+   * P404: Play / Stop asked for on the output side (its window's keys / commands); the engine
+   * service passes it on to the editor as the `play.request` event (MIDI triggers end there too).
+   */
+  | { type: 'play.request'; action: PlayAction }
   /** Load a 3D LUT for the grade (`<sketch>/<name>.cube`, under the sketches root); '' clears it. */
   | { type: 'grade.lut'; path: string }
   /** Render resolution preset of every view (decision 0011 #13): reallocates the targets once. */
@@ -263,7 +277,14 @@ export type EngineEvent =
    * editor empties its runtime layer (behaviour-created entities), which reaches the mirror as
    * ordinary runtime-layer ops.
    */
-  | { type: 'scene.restarted' };
+  | { type: 'scene.restarted' }
+  /**
+   * P404: Play / Stop / Restart asked for on the output side (a MIDI trigger, the output window's
+   * keys, `scene.restart` there): the editor runs it through its Play state machine.
+   */
+  | { type: 'play.request'; action: PlayAction }
+  /** P404: the Play state the output runs in (after every `play.set`). */
+  | { type: 'play.state'; playing: boolean };
 export type EngineEventType = EngineEvent['type'];
 export type EventOf<T extends EngineEventType> = Extract<EngineEvent, { type: T }>;
 export type CommandOf<T extends EngineCommand['type']> = Extract<EngineCommand, { type: T }>;

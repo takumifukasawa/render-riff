@@ -191,6 +191,11 @@ export type SceneCamerasFrame = {
   captureOn: boolean;
   /** Seconds since the last frame (lags and blends advance by it). */
   dt: number;
+  /**
+   * P404 Edit (decision 0015 Q110): behaviours are paused: no Orbit, no Follow, no capture driving;
+   * every camera sits at its authored pose. Absent / false = Play (they run).
+   */
+  paused?: boolean;
   aspect: number;
   resolveParam: (id: string) => number | undefined;
 };
@@ -309,7 +314,9 @@ export function poseOf(
   let m: Mat4 | null = null;
   const orbit = e.components[ORBIT_COMPONENT];
   const follow = e.components[FOLLOW_COMPONENT];
-  if (drivenByCapture(s, e)) m = f.capture.pose;
+  if (f.paused)
+    m = null; // P404 Edit: the authored pose
+  else if (drivenByCapture(s, e)) m = f.capture.pose;
   else if (orbit && componentEnabled(orbit)) m = orbitPose(s, e, orbit, f, visiting);
   else if (follow && componentEnabled(follow)) m = followPose(s, e, follow, f, visiting);
   visiting.delete(id);
