@@ -145,6 +145,7 @@ function setup(
     sendCommand?: (cmd: EngineCommand) => void;
     ok?: boolean;
     lastGood?: PreloadApi['lastGood'];
+    sessionValues?: PreloadApi['sessionValues'];
     midi?: MidiSource;
     stage3Open?: boolean;
     sketch?: PreloadApi['sketch'];
@@ -189,6 +190,7 @@ function setup(
     sketch: o.sketch,
     stage3Open: o.stage3Open ?? false,
     lastGood: o.lastGood,
+    sessionValues: o.sessionValues,
     setInterval: (cb) => void (hudTick = cb),
     sendCommand: o.sendCommand,
     midi: o.midi ?? defaultMidi.source,
@@ -1067,5 +1069,67 @@ describe('engine service scene mirror (SC01)', () => {
     await s.service.restored;
     expect(s.host.post.values()['tonemap.mode']).toBe('none');
     expect(s.host.post.values()['bloom.intensity']).not.toBe(4);
+  });
+});
+
+// P403 (decision 0015 Q83 / Q85): live values of the running app session survive an output reload
+describe('engine service session values (P403)', () => {
+  const snap = (name = 'main') =>
+    ({
+      type: 'sceneDoc.snapshot',
+      name,
+      seq: 0,
+      scene: { version: 4, entities: [] },
+      runtime: { version: 4, entities: [] },
+    }) as never;
+  const api = (stored: Record<string, unknown>) => {
+    const save = vi.fn(async (...a: [Record<string, unknown>]) => void a);
+    return { save, api: { load: vi.fn(async () => stored), save } as never };
+  };
+
+  it('a new page resumes the previous page values after the scene, with no scene write', async () => {
+    const sv = api({ 'bloom.intensity': 4.5, 'bloom.enabled': false, 'render.resolution': '720p' });
+    const s = setup({ sessionValues: sv.api });
+    await tick();
+    expect(s.host.post.values()['bloom.intensity']).not.toBe(4.5); // waits for a scene
+    s.client.send(snap());
+    await tick();
+    expect(s.host.post.values()['bloom.intensity']).toBe(4.5);
+    expect(s.host.post.values()['bloom.enabled']).toBe(false);
+    expect(s.service.scene.seq).toBe(0); // the mirror only follows the editor
+  });
+
+  it('an empty store (a fresh app) leaves the authored values', async () => {
+    const sv = api({});
+    const s = setup({ sessionValues: sv.api });
+    const before = s.host.post.values()['bloom.intensity'];
+    s.client.send(snap());
+    await tick();
+    expect(s.host.post.values()['bloom.intensity']).toBe(before);
+  });
+
+  it('does not send the page defaults before it resumed; sends changes after, <= 4 Hz', async () => {
+    const sv = api({ 'bloom.intensity': 4.5 });
+    const s = setup({ sessionValues: sv.api });
+    await tick();
+    s.hud();
+    expect(sv.save).not.toHaveBeenCalled(); // no scene yet: not resumed
+    s.client.send(snap());
+    await tick();
+    s.hud();
+    expect(sv.save).toHaveBeenCalledTimes(1);
+    expect(sv.save.mock.calls[0]![0]).toMatchObject({ 'bloom.intensity': 4.5 });
+    expect('render.resolution' in sv.save.mock.calls[0]![0]).toBe(false); // a setting
+    s.hud(); // unchanged
+    expect(sv.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('a param moved by the editor before the resume is not overridden', async () => {
+    const sv = api({ 'bloom.intensity': 4.5 });
+    const s = setup({ sessionValues: sv.api });
+    s.client.send({ type: 'param.set', id: 'bloom.intensity', value: 2 });
+    s.client.send(snap());
+    await tick();
+    expect(s.host.post.values()['bloom.intensity']).toBe(2);
   });
 });

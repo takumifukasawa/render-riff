@@ -8,6 +8,9 @@ export const CHANNELS = {
   /** Last-good persistence (T410): load / save `<userData>/last-good.json`. */
   lastGoodLoad: 'last-good:load',
   lastGoodSave: 'last-good:save',
+  /** Live param values of the running app session (P403): load / save in main's memory. */
+  sessionValuesLoad: 'session-values:load',
+  sessionValuesSave: 'session-values:save',
   captureList: 'capture:list',
   captureConnect: 'capture:connect',
   captureDisconnect: 'capture:disconnect',

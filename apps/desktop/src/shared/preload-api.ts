@@ -9,7 +9,7 @@ import type {
   RecordingStatus,
 } from './capture';
 import type { CompileRequest, CompileResponse } from './compiler-protocol';
-import type { LastGood } from './last-good';
+import type { LastGood, LastGoodParam } from './last-good';
 import type { PlacementSettings, PlacementState } from './output-placement';
 import type { UiLayoutState } from './ui-layout';
 import type { Scene } from '@render-riff/scene';
@@ -81,6 +81,14 @@ export interface LastGoodApi {
   load(): Promise<LastGood | null>;
   /** Atomically replace the saved document. */
   save(data: LastGood): Promise<void>;
+}
+
+/** Live param values of the running app session (P403): kept in main's memory, output only. */
+export interface SessionValuesApi {
+  /** The values the previous output page of this app session sent ({} on a fresh app). */
+  load(): Promise<Record<string, LastGoodParam>>;
+  /** Replace the stored values (rate-limited by the caller). */
+  save(values: Record<string, LastGoodParam>): Promise<void>;
 }
 
 export interface MenuApi {
@@ -191,6 +199,8 @@ export interface PreloadApi {
   menu: MenuApi;
   /** Output window only. */
   lastGood?: LastGoodApi;
+  /** Output window only (P403). */
+  sessionValues?: SessionValuesApi;
   engine: EnginePortApi;
   placement: PlacementApi;
   /** Editor window only. */

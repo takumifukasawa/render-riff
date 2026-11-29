@@ -10,6 +10,7 @@ import { apiForRole } from './role-api';
 import { createCaptureApi } from './capture';
 import { createEnginePortApi } from './engine-port';
 import { createLastGoodApi } from './last-good';
+import { createSessionValuesApi } from './session-values';
 import { createSketchApi } from './sketch';
 import { createAssetsApi, createSceneApi, createUiLayoutApi } from './ui-layout';
 import type { PlacementState } from '../shared/output-placement';
@@ -85,6 +86,7 @@ const full: PreloadApi = {
   sketch: createSketchApi(ipcRenderer),
   menu: createMenuApi(),
   lastGood: createLastGoodApi(ipcRenderer),
+  sessionValues: createSessionValuesApi(ipcRenderer),
   placement: createPlacementApi(),
   uiLayout: createUiLayoutApi(ipcRenderer),
   assets: createAssetsApi(ipcRenderer),

@@ -6,6 +6,7 @@ const full = {
   versions: { electron: '', chrome: '' },
   compiler: {},
   lastGood: {},
+  sessionValues: {},
   sketch: {},
   capture: {},
   menu: {},
@@ -21,6 +22,7 @@ describe('apiForRole', () => {
     const editor = apiForRole('editor', full);
     expect('compiler' in editor).toBe(false);
     expect('lastGood' in editor).toBe(false);
+    expect('sessionValues' in editor).toBe(false);
     expect(Object.keys(editor).sort()).toEqual(
       [
         'assets',
