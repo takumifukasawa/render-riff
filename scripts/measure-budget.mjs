@@ -683,7 +683,7 @@ ${
 ## Re-run
 
 \`\`\`sh
-npm run build:e2e -w @render-riff/desktop       # the script builds first unless --no-build; a stale out/ is a trap
+npm run build:e2e -w @render-riff/desktop       # the script builds first unless --no-build; a stale out-e2e/ is a trap
 npm run measure:budget                       # all rows, ${warmup} s warm-up + ${seconds} s each (judged rows >= ${TARGET.minSampleSeconds} s)
 npm run measure:budget -- --rows a,s --no-build --no-doc   # quick look, nothing written (needs row s for the baseline)
 npm run measure:budget -- --clip FILE.rrclip # a real recording instead of the demo clip

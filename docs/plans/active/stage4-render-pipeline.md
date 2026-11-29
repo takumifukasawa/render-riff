@@ -107,7 +107,7 @@ P01's busy-long run passes all of them. Open question for the user: the 30-min m
 | PJ02 | File > New / Open / Open Recent, first-start project picker, switching relaunches (0016 Q103) | PJ01 | todo | sonnet |
 | PJ03 | Project panel shows the whole project folder; Assets panel's LUTs / recordings merged into it (0016 Q104) | PJ01 | todo | sonnet |
 | PJ04 | First project creation offers importing the current sketches/ contents (0016 Q105) | PJ02 | todo | sonnet |
-| F408 | Dev runs (`npm run dev`) and e2e build into the same apps/desktop/out, so a dev run during a check broke 33 e2e: give e2e (and the packaged smoke) their own out dir | - | todo | sonnet |
+| F408 | Dev runs (`npm run dev`) and e2e build into the same apps/desktop/out, so a dev run during a check broke 33 e2e: give e2e (and the packaged smoke) their own out dir | - | done | sonnet |
 | G403 | Gizmo / helper colours and shapes like UE5 (0015 Q113) | - | todo | sonnet |
 | U11 | Editor title bar merged into the header (0015 Q114: macOS traffic lights inset + drag region, Windows titleBarOverlay) | - | todo | sonnet |
 | P404 | Play / Stop with PIE (Game view tab stream) and Play Standalone (output window); Edit pauses behaviours; Play overrides discarded on Stop; Restart = Stop + Play; editor tint; output hidden at start (0015 Q106-Q112) | C403, U11 | todo | opus |
