@@ -56,6 +56,10 @@ export const KEYMAP: readonly KeymapEntry[] = [
   // key means something else, so the key is left to the page: undo / redo in the code editor
   // (CodeMirror's own history) and in text fields; delete / duplicate / rename outside the
   // Hierarchy panel (Mod+D = CodeMirror's select-next, Backspace in a field).
+  // K401: the command palette (decision 0015 Q66). Free in CodeMirror's keymaps (macOS Ctrl-k is
+  // its own delete-to-line-end, but the dispatcher binds in the capture phase first) and not an
+  // Electron menu accelerator; the output window has no palette.
+  { key: 'Mod+K', command: 'palette.toggle', windows: ['editor'] },
   { key: 'Mod+Z', command: 'scene.undo', windows: ['editor'] },
   { key: 'Mod+Shift+Z', command: 'scene.redo', windows: ['editor'] },
   { key: 'Delete', command: 'scene.delete', windows: ['editor'] },

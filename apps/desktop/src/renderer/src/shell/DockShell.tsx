@@ -487,17 +487,30 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
     if (api) revealInDock(api, dockTree(l.layout, l.rail), id, l.registry);
   };
 
-  useCommand('panel.show', 'Show panel', (args) => {
-    const id = (args as { id?: unknown } | undefined)?.id;
-    if (typeof id !== 'string' || !findPanel(latest.current.registry, id)) return;
-    const target = layoutForPanel(latest.current.layout, id);
-    if (target !== latest.current.layout && latest.current.onLayout) {
-      pending.current = id;
-      latest.current.onLayout(target);
-      return;
-    }
-    reveal(id);
-  });
+  useCommand(
+    'panel.show',
+    'Show panel',
+    (args) => {
+      const id = (args as { id?: unknown } | undefined)?.id;
+      if (typeof id !== 'string' || !findPanel(latest.current.registry, id)) return;
+      const target = layoutForPanel(latest.current.layout, id);
+      if (target !== latest.current.layout && latest.current.onLayout) {
+        pending.current = id;
+        latest.current.onLayout(target);
+        return;
+      }
+      reveal(id);
+    },
+    undefined,
+    // K401: `panel.show <id>` in the command palette
+    {
+      arg: {
+        values: listPanels(registry).map((p) => p.id),
+        toArgs: (id) => ({ id }),
+        required: true,
+      },
+    },
+  );
 
   // Window > Panels > <panel> (main/menu.ts) runs the same command
   useEffect(

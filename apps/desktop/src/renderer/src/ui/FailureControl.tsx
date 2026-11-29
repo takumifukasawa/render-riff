@@ -28,6 +28,15 @@ function pressPanic(m: Exclude<PanicMode, 'off'>): void {
   for (const cb of [...requestListeners]) cb();
   getEngineClient().send({ type: 'panic.set', mode });
 }
+/** K401: `panic.set <off|safe|blackout>` (palette): the absolute mode, as the latching keys send. */
+const PANIC_WORDS = { off: 'off', safe: 'bypass', blackout: 'blackout' } as const;
+function setPanicMode(args: unknown): void {
+  const mode =
+    PANIC_WORDS[(args as { word?: keyof typeof PANIC_WORDS } | undefined)?.word ?? 'off'];
+  request = { mode, at: performance.now() };
+  for (const cb of [...requestListeners]) cb();
+  getEngineClient().send({ type: 'panic.set', mode });
+}
 const pressBypass = () => pressPanic('bypass');
 const pressBlackout = () => pressPanic('blackout');
 
@@ -38,6 +47,19 @@ const pressBlackout = () => pressPanic('blackout');
  * held key does not repeat (commands/window-commands.ts).
  */
 export function usePanicKeys(): void {
+  useCommand(
+    'panic.set',
+    'Panic: set mode (off / safe / blackout)',
+    setPanicMode,
+    (args) => (args as { word?: unknown } | undefined)?.word !== undefined,
+    {
+      arg: {
+        values: Object.keys(PANIC_WORDS),
+        toArgs: (word) => ({ word }),
+        required: true,
+      },
+    },
+  );
   // U08: the UI names (Safe / Blackout); the command ids stay
   useCommand(
     'panic.bypass',

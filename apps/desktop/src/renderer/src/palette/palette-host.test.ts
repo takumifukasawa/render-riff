@@ -1,0 +1,105 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createCommandRegistry, registerCommand } from '../commands/registry';
+import {
+  buildEntries,
+  closePalette,
+  disabledReasonOf,
+  getPaletteState,
+  openPalette,
+  togglePalette,
+  withFocusAt,
+} from './palette-host';
+
+afterEach(() => {
+  closePalette();
+  document.body.innerHTML = '';
+});
+
+describe('withFocusAt', () => {
+  it('shows the given element as the focus inside, and restores the real one after', () => {
+    document.body.innerHTML = '<input id="a"><input id="b">';
+    const a = document.getElementById('a')!;
+    const b = document.getElementById('b')!;
+    b.focus();
+    expect(withFocusAt(a, () => document.activeElement?.id)).toBe('a');
+    expect(document.activeElement?.id).toBe('b');
+  });
+  it('restores the focus when the callback throws', () => {
+    document.body.innerHTML = '<input id="a"><input id="b">';
+    const b = document.getElementById('b')!;
+    b.focus();
+    expect(() =>
+      withFocusAt(document.getElementById('a'), () => {
+        throw new Error('x');
+      }),
+    ).toThrow('x');
+    expect(document.activeElement?.id).toBe('b');
+  });
+});
+
+describe('buildEntries', () => {
+  const reg = createCommandRegistry();
+  registerCommand(reg, { id: 'editor.apply', title: 'Apply', run: () => {}, enabled: () => false });
+  registerCommand(reg, { id: 'layout.toggle', title: 'Toggle layout', run: () => {} });
+  registerCommand(reg, { id: 'palette.toggle', title: 'Command palette', run: () => {} });
+  registerCommand(reg, {
+    id: 'look.preset',
+    title: 'Editor look',
+    run: () => {},
+    enabled: (a) => (a as { id: string }).id === 'b',
+    arg: { values: ['a', 'b'], toArgs: (id) => ({ id }) },
+  });
+
+  it('lists commands (not the palette itself) and the declared params', () => {
+    const e = buildEntries(reg, { 'bloom.intensity': 2 }, false);
+    expect(e.some((x) => x.id === 'palette.toggle')).toBe(false);
+    expect(e.find((x) => x.id === 'layout.toggle')).toMatchObject({ disabled: null });
+    const p = e.find((x) => x.id === 'bloom.intensity');
+    expect(p).toMatchObject({ kind: 'param', current: 2, disabled: null });
+  });
+  it('greys a disabled command with its reason', () => {
+    const e = buildEntries(reg, undefined, false);
+    expect(e.find((x) => x.id === 'editor.apply')?.disabled).toMatch(/code editor/);
+  });
+  it('a command with an argument is enabled when any value is', () => {
+    expect(buildEntries(reg, undefined, false).find((x) => x.id === 'look.preset')?.disabled).toBe(
+      null,
+    );
+  });
+  it('stage-3 params are disabled while the stage-3 view is closed', () => {
+    const closed = buildEntries(reg, undefined, false).find((x) => x.id.startsWith('lighting.'));
+    expect(closed?.disabled).toMatch(/stage-3/);
+    expect(
+      buildEntries(reg, undefined, true).find((x) => x.id === closed?.id)?.disabled,
+    ).toBeNull();
+  });
+  it('reasons: the command own one wins, the prefix table then the fallback', () => {
+    expect(disabledReasonOf({ id: 'a.b', disabledReason: 'mine' })).toBe('mine');
+    expect(disabledReasonOf({ id: 'scene.delete' })).toMatch(/Hierarchy/);
+    expect(disabledReasonOf({ id: 'x.y' })).toMatch(/Not available/);
+  });
+});
+
+describe('open state', () => {
+  it('remembers the focused element and gives the focus back on close', () => {
+    document.body.innerHTML = '<textarea id="code"></textarea><input id="p">';
+    const code = document.getElementById('code')!;
+    code.focus();
+    const seen = vi.fn();
+    openPalette();
+    expect(getPaletteState().open).toBe(true);
+    expect(getPaletteState().returnTo).toBe(code);
+    document.getElementById('p')!.focus();
+    seen(closePalette());
+    expect(seen).toHaveBeenCalledWith(code);
+    expect(document.activeElement).toBe(code);
+    expect(getPaletteState().open).toBe(false);
+  });
+  it('toggle opens then closes', () => {
+    togglePalette();
+    expect(getPaletteState().open).toBe(true);
+    togglePalette();
+    expect(getPaletteState().open).toBe(false);
+  });
+});
