@@ -57,6 +57,9 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
       'grid',
       'capture-source',
       'sun', // T414: the default directional light (the cubes are deferred-lit)
+      'main-camera', // C401: the default cameras
+      'iphone-camera',
+      'orbit-camera',
     ]);
 
     // open the stage-3 view (game) and the scene monitor (scene view)
