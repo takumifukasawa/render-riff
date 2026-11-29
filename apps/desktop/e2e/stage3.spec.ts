@@ -779,7 +779,13 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
     await expect
       .poll(async () => {
         const p = (await viewJson('scene')).passes;
-        return [p.includes('bloom'), p.includes('grade'), p.includes('encode'), p.at(-2)];
+        // V401: the editor-only helpers (queue hud) run after the encode, before present
+        return [
+          p.includes('bloom'),
+          p.includes('grade'),
+          p.includes('encode'),
+          p[p.indexOf('scene-helpers') - 1],
+        ];
       })
       .toEqual([false, false, false, 'encode-raw']);
     expect((await viewJson('game')).passes).toContain('bloom'); // the game view keeps its post
