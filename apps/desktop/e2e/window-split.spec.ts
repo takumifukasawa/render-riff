@@ -218,10 +218,16 @@ test('reloading the output restores it from last-good; the editor links to the n
     const r = await applyFromEditor(h, BASE_GLSL);
     expect(r.status).toBe('applied');
     await toLayout(editor, 'production'); // U06: the Inspector is in Production (own app instance)
-    await expect(editor.getByTestId('param-bloom-enabled')).toHaveAttribute(
+    // P401: the live param came back; the volume's authored value (on) is unchanged and its row
+    // shows the live one
+    await editor.getByTestId('inspector-post-volume-select').click();
+    await expect(editor.getByTestId('inspector-post-bloom-enabled')).toHaveAttribute(
       'aria-pressed',
-      'false',
+      'true',
     );
+    await expect(editor.getByTestId('inspector-post-bloom-enabled-live')).toHaveText('live false', {
+      timeout: 10_000,
+    });
   } finally {
     await app.close();
   }

@@ -2,7 +2,7 @@
 //  - the key opens it over the editor window (focus in the input); Escape closes it and gives the
 //    focus back to where it was (the code editor)
 //  - a command runs by name with its argument (`panic.set safe`), a param is set through
-//    `param.set` (the inspector's slider moves; out-of-range values are clamped), enum params offer
+//    `param.set` (the output's live param moves, P401; out-of-range values are clamped), enum params offer
 //    their values, the current value shows while typing
 //  - a disabled command (focus scope) is listed greyed with its reason and does not run
 //  - Show layout rows are >= 32 px; the palette fits a 760 px wide window
@@ -81,8 +81,11 @@ test('a command runs by name with its argument and the focus is back in the edit
 test('a param is set by name: the inspector moves, the range clamps, enums offer their values', async ({
   hook,
 }) => {
-  const { editor } = hook;
-  const slider = editor.getByTestId('param-bloom-intensity');
+  const { editor, page } = hook;
+  // P401: bloom / tonemap are live params authored by the Post Process Volume: the palette moves
+  // the live value (the output's), never the scene (no undo step; p401.spec.ts)
+  const post = (id: string) =>
+    page.evaluate((k) => window.__renderRiffTest!.graph.failure.postValues()[k], id);
   await focusCode(editor);
 
   await openPalette(editor);
@@ -90,14 +93,14 @@ test('a param is set by name: the inspector moves, the range clamps, enums offer
   await expect(editor.getByTestId('palette-current')).toBeVisible(); // the current value shows
   await editor.keyboard.press('Enter');
   await expect(palette(editor)).toBeHidden();
-  await expect.poll(() => slider.inputValue()).toBe('3.5');
+  await expect.poll(() => post('bloom.intensity')).toBe(3.5);
 
   // out of range: clamped to the declaration's max (bloom.intensity 0..10)
   await openPalette(editor);
   await input(editor).fill('bloom.intensity 99');
   await expect(editor.getByTestId('palette-status')).toContainText(/adjusted/);
   await editor.keyboard.press('Enter');
-  await expect.poll(() => slider.inputValue()).toBe('10');
+  await expect.poll(() => post('bloom.intensity')).toBe(10);
 
   // a number that is not one is refused and nothing closes
   await openPalette(editor);
@@ -111,10 +114,7 @@ test('a param is set by name: the inspector moves, the range clamps, enums offer
   await expect(rows(editor)).toHaveCount(4);
   await editor.keyboard.press('ArrowDown');
   await editor.keyboard.press('Enter');
-  await expect(editor.getByTestId('param-tonemap-mode-narkowicz')).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await expect.poll(() => post('tonemap.mode')).toBe('narkowicz');
 
   // restore
   await openPalette(editor);
@@ -123,7 +123,7 @@ test('a param is set by name: the inspector moves, the range clamps, enums offer
   await openPalette(editor);
   await input(editor).fill('tonemap.mode aces');
   await editor.keyboard.press('Enter');
-  await expect.poll(() => slider.inputValue()).toBe('1');
+  await expect.poll(() => post('bloom.intensity')).toBe(1);
 });
 
 test('a disabled command is listed greyed with the reason and is not run', async ({ hook }) => {

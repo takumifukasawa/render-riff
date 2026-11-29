@@ -12,7 +12,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './fixtures';
-import { withLayout } from './ui';
+import { clearSelection, withLayout } from './ui';
 import type { Page } from '@playwright/test';
 import { linearToSrgb, srgbToLinear } from '@render-riff/gpu-pass';
 import {
@@ -280,7 +280,7 @@ test('LUT: a .cube file loaded from the HUD path field is applied by strength', 
   hook,
 }) => {
   const { page, editor } = hook;
-  // U06: the LUT path field is in the Inspector (Production)
+  // U06: the LUT path field is in the Inspector (Production); P401: in the volume's section
   await withLayout(editor, 'production', async () => {
     mkdirSync(join(hook.sketchRoot, 'post'), { recursive: true });
     // inverts every channel (display-encoded): out = 1 - in
@@ -291,11 +291,13 @@ test('LUT: a .cube file loaded from the HUD path field is applied by strength', 
     writeFileSync(join(hook.sketchRoot, 'post/invert.cube'), `LUT_3D_SIZE 2\n${rows.join('\n')}\n`);
     await setPost(page, { 'fullpass.enabled': true, 'fullpass.mode': 'scene' });
     await apply(page, FULL, colorShader(0.25, 0.5, 0.75));
-    const input = editor.getByTestId('grade-lut-path');
+    // P401: the LUT file is the Post Process Volume's (a scene edit): select the volume
+    await editor.getByTestId('inspector-post-volume-select').click();
+    const input = editor.getByTestId('inspector-post-grade-lut-path');
     await input.fill('post/invert.cube');
     await input.press('Enter');
     await input.blur();
-    // the field shows the path the engine reports (R404: controlled, survives an editor reload)
+    // the field shows the authored path (the scene's: survives an editor reload)
     await expect(input).toHaveValue('post/invert.cube', { timeout: 20_000 });
     await setPost(page, { 'grade.lut.strength': 1 });
     await expect
@@ -311,10 +313,13 @@ test('LUT: a .cube file loaded from the HUD path field is applied by strength', 
     // a bad path reports an error and does not break the picture
     await input.fill('post/missing.cube');
     await input.press('Enter');
-    await expect(editor.getByTestId('grade-lut-error')).toBeVisible({ timeout: 20_000 });
+    await expect(editor.getByTestId('inspector-post-grade-lut-error')).toBeVisible({
+      timeout: 20_000,
+    });
     await setPost(page, { 'grade.lut.strength': 0 });
     await input.fill('');
     await input.press('Enter');
+    await clearSelection(editor); // P401: the shared app's inspector without the volume
   });
 });
 

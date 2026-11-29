@@ -19,6 +19,18 @@ export async function activateTab(p: Page, title: string): Promise<void> {
   await expect(dockTab(p, title)).toHaveClass(/dv-active-tab/);
 }
 
+/**
+ * P401: clear the scene selection (a click on the Hierarchy's empty area), so a shared app shows
+ * only the global inspector sections again (Production layout).
+ */
+export async function clearSelection(editor: Page): Promise<void> {
+  await activateTab(editor, 'Hierarchy');
+  const tree = editor.getByTestId('hierarchy-tree');
+  const box = (await tree.boundingBox())!;
+  await tree.click({ position: { x: 4, y: box.height - 4 } });
+  await expect(editor.locator('[data-testid^="inspector-section-entity"]')).toHaveCount(0);
+}
+
 /** Switch the editor to layout `name` (F5 toggles Show <-> Production). */
 export async function toLayout(editor: Page, name: 'show' | 'production'): Promise<void> {
   if ((await uiLayout(editor)) !== name) await editor.keyboard.press('F5');
