@@ -137,6 +137,7 @@ Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T40
 - 2026-11-29 D401 merged (b4824ae): Frame Debugger (25 passes, 16 snapshots 50.6 MB at 1080p; capture frame +1.2 ms GPU span, no interval over 2 vsync, round trip 54 ms; bound 96 MiB per capture + 160 MiB one full-size target). Not covered: pipelines inside render bundles, view-throttle-link, present's canvas target. layouts invariant now 'placed by a layout or opens on demand in the centre group' (Open large tab, accepted). Recurring note from C401 / D401: harness check's packaged smoke rebuilds out/ without test hooks -> run build:e2e before standalone Playwright (learnings 2026-11-26 already says so).
 - 2026-11-29 A402 merged (5020bfe): Spot via registerActorSubType (range, inner / outer angles, KHR_lights_punctual cone), light record 48 -> 64 B, inspector rows per sub-type, Cast shadows disabled for point / spot. Its check: one stage1.spec particle test failed under load (NaN rate), passes 9/9 alone.
 ## Open questions
+- HTML demos for others (Web Player export, WebGPU vs a WebGL2 player on PaleGL): drafts Q72-Q75 in decision 0015 'Open'; the user keeps considering (2026-11-29).
 - (none for 4a/4b/4c design) G-buffer layout and count are decided at the start of 4b after measuring bandwidth.
 
 ## Progress
