@@ -47,13 +47,8 @@ import type { RenderHost } from '../host/render-host';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { BACKGROUND_DEBUG_MODES } from './background/params';
 import { bindCameraParams } from './camera/camera-params';
-import {
-  smoothstep,
-  capturePoseCameraRig,
-  modeCameraRig,
-  linearWeightCameraRig,
-  toggleCameraRig,
-} from './camera/camera-rig';
+import { capturePoseCameraRig } from './camera/camera-rig';
+import { identity } from './camera/mat4';
 import type { OrientationMode } from './camera/pose-orientation';
 import { setActiveFieldPass } from './field/active-field';
 import { createAppField, type FieldAction } from './field/field';
@@ -77,19 +72,17 @@ import {
   setMonitorCanvasStage3View,
   setSceneSurfacesStage3View,
   actStage3View,
+  gameInputStage3View,
   sceneStage3View,
   getStateStage3View,
   stopStage3View,
 } from './view/stage3-view';
 import { statsFieldDebugPass, statsFieldPass } from '@render-riff/field';
-import { cameraToWorldFreeCamera } from './camera/free-camera';
 import { gatePass } from './pipeline/gate-pass';
 import type { SceneSystemsSource } from './scene/scene-systems';
 
 /** Dev: VITE_CAMERA_VIEW=1 opens the view at startup (and connects to VITE_CAPTURE_TARGET if set). */
 export const STAGE3_AUTOSHOW = import.meta.env['VITE_CAMERA_VIEW'] === '1';
-/** Dev: VITE_CAMERA_VIEW_AUTOSWITCH_MS=N toggles phone <-> free every N ms (screenshots of both views). */
-const AUTOSWITCH_MS = Number(import.meta.env['VITE_CAMERA_VIEW_AUTOSWITCH_MS'] ?? 0);
 /** Dev: VITE_CAMERA_VIEW_CUBE=<distance>[,<size>] auto-places the M2 cube on the first capture frame. */
 const DEV_CUBE = parseDevCube(import.meta.env['VITE_CAMERA_VIEW_CUBE'] as string | undefined);
 /** Dev: VITE_CAMERA_VIEW_DEBUG=depth|occlusion|points starts in that background debug view. */
@@ -178,11 +171,14 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     scene: d.scene,
     surface: d.surface,
     sdfPipeline: d.sdfPipeline,
-    // T414: a light intensity given as `{ param }` reads this view's registry
+    // T414: a light intensity given as `{ param }` reads this view's registry (C401: the Orbit
+    // camera's yaw / pitch / distance too)
     resolveParam: (id) => {
       const v = readParam(id);
       return typeof v === 'number' ? v : undefined;
     },
+    // C401: the Game view's mouse / keys write the live Orbit camera's params
+    setParam: (id, value) => setParamById(id, value),
   });
   // 3D grid field (T308): transparent slot BEFORE the lanes (they read / splat this frame's
   // field); its debug views in the overlay slot.
@@ -209,8 +205,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     source: () => getFreeParticlesEngine(engine),
     initialThrottle: VFX_FREE_ON ? 1 : 0,
     pose: () => capturePoseCameraRig(c.rig),
-    // No phone pose yet: anchor in front of the free camera (not the origin).
-    fallbackPose: () => cameraToWorldFreeCamera(c.rig.free),
+    // No phone pose yet: anchor in front of the game camera (not the origin).
+    fallbackPose: () => c.lastCam?.invView ?? identity(),
     // Asleep (Throttle <= 0.01 for 1 s): the Engine stops stepping the simulation; the Engine
     // is resumed on close (dispose), so stage 1 is unaffected while this view is closed.
     setSimulationPaused: (p) => setFreeParticlesPausedEngine(engine, p),
@@ -241,7 +237,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   // The O key (and the panel buttons) change the view's mode: keep the param (MIDI) in step.
   c.onOrientationMode = (m) => setParam(cam.params, 'orientationMode', m);
   registerParamSet(params, cam.params);
-  // View transition: the PointCloud lane's Throttle follows firstPersonWeight (manual wins).
+  // View transition: the PointCloud lane's Throttle follows the background weight (C401: the
+  // composited cameras' blend weight; manual wins).
   const follower = laneIdsVfxLayer(layer).includes('pointcloud')
     ? createViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'))
     : null;
@@ -249,12 +246,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     c.passes.add({
       name: 'view-throttle-link',
       slot: 'opaque',
-      prepare: () =>
-        updateViewThrottleFollower(
-          follower,
-          modeCameraRig(c.rig),
-          smoothstep(linearWeightCameraRig(c.rig)),
-        ),
+      prepare: () => updateViewThrottleFollower(follower, c.state.mode, c.state.firstPersonWeight),
       encode: () => {},
     });
   }
@@ -264,7 +256,6 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const unMidi = d.onMidiSlots((slots) => applyControlSlots(bindings, slots));
   const unStage3Hook = STAGE3_TEST_HOOK ? installStage3TestHook(c, canvas, free) : () => {};
   startStage3View(c);
-  const sw = AUTOSWITCH_MS > 0 ? setInterval(() => toggleCameraRig(c.rig), AUTOSWITCH_MS) : null;
 
   const hudParamIds = [
     ...laneControlSpecs(laneIdsVfxLayer(layer)).flatMap((s) =>
@@ -279,14 +270,24 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     const r = resolveParam(params, id);
     return r ? (getParam(r.set, r.param) as ParamValue) : undefined;
   };
+  function setParamById(id: string, value: ParamValue): boolean {
+    const r = resolveParam(params, id);
+    if (!r) return false;
+    setParamAny(r.set, r.param, value);
+    return true;
+  }
 
   return {
-    input: (i) => applyStage3Input({ rig: c.rig, act: (a) => actStage3View(c, a) }, i),
+    input: (i) =>
+      applyStage3Input(
+        { camera: (x) => void gameInputStage3View(c, x), act: (a) => actStage3View(c, a) },
+        i,
+      ),
     setGameMonitor: (canvas) => setMonitorCanvasStage3View(c, canvas),
     setSceneSurfaces: (surfaces) => setSceneSurfacesStage3View(c, surfaces, d.sceneSettings?.()),
     sceneInput: (i) => {
       if (i.kind === 'action') actStage3View(c, i.action);
-      else sceneStage3View(c)?.input(i); // a view switch means nothing in the scene view
+      else sceneStage3View(c)?.input(i);
     },
     setSceneSettings: (s) => void sceneStage3View(c)?.setSettings(s),
     setOrientationMode: (m) => {
@@ -294,12 +295,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     },
     fieldAction: (a) => fieldCtl.act(a),
     reanchorFree: () => reanchorFreeParticlesPass(free),
-    setParam: (id, value) => {
-      const r = resolveParam(params, id);
-      if (!r) return false;
-      setParamAny(r.set, r.param, value);
-      return true;
-    },
+    setParam: setParamById,
     snapshot: () => {
       const values: Record<string, ParamValue> = {};
       for (const id of hudParamIds) {
@@ -315,7 +311,6 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       };
     },
     dispose: () => {
-      if (sw) clearInterval(sw);
       stopStage3View(c);
       fieldCtl.dispose();
       disposeVfxLayer(layer);

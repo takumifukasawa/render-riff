@@ -35,6 +35,18 @@ const sceneState = (p: Page) =>
   ) as Promise<SceneStateView | null>;
 const apply = (p: Page, ops: SceneOp[]) =>
   p.evaluate((o) => window.__renderRiffTest!.scene!.apply!(o), ops);
+/** C401: the Main Camera's Live (a scene edit in the editor): the iPhone or the Orbit Camera. */
+async function setLive(editor: Page, output: Page, mode: 'phone' | 'free'): Promise<void> {
+  const live = mode === 'phone' ? 'iphone-camera' : 'orbit-camera';
+  await apply(editor, [
+    { op: 'set', id: 'main-camera', path: ['actor', 'data', 'live'], value: live },
+  ]);
+  await expect
+    .poll(async () => (await output.evaluate(() => window.__renderRiffStage3!.cameras())).live, {
+      timeout: 15_000,
+    })
+    .toBe(live);
+}
 
 /**
  * Smallest max-channel distance between `rgb` and any texel of the `encoded` target of `view` in
@@ -189,9 +201,11 @@ test('V401: helpers only in the scene view, after post (bloom does not touch the
       window.__renderRiffStage3!.setViewCamera('game', s);
     }, look);
     await page.waitForTimeout(500);
-    // the capture pose (game view in phone mode): the frustum's apex
-    await page.evaluate(() => window.__renderRiffStage3!.setMode('phone'));
-    await page.waitForTimeout(300);
+    // the capture pose (game view on the iPhone Camera): the frustum's apex
+    await setLive(editor, page, 'phone');
+    await expect
+      .poll(async () => (await page.evaluate(() => window.__renderRiffStage3!.cameras())).blend)
+      .toBe(1);
     const pose = (await page.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
     const apex: Vec3 = [pose[12]!, pose[13]!, pose[14]!];
     const alongX: Vec3 = [1, 0, 0];
@@ -210,7 +224,7 @@ test('V401: helpers only in the scene view, after post (bloom does not touch the
 
     // --- the game view: none of them, in the phone view and in the free view -------------------
     for (const mode of ['phone', 'free'] as const) {
-      await page.evaluate((m) => window.__renderRiffStage3!.setMode(m), mode);
+      await setLive(editor, page, mode);
       // the free view blends in over a couple of seconds: wait until the axes are on screen
       if (mode === 'free')
         await expect
@@ -231,7 +245,7 @@ test('V401: helpers only in the scene view, after post (bloom does not touch the
       if (gz.best !== null) expect(gz.best).toBeGreaterThan(ABSENT);
       if (gf !== null) expect(gf).toBeGreaterThan(ABSENT);
     }
-    await page.evaluate(() => window.__renderRiffStage3!.setMode('phone'));
+    await setLive(editor, page, 'phone');
 
     // --- depth test: a real object in front of the axis hides it in the scene view -------------
     const cube: Entity = {

@@ -37,20 +37,30 @@ const ent = (id: string, actor: Entity['actor'], parent: string | null = null): 
   actor,
   components: {},
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 2, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 3, entities });
 
 describe('registry (A401)', () => {
-  it('core registers Empty, Mesh (Cube), SDF Object, Light (Directional / Point), Grid, Particles', () => {
+  it('core registers Empty, Mesh (Cube), SDF Object, Light (Directional / Point), Grid, Particles, cameras', () => {
     const r = createCoreRegistry();
-    expect([...r.actors.keys()]).toEqual(['empty', 'mesh', 'sdf', 'light', 'grid', 'particles']);
+    expect([...r.actors.keys()]).toEqual([
+      'empty',
+      'mesh',
+      'sdf',
+      'light',
+      'grid',
+      'particles',
+      'camera',
+      'virtualCamera',
+    ]);
     expect(r.actors.get('light')!.subTypes.map((s) => s.id)).toEqual(['directional', 'point']);
     expect(r.actors.get('mesh')!.subTypes.map((s) => s.id)).toEqual(['cube']);
     for (const a of r.actors.values()) expect(a.owner).toBe('core');
     // the iPhone extension is not core
     expect(r.actors.has(IPHONE_SOURCE_ACTOR)).toBe(false);
-    // legacy v1 components stay registered but are not offered in Add Component
+    // C401: Orbit / Follow are addable; the legacy v1 output stays registered, not offered
     expect([...r.components.values()].map((c) => [c.id, c.addable])).toEqual([
-      ['camera', false],
+      ['orbit', true],
+      ['follow', true],
       ['output', false],
     ]);
   });
@@ -62,7 +72,13 @@ describe('registry (A401)', () => {
       expect(validateScene(scene(e), r).ok, p.id).toBe(true);
       expect(e.actor.type).toBe(p.actor);
     }
-    expect(presetGroups(r).map((g) => g.group)).toEqual(['Basic', 'Mesh', 'Light', 'Effects']);
+    expect(presetGroups(r).map((g) => g.group)).toEqual([
+      'Basic',
+      'Mesh',
+      'Light',
+      'Effects',
+      'Camera',
+    ]);
   });
 
   it('the sub-type list is extendable (A402 Spot) and ids are one space', () => {
@@ -93,10 +109,10 @@ describe('registry (A401)', () => {
     ).toThrow(/preset/);
   });
 
-  it('allows a camera-like extension type with a required component (C401 room)', () => {
+  it('allows an extension type with a required component', () => {
     const r = createCoreRegistry();
     registerComponentType(r, {
-      id: 'orbit',
+      id: 'arm',
       label: 'Orbit',
       owner: 'core',
       addable: true,
@@ -104,35 +120,35 @@ describe('registry (A401)', () => {
       validate: (d) => (typeof d['distance'] === 'number' ? null : 'distance must be a number'),
     });
     registerActorType(r, {
-      id: 'virtualCamera',
-      label: 'Virtual Camera',
+      id: 'rigCamera',
+      label: 'Rig Camera',
       icon: 'camera',
       owner: 'core',
-      requiredComponents: ['orbit'],
+      requiredComponents: ['arm'],
       defaultData: () => ({ fov: 1 }),
     });
     registerAddPreset(r, {
       id: 'vcam',
-      label: 'Virtual Camera',
+      label: 'Rig Camera',
       group: 'Camera',
       owner: 'core',
-      actor: 'virtualCamera',
+      actor: 'rigCamera',
     });
     const e = presetEntity(r, findPreset(r, 'vcam')!, 'v', 'V', null);
-    expect(e.components).toEqual({ orbit: { distance: 3 } });
+    expect(e.components).toEqual({ arm: { distance: 3 } });
     const s = scene(e);
     expect(validateScene(s, r).ok).toBe(true);
     // removing a required component is refused; a bad component field too
     expect(() =>
-      applySceneOp(s, { op: 'set', id: 'v', path: ['components', 'orbit'] }, { registry: r }),
-    ).toThrow(/requires component orbit/);
+      applySceneOp(s, { op: 'set', id: 'v', path: ['components', 'arm'] }, { registry: r }),
+    ).toThrow(/requires component arm/);
     expect(() =>
       applySceneOp(
         s,
-        { op: 'set', id: 'v', path: ['components', 'orbit', 'distance'], value: 'far' },
+        { op: 'set', id: 'v', path: ['components', 'arm', 'distance'], value: 'far' },
         { registry: r },
       ),
-    ).toThrow(/orbit\.distance/);
+    ).toThrow(/arm\.distance/);
     // and adding without it
     expect(() =>
       applySceneOp(scene(), { op: 'add', entities: [{ ...e, components: {} }] }, { registry: r }),
@@ -189,8 +205,9 @@ describe('migration v1 -> v2 (A401)', () => {
     });
     expect(by.get('blob')!.actor.type).toBe('sdf');
     expect(by.get('blob')!.actor.data['enabled']).toBe(false);
-    expect(by.get('cam')!.actor).toEqual({ type: 'empty', data: {} });
-    expect(Object.keys(by.get('cam')!.components)).toEqual(['camera', 'output']);
+    // C401 (v2 -> v3): the legacy game camera became the Camera actor; output stays
+    expect(by.get('cam')!.actor.type).toBe('camera');
+    expect(Object.keys(by.get('cam')!.components)).toEqual(['output']);
     // two actor-like components: the cube stays, the light is a child at the same place
     expect(by.get('lit-cube')!.actor.type).toBe('mesh');
     expect(by.get('lit-cube-light')!).toMatchObject({
@@ -202,19 +219,19 @@ describe('migration v1 -> v2 (A401)', () => {
     expect(ids.indexOf('lit-cube-light')).toBe(ids.indexOf('lit-cube') + 1);
   });
 
-  it('a v1 scene file reads (migratedFrom 1) and saves back as version 2', () => {
+  it('a v1 scene file reads (migratedFrom 1) and saves back as the current version', () => {
     const v1 = JSON.stringify({ kind: 'render-riff.scene', version: 1, scene: MIXED_SCENE_V1 });
     const r = parseSceneFile(v1);
     expect(r.ok && r.migratedFrom).toBe(1);
     if (!r.ok) return;
     const text = serializeSceneFile(r.scene);
-    expect(JSON.parse(text)).toMatchObject({ version: 2, scene: { version: 2 } });
+    expect(JSON.parse(text)).toMatchObject({ version: 2, scene: { version: 3 } });
     expect(parseSceneFile(text)).toEqual({ ok: true, scene: r.scene });
   });
 
-  it('a v2 scene passes through unchanged (same object); others are refused', () => {
+  it('a current scene passes through unchanged (same object); others are refused', () => {
     const s = defaultScene();
-    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 2 });
+    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 3 });
     expect(migrateScene({ version: 9, entities: [] }).ok).toBe(false);
     expect(migrateScene({ version: 0, entities: [] }).ok).toBe(false);
     expect(readScene({ version: 1, entities: [{ id: 'x' }] }).ok).toBe(false);

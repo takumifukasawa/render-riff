@@ -3,8 +3,22 @@
  * before scenes (the stage-1 free particles drawn in the stage-3 views, the ground grid, the
  * capture source) as entities, so the first scene looks like the app did before and each system
  * can be switched off (or removed) like any entity. T414 adds one directional light (`sun`;
- * T415: it casts the shadow).
+ * T415: it casts the shadow). C401: the Main Camera (live = the iPhone Camera) and an Orbit Camera
+ * (today's free camera: Virtual Camera + Orbit on the `camera.orbit*` params).
  */
+import {
+  CAMERA_ACTOR,
+  DEFAULT_CAMERA_BLEND,
+  DEFAULT_CAMERA_FAR,
+  DEFAULT_CAMERA_FOV,
+  DEFAULT_CAMERA_NEAR,
+  IPHONE_CAMERA_ACTOR,
+  IPHONE_CAMERA_BLEND_IN,
+  ORBIT_CAMERA_BLEND_IN,
+  ORBIT_COMPONENT,
+  ORBIT_PARAM_IDS,
+  VIRTUAL_CAMERA_ACTOR,
+} from './cameras';
 import { SCENE_VERSION, type Entity, type Quat, type Scene, type Transform } from './types';
 
 /**
@@ -20,6 +34,9 @@ export const DEFAULT_ENTITY_IDS = {
   grid: 'grid',
   captureSource: 'capture-source',
   sun: 'sun',
+  mainCamera: 'main-camera',
+  iphoneCamera: 'iphone-camera',
+  orbitCamera: 'orbit-camera',
 } as const;
 
 /** T414: the default directional light shines FROM this world direction (unnormalised). */
@@ -43,6 +60,79 @@ export const FREE_PARTICLES_LANE = 'free-particles';
 
 export function identityTransform(): Transform {
   return { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] };
+}
+
+/** The Camera actor's default data (live = none). */
+export function defaultCameraData(live: string | null = null) {
+  return {
+    live,
+    blend: DEFAULT_CAMERA_BLEND,
+    fov: DEFAULT_CAMERA_FOV,
+    near: DEFAULT_CAMERA_NEAR,
+    far: DEFAULT_CAMERA_FAR,
+  };
+}
+
+/** A Virtual Camera's default data (`blendIn: null` = the Camera's blend). */
+export function defaultVirtualCameraData(blendIn: number | null = null) {
+  return {
+    enabled: true,
+    fov: DEFAULT_CAMERA_FOV,
+    near: DEFAULT_CAMERA_NEAR,
+    far: DEFAULT_CAMERA_FAR,
+    blendIn,
+  };
+}
+
+/** The iPhone Camera's default data (lens and pose come from the capture). */
+export function defaultIphoneCameraData() {
+  return { enabled: true, blendIn: IPHONE_CAMERA_BLEND_IN };
+}
+
+/** The Orbit Camera's Orbit: on the `camera.orbit*` params, around the world origin, no lag. */
+export function defaultOrbitCameraOrbit() {
+  return {
+    target: null,
+    distance: { param: ORBIT_PARAM_IDS.distance },
+    yaw: { param: ORBIT_PARAM_IDS.yaw },
+    pitch: { param: ORBIT_PARAM_IDS.pitch },
+    lag: 0,
+  };
+}
+
+/**
+ * C401: the default cameras: Main Camera (live = the iPhone Camera), iPhone Camera, Orbit Camera,
+ * at the root with identity transforms (`ids` lets a migration pick free ids).
+ */
+export function defaultCameraEntities(
+  ids: { main: string; iphone: string; orbit: string } = {
+    main: DEFAULT_ENTITY_IDS.mainCamera,
+    iphone: DEFAULT_ENTITY_IDS.iphoneCamera,
+    orbit: DEFAULT_ENTITY_IDS.orbitCamera,
+  },
+): Entity[] {
+  const root = (id: string, name: string, actor: Entity['actor']): Entity => ({
+    id,
+    name,
+    parent: null,
+    transform: identityTransform(),
+    actor,
+    components: {},
+  });
+  return [
+    root(ids.main, 'Main Camera', { type: CAMERA_ACTOR, data: defaultCameraData(ids.iphone) }),
+    root(ids.iphone, 'iPhone Camera', {
+      type: IPHONE_CAMERA_ACTOR,
+      data: defaultIphoneCameraData(),
+    }),
+    {
+      ...root(ids.orbit, 'Orbit Camera', {
+        type: VIRTUAL_CAMERA_ACTOR,
+        data: defaultVirtualCameraData(ORBIT_CAMERA_BLEND_IN),
+      }),
+      components: { [ORBIT_COMPONENT]: defaultOrbitCameraOrbit() },
+    },
+  ];
 }
 
 export function defaultScene(): Scene {
@@ -79,6 +169,7 @@ export function defaultScene(): Scene {
         }),
         transform: { t: [0, 3, 0], r: rotationFromZ(DEFAULT_SUN_FROM), s: [1, 1, 1] },
       },
+      ...defaultCameraEntities(),
     ],
   };
 }

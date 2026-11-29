@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createCoreRegistry,
   defaultScene,
+  IPHONE_CAMERA_ACTOR,
   IPHONE_SOURCE_ACTOR,
   presetEntity,
   presetGroups,
@@ -43,6 +44,7 @@ describe('built-in extensions (A401)', () => {
       'Mesh',
       'Light',
       'Effects',
+      'Camera',
       'Input',
     ]);
     const e = presetEntity(
@@ -52,19 +54,54 @@ describe('built-in extensions (A401)', () => {
       'X',
       null,
     );
-    expect(validateScene({ version: 2, entities: [e] }, r).ok).toBe(true);
+    expect(validateScene({ version: 3, entities: [e] }, r).ok).toBe(true);
     expect(
       validateScene(
-        { version: 2, entities: [{ ...e, actor: { type: IPHONE_SOURCE_ACTOR, data: {} } }] },
+        { version: 3, entities: [{ ...e, actor: { type: IPHONE_SOURCE_ACTOR, data: {} } }] },
         r,
       ).ok,
     ).toBe(false);
   });
 
+  it('C401: iPhone registers iPhone Camera (capture camera, driven by capture) + its preset', () => {
+    const r = createCoreRegistry();
+    registerBuiltInExtensions(r);
+    expect(r.actors.get(IPHONE_CAMERA_ACTOR)).toMatchObject({
+      label: 'iPhone Camera',
+      owner: 'iphone',
+      camera: 'capture',
+      driven: 'capture',
+    });
+    const g = presetGroups(r).find((x) => x.group === 'Camera')!;
+    expect(g.presets.map((p) => p.id)).toEqual([
+      'camera',
+      'virtual-camera',
+      'orbit-camera',
+      'iphone-camera',
+    ]);
+    const e = presetEntity(
+      r,
+      r.presets.find((p) => p.id === 'iphone-camera')!,
+      'x',
+      'X',
+      null,
+    );
+    expect(e.actor.data).toEqual({ enabled: true, blendIn: 0.5 });
+    expect(validateScene({ version: 3, entities: [e] }, r).ok).toBe(true);
+    const bad = {
+      ...e,
+      actor: { type: IPHONE_CAMERA_ACTOR, data: { enabled: true, blendIn: -1 } },
+    };
+    expect(validateScene({ version: 3, entities: [bad] }, r).ok).toBe(false);
+  });
+
   it('the app registry has them; the default scene has no Missing type in the app', () => {
     expect(appSceneRegistry.actors.has(IPHONE_SOURCE_ACTOR)).toBe(true);
-    for (const e of defaultScene().entities)
+    for (const e of defaultScene().entities) {
       expect(appSceneRegistry.actors.has(e.actor.type)).toBe(true);
+      for (const c of Object.keys(e.components))
+        expect(appSceneRegistry.components.has(c)).toBe(true);
+    }
   });
 
   it('every registered actor type and sub-type has an icon drawing', () => {
@@ -73,6 +110,8 @@ describe('built-in extensions (A401)', () => {
       for (const s of a.subTypes)
         if (s.icon) expect(hasActorIcon(s.icon), `${a.id}/${s.id}`).toBe(true);
     }
+    for (const c of appSceneRegistry.components.values())
+      if (c.icon) expect(hasActorIcon(c.icon), c.id).toBe(true);
     expect(hasActorIcon('missing')).toBe(true);
   });
 

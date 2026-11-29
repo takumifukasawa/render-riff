@@ -18,7 +18,7 @@ const ent = (id: string, parent: string | null = null): Entity => ({
   actor: { type: 'empty', data: {} },
   components: {},
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 2, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 3, entities });
 
 describe('validateScene', () => {
   it('accepts a good scene (with components and source)', () => {
@@ -28,7 +28,7 @@ describe('validateScene', () => {
       sub: 'point',
       data: { color: [1, 1, 1], intensity: { param: 'x.y' } },
     };
-    a.components.camera = { fov: 1, near: 0.1, far: 100, role: 'game' };
+    a.components['follow'] = { target: 'b', positionLag: 0, rotationLag: 0.5 };
     a.source = 'prefab:lamp';
     expect(validateScene(scene(a, ent('b', 'a')))).toEqual({
       ok: true,
@@ -38,7 +38,7 @@ describe('validateScene', () => {
   it.each<[string, unknown, RegExp]>([
     ['not an object', 3, /not an object/],
     ['a wrong version', { version: 1, entities: [] }, /version/],
-    ['entities not an array', { version: 2, entities: {} }, /array/],
+    ['entities not an array', { version: 3, entities: {} }, /array/],
     ['a duplicate id', scene(ent('a'), ent('a')), /duplicate/],
     ['a missing parent', scene(ent('a', 'x')), /does not exist/],
     ['a parent cycle', scene(ent('a', 'b'), ent('b', 'a')), /cycle/],
@@ -125,17 +125,18 @@ describe('validateScene', () => {
       /intensity/,
     ],
     ['a light with castShadows 1', { light: { ...light, castShadows: 1 } }, /castShadows/],
-    ['a camera without fields', { camera: {} }, /camera\.fov/],
+    ['an orbit without fields', { orbit: {} }, /orbit\.target/],
     [
-      'a camera with an unknown role',
-      { camera: { fov: 1, near: 0.1, far: 100, role: 'x' } },
-      /camera\.role/,
+      'an orbit with a string yaw',
+      { orbit: { target: null, distance: 1, yaw: 'x', pitch: 0, lag: 0 } },
+      /orbit\.yaw/,
     ],
     [
-      'a camera with a string near',
-      { camera: { fov: 1, near: '0', far: 1, role: 'game' } },
-      /near/,
+      'a follow with a negative lag',
+      { follow: { target: 'a', positionLag: -1, rotationLag: 0 } },
+      /follow\.positionLag/,
     ],
+    ['a legacy camera component (C401: an actor type now)', { camera: {} }, /actor type/],
     ['an output without fields', { output: {} }, /output\.camera/],
     [
       'an output with a bad resolution',
@@ -180,7 +181,10 @@ describe('validateScene', () => {
         light: { kind: 'point', color: [0, 0, 0], intensity: { param: 'x.y' }, castShadows: false },
       },
     ],
-    ['a game camera', { camera: { fov: { param: 'cam.fov' }, near: 0.1, far: 100, role: 'game' } }],
+    [
+      'an orbit on params',
+      { orbit: { target: null, distance: 4, yaw: { param: 'camera.orbitYaw' }, pitch: 0, lag: 0 } },
+    ],
     ['an output', { output: { camera: 'cam', resolution: 'native', scale: 0.5 } }],
   ])('accepts %s', (_what, components) => {
     expect(validateScene(withComponents(components)).ok).toBe(true);
@@ -208,9 +212,9 @@ describe('scene file envelope', () => {
       JSON.stringify({
         kind: 'render-riff.scene',
         version: 2,
-        scene: { version: 3, entities: [] },
+        scene: { version: 4, entities: [] },
       }),
-      /newer scene version 3/,
+      /newer scene version 4/,
     ],
     [
       'an invalid scene',

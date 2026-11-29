@@ -16,6 +16,7 @@ import {
   componentTypeDef,
   isMissingActor,
   isPlainObject,
+  nextLive,
   SceneOpError,
   switchedSubActor,
   type Scene,
@@ -247,6 +248,19 @@ export function setActorSubType(s: EditorScene, id: string, sub: string): boolea
     return false;
   }
   return setEntityValue(s, id, ['actor'], actor, 'Set type');
+}
+
+/**
+ * C401: commands `camera.next` / `camera.previous` / `camera.live <name>`: set the rendering
+ * Camera's Live (`actor.data.live`) to the next / previous enabled virtual camera in hierarchy
+ * order, or to the one named `name` (packages/scene `nextLive`). One undo step (a scene edit: it
+ * is saved with the scene and syncs to the output like any edit). False when nothing changes.
+ */
+export function stepCameraLive(s: EditorScene, how: { step: 1 | -1 } | { name: string }): boolean {
+  const r = nextLive(s.doc.scene, appSceneRegistry, how);
+  if (!r) return false;
+  const name = s.doc.scene.entities.find((e) => e.id === r.live)?.name ?? r.live;
+  return setEntityValue(s, r.camera, ['actor', 'data', 'live'], r.live, `Live: ${name}`);
 }
 
 /** A401: add a registered component (its default data) to an authored entity: one step. */

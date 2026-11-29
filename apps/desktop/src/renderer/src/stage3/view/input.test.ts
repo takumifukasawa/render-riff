@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { freeCameraKey, isEditableTarget, isViewSwitch, stage3ActionKey } from './input';
+import {
+  freeCameraKey,
+  isEditableTarget,
+  isViewSwitch,
+  stage3ActionKey,
+  VIEW_SWITCH_COMMAND,
+} from './input';
 
 const k = (
   key: string,
@@ -13,13 +19,15 @@ const k = (
 });
 
 describe('stage-3 shortcuts', () => {
-  it('V switches only outside text fields; Cmd/Ctrl+Shift+V always', () => {
+  it('plain V (camera.next) only outside text fields; the modified chords are keymap rows', () => {
     expect(isViewSwitch(k('v'), false)).toBe(true);
-    expect(isViewSwitch(k('V'), false)).toBe(true);
     expect(isViewSwitch(k('v'), true)).toBe(false);
     expect(isViewSwitch(k('v', { meta: true }), false)).toBe(false); // Cmd+V = paste
-    expect(isViewSwitch(k('v', { meta: true, shift: true }), true)).toBe(true);
+    // C401: Cmd/Ctrl+Shift+V (camera.next) / +Alt (camera.previous) are commands/keymap.ts rows
+    expect(isViewSwitch(k('v', { meta: true, shift: true }), true)).toBe(false);
+    expect(isViewSwitch(k('V', { shift: true }), false)).toBe(false);
     expect(isViewSwitch(k('v', { alt: true }), false)).toBe(false);
+    expect(VIEW_SWITCH_COMMAND).toBe('camera.next');
   });
 
   it('recognises editable targets', () => {

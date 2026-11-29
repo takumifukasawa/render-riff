@@ -9,15 +9,25 @@
  * shows a read-only summary (or an Enabled toggle when its data has `enabled`). Every typed entry
  * is one transaction, every drag-scrub one coalesced transaction (Escape cancels it).
  * Runtime-layer entities are shown read-only; a Missing actor (0015) too, except its name.
+ *
+ * C401 cameras: Camera (Live = a virtual camera of the scene, default blend, lens), Virtual Camera
+ * (enabled, lens, blend-in), the capture camera (the iPhone Camera: enabled, blend-in, lens from
+ * the capture; "Driven by capture" in Transform, read-only), Orbit (target, distance / yaw / pitch
+ * as numbers or `param <id>`, lag) and Follow (target, lags); the "Camera warnings" section lists
+ * what breaks the line-up with the real image (packages/scene `cameraWarnings`).
  */
 import { useRef, useState, type ReactNode } from 'react';
 import {
   actorLabel,
   actorIcon,
   componentEnabled,
+  DEFAULT_CAMERA_BLEND,
   isMissingActor,
   isSdfMapFile,
+  mainCamera,
+  sceneCameraList,
   type Entity,
+  type JsonObject,
   type ScenePath,
 } from '@render-riff/scene';
 import { ActorIcon } from '../hierarchy/actor-icons';
@@ -43,6 +53,9 @@ import type { EditorScene } from '../scene/scene-store';
 import { buttonClass, FIELD_CLASS, Row, Toggle } from './controls';
 import {
   ADD_COMPONENT_ROW,
+  CAMERA_WARNINGS_ROW,
+  CAPTURE_CAMERA_SECTION,
+  DRIVEN_ROW,
   componentSummary,
   createComponentSections,
   ENABLED_KEYWORDS,
@@ -499,6 +512,359 @@ const enabledRow = (type: string) => ({
   render: (ctx: EntityRowCtx) => <EnabledToggle ctx={ctx} type={type} />,
 });
 
+/** C401: an entity id (or null) chosen from the scene's entities (`none` = the null label). */
+function EntityPick(p: {
+  ctx: EntityRowCtx;
+  path: ScenePath;
+  value: unknown;
+  options: readonly Entity[];
+  none: string;
+  label: string;
+  testId: string;
+}) {
+  const v = typeof p.value === 'string' ? p.value : '';
+  const known = v === '' || p.options.some((e) => e.id === v);
+  return (
+    <select
+      aria-label={p.label}
+      data-testid={p.testId}
+      className={`${FIELD_CLASS} w-full min-w-0`}
+      value={v}
+      disabled={p.ctx.readOnly}
+      onChange={(ev) =>
+        void setEntityValue(
+          p.ctx.store,
+          p.ctx.entity.id,
+          p.path,
+          ev.target.value === '' ? null : ev.target.value,
+          `Set ${p.label}`,
+        )
+      }
+    >
+      <option value="">{p.none}</option>
+      {!known && <option value={v}>{`${v} (not in the scene)`}</option>}
+      {p.options.map((e) => (
+        <option key={e.id} value={e.id}>
+          {e.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** C401: a number at `data[key]` of the actor (`component` absent) or of a component. */
+function DataNumber(p: {
+  ctx: EntityRowCtx;
+  component?: string;
+  field: string;
+  fallback: number;
+  step: number;
+  precision: number;
+  label: string;
+  testId: string;
+}) {
+  const data = (p.component ? p.ctx.entity.components[p.component] : p.ctx.entity.actor.data) as
+    JsonObject | undefined;
+  const v = data?.[p.field];
+  const base: ScenePath = p.component ? ['components', p.component] : ['actor', 'data'];
+  if (typeof v === 'object' && v !== null && typeof (v as { param?: unknown }).param === 'string')
+    return (
+      <span
+        className="text-vj-panel-fg min-w-0 truncate font-mono text-xs"
+        data-testid={`${p.testId}-param`}
+        title="Driven by this param (MIDI / mouse / palette)"
+      >
+        {`param ${(v as { param: string }).param}`}
+      </span>
+    );
+  return (
+    <SceneNumber
+      ctx={p.ctx}
+      path={[...base, p.field]}
+      value={typeof v === 'number' ? v : p.fallback}
+      step={p.step}
+      precision={p.precision}
+      label={p.label}
+      testId={p.testId}
+    />
+  );
+}
+
+/** C401: a virtual camera's blend-in seconds, or "the Camera's" (null). */
+function BlendInRow({ ctx }: { ctx: EntityRowCtx }) {
+  const v = ctx.entity.actor.data['blendIn'];
+  const cam = mainCamera(ctx.store.doc.scene, appSceneRegistry);
+  const camBlend = cam?.actor.data['blend'];
+  const fallback = typeof camBlend === 'number' ? camBlend : DEFAULT_CAMERA_BLEND;
+  const path: ScenePath = ['actor', 'data', 'blendIn'];
+  if (typeof v !== 'number')
+    return (
+      <button
+        type="button"
+        className={buttonClass(false)}
+        data-testid="inspector-camera-blend-in-default"
+        title="Uses the Camera's blend; click to set this camera's own"
+        disabled={ctx.readOnly}
+        onClick={() =>
+          void setEntityValue(ctx.store, ctx.entity.id, path, fallback, 'Set blend-in')
+        }
+      >
+        {`Camera's (${fallback} s)`}
+      </button>
+    );
+  return (
+    <div className="flex w-full min-w-0 items-center gap-1">
+      <SceneNumber
+        ctx={ctx}
+        path={path}
+        value={v}
+        step={0.05}
+        precision={2}
+        label="Blend-in seconds"
+        testId="inspector-camera-blend-in"
+      />
+      <button
+        type="button"
+        className={buttonClass(false)}
+        data-testid="inspector-camera-blend-in-reset"
+        title="Use the Camera's blend"
+        disabled={ctx.readOnly}
+        onClick={() => void setEntityValue(ctx.store, ctx.entity.id, path, null, 'Reset blend-in')}
+      >
+        Camera's
+      </button>
+    </div>
+  );
+}
+
+const lensRows = (prefix: string) => [
+  {
+    key: `${prefix}-fov`,
+    label: 'FOV (vertical deg)',
+    keywords: ['lens', 'field of view', 'zoom'],
+    render: (ctx: EntityRowCtx) => (
+      <DataNumber
+        ctx={ctx}
+        field="fov"
+        fallback={40}
+        step={0.5}
+        precision={1}
+        label="FOV"
+        testId={`inspector-${prefix}-fov`}
+      />
+    ),
+  },
+  {
+    key: `${prefix}-near`,
+    label: 'Near',
+    keywords: ['lens', 'clip'],
+    render: (ctx: EntityRowCtx) => (
+      <DataNumber
+        ctx={ctx}
+        field="near"
+        fallback={0.05}
+        step={0.01}
+        precision={3}
+        label="Near"
+        testId={`inspector-${prefix}-near`}
+      />
+    ),
+  },
+  {
+    key: `${prefix}-far`,
+    label: 'Far',
+    keywords: ['lens', 'clip'],
+    render: (ctx: EntityRowCtx) => (
+      <DataNumber
+        ctx={ctx}
+        field="far"
+        fallback={100}
+        step={1}
+        precision={1}
+        label="Far"
+        testId={`inspector-${prefix}-far`}
+      />
+    ),
+  },
+];
+
+const blendInRow = {
+  key: 'camera-blend-in',
+  label: 'Blend-in (s)',
+  keywords: ['blend', 'transition', 'live'],
+  render: (ctx: EntityRowCtx) => <BlendInRow ctx={ctx} />,
+};
+
+/** C401: a mover component's target (an entity of the scene other than itself). */
+const targetRow = (component: string, none: string) => ({
+  key: `${component}-target`,
+  label: 'Target',
+  keywords: ['follow', 'look at', 'pivot'],
+  render: (ctx: EntityRowCtx) => (
+    <EntityPick
+      ctx={ctx}
+      path={['components', component, 'target']}
+      value={ctx.entity.components[component]?.['target']}
+      options={ctx.store.doc.scene.entities.filter((e) => e.id !== ctx.entity.id)}
+      none={none}
+      label={`${component} target`}
+      testId={`inspector-${component}-target`}
+    />
+  ),
+});
+
+const componentNumber = (
+  component: string,
+  field: string,
+  label: string,
+  o: { fallback: number; step: number; precision: number; keywords?: string[] },
+) => ({
+  key: `${component}-${field}`,
+  label,
+  ...(o.keywords ? { keywords: o.keywords } : {}),
+  render: (ctx: EntityRowCtx) => (
+    <DataNumber
+      ctx={ctx}
+      component={component}
+      field={field}
+      fallback={o.fallback}
+      step={o.step}
+      precision={o.precision}
+      label={`${component} ${label}`}
+      testId={`inspector-${component}-${field}`}
+    />
+  ),
+});
+
+function registerCameraSections(r: ComponentSectionRegistry<EntityRowRender>): void {
+  registerComponentSection(r, {
+    type: 'camera',
+    title: 'Camera',
+    rows: [
+      {
+        key: 'camera-live',
+        label: 'Live',
+        keywords: ['virtual camera', 'switch', 'cut'],
+        render: (ctx) => (
+          <EntityPick
+            ctx={ctx}
+            path={['actor', 'data', 'live']}
+            value={ctx.entity.actor.data['live']}
+            options={sceneCameraList(ctx.store.doc.scene, appSceneRegistry).virtuals.map(
+              (v) => v.entity,
+            )}
+            none="(first usable)"
+            label="Live camera"
+            testId="inspector-camera-live"
+          />
+        ),
+      },
+      {
+        key: 'camera-blend',
+        label: 'Blend (s)',
+        keywords: ['transition', 'default'],
+        render: (ctx) => (
+          <DataNumber
+            ctx={ctx}
+            field="blend"
+            fallback={DEFAULT_CAMERA_BLEND}
+            step={0.05}
+            precision={2}
+            label="Default blend seconds"
+            testId="inspector-camera-blend"
+          />
+        ),
+      },
+      ...lensRows('camera'),
+    ],
+  });
+  registerComponentSection(r, {
+    type: 'virtualCamera',
+    title: 'Virtual Camera',
+    rows: [enabledRow('virtualCamera'), blendInRow, ...lensRows('vcam')],
+  });
+  // the iPhone Camera (any `camera: 'capture'` type without its own section)
+  registerComponentSection(r, {
+    type: CAPTURE_CAMERA_SECTION,
+    title: 'Capture camera',
+    rows: [
+      {
+        key: 'capture-camera-enabled',
+        label: 'Enabled',
+        keywords: ENABLED_KEYWORDS,
+        render: (ctx) => <EnabledToggle ctx={ctx} type="capture-camera" />,
+      },
+      blendInRow,
+      {
+        key: 'capture-camera-lens',
+        label: 'Lens',
+        keywords: ['fov', 'intrinsics'],
+        render: () => (
+          <span className="text-vj-panel-fg-muted text-xs" data-testid="inspector-capture-lens">
+            From the capture (the phone's intrinsics)
+          </span>
+        ),
+      },
+    ],
+  });
+  registerComponentSection(r, {
+    type: 'orbit',
+    title: 'Orbit',
+    rows: [
+      targetRow('orbit', '(world origin)'),
+      componentNumber('orbit', 'distance', 'Distance', { fallback: 4, step: 0.05, precision: 2 }),
+      componentNumber('orbit', 'yaw', 'Yaw (deg)', { fallback: 0, step: 0.5, precision: 1 }),
+      componentNumber('orbit', 'pitch', 'Pitch (deg)', { fallback: 0, step: 0.5, precision: 1 }),
+      componentNumber('orbit', 'lag', 'Lag (s)', {
+        fallback: 0,
+        step: 0.01,
+        precision: 2,
+        keywords: ['smooth', 'damping'],
+      }),
+    ],
+  });
+  registerComponentSection(r, {
+    type: 'follow',
+    title: 'Follow',
+    rows: [
+      targetRow('follow', '(none)'),
+      componentNumber('follow', 'positionLag', 'Position lag (s)', {
+        fallback: 0,
+        step: 0.01,
+        precision: 2,
+        keywords: ['smooth', 'damping'],
+      }),
+      componentNumber('follow', 'rotationLag', 'Rotation lag (s)', {
+        fallback: 0,
+        step: 0.01,
+        precision: 2,
+        keywords: ['smooth', 'damping'],
+      }),
+    ],
+  });
+}
+
+/** C401: "Driven by capture": the transform is the runtime pose (not saved, not editable). */
+function DrivenRow({ by }: { by: string }) {
+  return (
+    <span className="text-vj-panel-fg-muted text-xs" data-testid="inspector-transform-driven">
+      {`Driven by ${by} (runtime pose, not saved)`}
+    </span>
+  );
+}
+
+function CameraWarnings({ warnings }: { warnings: readonly string[] }) {
+  return (
+    <ul className="flex w-full min-w-0 flex-col gap-0.5" data-testid="inspector-camera-warnings">
+      {warnings.map((w) => (
+        <li key={w} role="status" className="bg-amber-950 px-1 py-0.5 text-xs text-amber-100">
+          {w}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 let appSections: ComponentSectionRegistry<EntityRowRender> | null = null;
 
 /**
@@ -695,6 +1061,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
       enabledRow('particles'),
     ],
   });
+  registerCameraSections(appSections);
   return appSections;
 }
 
@@ -718,7 +1085,13 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
   const b = section.entity;
   if (!b) return null;
   // A401: a Missing actor (0015) can only be renamed (and moved / deleted in the Hierarchy)
-  const ctx = b.missing && key !== 'entity-name' ? { ...ctx0, readOnly: true } : ctx0;
+  // C401: a driven transform (the iPhone Camera) is read-only: the runtime pose drives it
+  const ctx =
+    (b.missing && key !== 'entity-name') || b.driven !== undefined
+      ? { ...ctx0, readOnly: true }
+      : ctx0;
+  if (key === DRIVEN_ROW && b.driven !== undefined) return <DrivenRow by={b.driven} />;
+  if (key === CAMERA_WARNINGS_ROW && b.warnings) return <CameraWarnings warnings={b.warnings} />;
   if (b.component === null && b.actor === undefined) return FIXED_ROWS[key]?.(ctx) ?? null;
   if (b.component !== null && key === REMOVE_COMPONENT_ROW)
     return <RemoveComponentRow ctx={ctx} type={b.component} />;
@@ -736,7 +1109,7 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
       </span>
     );
   }
-  const def = getComponentSections().sections.get(b.component ?? b.actor ?? '');
+  const def = getComponentSections().sections.get(b.sectionType ?? b.component ?? b.actor ?? '');
   return def?.rows.find((r) => r.key === key)?.render(ctx) ?? null;
 }
 

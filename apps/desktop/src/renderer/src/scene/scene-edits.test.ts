@@ -23,6 +23,7 @@ import {
   setActorSubType,
   setComponentEnabled,
   setEntityValue,
+  stepCameraLive,
 } from './scene-edits';
 import { cubeEntity } from './scene-tree';
 import {
@@ -38,7 +39,7 @@ import {
 } from './scene-store';
 import { editorSceneKey, subscribeEditorSceneView } from './use-editor-scene';
 
-const scene = (...entities: Entity[]): Scene => ({ version: 2, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 3, entities });
 const make = (s: Scene = scene()) => {
   const store = createEditorScene('main', s);
   const changes: SceneChange[] = [];
@@ -96,10 +97,10 @@ describe('scene edits (SC03)', () => {
     expect(setActorSubType(store, 'grid', 'x')).toBe(false); // no sub-types
     undoEditorScene(store);
     expect(sun()).toEqual(before);
-    // no addable component is registered yet (C401 adds Orbit / Follow); legacy ones are not
-    expect(addComponent(store, 'grid', 'camera')).toBe(true); // registered: allowed by code
-    expect(Object.keys(byId(store.doc.scene, 'grid').components)).toEqual(['camera']);
-    expect(removeComponent(store, 'grid', 'camera')).toBe(true);
+    // C401: Orbit / Follow are addable components (any actor)
+    expect(addComponent(store, 'grid', 'follow')).toBe(true);
+    expect(Object.keys(byId(store.doc.scene, 'grid').components)).toEqual(['follow']);
+    expect(removeComponent(store, 'grid', 'follow')).toBe(true);
     expect(byId(store.doc.scene, 'grid').components).toEqual({});
     expect(addComponent(store, 'grid', 'nope')).toBe(false);
     expect(store.doc.undo).toHaveLength(2);
@@ -156,7 +157,7 @@ describe('scene edits (SC03)', () => {
     expect(c).toBeTruthy();
   });
 
-  it('Add > Light / Grid / Particles / iPhone Source (R412): a deleted default comes back as it was', () => {
+  it('Add > Light / Grid / Particles / iPhone Source / cameras (R412): a deleted default comes back as it was', () => {
     const { store } = make(defaultScene());
     const def = (id: string) => structuredClone(byId(defaultScene(), id));
     const kinds = [
@@ -164,15 +165,25 @@ describe('scene edits (SC03)', () => {
       ['grid', DEFAULT_ENTITY_IDS.grid, 'Grid'],
       ['particles', DEFAULT_ENTITY_IDS.particles, 'Particles'],
       ['iphone-source', DEFAULT_ENTITY_IDS.captureSource, 'iPhone Source'],
+      ['iphone-camera', DEFAULT_ENTITY_IDS.iphoneCamera, 'iPhone Camera'],
+      ['orbit-camera', DEFAULT_ENTITY_IDS.orbitCamera, 'Orbit Camera'],
     ] as const;
     for (const [, id] of kinds) expect(deleteEntities(store, [id])).toBe(true);
+    // C401: the Main Camera comes back with its id; its Live starts empty (first usable)
+    expect(deleteEntities(store, [DEFAULT_ENTITY_IDS.mainCamera])).toBe(true);
     expect(store.doc.scene.entities).toHaveLength(0);
+    expect(addEntity(store, 'camera', null)).toBe(DEFAULT_ENTITY_IDS.mainCamera);
+    expect(byId(store.doc.scene, DEFAULT_ENTITY_IDS.mainCamera).actor).toMatchObject({
+      type: 'camera',
+      data: { live: null },
+    });
+    expect(deleteEntities(store, [DEFAULT_ENTITY_IDS.mainCamera])).toBe(true);
     for (const [kind, id, label] of kinds) {
       // the default's own id is free again: the entity is the default one (id, transform, actor)
       expect(addEntity(store, kind, null)).toBe(id);
       expect(byId(store.doc.scene, id)).toEqual({ ...def(id), name: label });
     }
-    expect(store.doc.undo).toHaveLength(8); // one step each
+    expect(store.doc.undo).toHaveLength(15); // one step each
     // a second one: a fresh (never reserved) id, a unique name, the same components
     const reserved = new Set<string>(Object.values(DEFAULT_ENTITY_IDS));
     for (const [kind, id, label] of kinds) {
@@ -184,7 +195,26 @@ describe('scene edits (SC03)', () => {
       expect(e.components).toEqual(def(id).components);
     }
     undoEditorScene(store);
-    expect(store.doc.scene.entities).toHaveLength(7);
+    expect(store.doc.scene.entities).toHaveLength(11);
+  });
+
+  it('C401: camera.next / previous / live <name> set the Main Camera Live (one step each)', () => {
+    const { store } = make(defaultScene());
+    const live = () => byId(store.doc.scene, DEFAULT_ENTITY_IDS.mainCamera).actor.data['live'];
+    expect(live()).toBe(DEFAULT_ENTITY_IDS.iphoneCamera);
+    expect(stepCameraLive(store, { step: 1 })).toBe(true);
+    expect(live()).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
+    expect(stepCameraLive(store, { step: 1 })).toBe(true); // wraps
+    expect(live()).toBe(DEFAULT_ENTITY_IDS.iphoneCamera);
+    expect(stepCameraLive(store, { step: -1 })).toBe(true);
+    expect(live()).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
+    expect(stepCameraLive(store, { name: 'iPhone Camera' })).toBe(true);
+    expect(live()).toBe(DEFAULT_ENTITY_IDS.iphoneCamera);
+    expect(stepCameraLive(store, { name: 'iPhone Camera' })).toBe(false); // already live
+    expect(stepCameraLive(store, { name: 'nope' })).toBe(false);
+    expect(store.doc.undo).toHaveLength(4);
+    undoEditorScene(store);
+    expect(live()).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
   });
 
   it('Add > Point Light: a point light above the origin; under a parent when given', () => {

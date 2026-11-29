@@ -57,7 +57,10 @@ function entityOf(view: EditorSceneView | null, item: SelectionItem) {
 function entitySectionsOf(view: EditorSceneView | null): SelectionSectionsOf {
   return (item) => {
     const found = entityOf(view, item);
-    return found ? entitySectionSpecs(found.entity, getComponentSections(), appSceneRegistry) : [];
+    // C401: with the scene, so a camera that breaks the real-image line-up shows its warnings
+    return found && view
+      ? entitySectionSpecs(found.entity, getComponentSections(), appSceneRegistry, view.scene)
+      : [];
   };
 }
 

@@ -10,7 +10,8 @@
  *                          (`view` 'game' default, or 'scene': the scene view's last camera, SC02)
  *     sampleColors()       one frame's canvas pixels classified by colour (cube / marker / hand),
  *                          read inside the letterbox rect (so u, v are render-target 0..1 too)
- *     setMode('phone' | 'free'), setFreeThrottle(v) (free-particles lane), frameTimes(reset?) -> submit -> GPU-done wall ms per frame
+ *     cameras()            C401 the Main Camera's live (id / name), mode, background weight, blend weight
+ *     setFreeThrottle(v) (free-particles lane), frameTimes(reset?) -> submit -> GPU-done wall ms per frame
  *     sceneCamera()        the scene view's camera-to-world (T421), null while closed
  *     gameCamera()         the game view's camera-to-world of its last frame (SC02)
  *     meshes()             SC02 scene mesh pass stats (instances, rebuilds, uploads, capacity)
@@ -28,6 +29,7 @@
  * only moment a WebGPU canvas can be read back with drawImage.
  */
 import { setParamAny } from '@render-riff/params';
+import { ORBIT_PARAM_IDS } from '@render-riff/scene';
 import { lookFreeParticlesPass, type FreeParticlesPass } from '@render-riff/vfx';
 import { mat4, transformPoint } from './camera/mat4';
 import type { Stage3View } from './view/stage3-view';
@@ -40,8 +42,6 @@ import {
   canvasRectStage3View,
   sceneStage3View,
 } from './view/stage3-view';
-import { cameraToWorldFreeCamera } from './camera/free-camera';
-import { setModeCameraRig } from './camera/camera-rig';
 import { statsMeshPass, type MeshPassStats } from './scene/mesh-pass';
 import {
   statsSdfPass,
@@ -78,17 +78,26 @@ export interface Stage3TestHook {
     view?: 'game' | 'scene',
   ): { u: number; v: number; distance: number } | null;
   sampleColors(): Promise<ColorSample>;
-  setMode(mode: 'phone' | 'free'): void;
+  /** C401: the Main Camera's effective live camera and the blend (set live with a scene edit). */
+  cameras(): {
+    live: string | null;
+    liveName: string | null;
+    mode: 'phone' | 'free';
+    background: number;
+    blend: number;
+  };
   /** Throttle of the free-particles lane (the 1M stage-1 particles drawn in the stage-3 view). */
   setFreeThrottle(v: number): void;
   /** World offset the free-particles cloud is drawn at (the anchor + the offset params), m. */
   freeOffset(): [number, number, number];
-  /** The free camera's world position (m). */
-  freeCameraPosition(): [number, number, number];
   frameTimes(reset?: boolean): number[];
   /** The scene view's camera (cameraToWorld of its last frame), null while it is closed (T421). */
   sceneCamera(): number[] | null;
-  /** V401: place the scene view's orbit camera (and the game view's free camera with `game`). */
+  /**
+   * V401: place the scene view's orbit camera; `game` (C401): the Orbit Camera's params
+   * (`camera.orbitYaw` / `orbitPitch` / `orbitDistance`; radians here, the target is ignored:
+   * the default Orbit Camera orbits the origin).
+   */
   setViewCamera(
     which: 'scene' | 'game',
     state: { target: [number, number, number]; yaw: number; pitch: number; distance: number },
@@ -215,15 +224,17 @@ export function installStage3TestHook(
           });
         };
       }),
-    setMode: (m) => setModeCameraRig(view.rig, m),
+    cameras: () => ({
+      live: view.cameras.live,
+      liveName: view.state.liveName,
+      mode: view.cameras.mode,
+      background: view.state.firstPersonWeight,
+      blend: view.cameras.blend.w,
+    }),
     setFreeThrottle: (v) => setParamAny(free.params, 'throttle', v),
     freeOffset: () => {
       const o = lookFreeParticlesPass(free).offset;
       return [o[0]!, o[1]!, o[2]!];
-    },
-    freeCameraPosition: () => {
-      const m = cameraToWorldFreeCamera(view.rig.free);
-      return [m[12]!, m[13]!, m[14]!];
     },
     frameTimes: (reset = false) => {
       view.frameGpuWallMs ??= [];
@@ -232,15 +243,20 @@ export function installStage3TestHook(
       return out;
     },
     setViewCamera: (which, s) => {
-      const cam = which === 'scene' ? view.sceneCamera : view.rig;
-      const free = which === 'scene' ? view.sceneCamera.free : view.rig.free;
-      Object.assign(free.state, {
+      if (which === 'game') {
+        const deg = 180 / Math.PI;
+        view.o.setParam?.(ORBIT_PARAM_IDS.yaw, s.yaw * deg);
+        view.o.setParam?.(ORBIT_PARAM_IDS.pitch, s.pitch * deg);
+        view.o.setParam?.(ORBIT_PARAM_IDS.distance, s.distance);
+        return;
+      }
+      Object.assign(view.sceneCamera.free.state, {
         target: [...s.target],
         yaw: s.yaw,
         pitch: s.pitch,
         distance: s.distance,
       });
-      if (which === 'scene') (cam as typeof view.sceneCamera).framed = true;
+      view.sceneCamera.framed = true;
     },
     sceneCamera: () => {
       const c = sceneStage3View(view)?.lastCam();

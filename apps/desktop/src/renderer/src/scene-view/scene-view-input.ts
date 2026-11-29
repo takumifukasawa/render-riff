@@ -16,6 +16,8 @@
  * drag). Keys this handler used get preventDefault (the panel then stops them from reaching the
  * window-level stage-3 pad).
  */
+import { execCommand } from '../commands/registry';
+import { getWindowCommands } from '../commands/window-commands';
 import type { Stage3Input } from '../host/protocol';
 import { isEditableTarget } from '../stage3/view/input';
 import type { GizmoLayout, Handle, Ray, Snap } from './gizmo-math';
@@ -217,6 +219,7 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
     if (!a) return;
     e.preventDefault();
     if (a.kind === 'input') d.send(a.input);
+    else if (a.kind === 'command') execCommand(getWindowCommands(), a.command);
     else if (a.kind === 'toggleSpace') d.toggleSpace();
     // 'tool' (W): the Move tool is the only tool and always on; 'swallow': nothing
   };

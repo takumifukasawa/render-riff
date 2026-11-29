@@ -4,15 +4,16 @@
  *
  * - Cmd/Ctrl+Shift+<STAGE3_TOGGLE_KEY>: show / hide the stage-3 view (command `stage3.toggle`,
  *   bound in commands/keymap.ts; not here).
- * - V (when no text field / editor has focus) or Cmd/Ctrl+Shift+V (always): phone <-> free view.
- * - Free camera: left drag = orbit, right drag or Shift+left drag = pan, wheel = zoom;
- *   keys (no text focus) W/S = dolly, A/D = orbit, Q/E = up/down, F = re-frame the phone.
+ * - V (when no text field / editor has focus): command `camera.next` (C401: the Main Camera's
+ *   next virtual camera; Cmd/Ctrl+Shift+V and +Alt (previous) are keymap rows, commands/keymap.ts).
+ * - Game view camera (C401): the input goes to the LIVE camera's Orbit params (scene-cameras.ts
+ *   `applyOrbitInput`): left drag = yaw / pitch, wheel = distance, A/D = yaw, W/S = distance.
+ *   Right / Shift drag (pan), Q/E and F are the Scene view's free camera only.
  * - Any view (no text focus, no modifiers): C = place the M2 cube in front of the phone (again =
  *   re-place), B = cycle the background debug view (off / depth / occlusion / points), O = cycle
  *   the orientation mode (landscape / lock / 4-way).
  */
-import type { CameraMode, CameraRig } from '../camera/camera-rig';
-import { toggleCameraRig, modeCameraRig, reframeCameraRig } from '../camera/camera-rig';
+import type { CameraMode } from '../camera/camera-rig';
 import type { FreeCamera } from '../camera/free-camera';
 import {
   dollyFreeCamera,
@@ -27,12 +28,17 @@ const mod = (e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>): boolean =>
 
 type KeyLike = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>;
 
-/** `editable`: the event target is a text input / contenteditable (the code editor). */
+/**
+ * The plain V key (`editable`: the event target is a text input / contenteditable, the code
+ * editor): command `camera.next`. The modified chords are keymap rows (they work in text too).
+ */
 export function isViewSwitch(e: KeyLike, editable: boolean): boolean {
-  if (e.key.toLowerCase() !== 'v' || e.altKey) return false;
-  if (mod(e)) return Boolean(e.shiftKey);
-  return !editable && !e.shiftKey;
+  if (e.key.toLowerCase() !== 'v' || e.altKey || mod(e) || e.shiftKey) return false;
+  return !editable;
 }
+
+/** The command the plain V key runs (C401; was the phone / free switch). */
+export const VIEW_SWITCH_COMMAND = 'camera.next';
 
 export function isEditableTarget(t: EventTarget | null): boolean {
   const el = t as (HTMLElement & { isContentEditable?: boolean }) | null;
@@ -83,9 +89,9 @@ export function stage3ActionKey(e: KeyLike, editable: boolean): Stage3Action | n
   }
 }
 
-/** What `applyStage3Input` drives: the rig and the view-independent key actions. */
+/** What `applyStage3Input` drives: the game camera (C401: the live Orbit) and the key actions. */
 export interface Stage3InputTarget {
-  rig: CameraRig;
+  camera(i: Stage3Input): void;
   act(a: Stage3Action): void;
 }
 
@@ -124,27 +130,25 @@ export function applyFreeCameraInput(
 }
 
 /**
- * Engine side: apply one input message (protocol `stage3.input`) to the rig. Camera moves apply
- * in the free view only (the UI may not know the mode yet when it sends).
+ * Engine side: apply one input message (protocol `stage3.input`): the C / B / O actions, else a
+ * camera move for the live camera (it decides what it takes: the Orbit params, or nothing).
  */
 export function applyStage3Input(t: Stage3InputTarget, i: Stage3Input): void {
-  const rig = t.rig;
-  if (i.kind === 'viewSwitch') toggleCameraRig(rig);
-  else if (i.kind === 'action') t.act(i.action);
-  else if (modeCameraRig(rig) === 'free')
-    applyFreeCameraInput(rig.free, i, () => reframeCameraRig(rig));
+  if (i.kind === 'action') t.act(i.action);
+  else t.camera(i);
 }
 
 /**
  * UI side: bind mouse (on `canvas`: the output canvas, or the editor's input pad, T411) and keys
- * (window) and turn them into input messages. `mode` is the UI's best knowledge of the camera
- * mode (it only decides preventDefault and whether a drag / wheel is worth sending; the engine
- * re-checks). Returns the detach function.
+ * (window) and turn them into input messages; the V key runs `command(VIEW_SWITCH_COMMAND)`.
+ * `mode` is the UI's best knowledge of the camera mode (it only decides preventDefault and
+ * whether a drag / wheel is worth sending; the engine re-checks). Returns the detach function.
  */
 export function attachStage3Input(
   canvas: HTMLElement,
   send: (i: Stage3Input) => void,
   mode: () => CameraMode,
+  command: (id: string) => void,
   /** Where keys are read (default this page's window; a monitor window for the scene view). */
   keys: Pick<Window, 'addEventListener' | 'removeEventListener'> = window,
 ): () => void {
@@ -175,7 +179,7 @@ export function attachStage3Input(
     const editable = isEditableTarget(e.target);
     if (isViewSwitch(e, editable)) {
       e.preventDefault();
-      send({ kind: 'viewSwitch' });
+      command(VIEW_SWITCH_COMMAND);
       return;
     }
     const action = stage3ActionKey(e, editable);
@@ -206,19 +210,12 @@ export function attachStage3Input(
   };
 }
 
-/** Binds mouse (on `canvas`) and keys (window) straight to the rig (same page, no messages). */
+/** Binds mouse (on `canvas`) and keys (window) straight to `target` (same page, no messages). */
 export function attachInput(
   canvas: HTMLCanvasElement,
-  rig: CameraRig,
-  onChange: () => void,
-  onAction: (a: Stage3Action) => void = () => {},
+  target: Stage3InputTarget,
+  mode: () => CameraMode,
+  command: (id: string) => void = () => {},
 ): () => void {
-  return attachStage3Input(
-    canvas,
-    (i) => {
-      applyStage3Input({ rig, act: onAction }, i);
-      if (i.kind === 'viewSwitch') onChange();
-    },
-    () => modeCameraRig(rig),
-  );
+  return attachStage3Input(canvas, (i) => applyStage3Input(target, i), mode, command);
 }

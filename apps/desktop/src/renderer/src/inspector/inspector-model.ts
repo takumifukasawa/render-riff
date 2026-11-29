@@ -71,6 +71,10 @@ export type SectionSpec = {
     unknown?: boolean;
     missing?: boolean;
     autoEnabled?: boolean;
+    /** C401 (entity-sections.ts): driven transform, the rows' section key, camera warnings. */
+    driven?: string;
+    sectionType?: string;
+    warnings?: readonly string[];
   };
 };
 

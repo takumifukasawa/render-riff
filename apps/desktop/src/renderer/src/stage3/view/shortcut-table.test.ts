@@ -19,8 +19,7 @@ function claimers(s: ShortcutEntry, win: WindowKind = 'editor'): string[] {
   const x = ev(s);
   const editable = !s.plain;
   const out: string[] = [];
-  if (isViewSwitch(x, editable))
-    out.push(s.mod ? 'stage3.viewSwitch.mod' : 'stage3.viewSwitch.plain');
+  if (isViewSwitch(x, editable)) out.push('stage3.viewSwitch.plain');
   if (!s.mod && !s.alt && !s.shift && freeCameraKey(x.key)) out.push(`camera:${x.key}`);
   if (stage3ActionKey(x, editable)) out.push(`action:${x.key}`);
   if (fieldActionKey(x as unknown as KeyboardEvent, editable)) out.push(`field:${x.key}`);

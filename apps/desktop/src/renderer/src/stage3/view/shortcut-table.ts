@@ -51,18 +51,25 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
     STAGE3_TOGGLE_KEY,
     { mod: true, shift: true },
   ),
-  e('stage3.viewSwitch.plain', 'V', 'phone / free view', 'v'),
-  e('stage3.viewSwitch.mod', 'Cmd+Shift+V', 'phone / free view (also in the editor)', 'v', {
+  // C401: the Main Camera's live camera (commands camera.next / camera.previous)
+  e('stage3.viewSwitch.plain', 'V', 'next camera', 'v'),
+  e('camera.next', 'Cmd+Shift+V', 'next camera (also in the editor)', 'v', {
     mod: true,
     shift: true,
   }),
-  e('camera.dolly.in', 'W', 'free cam dolly in', 'w'),
-  e('camera.dolly.out', 'S', 'free cam dolly out', 's'),
-  e('camera.orbit.left', 'A', 'free cam orbit left', 'a'),
-  e('camera.orbit.right', 'D', 'free cam orbit right', 'd'),
-  e('camera.down', 'Q', 'free cam down', 'q'),
-  e('camera.up', 'E', 'free cam up', 'e'),
-  e('camera.reframe', 'F', 're-frame the phone', 'f'),
+  e('camera.previous', 'Cmd+Alt+Shift+V', 'previous camera', 'v', {
+    mod: true,
+    shift: true,
+    alt: true,
+  }),
+  // C401: in the Game view these steer the live Orbit camera (Q / E / F: Scene view only)
+  e('camera.dolly.in', 'W', 'orbit cam closer', 'w'),
+  e('camera.dolly.out', 'S', 'orbit cam farther', 's'),
+  e('camera.orbit.left', 'A', 'orbit cam left', 'a'),
+  e('camera.orbit.right', 'D', 'orbit cam right', 'd'),
+  e('camera.down', 'Q', 'scene cam down', 'q'),
+  e('camera.up', 'E', 'scene cam up', 'e'),
+  e('camera.reframe', 'F', 'scene cam: re-frame the phone', 'f'),
   e('stage3.placeCube', 'C', 'place cube', 'c'),
   e('stage3.cycleDebug', 'B', 'background debug view', 'b'),
   e('stage3.cycleOrientation', 'O', 'orientation mode (landscape / lock / 4-way)', 'o'),
@@ -83,5 +90,5 @@ export const chordOf = (s: ShortcutEntry): string =>
 /** The hint lines shown in the view (mouse + keys). */
 export function shortcutHint(): string {
   const keys = SHORTCUTS.map((s) => `${s.label} ${s.action}`).join(' · ');
-  return `drag orbit · right-drag pan · wheel zoom · ${keys} · MIDI: learn in the MIDI panel (slots in midi/targets.config.json)`;
+  return `drag orbit · wheel zoom (the live Orbit camera) · ${keys} · MIDI: learn in the MIDI panel (slots in midi/targets.config.json)`;
 }

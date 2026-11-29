@@ -65,14 +65,82 @@ describe('component section registry', () => {
 describe('entitySectionSpecs', () => {
   const cube = cubeEntity('c', 'Cube', null);
 
+  it('C401: cameras: sections, driven transform (iPhone Camera), Orbit / Follow, warnings', () => {
+    const r = getComponentSections();
+    const s = defaultScene();
+    const by = (id: string) => s.entities.find((e) => e.id === id)!;
+    const ids = (e: Entity) =>
+      entitySectionSpecs(e, r, appSceneRegistry, s).map((x) => [x.id, x.title]);
+    expect(ids(by('main-camera'))).toEqual([
+      ['entity', 'Entity'],
+      ['entity-transform', 'Transform'],
+      ['entity-a-camera', 'Camera'],
+    ]);
+    const cam = entitySectionSpecs(by('main-camera'), r, appSceneRegistry);
+    expect(cam[2]!.rows.map((x) => x.key)).toEqual([
+      'camera-live',
+      'camera-blend',
+      'camera-fov',
+      'camera-near',
+      'camera-far',
+    ]);
+    // the iPhone Camera: generic capture-camera rows, a read-only transform driven by capture
+    const phone = entitySectionSpecs(by('iphone-camera'), r, appSceneRegistry, s);
+    expect(phone.map((x) => [x.id, x.title])).toEqual([
+      ['entity', 'Entity'],
+      ['entity-transform', 'Transform'],
+      ['entity-a-iphoneCamera', 'iPhone Camera'],
+    ]);
+    expect(phone[1]!.rows[0]!.key).toBe('transform-driven');
+    expect(phone[1]!.entity.driven).toBe('capture');
+    expect(phone[2]!.entity.sectionType).toBe('camera:capture');
+    expect(phone[2]!.rows.map((x) => x.key)).toEqual([
+      'capture-camera-enabled',
+      'camera-blend-in',
+      'capture-camera-lens',
+    ]);
+    // the Orbit Camera: Virtual Camera + Orbit (removable)
+    const orbit = entitySectionSpecs(by('orbit-camera'), r, appSceneRegistry, s);
+    expect(orbit.map((x) => x.id)).toEqual([
+      'entity',
+      'entity-transform',
+      'entity-a-virtualCamera',
+      'entity-c-orbit',
+    ]);
+    expect(orbit[3]!.rows.map((x) => x.key)).toEqual([
+      'orbit-target',
+      'orbit-distance',
+      'orbit-yaw',
+      'orbit-pitch',
+      'orbit-lag',
+      'component-remove',
+    ]);
+    // a Follow with lag on the iPhone Camera: warnings section after Entity
+    const lagged: Entity = {
+      ...by('orbit-camera'),
+      id: 'lagged',
+      components: { follow: { target: 'iphone-camera', positionLag: 0.2, rotationLag: 0 } },
+    };
+    const s2 = { ...s, entities: [...s.entities, lagged] };
+    const w = entitySectionSpecs(lagged, r, appSceneRegistry, s2);
+    expect(w[1]!.id).toBe('entity-camera-warnings');
+    expect(w[1]!.entity.warnings).toHaveLength(2);
+    expect(w.at(-1)!.rows.map((x) => x.key)).toEqual([
+      'follow-target',
+      'follow-positionLag',
+      'follow-rotationLag',
+      'component-remove',
+    ]);
+  });
+
   it('Entity (type header, name, Add Component), Transform, the actor, then components', () => {
-    const e = { ...cube, components: { camera: { fov: 1, near: 0.1, far: 9, role: 'game' } } };
+    const e = { ...cube, components: { output: { camera: null, resolution: '1080p', scale: 1 } } };
     const specs = entitySectionSpecs(e, reg(), appSceneRegistry);
     expect(specs.map((s) => [s.id, s.title])).toEqual([
       ['entity', 'Entity'],
       ['entity-transform', 'Transform'],
       ['entity-a-mesh', 'Mesh'],
-      ['entity-c-camera', 'Camera (legacy)'],
+      ['entity-c-output', 'Output (legacy)'],
     ]);
     expect(specs[0]!.rows.map((r) => r.key)).toEqual([
       'entity-type',

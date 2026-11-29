@@ -1,11 +1,23 @@
 /**
  * A401: the core's actor types, components and Add-menu presets (decision 0015 "Actor types"),
  * registered into the app-wide `sceneRegistry`. Each type's data is checked here (R411: every
- * field a renderer reads; extra keys stay allowed as plain JSON). Camera / Virtual Camera and the
- * Orbit / Follow components come with task C401, Light Spot with A402 (`registerActorSubType`).
+ * field a renderer reads; extra keys stay allowed as plain JSON). C401: Camera / Virtual Camera
+ * and the Orbit / Follow components (cameras.ts); Light Spot comes with A402
+ * (`registerActorSubType`).
  */
 import { finiteTuple, isAnimatableNumber, isId, optionalBool } from './checks';
 import {
+  CAMERA_ACTOR,
+  DEFAULT_ORBIT,
+  FOLLOW_COMPONENT,
+  ORBIT_CAMERA_BLEND_IN,
+  ORBIT_COMPONENT,
+  VIRTUAL_CAMERA_ACTOR,
+} from './cameras';
+import {
+  defaultCameraData,
+  defaultOrbitCameraOrbit,
+  defaultVirtualCameraData,
   DEFAULT_ENTITY_IDS,
   DEFAULT_SUN_FROM,
   DEFAULT_SUN_INTENSITY,
@@ -34,6 +46,31 @@ const color3 = (d: JsonObject): string | null =>
   finiteTuple(d['color'], 3) ? null : 'color must be 3 finite numbers';
 const enabledProblem = (d: JsonObject): string | null =>
   optionalBool(d, 'enabled') ? null : 'enabled must be a boolean';
+
+const positive = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v > 0;
+
+/** C401 lens: `fov` vertical degrees in (0, 180), `near` > 0, `far` > near. */
+function lensProblem(d: JsonObject): string | null {
+  const fov = d['fov'];
+  if (!positive(fov) || (fov as number) >= 180) return 'fov must be degrees in (0, 180)';
+  if (!positive(d['near'])) return 'near must be a positive number';
+  const far = d['far'];
+  if (!positive(far) || (far as number) <= (d['near'] as number))
+    return 'far must be a number above near';
+  return null;
+}
+
+/** Seconds >= 0 at `key` (or null when `nullable`). */
+function secondsProblem(d: JsonObject, key: string, nullable: boolean): string | null {
+  const v = d[key];
+  if (nullable && v === null) return null;
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0
+    ? null
+    : `${key} must be seconds >= 0${nullable ? ' or null' : ''}`;
+}
+
+const targetProblem = (c: JsonObject): string | null =>
+  c['target'] === null || isId(c['target']) ? null : 'target must be an entity id or null';
 
 const RESOLUTIONS: ReadonlySet<unknown> = new Set(['720p', '1080p', '4K', 'native']);
 
@@ -123,28 +160,67 @@ export function registerCoreTypes(r: SceneRegistry): void {
     validate: (d) => (isId(d['lane']) ? enabledProblem(d) : 'lane must be a non-empty string'),
   });
 
-  // Legacy v1 components (R411): kept on migrated entities, not offered in Add Component; the
-  // camera actors replace them in C401.
-  registerComponentType(r, {
-    id: 'camera',
-    label: 'Camera (legacy)',
+  // C401 cameras (cameras.ts). The legacy v1 `camera` component migrates into these (v2 -> v3).
+  registerActorType(r, {
+    id: CAMERA_ACTOR,
+    label: 'Camera',
+    icon: 'camera',
     owner: 'core',
-    addable: false,
-    defaultData: () => ({ fov: 1, near: 0.1, far: 100, role: 'game' }),
-    validate: (cam) => {
-      if (!isAnimatableNumber(cam['fov']))
-        return 'fov must be a finite number or {param: "<ns>.<id>"}';
-      const near = cam['near'];
-      const far = cam['far'];
-      if (typeof near !== 'number' || !Number.isFinite(near) || near <= 0)
-        return 'near must be a positive number';
-      if (typeof far !== 'number' || !Number.isFinite(far) || far <= near)
-        return 'far must be a number above camera.near';
-      if (cam['role'] !== 'game' && cam['role'] !== 'scene')
-        return "role must be 'game' or 'scene'";
-      return null;
+    defaultData: () => defaultCameraData(),
+    validate: (d) => {
+      const live = d['live'];
+      if (live !== null && !isId(live)) return 'live must be an entity id or null';
+      return secondsProblem(d, 'blend', false) ?? lensProblem(d);
     },
   });
+  registerActorType(r, {
+    id: VIRTUAL_CAMERA_ACTOR,
+    label: 'Virtual Camera',
+    icon: 'virtual-camera',
+    owner: 'core',
+    camera: 'virtual',
+    defaultData: () => defaultVirtualCameraData(),
+    validate: (d) => enabledProblem(d) ?? secondsProblem(d, 'blendIn', true) ?? lensProblem(d),
+  });
+  registerComponentType(r, {
+    id: ORBIT_COMPONENT,
+    label: 'Orbit',
+    icon: 'orbit',
+    owner: 'core',
+    addable: true,
+    defaultData: () => ({
+      target: null,
+      distance: DEFAULT_ORBIT.distance,
+      yaw: DEFAULT_ORBIT.yaw,
+      pitch: DEFAULT_ORBIT.pitch,
+      lag: 0,
+    }),
+    validate: (c) => {
+      const t = targetProblem(c);
+      if (t) return t;
+      for (const k of ['distance', 'yaw', 'pitch'])
+        if (!isAnimatableNumber(c[k]))
+          return `${k} must be a finite number or {param: "<ns>.<id>"}`;
+      return secondsProblem(c, 'lag', false) ?? enabledProblem(c);
+    },
+  });
+  registerComponentType(r, {
+    id: FOLLOW_COMPONENT,
+    label: 'Follow',
+    icon: 'follow',
+    owner: 'core',
+    addable: true,
+    defaultData: () => ({ target: null, positionLag: 0, rotationLag: 0 }),
+    validate: (c) =>
+      targetProblem(c) ??
+      secondsProblem(c, 'positionLag', false) ??
+      secondsProblem(c, 'rotationLag', false) ??
+      enabledProblem(c),
+  });
+
+  // Legacy v1 component (R411): kept on migrated entities, never read, not offered in Add
+  // Component (C401 decision: the render resolution is the app's setting, the camera the Camera
+  // actor).
   registerComponentType(r, {
     id: 'output',
     label: 'Output (legacy)',
@@ -201,6 +277,33 @@ export function registerCoreTypes(r: SceneRegistry): void {
     group: 'Effects',
     actor: 'grid',
     defaultId: DEFAULT_ENTITY_IDS.grid,
+  });
+  registerAddPreset(r, {
+    ...core,
+    id: 'camera',
+    label: 'Camera',
+    group: 'Camera',
+    actor: CAMERA_ACTOR,
+    defaultId: DEFAULT_ENTITY_IDS.mainCamera,
+  });
+  registerAddPreset(r, {
+    ...core,
+    id: 'virtual-camera',
+    label: 'Virtual Camera',
+    group: 'Camera',
+    actor: VIRTUAL_CAMERA_ACTOR,
+  });
+  registerAddPreset(r, {
+    ...core,
+    id: 'orbit-camera',
+    label: 'Orbit Camera',
+    group: 'Camera',
+    actor: VIRTUAL_CAMERA_ACTOR,
+    defaultId: DEFAULT_ENTITY_IDS.orbitCamera,
+    make: () => ({
+      data: defaultVirtualCameraData(ORBIT_CAMERA_BLEND_IN),
+      components: { [ORBIT_COMPONENT]: defaultOrbitCameraOrbit() },
+    }),
   });
   registerAddPreset(r, {
     ...core,

@@ -10,8 +10,13 @@
  * (`registry.ts`; core types in `core.ts`, extensions register more); a type or component the
  * registry does not know is a Missing one: kept as-is, never rendered or edited (0015 "Unknown
  * types"). Version-1 scenes migrate on load (`migrate.ts`).
+ *
+ * C401 (scene version 3, decision 0015 "Cameras"): the camera actors (`camera`, `virtualCamera`;
+ * the iPhone extension's `iphoneCamera`) and the Orbit / Follow components. Version-2 scenes
+ * migrate on load: the legacy `camera` component becomes a camera actor, and a scene without
+ * cameras gets the default Main Camera + iPhone Camera + Orbit Camera (`migrate.ts`).
  */
-export const SCENE_VERSION = 2 as const;
+export const SCENE_VERSION = 3 as const;
 
 export type Vec3 = [number, number, number];
 /** Quaternion x, y, z, w. */
@@ -81,8 +86,37 @@ export interface ParticlesData {
   enabled?: boolean;
 }
 
+/**
+ * C401 `camera` (default "Main Camera"): renders the Game view from its live virtual camera
+ * (transform + lens), blending when the live one changes; it does not move by itself. `live` =
+ * the virtual camera in use (an entity id; null or unusable = the first usable virtual camera in
+ * hierarchy order, none = this camera's own transform and lens). `blend` = the default blend-in
+ * seconds (a virtual camera's `blendIn: null` uses it). Lens: `fov` = vertical degrees.
+ */
+export interface CameraData {
+  live: string | null;
+  blend: number;
+  fov: number;
+  near: number;
+  far: number;
+}
+/**
+ * C401 `virtualCamera`: does not move by itself (placed by hand, or by an Orbit / Follow
+ * component). Lens `fov` (vertical degrees) / `near` / `far`; `blendIn` = seconds the Camera takes
+ * to blend to it (null = the Camera's `blend`). Absent `enabled` = on (off = not usable as live).
+ */
+export interface VirtualCameraData {
+  enabled?: boolean;
+  fov: number;
+  near: number;
+  far: number;
+  blendIn: number | null;
+}
+
 export interface ActorDataMap {
   empty: EmptyData;
+  camera: CameraData;
+  virtualCamera: VirtualCameraData;
   mesh: MeshData;
   light: LightData;
   sdf: SdfData;
@@ -104,19 +138,34 @@ export interface Actor {
 // --- components (any actor; extra to the actor's own data) -----------------------------------
 
 /**
- * Legacy (v1, R411) camera: kept as a component on migrated entities; nothing renders it yet.
- * The camera actor types come with task C401.
+ * C401 `orbit` (SpringArm-like): the entity's world pose orbits the target entity's world
+ * position (null = the world origin) at `distance` metres, `yaw` degrees around +Y (0 = on the
+ * target's +Z side) and `pitch` degrees above it, looking at the target. `yaw` / `pitch` /
+ * `distance` may be params (MIDI / timeline / palette; the Game view's mouse drag writes them).
+ * `lag` = smoothing time constant in seconds (0 = rigid).
  */
-export interface CameraComponent {
-  /** Vertical field of view, radians. */
-  fov: Animatable<number>;
-  near: number;
-  far: number;
-  /** `game`: drives the output; `scene`: the editor / free view camera. */
-  role: 'game' | 'scene';
+export interface OrbitComponent {
+  target: string | null;
+  distance: Animatable<number>;
+  yaw: Animatable<number>;
+  pitch: Animatable<number>;
+  lag: number;
+}
+/**
+ * C401 `follow`: the entity's world pose = the target's world pose x the entity's own local
+ * transform (an offset; identity = exactly the target), position / rotation smoothed with these
+ * time constants in seconds (0 = rigid). No target = the entity's own transform.
+ */
+export interface FollowComponent {
+  target: string | null;
+  positionLag: number;
+  rotationLag: number;
 }
 export type ResolutionPreset = '720p' | '1080p' | '4K' | 'native';
-/** Legacy (v1, R411) output: kept as a component on migrated entities; nothing reads it yet. */
+/**
+ * Legacy (v1, R411) output: kept as a component on migrated entities; nothing reads it (the render
+ * resolution is the app's `render.resolution`, the game view renders from the Camera actor).
+ */
 export interface OutputComponent {
   /** Entity id of the camera that is rendered to this output. */
   camera: string | null;
@@ -125,7 +174,8 @@ export interface OutputComponent {
   scale: number;
 }
 export interface ComponentDataMap {
-  camera: CameraComponent;
+  orbit: OrbitComponent;
+  follow: FollowComponent;
   output: OutputComponent;
 }
 

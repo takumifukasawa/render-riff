@@ -778,7 +778,7 @@ describe('engine service last-good restore (R401)', () => {
   const sdfScene = {
     name: 'main',
     scene: {
-      version: 2 as const,
+      version: 3 as const,
       entities: [
         {
           id: 's1',
@@ -898,7 +898,7 @@ describe('engine service scene mirror (SC01)', () => {
     actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
     components: {},
   } as const;
-  const scene = (...entities: unknown[]) => ({ version: 2, entities }) as never;
+  const scene = (...entities: unknown[]) => ({ version: 3, entities }) as never;
 
   it('mirrors snapshots and op batches; a gap asks for a resync', async () => {
     const s = setup();

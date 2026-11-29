@@ -20,7 +20,15 @@ vi.mock('../../host/render-host', async (importActual) => {
   }
   return out;
 });
-import { createCameraRig, pushCaptureCameraRig, frameCameraRig } from '../camera/camera-rig';
+import {
+  captureViewCameraRig,
+  createCameraRig,
+  pushCaptureCameraRig,
+  frameCameraRig,
+  type CameraRig,
+} from '../camera/camera-rig';
+import { perspectiveFov } from '../camera/conventions';
+import { identity } from '../camera/mat4';
 import { createFreeCamera, cameraToWorldFreeCamera } from '../camera/free-camera';
 import { CAMERA_UNIFORM_BYTES } from '../camera/uniforms';
 import {
@@ -36,6 +44,21 @@ import {
 } from './scene-view';
 
 vi.stubGlobal('GPUBufferUsage', { COPY_SRC: 4, COPY_DST: 8 });
+
+/** The game frame the rig gives: the capture view when there is one (C401: iPhone Camera live). */
+function gameFrame(rig: CameraRig, w: number, h: number) {
+  const c = captureViewCameraRig(rig, 0, w, h);
+  const view = c.pose
+    ? { cameraToWorld: c.pose, proj: c.proj!, near: c.near, far: c.far, background: 1 }
+    : {
+        cameraToWorld: identity(),
+        proj: perspectiveFov(40, w / h, c.near, c.far),
+        near: c.near,
+        far: c.far,
+        background: 0,
+      };
+  return frameCameraRig(rig, c, view, c.pose ? 'phone' : 'free', w, h);
+}
 
 describe('scene view (T421)', () => {
   it('settings: defaults 0.5 scale / every other frame / post on; invalid changes are ignored', () => {
@@ -70,7 +93,7 @@ describe('scene view (T421)', () => {
       cameraToWorld: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, 1.2, 0, 1],
       intrinsics: { fx: 500, fy: 500, cx: 320, cy: 240, referenceWidth: 640, referenceHeight: 480 },
     });
-    const game = frameCameraRig(rig, 0, 1920, 1080);
+    const game = gameFrame(rig, 1920, 1080);
     expect(game.firstPersonWeight).toBe(1);
     const free = createFreeCamera(defaultSceneCameraState());
     const cam = sceneCameraFrame(free, game, 960, 540);
@@ -125,7 +148,7 @@ describe('scene view (T421)', () => {
       ownerDocument: { defaultView: { devicePixelRatio: 2 } },
     } as unknown as HTMLCanvasElement;
     const rig = createCameraRig();
-    const gameCam = frameCameraRig(rig, 0, 1920, 1080);
+    const gameCam = gameFrame(rig, 1920, 1080);
     const gameBuf = { label: 'game camera' } as unknown as GPUBuffer;
     let game: { cam: typeof gameCam; cameraBuffer: GPUBuffer; capture: never } | null = null;
     const sv = createSceneView({
@@ -215,7 +238,7 @@ describe('scene view (T421)', () => {
     const tab = { canvas: tabCanvas, size: () => tabSize, onFrame };
     const rig = createCameraRig();
     const game = {
-      cam: frameCameraRig(rig, 0, 1920, 1080),
+      cam: gameFrame(rig, 1920, 1080),
       cameraBuffer: {} as GPUBuffer,
       capture: {} as never,
     };

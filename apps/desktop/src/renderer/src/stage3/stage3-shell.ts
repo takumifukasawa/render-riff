@@ -32,8 +32,9 @@ export function fit16x9(box: HTMLElement, el: HTMLElement): () => void {
 }
 
 /**
- * Mouse on `el` + keys on this window -> `stage3.input` / `field.action`. `mode` follows the HUD
- * ticks (the UI's best knowledge: preventDefault, whether a drag is sent; the engine re-checks).
+ * Mouse on `el` + keys on this window -> `stage3.input` / `field.action` (V -> command
+ * `camera.next`). `mode` follows the HUD ticks (the UI's best knowledge: preventDefault, whether a
+ * drag is sent; the engine re-checks).
  */
 export function useStage3Input(
   el: RefObject<HTMLElement | null>,
@@ -48,11 +49,11 @@ export function useStage3Input(
     if (!target) return;
     const detachInput = attachStage3Input(
       target,
-      (input) => {
-        if (input.kind === 'viewSwitch') mode.current = mode.current === 'free' ? 'phone' : 'free';
-        sendStage3({ type: 'stage3.input', input });
-      },
+      (input) => sendStage3({ type: 'stage3.input', input }),
       () => mode.current,
+      // V = camera.next (C401): a scene edit, registered in the editor window only (the output
+      // window never needs focus: a V there does nothing)
+      (id) => void execCommand(getWindowCommands(), id),
     );
     const onFieldKey = (e: KeyboardEvent) => {
       const a = fieldActionKey(e, isEditableTarget(e.target));

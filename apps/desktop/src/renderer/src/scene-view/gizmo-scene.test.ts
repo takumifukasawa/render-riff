@@ -14,7 +14,7 @@ import {
   sceneWorlds,
 } from './gizmo-scene';
 
-const scene = (...entities: Entity[]): Scene => ({ version: 2, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 3, entities });
 const down = (x: number, z: number): Ray => ({ o: [x, 10, z], d: [0, -1, 0] });
 const q = Math.SQRT1_2;
 

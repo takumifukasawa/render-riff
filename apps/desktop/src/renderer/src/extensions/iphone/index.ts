@@ -7,10 +7,16 @@
  * - iPhone Source (`iphoneSource`, v1 `captureSource`): the phone's RGB + depth background, its
  *   frustum gizmo and depth test points, drawn while enabled (`systems: ['capture']`; the
  *   transform is not used yet: the capture pose is in ARKit world coordinates).
- * - iPhone Camera comes with task C401.
+ * - iPhone Camera (`iphoneCamera`, C401, decision 0015 "Cameras"): a virtual camera whose pose
+ *   and lens are the capture's (`camera: 'capture'`): the output writes its transform from the
+ *   phone pose every frame (runtime only, never saved; `driven: 'capture'`: the inspector shows
+ *   "Driven by capture", transform read-only). It composites with the real image. Usable as the
+ *   Camera's live only while enabled, the capture system is on and frames arrive.
  */
 import {
+  defaultIphoneCameraData,
   DEFAULT_ENTITY_IDS,
+  IPHONE_CAMERA_ACTOR,
   IPHONE_SOURCE_ACTOR,
   registerActorType,
   registerAddPreset,
@@ -21,6 +27,8 @@ export const IPHONE_EXTENSION = 'iphone';
 
 /** `iphoneSource` actor data. */
 export type IphoneSourceData = { enabled: boolean };
+/** `iphoneCamera` actor data: `blendIn` = seconds the Camera takes to blend to it (null = its). */
+export type IphoneCameraData = { enabled: boolean; blendIn: number | null };
 
 export function registerIphoneExtension(r: SceneRegistry): void {
   registerActorType(r, {
@@ -39,5 +47,29 @@ export function registerIphoneExtension(r: SceneRegistry): void {
     owner: IPHONE_EXTENSION,
     actor: IPHONE_SOURCE_ACTOR,
     defaultId: DEFAULT_ENTITY_IDS.captureSource,
+  });
+  registerActorType(r, {
+    id: IPHONE_CAMERA_ACTOR,
+    label: 'iPhone Camera',
+    icon: 'iphone-camera',
+    owner: IPHONE_EXTENSION,
+    camera: 'capture',
+    driven: 'capture',
+    defaultData: () => defaultIphoneCameraData(),
+    validate: (d) => {
+      if (typeof d['enabled'] !== 'boolean') return 'enabled must be a boolean';
+      const b = d['blendIn'];
+      return b === null || (typeof b === 'number' && Number.isFinite(b) && b >= 0)
+        ? null
+        : 'blendIn must be seconds >= 0 or null';
+    },
+  });
+  registerAddPreset(r, {
+    id: 'iphone-camera',
+    label: 'iPhone Camera',
+    group: 'Camera',
+    owner: IPHONE_EXTENSION,
+    actor: IPHONE_CAMERA_ACTOR,
+    defaultId: DEFAULT_ENTITY_IDS.iphoneCamera,
   });
 }
