@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import type {} from '../src/renderer/src/preload-check'; // Window.api typing
 import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRiffStage3 typing
 import { expect, test } from './fixtures';
+import { activateTab, toLayout } from './ui';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -57,17 +58,15 @@ test('toggle a lane from the HUD: alive count rises; slider = the shared throttl
 }) => {
   const { page, editor } = hook;
   const sender = await startSender();
-  const layout = () => editor.locator('[data-layout]').getAttribute('data-layout');
   try {
     await page.evaluate(
       (p) => window.api!.capture.connect({ kind: 'tcp', host: '127.0.0.1', port: p }),
       sender.port,
     );
-    // T315: the HUD sits above the editor, so it is clickable in the OVERLAY layout (Playwright
-    // clicks fail when another element covers the target). Cmd/Ctrl+Shift+L switches layouts.
-    if ((await layout()) !== 'overlay') await editor.keyboard.press('Control+Shift+L');
-    await expect.poll(layout).toBe('overlay');
+    // U10: the HUD is the Stage 3 panel's (Production's bottom group), not drawn over the code
+    await toLayout(editor, 'production');
     await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await activateTab(editor, 'Stage 3');
     const hud = editor.getByTestId('vfx-hud');
     await expect(hud).toBeVisible({ timeout: 30_000 });
     // One row per lane, the free-particles lane and the field.
@@ -90,7 +89,7 @@ test('toggle a lane from the HUD: alive count rises; slider = the shared throttl
     expect(off.every((v) => Number.isFinite(v))).toBe(true);
     expect(Math.hypot(...off)).toBeGreaterThan(0.1);
 
-    // The status block is above the editor too; its hint folds away.
+    // The status block is in the panel too; its hint folds away.
     const hint = editor.getByTestId('stage3-hint');
     await expect(hint).toHaveCount(0);
     await editor.getByTestId('stage3-hint-toggle').click();
@@ -126,7 +125,6 @@ test('toggle a lane from the HUD: alive count rises; slider = the shared throttl
   } finally {
     await page.evaluate(() => window.api!.capture.disconnect().catch(() => undefined));
     sender.proc.kill();
-    if ((await layout()) !== 'overlay') await editor.keyboard.press('Control+Shift+L');
     if ((await editor.locator('[data-slot="stage3"]').count()) > 0)
       await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
     await expect(editor.locator('[data-slot="stage3"]')).toHaveCount(0);

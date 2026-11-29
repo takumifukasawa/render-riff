@@ -35,7 +35,7 @@ import {
 } from '../../../packages/frame-format/tools/demo-clip';
 import { seedSketchRoot } from './sketch-root';
 import { appPages, captureWindows } from './fixtures';
-import { addIphone, toLayout } from './ui';
+import { activateTab, addIphone, toLayout } from './ui';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FPS = DEMO_DEFAULTS.fps;
@@ -483,6 +483,9 @@ test('T316: lock keeps the orientation across Stop / Play of a clip held the oth
   test.skip(!SYNTHETIC, 'needs the synthetic clip variants');
   test.setTimeout(90_000);
   // rotlock.rrclip (landscapeRight) is playing from the previous test; lock it via the panel.
+  // U10: the orientation control is in the Stage 3 panel (Production's bottom group)
+  await toLayout(editor, 'production');
+  await activateTab(editor, 'Stage 3');
   await editor.getByTestId('orientation-mode-lock').click();
   await expect(editor.getByTestId('orientation-mode-lock')).toHaveAttribute('aria-pressed', 'true');
   await expect(editor.getByTestId('stage3-status-line')).toContainText('landscapeRight (locked)');
