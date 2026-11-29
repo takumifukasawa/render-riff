@@ -92,7 +92,7 @@ import {
   statsGameTabOutput,
   type GameTabOutputStats,
 } from './game-tab-output';
-import { isPlayAction, type PlayAction } from '../play/play-mode';
+import { isPlayAction, isPlayTarget, type PlayAction, type PlayTarget } from '../play/play-mode';
 import type { EngineStatus } from '../engine/status';
 import {
   createApplyController,
@@ -139,6 +139,7 @@ import type {
   FunctionApplied,
   LastGoodRestoreState,
   MidiStateEvent,
+  PlayLinkState,
 } from './protocol';
 import type { MidiInput } from '../midi/midi-input';
 import type { RenderHost } from './render-host';
@@ -489,6 +490,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   let editorLinked = false;
   /** P404: the authored scene while playing (last-good keeps it, not the Play override). */
   let authoredMirror: { name: string; scene: Scene } | null = null;
+  /** RV02: where the running world is shown (the editor says so; reported back on a new link). */
+  let playTarget: PlayTarget | null = null;
+  /** RV02: editor links this page has had (a second one = the editor reloaded / crashed). */
+  let editorLinks = 0;
+  /** RV02: the scene entry of this page's last last-good save (kept while the authored is unknown). */
+  let lastSavedScene: { name: string; scene: Scene } | null = null;
   let savedSceneRevision = sceneMirror.revision;
   // P401: the winning Post Process Volume authors the host post params (live values stay until
   // that field is edited); run after every mirror change
@@ -545,8 +552,13 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         ? { restoring: true as const }
         : {}),
       // P404: while playing the mirror holds the Play override: last-good keeps the authored scene
-      ...(playing && authoredMirror
-        ? { scene: authoredMirror }
+      // (RV02: never the override; unknown authored = the scene this page last saved, or none)
+      ...(playing
+        ? authoredMirror
+          ? { scene: authoredMirror }
+          : lastSavedScene
+            ? { scene: lastSavedScene }
+            : {}
         : sceneMirror.source !== 'none' && sceneMirror.name !== null
           ? { scene: { name: sceneMirror.name, scene: sceneMirror.scene } }
           : {}),
@@ -554,6 +566,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       stage3Open: stage3Open || reopenPending,
     };
     savedParams = JSON.stringify(doc.params);
+    if (doc.scene) lastSavedScene = doc.scene;
     savedSceneRevision = sceneMirror.revision;
     savedStage3Open = doc.stage3Open === true;
     lastSaveAt = Date.now();
@@ -807,16 +820,33 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     if (action === 'restart') restart(from);
     else console.warn(`[engine] play.${action} (${from}): no editor linked, ignored`);
   };
-  endpoint.onCommand('play.set', ({ playing: p, restart: r }) => {
+  endpoint.onCommand('play.set', ({ playing: p, restart: r, target, authored }) => {
     const next = p === true;
-    if (next && !playing && sceneMirror.name !== null)
+    // RV02: the editor sends the authored scene; without it only a fresh Play (restart: its
+    // snapshot is the still identical authored scene) may take the mirror. A re-link's snapshot
+    // can be the override (output reload while playing): it is never taken as the authored scene.
+    if (next && authored && typeof authored.name === 'string' && authored.scene)
+      authoredMirror = { name: authored.name, scene: authored.scene };
+    else if (next && !playing && r === true && sceneMirror.name !== null)
       authoredMirror = { name: sceneMirror.name, scene: sceneMirror.scene };
     if (!next) authoredMirror = null;
+    playTarget = next ? (isPlayTarget(target) ? target : (playTarget ?? 'pie')) : null;
     playing = next;
     if (r === true) restart(next ? 'play' : 'stop');
     console.info(`[engine] play.set: ${next ? 'Play' : 'Edit'}${r === true ? ' (restarted)' : ''}`);
     endpoint.emit({ type: 'play.state', playing });
   });
+  // RV02: a new editor link asks first (before its snapshot / play.set): an editor that reloaded
+  // while this output plays adopts the running Play instead of dropping it to Edit
+  endpoint.handle('play.link', (): PlayLinkState => ({
+    playing,
+    target: playing ? playTarget : null,
+    relinked: editorLinks > 1,
+    scene:
+      playing && sceneMirror.name !== null && sceneMirror.source === 'editor'
+        ? { name: sceneMirror.name, scene: sceneMirror.scene, runtime: sceneMirror.runtime }
+        : null,
+  }));
   endpoint.onCommand('play.request', ({ action }) => {
     if (isPlayAction(action)) requestPlay(action, 'command');
   });
@@ -1270,6 +1300,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     restored,
     linkSceneTab: (port) => {
       editorLinked = port !== null; // P404: a new editor link / none
+      if (port !== null) editorLinks++;
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
     playing: () => playing,

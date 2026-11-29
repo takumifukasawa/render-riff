@@ -8,6 +8,7 @@ import {
   playingEditorScene,
 } from '../scene/scene-store';
 import {
+  adoptLinkPlayController,
   createPlayController,
   linkPlayController,
   runPlayController,
@@ -50,7 +51,15 @@ describe('Play controller (P404)', () => {
     const { c, store, sent, showGameTab, showOutput } = setup();
     runPlayController(c, 'toggle');
     expect(playingEditorScene(store)).toBe(true);
-    expect(sent).toEqual([{ type: 'play.set', playing: true, restart: true }]);
+    expect(sent).toEqual([
+      {
+        type: 'play.set',
+        playing: true,
+        restart: true,
+        target: 'pie',
+        authored: { name: 'main', scene: store.play!.authored },
+      },
+    ]);
     expect(showGameTab).toHaveBeenCalledTimes(1);
     expect(showOutput).not.toHaveBeenCalled();
     applyEditorScene(store, setX(5));
@@ -78,7 +87,13 @@ describe('Play controller (P404)', () => {
     expect(store.doc.scene.entities[0]!.transform.t[0]).toBe(0);
     expect(sent.slice(-2)).toEqual([
       { type: 'play.set', playing: false, restart: true },
-      { type: 'play.set', playing: true, restart: true },
+      {
+        type: 'play.set',
+        playing: true,
+        restart: true,
+        target: 'standalone',
+        authored: { name: 'main', scene: store.play!.authored },
+      },
     ]);
     expect(c.state.target).toBe('standalone');
   });
@@ -89,7 +104,14 @@ describe('Play controller (P404)', () => {
     expect(sent.at(-1)).toEqual({ type: 'play.set', playing: false, restart: false });
     runPlayController(c, 'toggle');
     linkPlayController(c);
-    expect(sent.at(-1)).toEqual({ type: 'play.set', playing: true, restart: false });
+    // RV02: with the authored scene (the output's last-good keeps it, never the override)
+    expect(sent.at(-1)).toEqual({
+      type: 'play.set',
+      playing: true,
+      restart: false,
+      target: 'pie',
+      authored: { name: 'main', scene: store.play!.authored },
+    });
     loadEditorScene(store, 'other', scene(ent('z')));
     expect(c.state.mode).toBe('edit');
     expect(sent.at(-1)).toEqual({ type: 'play.set', playing: false, restart: true });
@@ -108,5 +130,101 @@ describe('Play controller (P404)', () => {
     store = createEditorScene('main', scene(ent('a')));
     watchStorePlayController(c, store);
     expect(playingEditorScene(store)).toBe(true);
+  });
+
+  it('RV02: a new link to an output that plays while this editor is in Edit (editor reload) adopts that Play', () => {
+    const { c, store, sent, showOutput, showGameTab } = setup();
+    const override = scene({ ...ent('a'), transform: { ...ent('a').transform, t: [7, 0, 0] } });
+    const runtime = scene(ent('r'));
+    adoptLinkPlayController(c, {
+      playing: true,
+      target: 'standalone',
+      relinked: true,
+      scene: { name: 'main', scene: override, runtime },
+    });
+    expect(c.state).toEqual({ mode: 'play', target: 'standalone' });
+    expect(playingEditorScene(store)).toBe(true);
+    expect(store.doc.scene.entities[0]!.transform.t[0]).toBe(7); // the output's override
+    expect(store.doc.runtime.entities.map((e) => e.id)).toEqual(['r']);
+    expect(store.play!.authored.entities[0]!.transform.t[0]).toBe(0); // the page's authored scene
+    expect(sent).toEqual([]); // no Stop, no restart
+    expect(showOutput).not.toHaveBeenCalled();
+    expect(showGameTab).not.toHaveBeenCalled();
+    linkPlayController(c);
+    expect(sent).toEqual([
+      {
+        type: 'play.set',
+        playing: true,
+        restart: false,
+        target: 'standalone',
+        authored: { name: 'main', scene: store.play!.authored },
+      },
+    ]);
+    // Stop discards the adopted override: the authored scene is back
+    runPlayController(c, 'stop');
+    expect(store.doc.scene.entities[0]!.transform.t[0]).toBe(0);
+    expect(sent.at(-1)).toEqual({ type: 'play.set', playing: false, restart: true });
+  });
+
+  it('RV02: an output in Edit, or an editor already playing (output reload), changes nothing on the editor', () => {
+    const { c, store } = setup();
+    adoptLinkPlayController(c, { playing: false, target: null, relinked: true, scene: null });
+    adoptLinkPlayController(c, null); // no answer
+    expect(c.state.mode).toBe('edit');
+    expect(playingEditorScene(store)).toBe(false);
+    runPlayController(c, 'toggle');
+    applyEditorScene(store, setX(4));
+    adoptLinkPlayController(c, {
+      playing: true,
+      target: 'standalone',
+      relinked: false,
+      scene: { name: 'main', scene: scene(ent('a')), runtime: scene() },
+    });
+    expect(c.state).toEqual({ mode: 'play', target: 'pie' });
+    expect(store.doc.scene.entities[0]!.transform.t[0]).toBe(4); // the editor's override kept
+  });
+
+  it('RV02: an adopted Play before the scene loaded joins the store with the override; a foreign / bad override is not taken', () => {
+    let store: ReturnType<typeof createEditorScene> | null = null;
+    const c = createPlayController({
+      store: () => store,
+      send: () => {},
+      showOutput: () => {},
+      showGameTab: () => {},
+    });
+    const override = scene({ ...ent('a'), transform: { ...ent('a').transform, t: [2, 0, 0] } });
+    adoptLinkPlayController(c, {
+      playing: true,
+      target: 'pie',
+      relinked: true,
+      scene: { name: 'main', scene: override, runtime: scene() },
+    });
+    store = createEditorScene('main', scene(ent('a')));
+    watchStorePlayController(c, store);
+    expect(playingEditorScene(store)).toBe(true);
+    expect(store.doc.scene.entities[0]!.transform.t[0]).toBe(2);
+    // another scene's override (or one that does not validate): Play from the authored scene
+    for (const running of [
+      { name: 'other', scene: override, runtime: scene() },
+      { name: 'main', scene: { version: 4, entities: [{ id: 1 }] }, runtime: scene() },
+      { name: 'main', scene: override, runtime: scene(ent('a')) }, // id clash across layers
+    ]) {
+      const s2 = createEditorScene('main', scene(ent('a')));
+      const c2 = createPlayController({
+        store: () => s2,
+        send: () => {},
+        showOutput: () => {},
+        showGameTab: () => {},
+      });
+      adoptLinkPlayController(c2, {
+        playing: true,
+        target: 'pie',
+        relinked: true,
+        scene: running as never,
+      });
+      expect(playingEditorScene(s2)).toBe(true);
+      expect(s2.doc.scene.entities[0]!.transform.t[0]).toBe(0);
+      expect(s2.doc.runtime.entities).toEqual([]);
+    }
   });
 });

@@ -78,6 +78,11 @@ export function bootEditorScene(deps: {
   client: EngineClient;
   /** Calls back with true on every new link to the output, false when it goes down. */
   onLink: (cb: (up: boolean) => void) => void;
+  /**
+   * RV02: runs on the new store before its first link (the Play controller joins a running Play
+   * first, so the first snapshot already carries the adopted override).
+   */
+  prepare?: (store: EditorScene) => void;
   name?: string;
 }): Promise<EditorSceneRuntime | null> {
   if (booting) return booting;
@@ -110,6 +115,7 @@ export function bootEditorScene(deps: {
     deps.client.on('sceneDoc.resync', (e) => onResyncSceneSync(sync, e.seq));
     // C403: the output restarted (any source: key, palette, header, MIDI): the runtime layer goes
     deps.client.on('scene.restarted', () => clearRuntimeEditorScene(store));
+    deps.prepare?.(store);
     deps.onLink((up) => (up ? linkSceneSync(sync) : unlinkSceneSync(sync)));
     if (autosave)
       window.addEventListener('pagehide', () => {

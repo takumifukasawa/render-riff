@@ -363,6 +363,20 @@ test('"start in Play Standalone" is persisted: the next start plays at once with
       expect(await b.hook.editor.evaluate(() => window.__renderRiffPlay!.settings())).toEqual({
         startStandalone: true,
       });
+      // RV02: an editor reload does not start Play again (no restart): it adopts the running one
+      const restarts = () =>
+        b.hook.consoleLog.filter((l) => l.includes('[engine] scene.restart (')).length;
+      const r0 = restarts();
+      await b.hook.editor.reload();
+      await b.hook.editor.waitForFunction(() => window.__renderRiffPlay !== undefined, null, {
+        timeout: 60_000,
+      });
+      await expect
+        .poll(() => playState(b.hook.editor), { timeout: 30_000 })
+        .toEqual({ mode: 'play', target: 'standalone' });
+      await b.hook.waitFrames(30);
+      expect(restarts()).toBe(r0);
+      expect(await outputPlaying(b.hook)).toBe(true);
     } finally {
       await b.close();
     }

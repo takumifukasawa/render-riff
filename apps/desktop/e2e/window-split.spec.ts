@@ -5,7 +5,15 @@
 //  - A12: reloading / crashing the editor does not stop the output (its frame counter keeps
 //    advancing, params unchanged) and the editor gets the running sources back; reloading the
 //    output restores it from last-good and the editor links again.
+//  - RV02 (A12 for Play): an editor reload / crash while playing keeps the output in Play (the
+//    override stays, nothing restarts) and the reloaded editor adopts that Play; an output reload
+//    while playing rejoins the editor's Play and last-good never takes the override as authored.
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
+import type { Entity } from '@render-riff/scene';
+import type {} from '../src/renderer/src/play/play-boot';
+import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { BASE_GLSL, FAST_GLSL, expect, launchApp, test, type Hook } from './fixtures';
 import { PANIC_BYPASS_PLAYWRIGHT } from '../src/shared/panic-keys';
 import { toLayout } from './ui';
@@ -188,6 +196,112 @@ test('A12: an editor crash keeps the output running; main reloads the editor and
     )) as { status: string };
     expect(r.status).toBe('applied');
     expect(h.consoleLog.join('\n')).not.toContain('[engine] command');
+  } finally {
+    await app.close();
+  }
+});
+
+const sceneState = (p: Page) =>
+  p.evaluate(
+    () => window.__renderRiffTest!.scene?.state() ?? null,
+  ) as Promise<SceneStateView | null>;
+const RV02_CUBE: Entity = {
+  id: 'rv02-cube',
+  name: 'Cube',
+  parent: null,
+  transform: { t: [1, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0.2, 0.2] } },
+  components: {},
+};
+const cubeT = async (p: Page) =>
+  (await sceneState(p))?.scene.entities.find((e) => e.id === RV02_CUBE.id)?.transform.t ?? null;
+const outputPlaying = (h: Hook) => h.page.evaluate(() => window.__renderRiffTest!.play!.playing());
+const restarts = (h: Hook) =>
+  h.consoleLog.filter((l) => l.includes('[engine] scene.restart (')).length;
+
+/** Edit: add the cube (autosaved); Play Standalone; move it (the override). */
+async function playWithOverride(h: Hook): Promise<void> {
+  const { editor, page: output } = h;
+  await expect
+    .poll(async () => (await sceneState(editor))?.origin, { timeout: 30_000 })
+    .toBeTruthy();
+  await editor.evaluate(
+    (c) => window.__renderRiffTest!.scene!.apply!([{ op: 'add', entities: [c] }] as never),
+    RV02_CUBE,
+  );
+  await expect.poll(() => cubeT(output)).toEqual([1, 0.5, 0]);
+  await output.waitForTimeout(1500); // autosaved + last-good saved with the authored cube
+  await editor.getByTestId('header-standalone').click();
+  await expect.poll(() => outputPlaying(h)).toBe(true);
+  await editor.evaluate(
+    (id) =>
+      window.__renderRiffTest!.scene!.apply!([
+        { op: 'set', id, path: ['transform', 't'], value: [-2, 1, 3] },
+      ] as never),
+    RV02_CUBE.id,
+  );
+  await expect.poll(() => cubeT(output)).toEqual([-2, 1, 3]);
+}
+
+test('RV02 (A12, Play): reloading the editor while playing keeps the output in Play; the editor adopts it', async () => {
+  test.setTimeout(180_000);
+  const app = await launchApp();
+  try {
+    const h = app.hook;
+    const { page: output, editor } = h;
+    await playWithOverride(h);
+    const r0 = restarts(h);
+    const log0 = h.consoleLog.length;
+    const f0 = (await h.stats()).frames;
+    await editor.reload();
+    await waitHook(editor);
+    await expect
+      .poll(() => editor.evaluate(() => window.__renderRiffPlay?.state() ?? null), {
+        timeout: 30_000,
+      })
+      .toEqual({ mode: 'play', target: 'standalone' });
+    await expect(editor.locator('main')).toHaveAttribute('data-playing', 'true');
+    // the output never left Play: the override is still there, nothing restarted
+    expect(await outputPlaying(h)).toBe(true);
+    await expect.poll(() => cubeT(editor), { timeout: 20_000 }).toEqual([-2, 1, 3]);
+    await output.waitForTimeout(500);
+    expect(await cubeT(output)).toEqual([-2, 1, 3]);
+    expect(restarts(h)).toBe(r0);
+    expect((await h.stats()).frames - f0).toBeGreaterThan(30);
+    expect(h.consoleLog.slice(log0).join('\n')).not.toContain('[engine] play.set: Edit');
+    // Stop from the reloaded editor: the authored cube is back in both windows
+    await editor.getByTestId('header-stop').click();
+    await expect.poll(() => outputPlaying(h)).toBe(false);
+    await expect.poll(() => cubeT(output)).toEqual([1, 0.5, 0]);
+    expect(await cubeT(editor)).toEqual([1, 0.5, 0]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("RV02 (A12, Play): reloading the output while playing rejoins the editor's Play; last-good keeps the authored scene", async () => {
+  test.setTimeout(180_000);
+  const app = await launchApp();
+  try {
+    const h = app.hook;
+    const { page: output, editor } = h;
+    await playWithOverride(h);
+    await output.reload();
+    await waitHook(output);
+    await output.evaluate(() => window.__renderRiffTest!.lastGood.restored());
+    await expect.poll(() => outputPlaying(h), { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => cubeT(output), { timeout: 20_000 }).toEqual([-2, 1, 3]);
+    expect(await editor.evaluate(() => window.__renderRiffPlay!.state())).toEqual({
+      mode: 'play',
+      target: 'standalone',
+    });
+    // a last-good save while playing (> 1 s) keeps the authored cube, never the override
+    await output.waitForTimeout(2500);
+    const lastGood = JSON.parse(await readFile(join(app.userData, 'last-good.json'), 'utf8')) as {
+      scene?: { scene: { entities: Entity[] } };
+    };
+    const saved = lastGood.scene?.scene.entities.find((e) => e.id === RV02_CUBE.id);
+    expect(saved?.transform.t).toEqual([1, 0.5, 0]);
   } finally {
     await app.close();
   }

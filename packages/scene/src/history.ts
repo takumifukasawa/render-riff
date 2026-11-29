@@ -277,3 +277,17 @@ export function endPlaySceneDoc(doc: SceneDoc, play: ScenePlayState): void {
   doc.redo = play.redo;
   doc.revision++;
 }
+
+/**
+ * RV02: join a Play that is already running elsewhere (the editor reloaded while the output plays):
+ * Play begins over the current (authored) scene as with `beginPlaySceneDoc`, then the override and
+ * the runtime layer the running world has become the doc's layers (no undo step: Play-time history
+ * starts empty, as after any Play). Returns what `endPlaySceneDoc` restores.
+ */
+export function adoptPlaySceneDoc(doc: SceneDoc, scene: Scene, runtime: Scene): ScenePlayState {
+  const play = beginPlaySceneDoc(doc);
+  doc.scene = scene;
+  doc.runtime = runtime;
+  doc.revision++;
+  return play;
+}

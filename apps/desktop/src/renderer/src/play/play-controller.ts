@@ -5,10 +5,17 @@
  * (event `play.request`). The output mirrors the state through `play.set`, sent again on every
  * new link (without a restart: the same Play, e.g. after an output reload).
  *
+ * RV02: on a new link the editor first asks the output (`play.link`, play-boot.ts). An output
+ * that plays while this editor is in Edit means this page reloaded / crashed during Play: the
+ * editor adopts that Play (state, target, the override and runtime layer) instead of telling
+ * the output to drop to Edit. An output in Edit while the editor plays (the output reloaded)
+ * rejoins the editor's Play without a restart: it resumes its P403 live values (Q85).
+ *
  * Plain data + functions (no class).
  */
-import type { EngineCommand } from '../host/protocol';
+import type { EngineCommand, PlayLinkState } from '../host/protocol';
 import {
+  adoptPlayEditorScene,
   beginPlayEditorScene,
   endPlayEditorScene,
   subscribeEditorScene,
@@ -42,6 +49,8 @@ export type PlayController = {
   unwatch: () => void;
   /** Our own store calls are running (their `play` changes are not someone else's). */
   running: boolean;
+  /** RV02: the output's running Play to adopt when the store arrives (adopted before the scene). */
+  adopt: PlayLinkState['scene'];
 };
 
 export function createPlayController(deps: PlayControllerDeps): PlayController {
@@ -52,6 +61,7 @@ export function createPlayController(deps: PlayControllerDeps): PlayController {
     watched: null,
     unwatch: () => {},
     running: false,
+    adopt: null,
   };
 }
 
@@ -78,8 +88,23 @@ export function watchStorePlayController(c: PlayController, store: EditorScene):
     c.deps.send({ type: 'play.set', playing: false, restart: true });
     notify(c);
   });
-  // a Play that began before the scene arrived: the store joins it
-  if (isPlaying(c.state)) beginPlayEditorScene(store);
+  // a Play that began before the scene arrived: the store joins it (RV02: an adopted Play takes
+  // the output's override)
+  if (isPlaying(c.state)) {
+    const running = c.adopt;
+    c.adopt = null;
+    withRunning(c, () => adoptPlayEditorScene(store, running));
+  }
+}
+
+function withRunning(c: PlayController, body: () => void): void {
+  const was = c.running;
+  c.running = true;
+  try {
+    body();
+  } finally {
+    c.running = was;
+  }
 }
 
 /** Run one action (header / command / `play.request`); returns the new state. */
@@ -109,13 +134,47 @@ function runEffects(
     } else if (e === 'beginPlay') {
       // the snapshot of the (still identical) scene goes first, then Play from the start
       if (store) beginPlayEditorScene(store);
-      c.deps.send({ type: 'play.set', playing: true, restart: true });
+      c.deps.send({ ...playSet(c, store), restart: true });
     } else if (e === 'showOutput') c.deps.showOutput();
     else c.deps.showGameTab();
   }
 }
 
-/** A new link to the output: it starts in Edit, so tell it the current state (no restart). */
+/** `play.set` of the current state (restart false): target + the authored scene while playing. */
+function playSet(
+  c: PlayController,
+  store: EditorScene | null,
+): EngineCommand & { type: 'play.set' } {
+  if (!isPlaying(c.state)) return { type: 'play.set', playing: false, restart: false };
+  const authored = store?.play ? { name: store.name, scene: store.play.authored } : null;
+  return {
+    type: 'play.set',
+    playing: true,
+    restart: false,
+    target: c.state.target,
+    ...(authored ? { authored } : {}),
+  };
+}
+
+/**
+ * RV02: the output's answer to `play.link` on a new link (null: no answer). An output that plays
+ * while this editor is in Edit = this page reloaded / crashed during Play: adopt it (the state,
+ * its target, the override + runtime layer into the store, now or when the scene arrives). No
+ * effect runs: nothing is shown again, the output does not restart. Otherwise nothing changes.
+ */
+export function adoptLinkPlayController(c: PlayController, link: PlayLinkState | null): void {
+  if (!link?.playing || isPlaying(c.state)) return;
+  c.state = { mode: 'play', target: link.target ?? 'pie' };
+  const store = c.deps.store();
+  if (store) withRunning(c, () => adoptPlayEditorScene(store, link.scene));
+  else c.adopt = link.scene;
+  notify(c);
+}
+
+/**
+ * A new link to the output (after `adoptLinkPlayController` and the scene snapshot): tell it the
+ * current state, no restart (the same Play, or Edit).
+ */
 export function linkPlayController(c: PlayController): void {
-  c.deps.send({ type: 'play.set', playing: isPlaying(c.state), restart: false });
+  c.deps.send(playSet(c, c.deps.store()));
 }

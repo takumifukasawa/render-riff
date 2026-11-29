@@ -34,7 +34,7 @@ import type { Stage3Action } from '../stage3/view/input';
 import type { SceneViewSettings } from './scene-settings';
 import type { Stage3ViewState } from '../stage3/view/stage3-view';
 import type { PanicMode } from './panic';
-import type { PlayAction } from '../play/play-mode';
+import type { PlayAction, PlayTarget } from '../play/play-mode';
 import type { HostStats } from './render-host';
 import type { RenderResolutionPreset } from './render-resolution';
 
@@ -109,9 +109,18 @@ export type EngineCommand =
    * it, it owns the scene). `playing` false = Edit: behaviours paused (the cameras at their
    * authored pose). `restart`: run C403's restart path first (Play starts / Stop returns from the
    * app-start state: time 0, particles re-seeded, live values back to the scene's, session values
-   * cleared); false on a new link (the state again, not a new start).
+   * cleared); false on a new link (the state again, not a new start). RV02: `target` = where the
+   * running world is shown (the output reports it back on a new link, `play.link`); `authored` =
+   * the authored scene while playing (last-good keeps it; the mirror holds the override), so the
+   * output never takes the override for the authored scene, whatever order the link sends in.
    */
-  | { type: 'play.set'; playing: boolean; restart: boolean }
+  | {
+      type: 'play.set';
+      playing: boolean;
+      restart: boolean;
+      target?: PlayTarget | null;
+      authored?: { name: string; scene: Scene } | null;
+    }
   /**
    * P404: Play / Stop asked for on the output side (its window's keys / commands); the engine
    * service passes it on to the editor as the `play.request` event (MIDI triggers end there too).
@@ -196,6 +205,24 @@ export interface EngineRequests {
    * (transport `withTransfer`). Rejects when nothing renders (no game view) within the timeout.
    */
   'frameDebugger.capture': { req: FrameCaptureRequest; res: GraphCapture };
+  /**
+   * RV02 (P404): asked by the editor on every new link BEFORE it sends its scene / Play state:
+   * the Play state the output runs in. An editor that reloaded (or crashed) while the output
+   * plays adopts it (the output stays in Play, the override and runtime layer come back to the
+   * editor) instead of silently dropping the output to Edit.
+   */
+  'play.link': { req: Record<string, never>; res: PlayLinkState };
+}
+
+/** RV02: the output's Play state on a new editor link (`play.link`). */
+export interface PlayLinkState {
+  playing: boolean;
+  /** Where it is shown (null in Edit, or unknown). */
+  target: PlayTarget | null;
+  /** This output page had an editor linked before this link (the editor reloaded / crashed). */
+  relinked: boolean;
+  /** While playing: the scene it renders (the Play override) and its runtime layer. */
+  scene: { name: string; scene: Scene; runtime: Scene } | null;
 }
 
 /** D401: what to capture (default: every pass, snapshots at ~480 rows). */

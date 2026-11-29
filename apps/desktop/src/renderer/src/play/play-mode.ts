@@ -63,6 +63,8 @@ export function stepPlay(s: PlayState, a: PlayAction): { state: PlayState; effec
   }
 }
 
+export const isPlayTarget = (v: unknown): v is PlayTarget => v === 'pie' || v === 'standalone';
+
 export function isPlayAction(v: unknown): v is PlayAction {
   return v === 'toggle' || v === 'standalone' || v === 'stop' || v === 'restart';
 }

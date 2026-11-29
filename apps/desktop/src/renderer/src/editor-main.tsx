@@ -3,16 +3,22 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
-import { bootEditor, onEngineLink } from './host/editor-boot';
+import { bootEditor } from './host/editor-boot';
 import { getEngineClient } from './host/engine-client';
 import { bootEditorScene } from './scene/scene-boot';
 import { bootSceneTab } from './scene-view/scene-tab-boot';
-import { bootPlay } from './play/play-boot';
+import { bootPlay, onPlayLink, preparePlayStore } from './play/play-boot';
 import { bootGameTab } from './game-view/game-tab-boot';
 
 bootEditor();
 // SC01: the editor owns the scene document (load, autosave, patches to the output window)
-void bootEditorScene({ api: window.api?.scene, client: getEngineClient(), onLink: onEngineLink });
+void bootEditorScene({
+  api: window.api?.scene,
+  client: getEngineClient(),
+  // RV02: linked after the Play handshake (an adopted Play's override is the first snapshot)
+  onLink: onPlayLink,
+  prepare: preparePlayStore,
+});
 // SC08: the Scene view tab's link to the output (size requests, frame port)
 bootSceneTab();
 // P404: the Play state machine (owned here, mirrored to the output)

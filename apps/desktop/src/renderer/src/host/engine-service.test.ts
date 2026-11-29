@@ -1330,6 +1330,89 @@ describe('engine service Play / Stop (P404)', () => {
     expect(s.service.playing()).toBe(false);
   });
 
+  it('RV02: play.link reports the running Play (target, override, runtime) and whether the editor re-linked', async () => {
+    const s = setup();
+    s.service.linkSceneTab(port());
+    expect(await s.client.request('play.link', {})).toEqual({
+      playing: false,
+      target: null,
+      relinked: false,
+      scene: null,
+    });
+    s.client.send(snapshot(1));
+    s.client.send({ type: 'play.set', playing: true, restart: true, target: 'standalone' });
+    s.client.send(snapshot(9)); // the override
+    await tick();
+    s.service.linkSceneTab(null); // the editor reloads
+    s.service.linkSceneTab(port());
+    const link = await s.client.request('play.link', {});
+    expect(link.playing).toBe(true);
+    expect(link.target).toBe('standalone');
+    expect(link.relinked).toBe(true);
+    expect(link.scene!.name).toBe('main');
+    expect((link.scene!.scene.entities[0] as { transform: { t: number[] } }).transform.t[0]).toBe(
+      9,
+    );
+    expect(link.scene!.runtime.entities).toEqual([]);
+    // the re-linked editor adopted it: play.set without a restart keeps Play, nothing restarts
+    s.client.send({ type: 'play.set', playing: true, restart: false, target: 'standalone' });
+    await tick();
+    expect(s.service.playing()).toBe(true);
+    expect(s.e.raw.resetParticles).toHaveBeenCalledTimes(1);
+  });
+
+  it('RV02: an output reload while playing: the override snapshot comes first, last-good still keeps the authored scene', async () => {
+    const saved: Array<Record<string, unknown>> = [];
+    const s = setup({
+      lastGood: {
+        load: vi.fn(async () => null),
+        save: vi.fn(async (d) => void saved.push(JSON.parse(JSON.stringify(d)))),
+      },
+    });
+    await s.service.restored;
+    const authored = snapshot(1).scene;
+    s.client.send(snapshot(9)); // the editor's override (it is playing)
+    s.client.send({
+      type: 'play.set',
+      playing: true,
+      restart: false,
+      target: 'pie',
+      authored: { name: 'main', scene: authored },
+    });
+    await tick();
+    const later = Date.now() + 5000;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(later);
+    s.hud();
+    now.mockRestore();
+    const doc = saved.at(-1) as {
+      scene: { scene: { entities: { transform: { t: number[] } }[] } };
+    };
+    expect(doc.scene.scene.entities[0]!.transform.t[0]).toBe(1);
+  });
+
+  it('RV02: a re-link play.set without the authored scene never saves the override as authored', async () => {
+    const saved: Array<Record<string, unknown>> = [];
+    const s = setup({
+      lastGood: {
+        load: vi.fn(async () => null),
+        save: vi.fn(async (d) => void saved.push(JSON.parse(JSON.stringify(d)))),
+      },
+    });
+    await s.service.restored;
+    s.client.send(snapshot(9)); // an override
+    s.client.send({ type: 'play.set', playing: true, restart: false });
+    await tick();
+    const later = Date.now() + 5000;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(later);
+    s.hud();
+    now.mockRestore();
+    expect(saved.length).toBeGreaterThan(0);
+    for (const d of saved) {
+      const sc = (d as { scene?: { scene: { entities: { transform: { t: number[] } }[] } } }).scene;
+      expect(sc?.scene.entities[0]?.transform.t[0]).not.toBe(9);
+    }
+  });
+
   it('last-good keeps the authored scene while playing (not the Play override)', async () => {
     const saved: Array<Record<string, unknown>> = [];
     const s = setup({
