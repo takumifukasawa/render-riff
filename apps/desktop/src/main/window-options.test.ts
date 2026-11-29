@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   backgroundSwitches,
+  editorFrameOptions,
   isBackgroundMode,
   isOffscreen,
   offscreenPosition,
@@ -102,5 +103,37 @@ describe('outputFrameOptions (T423)', () => {
       frame: false,
       enableLargerThanScreen: true,
     });
+  });
+});
+
+describe('editorFrameOptions (U11)', () => {
+  it('macOS foreground: hidden title bar, traffic lights centred in the header row', () => {
+    const f = editorFrameOptions({}, 'darwin');
+    expect(f.kind).toBe('mac');
+    expect(f.options.titleBarStyle).toBe('hidden');
+    expect(f.options.trafficLightPosition).toEqual({ x: 14, y: 14 });
+    expect(f.options.titleBarOverlay).toBeUndefined();
+  });
+  it('Windows foreground: hidden + titleBarOverlay in the dark tokens, header height', () => {
+    const f = editorFrameOptions({}, 'win32');
+    expect(f.kind).toBe('win');
+    expect(f.options.titleBarStyle).toBe('hidden');
+    expect(f.options.titleBarOverlay).toEqual({
+      color: '#111318',
+      symbolColor: '#d4d4d8',
+      height: 40,
+    });
+    expect(f.options.trafficLightPosition).toBeUndefined();
+  });
+  it('background mode (agents / e2e) leaves the editor window as it was, on every platform', () => {
+    for (const p of ['darwin', 'win32', 'linux'])
+      expect(editorFrameOptions({ RENDER_RIFF_BACKGROUND: '1' }, p)).toEqual({
+        options: {},
+        kind: 'none',
+      });
+    expect(editorFrameOptions({ CLAUDECODE: '1' }, 'darwin').kind).toBe('none');
+  });
+  it('Linux foreground keeps the native frame', () => {
+    expect(editorFrameOptions({}, 'linux')).toEqual({ options: {}, kind: 'none' });
   });
 });

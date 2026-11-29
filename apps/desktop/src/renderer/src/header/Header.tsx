@@ -123,15 +123,21 @@ export function Header({ layout, projectName }: HeaderProps) {
     }`;
   // U07: the bar wraps onto a second row when it does not fit (760 px narrow window) instead of
   // scrolling or running the chips under the layout switch
-  const h = show ? 'min-h-10' : 'min-h-9';
+  // U11: one row is TITLE_BAR_HEIGHT (40 px = min-h-10) in both layouts, the height the system buttons are centred in
+  const h = 'min-h-10';
   return (
     <header
       data-testid="header"
       data-variant={show ? 'slim' : 'full'}
-      className={`bg-vj-panel text-vj-panel-fg border-vj-panel-border flex ${h} shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-2 py-1 text-xs`}
+      className={`bg-vj-panel text-vj-panel-fg border-vj-panel-border flex ${h} shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b py-1 pl-2 text-xs app-titlebar`}
     >
+      {/* U11: room for the macOS traffic lights (zero elsewhere); only the first row has it */}
+      <div className="app-titlebar-spacer" data-testid="header-inset" aria-hidden />
+      <span className="shrink-0 font-semibold text-neutral-100" data-testid="header-title">
+        render-riff
+      </span>
       {!show && (
-        <span className="shrink-0 font-semibold text-neutral-100" data-testid="header-project">
+        <span className="shrink-0 text-neutral-300" data-testid="header-project">
           {projectName}
         </span>
       )}

@@ -34,6 +34,7 @@ import {
   isOffscreen,
   outputFrameOptions,
   windowOptionsFor,
+  editorFrameOptions,
 } from './window-options';
 
 let placer: OutputPlacer | null = null;
@@ -89,6 +90,7 @@ const linker = createPortLinker<Electron.MessagePortMain[]>({
 });
 const OUTPUT_SIZE = { width: 1280, height: 800 };
 const outputFrame = outputFrameOptions(process.env, process.platform);
+const editorFrame = editorFrameOptions(process.env, process.platform);
 
 function displayBounds() {
   return screen.getAllDisplays().map((d) => d.bounds);
@@ -104,7 +106,7 @@ function createAppWindow(role: AppRole): BrowserWindow {
     title: ROLE_TITLE[role],
     // The output window is a projection surface: frameless (no title bar / menu bar space) and
     // allowed to be as large as a display so setBounds(display.bounds) is not clamped (T412).
-    ...(output ? outputFrame.options : {}),
+    ...(output ? outputFrame.options : editorFrame.options),
     ...opts.offscreen,
     show: output ? false : opts.show,
     backgroundColor: '#000000',
@@ -150,8 +152,13 @@ function createAppWindow(role: AppRole): BrowserWindow {
     if (wins[role] === win) wins[role] = null;
   });
   const url = process.env['ELECTRON_RENDERER_URL'];
-  if (url) void win.loadURL(`${url}?role=${role}`);
-  else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'), { query: { role } });
+  // the editor page makes room for the system buttons of the merged title bar (U11)
+  const titlebar = output ? 'none' : editorFrame.kind;
+  if (url) void win.loadURL(`${url}?role=${role}&titlebar=${titlebar}`);
+  else
+    void win.loadFile(join(import.meta.dirname, '../renderer/index.html'), {
+      query: { role, titlebar },
+    });
   return win;
 }
 
