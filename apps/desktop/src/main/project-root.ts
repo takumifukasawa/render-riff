@@ -22,6 +22,7 @@ import {
   serializeProjectFile,
   type Project,
 } from '../shared/project';
+import { PACKAGED_SAMPLE_DIR } from '../shared/project-switch';
 import {
   projectsPath,
   readProjectsSync,
@@ -52,6 +53,38 @@ export function resolveProjectRoot(opts: {
   if (opts.packaged) return { root: join(opts.userData, 'sketches'), source: 'app-data' };
   // dev: app path is apps/desktop
   return { root: join(opts.appPath, '..', '..', 'sketches'), source: 'sample' };
+}
+
+/** The sample project folder: dev = the repo's `sketches/`, packaged = the shipped resources. */
+export function sampleProjectDir(opts: {
+  packaged: boolean;
+  appPath: string;
+  resourcesPath: string;
+  env: Record<string, string | undefined>;
+}): string {
+  if (!opts.packaged) {
+    // e2e / dev override (the e2e build's app path is out-e2e/main, not apps/desktop)
+    const o = opts.env['RENDER_RIFF_SAMPLE_PROJECT'];
+    if (o !== undefined && o !== '') return o;
+    return join(opts.appPath, '..', '..', 'sketches');
+  }
+  return join(opts.resourcesPath, PACKAGED_SAMPLE_DIR);
+}
+
+export const FIRST_START_PICKER_ENV = 'RENDER_RIFF_FIRST_START_PICKER';
+
+/**
+ * PJ02: show the first-start project picker. A packaged app with no recorded (still existing)
+ * project; an unpackaged run only when forced (dev keeps today's behaviour: the sample project is
+ * the repo's sketches/), which is how the e2e tests reach it.
+ */
+export function shouldShowPicker(opts: {
+  packaged: boolean;
+  source: ProjectRootSource;
+  env: Record<string, string | undefined>;
+}): boolean {
+  if (opts.packaged) return opts.source === 'app-data';
+  return opts.env[FIRST_START_PICKER_ENV] === '1';
 }
 
 /** True when `path` is strictly inside `root` (not the root itself, not a sibling `root-x`). */

@@ -1,0 +1,89 @@
+/**
+ * Opening and switching projects (PJ02, decision 0016): the vocabulary main (File menu, IPC) and
+ * the editor (commands, first-start picker) share. Switching relaunches the app (main/project.ts
+ * `setProjectRoot`), so everything here ends in "main records the folder and relaunches".
+ * Plain data + functions.
+ */
+
+/** The commands the File menu / palette / keys run in the editor (renderer/src/projects/). */
+export const PROJECT_COMMANDS = {
+  new: 'project.new',
+  open: 'project.open',
+  openRecent: 'project.openRecent',
+} as const;
+
+export type ProjectCommandId = (typeof PROJECT_COMMANDS)[keyof typeof PROJECT_COMMANDS];
+
+/** Chords of the commands (Mod = Cmd on macOS, Ctrl elsewhere); keymap.test.ts checks clashes. */
+export const PROJECT_KEYS = {
+  new: 'Mod+Shift+N',
+  open: 'Mod+O',
+} as const;
+
+/** main -> editor (File menu click): which command to run. */
+export type ProjectMenuRequest = { command: ProjectCommandId; path?: string };
+
+export function isProjectMenuRequest(v: unknown): v is ProjectMenuRequest {
+  if (typeof v !== 'object' || v === null) return false;
+  const o = v as Record<string, unknown>;
+  const ids: readonly unknown[] = Object.values(PROJECT_COMMANDS);
+  if (!ids.includes(o['command'])) return false;
+  if (o['command'] === PROJECT_COMMANDS.openRecent)
+    return typeof o['path'] === 'string' && o['path'] !== '';
+  return o['path'] === undefined;
+}
+
+/** One entry of the recent list as the menu / picker show it. */
+export type RecentProject = {
+  /** Absolute project folder. */
+  path: string;
+  /** project.json's name, else the folder name. */
+  name: string;
+  /** The folder still exists (a missing one is greyed and can be removed). */
+  exists: boolean;
+};
+
+/** The project this app run opened. */
+export type ProjectInfo = {
+  name: string;
+  root: string;
+  /** Show the first-start picker (packaged with no recorded project, or forced for tests). */
+  showPicker: boolean;
+};
+
+/** What `project.choose` asks the native dialog for. */
+export type ProjectChoice = 'new' | 'open';
+
+/**
+ * What `project.switchTo` does: `new` creates the folder from the sample project, `open` opens an
+ * existing folder, `sample` opens the sample project (dev: the repo's sketches/, packaged: a copy
+ * in userData made once). All three then record the project and relaunch.
+ */
+export type ProjectSwitch =
+  { kind: 'new'; path: string } | { kind: 'open'; path: string } | { kind: 'sample' };
+
+export function isProjectSwitch(v: unknown): v is ProjectSwitch {
+  if (typeof v !== 'object' || v === null) return false;
+  const o = v as Record<string, unknown>;
+  if (o['kind'] === 'sample') return true;
+  return (
+    (o['kind'] === 'new' || o['kind'] === 'open') &&
+    typeof o['path'] === 'string' &&
+    o['path'] !== ''
+  );
+}
+
+/**
+ * The files / folders of the sample project that a new project starts from (the tracked part of
+ * the repo's `sketches/`; the local scenes / sdf / vfx-* a dev run leaves there are not copied).
+ * electron-builder.yml ships the same list as the packaged sample (a test checks they agree).
+ */
+export const SAMPLE_PROJECT_ENTRIES = [
+  'project.json',
+  'default',
+  'field',
+  'vfx-pointcloud',
+] as const;
+
+/** The packaged app's sample project folder under `process.resourcesPath`. */
+export const PACKAGED_SAMPLE_DIR = 'sample-project';

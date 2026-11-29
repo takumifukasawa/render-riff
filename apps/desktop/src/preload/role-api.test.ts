@@ -16,6 +16,7 @@ const full = {
   assets: {},
   scene: {},
   playSettings: {},
+  project: {},
 } as unknown as PreloadApi;
 
 describe('apiForRole', () => {
@@ -32,6 +33,7 @@ describe('apiForRole', () => {
         'menu',
         'placement',
         'playSettings',
+        'project',
         'scene',
         'sketch',
         'uiLayout',
@@ -42,10 +44,11 @@ describe('apiForRole', () => {
     expect('uiLayout' in output).toBe(false);
     expect('assets' in output).toBe(false);
     expect('scene' in output).toBe(false);
+    expect('project' in output).toBe(false); // PJ02: the editor opens / switches projects
     expect('playSettings' in output).toBe(false); // P404: the editor owns the Play state
     expect(Object.keys(output).sort()).toEqual(
       Object.keys(full)
-        .filter((k) => !['uiLayout', 'assets', 'scene', 'playSettings'].includes(k))
+        .filter((k) => !['uiLayout', 'assets', 'scene', 'playSettings', 'project'].includes(k))
         .sort(),
     );
   });

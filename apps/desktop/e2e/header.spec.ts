@@ -92,7 +92,7 @@ test('header: status chips show text in both layouts; the source chip replaced t
   await inProduction(editor, async () => {
     await expect(header).toHaveAttribute('data-variant', 'full');
     await check();
-    await expect(header.getByTestId('header-project')).toHaveText(/^sketches\//);
+    await expect(header.getByTestId('header-project')).toHaveText('Sample');
     await expect(editor.getByTestId('console')).toBeVisible();
   });
 });

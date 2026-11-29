@@ -133,3 +133,8 @@ Every stage added its controls to one operator row under the editor (`layout/Ope
 ## Addendum (PJ03, 2026-11-30): the Assets panel merged into the Project panel (decision 0016 Q104)
 - The Assets panel is gone from the panel registry, Production's bottom group (now Console / Timeline / Developer / Frame Debugger / Stage 3), the narrow rail and Window > Panels. Its LUTs and recordings live in the Project panel (LUT rows inside the project tree, a "Recordings (app data)" section); the same behaviours are asserted in `e2e/project.spec.ts`.
 - A saved Production dock naming `assets` falls back to the default layout once (unregistered panel); the narrow rail stays reachable for the Project panel as before.
+
+## Addendum (PJ02, 2026-11-30): File menu
+- The app menu gains File: New Project..., Open Project..., Open Recent (0016). They are commands (`project.new`, `project.open`, `project.openRecent <folder>`, plus `project.sample`, in the palette), so "every action is a command" holds: the menu item only asks the editor to run the command. Keys: Mod+Shift+N (new) and Mod+O (open); checked free against the keymap (`keymap.test.ts`), CodeMirror's default keymaps and the stage-3 keys, and shown in the menu without registering an Electron accelerator (the stage-3 pattern), so key and menu never both fire.
+- Contrast / targets: the first-start picker's controls use the panel tokens; its greyed (missing) rows use `text-neutral-400` + a "- missing" text + strike-through (not colour alone; `raw-class-contrast.test.ts`). Switching a project is a relaunch, so a show cannot change project by one stray click without the dialog or a recent-list choice.
+

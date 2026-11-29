@@ -14,6 +14,13 @@ import type { PlacementSettings, PlacementState } from './output-placement';
 import type { PlaySettings } from './play-settings';
 import type { ProjectTreeListing } from './project-tree';
 import type { UiLayoutState } from './ui-layout';
+import type {
+  ProjectChoice,
+  ProjectInfo,
+  ProjectMenuRequest,
+  ProjectSwitch,
+  RecentProject,
+} from './project-switch';
 import type { Scene } from '@render-riff/scene';
 
 /** Shape of `window.api` exposed by the preload script. Later tasks extend it. */
@@ -100,6 +107,25 @@ export interface MenuApi {
   onShowPanel(cb: (id: PanelId) => void): () => void;
   /** SC08: Window > Scene Monitor Window was chosen. Returns unsubscribe. */
   onSceneMonitorToggle(cb: () => void): () => void;
+  /** PJ02: File > New Project / Open Project / Open Recent was chosen. Returns unsubscribe. */
+  onProject(cb: (req: ProjectMenuRequest) => void): () => void;
+}
+
+/** PJ02 (decision 0016): which project is open and how to switch. Editor window only. */
+export interface ProjectApi {
+  info(): Promise<ProjectInfo>;
+  recent(): Promise<RecentProject[]>;
+  /**
+   * The native folder dialog (`new`: parent folder + name in one save dialog; `open`: an existing
+   * folder). null = cancelled. Nothing is created or switched yet.
+   */
+  choose(kind: ProjectChoice): Promise<string | null>;
+  /** Create (new) / open and relaunch the app into the project. Resolves just before the relaunch. */
+  switchTo(target: ProjectSwitch): Promise<void>;
+  /** Forget every recent project (the project that opens at start is kept). */
+  clearRecent(): Promise<RecentProject[]>;
+  /** Forget one recent project (a missing folder in the list). */
+  removeRecent(path: string): Promise<RecentProject[]>;
 }
 
 /** The editor <-> output protocol port (T411). */
@@ -225,4 +251,6 @@ export interface PreloadApi {
   scene?: SceneApi;
   /** Editor window only (P404). */
   playSettings?: PlaySettingsApi;
+  /** Editor window only (PJ02). */
+  project?: ProjectApi;
 }

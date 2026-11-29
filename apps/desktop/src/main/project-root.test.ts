@@ -3,11 +3,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { newProject, serializeProjectFile } from '../shared/project';
+import { PACKAGED_SAMPLE_DIR, SAMPLE_PROJECT_ENTRIES } from '../shared/project-switch';
 import {
   ensureProjectFile,
   insideProject,
   projectPath,
   resolveProjectRoot,
+  sampleProjectDir,
+  shouldShowPicker,
   switchProject,
 } from './project-root';
 import { projectsPath, readProjectsSync } from './projects-file';
@@ -172,5 +175,45 @@ describe("the repo's sketches/ is the sample project", () => {
     expect(text).toBe(serializeProjectFile(newProject('Sample')));
     const r = await ensureProjectFile(root, () => {});
     expect(r).toEqual({ project: newProject('Sample'), created: false });
+  });
+});
+
+describe('shouldShowPicker (PJ02)', () => {
+  it('packaged: only without a recorded project; dev: only when forced', () => {
+    const env = {};
+    expect(shouldShowPicker({ packaged: true, source: 'app-data', env })).toBe(true);
+    expect(shouldShowPicker({ packaged: true, source: 'last', env })).toBe(false);
+    expect(
+      shouldShowPicker({
+        packaged: true,
+        source: 'last',
+        env: { RENDER_RIFF_FIRST_START_PICKER: '1' },
+      }),
+    ).toBe(false);
+    expect(shouldShowPicker({ packaged: false, source: 'sample', env })).toBe(false);
+    expect(
+      shouldShowPicker({
+        packaged: false,
+        source: 'sample',
+        env: { RENDER_RIFF_FIRST_START_PICKER: '1' },
+      }),
+    ).toBe(true);
+  });
+});
+
+describe('sampleProjectDir', () => {
+  const base = { appPath: resolve('/r/apps/desktop'), resourcesPath: resolve('/res') };
+  it('dev: the repo sketches/ (or the override); packaged: the shipped resources, no override', () => {
+    expect(sampleProjectDir({ ...base, packaged: false, env: {} })).toBe(resolve('/r/sketches'));
+    expect(
+      sampleProjectDir({ ...base, packaged: false, env: { RENDER_RIFF_SAMPLE_PROJECT: '/s' } }),
+    ).toBe('/s');
+    expect(
+      sampleProjectDir({ ...base, packaged: true, env: { RENDER_RIFF_SAMPLE_PROJECT: '/s' } }),
+    ).toBe(join(resolve('/res'), PACKAGED_SAMPLE_DIR));
+  });
+  it('the repo sample has every entry the new project copies', () => {
+    const repo = resolve(import.meta.dirname, '../../../../sketches');
+    for (const e of SAMPLE_PROJECT_ENTRIES) expect(existsSync(join(repo, e))).toBe(true);
   });
 });

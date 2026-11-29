@@ -98,7 +98,7 @@ function ChipButton({
 
 export type HeaderProps = {
   layout: UiLayoutName;
-  /** Shown in Production (the sketch folder until projects exist). */
+  /** Shown in Production: the open project's name (PJ02: project.json's). */
   projectName: string;
 };
 

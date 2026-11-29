@@ -20,6 +20,15 @@ extraResources:
       - shader_compiler_wasm.js
       - shader_compiler_wasm_bg.wasm
       - package.json
+  # PJ02: the sample project (the tracked part of sketches/; New Project / "Open the sample project"
+  # copy it). The filter list is shared/project-switch.ts SAMPLE_PROJECT_ENTRIES (a test checks it).
+  - from: ../../sketches
+    to: sample-project
+    filter:
+      - project.json
+      - default/**
+      - field/**
+      - vfx-pointcloud/**
 npmRebuild: false
 mac:
   target:
