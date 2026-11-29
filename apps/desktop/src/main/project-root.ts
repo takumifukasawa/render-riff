@@ -177,3 +177,35 @@ export async function switchProject(
   delete deps.env[PROJECT_ROOT_ENV];
   deps.relaunch();
 }
+
+/**
+ * RV01 (review try-out F3 / M): relaunch through the normal quit. `app.exit()` skipped
+ * `before-quit` (the active recording was never finalized, main/capture-quit.ts; the hosts were
+ * not disposed) and closed the pages without their pagehide flushes (layout, last-good). Relaunch
+ * first (Electron then starts the new instance when this one has quit), then quit.
+ */
+export function relaunchViaQuit(a: { relaunch(): void; quit(): void }): void {
+  a.relaunch();
+  a.quit();
+}
+
+/**
+ * RV01 (review try-out L4): one project switch at a time in main. `busy` while one runs (a second
+ * request is refused, not queued), `relaunching` for good once the app is quitting into the new
+ * project. Plain data.
+ */
+export type SwitchGate = { busy: boolean; relaunching: boolean };
+
+export function createSwitchGate(): SwitchGate {
+  return { busy: false, relaunching: false };
+}
+
+export async function runGatedSwitch<T>(gate: SwitchGate, fn: () => Promise<T>): Promise<T> {
+  if (gate.busy || gate.relaunching) throw new Error('a project switch is already in progress');
+  gate.busy = true;
+  try {
+    return await fn();
+  } finally {
+    gate.busy = false;
+  }
+}

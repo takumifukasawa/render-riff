@@ -11,8 +11,11 @@ import { statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { ProjectInfo } from '../shared/project-switch';
 import {
+  createSwitchGate,
   ensureProjectFile,
+  relaunchViaQuit,
   resolveProjectRoot,
+  runGatedSwitch,
   sampleProjectDir,
   shouldShowPicker,
   switchProject,
@@ -20,7 +23,7 @@ import {
   type ProjectRootSource,
 } from './project-root';
 import { copyUserWork, findUserWork, summarizeUserWork, userWorkModes } from './project-import';
-import { createProjectFromSample } from './project-new';
+import { createProjectFromSample, removeCreatedProject } from './project-new';
 import { projectsPath, readProjectsSync } from './projects-file';
 
 let resolved: { root: string; source: ProjectRootSource } | null = null;
@@ -69,13 +72,18 @@ export async function projectInfo(): Promise<ProjectInfo> {
 /** e2e builds only (the same gate as main's compiler hook): the test sees the switch, nothing exits. */
 const e2e = () => !app.isPackaged && process.env['RENDER_RIFF_E2E'] === '1';
 
+/** RV01: one switch at a time; none at all once the app is quitting into the new project. */
+const gate = createSwitchGate();
+
 /**
  * Switch to the project in `folder` (File > Open / Open Recent call this): records it in
  * `<userData>/projects.json` and relaunches the app, which then opens it. Rejects (no relaunch)
  * when the folder does not exist. Under e2e the relaunch is replaced by pushing the folder onto
  * `globalThis.__renderRiffProjectSwitches` (a Playwright test reads it; the app keeps running).
+ * RV01: the relaunch goes through `app.quit()` (before-quit finalizes a recording, the pages get
+ * their pagehide flushes), never `app.exit()`.
  */
-export function setProjectRoot(folder: string): Promise<void> {
+function switchTo(folder: string): Promise<void> {
   return switchProject(folder, {
     userData: app.getPath('userData'),
     env: process.env,
@@ -85,10 +93,14 @@ export function setProjectRoot(folder: string): Promise<void> {
         (g.__renderRiffProjectSwitches ??= []).push(folder);
         return;
       }
-      app.relaunch();
-      app.exit(0);
+      gate.relaunching = true;
+      relaunchViaQuit(app);
     },
   });
+}
+
+export function setProjectRoot(folder: string): Promise<void> {
+  return runGatedSwitch(gate, () => switchTo(folder));
 }
 
 function sampleDir(): string {
@@ -127,23 +139,37 @@ export async function importOffer() {
 
 /**
  * File > New Project: create `target` from the sample project, optionally copy the current work on
- * top of it (PJ04; the old root is only read), then switch to it.
+ * top of it (PJ04; the old root is only read), then switch to it. RV01: a failure after the create
+ * (the import copy, the switch) removes what the create made, so a retry is not blocked by a
+ * non-empty folder.
  */
-export async function newProjectAt(target: string, importWork = false): Promise<void> {
-  const files = importWork ? await importableWork() : [];
-  await createProjectFromSample(sampleDir(), target);
-  if (files.length > 0) await copyUserWork(resolveOnce().root, target, files);
-  await setProjectRoot(target);
+export function newProjectAt(target: string, importWork = false): Promise<void> {
+  return runGatedSwitch(gate, async () => {
+    const files = importWork ? await importableWork() : [];
+    const made = await createProjectFromSample(sampleDir(), target);
+    try {
+      if (files.length > 0) {
+        made.entries.push(...files.map((f) => f.split('/')[0]!)); // undone with the rest
+        await copyUserWork(resolveOnce().root, target, files);
+      }
+      await switchTo(target);
+    } catch (e) {
+      await removeCreatedProject(made).catch(() => {});
+      throw e;
+    }
+  });
 }
 
 /**
  * "Open the sample project": dev = the repo's sketches/ itself; packaged = a copy of the shipped
  * sample in `<userData>/sample-project`, made once (the user edits their copy, never the bundle).
  */
-export async function openSampleProject(): Promise<void> {
-  if (!app.isPackaged) return setProjectRoot(sampleDir());
-  const copy = join(app.getPath('userData'), 'sample-project');
-  if (!statSync(copy, { throwIfNoEntry: false }))
-    await createProjectFromSample(sampleDir(), copy, 'Sample');
-  return setProjectRoot(copy);
+export function openSampleProject(): Promise<void> {
+  return runGatedSwitch(gate, async () => {
+    if (!app.isPackaged) return switchTo(sampleDir());
+    const copy = join(app.getPath('userData'), 'sample-project');
+    if (!statSync(copy, { throwIfNoEntry: false }))
+      await createProjectFromSample(sampleDir(), copy, 'Sample');
+    return switchTo(copy);
+  });
 }

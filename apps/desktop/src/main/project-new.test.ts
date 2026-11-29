@@ -1,8 +1,17 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createProjectFromSample } from './project-new';
+import { createProjectFromSample, removeCreatedProject } from './project-new';
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -47,5 +56,53 @@ describe('createProjectFromSample (PJ02)', () => {
     const file = join(tmp(), 'f');
     writeFileSync(file, 'x');
     await expect(createProjectFromSample(s, file)).rejects.toThrow(/not a folder/);
+  });
+
+  // RV01 (review try-out L4): a failed copy must not leave a non-empty folder behind (a retry
+  // would then fail with "folder is not empty"); only what this call created is removed
+  const brokenSample = () => {
+    const s = sample();
+    mkdirSync(join(s, 'field'));
+    writeFileSync(join(s, 'field', 'fieldUpdate.glsl'), 'vec3 f;');
+    chmodSync(join(s, 'field', 'fieldUpdate.glsl'), 0o000); // unreadable: the copy fails there
+    return s;
+  };
+  const canFail = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+  it.runIf(canFail)('a failed copy into a new folder removes the folder', async () => {
+    const s = brokenSample();
+    const target = join(tmp(), 'New Show');
+    await expect(createProjectFromSample(s, target)).rejects.toThrow();
+    expect(existsSync(target)).toBe(false);
+    chmodSync(join(s, 'field', 'fieldUpdate.glsl'), 0o644);
+    await createProjectFromSample(s, target); // the retry works
+    expect(existsSync(join(target, 'project.json'))).toBe(true);
+  });
+
+  it.runIf(canFail)(
+    'a failed copy into an existing empty folder empties it again, keeps it',
+    async () => {
+      const s = brokenSample();
+      const target = tmp();
+      await expect(createProjectFromSample(s, target)).rejects.toThrow();
+      expect(readdirSync(target)).toEqual([]);
+      chmodSync(join(s, 'field', 'fieldUpdate.glsl'), 0o644);
+    },
+  );
+
+  it('removeCreatedProject undoes a finished create (a later step failed), nothing else', async () => {
+    const s = sample();
+    const parent = tmp();
+    const target = join(parent, 'Show');
+    writeFileSync(join(parent, 'keep.txt'), 'x');
+    const r = await createProjectFromSample(s, target);
+    await removeCreatedProject(r);
+    expect(existsSync(target)).toBe(false);
+    expect(existsSync(join(parent, 'keep.txt'))).toBe(true);
+    const empty = tmp();
+    const r2 = await createProjectFromSample(s, empty);
+    writeFileSync(join(empty, 'user.txt'), 'later'); // not created by the call: kept
+    await removeCreatedProject(r2);
+    expect(readdirSync(empty)).toEqual(['user.txt']);
   });
 });

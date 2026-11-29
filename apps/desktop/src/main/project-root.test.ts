@@ -5,10 +5,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { newProject, serializeProjectFile } from '../shared/project';
 import { PACKAGED_SAMPLE_DIR, SAMPLE_PROJECT_ENTRIES } from '../shared/project-switch';
 import {
+  createSwitchGate,
   ensureProjectFile,
   insideProject,
   projectPath,
+  relaunchViaQuit,
   resolveProjectRoot,
+  runGatedSwitch,
   sampleProjectDir,
   shouldShowPicker,
   switchProject,
@@ -215,5 +218,29 @@ describe('sampleProjectDir', () => {
   it('the repo sample has every entry the new project copies', () => {
     const repo = resolve(import.meta.dirname, '../../../../sketches');
     for (const e of SAMPLE_PROJECT_ENTRIES) expect(existsSync(join(repo, e))).toBe(true);
+  });
+});
+
+describe('relaunchViaQuit / runGatedSwitch (RV01)', () => {
+  it('relaunches, then quits through the normal path (never app.exit: before-quit must run)', () => {
+    const calls: string[] = [];
+    relaunchViaQuit({ relaunch: () => calls.push('relaunch'), quit: () => calls.push('quit') });
+    expect(calls).toEqual(['relaunch', 'quit']);
+  });
+
+  it('refuses a second switch while one runs, and every switch once relaunching', async () => {
+    const gate = createSwitchGate();
+    let release!: () => void;
+    const first = runGatedSwitch(gate, () => new Promise<void>((r) => (release = r)));
+    await expect(runGatedSwitch(gate, async () => 1)).rejects.toThrow(/already in progress/);
+    release();
+    await first;
+    expect(await runGatedSwitch(gate, async () => 2)).toBe(2); // free again
+    await expect(runGatedSwitch(gate, async () => Promise.reject(new Error('x')))).rejects.toThrow(
+      'x',
+    );
+    expect(gate.busy).toBe(false); // a failure frees it too
+    gate.relaunching = true;
+    await expect(runGatedSwitch(gate, async () => 3)).rejects.toThrow(/already in progress/);
   });
 });
