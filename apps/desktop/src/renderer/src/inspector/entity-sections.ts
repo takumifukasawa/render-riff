@@ -42,6 +42,8 @@ export type EntityRowDef<R> = {
   key: string;
   label: string;
   keywords?: readonly string[];
+  /** A402: only shown for an actor of one of these sub-types (absent = every sub-type). */
+  subs?: readonly string[];
   /** The row's control (React side: a render function). */
   render: R;
 };
@@ -213,7 +215,11 @@ export function entitySectionSpecs<R>(
     out.push({
       id: actorSectionId(type),
       title: sectionType ? actorLabel(registry, entity) : actorDef.title,
-      rows: actorDef.rows.map((r) => row(r.key, r.label, r.keywords)),
+      rows: actorDef.rows
+        .filter(
+          (r) => !r.subs || (entity.actor.sub !== undefined && r.subs.includes(entity.actor.sub)),
+        )
+        .map((r) => row(r.key, r.label, r.keywords)),
       entity: {
         id: entity.id,
         component: null,

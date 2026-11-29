@@ -11,6 +11,9 @@
  * - directional: the light travels along the entity's local -Z axis, so the vector TO the light
  *   is the world matrix's +Z column (normalised);
  * - point: the world matrix's translation; inverse-square falloff, no range window (0).
+ * - A402 spot: position + the directional rule's axis (shines along local -Z), `range` (Karis
+ *   window, 0 = none), `innerAngle` / `outerAngle` for the cone; `castShadows` is ignored (no spot
+ *   shadows yet, the record never carries it).
  * - T415: a directional light's `castShadows` (absent = true); the FIRST one with it on (authored
  *   layer first) is the shadow map's light.
  * Repacked when the mirror's `revision` changes, and every frame while an intensity is a param
@@ -55,15 +58,19 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 export function lightProblem(l: unknown, sub: string | undefined): string | null {
   if (typeof l !== 'object' || l === null) return 'light is not an object';
   const o = l as Record<string, unknown>;
-  if (sub !== 'directional' && sub !== 'point') return 'light sub-type is not a kind';
+  if (sub !== 'directional' && sub !== 'point' && sub !== 'spot')
+    return 'light sub-type is not a kind';
   const c = o['color'];
   if (!Array.isArray(c) || c.length !== 3 || !c.every(finite))
     return 'light.color is not 3 numbers';
   const i = o['intensity'];
-  if (finite(i)) return null;
-  if (typeof i === 'object' && i !== null && typeof (i as { param?: unknown }).param === 'string')
-    return null;
-  return 'light.intensity is not a number or a param reference';
+  const iOk =
+    finite(i) ||
+    (typeof i === 'object' && i !== null && typeof (i as { param?: unknown }).param === 'string');
+  if (!iOk) return 'light.intensity is not a number or a param reference';
+  if (sub === 'spot' && !(finite(o['range']) && finite(o['innerAngle']) && finite(o['outerAngle'])))
+    return 'light.range / innerAngle / outerAngle are not numbers';
+  return null;
 }
 
 export type BadLight = (entityId: string, problem: string) => void;
@@ -100,7 +107,18 @@ function layerLights(
       srgbToLinear(clamp01(c[1])),
       srgbToLinear(clamp01(c[2])),
     ] as const;
-    if (sub === 'point') {
+    if (sub === 'spot') {
+      out.push({
+        kind: 'spot',
+        color,
+        intensity,
+        position: [w[12]!, w[13]!, w[14]!],
+        direction: [w[8]!, w[9]!, w[10]!],
+        range: component.range!,
+        innerAngle: component.innerAngle!,
+        outerAngle: component.outerAngle!,
+      });
+    } else if (sub === 'point') {
       out.push({ kind: 'point', color, intensity, position: [w[12]!, w[13]!, w[14]!] });
     } else {
       out.push({

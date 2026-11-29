@@ -471,12 +471,12 @@ function EnabledToggle({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
 }
 
 /**
- * `light.castShadows` (absent = on, T415): one transaction per click. Point lights have no
+ * `light.castShadows` (absent = on, T415): one transaction per click. Point and spot lights have no
  * shadow yet: shown off and disabled. Test id `inspector-light-cast-shadows` (`aria-pressed`).
  */
 function CastShadowsToggle({ ctx }: { ctx: EntityRowCtx }) {
   const light = ctx.entity.actor.data;
-  const point = ctx.entity.actor.sub === 'point';
+  const point = ctx.entity.actor.sub === 'point' || ctx.entity.actor.sub === 'spot';
   const on = !point && light['castShadows'] !== false;
   return (
     <Toggle
@@ -484,7 +484,7 @@ function CastShadowsToggle({ ctx }: { ctx: EntityRowCtx }) {
       testId="inspector-light-cast-shadows"
       title={
         point
-          ? 'Point lights cast no shadow (directional only)'
+          ? `${ctx.entity.actor.sub === 'spot' ? 'Spot' : 'Point'} lights cast no shadow yet (directional only)`
           : on
             ? 'Casts the shadow map: click to turn off'
             : 'No shadow: click to cast'
@@ -504,6 +504,9 @@ function CastShadowsToggle({ ctx }: { ctx: EntityRowCtx }) {
     </Toggle>
   );
 }
+
+const RAD_TO_DEG = 180 / Math.PI;
+const numOr = (v: unknown, d: number): number => (typeof v === 'number' ? v : d);
 
 const enabledRow = (type: string) => ({
   key: `${type}-enabled`,
@@ -968,6 +971,61 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
             />
           );
         },
+      },
+      // A402 spot: reach (m, 0 = inverse square only) and the cone (shown in degrees, stored in
+      // radians)
+      {
+        key: 'light-range',
+        label: 'Range',
+        keywords: ['distance', 'reach', 'falloff'],
+        subs: ['spot'],
+        render: (ctx) => (
+          <SceneNumber
+            ctx={ctx}
+            path={['actor', 'data', 'range']}
+            value={numOr(ctx.entity.actor.data['range'], 0)}
+            step={0.1}
+            precision={2}
+            label="Light range"
+            testId="inspector-light-range"
+          />
+        ),
+      },
+      {
+        key: 'light-inner-angle',
+        label: 'Inner angle',
+        keywords: ['cone', 'spot', 'degrees'],
+        subs: ['spot'],
+        render: (ctx) => (
+          <SceneNumber
+            ctx={ctx}
+            path={['actor', 'data', 'innerAngle']}
+            value={numOr(ctx.entity.actor.data['innerAngle'], 0) * RAD_TO_DEG}
+            encode={(v) => v / RAD_TO_DEG}
+            step={0.5}
+            precision={1}
+            label="Spot inner angle (deg)"
+            testId="inspector-light-inner-angle"
+          />
+        ),
+      },
+      {
+        key: 'light-outer-angle',
+        label: 'Outer angle',
+        keywords: ['cone', 'spot', 'degrees'],
+        subs: ['spot'],
+        render: (ctx) => (
+          <SceneNumber
+            ctx={ctx}
+            path={['actor', 'data', 'outerAngle']}
+            value={numOr(ctx.entity.actor.data['outerAngle'], 0) * RAD_TO_DEG}
+            encode={(v) => v / RAD_TO_DEG}
+            step={0.5}
+            precision={1}
+            label="Spot outer angle (deg)"
+            testId="inspector-light-outer-angle"
+          />
+        ),
       },
       {
         // T415: the first directional light with it on casts the shadow map's shadow
