@@ -154,6 +154,24 @@ describe('entitySectionSpecs', () => {
     expect(specs[3]!.rows.map((r) => r.key)).toEqual([SUMMARY_ROW, 'component-remove']);
   });
 
+  it('A402: the Light section shows range / cone rows for a spot only', () => {
+    const sun = defaultScene().entities.find((e) => e.id === 'sun')!;
+    const keys = (e: Entity) =>
+      entitySectionSpecs(e, getComponentSections(), appSceneRegistry)
+        .find((s) => s.id === 'entity-a-light')!
+        .rows.map((r) => r.key);
+    expect(keys(sun)).toEqual(['light-color', 'light-intensity', 'light-cast-shadows']);
+    const spot = { ...sun, actor: { ...sun.actor, sub: 'spot' } };
+    expect(keys(spot)).toEqual([
+      'light-color',
+      'light-intensity',
+      'light-range',
+      'light-inner-angle',
+      'light-outer-angle',
+      'light-cast-shadows',
+    ]);
+  });
+
   it('A401: Missing actor / component: titled Missing, read-only summary', () => {
     const e = {
       ...cube,

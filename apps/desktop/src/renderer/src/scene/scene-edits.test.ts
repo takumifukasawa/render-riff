@@ -217,6 +217,36 @@ describe('scene edits (SC03)', () => {
     expect(live()).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
   });
 
+  it('A402: Directional <-> Spot switch is one undo step; id / transform / components stay', () => {
+    const { store } = make(defaultScene());
+    const sun = () => byId(store.doc.scene, 'sun');
+    const before = structuredClone(sun());
+    expect(setActorSubType(store, 'sun', 'spot')).toBe(true);
+    expect(sun().actor).toMatchObject({
+      type: 'light',
+      sub: 'spot',
+      data: { color: [1, 1, 1], intensity: 3, innerAngle: 0.35, outerAngle: 0.6 },
+    });
+    expect(sun().transform).toEqual(before.transform);
+    expect(store.doc.undo).toHaveLength(1);
+    expect(validateScene(store.doc.scene).ok).toBe(true);
+    expect(setActorSubType(store, 'sun', 'point')).toBe(true);
+    expect(sun().actor.data).toEqual({ color: [1, 1, 1], intensity: 3 });
+    undoEditorScene(store);
+    undoEditorScene(store);
+    expect(sun()).toEqual(before);
+  });
+
+  it('Add > Spot Light: above the origin, aimed down (shines along local -Z)', () => {
+    const { store } = make(scene(cubeEntity('a', 'A', null)));
+    const id = addEntity(store, 'spot-light', null)!;
+    const e = byId(store.doc.scene, id);
+    expect(e.name).toBe('Spot Light');
+    expect(e.actor).toMatchObject({ type: 'light', sub: 'spot' });
+    expect(e.transform.t[1]).toBeGreaterThan(0);
+    expect(validateScene(store.doc.scene).ok).toBe(true);
+  });
+
   it('Add > Point Light: a point light above the origin; under a parent when given', () => {
     const { store } = make(scene(cubeEntity('a', 'A', null)));
     const id = addEntity(store, 'point-light', 'a')!;

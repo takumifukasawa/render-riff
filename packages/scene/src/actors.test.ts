@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SCENE_V1, MIXED_SCENE_V1 } from './fixtures-v1';
 import {
+  actorDefaultData,
   actorIcon,
   actorLabel,
+  actorSubTypeDef,
   applySceneOp,
   applySceneOps,
   createCoreRegistry,
@@ -52,7 +54,11 @@ describe('registry (A401)', () => {
       'camera',
       'virtualCamera',
     ]);
-    expect(r.actors.get('light')!.subTypes.map((s) => s.id)).toEqual(['directional', 'point']);
+    expect(r.actors.get('light')!.subTypes.map((s) => s.id)).toEqual([
+      'directional',
+      'point',
+      'spot',
+    ]);
     expect(r.actors.get('mesh')!.subTypes.map((s) => s.id)).toEqual(['cube']);
     for (const a of r.actors.values()) expect(a.owner).toBe('core');
     // the iPhone extension is not core
@@ -81,20 +87,20 @@ describe('registry (A401)', () => {
     ]);
   });
 
-  it('the sub-type list is extendable (A402 Spot) and ids are one space', () => {
+  it('the sub-type list is extendable (A402 registers Spot this way) and ids are one space', () => {
     const r = createCoreRegistry();
     registerActorSubType(r, 'light', {
-      id: 'spot',
-      label: 'Spot',
+      id: 'tube',
+      label: 'Tube',
       icon: 'light-spot',
       defaultData: () => ({ color: [1, 1, 1], intensity: 4 }),
     });
-    const spot = ent('s', { type: 'light', sub: 'spot', data: { color: [1, 1, 1], intensity: 4 } });
-    expect(validateScene(scene(spot), r).ok).toBe(true);
-    expect(validateScene(scene(spot)).ok).toBe(false); // the app registry has no spot yet
-    expect(actorLabel(r, spot)).toBe('Spot Light');
-    expect(actorIcon(r, spot)).toBe('light-spot');
-    expect(() => registerActorSubType(r, 'light', { id: 'spot', label: 'x' })).toThrow();
+    const tube = ent('s', { type: 'light', sub: 'tube', data: { color: [1, 1, 1], intensity: 4 } });
+    expect(validateScene(scene(tube), r).ok).toBe(true);
+    expect(validateScene(scene(tube)).ok).toBe(false); // the app registry has no tube
+    expect(actorLabel(r, tube)).toBe('Tube Light');
+    expect(actorIcon(r, tube)).toBe('light-spot');
+    expect(() => registerActorSubType(r, 'light', { id: 'tube', label: 'x' })).toThrow();
     expect(() =>
       registerComponentType(r, {
         id: 'mesh',
@@ -174,6 +180,84 @@ describe('registry (A401)', () => {
     const res = applySceneOp(s, { op: 'set', id: 'sun', path: ['actor'], value: point });
     expect(res.scene.entities[0]!.transform).toEqual(tuned.transform);
     expect(applySceneOps(res.scene, res.inverse).scene).toEqual(s);
+  });
+});
+
+describe('spot light (A402)', () => {
+  const spotData = (over: Record<string, unknown> = {}) => ({
+    color: [1, 1, 1],
+    intensity: 5,
+    range: 10,
+    innerAngle: 0.3,
+    outerAngle: 0.6,
+    castShadows: false,
+    ...over,
+  });
+  const spot = (over?: Record<string, unknown>) =>
+    ent('sp', { type: 'light', sub: 'spot', data: spotData(over) });
+
+  it('registers Spot with its defaults and an Add preset in the Light group', () => {
+    const r = createCoreRegistry();
+    expect(actorSubTypeDef(r, 'light', 'spot')).toMatchObject({
+      label: 'Spot',
+      icon: 'light-spot',
+    });
+    const d = actorDefaultData(r, 'light', 'spot');
+    expect(validateScene(scene(ent('d', { type: 'light', sub: 'spot', data: d })), r).ok).toBe(
+      true,
+    );
+    expect(d['innerAngle'] as number).toBeLessThanOrEqual(d['outerAngle'] as number);
+    expect(r.presets.find((p) => p.id === 'spot-light')).toMatchObject({
+      group: 'Light',
+      actor: 'light',
+      sub: 'spot',
+    });
+  });
+
+  it('validates range and the cone (inner <= outer < PI/2)', () => {
+    expect(validateScene(scene(spot())).ok).toBe(true);
+    expect(validateScene(scene(spot({ innerAngle: 0.6, outerAngle: 0.6 }))).ok).toBe(true);
+    for (const bad of [
+      { innerAngle: 0.7 }, // inner > outer
+      { outerAngle: Math.PI / 2 }, // outer must be < PI/2
+      { outerAngle: 2 },
+      { innerAngle: -0.1 },
+      { outerAngle: 'x' },
+      { outerAngle: NaN },
+      { range: -1 },
+      { range: 'far' },
+      { range: undefined },
+    ])
+      expect(validateScene(scene(spot(bad))).ok, JSON.stringify(bad)).toBe(false);
+  });
+
+  it('directional / point do not need the cone fields', () => {
+    const p = ent('p', { type: 'light', sub: 'point', data: { color: [1, 1, 1], intensity: 1 } });
+    expect(validateScene(scene(p)).ok).toBe(true);
+  });
+
+  it('switching Directional <-> Point <-> Spot keeps shared values and resets the rest', () => {
+    const r = sceneRegistry;
+    const sun = defaultScene().entities.find((e) => e.id === 'sun')!;
+    const tuned = {
+      ...sun,
+      actor: { ...sun.actor, data: { ...sun.actor.data, intensity: 7, color: [1, 0, 0] } },
+    };
+    const sp = switchedSubActor(r, tuned, 'spot');
+    expect(sp.sub).toBe('spot');
+    expect(sp.data).toMatchObject({ color: [1, 0, 0], intensity: 7 });
+    expect(sp.data['range']).toBe(actorDefaultData(r, 'light', 'spot')['range']);
+    expect(sp.data['outerAngle']).toBe(actorDefaultData(r, 'light', 'spot')['outerAngle']);
+    const tunedSpot = {
+      ...tuned,
+      actor: { ...sp, data: { ...sp.data, range: 3, outerAngle: 0.9 } },
+    };
+    const pt = switchedSubActor(r, tunedSpot, 'point');
+    expect(pt.data).toEqual({ color: [1, 0, 0], intensity: 7 });
+    const back = switchedSubActor(r, { ...tuned, actor: pt }, 'spot');
+    expect(back.data['range']).toBe(actorDefaultData(r, 'light', 'spot')['range']);
+    const res = applySceneOp(scene(tuned), { op: 'set', id: 'sun', path: ['actor'], value: sp });
+    expect(validateScene(res.scene).ok).toBe(true);
   });
 });
 

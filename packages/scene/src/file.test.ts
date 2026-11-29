@@ -112,7 +112,7 @@ describe('validateScene', () => {
   it.each<[string, Record<string, unknown>, RegExp]>([
     ['an empty light', { light: {} }, /light sub-type/],
     ['a light without colour / intensity', { light: { kind: 'directional' } }, /light\.color/],
-    ['a light with an unknown kind', { light: { ...light, kind: 'spot' } }, /light sub-type/],
+    ['a light with an unknown kind', { light: { ...light, kind: 'tube' } }, /light sub-type/],
     ['a light with a string colour', { light: { ...light, color: 'red' } }, /light\.color/],
     ['a light with 2 colour numbers', { light: { ...light, color: [1, 1] } }, /light\.color/],
     ['a light with a null intensity', { light: { ...light, intensity: null } }, /intensity/],

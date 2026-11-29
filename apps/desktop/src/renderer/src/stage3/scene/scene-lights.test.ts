@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { defaultScene, rotationFromZ, type Entity, type Scene } from '@render-riff/scene';
-import { LIGHT_FLOATS, LIGHT_KIND_POINT } from '@render-riff/render-graph/standard';
+import {
+  LIGHT_FLOATS,
+  LIGHT_KIND_POINT,
+  LIGHT_KIND_SPOT,
+} from '@render-riff/render-graph/standard';
+import { spotConeScaleOffset } from '@render-riff/render-graph/standard';
 import { srgbToLinear } from '@render-riff/gpu-pass';
 import { createSceneLights, sceneLightRecords, syncSceneLights } from './scene-lights';
 
@@ -64,6 +69,57 @@ describe('scene lights (T414)', () => {
     expect(syncSceneLights(sl, lit)).toBe(false);
     expect(syncSceneLights(sl, null)).toBe(true);
     expect(sl.list.count).toBe(0);
+  });
+});
+
+describe('scene lights: spot (A402)', () => {
+  const spot = (extra: Record<string, unknown> = {}): LightIn => ({
+    kind: 'spot',
+    color: [1, 1, 1],
+    intensity: 2,
+    range: 8,
+    innerAngle: 0.2,
+    outerAngle: 0.5,
+    ...extra,
+  });
+  it('packs position, the axis (local +Z = to the light), range and the cone; never the shadow', () => {
+    const scene: Scene = {
+      version: 3,
+      entities: [
+        light('s', spot({ castShadows: true }), {
+          t: [1, 3, 2],
+          r: rotationFromZ([0, 1, 0]),
+          s: [1, 1, 1],
+        }),
+      ],
+    };
+    const sl = createSceneLights();
+    syncSceneLights(sl, { scene, runtime: empty(), revision: 1 });
+    const d = sl.list.data;
+    expect(sl.list.count).toBe(1);
+    expect(d[3]).toBe(LIGHT_KIND_SPOT);
+    expect(d[0]).toBeCloseTo(2, 6);
+    expect(Array.from(d.slice(4, 7)).map((v) => Math.round(v * 1e5) / 1e5)).toEqual([0, 1, 0]);
+    expect(d[7]).toBe(8);
+    expect(Array.from(d.slice(8, 11))).toEqual([1, 3, 2]);
+    const [scale, offset] = spotConeScaleOffset(0.2, 0.5);
+    expect(d[12]).toBeCloseTo(scale, 4);
+    expect(d[13]).toBeCloseTo(offset, 4);
+    expect(sl.list.shadow).toBe(-1);
+  });
+  it('a spot without cone fields is skipped with one warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const bad = spot();
+    delete bad['outerAngle'];
+    const scene: Scene = {
+      version: 3,
+      entities: [light('s', bad, { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] })],
+    };
+    const sl = createSceneLights();
+    syncSceneLights(sl, { scene, runtime: empty(), revision: 1 });
+    expect(sl.list.count).toBe(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });
 

@@ -45,15 +45,21 @@ export interface MeshData {
   /** sRGB-authored 0..1 (like a colour picker); renderers linearise it. */
   color: [number, number, number];
 }
-/** `light` (sub-type `directional` / `point`; A402 adds `spot`). Shines along its local -Z. */
+/** `light` (sub-type `directional` / `point` / `spot`). Shines along its local -Z. */
 export interface LightData {
   color: [number, number, number];
   intensity: Animatable<number>;
   /**
    * T415: a directional light may cast the shadow map's shadow (the first directional light with
-   * it on does; one map, CSM later). Absent = true. Point lights ignore it (no point shadows yet).
+   * it on does; one map, CSM later). Absent = true. Point and spot lights ignore it (no shadows
+   * yet).
    */
   castShadows?: boolean;
+  /** A402 spot: falloff window radius in metres (0 = inverse square only). */
+  range?: number;
+  /** A402 spot: inner (full intensity) / outer (zero) half angle, radians, inner <= outer < PI/2. */
+  innerAngle?: number;
+  outerAngle?: number;
 }
 /**
  * `sdf` (T416): an object-space raymarched SDF object (decision 0014 Q20: entities reference
@@ -125,7 +131,7 @@ export interface ActorDataMap {
 }
 /** The core actor type ids (extensions add theirs, e.g. `iphoneSource`). */
 export type CoreActorType = keyof ActorDataMap;
-export type LightSubType = 'directional' | 'point';
+export type LightSubType = 'directional' | 'point' | 'spot';
 
 /** An entity's actor: its type, optional sub-type and the type's data. */
 export interface Actor {

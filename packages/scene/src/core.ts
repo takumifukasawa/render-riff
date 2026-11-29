@@ -2,8 +2,8 @@
  * A401: the core's actor types, components and Add-menu presets (decision 0015 "Actor types"),
  * registered into the app-wide `sceneRegistry`. Each type's data is checked here (R411: every
  * field a renderer reads; extra keys stay allowed as plain JSON). C401: Camera / Virtual Camera
- * and the Orbit / Follow components (cameras.ts); Light Spot comes with A402
- * (`registerActorSubType`).
+ * and the Orbit / Follow components (cameras.ts); A402: Light Spot is added to the Light type through
+ * `registerActorSubType`.
  */
 import { finiteTuple, isAnimatableNumber, isId, optionalBool } from './checks';
 import {
@@ -26,6 +26,7 @@ import {
 } from './defaults';
 import {
   createSceneRegistry,
+  registerActorSubType,
   registerActorType,
   registerAddPreset,
   registerComponentType,
@@ -40,6 +41,12 @@ export const DEFAULT_SDF_COLOR: [number, number, number] = [0.85, 0.55, 0.3];
 export const DEFAULT_SDF_SIZE: [number, number, number] = [0.5, 0.5, 0.5];
 /** R412: a new point light's irradiance scale (inverse square: about 1.25 at 2 m) and height. */
 export const DEFAULT_POINT_LIGHT_INTENSITY = 5;
+/** A402: a new spot light: irradiance scale, range (m), inner / outer half angle (radians), position. */
+export const DEFAULT_SPOT_LIGHT_INTENSITY = 10;
+export const DEFAULT_SPOT_LIGHT_RANGE = 10;
+export const DEFAULT_SPOT_LIGHT_INNER_ANGLE = 0.35;
+export const DEFAULT_SPOT_LIGHT_OUTER_ANGLE = 0.6;
+export const DEFAULT_SPOT_LIGHT_POSITION: [number, number, number] = [0, 3, 0];
 export const DEFAULT_POINT_LIGHT_POSITION: [number, number, number] = [0, 2, 0];
 
 const color3 = (d: JsonObject): string | null =>
@@ -48,6 +55,21 @@ const enabledProblem = (d: JsonObject): string | null =>
   optionalBool(d, 'enabled') ? null : 'enabled must be a boolean';
 
 const positive = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v > 0;
+
+/** A402 spot: `range` >= 0 (0 = inverse square only), 0 <= innerAngle <= outerAngle < PI/2 (radians). */
+function spotProblem(d: JsonObject): string | null {
+  const range = d['range'];
+  if (typeof range !== 'number' || !Number.isFinite(range) || range < 0)
+    return 'range must be a number >= 0';
+  const inner = d['innerAngle'];
+  const outer = d['outerAngle'];
+  if (typeof inner !== 'number' || !Number.isFinite(inner) || inner < 0)
+    return 'innerAngle must be radians >= 0';
+  if (typeof outer !== 'number' || !Number.isFinite(outer) || outer >= Math.PI / 2)
+    return 'outerAngle must be radians below PI/2';
+  if (inner > outer) return 'innerAngle must not exceed outerAngle';
+  return null;
+}
 
 /** C401 lens: `fov` vertical degrees in (0, 180), `near` > 0, `far` > near. */
 function lensProblem(d: JsonObject): string | null {
@@ -135,13 +157,29 @@ export function registerCoreTypes(r: SceneRegistry): void {
     ],
     defaultData: () => ({ color: [1, 1, 1], intensity: 1 }),
     // R411: colour / intensity are read by the output's light packing every frame
-    validate: (d) => {
+    validate: (d, sub) => {
       const c = color3(d);
       if (c) return c;
       if (!isAnimatableNumber(d['intensity']))
         return 'intensity must be a finite number or {param: "<ns>.<id>"}';
-      return optionalBool(d, 'castShadows') ? null : 'castShadows must be a boolean';
+      if (!optionalBool(d, 'castShadows')) return 'castShadows must be a boolean';
+      return sub === 'spot' ? spotProblem(d) : null;
     },
+  });
+  // A402: Spot joins the Light type through the registry's extension point (`castShadows` is
+  // stored but ignored: spot shadows are not implemented yet).
+  registerActorSubType(r, 'light', {
+    id: 'spot',
+    label: 'Spot',
+    icon: 'light-spot',
+    defaultData: () => ({
+      color: [1, 1, 1],
+      intensity: DEFAULT_SPOT_LIGHT_INTENSITY,
+      range: DEFAULT_SPOT_LIGHT_RANGE,
+      innerAngle: DEFAULT_SPOT_LIGHT_INNER_ANGLE,
+      outerAngle: DEFAULT_SPOT_LIGHT_OUTER_ANGLE,
+      castShadows: false,
+    }),
   });
   registerActorType(r, {
     id: 'grid',
@@ -268,6 +306,18 @@ export function registerCoreTypes(r: SceneRegistry): void {
     sub: 'point',
     make: () => ({
       transform: { t: [...DEFAULT_POINT_LIGHT_POSITION], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    }),
+  });
+  registerAddPreset(r, {
+    ...core,
+    id: 'spot-light',
+    label: 'Spot Light',
+    group: 'Light',
+    actor: 'light',
+    sub: 'spot',
+    // aimed straight down (the light shines along its local -Z)
+    make: () => ({
+      transform: { t: [...DEFAULT_SPOT_LIGHT_POSITION], r: rotationFromZ([0, 1, 0]), s: [1, 1, 1] },
     }),
   });
   registerAddPreset(r, {

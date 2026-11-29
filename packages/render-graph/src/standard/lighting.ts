@@ -146,11 +146,15 @@ ${shadow?.wgsl ?? NO_SHADOW_WGSL}
     let li = lights[i];
     var l = li.dirRange.xyz;
     var e = li.colorKind.rgb;
-    if (li.colorKind.w == LIGHT_KIND_POINT) {
+    if (li.colorKind.w == LIGHT_KIND_POINT || li.colorKind.w == LIGHT_KIND_SPOT) {
       let toL = li.position.xyz - world;
       let dist = length(toL);
       l = toL / max(dist, 1e-4);
       e = e * brdfPointFalloff(dist, li.dirRange.w);
+      if (li.colorKind.w == LIGHT_KIND_SPOT) {
+        // the axis TO the light is dirRange.xyz; the cone is about the opposite of that
+        e = e * lightSpotCone(dot(li.dirRange.xyz, l), li.spot.xy);
+      }
     }
     if (params.shadows > 0.5) { e = e * shadowFactor(world, n, i); }
     c += brdfDirect(a.rgb, roughness, metallic, n, v, l, e);
