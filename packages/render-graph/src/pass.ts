@@ -11,6 +11,7 @@
  *
  * A stage-3 `Pass` runs on the graph through `stage3Pass` (`@render-riff/render-graph/standard`).
  */
+import type { PassSource } from './capture';
 import type { BufferHandle, TextureHandle } from './resources';
 import type { View } from './view';
 
@@ -62,6 +63,8 @@ export interface GraphPass<V = unknown> {
    * skips these, together with the whole `post` queue, and draws the plain scene.
    */
   readonly user?: boolean;
+  /** What the pass's shader is (built-in WGSL files / user function ids): the Frame Debugger (D401). */
+  readonly source?: PassSource;
   /** Once per frame, before any view. */
   prepareFrame?(frame: FrameInfo, device: GPUDevice): void;
   /**

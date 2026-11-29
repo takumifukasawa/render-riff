@@ -99,6 +99,7 @@ export function createPresentPass<V = unknown>(o: PresentPassOptions): GraphPass
   return {
     name: o.name ?? 'present',
     queue: o.queue ?? 'hud',
+    source: { wgsl: ['apps/desktop/src/renderer/src/host/present-pass.ts'] },
     reads: [o.source],
     writes: [o.target],
     encode(encoder, ctx) {

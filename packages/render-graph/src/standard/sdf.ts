@@ -526,6 +526,7 @@ export function createSdfPass<V = unknown>(o: SdfPassOptions<V>): SdfPass<V> {
   const self: SdfPass<V> = {
     name: o.name ?? SDF_PASS,
     queue: o.queue ?? SDF_QUEUE,
+    source: { wgsl: ['packages/render-graph/src/standard/sdf.ts'] },
     reads: ['scene', 'depth', ...GBUFFER_NAMES, SDF_DEPTH_COPY],
     writes: ['scene', 'depth', ...GBUFFER_NAMES, SDF_DEPTH_COPY],
     views: o.views,

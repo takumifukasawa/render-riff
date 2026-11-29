@@ -29,7 +29,8 @@ import type {
 } from './protocol';
 
 export interface EndpointPort {
-  post(env: Envelope): void;
+  /** `transfer`: buffers whose ownership moves with the message (D401 frame capture). */
+  post(env: Envelope, transfer?: Transferable[]): void;
   /** Returns unsubscribe. */
   onMessage(cb: (env: Envelope) => void): () => void;
   close(): void;
@@ -63,9 +64,9 @@ export function createInProcessPorts(o: InProcessOptions = {}): [EndpointPort, E
     };
     return {
       listeners,
-      deliver(env: Envelope) {
+      deliver(env: Envelope, transfer?: Transferable[]) {
         if (closed) return;
-        queue.push(clone ? structuredClone(env) : env);
+        queue.push(clone ? structuredClone(env, transfer ? { transfer } : undefined) : env);
         if (!scheduled) {
           scheduled = true;
           queueMicrotask(flush);
@@ -81,7 +82,7 @@ export function createInProcessPorts(o: InProcessOptions = {}): [EndpointPort, E
   const a = make();
   const b = make();
   const port = (self: ReturnType<typeof make>, peer: ReturnType<typeof make>): EndpointPort => ({
-    post: (env) => peer.deliver(env),
+    post: (env, transfer) => peer.deliver(env, transfer),
     onMessage: (cb) => {
       self.listeners.add(cb);
       return () => void self.listeners.delete(cb);
@@ -109,7 +110,7 @@ export function messagePortEndpoint(port: MessagePort): EndpointPort {
   port.addEventListener('message', onMessage);
   port.start();
   return {
-    post: (env) => port.postMessage(env),
+    post: (env, transfer) => port.postMessage(env, transfer ?? []),
     onMessage: (cb) => {
       listeners.add(cb);
       return () => void listeners.delete(cb);
@@ -299,6 +300,18 @@ export interface EngineEndpoint {
 type CommandHandler = (cmd: EngineCommand) => void;
 type RequestHandler = (req: unknown) => unknown;
 
+/** Replies registered by `withTransfer`: their transfer lists. */
+const TRANSFERS = new WeakMap<object, Transferable[]>();
+
+/**
+ * A request reply whose `transfer` list moves with it (ArrayBuffers / ImageBitmaps: no copy on the
+ * engine side's main thread, D401 frame capture). Returns `res` itself.
+ */
+export function withTransfer<T extends object>(res: T, transfer: Transferable[]): T {
+  TRANSFERS.set(res, transfer);
+  return res;
+}
+
 export function createEngineEndpoint(
   log: Pick<Console, 'warn' | 'error'> = console,
 ): EngineEndpoint {
@@ -312,14 +325,17 @@ export function createEngineEndpoint(
   const answer = async (from: EndpointPort, id: number, type: EngineRequestType, req: unknown) => {
     const h = requests.get(type);
     let env: Envelope;
+    let transfer: Transferable[] | undefined;
     try {
       if (!h) throw new Error(`no handler for request ${type}`);
-      env = { kind: 'response', id, ok: true, res: await h(req) };
+      const res = await h(req);
+      if (res && typeof res === 'object') transfer = TRANSFERS.get(res);
+      env = { kind: 'response', id, ok: true, res };
     } catch (e) {
       env = { kind: 'response', id, ok: false, error: e instanceof Error ? e.message : String(e) };
     }
     // the asker may have gone (window reloaded) while the request ran
-    if (ports.has(from)) from.post(env);
+    if (ports.has(from)) from.post(env, transfer);
   };
   const receive = (from: EndpointPort, env: Envelope) => {
     if (env.kind === 'command') {

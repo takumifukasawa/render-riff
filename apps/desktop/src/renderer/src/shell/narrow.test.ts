@@ -31,6 +31,8 @@ describe('narrow window (U07)', () => {
       'console',
       'timeline',
       'developer',
+      // D401
+      'frame-debugger',
     ]);
   });
 

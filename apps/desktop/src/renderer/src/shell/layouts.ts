@@ -47,7 +47,11 @@ export const DEFAULT_LAYOUTS: Record<UiLayoutName, LayoutTree> = {
         direction: 'column',
         children: [
           { kind: 'tabs', panels: [P.code, P.sceneView, P.gameView] },
-          { kind: 'tabs', panels: [P.console, P.assets, P.timeline, P.developer], size: 180 },
+          {
+            kind: 'tabs',
+            panels: [P.console, P.assets, P.timeline, P.developer, P.frameDebugger],
+            size: 180,
+          },
         ],
       },
       { kind: 'tabs', panels: [P.inspector], size: 360 },
@@ -117,6 +121,12 @@ export function closedPanels(tree: LayoutTree, ids: readonly string[]): string[]
  */
 export const EVERY_LAYOUT_PANELS: readonly string[] = [P.source];
 
+/**
+ * D401: panels no default places that open as a tab of the centre group (the one with the code):
+ * the Frame Debugger's "Open large" view, next to Code / Scene view.
+ */
+export const CENTRE_PANELS: readonly string[] = [P.frameDebuggerView];
+
 /** Width (px) of an every-layout panel added beside a layout that does not place it. */
 export const BESIDE_WIDTH = 320;
 
@@ -181,6 +191,11 @@ export function reAddPosition(
       }
       return { direction: side(i), ...size(tree.direction, child.size) };
     }
+  }
+  if (CENTRE_PANELS.includes(id)) {
+    const centre = tabsOf(tree).find((t) => t.panels.includes(P.code));
+    const ref = centre ? groupHas(centre) : undefined;
+    if (ref) return { referencePanel: ref, direction: 'within' };
   }
   const last = kids[kids.length - 1];
   const lastLeaves = last ? (last.kind === 'tabs' ? [last] : last.children) : [];

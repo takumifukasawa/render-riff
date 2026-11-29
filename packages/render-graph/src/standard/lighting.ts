@@ -46,6 +46,7 @@ export function gbufferClearPass<V = unknown>(o: GBufferClearOptions = {}): Grap
   return {
     name: o.name ?? GBUFFER_CLEAR_PASS,
     queue: o.queue ?? 'opaque',
+    source: { wgsl: ['packages/render-graph/src/standard/lighting.ts'] },
     writes: [...GBUFFER_NAMES],
     views: o.views,
     encode(encoder, ctx) {
@@ -204,6 +205,7 @@ export function createLightingPass<V = unknown>(o: LightingPassOptions<V>): Ligh
   return {
     name: o.name ?? LIGHTING_PASS,
     queue: o.queue ?? LIGHTING_QUEUE,
+    source: { wgsl: ['packages/render-graph/src/standard/lighting.ts'] },
     reads: [depthName, GBUFFER_ALBEDO, GBUFFER_NORMAL, sceneName],
     writes: [sceneName],
     views: o.views,

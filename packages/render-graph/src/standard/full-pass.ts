@@ -236,6 +236,7 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
   return {
     name: o.name,
     queue: o.queue ?? 'post',
+    source: { wgsl: ['packages/render-graph/src/standard/full-pass.ts'] },
     user: true, // runs user code: the panic bypass skips it (decision 0011 #15)
     reads: [o.target],
     writes: [o.target],

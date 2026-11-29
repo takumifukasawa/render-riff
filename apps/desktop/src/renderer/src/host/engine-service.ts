@@ -39,6 +39,7 @@ import {
   laneFunctionId,
   laneFunctions,
   sdfMapFileOf,
+  sdfMapFunctionId,
 } from '../editor/functions/app-functions';
 import type { Engine } from '../engine/engine';
 import { createUserFragment } from '@render-riff/render-graph/standard';
@@ -126,7 +127,8 @@ import {
 import { isRenderResolutionPreset } from './render-resolution';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
-import type { EngineEndpoint } from './transport';
+import { withTransfer, type EngineEndpoint } from './transport';
+import { captureFrameRenderHost, captureTransferList, passUserFunctions } from './frame-capture';
 
 const SKETCH = 'default';
 const SKETCH_PATH = `sketches/${SKETCH}/acceleration.glsl`;
@@ -525,6 +527,15 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.handle('compiler.restart', async () => {
     await compiler?.restart();
     return { ok: true };
+  });
+  // D401 Frame Debugger: one frame of the game view, snapshots moved in the reply's transfer list
+  endpoint.handle('frameDebugger.capture', async (req) => {
+    const lanes = laneFunctions().map((f) => f.id);
+    const sdfMaps = sdfMapFiles([sceneMirror.scene, sceneMirror.runtime]).map(sdfMapFunctionId);
+    const c = await captureFrameRenderHost(d.host, req, {
+      functionsOf: (pass) => passUserFunctions(pass, { lanes, sdfMaps }),
+    });
+    return withTransfer(c, captureTransferList(c));
   });
 
   // --- MIDI mirror ---------------------------------------------------------------------------

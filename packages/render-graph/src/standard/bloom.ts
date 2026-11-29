@@ -360,6 +360,7 @@ export function createBloomPass<V = unknown>(o: BloomPassOptions): GraphPass<V> 
   return {
     name: o.name ?? 'bloom',
     queue: o.queue ?? 'post',
+    source: { wgsl: ['packages/render-graph/src/standard/bloom.ts'] },
     reads: [o.source],
     writes: [o.levels, o.combine],
     prepareFrame(_frame, device) {

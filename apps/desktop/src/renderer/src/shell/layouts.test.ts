@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { UI_LAYOUT_NAMES } from '../../../shared/ui-layout';
 import {
+  CENTRE_PANELS,
   closedPanels,
   DEFAULT_LAYOUTS,
   isClosablePanel,
@@ -35,12 +36,18 @@ describe('default layouts (U02, decision 0013)', () => {
       ['project', 'hierarchy', 'source'],
       ['code', 'scene-view', 'game-view'],
       // V01: the Timeline's place is reserved (decision 0013: "Timeline (later)")
-      ['console', 'assets', 'timeline', 'developer'],
+      // D401: the Frame Debugger with the other readouts
+      ['console', 'assets', 'timeline', 'developer', 'frame-debugger'],
       ['inspector'],
     ]);
-    // every panel the registry has is reachable in Production, except the Show-only deck
+    // every panel the registry has is reachable in Production, except the Show-only deck and the
+    // on-demand centre tabs (D401: the Frame Debugger's "Open large")
     expect(new Set(panelIdsOf(DEFAULT_LAYOUTS.production))).toEqual(
-      new Set(Object.values(PANEL_IDS).filter((id) => id !== PANEL_IDS.showDeck)),
+      new Set(
+        Object.values(PANEL_IDS).filter(
+          (id) => id !== PANEL_IDS.showDeck && !CENTRE_PANELS.includes(id),
+        ),
+      ),
     );
   });
 
@@ -51,9 +58,33 @@ describe('default layouts (U02, decision 0013)', () => {
     expect(panelIdsOf(DEFAULT_LAYOUTS.show)).not.toContain(PANEL_IDS.inspector);
   });
 
-  it('every panel is placed by at least one layout', () => {
+  it('every panel is placed by at least one layout, or opens on demand in the centre group', () => {
     const placed = new Set(UI_LAYOUT_NAMES.flatMap((n) => panelIdsOf(DEFAULT_LAYOUTS[n])));
-    expect(placed).toEqual(new Set(Object.values(PANEL_IDS)));
+    expect(new Set([...placed, ...CENTRE_PANELS])).toEqual(new Set(Object.values(PANEL_IDS)));
+    for (const id of CENTRE_PANELS) expect(placed.has(id)).toBe(false);
+  });
+
+  it('D401: an on-demand centre panel opens as a tab of the code group', () => {
+    const prod = DEFAULT_LAYOUTS.production;
+    const all = panelIdsOf(prod);
+    expect(reAddPosition(prod, PANEL_IDS.frameDebuggerView, all)).toEqual({
+      referencePanel: 'code',
+      direction: 'within',
+    });
+    // the code group's other tabs when the code tab is elsewhere: still the centre group
+    expect(
+      reAddPosition(
+        prod,
+        PANEL_IDS.frameDebuggerView,
+        all.filter((id) => id !== 'code'),
+      ),
+    ).toEqual({ referencePanel: 'scene-view', direction: 'within' });
+    expect(
+      reAddPosition(DEFAULT_LAYOUTS.show, PANEL_IDS.frameDebuggerView, ['code', 'show-deck']),
+    ).toEqual({
+      referencePanel: 'code',
+      direction: 'within',
+    });
   });
 
   it('a saved dock is used only with registered panels and every panel of the default (U06)', () => {
@@ -124,7 +155,11 @@ describe('default layouts (U02, decision 0013)', () => {
     });
     // the whole bottom group closed: below the code group, at its default height
     expect(
-      reAddPosition(prod, 'console', minus('console', 'assets', 'timeline', 'developer')),
+      reAddPosition(
+        prod,
+        'console',
+        minus('console', 'assets', 'timeline', 'developer', 'frame-debugger'),
+      ),
     ).toEqual({
       referencePanel: 'code',
       direction: 'below',

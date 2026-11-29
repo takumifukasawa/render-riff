@@ -53,6 +53,7 @@ import {
   releaseGraphView,
   graphToJSON,
   graphTimings,
+  trackDevicePipelines,
   type GraphTimings,
 } from '@render-riff/render-graph';
 import { createPostUser, type PostUser } from '@render-riff/render-graph/standard';
@@ -492,6 +493,9 @@ function bindDeviceRenderHost(self: RenderHost, device: GPUDevice): void {
     );
   });
   self.fmt = self.gpuApi!.getPreferredCanvasFormat();
+  // D401: the Frame Debugger shows each pipeline's blend / depth state (one WeakMap entry per
+  // pipeline creation, nothing per frame)
+  trackDevicePipelines(device);
   self.dev = device;
   if (self.graph_) rebindGraph(self.graph_, device);
   else createGraphRenderHost(self, device, self.fmt);

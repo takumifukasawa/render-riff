@@ -17,6 +17,7 @@ export function clearPass<V = unknown>(o: ClearPassOptions): GraphPass<V> {
   return {
     name: o.name ?? 'clear',
     queue: o.queue ?? 'opaque',
+    source: { wgsl: ['packages/render-graph/src/standard/clear.ts'] },
     writes,
     views: o.views,
     encode(encoder, ctx) {

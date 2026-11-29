@@ -87,6 +87,7 @@ export function createEncodePass<V = unknown>(o: EncodePassOptions): GraphPass<V
   return {
     name: o.name ?? 'encode',
     queue: o.queue ?? 'encode',
+    source: { wgsl: ['apps/desktop/src/renderer/src/host/encode-pass.ts'] },
     reads: [o.source],
     writes: [o.target],
     encode(encoder, ctx) {

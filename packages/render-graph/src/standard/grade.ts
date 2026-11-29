@@ -178,6 +178,7 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
   const builtin: GraphPass<V> = {
     name: o.name ?? 'grade',
     queue: o.queue ?? 'post',
+    source: { wgsl: ['packages/render-graph/src/standard/grade.ts'] },
     reads: [o.source],
     writes: [o.builtin],
     prepareFrame(_frame, device) {
@@ -230,6 +231,7 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
   const user: GraphPass<V> = {
     name: `${o.name ?? 'grade'}User`,
     queue: o.queue ?? 'post',
+    source: { wgsl: ['packages/render-graph/src/standard/grade.ts'] },
     user: true, // runs user code: the panic bypass skips it (decision 0011 #15)
     reads: [o.builtin],
     writes: [o.target],
