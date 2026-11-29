@@ -46,6 +46,8 @@ export function useLook() {
       if (p) choose(p.id);
     },
     (args) => presetAt(args) !== undefined,
+    // K401: `look.preset <id>` in the command palette
+    { arg: { values: PRESETS.map((p) => p.id), toArgs: (id) => ({ id }), required: true } },
   );
   return { mode, presetId, choose, toggleLayout };
 }

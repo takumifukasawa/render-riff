@@ -10,6 +10,7 @@ import {
   execCommand,
   isEnabledCommand,
   registerCommand,
+  type Command,
   type CommandRegistry,
 } from './registry';
 
@@ -89,10 +90,13 @@ export function useCommand(
   title: string,
   run: (args?: unknown) => void,
   enabled?: (args?: unknown) => boolean,
+  extra?: Pick<Command, 'arg' | 'disabledReason'>,
 ): void {
   const latest = useRef({ run, enabled });
+  const extraLatest = useRef(extra);
   useEffect(() => {
     latest.current = { run, enabled };
+    extraLatest.current = extra;
   });
   useEffect(
     () =>
@@ -101,6 +105,7 @@ export function useCommand(
         title,
         run: (args) => latest.current.run(args),
         enabled: (args) => latest.current.enabled?.(args) ?? true,
+        ...extraLatest.current,
       }),
     [id, title],
   );

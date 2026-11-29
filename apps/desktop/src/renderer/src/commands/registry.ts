@@ -12,6 +12,20 @@ export type Command = {
   run: (args?: unknown) => void;
   /** False = the command does nothing for these args (a key bound to it is left to the page). */
   enabled?: (args?: unknown) => boolean;
+  /** Why the command is not available (the palette shows it on a greyed row). */
+  disabledReason?: string;
+  /**
+   * K401: a command that takes one word as its argument (palette: `panic.set safe`). `toArgs` turns
+   * the chosen value into the `args` of `run` / `enabled`. `required`: the palette completes the
+   * argument instead of running without one.
+   */
+  arg?: CommandArg;
+};
+
+export type CommandArg = {
+  values: readonly string[];
+  toArgs: (value: string) => unknown;
+  required?: boolean;
 };
 
 export type CommandRegistry = {

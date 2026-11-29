@@ -48,6 +48,7 @@ import { LoadScreen } from './ui/LoadScreen';
 import { appendConsoleLog, getConsoleLog } from './console/console-log';
 import { applyEntry, startConsoleFeeds } from './console/feeds';
 import { Header } from './header/Header';
+import { CommandPalette } from './palette/CommandPalette';
 import { useSketchFile, type Notice } from './ui/useSketchFile';
 import {
   setDiagnosticsFunctionSessions,
@@ -465,6 +466,7 @@ export function App() {
           </PanelSlotsContext.Provider>
         )}
       </div>
+      <CommandPalette />
     </main>
   );
 }
