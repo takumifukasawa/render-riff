@@ -243,7 +243,9 @@ export function ProjectPanel({
                       data-file-path={row.path}
                       data-kind={row.kind}
                       aria-current={row.open ? 'true' : undefined}
-                      title={row.path}
+                      // RV01 (review try-out F6): a greyed row says why it does nothing
+                      title={row.reason ? `${row.path}: ${row.reason}` : row.path}
+                      data-reason={row.reason}
                       style={pad}
                       className={`${ROW} cursor-default ${
                         row.kind === 'scene' || row.kind === 'project'

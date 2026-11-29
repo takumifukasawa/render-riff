@@ -90,6 +90,7 @@ describe('projectTreeRows (PJ03 Project panel)', () => {
     expect(by('sdf/sphere.glsl')).toMatchObject({ kind: 'sdf', functionId: 's', label: 'SDF' });
     // an SDF file no scene uses has no editable function: listed, greyed
     expect(by('sdf/unused.glsl')).toMatchObject({ kind: 'sdf', inert: true });
+    expect(by('sdf/unused.glsl').reason).toMatch(/does not use/); // RV01: the tooltip says why
     expect(by('sdf/unused.glsl').functionId).toBeUndefined();
   });
 
@@ -98,6 +99,7 @@ describe('projectTreeRows (PJ03 Project panel)', () => {
     const by = (p: string) => rows.find((r) => r.path === p)!;
     expect(by('scenes/main.scene.json')).toMatchObject({ kind: 'scene', open: true, inert: true });
     expect(by('scenes/other.scene.json')).toMatchObject({ open: false, inert: true });
+    expect(by('scenes/other.scene.json').reason).toMatch(/another scene is not available yet/);
     expect(by('project.json')).toMatchObject({
       kind: 'project',
       projectName: 'Sample',
@@ -114,11 +116,12 @@ describe('projectTreeRows (PJ03 Project panel)', () => {
       inert: false,
     });
     expect(by('notes.txt')).toMatchObject({ kind: 'other', inert: true });
-    expect(
-      projectTreeRows([dir('a'), dir('a/b'), file('a/b/x.cube')], ctx()).find(
-        (r) => r.path === 'a/b/x.cube',
-      ),
-    ).toMatchObject({ kind: 'lut', inert: true });
+    expect(by('notes.txt').reason).toBeTruthy();
+    const deep = projectTreeRows([dir('a'), dir('a/b'), file('a/b/x.cube')], ctx()).find(
+      (r) => r.path === 'a/b/x.cube',
+    );
+    expect(deep).toMatchObject({ kind: 'lut', inert: true });
+    expect(deep!.reason).toMatch(/one folder under the project/); // RV01
   });
 
   it('a collapsed folder hides its children and says so', () => {

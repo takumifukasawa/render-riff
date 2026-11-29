@@ -60,6 +60,11 @@ test('Project panel: clicking a shader switches the code editor; a compile error
     );
   await expect(tree.locator('[data-file-path="project.json"]')).toContainText('Sample');
   await expect(tree.locator('[data-file-path="scenes/main.scene.json"]')).toContainText('open');
+  // RV01 (review try-out F6): a row that does nothing says why in its tooltip
+  await expect(tree.locator('[data-file-path="scenes/main.scene.json"]')).toHaveAttribute(
+    'title',
+    /scene open in the editor/,
+  );
   // the shader files the app knows, with their sketch paths
   await expect(panel.getByRole('button', { name: /default\/acceleration\.glsl/ })).toBeVisible();
   await expect(panel.getByRole('button', { name: /vfx-pointcloud\/update\.glsl/ })).toBeVisible();
