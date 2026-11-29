@@ -1,7 +1,7 @@
 # 0016: Project folders (projects live outside the app)
 
 - Date: 2026-11-29
-- Status: adopted (user grilling Q101-Q105); not implemented yet (plan rows PJ01-PJ04)
+- Status: adopted (user grilling Q101-Q105); PJ01 implemented (data + root resolution + IPC rooting), PJ02-PJ04 open
 - Related: 0013 (Project / Assets panels), 0014 (scene files), 0015 (Q76-Q85 start state; settings vs saved work)
 
 ## Context
@@ -13,6 +13,15 @@ The app and the work are not separated. Dev runs keep the work in the repo's `sk
 - **Opening (Q103)**: File > New Project… (copies the sample project to a chosen place), Open Project…, Open Recent. At start the last project opens; on the very first start a small project picker (a minimal Unity Hub / UE Project Browser). Switching projects relaunches the app (no in-place switch, so a show never changes project by accident).
 - **Project panel (Q104)**: shows the whole project folder (Unity Project window / UE Content Browser); the LUTs and recordings of today's Assets panel move into it.
 - **Existing work (Q105)**: nothing is moved automatically; creating the first project offers "import the current `sketches/` contents" (the try-out `scenes/main.scene.json`, `sdf/sphere.glsl`, ...).
+
+## Implemented (PJ01)
+- `project.json` = versioned envelope `{"kind": "render-riff.project", "version": 1, "project": {"name", "settings": {}}}` (`apps/desktop/src/shared/project.ts`). A folder without it is accepted and gets one on first open (name = folder name); an unusable one is never overwritten (may be a newer build's).
+- Project layout: **today's folder names stay at the project root** (`default/`, `field/`, `vfx-*/`, `sdf/`, `scenes/`, LUTs as `<folder>/<name>.cube`, conventionally `luts/`). Rejected for now: a `shaders/` folder holding the sketch folders (every sketch name / lane file / e2e path would change for no behaviour change); revisit with PJ03 if the Project panel wants it.
+- Root resolution (`main/project-root.ts`, once per run via `main/project.ts` `projectRoot()`): unpackaged `RENDER_RIFF_SKETCH_ROOT` override, else `<userData>/projects.json` `last` (if still a folder), else dev = repo `sketches/` (the sample project, tracked `project.json` "Sample") / packaged = `<userData>/sketches` until PJ02's picker.
+- Dev keeps writing into the repo's `sketches/` when no project is recorded (rejected: making the sample read-only in PJ01; it would break today's dev flow before PJ02 offers New Project). The repo already ignores `sketches/scenes/`, `sketches/sdf/`, `sketches/vfx-*/`.
+- Every project-file IPC is rooted at `projectRoot()`; `projectPath()` refuses anything outside the root (`main/project-ipc-root.test.ts`).
+- `setProjectRoot(folder)` (main only, no UI): records `last` / `recent`, drops the env override, relaunches.
+- Recordings stay in `<userData>/recordings` for now (app data); moving / referencing them from the project is PJ03's (Project panel merges the Assets panel's recordings).
 
 ## Rejected
 - Keep one global `sketches/` folder (in the repo for dev, in userData when packaged): mixes the tool and the work, and dev runs dirty the repo.
