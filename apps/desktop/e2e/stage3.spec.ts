@@ -84,6 +84,55 @@ const vfx = <A, R>(fn: (h: VfxHook, arg: A) => R | Promise<R>, arg?: A): Promise
 const lastFrameId = (): Promise<number> =>
   page.evaluate(() => window.__renderRiffStage3!.state().lastFrameId ?? 0);
 
+/**
+ * Stop the playing clip and wait until no frame of it is shown any more. `stopPlayback` resolves
+ * before the frame already in flight reaches the view: that frame (correctly oriented for the OLD
+ * clip) was counted as the new clip's first one in 2 of 40 stop -> play rounds in the full spec
+ * (F407: T315 "toMatchObject" failures).
+ */
+async function stopAndDrain(): Promise<void> {
+  await page.evaluate(() => window.api!.capture.stopPlayback());
+  const shown = () => page.evaluate(() => window.__renderRiffStage3!.state().framesShown);
+  let prev = await shown();
+  let quietSince = Date.now();
+  const t0 = Date.now();
+  while (Date.now() - quietSince < 300) {
+    await page.waitForTimeout(50);
+    const n = await shown();
+    if (n !== prev) {
+      prev = n;
+      quietSince = Date.now();
+    }
+    if (Date.now() - t0 > 10_000) throw new Error('frames are still shown 10 s after stopPlayback');
+  }
+}
+
+/**
+ * Loop the 10 s demo clip (the beforeAll state). Tests that play another clip end with this, so
+ * a later test never measures on a leftover clip (F407: T421 averaged the lane's alive count over
+ * two loops of the 3 s portrait clip T316 left playing: ~4,000 points with a third of the
+ * samples, instead of ~12,000 over two 10 s loops).
+ */
+/** The clip the capture status last reported playing (null: none). */
+const playingFile = (): Promise<string | null> =>
+  page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __captureStatus?: { playback?: { active: boolean; file: string | null } };
+        }
+      ).__captureStatus?.playback?.file ?? null,
+  );
+
+async function playDemo(): Promise<void> {
+  await stopAndDrain();
+  const pb = await page.evaluate(() =>
+    window.api!.capture.play({ file: 'demo.rrclip', loop: true }),
+  );
+  expect(pb.active).toBe(true);
+  await expect.poll(lastFrameId, { timeout: 30_000 }).toBeGreaterThan(5);
+}
+
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
@@ -128,6 +177,12 @@ test.beforeAll(async () => {
   // The key goes to the editor window: wait until its page is up (keymap bound) too.
   await editor.waitForFunction(() => window.__renderRiffTest !== undefined, null, {
     timeout: 90_000,
+  });
+  // keep the last capture status (playingFile)
+  await page.evaluate(() => {
+    window.api!.capture.onStatus((st) => {
+      (window as unknown as { __captureStatus: unknown }).__captureStatus = st;
+    });
   });
   // Open the stage-3 view (STAGE3_TOGGLE_PLAYWRIGHT) and loop the clip.
   await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
@@ -415,7 +470,7 @@ test('T315: a fresh play shows the pose orientation from the first frame (no fla
   test.setTimeout(90_000);
   // The loop clip has settled landscapeLeft. Stop, then play the landscapeRight / portrait-metadata
   // clip: every frame shown from the first one on must already be landscapeRight from the pose.
-  await page.evaluate(() => window.api!.capture.stopPlayback());
+  await stopAndDrain();
   const base = await page.evaluate(() => window.__renderRiffStage3!.state().framesShown);
   await page.evaluate(() => {
     const w = window as unknown as { __t315: { n: number; o: string | null; s: string | null }[] };
@@ -446,7 +501,10 @@ test('T315: a fresh play shows the pose orientation from the first frame (no fla
   ).filter((x) => x.n > base);
   expect(samples.length).toBeGreaterThan(3);
   for (const x of samples) {
-    expect(x).toMatchObject({ o: 'landscapeRight', s: 'pose' });
+    expect(x, `frame ${x.n} of ${JSON.stringify(samples.slice(0, 8))}`).toMatchObject({
+      o: 'landscapeRight',
+      s: 'pose',
+    });
   }
 });
 
@@ -489,7 +547,7 @@ test('T316: lock keeps the orientation across Stop / Play of a clip held the oth
   await editor.getByTestId('orientation-mode-lock').click();
   await expect(editor.getByTestId('orientation-mode-lock')).toHaveAttribute('aria-pressed', 'true');
   await expect(editor.getByTestId('stage3-status-line')).toContainText('landscapeRight (locked)');
-  await page.evaluate(() => window.api!.capture.stopPlayback());
+  await stopAndDrain();
   await recordOrientation();
   const base = await shownFrames();
   // demo.rrclip is held landscapeLeft: without the lock the view would flip at once (T315).
@@ -504,7 +562,7 @@ test('T316: landscape mode never reports portrait for a portrait-pose clip; 4-wa
   test.skip(!SYNTHETIC, 'needs the synthetic clip variants');
   test.setTimeout(90_000);
   await editor.getByTestId('orientation-mode-landscape').click();
-  await page.evaluate(() => window.api!.capture.stopPlayback());
+  await stopAndDrain();
   await recordOrientation();
   let base = await shownFrames();
   await page.evaluate(() => window.api!.capture.play({ file: 'portrait.rrclip', loop: true }));
@@ -519,7 +577,7 @@ test('T316: landscape mode never reports portrait for a portrait-pose clip; 4-wa
 
   // The same clip in 4-way mode is shown as portrait.
   await editor.getByTestId('orientation-mode-auto4').click();
-  await page.evaluate(() => window.api!.capture.stopPlayback());
+  await stopAndDrain();
   await recordOrientation();
   base = await shownFrames();
   await page.evaluate(() => window.api!.capture.play({ file: 'portrait.rrclip', loop: true }));
@@ -528,6 +586,7 @@ test('T316: landscape mode never reports portrait for a portrait-pose clip; 4-wa
   expect(samples.length).toBeGreaterThan(3);
   for (const x of samples) expect(x).toMatchObject({ o: 'portrait', s: 'pose', m: 'auto4' });
   await editor.getByTestId('orientation-mode-landscape').click();
+  await playDemo(); // back to the beforeAll clip for the tests after this one
 });
 
 test('T404: the game view renders on the graph; native shows the render target pixel for pixel', async () => {
@@ -615,6 +674,12 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
       expect(started).toBe(true);
       return xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
     };
+    // the alive windows below are phase-aligned to two loops of the 10 s demo clip
+    await expect
+      .poll(playingFile, {
+        message: 'T421 measures on demo.rrclip: an earlier test left another clip playing',
+      })
+      .toBe('demo.rrclip');
     await vfx((h) => {
       h.setThrottle('pointcloud', 1);
       h.setParam('pointcloud', 'out.sizeScale', 4); // quads big enough to cover pixels at 960x540

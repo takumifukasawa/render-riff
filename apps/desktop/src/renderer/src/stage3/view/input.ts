@@ -179,12 +179,14 @@ export function applyStage3Input(t: Stage3InputTarget, i: Stage3Input): void {
  * UI side: bind mouse (on `canvas`: the output canvas, or the editor's input pad, T411) and keys
  * (window) and turn them into input messages; the V key runs `command(VIEW_SWITCH_COMMAND)`.
  * `mode` is the UI's best knowledge of the camera mode (it only decides preventDefault and
- * whether a drag / wheel is worth sending; the engine re-checks). Returns the detach function.
+ * whether a drag / wheel is worth sending; the engine re-checks). `null` = not known yet (before
+ * the first HUD tick after the view opened): send, as only a known `phone` mode makes the input
+ * pointless (F407: a drag in that first 250 ms was dropped). Returns the detach function.
  */
 export function attachStage3Input(
   canvas: HTMLElement,
   send: (i: Stage3Input) => void,
-  mode: () => CameraMode,
+  mode: () => CameraMode | null,
   command: (id: string) => void,
   /** Where keys are read (default this page's window; a monitor window for the scene view). */
   keys: Pick<Window, 'addEventListener' | 'removeEventListener'> = window,
@@ -195,7 +197,7 @@ export function attachStage3Input(
     canvas.setPointerCapture(e.pointerId);
   };
   const onMove = (e: PointerEvent) => {
-    if (!drag || mode() !== 'free') return;
+    if (!drag || mode() === 'phone') return;
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
     drag.x = e.clientX;
@@ -207,7 +209,7 @@ export function attachStage3Input(
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
   };
   const onWheel = (e: WheelEvent) => {
-    if (mode() !== 'free') return;
+    if (mode() === 'phone') return;
     e.preventDefault();
     send({ kind: 'wheel', deltaY: e.deltaY });
   };
@@ -225,7 +227,7 @@ export function attachStage3Input(
       send({ kind: 'action', action });
       return;
     }
-    if (editable || mod(e) || e.altKey || mode() !== 'free') return;
+    if (editable || mod(e) || e.altKey || mode() === 'phone') return;
     const a = freeCameraKey(e.key);
     if (!a) return;
     e.preventDefault();
