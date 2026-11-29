@@ -3,11 +3,12 @@
  * (the tracked part of the repo's `sketches/`; packaged: the `sample-project` resources folder),
  * with a project.json carrying the chosen name. Plain functions; the dialog is main/project-ipc.ts.
  */
-import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import {
   PROJECT_FILE,
   newProject,
+  parseProjectFile,
   projectNameFromFolder,
   serializeProjectFile,
 } from '../shared/project';
@@ -70,4 +71,19 @@ export async function createProjectFromSample(
     throw e;
   }
   return made;
+}
+
+/**
+ * RV01 (packaged first start): null when `sampleDir` is a usable sample project (a valid
+ * project.json and every other SAMPLE_PROJECT_ENTRIES entry), else what is wrong. The packaged
+ * smoke runs it against Resources/sample-project.
+ */
+export async function checkSampleProjectDir(sampleDir: string): Promise<string | null> {
+  const text = await readFile(join(sampleDir, PROJECT_FILE), 'utf8').catch(() => null);
+  if (text === null) return `no ${PROJECT_FILE} in ${sampleDir}`;
+  const r = parseProjectFile(text);
+  if (!r.ok) return `${PROJECT_FILE}: ${r.problem}`;
+  for (const entry of SAMPLE_PROJECT_ENTRIES)
+    if (!(await stat(join(sampleDir, entry)).catch(() => null))) return `no ${entry}`;
+  return null;
 }

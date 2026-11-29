@@ -22,7 +22,13 @@ import {
   type ProjectOpen,
   type ProjectRootSource,
 } from './project-root';
-import { copyUserWork, findUserWork, summarizeUserWork, userWorkModes } from './project-import';
+import {
+  copyUserWork,
+  findUserWork,
+  summarizeUserWork,
+  userWorkModes,
+  type UserWork,
+} from './project-import';
 import { createProjectFromSample, removeCreatedProject } from './project-new';
 import { projectsPath, readProjectsSync } from './projects-file';
 
@@ -103,7 +109,8 @@ export function setProjectRoot(folder: string): Promise<void> {
   return runGatedSwitch(gate, () => switchTo(folder));
 }
 
-function sampleDir(): string {
+/** The sample project folder New Project copies (dev: repo sketches/, packaged: Resources). */
+export function sampleDir(): string {
   return sampleProjectDir({
     packaged: app.isPackaged,
     appPath: app.getAppPath(),
@@ -118,7 +125,7 @@ function sampleDir(): string {
  * `<userData>/sketches`; the e2e override counts as one), never a recorded project (copying one
  * project into another is out of scope). Empty = nothing to offer.
  */
-export async function importableWork(): Promise<string[]> {
+export async function importableWork(): Promise<UserWork> {
   const { root, source } = resolveOnce();
   const sample = sampleDir();
   const modes = userWorkModes({
@@ -127,10 +134,10 @@ export async function importableWork(): Promise<string[]> {
     rootIsSample: resolve(root) === resolve(sample),
   });
   for (const mode of modes) {
-    const files = await findUserWork({ root, sampleDir: sample, mode }).catch(() => null);
-    if (files !== null) return files;
+    const work = await findUserWork({ root, sampleDir: sample, mode }).catch(() => null);
+    if (work !== null) return work;
   }
-  return [];
+  return { files: [], bytes: 0, capped: null };
 }
 
 export async function importOffer() {
@@ -145,7 +152,7 @@ export async function importOffer() {
  */
 export function newProjectAt(target: string, importWork = false): Promise<void> {
   return runGatedSwitch(gate, async () => {
-    const files = importWork ? await importableWork() : [];
+    const files = importWork ? (await importableWork()).files : [];
     const made = await createProjectFromSample(sampleDir(), target);
     try {
       if (files.length > 0) {

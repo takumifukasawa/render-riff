@@ -26,7 +26,8 @@ import { isSmokeMode, runSmoke } from './smoke';
 import { registerLastGoodIpc } from './last-good-ipc';
 import { registerSessionValuesIpc } from './session-values-ipc';
 import { registerSketchIpc } from './sketch-files-ipc';
-import { openProjectAtStart, projectRoot } from './project';
+import { openProjectAtStart, projectRoot, sampleDir } from './project';
+import { checkSampleProjectDir } from './project-new';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
 import { registerSceneIpc } from './scene-ipc';
 import {
@@ -298,6 +299,8 @@ void app.whenReady().then(() => {
       wasmEntry: compiler.wasmEntry,
       isPackaged: app.isPackaged,
       log: (l) => console.log(l),
+      // RV01: the sample project a first New Project copies is in the build
+      checkSampleProject: () => checkSampleProjectDir(sampleDir()),
     })
       .catch((e: unknown) => {
         console.log(`[smoke] ok=false error=${String(e)}`);

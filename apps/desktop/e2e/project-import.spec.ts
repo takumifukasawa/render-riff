@@ -151,3 +151,25 @@ test('cancelling the import question cancels New Project', async () => {
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('RV01: a fresh folder whose only extra file is the autosaved default scene offers nothing to import', async () => {
+  test.setTimeout(180_000);
+  const tmp = mkdtempSync(join(tmpdir(), 'rr-e2e-rv01-fresh-'));
+  const project = join(tmp, 'First');
+  const root = seedSketchRoot(join(tmp, 'Fresh'));
+  const app = await launchApp({ sketchRoot: root });
+  try {
+    // the app wrote the default scene itself (first start of the folder)
+    await expect
+      .poll(() => existsSync(join(root, 'scenes', 'main.scene.json')), { timeout: 30_000 })
+      .toBe(true);
+    await answer(app.hook, { new: project }); // the import answer would default to on
+    await clickNew(app.hook);
+    await expect.poll(() => switches(app.hook)).toEqual([project]);
+    expect(existsSync(join(project, 'scenes'))).toBe(false); // nothing was imported
+    expect(existsSync(join(project, 'default', 'acceleration.glsl'))).toBe(true);
+  } finally {
+    await app.close();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

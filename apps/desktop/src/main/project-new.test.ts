@@ -11,7 +11,11 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createProjectFromSample, removeCreatedProject } from './project-new';
+import {
+  checkSampleProjectDir,
+  createProjectFromSample,
+  removeCreatedProject,
+} from './project-new';
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -104,5 +108,15 @@ describe('createProjectFromSample (PJ02)', () => {
     writeFileSync(join(empty, 'user.txt'), 'later'); // not created by the call: kept
     await removeCreatedProject(r2);
     expect(readdirSync(empty)).toEqual(['user.txt']);
+  });
+
+  it('checkSampleProjectDir (RV01): the repo sample is usable; a folder without project.json is not', async () => {
+    expect(
+      await checkSampleProjectDir(join(import.meta.dirname, '../../../../sketches')),
+    ).toBeNull();
+    expect(await checkSampleProjectDir(tmp())).toMatch(/no project\.json/);
+    const s = tmp();
+    writeFileSync(join(s, 'project.json'), '{}');
+    expect(await checkSampleProjectDir(s)).toMatch(/project\.json: /);
   });
 });

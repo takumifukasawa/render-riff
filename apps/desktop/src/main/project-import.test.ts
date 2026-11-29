@@ -4,7 +4,15 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createProjectFromSample } from './project-new';
-import { copyUserWork, findUserWork, summarizeUserWork, userWorkModes } from './project-import';
+import { defaultScene, serializeSceneFile } from '@render-riff/scene';
+import { formatImportSummary } from '../shared/project-switch';
+import {
+  IMPORT_LIMITS,
+  copyUserWork,
+  findUserWork,
+  summarizeUserWork,
+  userWorkModes,
+} from './project-import';
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -42,8 +50,8 @@ function workRoot(): string {
 
 describe('findUserWork (compare to the sample)', () => {
   it('lists new files and files that differ from the sample, never project.json or dot-files', async () => {
-    const files = await findUserWork({ root: workRoot(), sampleDir: sample(), mode: 'compare' });
-    expect(files).toEqual([
+    const work = await findUserWork({ root: workRoot(), sampleDir: sample(), mode: 'compare' });
+    expect(work?.files).toEqual([
       'field/fieldUpdate.glsl',
       'luts/warm.cube',
       'scenes/main.scene.json',
@@ -55,13 +63,13 @@ describe('findUserWork (compare to the sample)', () => {
     const s = sample();
     const r = tmp();
     await createProjectFromSample(s, r);
-    expect(await findUserWork({ root: r, sampleDir: s, mode: 'compare' })).toEqual([]);
+    expect((await findUserWork({ root: r, sampleDir: s, mode: 'compare' }))?.files).toEqual([]);
   });
 
   it('entries mode (root is the sample dir, no git): anything outside the sample entries', async () => {
     const r = workRoot();
     put(r, 'vfx-pointcloud/update.glsl', 'x');
-    expect(await findUserWork({ root: r, sampleDir: r, mode: 'entries' })).toEqual([
+    expect((await findUserWork({ root: r, sampleDir: r, mode: 'entries' }))?.files).toEqual([
       'luts/warm.cube',
       'scenes/main.scene.json',
       'sdf/sphere.glsl',
@@ -87,7 +95,7 @@ describe('findUserWork (git: tracked + unmodified = sample)', () => {
     put(root, 'field/fieldUpdate.glsl', 'vec3 EDITED;');
     put(root, 'scenes/main.scene.json', '{}');
     put(root, 'sdf/sphere.glsl', 's');
-    expect(await findUserWork({ root, sampleDir: root, mode: 'git' })).toEqual([
+    expect((await findUserWork({ root, sampleDir: root, mode: 'git' }))?.files).toEqual([
       'field/fieldUpdate.glsl',
       'scenes/main.scene.json',
       'sdf/sphere.glsl',
@@ -104,9 +112,15 @@ describe('findUserWork (git: tracked + unmodified = sample)', () => {
 describe('summary + copy', () => {
   it('counts per top-level folder', () => {
     expect(
-      summarizeUserWork(['scenes/a.scene.json', 'scenes/b.scene.json', 'sdf/x.glsl', 'n.txt']),
+      summarizeUserWork({
+        files: ['scenes/a.scene.json', 'scenes/b.scene.json', 'sdf/x.glsl', 'n.txt'],
+        bytes: 10,
+        capped: null,
+      }),
     ).toEqual({
       total: 4,
+      bytes: 10,
+      capped: null,
       folders: [
         { folder: '.', count: 1 },
         { folder: 'scenes', count: 2 },
@@ -120,7 +134,7 @@ describe('summary + copy', () => {
     const r = workRoot();
     const target = join(tmp(), 'New');
     await createProjectFromSample(s, target);
-    const files = (await findUserWork({ root: r, sampleDir: s, mode: 'compare' }))!;
+    const files = (await findUserWork({ root: r, sampleDir: s, mode: 'compare' }))!.files;
     await copyUserWork(r, target, files);
     expect(readFileSync(join(target, 'field/fieldUpdate.glsl'), 'utf8')).toBe('vec3 EDITED;');
     expect(readFileSync(join(target, 'scenes/main.scene.json'), 'utf8')).toBe('{"scene":1}');
@@ -146,6 +160,92 @@ describe('userWorkModes', () => {
     ]);
     expect(userWorkModes({ packaged: true, rootIsSample: false, source: 'app-data' })).toEqual([
       'compare',
+    ]);
+  });
+});
+
+describe('import bounds (RV01, review try-out M)', () => {
+  const limits = (over: Partial<typeof IMPORT_LIMITS>) => ({ ...IMPORT_LIMITS, ...over });
+
+  it('stops at the file count and says so', async () => {
+    const r = tmp();
+    for (let i = 0; i < 5; i++) put(r, `sdf/m${i}.glsl`, 'x');
+    const w = (await findUserWork({
+      root: r,
+      sampleDir: tmp(),
+      mode: 'compare',
+      limits: limits({ files: 3 }),
+    }))!;
+    expect(w.files).toHaveLength(3);
+    expect(w.capped).toBe('files');
+    expect(formatImportSummary(summarizeUserWork(w))).toContain('file limit');
+  });
+
+  it('keeps the total size under the byte cap (a smaller file later still fits)', async () => {
+    const r = tmp();
+    put(r, 'a/big.bin', 'x'.repeat(100));
+    put(r, 'b/small.bin', 'x'.repeat(10));
+    const w = (await findUserWork({
+      root: r,
+      sampleDir: tmp(),
+      mode: 'compare',
+      limits: limits({ bytes: 50 }),
+    }))!;
+    expect(w).toEqual({ files: ['b/small.bin'], bytes: 10, capped: 'bytes' });
+  });
+
+  it('bounds the walk by entries (folders count) and depth, not only the files it keeps', async () => {
+    const r = tmp();
+    for (let i = 0; i < 20; i++) mkdirSync(join(r, `empty${i}`)); // no files at all
+    put(r, 'zz/late.glsl', 'x');
+    const wide = (await findUserWork({
+      root: r,
+      sampleDir: tmp(),
+      mode: 'compare',
+      limits: limits({ walkEntries: 10 }),
+    }))!;
+    expect(wide.capped).toBe('entries');
+    expect(wide.files).toEqual([]);
+    const d = tmp();
+    put(d, 'a/b/c/d/e/deep.glsl', 'x');
+    put(d, 'top.glsl', 'x');
+    const deep = (await findUserWork({
+      root: d,
+      sampleDir: tmp(),
+      mode: 'compare',
+      limits: limits({ depth: 2 }),
+    }))!;
+    expect(deep.capped).toBe('depth');
+    expect(deep.files).toEqual(['top.glsl']);
+    expect(formatImportSummary(summarizeUserWork(deep))).toContain('nested too deep');
+  });
+
+  it('same size, other bytes = differs (streamed hash); same bytes = sample', async () => {
+    const s = sample();
+    const r = tmp();
+    put(r, 'default/acceleration.glsl', 'vec3 b;'); // same length as the sample's 'vec3 a;'
+    put(r, 'field/fieldUpdate.glsl', 'vec3 f;');
+    expect((await findUserWork({ root: r, sampleDir: s, mode: 'compare' }))?.files).toEqual([
+      'default/acceleration.glsl',
+    ]);
+  });
+});
+
+describe('an untouched default scene is not user work (RV01, packaged first start)', () => {
+  it('the scene file the app wrote is not offered; an edited one is', async () => {
+    const s = sample();
+    const r = tmp();
+    put(r, 'scenes/main.scene.json', serializeSceneFile(defaultScene()));
+    expect(await findUserWork({ root: r, sampleDir: s, mode: 'compare' })).toEqual({
+      files: [],
+      bytes: 0,
+      capped: null,
+    });
+    const edited = defaultScene();
+    edited.entities = edited.entities.slice(1);
+    put(r, 'scenes/main.scene.json', serializeSceneFile(edited));
+    expect((await findUserWork({ root: r, sampleDir: s, mode: 'compare' }))?.files).toEqual([
+      'scenes/main.scene.json',
     ]);
   });
 });

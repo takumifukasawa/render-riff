@@ -105,7 +105,7 @@ test('File menu: New / Open / Open Recent switch the project, saving the scene a
 
     // New Project: the dialog's answer is the new folder; it is a copy of the sample + a project.json
     const fresh = join(tmp, 'New Show');
-    // PJ04: the root holds its autosaved scene, so import is offered; this test is about the sample copy
+    // this test is about the sample copy (RV01: an untouched autosaved scene is not offered anyway)
     await answer(hook, { new: fresh, import: false });
     await clickMenu(hook, 'project-new');
     await expect.poll(() => switches(hook)).toEqual([other, fresh]);

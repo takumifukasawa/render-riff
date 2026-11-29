@@ -81,4 +81,24 @@ describe('smoke', () => {
     expect(log.mock.calls[0]?.[0]).toContain('ok=false');
     expect(log.mock.calls[0]?.[0]).toContain('surface=ok map=failed');
   });
+
+  it('RV01: checks the sample project New Project copies; a missing one fails', async () => {
+    const run = (problem: string | null) => {
+      const log = vi.fn();
+      return runSmoke({
+        compile: () => Promise.resolve(resp({})),
+        loadDefaultSketch: () => Promise.resolve('vec3 acceleration(){}'),
+        wasmEntry: 'x',
+        isPackaged: true,
+        log,
+        checkSampleProject: () => Promise.resolve(problem),
+      }).then((code) => ({ code, line: String(log.mock.calls[0]?.[0]) }));
+    };
+    const good = await run(null);
+    expect(good.code).toBe(0);
+    expect(good.line).toContain('sample=ok');
+    const bad = await run('no project.json');
+    expect(bad.code).toBe(1);
+    expect(bad.line).toContain('sample=missing(no project.json)');
+  });
 });

@@ -21,6 +21,11 @@ export interface SmokeDeps {
   wasmEntry: string;
   isPackaged: boolean;
   log(line: string): void;
+  /**
+   * RV01: the sample project a New Project copies (packaged: Resources/sample-project): null =
+   * usable, else the problem. Logged as `sample=ok|missing`; a problem fails the smoke.
+   */
+  checkSampleProject?(): Promise<string | null>;
 }
 
 /**
@@ -56,6 +61,11 @@ export async function runSmoke(deps: SmokeDeps): Promise<number> {
     const good = compiled(r);
     ok &&= good;
     templates.push(`${t.fragmentId}=${good ? 'ok' : 'failed'}`);
+  }
+  if (deps.checkSampleProject) {
+    const problem = await deps.checkSampleProject().catch((e: unknown) => String(e));
+    ok &&= problem === null;
+    templates.push(problem === null ? 'sample=ok' : `sample=missing(${problem})`);
   }
   deps.log(
     `[smoke] ok=${String(ok)} wgslLen=${res.result?.wgsl?.length ?? 0} wasmLoads=${res.wasmLoads} ` +
