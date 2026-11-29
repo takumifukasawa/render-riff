@@ -26,7 +26,6 @@ export const EDITOR_PALETTE = {
   screen: '#f2f2f2',
   /** Light / camera helpers and icons. */
   light: '#ffe9a8',
-  lightSelected: '#ffc94a',
   camera: '#d8dde6',
   cameraLive: '#5ad1ff',
   cameraMain: '#ff6bd6',

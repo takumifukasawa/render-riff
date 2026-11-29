@@ -102,6 +102,8 @@ export function clientHandles(v: GizmoView): Partial<Record<ToolHandle, V2>> | n
       y: r.top + g.origin.y + (ax.end.y - g.origin.y) * 0.75,
     };
   }
+  // G403: the screen-plane circle sits on the origin
+  out.screen = { x: r.left + g.origin.x, y: r.top + g.origin.y };
   for (const pl of g.planes) {
     if (!pl.visible) continue;
     out[pl.handle] = {

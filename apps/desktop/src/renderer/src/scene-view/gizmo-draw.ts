@@ -7,6 +7,7 @@
  * on the dark background (gizmo-draw.test.ts checks >= 3:1 both ways, decision 0013 non-text).
  */
 import { actorIconShapes } from '../hierarchy/actor-icon-shapes';
+import { EDITOR_PALETTE } from '../stage3/view/editor-palette';
 import {
   BOX_EDGES,
   GIZMO,
@@ -21,29 +22,35 @@ import { projectSegment, type HelperLine, type HelperStyle } from './helper-gizm
 import type { RotateLayout } from './rotate-math';
 import { SCENE_ICON, type IconLayout } from './scene-icons';
 
-/** Axis colours (Unity / UE5 convention), hover / drag colour, selection box, outline. */
+/**
+ * The overlay's colours, from the shared editor palette (`stage3/view/editor-palette.ts`, UE5
+ * editor convention: X red, Y green, Z blue by axis name; hovered / dragged handle yellow;
+ * selection orange; light-grey screen-space circle).
+ */
 export const GIZMO_COLORS = {
-  x: '#ff5a5f',
-  y: '#7be05a',
-  z: '#5a9bff',
-  active: '#ffd84a',
-  box: '#ffa23a',
-  outline: '#000000',
-  /** G401: the view ring of the rotate gizmo. */
-  view: '#e6e6e6',
+  x: EDITOR_PALETTE.x,
+  y: EDITOR_PALETTE.y,
+  z: EDITOR_PALETTE.z,
+  active: EDITOR_PALETTE.active,
+  /** The selection: the bounds box, a selected icon / light helper (G403: UE's orange). */
+  box: EDITOR_PALETTE.selection,
+  outline: EDITOR_PALETTE.outline,
+  /** G401 / G403: the screen-space circle (view ring of the rotate gizmo, screen-plane move). */
+  view: EDITOR_PALETTE.screen,
   /** G401: helpers (lights, cameras) and icons. */
-  light: '#ffe9a8',
-  lightSelected: '#ffc94a',
-  camera: '#d8dde6',
-  cameraLive: '#5ad1ff',
+  light: EDITOR_PALETTE.light,
+  /** A selected light's helper: the selection colour. */
+  lightSelected: EDITOR_PALETTE.selection,
+  camera: EDITOR_PALETTE.camera,
+  cameraLive: EDITOR_PALETTE.cameraLive,
   /** G402: the Main Camera's frustum. */
-  cameraMain: '#ff6bd6',
-  icon: '#f2f2f2',
-  iconBg: '#1e1e1e',
+  cameraMain: EDITOR_PALETTE.cameraMain,
+  icon: EDITOR_PALETTE.icon,
+  iconBg: EDITOR_PALETTE.iconBg,
   /** C402: a locked (greyed, not draggable) gizmo and its note. */
-  locked: '#8c8c8c',
+  locked: EDITOR_PALETTE.locked,
   /** C403: the ghost of a behaviour-driven actor's authored pose (icon ring, dashed frustum). */
-  ghost: '#e6dcff',
+  ghost: EDITOR_PALETTE.ghost,
 } as const;
 /** C403: the ghost is drawn at this opacity (it reads as "not where it renders from"). */
 export const GHOST_ALPHA = 0.6;
@@ -58,8 +65,12 @@ const HELPER_COLOR: Record<HelperStyle, string> = {
 };
 const RING_COLOR = { rx: 'x', ry: 'y', rz: 'z', rv: 'view' } as const;
 
-/** Plane handles take the colour of the axis they are normal to (Unity). */
-const PLANE_COLOR: Record<'xy' | 'yz' | 'xz', 'x' | 'y' | 'z'> = { xy: 'z', yz: 'x', xz: 'y' };
+/** G403 (UE): a plane handle is drawn in the colours of its TWO axes (one edge each). */
+const PLANE_AXES_COLORS: Record<'xy' | 'yz' | 'xz', ['x' | 'y' | 'z', 'x' | 'y' | 'z']> = {
+  xy: ['x', 'y'],
+  yz: ['y', 'z'],
+  xz: ['x', 'z'],
+};
 
 export type OverlayScene = {
   /** The selected entity's bounds corners (world), or null. */
@@ -113,7 +124,7 @@ function icon(g: CanvasRenderingContext2D, l: IconLayout, selected: boolean) {
   g.fill();
   g.globalAlpha = ghost ? GHOST_ALPHA : 1;
   g.lineWidth = selected ? 2 : 1;
-  g.strokeStyle = selected ? GIZMO_COLORS.active : ghost ? GIZMO_COLORS.ghost : GIZMO_COLORS.icon;
+  g.strokeStyle = selected ? GIZMO_COLORS.box : ghost ? GIZMO_COLORS.ghost : GIZMO_COLORS.icon;
   g.setLineDash(ghost ? [3, 3] : []);
   g.stroke();
   g.setLineDash([]);
@@ -125,7 +136,7 @@ function icon(g: CanvasRenderingContext2D, l: IconLayout, selected: boolean) {
   g.lineWidth = 1.5;
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  g.strokeStyle = selected ? GIZMO_COLORS.active : GIZMO_COLORS.icon;
+  g.strokeStyle = selected ? GIZMO_COLORS.box : GIZMO_COLORS.icon;
   for (const s of actorIconShapes(l.icon)) {
     if ('path' in s) {
       g.setLineDash([]);
@@ -157,7 +168,7 @@ function rings(g: CanvasRenderingContext2D, rot: RotateLayout, o: OverlayScene) 
       : hot
         ? GIZMO_COLORS.active
         : GIZMO_COLORS[RING_COLOR[r.handle]];
-    const w = r.handle === 'rv' ? 1.75 : 2.5;
+    const w = r.handle === 'rv' ? 2 : 3.25;
     for (let i = 0; i < r.front.length; i++)
       if (r.front[i]) line(g, r.points[i]!, r.points[i + 1]!, c, w);
   }
@@ -256,22 +267,24 @@ export function drawOverlay(
   for (const pl of gz.planes) {
     if (!pl.visible) continue;
     if (o.active && o.active !== pl.handle) continue;
-    const c = colorOf(pl.handle, GIZMO_COLORS[PLANE_COLOR[pl.handle]]);
+    const hot = o.active === pl.handle || (o.active === null && o.hover === pl.handle);
+    const [ca, cb] = PLANE_AXES_COLORS[pl.handle];
+    const colA = colorOf(pl.handle, GIZMO_COLORS[ca]);
+    const colB = colorOf(pl.handle, GIZMO_COLORS[cb]);
+    // UE: a small square between the two axes; faint fill, the two outer edges in the axes' colours
+    const q = pl.quad;
     g.beginPath();
-    g.moveTo(pl.quad[0].x, pl.quad[0].y);
-    for (const p of pl.quad.slice(1)) g.lineTo(p.x, p.y);
+    g.moveTo(q[0].x, q[0].y);
+    for (const p of q.slice(1)) g.lineTo(p.x, p.y);
     g.closePath();
-    g.globalAlpha = 0.35;
-    g.fillStyle = c;
+    g.globalAlpha = hot ? 0.45 : 0.2;
+    g.fillStyle = hot ? GIZMO_COLORS.active : colA;
     g.fill();
     g.globalAlpha = 1;
-    g.lineJoin = 'round';
-    g.strokeStyle = GIZMO_COLORS.outline;
-    g.lineWidth = 3;
-    g.stroke();
-    g.strokeStyle = c;
-    g.lineWidth = 1.5;
-    g.stroke();
+    // quad = (f,f) (t,f) (t,t) (f,t): the edge (f,t)-(t,t) runs along the first axis (its colour),
+    // the edge (t,f)-(t,t) along the second
+    line(g, q[3], q[2], colA, 2);
+    line(g, q[1], q[2], colB, 2);
   }
   for (const ax of gz.axes) {
     if (!ax.visible) continue;
@@ -280,9 +293,21 @@ export function drawOverlay(
     line(g, gz.origin, ax.end, c, 2.5);
     arrowHead(g, gz.origin, ax.end, c);
   }
+  // G403: the screen-plane move circle (UE: light grey) on the origin
+  if (!o.active || o.active === 'screen') {
+    const c = colorOf('screen', GIZMO_COLORS.view);
+    g.beginPath();
+    g.arc(gz.origin.x, gz.origin.y, GIZMO.screenPx, 0, Math.PI * 2);
+    g.lineWidth = 4;
+    g.strokeStyle = GIZMO_COLORS.outline;
+    g.stroke();
+    g.lineWidth = 1.75;
+    g.strokeStyle = c;
+    g.stroke();
+  }
   // the origin
   g.beginPath();
-  g.arc(gz.origin.x, gz.origin.y, 3, 0, Math.PI * 2);
+  g.arc(gz.origin.x, gz.origin.y, 2.5, 0, Math.PI * 2);
   g.fillStyle = '#ffffff';
   g.strokeStyle = GIZMO_COLORS.outline;
   g.lineWidth = 2;

@@ -24,7 +24,6 @@ const LINES: PaletteKey[] = [
   'selection',
   'screen',
   'light',
-  'lightSelected',
   'camera',
   'cameraLive',
   'cameraMain',
