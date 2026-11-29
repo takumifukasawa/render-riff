@@ -49,7 +49,10 @@ const menuItem = (hook: Hook, id: string) =>
     return item ? { label: item.label, enabled: item.enabled } : null;
   }, id);
 
-const answer = (hook: Hook, a: { new?: string | null; open?: string | null }) =>
+const answer = (
+  hook: Hook,
+  a: { new?: string | null; open?: string | null; import?: boolean | null },
+) =>
   hook.app.evaluate((_e, v) => {
     (globalThis as { __renderRiffProjectDialogs?: unknown }).__renderRiffProjectDialogs = v;
   }, a);
@@ -102,7 +105,8 @@ test('File menu: New / Open / Open Recent switch the project, saving the scene a
 
     // New Project: the dialog's answer is the new folder; it is a copy of the sample + a project.json
     const fresh = join(tmp, 'New Show');
-    await answer(hook, { new: fresh });
+    // PJ04: the root holds its autosaved scene, so import is offered; this test is about the sample copy
+    await answer(hook, { new: fresh, import: false });
     await clickMenu(hook, 'project-new');
     await expect.poll(() => switches(hook)).toEqual([other, fresh]);
     expect(readJson(join(fresh, 'project.json'))).toEqual({

@@ -8,7 +8,7 @@
  */
 import { app } from 'electron';
 import { statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { ProjectInfo } from '../shared/project-switch';
 import {
   ensureProjectFile,
@@ -19,6 +19,7 @@ import {
   type ProjectOpen,
   type ProjectRootSource,
 } from './project-root';
+import { copyUserWork, findUserWork, summarizeUserWork, userWorkModes } from './project-import';
 import { createProjectFromSample } from './project-new';
 import { projectsPath, readProjectsSync } from './projects-file';
 
@@ -99,9 +100,39 @@ function sampleDir(): string {
   });
 }
 
-/** File > New Project: create `target` from the sample project, then switch to it. */
-export async function newProjectAt(target: string): Promise<void> {
+/**
+ * PJ04: the files of the current root that are the user's own work, when New Project may offer to
+ * import them: only when the root is the fallback (dev: repo `sketches/`; packaged:
+ * `<userData>/sketches`; the e2e override counts as one), never a recorded project (copying one
+ * project into another is out of scope). Empty = nothing to offer.
+ */
+export async function importableWork(): Promise<string[]> {
+  const { root, source } = resolveOnce();
+  const sample = sampleDir();
+  const modes = userWorkModes({
+    source,
+    packaged: app.isPackaged,
+    rootIsSample: resolve(root) === resolve(sample),
+  });
+  for (const mode of modes) {
+    const files = await findUserWork({ root, sampleDir: sample, mode }).catch(() => null);
+    if (files !== null) return files;
+  }
+  return [];
+}
+
+export async function importOffer() {
+  return summarizeUserWork(await importableWork());
+}
+
+/**
+ * File > New Project: create `target` from the sample project, optionally copy the current work on
+ * top of it (PJ04; the old root is only read), then switch to it.
+ */
+export async function newProjectAt(target: string, importWork = false): Promise<void> {
+  const files = importWork ? await importableWork() : [];
   await createProjectFromSample(sampleDir(), target);
+  if (files.length > 0) await copyUserWork(resolveOnce().root, target, files);
   await setProjectRoot(target);
 }
 

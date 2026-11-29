@@ -41,7 +41,7 @@ export async function prepareProjectSwitch(d: SwitchPrepDeps): Promise<boolean> 
 }
 
 export type ProjectFlowDeps = {
-  api: Pick<ProjectApi, 'choose' | 'switchTo'>;
+  api: Pick<ProjectApi, 'choose' | 'chooseImport' | 'switchTo'>;
   prepare(): Promise<boolean>;
   onError(message: string): void;
 };
@@ -69,9 +69,18 @@ export async function runProjectFlow(d: ProjectFlowDeps, flow: ProjectFlow): Pro
       path = await d.api.choose(choice);
       if (path === null) return;
     }
+    // PJ04: New Project may offer to import the current work (asked before Play stops; cancel = nothing happens)
+    let importWork = false;
+    if (choice === 'new') {
+      const a = await d.api.chooseImport();
+      if (a === 'cancel') return;
+      importWork = a.import;
+    }
     if (!(await d.prepare())) return;
     if (flow.command === 'project.sample') await d.api.switchTo({ kind: 'sample' });
-    else if (path !== null) await d.api.switchTo({ kind: choice ?? 'open', path });
+    else if (path !== null && choice === 'new')
+      await d.api.switchTo({ kind: 'new', path, importWork });
+    else if (path !== null) await d.api.switchTo({ kind: 'open', path });
   } catch (e) {
     d.onError(e instanceof Error ? e.message : String(e));
   }

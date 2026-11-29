@@ -60,7 +60,28 @@ export type ProjectChoice = 'new' | 'open';
  * in userData made once). All three then record the project and relaunch.
  */
 export type ProjectSwitch =
-  { kind: 'new'; path: string } | { kind: 'open'; path: string } | { kind: 'sample' };
+  | { kind: 'new'; path: string; importWork?: boolean }
+  | { kind: 'open'; path: string }
+  | { kind: 'sample' };
+
+/**
+ * PJ04: what `project.chooseImport` answers. `cancel` = the user backed out of New Project; else
+ * whether the current work is copied into the new project (`{ import: false }` also when nothing
+ * was offered: the current folder is a recorded project, or holds no work beyond the sample).
+ */
+export type ProjectImportAnswer = 'cancel' | { import: boolean };
+
+/** PJ04: what an import would copy, per top-level folder (root-level files under "."). */
+export type ImportSummary = {
+  total: number;
+  folders: { folder: string; count: number }[];
+};
+
+export function formatImportSummary(s: ImportSummary): string {
+  return s.folders
+    .map((f) => `${f.folder === '.' ? '(project root)' : f.folder + '/'}: ${f.count}`)
+    .join('\n');
+}
 
 export function isProjectSwitch(v: unknown): v is ProjectSwitch {
   if (typeof v !== 'object' || v === null) return false;
@@ -69,7 +90,8 @@ export function isProjectSwitch(v: unknown): v is ProjectSwitch {
   return (
     (o['kind'] === 'new' || o['kind'] === 'open') &&
     typeof o['path'] === 'string' &&
-    o['path'] !== ''
+    o['path'] !== '' &&
+    (o['importWork'] === undefined || (o['kind'] === 'new' && typeof o['importWork'] === 'boolean'))
   );
 }
 
