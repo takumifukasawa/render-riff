@@ -2,29 +2,27 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-11-29
+最終更新: 2026-11-30
 
 ## いま何をしているか（1〜3 行）
 
-段階4 の 4a・4b（シーン編集・Scene view タブ・移動ギズモ・ライティング・影）・4c（SDF オブジェクト）と、4b/4c の最終レビューの修正（R411〜R415、F403）がすべて `stage4` に merge 済み（2026-11-29、`harness check --full` 18/18、e2e 143）。push はまだ（ユーザーの確認待ち）。次はユーザーの試用と質問への回答。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)。
+4b / 4c のあとのユーザー試用 2 回で出た作業（decision 0015 Q40-Q119、0016 プロジェクトフォルダ）と、その最終レビュー（4 観点、high 1 / medium 8）の修正 RV01-RV04 まで `stage4` に merge 済み（2026-11-30）。push は 9b4f64b まで済み、それ以降は未 push（ユーザーの確認待ち。手元にユーザーの未コミット変更があり、push の関門の記録が残らない）。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)。
 
 ## 状態
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
-| 段階1 | 検証済み（main、push 済み） | `bash .harness/bin/harness check --full`（e2e・packaged smoke 含む）、[plans/completed/stage1-glsl-livecoding.md](plans/completed/stage1-glsl-livecoding.md) |
-| 適用レイテンシ | 記録済み | [references/apply-latency.md](references/apply-latency.md) |
-| 段階2 | 検証済み（実機確認込み、main、push 済み） | [plans/completed/stage2-iphone-capture.md](plans/completed/stage2-iphone-capture.md)、docs/references/live-capture-s08.md、docs/references/device-check-stage2.md |
-| 段階3 | 完了（`harness check --full` 18/18、e2e 31、leak-audit main..stage3 clean、実機で縦持ちでも横のまま確認、2026-11-27）。main、push 済み | [plans/completed/stage3-rcam-look.md](plans/completed/stage3-rcam-look.md)、decisions/0008・0009・0010、[references/stage3-budget.md](references/stage3-budget.md) |
-| 段階4 | 4a + 4b（シーン編集・ライティング・影）+ 4c（SDF オブジェクト）すべて `stage4` に merge 済み、4b/4c 最終レビューの修正 R411-R415 も merge 済み（R414 docs は merge 待ち）。push はまだ（4a までは push 済み 2026-11-28、68f8dba）。残り: ユーザーの試用・未回答の質問（計画の決定ログ、0014 追記、耐久基準 PROPOSED）・`harness check --full`・push の確認。A6 は docs/references/stage4-budget.md。設計は decisions/0011・0012・0014 | 非公開ノート `~/Documents/developer/render-riff-notes/stage4-design-draft-v2.md`・`stage4-design-review.md`、[references/multiwindow-webgpu-spike.md](references/multiwindow-webgpu-spike.md)、[references/look-gap-limixer-rcam4.md](references/look-gap-limixer-rcam4.md)、[references/stage4-probes-s402.md](references/stage4-probes-s402.md)（試作コードはブランチ `takumifukasawa/s401-multiwindow`・`takumifukasawa/s402-probes` に残す） |
+| 段階1〜3 | 完了・push 済み（main） | plans/completed/ |
+| 段階4 | 4a / 4b / 4c + 試用後の作業（アクター型、カメラ、Play / Stop と PIE / Standalone、Restart、Frame Debugger、コマンドパレット、表示モード、Post Process Volume、スポット、ギズモ（回転・Pilot・UE5 配色）、タイトルバー、プロジェクトフォルダ（New / Open / Recent、Project パネル、取り込み）、粒子の再シード）と最終レビュー修正がすべて `stage4` に merge 済み。予算は RV03 で再計測し全行 PASS（docs/references/stage4-budget.md） | decisions/0011・0012・0014・0015・0016、計画の決定ログ |
 
 ## NEXT（依存順）
 
-1. ユーザーの試用: Add メニュー（キューブ・SDF・ライトなど）、選択、Scene view タブとギズモ、元に戻す、再起動、ライト・影・SDF・`surface()` / `map(p)` のライブ編集。
-2. ユーザーへの質問（stage4-render-pipeline.md の決定ログ末尾）: 耐久基準 E1〜E6 の採否と 30 分の下限、stage-3 を自動で開かないこと、インスペクターの param 欄が undo の対象外なこと（0014）、SC04 のギズモの UX、ライトの約束（sRGB・ローカル -Z）、surface.user0..3。
-3. push の確認（`push-gate.sh --stamp` → push。tip で `--full` 済みなら stamp だけ）。
-4. 人の作業: T408（LiMixer とのルック比較）、プロジェクターでの配置の確認。
-5. 後で決める: 拡張（プラグイン的な仕組み）とデッキのフェーダー、タイムラインの中身、ビヘイビアからの生成・破棄、打ち込み中のエラー表示、SDF の画面空間モード、Game view のプレビュー、複数選択、回転・拡大縮小のギズモ（段階5）。
+1. ユーザーの確認: Q118（Play 中に出力だけ再読込 = 直前の値で続ける）、Q119（エディター再読込で Play に再接続、Game view は前に出さない）。PJ02 の質問（最初の画面のスキップ → RV01 で「プロジェクトなしで続ける」を追加済み、project.sample を残すか）。
+2. ユーザーの目視: U11 のタイトルバー（信号機の位置、ダブルクリック）、Windows でメニューバーが隠れていないか。新しいシーンの最初の絵（Orbit の位置）。
+3. ユーザーの未コミット変更（AGENTS.md、.harness/checks.sh、docs/README.md、docs/learnings.md、scripts/agent/、.agents/、.claude/skills/）のコミット。その後、保留中の learnings 追記（統括の scratchpad の pending-learnings.md と f410-learnings.diff）を足す。
+4. `harness check --full` → `push-gate.sh --stamp` → push（ユーザーの確認後）。
+5. 残り: frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、T408（LiMixer とのルック比較）、プロジェクターでの配置の確認。
+6. 後で決める: HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ（要検討）。
 
 ## 未確定事項（人間の判断待ち）
 
