@@ -1,0 +1,245 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applySceneOp,
+  createCoreRegistry,
+  createPostVolumeSync,
+  defaultScene,
+  DEFAULT_ENTITY_IDS,
+  findPreset,
+  migrateScene,
+  NEUTRAL_POST_VALUES,
+  parseSceneFile,
+  POST_PROCESS_ACTOR,
+  POST_PROCESS_FIELDS,
+  postFieldRaw,
+  postProcessData,
+  postVolumeValues,
+  presetEntity,
+  presetGroups,
+  readScene,
+  stepPostVolumeSync,
+  validateScene,
+  winningPostVolume,
+  type Entity,
+  type Scene,
+} from './index';
+
+const r = createCoreRegistry();
+
+const vol = (id: string, data: object = {}, parent: string | null = null): Entity => ({
+  id,
+  name: id,
+  parent,
+  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: { type: POST_PROCESS_ACTOR, data: { ...postProcessData(), ...data } },
+  components: {},
+});
+const empty = (id: string, parent: string | null = null): Entity => ({
+  ...vol(id, {}, parent),
+  actor: { type: 'empty', data: {} },
+});
+const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
+
+/** The default scene as P401 found it (scene version 3: no volume). */
+function defaultSceneV3(): Record<string, unknown> {
+  const s = defaultScene();
+  return {
+    version: 3,
+    entities: s.entities.filter((e) => e.actor.type !== POST_PROCESS_ACTOR),
+  };
+}
+
+describe('Post Process Volume type (P401)', () => {
+  it('is a core type with an Add preset in Effects; a new volume holds the defaults', () => {
+    const def = r.actors.get(POST_PROCESS_ACTOR)!;
+    expect(def.label).toBe('Post Process Volume');
+    expect(def.owner).toBe('core');
+    const p = findPreset(r, 'post-process-volume')!;
+    expect(
+      presetGroups(r)
+        .find((g) => g.group === 'Effects')!
+        .presets.map((x) => x.id),
+    ).toContain(p.id);
+    const e = presetEntity(r, p, 'v', p.label, null);
+    expect(validateScene(scene(e), r).ok).toBe(true);
+    expect(postVolumeValues(e).values).toEqual(
+      Object.fromEntries(POST_PROCESS_FIELDS.map((f) => [f.id, f.default])),
+    );
+    expect(postFieldRaw(e.actor.data, 'grade.lut.path')).toBe('');
+    expect(e.actor.data['enabled']).toBe(true);
+  });
+
+  it('data is nested by the param id path', () => {
+    const d = postProcessData({ 'bloom.intensity': 2.5, 'grade.recolor.amount': 0.3 });
+    expect((d['bloom'] as Record<string, unknown>)['intensity']).toBe(2.5);
+    expect(postFieldRaw(d, 'grade.recolor.amount')).toBe(0.3);
+    expect(postFieldRaw(d, 'grade.user2')).toBe(0);
+  });
+
+  it('validates every field: a literal of its kind, its own {param}, or absent', () => {
+    const ok = (data: object) => validateScene(scene(vol('v', data)), r).ok;
+    expect(ok({})).toBe(true);
+    expect(ok({ bloom: { intensity: { param: 'bloom.intensity' } } })).toBe(true);
+    expect(ok({ bloom: {} })).toBe(true); // absent fields = defaults
+    expect(ok({ bloom: { intensity: 'x' } })).toBe(false);
+    expect(ok({ bloom: { intensity: { param: 'grade.blackout' } } })).toBe(false); // not its own
+    expect(ok({ bloom: { levels: 2.5 } })).toBe(false);
+    expect(ok({ bloom: { tint: [1, 1] } })).toBe(false);
+    expect(ok({ tonemap: { mode: 'filmic' } })).toBe(false);
+    expect(ok({ enabled: 1 })).toBe(false);
+    expect(ok({ grade: { lut: { path: 3 } } })).toBe(false);
+    const bad = validateScene(scene(vol('v', { tonemap: { mode: 'x' } })), r);
+    expect(!bad.ok && bad.problem).toContain('postProcess.tonemap.mode');
+  });
+});
+
+describe('migration v3 -> v4 (P401)', () => {
+  it('the v3 default scene migrates exactly to the current default scene', () => {
+    const m = migrateScene(defaultSceneV3());
+    expect(m).toEqual({ ok: true, scene: defaultScene(), from: 3 });
+  });
+
+  it('the appended volume holds the last-good values (ill-typed ones fall back to defaults)', () => {
+    const r1 = readScene(defaultSceneV3(), r, {
+      postValues: {
+        'bloom.intensity': 2.5,
+        'tonemap.mode': 'neutral',
+        'grade.recolor.dark': [0.1, 0.2, 0.3],
+        'grade.lut.path': 'looks/warm.cube',
+        'bloom.levels': 'many', // ill-typed: the default
+        'lighting.ambient': 0.4, // not a post field: ignored
+      },
+    });
+    expect(r1.ok && r1.migratedFrom).toBe(3);
+    if (!r1.ok) return;
+    const v = r1.scene.entities.at(-1)!;
+    expect(v.id).toBe(DEFAULT_ENTITY_IDS.postProcess);
+    const got = postVolumeValues(v);
+    expect(got.values['bloom.intensity']).toBe(2.5);
+    expect(got.values['tonemap.mode']).toBe('neutral');
+    expect(got.values['grade.recolor.dark']).toEqual([0.1, 0.2, 0.3]);
+    expect(got.values['bloom.levels']).toBe(7);
+    expect(got.lutPath).toBe('looks/warm.cube');
+    expect(JSON.stringify(v)).not.toContain('lighting');
+  });
+
+  it('v1 and v2 scenes migrate through to v4; a taken id is made unique; files read too', () => {
+    const v2 = { version: 2, entities: [{ ...empty(DEFAULT_ENTITY_IDS.postProcess) }] };
+    const m = migrateScene(v2, { postValues: { 'grade.blackout': 0.5 } });
+    expect(m.ok).toBe(true);
+    if (!m.ok) return;
+    const s = m.scene as Scene;
+    expect(s.version).toBe(4);
+    const v = s.entities.find((e) => e.actor.type === POST_PROCESS_ACTOR)!;
+    expect(v.id).toBe(`${DEFAULT_ENTITY_IDS.postProcess}-2`);
+    expect(postVolumeValues(v).values['grade.blackout']).toBe(0.5);
+    const file = JSON.stringify({ kind: 'render-riff.scene', version: 2, scene: defaultSceneV3() });
+    const p = parseSceneFile(file, { postValues: { 'bloom.enabled': false } });
+    expect(p.ok && p.migratedFrom).toBe(3);
+    if (p.ok)
+      expect(postVolumeValues(p.scene.entities.at(-1)!).values['bloom.enabled']).toBe(false);
+  });
+
+  it('the input is not changed', () => {
+    const raw = defaultSceneV3();
+    const before = JSON.stringify(raw);
+    migrateScene(raw, { postValues: { 'bloom.intensity': 3 } });
+    expect(JSON.stringify(raw)).toBe(before);
+  });
+});
+
+describe('the winning volume (P401)', () => {
+  it('the first enabled volume in hierarchy order wins; none = neutral', () => {
+    // hierarchy order is depth-first: g's child c comes before the later root b
+    const s = scene(vol('a', { enabled: false }), empty('g'), vol('b'), vol('c', {}, 'g'));
+    expect(winningPostVolume(s, r)!.id).toBe('c');
+    expect(winningPostVolume(scene(vol('a', { enabled: false }), empty('g')), r)).toBeNull();
+    expect(postVolumeValues(null).values).toEqual(NEUTRAL_POST_VALUES);
+    expect(NEUTRAL_POST_VALUES['bloom.enabled']).toBe(false);
+    expect(NEUTRAL_POST_VALUES['tonemap.mode']).toBe('aces');
+  });
+
+  it('a registry without the type has no volume (Missing: not run)', () => {
+    const bare = { actors: new Map(), components: new Map(), presets: [] };
+    expect(winningPostVolume(scene(vol('a')), bare)).toBeNull();
+  });
+});
+
+describe('live params vs the authored values (P401 param-ref rule)', () => {
+  const intensity = (s: Scene, v: unknown): Scene =>
+    applySceneOp(
+      s,
+      { op: 'set', id: 'v', path: ['actor', 'data', 'bloom', 'intensity'], value: v },
+      { registry: r },
+    ).scene;
+
+  it('the first scene pushes only what differs from the defaults', () => {
+    const sync = createPostVolumeSync();
+    expect(stepPostVolumeSync(sync, scene(vol('v')), r)).toEqual({ set: [], lut: null });
+    const sync2 = createPostVolumeSync();
+    const push = stepPostVolumeSync(
+      sync2,
+      scene(vol('v', { tonemap: { mode: 'none', exposure: 1 } })),
+      r,
+    );
+    expect(push.set).toEqual([
+      ['tonemap.mode', 'none'],
+      ['tonemap.exposure', 1],
+    ]);
+  });
+
+  it('an edit pushes only the edited field; an unrelated scene change pushes nothing', () => {
+    const sync = createPostVolumeSync();
+    let s = scene(vol('v'), empty('e'));
+    stepPostVolumeSync(sync, s, r);
+    s = intensity(s, 2.5);
+    expect(stepPostVolumeSync(sync, s, r)).toEqual({ set: [['bloom.intensity', 2.5]], lut: null });
+    // (a live MIDI move of bloom.intensity now stays until the next authored change)
+    s = applySceneOp(
+      s,
+      { op: 'set', id: 'e', path: ['name'], value: 'renamed' },
+      { registry: r },
+    ).scene;
+    expect(stepPostVolumeSync(sync, s, r).set).toEqual([]);
+    s = intensity(s, 1); // undo-like: back to the default value
+    expect(stepPostVolumeSync(sync, s, r).set).toEqual([['bloom.intensity', 1]]);
+  });
+
+  it('another winner (or none) pushes all its values and the LUT', () => {
+    const sync = createPostVolumeSync();
+    const s = scene(
+      vol('v', { grade: { ...(postProcessData()['grade'] as object), blackout: 0.2 } }),
+    );
+    stepPostVolumeSync(sync, s, r);
+    const none = stepPostVolumeSync(sync, scene(), r);
+    expect(Object.fromEntries(none.set)).toEqual(NEUTRAL_POST_VALUES);
+    expect(none.lut).toBe('');
+    const back = stepPostVolumeSync(sync, s, r);
+    expect(back.set.length).toBe(POST_PROCESS_FIELDS.length);
+    expect(Object.fromEntries(back.set)['grade.blackout']).toBe(0.2);
+  });
+
+  it('a {param} field is never pushed (the live param is its value); back to a literal pushes it', () => {
+    const sync = createPostVolumeSync();
+    let s = scene(vol('v'));
+    stepPostVolumeSync(sync, s, r);
+    s = intensity(s, { param: 'bloom.intensity' });
+    expect(stepPostVolumeSync(sync, s, r).set).toEqual([]);
+    expect(postVolumeValues(s.entities[0]!).live).toEqual(['bloom.intensity']);
+    s = intensity(s, 1);
+    expect(stepPostVolumeSync(sync, s, r).set).toEqual([['bloom.intensity', 1]]);
+  });
+
+  it('a LUT path change loads it', () => {
+    const sync = createPostVolumeSync();
+    let s = scene(vol('v'));
+    stepPostVolumeSync(sync, s, r);
+    s = applySceneOp(
+      s,
+      { op: 'set', id: 'v', path: ['actor', 'data', 'grade', 'lut', 'path'], value: 'a.cube' },
+      { registry: r },
+    ).scene;
+    expect(stepPostVolumeSync(sync, s, r)).toEqual({ set: [], lut: 'a.cube' });
+    expect(stepPostVolumeSync(sync, s, r).lut).toBeNull();
+  });
+});

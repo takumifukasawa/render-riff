@@ -15,7 +15,7 @@ import { entitySectionSpecs } from './entity-sections';
 import { EntityRow, getComponentSections, type EntityRowCtx } from './EntityRows';
 import { appSceneRegistry } from '../scene/app-registry';
 import { MIDI_SLOTS } from '../midi/mapping';
-import { LutFileControl } from '../ui/LutFileControl';
+import { PostVolumeShortcut } from './PostProcessRows';
 import {
   MonitorWindowsControl,
   ScenePostControl,
@@ -71,7 +71,8 @@ function entityCtx(view: EditorSceneView | null, id: string): EntityRowCtx | nul
 
 /** Non-param rows by key (inspector-model.ts names them; a missing key is a test failure). */
 export const CUSTOM_ROWS: Readonly<Record<string, (ctx: Ctx) => ReactNode>> = {
-  'grade-lut-file': () => <LutFileControl />,
+  // P401: the global Post / Grade sections became the Post Process Volume (a scene actor)
+  'post-volume': () => <PostVolumeShortcut />,
   'render-resolution': () => <RenderResolutionControl />,
   'monitor-windows': () => <MonitorWindowsControl />,
   'scene-post': () => <ScenePostControl />,

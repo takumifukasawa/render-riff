@@ -213,55 +213,21 @@ test('timing: the post chain alone at 1080p and 4K, defaults vs bloom off + tone
   }
 });
 
-test('HUD: bloom on / off and the tonemap mode drive the host post params', async ({ hook }) => {
-  const { editor } = hook;
-  // U06: the post rows are in the Inspector (Production)
-  await withLayout(editor, 'production', async () => {
-    const bloom = editor.getByTestId('param-bloom-enabled');
-    await expect(bloom).toHaveAttribute('aria-pressed', 'true');
-    await bloom.click();
-    await expect(bloom).toHaveAttribute('aria-pressed', 'false');
-    await editor.getByTestId('param-tonemap-mode-neutral').click();
-    await expect(editor.getByTestId('param-tonemap-mode-neutral')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await expect(editor.getByTestId('param-tonemap-mode-aces')).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
-    await bloom.click();
-    await editor.getByTestId('param-tonemap-mode-aces').click();
-    await expect(bloom).toHaveAttribute('aria-pressed', 'true');
-    await expect(editor.getByTestId('param-tonemap-mode-aces')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-  });
-});
-
-test('HUD: every post param is an inspector row (R404; U03: generated from the declarations)', async ({
+// P401: bloom / tonemap / grade are the Post Process Volume's fields (scene edits: p401.spec.ts);
+// the full pass stays a global section of param rows.
+test('HUD: every full pass param is an inspector row (R404; U03: generated from the declarations)', async ({
   hook,
 }) => {
   const { editor } = hook;
   // U06: the Inspector is in Production
   await withLayout(editor, 'production', async () => {
-    const intensity = editor.getByTestId('param-bloom-intensity');
-    await intensity.fill('3');
-    await intensity.blur(); // drop the local drag value: the slider now shows what the engine reports
-    await expect(intensity).toHaveValue('3');
-    const tintG = editor.getByTestId('param-bloom-tint-g');
-    await tintG.fill('0.52');
-    await tintG.blur();
-    await expect(tintG).toHaveValue('0.52');
-    const user0 = editor.getByTestId('param-grade-user0');
-    await user0.fill('0.4');
-    await user0.blur();
-    await expect(user0).toHaveValue('0.4');
     const p7 = editor.getByTestId('param-fullpass-p7');
     await p7.fill('0.8');
     await p7.blur();
     await expect(p7).toHaveValue('0.8');
+    await p7.fill('0');
+    await p7.blur();
+    await expect(p7).toHaveValue('0');
   });
 });
 

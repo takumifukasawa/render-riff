@@ -15,8 +15,7 @@ const inspector = (p: Page) => p.locator('[data-slot="inspector"]');
 const section = (p: Page, id: string) => p.getByTestId(`inspector-section-${id}`);
 
 const GLOBAL_SECTIONS = [
-  'post',
-  'grade',
+  'post-volume', // P401: Post / Grade are the Post Process Volume's (a scene actor; p401.spec.ts)
   'fullpass',
   'render',
   'output',
@@ -30,30 +29,10 @@ const RESERVED: string[] = [];
 
 /** The old Controls panel's controls, by their place now (inspector test ids). */
 const INSPECTOR_CONTROLS = [
-  // Post (was PostControl + "post params")
-  'param-bloom-enabled',
-  ...['aces', 'narkowicz', 'neutral', 'none'].map((m) => `param-tonemap-mode-${m}`),
-  'param-bloom-threshold',
-  'param-bloom-knee',
-  'param-bloom-intensity',
-  'param-bloom-spread',
-  'param-bloom-levels',
-  ...['r', 'g', 'b'].map((c) => `param-bloom-tint-${c}`),
-  'param-tonemap-exposure',
-  // Grade (was GradeControl + "grade + full pass params")
-  'param-grade-recolor-enabled',
-  'param-grade-recolor-amount',
-  ...['dark', 'mid', 'light'].flatMap((k) =>
-    ['r', 'g', 'b'].map((c) => `param-grade-recolor-${k}-${c}`),
-  ),
-  'param-grade-blackout',
-  'param-grade-vignette-intensity',
-  'param-grade-vignette-smoothness',
-  'param-grade-ca-amount',
-  'param-grade-ca-radial',
-  'param-grade-lut-strength',
-  ...[0, 1, 2, 3].map((i) => `param-grade-user${i}`),
-  'grade-lut-path',
+  // Post / Grade (P401): the Post Process Volume's section (its controls: p401.spec.ts); the
+  // global section names the winning volume and selects it
+  'inspector-post-volume-name',
+  'inspector-post-volume-select',
   // Full pass (was GradeControl; the x1 / x0.5 / x0.25 buttons are the declared scale slider)
   'param-fullpass-enabled',
   'param-fullpass-mode-scene',
@@ -177,13 +156,16 @@ test('the search filters the inspector sections and rows by label', async ({ hoo
   await toLayout(editor, 'production'); // U06: the Inspector is in Production
   await expect(sections).toHaveCount(all);
   try {
+    await search.fill('depth bias');
+    await expect(sections).toHaveCount(1);
+    await expect(section(editor, 'shadow')).toBeVisible();
+    await expect(section(editor, 'shadow').locator('[data-row]')).toHaveCount(1);
+    await expect(ins.getByTestId('param-shadow-bias')).toBeVisible();
+    await expect(ins.getByTestId('param-shadow-normalBias')).toHaveCount(0);
+    // P401: a post / grade field (now the volume's) finds the Post Process shortcut
     await search.fill('vignette');
     await expect(sections).toHaveCount(1);
-    await expect(section(editor, 'grade')).toBeVisible();
-    await expect(section(editor, 'grade').locator('[data-row]')).toHaveCount(2);
-    await expect(ins.getByTestId('param-grade-vignette-intensity')).toBeVisible();
-    await expect(ins.getByTestId('param-grade-vignette-smoothness')).toBeVisible();
-    await expect(ins.getByTestId('param-grade-blackout')).toHaveCount(0);
+    await expect(section(editor, 'post-volume')).toBeVisible();
 
     // a section title keeps the whole section; keywords find non-param rows
     await search.fill('midi');
@@ -192,8 +174,9 @@ test('the search filters the inspector sections and rows by label', async ({ hoo
     await expect(sections).toHaveCount(1); // the Output display row (keyword)
     await expect(ins.getByTestId('placement-select')).toBeVisible();
     await search.fill('blackout');
-    await expect(sections).toHaveCount(1); // grade.blackout only: the panics are the header's (U06)
-    await expect(ins.getByTestId('param-grade-blackout')).toBeVisible();
+    // grade.blackout only (the volume's: the Post Process shortcut): the panics are the header's
+    await expect(sections).toHaveCount(1);
+    await expect(section(editor, 'post-volume')).toBeVisible();
 
     // nothing matches
     await search.fill('no such control');
@@ -214,8 +197,8 @@ test("a section's open state is remembered and survives F5 (layout switch)", asy
   const { editor } = hook;
   await toLayout(editor, 'show');
   await toLayout(editor, 'production'); // U06: the Inspector is in Production
-  const post = section(editor, 'post');
-  const toggle = editor.getByTestId('inspector-toggle-post');
+  const post = section(editor, 'fullpass');
+  const toggle = editor.getByTestId('inspector-toggle-fullpass');
   const stored = () =>
     editor.evaluate(() => JSON.parse(localStorage.getItem('rr.inspector') ?? 'null') as unknown);
   await expect(post).toHaveAttribute('data-open', 'true');
@@ -223,20 +206,20 @@ test("a section's open state is remembered and survives F5 (layout switch)", asy
     await toggle.click();
     await expect(post).toHaveAttribute('data-open', 'false');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(editor.getByTestId('param-bloom-enabled')).toHaveCount(0);
-    await expect.poll(stored).toEqual({ version: 1, closed: ['post'] });
+    await expect(editor.getByTestId('param-fullpass-enabled')).toHaveCount(0);
+    await expect.poll(stored).toEqual({ version: 1, closed: ['fullpass'] });
 
     // through Show (the inspector is kept alive, not shown) and back
     await toLayout(editor, 'show');
     await expect(inspector(editor)).toBeHidden();
     await toLayout(editor, 'production');
     await expect(post).toHaveAttribute('data-open', 'false');
-    await expect(editor.getByTestId('param-bloom-enabled')).toHaveCount(0);
-    await expect(section(editor, 'grade')).toHaveAttribute('data-open', 'true');
+    await expect(editor.getByTestId('param-fullpass-enabled')).toHaveCount(0);
+    await expect(section(editor, 'output')).toHaveAttribute('data-open', 'true');
 
     // a search shows the matching rows of a closed section without changing the remembered state
-    await editor.getByTestId('inspector-search').fill('bloom');
-    await expect(editor.getByTestId('param-bloom-enabled')).toBeVisible();
+    await editor.getByTestId('inspector-search').fill('full pass');
+    await expect(editor.getByTestId('param-fullpass-enabled')).toBeVisible();
     await editor.getByTestId('inspector-search').fill('');
     await expect(post).toHaveAttribute('data-open', 'false');
   } finally {

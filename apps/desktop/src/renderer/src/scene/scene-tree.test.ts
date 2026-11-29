@@ -29,7 +29,7 @@ import {
 const e = (id: string, parent: string | null = null, name = id): Entity => ({
   ...cubeEntity(id, name, parent),
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 3, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
 const empty = scene();
 
 /** Children ids of `parent` (null = roots) in sibling order. */
@@ -68,7 +68,7 @@ describe('treeRows icons and Missing (A401)', () => {
   it('each row carries its actor type icon / label; a Missing type is flagged', () => {
     const rows = treeRows(
       {
-        version: 3,
+        version: 4,
         entities: [
           ...defaultScene().entities,
           e('c'),
@@ -85,6 +85,7 @@ describe('treeRows icons and Missing (A401)', () => {
       ['main-camera', 'camera', 'Camera', false],
       ['iphone-camera', 'iphone-camera', 'iPhone Camera', false],
       ['orbit-camera', 'virtual-camera', 'Virtual Camera', false],
+      ['post-process', 'post-process', 'Post Process Volume', false], // P401
       ['c', 'cube', 'Cube Mesh', false],
       ['h', 'missing', 'Missing: hologram (extension not loaded)', true],
     ]);
@@ -119,8 +120,9 @@ describe('names and ids', () => {
 
   it('newEntityId never gives a default entity id (SC05), even when nothing is taken', () => {
     const reserved = new Set<string>(Object.values(DEFAULT_ENTITY_IDS));
-    // particles, grid, capture-source, sun (T414), main / iphone / orbit camera (C401)
-    expect(reserved.size).toBe(7);
+    // particles, grid, capture-source, sun (T414), main / iphone / orbit camera (C401), the Post
+    // Process Volume (P401)
+    expect(reserved.size).toBe(8);
     for (const id of reserved) expect(isReservedEntityId(id)).toBe(true);
     expect(isReservedEntityId('e-0000000000')).toBe(false);
     for (const r of [() => 0, () => 0.999999, Math.random])

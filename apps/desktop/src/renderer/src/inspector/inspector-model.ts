@@ -2,9 +2,12 @@
  * The inspector's sections as plain data (U03, decision 0013 "bones" #3). Pure (tested): the
  * components (inspector/Inspector.tsx) only render these specs.
  *
- * - Post / Grade / Full pass are GENERATED from the `params` declarations of the host post chain
+ * - Full pass is GENERATED from the `params` declarations of the host post chain
  *   (host/post-params.ts): one row per declaration, grouped by the declaration's `group`, so a new
- *   declared param shows up by itself with its declared label, type and range.
+ *   declared param shows up by itself with its declared label, type and range. P401: Post / Grade
+ *   (`post` / `grade` groups) are the Post Process Volume actor's section (PostProcessRows.tsx,
+ *   generated from the same declarations, writing the scene); the global "Post Process" section
+ *   only selects the winning volume.
  * - Render / Output / MIDI / Editor look hold controls that are not params (commands, IPC): their
  *   rows are named here (label = what the search matches) and rendered by key.
  * - Lighting / Shadow (T415) are generated the same way from the stage-3 view's `lighting` /
@@ -103,11 +106,37 @@ export const GLOBAL_PARAM_SOURCES: readonly (readonly [string, ParamSchema])[] =
 ];
 
 /** Declaration `group` -> section (id + title), in inspector order. */
+/**
+ * P401: Post / Grade are no longer global sections: they are the Post Process Volume actor's
+ * section (scene data, scene undo). The global "Post Process" section (`POST_VOLUME_SECTION`)
+ * only names the winning volume and selects it (or adds one).
+ */
 export const PARAM_GROUP_SECTIONS: readonly { group: string; id: string; title: string }[] = [
-  { group: 'post', id: 'post', title: 'Post' },
-  { group: 'grade', id: 'grade', title: 'Grade' },
   { group: 'fullpass', id: 'fullpass', title: 'Full pass' },
 ];
+
+/** P401: the global shortcut section to the winning Post Process Volume (first global section). */
+export const POST_VOLUME_SECTION: SectionSpec = {
+  id: 'post-volume',
+  title: 'Post Process',
+  rows: [
+    {
+      kind: 'custom',
+      key: 'post-volume',
+      label: 'Volume',
+      // the volume's fields (search finds where they went)
+      keywords: [
+        'post',
+        'grade',
+        'volume',
+        'lut',
+        ...POST_PARAM_SOURCES.filter(([ns]) => ns !== 'fullpass').flatMap(([ns, schema]) =>
+          schema.params.flatMap((d) => [d.label, `${ns}.${d.id}`]),
+        ),
+      ],
+    },
+  ],
+};
 
 /** T415: generated sections placed after the fixed ones (where the reserved Lights 4b was). */
 export const LATE_PARAM_GROUP_SECTIONS: readonly { group: string; id: string; title: string }[] = [
@@ -144,10 +173,8 @@ export function paramRows(
 const custom = (key: string, label: string, keywords?: readonly string[]): CustomRowSpec =>
   keywords ? { kind: 'custom', key, label, keywords } : { kind: 'custom', key, label };
 
-/** Extra (non-param) rows appended to a generated section. */
-const EXTRA_ROWS: Readonly<Record<string, readonly CustomRowSpec[]>> = {
-  grade: [custom('grade-lut-file', 'LUT file', ['cube', 'lut path'])],
-};
+/** Extra (non-param) rows appended to a generated section (P401: the LUT file moved to the volume). */
+const EXTRA_ROWS: Readonly<Record<string, readonly CustomRowSpec[]>> = {};
 
 export function midiSlotLabel(i: number): string {
   return `Slot ${i + 1}`;
@@ -163,6 +190,7 @@ export function globalSections(): SectionSpec[] {
   });
   const generated = PARAM_GROUP_SECTIONS.map(section);
   return [
+    POST_VOLUME_SECTION,
     ...generated,
     {
       id: 'output',

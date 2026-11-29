@@ -10,7 +10,7 @@ import {
 } from '../src';
 
 export const exampleScene: Scene = {
-  version: 3,
+  version: 4,
   entities: [
     {
       id: 'rig',

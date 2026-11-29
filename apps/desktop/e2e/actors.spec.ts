@@ -132,7 +132,7 @@ test('an unknown actor type / component shows Missing, renders nothing and survi
     actor: { type: 'mesh', sub: 'cube', data: { color: [0, 1, 0] } },
     components: { sparkle: { rate: 3 } },
   };
-  const scene = { version: 3, entities: [...defaultScene().entities, holo, cube] };
+  const scene = { version: 4, entities: [...defaultScene().entities, holo, cube] };
   const { root: sketchRoot, path: file } = sketchWithScene('rr-e2e-a401-missing-sk-');
   await writeFile(
     file,

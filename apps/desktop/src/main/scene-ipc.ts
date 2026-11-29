@@ -31,7 +31,10 @@ export function registerSceneIpc(root: () => string): void {
       const path = scenePath(root(), name);
       // a load waits for the saves already queued for that file
       await (queues.get(path) ?? Promise.resolve()).catch(() => {});
-      return readSceneFile(path, name, lastGoodScene(name));
+      // P401: a v3 file gets a Post Process Volume holding the post values the app had
+      return readSceneFile(path, name, lastGoodScene(name), undefined, async () => ({
+        postValues: (await readLastGood(lastGoodPath(app.getPath('userData'))))?.params ?? {},
+      }));
     },
     ['editor'],
   );

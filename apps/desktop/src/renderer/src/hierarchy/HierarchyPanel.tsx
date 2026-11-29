@@ -194,7 +194,14 @@ export function HierarchyPanel() {
     if (!menuOpen) return;
     const close = (e: Event) => {
       if (e instanceof KeyboardEvent && e.key !== 'Escape') return;
-      if (e.target instanceof Element && e.target.closest('[data-hierarchy-menu]')) return;
+      // a click inside the menu is its own; Escape closes it from anywhere (P401: the focused
+      // menu item is inside the menu)
+      if (
+        !(e instanceof KeyboardEvent) &&
+        e.target instanceof Element &&
+        e.target.closest('[data-hierarchy-menu]')
+      )
+        return;
       setMenuOpen(false);
     };
     window.addEventListener('pointerdown', close, true);

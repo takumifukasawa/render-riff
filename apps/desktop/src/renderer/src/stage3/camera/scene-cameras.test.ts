@@ -55,7 +55,7 @@ let revision = 0;
 function load(s: SceneCameras, scene: Scene): void {
   syncSceneCameras(
     s,
-    { scene, runtime: { version: 3, entities: [] }, revision: ++revision, source: 'editor' },
+    { scene, runtime: { version: 4, entities: [] }, revision: ++revision, source: 'editor' },
     appSceneRegistry,
   );
 }
@@ -156,7 +156,7 @@ describe('scene cameras: live choice and fallback (C401)', () => {
     expect(pos(r.view.cameraToWorld)).toEqual([1, 2, 3]);
     expect(Array.from(r.view.proj)).toEqual(Array.from(perspectiveFov(40, 16 / 9, 0.05, 100)));
     const none = createSceneCameras();
-    load(none, { version: 3, entities: [] });
+    load(none, { version: 4, entities: [] });
     step(none);
     expect(none.blend.to).toBe(DEFAULT_VIEW);
   });

@@ -11,7 +11,14 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { MAX_SCENE_FILE_BYTES, defaultScene, parseSceneFile, type Scene } from '@render-riff/scene';
+import {
+  MAX_SCENE_FILE_BYTES,
+  POST_PROCESS_ACTOR,
+  defaultScene,
+  parseSceneFile,
+  postVolumeValues,
+  type Scene,
+} from '@render-riff/scene';
 import { DEFAULT_SCENE_V1 } from '@render-riff/scene/src/fixtures-v1';
 import { readSceneFile, sceneBackupPath, scenePath, writeSceneFile } from './scene-file';
 
@@ -26,7 +33,7 @@ afterEach(() => {
 });
 
 const cube: Scene = {
-  version: 3,
+  version: 4,
   entities: [
     {
       id: 'cube-1',
@@ -64,6 +71,45 @@ describe('scene file (SC01)', () => {
     expect(readFileSync(`${path}.v1`, 'utf8')).toBe('first copy');
   });
 
+  it('P401: a version-3 file gets a Post Process Volume from the migration input (read only then)', async () => {
+    const root = tmp();
+    const path = scenePath(root, 'main');
+    mkdirSync(join(path, '..'), { recursive: true });
+    const v3 = {
+      version: 3,
+      entities: defaultScene().entities.filter((e) => e.actor.type !== POST_PROCESS_ACTOR),
+    };
+    writeFileSync(path, JSON.stringify({ kind: 'render-riff.scene', version: 2, scene: v3 }));
+    let asked = 0;
+    const r = await readSceneFile(
+      path,
+      'main',
+      noLastGood,
+      () => {},
+      () => {
+        asked++;
+        return Promise.resolve({ postValues: { 'bloom.intensity': 2.5 } });
+      },
+    );
+    expect(r.origin === 'file' && r.migratedFrom).toBe(3);
+    const vol = r.scene.entities.find((e) => e.actor.type === POST_PROCESS_ACTOR)!;
+    expect(postVolumeValues(vol).values['bloom.intensity']).toBe(2.5);
+    expect(asked).toBe(1);
+    // a current file never asks
+    await writeSceneFile(path, defaultScene());
+    await readSceneFile(
+      path,
+      'main',
+      noLastGood,
+      () => {},
+      () => {
+        asked++;
+        return Promise.resolve({});
+      },
+    );
+    expect(asked).toBe(1);
+  });
+
   it('a missing file is created with the default scene', async () => {
     const path = scenePath(tmp(), 'main');
     const r = await readSceneFile(path, 'main', noLastGood);
@@ -93,7 +139,7 @@ describe('scene file (SC01)', () => {
       JSON.stringify({
         kind: 'render-riff.scene',
         version: 2,
-        scene: { version: 3, entities: [{ ...cube.entities[0], parent: 'cube-1' }] },
+        scene: { version: 4, entities: [{ ...cube.entities[0], parent: 'cube-1' }] },
       }),
     ],
   ])('a %s file is kept as .bad and the editor starts from last-good', async (_what, text) => {

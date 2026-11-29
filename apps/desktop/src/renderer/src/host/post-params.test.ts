@@ -10,8 +10,18 @@ import {
   DEFAULT_FULL_PASS_SETTINGS,
   DEFAULT_GRADE_SETTINGS,
   DEFAULT_TONEMAP_SETTINGS,
+  TONEMAP_MODES,
 } from '@render-riff/render-graph/standard';
 import {
+  NEUTRAL_POST_VALUES,
+  POST_PROCESS_FIELDS,
+  POST_TONEMAP_MODES,
+  postFieldDef,
+} from '@render-riff/scene';
+import {
+  BLOOM_PARAMS,
+  GRADE_PARAMS,
+  TONEMAP_PARAMS,
   createPostParams,
   fixedPostSettings,
   postSettings,
@@ -148,5 +158,28 @@ describe('per-view bloom (V402)', () => {
     // the global bloom.enabled param off stays off for every view
     setParamNormalized(p.bloom, 'enabled', 0);
     expect(src.bloomFor!('game').enabled).toBe(false);
+  });
+});
+
+describe('Post Process Volume fields = the post param declarations (P401)', () => {
+  it('every bloom / tonemap / grade param is a volume field with the same kind, default, options', () => {
+    const decls = [
+      ...BLOOM_PARAMS.params.map((d) => [`bloom.${d.id}`, d] as const),
+      ...TONEMAP_PARAMS.params.map((d) => [`tonemap.${d.id}`, d] as const),
+      ...GRADE_PARAMS.params.map((d) => [`grade.${d.id}`, d] as const),
+    ];
+    expect(POST_PROCESS_FIELDS.map((f) => f.id)).toEqual(decls.map(([id]) => id));
+    for (const [id, d] of decls) {
+      const f = postFieldDef(id)!;
+      expect(f.kind, id).toBe(d.type);
+      expect(f.default, id).toEqual(d.default);
+      if (d.type === 'enum') expect(f.options, id).toEqual(d.options);
+    }
+    expect([...POST_TONEMAP_MODES]).toEqual([...TONEMAP_MODES]);
+    // the neutral post (no volume) is the declared defaults with the bloom off
+    const p = createPostParams();
+    const defaults = p.values();
+    for (const [id, v] of Object.entries(NEUTRAL_POST_VALUES))
+      expect(v, id).toEqual(id === 'bloom.enabled' ? false : defaults[id]);
   });
 });

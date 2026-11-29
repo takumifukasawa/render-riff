@@ -68,6 +68,7 @@ import {
 import type { SectionSpec } from './inspector-model';
 import { getEulerHints, setEulerHint, shownEuler } from './euler-hint';
 import { NumberField } from './NumberField';
+import { registerPostProcessSections } from './PostProcessRows';
 
 export type EntityRowCtx = { entity: Entity; store: EditorScene; readOnly: boolean };
 export type EntityRowRender = (ctx: EntityRowCtx) => ReactNode;
@@ -1120,6 +1121,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
     ],
   });
   registerCameraSections(appSections);
+  registerPostProcessSections(appSections); // P401
   return appSections;
 }
 

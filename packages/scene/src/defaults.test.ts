@@ -25,7 +25,7 @@ const ent = (actor: Record<string, unknown>): Entity =>
     actor,
     components: {},
   }) as unknown as Entity;
-const scene = (e: Entity): Scene => ({ version: 3, entities: [e] });
+const scene = (e: Entity): Scene => ({ version: 4, entities: [e] });
 
 describe('default scene (SC02, A401 actors)', () => {
   it('validates and holds the particles, grid, capture source, (T414) light and (C401) cameras', () => {
@@ -39,6 +39,7 @@ describe('default scene (SC02, A401 actors)', () => {
       DEFAULT_ENTITY_IDS.mainCamera,
       DEFAULT_ENTITY_IDS.iphoneCamera,
       DEFAULT_ENTITY_IDS.orbitCamera,
+      DEFAULT_ENTITY_IDS.postProcess, // P401
     ]);
     expect(s.entities[3]!.actor).toMatchObject({ type: 'light', sub: 'directional' });
     expect(s.entities[0]!.actor).toEqual({
@@ -119,7 +120,7 @@ describe('default light (T414)', () => {
     for (const d of [DEFAULT_SUN_FROM, [0, 0, 1], [1, 0, 0], [0, -1, 0.2]] as const) {
       const q = rotationFromZ(d);
       const s: Scene = {
-        version: 3,
+        version: 4,
         entities: [
           {
             id: 'l',
@@ -140,7 +141,7 @@ describe('default light (T414)', () => {
 
 describe('light castShadows (T415)', () => {
   const withLight = (light: unknown): unknown => ({
-    version: 3,
+    version: 4,
     entities: [
       {
         id: 'l',
@@ -168,7 +169,7 @@ describe('light castShadows (T415)', () => {
 
 describe('sdf actor (T416)', () => {
   const withSdf = (sdf: unknown): unknown => ({
-    version: 3,
+    version: 4,
     entities: [
       {
         id: 's',

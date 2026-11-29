@@ -5,7 +5,7 @@
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { activateTab } from './ui';
+import { activateTab, clearSelection } from './ui';
 import { BASE_GLSL, UNDEFINED_VAR_GLSL, expect, test, type Hook } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
@@ -105,7 +105,8 @@ test('Assets panel: LUTs and recordings listed; choosing a LUT loads it as the g
   for (let b = 0; b < 2; b++)
     for (let g = 0; g < 2; g++) for (let r = 0; r < 2; r++) rows.push(`${r} ${g} ${b}`);
   writeFileSync(join(dir, 'identity.cube'), `LUT_3D_SIZE 2\n${rows.join('\n')}\n`);
-  const lutField = editor.getByTestId('grade-lut-path');
+  // P401: the LUT file is the Post Process Volume's (its inspector field)
+  const lutField = editor.getByTestId('inspector-post-grade-lut-path');
   try {
     await toLayout(editor, 'production');
     await dockTab(editor, 'Assets').click();
@@ -120,8 +121,10 @@ test('Assets panel: LUTs and recordings listed; choosing a LUT loads it as the g
     await expect(recs.getByText(/none yet|Recording, /).first()).toBeVisible();
 
     if (shot) await editor.screenshot({ path: join(shot, 'u05-assets.png') });
+    await editor.getByTestId('inspector-post-volume-select').click();
     await lut.click();
-    // the engine reports the LUT it loaded: the grade LUT field and the row both show it
+    // P401: the volume's LUT file is set (a scene edit); the engine loads it: the volume's LUT
+    // field and the row both show it
     await expect(lutField).toHaveValue('u05-looks/identity.cube', { timeout: 20_000 });
     await expect(lut).toHaveAttribute('aria-pressed', 'true');
   } finally {
@@ -129,7 +132,10 @@ test('Assets panel: LUTs and recordings listed; choosing a LUT loads it as the g
     await lutField.press('Enter');
     await expect(lutField).toHaveValue('', { timeout: 20_000 });
     rmSync(dir, { recursive: true, force: true });
-    if ((await uiLayout(editor)) === 'production') await activateTab(editor, 'Console');
+    if ((await uiLayout(editor)) === 'production') {
+      await clearSelection(editor); // P401: the volume was selected
+      await activateTab(editor, 'Console');
+    }
   }
 });
 

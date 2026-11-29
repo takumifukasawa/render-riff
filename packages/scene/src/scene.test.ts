@@ -28,7 +28,7 @@ const ent = (
   actor: { type: 'empty', data: {} },
   components: {},
 });
-const scene = (entities: Entity[]): Scene => ({ version: 3, entities });
+const scene = (entities: Entity[]): Scene => ({ version: 4, entities });
 
 describe('hierarchy', () => {
   it('indexes children and orders parents first', () => {
