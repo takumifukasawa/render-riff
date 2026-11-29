@@ -36,6 +36,10 @@ async function speed(hook: Hook, frames: number): Promise<number> {
 }
 
 test.describe.configure({ mode: 'serial' });
+// A fresh app, not the shared one: the particle readbacks below depend on how long BASE_GLSL has
+// already run (it overflows to NaN after ~200 s; F406, fixtures.ts), and the shared app has been
+// running it since earlier specs applied it.
+test.use({ app: 'stage1' });
 
 // Every test starts from a known-good applied pipeline.
 test.beforeEach(async ({ hook }) => {
@@ -70,6 +74,11 @@ test('1. edit acceleration while running keeps particle state and changes the mo
     return maxPosDelta(pa, pb) / Math.max(1, a1 - a0);
   };
   const rateBefore = await maxRate(10);
+  // Guard with a cause: non-finite state here is inherited, not made by the apply (F406).
+  expect(
+    (await hook.particles(8)).every(Number.isFinite),
+    'particle state is already non-finite before the apply (BASE_GLSL ran too long in this app)',
+  ).toBe(true);
   const f0 = (await hook.stats()).frames;
   const before = await hook.particles(8);
   await page.keyboard.press('Meta+Enter');
