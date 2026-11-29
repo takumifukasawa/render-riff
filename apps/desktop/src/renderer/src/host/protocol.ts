@@ -289,6 +289,12 @@ export type EngineEvent =
    * keys, `scene.restart` there): the editor runs it through its Play state machine.
    */
   | { type: 'play.request'; action: PlayAction }
+  /**
+   * RV04 (decision 0015 C401 "Commands (keys, buttons, MIDI)"): a MIDI trigger `camera.next` /
+   * `camera.previous` fired on the output side; the editor owns the scene, so it runs the
+   * command of the same name (one Live scene edit).
+   */
+  | { type: 'camera.request'; action: 'next' | 'previous' }
   /** P404: the Play state the output runs in (after every `play.set`). */
   | { type: 'play.state'; playing: boolean };
 export type EngineEventType = EngineEvent['type'];

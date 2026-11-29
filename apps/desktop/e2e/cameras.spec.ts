@@ -169,6 +169,13 @@ test('C402: capture off after a clip falls back to the Main Camera own view; cam
     await expect.poll(() => live(editor)).toBe('iphone-camera');
     await editor.keyboard.press('ControlOrMeta+Z');
     await expect.poll(() => live(editor)).toBeNull();
+
+    // RV04 (0015 C401 "buttons"): the Main Camera inspector's Next / Previous run the same commands
+    await editor.getByTestId('hierarchy-row-main-camera').click();
+    await editor.getByTestId('inspector-camera-next').click();
+    await expect.poll(() => live(editor)).toBe('iphone-camera');
+    await editor.getByTestId('inspector-camera-previous').click();
+    await expect.poll(() => live(editor)).toBeNull();
   } finally {
     await app.close();
     rmSync(userData, { recursive: true, force: true });

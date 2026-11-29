@@ -127,6 +127,8 @@ export interface Stage3RuntimeDeps {
   sceneRestart?: ParamSet;
   /** P404: the engine service's `play.*` triggers (MIDI targets `play.toggle` / `standalone` / `stop`). */
   playTriggers?: ParamSet;
+  /** RV04: the engine service's `camera.switch.*` triggers (MIDI targets `camera.switch.next` / `previous`). */
+  cameraTriggers?: ParamSet;
   /** P404: Edit = behaviours paused (the engine service's Play state, mirrored from the editor). */
   behavioursPaused?: () => boolean;
 }
@@ -258,6 +260,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   if (d.sceneRestart) registerParamSet(params, d.sceneRestart);
   // P404: `play.*` (triggers the engine service polls); same ParamSet
   if (d.playTriggers) registerParamSet(params, d.playTriggers);
+  // RV04: `camera.switch.*` (triggers the engine service polls); same ParamSet
+  if (d.cameraTriggers) registerParamSet(params, d.cameraTriggers);
   // Output fit (crop / letterbox, crop offset): MIDI-bindable, applied to the rig live.
   const cam = bindCameraParams(c.rig, {
     get: () => orientationModeStage3View(c),
@@ -292,6 +296,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     ...(d.particlesReset ? [d.particlesReset] : []),
     ...(d.sceneRestart ? [d.sceneRestart] : []),
     ...(d.playTriggers ? [d.playTriggers] : []),
+    ...(d.cameraTriggers ? [d.cameraTriggers] : []),
   ]);
   const startValues = [...params.sets.values()]
     .filter((set) => !serviceSets.has(set))
