@@ -12,6 +12,7 @@ import {
   validateScene,
   isSdfMapFile,
   IPHONE_SOURCE_ACTOR,
+  IPHONE_CAMERA_ACTOR,
   type Entity,
   type Scene,
 } from './index';
@@ -28,26 +29,32 @@ const ent = (actor: Record<string, unknown>): Entity =>
 const scene = (e: Entity): Scene => ({ version: 4, entities: [e] });
 
 describe('default scene (SC02, A401 actors)', () => {
-  it('validates and holds the particles, grid, capture source, (T414) light and (C401) cameras', () => {
+  it('validates and holds the particles, grid, (T414) light, (C401) cameras and no iPhone (S401)', () => {
     const s = defaultScene();
     expect(validateScene(s).ok).toBe(true);
     expect(s.entities.map((e) => e.id)).toEqual([
       DEFAULT_ENTITY_IDS.particles,
       DEFAULT_ENTITY_IDS.grid,
-      DEFAULT_ENTITY_IDS.captureSource,
       DEFAULT_ENTITY_IDS.sun,
       DEFAULT_ENTITY_IDS.mainCamera,
-      DEFAULT_ENTITY_IDS.iphoneCamera,
       DEFAULT_ENTITY_IDS.orbitCamera,
       DEFAULT_ENTITY_IDS.postProcess, // P401
     ]);
-    expect(s.entities[3]!.actor).toMatchObject({ type: 'light', sub: 'directional' });
+    expect(s.entities[2]!.actor).toMatchObject({ type: 'light', sub: 'directional' });
     expect(s.entities[0]!.actor).toEqual({
       type: 'particles',
       data: { lane: FREE_PARTICLES_LANE, enabled: true },
     });
     expect(s.entities[1]!.actor).toEqual({ type: 'grid', data: { enabled: true } });
-    expect(s.entities[2]!.actor).toEqual({ type: IPHONE_SOURCE_ACTOR, data: { enabled: true } });
+    // S401: nothing of the iPhone extension (ids or types) in the core's default scene
+    for (const e of s.entities) {
+      expect(e.actor.type).not.toBe(IPHONE_SOURCE_ACTOR);
+      expect(e.actor.type).not.toBe(IPHONE_CAMERA_ACTOR);
+    }
+    expect(JSON.stringify(s)).not.toContain('iphone');
+    expect(s.entities.find((e) => e.id === DEFAULT_ENTITY_IDS.mainCamera)!.actor.data['live']).toBe(
+      DEFAULT_ENTITY_IDS.orbitCamera,
+    );
     // fresh copies: editing one never changes the next
     s.entities[1]!.actor.data['enabled'] = false;
     expect(defaultScene().entities[1]!.actor.data['enabled']).toBe(true);

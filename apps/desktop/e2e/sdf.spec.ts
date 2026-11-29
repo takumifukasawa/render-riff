@@ -36,7 +36,7 @@ import {
   generateDemoClip,
 } from '../../../packages/frame-format/tools/demo-clip';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, dockTab, toLayout } from './ui';
+import { activateTab, addIphone, dockTab, toLayout } from './ui';
 import { seedSketchRoot } from './sketch-root';
 
 type Vec3 = [number, number, number];
@@ -156,6 +156,8 @@ test('T416 A5: an SDF sphere is hidden by nearer real depth and hides the wall b
     await page.evaluate(() => window.__renderRiffTest!.graph.setResolution('720p'));
     await expect.poll(async () => (await gameSize(page)).height).toBe(720);
 
+    // S401: the default scene has no iPhone: add it, live on the phone (the real depth to test)
+    await addIphone(editor, page, { live: true });
     // the clip, paused at t = 5 s (the hand 0.45 m ahead on the axis)
     const T = 5;
     const index = Math.round(T * DEMO_DEFAULTS.fps);

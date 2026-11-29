@@ -1,6 +1,7 @@
 // SC03: every hierarchy / inspector edit is one transaction (one undo step) through the store;
 // refused edits change nothing and record nothing; a drag-scrub is one coalesced step and Escape
 // (cancel) puts the value back. The editor hook re-renders on changes (subscribeEditorSceneView).
+import { legacyDefaultScene } from '@render-riff/scene/src/fixtures-v1';
 import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_ENTITY_IDS,
@@ -52,7 +53,7 @@ const warn = () => vi.spyOn(console, 'warn').mockImplementation(() => {});
 
 describe('scene edits (SC03)', () => {
   it('actor on / off (SC05, A401): one undo step, absent particles enabled written explicitly', () => {
-    const s0 = defaultScene();
+    const s0 = legacyDefaultScene();
     delete s0.entities[0]!.actor.data['enabled']; // absent = on
     const { store } = make(s0);
     const data = (id: string) => byId(store.doc.scene, id).actor.data;
@@ -158,8 +159,8 @@ describe('scene edits (SC03)', () => {
   });
 
   it('Add > Light / Grid / Particles / iPhone Source / cameras (R412): a deleted default comes back as it was', () => {
-    const { store } = make(defaultScene());
-    const def = (id: string) => structuredClone(byId(defaultScene(), id));
+    const { store } = make(legacyDefaultScene());
+    const def = (id: string) => structuredClone(byId(legacyDefaultScene(), id));
     const kinds = [
       ['directional-light', DEFAULT_ENTITY_IDS.sun, 'Directional Light'],
       ['grid', DEFAULT_ENTITY_IDS.grid, 'Grid'],
@@ -199,8 +200,39 @@ describe('scene edits (SC03)', () => {
     expect(store.doc.scene.entities).toHaveLength(13);
   });
 
-  it('C401: camera.next / previous / live <name> set the Main Camera Live (one step each)', () => {
+  it('S401: Add > Input > iPhone adds the Source and the Camera in one step, Live unchanged', () => {
     const { store } = make(defaultScene());
+    const live = () => byId(store.doc.scene, DEFAULT_ENTITY_IDS.mainCamera).actor.data['live'];
+    const before = store.doc.scene.entities.length;
+    expect(live()).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
+    expect(addEntity(store, 'iphone', null)).toBe(DEFAULT_ENTITY_IDS.captureSource);
+    expect(store.doc.undo).toHaveLength(1);
+    expect(store.doc.scene.entities).toHaveLength(before + 2);
+    expect(byId(store.doc.scene, DEFAULT_ENTITY_IDS.captureSource)).toMatchObject({
+      name: 'iPhone Source',
+      parent: null,
+      actor: { type: 'iphoneSource', data: { enabled: true } },
+    });
+    expect(byId(store.doc.scene, DEFAULT_ENTITY_IDS.iphoneCamera)).toMatchObject({
+      name: 'iPhone Camera',
+      parent: null,
+      actor: { type: 'iphoneCamera' },
+    });
+    expect(live()).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
+    // a second add: fresh ids, unique names; one undo step removes just that pair
+    const second = addEntity(store, 'iphone', null)!;
+    expect(second).not.toBe(DEFAULT_ENTITY_IDS.captureSource);
+    expect(byId(store.doc.scene, second).name).toBe('iPhone Source 1');
+    expect(store.doc.scene.entities).toHaveLength(before + 4);
+    undoEditorScene(store);
+    expect(store.doc.scene.entities).toHaveLength(before + 2);
+    undoEditorScene(store);
+    expect(store.doc.scene.entities).toHaveLength(before);
+    expect(live()).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
+  });
+
+  it('C401: camera.next / previous / live <name> set the Main Camera Live (one step each)', () => {
+    const { store } = make(legacyDefaultScene());
     const live = () => byId(store.doc.scene, DEFAULT_ENTITY_IDS.mainCamera).actor.data['live'];
     expect(live()).toBe(DEFAULT_ENTITY_IDS.iphoneCamera);
     expect(stepCameraLive(store, { step: 1 })).toBe(true);

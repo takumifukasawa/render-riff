@@ -1,5 +1,6 @@
 // SC03: the entity inspector sections (fixed Entity / Transform + a registry keyed by component
 // type; an unregistered type = a read-only summary) and the number field's pure part.
+import { legacyDefaultScene } from '@render-riff/scene/src/fixtures-v1';
 import { describe, expect, it } from 'vitest';
 import { defaultScene, type Entity } from '@render-riff/scene';
 import { appSceneRegistry } from '../scene/app-registry';
@@ -52,12 +53,14 @@ describe('component section registry', () => {
       'particles-enabled',
     ]);
     // the iPhone extension registers no section: its data has `enabled`, so a toggle is made
-    const iphone = entitySectionSpecs(defaultScene().entities[2]!, r, appSceneRegistry).find(
-      (s) => s.id === 'entity-a-iphoneSource',
-    )!;
+    const iphone = entitySectionSpecs(
+      legacyDefaultScene().entities.find((e) => e.id === 'capture-source')!,
+      r,
+      appSceneRegistry,
+    ).find((s) => s.id === 'entity-a-iphoneSource')!;
     expect(iphone.title).toBe('iPhone Source');
     expect(iphone.rows.map((x) => x.key)).toEqual(['iphoneSource-enabled']);
-    for (const e of defaultScene().entities)
+    for (const e of legacyDefaultScene().entities)
       expect(entitySectionSpecs(e, r, appSceneRegistry).some((s) => s.entity.unknown)).toBe(false);
   });
 });
@@ -67,7 +70,7 @@ describe('entitySectionSpecs', () => {
 
   it('C401: cameras: sections, driven transform (iPhone Camera), Orbit / Follow, warnings', () => {
     const r = getComponentSections();
-    const s = defaultScene();
+    const s = legacyDefaultScene(); // S401: the default has no iPhone; the iPhone Camera is in this one
     const by = (id: string) => s.entities.find((e) => e.id === id)!;
     const ids = (e: Entity) =>
       entitySectionSpecs(e, r, appSceneRegistry, s).map((x) => [x.id, x.title]);

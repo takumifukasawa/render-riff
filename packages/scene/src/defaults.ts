@@ -1,11 +1,15 @@
 /**
- * The default scene of a new sketch folder (SC02, decision 0014 Q21): the systems that existed
- * before scenes (the stage-1 free particles drawn in the stage-3 views, the ground grid, the
- * capture source) as entities, so the first scene looks like the app did before and each system
- * can be switched off (or removed) like any entity. T414 adds one directional light (`sun`;
- * T415: it casts the shadow). C401: the Main Camera (live = the iPhone Camera) and an Orbit Camera
- * (today's free camera: Virtual Camera + Orbit on the `camera.orbit*` params). P401: a Post
- * Process Volume at the default Post / Grade values.
+ * The default scene of a new sketch folder (SC02, decision 0014 Q21): the core systems as
+ * entities, so each can be switched off (or removed) like any entity: the stage-1 free particles
+ * (drawn in the stage-3 views, no capture needed), the ground grid, one directional light (`sun`,
+ * T414 / T415: it casts the shadow), the Main Camera (live = the Orbit Camera) and an Orbit Camera
+ * (Virtual Camera + Orbit on the `camera.orbit*` params, C401), and (P401) a Post Process Volume
+ * at the default Post / Grade values.
+ *
+ * S401 (decision 0015 Q81): NO iPhone content. The iPhone Source and iPhone Camera come with
+ * Add > Input > iPhone (the iPhone extension); the capture point cloud lane is gated by the
+ * capture system (an enabled iPhone Source), so it appears with them. The reserved ids of the
+ * iPhone entities stay in `DEFAULT_ENTITY_IDS` so a new entity never takes them by accident.
  */
 import {
   CAMERA_ACTOR,
@@ -161,6 +165,21 @@ export function defaultPostProcessEntity(
   };
 }
 
+/**
+ * S401: the default cameras of a NEW scene: Main Camera (live = the Orbit Camera) and the Orbit
+ * Camera. (`defaultCameraEntities` is the older migration rig that also holds the iPhone Camera.)
+ */
+export function defaultSceneCameras(): Entity[] {
+  const [main, , orbit] = defaultCameraEntities();
+  return [
+    {
+      ...main!,
+      actor: { type: CAMERA_ACTOR, data: defaultCameraData(DEFAULT_ENTITY_IDS.orbitCamera) },
+    },
+    orbit!,
+  ];
+}
+
 export function defaultScene(): Scene {
   const entity = (id: string, name: string, actor: Entity['actor']): Entity => ({
     id,
@@ -178,10 +197,6 @@ export function defaultScene(): Scene {
         data: { lane: FREE_PARTICLES_LANE, enabled: true },
       }),
       entity(DEFAULT_ENTITY_IDS.grid, 'Grid', { type: 'grid', data: { enabled: true } }),
-      entity(DEFAULT_ENTITY_IDS.captureSource, 'Capture Source', {
-        type: IPHONE_SOURCE_ACTOR,
-        data: { enabled: true },
-      }),
       // T414: one directional light so the deferred-lit meshes look lit
       {
         ...entity(DEFAULT_ENTITY_IDS.sun, 'Directional Light', {
@@ -195,7 +210,7 @@ export function defaultScene(): Scene {
         }),
         transform: { t: [0, 3, 0], r: rotationFromZ(DEFAULT_SUN_FROM), s: [1, 1, 1] },
       },
-      ...defaultCameraEntities(),
+      ...defaultSceneCameras(),
       // P401: the Post / Grade settings at their defaults (the look the app had)
       defaultPostProcessEntity(),
     ],

@@ -17,7 +17,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, toLayout } from './ui';
+import { activateTab, addIphone, toLayout } from './ui';
 
 type Vec3 = [number, number, number];
 type Rgb = readonly [number, number, number];
@@ -201,7 +201,8 @@ test('V401: helpers only in the scene view, after post (bloom does not touch the
       window.__renderRiffStage3!.setViewCamera('game', s);
     }, look);
     await page.waitForTimeout(500);
-    // the capture pose (game view on the iPhone Camera): the frustum's apex
+    // the capture pose (game view on the iPhone Camera): the frustum's apex (S401: add the iPhone)
+    await addIphone(editor, page);
     await setLive(editor, page, 'phone');
     await expect
       .poll(async () => (await page.evaluate(() => window.__renderRiffStage3!.cameras())).blend)

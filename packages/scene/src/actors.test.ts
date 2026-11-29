@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SCENE_V1, MIXED_SCENE_V1 } from './fixtures-v1';
+import { DEFAULT_SCENE_V1, legacyDefaultScene, MIXED_SCENE_V1 } from './fixtures-v1';
 import {
   actorDefaultData,
   actorIcon,
@@ -288,11 +288,11 @@ describe('point light range (G402)', () => {
 });
 
 describe('migration v1 -> v2 (A401)', () => {
-  it('the v1 default scene becomes exactly defaultScene()', () => {
+  it('the v1 default scene becomes exactly the pre-S401 default (iPhone kept, S401)', () => {
     const before = JSON.stringify(DEFAULT_SCENE_V1);
     const r = readScene(DEFAULT_SCENE_V1);
     expect(JSON.stringify(DEFAULT_SCENE_V1)).toBe(before); // pure
-    expect(r).toEqual({ ok: true, scene: defaultScene(), migratedFrom: 1 });
+    expect(r).toEqual({ ok: true, scene: legacyDefaultScene(), migratedFrom: 1 });
   });
 
   it('maps each v1 shape to its actor; camera / output stay components; extra actors split', () => {

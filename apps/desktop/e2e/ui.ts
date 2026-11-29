@@ -6,6 +6,8 @@ import type { Page } from '@playwright/test';
 import { expect } from './fixtures';
 import type { Hook } from './fixtures';
 import { NARROW_BELOW } from '../src/renderer/src/shell/narrow';
+import { legacyDefaultScene } from '../../../packages/scene/src/fixtures-v1';
+import { DEFAULT_ENTITY_IDS } from '../../../packages/scene/src/defaults';
 
 export const uiLayout = (p: Page) => p.locator('[data-ui-layout]').getAttribute('data-ui-layout');
 export const dockTab = (p: Page, title: string) => p.locator('.dv-tab', { hasText: title });
@@ -121,4 +123,48 @@ export async function dockBoxes(editor: Page): Promise<Record<string, unknown>> 
     dock: await box('[data-dock-narrow]'),
     code: await box('.cm-editor'),
   };
+}
+
+/**
+ * S401: the default scene has no iPhone. Adds the iPhone Source + iPhone Camera exactly as
+ * Add > Input > iPhone does (same entities and default ids, one op batch, one undo step), through
+ * the editor's scene hook; `live: true` also makes the Main Camera's Live the iPhone Camera (the
+ * pre-S401 default look). Resolves when the output mirror holds them.
+ */
+export async function addIphone(
+  editor: Page,
+  output: Page,
+  opts: { live?: boolean } = {},
+): Promise<void> {
+  const ids: string[] = [DEFAULT_ENTITY_IDS.captureSource, DEFAULT_ENTITY_IDS.iphoneCamera];
+  const entities = legacyDefaultScene().entities.filter((e) => ids.includes(e.id));
+  await expect
+    .poll(() => editor.evaluate(() => window.__renderRiffTest!.scene?.state() != null), {
+      timeout: 30_000,
+    })
+    .toBe(true);
+  await editor.evaluate(
+    ({ entities, live, cam }) => {
+      const ops: unknown[] = [{ op: 'add', entities }];
+      if (live)
+        ops.push({ op: 'set', id: cam.id, path: ['actor', 'data', 'live'], value: cam.live });
+      window.__renderRiffTest!.scene!.apply!(ops as never);
+    },
+    {
+      entities,
+      live: opts.live === true,
+      cam: { id: DEFAULT_ENTITY_IDS.mainCamera, live: DEFAULT_ENTITY_IDS.iphoneCamera },
+    },
+  );
+  await expect
+    .poll(async () =>
+      output.evaluate(
+        (want) =>
+          want.every((id) =>
+            window.__renderRiffTest!.scene!.state()!.scene.entities.some((e) => e.id === id),
+          ),
+        ids,
+      ),
+    )
+    .toBe(true);
 }

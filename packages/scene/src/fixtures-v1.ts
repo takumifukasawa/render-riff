@@ -3,7 +3,49 @@
  * what `defaultScene()` returned up to T416 (every new sketch folder's `scenes/main.scene.json`).
  * Used by the migration tests here and by the desktop app's e2e (a v1 file on disk).
  */
-import { DEFAULT_SUN_FROM, rotationFromZ } from './defaults';
+import { IPHONE_CAMERA_ACTOR } from './cameras';
+import {
+  defaultCameraData,
+  defaultCameraEntities,
+  defaultScene,
+  DEFAULT_ENTITY_IDS,
+  defaultIphoneCameraData,
+  DEFAULT_SUN_FROM,
+  IPHONE_SOURCE_ACTOR,
+  identityTransform,
+  rotationFromZ,
+} from './defaults';
+import type { Scene } from './types';
+
+/**
+ * What `defaultScene()` returned up to S401 (the iPhone Source and iPhone Camera in it, Main
+ * Camera live on the iPhone Camera): an old scene file migrates to exactly this, and S401 adds
+ * the iPhone to a new scene through Add > Input > iPhone instead.
+ */
+export function legacyDefaultScene(): Scene {
+  const s = defaultScene();
+  const at = (id: string) => s.entities.findIndex((e) => e.id === id);
+  const [main, iphone] = defaultCameraEntities();
+  const out = s.entities.slice();
+  out.splice(at(DEFAULT_ENTITY_IDS.grid) + 1, 0, {
+    id: DEFAULT_ENTITY_IDS.captureSource,
+    name: 'Capture Source',
+    parent: null,
+    transform: identityTransform(),
+    actor: { type: IPHONE_SOURCE_ACTOR, data: { enabled: true } },
+    components: {},
+  });
+  const m = out.findIndex((e) => e.id === DEFAULT_ENTITY_IDS.mainCamera);
+  out[m] = {
+    ...main!,
+    actor: { type: main!.actor.type, data: defaultCameraData(DEFAULT_ENTITY_IDS.iphoneCamera) },
+  };
+  out.splice(m + 1, 0, {
+    ...iphone!,
+    actor: { type: IPHONE_CAMERA_ACTOR, data: defaultIphoneCameraData() },
+  });
+  return { ...s, entities: out };
+}
 
 const identity = () => ({ t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] });
 

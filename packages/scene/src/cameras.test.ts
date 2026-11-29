@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SCENE_V1, MIXED_SCENE_V1 } from './fixtures-v1';
+import { DEFAULT_SCENE_V1, legacyDefaultScene, MIXED_SCENE_V1 } from './fixtures-v1';
 import {
   CAMERA_ACTOR,
   cameraWarnings,
@@ -124,19 +124,17 @@ describe('camera types (C401)', () => {
     expect(bad(vcam('v', { components: { follow: { ...follow, target: 1 } } })).ok).toBe(false);
   });
 
-  it('the default scene: Main Camera live on the iPhone Camera, plus an Orbit Camera', () => {
+  it('the default scene (S401): Main Camera live on the Orbit Camera, no iPhone Camera', () => {
     const r = registry();
     const s = defaultScene();
     expect(validateScene(s, r).ok).toBe(true);
     const { cameras, virtuals } = sceneCameraList(s, r);
     expect(cameras.map((e) => e.id)).toEqual([DEFAULT_ENTITY_IDS.mainCamera]);
-    expect(cameras[0]!.actor.data['live']).toBe(DEFAULT_ENTITY_IDS.iphoneCamera);
+    expect(cameras[0]!.actor.data['live']).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
     expect(virtuals.map((v) => [v.entity.id, v.kind])).toEqual([
-      [DEFAULT_ENTITY_IDS.iphoneCamera, 'capture'],
       [DEFAULT_ENTITY_IDS.orbitCamera, 'virtual'],
     ]);
-    expect(virtuals[0]!.entity.actor.data['blendIn']).toBe(0.5);
-    expect(virtuals[1]!.entity.actor.data['blendIn']).toBe(2);
+    expect(virtuals[0]!.entity.actor.data['blendIn']).toBe(2);
   });
 });
 
@@ -238,17 +236,17 @@ describe('migration v2 -> v3 (C401)', () => {
     components,
   });
 
-  it('the v1 and the A401 (v2) default scenes become exactly defaultScene()', () => {
+  it('the v1 and the A401 (v2) default scenes become exactly the pre-S401 default (iPhone kept, S401)', () => {
     expect(readScene(DEFAULT_SCENE_V1, registry())).toEqual({
       ok: true,
-      scene: defaultScene(),
+      scene: legacyDefaultScene(),
       migratedFrom: 1,
     });
-    const a401 = { version: 2, entities: defaultScene().entities.slice(0, 4) };
+    const a401 = { version: 2, entities: legacyDefaultScene().entities.slice(0, 4) };
     const before = JSON.stringify(a401);
     expect(readScene(a401, registry())).toEqual({
       ok: true,
-      scene: defaultScene(),
+      scene: legacyDefaultScene(),
       migratedFrom: 2,
     });
     expect(JSON.stringify(a401)).toBe(before); // pure

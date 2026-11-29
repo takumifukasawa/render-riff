@@ -22,7 +22,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, toLayout } from './ui';
+import { activateTab, addIphone, toLayout } from './ui';
 
 type Vec3 = [number, number, number];
 type Quat = [number, number, number, number];
@@ -343,6 +343,8 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
     await expect(editor.getByTestId('scene-view-pilot')).toHaveAttribute('aria-pressed', 'false');
 
     // --- the iPhone Camera cannot be piloted (runtime-driven) --------------------------------------
+    // S401: the default scene has no iPhone Camera: add it
+    await addIphone(editor, output);
     await activateTab(editor, 'Hierarchy');
     await editor.getByTestId('hierarchy-row-iphone-camera').click();
     await activateTab(editor, 'Scene view');

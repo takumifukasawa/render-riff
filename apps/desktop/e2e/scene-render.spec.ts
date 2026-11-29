@@ -12,7 +12,7 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRiffStage3 typing
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, toLayout } from './ui';
+import { activateTab, addIphone, toLayout } from './ui';
 
 type Vec3 = [number, number, number];
 type ViewName = 'game' | 'scene';
@@ -55,10 +55,8 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
     expect((await state(page))!.scene.entities.map((e) => e.id)).toEqual([
       'particles',
       'grid',
-      'capture-source',
       'sun', // T414: the default directional light (the cubes are deferred-lit)
-      'main-camera', // C401: the default cameras
-      'iphone-camera',
+      'main-camera', // C401: the default cameras (S401: no iPhone in the default scene)
       'orbit-camera',
       'post-process', // P401: the Post Process Volume
     ]);
@@ -69,6 +67,9 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
       timeout: 30_000,
     });
     const systems = () => page.evaluate(() => window.__renderRiffStage3!.systems());
+    // S401: no iPhone Source, so the capture system is off until the iPhone is added
+    await expect.poll(systems).toMatchObject({ particles: true, capture: false, grids: 1 });
+    await addIphone(editor, page);
     await expect.poll(systems).toMatchObject({ particles: true, capture: true, grids: 1 });
     await toLayout(editor, 'production');
     await editor.getByTestId('monitor-scene').click();
