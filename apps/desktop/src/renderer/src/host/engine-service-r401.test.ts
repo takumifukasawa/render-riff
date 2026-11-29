@@ -9,7 +9,11 @@ import { createRenderHost } from './render-host';
 import { attachOutputSurfaces, createOutputSurfaces } from './surfaces';
 import { createInProcessTransport } from './transport';
 
-const runtimes: Array<{ params: Record<string, number>; set: ReturnType<typeof vi.fn> }> = [];
+const runtimes: Array<{
+  params: Record<string, number>;
+  set: ReturnType<typeof vi.fn>;
+  restart: ReturnType<typeof vi.fn>;
+}> = [];
 vi.mock('../stage3/stage3-runtime', () => ({
   STAGE3_AUTOSHOW: false,
   createStage3Runtime: (): Stage3Runtime => {
@@ -18,7 +22,9 @@ vi.mock('../stage3/stage3-runtime', () => ({
       params[id] = v;
       return true;
     });
-    runtimes.push({ params, set });
+    // C403: the runtime's own restart puts its params back as created
+    const restart = vi.fn(() => void (params['vfx.sparks.throttle'] = 1));
+    runtimes.push({ params, set, restart });
     return {
       input: () => {},
       setGameMonitor: () => {},
@@ -29,6 +35,7 @@ vi.mock('../stage3/stage3-runtime', () => ({
       fieldAction: () => {},
       reanchorFree: () => {},
       resetParticles: () => {},
+      restart,
       setParam: set as unknown as Stage3Runtime['setParam'],
       snapshot: () =>
         ({ params: { ...params } }) as unknown as ReturnType<Stage3Runtime['snapshot']>,
@@ -118,6 +125,24 @@ describe('engine service (R401)', () => {
     await tick();
     expect(runtimes).toHaveLength(2);
     expect(runtimes[1]!.set).toHaveBeenCalledWith('vfx.sparks.throttle', 0.25);
+  });
+
+  it('C403 scene.restart: the open view restarts itself; a later reopen does not bring the old value back', async () => {
+    const s = setup();
+    s.client.send({ type: 'stage3.setOpen', open: true });
+    await tick();
+    runtimes[0]!.params['vfx.sparks.throttle'] = 0.25;
+    s.client.send({ type: 'stage3.setOpen', open: false });
+    s.client.send({ type: 'stage3.setOpen', open: true }); // 0.25 kept across a reopen (R401)
+    await tick();
+    expect(runtimes[1]!.set).toHaveBeenCalledWith('vfx.sparks.throttle', 0.25);
+    s.client.send({ type: 'scene.restart' });
+    await tick();
+    expect(runtimes[1]!.restart).toHaveBeenCalledTimes(1);
+    s.client.send({ type: 'stage3.setOpen', open: false });
+    s.client.send({ type: 'stage3.setOpen', open: true });
+    await tick();
+    expect(runtimes[2]!.set).not.toHaveBeenCalledWith('vfx.sparks.throttle', 0.25);
   });
 
   it('dev.measure does not exist outside measure builds', async () => {

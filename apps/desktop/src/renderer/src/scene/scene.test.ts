@@ -14,6 +14,8 @@ import {
   applyEditorScene,
   beginEditorScene,
   cancelEditorScene,
+  canUndoEditorScene,
+  clearRuntimeEditorScene,
   commitEditorScene,
   createEditorScene,
   loadEditorScene,
@@ -113,6 +115,43 @@ describe('editor -> output scene sync', () => {
     expect(mirror.name).toBe('other');
     expect(mirror.scene).toEqual(scene(ent('z')));
     expect(mirror.runtime.entities).toEqual([]);
+  });
+});
+
+describe('Restart: the runtime layer (C403)', () => {
+  it('clearRuntimeEditorScene empties the runtime layer through runtime ops: the mirror follows, the authored scene, the history and the autosave stay', async () => {
+    const { store, sync, mirror } = linked(scene(ent('a')));
+    const saves: Scene[] = [];
+    const autosave = createSceneAutosave(store, {
+      save: async (_n, sc) => void saves.push(sc),
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    linkSceneSync(sync);
+    applyEditorScene(store, setX('a', 2)); // an authored edit, not saved yet
+    applyEditorScene(
+      store,
+      { op: 'add', entities: [ent('r'), ent('r2', 'r'), ent('s')] },
+      'runtime',
+    );
+    await tick();
+    expect(mirror.runtime.entities.map((e) => e.id)).toEqual(['r', 'r2', 's']);
+    const snapSeq = sync.snapshotSeq;
+    clearRuntimeEditorScene(store);
+    await tick();
+    expect(store.doc.runtime.entities).toEqual([]);
+    expect(mirror.runtime.entities).toEqual([]);
+    expect(sync.snapshotSeq).toBe(snapSeq); // ops, not a snapshot
+    expect(mirror.scene).toEqual(store.doc.scene); // the edit in memory is still there
+    expect(store.doc.scene.entities[0]!.transform.t[0]).toBe(2);
+    expect(canUndoEditorScene(store)).toBe(true); // the history is untouched (no undo step)
+    expect(store.doc.undo).toHaveLength(1);
+    expect(autosave.pending).toBe(true); // the unsaved edit is still saved later
+    clearRuntimeEditorScene(store); // empty: nothing to send
+    await tick();
+    expect(mirror.seq).toBe(sync.seq);
+    await flushSceneAutosave(autosave);
+    expect(saves.at(-1)!.entities[0]!.transform.t[0]).toBe(2);
   });
 });
 

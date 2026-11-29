@@ -1,5 +1,6 @@
 import { createPanic } from '../host/panic';
 import { createParticlesResetTrigger } from '../host/particles-reset';
+import { createSceneRestartTrigger } from '../host/scene-restart';
 import {
   getParam,
   createParamRegistry,
@@ -20,18 +21,19 @@ import { MIDI_SLOTS } from './mapping';
 import { createPostParams } from '../host/post-params';
 import { DEFAULT_MIDI_TARGETS, MIDI_BINDABLE_TARGETS, parseMidiTargets } from './targets';
 
-describe('MIDI-bindable params (R404 post, R416 particles.reset)', () => {
-  it('lists every midi post param and particles.reset, bound to no slot by default', () => {
+describe('MIDI-bindable params (R404 post, R416 particles.reset, C403 scene.restart)', () => {
+  it('lists every midi post param, particles.reset and scene.restart, bound to no slot by default', () => {
     const post = createPostParams();
     const midiIds = listParams(post.registry)
       .filter((p) => p.decl.midi === true)
       .map((p) => p.id);
     const reset = createParamRegistry();
     registerParamSet(reset, createParticlesResetTrigger().set);
+    registerParamSet(reset, createSceneRestartTrigger().set);
     const resetIds = listParams(reset)
       .filter((p) => p.decl.midi === true)
       .map((p) => p.id);
-    expect(resetIds).toEqual(['particles.reset']);
+    expect(resetIds).toEqual(['particles.reset', 'scene.restart']);
     expect([...MIDI_BINDABLE_TARGETS].sort()).toEqual([...midiIds, ...resetIds].sort());
     expect(MIDI_BINDABLE_TARGETS).toContain('grade.user0');
     expect(MIDI_BINDABLE_TARGETS).toContain('fullpass.p7');

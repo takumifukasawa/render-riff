@@ -114,6 +114,22 @@ export const canUndoEditorScene = (s: EditorScene): boolean => canUndoSceneDoc(s
 export const editorSceneBusy = (s: EditorScene): boolean => s.doc.open !== null;
 export const canRedoEditorScene = (s: EditorScene): boolean => canRedoSceneDoc(s.doc);
 
+/**
+ * C403 Restart: empty the runtime layer (behaviour-created entities) without touching the authored
+ * scene, its history or the autosave: runtime-layer `remove` ops for its roots (a removal takes
+ * the children with it), sent on to the output like any runtime change. Nothing to do when empty.
+ */
+export function clearRuntimeEditorScene(s: EditorScene): void {
+  const ids = new Set(s.doc.runtime.entities.map((e) => e.id));
+  const roots = s.doc.runtime.entities.filter((e) => e.parent === null || !ids.has(e.parent));
+  if (roots.length === 0) return;
+  applyEditorScene(
+    s,
+    roots.map((e): SceneOp => ({ op: 'remove', id: e.id })),
+    'runtime',
+  );
+}
+
 /** Load / reload a scene: history and runtime layer are cleared (the "Stop" of decision 0014 Q31). */
 export function loadEditorScene(s: EditorScene, name: string, scene: Scene): void {
   s.name = name;

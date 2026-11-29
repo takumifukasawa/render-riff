@@ -20,7 +20,8 @@
 // but are on none by default: the post params (bloom / tonemap / grade / full-pass `rrParam`
 // knobs; they resolve in the stage-3 view's registry, which registers the host post sets) and
 // R416's `particles.reset` (a trigger: off -> on re-seeds every particle system; bound by the
-// engine service like `panic.mode`, host/particles-reset.ts).
+// engine service like `panic.mode`, host/particles-reset.ts) and C403's `scene.restart` (a
+// trigger: off -> on restarts the output from the app-start state, host/scene-restart.ts).
 // The same params are driven by the VFX HUD sliders / toggles (last writer wins).
 // A param follows its slot only when that slot's value changes (ControlBindings).
 import { parseControlTargets, type ControlTargets } from '@render-riff/params';

@@ -1154,3 +1154,101 @@ describe('engine service session values (P403)', () => {
     expect(s.host.post.values()['bloom.intensity']).toBe(2);
   });
 });
+
+// C403 (decision 0015 Q97): Restart = the output from the app-start state, nothing saved touched
+describe('engine service Restart (C403)', () => {
+  const ent = (
+    id: string,
+    actor: { type: string; sub?: string; data: Record<string, unknown> },
+  ) => ({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    actor,
+    components: {},
+  });
+  const volume = ent('pp', {
+    type: 'postProcess',
+    data: postProcessData({ 'bloom.intensity': 2.5 }),
+  });
+  const cube = ent('c1', { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } });
+  const doc = { version: 4, entities: [volume, cube] };
+  const api = () => {
+    const save = vi.fn(async (...a: [Record<string, unknown>]) => void a);
+    return { save, api: { load: vi.fn(async () => ({})), save } as never };
+  };
+
+  it('time 0, particles re-seeded, live values back to the scene / defaults, session cleared; settings and the scene stay', async () => {
+    const sv = api();
+    const s = setup({ sessionValues: sv.api });
+    const restarted: EngineEvent[] = [];
+    s.client.on('scene.restarted', (ev) => restarted.push(ev));
+    s.client.send({
+      type: 'sceneDoc.snapshot',
+      name: 'main',
+      seq: 0,
+      scene: doc as never,
+      runtime: { version: 4, entities: [] },
+    });
+    await tick();
+    expect(s.host.post.values()['bloom.intensity']).toBe(2.5);
+    const exposure = s.host.post.values()['tonemap.exposure'];
+    // live moves: a post param (palette / MIDI), a stage-3 param while the view is closed; a setting
+    s.client.send({ type: 'param.set', id: 'bloom.intensity', value: 4 });
+    s.client.send({ type: 'param.set', id: 'tonemap.exposure', value: 1.5 });
+    s.client.send({ type: 'param.set', id: 'lighting.direct', value: 3 });
+    s.client.send({ type: 'render.resolution', preset: '720p' });
+    await tick();
+    s.hud();
+    expect(sv.save.mock.calls.at(-1)![0]).toMatchObject({
+      'bloom.intensity': 4,
+      'lighting.direct': 3,
+    });
+    const revision = s.service.scene.revision;
+
+    s.client.send({ type: 'scene.restart' });
+    await tick();
+    expect(s.e.raw.resetParticles).toHaveBeenCalledTimes(1);
+    expect(s.host.skipper.restartPending).toBe(true); // shader time 0 on the next host frame
+    const post = s.host.post.values();
+    expect(post['bloom.intensity']).toBe(2.5); // the volume's authored value
+    expect(post['tonemap.exposure']).toBe(exposure); // the volume's
+    expect(sv.save.mock.calls.at(-1)![0]).toEqual({}); // the session store emptied at once
+    expect(restarted).toEqual([{ type: 'scene.restarted' }]);
+    // the scene mirror is not touched (the editor clears its runtime layer on the event)
+    expect(s.service.scene.revision).toBe(revision);
+    expect(s.service.scene.scene.entities.map((e) => e.id)).toEqual(['pp', 'c1']);
+    // the closed-view param is back at its default (gone from the live values); the setting stays
+    const later = Date.now() + 1000; // past the session sender's 250 ms gap
+    const now = vi.spyOn(Date, 'now').mockReturnValue(later);
+    s.hud();
+    now.mockRestore();
+    const after = sv.save.mock.calls.at(-1)![0];
+    expect('lighting.direct' in after).toBe(false);
+    expect(after['bloom.intensity']).toBe(2.5);
+    expect(s.host.preset).toBe('720p');
+    // a live move after the restart works as before
+    s.client.send({ type: 'param.set', id: 'bloom.intensity', value: 5 });
+    await tick();
+    expect(s.host.post.values()['bloom.intensity']).toBe(5);
+  });
+
+  it('no Post Process Volume: the post params go back to their defaults', async () => {
+    const s = setup();
+    s.client.send({
+      type: 'sceneDoc.snapshot',
+      name: 'main',
+      seq: 0,
+      scene: { version: 4, entities: [cube] } as never,
+      runtime: { version: 4, entities: [] },
+    });
+    await tick();
+    const start = s.host.post.values();
+    s.client.send({ type: 'param.set', id: 'bloom.intensity', value: 7 });
+    s.client.send({ type: 'param.set', id: 'bloom.enabled', value: true });
+    s.client.send({ type: 'scene.restart' });
+    await tick();
+    expect(s.host.post.values()).toEqual(start);
+  });
+});

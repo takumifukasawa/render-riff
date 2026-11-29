@@ -16,6 +16,7 @@ import {
 import {
   LAST_GOOD_LUT_ID,
   LAST_GOOD_RESOLUTION_ID,
+  LAST_GOOD_SETTING_PARAM_IDS,
   parseLastGood,
   settingParams,
   type LastGood,
@@ -30,6 +31,7 @@ import {
   registerParamSet,
   createControlBindings,
   applyControlSlots,
+  resetParams,
 } from '@render-riff/params';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { isPanicMode } from './panic';
@@ -80,6 +82,7 @@ import {
   resetParticlesEngine,
 } from '../engine/engine';
 import { createParticlesResetTrigger, pollParticlesResetTrigger } from './particles-reset';
+import { createSceneRestartTrigger, pollSceneRestartTrigger } from './scene-restart';
 import type { EngineStatus } from '../engine/status';
 import {
   createApplyController,
@@ -136,6 +139,7 @@ import {
   onDeviceRestoredRenderHost,
   renderResolutionRenderHost,
   resetFailedPassesRenderHost,
+  restartClockRenderHost,
   setRenderResolutionRenderHost,
   statsRenderHost,
 } from './render-host';
@@ -462,7 +466,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   let savedSceneRevision = sceneMirror.revision;
   // P401: the winning Post Process Volume authors the host post params (live values stay until
   // that field is edited); run after every mirror change
-  const postVolume = createPostVolumeOutput();
+  let postVolume = createPostVolumeOutput();
   const syncPost = (): void =>
     syncPostVolume(postVolume, sceneMirror, {
       set: (id, v) => void d.host.post.set(id, v as ParamValue),
@@ -485,6 +489,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     : null;
   /** The previous page's values (null: not loaded yet). */
   let sessionLoaded: SessionValues | null = sessionApi ? null : {};
+  /** C403: a Restart before the resume: the previous page's values are not resumed. */
+  let sessionDropped = false;
   /** The scene mirror has its first content (last-good restore) and syncPost ran for it. */
   let sceneStageDone = !lastGoodApi || MEASURE_COUNT > 0;
   let sessionResumed = false;
@@ -582,7 +588,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     ?.load()
     .catch(() => ({}))
     .then((raw) => {
-      sessionLoaded = cleanSessionValues(raw);
+      sessionLoaded = sessionDropped ? {} : cleanSessionValues(raw);
       tryResumeSession();
     });
   // a planned reload (Cmd+R) hands over the latest values first
@@ -720,6 +726,45 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       `[engine] particles.reset (${from}): free particles ${free ? 're-seeded' : 'not running'}, VFX lanes ${runtime ? 'respawn' : 'closed'}`,
     );
   };
+  // C403 `scene.restart` (decision 0015 Q97): the output from the app-start state. Shader time 0
+  // (the host clock), every particle system re-seeded (R416), the live values back to the scene's
+  // authored values / declared defaults (P402's start rule: host post params reset, then the
+  // winning Post Process Volume pushed again from scratch, the grade LUT the volume's or none;
+  // the stage-3 view's own params as it was created; closed-view values dropped), the cameras'
+  // runtime state forgotten and the P403 session store emptied. The editor clears its runtime
+  // layer on `scene.restarted` (it owns that layer). Settings (`render.resolution`, the stage-3
+  // open state, monitors, Scene view settings), the panic mode, the MIDI mapping, the applied
+  // sources and the scene mirror (edits in memory) are untouched; nothing is reloaded from disk
+  // and no GPU object is rebuilt (the next frame is an ordinary frame).
+  const sceneRestart = createSceneRestartTrigger();
+  const restart = (from: string) => {
+    restartClockRenderHost(d.host);
+    resetParticles('restart');
+    for (const set of d.host.post.sets) resetParams(set);
+    runtime?.restart();
+    for (const id of Object.keys(paramState))
+      if (!LAST_GOOD_SETTING_PARAM_IDS.has(id) && !RESERVED_PARAM_IDS.has(id))
+        delete paramState[id];
+    for (const id of [...userParams])
+      if (!LAST_GOOD_SETTING_PARAM_IDS.has(id)) userParams.delete(id);
+    // the volume pushes as at a start (only what differs from the defaults just restored)
+    postVolume = createPostVolumeOutput();
+    let lutPushed = false;
+    syncPostVolume(postVolume, sceneMirror, {
+      set: (id, v) => void d.host.post.set(id, v as ParamValue),
+      lut: (path) => {
+        lutPushed = true;
+        void setLut(path);
+      },
+    });
+    if (!lutPushed && lut.path !== '') void setLut('');
+    // P403: the previous values are gone (a reload after a restart starts from these)
+    if (!sessionResumed) sessionDropped = true;
+    if (sessionLoaded !== null && !sessionResumed) sessionLoaded = {};
+    sessionSender?.clear();
+    console.info(`[engine] scene.restart (${from}): the output restarted from the app-start state`);
+    endpoint.emit({ type: 'scene.restarted' });
+  };
   let sceneSettings: SceneViewSettings = { ...DEFAULT_SCENE_SETTINGS };
   const MONITOR_SURFACE: Record<MonitorName, SurfaceName> = {
     game: 'gameMonitor',
@@ -761,6 +806,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         sdfPipeline: (file, dev) => (sdfMaps ? pipelineSdfMaps(sdfMaps, file, dev) : null),
         // R416: the `particles.reset` MIDI target resolves in the view's registry too
         particlesReset: particlesReset.set,
+        // C403: `scene.restart` too
+        sceneRestart: sceneRestart.set,
       });
       // A new runtime starts from its defaults: bring back the saved / last known values.
       for (const [id, v] of Object.entries(paramState)) {
@@ -801,6 +848,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('field.action', ({ action }) => runtime?.fieldAction(action));
   endpoint.onCommand('free.reanchor', () => runtime?.reanchorFree());
   endpoint.onCommand('particles.reset', () => resetParticles('command'));
+  endpoint.onCommand('scene.restart', () => restart('command'));
   endpoint.onCommand('param.set', ({ id, value }) => {
     userParams.add(id);
     // host post params (`bloom.*`, `tonemap.*`, T407) exist without the stage-3 view
@@ -878,13 +926,16 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   registerParamSet(panicRegistry, d.host.panic.set);
   // R416: MIDI -> `particles.reset` (a trigger, host/particles-reset.ts), same registry
   registerParamSet(panicRegistry, particlesReset.set);
+  // C403: MIDI -> `scene.restart` (a trigger, host/scene-restart.ts), same registry
+  registerParamSet(panicRegistry, sceneRestart.set);
   const panicTargets = DEFAULT_MIDI_TARGETS.map((t) =>
-    t?.startsWith('panic.') || t?.startsWith('particles.') ? t : null,
+    t?.startsWith('panic.') || t?.startsWith('particles.') || t?.startsWith('scene.') ? t : null,
   );
   const panicBindings = createControlBindings(panicRegistry, panicTargets, midi);
   midiListeners.add((slots) => {
     applyControlSlots(panicBindings, slots);
     if (pollParticlesResetTrigger(particlesReset)) resetParticles('MIDI');
+    if (pollSceneRestartTrigger(sceneRestart)) restart('MIDI');
   });
 
   // --- monitor windows + scene view (T421) ---------------------------------------------------
