@@ -20,13 +20,18 @@ import {
   CAPTURE_FULL_MAX_BYTES,
   CAPTURE_MAX_BYTES,
   CAPTURE_SNAPSHOT_HEIGHT,
+  attachedTarget,
   captureBlitter,
   createPassRecording,
+  createSnapshotBudget,
+  prepareCaptureBlitter,
+  recordedWork,
+  snapshotCandidate,
+  takeSnapshotBudget,
   createSnapshotScratch,
   encodeSnapshot,
   mainTarget,
   pipelineInfo,
-  planCaptureSnapshots,
   readSnapshotBuffer,
   recordingEncoder,
   releaseSnapshotTextures,
@@ -39,7 +44,7 @@ import {
   type GraphCapture,
   type PassRecording,
   type PassSource,
-  type PlannedSnapshot,
+  type SnapshotBudget,
   type SnapshotCandidate,
   type SnapshotScratch,
 } from './capture';
@@ -157,6 +162,8 @@ const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Da
 
 /** A capture asked for and not yet started (waits for a frame that runs its view). */
 type PendingCapture = {
+  /** The blit pipelines exist (created async before the capture may start). */
+  ready: boolean;
   readonly req: CaptureRequest;
   readonly resolve: (c: GraphCapture) => void;
   readonly reject: (e: Error) => void;
@@ -174,8 +181,9 @@ type ActiveCapture = PendingCapture & {
   readonly frame: FrameInfo;
   readonly t0: number;
   readonly recs: Map<GraphPass<unknown>, CaptureRecord>;
-  readonly planned: Map<string, PlannedSnapshot[]>;
-  readonly taken: Array<{ plan: PlannedSnapshot; format: string; buffer: GPUBuffer }>;
+  readonly candidates: Map<string, SnapshotCandidate[]>;
+  budget: SnapshotBudget;
+  readonly taken: Array<{ plan: SnapshotCandidate; format: string; buffer: GPUBuffer }>;
   readonly skipped: CaptureSkip[];
   readonly scratch: SnapshotScratch;
   readonly maxBytes: number;
@@ -183,7 +191,6 @@ type ActiveCapture = PendingCapture & {
   readonly baselineSpanMs: number | null;
   viewNames: Map<object, string>;
   renderSize: { width: number; height: number };
-  bytes: number;
   executeMs: number;
   /** The frame was recorded (execute returned). */
   executed: boolean;
@@ -574,7 +581,7 @@ export function executeGraph<V = unknown>(
       if (rec) {
         rec.cpuMs += ms;
         // after the pass's marker, then a marker of its own: the blit is not timed as a pass
-        if (encodeCaptureSnapshots(cap!, p, encoder, handles, device))
+        if (encodeCaptureSnapshots(cap!, p, rec, encoder, handles, device))
           markTimer(timers, encoder, null);
       }
     }
@@ -603,7 +610,19 @@ export function requestGraphCapture<V>(
   if (g.capture_ || g.recording_)
     return Promise.reject(new Error('a frame capture is already in progress'));
   return new Promise<GraphCapture>((resolve, reject) => {
-    g.capture_ = { req, resolve, reject };
+    const pending: PendingCapture = { ready: false, req, resolve, reject };
+    g.capture_ = pending;
+    // the blit pipelines compile off the frame path; the next frame after that takes the capture
+    const prepared = g.device ? prepareCaptureBlitter(g.device) : null;
+    if (!prepared) pending.ready = true;
+    else
+      prepared.then(
+        () => void (pending.ready = true),
+        (e: unknown) => {
+          if (g.capture_ === pending) g.capture_ = null;
+          reject(e instanceof Error ? e : new Error(String(e)));
+        },
+      );
   });
 }
 
@@ -626,6 +645,7 @@ function beginCapture<V>(
   frame: FrameInfo,
 ): ActiveCapture | null {
   const p = g.capture_!;
+  if (!p.ready) return null;
   const name = p.req.view ?? views[0]?.name;
   if (name === undefined || !views.some((v) => v.name === name)) return null; // not this frame
   g.capture_ = null;
@@ -636,7 +656,8 @@ function beginCapture<V>(
     frame: { ...frame },
     t0: nowMs(),
     recs: new Map(),
-    planned: new Map(),
+    candidates: new Map(),
+    budget: createSnapshotBudget([], 0),
     taken: [],
     skipped: [],
     scratch: createSnapshotScratch(),
@@ -645,7 +666,6 @@ function beginCapture<V>(
     baselineSpanMs: g.frameSpan.ms,
     viewNames: new Map(),
     renderSize: { width: 0, height: 0 },
-    bytes: 0,
     executeMs: 0,
     executed: false,
     finishing: false,
@@ -686,7 +706,7 @@ function planCapture<V>(
 ): void {
   cap.renderSize = { ...size };
   cap.viewNames = captureViewNames(handles);
-  const candidates: SnapshotCandidate[] = [];
+  const all: SnapshotCandidate[] = [];
   const only = cap.req.only;
   for (const p of plan) {
     if (!p.encode) continue;
@@ -696,6 +716,7 @@ function planCapture<V>(
         : []
       : [mainTarget(p, g.decls), ...(cap.req.extraTargets?.(p as GraphPass) ?? [])];
     const seen = new Set<string>();
+    const list: SnapshotCandidate[] = [];
     targets.forEach((t, i) => {
       if (t === null || seen.has(t)) return;
       seen.add(t);
@@ -705,37 +726,42 @@ function planCapture<V>(
         cap.skipped.push({ pass: p.name, resource: t, reason: refusal ?? 'buffer' });
         return;
       }
-      candidates.push({
-        pass: p.name,
-        resource: t,
-        srcWidth: h.width,
-        srcHeight: h.height,
-        main: i === 0 && !only,
-      });
+      const c = snapshotCandidate(
+        { pass: p.name, resource: t, srcWidth: h.width, srcHeight: h.height, main: i === 0 },
+        cap.height,
+      );
+      list.push(c);
+      all.push(c);
     });
+    if (list.length) cap.candidates.set(p.name, list);
   }
-  const r = planCaptureSnapshots(candidates, cap.maxBytes, cap.height);
-  cap.skipped.push(...r.skipped);
-  cap.bytes = r.bytes;
-  for (const s of r.planned) {
-    const list = cap.planned.get(s.pass) ?? [];
-    list.push(s);
-    cap.planned.set(s.pass, list);
-  }
+  cap.budget = createSnapshotBudget(all, cap.maxBytes);
 }
 
 /** The pass's planned snapshots into staging buffers. True when any was recorded. */
 function encodeCaptureSnapshots<V>(
   cap: ActiveCapture,
   p: GraphPass<V>,
+  rec: CaptureRecord,
   encoder: GPUCommandEncoder,
   handles: Map<string, TextureHandle | BufferHandle>,
   device: GPUDevice,
 ): boolean {
-  const list = cap.planned.get(p.name);
+  const list = cap.candidates.get(p.name);
   if (!list) return false;
   let any = false;
+  const work = recordedWork(rec);
   for (const plan of list) {
+    // an extra target the pass did not attach is unchanged: no snapshot (not listed either)
+    if (!plan.main && (!work || !attachedTarget(rec, plan.resource))) continue;
+    if (!takeSnapshotBudget(cap.budget, plan, plan.main && !work)) {
+      cap.skipped.push({
+        pass: plan.pass,
+        resource: plan.resource,
+        reason: work ? 'budget' : 'no-work',
+      });
+      continue;
+    }
     const h = handles.get(plan.resource);
     try {
       if (!h || h.kind !== 'texture') throw new Error('not a texture');
@@ -751,7 +777,7 @@ function encodeCaptureSnapshots<V>(
       any = true;
     } catch {
       cap.skipped.push({ pass: plan.pass, resource: plan.resource, reason: 'error' });
-      cap.bytes -= plan.bytes;
+      cap.budget.used -= plan.bytes;
     }
   }
   return any;
@@ -859,7 +885,7 @@ async function finishCapture<V>(
     passes,
     snapshots,
     skipped: cap.skipped,
-    bytes: cap.bytes,
+    bytes: cap.budget.used,
     maxBytes: cap.maxBytes,
     snapshotHeight: cap.height,
     stats: {

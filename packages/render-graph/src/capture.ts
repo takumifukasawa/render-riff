@@ -15,8 +15,10 @@
  * creation, never per frame.
  *
  * Memory bound: the snapshots of one capture take at most `maxBytes` (default CAPTURE_MAX_BYTES)
- * of GPU staging buffers and the same of CPU memory (`planCaptureSnapshots`: main targets first in
- * pass order, then the extra targets; the rest are listed in `skipped` with reason `budget`). The
+ * of GPU staging buffers and the same of CPU memory (`SnapshotBudget`: every main target is
+ * reserved first, extra targets take what is left, in pass order; the rest are listed in
+ * `skipped` with reason `budget`). Snapshots are taken only of work the pass did: a pass that
+ * recorded no GPU command gets none (`no-work`), an extra target only when the pass attached it. The
  * blit targets are shared scratch textures (one per snapshot size), destroyed after the submit.
  *
  * Pure parts (planning, counters, descriptor summaries, decoding) run in Node tests; the GPU
@@ -85,6 +87,8 @@ export interface PassCounters {
   dispatchesIndirect: number;
   workgroups: number;
   bundles: number;
+  /** Copy / clear commands on the encoder (copy*To*, clearBuffer). */
+  copies: number;
 }
 
 export interface BlendInfo {
@@ -157,7 +161,7 @@ export interface CaptureSnapshot {
 export interface CaptureSkip {
   pass: string;
   resource: string;
-  reason: 'budget' | 'external' | 'buffer' | 'format' | 'not-sampled' | 'error';
+  reason: 'budget' | 'no-work' | 'external' | 'buffer' | 'format' | 'not-sampled' | 'error';
 }
 
 export interface GraphCapture {
@@ -200,6 +204,7 @@ export function createPassCounters(): PassCounters {
     dispatchesIndirect: 0,
     workgroups: 0,
     bundles: 0,
+    copies: 0,
   };
 }
 
@@ -212,6 +217,28 @@ export type PassRecording = {
 
 export function createPassRecording(): PassRecording {
   return { counters: createPassCounters(), pipelines: new Set(), attachments: [] };
+}
+
+/** Did the pass record any GPU command (render / compute pass, copy, clear)? */
+export function recordedWork(rec: PassRecording): boolean {
+  const c = rec.counters;
+  return c.renderPasses + c.computePasses + c.copies > 0;
+}
+
+/**
+ * Did the pass write `resource` through an attachment it opened (a read-only depth does not
+ * count)? Unknown when an attachment view is not a graph view: then true (snapshot to be safe).
+ */
+export function attachedTarget(rec: PassRecording, resource: string): boolean {
+  if (rec.counters.copies > 0 || rec.counters.computePasses > 0) return true;
+  for (const a of rec.attachments) {
+    for (const col of a.colors)
+      if (col.resource === null || col.resource.split(' ')[0] === resource) return true;
+    const d = a.depth;
+    if (d && !d.readOnly && (d.resource === null || d.resource.split(' ')[0] === resource))
+      return true;
+  }
+  return false;
 }
 
 /**
@@ -247,7 +274,25 @@ export function recordingEncoder(
     rec.pipelines.add(p);
     real.setPipeline(p);
   };
+  const copy =
+    (
+      key:
+        | 'copyBufferToBuffer'
+        | 'copyBufferToTexture'
+        | 'copyTextureToBuffer'
+        | 'copyTextureToTexture'
+        | 'clearBuffer',
+    ) =>
+    (...args: unknown[]) => {
+      c.copies++;
+      return (encoder[key] as (...a: unknown[]) => unknown).apply(encoder, args);
+    };
   return proxyOf(encoder, {
+    copyBufferToBuffer: copy('copyBufferToBuffer'),
+    copyBufferToTexture: copy('copyBufferToTexture'),
+    copyTextureToBuffer: copy('copyTextureToBuffer'),
+    copyTextureToTexture: copy('copyTextureToTexture'),
+    clearBuffer: copy('clearBuffer'),
     beginRenderPass: (desc: GPURenderPassDescriptor) => {
       c.renderPasses++;
       const ds = desc.depthStencilAttachment;
@@ -478,7 +523,7 @@ export function mainTarget(
 /** Why a declared resource cannot be snapshot (null: it can). */
 export function snapshotRefusal(
   d: ResourceDecl | undefined,
-): Exclude<CaptureSkip['reason'], 'budget' | 'error'> | null {
+): Exclude<CaptureSkip['reason'], 'budget' | 'no-work' | 'error'> | null {
   if (!d || d.kind === 'buffer') return 'buffer';
   if (d.external) return 'external';
   if (!snapshotSampleKind(d.format ?? 'rgba16float')) return 'format';
@@ -491,45 +536,50 @@ export interface SnapshotCandidate {
   resource: string;
   srcWidth: number;
   srcHeight: number;
-  /** A pass's main target (planned before every extra target). */
+  /** The pass's main target (its bytes are reserved before any extra target is taken). */
   main: boolean;
-}
-
-export interface PlannedSnapshot extends SnapshotCandidate {
+  /** Snapshot size and staging bytes. */
   width: number;
   height: number;
   bytes: number;
 }
 
-/**
- * Which snapshots fit the bound: main targets first (in the given pass order), then the extra
- * targets (same order); a candidate that does not fit is skipped (`budget`), later smaller ones
- * may still fit. Returned in the input order.
- */
-export function planCaptureSnapshots(
-  candidates: readonly SnapshotCandidate[],
-  maxBytes: number = CAPTURE_MAX_BYTES,
+/** A snapshot candidate with its size (`maxHeight` rows at most). */
+export function snapshotCandidate(
+  c: Pick<SnapshotCandidate, 'pass' | 'resource' | 'srcWidth' | 'srcHeight' | 'main'>,
   maxHeight: number = CAPTURE_SNAPSHOT_HEIGHT,
-): { planned: PlannedSnapshot[]; skipped: CaptureSkip[]; bytes: number } {
-  const order = [...candidates.keys()].sort(
-    (a, b) => Number(candidates[b]!.main) - Number(candidates[a]!.main) || a - b,
-  );
-  const take = new Map<number, PlannedSnapshot>();
-  const skipped: CaptureSkip[] = [];
-  let bytes = 0;
-  for (const i of order) {
-    const c = candidates[i]!;
-    const s = snapshotSize(c.srcWidth, c.srcHeight, maxHeight);
-    const b = snapshotBytes(s.width, s.height);
-    if (bytes + b > maxBytes) {
-      skipped.push({ pass: c.pass, resource: c.resource, reason: 'budget' });
-      continue;
-    }
-    bytes += b;
-    take.set(i, { ...c, ...s, bytes: b });
-  }
-  const planned = [...take.keys()].sort((a, b) => a - b).map((i) => take.get(i)!);
-  return { planned, skipped, bytes };
+): SnapshotCandidate {
+  const s = snapshotSize(c.srcWidth, c.srcHeight, maxHeight);
+  return { ...c, ...s, bytes: snapshotBytes(s.width, s.height) };
+}
+
+/**
+ * The memory bound of one capture, decided pass by pass while the frame is recorded: every
+ * pass's main target is reserved up front (main targets win over extra targets), an extra target
+ * is taken only from what the reservations leave, and a main target whose pass did no GPU work
+ * gives its reservation back. `used` never exceeds `max`.
+ */
+export type SnapshotBudget = { readonly max: number; used: number; reserved: number };
+
+export function createSnapshotBudget(
+  candidates: readonly Pick<SnapshotCandidate, 'main' | 'bytes'>[],
+  max: number = CAPTURE_MAX_BYTES,
+): SnapshotBudget {
+  return { max, used: 0, reserved: candidates.reduce((n, c) => n + (c.main ? c.bytes : 0), 0) };
+}
+
+/** Take `c` (true) or refuse it for the bound; `skip` = a main target not taken (no GPU work). */
+export function takeSnapshotBudget(
+  b: SnapshotBudget,
+  c: Pick<SnapshotCandidate, 'main' | 'bytes'>,
+  skip = false,
+): boolean {
+  if (c.main) b.reserved -= c.bytes;
+  if (skip) return false;
+  const limit = c.main ? b.max : b.max - b.reserved;
+  if (b.used + c.bytes > limit) return false;
+  b.used += c.bytes;
+  return true;
 }
 
 /** Staging rows (padded) -> tight rgba16float rows. */
@@ -589,30 +639,41 @@ export type CaptureBlitter = {
 
 const BLITTERS = new WeakMap<GPUDevice, CaptureBlitter>();
 
+const blitLayoutDesc = (kind: 'float' | 'depth'): GPUBindGroupLayoutDescriptor => ({
+  label: `capture blit ${kind}`,
+  entries: [
+    {
+      binding: 0,
+      visibility: FRAGMENT,
+      texture: { sampleType: kind === 'depth' ? 'depth' : 'unfilterable-float' },
+    },
+  ],
+});
+
+const blitPipelineDesc = (
+  device: GPUDevice,
+  kind: 'float' | 'depth',
+  layout: GPUBindGroupLayout,
+  module: GPUShaderModule,
+): GPURenderPipelineDescriptor => ({
+  label: `capture blit ${kind}`,
+  layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+  vertex: { module, entryPoint: 'vs' },
+  fragment: { module, entryPoint: 'fs', targets: [{ format: SNAPSHOT_FORMAT }] },
+  primitive: { topology: 'triangle-list' },
+});
+
 /** The snapshot blit pipelines of a device (created on the first capture, kept). */
 export function captureBlitter(device: GPUDevice): CaptureBlitter {
   const known = BLITTERS.get(device);
   if (known) return known;
   const make = (kind: 'float' | 'depth', code: string) => {
-    const layout = device.createBindGroupLayout({
-      label: `capture blit ${kind}`,
-      entries: [
-        {
-          binding: 0,
-          visibility: FRAGMENT,
-          texture: { sampleType: kind === 'depth' ? 'depth' : 'unfilterable-float' },
-        },
-      ],
-    });
+    const layout = device.createBindGroupLayout(blitLayoutDesc(kind));
     const module = device.createShaderModule({ label: `capture blit ${kind}`, code });
-    const pipeline = device.createRenderPipeline({
-      label: `capture blit ${kind}`,
-      layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-      vertex: { module, entryPoint: 'vs' },
-      fragment: { module, entryPoint: 'fs', targets: [{ format: SNAPSHOT_FORMAT }] },
-      primitive: { topology: 'triangle-list' },
-    });
-    return { layout, pipeline };
+    return {
+      layout,
+      pipeline: device.createRenderPipeline(blitPipelineDesc(device, kind, layout, module)),
+    };
   };
   const f = make('float', BLIT_FLOAT_WGSL);
   const d = make('depth', BLIT_DEPTH_WGSL);
@@ -623,6 +684,37 @@ export function captureBlitter(device: GPUDevice): CaptureBlitter {
   };
   BLITTERS.set(device, b);
   return b;
+}
+
+/**
+ * Create the blit pipelines off the frame path (async pipeline creation: their compile must not
+ * land on the captured frame). Devices without the async API create them at the first capture.
+ * Null = nothing to wait for (already there, or no async API).
+ */
+export function prepareCaptureBlitter(device: GPUDevice): Promise<void> | null {
+  if (BLITTERS.has(device) || typeof device.createRenderPipelineAsync !== 'function') return null;
+  return createBlitterAsync(device);
+}
+
+async function createBlitterAsync(device: GPUDevice): Promise<void> {
+  const make = async (kind: 'float' | 'depth', code: string) => {
+    const layout = device.createBindGroupLayout(blitLayoutDesc(kind));
+    const module = device.createShaderModule({ label: `capture blit ${kind}`, code });
+    const pipeline = await device.createRenderPipelineAsync(
+      blitPipelineDesc(device, kind, layout, module),
+    );
+    return { layout, pipeline };
+  };
+  const [f, d] = await Promise.all([
+    make('float', BLIT_FLOAT_WGSL),
+    make('depth', BLIT_DEPTH_WGSL),
+  ]);
+  if (BLITTERS.has(device)) return;
+  BLITTERS.set(device, {
+    device,
+    layouts: { float: f.layout, depth: d.layout },
+    pipelines: { float: f.pipeline, depth: d.pipeline },
+  });
 }
 
 /** Scratch blit targets of one capture (one per size) + the staging buffers it filled. */

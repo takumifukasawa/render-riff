@@ -34,6 +34,9 @@ describe('frame capture (D401, output side)', () => {
     expect(passUserFunctions('sdf-objects', { sdfMaps: ['sdf.sphere'] })).toEqual(['sdf.sphere']);
     expect(passUserFunctions('vfx-lanes', { lanes: ['vfx.a.update'] })).toEqual(['vfx.a.update']);
     expect(passUserFunctions('stage1-particles')).toEqual(['free-particles.acceleration']);
+    expect(passUserFunctions('free-particles')).toEqual(['free-particles.acceleration']);
+    expect(passUserFunctions('field')).toEqual(['field.fieldUpdate']);
+    expect(passUserFunctions('field-debug')).toEqual([]);
     expect(passUserFunctions('bloom')).toEqual([]);
     expect(appPassSource('scene-meshes', (p) => passUserFunctions(p))).toEqual({
       wgsl: [

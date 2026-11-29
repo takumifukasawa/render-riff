@@ -6,7 +6,9 @@ import {
   describeRenderPipeline,
   mainTarget,
   pipelineInfo,
-  planCaptureSnapshots,
+  createSnapshotBudget,
+  snapshotCandidate,
+  takeSnapshotBudget,
   recordingEncoder,
   snapshotBytes,
   snapshotRefusal,
@@ -64,41 +66,48 @@ describe('snapshot size and bytes', () => {
   });
 });
 
-describe('snapshot plan (memory bound)', () => {
-  const cand = (pass: string, resource: string, main: boolean, h = 1080): SnapshotCandidate => ({
-    pass,
-    resource,
-    srcWidth: Math.round((h * 16) / 9),
-    srcHeight: h,
-    main,
-  });
+describe('snapshot budget (memory bound)', () => {
+  const cand = (pass: string, resource: string, main: boolean, h = 1080): SnapshotCandidate =>
+    snapshotCandidate({ pass, resource, srcWidth: Math.round((h * 16) / 9), srcHeight: h, main });
 
-  it('keeps every snapshot under the bound: main targets first, then extras, in pass order', () => {
+  it('reserves every main target first; extras take what is left, in pass order', () => {
     const per = snapshotBytes(853, 480);
-    const cands = [
-      cand('a', 'scene', true),
-      cand('a', 'gbuffer.normal', false),
-      cand('b', 'scene', true),
-      cand('b', 'gbuffer.normal', false),
-      cand('c', 'graded', true),
-    ];
-    const r = planCaptureSnapshots(cands, per * 4);
-    expect(r.bytes).toBeLessThanOrEqual(per * 4);
-    expect(r.planned.map((p) => `${p.pass}/${p.resource}`)).toEqual([
+    const a = cand('a', 'scene', true);
+    const an = cand('a', 'gbuffer.normal', false);
+    const b = cand('b', 'scene', true);
+    const bn = cand('b', 'gbuffer.normal', false);
+    const c = cand('c', 'graded', true);
+    expect(a.bytes).toBe(per);
+    const budget = createSnapshotBudget([a, an, b, bn, c], per * 4);
+    const took = [a, an, b, bn, c].filter((x) => takeSnapshotBudget(budget, x));
+    expect(took.map((x) => `${x.pass}/${x.resource}`)).toEqual([
       'a/scene',
       'a/gbuffer.normal',
       'b/scene',
       'c/graded',
     ]);
-    expect(r.skipped).toEqual([{ pass: 'b', resource: 'gbuffer.normal', reason: 'budget' }]);
+    expect(budget.used).toBeLessThanOrEqual(per * 4);
   });
 
-  it('a later smaller target may still fit after a large one was refused', () => {
+  it('a main target of a pass that did no work gives its bytes to later extras', () => {
+    const per = snapshotBytes(853, 480);
+    const a = cand('a', 'scene', true);
+    const b = cand('b', 'scene', true);
+    const bn = cand('b', 'gbuffer.normal', false);
+    const budget = createSnapshotBudget([a, b, bn], per * 2);
+    expect(takeSnapshotBudget(budget, a, true)).toBe(false); // skipped: no work
+    expect(takeSnapshotBudget(budget, b)).toBe(true);
+    expect(takeSnapshotBudget(budget, bn)).toBe(true);
+    expect(budget.used).toBe(per * 2);
+  });
+
+  it('main targets beyond the bound are refused, never over it', () => {
     const big = cand('a', 'scene', true, 4000);
     const small = cand('b', 'tiny', true, 10);
-    const r = planCaptureSnapshots([big, small], snapshotBytes(18, 10) + 1, Infinity);
-    expect(r.planned.map((p) => p.pass)).toEqual(['b']);
-    expect(r.skipped.map((s) => s.pass)).toEqual(['a']);
+    const budget = createSnapshotBudget([big, small], snapshotBytes(18, 10) + 1);
+    expect(takeSnapshotBudget(budget, big)).toBe(false);
+    expect(takeSnapshotBudget(budget, small)).toBe(true);
+    expect(budget.used).toBeLessThanOrEqual(budget.max);
   });
 
   it('the default bound holds 20+ 1080p main targets', () => {
@@ -247,15 +256,29 @@ describe('graph frame capture', () => {
     const drawPass = (name: string, queue: string, extra: Partial<GraphPass> = {}): GraphPass => ({
       name,
       queue,
-      encode: (enc) => {
+      encode: (enc, ctx) => {
         seen.push(enc);
-        const rp = enc.beginRenderPass({ colorAttachments: [] });
+        // attach every written texture (depth as the depth attachment)
+        const tex = (extra.writes ?? []).filter((n) => n !== 'particles');
+        const color = tex.filter((n) => n !== 'depth');
+        const rp = enc.beginRenderPass({
+          colorAttachments: color.map((n) => ({
+            view: ctx.resources.texture(n).mip(0),
+            loadOp: 'load' as const,
+            storeOp: 'store' as const,
+          })),
+          ...(tex.includes('depth')
+            ? { depthStencilAttachment: { view: ctx.resources.texture('depth').mip(0) } }
+            : {}),
+        });
         rp.draw(3, 2);
         rp.end();
       },
       ...extra,
     });
     addGraphPass(g, drawPass('tonemap', 'post', { reads: ['scene'], writes: ['graded'] }));
+    // draws nothing this frame (an inactive fallback): no snapshot
+    addGraphPass(g, { name: 'idle', queue: 'post', writes: ['graded'], encode: () => {} });
     addGraphPass(
       g,
       drawPass('meshes', 'opaque', {
@@ -313,6 +336,7 @@ describe('graph frame capture', () => {
       'meshes:opaque:encode',
       'sim:transparent:compute',
       'tonemap:post:encode',
+      'idle:post:encode',
     ]);
     const meshes = c.passes[0]!;
     expect(meshes.counters).toMatchObject({ renderPasses: 1, draws: 1, instances: 2 });
@@ -332,6 +356,11 @@ describe('graph frame capture', () => {
       'tonemap/graded 853x480',
     ]);
     expect(meshes.snapshots).toEqual([0, 1, 2]);
+    expect(meshes.attachments[0]!.colors.map((x) => x.resource)).toEqual([
+      'scene',
+      'gbuffer.normal',
+    ]);
+    expect(c.skipped).toContainEqual({ pass: 'idle', resource: 'graded', reason: 'no-work' });
     expect(c.snapshots[0]!.data.byteLength).toBe(853 * 480 * 8);
     expect(c.bytes).toBe(4 * snapshotBytes(853, 480));
     expect(c.bytes).toBeLessThanOrEqual(c.maxBytes);

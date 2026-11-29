@@ -53,6 +53,9 @@ export const APP_PASS_WGSL: Readonly<Record<string, readonly string[]>> = {
   'scene-helpers': [`${R}/stage3/view/helper-pass.ts`],
   'stage1-particles': [`${R}/engine/engine.ts`],
   'stage1-clear': ['packages/render-graph/src/standard/clear.ts'],
+  'free-particles': ['packages/vfx/src/free/free-pass.ts'],
+  field: ['packages/field/src/field-pass.ts'],
+  'field-debug': ['packages/field/src/debug-pass.ts'],
 };
 
 /**
@@ -69,8 +72,9 @@ export function passUserFunctions(
   if (name === 'scene-meshes') return [SCENE_SURFACE_FUNCTION_ID];
   if (name === 'sdf-objects') return [...(live.sdfMaps ?? [])];
   if (name === 'vfx-lanes' || name === 'vfx-lanes-lit') return [...(live.lanes ?? [])];
-  if (name.startsWith('field')) return [FIELD_FUNCTION_ID];
-  if (name === 'stage1-particles') return [FREE_PARTICLES_FUNCTION_ID];
+  if (name === 'field') return [FIELD_FUNCTION_ID];
+  // stage 1's particles and the stage-3 free-particles lane run the same acceleration()
+  if (name === 'stage1-particles' || name === 'free-particles') return [FREE_PARTICLES_FUNCTION_ID];
   return [];
 }
 

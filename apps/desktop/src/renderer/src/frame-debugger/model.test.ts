@@ -66,6 +66,7 @@ const pass = (name: string, queue: string, snapshots: number[] = []): CapturePas
     dispatchesIndirect: 0,
     workgroups: 0,
     bundles: 0,
+    copies: 0,
   },
   pipelines: [],
   attachments: [],

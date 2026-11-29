@@ -210,15 +210,31 @@ function Preview(p: {
           />
         ) : (
           <span className="text-vj-panel-fg-muted text-xs">
-            {p.pass
-              ? 'No snapshot for this pass (it writes no readable texture).'
-              : 'Capture a frame.'}
+            {p.pass && p.capture ? noSnapshotText(p.capture, p.pass) : 'Capture a frame.'}
           </span>
         )}
       </div>
       <Readout channel={st.channel} values={values} at={at} />
     </div>
   );
+}
+
+const SKIP_TEXT: Record<string, string> = {
+  'no-work': 'the pass recorded no GPU work this frame',
+  budget: 'over the capture memory bound',
+  external: 'its target is external (the canvas)',
+  buffer: 'it writes only buffers',
+  format: 'its target format cannot be read',
+  'not-sampled': 'its target cannot be sampled',
+  error: 'the snapshot failed',
+};
+
+/** Why a pass has no snapshot. */
+function noSnapshotText(c: GraphCapture, pass: CapturePass): string {
+  const skip = c.skipped.find((s) => s.pass === pass.name);
+  return skip
+    ? `No snapshot of ${skip.resource}: ${SKIP_TEXT[skip.reason] ?? skip.reason}.`
+    : 'No snapshot: the pass writes no texture.';
 }
 
 /** Switch the Code tab to a user function (existing functions API) and show it. */
@@ -414,6 +430,12 @@ export function FrameDebuggerPanel({ large = false }: { large?: boolean }) {
           className={`text-[11px] ${st.status === 'error' ? 'text-red-400' : 'text-vj-panel-fg-muted'}`}
           data-testid="frame-debugger-status"
           data-status={st.status}
+          data-span={c?.stats.frameSpanMs ?? ''}
+          data-baseline={c?.stats.baselineSpanMs ?? ''}
+          data-execute={c?.stats.executeMs ?? ''}
+          data-readback={c?.stats.readbackMs ?? ''}
+          data-bytes={c?.bytes ?? ''}
+          data-round-trip={st.roundTripMs ?? ''}
         >
           {st.status === 'error'
             ? st.error
