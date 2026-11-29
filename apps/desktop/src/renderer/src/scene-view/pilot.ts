@@ -9,9 +9,9 @@
  *   press to release, a run of wheel steps ended by `WHEEL_QUIET_MS` without one; the fly keys
  *   only work while the right button is held, so they are inside that press), updated from the
  *   camera of each frame that arrives during the gesture and committed with the first frame after
- *   it ended (or `END_TIMEOUT_MS` later). An unchanged pose records nothing. The free camera has
- *   no roll and a pitch within +-85 deg: piloting an actor that has roll / looks straight down
- *   writes the levelled pose on the first navigation (documented in decision 0015).
+ *   it ended (or `END_TIMEOUT_MS` later). An unchanged pose records nothing. Navigation is an
+ *   in-place look (RMB / left drag = yaw / pitch about the actor's own axes, WASD QE = move along
+ *   them, wheel = dolly): the roll is kept, a straight-down light stays straight down (G402).
  *   The piloted actor's own gizmo / icon are hidden. An edit from elsewhere (undo, the inspector)
  *   moves the view with it. Leaving (Escape in the tab, the button / command again, the actor
  *   deleted or a new scene) restores the Scene view's fov; the camera stays where it is.
@@ -42,8 +42,6 @@ import { quatFromMatrix, type Quat } from './rotate-math';
 export const PILOT_LIGHT_FOV = 60;
 /** The Scene view's own fov (restored when leaving; = the free camera's FREE_FOV_DEG). */
 export const SCENE_VIEW_FOV = 40;
-/** The orbit point ahead of a piloted actor (m): a drag orbits it, the wheel moves towards it. */
-export const PILOT_DISTANCE = 2;
 /** A wheel gesture ends after this quiet time (ms). */
 export const WHEEL_QUIET_MS = 300;
 /** A gesture that ended commits with the next frame, at the latest after this (ms). */
@@ -75,12 +73,18 @@ export function pilotTargetOf(
   };
 }
 
-/** The world pose of an actor: eye + forward (local -Z, unit). */
-export function actorLook(world: ArrayLike<number>): { eye: V3; forward: V3 } | null {
+/** The world pose of an actor: eye + forward (local -Z, unit) + up (local +Y, unit: carries the roll). */
+export function actorLook(world: ArrayLike<number>): { eye: V3; forward: V3; up: V3 } | null {
   const f: V3 = [-world[8]!, -world[9]!, -world[10]!];
   const l = Math.hypot(f[0], f[1], f[2]);
-  if (!(l > 1e-12)) return null;
-  return { eye: translationOf(world), forward: [f[0] / l, f[1] / l, f[2] / l] };
+  const u: V3 = [world[4]!, world[5]!, world[6]!];
+  const ul = Math.hypot(u[0], u[1], u[2]);
+  if (!(l > 1e-12) || !(ul > 1e-12)) return null;
+  return {
+    eye: translationOf(world),
+    forward: [f[0] / l, f[1] / l, f[2] / l],
+    up: [u[0] / ul, u[1] / ul, u[2] / ul],
+  };
 }
 
 /** The frame camera's camera-to-world (null: singular). */
@@ -135,7 +139,7 @@ export type Pilot = {
   id: string | null;
   gesture: Gesture | null;
   /** The actor's world pose we last sent or wrote (to tell an edit from elsewhere). */
-  last: { eye: V3; forward: V3 } | null;
+  last: { eye: V3; forward: V3; up: V3 } | null;
   readonly listeners: Set<() => void>;
 };
 
@@ -167,6 +171,8 @@ function worldOf(s: EditorScene, id: string): Mat4 | null {
 }
 
 const near = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-5;
+const samePose = (a: { eye: V3; forward: V3; up: V3 }, b: { eye: V3; forward: V3; up: V3 }) =>
+  near(a.eye, b.eye) && near(a.forward, b.forward) && near(a.up, b.up);
 
 /** Look through `id` (true: piloting it now). */
 export function startPilot(p: Pilot, id: string): boolean {
@@ -179,7 +185,7 @@ export function startPilot(p: Pilot, id: string): boolean {
   if (p.id !== null && p.id !== id) finishGesture(p, true);
   p.id = id;
   p.last = look;
-  p.deps.send({ kind: 'look', ...look, distance: PILOT_DISTANCE, fovYDeg: check.fov });
+  p.deps.send({ kind: 'look', ...look, fovYDeg: check.fov });
   notify(p);
   return true;
 }
@@ -190,7 +196,7 @@ export function stopPilot(p: Pilot): void {
   finishGesture(p, true);
   p.id = null;
   p.last = null;
-  p.deps.send({ kind: 'look', fovYDeg: SCENE_VIEW_FOV });
+  p.deps.send({ kind: 'look', fovYDeg: SCENE_VIEW_FOV, leave: true });
   notify(p);
 }
 
@@ -275,11 +281,7 @@ export function framePilot(p: Pilot, cam: SceneFrameCamera | null): void {
     const look = actorLook(c2w);
     const parent = e.parent === null ? null : worldOf(s, e.parent);
     const tr = transformForPose(e, parent, c2w);
-    if (
-      look &&
-      tr &&
-      !(p.last && near(look.eye, p.last.eye) && near(look.forward, p.last.forward))
-    ) {
+    if (look && tr && !(p.last && samePose(look, p.last))) {
       g.moved = true;
       p.last = look;
       g.vd.update(tr);
@@ -303,9 +305,9 @@ export function scenePilot(p: Pilot): void {
     stopPilot(p);
     return;
   }
-  if (p.last && near(look.eye, p.last.eye) && near(look.forward, p.last.forward)) return;
+  if (p.last && samePose(look, p.last)) return;
   p.last = look;
-  p.deps.send({ kind: 'look', ...look, distance: PILOT_DISTANCE, fovYDeg: check.fov });
+  p.deps.send({ kind: 'look', ...look, fovYDeg: check.fov });
 }
 
 /** Align to View: the actor's transform = the Scene view camera's pose (one undo step). */

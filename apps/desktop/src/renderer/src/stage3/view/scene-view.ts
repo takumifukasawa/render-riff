@@ -54,6 +54,9 @@ import {
   projectionFreeCamera,
   createFreeCamera,
   frameFromFreeCamera,
+  leavePilotFreeCamera,
+  pilotPose,
+  setPilotFreeCamera,
 } from '../camera/free-camera';
 import { invert, multiply, type Mat4 } from '../camera/mat4';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
@@ -124,16 +127,36 @@ const finite3 = (v: unknown): v is [number, number, number] =>
 
 /**
  * G401 Pilot (protocol `scene.input` `look`): the free camera's eye at `eye` looking along
- * `forward` (orbiting the point `distance` m ahead), and / or its fov. The free camera keeps no
- * roll and its pitch stays within +-85 deg: a steeper forward is clamped, the eye stays exact.
+ * `forward` (orbiting the point `distance` m ahead), and / or its fov. Orbit pose: no roll and
+ * pitch within +-85 deg (a steeper forward is clamped, the eye stays exact). G402: with `up` too
+ * the camera sits in place with the actor's exact orientation (roll kept; see free-camera.ts
+ * Pilot mode); `leave` goes back to the orbit pose where the camera looks.
  */
 export function lookFreeCamera(
   free: FreeCamera,
-  i: { eye?: unknown; forward?: unknown; distance?: unknown; fovYDeg?: unknown },
+  i: {
+    eye?: unknown;
+    forward?: unknown;
+    up?: unknown;
+    distance?: unknown;
+    fovYDeg?: unknown;
+    leave?: unknown;
+  },
 ): void {
   const st = free.state;
   if (typeof i.fovYDeg === 'number' && i.fovYDeg > 1 && i.fovYDeg < 170) st.fovYDeg = i.fovYDeg;
+  if (i.leave === true) {
+    leavePilotFreeCamera(free);
+    return;
+  }
+  // G402: eye + forward + up = the in-place pose (roll kept)
+  if (finite3(i.eye) && finite3(i.forward) && finite3(i.up)) {
+    const pose = pilotPose(i.eye, i.forward, i.up);
+    if (pose) setPilotFreeCamera(free, pose);
+    return;
+  }
   if (!finite3(i.eye) || !finite3(i.forward)) return;
+  st.pilot = null; // the orbit pose (G401): eye + forward without up
   const f = i.forward;
   const l = Math.hypot(f[0], f[1], f[2]);
   if (!(l > 1e-9)) return;

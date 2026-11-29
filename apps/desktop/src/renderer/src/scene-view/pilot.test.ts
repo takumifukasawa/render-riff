@@ -116,7 +116,47 @@ describe('pilot (G401)', () => {
     expect(r6((sent.at(-1) as { forward: number[] }).forward)).toEqual([0, 0, -1]);
     stopPilot(pilot);
     expect(pilot.id).toBeNull();
-    expect(sent.at(-1)).toEqual({ kind: 'look', fovYDeg: SCENE_VIEW_FOV });
+    expect(sent.at(-1)).toEqual({ kind: 'look', fovYDeg: SCENE_VIEW_FOV, leave: true });
+    vi.useRealTimers();
+  });
+
+  it('G402: a rolled actor keeps its roll through a navigation gesture (free camera in place)', async () => {
+    const { store, sent, pilot } = setup();
+    const { createFreeCamera, cameraToWorldFreeCamera } =
+      await import('../stage3/camera/free-camera');
+    const { lookFreeCamera } = await import('../stage3/view/scene-view');
+    const { applyFreeCameraInput } = await import('../stage3/view/input');
+    const a = (30 * Math.PI) / 180;
+    setEntityValue(store, 'vc', ['transform', 'r'], [0, 0, Math.sin(a / 2), Math.cos(a / 2)]);
+    const roll = () => {
+      const w = sceneWorlds(store.doc.scene, store.doc.runtime).get('vc')!;
+      return Math.asin(w[1]!); // the right vector's elevation
+    };
+    expect(roll()).toBeCloseTo(a, 6);
+    startPilot(pilot, 'vc');
+    const free = createFreeCamera();
+    lookFreeCamera(free, sent.at(-1) as never);
+    const cam = (): SceneFrameCamera => ({
+      view: Array.from(invert(cameraToWorldFreeCamera(free))),
+      proj: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -1, 0, 0, -0.1, 0],
+      width: 800,
+      height: 450,
+    });
+    navPilot(pilot, 'press');
+    applyFreeCameraInput(
+      free,
+      { kind: 'drag', dx: 0, dy: 60, pan: false, viewHeight: 450 },
+      () => {},
+    );
+    applyFreeCameraInput(free, { kind: 'cameraKey', dolly: 1, yaw: 0.08 }, () => {});
+    framePilot(pilot, cam());
+    navPilot(pilot, 'release');
+    framePilot(pilot, cam());
+    expect(roll()).toBeCloseTo(a, 6);
+    // it looked down by 60 px x 0.004 rad and moved (local axes)
+    const w = sceneWorlds(store.doc.scene, store.doc.runtime).get('vc')!;
+    expect(w[10]!).toBeGreaterThan(0.9); // still facing roughly -Z
+    expect(tOf(store, 'vc').t).not.toEqual([0, 1, 4]);
     vi.useRealTimers();
   });
 
