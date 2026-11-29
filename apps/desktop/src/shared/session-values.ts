@@ -69,6 +69,11 @@ export type SessionSender = {
   offer(values: SessionValues): void;
   /** Send the pending values now (before a planned reload). */
   flush(): void;
+  /**
+   * C403 Restart: the store is emptied at once (an empty set, ignoring the gap) and any pending
+   * set is dropped; the next offer sends whatever differs from empty.
+   */
+  clear(): void;
 };
 
 /**
@@ -99,6 +104,12 @@ export function createSessionSender(
     },
     flush() {
       if (pending) go(pending);
+    },
+    clear() {
+      pending = null;
+      sent = '{}';
+      lastAt = now();
+      send({});
     },
   };
 }

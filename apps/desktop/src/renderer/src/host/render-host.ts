@@ -84,12 +84,14 @@ import {
 import {
   createTimeAccumulator,
   execTimeAccumulator,
+  resetTimeAccumulator,
   type TimeAccumulator,
   type TimeAccumulatorOptions,
 } from './time-accumulator';
 import {
   createTimeSkipper,
   execTimeSkipper,
+  restartTimeSkipper,
   setTimeSkipperDivisor,
   type TimeSkipper,
 } from './time-skipper';
@@ -671,6 +673,16 @@ function fallbackActiveRenderHost(self: RenderHost): boolean {
 /** Passes disabled after a throw (until `resetFailedPasses`). */
 export function failedPassesRenderHost(self: RenderHost): string[] {
   return (self.graph_ ? graphErrors(self.graph_) : []).filter((e) => e.disabled).map((e) => e.pass);
+}
+
+/**
+ * C403 Restart: shader `time` (HostFrame.time, the one clock of the Engine and every view) is 0 on
+ * the next tick and the step accumulator's leftover is dropped. Not a first tick: the frame's real
+ * dt and the render cadence continue, so the restart costs no frame.
+ */
+export function restartClockRenderHost(self: RenderHost): void {
+  restartTimeSkipper(self.skipper);
+  resetTimeAccumulator(self.accumulator);
 }
 
 /**
