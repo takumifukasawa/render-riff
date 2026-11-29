@@ -17,6 +17,7 @@ import {
   subscribeEngine,
   disposeEngine,
   applyGroupEngine,
+  resetParticlesEngine,
 } from './engine';
 import { fakeFrames, fakeGpu } from './testing/fake-gpu';
 import {
@@ -516,5 +517,63 @@ describe('Engine', () => {
     expect(await applying).toMatchObject({ status: 'disposed', deviceLost: null });
     expect(g.device.destroy).toHaveBeenCalled();
     expect(getStatusEngine(engine).state).toBe('disposed');
+  });
+
+  it('R416: binds the re-seed flag, reads it back at 4 Hz and counts the hits (one warn)', async () => {
+    const g = fakeGpu();
+    const f = fakeFrames();
+    let t = 0;
+    const warns: string[] = [];
+    const engine = createEngine({
+      initialComputeWgsl: INITIAL,
+      particleCount: 1000,
+      gpu: g.gpu,
+      requestFrame: f.requestFrame,
+      cancelFrame: f.cancelFrame,
+      fixedDt: 0.016,
+      now: () => t,
+      log: { ...quietLog, warn: (m: string) => warns.push(m) },
+    });
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
+    const labels = g.device.createBuffer.mock.calls.map(([d]) => d.label);
+    expect(labels).toContain('particle reseeds');
+    const bgl = g.device.createBindGroupLayout.mock.calls
+      .map(([d]) => d)
+      .find((d) => d.label === 'compute bgl')!;
+    expect([...bgl.entries].map((e) => e.binding)).toEqual([0, 1, 2]);
+    g.setMapped('particle reseeds read', 1);
+    for (let i = 0; i < 4; i++) {
+      t += 100;
+      f.tick();
+      await flush();
+    }
+    expect(getStatsEngine(engine).reseeds).toBeGreaterThanOrEqual(1);
+    expect(warns.filter((w) => w.includes('particles re-seeded'))).toHaveLength(1);
+    const before = getStatsEngine(engine).reseeds;
+    g.setMapped('particle reseeds read', 0);
+    for (let i = 0; i < 6; i++) {
+      t += 100;
+      f.tick();
+      await flush();
+    }
+    // at most the copy already in flight still reported a hit
+    expect(getStatsEngine(engine).reseeds - before).toBeLessThanOrEqual(1);
+    disposeEngine(engine);
+  });
+
+  it('R416: resetParticlesEngine re-uploads the spawn into the particle buffer', async () => {
+    const { g, engine } = setup(1000);
+    expect(resetParticlesEngine(engine)).toBe(false); // no GPU state yet
+    await initEngine(engine, g.canvas);
+    const particles = g.device.createBuffer.mock.results.find(
+      (r) => (r.value as { label?: string }).label === 'particles',
+    )!.value;
+    const writes = () => g.device.queue.writeBuffer.mock.calls.filter(([b]) => b === particles);
+    expect(writes()).toHaveLength(1);
+    expect(resetParticlesEngine(engine)).toBe(true);
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]![2]).toEqual(writes()[0]![2]);
+    disposeEngine(engine);
   });
 });

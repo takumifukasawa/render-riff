@@ -4,7 +4,9 @@
 // positioned getCompilationInfo() message. The messages below were recorded
 // from the dev self-test (VITE_RENDER_RIFF_SELFTEST=1); they are NOT
 // substitution tests. Vitest has no WebGPU, so the recorded offset/length are
-// replayed through the back-mapping.
+// replayed through the back-mapping. R416 moved the same expression to offset 983 / line 44 (the
+// template's `Reseeds` struct + binding are declared before the functions); the text at the
+// position is drift-guarded below.
 import { describe, expect, it } from 'vitest';
 import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
 import { backmapWebGpuMessage } from './wgsl-backmap';
@@ -20,9 +22,9 @@ const CASES = [
     message: {
       type: 'error',
       message: "smoothstep called with 'low' (1.0) equal to 'high' (1.0)",
-      offset: 846,
+      offset: 983,
       length: 24,
-      lineNum: 37,
+      lineNum: 44,
       linePos: 18,
     },
     wgslText: 'smoothstep(1f, 1f, 0.5f)',
@@ -36,9 +38,9 @@ const CASES = [
     message: {
       type: 'error',
       message: 'e2 must be less than or equal to 128',
-      offset: 846,
+      offset: 983,
       length: 15,
-      lineNum: 37,
+      lineNum: 44,
       linePos: 18,
     },
     wgslText: 'ldexp(1f, 200i)',

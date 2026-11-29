@@ -8,6 +8,10 @@
  * The compute pipeline comes from the user's GLSL `acceleration(position, velocity, time)` through
  * the host template (fragment id `acceleration`, particle template kind, 32 B particles); see
  * docs/architecture.md "Free-particles lane".
+ *
+ * R416: the template re-seeds a particle that left the bound or went non-finite (with the same
+ * per-index rule as `seedFreeParticles`) and sets the `reseeds` flag; the host reads the flag back
+ * (`encodeReseedRead...` / `afterSubmitReseed...`) to tell the user. `reset` re-seeds every particle.
  */
 import { FREE_LAYOUT, FREE_PARAMS_FLOATS, freeWorkgroupCount, writeFreeParams } from './layout';
 import type { FreeParamsInput } from './layout';
@@ -30,7 +34,6 @@ const ADD: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one', operation: 
 
 export interface FreeParticlesGpuOptions {
   count: number;
-  seed?: number;
   /** Colour format the orbit view draws into (stage 1: the host graph scene, rgba16float). */
   format: GPUTextureFormat;
 }
@@ -40,6 +43,13 @@ export const freeParticleBytes = (count: number): number => count * FREE_LAYOUT.
 export type FreeParticlesGpu = {
   readonly count: number;
   readonly particles: GPUBuffer;
+  /** R416: u32 flag the template sets when it re-seeded a particle (cleared by the host). */
+  readonly reseeds: GPUBuffer;
+  readonly reseedsRead: GPUBuffer;
+  /** R416: a flag copy is encoded (`pending`) or being mapped (`mapping`). */
+  reseedRead: 'idle' | 'pending' | 'mapping';
+  /** R416: readbacks that found at least one re-seeded particle. */
+  reseedHits: number;
   params: GPUBuffer;
   computeLayout: GPUPipelineLayout;
   renderLayout: GPUPipelineLayout;
@@ -67,6 +77,18 @@ export function createFreeParticlesGpu(
       // COPY_SRC: readParticles() (test / verification readback).
       usage: BUFFER_STORAGE | BUFFER_COPY_DST | BUFFER_COPY_SRC,
     }),
+    reseeds: device.createBuffer({
+      label: 'particle reseeds',
+      size: 4,
+      usage: BUFFER_STORAGE | BUFFER_COPY_DST | BUFFER_COPY_SRC,
+    }),
+    reseedsRead: device.createBuffer({
+      label: 'particle reseeds read',
+      size: 4,
+      usage: BUFFER_MAP_READ | BUFFER_COPY_DST,
+    }),
+    reseedRead: 'idle',
+    reseedHits: 0,
     paramsData: new Float32Array(FREE_PARAMS_FLOATS),
     worldData: new Float32Array(FREE_WORLD_UNIFORM_BYTES / 4),
     worldBuffer: null,
@@ -76,7 +98,7 @@ export function createFreeParticlesGpu(
     device,
     o,
   } as FreeParticlesGpu;
-  device.queue.writeBuffer(self.particles, 0, seedFreeParticles(o.count, o.seed ?? 1));
+  device.queue.writeBuffer(self.particles, 0, seedFreeParticles(o.count));
   self.params = device.createBuffer({
     label: 'params',
     size: FREE_LAYOUT.params.size,
@@ -84,11 +106,13 @@ export function createFreeParticlesGpu(
   });
   const pb = FREE_LAYOUT.particlesBinding;
   const ub = FREE_LAYOUT.paramsBinding;
+  const rb = FREE_LAYOUT.reseedsBinding;
   const computeBgl = device.createBindGroupLayout({
     label: 'compute bgl',
     entries: [
       { binding: pb, visibility: STAGE_COMPUTE, buffer: { type: 'storage' } },
       { binding: ub, visibility: STAGE_COMPUTE, buffer: { type: 'uniform' } },
+      { binding: rb, visibility: STAGE_COMPUTE, buffer: { type: 'storage' } },
     ],
   });
   const renderBgl = device.createBindGroupLayout({
@@ -113,7 +137,7 @@ export function createFreeParticlesGpu(
   self.computeBindGroup = device.createBindGroup({
     label: 'compute',
     layout: computeBgl,
-    entries,
+    entries: [...entries, { binding: rb, resource: { buffer: self.reseeds } }],
   });
   self.renderBindGroup = device.createBindGroup({ label: 'render', layout: renderBgl, entries });
   return self;
@@ -278,9 +302,53 @@ export async function readParticlesFreeParticlesGpu(
   return out;
 }
 
+/** R416 `particles.reset`: every particle back to its spawn (`seedFreeParticles`). */
+export function resetFreeParticlesGpu(self: FreeParticlesGpu): void {
+  self.device.queue.writeBuffer(self.particles, 0, seedFreeParticles(self.count));
+}
+
+/**
+ * R416: after the frame's compute, copy the re-seed flag out and clear it (one copy in flight;
+ * false = a previous copy is still being read). Call `afterSubmitReseed...` after the submit.
+ */
+export function encodeReseedReadFreeParticlesGpu(
+  self: FreeParticlesGpu,
+  encoder: GPUCommandEncoder,
+): boolean {
+  if (self.reseedRead !== 'idle') return false;
+  encoder.copyBufferToBuffer(self.reseeds, 0, self.reseedsRead, 0, 4);
+  encoder.clearBuffer(self.reseeds);
+  self.reseedRead = 'pending';
+  return true;
+}
+
+/** R416: map the flag copied this frame; `onHit` runs when a particle was re-seeded. */
+export function afterSubmitReseedFreeParticlesGpu(self: FreeParticlesGpu, onHit: () => void): void {
+  if (self.reseedRead !== 'pending') return;
+  self.reseedRead = 'mapping';
+  const read = self.reseedsRead;
+  read.mapAsync(MAP_MODE_READ).then(
+    () => {
+      const v = new Uint32Array(read.getMappedRange(), 0, 1)[0] ?? 0;
+      read.unmap();
+      self.reseedRead = 'idle';
+      if (v !== 0) {
+        self.reseedHits++;
+        onHit();
+      }
+    },
+    () => {
+      // device lost / destroyed: this object is dropped with its device
+      self.reseedRead = 'idle';
+    },
+  );
+}
+
 /** Release the buffers (the device is the host's to destroy). */
 export function disposeFreeParticlesGpu(self: FreeParticlesGpu): void {
   self.particles.destroy();
+  self.reseeds.destroy();
+  self.reseedsRead.destroy();
   self.params.destroy();
   self.worldBuffer?.destroy();
 }

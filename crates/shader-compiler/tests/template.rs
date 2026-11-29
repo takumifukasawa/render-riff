@@ -245,3 +245,40 @@ fn documented_layout_matches_naga_ir() {
     assert_eq!(particle, doc);
     assert_eq!(stride, PARTICLE_STRIDE);
 }
+
+#[test]
+fn template_reseeds_after_the_fragment_r416() {
+    use shader_compiler::template::{BINDING_RESEEDS, PARTICLE_SEED, RESEED_BOUND_EXP};
+    let a = assemble_particle_compute(OK_FRAGMENT, &TemplateOptions::default()).unwrap();
+    let f = &a.fragments[0];
+    // host-owned (outside the fragment) ...
+    for owned in [
+        "bool renderRiffNeedsReseed(vec3 p, vec3 v)",
+        "void renderRiffSpawn(uint index, out vec3 p, out vec3 v)",
+        "uint reseeded;",
+    ] {
+        let r = find(&a.glsl, owned);
+        assert!(
+            r.end <= f.assembled_range.start || r.start >= f.assembled_range.end,
+            "{owned:?} must be template-owned"
+        );
+    }
+    find(
+        &a.glsl,
+        &format!("set = 0, binding = {BINDING_RESEEDS}) buffer Reseeds"),
+    );
+    find(
+        &a.glsl,
+        &format!("const uint PARTICLE_SEED = {PARTICLE_SEED}u;"),
+    );
+    find(&a.glsl, &format!("uvec3({}u)", 127 + RESEED_BOUND_EXP));
+    // ... and called in main after the integration step
+    let call = find(&a.glsl, "if (renderRiffNeedsReseed(p, v))");
+    let step = find(&a.glsl, "p += v * deltaTime;");
+    assert!(call.start > step.end);
+    let c = compile(OK_FRAGMENT);
+    assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
+    let wgsl = c.wgsl.unwrap();
+    assert!(wgsl.contains("reseeded = 1u"), "{wgsl}");
+    assert!(wgsl.contains("@group(0) @binding(2)"), "{wgsl}");
+}

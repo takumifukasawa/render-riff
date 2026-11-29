@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FrameContext, FrameTargets } from '@render-riff/gpu-pass';
-import { FreeParticlesGpu, createFreeParticlesGpu } from './free-gpu';
+import {
+  FreeParticlesGpu,
+  createFreeParticlesGpu,
+  resetFreeParticlesGpu,
+  encodeReseedReadFreeParticlesGpu,
+  afterSubmitReseedFreeParticlesGpu,
+} from './free-gpu';
+import { seedFreeParticles } from './seed';
 import {
   FREE_PARTICLES_LANE_ID,
   freeDrawCount,
@@ -17,6 +24,7 @@ import { freeRenderWgsl } from './render';
 import { FREE_WORLD_DEFAULTS, writeFreeWorld } from './world';
 import { getParam, setParamAny } from '@render-riff/params';
 
+const mapped = { value: 0 };
 function fakeDevice() {
   const created: { size: number; label?: string }[] = [];
   const device = {
@@ -24,7 +32,14 @@ function fakeDevice() {
     queue: { writeBuffer: vi.fn(), submit: vi.fn() },
     createBuffer: vi.fn((d: GPUBufferDescriptor) => {
       created.push({ size: d.size, ...(d.label ? { label: d.label } : {}) });
-      return { size: d.size, destroy: vi.fn() };
+      return {
+        size: d.size,
+        label: d.label,
+        destroy: vi.fn(),
+        mapAsync: vi.fn(() => Promise.resolve()),
+        getMappedRange: vi.fn(() => new Uint32Array([mapped.value]).buffer),
+        unmap: vi.fn(),
+      };
     }),
     createBindGroupLayout: vi.fn(() => ({})),
     createPipelineLayout: vi.fn(() => ({})),
@@ -64,9 +79,45 @@ describe('FreeParticlesGpu', () => {
   it('allocates 32 B x count + the 112 B Params uniform and seeds the buffer', () => {
     const f = fakeDevice();
     const g = createFreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
-    expect(f.created.map((c) => c.size)).toEqual([32_000, 112]);
+    expect(f.created.map((c) => c.size)).toEqual([32_000, 4, 4, 112]);
     expect(f.raw.queue.writeBuffer).toHaveBeenCalledTimes(1);
     expect(g.count).toBe(1000);
+  });
+
+  it('R416: reset re-uploads the deterministic spawn', () => {
+    const f = fakeDevice();
+    const g = createFreeParticlesGpu(f.device, { count: 100, format: 'bgra8unorm' });
+    resetFreeParticlesGpu(g);
+    const calls = f.raw.queue.writeBuffer.mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1]![0]).toBe(g.particles);
+    expect(calls[1]![2]).toEqual(seedFreeParticles(100));
+  });
+
+  it('R416: reads the re-seed flag back (one copy in flight), clears it, counts the hits', async () => {
+    const f = fakeDevice();
+    const g = createFreeParticlesGpu(f.device, { count: 10, format: 'bgra8unorm' });
+    const enc = { copyBufferToBuffer: vi.fn(), clearBuffer: vi.fn() };
+    const e = enc as unknown as GPUCommandEncoder;
+    const hits: number[] = [];
+    afterSubmitReseedFreeParticlesGpu(g, () => hits.push(1)); // nothing encoded: no map
+    expect(encodeReseedReadFreeParticlesGpu(g, e)).toBe(true);
+    expect(enc.copyBufferToBuffer).toHaveBeenCalledWith(g.reseeds, 0, g.reseedsRead, 0, 4);
+    expect(enc.clearBuffer).toHaveBeenCalledWith(g.reseeds);
+    mapped.value = 1;
+    afterSubmitReseedFreeParticlesGpu(g, () => hits.push(1));
+    expect(encodeReseedReadFreeParticlesGpu(g, e)).toBe(false); // still mapping
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(hits).toEqual([1]);
+    expect(g.reseedHits).toBe(1);
+    mapped.value = 0;
+    expect(encodeReseedReadFreeParticlesGpu(g, e)).toBe(true);
+    afterSubmitReseedFreeParticlesGpu(g, () => hits.push(1));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(hits).toEqual([1]);
+    expect(g.reseedHits).toBe(1);
   });
 });
 
