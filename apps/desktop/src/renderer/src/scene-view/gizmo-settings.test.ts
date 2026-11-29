@@ -21,6 +21,7 @@ describe('gizmo settings (SC04)', () => {
     );
     expect(parseGizmoSettings('{"version":1,"space":"local","snap":1}')).toEqual({
       version: 1,
+      tool: 'move',
       space: 'local',
       snap: 1,
       gizmos: true,
@@ -55,6 +56,7 @@ describe('gizmo settings (SC04)', () => {
     setGizmoSettings(s, { space: 'local' });
     expect(JSON.parse(data.get(GIZMO_SETTINGS_KEY)!)).toEqual({
       version: 1,
+      tool: 'move',
       space: 'local',
       snap: 0.25,
       gizmos: true,
@@ -66,6 +68,19 @@ describe('gizmo settings (SC04)', () => {
     setGizmoSettings(s, { snap: 0.33 }); // not offered: ignored
     expect(storage.setItem).toHaveBeenCalledTimes(1);
     expect(createGizmoSettingsStore(storage).state.space).toBe('local');
+  });
+
+  it('G401: the tool (W Move / E Rotate): move by default, persisted, a bad value falls back', () => {
+    expect(DEFAULT_GIZMO_SETTINGS.tool).toBe('move');
+    expect(parseGizmoSettings('{"version":1,"tool":"rotate"}').tool).toBe('rotate');
+    expect(parseGizmoSettings('{"version":1,"tool":"scale"}').tool).toBe('move');
+    const data = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+    };
+    setGizmoSettings(createGizmoSettingsStore(storage), { tool: 'rotate' });
+    expect(createGizmoSettingsStore(storage).state.tool).toBe('rotate');
   });
 
   it('V402: viewMode + Show Flags default to Lit / all on, persist, bad values fall back', () => {

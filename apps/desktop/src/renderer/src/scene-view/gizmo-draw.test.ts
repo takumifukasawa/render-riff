@@ -19,10 +19,30 @@ const DARK = ['#1c1919', '#0a0a0a'];
 const LIGHT = ['#808080', '#cccccc', '#ffffff'];
 
 describe('gizmo colours (SC04)', () => {
-  const fills = ['x', 'y', 'z', 'active', 'box'] as const;
+  const fills = [
+    'x',
+    'y',
+    'z',
+    'active',
+    'box',
+    // G401: rotate view ring, light / camera helpers, icons
+    'view',
+    'light',
+    'lightSelected',
+    'camera',
+    'cameraLive',
+    'icon',
+  ] as const;
   it.each(fills)('%s >= 3:1 on the dark background and on its outline', (k) => {
     for (const bg of DARK) expect(contrast(GIZMO_COLORS[k], bg)).toBeGreaterThanOrEqual(3);
     expect(contrast(GIZMO_COLORS[k], GIZMO_COLORS.outline)).toBeGreaterThanOrEqual(3);
+  });
+  it('G401: the icon on its disc >= 3:1 (selected: the active colour too)', () => {
+    expect(contrast(GIZMO_COLORS.icon, GIZMO_COLORS.iconBg)).toBeGreaterThanOrEqual(3);
+    expect(contrast(GIZMO_COLORS.active, GIZMO_COLORS.iconBg)).toBeGreaterThanOrEqual(3);
+    // the disc's edge (icon colour) against a light object behind it
+    for (const bg of LIGHT.slice(0, 1))
+      expect(contrast(GIZMO_COLORS.iconBg, bg)).toBeGreaterThanOrEqual(3);
   });
   it.each(LIGHT)('the outline >= 3:1 on a light object %s', (bg) => {
     expect(contrast(GIZMO_COLORS.outline, bg)).toBeGreaterThanOrEqual(3);

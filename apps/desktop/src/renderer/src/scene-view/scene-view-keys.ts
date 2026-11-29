@@ -2,14 +2,16 @@
  * EDITOR window, Scene view tab (SC04): the keys the focused tab reads, as data + one pure
  * predicate (Unity's scene view):
  *
- * - W = Move tool (the only tool until stage 5's rotate / scale), X = gizmo axes world / local.
+ * - W = Move tool (`sceneView.moveTool`), E = Rotate tool (`sceneView.rotateTool`, G401; scale
+ *   stays stage 5), X = gizmo axes world / local.
  * - While the RIGHT mouse button is held on the picture: W / S = fly forward / back, A / D =
- *   turn left / right, Q / E = down / up (the free-camera keys; key repeat keeps it going).
- *   Without the right button, A / S / D / Q / E do nothing here (reserved, as in Unity) and are
- *   swallowed so the window-level stage-3 pad does not move the GAME camera instead.
+ *   turn left / right, Q / E = down / up (the free-camera keys; key repeat keeps it going): the
+ *   fly keys win over the tool keys while the button is held (Unity). Without the right button,
+ *   A / S / D / Q do nothing here (reserved, as in Unity) and are swallowed so the window-level
+ *   stage-3 pad does not move the GAME camera instead.
  * - F = re-frame on the phone (unchanged), V = command `camera.next` (C401: the Main Camera's next
  *   virtual camera; was the phone / free view), C / B / O = the stage-3 actions (as before SC04).
- * - Escape = cancel a gizmo drag (handled by the input controller; nothing otherwise).
+ * - Escape = cancel a gizmo drag; else leave Pilot (G401; both handled by the input controller).
  *
  * `scene-view-keys.test.ts` checks that none of these chords is an editor keymap row.
  */
@@ -24,20 +26,20 @@ import {
 type KeyLike = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>;
 
 export type SceneViewKeyAction =
-  | { kind: 'tool'; tool: 'move' }
   | { kind: 'toggleSpace' }
   /** A `scene.input` message (camera keys, stage-3 actions). */
   | { kind: 'input'; input: Stage3Input }
-  /** A command of the window (V = `camera.next`, C401). */
+  /** A command of the window (V = `camera.next`, C401; W / E = the tools, G401). */
   | { kind: 'command'; command: string }
-  /** Ours, but nothing to do now (A / S / D / Q / E without the right button). */
+  /** Ours, but nothing to do now (A / S / D / Q without the right button). */
   | { kind: 'swallow' };
 
 export type SceneViewKeyRow = { key: string; when: string; action: string };
 
 /** The tab's keys (docs / hint; the predicate below is the behaviour). */
 export const SCENE_VIEW_KEYS: readonly SceneViewKeyRow[] = [
-  { key: 'w', when: 'always', action: 'Move tool' },
+  { key: 'w', when: 'always', action: 'Move tool (sceneView.moveTool)' },
+  { key: 'e', when: 'always', action: 'Rotate tool (sceneView.rotateTool)' },
   { key: 'x', when: 'always', action: 'gizmo axes: world / local' },
   { key: 'w', when: 'right mouse held', action: 'fly forward' },
   { key: 's', when: 'right mouse held', action: 'fly back' },
@@ -50,7 +52,11 @@ export const SCENE_VIEW_KEYS: readonly SceneViewKeyRow[] = [
   { key: 'c', when: 'always', action: 'place cube' },
   { key: 'b', when: 'always', action: 'background debug view' },
   { key: 'o', when: 'always', action: 'orientation mode' },
+  { key: 'Escape', when: 'gizmo drag / piloting', action: 'cancel the drag, else leave Pilot' },
 ];
+
+export const MOVE_TOOL_COMMAND = 'sceneView.moveTool';
+export const ROTATE_TOOL_COMMAND = 'sceneView.rotateTool';
 
 const FLY = new Set(['w', 'a', 's', 'd', 'q', 'e']);
 
@@ -68,7 +74,9 @@ export function sceneViewKey(
   if (FLY.has(k)) {
     if (rmbHeld) return { kind: 'input', input: { kind: 'cameraKey', ...freeCameraKey(k)! } };
     if (e.shiftKey) return null;
-    return k === 'w' ? { kind: 'tool', tool: 'move' } : { kind: 'swallow' };
+    if (k === 'w') return { kind: 'command', command: MOVE_TOOL_COMMAND };
+    if (k === 'e') return { kind: 'command', command: ROTATE_TOOL_COMMAND };
+    return { kind: 'swallow' };
   }
   if (e.shiftKey) return null;
   if (k === 'x') return { kind: 'toggleSpace' };

@@ -44,7 +44,7 @@ import {
 } from '../../host/render-host';
 import type { Stage3Input } from '../../host/protocol';
 import type { Size } from '../../host/render-resolution';
-import type { SceneFrameCamera } from '../../host/scene-tab-stream';
+import type { SceneFrameCamera, SceneFrameCameraView } from '../../host/scene-tab-stream';
 import type { CameraFrame } from '../camera/camera-rig';
 import {
   FREE_FOV_DEG,
@@ -118,14 +118,59 @@ export function sceneCameraFrame(
   };
 }
 
-/** SC04: what the editor gets with each frame (view / projection + render size). */
-export function sceneFrameCamera(cam: CameraFrame): SceneFrameCamera {
-  return {
+const MAX_LOOK_PITCH = (85 * Math.PI) / 180;
+const finite3 = (v: unknown): v is [number, number, number] =>
+  Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+
+/**
+ * G401 Pilot (protocol `scene.input` `look`): the free camera's eye at `eye` looking along
+ * `forward` (orbiting the point `distance` m ahead), and / or its fov. The free camera keeps no
+ * roll and its pitch stays within +-85 deg: a steeper forward is clamped, the eye stays exact.
+ */
+export function lookFreeCamera(
+  free: FreeCamera,
+  i: { eye?: unknown; forward?: unknown; distance?: unknown; fovYDeg?: unknown },
+): void {
+  const st = free.state;
+  if (typeof i.fovYDeg === 'number' && i.fovYDeg > 1 && i.fovYDeg < 170) st.fovYDeg = i.fovYDeg;
+  if (!finite3(i.eye) || !finite3(i.forward)) return;
+  const f = i.forward;
+  const l = Math.hypot(f[0], f[1], f[2]);
+  if (!(l > 1e-9)) return;
+  const d =
+    typeof i.distance === 'number' && Number.isFinite(i.distance) && i.distance > 0.2
+      ? i.distance
+      : st.distance;
+  // eye = target + d * (cos p sin y, sin p, cos p cos y) = target - d * forward
+  const pitch = Math.max(-MAX_LOOK_PITCH, Math.min(MAX_LOOK_PITCH, Math.asin(-f[1] / l)));
+  const yaw = Math.atan2(-f[0] / l, -f[2] / l);
+  const back: [number, number, number] = [
+    Math.cos(pitch) * Math.sin(yaw),
+    Math.sin(pitch),
+    Math.cos(pitch) * Math.cos(yaw),
+  ];
+  st.yaw = yaw;
+  st.pitch = pitch;
+  st.distance = d;
+  st.target = [i.eye[0] - d * back[0], i.eye[1] - d * back[1], i.eye[2] - d * back[2]];
+}
+
+/**
+ * SC04: what the editor gets with each frame (view / projection + render size); G401: + the
+ * scene's cameras this frame (frustums / icons in the Scene view).
+ */
+export function sceneFrameCamera(
+  cam: CameraFrame,
+  cameras?: SceneFrameCameraView[],
+): SceneFrameCamera {
+  const out: SceneFrameCamera = {
     view: Array.from(cam.view),
     proj: Array.from(cam.proj),
     width: cam.outputWidth,
     height: cam.outputHeight,
   };
+  if (cameras) out.cameras = cameras;
+  return out;
 }
 
 /** The editor tab's surface (SC08): an off-screen canvas of an explicit pixel size. */
@@ -168,6 +213,8 @@ export interface SceneViewDeps {
   /** Latest capture pose: frames the camera on the first frame that has one, and on F. */
   capturePose(): Mat4 | null;
   settings?: Partial<SceneViewSettings>;
+  /** G401: the scene's cameras of this frame (sent with each tab frame). */
+  cameras?: () => SceneFrameCameraView[];
 }
 
 export interface SceneView {
@@ -305,7 +352,8 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     resolution: () => (s.surfaces.tab ? s.tabResolution : null),
     // the monitor too while the tab is the main target (letterboxed present, no second render)
     monitor: () => (s.mirror && s.inputs ? canvasTargetTexture(s.mirror, d.host) : null),
-    afterSubmit: () => s.surfaces.tab?.onFrame(s.cam ? sceneFrameCamera(s.cam) : null),
+    afterSubmit: () =>
+      s.surfaces.tab?.onFrame(s.cam ? sceneFrameCamera(s.cam, d.cameras?.()) : null),
     camera: () => s.inputs,
     get scale() {
       return s.settings.scale;
@@ -346,7 +394,8 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     },
     plan,
     input: (i) => {
-      applyFreeCameraInput(free, i, () => void frame());
+      if (i.kind === 'look') lookFreeCamera(free, i);
+      else applyFreeCameraInput(free, i, () => void frame());
     },
     setSurfaces: (next) => {
       if (!s.disposed) setTargets(next);

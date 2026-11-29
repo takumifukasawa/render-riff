@@ -689,6 +689,13 @@ export function setSceneSurfacesStage3View(
     game: () => self.inputs,
     capturePose: () => capturePoseCameraRig(self.rig),
     settings,
+    cameras: () =>
+      [...self.cameras.views].map(([id, v]) => ({
+        id,
+        c2w: Array.from(v.cameraToWorld),
+        proj: Array.from(v.proj),
+        live: id === self.cameras.live,
+      })),
   });
 }
 

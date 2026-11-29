@@ -94,6 +94,11 @@ export type SceneCameras = {
   follow: Map<string, FollowState>;
   /** This frame's runtime poses of the entities evaluated (driven / moved / plain). */
   poses: Map<string, Mat4>;
+  /**
+   * G401: this frame's view of each virtual camera that can show one (a capture camera only with
+   * the capture on and a pose), for the Scene view's frustums (sent with the scene frame).
+   */
+  views: Map<string, CameraView>;
   blend: { from: Ref | null; to: string | null; w: number };
   /** The last from-view (kept when its camera disappears mid-blend). */
   fromView: CameraView | null;
@@ -115,6 +120,7 @@ export function createSceneCameras(): SceneCameras {
     orbit: new Map(),
     follow: new Map(),
     poses: new Map(),
+    views: new Map(),
     blend: { from: null, to: null, w: 1 },
     fromView: null,
     live: null,
@@ -368,8 +374,14 @@ export function updateSceneCameras(
 ): { view: CameraView; mode: CameraMode } {
   s.registry = registry;
   s.poses = new Map();
+  s.views = new Map();
   // movers update once per frame, also when their camera is not the live one (lag continuity)
   for (const v of s.virtuals) poseOf(s, v.entity.id, f);
+  for (const v of s.virtuals) {
+    if (v.kind === 'capture' && !(f.captureOn && f.capture.pose !== null)) continue;
+    const view = viewOf(s, v.entity.id, f);
+    if (view) s.views.set(v.entity.id, view);
+  }
   const eff = effectiveLive(s, f);
   const b = s.blend;
   if (b.to === null) {

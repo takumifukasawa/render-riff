@@ -4,25 +4,27 @@
  * keeps that one.
  *
  * Pointer on the picture (left button):
- * 1. On a gizmo handle (hit-tested in the editor against the shown frame's camera): drag moves
- *    the selected entity (live; one undo step on release; Escape cancels and restores; Cmd / Ctrl
- *    held = snap).
+ * 1. On a gizmo handle (hit-tested in the editor against the shown frame's camera): drag moves /
+ *    rotates (G401) the selected entity (live; one undo step on release; Escape cancels and
+ *    restores; Cmd / Ctrl held = snap).
  * 2. Elsewhere: a drag (> CLICK_SLOP_PX) orbits the scene camera as before; a click (no drag)
- *    picks the entity under the cursor, or clears the selection on empty space.
+ *    picks the icon (G401) or the entity under the cursor, or clears the selection on empty space.
+ * G401 Pilot: every camera drag (left / right / Shift, from press to release) and wheel step is
+ * reported through `navigate` (the pilot batches each gesture into one transaction).
  * Right drag or Shift+left drag = pan (as before); while the right button is held W A S D Q E
  * fly (scene-view-keys.ts). Wheel = zoom. Hovering a handle highlights it.
  *
- * Keys on the focused tab: scene-view-keys.ts (W Move tool, X world / local, Escape cancels a
- * drag). Keys this handler used get preventDefault (the panel then stops them from reaching the
+ * Keys on the focused tab: scene-view-keys.ts (W Move / E Rotate tool, X world / local, Escape
+ * cancels a drag, else `escape` (leave Pilot)). Keys this handler used get preventDefault (the panel then stops them from reaching the
  * window-level stage-3 pad).
  */
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import type { Stage3Input } from '../host/protocol';
 import { isEditableTarget } from '../stage3/view/input';
-import type { GizmoLayout, Handle, Ray, Snap } from './gizmo-math';
-import { hitGizmo } from './gizmo-math';
+import type { Ray, Snap, V2 } from './gizmo-math';
 import type { GizmoMove } from './gizmo-scene';
+import type { ToolHandle } from './gizmo-view';
 import { sceneViewKey } from './scene-view-keys';
 
 /** A press that moves less than this (CSS px) before release is a click (pick), not an orbit. */
@@ -34,18 +36,22 @@ export type SceneViewInputDeps = {
   /** The focusable tab root (keys). */
   root: HTMLElement;
   send(i: Stage3Input): void;
-  /** The gizmo's screen layout now (null: nothing selected / no frame). */
-  gizmo(): GizmoLayout | null;
+  /** The gizmo handle (move or rotate) under a point of the picture now (null: none). */
+  hit(at: V2): ToolHandle | null;
   /** The world ray under a point of the picture (CSS px inside it), null without a frame. */
   ray(x: number, y: number): Ray | null;
-  /** Start moving the selected entity with `handle` (null: cannot). */
-  beginMove(handle: Handle, ray: Ray): GizmoMove | null;
+  /** Start moving / rotating the selected entity with `handle` (null: cannot). */
+  beginMove(handle: ToolHandle, ray: Ray, at: V2): GizmoMove | null;
   /** A click (no drag) at a point: pick or clear. */
-  click(ray: Ray | null): void;
+  click(at: V2, ray: Ray | null): void;
   snap(): Snap;
   toggleSpace(): void;
   /** Hover / drag state for drawing. */
-  setHandles(hover: Handle | null, active: Handle | null): void;
+  setHandles(hover: ToolHandle | null, active: ToolHandle | null): void;
+  /** G401: a camera gesture began / ended, or a wheel step (Pilot batching). */
+  navigate?(what: 'press' | 'release' | 'wheel'): void;
+  /** G401: Escape with no gizmo drag (leave Pilot); true = it was used. */
+  escape?(): boolean;
 };
 
 type Press =
@@ -65,7 +71,7 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
   const { canvas, root } = d;
   let press: Press | null = null;
   let rmb = false;
-  let hover: Handle | null = null;
+  let hover: ToolHandle | null = null;
 
   const local = (e: { clientX: number; clientY: number }) => {
     const r = canvas.getBoundingClientRect();
@@ -73,7 +79,7 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
   };
   const snapOf = (e: { metaKey: boolean; ctrlKey: boolean }) =>
     e.metaKey || e.ctrlKey ? d.snap() : null;
-  const setHover = (h: Handle | null) => {
+  const setHover = (h: ToolHandle | null) => {
     if (h === hover) return;
     hover = h;
     canvas.style.cursor = h ? 'pointer' : '';
@@ -105,10 +111,9 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
     const at = local(e);
     if (e.button === 2) rmb = true;
     if (e.button === 0 && !e.shiftKey) {
-      const g = d.gizmo();
-      const h = g ? hitGizmo(g, at) : null;
+      const h = d.hit(at);
       const ray = h ? d.ray(at.x, at.y) : null;
-      const move = h && ray ? d.beginMove(h, ray) : null;
+      const move = h && ray ? d.beginMove(h, ray, at) : null;
       if (move) {
         press = { kind: 'move', id: e.pointerId, move, cancelled: false };
         capture(e.pointerId);
@@ -132,6 +137,7 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
         y: e.clientY,
         pan: e.button === 2 || e.shiftKey,
       };
+      d.navigate?.('press');
     }
     capture(e.pointerId);
   };
@@ -142,8 +148,7 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
   const onMove = (e: PointerEvent) => {
     const p = press;
     if (!p) {
-      const g = d.gizmo();
-      setHover(g ? hitGizmo(g, local(e)) : null);
+      setHover(d.hit(local(e)));
       return;
     }
     if (e.pointerId !== p.id) return;
@@ -151,13 +156,14 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
       if (p.cancelled) return;
       const at = local(e);
       const ray = d.ray(at.x, at.y);
-      if (ray) p.move.update(ray, snapOf(e));
+      if (ray) p.move.update(ray, snapOf(e), at);
       return;
     }
     if (p.kind === 'pending') {
       if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) <= CLICK_SLOP_PX) return;
       // a drag on empty space: orbit, from where it was pressed
       press = { kind: 'camera', id: p.id, x: e.clientX, y: e.clientY, pan: false };
+      d.navigate?.('press');
       sendDrag(e.clientX - p.x, e.clientY - p.y, false);
       return;
     }
@@ -177,24 +183,28 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
       press = null;
       if (p.kind === 'pending') {
         const at = local(e);
-        d.click(d.ray(at.x, at.y));
-      }
+        d.click(at, d.ray(at.x, at.y));
+      } else d.navigate?.('release');
     }
     release(e.pointerId);
   };
 
   // the pointer was taken away (window lost focus, capture released): keep what was done
+  const endCamera = () => {
+    if (press?.kind === 'camera') d.navigate?.('release');
+    press = null;
+  };
   const onLost = (e: PointerEvent) => {
     if (press && e.pointerId === press.id) {
       if (press.kind === 'move') finishMove(true);
-      else press = null;
+      else endCamera();
     }
     rmb = false;
   };
   const onCancel = (e: PointerEvent) => {
     if (press && e.pointerId === press.id) {
       if (press.kind === 'move') finishMove(false);
-      else press = null;
+      else endCamera();
     }
     rmb = false;
   };
@@ -203,6 +213,7 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
+    d.navigate?.('wheel');
     d.send({ kind: 'wheel', deltaY: e.deltaY });
   };
   const onContext = (e: MouseEvent) => e.preventDefault();
@@ -215,13 +226,17 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
       e.preventDefault();
       return;
     }
+    if (e.key === 'Escape' && !isEditableTarget(e.target) && d.escape?.()) {
+      e.preventDefault();
+      return;
+    }
     const a = sceneViewKey(e, isEditableTarget(e.target), rmb);
     if (!a) return;
     e.preventDefault();
     if (a.kind === 'input') d.send(a.input);
     else if (a.kind === 'command') execCommand(getWindowCommands(), a.command);
     else if (a.kind === 'toggleSpace') d.toggleSpace();
-    // 'tool' (W): the Move tool is the only tool and always on; 'swallow': nothing
+    // 'swallow': nothing
   };
   const onBlur = () => {
     rmb = false;
@@ -242,6 +257,7 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
     dragging: () => press?.kind === 'move',
     detach: () => {
       if (press?.kind === 'move') finishMove(true);
+      else endCamera();
       press = null;
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);

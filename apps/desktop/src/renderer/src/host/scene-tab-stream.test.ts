@@ -252,5 +252,10 @@ describe('scene tab stream (SC08)', () => {
     expect(readSceneFrameCamera({ ...cam, width: 0 })).toBeNull();
     expect(readSceneFrameCamera('x')).toBeNull();
     expect(readSceneFrameCamera(cam)).toEqual(cam);
+    // G401: the cameras of the frame; a malformed entry is dropped, the frame stays
+    const v = { id: 'vc', c2w: id, proj: id, live: true };
+    expect(
+      readSceneFrameCamera({ ...cam, cameras: [v, { id: 'bad', c2w: id.slice(1), proj: id }, 3] }),
+    ).toEqual({ ...cam, cameras: [v] });
   });
 });

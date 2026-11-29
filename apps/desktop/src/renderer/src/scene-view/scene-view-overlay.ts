@@ -1,0 +1,226 @@
+/**
+ * EDITOR window, Scene view tab (SC04, G401): the overlay over the streamed picture and its input,
+ * attached by the panel (SceneViewPanel.tsx). On every frame / scene / selection / settings /
+ * pilot change it redraws, from the camera of the frame on screen:
+ *
+ * - the light / camera helpers (helper-gizmos.ts; cameras at their runtime pose sent with the
+ *   frame, the piloted actor's own frustum hidden), the selection box, the actor icons
+ *   (scene-icons.ts), and the transform gizmo of the tool (move arrows / rotate rings) on the
+ *   selected authored entity (not on the piloted one). Gizmos off = none of them.
+ * - input (scene-view-input.ts): gizmo handles first, then icons (a click selects), then the
+ *   meshes; Pilot (pilot.ts) gets the navigation gestures and each frame; Escape leaves it.
+ *
+ * Plain functions; `gizmoView` keeps what was drawn (input + test hook).
+ */
+import type { Mat4 } from '@render-riff/scene';
+import { entityItems, selectedEntityIds } from '../hierarchy/hierarchy-state';
+import { appSceneRegistry } from '../scene/app-registry';
+import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
+import { subscribeEditorSceneView } from '../scene/use-editor-scene';
+import {
+  getAppSelection,
+  getSelection,
+  setSelection,
+  subscribeSelection,
+} from '../selection/selection';
+import { sendStage3 } from '../stage3/stage3-shell';
+import { drawOverlay } from './gizmo-draw';
+import {
+  boxCorners,
+  gizmoLayout,
+  hitGizmo,
+  pickEntity,
+  translationOf,
+  type V3,
+} from './gizmo-math';
+import {
+  beginGizmoMove,
+  beginGizmoRotate,
+  gizmoTargetOf,
+  highlightOf,
+  pickablesOf,
+  sceneWorlds,
+} from './gizmo-scene';
+import { getGizmoSettingsStore, setGizmoSettings, subscribeGizmoSettings } from './gizmo-settings';
+import { gizmoView, rayAt, viewCameraOf } from './gizmo-view';
+import { frustumLines, lightHelpers, type HelperLine } from './helper-gizmos';
+import { framePilot, navPilot, scenePilot, stopPilot, subscribePilot } from './pilot';
+import { getAppPilot } from './pilot-boot';
+import { hitRing, isRingHandle, rotateLayout } from './rotate-math';
+import { hitIcon, iconLayouts, sceneIconsOf } from './scene-icons';
+import type { SceneTabClient } from './scene-tab-client';
+import {
+  statusSceneTabClient,
+  subscribeFramesSceneTabClient,
+  subscribeSceneTabClient,
+} from './scene-tab-client';
+import { attachSceneViewInput } from './scene-view-input';
+
+export type SceneViewOverlayDeps = {
+  client: SceneTabClient;
+  /** The focusable tab root (keys). */
+  root: HTMLElement;
+  /** The picture (pointer events). */
+  canvas: HTMLCanvasElement;
+  /** The 2D overlay canvas over it. */
+  overlay: HTMLCanvasElement;
+};
+
+export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
+  const { client: c, root: el, canvas, overlay: over } = d;
+  const settings = getGizmoSettingsStore();
+  const sel = getAppSelection();
+  const pilot = getAppPilot();
+  const store = () => getEditorScene()?.store ?? null;
+  const selectedId = () => selectedEntityIds(getSelection(sel))[0] ?? null;
+
+  const redraw = () => {
+    const r = canvas.getBoundingClientRect();
+    gizmoView.rect = { left: r.left, top: r.top, width: r.width, height: r.height };
+    const live = statusSceneTabClient(c) === 'live';
+    const vc = live ? viewCameraOf(c.camera, gizmoView.rect) : null;
+    gizmoView.vc = vc;
+    const dpr = window.devicePixelRatio || 1;
+    const pw = Math.max(1, Math.round(r.width * dpr));
+    const ph = Math.max(1, Math.round(r.height * dpr));
+    if (over.width !== pw) over.width = pw;
+    if (over.height !== ph) over.height = ph;
+    const g = over.getContext('2d');
+    const s = store();
+    let layout = null;
+    let rotate = null;
+    let box = null;
+    let target: string | null = null;
+    let icons: typeof gizmoView.icons = [];
+    const helpers: HelperLine[] = [];
+    const id = selectedId();
+    if (s && vc && settings.state.gizmos) {
+      const { scene, runtime } = s.doc;
+      const worlds = sceneWorlds(scene, runtime);
+      const piloted = pilot.id;
+      const t = gizmoTargetOf(scene, worlds, id === piloted ? null : id, settings.state.space);
+      const hl = highlightOf(scene, runtime, worlds, id);
+      box = hl ? boxCorners(hl) : null;
+      if (t && settings.state.tool === 'rotate') rotate = rotateLayout(vc, t.position, t.basis);
+      else if (t) layout = gizmoLayout(vc, t.position, t.basis);
+      target = t?.id ?? null;
+      // the cameras where the Game view has them this frame (runtime poses)
+      const at = new Map<string, V3>();
+      for (const v of c.camera?.cameras ?? []) {
+        at.set(v.id, translationOf(v.c2w));
+        if (v.id !== piloted) helpers.push(...frustumLines(v.c2w, v.proj, v.live));
+      }
+      for (const e of [...scene.entities, ...runtime.entities]) {
+        const w: Mat4 | undefined = worlds.get(e.id);
+        if (w && e.id !== piloted) helpers.push(...lightHelpers(e, w, e.id === id, vc));
+      }
+      icons = iconLayouts(vc, sceneIconsOf(scene, runtime, worlds, appSceneRegistry, at, piloted));
+    }
+    gizmoView.layout = layout;
+    gizmoView.rotate = rotate;
+    gizmoView.icons = icons;
+    gizmoView.helpers = helpers;
+    gizmoView.target = target;
+    if (!g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // V401: Gizmos off = no transform gizmo / selection box / helpers / icons either
+    drawOverlay(g, vc, {
+      box,
+      gizmo: layout,
+      rotate,
+      helpers,
+      icons,
+      selected: id,
+      hover: gizmoView.hover,
+      active: gizmoView.active,
+    });
+  };
+
+  const input = attachSceneViewInput({
+    canvas,
+    root: el,
+    send: (i) => sendStage3({ type: 'scene.input', input: i }),
+    hit: (at) => {
+      if (gizmoView.rotate) return hitRing(gizmoView.rotate, at);
+      return gizmoView.layout ? hitGizmo(gizmoView.layout, at) : null;
+    },
+    ray: (x, y) => rayAt(gizmoView, x, y),
+    beginMove: (handle, ray, at) => {
+      const s = store();
+      if (!s) return null;
+      const worlds = sceneWorlds(s.doc.scene, s.doc.runtime);
+      const id = selectedId();
+      if (id === pilot.id) return null;
+      const t = gizmoTargetOf(s.doc.scene, worlds, id, settings.state.space);
+      if (!t) return null;
+      if (!isRingHandle(handle)) return beginGizmoMove(s, t, handle, ray, worlds);
+      const ring = gizmoView.rotate?.rings.find((x) => x.handle === handle);
+      return ring && gizmoView.vc
+        ? beginGizmoRotate(s, t, ring, gizmoView.vc, ray, at, worlds)
+        : null;
+    },
+    click: (at, ray) => {
+      const s = store();
+      if (!s) return;
+      // G401: icons first (drawn over the picture, no depth test), then the meshes
+      const icon = hitIcon(gizmoView.icons, at);
+      if (icon) {
+        setSelection(sel, entityItems([icon]));
+        return;
+      }
+      if (!ray) return;
+      const worlds = sceneWorlds(s.doc.scene, s.doc.runtime);
+      const hit = pickEntity(ray, pickablesOf(s.doc.scene, s.doc.runtime, worlds));
+      // Unity: a click on empty space clears the selection
+      setSelection(sel, hit ? entityItems([hit.id]) : []);
+    },
+    snap: () => ({ step: settings.state.snap, space: settings.state.space }),
+    toggleSpace: () =>
+      setGizmoSettings(settings, { space: settings.state.space === 'world' ? 'local' : 'world' }),
+    setHandles: (hover, active) => {
+      gizmoView.hover = hover;
+      gizmoView.active = active;
+      redraw();
+    },
+    navigate: (what) => navPilot(pilot, what),
+    escape: () => {
+      if (pilot.id === null) return false;
+      stopPilot(pilot);
+      return true;
+    },
+  });
+  const onFrame = () => {
+    framePilot(pilot, c.camera);
+    redraw();
+  };
+  const onScene = () => {
+    scenePilot(pilot);
+    redraw();
+  };
+  const offs = [
+    subscribeFramesSceneTabClient(c, onFrame),
+    subscribeSceneTabClient(c, redraw),
+    subscribeEditorSceneView(store, onEditorSceneReady, onScene),
+    subscribeSelection(sel, redraw),
+    subscribeGizmoSettings(settings, redraw),
+    subscribePilot(pilot, redraw),
+  ];
+  const ro = new ResizeObserver(redraw);
+  ro.observe(canvas);
+  redraw();
+  return () => {
+    input.detach();
+    stopPilot(pilot);
+    for (const off of offs) off();
+    ro.disconnect();
+    gizmoView.rect = null;
+    gizmoView.vc = null;
+    gizmoView.layout = null;
+    gizmoView.rotate = null;
+    gizmoView.icons = [];
+    gizmoView.helpers = [];
+    gizmoView.target = null;
+    gizmoView.hover = null;
+    gizmoView.active = null;
+  };
+}

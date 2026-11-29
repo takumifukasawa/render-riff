@@ -1,0 +1,325 @@
+/**
+ * EDITOR window, Scene view tab (G401, decision 0015 addendum Q69): Pilot and Align to View.
+ *
+ * - **Pilot** (`sceneView.pilot`): with a camera or a light selected, the Scene view looks through
+ *   it: the scene camera's eye goes to the actor's world position looking along its local -Z, fov =
+ *   the camera's lens (`fov`, vertical degrees; Camera / Virtual Camera) or `PILOT_LIGHT_FOV` for a
+ *   light (sent as `scene.input` `look`). While piloting, Scene view navigation writes the actor's
+ *   transform: one coalescing transaction per navigation GESTURE (a left / right / Shift drag from
+ *   press to release, a run of wheel steps ended by `WHEEL_QUIET_MS` without one; the fly keys
+ *   only work while the right button is held, so they are inside that press), updated from the
+ *   camera of each frame that arrives during the gesture and committed with the first frame after
+ *   it ended (or `END_TIMEOUT_MS` later). An unchanged pose records nothing. The free camera has
+ *   no roll and a pitch within +-85 deg: piloting an actor that has roll / looks straight down
+ *   writes the levelled pose on the first navigation (documented in decision 0015).
+ *   The piloted actor's own gizmo / icon are hidden. An edit from elsewhere (undo, the inspector)
+ *   moves the view with it. Leaving (Escape in the tab, the button / command again, the actor
+ *   deleted or a new scene) restores the Scene view's fov; the camera stays where it is.
+ * - A runtime-driven actor (the iPhone Camera: its transform follows the capture) cannot be
+ *   piloted (`pilotTargetOf` gives the reason).
+ * - **Align to View** (`sceneView.alignToView`): the selected authored actor's transform becomes the
+ *   current Scene view camera's pose (position + rotation, scale kept): one undo step.
+ *
+ * Plain data + functions.
+ */
+import {
+  DEFAULT_CAMERA_FOV,
+  drivenBy,
+  type Entity,
+  type Mat4,
+  type Scene,
+  type SceneRegistry,
+} from '@render-riff/scene';
+import type { Stage3Input } from '../host/protocol';
+import type { SceneFrameCamera } from '../host/scene-tab-stream';
+import { beginValueDrag, isAuthored, setEntityValue, type ValueDrag } from '../scene/scene-edits';
+import type { EditorScene } from '../scene/scene-store';
+import { inv4, mul4, translationOf, type V3 } from './gizmo-math';
+import { sceneWorlds } from './gizmo-scene';
+import { quatFromMatrix, type Quat } from './rotate-math';
+
+/** A piloted light's fov (vertical degrees). */
+export const PILOT_LIGHT_FOV = 60;
+/** The Scene view's own fov (restored when leaving; = the free camera's FREE_FOV_DEG). */
+export const SCENE_VIEW_FOV = 40;
+/** The orbit point ahead of a piloted actor (m): a drag orbits it, the wheel moves towards it. */
+export const PILOT_DISTANCE = 2;
+/** A wheel gesture ends after this quiet time (ms). */
+export const WHEEL_QUIET_MS = 300;
+/** A gesture that ended commits with the next frame, at the latest after this (ms). */
+export const END_TIMEOUT_MS = 500;
+
+export type PilotCheck = { ok: true; fov: number } | { ok: false; reason: string };
+
+export const PILOT_REASON_NONE = 'Select a camera or a light to pilot';
+export const PILOT_REASON_DRIVEN =
+  'The iPhone Camera follows the capture (runtime-driven): it cannot be piloted';
+
+/** Can `id` be piloted, and with which fov. */
+export function pilotTargetOf(
+  scene: Scene,
+  registry: SceneRegistry,
+  id: string | null,
+): PilotCheck {
+  const e = id === null ? undefined : scene.entities.find((x) => x.id === id);
+  if (!e) return { ok: false, reason: PILOT_REASON_NONE };
+  const isCamera =
+    registry.actors.get(e.actor.type)?.camera !== undefined || e.actor.type === 'camera';
+  if (!isCamera && e.actor.type !== 'light') return { ok: false, reason: PILOT_REASON_NONE };
+  if (drivenBy(registry, e) !== undefined) return { ok: false, reason: PILOT_REASON_DRIVEN };
+  if (e.actor.type === 'light') return { ok: true, fov: PILOT_LIGHT_FOV };
+  const fov = e.actor.data['fov'];
+  return {
+    ok: true,
+    fov: typeof fov === 'number' && Number.isFinite(fov) ? fov : DEFAULT_CAMERA_FOV,
+  };
+}
+
+/** The world pose of an actor: eye + forward (local -Z, unit). */
+export function actorLook(world: ArrayLike<number>): { eye: V3; forward: V3 } | null {
+  const f: V3 = [-world[8]!, -world[9]!, -world[10]!];
+  const l = Math.hypot(f[0], f[1], f[2]);
+  if (!(l > 1e-12)) return null;
+  return { eye: translationOf(world), forward: [f[0] / l, f[1] / l, f[2] / l] };
+}
+
+/** The frame camera's camera-to-world (null: singular). */
+export function frameCameraToWorld(cam: SceneFrameCamera): Float64Array | null {
+  return inv4(cam.view);
+}
+
+/**
+ * The local transform that puts entity `e` at the world pose `c2w` (rigid; `e`'s scale kept):
+ * a root = c2w's translation + rotation; a child = inverse parent world x c2w.
+ */
+export function transformForPose(
+  e: Entity,
+  parentWorld: ArrayLike<number> | null,
+  c2w: ArrayLike<number>,
+): { t: [number, number, number]; r: Quat; s: [number, number, number] } | null {
+  let m: ArrayLike<number> = c2w;
+  if (parentWorld) {
+    const inv = inv4(parentWorld);
+    if (!inv) return null;
+    m = mul4(inv, c2w);
+  }
+  const t = translationOf(m);
+  const r = quatFromMatrix(m);
+  if (![...t, ...r].every(Number.isFinite)) return null;
+  return { t, r, s: [...e.transform.s] as [number, number, number] };
+}
+
+export type PilotDeps = {
+  store: () => EditorScene | null;
+  registry: SceneRegistry;
+  send: (i: Stage3Input) => void;
+  setTimer?: (cb: () => void, ms: number) => unknown;
+  clearTimer?: (h: unknown) => void;
+};
+
+type Gesture = {
+  vd: ValueDrag;
+  /** Pointer presses in progress + 1 while a wheel run is open. */
+  presses: number;
+  wheel: boolean;
+  wheelTimer: unknown;
+  /** Ended: commit with the next frame (or at the timeout). */
+  ending: boolean;
+  endTimer: unknown;
+  moved: boolean;
+};
+
+export type Pilot = {
+  readonly deps: Required<PilotDeps>;
+  /** The piloted actor (null: not piloting). */
+  id: string | null;
+  gesture: Gesture | null;
+  /** The actor's world pose we last sent or wrote (to tell an edit from elsewhere). */
+  last: { eye: V3; forward: V3 } | null;
+  readonly listeners: Set<() => void>;
+};
+
+export function createPilot(d: PilotDeps): Pilot {
+  return {
+    deps: {
+      ...d,
+      setTimer: d.setTimer ?? ((cb, ms) => setTimeout(cb, ms)),
+      clearTimer: d.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>)),
+    },
+    id: null,
+    gesture: null,
+    last: null,
+    listeners: new Set(),
+  };
+}
+
+const notify = (p: Pilot) => {
+  for (const l of [...p.listeners]) l();
+};
+
+export function subscribePilot(p: Pilot, cb: () => void): () => void {
+  p.listeners.add(cb);
+  return () => void p.listeners.delete(cb);
+}
+
+function worldOf(s: EditorScene, id: string): Mat4 | null {
+  return sceneWorlds(s.doc.scene, s.doc.runtime).get(id) ?? null;
+}
+
+const near = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-5;
+
+/** Look through `id` (true: piloting it now). */
+export function startPilot(p: Pilot, id: string): boolean {
+  const s = p.deps.store();
+  if (!s) return false;
+  const check = pilotTargetOf(s.doc.scene, p.deps.registry, id);
+  const world = check.ok ? worldOf(s, id) : null;
+  const look = world && actorLook(world);
+  if (!check.ok || !look) return false;
+  if (p.id !== null && p.id !== id) finishGesture(p, true);
+  p.id = id;
+  p.last = look;
+  p.deps.send({ kind: 'look', ...look, distance: PILOT_DISTANCE, fovYDeg: check.fov });
+  notify(p);
+  return true;
+}
+
+/** Leave pilot mode (an open gesture commits what it did). */
+export function stopPilot(p: Pilot): void {
+  if (p.id === null) return;
+  finishGesture(p, true);
+  p.id = null;
+  p.last = null;
+  p.deps.send({ kind: 'look', fovYDeg: SCENE_VIEW_FOV });
+  notify(p);
+}
+
+function finishGesture(p: Pilot, commit: boolean): void {
+  const g = p.gesture;
+  if (!g) return;
+  p.gesture = null;
+  p.deps.clearTimer(g.wheelTimer);
+  p.deps.clearTimer(g.endTimer);
+  if (commit && g.moved) g.vd.end();
+  else g.vd.cancel();
+}
+
+function openGesture(p: Pilot): Gesture | null {
+  if (p.gesture) {
+    // a new input before the last one committed: same gesture
+    p.deps.clearTimer(p.gesture.endTimer);
+    p.gesture.ending = false;
+    return p.gesture;
+  }
+  const s = p.deps.store();
+  if (!s || p.id === null || !isAuthored(s.doc.scene, p.id)) return null;
+  const vd = beginValueDrag(s, p.id, ['transform'], 'Pilot');
+  if (!vd) return null;
+  p.gesture = {
+    vd,
+    presses: 0,
+    wheel: false,
+    wheelTimer: null,
+    ending: false,
+    endTimer: null,
+    moved: false,
+  };
+  return p.gesture;
+}
+
+function maybeEnd(p: Pilot): void {
+  const g = p.gesture;
+  if (!g || g.presses > 0 || g.wheel) return;
+  g.ending = true;
+  p.deps.clearTimer(g.endTimer);
+  g.endTimer = p.deps.setTimer(() => {
+    if (p.gesture === g) finishGesture(p, true);
+  }, END_TIMEOUT_MS);
+}
+
+/**
+ * Scene view navigation while piloting: `press` / `release` = a camera drag (left, right or Shift)
+ * begins / ends; `wheel` = one wheel step (the run ends after WHEEL_QUIET_MS).
+ */
+export function navPilot(p: Pilot, what: 'press' | 'release' | 'wheel'): void {
+  if (p.id === null) return;
+  if (what === 'release') {
+    const g = p.gesture;
+    if (!g) return;
+    g.presses = Math.max(0, g.presses - 1);
+    maybeEnd(p);
+    return;
+  }
+  const g = openGesture(p);
+  if (!g) return;
+  if (what === 'press') g.presses++;
+  else {
+    g.wheel = true;
+    p.deps.clearTimer(g.wheelTimer);
+    g.wheelTimer = p.deps.setTimer(() => {
+      if (p.gesture !== g) return;
+      g.wheel = false;
+      maybeEnd(p);
+    }, WHEEL_QUIET_MS);
+  }
+}
+
+/** A frame arrived (its camera): during a gesture the actor takes that pose. */
+export function framePilot(p: Pilot, cam: SceneFrameCamera | null): void {
+  const g = p.gesture;
+  const s = p.deps.store();
+  if (!g || !cam || !s || p.id === null) return;
+  const e = s.doc.scene.entities.find((x) => x.id === p.id);
+  const c2w = frameCameraToWorld(cam);
+  if (e && c2w) {
+    const look = actorLook(c2w);
+    const parent = e.parent === null ? null : worldOf(s, e.parent);
+    const tr = transformForPose(e, parent, c2w);
+    if (
+      look &&
+      tr &&
+      !(p.last && near(look.eye, p.last.eye) && near(look.forward, p.last.forward))
+    ) {
+      g.moved = true;
+      p.last = look;
+      g.vd.update(tr);
+    }
+  }
+  if (g.ending) finishGesture(p, true);
+}
+
+/**
+ * The scene changed (not by our gesture): the piloted actor gone = leave; moved from elsewhere
+ * (undo, the inspector) = the view follows.
+ */
+export function scenePilot(p: Pilot): void {
+  if (p.id === null || p.gesture) return;
+  const s = p.deps.store();
+  if (!s) return;
+  const check = pilotTargetOf(s.doc.scene, p.deps.registry, p.id);
+  const world = check.ok ? worldOf(s, p.id) : null;
+  const look = world && actorLook(world);
+  if (!check.ok || !look) {
+    stopPilot(p);
+    return;
+  }
+  if (p.last && near(look.eye, p.last.eye) && near(look.forward, p.last.forward)) return;
+  p.last = look;
+  p.deps.send({ kind: 'look', ...look, distance: PILOT_DISTANCE, fovYDeg: check.fov });
+}
+
+/** Align to View: the actor's transform = the Scene view camera's pose (one undo step). */
+export function alignToView(
+  s: EditorScene,
+  registry: SceneRegistry,
+  id: string | null,
+  cam: SceneFrameCamera | null,
+): boolean {
+  if (id === null || !cam || !isAuthored(s.doc.scene, id)) return false;
+  const e = s.doc.scene.entities.find((x) => x.id === id)!;
+  if (drivenBy(registry, e) !== undefined) return false;
+  const c2w = frameCameraToWorld(cam);
+  const parent = e.parent === null ? null : worldOf(s, e.parent);
+  const tr = c2w && transformForPose(e, parent, c2w);
+  return tr ? setEntityValue(s, id, ['transform'], tr, 'Align to View') : false;
+}

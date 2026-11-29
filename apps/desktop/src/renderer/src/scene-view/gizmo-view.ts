@@ -1,7 +1,7 @@
 /**
  * EDITOR window, Scene view tab (SC04): what the tab's overlay last drew, per page (the panel
  * writes it on every redraw), so the input controller and the test hook read the same geometry
- * the user sees. Plain data.
+ * the user sees. G401: + the rotate gizmo, the actor icons and the piloted actor. Plain data.
  */
 import {
   createViewCamera,
@@ -15,22 +15,37 @@ import {
   type ViewCamera,
 } from './gizmo-math';
 import type { SceneFrameCamera } from '../host/scene-tab-stream';
+import { ringGrabPoint, type RingHandle, type RotateLayout } from './rotate-math';
+import type { IconLayout } from './scene-icons';
+import type { HelperLine } from './helper-gizmos';
+
+/** A handle of the move (axes / planes) or the rotate gizmo (rings). */
+export type ToolHandle = Handle | RingHandle;
 
 export type GizmoView = {
   /** The picture's box in client CSS px (null: not mounted). */
   rect: { left: number; top: number; width: number; height: number } | null;
   vc: ViewCamera | null;
   layout: GizmoLayout | null;
+  /** G401: the rotate gizmo (the Rotate tool), else null. */
+  rotate: RotateLayout | null;
+  /** G401: the actor icons drawn (far to near). */
+  icons: IconLayout[];
+  /** G401: the light / camera helper lines drawn. */
+  helpers: HelperLine[];
   /** The entity the gizmo is on. */
   target: string | null;
-  hover: Handle | null;
-  active: Handle | null;
+  hover: ToolHandle | null;
+  active: ToolHandle | null;
 };
 
 export const gizmoView: GizmoView = {
   rect: null,
   vc: null,
   layout: null,
+  rotate: null,
+  icons: [],
+  helpers: [],
   target: null,
   hover: null,
   active: null,
@@ -56,11 +71,20 @@ export function clientPoint(v: GizmoView, world: V3): V2 | null {
   return p ? { x: v.rect.left + p.x, y: v.rect.top + p.y } : null;
 }
 
-export function clientHandles(v: GizmoView): Partial<Record<Handle, V2>> | null {
-  const g = v.layout;
+export function clientHandles(v: GizmoView): Partial<Record<ToolHandle, V2>> | null {
   const r = v.rect;
+  if (r && v.rotate) {
+    // G401: a point on each ring's drawn half (where a mouse grabs it)
+    const out: Partial<Record<ToolHandle, V2>> = {};
+    for (const ring of v.rotate.rings) {
+      const p = ringGrabPoint(ring);
+      if (p) out[ring.handle] = { x: r.left + p.x, y: r.top + p.y };
+    }
+    return out;
+  }
+  const g = v.layout;
   if (!g || !r) return null;
-  const out: Partial<Record<Handle, V2>> = {};
+  const out: Partial<Record<ToolHandle, V2>> = {};
   for (const ax of g.axes) {
     if (!ax.visible) continue;
     // 75 % along the shaft (before the head)
@@ -76,5 +100,14 @@ export function clientHandles(v: GizmoView): Partial<Record<Handle, V2>> | null 
       y: r.top + pl.quad.reduce((s, p) => s + p.y, 0) / 4,
     };
   }
+  return out;
+}
+
+/** G401 test hook: each drawn icon's centre in client CSS px. */
+export function clientIcons(v: GizmoView): Record<string, V2> {
+  const r = v.rect;
+  const out: Record<string, V2> = {};
+  if (!r) return out;
+  for (const i of v.icons) out[i.id] = { x: r.left + i.x, y: r.top + i.y };
   return out;
 }

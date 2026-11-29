@@ -1,0 +1,286 @@
+// G401: Pilot (look through a camera / light; navigation writes the actor's transform, ONE
+// transaction per navigation gesture, not per frame), what can be piloted (the runtime-driven
+// iPhone Camera cannot), leaving, following an edit from elsewhere, Align to View (one undo step),
+// and the rotate gizmo against the document (one undo step, Escape restores).
+import { describe, expect, it, vi } from 'vitest';
+import {
+  actorDefaultData,
+  composeTRS,
+  rotationFromZ,
+  type Entity,
+  type Scene,
+} from '@render-riff/scene';
+import type { Stage3Input } from '../host/protocol';
+import type { SceneFrameCamera } from '../host/scene-tab-stream';
+import { appSceneRegistry } from '../scene/app-registry';
+import { setEntityValue } from '../scene/scene-edits';
+import { createEditorScene, editorSceneBusy, undoEditorScene } from '../scene/scene-store';
+import { invert, lookAtCameraToWorld } from '../stage3/camera/mat4';
+import { createViewCamera, screenRay, WORLD_BASIS, type V3 } from './gizmo-math';
+import { beginGizmoRotate, gizmoTargetOf, sceneWorlds } from './gizmo-scene';
+import {
+  actorLook,
+  alignToView,
+  createPilot,
+  framePilot,
+  navPilot,
+  PILOT_LIGHT_FOV,
+  PILOT_REASON_DRIVEN,
+  pilotTargetOf,
+  scenePilot,
+  SCENE_VIEW_FOV,
+  startPilot,
+  stopPilot,
+  WHEEL_QUIET_MS,
+} from './pilot';
+import { ringGrabPoint, rotateLayout, ROTATE } from './rotate-math';
+
+const ent = (
+  id: string,
+  actor: Entity['actor'],
+  t: V3 = [0, 0, 0],
+  parent: string | null = null,
+): Entity => ({
+  id,
+  name: id,
+  parent,
+  transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor,
+  components: {},
+});
+const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
+/** The registry's default data of a type (sub-type), so every op validates. */
+const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
+  ({ ...actorDefaultData(appSceneRegistry, type, sub), ...extra }) as Entity['actor']['data'];
+const camAt = (eye: V3, target: V3): SceneFrameCamera => ({
+  view: Array.from(invert(lookAtCameraToWorld(eye, target))),
+  proj: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -1, 0, 0, -0.1, 0],
+  width: 800,
+  height: 450,
+});
+const r6 = (a: readonly number[]) => a.map((v) => +v.toFixed(5) + 0);
+
+function setup() {
+  const vcam = ent(
+    'vc',
+    { type: 'virtualCamera', data: data('virtualCamera', undefined, { fov: 50 }) },
+    [0, 1, 4],
+  );
+  const sun = ent('sun', { type: 'light', sub: 'directional', data: data('light', 'directional') });
+  const iph = ent('iph', { type: 'iphoneCamera', data: data('iphoneCamera') });
+  const cube = ent('cube', { type: 'mesh', sub: 'cube', data: data('mesh', 'cube') });
+  const parent: Entity = {
+    ...ent('p', { type: 'empty', data: data('empty') }),
+    transform: { t: [2, 0, 0], r: [0, Math.SQRT1_2, 0, Math.SQRT1_2], s: [1, 1, 1] },
+  };
+  const child = ent(
+    'child',
+    { type: 'virtualCamera', data: data('virtualCamera') },
+    [0, 0, 1],
+    'p',
+  );
+  const store = createEditorScene('main', scene(vcam, sun, iph, cube, parent, child));
+  const sent: Stage3Input[] = [];
+  vi.useFakeTimers();
+  const pilot = createPilot({
+    store: () => store,
+    registry: appSceneRegistry,
+    send: (i) => sent.push(i),
+  });
+  return { store, sent, pilot };
+}
+const tOf = (s: ReturnType<typeof setup>['store'], id: string) =>
+  s.doc.scene.entities.find((e) => e.id === id)!.transform;
+
+describe('pilot (G401)', () => {
+  it('what can be piloted: cameras (lens fov), lights (60 deg); not the iPhone Camera, not a mesh', () => {
+    const { store } = setup();
+    const sc = store.doc.scene;
+    expect(pilotTargetOf(sc, appSceneRegistry, 'vc')).toEqual({ ok: true, fov: 50 });
+    expect(pilotTargetOf(sc, appSceneRegistry, 'child')).toEqual({ ok: true, fov: 40 });
+    expect(pilotTargetOf(sc, appSceneRegistry, 'sun')).toEqual({ ok: true, fov: PILOT_LIGHT_FOV });
+    expect(pilotTargetOf(sc, appSceneRegistry, 'iph')).toEqual({
+      ok: false,
+      reason: PILOT_REASON_DRIVEN,
+    });
+    expect(pilotTargetOf(sc, appSceneRegistry, 'cube').ok).toBe(false);
+    expect(pilotTargetOf(sc, appSceneRegistry, null).ok).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('start: the view looks through the actor (eye, -Z, fov); leave restores the fov', () => {
+    const { sent, pilot } = setup();
+    expect(startPilot(pilot, 'iph')).toBe(false);
+    expect(startPilot(pilot, 'vc')).toBe(true);
+    expect(sent.at(-1)).toMatchObject({ kind: 'look', eye: [0, 1, 4], fovYDeg: 50 });
+    expect(r6((sent.at(-1) as { forward: number[] }).forward)).toEqual([0, 0, -1]);
+    stopPilot(pilot);
+    expect(pilot.id).toBeNull();
+    expect(sent.at(-1)).toEqual({ kind: 'look', fovYDeg: SCENE_VIEW_FOV });
+    vi.useRealTimers();
+  });
+
+  it('a drag gesture = ONE undo step however many frames; committed with the frame after release', () => {
+    const { store, pilot } = setup();
+    startPilot(pilot, 'vc');
+    const undo0 = store.doc.undo.length;
+    navPilot(pilot, 'press');
+    expect(editorSceneBusy(store)).toBe(true); // other edits are refused meanwhile (R412)
+    for (let i = 1; i <= 5; i++) framePilot(pilot, camAt([i * 0.1, 1, 4], [i * 0.1, 1, 0]));
+    expect(r6(tOf(store, 'vc').t)).toEqual([0.5, 1, 4]);
+    navPilot(pilot, 'release');
+    expect(editorSceneBusy(store)).toBe(true); // waits for the frame after the last input
+    framePilot(pilot, camAt([0.6, 1, 4], [0.6, 1, 0]));
+    expect(editorSceneBusy(store)).toBe(false);
+    expect(store.doc.undo.length).toBe(undo0 + 1);
+    expect(r6(tOf(store, 'vc').t)).toEqual([0.6, 1, 4]);
+    // a second gesture is a second step; looking down -x now: rotation written too
+    navPilot(pilot, 'press');
+    framePilot(pilot, camAt([0.6, 1, 4], [-1, 1, 4]));
+    navPilot(pilot, 'release');
+    vi.advanceTimersByTime(600); // no frame came: the timeout commits
+    expect(store.doc.undo.length).toBe(undo0 + 2);
+    const w = sceneWorlds(store.doc.scene, store.doc.runtime).get('vc')!;
+    expect(r6(actorLook(w)!.forward)).toEqual([-1, 0, 0]);
+    undoEditorScene(store);
+    undoEditorScene(store);
+    expect(r6(tOf(store, 'vc').t)).toEqual([0, 1, 4]);
+    vi.useRealTimers();
+  });
+
+  it('wheel steps form one gesture ended by the quiet time; an unchanged pose records nothing', () => {
+    const { store, pilot } = setup();
+    startPilot(pilot, 'vc');
+    const undo0 = store.doc.undo.length;
+    navPilot(pilot, 'wheel');
+    framePilot(pilot, camAt([0, 1, 3.9], [0, 1, 0]));
+    vi.advanceTimersByTime(WHEEL_QUIET_MS / 2);
+    navPilot(pilot, 'wheel');
+    framePilot(pilot, camAt([0, 1, 3.8], [0, 1, 0]));
+    vi.advanceTimersByTime(WHEEL_QUIET_MS + 10);
+    framePilot(pilot, camAt([0, 1, 3.8], [0, 1, 0]));
+    expect(store.doc.undo.length).toBe(undo0 + 1);
+    expect(r6(tOf(store, 'vc').t)).toEqual([0, 1, 3.8]);
+    // a press without any change: nothing recorded
+    navPilot(pilot, 'press');
+    framePilot(pilot, camAt([0, 1, 3.8], [0, 1, 0]));
+    navPilot(pilot, 'release');
+    framePilot(pilot, camAt([0, 1, 3.8], [0, 1, 0]));
+    expect(store.doc.undo.length).toBe(undo0 + 1);
+    expect(editorSceneBusy(store)).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('a child is written in its parent space; an edit from elsewhere moves the view; deleted = leave', () => {
+    const { store, sent, pilot } = setup();
+    startPilot(pilot, 'child');
+    navPilot(pilot, 'press');
+    framePilot(pilot, camAt([3, 0, 0], [3, 0, -5]));
+    navPilot(pilot, 'release');
+    framePilot(pilot, camAt([3, 0, 0], [3, 0, -5]));
+    const w = sceneWorlds(store.doc.scene, store.doc.runtime).get('child')!;
+    expect(r6(actorLook(w)!.eye)).toEqual([3, 0, 0]);
+    expect(r6(actorLook(w)!.forward)).toEqual([0, 0, -1]);
+    const n = sent.length;
+    scenePilot(pilot); // our own write: nothing re-sent
+    expect(sent.length).toBe(n);
+    setEntityValue(store, 'child', ['transform', 't'], [0, 0, 2]);
+    scenePilot(pilot);
+    expect(sent.at(-1)).toMatchObject({ kind: 'look' });
+    expect(r6((sent.at(-1) as { eye: number[] }).eye)).toEqual([4, 0, 0]);
+    store.doc.scene.entities.splice(
+      store.doc.scene.entities.findIndex((e) => e.id === 'child'),
+      1,
+    );
+    scenePilot(pilot);
+    expect(pilot.id).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('Align to View: the actor takes the Scene view camera pose (scale kept), one undo step', () => {
+    const { store } = setup();
+    const undo0 = store.doc.undo.length;
+    setEntityValue(store, 'cube', ['transform', 's'], [2, 2, 2]);
+    expect(alignToView(store, appSceneRegistry, 'cube', camAt([1, 2, 3], [1, 2, 0]))).toBe(true);
+    expect(store.doc.undo.length).toBe(undo0 + 2);
+    expect(r6(tOf(store, 'cube').t)).toEqual([1, 2, 3]);
+    expect(tOf(store, 'cube').s).toEqual([2, 2, 2]);
+    expect(alignToView(store, appSceneRegistry, 'iph', camAt([1, 2, 3], [1, 2, 0]))).toBe(false);
+    expect(alignToView(store, appSceneRegistry, 'cube', null)).toBe(false);
+    undoEditorScene(store);
+    expect(tOf(store, 'cube').t).toEqual([0, 0, 0]);
+    vi.useRealTimers();
+  });
+});
+
+describe('rotate gizmo on the document (G401)', () => {
+  it('dragging the Y ring turns a directional light about world Y: one undo step; cancel restores', () => {
+    const sun: Entity = {
+      ...ent('sun', { type: 'light', sub: 'directional', data: data('light', 'directional') }),
+      transform: { t: [0, 0, 0], r: rotationFromZ([0, 0, 1]), s: [1, 1, 1] },
+    };
+    const store = createEditorScene('main', scene(sun));
+    const view = invert(lookAtCameraToWorld([0.001, 6, 0], [0, 0, 0]));
+    const proj = composeTRS([0, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
+    // a real perspective: 40 deg, 16:9
+    const f = 1 / Math.tan((20 * Math.PI) / 180);
+    const p = Array.from(proj);
+    p[0] = f / (16 / 9);
+    p[5] = f;
+    p[10] = -1;
+    p[11] = -1;
+    p[14] = -0.1;
+    p[15] = 0;
+    const vc = createViewCamera(
+      { view: Array.from(view), proj: p, width: 800, height: 450 },
+      800,
+      450,
+    )!;
+    const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);
+    const t = gizmoTargetOf(store.doc.scene, worlds, 'sun', 'world')!;
+    const g = rotateLayout(vc, t.position, WORLD_BASIS)!;
+    const ry = g.rings.find((r) => r.handle === 'ry')!;
+    const R = g.worldRadius;
+    const ptAt = (a: number) => {
+      const s = createViewCamera(
+        { view: Array.from(view), proj: p, width: 800, height: 450 },
+        800,
+        450,
+      )!;
+      const w: V3 = [R * Math.sin(a), 0, R * Math.cos(a)];
+      const c = (() => {
+        const m = s.viewProj;
+        const x = m[0]! * w[0] + m[4]! * w[1] + m[8]! * w[2] + m[12]!;
+        const y = m[1]! * w[0] + m[5]! * w[1] + m[9]! * w[2] + m[13]!;
+        const ww = m[3]! * w[0] + m[7]! * w[1] + m[11]! * w[2] + m[15]!;
+        return { x: ((x / ww + 1) / 2) * 800, y: ((1 - y / ww) / 2) * 450 };
+      })();
+      return c;
+    };
+    const undo0 = store.doc.undo.length;
+    const a0 = ptAt(0);
+    const m = beginGizmoRotate(store, t, ry, vc, screenRay(vc, a0.x, a0.y)!, a0, worlds)!;
+    for (let a = 0.1; a <= Math.PI / 2 + 1e-9; a += 0.1) {
+      const q = ptAt(a);
+      m.update(screenRay(vc, q.x, q.y)!, null, q);
+    }
+    const q = ptAt(Math.PI / 2);
+    m.update(screenRay(vc, q.x, q.y)!, { step: 0.25, space: 'world' }, q); // snap: 90 = 6 x 15
+    m.end();
+    expect(store.doc.undo.length).toBe(undo0 + 1);
+    const w = sceneWorlds(store.doc.scene, store.doc.runtime).get('sun')!;
+    // +Z turned 90 deg about +Y = +X; the light now shines along -X
+    expect(r6(actorLook(w)!.forward)).toEqual([-1, 0, 0]);
+    expect(tOf(store as never, 'sun').t).toEqual([0, 0, 0]);
+    undoEditorScene(store);
+    expect(r6(tOf(store as never, 'sun').r)).toEqual(r6(rotationFromZ([0, 0, 1])));
+    // Escape: cancel restores, nothing recorded
+    const grab = ringGrabPoint(ry)!;
+    const m2 = beginGizmoRotate(store, t, ry, vc, screenRay(vc, grab.x, grab.y)!, grab, worlds)!;
+    const to = { x: grab.x + ROTATE.radiusPx, y: grab.y };
+    m2.update(screenRay(vc, to.x, to.y)!, null, to);
+    m2.cancel();
+    expect(r6(tOf(store as never, 'sun').r)).toEqual(r6(rotationFromZ([0, 0, 1])));
+    expect(store.doc.undo.length).toBe(undo0);
+  });
+});
