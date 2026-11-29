@@ -1,61 +1,179 @@
 /**
- * Plain data behind the Project and Assets panels (U05). The Project panel lists the shader files
- * the app already knows (the editable function registry, editor/functions/registry.ts) grouped
- * like the function tabs; the Assets panel lists LUTs (what the grade LUT field loads) and
- * recordings (what recording playback lists). Pure: vitest `project-model.test.ts`.
+ * Plain data behind the Project panel (U05, PJ03): the project folder as a tree (Unity Project
+ * window / UE Content Browser, compact). Main lists the folder (flat, bounded:
+ * shared/project-tree.ts); this nests, sorts (folders first, then by name), classifies each file
+ * (shader / SDF map / scene / LUT / project.json / other) and flattens it to the rows to draw,
+ * honouring the collapsed folders. Shader rows carry the editable function they are (the function
+ * registry, editor/functions/registry.ts) with its active / unsaved / compile-error marks.
+ * Pure: vitest `project-model.test.ts`.
  */
-import type { LutFileInfo } from '../../../shared/preload-api';
 import type { RecordingInfo } from '../../../shared/capture';
-import { functionPath, type EditableFunction } from '../editor/functions/registry';
+import type { ProjectTreeEntry } from '../../../shared/project-tree';
+import type { EditableFunction } from '../editor/functions/registry';
 
-export type ProjectItem = {
-  id: string;
-  label: string;
-  /** `sketches/<sketch>/<file>`. */
+export type FileKind = 'shader' | 'sdf' | 'scene' | 'lut' | 'project' | 'other';
+
+export type TreeRow = {
+  /** Path relative to the project root, `/` separators. */
   path: string;
-  active: boolean;
-  /** Unsaved edits. */
-  dirty: boolean;
-  /** The function's current diagnostics are not empty (its last apply failed). */
-  error: boolean;
+  name: string;
+  depth: number;
+  kind: 'dir' | FileKind;
+  /** dir rows: the folder is expanded. */
+  expanded?: boolean;
+  /** Short type label shown at the right ("GLSL", "SDF", "scene", "LUT", ...). */
+  label: string;
+  /** Greyed and not clickable. */
+  inert: boolean;
+  /** Shader / SDF rows with an editable function: the function id (clicking shows it). */
+  functionId?: string;
+  active?: boolean;
+  dirty?: boolean;
+  error?: boolean;
+  /** LUT rows: the `grade.lut` path (`<folder>/<name>.cube`), present only where it can load. */
+  lutPath?: string;
+  /** scene rows: this is the scene the editor has open. */
+  open?: boolean;
+  /** project.json row: the project's name. */
+  projectName?: string;
 };
 
-export type ProjectGroup = { group: string; items: ProjectItem[] };
+type FunctionInfo = Pick<EditableFunction, 'id' | 'label' | 'sketch' | 'file'>;
 
-type FunctionInfo = Pick<EditableFunction, 'id' | 'label' | 'group' | 'sketch' | 'file'>;
+export type TreeContext = {
+  functions: readonly FunctionInfo[];
+  activeId: string;
+  dirtyIds: readonly string[];
+  errorIds: readonly string[];
+  /** Name of the scene open in the editor (`scenes/<name>.scene.json`). */
+  sceneName: string | null;
+  projectName: string | null;
+  /** Paths of folders the user collapsed. */
+  collapsed: ReadonlySet<string>;
+};
 
-export function projectGroups(
-  functions: readonly FunctionInfo[],
-  marks: { activeId: string; dirtyIds: readonly string[]; errorIds: readonly string[] },
-): ProjectGroup[] {
-  const groups: ProjectGroup[] = [];
-  for (const f of functions) {
-    let g = groups.find((x) => x.group === f.group);
-    if (!g) groups.push((g = { group: f.group, items: [] }));
-    g.items.push({
-      id: f.id,
-      label: f.label,
-      path: functionPath(f),
-      active: f.id === marks.activeId,
-      dirty: marks.dirtyIds.includes(f.id),
-      error: marks.errorIds.includes(f.id),
-    });
-  }
-  return groups;
+export const SCENE_SUFFIX = '.scene.json';
+
+const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+
+export function compareNames(a: string, b: string): number {
+  const x = a.toLowerCase();
+  const y = b.toLowerCase();
+  return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0;
 }
 
-export type AssetRow = { name: string; kind: string; value: string };
+type Node = { entry: ProjectTreeEntry; children: Node[] };
 
-export function assetRows(src: {
-  luts: readonly LutFileInfo[];
-  recordings: readonly RecordingInfo[];
-}): { luts: AssetRow[]; recordings: AssetRow[] } {
-  return {
-    luts: src.luts.map((l) => ({ name: l.path, kind: 'LUT (.cube)', value: l.path })),
-    recordings: src.recordings.map((r) => ({
-      name: r.file,
-      kind: `Recording, ${(r.durationMs / 1000).toFixed(1)} s`,
-      value: r.file,
-    })),
+/** Nest the flat listing: folders first, then files, each by name. A path with no listed parent hangs off the root. */
+function nest(entries: readonly ProjectTreeEntry[]): Node[] {
+  const byPath = new Map<string, Node>();
+  const roots: Node[] = [];
+  for (const entry of [...entries].sort((a, b) => a.path.length - b.path.length)) {
+    const node: Node = { entry, children: [] };
+    byPath.set(entry.path, node);
+    const slash = entry.path.lastIndexOf('/');
+    const parent = slash < 0 ? undefined : byPath.get(entry.path.slice(0, slash));
+    (parent ? parent.children : roots).push(node);
+  }
+  const sort = (nodes: Node[]) => {
+    nodes.sort((a, b) =>
+      a.entry.kind !== b.entry.kind
+        ? a.entry.kind === 'dir'
+          ? -1
+          : 1
+        : compareNames(baseName(a.entry.path), baseName(b.entry.path)),
+    );
+    for (const n of nodes) sort(n.children);
   };
+  sort(roots);
+  return roots;
+}
+
+function fileRow(path: string, depth: number, ctx: TreeContext): TreeRow {
+  const name = baseName(path);
+  const segments = path.split('/');
+  const base = { path, name, depth };
+  if (path === 'project.json')
+    return {
+      ...base,
+      kind: 'project',
+      label: 'project',
+      inert: true,
+      ...(ctx.projectName !== null ? { projectName: ctx.projectName } : {}),
+    };
+  if (path.endsWith(SCENE_SUFFIX)) {
+    const sceneName = name.slice(0, -SCENE_SUFFIX.length);
+    return {
+      ...base,
+      kind: 'scene',
+      label: 'scene',
+      // opening another scene is not offered yet (the editor loads `main` at start)
+      inert: true,
+      open: segments.length === 2 && segments[0] === 'scenes' && sceneName === ctx.sceneName,
+    };
+  }
+  if (name.endsWith('.cube')) {
+    // `grade.lut` loads `<folder>/<name>.cube`, one level under the project root
+    return segments.length === 2
+      ? { ...base, kind: 'lut', label: 'LUT', inert: false, lutPath: path }
+      : { ...base, kind: 'lut', label: 'LUT', inert: true };
+  }
+  if (name.endsWith('.glsl')) {
+    const fn =
+      segments.length === 2
+        ? ctx.functions.find((f) => f.sketch === segments[0] && f.file === segments[1])
+        : undefined;
+    const kind = segments[0] === 'sdf' && segments.length === 2 ? 'sdf' : 'shader';
+    const label = kind === 'sdf' ? 'SDF' : 'GLSL';
+    if (!fn) return { ...base, kind, label, inert: true };
+    return {
+      ...base,
+      kind,
+      label,
+      inert: false,
+      functionId: fn.id,
+      active: fn.id === ctx.activeId,
+      dirty: ctx.dirtyIds.includes(fn.id),
+      error: ctx.errorIds.includes(fn.id),
+    };
+  }
+  return { ...base, kind: 'other', label: '', inert: true };
+}
+
+/** The rows to draw, top to bottom (children of a collapsed folder are left out). */
+export function projectTreeRows(entries: readonly ProjectTreeEntry[], ctx: TreeContext): TreeRow[] {
+  const out: TreeRow[] = [];
+  const walk = (nodes: Node[], depth: number) => {
+    for (const n of nodes) {
+      const { path, kind } = n.entry;
+      if (kind === 'file') {
+        out.push(fileRow(path, depth, ctx));
+        continue;
+      }
+      const expanded = !ctx.collapsed.has(path);
+      out.push({
+        path,
+        name: baseName(path),
+        depth,
+        kind: 'dir',
+        expanded,
+        label: '',
+        inert: false,
+      });
+      if (expanded) walk(n.children, depth + 1);
+    }
+  };
+  walk(nest(entries), 0);
+  return out;
+}
+
+export type RecordingRow = { name: string; kind: string; value: string };
+
+/** The recordings the Source panel plays (still in the app's user data, not the project). */
+export function recordingRows(recordings: readonly RecordingInfo[]): RecordingRow[] {
+  return recordings.map((r) => ({
+    name: r.file,
+    kind: `Recording, ${(r.durationMs / 1000).toFixed(1)} s`,
+    value: r.file,
+  }));
 }

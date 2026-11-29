@@ -29,7 +29,7 @@ describe('default layouts (U02, decision 0013)', () => {
     }
   });
 
-  it('Production: left Project|Hierarchy|Source, centre Code|Scene|Game, bottom Console|Assets|Timeline|Developer, right Inspector', () => {
+  it('Production: left Project|Hierarchy|Source, centre Code|Scene|Game, bottom Console|Timeline|Developer, right Inspector', () => {
     const groups = tabsOf(DEFAULT_LAYOUTS.production).map((t) => t.panels);
     expect(groups).toEqual([
       // U08: the input with its clip playback, next to the project and the scene tree
@@ -37,7 +37,7 @@ describe('default layouts (U02, decision 0013)', () => {
       ['code', 'scene-view', 'game-view'],
       // V01: the Timeline's place is reserved (decision 0013: "Timeline (later)")
       // D401: the Frame Debugger with the other readouts; U10: Stage 3 (status + VFX HUD) after it
-      ['console', 'assets', 'timeline', 'developer', 'frame-debugger', 'stage3'],
+      ['console', 'timeline', 'developer', 'frame-debugger', 'stage3'],
       ['inspector'],
     ]);
     // every panel the registry has is reachable in Production, except the Show-only deck and the
@@ -114,9 +114,20 @@ describe('default layouts (U02, decision 0013)', () => {
     const without = all.filter((id) => id !== 'console');
     expect(savedDockUsable(without, prod, known)).toBe(false);
     expect(savedDockUsable(without, prod, known, ['console'])).toBe(true);
-    expect(savedDockUsable(without, prod, known, ['assets'])).toBe(false);
+    expect(savedDockUsable(without, prod, known, ['timeline'])).toBe(false);
     expect(closedPanels(prod, without)).toEqual(['console']);
     expect(closedPanels(prod, all)).toEqual([]);
+  });
+
+  it('PJ03: a saved dock that still names the removed Assets panel is not loaded (the default layout is used); a stale closed entry is harmless', () => {
+    const known = (id: string) => (Object.values(PANEL_IDS) as string[]).includes(id);
+    const prod = DEFAULT_LAYOUTS.production;
+    const saved = [...panelIdsOf(prod), 'assets'];
+    expect(known('assets')).toBe(false);
+    expect(savedDockUsable(saved, prod, known)).toBe(false);
+    // a dock saved without Assets but with it listed as closed loads: the entry names nothing
+    expect(savedDockUsable(panelIdsOf(prod), prod, known, ['assets'])).toBe(true);
+    expect(closedPanels(prod, panelIdsOf(prod))).toEqual([]);
   });
 
   it('V01: the Code and Deck panels cannot be closed; a saved "closed" naming them is ignored', () => {
@@ -149,7 +160,7 @@ describe('default layouts (U02, decision 0013)', () => {
     const all = panelIdsOf(prod);
     const minus = (...ids: string[]) => all.filter((id) => !ids.includes(id));
     expect(reAddPosition(prod, 'console', minus('console'))).toEqual({
-      referencePanel: 'assets',
+      referencePanel: 'timeline',
       direction: 'within',
     });
     // the whole left group closed: back on the left, at its default width
@@ -166,7 +177,7 @@ describe('default layouts (U02, decision 0013)', () => {
       reAddPosition(
         prod,
         'console',
-        minus('console', 'assets', 'timeline', 'developer', 'frame-debugger', 'stage3'),
+        minus('console', 'timeline', 'developer', 'frame-debugger', 'stage3'),
       ),
     ).toEqual({
       referencePanel: 'code',

@@ -437,7 +437,7 @@ test('U08: Source panel: Play starts the NEWEST clip looped, Pause / Resume, Sto
     const position = sourcePanel().getByTestId('source-position');
     await expect(chip).toHaveText('Source: Live');
     await expect(sourceBtn('input-live')).toHaveAttribute('aria-pressed', 'true');
-    // the panel and the Assets panel list the same recordings (one shared list)
+    // the Source panel and the Project panel's Recordings section list the same recordings (one shared list)
     await expect(sourcePanel().locator(`[data-file="${newer}"]`)).toHaveCount(1);
     await expect(sourcePanel().locator(`[data-file="${older}"]`)).toHaveCount(1);
 

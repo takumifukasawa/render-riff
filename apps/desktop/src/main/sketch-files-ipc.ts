@@ -3,6 +3,7 @@ import { CHANNELS } from '../shared/channels';
 import { assertSketchLoad, assertSketchSave } from '../shared/ipc-validation';
 import { guardedHandle } from './ipc-guard';
 import { projectRoot } from './project';
+import { listProjectTree } from './project-tree';
 import {
   createSketchFiles,
   loadSketchFiles,
@@ -69,6 +70,10 @@ export function registerSketchIpc(): {
   // U05 Assets panel: the LUTs the grade LUT field can load (no arguments: nothing but the
   // project folder's own `<sketch>/<name>.cube` files can be listed). Editor only.
   guardedHandle(ipcMain, CHANNELS.assetsListLuts, () => listLutsSketchFiles(files), ['editor']);
+  // PJ03 Project panel: the project folder's tree (no arguments, read-only, rooted at projectRoot)
+  guardedHandle(ipcMain, CHANNELS.projectListTree, () => listProjectTree(projectRoot()), [
+    'editor',
+  ]);
   app.on('will-quit', () => disposeSketchFiles(files));
   return {
     load: (name) => loadSketchFiles(files, name),

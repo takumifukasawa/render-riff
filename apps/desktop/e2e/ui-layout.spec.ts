@@ -38,7 +38,7 @@ test('F5 switches Show <-> Production; the code editor is not remounted', async 
   await expect.poll(() => uiLayout(editor)).toBe('production');
   for (const t of ['Project', 'Hierarchy', 'Code', 'Scene view', 'Game view', 'Console'])
     await expect(tab(editor, t), t).toBeVisible();
-  for (const t of ['Assets', 'Developer', 'Inspector'])
+  for (const t of ['Timeline', 'Developer', 'Inspector'])
     await expect(tab(editor, t), t).toBeVisible();
   await expect(tab(editor, 'Deck')).toHaveCount(0); // U06: Show only
   await expect(tab(editor, 'Controls')).toHaveCount(0);
@@ -102,7 +102,7 @@ test('the layout survives a restart; a corrupt layout file starts on the default
       await expect.poll(() => uiLayout(editor)).toBe('production');
       // the saved Production dock (without the closed Console) is used, not the default
       await expect(tab(editor, 'Hierarchy')).toBeVisible();
-      await expect(tab(editor, 'Assets')).toBeVisible();
+      await expect(tab(editor, 'Timeline')).toBeVisible();
       await expect(tab(editor, 'Console')).toHaveCount(0);
       await expect.poll(savedActive).toBe('production');
     });

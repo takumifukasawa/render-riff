@@ -12,6 +12,7 @@ import type { CompileRequest, CompileResponse } from './compiler-protocol';
 import type { LastGood, LastGoodParam } from './last-good';
 import type { PlacementSettings, PlacementState } from './output-placement';
 import type { PlaySettings } from './play-settings';
+import type { ProjectTreeListing } from './project-tree';
 import type { UiLayoutState } from './ui-layout';
 import type { Scene } from '@render-riff/scene';
 
@@ -155,6 +156,8 @@ export type LutFileInfo = { path: string; bytes: number };
 export interface AssetsApi {
   /** `.cube` files one level under the sketches root, sorted by path (capped). */
   listLuts(): Promise<LutFileInfo[]>;
+  /** PJ03: the project folder's tree (bounded, read-only; dot-files and node_modules left out). */
+  listTree(): Promise<ProjectTreeListing>;
 }
 
 /** Where a loaded scene came from (SC01). */
