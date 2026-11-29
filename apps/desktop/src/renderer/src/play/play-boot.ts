@@ -45,7 +45,10 @@ export function getPlayController(): PlayController {
     send: (cmd) => void getEngineClient().send(cmd),
     showOutput: () => void window.api?.placement?.show?.().catch(() => {}),
     showGameTab: () =>
-      void execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.gameView }),
+      void execCommand(getWindowCommands(), 'panel.show', {
+        id: PANEL_IDS.gameView,
+        keepLayout: true, // Play in Show stays in Show (the output / Show deck show the picture)
+      }),
   });
   return controller;
 }

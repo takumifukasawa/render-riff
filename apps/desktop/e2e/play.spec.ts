@@ -22,7 +22,7 @@ import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { BASE_GLSL, FAST_GLSL, expect, launchApp, test, type Hook } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, toLayout } from './ui';
+import { activateTab, toLayout, uiLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ app: 'play' });
@@ -230,6 +230,12 @@ test('Play Standalone shows the output window (off-screen in background mode); S
   await toLayout(editor, 'show');
   for (const id of ['header-play', 'header-standalone', 'header-stop', 'header-restart'])
     expect((await editor.getByTestId(id).boundingBox())!.height, id).toBeGreaterThanOrEqual(32);
+  // Play in Show stays in Show (the Game view tab is Production's; it is not forced forward)
+  await editor.getByTestId('header-play').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(true);
+  expect(await uiLayout(editor)).toBe('show');
+  await editor.getByTestId('header-stop').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(false);
   await toLayout(editor, 'production');
   // Window > Output Window hides it again (it keeps rendering)
   const frames = (await hook.stats()).frames;

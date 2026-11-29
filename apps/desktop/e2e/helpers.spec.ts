@@ -18,7 +18,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, addIphone, toLayout } from './ui';
+import { activateTab, addIphone, play, toLayout } from './ui';
 
 type Vec3 = [number, number, number];
 type Rgb = readonly [number, number, number];
@@ -147,6 +147,8 @@ test('V401: helpers only in the scene view, after post (bloom does not touch the
         async () => (await page.evaluate(() => window.__renderRiffStage3!.sceneCamera()))?.length,
       )
       .toBe(16);
+    // P404: the iPhone Camera follows the capture pose only in Play (Edit: its authored pose)
+    await play(app.hook);
     await page.evaluate(() => window.api!.capture.play({ file: 'demo.rrclip', loop: true }));
     await expect
       .poll(async () => (await page.evaluate(() => window.__renderRiffStage3!.state())).lastFrameId)

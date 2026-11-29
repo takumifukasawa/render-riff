@@ -37,6 +37,7 @@ import {
 import { seedSketchRoot } from './sketch-root';
 import { appPages, captureWindows } from './fixtures';
 import { activateTab, addIphone, toLayout } from './ui';
+import type {} from '../src/renderer/src/play/play-boot';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FPS = DEMO_DEFAULTS.fps;
@@ -193,6 +194,9 @@ test.beforeAll(async () => {
   });
   // S401: the default scene has no iPhone: add it (Source + Camera) and make the phone the live view
   await addIphone(editor, page, { live: true });
+  // P404: the iPhone Camera follows the capture pose only in Play (Edit: its authored pose)
+  await editor.evaluate(() => window.__renderRiffPlay!.run('standalone'));
+  await expect.poll(() => page.evaluate(() => window.__renderRiffTest!.play!.playing())).toBe(true);
   const pb = await page.evaluate(() =>
     window.api!.capture.play({ file: 'demo.rrclip', loop: true }),
   );
