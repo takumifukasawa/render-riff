@@ -70,12 +70,29 @@ Assembly::locate(assembled_byte_range) -> Location { fragment_id: Option<String>
 
 ### GPU layout (mirror this in TS; also returned by `templateLayout()`)
 
-Bind group 0, both used by the compute stage:
+Bind group 0, all used by the compute stage:
 
 | binding | GLSL                                                        | WebGPU                                |
 | ------- | ----------------------------------------------------------- | ------------------------------------- |
 | 0       | `layout(std430) buffer Particles { Particle particles[]; }` | `storage` (read_write), 32 B/particle |
 | 1       | `layout(std140) uniform Params { ... }`                     | `uniform`, 112 B                      |
+| 2       | `layout(std430) buffer Reseeds { uint reseeded; }`          | `storage` (read_write), 4 B (R416)    |
+
+**Re-seed (R416).** After `p += v * deltaTime`, `main` calls the host-owned
+`renderRiffNeedsReseed(p, v)` (declared after the fragment, before `main`, so the
+fragment's naga expression numbering and the recorded WebGPU message offsets of
+the fragment are not shifted by more than the `Reseeds` declarations): true when
+a position component has `|x| >= 2^RESEED_BOUND_EXP` m (20: 1,048,576 m) or is
+Inf / NaN, or a velocity component is Inf / NaN. The test is on the f32 exponent
+bits (`(floatBitsToUint(x) >> 23) & 255`), not `x != x`: fast-math shader
+compilers may fold NaN compares. Such a particle is re-seeded by
+`renderRiffSpawn(index)`, the same per-index rule as the host's
+`seedFreeParticles` (`PARTICLE_SEED` = 1; mulberry32 is counter based, so
+particle `i`'s draws 3i+1..3i+3 are computed directly; the GPU's sin / cos / pow
+differ from JS only in the last bits), and `reseeded = 1` is stored (a flag,
+not a count: naga's GLSL front end has no atomics). The host reads the flag
+back and clears it. `templateLayout()` returns `reseedsBinding`, `particleSeed`,
+`reseedBoundExp`.
 
 `struct Particle` (stride 32): `vec4 position` @0, `vec4 velocity` @16.
 
