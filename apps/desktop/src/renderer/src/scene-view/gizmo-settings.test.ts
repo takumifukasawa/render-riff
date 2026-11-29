@@ -23,7 +23,22 @@ describe('gizmo settings (SC04)', () => {
       version: 1,
       space: 'local',
       snap: 1,
+      gizmos: true,
     });
+  });
+
+  it('the Gizmos toggle (V401): on by default, persisted, a bad value falls back to on', () => {
+    expect(DEFAULT_GIZMO_SETTINGS.gizmos).toBe(true);
+    expect(parseGizmoSettings('{"version":1,"gizmos":false}').gizmos).toBe(false);
+    expect(parseGizmoSettings('{"version":1,"gizmos":"no"}').gizmos).toBe(true);
+    const data = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+    };
+    const s = createGizmoSettingsStore(storage);
+    setGizmoSettings(s, { gizmos: false });
+    expect(createGizmoSettingsStore(storage).state.gizmos).toBe(false);
   });
 
   it('a change is stored and notified; no change, no write', () => {
@@ -40,6 +55,7 @@ describe('gizmo settings (SC04)', () => {
       version: 1,
       space: 'local',
       snap: 0.25,
+      gizmos: true,
     });
     expect(cb).toHaveBeenCalledTimes(1);
     setGizmoSettings(s, { space: 'local' });
