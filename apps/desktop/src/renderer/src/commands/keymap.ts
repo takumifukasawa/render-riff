@@ -18,6 +18,7 @@
  */
 import { FULLSCREEN_KEY } from '../../../shared/fullscreen-key';
 import { PANIC_BLACKOUT_KEY, PANIC_BYPASS_KEY, PANIC_SHOW_KEY } from '../../../shared/panic-keys';
+import { PROJECT_COMMANDS, PROJECT_KEYS } from '../../../shared/project-switch';
 import { STAGE3_TOGGLE_KEY } from '../../../shared/stage3-toggle';
 
 export type WindowKind = 'editor' | 'output';
@@ -79,6 +80,10 @@ export const KEYMAP: readonly KeymapEntry[] = [
   // Standalone. Stop = Mod+P again (no key of its own). Both windows, like Restart.
   { key: 'Mod+P', command: 'play.toggle', windows: ['editor', 'output'] },
   { key: 'Mod+Alt+P', command: 'play.standalone', windows: ['editor', 'output'] },
+  // PJ02 (File menu, decision 0016): Mod+O / Mod+Shift+N are in no CodeMirror keymap and no stage-3
+  // key; the menu items only display them (registerAccelerator: false), this row performs them.
+  { key: PROJECT_KEYS.new, command: PROJECT_COMMANDS.new, windows: ['editor'] },
+  { key: PROJECT_KEYS.open, command: PROJECT_COMMANDS.open, windows: ['editor'] },
   { key: 'Mod+Enter', command: 'editor.apply', windows: ['editor'], when: 'editorFocus' },
   { key: 'Mod+S', command: 'editor.save', windows: ['editor'], when: 'editorFocus' },
   { key: 'Mod+Shift+D', command: 'captureDebug.toggle', windows: ['editor', 'output'] },

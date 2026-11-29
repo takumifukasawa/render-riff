@@ -162,7 +162,7 @@ export interface Launched {
  * `seedSketchRoot`, not removed on close) to restart it on the same sketch folder (SC01 scenes).
  */
 export async function launchApp(
-  opts: { userData?: string; sketchRoot?: string } = {},
+  opts: { userData?: string; sketchRoot?: string; env?: Record<string, string> } = {},
 ): Promise<Launched> {
   // The app's sketch root is a temp copy of the tracked sketches/, so a run never writes the
   // repo tree (RENDER_RIFF_SKETCH_ROOT is honoured by unpackaged builds only).
@@ -183,6 +183,9 @@ export async function launchApp(
       RENDER_RIFF_BACKGROUND: '1',
       RENDER_RIFF_SKETCH_ROOT: sketchRoot,
       RENDER_RIFF_E2E: '1',
+      // PJ02: New Project copies this (the e2e build's app path is out-e2e/main, not apps/desktop)
+      RENDER_RIFF_SAMPLE_PROJECT: join(appDir, '..', '..', 'sketches'),
+      ...opts.env,
     } as Record<string, string>,
   });
   const close = async () => {

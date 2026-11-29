@@ -68,6 +68,9 @@ import { FunctionTabs } from './editor/functions/FunctionTabs';
 import { AssetsPanel } from './project/AssetsPanel';
 import { ProjectPanel } from './project/ProjectPanel';
 import { projectGroups } from './project/project-model';
+import { useProjectCommands, runPageProjectFlow } from './projects/project-commands';
+import { ProjectPicker } from './projects/ProjectPicker';
+import { useProject } from './projects/use-project';
 
 const NOTICE_MS = 3000;
 // Build-time switch. The hook module is only reachable through a dynamic import behind this
@@ -156,6 +159,7 @@ export function App() {
   usePanicKeys();
   useParticlesCommands(); // R416
   usePlayCommands(); // P404 (C403's Restart = Stop + Play)
+  const project = useProject(); // PJ02: header name, first-start picker, recent list
   const playing = isPlaying(usePlayState());
   const [debugOpen] = useDebugViewToggle();
   const toggleDebug = runCommand('captureDebug.toggle');
@@ -163,6 +167,8 @@ export function App() {
   const ui = useUiLayout();
   const registry = appRegistry();
   const sessions = getFunctionSessions();
+  // PJ02: File > New / Open / Open Recent (decision 0016); unsaved shader text asks before a switch
+  useProjectCommands(() => dirtyIdsFunctionSessions(sessions), project.recent);
   const [functions, setFunctions] = useState<readonly EditableFunction[]>(() =>
     listFunctionRegistry(registry),
   );
@@ -445,8 +451,15 @@ export function App() {
       // P404 (decision 0015 Q112): tinted header + panel frames while playing (dock.css)
       data-playing={playing ? 'true' : 'false'}
     >
-      {ui.state && <Header layout={ui.state.active} projectName={`sketches/${active.sketch}`} />}
+      {ui.state && <Header layout={ui.state.active} projectName={project.info?.name ?? ''} />}
       {/* V01 (decision 0013: always visible): outside the dock, so no tab state hides it */}
+      {project.info?.showPicker && (
+        <ProjectPicker
+          recent={project.recent}
+          onRun={(flow) => void runPageProjectFlow(flow, () => dirtyIdsFunctionSessions(sessions))}
+          onRemove={project.removeRecent}
+        />
+      )}
       <ErrorStrip
         diagnostics={diagnostics}
         text={textFunctionSessions(sessions, active.id)}
