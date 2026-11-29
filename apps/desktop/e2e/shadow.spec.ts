@@ -42,7 +42,8 @@ const box = (id: string, t: Vec3, s: Vec3, color: Vec3): Entity => ({
   name: id,
   parent: null,
   transform: { t, r: [0, 0, 0, 1], s },
-  components: { mesh: { primitive: 'cube', color } },
+  actor: { type: 'mesh', sub: 'cube', data: { color } },
+  components: {},
 });
 
 const add = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -104,7 +105,7 @@ test('T415 A4: directional shadow mask vs the CPU mask (IoU >= 0.9), castShadows
     const toLight = norm(add(add([0, 1, 0], [-fwd[0], 0, -fwd[2]], 0.2), right, 0.8));
     await apply(editor, [
       { op: 'add', entities: [cubeE, groundE] },
-      { op: 'set', id: 'grid', path: ['components', 'grid', 'enabled'], value: false },
+      { op: 'set', id: 'grid', path: ['actor', 'data', 'enabled'], value: false },
       { op: 'set', id: 'sun', path: ['transform', 'r'], value: rotationFromZ(toLight) },
     ]);
     await expect
@@ -223,7 +224,7 @@ test('T415 A4: directional shadow mask vs the CPU mask (IoU >= 0.9), castShadows
 
     // --- castShadows off on the light removes the shadow ----------------------------------------
     await apply(editor, [
-      { op: 'set', id: 'sun', path: ['components', 'light', 'castShadows'], value: false },
+      { op: 'set', id: 'sun', path: ['actor', 'data', 'castShadows'], value: false },
     ]);
     await expect.poll(async () => (await hook()).lightIndex).toBe(-1);
     await settle();
@@ -233,7 +234,7 @@ test('T415 A4: directional shadow mask vs the CPU mask (IoU >= 0.9), castShadows
     console.log(`[t415] castShadows off: ${offCount} shadowed px`);
     expect(offCount).toBe(0);
     await apply(editor, [
-      { op: 'set', id: 'sun', path: ['components', 'light', 'castShadows'], value: true },
+      { op: 'set', id: 'sun', path: ['actor', 'data', 'castShadows'], value: true },
     ]);
     await expect.poll(async () => (await hook()).lightIndex).toBe(0);
 
@@ -255,8 +256,9 @@ test('T415 A4: directional shadow mask vs the CPU mask (IoU >= 0.9), castShadows
     await expect
       .poll(
         async () =>
-          (await state(page))?.scene.entities.find((e) => e.id === 'sun')?.components.light
-            ?.castShadows,
+          (await state(page))?.scene.entities.find((e) => e.id === 'sun')?.actor.data[
+            'castShadows'
+          ],
       )
       .toBe(false);
     await expect.poll(async () => (await hook()).lightIndex).toBe(-1);

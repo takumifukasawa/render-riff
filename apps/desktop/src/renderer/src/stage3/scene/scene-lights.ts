@@ -26,7 +26,7 @@ import {
   type LightList,
   type LightRecord,
 } from '@render-riff/render-graph/standard';
-import { findByComponent, worldMatrices, type Scene } from '@render-riff/scene';
+import { findByActor, worldMatrices, type Scene } from '@render-riff/scene';
 import type { MeshSceneSource } from './mesh-instances';
 
 export type SceneLights = {
@@ -48,11 +48,14 @@ const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-/** Why the light fields cannot be packed, or null (the checks of validate.ts, kept here too). */
-export function lightProblem(l: unknown): string | null {
+/**
+ * Why the light fields cannot be packed, or null (the checks of the light type in
+ * `@render-riff/scene` core.ts, kept here too). `sub` = the actor's sub-type.
+ */
+export function lightProblem(l: unknown, sub: string | undefined): string | null {
   if (typeof l !== 'object' || l === null) return 'light is not an object';
   const o = l as Record<string, unknown>;
-  if (o['kind'] !== 'directional' && o['kind'] !== 'point') return 'light.kind is not a kind';
+  if (sub !== 'directional' && sub !== 'point') return 'light sub-type is not a kind';
   const c = o['color'];
   if (!Array.isArray(c) || c.length !== 3 || !c.every(finite))
     return 'light.color is not 3 numbers';
@@ -71,14 +74,14 @@ function layerLights(
   out: LightRecord[],
   bad: BadLight | undefined,
 ): boolean {
-  const lights = findByComponent(scene, 'light');
+  const lights = findByActor(scene, 'light');
   if (lights.length === 0) return false;
   const world = worldMatrices(scene);
   let animated = false;
-  for (const { entity, component } of lights) {
+  for (const { entity, data: component, sub } of lights) {
     const w = world.get(entity.id);
     if (!w) continue;
-    const problem = lightProblem(component);
+    const problem = lightProblem(component, sub);
     if (problem) {
       bad?.(entity.id, problem);
       continue;
@@ -97,7 +100,7 @@ function layerLights(
       srgbToLinear(clamp01(c[1])),
       srgbToLinear(clamp01(c[2])),
     ] as const;
-    if (component.kind === 'point') {
+    if (sub === 'point') {
       out.push({ kind: 'point', color, intensity, position: [w[12]!, w[13]!, w[14]!] });
     } else {
       out.push({

@@ -92,11 +92,11 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
         name: 'Cube',
         parent: null,
         transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-        components: { mesh: { primitive: 'cube' } },
+        actor: { type: 'mesh', sub: 'cube' },
       });
       await expect(row(editor, boxId)).toHaveAttribute('aria-selected', 'true');
       await expect(editor.getByTestId('inspector-section-entity-transform')).toBeVisible();
-      await expect(editor.getByTestId('inspector-section-entity-c-mesh')).toBeVisible();
+      await expect(editor.getByTestId('inspector-section-entity-a-mesh')).toBeVisible();
 
       // 2) typed position x -> the output has it (one undo step)
       const px = editor.getByTestId('inspector-transform-position-x');
@@ -237,7 +237,7 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
         'point-light',
         'grid',
         'particles',
-        'capture-source',
+        'iphone-source',
       ])
         await expect(editor.getByTestId(`hierarchy-add-${slug}`)).toBeVisible();
       await editor.getByTestId('hierarchy-add-directional-light').click();
@@ -246,12 +246,12 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
       await editor.getByTestId('hierarchy-add').click();
       await editor.getByTestId('hierarchy-add-point-light').click();
       await expect
-        .poll(async () => (await added(output)).filter((x) => x.components.light).length)
+        .poll(async () => (await added(output)).filter((x) => x.actor.type === 'light').length)
         .toBe(1);
-      const point = (await added(output)).find((x) => x.components.light)!;
+      const point = (await added(output)).find((x) => x.actor.type === 'light')!;
       expect(point).toMatchObject({
         name: 'Point Light',
-        components: { light: { kind: 'point' } },
+        actor: { type: 'light', sub: 'point' },
       });
       await expect(row(editor, point.id)).toHaveAttribute('aria-selected', 'true');
       // leave the shared layout as found: the Project tab in front

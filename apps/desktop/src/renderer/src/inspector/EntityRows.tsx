@@ -1,36 +1,55 @@
 /**
  * The rows of a selected scene entity's inspector sections (SC03; specs in entity-sections.ts):
- * Entity (name), Transform (position, rotation as Euler degrees stored as a quaternion, scale),
- * and the component sections of the app's registry (`getComponentSections()`; mesh = colour,
- * light = kind / colour / intensity (T414), cast shadows (T415)). A
- * component type registers its section with `registerComponentSection(getComponentSections(),
- * {...})`; an unregistered type shows a read-only summary. Every typed entry is one transaction,
- * every drag-scrub one coalesced transaction (Escape cancels it). Runtime-layer entities are shown
- * read-only.
+ * Entity (A401: the type header = icon + type label + sub-type dropdown, the name, Add
+ * Component), Transform (position, rotation as Euler degrees stored as a quaternion, scale), the
+ * actor's section and the component sections of the app's registry (`getComponentSections()`,
+ * keyed by actor / component type id; mesh = colour, light = colour / intensity (T414), cast
+ * shadows (T415); the light's kind is its sub-type, switched in the header). A type registers its
+ * section with `registerComponentSection(getComponentSections(), {...})`; a type without one
+ * shows a read-only summary (or an Enabled toggle when its data has `enabled`). Every typed entry
+ * is one transaction, every drag-scrub one coalesced transaction (Escape cancels it).
+ * Runtime-layer entities are shown read-only; a Missing actor (0015) too, except its name.
  */
 import { useRef, useState, type ReactNode } from 'react';
-import { componentEnabled, isSdfMapFile, type Entity, type ScenePath } from '@render-riff/scene';
+import {
+  actorLabel,
+  actorIcon,
+  componentEnabled,
+  isMissingActor,
+  isSdfMapFile,
+  type Entity,
+  type ScenePath,
+} from '@render-riff/scene';
+import { ActorIcon } from '../hierarchy/actor-icons';
+import { appSceneRegistry } from '../scene/app-registry';
 import { PANEL_IDS } from '../../../shared/panels';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import { getFunctionSessions, sdfMapFunctionId } from '../editor/functions/app-functions';
 import { selectFunctionSessions } from '../editor/functions/sessions';
 import {
+  addComponent,
   beginValueDrag,
+  removeComponent,
   renameEntity,
-  setComponentEnabled,
+  setActorEnabled,
+  setActorSubType,
   setEntityValue,
   type ValueDrag,
 } from '../scene/scene-edits';
 import { eulerDegToQuat } from '../scene/rotation';
 import { sdfMapRefusalOf, useSceneRefusal } from '../scene/scene-refusals';
 import type { EditorScene } from '../scene/scene-store';
-import { buttonClass, FIELD_CLASS, Row, Segmented, Toggle } from './controls';
+import { buttonClass, FIELD_CLASS, Row, Toggle } from './controls';
 import {
+  ADD_COMPONENT_ROW,
   componentSummary,
   createComponentSections,
+  ENABLED_KEYWORDS,
   registerComponentSection,
+  REMOVE_COMPONENT_ROW,
   SUMMARY_ROW,
+  TYPE_ROW,
   type ComponentSectionRegistry,
 } from './entity-sections';
 import type { SectionSpec } from './inspector-model';
@@ -206,7 +225,7 @@ function NameRow({ ctx }: { ctx: EntityRowCtx }) {
  * this entity that goes through.
  */
 function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
-  const map = ctx.entity.components.sdf?.map ?? '';
+  const map = String(ctx.entity.actor.data['map'] ?? '');
   const refused = sdfMapRefusalOf(useSceneRefusal(ctx.store), ctx.entity.id);
   const [text, setText] = useState(map);
   const [prev, setPrev] = useState(map);
@@ -243,13 +262,7 @@ function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
               return;
             }
             if (
-              !setEntityValue(
-                ctx.store,
-                ctx.entity.id,
-                ['components', 'sdf', 'map'],
-                t,
-                'Set SDF map',
-              )
+              !setEntityValue(ctx.store, ctx.entity.id, ['actor', 'data', 'map'], t, 'Set SDF map')
             )
               setText(map);
           }}
@@ -291,8 +304,112 @@ function colorCss(c: readonly number[]): string {
   return `rgb(${enc(c[0] ?? 0)} ${enc(c[1] ?? 0)} ${enc(c[2] ?? 0)})`;
 }
 
+/**
+ * A401: the inspector header: the actor type's icon + label and, when the type has more than one
+ * sub-type (Light), a dropdown that switches it in one undo step (`setActorSubType`: id,
+ * transform and components stay; shared values kept, the rest reset). A Missing type shows
+ * "Missing: <type> (extension not loaded)".
+ */
+function TypeRow({ ctx }: { ctx: EntityRowCtx }) {
+  const e = ctx.entity;
+  const def = appSceneRegistry.actors.get(e.actor.type);
+  const missing = isMissingActor(appSceneRegistry, e);
+  const subs = def?.subTypes ?? [];
+  return (
+    <div className="flex w-full min-w-0 items-center gap-1.5" data-testid="inspector-actor-header">
+      <ActorIcon icon={actorIcon(appSceneRegistry, e)} testId="inspector-actor-icon" />
+      <span
+        className={`min-w-0 truncate ${missing ? 'text-vj-panel-fg-muted' : ''}`}
+        data-testid="inspector-actor-type"
+      >
+        {missing ? actorLabel(appSceneRegistry, e) : def!.label}
+      </span>
+      {subs.length > 1 && (
+        <select
+          aria-label={`${def!.label} type`}
+          data-testid="inspector-actor-sub"
+          className={`${FIELD_CLASS} ml-auto`}
+          value={e.actor.sub ?? ''}
+          disabled={ctx.readOnly}
+          onChange={(ev) => void setActorSubType(ctx.store, e.id, ev.target.value)}
+        >
+          {subs.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A401: "Add Component": the registry's addable components the entity does not carry yet (one
+ * undo step each); an empty state while none exist (Orbit / Follow come with C401).
+ */
+function AddComponentRow({ ctx }: { ctx: EntityRowCtx }) {
+  const [open, setOpen] = useState(false);
+  const addable = [...appSceneRegistry.components.values()].filter(
+    (c) => c.addable && !(c.id in ctx.entity.components),
+  );
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        className={buttonClass(open)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-testid="inspector-add-component"
+        disabled={ctx.readOnly}
+        onClick={() => setOpen((o) => !o)}
+      >
+        Add Component ▾
+      </button>
+      {open && (
+        <div
+          role="menu"
+          className="bg-vj-control-bg border-vj-control-border absolute top-full left-0 z-20 mt-1 min-w-40 rounded border py-1 shadow-lg"
+          onKeyDown={(ev) => {
+            if (ev.key === 'Escape') setOpen(false);
+          }}
+        >
+          {addable.length === 0 ? (
+            <div
+              className="text-vj-panel-fg-muted px-2 py-1 text-xs"
+              data-testid="inspector-add-component-empty"
+            >
+              No components to add yet
+            </div>
+          ) : (
+            addable.map((c, i) => (
+              <button
+                key={c.id}
+                type="button"
+                role="menuitem"
+                autoFocus={i === 0}
+                className="text-vj-control-fg hover:bg-vj-panel-header flex h-7 w-full items-center gap-1.5 px-2 text-left text-xs"
+                data-testid={`inspector-add-component-${c.id}`}
+                onClick={() => {
+                  setOpen(false);
+                  addComponent(ctx.store, ctx.entity.id, c.id);
+                }}
+              >
+                {c.icon && <ActorIcon icon={c.icon} />}
+                {c.label}
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Fixed rows (Entity / Transform sections) by key. */
 const FIXED_ROWS: Readonly<Record<string, EntityRowRender>> = {
+  [TYPE_ROW]: (ctx) => <TypeRow ctx={ctx} />,
+  [ADD_COMPONENT_ROW]: (ctx) => <AddComponentRow ctx={ctx} />,
   'entity-name': (ctx) => <NameRow ctx={ctx} />,
   'transform-position': (ctx) => (
     <VecRow
@@ -322,18 +439,18 @@ const FIXED_ROWS: Readonly<Record<string, EntityRowRender>> = {
 };
 
 /**
- * On / off of component `type` (`enabled`; absent = on, SC02): one transaction per click
- * (`setComponentEnabled`). Test id `inspector-<type>-enabled` (`aria-pressed`).
+ * On / off of the actor (`actor.data.enabled`; absent = on, SC02): one transaction per click
+ * (`setActorEnabled`). Test id `inspector-<type>-enabled` (`aria-pressed`).
  */
 function EnabledToggle({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
-  const on = componentEnabled((ctx.entity.components as Record<string, unknown>)[type]);
+  const on = componentEnabled(ctx.entity.actor.data);
   return (
     <Toggle
       on={on}
       testId={`inspector-${type}-enabled`}
       title={on ? 'On: click to turn off' : 'Off: click to turn on'}
       disabled={ctx.readOnly}
-      onClick={() => void setComponentEnabled(ctx.store, ctx.entity.id, type, !on)}
+      onClick={() => void setActorEnabled(ctx.store, ctx.entity.id, !on)}
     >
       {on ? 'On' : 'Off'}
     </Toggle>
@@ -345,9 +462,9 @@ function EnabledToggle({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
  * shadow yet: shown off and disabled. Test id `inspector-light-cast-shadows` (`aria-pressed`).
  */
 function CastShadowsToggle({ ctx }: { ctx: EntityRowCtx }) {
-  const light = ctx.entity.components.light;
-  const point = light?.kind === 'point';
-  const on = !point && light?.castShadows !== false;
+  const light = ctx.entity.actor.data;
+  const point = ctx.entity.actor.sub === 'point';
+  const on = !point && light['castShadows'] !== false;
   return (
     <Toggle
       on={on}
@@ -364,7 +481,7 @@ function CastShadowsToggle({ ctx }: { ctx: EntityRowCtx }) {
         void setEntityValue(
           ctx.store,
           ctx.entity.id,
-          ['components', 'light', 'castShadows'],
+          ['actor', 'data', 'castShadows'],
           !on,
           on ? 'Light: no shadows' : 'Light: cast shadows',
         )
@@ -378,15 +495,16 @@ function CastShadowsToggle({ ctx }: { ctx: EntityRowCtx }) {
 const enabledRow = (type: string) => ({
   key: `${type}-enabled`,
   label: 'Enabled',
-  keywords: ['on', 'off', 'visible', 'show', 'hide'],
+  keywords: ENABLED_KEYWORDS,
   render: (ctx: EntityRowCtx) => <EnabledToggle ctx={ctx} type={type} />,
 });
 
 let appSections: ComponentSectionRegistry<EntityRowRender> | null = null;
 
 /**
- * The editor window's component section registry (mesh, and the default entities' components:
- * grid, captureSource, vfxLane as on / off toggles; others add theirs).
+ * The editor window's section registry by actor / component type (mesh, light, sdf, grid,
+ * particles; an actor type without one whose data has `enabled` gets an Enabled toggle, e.g. the
+ * iPhone extension's iPhone Source; others add theirs).
  */
 export function getComponentSections(): ComponentSectionRegistry<EntityRowRender> {
   if (appSections) return appSections;
@@ -400,12 +518,12 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         label: 'Colour',
         keywords: ['color', 'albedo', 'rgb'],
         render: (ctx) => {
-          const color = (ctx.entity.components.mesh?.color ?? [0, 0, 0]) as readonly number[];
+          const color = (ctx.entity.actor.data['color'] ?? [0, 0, 0]) as readonly number[];
           return (
             <div className="flex w-full min-w-0 items-center gap-1">
               <VecRow
                 ctx={ctx}
-                base={['components', 'mesh', 'color']}
+                base={['actor', 'data', 'color']}
                 values={color}
                 names={['r', 'g', 'b']}
                 label="Colour"
@@ -431,41 +549,16 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
     title: 'Light',
     rows: [
       {
-        key: 'light-kind',
-        label: 'Kind',
-        keywords: ['directional', 'point', 'sun'],
-        render: (ctx) => (
-          <div className="flex gap-1">
-            <Segmented
-              options={['directional', 'point'] as const}
-              value={ctx.entity.components.light?.kind}
-              onPick={(k) =>
-                ctx.readOnly
-                  ? undefined
-                  : void setEntityValue(
-                      ctx.store,
-                      ctx.entity.id,
-                      ['components', 'light', 'kind'],
-                      k,
-                      'Set light kind',
-                    )
-              }
-              testId={(k) => `inspector-light-kind-${k}`}
-            />
-          </div>
-        ),
-      },
-      {
         key: 'light-color',
         label: 'Colour',
         keywords: ['color', 'rgb'],
         render: (ctx) => {
-          const color = (ctx.entity.components.light?.color ?? [1, 1, 1]) as readonly number[];
+          const color = (ctx.entity.actor.data['color'] ?? [1, 1, 1]) as readonly number[];
           return (
             <div className="flex w-full min-w-0 items-center gap-1">
               <VecRow
                 ctx={ctx}
-                base={['components', 'light', 'color']}
+                base={['actor', 'data', 'color']}
                 values={color}
                 names={['r', 'g', 'b']}
                 label="Light colour"
@@ -487,7 +580,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         label: 'Intensity',
         keywords: ['brightness', 'strength'],
         render: (ctx) => {
-          const i = ctx.entity.components.light?.intensity;
+          const i = ctx.entity.actor.data['intensity'] as number | { param: string } | undefined;
           if (typeof i === 'object' && i !== null)
             return (
               <span
@@ -500,7 +593,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
           return (
             <SceneNumber
               ctx={ctx}
-              path={['components', 'light', 'intensity']}
+              path={['actor', 'data', 'intensity']}
               value={typeof i === 'number' ? i : 1}
               step={0.05}
               precision={2}
@@ -537,8 +630,8 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         render: (ctx) => (
           <VecRow
             ctx={ctx}
-            base={['components', 'sdf', 'size']}
-            values={(ctx.entity.components.sdf?.size ?? [0.5, 0.5, 0.5]) as readonly number[]}
+            base={['actor', 'data', 'size']}
+            values={(ctx.entity.actor.data['size'] ?? [0.5, 0.5, 0.5]) as readonly number[]}
             names={AXES}
             label="SDF size"
             testId="inspector-sdf-size"
@@ -552,12 +645,12 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         label: 'Colour',
         keywords: ['color', 'albedo', 'rgb'],
         render: (ctx) => {
-          const color = (ctx.entity.components.sdf?.color ?? [1, 1, 1]) as readonly number[];
+          const color = (ctx.entity.actor.data['color'] ?? [1, 1, 1]) as readonly number[];
           return (
             <div className="flex w-full min-w-0 items-center gap-1">
               <VecRow
                 ctx={ctx}
-                base={['components', 'sdf', 'color']}
+                base={['actor', 'data', 'color']}
                 values={color}
                 names={['r', 'g', 'b']}
                 label="SDF colour"
@@ -583,51 +676,67 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
     rows: [enabledRow('grid')],
   });
   registerComponentSection(appSections, {
-    type: 'captureSource',
-    title: 'Capture Source',
-    rows: [enabledRow('captureSource')],
-  });
-  registerComponentSection(appSections, {
-    type: 'vfxLane',
-    title: 'VFX Lane',
+    type: 'particles',
+    title: 'Particles',
     rows: [
       {
-        key: 'vfxLane-lane',
+        key: 'particles-lane',
         label: 'Lane',
-        keywords: ['particles'],
+        keywords: ['particles', 'vfx'],
         render: (ctx) => (
           <span
             className="text-vj-panel-fg min-w-0 truncate font-mono text-xs"
-            data-testid="inspector-vfxLane-lane"
+            data-testid="inspector-particles-lane"
           >
-            {String(ctx.entity.components.vfxLane?.lane ?? '')}
+            {String(ctx.entity.actor.data['lane'] ?? '')}
           </span>
         ),
       },
-      enabledRow('vfxLane'),
+      enabledRow('particles'),
     ],
   });
   return appSections;
 }
 
+/** A401: a component's Remove (one undo step); required components get no Remove row. */
+function RemoveComponentRow({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
+  return (
+    <button
+      type="button"
+      className={buttonClass(false, 'danger')}
+      data-testid={`inspector-remove-component-${type}`}
+      disabled={ctx.readOnly}
+      onClick={() => void removeComponent(ctx.store, ctx.entity.id, type)}
+    >
+      Remove
+    </button>
+  );
+}
+
 /** The control of row `key` in entity section `section` (null when nothing renders it). */
-export function renderEntityRow(section: SectionSpec, key: string, ctx: EntityRowCtx): ReactNode {
+export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityRowCtx): ReactNode {
   const b = section.entity;
   if (!b) return null;
-  if (b.component === null) return FIXED_ROWS[key]?.(ctx) ?? null;
+  // A401: a Missing actor (0015) can only be renamed (and moved / deleted in the Hierarchy)
+  const ctx = b.missing && key !== 'entity-name' ? { ...ctx0, readOnly: true } : ctx0;
+  if (b.component === null && b.actor === undefined) return FIXED_ROWS[key]?.(ctx) ?? null;
+  if (b.component !== null && key === REMOVE_COMPONENT_ROW)
+    return <RemoveComponentRow ctx={ctx} type={b.component} />;
+  if (b.autoEnabled && b.actor !== undefined) return <EnabledToggle ctx={ctx} type={b.actor} />;
   if (b.unknown || key === SUMMARY_ROW) {
-    const v = (ctx.entity.components as Record<string, unknown>)[b.component];
+    const type = b.component ?? b.actor ?? '';
+    const v = b.component !== null ? ctx.entity.components[b.component] : ctx.entity.actor;
     return (
       <span
         className="text-vj-panel-fg min-w-0 truncate font-mono text-xs"
-        data-testid={`inspector-component-summary-${b.component}`}
+        data-testid={`inspector-${b.component !== null ? 'component' : 'actor'}-summary-${type}`}
         title={componentSummary(v, 2000)}
       >
         {componentSummary(v)}
       </span>
     );
   }
-  const def = getComponentSections().sections.get(b.component);
+  const def = getComponentSections().sections.get(b.component ?? b.actor ?? '');
   return def?.rows.find((r) => r.key === key)?.render(ctx) ?? null;
 }
 

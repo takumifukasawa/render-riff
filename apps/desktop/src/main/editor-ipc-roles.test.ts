@@ -85,13 +85,14 @@ describe('editor-only channels (V03)', () => {
       origin: 'created',
     });
     const scene = {
-      version: 1,
+      version: 2,
       entities: [
         {
           id: 'a',
           name: 'Cube',
           parent: null,
           transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+          actor: { type: 'empty', data: {} },
           components: {},
         },
       ],
@@ -100,11 +101,11 @@ describe('editor-only channels (V03)', () => {
     const file = join(userData, 'sketches', 'scenes', 'main.scene.json');
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
       kind: 'render-riff.scene',
-      version: 1,
+      version: 2,
       scene,
     });
     expect(() =>
-      call(CHANNELS.sceneSave, editor, 'main', { version: 1, entities: [{ id: 'x' }] }),
+      call(CHANNELS.sceneSave, editor, 'main', { version: 2, entities: [{ id: 'x' }] }),
     ).toThrow(/invalid scene/);
     expect(() => call(CHANNELS.sceneSave, editor, '../evil', scene)).toThrow(/invalid scene name/);
     await expect(call(CHANNELS.sceneLoad, editor, 'a/b')).rejects.toThrow(/invalid scene name/);

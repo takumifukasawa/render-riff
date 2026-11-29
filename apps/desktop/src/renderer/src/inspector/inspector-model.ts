@@ -64,7 +64,14 @@ export type SectionSpec = {
    * SC03: a section of a selected scene entity (entity-sections.ts); its rows are rendered by the
    * entity row renderers, not CUSTOM_ROWS.
    */
-  entity?: { id: string; component: string | null; unknown?: boolean };
+  entity?: {
+    id: string;
+    component: string | null;
+    actor?: string;
+    unknown?: boolean;
+    missing?: boolean;
+    autoEnabled?: boolean;
+  };
 };
 
 /** Param sets of the host post chain with their registry namespaces (global id = ns.id). */

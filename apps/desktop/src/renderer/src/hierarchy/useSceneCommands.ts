@@ -15,9 +15,9 @@
  *   the selected authored entity; selects it.
  * - `scene.addSdf` (no key; the Hierarchy's Add > SDF Object, T416): an SDF object (the default
  *   sphere map `sketches/sdf/sphere.glsl`) at the root; selects it.
- * - `scene.add` (no key; args `{ kind }`, R412: every item of the Hierarchy's Add menu,
- *   `ADD_KINDS` in scene-tree.ts: lights, grid, particles, capture source too): at the root;
- *   selects it. A deleted default entity comes back with its own id.
+ * - `scene.add` (no key; args `{ kind }` = an Add preset id, R412 / A401: every item of the
+ *   Hierarchy's Add menu, the registry's presets: lights, grid, particles, iPhone source too): at
+ *   the root; selects it. A deleted default entity comes back with its own id.
  *
  * R412: all of them are disabled while a drag is open (`editorSceneBusy`: the gizmo or an
  * inspector field scrub holds its transaction; Cmd is also the gizmo's snap key, so Cmd+Z mid-drag
@@ -27,7 +27,7 @@
  */
 import { useCommand } from '../commands/window-commands';
 import { getEditorScene } from '../scene/scene-boot';
-import { isAddKind } from '../scene/scene-tree';
+import { isAddPreset } from '../scene/scene-tree';
 import {
   addCube,
   addEntity,
@@ -162,11 +162,11 @@ export function useSceneCommands(): void {
     (args) => {
       const s = idle();
       const kind = (args as { kind?: unknown } | undefined)?.kind;
-      if (!s || !isAddKind(kind)) return;
+      if (!s || !isAddPreset(kind)) return;
       const id = addEntity(s, kind, null);
       if (id) setSelection(getAppSelection(), entityItems([id]));
     },
-    (args) => idle() !== null && isAddKind((args as { kind?: unknown } | undefined)?.kind),
+    (args) => idle() !== null && isAddPreset((args as { kind?: unknown } | undefined)?.kind),
   );
   useCommand(
     'scene.addCubeChild',

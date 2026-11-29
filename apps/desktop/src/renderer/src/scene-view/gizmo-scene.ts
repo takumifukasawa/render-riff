@@ -10,6 +10,7 @@
  * Plain data + functions.
  */
 import {
+  actorData,
   buildIndex,
   componentEnabled,
   worldMatrices,
@@ -47,8 +48,8 @@ export function sceneWorlds(scene: Scene, runtime: Scene): Map<string, Mat4> {
  * extents) (as the SDF pass marches it; not drawn when `enabled: false` = no box). Else null.
  */
 export function boundsOf(e: Entity, world: Mat4): Mat4 | null {
-  if (e.components.mesh !== undefined) return world;
-  const sdf = e.components.sdf;
+  if (e.actor.type === 'mesh') return world;
+  const sdf = actorData(e, 'sdf');
   if (!sdf || !componentEnabled(sdf)) return null;
   const out: Mat4 = new Float32Array(world);
   for (let c = 0; c < 3; c++)

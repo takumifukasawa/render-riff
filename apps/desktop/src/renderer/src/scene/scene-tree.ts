@@ -5,20 +5,39 @@
  * (cycles refused). No DOM, no store: `scene-edits.ts` applies these through the scene store.
  */
 import {
+  actorIcon,
+  actorLabel,
   buildIndex,
   DEFAULT_ENTITY_IDS,
-  DEFAULT_SDF_MAP_FILE,
-  defaultScene,
+  findPreset,
+  isMissingActor,
+  presetEntity,
   subtreeIds,
+  type AddPreset,
   type Entity,
   type Scene,
   type SceneLayer,
   type SceneOp,
+  type SceneRegistry,
+} from '@render-riff/scene';
+import { appSceneRegistry } from './app-registry';
+
+export {
+  DEFAULT_CUBE_COLOR,
+  DEFAULT_POINT_LIGHT_INTENSITY,
+  DEFAULT_POINT_LIGHT_POSITION,
+  DEFAULT_SDF_COLOR,
+  DEFAULT_SDF_SIZE,
 } from '@render-riff/scene';
 
 export type TreeRow = {
   id: string;
   name: string;
+  /** A401: the actor type's icon id (`missing` for a Missing type) and label. */
+  icon: string;
+  typeLabel: string;
+  /** The actor type is not registered (0015: greyed, only rename / reparent / delete). */
+  missing: boolean;
   /** 0 = a root. */
   depth: number;
   parent: string | null;
@@ -33,6 +52,7 @@ function layerRows(
   layer: SceneLayer,
   collapsed: ReadonlySet<string>,
   out: TreeRow[],
+  registry: SceneRegistry,
 ): void {
   const index = buildIndex(scene);
   const seen = new Set<string>();
@@ -44,6 +64,9 @@ function layerRows(
     out.push({
       id: e.id,
       name: e.name,
+      icon: actorIcon(registry, e),
+      typeLabel: actorLabel(registry, e),
+      missing: isMissingActor(registry, e),
       depth,
       parent: e.parent,
       layer,
@@ -63,10 +86,11 @@ export function treeRows(
   scene: Scene,
   runtime: Scene,
   collapsed: ReadonlySet<string> = new Set(),
+  registry: SceneRegistry = appSceneRegistry,
 ): TreeRow[] {
   const out: TreeRow[] = [];
-  layerRows(scene, 'scene', collapsed, out);
-  layerRows(runtime, 'runtime', collapsed, out);
+  layerRows(scene, 'scene', collapsed, out, registry);
+  layerRows(runtime, 'runtime', collapsed, out, registry);
   return out;
 }
 
@@ -107,106 +131,41 @@ export function newEntityId(taken: (id: string) => boolean, random: () => number
   }
 }
 
-/** Default colour of a new cube (linear RGB, light grey). */
-export const DEFAULT_CUBE_COLOR: [number, number, number] = [0.8, 0.8, 0.8];
+/** A401: the Add-menu preset `id` of the app registry (core + extensions). */
+export const presetOf = (id: unknown): AddPreset | undefined =>
+  typeof id === 'string' ? findPreset(appSceneRegistry, id) : undefined;
 
-/** A unit cube at the origin (identity rotation, scale 1) with the default colour. */
-export function cubeEntity(id: string, name: string, parent: string | null): Entity {
-  return {
-    id,
-    name,
-    parent,
-    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    components: { mesh: { primitive: 'cube', color: [...DEFAULT_CUBE_COLOR] } },
-  };
-}
+export const isAddPreset = (id: unknown): id is string => presetOf(id) !== undefined;
 
-/** T416: a new SDF object's colour (sRGB-authored) and proxy half extents. */
-export const DEFAULT_SDF_COLOR: [number, number, number] = [0.85, 0.55, 0.3];
-export const DEFAULT_SDF_SIZE: [number, number, number] = [0.5, 0.5, 0.5];
-
-/** T416: a new SDF object (the default sphere map file, `sketches/sdf/sphere.glsl`). */
-export function sdfEntity(id: string, name: string, parent: string | null): Entity {
-  return {
-    id,
-    name,
-    parent,
-    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    components: {
-      sdf: {
-        map: DEFAULT_SDF_MAP_FILE,
-        size: [...DEFAULT_SDF_SIZE],
-        color: [...DEFAULT_SDF_COLOR],
-      },
-    },
-  };
-}
-
-/**
- * R412: what the Hierarchy's Add menu makes (in menu order). The defaults' kinds (lights, grid,
- * particles, capture source) let a deleted default entity be brought back from the UI.
- */
-export type AddKind =
-  'cube' | 'sdf' | 'directionalLight' | 'pointLight' | 'grid' | 'particles' | 'captureSource';
-
-/** `slug`: the menu item's test id suffix (`hierarchy-add-<slug>`). */
-export const ADD_KINDS: readonly { kind: AddKind; label: string; slug: string }[] = [
-  { kind: 'cube', label: 'Cube', slug: 'cube' },
-  { kind: 'sdf', label: 'SDF Object', slug: 'sdf' },
-  { kind: 'directionalLight', label: 'Directional Light', slug: 'directional-light' },
-  { kind: 'pointLight', label: 'Point Light', slug: 'point-light' },
-  { kind: 'grid', label: 'Grid', slug: 'grid' },
-  { kind: 'particles', label: 'Particles', slug: 'particles' },
-  { kind: 'captureSource', label: 'Capture Source', slug: 'capture-source' },
-];
-
-export const isAddKind = (x: unknown): x is AddKind => ADD_KINDS.some((k) => k.kind === x);
-
-/** The default scene's entity a kind recreates (`defaults.ts`), if any. */
-const DEFAULT_ID_OF: Partial<Record<AddKind, string>> = {
-  directionalLight: DEFAULT_ENTITY_IDS.sun,
-  grid: DEFAULT_ENTITY_IDS.grid,
-  particles: DEFAULT_ENTITY_IDS.particles,
-  captureSource: DEFAULT_ENTITY_IDS.captureSource,
-};
-
-/**
- * The reserved default id a new entity of `kind` takes back when it is free (the default was
- * deleted): the entity then IS the default again. Null for kinds without a default.
- */
-export const defaultIdOf = (kind: AddKind): string | null => DEFAULT_ID_OF[kind] ?? null;
-
-/** The base name of a new entity of `kind` ("Cube", "Directional Light", ...). */
-export const baseNameOf = (kind: AddKind): string =>
-  ADD_KINDS.find((k) => k.kind === kind)?.label ?? kind;
-
-/** R412: a new point light's irradiance scale (inverse square: about 1.25 at 2 m) and height. */
-export const DEFAULT_POINT_LIGHT_INTENSITY = 5;
-export const DEFAULT_POINT_LIGHT_POSITION: [number, number, number] = [0, 2, 0];
-
-/** A new entity of `kind`: the defaults' kinds copy the default entity (components, transform). */
-export function entityOfKind(
-  kind: AddKind,
+/** A new entity of preset `presetId` (actor + sub-type, its data and required components). */
+export function entityOfPreset(
+  presetId: string,
   id: string,
   name: string,
   parent: string | null,
 ): Entity {
-  if (kind === 'cube') return cubeEntity(id, name, parent);
-  if (kind === 'sdf') return sdfEntity(id, name, parent);
-  if (kind === 'pointLight')
-    return {
-      id,
-      name,
-      parent,
-      transform: { t: [...DEFAULT_POINT_LIGHT_POSITION], r: [0, 0, 0, 1], s: [1, 1, 1] },
-      components: {
-        light: { kind: 'point', color: [1, 1, 1], intensity: DEFAULT_POINT_LIGHT_INTENSITY },
-      },
-    };
-  const d = defaultScene().entities.find((e) => e.id === DEFAULT_ID_OF[kind]);
-  if (!d) throw new Error(`no default entity for ${kind}`);
-  return { ...d, id, name, parent };
+  const p = presetOf(presetId);
+  if (!p) throw new Error(`no Add preset ${presetId}`);
+  return presetEntity(appSceneRegistry, p, id, name, parent);
 }
+
+/**
+ * The reserved default id a new entity of preset `presetId` takes back when it is free (R412: the
+ * default was deleted; the entity then IS the default again). Null for presets without a default.
+ */
+export const defaultIdOf = (presetId: string): string | null =>
+  presetOf(presetId)?.defaultId ?? null;
+
+/** The base name of a new entity of preset `presetId` ("Cube", "Directional Light", ...). */
+export const baseNameOf = (presetId: string): string => presetOf(presetId)?.label ?? presetId;
+
+/** A unit cube at the origin (identity rotation, scale 1) with the default colour. */
+export const cubeEntity = (id: string, name: string, parent: string | null): Entity =>
+  entityOfPreset('cube', id, name, parent);
+
+/** T416: a new SDF object (the default sphere map file, `sketches/sdf/sphere.glsl`). */
+export const sdfEntity = (id: string, name: string, parent: string | null): Entity =>
+  entityOfPreset('sdf', id, name, parent);
 
 /**
  * The `add` op that duplicates `id` with its subtree: every entity gets a fresh id (`newId`),

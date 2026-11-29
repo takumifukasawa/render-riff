@@ -5,6 +5,7 @@ import {
   applySceneOp,
   buildIndex,
   DEFAULT_ENTITY_IDS,
+  defaultScene,
   entitiesProblem,
   traverse,
   type Entity,
@@ -28,7 +29,7 @@ import {
 const e = (id: string, parent: string | null = null, name = id): Entity => ({
   ...cubeEntity(id, name, parent),
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 1, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 2, entities });
 const empty = scene();
 
 /** Children ids of `parent` (null = roots) in sibling order. */
@@ -60,6 +61,30 @@ describe('treeRows', () => {
     expect(rows[0]).toMatchObject({ hasChildren: true, expanded: false });
     expect(rows[1]).toMatchObject({ hasChildren: true, expanded: true });
     expect(rows[2]).toMatchObject({ hasChildren: false, expanded: false, parent: 'b' });
+  });
+});
+
+describe('treeRows icons and Missing (A401)', () => {
+  it('each row carries its actor type icon / label; a Missing type is flagged', () => {
+    const rows = treeRows(
+      {
+        version: 2,
+        entities: [
+          ...defaultScene().entities,
+          e('c'),
+          { ...e('h'), actor: { type: 'hologram', data: {} } },
+        ],
+      },
+      empty,
+    );
+    expect(rows.map((r) => [r.id, r.icon, r.typeLabel, r.missing])).toEqual([
+      ['particles', 'particles', 'Particles', false],
+      ['grid', 'grid', 'Grid', false],
+      ['capture-source', 'iphone', 'iPhone Source', false],
+      ['sun', 'light-directional', 'Directional Light', false],
+      ['c', 'cube', 'Cube Mesh', false],
+      ['h', 'missing', 'Missing: hologram (extension not loaded)', true],
+    ]);
   });
 });
 
@@ -101,8 +126,9 @@ describe('names and ids', () => {
   it('a new cube: unit transform, mesh cube with the default colour, a valid entity', () => {
     const c = cubeEntity('c', 'Cube', null);
     expect(c.transform).toEqual({ t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] });
-    expect(c.components.mesh).toEqual({ primitive: 'cube', color: DEFAULT_CUBE_COLOR });
-    expect(c.components.mesh!.color).not.toBe(DEFAULT_CUBE_COLOR); // not shared
+    expect(c.actor).toEqual({ type: 'mesh', sub: 'cube', data: { color: DEFAULT_CUBE_COLOR } });
+    expect(c.actor.data['color']).not.toBe(DEFAULT_CUBE_COLOR); // not shared
+    expect(c.components).toEqual({});
     expect(entitiesProblem([c])).toBeNull();
   });
 });

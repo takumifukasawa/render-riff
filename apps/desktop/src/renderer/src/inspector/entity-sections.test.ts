@@ -2,6 +2,7 @@
 // type; an unregistered type = a read-only summary) and the number field's pure part.
 import { describe, expect, it } from 'vitest';
 import { defaultScene, type Entity } from '@render-riff/scene';
+import { appSceneRegistry } from '../scene/app-registry';
 import { cubeEntity } from '../scene/scene-tree';
 import {
   componentSummary,
@@ -43,56 +44,74 @@ describe('component section registry', () => {
     expect(mesh?.rows.map((x) => x.key)).toEqual(['mesh-color']);
   });
 
-  it("the app's registry has on / off sections for the default entities' components (SC05)", () => {
+  it("the app's registry has on / off sections for the default entities' actors (SC05)", () => {
     const r = getComponentSections();
     expect(findComponentSection(r, 'grid')?.rows.map((x) => x.key)).toEqual(['grid-enabled']);
-    expect(findComponentSection(r, 'captureSource')?.rows.map((x) => x.key)).toEqual([
-      'captureSource-enabled',
+    expect(findComponentSection(r, 'particles')?.rows.map((x) => x.key)).toEqual([
+      'particles-lane',
+      'particles-enabled',
     ]);
-    expect(findComponentSection(r, 'vfxLane')?.rows.map((x) => x.key)).toEqual([
-      'vfxLane-lane',
-      'vfxLane-enabled',
-    ]);
+    // the iPhone extension registers no section: its data has `enabled`, so a toggle is made
+    const iphone = entitySectionSpecs(defaultScene().entities[2]!, r, appSceneRegistry).find(
+      (s) => s.id === 'entity-a-iphoneSource',
+    )!;
+    expect(iphone.title).toBe('iPhone Source');
+    expect(iphone.rows.map((x) => x.key)).toEqual(['iphoneSource-enabled']);
     for (const e of defaultScene().entities)
-      expect(entitySectionSpecs(e, r).some((s) => s.entity.unknown)).toBe(false);
+      expect(entitySectionSpecs(e, r, appSceneRegistry).some((s) => s.entity.unknown)).toBe(false);
   });
 });
 
 describe('entitySectionSpecs', () => {
   const cube = cubeEntity('c', 'Cube', null);
 
-  it('Entity, Transform, then components in key order (bound to the entity)', () => {
-    const specs = entitySectionSpecs(cube, reg());
+  it('Entity (type header, name, Add Component), Transform, the actor, then components', () => {
+    const e = { ...cube, components: { camera: { fov: 1, near: 0.1, far: 9, role: 'game' } } };
+    const specs = entitySectionSpecs(e, reg(), appSceneRegistry);
     expect(specs.map((s) => [s.id, s.title])).toEqual([
       ['entity', 'Entity'],
       ['entity-transform', 'Transform'],
-      ['entity-c-mesh', 'Mesh'],
+      ['entity-a-mesh', 'Mesh'],
+      ['entity-c-camera', 'Camera (legacy)'],
+    ]);
+    expect(specs[0]!.rows.map((r) => r.key)).toEqual([
+      'entity-type',
+      'entity-name',
+      'entity-add-component',
     ]);
     expect(specs[1]!.rows.map((r) => r.label)).toEqual(['Position', 'Rotation', 'Scale']);
     expect(specs.every((s) => s.entity.id === 'c')).toBe(true);
-    expect(specs[2]!.entity).toEqual({ id: 'c', component: 'mesh' });
+    expect(specs[2]!.entity).toEqual({ id: 'c', component: null, actor: 'mesh' });
+    // a component that is not required has a Remove row
+    expect(specs[3]!.rows.map((r) => r.key)).toEqual([SUMMARY_ROW, 'component-remove']);
   });
 
-  it('an unregistered component type: one read-only summary row', () => {
+  it('A401: Missing actor / component: titled Missing, read-only summary', () => {
     const e = {
       ...cube,
-      components: { ...cube.components, grid: { size: [4, 4], spacing: 1 } },
+      actor: { type: 'hologram', data: { beams: 2 } },
+      components: { wobble: { size: [4, 4], spacing: 1 } },
     } as unknown as Entity;
-    const specs = entitySectionSpecs(e, reg());
-    const grid = specs.find((s) => s.id === 'entity-c-grid')!;
-    expect(grid.entity).toEqual({ id: 'c', component: 'grid', unknown: true });
-    expect(grid.rows.map((r) => r.key)).toEqual([SUMMARY_ROW]);
+    const specs = entitySectionSpecs(e, reg(), appSceneRegistry);
+    const actor = specs.find((s) => s.id === 'entity-a-hologram')!;
+    expect(actor.title).toBe('Missing: hologram (extension not loaded)');
+    expect(actor.entity).toMatchObject({ actor: 'hologram', unknown: true, missing: true });
+    const wobble = specs.find((s) => s.id === 'entity-c-wobble')!;
+    expect(wobble.title).toBe('Missing: wobble (extension not loaded)');
+    expect(wobble.entity).toEqual({ id: 'c', component: 'wobble', unknown: true, missing: true });
+    expect(wobble.rows.map((r) => r.key)).toEqual([SUMMARY_ROW, 'component-remove']);
+    expect(specs[0]!.entity.missing).toBe(true);
     expect(componentSummary({ size: [4, 4], spacing: 1 })).toBe('{"size":[4,4],"spacing":1}');
     expect(componentSummary({ long: 'x'.repeat(200) }, 20)).toHaveLength(20);
   });
 
   it('the inspector: the selected entity first, then the global sections; search works on them', () => {
-    const sectionsOf = () => entitySectionSpecs(cube, reg());
+    const sectionsOf = () => entitySectionSpecs(cube, reg(), appSceneRegistry);
     const all = inspectorSections([{ kind: 'entity', id: 'c' }], sectionsOf);
     expect(all.map((s) => s.id)).toEqual([
       'entity',
       'entity-transform',
-      'entity-c-mesh',
+      'entity-a-mesh',
       ...globalSections().map((s) => s.id),
     ]);
     expect(inspectorSections([], sectionsOf).map((s) => s.id)).toEqual(
@@ -111,7 +130,7 @@ describe('entitySectionSpecs', () => {
     const r = filterSections(all, 'rotation');
     expect(r.map((s) => s.id)).toEqual(['entity-transform']);
     expect(r[0]!.rows.map((x) => x.label)).toEqual(['Rotation']);
-    expect(filterSections(all, 'color').map((s) => s.id)).toContain('entity-c-mesh');
+    expect(filterSections(all, 'color').map((s) => s.id)).toContain('entity-a-mesh');
   });
 });
 

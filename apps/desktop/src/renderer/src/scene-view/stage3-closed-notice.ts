@@ -11,8 +11,8 @@ import type { SceneOp } from '@render-riff/scene';
 import type { MonitorName } from '../../../shared/monitors';
 import type { ConsoleEntry } from '../console/console-log';
 
-/** Components only the stage-3 view draws. */
-const STAGE3_DRAWN = ['mesh', 'light', 'sdf'] as const;
+/** Actor types only the stage-3 view draws. */
+const STAGE3_DRAWN: readonly string[] = ['mesh', 'light', 'sdf'];
 
 export type Stage3ClosedNotice = {
   /** null until the first `stage3.open` event. */
@@ -31,8 +31,7 @@ export function noteStage3OpenStage3ClosedNotice(n: Stage3ClosedNotice, open: bo
 }
 
 const drawnByStage3 = (op: SceneOp): boolean =>
-  op.op === 'add' &&
-  op.entities.some((e) => STAGE3_DRAWN.some((k) => e.components[k] !== undefined));
+  op.op === 'add' && op.entities.some((e) => STAGE3_DRAWN.includes(e.actor.type));
 
 /** The line to show for authored ops (null = nothing to say). */
 export function noteSceneOpsStage3ClosedNotice(

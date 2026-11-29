@@ -125,7 +125,8 @@ test('SC08: the scene view tab streams the scene, follows resize, stops when hid
       name: 'Tab cube',
       parent: null,
       transform: { t: at, r: [0, 0, 0, 1], s: [0.8, 0.8, 0.8] },
-      components: { mesh: { primitive: 'cube', color: [1, 0, 0] } },
+      actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
+      components: {},
     };
     await apply(editor, [{ op: 'add', entities: [cube] }]);
     await expect.poll(async () => red(await sample()), { timeout: 15_000 }).toBe(true);

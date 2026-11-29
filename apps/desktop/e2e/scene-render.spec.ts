@@ -29,7 +29,8 @@ const cube = (id: string, t: Vec3, color: Rgb): Entity => ({
   name: id,
   parent: null,
   transform: { t, r: [0, 0, 0, 1], s: [0.6, 0.6, 0.6] },
-  components: { mesh: { primitive: 'cube', color } },
+  actor: { type: 'mesh', sub: 'cube', data: { color } },
+  components: {},
 });
 
 /** 3 m along the camera's forward axis (-Z column of cameraToWorld). */
@@ -151,7 +152,7 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
       ['cube-game', 'cube-scene'].map((id) => ({
         op: 'set' as const,
         id,
-        path: ['components', 'mesh', 'color'],
+        path: ['actor', 'data', 'color'],
         value: [0, 0, 1],
       })),
     );
@@ -194,13 +195,13 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
       await expect(t).toHaveAttribute('aria-pressed', String(on));
       await expect
         .poll(async () => {
-          const c = (await state(page))?.scene.entities.find((e) => e.id === id)?.components;
-          return (c as Record<string, { enabled?: boolean }> | undefined)?.[type]?.enabled;
+          const a = (await state(page))?.scene.entities.find((e) => e.id === id)?.actor;
+          return a?.type === type ? a.data['enabled'] : undefined;
         })
         .toBe(on);
     };
     await toggle('grid', 'grid', false);
-    await expect(editor.getByTestId('inspector-section-entity-c-grid')).toBeVisible();
+    await expect(editor.getByTestId('inspector-section-entity-a-grid')).toBeVisible();
     await expect.poll(systems).toMatchObject({ grids: 0 });
     const withoutGrid = await steady();
     console.log(`[sc02] scene view mean with grid ${withGrid}, without ${withoutGrid}`);
@@ -214,14 +215,14 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
     await expect.poll(systems).toMatchObject({ grids: 0 });
     expect(await undo()).toBe(true);
     await expect.poll(systems).toMatchObject({ grids: 1 });
-    // Capture Source and Particles (vfxLane) switch their systems the same way
-    await toggle('capture-source', 'captureSource', false);
+    // iPhone Source (iPhone extension) and Particles switch their systems the same way
+    await toggle('capture-source', 'iphoneSource', false);
     await expect.poll(systems).toMatchObject({ capture: false });
-    await toggle('capture-source', 'captureSource', true);
-    await toggle('particles', 'vfxLane', false);
-    await expect(editor.getByTestId('inspector-vfxLane-lane')).toHaveText('free-particles');
+    await toggle('capture-source', 'iphoneSource', true);
+    await toggle('particles', 'particles', false);
+    await expect(editor.getByTestId('inspector-particles-lane')).toHaveText('free-particles');
     await expect.poll(systems).toMatchObject({ particles: false, capture: true });
-    await toggle('particles', 'vfxLane', true);
+    await toggle('particles', 'particles', true);
     await expect.poll(systems).toMatchObject({ particles: true, capture: true, grids: 1 });
   } finally {
     await app.close();

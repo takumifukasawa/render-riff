@@ -20,7 +20,7 @@ import {
   MAX_SCENE_FILE_BYTES,
   isSceneName,
   serializeSceneFile,
-  validateScene,
+  readScene,
   type Scene,
 } from '@render-riff/scene';
 import { MAX_CODE_BYTES, utf8Length } from './ipc-validation';
@@ -96,7 +96,8 @@ export function parseLastGood(raw: unknown): LastGood | null {
   const scene = r['scene'];
   if (typeof scene === 'object' && scene !== null) {
     const sc = scene as Record<string, unknown>;
-    const v = validateScene(sc['scene']);
+    // A401: a last-good written before scene version 2 migrates (readScene)
+    const v = readScene(sc['scene']);
     // R411: a scene too large for its scene file is not kept either (it could never be saved)
     if (
       isSceneName(sc['name']) &&

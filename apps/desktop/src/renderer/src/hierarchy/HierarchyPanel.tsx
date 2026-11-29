@@ -3,11 +3,15 @@
  * sibling order), the runtime layer below them greyed and read-only. Selection = the shared
  * selection store (kind `entity`), so the inspector shows what is clicked here.
  *
- * - Add menu (command `scene.add { kind }`, R412; items = `ADD_KINDS`): Cube, SDF Object (default
- *   sphere map, T416), Directional / Point Light, Grid, Particles, Capture Source; at the root (as
- *   Unity); selected. A deleted default entity (sun, grid, particles, capture source) comes back
- *   with its own id; a second grid draws a second grid, a second particles / capture source entity
- *   changes nothing visible (those systems are on while any entity carries the component).
+ * - Add menu (command `scene.add { kind }`, R412; A401: the registry's Add presets, grouped:
+ *   Basic (Empty), Mesh (Cube, SDF Object), Light (Directional / Point), Effects (Grid,
+ *   Particles), Input (iPhone Source, iPhone extension)); at the root (as Unity); selected. A
+ *   deleted default entity (sun, grid, particles, capture source) comes back with its own id; a
+ *   second grid draws a second grid, a second particles / iPhone source changes nothing visible
+ *   (those systems are on while any such actor is enabled).
+ * - A401: every row shows its actor type's icon (actor-icons.tsx; title = the type label). A
+ *   Missing actor type (0015: a file from a newer build / an extension not loaded) is greyed with
+ *   "Missing: <type> (extension not loaded)"; it can be renamed, moved and deleted only.
  * - Row context menu (RowMenu.tsx; right-click, or the context-menu key / Shift+F10 on the focused
  *   tree): Add Cube as child, Rename, Duplicate, Delete = the scene commands.
  * - Delete / Backspace, Mod+D, F2 (commands, keymap.ts) while the focus is in this panel.
@@ -27,20 +31,13 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import { buildIndex, type Scene } from '@render-riff/scene';
+import { buildIndex, presetGroups, type Scene } from '@render-riff/scene';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import { buttonClass, FIELD_CLASS } from '../inspector/controls';
+import { appSceneRegistry } from '../scene/app-registry';
 import { moveEntity, renameEntity } from '../scene/scene-edits';
-import {
-  ADD_KINDS,
-  moveOp,
-  navigateTree,
-  treeRows,
-  type AddKind,
-  type DropTarget,
-  type TreeRow,
-} from '../scene/scene-tree';
+import { moveOp, navigateTree, treeRows, type DropTarget, type TreeRow } from '../scene/scene-tree';
 import { useEditorScene } from '../scene/use-editor-scene';
 import { getAppSelection, setSelection, useSelection } from '../selection/selection';
 import {
@@ -50,6 +47,7 @@ import {
   setRenaming,
   useRenaming,
 } from './hierarchy-state';
+import { ActorIcon } from './actor-icons';
 import { isContextMenuKey } from './row-menu';
 import { RowMenu } from './RowMenu';
 import {
@@ -294,7 +292,7 @@ export function HierarchyPanel() {
     if (nav.collapse) toggle(nav.collapse, false);
   };
 
-  const add = (kind: AddKind) => {
+  const add = (kind: string) => {
     setMenuOpen(false);
     execCommand(getWindowCommands(), 'scene.add', { kind });
     focusTree();
@@ -323,18 +321,35 @@ export function HierarchyPanel() {
               role="menu"
               className="bg-vj-control-bg border-vj-control-border absolute top-full left-0 z-20 mt-1 min-w-36 rounded border py-1 shadow-lg"
             >
-              {ADD_KINDS.map((k, i) => (
-                <button
-                  key={k.kind}
-                  type="button"
-                  role="menuitem"
-                  autoFocus={i === 0}
-                  className="text-vj-control-fg hover:bg-vj-panel-header flex h-7 w-full items-center px-2 text-left text-xs"
-                  data-testid={`hierarchy-add-${k.slug}`}
-                  onClick={() => add(k.kind)}
-                >
-                  {k.label}
-                </button>
+              {presetGroups(appSceneRegistry).map((g, gi) => (
+                <div key={g.group} role="group" aria-label={g.group}>
+                  <div
+                    className="text-vj-panel-fg-muted px-2 pt-1 pb-0.5 text-[11px] uppercase"
+                    aria-hidden
+                    data-testid={`hierarchy-add-group-${g.group}`}
+                  >
+                    {g.group}
+                  </div>
+                  {g.presets.map((p, i) => {
+                    const def = appSceneRegistry.actors.get(p.actor);
+                    const icon =
+                      def?.subTypes.find((s) => s.id === p.sub)?.icon ?? def?.icon ?? 'missing';
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        role="menuitem"
+                        autoFocus={gi === 0 && i === 0}
+                        className="text-vj-control-fg hover:bg-vj-panel-header flex h-7 w-full items-center gap-1.5 px-2 text-left text-xs"
+                        data-testid={`hierarchy-add-${p.id}`}
+                        onClick={() => add(p.id)}
+                      >
+                        <ActorIcon icon={icon} />
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
               ))}
             </div>
           )}
@@ -414,12 +429,17 @@ export function HierarchyPanel() {
               data-entity-id={r.id}
               data-layer={r.layer}
               data-testid={rowDomId(r.id)}
+              data-missing={r.missing || undefined}
               title={
-                runtime ? `${r.name} (runtime: made by a behaviour, not saved, read-only)` : r.name
+                runtime
+                  ? `${r.name} (runtime: made by a behaviour, not saved, read-only)`
+                  : `${r.name} (${r.typeLabel})`
               }
               className={`flex h-7 cursor-default items-center gap-1 pr-2 select-none ${
                 isSel ? 'bg-vj-control-on text-white' : 'hover:bg-vj-panel-header'
-              } ${runtime && !isSel ? 'text-vj-panel-fg-muted italic' : ''}`}
+              } ${runtime && !isSel ? 'text-vj-panel-fg-muted italic' : ''} ${
+                r.missing && !isSel ? 'text-vj-panel-fg-muted' : ''
+              }`}
               style={{
                 paddingLeft: 4 + r.depth * 14,
                 ...dropStyle(over?.zone ?? null, over?.ok ?? true),
@@ -459,6 +479,7 @@ export function HierarchyPanel() {
               >
                 {r.hasChildren ? (r.expanded ? '▾' : '▸') : ''}
               </span>
+              <ActorIcon icon={r.icon} testId={`hierarchy-icon-${r.id}`} />
               {renaming === r.id ? (
                 <RenameField
                   name={r.name}
@@ -473,9 +494,17 @@ export function HierarchyPanel() {
                   {r.name}
                 </span>
               )}
+              {r.missing && (
+                <span
+                  className={`ml-auto min-w-0 shrink truncate ${isSel ? 'text-white' : 'text-vj-panel-fg-muted'}`}
+                  data-testid={`hierarchy-missing-${r.id}`}
+                >
+                  {r.typeLabel}
+                </span>
+              )}
               {runtime && (
                 <span
-                  className={`ml-auto shrink-0 not-italic ${isSel ? 'text-white' : 'text-vj-panel-fg-muted'}`}
+                  className={`${r.missing ? '' : 'ml-auto'} shrink-0 not-italic ${isSel ? 'text-white' : 'text-vj-panel-fg-muted'}`}
                 >
                   runtime
                 </span>

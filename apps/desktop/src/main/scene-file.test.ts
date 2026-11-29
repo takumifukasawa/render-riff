@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MAX_SCENE_FILE_BYTES, defaultScene, parseSceneFile, type Scene } from '@render-riff/scene';
+import { DEFAULT_SCENE_V1 } from '@render-riff/scene/src/fixtures-v1';
 import { readSceneFile, sceneBackupPath, scenePath, writeSceneFile } from './scene-file';
 
 const dirs: string[] = [];
@@ -25,14 +26,15 @@ afterEach(() => {
 });
 
 const cube: Scene = {
-  version: 1,
+  version: 2,
   entities: [
     {
       id: 'cube-1',
       name: 'Cube',
       parent: null,
       transform: { t: [0, 1, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-      components: { mesh: { primitive: 'cube', color: [1, 0, 0] } },
+      actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
+      components: {},
     },
   ],
 };
@@ -42,6 +44,24 @@ describe('scene file (SC01)', () => {
   it('lives at <root>/scenes/<name>.scene.json; names cannot escape', () => {
     expect(scenePath('/r', 'main')).toBe(join('/r', 'scenes', 'main.scene.json'));
     expect(() => scenePath('/r', '../x')).toThrow(/invalid scene name/);
+  });
+
+  it('A401: a version-1 file migrates (origin file, migratedFrom 1); the old file is kept once', async () => {
+    const root = tmp();
+    const path = scenePath(root, 'main');
+    mkdirSync(join(path, '..'), { recursive: true });
+    const v1 = JSON.stringify({ kind: 'render-riff.scene', version: 1, scene: DEFAULT_SCENE_V1 });
+    writeFileSync(path, v1);
+    const logs: string[] = [];
+    const r = await readSceneFile(path, 'main', noLastGood, (m) => logs.push(m));
+    expect(r).toEqual({ name: 'main', scene: defaultScene(), origin: 'file', migratedFrom: 1 });
+    expect(readFileSync(path, 'utf8')).toBe(v1); // the editor's save replaces it, not the load
+    expect(readFileSync(`${path}.v1`, 'utf8')).toBe(v1);
+    expect(logs.join('\n')).toMatch(/version 1: migrated/);
+    // a second load (before the save) does not replace the kept copy
+    writeFileSync(`${path}.v1`, 'first copy');
+    await readSceneFile(path, 'main', noLastGood, () => {});
+    expect(readFileSync(`${path}.v1`, 'utf8')).toBe('first copy');
   });
 
   it('a missing file is created with the default scene', async () => {
@@ -72,8 +92,8 @@ describe('scene file (SC01)', () => {
       'invalid (parent cycle)',
       JSON.stringify({
         kind: 'render-riff.scene',
-        version: 1,
-        scene: { version: 1, entities: [{ ...cube.entities[0], parent: 'cube-1' }] },
+        version: 2,
+        scene: { version: 2, entities: [{ ...cube.entities[0], parent: 'cube-1' }] },
       }),
     ],
   ])('a %s file is kept as .bad and the editor starts from last-good', async (_what, text) => {
@@ -111,7 +131,7 @@ describe('scene file (SC01)', () => {
   it.runIf(posixNonRoot)('an unreadable file is kept as it is and marked unreadable', async () => {
     const path = scenePath(tmp(), 'main');
     mkdirSync(join(path, '..'), { recursive: true });
-    writeFileSync(path, JSON.stringify({ kind: 'render-riff.scene', version: 1, scene: cube }));
+    writeFileSync(path, JSON.stringify({ kind: 'render-riff.scene', version: 2, scene: cube }));
     chmodSync(path, 0o000);
     try {
       const logs: string[] = [];

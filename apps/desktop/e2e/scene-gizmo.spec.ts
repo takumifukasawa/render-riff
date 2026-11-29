@@ -109,7 +109,8 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
       name: 'Gizmo cube',
       parent: null,
       transform: { t: at, r: [0, 0, 0, 1], s: [0.6, 0.6, 0.6] },
-      components: { mesh: { primitive: 'cube', color: [0.8, 0.8, 0.8] } },
+      actor: { type: 'mesh', sub: 'cube', data: { color: [0.8, 0.8, 0.8] } },
+      components: {},
     };
     await editor.evaluate(
       (c) => window.__renderRiffTest!.scene!.apply!([{ op: 'add', entities: [c] }]),

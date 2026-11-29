@@ -1,62 +1,49 @@
 /**
- * Minimal scene validation (decision 0014): the shape of every entity, unique ids, parents that
- * exist, no parent cycles. Used on load (a bad file is kept aside and not trusted) and by every
- * edit op (an op whose result would not validate is refused), so a scene held by the editor or the
- * output window always passes. Every component's fields are checked to its type in types.ts
- * (R411: before, only the fields a renderer read; extra keys stay allowed as plain JSON), so no
- * renderer reading a valid scene can meet a missing / wrong field. Migrations stay stage 5 (E2).
+ * Scene validation (decision 0014): the shape of every entity, unique ids, parents that exist, no
+ * parent cycles. Used on load (a bad file is kept aside and not trusted) and by every edit op (an
+ * op whose result would not validate is refused), so a scene held by the editor or the output
+ * window always passes. A401: every entity is an actor; a registered actor type's data and
+ * sub-type are checked by its registry entry (core.ts, R411: every field a renderer reads; extra
+ * keys stay allowed as plain JSON), its required components must be present, and every registered
+ * component's fields are checked. An actor type / component the registry does not know (Missing,
+ * decision 0015) is only checked to be plain JSON: it is kept as-is.
  */
 import {
-  COMPONENT_TYPES,
-  MAX_SDF_MAP_FILES,
-  SCENE_VERSION,
-  isSdfMapFile,
-  type Entity,
-  type Scene,
-} from './types';
+  finiteTuple,
+  isId,
+  isJson,
+  isPlainObject,
+  MAX_SCENE_ID_LEN,
+  MAX_SCENE_NAME_LEN,
+} from './checks';
+import { sceneRegistry } from './core';
+import { migrateScene } from './migrate';
+import type { SceneRegistry } from './registry';
+import { MAX_SDF_MAP_FILES, SCENE_VERSION, type Entity, type Scene } from './types';
+
+export { isJson, isPlainObject, MAX_SCENE_ID_LEN, MAX_SCENE_NAME_LEN };
 
 /** Most entities a scene (one layer) may hold. */
 export const MAX_SCENE_ENTITIES = 10_000;
-/** Longest entity id / name / source. */
-export const MAX_SCENE_ID_LEN = 128;
-export const MAX_SCENE_NAME_LEN = 256;
 
 export type SceneValidation = { ok: true; scene: Scene } | { ok: false; problem: string };
 
-const COMPONENT_SET: ReadonlySet<string> = new Set(COMPONENT_TYPES);
 const ENTITY_KEYS: ReadonlySet<string> = new Set([
   'id',
   'name',
   'parent',
   'transform',
+  'actor',
   'components',
   'source',
 ]);
-
-export function isPlainObject(v: unknown): v is Record<string, unknown> {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
-  const proto = Object.getPrototypeOf(v) as unknown;
-  return proto === Object.prototype || proto === null;
-}
-
-/** Plain JSON (objects, arrays, finite numbers, strings, booleans, null), at most 32 levels deep. */
-export function isJson(v: unknown, depth = 0): boolean {
-  if (depth > 32) return false;
-  if (v === null || typeof v === 'string' || typeof v === 'boolean') return true;
-  if (typeof v === 'number') return Number.isFinite(v);
-  if (Array.isArray(v)) return v.every((x) => isJson(x, depth + 1));
-  if (isPlainObject(v)) return Object.values(v).every((x) => isJson(x, depth + 1));
-  return false;
-}
-
-const finiteTuple = (v: unknown, n: number): boolean =>
-  Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
-
-const isId = (v: unknown): v is string =>
-  typeof v === 'string' && v.length > 0 && v.length <= MAX_SCENE_ID_LEN;
+const ACTOR_KEYS: ReadonlySet<string> = new Set(['type', 'sub', 'data']);
 
 /** Why `raw` is not an entity (shape only: no id uniqueness or parent checks), or null. */
-export function entityProblem(raw: unknown): string | null {
+export function entityProblem(
+  raw: unknown,
+  registry: SceneRegistry = sceneRegistry,
+): string | null {
   if (!isPlainObject(raw)) return 'entity is not an object';
   const e = raw;
   if (!isId(e['id'])) return 'entity id must be a non-empty string up to 128 chars';
@@ -76,94 +63,41 @@ export function entityProblem(raw: unknown): string | null {
   const c = e['components'];
   if (!isPlainObject(c)) return `${at}: components must be an object`;
   for (const [type, v] of Object.entries(c)) {
-    if (!COMPONENT_SET.has(type)) return `${at}: unknown component type ${type}`;
+    if (!isId(type)) return `${at}: component type ids must be non-empty strings`;
+    if (registry.actors.has(type)) return `${at}: ${type} is an actor type, not a component`;
     if (!isPlainObject(v)) return `${at}: component ${type} must be an object`;
     if (!isJson(v, 0)) return `${at}: component ${type} must be plain JSON`;
+    const p = registry.components.get(type)?.validate?.(v);
+    if (p) return `${at}: ${type}.${p}`;
   }
-  const mesh = c['mesh'];
-  if (mesh !== undefined) {
-    const m = mesh as Record<string, unknown>;
-    if (m['primitive'] !== 'cube') return `${at}: mesh.primitive must be 'cube'`;
-    if (!finiteTuple(m['color'], 3)) return `${at}: mesh.color must be 3 finite numbers`;
-  }
-  return componentFieldsProblem(at, c);
+  return actorProblem(at, e['actor'], c, registry);
 }
 
-/** The fields of `vfxLane`, `grid` and `captureSource` (SC02), `sdf` (T416), `light` (T415 / R411), `camera` / `output` (R411). */
-function componentFieldsProblem(at: string, c: Record<string, unknown>): string | null {
-  const lane = c['vfxLane'] as Record<string, unknown> | undefined;
-  if (lane !== undefined) {
-    if (!isId(lane['lane'])) return `${at}: vfxLane.lane must be a non-empty string`;
-    if ('enabled' in lane && typeof lane['enabled'] !== 'boolean')
-      return `${at}: vfxLane.enabled must be a boolean`;
-  }
-  const sdf = c['sdf'] as Record<string, unknown> | undefined;
-  if (sdf !== undefined) {
-    if (!isSdfMapFile(sdf['map'])) return `${at}: sdf.map must be a <name>.glsl file name`;
-    const size = sdf['size'];
-    if (!finiteTuple(size, 3) || !(size as number[]).every((x) => x > 0))
-      return `${at}: sdf.size must be 3 positive numbers`;
-    if (!finiteTuple(sdf['color'], 3)) return `${at}: sdf.color must be 3 finite numbers`;
-    if ('enabled' in sdf && typeof sdf['enabled'] !== 'boolean')
-      return `${at}: sdf.enabled must be a boolean`;
-  }
-  const light = c['light'] as Record<string, unknown> | undefined;
-  if (light !== undefined) {
-    // R411: kind / color / intensity are read by the output's light packing every frame
-    if (light['kind'] !== 'directional' && light['kind'] !== 'point')
-      return `${at}: light.kind must be 'directional' or 'point'`;
-    if (!finiteTuple(light['color'], 3)) return `${at}: light.color must be 3 finite numbers`;
-    if (!isAnimatableNumber(light['intensity']))
-      return `${at}: light.intensity must be a finite number or {param: "<ns>.<id>"}`;
-    if ('castShadows' in light && typeof light['castShadows'] !== 'boolean')
-      return `${at}: light.castShadows must be a boolean`;
-  }
-  const p = cameraOutputProblem(at, c);
-  if (p) return p;
-  for (const type of ['grid', 'captureSource'] as const) {
-    const v = c[type] as Record<string, unknown> | undefined;
-    if (v !== undefined && typeof v['enabled'] !== 'boolean')
-      return `${at}: ${type}.enabled must be a boolean`;
-  }
-  return null;
-}
-
-/** A literal finite number or `{ param: <id> }` (an `Animatable<number>`). */
-function isAnimatableNumber(v: unknown): boolean {
-  if (typeof v === 'number') return Number.isFinite(v);
-  return isPlainObject(v) && Object.keys(v).length === 1 && isId(v['param']);
-}
-
-const RESOLUTIONS: ReadonlySet<unknown> = new Set(['720p', '1080p', '4K', 'native']);
-
-/**
- * `camera` / `output` (R411): nothing renders them yet, but they are checked to their types now so
- * a scene saved today does not start to break a renderer once one reads them.
- */
-function cameraOutputProblem(at: string, c: Record<string, unknown>): string | null {
-  const cam = c['camera'] as Record<string, unknown> | undefined;
-  if (cam !== undefined) {
-    if (!isAnimatableNumber(cam['fov']))
-      return `${at}: camera.fov must be a finite number or {param: "<ns>.<id>"}`;
-    const near = cam['near'];
-    const far = cam['far'];
-    if (typeof near !== 'number' || !Number.isFinite(near) || near <= 0)
-      return `${at}: camera.near must be a positive number`;
-    if (typeof far !== 'number' || !Number.isFinite(far) || far <= near)
-      return `${at}: camera.far must be a number above camera.near`;
-    if (cam['role'] !== 'game' && cam['role'] !== 'scene')
-      return `${at}: camera.role must be 'game' or 'scene'`;
-  }
-  const out = c['output'] as Record<string, unknown> | undefined;
-  if (out !== undefined) {
-    if (out['camera'] !== null && !isId(out['camera']))
-      return `${at}: output.camera must be an entity id or null`;
-    if (!RESOLUTIONS.has(out['resolution']))
-      return `${at}: output.resolution must be one of 720p, 1080p, 4K, native`;
-    const scale = out['scale'];
-    if (typeof scale !== 'number' || !(scale > 0 && scale <= 1))
-      return `${at}: output.scale must be in (0, 1]`;
-  }
+function actorProblem(
+  at: string,
+  a: unknown,
+  components: Record<string, unknown>,
+  registry: SceneRegistry,
+): string | null {
+  if (!isPlainObject(a)) return `${at}: actor must be an object {type, sub?, data}`;
+  for (const k of Object.keys(a)) if (!ACTOR_KEYS.has(k)) return `${at}: unknown actor key ${k}`;
+  const type = a['type'];
+  if (!isId(type)) return `${at}: actor.type must be a non-empty string`;
+  const sub = a['sub'];
+  if ('sub' in a && !isId(sub)) return `${at}: actor.sub must be a non-empty string`;
+  const data = a['data'];
+  if (!isPlainObject(data)) return `${at}: actor.data must be an object`;
+  if (!isJson(data, 0)) return `${at}: actor.data must be plain JSON`;
+  const def = registry.actors.get(type);
+  if (!def) return null; // Missing (0015): kept as-is
+  if (def.subTypes.length > 0) {
+    if (!def.subTypes.some((s) => s.id === sub))
+      return `${at}: ${type} sub-type must be one of ${def.subTypes.map((s) => s.id).join(', ')}`;
+  } else if (sub !== undefined) return `${at}: ${type} has no sub-types`;
+  const p = def.validate?.(data, sub as string | undefined);
+  if (p) return `${at}: ${type}.${p}`;
+  for (const req of def.requiredComponents ?? [])
+    if (!(req in components)) return `${at}: ${type} requires component ${req}`;
   return null;
 }
 
@@ -174,12 +108,13 @@ function cameraOutputProblem(at: string, c: Record<string, unknown>): string | n
 export function entitiesProblem(
   entities: readonly unknown[],
   reserved?: (id: string) => boolean,
+  registry: SceneRegistry = sceneRegistry,
 ): string | null {
   if (entities.length > MAX_SCENE_ENTITIES)
     return `too many entities (${entities.length}, limit ${MAX_SCENE_ENTITIES})`;
   const parentOf = new Map<string, string | null>();
   for (const raw of entities) {
-    const p = entityProblem(raw);
+    const p = entityProblem(raw, registry);
     if (p) return p;
     const e = raw as Entity;
     if (parentOf.has(e.id) || reserved?.(e.id)) return `duplicate entity id ${e.id}`;
@@ -202,7 +137,7 @@ export function entitiesProblem(
 export function sdfMapFilesProblem(entities: readonly Entity[]): string | null {
   const maps = new Set<string>();
   for (const e of entities) {
-    const map = e.components.sdf?.map;
+    const map = sdfMapOf(e);
     if (map === undefined || maps.has(map)) continue;
     maps.add(map);
     if (maps.size > MAX_SDF_MAP_FILES)
@@ -227,15 +162,41 @@ export function cycleProblem(parentOf: ReadonlyMap<string, string | null>): stri
   return null;
 }
 
-/** Validate an untrusted scene (file, IPC payload, message). Returns the input itself when ok. */
-export function validateScene(raw: unknown): SceneValidation {
+/** The `sdf` actor's map file (undefined for other actors). */
+export function sdfMapOf(e: Entity): string | undefined {
+  return e.actor.type === 'sdf' ? (e.actor.data['map'] as string | undefined) : undefined;
+}
+
+/**
+ * Validate an untrusted CURRENT-version scene (IPC payload, port message). Returns the input
+ * itself when ok. A stored scene (file, last-good) goes through `readScene`, which migrates first.
+ */
+export function validateScene(
+  raw: unknown,
+  registry: SceneRegistry = sceneRegistry,
+): SceneValidation {
   if (!isPlainObject(raw)) return { ok: false, problem: 'scene is not an object' };
   if (raw['version'] !== SCENE_VERSION)
     return { ok: false, problem: `unsupported scene version ${String(raw['version'])}` };
   const entities = raw['entities'];
   if (!Array.isArray(entities)) return { ok: false, problem: 'scene.entities must be an array' };
-  const problem = entitiesProblem(entities);
+  const problem = entitiesProblem(entities, undefined, registry);
   return problem ? { ok: false, problem } : { ok: true, scene: raw as unknown as Scene };
+}
+
+/**
+ * A stored scene of any known version (file, last-good mirror): migrated to the current version
+ * (`migrate.ts`, pure: the input is not changed), then validated. `migratedFrom` = the version it
+ * had when that was older.
+ */
+export function readScene(
+  raw: unknown,
+  registry: SceneRegistry = sceneRegistry,
+): SceneValidation & { migratedFrom?: number } {
+  const m = migrateScene(raw);
+  if (!m.ok) return m;
+  const v = validateScene(m.scene, registry);
+  return v.ok && m.from !== SCENE_VERSION ? { ...v, migratedFrom: m.from } : v;
 }
 
 export function emptyScene(): Scene {

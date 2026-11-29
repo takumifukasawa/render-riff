@@ -3,7 +3,7 @@
  * autosave to `scenes/<name>.scene.json` through main (scene-autosave.ts; flushed on pagehide)
  * and the patches to the output window (scene-sync.ts, on every link). One per editor page.
  */
-import { DEFAULT_SCENE_NAME } from '@render-riff/scene';
+import { DEFAULT_SCENE_NAME, emptyScene } from '@render-riff/scene';
 import type { SceneApi, SceneLoadResult } from '../../../shared/preload-api';
 import { appendConsoleLog, getConsoleLog, type ConsoleEntry } from '../console/console-log';
 import type { EngineClient } from '../host/transport';
@@ -30,10 +30,13 @@ const readyListeners = new Set<() => void>();
 
 /**
  * A scene main substituted for a bad file (last-good's, else the default, SC05) is saved once, so
- * the file is good again. The renderer's own empty fallback (no API, or the load failed) is not:
- * saving it would overwrite a file that may be fine.
+ * the file is good again; A401: so is a file of an older version that was migrated on load
+ * (`migratedFrom`), so the file on disk becomes the current version at once. The renderer's own
+ * empty fallback (no API, or the load failed) is not: saving it would overwrite a file that may
+ * be fine.
  */
 export function resavesOnBoot(loaded: SceneLoadResult): boolean {
+  if (loaded.origin === 'file' && loaded.migratedFrom !== undefined) return true;
   return !!loaded.problem && (loaded.origin === 'last-good' || loaded.origin === 'default');
 }
 
@@ -84,10 +87,10 @@ export function bootEditorScene(deps: {
     try {
       loaded = deps.api
         ? await deps.api.load(name)
-        : { name, scene: { version: 1, entities: [] }, origin: 'empty' };
+        : { name, scene: emptyScene(), origin: 'empty' };
     } catch (e) {
       console.warn('[scene] could not load the scene; starting empty (not saved)', e);
-      loaded = { name, scene: { version: 1, entities: [] }, origin: 'empty', problem: String(e) };
+      loaded = { name, scene: emptyScene(), origin: 'empty', problem: String(e) };
     }
     if (loaded.problem)
       console.warn(`[scene] ${name}: ${loaded.problem}; started from ${loaded.origin}`);
