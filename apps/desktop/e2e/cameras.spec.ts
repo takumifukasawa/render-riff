@@ -1,13 +1,18 @@
-// C401 (decision 0015 "Cameras", "Live choice"): the Game view renders from the Main Camera's live
-// virtual camera.
-//  - S401: the default scene has no iPhone: it is Main Camera live on the Orbit Camera. With the
-//    iPhone added (Live = the iPhone Camera, as before S401): while a clip plays the game camera is
-//    the phone pose, composited (real-image background weight 1);
+// C401 / C402 (decision 0015 "Cameras", Q87 "Main Camera is the camera"): the Game view renders
+// from the Main Camera's own pose / lens while its Live is empty; a Live shot (Virtual Camera /
+// iPhone Camera) takes over with a blend.
+//  - C402: a fresh scene is the Main Camera + its Orbit, Live empty, no Orbit Camera actor. The
+//    Game view mouse drag writes the Main Camera's Orbit params; the move gizmo on the Main Camera
+//    moves the Game view (the authored position is the orbit pivot).
+//  - Live = the iPhone Camera with a clip playing: the Main Camera blends to the phone pose,
+//    composited (background 1); its gizmo is greyed, not draggable, with the note "Live: iPhone
+//    Camera drives the camera" (inspector: the note + Clear Live; Pilot disabled with it). Clear
+//    Live blends back to its own view over its blend time.
 //  - "capture off after a clip left the camera frozen" (0015 finding 2): play, stop, disable the
-//    iPhone Source -> the game camera moves to the fallback (the Orbit Camera) within its blend-in
-//    time, the background fades out;
-//  - commands: Mod+Shift+V (camera.next) sets the Main Camera's Live in the scene (undoable);
-//  - cameras persist: an added Virtual Camera and the Live survive a restart.
+//    iPhone Source -> the game camera is the Main Camera's own view (C402: not the next virtual
+//    camera) within its blend time, the background fades out; the authored Live is unchanged.
+//  - commands: Mod+Shift+V (camera.next) cycles [none, shots] as a scene edit (undoable);
+//  - cameras persist: an added Virtual Camera, the Live and a moved Main Camera survive a restart.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,10 +22,14 @@ import { generateDemoClip } from '../../../packages/frame-format/tools/demo-clip
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/preload-check'; // Window.api typing
 import type {} from '../src/renderer/src/stage3/test-hook';
+import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, addIphone, toLayout } from './ui';
+
+type Vec3 = [number, number, number];
+type Pt = { x: number; y: number };
 
 const sceneState = (p: Page) =>
   p.evaluate(
@@ -31,29 +40,63 @@ const apply = (p: Page, ops: SceneOp[]) =>
 const cameras = (p: Page) => p.evaluate(() => window.__renderRiffStage3!.cameras());
 const gameCamera = async (p: Page) =>
   (await p.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
-const live = async (editor: Page) =>
-  (await sceneState(editor))!.scene.entities.find((e) => e.id === 'main-camera')!.actor.data[
-    'live'
-  ];
+const gameEye = async (p: Page): Promise<Vec3> => {
+  const c = await gameCamera(p);
+  return [c[12]!, c[13]!, c[14]!];
+};
+const mainCamera = async (editor: Page) =>
+  (await sceneState(editor))!.scene.entities.find((e) => e.id === 'main-camera')!;
+const live = async (editor: Page) => (await mainCamera(editor)).actor.data['live'];
+const gizmo = (p: Page) => p.evaluate(() => window.__renderRiffSceneTab!.gizmo());
+const dist = (a: readonly number[], b: readonly number[]) =>
+  Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
 
-/** The default Orbit Camera's eye (params at their defaults: yaw / pitch degrees around the origin). */
-function orbitEye(): [number, number, number] {
+/** The default Orbit's eye (params at their defaults: yaw / pitch degrees) around `pivot`. */
+function orbitEye(pivot: Vec3 = [0, 0, 0]): Vec3 {
   const y = (DEFAULT_ORBIT.yaw * Math.PI) / 180;
   const p = (DEFAULT_ORBIT.pitch * Math.PI) / 180;
   const d = DEFAULT_ORBIT.distance;
-  return [d * Math.cos(p) * Math.sin(y), d * Math.sin(p), d * Math.cos(p) * Math.cos(y)];
+  return [
+    pivot[0] + d * Math.cos(p) * Math.sin(y),
+    pivot[1] + d * Math.sin(p),
+    pivot[2] + d * Math.cos(p) * Math.cos(y),
+  ];
 }
 
-test.describe.configure({ mode: 'serial' });
+/** Press at `from`, move in steps to `to`, release (the real mouse). */
+async function drag(p: Page, from: Pt, to: Pt, steps = 12) {
+  await p.mouse.move(from.x, from.y);
+  await p.mouse.down();
+  for (let i = 1; i <= steps; i++)
+    await p.mouse.move(
+      from.x + ((to.x - from.x) * i) / steps,
+      from.y + ((to.y - from.y) * i) / steps,
+    );
+  await p.mouse.up();
+}
 
-test('the Main Camera shows the iPhone Camera; capture off after a clip falls back to the Orbit Camera', async () => {
-  test.setTimeout(300_000);
-  const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-c401-'));
+/** Select an entity by its Hierarchy row, then show the Scene view again (same dock group). */
+async function selectInHierarchy(editor: Page, id: string) {
+  await activateTab(editor, 'Hierarchy');
+  await editor.getByTestId(`hierarchy-row-${id}`).click();
+  await activateTab(editor, 'Scene view');
+}
+
+async function withClip(prefix: string): Promise<string> {
+  const userData = mkdtempSync(join(tmpdir(), prefix));
   mkdirSync(join(userData, 'recordings'), { recursive: true });
   writeFileSync(
     join(userData, 'recordings', 'demo.rrclip'),
     await generateDemoClip({ seconds: 3 }),
   );
+  return userData;
+}
+
+test.describe.configure({ mode: 'serial' });
+
+test('C402: capture off after a clip falls back to the Main Camera own view; camera.next cycles none + shots', async () => {
+  test.setTimeout(300_000);
+  const userData = await withClip('rr-e2e-c401-');
   const app = await launchApp({ userData });
   try {
     const { editor, page } = app.hook;
@@ -64,21 +107,21 @@ test('the Main Camera shows the iPhone Camera; capture off after a clip falls ba
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
       timeout: 30_000,
     });
-    // S401: the default scene is the Orbit Camera, no iPhone anywhere
-    expect(await live(editor)).toBe('orbit-camera');
-    expect((await sceneState(editor))!.scene.entities.some((e) => e.id === 'iphone-camera')).toBe(
-      false,
-    );
+    // C402: the default scene: Live empty, no Orbit Camera, no iPhone anywhere
+    expect(await live(editor)).toBeNull();
+    const ids = (await sceneState(editor))!.scene.entities.map((e) => e.id);
+    expect(ids).not.toContain('orbit-camera');
+    expect(ids).not.toContain('iphone-camera');
     // adding the iPhone (Add > Input > iPhone) does not change Live
     await addIphone(editor, page);
-    expect(await live(editor)).toBe('orbit-camera');
+    expect(await live(editor)).toBeNull();
     await apply(editor, [
       { op: 'set', id: 'main-camera', path: ['actor', 'data', 'live'], value: 'iphone-camera' },
     ]);
-    // no capture yet: the first usable virtual camera (the Orbit Camera), no real image
-    await expect
-      .poll(async () => (await cameras(page)).live, { timeout: 15_000 })
-      .toBe('orbit-camera');
+    // no capture yet: the Main Camera's own view (its Orbit around the origin), no real image
+    await expect.poll(async () => (await cameras(page)).blend, { timeout: 15_000 }).toBe(1);
+    expect((await cameras(page)).live).toBeNull();
+    expect(dist(await gameEye(page), orbitEye())).toBeLessThan(1e-3);
     expect(await live(editor)).toBe('iphone-camera');
 
     // a clip plays: the iPhone Camera is usable, the Main Camera blends to it (0.5 s)
@@ -93,8 +136,8 @@ test('the Main Camera shows the iPhone Camera; capture off after a clip falls ba
       })
       .toEqual(['iphone-camera', 'phone', 1]);
 
-    // stop the clip, switch the iPhone Source off: within the Orbit Camera's 2 s blend-in (+ the
-    // 1 s staleness and some slack) the game camera is the Orbit Camera, the real image is gone
+    // stop the clip, switch the iPhone Source off: within the Main Camera's 1 s blend (+ the 1 s
+    // staleness and some slack) the game camera is its own view, the real image is gone
     await page.evaluate(() => window.api!.capture.stopPlayback());
     await apply(editor, [
       { op: 'set', id: 'capture-source', path: ['actor', 'data', 'enabled'], value: false },
@@ -108,19 +151,144 @@ test('the Main Camera shows the iPhone Camera; capture off after a clip falls ba
         },
         { timeout: 6_000 },
       )
-      .toEqual(['orbit-camera', 'free', 1, 0]);
-    console.log(`[c401] fallback after ${Date.now() - t0} ms`);
-    const c2w = await gameCamera(page);
-    const eye = orbitEye();
-    for (let i = 0; i < 3; i++) expect(c2w[12 + i]!).toBeCloseTo(eye[i]!, 3);
+      .toEqual([null, 'free', 1, 0]);
+    console.log(`[c402] fallback after ${Date.now() - t0} ms`);
+    expect(dist(await gameEye(page), orbitEye())).toBeLessThan(1e-3);
     // the authored Live is unchanged (the fallback is the output's, not a scene edit)
     expect(await live(editor)).toBe('iphone-camera');
 
-    // camera.next (Mod+Shift+V in the editor): the Live becomes the Orbit Camera (a scene edit)
+    // camera.next (Mod+Shift+V in the editor): [none, iPhone Camera] -> none (a scene edit)
     await toLayout(editor, 'production');
     await activateTab(editor, 'Hierarchy');
     await editor.keyboard.press('ControlOrMeta+Shift+V');
-    await expect.poll(() => live(editor)).toBe('orbit-camera');
+    await expect.poll(() => live(editor)).toBeNull();
+    await editor.keyboard.press('ControlOrMeta+Shift+V');
+    await expect.poll(() => live(editor)).toBe('iphone-camera');
+    await editor.keyboard.press('ControlOrMeta+Z');
+    await expect.poll(() => live(editor)).toBeNull();
+  } finally {
+    await app.close();
+    rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('C402: the Main Camera is the camera: Game view drag, gizmo, Live iPhone lock, Clear Live', async () => {
+  test.setTimeout(300_000);
+  const userData = await withClip('rr-e2e-c402-');
+  const app = await launchApp({ userData });
+  try {
+    const { editor, page } = app.hook;
+    await expect
+      .poll(async () => (await sceneState(editor))?.origin, { timeout: 30_000 })
+      .toBe('created');
+    await toLayout(editor, 'production');
+    await activateTab(editor, 'Scene view');
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    await expect
+      .poll(() => editor.getByTestId('scene-view').getAttribute('data-status'), { timeout: 30_000 })
+      .toBe('live');
+    const main0 = await mainCamera(editor);
+    expect(main0.actor.data['live']).toBeNull();
+    expect(Object.keys(main0.components)).toEqual(['orbit']);
+    await expect.poll(async () => dist(await gameEye(page), orbitEye())).toBeLessThan(1e-3);
+
+    // --- Game view mouse drag: the Main Camera's Orbit params (yaw), distance kept ----------------
+    const canvas = (await page.locator('canvas').first().boundingBox())!;
+    const c0 = { x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height / 2 };
+    await drag(page, c0, { x: c0.x + 120, y: c0.y });
+    await expect.poll(async () => dist(await gameEye(page), orbitEye())).toBeGreaterThan(0.1);
+    expect(Math.hypot(...(await gameEye(page)))).toBeCloseTo(DEFAULT_ORBIT.distance, 3);
+    const dragged = await gameEye(page);
+
+    // --- the move gizmo on the Main Camera moves the Game view (the orbit pivot) -----------------
+    await page.evaluate(() =>
+      window.__renderRiffStage3!.setViewCamera('scene', {
+        target: [0, 0, 0],
+        yaw: 0.5,
+        pitch: 0.35,
+        distance: 6,
+      }),
+    );
+    await editor.waitForTimeout(600);
+    await selectInHierarchy(editor, 'main-camera');
+    await expect.poll(async () => (await gizmo(editor)).target).toBe('main-camera');
+    await expect.poll(async () => (await gizmo(editor)).handles?.x ?? null).not.toBeNull();
+    expect((await gizmo(editor)).locked).toBeNull();
+    const origin = (await editor.evaluate(() =>
+      window.__renderRiffSceneTab!.clientPoint([0, 0, 0]),
+    ))!;
+    const hx = (await gizmo(editor)).handles!.x!;
+    const l = Math.hypot(hx.x - origin.x, hx.y - origin.y) || 1;
+    const pushX = (h: Pt): Pt => ({
+      x: h.x + ((hx.x - origin.x) / l) * 80,
+      y: h.y + ((hx.y - origin.y) / l) * 80,
+    });
+    await drag(editor, hx, pushX(hx));
+    await expect.poll(async () => (await mainCamera(editor)).transform.t[0]).toBeGreaterThan(0.2);
+    const t1 = (await mainCamera(editor)).transform.t as Vec3;
+    expect(t1[1]).toBe(0);
+    expect(t1[2]).toBe(0);
+    // the Game view's eye moved with the pivot (same orbit offset)
+    await expect
+      .poll(async () => {
+        const e = await gameEye(page);
+        return dist([e[0] - t1[0], e[1], e[2]], dragged);
+      })
+      .toBeLessThan(1e-3);
+
+    // --- Live = the iPhone Camera, a clip plays: the Main Camera blends to the phone ------------
+    await addIphone(editor, page);
+    await apply(editor, [
+      { op: 'set', id: 'main-camera', path: ['actor', 'data', 'live'], value: 'iphone-camera' },
+    ]);
+    await page.evaluate(() => window.api!.capture.play({ file: 'demo.rrclip', loop: true }));
+    await expect
+      .poll(
+        async () => {
+          const c = await cameras(page);
+          return [c.live, c.mode, c.background, c.blend];
+        },
+        { timeout: 15_000 },
+      )
+      .toEqual(['iphone-camera', 'phone', 1, 1]);
+    // the gizmo is greyed with the note and not draggable; Pilot is disabled with the same reason
+    await selectInHierarchy(editor, 'main-camera');
+    const note = 'Live: iPhone Camera drives the camera';
+    await expect.poll(async () => (await gizmo(editor)).locked).toBe(note);
+    const before = (await mainCamera(editor)).transform.t;
+    const hx2 = (await gizmo(editor)).handles!.x!;
+    await drag(editor, hx2, pushX(hx2));
+    await editor.waitForTimeout(300);
+    expect((await mainCamera(editor)).transform.t).toEqual(before);
+    expect((await gizmo(editor)).active).toBeNull();
+    await expect(editor.getByTestId('scene-view-pilot')).toBeDisabled();
+    await expect(editor.getByTestId('scene-view-pilot')).toHaveAttribute('title', note);
+    await expect(editor.getByTestId('scene-view-align')).toBeDisabled();
+
+    // --- inspector: the note + Clear Live; clearing blends back over the Camera blend (1 s) ------
+    await activateTab(editor, 'Inspector');
+    await expect(editor.getByTestId('inspector-transform-live-lock')).toHaveText(note);
+    await editor.getByTestId('inspector-clear-live').click();
+    await expect.poll(() => live(editor)).toBeNull();
+    await expect
+      .poll(async () => {
+        const c = await cameras(page);
+        return [c.live, c.mode];
+      })
+      .toEqual([null, 'free']);
+    await expect.poll(async () => (await cameras(page)).blend, { timeout: 5_000 }).toBe(1);
+    expect((await cameras(page)).background).toBe(0);
+    const back = await gameEye(page);
+    expect(dist([back[0] - t1[0], back[1], back[2]], dragged)).toBeLessThan(1e-3);
+    await expect(editor.getByTestId('inspector-transform-live-lock')).toHaveCount(0);
+    // the gizmo is free again
+    await activateTab(editor, 'Scene view');
+    await expect.poll(async () => (await gizmo(editor)).locked).toBeNull();
+    await expect(editor.getByTestId('scene-view-pilot')).toBeEnabled();
+    // one undo step brings the Live back
     await editor.keyboard.press('ControlOrMeta+Z');
     await expect.poll(() => live(editor)).toBe('iphone-camera');
   } finally {
@@ -129,7 +297,7 @@ test('the Main Camera shows the iPhone Camera; capture off after a clip falls ba
   }
 });
 
-test('cameras persist: an added Virtual Camera and the Live survive a restart', async () => {
+test('cameras persist: an added Virtual Camera, the Live and a moved Main Camera survive a restart', async () => {
   test.setTimeout(300_000);
   const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-c401-persist-'));
   // launchApp seeds the sketch root only when it owns it: seed it the same way here
@@ -165,6 +333,10 @@ test('cameras persist: an added Virtual Camera and the Live survive a restart', 
         timeout: 30_000,
       });
       await expect.poll(async () => (await cameras(page)).live, { timeout: 15_000 }).toBe(vc.id);
+      // C402: a moved Main Camera (with Live set: the move is a scene edit like any other)
+      await apply(editor, [
+        { op: 'set', id: 'main-camera', path: ['transform', 't'], value: [0.5, 0.25, -1] },
+      ]);
       await editor.evaluate(() => window.__renderRiffTest!.scene!.flush!());
       saved = (await sceneState(editor))!.scene;
     } finally {

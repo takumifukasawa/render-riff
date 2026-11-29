@@ -4,7 +4,7 @@
 //  - E = Rotate tool; dragging the Y ring of a directional light (Cmd held: 15 deg snap) turns it
 //    about world Y, changes the lit picture, and ONE undo step restores both; Escape mid-drag
 //    restores and records nothing;
-//  - a selected spot light draws its cone (outer solid, inner dashed); the live camera's frustum
+//  - a selected spot light draws its cone (outer solid, inner dashed); (C402) the Main Camera's frustum
 //    is drawn;
 //  - Pilot a Virtual Camera: the Scene view looks through it, an orbit drag / a wheel run moves it
 //    (one undo step per gesture), Escape leaves; the iPhone Camera cannot be piloted;
@@ -257,8 +257,9 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
     console.log(`[g401] helpers with the spot selected ${JSON.stringify(hs)}`);
     expect(hs.dashed).toBe(64 + 4 + 4); // the inner cone + the Main Camera frustum's far plane
     expect(hs.lightSelected).toBeGreaterThanOrEqual(2 * (64 + 4)); // outer + inner (+ its arrow)
-    // the live camera's frustum (the Main Camera's live, or its fallback) is drawn
-    expect(hs.cameraLive).toBe(14);
+    // C402: the default scene has no shot (Live empty): no live frustum; the Main Camera's is drawn
+    expect(hs.cameraLive).toBe(0);
+    expect(hs.cameraMain).toBe(14);
 
     // --- Pilot a Virtual Camera --------------------------------------------------------------------
     const pvcAt: Vec3 = [-1, 1.6, 1];
