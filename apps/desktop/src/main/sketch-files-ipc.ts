@@ -10,7 +10,6 @@ import {
   watchSketchFiles,
   saveSketchFiles,
   disposeSketchFiles,
-  listLutsSketchFiles,
 } from './sketch-files';
 import {
   WatchLimits,
@@ -69,7 +68,6 @@ export function registerSketchIpc(): {
   });
   // U05 Assets panel: the LUTs the grade LUT field can load (no arguments: nothing but the
   // project folder's own `<sketch>/<name>.cube` files can be listed). Editor only.
-  guardedHandle(ipcMain, CHANNELS.assetsListLuts, () => listLutsSketchFiles(files), ['editor']);
   // PJ03 Project panel: the project folder's tree (no arguments, read-only, rooted at projectRoot)
   guardedHandle(ipcMain, CHANNELS.projectListTree, () => listProjectTree(projectRoot()), [
     'editor',

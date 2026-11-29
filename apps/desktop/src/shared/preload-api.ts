@@ -181,13 +181,8 @@ export interface UiLayoutApi {
   save(state: UiLayoutState): Promise<void>;
 }
 
-/** One `.cube` LUT under the sketches root; `path` (`<sketch>/<name>.cube`) is what `grade.lut` loads. */
-export type LutFileInfo = { path: string; bytes: number };
-
 /** U05: read-only asset lists for the editor's Assets panel. Editor window only. */
 export interface AssetsApi {
-  /** `.cube` files one level under the sketches root, sorted by path (capped). */
-  listLuts(): Promise<LutFileInfo[]>;
   /** PJ03: the project folder's tree (bounded, read-only; dot-files and node_modules left out). */
   listTree(): Promise<ProjectTreeListing>;
 }
