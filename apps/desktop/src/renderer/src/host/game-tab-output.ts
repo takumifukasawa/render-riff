@@ -62,6 +62,9 @@ export type GameTabOutputStats = {
   dropped: number;
   acked: number;
   errors: number;
+  /** RV03: offer -> bitmap resolved, postMessage duration (ms), last samples. */
+  createMs: number[];
+  postMs: number[];
 };
 
 export function statsGameTabOutput(t: GameTabOutput): GameTabOutputStats {
@@ -74,5 +77,7 @@ export function statsGameTabOutput(t: GameTabOutput): GameTabOutputStats {
     dropped: st.dropped,
     acked: st.acked,
     errors: st.errors,
+    createMs: st.createMs.slice(),
+    postMs: st.postMs.slice(),
   };
 }
