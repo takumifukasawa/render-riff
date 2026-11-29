@@ -9,6 +9,8 @@ import {
   commitSceneTx,
   createSceneDoc,
   loadSceneDoc,
+  beginPlaySceneDoc,
+  endPlaySceneDoc,
   redoSceneDoc,
   SceneOpError,
   undoSceneDoc,
@@ -302,4 +304,53 @@ describe('property: random op sequences then full undo return to the start', () 
       expect(JSON.stringify(doc.scene)).toBe(states[states.length - 1]);
     });
   }
+});
+
+describe('Play override (P404, decision 0015 Q110-Q112)', () => {
+  it('Play keeps the authored scene aside; Stop brings it back with the Edit history', () => {
+    const doc = createSceneDoc(scene(ent('a')));
+    applySceneDoc(doc, setX('a', 1), 'scene', 'Move');
+    const authored = doc.scene;
+    const play = beginPlaySceneDoc(doc);
+    expect(play.authored).toBe(authored);
+    // Play starts with an empty runtime layer and no undo / redo of the Edit session
+    expect(canUndoSceneDoc(doc)).toBe(false);
+    applySceneDoc(doc, setX('a', 5), 'scene', 'Move');
+    applySceneDoc(doc, { op: 'add', entities: [ent('r')] }, 'runtime');
+    expect(xOf(doc, 'a')).toBe(5);
+    expect(authored.entities[0]!.transform.t[0]).toBe(1); // copy-on-write: untouched
+    expect(canUndoSceneDoc(doc)).toBe(true);
+    undoSceneDoc(doc);
+    expect(xOf(doc, 'a')).toBe(1);
+    redoSceneDoc(doc);
+    endPlaySceneDoc(doc, play);
+    expect(doc.scene).toBe(authored);
+    expect(xOf(doc, 'a')).toBe(1);
+    expect(doc.runtime.entities).toEqual([]);
+    // the Edit history from before Play is back, the Play-time steps are gone
+    expect(doc.undo.map((t) => t.label)).toEqual(['Move']);
+    expect(canRedoSceneDoc(doc)).toBe(false);
+    undoSceneDoc(doc);
+    expect(xOf(doc, 'a')).toBe(0);
+  });
+
+  it('an open transaction is cancelled on both sides (a drag across Play / Stop is dropped)', () => {
+    const doc = createSceneDoc(scene(ent('a')));
+    const play = beginPlaySceneDoc(doc);
+    beginSceneTx(doc, 'Drag', { coalesce: true });
+    applySceneDoc(doc, setX('a', 3));
+    endPlaySceneDoc(doc, play);
+    expect(doc.open).toBeNull();
+    expect(xOf(doc, 'a')).toBe(0);
+  });
+
+  it('bumps the revision on Play and on Stop', () => {
+    const doc = createSceneDoc(scene(ent('a')));
+    const r0 = doc.revision;
+    const play = beginPlaySceneDoc(doc);
+    expect(doc.revision).toBeGreaterThan(r0);
+    const r1 = doc.revision;
+    endPlaySceneDoc(doc, play);
+    expect(doc.revision).toBeGreaterThan(r1);
+  });
 });
