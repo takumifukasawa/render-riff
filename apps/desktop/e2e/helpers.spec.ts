@@ -13,6 +13,7 @@ import type {} from '../src/renderer/src/preload-check'; // Window.api typing
 import { generateDemoClip } from '../../../packages/frame-format/tools/demo-clip';
 import type { Entity, SceneOp } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
+import { rgbaOf, type PaletteKey } from '../src/renderer/src/stage3/view/editor-palette';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
@@ -22,10 +23,11 @@ import { activateTab, addIphone, toLayout } from './ui';
 type Vec3 = [number, number, number];
 type Rgb = readonly [number, number, number];
 
-/** sRGB bytes of geometry.ts: world axes X / Z and the capture frustum (alpha 1). */
-const AXIS_X: Rgb = [1, 0.25, 0.25];
-const AXIS_Z: Rgb = [0.35, 0.55, 1];
-const FRUSTUM: Rgb = [1, 0.85, 0.2];
+/** G403: sRGB of the shared editor palette: world axes X / Z and the capture frustum (alpha 1). */
+const rgbOf = (key: PaletteKey): Rgb => rgbaOf(key).slice(0, 3) as unknown as Rgb;
+const AXIS_X: Rgb = rgbOf('x');
+const AXIS_Z: Rgb = rgbOf('z');
+const FRUSTUM: Rgb = rgbOf('capture');
 const ABSENT = 0.2; // the picture's own colours come no closer than ~0.3
 const TOL = 0.06; // 1/16: the 8-bit target, nothing else
 

@@ -15,6 +15,7 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
+import { EDITOR_PALETTE, hexBytes } from '../src/renderer/src/stage3/view/editor-palette';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
 
@@ -133,10 +134,32 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
     await editor.mouse.move(g.handles!.x!.x, g.handles!.x!.y);
     await expect.poll(async () => (await gizmo(editor)).hover).toBe('x');
     // drawn on the overlay: the hovered X arrow in the active yellow, the Y arrow green
-    await expect.poll(() => overlayPx(editor, g.handles!.x!)).toEqual([255, 216, 74, 255]);
-    const yPx = await overlayPx(editor, g.handles!.y!);
-    expect(yPx[1]).toBeGreaterThan(180);
-    expect(yPx[0]).toBeLessThan(160);
+    // G403: asserted against the shared palette, exact bytes; a pixel of the 3 x 3 around the shaft
+    // point (the arrow is 2.5 px wide, so the point itself can land on an anti-aliased edge)
+    const hasColor = async (pt: Pt, hex: string) => {
+      for (const [dx, dy] of [
+        [0, 0],
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+        [1, 1],
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+      ] as const) {
+        const px = await overlayPx(editor, { x: pt.x + dx, y: pt.y + dy });
+        if (px[3] === 255 && px.slice(0, 3).join() === hexBytes(hex).join()) return true;
+      }
+      return false;
+    };
+    const shaft = (h: Pt): Pt => ({
+      x: gOrigin.x + ((h.x - gOrigin.x) * 0.6) / 0.75,
+      y: gOrigin.y + ((h.y - gOrigin.y) * 0.6) / 0.75,
+    });
+    const gOrigin = (await clientPoint(editor, at))!;
+    await expect.poll(() => hasColor(shaft(g.handles!.x!), EDITOR_PALETTE.active)).toBe(true);
+    expect(await hasColor(shaft(g.handles!.y!), EDITOR_PALETTE.y)).toBe(true);
 
     // --- X arrow drag: x changes, y / z exactly unchanged; one Cmd+Z restores -----------------
     const originPt = (await clientPoint(editor, at))!;
@@ -164,6 +187,20 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
     await expect.poll(() => posOf(output, 'gizmo-cube')).toEqual(at);
     const undoable = (await state(editor))!.canRedo;
     expect(undoable).toBe(true);
+
+    // --- G403: the screen-plane circle on the origin: hover, then a drag moves in the view plane --
+    g = await gizmo(editor);
+    const sc = g.handles!.screen!;
+    await editor.mouse.move(sc.x, sc.y);
+    await expect.poll(async () => (await gizmo(editor)).hover).toBe('screen');
+    await drag(editor, sc, { x: sc.x + 45, y: sc.y - 30 });
+    await expect.poll(async () => (await posOf(output, 'gizmo-cube'))?.[0]).not.toBe(at[0]);
+    const onScreen = (await posOf(output, 'gizmo-cube'))!;
+    console.log(`[g403] screen drag -> ${JSON.stringify(onScreen)}`);
+    // in the plane facing the camera: it moved along x and (right + up) y, z follows the view
+    expect(onScreen[1]).toBeGreaterThan(at[1]);
+    await editor.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => posOf(output, 'gizmo-cube')).toEqual(at);
 
     // --- Escape mid-drag: live while dragging, restored after, nothing recorded -------------------
     g = await gizmo(editor);
