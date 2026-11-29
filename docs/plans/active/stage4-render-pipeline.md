@@ -86,6 +86,11 @@ P01's busy-long run passes all of them. Open question for the user: the 30-min m
 | R413 | Review 4b fixes, output runtime + build: stage-3 open state restored, closed-view edits kept, editor link-down, one resync per gap, test hooks out of production, acks by seq, smoke compiles surface / map | R411 | done (merge 86ea814) | - |
 | R414 | Review 4b fixes, docs (spec L1-L5, L7, M2, completeness F8, F9) + start-restore marker window 10 frames per host frame | R413 | done (branch r414-docs, merge pending) | - |
 | R415 | Review 4b follow-up: refused scene edits shown in the Console and the inspector; SDF map cap also checked on set | R412 | done (merge 932c395) | - |
+| V401 | (try-out) Editor-only helpers (decision 0015 Q40): world axes + capture frustum drawn only in the Scene view, after post (no bloom), never in the Game view; Scene view helper grid (not a scene object); Gizmos toggle in the Scene view toolbar; `grid` actor stays content | - | todo | sonnet |
+| A401 | (try-out) Actor types (0015 Q53-Q57, Q61): scene file v2 (actor type + sub-type + data, components), v1 migration, registries for actor types / components / Add-menu presets (core + iPhone extension module), Missing display kept and saved unchanged, hierarchy type icons + labels, inspector header + required components | - | todo | opus |
+| A402 | (try-out) Spot light: Light sub-type Spot (cone angles, range), light buffer + BRDF, inspector, sub-type switch keeps the actor; no spot shadow yet | A401 | todo | sonnet |
+| C401 | (try-out) Cameras (0015 Q47-Q50, Q58, Q60): Camera actor (Main Camera, Live, blend), Virtual Camera, iPhone Camera (extension, pose-driven runtime transform, phone lens), Orbit + Follow components (yaw / pitch params, Game view drag), live fallback rules, next / previous / by-name commands, background weight from iPhone-camera blend, inspector mismatch warnings; replaces camera-rig phone / free; fixes the frozen camera | A401 | todo | opus |
+| G401 | (try-out) Scene view actor icons (clickable), light direction arrows, point range / spot cone when selected, camera frustums, rotate gizmo (E, three rings, one transaction per drag) | V401, A402, C401 | todo | sonnet |
 
 4b order (2026-11-28, decision 0014): SC01 -> {SC02, SC03} -> SC04 -> T414 (surface() on mesh entities) -> T415.
 
@@ -112,6 +117,8 @@ Parallel batches: {T401, T402, T403, T418} -> T404 -> {T405, T421} -> {T406, T40
 - 2026-11-27 T413: A6 measured (`npm run measure:budget`, `docs/references/stage4-budget.md`), machine load 7-17 throughout (other agents), so not a clean reading: medians ~1 vsync (8.3 ms), span p95 10-12 ms and interval p95 ~1.2 x vsync in every 1080p row incl. post off and stage 1 alone, wall p95 within 12 ms in rows a/b, scene monitor row p95 15-16 ms. Verdict: A6 span/interval not shown to hold; repeat on a quiet machine and decide the interval criterion (1.05 x vsync vs measured baseline). Stage 3 with stage 1 hidden needs a test hook.
 
 - 2026-11-27: T412: placement in main/output-placement.ts (pure decidePlacement + createOutputPlacer), editor -> main over IPC (the BrowserWindow lives in main), choice persisted in <userData>/output-placement.json (foreground only, no display ids), default beside the editor, the editor display is never covered; human checklist docs/references/output-placement-checklist.md.
+
+- 2026-11-29 user try-out of 4b / 4c: helper lines get bloom and show in the Game view; capture source off after a clip left the camera frozen; no camera in the hierarchy; light type / direction not visible, no way to aim. Grilling Q40-Q61 -> decision 0015 (editor-only helpers; actor types + components, UE5-like roles; extensions always on, registries only; Missing kept; Main Camera + virtual cameras, iPhone Camera from the extension, Orbit / Follow components; Scene view icons + rotate gizmo now). Tasks V401, A401 -> {A402, C401} -> G401. Push of stage4 (179 commits) waits for the user to run it (the auto-mode classifier refused the agent's push).
 
 ## Open questions
 - (none for 4a/4b/4c design) G-buffer layout and count are decided at the start of 4b after measuring bandwidth.

@@ -1,0 +1,48 @@
+# 0015: Actor types, cameras, extensions, editor-only helpers
+
+- Date: 2026-11-29
+- Status: adopted (user grilling Q40-Q61 after the 4b / 4c try-out)
+- Related: 0013 (editor shell, extensions promise), 0014 (scene document, two layers), plans/active/stage4-render-pipeline.md (tasks V401, A401, A402, C401, G401)
+
+## Context
+The user's try-out of 4b / 4c (2026-11-29) found:
+1. The stage-3 helper lines (world axes, capture frustum) get bloom and show in the Game view / projector: they are drawn by the `check-overlays` pass inside the scene, before post.
+2. After a clip played and stopped, turning the capture source off left the game camera frozen at the last phone pose: the game camera is a global rig (`stage3/camera/camera-rig.ts`, phone / free), not a scene object.
+3. No camera in the hierarchy; lights show no type or direction in the Scene view; there is no rotate gizmo to aim them.
+
+Scenes are a flat entity list with components (Unity-like data). PaleGL, the user's engine, has typed actors (`ActorTypes` Null / Mesh / Light / Skybox / Camera / PostProcessVolume) with a sub-type (`LightTypes` Directional / Spot / Point, `MeshTypes`) plus components and per-actor behaviour (UE5-like).
+
+## Decision
+- **Editor-only helpers (Q40)**: world axes, the capture frustum, actor icons, light / camera gizmos and the transform gizmo are drawn only in the Scene view, after post (no bloom), never in the Game view / output. The Scene view always has its own helper grid (not a scene object) and a "Gizmos" toggle in its toolbar. The `grid` actor stays content: it is drawn in the Game view and can be deleted.
+- **Actor types (Q54-Q57, Q59, Q61)**: an entity has an actor type (and, for some types, a sub-type, as in PaleGL). The type gives the hierarchy icon and label, the inspector header and the components it requires (cannot be removed); further components can be added to any actor. Rule: a thing with a defined role is an actor type; a generic behaviour ("move x by 10 per second", follow with lag) is a component. Data stays actor data + components in the scene file (version 2); version-1 files migrate on load (an entity with `light` becomes a Light actor, etc.).
+  - Core: Empty, Mesh (Cube; more later), SDF Object, Light (Directional / Point / **Spot**, sub-type switchable in the inspector, the actor stays), Camera, Virtual Camera, Grid, Particles.
+  - iPhone extension: iPhone Source (today's capture source), iPhone Camera.
+  - Components (any actor): Orbit, Follow; Script later (Q55).
+  - The Add menu offers the actor types (presets) and inserts the actor with its required components.
+- **Unknown types (Q53)**: an actor type or component the app does not know (extension not loaded, newer file) is kept as-is and saved back unchanged, shown greyed as "Missing: <type> (extension not loaded)" in the hierarchy / inspector, and not run. Never deleted automatically.
+- **Extensions (Q51, Q52)**: inputs (iPhone), later MIDI / faders are extensions. An extension connects to the core only through registries: panels, commands, actor types / components / Add-menu presets. All extensions are built in and always on; no enable / disable UI. The extension boundary is a code-organisation rule until third-party extensions exist.
+- **Cameras (Q47-Q50, Q58, Q60)**: Cinemachine-like.
+  - **Camera** actor (default "Main Camera"): renders the Game view; does not move by itself; copies the transform + lens of its live virtual camera and blends when the live one changes. Field **Live**: the virtual camera in use.
+  - **Virtual Camera** actor (core): does not move by itself (placed by hand, later a timeline). Lens: FOV / near / far. Per-camera **blend-in time**.
+  - **iPhone Camera** actor (iPhone extension): its transform follows the phone pose exactly (runtime layer, not saved; inspector shows "Driven by capture", read-only), lens = the phone's intrinsics. It is the camera that composites with the real image; drawn as the capture frustum in the Scene view.
+  - **Orbit** component (core, SpringArm-like): target, distance, yaw, pitch, lag. Yaw / pitch are params (MIDI / timeline bindable); a mouse drag in the Game view writes them (the app's default input). Today's free camera = Virtual Camera + Orbit. How an application turns the camera (audio-driven etc.) is the application's: later scripts write those params.
+  - **Follow** component (core): follow a target with position / rotation lag.
+  - **Live choice (Q48)**: if the live camera cannot be used (disabled, iPhone Camera with no pose yet / capture source off), the first usable virtual camera in hierarchy order is used; with none, the Camera renders from its own transform (fixes finding 2). Commands: next / previous / by name (keys, buttons, MIDI).
+  - **Blend and background (Q49)**: blend time per virtual camera (defaults keep today's feel: 2 s to the orbit camera, 0.5 s back to the iPhone camera). The real-image background is shown in proportion to the blend weight of iPhone-Camera-driven views (moving to an orbit camera fades it, as today). The inspector warns when a setting makes the 3D no longer line up with the real image (lag > 0 on a composited camera, lens not the phone's).
+- **Lights in the Scene view (Q42)**: icons per type (sun / bulb / spot), clickable to select (grid, iPhone Source, cameras get icons too: answers SC04's "icons for non-mesh entities"); direction arrow for directional / spot; range sphere (point) and cone (spot) while selected. Hierarchy rows show the type icon; the inspector header shows the type.
+- **Rotate gizmo (Q42)**: brought forward from stage 5 (lights need aiming): E = rotate (three rings, Unity-like), W = move. Scale and multi-select stay stage 5.
+- **Scripts (Q55)**: designed in a later round. Draft: `scripts/<name>.ts` in the sketch, referenced by a Script component, edited in the Code tab (Edit in the inspector / Project panel), hot-reloaded, run on the output side, writing only the runtime layer (0014 Q31).
+
+## Rejected
+- **Main Camera with a built-in "follow the phone" switch** (first proposal): hides how the camera moves; the user wants to see what drives what and to have several cameras (composited phone view and free views around the point cloud).
+- **Pick the live camera by priority numbers (Cinemachine)**: in a show "use this one" is more predictable than a number race.
+- **Virtual camera as one generic actor + driver components** (Q50, superseded by Q56): roles such as the iPhone camera read better as their own actor type with their own icon (UE5-like).
+- **Orbit Camera as a core actor type** (Q56 draft): how a free camera turns depends on the application; the generic part (SpringArm-like distance / lag) is a component, the input is params.
+- **Light types as separate actor types (UE5)**: PaleGL / Unity keep one Light actor with a switchable type, handy during a show.
+- **Extension enable / disable now**: needs a story for scenes using missing types; Q53's Missing display covers file safety, the rest waits for third-party extensions.
+- **Helpers drawn into the scene with bloom excluded by a mask**: the Game view must not show them at all.
+
+## Revisit when
+- Scripts are designed (Q55): Orbit / Follow may be re-expressed as scripts.
+- Third-party extensions appear: enable / disable and what happens to scenes that use them.
+- The timeline is designed: virtual cameras animated by it.
