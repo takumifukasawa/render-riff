@@ -49,7 +49,19 @@ export type Stage3Input =
   /** Mouse drag on the view: pixels since the last move; `viewHeight` = canvas CSS height. */
   | { kind: 'drag'; dx: number; dy: number; pan: boolean; viewHeight: number }
   /** Wheel zoom. */
-  | { kind: 'wheel'; deltaY: number };
+  | { kind: 'wheel'; deltaY: number }
+  /**
+   * G401 (Pilot, Scene view only): put the scene camera's eye at `eye` looking along `forward`
+   * (orbiting a point `distance` m ahead) and / or set its vertical fov (degrees). Each field is
+   * optional; invalid values are ignored. The Game view ignores it.
+   */
+  | {
+      kind: 'look';
+      eye?: [number, number, number];
+      forward?: [number, number, number];
+      distance?: number;
+      fovYDeg?: number;
+    };
 
 export type EngineCommand =
   /** Set a registry param (`<namespace>.<id>`), e.g. the HUD's lane Throttle / on-off. */

@@ -314,3 +314,31 @@ describe('scene view (T421)', () => {
     expect(cameraToWorldFreeCamera(camera.free)).toEqual(moved);
   });
 });
+
+describe('G401 pilot look', () => {
+  it('eye exact, looking along forward; steeper than 85 deg clamped; fov only', async () => {
+    const { lookFreeCamera } = await import('./scene-view');
+    const { createFreeCamera, cameraToWorldFreeCamera, eyeFreeCamera } =
+      await import('../camera/free-camera');
+    const free = createFreeCamera();
+    lookFreeCamera(free, { eye: [1, 2, 3], forward: [0, -0.5, -1], distance: 2, fovYDeg: 60 });
+    const eye = eyeFreeCamera(free);
+    for (let k = 0; k < 3; k++) expect(eye[k]).toBeCloseTo([1, 2, 3][k]!, 9);
+    const m = cameraToWorldFreeCamera(free);
+    const l = Math.hypot(0.5, 1);
+    expect(-m[8]!).toBeCloseTo(0, 9);
+    expect(-m[9]!).toBeCloseTo(-0.5 / l, 9);
+    expect(-m[10]!).toBeCloseTo(-1 / l, 9);
+    expect(free.state.fovYDeg).toBe(60);
+    expect(free.state.distance).toBe(2);
+    // straight down: clamped to 85 deg, the eye still exact
+    lookFreeCamera(free, { eye: [0, 3, 0], forward: [0, -1, 0] });
+    expect(free.state.pitch).toBeCloseTo((85 * Math.PI) / 180, 9);
+    const e2 = eyeFreeCamera(free);
+    for (let k = 0; k < 3; k++) expect(e2[k]).toBeCloseTo([0, 3, 0][k]!, 9);
+    // fov only; bad values ignored
+    lookFreeCamera(free, { fovYDeg: 40, eye: [Number.NaN, 0, 0], forward: [0, 0, -1] });
+    expect(free.state.fovYDeg).toBe(40);
+    expect(eyeFreeCamera(free)[1]).toBeCloseTo(3, 9);
+  });
+});

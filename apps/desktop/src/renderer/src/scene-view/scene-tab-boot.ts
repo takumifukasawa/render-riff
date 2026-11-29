@@ -8,9 +8,10 @@ import { onSceneFramePort } from '../host/editor-boot';
 import { getEngineClient, latestEvent } from '../host/engine-client';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
 import { subscribeEditorScene } from '../scene/scene-store';
-import type { Handle } from './gizmo-math';
-import { getGizmoSettingsStore } from './gizmo-settings';
-import { clientHandles, clientPoint, gizmoView } from './gizmo-view';
+import { getGizmoSettingsStore, type GizmoTool } from './gizmo-settings';
+import { clientHandles, clientIcons, clientPoint, gizmoView, type ToolHandle } from './gizmo-view';
+import type { HelperStyle } from './helper-gizmos';
+import { getAppPilot } from './pilot-boot';
 import {
   createSceneTabClient,
   linkSceneTabClient,
@@ -46,11 +47,19 @@ export type SceneTabTestHook = {
    */
   gizmo(): {
     target: string | null;
-    handles: Partial<Record<Handle, { x: number; y: number }>> | null;
-    hover: Handle | null;
-    active: Handle | null;
+    /** G401: rotate tool = the rings (`rx`, `ry`, `rz`, `rv`: a point on each drawn half). */
+    handles: Partial<Record<ToolHandle, { x: number; y: number }>> | null;
+    hover: ToolHandle | null;
+    active: ToolHandle | null;
     space: 'world' | 'local';
+    tool: GizmoTool;
   };
+  /** G401: each drawn actor icon's centre in client CSS px, by entity id. */
+  icons(): Record<string, { x: number; y: number }>;
+  /** G401: the helper lines drawn, counted by style (+ dashed ones). */
+  helpers(): Record<HelperStyle | 'dashed', number>;
+  /** G401: the piloted actor (null: not piloting). */
+  pilot(): string | null;
   /** SC04: a world point in client CSS px through the shown frame's camera (null: off / none). */
   clientPoint(world: [number, number, number]): { x: number; y: number } | null;
 };
@@ -108,7 +117,18 @@ function sceneTabTestHook(c: SceneTabClient): SceneTabTestHook {
       hover: gizmoView.hover,
       active: gizmoView.active,
       space: getGizmoSettingsStore().state.space,
+      tool: getGizmoSettingsStore().state.tool,
     }),
+    icons: () => clientIcons(gizmoView),
+    helpers: () => {
+      const out = { light: 0, lightSelected: 0, camera: 0, cameraLive: 0, dashed: 0 };
+      for (const l of gizmoView.helpers) {
+        out[l.style]++;
+        if (l.dashed) out.dashed++;
+      }
+      return out;
+    },
+    pilot: () => getAppPilot().id,
     clientPoint: (w) => clientPoint(gizmoView, w),
     sample: (u, v, box = 9) => {
       const src = c.canvas;

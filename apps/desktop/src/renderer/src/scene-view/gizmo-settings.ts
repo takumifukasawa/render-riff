@@ -2,9 +2,9 @@
  * EDITOR window, Scene view tab (SC04): the move gizmo's settings, an editor setting (not in the
  * scene file) in the page's localStorage like `rr.hierarchy` / `rr.inspector`:
  *
- *   { "version": 1, "space": "world", "snap": 0.25, "gizmos": true, "viewMode": "lit", "flags": {...} }
+ *   { "version": 1, "tool": "move", "space": "world", "snap": 0.25, "gizmos": true, "viewMode": "lit", "flags": {...} }
  *
- * `space` = the gizmo's axes (world default; X key or the tab's toolbar toggles), `snap` = the
+ * `tool` (G401) = the transform tool (W Move / E Rotate, the toolbar), `space` = the gizmo's axes (world default; X key or the tab's toolbar toggles), `snap` = the
  * step while Cmd / Ctrl is held during a drag (the tab toolbar's Snap menu; SNAP_STEPS), `gizmos` =
 the toolbar's Gizmos toggle (V401, default on): off hides the editor-only helpers (drawn by the
 output, sent as scene setting `gizmos`) and this tab's transform gizmo overlay. `viewMode` / `flags`
@@ -27,8 +27,12 @@ export const GIZMO_SETTINGS_VERSION = 1;
 /** The snap steps offered (world units). */
 export const SNAP_STEPS: readonly number[] = [0.05, 0.1, 0.25, 0.5, 1];
 
+/** G401: the transform tool (W / E). */
+export type GizmoTool = 'move' | 'rotate';
+
 export type GizmoSettings = {
   version: 1;
+  tool: GizmoTool;
   space: GizmoSpace;
   snap: number;
   gizmos: boolean;
@@ -40,6 +44,7 @@ export type GizmoSettings = {
 
 export const DEFAULT_GIZMO_SETTINGS: GizmoSettings = Object.freeze({
   version: GIZMO_SETTINGS_VERSION,
+  tool: 'move',
   space: 'world',
   snap: DEFAULT_SNAP_STEP,
   gizmos: true,
@@ -58,6 +63,7 @@ export function parseGizmoSettings(text: string | null): GizmoSettings {
   const r = raw as Partial<GizmoSettings> | null;
   if (!r || typeof r !== 'object' || r.version !== GIZMO_SETTINGS_VERSION)
     return DEFAULT_GIZMO_SETTINGS;
+  const tool = r.tool === 'rotate' || r.tool === 'move' ? r.tool : DEFAULT_GIZMO_SETTINGS.tool;
   const space = r.space === 'local' || r.space === 'world' ? r.space : DEFAULT_GIZMO_SETTINGS.space;
   const snap =
     typeof r.snap === 'number' && SNAP_STEPS.includes(r.snap)
@@ -66,7 +72,7 @@ export function parseGizmoSettings(text: string | null): GizmoSettings {
   const gizmos = typeof r.gizmos === 'boolean' ? r.gizmos : DEFAULT_GIZMO_SETTINGS.gizmos;
   const viewMode = isViewMode(r.viewMode) ? r.viewMode : DEFAULT_GIZMO_SETTINGS.viewMode;
   const flags = mergeShowFlags(DEFAULT_SHOW_FLAGS, r.flags);
-  return { version: GIZMO_SETTINGS_VERSION, space, snap, gizmos, viewMode, flags };
+  return { version: GIZMO_SETTINGS_VERSION, tool, space, snap, gizmos, viewMode, flags };
 }
 
 export type GizmoSettingsStore = {
@@ -87,7 +93,7 @@ export function createGizmoSettingsStore(storage: StorageLike | null): GizmoSett
 
 export function setGizmoSettings(
   store: GizmoSettingsStore,
-  patch: Partial<Pick<GizmoSettings, 'space' | 'snap' | 'gizmos' | 'viewMode'>> & {
+  patch: Partial<Pick<GizmoSettings, 'tool' | 'space' | 'snap' | 'gizmos' | 'viewMode'>> & {
     /** Merged into the current flags. */
     flags?: Partial<ShowFlags>;
   },
@@ -101,6 +107,7 @@ export function setGizmoSettings(
   );
   const cur = store.state;
   if (
+    next.tool === cur.tool &&
     next.space === cur.space &&
     next.snap === cur.snap &&
     next.gizmos === cur.gizmos &&

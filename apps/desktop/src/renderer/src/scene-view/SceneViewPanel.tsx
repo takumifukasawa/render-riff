@@ -6,13 +6,16 @@
  *
  * - Size / visibility: a ResizeObserver on the tab (0 x 0 = hidden: another tab in front, panel
  *   closed, a layout without it) and the page's visibility; the client debounces resizes.
- * - SC04 move gizmo: a 2D overlay canvas over the picture draws the selected entity's bounds box
- *   and the move gizmo (gizmo-draw.ts) with the camera that came with the frame on screen, so the
- *   drawing and the hit-tests match the picture; no output round trip. Input (scene-view-input.ts):
- *   handles first, then click = pick / clear, drag = orbit; keys in scene-view-keys.ts (W Move,
- *   X world / local, WASDQE fly while the right button is held, Escape cancels a drag). The
- *   toolbar (top left) shows the tool, the axes (World / Local) and the Cmd-snap step (editor
- *   setting `rr.sceneView`, gizmo-settings.ts).
+ * - SC04 / G401 overlay (scene-view-overlay.ts): a 2D canvas over the picture draws the light /
+ *   camera helpers, the actor icons, the selected entity's bounds box and the transform gizmo of
+ *   the tool (move arrows / rotate rings) with the camera that came with the frame on screen, so
+ *   the drawing and the hit-tests match the picture; no output round trip. Input
+ *   (scene-view-input.ts): handles first, then icons / meshes (click = select / clear), drag =
+ *   orbit; keys in scene-view-keys.ts (W Move, E Rotate, X world / local, WASDQE fly while the
+ *   right button is held, Escape cancels a drag or leaves Pilot). The toolbar (top left) shows the
+ *   tool, the axes (World / Local), the Cmd-snap step (editor setting `rr.sceneView`,
+ *   gizmo-settings.ts), Gizmos, View / Show, Pilot and Align to View (commands:
+ *   useSceneViewCommands.ts).
  * - Keys handled here do not also reach the window-level stage-3 pad.
  * - `sceneEditScopeProps('scene-view')`: Delete / Backspace, Mod+D, F2 act on the selected entity
  *   while the tab has focus (SC06 hook; hierarchy/hierarchy-state.ts).
@@ -20,17 +23,11 @@
  *   the first frame.
  */
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { execCommand } from '../commands/registry';
+import { getWindowCommands } from '../commands/window-commands';
 import { useEngineEvent } from '../host/engine-client';
 import { sceneTabPixelSize } from '../host/scene-tab-stream';
-import { entityItems, sceneEditScopeProps, selectedEntityIds } from '../hierarchy/hierarchy-state';
-import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
-import { subscribeEditorSceneView } from '../scene/use-editor-scene';
-import {
-  getAppSelection,
-  getSelection,
-  setSelection,
-  subscribeSelection,
-} from '../selection/selection';
+import { sceneEditScopeProps } from '../hierarchy/hierarchy-state';
 import {
   BUFFER_VIEW_MODES,
   SHOW_FLAG_LABELS,
@@ -41,32 +38,29 @@ import {
   type ViewMode,
 } from '../host/scene-settings';
 import { sendStage3 } from '../stage3/stage3-shell';
-import { drawOverlay } from './gizmo-draw';
-import { boxCorners, gizmoLayout, pickEntity, type Handle } from './gizmo-math';
-import {
-  beginGizmoMove,
-  gizmoTargetOf,
-  highlightOf,
-  pickablesOf,
-  sceneWorlds,
-} from './gizmo-scene';
 import {
   SNAP_STEPS,
   getGizmoSettingsStore,
   setGizmoSettings,
-  subscribeGizmoSettings,
   useGizmoSettings,
+  type GizmoTool,
 } from './gizmo-settings';
-import { gizmoView, rayAt, viewCameraOf } from './gizmo-view';
 import { getSceneTabClient } from './scene-tab-boot';
 import {
   attachCanvasSceneTabClient,
   setViewSceneTabClient,
   statusSceneTabClient,
-  subscribeFramesSceneTabClient,
   subscribeSceneTabClient,
 } from './scene-tab-client';
-import { attachSceneViewInput } from './scene-view-input';
+import { attachSceneViewOverlay } from './scene-view-overlay';
+import { MOVE_TOOL_COMMAND, ROTATE_TOOL_COMMAND } from './scene-view-keys';
+import {
+  ALIGN_TO_VIEW_COMMAND,
+  PILOT_COMMAND,
+  usePilotUi,
+  useSceneViewCommands,
+  type PilotUi,
+} from './useSceneViewCommands';
 
 export function SceneViewPanel() {
   const c = getSceneTabClient();
@@ -79,6 +73,8 @@ export function SceneViewPanel() {
     () => statusSceneTabClient(c),
   );
   const stage3Open = useEngineEvent('stage3.open')?.open ?? false;
+  useSceneViewCommands(c);
+  const pilot = usePilotUi();
 
   useLayoutEffect(() => {
     attachCanvasSceneTabClient(c, canvasRef.current);
@@ -126,90 +122,13 @@ export function SceneViewPanel() {
     });
   }, [gizmo.viewMode, gizmo.flags, status]);
 
-  // SC04: the gizmo overlay + input (handles first, then pick / orbit), keys on the focused tab
+  // SC04 / G401: the overlay (helpers, icons, gizmo) + input, keys on the focused tab
   useEffect(() => {
     const el = rootRef.current;
     const canvas = canvasRef.current;
     const over = overlayRef.current;
     if (!el || !canvas || !over) return;
-    const settings = getGizmoSettingsStore();
-    const sel = getAppSelection();
-    const store = () => getEditorScene()?.store ?? null;
-    const selectedId = () => selectedEntityIds(getSelection(sel))[0] ?? null;
-
-    const redraw = () => {
-      const r = canvas.getBoundingClientRect();
-      gizmoView.rect = { left: r.left, top: r.top, width: r.width, height: r.height };
-      const live = statusSceneTabClient(c) === 'live';
-      const vc = live ? viewCameraOf(c.camera, gizmoView.rect) : null;
-      gizmoView.vc = vc;
-      const dpr = window.devicePixelRatio || 1;
-      const pw = Math.max(1, Math.round(r.width * dpr));
-      const ph = Math.max(1, Math.round(r.height * dpr));
-      if (over.width !== pw) over.width = pw;
-      if (over.height !== ph) over.height = ph;
-      const g = over.getContext('2d');
-      const s = store();
-      let layout = null;
-      let box = null;
-      let target: string | null = null;
-      if (s && vc && settings.state.gizmos) {
-        const worlds = sceneWorlds(s.doc.scene, s.doc.runtime);
-        const id = selectedId();
-        const t = gizmoTargetOf(s.doc.scene, worlds, id, settings.state.space);
-        const hl = highlightOf(s.doc.scene, s.doc.runtime, worlds, id);
-        box = hl ? boxCorners(hl) : null;
-        layout = t ? gizmoLayout(vc, t.position, t.basis) : null;
-        target = t?.id ?? null;
-      }
-      gizmoView.layout = layout;
-      gizmoView.target = target;
-      if (!g) return;
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      // V401: Gizmos off = no transform gizmo / selection box either (box, layout stay null)
-      drawOverlay(g, vc, { box, gizmo: layout, hover: gizmoView.hover, active: gizmoView.active });
-    };
-
-    const input = attachSceneViewInput({
-      canvas,
-      root: el,
-      send: (i) => sendStage3({ type: 'scene.input', input: i }),
-      gizmo: () => gizmoView.layout,
-      ray: (x, y) => rayAt(gizmoView, x, y),
-      beginMove: (handle: Handle, ray) => {
-        const s = store();
-        if (!s) return null;
-        const worlds = sceneWorlds(s.doc.scene, s.doc.runtime);
-        const t = gizmoTargetOf(s.doc.scene, worlds, selectedId(), settings.state.space);
-        return t ? beginGizmoMove(s, t, handle, ray, worlds) : null;
-      },
-      click: (ray) => {
-        const s = store();
-        if (!s || !ray) return;
-        const worlds = sceneWorlds(s.doc.scene, s.doc.runtime);
-        const hit = pickEntity(ray, pickablesOf(s.doc.scene, s.doc.runtime, worlds));
-        // Unity: a click on empty space clears the selection
-        setSelection(sel, hit ? entityItems([hit.id]) : []);
-      },
-      snap: () => ({ step: settings.state.snap, space: settings.state.space }),
-      toggleSpace: () =>
-        setGizmoSettings(settings, { space: settings.state.space === 'world' ? 'local' : 'world' }),
-      setHandles: (hover, active) => {
-        gizmoView.hover = hover;
-        gizmoView.active = active;
-        redraw();
-      },
-    });
-    const offs = [
-      subscribeFramesSceneTabClient(c, redraw),
-      subscribeSceneTabClient(c, redraw),
-      subscribeEditorSceneView(store, onEditorSceneReady, redraw),
-      subscribeSelection(sel, redraw),
-      subscribeGizmoSettings(settings, redraw),
-    ];
-    const ro = new ResizeObserver(redraw);
-    ro.observe(canvas);
-    redraw();
+    const detach = attachSceneViewOverlay({ client: c, root: el, canvas, overlay: over });
     // a key the scene view used is not also a game-view key (the stage-3 pad listens on window)
     const stop = (e: KeyboardEvent) => {
       if (e.defaultPrevented) e.stopPropagation();
@@ -222,17 +141,9 @@ export function SceneViewPanel() {
     el.addEventListener('keydown', stop);
     el.addEventListener('pointerdown', focus);
     return () => {
-      input.detach();
-      for (const off of offs) off();
-      ro.disconnect();
+      detach();
       el.removeEventListener('keydown', stop);
       el.removeEventListener('pointerdown', focus);
-      gizmoView.rect = null;
-      gizmoView.vc = null;
-      gizmoView.layout = null;
-      gizmoView.target = null;
-      gizmoView.hover = null;
-      gizmoView.active = null;
     };
   }, [c]);
 
@@ -283,6 +194,8 @@ export function SceneViewPanel() {
       />
       {!overlay && (
         <Toolbar
+          tool={gizmo.tool}
+          pilot={pilot}
           space={gizmo.space}
           snap={gizmo.snap}
           gizmos={gizmo.gizmos}
@@ -298,14 +211,23 @@ export function SceneViewPanel() {
 const TOOL_BUTTON =
   'border-vj-control-border inline-flex min-h-6 items-center rounded border px-2 text-xs hover:brightness-125';
 
-/** Top left: the tool (Move, W), the gizmo axes (World / Local, X), the Cmd-snap step and the Gizmos toggle. */
+const run = (id: string) => void execCommand(getWindowCommands(), id);
+
+/**
+ * Top left: the tool (Move W / Rotate E), the gizmo axes (World / Local, X), the Cmd-snap step,
+ * the Gizmos toggle, View / Show, Pilot and Align to View (G401).
+ */
 function Toolbar({
+  tool,
+  pilot,
   space,
   snap,
   gizmos,
   viewMode,
   flags,
 }: {
+  tool: GizmoTool;
+  pilot: PilotUi;
   space: 'world' | 'local';
   snap: number;
   gizmos: boolean;
@@ -321,12 +243,23 @@ function Toolbar({
     >
       <button
         type="button"
-        aria-pressed="true"
+        aria-pressed={tool === 'move'}
         title="Move tool (W)"
         data-testid="scene-view-tool-move"
-        className={`${TOOL_BUTTON} bg-vj-control-on text-white`}
+        className={`${TOOL_BUTTON} ${tool === 'move' ? 'bg-vj-control-on text-white' : 'bg-vj-control-bg text-vj-control-fg'}`}
+        onClick={() => run(MOVE_TOOL_COMMAND)}
       >
         Move
+      </button>
+      <button
+        type="button"
+        aria-pressed={tool === 'rotate'}
+        title="Rotate tool (E): drag a ring; Cmd / Ctrl snaps to 15 degrees"
+        data-testid="scene-view-tool-rotate"
+        className={`${TOOL_BUTTON} ${tool === 'rotate' ? 'bg-vj-control-on text-white' : 'bg-vj-control-bg text-vj-control-fg'}`}
+        onClick={() => run(ROTATE_TOOL_COMMAND)}
+      >
+        Rotate
       </button>
       <button
         type="button"
@@ -393,6 +326,38 @@ function Toolbar({
           </optgroup>
         </select>
       </label>
+      <button
+        type="button"
+        aria-pressed={pilot.piloting !== null}
+        disabled={pilot.piloting === null && !pilot.check.ok}
+        title={
+          pilot.piloting !== null
+            ? 'Piloting: navigation moves the actor. Click or Escape to leave'
+            : pilot.check.ok
+              ? 'Pilot: look through the selected camera / light; navigating moves it'
+              : pilot.check.reason
+        }
+        data-testid="scene-view-pilot"
+        data-piloting={pilot.piloting ?? ''}
+        className={`${TOOL_BUTTON} ${pilot.piloting !== null ? 'bg-vj-control-on text-white' : 'bg-vj-control-bg text-vj-control-fg'} disabled:cursor-not-allowed disabled:opacity-60`}
+        onClick={() => run(PILOT_COMMAND)}
+      >
+        Pilot
+      </button>
+      <button
+        type="button"
+        disabled={!pilot.canAlign}
+        title={
+          pilot.canAlign
+            ? 'Align to View: the selected actor takes the Scene view camera pose'
+            : 'Select an actor (not the runtime-driven iPhone Camera)'
+        }
+        data-testid="scene-view-align"
+        className={`${TOOL_BUTTON} bg-vj-control-bg text-vj-control-fg disabled:cursor-not-allowed disabled:opacity-60`}
+        onClick={() => run(ALIGN_TO_VIEW_COMMAND)}
+      >
+        Align to View
+      </button>
       <details data-testid="scene-view-flags" className="relative">
         <summary
           className={`${TOOL_BUTTON} bg-vj-control-bg text-vj-control-fg cursor-pointer list-none`}

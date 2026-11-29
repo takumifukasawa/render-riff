@@ -32,9 +32,19 @@ import {
   type Pickable,
   type Ray,
   type Snap,
+  type V2,
   type V3,
+  type ViewCamera,
   xform4,
 } from './gizmo-math';
+import {
+  beginRotateDrag,
+  dragRotate,
+  quatAxisAngle,
+  rotateLocal,
+  type RingHandle,
+  type RingLayout,
+} from './rotate-math';
 
 /** World matrices of both layers (runtime entities may hang under authored ones). */
 export function sceneWorlds(scene: Scene, runtime: Scene): Map<string, Mat4> {
@@ -138,9 +148,12 @@ export function localMove(
 }
 
 export type GizmoMove = {
-  readonly handle: Handle;
-  /** A new pointer ray: moves the entity live (no-op when the ray misses the axis / plane). */
-  update(ray: Ray, snap: Snap | null): void;
+  readonly handle: Handle | RingHandle;
+  /**
+   * A new pointer ray (+ its screen point): moves / rotates the entity live (no-op when the ray
+   * misses the axis / plane / ring plane). `snap` non-null = Cmd held.
+   */
+  update(ray: Ray, snap: Snap | null, at?: V2): void;
   /** Release: one undo step (nothing when nothing moved). */
   end(): void;
   /** Escape: back to where it was, no undo step. */
@@ -176,6 +189,44 @@ export function beginGizmoMove(
       if (!moved && local.every((v, i) => Math.abs(v - startLocal[i]!) < 1e-12)) return;
       moved = true;
       vd.update(local);
+    },
+    end: () => (moved ? vd.end() : vd.cancel()),
+    cancel: () => vd.cancel(),
+  };
+}
+
+/**
+ * G401: start rotating `target` with ring `ring` (null: the ray misses it, or the entity is not
+ * authored). One coalescing transaction on `transform.r` (live `set` ops while dragging, one undo
+ * step on release, Escape restores); the rotation is about the ring's world axis through the
+ * entity's origin (its position does not change).
+ */
+export function beginGizmoRotate(
+  store: EditorScene,
+  target: GizmoTarget,
+  ring: RingLayout,
+  vc: ViewCamera,
+  ray: Ray,
+  at: V2,
+  worlds: Map<string, Mat4>,
+): GizmoMove | null {
+  const e = store.doc.scene.entities.find((x) => x.id === target.id);
+  if (!e) return null;
+  const drag = beginRotateDrag(vc, ring, target.position, ray, at);
+  if (!drag) return null;
+  const parentWorld = e.parent === null ? null : (worlds.get(e.parent) ?? null);
+  const startLocal = [...e.transform.r];
+  const vd = beginValueDrag(store, target.id, ['transform', 'r'], 'Rotate');
+  if (!vd) return null;
+  let moved = false;
+  return {
+    handle: ring.handle,
+    update: (r, snap, p) => {
+      const angle = dragRotate(drag, r, p ?? at, snap !== null);
+      if (angle === null || !Number.isFinite(angle)) return;
+      if (!moved && Math.abs(angle) < 1e-12) return;
+      moved = true;
+      vd.update(rotateLocal(parentWorld, startLocal, quatAxisAngle(ring.axis, angle)));
     },
     end: () => (moved ? vd.end() : vd.cancel()),
     cancel: () => vd.cancel(),
