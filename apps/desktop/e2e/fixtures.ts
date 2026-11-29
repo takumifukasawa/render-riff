@@ -27,6 +27,12 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** f32 per particle: position vec4 + velocity vec4 (ENGINE_LAYOUT.particle.size / 4). */
 export const FLOATS = 8;
 
+/**
+ * NOT bounded: the tangential swirl does work, so this integration grows ~e^(0.45 t) and every
+ * particle overflows f32 to Inf / NaN after ~200 s of running it (FAST_GLSL: ~60 s), measured
+ * in the app (F406). A spec that reads particle state must not inherit minutes of it from earlier
+ * specs: give it its own app (`test.use({ app: '<file>' })`, below).
+ */
 export const BASE_GLSL = `vec3 acceleration(vec3 position, vec3 velocity, float time) {
     // Swirl around the Y axis with a little drag.
     vec3 swirl = vec3(-position.z, 0.0, position.x) * 0.5;
@@ -243,10 +249,17 @@ export async function launchApp(
   }
 }
 
-export const test = base.extend<object, { hook: Hook }>({
+export const test = base.extend<object, { app: string; hook: Hook }>({
+  /**
+   * Which worker app a spec file runs in. Every file on the default `'shared'` shares one app (and
+   * its state: live sources, particle state, layout). A file that sets its own value
+   * (`test.use({ app: 'stage1' })`) runs in a worker of its own, i.e. a fresh app: Playwright
+   * starts a new worker whenever a worker option differs (F406: stage-1 particle readbacks).
+   */
+  app: ['shared', { scope: 'worker', option: true }],
   hook: [
-    // eslint-disable-next-line no-empty-pattern
-    async ({}, provide) => {
+    async ({ app: group }, provide) => {
+      void group; // a dependency only: a different value = a different worker = a new app
       const app = await launchApp();
       try {
         await provide(app.hook);
