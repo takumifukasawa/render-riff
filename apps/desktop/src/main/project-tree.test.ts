@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { newProject, serializeProjectFile } from '../shared/project';
 import { MAX_TREE_DEPTH, MAX_TREE_ENTRIES } from '../shared/project-tree';
 import { isListedName, listProjectTree } from './project-tree';
 
@@ -23,6 +24,7 @@ describe('listProjectTree (PJ03)', () => {
     put('luts/warm.cube');
     const r = await listProjectTree(root);
     expect(r.truncated).toBe(false);
+    expect(r.projectName).toBeNull(); // `{}` is not a project file
     expect(r.entries).toEqual([
       { path: 'default', kind: 'dir', bytes: 0 },
       { path: 'default/acceleration.glsl', kind: 'file', bytes: 3 },
@@ -62,7 +64,16 @@ describe('listProjectTree (PJ03)', () => {
     expect(r.entries.length).toBe(MAX_TREE_ENTRIES);
   });
 
+  it('reads the name from a valid project.json', async () => {
+    put('project.json', serializeProjectFile(newProject('Looks')));
+    expect((await listProjectTree(root)).projectName).toBe('Looks');
+  });
+
   it('a missing root lists nothing', async () => {
-    expect(await listProjectTree(join(root, 'nope'))).toEqual({ entries: [], truncated: false });
+    expect(await listProjectTree(join(root, 'nope'))).toEqual({
+      entries: [],
+      truncated: false,
+      projectName: null,
+    });
   });
 });

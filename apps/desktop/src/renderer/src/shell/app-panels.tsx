@@ -61,7 +61,6 @@ export function createAppPanels(): PanelRegistry {
     [P.source]: SourcePanel,
     [P.inspector]: slotPanel(P.inspector),
     [P.console]: ConsolePanel,
-    [P.assets]: slotPanel(P.assets),
     [P.developer]: slotPanel(P.developer),
     // V01: the place is reserved (decision 0013); the timeline itself is a later stage
     [P.timeline]: placeholderPanel('Timeline — later'),

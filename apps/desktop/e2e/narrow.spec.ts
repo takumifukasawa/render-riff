@@ -200,7 +200,6 @@ const RAIL_CONTENT: Record<string, string> = {
   hierarchy: '[data-slot="hierarchy"]',
   source: '[data-slot="source-panel"]',
   inspector: '[data-slot="inspector"]',
-  assets: '[data-slot="assets-panel"]',
   console: '[data-testid="console"]',
   developer: '[data-slot="developer"]',
 };
@@ -209,7 +208,6 @@ const RAIL_LABEL: Record<string, string> = {
   hierarchy: 'Hierarchy',
   source: 'Source',
   inspector: 'Inspector',
-  assets: 'Assets',
   console: 'Console',
   developer: 'Developer',
 };
@@ -251,15 +249,7 @@ test('narrow Production: labelled rail + resizable drawer + one console line; th
     await setEditorSize(hook, { width: 760, height: 900 });
     await expect.poll(() => narrowState(editor)).toBe('rail');
     // the side panels left the dock; the centre group (code) stayed
-    for (const t of [
-      'Project',
-      'Hierarchy',
-      'Source',
-      'Inspector',
-      'Assets',
-      'Console',
-      'Developer',
-    ])
+    for (const t of ['Project', 'Hierarchy', 'Source', 'Inspector', 'Console', 'Developer'])
       await expect(dockTab(editor, t), t).toHaveCount(0);
     await expect(dockTab(editor, 'Code')).toBeVisible();
     await expect(editor.locator('.cm-editor[data-u07="1"]')).toBeVisible();
@@ -486,7 +476,7 @@ test('Window > Panels: a closed tab comes back with its state; a hidden tab is a
     await search.fill('');
 
     // a hidden tab: activated
-    await activateTab(editor, 'Assets');
+    await activateTab(editor, 'Timeline');
     await menuShowPanel(hook, 'console');
     await expect(dockTab(editor, 'Console')).toHaveClass(/dv-active-tab/);
     await expect(editor.getByTestId('console')).toBeVisible();

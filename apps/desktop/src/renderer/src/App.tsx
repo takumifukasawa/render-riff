@@ -65,9 +65,7 @@ import {
   errorIdsFunctionSessions,
 } from './editor/functions/sessions';
 import { FunctionTabs } from './editor/functions/FunctionTabs';
-import { AssetsPanel } from './project/AssetsPanel';
 import { ProjectPanel } from './project/ProjectPanel';
-import { projectGroups } from './project/project-model';
 
 const NOTICE_MS = 3000;
 // Build-time switch. The hook module is only reachable through a dynamic import behind this
@@ -413,11 +411,13 @@ export function App() {
     ),
     [PANEL_IDS.project]: (
       <ProjectPanel
-        groups={projectGroups(functions, { activeId: active.id, dirtyIds, errorIds })}
+        functions={functions}
+        activeId={active.id}
+        dirtyIds={dirtyIds}
+        errorIds={errorIds}
         onSelect={selectFunction}
       />
     ),
-    [PANEL_IDS.assets]: <AssetsPanel />,
     // U03: Post / Grade / Full pass / Render / Output / MIDI / Editor look (decision 0013)
     [PANEL_IDS.inspector]: (
       <Inspector

@@ -20,4 +20,6 @@ export type ProjectTreeListing = {
   entries: ProjectTreeEntry[];
   /** A cap (depth or entry count) cut the listing short. */
   truncated: boolean;
+  /** `project.json`'s name, or null when it is missing / unusable (shown on its row). */
+  projectName: string | null;
 };

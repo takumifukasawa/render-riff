@@ -1,5 +1,5 @@
-// U05: the Project panel (shader files of the sketch folder, error marks), the Assets panel (LUTs
-// + recordings, choosing a LUT loads it through grade.lut) and the function tabs above the code
+// U05 / PJ03: the Project panel (the project folder as a tree: shader files with error marks, the
+// open scene, project.json, LUT rows that load through grade.lut, the Recordings section) and the function tabs above the code
 // editor (overflow menu at a narrow width, keyboard, the function-switch keys). Real mouse /
 // keyboard input against the built app; layouts, tabs, window size and LUT are put back after.
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
@@ -51,6 +51,15 @@ test('Project panel: clicking a shader switches the code editor; a compile error
   await dockTab(editor, 'Project').click();
   const panel = editor.locator('[data-slot="project-panel"]');
   await expect(panel).toBeVisible();
+  // PJ03: the project folder as a tree (the seeded sample project's folders and files)
+  const tree = panel.locator('[data-slot="project-tree"]');
+  for (const f of ['default', 'field', 'vfx-pointcloud'])
+    await expect(tree.locator(`[data-folder-path="${f}"]`)).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  await expect(tree.locator('[data-file-path="project.json"]')).toContainText('Sample');
+  await expect(tree.locator('[data-file-path="scenes/main.scene.json"]')).toContainText('open');
   // the shader files the app knows, with their sketch paths
   await expect(panel.getByRole('button', { name: /default\/acceleration\.glsl/ })).toBeVisible();
   await expect(panel.getByRole('button', { name: /vfx-pointcloud\/update\.glsl/ })).toBeVisible();
@@ -95,7 +104,30 @@ test('Project panel: clicking a shader switches the code editor; a compile error
   await expect(free).not.toHaveAttribute('data-error', 'true');
 });
 
-test('Assets panel: LUTs and recordings listed; choosing a LUT loads it as the grade LUT', async ({
+test('Project panel: folders collapse and the collapsed state is saved', async ({ hook }) => {
+  const { editor } = hook;
+  await toLayout(editor, 'production');
+  await dockTab(editor, 'Project').click();
+  const panel = editor.locator('[data-slot="project-panel"]');
+  const folder = panel.locator('[data-folder-path="vfx-pointcloud"]');
+  const file = panel.locator('[data-function-id="' + LANE + '"]');
+  await expect(file).toBeVisible();
+  try {
+    await folder.click();
+    await expect(folder).toHaveAttribute('aria-expanded', 'false');
+    await expect(file).toHaveCount(0);
+    // the state is saved (read back when the panel is next created)
+    const saved = await editor.evaluate(() =>
+      localStorage.getItem('render-riff.project-panel.collapsed'),
+    );
+    expect(JSON.parse(saved ?? '[]')).toContain('vfx-pointcloud');
+  } finally {
+    if ((await folder.getAttribute('aria-expanded')) === 'false') await folder.click();
+    await expect(file).toBeVisible();
+  }
+});
+
+test('Project panel: LUTs are rows that load as the grade LUT; Recordings (app data) lists the recordings', async ({
   hook,
 }) => {
   const { editor } = hook;
@@ -109,18 +141,19 @@ test('Assets panel: LUTs and recordings listed; choosing a LUT loads it as the g
   const lutField = editor.getByTestId('inspector-post-grade-lut-path');
   try {
     await toLayout(editor, 'production');
-    await dockTab(editor, 'Assets').click();
-    const panel = editor.locator('[data-slot="assets-panel"]');
+    await dockTab(editor, 'Project').click();
+    const panel = editor.locator('[data-slot="project-panel"]');
     await expect(panel).toBeVisible();
     await panel.getByRole('button', { name: 'Refresh' }).click();
     const lut = panel.locator('[data-lut-path="u05-looks/identity.cube"]');
     await expect(lut).toBeVisible();
-    await expect(lut).toContainText('LUT (.cube)');
+    await expect(lut).toContainText('LUT');
     // recordings: whatever playback lists, or "none yet" (the temp user data has none)
-    const recs = panel.locator('[data-slot="assets-recordings"]');
+    const recs = panel.locator('[data-slot="project-recordings"]');
+    await expect(recs.getByRole('heading')).toHaveText(/Recordings \(app data\)/);
     await expect(recs.getByText(/none yet|Recording, /).first()).toBeVisible();
 
-    if (shot) await editor.screenshot({ path: join(shot, 'u05-assets.png') });
+    if (shot) await editor.screenshot({ path: join(shot, 'u05-project-lut.png') });
     await editor.getByTestId('inspector-post-volume-select').click();
     await lut.click();
     // P401: the volume's LUT file is set (a scene edit); the engine loads it: the volume's LUT

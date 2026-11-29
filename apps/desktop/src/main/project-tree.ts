@@ -5,14 +5,28 @@
  * `projectPath`, so it cannot leave the root. Folders are visited in name order so the entries
  * a cap keeps are deterministic.
  */
-import { lstat, readdir } from 'node:fs/promises';
+import { lstat, readdir, readFile } from 'node:fs/promises';
 import {
   MAX_TREE_DEPTH,
   MAX_TREE_ENTRIES,
   type ProjectTreeEntry,
   type ProjectTreeListing,
 } from '../shared/project-tree';
+import { MAX_PROJECT_FILE_BYTES, PROJECT_FILE, parseProjectFile } from '../shared/project';
 import { projectPath } from './project-root';
+
+/** `project.json`'s name; null when absent, oversized or unusable. */
+async function readProjectName(root: string): Promise<string | null> {
+  try {
+    const file = projectPath(root, PROJECT_FILE);
+    const st = await lstat(file);
+    if (!st.isFile() || st.size > MAX_PROJECT_FILE_BYTES) return null;
+    const r = parseProjectFile(await readFile(file, 'utf8'));
+    return r.ok ? r.project.name : null;
+  } catch {
+    return null;
+  }
+}
 
 export const IGNORED_NAMES: readonly string[] = ['node_modules'];
 
@@ -52,5 +66,5 @@ export async function listProjectTree(root: string): Promise<ProjectTreeListing>
   }
 
   await walk([], 1);
-  return { entries, truncated };
+  return { entries, truncated, projectName: await readProjectName(root) };
 }
