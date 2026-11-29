@@ -6,6 +6,7 @@ import {
   createFrameSender,
   offerFrameSender,
   postSceneFrame,
+  resetFrameSender,
   sceneTabPixelSize,
   setPortFrameReceiver,
   setPortFrameSender,
@@ -182,6 +183,54 @@ describe('scene tab stream (SC08)', () => {
     expect(s.stats.errors).toBe(2);
     expect(s.inFlight).toBe(0);
     warn.mockRestore();
+  });
+
+  it('RV02: a snapshot that never settles frees its place after the timeout; its late bitmap is closed', async () => {
+    const { a } = fakePorts();
+    a.peer = null;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const timers: Array<() => void> = [];
+    const resolves: Array<(b: ImageBitmap) => void> = [];
+    const s = createFrameSender({
+      snapshot: () => new Promise((r) => resolves.push(r)),
+      setTimer: (cb) => timers.push(cb),
+      clearTimer: () => {},
+    });
+    setPortFrameSender(s, a as unknown as PortLike);
+    expect(offerFrameSender(s, canvas())).toBe('sent');
+    expect(offerFrameSender(s, canvas())).toBe('sent');
+    expect(offerFrameSender(s, canvas())).toBe('dropped'); // wedged: 2 hung snapshots
+    for (const t of timers.splice(0)) t(); // the timeout
+    expect(s.inFlight).toBe(0);
+    expect(s.stats.timeouts).toBe(2);
+    expect(offerFrameSender(s, canvas())).toBe('sent'); // the stream goes on
+    const late = bitmap();
+    resolves[0]!(late);
+    await flush();
+    expect(late.close).toHaveBeenCalled(); // never posted
+    expect(a.posted).toEqual([]);
+    expect(s.inFlight).toBe(1); // only the new one
+    warn.mockRestore();
+  });
+
+  it('RV02: a device loss reset frees every place; snapshots of the old device are closed', async () => {
+    const { a } = fakePorts();
+    a.peer = null;
+    const resolves: Array<(b: ImageBitmap) => void> = [];
+    const s = createFrameSender({ snapshot: () => new Promise((r) => resolves.push(r)) });
+    setPortFrameSender(s, a as unknown as PortLike);
+    offerFrameSender(s, canvas());
+    offerFrameSender(s, canvas());
+    expect(offerFrameSender(s, canvas())).toBe('dropped');
+    resetFrameSender(s);
+    expect(s.inFlight).toBe(0);
+    expect(a.close).not.toHaveBeenCalled(); // the port stays
+    const late = bitmap();
+    resolves[0]!(late);
+    await flush();
+    expect(late.close).toHaveBeenCalled();
+    expect(a.posted).toEqual([]);
+    expect(offerFrameSender(s, canvas())).toBe('sent');
   });
 
   it('sender -> receiver: drawn, acked, size reported; an undrawn bitmap is closed', async () => {

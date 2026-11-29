@@ -267,10 +267,27 @@ export function beginPlaySceneDoc(doc: SceneDoc): ScenePlayState {
  * scene and the Edit history come back as they were when Play began.
  */
 export function endPlaySceneDoc(doc: SceneDoc, play: ScenePlayState): void {
+  // an open transaction is cancelled: it edited the override, which is dropped with it (no
+  // rollback needed). A drag that keeps going sees its transaction gone and edits nothing more
+  // (apps/desktop scene-edits.ts `beginValueDrag`).
   doc.open = null;
   doc.scene = play.authored;
   doc.runtime = emptyScene();
   doc.undo = play.undo;
   doc.redo = play.redo;
   doc.revision++;
+}
+
+/**
+ * RV02: join a Play that is already running elsewhere (the editor reloaded while the output plays):
+ * Play begins over the current (authored) scene as with `beginPlaySceneDoc`, then the override and
+ * the runtime layer the running world has become the doc's layers (no undo step: Play-time history
+ * starts empty, as after any Play). Returns what `endPlaySceneDoc` restores.
+ */
+export function adoptPlaySceneDoc(doc: SceneDoc, scene: Scene, runtime: Scene): ScenePlayState {
+  const play = beginPlaySceneDoc(doc);
+  doc.scene = scene;
+  doc.runtime = runtime;
+  doc.revision++;
+  return play;
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Entity, Scene, SceneOp } from '@render-riff/scene';
 import { createInProcessTransport } from '../host/transport';
 import { createSceneAutosave, flushSceneAutosave } from './scene-autosave';
+import { beginValueDrag } from './scene-edits';
 import { createSceneMirror, opsSceneMirror, snapshotSceneMirror } from './scene-mirror';
 import {
   applyEditorScene,
@@ -103,6 +104,48 @@ describe('Play override in the editor store (P404)', () => {
     endPlayEditorScene(store);
     await flushSceneAutosave(a);
     expect(saved).toHaveLength(1); // Stop changes nothing on disk
+  });
+
+  it('RV02: Stop mid-drag ends the drag: the rest of it edits nothing, records no step, saves nothing', async () => {
+    const timers = new Map<number, () => void>();
+    let id = 0;
+    const saved: Scene[] = [];
+    const store = createEditorScene('main', scene(ent('a')));
+    const a = createSceneAutosave(store, {
+      save: async (_n, s) => void saved.push(s),
+      setTimer: (cb) => (timers.set(++id, cb), id),
+      clearTimer: (t) => void timers.delete(t as number),
+    });
+    applyEditorScene(store, setX('a', 1), 'scene', 'Move'); // one Edit-time step
+    await flushSceneAutosave(a);
+    expect(saved).toHaveLength(1);
+    const undoBefore = store.doc.undo.length;
+    beginPlayEditorScene(store);
+    const d = beginValueDrag(store, 'a', ['transform', 't', 0], 'Move')!;
+    d.update(3);
+    expect(xOf(store.doc.scene, 'a')).toBe(3); // the Play override
+    endPlayEditorScene(store); // Stop (key, output window, MIDI) while the mouse is held
+    expect(store.doc.open).toBeNull();
+    d.update(5);
+    d.update(6);
+    d.end(); // release
+    expect(xOf(store.doc.scene, 'a')).toBe(1); // the authored scene is untouched
+    expect(store.doc.undo).toHaveLength(undoBefore); // no undo steps from the rest of the drag
+    expect(store.doc.redo).toHaveLength(0);
+    await flushSceneAutosave(a);
+    expect(saved).toHaveLength(1); // nothing new to save
+    expect(a.pending).toBe(false);
+  });
+
+  it('RV02: Stop with a raw open transaction cancels it (history does not keep it open)', () => {
+    const store = createEditorScene('main', scene(ent('a')));
+    beginPlayEditorScene(store);
+    beginEditorScene(store, 'drag', { coalesce: true });
+    applyEditorScene(store, setX('a', 8));
+    endPlayEditorScene(store);
+    expect(store.doc.open).toBeNull();
+    expect(xOf(store.doc.scene, 'a')).toBe(0);
+    expect(store.doc.undo).toHaveLength(0);
   });
 
   it('loading a scene while playing leaves Play (the loaded scene is authored)', () => {

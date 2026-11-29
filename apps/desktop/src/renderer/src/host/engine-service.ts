@@ -93,7 +93,7 @@ import {
   statsGameTabOutput,
   type GameTabOutputStats,
 } from './game-tab-output';
-import { isPlayAction, type PlayAction } from '../play/play-mode';
+import { isPlayRequest, isPlayTarget, type PlayRequest, type PlayTarget } from '../play/play-mode';
 import type { EngineStatus } from '../engine/status';
 import {
   createApplyController,
@@ -134,12 +134,13 @@ import {
   type SceneTabOutputOptions,
   type SceneTabOutputStats,
 } from './scene-tab-output';
-import type { FrameSenderOptions, PortLike } from './scene-tab-stream';
+import { resetFrameSender, type FrameSenderOptions, type PortLike } from './scene-tab-stream';
 import type {
   EngineCommand,
   FunctionApplied,
   LastGoodRestoreState,
   MidiStateEvent,
+  PlayLinkState,
 } from './protocol';
 import type { MidiInput } from '../midi/midi-input';
 import type { RenderHost } from './render-host';
@@ -311,6 +312,13 @@ function whenEngineReady(engine: Engine, timeoutMs: number): Promise<boolean> {
     });
   });
 }
+
+/**
+ * RV02: the same Play request from the output side (its keys, MIDI) again within this window is
+ * one request: two sources firing in the same moment (a key and a MIDI edge; Restart on both)
+ * reach the editor once. Well under a deliberate second press.
+ */
+export const PLAY_REQUEST_DEDUPE_MS = 50;
 
 export function startEngineService(d: EngineServiceDeps): EngineService {
   const { endpoint, engine } = d;
@@ -490,6 +498,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   let editorLinked = false;
   /** P404: the authored scene while playing (last-good keeps it, not the Play override). */
   let authoredMirror: { name: string; scene: Scene } | null = null;
+  /** RV02: where the running world is shown (the editor says so; reported back on a new link). */
+  let playTarget: PlayTarget | null = null;
+  /** RV02: editor links this page has had (a second one = the editor reloaded / crashed). */
+  let editorLinks = 0;
+  /** RV02: the scene entry of this page's last last-good save (kept while the authored is unknown). */
+  let lastSavedScene: { name: string; scene: Scene } | null = null;
   let savedSceneRevision = sceneMirror.revision;
   // P401: the winning Post Process Volume authors the host post params (live values stay until
   // that field is edited); run after every mirror change
@@ -507,10 +521,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const sessionApi = MEASURE_COUNT > 0 ? undefined : d.sessionValues;
   const sessionSender = sessionApi
     ? createSessionSender(
+        // RV02: a failed save is sent again on the next offer (the sender sees the rejection)
         (v) =>
-          void sessionApi
-            .save(v)
-            .catch((e: unknown) => console.warn('[engine] session save failed', e)),
+          sessionApi.save(v).catch((e: unknown) => {
+            console.warn('[engine] session save failed', e);
+            throw e;
+          }),
         () => Date.now(),
       )
     : null;
@@ -546,8 +562,13 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         ? { restoring: true as const }
         : {}),
       // P404: while playing the mirror holds the Play override: last-good keeps the authored scene
-      ...(playing && authoredMirror
-        ? { scene: authoredMirror }
+      // (RV02: never the override; unknown authored = the scene this page last saved, or none)
+      ...(playing
+        ? authoredMirror
+          ? { scene: authoredMirror }
+          : lastSavedScene
+            ? { scene: lastSavedScene }
+            : {}
         : sceneMirror.source !== 'none' && sceneMirror.name !== null
           ? { scene: { name: sceneMirror.name, scene: sceneMirror.scene } }
           : {}),
@@ -555,6 +576,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       stage3Open: stage3Open || reopenPending,
     };
     savedParams = JSON.stringify(doc.params);
+    if (doc.scene) lastSavedScene = doc.scene;
     savedSceneRevision = sceneMirror.revision;
     savedStage3Open = doc.stage3Open === true;
     lastSaveAt = Date.now();
@@ -607,6 +629,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
    */
   const tryResumeSession = (): void => {
     if (sessionResumed || sessionLoaded === null || !sceneStageDone) return;
+    // RV02 (documented, decision 0015 P403): no scene yet (no last-good scene, no editor
+    // snapshot) = nothing authored to resume on top of: the values wait, and nothing is saved
+    // for this page until a scene arrives (a page that never gets one has no show to resume)
     if (sceneMirror.source === 'none') return;
     sessionResumed = true;
     applyLive(sessionLoaded);
@@ -800,27 +825,60 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   };
   const playTriggers = createPlayTriggers();
   const cameraTriggers = createCameraTriggers();
-  const requestPlay = (action: PlayAction, from: string) => {
+  // RV02: the last request passed on (dedupe: the same one again within PLAY_REQUEST_DEDUPE_MS)
+  let lastRequest: { action: PlayRequest; at: number } | null = null;
+  const requestPlay = (action: PlayRequest, from: string) => {
     if (editorLinked) {
-      endpoint.emit({ type: 'play.request', action });
+      // RV02 (decision 0013: latching actions send the requested absolute state): a toggle here
+      // becomes Play or Stop from the state this output runs in, so a key and a MIDI edge (or a
+      // double press across the round trip to the editor) give one Play, not Play then Stop
+      const asked: PlayRequest = action === 'toggle' ? (playing ? 'stop' : 'play') : action;
+      const now = performance.now();
+      if (
+        lastRequest &&
+        lastRequest.action === asked &&
+        now - lastRequest.at < PLAY_REQUEST_DEDUPE_MS
+      ) {
+        console.info(`[engine] play.${asked} (${from}): the same request just went, ignored`);
+        return;
+      }
+      lastRequest = { action: asked, at: now };
+      endpoint.emit({ type: 'play.request', action: asked });
       return;
     }
     // no editor: Restart still restarts the output (C403); Play / Stop need the editor's scene
     if (action === 'restart') restart(from);
     else console.warn(`[engine] play.${action} (${from}): no editor linked, ignored`);
   };
-  endpoint.onCommand('play.set', ({ playing: p, restart: r }) => {
+  endpoint.onCommand('play.set', ({ playing: p, restart: r, target, authored }) => {
     const next = p === true;
-    if (next && !playing && sceneMirror.name !== null)
+    // RV02: the editor sends the authored scene; without it only a fresh Play (restart: its
+    // snapshot is the still identical authored scene) may take the mirror. A re-link's snapshot
+    // can be the override (output reload while playing): it is never taken as the authored scene.
+    if (next && authored && typeof authored.name === 'string' && authored.scene)
+      authoredMirror = { name: authored.name, scene: authored.scene };
+    else if (next && !playing && r === true && sceneMirror.name !== null)
       authoredMirror = { name: sceneMirror.name, scene: sceneMirror.scene };
     if (!next) authoredMirror = null;
+    playTarget = next ? (isPlayTarget(target) ? target : (playTarget ?? 'pie')) : null;
     playing = next;
     if (r === true) restart(next ? 'play' : 'stop');
     console.info(`[engine] play.set: ${next ? 'Play' : 'Edit'}${r === true ? ' (restarted)' : ''}`);
     endpoint.emit({ type: 'play.state', playing });
   });
+  // RV02: a new editor link asks first (before its snapshot / play.set): an editor that reloaded
+  // while this output plays adopts the running Play instead of dropping it to Edit
+  endpoint.handle('play.link', (): PlayLinkState => ({
+    playing,
+    target: playing ? playTarget : null,
+    relinked: editorLinks > 1,
+    scene:
+      playing && sceneMirror.name !== null && sceneMirror.source === 'editor'
+        ? { name: sceneMirror.name, scene: sceneMirror.scene, runtime: sceneMirror.runtime }
+        : null,
+  }));
   endpoint.onCommand('play.request', ({ action }) => {
-    if (isPlayAction(action)) requestPlay(action, 'command');
+    if (isPlayRequest(action)) requestPlay(action, 'command');
   });
   let sceneSettings: SceneViewSettings = { ...DEFAULT_SCENE_SETTINGS };
   const MONITOR_SURFACE: Record<MonitorName, SurfaceName> = {
@@ -964,6 +1022,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // opened again on the new device -------------------------------------------------------------
   onDeviceRestoredRenderHost(d.host, () => {
     readParams(); // (the HUD tick may be up to 250 ms behind the loss)
+    // RV02: snapshots taken on the lost device may never settle: the Scene / Game view streams
+    // start over on the new one (nothing in flight; a late bitmap is closed)
+    resetFrameSender(sceneTab.sender);
+    resetFrameSender(gameTab.sender);
     if (runtime) {
       runtime.dispose();
       runtime = null;
@@ -1282,6 +1344,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     restored,
     linkSceneTab: (port) => {
       editorLinked = port !== null; // P404: a new editor link / none
+      if (port !== null) editorLinks++;
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
     playing: () => playing,

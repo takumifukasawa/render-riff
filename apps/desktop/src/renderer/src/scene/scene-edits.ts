@@ -321,7 +321,8 @@ export function beginValueDrag(
   beginEditorScene(s, label, { coalesce: true });
   const tx = s.doc.open!.tx;
   let open = true;
-  // still ours: a scene load closes the transaction under the drag; it then edits nothing more
+  // still ours: a scene load, Play or Stop (P404) closes the transaction under the drag; it then
+  // edits nothing more (RV02: the rest of a drag never lands on the authored scene as new steps)
   const live = () => {
     if (open && s.doc.open?.tx !== tx) open = false;
     return open;

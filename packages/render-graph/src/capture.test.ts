@@ -377,6 +377,34 @@ describe('graph frame capture', () => {
     ]);
   });
 
+  it('RV02: a capture cancelled before its readback reads nothing back and frees the staging buffers', async () => {
+    const { g, device } = graph();
+    let maps = 0;
+    const destroyed: string[] = [];
+    const create = device.createBuffer.bind(device);
+    (device as { createBuffer: GPUDevice['createBuffer'] }).createBuffer = (d) => {
+      const b = create(d) as GPUBuffer & { mapAsync: () => Promise<void>; destroy: () => void };
+      const map = b.mapAsync;
+      b.mapAsync = ((...a: Parameters<GPUBuffer['mapAsync']>) => (maps++, map(...a))) as never;
+      const destroy = b.destroy;
+      b.destroy = () => (destroyed.push(String(d.label)), destroy());
+      return b;
+    };
+    const p = requestGraphCapture(g);
+    const enc = device.createCommandEncoder();
+    executeGraph(g, enc, [view], frame);
+    device.queue.submit([enc.finish()]);
+    afterSubmitGraph(g, device.queue); // the readback waits for the GPU work
+    cancelGraphCapture(g, 'timed out');
+    await expect(p).rejects.toThrow('timed out');
+    const before = destroyed.length;
+    (device.queue as unknown as { flushDone(): void }).flushDone();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(maps).toBe(0); // no mapAsync / copy for a rejected capture
+    expect(destroyed.length).toBeGreaterThan(before); // the staged snapshots are freed
+    expect(graphCapturePending(g)).toBe(false);
+  });
+
   it('one capture at a time; cancel rejects', async () => {
     const { g } = graph();
     const p = requestGraphCapture(g);

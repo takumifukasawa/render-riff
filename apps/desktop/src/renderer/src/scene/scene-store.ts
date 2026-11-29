@@ -8,6 +8,7 @@
  * through these functions. Plain data + functions.
  */
 import {
+  adoptPlaySceneDoc,
   applySceneDoc,
   beginPlaySceneDoc,
   beginSceneTx,
@@ -17,9 +18,11 @@ import {
   commitSceneTx,
   createSceneDoc,
   endPlaySceneDoc,
+  entitiesProblem,
   loadSceneDoc,
   redoSceneDoc,
   undoSceneDoc,
+  validateScene,
   type Scene,
   type SceneDoc,
   type SceneLayer,
@@ -27,7 +30,7 @@ import {
   type ScenePlayState,
 } from '@render-riff/scene';
 // A401: registers the built-in extensions' scene types before any edit is validated
-import './app-registry';
+import { appSceneRegistry } from './app-registry';
 
 export type SceneChange =
   | { kind: 'ops'; layer: SceneLayer; ops: SceneOp[] }
@@ -164,6 +167,35 @@ export function endPlayEditorScene(s: EditorScene): void {
   s.play = null;
   endPlaySceneDoc(s.doc, play);
   emit(s, { kind: 'play', playing: false });
+}
+
+function adoptedLayers(
+  s: EditorScene,
+  running: { name: string; scene: unknown; runtime: unknown } | null,
+): ScenePlayState | null {
+  if (!running || running.name !== s.name) return null;
+  const scene = validateScene(running.scene, appSceneRegistry);
+  const runtime = validateScene(running.runtime, appSceneRegistry);
+  if (!scene.ok || !runtime.ok) return null;
+  const ids = new Set(scene.scene.entities.map((e) => e.id));
+  if (entitiesProblem(runtime.scene.entities, (id) => ids.has(id), appSceneRegistry)) return null;
+  return adoptPlaySceneDoc(s.doc, scene.scene, runtime.scene);
+}
+
+/**
+ * RV02: join the Play the output is already running (this editor page reloaded / crashed while
+ * the output played): Play begins over the authored scene the page loaded, and the output's
+ * override + runtime layer (`play.link`) become the scene shown and edited. An override of
+ * another scene, or one that does not validate, is not taken (Play still begins, from the
+ * authored scene: the next snapshot shows that). No-op while already playing.
+ */
+export function adoptPlayEditorScene(
+  s: EditorScene,
+  running: { name: string; scene: unknown; runtime: unknown } | null,
+): void {
+  if (s.play) return;
+  s.play = adoptedLayers(s, running) ?? beginPlaySceneDoc(s.doc);
+  emit(s, { kind: 'play', playing: true });
 }
 
 export const playingEditorScene = (s: EditorScene): boolean => s.play !== null;

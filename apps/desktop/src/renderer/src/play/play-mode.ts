@@ -24,6 +24,14 @@ export type PlayState = {
 };
 
 export type PlayAction = 'toggle' | 'standalone' | 'stop' | 'restart';
+/**
+ * RV02: what may be asked for (`play.request`): the actions plus the absolute `play` (Edit ->
+ * Play in the Game view tab; already playing: nothing). The output side sends absolute states
+ * (decision 0013: latching actions send the requested state): a toggle there becomes `play` or
+ * `stop` from the state it runs in, so a key and a MIDI edge at once give one Play, not Play then
+ * Stop.
+ */
+export type PlayRequest = PlayAction | 'play';
 
 /**
  * What the controller does for a step, in this order:
@@ -41,10 +49,15 @@ export const isPlaying = (s: PlayState): boolean => s.mode === 'play';
 const play = (target: PlayTarget): PlayState => ({ mode: 'play', target });
 const showFor = (t: PlayTarget): PlayEffect => (t === 'pie' ? 'showGameTab' : 'showOutput');
 
-export function stepPlay(s: PlayState, a: PlayAction): { state: PlayState; effects: PlayEffect[] } {
+export function stepPlay(
+  s: PlayState,
+  a: PlayRequest,
+): { state: PlayState; effects: PlayEffect[] } {
   const playing = isPlaying(s);
   const target = s.target ?? 'pie';
   switch (a) {
+    case 'play':
+      return playing ? { state: s, effects: [] } : stepPlay(s, 'toggle');
     case 'toggle':
       return playing
         ? { state: EDIT_STATE, effects: ['endPlay'] }
@@ -63,9 +76,13 @@ export function stepPlay(s: PlayState, a: PlayAction): { state: PlayState; effec
   }
 }
 
+export const isPlayTarget = (v: unknown): v is PlayTarget => v === 'pie' || v === 'standalone';
+
 export function isPlayAction(v: unknown): v is PlayAction {
   return v === 'toggle' || v === 'standalone' || v === 'stop' || v === 'restart';
 }
+
+export const isPlayRequest = (v: unknown): v is PlayRequest => v === 'play' || isPlayAction(v);
 
 /** Header / palette wording. */
 export function playLabel(s: PlayState): string {
