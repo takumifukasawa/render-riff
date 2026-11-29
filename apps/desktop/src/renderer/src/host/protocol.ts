@@ -47,7 +47,15 @@ export type Stage3Input =
    */
   | { kind: 'cameraKey'; dolly?: number; yaw?: number; lift?: number; reframe?: true }
   /** Mouse drag on the view: pixels since the last move; `viewHeight` = canvas CSS height. */
-  | { kind: 'drag'; dx: number; dy: number; pan: boolean; viewHeight: number }
+  | {
+      kind: 'drag';
+      dx: number;
+      dy: number;
+      pan: boolean;
+      viewHeight: number;
+      /** G402: the right button is held (`pan` is true too): in Pilot mode that is a look drag. */
+      right?: true;
+    }
   /** Wheel zoom. */
   | { kind: 'wheel'; deltaY: number }
   /**

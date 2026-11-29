@@ -422,6 +422,29 @@ describe('G402 pilot in place (roll kept)', () => {
     expect(dotRU).toBeCloseTo(0, 9);
   });
 
+  it('RMB drag looks (pan + right), Shift drag moves in the right / up plane', async () => {
+    const { createFreeCamera, cameraToWorldFreeCamera, pilotPose } =
+      await import('../camera/free-camera');
+    const { applyFreeCameraInput } = await import('./input');
+    const free = createFreeCamera();
+    free.state.pilot = pilotPose([0, 0, 0], [0, 0, -1], [0, 1, 0]);
+    const drag = (extra: object) =>
+      applyFreeCameraInput(
+        free,
+        { kind: 'drag', dx: 50, dy: 0, pan: true, viewHeight: 400, ...extra } as never,
+        () => {},
+      );
+    drag({ right: true }); // look: turned right, did not move
+    const m = cameraToWorldFreeCamera(free);
+    expect(m[12]).toBe(0);
+    expect(m[8]).toBeLessThan(-0.1); // forward (-back) swings to +x: looking right
+    const e0 = [m[12]!, m[13]!, m[14]!];
+    drag({}); // Shift drag: moves, orientation untouched
+    const m2 = cameraToWorldFreeCamera(free);
+    expect(Array.from(m2).slice(0, 11)).toEqual(Array.from(m).slice(0, 11));
+    expect(Math.hypot(m2[12]! - e0[0]!, m2[13]! - e0[1]!, m2[14]! - e0[2]!)).toBeGreaterThan(0.1);
+  });
+
   it('a straight-down light stays (nearly) straight down after a small yaw', async () => {
     const { createFreeCamera, cameraToWorldFreeCamera, pilotPose } =
       await import('../camera/free-camera');

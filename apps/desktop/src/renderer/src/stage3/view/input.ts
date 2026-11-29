@@ -111,7 +111,7 @@ export const PILOT_STRAFE_PER_YAW = 0.15 / 0.08;
 
 /**
  * G402: input while the free camera is in Pilot mode: RMB / left drag = look about the camera's
- * own axes, Shift / pan drag = move in its right / up plane, W S = forward / back, A D = strafe,
+ * own axes, Shift + left drag = move in its right / up plane, W S = forward / back, A D = strafe,
  * Q E = down / up (along its own axes), wheel = dolly forward / back (scroll up = ahead).
  */
 export function applyPilotInput(free: FreeCamera, i: Stage3Input): boolean {
@@ -122,7 +122,7 @@ export function applyPilotInput(free: FreeCamera, i: Stage3Input): boolean {
       movePilot(p, (i.yaw ?? 0) * PILOT_STRAFE_PER_YAW, i.lift ?? 0, i.dolly ?? 0);
       return true;
     case 'drag':
-      if (i.pan) movePilot(p, -i.dx * PILOT_PAN_M_PER_PX, i.dy * PILOT_PAN_M_PER_PX, 0);
+      if (i.pan && !i.right) movePilot(p, -i.dx * PILOT_PAN_M_PER_PX, i.dy * PILOT_PAN_M_PER_PX, 0);
       else lookPilot(p, -i.dx * PILOT_LOOK_RAD_PER_PX, -i.dy * PILOT_LOOK_RAD_PER_PX);
       return true;
     case 'wheel':
