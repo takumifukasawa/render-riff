@@ -23,9 +23,12 @@
  * inspector field scrub holds its transaction; Cmd is also the gizmo's snap key, so Cmd+Z mid-drag
  * is a real case): the drag stays one undo step and its Escape still restores.
  *
+ * C401: also the camera commands (`useCameraCommands`: camera.next / previous / live).
+ *
  * Mounted once by App (the commands live as long as the page).
  */
 import { useCommand } from '../commands/window-commands';
+import { useCameraCommands } from './useCameraCommands';
 import { getEditorScene } from '../scene/scene-boot';
 import { isAddPreset } from '../scene/scene-tree';
 import {
@@ -82,6 +85,8 @@ const inSceneEditWithSelection = () =>
   );
 
 export function useSceneCommands(): void {
+  // C401: camera.next / camera.previous / camera.live (the Main Camera's Live)
+  useCameraCommands();
   useCommand(
     'scene.undo',
     'Undo (scene)',

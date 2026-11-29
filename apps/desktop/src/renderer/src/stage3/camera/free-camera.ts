@@ -1,5 +1,6 @@
 /**
- * Third-person free camera: orbit around a target (yaw / pitch / distance) with pan and zoom.
+ * The Scene view's free camera (C401: the Game view uses the scene's cameras, scene-cameras.ts):
+ * orbit around a target (yaw / pitch / distance) with pan and zoom.
  * Pure state + math; DOM input is mapped onto these methods by stage3/view/input.ts.
  */
 import { perspectiveFov } from './conventions';

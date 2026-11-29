@@ -5,8 +5,9 @@
  *   { "kind": "render-riff.scene", "version": 1, "scene": { "version": 1, "entities": [...] } }
  *
  * `version` is the envelope's (how the file is laid out), `scene.version` the state's. A401:
- * both are 2 (actors, decision 0015); a version-1 file (envelope 1, scene 1) is read and migrated
- * (`readScene`, `migratedFrom: 1`) and written back as version 2 by the next save. A file of a
+ * both are 2 (actors, decision 0015); C401: the state is 3 (cameras), the envelope stays 2. Older
+ * states (envelope 1 + scene 1, scene 2) are read and migrated (`readScene`, `migratedFrom`) and
+ * written back as the current version by the next save. A file of a
  * newer envelope / scene version, a foreign / corrupt file or a scene that does not validate is a
  * `problem` (the caller keeps a `.bad` copy and starts from last-good / empty). Pure: no fs.
  */

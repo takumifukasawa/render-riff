@@ -34,7 +34,8 @@ export function orientationText(s: Stage3ViewState): string {
 function statusLine(state: Stage3ViewState | null): string {
   const o = state ? orientationText(state) : '';
   return (
-    `stage 3 · ${state?.mode ?? '-'} view · 1st-person ${(state?.firstPersonWeight ?? 0).toFixed(2)}` +
+    `stage 3 · camera ${state ? (state.liveName ?? 'Main Camera (own view)') : '-'}` +
+    ` · real image ${(state?.firstPersonWeight ?? 0).toFixed(2)}` +
     ` · frame ${state?.lastFrameId ?? '-'}` +
     (o ? ` · ${o}` : '') +
     (state?.cubePlaced ? ' · cube' : '') +

@@ -64,11 +64,19 @@ import {
   createCameraRig,
   captureIntrinsicsCameraRig,
   capturePoseCameraRig,
-  modeCameraRig,
+  captureViewCameraRig,
   pushCaptureCameraRig,
-  updateCameraRig,
   frameCameraRig,
 } from '../camera/camera-rig';
+import {
+  applyOrbitInput,
+  createSceneCameras,
+  liveName,
+  syncSceneCameras,
+  updateSceneCameras,
+  type SceneCameras,
+} from '../camera/scene-cameras';
+import { appSceneRegistry } from '../../scene/app-registry';
 import { assertArkitConventions } from '../camera/conventions';
 import {
   OrientationResolver,
@@ -109,6 +117,7 @@ import { srgbColorToLinear } from '@render-riff/gpu-pass';
 import type { CaptureTextures, Pass } from '../pipeline/pass';
 import { clampTargetSize, shouldDropFrame } from './frame-guards';
 import { attachInput, type Stage3Action } from './input';
+import type { Stage3Input } from '../../host/protocol';
 import { createHelperPass } from './helper-pass';
 import { createModePass } from './mode-pass';
 import { createOverlayPass } from './overlay-pass';
@@ -185,8 +194,13 @@ export interface StagePassOptions {
 export const DEPTH_FORMAT: GPUTextureFormat = 'depth32float';
 
 export interface Stage3ViewState {
+  /** C401: `phone` while the camera blended to composites with the real image, else `free`. */
   mode: CameraMode;
+  /** C401: the real-image background weight (the composited views' blend weight). */
   firstPersonWeight: number;
+  /** C401: the Main Camera's effective live camera (id / name; null = its own view). */
+  live: string | null;
+  liveName: string | null;
   framesShown: number;
   lastFrameId: number | null;
   error: string | null;
@@ -208,10 +222,12 @@ export interface Stage3ViewOptions {
   /** Device + frame loop owner; the view registers as a client while started. */
   host: RenderHost;
   /**
-   * Free-camera / key input (stage3/view/input.ts `attachInput`) on the canvas. Default true.
+   * Game camera / key input (stage3/view/input.ts `attachInput`) on the canvas. Default true.
    * False when input arrives as messages instead (host/engine-service.ts `stage3.input`).
    */
   domInput?: boolean;
+  /** C401: a `{ param }` value the cameras read (Orbit yaw / pitch / distance); absent = none. */
+  setParam?: (id: string, value: number) => boolean;
   rig?: CameraRig;
   /**
    * Per-frame orientation: display (oriented image) uv -> sensor uv, row-major 2x3. Shaped for
@@ -257,6 +273,8 @@ function section(f: CapturedFrame, name: string): DecodedSection | undefined {
 }
 export type Stage3View = {
   readonly rig: CameraRig;
+  /** C401: the scene's cameras (Main Camera, live choice, blend, runtime poses). */
+  readonly cameras: SceneCameras;
   /**
    * The view's stage-3 passes, each run on the host graph through `stage3Pass` in view `game`
    * only. Order = queue (slot), then registration (as the old PassRegistry). `add` returns a
@@ -342,6 +360,7 @@ export type Stage3View = {
 export function createStage3View(o: Stage3ViewOptions): Stage3View {
   const self: Stage3View = {
     rig: o.rig ?? createCameraRig(),
+    cameras: createSceneCameras(),
     passes: {
       add: (p: Pass, o: StagePassOptions = {}): (() => void) => {
         self.passNames.add(p.name);
@@ -456,8 +475,10 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     afterFrame: null,
     frameGpuWallMs: null,
     state: {
-      mode: 'phone',
+      mode: 'free',
       firstPersonWeight: 0,
+      live: null,
+      liveName: null,
       framesShown: 0,
       lastFrameId: null,
       error: null,
@@ -548,7 +569,8 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
       createHelperPass({
         views: [SCENE_VIEW],
         gizmos: () => self.scene_?.settings().gizmos ?? true,
-        capture: () => self.systems.capture,
+        // C401: the capture frustum is the iPhone Camera's (drawn while one is enabled)
+        capture: () => self.systems.capture && self.cameras.captureCamera,
         intrinsics: () => captureIntrinsicsCameraRig(self.rig),
       }),
     ),
@@ -677,7 +699,6 @@ function setErrorStage3View(self: Stage3View, message: string | null): void {
 export function getStateStage3View(self: Stage3View): Stage3ViewState {
   return {
     ...self.state,
-    mode: modeCameraRig(self.rig),
     cubePlaced: self.cubePass.model !== null,
     debug: getParam(self.background, 'debug'),
     droppedFrames: self.droppedFrames,
@@ -735,6 +756,16 @@ export function cycleDebugStage3View(self: Stage3View): BackgroundDebug {
   return getParam(self.background, 'debug');
 }
 
+/**
+ * C401: a Game view camera input (drag / wheel / keys): the live camera's Orbit params, through
+ * the view's param reader / writer (`resolveParam` / `setParam` options).
+ */
+export function gameInputStage3View(self: Stage3View, i: Stage3Input): boolean {
+  const set = self.o.setParam;
+  if (!set) return false;
+  return applyOrbitInput(self.cameras, i, (id) => self.o.resolveParam?.(id), set);
+}
+
 /** The view-independent key actions (C / B / O), from the keys or from `stage3.input`. */
 export function actStage3View(self: Stage3View, a: Stage3Action): void {
   if (a === 'placeCube') placeCubeStage3View(self);
@@ -750,9 +781,8 @@ export function startStage3View(self: Stage3View): void {
   if (self.o.domInput !== false) {
     self.detachInput = attachInput(
       self.o.canvas,
-      self.rig,
-      () => {},
-      (a) => actStage3View(self, a),
+      { camera: (i) => gameInputStage3View(self, i), act: (a) => actStage3View(self, a) },
+      () => self.cameras.mode,
     );
   }
   // One failing pass must not blank the view: surface it in the HUD line (state.error).
@@ -1025,10 +1055,11 @@ function afterSubmitStage3View(self: Stage3View): void {
  * are performance.now based).
  */
 function tickStage3View(self: Stage3View, f: HostFrame): void {
-  syncSceneSystems(self.systems, self.o.scene?.() ?? null);
-  syncSceneLights(self.lights, self.o.scene?.() ?? null, self.o.resolveParam);
+  const src = self.o.scene?.() ?? null;
+  syncSceneSystems(self.systems, src);
+  syncSceneLights(self.lights, src, self.o.resolveParam);
+  syncSceneCameras(self.cameras, src, appSceneRegistry);
   const g = ensureGpuStage3View(self);
-  updateCameraRig(self.rig, f.dt);
   if (!g) {
     self.inputs = null;
     return;
@@ -1036,8 +1067,31 @@ function tickStage3View(self: Stage3View, f: HostFrame): void {
   const canvas = resizeCanvasStage3View(self, g);
   const size = viewRenderSizeRenderHost(self.o.host, canvas, self.scale);
   self.renderSize_ = size;
-  const cam = frameCameraRig(self.rig, performance.now(), size.width, size.height);
+  // C401: the capture side (the iPhone Camera's pose / lens), then the scene's Main Camera
+  const captureView = captureViewCameraRig(self.rig, performance.now(), size.width, size.height);
+  const picked = updateSceneCameras(
+    self.cameras,
+    {
+      capture: captureView,
+      captureOn: self.systems.capture,
+      dt: f.dt,
+      aspect: size.width > 0 && size.height > 0 ? size.width / size.height : 1,
+      resolveParam: (id) => self.o.resolveParam?.(id),
+    },
+    appSceneRegistry,
+  );
+  const cam = frameCameraRig(
+    self.rig,
+    captureView,
+    picked.view,
+    picked.mode,
+    size.width,
+    size.height,
+  );
+  self.state.mode = picked.mode;
   self.state.firstPersonWeight = cam.firstPersonWeight;
+  self.state.live = self.cameras.live;
+  self.state.liveName = liveName(self.cameras);
   self.lastCam = cam;
   packCamera(cam, self.camData);
   g.device.queue.writeBuffer(g.camBuf, 0, self.camData);

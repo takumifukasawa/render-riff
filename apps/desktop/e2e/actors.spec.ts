@@ -58,7 +58,9 @@ test('a version-1 scene file migrates: icons / labels, rewritten as v2 (old kept
       const { editor, page: output } = app.hook;
       await expect.poll(async () => (await state(editor))?.origin).toBe('file');
       const s = (await state(editor))!;
-      expect(s.scene.entities.slice(0, 4)).toEqual(defaultScene().entities);
+      expect(s.scene.entities.slice(0, 4)).toEqual(defaultScene().entities.slice(0, 4));
+      // C401: the v2 -> v3 step appends the default cameras after the file's entities
+      expect(s.scene.entities.slice(5)).toEqual(defaultScene().entities.slice(4));
       expect(s.scene.entities[4]).toMatchObject({
         id: 'old-cube',
         actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
@@ -130,7 +132,7 @@ test('an unknown actor type / component shows Missing, renders nothing and survi
     actor: { type: 'mesh', sub: 'cube', data: { color: [0, 1, 0] } },
     components: { sparkle: { rate: 3 } },
   };
-  const scene = { version: 2, entities: [...defaultScene().entities, holo, cube] };
+  const scene = { version: 3, entities: [...defaultScene().entities, holo, cube] };
   const { root: sketchRoot, path: file } = sketchWithScene('rr-e2e-a401-missing-sk-');
   await writeFile(
     file,

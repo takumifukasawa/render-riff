@@ -1,0 +1,183 @@
+/**
+ * C401 (decision 0015 "Cameras", Cinemachine-like): the camera actors' data as scene facts, pure.
+ *
+ * - The **Camera** actor (`camera`, default "Main Camera") renders the Game view from its `live`
+ *   virtual camera. The rendering camera is the first Camera actor in hierarchy order.
+ * - A **virtual camera** is an actor whose registered type has `camera` set: the core's Virtual
+ *   Camera (`virtual`: its transform + lens data) or the iPhone extension's iPhone Camera
+ *   (`capture`: pose + lens from the capture). The core never names the extension: it reads the
+ *   registry (`ActorTypeDef.camera`).
+ * - **Orbit** / **Follow** components move any actor at run time (output side, never saved).
+ *
+ * The per-frame evaluation (poses, lags, live fallback, blend) is the output's
+ * (apps/desktop `stage3/camera/scene-cameras.ts`); this module holds what both windows need: the
+ * hierarchy-order lists, the commands' next / previous / by-name choice, which cameras composite
+ * with the real image, and the inspector warnings.
+ */
+import { buildIndex, componentEnabled, traverse } from './hierarchy';
+import type { SceneRegistry } from './registry';
+import type { Entity, JsonObject, Scene } from './types';
+
+export const CAMERA_ACTOR = 'camera';
+export const VIRTUAL_CAMERA_ACTOR = 'virtualCamera';
+/** The iPhone extension's camera type (named as data only: default scene, migration). */
+export const IPHONE_CAMERA_ACTOR = 'iphoneCamera';
+export const ORBIT_COMPONENT = 'orbit';
+export const FOLLOW_COMPONENT = 'follow';
+
+/** Lens defaults (the stage-3 free camera's FOV 40, the rig's near / far). */
+export const DEFAULT_CAMERA_FOV = 40;
+export const DEFAULT_CAMERA_NEAR = 0.05;
+export const DEFAULT_CAMERA_FAR = 100;
+/** The Camera's default blend-in seconds (a virtual camera with `blendIn: null` uses it). */
+export const DEFAULT_CAMERA_BLEND = 1;
+/** Today's feel (the old phone / free rig): 2 s to the orbit camera, 0.5 s back to the phone. */
+export const ORBIT_CAMERA_BLEND_IN = 2;
+export const IPHONE_CAMERA_BLEND_IN = 0.5;
+/** The Orbit Camera's params (camera.* registry namespace, MIDI-bindable; the mouse writes them). */
+export const ORBIT_PARAM_IDS = {
+  yaw: 'camera.orbitYaw',
+  pitch: 'camera.orbitPitch',
+  distance: 'camera.orbitDistance',
+} as const;
+/** Default orbit (degrees / metres): the old free camera's default state. */
+export const DEFAULT_ORBIT = { yaw: 35, pitch: 25, distance: 4 } as const;
+
+export type CameraKind = 'virtual' | 'capture';
+
+/** The camera kind of `e`'s actor type (undefined: not a virtual camera, or Missing). */
+export function cameraKindOf(r: SceneRegistry, e: Entity): CameraKind | undefined {
+  return r.actors.get(e.actor.type)?.camera;
+}
+
+/** A registered type that drives the transform at run time (`Driven by capture`), or undefined. */
+export function drivenBy(r: SceneRegistry, e: Entity): string | undefined {
+  return r.actors.get(e.actor.type)?.driven;
+}
+
+export type SceneCameraList = {
+  /** Camera actors, hierarchy order (the first renders the Game view). */
+  cameras: Entity[];
+  /** Virtual cameras (registered `camera` kind), hierarchy order. */
+  virtuals: { entity: Entity; kind: CameraKind }[];
+};
+
+/** The scene's Camera actors and virtual cameras in hierarchy order (depth-first, scene order). */
+export function sceneCameraList(scene: Scene, r: SceneRegistry): SceneCameraList {
+  const cameras: Entity[] = [];
+  const virtuals: { entity: Entity; kind: CameraKind }[] = [];
+  for (const e of traverse(buildIndex(scene))) {
+    if (e.actor.type === CAMERA_ACTOR && r.actors.has(CAMERA_ACTOR)) cameras.push(e);
+    const kind = cameraKindOf(r, e);
+    if (kind) virtuals.push({ entity: e, kind });
+  }
+  return { cameras, virtuals };
+}
+
+/** The rendering Camera actor (first in hierarchy order), or null. */
+export function mainCamera(scene: Scene, r: SceneRegistry): Entity | null {
+  return sceneCameraList(scene, r).cameras[0] ?? null;
+}
+
+/** The Camera actor's `live` (null when absent / not a string). */
+export function cameraLive(camera: Entity): string | null {
+  const v = camera.actor.data['live'];
+  return typeof v === 'string' ? v : null;
+}
+
+/**
+ * Commands `camera.next` / `camera.previous` / `camera.live <name>` (keys, palette, buttons): the
+ * new `live` of the rendering Camera, or undefined when there is nothing to change. Next /
+ * previous step through the ENABLED virtual cameras in hierarchy order from the current live (none
+ * or unknown: next = the first, previous = the last), wrapping. By name: the first virtual camera
+ * named `name` (else its id), enabled or not.
+ */
+export function nextLive(
+  scene: Scene,
+  r: SceneRegistry,
+  how: { step: 1 | -1 } | { name: string },
+): { camera: string; live: string } | undefined {
+  const { cameras, virtuals } = sceneCameraList(scene, r);
+  const cam = cameras[0];
+  if (!cam) return undefined;
+  const current = cameraLive(cam);
+  let live: string | undefined;
+  if ('name' in how) {
+    live = (
+      virtuals.find((v) => v.entity.name === how.name) ??
+      virtuals.find((v) => v.entity.id === how.name)
+    )?.entity.id;
+  } else {
+    const list = virtuals
+      .filter((v) => componentEnabled(v.entity.actor.data))
+      .map((v) => v.entity.id);
+    if (list.length === 0) return undefined;
+    const i = current === null ? -1 : list.indexOf(current);
+    live =
+      i < 0
+        ? how.step > 0
+          ? list[0]
+          : list[list.length - 1]
+        : list[(i + how.step + list.length) % list.length];
+  }
+  if (live === undefined || live === current) return undefined;
+  return { camera: cam.id, live };
+}
+
+const targetOf = (c: JsonObject | undefined): string | null =>
+  typeof c?.['target'] === 'string' ? c['target'] : null;
+
+/**
+ * True when `id`'s pose is the capture pose: an actor of kind `capture` (the iPhone Camera), or an
+ * actor with a Follow whose target chain leads to one (without Orbit, which moves it off the
+ * pose). Such a camera composites with the real image: the Game view shows the real-image
+ * background in proportion to its blend weight.
+ */
+export function captureDriven(scene: Scene, r: SceneRegistry, id: string): boolean {
+  const byId = new Map(scene.entities.map((e) => [e.id, e]));
+  const seen = new Set<string>();
+  let cur = byId.get(id);
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    if (cameraKindOf(r, cur) === 'capture') return true;
+    if (ORBIT_COMPONENT in cur.components) return false;
+    const follow = cur.components[FOLLOW_COMPONENT];
+    if (!follow || !componentEnabled(follow)) return false;
+    const t = targetOf(follow);
+    cur = t === null ? undefined : byId.get(t);
+  }
+  return false;
+}
+
+/**
+ * Inspector warnings (0015 "Blend and background"): settings that make the 3D no longer line up
+ * with the real image on a camera that composites with it.
+ */
+export function cameraWarnings(scene: Scene, r: SceneRegistry, id: string): string[] {
+  const e = scene.entities.find((x) => x.id === id);
+  if (!e) return [];
+  const out: string[] = [];
+  const kind = cameraKindOf(r, e);
+  const driven = drivenBy(r, e);
+  if (driven !== undefined) {
+    for (const c of [ORBIT_COMPONENT, FOLLOW_COMPONENT])
+      if (c in e.components)
+        out.push(
+          `${r.components.get(c)?.label ?? c} is ignored: the transform is driven by ${driven}.`,
+        );
+    return out;
+  }
+  const follow = e.components[FOLLOW_COMPONENT];
+  if (!follow || !componentEnabled(follow) || ORBIT_COMPONENT in e.components) return out;
+  const t = targetOf(follow);
+  if (t === null || !captureDriven(scene, r, t)) return out;
+  const lag = (k: string) => {
+    const v = follow[k];
+    return typeof v === 'number' && v > 0;
+  };
+  if (lag('positionLag') || lag('rotationLag'))
+    out.push('Follow lag > 0 on a composited camera: the 3D trails the real image.');
+  if (kind === 'virtual')
+    out.push("The lens is not the phone's: the 3D does not line up with the real image.");
+  return out;
+}

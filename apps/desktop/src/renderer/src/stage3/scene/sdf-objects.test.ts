@@ -20,7 +20,7 @@ const sdf = (id: string, map: string, extra: Partial<Entity> = {}, enabled?: boo
   components: {},
   ...extra,
 });
-const scene = (entities: Entity[]): Scene => ({ version: 2, entities });
+const scene = (entities: Entity[]): Scene => ({ version: 3, entities });
 
 describe('sdf objects from the scene (T416)', () => {
   it('every enabled sdf entity of both layers, world matrix, linear colour, distinct files', () => {

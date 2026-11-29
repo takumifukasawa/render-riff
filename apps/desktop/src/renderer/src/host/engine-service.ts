@@ -794,6 +794,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
             win.canvas,
             (input) => sendCommand({ type: 'scene.input', input }),
             () => 'free',
+            () => {}, // V (camera.next) is an editor command: nothing in the scene monitor
             win.window,
           )
         : () => {};

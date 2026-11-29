@@ -10,6 +10,11 @@
  *   portrait pose keeps the current side), `lock` (freeze the current value) or `auto4` (all four
  *   from the pose). Cycled by the `O` key, the status panel buttons or a MIDI knob.
  *
+ * - C401 `camera.orbitYaw` / `camera.orbitPitch` (degrees) / `camera.orbitDistance` (m): the
+ *   default Orbit Camera's Orbit references them (`{ param }`, packages/scene ORBIT_PARAM_IDS);
+ *   MIDI / timeline / palette drive them, and a mouse drag / wheel in the Game view writes them
+ *   while that camera is live (stage3-runtime.ts). Read every frame by scene-cameras.ts.
+ *
  * `bindCameraParams(rig, orientation)` applies changes to the rig (the rig reads the fit every
  * frame) and to the orientation target (the view's resolver) live.
  */
@@ -20,6 +25,7 @@ import {
   createParamSet,
   subscribeParams,
 } from '@render-riff/params';
+import { DEFAULT_ORBIT } from '@render-riff/scene';
 import type { CameraRig } from '../camera/camera-rig';
 import type { FitMode } from '../camera/projection';
 import { ORIENTATION_MODES, type OrientationMode } from './pose-orientation';
@@ -65,6 +71,40 @@ export const CAMERA_PARAMS = defineParams('camera', [
     midi: true,
     description:
       'landscape = follow the pose between landscapeLeft / landscapeRight only; lock = freeze the current value; auto4 = all four orientations from the pose.',
+  },
+  {
+    id: 'orbitYaw',
+    label: 'orbit yaw',
+    group: 'camera',
+    type: 'float',
+    default: DEFAULT_ORBIT.yaw,
+    min: -180,
+    max: 180,
+    midi: true,
+    description:
+      'Orbit Camera: degrees around +Y (0 = on the target +Z side). Mouse drag in the Game view.',
+  },
+  {
+    id: 'orbitPitch',
+    label: 'orbit pitch',
+    group: 'camera',
+    type: 'float',
+    default: DEFAULT_ORBIT.pitch,
+    min: -85,
+    max: 85,
+    midi: true,
+    description: 'Orbit Camera: degrees above the target. Mouse drag in the Game view.',
+  },
+  {
+    id: 'orbitDistance',
+    label: 'orbit distance',
+    group: 'camera',
+    type: 'float',
+    default: DEFAULT_ORBIT.distance,
+    min: 0.2,
+    max: 50,
+    midi: true,
+    description: 'Orbit Camera: metres from the target. Wheel in the Game view.',
   },
 ]);
 

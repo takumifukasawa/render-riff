@@ -34,8 +34,8 @@ describe('scene view keys (SC04)', () => {
       input: { kind: 'cameraKey', reframe: true },
     });
     expect(sceneViewKey(key('v'), false, false)).toEqual({
-      kind: 'input',
-      input: { kind: 'viewSwitch' },
+      kind: 'command',
+      command: 'camera.next',
     });
     expect(sceneViewKey(key('c'), false, false)).toEqual({
       kind: 'input',

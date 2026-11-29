@@ -38,11 +38,12 @@ import type { RenderResolutionPreset } from './render-resolution';
 
 /** Stage-3 view input (keys already classified by the pure predicates in stage3/view/input.ts). */
 export type Stage3Input =
-  /** V / Cmd+Shift+V: phone <-> free camera. */
-  | { kind: 'viewSwitch' }
   /** C / B / O: place cube, cycle background debug, cycle orientation mode. */
   | { kind: 'action'; action: Stage3Action }
-  /** Free-camera keys W/S/A/D/Q/E/F (applied in the free view only). */
+  /**
+   * Camera keys W/S/A/D/Q/E/F: the Scene view's free camera; in the Game view (C401) the live
+   * Orbit camera takes A/D (yaw) and W/S (distance).
+   */
   | { kind: 'cameraKey'; dolly?: number; yaw?: number; lift?: number; reframe?: true }
   /** Mouse drag on the view: pixels since the last move; `viewHeight` = canvas CSS height. */
   | { kind: 'drag'; dx: number; dy: number; pan: boolean; viewHeight: number }

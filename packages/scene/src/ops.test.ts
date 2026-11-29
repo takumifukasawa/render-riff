@@ -17,7 +17,7 @@ const ent = (id: string, parent: string | null = null): Entity => ({
   actor: { type: 'empty', data: {} },
   components: {},
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 2, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 3, entities });
 const ids = (s: Scene) => s.entities.map((e) => `${e.id}<${e.parent ?? '-'}`);
 /** Apply `op`, then its inverse: back to `s` (deep equal), and `s` itself never mutated. */
 const roundTrip = (s: Scene, op: SceneOp): Scene => {
@@ -41,18 +41,17 @@ describe('set', () => {
     const add: SceneOp = {
       op: 'set',
       id: 'a',
-      path: ['components', 'camera'],
-      value: { fov: 1, near: 0.1, far: 10, role: 'game' },
+      path: ['components', 'follow'],
+      value: { target: 'b', positionLag: 0.1, rotationLag: 0 },
     };
     const s = roundTrip(base, add);
-    expect(s.entities[0]!.components['camera']).toEqual({
-      fov: 1,
-      near: 0.1,
-      far: 10,
-      role: 'game',
+    expect(s.entities[0]!.components['follow']).toEqual({
+      target: 'b',
+      positionLag: 0.1,
+      rotationLag: 0,
     });
-    const removed = roundTrip(s, { op: 'set', id: 'a', path: ['components', 'camera'] });
-    expect('camera' in removed.entities[0]!.components).toBe(false);
+    const removed = roundTrip(s, { op: 'set', id: 'a', path: ['components', 'follow'] });
+    expect('follow' in removed.entities[0]!.components).toBe(false);
   });
   it('A401: switches the actor (type / sub-type / data) with one set and inverts it', () => {
     const s = roundTrip(base, {
@@ -86,7 +85,7 @@ describe('set', () => {
     ['an empty path', { op: 'set', id: 'a', path: [], value: 1 }],
     [
       'a missing intermediate key',
-      { op: 'set', id: 'a', path: ['components', 'camera', 'fov'], value: 1 },
+      { op: 'set', id: 'a', path: ['components', 'follow', 'target'], value: 'b' },
     ],
     ['an index out of range', { op: 'set', id: 'a', path: ['transform', 't', 3], value: 1 }],
     ['a string key into an array', { op: 'set', id: 'a', path: ['transform', 't', 'x'], value: 1 }],

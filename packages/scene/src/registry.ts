@@ -43,6 +43,18 @@ export type ActorTypeDef = {
    * reaches a core system without the core naming the extension.
    */
   systems?: readonly string[];
+  /**
+   * C401: the type is a virtual camera (a candidate for the Camera actor's Live). `virtual` = its
+   * pose is its world transform (or an Orbit / Follow component) and its lens its data (`fov`,
+   * `near`, `far`); `capture` = pose and lens come from the capture (the iPhone extension's
+   * iPhone Camera: composited with the real image, usable only while the capture has a pose).
+   */
+  camera?: 'virtual' | 'capture';
+  /**
+   * What drives the transform at run time (`capture`): the inspector shows "Driven by <driven>"
+   * and the transform read-only; the runtime pose is never saved (decision 0014 Q31).
+   */
+  driven?: string;
 };
 
 export type ComponentTypeDef = {
@@ -71,8 +83,11 @@ export type AddPreset = {
    * back while it is free, so a deleted default comes back as it was.
    */
   defaultId?: string;
-  /** Overrides of the new entity (transform, data); absent = identity + the type's default data. */
-  make?: () => { transform?: Transform; data?: JsonObject };
+  /**
+   * Overrides of the new entity (transform, data, extra components); absent = identity + the
+   * type's default data + its required components (C401: Orbit Camera = Virtual Camera + Orbit).
+   */
+  make?: () => { transform?: Transform; data?: JsonObject; components?: Entity['components'] };
 };
 
 type ActorEntry = Omit<ActorTypeDef, 'subTypes'> & { subTypes: ActorSubTypeDef[] };
@@ -219,7 +234,7 @@ export function presetEntity(
       preset.sub === undefined
         ? { type: preset.actor, data }
         : { type: preset.actor, sub: preset.sub, data },
-    components: requiredComponentsData(r, preset.actor),
+    components: { ...requiredComponentsData(r, preset.actor), ...made.components },
   };
 }
 

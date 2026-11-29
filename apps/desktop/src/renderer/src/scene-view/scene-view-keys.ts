@@ -7,22 +7,29 @@
  *   turn left / right, Q / E = down / up (the free-camera keys; key repeat keeps it going).
  *   Without the right button, A / S / D / Q / E do nothing here (reserved, as in Unity) and are
  *   swallowed so the window-level stage-3 pad does not move the GAME camera instead.
- * - F = re-frame on the phone (unchanged), V = phone / free view, C / B / O = the stage-3 actions
- *   (as before SC04).
+ * - F = re-frame on the phone (unchanged), V = command `camera.next` (C401: the Main Camera's next
+ *   virtual camera; was the phone / free view), C / B / O = the stage-3 actions (as before SC04).
  * - Escape = cancel a gizmo drag (handled by the input controller; nothing otherwise).
  *
  * `scene-view-keys.test.ts` checks that none of these chords is an editor keymap row.
  */
 import type { Stage3Input } from '../host/protocol';
-import { freeCameraKey, isViewSwitch, stage3ActionKey } from '../stage3/view/input';
+import {
+  freeCameraKey,
+  isViewSwitch,
+  stage3ActionKey,
+  VIEW_SWITCH_COMMAND,
+} from '../stage3/view/input';
 
 type KeyLike = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>;
 
 export type SceneViewKeyAction =
   | { kind: 'tool'; tool: 'move' }
   | { kind: 'toggleSpace' }
-  /** A `scene.input` message (camera keys, view switch, stage-3 actions). */
+  /** A `scene.input` message (camera keys, stage-3 actions). */
   | { kind: 'input'; input: Stage3Input }
+  /** A command of the window (V = `camera.next`, C401). */
+  | { kind: 'command'; command: string }
   /** Ours, but nothing to do now (A / S / D / Q / E without the right button). */
   | { kind: 'swallow' };
 
@@ -39,7 +46,7 @@ export const SCENE_VIEW_KEYS: readonly SceneViewKeyRow[] = [
   { key: 'q', when: 'right mouse held', action: 'down' },
   { key: 'e', when: 'right mouse held', action: 'up' },
   { key: 'f', when: 'always', action: 're-frame the phone' },
-  { key: 'v', when: 'always', action: 'phone / free view' },
+  { key: 'v', when: 'always', action: 'next camera (camera.next)' },
   { key: 'c', when: 'always', action: 'place cube' },
   { key: 'b', when: 'always', action: 'background debug view' },
   { key: 'o', when: 'always', action: 'orientation mode' },
@@ -53,7 +60,7 @@ export function sceneViewKey(
   editable: boolean,
   rmbHeld: boolean,
 ): SceneViewKeyAction | null {
-  if (isViewSwitch(e, editable)) return { kind: 'input', input: { kind: 'viewSwitch' } };
+  if (isViewSwitch(e, editable)) return { kind: 'command', command: VIEW_SWITCH_COMMAND };
   const action = stage3ActionKey(e, editable);
   if (action) return { kind: 'input', input: { kind: 'action', action } };
   if (editable || e.metaKey || e.ctrlKey || e.altKey) return null;

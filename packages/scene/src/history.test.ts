@@ -26,7 +26,7 @@ const ent = (id: string, parent: string | null = null): Entity => ({
   actor: { type: 'empty', data: {} },
   components: {},
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 2, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 3, entities });
 const setX = (id: string, x: number): SceneOp => ({
   op: 'set',
   id,

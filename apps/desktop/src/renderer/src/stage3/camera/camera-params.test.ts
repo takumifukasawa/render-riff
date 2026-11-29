@@ -7,7 +7,8 @@ import {
   resolveParam,
 } from '@render-riff/params';
 import { describe, expect, it } from 'vitest';
-import { createCameraRig, pushCaptureCameraRig, frameCameraRig } from './camera-rig';
+import { DEFAULT_ORBIT, ORBIT_PARAM_IDS } from '@render-riff/scene';
+import { createCameraRig, pushCaptureCameraRig, captureViewCameraRig } from './camera-rig';
 import type { OrientationMode } from './pose-orientation';
 import { bindCameraParams, CAMERA_PARAMS } from './camera-params';
 
@@ -72,20 +73,34 @@ describe('camera params (fit mode / crop offset)', () => {
       },
     });
     const { params } = bindCameraParams(rig);
-    const crop = frameCameraRig(rig, 0, 1600, 900).fit;
+    const crop = captureViewCameraRig(rig, 0, 1600, 900).fit;
     setParam(params, 'fitMode', 'letterbox');
-    const box = frameCameraRig(rig, 0, 1600, 900).fit;
+    const box = captureViewCameraRig(rig, 0, 1600, 900).fit;
     expect(box).not.toEqual(crop);
     setParam(params, 'fitMode', 'crop');
     setParam(params, 'cropOffset', 1);
-    expect(frameCameraRig(rig, 0, 1600, 900).fit).not.toEqual(crop);
+    expect(captureViewCameraRig(rig, 0, 1600, 900).fit).not.toEqual(crop);
   });
 
-  it('declares exactly fitMode + cropOffset + orientationMode', () => {
+  it('declares exactly fitMode + cropOffset + orientationMode + the C401 orbit params', () => {
     expect(CAMERA_PARAMS.params.map((d) => d.id)).toEqual([
       'fitMode',
       'cropOffset',
       'orientationMode',
+      'orbitYaw',
+      'orbitPitch',
+      'orbitDistance',
     ]);
+    // the ids the default Orbit Camera references (packages/scene ORBIT_PARAM_IDS)
+    expect(Object.values(ORBIT_PARAM_IDS)).toEqual(
+      ['orbitYaw', 'orbitPitch', 'orbitDistance'].map((id) => `camera.${id}`),
+    );
+    const byId = new Map(CAMERA_PARAMS.params.map((d) => [d.id, d]));
+    expect(byId.get('orbitYaw')).toMatchObject({ default: DEFAULT_ORBIT.yaw, midi: true });
+    expect(byId.get('orbitPitch')).toMatchObject({ default: DEFAULT_ORBIT.pitch, midi: true });
+    expect(byId.get('orbitDistance')).toMatchObject({
+      default: DEFAULT_ORBIT.distance,
+      midi: true,
+    });
   });
 });

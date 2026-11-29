@@ -9,16 +9,42 @@
  *   grid                -> Grid actor
  *   vfxLane (any lane)  -> Particles actor        captureSource -> iPhone Source actor
  *   only a transform    -> Empty actor
- *   camera, output (and anything else) -> stay components (legacy; the camera actors come in C401)
+ *   camera, output (and anything else) -> stay components (C401's v2 -> v3 converts `camera`)
  *
  * A v1 entity may carry several of the actor-like components (an op could add a light to a cube).
  * The first of the order above becomes its actor; each further one becomes a child entity with an
  * identity transform (so it renders exactly where it did), id `<id>-<type>` (made unique), named
  * `<name> (<type>)`, placed right after the entity. The result is not validated here
  * (`readScene` validates it).
+ *
+ * C401: version 2 -> version 3 (the camera actors, decision 0015 "Cameras"):
+ *
+ *   legacy `camera` component {fov (rad), near, far, role} -> a camera actor with that lens
+ *     (fov in degrees; a param fov becomes the default 40): role `game` -> Camera (live null),
+ *     role `scene` -> Virtual Camera. On an Empty it becomes the entity's actor; on another actor
+ *     a child `<id>-camera` (identity transform) is split off, as v1 -> v2 does.
+ *   legacy `output` component: kept as it is (registered, never read, not addable; the render
+ *     resolution is the app setting, the rendered camera is the Camera actor).
+ *   no Camera actor -> the default Main Camera is appended; no virtual camera -> the default
+ *     iPhone Camera + Orbit Camera too, and the first Camera with no live takes the iPhone Camera
+ *     (so an A401 scene renders as the old phone / free rig did). Ids: the defaults', made unique.
  */
 import { isPlainObject } from './checks';
-import { IPHONE_SOURCE_ACTOR } from './defaults';
+import {
+  CAMERA_ACTOR,
+  DEFAULT_CAMERA_FAR,
+  DEFAULT_CAMERA_FOV,
+  DEFAULT_CAMERA_NEAR,
+  IPHONE_CAMERA_ACTOR,
+  VIRTUAL_CAMERA_ACTOR,
+} from './cameras';
+import {
+  defaultCameraData,
+  defaultCameraEntities,
+  defaultVirtualCameraData,
+  DEFAULT_ENTITY_IDS,
+  IPHONE_SOURCE_ACTOR,
+} from './defaults';
 import { SCENE_VERSION } from './types';
 
 export type SceneMigration =
@@ -89,12 +115,101 @@ export function migrateSceneV1(raw: Record<string, unknown>): Record<string, unk
   return { ...raw, version: 2, entities: entities.flatMap((e) => migrateEntityV1(e, taken)) };
 }
 
+const finitePos = (v: unknown, d: number): number =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : d;
+
+/** A legacy `camera` component -> its camera actor (Camera for role `game`, else Virtual Camera). */
+function cameraActorFromLegacy(c: unknown): Record<string, unknown> {
+  const v = isPlainObject(c) ? c : {};
+  const fovRad = v['fov'];
+  const fov =
+    typeof fovRad === 'number' && fovRad > 0 && fovRad < Math.PI
+      ? (fovRad * 180) / Math.PI
+      : DEFAULT_CAMERA_FOV;
+  const near = finitePos(v['near'], DEFAULT_CAMERA_NEAR);
+  const farRaw = finitePos(v['far'], DEFAULT_CAMERA_FAR);
+  const lens = { fov, near, far: farRaw > near ? farRaw : near * 1000 };
+  return v['role'] === 'scene'
+    ? { type: VIRTUAL_CAMERA_ACTOR, data: { ...defaultVirtualCameraData(), ...lens } }
+    : { type: CAMERA_ACTOR, data: { ...defaultCameraData(), ...lens } };
+}
+
+const VIRTUAL_TYPES: ReadonlySet<string> = new Set([VIRTUAL_CAMERA_ACTOR, IPHONE_CAMERA_ACTOR]);
+const actorTypeOf = (e: unknown): unknown =>
+  isPlainObject(e) && isPlainObject(e['actor']) ? e['actor']['type'] : undefined;
+
+/** v2 scene -> v3 scene (structure only; see the header). */
+export function migrateSceneV2(raw: Record<string, unknown>): Record<string, unknown> {
+  const entities = raw['entities'];
+  if (!Array.isArray(entities)) return { ...raw, version: 3 };
+  const taken = new Set<string>();
+  for (const e of entities) if (isPlainObject(e)) taken.add(String(e['id']));
+  const unique = (id: string): string => {
+    let out = id;
+    for (let n = 2; taken.has(out); n++) out = `${id}-${n}`;
+    taken.add(out);
+    return out;
+  };
+  const out: unknown[] = [];
+  for (const raw0 of entities) {
+    const comps = isPlainObject(raw0) ? raw0['components'] : undefined;
+    if (!isPlainObject(raw0) || !isPlainObject(comps) || !('camera' in comps)) {
+      out.push(raw0);
+      continue;
+    }
+    const { camera, ...rest } = comps;
+    const actor = cameraActorFromLegacy(camera);
+    const e = clone(raw0);
+    e['components'] = clone(rest);
+    if (actorTypeOf(raw0) === 'empty') {
+      e['actor'] = actor;
+      out.push(e);
+      continue;
+    }
+    out.push(e);
+    const id = String(raw0['id']);
+    out.push({
+      id: unique(`${id}-camera`),
+      name: `${String(raw0['name'])} (camera)`,
+      parent: id,
+      transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+      actor,
+      components: {},
+    });
+  }
+  const hasCamera = out.some((e) => actorTypeOf(e) === CAMERA_ACTOR);
+  const hasVirtual = out.some((e) => VIRTUAL_TYPES.has(actorTypeOf(e) as string));
+  if (!hasCamera || !hasVirtual) {
+    const ids = {
+      main: unique(DEFAULT_ENTITY_IDS.mainCamera),
+      iphone: unique(DEFAULT_ENTITY_IDS.iphoneCamera),
+      orbit: unique(DEFAULT_ENTITY_IDS.orbitCamera),
+    };
+    const [main, iphone, orbit] = defaultCameraEntities(ids);
+    if (!hasCamera)
+      out.push(
+        hasVirtual ? { ...main!, actor: { type: CAMERA_ACTOR, data: defaultCameraData() } } : main,
+      );
+    if (!hasVirtual) {
+      out.push(iphone, orbit);
+      const i = out.findIndex((e) => actorTypeOf(e) === CAMERA_ACTOR);
+      const first = clone(out[i]) as { actor: { data: Record<string, unknown> } };
+      if (first.actor.data['live'] === null || first.actor.data['live'] === undefined) {
+        first.actor.data['live'] = ids.iphone;
+        out[i] = first;
+      }
+    }
+  }
+  return { ...raw, version: 3, entities: out };
+}
+
 /** `raw` brought to `SCENE_VERSION` (unchanged when it is already), or why it cannot be. */
 export function migrateScene(raw: unknown): SceneMigration {
   if (!isPlainObject(raw)) return { ok: false, problem: 'scene is not an object' };
   const from = raw['version'];
   if (from === SCENE_VERSION) return { ok: true, scene: raw, from };
-  if (from === 1) return { ok: true, scene: migrateSceneV1(raw), from };
+  if (from === 1) return { ok: true, scene: migrateSceneV2(migrateSceneV1(raw)), from };
+  if (from === 2) return { ok: true, scene: migrateSceneV2(raw), from };
   if (typeof from === 'number' && from > SCENE_VERSION)
     return {
       ok: false,

@@ -14,14 +14,26 @@
  *   "Missing: <type> (extension not loaded)", a read-only summary; a Missing actor's other rows are
  *   read-only except the name (`EntitySectionBinding.missing`).
  *
- * Section ids: `entity`, `entity-transform`, `entity-a-<type>`, `entity-c-<type>` (the inspector
- * remembers open / closed per id, so it is the same for every entity of that type).
+ * - C401 cameras: an actor type that is `driven` (the iPhone Camera, `driven: 'capture'`) gets a
+ *   "Driven by" row first in Transform and its transform rows are read-only
+ *   (`EntitySectionBinding.driven`); a capture camera type without its own section uses the
+ *   generic `CAPTURE_CAMERA_SECTION` one (the core never names the extension). With the scene
+ *   given, an entity whose camera settings break the line-up with the real image gets a "Camera
+ *   warnings" section right after Entity (`cameraWarnings`, packages/scene).
+ *
+ * Section ids: `entity`, `entity-camera-warnings`, `entity-transform`, `entity-a-<type>`,
+ * `entity-c-<type>` (the inspector remembers open / closed per id, so it is the same for every
+ * entity of that type).
  */
 import {
   actorLabel,
+  cameraKindOf,
+  cameraWarnings,
+  drivenBy,
   isMissingActor,
   missingLabel,
   type Entity,
+  type Scene,
   type SceneRegistry,
 } from '@render-riff/scene';
 import type { CustomRowSpec, SectionSpec } from './inspector-model';
@@ -83,10 +95,21 @@ export type EntitySectionBinding = {
   missing?: boolean;
   /** A registered actor type without a section whose data has `enabled`: an Enabled toggle. */
   autoEnabled?: boolean;
+  /** C401: what drives the transform at run time (`capture`): Transform rows are read-only. */
+  driven?: string;
+  /** C401: the registered section the rows come from when not the type's own (capture camera). */
+  sectionType?: string;
+  /** C401: the section shows these camera warnings (row `CAMERA_WARNINGS_ROW`). */
+  warnings?: readonly string[];
 };
 
 export const ENTITY_SECTION = 'entity';
 export const TRANSFORM_SECTION = 'entity-transform';
+export const CAMERA_WARNINGS_SECTION = 'entity-camera-warnings';
+export const CAMERA_WARNINGS_ROW = 'camera-warnings';
+export const DRIVEN_ROW = 'transform-driven';
+/** C401: the section key of a capture camera type without its own (the iPhone Camera). */
+export const CAPTURE_CAMERA_SECTION = 'camera:capture';
 export const actorSectionId = (type: string) => `entity-a-${type}`;
 export const componentSectionId = (type: string) => `entity-c-${type}`;
 /** Row keys of the Entity section's header / Add Component and a component's Remove. */
@@ -113,14 +136,20 @@ export function componentSummary(value: unknown, max = 80): string {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
-/** The sections of `entity`, in order: Entity, Transform, its actor, then its components. */
+/**
+ * The sections of `entity`, in order: Entity, (C401: camera warnings, with `scene`), Transform,
+ * its actor, then its components.
+ */
 export function entitySectionSpecs<R>(
   entity: Entity,
   reg: ComponentSectionRegistry<R>,
   registry: SceneRegistry,
+  scene?: Scene,
 ): (SectionSpec & { entity: EntitySectionBinding })[] {
   const missing = isMissingActor(registry, entity);
   const m = missing ? { missing: true } : {};
+  const driven = missing ? undefined : drivenBy(registry, entity);
+  const warnings = scene ? cameraWarnings(scene, registry, entity.id) : [];
   const out: (SectionSpec & { entity: EntitySectionBinding })[] = [
     {
       id: ENTITY_SECTION,
@@ -132,19 +161,40 @@ export function entitySectionSpecs<R>(
       ],
       entity: { id: entity.id, component: null, ...m },
     },
+    ...(warnings.length > 0
+      ? [
+          {
+            id: CAMERA_WARNINGS_SECTION,
+            title: 'Camera warnings',
+            rows: [row(CAMERA_WARNINGS_ROW, 'Line-up', ['warning', 'real image', 'composite'])],
+            entity: { id: entity.id, component: null, warnings },
+          },
+        ]
+      : []),
     {
       id: TRANSFORM_SECTION,
       title: 'Transform',
       rows: [
+        ...(driven !== undefined ? [row(DRIVEN_ROW, 'Driven by', ['runtime', 'read-only'])] : []),
         row('transform-position', 'Position', ['translate', 'move']),
         row('transform-rotation', 'Rotation', ['euler', 'rotate']),
         row('transform-scale', 'Scale', ['size']),
       ],
-      entity: { id: entity.id, component: null, ...m },
+      entity: {
+        id: entity.id,
+        component: null,
+        ...m,
+        ...(driven !== undefined ? { driven } : {}),
+      },
     },
   ];
   const type = entity.actor.type;
-  const actorDef = findComponentSection(reg, type);
+  const ownDef = findComponentSection(reg, type);
+  const sectionType =
+    !ownDef && !missing && cameraKindOf(registry, entity) === 'capture'
+      ? CAPTURE_CAMERA_SECTION
+      : undefined;
+  const actorDef = ownDef ?? (sectionType ? findComponentSection(reg, sectionType) : undefined);
   if (!missing && !actorDef && typeof entity.actor.data['enabled'] === 'boolean')
     out.push({
       id: actorSectionId(type),
@@ -162,9 +212,14 @@ export function entitySectionSpecs<R>(
   else if (actorDef.rows.length > 0)
     out.push({
       id: actorSectionId(type),
-      title: actorDef.title,
+      title: sectionType ? actorLabel(registry, entity) : actorDef.title,
       rows: actorDef.rows.map((r) => row(r.key, r.label, r.keywords)),
-      entity: { id: entity.id, component: null, actor: type },
+      entity: {
+        id: entity.id,
+        component: null,
+        actor: type,
+        ...(sectionType ? { sectionType } : {}),
+      },
     });
   const required = new Set(registry.actors.get(type)?.requiredComponents ?? []);
   for (const ctype of Object.keys(entity.components)) {

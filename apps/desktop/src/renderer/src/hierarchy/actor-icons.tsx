@@ -73,6 +73,34 @@ const ICONS: Readonly<Record<string, ReactNode>> = {
       <path d="m10.5 7 4-2v6l-4-2" />
     </>
   ),
+  // C401: a virtual camera (dashed body: it does not render by itself), the iPhone Camera, and
+  // the Orbit / Follow components
+  'virtual-camera': (
+    <>
+      <rect x="1.5" y="4.5" width="9" height="7" rx="1" strokeDasharray="2 1.5" />
+      <path d="m10.5 7 4-2v6l-4-2" />
+    </>
+  ),
+  'iphone-camera': (
+    <>
+      <rect x="1.5" y="3.5" width="8" height="9" rx="1.5" />
+      <circle cx="5.5" cy="8" r="2" />
+      <path d="m9.5 7 5-2v6l-5-2" />
+    </>
+  ),
+  orbit: (
+    <>
+      <circle cx="8" cy="8" r="1.5" />
+      <path d="M2 8a6 3 0 0 0 12 0 6 3 0 0 0-12 0" />
+      <path d="m12.5 4.5 1.5 1.5-2 .5" />
+    </>
+  ),
+  follow: (
+    <>
+      <circle cx="11.5" cy="8" r="2.5" />
+      <path d="M1.5 8h5M4.5 5.5 7 8l-2.5 2.5" />
+    </>
+  ),
   missing: (
     <>
       <rect x="2" y="2" width="12" height="12" rx="1.5" strokeDasharray="2 2" />

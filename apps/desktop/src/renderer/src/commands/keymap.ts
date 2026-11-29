@@ -13,7 +13,7 @@
  * Rows without `when` work anywhere in the window, also while the code editor has focus (the
  * dispatcher listens in the capture phase, before CodeMirror). `when: 'editorFocus'` rows are
  * bound inside CodeMirror instead (editor/keymap.ts) and receive `{ text }` (the editor's text).
- * Not here: the stage-3 view's own keys (plain letters, Cmd+Shift+V; view-local, they depend on
+ * Not here: the stage-3 view's own keys (plain letters; view-local, they depend on
  * the camera mode and the focused element: stage3/view/input.ts) and the Electron menu's roles.
  */
 import { FULLSCREEN_KEY } from '../../../shared/fullscreen-key';
@@ -66,6 +66,10 @@ export const KEYMAP: readonly KeymapEntry[] = [
   { key: 'Backspace', command: 'scene.delete', windows: ['editor'] },
   { key: 'Mod+D', command: 'scene.duplicate', windows: ['editor'] },
   { key: 'F2', command: 'scene.rename', windows: ['editor'] },
+  // C401: the Main Camera's live camera (hierarchy/useCameraCommands.ts; plain V is the stage-3
+  // view's own key, stage3/view/input.ts). Was the phone / free switch (`stage3.input` viewSwitch).
+  { key: 'Mod+Shift+V', command: 'camera.next', windows: ['editor'] },
+  { key: 'Mod+Alt+Shift+V', command: 'camera.previous', windows: ['editor'] },
   { key: 'Mod+Enter', command: 'editor.apply', windows: ['editor'], when: 'editorFocus' },
   { key: 'Mod+S', command: 'editor.save', windows: ['editor'], when: 'editorFocus' },
   { key: 'Mod+Shift+D', command: 'captureDebug.toggle', windows: ['editor', 'output'] },
