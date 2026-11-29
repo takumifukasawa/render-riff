@@ -9,12 +9,19 @@
 //    override stays, nothing restarts) and the reloaded editor adopts that Play; an output reload
 //    while playing rejoins the editor's Play and last-good never takes the override as authored.
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { Entity } from '@render-riff/scene';
 import type {} from '../src/renderer/src/play/play-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
-import { BASE_GLSL, FAST_GLSL, expect, launchApp, test, type Hook } from './fixtures';
+import {
+  BASE_GLSL,
+  FAST_GLSL,
+  expect,
+  lastGoodFileOf,
+  launchApp,
+  test,
+  type Hook,
+} from './fixtures';
 import { PANIC_BYPASS_PLAYWRIGHT } from '../src/shared/panic-keys';
 import { toLayout } from './ui';
 import { classifyVsyncs } from '../../../scripts/vsync.mjs';
@@ -297,7 +304,9 @@ test("RV02 (A12, Play): reloading the output while playing rejoins the editor's 
     });
     // a last-good save while playing (> 1 s) keeps the authored cube, never the override
     await output.waitForTimeout(2500);
-    const lastGood = JSON.parse(await readFile(join(app.userData, 'last-good.json'), 'utf8')) as {
+    const lastGood = JSON.parse(
+      await readFile(lastGoodFileOf(app.userData, h.sketchRoot), 'utf8'),
+    ) as {
       scene?: { scene: { entities: Entity[] } };
     };
     const saved = lastGood.scene?.scene.entities.find((e) => e.id === RV02_CUBE.id);
