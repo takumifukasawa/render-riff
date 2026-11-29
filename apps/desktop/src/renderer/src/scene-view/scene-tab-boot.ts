@@ -47,6 +47,8 @@ export type SceneTabTestHook = {
    */
   gizmo(): {
     target: string | null;
+    /** C402: the gizmo is greyed / not draggable with this note (the Main Camera under Live). */
+    locked: string | null;
     /** G401: rotate tool = the rings (`rx`, `ry`, `rz`, `rv`: a point on each drawn half). */
     handles: Partial<Record<ToolHandle, { x: number; y: number }>> | null;
     hover: ToolHandle | null;
@@ -119,6 +121,7 @@ function sceneTabTestHook(c: SceneTabClient): SceneTabTestHook {
     canvasSize: () => ({ width: c.canvas?.width ?? 0, height: c.canvas?.height ?? 0 }),
     gizmo: () => ({
       target: gizmoView.target,
+      locked: gizmoView.locked,
       handles: clientHandles(gizmoView),
       hover: gizmoView.hover,
       active: gizmoView.active,

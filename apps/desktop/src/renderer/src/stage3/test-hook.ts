@@ -94,9 +94,9 @@ export interface Stage3TestHook {
   /** The scene view's camera (cameraToWorld of its last frame), null while it is closed (T421). */
   sceneCamera(): number[] | null;
   /**
-   * V401: place the scene view's orbit camera; `game` (C401): the Orbit Camera's params
+   * V401: place the scene view's orbit camera; `game` (C401): the default Orbit params
    * (`camera.orbitYaw` / `orbitPitch` / `orbitDistance`; radians here, the target is ignored:
-   * the default Orbit Camera orbits the origin).
+   * the default Orbit (C402: on the Main Camera) orbits its authored position, the origin).
    */
   setViewCamera(
     which: 'scene' | 'game',

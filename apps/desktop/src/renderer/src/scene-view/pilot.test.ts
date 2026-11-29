@@ -253,6 +253,33 @@ describe('pilot (G401)', () => {
   });
 });
 
+describe('Main Camera Live lock (C402)', () => {
+  it('Live names a shot: no Pilot / Align to View on the Main Camera (the note); Live empty: both work', () => {
+    const { store, pilot } = setup();
+    const main = ent('main', { type: 'camera', data: data('camera', undefined, { live: 'vc' }) });
+    // the rendering Camera first in hierarchy order
+    store.doc.scene = { ...store.doc.scene, entities: [main, ...store.doc.scene.entities] };
+    const sc = () => store.doc.scene;
+    const note = 'Live: vc drives the camera';
+    expect(pilotTargetOf(sc(), appSceneRegistry, 'main')).toEqual({ ok: false, reason: note });
+    expect(startPilot(pilot, 'main')).toBe(false);
+    expect(alignToView(store, appSceneRegistry, 'main', camAt([1, 2, 3], [1, 2, 0]))).toBe(false);
+    expect(pilotTargetOf(sc(), appSceneRegistry, 'vc').ok).toBe(true); // the shot itself moves
+    // Live cleared: Pilot looks through the Main Camera (its lens), Align moves it
+    setEntityValue(store, 'main', ['actor', 'data', 'live'], null);
+    expect(pilotTargetOf(sc(), appSceneRegistry, 'main')).toEqual({ ok: true, fov: 40 });
+    expect(startPilot(pilot, 'main')).toBe(true);
+    // Live set while piloting: the pilot leaves (the camera is the shot's now)
+    setEntityValue(store, 'main', ['actor', 'data', 'live'], 'vc');
+    scenePilot(pilot);
+    expect(pilot.id).toBeNull();
+    setEntityValue(store, 'main', ['actor', 'data', 'live'], null);
+    expect(alignToView(store, appSceneRegistry, 'main', camAt([1, 2, 3], [1, 2, 0]))).toBe(true);
+    expect(r6(tOf(store, 'main').t)).toEqual([1, 2, 3]);
+    vi.useRealTimers();
+  });
+});
+
 describe('rotate gizmo on the document (G401)', () => {
   it('dragging the Y ring turns a directional light about world Y: one undo step; cancel restores', () => {
     const sun: Entity = {

@@ -11,7 +11,7 @@
  *   from the pose). Cycled by the `O` key, the status panel buttons or a MIDI knob.
  *
  * - C401 `camera.orbitYaw` / `camera.orbitPitch` (degrees) / `camera.orbitDistance` (m): the
- *   default Orbit Camera's Orbit references them (`{ param }`, packages/scene ORBIT_PARAM_IDS);
+ *   default Orbit (C402: on the Main Camera; the Orbit Camera preset's too) references them (`{ param }`, packages/scene ORBIT_PARAM_IDS);
  *   MIDI / timeline / palette drive them, and a mouse drag / wheel in the Game view writes them
  *   while that camera is live (stage3-runtime.ts). Read every frame by scene-cameras.ts.
  *
@@ -82,7 +82,7 @@ export const CAMERA_PARAMS = defineParams('camera', [
     max: 180,
     midi: true,
     description:
-      'Orbit Camera: degrees around +Y (0 = on the target +Z side). Mouse drag in the Game view.',
+      'Default Orbit (Main Camera): degrees around +Y (0 = on the target +Z side). Mouse drag in the Game view.',
   },
   {
     id: 'orbitPitch',
@@ -93,7 +93,8 @@ export const CAMERA_PARAMS = defineParams('camera', [
     min: -85,
     max: 85,
     midi: true,
-    description: 'Orbit Camera: degrees above the target. Mouse drag in the Game view.',
+    description:
+      'Default Orbit (Main Camera): degrees above the target. Mouse drag in the Game view.',
   },
   {
     id: 'orbitDistance',
@@ -104,7 +105,7 @@ export const CAMERA_PARAMS = defineParams('camera', [
     min: 0.2,
     max: 50,
     midi: true,
-    description: 'Orbit Camera: metres from the target. Wheel in the Game view.',
+    description: 'Default Orbit (Main Camera): metres from the target. Wheel in the Game view.',
   },
 ]);
 

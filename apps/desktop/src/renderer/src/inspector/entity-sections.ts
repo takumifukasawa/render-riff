@@ -30,6 +30,7 @@ import {
   cameraKindOf,
   cameraWarnings,
   drivenBy,
+  liveLockNote,
   isMissingActor,
   missingLabel,
   type Entity,
@@ -99,6 +100,11 @@ export type EntitySectionBinding = {
   autoEnabled?: boolean;
   /** C401: what drives the transform at run time (`capture`): Transform rows are read-only. */
   driven?: string;
+  /**
+   * C402: the Main Camera while a Live shot drives it ("Live: <name> drives the camera"):
+   * Transform rows are read-only, the first row shows this note and a Clear Live button.
+   */
+  lock?: string;
   /** C401: the registered section the rows come from when not the type's own (capture camera). */
   sectionType?: string;
   /** C401: the section shows these camera warnings (row `CAMERA_WARNINGS_ROW`). */
@@ -110,6 +116,8 @@ export const TRANSFORM_SECTION = 'entity-transform';
 export const CAMERA_WARNINGS_SECTION = 'entity-camera-warnings';
 export const CAMERA_WARNINGS_ROW = 'camera-warnings';
 export const DRIVEN_ROW = 'transform-driven';
+/** C402: the Transform section's Live note (+ Clear Live) on the Main Camera under a Live shot. */
+export const LIVE_LOCK_ROW = 'transform-live-lock';
 /** C401: the section key of a capture camera type without its own (the iPhone Camera). */
 export const CAPTURE_CAMERA_SECTION = 'camera:capture';
 export const actorSectionId = (type: string) => `entity-a-${type}`;
@@ -152,6 +160,7 @@ export function entitySectionSpecs<R>(
   const m = missing ? { missing: true } : {};
   const driven = missing ? undefined : drivenBy(registry, entity);
   const warnings = scene ? cameraWarnings(scene, registry, entity.id) : [];
+  const lock = scene && !missing ? liveLockNote(scene, registry, entity.id) : null;
   const out: (SectionSpec & { entity: EntitySectionBinding })[] = [
     {
       id: ENTITY_SECTION,
@@ -178,6 +187,7 @@ export function entitySectionSpecs<R>(
       title: 'Transform',
       rows: [
         ...(driven !== undefined ? [row(DRIVEN_ROW, 'Driven by', ['runtime', 'read-only'])] : []),
+        ...(lock !== null ? [row(LIVE_LOCK_ROW, 'Live', ['clear live', 'read-only', 'shot'])] : []),
         row('transform-position', 'Position', ['translate', 'move']),
         row('transform-rotation', 'Rotation', ['euler', 'rotate']),
         row('transform-scale', 'Scale', ['size']),
@@ -187,6 +197,7 @@ export function entitySectionSpecs<R>(
         component: null,
         ...m,
         ...(driven !== undefined ? { driven } : {}),
+        ...(lock !== null ? { lock } : {}),
       },
     },
   ];

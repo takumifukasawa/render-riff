@@ -107,15 +107,15 @@ test('V402: View Mode + Show Flags change the scene view only', async () => {
     }
     expect(found, 'an orbit yaw that puts the eye on +X').toBe(true);
     await page.evaluate((s) => window.__renderRiffStage3!.setViewCamera('game', s), look);
-    // C401: the game view on the Orbit Camera (Main Camera Live is a scene edit)
+    // C402: the game view on the Main Camera's own view (Live empty; its Orbit takes the params)
     await apply(editor, [
-      { op: 'set', id: 'main-camera', path: ['actor', 'data', 'live'], value: 'orbit-camera' },
+      { op: 'set', id: 'main-camera', path: ['actor', 'data', 'live'], value: null },
     ]);
     await expect
       .poll(async () => (await page.evaluate(() => window.__renderRiffStage3!.cameras())).live, {
         timeout: 15_000,
       })
-      .toBe('orbit-camera');
+      .toBeNull();
 
     /** Mean rgb of a (2r+1)^2 box of the scene view's `encoded` at the projection of `world`. */
     const rgbAt = (world: Vec3, r = 2): Promise<Rgb> =>

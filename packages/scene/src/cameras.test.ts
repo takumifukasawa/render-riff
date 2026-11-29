@@ -9,6 +9,8 @@ import {
   DEFAULT_ENTITY_IDS,
   findPreset,
   IPHONE_CAMERA_ACTOR,
+  liveLockNote,
+  liveShotOf,
   mainCamera,
   migrateScene,
   nextLive,
@@ -124,17 +126,15 @@ describe('camera types (C401)', () => {
     expect(bad(vcam('v', { components: { follow: { ...follow, target: 1 } } })).ok).toBe(false);
   });
 
-  it('the default scene (S401): Main Camera live on the Orbit Camera, no iPhone Camera', () => {
+  it('the default scene (C402): Main Camera with Orbit, Live empty, no virtual camera', () => {
     const r = registry();
     const s = defaultScene();
     expect(validateScene(s, r).ok).toBe(true);
     const { cameras, virtuals } = sceneCameraList(s, r);
     expect(cameras.map((e) => e.id)).toEqual([DEFAULT_ENTITY_IDS.mainCamera]);
-    expect(cameras[0]!.actor.data['live']).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
-    expect(virtuals.map((v) => [v.entity.id, v.kind])).toEqual([
-      [DEFAULT_ENTITY_IDS.orbitCamera, 'virtual'],
-    ]);
-    expect(virtuals[0]!.entity.actor.data['blendIn']).toBe(2);
+    expect(cameras[0]!.actor.data['live']).toBeNull();
+    expect(Object.keys(cameras[0]!.components)).toEqual(['orbit']);
+    expect(virtuals).toEqual([]);
   });
 });
 
@@ -152,22 +152,53 @@ describe('live choice (C401 commands)', () => {
     expect(mainCamera(s, r)!.id).toBe('main');
   });
 
-  it('next / previous step through enabled ones, wrap; by name; nothing to change = undefined', () => {
+  it('C402: next / previous cycle [none, enabled shots], wrap; by name or none; no change = undefined', () => {
     const r = registry();
     const off = vcam('off', {}, { enabled: false });
     const s = scene(cam('phone'), phone(), off, vcam('orbit', { name: 'Orbit Camera' }));
     expect(nextLive(s, r, { step: 1 })).toEqual({ camera: 'main', live: 'orbit' });
-    expect(nextLive(s, r, { step: -1 })).toEqual({ camera: 'main', live: 'orbit' });
+    expect(nextLive(s, r, { step: -1 })).toEqual({ camera: 'main', live: null });
     const s2 = scene(cam('orbit'), phone(), off, vcam('orbit', { name: 'Orbit Camera' }));
-    expect(nextLive(s2, r, { step: 1 })).toEqual({ camera: 'main', live: 'phone' });
+    expect(nextLive(s2, r, { step: 1 })).toEqual({ camera: 'main', live: null }); // wraps to none
+    expect(nextLive(s2, r, { step: -1 })).toEqual({ camera: 'main', live: 'phone' });
     expect(nextLive(s2, r, { name: 'phone' })).toEqual({ camera: 'main', live: 'phone' });
     expect(nextLive(s2, r, { name: 'Orbit Camera' })).toBeUndefined(); // already live
     expect(nextLive(s2, r, { name: 'off' })).toEqual({ camera: 'main', live: 'off' });
     expect(nextLive(s2, r, { name: 'nope' })).toBeUndefined();
+    expect(nextLive(s2, r, { name: 'none' })).toEqual({ camera: 'main', live: null });
     const none = scene(cam(null), phone(), vcam('orbit'));
     expect(nextLive(none, r, { step: 1 })!.live).toBe('phone');
     expect(nextLive(none, r, { step: -1 })!.live).toBe('orbit');
+    expect(nextLive(none, r, { name: 'none' })).toBeUndefined(); // already none
+    // an unknown / disabled live steps as if from none (it renders the Main Camera's own view)
+    const stale = scene(cam('gone'), phone(), vcam('orbit'));
+    expect(nextLive(stale, r, { step: 1 })!.live).toBe('phone');
+    expect(nextLive(stale, r, { step: -1 })!.live).toBe('orbit');
+    // only the Main Camera: nothing to cycle to
+    expect(nextLive(scene(cam(null)), r, { step: 1 })).toBeUndefined();
     expect(nextLive(scene(phone()), r, { step: 1 })).toBeUndefined(); // no Camera actor
+  });
+});
+
+describe('Live lock (C402)', () => {
+  it('a usable shot named by Live locks the Main Camera only; empty / unknown / disabled do not', () => {
+    const r = registry();
+    const off = vcam('off', {}, { enabled: false });
+    const shotScene = (live: string | null) =>
+      scene(cam(live), phone(), off, vcam('orbit', { name: 'Orbit Camera' }));
+    expect(liveLockNote(shotScene('orbit'), r, 'main')).toBe(
+      'Live: Orbit Camera drives the camera',
+    );
+    expect(liveShotOf(shotScene('orbit'), r, 'main')!.id).toBe('orbit');
+    expect(liveLockNote(shotScene('phone'), r, 'main')).toBe('Live: phone drives the camera');
+    expect(liveLockNote(shotScene('orbit'), r, 'orbit')).toBeNull(); // the shot itself moves
+    for (const live of [null, 'off', 'gone'])
+      expect(liveLockNote(shotScene(live), r, 'main'), String(live)).toBeNull();
+    // a second Camera actor does not render: never locked
+    const two = scene(cam('orbit'), { ...cam('orbit'), id: 'cam2' }, vcam('orbit'));
+    expect(liveLockNote(two, r, 'cam2')).toBeNull();
+    // the Missing extension's shot: not a known camera, so the own view renders
+    expect(liveLockNote(shotScene('phone'), createCoreRegistry(), 'main')).toBeNull();
   });
 });
 

@@ -40,6 +40,7 @@ import { selectFunctionSessions } from '../editor/functions/sessions';
 import {
   addComponent,
   beginValueDrag,
+  clearCameraLive,
   removeComponent,
   renameEntity,
   setActorEnabled,
@@ -56,6 +57,7 @@ import {
   CAMERA_WARNINGS_ROW,
   CAPTURE_CAMERA_SECTION,
   DRIVEN_ROW,
+  LIVE_LOCK_ROW,
   componentSummary,
   createComponentSections,
   ENABLED_KEYWORDS,
@@ -757,7 +759,7 @@ function registerCameraSections(r: ComponentSectionRegistry<EntityRowRender>): v
             options={sceneCameraList(ctx.store.doc.scene, appSceneRegistry).virtuals.map(
               (v) => v.entity,
             )}
-            none="(first usable)"
+            none="None (Main Camera)"
             label="Live camera"
             testId="inspector-camera-live"
           />
@@ -853,6 +855,30 @@ function DrivenRow({ by }: { by: string }) {
   return (
     <span className="text-vj-panel-fg-muted text-xs" data-testid="inspector-transform-driven">
       {`Driven by ${by} (runtime pose, not saved)`}
+    </span>
+  );
+}
+
+/** C402: "Live: <name> drives the camera" + Clear Live (one undo step; the gizmo frees up). */
+function LiveLockRow({ note, ctx }: { note: string; ctx: EntityRowCtx }) {
+  return (
+    <span className="flex w-full min-w-0 items-center gap-2">
+      <span
+        className="text-vj-panel-fg-muted min-w-0 flex-1 truncate text-xs"
+        data-testid="inspector-transform-live-lock"
+        title={note}
+      >
+        {note}
+      </span>
+      <button
+        type="button"
+        className={buttonClass(false)}
+        data-testid="inspector-clear-live"
+        disabled={ctx.readOnly}
+        onClick={() => void clearCameraLive(ctx.store)}
+      >
+        Clear Live
+      </button>
     </span>
   );
 }
@@ -1146,11 +1172,14 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
   if (!b) return null;
   // A401: a Missing actor (0015) can only be renamed (and moved / deleted in the Hierarchy)
   // C401: a driven transform (the iPhone Camera) is read-only: the runtime pose drives it
+  // C402: so is the Main Camera's while a Live shot drives it (the note row clears the Live)
   const ctx =
-    (b.missing && key !== 'entity-name') || b.driven !== undefined
+    (b.missing && key !== 'entity-name') || b.driven !== undefined || b.lock !== undefined
       ? { ...ctx0, readOnly: true }
       : ctx0;
   if (key === DRIVEN_ROW && b.driven !== undefined) return <DrivenRow by={b.driven} />;
+  if (key === LIVE_LOCK_ROW && b.lock !== undefined)
+    return <LiveLockRow note={b.lock} ctx={ctx0} />;
   if (key === CAMERA_WARNINGS_ROW && b.warnings) return <CameraWarnings warnings={b.warnings} />;
   if (b.component === null && b.actor === undefined) return FIXED_ROWS[key]?.(ctx) ?? null;
   if (b.component !== null && key === REMOVE_COMPONENT_ROW)

@@ -40,6 +40,8 @@ export const GIZMO_COLORS = {
   cameraMain: '#ff6bd6',
   icon: '#f2f2f2',
   iconBg: '#1e1e1e',
+  /** C402: a locked (greyed, not draggable) gizmo and its note. */
+  locked: '#8c8c8c',
 } as const;
 
 const HELPER_COLOR: Record<HelperStyle, string> = {
@@ -68,6 +70,11 @@ export type OverlayScene = {
   hover: ToolHandle | null;
   /** The handle being dragged (drawn in the active colour; the others dimmed). */
   active: ToolHandle | null;
+  /**
+   * C402: the gizmo is locked (the Main Camera while a Live shot drives it): drawn grey, no hover,
+   * with this note under its origin.
+   */
+  locked?: string | null;
 };
 
 function helperLines(g: CanvasRenderingContext2D, vc: ViewCamera, lines: readonly HelperLine[]) {
@@ -131,7 +138,11 @@ function rings(g: CanvasRenderingContext2D, rot: RotateLayout, o: OverlayScene) 
   for (const r of rot.rings) {
     if (o.active && o.active !== r.handle) continue;
     const hot = o.active === r.handle || (o.active === null && o.hover === r.handle);
-    const c = hot ? GIZMO_COLORS.active : GIZMO_COLORS[RING_COLOR[r.handle]];
+    const c = o.locked
+      ? GIZMO_COLORS.locked
+      : hot
+        ? GIZMO_COLORS.active
+        : GIZMO_COLORS[RING_COLOR[r.handle]];
     const w = r.handle === 'rv' ? 1.75 : 2.5;
     for (let i = 0; i < r.front.length; i++)
       if (r.front[i]) line(g, r.points[i]!, r.points[i + 1]!, c, w);
@@ -181,6 +192,23 @@ function arrowHead(g: CanvasRenderingContext2D, from: V2, tip: V2, color: string
   g.fill();
 }
 
+/** C402: the locked gizmo's note, centred under its origin, on a dark plate. */
+function lockedNote(g: CanvasRenderingContext2D, at: V2, text: string) {
+  g.save();
+  g.font = '12px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'top';
+  const w = g.measureText(text).width + 12;
+  const y = at.y + 14;
+  g.globalAlpha = 0.85;
+  g.fillStyle = GIZMO_COLORS.iconBg;
+  g.fillRect(at.x - w / 2, y - 3, w, 20);
+  g.globalAlpha = 1;
+  g.fillStyle = GIZMO_COLORS.icon;
+  g.fillText(text, at.x, y);
+  g.restore();
+}
+
 /** Clears and draws the overlay (CSS px; the caller has set the dpr transform). */
 export function drawOverlay(
   g: CanvasRenderingContext2D,
@@ -200,10 +228,16 @@ export function drawOverlay(
   }
   for (const l of o.icons ?? []) icon(g, l, l.id === o.selected);
   if (o.rotate) rings(g, o.rotate, o);
+  const origin = o.rotate?.origin ?? o.gizmo?.origin;
+  if (o.locked && origin) lockedNote(g, origin, o.locked);
   const gz = o.gizmo;
   if (!gz) return;
   const colorOf = (h: ToolHandle, base: string) =>
-    o.active === h || (o.active === null && o.hover === h) ? GIZMO_COLORS.active : base;
+    o.locked
+      ? GIZMO_COLORS.locked
+      : o.active === h || (o.active === null && o.hover === h)
+        ? GIZMO_COLORS.active
+        : base;
   g.save();
   for (const pl of gz.planes) {
     if (!pl.visible) continue;

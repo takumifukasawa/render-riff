@@ -6,13 +6,15 @@
  * - the light / camera helpers (helper-gizmos.ts; cameras at their runtime pose sent with the
  *   frame, the piloted actor's own frustum hidden), the selection box, the actor icons
  *   (scene-icons.ts), and the transform gizmo of the tool (move arrows / rotate rings) on the
- *   selected authored entity (not on the piloted one). Gizmos off = none of them.
+ *   selected authored entity (not on the piloted one). Gizmos off = none of them. C402: on the
+ *   Main Camera while a Live shot drives it the gizmo is greyed, not draggable, with the note
+ *   "Live: <name> drives the camera".
  * - input (scene-view-input.ts): gizmo handles first, then icons (a click selects), then the
  *   meshes; Pilot (pilot.ts) gets the navigation gestures and each frame; Escape leaves it.
  *
  * Plain functions; `gizmoView` keeps what was drawn (input + test hook).
  */
-import type { Mat4 } from '@render-riff/scene';
+import { liveLockNote, type Mat4 } from '@render-riff/scene';
 import { entityItems, selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
@@ -91,6 +93,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     let rotate = null;
     let box = null;
     let target: string | null = null;
+    let locked: string | null = null;
     let icons: typeof gizmoView.icons = [];
     const helpers: HelperLine[] = [];
     const id = selectedId();
@@ -104,6 +107,8 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
       if (t && settings.state.tool === 'rotate') rotate = rotateLayout(vc, t.position, t.basis);
       else if (t) layout = gizmoLayout(vc, t.position, t.basis);
       target = t?.id ?? null;
+      // C402: the Main Camera while a Live shot drives it: greyed, not draggable, with the note
+      locked = t ? liveLockNote(scene, appSceneRegistry, t.id) : null;
       // the cameras where the Game view has them this frame (runtime poses)
       const at = new Map<string, V3>();
       for (const v of c.camera?.cameras ?? []) {
@@ -126,6 +131,8 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     gizmoView.icons = icons;
     gizmoView.helpers = helpers;
     gizmoView.target = target;
+    gizmoView.locked = locked;
+    if (locked) gizmoView.hover = null;
     if (!g) return;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     // V401: Gizmos off = no transform gizmo / selection box / helpers / icons either
@@ -138,6 +145,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
       selected: id,
       hover: gizmoView.hover,
       active: gizmoView.active,
+      locked,
     });
   };
 
@@ -146,6 +154,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     root: el,
     send: (i) => sendStage3({ type: 'scene.input', input: i }),
     hit: (at) => {
+      if (gizmoView.locked) return null; // C402: a press goes to the icons / meshes
       if (gizmoView.rotate) return hitRing(gizmoView.rotate, at);
       return gizmoView.layout ? hitGizmo(gizmoView.layout, at) : null;
     },
@@ -156,6 +165,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
       const worlds = sceneWorlds(s.doc.scene, s.doc.runtime);
       const id = selectedId();
       if (id === pilot.id) return null;
+      if (id !== null && liveLockNote(s.doc.scene, appSceneRegistry, id) !== null) return null;
       const t = gizmoTargetOf(s.doc.scene, worlds, id, settings.state.space);
       if (!t) return null;
       if (!isRingHandle(handle)) return beginGizmoMove(s, t, handle, ray, worlds);
@@ -225,6 +235,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     gizmoView.icons = [];
     gizmoView.helpers = [];
     gizmoView.target = null;
+    gizmoView.locked = null;
     gizmoView.hover = null;
     gizmoView.active = null;
   };

@@ -16,7 +16,9 @@
  *   moves the view with it. Leaving (Escape in the tab, the button / command again, the actor
  *   deleted or a new scene) restores the Scene view's fov; the camera stays where it is.
  * - A runtime-driven actor (the iPhone Camera: its transform follows the capture) cannot be
- *   piloted (`pilotTargetOf` gives the reason).
+ *   piloted (`pilotTargetOf` gives the reason). C402: nor the Main Camera while its Live names a
+ *   shot (reason "Live: <name> drives the camera"; Align to View refuses it too); with Live empty
+ *   piloting the Main Camera moves the Game view.
  * - **Align to View** (`sceneView.alignToView`): the selected authored actor's transform becomes the
  *   current Scene view camera's pose (position + rotation, scale kept): one undo step.
  *
@@ -25,6 +27,7 @@
 import {
   DEFAULT_CAMERA_FOV,
   drivenBy,
+  liveLockNote,
   type Entity,
   type Mat4,
   type Scene,
@@ -65,6 +68,9 @@ export function pilotTargetOf(
     registry.actors.get(e.actor.type)?.camera !== undefined || e.actor.type === 'camera';
   if (!isCamera && e.actor.type !== 'light') return { ok: false, reason: PILOT_REASON_NONE };
   if (drivenBy(registry, e) !== undefined) return { ok: false, reason: PILOT_REASON_DRIVEN };
+  // C402: while a Live shot drives the Main Camera, piloting it would move nothing on screen
+  const lock = liveLockNote(scene, registry, e.id);
+  if (lock !== null) return { ok: false, reason: lock };
   if (e.actor.type === 'light') return { ok: true, fov: PILOT_LIGHT_FOV };
   const fov = e.actor.data['fov'];
   return {
@@ -320,6 +326,7 @@ export function alignToView(
   if (id === null || !cam || !isAuthored(s.doc.scene, id)) return false;
   const e = s.doc.scene.entities.find((x) => x.id === id)!;
   if (drivenBy(registry, e) !== undefined) return false;
+  if (liveLockNote(s.doc.scene, registry, id) !== null) return false; // C402
   const c2w = frameCameraToWorld(cam);
   const parent = e.parent === null ? null : worldOf(s, e.parent);
   const tr = c2w && transformForPose(e, parent, c2w);

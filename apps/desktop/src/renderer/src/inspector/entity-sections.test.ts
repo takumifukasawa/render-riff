@@ -136,6 +136,31 @@ describe('entitySectionSpecs', () => {
     ]);
   });
 
+  it('C402: the Main Camera under a Live shot: a Live note row first in Transform, rows read-only', () => {
+    const r = getComponentSections();
+    const s = legacyDefaultScene(); // Main Camera live on the iPhone Camera
+    const main = s.entities.find((e) => e.id === 'main-camera')!;
+    const t = entitySectionSpecs(main, r, appSceneRegistry, s)[1]!;
+    expect(t.id).toBe('entity-transform');
+    expect(t.rows.map((x) => x.key)).toEqual([
+      'transform-live-lock',
+      'transform-position',
+      'transform-rotation',
+      'transform-scale',
+    ]);
+    expect(t.entity.lock).toBe('Live: iPhone Camera drives the camera');
+    // Live empty (the C402 default scene): no note, editable
+    const d = defaultScene();
+    const own = entitySectionSpecs(
+      d.entities.find((e) => e.id === 'main-camera')!,
+      r,
+      appSceneRegistry,
+      d,
+    )[1]!;
+    expect(own.rows[0]!.key).toBe('transform-position');
+    expect(own.entity.lock).toBeUndefined();
+  });
+
   it('Entity (type header, name, Add Component), Transform, the actor, then components', () => {
     const e = { ...cube, components: { output: { camera: null, resolution: '1080p', scale: 1 } } };
     const specs = entitySectionSpecs(e, reg(), appSceneRegistry);

@@ -2,14 +2,14 @@
  * EDITOR window (C401, decision 0015 "Live choice"): the camera commands. Each sets the rendering
  * Camera's Live (one scene edit = one undo step; saved with the scene, synced to the output):
  *
- * - `camera.next` (V in the stage-3 view / Scene view, Mod+Shift+V anywhere): the next enabled
- *   virtual camera in hierarchy order (wraps).
+ * - `camera.next` (V in the stage-3 view / Scene view, Mod+Shift+V anywhere): C402: the next of
+ *   [none (the Main Camera's own view), the enabled shots (virtual cameras) in hierarchy order],
+ *   wrapping.
  * - `camera.previous` (Mod+Alt+Shift+V): the previous one.
- * - `camera.live` (args `{ name }`: an entity name, else id; palette / buttons / MIDI later): that
- *   virtual camera.
+ * - `camera.live` (args `{ name }`: an entity name, else id, or `none` = clear Live; palette /
+ *   buttons / MIDI later): that shot.
  *
- * They replace the old phone / free switch (`stage3.input` `viewSwitch`, removed): with the default
- * scene (iPhone Camera + Orbit Camera) next / previous toggle between the two as V did. MIDI drives
+ * They replace the old phone / free switch (`stage3.input` `viewSwitch`, removed). MIDI drives
  * params only (midi/targets.config.json had no view switch), so no MIDI config changes.
  * Disabled while a drag holds the scene (R412) or when there is nothing to switch to.
  *

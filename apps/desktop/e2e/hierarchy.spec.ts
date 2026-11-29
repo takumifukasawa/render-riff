@@ -261,7 +261,7 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
       expect(await entity(output, 'iphone-camera')).toBeUndefined();
       const liveOf = async () => (await entity(output, 'main-camera'))!.actor.data['live'];
       const liveBefore = await liveOf();
-      expect(liveBefore).toBe('orbit-camera');
+      expect(liveBefore).toBeNull(); // C402: Live empty = the Main Camera's own view
       await editor.getByTestId('hierarchy-add').click();
       await editor.getByTestId('hierarchy-add-iphone').click();
       await expect

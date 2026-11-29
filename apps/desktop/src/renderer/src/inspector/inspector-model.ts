@@ -78,6 +78,8 @@ export type SectionSpec = {
     driven?: string;
     sectionType?: string;
     warnings?: readonly string[];
+    /** C402: the Main Camera's Live note (Transform read-only, Clear Live). */
+    lock?: string;
   };
 };
 

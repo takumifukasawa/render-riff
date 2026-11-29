@@ -56,8 +56,7 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
       'particles',
       'grid',
       'sun', // T414: the default directional light (the cubes are deferred-lit)
-      'main-camera', // C401: the default cameras (S401: no iPhone in the default scene)
-      'orbit-camera',
+      'main-camera', // C402: the Main Camera with its Orbit (no Orbit Camera, no iPhone: S401)
       'post-process', // P401: the Post Process Volume
     ]);
 

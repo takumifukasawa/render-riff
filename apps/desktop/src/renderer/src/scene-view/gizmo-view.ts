@@ -37,6 +37,8 @@ export type GizmoView = {
   target: string | null;
   hover: ToolHandle | null;
   active: ToolHandle | null;
+  /** C402: the gizmo is locked (greyed, not draggable) with this note, else null. */
+  locked: string | null;
 };
 
 export const gizmoView: GizmoView = {
@@ -49,6 +51,7 @@ export const gizmoView: GizmoView = {
   target: null,
   hover: null,
   active: null,
+  locked: null,
 };
 
 /** The view camera for the shown frame over the picture box (null without either). */

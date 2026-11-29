@@ -35,9 +35,12 @@ const sceneState = (p: Page) =>
   ) as Promise<SceneStateView | null>;
 const apply = (p: Page, ops: SceneOp[]) =>
   p.evaluate((o) => window.__renderRiffTest!.scene!.apply!(o), ops);
-/** C401: the Main Camera's Live (a scene edit in the editor): the iPhone or the Orbit Camera. */
+/**
+ * C401: the Main Camera's Live (a scene edit in the editor): the iPhone Camera, or (C402) none =
+ * the Main Camera's own view (its Orbit: the old free camera).
+ */
 async function setLive(editor: Page, output: Page, mode: 'phone' | 'free'): Promise<void> {
-  const live = mode === 'phone' ? 'iphone-camera' : 'orbit-camera';
+  const live = mode === 'phone' ? 'iphone-camera' : null;
   await apply(editor, [
     { op: 'set', id: 'main-camera', path: ['actor', 'data', 'live'], value: live },
   ]);

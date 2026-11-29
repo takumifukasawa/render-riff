@@ -2,26 +2,29 @@
  * C401 (decision 0015 "Cameras", "Live choice", "Blend and background"): the Game view's camera
  * from the scene's camera actors, evaluated once per output frame. Pure (no GPU, no DOM).
  *
- * - **Main Camera** = the first Camera actor in hierarchy order. It copies the transform + lens of
- *   its live virtual camera and blends when that changes.
- * - **Live choice**: the Camera's `live` when it is usable; else the first usable virtual camera
- *   in hierarchy order; else the Camera's own transform + lens. No Camera actor at all: a fixed
- *   default view (the old free camera's default orbit around the origin). Usable = enabled, known
- *   (not Missing) and, for a capture camera (the iPhone Camera), the capture system is on (an
- *   enabled iPhone Source) and a capture pose exists that is fresh (a frame within
+ * - **Main Camera** = the first Camera actor in hierarchy order. C402 (decision 0015 Q87): it is
+ *   the camera: with `live` empty (null) the Game view is its own runtime pose (its authored
+ *   transform, or its Orbit / Follow) + its own lens. While `live` names a usable shot (a virtual
+ *   camera: Virtual Camera / iPhone Camera) it blends to that shot's pose + lens.
+ * - **Live choice**: the Camera's `live` when it is usable, else the Camera's OWN view (C402: an
+ *   unusable live no longer falls to the next virtual camera in hierarchy order). No Camera actor
+ *   at all: a fixed default view (the old free camera's default orbit around the origin). Usable =
+ *   enabled, known (not Missing) and, for a capture camera (the iPhone Camera), the capture system
+ *   is on (an enabled iPhone Source) and a capture pose exists that is fresh (a frame within
  *   CAPTURE_STALE_MS). So a stopped clip / disabled source never leaves the game camera frozen.
  * - **Runtime poses** (the output's runtime transforms; never saved, never in the editor's
  *   document, decision 0014 Q31): a `driven: 'capture'` actor (iPhone Camera) takes the capture
  *   pose; an Orbit component orbits its target's position (null = the origin) at distance / yaw /
- *   pitch (numbers or params) with `lag` smoothing; a Follow component takes the target's pose x
+ *   pitch (numbers or params) with `lag` smoothing (C402: target null = the entity's own authored
+ *   position, so moving the actor moves the pivot; the authored transform stays the base); a Follow component takes the target's pose x
  *   the entity's own local transform (offset) with position / rotation lag. Others: the authored
  *   world matrix (scale stripped). A target cycle falls back to the authored pose.
  * - **Blend**: switching to X blends from the current view over X's `blendIn` (null = the
- *   Camera's `blend`) with smoothstep(weight) (camera-rig.ts `blendCameraViews`). Back to the camera
+ *   Camera's `blend`; back to the Camera's own view: the Camera's `blend`) with smoothstep(weight) (camera-rig.ts `blendCameraViews`). Back to the camera
  *   it came from mid-way reverses (weight 1 - w, at the new camera's rate, as the old phone / free
  *   switch did); to a third one blends from the frozen in-between view.
  * - **Background**: a view's background weight is 1 for a capture-driven camera (iPhone Camera or a
- *   Follow chain to it: `captureDriven`), else 0; blended like the pose. It is the real-image
+ *   Follow chain to it: `captureDriven`; also the Main Camera's own view when it Follows one), else 0; blended like the pose. It is the real-image
  *   background's opacity (CameraFrame.firstPersonWeight).
  */
 import {
@@ -62,7 +65,7 @@ import {
   type Vec3,
 } from './mat4';
 
-/** The Camera's own transform (live unusable, no usable virtual camera). */
+/** The Camera's own view (live empty or unusable): its runtime pose + lens. */
 export const SELF_VIEW = '@self';
 /** No Camera actor in the scene: the fixed default view. */
 export const DEFAULT_VIEW = '@default';
@@ -84,6 +87,8 @@ export type SceneCameras = {
   revision: number;
   registry: SceneRegistry | null;
   camera: Entity | null;
+  /** The Camera's own view composites with the real image (it Follows the iPhone Camera). */
+  cameraComposited: boolean;
   virtuals: Virtual[];
   byId: Map<string, Entity>;
   /** Authored world matrices (both layers). */
@@ -113,6 +118,7 @@ export function createSceneCameras(): SceneCameras {
     revision: -1,
     registry: null,
     camera: null,
+    cameraComposited: false,
     virtuals: [],
     byId: new Map(),
     world: new Map(),
@@ -150,6 +156,7 @@ export function syncSceneCameras(
     : { version: src.scene.version, entities: [...src.scene.entities, ...src.runtime.entities] };
   const list = sceneCameraList(scene, registry);
   s.camera = list.cameras[0] ?? null;
+  s.cameraComposited = s.camera !== null && captureDriven(scene, registry, s.camera.id);
   s.virtuals = list.virtuals.map((v) => ({
     ...v,
     composited: captureDriven(scene, registry, v.entity.id),
@@ -200,9 +207,9 @@ function orbitPose(
   visiting: Set<string>,
 ): Mat4 {
   const target = typeof c['target'] === 'string' ? poseOf(s, c['target'], f, visiting) : null;
-  const pivot: [number, number, number] = target
-    ? [target[12]!, target[13]!, target[14]!]
-    : [0, 0, 0];
+  // C402: no target = around the actor's own authored position (the origin for the defaults)
+  const base = target ?? s.world.get(e.id) ?? mat4();
+  const pivot: [number, number, number] = [base[12]!, base[13]!, base[14]!];
   const want = {
     yaw: animatable(c, 'yaw', DEFAULT_ORBIT.yaw, f.resolveParam),
     pitch: Math.max(
@@ -306,14 +313,16 @@ function usable(v: Virtual, f: SceneCamerasFrame): boolean {
   return f.captureOn && f.capture.pose !== null && f.capture.fresh;
 }
 
-/** The camera the Main Camera should show now (an entity id, SELF_VIEW or DEFAULT_VIEW). */
+/**
+ * The view the Main Camera should show now (an entity id, SELF_VIEW or DEFAULT_VIEW): its usable
+ * `live`, else its own view (C402; no hierarchy-order fallback any more).
+ */
 export function effectiveLive(s: SceneCameras, f: SceneCamerasFrame): string {
-  const first = s.virtuals.find((v) => usable(v, f))?.entity.id;
   if (!s.camera) return DEFAULT_VIEW;
   const live = cameraLive(s.camera);
   const v = live === null ? undefined : s.virtuals.find((x) => x.entity.id === live);
   if (v && usable(v, f)) return v.entity.id;
-  return first ?? SELF_VIEW;
+  return SELF_VIEW;
 }
 
 function lensView(c2w: Mat4, d: JsonObject, aspect: number, background: number): CameraView {
@@ -341,7 +350,8 @@ function viewOf(s: SceneCameras, id: string, f: SceneCamerasFrame): CameraView |
   if (id === DEFAULT_VIEW) return defaultView(f.aspect);
   if (id === SELF_VIEW) {
     if (!s.camera) return defaultView(f.aspect);
-    return lensView(rigid(s.world.get(s.camera.id) ?? mat4()), s.camera.actor.data, f.aspect, 0);
+    const pose = poseOf(s, s.camera.id, f)!;
+    return lensView(pose, s.camera.actor.data, f.aspect, s.cameraComposited ? 1 : 0);
   }
   const v = s.virtuals.find((x) => x.entity.id === id);
   if (!v) return null;
@@ -376,6 +386,7 @@ export function updateSceneCameras(
   s.poses = new Map();
   s.views = new Map();
   // movers update once per frame, also when their camera is not the live one (lag continuity)
+  if (s.camera) poseOf(s, s.camera.id, f);
   for (const v of s.virtuals) poseOf(s, v.entity.id, f);
   for (const v of s.virtuals) {
     if (v.kind === 'capture' && !(f.captureOn && f.capture.pose !== null)) continue;
@@ -425,11 +436,14 @@ function currentView(s: SceneCameras, f: SceneCamerasFrame): CameraView {
   return blendCameraViews(from, to, b.w);
 }
 
-/** The live camera's Orbit params (Game view mouse / keys write them): ids by field, or null. */
+/**
+ * The Orbit params of the view blended to (Game view mouse / keys write them; C402: the Main
+ * Camera's own Orbit while its own view shows): ids by field, or null.
+ */
 export function liveOrbitParams(
   s: SceneCameras,
 ): { yaw: string | null; pitch: string | null; distance: string | null } | null {
-  const id = s.blend.to;
+  const id = s.blend.to === SELF_VIEW ? (s.camera?.id ?? null) : s.blend.to;
   const e = id === null ? undefined : s.byId.get(id);
   const c = e?.components[ORBIT_COMPONENT];
   if (!c || !componentEnabled(c)) return null;
@@ -445,8 +459,8 @@ const DRAG_DEG_PER_PX = 0.005 / DEG;
 const KEY_YAW_DEG = 0.08 / DEG;
 
 /**
- * Game view input (C401, decision 0015 "Orbit": the app's default input): writes the LIVE camera's
- * Orbit params. Left drag = yaw / pitch, wheel = distance (x e^(0.001 deltaY)), A / D = yaw, W / S
+ * Game view input (C401, decision 0015 "Orbit": the app's default input): writes the Orbit params
+ * of the view shown (the Main Camera's own Orbit with Live empty, C402; else the live shot's). Left drag = yaw / pitch, wheel = distance (x e^(0.001 deltaY)), A / D = yaw, W / S
  * = distance (-dolly m). A field given as a literal (not a param) is left alone: the mouse steers
  * params only (MIDI / timeline / palette drive the same ones). Pan, Q / E and F do nothing here.
  * True when a param changed.
