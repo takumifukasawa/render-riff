@@ -545,7 +545,7 @@ describe('engine service (engine side of the protocol)', () => {
     await tick();
     expect(s.monitors.map((m) => m.m.name)).toEqual(['scene', 'game']);
     expect(state().open).toEqual({ game: true, scene: true });
-    expect(state().scene).toEqual({ post: true, scale: 0.5, divisor: 2 });
+    expect(state().scene).toEqual({ post: true, scale: 0.5, divisor: 2, gizmos: true });
     expect(canvasOutputSurfaces(s.surfaces, 'sceneMonitor')).toBe(s.monitors[0]!.m.canvas);
     expect(canvasOutputSurfaces(s.surfaces, 'gameMonitor')).toBe(s.monitors[1]!.m.canvas);
     // scene monitor DOM input -> `scene.input` protocol messages (free camera, keys on its window)
@@ -572,7 +572,7 @@ describe('engine service (engine side of the protocol)', () => {
     expect(s.monitors[1]!.close).toHaveBeenCalled();
     expect(state().open).toEqual({ game: false, scene: false });
     // divisor 0 is invalid: kept at 2
-    expect(state().scene).toEqual({ post: false, scale: 0.25, divisor: 2 });
+    expect(state().scene).toEqual({ post: false, scale: 0.25, divisor: 2, gizmos: true });
   });
 
   it('R401: monitors cannot be opened while the stage-3 view is closed and close with it', async () => {

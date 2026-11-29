@@ -1,22 +1,16 @@
 /**
- * Overlay pass (slot `overlay`) of the stage-3 check view: ground grid + world axes + capture
- * frustum (lines, depth-tested without write, so real foreground hides them) and the T302 depth
- * test pattern (points, no depth: they sit exactly on the real surfaces and would z-fight the
- * background). Points show in the debug `points` view or away from first person, fading in as the
- * background fades out.
+ * Overlay pass (slot `overlay`) of the stage-3 check view, drawn inside the scene before post
+ * (V401: CONTENT only, so the Game view shows it): the `grid` entities' ground grids (lines,
+ * depth-tested without write, so real foreground hides them) and the T302 depth test pattern
+ * (points, no depth: they sit exactly on the real surfaces and would z-fight the background).
+ * Points show in the debug `points` view or away from first person, fading in as the background
+ * fades out (a debug view: they stay in the game view under that view; V401 decision). The
+ * editor-only helpers (helper grid, world axes, capture frustum) are NOT here: helper-pass.ts
+ * draws them in the Scene view after post.
  */
 import { beginLoadPass, type FrameContext, type FrameTargets, type Pass } from '../pipeline/pass';
-import {
-  addAxes,
-  addFrustum,
-  addGrid,
-  LINE_VERTEX_FLOATS,
-  createLineBuilder,
-  vertexCountLineBuilder,
-  toFloat32LineBuilder,
-} from './geometry';
+import { addGrid, LINE_VERTEX_FLOATS, createLineBuilder } from './geometry';
 import { LINES_WGSL, POINTS_WGSL } from './shaders';
-import type { Intrinsics } from '../camera/conventions';
 
 const GRID_COLS = 128;
 const GRID_ROWS = 96;
@@ -28,16 +22,11 @@ const BLEND: GPUBlendState = {
 };
 
 export interface OverlayInputs {
-  /** Intrinsics of the latest capture (frustum gizmo), null before the first frame. */
-  captureIntrinsics(): Intrinsics | null;
   /** Debug `points` view forces the test pattern on. */
   forcePoints(): boolean;
-  /**
-   * SC02: one ground grid per matrix (the enabled `grid` entities' world matrices; empty = none).
-   * Default: one grid at the world origin.
-   */
+  /** SC02: one ground grid per matrix (the enabled `grid` entities' world matrices; empty = none). */
   grids?(): readonly ArrayLike<number>[];
-  /** SC02: the capture source entity is on (frustum gizmo + depth test points). Default true. */
+  /** SC02: the capture source entity is on (depth test points). Default true. */
   capture?(): boolean;
 }
 export type OverlayPass = Pass & {
@@ -81,6 +70,13 @@ export function createOverlayPass(inputs: OverlayInputs): OverlayPass {
     destroy: () => destroyOverlayPass(self),
   };
   return self;
+}
+
+/** The overlay's line data: one grid per `grid` entity matrix, nothing else (V401). */
+export function buildOverlayLines(grids: readonly ArrayLike<number>[] | undefined): number[] {
+  const lb = createLineBuilder();
+  if (grids) for (const m of grids) addGrid(lb, undefined, undefined, m);
+  return lb.data;
 }
 
 export function prepareOverlayPass(self: OverlayPass, ctx: FrameContext): void {
@@ -161,23 +157,16 @@ export function prepareOverlayPass(self: OverlayPass, ctx: FrameContext): void {
     self.bindKey = key;
   }
 
-  const lb = createLineBuilder();
-  const grids = self.inputs.grids?.();
-  if (grids) for (const m of grids) addGrid(lb, undefined, undefined, m);
-  else addGrid(lb);
-  addAxes(lb);
-  const capture = self.inputs.capture?.() ?? true;
-  const cap = self.inputs.captureIntrinsics();
-  if (capture && cam.hasCapture && cap)
-    addFrustum(lb, cam.captureCameraToWorld, cap, 1 - cam.firstPersonWeight);
-  self.lineCount = Math.min(MAX_LINE_VERTICES, vertexCountLineBuilder(lb));
+  const lines = buildOverlayLines(self.inputs.grids?.());
+  self.lineCount = Math.min(MAX_LINE_VERTICES, lines.length / LINE_VERTEX_FLOATS);
   device.queue.writeBuffer(
     self.lineBuf!,
     0,
-    toFloat32LineBuilder(lb),
+    new Float32Array(lines),
     0,
     self.lineCount * LINE_VERTEX_FLOATS,
   );
+  const capture = self.inputs.capture?.() ?? true;
 
   const force = self.inputs.forcePoints();
   self.showPoints = capture && (force || cam.firstPersonWeight < 1);

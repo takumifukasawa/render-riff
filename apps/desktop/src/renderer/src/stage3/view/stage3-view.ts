@@ -109,6 +109,7 @@ import { srgbColorToLinear } from '@render-riff/gpu-pass';
 import type { CaptureTextures, Pass } from '../pipeline/pass';
 import { clampTargetSize, shouldDropFrame } from './frame-guards';
 import { attachInput, type Stage3Action } from './input';
+import { createHelperPass } from './helper-pass';
 import { createOverlayPass } from './overlay-pass';
 import {
   GRAPH_DEPTH,
@@ -511,12 +512,23 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
   );
   self.passes.add(
     createOverlayPass({
-      captureIntrinsics: () => captureIntrinsicsCameraRig(self.rig),
       forcePoints: () => getParam(self.background, 'debug') === 'points',
       grids: () => self.systems.grids,
       capture: () => self.systems.capture,
     }),
     { scene: true },
+  );
+  // V401: editor-only helpers, Scene view only, after post (queue `hud`), never in the game view
+  self.removers.push(
+    addPassRenderHost(
+      o.host,
+      createHelperPass({
+        views: [SCENE_VIEW],
+        gizmos: () => self.scene_?.settings().gizmos ?? true,
+        capture: () => self.systems.capture,
+        intrinsics: () => captureIntrinsicsCameraRig(self.rig),
+      }),
+    ),
   );
   return self;
 }
