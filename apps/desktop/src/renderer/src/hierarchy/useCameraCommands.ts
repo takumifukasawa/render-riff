@@ -9,8 +9,9 @@
  * - `camera.live` (args `{ name }`: an entity name, else id, or `none` = clear Live; palette /
  *   buttons / MIDI later): that shot.
  *
- * They replace the old phone / free switch (`stage3.input` `viewSwitch`, removed). MIDI drives
- * params only (midi/targets.config.json had no view switch), so no MIDI config changes.
+ * They replace the old phone / free switch (`stage3.input` `viewSwitch`, removed). MIDI (RV04): the
+ * triggers `camera.switch.next` / `.previous` (host/camera-triggers.ts; `camera.live` needs a name,
+ * so it is palette-only); buttons: the Main Camera inspector's Switch row.
  * Disabled while a drag holds the scene (R412) or when there is nothing to switch to.
  *
  * Dev: VITE_CAMERA_VIEW_AUTOSWITCH_MS=N runs `camera.next` every N ms (screenshots of both
@@ -22,6 +23,7 @@ import { getWindowCommands, useCommand } from '../commands/window-commands';
 import { getEditorScene } from '../scene/scene-boot';
 import { stepCameraLive } from '../scene/scene-edits';
 import { editorSceneBusy } from '../scene/scene-store';
+import { getEngineClient } from '../host/engine-client';
 
 /** Dev: VITE_CAMERA_VIEW_AUTOSWITCH_MS=N runs camera.next every N ms. */
 const AUTOSWITCH_MS = Number(import.meta.env['VITE_CAMERA_VIEW_AUTOSWITCH_MS'] ?? 0);
@@ -63,6 +65,15 @@ export function useCameraCommands(): void {
       if (s && name) stepCameraLive(s, { name });
     },
     (args) => idle() !== null && nameOf(args) !== null,
+  );
+  // RV04: the output's MIDI triggers (`camera.switch.next` / `.previous`) arrive as events
+  useEffect(
+    () =>
+      getEngineClient().on('camera.request', (e) => {
+        if (e.action === 'next' || e.action === 'previous')
+          execCommand(getWindowCommands(), `camera.${e.action}`);
+      }),
+    [],
   );
   useEffect(() => {
     if (!(AUTOSWITCH_MS > 0)) return;

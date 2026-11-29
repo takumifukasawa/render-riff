@@ -84,6 +84,7 @@ import {
 import { createParticlesResetTrigger, pollParticlesResetTrigger } from './particles-reset';
 import { createSceneRestartTrigger, pollSceneRestartTrigger } from './scene-restart';
 import { createPlayTriggers, pollPlayTriggers } from './play-triggers';
+import { createCameraTriggers, pollCameraTriggers } from './camera-triggers';
 import {
   createGameTabOutput,
   linkGameTabOutput,
@@ -798,6 +799,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     endpoint.emit({ type: 'scene.restarted' });
   };
   const playTriggers = createPlayTriggers();
+  const cameraTriggers = createCameraTriggers();
   const requestPlay = (action: PlayAction, from: string) => {
     if (editorLinked) {
       endpoint.emit({ type: 'play.request', action });
@@ -865,6 +867,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         sceneRestart: sceneRestart.set,
         // P404: `play.*` triggers too; Edit pauses the behaviours
         playTriggers: playTriggers.set,
+        // RV04: `camera.switch.*` triggers too
+        cameraTriggers: cameraTriggers.set,
         behavioursPaused: () => !playing,
       });
       // A new runtime starts from its defaults: bring back the saved / last known values.
@@ -989,11 +993,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   registerParamSet(panicRegistry, sceneRestart.set);
   // P404: MIDI -> `play.*` (triggers, host/play-triggers.ts), same registry
   registerParamSet(panicRegistry, playTriggers.set);
+  // RV04: MIDI -> `camera.switch.*` (triggers, host/camera-triggers.ts), same registry
+  registerParamSet(panicRegistry, cameraTriggers.set);
   const panicTargets = DEFAULT_MIDI_TARGETS.map((t) =>
     t?.startsWith('panic.') ||
     t?.startsWith('particles.') ||
     t?.startsWith('scene.') ||
-    t?.startsWith('play.')
+    t?.startsWith('play.') ||
+    t?.startsWith('camera.switch.')
       ? t
       : null,
   );
@@ -1003,6 +1010,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     if (pollParticlesResetTrigger(particlesReset)) resetParticles('MIDI');
     if (pollSceneRestartTrigger(sceneRestart)) requestPlay('restart', 'MIDI');
     for (const a of pollPlayTriggers(playTriggers)) requestPlay(a, 'MIDI');
+    // RV04: the editor owns the scene (Live is a scene edit): hand the step over
+    for (const action of pollCameraTriggers(cameraTriggers)) {
+      if (editorLinked) endpoint.emit({ type: 'camera.request', action });
+      else console.warn(`[engine] camera.${action} (MIDI): no editor linked, ignored`);
+    }
   });
 
   // --- monitor windows + scene view (T421) ---------------------------------------------------

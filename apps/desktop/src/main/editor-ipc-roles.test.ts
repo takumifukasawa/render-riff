@@ -54,7 +54,6 @@ describe('editor-only channels (V03)', () => {
   for (const ch of [
     CHANNELS.uiLayoutLoad,
     CHANNELS.uiLayoutSave,
-    CHANNELS.assetsListLuts,
     CHANNELS.projectListTree,
     CHANNELS.sceneLoad,
     CHANNELS.sceneSave,
@@ -68,7 +67,7 @@ describe('editor-only channels (V03)', () => {
     });
   }
 
-  it('the editor window can load / save the layout and list the LUTs', async () => {
+  it('the editor window can load / save the layout', async () => {
     expect(await call(CHANNELS.uiLayoutLoad, editor)).toEqual(defaultUiLayoutState());
     await call(CHANNELS.uiLayoutSave, editor, {
       ...defaultUiLayoutState(),
@@ -77,7 +76,6 @@ describe('editor-only channels (V03)', () => {
     // The normalised state is written, not the raw payload (finding: extra keys bypassed the cap).
     const text = readFileSync(join(userData, 'ui-layout.json'), 'utf8');
     expect(JSON.parse(text)).toEqual(defaultUiLayoutState());
-    expect(await call(CHANNELS.assetsListLuts, editor)).toEqual([]);
   });
 
   it('P404: the editor reads / writes the Play settings (persisted); a bad value is refused', async () => {

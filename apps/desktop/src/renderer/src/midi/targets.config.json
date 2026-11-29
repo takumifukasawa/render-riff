@@ -52,6 +52,8 @@
     "scene.restart",
     "play.toggle",
     "play.standalone",
-    "play.stop"
+    "play.stop",
+    "camera.switch.next",
+    "camera.switch.previous"
   ]
 }

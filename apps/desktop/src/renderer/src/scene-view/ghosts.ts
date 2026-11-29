@@ -1,7 +1,8 @@
 /**
  * EDITOR window, Scene view tab (C403, decision 0015 Q97): the ghost of the authored pose.
  *
- * The output window is the always-playing Standalone: behaviours move actors there (an Orbit or a
+ * The output window runs the behaviours only while Play is on (P404 / Q110, superseding Q97's
+ * always-playing Standalone; Edit pauses them and draws no ghosts): behaviours move actors there (an Orbit or a
  * Follow on any actor, the iPhone Camera's capture pose), while the editor edits the authored
  * scene. For an actor whose pose a behaviour drives THIS frame, the Scene view draws its live pose
  * normally (the icon / frustum where it renders from) and its authored pose as a ghost (a

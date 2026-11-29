@@ -59,7 +59,6 @@ export const CHANNELS = {
   uiLayoutLoad: 'ui-layout:load',
   uiLayoutSave: 'ui-layout:save',
   /** U05: editor -> main, the `.cube` LUTs under the sketches root (Assets panel). Editor only. */
-  assetsListLuts: 'assets:list-luts',
   /** PJ03: editor -> main, the project folder's tree (Project panel). Read-only. Editor only. */
   projectListTree: 'project:list-tree',
   /**

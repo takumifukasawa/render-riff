@@ -2,6 +2,7 @@ import { createPanic } from '../host/panic';
 import { createParticlesResetTrigger } from '../host/particles-reset';
 import { createSceneRestartTrigger } from '../host/scene-restart';
 import { createPlayTriggers } from '../host/play-triggers';
+import { createCameraTriggers } from '../host/camera-triggers';
 import {
   getParam,
   createParamRegistry,
@@ -32,6 +33,7 @@ describe('MIDI-bindable params (R404 post, R416 particles.reset, C403 scene.rest
     registerParamSet(reset, createParticlesResetTrigger().set);
     registerParamSet(reset, createSceneRestartTrigger().set);
     registerParamSet(reset, createPlayTriggers().set); // P404
+    registerParamSet(reset, createCameraTriggers().set); // RV04
     const resetIds = listParams(reset)
       .filter((p) => p.decl.midi === true)
       .map((p) => p.id);
@@ -41,6 +43,8 @@ describe('MIDI-bindable params (R404 post, R416 particles.reset, C403 scene.rest
       'play.toggle',
       'play.standalone',
       'play.stop',
+      'camera.switch.next',
+      'camera.switch.previous',
     ]);
     expect([...MIDI_BINDABLE_TARGETS].sort()).toEqual([...midiIds, ...resetIds].sort());
     expect(MIDI_BINDABLE_TARGETS).toContain('grade.user0');

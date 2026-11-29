@@ -11,9 +11,7 @@ import {
   type SketchChange,
   createSketchFiles,
   disposeSketchFiles,
-  listLutsSketchFiles,
   loadSketchFiles,
-  MAX_LISTED_LUTS,
   watchSketchFiles,
   saveSketchFiles,
 } from './sketch-files';
@@ -207,42 +205,8 @@ describe('SketchFiles', () => {
   });
 });
 
-describe('listLutsSketchFiles (U05 Assets panel)', () => {
-  it('lists <sketch>/<name>.cube one level under the root, sorted; nothing else', async () => {
-    await mkdir(join(root, 'default'), { recursive: true });
-    await mkdir(join(root, 'looks', 'nested'), { recursive: true });
-    await mkdir(join(root, 'bad name'), { recursive: true });
-    await writeFile(join(root, 'default', 'warm.cube'), 'x');
-    await writeFile(join(root, 'default', 'acceleration.glsl'), 'x');
-    await writeFile(join(root, 'looks', 'cold.cube'), 'xy');
-    await writeFile(join(root, 'looks', 'A.cube'), 'x');
-    await writeFile(join(root, 'looks', 'nested', 'deep.cube'), 'x');
-    await writeFile(join(root, 'looks', 'bad name.cube'), 'x');
-    await writeFile(join(root, 'bad name', 'x.cube'), 'x');
-    await writeFile(join(root, 'top.cube'), 'x');
-    await mkdir(join(root, 'looks', 'dir.cube'));
-    expect(await listLutsSketchFiles(files)).toEqual([
-      { path: 'default/warm.cube', bytes: 1 },
-      { path: 'looks/A.cube', bytes: 1 },
-      { path: 'looks/cold.cube', bytes: 2 },
-    ]);
-  });
-
-  it('skips symlinks (paths stay inside the sketch folders)', async () => {
-    const { symlink } = await import('node:fs/promises');
-    const outside = await mkdtemp(join(tmpdir(), 'outside-'));
-    try {
-      await writeFile(join(outside, 'secret.cube'), 'x');
-      await mkdir(join(root, 'a'));
-      await symlink(join(outside, 'secret.cube'), join(root, 'a', 'link.cube'));
-      await symlink(outside, join(root, 'linked'));
-      expect(await listLutsSketchFiles(files)).toEqual([]);
-    } finally {
-      await rm(outside, { recursive: true, force: true });
-    }
-  });
-
-  it('loading a LUT refuses a symlinked file or sketch folder, like the list (V03)', async () => {
+describe('LUT loading (V03)', () => {
+  it('loading a LUT refuses a symlinked file or sketch folder (V03)', async () => {
     const { symlink } = await import('node:fs/promises');
     const outside = await mkdtemp(join(tmpdir(), 'outside-'));
     try {
@@ -264,13 +228,5 @@ describe('listLutsSketchFiles (U05 Assets panel)', () => {
     } finally {
       await rm(outside, { recursive: true, force: true });
     }
-  });
-
-  it('an absent root lists nothing; the list is capped', async () => {
-    expect(await listLutsSketchFiles(createSketchFiles(join(root, 'missing')))).toEqual([]);
-    await mkdir(join(root, 'many'));
-    for (let i = 0; i < MAX_LISTED_LUTS + 5; i++)
-      await writeFile(join(root, 'many', `l${String(i).padStart(4, '0')}.cube`), '');
-    expect((await listLutsSketchFiles(files)).length).toBe(MAX_LISTED_LUTS);
   });
 });

@@ -766,6 +766,28 @@ function registerCameraSections(r: ComponentSectionRegistry<EntityRowRender>): v
         ),
       },
       {
+        key: 'camera-step',
+        label: 'Switch',
+        keywords: ['next', 'previous', 'cycle', 'virtual camera'],
+        render: (ctx) => (
+          <span className="flex w-full min-w-0 items-center gap-2">
+            {(['previous', 'next'] as const).map((which) => (
+              <button
+                key={which}
+                type="button"
+                className={buttonClass(false)}
+                data-testid={`inspector-camera-${which}`}
+                disabled={ctx.readOnly}
+                title={`camera.${which} (cycles none + the enabled shots, hierarchy order)`}
+                onClick={() => execCommand(getWindowCommands(), `camera.${which}`)}
+              >
+                {which === 'next' ? 'Next' : 'Previous'}
+              </button>
+            ))}
+          </span>
+        ),
+      },
+      {
         key: 'camera-blend',
         label: 'Blend (s)',
         keywords: ['transition', 'default'],

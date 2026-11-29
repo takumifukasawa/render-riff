@@ -65,7 +65,6 @@ describe('project-file IPC stays inside projectRoot() (PJ01)', () => {
     expect(await call(CHANNELS.sketchLoad, 'default')).toMatch(/vec3 acceleration/);
     await call(CHANNELS.sketchSave, 'sdf', 'float map(vec3 p) { return 1.0; }', 'ring.glsl');
     await call(CHANNELS.sceneSave, 'main', defaultScene());
-    expect(await call(CHANNELS.assetsListLuts)).toEqual([]);
     expect(walk(project)).toEqual([
       'default/acceleration.glsl',
       'project.json',

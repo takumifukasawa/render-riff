@@ -82,6 +82,7 @@ describe('entitySectionSpecs', () => {
     const cam = entitySectionSpecs(by('main-camera'), r, appSceneRegistry);
     expect(cam[2]!.rows.map((x) => x.key)).toEqual([
       'camera-live',
+      'camera-step',
       'camera-blend',
       'camera-fov',
       'camera-near',
