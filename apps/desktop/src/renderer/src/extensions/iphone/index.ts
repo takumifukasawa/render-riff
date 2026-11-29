@@ -31,6 +31,16 @@ export type IphoneSourceData = { enabled: boolean };
 export type IphoneCameraData = { enabled: boolean; blendIn: number | null };
 
 export function registerIphoneExtension(r: SceneRegistry): void {
+  // S401: Add > Input > iPhone adds the Source and the Camera together (the default scene has
+  // neither). The members stay in the menu too (Input > iPhone Source, Camera > iPhone Camera).
+  registerAddPreset(r, {
+    id: 'iphone',
+    label: 'iPhone',
+    group: 'Input',
+    owner: IPHONE_EXTENSION,
+    actor: IPHONE_SOURCE_ACTOR,
+    members: ['iphone-source', 'iphone-camera'],
+  });
   registerActorType(r, {
     id: IPHONE_SOURCE_ACTOR,
     label: 'iPhone Source',

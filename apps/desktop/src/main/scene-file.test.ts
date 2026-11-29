@@ -19,7 +19,7 @@ import {
   postVolumeValues,
   type Scene,
 } from '@render-riff/scene';
-import { DEFAULT_SCENE_V1 } from '@render-riff/scene/src/fixtures-v1';
+import { DEFAULT_SCENE_V1, legacyDefaultScene } from '@render-riff/scene/src/fixtures-v1';
 import { readSceneFile, sceneBackupPath, scenePath, writeSceneFile } from './scene-file';
 
 const dirs: string[] = [];
@@ -61,7 +61,12 @@ describe('scene file (SC01)', () => {
     writeFileSync(path, v1);
     const logs: string[] = [];
     const r = await readSceneFile(path, 'main', noLastGood, (m) => logs.push(m));
-    expect(r).toEqual({ name: 'main', scene: defaultScene(), origin: 'file', migratedFrom: 1 });
+    expect(r).toEqual({
+      name: 'main',
+      scene: legacyDefaultScene(),
+      origin: 'file',
+      migratedFrom: 1,
+    });
     expect(readFileSync(path, 'utf8')).toBe(v1); // the editor's save replaces it, not the load
     expect(readFileSync(`${path}.v1`, 'utf8')).toBe(v1);
     expect(logs.join('\n')).toMatch(/version 1: migrated/);

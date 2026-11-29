@@ -41,6 +41,7 @@ import {
   isAddPreset,
   moveOp,
   newEntityId,
+  presetOf,
   topLevelIds,
   uniqueName,
   type DropTarget,
@@ -96,17 +97,24 @@ function transact<T>(
 export function addEntity(s: EditorScene, kind: string, parent: string | null): string | null {
   if (!isAddPreset(kind)) return null;
   const p = parent !== null && isAuthored(s.doc.scene, parent) ? parent : null;
+  const preset = presetOf(kind)!;
+  // S401: a bundle adds each member as its own entity in one step; a plain preset is its own member
+  const members = (preset.members ?? [kind]).filter(isAddPreset);
+  if (members.length === 0) return null;
   const taken = allIds(s);
-  const d = defaultIdOf(kind);
-  const id = d !== null && !taken.has(d) ? d : newEntityId((x) => taken.has(x));
+  const names = s.doc.scene.entities.map((e) => e.name);
+  const entities = members.map((m) => {
+    const d = defaultIdOf(m);
+    const id = d !== null && !taken.has(d) ? d : newEntityId((x) => taken.has(x));
+    taken.add(id);
+    const name = uniqueName(baseNameOf(m), names);
+    names.push(name);
+    return entityOfPreset(m, id, name, p);
+  });
   const base = baseNameOf(kind);
-  const name = uniqueName(
-    base,
-    s.doc.scene.entities.map((e) => e.name),
-  );
   return transact(s, `Add ${base}`, null, () => {
-    applyEditorScene(s, { op: 'add', entities: [entityOfPreset(kind, id, name, p)] });
-    return id;
+    applyEditorScene(s, { op: 'add', entities });
+    return entities[0]!.id;
   });
 }
 

@@ -2,6 +2,7 @@
 // buffer reuse), the systems the scene switches (particles / grid / capture source), the draw
 // gate, and the mesh pass's uploads on a fake device.
 import { srgbToLinear } from '@render-riff/gpu-pass';
+import { legacyDefaultScene } from '@render-riff/scene/src/fixtures-v1';
 import {
   applySceneOp,
   defaultScene,
@@ -113,14 +114,18 @@ describe('scene systems (SC02)', () => {
     expect(s).toMatchObject({ particles: true, capture: true });
     expect(s.grids).toHaveLength(1);
     expect(syncSceneSystems(s, mirror(defaultScene(), emptyScene(), 5))).toBe(true);
-    expect(s).toMatchObject({ particles: true, capture: true, revision: 5 });
+    // S401: no iPhone Source in the default scene: the capture system is off until it is added
+    expect(s).toMatchObject({ particles: true, capture: false, revision: 5 });
+    expect(syncSceneSystems(s, mirror(legacyDefaultScene(), emptyScene(), 6))).toBe(true);
+    expect(s).toMatchObject({ particles: true, capture: true, revision: 6 });
+    syncSceneSystems(s, mirror(defaultScene(), emptyScene(), 5));
     expect(Array.from(s.grids[0]!)).toEqual([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
     expect(syncSceneSystems(s, mirror(defaultScene(), emptyScene(), 5))).toBe(false);
   });
 
   it('presence + enabled switch each system; the grid entity places the grid', () => {
     const s = createSceneSystems();
-    let sc = defaultScene();
+    let sc = legacyDefaultScene();
     const set = (id: string, path: (string | number)[], value?: unknown) =>
       (sc = applySceneOp(sc, { op: 'set', id, path, value }).scene);
     set(DEFAULT_ENTITY_IDS.grid, ['actor', 'data', 'enabled'], false);

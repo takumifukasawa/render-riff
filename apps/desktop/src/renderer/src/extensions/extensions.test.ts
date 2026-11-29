@@ -47,6 +47,11 @@ describe('built-in extensions (A401)', () => {
       'Camera',
       'Input',
     ]);
+    // S401: the bundle (Input > iPhone) is first in Input and lists existing presets as members
+    const input = presetGroups(r).find((g) => g.group === 'Input')!.presets;
+    expect(input.map((p) => p.id)).toEqual(['iphone', 'iphone-source']);
+    expect(input[0]!.members).toEqual(['iphone-source', 'iphone-camera']);
+    for (const m of input[0]!.members!) expect(r.presets.some((p) => p.id === m)).toBe(true);
     const e = presetEntity(
       r,
       r.presets.find((p) => p.id === 'iphone-source')!,

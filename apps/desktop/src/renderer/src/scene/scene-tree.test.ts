@@ -1,11 +1,11 @@
 // SC03: the Hierarchy's pure part: tree rows, names, ids, duplicate (id remap), moves (reparent
 // rules, cycles refused) and arrow-key navigation.
+import { legacyDefaultScene } from '@render-riff/scene/src/fixtures-v1';
 import { describe, expect, it } from 'vitest';
 import {
   applySceneOp,
   buildIndex,
   DEFAULT_ENTITY_IDS,
-  defaultScene,
   entitiesProblem,
   traverse,
   type Entity,
@@ -70,7 +70,7 @@ describe('treeRows icons and Missing (A401)', () => {
       {
         version: 4,
         entities: [
-          ...defaultScene().entities,
+          ...legacyDefaultScene().entities,
           e('c'),
           { ...e('h'), actor: { type: 'hologram', data: {} } },
         ],

@@ -88,6 +88,13 @@ export type AddPreset = {
    * type's default data + its required components (C401: Orbit Camera = Virtual Camera + Orbit).
    */
   make?: () => { transform?: Transform; data?: JsonObject; components?: Entity['components'] };
+  /**
+   * S401: a bundle. The item adds one entity per member preset (ids of other presets, in this
+   * order, each with its own name / reserved id rules) as ONE undoable step; the first member is
+   * selected. `actor` / `sub` only give the menu icon. Add > Input > iPhone = iPhone Source +
+   * iPhone Camera; neither changes the Main Camera's Live.
+   */
+  members?: readonly string[];
 };
 
 type ActorEntry = Omit<ActorTypeDef, 'subTypes'> & { subTypes: ActorSubTypeDef[] };
