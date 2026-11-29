@@ -6,7 +6,9 @@ import {
   createInProcessPorts,
   createInProcessTransport,
   messagePortEndpoint,
+  withTransfer,
 } from './transport';
+import type { GraphCapture } from '@render-riff/render-graph';
 
 const quiet = { warn: () => {}, error: () => {} };
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -266,5 +268,37 @@ describe('MessagePort transport (T411: editor <-> output window)', () => {
     expect(r.revision).toBe(4);
     client.close();
     ch.port1.close();
+  });
+
+  it('D401: a reply registered with withTransfer moves its buffers (detached on the engine side)', async () => {
+    const ch = new MessageChannel();
+    const endpoint = createEngineEndpoint(quiet);
+    let sent: ArrayBuffer | null = null;
+    endpoint.handle('frameDebugger.capture', () => {
+      const data = new Float32Array([4, 1, 0, 1]).buffer;
+      sent = data;
+      const res = { snapshots: [{ data }] } as unknown as GraphCapture;
+      return withTransfer(res, [data]);
+    });
+    endpoint.connect(messagePortEndpoint(ch.port2));
+    const client = createEngineClient(messagePortEndpoint(ch.port1));
+    const r = await client.request('frameDebugger.capture', {});
+    expect([...new Float32Array(r.snapshots[0]!.data)]).toEqual([4, 1, 0, 1]);
+    expect(sent!.byteLength).toBe(0); // transferred, not copied
+    client.close();
+    ch.port1.close();
+  });
+
+  it('D401: the in-process transport transfers too', async () => {
+    const { client, endpoint } = createInProcessTransport({ log: quiet });
+    let sent: ArrayBuffer | null = null;
+    endpoint.handle('frameDebugger.capture', () => {
+      const data = new ArrayBuffer(16);
+      sent = data;
+      return withTransfer({ snapshots: [{ data }] } as unknown as GraphCapture, [data]);
+    });
+    const r = await client.request('frameDebugger.capture', {});
+    expect(r.snapshots[0]!.data.byteLength).toBe(16);
+    expect(sent!.byteLength).toBe(0);
   });
 });

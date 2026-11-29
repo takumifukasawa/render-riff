@@ -18,6 +18,7 @@
  */
 import type { FieldStats } from '@render-riff/field';
 import type { ParamValue } from '@render-riff/params';
+import type { GraphCapture } from '@render-riff/render-graph';
 import type { Scene, SceneLayer, SceneOp } from '@render-riff/scene';
 import type { FreeParticlesStats } from '@render-riff/vfx';
 import type { EditorDiagnostic } from '../editor/diagnostics';
@@ -133,6 +134,18 @@ export interface EngineRequests {
   'function.apply': { req: { id: string; text: string }; res: FunctionApplied };
   /** Respawn the shader compiler (after it gave up). */
   'compiler.restart': { req: Record<string, never>; res: { ok: true } };
+  /**
+   * D401 Frame Debugger: record ONE frame of the game view on the output side (render-graph
+   * capture.ts) and reply with it; the snapshot buffers travel in the reply's transfer list
+   * (transport `withTransfer`). Rejects when nothing renders (no game view) within the timeout.
+   */
+  'frameDebugger.capture': { req: FrameCaptureRequest; res: GraphCapture };
+}
+
+/** D401: what to capture (default: every pass, snapshots at ~480 rows). */
+export interface FrameCaptureRequest {
+  /** "Full size": only this target after this pass, at full resolution. */
+  only?: { pass: string; resource: string };
 }
 export type EngineRequestType = keyof EngineRequests;
 
