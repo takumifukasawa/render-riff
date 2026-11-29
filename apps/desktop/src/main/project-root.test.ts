@@ -1,0 +1,176 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve, sep } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { newProject, serializeProjectFile } from '../shared/project';
+import {
+  ensureProjectFile,
+  insideProject,
+  projectPath,
+  resolveProjectRoot,
+  switchProject,
+} from './project-root';
+import { projectsPath, readProjectsSync } from './projects-file';
+
+const base = { userData: '/u', appPath: '/repo/apps/desktop', last: null, isDir: () => true };
+const sample = join('/repo/apps/desktop', '..', '..', 'sketches');
+const abs = resolve('/tmp/rr-sketches');
+
+const dirs: string[] = [];
+const tmp = (prefix = 'rr-project-') => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  dirs.push(d);
+  return d;
+};
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+describe('resolveProjectRoot (PJ01)', () => {
+  it('dev default is the sample project <repo>/sketches', () => {
+    expect(resolveProjectRoot({ ...base, packaged: false, env: {} })).toEqual({
+      root: sample,
+      source: 'sample',
+    });
+  });
+  it('an unpackaged build honours RENDER_RIFF_SKETCH_ROOT (absolute only), before the last project', () => {
+    const last = resolve('/p/last');
+    expect(
+      resolveProjectRoot({ ...base, last, packaged: false, env: { RENDER_RIFF_SKETCH_ROOT: abs } }),
+    ).toEqual({ root: abs, source: 'override' });
+    for (const bad of ['', 'relative/dir']) {
+      expect(
+        resolveProjectRoot({ ...base, packaged: false, env: { RENDER_RIFF_SKETCH_ROOT: bad } })
+          .root,
+      ).toBe(sample);
+    }
+  });
+  it('a packaged app ignores the variable and falls back to userData/sketches', () => {
+    expect(
+      resolveProjectRoot({ ...base, packaged: true, env: { RENDER_RIFF_SKETCH_ROOT: abs } }),
+    ).toEqual({ root: join('/u', 'sketches'), source: 'app-data' });
+  });
+  it('the last opened project wins over the fallback when it is still a folder', () => {
+    const last = resolve('/p/last');
+    for (const packaged of [false, true]) {
+      expect(resolveProjectRoot({ ...base, last, packaged, env: {} })).toEqual({
+        root: last,
+        source: 'last',
+      });
+      // gone (moved / deleted / unplugged drive): the fallback
+      expect(
+        resolveProjectRoot({ ...base, last, packaged, env: {}, isDir: () => false }).source,
+      ).toBe(packaged ? 'app-data' : 'sample');
+    }
+    expect(resolveProjectRoot({ ...base, last: 'relative', packaged: false, env: {} }).source).toBe(
+      'sample',
+    );
+  });
+});
+
+describe('projectPath / insideProject: nothing resolves outside the root', () => {
+  const root = resolve('/p/root');
+  it('accepts paths inside', () => {
+    expect(projectPath(root, 'scenes', 'main.scene.json')).toBe(
+      join(root, 'scenes', 'main.scene.json'),
+    );
+    expect(insideProject(root, join(root, 'a', 'b'))).toBe(true);
+  });
+  it('refuses the root itself, parents, siblings with a shared prefix and absolute segments', () => {
+    for (const segs of [
+      ['..'],
+      ['..', 'x'],
+      ['a', '..', '..', 'x'],
+      ['/etc/passwd'],
+      [resolve('/p/root-evil/x')],
+      ['.'],
+      [''],
+    ]) {
+      expect(() => projectPath(root, ...segs), segs.join('|')).toThrow(/outside the project/);
+    }
+    expect(insideProject(root, root)).toBe(false);
+    expect(insideProject(root, `${root}-evil${sep}x`)).toBe(false);
+    expect(insideProject(root, resolve('/p'))).toBe(false);
+  });
+});
+
+describe('ensureProjectFile', () => {
+  it('a folder without project.json gets one named after the folder', async () => {
+    const parent = tmp();
+    const root = join(parent, 'My Show');
+    mkdirSync(root);
+    const r = await ensureProjectFile(root, () => {});
+    expect(r).toEqual({ project: newProject('My Show'), created: true });
+    expect(readFileSync(join(root, 'project.json'), 'utf8')).toBe(
+      serializeProjectFile(newProject('My Show')),
+    );
+    // second open reads it back
+    expect(await ensureProjectFile(root, () => {})).toEqual({
+      project: newProject('My Show'),
+      created: false,
+    });
+  });
+  it('creates a missing root folder (packaged userData/sketches on first start)', async () => {
+    const root = join(tmp(), 'sketches');
+    expect((await ensureProjectFile(root, () => {})).created).toBe(true);
+    expect(existsSync(join(root, 'project.json'))).toBe(true);
+  });
+  it('a bad project.json is never overwritten: logged, the folder name is used', async () => {
+    const root = tmp('rr-bad-');
+    writeFileSync(join(root, 'project.json'), '{ broken');
+    const logs: string[] = [];
+    const r = await ensureProjectFile(root, (m) => logs.push(m));
+    expect(r.created).toBe(false);
+    expect(r.problem).toMatch(/not JSON/);
+    expect(r.project.name).toMatch(/^rr-bad-/);
+    expect(readFileSync(join(root, 'project.json'), 'utf8')).toBe('{ broken');
+    expect(logs.join('\n')).toMatch(/project\.json/);
+  });
+});
+
+describe('switchProject (setProjectRoot, 0016: switching relaunches)', () => {
+  it('writes project.json, records the project as last / recent, drops the override and relaunches', async () => {
+    const userData = tmp('rr-ud-');
+    const folder = join(tmp(), 'Next');
+    mkdirSync(folder);
+    const env: Record<string, string | undefined> = { RENDER_RIFF_SKETCH_ROOT: '/x' };
+    let relaunched = 0;
+    await switchProject(folder, { userData, env, relaunch: () => relaunched++, log: () => {} });
+    expect(relaunched).toBe(1);
+    expect(env['RENDER_RIFF_SKETCH_ROOT']).toBeUndefined();
+    expect(existsSync(join(folder, 'project.json'))).toBe(true);
+    expect(readProjectsSync(projectsPath(userData))).toEqual({ last: folder, recent: [folder] });
+    // and the next start resolves to it
+    expect(
+      resolveProjectRoot({
+        packaged: true,
+        userData,
+        appPath: '/a',
+        env,
+        last: readProjectsSync(projectsPath(userData)).last,
+        isDir: (p) => existsSync(p),
+      }),
+    ).toEqual({ root: folder, source: 'last' });
+  });
+  it('refuses a relative path or a missing folder, without relaunching or recording', async () => {
+    const userData = tmp('rr-ud-');
+    let relaunched = 0;
+    const deps = { userData, env: {}, relaunch: () => relaunched++, log: () => {} };
+    await expect(switchProject('rel/dir', deps)).rejects.toThrow(/absolute/);
+    await expect(switchProject(join(userData, 'missing'), deps)).rejects.toThrow(/not a folder/);
+    writeFileSync(join(userData, 'file'), 'x');
+    await expect(switchProject(join(userData, 'file'), deps)).rejects.toThrow(/not a folder/);
+    expect(relaunched).toBe(0);
+    expect(existsSync(projectsPath(userData))).toBe(false);
+  });
+});
+
+describe("the repo's sketches/ is the sample project", () => {
+  it('has a tracked, valid project.json named "Sample"', async () => {
+    const root = join(import.meta.dirname, '..', '..', '..', '..', 'sketches');
+    const text = readFileSync(join(root, 'project.json'), 'utf8');
+    expect(text).toBe(serializeProjectFile(newProject('Sample')));
+    const r = await ensureProjectFile(root, () => {});
+    expect(r).toEqual({ project: newProject('Sample'), created: false });
+  });
+});

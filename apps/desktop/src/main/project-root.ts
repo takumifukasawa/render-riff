@@ -1,0 +1,146 @@
+/**
+ * The project folder (PJ01, decision 0016): where the work lives (shaders, scenes, SDF maps, LUTs,
+ * `project.json`). Every file IPC that reads or writes project files is rooted at the one folder
+ * `projectRoot()` (main/project.ts) resolves once per app run (switching relaunches the app).
+ *
+ * Resolution, first match wins:
+ *   1. unpackaged build + absolute RENDER_RIFF_SKETCH_ROOT (e2e / dev override; a packaged app
+ *      ignores it)
+ *   2. the last opened project recorded in `<userData>/projects.json`, if it is still a folder
+ *   3. fallback: dev = the repo's `sketches/` (the sample project; dev runs keep writing there as
+ *      before, its `scenes/` / `sdf/` / `vfx-*` are gitignored); packaged = `<userData>/sketches`
+ *      (until PJ02's project picker)
+ */
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import {
+  MAX_PROJECT_FILE_BYTES,
+  PROJECT_FILE,
+  newProject,
+  parseProjectFile,
+  projectNameFromFolder,
+  serializeProjectFile,
+  type Project,
+} from '../shared/project';
+import {
+  projectsPath,
+  readProjectsSync,
+  recordOpenedProject,
+  writeProjects,
+} from './projects-file';
+
+export const PROJECT_ROOT_ENV = 'RENDER_RIFF_SKETCH_ROOT';
+
+export type ProjectRootSource = 'override' | 'last' | 'sample' | 'app-data';
+
+export function resolveProjectRoot(opts: {
+  packaged: boolean;
+  userData: string;
+  appPath: string;
+  env: Record<string, string | undefined>;
+  /** `projects.json` `last` (null = none). */
+  last: string | null;
+  isDir: (path: string) => boolean;
+}): { root: string; source: ProjectRootSource } {
+  if (!opts.packaged) {
+    const override = opts.env[PROJECT_ROOT_ENV];
+    if (override !== undefined && override !== '' && isAbsolute(override))
+      return { root: override, source: 'override' };
+  }
+  if (opts.last !== null && isAbsolute(opts.last) && opts.isDir(opts.last))
+    return { root: opts.last, source: 'last' };
+  if (opts.packaged) return { root: join(opts.userData, 'sketches'), source: 'app-data' };
+  // dev: app path is apps/desktop
+  return { root: join(opts.appPath, '..', '..', 'sketches'), source: 'sample' };
+}
+
+/** True when `path` is strictly inside `root` (not the root itself, not a sibling `root-x`). */
+export function insideProject(root: string, path: string): boolean {
+  const rel = relative(resolve(root), resolve(path));
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+}
+
+/**
+ * `<root>/<segments...>`, refused when it resolves outside the project folder (defence in depth
+ * under the per-IPC name checks: sketch / file / scene names never contain separators).
+ */
+export function projectPath(root: string, ...segments: string[]): string {
+  const p = join(root, ...segments);
+  if (segments.some((s) => isAbsolute(s)) || !insideProject(root, p))
+    throw new Error(`path outside the project folder refused: ${segments.join('/')}`);
+  return p;
+}
+
+export type ProjectOpen = {
+  project: Project;
+  /** project.json was missing and has been written. */
+  created: boolean;
+  /** project.json exists but could not be used (left untouched; the folder name is used). */
+  problem?: string;
+};
+
+/**
+ * Open a project folder: create it when missing, read `project.json`, write one (named after the
+ * folder) when there is none. A file that cannot be used is never overwritten (it may be a newer
+ * build's): it is logged and the folder name stands in.
+ */
+export async function ensureProjectFile(
+  root: string,
+  log: (msg: string) => void = (m) => console.log(m),
+): Promise<ProjectOpen> {
+  await mkdir(root, { recursive: true });
+  const file = join(root, PROJECT_FILE);
+  const fallback = (problem: string): ProjectOpen => {
+    log(`[project] ${file} ${problem}: using the folder name (the file is left as it is)`);
+    return { project: newProject(projectNameFromFolder(root)), created: false, problem };
+  };
+  let text: string;
+  try {
+    const { size } = await stat(file);
+    if (size > MAX_PROJECT_FILE_BYTES)
+      return fallback(`is too large (${size} bytes, limit ${MAX_PROJECT_FILE_BYTES})`);
+    text = await readFile(file, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT')
+      return fallback(`could not be read (${String(e)})`);
+    const project = newProject(projectNameFromFolder(root));
+    try {
+      // `wx`: never replace a file another process wrote meanwhile
+      await writeFile(file, serializeProjectFile(project), { encoding: 'utf8', flag: 'wx' });
+    } catch (we) {
+      if ((we as NodeJS.ErrnoException).code === 'EEXIST') return ensureProjectFile(root, log);
+      throw we;
+    }
+    log(`[project] wrote ${file} (name "${project.name}")`);
+    return { project, created: true };
+  }
+  const r = parseProjectFile(text);
+  if (!r.ok) return fallback(`is unusable: ${r.problem}`);
+  return { project: r.project, created: false };
+}
+
+/**
+ * Switch to another project folder (`setProjectRoot`, used by PJ02's File > Open): the folder must
+ * exist; it gets a project.json when it has none, is recorded as the last / most recent project in
+ * `<userData>/projects.json`, and the app relaunches (0016: no in-place switch). The e2e / dev
+ * override is dropped from the environment the relaunched app inherits, so it opens the recorded
+ * project.
+ */
+export async function switchProject(
+  folder: string,
+  deps: {
+    userData: string;
+    env: Record<string, string | undefined>;
+    relaunch: () => void;
+    log?: (msg: string) => void;
+  },
+): Promise<void> {
+  if (!isAbsolute(folder)) throw new Error(`project folder must be absolute: ${folder}`);
+  const st = await stat(folder).catch(() => null);
+  if (!st?.isDirectory()) throw new Error(`project folder is not a folder: ${folder}`);
+  await ensureProjectFile(folder, deps.log);
+  const file = projectsPath(deps.userData);
+  await writeProjects(file, recordOpenedProject(readProjectsSync(file), folder));
+  delete deps.env[PROJECT_ROOT_ENV];
+  deps.relaunch();
+}

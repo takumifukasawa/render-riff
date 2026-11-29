@@ -2,7 +2,7 @@ import { app, ipcMain, type BrowserWindow } from 'electron';
 import { CHANNELS } from '../shared/channels';
 import { assertSketchLoad, assertSketchSave } from '../shared/ipc-validation';
 import { guardedHandle } from './ipc-guard';
-import { resolveSketchRoot } from './sketch-root';
+import { projectRoot } from './project';
 import {
   createSketchFiles,
   loadSketchFiles,
@@ -19,22 +19,13 @@ import {
   isWatchedSketchFile,
 } from './sketch-watch-limits';
 
-/** The sketch folder in use (also the "project folder" of the per-project layout hook). */
-export function sketchRoot(): string {
-  return resolveSketchRoot({
-    packaged: app.isPackaged,
-    userData: app.isPackaged ? app.getPath('userData') : '',
-    appPath: app.getAppPath(),
-    env: process.env,
-  });
-}
-
 /** Register sketch IPC once at startup; call `watchFor` per window. */
 export function registerSketchIpc(): {
   watchFor(win: BrowserWindow): void;
   load(name: string): Promise<string>;
 } {
-  const files = createSketchFiles(sketchRoot());
+  // PJ01: sketch folders (`<project>/<sketch>/<file>`) and LUTs live in the project folder
+  const files = createSketchFiles(projectRoot());
   // Non-default files (the editable functions of T309) are watched from their first load, per
   // sending window; the default file is watched by `watchFor` (window creation).
   const watched = new WeakMap<object, WatchLimits>();
@@ -76,7 +67,7 @@ export function registerSketchIpc(): {
     return saveSketchFiles(files, name as string, text as string, file as string | undefined);
   });
   // U05 Assets panel: the LUTs the grade LUT field can load (no arguments: nothing but the
-  // sketches root's own `<sketch>/<name>.cube` files can be listed). Editor only.
+  // project folder's own `<sketch>/<name>.cube` files can be listed). Editor only.
   guardedHandle(ipcMain, CHANNELS.assetsListLuts, () => listLutsSketchFiles(files), ['editor']);
   app.on('will-quit', () => disposeSketchFiles(files));
   return {

@@ -9,6 +9,8 @@ export default tseslint.config(
     ignores: [
       '**/node_modules/**',
       '**/out/**',
+      '**/out-e2e/**',
+      '**/out-package/**',
       '**/dist/**',
       'apps/ios/ios/**',
       'target/**',
