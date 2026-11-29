@@ -25,7 +25,7 @@ HOOKS=$(grep -oE "'__renderRiff[A-Za-z0-9]+'" apps/desktop/src/shared/build-flag
 [ -n "$HOOKS" ] || { echo "no TEST_HOOK_GLOBALS found in apps/desktop/src/shared/build-flags.ts"; exit 1; }
 for H in $HOOKS; do
   PAT="${H}[[:space:]]*=[^=]"
-  if grep -rqE "$PAT" apps/desktop/out/renderer || grep -aqE "$PAT" "$APP/Contents/Resources/app.asar"; then
+  if grep -rqE "$PAT" apps/desktop/out-package/renderer || grep -aqE "$PAT" "$APP/Contents/Resources/app.asar"; then
     echo "packaged renderer bundle installs $H (test hooks were baked in; gate it on a build-time constant, see build-flags.ts)"; exit 1
   fi
 done

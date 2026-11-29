@@ -50,6 +50,7 @@ import { URL } from 'node:url';
 import { register } from 'tsx/esm/api';
 import { _electron as electron } from '@playwright/test';
 import { electronBgExecutable } from './electron-bg.mjs';
+import { e2eLaunchArgs, e2eLaunchEnv } from './e2e-launch.mjs';
 import { judgeRow, TARGET } from './budget-verdict.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -314,10 +315,10 @@ const results = {};
 let electronVersion;
 let canvas;
 const app = await electron.launch({
-  args: ['.', `--user-data-dir=${userData}`],
+  args: e2eLaunchArgs(userData),
   cwd: appDir,
   executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
-  env: { ...process.env, RENDER_RIFF_BACKGROUND: '1' },
+  env: { ...process.env, ...e2eLaunchEnv(appDir), RENDER_RIFF_BACKGROUND: '1' },
 });
 try {
   // T411: two windows. `page` = the OUTPUT window (engine hooks), `editor` = the EDITOR window (keys).

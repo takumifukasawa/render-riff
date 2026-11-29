@@ -28,6 +28,7 @@ import { join, resolve } from 'node:path';
 import { register } from 'tsx/esm/api';
 import { _electron as electron } from '@playwright/test';
 import { electronBgExecutable } from './electron-bg.mjs';
+import { e2eLaunchArgs, e2eLaunchEnv } from './e2e-launch.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const appDir = join(root, 'apps', 'desktop');
@@ -148,10 +149,15 @@ async function processInfo(app) {
 const loads = () => loadavg().map((x) => Number(x.toFixed(2)));
 const results = {};
 const app = await electron.launch({
-  args: ['.', `--user-data-dir=${userData}`],
+  args: e2eLaunchArgs(userData),
   cwd: appDir,
   executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
-  env: { ...process.env, RENDER_RIFF_BACKGROUND: '1', RENDER_RIFF_SKETCH_ROOT: sketchRoot },
+  env: {
+    ...process.env,
+    ...e2eLaunchEnv(appDir),
+    RENDER_RIFF_BACKGROUND: '1',
+    RENDER_RIFF_SKETCH_ROOT: sketchRoot,
+  },
 });
 const log = (row, obj) => console.log(`[SC08] ${row} ${JSON.stringify(obj)}`);
 try {
