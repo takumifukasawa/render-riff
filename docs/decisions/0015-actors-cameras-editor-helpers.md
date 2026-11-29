@@ -50,6 +50,9 @@ Scenes are a flat entity list with components (Unity-like data). PaleGL, the use
 ## Implemented (V401)
 - Helper grid, world axes and capture frustum are the Scene view's `scene-helpers` pass in queue `hud` (after encode, depth-tested against the scene view's depth); `Gizmos` toolbar toggle (editor setting `rr.sceneView.gizmos`, sent as scene setting `gizmos`) hides them and the transform gizmo overlay. The T302 depth test points stay in the in-scene overlay (game view too) as a debug view under `points`. See docs/architecture.md, Editor-only helpers.
 
+## Implemented (V402)
+- Scene view toolbar **View** menu (Lit, Unlit, Wireframe, Buffer Visualization: Base Color, Normal, Roughness, Metallic, Depth, Velocity) and **Show** flags (Bloom, Shadows, Lighting, SDF, Particles; all on). Scene view only: every effect is per view (`View.exclude` / `queues`, a per-view lighting params block and tonemap block, the `scene-view-mode` hud pass), so the game view / output image is bit-identical with any combination (e2e readback). Settings live in `rr.sceneView` (`viewMode`, `flags`), are sent as scene settings and re-sent when the link comes up. Lit with all flags on adds nothing; Wireframe is the only mode with an extra draw (the mode pass), and it exists only while chosen. SDF surfaces show as their proxy box wire in Wireframe. See docs/architecture.md, Scene view modes.
+
 ## Addendum (Q62-Q71, 2026-11-29): features borrowed from UE5 / Unity
 - **Bar**: the app stays thin. Borrow (UE5 first, the design is UE5-like) only what a show or video production needs, built on what exists (params, commands, G-buffer, render graph, Scene view), with no new large subsystem.
 - **Adopted**:
