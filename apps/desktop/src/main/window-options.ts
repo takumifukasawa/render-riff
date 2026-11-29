@@ -1,3 +1,5 @@
+import { TITLE_BAR_OVERLAY, TRAFFIC_LIGHT_POSITION, type TitleBarKind } from '../shared/title-bar';
+
 export type Env = Record<string, string | undefined>;
 
 export function isBackgroundMode(env: Env): boolean {
@@ -105,6 +107,38 @@ export function outputFrameOptions(env: Env, platform: string): OutputFrameOptio
         trafficLights: true,
       }
     : { options: { frame: false, enableLargerThanScreen: true }, trafficLights: false };
+}
+
+export interface EditorFrameOptions {
+  /** BrowserWindow constructor options for the editor's frame (merged under the off-screen ones). */
+  options: {
+    titleBarStyle?: 'hidden';
+    trafficLightPosition?: { x: number; y: number };
+    titleBarOverlay?: { color: string; symbolColor: string; height: number };
+  };
+  /** Which system buttons the page's header makes room for. */
+  kind: TitleBarKind;
+}
+
+/**
+ * The editor window's frame (U11, decision 0013 addendum): the title bar merges into the app
+ * header. macOS foreground: `titleBarStyle: 'hidden'` with the traffic lights centred in the
+ * header row; Windows foreground: `hidden` + `titleBarOverlay` in the dark tokens; everything
+ * else (Linux, and background mode where the window is frameless off-screen) is untouched.
+ */
+export function editorFrameOptions(env: Env, platform: string): EditorFrameOptions {
+  if (isBackgroundMode(env)) return { options: {}, kind: 'none' };
+  if (platform === 'darwin')
+    return {
+      options: { titleBarStyle: 'hidden', trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION } },
+      kind: 'mac',
+    };
+  if (platform === 'win32')
+    return {
+      options: { titleBarStyle: 'hidden', titleBarOverlay: { ...TITLE_BAR_OVERLAY } },
+      kind: 'win',
+    };
+  return { options: {}, kind: 'none' };
 }
 
 /**

@@ -4,11 +4,14 @@
 // never loads the GPU code and the output never loads CodeMirror (host/window-split.test.ts).
 import './index.css';
 import { ROLE_TITLE, roleFromSearch } from '../../shared/app-windows';
+import { titleBarFromSearch } from '../../shared/title-bar';
 import { logPreloadStatus } from './preload-check';
 
 const role = roleFromSearch(location.search);
 document.title = ROLE_TITLE[role];
 document.documentElement.dataset['role'] = role;
+// U11: the editor's title bar merged into the header (the system buttons' side, or 'none')
+document.documentElement.dataset['titlebar'] = titleBarFromSearch(location.search);
 logPreloadStatus();
 // Build-time switch: the soak probes (P01, live/soak-probes.ts) are only reachable through this
 // dynamic import, so a production build contains none of them. They go in before the window's
