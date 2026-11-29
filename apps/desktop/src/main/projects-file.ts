@@ -3,7 +3,7 @@
  * any project): the recently opened project folders (most recent first, at most
  * MAX_RECENT_PROJECTS) and the last one opened, which the next start opens
  * (main/project-root.ts). Only an explicit open (`setProjectRoot`) records a project; the
- * RENDER_RIFF_SKETCH_ROOT override and the fallback sample / userData folder are never recorded.
+ * e2e / dev override variable and the fallback sample / userData folder are never recorded.
  * A corrupt / foreign / newer file reads as empty (the list is rebuilt by the next open).
  */
 import { readFileSync, statSync } from 'node:fs';

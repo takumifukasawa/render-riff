@@ -12,8 +12,8 @@ function assertSceneName(name: unknown): asserts name is string {
 
 /**
  * Scene file IPC (SC01, decision 0014): the editor window owns the authored scene and reads /
- * writes `<sketch folder>/scenes/<name>.scene.json` (the e2e fixtures move the sketch folder with
- * RENDER_RIFF_SKETCH_ROOT). Editor role only (role-checked per channel:
+ * writes `<project folder>/scenes/<name>.scene.json` (PJ01: `root` = main/project.ts
+ * `projectRoot()`; the e2e fixtures move it with the override variable). Editor role only (role-checked per channel:
  * main/editor-ipc-roles.test.ts). A save validates the scene before the disk is touched and writes
  * the serialized envelope, never the raw payload; saves to one file are serialized.
  */

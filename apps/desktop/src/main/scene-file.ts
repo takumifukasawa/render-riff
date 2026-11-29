@@ -14,7 +14,7 @@
  */
 import { constants as fsConstants } from 'node:fs';
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import {
   MAX_SCENE_FILE_BYTES,
   defaultScene,
@@ -25,10 +25,11 @@ import {
   type SceneMigrationInput,
 } from '@render-riff/scene';
 import type { SceneLoadResult } from '../shared/preload-api';
+import { projectPath } from './project-root';
 
 /** `<root>/scenes/<name>.scene.json` (throws on an invalid name). */
 export function scenePath(root: string, name: string): string {
-  return join(root, ...sceneFileName(name).split('/'));
+  return projectPath(root, ...sceneFileName(name).split('/'));
 }
 
 export function sceneBackupPath(path: string): string {

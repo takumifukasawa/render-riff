@@ -2,6 +2,7 @@ import { watch, type FSWatcher } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { MAX_CODE_BYTES } from '../shared/ipc-validation';
+import { projectPath } from './project-root';
 import type { LutFileInfo } from '../shared/preload-api';
 
 export const SKETCH_FILE = 'acceleration.glsl';
@@ -98,13 +99,14 @@ export function createSketchFiles(root: string, debounceMs = 100): SketchFiles {
 
 function dirSketchFiles(self: SketchFiles, name: string): string {
   if (!NAME_RE.test(name)) throw new Error(`invalid sketch name: ${name}`);
-  return join(self.root, name);
+  return projectPath(self.root, name);
 }
 
 function fileSketchFiles(self: SketchFiles, name: string, file: string): string {
   if (file !== SKETCH_FILE && !SKETCH_FILE_RE.test(file))
     throw new Error(`invalid sketch file: ${file}`);
-  return join(dirSketchFiles(self, name), file);
+  dirSketchFiles(self, name); // validates the name
+  return projectPath(self.root, name, file);
 }
 
 /** Bookkeeping key: the plain name for the default file (as before T309), else `name/file`. */

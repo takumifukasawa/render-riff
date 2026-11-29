@@ -39,11 +39,12 @@ beforeAll(async () => {
   registerSenderRole(editor, 'editor');
   registerSenderRole(output, 'output');
   const { registerUiLayoutIpc } = await import('./ui-layout-ipc');
-  const { registerSketchIpc, sketchRoot } = await import('./sketch-files-ipc');
+  const { registerSketchIpc } = await import('./sketch-files-ipc');
+  const { projectRoot } = await import('./project');
   const { registerSceneIpc } = await import('./scene-ipc');
   registerUiLayoutIpc(() => null);
   registerSketchIpc();
-  registerSceneIpc(sketchRoot);
+  registerSceneIpc(projectRoot);
   const { registerPlaySettingsIpc } = await import('./play-settings-ipc');
   registerPlaySettingsIpc();
 });

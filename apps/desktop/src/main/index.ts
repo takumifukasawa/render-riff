@@ -25,7 +25,8 @@ import { installMonitorWindows } from './monitor-windows';
 import { isSmokeMode, runSmoke } from './smoke';
 import { registerLastGoodIpc } from './last-good-ipc';
 import { registerSessionValuesIpc } from './session-values-ipc';
-import { registerSketchIpc, sketchRoot } from './sketch-files-ipc';
+import { registerSketchIpc } from './sketch-files-ipc';
+import { openProjectAtStart, projectRoot } from './project';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
 import { registerSceneIpc } from './scene-ipc';
 import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
@@ -39,12 +40,14 @@ import {
 } from './window-options';
 
 let placer: OutputPlacer | null = null;
+// PJ01: every project-file IPC below is rooted at projectRoot() (main/project.ts)
+void openProjectAtStart();
 const sketchIpc = registerSketchIpc();
 registerPlacementIpc(() => placer);
 registerLastGoodIpc();
 registerSessionValuesIpc();
-registerUiLayoutIpc(sketchRoot);
-registerSceneIpc(sketchRoot);
+registerUiLayoutIpc(projectRoot);
+registerSceneIpc(projectRoot);
 registerPlaySettingsIpc();
 
 // Background launch (agents/tests): no activation, no Dock icon, no focus steal.
