@@ -18,6 +18,7 @@ import { DEFAULT_ENTITY_IDS, type Entity } from '@render-riff/scene';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/play/play-boot';
 import type {} from '../src/renderer/src/game-view/game-tab-boot';
+import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { BASE_GLSL, FAST_GLSL, expect, launchApp, test, type Hook } from './fixtures';
@@ -167,6 +168,90 @@ test('a cube moved during Play is back at its authored pose after Stop; the file
   expect((await state(editor))!.undoDepth).toBe(editDepth); // the Edit history is back
   await page.waitForTimeout(800);
   expect(await fileCube()).toEqual([1, 0.5, 0]);
+});
+
+test('RV02: Stop in the middle of a gizmo drag ends the drag: the authored scene, the history and the file are untouched', async ({
+  hook,
+}) => {
+  test.setTimeout(120_000);
+  const { editor, page, sketchRoot } = hook;
+  const id = 'rv02-drag-cube';
+  const file = join(sketchRoot, 'scenes', 'main.scene.json');
+  const fileT = async () => {
+    const doc = JSON.parse(await readFile(file, 'utf8')) as { scene: { entities: Entity[] } };
+    return doc.scene.entities.find((e) => e.id === id)?.transform.t ?? null;
+  };
+  const tOf = async (p: Page) =>
+    (await state(p))?.scene.entities.find((e) => e.id === id)?.transform.t ?? null;
+  // a cube 3 m in front of the Scene view camera (authored, autosaved in Edit)
+  if (!(await page.evaluate(() => window.__renderRiffStage3 !== undefined))) {
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+  }
+  await activateTab(editor, 'Scene view');
+  await expect
+    .poll(() => editor.getByTestId('scene-view').getAttribute('data-status'), { timeout: 30_000 })
+    .toBe('live');
+  const c2w = (await page.evaluate(() => window.__renderRiffStage3!.sceneCamera()))!;
+  const at: [number, number, number] = [
+    c2w[12]! - 3 * c2w[8]!,
+    c2w[13]! - 3 * c2w[9]!,
+    c2w[14]! - 3 * c2w[10]!,
+  ];
+  await apply(editor, [
+    {
+      op: 'add',
+      entities: [{ ...cube, id, name: 'Drag cube', transform: { ...cube.transform, t: at } }],
+    },
+  ]);
+  await expect.poll(fileT, { timeout: 10_000 }).toEqual(at);
+  const editDepth = (await state(editor))!.undoDepth!;
+
+  await editor.getByTestId('header-play').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(true);
+  await activateTab(editor, 'Scene view');
+  await expect
+    .poll(() => editor.getByTestId('scene-view').getAttribute('data-status'), { timeout: 30_000 })
+    .toBe('live');
+  // pick the cube, grab the X arrow
+  const centre = (await editor.evaluate((w) => window.__renderRiffSceneTab!.clientPoint(w), at))!;
+  await editor.mouse.click(centre.x - 14, centre.y + 14);
+  await expect
+    .poll(async () => (await editor.evaluate(() => window.__renderRiffSceneTab!.gizmo())).target)
+    .toBe(id);
+  await expect
+    .poll(
+      async () =>
+        (await editor.evaluate(() => window.__renderRiffSceneTab!.gizmo())).handles?.x ?? null,
+    )
+    .not.toBeNull();
+  const hx = (await editor.evaluate(() => window.__renderRiffSceneTab!.gizmo())).handles!.x!;
+  const dx = hx.x - centre.x;
+  const dy = hx.y - centre.y;
+  const l = Math.hypot(dx, dy) || 1;
+  const step = (i: number) => ({ x: hx.x + (dx / l) * 6 * i, y: hx.y + (dy / l) * 6 * i });
+  await editor.mouse.move(hx.x, hx.y);
+  await editor.mouse.down();
+  for (let i = 1; i <= 6; i++) await editor.mouse.move(step(i).x, step(i).y);
+  await expect.poll(async () => (await tOf(page))?.[0]).not.toBe(at[0]); // the override moves
+  // Stop (the command path: key / output window / MIDI all end here) while the mouse is held
+  await editor.evaluate(() => window.__renderRiffPlay!.run('stop'));
+  await expect.poll(() => outputPlaying(hook)).toBe(false);
+  // keep dragging, then release
+  for (let i = 7; i <= 14; i++) await editor.mouse.move(step(i).x, step(i).y);
+  await editor.mouse.up();
+  await hook.waitFrames(10);
+  expect(await tOf(editor)).toEqual(at); // the authored scene is untouched
+  await expect.poll(() => tOf(page)).toEqual(at);
+  const st = (await state(editor))!;
+  expect(st.undoDepth).toBe(editDepth); // the rest of the drag recorded no undo step
+  expect(st.canRedo).toBe(false);
+  await page.waitForTimeout(1200); // past the autosave debounce (400 ms)
+  expect(await fileT()).toEqual(at); // and nothing was written
+  await apply(editor, [{ op: 'remove', id }]);
+  await activateTab(editor, 'Game view');
 });
 
 test('a shader applied during Play survives Stop', async ({ hook }) => {

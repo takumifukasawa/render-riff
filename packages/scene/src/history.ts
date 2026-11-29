@@ -267,6 +267,9 @@ export function beginPlaySceneDoc(doc: SceneDoc): ScenePlayState {
  * scene and the Edit history come back as they were when Play began.
  */
 export function endPlaySceneDoc(doc: SceneDoc, play: ScenePlayState): void {
+  // an open transaction is cancelled: it edited the override, which is dropped with it (no
+  // rollback needed). A drag that keeps going sees its transaction gone and edits nothing more
+  // (apps/desktop scene-edits.ts `beginValueDrag`).
   doc.open = null;
   doc.scene = play.authored;
   doc.runtime = emptyScene();
