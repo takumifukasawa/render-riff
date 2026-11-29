@@ -53,6 +53,7 @@ const placement = (o: Partial<PlacementState> = {}): PlacementState => ({
   settings: { choice: { kind: 'beside' }, alwaysOnTop: false } as PlacementState['settings'],
   target: 'beside',
   displayIndex: null,
+  visible: false,
   fellBack: false,
   background: false,
   manual: 'auto' as PlacementState['manual'],

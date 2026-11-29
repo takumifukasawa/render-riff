@@ -211,7 +211,11 @@ export function nextWindowedBounds(
 const sameRect = (a: Rect, b: Rect) =>
   a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
-export function placementState(i: PlacementInput, plan: PlacementPlan): PlacementState {
+export function placementState(
+  i: PlacementInput,
+  plan: PlacementPlan,
+  visible = false,
+): PlacementState {
   return {
     displays: displayChoices(i.displays),
     settings: i.settings,
@@ -221,6 +225,7 @@ export function placementState(i: PlacementInput, plan: PlacementPlan): Placemen
     background: i.background,
     manual: i.manual?.mode ?? 'auto',
     fullscreen: i.background ? i.manual?.mode === 'fullscreen' : plan.target === 'display',
+    visible,
   };
 }
 
@@ -244,6 +249,8 @@ export interface PlacerWindow {
   /** macOS, hidden title bar only (T423): the traffic lights, shown while windowed. */
   setWindowButtonVisibility?(visible: boolean): void;
   showInactive(): void;
+  /** P404: hidden = not on any display (it keeps rendering: `backgroundThrottling: false`). */
+  hide(): void;
   setAlwaysOnTop(flag: boolean, level?: 'screen-saver'): void;
   setVisibleOnAllWorkspaces(visible: boolean, o?: { visibleOnFullScreen?: boolean }): void;
 }
@@ -269,6 +276,10 @@ const SCREEN_EVENTS: readonly PlacerScreenEvent[] = [
 export interface OutputPlacer {
   /** Apply the current settings now; `show` = showInactive() when the window is hidden. */
   place(show?: boolean): PlacementState;
+  /** P404: Play Standalone / Window menu: place and show the window (inactive). */
+  show(): PlacementState;
+  /** P404: hide the window (the world keeps running and rendering). */
+  hide(): PlacementState;
   state(): PlacementState;
   set(next: PlacementSettings): PlacementState;
   /** T423: manual borderless fullscreen toggle (see `decideToggle`). */
@@ -319,6 +330,10 @@ export function createOutputPlacer(o: {
     };
   };
   let disposed = false;
+  const visibleNow = (): boolean => {
+    const w = o.getWindow();
+    return !!w && !w.isDestroyed() && w.isVisible();
+  };
   const place = (show = false): PlacementState => {
     if (disposed) return last ?? placementState(input(), decidePlacement(input()));
     const inp = input();
@@ -345,7 +360,7 @@ export function createOutputPlacer(o: {
       // showInactive() orders the window front: only when it is hidden (first show)
       if (show && !w.isVisible()) w.showInactive();
     }
-    const st = placementState({ ...inp, manual }, plan);
+    const st = placementState({ ...inp, manual }, plan, visibleNow());
     last = st;
     o.log?.(
       `[placement] target=${plan.target} display=${plan.displayIndex ?? '-'} fellBack=${plan.fellBack} onTop=${plan.alwaysOnTop} background=${o.background}`,
@@ -364,7 +379,18 @@ export function createOutputPlacer(o: {
       for (const ev of SCREEN_EVENTS) o.screen.off(ev, replace);
     },
     place,
-    state: () => last ?? place(false),
+    show: () => place(true),
+    hide() {
+      if (disposed) return last ?? place(false);
+      const w = o.getWindow();
+      if (w && !w.isDestroyed() && w.isVisible()) w.hide();
+      o.log?.('[placement] output window hidden');
+      const st = { ...(last ?? placementState(input(), decidePlacement(input()))), visible: false };
+      last = st;
+      o.onChange?.(st);
+      return st;
+    },
+    state: () => (last ? { ...last, visible: visibleNow() } : place(false)),
     set(next) {
       if (disposed) return last ?? place(false);
       // the editor's copy never carries newer windowed bounds than main's own
@@ -377,7 +403,8 @@ export function createOutputPlacer(o: {
       // picking a placement ends the manual override (the on-top checkbox does not)
       if (choiceChanged) manual = AUTO;
       o.onSettings?.(settings);
-      return place(false);
+      // P404: choosing where the output goes shows it there (the window starts hidden)
+      return place(choiceChanged);
     },
     toggleFullscreen() {
       if (disposed) return last ?? place(false);
@@ -400,7 +427,8 @@ export function createOutputPlacer(o: {
         o.onSettings?.(settings);
       }
       manual = next;
-      return place(false);
+      // P404: the fullscreen toggle shows a hidden output window
+      return place(true);
     },
     noteBounds(b) {
       if (disposed || o.background || !lastPlan) return;

@@ -14,6 +14,7 @@ import { createSessionValuesApi } from './session-values';
 import { createSketchApi } from './sketch';
 import { createAssetsApi, createSceneApi, createUiLayoutApi } from './ui-layout';
 import type { PlacementState } from '../shared/output-placement';
+import type { PlaySettings } from '../shared/play-settings';
 
 function createMenuApi(): PreloadApi['menu'] {
   return {
@@ -50,6 +51,8 @@ function createPlacementApi(): PreloadApi['placement'] {
       ipcRenderer.invoke(CHANNELS.placementSet, settings) as Promise<PlacementState>,
     toggleFullscreen: () =>
       ipcRenderer.invoke(CHANNELS.placementToggleFullscreen) as Promise<PlacementState>,
+    show: () => ipcRenderer.invoke(CHANNELS.outputShow) as Promise<PlacementState>,
+    hide: () => ipcRenderer.invoke(CHANNELS.outputHide) as Promise<PlacementState>,
     onChange: (cb) => {
       const listener = (_e: unknown, s: PlacementState) => cb(s);
       ipcRenderer.on(CHANNELS.placementChanged, listener);
@@ -91,6 +94,13 @@ const full: PreloadApi = {
   uiLayout: createUiLayoutApi(ipcRenderer),
   assets: createAssetsApi(ipcRenderer),
   scene: createSceneApi(ipcRenderer),
+  playSettings: {
+    get: () => ipcRenderer.invoke(CHANNELS.playSettingsGet) as Promise<PlaySettings>,
+    set: (s) =>
+      ipcRenderer.invoke(CHANNELS.playSettingsSet, {
+        startStandalone: s.startStandalone,
+      }) as Promise<PlaySettings>,
+  },
   engine: createEnginePortApi(
     ipcRenderer,
     (ports) => {

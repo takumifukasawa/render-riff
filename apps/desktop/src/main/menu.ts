@@ -24,6 +24,8 @@ export const STAGE3_ACCELERATOR = STAGE3_TOGGLE_ACCELERATOR;
 
 export const panelMenuItemId = (id: PanelId): string => `panel:${id}`;
 export const SCENE_MONITOR_ITEM_ID = 'scene-monitor';
+/** P404: Window > Output Window (show / hide the output window; it keeps rendering hidden). */
+export const OUTPUT_WINDOW_ITEM_ID = 'output-window';
 
 export function buildMenuTemplate(
   isMac: boolean,
@@ -31,6 +33,7 @@ export function buildMenuTemplate(
   appName = 'render-riff',
   onShowPanel: (id: PanelId) => void = () => {},
   onSceneMonitor: () => void = () => {},
+  onOutputWindow: () => void = () => {},
 ): MenuItemConstructorOptions[] {
   const view: MenuItemConstructorOptions = {
     label: 'View',
@@ -82,6 +85,7 @@ export function buildMenuTemplate(
         })),
       },
       { id: SCENE_MONITOR_ITEM_ID, label: 'Scene Monitor Window', click: onSceneMonitor },
+      { id: OUTPUT_WINDOW_ITEM_ID, label: 'Output Window', click: onOutputWindow },
       { type: 'separator' },
       ...(isMac
         ? ([{ role: 'front' }] satisfies MenuItemConstructorOptions[])

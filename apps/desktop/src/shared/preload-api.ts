@@ -11,6 +11,7 @@ import type {
 import type { CompileRequest, CompileResponse } from './compiler-protocol';
 import type { LastGood, LastGoodParam } from './last-good';
 import type { PlacementSettings, PlacementState } from './output-placement';
+import type { PlaySettings } from './play-settings';
 import type { UiLayoutState } from './ui-layout';
 import type { Scene } from '@render-riff/scene';
 
@@ -127,6 +128,16 @@ export interface PlacementApi {
   toggleFullscreen(): Promise<PlacementState>;
   /** Pushed on every re-placement (display added / removed / changed, new settings). */
   onChange(cb: (s: PlacementState) => void): () => void;
+  /** P404: show the output window where it is placed (Play Standalone). Editor only. */
+  show(): Promise<PlacementState>;
+  /** P404: hide the output window (it keeps rendering). Editor only. */
+  hide(): Promise<PlacementState>;
+}
+
+/** P404: the Play settings (shared/play-settings.ts), persisted by main. Editor window only. */
+export interface PlaySettingsApi {
+  get(): Promise<PlaySettings>;
+  set(s: PlaySettings): Promise<PlaySettings>;
 }
 
 /** U02: the editor's docking layout state, persisted app-wide by main. Editor window only. */
@@ -209,4 +220,6 @@ export interface PreloadApi {
   assets?: AssetsApi;
   /** Editor window only (SC01). */
   scene?: SceneApi;
+  /** Editor window only (P404). */
+  playSettings?: PlaySettingsApi;
 }

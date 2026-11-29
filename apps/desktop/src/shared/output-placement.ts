@@ -68,6 +68,12 @@ export interface PlacementState {
    * panel button; the output page shows its drag strip when this is false and target is 'beside'.
    */
   fullscreen: boolean;
+  /**
+   * P404: the output window is shown (Play Standalone, the Window menu, a placement choice). At
+   * start it is hidden (it renders anyway) unless "start in Play Standalone" is set. Background
+   * mode: shown = shown off-screen.
+   */
+  visible: boolean;
 }
 
 export function isWindowRect(v: unknown): v is WindowRect {
