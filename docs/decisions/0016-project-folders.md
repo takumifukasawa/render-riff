@@ -9,7 +9,7 @@ The app and the work are not separated. Dev runs keep the work in the repo's `sk
 
 ## Decision
 - **A project is a folder anywhere (Q102)**, e.g. `~/Documents/render-riff/<name>/`: `project.json` (name, format version, project settings), `shaders/`, `scenes/`, `sdf/`, `luts/`, recordings referenced by the project. The repo's `sketches/` becomes the **sample project** (tracked; also the e2e seed, F404); the user's own work is not kept there.
-- **App data stays in userData**: layout, MIDI bindings (they belong to the machine / controller), recent projects, last-good, settings (0015 Q77 / Q84 classification).
+- **App data stays in userData**: layout, MIDI bindings (they belong to the machine / controller), recent projects, last-good (RV01: keyed by the project folder, `<userData>/last-good/<key>.json`, so it never crosses projects), settings (0015 Q77 / Q84 classification).
 - **Opening (Q103)**: File > New Project… (copies the sample project to a chosen place), Open Project…, Open Recent. At start the last project opens; on the very first start a small project picker (a minimal Unity Hub / UE Project Browser). Switching projects relaunches the app (no in-place switch, so a show never changes project by accident).
 - **Project panel (Q104)**: shows the whole project folder (Unity Project window / UE Content Browser); the LUTs and recordings of today's Assets panel move into it.
 - **Existing work (Q105)**: nothing is moved automatically; creating the first project offers "import the current `sketches/` contents" (the try-out `scenes/main.scene.json`, `sdf/sphere.glsl`, ...).

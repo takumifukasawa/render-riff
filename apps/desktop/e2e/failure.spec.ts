@@ -4,7 +4,7 @@
 //  - fallback blit: a post pass that throws is disabled, the chain still leaves an image
 //  - last-good persistence: an applied edit survives an app restart on the same user data dir
 //  - A13: an edit that makes NaN does not break the frame
-import { expect, launchApp, test, FAST_GLSL, BASE_GLSL } from './fixtures';
+import { expect, lastGoodFileOf, launchApp, test, FAST_GLSL, BASE_GLSL } from './fixtures';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -290,7 +290,7 @@ test('last-good persistence: an applied edit + params + the open stage-3 view co
     await h.page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
       timeout: 30_000,
     });
-    const file = join(userData, 'last-good.json');
+    const file = lastGoodFileOf(userData, h.sketchRoot);
     // the apply saved at once; the changed param within ~1 s (HUD tick)
     await expect
       .poll(
@@ -403,7 +403,7 @@ test('P402 / P403: app start begins from the scene authored values; an output re
       .poll(
         () =>
           (
-            JSON.parse(readFileSync(join(userData, 'last-good.json'), 'utf8')) as {
+            JSON.parse(readFileSync(lastGoodFileOf(userData, h.sketchRoot), 'utf8')) as {
               restoring?: true;
             }
           ).restoring,

@@ -13,12 +13,13 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {} from '../src/renderer/src/live/test-hooks'; // Window.__renderRiffTest typing
 import { seedSketchRoot } from './sketch-root';
+import { lastGoodPath } from '../src/main/last-good-name';
 import { electronBgExecutable } from '../../../scripts/electron-bg.mjs';
 import { e2eLaunchArgs, e2eLaunchEnv } from '../../../scripts/e2e-launch.mjs';
 import { checkMarker } from '../../../scripts/e2e-build-marker.mjs';
@@ -147,10 +148,15 @@ export async function appPages(
   }
 }
 
+/** RV01: the last-good file of the project `sketchRoot` (one file per project folder). */
+export function lastGoodFileOf(userData: string, sketchRoot: string): string {
+  return lastGoodPath(userData, sketchRoot);
+}
+
 /** A launched app + its hook; `close()` quits it and removes the temp sketch root. */
 export interface Launched {
   hook: Hook;
-  /** The app's `--user-data-dir` (a temp dir: last-good.json lives here). */
+  /** The app's `--user-data-dir` (a temp dir: the last-good files live here). */
   userData: string;
   close(): Promise<void>;
 }
@@ -160,6 +166,9 @@ export interface Launched {
  * (T410: last-good persistence writes there, so a run never reads or writes the real userData).
  * Pass `userData` to restart an app on the same user data, `sketchRoot` (seeded by the caller with
  * `seedSketchRoot`, not removed on close) to restart it on the same sketch folder (SC01 scenes).
+ * RV01: `userData` without `sketchRoot` restarts on the same project too (a folder seeded once
+ * inside that user data, `e2e-project/`, removed with it), as the real app reopens its last
+ * project: last-good is per project folder.
  */
 export async function launchApp(
   opts: { userData?: string; sketchRoot?: string; env?: Record<string, string> } = {},
@@ -168,11 +177,17 @@ export async function launchApp(
   // repo tree (RENDER_RIFF_SKETCH_ROOT is honoured by unpackaged builds only).
   const stale = checkMarker(appDir);
   if (stale) throw new Error(stale);
-  const ownsSketchRoot = !opts.sketchRoot;
-  const sketchRoot =
-    opts.sketchRoot ?? seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sketches-')));
+  const ownsSketchRoot = !opts.sketchRoot && !opts.userData;
   const ownsUserData = !opts.userData;
   const userData = opts.userData ?? mkdtempSync(join(tmpdir(), 'rr-e2e-userdata-'));
+  const sameProject = join(userData, 'e2e-project');
+  const sketchRoot =
+    opts.sketchRoot ??
+    (opts.userData
+      ? existsSync(sameProject)
+        ? sameProject
+        : seedSketchRoot(sameProject)
+      : seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sketches-'))));
   const app = await electron.launch({
     args: e2eLaunchArgs(userData),
     cwd: appDir,

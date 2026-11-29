@@ -51,7 +51,7 @@ let placer: OutputPlacer | null = null;
 void openProjectAtStart();
 const sketchIpc = registerSketchIpc();
 registerPlacementIpc(() => placer);
-registerLastGoodIpc();
+registerLastGoodIpc(projectRoot); // RV01: one last-good file per project
 registerSessionValuesIpc();
 registerUiLayoutIpc(projectRoot);
 registerSceneIpc(projectRoot);
