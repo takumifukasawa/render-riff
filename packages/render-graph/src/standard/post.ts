@@ -20,6 +20,11 @@ import { createUserFragment, type UserFragment } from './user-fragment';
 
 export interface PostSettingsSource {
   bloom(): BloomSettings;
+  /**
+   * V402: the bloom term one view's tonemap adds (the scene view's Show Flags). Absent = `bloom()`
+   * for every view. The bloom pass itself is skipped per view with `View.exclude`.
+   */
+  bloomFor?(view: string): BloomSettings;
   tonemap(): TonemapSettings;
   /** Absent = grade defaults (everything off). */
   grade?(): GradeSettings;
@@ -114,7 +119,7 @@ export function declarePost<V>(
       bloom: names.bloomCombine,
       target: names.tonemapped,
       settings: () => settings.tonemap(),
-      bloomSettings: () => settings.bloom(),
+      bloomSettings: (view) => settings.bloomFor?.(view) ?? settings.bloom(),
     }),
   );
   addGraphPass(

@@ -11,7 +11,12 @@ import {
   DEFAULT_GRADE_SETTINGS,
   DEFAULT_TONEMAP_SETTINGS,
 } from '@render-riff/render-graph/standard';
-import { createPostParams, fixedPostSettings, postSettings } from './post-params';
+import {
+  createPostParams,
+  fixedPostSettings,
+  postSettings,
+  viewBloomPostSettings,
+} from './post-params';
 
 describe('post params (T407)', () => {
   it('global ids bloom.* / tonemap.*, defaults = the standard pass defaults', () => {
@@ -128,5 +133,20 @@ describe('post params (T407)', () => {
       expect(resolveParam(p.registry, id)!.decl.midi).toBe(true);
     p.reset();
     expect(s.grade!()).toEqual(DEFAULT_GRADE_SETTINGS);
+  });
+});
+
+describe('per-view bloom (V402)', () => {
+  it('a view with the bloom flag off gets enabled: false; the others and the rest are unchanged', () => {
+    const p = createPostParams();
+    const src = viewBloomPostSettings(postSettings(p), (view) => view !== 'scene');
+    expect(src.bloomFor!('game').enabled).toBe(true);
+    const off = src.bloomFor!('scene');
+    expect(off.enabled).toBe(false);
+    expect(off.intensity).toBe(src.bloom().intensity);
+    expect(src.tonemap()).toEqual(DEFAULT_TONEMAP_SETTINGS);
+    // the global bloom.enabled param off stays off for every view
+    setParamNormalized(p.bloom, 'enabled', 0);
+    expect(src.bloomFor!('game').enabled).toBe(false);
   });
 });

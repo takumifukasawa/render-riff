@@ -75,6 +75,8 @@ export interface LightingSettings {
   ambient: number;
   /** Direct light scale. */
   direct: number;
+  /** V402: multiply the shadow factor (default true; the scene view's Shadows Show Flag). */
+  shadows?: boolean;
 }
 
 export const DEFAULT_LIGHTING: LightingSettings = { enabled: true, ambient: 1, direct: 1 };
@@ -89,7 +91,8 @@ export interface LightingPassOptions<V> {
   /** The view's Camera uniform buffer (null = skip this view this frame). */
   camera: (ctx: PassContext<V>) => GPUBuffer | null;
   lights: () => LightList;
-  settings?: () => LightingSettings;
+  /** Read every frame, once per view (V402: the scene view can differ, e.g. shadows off). */
+  settings?: (view: string) => LightingSettings;
   /** Default: the cube-mip sky ambient. */
   ambient?: AmbientProvider;
   /**
@@ -107,7 +110,7 @@ ${CAMERA_WGSL}
 ${GBUFFER_WGSL}
 ${BRDF_WGSL}
 ${LIGHT_WGSL}
-struct LightingParams { count: u32, ambient: f32, direct: f32, unused: f32 };
+struct LightingParams { count: u32, ambient: f32, direct: f32, shadows: f32 };
 @group(0) @binding(0) var<uniform> cam: Camera;
 @group(0) @binding(1) var depthTex: texture_depth_2d;
 @group(0) @binding(2) var albedoTex: texture_2d<f32>;
@@ -148,7 +151,7 @@ ${shadow?.wgsl ?? NO_SHADOW_WGSL}
       l = toL / max(dist, 1e-4);
       e = e * brdfPointFalloff(dist, li.dirRange.w);
     }
-    e = e * shadowFactor(world, n, i);
+    if (params.shadows > 0.5) { e = e * shadowFactor(world, n, i); }
     c += brdfDirect(a.rgb, roughness, metallic, n, v, l, e);
   }
   c *= params.direct;
@@ -180,15 +183,17 @@ export function createLightingPass<V = unknown>(o: LightingPassOptions<V>): Ligh
   let lightBuf: GPUBuffer | null = null;
   let capacity = 0;
   let uploaded = -1;
-  let paramsBuf: GPUBuffer | null = null;
+  // one params block per view (V402: the views' settings can differ)
+  const paramsBufs = new Map<string, GPUBuffer>();
+  let count = 0;
   const pdata = new ArrayBuffer(PARAMS_BYTES);
   const groups = new Map<string, { key: string; cam: GPUBuffer; group: GPUBindGroup }>();
 
   const release = () => {
     lightBuf?.destroy();
-    paramsBuf?.destroy();
+    for (const b of paramsBufs.values()) b.destroy();
+    paramsBufs.clear();
     lightBuf = null;
-    paramsBuf = null;
     pipeline = null;
     capacity = 0;
     uploaded = -1;
@@ -207,11 +212,6 @@ export function createLightingPass<V = unknown>(o: LightingPassOptions<V>): Ligh
       if (device !== d) {
         release();
         device = d;
-        paramsBuf = d.createBuffer({
-          label: 'lighting params',
-          size: PARAMS_BYTES,
-          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-        });
       }
       const list = o.lights();
       if (list.count > capacity || !lightBuf) {
@@ -231,15 +231,31 @@ export function createLightingPass<V = unknown>(o: LightingPassOptions<V>): Ligh
         d.queue.writeBuffer(lightBuf, 0, list.data, 0, list.count * (LIGHT_BYTES / 4));
       }
       uploaded = list.version;
-      const s = o.settings?.() ?? DEFAULT_LIGHTING;
-      new Uint32Array(pdata, 0, 1)[0] = Math.min(list.count, capacity);
+      count = Math.min(list.count, capacity);
+    },
+    prepare(ctx) {
+      const s = o.settings?.(ctx.view.name) ?? DEFAULT_LIGHTING;
+      const d = ctx.device;
+      if (!s.enabled || device !== d) return;
+      let buf = paramsBufs.get(ctx.view.name);
+      if (!buf) {
+        buf = d.createBuffer({
+          label: 'lighting params',
+          size: PARAMS_BYTES,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        });
+        paramsBufs.set(ctx.view.name, buf);
+      }
+      new Uint32Array(pdata, 0, 1)[0] = count;
       const f = new Float32Array(pdata, 4, 3);
       f[0] = Number.isFinite(s.ambient) ? s.ambient : 0;
       f[1] = Number.isFinite(s.direct) ? s.direct : 0;
-      d.queue.writeBuffer(paramsBuf!, 0, pdata);
+      f[2] = s.shadows === false ? 0 : 1;
+      d.queue.writeBuffer(buf, 0, pdata);
     },
     encode(encoder, ctx) {
-      const s = o.settings?.() ?? DEFAULT_LIGHTING;
+      const s = o.settings?.(ctx.view.name) ?? DEFAULT_LIGHTING;
+      const paramsBuf = paramsBufs.get(ctx.view.name);
       if (!s.enabled || !lightBuf || !paramsBuf) return;
       const camera = o.camera(ctx);
       if (!camera) return;

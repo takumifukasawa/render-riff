@@ -375,6 +375,26 @@ export function createPostParams(): PostParams {
 }
 
 /** The settings the standard post passes read every frame (no allocation per read). */
+/**
+ * V402: the same source, but a view whose `bloomOn(view)` is false gets no bloom term in its
+ * tonemap (the scene view's Bloom Show Flag). Other views and every other setting are unchanged.
+ */
+export function viewBloomPostSettings(
+  src: PostSettingsSource,
+  bloomOn: (view: string) => boolean,
+): PostSettingsSource {
+  const off: BloomSettings = { ...DEFAULT_BLOOM_SETTINGS, enabled: false };
+  return {
+    ...src,
+    bloomFor: (view) => {
+      const b = src.bloom();
+      if (bloomOn(view)) return b;
+      Object.assign(off, b, { enabled: false });
+      return off;
+    },
+  };
+}
+
 export function postSettings(p: PostParams): PostSettingsSource {
   const b = paramValues(p.bloom);
   const t = paramValues(p.tonemap);
