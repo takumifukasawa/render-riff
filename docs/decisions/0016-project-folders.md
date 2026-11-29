@@ -1,7 +1,7 @@
 # 0016: Project folders (projects live outside the app)
 
 - Date: 2026-11-29
-- Status: adopted (user grilling Q101-Q105); PJ01 (data + root resolution + IPC rooting), PJ02 (File menu, picker, header name) and PJ03 (Project panel tree, Assets merged) implemented; PJ04 open
+- Status: adopted (user grilling Q101-Q105); PJ01 (data + root resolution + IPC rooting), PJ02 (File menu, picker, header name) and PJ03 (Project panel tree, Assets merged) and PJ04 (import the current work) implemented
 - Related: 0013 (Project / Assets panels), 0014 (scene files), 0015 (Q76-Q85 start state; settings vs saved work)
 
 ## Context
@@ -38,12 +38,21 @@ The app and the work are not separated. Dev runs keep the work in the repo's `sk
 - **Header**: `header-project` (Production) shows `project.json`'s name (`project:info`), no longer `sketches/<sketch>`.
 - **Test hooks** (main, e2e builds only: unpackaged + `RENDER_RIFF_E2E=1`, like `__renderRiffCompilerHost`; not renderer globals, so not in `TEST_HOOK_GLOBALS`): `globalThis.__renderRiffProjectDialogs = { new?, open? }` answers the native dialogs, and the relaunch is replaced by pushing the folder to `globalThis.__renderRiffProjectSwitches` (the app keeps running, so a spec can read the state the editor left behind). `RENDER_RIFF_SAMPLE_PROJECT` points the sample dir at the repo (the e2e build's app path is `out-e2e/main`). `e2e/project-open.spec.ts`.
 - Editor-only IPC `project:info|recent|choose|switch|clear-recent|remove-recent` (`main/project-ipc.ts`, role-checked in `project-ipc.test.ts`); `project:switch` takes only `{kind: 'new'|'open', path}` or `{kind: 'sample'}`.
-- Not done (PJ04): offering to import the current `sketches/` contents when the first project is created.
+- (Import of the current work: PJ04 below.)
+
+## Implemented (PJ04)
+- New Project asks one more question after the save dialog and before Play is stopped (cancel = nothing happens): IPC `project:choose-import` (editor only) returns `'cancel'` or `{import: boolean}`. Main shows a native message box (default-on checkbox "Import the current work into the new project", per-folder counts, "Nothing is moved or deleted from the current folder"), or answers `{import: false}` without a dialog when nothing is offered. `project:switch {kind:'new', path, importWork}`: main recomputes the file list itself (the renderer sends only the flag), runs `createProjectFromSample`, then `copyUserWork` over it (user files win over sample files with the same path; `scenes/main.scene.json` keeps its name so the new project opens on it; `project.json` is never copied). The scene autosave is flushed by the switch preparation before the copy, so the latest scene is included. The old root is only read.
+- Offered only when the current root is the **fallback root** (`ProjectRootSource` `sample` / `app-data`; the e2e override counts) and `findUserWork` finds files. **Not offered when the current root is a recorded project** (`last`): copying one project into another is out of scope (use the OS, or a later "Duplicate project"). Consequence: a dev run that opened the sample through the picker ("Open the sample project" records the repo's `sketches/`) is a recorded project and gets no offer.
+- "User work" (`main/project-import.ts`): dev with the root = the repo's `sketches/`: git (`git ls-files` tracked, minus `-m` modified = sample; everything else, including ignored `scenes/`, `sdf/`, `vfx-*`, is user work); when git cannot answer, `entries` = files outside `SAMPLE_PROJECT_ENTRIES` (an edited sample shader is invisible then: the sample IS the folder). Packaged / e2e copy: `compare` = absent from the sample folder or different bytes. Dot-files, `node_modules`, symlinks are skipped; at most 5000 files.
+- A packaged `<userData>/sketches` also holds files the app created itself (the autosaved scene, per-lane shader files); they are listed as work too (harmless: the user can uncheck the box).
+- Test hook: `__renderRiffProjectDialogs.import` (`true` default / `false` / `null` = cancel). `e2e/project-import.spec.ts`, `main/project-import.test.ts`.
 
 ## Rejected
 - Keep one global `sketches/` folder (in the repo for dev, in userData when packaged): mixes the tool and the work, and dev runs dirty the repo.
 - Switch projects in place: a show could change project by one click; a relaunch is cheap.
 - MIDI bindings per project: they follow the controller on the machine; per-project overrides can come later.
+- Import by moving the files / deleting the old ones: the old root may be the git checkout or the user's only copy; copy only.
+- A checklist of individual files in the import dialog: one checkbox plus counts is enough for the first project (revisit if people want to pick).
 
 ## Revisit when
 - A Web Player export (0015 Open, Q72) needs a project-level build setting.

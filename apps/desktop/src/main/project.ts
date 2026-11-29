@@ -19,7 +19,7 @@ import {
   type ProjectOpen,
   type ProjectRootSource,
 } from './project-root';
-import { copyUserWork, findUserWork, summarizeUserWork, type UserWorkMode } from './project-import';
+import { copyUserWork, findUserWork, summarizeUserWork, userWorkModes } from './project-import';
 import { createProjectFromSample } from './project-new';
 import { projectsPath, readProjectsSync } from './projects-file';
 
@@ -108,12 +108,12 @@ function sampleDir(): string {
  */
 export async function importableWork(): Promise<string[]> {
   const { root, source } = resolveOnce();
-  if (source === 'last') return [];
   const sample = sampleDir();
-  // dev git mode only for the repo's own sketches/ (an e2e copy or a packaged root is compared)
-  const isSampleItself = resolve(root) === resolve(sample);
-  const modes: UserWorkMode[] =
-    !app.isPackaged && isSampleItself ? ['git', 'entries'] : ['compare'];
+  const modes = userWorkModes({
+    source,
+    packaged: app.isPackaged,
+    rootIsSample: resolve(root) === resolve(sample),
+  });
   for (const mode of modes) {
     const files = await findUserWork({ root, sampleDir: sample, mode }).catch(() => null);
     if (files !== null) return files;

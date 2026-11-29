@@ -18,6 +18,20 @@ import { projectPath } from './project-root';
 
 export type UserWorkMode = 'git' | 'compare' | 'entries';
 
+/**
+ * Which detection to try, in order; empty = import is not offered. A recorded project (`last`) is
+ * never a source (project -> project copying is out of scope). Dev git mode only for the repo's own
+ * `sketches/` (an e2e copy or a packaged root is compared to the sample).
+ */
+export function userWorkModes(opts: {
+  source: 'override' | 'last' | 'sample' | 'app-data';
+  packaged: boolean;
+  rootIsSample: boolean;
+}): UserWorkMode[] {
+  if (opts.source === 'last') return [];
+  return !opts.packaged && opts.rootIsSample ? ['git', 'entries'] : ['compare'];
+}
+
 const MAX_FILES = 5000;
 
 /** Files under `root` (relative, `/`-separated, sorted); dot-files, node_modules, symlinks skipped. */

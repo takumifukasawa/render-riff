@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createProjectFromSample } from './project-new';
-import { copyUserWork, findUserWork, summarizeUserWork } from './project-import';
+import { copyUserWork, findUserWork, summarizeUserWork, userWorkModes } from './project-import';
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -133,5 +133,19 @@ describe('summary + copy', () => {
 
   it('refuses a path that escapes the root', async () => {
     await expect(copyUserWork(tmp(), tmp(), ['../evil'])).rejects.toThrow(/outside/);
+  });
+});
+
+describe('userWorkModes', () => {
+  it('a recorded project is never offered; dev sketches/ uses git, the rest compares', () => {
+    const base = { packaged: false, rootIsSample: true };
+    expect(userWorkModes({ ...base, source: 'last' })).toEqual([]);
+    expect(userWorkModes({ ...base, source: 'sample' })).toEqual(['git', 'entries']);
+    expect(userWorkModes({ ...base, rootIsSample: false, source: 'override' })).toEqual([
+      'compare',
+    ]);
+    expect(userWorkModes({ packaged: true, rootIsSample: false, source: 'app-data' })).toEqual([
+      'compare',
+    ]);
   });
 });
