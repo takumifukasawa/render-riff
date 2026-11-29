@@ -1,9 +1,22 @@
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { isAbsolute } from 'node:path';
 import { CHANNELS } from '../shared/channels';
-import { isProjectSwitch, type ProjectChoice, type RecentProject } from '../shared/project-switch';
+import {
+  formatImportSummary,
+  isProjectSwitch,
+  type ImportSummary,
+  type ProjectChoice,
+  type ProjectImportAnswer,
+  type RecentProject,
+} from '../shared/project-switch';
 import { guardedHandle } from './ipc-guard';
-import { newProjectAt, openSampleProject, projectInfo, setProjectRoot } from './project';
+import {
+  importOffer,
+  newProjectAt,
+  openSampleProject,
+  projectInfo,
+  setProjectRoot,
+} from './project';
 import { isDirSync, listRecent } from './project-recent';
 import {
   clearRecentProjects,
@@ -24,7 +37,12 @@ import {
  */
 
 /** e2e builds only (RENDER_RIFF_E2E, unpackaged): the native dialog cannot be driven, so a test sets the answers. */
-type DialogHook = { new?: string | null; open?: string | null };
+type DialogHook = {
+  new?: string | null;
+  open?: string | null;
+  /** PJ04: the import checkbox (default on); null = cancel the New Project. */
+  import?: boolean | null;
+};
 const testHook = (): DialogHook | null =>
   !app.isPackaged && process.env['RENDER_RIFF_E2E'] === '1'
     ? ((globalThis as { __renderRiffProjectDialogs?: DialogHook }).__renderRiffProjectDialogs ?? {})
@@ -54,6 +72,29 @@ async function chooseFolder(kind: ProjectChoice, e: IpcMainInvokeEvent): Promise
   } satisfies Electron.OpenDialogOptions;
   const r = await (win ? dialog.showOpenDialog(win, opts) : dialog.showOpenDialog(opts));
   return r.canceled ? null : (r.filePaths[0] ?? null);
+}
+
+/** PJ04: the import question: a native confirm with a default-on checkbox and the counts. */
+async function askImport(
+  summary: ImportSummary,
+  e: IpcMainInvokeEvent,
+): Promise<ProjectImportAnswer> {
+  const hook = testHook();
+  if (hook) return hook.import === null ? 'cancel' : { import: hook.import ?? true };
+  const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
+  const opts = {
+    type: 'question',
+    title: 'New Project',
+    message: 'Import the current work into the new project?',
+    detail: `The new project starts from the sample. Files found in the current folder:\n\n${formatImportSummary(summary)}\n\nNothing is moved or deleted from the current folder.`,
+    buttons: ['Create Project', 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+    checkboxLabel: 'Import the current work into the new project',
+    checkboxChecked: true,
+  } satisfies Electron.MessageBoxOptions;
+  const r = await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts));
+  return r.response === 1 ? 'cancel' : { import: r.checkboxChecked };
 }
 
 export function readRecentProjects(userData = app.getPath('userData')): RecentProject[] {
@@ -92,12 +133,23 @@ export function registerProjectIpc(onRecentChanged: () => void): void {
   );
   guardedHandle(
     ipcMain,
+    CHANNELS.projectChooseImport,
+    async (e): Promise<ProjectImportAnswer> => {
+      const summary = await importOffer();
+      return summary.total === 0 ? { import: false } : askImport(summary, e);
+    },
+    editor,
+  );
+  guardedHandle(
+    ipcMain,
     CHANNELS.projectSwitch,
     async (_e, target: unknown) => {
       if (!isProjectSwitch(target)) throw new Error('invalid project switch');
       if (target.kind === 'sample') return openSampleProject();
       if (!isAbsolute(target.path)) throw new Error('project folder must be absolute');
-      return target.kind === 'new' ? newProjectAt(target.path) : setProjectRoot(target.path);
+      return target.kind === 'new'
+        ? newProjectAt(target.path, target.importWork === true)
+        : setProjectRoot(target.path);
     },
     editor,
   );

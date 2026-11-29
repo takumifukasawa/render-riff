@@ -52,6 +52,7 @@ describe('project channels (PJ02)', () => {
     CHANNELS.projectInfo,
     CHANNELS.projectRecent,
     CHANNELS.projectChoose,
+    CHANNELS.projectChooseImport,
     CHANNELS.projectSwitch,
     CHANNELS.projectClearRecent,
     CHANNELS.projectRemoveRecent,
@@ -76,6 +77,9 @@ describe('project channels (PJ02)', () => {
     await expect(call(CHANNELS.projectSwitch, editor, { kind: 'open', path: '' })).rejects.toThrow(
       /invalid project switch/,
     );
+    await expect(
+      call(CHANNELS.projectSwitch, editor, { kind: 'open', path: '/x', importWork: true }),
+    ).rejects.toThrow(/invalid project switch/); // importWork belongs to new only
     expect(() => call(CHANNELS.projectRemoveRecent, editor, 42)).toThrow(/invalid project folder/);
   });
 

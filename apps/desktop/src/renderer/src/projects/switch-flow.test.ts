@@ -55,9 +55,14 @@ describe('prepareProjectSwitch (PJ02)', () => {
 });
 
 describe('runProjectFlow (PJ02)', () => {
-  const make = (chosen: string | null, ok = true) => {
+  const make = (
+    chosen: string | null,
+    ok = true,
+    answer: 'cancel' | { import: boolean } = { import: false },
+  ) => {
     const api = {
       choose: vi.fn().mockResolvedValue(chosen),
+      chooseImport: vi.fn().mockResolvedValue(answer),
       switchTo: vi.fn().mockResolvedValue(undefined),
     };
     const prepare = vi.fn().mockResolvedValue(ok);
@@ -69,7 +74,24 @@ describe('runProjectFlow (PJ02)', () => {
     const m = make('/x/New');
     await runProjectFlow(m.deps, { command: 'project.new' });
     expect(m.api.choose).toHaveBeenCalledWith('new');
-    expect(m.api.switchTo).toHaveBeenCalledWith({ kind: 'new', path: '/x/New' });
+    expect(m.api.switchTo).toHaveBeenCalledWith({ kind: 'new', path: '/x/New', importWork: false });
+  });
+
+  it('New (PJ04): the import answer is passed on; cancelling it changes nothing', async () => {
+    const yes = make('/x/New', true, { import: true });
+    await runProjectFlow(yes.deps, { command: 'project.new' });
+    expect(yes.api.switchTo).toHaveBeenCalledWith({
+      kind: 'new',
+      path: '/x/New',
+      importWork: true,
+    });
+    const no = make('/x/New', true, 'cancel');
+    await runProjectFlow(no.deps, { command: 'project.new' });
+    expect(no.prepare).not.toHaveBeenCalled(); // Play keeps running
+    expect(no.api.switchTo).not.toHaveBeenCalled();
+    const open = make('/x/Open');
+    await runProjectFlow(open.deps, { command: 'project.open' });
+    expect(open.api.chooseImport).not.toHaveBeenCalled(); // only New asks
   });
 
   it('Open: a cancelled dialog changes nothing (Play is not stopped)', async () => {

@@ -16,6 +16,7 @@ import type { ProjectTreeListing } from './project-tree';
 import type { UiLayoutState } from './ui-layout';
 import type {
   ProjectChoice,
+  ProjectImportAnswer,
   ProjectInfo,
   ProjectMenuRequest,
   ProjectSwitch,
@@ -120,6 +121,11 @@ export interface ProjectApi {
    * folder). null = cancelled. Nothing is created or switched yet.
    */
   choose(kind: ProjectChoice): Promise<string | null>;
+  /**
+   * PJ04: after `choose('new')`, ask whether to import the current work (a native confirm with
+   * the counts, default on). `{ import: false }` without a dialog when nothing is offered.
+   */
+  chooseImport(): Promise<ProjectImportAnswer>;
   /** Create (new) / open and relaunch the app into the project. Resolves just before the relaunch. */
   switchTo(target: ProjectSwitch): Promise<void>;
   /** Forget every recent project (the project that opens at start is kept). */

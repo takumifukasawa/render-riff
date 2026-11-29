@@ -75,6 +75,7 @@ export const CHANNELS = {
   projectSwitch: 'project:switch',
   projectClearRecent: 'project:clear-recent',
   projectRemoveRecent: 'project:remove-recent',
+  projectChooseImport: 'project:choose-import',
   /** PJ02: main -> editor, File > New Project / Open Project / Open Recent was chosen. */
   menuProject: 'menu:project',
 } as const;
