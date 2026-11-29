@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   EDIT_STATE,
   isPlayAction,
+  isPlayRequest,
   isPlaying,
   playLabel,
   stepPlay,
@@ -61,5 +62,18 @@ describe('Play / Stop state machine (P404)', () => {
     expect(playLabel(EDIT_STATE)).toBe('Edit');
     expect(playLabel(pie)).toBe('Playing (Game view)');
     expect(playLabel(standalone)).toBe('Playing (Standalone)');
+  });
+
+  it('RV02: play is absolute (a second request while playing does nothing)', () => {
+    expect(stepPlay(EDIT_STATE, 'play')).toEqual({
+      state: pie,
+      effects: ['beginPlay', 'showGameTab'],
+    });
+    expect(stepPlay(pie, 'play')).toEqual({ state: pie, effects: [] });
+    expect(stepPlay(standalone, 'play')).toEqual({ state: standalone, effects: [] });
+    expect(isPlayRequest('play')).toBe(true);
+    expect(isPlayRequest('toggle')).toBe(true);
+    expect(isPlayRequest('bogus')).toBe(false);
+    expect(isPlayAction('play')).toBe(false);
   });
 });

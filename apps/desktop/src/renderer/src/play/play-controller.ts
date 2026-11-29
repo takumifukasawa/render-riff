@@ -25,8 +25,8 @@ import {
   EDIT_STATE,
   isPlaying,
   stepPlay,
-  type PlayAction,
   type PlayEffect,
+  type PlayRequest,
   type PlayState,
 } from './play-mode';
 
@@ -108,7 +108,7 @@ function withRunning(c: PlayController, body: () => void): void {
 }
 
 /** Run one action (header / command / `play.request`); returns the new state. */
-export function runPlayController(c: PlayController, action: PlayAction): PlayState {
+export function runPlayController(c: PlayController, action: PlayRequest): PlayState {
   const { state, effects } = stepPlay(c.state, action);
   c.state = state;
   const store = c.deps.store();
@@ -127,10 +127,12 @@ function runEffects(
   effects: readonly PlayEffect[],
   store: EditorScene | null,
 ): void {
+  // RV02: Restart (Stop + Play) sends ONE play.set: the output restarts once (C403: one frame)
+  const restarting = effects.includes('endPlay') && effects.includes('beginPlay');
   for (const e of effects) {
     if (e === 'endPlay') {
       if (store) endPlayEditorScene(store);
-      c.deps.send({ type: 'play.set', playing: false, restart: true });
+      if (!restarting) c.deps.send({ type: 'play.set', playing: false, restart: true });
     } else if (e === 'beginPlay') {
       // the snapshot of the (still identical) scene goes first, then Play from the start
       if (store) beginPlayEditorScene(store);

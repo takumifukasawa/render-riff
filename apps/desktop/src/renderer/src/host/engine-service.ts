@@ -92,7 +92,7 @@ import {
   statsGameTabOutput,
   type GameTabOutputStats,
 } from './game-tab-output';
-import { isPlayAction, isPlayTarget, type PlayAction, type PlayTarget } from '../play/play-mode';
+import { isPlayRequest, isPlayTarget, type PlayRequest, type PlayTarget } from '../play/play-mode';
 import type { EngineStatus } from '../engine/status';
 import {
   createApplyController,
@@ -311,6 +311,13 @@ function whenEngineReady(engine: Engine, timeoutMs: number): Promise<boolean> {
     });
   });
 }
+
+/**
+ * RV02: the same Play request from the output side (its keys, MIDI) again within this window is
+ * one request: two sources firing in the same moment (a key and a MIDI edge; Restart on both)
+ * reach the editor once. Well under a deliberate second press.
+ */
+export const PLAY_REQUEST_DEDUPE_MS = 50;
 
 export function startEngineService(d: EngineServiceDeps): EngineService {
   const { endpoint, engine } = d;
@@ -811,9 +818,25 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     endpoint.emit({ type: 'scene.restarted' });
   };
   const playTriggers = createPlayTriggers();
-  const requestPlay = (action: PlayAction, from: string) => {
+  // RV02: the last request passed on (dedupe: the same one again within PLAY_REQUEST_DEDUPE_MS)
+  let lastRequest: { action: PlayRequest; at: number } | null = null;
+  const requestPlay = (action: PlayRequest, from: string) => {
     if (editorLinked) {
-      endpoint.emit({ type: 'play.request', action });
+      // RV02 (decision 0013: latching actions send the requested absolute state): a toggle here
+      // becomes Play or Stop from the state this output runs in, so a key and a MIDI edge (or a
+      // double press across the round trip to the editor) give one Play, not Play then Stop
+      const asked: PlayRequest = action === 'toggle' ? (playing ? 'stop' : 'play') : action;
+      const now = performance.now();
+      if (
+        lastRequest &&
+        lastRequest.action === asked &&
+        now - lastRequest.at < PLAY_REQUEST_DEDUPE_MS
+      ) {
+        console.info(`[engine] play.${asked} (${from}): the same request just went, ignored`);
+        return;
+      }
+      lastRequest = { action: asked, at: now };
+      endpoint.emit({ type: 'play.request', action: asked });
       return;
     }
     // no editor: Restart still restarts the output (C403); Play / Stop need the editor's scene
@@ -848,7 +871,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         : null,
   }));
   endpoint.onCommand('play.request', ({ action }) => {
-    if (isPlayAction(action)) requestPlay(action, 'command');
+    if (isPlayRequest(action)) requestPlay(action, 'command');
   });
   let sceneSettings: SceneViewSettings = { ...DEFAULT_SCENE_SETTINGS };
   const MONITOR_SURFACE: Record<MonitorName, SurfaceName> = {

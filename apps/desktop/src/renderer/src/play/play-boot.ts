@@ -27,7 +27,7 @@ import {
   watchStorePlayController,
   type PlayController,
 } from './play-controller';
-import { isPlayAction, type PlayAction, type PlayState } from './play-mode';
+import { isPlayRequest, type PlayAction, type PlayState } from './play-mode';
 
 const TEST_HOOKS =
   import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
@@ -110,7 +110,7 @@ export function bootPlay(): void {
   const c = getPlayController();
   // output side asks (its window's keys, MIDI triggers): the editor owns the state
   getEngineClient().on('play.request', (e) => {
-    if (isPlayAction(e.action)) runPlayController(c, e.action);
+    if (isPlayRequest(e.action)) runPlayController(c, e.action);
   });
   let linkGen = 0;
   let firstLink: ((l: PlayLinkState | null) => void) | null = null;

@@ -1330,6 +1330,39 @@ describe('engine service Play / Stop (P404)', () => {
     expect(s.service.playing()).toBe(false);
   });
 
+  it('RV02: output-side requests are absolute (toggle -> play / stop) and the same one at once goes once', async () => {
+    const s = setup();
+    const requests: string[] = [];
+    s.client.on('play.request', (ev) => requests.push(ev.action));
+    s.service.linkSceneTab(port());
+    let t = 1000;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => t);
+    try {
+      // a key and a MIDI edge in the same moment, in Edit: one Play (not Play then Stop)
+      s.client.send({ type: 'play.request', action: 'toggle' });
+      s.client.send({ type: 'play.request', action: 'toggle' });
+      await tick();
+      expect(requests).toEqual(['play']);
+      s.client.send({ type: 'play.set', playing: true, restart: true });
+      t += 200;
+      s.client.send({ type: 'play.request', action: 'toggle' }); // while playing: Stop
+      await tick();
+      expect(requests).toEqual(['play', 'stop']);
+      // Restart from two sources at once: one request
+      t += 200;
+      s.client.send({ type: 'scene.restart' });
+      s.client.send({ type: 'scene.restart' });
+      await tick();
+      expect(requests).toEqual(['play', 'stop', 'restart']);
+      t += 200; // a deliberate second press later goes through
+      s.client.send({ type: 'scene.restart' });
+      await tick();
+      expect(requests).toEqual(['play', 'stop', 'restart', 'restart']);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it('RV02: play.link reports the running Play (target, override, runtime) and whether the editor re-linked', async () => {
     const s = setup();
     s.service.linkSceneTab(port());

@@ -34,7 +34,7 @@ import type { Stage3Action } from '../stage3/view/input';
 import type { SceneViewSettings } from './scene-settings';
 import type { Stage3ViewState } from '../stage3/view/stage3-view';
 import type { PanicMode } from './panic';
-import type { PlayAction, PlayTarget } from '../play/play-mode';
+import type { PlayRequest, PlayTarget } from '../play/play-mode';
 import type { HostStats } from './render-host';
 import type { RenderResolutionPreset } from './render-resolution';
 
@@ -125,7 +125,7 @@ export type EngineCommand =
    * P404: Play / Stop asked for on the output side (its window's keys / commands); the engine
    * service passes it on to the editor as the `play.request` event (MIDI triggers end there too).
    */
-  | { type: 'play.request'; action: PlayAction }
+  | { type: 'play.request'; action: PlayRequest }
   /** Load a 3D LUT for the grade (`<sketch>/<name>.cube`, under the sketches root); '' clears it. */
   | { type: 'grade.lut'; path: string }
   /** Render resolution preset of every view (decision 0011 #13): reallocates the targets once. */
@@ -315,7 +315,7 @@ export type EngineEvent =
    * P404: Play / Stop / Restart asked for on the output side (a MIDI trigger, the output window's
    * keys, `scene.restart` there): the editor runs it through its Play state machine.
    */
-  | { type: 'play.request'; action: PlayAction }
+  | { type: 'play.request'; action: PlayRequest }
   /** P404: the Play state the output runs in (after every `play.set`). */
   | { type: 'play.state'; playing: boolean };
 export type EngineEventType = EngineEvent['type'];

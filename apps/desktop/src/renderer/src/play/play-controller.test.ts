@@ -85,16 +85,15 @@ describe('Play controller (P404)', () => {
     runPlayController(c, 'restart');
     expect(playingEditorScene(store)).toBe(true);
     expect(store.doc.scene.entities[0]!.transform.t[0]).toBe(0);
-    expect(sent.slice(-2)).toEqual([
-      { type: 'play.set', playing: false, restart: true },
-      {
-        type: 'play.set',
-        playing: true,
-        restart: true,
-        target: 'standalone',
-        authored: { name: 'main', scene: store.play!.authored },
-      },
-    ]);
+    // RV02: ONE play.set for the Restart (the output restarts once)
+    expect(sent).toHaveLength(2);
+    expect(sent.at(-1)).toEqual({
+      type: 'play.set',
+      playing: true,
+      restart: true,
+      target: 'standalone',
+      authored: { name: 'main', scene: store.play!.authored },
+    });
     expect(c.state.target).toBe('standalone');
   });
 
@@ -226,5 +225,14 @@ describe('Play controller (P404)', () => {
       expect(s2.doc.scene.entities[0]!.transform.t[0]).toBe(0);
       expect(s2.doc.runtime.entities).toEqual([]);
     }
+  });
+
+  it('RV02: the absolute play request: Edit -> Play (PIE); while playing nothing', () => {
+    const { c, sent } = setup();
+    runPlayController(c, 'play');
+    expect(c.state).toEqual({ mode: 'play', target: 'pie' });
+    runPlayController(c, 'play'); // a second source asking the same: no Stop
+    expect(c.state).toEqual({ mode: 'play', target: 'pie' });
+    expect(sent).toHaveLength(1);
   });
 });
