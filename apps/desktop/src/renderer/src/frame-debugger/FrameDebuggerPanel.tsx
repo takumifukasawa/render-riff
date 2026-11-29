@@ -282,7 +282,8 @@ function Details(p: { pass: CapturePass | null }) {
         <span data-testid="frame-debugger-counts">
           {c.renderPasses} render / {c.computePasses} compute passes; {c.draws} draws,{' '}
           {c.drawsIndexed} indexed, {c.drawsIndirect} indirect; {c.instances} instances;{' '}
-          {c.dispatches} dispatches ({c.workgroups} groups), {c.dispatchesIndirect} indirect
+          {c.dispatches} dispatches ({c.workgroups} groups), {c.dispatchesIndirect} indirect;{' '}
+          {c.copies} copies
         </span>,
       )}
       {row('Reads', list(pass.reads, 'reads'))}

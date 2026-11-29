@@ -261,6 +261,7 @@ export function countersText(p: CapturePass): string {
   const disp = c.dispatches + c.dispatchesIndirect;
   if (disp) parts.push(`${disp} dispatch${disp === 1 ? '' : 'es'}`);
   if (c.bundles) parts.push(`${c.bundles} bundle${c.bundles === 1 ? '' : 's'}`);
+  if (c.copies) parts.push(`${c.copies} cop${c.copies === 1 ? 'y' : 'ies'}`);
   return parts.join(', ') || 'no draws';
 }
 
