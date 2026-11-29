@@ -110,6 +110,7 @@ import type { CaptureTextures, Pass } from '../pipeline/pass';
 import { clampTargetSize, shouldDropFrame } from './frame-guards';
 import { attachInput, type Stage3Action } from './input';
 import { createHelperPass } from './helper-pass';
+import { createModePass } from './mode-pass';
 import { createOverlayPass } from './overlay-pass';
 import {
   GRAPH_DEPTH,
@@ -505,7 +506,13 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
         camera: (ctx) =>
           (ctx.view.camera as Stage3Inputs<CameraFrame> | null)?.cameraBuffer ?? null,
         lights: () => self.lights.list,
-        settings: () => lightingSettings(self.lighting, self.lightingNow),
+        settings: (view) => {
+          const s = lightingSettings(self.lighting, self.lightingNow);
+          // V402: the Scene view's Shadows Show Flag (per-view params block)
+          return view === SCENE_VIEW && self.scene_?.plan().shadows === false
+            ? { ...s, shadows: false }
+            : s;
+        },
         shadow: self.shadow,
       }),
     ),
@@ -517,6 +524,22 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
       capture: () => self.systems.capture,
     }),
     { scene: true },
+  );
+  // V402: Unlit / Buffer Visualization / Wireframe, Scene view only (queue `hud`, before the helpers)
+  self.removers.push(
+    addPassRenderHost(
+      o.host,
+      createModePass({
+        views: [SCENE_VIEW],
+        mode: () => self.scene_?.plan().modeIndex ?? 0,
+        wireSdf: () => self.scene_?.plan().wireSdf ?? false,
+        meshes: () => ({
+          inst: self.meshPass.inst,
+          count: Math.min(self.meshPass.instances.count, self.meshPass.capacity),
+        }),
+        sdf: () => self.sdfObjects.list,
+      }),
+    ),
   );
   // V401: editor-only helpers, Scene view only, after post (queue `hud`), never in the game view
   self.removers.push(

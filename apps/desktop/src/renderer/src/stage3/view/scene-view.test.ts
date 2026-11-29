@@ -48,7 +48,7 @@ describe('scene view (T421)', () => {
       flags: { bloom: true, shadows: true, lighting: true, sdf: true, particles: true },
     });
     const s = mergeSceneSettings({ ...DEFAULT_SCENE_SETTINGS }, { scale: 0.25, divisor: 1 });
-    expect(s).toEqual({ post: true, scale: 0.25, divisor: 1, gizmos: true });
+    expect(s).toEqual({ ...DEFAULT_SCENE_SETTINGS, scale: 0.25, divisor: 1 });
     expect(mergeSceneSettings(s, { scale: 0, divisor: 1.5, post: 'no' as never })).toEqual(s);
     expect(mergeSceneSettings(s, { scale: 2, divisor: 99 })).toEqual(s);
   });
@@ -171,6 +171,17 @@ describe('scene view (T421)', () => {
     expect(cameraToWorldFreeCamera(sv.free)).not.toEqual(before);
     sv.setSettings({ post: false, divisor: 3 });
     expect([v.divisor, v.queues?.includes('post')]).toEqual([3, false]);
+    // V402: View Mode + Show Flags are read live by the host (exclude / queues / bloom)
+    sv.setSettings({
+      post: true,
+      divisor: 2,
+      viewMode: 'normal',
+      flags: { bloom: false } as never,
+    });
+    expect(v.exclude).toEqual(expect.arrayContaining(['lighting', 'bloom']));
+    expect([v.queues?.includes('post'), v.bloom!()]).toEqual([false, false]);
+    sv.setSettings({ viewMode: 'lit', flags: { bloom: true } as never });
+    expect([v.exclude, v.queues, v.bloom!()]).toEqual([[], undefined, true]);
     sv.dispose();
     expect(view).toBeNull();
     expect(passes[0]!.removed).toBe(true);
