@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  cleanSessionValues,
   createSessionSender,
   createSessionValuesStore,
   liveParams,
@@ -112,5 +113,76 @@ describe('session sender (P403)', () => {
     s.offer({ a: 1 }); // the same values as before the clear go out again
     expect(send).toHaveBeenCalledTimes(3);
     expect(send).toHaveBeenLastCalledWith({ a: 1 });
+  });
+});
+
+describe('session values hardening (RV02)', () => {
+  it('__proto__ / constructor / prototype ids are dropped; the result has no prototype to rewrite', () => {
+    const raw = JSON.parse(
+      '{"__proto__": {"polluted": 1}, "constructor": 2, "prototype": 3, "bloom.intensity": 4}',
+    ) as unknown;
+    const v = cleanSessionValues(raw);
+    expect(Object.keys(v)).toEqual(['bloom.intensity']);
+    expect(Object.getPrototypeOf(v)).toBeNull();
+    expect((v as Record<string, unknown>)['polluted']).toBeUndefined();
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+    const s = createSessionValuesStore();
+    saveSessionValues(s, raw);
+    expect(Object.getPrototypeOf(loadSessionValues(s))).toBeNull();
+  });
+
+  it('only the first 256 own keys are looked at', () => {
+    const raw: Record<string, number> = {};
+    for (let i = 0; i < 1000; i++) raw[`p${i}`] = i;
+    const v = cleanSessionValues(raw);
+    expect(Object.keys(v)).toHaveLength(256);
+    expect(v['p255']).toBe(255);
+    expect(v['p256']).toBeUndefined();
+  });
+
+  it('a failed send counts as not sent: the next offer sends the same values again', async () => {
+    let t = 1000;
+    const calls: unknown[] = [];
+    let fail = true;
+    const s = createSessionSender(
+      (v) => {
+        calls.push(v);
+        return fail ? Promise.reject(new Error('ipc')) : Promise.resolve();
+      },
+      () => t,
+      250,
+    );
+    s.offer({ a: 1 });
+    expect(calls).toHaveLength(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    fail = false;
+    t += 300;
+    s.offer({ a: 1 }); // unchanged, but main never stored it
+    expect(calls).toHaveLength(2);
+    await Promise.resolve();
+    t += 300;
+    s.offer({ a: 1 }); // stored now: nothing more
+    expect(calls).toHaveLength(2);
+  });
+
+  it('a failed clear is retried by the next offer (even of nothing)', async () => {
+    let t = 1000;
+    const calls: unknown[] = [];
+    const s = createSessionSender(
+      (v) => {
+        calls.push(v);
+        return calls.length === 2 ? Promise.reject(new Error('ipc')) : Promise.resolve();
+      },
+      () => t,
+      250,
+    );
+    s.offer({ a: 1 });
+    s.clear(); // fails
+    await Promise.resolve();
+    await Promise.resolve();
+    t += 300;
+    s.offer({});
+    expect(calls).toEqual([{ a: 1 }, {}, {}]);
   });
 });

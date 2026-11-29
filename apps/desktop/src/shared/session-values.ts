@@ -32,12 +32,30 @@ function isValue(v: unknown): v is LastGoodParam {
   );
 }
 
-/** The live entries of `raw`: settings (kept in last-good) and bad entries dropped. */
+/** RV02: ids that would reach an object's prototype machinery are never values. */
+const FORBIDDEN_IDS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * The live entries of `raw`: settings (kept in last-good) and bad entries dropped. RV02: a
+ * null-prototype object (a `__proto__` key in a payload cannot rewrite the prototype; those ids
+ * are dropped anyway), and only the first MAX_ENTRIES own keys are looked at (no copy of a huge
+ * payload's entries first).
+ */
 export function cleanSessionValues(raw: unknown): SessionValues {
-  const out: SessionValues = {};
+  const out = Object.create(null) as SessionValues;
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return out;
-  for (const [id, v] of Object.entries(raw).slice(0, MAX_ENTRIES)) {
-    if (id.length > MAX_ID_LEN || LAST_GOOD_SETTING_PARAM_IDS.has(id) || !isValue(v)) continue;
+  let seen = 0;
+  for (const id in raw) {
+    if (!Object.prototype.hasOwnProperty.call(raw, id)) continue;
+    if (++seen > MAX_ENTRIES) break;
+    const v = (raw as Record<string, unknown>)[id];
+    if (
+      id.length > MAX_ID_LEN ||
+      FORBIDDEN_IDS.has(id) ||
+      LAST_GOOD_SETTING_PARAM_IDS.has(id) ||
+      !isValue(v)
+    )
+      continue;
     out[id] = Array.isArray(v) ? [...v] : v;
   }
   return out;
@@ -79,23 +97,33 @@ export type SessionSender = {
 /**
  * Coalesces sends to at most one per `minMs`, change-only, trailing: the latest offered values
  * go out on the first `offer` after the gap (the engine service offers every HUD tick, so a
- * trailing value is never stuck), and `flush` ignores the gap.
+ * trailing value is never stuck), and `flush` ignores the gap. RV02: when `send` returns a
+ * promise that rejects (main did not store them), those values count as not sent: the next
+ * offer sends again, even unchanged.
  */
 export function createSessionSender(
-  send: (values: SessionValues) => void,
+  send: (values: SessionValues) => void | Promise<unknown>,
   now: () => number,
   minMs: number = SESSION_SEND_MIN_MS,
 ): SessionSender {
-  let sent = '{}';
+  /** What main holds (JSON); null = unknown (a send failed): the next offer sends whatever it is. */
+  let sent: string | null = '{}';
   let pending: SessionValues | null = null;
   let lastAt = -Infinity;
+  const post = (values: SessionValues, key: string): void => {
+    const r = send(values);
+    if (r && typeof (r as Promise<unknown>).then === 'function')
+      (r as Promise<unknown>).then(undefined, () => {
+        if (sent === key) sent = null; // (a later send since then is what counts)
+      });
+  };
   const go = (values: SessionValues): void => {
     const key = JSON.stringify(values);
     pending = null;
     if (key === sent) return;
     sent = key;
     lastAt = now();
-    send(values);
+    post(values, key);
   };
   return {
     offer(values) {
@@ -109,7 +137,7 @@ export function createSessionSender(
       pending = null;
       sent = '{}';
       lastAt = now();
-      send({});
+      post({}, '{}');
     },
   };
 }

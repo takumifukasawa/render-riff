@@ -520,10 +520,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const sessionApi = MEASURE_COUNT > 0 ? undefined : d.sessionValues;
   const sessionSender = sessionApi
     ? createSessionSender(
+        // RV02: a failed save is sent again on the next offer (the sender sees the rejection)
         (v) =>
-          void sessionApi
-            .save(v)
-            .catch((e: unknown) => console.warn('[engine] session save failed', e)),
+          sessionApi.save(v).catch((e: unknown) => {
+            console.warn('[engine] session save failed', e);
+            throw e;
+          }),
         () => Date.now(),
       )
     : null;
@@ -626,6 +628,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
    */
   const tryResumeSession = (): void => {
     if (sessionResumed || sessionLoaded === null || !sceneStageDone) return;
+    // RV02 (documented, decision 0015 P403): no scene yet (no last-good scene, no editor
+    // snapshot) = nothing authored to resume on top of: the values wait, and nothing is saved
+    // for this page until a scene arrives (a page that never gets one has no show to resume)
     if (sceneMirror.source === 'none') return;
     sessionResumed = true;
     applyLive(sessionLoaded);
