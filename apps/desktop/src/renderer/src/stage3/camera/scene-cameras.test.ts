@@ -78,19 +78,145 @@ const pos = (m: Mat4) => [m[12]!, m[13]!, m[14]!];
 /** The orbit camera's pose for yaw 0 / pitch 0 / distance 4 around the origin. */
 const ORBIT_POSE = lookAtCameraToWorld([0, 0, 4], [0, 0, 0]);
 
-describe('scene cameras: live choice and fallback (C401)', () => {
-  // S401: `legacyDefaultScene()` is the pre-S401 default (iPhone Source + iPhone Camera, Main
-  // Camera live on the phone); `defaultScene()` has no iPhone and is live on the Orbit Camera.
-  it('S401 default scene: the Main Camera is the Orbit Camera, even with a fresh capture', () => {
+/** A shot (Virtual Camera) at `t` looking down -Z, blend-in `blendIn` s (null = the Camera's). */
+const shot = (id: string, t: [number, number, number], blendIn: number | null = 2): Entity => ({
+  id,
+  name: id,
+  parent: null,
+  transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: {
+    type: 'virtualCamera',
+    data: { enabled: true, fov: 50, near: 0.05, far: 100, blendIn },
+  },
+  components: {},
+});
+const plus = (scene: Scene, ...e: Entity[]): Scene => ({
+  ...scene,
+  entities: [...scene.entities, ...e],
+});
+const near = (a: number[], b: number[]) => {
+  for (const [i, v] of a.entries()) expect(v).toBeCloseTo(b[i]!, 6);
+};
+
+describe('scene cameras: the Main Camera is the camera (C402)', () => {
+  it('default scene: Live empty = the Main Camera own view, its Orbit drives it, its lens', () => {
     const s = createSceneCameras();
     load(s, defaultScene());
     const r = step(s);
-    expect(s.live).toBe(ids.orbitCamera);
+    expect(s.live).toBeNull();
+    expect(s.blend.to).toBe(SELF_VIEW);
     expect(r.mode).toBe('free');
     expect(r.view.background).toBe(0);
+    near(Array.from(r.view.cameraToWorld), Array.from(ORBIT_POSE));
+    expect(Array.from(r.view.proj)).toEqual(Array.from(perspectiveFov(40, 16 / 9, 0.05, 100)));
+    // the Game view mouse writes the Main Camera's Orbit params
+    expect(liveOrbitParams(s)).toEqual({
+      yaw: ORBIT_PARAM_IDS.yaw,
+      pitch: ORBIT_PARAM_IDS.pitch,
+      distance: ORBIT_PARAM_IDS.distance,
+    });
   });
 
-  it('default scene with a fresh capture: the Main Camera shows the iPhone Camera (composited)', () => {
+  it('the authored transform stays the base: moving the Main Camera moves the orbit pivot', () => {
+    const s = createSceneCameras();
+    const moved = (sc: Scene) =>
+      edit(sc, ids.mainCamera, (e) => ({ ...e, transform: { ...e.transform, t: [1, 2, 3] } }));
+    load(s, moved(defaultScene()));
+    near(pos(step(s).view.cameraToWorld), [1, 2, 7]);
+    // without the Orbit: exactly the authored pose; the lens is the Main Camera's
+    const plain = createSceneCameras();
+    load(
+      plain,
+      edit(moved(defaultScene()), ids.mainCamera, (e) => ({
+        ...e,
+        actor: { ...e.actor, data: { ...e.actor.data, fov: 60, near: 0.5, far: 20 } },
+        components: {},
+      })),
+    );
+    const r = step(plain);
+    expect(pos(r.view.cameraToWorld)).toEqual([1, 2, 3]);
+    expect(r.view.near).toBe(0.5);
+    expect(Array.from(r.view.proj)).toEqual(Array.from(perspectiveFov(60, 16 / 9, 0.5, 20)));
+    // no Camera actor at all: the fixed default view
+    const none = createSceneCameras();
+    load(none, { version: 4, entities: [] });
+    step(none);
+    expect(none.blend.to).toBe(DEFAULT_VIEW);
+  });
+
+  it('Live = a shot: blends over its blend-in; clearing Live blends back over the Camera blend', () => {
+    const s = createSceneCameras();
+    const base = plus(defaultScene(), shot('shot', [0, 5, 0], 2));
+    load(s, base);
+    step(s);
+    load(s, withLive(base, 'shot'));
+    step(s, { dt: 1 });
+    expect(s.live).toBe('shot');
+    expect(s.blend.w).toBeCloseTo(0.5, 9);
+    expect(liveOrbitParams(s)).toBeNull(); // the shot has no Orbit: the mouse does nothing
+    step(s, { dt: 1 });
+    near(pos(step(s).view.cameraToWorld), [0, 5, 0]);
+    load(s, base); // Live cleared
+    const r = step(s, { dt: 0.5 });
+    expect(s.live).toBeNull();
+    expect(s.blend.to).toBe(SELF_VIEW);
+    expect(s.blend.w).toBeCloseTo(0.5, 9); // the Main Camera's blend: 1 s
+    expect(r.view.cameraToWorld[13]).toBeGreaterThan(0);
+    near(pos(step(s, { dt: 0.5 }).view.cameraToWorld), pos(ORBIT_POSE));
+    // cleared mid-way: reverses at the Main Camera's rate
+    load(s, withLive(base, 'shot'));
+    step(s, { dt: 1 });
+    load(s, base);
+    step(s, { dt: 0.25 });
+    expect(s.blend.w).toBeCloseTo(1 - 0.5 + 0.25, 9);
+  });
+
+  it('an unusable Live (disabled, unknown) = the Main Camera own view, not another shot', () => {
+    for (const scene of [
+      withLive(plus(defaultScene(), shot('a', [0, 1, 0]), shot('b', [0, 2, 0])), 'missing'),
+      withLive(
+        plus(defaultScene(), shot('a', [0, 1, 0]), {
+          ...shot('b', [0, 2, 0]),
+          actor: {
+            type: 'virtualCamera',
+            data: { enabled: false, fov: 40, near: 0.05, far: 100, blendIn: null },
+          },
+        }),
+        'b',
+      ),
+    ]) {
+      const s = createSceneCameras();
+      load(s, scene);
+      const r = step(s);
+      expect(s.blend.to).toBe(SELF_VIEW);
+      expect(s.live).toBeNull();
+      near(pos(r.view.cameraToWorld), pos(ORBIT_POSE));
+    }
+  });
+
+  it('a shot that becomes unusable: blends back to the Main Camera over the Camera blend (1 s)', () => {
+    const s = createSceneCameras();
+    const base = withLive(plus(defaultScene(), shot('shot', [0, 5, 0], 0)), 'shot');
+    load(s, base);
+    step(s);
+    expect(s.live).toBe('shot');
+    load(
+      s,
+      edit(base, 'shot', (e) => ({
+        ...e,
+        actor: { ...e.actor, data: { ...e.actor.data, enabled: false } },
+      })),
+    );
+    step(s, { dt: 0.5 });
+    expect(s.blend.to).toBe(SELF_VIEW);
+    expect(s.blend.w).toBeCloseTo(0.5, 9);
+  });
+});
+
+describe('scene cameras: iPhone Camera shots (C401 / C402)', () => {
+  // S401: `legacyDefaultScene()` is the pre-S401 default (iPhone Source + iPhone Camera, Main
+  // Camera live on the phone, an Orbit Camera, the Main Camera without Orbit at the origin).
+  it('a fresh capture: the Main Camera shows the iPhone Camera (composited)', () => {
     const s = createSceneCameras();
     load(s, legacyDefaultScene());
     const r = step(s);
@@ -101,15 +227,15 @@ describe('scene cameras: live choice and fallback (C401)', () => {
     expect(r.view.background).toBe(1);
   });
 
-  it('no pose yet: the first usable virtual camera (the Orbit Camera) at once, no background', () => {
+  it('no pose yet: the Main Camera own view at once (C402: not the Orbit Camera), no background', () => {
     const s = createSceneCameras();
     load(s, legacyDefaultScene());
     const r = step(s, { capture: capture({ pose: null, proj: null, fresh: false }) });
-    expect(s.live).toBe(ids.orbitCamera);
+    expect(s.blend.to).toBe(SELF_VIEW);
+    expect(s.live).toBeNull();
     expect(r.mode).toBe('free');
     expect(r.view.background).toBe(0);
-    for (const [a, b] of pos(r.view.cameraToWorld).map((v, i) => [v, pos(ORBIT_POSE)[i]!]))
-      expect(a).toBeCloseTo(b!, 9);
+    expect(pos(r.view.cameraToWorld)).toEqual([0, 0, 0]);
   });
 
   it('the first pose blends in over the iPhone Camera blend-in (0.5 s), background with it', () => {
@@ -123,54 +249,42 @@ describe('scene cameras: live choice and fallback (C401)', () => {
     expect(step(s, { dt: 0.25 }).view.background).toBe(1);
   });
 
-  it('capture off / stale / disabled iPhone Camera: falls back to the Orbit Camera over its 2 s', () => {
+  it('capture off / stale / disabled iPhone Camera: back to the Main Camera over its blend (1 s)', () => {
+    const scene = withLive(defaultScene(), ids.iphoneCamera);
+    const phoneScene = {
+      ...scene,
+      entities: [
+        ...scene.entities,
+        ...legacyDefaultScene().entities.filter(
+          (e) => e.id === ids.iphoneCamera || e.id === ids.captureSource,
+        ),
+      ],
+    };
     for (const f of [
       { captureOn: false },
       { capture: capture({ fresh: false }) },
     ] as Partial<SceneCamerasFrame>[]) {
       const s = createSceneCameras();
-      load(s, legacyDefaultScene());
+      load(s, phoneScene);
       step(s);
-      const r1 = step(s, { ...f, dt: 1 });
-      expect(s.live).toBe(ids.orbitCamera);
+      expect(s.live).toBe(ids.iphoneCamera);
+      const r1 = step(s, { ...f, dt: 0.5 });
+      expect(s.blend.to).toBe(SELF_VIEW);
       expect(r1.view.background).toBeCloseTo(1 - smoothstep(0.5), 9);
-      const r2 = step(s, { ...f, dt: 1 });
+      const r2 = step(s, { ...f, dt: 0.5 });
       expect(r2.view.background).toBe(0);
-      for (const [i, v] of pos(r2.view.cameraToWorld).entries())
-        expect(v).toBeCloseTo(pos(ORBIT_POSE)[i]!, 9);
+      near(pos(r2.view.cameraToWorld), pos(ORBIT_POSE));
     }
     const s = createSceneCameras();
     load(
       s,
-      edit(legacyDefaultScene(), ids.iphoneCamera, (e) => ({
+      edit(phoneScene, ids.iphoneCamera, (e) => ({
         ...e,
         actor: { ...e.actor, data: { ...e.actor.data, enabled: false } },
       })),
     );
     step(s);
-    expect(s.live).toBe(ids.orbitCamera);
-  });
-
-  it('no usable virtual camera: the Camera own transform + lens; no Camera: the default view', () => {
-    const s = createSceneCameras();
-    const scene = edit(
-      edit(legacyDefaultScene(), ids.orbitCamera, (e) => ({
-        ...e,
-        actor: { ...e.actor, data: { ...e.actor.data, enabled: false } },
-      })),
-      ids.mainCamera,
-      (e) => ({ ...e, transform: { ...e.transform, t: [1, 2, 3] } }),
-    );
-    load(s, scene);
-    const r = step(s, { captureOn: false });
     expect(s.blend.to).toBe(SELF_VIEW);
-    expect(s.live).toBeNull();
-    expect(pos(r.view.cameraToWorld)).toEqual([1, 2, 3]);
-    expect(Array.from(r.view.proj)).toEqual(Array.from(perspectiveFov(40, 16 / 9, 0.05, 100)));
-    const none = createSceneCameras();
-    load(none, { version: 4, entities: [] });
-    step(none);
-    expect(none.blend.to).toBe(DEFAULT_VIEW);
   });
 
   it('Live = Orbit: blends 2 s; back to the phone mid-way reverses at the phone rate', () => {
@@ -190,18 +304,18 @@ describe('scene cameras: live choice and fallback (C401)', () => {
     expect(s.blend.from).toBeNull();
   });
 
-  it('a live in hierarchy order: a disabled live falls to the first usable one', () => {
+  it('a Main Camera that Follows the iPhone Camera composites (background 1) in its own view', () => {
     const s = createSceneCameras();
-    const extra: Entity = {
-      ...legacyDefaultScene().entities.find((e) => e.id === ids.orbitCamera)!,
-      id: 'second',
-      name: 'Second',
-      components: {},
-    };
-    const scene = { ...legacyDefaultScene(), entities: [extra, ...legacyDefaultScene().entities] };
-    load(s, withLive(scene, 'missing-id'));
-    step(s, { captureOn: false });
-    expect(s.live).toBe('second'); // first in hierarchy order
+    const scene = edit(withLive(legacyDefaultScene(), null), ids.mainCamera, (e) => ({
+      ...e,
+      components: { follow: { target: ids.iphoneCamera, positionLag: 0, rotationLag: 0 } },
+    }));
+    load(s, scene);
+    const r = step(s);
+    expect(s.blend.to).toBe(SELF_VIEW);
+    expect(pos(r.view.cameraToWorld)).toEqual([0.5, 1.4, 2]);
+    expect(r.view.background).toBe(1);
+    expect(r.mode).toBe('phone');
   });
 });
 

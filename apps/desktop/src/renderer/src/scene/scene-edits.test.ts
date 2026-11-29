@@ -204,7 +204,7 @@ describe('scene edits (SC03)', () => {
     const { store } = make(defaultScene());
     const live = () => byId(store.doc.scene, DEFAULT_ENTITY_IDS.mainCamera).actor.data['live'];
     const before = store.doc.scene.entities.length;
-    expect(live()).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
+    expect(live()).toBeNull(); // C402: Live empty
     expect(addEntity(store, 'iphone', null)).toBe(DEFAULT_ENTITY_IDS.captureSource);
     expect(store.doc.undo).toHaveLength(1);
     expect(store.doc.scene.entities).toHaveLength(before + 2);
@@ -218,7 +218,7 @@ describe('scene edits (SC03)', () => {
       parent: null,
       actor: { type: 'iphoneCamera' },
     });
-    expect(live()).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
+    expect(live()).toBeNull(); // C402: Live empty
     // a second add: fresh ids, unique names; one undo step removes just that pair
     const second = addEntity(store, 'iphone', null)!;
     expect(second).not.toBe(DEFAULT_ENTITY_IDS.captureSource);
@@ -228,26 +228,31 @@ describe('scene edits (SC03)', () => {
     expect(store.doc.scene.entities).toHaveLength(before + 2);
     undoEditorScene(store);
     expect(store.doc.scene.entities).toHaveLength(before);
-    expect(live()).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
+    expect(live()).toBeNull(); // C402: Live empty
   });
 
-  it('C401: camera.next / previous / live <name> set the Main Camera Live (one step each)', () => {
+  it('C402: camera.next / previous cycle none + shots, live <name> / none (one step each)', () => {
     const { store } = make(legacyDefaultScene());
     const live = () => byId(store.doc.scene, DEFAULT_ENTITY_IDS.mainCamera).actor.data['live'];
     expect(live()).toBe(DEFAULT_ENTITY_IDS.iphoneCamera);
     expect(stepCameraLive(store, { step: 1 })).toBe(true);
     expect(live()).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
-    expect(stepCameraLive(store, { step: 1 })).toBe(true); // wraps
+    expect(stepCameraLive(store, { step: 1 })).toBe(true); // wraps to none
+    expect(live()).toBeNull();
+    expect(stepCameraLive(store, { step: 1 })).toBe(true);
     expect(live()).toBe(DEFAULT_ENTITY_IDS.iphoneCamera);
     expect(stepCameraLive(store, { step: -1 })).toBe(true);
-    expect(live()).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
+    expect(live()).toBeNull();
     expect(stepCameraLive(store, { name: 'iPhone Camera' })).toBe(true);
     expect(live()).toBe(DEFAULT_ENTITY_IDS.iphoneCamera);
     expect(stepCameraLive(store, { name: 'iPhone Camera' })).toBe(false); // already live
     expect(stepCameraLive(store, { name: 'nope' })).toBe(false);
-    expect(store.doc.undo).toHaveLength(4);
+    expect(stepCameraLive(store, { name: 'none' })).toBe(true);
+    expect(live()).toBeNull();
+    expect(store.doc.undo.at(-1)?.label).toBe('Live: none');
+    expect(store.doc.undo).toHaveLength(6);
     undoEditorScene(store);
-    expect(live()).toBe(DEFAULT_ENTITY_IDS.orbitCamera);
+    expect(live()).toBe(DEFAULT_ENTITY_IDS.iphoneCamera);
   });
 
   it('A402: Directional <-> Spot switch is one undo step; id / transform / components stay', () => {
