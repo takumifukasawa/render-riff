@@ -71,8 +71,9 @@
 - Fix / if it recurs: before treating changes as stray, ask the user whether another agent or they themselves are working in the tree; never delete — stash with a descriptive message (`git stash push -u -m ...`). Outcome this time: the merged versions were kept as the source of truth and the stash (`stash@{0}`) was kept for reference. Still prefix implementer commands with `cd <worktree>` and check `git status --porcelain` before every merge.
 
 ## 2026-11-26 Manual Playwright run times out waiting for test hooks
-- Cause: the packaged-app smoke check rebuilds `apps/desktop/out/` without test hooks.
-- Fix: run `npm run build:e2e -w @render-riff/desktop` before running Playwright by hand (the e2e check does this itself).
+- Cause: the packaged-app smoke check rebuilds `apps/desktop/out/` without test hooks (`scripts/package-dir.sh` ran `electron-vite build` directly and left `out/.e2e-build` in place).
+- Fixed by F405: `package-dir.sh` clears the marker, and `checkMarker()` in `scripts/e2e-build-marker.mjs` also treats the marker as stale when any file under `out/` is newer than it. `e2e/fixtures.ts` (`launchApp`) and `e2e/stage3.spec.ts` fail fast with "out/ has no test hooks: run npm run build:e2e -w @render-riff/desktop" instead of a 90 s timeout.
+- If it recurs: look at `checkMarker` / its test `scripts/e2e-build-marker.test.mjs`, and at any new script that builds `apps/desktop/out` without going through `npm run build` / `build:e2e` (it must call `e2e-build-marker.mjs clear`).
 
 ## 2026-11-26 Live capture: the phone serves one client; Electron survives `pkill -f apps/desktop`
 - Symptom: Mac app over Wi-Fi showed 13 fps and `reconnects` climbing about twice a second; `link closed` without an error.

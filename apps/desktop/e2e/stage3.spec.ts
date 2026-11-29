@@ -9,6 +9,7 @@
 // assertions only hold for the synthetic clip and are skipped for a real one (only the
 // "lanes alive" / "live edit" checks run).
 import { electronBgExecutable } from '../../../scripts/electron-bg.mjs';
+import { checkMarker } from '../../../scripts/e2e-build-marker.mjs';
 import {
   _electron as electron,
   test,
@@ -108,6 +109,8 @@ test.beforeAll(async () => {
       await generateDemoClip({ orientation: 'portrait', metaOrientation: 'portrait', seconds: 3 }),
     );
   } else copyFileSync(process.env['RENDER_RIFF_DEMO_CLIP']!, clipPath);
+  const stale = checkMarker(appDir);
+  if (stale) throw new Error(stale);
   app = await electron.launch({
     args: ['.', `--user-data-dir=${userData}`],
     cwd: appDir,
