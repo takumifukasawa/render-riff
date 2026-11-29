@@ -67,3 +67,6 @@ Entries below use one heading per item (date + title).
 - The editor's Game view tab is a placeholder that points to the output window (the projector), which shows the game picture (and the Game monitor window, while the stage-3 view is open).
 - Not built in R413: a preview needs a second transferred-bitmap stream (the SC08 frame port carries only the scene view's frames and acks by seq), a `createImageBitmap` of the game canvas on the output every frame it is shown, and its own size / visibility requests. That is new work on the frame protocol, not a review fix; the picture it would show is already visible.
 - Fix: tag frames per view on the frame port (or a third channel per link) and reuse `scene-tab-stream.ts` / `scene-tab-client.ts` for a `game` view (no camera, no gizmo); only while the tab is visible.
+
+## 2026-11-29 The free particles keep their spawn on the CPU (C403)
+- `FreeParticlesGpu.spawn` holds the seed uploaded at creation (32 MB for the default 1M particles) so `particles.reset` / Restart re-upload it in ~2 ms instead of seeding again (~27 ms, 3+ vsyncs at 120 Hz). If memory matters (a larger count, several systems), move the spawn to a GPU-side copy source buffer (0 CPU per reset, the same 32 MB in VRAM) or seed in a compute pass.

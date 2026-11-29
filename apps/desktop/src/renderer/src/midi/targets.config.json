@@ -48,6 +48,7 @@
     "fullpass.p5",
     "fullpass.p6",
     "fullpass.p7",
-    "particles.reset"
+    "particles.reset",
+    "scene.restart"
   ]
 }

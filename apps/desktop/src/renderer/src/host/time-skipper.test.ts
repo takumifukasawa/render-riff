@@ -3,6 +3,7 @@ import {
   createTimeSkipper,
   execTimeSkipper,
   resetTimeSkipper,
+  restartTimeSkipper,
   setTimeSkipperDivisor,
   timeSkipperTargetMs,
   type TimeSkipper,
@@ -99,5 +100,19 @@ describe('TimeSkipper', () => {
     expect(() => createTimeSkipper({ divisor: 0 })).toThrow();
     resetTimeSkipper(s);
     expect(tick(s, 5000)).toMatchObject({ first: true, render: true, time: 0, dt: 0 });
+  });
+});
+
+describe('TimeSkipper restart (C403)', () => {
+  it('the next tick is time 0 but not a first tick: dt and the cadence continue', () => {
+    const s = createTimeSkipper();
+    tick(s, 1000);
+    tick(s, 1000 + HZ120);
+    expect(tick(s, 1000 + 2 * HZ120).time).toBeCloseTo((2 * HZ120) / 1000, 9);
+    restartTimeSkipper(s);
+    const r = tick(s, 1000 + 3 * HZ120);
+    expect(r).toMatchObject({ render: true, time: 0, first: false });
+    expect(r.dt).toBeCloseTo(HZ120 / 1000, 9);
+    expect(tick(s, 1000 + 4 * HZ120).time).toBeCloseTo(HZ120 / 1000, 9);
   });
 });

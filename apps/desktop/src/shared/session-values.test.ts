@@ -96,4 +96,21 @@ describe('session sender (P403)', () => {
     }
     expect(send.mock.calls.length).toBeLessThanOrEqual(5);
   });
+
+  it('C403 clear: sends an empty set at once (Restart), drops the pending one, sends the next change', () => {
+    let t = 0;
+    const send = vi.fn();
+    const s = createSessionSender(send, () => t, 250);
+    s.offer({ a: 1 });
+    s.offer({ a: 2 }); // held back
+    s.clear();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith({});
+    s.flush(); // the held-back set is gone
+    expect(send).toHaveBeenCalledTimes(2);
+    t += 300;
+    s.offer({ a: 1 }); // the same values as before the clear go out again
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenLastCalledWith({ a: 1 });
+  });
 });

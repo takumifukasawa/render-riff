@@ -1,6 +1,6 @@
 // The editor window's header bar (U04, decision 0013): above the dock in both layouts, slimmer in
-// Show. Project name, status chips (text, not colour only), the layout switch and the two latching
-// panics, Safe and Blackout (U08 names). The layout switch and the panics run their named commands
+// Show. Project name, status chips (text, not colour only), the layout switch, Restart (C403) and
+// the two latching panics, Safe and Blackout (U08 names). The layout switch and the panics run their named commands
 // (the same as F5 / the panic keys, decision 0013 addendum). U08: the transport moved into the
 // Source panel (playback is part of the input); the header keeps a source chip (U09: a button that
 // opens the Source panel, command `panel.show`). Nothing here owns
@@ -30,6 +30,11 @@ import {
 } from './header-model';
 import { usePanicMode } from '../ui/FailureControl';
 import { usePlacement } from './use-placement';
+import {
+  SCENE_RESTART_COMMAND,
+  SCENE_RESTART_DESCRIPTION,
+  SCENE_RESTART_LABEL,
+} from '../ui/restart-commands';
 
 const TONE: Record<ChipTone, string> = {
   idle: 'border-[var(--vj-control-border)] text-neutral-200',
@@ -155,6 +160,16 @@ export function Header({ layout, projectName }: HeaderProps) {
           onClick={run('layout.toggleShowProduction')}
         >
           {show ? 'Show' : 'Production'} layout
+        </button>
+        {/* C403: Restart (decision 0015 Q97), the same command as Mod+Alt+R / the palette / MIDI */}
+        <button
+          type="button"
+          className={`${BTN} ${target}`}
+          data-testid="header-restart"
+          title={`Restart: ${SCENE_RESTART_DESCRIPTION} (Cmd/Ctrl+Alt+R)`}
+          onClick={run(SCENE_RESTART_COMMAND)}
+        >
+          {SCENE_RESTART_LABEL}
         </button>
         <button
           type="button"

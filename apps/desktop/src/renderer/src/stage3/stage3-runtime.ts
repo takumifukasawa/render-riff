@@ -11,6 +11,8 @@ import {
   setParam,
   getParam,
   setParamAny,
+  snapshotParams,
+  applyParamValues,
   createParamRegistry,
   registerParamSet,
   resolveParam,
@@ -50,6 +52,7 @@ import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { BACKGROUND_DEBUG_MODES } from './background/params';
 import { bindCameraParams } from './camera/camera-params';
 import { capturePoseCameraRig } from './camera/camera-rig';
+import { restartSceneCameras } from './camera/scene-cameras';
 import { identity } from './camera/mat4';
 import type { OrientationMode } from './camera/pose-orientation';
 import { setActiveFieldPass } from './field/active-field';
@@ -120,6 +123,8 @@ export interface Stage3RuntimeDeps {
   sdfPipeline?: (file: string, device: GPUDevice) => GPURenderPipeline | null;
   /** R416: the engine service's `particles.*` set (MIDI target `particles.reset`). */
   particlesReset?: ParamSet;
+  /** C403: the engine service's `scene.*` set (MIDI target `scene.restart`). */
+  sceneRestart?: ParamSet;
 }
 
 export interface Stage3Runtime {
@@ -142,6 +147,13 @@ export interface Stage3Runtime {
   reanchorFree(): void;
   /** R416 `particles.reset`: every VFX lane kills its particles on its next step (they respawn). */
   resetParticles(): void;
+  /**
+   * C403 Restart: this view's params back to the values it was created with (its defaults; the
+   * host post / panic / trigger sets are the engine service's), the VFX lanes respawned and the
+   * cameras' runtime state (Orbit / Follow lag, a blend in flight) forgotten. No GPU object is
+   * rebuilt.
+   */
+  restart(): void;
   /** Set a registry param by global id; false when unknown. */
   setParam(id: string, value: ParamValue): boolean;
   snapshot(): Stage3Hud;
@@ -237,6 +249,8 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   registerParamSet(params, d.host.panic.set);
   // R416: `particles.reset` (a trigger the engine service polls); same ParamSet
   if (d.particlesReset) registerParamSet(params, d.particlesReset);
+  // C403: `scene.restart` (a trigger the engine service polls); same ParamSet
+  if (d.sceneRestart) registerParamSet(params, d.sceneRestart);
   // Output fit (crop / letterbox, crop offset): MIDI-bindable, applied to the rig live.
   const cam = bindCameraParams(c.rig, {
     get: () => orientationModeStage3View(c),
@@ -247,14 +261,15 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   registerParamSet(params, cam.params);
   // View transition: the PointCloud lane's Throttle follows the background weight (C401: the
   // composited cameras' blend weight; manual wins).
-  const follower = laneIdsVfxLayer(layer).includes('pointcloud')
+  let follower = laneIdsVfxLayer(layer).includes('pointcloud')
     ? createViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'))
     : null;
   if (follower) {
     c.passes.add({
       name: 'view-throttle-link',
       slot: 'opaque',
-      prepare: () => updateViewThrottleFollower(follower, c.state.mode, c.state.firstPersonWeight),
+      prepare: () =>
+        follower && updateViewThrottleFollower(follower, c.state.mode, c.state.firstPersonWeight),
       encode: () => {},
     });
   }
@@ -262,6 +277,17 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
   const bindings = createControlBindings(params, DEFAULT_MIDI_TARGETS, d.midiSlots());
   for (const e of checkControlBindings(bindings)) console.warn(`[midi] ${e}`);
   const unMidi = d.onMidiSlots((slots) => applyControlSlots(bindings, slots));
+  // C403: what Restart puts back: this view's own sets as created (the shared host post / panic /
+  // trigger sets excluded: the engine service resets those)
+  const serviceSets = new Set<ParamSet>([
+    ...d.host.post.sets,
+    d.host.panic.set,
+    ...(d.particlesReset ? [d.particlesReset] : []),
+    ...(d.sceneRestart ? [d.sceneRestart] : []),
+  ]);
+  const startValues = [...params.sets.values()]
+    .filter((set) => !serviceSets.has(set))
+    .map((set) => ({ set, values: snapshotParams(set) }));
   const unStage3Hook = STAGE3_TEST_HOOK ? installStage3TestHook(c, canvas, free) : () => {};
   startStage3View(c);
   // C401: a paused clip holds its frame: the iPhone Camera stays usable (no staleness fallback)
@@ -309,6 +335,16 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     fieldAction: (a) => fieldCtl.act(a),
     reanchorFree: () => reanchorFreeParticlesPass(free),
     resetParticles: () => resetVfxLayer(layer),
+    restart: () => {
+      for (const { set, values } of startValues) applyParamValues(set, values);
+      // the PointCloud follower's "manual" memory: the restart's writes are not the operator's
+      if (follower) {
+        disposeViewThrottleFollower(follower);
+        follower = createViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'));
+      }
+      resetVfxLayer(layer);
+      restartSceneCameras(c.cameras);
+    },
     setParam: setParamById,
     snapshot: () => {
       const values: Record<string, ParamValue> = {};

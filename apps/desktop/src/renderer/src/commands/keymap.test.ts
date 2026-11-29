@@ -64,10 +64,11 @@ describe('keymap table (U01)', () => {
     }
   });
 
-  it('the output page binds only its own keys (fullscreen, panic, stage-3, capture debug)', () => {
+  it('the output page binds only its own keys (fullscreen, panic, stage-3, capture debug, Restart)', () => {
     expect(new Set(keymapFor('output').map((e) => e.command))).toEqual(
       new Set([
         'output.toggleFullscreen',
+        'scene.restart', // C403
         'panic.bypass',
         'panic.blackout',
         'stage3.toggle',
@@ -134,6 +135,20 @@ describe('dispatchKey', () => {
       'panic.blackout',
     );
     expect(runs.map((r) => r.id)).toEqual(['panic.bypass', 'panic.blackout']);
+  });
+
+  it('C403: Mod+Alt+R restarts in both windows (macOS Option+R arrives as ®); Mod+R / Mod+Shift+R stay the reloads', () => {
+    for (const w of WINDOWS)
+      for (const p of PLATFORMS) {
+        const { reg, runs } = recorder();
+        const mod = p === 'mac' ? 'M' : 'C';
+        expect(dispatchKey(reg, entries(w), ev('®', `${mod}A`, 'KeyR'), p), `${w} ${p}`).toBe(
+          'scene.restart',
+        );
+        expect(dispatchKey(reg, entries(w), ev('r', mod, 'KeyR'), p)).toBeNull();
+        expect(dispatchKey(reg, entries(w), ev('R', `${mod}S`, 'KeyR'), p)).toBeNull();
+        expect(runs.map((r) => r.id)).toEqual(['scene.restart']);
+      }
   });
 
   it('output: Cmd/Ctrl+Shift+F is the fullscreen toggle (not the function switch)', () => {

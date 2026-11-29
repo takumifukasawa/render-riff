@@ -43,6 +43,13 @@ async function openStage3(editor: Page, page: Page): Promise<void> {
   await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
     timeout: 30_000,
   });
+  // F403: the hook is installed before the first stage-3 frame and graph.json() describes the
+  // LAST frame's views: wait until a frame with the game view ran before reading it
+  await page.waitForFunction(
+    () => window.__renderRiffTest?.graph.json()?.views.some((v) => v.name === 'game') === true,
+    null,
+    { timeout: 30_000 },
+  );
 }
 
 /** The game view's `encoded`: a centre block of texels + the whole-image mean. */

@@ -25,8 +25,16 @@ export const SCENE_ICON = {
 /** Actor types that are not given an icon (their geometry is drawn and picked). */
 export const ICONLESS_ACTORS: ReadonlySet<string> = new Set(['mesh', 'sdf']);
 
-export type SceneIcon = { id: string; icon: string; world: V3 };
-export type IconLayout = { id: string; icon: string; x: number; y: number; w: number };
+/** `ghost` (C403): the authored pose of a behaviour-driven actor (drawn translucent, pickable). */
+export type SceneIcon = { id: string; icon: string; world: V3; ghost?: true };
+export type IconLayout = {
+  id: string;
+  icon: string;
+  x: number;
+  y: number;
+  w: number;
+  ghost?: true;
+};
 
 /**
  * The icons of both layers (a runtime entity can be selected too). `at`: a position that overrides
@@ -57,7 +65,15 @@ export function iconLayouts(vc: ViewCamera, icons: readonly SceneIcon[]): IconLa
   const out: IconLayout[] = [];
   for (const i of icons) {
     const p = projectPoint(vc, i.world);
-    if (p) out.push({ id: i.id, icon: i.icon, x: p.x, y: p.y, w: p.w });
+    if (p)
+      out.push({
+        id: i.id,
+        icon: i.icon,
+        x: p.x,
+        y: p.y,
+        w: p.w,
+        ...(i.ghost ? { ghost: true as const } : {}),
+      });
   }
   return out.sort((a, b) => b.w - a.w);
 }

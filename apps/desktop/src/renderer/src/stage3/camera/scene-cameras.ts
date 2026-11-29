@@ -14,9 +14,9 @@
  *   CAPTURE_STALE_MS). So a stopped clip / disabled source never leaves the game camera frozen.
  * - **Runtime poses** (the output's runtime transforms; never saved, never in the editor's
  *   document, decision 0014 Q31): a `driven: 'capture'` actor (iPhone Camera) takes the capture
- *   pose; an Orbit component orbits its target's position (null = the origin) at distance / yaw /
- *   pitch (numbers or params) with `lag` smoothing (C402: target null = the entity's own authored
- *   position, so moving the actor moves the pivot; the authored transform stays the base); a Follow component takes the target's pose x
+ *   pose; an Orbit component orbits its target's position (null = the world origin, C403 / Q90) at
+ *   distance / yaw / pitch (numbers or params) with `lag` smoothing; the actor's authored transform
+ *   is unused while the Orbit drives it (the base once the Orbit is removed); a Follow component takes the target's pose x
  *   the entity's own local transform (offset) with position / rotation lag. Others: the authored
  *   world matrix (scale stripped). A target cycle falls back to the authored pose.
  * - **Blend**: switching to X blends from the current view over X's `blendIn` (null = the
@@ -134,6 +134,18 @@ export function createSceneCameras(): SceneCameras {
   };
 }
 
+/**
+ * C403 Restart: forget the runtime state the movers and the blend carry (Orbit / Follow lag
+ * smoothing, a blend in flight): the next update starts like the first frame after a start (the
+ * live view at once, every Orbit / Follow at its target). The scene's authored data is unchanged.
+ */
+export function restartSceneCameras(s: SceneCameras): void {
+  s.orbit.clear();
+  s.follow.clear();
+  s.blend = { from: null, to: null, w: 1 };
+  s.fromView = null;
+}
+
 const toMat = (m: Float32Array): Mat4 => mat4(Array.from(m));
 const rigid = (m: Mat4): Mat4 => {
   const d = decomposeRigid(m);
@@ -207,9 +219,11 @@ function orbitPose(
   visiting: Set<string>,
 ): Mat4 {
   const target = typeof c['target'] === 'string' ? poseOf(s, c['target'], f, visiting) : null;
-  // C402: no target = around the actor's own authored position (the origin for the defaults)
-  const base = target ?? s.world.get(e.id) ?? mat4();
-  const pivot: [number, number, number] = [base[12]!, base[13]!, base[14]!];
+  // C403 (Q90): no target = around the world origin (C402's own-position rule reverted); the
+  // actor's authored transform is not used while the Orbit drives it (it is the base without it)
+  const pivot: [number, number, number] = target
+    ? [target[12]!, target[13]!, target[14]!]
+    : [0, 0, 0];
   const want = {
     yaw: animatable(c, 'yaw', DEFAULT_ORBIT.yaw, f.resolveParam),
     pitch: Math.max(

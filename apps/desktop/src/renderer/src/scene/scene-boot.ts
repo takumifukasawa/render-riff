@@ -8,7 +8,7 @@ import type { SceneApi, SceneLoadResult } from '../../../shared/preload-api';
 import { appendConsoleLog, getConsoleLog, type ConsoleEntry } from '../console/console-log';
 import type { EngineClient } from '../host/transport';
 import { createSceneAutosave, flushSceneAutosave, type SceneAutosave } from './scene-autosave';
-import { createEditorScene, type EditorScene } from './scene-store';
+import { clearRuntimeEditorScene, createEditorScene, type EditorScene } from './scene-store';
 import {
   createSceneSync,
   linkSceneSync,
@@ -108,6 +108,8 @@ export function bootEditorScene(deps: {
     }
     const sync = createSceneSync(store, { send: (cmd) => deps.client.send(cmd) });
     deps.client.on('sceneDoc.resync', (e) => onResyncSceneSync(sync, e.seq));
+    // C403: the output restarted (any source: key, palette, header, MIDI): the runtime layer goes
+    deps.client.on('scene.restarted', () => clearRuntimeEditorScene(store));
     deps.onLink((up) => (up ? linkSceneSync(sync) : unlinkSceneSync(sync)));
     if (autosave)
       window.addEventListener('pagehide', () => {

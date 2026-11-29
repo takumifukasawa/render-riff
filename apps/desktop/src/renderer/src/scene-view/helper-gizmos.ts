@@ -40,7 +40,14 @@ import {
   type ViewCamera,
 } from './gizmo-math';
 
-export type HelperStyle = 'light' | 'lightSelected' | 'camera' | 'cameraLive' | 'cameraMain';
+export type HelperStyle =
+  | 'light'
+  | 'lightSelected'
+  | 'camera'
+  | 'cameraLive'
+  | 'cameraMain'
+  /** C403: the authored-pose frustum of a behaviour-driven camera (dashed, translucent). */
+  | 'ghost';
 export type HelperLine = {
   a: V3;
   b: V3;
@@ -206,6 +213,14 @@ export function frustumLines(
     { a: add(mid, scale(top, 0.4)), b: n[2]!, style },
   );
   return out;
+}
+
+/**
+ * C403: the ghost frustum of a behaviour-driven camera: its AUTHORED pose (`c2w`, scale stripped)
+ * with the lens the frame carries, every line dashed in the ghost style.
+ */
+export function ghostFrustumLines(c2w: ArrayLike<number>, proj: ArrayLike<number>): HelperLine[] {
+  return frustumLines(c2w, proj, false).map((l) => ({ ...l, style: 'ghost', dashed: true }));
 }
 
 /** World segment -> screen segment, clipped at the near plane (null: wholly behind). */

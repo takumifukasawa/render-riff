@@ -97,6 +97,12 @@ export type EngineCommand =
    * VFX lane's particles killed (they respawn at the lane's rate).
    */
   | { type: 'particles.reset' }
+  /**
+   * C403 Restart (decision 0015 Q97): the output from the app-start state (time 0, particles
+   * re-seeded, live values back to the scene's, runtime state cleared); answered by
+   * `scene.restarted`. Settings and saved work stay; no scene reload, no undo step.
+   */
+  | { type: 'scene.restart' }
   /** Load a 3D LUT for the grade (`<sketch>/<name>.cube`, under the sketches root); '' clears it. */
   | { type: 'grade.lut'; path: string }
   /** Render resolution preset of every view (decision 0011 #13): reallocates the targets once. */
@@ -251,7 +257,13 @@ export type EngineEvent =
   /** The capture debug view is shown in the output window. */
   | { type: 'captureDebug.open'; open: boolean }
   /** SC01: the output's scene mirror lost the sequence (`seq` = its last batch): send a snapshot. */
-  | { type: 'sceneDoc.resync'; seq: number | null };
+  | { type: 'sceneDoc.resync'; seq: number | null }
+  /**
+   * C403: the output restarted (`scene.restart` from a key / the palette / the header / MIDI). The
+   * editor empties its runtime layer (behaviour-created entities), which reaches the mirror as
+   * ordinary runtime-layer ops.
+   */
+  | { type: 'scene.restarted' };
 export type EngineEventType = EngineEvent['type'];
 export type EventOf<T extends EngineEventType> = Extract<EngineEvent, { type: T }>;
 export type CommandOf<T extends EngineCommand['type']> = Extract<EngineCommand, { type: T }>;

@@ -42,6 +42,8 @@ export interface TimeSkipper {
   /** Current estimate of the display interval (ms). */
   intervalMs: number;
   startMs: number | null;
+  /** C403 Restart: the next tick is time 0 again (not a first tick: dt and the cadence continue). */
+  restartPending: boolean;
   lastTickMs: number | null;
   lastRenderMs: number | null;
   /** Ticks seen / rendered / skipped (stats). */
@@ -55,6 +57,7 @@ export function createTimeSkipper(o: TimeSkipperOptions = {}): TimeSkipper {
     divisor: checkDivisor(o.divisor ?? 1),
     intervalMs: o.initialIntervalMs ?? 1000 / 120,
     startMs: null,
+    restartPending: false,
     lastTickMs: null,
     lastRenderMs: null,
     ticks: 0,
@@ -79,7 +82,8 @@ export function timeSkipperTargetMs(s: TimeSkipper): number {
 export function execTimeSkipper(s: TimeSkipper, nowMs: number): SkipDecision | null {
   s.ticks++;
   const first = s.startMs === null;
-  if (s.startMs === null) s.startMs = nowMs;
+  if (s.startMs === null || s.restartPending) s.startMs = nowMs;
+  s.restartPending = false;
   if (s.lastTickMs !== null) {
     const d = nowMs - s.lastTickMs;
     if (d > 0 && d <= MAX_INTERVAL_MS) s.intervalMs += (d - s.intervalMs) * EMA;
@@ -103,4 +107,13 @@ export function resetTimeSkipper(s: TimeSkipper): void {
   s.startMs = null;
   s.lastTickMs = null;
   s.lastRenderMs = null;
+}
+
+/**
+ * C403 Restart: the clock starts again at 0 on the next tick. Unlike `resetTimeSkipper` it is not
+ * a first tick: the real dt since the previous rendered tick and the divisor cadence continue, so
+ * the frame after a restart is an ordinary frame (no hitch).
+ */
+export function restartTimeSkipper(s: TimeSkipper): void {
+  s.restartPending = true;
 }

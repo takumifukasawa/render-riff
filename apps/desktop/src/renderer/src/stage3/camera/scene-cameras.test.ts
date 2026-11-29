@@ -15,6 +15,7 @@ import {
   createSceneCameras,
   DEFAULT_VIEW,
   liveOrbitParams,
+  restartSceneCameras,
   SELF_VIEW,
   syncSceneCameras,
   updateSceneCameras,
@@ -117,12 +118,14 @@ describe('scene cameras: the Main Camera is the camera (C402)', () => {
     });
   });
 
-  it('the authored transform stays the base: moving the Main Camera moves the orbit pivot', () => {
+  it('Orbit without a target pivots on the world origin; the authored transform is the base without it (C403)', () => {
     const s = createSceneCameras();
     const moved = (sc: Scene) =>
       edit(sc, ids.mainCamera, (e) => ({ ...e, transform: { ...e.transform, t: [1, 2, 3] } }));
     load(s, moved(defaultScene()));
-    near(pos(step(s).view.cameraToWorld), [1, 2, 7]);
+    // Q90: moving the Orbit-driven actor's authored transform changes nothing in the Game view
+    near(pos(step(s).view.cameraToWorld), [0, 0, 4]);
+    near(Array.from(step(s).view.cameraToWorld), Array.from(ORBIT_POSE));
     // without the Orbit: exactly the authored pose; the lens is the Main Camera's
     const plain = createSceneCameras();
     load(
@@ -370,5 +373,31 @@ describe('scene cameras: Orbit / Follow runtime poses (C401)', () => {
     expect(pos(r.view.cameraToWorld)).toEqual([0.5, 1.4, 3]);
     expect(r.view.background).toBe(1);
     expect(r.mode).toBe('phone');
+  });
+});
+
+describe('scene cameras: Restart (C403)', () => {
+  it('forgets the lag / blend state: the next frame snaps like the first frame after a start', () => {
+    const s = createSceneCameras();
+    const lagged = edit(defaultScene(), ids.mainCamera, (e) => ({
+      ...e,
+      components: { orbit: { ...e.components['orbit']!, lag: 1 } },
+    }));
+    const base = plus(lagged, shot('shot', [0, 5, 0], 2));
+    load(s, base);
+    step(s);
+    const far = { resolveParam: (id: string) => (id.endsWith('Distance') ? 8 : params[id]) };
+    step(s, { dt: 1, ...far }); // the lag is half-way to 8
+    load(s, withLive(base, 'shot'));
+    step(s, { dt: 0.5 }); // blending to the shot
+    expect(s.blend.w).toBeLessThan(1);
+    load(s, base); // Live cleared again: blending back
+    step(s, { dt: 0.1 });
+    expect(s.blend.w).toBeLessThan(1);
+    restartSceneCameras(s);
+    const r = step(s, { dt: 1 / 60, ...far });
+    // no blend in flight, the Orbit at its target value at once (no lag from the old state)
+    expect(s.blend.w).toBe(1);
+    expect(Math.hypot(...pos(r.view.cameraToWorld))).toBeCloseTo(8, 6);
   });
 });

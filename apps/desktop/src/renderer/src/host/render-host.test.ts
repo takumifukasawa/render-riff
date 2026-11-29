@@ -20,6 +20,7 @@ import {
   graphJSONRenderHost,
   setRenderResolutionRenderHost,
   resetFailedPassesRenderHost,
+  restartClockRenderHost,
 } from './render-host';
 import { HOST_QUEUES } from './host-graph';
 
@@ -112,6 +113,23 @@ describe('RenderHost', () => {
     expect(b!.steps).toBe(2);
     expect(c!.simDt).toBeCloseTo(0.016, 9);
     expect(statsRenderHost(host)).toMatchObject({ rendered: 3, steps: 5, droppedSteps: 0 });
+  });
+
+  it('C403 restartClockRenderHost: time 0 on the next frame, real dt kept, no first-frame step', async () => {
+    const { f, host } = setup({ fixedDt: 0.008 });
+    await acquireDeviceRenderHost(host);
+    const r = recorder();
+    addClientRenderHost(host, r.client);
+    for (let i = 0; i < 5; i++) f.tick();
+    expect(r.frames.at(-1)!.time).toBeCloseTo(0.064, 9);
+    restartClockRenderHost(host);
+    f.tick();
+    f.tick();
+    const [a, b] = r.frames.slice(-2);
+    expect(a).toMatchObject({ time: 0, steps: 2 });
+    expect(a!.dt).toBeCloseTo(0.016, 9);
+    expect(b!.time).toBeCloseTo(0.016, 9);
+    expect(statsRenderHost(host).time).toBeCloseTo(0.016, 9);
   });
 
   it('skips ticks below the target interval (divisor) and counts dropped catch-up steps', async () => {

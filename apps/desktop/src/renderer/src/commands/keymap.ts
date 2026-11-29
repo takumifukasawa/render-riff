@@ -70,6 +70,10 @@ export const KEYMAP: readonly KeymapEntry[] = [
   // view's own key, stage3/view/input.ts). Was the phone / free switch (`stage3.input` viewSwitch).
   { key: 'Mod+Shift+V', command: 'camera.next', windows: ['editor'] },
   { key: 'Mod+Alt+Shift+V', command: 'camera.previous', windows: ['editor'] },
+  // C403 Restart (ui/restart-commands.ts): Mod+R / Mod+Shift+R are the Electron menu's reload /
+  // force reload, plain R is free for the stage-3 view; Mod+Alt+R is in no menu, no CodeMirror
+  // keymap and no stage-3 key. Both windows: a show may have the output focused.
+  { key: 'Mod+Alt+R', command: 'scene.restart', windows: ['editor', 'output'] },
   { key: 'Mod+Enter', command: 'editor.apply', windows: ['editor'], when: 'editorFocus' },
   { key: 'Mod+S', command: 'editor.save', windows: ['editor'], when: 'editorFocus' },
   { key: 'Mod+Shift+D', command: 'captureDebug.toggle', windows: ['editor', 'output'] },
