@@ -1,7 +1,7 @@
 /**
  * Last-good persistence (decision 0011 #15, T410): after every successful apply the output side
- * saves the sources that are live (GLSL text per editable-function id) and the param values, so a
- * crash or restart in the middle of a show comes back to the same picture. One small JSON file in
+ * saves the sources that are live (GLSL text per editable-function id) and the settings among the
+ * params (P402: live param values are NOT saved; a start begins from the scene's authored values). One small JSON file in
  * userData (`last-good.json`, written atomically by main/last-good-file.ts):
  *
  *   { "version": 1, "sources": { "<function id>": "<glsl text>" }, "params": { "<param id>": <value> } }
@@ -61,6 +61,37 @@ export interface LastGoodScene {
   /** Scene name (`scenes/<name>.scene.json`). */
   name: string;
   scene: Scene;
+}
+
+/** The render resolution preset, saved in `params` under this id (a setting). */
+export const LAST_GOOD_RESOLUTION_ID = 'render.resolution';
+/** The grade LUT file as a live param id (the scene's Post Process Volume authors it; not saved). */
+export const LAST_GOOD_LUT_ID = 'grade.lut.path';
+
+/**
+ * P402 (decision 0015 addendum Q76, "Start from the beginning"): which `params` entries survive a
+ * start / an output-window reload. A param is either a **setting** (kept: it is how the output
+ * is configured, not a value somebody is playing) or a **live value** (reset to the scene's
+ * authored value, or the param default when no scene field references it). Only the render
+ * resolution is a setting; every other param (post `bloom.*` / `tonemap.*` / `grade.*`,
+ * `fullpass.*`, `camera.*` incl. the Orbit yaw / pitch / distance, Lighting / Shadow / SDF values,
+ * the grade LUT path) is live. Settings that are not params (layout, MIDI bindings, output
+ * placement, scene view settings) live in their own stores; the stage-3 open state is
+ * `stage3Open`. Parsing still reads every entry (an older file's post params migrate into the
+ * scene's Post Process Volume, A401 / P401); only these are written and restored.
+ */
+export const LAST_GOOD_SETTING_PARAM_IDS: ReadonlySet<string> = new Set([LAST_GOOD_RESOLUTION_ID]);
+
+/** The setting entries of `params` (what a save writes and a start restores). */
+export function settingParams(
+  params: Readonly<Record<string, LastGoodParam>>,
+): Record<string, LastGoodParam> {
+  const out: Record<string, LastGoodParam> = {};
+  for (const id of LAST_GOOD_SETTING_PARAM_IDS) {
+    const v = params[id];
+    if (v !== undefined) out[id] = v;
+  }
+  return out;
 }
 
 export function emptyLastGood(): LastGood {

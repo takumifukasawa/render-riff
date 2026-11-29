@@ -7,7 +7,14 @@
  */
 import type { MonitorName } from '../../../shared/monitors';
 import type { PreloadApi, SketchApi } from '../../../shared/preload-api';
-import { parseLastGood, type LastGood, type LastGoodParam } from '../../../shared/last-good';
+import {
+  LAST_GOOD_LUT_ID,
+  LAST_GOOD_RESOLUTION_ID,
+  parseLastGood,
+  settingParams,
+  type LastGood,
+  type LastGoodParam,
+} from '../../../shared/last-good';
 import {
   type ParamDecl,
   type ParamValue,
@@ -141,8 +148,7 @@ export const MAX_MEASURE_COUNT = 1000;
  * Last-good entries that are not params of a ParamSet (R401, decision 0011 #15 "same picture"):
  * the grade LUT file and the render resolution preset, saved in `params` under these ids.
  */
-export const LAST_GOOD_LUT_ID = 'grade.lut.path';
-export const LAST_GOOD_RESOLUTION_ID = 'render.resolution';
+export { LAST_GOOD_LUT_ID, LAST_GOOD_RESOLUTION_ID };
 const RESERVED_PARAM_IDS: ReadonlySet<string> = new Set([
   LAST_GOOD_LUT_ID,
   LAST_GOOD_RESOLUTION_ID,
@@ -468,7 +474,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     const doc: LastGood = {
       version: 1,
       sources: Object.fromEntries(applied),
-      params: { ...paramState },
+      params: settingParams(paramState), // P402: settings only; live values start from the scene
       ...(restore.state === 'restoring' || autoGuard.running > 0 || autoGuard.baseFrame !== null
         ? { restoring: true as const }
         : {}),
@@ -491,7 +497,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     readParams();
     if (!lastGoodApi || Date.now() - lastSaveAt < 1000) return;
     if (
-      JSON.stringify(paramState) !== savedParams ||
+      JSON.stringify(settingParams(paramState)) !== savedParams ||
       sceneMirror.revision !== savedSceneRevision ||
       (stage3Open || reopenPending) !== savedStage3Open
     )
@@ -934,23 +940,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // applies until RESTORE_STABLE_FRAMES frames were rendered after them; a start that still finds
   // it set (the previous restore crashed or hung the output) starts without the saved sources and
   // says so in `hud.tick` (`engine.lastGood`, FailureControl).
-  const restoreParams = async (params: LastGood['params']) => {
-    for (const [id, v] of Object.entries(params)) {
+  // P402 (decision 0015 Q76): only the settings among the saved params come back (the render
+  // resolution); live values (post / camera / Orbit / Lighting / ... and the grade LUT) start from
+  // the scene's authored values, which `syncPost` pushed from the restored scene mirror.
+  const restoreParams = (params: LastGood['params']) => {
+    for (const [id, v] of Object.entries(settingParams(params))) {
       if (userParams.has(id)) continue;
-      if (id === LAST_GOOD_LUT_ID) {
-        if (typeof v === 'string' && v !== '') await setLut(v);
-        continue;
-      }
-      if (id === LAST_GOOD_RESOLUTION_ID) {
-        if (isRenderResolutionPreset(v)) setRenderResolutionRenderHost(d.host, v);
-        continue;
-      }
-      paramState[id] = v;
-      try {
-        d.host.post.set(id, v as ParamValue);
-      } catch {
-        /* a stale value: the defaults stand */
-      }
+      if (id === LAST_GOOD_RESOLUTION_ID && isRenderResolutionPreset(v))
+        setRenderResolutionRenderHost(d.host, v);
     }
   };
   const restored: Promise<void> =
@@ -962,11 +959,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           // the scene first: every save below writes the mirror's scene back
           if (saved.scene && restoreSceneMirror(sceneMirror, saved.scene)) {
             savedSceneRevision = sceneMirror.revision;
-            // P401: the authored post first, then the live values below (a restart shows the
-            // picture it had)
+            // P401 / P402: the authored post values; nothing live is restored over them
             syncPost();
           }
-          await restoreParams(saved.params);
+          restoreParams(saved.params);
           const sources = Object.entries(saved.sources).filter(([id]) => applierOf(id));
           // R413 (review 4b F1): the stage-3 view was open; reopened under the marker below (a
           // view the editor opened / closed meanwhile is the user's choice and stays)
@@ -1011,7 +1007,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           void saveLastGood(); // the sources that failed to restore are gone from the file too
           emitSources(); // the editor shows the running code, not only the file text
           console.info(
-            `[engine] last-good restored: ${sources.length} sources, ${Object.keys(saved.params).length} params`,
+            `[engine] last-good restored: ${sources.length} sources, ${Object.keys(settingParams(saved.params)).length} settings`,
           );
         })()
       : Promise.resolve();

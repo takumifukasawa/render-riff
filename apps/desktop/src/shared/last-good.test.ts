@@ -5,7 +5,22 @@ import {
   defaultScene,
   postVolumeValues,
 } from '@render-riff/scene';
-import { cleanLastGood, emptyLastGood, parseLastGood } from './last-good';
+import { cleanLastGood, emptyLastGood, parseLastGood, settingParams } from './last-good';
+
+describe('P402 setting params', () => {
+  it('keeps only the settings (render resolution); live values and the LUT path are dropped', () => {
+    expect(
+      settingParams({
+        'render.resolution': '4k',
+        'bloom.intensity': 3,
+        'camera.orbitYaw': 20,
+        'grade.lut.path': 'a.cube',
+        'lighting.ambient': 0.5,
+      }),
+    ).toEqual({ 'render.resolution': '4k' });
+    expect(settingParams({})).toEqual({});
+  });
+});
 
 describe('last-good document', () => {
   it('round trips sources and params', () => {

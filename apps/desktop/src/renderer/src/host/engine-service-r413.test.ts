@@ -205,7 +205,7 @@ describe('stage-3 view open state in last-good (R413, review 4b F1)', () => {
 });
 
 describe('edits while the stage-3 view is closed (R413, review 4b F1)', () => {
-  it('Lighting / Shadow / SDF params wait for the view and are saved', async () => {
+  it('Lighting / Shadow / SDF params wait for the view (live: not saved, P402)', async () => {
     const lg = lastGoodApi(null);
     const s = setup({ lastGood: lg.api });
     lg.release();
@@ -221,11 +221,7 @@ describe('edits while the stage-3 view is closed (R413, review 4b F1)', () => {
     expect(set).toHaveBeenCalledWith('lighting.ambient', 0.75);
     expect(set).toHaveBeenCalledWith('shadow.bias', 0.004);
     expect(set).toHaveBeenCalledWith('sdf.maxSteps', 32);
-    expect(lg.saved.at(-1)!.params).toMatchObject({
-      'lighting.ambient': 0.75,
-      'shadow.bias': 0.004,
-      'sdf.maxSteps': 32,
-    });
+    expect(lg.saved.at(-1)!.params).not.toHaveProperty('lighting.ambient'); // live (P402)
   });
 
   it('a closed-view param is checked against its declaration (clamped; wrong type / unknown id refused)', async () => {
