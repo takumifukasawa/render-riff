@@ -43,6 +43,25 @@ export type RecentProject = {
   exists: boolean;
 };
 
+/** RV01: the most entries a pushed recent list may have (projects.json keeps far fewer). */
+const MAX_RECENT_PUSH = 64;
+
+/** RV01: a recent list as main pushes it (`project:recent-changed`), checked in the preload. */
+export function isRecentProjectList(v: unknown): v is RecentProject[] {
+  return (
+    Array.isArray(v) &&
+    v.length <= MAX_RECENT_PUSH &&
+    v.every(
+      (r: unknown) =>
+        typeof r === 'object' &&
+        r !== null &&
+        typeof (r as RecentProject).path === 'string' &&
+        typeof (r as RecentProject).name === 'string' &&
+        typeof (r as RecentProject).exists === 'boolean',
+    )
+  );
+}
+
 /** The project this app run opened. */
 export type ProjectInfo = {
   name: string;

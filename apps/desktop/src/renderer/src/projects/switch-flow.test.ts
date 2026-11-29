@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createProjectFlowGuard,
+  ipcErrorText,
   prepareProjectSwitch,
   runProjectFlow,
   type SwitchPrepDeps,
@@ -177,5 +178,14 @@ describe('runProjectFlow (PJ02)', () => {
     await runProjectFlow(m.deps, { command: 'project.sample' }); // failed
     await runProjectFlow(m.deps, { command: 'project.sample' });
     expect(m.api.switchTo).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ipcErrorText (RV01)', () => {
+  it('drops the IPC wrapper, keeps a plain message', () => {
+    expect(
+      ipcErrorText("Error invoking remote method 'project:switch': Error: folder is not empty: /x"),
+    ).toBe('folder is not empty: /x');
+    expect(ipcErrorText('folder is not empty')).toBe('folder is not empty');
   });
 });

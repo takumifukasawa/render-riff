@@ -132,6 +132,8 @@ export interface ProjectApi {
   clearRecent(): Promise<RecentProject[]>;
   /** Forget one recent project (a missing folder in the list). */
   removeRecent(path: string): Promise<RecentProject[]>;
+  /** RV01: the recent list changed in main (menu Remove Missing / Clear Recent). Returns unsubscribe. */
+  onRecentChanged(cb: (recent: RecentProject[]) => void): () => void;
 }
 
 /** The editor <-> output protocol port (T411). */

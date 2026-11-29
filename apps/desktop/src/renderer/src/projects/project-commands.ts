@@ -16,6 +16,7 @@ import { getPlayController } from '../play/play-boot';
 import { runPlayController } from '../play/play-controller';
 import { isPlaying } from '../play/play-mode';
 import { flushSceneAutosave } from '../scene/scene-autosave';
+import { pageFlowErrors, setFlowError } from './flow-error';
 import { getEditorScene } from '../scene/scene-boot';
 import {
   createProjectFlowGuard,
@@ -59,17 +60,21 @@ export function runPageProjectFlow(
 ): Promise<string | null> {
   const api = window.api?.project;
   if (!api) return Promise.resolve(null);
+  if (!flowGuard.running) setFlowError(pageFlowErrors, null); // a new attempt clears the line
   return runProjectFlow(
     {
       api,
       guard: flowGuard,
       prepare: () => prepareProjectSwitch(pageSwitchDeps(unsavedCode)),
-      onError: (message) =>
+      onError: (message) => {
+        // RV01: the picker shows it inline; the Console keeps the line too
+        setFlowError(pageFlowErrors, message);
         appendConsoleLog(getConsoleLog(), {
           level: 'error',
           source: 'file',
           message: `Project switch failed: ${message}`,
-        }),
+        });
+      },
     },
     flow,
   );

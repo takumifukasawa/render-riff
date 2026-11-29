@@ -57,7 +57,7 @@ registerUiLayoutIpc(projectRoot);
 registerSceneIpc(projectRoot);
 registerPlaySettingsIpc();
 // PJ02: File > New / Open / Open Recent and the first-start picker (the menu is rebuilt when the recent list changes)
-registerProjectIpc(() => installMenu());
+registerProjectIpc(() => recentChanged());
 
 // Background launch (agents/tests): no activation, no Dock icon, no focus steal.
 if (isBackgroundMode(process.env) && process.platform === 'darwin') {
@@ -242,6 +242,14 @@ function createWindows(): void {
   if (!live('editor')) createEditorWindow();
 }
 
+/** RV01: the recent list changed: rebuild the menu and push the list to the editor (picker, palette). */
+function recentChanged(): void {
+  installMenu();
+  const w = live('editor');
+  if (w && !w.webContents.isDestroyed())
+    w.webContents.send(CHANNELS.projectRecentChanged, readRecentProjects());
+}
+
 /** (Re)build the application menu; File > Open Recent reads projects.json each time. */
 function installMenu(): void {
   Menu.setApplicationMenu(
@@ -268,8 +276,8 @@ function installMenu(): void {
           recent: readRecentProjects(),
           // the editor flushes the scene and stops Play, then switches (renderer/src/projects/)
           onCommand: (req) => live('editor')?.webContents.send(CHANNELS.menuProject, req),
-          onRemoveMissing: () => void removeMissingRecent().then(() => installMenu()),
-          onClearRecent: () => void updateProjects(clearRecentProjects).then(() => installMenu()),
+          onRemoveMissing: () => void removeMissingRecent().then(() => recentChanged()),
+          onClearRecent: () => void updateProjects(clearRecentProjects).then(() => recentChanged()),
         },
       ),
     ),

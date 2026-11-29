@@ -215,6 +215,24 @@ test('the first-start picker shows when forced: recent list, New, Open, the samp
     // the sample project (dev: the repo's sketches/)
     await picker.getByTestId('picker-sample').click();
     await expect.poll(() => switches(hook)).toEqual([a, SAMPLE]);
+
+    // RV01 (review try-out F2): a failed choice says why inside the picker (and in the Console)
+    const busy = join(tmp, 'busy');
+    mkdirSync(busy);
+    writeFileSync(join(busy, 'mine.txt'), 'x');
+    await answer(hook, { new: busy, import: false });
+    await picker.getByTestId('picker-new').click();
+    await expect(picker.getByTestId('picker-error')).toContainText('folder is not empty');
+    await expect(picker.getByTestId('picker-error')).not.toContainText('Error invoking');
+    expect(await switches(hook)).toEqual([a, SAMPLE]);
+    expect(readFileSync(join(busy, 'mine.txt'), 'utf8')).toBe('x'); // nothing written into it
+    // RV01 (F5): File > Clear Recent reaches the picker's list at once
+    await clickMenu(hook, 'project-clear-recent');
+    await expect(picker.getByTestId('picker-recent-empty')).toBeVisible();
+    // RV01 (F2): "Continue without a project" closes the picker, the app stays on its folder
+    await picker.getByTestId('picker-continue').click();
+    await expect(editor.getByTestId('project-picker')).toHaveCount(0);
+    expect(await switches(hook)).toEqual([a, SAMPLE]);
   } finally {
     await app.close();
     rmSync(tmp, { recursive: true, force: true });

@@ -114,10 +114,15 @@ export async function runProjectFlow(
     else if (path !== null) await d.api.switchTo({ kind: 'open', path });
     return null;
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
+    const message = ipcErrorText(e instanceof Error ? e.message : String(e));
     d.onError(message);
     return message;
   } finally {
     d.guard.running = false;
   }
+}
+
+/** RV01: the user-facing part of an IPC rejection ("Error invoking remote method 'x': Error: m" -> "m"). */
+export function ipcErrorText(message: string): string {
+  return message.replace(/^Error invoking remote method '[^']*': (?:[A-Za-z]*Error: )?/, '');
 }
