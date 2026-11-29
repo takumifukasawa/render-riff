@@ -2,9 +2,9 @@
  * The default scene of a new sketch folder (SC02, decision 0014 Q21): the core systems as
  * entities, so each can be switched off (or removed) like any entity: the stage-1 free particles
  * (drawn in the stage-3 views, no capture needed), the ground grid, one directional light (`sun`,
- * T414 / T415: it casts the shadow), the Main Camera (live = the Orbit Camera) and an Orbit Camera
- * (Virtual Camera + Orbit on the `camera.orbit*` params, C401), and (P401) a Post Process Volume
- * at the default Post / Grade values.
+ * T414 / T415: it casts the shadow), the Main Camera (C402: Live empty, an Orbit on the
+ * `camera.orbit*` params on the Main Camera itself; no Orbit Camera actor), and (P401) a Post
+ * Process Volume at the default Post / Grade values.
  *
  * S401 (decision 0015 Q81): NO iPhone content. The iPhone Source and iPhone Camera come with
  * Add > Input > iPhone (the iPhone extension); the capture point cloud lane is gated by the
@@ -101,7 +101,10 @@ export function defaultIphoneCameraData() {
   return { enabled: true, blendIn: IPHONE_CAMERA_BLEND_IN };
 }
 
-/** The Orbit Camera's Orbit: on the `camera.orbit*` params, around the world origin, no lag. */
+/**
+ * The default Orbit (the Main Camera's in a new scene, the Orbit Camera preset's): on the
+ * `camera.orbit*` params, target null (around the actor's authored position, C402), no lag.
+ */
 export function defaultOrbitCameraOrbit() {
   return {
     target: null,
@@ -166,17 +169,20 @@ export function defaultPostProcessEntity(
 }
 
 /**
- * S401: the default cameras of a NEW scene: Main Camera (live = the Orbit Camera) and the Orbit
- * Camera. (`defaultCameraEntities` is the older migration rig that also holds the iPhone Camera.)
+ * C402 (decision 0015 Q87): the default camera of a NEW scene: the Main Camera alone, Live empty
+ * (its own view), with an Orbit on the `camera.orbit*` params around its authored position (the
+ * origin), so the first picture is the S401 Orbit Camera's. No Orbit Camera actor: shots (Virtual
+ * Camera / iPhone Camera) are added when wanted. (`defaultCameraEntities` is the older migration
+ * rig that also holds the iPhone Camera and the Orbit Camera.)
  */
 export function defaultSceneCameras(): Entity[] {
-  const [main, , orbit] = defaultCameraEntities();
+  const [main] = defaultCameraEntities();
   return [
     {
       ...main!,
-      actor: { type: CAMERA_ACTOR, data: defaultCameraData(DEFAULT_ENTITY_IDS.orbitCamera) },
+      actor: { type: CAMERA_ACTOR, data: defaultCameraData(null) },
+      components: { [ORBIT_COMPONENT]: defaultOrbitCameraOrbit() },
     },
-    orbit!,
   ];
 }
 

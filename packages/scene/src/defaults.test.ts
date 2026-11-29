@@ -36,8 +36,7 @@ describe('default scene (SC02, A401 actors)', () => {
       DEFAULT_ENTITY_IDS.particles,
       DEFAULT_ENTITY_IDS.grid,
       DEFAULT_ENTITY_IDS.sun,
-      DEFAULT_ENTITY_IDS.mainCamera,
-      DEFAULT_ENTITY_IDS.orbitCamera,
+      DEFAULT_ENTITY_IDS.mainCamera, // C402: no Orbit Camera actor
       DEFAULT_ENTITY_IDS.postProcess, // P401
     ]);
     expect(s.entities[2]!.actor).toMatchObject({ type: 'light', sub: 'directional' });
@@ -52,9 +51,16 @@ describe('default scene (SC02, A401 actors)', () => {
       expect(e.actor.type).not.toBe(IPHONE_CAMERA_ACTOR);
     }
     expect(JSON.stringify(s)).not.toContain('iphone');
-    expect(s.entities.find((e) => e.id === DEFAULT_ENTITY_IDS.mainCamera)!.actor.data['live']).toBe(
-      DEFAULT_ENTITY_IDS.orbitCamera,
-    );
+    // C402: Live empty (the Main Camera's own view), an Orbit on the Main Camera itself
+    const main = s.entities.find((e) => e.id === DEFAULT_ENTITY_IDS.mainCamera)!;
+    expect(main.actor.data['live']).toBeNull();
+    expect(main.components['orbit']).toEqual({
+      target: null,
+      distance: { param: 'camera.orbitDistance' },
+      yaw: { param: 'camera.orbitYaw' },
+      pitch: { param: 'camera.orbitPitch' },
+      lag: 0,
+    });
     // fresh copies: editing one never changes the next
     s.entities[1]!.actor.data['enabled'] = false;
     expect(defaultScene().entities[1]!.actor.data['enabled']).toBe(true);

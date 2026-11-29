@@ -1,8 +1,10 @@
 /**
  * C401 (decision 0015 "Cameras", Cinemachine-like): the camera actors' data as scene facts, pure.
  *
- * - The **Camera** actor (`camera`, default "Main Camera") renders the Game view from its `live`
- *   virtual camera. The rendering camera is the first Camera actor in hierarchy order.
+ * - The **Camera** actor (`camera`, default "Main Camera") renders the Game view. C402: from its
+ *   own pose (Orbit / Follow on it drive that at run time) + lens while `live` is null; while
+ *   `live` names a shot (a virtual camera) it blends to that shot. The rendering camera is the
+ *   first Camera actor in hierarchy order.
  * - A **virtual camera** is an actor whose registered type has `camera` set: the core's Virtual
  *   Camera (`virtual`: its transform + lens data) or the iPhone extension's iPhone Camera
  *   (`capture`: pose + lens from the capture). The core never names the extension: it reads the
@@ -34,7 +36,10 @@ export const DEFAULT_CAMERA_BLEND = 1;
 /** Today's feel (the old phone / free rig): 2 s to the orbit camera, 0.5 s back to the phone. */
 export const ORBIT_CAMERA_BLEND_IN = 2;
 export const IPHONE_CAMERA_BLEND_IN = 0.5;
-/** The Orbit Camera's params (camera.* registry namespace, MIDI-bindable; the mouse writes them). */
+/**
+ * The default Orbit's params (camera.* registry namespace, MIDI-bindable; the Game view mouse
+ * writes them): the Main Camera's Orbit in a new scene (C402), the Orbit Camera preset's.
+ */
 export const ORBIT_PARAM_IDS = {
   yaw: 'camera.orbitYaw',
   pitch: 'camera.orbitPitch',
@@ -85,40 +90,43 @@ export function cameraLive(camera: Entity): string | null {
   return typeof v === 'string' ? v : null;
 }
 
+/** `camera.live none` (C402): clears Live (the Main Camera's own view). */
+export const LIVE_NONE = 'none';
+
 /**
  * Commands `camera.next` / `camera.previous` / `camera.live <name>` (keys, palette, buttons): the
- * new `live` of the rendering Camera, or undefined when there is nothing to change. Next /
- * previous step through the ENABLED virtual cameras in hierarchy order from the current live (none
- * or unknown: next = the first, previous = the last), wrapping. By name: the first virtual camera
- * named `name` (else its id), enabled or not.
+ * new `live` of the rendering Camera (null = none: the Main Camera's own view), or undefined when
+ * there is nothing to change. C402: next / previous cycle [none, the ENABLED shots (virtual
+ * cameras) in hierarchy order], wrapping; a live that is not in that list (unknown, disabled)
+ * steps as if from none. By name: `none` clears Live; else the first virtual camera named `name`
+ * (else its id), enabled or not.
  */
 export function nextLive(
   scene: Scene,
   r: SceneRegistry,
   how: { step: 1 | -1 } | { name: string },
-): { camera: string; live: string } | undefined {
+): { camera: string; live: string | null } | undefined {
   const { cameras, virtuals } = sceneCameraList(scene, r);
   const cam = cameras[0];
   if (!cam) return undefined;
   const current = cameraLive(cam);
-  let live: string | undefined;
+  let live: string | null | undefined;
   if ('name' in how) {
-    live = (
-      virtuals.find((v) => v.entity.name === how.name) ??
-      virtuals.find((v) => v.entity.id === how.name)
-    )?.entity.id;
-  } else {
-    const list = virtuals
-      .filter((v) => componentEnabled(v.entity.actor.data))
-      .map((v) => v.entity.id);
-    if (list.length === 0) return undefined;
-    const i = current === null ? -1 : list.indexOf(current);
     live =
-      i < 0
-        ? how.step > 0
-          ? list[0]
-          : list[list.length - 1]
-        : list[(i + how.step + list.length) % list.length];
+      how.name === LIVE_NONE
+        ? null
+        : (
+            virtuals.find((v) => v.entity.name === how.name) ??
+            virtuals.find((v) => v.entity.id === how.name)
+          )?.entity.id;
+  } else {
+    const list: (string | null)[] = [
+      null,
+      ...virtuals.filter((v) => componentEnabled(v.entity.actor.data)).map((v) => v.entity.id),
+    ];
+    if (list.length === 1) return undefined;
+    const i = Math.max(0, list.indexOf(current));
+    live = list[(i + how.step + list.length) % list.length];
   }
   if (live === undefined || live === current) return undefined;
   return { camera: cam.id, live };
