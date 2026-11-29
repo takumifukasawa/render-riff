@@ -1,7 +1,7 @@
 // T411 (decision 0011 #2; plan A11 / A12): the output window and the editor window are two
 // renderer processes linked by a MessagePort.
 //  - A11: an editor long task (200 ms busy loop every 1 s for 10 s) does not stall the output:
-//    output frame-interval p95 changes < 1 ms and no interval is longer than 2 vsync.
+//    output frame-interval p95 changes < 1 ms and no interval spans more than 2 vsync (counted in vsyncs, Q96).
 //  - A12: reloading / crashing the editor does not stop the output (its frame counter keeps
 //    advancing, params unchanged) and the editor gets the running sources back; reloading the
 //    output restores it from last-good and the editor links again.
@@ -9,6 +9,7 @@ import type { Page } from '@playwright/test';
 import { BASE_GLSL, FAST_GLSL, expect, launchApp, test, type Hook } from './fixtures';
 import { PANIC_BYPASS_PLAYWRIGHT } from '../src/shared/panic-keys';
 import { toLayout } from './ui';
+import { classifyVsyncs } from '../../../scripts/vsync.mjs';
 
 const FREE_FN = 'free-particles.acceleration';
 
@@ -77,9 +78,9 @@ test('A11: an editor long task (200 ms every 1 s, 10 s) does not stall the outpu
     return p;
   });
   const vsync = pct(base, 0.5);
-  const long = busy.filter((x) => x > 2 * vsync);
+  const { over: long, twoVsync } = classifyVsyncs(busy, vsync);
   console.log(
-    `[window-split] A11 vsync ${vsync.toFixed(3)} ms, editor busy runs ${runs}; base ${JSON.stringify(summary(base))} busy ${JSON.stringify(summary(busy))} p95 delta ${(pct(busy, 0.95) - pct(base, 0.95)).toFixed(3)} ms, intervals > 2 vsync: ${long.length} ${JSON.stringify(long.map((x) => +x.toFixed(1)))}; control (busy on the output page) max ${Math.max(...control).toFixed(1)} ms`,
+    `[window-split] A11 vsync ${vsync.toFixed(3)} ms, editor busy runs ${runs}; base ${JSON.stringify(summary(base))} busy ${JSON.stringify(summary(busy))} p95 delta ${(pct(busy, 0.95) - pct(base, 0.95)).toFixed(3)} ms, intervals of 2 vsync: ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync (3+ spanned): ${long.length} ${JSON.stringify(long.map((x) => +x.toFixed(1)))}; control (busy on the output page) max ${Math.max(...control).toFixed(1)} ms`,
   );
   expect(runs).toBeGreaterThanOrEqual(8);
   expect(Math.max(...control)).toBeGreaterThan(150);

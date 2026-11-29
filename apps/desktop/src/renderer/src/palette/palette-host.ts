@@ -15,19 +15,12 @@ export const PALETTE_COMMAND = 'palette.toggle';
 /** Params of these namespaces exist in the engine only while the stage-3 view is open. */
 const STAGE3_NAMESPACES = ['lighting.', 'shadow.', 'sdf.'];
 
-/** Reasons for commands whose own file does not give one (`Command.disabledReason`). */
-const DEFAULT_REASONS: readonly (readonly [string, string])[] = [
-  [
-    'scene.',
-    'Needs the Hierarchy panel or scene view focused with an entity selected (undo / redo: focus outside text fields)',
-  ],
-  ['editor.', 'Needs the code editor focused'],
-];
+/** Shown when a command declares no `disabledReason` of its own (the command registers its reason). */
 const FALLBACK_REASON = 'Not available now (depends on the focus or the current state)';
 
 export function disabledReasonOf(cmd: Pick<Command, 'id' | 'disabledReason'>): string {
   if (cmd.disabledReason) return cmd.disabledReason;
-  return DEFAULT_REASONS.find(([p]) => cmd.id.startsWith(p))?.[1] ?? FALLBACK_REASON;
+  return FALLBACK_REASON;
 }
 
 /** Is the command available for the first value of its argument, or for no argument? */

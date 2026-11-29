@@ -98,6 +98,8 @@ export function useSceneCommands(): void {
       const s = store();
       return !!s && outsideText() && canUndoEditorScene(s);
     },
+
+    { disabledReason: 'Nothing to undo here; focus outside text fields' },
   );
   useCommand(
     'scene.redo',
@@ -110,6 +112,8 @@ export function useSceneCommands(): void {
       const s = store();
       return !!s && outsideText() && canRedoEditorScene(s);
     },
+
+    { disabledReason: 'Nothing to redo here; focus outside text fields' },
   );
   useCommand(
     'scene.delete',
@@ -119,6 +123,10 @@ export function useSceneCommands(): void {
       if (s && deleteEntities(s, selectedAuthored())) setSelection(getAppSelection(), []);
     },
     inSceneEditWithSelection,
+    {
+      disabledReason:
+        'Focus the Hierarchy panel or scene view and select an entity (not while a drag is open)',
+    },
   );
   useCommand(
     'scene.duplicate',
@@ -129,6 +137,10 @@ export function useSceneCommands(): void {
       if (ids && ids.length > 0) setSelection(getAppSelection(), entityItems(ids));
     },
     inSceneEditWithSelection,
+    {
+      disabledReason:
+        'Focus the Hierarchy panel or scene view and select an entity (not while a drag is open)',
+    },
   );
   useCommand(
     'scene.rename',
@@ -138,6 +150,10 @@ export function useSceneCommands(): void {
       if (id) setRenaming(getHierarchyState(), id);
     },
     inSceneEditWithSelection,
+    {
+      disabledReason:
+        'Focus the Hierarchy panel or scene view and select an entity (not while a drag is open)',
+    },
   );
   useCommand(
     'scene.addCube',
@@ -149,6 +165,7 @@ export function useSceneCommands(): void {
       if (id) setSelection(getAppSelection(), entityItems([id]));
     },
     () => idle() !== null,
+    { disabledReason: 'Not while a drag or another scene edit is open' },
   );
   useCommand(
     'scene.addSdf',
@@ -160,6 +177,7 @@ export function useSceneCommands(): void {
       if (id) setSelection(getAppSelection(), entityItems([id]));
     },
     () => idle() !== null,
+    { disabledReason: 'Not while a drag or another scene edit is open' },
   );
   useCommand(
     'scene.add',
@@ -172,6 +190,8 @@ export function useSceneCommands(): void {
       if (id) setSelection(getAppSelection(), entityItems([id]));
     },
     (args) => idle() !== null && isAddPreset((args as { kind?: unknown } | undefined)?.kind),
+
+    { disabledReason: 'Not while a drag or another scene edit is open' },
   );
   useCommand(
     'scene.addCubeChild',
@@ -184,5 +204,7 @@ export function useSceneCommands(): void {
       if (id) setSelection(getAppSelection(), entityItems([id]));
     },
     () => idle() !== null && selectedAuthored().length > 0,
+
+    { disabledReason: 'Select a parent entity (not while a drag or another scene edit is open)' },
   );
 }
