@@ -164,3 +164,13 @@ describe('switchProject (setProjectRoot, 0016: switching relaunches)', () => {
     expect(existsSync(projectsPath(userData))).toBe(false);
   });
 });
+
+describe("the repo's sketches/ is the sample project", () => {
+  it('has a tracked, valid project.json named "Sample"', async () => {
+    const root = join(import.meta.dirname, '..', '..', '..', '..', 'sketches');
+    const text = readFileSync(join(root, 'project.json'), 'utf8');
+    expect(text).toBe(serializeProjectFile(newProject('Sample')));
+    const r = await ensureProjectFile(root, () => {});
+    expect(r).toEqual({ project: newProject('Sample'), created: false });
+  });
+});
