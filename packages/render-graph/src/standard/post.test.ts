@@ -138,6 +138,28 @@ describe('post chain (bloom -> tonemap -> grade)', () => {
     expect(t[6]).toBe(1); // bloom on
   });
 
+  it('V402: the tonemap block is per view: `bloomFor` can switch the bloom term off in one view only', () => {
+    const device = fakeDevice();
+    const g = createRenderGraph({ device });
+    declareResource(g, { kind: 'texture', name: 'scene' });
+    addGraphPass(g, clearPass({ color: 'scene' }));
+    declarePost(g, 'scene', {
+      bloom: () => DEFAULT_BLOOM_SETTINGS,
+      bloomFor: (view) => ({ ...DEFAULT_BLOOM_SETTINGS, enabled: view !== 'b' }),
+      tonemap: () => DEFAULT_TONEMAP_SETTINGS,
+    });
+    const views = ['a', 'b'].map((name) => ({
+      name,
+      camera: null,
+      resolution: { width: 64, height: 36 },
+    }));
+    runGraphFrame(g, views, { time: 0, dt: 0, frameIndex: 0 });
+    const w = (device.queue as unknown as { writes: Array<[string, ArrayBuffer]> }).writes;
+    // one block per view, written in view order
+    const flags = w.filter(([l]) => l === 'tonemap').map(([, b]) => new Uint32Array(b)[6]);
+    expect(flags).toEqual([1, 0]);
+  });
+
   it('tonemapUniform packs tint, intensity, exposure (EV -> scale), mode, bloom flag', () => {
     const b = tonemapUniform(
       { mode: 'none', exposure: -2 },

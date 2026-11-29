@@ -59,7 +59,8 @@ export interface TonemapPassOptions {
   /** Display-linear target (rgba16float). */
   target: string;
   settings: () => TonemapSettings;
-  bloomSettings: () => BloomSettings;
+  /** The bloom term of one view (V402: the scene view can drop it; the block is per view). */
+  bloomSettings: (view: string) => BloomSettings;
 }
 
 /** The tonemap uniform block (32 bytes) for the current settings. */
@@ -84,17 +85,17 @@ export function createTonemapPass<V = unknown>(o: TonemapPassOptions): GraphPass
     pipelines: new Map<GPUTextureFormat, GPURenderPipeline>(),
     module: null as GPUShaderModule | null,
     sampler: null as GPUSampler | null,
-    ubo: null as GPUBuffer | null,
+    ubos: new Map<string, GPUBuffer>(),
     groups: new WeakMap<GPUTexture, Map<GPUTexture, GPUBindGroup>>(),
   };
   const reset = (device: GPUDevice | null) => {
-    s.ubo?.destroy();
+    for (const b of s.ubos.values()) b.destroy();
     s.device = device;
     s.layout = null;
     s.pipelines.clear();
     s.module = null;
     s.sampler = null;
-    s.ubo = null;
+    s.ubos.clear();
     s.groups = new WeakMap();
   };
   const layout = (device: GPUDevice) =>
@@ -121,16 +122,29 @@ export function createTonemapPass<V = unknown>(o: TonemapPassOptions): GraphPass
     s.pipelines.set(format, p);
     return p;
   };
-  const ubo = (device: GPUDevice) =>
-    (s.ubo ??= device.createBuffer({ label: 'tonemap', size: 32, usage: UNIFORM_COPY_DST }));
+  // one uniform block per view (the views' bloom terms can differ, V402)
+  const ubo = (device: GPUDevice, view: string) => {
+    let b = s.ubos.get(view);
+    if (!b)
+      s.ubos.set(
+        view,
+        (b = device.createBuffer({ label: 'tonemap', size: 32, usage: UNIFORM_COPY_DST })),
+      );
+    return b;
+  };
   return {
     name: o.name ?? 'tonemap',
     queue: o.queue ?? 'post',
     reads: [o.source, o.bloom],
     writes: [o.target],
-    prepareFrame(_frame, device) {
+    prepare(ctx) {
+      const device = ctx.device;
       if (s.device !== device) reset(device);
-      device.queue.writeBuffer(ubo(device), 0, tonemapUniform(o.settings(), o.bloomSettings()));
+      device.queue.writeBuffer(
+        ubo(device, ctx.view.name),
+        0,
+        tonemapUniform(o.settings(), o.bloomSettings(ctx.view.name)),
+      );
     },
     encode(encoder, ctx) {
       const device = ctx.device;
@@ -156,7 +170,7 @@ export function createTonemapPass<V = unknown>(o: TonemapPassOptions): GraphPass
             { binding: 0, resource: src.mip(0) },
             { binding: 1, resource: bloom.mip(0) },
             { binding: 2, resource: s.sampler },
-            { binding: 3, resource: { buffer: ubo(device) } },
+            { binding: 3, resource: { buffer: ubo(device, ctx.view.name) } },
           ],
         });
         m.set(bloom.texture, group);

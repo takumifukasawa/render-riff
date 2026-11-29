@@ -66,7 +66,12 @@ import {
   PRESENT_MONITOR,
 } from './host-graph';
 import { createPanic, type PanicMode, type PanicState } from './panic';
-import { createPostParams, postSettings, type PostParams } from './post-params';
+import {
+  createPostParams,
+  postSettings,
+  viewBloomPostSettings,
+  type PostParams,
+} from './post-params';
 import {
   DEFAULT_RENDER_RESOLUTION,
   fitResolution,
@@ -144,8 +149,16 @@ export interface HostView {
   resolution?(): Size | null;
   /** Per-view resolution scale (default 1). */
   readonly scale?: number;
-  /** Pass names this view skips. */
+  /**
+   * Pass names this view skips. Read every frame (V402: the scene view's Show Flags change it
+   * live), so it may be a getter.
+   */
   readonly exclude?: readonly string[];
+  /**
+   * V402: false = this view's tonemap adds no bloom term (use with `exclude` of the bloom pass).
+   * Read every frame; absent = true.
+   */
+  bloom?(): boolean;
   /** Queues this view runs (default all; the scene view drops `post` when its post is off). */
   readonly queues?: readonly string[];
   /**
@@ -629,8 +642,15 @@ function createGraphRenderHost(
   });
   // T405 / T407: linear HDR `scene` -> post (bloom, tonemap, grade) -> `encode` (sRGB, canvas
   // format) -> `hud` -> `present`.
-  declareHostGraph(g, format, postSettings(self.post), self.user, () =>
-    fallbackActiveRenderHost(self),
+  declareHostGraph(
+    g,
+    format,
+    viewBloomPostSettings(
+      postSettings(self.post),
+      (view) => self.views.find((v) => v.name === view)?.bloom?.() !== false,
+    ),
+    self.user,
+    () => fallbackActiveRenderHost(self),
   );
   for (const { pass, at } of self.pendingPasses.splice(0)) addGraphPass(g, pass, at);
   self.graph_ = g;

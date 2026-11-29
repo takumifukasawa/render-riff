@@ -779,15 +779,17 @@ test('T421: the scene monitor shows the same graph from its own camera at half s
     await expect
       .poll(async () => {
         const p = (await viewJson('scene')).passes;
-        // V401: the editor-only helpers (queue hud) run after the encode, before present
+        // V401 / V402: the scene view mode pass (records nothing in Lit) and the editor-only
+        // helpers (queue hud) run after the encode, before present
         return [
           p.includes('bloom'),
           p.includes('grade'),
           p.includes('encode'),
+          p[p.indexOf('scene-view-mode') - 1],
           p[p.indexOf('scene-helpers') - 1],
         ];
       })
-      .toEqual([false, false, false, 'encode-raw']);
+      .toEqual([false, false, false, 'encode-raw', 'scene-view-mode']);
     expect((await viewJson('game')).passes).toContain('bloom'); // the game view keeps its post
     await button('scene-scale-0.5').click();
 

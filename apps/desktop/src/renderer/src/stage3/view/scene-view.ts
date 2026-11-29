@@ -58,6 +58,7 @@ import {
 import { invert, multiply, type Mat4 } from '../camera/mat4';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
 import { applyFreeCameraInput } from './input';
+import { viewModePlan, type ViewModePlan } from './view-mode';
 import {
   DEFAULT_SCENE_SETTINGS,
   mergeSceneSettings,
@@ -73,6 +74,7 @@ export {
 } from '../../host/scene-settings';
 
 export const SCENE_VIEW = 'scene';
+export { viewModePlan, type ViewModePlan } from './view-mode';
 /** Scene view only: copies the scene camera block over the game view's Camera buffer. */
 export const SCENE_CAMERA_PASS = 'scene-camera';
 /** The queue the post toggle drops (bloom / tonemap / grade once they exist). */
@@ -176,6 +178,8 @@ export interface SceneView {
   input(i: Stage3Input): void;
   /** SC08: the tab / monitor surfaces changed (both null = the caller disposes instead). */
   setSurfaces(surfaces: SceneSurfaces): void;
+  /** V402: what the View Mode + Show Flags make this view run (cached per settings change). */
+  plan(): ViewModePlan;
   /** Render size of the last rendered frame. */
   renderSize(): Size;
   /** Camera of the last rendered frame (test hooks). */
@@ -197,6 +201,7 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     size: { width: 1, height: 1 } as Size,
     cam: null as CameraFrame | null,
     data: new Float32Array(CAMERA_UNIFORM_BYTES / 4),
+    plan: null as ViewModePlan | null,
     disposed: false,
     surfaces: d.surfaces,
     /** The tab's canvas when there is a tab, else the monitor's. */
@@ -291,6 +296,8 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     return texture;
   };
 
+  const plan = (): ViewModePlan => (s.plan ??= viewModePlan(s.settings));
+
   const hostView: HostView = {
     name: SCENE_VIEW,
     canvasSize: () => (s.target ? canvasTargetSize(s.target) : { width: 1, height: 1 }),
@@ -306,8 +313,13 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     get divisor() {
       return s.settings.divisor;
     },
+    // V402: View Mode + Show Flags (the game view never reads these)
+    get exclude() {
+      return plan().exclude;
+    },
+    bloom: () => plan().bloom,
     get queues() {
-      return sceneQueues(s.settings.post);
+      return sceneQueues(plan().post);
     },
   };
 
@@ -327,7 +339,12 @@ export function createSceneView(d: SceneViewDeps): SceneView {
   return {
     free,
     settings: () => ({ ...s.settings }),
-    setSettings: (patch) => (s.settings = mergeSceneSettings(s.settings, patch)),
+    setSettings: (patch) => {
+      s.settings = mergeSceneSettings(s.settings, patch);
+      s.plan = null;
+      return s.settings;
+    },
+    plan,
     input: (i) => {
       applyFreeCameraInput(free, i, () => void frame());
     },

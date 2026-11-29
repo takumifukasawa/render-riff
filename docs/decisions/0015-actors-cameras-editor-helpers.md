@@ -61,6 +61,9 @@ Scenes are a flat entity list with components (Unity-like data). PaleGL, the use
 - **Inspector**: header row = type icon + label + sub-type dropdown (Light; one `set ['actor']` op: id, transform and components stay; values both sub-types' defaults share are kept, the rest reset: Directional -> Point keeps colour / intensity, drops castShadows). Required components show no Remove; "Add Component" lists the registry's addable components (empty state: "No components to add yet").
 - **Add menu**: the registry's presets, grouped in registration order: Basic (Empty), Mesh (Cube, SDF Object), Light (Directional, Point), Effects (Grid, Particles), Input (iPhone Source). Test ids `hierarchy-add-<preset id>`; the iPhone Source item is `iphone-source` (was `capture-source`).
 
+## Implemented (V402)
+- Scene view toolbar **View** menu (Lit, Unlit, Wireframe, Buffer Visualization: Base Color, Normal, Roughness, Metallic, Depth, Velocity) and **Show** flags (Bloom, Shadows, Lighting, SDF, Particles; all on). Scene view only: every effect is per view (`View.exclude` / `queues`, a per-view lighting params block and tonemap block, the `scene-view-mode` hud pass), so the game view / output image is bit-identical with any combination (e2e readback). Settings live in `rr.sceneView` (`viewMode`, `flags`), are sent as scene settings and re-sent when the link comes up. Lit with all flags on adds nothing; Wireframe is the only mode with an extra draw (the mode pass), and it exists only while chosen. SDF surfaces show as their proxy box wire in Wireframe. See docs/architecture.md, Scene view modes.
+
 ## Addendum (Q62-Q71, 2026-11-29): features borrowed from UE5 / Unity
 - **Bar**: the app stays thin. Borrow (UE5 first, the design is UE5-like) only what a show or video production needs, built on what exists (params, commands, G-buffer, render graph, Scene view), with no new large subsystem.
 - **Adopted**:
