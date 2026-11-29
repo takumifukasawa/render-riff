@@ -6,6 +6,7 @@
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 import { SourcePanel } from '../capture/SourcePanel';
 import { ConsolePanel } from '../console/ConsolePanel';
+import { FrameDebuggerPanel, FrameDebuggerView } from '../frame-debugger/FrameDebuggerPanel';
 import { HierarchyPanel } from '../hierarchy/HierarchyPanel';
 import { SceneViewPanel } from '../scene-view/SceneViewPanel';
 import { PANELS, type PanelId } from '../../../shared/panels';
@@ -64,6 +65,9 @@ export function createAppPanels(): PanelRegistry {
       'Game view: not previewed here yet. The output window shows the game picture.',
     ),
     [P.showDeck]: slotPanel(P.showDeck),
+    // D401: capture one game-view frame (frame-debugger/), and its "Open large" centre tab
+    [P.frameDebugger]: FrameDebuggerPanel,
+    [P.frameDebuggerView]: FrameDebuggerView,
   };
   for (const { id, title } of PANELS) registerPanel(reg, { id, title, component: components[id] });
   return reg;

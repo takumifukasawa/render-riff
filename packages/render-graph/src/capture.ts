@@ -404,28 +404,30 @@ export function trackDevicePipelines(device: GPUDevice): void {
   if (TRACKED.has(device)) return;
   TRACKED.add(device);
   const d = device as unknown as Record<string, unknown>;
-  const wrap = <D, P extends object>(key: string, describe: (desc: D) => PipelineInfo) => {
-    const real = d[key] as ((desc: D) => P) | undefined;
+  // a Proxy with an apply trap: every other property of the factory (e.g. a test spy's state)
+  // stays reachable
+  const wrap = (key: string, describe: (desc: never) => PipelineInfo, async: boolean) => {
+    const real = d[key];
     if (typeof real !== 'function') return;
-    d[key] = (desc: D) => {
-      const p = real.call(device, desc);
-      PIPELINES.set(p, describe(desc));
-      return p;
-    };
+    d[key] = new Proxy(real, {
+      apply(target, _this, args: unknown[]) {
+        const out = Reflect.apply(target as (...a: unknown[]) => unknown, device, args) as unknown;
+        const note = (p: unknown) => {
+          try {
+            if (p && typeof p === 'object') PIPELINES.set(p, describe(args[0] as never));
+          } catch {
+            // an odd descriptor: the pipeline still works, the debugger shows its label only
+          }
+          return p;
+        };
+        return async ? (out as Promise<unknown>).then(note) : note(out);
+      },
+    });
   };
-  const wrapAsync = <D, P extends object>(key: string, describe: (desc: D) => PipelineInfo) => {
-    const real = d[key] as ((desc: D) => Promise<P>) | undefined;
-    if (typeof real !== 'function') return;
-    d[key] = (desc: D) =>
-      real.call(device, desc).then((p) => {
-        PIPELINES.set(p, describe(desc));
-        return p;
-      });
-  };
-  wrap('createRenderPipeline', describeRenderPipeline);
-  wrap('createComputePipeline', describeComputePipeline);
-  wrapAsync('createRenderPipelineAsync', describeRenderPipeline);
-  wrapAsync('createComputePipelineAsync', describeComputePipeline);
+  wrap('createRenderPipeline', describeRenderPipeline, false);
+  wrap('createComputePipeline', describeComputePipeline, false);
+  wrap('createRenderPipelineAsync', describeRenderPipeline, true);
+  wrap('createComputePipelineAsync', describeComputePipeline, true);
 }
 
 // ---- snapshots: planning ----

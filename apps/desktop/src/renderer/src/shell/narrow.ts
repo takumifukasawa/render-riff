@@ -30,6 +30,7 @@ export const RAIL_PANELS: readonly string[] = [
   P.console,
   P.timeline,
   P.developer,
+  P.frameDebugger,
 ];
 
 /** Production at a narrow width: only the centre group (the one with the code). */

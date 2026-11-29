@@ -17,6 +17,8 @@ export const PANEL_IDS = {
   sceneView: 'scene-view',
   gameView: 'game-view',
   showDeck: 'show-deck',
+  frameDebugger: 'frame-debugger',
+  frameDebuggerView: 'frame-debugger-view',
 } as const;
 
 export type PanelId = (typeof PANEL_IDS)[keyof typeof PANEL_IDS];
@@ -38,6 +40,9 @@ export const PANELS: readonly PanelInfo[] = [
   { id: P.console, title: 'Console' },
   { id: P.timeline, title: 'Timeline' },
   { id: P.developer, title: 'Developer' },
+  { id: P.frameDebugger, title: 'Frame Debugger' },
+  // D401 "Open large": the Frame Debugger's preview as a centre tab (next to Code / Scene view)
+  { id: P.frameDebuggerView, title: 'Frame Debugger (large)' },
   { id: P.showDeck, title: 'Deck' },
 ];
 
