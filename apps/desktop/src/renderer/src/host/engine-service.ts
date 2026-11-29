@@ -124,6 +124,7 @@ import {
   statsRenderHost,
 } from './render-host';
 import { isRenderResolutionPreset } from './render-resolution';
+import { createPostVolumeOutput, syncPostVolume } from './post-volume';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
 import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } from './surfaces';
 import type { EngineEndpoint } from './transport';
@@ -438,6 +439,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // last one it received); saved in last-good with the params, restored at start
   const sceneMirror = createSceneMirror();
   let savedSceneRevision = sceneMirror.revision;
+  // P401: the winning Post Process Volume authors the host post params (live values stay until
+  // that field is edited); run after every mirror change
+  const postVolume = createPostVolumeOutput();
+  const syncPost = (): void =>
+    syncPostVolume(postVolume, sceneMirror, {
+      set: (id, v) => void d.host.post.set(id, v as ParamValue),
+      lut: (path) => void setLut(path),
+    });
   const lastGoodApi = d.lastGood;
   /**
    * R413: the saved last-good file was read (or there is none): from then on an open / close of
@@ -495,9 +504,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     resyncAsked = false; // (a refused snapshot too: the next refused batch may ask again)
     if (!snapshotSceneMirror(sceneMirror, snap))
       console.warn('[engine] scene snapshot refused (does not validate)');
+    syncPost();
   });
   endpoint.onCommand('sceneDoc.ops', (msg) => {
-    if (opsSceneMirror(sceneMirror, msg) !== 'resync' || resyncAsked) return;
+    const r = opsSceneMirror(sceneMirror, msg);
+    syncPost();
+    if (r !== 'resync' || resyncAsked) return;
     resyncAsked = true;
     endpoint.emit({ type: 'sceneDoc.resync', seq: sceneMirror.seq });
   });
@@ -937,8 +949,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           lastGoodRead = true;
           if (!saved) return;
           // the scene first: every save below writes the mirror's scene back
-          if (saved.scene && restoreSceneMirror(sceneMirror, saved.scene))
+          if (saved.scene && restoreSceneMirror(sceneMirror, saved.scene)) {
             savedSceneRevision = sceneMirror.revision;
+            // P401: the authored post first, then the live values below (a restart shows the
+            // picture it had)
+            syncPost();
+          }
           await restoreParams(saved.params);
           const sources = Object.entries(saved.sources).filter(([id]) => applierOf(id));
           // R413 (review 4b F1): the stage-3 view was open; reopened under the marker below (a

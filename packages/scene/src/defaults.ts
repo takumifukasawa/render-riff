@@ -4,7 +4,8 @@
  * capture source) as entities, so the first scene looks like the app did before and each system
  * can be switched off (or removed) like any entity. T414 adds one directional light (`sun`;
  * T415: it casts the shadow). C401: the Main Camera (live = the iPhone Camera) and an Orbit Camera
- * (today's free camera: Virtual Camera + Orbit on the `camera.orbit*` params).
+ * (today's free camera: Virtual Camera + Orbit on the `camera.orbit*` params). P401: a Post
+ * Process Volume at the default Post / Grade values.
  */
 import {
   CAMERA_ACTOR,
@@ -19,6 +20,12 @@ import {
   ORBIT_PARAM_IDS,
   VIRTUAL_CAMERA_ACTOR,
 } from './cameras';
+import {
+  POST_PROCESS_ACTOR,
+  POST_PROCESS_ENTITY_ID,
+  POST_PROCESS_LABEL,
+  postProcessData,
+} from './post-process';
 import { SCENE_VERSION, type Entity, type Quat, type Scene, type Transform } from './types';
 
 /**
@@ -37,6 +44,7 @@ export const DEFAULT_ENTITY_IDS = {
   mainCamera: 'main-camera',
   iphoneCamera: 'iphone-camera',
   orbitCamera: 'orbit-camera',
+  postProcess: POST_PROCESS_ENTITY_ID,
 } as const;
 
 /** T414: the default directional light shines FROM this world direction (unnormalised). */
@@ -135,6 +143,24 @@ export function defaultCameraEntities(
   ];
 }
 
+/**
+ * P401: the default Post Process Volume (`values` by param id: the migration passes the last-good
+ * params; none = the defaults).
+ */
+export function defaultPostProcessEntity(
+  id: string = POST_PROCESS_ENTITY_ID,
+  values?: Readonly<Record<string, unknown>>,
+): Entity {
+  return {
+    id,
+    name: POST_PROCESS_LABEL,
+    parent: null,
+    transform: identityTransform(),
+    actor: { type: POST_PROCESS_ACTOR, data: postProcessData(values) },
+    components: {},
+  };
+}
+
 export function defaultScene(): Scene {
   const entity = (id: string, name: string, actor: Entity['actor']): Entity => ({
     id,
@@ -170,6 +196,8 @@ export function defaultScene(): Scene {
         transform: { t: [0, 3, 0], r: rotationFromZ(DEFAULT_SUN_FROM), s: [1, 1, 1] },
       },
       ...defaultCameraEntities(),
+      // P401: the Post / Grade settings at their defaults (the look the app had)
+      defaultPostProcessEntity(),
     ],
   };
 }

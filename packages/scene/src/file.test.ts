@@ -18,7 +18,7 @@ const ent = (id: string, parent: string | null = null): Entity => ({
   actor: { type: 'empty', data: {} },
   components: {},
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 3, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
 
 describe('validateScene', () => {
   it('accepts a good scene (with components and source)', () => {
@@ -38,7 +38,7 @@ describe('validateScene', () => {
   it.each<[string, unknown, RegExp]>([
     ['not an object', 3, /not an object/],
     ['a wrong version', { version: 1, entities: [] }, /version/],
-    ['entities not an array', { version: 3, entities: {} }, /array/],
+    ['entities not an array', { version: 4, entities: {} }, /array/],
     ['a duplicate id', scene(ent('a'), ent('a')), /duplicate/],
     ['a missing parent', scene(ent('a', 'x')), /does not exist/],
     ['a parent cycle', scene(ent('a', 'b'), ent('b', 'a')), /cycle/],
@@ -212,9 +212,9 @@ describe('scene file envelope', () => {
       JSON.stringify({
         kind: 'render-riff.scene',
         version: 2,
-        scene: { version: 4, entities: [] },
+        scene: { version: 5, entities: [] },
       }),
-      /newer scene version 4/,
+      /newer scene version 5/,
     ],
     [
       'an invalid scene',

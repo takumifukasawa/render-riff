@@ -93,11 +93,18 @@ export function parseLastGood(raw: unknown): LastGood | null {
         out.sources[id] = text;
     }
   }
+  const params = r['params'];
+  if (typeof params === 'object' && params !== null) {
+    for (const [id, v] of Object.entries(params).slice(0, MAX_ENTRIES)) {
+      if (id.length <= MAX_ID_LEN && isParam(v)) out.params[id] = v;
+    }
+  }
   const scene = r['scene'];
   if (typeof scene === 'object' && scene !== null) {
     const sc = scene as Record<string, unknown>;
-    // A401: a last-good written before scene version 2 migrates (readScene)
-    const v = readScene(sc['scene']);
+    // A401: a last-good written before scene version 2 migrates (readScene); P401: an older scene
+    // gets a Post Process Volume holding this file's post params (the look it rendered with)
+    const v = readScene(sc['scene'], undefined, { postValues: out.params });
     // R411: a scene too large for its scene file is not kept either (it could never be saved)
     if (
       isSceneName(sc['name']) &&
@@ -105,12 +112,6 @@ export function parseLastGood(raw: unknown): LastGood | null {
       utf8Length(serializeSceneFile(v.scene)) <= MAX_SCENE_FILE_BYTES
     )
       out.scene = { name: sc['name'], scene: v.scene };
-  }
-  const params = r['params'];
-  if (typeof params === 'object' && params !== null) {
-    for (const [id, v] of Object.entries(params).slice(0, MAX_ENTRIES)) {
-      if (id.length <= MAX_ID_LEN && isParam(v)) out.params[id] = v;
-    }
   }
   return out;
 }

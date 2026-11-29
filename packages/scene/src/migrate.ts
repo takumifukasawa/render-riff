@@ -28,6 +28,11 @@
  *   no Camera actor -> the default Main Camera is appended; no virtual camera -> the default
  *     iPhone Camera + Orbit Camera too, and the first Camera with no live takes the iPhone Camera
  *     (so an A401 scene renders as the old phone / free rig did). Ids: the defaults', made unique.
+ *
+ * P401: version 3 -> version 4 (the Post Process Volume, decision 0015 addendum Q68): a scene
+ * without a `postProcess` actor gets one appended at the root (id `post-process`, made unique),
+ * holding `input.postValues` (the values the app had: main passes the last-good params; a missing
+ * or ill-typed value is the default), so the migrated scene renders the look it had. Pure.
  */
 import { isPlainObject } from './checks';
 import {
@@ -41,11 +46,22 @@ import {
 import {
   defaultCameraData,
   defaultCameraEntities,
+  defaultPostProcessEntity,
   defaultVirtualCameraData,
   DEFAULT_ENTITY_IDS,
   IPHONE_SOURCE_ACTOR,
 } from './defaults';
+import { POST_PROCESS_ACTOR, POST_PROCESS_ENTITY_ID } from './post-process';
 import { SCENE_VERSION } from './types';
+
+/** What a migration may need from outside the file (all optional). */
+export type SceneMigrationInput = {
+  /**
+   * P401 (v3 -> v4): the post / grade param values the app had (last-good params by id,
+   * `grade.lut.path` = the LUT file); absent = the defaults.
+   */
+  postValues?: Readonly<Record<string, unknown>>;
+};
 
 export type SceneMigration =
   { ok: true; scene: unknown; from: number } | { ok: false; problem: string };
@@ -203,13 +219,35 @@ export function migrateSceneV2(raw: Record<string, unknown>): Record<string, unk
   return { ...raw, version: 3, entities: out };
 }
 
+/** v3 scene -> v4 scene: a Post Process Volume holding `input.postValues` (see the header). */
+export function migrateSceneV3(
+  raw: Record<string, unknown>,
+  input: SceneMigrationInput = {},
+): Record<string, unknown> {
+  const entities = raw['entities'];
+  if (!Array.isArray(entities)) return { ...raw, version: 4 };
+  if (entities.some((e) => actorTypeOf(e) === POST_PROCESS_ACTOR))
+    return { ...raw, version: 4, entities: [...entities] };
+  const taken = new Set<string>();
+  for (const e of entities) if (isPlainObject(e)) taken.add(String(e['id']));
+  let id = POST_PROCESS_ENTITY_ID;
+  for (let n = 2; taken.has(id); n++) id = `${POST_PROCESS_ENTITY_ID}-${n}`;
+  return {
+    ...raw,
+    version: 4,
+    entities: [...entities, defaultPostProcessEntity(id, input.postValues)],
+  };
+}
+
 /** `raw` brought to `SCENE_VERSION` (unchanged when it is already), or why it cannot be. */
-export function migrateScene(raw: unknown): SceneMigration {
+export function migrateScene(raw: unknown, input: SceneMigrationInput = {}): SceneMigration {
   if (!isPlainObject(raw)) return { ok: false, problem: 'scene is not an object' };
   const from = raw['version'];
   if (from === SCENE_VERSION) return { ok: true, scene: raw, from };
-  if (from === 1) return { ok: true, scene: migrateSceneV2(migrateSceneV1(raw)), from };
-  if (from === 2) return { ok: true, scene: migrateSceneV2(raw), from };
+  if (from === 1)
+    return { ok: true, scene: migrateSceneV3(migrateSceneV2(migrateSceneV1(raw)), input), from };
+  if (from === 2) return { ok: true, scene: migrateSceneV3(migrateSceneV2(raw), input), from };
+  if (from === 3) return { ok: true, scene: migrateSceneV3(raw, input), from };
   if (typeof from === 'number' && from > SCENE_VERSION)
     return {
       ok: false,

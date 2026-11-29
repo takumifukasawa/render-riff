@@ -17,7 +17,7 @@ import {
   MAX_SCENE_NAME_LEN,
 } from './checks';
 import { sceneRegistry } from './core';
-import { migrateScene } from './migrate';
+import { migrateScene, type SceneMigrationInput } from './migrate';
 import type { SceneRegistry } from './registry';
 import { MAX_SDF_MAP_FILES, SCENE_VERSION, type Entity, type Scene } from './types';
 
@@ -187,13 +187,15 @@ export function validateScene(
 /**
  * A stored scene of any known version (file, last-good mirror): migrated to the current version
  * (`migrate.ts`, pure: the input is not changed), then validated. `migratedFrom` = the version it
- * had when that was older.
+ * had when that was older. `input`: what a migration step needs from outside (P401: the post
+ * values the app had).
  */
 export function readScene(
   raw: unknown,
   registry: SceneRegistry = sceneRegistry,
+  input: SceneMigrationInput = {},
 ): SceneValidation & { migratedFrom?: number } {
-  const m = migrateScene(raw);
+  const m = migrateScene(raw, input);
   if (!m.ok) return m;
   const v = validateScene(m.scene, registry);
   return v.ok && m.from !== SCENE_VERSION ? { ...v, migratedFrom: m.from } : v;

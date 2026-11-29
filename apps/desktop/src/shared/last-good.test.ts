@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SCENE_FILE_BYTES } from '@render-riff/scene';
+import {
+  MAX_SCENE_FILE_BYTES,
+  POST_PROCESS_ACTOR,
+  defaultScene,
+  postVolumeValues,
+} from '@render-riff/scene';
 import { cleanLastGood, emptyLastGood, parseLastGood } from './last-good';
 
 describe('last-good document', () => {
@@ -47,7 +52,7 @@ describe('last-good document', () => {
 
   it('SC01: keeps a valid scene, drops an invalid one or a bad name', () => {
     const scene = {
-      version: 3,
+      version: 4,
       entities: [
         {
           id: 'a',
@@ -63,7 +68,7 @@ describe('last-good document', () => {
       name: 'main',
       scene,
     });
-    const cyclic = { version: 3, entities: [{ ...scene.entities[0], parent: 'a' }] };
+    const cyclic = { version: 4, entities: [{ ...scene.entities[0], parent: 'a' }] };
     expect(parseLastGood({ version: 1, scene: { name: 'main', scene: cyclic } })?.scene).toBe(
       undefined,
     );
@@ -72,7 +77,7 @@ describe('last-good document', () => {
 
   // R411 (review 4b A4)
   const bigScene = (bytes: number) => ({
-    version: 3,
+    version: 4,
     entities: [
       {
         id: 'a',
@@ -83,6 +88,21 @@ describe('last-good document', () => {
         components: {},
       },
     ],
+  });
+  it("P401: an older mirror scene gets a Post Process Volume holding the same file's post params", () => {
+    const v3 = {
+      version: 3,
+      entities: defaultScene().entities.filter((e) => e.actor.type !== POST_PROCESS_ACTOR),
+    };
+    const d = parseLastGood({
+      version: 1,
+      params: { 'bloom.intensity': 3, 'grade.lut.path': 'a.cube' },
+      scene: { name: 'main', scene: v3 },
+    });
+    const vol = d!.scene!.scene.entities.find((e) => e.actor.type === POST_PROCESS_ACTOR)!;
+    const got = postVolumeValues(vol);
+    expect(got.values['bloom.intensity']).toBe(3);
+    expect(got.lutPath).toBe('a.cube');
   });
   it('drops a scene too large for a scene file (same 4 MB cap)', () => {
     const small = parseLastGood({ version: 1, scene: { name: 'main', scene: bigScene(10) } });

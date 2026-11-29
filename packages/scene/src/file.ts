@@ -5,12 +5,14 @@
  *   { "kind": "render-riff.scene", "version": 1, "scene": { "version": 1, "entities": [...] } }
  *
  * `version` is the envelope's (how the file is laid out), `scene.version` the state's. A401:
- * both are 2 (actors, decision 0015); C401: the state is 3 (cameras), the envelope stays 2. Older
+ * both are 2 (actors, decision 0015); C401: the state is 3 (cameras), the envelope stays 2; P401:
+ * the state is 4 (Post Process Volume). Older
  * states (envelope 1 + scene 1, scene 2) are read and migrated (`readScene`, `migratedFrom`) and
  * written back as the current version by the next save. A file of a
  * newer envelope / scene version, a foreign / corrupt file or a scene that does not validate is a
  * `problem` (the caller keeps a `.bad` copy and starts from last-good / empty). Pure: no fs.
  */
+import type { SceneMigrationInput } from './migrate';
 import type { Scene } from './types';
 import { isPlainObject, readScene } from './validate';
 
@@ -50,7 +52,8 @@ export function serializeSceneFile(scene: Scene): string {
 export type SceneFileParse =
   { ok: true; scene: Scene; migratedFrom?: number } | { ok: false; problem: string };
 
-export function parseSceneFile(text: string): SceneFileParse {
+/** `input`: what a migration of an older file needs (P401: the last-good post values). */
+export function parseSceneFile(text: string, input: SceneMigrationInput = {}): SceneFileParse {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -67,7 +70,7 @@ export function parseSceneFile(text: string): SceneFileParse {
     };
   if (v !== 1 && v !== SCENE_FILE_VERSION)
     return { ok: false, problem: `unknown file version ${String(v)}` };
-  const r = readScene(raw['scene']);
+  const r = readScene(raw['scene'], undefined, input);
   if (!r.ok) return { ok: false, problem: `invalid scene: ${r.problem}` };
   return r.migratedFrom === undefined
     ? { ok: true, scene: r.scene }

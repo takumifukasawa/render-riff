@@ -24,6 +24,7 @@ import {
   FREE_PARTICLES_LANE,
   rotationFromZ,
 } from './defaults';
+import { registerPostProcessType } from './post-process';
 import {
   createSceneRegistry,
   registerActorType,
@@ -313,6 +314,8 @@ export function registerCoreTypes(r: SceneRegistry): void {
     actor: 'particles',
     defaultId: DEFAULT_ENTITY_IDS.particles,
   });
+  // P401: the Post Process Volume (post-process.ts; Add menu Effects)
+  registerPostProcessType(r);
 }
 
 /** A registry with the core types only (tests; the app uses `sceneRegistry`). */

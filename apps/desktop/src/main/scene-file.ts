@@ -22,6 +22,7 @@ import {
   sceneFileName,
   serializeSceneFile,
   type Scene,
+  type SceneMigrationInput,
 } from '@render-riff/scene';
 import type { SceneLoadResult } from '../shared/preload-api';
 
@@ -45,6 +46,8 @@ export async function readSceneFile(
   name: string,
   lastGood: () => Promise<Scene | null>,
   log: (msg: string) => void = (m) => console.log(m),
+  /** P401: what migrating an older file needs (the last-good post values). */
+  migration: () => Promise<SceneMigrationInput> = () => Promise.resolve({}),
 ): Promise<SceneLoadResult> {
   /** `readable`: the content was read and is bad (a `.bad` copy is made); else it was not read. */
   const fallback = async (problem: string, readable: boolean): Promise<SceneLoadResult> => {
@@ -83,7 +86,10 @@ export async function readSceneFile(
     }
     return fallback(`could not be read (${String(e)})`, false);
   }
-  const r = parseSceneFile(text);
+  let r = parseSceneFile(text);
+  // P401: an older file is parsed again with what its migration needs (read only then)
+  if (r.ok && r.migratedFrom !== undefined)
+    r = parseSceneFile(text, await migration().catch(() => ({})));
   if (!r.ok) return fallback(`is unusable: ${r.problem}`, true);
   if (r.migratedFrom === undefined) return { name, scene: r.scene, origin: 'file' };
   // A401: an older version, migrated; the editor saves it back as the current version, so keep

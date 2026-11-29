@@ -54,7 +54,7 @@ const ent = (
   actor,
   components: o.components ?? {},
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 3, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
 const vcam = (id: string, o: Parameters<typeof ent>[2] = {}, data: object = {}) =>
   ent(
     id,
@@ -278,6 +278,7 @@ describe('migration v2 -> v3 (C401)', () => {
       'cam',
       DEFAULT_ENTITY_IDS.iphoneCamera,
       DEFAULT_ENTITY_IDS.orbitCamera,
+      DEFAULT_ENTITY_IDS.postProcess, // P401 (v3 -> v4)
     ]);
   });
 
@@ -304,15 +305,15 @@ describe('migration v2 -> v3 (C401)', () => {
     expect(by.has(DEFAULT_ENTITY_IDS.iphoneCamera)).toBe(false);
   });
 
-  it('the v1 mixed fixture migrates through both steps; files save as scene version 3', () => {
+  it('the v1 mixed fixture migrates through both steps; files save as scene version 4', () => {
     const r = readScene(MIXED_SCENE_V1, registry());
     expect(r.ok && r.migratedFrom).toBe(1);
     if (!r.ok) return;
     expect(r.scene.entities.find((e) => e.id === 'cam')!.actor.type).toBe(CAMERA_ACTOR);
     const text = serializeSceneFile(r.scene);
-    expect(JSON.parse(text)).toMatchObject({ version: 2, scene: { version: 3 } });
+    expect(JSON.parse(text)).toMatchObject({ version: 2, scene: { version: 4 } });
     expect(parseSceneFile(text)).toEqual({ ok: true, scene: r.scene });
     const s = defaultScene();
-    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 3 });
+    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 4 });
   });
 });

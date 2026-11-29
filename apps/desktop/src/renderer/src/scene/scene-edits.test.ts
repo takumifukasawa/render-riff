@@ -39,7 +39,7 @@ import {
 } from './scene-store';
 import { editorSceneKey, subscribeEditorSceneView } from './use-editor-scene';
 
-const scene = (...entities: Entity[]): Scene => ({ version: 3, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
 const make = (s: Scene = scene()) => {
   const store = createEditorScene('main', s);
   const changes: SceneChange[] = [];
@@ -167,6 +167,7 @@ describe('scene edits (SC03)', () => {
       ['iphone-source', DEFAULT_ENTITY_IDS.captureSource, 'iPhone Source'],
       ['iphone-camera', DEFAULT_ENTITY_IDS.iphoneCamera, 'iPhone Camera'],
       ['orbit-camera', DEFAULT_ENTITY_IDS.orbitCamera, 'Orbit Camera'],
+      ['post-process-volume', DEFAULT_ENTITY_IDS.postProcess, 'Post Process Volume'], // P401
     ] as const;
     for (const [, id] of kinds) expect(deleteEntities(store, [id])).toBe(true);
     // C401: the Main Camera comes back with its id; its Live starts empty (first usable)
@@ -183,7 +184,7 @@ describe('scene edits (SC03)', () => {
       expect(addEntity(store, kind, null)).toBe(id);
       expect(byId(store.doc.scene, id)).toEqual({ ...def(id), name: label });
     }
-    expect(store.doc.undo).toHaveLength(15); // one step each
+    expect(store.doc.undo).toHaveLength(17); // one step each
     // a second one: a fresh (never reserved) id, a unique name, the same components
     const reserved = new Set<string>(Object.values(DEFAULT_ENTITY_IDS));
     for (const [kind, id, label] of kinds) {
@@ -195,7 +196,7 @@ describe('scene edits (SC03)', () => {
       expect(e.components).toEqual(def(id).components);
     }
     undoEditorScene(store);
-    expect(store.doc.scene.entities).toHaveLength(11);
+    expect(store.doc.scene.entities).toHaveLength(13);
   });
 
   it('C401: camera.next / previous / live <name> set the Main Camera Live (one step each)', () => {

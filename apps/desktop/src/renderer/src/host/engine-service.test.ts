@@ -1,3 +1,4 @@
+import { postProcessData } from '@render-riff/scene';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CompileRequest } from '../../../shared/compiler-protocol';
 import type { LastGood } from '../../../shared/last-good';
@@ -792,7 +793,7 @@ describe('engine service last-good restore (R401)', () => {
   const sdfScene = {
     name: 'main',
     scene: {
-      version: 3 as const,
+      version: 4 as const,
       entities: [
         {
           id: 's1',
@@ -912,7 +913,7 @@ describe('engine service scene mirror (SC01)', () => {
     actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
     components: {},
   } as const;
-  const scene = (...entities: unknown[]) => ({ version: 3, entities }) as never;
+  const scene = (...entities: unknown[]) => ({ version: 4, entities }) as never;
 
   it('mirrors snapshots and op batches; a gap asks for a resync', async () => {
     const s = setup();
@@ -997,5 +998,79 @@ describe('engine service scene mirror (SC01)', () => {
     await next.service.restored;
     expect(next.service.scene.source).toBe('last-good');
     expect(next.service.scene.scene).toEqual(scene(cube));
+  });
+  // P401: the winning Post Process Volume authors the host post params; live moves stay
+  const volume = (data: Record<string, unknown> = {}) => ({
+    id: 'pp',
+    name: 'Post Process Volume',
+    parent: null,
+    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    actor: { type: 'postProcess', data: { ...postProcessData(), ...data } },
+    components: {},
+  });
+  const intensityOp = (value: number) => ({
+    op: 'set' as const,
+    id: 'pp',
+    path: ['actor', 'data', 'bloom', 'intensity'],
+    value,
+  });
+
+  it('P401: the volume authors the post params; a param.set moves them live until the field is edited', async () => {
+    const s = setup();
+    const post = () => s.host.post.values();
+    s.client.send({
+      type: 'sceneDoc.snapshot',
+      name: 'main',
+      seq: 0,
+      scene: scene(volume({ tonemap: { mode: 'neutral', exposure: 1 } }), cube),
+      runtime: scene(),
+    });
+    await tick();
+    expect(post()).toMatchObject({ 'tonemap.mode': 'neutral', 'tonemap.exposure': 1 });
+    s.client.send({ type: 'sceneDoc.ops', seq: 1, layer: 'scene', ops: [intensityOp(2.5)] });
+    await tick();
+    expect(post()['bloom.intensity']).toBe(2.5);
+    // MIDI / palette: the live value; another scene edit does not undo it
+    s.client.send({ type: 'param.set', id: 'bloom.intensity', value: 4 });
+    s.client.send({
+      type: 'sceneDoc.ops',
+      seq: 2,
+      layer: 'scene',
+      ops: [{ op: 'set', id: 'c1', path: ['transform', 't', 1], value: 2 }],
+    });
+    await tick();
+    expect(post()['bloom.intensity']).toBe(4);
+    expect(s.service.scene.scene.entities[0]!.actor.data['bloom']).toMatchObject({
+      intensity: 2.5, // the authored value is not rewritten by the live move
+    });
+    // editing the field applies the authored value again
+    s.client.send({ type: 'sceneDoc.ops', seq: 3, layer: 'scene', ops: [intensityOp(3)] });
+    await tick();
+    expect(post()['bloom.intensity']).toBe(3);
+    // the volume deleted: the neutral post (bloom off)
+    s.client.send({
+      type: 'sceneDoc.ops',
+      seq: 4,
+      layer: 'scene',
+      ops: [{ op: 'remove', id: 'pp' }],
+    });
+    await tick();
+    expect(post()['bloom.enabled']).toBe(false);
+    expect(post()['tonemap.mode']).toBe('aces');
+  });
+
+  it('P401: at start the last-good scene authors the post first, then the live params come back', async () => {
+    const lastGood = {
+      load: vi.fn(async (): Promise<LastGood> => ({
+        version: 1,
+        sources: {},
+        params: { 'bloom.intensity': 4 },
+        scene: { name: 'main', scene: scene(volume({ tonemap: { mode: 'none', exposure: 0 } })) },
+      })),
+      save: vi.fn(async () => {}),
+    };
+    const s = setup({ lastGood });
+    await s.service.restored;
+    expect(s.host.post.values()).toMatchObject({ 'tonemap.mode': 'none', 'bloom.intensity': 4 });
   });
 });

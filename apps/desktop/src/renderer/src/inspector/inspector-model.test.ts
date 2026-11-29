@@ -21,8 +21,7 @@ const rowKeys = (s: SectionSpec | undefined) => (s?.rows ?? []).map((r) => r.key
 describe('inspector sections', () => {
   it('global sections in the order of decision 0013: T415 Lighting / Shadow replace the reserved Lights 4b, T416 SDF (generated) last', () => {
     expect(ids(globalSections())).toEqual([
-      'post',
-      'grade',
+      'post-volume', // P401: Post / Grade are the Post Process Volume's
       'fullpass',
       'output',
       'render',
@@ -57,13 +56,16 @@ describe('inspector sections', () => {
     ]);
   });
 
-  it('every post param is a generated row, exactly once, in the section of its declared group', () => {
+  it('every global param (full pass, stage 3) is a generated row, exactly once, in the section of its declared group', () => {
     const post = createPostParams();
     const params = globalSections()
       .flatMap((s) => s.rows.map((r) => ({ s: s.id, r })))
       .filter((x) => x.r.kind === 'param');
     const declared = [
-      ...listParams(post.registry).map((p) => p.id),
+      // P401: bloom / tonemap / grade are the Post Process Volume's rows (PostProcessRows.tsx)
+      ...listParams(post.registry)
+        .map((p) => p.id)
+        .filter((id) => id.startsWith('fullpass.')),
       ...STAGE3_PARAM_SOURCES.flatMap(([ns, s]) => s.params.map((p) => `${ns}.${p.id}`)),
     ];
     expect(params.map((x) => x.r.key).sort()).toEqual(declared.sort());
@@ -129,9 +131,11 @@ describe('inspector search', () => {
   });
 
   it('row labels filter rows and drop empty sections (case-insensitive)', () => {
-    const r = filterSections(all, 'VIGNETTE');
-    expect(ids(r)).toEqual(['grade']);
-    expect(rowKeys(r[0])).toEqual(['grade.vignette.intensity', 'grade.vignette.smoothness']);
+    const r = filterSections(all, 'DEPTH BIAS');
+    expect(ids(r)).toEqual(['shadow']);
+    expect(rowKeys(r[0])).toEqual(['shadow.bias']);
+    // P401: a moved post / grade field finds the Post Process shortcut
+    expect(ids(filterSections(all, 'VIGNETTE'))).toEqual(['post-volume']);
   });
 
   it('custom rows match their keywords', () => {
@@ -154,7 +158,7 @@ describe('inspector search', () => {
 
   it('the panics are not in the inspector (U06: header only)', () => {
     const r = filterSections(all, 'blackout');
-    expect(ids(r)).toEqual(['grade']); // grade.blackout, a post param
+    expect(ids(r)).toEqual(['post-volume']); // grade.blackout: the Post Process Volume's (P401)
     expect(all.flatMap((s) => s.rows.map((x) => x.key))).not.toContain('output-panic');
   });
 

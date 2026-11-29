@@ -101,6 +101,13 @@ const ICONS: Readonly<Record<string, ReactNode>> = {
       <path d="M1.5 8h5M4.5 5.5 7 8l-2.5 2.5" />
     </>
   ),
+  // P401: Post Process Volume (a frame with a gradient band: the look of the whole picture)
+  'post-process': (
+    <>
+      <rect x="2" y="3" width="12" height="10" rx="1.5" />
+      <path d="M5 13 11 3M8.5 13 13 5.5" />
+    </>
+  ),
   missing: (
     <>
       <rect x="2" y="2" width="12" height="12" rx="1.5" strokeDasharray="2 2" />

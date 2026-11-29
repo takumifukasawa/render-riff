@@ -16,7 +16,12 @@
  * migrate on load: the legacy `camera` component becomes a camera actor, and a scene without
  * cameras gets the default Main Camera + iPhone Camera + Orbit Camera (`migrate.ts`).
  */
-export const SCENE_VERSION = 3 as const;
+/*
+ * P401 (scene version 4, decision 0015 addendum Q68): the Post Process Volume actor
+ * (`postProcess`, post-process.ts) holds the Post / Grade settings. Version-3 scenes migrate on
+ * load: a volume holding the values the app had (the last-good params) is appended.
+ */
+export const SCENE_VERSION = 4 as const;
 
 export type Vec3 = [number, number, number];
 /** Quaternion x, y, z, w. */

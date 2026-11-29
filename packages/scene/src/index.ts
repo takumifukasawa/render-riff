@@ -12,3 +12,4 @@ export * from './core';
 export * from './migrate';
 export * from './checks';
 export * from './cameras';
+export * from './post-process';
