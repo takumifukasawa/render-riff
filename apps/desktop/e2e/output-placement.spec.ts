@@ -83,7 +83,7 @@ test('background mode: the manual fullscreen toggle keeps the window off-screen 
   const button = editor.getByTestId('placement-fullscreen');
   await expect(button).toBeVisible();
   await expect(button).toHaveAttribute('aria-pressed', 'false');
-  await expect(button).toHaveAttribute('title', /Cmd\/Ctrl\+Shift\+F/);
+  await expect(button).toHaveAttribute('data-tip', /Cmd\/Ctrl\+Shift\+F/);
   const stable = async () => {
     expect(await outputState(app)).toMatchObject({ off: true, focused: false, onTop: false });
     await expect(page.getByTestId('output-drag-strip')).toHaveCount(0);

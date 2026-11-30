@@ -18,7 +18,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, toLayout } from './ui';
+import { activateTab, chooseOption, expectSelected, toLayout } from './ui';
 
 type Vec3 = [number, number, number];
 type Rgb = [number, number, number];
@@ -166,16 +166,16 @@ test('V402: View Mode + Show Flags change the scene view only', async () => {
         return JSON.stringify([mean, box.data]);
       });
 
-    const modeSelect = editor.getByTestId('scene-view-mode');
     const setMode = async (m: string) => {
-      await modeSelect.selectOption(m);
+      await chooseOption(editor, 'scene-view-mode', m);
       await page.waitForTimeout(400);
     };
-    const flagsMenu = editor.getByTestId('scene-view-flags');
+    const flagsButton = editor.getByTestId('scene-view-flags');
     const setFlag = async (name: string, on: boolean) => {
-      if (!(await flagsMenu.evaluate((d) => (d as HTMLDetailsElement).open)))
-        await flagsMenu.locator('summary').click();
-      await editor.getByTestId(`scene-view-flag-${name}`).setChecked(on);
+      if ((await flagsButton.getAttribute('aria-expanded')) !== 'true') await flagsButton.click();
+      const flag = editor.getByTestId(`scene-view-flag-${name}`);
+      if ((await flag.getAttribute('aria-checked')) !== String(on)) await flag.click();
+      await expect(flag).toHaveAttribute('aria-checked', String(on));
       await page.waitForTimeout(400);
     };
 
@@ -244,7 +244,7 @@ test('V402: View Mode + Show Flags change the scene view only', async () => {
     };
 
     // --- Lit (default) ----------------------------------------------------------------------------
-    await expect(modeSelect).toHaveValue('lit');
+    await expectSelected(editor, 'scene-view-mode', 'lit');
     const lit = await rgbAt(face);
     const litEnergy = await energy('scene');
     console.log(`[v402] lit ${lit} energy ${litEnergy.toFixed(4)}`);

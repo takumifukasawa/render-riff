@@ -14,4 +14,5 @@ export { ScrollArea, type ScrollAreaProps } from './ScrollArea';
 export { FieldRow, type FieldIds, type FieldRowProps } from './FieldRow';
 export { Section, type SectionProps } from './Section';
 export { Dialog, type DialogProps } from './Dialog';
-export { rectOf } from './use-popup';
+export { Chip, type ChipProps, type ChipTone } from './Chip';
+export { rectOf, useOutsidePress } from './use-popup';

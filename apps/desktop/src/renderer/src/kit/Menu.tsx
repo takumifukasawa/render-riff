@@ -29,6 +29,8 @@ export type MenuItem = {
   testId?: string;
   /** A divider line (not an item: skipped by the keys, no label). */
   separator?: boolean;
+  /** A leading icon (decorative). */
+  icon?: ReactNode;
 };
 
 export type MenuProps = {
@@ -124,6 +126,7 @@ export function Menu(p: MenuProps) {
             className="rr-menu-item"
             onClick={() => p.onRun(item.id)}
           >
+            {item.icon}
             <span className="rr-menu-label">{item.label}</span>
             {item.shortcut && <span className="rr-menu-key">{item.shortcut}</span>}
           </button>

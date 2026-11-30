@@ -22,7 +22,7 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
-import { activateTab, toLayout } from './ui';
+import { activateTab, chooseOption, expectSelected, toLayout } from './ui';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -254,7 +254,7 @@ test('T414: deferred lighting of scene cubes (G-buffer, light direction / colour
     await expect(editor.getByTestId('inspector-section-entity-a-light')).toBeVisible();
     // A401: the header shows the type; the sub-type (directional / point) is a dropdown
     await expect(editor.getByTestId('inspector-actor-type')).toHaveText('Light');
-    await expect(editor.getByTestId('inspector-actor-sub')).toHaveValue('directional');
+    await expectSelected(editor, 'inspector-actor-sub', 'directional');
     const sunActor = async () =>
       (await state(page))?.scene.entities.find((e) => e.id === 'sun')?.actor;
     const sunLight = async () => (await sunActor())?.data;
@@ -270,7 +270,7 @@ test('T414: deferred lighting of scene cubes (G-buffer, light direction / colour
     await editor.keyboard.type('0');
     await editor.keyboard.press('Enter');
     await expect.poll(async () => (await sunLight())?.['color']).toEqual([1, 0, 1]);
-    await editor.getByTestId('inspector-actor-sub').selectOption('point');
+    await chooseOption(editor, 'inspector-actor-sub', 'point');
     await expect.poll(async () => (await sunActor())?.sub).toBe('point');
     // switching keeps the shared values (colour, intensity); one undo step brings it back
     expect((await sunLight())?.['intensity']).toBe(1.5);

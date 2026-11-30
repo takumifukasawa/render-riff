@@ -193,3 +193,14 @@ export async function stopPlay(hook: Hook): Promise<void> {
     .poll(() => hook.page.evaluate(() => window.__renderRiffTest!.play!.playing()))
     .toBe(false);
 }
+
+/** UI02: choose `value` in a kit Select (trigger `testId`; its options are `<testId>-option-<value>`). */
+export async function chooseOption(page: Page, testId: string, value: string): Promise<void> {
+  await page.getByTestId(testId).click();
+  await page.getByTestId(`${testId}-option-${value}`).click();
+}
+
+/** UI02: the chosen value of a kit Select (its `data-value`; `toHaveValue` is for native selects). */
+export async function expectSelected(page: Page, testId: string, value: string): Promise<void> {
+  await expect(page.getByTestId(testId)).toHaveAttribute('data-value', value);
+}

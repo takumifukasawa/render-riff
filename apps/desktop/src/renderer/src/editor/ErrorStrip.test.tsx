@@ -95,7 +95,7 @@ describe('ErrorStrip (V01)', () => {
     for (const large of [false, true]) {
       render({ large });
       const ok = heightClass();
-      expect(ok, `large=${large}`).toBe(large ? 'h-9' : 'h-7');
+      expect(ok, `large=${large}`).toBe(large ? 'h-9' : 'h-8');
       expect(line().className).toContain('overflow-hidden');
       expect(line().className).toContain('whitespace-nowrap');
       render({
@@ -141,14 +141,13 @@ describe('ErrorStrip (V01)', () => {
     expect(onRestartCompiler).toHaveBeenCalled();
   });
 
-  it('the conflict row buttons have a border that stands out on amber (3:1, not the grey token)', () => {
+  it('the conflict row buttons are kit buttons on the warn part (its border rule: kit.css .rr-errline-warn)', () => {
     render({ conflict: true });
-    const buttons = [...host.querySelectorAll('[data-slot="conflict"] button')];
+    const conflict = host.querySelector('[data-slot="conflict"]')!;
+    expect(conflict.className).toContain('rr-errline-warn');
+    const buttons = [...conflict.querySelectorAll('button')];
     expect(buttons.map((b) => b.textContent)).toEqual(['Reload', 'Keep mine']);
-    for (const b of buttons) {
-      expect(b.className).toContain('border-amber-300');
-      expect(b.className).not.toContain('--vj-control-border');
-    }
+    for (const b of buttons) expect(b.className).toContain('rr-btn');
   });
 
   it('large (Show): every button is at least 32 px high', () => {
@@ -166,6 +165,6 @@ describe('ErrorStrip (V01)', () => {
     });
     const buttons = [...host.querySelectorAll('button')];
     expect(buttons.length).toBeGreaterThanOrEqual(4);
-    for (const b of buttons) expect(b.className, b.textContent ?? '').toMatch(/\bmin-h-8\b/);
+    for (const b of buttons) expect(b.getAttribute('data-size'), b.textContent ?? '').toBe('lg');
   });
 });

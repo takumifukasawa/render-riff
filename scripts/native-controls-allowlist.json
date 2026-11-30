@@ -19,44 +19,13 @@
     "apps/desktop/src/renderer/src/developer/DeveloperPanel.tsx": {
       "title": 1
     },
-    "apps/desktop/src/renderer/src/editor/ErrorStrip.tsx": {
-      "title": 4
-    },
-    "apps/desktop/src/renderer/src/editor/functions/FunctionTabs.tsx": {
-      "title": 4
-    },
     "apps/desktop/src/renderer/src/frame-debugger/FrameDebuggerPanel.tsx": {
       "title": 7,
       "input": 1,
       "select": 1
     },
-    "apps/desktop/src/renderer/src/header/Header.tsx": {
-      "title": 10
-    },
     "apps/desktop/src/renderer/src/hierarchy/HierarchyPanel.tsx": {
       "title": 2
-    },
-    "apps/desktop/src/renderer/src/inspector/controls.tsx": {
-      "title": 2
-    },
-    "apps/desktop/src/renderer/src/inspector/EntityRows.tsx": {
-      "title": 8,
-      "select": 2
-    },
-    "apps/desktop/src/renderer/src/inspector/Inspector.tsx": {
-      "title": 1
-    },
-    "apps/desktop/src/renderer/src/inspector/MidiRows.tsx": {
-      "title": 5
-    },
-    "apps/desktop/src/renderer/src/inspector/NumberField.tsx": {
-      "title": 1
-    },
-    "apps/desktop/src/renderer/src/inspector/ParamRow.tsx": {
-      "input": 2
-    },
-    "apps/desktop/src/renderer/src/inspector/PostProcessRows.tsx": {
-      "title": 5
     },
     "apps/desktop/src/renderer/src/project/ProjectFileMenu.tsx": {
       "title": 1
@@ -64,12 +33,6 @@
     "apps/desktop/src/renderer/src/project/ProjectPanel.tsx": {
       "title": 5,
       "select": 1
-    },
-    "apps/desktop/src/renderer/src/scene-view/SceneViewPanel.tsx": {
-      "title": 9,
-      "select": 2,
-      "details": 1,
-      "input": 1
     },
     "apps/desktop/src/renderer/src/shell/DockShell.tsx": {
       "title": 1

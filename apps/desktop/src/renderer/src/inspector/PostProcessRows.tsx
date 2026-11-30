@@ -39,7 +39,8 @@ import {
 } from '../scene/scene-edits';
 import { getAppSelection, setSelection } from '../selection/selection';
 import { useEditorScene } from '../scene/use-editor-scene';
-import { buttonClass, FIELD_CLASS, Segmented, Toggle } from './controls';
+import { Button, TextField, Tooltip } from '../kit';
+import { Note, Readout, Segmented, Toggle } from './controls';
 import {
   ENABLED_KEYWORDS,
   registerComponentSection,
@@ -149,13 +150,13 @@ function PostField({ ctx, id, decl }: { ctx: Ctx; id: string; decl: ParamDecl })
   const differs = useLiveDiffers(isRef ? live : value, live, tick);
   if (isRef)
     return (
-      <span
-        className="text-vj-panel-fg min-w-0 truncate font-mono text-xs"
-        data-testid={`${testId}-param`}
-        title="Driven by this param only (MIDI / palette); no authored value"
+      <Readout
+        truncate
+        testId={`${testId}-param`}
+        tip="Driven by this param only (MIDI / palette); no authored value"
       >
         {`param ${id}${live !== undefined ? ` = ${liveText(live, decl)}` : ''}`}
-      </span>
+      </Readout>
     );
   const path = dataPath(id);
   const set = (v: unknown, label: string) =>
@@ -188,7 +189,7 @@ function PostField({ ctx, id, decl }: { ctx: Ctx; id: string; decl: ParamDecl })
     const c = value as number[];
     const { max } = sliderRange(decl);
     control = (
-      <div className="grid w-full min-w-0 grid-cols-[1fr_1fr_1fr_auto] items-center gap-1">
+      <div className="rr-color-grid">
         {COLOR.map((n, i) => (
           <PostNumber
             key={n}
@@ -202,7 +203,7 @@ function PostField({ ctx, id, decl }: { ctx: Ctx; id: string; decl: ParamDecl })
           />
         ))}
         <span
-          className="border-vj-control-border h-4 w-4 shrink-0 rounded-sm border"
+          className="rr-swatch"
           style={{
             background: `rgb(${c.map((x) => Math.round(Math.min(1, x / Math.max(1, max)) * 255)).join(' ')})`,
           }}
@@ -227,13 +228,13 @@ function PostField({ ctx, id, decl }: { ctx: Ctx; id: string; decl: ParamDecl })
     <>
       {control}
       {differs && (
-        <span
-          className="text-vj-panel-fg-muted font-mono text-[11px]"
-          data-testid={`${testId}-live`}
-          title="The live param (MIDI / palette) differs; editing the field applies the authored value again"
+        <Readout
+          muted
+          testId={`${testId}-live`}
+          tip="The live param (MIDI / palette) differs; editing the field applies the authored value again"
         >
           {`live ${liveText(live, decl)}`}
-        </span>
+        </Readout>
       )}
     </>
   );
@@ -247,42 +248,41 @@ function LutPathRow({ ctx }: { ctx: Ctx }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <>
-      <input
-        type="text"
-        data-testid="inspector-post-grade-lut-path"
-        aria-label="LUT file"
-        placeholder="sketch/file.cube"
-        title="Path of a .cube LUT under the project (<folder>/<name>.cube); Enter sets it (a scene edit), empty clears; or drag a LUT from the Project panel"
-        value={draft ?? authored}
-        disabled={ctx.readOnly}
-        // PB04 (0016 Q123): a LUT dragged from the Project panel sets it (one undo step)
-        {...fieldDropProps(
-          { kind: 'field', field: 'lut', entity: ctx.entity.id, readOnly: ctx.readOnly },
-          ctx.store,
-        )}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => setDraft(null)}
-        className={`${FIELD_CLASS} w-full`}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            const v = e.currentTarget.value.trim();
-            if (v !== authored)
-              void setEntityValue(
-                ctx.store,
-                ctx.entity.id,
-                dataPath(POST_LUT_PATH_ID),
-                v,
-                'Set LUT file',
-              );
-            setDraft(null);
-          }
-          e.stopPropagation(); // typing here is not a stage-3 / layout shortcut
-        }}
-      />
+      <Tooltip text="Path of a .cube LUT under the project (<folder>/<name>.cube); Enter sets it (a scene edit), empty clears; or drag a LUT from the Project panel">
+        <TextField
+          data-testid="inspector-post-grade-lut-path"
+          aria-label="LUT file"
+          placeholder="sketch/file.cube"
+          value={draft ?? authored}
+          disabled={ctx.readOnly}
+          // PB04 (0016 Q123): a LUT dragged from the Project panel sets it (one undo step)
+          {...fieldDropProps(
+            { kind: 'field', field: 'lut', entity: ctx.entity.id, readOnly: ctx.readOnly },
+            ctx.store,
+          )}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => setDraft(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              const v = e.currentTarget.value.trim();
+              if (v !== authored)
+                void setEntityValue(
+                  ctx.store,
+                  ctx.entity.id,
+                  dataPath(POST_LUT_PATH_ID),
+                  v,
+                  'Set LUT file',
+                );
+              setDraft(null);
+            }
+            e.stopPropagation(); // typing here is not a stage-3 / layout shortcut
+          }}
+        />
+      </Tooltip>
       {typeof err === 'string' && err !== '' && (
-        <span className="w-full text-xs text-red-300" data-testid="inspector-post-grade-lut-error">
+        <Note tone="error" testId="inspector-post-grade-lut-error">
           {err}
-        </span>
+        </Note>
       )}
     </>
   );
@@ -346,45 +346,35 @@ export function PostVolumeShortcut() {
   if (winner)
     return (
       <>
-        <span
-          className="text-vj-panel-fg min-w-0 flex-1 truncate text-xs"
-          data-testid="inspector-post-volume-name"
-        >
+        <Readout truncate testId="inspector-post-volume-name">
           {winner.name}
-        </span>
-        <button
-          type="button"
-          className={buttonClass(false)}
+        </Readout>
+        <Button
           data-testid="inspector-post-volume-select"
-          title="Select the volume (its section edits the Post / Grade settings)"
+          tip="Select the volume (its section edits the Post / Grade settings)"
           onClick={() => setSelection(getAppSelection(), [{ kind: 'entity', id: winner.id }])}
         >
           Select
-        </button>
+        </Button>
       </>
     );
   const preset = findPreset(appSceneRegistry, 'post-process-volume');
   return (
     <>
-      <span
-        className="text-vj-panel-fg-muted min-w-0 flex-1 truncate text-xs"
-        data-testid="inspector-post-volume-name"
-      >
+      <Readout muted truncate testId="inspector-post-volume-name">
         None (neutral post: bloom off)
-      </span>
+      </Readout>
       {preset && (
-        <button
-          type="button"
-          className={buttonClass(false)}
+        <Button
           data-testid="inspector-post-volume-add"
-          title="Add a Post Process Volume and select it"
+          tip="Add a Post Process Volume and select it"
           onClick={() => {
             const id = addEntity(view.store, preset.id, null);
             if (id) setSelection(getAppSelection(), [{ kind: 'entity', id }]);
           }}
         >
           Add
-        </button>
+        </Button>
       )}
     </>
   );

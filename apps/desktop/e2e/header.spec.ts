@@ -76,12 +76,12 @@ test('header: status chips show text in both layouts; the source chip replaced t
     await expect(safe).toHaveText('Safe');
     await expect(blackout).toHaveText('Blackout');
     await expect(safe).toHaveAttribute(
-      'title',
+      'data-tip',
       /^Safe, latching panic: user code and post effects off/,
     );
     await expect(safe).toHaveAttribute('aria-description', /user code and post effects off/);
     await expect(blackout).toHaveAttribute(
-      'title',
+      'data-tip',
       /^Blackout, latching panic: the output goes black/,
     );
     await expect(blackout).toHaveAttribute('aria-description', /the output goes black/);

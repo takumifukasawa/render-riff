@@ -350,7 +350,10 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
     await editor.getByTestId('hierarchy-row-iphone-camera').click();
     await activateTab(editor, 'Scene view');
     await expect(editor.getByTestId('scene-view-pilot')).toBeDisabled();
-    await expect(editor.getByTestId('scene-view-pilot')).toHaveAttribute('title', /iPhone Camera/);
+    await expect(editor.getByTestId('scene-view-pilot')).toHaveAttribute(
+      'data-tip',
+      /iPhone Camera/,
+    );
     await expect(editor.getByTestId('scene-view-align')).toBeDisabled();
 
     // --- Align to View: the cube goes to the Scene view camera (one undo step) ---------------------

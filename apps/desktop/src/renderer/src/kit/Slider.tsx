@@ -2,7 +2,13 @@
  * Slider (UI01): role slider with aria-valuenow / valuetext; drag, keyboard (slider-model.ts) and a
  * typed value (Enter / blur commits, Escape reverts, junk is refused and reverts).
  */
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
 import {
   formatValue,
   parseTypedValue,
@@ -25,6 +31,8 @@ export type SliderProps = SliderRange & {
   /** Text for aria-valuetext, e.g. "50 %". */
   valueText?: (v: number) => string;
   testId?: string;
+  /** Extra handlers on the root (e.g. pointer / blur tracking of the owner). */
+  rootProps?: Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'children'>;
 };
 
 export function Slider(p: SliderProps) {
@@ -47,7 +55,7 @@ export function Slider(p: SliderProps) {
   };
 
   return (
-    <div className="rr-slider" data-testid={p.testId}>
+    <div {...p.rootProps} className="rr-slider" data-testid={p.testId}>
       <div
         ref={track}
         className="rr-slider-track"

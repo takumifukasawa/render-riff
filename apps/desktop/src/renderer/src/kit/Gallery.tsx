@@ -7,6 +7,7 @@ import { useState, type ReactNode } from 'react';
 import {
   Button,
   Checkbox,
+  Chip,
   Dialog,
   DropdownMenu,
   FieldRow,
@@ -246,6 +247,29 @@ export function Gallery() {
           <Section title="Closed section" defaultOpen={false}>
             <p>Hidden until opened.</p>
           </Section>
+        </Card>
+        <Card title="Chip / status note / readouts (UI02)">
+          <Row>
+            <Chip>idle</Chip>
+            <Chip tone="ok">ok</Chip>
+            <Chip tone="warn">warn</Chip>
+            <Chip tone="error">error</Chip>
+            <Chip tone="ok" onClick={() => {}} tip="A chip that is a button">
+              button
+            </Chip>
+          </Row>
+          <p className="rr-note">Warn note: a status line under a field.</p>
+          <p className="rr-note" data-tone="error">
+            Error note: the value was not applied.
+          </p>
+          <Row>
+            <span className="rr-readout">Readout</span>
+            <span className="rr-readout rr-readout-muted">muted</span>
+            <span className="rr-meter">
+              <span className="rr-meter-fill" style={{ width: '60%' }} />
+            </span>
+            <span className="rr-swatch" style={{ background: 'rgb(200 80 40)' }} />
+          </Row>
         </Card>
         <Card title="Notice / Confirm strip">
           <Row>
