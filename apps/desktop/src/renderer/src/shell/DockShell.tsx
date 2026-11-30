@@ -28,6 +28,7 @@
  */
 import 'dockview-react/dist/styles/dockview.css';
 import './dock.css';
+import { Button } from '../kit';
 import {
   DockviewDefaultTab,
   DockviewReact,
@@ -324,22 +325,18 @@ function Rail({
       {RAIL_PANELS.map((id) => {
         const on = open === id;
         return (
-          <button
+          <Button
             key={id}
-            type="button"
+            variant={on ? 'primary' : 'default'}
             data-testid={`rail-${id}`}
             aria-expanded={on}
             aria-controls={on ? DRAWER_ID : undefined}
-            title={on ? `Close the ${findPanel(reg, id)?.title} drawer` : undefined}
-            className={`min-h-7 w-full rounded border px-1 text-left text-xs ${
-              on
-                ? 'border-neutral-300 bg-neutral-700 text-white'
-                : 'border-[var(--vj-control-border)] bg-neutral-800 text-neutral-100 hover:bg-neutral-700'
-            }`}
+            tip={on ? `Close the ${findPanel(reg, id)?.title} drawer` : undefined}
+            className="rr-rail-btn"
             onClick={() => onPick(id)}
           >
             {findPanel(reg, id)?.title ?? id}
-          </button>
+          </Button>
         );
       })}
     </nav>
@@ -370,16 +367,11 @@ function Drawer({
         className="bg-vj-panel flex min-w-0 shrink-0 flex-col"
         style={{ width }}
       >
-        <div className="bg-vj-panel-header border-vj-panel-border text-vj-panel-fg flex h-[26px] shrink-0 items-center gap-2 border-b px-2 text-xs">
-          <span className="min-w-0 flex-1 truncate font-semibold text-neutral-100">{title}</span>
-          <button
-            type="button"
-            data-testid="panel-drawer-close"
-            className="rounded border border-[var(--vj-control-border)] px-2 hover:bg-neutral-700"
-            onClick={onClose}
-          >
+        <div className="rr-drawer-head">
+          <span className="min-w-0 flex-1 truncate font-semibold">{title}</span>
+          <Button size="sm" data-testid="panel-drawer-close" onClick={onClose}>
             Close
-          </button>
+          </Button>
         </div>
         <div className="min-h-0 flex-1">
           <PanelSlot host={host} />
@@ -392,7 +384,7 @@ function Drawer({
         aria-valuenow={width}
         tabIndex={0}
         data-testid="panel-drawer-resize"
-        className="w-1.5 shrink-0 cursor-col-resize bg-[var(--vj-control-border)] hover:bg-neutral-400 focus:bg-neutral-300 focus:outline-none"
+        className="rr-sash"
         onPointerDown={(e) => {
           drag.current = { x: e.clientX, w: width };
           e.currentTarget.setPointerCapture(e.pointerId);

@@ -1,16 +1,7 @@
 import { useEffect, useState } from 'react';
 import { formatElapsed, summarizeConnection } from './controls-model';
+import { Button, Chip, Tooltip, type TooltipProps } from '../kit';
 import { useSource } from './source-store';
-
-/**
- * V03 (0013: control borders >= 3:1, Show targets >= 32 px): the inspector's control colours with
- * a --vj-control-border edge. Production keeps the dense 20 px rows the bar had (the border is
- * inside that height, so the wrapped bar does not grow); 32 px under the Show layout (the app root
- * carries `data-ui-layout`).
- */
-const SHOW_32 = '[[data-ui-layout=show]_&]:h-8 [[data-ui-layout=show]_&]:min-w-8';
-const EDGE = 'rounded border border-vj-control-border bg-vj-control-bg text-vj-control-fg';
-const BTN = `inline-flex h-5 shrink-0 items-center justify-center whitespace-nowrap px-2 ${EDGE} hover:brightness-125 disabled:cursor-not-allowed disabled:opacity-50 ${SHOW_32}`;
 
 /**
  * Operator controls for the iPhone link and recording (Tailwind, operator layer only): the link
@@ -19,12 +10,10 @@ const BTN = `inline-flex h-5 shrink-0 items-center justify-center whitespace-now
  * Talks to `window.api.capture`; frames reach the renderer through the usual capture source,
  * nothing here touches them.
  */
-const TONE: Record<string, string> = {
-  idle: 'bg-neutral-800 text-neutral-300',
-  ok: 'bg-emerald-900 text-emerald-200',
-  warn: 'bg-amber-900 text-amber-200',
-  error: 'bg-red-900 text-red-200',
-};
+/** A text slot whose full text is the tooltip (only when there is text). */
+function ReadoutSlot({ tip, children }: { tip: string; children: TooltipProps['children'] }) {
+  return tip ? <Tooltip text={tip}>{children}</Tooltip> : children;
+}
 
 export type CaptureControlsProps = {
   onOpenDebug?: () => void;
@@ -73,46 +62,40 @@ export function CaptureControls({ onOpenDebug, show = false }: CaptureControlsPr
           (label / detail text) changes. Long text truncates; the title carries it in full. */}
       {!show && (
         <>
-          <button
-            type="button"
-            className={`border-vj-control-border inline-block h-5 w-48 max-w-full shrink-0 truncate rounded border px-2 text-left leading-[18px] [[data-ui-layout=show]_&]:h-8 [[data-ui-layout=show]_&]:leading-[30px] ${TONE[conn.tone]}`}
-            data-slot="capture-conn"
-            data-tone={conn.tone}
-            title={`${conn.label} - click to open the capture debug view (Cmd/Ctrl+Shift+D)`}
+          <Chip
+            wide
+            slot="capture-conn"
+            tone={conn.tone}
+            tip={`${conn.label} - click to open the capture debug view (Cmd/Ctrl+Shift+D)`}
             onClick={onOpenDebug}
           >
             {conn.label}
-          </button>
-          <span
-            className={`inline-block h-5 w-48 max-w-full shrink-0 truncate leading-5 ${conn.tone === 'error' ? 'text-red-400' : 'text-amber-300'}`}
-            data-slot="capture-conn-detail"
-            title={conn.detail}
-          >
-            {conn.detail}
-          </span>
+          </Chip>
+          <ReadoutSlot tip={conn.detail}>
+            <span
+              className={`rr-slot-wide ${conn.tone === 'error' ? 'text-vj-state-danger-fg' : 'text-vj-state-warn-fg'}`}
+              data-slot="capture-conn-detail"
+            >
+              {conn.detail}
+            </span>
+          </ReadoutSlot>
           <span className="opacity-40">|</span>
         </>
       )}
-      {recording ? (
-        <button className={`${BTN} w-16`} onClick={run(() => api.stopRecording())}>
-          Stop rec
-        </button>
-      ) : (
-        <button className={`${BTN} w-16`} onClick={run(() => api.startRecording())}>
-          Record
-        </button>
-      )}
-      <span
-        className="inline-block w-44 max-w-full shrink-0 truncate font-mono tabular-nums"
-        data-slot="rec-elapsed"
+      <Button
+        className="w-16"
+        onClick={run(() => (recording ? api.stopRecording() : api.startRecording()))}
       >
-        {recording ? <span className="text-red-400">● </span> : null}
+        {recording ? 'Stop rec' : 'Record'}
+      </Button>
+      <span className="rr-slot-time font-mono tabular-nums" data-slot="rec-elapsed">
+        {recording ? <span className="text-vj-state-danger-fg">● </span> : null}
         {formatElapsed(rec?.elapsedMs ?? 0, true)}
         {!show && rec && rec.file ? ` · ${rec.frames} fr` : ''}
         {rec && rec.droppedToDisk > 0 ? ` · ${rec.droppedToDisk} dropped` : ''}
         {rec?.error ? ` · ${rec.error}` : ''}
       </span>
-      {error ? <span className="min-w-0 truncate text-red-400">{error}</span> : null}
+      {error ? <span className="min-w-0 truncate text-vj-state-danger-fg">{error}</span> : null}
     </div>
   );
 }

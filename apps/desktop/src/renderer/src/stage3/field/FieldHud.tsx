@@ -21,7 +21,7 @@ export function fieldHudText({ pass: s, debug: d }: FieldHudData): string {
 /** The field summary, rendered inside the stage-3 status panel. */
 export function FieldHud({ field }: { field: FieldHudData }) {
   return (
-    <div data-testid="field-hud" className="text-neutral-400">
+    <div data-testid="field-hud" className="text-vj-panel-fg-muted">
       {fieldHudText(field)}
     </div>
   );

@@ -19,10 +19,9 @@
   box-sizing: border-box;
   height: var(--vj-size-picker-list);
   overflow-y: auto;
-  border: 1px solid var(--vj-control-border);
+  border: var(--vj-border-w) solid var(--vj-control-border);
   border-radius: var(--vj-radius-control);
   background: var(--vj-control-bg);
-  outline: none;
 }
 .rr-fp-entry {
   display: flex;
@@ -38,8 +37,8 @@
 }
 .rr-fp-entry[aria-selected='true'] {
   background: var(--vj-panel-header);
-  outline: 1px solid var(--vj-focus-ring);
-  outline-offset: -1px;
+  outline: var(--vj-border-w) solid var(--vj-focus-ring);
+  outline-offset: calc(-1 * var(--vj-border-w));
 }
 .rr-fp-icon {
   color: var(--vj-asset-folder);
@@ -56,7 +55,7 @@
 }
 .rr-fp-badge {
   padding: 0 var(--vj-space-1);
-  border: 1px solid var(--vj-control-border);
+  border: var(--vj-border-w) solid var(--vj-control-border);
   border-radius: var(--vj-radius-control);
   color: var(--vj-panel-fg-muted);
 }
@@ -79,7 +78,7 @@
 .rr-fp-error {
   margin: 0;
   padding: var(--vj-space-1) var(--vj-space-2);
-  border: 1px solid var(--vj-state-danger-border);
+  border: var(--vj-border-w) solid var(--vj-state-danger-border);
   border-radius: var(--vj-radius-control);
   background: var(--vj-state-danger-bg);
   color: var(--vj-state-danger-fg);
@@ -88,7 +87,7 @@
 .rr-fp-pre {
   margin: 0;
   padding: var(--vj-space-2);
-  border: 1px solid var(--vj-panel-border);
+  border: var(--vj-border-w) solid var(--vj-panel-border);
   border-radius: var(--vj-radius-control);
   background: var(--vj-control-bg);
   color: var(--vj-control-fg);

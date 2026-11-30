@@ -1,99 +1,12 @@
 {
   "version": 1,
   "allowed": {
-    "apps/desktop/src/renderer/src/capture/CaptureControls.tsx": {
-      "palette": 12,
-      "px": 2
-    },
-    "apps/desktop/src/renderer/src/capture/SourcePanel.tsx": {
-      "palette": 3,
-      "px": 1
-    },
-    "apps/desktop/src/renderer/src/capture/view/CaptureDebugView.tsx": {
-      "px": 5,
-      "palette": 7,
-      "colour": 2
-    },
-    "apps/desktop/src/renderer/src/capture/view/debug-view.ts": {
-      "colour": 3,
-      "px": 1
-    },
-    "apps/desktop/src/renderer/src/capture/view/jpeg.ts": {
-      "colour": 3
-    },
-    "apps/desktop/src/renderer/src/chrome/chrome.css": {
-      "px": 1
-    },
-    "apps/desktop/src/renderer/src/console/ConsoleLine.tsx": {
-      "palette": 6
-    },
-    "apps/desktop/src/renderer/src/console/ConsolePanel.tsx": {
-      "palette": 5
-    },
-    "apps/desktop/src/renderer/src/frame-debugger/FrameDebuggerPanel.tsx": {
-      "px": 6,
-      "palette": 6
-    },
-    "apps/desktop/src/renderer/src/hierarchy/HierarchyPanel.tsx": {
-      "px": 2,
-      "palette": 4
-    },
-    "apps/desktop/src/renderer/src/index.css": {
-      "px": 2
-    },
     "apps/desktop/src/renderer/src/look/presets.ts": {
       "colour": 12,
       "px": 6
     },
-    "apps/desktop/src/renderer/src/project/ProjectPanel.tsx": {
-      "px": 12
-    },
-    "apps/desktop/src/renderer/src/projects/folder-picker.css": {
-      "px": 5
-    },
-    "apps/desktop/src/renderer/src/projects/ProjectPicker.tsx": {
-      "palette": 11,
-      "px": 1
-    },
-    "apps/desktop/src/renderer/src/shell/DockShell.tsx": {
-      "palette": 10,
-      "px": 1
-    },
-    "apps/desktop/src/renderer/src/show/ShowDeck.tsx": {
-      "palette": 2,
-      "px": 4
-    },
-    "apps/desktop/src/renderer/src/stage3/field/FieldHud.tsx": {
-      "palette": 1
-    },
-    "apps/desktop/src/renderer/src/stage3/Stage3Output.tsx": {
-      "palette": 1
-    },
-    "apps/desktop/src/renderer/src/stage3/Stage3Readouts.tsx": {
-      "palette": 15,
-      "px": 2
-    },
-    "apps/desktop/src/renderer/src/stage3/Stage3View.tsx": {
-      "palette": 2
-    },
-    "apps/desktop/src/renderer/src/stage3/vfx/VfxHud.tsx": {
-      "palette": 13,
-      "px": 2
-    },
     "apps/desktop/src/renderer/src/stage3/view/editor-palette.ts": {
       "colour": 19
-    },
-    "apps/desktop/src/renderer/src/ui/FailureControl.tsx": {
-      "palette": 1
-    },
-    "apps/desktop/src/renderer/src/ui/LoadScreen.tsx": {
-      "palette": 5
-    },
-    "apps/desktop/src/renderer/src/ui/OutputChrome.tsx": {
-      "palette": 1
-    },
-    "apps/desktop/src/renderer/src/ui/OutputPlacementControl.tsx": {
-      "palette": 2
     }
   }
 }

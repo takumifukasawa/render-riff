@@ -6,6 +6,7 @@
 import { useEffect, useRef } from 'react';
 import { parseCaptureTarget } from '../capture/target';
 import { useEngineEvent } from '../host/engine-client';
+import { Tooltip } from '../kit';
 import { Stage3Readouts } from './Stage3Readouts';
 import { AUTOSHOW, fit16x9, useStage3Input } from './stage3-shell';
 
@@ -36,16 +37,17 @@ function Stage3Canvas({ readouts }: { readouts: boolean }) {
   return (
     <div
       ref={boxRef}
-      className="absolute inset-0 flex items-center justify-center bg-black"
+      className="bg-vj-viewport absolute inset-0 flex items-center justify-center"
       data-slot="stage3"
     >
       {/* input pad: drag / wheel steer the free camera drawn in the output window */}
-      <div
-        ref={padRef}
-        data-slot="stage3-pad"
-        className="block border border-neutral-500"
-        title="Stage-3 view input (the frames are in the output window)"
-      />
+      <Tooltip text="Stage-3 view input (the frames are in the output window)">
+        <div
+          ref={padRef}
+          data-slot="stage3-pad"
+          className="border-vj-control-border block border"
+        />
+      </Tooltip>
       {/* U10: the readouts are over the image only in Show (code over image); in Production they
           are the Stage 3 panel (never over the code tab) */}
       {readouts ? <Stage3Readouts variant="overlay" /> : null}

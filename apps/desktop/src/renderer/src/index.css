@@ -20,10 +20,10 @@ body,
  * header reserves nothing there and does not drag.
  */
 :root {
-  --titlebar-left: 0px;
+  --titlebar-left: 0;
 }
 html[data-titlebar='mac'] {
-  --titlebar-left: 78px;
+  --titlebar-left: var(--vj-size-titlebar-mac-left);
 }
 .app-titlebar {
   padding-right: 0.5rem;

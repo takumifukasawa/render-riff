@@ -11,6 +11,7 @@ import { isTypeAheadKey, TYPE_AHEAD_EMPTY, typeAheadStep, type TypeAhead } from 
 import { indexOfValue, optionsEnabled, selectKeyAction, type SelectOption } from './select-model';
 import { rectOf, useOutsidePress, usePopupPosition } from './use-popup';
 import type { Rect } from './position';
+import { Tooltip } from './Tooltip';
 
 export type SelectProps = {
   options: readonly SelectOption[];
@@ -24,6 +25,8 @@ export type SelectProps = {
   disabled?: boolean;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
+  /** Tooltip text of the trigger (UI03; replaces `title=`). */
+  tip?: string;
   /** `data-testid` of the trigger; the list is `<id>-list`, an option `<id>-option-<value>`. */
   testId?: string;
 };
@@ -92,32 +95,35 @@ export function Select(p: SelectProps) {
   };
 
   const current = selected >= 0 ? p.options[selected] : undefined;
+  const button = (
+    <button
+      ref={trigger}
+      id={p.id}
+      type="button"
+      role="combobox"
+      aria-haspopup="listbox"
+      aria-expanded={open}
+      aria-controls={open ? listId : undefined}
+      aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
+      aria-label={p['aria-label']}
+      aria-labelledby={p['aria-labelledby']}
+      disabled={p.disabled}
+      data-size={p.size ?? 'md'}
+      data-testid={p.testId}
+      data-value={p.value ?? ''}
+      className="rr-select"
+      onKeyDown={onKeyDown}
+      onClick={() => (open ? close() : openAt(selected))}
+    >
+      <span className="rr-select-label" data-placeholder={current ? undefined : 'true'}>
+        {current ? current.label : (p.placeholder ?? '')}
+      </span>
+      <span className="rr-chevron" aria-hidden="true" />
+    </button>
+  );
   return (
     <span className={`rr-select-wrap${p.className ? ` ${p.className}` : ''}`}>
-      <button
-        ref={trigger}
-        id={p.id}
-        type="button"
-        role="combobox"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open ? listId : undefined}
-        aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
-        aria-label={p['aria-label']}
-        aria-labelledby={p['aria-labelledby']}
-        disabled={p.disabled}
-        data-size={p.size ?? 'md'}
-        data-testid={p.testId}
-        data-value={p.value ?? ''}
-        className="rr-select"
-        onKeyDown={onKeyDown}
-        onClick={() => (open ? close() : openAt(selected))}
-      >
-        <span className="rr-select-label" data-placeholder={current ? undefined : 'true'}>
-          {current ? current.label : (p.placeholder ?? '')}
-        </span>
-        <span className="rr-chevron" aria-hidden="true" />
-      </button>
+      {p.tip && !p.disabled ? <Tooltip text={p.tip}>{button}</Tooltip> : button}
       {open &&
         createPortal(
           <ul

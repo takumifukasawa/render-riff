@@ -5,7 +5,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { PlacementSettings, PlacementState } from '../../../shared/output-placement';
 import { FULLSCREEN_LABEL } from '../../../shared/fullscreen-key';
-import { FIELD_CLASS, Toggle } from '../inspector/controls';
+import { Toggle } from '../inspector/controls';
+import { Checkbox, Select, Tooltip } from '../kit';
 import {
   choiceToValue,
   fullscreenButtonLabel,
@@ -48,20 +49,14 @@ export function PlacementDisplayControl() {
   const state = usePlacement();
   if (!state) return <span className="text-vj-panel-fg-muted text-xs">-</span>;
   return (
-    <select
-      className={`${FIELD_CLASS} w-full`}
-      data-testid={`${T}-select`}
+    <Select
+      testId={`${T}-select`}
       aria-label="Output display"
+      tip="Where the output window goes"
       value={choiceToValue(state.settings.choice)}
-      title="Where the output window goes"
-      onChange={(e) => set({ ...state.settings, choice: valueToChoice(e.target.value) })}
-    >
-      {placementOptions(state.displays).map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+      options={placementOptions(state.displays)}
+      onChange={(v) => set({ ...state.settings, choice: valueToChoice(v) })}
+    />
   );
 }
 
@@ -69,19 +64,15 @@ export function PlacementOnTopControl() {
   const state = usePlacement();
   if (!state) return null;
   return (
-    <label
-      className="text-vj-panel-fg flex h-7 items-center gap-1.5 text-xs"
-      title="Keep the output above other windows"
-    >
-      <input
-        type="checkbox"
-        className="h-4 w-4 accent-emerald-500"
+    <Tooltip text="Keep the output above other windows">
+      <Checkbox
         data-testid={`${T}-on-top`}
         checked={state.settings.alwaysOnTop}
-        onChange={(e) => set({ ...state.settings, alwaysOnTop: e.target.checked })}
-      />
-      on top
-    </label>
+        onChange={(alwaysOnTop) => set({ ...state.settings, alwaysOnTop })}
+      >
+        on top
+      </Checkbox>
+    </Tooltip>
   );
 }
 
@@ -141,20 +132,16 @@ export function StartStandaloneControl() {
   }, [api]);
   if (!api || on === null) return null;
   return (
-    <label
-      className="text-vj-panel-fg flex h-7 items-center gap-1.5 text-xs"
-      title="At the next start: play at once with the output window shown on its display"
-    >
-      <input
-        type="checkbox"
-        className="h-4 w-4 accent-emerald-500"
+    <Tooltip text="At the next start: play at once with the output window shown on its display">
+      <Checkbox
         data-testid="play-start-standalone"
         checked={on}
-        onChange={(e) =>
-          void api.set({ startStandalone: e.target.checked }).then((s) => setOn(s.startStandalone))
+        onChange={(startStandalone) =>
+          void api.set({ startStandalone }).then((s) => setOn(s.startStandalone))
         }
-      />
-      at start
-    </label>
+      >
+        at start
+      </Checkbox>
+    </Tooltip>
   );
 }

@@ -16,6 +16,7 @@ import {
 import { AUTOSHOW } from './shortcut';
 import { getDebugSource } from './source';
 import { listOptions, WIFI_HINT } from './list-options';
+import { Button, Checkbox, Select, Slider, TextField, Tooltip } from '../../kit';
 
 const fmt = (n: number | null | undefined, d = 1): string =>
   n === null || n === undefined || !Number.isFinite(n) ? '-' : n.toFixed(d);
@@ -31,7 +32,7 @@ function Panel({
 }) {
   return (
     <figure className="m-0 flex min-w-0 flex-col gap-0.5">
-      <figcaption className="text-[10px] opacity-70">
+      <figcaption className="text-vj-xs opacity-70">
         {title}
         {note ? ` ${note}` : ''}
       </figcaption>
@@ -40,19 +41,20 @@ function Panel({
   );
 }
 
-const canvasCls = 'w-full bg-black [image-rendering:pixelated]';
+const canvasCls = 'bg-vj-viewport w-full [image-rendering:pixelated]';
 
 function Legend({ near, far }: { near: number; far: number }) {
   const stops = legendStops(near, far, 8);
+  // token-exempt: the depth colormap is data (the same ramp the canvas draws)
   const css = stops.map((s) => `rgb(${s.rgb.map((c) => Math.round(c * 255)).join(',')})`).join(',');
   return (
     <div data-slot="depth-legend">
-      <div className="h-2 w-full" style={{ background: `linear-gradient(90deg,${css})` }} />
-      <div className="flex justify-between text-[10px] opacity-70">
+      <div className="rr-legend-bar" style={{ background: `linear-gradient(90deg,${css})` }} />
+      <div className="text-vj-xs flex justify-between opacity-70">
         <span>{fmt(near, 2)} m</span>
         <span>
-          <span className="inline-block h-2 w-2 align-middle" style={{ background: '#4a0a4a' }} />{' '}
-          no depth
+          {/* token-exempt: the colormap's "no depth" colour (data) */}
+          <span className="rr-legend-swatch" style={{ background: '#4a0a4a' }} /> no depth
         </span>
         <span>{fmt(far, 2)} m</span>
       </div>
@@ -88,57 +90,38 @@ function ConnectionBar({ status }: { status: CaptureStatus | null }) {
   const connected = status !== null && status.state !== 'idle';
   return (
     <div className="flex flex-wrap items-center gap-2" data-slot="capture-connection">
-      <select
-        className="border-vj-control-border rounded border bg-neutral-800 px-1 py-0.5"
+      <Select
+        aria-label="Capture link"
+        testId="capture-link-select"
         value={sel}
-        onChange={(e) => setSel(e.target.value)}
-      >
-        <option value="auto">USB (default)</option>
-        <option value="wifi">Wi-Fi (insecure, phone must enable it)</option>
-        {list.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.link === 'wifi' ? 'Wi-Fi (insecure)' : 'USB'}: {c.label}
-          </option>
-        ))}
-      </select>
-      <button
-        type="button"
-        className="border-vj-control-border rounded border bg-neutral-800 px-2 py-0.5"
-        onClick={refresh}
-      >
-        Refresh
-      </button>
-      <label className="flex items-center gap-1" title={WIFI_HINT}>
-        <input
-          type="checkbox"
-          checked={includeWifi}
-          onChange={(e) => setIncludeWifi(e.target.checked)}
-        />
-        Include Wi-Fi (insecure)
-      </label>
-      <span className="text-[10px] opacity-70">{WIFI_HINT}</span>
-      <input
-        className="border-vj-control-border w-36 rounded border bg-neutral-800 px-1 py-0.5"
+        onChange={setSel}
+        options={[
+          { value: 'auto', label: 'USB (default)' },
+          { value: 'wifi', label: 'Wi-Fi (insecure, phone must enable it)' },
+          ...list.map((c) => ({
+            value: c.id,
+            label: `${c.link === 'wifi' ? 'Wi-Fi (insecure)' : 'USB'}: ${c.label}`,
+          })),
+        ]}
+      />
+      <Button onClick={refresh}>Refresh</Button>
+      <Tooltip text={WIFI_HINT}>
+        <Checkbox checked={includeWifi} onChange={setIncludeWifi}>
+          Include Wi-Fi (insecure)
+        </Checkbox>
+      </Tooltip>
+      <span className="text-vj-xs opacity-70">{WIFI_HINT}</span>
+      <TextField
+        className="w-36"
+        aria-label="Capture target"
         placeholder="host[:port] / usb:id"
         value={manual}
         onChange={(e) => setManual(e.target.value)}
       />
       {connected ? (
-        <button
-          type="button"
-          className="border-vj-control-border rounded border bg-neutral-700 px-2 py-0.5"
-          onClick={() => void api?.disconnect()}
-        >
-          Disconnect
-        </button>
+        <Button onClick={() => void api?.disconnect()}>Disconnect</Button>
       ) : (
-        <button
-          type="button"
-          className="border-vj-control-border rounded border bg-neutral-700 px-2 py-0.5"
-          onClick={connect}
-        >
-          Connect
-        </button>
+        <Button onClick={connect}>Connect</Button>
       )}
       <span className="font-mono opacity-80" data-slot="capture-status">
         {status
@@ -219,14 +202,10 @@ function PanelBody() {
 
   const dev = status?.device;
   return (
-    <section
-      className="border-vj-panel-border bg-vj-panel text-vj-panel-fg fixed top-2 right-2 z-50 flex w-[760px] max-w-[96vw] flex-col gap-2 rounded border p-2 text-xs shadow-xl"
-      data-slot="capture-debug"
-      aria-label="Capture debug view"
-    >
+    <section className="rr-float-panel" data-slot="capture-debug" aria-label="Capture debug view">
       <ConnectionBar status={status} />
       {status?.playback?.active ? (
-        <div className="font-mono text-amber-300" data-slot="capture-playback">
+        <div className="font-mono text-vj-state-warn-fg" data-slot="capture-playback">
           live paused during playback · {status.playback.file ?? '-'} · {status.playback.index + 1}/
           {status.playback.count} · loops {status.playback.loops}
         </div>
@@ -256,42 +235,33 @@ function PanelBody() {
         </Panel>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-1">
-          near
-          <input
-            type="range"
-            min={0}
-            max={5}
-            step={0.05}
-            value={range[0]}
-            onChange={(e) => setRange([Number(e.target.value), range[1]])}
-          />
-        </label>
-        <label className="flex items-center gap-1">
-          far
-          <input
-            type="range"
-            min={0.5}
-            max={10}
-            step={0.1}
-            value={range[1]}
-            onChange={(e) => setRange([range[0], Number(e.target.value)])}
-          />
-        </label>
-        <label className="flex items-center gap-1">
-          mask alpha
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={maskAlpha}
-            onChange={(e) => setMaskAlpha(Number(e.target.value))}
-          />
-        </label>
+        <Slider
+          label="near"
+          min={0}
+          max={5}
+          step={0.05}
+          value={range[0]}
+          onChange={(v) => setRange([v, range[1]])}
+        />
+        <Slider
+          label="far"
+          min={0.5}
+          max={10}
+          step={0.1}
+          value={range[1]}
+          onChange={(v) => setRange([range[0], v])}
+        />
+        <Slider
+          label="mask alpha"
+          min={0}
+          max={1}
+          step={0.05}
+          value={maskAlpha}
+          onChange={setMaskAlpha}
+        />
       </div>
       <pre
-        className="m-0 font-mono text-[11px] leading-snug whitespace-pre-wrap"
+        className="text-vj-xs m-0 font-mono leading-snug whitespace-pre-wrap"
         data-slot="capture-text"
       >
         {stats

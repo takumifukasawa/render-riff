@@ -58,7 +58,10 @@ check fast "leak-audit: staged" "sh .githooks/leak-audit.sh pre-commit || { echo
 check fast "project skills mirrored" "for s in worktree-task dev-run; do diff -r .agents/skills/\$s .claude/skills/\$s || { echo \"スキル \$s の 2 つの写しが食い違う。.agents/skills/\$s を正として cp -R .agents/skills/\$s/. .claude/skills/\$s/ で揃える（新しいプロジェクトのスキルを足したらこの検査の一覧にも足す）。\"; exit 1; }; done"
 
 # --- render-riff (UI01, decision 0017): no OS-native controls outside renderer/src/kit/ (allow-list shrinks in UI02 / UI03) ---
-check fast "native controls only in the kit" "node scripts/check-native-controls.mjs || { echo 'kit/ の外にネイティブコントロール（<select>・checkbox/radio/range/number・title=・<details>・window.confirm 等）が増えた。上の行の「->」にある kit の部品（renderer/src/kit/）に置き換える。scripts/native-controls-allowlist.json の数字を上げて通さない（リストは縮む一方）。docs/decisions/0017-designed-ui-kit.md'; exit 1; }"
+check fast "native controls only in the kit" "node scripts/check-native-controls.mjs || { echo 'kit/ の外にネイティブコントロール（<select>・checkbox/radio/range/number・title=・<details>・window.confirm 等）が増えた。上の行の「->」にある kit の部品（renderer/src/kit/）に置き換える。許可リストは無い（UI03 で空にして廃止）。docs/decisions/0017-designed-ui-kit.md'; exit 1; }"
 
 # --- render-riff (UI05, decision 0017 addendum Q132): no raw colours / px sizes / palette classes outside the tokens and the kit (allow-list shrinks in UI03) ---
+# --- render-riff (UI03, decision 0017 "everything designed"): no UA defaults left on outside the kit's global layer (no allow-list)
+check fast "no user-agent defaults outside the kit" "node scripts/check-ua-defaults.mjs || { echo 'kit の外でブラウザ/OS の既定の見た目が残った（outline:none・appearance・scrollbar 指定・resize・spellCheck/autoComplete 無しの入力・ネイティブ picker・OS メニューが出うる contextmenu・drag preview 無しの draggable）。上の行の「->」に従う。許可リストは無い。docs/decisions/0017-designed-ui-kit.md の Implemented (UI03)'; exit 1; }"
+
 check fast "no raw colours / px sizes outside the tokens" "node scripts/check-raw-values.mjs || { echo 'トークンと kit/ の外に生の色（#hex・rgb()・Tailwind の text-red-400 や bg-[#..]）か px サイズが増えた。上の行の「->」に従い、styles/vj-tokens.css のトークン（var(--vj-...) / bg-vj-* 等）か kit の rr-* クラスに置き換える。足りない役割はトークンを足す。見た目ではなくデータ（値から作るスウォッチ色等）なら同じ行か前の行に token-exempt: 理由 のコメント。scripts/raw-values-allowlist.json の数字を上げて通さない（縮む一方）。docs/decisions/0017-designed-ui-kit.md'; exit 1; }"

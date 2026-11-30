@@ -11,6 +11,7 @@ import type { ParamValue } from '@render-riff/params';
 import { execCommand, findCommand } from '../commands/registry';
 import { getWindowCommands, useCommand } from '../commands/window-commands';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
+import { TextField } from '../kit';
 import {
   buildEntries,
   closePalette,
@@ -163,19 +164,16 @@ function PaletteBody() {
         role="dialog"
         aria-label="Command palette"
       >
-        <input
+        <TextField
           ref={inputRef}
-          type="text"
+          size="lg"
           role="combobox"
           aria-expanded
           aria-controls="palette-list"
           aria-activedescendant={current ? `palette-row-${at}` : undefined}
           aria-label="Command or parameter"
           data-testid="palette-input"
-          className="bg-vj-control-bg text-vj-control-fg border-vj-control-border h-10 w-full rounded-t border-b px-3 text-sm outline-none"
           placeholder="Command or param (e.g. bloom.intensity 1.5, panic.set safe)"
-          autoComplete="off"
-          spellCheck={false}
           value={text}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}

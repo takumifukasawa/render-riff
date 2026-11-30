@@ -1,7 +1,7 @@
 // UI01: the native-control check finds each offender kind, ignores the kit's own parts and
-// component props, and compares counts against the allow-list (new = fail, fewer = stale).
+// component props, ; the repository must have none (UI03).
 import { describe, expect, it } from 'vitest';
-import { compare, scanSource, scanTree } from './check-native-controls.mjs';
+import { scanSource, scanTree } from './check-native-controls.mjs';
 
 const rules = (src) => scanSource('x.tsx', src).map((o) => o.rule);
 
@@ -44,36 +44,8 @@ describe('scanSource', () => {
   });
 });
 
-describe('compare', () => {
-  const found = { 'a.tsx': { title: 3 }, 'b.tsx': { select: 1 } };
-  it('passes when nothing exceeds the list', () => {
-    expect(compare(found, { 'a.tsx': { title: 3 }, 'b.tsx': { select: 1 } })).toEqual({
-      fresh: [],
-      stale: [],
-    });
-  });
-  it('a new offender (more than listed, or in an unlisted file) fails with the kit hint', () => {
-    const { fresh } = compare(found, { 'a.tsx': { title: 2 } });
-    expect(fresh).toHaveLength(2);
-    expect(fresh[0]).toMatch(/a\.tsx: 1 new title/);
-    expect(fresh[0]).toMatch(/Tooltip/);
-    expect(fresh[1]).toMatch(/b\.tsx: 1 new select.*kit Select/s);
-  });
-  it('fewer than listed is stale, not a failure', () => {
-    const { fresh, stale } = compare({ 'a.tsx': { title: 1 } }, { 'a.tsx': { title: 3 } });
-    expect(fresh).toEqual([]);
-    expect(stale).toEqual(['a.tsx: title 3 -> 1']);
-  });
-});
-
 describe('the repository', () => {
-  it('has no offender beyond the allow-list (and none in kit/)', async () => {
-    const { readFileSync } = await import('node:fs');
-    const allowed = JSON.parse(
-      readFileSync('scripts/native-controls-allowlist.json', 'utf8'),
-    ).allowed;
-    const found = scanTree('.');
-    expect(compare(found, allowed).fresh).toEqual([]);
-    expect(Object.keys(found).filter((f) => f.includes('/kit/'))).toEqual([]);
+  it('has no native control anywhere (UI03: no allow-list) and none in kit/', () => {
+    expect(scanTree('.')).toEqual({});
   });
 });

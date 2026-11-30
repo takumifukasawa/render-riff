@@ -29,7 +29,7 @@ function Stage3OutputCanvas() {
   return (
     <div
       ref={boxRef}
-      className="absolute inset-0 flex items-center justify-center bg-black"
+      className="bg-vj-viewport absolute inset-0 flex items-center justify-center"
       data-slot="stage3-output"
     >
       <canvas ref={canvasRef} className="block" />
