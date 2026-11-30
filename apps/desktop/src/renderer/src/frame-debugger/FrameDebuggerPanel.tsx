@@ -16,7 +16,7 @@ import { getWindowCommands } from '../commands/window-commands';
 import { getFunctionSessions } from '../editor/functions/app-functions';
 import { selectFunctionSessions } from '../editor/functions/sessions';
 import { getEngineClient } from '../host/engine-client';
-import { buttonClass, FIELD_CLASS, RANGE_CLASS } from '../inspector/controls';
+import { Button, Select, Slider, Tooltip } from '../kit';
 import { PANEL_IDS } from '../../../shared/panels';
 import {
   CHANNEL_LABELS,
@@ -59,33 +59,29 @@ function PassList(p: {
     <div className="flex min-h-0 flex-col overflow-y-auto" data-testid="frame-debugger-passes">
       {groupByQueue(p.capture).map((g, gi) => (
         <div key={`${g.queue}-${gi}`} data-queue-group={g.queue}>
-          <div className="text-vj-panel-fg-muted bg-vj-panel-header sticky top-0 px-2 py-0.5 text-[11px] uppercase">
+          <div className="text-vj-panel-fg-muted bg-vj-panel-header sticky top-0 text-vj-xs px-2 py-0.5 uppercase">
             {g.queue}
           </div>
           {g.passes.map((pass) => (
-            <button
-              type="button"
+            <Button
               key={pass.name}
+              variant={p.selected === pass.index ? 'primary' : 'ghost'}
+              className="rr-list-row"
               data-testid="frame-debugger-pass"
               data-pass={pass.name}
               data-queue={pass.queue}
               aria-pressed={p.selected === pass.index}
               onClick={() => p.onPick(pass.index)}
-              className={`flex min-h-7 w-full items-center justify-between gap-2 px-2 text-left text-xs ${
-                p.selected === pass.index
-                  ? 'bg-vj-control-on text-white'
-                  : 'text-vj-panel-fg hover:bg-vj-control-bg'
-              }`}
-              title={countersText(pass)}
+              tip={countersText(pass)}
             >
-              <span className="truncate">
+              <span className="min-w-0 flex-1 truncate">
                 {pass.name}
                 {pass.error ? ' (failed)' : ''}
               </span>
-              <span className="shrink-0 font-mono text-[11px]">
+              <span className="text-vj-xs shrink-0 font-mono">
                 {pass.gpuMs === null ? '' : pass.gpuMs.toFixed(2)}
               </span>
-            </button>
+            </Button>
           ))}
         </div>
       ))}
@@ -115,7 +111,11 @@ function Readout(p: {
           {p.values.map((v, i) => {
             const f = formatValue(v);
             return (
-              <span key={i} className={f.bad ? 'text-red-400' : ''} data-bad={f.bad || undefined}>
+              <span
+                key={i}
+                className={f.bad ? 'text-vj-state-danger-fg' : ''}
+                data-bad={f.bad || undefined}
+              >
                 {f.text}
               </span>
             );
@@ -163,41 +163,35 @@ function Preview(p: {
       <div className="flex flex-wrap items-center gap-1 px-2 py-0.5">
         {channels.length > 1 &&
           channels.map((ch) => (
-            <button
-              type="button"
+            <Button
               key={ch}
+              variant={st.channel === ch ? 'primary' : 'default'}
               data-testid="frame-debugger-channel"
               data-channel={ch}
               aria-pressed={st.channel === ch}
-              className={buttonClass(st.channel === ch)}
               onClick={() => setChannelFrameDebugger(p.store, ch)}
             >
               {CHANNEL_LABELS[ch]}
-            </button>
+            </Button>
           ))}
         {s && (
-          <span
-            className="text-vj-panel-fg-muted text-[11px]"
-            data-testid="frame-debugger-snapshot"
-          >
+          <span className="text-vj-panel-fg-muted text-vj-xs" data-testid="frame-debugger-snapshot">
             {s.resource} {s.width}x{s.height}
             {s.width !== s.srcWidth ? ` of ${s.srcWidth}x${s.srcHeight}` : ' (full size)'}
           </span>
         )}
         {s && s.width !== s.srcWidth && (
-          <button
-            type="button"
-            className={buttonClass()}
+          <Button
             data-testid="frame-debugger-full"
             disabled={st.fullStatus === 'loading'}
             onClick={() => void fullSizeFrameDebugger(p.store)}
-            title="Read this target again at full resolution (one more capture of it)"
+            tip="Read this target again at full resolution (one more capture of it)"
           >
             {st.fullStatus === 'loading' ? 'Reading…' : 'Full size'}
-          </button>
+          </Button>
         )}
       </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black">
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden">
         {s ? (
           <canvas
             ref={canvas}
@@ -276,7 +270,7 @@ function Details(p: { pass: CapturePass | null }) {
       {row('Queue', pass.queue)}
       {row('GPU time', `${ms(pass.gpuMs)} (avg)`)}
       {row('CPU encode', ms(pass.cpuMs))}
-      {pass.error && row('Error', <span className="text-red-400">{pass.error}</span>)}
+      {pass.error && row('Error', <span className="text-vj-state-danger-fg">{pass.error}</span>)}
       {row(
         'Counts',
         <span data-testid="frame-debugger-counts">
@@ -340,17 +334,17 @@ function Details(p: { pass: CapturePass | null }) {
               </span>
             ))}
             {(pass.source.functions ?? []).map((id) => (
-              <button
-                type="button"
-                key={id}
-                data-testid="frame-debugger-fn"
-                data-fn={id}
-                className="block font-mono text-sky-300 underline"
-                onClick={() => openFunction(id)}
-                title="Show this function in the Code tab"
-              >
-                {id}
-              </button>
+              <Tooltip key={id} text="Show this function in the Code tab">
+                <button
+                  type="button"
+                  data-testid="frame-debugger-fn"
+                  data-fn={id}
+                  className="rr-link block font-mono"
+                  onClick={() => openFunction(id)}
+                >
+                  {id}
+                </button>
+              </Tooltip>
             ))}
           </span>
         ) : (
@@ -373,62 +367,58 @@ export function FrameDebuggerPanel({ large = false }: { large?: boolean }) {
       data-slot={large ? 'frame-debugger-view' : 'frame-debugger'}
     >
       <div className="border-vj-panel-border flex flex-wrap items-center gap-2 border-b px-2 py-0.5">
-        <button
-          type="button"
-          className={buttonClass()}
+        <Button
           data-testid="frame-debugger-capture"
           disabled={st.status === 'capturing'}
           onClick={() => void captureFrameDebugger(store)}
-          title="Record one frame of the game view (the output keeps running)"
+          tip="Record one frame of the game view (the output keeps running)"
         >
           {st.status === 'capturing' ? 'Capturing…' : 'Capture'}
-        </button>
+        </Button>
         {!large && (
-          <button
-            type="button"
-            className={buttonClass()}
+          <Button
             data-testid="frame-debugger-open-large"
             onClick={() =>
               execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.frameDebuggerView })
             }
-            title="Show the preview as a centre tab"
+            tip="Show the preview as a centre tab"
           >
             Open large
-          </button>
+          </Button>
         )}
-        <label
-          className="flex items-center gap-1"
-          title="Display only: the readout shows raw values"
-        >
-          <span className="text-vj-panel-fg-muted">Exposure</span>
-          <input
-            type="range"
-            min={-8}
-            max={8}
-            step={0.5}
-            value={st.display.exposure}
-            className={`${RANGE_CLASS} w-24 flex-none`}
-            data-testid="frame-debugger-exposure"
-            onChange={(e) => setDisplayFrameDebugger(store, { exposure: Number(e.target.value) })}
-          />
-          <span className="w-10 font-mono">{st.display.exposure.toFixed(1)}</span>
-        </label>
-        <select
-          className={FIELD_CLASS}
+        <Tooltip text="Display only: the readout shows raw values">
+          <span className="flex items-center gap-1">
+            <span className="text-vj-panel-fg-muted">Exposure</span>
+            <span className="rr-slider-compact">
+              <Slider
+                label="Exposure"
+                testId="frame-debugger-exposure"
+                min={-8}
+                max={8}
+                step={0.5}
+                typed={false}
+                value={st.display.exposure}
+                onChange={(v) => setDisplayFrameDebugger(store, { exposure: v })}
+              />
+            </span>
+            <span className="rr-num-slot font-mono">{st.display.exposure.toFixed(1)}</span>
+          </span>
+        </Tooltip>
+        <Select
+          testId="frame-debugger-tonemap"
+          aria-label="Tonemap"
+          tip="Display only"
           value={st.display.tonemap}
-          data-testid="frame-debugger-tonemap"
-          title="Display only"
-          onChange={(e) =>
-            setDisplayFrameDebugger(store, {
-              tonemap: e.target.value === 'reinhard' ? 'reinhard' : 'clamp',
-            })
+          options={[
+            { value: 'clamp', label: 'clamp' },
+            { value: 'reinhard', label: 'Reinhard' },
+          ]}
+          onChange={(v) =>
+            setDisplayFrameDebugger(store, { tonemap: v === 'reinhard' ? 'reinhard' : 'clamp' })
           }
-        >
-          <option value="clamp">clamp</option>
-          <option value="reinhard">Reinhard</option>
-        </select>
+        />
         <span
-          className={`text-[11px] ${st.status === 'error' ? 'text-red-400' : 'text-vj-panel-fg-muted'}`}
+          className={`text-vj-xs ${st.status === 'error' ? 'text-vj-state-danger-fg' : 'text-vj-panel-fg-muted'}`}
           data-testid="frame-debugger-status"
           data-status={st.status}
           data-span={c?.stats.frameSpanMs ?? ''}
@@ -448,11 +438,7 @@ export function FrameDebuggerPanel({ large = false }: { large?: boolean }) {
         </span>
       </div>
       {c ? (
-        <div
-          className={`grid min-h-0 flex-1 ${
-            large ? 'grid-cols-[14rem_1fr_20rem]' : 'grid-cols-[12rem_1fr_16rem]'
-          }`}
-        >
+        <div className={`rr-fd-grid ${large ? 'rr-fd-grid-large' : ''}`}>
           <PassList
             capture={c}
             selected={st.selected}

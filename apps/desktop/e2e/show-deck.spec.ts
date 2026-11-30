@@ -146,10 +146,10 @@ test('reserved places (set list / Go, BPM / Tap, audio level, elapsed) are disab
     const r = deck(editor).getByTestId(`deck-reserved-${id}`);
     await expect(r, id).toBeDisabled();
     await expect(r, id).toHaveText(text);
-    await expect(r, id).toHaveAttribute('title', /later/);
+    await expect(r, id).toHaveAttribute('data-tip', /later/);
   }
   await expect(deck(editor).getByTestId('deck-reserved-setlist')).toHaveAttribute(
-    'title',
+    'data-tip',
     /Option\+1\.\.9.*Enter/,
   );
   // the output state (from the placement + the HUD fps), and no second copy of the panics

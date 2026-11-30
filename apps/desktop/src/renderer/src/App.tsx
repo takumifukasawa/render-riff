@@ -72,6 +72,7 @@ import { useSceneFileCommands } from './scene/scene-commands';
 import { ProjectPicker } from './projects/ProjectPicker';
 import { ProjectDialogs } from './projects/ProjectDialogs';
 import { useProject } from './projects/use-project';
+import { TextContextMenu } from './kit';
 
 const NOTICE_MS = 3000;
 // Build-time switch. The hook module is only reachable through a dynamic import behind this
@@ -468,6 +469,7 @@ export function App() {
       )}
       {/* UI04: the in-app folder browser and the import question (no OS dialogs) */}
       <ProjectDialogs />
+      <TextContextMenu />
       <ErrorStrip
         diagnostics={diagnostics}
         text={textFunctionSessions(sessions, active.id)}

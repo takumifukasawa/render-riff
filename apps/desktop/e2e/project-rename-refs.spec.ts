@@ -221,7 +221,7 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
       .toBe('step.glsl');
     await expect(
       editor.locator('[data-function-id="vfx.pointcloud.update"]').first(),
-    ).toHaveAttribute('title', /vfx-pointcloud\/step\.glsl/);
+    ).toHaveAttribute('data-tip', /vfx-pointcloud\/step\.glsl/);
     // Save writes the NEW file: no refusal, nothing written back under the old name
     const marker = '// pb06-saved-under-the-new-name\n';
     await editor.locator('.cm-content').click();

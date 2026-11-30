@@ -56,6 +56,13 @@ export function mountCodeEditor(self: CodeEditor, parent: HTMLElement, initialDo
         glsl,
         vjTheme,
         vjHighlighting,
+        // UI03: no spellcheck squiggles / autocorrect / autofill tint from the OS in the code editor
+        EditorView.contentAttributes.of({
+          spellcheck: 'false',
+          autocorrect: 'off',
+          autocapitalize: 'off',
+          autocomplete: 'off',
+        }),
       ],
     }),
   });

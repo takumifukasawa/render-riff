@@ -9,6 +9,7 @@
  * under the code.
  */
 import { useState } from 'react';
+import { Button, Checkbox, Slider, Tooltip } from '../kit';
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { clampSeekIndex, clipLabel, summarizeConnection } from './controls-model';
 import {
@@ -24,17 +25,7 @@ import {
 } from './source-model';
 import { getSourceStore, refreshRecordingsSourceStore, useSource } from './source-store';
 
-/** Show (decision 0013: targets >= 32 px) through the app root's `data-ui-layout`. */
-const SHOW_32 = '[[data-ui-layout=show]_&]:min-h-8 [[data-ui-layout=show]_&]:min-w-8';
-const EDGE = 'rounded border border-vj-control-border';
-const SHAPE = `inline-flex min-h-6 shrink-0 items-center whitespace-nowrap px-2 ${EDGE} hover:brightness-125 disabled:cursor-not-allowed disabled:opacity-50 ${SHOW_32}`;
-const FILL = 'bg-vj-control-bg text-vj-control-fg';
-const BTN = `${SHAPE} justify-center ${FILL}`;
-/** A pressed input button (white on --vj-control-on: >= 4.5:1, styles/contrast.test.ts). */
-const ON = `${SHAPE} justify-center bg-vj-control-on text-white`;
-/** The chosen clip row. */
-const CHOSEN = 'bg-vj-panel-header text-vj-fg';
-const HEADING = 'pt-2 pb-1 text-[11px] font-semibold uppercase text-vj-panel-fg-muted';
+const HEADING = 'text-vj-xs text-vj-panel-fg-muted pt-2 pb-1 font-semibold uppercase';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -109,13 +100,12 @@ export function SourcePanel() {
       <h3 className={HEADING}>Input</h3>
       <div className="flex flex-wrap gap-1" role="group" aria-label="Input">
         {SOURCE_KINDS.map((k) => (
-          <button
+          <Button
             key={k}
-            type="button"
-            className={kind === k ? ON : BTN}
+            variant={kind === k ? 'primary' : 'default'}
             data-testid={`source-input-${k}`}
             aria-pressed={kind === k}
-            title={
+            tip={
               k === 'live'
                 ? 'Use the iPhone live feed (connects the USB link when none is up; stops a clip)'
                 : k === 'clip'
@@ -125,23 +115,24 @@ export function SourcePanel() {
             onClick={() => pick(k)}
           >
             {SOURCE_LABELS[k]}
-          </button>
+          </Button>
         ))}
       </div>
-      <p className="truncate text-vj-panel-fg-muted" data-testid="source-link" title={conn.detail}>
-        {conn.label}
-        {playing ? ' · live paused while a clip plays' : ''}
-      </p>
+      <Tooltip text={conn.detail || conn.label}>
+        <p className="text-vj-panel-fg-muted truncate" data-testid="source-link">
+          {conn.label}
+          {playing ? ' · live paused while a clip plays' : ''}
+        </p>
+      </Tooltip>
 
       <h3 className={HEADING}>Playback</h3>
       <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Playback">
-        <button
-          type="button"
+        <Button
           // fixed width: "Play" / "Resume" never shifts the buttons after it
-          className={`${BTN} w-16`}
+          className="w-16"
           data-testid="source-play"
           disabled={!canPlay}
-          title={
+          tip={
             ctl.state === 'paused'
               ? 'Resume the clip'
               : 'Play the chosen recording (default: the newest)'
@@ -149,51 +140,38 @@ export function SourcePanel() {
           onClick={play}
         >
           {ctl.state === 'paused' ? 'Resume' : 'Play'}
-        </button>
-        <button
-          type="button"
-          className={BTN}
+        </Button>
+        <Button
           data-testid="source-pause"
           disabled={!ctl.canPause}
-          title="Pause the clip (the output keeps rendering the last frame)"
+          tip="Pause the clip (the output keeps rendering the last frame)"
           onClick={() => void api.pausePlayback(true).catch(fail('pause'))}
         >
           Pause
-        </button>
-        <button
-          type="button"
-          className={BTN}
+        </Button>
+        <Button
           data-testid="source-stop"
           disabled={!ctl.canStop}
-          title="Stop the clip (back to the live feed when the link is up)"
+          tip="Stop the clip (back to the live feed when the link is up)"
           onClick={() => void api.stopPlayback().catch(fail('stop'))}
         >
           Stop
-        </button>
-        <label className={`flex shrink-0 items-center gap-1 px-1 ${SHOW_32}`}>
-          <input
-            type="checkbox"
-            className={`h-4 w-4 accent-emerald-500 ${SHOW_32}`}
-            data-testid="source-loop"
-            checked={loop}
-            onChange={(e) => setLoop(e.target.checked)}
-          />
+        </Button>
+        <Checkbox data-testid="source-loop" checked={loop} onChange={setLoop}>
           Loop
-        </label>
+        </Checkbox>
       </div>
-      <input
-        type="range"
-        aria-label="Seek"
-        data-testid="source-seek"
-        className={`h-4 w-full min-w-0 accent-emerald-500 ${SHOW_32}`}
+      <Slider
+        label="Seek"
+        testId="source-seek"
+        typed={false}
         disabled={!playing}
         min={0}
         max={playing ? Math.max(0, p.count - 1) : 0}
         step={1}
         value={playing ? clampSeekIndex(p.index, p.count) : 0}
-        onChange={(e) =>
-          playing &&
-          void api.seekPlayback(clampSeekIndex(Number(e.target.value), p.count)).catch(fail('seek'))
+        onChange={(v) =>
+          playing && void api.seekPlayback(clampSeekIndex(v, p.count)).catch(fail('seek'))
         }
       />
       <p className="truncate font-mono tabular-nums" data-testid="source-position">
@@ -202,14 +180,13 @@ export function SourcePanel() {
 
       <div className="flex items-center gap-2">
         <h3 className={HEADING}>Recordings</h3>
-        <button
-          type="button"
-          className={`${BTN} ml-auto`}
-          title="List the recordings again"
+        <Button
+          className="ml-auto"
+          tip="List the recordings again"
           onClick={() => void refreshRecordingsSourceStore(getSourceStore())}
         >
           Refresh
-        </button>
+        </Button>
       </div>
       {recordings.length === 0 ? (
         <p className="text-vj-panel-fg-muted" data-testid="source-no-clips">
@@ -222,12 +199,12 @@ export function SourcePanel() {
             const isPlaying = playing && c.file === p.file;
             return (
               <li key={c.file}>
-                <button
-                  type="button"
-                  className={`${SHAPE} w-full justify-start overflow-hidden text-left ${isChosen ? CHOSEN : FILL}`}
+                <Button
+                  className="rr-list-row"
+                  variant={isChosen ? 'primary' : 'default'}
                   data-file={c.file}
                   aria-pressed={isChosen}
-                  title={`${c.file}: choose it, then Play (double-click plays it)`}
+                  tip={`${c.file}: choose it, then Play (double-click plays it)`}
                   onClick={() => setSelected(c.file)}
                   onDoubleClick={() => {
                     setSelected(c.file);
@@ -239,7 +216,7 @@ export function SourcePanel() {
                     {isPlaying ? '▶ ' : ''}
                     {clipLabel(c)}
                   </span>
-                </button>
+                </Button>
               </li>
             );
           })}

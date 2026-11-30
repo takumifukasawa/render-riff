@@ -42,7 +42,15 @@
  * --vj-panel-fg-inert token (>= 4.5:1, no opacity, F9); listings are applied newest-first only
  * (latest-only.ts, C8); a repeated LUT / recording activation does nothing (project-activate.ts).
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import type {
   DragEvent as ReactDragEvent,
   KeyboardEvent,
@@ -68,7 +76,7 @@ import {
 import { fileGoneFunctionSessions } from '../editor/functions/sessions';
 import { execCommand } from '../commands/registry';
 import { currentPlatform, getWindowCommands } from '../commands/window-commands';
-import { isContextMenuKey } from '../hierarchy/row-menu';
+import { Button, isContextMenuKey, Select, setDragPreview, TextField, Tooltip } from '../kit';
 import type { EditableFunction } from '../editor/functions/registry';
 import { useEngineEvent } from '../host/engine-client';
 import { POST_LUT_PATH_ID, postFieldPath } from '@render-riff/scene';
@@ -191,12 +199,9 @@ const MOVE_KEYS: readonly string[] = [
   'End',
 ];
 
-const FOCUS =
-  'focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-[-1px] focus-visible:outline-[var(--vj-control-border)]';
-const CONTROL = `rounded border border-[var(--vj-control-border)] bg-[var(--vj-control-bg)] px-1.5 py-0.5 text-[var(--vj-control-fg)] ${FOCUS}`;
-const MUTED = 'text-[var(--vj-panel-fg-muted)]';
+const MUTED = 'text-vj-panel-fg-muted';
 /** PF03 F9: greyed (inert) item text: its own token, >= 4.5:1 on the panel (no opacity on top). */
-const INERT = 'text-[var(--vj-panel-fg-inert)]';
+const INERT = 'text-vj-panel-fg-inert';
 
 /** PB02: the open context menu (where it was opened, so a keyboard close returns there). */
 type OpenMenu = { target: MenuTarget; x: number; y: number; returnTo: HTMLElement | null };
@@ -255,19 +260,16 @@ function Marks({ item }: { item: ProjectItem }) {
         </span>
       )}
       {item.dirty && (
-        <span aria-hidden="true" title="Unsaved edits">
-          ●
-        </span>
+        <Tooltip text="Unsaved edits">
+          <span aria-hidden="true">●</span>
+        </Tooltip>
       )}
       {item.error && (
-        <span
-          aria-hidden="true"
-          title="Compile error"
-          data-mark="error"
-          className="font-bold text-[color:var(--vj-error-underline)]"
-        >
-          !
-        </span>
+        <Tooltip text="Compile error">
+          <span aria-hidden="true" data-mark="error" className="text-vj-state-danger-fg font-bold">
+            !
+          </span>
+        </Tooltip>
       )}
     </>
   );
@@ -794,14 +796,13 @@ export function ProjectPanel({
   /** The item's name, or (PB02) the inline rename field. */
   const nameNode = (item: ProjectItem, className: string) =>
     editing?.path === item.path ? (
-      <input
+      <TextField
         ref={renameRef}
-        className={`${CONTROL} w-full min-w-0 ${editing.problem ? 'border-[color:var(--vj-error-underline)]' : ''}`}
+        size="sm"
+        invalid={editing.problem !== null}
         aria-label={`New name for ${item.name}`}
-        aria-invalid={editing.problem !== null || undefined}
         aria-describedby={editing.problem ? 'project-op-error' : undefined}
         data-testid="project-rename-input"
-        spellCheck={false}
         value={editing.value}
         onChange={(e) => setEditing({ ...editing, value: e.target.value, problem: null })}
         onClick={(e) => e.stopPropagation()}
@@ -848,7 +849,6 @@ export function ProjectPanel({
       'aria-selected': isSel,
       'aria-current': current ? ('true' as const) : undefined,
       tabIndex: tabbable ? 0 : -1,
-      title: itemTitle(item),
       'data-item-path': item.path,
       'data-kind': item.kind,
       'data-reason': item.reason,
@@ -882,6 +882,7 @@ export function ProjectPanel({
             onDragStart: (e: ReactDragEvent<HTMLDivElement>) => {
               select(item, false);
               startProjectDrag(e, payload);
+              setDragPreview(e, item.name); // UI03: the kit chip, not the OS ghost
             },
             onDragEnd: () => endProjectDrag(),
           }
@@ -891,72 +892,64 @@ export function ProjectPanel({
     const sub = grey ? INERT : MUTED;
     const tone = `${grey ? INERT : ''} ${
       isSel
-        ? 'bg-[var(--vj-panel-header)] text-[var(--vj-fg)] outline outline-1 outline-offset-[-1px] outline-[var(--vj-control-border)]'
+        ? 'bg-vj-panel-header text-vj-fg rr-selected-edge'
         : current
-          ? 'bg-[var(--vj-panel-header)] text-[var(--vj-fg)]'
-          : 'hover:bg-[var(--vj-panel-header)]'
+          ? 'bg-vj-panel-header text-vj-fg'
+          : 'hover:bg-vj-panel-header'
     }`;
     if (view === 'tiles')
       return (
-        <div
-          key={item.path}
-          {...attrs}
-          className={`flex w-[84px] cursor-default flex-col items-stretch rounded px-1 pt-1 pb-1 ${FOCUS} ${tone}`}
-        >
-          <div className="flex h-9 items-center justify-center">
-            <AssetIcon
-              type={item.kind === 'dir' ? 'folder' : (item.assetType ?? 'other')}
-              size={26}
-            />
+        <Tooltip key={item.path} text={itemTitle(item)}>
+          <div {...attrs} className={`rr-tile rr-inset ${tone}`}>
+            <div className="flex h-9 items-center justify-center">
+              <AssetIcon
+                type={item.kind === 'dir' ? 'folder' : (item.assetType ?? 'other')}
+                size={26}
+              />
+            </div>
+            {/* Q121: the thin type-colour strip (UE5's asset colour bar) */}
+            <div className="rr-strip" style={{ background: color }} data-strip="" />
+            {nameNode(item, 'mt-0.5 line-clamp-2 break-all text-center leading-tight')}
+            <span className={`text-vj-xs truncate text-center ${sub}`}>
+              {where ?? item.detail ?? typeLabel(item)}
+            </span>
+            <span className="text-vj-xs flex justify-center gap-1 empty:hidden">
+              <Marks item={item} />
+            </span>
           </div>
-          {/* Q121: the thin type-colour strip (UE5's asset colour bar) */}
-          <div className="h-[3px] rounded-sm" style={{ background: color }} data-strip="" />
-          {nameNode(item, 'mt-0.5 line-clamp-2 break-all text-center leading-tight')}
-          <span className={`truncate text-center text-[11px] ${sub}`}>
-            {where ?? item.detail ?? typeLabel(item)}
-          </span>
-          <span className="flex justify-center gap-1 text-[11px] empty:hidden">
-            <Marks item={item} />
-          </span>
-        </div>
+        </Tooltip>
       );
     const modified = formatModified(item.mtimeMs);
     return (
-      <div
-        key={item.path}
-        {...attrs}
-        className={`flex w-full cursor-default items-center gap-1.5 py-0.5 pr-2 pl-1 ${FOCUS} ${tone}`}
-      >
-        <div
-          className="h-4 w-[3px] flex-none rounded-sm"
-          style={{ background: color }}
-          data-strip=""
-        />
-        <AssetIcon type={item.kind === 'dir' ? 'folder' : (item.assetType ?? 'other')} />
-        {narrow ? (
-          <div className="flex min-w-0 flex-1 flex-col">
-            <span className="flex min-w-0 items-center gap-1">
-              {nameNode(item, 'min-w-0 flex-1 truncate')}
-              <Marks item={item} />
-            </span>
-            <span className={`truncate text-[11px] ${sub}`}>
-              {[where, item.detail ?? typeLabel(item), modified].filter(Boolean).join(' · ')}
-            </span>
-          </div>
-        ) : (
-          <>
-            <span className="flex min-w-0 flex-1 items-center gap-1">
-              {nameNode(item, 'min-w-0 truncate')}
-              {where !== null && <span className={`truncate ${sub}`}>{where}</span>}
-              <Marks item={item} />
-            </span>
-            <span className={`w-24 flex-none truncate ${sub}`}>
-              {item.detail ?? typeLabel(item)}
-            </span>
-            <span className={`w-28 flex-none truncate tabular-nums ${sub}`}>{modified}</span>
-          </>
-        )}
-      </div>
+      <Tooltip key={item.path} text={itemTitle(item)}>
+        <div {...attrs} className={`rr-list-item rr-inset ${tone}`}>
+          <div className="rr-strip-v" style={{ background: color }} data-strip="" />
+          <AssetIcon type={item.kind === 'dir' ? 'folder' : (item.assetType ?? 'other')} />
+          {narrow ? (
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="flex min-w-0 items-center gap-1">
+                {nameNode(item, 'min-w-0 flex-1 truncate')}
+                <Marks item={item} />
+              </span>
+              <span className={`text-vj-xs truncate ${sub}`}>
+                {[where, item.detail ?? typeLabel(item), modified].filter(Boolean).join(' · ')}
+              </span>
+            </div>
+          ) : (
+            <>
+              <span className="flex min-w-0 flex-1 items-center gap-1">
+                {nameNode(item, 'min-w-0 truncate')}
+                {where !== null && <span className={`truncate ${sub}`}>{where}</span>}
+                <Marks item={item} />
+              </span>
+              <span className={`w-24 flex-none truncate ${sub}`}>
+                {item.detail ?? typeLabel(item)}
+              </span>
+              <span className={`w-28 flex-none truncate tabular-nums ${sub}`}>{modified}</span>
+            </>
+          )}
+        </div>
+      </Tooltip>
     );
   };
 
@@ -968,20 +961,17 @@ export function ProjectPanel({
       data-narrow={narrow || undefined}
     >
       <div className="flex flex-none flex-wrap items-center gap-1 px-2 pt-1">
-        <button
-          type="button"
-          className={CONTROL}
+        <Button
           aria-expanded={treeShown}
           aria-controls="project-folders"
           data-testid="project-folders-toggle"
-          title={treeShown ? 'Hide the folder tree' : 'Show the folder tree'}
+          tip={treeShown ? 'Hide the folder tree' : 'Show the folder tree'}
           onClick={toggleTree}
         >
           Folders
-        </button>
-        <input
-          type="search"
-          className={`${CONTROL} min-w-0 flex-1 basis-24`}
+        </Button>
+        <TextField
+          className="min-w-0 flex-1 basis-24"
           placeholder="Search project"
           aria-label="Search the project by name"
           data-testid="project-search"
@@ -997,47 +987,35 @@ export function ProjectPanel({
             }
           }}
         />
-        <select
-          className={CONTROL}
+        <Select
           aria-label="Type filter"
-          data-testid="project-type-filter"
+          testId="project-type-filter"
           value={filter}
-          onChange={(e) => {
-            setFilter(e.target.value as TypeFilter);
+          options={[
+            { value: 'all', label: 'All types' },
+            ...ASSET_TYPES.map((t) => ({ value: t.id, label: t.label })),
+          ]}
+          onChange={(v) => {
+            setFilter(v as TypeFilter);
             setSelected(null);
           }}
-        >
-          <option value="all">All types</option>
-          {ASSET_TYPES.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.label}
-            </option>
-          ))}
-        </select>
-        <div role="group" aria-label="View" className="flex">
+        />
+        <div role="group" aria-label="View" className="rr-segmented">
           {(['tiles', 'list'] as const).map((v) => (
-            <button
+            <Button
               key={v}
-              type="button"
               aria-pressed={view === v}
               data-testid={`project-view-${v}`}
-              className={`${CONTROL} ${v === 'tiles' ? 'rounded-r-none' : 'rounded-l-none border-l-0'} ${
-                view === v ? 'bg-[var(--vj-panel-header)] text-[var(--vj-fg)]' : ''
-              }`}
+              variant={view === v ? 'primary' : 'default'}
               onClick={() => setViewMode(v)}
             >
               {v === 'tiles' ? 'Tiles' : 'List'}
-            </button>
+            </Button>
           ))}
         </div>
-        <button
-          type="button"
-          className={CONTROL}
-          title="List the project folder and the recordings again"
-          onClick={refresh}
-        >
+        <Button tip="List the project folder and the recordings again" onClick={refresh}>
           Refresh
-        </button>
+        </Button>
       </div>
       <nav
         aria-label="Folder path"
@@ -1051,26 +1029,22 @@ export function ProjectPanel({
                 ›
               </span>
             )}
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               data-crumb-path={c.path}
               aria-current={i === crumbs.length - 1 && !searching ? 'location' : undefined}
-              className={`max-w-[12rem] truncate rounded px-1 hover:bg-[var(--vj-panel-header)] ${FOCUS} ${
-                i === crumbs.length - 1 ? 'text-[var(--vj-fg)]' : MUTED
-              }`}
+              className={`rr-crumb ${i === crumbs.length - 1 ? 'text-vj-fg' : MUTED}`}
               onClick={() => openFolder(c.path)}
             >
               {c.name}
-            </button>
+            </Button>
           </span>
         ))}
         {searching && <span className={MUTED}>· search results</span>}
       </nav>
       {shownError && (
-        <p
-          className="flex-none px-2 text-[color:var(--vj-error-underline)]"
-          data-slot="project-error"
-        >
+        <p className="flex-none px-2 text-vj-state-danger-fg" data-slot="project-error">
           {shownError}
         </p>
       )}
@@ -1078,7 +1052,7 @@ export function ProjectPanel({
         <p
           id="project-op-error"
           role="alert"
-          className="flex-none px-2 text-[color:var(--vj-error-underline)]"
+          className="flex-none px-2 text-vj-state-danger-fg"
           data-slot="project-op-error"
         >
           {editing?.problem ?? opError}
@@ -1119,16 +1093,14 @@ export function ProjectPanel({
             id="project-folders"
             aria-label="Folders"
             data-slot="project-folders"
-            className={`flex-none overflow-auto border-[var(--vj-panel-border)] pb-1 ${
-              narrow ? 'max-h-[40%] border-b' : 'w-[38%] max-w-[240px] min-w-[120px] border-r'
-            }`}
+            className={`rr-folder-pane ${narrow ? 'rr-folder-pane-narrow' : ''}`}
           >
             <ul>
               {folders.map((f) => (
                 <li
                   key={f.path}
-                  className="flex items-center"
-                  style={{ paddingLeft: `${4 + f.depth * 12}px` }}
+                  className="rr-folder-li"
+                  style={{ '--rr-depth': f.depth } as CSSProperties}
                 >
                   {f.hasChildren && f.path !== '' ? (
                     <button
@@ -1136,54 +1108,58 @@ export function ProjectPanel({
                       data-folder-path={f.path}
                       aria-expanded={f.expanded}
                       aria-label={`${f.expanded ? 'Collapse' : 'Expand'} ${f.path}`}
-                      className={`w-4 flex-none text-center ${FOCUS}`}
+                      className="rr-tree-toggle rr-inset"
                       onClick={() => toggleCollapsed(f.path)}
                     >
                       <span aria-hidden="true">{f.expanded ? '▾' : '▸'}</span>
                     </button>
                   ) : (
-                    <span className="w-4 flex-none" />
+                    <span className="rr-tree-toggle" />
                   )}
-                  <button
-                    type="button"
-                    data-tree-path={f.path}
-                    aria-current={!searching && f.path === folder ? 'true' : undefined}
-                    title={
+                  <Tooltip
+                    text={
                       f.virtual
                         ? 'The recordings the Source panel plays (app data, not the project)'
                         : f.path || f.name
                     }
-                    className={`flex min-w-0 flex-1 items-center gap-1 py-0.5 pr-2 text-left ${FOCUS} ${
-                      !searching && f.path === folder
-                        ? 'bg-[var(--vj-panel-header)] text-[var(--vj-fg)]'
-                        : 'hover:bg-[var(--vj-panel-header)]'
-                    } ${f.virtual ? 'mt-1' : ''}`}
-                    onClick={() => openFolder(f.path)}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      openMenu(
-                        { kind: 'folder', folder: f.path, from: 'tree' },
-                        e.clientX === 0 && e.clientY === 0
-                          ? e.currentTarget
-                          : { x: e.clientX, y: e.clientY },
-                      );
-                    }}
-                    onKeyDown={(e) => {
-                      const t: MenuTarget = { kind: 'folder', folder: f.path, from: 'tree' };
-                      if (isContextMenuKey(e)) {
-                        e.preventDefault();
-                        openMenu(t, e.currentTarget);
-                      } else if (e.key === 'F2') {
-                        e.preventDefault();
-                        const r = fileMenuEntries(t, menuCtx).find((x) => x.action === 'rename');
-                        if (r?.enabled) startRename(f.path);
-                        else if (r?.reason) setOpError(`${f.name} cannot be renamed: ${r.reason}`);
-                      }
-                    }}
                   >
-                    <AssetIcon type={f.virtual ? 'recording' : 'folder'} size={14} />
-                    <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                  </button>
+                    <button
+                      type="button"
+                      data-tree-path={f.path}
+                      aria-current={!searching && f.path === folder ? 'true' : undefined}
+                      className={`rr-folder-row rr-inset ${
+                        !searching && f.path === folder
+                          ? 'bg-vj-panel-header text-vj-fg'
+                          : 'hover:bg-vj-panel-header'
+                      } ${f.virtual ? 'mt-1' : ''}`}
+                      onClick={() => openFolder(f.path)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        openMenu(
+                          { kind: 'folder', folder: f.path, from: 'tree' },
+                          e.clientX === 0 && e.clientY === 0
+                            ? e.currentTarget
+                            : { x: e.clientX, y: e.clientY },
+                        );
+                      }}
+                      onKeyDown={(e) => {
+                        const t: MenuTarget = { kind: 'folder', folder: f.path, from: 'tree' };
+                        if (isContextMenuKey(e)) {
+                          e.preventDefault();
+                          openMenu(t, e.currentTarget);
+                        } else if (e.key === 'F2') {
+                          e.preventDefault();
+                          const r = fileMenuEntries(t, menuCtx).find((x) => x.action === 'rename');
+                          if (r?.enabled) startRename(f.path);
+                          else if (r?.reason)
+                            setOpError(`${f.name} cannot be renamed: ${r.reason}`);
+                        }
+                      }}
+                    >
+                      <AssetIcon type={f.virtual ? 'recording' : 'folder'} size={14} />
+                      <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                    </button>
+                  </Tooltip>
                 </li>
               ))}
             </ul>
@@ -1204,8 +1180,8 @@ export function ProjectPanel({
           ) : (
             <>
               {view === 'list' && !narrow && (
-                <div aria-hidden="true" className={`flex gap-1.5 pr-2 pl-1 text-[11px] ${MUTED}`}>
-                  <span className="w-[3px]" />
+                <div aria-hidden="true" className={`rr-list-head text-vj-xs ${MUTED}`}>
+                  <span className="rr-strip-slot" />
                   <span className="w-4" />
                   <span className="flex-1">Name</span>
                   <span className="w-24">Type</span>
@@ -1237,16 +1213,10 @@ export function ProjectPanel({
       <section
         aria-label="Set list"
         data-slot="project-set-list"
-        className="flex flex-none items-center gap-2 border-t border-[var(--vj-panel-border)] px-2 py-1"
+        className="border-vj-panel-border flex flex-none items-center gap-2 border-t px-2 py-1"
       >
-        <h3 className={`text-[11px] font-semibold uppercase ${MUTED}`}>Set list</h3>
-        <button
-          type="button"
-          disabled
-          className={`rounded border border-[var(--vj-control-border)] px-2 py-0.5 ${MUTED}`}
-        >
-          Set list — later
-        </button>
+        <h3 className={`text-vj-xs font-semibold uppercase ${MUTED}`}>Set list</h3>
+        <Button disabled>Set list — later</Button>
       </section>
       {menu && (
         <ProjectFileMenu
@@ -1291,7 +1261,7 @@ function NewSceneStrip(p: {
       role="group"
       aria-label="New scene"
       data-slot="project-new-scene"
-      className="mx-2 mt-1 flex flex-none flex-wrap items-center gap-2 rounded border border-[var(--vj-control-border)] bg-[var(--vj-panel-header)] px-2 py-1"
+      className="rr-strip-box"
       onSubmit={(e) => {
         e.preventDefault();
         p.onSubmit();
@@ -1304,37 +1274,31 @@ function NewSceneStrip(p: {
         }
       }}
     >
-      <label className="flex min-w-0 flex-1 items-center gap-1 text-[var(--vj-fg)]">
+      <label className="flex min-w-0 flex-1 items-center gap-1 text-vj-fg">
         <span className="flex-none">scenes/</span>
-        <input
+        <TextField
           ref={ref}
-          className={`${CONTROL} min-w-0 flex-1 ${p.problem ? 'border-[color:var(--vj-error-underline)]' : ''}`}
+          className="flex-1"
+          invalid={p.problem !== null}
           aria-label="New scene name"
-          aria-invalid={p.problem !== null || undefined}
           aria-describedby={p.problem ? 'project-new-scene-problem' : undefined}
           data-testid="project-new-scene-name"
-          spellCheck={false}
           value={p.value}
           onChange={(e) => p.onChange(e.target.value)}
         />
         <span className="flex-none">{SCENE_SUFFIX}</span>
       </label>
-      <button type="submit" className={CONTROL} data-testid="project-new-scene-ok">
+      <Button type="submit" data-testid="project-new-scene-ok">
         Create
-      </button>
-      <button
-        type="button"
-        className={CONTROL}
-        data-testid="project-new-scene-cancel"
-        onClick={p.onCancel}
-      >
+      </Button>
+      <Button data-testid="project-new-scene-cancel" onClick={p.onCancel}>
         Cancel
-      </button>
+      </Button>
       {p.problem && (
         <p
           id="project-new-scene-problem"
           role="alert"
-          className="w-full text-[color:var(--vj-error-underline)]"
+          className="w-full text-vj-state-danger-fg"
           data-slot="project-new-scene-problem"
         >
           {p.problem}
@@ -1354,7 +1318,7 @@ function ConfirmStrip({ confirm, onDone }: { confirm: Confirm; onDone: (ok: bool
       aria-label="Confirm"
       aria-describedby="project-confirm-text"
       data-slot="project-confirm"
-      className="mx-2 mt-1 flex flex-none flex-wrap items-center gap-2 rounded border border-[var(--vj-control-border)] bg-[var(--vj-panel-header)] px-2 py-1"
+      className="rr-strip-box"
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -1363,26 +1327,15 @@ function ConfirmStrip({ confirm, onDone }: { confirm: Confirm; onDone: (ok: bool
         }
       }}
     >
-      <p id="project-confirm-text" className="min-w-0 flex-1 text-[var(--vj-fg)]">
+      <p id="project-confirm-text" className="min-w-0 flex-1 text-vj-fg">
         {confirm.message}
       </p>
-      <button
-        ref={okRef}
-        type="button"
-        className={CONTROL}
-        data-testid="project-confirm-ok"
-        onClick={() => onDone(true)}
-      >
+      <Button ref={okRef} data-testid="project-confirm-ok" onClick={() => onDone(true)}>
         {confirm.ok}
-      </button>
-      <button
-        type="button"
-        className={CONTROL}
-        data-testid="project-confirm-cancel"
-        onClick={() => onDone(false)}
-      >
+      </Button>
+      <Button data-testid="project-confirm-cancel" onClick={() => onDone(false)}>
         Cancel
-      </button>
+      </Button>
     </div>
   );
 }

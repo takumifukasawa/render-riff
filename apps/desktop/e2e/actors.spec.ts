@@ -82,7 +82,7 @@ test('a version-1 scene file migrates: icons / labels, rewritten as v2 (old kept
         ['old-cube', 'cube', 'Cube Mesh'],
       ] as const) {
         await expect(icon(editor, id)).toHaveAttribute('data-icon', ic);
-        await expect(row(editor, id)).toHaveAttribute('title', new RegExp(`\\(${label}\\)$`));
+        await expect(row(editor, id)).toHaveAttribute('data-tip', new RegExp(`\\(${label}\\)$`));
       }
       // the inspector header shows the type
       await row(editor, 'sun').click();

@@ -171,7 +171,7 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
     await item('scenes/main.scene.json').click({ button: 'right' });
     await expect(menu.getByTestId('project-menu-rename')).toBeDisabled();
     await expect(menu.getByTestId('project-menu-rename')).toHaveAttribute(
-      'title',
+      'data-tip',
       /scene open in the editor/,
     );
     await expect(menu.getByTestId('project-menu-delete')).toBeDisabled();

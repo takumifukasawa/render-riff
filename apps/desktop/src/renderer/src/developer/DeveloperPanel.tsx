@@ -9,6 +9,7 @@ import { readoutRows } from '../live/apply-stages';
 import { Group, Row, Toggle } from '../inspector/controls';
 import { FailureStatus } from '../ui/FailureControl';
 import { TimingsControl } from '../ui/TimingsControl';
+import { Tooltip } from '../kit';
 
 export type DeveloperPanelProps = {
   /** Capture debug view (Cmd/Ctrl+Shift+D). */
@@ -28,18 +29,16 @@ function MetricsReadout({ samples }: { samples: readonly ApplySample[] }) {
     );
   const rows = readoutRows(samples);
   return (
-    <div
-      className="text-vj-panel-fg flex flex-col px-2 font-mono text-xs"
-      data-slot="metrics"
-      title="Apply -> first frame (ms). last | median / p95 over continuous edits"
-    >
-      {rows.map((r) => (
-        <span key={r.stage} data-stage={r.stage}>
-          {r.stage} {r.last} | {r.median}/{r.p95}
-        </span>
-      ))}
-      <span className="text-vj-panel-fg-muted">n={rows[0]?.count ?? 0}</span>
-    </div>
+    <Tooltip text="Apply -> first frame (ms). last | median / p95 over continuous edits">
+      <div className="text-vj-panel-fg flex flex-col px-2 font-mono text-xs" data-slot="metrics">
+        {rows.map((r) => (
+          <span key={r.stage} data-stage={r.stage}>
+            {r.stage} {r.last} | {r.median}/{r.p95}
+          </span>
+        ))}
+        <span className="text-vj-panel-fg-muted">n={rows[0]?.count ?? 0}</span>
+      </div>
+    </Tooltip>
   );
 }
 

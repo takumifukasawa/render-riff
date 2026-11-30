@@ -13,24 +13,46 @@ export type ChipProps = {
   tip?: string;
   testId?: string;
   size?: 'sm' | 'md' | 'lg';
+  /** A fixed-width slot (`--vj-size-slot-wide`): the text truncates, siblings never shift. */
+  wide?: boolean;
+  /** `data-slot` (what tests and the layout look for). */
+  slot?: string;
   onClick?: () => void;
   children: ReactNode;
 };
 
-export function Chip({ tone = 'idle', tip, testId, size = 'md', onClick, children }: ChipProps) {
+export function Chip({
+  tone = 'idle',
+  tip,
+  testId,
+  size = 'md',
+  wide,
+  slot,
+  onClick,
+  children,
+}: ChipProps) {
   const el = onClick ? (
     <button
       type="button"
       className="rr-chip"
       data-tone={tone}
       data-size={size}
+      data-wide={wide || undefined}
+      data-slot={slot}
       data-testid={testId}
       onClick={onClick}
     >
       {children}
     </button>
   ) : (
-    <span className="rr-chip" data-tone={tone} data-size={size} data-testid={testId}>
+    <span
+      className="rr-chip"
+      data-tone={tone}
+      data-size={size}
+      data-wide={wide || undefined}
+      data-slot={slot}
+      data-testid={testId}
+    >
       {children}
     </span>
   );

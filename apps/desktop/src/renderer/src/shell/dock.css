@@ -19,7 +19,8 @@
   --dv-tab-divider-color: var(--vj-panel-border);
   --dv-separator-border: var(--vj-control-border);
   --dv-paneview-header-border-color: var(--vj-control-border);
-  --dv-active-sash-color: var(--vj-control-border);
+  --dv-active-sash-color: var(--vj-focus-ring);
+  --dv-tabs-container-scrollbar-color: var(--vj-control-border);
   --dv-drag-over-background-color: var(--vj-surface-drop);
   --dv-drag-over-border-color: var(--vj-control-border);
   font-family: var(--vj-font-ui);

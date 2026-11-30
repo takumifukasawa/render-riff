@@ -22,6 +22,52 @@ body {
   outline: var(--vj-ring-w) solid var(--vj-focus-ring);
   outline-offset: 1px;
 }
+/* UI03: the one designed look of text entry and selection, for every field and the page text; the
+   UA's autofill tint and spinners are never shown (check-ua-defaults.mjs) */
+html {
+  caret-color: var(--vj-control-caret);
+}
+::selection {
+  background: var(--vj-control-selection);
+  color: inherit;
+}
+input,
+textarea {
+  caret-color: var(--vj-control-caret);
+}
+input::-webkit-inner-spin-button,
+input::-webkit-outer-spin-button,
+input::-webkit-search-cancel-button,
+input::-webkit-search-decoration,
+input::-webkit-calendar-picker-indicator {
+  appearance: none;
+  display: none;
+}
+input:-webkit-autofill,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--vj-panel-fg);
+  box-shadow: inset 0 0 0 100vh var(--vj-panel);
+  transition: background-color 9999s;
+}
+textarea {
+  resize: none;
+}
+/* a drag preview chip (setDragPreview): off-screen until the browser snapshots it */
+.rr-drag-preview {
+  position: fixed;
+  top: -100px;
+  left: -100px;
+  max-width: 20rem;
+  padding: var(--vj-space-1) var(--vj-space-2);
+  background: var(--vj-control-bg);
+  color: var(--vj-control-fg);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  font: var(--vj-type-size-sm) var(--vj-font-ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 ::-webkit-scrollbar {
   width: var(--vj-size-scrollbar);
   height: var(--vj-size-scrollbar);
@@ -79,8 +125,11 @@ body {
   --vj-control-h: var(--vj-size-control-sm);
 }
 :is(.rr-btn, .rr-select, .rr-text, .rr-icon-btn, .rr-chip)[data-size='lg'],
-[data-ui-layout='show'] :is(.rr-btn, .rr-select, .rr-text, .rr-icon-btn) {
+[data-ui-layout='show'] :is(.rr-btn, .rr-select, .rr-text, .rr-icon-btn, .rr-check) {
   --vj-control-h: var(--vj-size-control-lg);
+}
+[data-ui-layout='show'] .rr-check {
+  min-width: var(--vj-control-h);
 }
 
 .rr-btn {
@@ -138,6 +187,13 @@ body {
   color: var(--vj-panel-fg-inert);
   cursor: not-allowed;
 }
+.rr-btn.rr-list-row {
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  overflow: hidden;
+  text-align: left;
+}
 .rr-icon-btn {
   padding: 0;
   width: var(--vj-control-h);
@@ -182,7 +238,7 @@ input.rr-text.rr-number {
 }
 .rr-text,
 .rr-text:focus {
-  caret-color: var(--vj-caret);
+  caret-color: var(--vj-control-caret);
 }
 
 /* select */
@@ -259,7 +315,8 @@ input.rr-text.rr-number {
 .rr-option[data-active='true'],
 .rr-option:hover:not([aria-disabled='true']),
 .rr-menu-item:hover:not(:disabled),
-.rr-menu-item:focus:not(:disabled) {
+.rr-menu-item:focus:not(:disabled),
+.rr-menu-item[data-inert='true']:focus {
   background: var(--vj-panel-header);
 }
 .rr-option[data-active='true'] {
@@ -270,6 +327,7 @@ input.rr-text.rr-number {
   font-weight: var(--vj-type-weight-semibold);
 }
 .rr-option[aria-disabled='true'],
+.rr-menu-item[data-inert='true'],
 .rr-menu-item:disabled {
   color: var(--vj-panel-fg-muted);
   cursor: not-allowed;
@@ -283,10 +341,24 @@ input.rr-text.rr-number {
   min-width: 11rem;
   padding: var(--vj-space-1) 0;
 }
+.rr-menu-heading {
+  padding: var(--vj-space-1) var(--vj-space-2) var(--vj-space-0);
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
+  text-transform: uppercase;
+}
 .rr-menu-sep {
   height: var(--vj-border-w);
   margin: var(--vj-space-1) 0;
   background: var(--vj-panel-border);
+}
+.rr-menu-reason {
+  max-width: 16rem;
+  margin: var(--vj-space-1) var(--vj-space-2) 0;
+  padding-top: var(--vj-space-1);
+  border-top: var(--vj-border-w) solid var(--vj-panel-border);
+  color: var(--vj-panel-fg-muted);
+  font-size: var(--vj-type-size-xs);
 }
 .rr-menu-key {
   color: var(--vj-panel-fg-muted);
@@ -794,6 +866,28 @@ input.rr-text.rr-number {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.rr-chip[data-wide] {
+  width: var(--vj-size-slot-wide);
+  justify-content: flex-start;
+  white-space: nowrap;
+}
+/* a fixed-width text slot beside chips / buttons (UI03): truncates, never moves its siblings */
+.rr-slot-wide,
+.rr-slot-time {
+  display: inline-block;
+  box-sizing: border-box;
+  width: var(--vj-size-slot-wide);
+  max-width: 100%;
+  flex: none;
+  height: var(--vj-size-control-sm);
+  overflow: hidden;
+  line-height: var(--vj-size-control-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rr-slot-time {
+  width: var(--vj-size-slot-time);
+}
 button.rr-chip {
   min-height: var(--vj-control-h);
   cursor: pointer;
@@ -1295,4 +1389,351 @@ button.rr-ftab {
   height: var(--vj-size-control-md);
   border-radius: var(--vj-radius-control);
   background: var(--vj-panel-header);
+}
+
+/* the capture debug panel: a floating dev panel over the output (UI03) */
+.rr-float-panel {
+  position: fixed;
+  top: var(--vj-space-2);
+  right: var(--vj-space-2);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  width: var(--vj-size-float-panel);
+  max-width: 96vw;
+  padding: var(--vj-space-2);
+  border: var(--vj-border-w) solid var(--vj-panel-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+  font-size: var(--vj-text-size);
+  box-shadow: var(--vj-shadow-overlay);
+}
+.rr-legend-bar {
+  height: var(--vj-space-2);
+  width: 100%;
+}
+.rr-legend-swatch {
+  display: inline-block;
+  height: var(--vj-space-2);
+  width: var(--vj-space-2);
+  vertical-align: middle;
+}
+
+/* a text-link button (a function id that jumps to the Code tab): underlined, state-ok-neutral text */
+.rr-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--vj-focus-ring);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.rr-link:hover {
+  color: var(--vj-panel-fg);
+}
+/* a compact slider slot in a toolbar (the Frame Debugger's exposure) */
+.rr-slider-compact {
+  width: var(--vj-size-slot-slider);
+  flex: none;
+}
+
+/* tree rows (Hierarchy): indent from --rr-depth (set per row), drop indicator, drag dimming (UI03) */
+.rr-tree {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 0;
+  overflow: auto;
+  padding: var(--vj-space-0) 0;
+}
+.rr-tree-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-1);
+  height: var(--vj-size-control-md);
+  padding-right: var(--vj-space-2);
+  padding-left: calc(var(--vj-space-1) + var(--rr-depth, 0) * var(--vj-size-tree-indent));
+  cursor: default;
+  user-select: none;
+}
+.rr-tree-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--vj-size-icon-lg);
+  height: var(--vj-size-control-md);
+  color: var(--vj-panel-fg-muted);
+}
+.rr-dragging {
+  opacity: var(--vj-opacity-dragging);
+}
+[data-drop] {
+  --vj-drop-color: var(--vj-meter);
+}
+[data-drop][data-drop-ok='false'] {
+  --vj-drop-color: var(--vj-state-danger-border);
+}
+[data-drop='into'] {
+  box-shadow: inset 0 0 0 var(--vj-ring-w) var(--vj-drop-color);
+}
+[data-drop='before'] {
+  box-shadow: inset 0 var(--vj-ring-w) 0 0 var(--vj-drop-color);
+}
+[data-drop='after'] {
+  box-shadow: inset 0 calc(-1 * var(--vj-ring-w)) 0 0 var(--vj-drop-color);
+}
+
+/* an inset focus / selection edge for rows inside a scroller (the global ring would be clipped) */
+.rr-inset:focus-visible {
+  outline-offset: calc(-1 * var(--vj-ring-w));
+}
+.rr-selected-edge {
+  outline: var(--vj-border-w) solid var(--vj-control-border);
+  outline-offset: calc(-1 * var(--vj-border-w));
+}
+.rr-selected-edge:focus-visible {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: calc(-1 * var(--vj-ring-w));
+}
+
+/* Project panel: tiles / list rows, folder pane, breadcrumb, strips (UI03) */
+.rr-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  box-sizing: border-box;
+  width: var(--vj-size-tile-w);
+  padding: var(--vj-space-1);
+  border-radius: var(--vj-radius-control);
+  cursor: default;
+}
+.rr-strip {
+  height: var(--vj-size-strip);
+  border-radius: var(--vj-radius-sm);
+}
+.rr-strip-v {
+  flex: none;
+  width: var(--vj-size-strip);
+  height: var(--vj-size-icon-lg);
+  border-radius: var(--vj-radius-sm);
+}
+.rr-strip-slot {
+  width: var(--vj-size-strip);
+}
+.rr-list-item {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--vj-space-0) var(--vj-space-2) var(--vj-space-0) var(--vj-space-1);
+  cursor: default;
+}
+.rr-list-head {
+  display: flex;
+  gap: var(--vj-space-2);
+  padding: 0 var(--vj-space-2) 0 var(--vj-space-1);
+}
+.rr-segmented {
+  display: inline-flex;
+}
+.rr-segmented > .rr-btn:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.rr-segmented > .rr-btn + .rr-btn {
+  border-left-width: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.rr-crumb {
+  max-width: var(--vj-size-crumb-max);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rr-folder-pane {
+  flex: none;
+  overflow: auto;
+  padding-bottom: var(--vj-space-1);
+  border-color: var(--vj-panel-border);
+  width: 38%;
+  min-width: var(--vj-size-pane-min);
+  max-width: var(--vj-size-pane-max);
+  border-right: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-folder-pane.rr-folder-pane-narrow {
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  max-height: 40%;
+  border-right: 0;
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-folder-li {
+  display: flex;
+  align-items: center;
+  padding-left: calc(var(--vj-space-1) + var(--rr-depth, 0) * var(--vj-size-folder-indent));
+}
+.rr-folder-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-1);
+  flex: 1 1 0;
+  min-width: 0;
+  padding: var(--vj-space-0) var(--vj-space-2) var(--vj-space-0) 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* an inline strip with its own box (the New Scene name, the confirm question) */
+.rr-strip-box {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vj-space-2);
+  margin: var(--vj-space-1) var(--vj-space-2) 0;
+  padding: var(--vj-space-1) var(--vj-space-2);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-panel-header);
+}
+button.rr-tree-toggle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.rr-picker-recent {
+  max-height: var(--vj-size-picker-list);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+
+/* narrow window: the rail's buttons and the drawer (UI03) */
+.rr-rail-btn {
+  width: 100%;
+  min-height: var(--vj-size-control-md);
+  justify-content: flex-start;
+  padding: 0 var(--vj-space-1);
+  /* a long panel name wraps inside the rail instead of widening it */
+  white-space: normal;
+  text-align: left;
+}
+.rr-drawer-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  height: var(--vj-size-tab);
+  padding: 0 var(--vj-space-2);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+  background: var(--vj-panel-header);
+  color: var(--vj-panel-fg);
+  font-size: var(--vj-text-size);
+}
+/* a designed resize handle (the drawer's sash): the same look as the dock's sashes */
+.rr-sash {
+  flex: none;
+  width: var(--vj-space-1);
+  background: var(--vj-control-border);
+  cursor: col-resize;
+}
+.rr-sash:hover,
+.rr-sash:focus-visible {
+  background: var(--vj-focus-ring);
+}
+
+/* Show deck: fader cards, bank grids, the reserved places (UI03) */
+.rr-fader {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-1);
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--vj-size-control-lg);
+  padding: var(--vj-space-2);
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-control);
+  background: var(--vj-control-bg);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+.rr-fader:not(:disabled) {
+  cursor: pointer;
+}
+.rr-fader:not(:disabled):hover {
+  background: var(--vj-control-hover);
+}
+.rr-fader[data-learning] {
+  border-color: var(--vj-state-warn-border);
+}
+.rr-fader-meter {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: var(--vj-size-icon-sm);
+  overflow: hidden;
+  border: var(--vj-border-w) solid var(--vj-control-border);
+  border-radius: var(--vj-radius-sm);
+}
+.rr-grid-faders,
+.rr-grid-reserved {
+  display: grid;
+  gap: var(--vj-space-1);
+  grid-template-columns: repeat(auto-fill, minmax(var(--vj-size-grid-cell), 1fr));
+}
+.rr-grid-reserved {
+  --vj-size-grid-cell: 7.5rem;
+}
+.rr-grid-reserved > .rr-tip-anchor {
+  display: flex;
+}
+.rr-grid-reserved .rr-btn {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-style: dashed;
+}
+.rr-deck-main {
+  flex: 3 1 34rem;
+}
+.rr-deck-side {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 17rem;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+}
+
+/* Frame Debugger: pass list | preview | details */
+.rr-fd-grid {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: 12rem 1fr 16rem;
+}
+.rr-fd-grid-large {
+  grid-template-columns: 14rem 1fr 20rem;
+}
+/* a readout block over the image keeps to a readable width */
+.rr-hud-max {
+  max-width: 30rem;
 }
