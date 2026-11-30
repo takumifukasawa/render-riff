@@ -10,6 +10,8 @@
  *   one sets dropEffect `none` (the no-drop cursor: the drop never fires; dockview itself calls
  *   preventDefault on every dragover over its panels, so the drop effect is what decides). The
  *   hovered target is marked `data-project-drop="ok" | "refused"` until the drag leaves / drops.
+ * - PB05: while such a drag hovers a dock tab header ~500 ms the tab activates (shell/spring-tabs.ts,
+ *   `isProjectDrag` decides which drags count).
  * - drop: ONE scene edit (scene-edits.ts: one transaction, one undo step; while playing it goes
  *   into the Play override like every edit, P404), the new actor is selected.
  */
@@ -67,10 +69,18 @@ export function endProjectDrag(): void {
   current = null;
 }
 
+/**
+ * Whether `dt` is a Project panel drag (its MIME type is among the types; the data itself is
+ * hidden until the drop). PB05: the dock's spring-loaded tabs react to this kind of drag only.
+ */
+export function isProjectDrag(dt: DataTransfer | null): dt is DataTransfer {
+  return !!dt && Array.from(dt.types).includes(PROJECT_ITEM_MIME);
+}
+
 /** The Project panel item being dragged (null: none, or another kind of drag). */
 export function projectDragOf(e: DragLike, dropping = false): ProjectDragPayload | null {
   const dt = e.dataTransfer;
-  if (!dt || !Array.from(dt.types).includes(PROJECT_ITEM_MIME)) return null;
+  if (!isProjectDrag(dt)) return null;
   if (dropping) {
     const p = decodeDragPayload(dt.getData(PROJECT_ITEM_MIME));
     if (p) return p;

@@ -22,6 +22,9 @@
  * panels) and never saved, so a tab closed there comes back on the next rebuild, and nothing done
  * at a narrow width (closing a centre tab, opening a rail panel from Window > Panels) changes the
  * saved wide dock: a panel closed in the wide dock is still closed after widening.
+ *
+ * PB05: spring-loaded tabs (shell/spring-tabs.ts): a Project panel drag hovering a tab header
+ * ~500 ms activates it; the active tab is saved like after a click (onDidActivePanelChange).
  */
 import 'dockview-react/dist/styles/dockview.css';
 import './dock.css';
@@ -49,6 +52,7 @@ import type { DockJson, UiLayoutName } from '../../../shared/ui-layout';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands, useCommand } from '../commands/window-commands';
 import { ConsoleLine } from '../console/ConsoleLine';
+import { isProjectDrag } from '../project/project-dnd';
 import {
   closedPanels,
   DEFAULT_LAYOUTS,
@@ -70,6 +74,7 @@ import {
   usesRail,
 } from './narrow';
 import { findPanel, listPanels, type PanelRegistry } from './panels';
+import { attachSpringTabs } from './spring-tabs';
 import { createViewKeeper, restoreViewKeeper, type ViewKeeper } from './view-keeper';
 
 const THEME: DockviewTheme = {
@@ -549,6 +554,16 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
       reveal(id);
     }
   }, [layout, rail]);
+
+  // PB05 (0016 Q127): a Project panel drag hovering a tab header ~500 ms activates that tab
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    return attachSpringTabs(root, {
+      accepts: isProjectDrag,
+      activate: (id) => apiRef.current?.getPanel(id)?.api.setActive(),
+    });
+  }, []);
 
   const drawerPanel = rail && drawer ? findPanel(registry, drawer) : undefined;
   return (
