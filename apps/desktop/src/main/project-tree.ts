@@ -3,7 +3,7 @@
  * caps (`shared/project-tree.ts`); dot-files / dot-folders and `node_modules` are not listed;
  * symbolic links are skipped (nothing outside the project is shown). Every path is built with
  * `projectPath`, so it cannot leave the root. Folders are visited in name order so the entries
- * a cap keeps are deterministic.
+ * a cap keeps are deterministic. PB01: each entry carries its modification time (the list view).
  */
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import {
@@ -53,13 +53,14 @@ export async function listProjectTree(root: string): Promise<ProjectTreeListing>
       }
       const segs = [...rel, d.name];
       const path = segs.join('/');
+      const st = await lstat(projectPath(root, ...segs)).catch(() => null);
       if (d.isDirectory()) {
-        entries.push({ path, kind: 'dir', bytes: 0 });
+        if (!st?.isDirectory()) continue;
+        entries.push({ path, kind: 'dir', bytes: 0, mtimeMs: st.mtimeMs });
         if (depth >= MAX_TREE_DEPTH) truncated = true;
         else await walk(segs, depth + 1);
-      } else {
-        const st = await lstat(projectPath(root, ...segs)).catch(() => null);
-        if (st?.isFile()) entries.push({ path, kind: 'file', bytes: st.size });
+      } else if (st?.isFile()) {
+        entries.push({ path, kind: 'file', bytes: st.size, mtimeMs: st.mtimeMs });
       }
       if (truncated && entries.length >= MAX_TREE_ENTRIES) return;
     }

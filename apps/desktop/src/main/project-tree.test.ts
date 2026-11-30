@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -25,12 +25,24 @@ describe('listProjectTree (PJ03)', () => {
     const r = await listProjectTree(root);
     expect(r.truncated).toBe(false);
     expect(r.projectName).toBeNull(); // `{}` is not a project file
-    expect(r.entries).toEqual([
+    expect(r.entries.map(({ path, kind, bytes }) => ({ path, kind, bytes }))).toEqual([
       { path: 'default', kind: 'dir', bytes: 0 },
       { path: 'default/acceleration.glsl', kind: 'file', bytes: 3 },
       { path: 'luts', kind: 'dir', bytes: 0 },
       { path: 'luts/warm.cube', kind: 'file', bytes: 1 },
       { path: 'project.json', kind: 'file', bytes: 2 },
+    ]);
+  });
+
+  it('PB01: every entry carries its modification time (the list view\'s "modified" column)', async () => {
+    put('luts/warm.cube');
+    const at = new Date('2026-11-30T12:34:56Z');
+    utimesSync(join(root, 'luts/warm.cube'), at, at);
+    utimesSync(join(root, 'luts'), at, at);
+    const r = await listProjectTree(root);
+    expect(r.entries).toEqual([
+      { path: 'luts', kind: 'dir', bytes: 0, mtimeMs: at.getTime() },
+      { path: 'luts/warm.cube', kind: 'file', bytes: 1, mtimeMs: at.getTime() },
     ]);
   });
 

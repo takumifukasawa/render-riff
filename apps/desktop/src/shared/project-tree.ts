@@ -14,6 +14,8 @@ export type ProjectTreeEntry = {
   kind: 'dir' | 'file';
   /** File size in bytes (0 for a folder). */
   bytes: number;
+  /** PB01: modification time, ms since epoch (the Project panel's list view). */
+  mtimeMs: number;
 };
 
 export type ProjectTreeListing = {
