@@ -8,14 +8,16 @@
 // The Hierarchy shares a tab group with the Project panel in the Production layout, so these
 // drags are dispatched (dragstart on the item with a DataTransfer from the page, then dragenter /
 // dragover / drop on the target) the way the browser sends them; the Inspector field gets a real
-// mouse drag (`dragTo`) where both are on screen.
+// mouse drag (`dragTo`) where both are on screen. PB05 (0016 Q127): spring-loaded tabs: a Project
+// drag held ~500 ms over the Hierarchy tab header activates it and the drop lands in it; a short
+// hover, a release on the header, or a drag without the Project MIME type does not switch.
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { JSHandle, Locator, Page } from '@playwright/test';
 import { expect, launchApp, test, type Launched } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, toLayout } from './ui';
+import { activateTab, dockTab, toLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -180,6 +182,66 @@ test('Project panel: double-click opens a scene and applies a LUT; drag and drop
     await drop(tree, null, dt3);
     await expect(editor.getByTestId('hierarchy-status')).toContainText(/cannot be placed/);
     expect((await state(editor)).scene.entities.length).toBe(before);
+
+    // ---- PB05 spring-loaded tabs: a short hover over the Hierarchy tab header does not switch;
+    // a release on the header does nothing ----
+    await activateTab(editor, 'Project');
+    await panel.locator('[data-crumb-path=""]').click();
+    await contents.locator('[data-item-folder="sdf"]').dblclick();
+    await expect(sdfItem).toBeVisible();
+    const hierarchyTab = dockTab(editor, 'Hierarchy');
+    const projectTab = dockTab(editor, 'Project');
+    const hoverTab = (dtx: JSHandle<DataTransfer>) =>
+      hierarchyTab.evaluate((el, d) => {
+        const init = { dataTransfer: d, bubbles: true, cancelable: true };
+        el.dispatchEvent(new DragEvent('dragenter', init));
+        el.dispatchEvent(new DragEvent('dragover', init));
+      }, dtx);
+    const dt5 = await startDrag(editor, sdfItem);
+    await hoverTab(dt5);
+    await editor.waitForTimeout(150);
+    // the drag moves on (over the Project panel's contents) before ~500 ms: cancelled
+    await contents.evaluate((el, d) => {
+      const init = { dataTransfer: d, bubbles: true, cancelable: true };
+      el.dispatchEvent(new DragEvent('dragenter', init));
+      el.dispatchEvent(new DragEvent('dragover', init));
+    }, dt5);
+    await editor.waitForTimeout(800);
+    await expect(projectTab).toHaveClass(/dv-active-tab/);
+    await expect(hierarchyTab).not.toHaveClass(/dv-active-tab/);
+    // released on the tab header (before the delay): nothing is added, no switch afterwards
+    await hoverTab(dt5);
+    await drop(hierarchyTab, sdfItem, dt5);
+    await editor.waitForTimeout(800);
+    await expect(projectTab).toHaveClass(/dv-active-tab/);
+    expect((await state(editor)).scene.entities.length).toBe(before);
+    // a drag without the Project MIME type (e.g. dockview's own) hovering the header: no switch
+    const plain = await editor.evaluateHandle(() => {
+      const d = new DataTransfer();
+      d.setData('text/plain', 'x');
+      return d;
+    });
+    await hoverTab(plain);
+    await editor.waitForTimeout(800);
+    await expect(projectTab).toHaveClass(/dv-active-tab/);
+
+    // ---- a hover held ~500 ms activates the Hierarchy; the drag goes on into it ----
+    const dt6 = await startDrag(editor, sdfItem);
+    await hoverTab(dt6);
+    await expect(hierarchyTab).toHaveClass(/dv-active-tab/, { timeout: 5_000 });
+    await expect(tree).toBeVisible();
+    expect(await dragOver(tree, dt6)).toBe(true);
+    await drop(tree, null, dt6);
+    await expect.poll(async () => (await state(editor)).scene.entities.length).toBe(before + 1);
+    expect(
+      (await state(editor)).scene.entities.some(
+        (e) => e.actor.type === 'sdf' && e.actor.data['map'] === 'pb04-blob.glsl' && !e.parent,
+      ),
+    ).toBe(true);
+    // the activated tab stays active after the drag (UE5)
+    await expect(hierarchyTab).toHaveClass(/dv-active-tab/);
+    await editor.evaluate(() => window.__renderRiffTest!.scene!.undo!());
+    await expect.poll(async () => (await state(editor)).scene.entities.length).toBe(before);
 
     // ---- an SDF map onto the Scene view: placed on the ground plane (y = 0), selected ----
     await activateTab(editor, 'Project');
