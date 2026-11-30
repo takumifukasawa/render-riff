@@ -10,8 +10,14 @@
  * not `pending` (an edit made during the flush's round trip set it again). Plain data +
  * functions; the page's real controllers are wired in `useProjectCommands` (project-commands.ts).
  */
+import type { BrowseResult, FolderPlace } from '../../../shared/folder-browse';
 import type { ProjectApi } from '../../../shared/preload-api';
-import { PROJECT_COMMANDS, type ProjectChoice } from '../../../shared/project-switch';
+import {
+  PROJECT_COMMANDS,
+  type ImportSummary,
+  type ProjectChoice,
+  type ProjectImportAnswer,
+} from '../../../shared/project-switch';
 
 export type SwitchPrepDeps = {
   playing(): boolean;
@@ -73,8 +79,25 @@ export function createProjectFlowGuard(): ProjectFlowGuard {
   return { running: false };
 }
 
+/** UI04: the in-app dialogs a flow asks through (projects/project-dialogs.ts; never an OS dialog). */
+export type ProjectFlowUi = {
+  /**
+   * The folder browser. `confirm` checks the folder the user picks (main: exists / empty / records
+   * it); a refusal stays inside the browser. null = cancelled.
+   */
+  pickFolder(
+    kind: ProjectChoice,
+    start: string,
+    places: readonly FolderPlace[],
+    confirm: (path: string) => Promise<BrowseResult<{ path: string }>>,
+  ): Promise<string | null>;
+  /** The "import the current work?" question with the counts (default on). */
+  askImport(summary: ImportSummary): Promise<ProjectImportAnswer>;
+};
+
 export type ProjectFlowDeps = {
-  api: Pick<ProjectApi, 'choose' | 'chooseImport' | 'switchTo'>;
+  api: Pick<ProjectApi, 'choose' | 'confirmChoice' | 'chooseImport' | 'switchTo'>;
+  ui: ProjectFlowUi;
   prepare(): Promise<boolean>;
   onError(message: string): void;
   guard: ProjectFlowGuard;
@@ -87,7 +110,7 @@ export type ProjectFlow =
   | { command: 'project.sample' };
 
 /**
- * One File-menu action: the dialog first (cancelling changes nothing, Play keeps running), then
+ * One File-menu action: the folder browser first (cancelling changes nothing, Play keeps running), then
  * the preparation, then main creates / opens and relaunches. Resolves to the error message of a
  * failed switch (also passed to `onError`), else null.
  */
@@ -106,13 +129,25 @@ export async function runProjectFlow(
           : null;
     let path: string | null = flow.command === PROJECT_COMMANDS.openRecent ? flow.path : null;
     if (choice) {
-      path = await d.api.choose(choice);
+      const start = await d.api.choose(choice);
+      path =
+        start.mode === 'hook'
+          ? start.path // an e2e build answered
+          : await d.ui.pickFolder(choice, start.start, start.places, (p) =>
+              d.api.confirmChoice(choice, p),
+            );
       if (path === null) return null;
     }
     // PJ04: New Project may offer to import the current work (asked before Play stops; cancel = nothing happens)
     let importWork = false;
     if (choice === 'new') {
-      const a = await d.api.chooseImport();
+      const ask = await d.api.chooseImport();
+      const a =
+        ask.mode === 'none'
+          ? { import: false }
+          : ask.mode === 'hook'
+            ? ask.answer
+            : await d.ui.askImport(ask.summary);
       if (a === 'cancel') return null;
       importWork = a.import;
     }

@@ -5,6 +5,7 @@ import { CHANNELS } from '../shared/channels';
 import { isPanelId } from '../shared/panels';
 import { isProjectMenuRequest } from '../shared/project-switch';
 import { createProjectApi } from './project';
+import { createChromeApi } from './chrome';
 import type { CompileRequest, CompileResponse } from '../shared/compiler-protocol';
 import type { PreloadApi } from '../shared/preload-api';
 import { ENGINE_LINK_DOWN_TAG, ENGINE_PORT_TAG, roleFromSearch } from '../shared/app-windows';
@@ -106,6 +107,7 @@ const full: PreloadApi = {
   assets: createAssetsApi(ipcRenderer),
   scene: createSceneApi(ipcRenderer),
   project: createProjectApi(ipcRenderer),
+  chrome: createChromeApi(ipcRenderer),
   playSettings: {
     get: () => ipcRenderer.invoke(CHANNELS.playSettingsGet) as Promise<PlaySettings>,
     set: (s) =>

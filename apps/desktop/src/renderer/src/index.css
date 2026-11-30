@@ -14,28 +14,25 @@ body,
  * U11: the editor header doubles as the title bar. The system buttons' width is reserved from
  * <html data-titlebar> (set in main.tsx from the window's `?titlebar=` query; shared/title-bar.ts
  * has the numbers). macOS: a spacer at the header's left (first row only when the header wraps);
- * Windows: padding at the right (every row, the overlay sits over the first). The empty header
- * drags the window; everything interactive does not.
+ * the empty header drags the window; everything interactive does not. UI04: Windows / Linux are
+ * frameless with their own designed title bar above the header (chrome/TitleBar.tsx), so the
+ * header reserves nothing there and does not drag.
  */
 :root {
   --titlebar-left: 0px;
-  --titlebar-right: 0px;
 }
 html[data-titlebar='mac'] {
   --titlebar-left: 78px;
 }
-html[data-titlebar='win'] {
-  --titlebar-right: 140px;
-}
 .app-titlebar {
-  padding-right: calc(0.5rem + var(--titlebar-right));
+  padding-right: 0.5rem;
 }
 .app-titlebar-spacer {
   width: var(--titlebar-left);
   flex: none;
   align-self: stretch;
 }
-html:not([data-titlebar='none']) .app-titlebar {
+html[data-titlebar='mac'] .app-titlebar {
   -webkit-app-region: drag;
   user-select: none;
 }

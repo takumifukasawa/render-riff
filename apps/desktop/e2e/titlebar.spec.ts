@@ -1,4 +1,4 @@
-// U11 (decision 0013 addendum): the editor header doubles as the title bar. The app runs in
+// U11 (decision 0013 addendum): the editor header doubles as the title bar on macOS (UI04: Windows / Linux get their own designed bar, window-chrome.spec.ts). The app runs in
 // background mode here (frameless off-screen, no system buttons), so the page is told which
 // buttons it would have by setting `<html data-titlebar>` (what main.tsx does from the window's
 // `?titlebar=` query in foreground). That checks what only the page owns: the reserved width, the
@@ -11,7 +11,7 @@ import { toLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
-const setKind = (p: Page, kind: 'none' | 'mac' | 'win') =>
+const setKind = (p: Page, kind: 'none' | 'mac' | 'win' | 'linux') =>
   p.evaluate((k) => {
     document.documentElement.dataset['titlebar'] = k;
   }, kind);
@@ -93,29 +93,35 @@ for (const layout of ['production', 'show'] as const) {
   });
 }
 
-test('Windows: the header reserves the overlay width on the right, wrapped or not', async ({
-  hook,
-}) => {
-  const { editor } = hook;
-  await setKind(editor, 'win');
-  try {
-    for (const layout of ['production', 'show'] as const) {
-      await toLayout(editor, layout);
-      for (const width of [1440, 760]) {
-        await setWidth(hook, width);
-        const { out, width: hw } = await rects(editor);
-        for (const o of out)
-          expect(o.r, `${layout} ${width} ${o.id}`).toBeLessThanOrEqual(hw - 140 + 0.5);
-        expect(await region(editor, 'header')).toBe('drag');
-        expect(await region(editor, 'header-restart')).toBe('no-drag');
+for (const kind of ['win', 'linux'] as const) {
+  test(`${kind}: the frameless window has its own title bar (UI04), the header reserves nothing and does not drag`, async ({
+    hook,
+  }) => {
+    const { editor } = hook;
+    await setKind(editor, kind);
+    try {
+      await expect(editor.getByTestId('titlebar')).toBeVisible();
+      await expect(editor.getByTestId('header-inset')).toBeHidden();
+      expect(await region(editor, 'titlebar')).toBe('drag');
+      expect(await region(editor, 'header')).not.toBe('drag');
+      for (const layout of ['production', 'show'] as const) {
+        await toLayout(editor, layout);
+        for (const width of [1440, 760]) {
+          await setWidth(hook, width);
+          const { out, width: hw } = await rects(editor);
+          for (const o of out)
+            expect(o.r, `${layout} ${width} ${o.id}`).toBeLessThanOrEqual(hw + 0.5);
+          expect(await region(editor, 'header-restart')).toBe('no-drag');
+        }
       }
+    } finally {
+      await setWidth(hook, 1280);
+      await setKind(editor, 'none');
+      await toLayout(editor, 'production');
     }
-  } finally {
-    await setWidth(hook, 1280);
-    await setKind(editor, 'none');
-    await toLayout(editor, 'production');
-  }
-});
+    await expect(editor.getByTestId('titlebar')).toHaveCount(0);
+  });
+}
 
 test('narrow macOS Show: the wrapped header keeps row one clear of the lights, targets stay >= 32 px', async ({
   hook,

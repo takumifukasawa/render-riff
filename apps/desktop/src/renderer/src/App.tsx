@@ -51,6 +51,7 @@ import { LoadScreen } from './ui/LoadScreen';
 import { appendConsoleLog, getConsoleLog } from './console/console-log';
 import { applyEntry, startConsoleFeeds } from './console/feeds';
 import { Header } from './header/Header';
+import { TitleBar } from './chrome/TitleBar';
 import { CommandPalette } from './palette/CommandPalette';
 import { useSketchFile, type Notice } from './ui/useSketchFile';
 import {
@@ -69,6 +70,7 @@ import { ProjectPanel } from './project/ProjectPanel';
 import { useProjectCommands, runPageProjectFlow } from './projects/project-commands';
 import { useSceneFileCommands } from './scene/scene-commands';
 import { ProjectPicker } from './projects/ProjectPicker';
+import { ProjectDialogs } from './projects/ProjectDialogs';
 import { useProject } from './projects/use-project';
 
 const NOTICE_MS = 3000;
@@ -453,6 +455,8 @@ export function App() {
       // P404 (decision 0015 Q112): tinted header + panel frames while playing (dock.css)
       data-playing={playing ? 'true' : 'false'}
     >
+      {/* UI04: Windows / Linux draw their own title bar (frameless window); null elsewhere */}
+      <TitleBar />
       {ui.state && <Header layout={ui.state.active} projectName={project.info?.name ?? ''} />}
       {/* V01 (decision 0013: always visible): outside the dock, so no tab state hides it */}
       {project.info?.showPicker && (
@@ -462,6 +466,8 @@ export function App() {
           onRemove={project.removeRecent}
         />
       )}
+      {/* UI04: the in-app folder browser and the import question (no OS dialogs) */}
+      <ProjectDialogs />
       <ErrorStrip
         diagnostics={diagnostics}
         text={textFunctionSessions(sessions, active.id)}

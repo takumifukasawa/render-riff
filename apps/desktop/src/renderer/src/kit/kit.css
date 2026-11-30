@@ -241,6 +241,11 @@ body {
   min-width: 11rem;
   padding: var(--vj-space-1) 0;
 }
+.rr-menu-sep {
+  height: 1px;
+  margin: var(--vj-space-1) 0;
+  background: var(--vj-panel-border);
+}
 .rr-menu-key {
   color: var(--vj-panel-fg-muted);
 }
@@ -536,4 +541,54 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--vj-space-2);
+}
+
+/* dialog (UI04): a modal designed window; the backdrop sits under popups (z 70) */
+.rr-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--vj-backdrop);
+}
+.rr-dialog {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: var(--vj-dialog-w);
+  max-width: 92vw;
+  max-height: 88vh;
+  border: 1px solid var(--vj-panel-border);
+  border-radius: var(--vj-radius-lg);
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+  box-shadow: var(--vj-shadow-pop);
+  font-size: var(--vj-text-size);
+  outline: none;
+}
+.rr-dialog[data-size='lg'] {
+  width: var(--vj-dialog-w-lg);
+}
+.rr-dialog-title {
+  margin: 0;
+  padding: var(--vj-space-3) var(--vj-space-3) var(--vj-space-2);
+  color: var(--vj-fg);
+  font-size: var(--vj-text-size-lg);
+  font-weight: 600;
+}
+.rr-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+  min-height: 0;
+  padding: 0 var(--vj-space-3) var(--vj-space-3);
+}
+.rr-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--vj-space-2);
+  padding: var(--vj-space-2) var(--vj-space-3);
+  border-top: 1px solid var(--vj-panel-border);
 }

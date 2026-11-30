@@ -17,6 +17,18 @@ describe('scanSource', () => {
     expect(rules('if (window.confirm("sure?")) {}')).toEqual(['dialog']);
     expect(rules('globalThis.alert("x"); window.prompt("y");')).toEqual(['dialog', 'dialog']);
   });
+  it('UI04: finds the Electron dialogs of main (open / save / message box, Sync too)', () => {
+    expect(rules('await dialog.showOpenDialog(win, o);')).toEqual(['mainDialog']);
+    expect(rules('dialog.showSaveDialog(o); dialog.showMessageBox(o);')).toEqual([
+      'mainDialog',
+      'mainDialog',
+    ]);
+    expect(rules('dialog.showOpenDialogSync(o); dialog.showErrorBox("a", "b");')).toEqual([
+      'mainDialog',
+      'mainDialog',
+    ]);
+    expect(rules('const showOpenDialog = 1; other.showOpenDialog(); dialog.other();')).toEqual([]);
+  });
   it('leaves text inputs, component props, svg <title> elements and other calls alone', () => {
     expect(rules('const a = <input type="text" />;')).toEqual([]);
     expect(rules('const a = <input type={kind} />;')).toEqual([]);

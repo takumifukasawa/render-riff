@@ -7,6 +7,7 @@ import { useState, type ReactNode } from 'react';
 import {
   Button,
   Checkbox,
+  Dialog,
   DropdownMenu,
   FieldRow,
   IconButton,
@@ -59,6 +60,7 @@ export function Gallery() {
   const [ran, setRan] = useState('');
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
   const [notice, setNotice] = useState<'ask' | 'error' | null>('ask');
+  const [dialog, setDialog] = useState(false);
   return (
     <main className="rr-gallery" data-testid="kit-gallery">
       <h1>UI kit gallery</h1>
@@ -270,6 +272,30 @@ export function Gallery() {
                   : [{ label: 'Dismiss', onClick: () => setNotice(null) }]
               }
             />
+          )}
+        </Card>
+        <Card title="Dialog (modal; Escape closes, Tab stays inside)">
+          <Row>
+            <Button data-testid="gallery-dialog-open" onClick={() => setDialog(true)}>
+              Open dialog
+            </Button>
+          </Row>
+          {dialog && (
+            <Dialog
+              title="Dialog"
+              testId="gallery-dialog"
+              onClose={() => setDialog(false)}
+              footer={
+                <>
+                  <Button onClick={() => setDialog(false)}>Cancel</Button>
+                  <Button variant="primary" data-autofocus onClick={() => setDialog(false)}>
+                    OK
+                  </Button>
+                </>
+              }
+            >
+              <p>A designed modal window over the app.</p>
+            </Dialog>
           )}
         </Card>
         <Card title="ScrollArea (designed scrollbar)">

@@ -18,6 +18,7 @@ import { isPlaying } from '../play/play-mode';
 import { pageFlowErrors, setFlowError } from './flow-error';
 import { flushEditorScene } from '../scene/scene-boot';
 import { askScene } from '../scene/scene-notice';
+import { pageProjectDialogs, projectFlowUi } from './project-dialogs';
 import {
   createProjectFlowGuard,
   prepareProjectSwitch,
@@ -61,6 +62,7 @@ export function runPageProjectFlow(
   return runProjectFlow(
     {
       api,
+      ui: projectFlowUi(pageProjectDialogs),
       guard: flowGuard,
       prepare: () => prepareProjectSwitch(pageSwitchDeps(unsavedCode)),
       onError: (message) => {

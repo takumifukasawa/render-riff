@@ -1,0 +1,56 @@
+/* The designed title bar (UI04): tokens only (styles/vj-tokens.css), controls are kit parts. */
+.rr-titlebar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--vj-titlebar-h);
+  border-bottom: 1px solid var(--vj-panel-border);
+  background: var(--vj-panel-header);
+  color: var(--vj-panel-fg);
+  font-size: var(--vj-text-size);
+  user-select: none;
+  -webkit-app-region: drag;
+}
+.rr-titlebar-name {
+  padding: 0 var(--vj-space-3);
+  color: var(--vj-fg);
+  font-weight: 600;
+}
+.rr-titlebar-menus {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-1);
+}
+.rr-titlebar-menus .rr-btn,
+.rr-captions {
+  -webkit-app-region: no-drag;
+}
+.rr-titlebar-menus .rr-btn[aria-expanded='true'] {
+  background: var(--vj-control-hover);
+}
+.rr-titlebar-drag {
+  flex: 1;
+  align-self: stretch;
+}
+.rr-captions {
+  display: flex;
+  align-self: stretch;
+}
+.rr-caption {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--vj-caption-w);
+  border: 0;
+  background: transparent;
+  color: var(--vj-panel-fg);
+  cursor: default;
+}
+.rr-caption:hover {
+  background: var(--vj-control-hover);
+}
+.rr-caption[data-kind='close']:hover {
+  background: var(--vj-caption-close-hover);
+  color: var(--vj-control-on-fg);
+}

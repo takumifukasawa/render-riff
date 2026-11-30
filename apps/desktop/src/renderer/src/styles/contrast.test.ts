@@ -95,4 +95,10 @@ describe('operator UI contrast (decision 0013)', () => {
       3,
     );
   });
+  it('UI04 caption close hover: white text >= 4.5:1; panel-fg text on --vj-control-hover >= 4.5:1', () => {
+    expect(contrast(token('control-on-fg'), token('caption-close-hover'))).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(contrast(token('panel-fg'), token('control-hover'))).toBeGreaterThanOrEqual(4.5);
+  });
 });

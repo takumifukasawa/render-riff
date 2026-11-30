@@ -65,9 +65,6 @@
       "title": 5,
       "select": 1
     },
-    "apps/desktop/src/renderer/src/projects/ProjectPicker.tsx": {
-      "title": 2
-    },
     "apps/desktop/src/renderer/src/scene-view/SceneViewPanel.tsx": {
       "title": 9,
       "select": 2,
