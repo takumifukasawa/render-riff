@@ -1,5 +1,6 @@
 import type { IpcRenderer } from 'electron';
 import { CHANNELS } from '../shared/channels';
+import type { BrowseResult, ChooseStart, FolderListing } from '../shared/folder-browse';
 import type { ProjectApi, ProjectFilesApi } from '../shared/preload-api';
 import type {
   ProjectFileResult,
@@ -9,7 +10,7 @@ import type {
 import type { ProjectRenameResult } from '../shared/project-rename-refs';
 import {
   isRecentProjectList,
-  type ProjectImportAnswer,
+  type ImportAsk,
   type ProjectInfo,
   type RecentProject,
 } from '../shared/project-switch';
@@ -19,8 +20,22 @@ export function createProjectApi(ipc: IpcRenderer): ProjectApi {
   return {
     info: () => ipc.invoke(CHANNELS.projectInfo) as Promise<ProjectInfo>,
     recent: () => ipc.invoke(CHANNELS.projectRecent) as Promise<RecentProject[]>,
-    choose: (kind) => ipc.invoke(CHANNELS.projectChoose, kind) as Promise<string | null>,
-    chooseImport: () => ipc.invoke(CHANNELS.projectChooseImport) as Promise<ProjectImportAnswer>,
+    choose: (kind) => ipc.invoke(CHANNELS.projectChoose, kind) as Promise<ChooseStart>,
+    confirmChoice: (kind, path) =>
+      ipc.invoke(CHANNELS.projectChooseConfirm, kind, path) as Promise<
+        BrowseResult<{ path: string }>
+      >,
+    browse: {
+      list: (path, showHidden) =>
+        ipc.invoke(CHANNELS.projectBrowseList, path, showHidden) as Promise<
+          BrowseResult<{ listing: FolderListing }>
+        >,
+      create: (parent, name) =>
+        ipc.invoke(CHANNELS.projectBrowseCreate, parent, name) as Promise<
+          BrowseResult<{ path: string }>
+        >,
+    },
+    chooseImport: () => ipc.invoke(CHANNELS.projectChooseImport) as Promise<ImportAsk>,
     switchTo: (target) => ipc.invoke(CHANNELS.projectSwitch, target) as Promise<void>,
     clearRecent: () => ipc.invoke(CHANNELS.projectClearRecent) as Promise<RecentProject[]>,
     removeRecent: (path) =>

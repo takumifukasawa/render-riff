@@ -1,14 +1,20 @@
-import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
-import { isAbsolute } from 'node:path';
+import { app, ipcMain } from 'electron';
+import { dirname, isAbsolute } from 'node:path';
 import { CHANNELS } from '../shared/channels';
+import type { ChooseStart } from '../shared/folder-browse';
 import {
-  formatImportSummary,
   isProjectSwitch,
-  type ImportSummary,
+  type ImportAsk,
   type ProjectChoice,
-  type ProjectImportAnswer,
   type RecentProject,
 } from '../shared/project-switch';
+import {
+  checkNewTarget,
+  checkOpenTarget,
+  createFolder,
+  defaultPlaces,
+  listFolders,
+} from './folder-browse';
 import { guardedHandle } from './ipc-guard';
 import {
   importOffer,
@@ -29,14 +35,14 @@ import {
 } from './projects-file';
 
 /**
- * Project IPC (PJ02, decision 0016): which project is open, the recent list, the native folder
- * dialogs and the switch (which relaunches the app). Editor role only (the output window never
+ * Project IPC (PJ02, decision 0016): which project is open, the recent list, the in-app folder
+ * browser's file access and the switch (which relaunches the app). Editor role only (the output window never
  * opens projects). The renderer flushes the scene autosave and stops Play BEFORE it calls
  * `projectSwitch` (renderer/src/projects/); `projectChoose` is only the dialog, so cancelling it
  * changes nothing.
  */
 
-/** e2e builds only (RENDER_RIFF_E2E, unpackaged): the native dialog cannot be driven, so a test sets the answers. */
+/** e2e builds only (RENDER_RIFF_E2E, unpackaged): a test may set the answers (`__renderRiffProjectDialogs`) instead of driving the in-app browser; unset = the real browser. */
 type DialogHook = {
   new?: string | null;
   open?: string | null;
@@ -45,56 +51,42 @@ type DialogHook = {
 };
 const testHook = (): DialogHook | null =>
   !app.isPackaged && process.env['RENDER_RIFF_E2E'] === '1'
-    ? ((globalThis as { __renderRiffProjectDialogs?: DialogHook }).__renderRiffProjectDialogs ?? {})
+    ? ((globalThis as { __renderRiffProjectDialogs?: DialogHook }).__renderRiffProjectDialogs ??
+      null) // unset = the real in-app browser (e2e/project-picker.spec.ts)
     : null;
 
-async function chooseFolder(kind: ProjectChoice, e: IpcMainInvokeEvent): Promise<string | null> {
+/**
+ * UI04 (decision 0017): Open / New Project choose their folder in the editor's own folder browser,
+ * not an OS dialog. `project:choose` only says where the browser starts (the last used parent, else
+ * the last project's parent, else home); the browser lists folders through `project:browse-list`;
+ * `project:choose-confirm` checks the folder and records it as this flow's answer (what
+ * `project:switch` accepts). An e2e build answers `project:choose` from the test hook instead.
+ */
+async function chooseStart(
+  kind: ProjectChoice,
+  lastParent: string | null,
+  chosen: ChosenFolders,
+): Promise<ChooseStart> {
   const hook = testHook();
-  if (hook) return hook[kind] ?? null; // never open a real dialog under e2e
-  const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
-  if (kind === 'new') {
-    // one dialog gives the parent folder and the name: the chosen path is the new project folder
-    const opts = {
-      title: 'New Project',
-      message: 'Choose where to create the project folder, and name it',
-      nameFieldLabel: 'Project name',
-      buttonLabel: 'Create Project',
-      properties: ['createDirectory', 'showOverwriteConfirmation'],
-    } satisfies Electron.SaveDialogOptions;
-    const r = await (win ? dialog.showSaveDialog(win, opts) : dialog.showSaveDialog(opts));
-    return r.canceled || !r.filePath ? null : r.filePath;
-  }
-  const opts = {
-    title: 'Open Project',
-    message: 'Choose a project folder',
-    buttonLabel: 'Open Project',
-    properties: ['openDirectory', 'createDirectory'],
-  } satisfies Electron.OpenDialogOptions;
-  const r = await (win ? dialog.showOpenDialog(win, opts) : dialog.showOpenDialog(opts));
-  return r.canceled ? null : (r.filePaths[0] ?? null);
+  if (hook) return { mode: 'hook', path: (chosen[kind] = hook[kind] ?? null) }; // no browser under e2e
+  const places = await defaultPlaces();
+  const last = readProjectsSync(projectsPath(app.getPath('userData'))).last;
+  for (const c of [lastParent, last ? dirname(last) : null])
+    if (c && (await checkOpenTarget(c)).ok) return { mode: 'picker', start: c, places };
+  return { mode: 'picker', start: places[0]!.path, places };
 }
 
-/** PJ04: the import question: a native confirm with a default-on checkbox and the counts. */
-async function askImport(
-  summary: ImportSummary,
-  e: IpcMainInvokeEvent,
-): Promise<ProjectImportAnswer> {
+/** PJ04 / UI04: the import question's counts (asked in the editor), nothing, or the e2e answer. */
+async function importAsk(): Promise<ImportAsk> {
+  const summary = await importOffer();
+  if (summary.total === 0) return { mode: 'none' };
   const hook = testHook();
-  if (hook) return hook.import === null ? 'cancel' : { import: hook.import ?? true };
-  const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
-  const opts = {
-    type: 'question',
-    title: 'New Project',
-    message: 'Import the current work into the new project?',
-    detail: `The new project starts from the sample. Files found in the current folder:\n\n${formatImportSummary(summary)}\n\nNothing is moved or deleted from the current folder.`,
-    buttons: ['Create Project', 'Cancel'],
-    defaultId: 0,
-    cancelId: 1,
-    checkboxLabel: 'Import the current work into the new project',
-    checkboxChecked: true,
-  } satisfies Electron.MessageBoxOptions;
-  const r = await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts));
-  return r.response === 1 ? 'cancel' : { import: r.checkboxChecked };
+  if (hook)
+    return {
+      mode: 'hook',
+      answer: hook.import === null ? 'cancel' : { import: hook.import ?? true },
+    };
+  return { mode: 'ask', summary };
 }
 
 /** RV01: async (bounded probes): a hung mount in the list never blocks main. */
@@ -146,24 +138,52 @@ export function registerProjectIpc(onRecentChanged: () => void): void {
   };
   guardedHandle(ipcMain, CHANNELS.projectInfo, () => projectInfo(), editor);
   guardedHandle(ipcMain, CHANNELS.projectRecent, () => readRecentProjects(), editor);
+  let lastParent: string | null = null; // the folder the browser opens at next (UI04)
   guardedHandle(
     ipcMain,
     CHANNELS.projectChoose,
-    (e, kind: unknown) => {
+    (_e, kind: unknown) => {
       if (kind !== 'new' && kind !== 'open') throw new Error('invalid project choice');
-      return chooseFolder(kind, e).then((folder) => (chosen[kind] = folder));
+      return chooseStart(kind, lastParent, chosen);
     },
     editor,
   );
   guardedHandle(
     ipcMain,
-    CHANNELS.projectChooseImport,
-    async (e): Promise<ProjectImportAnswer> => {
-      const summary = await importOffer();
-      return summary.total === 0 ? { import: false } : askImport(summary, e);
+    CHANNELS.projectChooseConfirm,
+    async (_e, kind: unknown, path: unknown) => {
+      if (kind !== 'new' && kind !== 'open') throw new Error('invalid project choice');
+      if (typeof path !== 'string') throw new Error('invalid project folder');
+      const r = await (kind === 'new' ? checkNewTarget(path) : checkOpenTarget(path));
+      if (r.ok) {
+        chosen[kind] = r.path;
+        lastParent = dirname(r.path);
+      }
+      return r;
     },
     editor,
   );
+  guardedHandle(
+    ipcMain,
+    CHANNELS.projectBrowseList,
+    (_e, path: unknown, showHidden: unknown) => {
+      if (typeof path !== 'string' || typeof showHidden !== 'boolean')
+        throw new Error('invalid folder listing');
+      return listFolders(path, { showHidden });
+    },
+    editor,
+  );
+  guardedHandle(
+    ipcMain,
+    CHANNELS.projectBrowseCreate,
+    (_e, parent: unknown, name: unknown) => {
+      if (typeof parent !== 'string' || typeof name !== 'string')
+        throw new Error('invalid folder name');
+      return createFolder(parent, name);
+    },
+    editor,
+  );
+  guardedHandle(ipcMain, CHANNELS.projectChooseImport, () => importAsk(), editor);
   guardedHandle(
     ipcMain,
     CHANNELS.projectSwitch,

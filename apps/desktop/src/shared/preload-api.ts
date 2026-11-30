@@ -22,9 +22,11 @@ import type {
 } from './project-files';
 import type { ProjectTreeListing } from './project-tree';
 import type { UiLayoutState } from './ui-layout';
+import type { AppMenuModel } from './app-menu';
+import type { BrowseResult, ChooseStart, FolderListing } from './folder-browse';
 import type {
+  ImportAsk,
   ProjectChoice,
-  ProjectImportAnswer,
   ProjectInfo,
   ProjectMenuRequest,
   ProjectSwitch,
@@ -131,15 +133,23 @@ export interface ProjectApi {
   info(): Promise<ProjectInfo>;
   recent(): Promise<RecentProject[]>;
   /**
-   * The native folder dialog (`new`: parent folder + name in one save dialog; `open`: an existing
-   * folder). null = cancelled. Nothing is created or switched yet.
+   * Start Open / New Project: where the in-app folder browser opens (UI04, decision 0017; no OS
+   * dialog). An e2e build answers at once (`mode: 'hook'`). Nothing is created or switched yet.
    */
-  choose(kind: ProjectChoice): Promise<string | null>;
+  choose(kind: ProjectChoice): Promise<ChooseStart>;
   /**
-   * PJ04: after `choose('new')`, ask whether to import the current work (a native confirm with
-   * the counts, default on). `{ import: false }` without a dialog when nothing is offered.
+   * UI04: check the folder the browser's "Choose" picked (Open: an existing folder; New: a new or
+   * empty folder) and record it as this flow's answer, the only folder `switchTo` then takes.
+   * Resolves the canonical path, or why it cannot be used (shown inside the browser).
    */
-  chooseImport(): Promise<ProjectImportAnswer>;
+  confirmChoice(kind: ProjectChoice, path: string): Promise<BrowseResult<{ path: string }>>;
+  /** UI04: the in-app folder browser's file listing (editor only; one folder per call). */
+  browse: FolderBrowseApi;
+  /**
+   * PJ04: after `choose('new')`, whether to ask about importing the current work: the counts to
+   * show (asked in the editor, UI04), nothing to ask, or an e2e answer.
+   */
+  chooseImport(): Promise<ImportAsk>;
   /** Create (new) / open and relaunch the app into the project. Resolves just before the relaunch. */
   switchTo(target: ProjectSwitch): Promise<void>;
   /** Forget every recent project (the project that opens at start is kept). */
@@ -150,6 +160,29 @@ export interface ProjectApi {
   onRecentChanged(cb: (recent: RecentProject[]) => void): () => void;
   /** PB02: the Project panel's file operations (main writes; paths relative to the project). */
   files: ProjectFilesApi;
+}
+
+/**
+ * UI04 (decision 0017): the editor's designed title bar on Windows / Linux (frameless window).
+ * Editor window only; main acts on the sender's own window.
+ */
+export interface ChromeApi {
+  minimize(): Promise<void>;
+  toggleMaximize(): Promise<void>;
+  close(): Promise<void>;
+  isMaximized(): Promise<boolean>;
+  /** The installed application menu as data (File / Edit / View / Window). */
+  menuModel(): Promise<AppMenuModel>;
+  /** Run the item at a path of the model; resolves whether it ran (separators / submenus never run). */
+  runMenu(path: number[]): Promise<boolean>;
+  /** The window was maximised / restored. Returns unsubscribe. */
+  onMaximizedChanged(cb: (maximized: boolean) => void): () => void;
+}
+
+/** UI04: list / create folders for the in-app folder browser. Results carry a reason, never throw. */
+export interface FolderBrowseApi {
+  list(path: string, showHidden: boolean): Promise<BrowseResult<{ listing: FolderListing }>>;
+  create(parent: string, name: string): Promise<BrowseResult<{ path: string }>>;
 }
 
 /**
@@ -308,4 +341,6 @@ export interface PreloadApi {
   playSettings?: PlaySettingsApi;
   /** Editor window only (PJ02). */
   project?: ProjectApi;
+  /** Editor window only (UI04): the designed title bar's window buttons and menu. */
+  chrome?: ChromeApi;
 }

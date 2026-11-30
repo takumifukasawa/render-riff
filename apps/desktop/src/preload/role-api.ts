@@ -15,6 +15,7 @@ export function apiForRole(role: AppRole, full: PreloadApi): PreloadApi {
     delete output.scene; // the editor owns the authored scene (SC01, decision 0014)
     delete output.playSettings; // the editor owns the Play state (P404)
     delete output.project; // the editor owns opening / switching projects (PJ02)
+    delete output.chrome; // the editor's own title bar (UI04)
     return output;
   }
   const editor = { ...full };

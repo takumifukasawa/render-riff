@@ -103,6 +103,16 @@ export type ProjectSwitch =
 export type ProjectImportAnswer = 'cancel' | { import: boolean };
 
 /**
+ * UI04: what `project.chooseImport` answers now that the question is asked in the editor (an in-app
+ * dialog, decision 0017): `none` = nothing to offer (no dialog), `hook` = an e2e build answered it,
+ * `ask` = show the question with these counts.
+ */
+export type ImportAsk =
+  | { mode: 'none' }
+  | { mode: 'hook'; answer: ProjectImportAnswer }
+  | { mode: 'ask'; summary: ImportSummary };
+
+/**
  * RV01: which bound of the import scan was hit (main/project-import.ts IMPORT_LIMITS): the folder
  * walk (too many entries / too deep), the file count or the total size.
  */

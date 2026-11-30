@@ -106,6 +106,16 @@
   --vj-field-label-w: minmax(6.5rem, 38%);
   --vj-scrollbar-w: 10px;
   --vj-shadow-pop: 0 4px 12px rgb(0 0 0 / 0.5);
+  /* UI04 dialog and window chrome (the title bar, the folder browser): sizes by role */
+  --vj-backdrop: rgb(0 0 0 / 0.7);
+  --vj-dialog-w: 28rem;
+  --vj-dialog-w-lg: 40rem;
+  --vj-text-size-lg: 14px;
+  --vj-titlebar-h: 32px;
+  --vj-caption-w: 46px;
+  --vj-picker-list-h: 16rem;
+  /* the close caption button's hover (white on it >= 4.5:1: styles/contrast.test.ts) */
+  --vj-caption-close-hover: #c42b1c;
 }
 
 @theme inline {

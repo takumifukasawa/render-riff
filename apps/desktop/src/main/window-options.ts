@@ -1,4 +1,4 @@
-import { TITLE_BAR_OVERLAY, TRAFFIC_LIGHT_POSITION, type TitleBarKind } from '../shared/title-bar';
+import { TRAFFIC_LIGHT_POSITION, type TitleBarKind } from '../shared/title-bar';
 
 export type Env = Record<string, string | undefined>;
 
@@ -112,33 +112,37 @@ export function outputFrameOptions(env: Env, platform: string): OutputFrameOptio
 export interface EditorFrameOptions {
   /** BrowserWindow constructor options for the editor's frame (merged under the off-screen ones). */
   options: {
-    titleBarStyle?: 'hidden';
+    titleBarStyle?: 'hiddenInset';
     trafficLightPosition?: { x: number; y: number };
-    titleBarOverlay?: { color: string; symbolColor: string; height: number };
+    frame?: false;
   };
-  /** Which system buttons the page's header makes room for. */
+  /** Which title bar the page draws / makes room for. */
   kind: TitleBarKind;
 }
 
 /**
- * The editor window's frame (U11, decision 0013 addendum): the title bar merges into the app
- * header. macOS foreground: `titleBarStyle: 'hidden'` with the traffic lights centred in the
- * header row; Windows foreground: `hidden` + `titleBarOverlay` in the dark tokens; everything
- * else (Linux, and background mode where the window is frameless off-screen) is untouched.
+ * The editor window's frame (U11 / UI04, decisions 0013 addendum and 0017): the title bar is ours.
+ * - macOS foreground: `titleBarStyle: 'hiddenInset'`, the traffic lights kept (they carry the OS
+ *   window behaviours: full screen, tiling) and centred in the header row, which is the drag area
+ *   (double-click follows the OS setting).
+ * - Windows / Linux foreground: frameless; the page draws the title bar (in-window menu, designed
+ *   minimise / maximise / close through the chrome IPC).
+ * - background mode (agents / e2e), any platform: no frame option at all; the window is frameless
+ *   off-screen through `WindowOptions.offscreen` (a framed window is clamped back onto a display)
+ *   and the page draws no title bar (`kind: 'none'`).
  */
 export function editorFrameOptions(env: Env, platform: string): EditorFrameOptions {
   if (isBackgroundMode(env)) return { options: {}, kind: 'none' };
   if (platform === 'darwin')
     return {
-      options: { titleBarStyle: 'hidden', trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION } },
+      options: {
+        titleBarStyle: 'hiddenInset',
+        trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION },
+      },
       kind: 'mac',
     };
-  if (platform === 'win32')
-    return {
-      options: { titleBarStyle: 'hidden', titleBarOverlay: { ...TITLE_BAR_OVERLAY } },
-      kind: 'win',
-    };
-  return { options: {}, kind: 'none' };
+  if (platform === 'win32') return { options: { frame: false }, kind: 'win' };
+  return { options: { frame: false }, kind: 'linux' };
 }
 
 /**
