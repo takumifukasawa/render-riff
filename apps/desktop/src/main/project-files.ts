@@ -9,6 +9,7 @@
  * (`FileOpsHost`), so tests and e2e builds record it instead of touching the user's trash / Finder /
  * clipboard. Plain data + functions; the IPC wiring is project-files-ipc.ts.
  */
+import type { Stats } from 'node:fs';
 import { lstat, mkdir, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -18,6 +19,7 @@ import {
   PROTECTED_PROJECT_FILE,
   SHADER_EXTENSION,
   depthProblem,
+  isProjectFilePath,
   isProjectRelPath,
   isWithin,
   joinPath,
@@ -51,6 +53,18 @@ export type FileOpsHost = {
 };
 
 const fail = (reason: string) => ({ ok: false as const, reason });
+const RENAME_PROJECT_FILE = 'the project file cannot be renamed';
+const TRASH_PROJECT_FILE = 'the project file cannot be moved to the trash';
+
+/**
+ * PF01: `st` (an lstat result) is the project's own project.json, whatever the path spelled
+ * (another case, a hard link): the same inode on the same device. The string checks catch the
+ * usual spellings first with a clearer reason; this is the backstop.
+ */
+async function isProjectFileEntry(root: string, st: Stats): Promise<boolean> {
+  const pj = await lstat(join(root, PROTECTED_PROJECT_FILE)).catch(() => null);
+  return pj !== null && pj.ino === st.ino && pj.dev === st.dev;
+}
 
 /**
  * PB04: why `path` may not be renamed / trashed because of the open scene (the file itself or a
@@ -138,7 +152,7 @@ export async function renameItem(
 ): Promise<ProjectFileResult> {
   if (!isProjectRelPath(path)) throw new Error('invalid project path');
   if (typeof name !== 'string') throw new Error('invalid name');
-  if (path === PROTECTED_PROJECT_FILE) return fail('the project file cannot be renamed');
+  if (isProjectFilePath(path)) return fail(RENAME_PROJECT_FILE);
   const open = await openSceneProblem(host, path);
   if (open) return fail(open);
   const problem = nameProblem(name);
@@ -152,6 +166,7 @@ export async function renameItem(
   const st = await lstat(from).catch(() => null);
   if (!st) return fail(`${path} does not exist any more`);
   if (st.isSymbolicLink()) return fail(`${path} is a link (not listed in the project)`);
+  if (await isProjectFileEntry(host.root, st)) return fail(RENAME_PROJECT_FILE);
   const dest = projectPath(host.root, ...segs(to));
   await assertRealInside(host.root, dest);
   const there = await lstat(dest).catch(() => null);
@@ -176,8 +191,7 @@ export async function trashItems(host: FileOpsHost, paths: unknown): Promise<Pro
   )
     throw new Error('invalid project paths');
   const list = [...new Set(paths as string[])];
-  if (list.some((p) => p === PROTECTED_PROJECT_FILE))
-    return fail('the project file cannot be moved to the trash');
+  if (list.some((p) => isProjectFilePath(p))) return fail(TRASH_PROJECT_FILE);
   for (const p of list) {
     const open = await openSceneProblem(host, p);
     if (open) return fail(open);
@@ -188,6 +202,7 @@ export async function trashItems(host: FileOpsHost, paths: unknown): Promise<Pro
     const a = await resolveRel(host.root, p);
     const st = await lstat(a).catch(() => null);
     if (!st) return fail(`${p} does not exist any more`);
+    if (await isProjectFileEntry(host.root, st)) return fail(TRASH_PROJECT_FILE);
     abs.push(a);
   }
   const done: string[] = [];

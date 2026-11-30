@@ -1,5 +1,6 @@
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -155,6 +156,27 @@ describe('Rename', () => {
     expect(existsSync(join(outside, 'secret.txt'))).toBe(true);
   });
 
+  it('PF01: project.json is refused under any case and as a Windows alias', async () => {
+    for (const p of ['Project.json', 'PROJECT.JSON'])
+      expect(await renameItem(host, p, 'p.json')).toEqual({
+        ok: false,
+        reason: 'the project file cannot be renamed',
+      });
+    for (const p of ['project.json.', 'project.json ', 'project.json:s'])
+      await expect(renameItem(host, p, 'p.json')).rejects.toThrow(/invalid/);
+    expect(existsSync(join(root, 'project.json'))).toBe(true);
+    expect(existsSync(join(root, 'p.json'))).toBe(false);
+  });
+
+  it('PF01: a hard link to project.json is the project file too', async () => {
+    linkSync(join(root, 'project.json'), join(root, 'other.json'));
+    expect(await renameItem(host, 'other.json', 'p.json')).toEqual({
+      ok: false,
+      reason: 'the project file cannot be renamed',
+    });
+    expect(await trashItems(host, ['other.json'])).toMatchObject({ ok: false });
+  });
+
   it('a missing source is a reason, not a throw', async () => {
     expect(await renameItem(host, 'sdf/gone.glsl', 'x.glsl')).toEqual({
       ok: false,
@@ -181,6 +203,17 @@ describe('Delete (to the trash)', () => {
     await expect(trashItems(host, 'sdf')).rejects.toThrow(/invalid/);
     symlinkSync(outside, join(root, 'out'));
     await expect(trashItems(host, ['out/secret.txt'])).rejects.toThrow(/outside the project/);
+    expect(host.trashed).toEqual([]);
+  });
+
+  it('PF01: project.json is refused under any case and as a Windows alias', async () => {
+    expect(await trashItems(host, ['PROJECT.JSON'])).toEqual({
+      ok: false,
+      reason: 'the project file cannot be moved to the trash',
+    });
+    expect(await trashItems(host, ['sdf', 'Project.json'])).toMatchObject({ ok: false });
+    await expect(trashItems(host, ['project.json.'])).rejects.toThrow(/invalid/);
+    await expect(trashItems(host, ['project.json '])).rejects.toThrow(/invalid/);
     expect(host.trashed).toEqual([]);
   });
 

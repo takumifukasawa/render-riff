@@ -59,6 +59,13 @@ describe('fileMenuEntries (PB02)', () => {
     expect(protectedReason('scenes/other.scene.json', 'main')).toBeNull();
   });
 
+  it('PF01: project.json and the open scene are compared ignoring case', () => {
+    expect(protectedReason('PROJECT.JSON', null)).toMatch(/project file/);
+    expect(protectedReason('Project.json', null)).toMatch(/project file/);
+    expect(protectedReason('Scenes/Main.scene.json', 'main')).toMatch(/open in the editor/);
+    expect(protectedReason('SCENES', 'main')).toMatch(/holds the scene/);
+  });
+
   it('a recording (app data): Reveal / Copy Path only', () => {
     const rec = item({
       path: `${RECORDINGS_FOLDER}/take.rrclip`,

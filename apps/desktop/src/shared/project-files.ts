@@ -48,17 +48,35 @@ export function nameProblem(name: unknown): string | null {
   return null;
 }
 
+/** PF01: `path` is the project file, compared ignoring case (macOS / Windows disks). */
+export const isProjectFilePath = (path: string): boolean =>
+  path.toLowerCase() === PROTECTED_PROJECT_FILE;
+
 /**
  * A project-relative path of an existing item: `/`-separated, no empty / `.` / `..` / dot-file
- * segment, no `\`, not absolute. `''` (the project root) only when `root` is allowed. Main still
- * resolves it through `projectPath` + the realpath guard; this only rejects bad payloads early.
+ * segment, no `\`, not absolute. `''` (the project root) only when `root` is allowed. PF01: no
+ * segment Windows resolves to another name (a trailing `.` or space: `project.json.` opens
+ * `project.json`) and no `:` (an NTFS alternate data stream), so a string compare against
+ * project.json / the open scene cannot be bypassed. Main still resolves it through `projectPath` +
+ * the realpath guard; this only rejects bad payloads early.
  */
 export function isProjectRelPath(v: unknown, opts: { root?: boolean } = {}): v is string {
   if (typeof v !== 'string' || v.length > MAX_PATH_LENGTH) return false;
   if (v === '') return opts.root === true;
   if (v.includes('\\') || v.includes('\0') || v.startsWith('/') || /^[A-Za-z]:/.test(v))
     return false;
-  return v.split('/').every((s) => s !== '' && s !== '.' && s !== '..' && !s.startsWith('.'));
+  return v
+    .split('/')
+    .every(
+      (s) =>
+        s !== '' &&
+        s !== '.' &&
+        s !== '..' &&
+        !s.startsWith('.') &&
+        !s.endsWith('.') &&
+        !s.endsWith(' ') &&
+        !s.includes(':'),
+    );
 }
 
 export function isProjectFileTarget(v: unknown): v is ProjectFileTarget {

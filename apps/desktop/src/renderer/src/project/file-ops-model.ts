@@ -18,6 +18,7 @@ import {
 } from '@render-riff/scene';
 import {
   PROTECTED_PROJECT_FILE,
+  isProjectFilePath,
   isWithin,
   joinPath,
   nameProblem,
@@ -62,10 +63,12 @@ export const openSceneFile = (sceneName: string | null): string | null =>
 /** Why the item at `path` may not be renamed / moved to the trash (null = it may). */
 export function protectedReason(path: string, sceneName: string | null): string | null {
   if (path === '') return 'the project folder itself';
-  if (path === PROTECTED_PROJECT_FILE) return 'the project file (project.json) stays as it is';
-  const scene = openSceneFile(sceneName);
-  if (scene !== null && path === scene) return 'the scene open in the editor';
-  if (scene !== null && isWithin(scene, path)) return 'it holds the scene open in the editor';
+  // PF01: ignoring case (macOS / Windows disks are case-insensitive; main checks the same way)
+  if (isProjectFilePath(path)) return 'the project file (project.json) stays as it is';
+  const scene = openSceneFile(sceneName)?.toLowerCase() ?? null;
+  const p = path.toLowerCase();
+  if (scene !== null && p === scene) return 'the scene open in the editor';
+  if (scene !== null && isWithin(scene, p)) return 'it holds the scene open in the editor';
   return null;
 }
 
