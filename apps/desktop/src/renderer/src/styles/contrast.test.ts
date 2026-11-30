@@ -45,6 +45,13 @@ describe('operator UI contrast (decision 0013)', () => {
     // UI02: the warn tone and the ok chip
     ['state-warn-fg', 'state-warn-bg'],
     ['state-ok-fg', 'panel'],
+    // UI03: text over the output picture's dark scrim
+    ['overlay-fg', 'overlay-bg-solid'],
+    // UI03: selected text in a field / panel
+    ['panel-fg', 'control-selection'],
+    ['control-fg', 'control-selection'],
+    ['control-caret', 'panel'],
+    ['control-caret', 'control-bg'],
   ];
   it.each(text)('text --vj-%s on --vj-%s >= 4.5:1', (fg, bg) => {
     expect(contrast(token(fg), token(bg))).toBeGreaterThanOrEqual(4.5);

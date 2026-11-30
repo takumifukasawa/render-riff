@@ -93,6 +93,11 @@
   --vj-control-danger-hover: #c42b1c;
   /* the focus ring (>= 3:1 on --vj-panel, --vj-panel-header, --vj-control-bg) */
   --vj-focus-ring: #93c5fd;
+  /* UI03: the text caret and the text-selection fill of every operator control (panel-fg /
+     control-fg text on the selection >= 4.5:1; the code editor's own --vj-caret / --vj-selection
+     belong to the audience layer) */
+  --vj-control-caret: #ffffff;
+  --vj-control-selection: #2b4d80;
 
   /* ---- colour: surfaces beyond the panel / header / control fills above ---- */
   /* the Scene / Game view's backdrop behind the rendered image */
@@ -101,6 +106,12 @@
   /* the modal dialog's backdrop */
   --vj-surface-backdrop: rgb(0 0 0 / 0.7);
   --vj-surface-drop: rgb(107 114 128 / 0.35);
+  /* UI03: text / readouts drawn over the output picture (HUDs, load screen): a dark scrim and the
+     text on it (>= 4.5:1, styles/contrast.test.ts) */
+  --vj-surface-overlay: rgb(0 0 0 / 0.85);
+  --vj-surface-scrim: rgb(0 0 0 / 0.4);
+  --vj-overlay-fg: #ffffff;
+  --vj-overlay-bg-solid: #000000;
 
   /* ---- colour: states (one trio per tone: bg, fg >= 4.5:1 on bg, border >= 3:1 on --vj-panel) ---- */
   --vj-state-danger-bg: #450a0a;
@@ -121,6 +132,21 @@
   --vj-size-icon-md: 14px;
   --vj-size-icon-lg: 16px;
   --vj-size-tab: 26px;
+  /* a fixed text / chip slot beside controls (the capture bar's link state and elapsed time) */
+  /* the macOS traffic lights' reserved width at the header's left (shared/title-bar.ts) */
+  --vj-size-titlebar-mac-left: 78px;
+  --vj-size-tree-indent: 14px;
+  --vj-size-grid-cell: 7rem;
+  --vj-size-folder-indent: 12px;
+  --vj-size-tile-w: 84px;
+  --vj-size-strip: 3px;
+  --vj-size-pane-min: 7.5rem;
+  --vj-size-pane-max: 15rem;
+  --vj-size-crumb-max: 12rem;
+  --vj-size-float-panel: 47.5rem;
+  --vj-size-slot-slider: 6rem;
+  --vj-size-slot-wide: 12rem;
+  --vj-size-slot-time: 11rem;
   --vj-size-check: 16px;
   --vj-size-slider-track: 4px;
   --vj-size-slider-thumb: 12px;
@@ -129,6 +155,7 @@
   --vj-border-w: 1px;
   --vj-border-w-strong: 2px;
   --vj-ring-w: 2px;
+  --vj-opacity-dragging: 0.6;
 
   /* ---- radius ---- */
   --vj-radius-sm: 2px;
@@ -210,6 +237,16 @@
   --color-vj-state-danger-fg: var(--vj-state-danger-fg);
   --color-vj-state-warn-fg: var(--vj-state-warn-fg);
   --color-vj-state-ok-fg: var(--vj-state-ok-fg);
+  --color-vj-state-danger-bg: var(--vj-state-danger-bg);
+  --color-vj-state-danger-border: var(--vj-state-danger-border);
+  --color-vj-state-warn-bg: var(--vj-state-warn-bg);
+  --color-vj-state-warn-border: var(--vj-state-warn-border);
+  --color-vj-state-ok-bg: var(--vj-state-ok-bg);
+  --color-vj-state-ok-border: var(--vj-state-ok-border);
+  --color-vj-surface-overlay: var(--vj-surface-overlay);
+  --color-vj-surface-scrim: var(--vj-surface-scrim);
+  --color-vj-overlay-fg: var(--vj-overlay-fg);
+  --color-vj-focus-ring: var(--vj-focus-ring);
 }
 
 /* density: any subtree can re-point the active control height (kit.css also lifts the Show

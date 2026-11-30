@@ -109,7 +109,7 @@ export function FailureStatus({ testId = 'failure' }: { testId?: string }) {
   const hud = useEngineEvent('hud.tick')?.engine;
   const status = failureStatus(hud?.host, hud?.lastGood);
   return status ? (
-    <span data-testid={`${testId}-status`} className="text-xs text-amber-300">
+    <span data-testid={`${testId}-status`} className="text-vj-state-warn-fg text-xs">
       {status}
     </span>
   ) : (

@@ -44,7 +44,7 @@ export function OutputDragStrip({ state }: { state: PlacementState | null }) {
     <div
       data-testid="output-drag-strip"
       // the traffic lights (macOS) sit at the left of this strip
-      className="absolute inset-x-0 top-0 z-40 h-6 bg-neutral-900/40"
+      className="absolute inset-x-0 top-0 z-40 h-6 bg-vj-surface-scrim"
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     />
   );

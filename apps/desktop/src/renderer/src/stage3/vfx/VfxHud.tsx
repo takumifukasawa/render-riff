@@ -5,6 +5,7 @@
 // Fed by the engine's 4 Hz `hud.tick` (T403: stats + param values arrive as data; writes go out
 // as `param.set` / `free.reanchor` messages). Present in release builds (an operator control).
 import { useRef, useState } from 'react';
+import { Button, Slider, Tooltip } from '../../kit';
 import type { ParamValue } from '@render-riff/params';
 import { FREE_PARTICLES_LANE_ID, type FreeParticlesStats } from '@render-riff/vfx';
 import type { EngineCommand, Stage3Hud } from '../../host/protocol';
@@ -116,8 +117,8 @@ export function VfxHud({
   const memory = useRef(new Map<string, number>());
   const rows = collectRows({ stats: () => hud.lanes, free: () => hud.free, registry, diagnostics });
   const overlay = variant === 'overlay';
-  // Show targets >= 32 px (decision 0013)
-  const tall = overlay ? 'min-h-8 ' : '';
+  // Show targets >= 32 px (decision 0013): the kit Button size
+  const size = overlay ? 'lg' : 'sm';
   const src = { registry, reanchorFree: () => send({ type: 'free.reanchor' }) };
   return (
     <div
@@ -125,67 +126,66 @@ export function VfxHud({
       data-testid="vfx-hud"
       className={
         overlay
-          ? 'absolute right-2 bottom-2 z-20 max-w-[30rem] rounded bg-black/85 px-2 py-1 font-mono text-[11px] text-neutral-100'
-          : 'rounded bg-black/40 px-2 py-1'
+          ? 'bg-vj-surface-overlay text-vj-overlay-fg text-vj-xs rr-hud-max absolute right-2 bottom-2 z-20 rounded px-2 py-1 font-mono'
+          : 'bg-vj-surface-scrim rounded px-2 py-1'
       }
     >
       {rows.map((r) => (
         <div key={r.spec.id} data-testid={`vfx-row-${r.spec.id}`} className="mb-0.5">
           <div className="flex items-center gap-1">
-            <button
-              type="button"
+            <Button
+              size={size}
+              variant={r.state.on ? 'primary' : 'default'}
               data-testid={`lane-toggle-${r.spec.id}`}
               aria-pressed={r.state.on}
-              title={`${r.spec.id}: ${r.state.on ? 'on (click: off)' : 'off (click: on)'}`}
-              className={`${tall}${overlay ? 'w-10' : 'w-7'} rounded px-1 text-center ${r.state.on ? 'bg-emerald-600 text-white' : 'bg-neutral-700 text-neutral-300'}`}
+              tip={`${r.spec.id}: ${r.state.on ? 'on (click: off)' : 'off (click: on)'}`}
+              className="rr-num-slot"
               onClick={() => {
                 toggleLane(src.registry, r.spec, memory.current);
               }}
             >
               {r.state.on ? 'on' : 'off'}
-            </button>
+            </Button>
             <span className="w-28 truncate">{r.spec.id}</span>
             {r.state.throttle !== null ? (
               <>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={r.state.throttle}
-                  data-testid={`lane-throttle-${r.spec.id}`}
-                  aria-label={`${r.spec.id} throttle`}
-                  className={overlay ? 'h-8 w-24' : 'h-3 w-24'}
-                  onChange={(e) => {
-                    setLaneThrottle(src.registry, r.spec, Number(e.currentTarget.value));
-                  }}
-                />
-                <span className="w-8 text-right">{r.state.throttle.toFixed(2)}</span>
+                <span className="rr-slider-compact">
+                  <Slider
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    typed={false}
+                    value={r.state.throttle}
+                    testId={`lane-throttle-${r.spec.id}`}
+                    label={`${r.spec.id} throttle`}
+                    onChange={(v) => {
+                      setLaneThrottle(src.registry, r.spec, v);
+                    }}
+                  />
+                </span>
+                <span className="rr-num-slot">{r.state.throttle.toFixed(2)}</span>
               </>
             ) : (
-              <span className="text-neutral-400">no throttle</span>
+              <span className="text-vj-panel-fg-muted">no throttle</span>
             )}
             {r.spec.id === FREE_PARTICLES_LANE_ID && src.reanchorFree ? (
-              <button
-                type="button"
+              <Button
+                size={size}
                 data-testid="free-reanchor"
-                title="Place the cloud again, 1.5 m in front of the phone (or the free camera without one)"
-                className={`${tall}ring-vj-control-border rounded bg-neutral-700 ring-1 ring-inset px-1 text-neutral-200 hover:bg-neutral-600`}
+                tip="Place the cloud again, 1.5 m in front of the phone (or the free camera without one)"
                 onClick={src.reanchorFree}
               >
                 re-anchor
-              </button>
+              </Button>
             ) : null}
           </div>
-          {r.text ? <div className="pl-8 text-neutral-400">{r.text}</div> : null}
+          {r.text ? <div className="text-vj-panel-fg-muted pl-8">{r.text}</div> : null}
           {r.error ? (
-            <div
-              className="pl-8 text-red-400"
-              data-testid={`vfx-error-${r.spec.id}`}
-              title={r.error.first}
-            >
-              {r.error.count} err in {r.spec.functionId}: {r.error.first}
-            </div>
+            <Tooltip text={r.error.first}>
+              <div className="text-vj-state-danger-fg pl-8" data-testid={`vfx-error-${r.spec.id}`}>
+                {r.error.count} err in {r.spec.functionId}: {r.error.first}
+              </div>
+            </Tooltip>
           ) : null}
         </div>
       ))}

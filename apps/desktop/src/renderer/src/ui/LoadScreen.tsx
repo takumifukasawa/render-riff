@@ -1,4 +1,4 @@
-import { buttonClass } from '../inspector/controls';
+import { Button } from '../kit';
 
 export interface LoadErrorProps {
   message: string | null;
@@ -10,19 +10,17 @@ export interface LoadErrorProps {
 export function LoadScreen({ message, apiMissing, onRetry }: LoadErrorProps) {
   if (apiMissing) {
     return (
-      <main className="flex h-screen items-center justify-center bg-neutral-900 text-sm text-red-200">
+      <main className="flex h-screen items-center justify-center bg-vj-panel text-vj-state-danger-fg text-sm">
         <div role="alert">Preload API missing: restart the app.</div>
       </main>
     );
   }
-  if (message === null) return <main className="h-screen bg-neutral-900" />;
+  if (message === null) return <main className="bg-vj-panel h-screen" />;
   return (
-    <main className="flex h-screen items-center justify-center bg-neutral-900 text-sm text-red-200">
+    <main className="flex h-screen items-center justify-center bg-vj-panel text-vj-state-danger-fg text-sm">
       <div role="alert" className="flex flex-col items-center gap-3">
         <div>Could not load the sketch: {message}</div>
-        <button type="button" className={buttonClass()} onClick={onRetry}>
-          Retry
-        </button>
+        <Button onClick={onRetry}>Retry</Button>
       </div>
     </main>
   );

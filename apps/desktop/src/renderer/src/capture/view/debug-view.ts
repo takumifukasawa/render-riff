@@ -44,6 +44,8 @@ import {
 } from './latest-scheduler';
 import { cameraAxes, projectAxis, translationOf } from './pose';
 
+const AXIS_COLORS = ['#f55', '#5f5', '#59f'] as const; // token-exempt: pose axes canvas colours (data, not UI)
+
 export interface Panels {
   rgb: HTMLCanvasElement;
   overlay: HTMLCanvasElement;
@@ -351,11 +353,11 @@ function drawPoseCaptureDebugView(self: CaptureDebugView, f: CapturedFrame): voi
   const oy = c.height / 2;
   const axes = cameraAxes(f.meta.cameraToWorld);
   const items: [string, [number, number, number], string][] = [
-    ['right', axes.right, '#f55'],
-    ['up', axes.up, '#5f5'],
-    ['fwd', axes.forward, '#59f'],
+    ['right', axes.right, AXIS_COLORS[0]],
+    ['up', axes.up, AXIS_COLORS[1]],
+    ['fwd', axes.forward, AXIS_COLORS[2]],
   ];
-  ctx.font = '10px monospace';
+  ctx.font = '10px monospace'; // token-exempt: canvas font, not UI
   ctx.lineWidth = 2;
   for (const [name, v, color] of items) {
     const [x, y] = projectAxis(v, size);

@@ -10,13 +10,13 @@
 //               main (UI04)                              -> the in-app folder picker / the notice strip
 // The renderer is scanned outside kit/; main (apps/desktop/src/main) is scanned for mainDialog
 // only and has NO allow-list (nothing is allowed there).
-// Current offenders are listed per file and rule in scripts/native-controls-allowlist.json; the
+//
 // check passes while no file has MORE of a rule than listed (a new offender fails). UI02 / UI03
 // migrate the panels and shrink the list to empty; a count below the list is reported as stale
 // (lower the number; the list may only shrink).
 // Usage: node scripts/check-native-controls.mjs [repoRoot] [--write-allowlist]
 import console from 'node:console';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +24,6 @@ import ts from 'typescript';
 
 export const SRC_DIR = 'apps/desktop/src/renderer/src';
 export const MAIN_DIR = 'apps/desktop/src/main';
-export const ALLOWLIST = 'scripts/native-controls-allowlist.json';
 
 export const RULES = {
   select: 'a native <select>: use the kit Select (apps/desktop/src/renderer/src/kit/Select.tsx)',
@@ -128,60 +127,27 @@ export function scanTree(root) {
   return found;
 }
 
-/** Compare the scan with the allow-list: { fresh: [...], stale: [...] } (lines of text). */
-export function compare(found, allowed, linesOf = () => '') {
+function main() {
+  const root = resolve(process.argv.slice(2).find((a) => !a.startsWith('--')) ?? '.');
+  const found = scanTree(root);
   const fresh = [];
-  const stale = [];
   for (const [file, rules] of Object.entries(found))
     for (const [rule, n] of Object.entries(rules)) {
-      const ok = allowed[file]?.[rule] ?? 0;
-      if (n > ok)
-        fresh.push(
-          `${file}: ${n - ok} new ${rule} offender(s) (${n} found, ${ok} allowed)${linesOf(file, rule)}\n  -> ${RULES[rule]}`,
-        );
+      const lines = scanSource(file, readFileSync(join(root, file), 'utf8'))
+        .filter((o) => o.rule === rule)
+        .map((o) => o.line);
+      fresh.push(
+        `${file}: ${n} ${rule} offender(s) at line ${lines.join(', ')}\n  -> ${RULES[rule]}`,
+      );
     }
-  for (const [file, rules] of Object.entries(allowed))
-    for (const [rule, ok] of Object.entries(rules)) {
-      const n = found[file]?.[rule] ?? 0;
-      if (n < ok) stale.push(`${file}: ${rule} ${ok} -> ${n}`);
-    }
-  return { fresh, stale };
-}
-
-function main() {
-  const args = process.argv.slice(2);
-  const root = resolve(args.find((a) => !a.startsWith('--')) ?? '.');
-  const found = scanTree(root);
-  const listPath = join(root, ALLOWLIST);
-  if (args.includes('--write-allowlist')) {
-    const sorted = Object.fromEntries(Object.entries(found).sort(([a], [b]) => a.localeCompare(b)));
-    writeFileSync(listPath, `${JSON.stringify({ version: 1, allowed: sorted }, null, 2)}\n`);
-    console.log(`wrote ${relative(root, listPath)} (${Object.keys(sorted).length} files)`);
-    return 0;
-  }
-  const allowed = JSON.parse(readFileSync(listPath, 'utf8')).allowed ?? {};
-  const where = (file, rule) => {
-    const lines = scanSource(file, readFileSync(join(root, file), 'utf8'))
-      .filter((o) => o.rule === rule)
-      .map((o) => o.line);
-    return ` at line ${lines.join(', ')}`;
-  };
-  const { fresh, stale } = compare(found, allowed, where);
-  const total = Object.values(found).reduce(
-    (s, r) => s + Object.values(r).reduce((a, b) => a + b, 0),
-    0,
-  );
-  for (const s of stale) console.log(`native-controls: stale allow-list entry (lower it): ${s}`);
   if (fresh.length > 0) {
     for (const f of fresh) console.error(f);
     console.error(
-      `native-controls: ${fresh.length} new offender(s). Use the kit part named after "->" instead (decision docs/decisions/0017-designed-ui-kit.md). Do NOT raise the numbers in ${ALLOWLIST}: the list only shrinks (UI02 / UI03).`,
+      `native-controls: ${fresh.length} offender(s). Use the kit part named after "->" instead (decision docs/decisions/0017-designed-ui-kit.md). There is no allow-list (UI03): nothing native is allowed.`,
     );
     return 1;
   }
-  console.log(
-    `native-controls: ok (${total} allow-listed offenders left in ${Object.keys(found).length} files)`,
-  );
+  console.log('native-controls: ok (no native controls outside the kit)');
   return 0;
 }
 

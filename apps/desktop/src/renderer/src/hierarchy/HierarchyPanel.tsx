@@ -39,7 +39,7 @@ import {
 import { buildIndex, presetGroups, type Scene } from '@render-riff/scene';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
-import { buttonClass, FIELD_CLASS } from '../inspector/controls';
+import { DropdownMenu, Tooltip, TextField, type MenuItem } from '../kit';
 import { appSceneRegistry } from '../scene/app-registry';
 import { moveEntity, renameEntity } from '../scene/scene-edits';
 import { moveOp, navigateTree, treeRows, type DropTarget, type TreeRow } from '../scene/scene-tree';
@@ -53,7 +53,7 @@ import {
   useRenaming,
 } from './hierarchy-state';
 import { ActorIcon } from './actor-icons';
-import { isContextMenuKey } from '../kit/menu-model';
+import { isContextMenuKey } from '../kit';
 import { dropProject, leaveProjectDrop, overProjectDrop } from '../project/project-dnd';
 import type { ProjectDropTarget } from '../project/project-drop';
 import { RowMenu } from './RowMenu';
@@ -97,11 +97,10 @@ function dropTarget(scene: Scene, row: TreeRow | null, zone: Zone): DropTarget {
 
 const rowDomId = (id: string) => `hierarchy-row-${id}`;
 
-function dropStyle(zone: Zone | null, ok: boolean): CSSProperties | undefined {
+/** The drop indicator of a row / the tree (kit.css `[data-drop]`): where the drop would go, and if ok. */
+function dropAttrs(zone: Zone | null, ok: boolean): Record<string, string> | undefined {
   if (!zone || zone === 'end') return undefined;
-  const c = ok ? 'var(--vj-meter)' : 'var(--vj-error-underline)';
-  if (zone === 'into') return { boxShadow: `inset 0 0 0 2px ${c}` };
-  return { boxShadow: `inset 0 ${zone === 'before' ? 2 : -2}px 0 0 ${c}` };
+  return { 'data-drop': zone, 'data-drop-ok': String(ok) };
 }
 
 function RenameField(p: { name: string; onDone: (name: string | null) => void }) {
@@ -113,12 +112,12 @@ function RenameField(p: { name: string; onDone: (name: string | null) => void })
     p.onDone(v);
   };
   return (
-    <input
-      type="text"
+    <TextField
       autoFocus
       aria-label="Entity name"
       data-testid="hierarchy-rename"
-      className={`${FIELD_CLASS} min-w-0 flex-1`}
+      className="flex-1"
+      size="sm"
       value={text}
       onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => setText(e.target.value)}
@@ -149,7 +148,6 @@ export function HierarchyPanel() {
     [treeState, sceneName],
   );
   const [drag, setDragState] = useState<Drag | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [rowMenu, setRowMenu] = useState<Menu | null>(null);
   const emptyPress = useRef(-Infinity);
   const [status, setStatus] = useState<string | null>(null);
@@ -197,29 +195,6 @@ export function HierarchyPanel() {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [drag?.active]);
-
-  // the menu closes on Escape / a click elsewhere
-  useEffect(() => {
-    if (!menuOpen) return;
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key !== 'Escape') return;
-      // a click inside the menu is its own; Escape closes it from anywhere (P401: the focused
-      // menu item is inside the menu)
-      if (
-        !(e instanceof KeyboardEvent) &&
-        e.target instanceof Element &&
-        e.target.closest('[data-hierarchy-menu]')
-      )
-        return;
-      setMenuOpen(false);
-    };
-    window.addEventListener('pointerdown', close, true);
-    window.addEventListener('keydown', close, true);
-    return () => {
-      window.removeEventListener('pointerdown', close, true);
-      window.removeEventListener('keydown', close, true);
-    };
-  }, [menuOpen]);
 
   const select = (id: string | null) =>
     setSelection(getAppSelection(), id === null ? [] : entityItems([id]));
@@ -331,8 +306,25 @@ export function HierarchyPanel() {
     if (nav.collapse) toggle(nav.collapse, false);
   };
 
+  const addItems: MenuItem[] = presetGroups(appSceneRegistry).flatMap((g) => [
+    {
+      id: `group-${g.group}`,
+      label: g.group,
+      heading: true,
+      testId: `hierarchy-add-group-${g.group}`,
+    },
+    ...g.presets.map((p) => {
+      const def = appSceneRegistry.actors.get(p.actor);
+      const icon = def?.subTypes.find((x) => x.id === p.sub)?.icon ?? def?.icon ?? 'missing';
+      return {
+        id: p.id,
+        label: p.label,
+        icon: <ActorIcon icon={icon} />,
+        testId: `hierarchy-add-${p.id}`,
+      };
+    }),
+  ]);
   const add = (kind: string) => {
-    setMenuOpen(false);
     execCommand(getWindowCommands(), 'scene.add', { kind });
     focusTree();
   };
@@ -343,59 +335,22 @@ export function HierarchyPanel() {
       data-slot="hierarchy"
     >
       <div className="border-vj-panel-border relative flex items-center gap-1 border-b p-1">
-        <div data-hierarchy-menu className="relative">
-          <button
-            type="button"
-            className={buttonClass(menuOpen)}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            data-testid="hierarchy-add"
-            disabled={!view}
-            onClick={() => setMenuOpen((o) => !o)}
-          >
-            Add ▾
-          </button>
-          {menuOpen && (
-            <div
-              role="menu"
-              className="bg-vj-control-bg border-vj-control-border absolute top-full left-0 z-20 mt-1 min-w-36 rounded border py-1 shadow-lg"
-            >
-              {presetGroups(appSceneRegistry).map((g, gi) => (
-                <div key={g.group} role="group" aria-label={g.group}>
-                  <div
-                    className="text-vj-panel-fg-muted px-2 pt-1 pb-0.5 text-[11px] uppercase"
-                    aria-hidden
-                    data-testid={`hierarchy-add-group-${g.group}`}
-                  >
-                    {g.group}
-                  </div>
-                  {g.presets.map((p, i) => {
-                    const def = appSceneRegistry.actors.get(p.actor);
-                    const icon =
-                      def?.subTypes.find((s) => s.id === p.sub)?.icon ?? def?.icon ?? 'missing';
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        role="menuitem"
-                        autoFocus={gi === 0 && i === 0}
-                        className="text-vj-control-fg hover:bg-vj-panel-header flex h-7 w-full items-center gap-1.5 px-2 text-left text-xs"
-                        data-testid={`hierarchy-add-${p.id}`}
-                        onClick={() => add(p.id)}
-                      >
-                        <ActorIcon icon={icon} />
-                        {p.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-        <span className="text-vj-panel-fg-muted ml-auto truncate px-1" title="Scene file">
-          {view ? view.store.name : 'loading…'}
-        </span>
+        <DropdownMenu
+          data-hierarchy-menu=""
+          data-testid="hierarchy-add"
+          disabled={!view}
+          items={addItems}
+          menuLabel="Add"
+          menuTestId="hierarchy-add-menu"
+          onRun={add}
+        >
+          Add ▾
+        </DropdownMenu>
+        <Tooltip text="Scene file">
+          <span className="text-vj-panel-fg-muted ml-auto truncate px-1">
+            {view ? view.store.name : 'loading…'}
+          </span>
+        </Tooltip>
       </div>
       <div
         ref={tree}
@@ -406,14 +361,12 @@ export function HierarchyPanel() {
           current && rows.some((r) => r.id === current) ? rowDomId(current) : undefined
         }
         data-testid="hierarchy-tree"
-        className="relative min-h-0 flex-1 overflow-auto py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-[var(--vj-control-border)]"
-        style={
-          drag?.active && drag.over?.zone === 'end'
-            ? dropStyle('into', drag.over.ok)
-            : fileOver && fileOver.row === null
-              ? dropStyle('into', fileOver.ok)
-              : undefined
-        }
+        className="rr-tree"
+        {...(drag?.active && drag.over?.zone === 'end'
+          ? dropAttrs('into', drag.over.ok)
+          : fileOver && fileOver.row === null
+            ? dropAttrs('into', fileOver.ok)
+            : undefined)}
         onDragOver={onFileOver}
         onDragEnter={onFileOver}
         onDragLeave={(e) => {
@@ -474,97 +427,97 @@ export function HierarchyPanel() {
                 ? { zone: 'into' as const, ok: fileOver.ok }
                 : null;
           return (
-            <div
+            <Tooltip
               key={`${r.layer}:${r.id}`}
-              id={rowDomId(r.id)}
-              role="treeitem"
-              aria-level={r.depth + 1}
-              aria-selected={isSel}
-              aria-expanded={r.hasChildren ? r.expanded : undefined}
-              data-entity-id={r.id}
-              data-layer={r.layer}
-              data-testid={rowDomId(r.id)}
-              data-missing={r.missing || undefined}
-              title={
+              text={
                 runtime
                   ? `${r.name} (runtime: made by a behaviour, not saved, read-only)`
                   : `${r.name} (${r.typeLabel})`
               }
-              className={`flex h-7 cursor-default items-center gap-1 pr-2 select-none ${
-                isSel ? 'bg-vj-control-on text-white' : 'hover:bg-vj-panel-header'
-              } ${runtime && !isSel ? 'text-vj-panel-fg-muted italic' : ''} ${
-                r.missing && !isSel ? 'text-vj-panel-fg-muted' : ''
-              }`}
-              style={{
-                paddingLeft: 4 + r.depth * 14,
-                ...dropStyle(over?.zone ?? null, over?.ok ?? true),
-                ...(drag?.active && drag.id === r.id ? { opacity: 0.6 } : {}),
-              }}
-              onPointerDown={(e) => {
-                if (e.button !== 0) return;
-                select(r.id);
-                focusTree();
-                e.preventDefault(); // keep the focus on the tree (no text selection)
-                if (runtime || renaming === r.id) return;
-                setDrag({
-                  id: r.id,
-                  pointer: e.pointerId,
-                  x: e.clientX,
-                  y: e.clientY,
-                  active: false,
-                  over: null,
-                });
-              }}
-              onDoubleClick={() => {
-                if (!runtime) setRenaming(getHierarchyState(), r.id);
-              }}
             >
-              <span
-                aria-hidden
-                className={`text-vj-panel-fg-muted inline-flex h-7 w-4 shrink-0 items-center justify-center ${
-                  isSel ? 'text-white' : ''
-                }`}
-                data-testid={r.hasChildren ? `hierarchy-toggle-${r.id}` : undefined}
+              <div
+                id={rowDomId(r.id)}
+                role="treeitem"
+                aria-level={r.depth + 1}
+                aria-selected={isSel}
+                aria-expanded={r.hasChildren ? r.expanded : undefined}
+                data-entity-id={r.id}
+                data-layer={r.layer}
+                data-testid={rowDomId(r.id)}
+                data-missing={r.missing || undefined}
+                className={`rr-tree-row ${
+                  isSel ? 'bg-vj-control-on text-vj-control-on-fg' : 'hover:bg-vj-panel-header'
+                } ${runtime && !isSel ? 'text-vj-panel-fg-muted italic' : ''} ${
+                  r.missing && !isSel ? 'text-vj-panel-fg-muted' : ''
+                } ${drag?.active && drag.id === r.id ? 'rr-dragging' : ''}`}
+                style={{ '--rr-depth': r.depth } as CSSProperties}
+                {...dropAttrs(over?.zone ?? null, over?.ok ?? true)}
                 onPointerDown={(e) => {
-                  if (!r.hasChildren) return;
-                  e.stopPropagation();
-                  e.preventDefault();
-                  toggle(r.id);
+                  if (e.button !== 0) return;
+                  select(r.id);
+                  focusTree();
+                  e.preventDefault(); // keep the focus on the tree (no text selection)
+                  if (runtime || renaming === r.id) return;
+                  setDrag({
+                    id: r.id,
+                    pointer: e.pointerId,
+                    x: e.clientX,
+                    y: e.clientY,
+                    active: false,
+                    over: null,
+                  });
+                }}
+                onDoubleClick={() => {
+                  if (!runtime) setRenaming(getHierarchyState(), r.id);
                 }}
               >
-                {r.hasChildren ? (r.expanded ? '▾' : '▸') : ''}
-              </span>
-              <ActorIcon icon={r.icon} testId={`hierarchy-icon-${r.id}`} />
-              {renaming === r.id ? (
-                <RenameField
-                  name={r.name}
-                  onDone={(name) => {
-                    setRenaming(getHierarchyState(), null);
-                    if (name !== null) renameEntity(view!.store, r.id, name);
-                    focusTree();
+                <span
+                  aria-hidden
+                  className={`text-vj-panel-fg-muted rr-tree-toggle ${
+                    isSel ? 'text-vj-control-on-fg' : ''
+                  }`}
+                  data-testid={r.hasChildren ? `hierarchy-toggle-${r.id}` : undefined}
+                  onPointerDown={(e) => {
+                    if (!r.hasChildren) return;
+                    e.stopPropagation();
+                    e.preventDefault();
+                    toggle(r.id);
                   }}
-                />
-              ) : (
-                <span className="min-w-0 truncate" data-testid={`hierarchy-name-${r.id}`}>
-                  {r.name}
-                </span>
-              )}
-              {r.missing && (
-                <span
-                  className={`ml-auto min-w-0 shrink truncate ${isSel ? 'text-white' : 'text-vj-panel-fg-muted'}`}
-                  data-testid={`hierarchy-missing-${r.id}`}
                 >
-                  {r.typeLabel}
+                  {r.hasChildren ? (r.expanded ? '▾' : '▸') : ''}
                 </span>
-              )}
-              {runtime && (
-                <span
-                  className={`${r.missing ? '' : 'ml-auto'} shrink-0 not-italic ${isSel ? 'text-white' : 'text-vj-panel-fg-muted'}`}
-                >
-                  runtime
-                </span>
-              )}
-            </div>
+                <ActorIcon icon={r.icon} testId={`hierarchy-icon-${r.id}`} />
+                {renaming === r.id ? (
+                  <RenameField
+                    name={r.name}
+                    onDone={(name) => {
+                      setRenaming(getHierarchyState(), null);
+                      if (name !== null) renameEntity(view!.store, r.id, name);
+                      focusTree();
+                    }}
+                  />
+                ) : (
+                  <span className="min-w-0 truncate" data-testid={`hierarchy-name-${r.id}`}>
+                    {r.name}
+                  </span>
+                )}
+                {r.missing && (
+                  <span
+                    className={`ml-auto min-w-0 shrink truncate ${isSel ? 'text-vj-control-on-fg' : 'text-vj-panel-fg-muted'}`}
+                    data-testid={`hierarchy-missing-${r.id}`}
+                  >
+                    {r.typeLabel}
+                  </span>
+                )}
+                {runtime && (
+                  <span
+                    className={`${r.missing ? '' : 'ml-auto'} shrink-0 not-italic ${isSel ? 'text-vj-control-on-fg' : 'text-vj-panel-fg-muted'}`}
+                  >
+                    runtime
+                  </span>
+                )}
+              </div>
+            </Tooltip>
           );
         })}
       </div>

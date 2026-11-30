@@ -2,6 +2,7 @@
 // (console-log.ts): time, source, level and message; errors highlighted (and labelled: never colour
 // only); a Clear button. Follows the newest line while scrolled to the bottom.
 import { useLayoutEffect, useRef } from 'react';
+import { Button } from '../kit';
 import {
   clearConsoleLog,
   formatConsoleTime,
@@ -12,8 +13,8 @@ import {
 
 const ROW: Record<ConsoleLevel, string> = {
   info: 'text-vj-panel-fg',
-  warn: 'bg-amber-950 text-amber-100',
-  error: 'bg-red-950 text-red-100',
+  warn: 'bg-vj-state-warn-bg text-vj-state-warn-fg',
+  error: 'bg-vj-state-danger-bg text-vj-state-danger-fg',
 };
 const LEVEL: Record<ConsoleLevel, string> = { info: 'info', warn: 'warn', error: 'ERROR' };
 
@@ -37,14 +38,14 @@ export function ConsolePanel() {
           {lines.length} line{lines.length === 1 ? '' : 's'}
           {errors > 0 ? ` · ${errors} error${errors === 1 ? '' : 's'}` : ''}
         </span>
-        <button
-          type="button"
+        <Button
+          size="sm"
+          className="ml-auto"
           data-testid="console-clear"
-          className="ml-auto rounded border border-[var(--vj-control-border)] px-2 py-0.5 hover:bg-neutral-800"
           onClick={() => clearConsoleLog(log)}
         >
           Clear
-        </button>
+        </Button>
       </div>
       <div
         ref={list}

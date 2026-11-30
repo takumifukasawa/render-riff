@@ -4,7 +4,7 @@
 import type { ElectronApplication } from '@playwright/test';
 import { FULLSCREEN_PLAYWRIGHT } from '../src/shared/fullscreen-key';
 import { expect, test } from './fixtures';
-import { toLayout } from './ui';
+import { chooseOption, expectSelected, toLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -40,23 +40,28 @@ test('background mode: sending the output to a display keeps the window off-scre
   // the operator panel lists the displays by label + size
   const select = editor.getByTestId('placement-select');
   await expect(select).toBeVisible();
-  const options = await select.locator('option').allTextContents();
+  await select.click();
+  const options = await editor
+    .getByTestId('placement-select-list')
+    .getByRole('option')
+    .allTextContents();
+  await editor.keyboard.press('Escape');
   expect(options[0]).toBe('Beside the editor');
   expect(options.some((t) => /^Display 1: .+ \d+x\d+/.test(t))).toBe(true);
   await expect(editor.getByTestId('placement-status')).toContainText('background mode');
 
   // every choice (display 1, external, always on top) is accepted, none moves the window on-screen
   for (const value of ['display:0', 'external', 'beside']) {
-    await select.selectOption(value);
-    await expect(select).toHaveValue(value);
+    await chooseOption(editor, 'placement-select', value);
+    await expectSelected(editor, 'placement-select', value);
     const onTop = editor.getByTestId('placement-on-top');
     await onTop.click(); // controlled by the state main pushes back: no check() (it verifies at once)
-    await expect(onTop).toBeChecked();
+    await expect(onTop).toHaveAttribute('aria-checked', 'true');
     const st = await editor.evaluate(() => window.api!.placement.get());
     expect(st).toMatchObject({ target: 'offscreen', background: true, displayIndex: null });
     expect(await outputState(app)).toMatchObject({ off: true, focused: false, onTop: false });
     await onTop.click();
-    await expect(onTop).not.toBeChecked();
+    await expect(onTop).toHaveAttribute('aria-checked', 'false');
   }
   // an invalid command is rejected, the state is unchanged
   const bad = await editor.evaluate(() =>
@@ -116,12 +121,12 @@ test('background mode: the manual fullscreen toggle keeps the window off-screen 
     await stable();
   }
   // picking a placement ends the override
-  await editor.getByTestId('placement-select').selectOption('display:0');
+  await chooseOption(editor, 'placement-select', 'display:0');
   expect(await editor.evaluate(() => window.api!.placement.get())).toMatchObject({
     target: 'offscreen',
     manual: 'auto',
   });
-  await editor.getByTestId('placement-select').selectOption('beside');
+  await chooseOption(editor, 'placement-select', 'beside');
   await stable();
   await hook.waitFrames(10);
 });

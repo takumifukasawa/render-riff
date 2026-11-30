@@ -31,6 +31,8 @@ export type MenuItem = {
   separator?: boolean;
   /** A leading icon (decorative). */
   icon?: ReactNode;
+  /** A group caption (not an item: skipped by the keys; `label` is its text). */
+  heading?: boolean;
 };
 
 export type MenuProps = {
@@ -53,7 +55,7 @@ export type MenuProps = {
 };
 
 export function Menu(p: MenuProps) {
-  const enabled = p.items.map((i) => i.enabled !== false && !i.separator);
+  const enabled = p.items.map((i) => i.enabled !== false && !i.separator && !i.heading);
   const ref = useRef<HTMLDivElement>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const typing = useRef<TypeAhead>(TYPE_AHEAD_EMPTY);
@@ -110,6 +112,18 @@ export function Menu(p: MenuProps) {
     >
       {p.items.map((item, i) => {
         if (item.separator) return <div key={item.id} role="separator" className="rr-menu-sep" />;
+        if (item.heading)
+          return (
+            <div
+              key={item.id}
+              role="presentation"
+              aria-hidden="true"
+              className="rr-menu-heading"
+              data-testid={item.testId}
+            >
+              {item.label}
+            </div>
+          );
         const on = item.enabled !== false;
         return (
           <button

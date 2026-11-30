@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { getFunctionSessions } from '../editor/functions/app-functions';
 import { diagnosticsFunctionSessions } from '../editor/functions/sessions';
 import { useEngineEvent } from '../host/engine-client';
+import { Button } from '../kit';
 import type { Stage3Hud } from '../host/protocol';
 import { ORIENTATION_MODES } from './camera/pose-orientation';
 import { FieldHud } from './field/FieldHud';
@@ -49,8 +50,6 @@ function statusLine(state: Stage3ViewState | null): string {
   );
 }
 
-const BTN = 'ring-vj-control-border rounded ring-1 ring-inset';
-
 function StatusBlock({
   variant,
   hud,
@@ -67,24 +66,23 @@ function StatusBlock({
   const [hintOpen, setHintOpen] = useState(false);
   const overlay = variant === 'overlay';
   // Show targets >= 32 px (decision 0013); the panel keeps the compact Production size.
-  const size = overlay ? 'min-h-8 min-w-8 px-2' : 'px-1';
+  const size = overlay ? 'lg' : 'sm';
   const cls = overlay
-    ? 'absolute bottom-2 left-2 z-20 max-w-[48%] rounded bg-black/85 px-2 py-1 font-mono text-[11px] text-neutral-100'
-    : 'mb-2 rounded bg-black/40 px-2 py-1';
+    ? 'bg-vj-surface-overlay text-vj-overlay-fg text-vj-xs absolute bottom-2 left-2 z-20 max-w-[48%] rounded px-2 py-1 font-mono'
+    : 'bg-vj-surface-scrim mb-2 rounded px-2 py-1';
   return (
     <div data-layer="operator" data-testid="stage3-status" className={cls}>
       {overlay ? (
         <div className="flex items-center gap-2">
-          <button
-            type="button"
+          <Button
+            size={size}
             data-testid="stage3-readouts-toggle"
             aria-expanded={expanded}
-            title={expanded ? 'Collapse the stage-3 readouts' : 'Expand the stage-3 readouts'}
+            tip={expanded ? 'Collapse the stage-3 readouts' : 'Expand the stage-3 readouts'}
             onClick={onToggleExpanded}
-            className={`${BTN} ${size} shrink-0 bg-neutral-700 text-neutral-100`}
           >
             {expanded ? '- stage 3' : '+ stage 3'}
-          </button>
+          </Button>
           {expanded ? null : (
             <div data-testid="stage3-status-line" className="min-w-0 truncate">
               {statusLine(state)}
@@ -106,31 +104,31 @@ function StatusBlock({
             </div>
           ) : null}
           <div className="mt-0.5 flex flex-wrap items-center gap-1" data-testid="orientation-mode">
-            <span className="text-neutral-400">orientation</span>
+            <span className="text-vj-panel-fg-muted">orientation</span>
             {ORIENTATION_MODES.map((m) => (
-              <button
+              <Button
                 key={m}
-                type="button"
+                size={size}
+                variant={state?.orientationMode === m ? 'primary' : 'default'}
                 data-testid={`orientation-mode-${m}`}
                 aria-pressed={state?.orientationMode === m}
-                title={ORIENTATION_MODE_HINT[m]}
+                tip={ORIENTATION_MODE_HINT[m]}
                 onClick={() => send({ type: 'stage3.orientationMode', mode: m })}
-                className={`rounded ${size} ${state?.orientationMode === m ? 'bg-emerald-600 text-white' : 'bg-neutral-700 text-neutral-300'}`}
               >
                 {ORIENTATION_MODE_LABEL[m]}
-              </button>
+              </Button>
             ))}
-            <span className="text-neutral-400">(O)</span>
-            <button
-              type="button"
+            <span className="text-vj-panel-fg-muted">(O)</span>
+            <Button
+              size={size}
+              className="ml-auto"
               data-testid="stage3-hint-toggle"
               aria-expanded={hintOpen}
-              title="Show / hide the shortcut hint"
+              tip="Show / hide the shortcut hint"
               onClick={() => setHintOpen((v) => !v)}
-              className={`${BTN} ml-auto bg-neutral-700 ${size} text-neutral-300`}
             >
               {hintOpen ? '- keys' : '+ keys'}
-            </button>
+            </Button>
           </div>
           {hud?.field ? <FieldHud field={hud.field} /> : null}
         </>
@@ -169,10 +167,10 @@ export function Stage3Readouts({ variant }: { variant: ReadoutsVariant }) {
   return (
     <div
       data-testid="stage3-panel"
-      className="bg-vj-panel h-full overflow-auto p-2 font-mono text-[11px] text-neutral-200"
+      className="bg-vj-panel text-vj-panel-fg text-vj-xs h-full overflow-auto p-2 font-mono"
     >
       {open ? null : (
-        <div data-testid="stage3-closed" className="mb-2 text-neutral-400">
+        <div data-testid="stage3-closed" className="text-vj-panel-fg-muted mb-2">
           The stage-3 view is closed: View &gt; Stage 3 camera view opens it.
         </div>
       )}

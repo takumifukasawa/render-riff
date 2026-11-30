@@ -5,7 +5,7 @@
   align-items: center;
   box-sizing: border-box;
   height: var(--vj-size-titlebar);
-  border-bottom: 1px solid var(--vj-panel-border);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
   background: var(--vj-panel-header);
   color: var(--vj-panel-fg);
   font-size: var(--vj-text-size);

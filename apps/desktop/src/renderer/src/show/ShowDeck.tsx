@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
+import { Button, Tooltip } from '../kit';
 import { outputChip } from '../header/header-model';
 import { usePlacement } from '../header/use-placement';
 import { getEngineClient, latestEvent, useEngineEvent } from '../host/engine-client';
@@ -29,14 +30,6 @@ export type ShowDeckProps = {
   active: boolean;
 };
 
-/** A Show-size button: >= 32 px high, 12 px text. */
-function deckButton(on: boolean): string {
-  const fill = on
-    ? 'bg-vj-control-on text-white'
-    : 'bg-vj-control-bg text-vj-control-fg hover:brightness-125';
-  return `inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded border border-vj-control-border px-3 text-xs ${fill}`;
-}
-
 function Group(p: { title: string; children: ReactNode; testId: string; className?: string }) {
   return (
     <section className={`min-w-0 ${p.className ?? ''}`} data-testid={p.testId}>
@@ -49,53 +42,55 @@ function Group(p: { title: string; children: ReactNode; testId: string; classNam
 function Fader({ f, armed }: { f: FaderSpec; armed: boolean }) {
   const pct = Math.round(f.value * 100);
   return (
-    <button
-      type="button"
-      data-testid={`deck-fader-${f.slot}`}
-      data-param={f.param ?? ''}
-      aria-pressed={f.learning}
-      disabled={!armed}
-      title={
+    <Tooltip
+      text={
         armed
           ? `${f.slotLabel}: click, then move a knob or fader to bind it${f.learning ? ' (learning; click to cancel)' : ''}`
           : `${f.slotLabel} -> ${f.param ?? 'unbound'} (${f.cc}). Press Learn to rebind.`
       }
-      onClick={() =>
-        getEngineClient().send({ type: 'midi.learn', slot: f.learning ? null : f.slot })
-      }
-      className={`flex min-h-8 min-w-0 flex-col gap-1 rounded border px-2 py-1.5 text-left text-xs ${
-        f.learning
-          ? 'border-amber-400 bg-vj-control-bg'
-          : 'border-vj-control-border bg-vj-control-bg'
-      } ${armed ? 'cursor-pointer hover:brightness-125' : 'cursor-default'}`}
     >
-      <span className="flex w-full min-w-0 items-baseline gap-1.5">
-        <span className="text-vj-panel-fg-muted shrink-0 font-mono" data-slot="fader-slot">
-          {f.slot + 1}
+      <button
+        type="button"
+        data-testid={`deck-fader-${f.slot}`}
+        data-param={f.param ?? ''}
+        aria-pressed={f.learning}
+        disabled={!armed}
+        data-learning={f.learning || undefined}
+        onClick={() =>
+          getEngineClient().send({ type: 'midi.learn', slot: f.learning ? null : f.slot })
+        }
+        className="rr-fader"
+      >
+        <span className="flex w-full min-w-0 items-baseline gap-1.5">
+          <span className="text-vj-panel-fg-muted shrink-0 font-mono" data-slot="fader-slot">
+            {f.slot + 1}
+          </span>
+          <Tooltip text={f.param ?? 'unbound'}>
+            <span
+              className="text-vj-control-fg min-w-0 truncate font-semibold"
+              data-testid={`deck-fader-label-${f.slot}`}
+            >
+              {f.label}
+            </span>
+          </Tooltip>
         </span>
         <span
-          className="text-vj-control-fg min-w-0 truncate font-semibold"
-          data-testid={`deck-fader-label-${f.slot}`}
-          title={f.param ?? 'unbound'}
+          className="rr-fader-meter"
+          role="meter"
+          aria-label={`${f.slotLabel} level`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct}
         >
-          {f.label}
+          {/* token-exempt: the fill width is the fader's value (data) */}
+          <span className="rr-meter-fill" style={{ width: `${pct}%` }} />
         </span>
-      </span>
-      <span
-        className="border-vj-control-border relative h-3 w-full overflow-hidden rounded-sm border"
-        role="meter"
-        aria-label={`${f.slotLabel} level`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={pct}
-      >
-        <span className="bg-vj-meter absolute inset-y-0 left-0" style={{ width: `${pct}%` }} />
-      </span>
-      <span className="text-vj-panel-fg-muted flex w-full min-w-0 justify-between gap-1 font-mono">
-        <span className="truncate">{f.learning ? 'learning…' : f.cc}</span>
-        <span className="shrink-0">{f.valueText}</span>
-      </span>
-    </button>
+        <span className="text-vj-panel-fg-muted flex w-full min-w-0 justify-between gap-1 font-mono">
+          <span className="truncate">{f.learning ? 'learning…' : f.cc}</span>
+          <span className="shrink-0">{f.valueText}</span>
+        </span>
+      </button>
+    </Tooltip>
   );
 }
 
@@ -134,55 +129,55 @@ export function ShowDeck({ presetId, active }: ShowDeckProps) {
       data-slot="show-deck"
       data-testid="show-deck"
     >
-      <Group title="MIDI faders" testId="deck-faders" className="flex-[3_1_34rem]">
+      <Group title="MIDI faders" testId="deck-faders" className="rr-deck-main">
         <div className="mb-1.5 flex flex-wrap items-center gap-1">
           <div className="flex gap-1" role="group" aria-label="Fader bank">
             {DECK_BANKS.map((b, i) => (
-              <button
+              <Button
                 key={b}
-                type="button"
+                size="lg"
+                variant={bank === b ? 'primary' : 'default'}
                 data-testid={`deck-bank-${b}`}
                 aria-pressed={bank === b}
-                title={`Bank ${b}: slots ${i * 8 + 1}-${i * 8 + 8}`}
-                className={deckButton(bank === b)}
+                tip={`Bank ${b}: slots ${i * 8 + 1}-${i * 8 + 8}`}
                 onClick={() => setBank(b)}
               >
                 Bank {b}
-              </button>
+              </Button>
             ))}
           </div>
-          <button
-            type="button"
+          <Button
+            size="lg"
+            variant={armed ? 'primary' : 'default'}
             data-testid="deck-learn"
             aria-pressed={armed}
-            title={
+            tip={
               armed
                 ? 'Learn is on: click a fader, then move a knob or fader (click Learn to stop)'
                 : 'Learn: rebind a fader to a knob or fader of the MIDI controller'
             }
-            className={deckButton(armed)}
             onClick={toggleLearn}
           >
             {armed ? 'Learn on' : 'Learn'}
-          </button>
+          </Button>
         </div>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-1">
+        <div className="rr-grid-faders">
           {faders.map((f) => (
             <Fader key={f.slot} f={f} armed={armed} />
           ))}
         </div>
       </Group>
-      <div className="flex min-w-0 flex-[1_1_17rem] flex-col gap-2">
+      <div className="rr-deck-side">
         <Group title="Editor look" testId="deck-looks">
           <div className="flex flex-wrap gap-1">
             {deckLooks().map((l) => (
-              <button
+              <Button
                 key={l.id}
-                type="button"
+                size="lg"
+                variant={presetId === l.id ? 'primary' : 'default'}
                 data-testid={`deck-look-${l.id}`}
                 aria-pressed={presetId === l.id}
-                title={l.key ? `Editor look ${l.name} (${l.key})` : `Editor look ${l.name}`}
-                className={deckButton(presetId === l.id)}
+                tip={l.key ? `Editor look ${l.name} (${l.key})` : `Editor look ${l.name}`}
                 onClick={() =>
                   void execCommand(
                     getWindowCommands(),
@@ -192,35 +187,36 @@ export function ShowDeck({ presetId, active }: ShowDeckProps) {
                 }
               >
                 {l.name}
-              </button>
+              </Button>
             ))}
           </div>
         </Group>
         <Group title="Output" testId="deck-output">
-          <div
-            className="text-vj-panel-fg truncate"
-            data-testid="deck-output-state"
-            data-tone={output.tone}
-            title={output.detail}
-          >
-            {output.text.replace(/^Output: /, '')}
-          </div>
+          <Tooltip text={output.detail || output.text}>
+            <div
+              className="text-vj-panel-fg truncate"
+              data-testid="deck-output-state"
+              data-tone={output.tone}
+            >
+              {output.text.replace(/^Output: /, '')}
+            </div>
+          </Tooltip>
         </Group>
         <Group title="Later" testId="deck-reserved">
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-1">
+          <div className="rr-grid-reserved">
             {RESERVED_DECK_ITEMS.map((r) => (
-              <button
+              <Button
                 key={r.id}
-                type="button"
+                size="lg"
                 disabled
                 aria-disabled="true"
                 data-testid={`deck-reserved-${r.id}`}
                 data-reserved="true"
-                title={r.title}
-                className="border-vj-control-border text-vj-panel-fg-muted min-h-8 min-w-0 cursor-not-allowed truncate rounded border border-dashed px-2 text-xs"
+                tip={r.title}
+                className="rr-reserved"
               >
                 {r.label}
-              </button>
+              </Button>
             ))}
           </div>
         </Group>

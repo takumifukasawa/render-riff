@@ -12,12 +12,10 @@
  * while one has the focus (or is clicked / Enter), the reason is shown in a status line at the
  * bottom of the menu. The focus still starts on the first enabled entry.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { menuFocusIndex } from '../hierarchy/row-menu';
+import { menuFocusIndex, pointRect, Tooltip, useOutsidePress, usePopupPosition } from '../kit';
 import type { FileMenuAction, FileMenuEntry } from './file-ops-model';
-
-const EDGE_PX = 4;
 
 export type ProjectFileMenuProps = {
   entries: readonly FileMenuEntry[];
@@ -38,35 +36,14 @@ export function ProjectFileMenu(p: ProjectFileMenuProps) {
   const shownReason = reasonOf === null ? undefined : p.entries[reasonOf]?.reason;
   const ref = useRef<HTMLDivElement>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-  const [pos, setPos] = useState({ left: p.x, top: p.y });
-  const latest = useRef(p);
-  useEffect(() => {
-    latest.current = p;
-  });
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    setPos({
-      left: Math.max(EDGE_PX, Math.min(p.x, window.innerWidth - r.width - EDGE_PX)),
-      top: Math.max(EDGE_PX, Math.min(p.y, window.innerHeight - r.height - EDGE_PX)),
-    });
-  }, [p.x, p.y]);
+  // UI03: the kit's popup placement and outside-press (kept inside the window), and its menu look
+  const pos = usePopupPosition(ref, pointRect(p.x, p.y));
+  useOutsidePress([ref], () => p.onClose(false));
 
   useEffect(() => {
     const first = menuFocusIndex(enabled, -1, 'ArrowDown');
     (first === null ? ref.current : buttons.current[first])?.focus({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening (keyed by target)
-  }, []);
-
-  useEffect(() => {
-    const onDown = (e: PointerEvent) => {
-      if (e.target instanceof Node && ref.current?.contains(e.target)) return;
-      latest.current.onClose(false);
-    };
-    window.addEventListener('pointerdown', onDown, true);
-    return () => window.removeEventListener('pointerdown', onDown, true);
   }, []);
 
   return createPortal(
@@ -77,7 +54,7 @@ export function ProjectFileMenu(p: ProjectFileMenuProps) {
       aria-label="File actions"
       data-testid="project-menu"
       data-menu-for={p.forPath}
-      className="bg-vj-control-bg border-vj-control-border fixed z-50 min-w-48 rounded border py-1 text-xs shadow-lg outline-none"
+      className="rr-popup rr-menu"
       style={{ left: pos.left, top: pos.top }}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => {
@@ -95,11 +72,8 @@ export function ProjectFileMenu(p: ProjectFileMenuProps) {
         buttons.current[next]?.focus({ preventScroll: true });
       }}
     >
-      {p.entries.map((entry, i) => (
-        <div key={entry.action}>
-          {entry.separated && (
-            <div role="separator" className="mx-1 my-1 border-t border-[var(--vj-panel-border)]" />
-          )}
+      {p.entries.map((entry, i) => {
+        const item = (
           <button
             ref={(el) => {
               buttons.current[i] = el;
@@ -109,30 +83,28 @@ export function ProjectFileMenu(p: ProjectFileMenuProps) {
             tabIndex={-1}
             aria-disabled={!entry.enabled || undefined}
             aria-description={entry.reason}
-            title={entry.reason}
             data-testid={`project-menu-${entry.action}`}
-            className={`flex h-7 w-full items-center gap-4 px-2 text-left text-xs outline-none ${
-              entry.enabled
-                ? 'text-vj-control-fg hover:bg-vj-panel-header focus:bg-vj-panel-header'
-                : 'text-vj-panel-fg-muted focus:bg-vj-panel-header cursor-not-allowed'
-            }`}
+            className="rr-menu-item"
+            data-inert={!entry.enabled || undefined}
             onFocus={() => setReasonOf(entry.enabled ? null : i)}
             onClick={(e) => {
               if (entry.enabled) p.onRun(entry.action, e.altKey);
               else setReasonOf(i);
             }}
           >
-            <span className="flex-1">{entry.label}</span>
-            {entry.shortcut && <span className="text-vj-panel-fg-muted">{entry.shortcut}</span>}
+            <span className="rr-menu-label">{entry.label}</span>
+            {entry.shortcut && <span className="rr-menu-key">{entry.shortcut}</span>}
           </button>
-        </div>
-      ))}
+        );
+        return (
+          <div key={entry.action}>
+            {entry.separated && <div role="separator" className="rr-menu-sep" />}
+            {entry.reason ? <Tooltip text={entry.reason}>{item}</Tooltip> : item}
+          </div>
+        );
+      })}
       {shownReason && (
-        <p
-          role="status"
-          data-testid="project-menu-reason"
-          className="text-vj-panel-fg-muted mx-2 mt-1 max-w-64 border-t border-[var(--vj-panel-border)] pt-1 text-vj-xs"
-        >
+        <p role="status" data-testid="project-menu-reason" className="rr-menu-reason">
           {shownReason}
         </p>
       )}
