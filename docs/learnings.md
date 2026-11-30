@@ -192,3 +192,22 @@ A power loss cleared `/private/tmp/...` (the session scratchpad), so a later imp
 
 ## 2026-11-30 Two e2e runs at once fail unrelated specs (PJ04 observation)
 - Running two `harness check` e2e steps at once (or next to another worktree's e2e) made unrelated specs fail (hierarchy, restart, scene-gizmo, the sdf early-out gain). If specs outside the change fail, first check `ps -axo command | grep user-data-dir=` for another run, and re-run the failing specs alone before suspecting the change.
+
+## 2026-12-01 Max-over-window comparisons between two settings read different clip phases (RF01, T406)
+- Symptom: `stage3.spec.ts` T406 `hdr8 > hdr * 1.6` failed alone at every commit back to e91af2a, and passed in the full run only because earlier specs left another clip / phase.
+- Cause: the lane colour follows the 10 s demo clip, and the 4 s windows for emissive 4 and 8 sat at different phases, so the two maxima came from different content.
+- If a "setting A vs setting B" maximum flakes: make every window cover whole clip loops, and log max / setting to see whether both came from the same content.
+
+## 2026-12-01 Frame-budget e2e fail next to a second renderer, not under CPU load (RF01, restart.spec)
+- System load ~50 from busy CPU loops did not move the 8.3 ms ticks; a second e2e / Electron rendering at the same time turned them into 16.6 / 24 ms ("over 2 vsync").
+- If a vsync-budget spec (restart, A7, frame-debugger, window-split) fails: first `ps -axo command | grep user-data-dir=`; never run two e2e at once.
+
+## 2026-12-01 Playwright runs whatever `out-e2e` holds (RF01)
+- `npx playwright` / `npm run test:e2e -- <spec>` does not rebuild. After any checkout or bisect, run `npm run build:e2e` first (a stale build gave 34 false failures). `apps/desktop/e2e/run-check.sh` also ignores spec args: use `npm run test:e2e -w @render-riff/desktop -- <spec>` for one spec.
+
+## 2026-12-01 Kit / design-token traps (UI01-UI10)
+- After changing a colour token, grep `apps/desktop/e2e` for the literal colour: specs that assert computed colours break silently otherwise. Never regex-rename `--vj-*` prefixes (partial matches rename unrelated tokens).
+- Screenshot baselines need CDP device scale factor 1 and UTC; fixtures use `/work/...` paths (the leak audit flags home paths).
+- A slot next to text whose length changes needs `flex: none`, or the text pushes it (layout-stability check). A kit part that measures its own size (Tabs overflow fit) goes stale when its input shrinks: re-measure on input change. When an e2e blanks the renderer, check `pageerror` first.
+- jsdom has no `scrollIntoView`: guard it in kit code that unit tests reach.
+- A harness check sent to the background keeps its per-tree lock: a second check in the same tree waits.
