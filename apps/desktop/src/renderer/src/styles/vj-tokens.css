@@ -9,6 +9,11 @@
   --vj-font:
     'RenderRiffMono', ui-monospace, 'SF Mono', Menlo, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
     monospace;
+  /* UI sans (UI01, decision 0017): the bundled Inter (Latin) first, then the OS Japanese faces
+     (Japanese is not bundled; see assets/fonts/README.md) */
+  --vj-font-ui:
+    'RenderRiffSans', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Meiryo',
+    sans-serif;
   --vj-font-size: 16px;
   --vj-line-height: 1.5;
   /* text */
@@ -70,6 +75,30 @@
   --vj-asset-image: #a3e635;
   --vj-asset-other: #9ca3af;
   --vj-asset-folder: #d6b370;
+
+  /* UI01 designed kit (decision 0017; renderer/src/kit). Contrast: styles/contrast.test.ts. */
+  /* text on the --vj-control-on / --vj-control-danger fills (>= 4.5:1, contrast.test.ts) */
+  --vj-control-on-fg: #ffffff;
+  /* hover fill of a control / menu item / tab (control-fg text >= 4.5:1) */
+  --vj-control-hover: #232831;
+  /* the focus ring (>= 3:1 on --vj-panel, --vj-panel-header, --vj-control-bg) */
+  --vj-focus-ring: #93c5fd;
+  /* the notice strip's error tone (message text >= 4.5:1; border >= 3:1 on --vj-panel) */
+  --vj-notice-error-bg: #450a0a;
+  --vj-notice-error-fg: #fee2e2;
+  --vj-notice-error-border: #ef4444;
+  /* sizes, radii, spacing */
+  --vj-radius: 4px;
+  --vj-radius-lg: 6px;
+  --vj-control-h: 24px;
+  --vj-control-h-lg: 32px;
+  --vj-space-1: 4px;
+  --vj-space-2: 8px;
+  --vj-space-3: 12px;
+  --vj-text-size: 12px;
+  --vj-field-label-w: 8rem;
+  --vj-scrollbar-w: 10px;
+  --vj-shadow-pop: 0 4px 12px rgb(0 0 0 / 0.5);
 }
 
 @theme inline {
@@ -87,9 +116,35 @@
   --color-vj-control-danger: var(--vj-control-danger);
   --color-vj-control-fg: var(--vj-control-fg);
   --color-vj-meter: var(--vj-meter);
+  --color-vj-control-hover: var(--vj-control-hover);
+  --font-vj-ui: var(--vj-font-ui);
 }
 
-/* Bundled-font slot: uncomment after adding assets/fonts/RenderRiffMono.woff2 (see README there).
+/* Bundled UI sans (UI01): Inter, SIL OFL 1.1, see assets/fonts/README.md. Two unicode-range
+   subsets of the variable (weight 100-900) font; the browser loads only the ones the text needs. */
+@font-face {
+  font-family: 'RenderRiffSans';
+  src: url('../assets/fonts/Inter-latin-wght.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'RenderRiffSans';
+  src: url('../assets/fonts/Inter-latin-ext-wght.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+
+/* Bundled mono slot: uncomment after adding assets/fonts/RenderRiffMono.woff2 (see README there).
 @font-face {
   font-family: 'RenderRiffMono';
   src: url('../assets/fonts/RenderRiffMono.woff2') format('woff2');

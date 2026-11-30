@@ -6,6 +6,7 @@ import './index.css';
 import { ROLE_TITLE, roleFromSearch } from '../../shared/app-windows';
 import { titleBarFromSearch } from '../../shared/title-bar';
 import { logPreloadStatus } from './preload-check';
+import { kitGalleryRequested } from './kit/gallery-flag';
 
 const role = roleFromSearch(location.search);
 document.title = ROLE_TITLE[role];
@@ -19,8 +20,17 @@ logPreloadStatus();
 const TEST_HOOKS =
   import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
   import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
-const probes = TEST_HOOKS
-  ? import('./live/soak-probes').then((m) => m.installSoakProbes())
-  : Promise.resolve();
+// UI01: the kit gallery (dev / e2e builds with `?kit=1` only) replaces the page; no engine, no editor
+const gallery = kitGalleryRequested(location.search);
+const probes =
+  TEST_HOOKS && !gallery
+    ? import('./live/soak-probes').then((m) => m.installSoakProbes())
+    : Promise.resolve();
 // Module-level, called once: not inside a React effect (StrictMode would double-init).
-void probes.then(() => (role === 'output' ? import('./output-main') : import('./editor-main')));
+void probes.then(() =>
+  gallery
+    ? import('./kit/gallery-main')
+    : role === 'output'
+      ? import('./output-main')
+      : import('./editor-main'),
+);

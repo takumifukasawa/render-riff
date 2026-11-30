@@ -55,12 +55,12 @@ const CHIP = 'max-w-full shrink-0 truncate rounded border px-1.5 py-0.5 whitespa
 
 /**
  * F411: the chip text with each fps rate in a fixed-width slot (3 tabular digits, right-aligned:
- * 0..999 fps keep one width), so a ticking rate never resizes the chip, wraps the header or moves the dock.
+ * 0..999 fps keep one width; 2em, not 3ch: `ch` is the proportional zero of the UI font, UI01), so a ticking rate never resizes the chip, wraps the header or moves the dock.
  */
 function ChipText({ text }: { text: string }) {
   return chipParts(text).map((p, i) =>
     p.rate ? (
-      <span key={i} data-chip-rate className="inline-block min-w-[3ch] text-right tabular-nums">
+      <span key={i} data-chip-rate className="inline-block min-w-[2em] text-right tabular-nums">
         {p.text}
       </span>
     ) : (

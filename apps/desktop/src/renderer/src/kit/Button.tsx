@@ -1,0 +1,54 @@
+/** Button / IconButton (UI01, decision 0017). No `title` prop: a tooltip is `tip` (the Tooltip part). */
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { Tooltip } from './Tooltip';
+
+export type ButtonVariant = 'default' | 'primary' | 'danger' | 'ghost';
+
+export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> & {
+  variant?: ButtonVariant;
+  /** `lg` = the 32 px Show / touch target. */
+  size?: 'md' | 'lg';
+  /** Tooltip text (replaces `title=`). */
+  tip?: string;
+};
+
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { variant = 'default', size = 'md', tip, className, type = 'button', ...rest },
+  ref,
+) {
+  const btn = (
+    <button
+      ref={ref}
+      type={type}
+      data-variant={variant}
+      data-size={size}
+      className={`rr-btn${className ? ` ${className}` : ''}`}
+      {...rest}
+    />
+  );
+  return tip ? <Tooltip text={tip}>{btn}</Tooltip> : btn;
+});
+
+export type IconButtonProps = Omit<ButtonProps, 'children' | 'tip' | 'aria-label'> & {
+  /** The accessible name AND the tooltip. */
+  label: string;
+  /** The icon (an inline SVG or a glyph). */
+  children: ReactNode;
+};
+
+export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
+  { label, className, children, ...rest },
+  ref,
+) {
+  return (
+    <Button
+      ref={ref}
+      aria-label={label}
+      tip={label}
+      className={`rr-icon-btn${className ? ` ${className}` : ''}`}
+      {...rest}
+    >
+      {children}
+    </Button>
+  );
+});

@@ -220,7 +220,7 @@ function arrowHead(g: CanvasRenderingContext2D, from: V2, tip: V2, color: string
 /** C402: the locked gizmo's note, centred under its origin, on a dark plate. */
 function lockedNote(g: CanvasRenderingContext2D, at: V2, text: string) {
   g.save();
-  g.font = '12px system-ui, sans-serif';
+  g.font = "12px RenderRiffSans, 'Hiragino Sans', 'Yu Gothic UI', sans-serif";
   g.textAlign = 'center';
   g.textBaseline = 'top';
   const w = g.measureText(text).width + 12;

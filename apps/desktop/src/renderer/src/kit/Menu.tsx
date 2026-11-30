@@ -1,0 +1,197 @@
+/**
+ * Menu (UI01): the context menu / dropdown popup, generalised from the Hierarchy RowMenu (SC06).
+ * Keyboard: the first enabled item is focused, Up / Down / Home / End move (menu-model.ts), type-
+ * ahead, Enter / Space run the item, Escape and Tab close it (the owner returns the focus); a
+ * pointer press elsewhere closes it. Drawn in a portal at a fixed position kept inside the window.
+ * `DropdownMenu` = a button that opens it below itself.
+ */
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  isTypeAheadKey,
+  menuFocusIndex,
+  TYPE_AHEAD_EMPTY,
+  typeAheadStep,
+  type TypeAhead,
+} from './menu-model';
+import { pointRect, type Rect } from './position';
+import { rectOf, useOutsidePress, usePopupPosition } from './use-popup';
+import { Button, type ButtonProps } from './Button';
+
+export type MenuItem = {
+  /** Stable id (passed to onRun; the default test id suffix). */
+  id: string;
+  label: string;
+  /** Default true. A disabled item is skipped by the arrows. */
+  enabled?: boolean;
+  /** Key hint at the right ("F2"). */
+  shortcut?: string;
+  testId?: string;
+};
+
+export type MenuProps = {
+  items: readonly MenuItem[];
+  /** Fixed position of the menu's corner (a context menu: the pointer; a dropdown: the anchor). */
+  x: number;
+  y: number;
+  /** An anchor to open below instead of the point (a dropdown). */
+  anchor?: Rect;
+  'aria-label': string;
+  testId?: string;
+  id?: string;
+  /** A press on this element (the dropdown's own button) does not count as outside. */
+  ignoreRef?: RefObject<Element | null>;
+  /** Extra data attributes on the menu element (`data-menu-for`). */
+  data?: Record<string, string>;
+  onRun: (id: string) => void;
+  /** `refocus` = return the focus to where it was (a keyboard close). */
+  onClose: (refocus: boolean) => void;
+};
+
+export function Menu(p: MenuProps) {
+  const enabled = p.items.map((i) => i.enabled !== false);
+  const ref = useRef<HTMLDivElement>(null);
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const typing = useRef<TypeAhead>(TYPE_AHEAD_EMPTY);
+  const anchor = p.anchor ?? pointRect(p.x, p.y);
+  const pos = usePopupPosition(ref, anchor, { gap: p.anchor ? 2 : 0 });
+
+  // focus the first enabled item (or the menu itself, so Escape still works)
+  useEffect(() => {
+    const first = menuFocusIndex(enabled, -1, 'ArrowDown');
+    (first === null ? ref.current : buttons.current[first])?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening
+  }, []);
+  useOutsidePress(p.ignoreRef ? [ref, p.ignoreRef] : [ref], () => p.onClose(false));
+
+  return createPortal(
+    <div
+      ref={ref}
+      role="menu"
+      tabIndex={-1}
+      id={p.id}
+      aria-label={p['aria-label']}
+      data-testid={p.testId}
+      {...p.data}
+      className="rr-popup rr-menu"
+      style={{ left: pos.left, top: pos.top }}
+      onContextMenu={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' || e.key === 'Tab') {
+          e.preventDefault();
+          e.stopPropagation();
+          p.onClose(true);
+          return;
+        }
+        const from = buttons.current.findIndex((b) => b === document.activeElement);
+        let next = menuFocusIndex(enabled, from, e.key);
+        if (next === null && isTypeAheadKey(e)) {
+          const t = typeAheadStep(
+            typing.current,
+            e.key,
+            performance.now(),
+            p.items.map((i) => i.label),
+            enabled,
+            from,
+          );
+          typing.current = t.state;
+          next = t.index;
+          if (next === null) return;
+        }
+        if (next === null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        buttons.current[next]?.focus({ preventScroll: true });
+      }}
+    >
+      {p.items.map((item, i) => {
+        const on = item.enabled !== false;
+        return (
+          <button
+            key={item.id}
+            ref={(el) => {
+              buttons.current[i] = el;
+            }}
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            disabled={!on}
+            aria-disabled={!on || undefined}
+            data-testid={item.testId ?? `${p.testId ?? 'menu'}-${item.id}`}
+            className="rr-menu-item"
+            onClick={() => p.onRun(item.id)}
+          >
+            <span className="rr-menu-label">{item.label}</span>
+            {item.shortcut && <span className="rr-menu-key">{item.shortcut}</span>}
+          </button>
+        );
+      })}
+    </div>,
+    document.body,
+  );
+}
+
+export type DropdownMenuProps = Omit<ButtonProps, 'onClick' | 'children'> & {
+  /** The button's content. */
+  children: ReactNode;
+  items: readonly MenuItem[];
+  menuLabel: string;
+  menuTestId?: string;
+  onRun: (id: string) => void;
+};
+
+/** A button that opens a Menu below it (click, Enter, Space, Down); closing returns the focus. */
+export function DropdownMenu({
+  items,
+  menuLabel,
+  menuTestId,
+  onRun,
+  children,
+  ...button
+}: DropdownMenuProps) {
+  const [anchor, setAnchor] = useState<Rect | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const openMenu = () => btn.current && setAnchor(rectOf(btn.current));
+  return (
+    <>
+      <Button
+        ref={btn}
+        aria-haspopup="menu"
+        aria-expanded={anchor !== null}
+        aria-controls={anchor ? menuId : undefined}
+        onClick={() => (anchor ? setAnchor(null) : openMenu())}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' && !anchor) {
+            e.preventDefault();
+            openMenu();
+          }
+        }}
+        {...button}
+      >
+        {children}
+      </Button>
+      {anchor && (
+        <Menu
+          items={items}
+          x={anchor.left}
+          y={anchor.top + anchor.height}
+          anchor={anchor}
+          id={menuId}
+          ignoreRef={btn}
+          aria-label={menuLabel}
+          testId={menuTestId}
+          onRun={(id) => {
+            setAnchor(null);
+            btn.current?.focus({ preventScroll: true });
+            onRun(id);
+          }}
+          onClose={(refocus) => {
+            setAnchor(null);
+            if (refocus) btn.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+    </>
+  );
+}
