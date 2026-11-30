@@ -113,20 +113,29 @@ describe('runProjectFlow (PJ02)', () => {
     answer: 'cancel' | { import: boolean } = { import: false },
   ) => {
     const api = {
-      choose: vi.fn().mockResolvedValue(chosen),
-      chooseImport: vi.fn().mockResolvedValue(answer),
+      choose: vi.fn().mockResolvedValue({ mode: 'picker', start: '/work/me', places: [] }),
+      confirmChoice: vi.fn(),
+      chooseImport: vi.fn().mockResolvedValue({
+        mode: 'ask',
+        summary: { total: 1, folders: [{ folder: '.', count: 1 }] },
+      }),
       switchTo: vi.fn().mockResolvedValue(undefined),
+    };
+    const ui = {
+      pickFolder: vi.fn().mockResolvedValue(chosen),
+      askImport: vi.fn().mockResolvedValue(answer),
     };
     const prepare = vi.fn().mockResolvedValue(ok);
     const onError = vi.fn();
     const guard = createProjectFlowGuard();
-    return { api, prepare, onError, guard, deps: { api, prepare, onError, guard } };
+    return { api, ui, prepare, onError, guard, deps: { api, ui, prepare, onError, guard } };
   };
 
   it('New: dialog, prepare, then create + switch', async () => {
     const m = make('/x/New');
     await runProjectFlow(m.deps, { command: 'project.new' });
     expect(m.api.choose).toHaveBeenCalledWith('new');
+    expect(m.ui.pickFolder).toHaveBeenCalledWith('new', '/work/me', [], expect.any(Function));
     expect(m.api.switchTo).toHaveBeenCalledWith({ kind: 'new', path: '/x/New', importWork: false });
   });
 
@@ -145,6 +154,32 @@ describe('runProjectFlow (PJ02)', () => {
     const open = make('/x/Open');
     await runProjectFlow(open.deps, { command: 'project.open' });
     expect(open.api.chooseImport).not.toHaveBeenCalled(); // only New asks
+  });
+
+  it('UI04: the browser confirms through main; an e2e hook answer skips the browser and the import dialog', async () => {
+    const m = make('/x/New');
+    m.api.choose.mockResolvedValueOnce({ mode: 'hook', path: '/hooked/New' });
+    m.api.chooseImport.mockResolvedValueOnce({ mode: 'hook', answer: { import: true } });
+    await runProjectFlow(m.deps, { command: 'project.new' });
+    expect(m.ui.pickFolder).not.toHaveBeenCalled();
+    expect(m.ui.askImport).not.toHaveBeenCalled();
+    expect(m.api.switchTo).toHaveBeenCalledWith({
+      kind: 'new',
+      path: '/hooked/New',
+      importWork: true,
+    });
+    // the browser's confirm callback goes to main with this flow's kind
+    const n = make('/x/Open');
+    await runProjectFlow(n.deps, { command: 'project.open' });
+    const confirm = n.ui.pickFolder.mock.calls[0]![3] as (p: string) => unknown;
+    await confirm('/x/Open');
+    expect(n.api.confirmChoice).toHaveBeenCalledWith('open', '/x/Open');
+    // nothing to import: no question at all
+    const e = make('/x/New');
+    e.api.chooseImport.mockResolvedValueOnce({ mode: 'none' });
+    await runProjectFlow(e.deps, { command: 'project.new' });
+    expect(e.ui.askImport).not.toHaveBeenCalled();
+    expect(e.api.switchTo).toHaveBeenCalledWith({ kind: 'new', path: '/x/New', importWork: false });
   });
 
   it('Open: a cancelled dialog changes nothing (Play is not stopped)', async () => {
@@ -176,10 +211,10 @@ describe('runProjectFlow (PJ02)', () => {
   it('RV01 (review try-out L4): a second flow while one runs is ignored', async () => {
     const m = make('/x/New');
     let release!: () => void;
-    m.api.choose.mockReturnValueOnce(new Promise<string>((r) => (release = () => r('/x/New'))));
+    m.ui.pickFolder.mockReturnValueOnce(new Promise<string>((r) => (release = () => r('/x/New'))));
     const first = runProjectFlow(m.deps, { command: 'project.new' });
     expect(await runProjectFlow(m.deps, { command: 'project.open' })).toBeNull();
-    expect(m.api.choose).toHaveBeenCalledTimes(1);
+    expect(m.ui.pickFolder).toHaveBeenCalledTimes(1);
     release();
     await first;
     expect(m.api.switchTo).toHaveBeenCalledTimes(1);

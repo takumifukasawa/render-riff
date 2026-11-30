@@ -133,4 +133,10 @@ describe('operator UI contrast (decision 0013)', () => {
     expect(contrast(token('panel-fg'), token('surface-viewport'))).toBeGreaterThanOrEqual(4.5);
     expect(contrast(token('control-on-fg'), token('control-on'))).toBeGreaterThanOrEqual(4.5);
   });
+  it('UI04 caption close hover: white text >= 4.5:1; panel-fg text on --vj-control-hover >= 4.5:1', () => {
+    expect(contrast(token('control-on-fg'), token('control-danger-hover'))).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(contrast(token('panel-fg'), token('control-hover'))).toBeGreaterThanOrEqual(4.5);
+  });
 });

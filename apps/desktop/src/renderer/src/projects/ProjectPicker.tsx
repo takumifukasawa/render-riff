@@ -7,11 +7,9 @@
 // today's fallback folder (packaged: <userData>/sketches) until File > New / Open Project.
 import { useState } from 'react';
 import type { RecentProject } from '../../../shared/project-switch';
+import { Button, Tooltip } from '../kit';
 import { useFlowError } from './flow-error';
 import type { ProjectFlow } from './switch-flow';
-
-const BTN =
-  'rounded border border-[var(--vj-control-border)] bg-neutral-800 px-3 py-1 text-neutral-100 hover:bg-neutral-700';
 
 export function ProjectPicker({
   recent,
@@ -46,30 +44,15 @@ export function ProjectPicker({
           A project is a folder with your shaders and scenes. Switching projects restarts the app.
         </p>
         <div className="mb-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={BTN}
-            data-testid="picker-new"
-            onClick={() => onRun({ command: 'project.new' })}
-          >
+          <Button data-testid="picker-new" onClick={() => onRun({ command: 'project.new' })}>
             New Project...
-          </button>
-          <button
-            type="button"
-            className={BTN}
-            data-testid="picker-open"
-            onClick={() => onRun({ command: 'project.open' })}
-          >
+          </Button>
+          <Button data-testid="picker-open" onClick={() => onRun({ command: 'project.open' })}>
             Open Project...
-          </button>
-          <button
-            type="button"
-            className={BTN}
-            data-testid="picker-sample"
-            onClick={() => onRun({ command: 'project.sample' })}
-          >
+          </Button>
+          <Button data-testid="picker-sample" onClick={() => onRun({ command: 'project.sample' })}>
             Open the sample project
-          </button>
+          </Button>
         </div>
         {error !== null && (
           <p
@@ -89,48 +72,43 @@ export function ProjectPicker({
           <ul className="max-h-56 overflow-auto" data-testid="picker-recent">
             {recent.map((r, i) => (
               <li key={r.path} className="flex items-center gap-2 py-0.5">
-                <button
-                  type="button"
-                  disabled={!r.exists}
-                  className={`min-w-0 flex-1 truncate rounded px-2 py-1 text-left ${
-                    r.exists
-                      ? 'hover:bg-neutral-700'
-                      : 'cursor-not-allowed text-neutral-400 line-through'
-                  }`}
-                  data-testid={`picker-recent-${i}`}
-                  title={r.exists ? r.path : `${r.path} (missing)`}
-                  onClick={() => onRun({ command: 'project.openRecent', path: r.path })}
-                >
-                  <span className="font-semibold">{r.name}</span>{' '}
-                  <span className="text-xs text-neutral-400">
-                    {r.path}
-                    {r.exists ? '' : ' - missing'}
-                  </span>
-                </button>
-                {!r.exists && (
+                <Tooltip text={r.exists ? r.path : `${r.path} (missing)`}>
                   <button
                     type="button"
-                    className={`${BTN} px-2 py-0 text-xs`}
-                    data-testid={`picker-remove-${i}`}
-                    onClick={() => onRemove(r.path)}
+                    disabled={!r.exists}
+                    className={`min-w-0 flex-1 truncate rounded px-2 py-1 text-left ${
+                      r.exists
+                        ? 'hover:bg-neutral-700'
+                        : 'cursor-not-allowed text-neutral-400 line-through'
+                    }`}
+                    data-testid={`picker-recent-${i}`}
+                    onClick={() => onRun({ command: 'project.openRecent', path: r.path })}
                   >
-                    Remove
+                    <span className="font-semibold">{r.name}</span>{' '}
+                    <span className="text-xs text-neutral-400">
+                      {r.path}
+                      {r.exists ? '' : ' - missing'}
+                    </span>
                   </button>
+                </Tooltip>
+                {!r.exists && (
+                  <Button data-testid={`picker-remove-${i}`} onClick={() => onRemove(r.path)}>
+                    Remove
+                  </Button>
                 )}
               </li>
             ))}
           </ul>
         )}
         <div className="mt-3 flex justify-end">
-          <button
-            type="button"
-            className="rounded px-2 py-1 text-xs text-neutral-300 hover:bg-neutral-700 hover:text-neutral-100"
+          <Button
+            variant="ghost"
             data-testid="picker-continue"
-            title="Close the picker and keep working in the app's own folder; File > New Project / Open Project later"
+            tip="Close the picker and keep working in the app's own folder; File > New Project / Open Project later"
             onClick={() => setDismissed(true)}
           >
             Continue without a project
-          </button>
+          </Button>
         </div>
       </div>
     </div>

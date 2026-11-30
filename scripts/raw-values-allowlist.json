@@ -21,6 +21,9 @@
     "apps/desktop/src/renderer/src/capture/view/jpeg.ts": {
       "colour": 3
     },
+    "apps/desktop/src/renderer/src/chrome/chrome.css": {
+      "px": 1
+    },
     "apps/desktop/src/renderer/src/console/ConsoleLine.tsx": {
       "palette": 6
     },
@@ -36,7 +39,7 @@
       "palette": 4
     },
     "apps/desktop/src/renderer/src/index.css": {
-      "px": 4
+      "px": 2
     },
     "apps/desktop/src/renderer/src/look/presets.ts": {
       "colour": 12,
@@ -45,8 +48,11 @@
     "apps/desktop/src/renderer/src/project/ProjectPanel.tsx": {
       "px": 12
     },
+    "apps/desktop/src/renderer/src/projects/folder-picker.css": {
+      "px": 5
+    },
     "apps/desktop/src/renderer/src/projects/ProjectPicker.tsx": {
-      "palette": 17,
+      "palette": 11,
       "px": 1
     },
     "apps/desktop/src/renderer/src/shell/DockShell.tsx": {

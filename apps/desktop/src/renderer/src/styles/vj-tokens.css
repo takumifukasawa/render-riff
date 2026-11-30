@@ -89,6 +89,8 @@
   --vj-control-on-fg: #ffffff;
   /* hover fill of a control / menu item / tab (control-fg text >= 4.5:1) */
   --vj-control-hover: #232831;
+  /* the close caption button's hover (white on it >= 4.5:1: styles/contrast.test.ts) */
+  --vj-control-danger-hover: #c42b1c;
   /* the focus ring (>= 3:1 on --vj-panel, --vj-panel-header, --vj-control-bg) */
   --vj-focus-ring: #93c5fd;
 
@@ -96,6 +98,8 @@
   /* the Scene / Game view's backdrop behind the rendered image */
   --vj-surface-viewport: #000000;
   /* the dock's drop-target overlay (dragging a panel / tab) */
+  /* the modal dialog's backdrop */
+  --vj-surface-backdrop: rgb(0 0 0 / 0.7);
   --vj-surface-drop: rgb(107 114 128 / 0.35);
 
   /* ---- colour: states (one trio per tone: bg, fg >= 4.5:1 on bg, border >= 3:1 on --vj-panel) ---- */
@@ -170,6 +174,13 @@
   /* ---- density: the active control height. `comfortable` (the Show layout, a touch target) uses
      the large size; any ancestor can opt in with data-density="comfortable" / "compact" ---- */
   --vj-control-h: var(--vj-size-control-md);
+
+  /* ---- UI04: dialog and window chrome (the title bar, the folder browser) ---- */
+  --vj-size-dialog: 28rem;
+  --vj-size-dialog-lg: 40rem;
+  --vj-size-titlebar: 32px;
+  --vj-size-caption: 46px;
+  --vj-size-picker-list: 16rem;
 }
 
 @theme inline {

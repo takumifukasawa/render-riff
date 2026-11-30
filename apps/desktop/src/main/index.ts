@@ -31,6 +31,7 @@ import { checkSampleProjectDir } from './project-new';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
 import { registerSceneIpc } from './scene-ipc';
 import { registerProjectFilesIpc } from './project-files-ipc';
+import { registerChromeIpc, watchMaximized } from './chrome-ipc';
 import {
   readRecentProjects,
   registerProjectIpc,
@@ -64,6 +65,8 @@ registerProjectIpc(() => recentChanged());
 // PB02: the Project panel's file operations (New Folder / Shader, Rename, Delete to the trash, ...)
 // PB04: Rename / Delete refuse the scene the editor has open (also in main, not only the renderer)
 registerProjectFilesIpc(recordingsDir, (fn) => sceneIpc.sceneGuard(fn));
+// UI04: the editor's designed title bar (caption buttons, in-window menu) on Windows / Linux
+registerChromeIpc();
 
 // Background launch (agents/tests): no activation, no Dock icon, no focus steal.
 if (isBackgroundMode(process.env) && process.platform === 'darwin') {
@@ -237,6 +240,7 @@ function createOutputWindow(): void {
 
 function createEditorWindow(): void {
   const win = createAppWindow('editor');
+  watchMaximized(win);
   // the editor shows the sketch files (external-change pushes) and the capture status
   sketchIpc.watchFor(win);
   capture?.addStatusWindow(win);

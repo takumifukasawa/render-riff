@@ -6,6 +6,10 @@
 //   title     title= on a DOM element (native tooltip)   -> kit Tooltip (or `tip` on Button / IconButton)
 //   details   <details>                                  -> kit Section
 //   dialog    window.confirm / alert / prompt            -> kit Notice (the strip) / a kit dialog
+//   mainDialog  dialog.showOpenDialog / showSaveDialog / showMessageBox (+ Sync, showErrorBox) in
+//               main (UI04)                              -> the in-app folder picker / the notice strip
+// The renderer is scanned outside kit/; main (apps/desktop/src/main) is scanned for mainDialog
+// only and has NO allow-list (nothing is allowed there).
 // Current offenders are listed per file and rule in scripts/native-controls-allowlist.json; the
 // check passes while no file has MORE of a rule than listed (a new offender fails). UI02 / UI03
 // migrate the panels and shrink the list to empty; a count below the list is reported as stale
@@ -19,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 export const SRC_DIR = 'apps/desktop/src/renderer/src';
+export const MAIN_DIR = 'apps/desktop/src/main';
 export const ALLOWLIST = 'scripts/native-controls-allowlist.json';
 
 export const RULES = {
@@ -30,7 +35,18 @@ export const RULES = {
   details: 'a native <details>: use the kit Section (kit/Section.tsx)',
   dialog:
     'window.confirm / alert / prompt (the OS dialog): ask in the kit Notice strip (kit/Notice.tsx, scene/scene-notice.ts)',
+  mainDialog:
+    'an Electron dialog.show*Dialog / showMessageBox in main (an OS window): use the in-app folder picker (renderer/src/projects/FolderPicker.tsx, main/folder-browse.ts) or ask in the notice strip (kit/Notice.tsx); nothing is allow-listed',
 };
+const MAIN_DIALOG_FNS = new Set([
+  'showOpenDialog',
+  'showOpenDialogSync',
+  'showSaveDialog',
+  'showSaveDialogSync',
+  'showMessageBox',
+  'showMessageBoxSync',
+  'showErrorBox',
+]);
 const NATIVE_INPUT_TYPES = new Set(['checkbox', 'radio', 'range', 'number']);
 const DIALOG_FNS = new Set(['confirm', 'alert', 'prompt']);
 
@@ -75,6 +91,14 @@ export function scanSource(file, text) {
       )
         at(node, 'dialog');
     }
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      MAIN_DIALOG_FNS.has(node.expression.name.text) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'dialog'
+    )
+      at(node, 'mainDialog');
     ts.forEachChild(node, visit);
   };
   visit(sf);
@@ -94,7 +118,7 @@ function sources(dir) {
 /** { 'path/from/repo/root.tsx': { rule: count } } for the whole renderer. */
 export function scanTree(root) {
   const found = {};
-  for (const f of sources(join(root, SRC_DIR))) {
+  for (const f of [...sources(join(root, SRC_DIR)), ...sources(join(root, MAIN_DIR))]) {
     const rel = relative(root, f).split(sep).join('/');
     for (const { rule } of scanSource(f, readFileSync(f, 'utf8'))) {
       found[rel] ??= {};

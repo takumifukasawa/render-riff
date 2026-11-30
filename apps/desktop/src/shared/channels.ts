@@ -86,6 +86,14 @@ export const CHANNELS = {
   projectClearRecent: 'project:clear-recent',
   projectRemoveRecent: 'project:remove-recent',
   projectChooseImport: 'project:choose-import',
+  /**
+   * UI04 (decision 0017): the in-app folder browser. `project:browse-list` lists the sub-folders of
+   * one folder, `project:browse-create` makes a folder, `project:choose-confirm` checks and records
+   * the folder chosen for Open / New Project (what `project:switch` then accepts). Editor only.
+   */
+  projectBrowseList: 'project:browse-list',
+  projectBrowseCreate: 'project:browse-create',
+  projectChooseConfirm: 'project:choose-confirm',
   /** RV01: main -> editor, the recent list changed (File menu Remove Missing / Clear Recent, ...). */
   projectRecentChanged: 'project:recent-changed',
   /**
@@ -100,6 +108,19 @@ export const CHANNELS = {
   projectFilesCopyPath: 'project:files-copy-path',
   /** PF01: who uses a file, over every saved scene of the project (read-only). */
   projectFilesReferences: 'project:files-references',
+  /**
+   * UI04 (decision 0017): the editor's designed window chrome on Windows / Linux (frameless window).
+   * editor -> main: minimise / toggle maximise / close the editor window, ask whether it is
+   * maximised, get the application menu as data, run one of its items by path. main -> editor:
+   * the maximised state changed. Editor only.
+   */
+  chromeMinimize: 'chrome:minimize',
+  chromeToggleMaximize: 'chrome:toggle-maximize',
+  chromeClose: 'chrome:close',
+  chromeIsMaximized: 'chrome:is-maximized',
+  chromeMenuModel: 'chrome:menu-model',
+  chromeMenuRun: 'chrome:menu-run',
+  chromeMaximizedChanged: 'chrome:maximized-changed',
   /** PJ02: main -> editor, File > New Project / Open Project / Open Recent was chosen. */
   menuProject: 'menu:project',
 } as const;

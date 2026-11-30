@@ -19,6 +19,8 @@ vi.mock('electron', () => ({
   ipcMain: {
     handle: (ch: string, fn: (e: unknown, ...a: unknown[]) => unknown) => handlers.set(ch, fn),
   },
+  BrowserWindow: { fromWebContents: () => null },
+  Menu: { getApplicationMenu: () => null },
   app: {
     isPackaged: false,
     getPath: () => userData,
@@ -47,6 +49,8 @@ beforeAll(async () => {
   registerSceneIpc(projectRoot);
   const { registerPlaySettingsIpc } = await import('./play-settings-ipc');
   registerPlaySettingsIpc();
+  const { registerChromeIpc } = await import('./chrome-ipc');
+  registerChromeIpc();
 });
 afterAll(() => rmSync(userData, { recursive: true, force: true }));
 
@@ -63,6 +67,12 @@ describe('editor-only channels (V03)', () => {
     CHANNELS.sceneCreate,
     CHANNELS.playSettingsGet,
     CHANNELS.playSettingsSet,
+    CHANNELS.chromeMinimize,
+    CHANNELS.chromeToggleMaximize,
+    CHANNELS.chromeClose,
+    CHANNELS.chromeIsMaximized,
+    CHANNELS.chromeMenuModel,
+    CHANNELS.chromeMenuRun,
   ]) {
     it(`${ch} rejects the output window`, () => {
       expect(() => call(ch, output, defaultUiLayoutState())).toThrow(

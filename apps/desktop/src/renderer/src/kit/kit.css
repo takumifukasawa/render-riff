@@ -228,7 +228,7 @@ input.rr-text.rr-number {
   border-radius: var(--vj-radius-control);
   background: var(--vj-control-bg);
   color: var(--vj-control-fg);
-  box-shadow: var(--vj-shadow-popup);
+  box-shadow: var(--vj-shadow-popupup);
   font-size: var(--vj-text-size);
   outline: none;
 }
@@ -282,6 +282,11 @@ input.rr-text.rr-number {
 .rr-menu {
   min-width: 11rem;
   padding: var(--vj-space-1) 0;
+}
+.rr-menu-sep {
+  height: var(--vj-border-w);
+  margin: var(--vj-space-1) 0;
+  background: var(--vj-panel-border);
 }
 .rr-menu-key {
   color: var(--vj-panel-fg-muted);
@@ -611,6 +616,56 @@ input.rr-text.rr-number {
   gap: var(--vj-space-2);
 }
 
+/* dialog (UI04): a modal designed window; the backdrop sits under popups (z 70) */
+.rr-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--vj-surface-backdrop);
+}
+.rr-dialog {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: var(--vj-size-dialog);
+  max-width: 92vw;
+  max-height: 88vh;
+  border: var(--vj-border-w) solid var(--vj-panel-border);
+  border-radius: var(--vj-radius-popup);
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+  box-shadow: var(--vj-shadow-popup);
+  font-size: var(--vj-text-size);
+  outline: none;
+}
+.rr-dialog[data-size='lg'] {
+  width: var(--vj-size-dialog-lg);
+}
+.rr-dialog-title {
+  margin: 0;
+  padding: var(--vj-space-3) var(--vj-space-3) var(--vj-space-2);
+  color: var(--vj-fg);
+  font-size: var(--vj-type-size-md);
+  font-weight: 600;
+}
+.rr-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-2);
+  min-height: 0;
+  padding: 0 var(--vj-space-3) var(--vj-space-3);
+}
+.rr-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--vj-space-2);
+  padding: var(--vj-space-2) var(--vj-space-3);
+  border-top: var(--vj-border-w) solid var(--vj-panel-border);
+}
+
 /* vector / colour rows of the Details: one slider per component, a swatch next to the first */
 .rr-vector {
   display: flex;
@@ -846,7 +901,7 @@ button.rr-chip:hover {
 }
 .rr-errline-details {
   border-bottom: var(--vj-border-w) solid var(--vj-state-danger-border);
-  box-shadow: var(--vj-shadow-popup);
+  box-shadow: var(--vj-shadow-popupup);
 }
 .rr-tag {
   padding: 0 var(--vj-space-1);

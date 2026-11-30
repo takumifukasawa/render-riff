@@ -27,6 +27,8 @@ export type MenuItem = {
   /** Key hint at the right ("F2"). */
   shortcut?: string;
   testId?: string;
+  /** A divider line (not an item: skipped by the keys, no label). */
+  separator?: boolean;
   /** A leading icon (decorative). */
   icon?: ReactNode;
 };
@@ -51,7 +53,7 @@ export type MenuProps = {
 };
 
 export function Menu(p: MenuProps) {
-  const enabled = p.items.map((i) => i.enabled !== false);
+  const enabled = p.items.map((i) => i.enabled !== false && !i.separator);
   const ref = useRef<HTMLDivElement>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const typing = useRef<TypeAhead>(TYPE_AHEAD_EMPTY);
@@ -107,6 +109,7 @@ export function Menu(p: MenuProps) {
       }}
     >
       {p.items.map((item, i) => {
+        if (item.separator) return <div key={item.id} role="separator" className="rr-menu-sep" />;
         const on = item.enabled !== false;
         return (
           <button

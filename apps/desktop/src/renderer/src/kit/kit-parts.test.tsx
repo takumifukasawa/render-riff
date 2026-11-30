@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   Checkbox,
+  Dialog,
   DropdownMenu,
   Notice,
   Section,
@@ -288,5 +289,50 @@ describe('Tabs / Section / Notice', () => {
     expect(esc).toHaveBeenCalledOnce();
     act(() => q('[data-testid="ok"]').click());
     expect(ok).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Dialog (UI04)', () => {
+  it('is a modal dialog named by its title; focus goes to [data-autofocus]; Escape closes; Tab wraps', () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog
+        title="Pick"
+        onClose={onClose}
+        footer={
+          <>
+            <Button data-testid="a">A</Button>
+            <Button data-testid="b" data-autofocus>
+              B
+            </Button>
+          </>
+        }
+      >
+        <p>body</p>
+      </Dialog>,
+    );
+    const d = q('[role="dialog"]');
+    expect(d.getAttribute('aria-modal')).toBe('true');
+    expect(document.getElementById(d.getAttribute('aria-labelledby')!)!.textContent).toBe('Pick');
+    expect(document.activeElement).toBe(q('[data-testid="b"]'));
+    key(q('[data-testid="b"]'), 'Tab'); // last control: wraps to the first
+    expect(document.activeElement).toBe(q('[data-testid="a"]'));
+    key(q('[data-testid="a"]'), 'Tab', { shiftKey: true });
+    expect(document.activeElement).toBe(q('[data-testid="b"]'));
+    key(d, 'Escape');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  it('returns the focus to the opener when it closes', () => {
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    render(
+      <Dialog title="X" onClose={() => {}}>
+        x
+      </Dialog>,
+    );
+    expect(document.activeElement).not.toBe(opener);
+    render(<span />);
+    expect(document.activeElement).toBe(opener);
   });
 });

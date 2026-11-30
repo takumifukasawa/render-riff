@@ -53,6 +53,9 @@ describe('project channels (PJ02)', () => {
     CHANNELS.projectRecent,
     CHANNELS.projectChoose,
     CHANNELS.projectChooseImport,
+    CHANNELS.projectChooseConfirm,
+    CHANNELS.projectBrowseList,
+    CHANNELS.projectBrowseCreate,
     CHANNELS.projectSwitch,
     CHANNELS.projectClearRecent,
     CHANNELS.projectRemoveRecent,
@@ -81,6 +84,41 @@ describe('project channels (PJ02)', () => {
       call(CHANNELS.projectSwitch, editor, { kind: 'open', path: '/x', importWork: true }),
     ).rejects.toThrow(/invalid project switch/); // importWork belongs to new only
     expect(() => call(CHANNELS.projectRemoveRecent, editor, 42)).toThrow(/invalid project folder/);
+  });
+
+  it('UI04: the in-app browser lists, creates, and confirms through main (editor only)', async () => {
+    const parent = join(userData, 'browse');
+    mkdirSync(parent);
+    mkdirSync(join(parent, 'one'));
+    expect(await call(CHANNELS.projectBrowseList, editor, parent, false)).toMatchObject({
+      ok: true,
+      listing: { entries: [{ name: 'one' }] },
+    });
+    expect(() => call(CHANNELS.projectBrowseList, editor, parent)).toThrow(
+      /invalid folder listing/,
+    );
+    expect(() => call(CHANNELS.projectBrowseCreate, editor, parent, 3)).toThrow(
+      /invalid folder name/,
+    );
+    expect(await call(CHANNELS.projectBrowseCreate, editor, parent, 'two')).toMatchObject({
+      ok: true,
+    });
+    expect(existsSync(join(parent, 'two'))).toBe(true);
+    // choose: the browser starts at the last project's parent (here userData, the recent folder's parent)
+    expect(await call(CHANNELS.projectChoose, editor, 'open')).toMatchObject({ mode: 'picker' });
+    // confirm records the answer; switch takes only that
+    const r = (await call(CHANNELS.projectChooseConfirm, editor, 'new', join(parent, 'fresh'))) as {
+      ok: boolean;
+      path: string;
+    };
+    expect(r.ok).toBe(true);
+    expect(
+      await call(CHANNELS.projectChooseConfirm, editor, 'new', join(parent, 'one', 'x', 'y')),
+    ).toMatchObject({ ok: false });
+    await expect(call(CHANNELS.projectChooseConfirm, editor, 'new', 7)).rejects.toThrow(
+      /invalid project folder/,
+    );
+    expect(existsSync(join(parent, 'fresh'))).toBe(false); // confirm creates nothing
   });
 
   it('a relative folder is refused', async () => {

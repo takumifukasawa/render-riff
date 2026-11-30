@@ -106,26 +106,25 @@ describe('outputFrameOptions (T423)', () => {
   });
 });
 
-describe('editorFrameOptions (U11)', () => {
-  it('macOS foreground: hidden title bar, traffic lights centred in the header row', () => {
+describe('editorFrameOptions (U11, UI04)', () => {
+  it('macOS foreground: hiddenInset title bar, traffic lights centred in the header row', () => {
     const f = editorFrameOptions({}, 'darwin');
     expect(f.kind).toBe('mac');
-    expect(f.options.titleBarStyle).toBe('hidden');
+    expect(f.options.titleBarStyle).toBe('hiddenInset');
     expect(f.options.trafficLightPosition).toEqual({ x: 14, y: 14 });
-    expect(f.options.titleBarOverlay).toBeUndefined();
+    expect(f.options.frame).toBeUndefined(); // the traffic lights are kept
   });
-  it('Windows foreground: hidden + titleBarOverlay in the dark tokens, header height', () => {
-    const f = editorFrameOptions({}, 'win32');
-    expect(f.kind).toBe('win');
-    expect(f.options.titleBarStyle).toBe('hidden');
-    expect(f.options.titleBarOverlay).toEqual({
-      color: '#111318',
-      symbolColor: '#d4d4d8',
-      height: 40,
-    });
-    expect(f.options.trafficLightPosition).toBeUndefined();
+  it('Windows and Linux foreground: frameless, the page draws the title bar', () => {
+    for (const [platform, kind] of [
+      ['win32', 'win'],
+      ['linux', 'linux'],
+    ] as const) {
+      const f = editorFrameOptions({}, platform);
+      expect(f.kind).toBe(kind);
+      expect(f.options).toEqual({ frame: false });
+    }
   });
-  it('background mode (agents / e2e) leaves the editor window as it was, on every platform', () => {
+  it('background mode (agents / e2e) adds no frame option and no title bar, on every platform', () => {
     for (const p of ['darwin', 'win32', 'linux'])
       expect(editorFrameOptions({ RENDER_RIFF_BACKGROUND: '1' }, p)).toEqual({
         options: {},
@@ -133,7 +132,25 @@ describe('editorFrameOptions (U11)', () => {
       });
     expect(editorFrameOptions({ CLAUDECODE: '1' }, 'darwin').kind).toBe('none');
   });
-  it('Linux foreground keeps the native frame', () => {
-    expect(editorFrameOptions({}, 'linux')).toEqual({ options: {}, kind: 'none' });
+  it('background mode: the merged editor window options are frameless, off-screen, shown inactive', () => {
+    // what main/index.ts spreads into the editor's BrowserWindow: frame options, then the off-screen ones
+    for (const p of ['darwin', 'win32', 'linux']) {
+      const env = { RENDER_RIFF_BACKGROUND: '1' };
+      const merged = {
+        ...editorFrameOptions(env, p).options,
+        ...windowOptionsFor(env, [LAPTOP]).offscreen,
+      };
+      expect(merged.frame).toBe(false);
+      expect(merged).not.toHaveProperty('titleBarStyle');
+      expect(merged).toMatchObject({ enableLargerThanScreen: true });
+      expect(isOffscreen({ x: merged.x!, y: merged.y!, ...WIN }, [LAPTOP])).toBe(true);
+      expect(windowOptionsFor(env, [LAPTOP])).toMatchObject({
+        show: false,
+        showInactiveOnReady: true,
+        backgroundThrottling: false,
+      });
+      // the output window: frameless too, whatever the platform
+      expect(outputFrameOptions(env, p).options.frame).toBe(false);
+    }
   });
 });

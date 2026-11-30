@@ -17,6 +17,7 @@ const full = {
   scene: {},
   playSettings: {},
   project: {},
+  chrome: {},
 } as unknown as PreloadApi;
 
 describe('apiForRole', () => {
@@ -29,6 +30,7 @@ describe('apiForRole', () => {
       [
         'assets',
         'capture',
+        'chrome',
         'engine',
         'menu',
         'placement',
@@ -44,11 +46,14 @@ describe('apiForRole', () => {
     expect('uiLayout' in output).toBe(false);
     expect('assets' in output).toBe(false);
     expect('scene' in output).toBe(false);
+    expect('chrome' in output).toBe(false); // UI04: the editor's own title bar
     expect('project' in output).toBe(false); // PJ02: the editor opens / switches projects
     expect('playSettings' in output).toBe(false); // P404: the editor owns the Play state
     expect(Object.keys(output).sort()).toEqual(
       Object.keys(full)
-        .filter((k) => !['uiLayout', 'assets', 'scene', 'playSettings', 'project'].includes(k))
+        .filter(
+          (k) => !['uiLayout', 'assets', 'scene', 'playSettings', 'project', 'chrome'].includes(k),
+        )
         .sort(),
     );
   });
