@@ -21,13 +21,25 @@ export function FieldRow({ label, children, hint, testId, rowKey, tip }: FieldRo
   const ids: FieldIds = { labelId: `${uid}-label`, controlId: `${uid}-control` };
   const row = (
     <div className="rr-field" data-testid={testId} data-row={rowKey}>
-      <label id={ids.labelId} htmlFor={ids.controlId} className="rr-field-label">
-        {label}
-      </label>
+      {typeof label === 'string' && label ? (
+        <Tooltip text={label} ifTruncated>
+          <label id={ids.labelId} htmlFor={ids.controlId} className="rr-field-label rr-truncate">
+            {label}
+          </label>
+        </Tooltip>
+      ) : (
+        <label id={ids.labelId} htmlFor={ids.controlId} className="rr-field-label rr-truncate">
+          {label}
+        </label>
+      )}
       <div className="rr-field-control" role="group" aria-labelledby={ids.labelId}>
         {typeof children === 'function' ? children(ids) : children}
       </div>
-      {hint && <div className="rr-field-hint">{hint}</div>}
+      {hint && (
+        <Tooltip text={hint} ifTruncated>
+          <div className="rr-field-hint rr-truncate">{hint}</div>
+        </Tooltip>
+      )}
     </div>
   );
   return tip ? <Tooltip text={tip}>{row}</Tooltip> : row;

@@ -54,7 +54,7 @@ export function Tabs(p: TabsProps) {
             className="rr-tab"
             onClick={() => p.onChange(t.id)}
           >
-            {t.label}
+            <span className="rr-truncate">{t.label}</span>
           </button>
         ))}
       </div>

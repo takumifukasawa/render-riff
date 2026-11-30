@@ -86,6 +86,7 @@ textarea {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--vj-gutter);
   background-clip: content-box;
+  /* layout-exempt: the same width as the base rule above */
   border: var(--vj-border-w-strong) solid transparent;
 }
 ::-webkit-scrollbar-corner {
@@ -134,6 +135,9 @@ textarea {
 }
 
 .rr-btn {
+  /* a layout slot: never squeezed by a sibling's text (layout stability rule, decision 0017) */
+  flex: none;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -188,7 +192,14 @@ textarea {
   color: var(--vj-panel-fg-inert);
   cursor: not-allowed;
 }
+.rr-btn[data-truncate],
+.rr-chip[data-truncate] {
+  /* data text: takes the room that is left, the label ends in an ellipsis; LAST in its row */
+  flex: 0 1 auto;
+  min-width: 0;
+}
 .rr-btn.rr-list-row {
+  flex: 0 1 auto;
   width: 100%;
   min-width: 0;
   justify-content: flex-start;
@@ -246,7 +257,15 @@ input.rr-text.rr-number {
 .rr-select-wrap {
   position: relative;
   display: inline-block;
+  /* a fixed slot: the selected option's length never resizes the control */
+  flex: none;
+  width: var(--vj-size-select);
+  max-width: 100%;
   min-width: 0;
+}
+.rr-field-control > .rr-select-wrap {
+  flex: 1 1 0;
+  width: auto;
 }
 .rr-select {
   display: inline-flex;
@@ -324,8 +343,9 @@ input.rr-text.rr-number {
   outline: var(--vj-border-w) solid var(--vj-focus-ring);
   outline-offset: -1px;
 }
-.rr-option[aria-selected='true'] .rr-option-text {
-  font-weight: var(--vj-type-weight-semibold);
+.rr-option[aria-selected='true'] {
+  /* the chosen option: an inset bar (a bolder face would widen the list and move its siblings) */
+  box-shadow: inset var(--vj-border-w-strong) 0 0 var(--vj-focus-ring);
 }
 .rr-option[aria-disabled='true'],
 .rr-menu-item[data-inert='true'],
@@ -375,6 +395,7 @@ input.rr-text.rr-number {
 /* checkbox / toggle */
 .rr-check {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: var(--vj-space-2);
   min-height: var(--vj-control-h);
@@ -507,6 +528,9 @@ input.rr-text.rr-number {
 }
 .rr-tab {
   box-sizing: border-box;
+  flex: none;
+  max-width: var(--vj-size-tab-max);
+  white-space: nowrap;
   min-height: var(--vj-control-h);
   padding: 0 var(--vj-space-3);
   border: 0;
@@ -547,13 +571,12 @@ input.rr-text.rr-number {
   min-width: 0;
 }
 .rr-field-label {
+  min-height: 1lh;
   color: var(--vj-panel-fg);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .rr-field-hint {
   grid-column: 2;
+  min-height: 1lh;
   color: var(--vj-panel-fg-muted);
 }
 .rr-section {
@@ -578,6 +601,9 @@ input.rr-text.rr-number {
 }
 .rr-section-head:is(:hover, [data-force~='hover']) {
   background: var(--vj-control-hover);
+}
+.rr-section-head > .rr-truncate {
+  flex: 1;
 }
 .rr-section-head .rr-chevron {
   transition: none;
@@ -607,7 +633,7 @@ input.rr-text.rr-number {
 /* notice / confirm strip */
 .rr-notice {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--vj-space-2);
   flex-shrink: 0;
@@ -642,6 +668,19 @@ input.rr-text.rr-number {
 }
 .rr-notice .rr-btn {
   flex: none;
+}
+/* the strip under the header takes no room: it is drawn over the editor while it shows */
+.rr-notice-slot {
+  position: relative;
+  flex: none;
+  height: 0;
+  z-index: 60;
+}
+.rr-notice-slot > .rr-notice {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
 }
 
 /* kit gallery (dev only) */
@@ -789,6 +828,9 @@ input.rr-text.rr-number {
   width: 7em;
 }
 .rr-truncate {
+  min-width: 0;
+  /* an empty text keeps its line: the slot never collapses */
+  min-height: 1lh;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -870,6 +912,9 @@ input.rr-text.rr-number {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.rr-chip > .rr-truncate {
+  min-width: 0;
+}
 .rr-chip[data-wide] {
   width: var(--vj-size-slot-wide);
   justify-content: flex-start;
@@ -938,6 +983,10 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
 }
 .rr-toolbar-field .rr-select {
   border: 0;
+}
+.rr-toolbar-field .rr-select-wrap {
+  /* toolbar fields hold short values: a narrower fixed slot */
+  width: var(--vj-size-select-narrow);
 }
 .rr-toolbar-popover-anchor {
   position: relative;
@@ -1140,14 +1189,11 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
 }
 .rr-header-muted,
 .rr-header-scene {
+  /* fixed slots: a longer project / scene name truncates, the chips and buttons stay put */
   flex: none;
+  box-sizing: border-box;
+  width: var(--vj-size-slot-name);
   color: var(--vj-panel-fg-muted);
-}
-.rr-header-scene {
-  max-width: 24em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .rr-header-end {
   display: flex;
@@ -1265,8 +1311,9 @@ button.rr-ftab {
   box-shadow: inset 0 calc(var(--vj-border-w-strong) * -1) 0 var(--vj-control-border);
 }
 .rr-ftab-error {
+  /* colour + underline (a bold face would widen the tab and move the ones after it) */
   color: var(--vj-error-underline);
-  font-weight: var(--vj-type-weight-bold);
+  text-decoration: underline;
 }
 .rr-ftab-more {
   margin-left: auto;
@@ -1535,6 +1582,9 @@ button.rr-ftab {
 
 /* Project panel: tiles / list rows, folder pane, breadcrumb, strips (UI03) */
 .rr-tile {
+  /* a fixed box: the name (2 lines at most), the detail line and the marks never resize it */
+  height: var(--vj-size-tile-h);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -1852,4 +1902,27 @@ button.rr-tree-toggle {
 .rr-gallery-frame[data-size='dialog'] {
   width: 48rem;
   height: 30rem;
+}
+
+/* layout stability blocks (UI08, dev only): a part in a fixed-width frame next to static siblings */
+.rr-stable > h2 {
+  margin: 0 0 var(--vj-space-1);
+  font-size: var(--vj-type-size-md);
+}
+.rr-stable-frame {
+  box-sizing: border-box;
+  width: 24rem;
+  padding: var(--vj-space-2);
+  border: var(--vj-border-w) solid var(--vj-panel-border);
+  background: var(--vj-panel);
+}
+.rr-stable-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+}
+.rr-stable-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-2);
 }

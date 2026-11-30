@@ -5,6 +5,7 @@
  *   parts   every kit part with its behaviour, and the variant matrix (size x tone x density)
  *   states  every kit part x every state, forced (hover / focus-visible by `data-force`)
  *   screens every editor panel / screen: the REAL component fed with fixture data
+ *   stability the layout stability blocks (UI08): a part / screen x text x state, measured by the e2e
  *   usage   which panel uses which kit part, and what still draws its own control (computed)
  * Reached with `?kit=1[#section]` in a dev / e2e build (`RENDER_RIFF_KIT_GALLERY=1 npm run dev`);
  * the section is the URL hash. Navigation is the kit's Tabs; styling is tokens only.
@@ -15,6 +16,7 @@ import { PartsGallery } from '../kit/Gallery';
 import { GalleryStates } from '../kit/GalleryStates';
 import { TokenSheet } from '../kit/TokenSheet';
 import { Screens } from './Screens';
+import { Stability } from './Stability';
 import { UsageMap } from './UsageMap';
 
 export const SECTIONS = [
@@ -22,6 +24,7 @@ export const SECTIONS = [
   { id: 'parts', label: 'Parts' },
   { id: 'states', label: 'States' },
   { id: 'screens', label: 'Screens' },
+  { id: 'stability', label: 'Stability' },
   { id: 'usage', label: 'Usage map' },
 ] as const;
 export type SectionId = (typeof SECTIONS)[number]['id'];
@@ -42,6 +45,8 @@ function show(id: SectionId) {
       return <GalleryStates />;
     case 'screens':
       return <Screens />;
+    case 'stability':
+      return <Stability />;
     case 'usage':
       return <UsageMap />;
   }

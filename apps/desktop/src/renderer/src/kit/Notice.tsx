@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Button } from './Button';
+import { Tooltip } from './Tooltip';
 
 export type NoticeAction = { label: string; onClick: () => void; testId?: string };
 
@@ -50,9 +51,17 @@ export function Notice(p: NoticeProps) {
         }
       }}
     >
-      <p id={textId} className="rr-notice-text">
-        {p.message}
-      </p>
+      {typeof p.message === 'string' && p.message ? (
+        <Tooltip text={p.message} ifTruncated>
+          <p id={textId} className="rr-notice-text rr-truncate">
+            {p.message}
+          </p>
+        </Tooltip>
+      ) : (
+        <p id={textId} className="rr-notice-text rr-truncate">
+          {p.message}
+        </p>
+      )}
       {p.actions.map((a, i) => (
         <Button
           key={a.label}

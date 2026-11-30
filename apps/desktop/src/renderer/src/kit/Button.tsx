@@ -10,10 +10,24 @@ export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'>
   size?: 'sm' | 'md' | 'lg';
   /** Tooltip text (replaces `title=`). */
   tip?: string;
+  /**
+   * The label is data (a name, a path): the button shrinks to the room it has, the label ends in
+   * an ellipsis and the full text is the tooltip. Put it LAST in its row (siblings stay put).
+   */
+  truncate?: boolean;
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'default', size = 'md', tip, className, type = 'button', ...rest },
+  {
+    variant = 'default',
+    size = 'md',
+    tip,
+    truncate,
+    className,
+    type = 'button',
+    children,
+    ...rest
+  },
   ref,
 ) {
   const btn = (
@@ -23,10 +37,20 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       data-variant={variant}
       data-size={size}
       data-tip={tip}
+      data-truncate={truncate || undefined}
       className={`rr-btn${className ? ` ${className}` : ''}`}
       {...rest}
-    />
+    >
+      {truncate ? <span className="rr-truncate">{children}</span> : children}
+    </button>
   );
+  const auto = truncate && !tip && typeof children === 'string' ? children : undefined;
+  if (auto && !rest.disabled)
+    return (
+      <Tooltip text={auto} ifTruncated>
+        {btn}
+      </Tooltip>
+    );
   if (!tip) return btn;
   // a disabled button gets no mouse events: its tip hangs on a wrapper (the reason it is disabled)
   return rest.disabled ? (

@@ -116,6 +116,24 @@ export function consoleFixture(
   lines.forEach((l, i) => appendConsoleLog(log, l as never, t0 + i * 1000));
 }
 
+/** Text injected into the project tree (UI08): the project name and one file name; '' = as shipped. */
+let treeText = '';
+export const setTreeText = (t: string): void => {
+  treeText = t;
+};
+const treeListing = (): ProjectTreeListing =>
+  treeText
+    ? {
+        ...TREE_FIXTURE,
+        projectName: treeText,
+        entries: TREE_FIXTURE.entries.map((e) =>
+          e.path === 'scenes/second.scene.json'
+            ? { ...e, path: `scenes/${treeText}.scene.json` }
+            : e,
+        ),
+      }
+    : TREE_FIXTURE;
+
 export const TREE_FIXTURE: ProjectTreeListing = {
   projectName: 'Fixture project',
   truncated: false,
@@ -131,6 +149,21 @@ export const TREE_FIXTURE: ProjectTreeListing = {
     { path: 'sdf/rock.sdf3d', kind: 'file', bytes: 120_000, mtimeMs: 1_700_000_500_000 },
     { path: 'project.json', kind: 'file', bytes: 300, mtimeMs: 1_700_000_600_000 },
   ],
+};
+
+/** Text injected into the folder picker (UI08): a folder name and the current folder's name. */
+let folderText = '';
+export const setFolderText = (t: string): void => {
+  folderText = t;
+};
+const folderListing = (path: string): FolderListing => {
+  const base = FOLDERS[path] ?? FOLDERS[FOLDER_START]!;
+  return folderText
+    ? {
+        ...base,
+        entries: base.entries.map((e, i) => (i === 1 ? { ...e, name: folderText } : e)),
+      }
+    : base;
 };
 
 const FOLDERS: Record<string, FolderListing> = {
@@ -152,12 +185,12 @@ export const FOLDER_START = '/work/Projects';
 /** `window.api` pieces the screens read; nothing else of the preload exists on this page. */
 function installApi(): void {
   const api: Partial<PreloadApi> = {
-    assets: { listTree: async () => TREE_FIXTURE } as never,
+    assets: { listTree: async () => treeListing() } as never,
     project: {
       browse: {
         list: async (path: string) => ({
           ok: true as const,
-          listing: FOLDERS[path] ?? FOLDERS[FOLDER_START]!,
+          listing: folderListing(path),
         }),
         create: async (parent: string, name: string) => ({
           ok: true as const,
@@ -181,6 +214,17 @@ function installApi(): void {
     } as never,
   };
   (window as unknown as { api?: Partial<PreloadApi> }).api = api;
+}
+
+/** Text injected as a pass name of the capture (UI08); '' = as shipped. */
+let passText = '';
+export const setPassText = (t: string): void => {
+  passText = t;
+};
+let frameDebugger: ReturnType<typeof getFrameDebugger> | null = null;
+/** Re-captures the fixture frame (a changed pass name). */
+export async function recapture(): Promise<void> {
+  if (frameDebugger) await captureFrameDebugger(frameDebugger);
 }
 
 /** One frame capture of a small graph (passes, reads / writes, counters). */
@@ -242,7 +286,7 @@ export function captureFixture(): GraphCapture {
     queues: ['main'],
     passes: [
       pass(0, 'gbuffer', 'main', 0.42),
-      pass(1, 'lighting', 'main', 0.31),
+      pass(1, passText || 'lighting', 'main', 0.31),
       pass(2, 'post', 'main', 0.18),
     ],
     snapshots: [],
@@ -254,14 +298,32 @@ export function captureFixture(): GraphCapture {
   };
 }
 
+/** The MIDI state of the Show deck; UI08 injects a device name. */
+export function emitMidi(deviceName: string): void {
+  fixtureEngine().emit({
+    type: 'midi.state',
+    status: 'ready',
+    devices: [{ id: 'd1', name: deviceName || 'Fixture Controller' }],
+    mapping: [{ channel: 0, cc: 21 }, null, { channel: 0, cc: 23 }],
+    learning: null,
+    slots: [0.25, 0.5, 0.75],
+  } as never);
+}
+
 export type Fixtures = { ids: SceneFixtureIds };
+let fixtureIds: SceneFixtureIds | null = null;
+/** The fixture ids once `installFixtures()` has run. */
+export const getFixtureIds = (): SceneFixtureIds => {
+  if (!fixtureIds) throw new Error('design-ref fixtures are not installed');
+  return fixtureIds;
+};
 let installed: Promise<Fixtures> | null = null;
 
 /** Fills the stores once per page (idempotent): scene, engine client, window.api, console, frame debugger. */
 export function installFixtures(): Promise<Fixtures> {
   installed ??= (async () => {
     installApi();
-    const ep = fixtureEngine();
+    fixtureEngine();
     const { scene, ids } = fixtureScene();
     await bootEditorScene({
       api: {
@@ -290,15 +352,10 @@ export function installFixtures(): Promise<Fixtures> {
       async () => captureFixture(),
       () => 0,
     );
+    frameDebugger = fd;
     await captureFrameDebugger(fd);
-    ep.emit({
-      type: 'midi.state',
-      status: 'ready',
-      devices: [{ id: 'd1', name: 'Fixture Controller' }],
-      mapping: [{ channel: 0, cc: 21 }, null, { channel: 0, cc: 23 }],
-      learning: null,
-      slots: [0.25, 0.5, 0.75],
-    } as never);
+    emitMidi('');
+    fixtureIds = ids;
     return { ids };
   })();
   return installed;

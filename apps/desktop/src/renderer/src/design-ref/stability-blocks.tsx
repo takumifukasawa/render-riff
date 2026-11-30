@@ -1,0 +1,314 @@
+/**
+ * Kit part blocks of the layout stability check (UI08). Each block puts the part next to static
+ * siblings (a row, a stack) and varies one slot's text and the part's state; the siblings and the
+ * part's own box must not move. The text-bearing slot of a content-sized part (Button, Chip, a tab)
+ * is the LAST in its row and listed in `grows` (it may get wider, bounded by the frame); a slot
+ * with a fixed or flex width (field label, Select, TextField, Notice message) is not.
+ */
+import {
+  Button,
+  Checkbox,
+  Chip,
+  FieldRow,
+  IconButton,
+  Notice,
+  Section,
+  Select,
+  Slider,
+  Tabs,
+  TextField,
+  Toggle,
+} from '../kit';
+import { TEXT_LONG, TEXT_SHORT, type StableBlock, type StableCtx } from './stable-layout';
+
+const noop = () => {};
+const row = (children: React.ReactNode) => <div className="rr-stable-row">{children}</div>;
+const stack = (children: React.ReactNode) => <div className="rr-stable-stack">{children}</div>;
+const st = (name: string) => ({ 'data-stable': name });
+
+const stateProps = (c: StableCtx) => ({
+  disabled: c.disabled || undefined,
+  'aria-pressed': c.pressed ? ('true' as const) : undefined,
+  'aria-busy': c.busy || undefined,
+});
+
+export const PART_BLOCKS: StableBlock[] = [
+  {
+    id: 'button',
+    title: 'Button / IconButton',
+    items: '[data-stable]',
+    grows: '[data-stable="text"]',
+    render: (c) =>
+      row(
+        <>
+          <Button {...st('a')} {...stateProps(c)} variant={c.invalid ? 'danger' : 'default'}>
+            Save
+          </Button>
+          <IconButton {...st('icon')} label="Add" {...stateProps(c)}>
+            +
+          </IconButton>
+          <Button {...st('primary')} variant="primary" {...stateProps(c)}>
+            OK
+          </Button>
+          <Button {...st('text')} truncate {...stateProps(c)}>
+            {c.text}
+          </Button>
+        </>,
+      ),
+  },
+  {
+    id: 'button-lg',
+    title: 'Button sizes',
+    items: '[data-stable]',
+    grows: '[data-stable="text"]',
+    states: ['hover', 'focus-visible', 'pressed', 'disabled'],
+    render: (c) =>
+      row(
+        <>
+          <Button {...st('sm')} size="sm" {...stateProps(c)}>
+            Small
+          </Button>
+          <Button {...st('lg')} size="lg" {...stateProps(c)}>
+            Large
+          </Button>
+          <Button {...st('ghost')} variant="ghost" {...stateProps(c)}>
+            Ghost
+          </Button>
+          <Button {...st('text')} size="lg" truncate {...stateProps(c)}>
+            {c.text}
+          </Button>
+        </>,
+      ),
+  },
+  {
+    id: 'textfield',
+    title: 'TextField',
+    items: '.rr-field, .rr-field-label, .rr-text',
+    render: (c) =>
+      stack(
+        <>
+          <FieldRow label={c.text}>
+            {({ controlId }) => (
+              <TextField
+                id={controlId}
+                value={c.text}
+                onChange={noop}
+                invalid={c.invalid}
+                disabled={c.disabled}
+                aria-busy={c.busy || undefined}
+              />
+            )}
+          </FieldRow>
+          <FieldRow label="Static">
+            {({ controlId }) => (
+              <TextField id={controlId} value="static" onChange={noop} disabled={c.disabled} />
+            )}
+          </FieldRow>
+        </>,
+      ),
+  },
+  {
+    id: 'textfield-numeric',
+    title: 'TextField numeric',
+    texts: ['0', '-12345.6789', '88888.8888', '1'],
+    states: ['hover', 'focus-visible', 'disabled', 'error'],
+    items: '.rr-field, .rr-text',
+    render: (c) =>
+      stack(
+        <>
+          <FieldRow label="Value">
+            {({ controlId }) => (
+              <TextField
+                id={controlId}
+                numeric
+                value={c.text}
+                onChange={noop}
+                invalid={c.invalid}
+                disabled={c.disabled}
+              />
+            )}
+          </FieldRow>
+          <FieldRow label="Other">
+            {({ controlId }) => <TextField id={controlId} numeric value="0.00" onChange={noop} />}
+          </FieldRow>
+        </>,
+      ),
+  },
+  {
+    id: 'fieldrow-hint',
+    title: 'FieldRow label and hint',
+    texts: [
+      TEXT_SHORT,
+      TEXT_LONG,
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(4),
+      'メインカメラ（長い名前）',
+    ],
+    states: [],
+    items: '.rr-field, .rr-field-label, .rr-field-control, .rr-field-hint',
+    render: (c) =>
+      stack(
+        <>
+          <FieldRow label={c.text} hint={c.text}>
+            {({ controlId }) => <TextField id={controlId} value="x" onChange={noop} />}
+          </FieldRow>
+          <FieldRow label="Below" hint="Static hint">
+            {({ controlId }) => <TextField id={controlId} value="y" onChange={noop} />}
+          </FieldRow>
+        </>,
+      ),
+  },
+  {
+    id: 'select',
+    title: 'Select',
+    items: '.rr-field, .rr-select',
+    render: (c) =>
+      stack(
+        <>
+          <FieldRow label="Effect">
+            {({ labelId }) => (
+              <Select
+                aria-labelledby={labelId}
+                options={[
+                  { value: 'a', label: c.text || 'None' },
+                  { value: 'b', label: 'Other' },
+                ]}
+                value={c.text ? 'a' : null}
+                placeholder={c.busy ? 'Loading…' : 'Choose...'}
+                disabled={c.disabled || c.busy}
+                onChange={noop}
+              />
+            )}
+          </FieldRow>
+          <FieldRow label="Static">
+            {({ labelId }) => (
+              <Select
+                aria-labelledby={labelId}
+                options={[{ value: 'a', label: 'Option' }]}
+                value="a"
+                onChange={noop}
+              />
+            )}
+          </FieldRow>
+        </>,
+      ),
+  },
+  {
+    id: 'checkbox',
+    title: 'Checkbox / Toggle',
+    states: ['hover', 'focus-visible', 'pressed', 'disabled'],
+    items: '.rr-check',
+    grows: '.rr-check:first-child',
+    render: (c) =>
+      stack(
+        <>
+          <Checkbox checked={c.pressed} disabled={c.disabled} onChange={noop}>
+            {c.text}
+          </Checkbox>
+          <Toggle checked={c.pressed} disabled={c.disabled} onChange={noop}>
+            {c.text}
+          </Toggle>
+          <Checkbox checked={false} onChange={noop}>
+            Static
+          </Checkbox>
+        </>,
+      ),
+  },
+  {
+    id: 'slider',
+    title: 'Slider',
+    texts: [TEXT_SHORT, TEXT_LONG],
+    states: ['hover', 'focus-visible', 'disabled'],
+    items: '.rr-field, .rr-slider',
+    render: (c) =>
+      stack(
+        <>
+          <FieldRow label={c.text}>
+            {() => (
+              <Slider
+                label="Gain"
+                min={0}
+                max={100000}
+                step={1}
+                value={c.text === TEXT_LONG ? 88888 : 5}
+                disabled={c.disabled}
+                onChange={noop}
+              />
+            )}
+          </FieldRow>
+          <FieldRow label="Static">
+            {() => <Slider label="Other" min={0} max={1} step={0.05} value={0.5} onChange={noop} />}
+          </FieldRow>
+        </>,
+      ),
+  },
+  {
+    id: 'tabs',
+    title: 'Tabs',
+    states: ['hover', 'focus-visible', 'disabled'],
+    items: '.rr-tabs, .rr-tab',
+    grows: '.rr-tab:last-child',
+    render: (c) => (
+      <Tabs
+        aria-label="Stable tabs"
+        value="a"
+        onChange={noop}
+        tabs={[
+          { id: 'a', label: 'Alpha' },
+          { id: 'b', label: 'Beta', disabled: c.disabled },
+          { id: 'c', label: c.text || '-' },
+        ]}
+      />
+    ),
+  },
+  {
+    id: 'section',
+    title: 'Section',
+    states: ['hover', 'focus-visible'],
+    items: '.rr-section, .rr-section-head, .rr-section-body',
+    render: (c) =>
+      stack(
+        <>
+          <Section title={c.text || '-'}>
+            <p style={{ margin: 0 }}>Body</p>
+          </Section>
+          <Section title="Static">
+            <p style={{ margin: 0 }}>Body</p>
+          </Section>
+        </>,
+      ),
+  },
+  {
+    id: 'chip',
+    title: 'Chip',
+    states: ['hover', 'focus-visible', 'error'],
+    items: '.rr-chip',
+    grows: '.rr-chip:last-child',
+    render: (c) =>
+      row(
+        <>
+          <Chip wide onClick={noop} tone={c.invalid ? 'error' : 'idle'}>
+            {c.text}
+          </Chip>
+          <Chip tone="ok">ok</Chip>
+          <Chip truncate>{c.text}</Chip>
+        </>,
+      ),
+  },
+  {
+    id: 'notice',
+    title: 'Notice strip',
+    states: ['hover', 'focus-visible', 'error'],
+    items: '.rr-notice, .rr-notice-text, .rr-notice .rr-btn',
+    render: (c) => (
+      <Notice
+        tone={c.invalid ? 'error' : 'ask'}
+        label="Confirm"
+        message={c.text}
+        actions={[
+          { label: 'Open', onClick: noop },
+          { label: 'Cancel', onClick: noop },
+        ]}
+      />
+    ),
+  },
+];

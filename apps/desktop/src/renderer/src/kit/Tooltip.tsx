@@ -35,10 +35,22 @@ type AnchorProps = {
 export type TooltipProps = {
   text: string;
   side?: 'bottom' | 'top';
+  /**
+   * Show only when the anchor's text is cut off (an ellipsis): the tooltip that carries the full
+   * text of a truncated slot (layout stability rule, decision 0017). The anchor is the truncated
+   * element (`.rr-truncate`) or contains one.
+   */
+  ifTruncated?: boolean;
   children: ReactElement<AnchorProps>;
 };
 
-export function Tooltip({ text, side = 'bottom', children }: TooltipProps) {
+/** True when the element (or its `.rr-truncate` child) shows an ellipsis. */
+export function isCutOff(el: HTMLElement): boolean {
+  const t = el.matches('.rr-truncate') ? el : el.querySelector<HTMLElement>('.rr-truncate');
+  return !!t && t.scrollWidth > t.clientWidth;
+}
+
+export function Tooltip({ text, side = 'bottom', ifTruncated, children }: TooltipProps) {
   const id = useId();
   const [anchor, setAnchor] = useState<Rect | null>(null);
   const timer = useTimer();
@@ -48,9 +60,11 @@ export function Tooltip({ text, side = 'bottom', children }: TooltipProps) {
     setAnchor(null);
   }, [timer]);
   const show = useCallback(
-    (el: HTMLElement, trigger: 'hover' | 'focus') =>
-      timer.after(tooltipDelay(trigger), () => setAnchor(rectOf(el))),
-    [timer],
+    (el: HTMLElement, trigger: 'hover' | 'focus') => {
+      if (ifTruncated && !isCutOff(el)) return;
+      timer.after(tooltipDelay(trigger), () => setAnchor(rectOf(el)));
+    },
+    [timer, ifTruncated],
   );
   const pos = usePopupPosition(tipRef, anchor, { side });
 

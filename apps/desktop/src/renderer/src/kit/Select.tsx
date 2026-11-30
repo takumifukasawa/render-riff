@@ -115,7 +115,7 @@ export function Select(p: SelectProps) {
       onKeyDown={onKeyDown}
       onClick={() => (open ? close() : openAt(selected))}
     >
-      <span className="rr-select-label" data-placeholder={current ? undefined : 'true'}>
+      <span className="rr-select-label rr-truncate" data-placeholder={current ? undefined : 'true'}>
         {current ? current.label : (p.placeholder ?? '')}
       </span>
       <span className="rr-chevron" aria-hidden="true" />
@@ -123,7 +123,15 @@ export function Select(p: SelectProps) {
   );
   return (
     <span className={`rr-select-wrap${p.className ? ` ${p.className}` : ''}`}>
-      {p.tip && !p.disabled ? <Tooltip text={p.tip}>{button}</Tooltip> : button}
+      {p.tip && !p.disabled ? (
+        <Tooltip text={p.tip}>{button}</Tooltip>
+      ) : current && !p.disabled ? (
+        <Tooltip text={current.label} ifTruncated>
+          {button}
+        </Tooltip>
+      ) : (
+        button
+      )}
       {open &&
         createPortal(
           <ul

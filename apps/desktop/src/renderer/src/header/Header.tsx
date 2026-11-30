@@ -136,14 +136,16 @@ export function Header({ layout, projectName }: HeaderProps) {
           render-riff
         </span>
         {!show && (
-          <span className="rr-header-muted" data-testid="header-project">
-            {projectName}
-          </span>
+          <Tooltip text={projectName} ifTruncated>
+            <span className="rr-header-muted rr-truncate" data-testid="header-project">
+              {projectName}
+            </span>
+          </Tooltip>
         )}
         {/* PF02 F4: which scene is open, in every layout (Show can switch scenes from the palette) */}
         {sceneName !== null && (
           <Tooltip text={`Open scene: ${scenePathOfName(sceneName)}`}>
-            <span className="rr-header-scene" data-testid="header-scene">
+            <span className="rr-header-scene rr-truncate" data-testid="header-scene">
               {`Scene: ${sceneName}`}
             </span>
           </Tooltip>
@@ -242,7 +244,10 @@ export function Header({ layout, projectName }: HeaderProps) {
           </Button>
         </div>
       </header>
-      <SceneNoticeStrip large={show} />
+      {/* the strip is drawn OVER the editor under the header: showing it pushes nothing (layout stability) */}
+      <div className="rr-notice-slot">
+        <SceneNoticeStrip large={show} />
+      </div>
     </>
   );
 }

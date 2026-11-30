@@ -34,7 +34,7 @@ export function Section(p: SectionProps) {
           onClick={toggle}
         >
           <span className="rr-chevron" aria-hidden="true" />
-          {p.title}
+          <span className="rr-truncate">{p.title}</span>
         </button>
       </h3>
       <div id={`${uid}-body`} className="rr-section-body" hidden={!open}>
