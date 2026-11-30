@@ -146,6 +146,11 @@
   --vj-size-float-panel: 47.5rem;
   --vj-size-slot-slider: 6rem;
   --vj-size-slot-wide: 12rem;
+  --vj-size-select: 10rem;
+  --vj-size-select-narrow: 4.5rem;
+  --vj-size-slot-name: 6rem;
+  --vj-size-tile-h: 6rem;
+  --vj-size-tab-max: 12rem;
   --vj-size-slot-time: 11rem;
   --vj-size-check: 16px;
   --vj-size-slider-track: 4px;

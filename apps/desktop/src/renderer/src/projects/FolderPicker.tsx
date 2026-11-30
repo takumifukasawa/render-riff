@@ -166,6 +166,7 @@ export function FolderPicker({ kind, start, places, confirm, onDone }: FolderPic
           <Button
             key={p.path}
             variant="ghost"
+            truncate
             data-testid={`folder-picker-place-${p.name}`}
             onClick={() => void go(p.path, showHidden)}
           >

@@ -64,7 +64,7 @@ export function ConsolePanel() {
             data-testid="console-line"
             data-level={l.level}
             data-source={l.source}
-            className={`flex gap-2 px-2 py-px ${ROW[l.level]}`}
+            className={`flex items-start gap-2 px-2 py-px ${ROW[l.level]}`}
           >
             <span className="shrink-0 opacity-80">{formatConsoleTime(l.time)}</span>
             <span className="w-16 shrink-0 truncate">{l.source}</span>

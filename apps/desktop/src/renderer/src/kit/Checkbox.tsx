@@ -1,5 +1,6 @@
 /** Checkbox / Toggle (UI01): buttons with role checkbox / switch (aria-checked); Space / Enter toggle. */
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { forwardRef, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 'react';
+import { Tooltip } from './Tooltip';
 
 type CheckBase = Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
@@ -16,11 +17,23 @@ export type CheckboxProps = CheckBase & {
   mixed?: boolean;
 };
 
+/** A label that is cut off by an ellipsis shows its full text as the tooltip. */
+function labelTip(label: ReactNode, el: ReactElement<{ 'data-tip'?: string }>) {
+  return typeof label === 'string' && label ? (
+    <Tooltip text={label} ifTruncated>
+      {el}
+    </Tooltip>
+  ) : (
+    el
+  );
+}
+
 export const Checkbox = forwardRef<HTMLButtonElement, CheckboxProps>(function Checkbox(
   { checked, mixed, onChange, children, className, ...rest },
   ref,
 ) {
-  return (
+  return labelTip(
+    children,
     <button
       ref={ref}
       type="button"
@@ -33,8 +46,8 @@ export const Checkbox = forwardRef<HTMLButtonElement, CheckboxProps>(function Ch
       <span className="rr-check-box" aria-hidden="true">
         {mixed ? '−' : checked ? '✓' : ''}
       </span>
-      {children}
-    </button>
+      <span className="rr-check-label rr-truncate">{children}</span>
+    </button>,
   );
 });
 
@@ -42,7 +55,8 @@ export const Toggle = forwardRef<HTMLButtonElement, CheckBase>(function Toggle(
   { checked, onChange, children, className, ...rest },
   ref,
 ) {
-  return (
+  return labelTip(
+    children,
     <button
       ref={ref}
       type="button"
@@ -55,7 +69,7 @@ export const Toggle = forwardRef<HTMLButtonElement, CheckBase>(function Toggle(
       <span className="rr-switch-track" aria-hidden="true">
         <span className="rr-switch-thumb" />
       </span>
-      {children}
-    </button>
+      <span className="rr-check-label rr-truncate">{children}</span>
+    </button>,
   );
 });

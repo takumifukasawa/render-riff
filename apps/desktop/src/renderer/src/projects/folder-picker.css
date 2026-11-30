@@ -13,7 +13,14 @@
   min-width: 0;
 }
 .rr-fp-places {
-  flex-wrap: wrap;
+  /* one line: a long place name truncates (kit Button truncate), the rows below stay put */
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.rr-fp-places .rr-btn[data-truncate] {
+  /* each place is bounded, none squeezes another */
+  flex: none;
+  max-width: var(--vj-size-crumb-max);
 }
 .rr-fp-list {
   box-sizing: border-box;

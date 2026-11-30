@@ -8,7 +8,7 @@ import { expect } from './fixtures';
 import type { Hook } from './fixtures';
 
 export const DESIGN_REF_SIZE = { width: 1500, height: 1000 } as const;
-export type DesignRefSection = 'tokens' | 'parts' | 'states' | 'screens' | 'usage';
+export type DesignRefSection = 'tokens' | 'parts' | 'states' | 'screens' | 'stability' | 'usage';
 
 const FREEZE = `*, *::before, *::after {
   animation: none !important; transition: none !important; caret-color: transparent !important;

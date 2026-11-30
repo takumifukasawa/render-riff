@@ -13,6 +13,8 @@ export type ChipProps = {
   tip?: string;
   testId?: string;
   size?: 'sm' | 'md' | 'lg';
+  /** The chip shrinks to the room it has (data text); LAST in its row. `wide` is the fixed slot. */
+  truncate?: boolean;
   /** A fixed-width slot (`--vj-size-slot-wide`): the text truncates, siblings never shift. */
   wide?: boolean;
   /** `data-slot` (what tests and the layout look for). */
@@ -27,6 +29,7 @@ export function Chip({
   testId,
   size = 'md',
   wide,
+  truncate,
   slot,
   onClick,
   children,
@@ -38,11 +41,12 @@ export function Chip({
       data-tone={tone}
       data-size={size}
       data-wide={wide || undefined}
+      data-truncate={truncate || undefined}
       data-slot={slot}
       data-testid={testId}
       onClick={onClick}
     >
-      {children}
+      <span className="rr-truncate">{children}</span>
     </button>
   ) : (
     <span
@@ -50,11 +54,20 @@ export function Chip({
       data-tone={tone}
       data-size={size}
       data-wide={wide || undefined}
+      data-truncate={truncate || undefined}
       data-slot={slot}
       data-testid={testId}
     >
-      {children}
+      <span className="rr-truncate">{children}</span>
     </span>
   );
-  return tip ? <Tooltip text={tip}>{el}</Tooltip> : el;
+  if (tip) return <Tooltip text={tip}>{el}</Tooltip>;
+  // a cut-off label: the full text is the tooltip
+  return typeof children === 'string' && children ? (
+    <Tooltip text={children} ifTruncated>
+      {el}
+    </Tooltip>
+  ) : (
+    el
+  );
 }
