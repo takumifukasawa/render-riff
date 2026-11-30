@@ -72,3 +72,8 @@ Entries below use one heading per item (date + title).
 
 ## 2026-11-30 The e2e trash folder is left behind (PB02)
 - e2e builds replace `shell.trashItem` with a move into `rr-e2e-trash-*` under the OS temp folder; the folder is not removed when the app quits. Small: remove it on quit in e2e builds (`main/project-files-ipc.ts`).
+
+## 2026-12-01 e2e budgets that fail only while another GPU app renders (RF01)
+- `restart.spec.ts` (both host-tick tests) and the other vsync-count specs (grade A7, frame-debugger D401, window-split) assert "no host tick interval spanning more than 2 vsync". With a second e2e running at the same time (another worktree, a second `playwright test`), the output app's ticks drop from 8.3 ms to 16.6 ms (2 vsync) most of the time and 24 ms (3 vsync) now and then: 2 of 5 restart runs failed, the other 3 passed with 14..21 two-vsync intervals. Heavy CPU load alone (12 busy loops, load ~50) did NOT reproduce it (max 9.4 ms, 3 of 3 passes), so the budget is GPU / compositor contention, not CPU.
+- Left as is on purpose: the assert is a real frame budget. A full e2e run on a machine with no second renderer (233 passed, 0 failed, 10.7 min, 2026-12-01) passes all of them. Open: nothing in the app is at fault; if a failure shows with no second renderer running, look at what the app did during the interval (apply phases line), not at the threshold.
+- Not individually reproduced (passed in the quiet full run, no isolation leak found by reading): scene-gizmos G401 / G402, frame-debugger D401, sdf T416, stage3 T421, stage3-panel, grade A7, hud "toggle a lane", project-picker. They stay on the watch list; classify with `ps -axo command | grep user-data-dir=` first.
