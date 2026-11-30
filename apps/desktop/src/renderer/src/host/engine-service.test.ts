@@ -1251,6 +1251,49 @@ describe('engine service Restart (C403)', () => {
     await tick();
     expect(s.host.post.values()).toEqual(start);
   });
+  it('PB03: a snapshot of another scene restarts the output from that scene (same name: no restart)', async () => {
+    const sv = api();
+    const s = setup({ sessionValues: sv.api });
+    const restarted: EngineEvent[] = [];
+    s.client.on('scene.restarted', (ev) => restarted.push(ev));
+    const snap = (name: string, entities: unknown[]) =>
+      s.client.send({
+        type: 'sceneDoc.snapshot',
+        name,
+        seq: 0,
+        scene: { version: 4, entities } as never,
+        runtime: { version: 4, entities: [] },
+      });
+    snap('main', [volume, cube]);
+    await tick();
+    s.client.send({ type: 'param.set', id: 'bloom.intensity', value: 4 });
+    await tick();
+    snap('main', [volume, cube]); // a re-link / resync of the same scene keeps the live values
+    await tick();
+    expect(restarted).toEqual([]);
+    expect(s.host.post.values()['bloom.intensity']).toBe(4);
+    // what an output starting on `second` shows
+    const ref = setup();
+    ref.client.send({
+      type: 'sceneDoc.snapshot',
+      name: 'second',
+      seq: 0,
+      scene: { version: 4, entities: [cube] } as never,
+      runtime: { version: 4, entities: [] },
+    });
+    await tick();
+    const start = ref.host.post.values();
+    snap('second', [cube]); // no volume: every post param at its default
+    await tick();
+    expect(restarted).toEqual([{ type: 'scene.restarted' }]);
+    expect(s.host.post.values()).toEqual(start);
+    expect(s.e.raw.resetParticles).toHaveBeenCalledTimes(1);
+    expect(s.service.scene.name).toBe('second');
+    snap('main', [volume, cube]); // back: the volume's authored values again
+    await tick();
+    expect(s.host.post.values()['bloom.intensity']).toBe(2.5);
+    expect(restarted).toHaveLength(2);
+  });
 });
 
 describe('engine service Play / Stop (P404)', () => {

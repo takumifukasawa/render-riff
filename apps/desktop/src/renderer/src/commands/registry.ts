@@ -26,6 +26,11 @@ export type CommandArg = {
   values: readonly string[];
   toArgs: (value: string) => unknown;
   required?: boolean;
+  /**
+   * PB03: the argument is free text (`scene.new stage2`): the typed word is offered as a choice
+   * too, blocked by the returned problem (null = it can run).
+   */
+  free?: (text: string) => string | null;
 };
 
 export type CommandRegistry = {

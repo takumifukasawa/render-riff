@@ -311,7 +311,7 @@ export function argChoices(
     arg === '' ? [...spec.values] : spec.values.filter((w) => fuzzyScore(arg, w) !== null);
   words.sort((a, b) => (fuzzyScore(arg, b) ?? 0) - (fuzzyScore(arg, a) ?? 0));
   if (arg === '') words.sort((a, b) => spec.values.indexOf(a) - spec.values.indexOf(b));
-  return words.map((w) => {
+  const rows = words.map((w): Choice => {
     const args = spec.toArgs(w);
     return {
       completion: w,
@@ -321,6 +321,16 @@ export function argChoices(
       payload: args,
     };
   });
+  // PB03: free text: the typed word itself (or the hint for an empty one) is a row too
+  if (spec.free && !words.includes(arg))
+    rows.push({
+      completion: arg,
+      label: arg,
+      note: null,
+      blocked: entry.disabled ?? spec.free(arg),
+      payload: spec.toArgs(arg),
+    });
+  return rows;
 }
 
 // ---------------------------------------------------------------- recents
