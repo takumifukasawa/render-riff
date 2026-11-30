@@ -33,6 +33,7 @@ import {
 import { appSceneRegistry } from './app-registry';
 import {
   applyEditorScene,
+  applyEditorSceneUntracked,
   beginEditorScene,
   cancelEditorScene,
   commitEditorScene,
@@ -400,11 +401,13 @@ export function renameFileRefsProblem(s: EditorScene, item: RenamedItem): string
 }
 
 /**
- * PB06: the open scene's references to a renamed project file / folder follow the rename, as ONE
- * undo step (SDF objects' maps, Post Process Volumes' LUTs; the same ops main applies to the
- * saved scenes, shared/project-rename-refs.ts). The autosave then writes the file. Undo puts the
- * old reference back (the file itself stays renamed). `count` 0 = nothing referred to the item;
- * `ok: false` = refused (`renameFileRefsProblem`, or the scene refused the value), nothing recorded.
+ * PB06 / PB07 (Q131): the open scene's references to a renamed project file / folder follow the
+ * rename (SDF objects' maps, Post Process Volumes' LUTs; the same ops main applies to the saved
+ * scenes, shared/project-rename-refs.ts), OUTSIDE the undo history: Undo does not revert the
+ * reference (UE5: a rename is not undone by Ctrl+Z; rename again to go back), so it never leaves
+ * an object pointing to a file that no longer exists. The autosave still writes the file. `count`
+ * 0 = nothing referred to the item; `ok: false` = refused (`renameFileRefsProblem`, or the scene
+ * refused the value), nothing changed.
  */
 export function renameFileRefs(
   s: EditorScene,
@@ -414,11 +417,11 @@ export function renameFileRefs(
   if (blocked !== null) return { ok: false, reason: blocked };
   const { changes } = renameRefChanges(s.doc.scene, item);
   if (changes.length === 0) return { ok: true, count: 0 };
-  const done = transact(s, `Rename ${item.from}`, null, () => {
-    applyEditorScene(s, renameRefOps(changes));
-    return true;
-  });
-  return done
-    ? { ok: true, count: changes.length }
-    : { ok: false, reason: 'the scene refused the new name' };
+  try {
+    applyEditorSceneUntracked(s, renameRefOps(changes));
+  } catch (e) {
+    if (e instanceof SceneOpError) return { ok: false, reason: 'the scene refused the new name' };
+    throw e;
+  }
+  return { ok: true, count: changes.length };
 }

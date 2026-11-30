@@ -48,6 +48,9 @@ vi.mock('@render-riff/field', async (importActual) => {
 });
 import type { AppVfxLayer } from '../../stage3/vfx/vfx-layer';
 import {
+  createAppFunctionRegistry,
+  fixedFunctionFiles,
+  setFunctionFiles,
   FIELD_FUNCTION_ID,
   FREE_PARTICLES_FUNCTION_ID,
   fieldFunction,
@@ -188,5 +191,54 @@ describe('app editable functions', () => {
     const load = vi.fn(async (_n: string, _f?: string, fb?: string) => `${fb ?? ''}\n// mine`);
     await loadFieldSource({ load } as never);
     expect(load.mock.calls[0]!.slice(0, 2)).toEqual(['field', 'fieldUpdate.glsl']);
+  });
+
+  it("PB07 (Q130): the project's function file map decides each fixed function's file; default without it", async () => {
+    try {
+      setFunctionFiles({
+        'vfx.pointcloud.update': 'vfx-pointcloud/mine.glsl',
+        'field.fieldUpdate': 'field/my-field.glsl',
+        'post.grade': 'post/look.glsl',
+        'scene.surface': 'materials/skin.glsl',
+        'post.fullpass': '../escape.glsl', // not loadable: that function keeps its default
+      });
+      expect(functionPath(laneFunctions()[0]!)).toBe('sketches/vfx-pointcloud/mine.glsl');
+      const loadLane = vi.fn(async (_n: string, _f?: string, fb?: string) => fb ?? '');
+      setActiveVfxLayer(fakeLayer(['pointcloud']).layer);
+      await loadLaneSources({ load: loadLane, functionFiles: async () => ({}) } as never);
+      // the loader asks main for the map itself (the output window has no other way)
+      expect(loadLane.mock.calls[0]!.slice(0, 2)).toEqual(['vfx-pointcloud', 'update.glsl']);
+      const load = vi.fn(async (_n: string, _f?: string, fb?: string) => fb ?? '');
+      await loadFieldSource({
+        load,
+        functionFiles: async () => ({ 'field.fieldUpdate': 'field/my-field.glsl' }),
+      } as never);
+      expect(load.mock.calls[0]!.slice(0, 2)).toEqual(['field', 'my-field.glsl']);
+      // the editor's registry (created once) uses the map set before it was built
+      setFunctionFiles({
+        'post.grade': 'post/look.glsl',
+        'scene.surface': 'materials/skin.glsl',
+        'post.fullpass': '../escape.glsl',
+      });
+      const reg = createAppFunctionRegistry({ apply: vi.fn(), defaultText: () => '' });
+      const at = (id: string) => functionPath(findFunctionRegistry(reg, id)!);
+      expect(at(POST_GRADE_FUNCTION_ID)).toBe('sketches/post/look.glsl');
+      expect(at(SCENE_SURFACE_FUNCTION_ID)).toBe('sketches/materials/skin.glsl');
+      expect(at(POST_FULLPASS_FUNCTION_ID)).toBe('sketches/post/fullpass.glsl');
+      expect(at(LANE_ID_FOR_TEST)).toBe('sketches/vfx-pointcloud/update.glsl');
+      // a Rename sends main what every fixed function uses now (not the SDF maps / free particles)
+      expect(fixedFunctionFiles(reg)).toMatchObject({
+        'post.grade': 'post/look.glsl',
+        'vfx.pointcloud.update': 'vfx-pointcloud/update.glsl',
+      });
+      expect(Object.keys(fixedFunctionFiles(reg))).not.toContain(FREE_PARTICLES_FUNCTION_ID);
+    } finally {
+      setFunctionFiles({});
+    }
+  });
+
+  it('PB07: an old project (no map) keeps every default path', () => {
+    setFunctionFiles({});
+    expect(functionPath(laneFunctions()[0]!)).toBe('sketches/vfx-pointcloud/update.glsl');
   });
 });

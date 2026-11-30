@@ -8,6 +8,8 @@ import {
   FIELD_FUNCTION_ID,
   fieldFunction,
   laneFunctions,
+  mappedFunction,
+  setFunctionFiles,
   toResult,
   type FunctionRoute,
 } from '../editor/functions/app-functions';
@@ -28,10 +30,20 @@ export const directRoute: FunctionRoute = async (id, text) => {
   return { status: 'queued', diagnostics: null };
 };
 
+/** PB07 (Q130): the project's function file map, before a function's file is read. */
+async function loadFunctionFiles(api: SketchApi): Promise<void> {
+  try {
+    setFunctionFiles(await api.functionFiles());
+  } catch (e) {
+    console.warn('[functions] cannot read the project function file map:', e);
+  }
+}
+
 /** Read the saved `fieldUpdate.glsl` (created from the default when missing) for the open view. */
 export async function loadFieldSource(api: SketchApi | undefined) {
   if (!api) return;
-  const fn = fieldFunction();
+  await loadFunctionFiles(api);
+  const fn = mappedFunction(fieldFunction());
   try {
     seedFieldSource(await api.load(fn.sketch, fn.file, fn.defaultText()));
   } catch (e) {
@@ -45,6 +57,7 @@ export async function loadFieldSource(api: SketchApi | undefined) {
  */
 export async function loadLaneSources(api: SketchApi | undefined, config = appLaneConfig()) {
   if (!api) return;
+  await loadFunctionFiles(api);
   await Promise.all(
     laneFunctions(config).map(async (fn) => {
       try {

@@ -197,6 +197,13 @@ export interface FunctionApplied {
 export interface EngineRequests {
   /** Compile + apply GLSL to an editable function (ids: editor/functions/app-functions.ts). */
   'function.apply': { req: { id: string; text: string }; res: FunctionApplied };
+  /**
+   * PB07: the SDF map file `from` was renamed to `to` in the Project panel (the scene's references
+   * were rewritten first). The engine moves what it runs for `from` (the APPLIED text, saved or
+   * not) to `to` and frees the `from` slot. `moved: false` = nothing to move (no applied text, or
+   * the scene still uses `from`).
+   */
+  'sdf.rename': { req: { from: string; to: string }; res: { moved: boolean } };
   /** Respawn the shader compiler (after it gave up). */
   'compiler.restart': { req: Record<string, never>; res: { ok: true } };
   /**

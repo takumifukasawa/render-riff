@@ -214,16 +214,12 @@ describe('references (Q124: a Rename rewrites them, PB06)', () => {
     expect(renameWarning('sdf/box.glsl', refs)).toBeNull();
   });
 
-  it('PB06: a lane / field / post function file follows for this session only: that is asked', () => {
-    const w = renameWarning('vfx-pointcloud/update.glsl', refs);
-    expect(w).toBe(
-      'PointCloud · update follows the new name in this session only: after the app restarts it ' +
-        'reads vfx-pointcloud/update.glsl again.',
-    );
-    // a folder holding both a function file and a scene reference names the references too
+  it('PB07: a lane / field / post function file is remembered in project.json: nothing to ask', () => {
+    expect(renameWarning('vfx-pointcloud/update.glsl', refs)).toBeNull();
+    // a scene that could not be read still asks, and names the references it updates
     const both = [...refs, { path: 'vfx-pointcloud/lut.cube', by: 'Post Process Volume "G2"' }];
-    expect(renameWarning('vfx-pointcloud', both)).toMatch(
-      /^1 reference to vfx-pointcloud will be updated: Post Process Volume "G2"\. PointCloud/,
+    expect(renameWarning('vfx-pointcloud', both, 'could not read scenes/d.scene.json')).toMatch(
+      /^1 reference to vfx-pointcloud will be updated: Post Process Volume "G2"\. Not every scene/,
     );
   });
 
@@ -238,6 +234,7 @@ describe('references (Q124: a Rename rewrites them, PB06)', () => {
         openReferrers: ['main'],
         failed: [],
         notChecked: null,
+        functionFiles: { moved: [], problem: null },
       },
       sceneName: 'main',
     });
@@ -255,13 +252,15 @@ describe('references (Q124: a Rename rewrites them, PB06)', () => {
         openReferrers: ['other'],
         failed: [{ scene: 'c', reason: 'EACCES' }],
         notChecked: 'could not read scenes/d.scene.json',
+        functionFiles: { moved: ['vfx.pointcloud.update'], problem: 'EACCES' },
       },
       sceneName: 'main',
     });
     expect(bad.status).toBe('Renamed sdf/a.glsl to sdf/b.glsl');
-    expect(bad.problems).toHaveLength(4);
+    expect(bad.problems).toHaveLength(5);
+    expect(bad.problems.join('\n')).toMatch(/function file map could not be written \(EACCES\)/);
     expect(bad.problems.join('\n')).toMatch(
-      /open scene was not updated.*\n.*scenes\/c\.scene\.json was not updated \(EACCES\).*\n.*scene "other".*\n.*Not every scene could be checked/,
+      /open scene was not updated.*\n.*scenes\/c\.scene\.json was not updated \(EACCES\).*\n.*scene "other".*\n.*function file map.*\n.*Not every scene could be checked/,
     );
   });
 

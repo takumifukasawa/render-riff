@@ -1,4 +1,5 @@
 import type { PanelId } from './panels';
+import type { FunctionFiles } from './function-files';
 import type { ProjectRenameResult } from './project-rename-refs';
 import type {
   CaptureCandidate,
@@ -38,6 +39,12 @@ export interface SketchApi {
    * created from `fallback` (the editable function's default text) when given.
    */
   load(name: string, file?: string, fallback?: string): Promise<string>;
+  /**
+   * PB07 (Q130): the project's function file map (function id -> `<sketch>/<file>`), read from
+   * `project.json`; `{}` = every function uses its default path. Both windows (the output side
+   * loads the lane / field sources from these files).
+   */
+  functionFiles(): Promise<FunctionFiles>;
   save(name: string, text: string, file?: string): Promise<void>;
   /**
    * Fires when a loaded file changes on disk outside this app (`file` is absent for the default
@@ -159,7 +166,7 @@ export interface ProjectFilesApi {
    * Rename in place (never over an existing item; project.json refused). Resolves the new path.
    * PB06: main also rewrites the references in the saved scenes it may write (`refs`).
    */
-  rename(path: string, name: string): Promise<ProjectRenameResult>;
+  rename(path: string, name: string, functions?: FunctionFiles): Promise<ProjectRenameResult>;
   /** Move to the OS trash (never deleted). */
   trash(paths: string[]): Promise<ProjectTrashResult>;
   /** Show in Finder / Explorer. */

@@ -3,6 +3,7 @@ import { CHANNELS } from '../shared/channels';
 import { assertSketchLoad, assertSketchSave } from '../shared/ipc-validation';
 import { guardedHandle } from './ipc-guard';
 import { projectRoot } from './project';
+import { readProjectFunctionFiles } from './project-function-files';
 import { listProjectTree } from './project-tree';
 import {
   createSketchFiles,
@@ -61,6 +62,9 @@ export function registerSketchIpc(): {
       }
       return text;
     },
+  );
+  guardedHandle(ipcMain, CHANNELS.sketchFunctionFiles, () =>
+    readProjectFunctionFiles(projectRoot()),
   );
   guardedHandle(ipcMain, CHANNELS.sketchSave, (_e, name: unknown, text: unknown, file: unknown) => {
     assertSketchSave(name, text, file);

@@ -31,6 +31,7 @@ import {
   type ProjectTrashResult,
 } from '../shared/project-files';
 import { noRenameRefs, type ProjectRenameResult } from '../shared/project-rename-refs';
+import { renameProjectFunctionFiles } from './project-function-files';
 import { commitSceneRewrites, discard, planSceneRewrites } from './project-files-rename';
 import { assertRealInside, projectPath } from './project-root';
 
@@ -155,11 +156,12 @@ export async function renameItem(
   host: FileOpsHost,
   path: unknown,
   name: unknown,
+  functions?: unknown,
 ): Promise<ProjectRenameResult> {
   if (!isProjectRelPath(path)) throw new Error('invalid project path');
   if (typeof name !== 'string') throw new Error('invalid name');
   if (isProjectFilePath(path)) return fail(RENAME_PROJECT_FILE);
-  return host.sceneGuard((open) => renameUnguarded(host, open, path, name));
+  return host.sceneGuard((open) => renameUnguarded(host, open, path, name, functions));
 }
 
 async function renameUnguarded(
@@ -167,6 +169,7 @@ async function renameUnguarded(
   openScenes: readonly string[],
   path: string,
   name: string,
+  functions: unknown,
 ): Promise<ProjectRenameResult> {
   const open = openSceneProblem(openScenes, path);
   if (open) return fail(open);
@@ -200,6 +203,8 @@ async function renameUnguarded(
     return fail(errText(e));
   }
   const refs = await commitSceneRewrites(host.root, plan, item, host.commitFile);
+  // PB07 (Q130): the fixed functions whose file moved keep using it after a restart
+  refs.functionFiles = await renameProjectFunctionFiles(host.root, functions, item);
   return { ok: true, path: to, refs };
 }
 

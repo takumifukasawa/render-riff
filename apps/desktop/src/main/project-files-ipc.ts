@@ -102,7 +102,8 @@ export function registerProjectFilesIpc(
   guardedHandle(
     ipcMain,
     CHANNELS.projectFilesRename,
-    (_e, path: unknown, name: unknown) => renameItem(h(), path, name),
+    (_e, path: unknown, name: unknown, functions?: unknown) =>
+      renameItem(h(), path, name, functions),
     editor,
   );
   guardedHandle(

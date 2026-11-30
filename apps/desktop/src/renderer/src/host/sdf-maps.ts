@@ -171,6 +171,28 @@ export function applySdfMaps(
   return s.controller.apply(text);
 }
 
+/**
+ * PB07 (Q131 follow-up, MAX_SDF_MAP_FILES): the slot of `file` is no longer needed (the file was
+ * renamed away): its pipeline is disposed and the slot is freed, so a long session of renames
+ * never fills the MAX_SDF_MAP_FILES slots with names nothing uses. An auto-load in flight for it
+ * stops (the state leaves `loading`). False when there was no slot.
+ */
+export function releaseSdfMap(self: SdfMaps, file: string): boolean {
+  const s = self.slots.get(file);
+  if (!s) return false;
+  s.state = 'done';
+  s.fragment.dispose();
+  self.slots.delete(file);
+  self.loadErrors.delete(file);
+  self.overLimit.delete(file);
+  if (self.referenced.has(file)) {
+    const next = new Set(self.referenced);
+    next.delete(file);
+    self.referenced = next;
+  }
+  return true;
+}
+
 /** The scene references `files`: create their slots; auto-load the ones nobody applied. */
 export function syncSdfMaps(self: SdfMaps, files: Iterable<string>): void {
   const referenced = new Set<string>();

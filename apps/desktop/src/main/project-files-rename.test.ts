@@ -19,7 +19,9 @@ import {
   type Entity,
   type Scene,
 } from '@render-riff/scene';
+import { serializeProjectFile, parseProjectFile } from '../shared/project';
 import { renameItem, type FileOpsHost } from './project-files';
+import { readProjectFunctionFiles } from './project-function-files';
 
 /** PB06 (Q124 rewrite): Rename rewrites the references in the saved scenes (temp project). */
 let tmp: string;
@@ -204,5 +206,80 @@ describe('Rename rewrites the saved scenes', () => {
     const text = readFileSync(join(root, 'stages', 'b.scene.json'), 'utf8');
     expect(text).toContain('stages/cool.cube');
     expect(readdirSync(join(root, 'stages')).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+});
+
+describe("Rename keeps the fixed functions' files in project.json (PB07, Q130)", () => {
+  const writeProject = (settings: Record<string, unknown> = {}) =>
+    writeFileSync(join(root, 'project.json'), serializeProjectFile({ name: 'P', settings }));
+  const functions = {
+    'vfx.pointcloud.update': 'vfx-pointcloud/update.glsl',
+    'post.grade': 'post/grade.glsl',
+  };
+  beforeEach(() => {
+    mkdirSync(join(root, 'vfx-pointcloud'));
+    writeFileSync(join(root, 'vfx-pointcloud', 'update.glsl'), '// user lane code');
+  });
+
+  it('a renamed lane file is written to the map; a restart (a fresh read) sees it; nothing re-created', async () => {
+    writeProject({ web: { keep: true } });
+    const r = await renameItem(host, 'vfx-pointcloud/update.glsl', 'mine.glsl', functions);
+    expect(r).toMatchObject({
+      ok: true,
+      refs: { functionFiles: { moved: ['vfx.pointcloud.update'], problem: null } },
+    });
+    expect(await readProjectFunctionFiles(root)).toEqual({
+      'vfx.pointcloud.update': 'vfx-pointcloud/mine.glsl',
+    });
+    const file = parseProjectFile(readFileSync(join(root, 'project.json'), 'utf8'));
+    expect(file.ok && file.project).toMatchObject({ name: 'P', settings: { web: { keep: true } } });
+    expect(readFileSync(join(root, 'vfx-pointcloud', 'mine.glsl'), 'utf8')).toBe(
+      '// user lane code',
+    );
+    expect(existsSync(join(root, 'vfx-pointcloud', 'update.glsl'))).toBe(false);
+    // renaming it again moves the entry on (the editor now reports the mapped path)
+    const again = await renameItem(host, 'vfx-pointcloud/mine.glsl', 'second.glsl', {
+      ...functions,
+      'vfx.pointcloud.update': 'vfx-pointcloud/mine.glsl',
+    });
+    expect(again).toMatchObject({ ok: true });
+    expect(await readProjectFunctionFiles(root)).toEqual({
+      'vfx.pointcloud.update': 'vfx-pointcloud/second.glsl',
+    });
+  });
+
+  it('a folder rename moves every function inside it; others keep their entry', async () => {
+    writeProject({ functionFiles: { 'post.grade': 'post/grade.glsl' } });
+    const r = await renameItem(host, 'vfx-pointcloud', 'lane', functions);
+    expect(r).toMatchObject({
+      ok: true,
+      refs: { functionFiles: { moved: ['vfx.pointcloud.update'] } },
+    });
+    expect(await readProjectFunctionFiles(root)).toEqual({
+      'post.grade': 'post/grade.glsl',
+      'vfx.pointcloud.update': 'lane/update.glsl',
+    });
+  });
+
+  it('project.json is untouched when no function file moved (also when it is unusable)', async () => {
+    // the beforeEach project.json is '{}': not a project file
+    const r = await renameItem(host, 'sdf/sphere.glsl', 'ball.glsl', functions);
+    expect(r).toMatchObject({ ok: true, refs: { functionFiles: { moved: [], problem: null } } });
+    expect(readFileSync(join(root, 'project.json'), 'utf8')).toBe('{}');
+  });
+
+  it('an unusable project.json: the rename stands and says the map was not written', async () => {
+    const r = await renameItem(host, 'vfx-pointcloud/update.glsl', 'mine.glsl', functions);
+    expect(r).toMatchObject({ ok: true, path: 'vfx-pointcloud/mine.glsl' });
+    expect(r.ok && r.refs.functionFiles.problem).toMatch(/project\.json is unusable/);
+    expect(readFileSync(join(root, 'project.json'), 'utf8')).toBe('{}');
+    expect(await readProjectFunctionFiles(root)).toEqual({});
+  });
+
+  it('the map argument is data only: a bad one writes nothing', async () => {
+    writeProject();
+    const r = await renameItem(host, 'vfx-pointcloud/update.glsl', 'mine.glsl', 'nope');
+    expect(r).toMatchObject({ ok: true, refs: { functionFiles: { moved: [] } } });
+    expect(await readProjectFunctionFiles(root)).toEqual({});
   });
 });

@@ -59,11 +59,12 @@ import {
 import type { Engine } from '../engine/engine';
 import { createUserFragment } from '@render-riff/render-graph/standard';
 import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';
-import { sdfMapFiles, type Scene } from '@render-riff/scene';
+import { isSdfMapFile, sdfMapFiles, type Scene } from '@render-riff/scene';
 import {
   applySdfMaps,
   createSdfMaps,
   pipelineSdfMaps,
+  releaseSdfMap,
   statsSdfMaps,
   swapSdfMaps,
   syncSdfMaps,
@@ -703,6 +704,29 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           status: o.status,
           diagnostics: o.diagnostics ? [...o.diagnostics] : null,
         };
+  });
+  endpoint.handle('sdf.rename', async ({ from, to }): Promise<{ moved: boolean }> => {
+    if (!sdfMaps || !isSdfMapFile(from) || !isSdfMapFile(to) || from === to)
+      return { moved: false };
+    // the scene's references were rewritten before this (the same port, in order); a file the
+    // scene still uses keeps its slot (it would be re-created at the next scan anyway)
+    if (sdfMapFiles([sceneMirror.scene, sceneMirror.runtime]).includes(from))
+      return { moved: false };
+    const fromId = sdfMapFunctionId(from);
+    const toId = sdfMapFunctionId(to);
+    const text = applied.get(fromId);
+    releaseSdfMap(sdfMaps, from);
+    applied.delete(fromId);
+    userApplied.delete(fromId);
+    emitDiagnostics(fromId, []);
+    if (text !== undefined) {
+      // what runs (applied, maybe never saved) is kept: the new file's own text is not loaded over it
+      userApplied.add(toId);
+      const o = await applySdfMaps(sdfMaps, toId, text);
+      if (o?.status === 'applied') applied.set(toId, text);
+    }
+    void saveLastGood();
+    return { moved: text !== undefined };
   });
   endpoint.handle('compiler.restart', async () => {
     await compiler?.restart();

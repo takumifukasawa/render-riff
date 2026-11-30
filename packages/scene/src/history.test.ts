@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applySceneDoc,
+  applySceneDocUntracked,
   beginSceneTx,
   cancelSceneTx,
   canRedoSceneDoc,
@@ -37,6 +38,31 @@ const setX = (id: string, x: number): SceneOp => ({
 });
 const xOf = (doc: SceneDoc, id: string) =>
   doc.scene.entities.find((e) => e.id === id)!.transform.t[0];
+
+describe('applySceneDocUntracked (PB07)', () => {
+  it('changes the scene but leaves undo and redo exactly as they were', () => {
+    const doc = createSceneDoc(scene(ent('a'), ent('b')));
+    applySceneDoc(doc, setX('a', 1));
+    undoSceneDoc(doc);
+    expect(doc.redo).toHaveLength(1);
+    const rev = doc.revision;
+    const ops = applySceneDocUntracked(doc, [setX('b', 7)]);
+    expect(ops).toEqual([setX('b', 7)]);
+    expect(xOf(doc, 'b')).toBe(7);
+    expect(doc.revision).toBeGreaterThan(rev);
+    expect(doc.undo).toHaveLength(0);
+    expect(doc.redo).toHaveLength(1); // a tracked edit would have cleared it
+  });
+  it('is all or nothing and refused inside a transaction', () => {
+    const doc = createSceneDoc(scene(ent('a')));
+    expect(() => applySceneDocUntracked(doc, [setX('a', 1), setX('missing', 2)])).toThrow(
+      SceneOpError,
+    );
+    expect(xOf(doc, 'a')).toBe(0);
+    beginSceneTx(doc, 'drag');
+    expect(() => applySceneDocUntracked(doc, [setX('a', 1)])).toThrow(/transaction is open/);
+  });
+});
 
 describe('transactions', () => {
   it('an apply outside a transaction is one undo step', () => {
