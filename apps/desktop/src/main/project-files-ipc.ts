@@ -43,8 +43,16 @@ let e2eTrashDir: string | null = null;
 let e2eTrashSeq = 0;
 
 /** The OS side: the real trash / Finder / clipboard, or (e2e builds) a record of each call. */
-export function fileOpsHost(recordingsDir: string): FileOpsHost {
-  const base = { root: projectRoot(), recordingsDir, shaderTemplate: DEFAULT_SDF_MAP_GLSL };
+export function fileOpsHost(
+  recordingsDir: string,
+  openScene: () => Promise<string | null>,
+): FileOpsHost {
+  const base = {
+    root: projectRoot(),
+    recordingsDir,
+    shaderTemplate: DEFAULT_SDF_MAP_GLSL,
+    openScene,
+  };
   if (!e2e())
     return {
       ...base,
@@ -67,10 +75,14 @@ export function fileOpsHost(recordingsDir: string): FileOpsHost {
   };
 }
 
-export function registerProjectFilesIpc(recordingsDir: () => string): void {
+/** `openScene` (PB04): the scene the editor has open (scene-ipc.ts), refused by Rename / Delete. */
+export function registerProjectFilesIpc(
+  recordingsDir: () => string,
+  openScene: () => Promise<string | null>,
+): void {
   const editor = ['editor'] as const;
   let host: FileOpsHost | null = null;
-  const h = () => (host ??= fileOpsHost(recordingsDir()));
+  const h = () => (host ??= fileOpsHost(recordingsDir(), openScene));
   guardedHandle(
     ipcMain,
     CHANNELS.projectFilesNewFolder,

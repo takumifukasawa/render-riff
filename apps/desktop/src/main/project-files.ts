@@ -4,7 +4,7 @@
  * project path goes through `projectPath` (lexical: no `..`, no absolute segment, never the root
  * itself) and `assertRealInside` right before the disk access (no symlink leads out); names follow
  * `nameProblem` (shared/project-files.ts); nothing is ever overwritten; `project.json` is never
- * renamed, trashed or created by a rename. A refusal is a `{ ok: false, reason }` the panel shows
+ * renamed, trashed or created by a rename; PB04: nor the open scene or a folder holding it. A refusal is a `{ ok: false, reason }` the panel shows
  * inline; a malformed payload throws. The OS side (trash, reveal, clipboard) is injected
  * (`FileOpsHost`), so tests and e2e builds record it instead of touching the user's trash / Finder /
  * clipboard. Plain data + functions; the IPC wiring is project-files-ipc.ts.
@@ -43,9 +43,28 @@ export type FileOpsHost = {
   reveal(abs: string): void;
   /** Put text on the clipboard. */
   copy(text: string): void;
+  /**
+   * PB04: the name of the scene the editor has open (`scenes/<name>.scene.json`, PB03 records it
+   * in main), null when unknown. Rename / trash refuse that file and the folders holding it.
+   */
+  openScene(): Promise<string | null>;
 };
 
 const fail = (reason: string) => ({ ok: false as const, reason });
+
+/**
+ * PB04: why `path` may not be renamed / trashed because of the open scene (the file itself or a
+ * folder holding it; compared ignoring case: macOS / Windows disks are case-insensitive), or null.
+ */
+async function openSceneProblem(host: FileOpsHost, path: string): Promise<string | null> {
+  const name = await host.openScene();
+  if (name === null) return null;
+  const file = `scenes/${name}.scene.json`.toLowerCase();
+  const p = path.toLowerCase();
+  if (file === p) return `${path} is the scene open in the editor`;
+  if (isWithin(file, p)) return `${path} holds the scene open in the editor (${file})`;
+  return null;
+}
 const segs = (rel: string) => (rel === '' ? [] : rel.split('/'));
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -120,6 +139,8 @@ export async function renameItem(
   if (!isProjectRelPath(path)) throw new Error('invalid project path');
   if (typeof name !== 'string') throw new Error('invalid name');
   if (path === PROTECTED_PROJECT_FILE) return fail('the project file cannot be renamed');
+  const open = await openSceneProblem(host, path);
+  if (open) return fail(open);
   const problem = nameProblem(name);
   if (problem) return fail(problem);
   const parent = parentPath(path);
@@ -157,6 +178,10 @@ export async function trashItems(host: FileOpsHost, paths: unknown): Promise<Pro
   const list = [...new Set(paths as string[])];
   if (list.some((p) => p === PROTECTED_PROJECT_FILE))
     return fail('the project file cannot be moved to the trash');
+  for (const p of list) {
+    const open = await openSceneProblem(host, p);
+    if (open) return fail(open);
+  }
   const top = list.filter((p) => !list.some((q) => q !== p && isWithin(p, q)));
   const abs: string[] = [];
   for (const p of top) {

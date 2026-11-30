@@ -57,12 +57,13 @@ registerPlacementIpc(() => placer);
 registerLastGoodIpc(projectRoot); // RV01: one last-good file per project
 registerSessionValuesIpc();
 registerUiLayoutIpc(projectRoot);
-registerSceneIpc(projectRoot);
+const sceneIpc = registerSceneIpc(projectRoot);
 registerPlaySettingsIpc();
 // PJ02: File > New / Open / Open Recent and the first-start picker (the menu is rebuilt when the recent list changes)
 registerProjectIpc(() => recentChanged());
 // PB02: the Project panel's file operations (New Folder / Shader, Rename, Delete to the trash, ...)
-registerProjectFilesIpc(recordingsDir);
+// PB04: Rename / Delete refuse the scene the editor has open (also in main, not only the renderer)
+registerProjectFilesIpc(recordingsDir, () => sceneIpc.openScene());
 
 // Background launch (agents/tests): no activation, no Dock icon, no focus steal.
 if (isBackgroundMode(process.env) && process.platform === 'darwin') {

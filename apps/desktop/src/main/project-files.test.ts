@@ -50,6 +50,7 @@ beforeEach(() => {
     },
     reveal: (abs) => void revealed.push(abs),
     copy: (t) => void copied.push(t),
+    openScene: async () => null,
     trashed,
     revealed,
     copied,
@@ -192,6 +193,54 @@ describe('Delete (to the trash)', () => {
     expect(r).toMatchObject({
       ok: false,
       reason: expect.stringMatching(/scenes.*moved to the trash: sdf/),
+    });
+  });
+});
+
+describe('the open scene (PB04: refused in main too, not only in the renderer)', () => {
+  beforeEach(() => {
+    writeFileSync(join(root, 'scenes', 'other.scene.json'), '{}');
+    host.openScene = async () => 'main';
+  });
+
+  it('the open scene file and the folders holding it cannot be renamed', async () => {
+    expect(await renameItem(host, 'scenes/main.scene.json', 'x.scene.json')).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/open in the editor/),
+    });
+    expect(await renameItem(host, 'scenes', 'stages')).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/holds the scene open in the editor/),
+    });
+    // another case of the same path (a case-insensitive disk) is the same file
+    expect(await renameItem(host, 'Scenes/Main.scene.json', 'x.scene.json')).toMatchObject({
+      ok: false,
+    });
+    expect(existsSync(join(root, 'scenes', 'main.scene.json'))).toBe(true);
+    // another scene is renamed
+    expect(await renameItem(host, 'scenes/other.scene.json', 'b.scene.json')).toEqual({
+      ok: true,
+      path: 'scenes/b.scene.json',
+    });
+  });
+
+  it('the open scene file and the folders holding it cannot be moved to the trash', async () => {
+    expect(await trashItems(host, ['scenes/main.scene.json'])).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/open in the editor/),
+    });
+    expect(await trashItems(host, ['sdf', 'scenes'])).toMatchObject({ ok: false });
+    expect(host.trashed).toEqual([]);
+    expect(await trashItems(host, ['scenes/other.scene.json'])).toEqual({
+      ok: true,
+      paths: ['scenes/other.scene.json'],
+    });
+  });
+
+  it('no open scene known: nothing is protected by it', async () => {
+    host.openScene = async () => null;
+    expect(await renameItem(host, 'scenes/main.scene.json', 'x.scene.json')).toMatchObject({
+      ok: true,
     });
   });
 });
