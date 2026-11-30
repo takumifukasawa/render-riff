@@ -108,8 +108,9 @@ function reportLoad(loaded: SceneLoadResult): void {
   const entry = sceneLoadEntry(loaded);
   if (!entry) return;
   appendConsoleLog(getConsoleLog(), entry);
-  // PF02 F3: edits that will not be saved are said in the editor, not only in the Console
-  if (entry.level === 'error') showSceneError(entry.message);
+  // PF02 F3: a scene that is not its file (substituted, or its edits not saved) is said in the
+  // editor, not only in the Console
+  showSceneError(entry.message);
 }
 
 /**
