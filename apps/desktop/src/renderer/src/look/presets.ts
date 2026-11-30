@@ -1,85 +1,78 @@
 /**
- * Look presets: named sets of `--vj-*` values. `presetToCssVars` is pure so a future projection
- * window can receive the same preset (over IPC) and apply it with `applyCssVars`.
+ * Look presets (UI06, decision 0017 addendum "the code overlay look"). The look of the code over
+ * the image is edited per project (project.json `settings.look`, shared/project-look.ts: Dense
+ * when absent); a preset here is
+ *  - a STARTING POINT: Details > Look "Start from" copies its values into the project's look, and
+ *  - a SHOW CUE: Cmd/Ctrl+1..9 and the deck buttons (command `look.preset`) apply it on top of the
+ *    project's look for this session only (nothing is written to project.json), see useLook.ts.
+ * Colours here are show content (what the audience sees), not editor UI: they carry
+ * `token-exempt` markers for the raw-values check and do not follow the UI theme.
+ * `presetToCssVars` / `lookToCssVars` are pure so another window can receive a look (over IPC) and
+ * apply it with `applyCssVars`.
  */
+import { DEFAULT_LOOK, lookToVars, type Look } from '../../../shared/project-look';
+
 export interface Preset {
   id: string;
   name: string;
-  /** Keys WITHOUT the `--vj-` prefix, e.g. `font-size`. */
-  vars: Readonly<Record<string, string>>;
+  look: Readonly<Look>;
 }
 
-const base = {
-  fg: '#f2f2f2',
-  caret: '#ffffff',
-  selection: 'rgb(80 120 200 / 0.45)',
-  'active-line': 'rgb(255 255 255 / 0.06)',
-  'error-underline': '#ff4d4f',
-  'font-size': '16px',
-  'line-height': '1.5',
-  'line-bg': 'rgb(0 0 0 / 0.55)',
-  'text-shadow': 'none',
-  'editor-opacity': '1',
-} as const;
+const CLEAR: Look = {
+  ...DEFAULT_LOOK,
+  fontSize: 16,
+  lineHeight: 1.5,
+  lineBgAlpha: 0.55,
+  textShadow: 'none',
+};
 
 export const PRESETS: readonly Preset[] = [
-  { id: 'clear', name: 'Clear', vars: { ...base } },
-  {
-    id: 'dense',
-    name: 'Dense',
-    vars: {
-      ...base,
-      'font-size': '12px',
-      'line-height': '1.3',
-      'line-bg': 'rgb(0 0 0 / 0.8)',
-      'text-shadow': '0 0 2px rgb(0 0 0 / 0.9)',
-    },
-  },
+  { id: 'clear', name: 'Clear', look: CLEAR },
+  { id: 'dense', name: 'Dense', look: DEFAULT_LOOK },
   {
     id: 'glow',
     name: 'Glow',
-    vars: {
-      ...base,
-      fg: '#d6fff0',
-      'font-size': '20px',
-      'line-bg': 'rgb(0 0 0 / 0.25)',
-      'text-shadow': '0 0 6px rgb(0 255 180 / 0.8), 0 0 1px #000',
+    look: {
+      ...CLEAR,
+      fg: '#d6fff0', // token-exempt: show content (the code colour the audience sees), not UI
+      fontSize: 20,
+      lineBgAlpha: 0.25,
+      textShadow: 'glow',
     },
   },
-  { id: 'hidden', name: 'Hidden', vars: { ...base, 'editor-opacity': '0' } },
+  { id: 'hidden', name: 'Hidden', look: { ...CLEAR, opacity: 0 } },
 ];
 
-export function presetToCssVars(preset: Preset): Record<string, string> {
+/** The presets "Start from" offers (Hidden is a show cue only). */
+export const START_PRESETS: readonly Preset[] = PRESETS.filter((p) => p.id !== 'hidden');
+
+/** Fixed code-editor colours that are not part of the editable look. */
+const FIXED_VARS: Readonly<Record<string, string>> = {
+  caret: '#ffffff', // token-exempt: show content (caret over the image)
+  selection: 'rgb(80 120 200 / 0.45)', // token-exempt: show content
+  'active-line': 'rgb(255 255 255 / 0.06)', // token-exempt: show content
+  'error-underline': '#ff4d4f', // token-exempt: show content
+};
+
+/** `--vj-*` custom properties of a look. */
+export function lookToCssVars(look: Look): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(preset.vars)) out[`--vj-${k}`] = v;
+  for (const [k, v] of Object.entries({ ...FIXED_VARS, ...lookToVars(look) })) out[`--vj-${k}`] = v;
   return out;
+}
+
+export function presetToCssVars(preset: Preset): Record<string, string> {
+  return lookToCssVars(preset.look);
 }
 
 export function applyCssVars(root: HTMLElement, vars: Readonly<Record<string, string>>): void {
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
 }
 
+export function applyLook(root: HTMLElement, look: Look): void {
+  applyCssVars(root, lookToCssVars(look));
+}
+
 export function applyPreset(root: HTMLElement, preset: Preset): void {
   applyCssVars(root, presetToCssVars(preset));
-}
-
-const KEY = 'vj.preset';
-const FALLBACK = PRESETS[0]?.id ?? 'clear';
-
-export function loadPresetId(): string {
-  try {
-    const id = localStorage.getItem(KEY);
-    if (id && PRESETS.some((p) => p.id === id)) return id;
-  } catch {
-    /* storage unavailable */
-  }
-  return FALLBACK;
-}
-
-export function savePresetId(id: string): void {
-  try {
-    localStorage.setItem(KEY, id);
-  } catch {
-    /* storage unavailable */
-  }
 }

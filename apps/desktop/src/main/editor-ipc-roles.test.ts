@@ -59,6 +59,8 @@ describe('editor-only channels (V03)', () => {
     CHANNELS.uiLayoutLoad,
     CHANNELS.uiLayoutSave,
     CHANNELS.projectListTree,
+    CHANNELS.projectLookGet,
+    CHANNELS.projectLookSet,
     CHANNELS.sceneLoad,
     CHANNELS.sceneSave,
     CHANNELS.sceneList,

@@ -1,54 +1,69 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_LOOK, lookToVars, sanitizeLook } from '../../../shared/project-look';
 import {
   PRESETS,
+  START_PRESETS,
+  applyLook,
   applyPreset,
-  loadPresetId,
+  lookToCssVars,
   presetToCssVars,
-  savePresetId,
   type Preset,
 } from './presets';
 
-describe('presets', () => {
+describe('presets (starting points and show cues)', () => {
   beforeEach(() => {
     document.documentElement.removeAttribute('style');
-    localStorage.clear();
   });
 
-  it('has at least 3 presets with unique ids, including a hidden one', () => {
-    expect(PRESETS.length).toBeGreaterThanOrEqual(3);
-    expect(new Set(PRESETS.map((p) => p.id)).size).toBe(PRESETS.length);
-    const hidden = PRESETS.find((p) => p.id === 'hidden');
-    expect(presetToCssVars(hidden as Preset)['--vj-editor-opacity']).toBe('0');
+  it('has Clear / Dense / Glow / Hidden with unique ids; Dense is the project default', () => {
+    expect(PRESETS.map((p) => p.id)).toEqual(['clear', 'dense', 'glow', 'hidden']);
+    expect(PRESETS.find((p) => p.id === 'dense')?.look).toEqual(DEFAULT_LOOK);
+    const hidden = PRESETS.find((p) => p.id === 'hidden') as Preset;
+    expect(presetToCssVars(hidden)['--vj-editor-opacity']).toBe('0');
   });
 
-  it('presetToCssVars is pure and only emits --vj-* names', () => {
+  it('"Start from" offers Clear / Dense / Glow (Hidden is a cue only)', () => {
+    expect(START_PRESETS.map((p) => p.id)).toEqual(['clear', 'dense', 'glow']);
+  });
+
+  it('every preset is a valid look (it survives the project.json sanitiser unchanged)', () => {
+    for (const p of PRESETS) expect(sanitizeLook(p.look)).toEqual(p.look);
+  });
+
+  it('keeps the values the old presets had (CSS)', () => {
+    const v = (id: string) => presetToCssVars(PRESETS.find((p) => p.id === id) as Preset);
+    expect(v('clear')).toMatchObject({
+      '--vj-font-size': '16px',
+      '--vj-line-height': '1.5',
+      '--vj-line-bg': 'rgb(0 0 0 / 0.55)',
+      '--vj-text-shadow': 'none',
+    });
+    expect(v('glow')).toMatchObject({
+      '--vj-fg': '#d6fff0',
+      '--vj-font-size': '20px',
+      '--vj-line-bg': 'rgb(0 0 0 / 0.25)',
+      '--vj-text-shadow': '0 0 6px rgb(0 255 180 / 0.8), 0 0 1px #000',
+    });
+  });
+
+  it('css vars are pure and only --vj-* names', () => {
     for (const p of PRESETS) {
       const vars = presetToCssVars(p);
-      expect(Object.keys(vars).length).toBeGreaterThan(0);
       for (const k of Object.keys(vars)) expect(k).toMatch(/^--vj-/);
       expect(presetToCssVars(p)).toEqual(vars);
     }
-  });
-
-  it('applyPreset writes the vars onto documentElement style', () => {
-    const dense = PRESETS.find((p) => p.id === 'dense') as Preset;
-    applyPreset(document.documentElement, dense);
-    for (const [k, v] of Object.entries(presetToCssVars(dense))) {
-      expect(document.documentElement.style.getPropertyValue(k)).toBe(v);
-    }
-    const clear = PRESETS.find((p) => p.id === 'clear') as Preset;
-    applyPreset(document.documentElement, clear);
-    expect(document.documentElement.style.getPropertyValue('--vj-font-size')).toBe(
-      presetToCssVars(clear)['--vj-font-size'],
+    expect(lookToCssVars(DEFAULT_LOOK)['--vj-font-size']).toBe(
+      lookToVars(DEFAULT_LOOK)['font-size'],
     );
   });
 
-  it('persists the last preset id and ignores unknown ids', () => {
-    expect(loadPresetId()).toBe(PRESETS[0]?.id);
-    savePresetId('dense');
-    expect(loadPresetId()).toBe('dense');
-    localStorage.setItem('vj.preset', 'nope');
-    expect(loadPresetId()).toBe(PRESETS[0]?.id);
+  it('applyPreset / applyLook write the vars onto the root style', () => {
+    const glow = PRESETS.find((p) => p.id === 'glow') as Preset;
+    applyPreset(document.documentElement, glow);
+    for (const [k, v] of Object.entries(presetToCssVars(glow)))
+      expect(document.documentElement.style.getPropertyValue(k)).toBe(v);
+    applyLook(document.documentElement, { ...DEFAULT_LOOK, fontSize: 33 });
+    expect(document.documentElement.style.getPropertyValue('--vj-font-size')).toBe('33px');
   });
 });

@@ -133,6 +133,7 @@ test('an editor look button changes the look like Cmd/Ctrl+2 (command look.prese
     editor.evaluate(() => document.documentElement.style.getPropertyValue('--vj-font-size'));
   const dense = deck(editor).getByTestId('deck-look-dense');
   const clear = deck(editor).getByTestId('deck-look-clear');
+  const project = deck(editor).getByTestId('deck-look-project');
   await expect(dense).toHaveAttribute('title', /Cmd\/Ctrl\+2/);
   await clear.click();
   await expect.poll(fontSize).toBe('16px');
@@ -145,9 +146,10 @@ test('an editor look button changes the look like Cmd/Ctrl+2 (command look.prese
     await editor.keyboard.press('ControlOrMeta+1');
     await expect(clear).toHaveAttribute('aria-pressed', 'true');
   } finally {
-    await clear.click(); // leave the persisted preset at the default
+    await project.click(); // UI06: back to the project's own look (the presets are session cues)
   }
-  await expect.poll(fontSize).toBe('16px');
+  await expect.poll(fontSize).toBe('12px'); // the project's look is Dense unless edited
+  await expect(project).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('reserved places (set list / Go, BPM / Tap, audio level, elapsed) are disabled and labelled', async ({

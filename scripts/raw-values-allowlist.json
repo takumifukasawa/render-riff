@@ -1,12 +1,4 @@
 {
   "version": 1,
-  "allowed": {
-    "apps/desktop/src/renderer/src/look/presets.ts": {
-      "colour": 12,
-      "px": 6
-    },
-    "apps/desktop/src/renderer/src/stage3/view/editor-palette.ts": {
-      "colour": 19
-    }
-  }
+  "allowed": {}
 }

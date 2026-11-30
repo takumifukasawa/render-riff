@@ -179,7 +179,11 @@ export function ShowDeck({ presetId, active }: ShowDeckProps) {
                 aria-pressed={presetId === l.id}
                 tip={l.key ? `Editor look ${l.name} (${l.key})` : `Editor look ${l.name}`}
                 onClick={() =>
-                  void execCommand(getWindowCommands(), 'look.preset', { index: l.index })
+                  void execCommand(
+                    getWindowCommands(),
+                    'look.preset',
+                    l.index < 0 ? { id: l.id } : { index: l.index },
+                  )
                 }
               >
                 {l.name}

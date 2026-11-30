@@ -63,6 +63,9 @@ export const CHANNELS = {
   /** U05: editor -> main, the `.cube` LUTs under the sketches root (Assets panel). Editor only. */
   /** PJ03: editor -> main, the project folder's tree (Project panel). Read-only. Editor only. */
   projectListTree: 'project:list-tree',
+  /** UI06: the project's code overlay look (project.json settings.look), read / write. Editor only. */
+  projectLookGet: 'project:look-get',
+  projectLookSet: 'project:look-set',
   /**
    * SC01 (decision 0014): editor -> main, `<sketch folder>/scenes/<name>.scene.json` (the editor
    * owns the authored scene; the output only gets it over the port). Editor only.

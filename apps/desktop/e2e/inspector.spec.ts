@@ -59,7 +59,16 @@ const INSPECTOR_CONTROLS = [
   'midi-reset',
   'midi-bindable',
   // Editor look (was the Preset select + the "Layout: overlay / split" button)
-  ...['clear', 'dense', 'glow', 'hidden'].map((id) => `look-preset-${id}`),
+  ...['project', 'clear', 'dense', 'glow', 'hidden'].map((id) => `look-preset-${id}`),
+  // UI06: the project's own look (Details rows) and Start from
+  ...['clear', 'dense', 'glow'].map((id) => `look-start-${id}`),
+  'look-fg',
+  'look-fontSize',
+  'look-lineHeight',
+  'look-line-bg',
+  'look-lineBgAlpha',
+  'look-text-shadow',
+  'look-opacity',
   'look-layout-overlay',
   'look-layout-split',
 ];
@@ -69,7 +78,7 @@ const HEADER_CONTROLS = ['panic-bypass', 'panic-black'];
 
 /** The Show layout's performance deck (U06): editor looks, MIDI bank A + switch + Learn, output. */
 const DECK_CONTROLS = [
-  ...['clear', 'dense', 'glow', 'hidden'].map((id) => `deck-look-${id}`),
+  ...['clear', 'dense', 'glow', 'hidden', 'project'].map((id) => `deck-look-${id}`),
   'deck-bank-A',
   'deck-bank-B',
   'deck-learn',

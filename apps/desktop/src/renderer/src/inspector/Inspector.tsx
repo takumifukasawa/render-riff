@@ -39,7 +39,19 @@ import {
   type SelectionSectionsOf,
 } from './inspector-model';
 import { getInspectorStore, isSectionOpen, useInspectorState } from './inspector-state';
-import { LookLayoutControl, LookPresetControl, type LookProps } from './LookRows';
+import {
+  LookFgControl,
+  LookFontSizeControl,
+  LookLayoutControl,
+  LookLineBgAlphaControl,
+  LookLineBgControl,
+  LookLineHeightControl,
+  LookOpacityControl,
+  LookPresetControl,
+  LookShadowControl,
+  LookStartControl,
+  type LookProps,
+} from './LookRows';
 import { MidiBindableList, MidiDeviceControl, MidiResetControl, MidiSlotControl } from './MidiRows';
 import { ParamRow } from './ParamRow';
 
@@ -95,6 +107,14 @@ export const CUSTOM_ROWS: Readonly<Record<string, (ctx: Ctx) => ReactNode>> = {
   ),
   'midi-reset': () => <MidiResetControl />,
   'midi-bindable': () => <MidiBindableList />,
+  'look-start': (c) => <LookStartControl {...c.look} />,
+  'look-fg': (c) => <LookFgControl {...c.look} />,
+  'look-font-size': (c) => <LookFontSizeControl {...c.look} />,
+  'look-line-height': (c) => <LookLineHeightControl {...c.look} />,
+  'look-line-bg': (c) => <LookLineBgControl {...c.look} />,
+  'look-line-bg-alpha': (c) => <LookLineBgAlphaControl {...c.look} />,
+  'look-text-shadow': (c) => <LookShadowControl {...c.look} />,
+  'look-opacity': (c) => <LookOpacityControl {...c.look} />,
   'look-preset': (c) => <LookPresetControl {...c.look} />,
   'look-layout': (c) => <LookLayoutControl {...c.look} />,
 };

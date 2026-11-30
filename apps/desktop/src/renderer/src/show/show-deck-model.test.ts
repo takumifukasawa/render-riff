@@ -89,7 +89,8 @@ describe('show deck faders (U06, decision 0013: generated from the params MIDI b
 describe('show deck editor looks and reserved places', () => {
   it('one button per editor look, Cmd/Ctrl+1..9 by position (command look.preset)', () => {
     const looks = deckLooks();
-    expect(looks.map((l) => l.id)).toEqual(PRESETS.map((p) => p.id));
+    expect(looks.map((l) => l.id)).toEqual([...PRESETS.map((p) => p.id), 'project']);
+    expect(looks.at(-1)).toMatchObject({ index: -1, key: null }); // the project's own look
     expect(looks[1]).toMatchObject({ index: 1, key: 'Cmd/Ctrl+2' });
   });
 
