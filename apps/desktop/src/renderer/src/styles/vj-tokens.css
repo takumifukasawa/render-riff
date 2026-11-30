@@ -39,6 +39,10 @@
   /* U02 dock chrome: tab strip, inactive tab text, splitters / focus edges (>= 3:1 on --vj-panel) */
   --vj-panel-header: #181b21;
   --vj-panel-fg-muted: #a1a1aa;
+  /* PF03 (review F9): greyed (inert) Project panel item text: dimmer than muted, still >= 4.5:1 on
+     --vj-panel, --vj-panel-header, --vj-control-bg and the Play tint (styles/contrast.test.ts);
+     used without opacity on top */
+  --vj-panel-fg-inert: #8b8b94;
   --vj-control-border: #6b7280;
   /* U03 inspector controls (decision 0013): fill of a control, an "on" toggle, a latched panic.
      White text on the two "on" fills >= 4.5:1; the border (--vj-control-border) >= 3:1 on both

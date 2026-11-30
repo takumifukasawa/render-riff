@@ -31,14 +31,18 @@ const enabled = (t: MenuTarget) =>
   Object.fromEntries(fileMenuEntries(t, ctx).map((e) => [e.action, e.enabled]));
 
 describe('fileMenuEntries (PB02)', () => {
-  it('an ordinary file: everything applies; New goes next to it', () => {
+  it('an ordinary file: everything applies (New Scene only in scenes/); New goes next to it', () => {
     const t: MenuTarget = { kind: 'item', item: item({ path: 'sdf/sphere.glsl', kind: 'sdf' }) };
-    expect(Object.values(enabled(t)).every(Boolean)).toBe(true);
+    const { 'new-scene': newScene, ...rest } = enabled(t);
+    expect(Object.values(rest).every(Boolean)).toBe(true);
+    expect(newScene).toBe(false);
     expect(newItemFolder(t)).toBe('sdf');
     expect(editablePath(t)).toBe('sdf/sphere.glsl');
     expect(fileMenuEntries(t, ctx).map((e) => e.label)).toEqual([
       'New Folder',
       'New Shader',
+      'New Scene',
+      'Place in Scene',
       'Rename',
       'Delete',
       'Reveal in Finder',
@@ -79,6 +83,8 @@ describe('fileMenuEntries (PB02)', () => {
     expect(enabled(t)).toEqual({
       'new-folder': false,
       'new-shader': false,
+      'new-scene': false,
+      place: false,
       rename: false,
       delete: false,
       reveal: true,
@@ -122,6 +128,46 @@ describe('fileMenuEntries (PB02)', () => {
       'copy-path': false,
     });
     expect(fileTarget(rec)).toEqual({ scope: 'recordings' });
+  });
+});
+
+describe('PF03: New Scene (F8) and Place in Scene (F7) in the context menu', () => {
+  const entry = (t: MenuTarget, a: string) => fileMenuEntries(t, ctx).find((e) => e.action === a)!;
+  it('New Scene applies in scenes/: the tree folder, its contents area, an item in it, the folder item', () => {
+    for (const t of [
+      { kind: 'folder', folder: 'scenes', from: 'tree' },
+      { kind: 'folder', folder: 'scenes', from: 'contents' },
+      { kind: 'item', item: item({ path: 'scenes/main.scene.json', kind: 'scene' }) },
+      { kind: 'item', item: item({ path: 'scenes', kind: 'dir' }) },
+    ] satisfies MenuTarget[])
+      expect(entry(t, 'new-scene').enabled, JSON.stringify(t)).toBe(true);
+  });
+  it('elsewhere New Scene is disabled with the reason (never hidden)', () => {
+    const e = entry({ kind: 'folder', folder: 'sdf', from: 'contents' }, 'new-scene');
+    expect(e.enabled).toBe(false);
+    expect(e.reason).toMatch(/scenes\//);
+    expect(entry({ kind: 'folder', folder: 'scenes/old', from: 'tree' }, 'new-scene').enabled).toBe(
+      false,
+    );
+  });
+  it('Place in Scene: an SDF map or a loadable LUT; anything else says why', () => {
+    expect(
+      entry({ kind: 'item', item: item({ path: 'sdf/a.glsl', kind: 'sdf' }) }, 'place').enabled,
+    ).toBe(true);
+    expect(
+      entry({ kind: 'item', item: item({ path: 'luts/a.cube', kind: 'lut' }) }, 'place').enabled,
+    ).toBe(true);
+    const deep = entry({ kind: 'item', item: item({ path: 'a/b/c.cube', kind: 'lut' }) }, 'place');
+    expect(deep.enabled).toBe(false);
+    expect(deep.reason).toMatch(/not loadable/);
+    const shader = entry(
+      { kind: 'item', item: item({ path: 'default/a.glsl', kind: 'shader' }) },
+      'place',
+    );
+    expect(shader.reason).toMatch(/cannot be placed/);
+    expect(entry({ kind: 'folder', folder: 'sdf', from: 'contents' }, 'place').reason).toMatch(
+      /SDF map or a LUT/,
+    );
   });
 });
 

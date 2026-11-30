@@ -33,6 +33,13 @@
  * entry = absolute). Refusals (bad names, an existing item, the open scene, project.json) show
  * their reason in the panel. After an operation the listing is read again and the new / renamed
  * item is selected and focused.
+ *
+ * PF03 (review fixes): activating a shader also brings the Code tab forward (F2); an inert item
+ * carries its reason as its accessible description and Enter on it shows the reason (F6); the
+ * menu offers "Place in Scene" for SDF maps / LUTs (the Hierarchy-root drop, F7) and "New Scene"
+ * in scenes/ (a name strip, then the `scene.new` command, F8); greyed items use the
+ * --vj-panel-fg-inert token (>= 4.5:1, no opacity, F9); listings are applied newest-first only
+ * (latest-only.ts, C8); a repeated LUT / recording activation does nothing (project-activate.ts).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -40,20 +47,23 @@ import type {
   KeyboardEvent,
   MouseEvent as ReactMouseEvent,
 } from 'react';
+import { PANEL_IDS } from '../../../shared/panels';
 import { isWithin, parentPath } from '../../../shared/project-files';
 import type { ProjectTreeListing } from '../../../shared/project-tree';
 import { getSourceStore, refreshRecordingsSourceStore, useSource } from '../capture/source-store';
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { getFunctionSessions } from '../editor/functions/app-functions';
 import { fileGoneFunctionSessions } from '../editor/functions/sessions';
-import { currentPlatform } from '../commands/window-commands';
+import { execCommand } from '../commands/registry';
+import { currentPlatform, getWindowCommands } from '../commands/window-commands';
 import { isContextMenuKey } from '../hierarchy/row-menu';
 import type { EditableFunction } from '../editor/functions/registry';
 import { useEngineEvent } from '../host/engine-client';
 import { POST_LUT_PATH_ID, postFieldPath } from '@render-riff/scene';
 import { selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
-import { openScene } from '../scene/scene-commands';
+import { SCENE_COMMANDS, openScene } from '../scene/scene-commands';
+import { newSceneNameProblem } from '../scene/scene-open';
 import { setEntityValue } from '../scene/scene-edits';
 import { getAppSelection, getSelection } from '../selection/selection';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
@@ -74,15 +84,17 @@ import {
   type MenuTarget,
 } from './file-ops-model';
 import { ProjectFileMenu } from './ProjectFileMenu';
-import { endProjectDrag, startProjectDrag } from './project-dnd';
-import { dragPayloadOf, lutApplyTarget } from './project-drop';
+import { createLatestGate, latestOnly } from './latest-only';
+import { activateProjectItem, createActivateGuard } from './project-activate';
+import { endProjectDrag, placeProjectItem, startProjectDrag } from './project-dnd';
+import { dragPayloadOf, lutApplyPlan } from './project-drop';
 import {
   RECORDINGS_FOLDER,
   RECORDINGS_FOLDER_NAME,
+  SCENE_SUFFIX,
   breadcrumb,
   folderRows,
   formatModified,
-  itemAction,
   moveSelection,
   resolveFolder,
   visibleItems,
@@ -101,17 +113,28 @@ export type ProjectPanelProps = {
 
 /**
  * PB04 (Q122): a double-clicked LUT is the LUT file of the selected Post Process Volume, else of
- * the only one (one undo step); null = done, else why not.
+ * the only one (one undo step); null = done, 'same' = that volume already uses it (PF03 C6: a
+ * repeat adds no second undo step), else why not.
  */
-function applyLut(view: EditorSceneView | null, path: string): string | null {
-  if (!view) return 'the scene is still loading';
+function applyLut(view: EditorSceneView | null, path: string): null | 'same' | { reason: string } {
+  if (!view) return { reason: 'the scene is still loading' };
   const selected = selectedEntityIds(getSelection(getAppSelection()));
-  const t = lutApplyTarget(view.scene, selected, appSceneRegistry);
-  if (!t.ok) return t.reason;
+  const t = lutApplyPlan(view.scene, selected, appSceneRegistry, path);
+  if (!t.ok) return { reason: t.reason };
+  if (t.same) return 'same';
   const at = ['actor', 'data', ...postFieldPath(POST_LUT_PATH_ID)];
   return setEntityValue(view.store, t.id, at, path, 'Set LUT file')
     ? null
-    : 'the scene refused the LUT file (see Console)';
+    : { reason: 'the scene refused the LUT file (see Console)' };
+}
+
+/** PF03 F8: a free default name for New Scene (`new-scene`, `new-scene-2`, ...). */
+function freeSceneName(existing: readonly string[]): string {
+  const taken = new Set(existing.map((n) => n.toLowerCase()));
+  for (let i = 1; ; i++) {
+    const n = i === 1 ? 'new-scene' : `new-scene-${i}`;
+    if (!taken.has(n)) return n;
+  }
 }
 
 const COLLAPSED_KEY = 'render-riff.project-panel.collapsed';
@@ -158,6 +181,8 @@ const FOCUS =
   'focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-[-1px] focus-visible:outline-[var(--vj-control-border)]';
 const CONTROL = `rounded border border-[var(--vj-control-border)] bg-[var(--vj-control-bg)] px-1.5 py-0.5 text-[var(--vj-control-fg)] ${FOCUS}`;
 const MUTED = 'text-[var(--vj-panel-fg-muted)]';
+/** PF03 F9: greyed (inert) item text: its own token, >= 4.5:1 on the panel (no opacity on top). */
+const INERT = 'text-[var(--vj-panel-fg-inert)]';
 
 /** PB02: the open context menu (where it was opened, so a keyboard close returns there). */
 type OpenMenu = { target: MenuTarget; x: number; y: number; returnTo: HTMLElement | null };
@@ -165,6 +190,8 @@ type OpenMenu = { target: MenuTarget; x: number; y: number; returnTo: HTMLElemen
 type Editing = { path: string; value: string; problem: string | null };
 /** PB02: the one question asked before a Rename of a referenced file / a Delete. */
 type Confirm = { message: string; ok: string; run: () => Promise<void>; cancel: () => void };
+/** PF03 F8: the New Scene name strip (the typed name and, after a refused submit, why). */
+type NewScene = { value: string; problem: string | null; returnTo: HTMLElement | null };
 
 const baseOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 const isWindowsPlatform = () =>
@@ -255,7 +282,10 @@ export function ProjectPanel({
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [opError, setOpError] = useState<string | null>(null);
   const [opStatus, setOpStatus] = useState<string | null>(null);
+  const [newScene, setNewScene] = useState<NewScene | null>(null);
   const busy = useRef(false);
+  const listGate = useRef(createLatestGate());
+  const activateGuard = useRef(createActivateGuard());
   const confirmOpen = useRef(false);
   const pendingFocus = useRef<string | null>(null);
   const renameRef = useRef<HTMLInputElement>(null);
@@ -273,7 +303,10 @@ export function ProjectPanel({
     void refreshRecordingsSourceStore(getSourceStore());
     const list = window.api?.assets?.listTree();
     if (!list) return;
-    await list.then(
+    // PF03 C8: only the newest listing is applied (an older walk resolving later is dropped)
+    await latestOnly(
+      listGate.current,
+      list,
       (l) => {
         setListing(l);
         setError(null);
@@ -365,29 +398,22 @@ export function ProjectPanel({
 
   /** The one activation seam (PB04, UE5: double-click / Enter; a click only selects). */
   const activate = (item: ProjectItem) => {
-    const a = itemAction(item);
-    if (!a) return;
     setOpError(null);
-    if (a.kind === 'open-folder') openFolder(a.path);
-    else if (a.kind === 'select-function') onSelect(a.id);
-    else if (a.kind === 'load-lut') {
-      const why = applyLut(sceneView, a.path);
-      if (why) setOpError(`${item.name}: ${why}`);
-    } else if (a.kind === 'open-scene')
-      void openScene(a.path).then((r) => {
-        if (!r.ok) setOpError(`${item.name}: ${r.reason}`);
-      });
-    else {
-      const api = window.api?.capture;
-      if (!api) return setOpError('capture is not available in this window');
-      // the Source panel's double-click does the same (looped, as its Loop default)
-      void api
-        .play({ file: a.file, loop: true })
-        .then(() => setOpStatus(`Playing ${a.file}`))
-        .catch((e: unknown) =>
-          setOpError(`play ${a.file} failed: ${e instanceof Error ? e.message : String(e)}`),
-        );
-    }
+    setOpStatus(null);
+    const capture = window.api?.capture;
+    void activateProjectItem(activateGuard.current, item, {
+      openFolder,
+      showFunction: (id) => {
+        onSelect(id);
+        // PF03 F2: like the Inspector's Edit and the Frame Debugger: the Code tab comes forward
+        execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.code });
+      },
+      applyLut: (path) => applyLut(sceneView, path),
+      openScene,
+      play: capture ? (file) => capture.play({ file, loop: true }) : null,
+      error: setOpError,
+      status: setOpStatus,
+    });
   };
 
   const select = (item: ProjectItem, focus: boolean) => {
@@ -473,6 +499,33 @@ export function ProjectPanel({
     }
   };
   const menuCtx = { sceneName, platform: currentPlatform(), isWindows: isWindowsPlatform() };
+  /** PF03 F8: the scene names of scenes/ (New Scene refuses an existing one). */
+  const sceneNames = useMemo(
+    () =>
+      entries
+        .filter((e) => e.kind === 'file' && parentPath(e.path) === 'scenes')
+        .map((e) => baseOf(e.path))
+        .filter((n) => n.endsWith(SCENE_SUFFIX))
+        .map((n) => n.slice(0, -SCENE_SUFFIX.length)),
+    [entries],
+  );
+  /** PF03 F8: run the existing `scene.new` command with the typed name (it opens the scene). */
+  const submitNewScene = () => {
+    const ns = newScene;
+    if (!ns) return;
+    const name = ns.value.trim();
+    const problem = newSceneNameProblem(name, sceneNames);
+    if (problem) return setNewScene({ ...ns, problem });
+    if (!execCommand(getWindowCommands(), SCENE_COMMANDS.new, name))
+      return setNewScene({ ...ns, problem: 'New Scene is not available now' });
+    setNewScene(null);
+    setOpStatus(`Creating scenes/${name}${SCENE_SUFFIX}`);
+  };
+  const cancelNewScene = () => {
+    const ns = newScene;
+    setNewScene(null);
+    ns?.returnTo?.focus();
+  };
 
   /** Run one file operation at a time; a thrown error (a refused payload) is shown like a reason. */
   const runOp = async (op: () => Promise<void>) => {
@@ -577,7 +630,12 @@ export function ProjectPanel({
     });
   };
 
-  const runMenu = (target: MenuTarget, action: FileMenuAction, alt: boolean) => {
+  const runMenu = (
+    target: MenuTarget,
+    action: FileMenuAction,
+    alt: boolean,
+    returnTo: HTMLElement | null,
+  ) => {
     if (!files) return;
     const folder = newItemFolder(target);
     const path = editablePath(target);
@@ -591,6 +649,21 @@ export function ProjectPanel({
         setQuery('');
         await settle(r.path, { edit: true, show: true });
       });
+    } else if (action === 'new-scene') {
+      setOpError(null);
+      setNewScene({
+        value: freeSceneName(sceneNames),
+        problem: null,
+        returnTo,
+      });
+    } else if (action === 'place') {
+      // PF03 F7: the keyboard / menu equivalent of the drag into the Hierarchy (its root)
+      const p = target.kind === 'item' ? dragPayloadOf(target.item) : null;
+      if (!p) return;
+      const r = placeProjectItem(p, sceneView?.store ?? null);
+      setOpStatus(null);
+      if (r.ok) setOpStatus(`Placed ${p.path} in the scene`);
+      else setOpError(`${baseOf(p.path)}: ${r.reason}`);
     } else if (action === 'rename') {
       if (path !== null) startRename(path);
     } else if (action === 'delete') {
@@ -711,6 +784,8 @@ export function ProjectPanel({
       'data-item-path': item.path,
       'data-kind': item.kind,
       'data-reason': item.reason,
+      // PF03 F6: the reason the tooltip gives is also the item's accessible description
+      ...(item.reason !== undefined ? { 'aria-description': item.reason } : {}),
       ...(item.kind === 'dir'
         ? { 'data-item-folder': item.path }
         : { 'data-file-path': item.path }),
@@ -744,7 +819,9 @@ export function ProjectPanel({
           }
         : {}),
     };
-    const tone = `${grey ? `${MUTED} opacity-60` : ''} ${
+    // PF03 F9: greyed = the inert token (>= 4.5:1), the strip / icon keep their own colours
+    const sub = grey ? INERT : MUTED;
+    const tone = `${grey ? INERT : ''} ${
       isSel
         ? 'bg-[var(--vj-panel-header)] text-[var(--vj-fg)] outline outline-1 outline-offset-[-1px] outline-[var(--vj-control-border)]'
         : current
@@ -767,7 +844,7 @@ export function ProjectPanel({
           {/* Q121: the thin type-colour strip (UE5's asset colour bar) */}
           <div className="h-[3px] rounded-sm" style={{ background: color }} data-strip="" />
           {nameNode(item, 'mt-0.5 line-clamp-2 break-all text-center leading-tight')}
-          <span className={`truncate text-center text-[11px] ${MUTED}`}>
+          <span className={`truncate text-center text-[11px] ${sub}`}>
             {where ?? item.detail ?? typeLabel(item)}
           </span>
           <span className="flex justify-center gap-1 text-[11px] empty:hidden">
@@ -794,7 +871,7 @@ export function ProjectPanel({
               {nameNode(item, 'min-w-0 flex-1 truncate')}
               <Marks item={item} />
             </span>
-            <span className={`truncate text-[11px] ${MUTED}`}>
+            <span className={`truncate text-[11px] ${sub}`}>
               {[where, item.detail ?? typeLabel(item), modified].filter(Boolean).join(' · ')}
             </span>
           </div>
@@ -802,13 +879,13 @@ export function ProjectPanel({
           <>
             <span className="flex min-w-0 flex-1 items-center gap-1">
               {nameNode(item, 'min-w-0 truncate')}
-              {where !== null && <span className={`truncate ${MUTED}`}>{where}</span>}
+              {where !== null && <span className={`truncate ${sub}`}>{where}</span>}
               <Marks item={item} />
             </span>
-            <span className={`w-24 flex-none truncate ${MUTED}`}>
+            <span className={`w-24 flex-none truncate ${sub}`}>
               {item.detail ?? typeLabel(item)}
             </span>
-            <span className={`w-28 flex-none truncate tabular-nums ${MUTED}`}>{modified}</span>
+            <span className={`w-28 flex-none truncate tabular-nums ${sub}`}>{modified}</span>
           </>
         )}
       </div>
@@ -947,6 +1024,15 @@ export function ProjectPanel({
         >
           {opStatus}
         </p>
+      )}
+      {newScene && (
+        <NewSceneStrip
+          value={newScene.value}
+          problem={newScene.problem}
+          onChange={(value) => setNewScene({ ...newScene, value, problem: null })}
+          onSubmit={submitNewScene}
+          onCancel={cancelNewScene}
+        />
       )}
       {confirm && (
         <ConfirmStrip
@@ -1103,13 +1189,90 @@ export function ProjectPanel({
           forPath={pathMenuFor(menu.target)}
           onRun={(action, alt) => {
             const t = menu.target;
-            closeMenu(action !== 'rename' && action !== 'new-folder' && action !== 'new-shader');
-            runMenu(t, action, alt);
+            const back = menu.returnTo;
+            closeMenu(
+              action !== 'rename' &&
+                action !== 'new-folder' &&
+                action !== 'new-shader' &&
+                action !== 'new-scene',
+            );
+            runMenu(t, action, alt, back);
           }}
           onClose={closeMenu}
         />
       )}
     </div>
+  );
+}
+
+/** PF03 F8: the name of a New Scene (Enter = `scene.new <name>`, Escape = cancel). */
+function NewSceneStrip(p: {
+  value: string;
+  problem: string | null;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  onCancel: () => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  return (
+    <form
+      role="group"
+      aria-label="New scene"
+      data-slot="project-new-scene"
+      className="mx-2 mt-1 flex flex-none flex-wrap items-center gap-2 rounded border border-[var(--vj-control-border)] bg-[var(--vj-panel-header)] px-2 py-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        p.onSubmit();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          p.onCancel();
+        }
+      }}
+    >
+      <label className="flex min-w-0 flex-1 items-center gap-1 text-[var(--vj-fg)]">
+        <span className="flex-none">scenes/</span>
+        <input
+          ref={ref}
+          className={`${CONTROL} min-w-0 flex-1 ${p.problem ? 'border-[color:var(--vj-error-underline)]' : ''}`}
+          aria-label="New scene name"
+          aria-invalid={p.problem !== null || undefined}
+          aria-describedby={p.problem ? 'project-new-scene-problem' : undefined}
+          data-testid="project-new-scene-name"
+          spellCheck={false}
+          value={p.value}
+          onChange={(e) => p.onChange(e.target.value)}
+        />
+        <span className="flex-none">{SCENE_SUFFIX}</span>
+      </label>
+      <button type="submit" className={CONTROL} data-testid="project-new-scene-ok">
+        Create
+      </button>
+      <button
+        type="button"
+        className={CONTROL}
+        data-testid="project-new-scene-cancel"
+        onClick={p.onCancel}
+      >
+        Cancel
+      </button>
+      {p.problem && (
+        <p
+          id="project-new-scene-problem"
+          role="alert"
+          className="w-full text-[color:var(--vj-error-underline)]"
+          data-slot="project-new-scene-problem"
+        >
+          {p.problem}
+        </p>
+      )}
+    </form>
   );
 }
 

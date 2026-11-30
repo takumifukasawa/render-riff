@@ -33,6 +33,11 @@ describe('operator UI contrast (decision 0013)', () => {
     // SC06: a focused / hovered menu item (Hierarchy row menu) and its key hint
     ['control-fg', 'panel-header'],
     ['panel-fg-muted', 'panel-header'],
+    // PF03 F9: greyed Project panel items (plain, selected / hovered)
+    ['panel-fg-inert', 'panel'],
+    ['panel-fg-inert', 'panel-header'],
+    ['panel-fg-inert', 'control-bg'],
+    ['panel-fg-inert', 'play-tint'],
   ];
   it.each(text)('text --vj-%s on --vj-%s >= 4.5:1', (fg, bg) => {
     expect(contrast(token(fg), token(bg))).toBeGreaterThanOrEqual(4.5);
