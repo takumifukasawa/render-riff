@@ -96,18 +96,16 @@ export function GameViewPanel() {
       tabIndex={0}
       data-testid="game-view"
       data-status={status}
-      className="relative h-full w-full overflow-hidden bg-black outline-none focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--vj-control-border)]"
+      className="rr-viewport"
     >
       <canvas
         ref={canvasRef}
         data-testid="game-view-canvas"
-        className="absolute inset-0 h-full w-full object-contain"
+        className="rr-viewport-canvas rr-viewport-contain"
       />
-      <div className="pointer-events-none absolute top-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-[11px] text-neutral-200">
-        {playLabel(play)}
-      </div>
+      <div className="rr-overlay-note rr-overlay-note-tl">{playLabel(play)}</div>
       {status !== 'live' && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-neutral-300">
+        <div className="rr-viewport-center">
           {status === 'unlinked' ? 'Output not running' : 'Waiting for the first frame'}
         </div>
       )}

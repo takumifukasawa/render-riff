@@ -10,6 +10,8 @@ export type SectionProps = {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   testId?: string;
+  /** `data-testid` of the header button. */
+  headTestId?: string;
 };
 
 export function Section(p: SectionProps) {
@@ -21,13 +23,14 @@ export function Section(p: SectionProps) {
     p.onOpenChange?.(!open);
   };
   return (
-    <section className="rr-section" data-testid={p.testId}>
+    <section className="rr-section" data-testid={p.testId} data-open={open}>
       <h3 style={{ margin: 0 }}>
         <button
           type="button"
           className="rr-section-head"
           aria-expanded={open}
           aria-controls={`${uid}-body`}
+          data-testid={p.headTestId}
           onClick={toggle}
         >
           <span className="rr-chevron" aria-hidden="true" />

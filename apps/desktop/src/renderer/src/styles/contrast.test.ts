@@ -42,6 +42,9 @@ describe('operator UI contrast (decision 0013)', () => {
     ['control-fg', 'control-hover'],
     ['panel-fg', 'control-hover'],
     ['notice-error-fg', 'notice-error-bg'],
+    // UI02: the warn tone and the ok chip
+    ['notice-warn-fg', 'notice-warn-bg'],
+    ['chip-ok-fg', 'panel'],
   ];
   it.each(text)('text --vj-%s on --vj-%s >= 4.5:1', (fg, bg) => {
     expect(contrast(token(fg), token(bg))).toBeGreaterThanOrEqual(4.5);

@@ -303,7 +303,7 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
     expect((await mainCamera(editor)).transform.t).toEqual(before);
     expect((await gizmo(editor)).active).toBeNull();
     await expect(editor.getByTestId('scene-view-pilot')).toBeDisabled();
-    await expect(editor.getByTestId('scene-view-pilot')).toHaveAttribute('title', note);
+    await expect(editor.getByTestId('scene-view-pilot')).toHaveAttribute('data-tip', note);
     await expect(editor.getByTestId('scene-view-align')).toBeDisabled();
 
     // --- inspector: the note + Clear Live; clearing blends back over the Camera blend (1 s) ------

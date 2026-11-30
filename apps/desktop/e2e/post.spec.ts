@@ -221,13 +221,14 @@ test('HUD: every full pass param is an inspector row (R404; U03: generated from 
   const { editor } = hook;
   // U06: the Inspector is in Production
   await withLayout(editor, 'production', async () => {
-    const p7 = editor.getByTestId('param-fullpass-p7');
+    // UI02: the kit Slider's typed value field
+    const p7 = editor.getByTestId('param-fullpass-p7-input');
     await p7.fill('0.8');
     await p7.blur();
-    await expect(p7).toHaveValue('0.8');
+    await expect(p7).toHaveValue('0.800'); // the typed field shows the step's precision
     await p7.fill('0');
     await p7.blur();
-    await expect(p7).toHaveValue('0');
+    await expect(p7).toHaveValue('0.000');
   });
 });
 

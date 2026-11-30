@@ -19,7 +19,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, toLayout } from './ui';
+import { activateTab, chooseOption, expectSelected, toLayout } from './ui';
 
 type Vec3 = [number, number, number];
 type Rgba = [number, number, number, number];
@@ -143,21 +143,21 @@ test('A402: a spot light lights the floor inside its cone (CPU reference) and no
     await toLayout(editor, 'production');
     await activateTab(editor, 'Hierarchy');
     await editor.getByTestId('hierarchy-row-spot').click();
-    await expect(editor.getByTestId('inspector-actor-sub')).toHaveValue('spot');
+    await expectSelected(editor, 'inspector-actor-sub', 'spot');
     await expect(editor.getByTestId('inspector-light-range')).toBeVisible();
     await expect(editor.getByTestId('inspector-light-outer-angle')).toBeVisible();
     const actor = async () =>
       (await sceneState(page))?.scene.entities.find((e) => e.id === 'spot')?.actor;
-    await editor.getByTestId('inspector-actor-sub').selectOption('directional');
+    await chooseOption(editor, 'inspector-actor-sub', 'directional');
     await expect.poll(async () => (await actor())?.sub).toBe('directional');
     expect((await actor())?.data['intensity']).toBe(SPOT.intensity); // shared value kept
     expect((await actor())?.data['range']).toBeUndefined(); // the rest reset
     await expect(editor.getByTestId('inspector-light-range')).toHaveCount(0);
-    await editor.getByTestId('inspector-actor-sub').selectOption('spot');
+    await chooseOption(editor, 'inspector-actor-sub', 'spot');
     await expect.poll(async () => (await actor())?.sub).toBe('spot');
     expect((await actor())?.data['intensity']).toBe(SPOT.intensity);
     expect((await actor())?.data['range']).toBe(10); // default
-    await editor.getByTestId('inspector-actor-sub').selectOption('point');
+    await chooseOption(editor, 'inspector-actor-sub', 'point');
     await expect.poll(async () => (await actor())?.sub).toBe('point');
     // three switches = three undo steps back to the authored spot
     for (let i = 0; i < 3; i++)

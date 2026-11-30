@@ -183,7 +183,7 @@ test('fallback blit: a post pass that throws is disabled and the chain still pro
     await withLayout(hook.editor, name, async () => {
       await expect(chip, name).toHaveText('Pass disabled: grade');
       await expect(chip, name).toHaveAttribute('data-tone', 'error');
-      await expect(chip, name).toHaveAttribute('title', /fallback blit/);
+      await expect(chip, name).toHaveAttribute('data-tip', /fallback blit/);
     });
   // repair + reset: the chain is back
   await hook.page.evaluate(() => window.__renderRiffTest!.graph.failure.repairPasses());

@@ -13,3 +13,5 @@ export { Tabs, type TabItem, type TabsProps } from './Tabs';
 export { ScrollArea, type ScrollAreaProps } from './ScrollArea';
 export { FieldRow, type FieldIds, type FieldRowProps } from './FieldRow';
 export { Section, type SectionProps } from './Section';
+export { Chip, type ChipProps, type ChipTone } from './Chip';
+export { useOutsidePress } from './use-popup';
