@@ -7,6 +7,8 @@
 /* global: the bundled UI font, the designed focus ring, designed scrollbars (Chromium) */
 body {
   font-family: var(--vj-font-ui);
+  /* ticking numbers (fps, timings, values) keep their width: Inter's digits are proportional by default */
+  font-variant-numeric: tabular-nums;
 }
 :focus-visible {
   outline: 2px solid var(--vj-focus-ring);
