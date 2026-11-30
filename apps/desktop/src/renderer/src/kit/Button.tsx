@@ -22,11 +22,20 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       data-variant={variant}
       data-size={size}
+      data-tip={tip}
       className={`rr-btn${className ? ` ${className}` : ''}`}
       {...rest}
     />
   );
-  return tip ? <Tooltip text={tip}>{btn}</Tooltip> : btn;
+  if (!tip) return btn;
+  // a disabled button gets no mouse events: its tip hangs on a wrapper (the reason it is disabled)
+  return rest.disabled ? (
+    <Tooltip text={tip}>
+      <span className="rr-tip-anchor">{btn}</span>
+    </Tooltip>
+  ) : (
+    <Tooltip text={tip}>{btn}</Tooltip>
+  );
 });
 
 export type IconButtonProps = Omit<ButtonProps, 'children' | 'tip' | 'aria-label'> & {

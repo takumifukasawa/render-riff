@@ -29,6 +29,7 @@ type AnchorProps = {
   onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
   onPointerDown?: (e: PointerEvent<HTMLElement>) => void;
   'aria-describedby'?: string;
+  'data-tip'?: string;
 };
 
 export type TooltipProps = {
@@ -85,6 +86,8 @@ export function Tooltip({ text, side = 'bottom', children }: TooltipProps) {
       }
     },
     'aria-describedby': anchor ? id : c['aria-describedby'],
+    // the tooltip text, always readable (tests, inspection); the visible tip is the portal below
+    'data-tip': text,
   });
   return (
     <>

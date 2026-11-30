@@ -357,7 +357,7 @@ input.rr-text.rr-number {
 .rr-slider-track {
   position: relative;
   flex: 1;
-  min-width: 4rem;
+  min-width: 3rem;
   height: var(--vj-control-h);
   cursor: pointer;
   touch-action: none;
@@ -398,7 +398,7 @@ input.rr-text.rr-number {
 }
 .rr-slider-value {
   font-variant-numeric: tabular-nums;
-  width: 4.5rem;
+  width: 4rem;
   flex: none;
   text-align: right;
 }
@@ -615,7 +615,7 @@ input.rr-text.rr-number {
   border-radius: var(--vj-radius);
 }
 .rr-field-control > .rr-slider {
-  flex: 1 1 8rem;
+  flex: 1 1 0;
 }
 
 /* read-only text of a row (numbers use tabular figures; fixed slots are em wide) */
@@ -1148,4 +1148,7 @@ button.rr-ftab {
 .rr-ftabs-item:focus {
   background: var(--vj-panel-header);
   outline: none;
+}
+.rr-tip-anchor {
+  display: inline-flex;
 }

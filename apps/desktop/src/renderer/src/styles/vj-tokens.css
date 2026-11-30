@@ -103,7 +103,7 @@
   --vj-space-2: 8px;
   --vj-space-3: 12px;
   --vj-text-size: 12px;
-  --vj-field-label-w: 8rem;
+  --vj-field-label-w: minmax(6.5rem, 38%);
   --vj-scrollbar-w: 10px;
   --vj-shadow-pop: 0 4px 12px rgb(0 0 0 / 0.5);
 }
