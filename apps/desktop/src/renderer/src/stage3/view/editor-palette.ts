@@ -15,35 +15,35 @@
 
 export const EDITOR_PALETTE = {
   /** Axis colours by axis NAME (render-riff is Y-up; UE is Z-up, the names keep their colours). */
-  x: '#ff4646',
-  y: '#46e646',
-  z: '#4688ff',
+  x: '#ff4646', // token-exempt: gizmo / helper colour (scene content, not UI)
+  y: '#46e646', // token-exempt: gizmo / helper colour (scene content, not UI)
+  z: '#4688ff', // token-exempt: gizmo / helper colour (scene content, not UI)
   /** The hovered / dragged handle. */
-  active: '#ffe21f',
+  active: '#ffe21f', // token-exempt: gizmo / helper colour (scene content, not UI)
   /** The selection (bounds box, selected icon / light helper): UE's orange. */
-  selection: '#ff9a1a',
+  selection: '#ff9a1a', // token-exempt: gizmo / helper colour (scene content, not UI)
   /** The screen-space circle (view-axis rotate, screen-plane move). */
-  screen: '#f2f2f2',
+  screen: '#f2f2f2', // token-exempt: gizmo / helper colour (scene content, not UI)
   /** Light / camera helpers and icons. */
-  light: '#ffe9a8',
-  camera: '#d8dde6',
-  cameraLive: '#5ad1ff',
-  cameraMain: '#ff6bd6',
+  light: '#ffe9a8', // token-exempt: gizmo / helper colour (scene content, not UI)
+  camera: '#d8dde6', // token-exempt: gizmo / helper colour (scene content, not UI)
+  cameraLive: '#5ad1ff', // token-exempt: gizmo / helper colour (scene content, not UI)
+  cameraMain: '#ff6bd6', // token-exempt: gizmo / helper colour (scene content, not UI)
   /** The capture (iPhone) frustum in the helper pass. */
-  capture: '#ffd933',
-  icon: '#f2f2f2',
-  iconBg: '#1e1e1e',
+  capture: '#ffd933', // token-exempt: gizmo / helper colour (scene content, not UI)
+  icon: '#f2f2f2', // token-exempt: gizmo / helper colour (scene content, not UI)
+  iconBg: '#1e1e1e', // token-exempt: gizmo / helper colour (scene content, not UI)
   /** A locked (greyed, not draggable) gizmo. */
-  locked: '#8c8c8c',
+  locked: '#8c8c8c', // token-exempt: gizmo / helper colour (scene content, not UI)
   /** The ghost of a behaviour-driven actor's authored pose (drawn translucent). */
-  ghost: '#e6dcff',
+  ghost: '#e6dcff', // token-exempt: gizmo / helper colour (scene content, not UI)
   /** Under every 2D stroke so it reads on light objects too. */
-  outline: '#000000',
+  outline: '#000000', // token-exempt: gizmo / helper colour (scene content, not UI)
   /** The ground grid: minor lines every `GRID.step`, a stronger line every `GRID.majorEvery`. */
-  gridMinor: '#2f2f2f',
-  gridMajor: '#3e3e3e',
+  gridMinor: '#2f2f2f', // token-exempt: gizmo / helper colour (scene content, not UI)
+  gridMajor: '#3e3e3e', // token-exempt: gizmo / helper colour (scene content, not UI)
   /** The Scene view's clear colour as seen in the picture (SC08 measured ~rgb 28 / 25 / 25). */
-  clear: '#1c1919',
+  clear: '#1c1919', // token-exempt: gizmo / helper colour (scene content, not UI)
 } as const;
 export type PaletteKey = keyof typeof EDITOR_PALETTE;
 

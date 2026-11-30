@@ -184,7 +184,11 @@ export function ShowDeck({ presetId, active }: ShowDeckProps) {
                 title={l.key ? `Editor look ${l.name} (${l.key})` : `Editor look ${l.name}`}
                 className={deckButton(presetId === l.id)}
                 onClick={() =>
-                  void execCommand(getWindowCommands(), 'look.preset', { index: l.index })
+                  void execCommand(
+                    getWindowCommands(),
+                    'look.preset',
+                    l.index < 0 ? { id: l.id } : { index: l.index },
+                  )
                 }
               >
                 {l.name}

@@ -16,6 +16,7 @@ import { POST_PARAM_SOURCES } from '../inspector/inspector-model';
 import type { MidiStateEvent } from '../host/protocol';
 import { PANIC_PARAMS } from '../host/panic';
 import { PRESETS } from '../look/presets';
+import { PROJECT_LOOK } from '../look/useLook';
 import { MIDI_SLOTS } from '../midi/mapping';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { BACKGROUND_PARAMS } from '../stage3/background/params';
@@ -111,12 +112,16 @@ export type DeckLook = { id: string; name: string; index: number; key: string | 
 
 /** The editor look buttons (same order and keys as Cmd/Ctrl+1..9). */
 export function deckLooks(): DeckLook[] {
-  return PRESETS.map((p, index) => ({
-    id: p.id,
-    name: p.name,
-    index,
-    key: index < 9 ? `Cmd/Ctrl+${index + 1}` : null,
-  }));
+  return [
+    ...PRESETS.map((p, index) => ({
+      id: p.id,
+      name: p.name,
+      index,
+      key: index < 9 ? `Cmd/Ctrl+${index + 1}` : null,
+    })),
+    // UI06: back to the project's own look (the presets are show cues on top of it); no key
+    { id: PROJECT_LOOK, name: 'Project', index: -1, key: null },
+  ];
 }
 
 export type ReservedDeckItem = { id: string; label: string; title: string };

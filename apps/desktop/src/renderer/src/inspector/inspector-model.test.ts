@@ -145,15 +145,15 @@ describe('inspector search', () => {
     expect(rowKeys(r[0])).toEqual(['output-display']);
   });
 
-  it('the editor look row says "Look", not "Preset"; "preset" still finds it (0013 rename, V03)', () => {
+  it('the preset buttons are the "Show cue" row, not "Preset"; "preset" still finds it (0013 rename, V03; UI06)', () => {
     const look = all.find((s) => s.id === 'look');
     const row = look?.rows.find((x) => x.key === 'look-preset');
-    expect(row).toMatchObject({ label: 'Look' });
+    expect(row).toMatchObject({ label: 'Show cue' });
     const labels = all.flatMap((s) => s.rows.map((x) => (x.kind === 'custom' ? x.label : '')));
     expect(labels).not.toContain('Preset');
     const r = filterSections(all, 'preset');
     expect(ids(r)).toEqual(['look']);
-    expect(rowKeys(r[0])).toEqual(['look-preset']);
+    expect(rowKeys(r[0])).toEqual(['look-start', 'look-preset']); // Start from + the show cue
   });
 
   it('the panics are not in the inspector (U06: header only)', () => {

@@ -4,6 +4,7 @@ import { assertSketchLoad, assertSketchSave } from '../shared/ipc-validation';
 import { guardedHandle } from './ipc-guard';
 import { projectRoot } from './project';
 import { readProjectFunctionFiles } from './project-function-files';
+import { readProjectLook, writeProjectLook } from './project-look';
 import { listProjectTree } from './project-tree';
 import {
   createSketchFiles,
@@ -76,6 +77,13 @@ export function registerSketchIpc(): {
   guardedHandle(ipcMain, CHANNELS.projectListTree, () => listProjectTree(projectRoot()), [
     'editor',
   ]);
+  guardedHandle(ipcMain, CHANNELS.projectLookGet, () => readProjectLook(projectRoot()), ['editor']);
+  guardedHandle(
+    ipcMain,
+    CHANNELS.projectLookSet,
+    (_e, look: unknown) => writeProjectLook(projectRoot(), look),
+    ['editor'],
+  );
   app.on('will-quit', () => disposeSketchFiles(files));
   return {
     load: (name) => loadSketchFiles(files, name),
