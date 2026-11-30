@@ -70,6 +70,55 @@ export function registerFunctionRegistry(self: FunctionRegistry, fn: EditableFun
   };
 }
 
+/**
+ * PB06: the function `id` now reads / writes `<sketch>/<file>` (its file was renamed in the Project
+ * panel). Keeps its place and id; the switcher and the Code tab follow. False when `id` is not
+ * registered; throws when another function already has that path.
+ */
+export function retargetFunctionRegistry(
+  self: FunctionRegistry,
+  id: string,
+  sketch: string,
+  file: string,
+): boolean {
+  const i = self.fns.findIndex((f) => f.id === id);
+  if (i < 0) return false;
+  const next: EditableFunction = { ...self.fns[i]!, sketch, file };
+  const clash = self.fns.find((f) => f.id !== id && f.sketch === sketch && f.file === file);
+  if (clash) throw new Error(`${id} and ${clash.id} share ${functionPath(next)}`);
+  self.fns[i] = next;
+  emitFunctionRegistry(self);
+  return true;
+}
+
+/** PB06: replace the function `id` by `fn` (another id), in the same place of the switcher. */
+export function replaceFunctionRegistry(
+  self: FunctionRegistry,
+  id: string,
+  fn: EditableFunction,
+): boolean {
+  const i = self.fns.findIndex((f) => f.id === id);
+  if (i < 0) return false;
+  if (
+    self.fns.some(
+      (f, j) => j !== i && (f.id === fn.id || (f.sketch === fn.sketch && f.file === fn.file)),
+    )
+  )
+    throw new Error(`${fn.id} is already registered`);
+  self.fns[i] = fn;
+  emitFunctionRegistry(self);
+  return true;
+}
+
+/** PB06: drop the function `id` (an SDF map file that was renamed away). */
+export function unregisterFunctionRegistry(self: FunctionRegistry, id: string): boolean {
+  const i = self.fns.findIndex((f) => f.id === id);
+  if (i < 0) return false;
+  self.fns.splice(i, 1);
+  emitFunctionRegistry(self);
+  return true;
+}
+
 export function listFunctionRegistry(self: FunctionRegistry): readonly EditableFunction[] {
   return [...self.fns];
 }

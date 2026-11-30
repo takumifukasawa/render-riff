@@ -27,6 +27,7 @@ import {
   type ProjectFileTarget,
   type ProjectRefsResult,
 } from '../../../shared/project-files';
+import type { RenameRefsReport } from '../../../shared/project-rename-refs';
 import type { ProjectTreeEntry } from '../../../shared/project-tree';
 import type { Platform } from '../commands/chord';
 import type { EditableFunction } from '../editor/functions/registry';
@@ -180,7 +181,12 @@ export function fileMenuEntries(
 }
 
 /** A file something in the open scene / the function set points at, and what does. */
-export type FileRef = { path: string; by: string };
+export type FileRef = {
+  path: string;
+  by: string;
+  /** PB06: the file of an editable function (it follows a rename for the session only). */
+  function?: true;
+};
 
 /** The open scene's file references: SDF objects' map files, Post Process Volumes' LUT files. */
 export function sceneFileRefs(layers: readonly Scene[], registry: SceneRegistry): FileRef[] {
@@ -204,7 +210,7 @@ export function functionFileRefs(
 ): FileRef[] {
   return functions
     .filter((f) => !f.id.startsWith('sdf.'))
-    .map((f) => ({ path: `${f.sketch}/${f.file}`, by: `${f.label} (function)` }));
+    .map((f) => ({ path: `${f.sketch}/${f.file}`, by: `${f.label} (function)`, function: true }));
 }
 
 /** Who references `path` (a folder: anything inside it), each named once, in order. */
@@ -235,11 +241,12 @@ export function mergeFileRefs(
 
 /**
  * PF01 (review completeness F1): what really happens to the referenced files under `path` once
- * the item is renamed / trashed: a shader (`.glsl`: SDF maps, lanes) is written again under the
- * old name with the default text the next time it is loaded (sketch-files' fallback), so the
- * user's code goes unused; anything else (a LUT) is simply missing.
+ * the item is moved to the trash (a Rename follows its references instead, PB06): a shader
+ * (`.glsl`: SDF maps, lanes) is written again under the old name with the default text the next
+ * time it is loaded (sketch-files' fallback), so the code in the trash goes unused; anything else
+ * (a LUT) is simply missing.
  */
-function consequence(path: string, refs: readonly FileRef[], op: 'rename' | 'trash'): string {
+function consequence(path: string, refs: readonly FileRef[]): string {
   const files = [...new Set(refs.filter((r) => isWithin(r.path, path)).map((r) => r.path))];
   const glsl = files.filter((f) => f.toLowerCase().endsWith('.glsl'));
   const other = files.filter((f) => !f.toLowerCase().endsWith('.glsl'));
@@ -248,11 +255,7 @@ function consequence(path: string, refs: readonly FileRef[], op: 'rename' | 'tra
   if (glsl.length > 0)
     parts.push(
       `${glsl.join(', ')} ${one(glsl) ? 'is' : 'are'} created again with the default text the ` +
-        `next time ${one(glsl) ? 'it is' : 'they are'} loaded (${
-          op === 'rename'
-            ? 'your code stays under the new name, unused'
-            : 'the code in the trash is not used'
-        })`,
+        `next time ${one(glsl) ? 'it is' : 'they are'} loaded (the code in the trash is not used)`,
     );
   if (other.length > 0) parts.push(`${other.join(', ')} will be missing`);
   return `References are not updated: ${parts.join('; ')}.`;
@@ -280,20 +283,83 @@ export function renameProblem(
 }
 
 /**
- * The rename warning ("one confirm naming what references it", PF01: and what really happens), or
- * null when nothing does and every scene was checked.
+ * PB06 (Q124 rewrite): the question asked before a Rename, or null when the rename can simply
+ * run (references are rewritten: that is reported afterwards, not asked). Asked only when
+ * something is NOT certain: the editable function files (lanes, field, post, material) follow
+ * the new name for this session only (the app does not remember the new file name of a fixed
+ * function yet: after a restart it reads the old path again), and a scene that could not be
+ * read (`incomplete`) may still use the old name. The question names the references it updates.
  */
 export function renameWarning(
   path: string,
   refs: readonly FileRef[],
   incomplete: string | null = null,
 ): string | null {
-  const by = referencesTo(path, refs);
-  if (by.length === 0)
-    return incomplete === null
-      ? null
-      : `Not every scene could be checked for references to ${path} (${incomplete}).`;
-  return `${by.join(', ')} ${by.length === 1 ? 'uses' : 'use'} ${path}. ${consequence(path, refs, 'rename')}${partial(incomplete)}`;
+  const fns = refs.filter((r) => r.function === true && isWithin(r.path, path));
+  if (fns.length === 0 && incomplete === null) return null;
+  const by = referencesTo(
+    path,
+    refs.filter((r) => r.function !== true),
+  );
+  const parts: string[] = [];
+  if (by.length > 0)
+    parts.push(
+      `${by.length} reference${by.length === 1 ? '' : 's'} to ${path} will be updated: ${by.join(', ')}.`,
+    );
+  if (fns.length > 0)
+    parts.push(
+      `${[...new Set(fns.map((f) => f.by.replace(/ \(function\)$/, '')))].join(', ')} follow${fns.length === 1 ? 's' : ''} the new name in this session only: after the app restarts ${fns.length === 1 ? 'it reads' : 'they read'} ${[...new Set(fns.map((f) => f.path))].join(', ')} again.`,
+    );
+  if (incomplete !== null)
+    parts.push(
+      `Not every scene could be checked (${incomplete}): a scene that was not read keeps the old name.`,
+    );
+  return parts.join(' ');
+}
+
+/** What a finished Rename did, for the panel's status line (`status`) and error line (`problems`). */
+export function renameOutcome(i: {
+  from: string;
+  to: string;
+  /** References rewritten in the open scene. */
+  openCount: number;
+  /** Why the open scene could not follow, or null. */
+  openProblem: string | null;
+  /** Main's report on the saved scenes (null = the call returned none). */
+  refs: RenameRefsReport | null;
+  /** The scene the editor has open. */
+  sceneName: string | null;
+}): { status: string; problems: string[] } {
+  const r = i.refs;
+  const scenes = [
+    ...(i.openCount > 0 && i.sceneName !== null ? [i.sceneName] : []),
+    ...(r?.updated.map((u) => u.scene) ?? []),
+  ];
+  const total = i.openCount + (r?.updated.reduce((n, u) => n + u.count, 0) ?? 0);
+  const status =
+    total === 0
+      ? `Renamed ${i.from} to ${i.to}`
+      : `Renamed ${i.from} to ${i.to}: ${total} reference${total === 1 ? '' : 's'} updated (scene${scenes.length === 1 ? '' : 's'} ${scenes.join(', ')})`;
+  const problems: string[] = [];
+  if (i.openProblem !== null)
+    problems.push(
+      `The open scene was not updated (${i.openProblem}): it still uses ${i.from}, which was renamed to ${i.to}.`,
+    );
+  for (const f of r?.failed ?? [])
+    problems.push(
+      `scenes/${f.scene}.scene.json was not updated (${f.reason}): it still uses ${i.from}, which was renamed to ${i.to}.`,
+    );
+  const sceneLc = i.sceneName?.toLowerCase();
+  for (const n of r?.openReferrers ?? [])
+    if (n.toLowerCase() !== sceneLc)
+      problems.push(
+        `scene "${n}" uses ${i.from} but is not the scene this editor has open: it was not updated.`,
+      );
+  if (r?.notChecked)
+    problems.push(
+      `Not every scene could be checked (${r.notChecked}): one that was not read keeps the old name.`,
+    );
+  return { status, problems };
 }
 
 /** The delete question: asked for a folder, several items, or a referenced file (else null). */
@@ -310,7 +376,7 @@ export function deleteQuestion(
   if (items.length === 1 && !items[0]!.dir && by.length === 0 && incomplete === null) return null;
   const effects = items
     .filter((i) => referencesTo(i.path, refs).length > 0)
-    .map((i) => consequence(i.path, refs, 'trash'));
+    .map((i) => consequence(i.path, refs));
   const used =
     by.length > 0
       ? ` ${by.join(', ')} ${by.length === 1 ? 'uses' : 'use'} it. ${[...new Set(effects)].join(' ')}`

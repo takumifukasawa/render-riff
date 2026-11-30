@@ -94,7 +94,7 @@ describe('project file channels (PB02)', () => {
   });
 
   it('rename / trash / reveal / copy go through the guards and electron', async () => {
-    expect(await call(CHANNELS.projectFilesRename, editor, 'new-folder', 'shots')).toEqual({
+    expect(await call(CHANNELS.projectFilesRename, editor, 'new-folder', 'shots')).toMatchObject({
       ok: true,
       path: 'shots',
     });

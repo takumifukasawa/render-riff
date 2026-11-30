@@ -18,6 +18,7 @@ import {
   deleteEntities,
   duplicateEntities,
   moveEntity,
+  renameFileRefs,
   removeComponent,
   renameEntity,
   setActorEnabled,
@@ -537,5 +538,65 @@ describe('useEditorScene subscription', () => {
     addCube(current, null);
     expect(cb.mock.calls.length).toBe(n);
     expect(ready).toBeNull();
+  });
+});
+
+describe('renameFileRefs (PB06: the open scene follows a Project panel rename)', () => {
+  const sdfEntity = (id: string, name: string, map: string): Entity => ({
+    id,
+    name,
+    parent: null,
+    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    actor: { type: 'sdf', data: { map, size: [1, 1, 1], color: [1, 1, 1] } },
+    components: {},
+  });
+  const mapOf = (s: Scene, id: string) => (byId(s, id).actor.data as { map: string }).map;
+  const item = { from: 'sdf/a.glsl', to: 'sdf/b.glsl' };
+
+  it('rewrites every reference as ONE undo step; Undo puts the old name back', () => {
+    const { store } = make(
+      scene(
+        sdfEntity('x', 'X', 'a.glsl'),
+        sdfEntity('y', 'Y', 'a.glsl'),
+        sdfEntity('z', 'Z', 'c.glsl'),
+      ),
+    );
+    expect(renameFileRefs(store, item)).toEqual({ ok: true, count: 2 });
+    expect([
+      mapOf(store.doc.scene, 'x'),
+      mapOf(store.doc.scene, 'y'),
+      mapOf(store.doc.scene, 'z'),
+    ]).toEqual(['b.glsl', 'b.glsl', 'c.glsl']);
+    expect(undoEditorScene(store)).not.toBeNull();
+    expect([mapOf(store.doc.scene, 'x'), mapOf(store.doc.scene, 'y')]).toEqual([
+      'a.glsl',
+      'a.glsl',
+    ]);
+    expect(canUndoEditorScene(store)).toBe(false);
+  });
+
+  it('nothing refers to it: no edit, no undo step', () => {
+    const { store } = make(scene(sdfEntity('z', 'Z', 'c.glsl')));
+    expect(renameFileRefs(store, item)).toEqual({ ok: true, count: 0 });
+    expect(canUndoEditorScene(store)).toBe(false);
+  });
+
+  it('refused while a drag is open or the scene is playing, and for a name the reference cannot take', () => {
+    warn();
+    const { store } = make(scene(sdfEntity('x', 'X', 'a.glsl')));
+    expect(renameFileRefs(store, { from: 'sdf/a.glsl', to: 'sdf/a b.glsl' })).toMatchObject({
+      ok: false,
+    });
+    const drag = beginValueDrag(store, 'x', ['transform', 't', 0]);
+    expect(renameFileRefs(store, item)).toMatchObject({ ok: false });
+    drag?.cancel();
+    expect(mapOf(store.doc.scene, 'x')).toBe('a.glsl');
+    beginPlayEditorScene(store);
+    expect(renameFileRefs(store, item)).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/playing/),
+    });
+    endPlayEditorScene(store);
+    expect(renameFileRefs(store, item)).toEqual({ ok: true, count: 1 });
   });
 });

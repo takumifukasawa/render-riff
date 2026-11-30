@@ -25,6 +25,11 @@ import {
   type SceneOp,
   type ScenePath,
 } from '@render-riff/scene';
+import {
+  renameRefChanges,
+  renameRefOps,
+  type RenamedItem,
+} from '../../../shared/project-rename-refs';
 import { appSceneRegistry } from './app-registry';
 import {
   applyEditorScene,
@@ -377,4 +382,43 @@ export function beginValueDrag(
       cancelEditorScene(s);
     },
   };
+}
+
+/**
+ * PB06 (Q124 rewrite): why the open scene's references to a renamed project file / folder cannot
+ * follow it right now (a reason), or null (they can, or nothing refers to the item). Asked BEFORE
+ * the rename so a refusal leaves everything as it was: a new name a reference could not load,
+ * playing (the authored scene is kept aside and comes back on Stop), a drag in progress (R412).
+ */
+export function renameFileRefsProblem(s: EditorScene, item: RenamedItem): string | null {
+  const { changes, problem } = renameRefChanges(s.doc.scene, item);
+  if (problem !== null) return problem;
+  if (changes.length === 0) return null;
+  if (s.play !== null) return 'the scene is playing: stop Play first';
+  if (editorSceneBusy(s)) return 'an edit is in progress: finish it first';
+  return null;
+}
+
+/**
+ * PB06: the open scene's references to a renamed project file / folder follow the rename, as ONE
+ * undo step (SDF objects' maps, Post Process Volumes' LUTs; the same ops main applies to the
+ * saved scenes, shared/project-rename-refs.ts). The autosave then writes the file. Undo puts the
+ * old reference back (the file itself stays renamed). `count` 0 = nothing referred to the item;
+ * `ok: false` = refused (`renameFileRefsProblem`, or the scene refused the value), nothing recorded.
+ */
+export function renameFileRefs(
+  s: EditorScene,
+  item: RenamedItem,
+): { ok: true; count: number } | { ok: false; reason: string } {
+  const blocked = renameFileRefsProblem(s, item);
+  if (blocked !== null) return { ok: false, reason: blocked };
+  const { changes } = renameRefChanges(s.doc.scene, item);
+  if (changes.length === 0) return { ok: true, count: 0 };
+  const done = transact(s, `Rename ${item.from}`, null, () => {
+    applyEditorScene(s, renameRefOps(changes));
+    return true;
+  });
+  return done
+    ? { ok: true, count: changes.length }
+    : { ok: false, reason: 'the scene refused the new name' };
 }

@@ -10,6 +10,7 @@ import {
   newItemFolder,
   protectedReason,
   referencesTo,
+  renameOutcome,
   renameProblem,
   renameWarning,
   sceneFileRefs,
@@ -171,7 +172,7 @@ describe('PF03: New Scene (F8) and Place in Scene (F7) in the context menu', () 
   });
 });
 
-describe('references (Q124: warn, do not rewrite)', () => {
+describe('references (Q124: a Rename rewrites them, PB06)', () => {
   const sdf: Entity = {
     id: 'blob',
     name: 'Blob',
@@ -207,16 +208,61 @@ describe('references (Q124: warn, do not rewrite)', () => {
       'PointCloud · update (function)',
     ]);
     expect(referencesTo('sdf/box.glsl', refs)).toEqual([]);
-    // PF01 (completeness F1): says what really happens (the old name comes back as the default)
-    expect(renameWarning('sdf/sphere.glsl', refs)).toBe(
-      'SDF object "Blob" uses sdf/sphere.glsl. References are not updated: sdf/sphere.glsl is ' +
-        'created again with the default text the next time it is loaded (your code stays under ' +
-        'the new name, unused).',
-    );
-    expect(renameWarning('luts/warm.cube', refs)).toMatch(
-      /Grade" uses luts\/warm\.cube\. References are not updated: luts\/warm\.cube will be missing\./,
-    );
+    // PB06: a referenced scene object / LUT is rewritten with the rename: nothing to ask
+    expect(renameWarning('sdf/sphere.glsl', refs)).toBeNull();
+    expect(renameWarning('luts/warm.cube', refs)).toBeNull();
     expect(renameWarning('sdf/box.glsl', refs)).toBeNull();
+  });
+
+  it('PB06: a lane / field / post function file follows for this session only: that is asked', () => {
+    const w = renameWarning('vfx-pointcloud/update.glsl', refs);
+    expect(w).toBe(
+      'PointCloud · update follows the new name in this session only: after the app restarts it ' +
+        'reads vfx-pointcloud/update.glsl again.',
+    );
+    // a folder holding both a function file and a scene reference names the references too
+    const both = [...refs, { path: 'vfx-pointcloud/lut.cube', by: 'Post Process Volume "G2"' }];
+    expect(renameWarning('vfx-pointcloud', both)).toMatch(
+      /^1 reference to vfx-pointcloud will be updated: Post Process Volume "G2"\. PointCloud/,
+    );
+  });
+
+  it('PB06: what a finished Rename reports (updated counts, failures named, nothing silent)', () => {
+    const ok = renameOutcome({
+      from: 'sdf/a.glsl',
+      to: 'sdf/b.glsl',
+      openCount: 1,
+      openProblem: null,
+      refs: {
+        updated: [{ scene: 'two', count: 2 }],
+        openReferrers: ['main'],
+        failed: [],
+        notChecked: null,
+      },
+      sceneName: 'main',
+    });
+    expect(ok).toEqual({
+      status: 'Renamed sdf/a.glsl to sdf/b.glsl: 3 references updated (scenes main, two)',
+      problems: [],
+    });
+    const bad = renameOutcome({
+      from: 'sdf/a.glsl',
+      to: 'sdf/b.glsl',
+      openCount: 0,
+      openProblem: 'an edit is in progress',
+      refs: {
+        updated: [],
+        openReferrers: ['other'],
+        failed: [{ scene: 'c', reason: 'EACCES' }],
+        notChecked: 'could not read scenes/d.scene.json',
+      },
+      sceneName: 'main',
+    });
+    expect(bad.status).toBe('Renamed sdf/a.glsl to sdf/b.glsl');
+    expect(bad.problems).toHaveLength(4);
+    expect(bad.problems.join('\n')).toMatch(
+      /open scene was not updated.*\n.*scenes\/c\.scene\.json was not updated \(EACCES\).*\n.*scene "other".*\n.*Not every scene could be checked/,
+    );
   });
 
   it('asks before deleting a folder, several items or a referenced file; not a lone unused file', () => {
@@ -251,7 +297,7 @@ describe('references (Q124: warn, do not rewrite)', () => {
     expect(referencesTo('sdf/x.glsl', all.refs)).toEqual(['SDF object "X" in scene "b"']);
     // the open scene's saved file is stale: its in-memory refs (refs) are the ones that count
     expect(referencesTo('sdf/old.glsl', all.refs)).toEqual([]);
-    expect(renameWarning('sdf/x.glsl', all.refs)).toMatch(/^SDF object "X" in scene "b" uses/);
+    expect(renameWarning('sdf/x.glsl', all.refs)).toBeNull();
     expect(all.incomplete).toBeNull();
   });
 
@@ -262,10 +308,10 @@ describe('references (Q124: warn, do not rewrite)', () => {
       'main',
     );
     expect(renameWarning('sdf/box.glsl', all.refs, all.incomplete)).toBe(
-      'Not every scene could be checked for references to sdf/box.glsl (could not read scenes/c.scene.json).',
+      'Not every scene could be checked (could not read scenes/c.scene.json): a scene that was not read keeps the old name.',
     );
     expect(renameWarning('sdf/sphere.glsl', all.refs, all.incomplete)).toMatch(
-      /unused\)\. Not every scene could be checked \(could not read/,
+      /^1 reference to sdf\/sphere\.glsl will be updated: SDF object "Blob"\. Not every scene could be checked \(could not read/,
     );
     expect(deleteQuestion([{ path: 'a.txt', dir: false }], all.refs, all.incomplete)).toMatch(
       /Move a\.txt to the trash\? Not every scene could be checked/,

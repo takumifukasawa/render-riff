@@ -36,6 +36,11 @@ import {
 } from '@render-riff/render-graph/standard';
 import { isSdfMapFile, SDF_MAP_SKETCH } from '@render-riff/scene';
 import { effectForLane } from '@render-riff/vfx';
+import {
+  renamedPath,
+  sdfMapOfPath,
+  type RenamedItem,
+} from '../../../../shared/project-rename-refs';
 import type { ApplyOutcome } from '../../live/apply-controller';
 import { appLaneConfig } from '../../stage3/vfx/lane-config';
 import {
@@ -44,8 +49,11 @@ import {
   type FunctionApplyResult,
   createFunctionRegistry,
   registerFunctionRegistry,
+  replaceFunctionRegistry,
+  retargetFunctionRegistry,
+  unregisterFunctionRegistry,
 } from './registry';
-import { FunctionSessions, createFunctionSessions } from './sessions';
+import { FunctionSessions, createFunctionSessions, renamedFunctionSessions } from './sessions';
 
 export const FREE_PARTICLES_FUNCTION_ID = 'free-particles.acceleration';
 
@@ -209,6 +217,7 @@ export function syncSdfMapFunctions(
   files: Iterable<string>,
   route?: FunctionRoute,
 ): string[] {
+  if (route) sdfRoute = route;
   const added: string[] = [];
   for (const file of files) {
     if (!isSdfMapFile(file)) continue;
@@ -218,6 +227,49 @@ export function syncSdfMapFunctions(
     added.push(id);
   }
   return added;
+}
+
+/** The route SDF map functions apply through (remembered from the scene sync; PB06 renames). */
+let sdfRoute: FunctionRoute | undefined;
+
+/** A function whose file followed a rename of the Project panel (for the status / Console). */
+export type FollowedFunction = { id: string; label: string; from: string; to: string };
+
+/**
+ * PB06 (Q124 rewrite): `item` (a file / folder of the project) was renamed. Every editable
+ * function whose file is it or inside it follows: a lane / field / post / material function keeps
+ * its id and reads / writes the new path; an SDF map function (its id comes from the file name)
+ * becomes the function of the new file, keeping its editor text, unsaved edits and place in the
+ * switcher. The Code tab then loads the new file; Save writes it (no refusal, no re-creation
+ * under the old name). The caller checked `functionRenameProblem` first (a new path the sketch
+ * IPC could not load never gets here).
+ */
+export function followRenamedFunctions(
+  registry: FunctionRegistry,
+  sessions: FunctionSessions,
+  item: RenamedItem,
+): FollowedFunction[] {
+  const out: FollowedFunction[] = [];
+  for (const fn of [...registry.fns]) {
+    const from = `${fn.sketch}/${fn.file}`;
+    const to = renamedPath(from, item);
+    if (to === null) continue;
+    if (fn.id.startsWith('sdf.')) {
+      const file = sdfMapOfPath(to);
+      if (file === null) continue;
+      const next = sdfMapFunction(file, sdfRoute);
+      if (registry.fns.some((f) => f.id === next.id)) unregisterFunctionRegistry(registry, fn.id);
+      else replaceFunctionRegistry(registry, fn.id, next);
+      renamedFunctionSessions(sessions, fn.id, next.id);
+      out.push({ id: next.id, label: next.label, from, to });
+    } else {
+      const [sketch, file] = to.split('/');
+      if (sketch === undefined || file === undefined) continue;
+      retargetFunctionRegistry(registry, fn.id, sketch, file);
+      out.push({ id: fn.id, label: fn.label, from, to });
+    }
+  }
+  return out;
 }
 
 /** One function per configured lane. */
