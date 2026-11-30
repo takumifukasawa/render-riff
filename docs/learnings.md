@@ -180,4 +180,15 @@ A power loss cleared `/private/tmp/...` (the session scratchpad), so a later imp
 ## 2026-11-29 "Over 2 vsync" from raw rAF ms counts a single missed vsync (F407, A7)
 - Symptom: `grade.spec.ts` A7 fails `expect(over).toEqual([])` about once in 35 runs (alone too) with one interval of ~17 ms at 120 Hz (2 * median = 16.6 ms).
 - Cause: rAF / host tick timestamps jitter +-2.3 ms around the vsync (one-vsync intervals 6.0 .. 10.99 ms around 8.30 ms, ~50,000 intervals), so an interval spanning 2 vsyncs (one missed vsync, which the criterion "no interval over 2 vsync" allows) reads up to ~18.9 ms and `x > 2 * vsync` called it "over".
-- Fix / if it recurs: classify intervals by the vsyncs they span (`> 2.5 * vsync` = 3 or more); A7 logs the 2-vsync intervals separately. If A7 fails again, the failing values are >= ~21 ms: a real hitch of 2+ missed vsyncs; first look at what else ran in the app (stage-3 view open, monitors) and the apply phases line. `frame-debugger.spec.ts` (d401 log only), `window-split.spec.ts` and `scripts/measure-budget.mjs` still use `x > 2 * vsync`.
+- Fix / if it recurs: classify intervals by the vsyncs they span (`> 2.5 * vsync` = 3 or more); A7 logs the 2-vsync intervals separately. If A7 fails again, the failing values are >= ~21 ms: a real hitch of 2+ missed vsyncs; first look at what else ran in the app (stage-3 view open, monitors) and the apply phases line. All of them (grade, restart, frame-debugger, window-split, `scripts/measure-budget.mjs`) now use the shared `scripts/vsync.mjs` (F410).
+
+## 2026-11-30 A drag in the dock drops on the row above / below (F411)
+- Symptom: an e2e drag (hierarchy.spec `dragRow`) lands one row off, intermittently or every time depending on the window width.
+- Cause: the header is flex-wrap (U07). A chip whose text changes width (the fps rate on the 4 Hz HUD tick, next to the project name) pushed the right group onto a second row, so the whole dock moved 21 px between reading the target box and the drop.
+- If it happens again, first sample the header height / `error-line` y over the test with rAF. Any header text that changes at runtime must keep a fixed width (`ChipText` / `chipParts` in header/).
+
+## 2026-11-30 New Project in e2e offers the import (PJ04)
+- An e2e sketch root counts as the fallback root, so New Project asks whether to import the current work. A New Project test that wants a sample-only copy must answer `__renderRiffProjectDialogs.import = false`.
+
+## 2026-11-30 Two e2e runs at once fail unrelated specs (PJ04 observation)
+- Running two `harness check` e2e steps at once (or next to another worktree's e2e) made unrelated specs fail (hierarchy, restart, scene-gizmo, the sdf early-out gain). If specs outside the change fail, first check `ps -axo command | grep user-data-dir=` for another run, and re-run the failing specs alone before suspecting the change.
