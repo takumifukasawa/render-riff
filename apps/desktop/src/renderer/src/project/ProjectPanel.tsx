@@ -19,11 +19,25 @@
  * Enter activates it. The listing comes from main (read-only, bounded); it is read again on
  * demand, when a sketch file changes on disk, or the function / scene set changes: no polling.
  * The set list has a disabled placeholder.
+ *
+ * PB02 (0016 Q124): a context menu on an item, a tree folder or the empty contents area
+ * (right-click, or the context-menu key / Shift+F10 on the focused item / folder;
+ * ProjectFileMenu.tsx, entries in file-ops-model.ts): New Folder / New Shader (created by main
+ * under a free default name, then selected and put into rename), Rename (inline in the contents;
+ * F2 on the selected item or a tree folder; a referenced file asks once, naming what uses it, and
+ * the references are NOT rewritten), Delete (to the OS trash; asks for a folder, several items or
+ * a referenced file), Reveal in Finder / Explorer, Copy Path (project-relative; Alt or the second
+ * entry = absolute). Refusals (bad names, an existing item, the open scene, project.json) show
+ * their reason in the panel. After an operation the listing is read again and the new / renamed
+ * item is selected and focused.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
+import { isWithin, parentPath } from '../../../shared/project-files';
 import type { ProjectTreeListing } from '../../../shared/project-tree';
 import { getSourceStore, refreshRecordingsSourceStore, useSource } from '../capture/source-store';
+import { currentPlatform } from '../commands/window-commands';
+import { isContextMenuKey } from '../hierarchy/row-menu';
 import type { EditableFunction } from '../editor/functions/registry';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
 import { POST_LUT_PATH_ID, postFieldPath, winningPostVolume } from '@render-riff/scene';
@@ -31,6 +45,20 @@ import { appSceneRegistry } from '../scene/app-registry';
 import { setEntityValue } from '../scene/scene-edits';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
 import { ASSET_TYPES, AssetIcon, FOLDER_COLOR, assetTypeInfo } from './asset-types';
+import {
+  deleteQuestion,
+  editablePath,
+  fileMenuEntries,
+  fileTarget,
+  functionFileRefs,
+  newItemFolder,
+  renameProblem,
+  renameWarning,
+  sceneFileRefs,
+  type FileMenuAction,
+  type MenuTarget,
+} from './file-ops-model';
+import { ProjectFileMenu } from './ProjectFileMenu';
 import {
   RECORDINGS_FOLDER,
   RECORDINGS_FOLDER_NAME,
@@ -109,6 +137,18 @@ const FOCUS =
 const CONTROL = `rounded border border-[var(--vj-control-border)] bg-[var(--vj-control-bg)] px-1.5 py-0.5 text-[var(--vj-control-fg)] ${FOCUS}`;
 const MUTED = 'text-[var(--vj-panel-fg-muted)]';
 
+/** PB02: the open context menu (where it was opened, so a keyboard close returns there). */
+type OpenMenu = { target: MenuTarget; x: number; y: number; returnTo: HTMLElement | null };
+/** PB02: the inline rename (the typed name and, after a refused submit, why). */
+type Editing = { path: string; value: string; problem: string | null };
+/** PB02: the one question asked before a Rename of a referenced file / a Delete. */
+type Confirm = { message: string; ok: string; run: () => Promise<void>; cancel: () => void };
+
+const baseOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+const isWindowsPlatform = () =>
+  typeof navigator !== 'undefined' && /^win/i.test(navigator.platform ?? '');
+const pathMenuFor = (t: MenuTarget) => (t.kind === 'item' ? t.item.path : t.folder);
+
 const folderLabel = (folder: string, projectName: string | null) =>
   folder === RECORDINGS_FOLDER
     ? RECORDINGS_FOLDER_NAME
@@ -180,6 +220,15 @@ export function ProjectPanel({
   const [filter, setFilter] = useState<TypeFilter>('all');
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [opError, setOpError] = useState<string | null>(null);
+  const [opStatus, setOpStatus] = useState<string | null>(null);
+  const busy = useRef(false);
+  const confirmOpen = useRef(false);
+  const pendingFocus = useRef<string | null>(null);
+  const renameRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const optionRefs = useRef(new Map<string, HTMLDivElement>());
   // U08: the recordings are the window's shared list (capture/source-store.ts, also the Source
@@ -190,20 +239,22 @@ export function ProjectPanel({
   const sceneView = useEditorScene();
   const sceneName = sceneView?.store.name ?? null;
 
-  const refresh = useCallback(() => {
-    void window.api?.assets?.listTree().then(
+  const refresh = useCallback(async (): Promise<void> => {
+    void refreshRecordingsSourceStore(getSourceStore());
+    const list = window.api?.assets?.listTree();
+    if (!list) return;
+    await list.then(
       (l) => {
         setListing(l);
         setError(null);
       },
       (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
     );
-    void refreshRecordingsSourceStore(getSourceStore());
   }, []);
   // on mount, and when the function set (an SDF map file appears) or the open scene changes
-  useEffect(refresh, [refresh, functions.length, sceneName]);
+  useEffect(() => void refresh(), [refresh, functions.length, sceneName]);
   // a sketch file changed on disk: list again (the watcher events main already sends)
-  useEffect(() => window.api?.sketch?.onExternalChange(() => refresh()), [refresh]);
+  useEffect(() => window.api?.sketch?.onExternalChange(() => void refresh()), [refresh]);
 
   useLayoutEffect(() => {
     const el = rootRef.current;
@@ -249,6 +300,25 @@ export function ProjectPanel({
   );
   const selectedIndex = items.findIndex((i) => i.path === selected);
 
+  // PB02: focus the new / renamed item once the listing shows it
+  useEffect(() => {
+    const want = pendingFocus.current;
+    if (want === null) return;
+    const el = optionRefs.current.get(want);
+    if (!el) return;
+    pendingFocus.current = null;
+    el.focus({ preventScroll: false });
+  }, [items, editing]);
+  // PB02: the rename field takes the focus, the name (not the extension) selected
+  const editingPath = editing?.path ?? null;
+  useEffect(() => {
+    const el = renameRef.current;
+    if (!el || editingPath === null) return;
+    el.focus();
+    const dot = el.value.lastIndexOf('.');
+    el.setSelectionRange(0, dot > 0 ? dot : el.value.length);
+  }, [editingPath]);
+
   const toggleCollapsed = (path: string) =>
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -287,6 +357,23 @@ export function ProjectPanel({
   };
 
   const onContentsKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (editing) return; // the rename field handles its own keys
+    const sel = selectedIndex >= 0 ? items[selectedIndex] : undefined;
+    if (isContextMenuKey(e)) {
+      e.preventDefault();
+      if (sel) openMenu({ kind: 'item', item: sel }, optionRefs.current.get(sel.path) ?? null);
+      else openMenu({ kind: 'folder', folder, from: 'contents' }, e.currentTarget);
+      return;
+    }
+    if (e.key === 'F2' && sel) {
+      e.preventDefault();
+      const entry = fileMenuEntries({ kind: 'item', item: sel }, menuCtx).find(
+        (x) => x.action === 'rename',
+      );
+      if (entry?.enabled) startRename(sel.path);
+      else if (entry?.reason) setOpError(`${sel.name} cannot be renamed: ${entry.reason}`);
+      return;
+    }
     if (MOVE_KEYS.includes(e.key)) {
       e.preventDefault();
       const next = moveSelection(selectedIndex, e.key as MoveKey, columns(), items.length);
@@ -312,6 +399,177 @@ export function ProjectPanel({
       });
   };
 
+  // PB02: who references a file (the open scene's objects, the editable functions' files)
+  const refs = useMemo(
+    () => [
+      ...(sceneView ? sceneFileRefs([sceneView.scene, sceneView.runtime], appSceneRegistry) : []),
+      ...functionFileRefs(functions),
+    ],
+    [sceneView, functions],
+  );
+  const files = window.api?.project?.files;
+  const menuCtx = { sceneName, platform: currentPlatform(), isWindows: isWindowsPlatform() };
+
+  /** Run one file operation at a time; a thrown error (a refused payload) is shown like a reason. */
+  const runOp = async (op: () => Promise<void>) => {
+    if (busy.current) return;
+    busy.current = true;
+    setOpError(null);
+    setOpStatus(null);
+    try {
+      await op();
+    } catch (e) {
+      setOpError(e instanceof Error ? e.message : String(e));
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  /** After an operation: list again, show `path`'s folder (`show`), select and focus it. */
+  const settle = async (path: string, opts: { edit: boolean; show: boolean }) => {
+    await refresh();
+    if (opts.show) setChosenFolder(parentPath(path));
+    setSelected(path);
+    pendingFocus.current = path;
+    if (opts.edit) setEditing({ path, value: baseOf(path), problem: null });
+  };
+
+  const ask = (c: Confirm) => {
+    confirmOpen.current = true;
+    setConfirm(c);
+  };
+  const closeConfirm = () => {
+    confirmOpen.current = false;
+    setConfirm(null);
+  };
+
+  const startRename = (path: string) => {
+    setOpError(null);
+    if (!entries.some((e) => e.path === path)) return;
+    // a tree folder (or a search hit) is renamed where it is listed: its parent folder
+    if (!searching) setChosenFolder(parentPath(path));
+    setSelected(path);
+    setEditing({ path, value: baseOf(path), problem: null });
+  };
+
+  const cancelRename = (refocus: boolean) => {
+    const path = editing?.path ?? null;
+    setEditing(null);
+    if (refocus && path !== null) {
+      pendingFocus.current = path;
+      optionRefs.current.get(path)?.focus();
+    }
+  };
+
+  const submitRename = () => {
+    const ed = editing;
+    if (!ed || !files) return;
+    if (ed.value === baseOf(ed.path)) return cancelRename(true);
+    const problem = renameProblem(ed.path, ed.value, entries);
+    if (problem) return setEditing({ ...ed, problem });
+    const run = () =>
+      runOp(async () => {
+        const r = await files.rename(ed.path, ed.value);
+        if (!r.ok) {
+          setEditing({ ...ed, problem: r.reason });
+          renameRef.current?.focus();
+          return;
+        }
+        setEditing(null);
+        // the folder shown (or one above it) was renamed: follow it
+        if (isWithin(chosenFolder, ed.path))
+          setChosenFolder(r.path + chosenFolder.slice(ed.path.length));
+        await settle(r.path, { edit: false, show: !searching });
+      });
+    const warning = renameWarning(ed.path, refs);
+    if (!warning) return void run();
+    ask({
+      message: warning,
+      ok: 'Rename anyway',
+      run,
+      cancel: () => renameRef.current?.focus(),
+    });
+  };
+
+  const deletePath = (path: string) => {
+    if (!files) return;
+    const dir = entries.some((e) => e.path === path && e.kind === 'dir');
+    const run = () =>
+      runOp(async () => {
+        const r = await files.trash([path]);
+        if (!r.ok) return setOpError(r.reason);
+        setSelected(null);
+        setOpStatus(`Moved ${path} to the trash`);
+        await refresh();
+      });
+    const question = deleteQuestion([{ path, dir }], refs);
+    if (!question) return void run();
+    ask({ message: question, ok: 'Move to Trash', run, cancel: () => undefined });
+  };
+
+  const runMenu = (target: MenuTarget, action: FileMenuAction, alt: boolean) => {
+    if (!files) return;
+    const folder = newItemFolder(target);
+    const path = editablePath(target);
+    if (action === 'new-folder' || action === 'new-shader') {
+      if (folder === null) return;
+      void runOp(async () => {
+        const r = await (action === 'new-folder'
+          ? files.newFolder(folder)
+          : files.newShader(folder));
+        if (!r.ok) return setOpError(r.reason);
+        setQuery('');
+        await settle(r.path, { edit: true, show: true });
+      });
+    } else if (action === 'rename') {
+      if (path !== null) startRename(path);
+    } else if (action === 'delete') {
+      if (path !== null) deletePath(path);
+    } else if (action === 'reveal') {
+      void runOp(async () => {
+        const r = await files.reveal(fileTarget(target));
+        if (!r.ok) setOpError(r.reason);
+      });
+    } else {
+      const absolute = action === 'copy-absolute-path' || alt;
+      void runOp(async () => {
+        const r = await files.copyPath(fileTarget(target), absolute);
+        if (!r.ok) setOpError(r.reason);
+        else setOpStatus(`Copied ${r.path}`);
+      });
+    }
+  };
+
+  const openMenu = (target: MenuTarget, at: { x: number; y: number } | HTMLElement | null) => {
+    const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    let x = 0;
+    let y = 0;
+    if (at instanceof HTMLElement) {
+      const r = at.getBoundingClientRect();
+      x = r.left + Math.min(16, r.width / 2);
+      y = r.top + Math.min(16, r.height / 2);
+    } else if (at) ({ x, y } = at);
+    setMenu({ target, x, y, returnTo });
+  };
+
+  const closeMenu = (refocus: boolean) => {
+    const m = menu;
+    setMenu(null);
+    if (refocus) m?.returnTo?.focus();
+  };
+
+  const onContentsContextMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const el = (e.target as Element).closest<HTMLElement>('[data-item-path]');
+    const item = el ? items.find((i) => i.path === el.dataset['itemPath']) : undefined;
+    const at =
+      e.clientX === 0 && e.clientY === 0 ? (el ?? e.currentTarget) : { x: e.clientX, y: e.clientY };
+    if (item) {
+      select(item, true);
+      openMenu({ kind: 'item', item }, at);
+    } else openMenu({ kind: 'folder', folder, from: 'contents' }, at);
+  };
+
   const shownError = error ?? listError;
   const crumbs = breadcrumb(folder, projectName);
   const emptyText = searching
@@ -321,6 +579,40 @@ export function ProjectPanel({
       : folder === RECORDINGS_FOLDER
         ? 'none yet'
         : 'empty folder';
+
+  /** The item's name, or (PB02) the inline rename field. */
+  const nameNode = (item: ProjectItem, className: string) =>
+    editing?.path === item.path ? (
+      <input
+        ref={renameRef}
+        className={`${CONTROL} w-full min-w-0 ${editing.problem ? 'border-[color:var(--vj-error-underline)]' : ''}`}
+        aria-label={`New name for ${item.name}`}
+        aria-invalid={editing.problem !== null || undefined}
+        aria-describedby={editing.problem ? 'project-op-error' : undefined}
+        data-testid="project-rename-input"
+        spellCheck={false}
+        value={editing.value}
+        onChange={(e) => setEditing({ ...editing, value: e.target.value, problem: null })}
+        onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            submitRename();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            cancelRename(true);
+          }
+        }}
+        onBlur={() => {
+          // the confirm question takes the focus; a busy submit keeps the field too
+          if (!confirmOpen.current && !busy.current) cancelRename(false);
+        }}
+      />
+    ) : (
+      <span className={className}>{item.name}</span>
+    );
 
   const renderItem = (item: ProjectItem, index: number) => {
     const isSel = item.path === selected;
@@ -389,9 +681,7 @@ export function ProjectPanel({
           </div>
           {/* Q121: the thin type-colour strip (UE5's asset colour bar) */}
           <div className="h-[3px] rounded-sm" style={{ background: color }} data-strip="" />
-          <span className="mt-0.5 line-clamp-2 break-all text-center leading-tight">
-            {item.name}
-          </span>
+          {nameNode(item, 'mt-0.5 line-clamp-2 break-all text-center leading-tight')}
           <span className={`truncate text-center text-[11px] ${MUTED}`}>
             {where ?? item.detail ?? typeLabel(item)}
           </span>
@@ -416,7 +706,7 @@ export function ProjectPanel({
         {narrow ? (
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="flex min-w-0 items-center gap-1">
-              <span className="min-w-0 flex-1 truncate">{item.name}</span>
+              {nameNode(item, 'min-w-0 flex-1 truncate')}
               <Marks item={item} />
             </span>
             <span className={`truncate text-[11px] ${MUTED}`}>
@@ -426,7 +716,7 @@ export function ProjectPanel({
         ) : (
           <>
             <span className="flex min-w-0 flex-1 items-center gap-1">
-              <span className="min-w-0 truncate">{item.name}</span>
+              {nameNode(item, 'min-w-0 truncate')}
               {where !== null && <span className={`truncate ${MUTED}`}>{where}</span>}
               <Marks item={item} />
             </span>
@@ -554,6 +844,36 @@ export function ProjectPanel({
           {shownError}
         </p>
       )}
+      {(opError ?? editing?.problem) && (
+        <p
+          id="project-op-error"
+          role="alert"
+          className="flex-none px-2 text-[color:var(--vj-error-underline)]"
+          data-slot="project-op-error"
+        >
+          {editing?.problem ?? opError}
+        </p>
+      )}
+      {opStatus && !opError && !editing?.problem && (
+        <p
+          role="status"
+          className={`flex-none truncate px-2 ${MUTED}`}
+          data-slot="project-op-status"
+        >
+          {opStatus}
+        </p>
+      )}
+      {confirm && (
+        <ConfirmStrip
+          confirm={confirm}
+          onDone={(ok) => {
+            const c = confirm;
+            closeConfirm();
+            if (ok) void c.run();
+            else c.cancel();
+          }}
+        />
+      )}
       <div className={`flex min-h-0 flex-1 ${narrow ? 'flex-col' : 'flex-row'} pt-1`}>
         {treeShown && (
           <nav
@@ -600,6 +920,27 @@ export function ProjectPanel({
                         : 'hover:bg-[var(--vj-panel-header)]'
                     } ${f.virtual ? 'mt-1' : ''}`}
                     onClick={() => openFolder(f.path)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      openMenu(
+                        { kind: 'folder', folder: f.path, from: 'tree' },
+                        e.clientX === 0 && e.clientY === 0
+                          ? e.currentTarget
+                          : { x: e.clientX, y: e.clientY },
+                      );
+                    }}
+                    onKeyDown={(e) => {
+                      const t: MenuTarget = { kind: 'folder', folder: f.path, from: 'tree' };
+                      if (isContextMenuKey(e)) {
+                        e.preventDefault();
+                        openMenu(t, e.currentTarget);
+                      } else if (e.key === 'F2') {
+                        e.preventDefault();
+                        const r = fileMenuEntries(t, menuCtx).find((x) => x.action === 'rename');
+                        if (r?.enabled) startRename(f.path);
+                        else if (r?.reason) setOpError(`${f.name} cannot be renamed: ${r.reason}`);
+                      }
+                    }}
                   >
                     <AssetIcon type={f.virtual ? 'recording' : 'folder'} size={14} />
                     <span className="min-w-0 flex-1 truncate">{f.name}</span>
@@ -615,6 +956,7 @@ export function ProjectPanel({
           data-folder={folder}
           data-view={view}
           data-searching={searching || undefined}
+          onContextMenu={onContentsContextMenu}
         >
           {listing === null && folder !== RECORDINGS_FOLDER ? null : items.length === 0 ? (
             <p className={`px-2 py-0.5 ${MUTED}`} data-slot="project-empty">
@@ -667,6 +1009,64 @@ export function ProjectPanel({
           Set list — later
         </button>
       </section>
+      {menu && (
+        <ProjectFileMenu
+          key={`${menu.target.kind}:${pathMenuFor(menu.target)}`}
+          entries={fileMenuEntries(menu.target, menuCtx)}
+          x={menu.x}
+          y={menu.y}
+          forPath={pathMenuFor(menu.target)}
+          onRun={(action, alt) => {
+            const t = menu.target;
+            closeMenu(action !== 'rename' && action !== 'new-folder' && action !== 'new-shader');
+            runMenu(t, action, alt);
+          }}
+          onClose={closeMenu}
+        />
+      )}
+    </div>
+  );
+}
+
+/** PB02: the one question before a Rename of a referenced file / a Delete (focus on the action). */
+function ConfirmStrip({ confirm, onDone }: { confirm: Confirm; onDone: (ok: boolean) => void }) {
+  const okRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => okRef.current?.focus(), []);
+  return (
+    <div
+      role="alertdialog"
+      aria-label="Confirm"
+      aria-describedby="project-confirm-text"
+      data-slot="project-confirm"
+      className="mx-2 mt-1 flex flex-none flex-wrap items-center gap-2 rounded border border-[var(--vj-control-border)] bg-[var(--vj-panel-header)] px-2 py-1"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          onDone(false);
+        }
+      }}
+    >
+      <p id="project-confirm-text" className="min-w-0 flex-1 text-[var(--vj-fg)]">
+        {confirm.message}
+      </p>
+      <button
+        ref={okRef}
+        type="button"
+        className={CONTROL}
+        data-testid="project-confirm-ok"
+        onClick={() => onDone(true)}
+      >
+        {confirm.ok}
+      </button>
+      <button
+        type="button"
+        className={CONTROL}
+        data-testid="project-confirm-cancel"
+        onClick={() => onDone(false)}
+      >
+        Cancel
+      </button>
     </div>
   );
 }
