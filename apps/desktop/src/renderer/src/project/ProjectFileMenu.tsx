@@ -6,6 +6,11 @@
  * close it and return the focus, a pointer press elsewhere closes it. An entry that does not apply
  * is disabled (its tooltip says why), never hidden. Drawn in a portal at a fixed position kept
  * inside the window. Alt+click on Copy Path copies the absolute path.
+ *
+ * PF03 (review completeness F6): a disabled entry stays reachable by the keyboard (aria-disabled,
+ * not `disabled`: Up / Down stop on it) and carries its reason as its accessible description;
+ * while one has the focus (or is clicked / Enter), the reason is shown in a status line at the
+ * bottom of the menu. The focus still starts on the first enabled entry.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -27,6 +32,10 @@ export type ProjectFileMenuProps = {
 
 export function ProjectFileMenu(p: ProjectFileMenuProps) {
   const enabled = p.entries.map((e) => e.enabled);
+  /** PF03 F6: every entry is a keyboard stop (a disabled one says why). */
+  const stops = p.entries.map(() => true);
+  const [reasonOf, setReasonOf] = useState<number | null>(null);
+  const shownReason = reasonOf === null ? undefined : p.entries[reasonOf]?.reason;
   const ref = useRef<HTMLDivElement>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const [pos, setPos] = useState({ left: p.x, top: p.y });
@@ -79,7 +88,7 @@ export function ProjectFileMenu(p: ProjectFileMenuProps) {
           return;
         }
         const from = buttons.current.findIndex((b) => b === document.activeElement);
-        const next = menuFocusIndex(enabled, from, e.key);
+        const next = menuFocusIndex(stops, from, e.key);
         if (next === null) return;
         e.preventDefault();
         e.stopPropagation();
@@ -98,22 +107,35 @@ export function ProjectFileMenu(p: ProjectFileMenuProps) {
             type="button"
             role="menuitem"
             tabIndex={-1}
-            disabled={!entry.enabled}
             aria-disabled={!entry.enabled || undefined}
+            aria-description={entry.reason}
             title={entry.reason}
             data-testid={`project-menu-${entry.action}`}
             className={`flex h-7 w-full items-center gap-4 px-2 text-left text-xs outline-none ${
               entry.enabled
                 ? 'text-vj-control-fg hover:bg-vj-panel-header focus:bg-vj-panel-header'
-                : 'text-vj-panel-fg-muted cursor-not-allowed'
+                : 'text-vj-panel-fg-muted focus:bg-vj-panel-header cursor-not-allowed'
             }`}
-            onClick={(e) => p.onRun(entry.action, e.altKey)}
+            onFocus={() => setReasonOf(entry.enabled ? null : i)}
+            onClick={(e) => {
+              if (entry.enabled) p.onRun(entry.action, e.altKey);
+              else setReasonOf(i);
+            }}
           >
             <span className="flex-1">{entry.label}</span>
             {entry.shortcut && <span className="text-vj-panel-fg-muted">{entry.shortcut}</span>}
           </button>
         </div>
       ))}
+      {shownReason && (
+        <p
+          role="status"
+          data-testid="project-menu-reason"
+          className="text-vj-panel-fg-muted mx-2 mt-1 max-w-64 border-t border-[var(--vj-panel-border)] pt-1 text-[11px]"
+        >
+          {shownReason}
+        </p>
+      )}
     </div>,
     document.body,
   );

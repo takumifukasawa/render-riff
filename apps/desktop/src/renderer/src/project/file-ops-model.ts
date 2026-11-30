@@ -30,7 +30,26 @@ import {
 import type { ProjectTreeEntry } from '../../../shared/project-tree';
 import type { Platform } from '../commands/chord';
 import type { EditableFunction } from '../editor/functions/registry';
+import { dragPayloadOf, placePlan } from './project-drop';
 import { RECORDINGS_FOLDER, SCENE_SUFFIX, type ProjectItem } from './project-model';
+
+/** PF03 (completeness F8): scenes live in `scenes/<name>.scene.json` (the scene IPC's shape). */
+export const SCENES_FOLDER = 'scenes';
+
+/** PF03 F8: whether "New Scene" applies here (scenes/: the folder, its contents, an item in it). */
+export function sceneFolderTarget(target: MenuTarget): boolean {
+  if (target.kind === 'folder') return target.folder === SCENES_FOLDER;
+  const it = target.item;
+  return it.folder === SCENES_FOLDER || (it.kind === 'dir' && it.path === SCENES_FOLDER);
+}
+
+/** PF03 (completeness F7): why "Place in Scene" does not apply (null = it does). */
+export function placeReason(target: MenuTarget): string | null {
+  const p = target.kind === 'item' ? dragPayloadOf(target.item) : null;
+  if (!p) return 'right-click an SDF map or a LUT to place it in the scene';
+  const plan = placePlan(p);
+  return plan.ok ? null : plan.reason;
+}
 
 /** What the menu was opened on. `folder`: a tree folder, or the contents area of that folder. */
 export type MenuTarget =
@@ -38,7 +57,15 @@ export type MenuTarget =
   | { kind: 'folder'; folder: string; from: 'tree' | 'contents' };
 
 export type FileMenuAction =
-  'new-folder' | 'new-shader' | 'rename' | 'delete' | 'reveal' | 'copy-path' | 'copy-absolute-path';
+  | 'new-folder'
+  | 'new-shader'
+  | 'new-scene'
+  | 'place'
+  | 'rename'
+  | 'delete'
+  | 'reveal'
+  | 'copy-path'
+  | 'copy-absolute-path';
 
 export type FileMenuEntry = {
   action: FileMenuAction;
@@ -136,6 +163,14 @@ export function fileMenuEntries(
   return [
     entry('new-folder', 'New Folder', newIn === null ? newReason : undefined),
     entry('new-shader', 'New Shader', newIn === null ? newReason : undefined),
+    entry(
+      'new-scene',
+      'New Scene',
+      sceneFolderTarget(target)
+        ? undefined
+        : 'scenes are created in scenes/ (right-click the scenes folder)',
+    ),
+    entry('place', 'Place in Scene', placeReason(target) ?? undefined, { separated: true }),
     entry('rename', 'Rename', editReason, { shortcut: 'F2', separated: true }),
     entry('delete', 'Delete', editReason),
     entry('reveal', revealLabel(ctx.platform, ctx.isWindows), undefined, { separated: true }),

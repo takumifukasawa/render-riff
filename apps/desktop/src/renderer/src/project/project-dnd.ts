@@ -12,6 +12,12 @@
  *   hovered target is marked `data-project-drop="ok" | "refused"` until the drag leaves / drops.
  * - PB05: while such a drag hovers a dock tab header ~500 ms the tab activates (shell/spring-tabs.ts,
  *   `isProjectDrag` decides which drags count).
+ * - PF03 (review authz F3): only a drag that started on a Project panel item of this window counts
+ *   (`current`); one carrying the MIME type from elsewhere (another Chromium window keeps custom
+ *   drag types) is refused with a reason, and its data is never read. The payload is validated
+ *   again by the plan (project-drop.ts `payloadProblem`).
+ * - PF03 (completeness F7): `placeProjectItem` = the context menu's "Place in Scene", the same edit
+ *   as a drop on the Hierarchy's empty space.
  * - drop: ONE scene edit (scene-edits.ts: one transaction, one undo step; while playing it goes
  *   into the Play override like every edit, P404), the new actor is selected.
  */
@@ -21,12 +27,12 @@ import { getAppSelection, setSelection } from '../selection/selection';
 import { entityItems } from '../hierarchy/hierarchy-state';
 import {
   PROJECT_ITEM_MIME,
-  decodeDragPayload,
   dropPlan,
   encodeDragPayload,
   type DropPlan,
   type ProjectDragPayload,
   type ProjectDropTarget,
+  placePlan,
 } from './project-drop';
 
 /** The part of a (React or DOM) drag event used here. */
@@ -77,15 +83,30 @@ export function isProjectDrag(dt: DataTransfer | null): dt is DataTransfer {
   return !!dt && Array.from(dt.types).includes(PROJECT_ITEM_MIME);
 }
 
-/** The Project panel item being dragged (null: none, or another kind of drag). */
-export function projectDragOf(e: DragLike, dropping = false): ProjectDragPayload | null {
-  const dt = e.dataTransfer;
-  if (!isProjectDrag(dt)) return null;
-  if (dropping) {
-    const p = decodeDragPayload(dt.getData(PROJECT_ITEM_MIME));
-    if (p) return p;
-  }
-  return current;
+/** Why a drag with the Project MIME type that did not start in this window is refused. */
+export const FOREIGN_DRAG_REASON = 'only items dragged from this Project panel can be dropped here';
+
+/**
+ * The Project panel item being dragged: null = not a Project panel drag (left to others); a
+ * reason = the MIME type is there but the drag did not start on an item of this window (PF03).
+ */
+export function projectDragOf(e: DragLike): ProjectDragPayload | { reason: string } | null {
+  if (!isProjectDrag(e.dataTransfer)) return null;
+  return current ?? { reason: FOREIGN_DRAG_REASON };
+}
+
+/** The plan for the drag of `e` on `target` (null: not a Project panel drag). */
+function planOf(
+  e: DragLike,
+  target: ProjectDropTarget,
+  store: EditorScene | null,
+): DropPlan | null {
+  const p = projectDragOf(e);
+  if (!p) return null;
+  if ('reason' in p) return { ok: false, reason: p.reason };
+  return store
+    ? dropPlan(p, target, store.doc.scene, store.doc.runtime)
+    : { ok: false, reason: 'the scene is still loading' };
 }
 
 /**
@@ -97,11 +118,8 @@ export function overProjectDrop(
   target: ProjectDropTarget,
   store: EditorScene | null,
 ): DropPlan | null {
-  const p = projectDragOf(e);
-  if (!p) return null;
-  const plan: DropPlan = store
-    ? dropPlan(p, target, store.doc.scene, store.doc.runtime)
-    : { ok: false, reason: 'the scene is still loading' };
+  const plan = planOf(e, target, store);
+  if (!plan) return null;
   if (plan.ok) {
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
@@ -110,22 +128,8 @@ export function overProjectDrop(
   return plan;
 }
 
-/**
- * drop on a target: runs the plan (one undo step) and selects the new actor / the edited entity.
- * Returns the plan (null: not a Project panel drag); `ok` false = nothing changed (its reason).
- */
-export function dropProject(
-  e: DragLike,
-  target: ProjectDropTarget,
-  store: EditorScene | null,
-): DropPlan | null {
-  const p = projectDragOf(e, true);
-  if (!p) return null;
-  e.preventDefault();
-  endProjectDrag();
-  markTarget(e, null);
-  if (!store) return { ok: false, reason: 'the scene is still loading' };
-  const plan = dropPlan(p, target, store.doc.scene, store.doc.runtime);
+/** Runs a plan (one undo step) and selects the new actor; `ok` false = nothing changed. */
+function runPlan(plan: DropPlan, store: EditorScene): DropPlan {
   if (!plan.ok) return plan;
   if (plan.kind === 'add') {
     const id = addEntity(store, plan.preset, plan.parent, {
@@ -139,6 +143,32 @@ export function dropProject(
   if (!setEntityValue(store, plan.entity, plan.path, plan.value, plan.label))
     return { ok: false, reason: 'the scene refused the value (see Console)' };
   return plan;
+}
+
+/**
+ * drop on a target: runs the plan (one undo step) and selects the new actor / the edited entity.
+ * Returns the plan (null: not a Project panel drag); `ok` false = nothing changed (its reason).
+ */
+export function dropProject(
+  e: DragLike,
+  target: ProjectDropTarget,
+  store: EditorScene | null,
+): DropPlan | null {
+  const plan = planOf(e, target, store);
+  if (!plan) return null;
+  e.preventDefault();
+  endProjectDrag();
+  markTarget(e, null);
+  return store ? runPlan(plan, store) : plan;
+}
+
+/**
+ * PF03 (completeness F7): "Place in Scene" from the context menu: the same edit as a drop on the
+ * Hierarchy's empty space (one undo step, the new actor selected), or why not.
+ */
+export function placeProjectItem(p: ProjectDragPayload, store: EditorScene | null): DropPlan {
+  if (!store) return { ok: false, reason: 'the scene is still loading' };
+  return runPlan(placePlan(p), store);
 }
 
 /**

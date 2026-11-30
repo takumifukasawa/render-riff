@@ -12,18 +12,25 @@
  * - Recording: not placed (the capture playback is one clip for the app, not a scene object; the
  *   iPhone Source actor has no clip field): refused with the double-click hint.
  * - Anything else (shaders, scenes, images, ...): refused (the no-drop cursor).
+ * - PF03 (review authz F3): a payload is accepted only when its kind is known and its path has the
+ *   kind's shape (`payloadProblem`: project-relative per `isProjectRelPath`, or an app recording
+ *   `/recordings/<file>`); the decoder and the plan both check it.
+ * - PF03 (completeness F7): `placePlan` = the context menu's "Place in Scene" (the drop on the
+ *   Hierarchy's empty space: at the root, identity transform).
  */
 import {
   isSdfMapFile,
   POST_LUT_PATH_ID,
   POST_PROCESS_ACTOR,
   postFieldPath,
+  postFieldRaw,
   postVolumes,
   type Scene,
   type ScenePath,
   type SceneRegistry,
 } from '@render-riff/scene';
-import type { FileKind, ProjectItem } from './project-model';
+import { isProjectRelPath, nameProblem } from '../../../shared/project-files';
+import { RECORDINGS_FOLDER, type FileKind, type ProjectItem } from './project-model';
 
 /** The custom MIME type of a Project panel drag (the data is `encodeDragPayload`). */
 export const PROJECT_ITEM_MIME = 'application/x-render-riff-project-item';
@@ -48,14 +55,30 @@ export function dragPayloadOf(item: ProjectItem): ProjectDragPayload | null {
 
 export const encodeDragPayload = (p: ProjectDragPayload): string => JSON.stringify(p);
 
+/**
+ * PF03 (review authz F3): why `p` is not a payload a Project panel item could carry (null = it
+ * is): a known kind, and a project-relative path (`isProjectRelPath`: no `..`, no absolute or
+ * drive path, no dot-segments) or, for a recording, also `/recordings/<file>` (the app's
+ * recordings folder, a plain file name).
+ */
+export function payloadProblem(p: { kind: unknown; path: unknown }): string | null {
+  if (typeof p.kind !== 'string' || !FILE_KINDS.includes(p.kind)) return 'not a Project panel item';
+  if (typeof p.path !== 'string') return 'not a Project panel item';
+  const prefix = `${RECORDINGS_FOLDER}/`;
+  if (p.kind === 'recording' && p.path.startsWith(prefix))
+    return nameProblem(p.path.slice(prefix.length)) === null
+      ? null
+      : `${p.path} is not a recording of the app`;
+  return isProjectRelPath(p.path) ? null : `${p.path} is not a project path`;
+}
+
 export function decodeDragPayload(text: string): ProjectDragPayload | null {
   try {
     const v = JSON.parse(text) as unknown;
     if (typeof v !== 'object' || v === null) return null;
     const { kind, path } = v as Record<string, unknown>;
-    if (typeof kind !== 'string' || !FILE_KINDS.includes(kind) || typeof path !== 'string')
-      return null;
-    return { kind: kind as FileKind, path };
+    if (payloadProblem({ kind, path }) !== null) return null;
+    return { kind: kind as FileKind, path: path as string };
   } catch {
     return null;
   }
@@ -127,6 +150,8 @@ export function dropPlan(
   scene: Scene,
   runtime: Scene,
 ): DropPlan {
+  const bad = payloadProblem(p);
+  if (bad) return refuse(bad);
   if (target.kind === 'field') {
     const e = scene.entities.find((x) => x.id === target.entity);
     const want = target.field === 'lut' ? 'lut' : 'sdf';
@@ -161,10 +186,6 @@ export function dropPlan(
     };
   }
   // the Scene view / the Hierarchy: place a new actor
-  if (p.kind === 'recording')
-    return refuse(
-      'a recording is not a scene object: double-click it to make it the capture playback clip',
-    );
   let parent: string | null = null;
   let position: V3 | null = null;
   if (target.kind === 'hierarchy') {
@@ -175,6 +196,24 @@ export function dropPlan(
         ? target.parent
         : null;
   } else position = target.point;
+  return addPlan(p, parent, position);
+}
+
+/**
+ * PF03 (completeness F7): the context menu's "Place in Scene": what a drop on the Hierarchy's
+ * empty space does (a new actor at the root, identity transform), or why not.
+ */
+export function placePlan(p: ProjectDragPayload): DropPlan {
+  const bad = payloadProblem(p);
+  if (bad) return refuse(bad);
+  return addPlan(p, null, null);
+}
+
+function addPlan(p: ProjectDragPayload, parent: string | null, position: V3 | null): DropPlan {
+  if (p.kind === 'recording')
+    return refuse(
+      'a recording is not a scene object: double-click it to make it the capture playback clip',
+    );
   if (p.kind === 'sdf') {
     const m = sdfMapOf(p);
     if ('reason' in m) return refuse(m.reason);
@@ -246,4 +285,21 @@ export function lutApplyTarget(
     ok: false,
     reason: `the scene has ${vols.length} Post Process Volumes: select the one to apply the LUT to`,
   };
+}
+
+/**
+ * PF03 (review concurrency C6 remainder): `lutApplyTarget` plus whether that volume already uses
+ * `path` (`same`: nothing to edit, so a repeated double-click / Enter adds no second undo step).
+ */
+export function lutApplyPlan(
+  scene: Scene,
+  selected: readonly string[],
+  r: SceneRegistry,
+  path: string,
+): { ok: true; id: string; same: boolean } | { ok: false; reason: string } {
+  const t = lutApplyTarget(scene, selected, r);
+  if (!t.ok) return t;
+  const e = scene.entities.find((x) => x.id === t.id);
+  const now = e ? postFieldRaw(e.actor.data, POST_LUT_PATH_ID) : undefined;
+  return { ok: true, id: t.id, same: now === path };
 }
