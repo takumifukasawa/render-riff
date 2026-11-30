@@ -153,6 +153,10 @@ Findings of the PB final review (concurrency C1-C6, completeness F3 F4 F5 F8). T
 - **Rejected**: keeping the warning only (the user wants UE5-like use); redirector files left under the old name (extra files in the project for a tool without packaging; a direct rewrite of a few small JSON files is simpler).
 - Task: PB06 (implemented, see "Implemented (PB06)").
 
+## Addendum 2026-11-30: Q130-Q131 (adopted by the user)
+- **Q130 a function file's rename persists**: which file each fixed function (lane / field / post / material) uses is stored per project (in `project.json`), so a rename made in the Project panel survives a restart; the hardcoded path is only the default. Rejected: session-only follow (the old name comes back with the default text after a restart, unlike UE5). Task PB07.
+- **Q131 a rename is not undoable**: the rename and its reference rewrite stay out of the scene's Undo history (UE5: a Content Browser rename is not undone by Ctrl+Z; rename again to go back). Rejected: Undo of the reference alone (the object then points to a missing file, PB06 behaviour); Undo renaming the file back as well (it would also have to revert the other scene files main wrote, with its own failure cases). Task PB07.
+
 ## Rejected
 - Keep one global `sketches/` folder (in the repo for dev, in userData when packaged): mixes the tool and the work, and dev runs dirty the repo.
 - Switch projects in place: a show could change project by one click; a relaunch is cheap.
