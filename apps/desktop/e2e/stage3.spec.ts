@@ -970,7 +970,7 @@ test('T407: game view runs bloom -> tonemap -> grade before encode; frame span w
 });
 
 test('T406: emissive 4.0 on a lane output reaches the linear scene target above 1; default 1 keeps the look', async () => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   test.skip(!SYNTHETIC, 'the clip geometry is the synthetic one');
   const sceneMax = () =>
     page.evaluate(
@@ -1002,13 +1002,17 @@ test('T406: emissive 4.0 on a lane output reaches the linear scene target above 
     }
     return m;
   };
-  const base = await windowMax(3000);
+  // The lane colour is the capture's, so it follows the clip phase (the brightest region of the
+  // 10 s demo clip gave 0.85 at one phase, 0.36 at another): every window covers one whole loop
+  // (10 s + margin), otherwise emissive 4 and 8 are compared at different phases (RF01).
+  const LOOP_WINDOW_MS = 10_800;
+  const base = await windowMax(LOOP_WINDOW_MS);
   await vfx((h) => h.setParam('pointcloud', 'out.emissive', 4));
   await page.waitForTimeout(500);
-  const hdr = await windowMax(4000);
+  const hdr = await windowMax(LOOP_WINDOW_MS);
   await vfx((h) => h.setParam('pointcloud', 'out.emissive', 8));
   await page.waitForTimeout(500);
-  const hdr8 = await windowMax(4000);
+  const hdr8 = await windowMax(LOOP_WINDOW_MS);
   console.log(
     `[stage3] T406 sceneMax emissive 1: ${base}, emissive 4: ${hdr}, emissive 8: ${hdr8}`,
   );
