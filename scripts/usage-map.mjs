@@ -35,7 +35,13 @@ const WIDGET_ROLES = new Set([
   'radio',
   'spinbutton',
   'textbox',
+  'tree',
+  'treeitem',
+  'row',
+  'gridcell',
 ]);
+/** A control that truly cannot be a kit part (a canvas hit area) says so, with a reason (UI10). */
+export const HANDMADE_MARKER = 'handmade-exempt:';
 /** Elements that are not controls by themselves: a click handler on them makes a hand-made button. */
 const CLICKABLE_HOSTS = new Set(['div', 'span', 'li', 'section', 'p', 'td', 'tr', 'label']);
 /** A Tailwind utility class that sets look (layout-only helpers are counted too: panels use rr-*). */
@@ -74,9 +80,27 @@ export function kitExports(indexText) {
 
 const isKitSpecifier = (spec) => /(^|\/)kit(\/[\w.-]+)?$/.test(spec);
 
-/** Own-control kinds found in one source: [{ kind, line }]. */
-function ownControls(sf) {
+/**
+ * Own-control kinds found in one source: [{ kind, line }]. A control whose line or the line above
+ * carries `handmade-exempt: <reason>` is returned in `exempt` (with the reason) instead.
+ */
+function ownControls(sf, text) {
   const found = [];
+  const exempt = [];
+  const lines = text.split('\n');
+  const reasonAt = (line) => {
+    for (const l of [lines[line - 1], lines[line - 2]]) {
+      const i = l?.indexOf(HANDMADE_MARKER) ?? -1;
+      if (i >= 0)
+        return (
+          l
+            .slice(i + HANDMADE_MARKER.length)
+            .replace(/\*\/\s*\}?\s*$/, '')
+            .trim() || '(no reason)'
+        );
+    }
+    return null;
+  };
   const lineOf = (n) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
   const visit = (node) => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
@@ -100,7 +124,13 @@ function ownControls(sf) {
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  return found;
+  const kept = [];
+  for (const f of found) {
+    const reason = reasonAt(f.line);
+    if (reason === null) kept.push(f);
+    else exempt.push({ ...f, reason });
+  }
+  return { own: kept, exempt };
 }
 
 /** Own-style counts: inline `style=` props and className strings with Tailwind utilities. */
@@ -168,7 +198,8 @@ export function scanFile(file, text, exports) {
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  return { parts, classes, own: ownControls(sf), style: ownStyle(sf) };
+  const { own, exempt } = ownControls(sf, text);
+  return { parts, classes, own, exempt, style: ownStyle(sf) };
 }
 
 const add = (into, from) => {
@@ -196,6 +227,7 @@ export function buildUsageMap(root) {
         parts: {},
         classes: {},
         own: [],
+        exempt: [],
         style: { inline: 0, utilities: 0 },
       });
     const p = panels.get(top);
@@ -203,6 +235,7 @@ export function buildUsageMap(root) {
     add(p.parts, r.parts);
     add(p.classes, r.classes);
     for (const o of r.own) p.own.push({ file: rel, ...o });
+    for (const o of r.exempt) p.exempt.push({ file: rel, ...o });
     p.style.inline += r.style.inline;
     p.style.utilities += r.style.utilities;
   }

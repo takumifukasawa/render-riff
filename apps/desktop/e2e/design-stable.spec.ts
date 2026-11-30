@@ -24,6 +24,10 @@ test.describe('layout stability', () => {
         'section',
         'chip',
         'notice',
+        'tabs-strip',
+        'listrow',
+        'spinbutton',
+        'button-variants',
       ])
         expect(ids, `kit part ${part}`).toContain(part);
       expect(ids.filter((i) => i.startsWith('screen-')).length).toBeGreaterThanOrEqual(10);

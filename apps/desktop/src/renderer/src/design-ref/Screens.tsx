@@ -21,7 +21,7 @@ import { DEFAULT_GIZMO_SETTINGS } from '../scene-view/gizmo-settings';
 import { askSceneIn, createSceneNotices, showSceneErrorIn } from '../scene/scene-notice';
 import { createSelection, setSelection } from '../selection/selection';
 import { ShowDeck } from '../show/ShowDeck';
-import { FOLDER_START, installFixtures, type Fixtures } from './fixtures';
+import { FOLDER_START, hudFixture, installFixtures, type Fixtures } from './fixtures';
 
 const noop = () => {};
 const LOOK = {
@@ -85,6 +85,15 @@ export const SCREENS: Screen[] = [
     note: 'Layout switch, Play, status chips.',
     size: 'strip',
     render: () => <Header layout="production" projectName="Fixture project" />,
+  },
+  {
+    id: 'header-failure',
+    title: 'Header: failure chips',
+    note: 'A disabled pass and "Last good not restored" (hud.tick), Production layout.',
+    size: 'strip',
+    render: () => (
+      <Header layout="production" projectName="Fixture project" hud={hudFixture('bloom')} />
+    ),
   },
   {
     id: 'header-show',

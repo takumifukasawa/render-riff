@@ -5,7 +5,7 @@
  * callbacks to ONE scene transaction per drag / per typed entry (scene-edits.ts).
  */
 import { useEffect, useRef, useState } from 'react';
-import { TextField, Tooltip } from '../kit';
+import { Spinbutton, TextField } from '../kit';
 import {
   formatNumber,
   parseNumberText,
@@ -97,61 +97,57 @@ export function NumberField(p: NumberFieldProps) {
 
   const tip = p.disabled ? `${p.label} (read-only)` : `${p.label}: drag to change, click to type`;
   return (
-    <Tooltip text={tip}>
-      <div
-        role="spinbutton"
-        tabIndex={p.disabled ? -1 : 0}
-        aria-label={p.label}
-        aria-valuenow={p.value}
-        aria-disabled={p.disabled || undefined}
-        data-testid={p.testId}
-        className="rr-text rr-number"
-        onPointerDown={(e) => {
-          if (p.disabled || e.button !== 0) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          press.current = { x: e.clientX, start: p.value, dragging: false, id: e.pointerId };
-        }}
-        onPointerMove={(e) => {
-          const pr = press.current;
-          if (!pr || pr.id !== e.pointerId) return;
-          const dx = e.clientX - pr.x;
-          if (!pr.dragging) {
-            if (Math.abs(dx) < SCRUB_THRESHOLD_PX) return;
-            pr.dragging = true;
-            p.onDragStart();
-          }
-          p.onDrag(scrubValue(pr.start, dx, p.step, { shift: e.shiftKey, alt: e.altKey }));
-        }}
-        onPointerUp={(e) => {
-          const pr = press.current;
-          if (!pr || pr.id !== e.pointerId) return;
-          press.current = null;
-          if (pr.dragging) p.onDragEnd();
-          else setTyping(shown);
-        }}
-        onPointerCancel={() => {
-          const pr = press.current;
-          press.current = null;
-          if (pr?.dragging) p.onDragCancel();
-        }}
-        // R412: the capture was taken away without a pointerup (window lost focus, ...): keep what
-        // was done and close the transaction, as the gizmo does (after a pointerup: press is null)
-        onLostPointerCapture={(e) => {
-          const pr = press.current;
-          if (!pr || pr.id !== e.pointerId) return;
-          press.current = null;
-          if (pr.dragging) p.onDragEnd();
-        }}
-        onKeyDown={(e) => {
-          if (p.disabled) return;
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            setTyping(shown);
-          }
-        }}
-      >
-        <span className="rr-number-text">{shown}</span>
-      </div>
-    </Tooltip>
+    <Spinbutton
+      aria-label={p.label}
+      value={p.value}
+      disabled={p.disabled}
+      tip={tip}
+      testId={p.testId}
+      onPointerDown={(e) => {
+        if (p.disabled || e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        press.current = { x: e.clientX, start: p.value, dragging: false, id: e.pointerId };
+      }}
+      onPointerMove={(e) => {
+        const pr = press.current;
+        if (!pr || pr.id !== e.pointerId) return;
+        const dx = e.clientX - pr.x;
+        if (!pr.dragging) {
+          if (Math.abs(dx) < SCRUB_THRESHOLD_PX) return;
+          pr.dragging = true;
+          p.onDragStart();
+        }
+        p.onDrag(scrubValue(pr.start, dx, p.step, { shift: e.shiftKey, alt: e.altKey }));
+      }}
+      onPointerUp={(e) => {
+        const pr = press.current;
+        if (!pr || pr.id !== e.pointerId) return;
+        press.current = null;
+        if (pr.dragging) p.onDragEnd();
+        else setTyping(shown);
+      }}
+      onPointerCancel={() => {
+        const pr = press.current;
+        press.current = null;
+        if (pr?.dragging) p.onDragCancel();
+      }}
+      // R412: the capture was taken away without a pointerup (window lost focus, ...): keep what
+      // was done and close the transaction, as the gizmo does (after a pointerup: press is null)
+      onLostPointerCapture={(e) => {
+        const pr = press.current;
+        if (!pr || pr.id !== e.pointerId) return;
+        press.current = null;
+        if (pr.dragging) p.onDragEnd();
+      }}
+      onKeyDown={(e) => {
+        if (p.disabled) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          setTyping(shown);
+        }
+      }}
+    >
+      {shown}
+    </Spinbutton>
   );
 }

@@ -12,6 +12,7 @@ declare module 'virtual:usage-map' {
       parts: Record<string, number>;
       classes: Record<string, number>;
       own: { file: string; kind: string; line: number }[];
+      exempt: { file: string; kind: string; line: number; reason: string }[];
       style: { inline: number; utilities: number };
     }[];
   };

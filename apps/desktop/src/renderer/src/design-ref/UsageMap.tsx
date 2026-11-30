@@ -13,6 +13,8 @@ export function UsageMap() {
   const used = COMPONENTS.filter((c) => usage.panels.some((p) => (p.parts[c] ?? 0) > 0));
   const unused = COMPONENTS.filter((c) => !used.includes(c));
   const outside = usage.panels.filter((p) => p.own.length > 0);
+  const total = outside.reduce((n, p) => n + p.own.length, 0);
+  const exempt = usage.panels.flatMap((p) => p.exempt);
   return (
     <div className="rr-stack" data-testid="usage-map">
       <p className="rr-note">
@@ -55,10 +57,13 @@ export function UsageMap() {
           </tbody>
         </table>
       </div>
-      <Section
-        title={`Outside the kit: ${outside.reduce((n, p) => n + p.own.length, 0)} hand-made controls`}
-      >
-        <ul className="rr-gallery-list" data-testid="usage-outside">
+      <Section title={`Outside the kit: ${total} hand-made controls`}>
+        <p className="rr-note">
+          Kept at zero by scripts/check-handmade-controls.mjs (UI10): a hand-made control fails the
+          check. Only a control that cannot be a kit part carries a `handmade-exempt: reason` marker
+          and is listed below and in decision 0017.
+        </p>
+        <ul className="rr-gallery-list" data-testid="usage-outside" data-count={total}>
           {outside.flatMap((p) =>
             p.own.map((o) => (
               <li key={`${o.file}:${o.line}:${o.kind}`}>
@@ -66,6 +71,14 @@ export function UsageMap() {
               </li>
             )),
           )}
+          {total === 0 && <li data-none>None</li>}
+        </ul>
+        <ul className="rr-gallery-list" data-testid="usage-exempt" data-count={exempt.length}>
+          {exempt.map((o) => (
+            <li key={`${o.file}:${o.line}:${o.kind}`}>
+              <code>{`${o.file}:${o.line}`}</code> {o.kind} (exempt: {o.reason})
+            </li>
+          ))}
         </ul>
       </Section>
       <Section title={`Kit parts no panel uses (${unused.length})`} defaultOpen={false}>

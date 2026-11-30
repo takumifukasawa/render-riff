@@ -13,12 +13,15 @@ import {
   DropdownMenu,
   FieldRow,
   IconButton,
+  ListBox,
+  ListRow,
   Menu,
   Notice,
   ScrollArea,
   Section,
   Select,
   Slider,
+  Spinbutton,
   Tabs,
   TextField,
   Toggle,
@@ -343,6 +346,92 @@ export function PartsGallery() {
         </Card>
       </div>
       <GalleryVariants />
+      {/* UI10: its own grid, so the cards above keep their rows (and baselines) */}
+      <div className="rr-gallery-grid">
+        <Card title="ListRow / ListBox (UI10)">
+          <ListBox aria-label="Gallery rows">
+            <ListRow variant="row" role="option" className="rr-list-item">
+              Plain row
+            </ListRow>
+            <ListRow variant="row" role="option" current className="rr-list-item">
+              Current row (open)
+            </ListRow>
+            <ListRow variant="row" role="option" selected className="rr-list-item">
+              Selected row
+            </ListRow>
+            <ListRow variant="row" role="option" inert className="rr-list-item">
+              Greyed row
+            </ListRow>
+            <ListRow variant="row" role="option" className="rr-list-item" data-testid="gallery-row">
+              <span className="rr-truncate">
+                A very long row name that is cut off with an ellipsis instead of wrapping
+              </span>
+            </ListRow>
+          </ListBox>
+          <ListRow as="button" variant="status" data-testid="gallery-status-row">
+            <span className="rr-truncate">0 errors Status line: open the Console</span>
+          </ListRow>
+        </Card>
+        <Card title="Spinbutton (scrub number)">
+          <div className="rr-gallery-row">
+            <Spinbutton aria-label="Scale" value={1.5} tip="Scale: drag to change, click to type">
+              1.500
+            </Spinbutton>
+            <Spinbutton aria-label="Locked" value={0} disabled>
+              0.000
+            </Spinbutton>
+          </div>
+        </Card>
+        <Card title="Button link / caption / card">
+          <Row>
+            <Button variant="link">function.id.shader</Button>
+            <IconButton label="Minimise" variant="caption">
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor">
+                <path d="M1 5h8" />
+              </svg>
+            </IconButton>
+            <IconButton label="Close" variant="caption" data-kind="close">
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor">
+                <path d="M1 1l8 8M9 1l-8 8" />
+              </svg>
+            </IconButton>
+          </Row>
+          <Row>
+            <Button variant="card">
+              <span>1 Fader label</span>
+              <span className="rr-fader-meter" />
+            </Button>
+          </Row>
+        </Card>
+        <Card title="Tabs strip with More (UI10)">
+          <div style={{ width: '16rem' }}>
+            <Tabs
+              aria-label="Gallery strip"
+              variant="strip"
+              overflow
+              slot="gallery-strip"
+              moreLabel="More tabs"
+              value="d"
+              onChange={() => {}}
+              tabs={[
+                { id: 'a', label: 'Alpha' },
+                { id: 'b', label: 'Beta', marks: <span aria-hidden="true">●</span> },
+                { id: 'c', label: 'Gamma' },
+                {
+                  id: 'd',
+                  label: 'Delta',
+                  marks: (
+                    <span aria-hidden="true" className="rr-tab-mark-error">
+                      !
+                    </span>
+                  ),
+                },
+                { id: 'e', label: 'Epsilon' },
+              ]}
+            />
+          </div>
+        </Card>
+      </div>
     </>
   );
 }

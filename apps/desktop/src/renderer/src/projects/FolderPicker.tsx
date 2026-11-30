@@ -8,7 +8,16 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FolderListing, FolderPlace } from '../../../shared/folder-browse';
 import type { ProjectChoice } from '../../../shared/project-switch';
-import { Button, Checkbox, Dialog, TextField, TYPE_AHEAD_EMPTY, type TypeAhead } from '../kit';
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  ListBox,
+  ListRow,
+  TextField,
+  TYPE_AHEAD_EMPTY,
+  type TypeAhead,
+} from '../kit';
 import {
   cleanTypedPath,
   folderCountText,
@@ -174,8 +183,7 @@ export function FolderPicker({ kind, start, places, confirm, onDone }: FolderPic
           </Button>
         ))}
       </div>
-      <div
-        role="listbox"
+      <ListBox
         id={listId}
         tabIndex={0}
         aria-label="Folders"
@@ -196,11 +204,11 @@ export function FolderPicker({ kind, start, places, confirm, onDone }: FolderPic
         }}
       >
         {entries.map((en, i) => (
-          <div
+          <ListRow
             key={en.name}
             id={`${listId}-${i}`}
             role="option"
-            aria-selected={selected === i}
+            selected={selected === i}
             data-name={en.name}
             data-project={en.project || undefined}
             data-testid="folder-picker-entry"
@@ -218,10 +226,10 @@ export function FolderPicker({ kind, start, places, confirm, onDone }: FolderPic
                 project
               </span>
             )}
-          </div>
+          </ListRow>
         ))}
         {listing && entries.length === 0 && <p className="rr-fp-empty">No folders here</p>}
-      </div>
+      </ListBox>
       <div className="rr-fp-row rr-fp-foot">
         <span className="rr-fp-count" data-testid="folder-picker-count" role="status">
           {listing ? folderCountText(entries.length, listing.truncated) : 'Loading...'}

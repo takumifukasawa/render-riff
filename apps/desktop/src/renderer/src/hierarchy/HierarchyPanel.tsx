@@ -39,7 +39,7 @@ import {
 import { buildIndex, presetGroups, type Scene } from '@render-riff/scene';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
-import { DropdownMenu, Tooltip, TextField, type MenuItem } from '../kit';
+import { DropdownMenu, ListBox, ListRow, Tooltip, TextField, type MenuItem } from '../kit';
 import { appSceneRegistry } from '../scene/app-registry';
 import { moveEntity, renameEntity } from '../scene/scene-edits';
 import { moveOp, navigateTree, treeRows, type DropTarget, type TreeRow } from '../scene/scene-tree';
@@ -352,7 +352,7 @@ export function HierarchyPanel() {
           </span>
         </Tooltip>
       </div>
-      <div
+      <ListBox
         ref={tree}
         role="tree"
         tabIndex={0}
@@ -435,11 +435,11 @@ export function HierarchyPanel() {
                   : `${r.name} (${r.typeLabel})`
               }
             >
-              <div
+              <ListRow
                 id={rowDomId(r.id)}
                 role="treeitem"
                 aria-level={r.depth + 1}
-                aria-selected={isSel}
+                selected={isSel}
                 aria-expanded={r.hasChildren ? r.expanded : undefined}
                 data-entity-id={r.id}
                 data-layer={r.layer}
@@ -516,11 +516,11 @@ export function HierarchyPanel() {
                     runtime
                   </span>
                 )}
-              </div>
+              </ListRow>
             </Tooltip>
           );
         })}
-      </div>
+      </ListBox>
       <div
         className="border-vj-panel-border text-vj-panel-fg-muted flex h-7 shrink-0 items-center border-t px-2"
         data-testid="hierarchy-status"

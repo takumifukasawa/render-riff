@@ -17,6 +17,7 @@ import {
 import { pointRect, type Rect } from './position';
 import { rectOf, useOutsidePress, usePopupPosition } from './use-popup';
 import { Button, type ButtonProps } from './Button';
+import { Tooltip } from './Tooltip';
 
 export type MenuItem = {
   /** Stable id (passed to onRun; the default test id suffix). */
@@ -33,6 +34,21 @@ export type MenuItem = {
   icon?: ReactNode;
   /** A group caption (not an item: skipped by the keys; `label` is its text). */
   heading?: boolean;
+  /** The accessible name when it is more than the label. */
+  ariaLabel?: string;
+  /** Tooltip text of the item. */
+  tip?: string;
+  /** Marks after the label (decorative). */
+  marks?: ReactNode;
+  /** Extra data attributes on the item (`data-function-id`). */
+  data?: Record<string, string | undefined>;
+  /**
+   * Why the item does not apply (PF03). Such an item is aria-disabled, not `disabled`: it stays a
+   * keyboard stop, carries the reason as its accessible description and tooltip, and while it has
+   * the focus (or is clicked) the reason shows in a status line at the bottom of the menu. Set
+   * `enabled: false` with it; the first focus still goes to the first enabled item.
+   */
+  reason?: string;
 };
 
 export type MenuProps = {
@@ -49,13 +65,18 @@ export type MenuProps = {
   ignoreRef?: RefObject<Element | null>;
   /** Extra data attributes on the menu element (`data-menu-for`). */
   data?: Record<string, string>;
-  onRun: (id: string) => void;
+  /** `alt` = Alt was held on the click (Copy Path -> absolute path). */
+  onRun: (id: string, mods?: { alt: boolean }) => void;
   /** `refocus` = return the focus to where it was (a keyboard close). */
   onClose: (refocus: boolean) => void;
 };
 
 export function Menu(p: MenuProps) {
   const enabled = p.items.map((i) => i.enabled !== false && !i.separator && !i.heading);
+  /** Keyboard stops: the enabled items and those that say why they are not (PF03). */
+  const stops = p.items.map((i, k) => enabled[k]! || (!i.separator && !i.heading && !!i.reason));
+  const [reasonOf, setReasonOf] = useState<number | null>(null);
+  const shownReason = reasonOf === null ? undefined : p.items[reasonOf]?.reason;
   const ref = useRef<HTMLDivElement>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const typing = useRef<TypeAhead>(TYPE_AHEAD_EMPTY);
@@ -90,14 +111,14 @@ export function Menu(p: MenuProps) {
           return;
         }
         const from = buttons.current.findIndex((b) => b === document.activeElement);
-        let next = menuFocusIndex(enabled, from, e.key);
+        let next = menuFocusIndex(stops, from, e.key);
         if (next === null && isTypeAheadKey(e)) {
           const t = typeAheadStep(
             typing.current,
             e.key,
             performance.now(),
             p.items.map((i) => i.label),
-            enabled,
+            stops,
             from,
           );
           typing.current = t.state;
@@ -125,7 +146,7 @@ export function Menu(p: MenuProps) {
             </div>
           );
         const on = item.enabled !== false;
-        return (
+        const btn = (
           <button
             key={item.id}
             ref={(el) => {
@@ -134,18 +155,41 @@ export function Menu(p: MenuProps) {
             type="button"
             role="menuitem"
             tabIndex={-1}
-            disabled={!on}
+            // a reason keeps the item a keyboard stop: aria-disabled, never `disabled`
+            disabled={!on && !item.reason}
             aria-disabled={!on || undefined}
+            aria-label={item.ariaLabel}
+            aria-description={item.reason}
+            data-inert={!on && item.reason ? true : undefined}
             data-testid={item.testId ?? `${p.testId ?? 'menu'}-${item.id}`}
+            {...item.data}
             className="rr-menu-item"
-            onClick={() => p.onRun(item.id)}
+            onFocus={() => setReasonOf(!on && item.reason ? i : null)}
+            onClick={(e) => {
+              if (on) p.onRun(item.id, { alt: e.altKey });
+              else if (item.reason) setReasonOf(i);
+            }}
           >
             {item.icon}
             <span className="rr-menu-label">{item.label}</span>
+            {item.marks}
             {item.shortcut && <span className="rr-menu-key">{item.shortcut}</span>}
           </button>
         );
+        const tip = item.reason ?? item.tip;
+        return tip ? (
+          <Tooltip key={item.id} text={tip}>
+            {btn}
+          </Tooltip>
+        ) : (
+          btn
+        );
       })}
+      {shownReason && (
+        <p role="status" data-testid={`${p.testId ?? 'menu'}-reason`} className="rr-menu-reason">
+          {shownReason}
+        </p>
+      )}
     </div>,
     document.body,
   );

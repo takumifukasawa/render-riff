@@ -11,10 +11,13 @@ import {
   Chip,
   FieldRow,
   IconButton,
+  ListBox,
+  ListRow,
   Notice,
   Section,
   Select,
   Slider,
+  Spinbutton,
   Tabs,
   TextField,
   Toggle,
@@ -259,6 +262,127 @@ export const PART_BLOCKS: StableBlock[] = [
         ]}
       />
     ),
+  },
+  {
+    id: 'tabs-strip',
+    title: 'Tabs strip with More',
+    texts: [TEXT_SHORT, '', TEXT_LONG, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.repeat(4)],
+    states: ['hover', 'focus-visible', 'error'],
+    // the strip's box never moves; WHICH tabs fit (and so whether the More button shows) is a
+    // function of the room, not of a state, and may change with a label
+    items: '.rr-tabs-wrap, .rr-tabs-strip',
+    render: (c) => (
+      <div style={{ width: '22rem' }}>
+        <Tabs
+          aria-label="Stable strip"
+          variant="strip"
+          overflow
+          slot="stable-strip"
+          moreLabel="More tabs"
+          value="a"
+          onChange={noop}
+          tabs={[
+            { id: 'a', label: 'Alpha' },
+            {
+              id: 'b',
+              label: c.text || '-',
+              marks: c.invalid ? (
+                <span aria-hidden="true" className="rr-tab-mark-error">
+                  !
+                </span>
+              ) : undefined,
+            },
+            { id: 'c', label: 'Gamma' },
+            { id: 'd', label: 'Delta' },
+            { id: 'e', label: 'Epsilon' },
+            { id: 'f', label: 'Zeta' },
+          ]}
+        />
+      </div>
+    ),
+  },
+  {
+    id: 'listrow',
+    title: 'ListRow / ListBox',
+    states: ['hover', 'focus-visible', 'selected', 'disabled'],
+    items: '.rr-lrow',
+    render: (c) => (
+      <div style={{ width: '16rem' }}>
+        <ListBox aria-label="Stable rows">
+          <ListRow
+            variant="row"
+            role="option"
+            tabIndex={0}
+            selected={c.state === 'selected'}
+            current={c.pressed}
+            inert={c.disabled}
+            className="rr-list-item"
+          >
+            <span className="rr-truncate" style={{ flex: '1 1 0' }}>
+              {c.text}
+            </span>
+          </ListRow>
+          <ListRow variant="row" role="option" className="rr-list-item">
+            <span className="rr-truncate">Static row</span>
+          </ListRow>
+          <ListRow as="button" variant="status" tone={c.invalid ? 'error' : 'none'}>
+            <span className="rr-truncate">{c.text}</span>
+          </ListRow>
+        </ListBox>
+      </div>
+    ),
+  },
+  {
+    id: 'spinbutton',
+    title: 'Spinbutton (scrub number)',
+    texts: ['0.000', '-12345.678', '88888.888', '1'],
+    states: ['hover', 'focus-visible', 'disabled'],
+    items: '.rr-field, .rr-number',
+    render: (c) =>
+      stack(
+        <>
+          <FieldRow label="Scale">
+            {() => (
+              <Spinbutton aria-label="Scale" value={0} disabled={c.disabled}>
+                {c.text}
+              </Spinbutton>
+            )}
+          </FieldRow>
+          <FieldRow label="Other">
+            {() => (
+              <Spinbutton aria-label="Other" value={0}>
+                0.000
+              </Spinbutton>
+            )}
+          </FieldRow>
+        </>,
+      ),
+  },
+  {
+    id: 'button-variants',
+    title: 'Button link / caption / card',
+    states: ['hover', 'focus-visible', 'pressed', 'disabled'],
+    items: '[data-stable]',
+    grows: '[data-stable="text"]',
+    render: (c) =>
+      row(
+        <>
+          <IconButton
+            {...st('caption')}
+            label="Close"
+            variant="caption"
+            disabled={c.disabled || undefined}
+          >
+            x
+          </IconButton>
+          <Button {...st('card')} variant="card" {...stateProps(c)}>
+            <span className="rr-truncate">Fader</span>
+          </Button>
+          <Button {...st('text')} variant="link" truncate {...stateProps(c)}>
+            {c.text}
+          </Button>
+        </>,
+      ),
   },
   {
     id: 'section',

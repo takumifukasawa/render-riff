@@ -15,6 +15,7 @@ import { appendConsoleLog, clearConsoleLog, getConsoleLog } from '../console/con
 import { getFrameDebugger } from '../frame-debugger/store';
 import { captureFrameDebugger } from '../frame-debugger/store';
 import { setEngineClient } from '../host/engine-client';
+import type { EngineHud } from '../host/protocol';
 import {
   createEngineClient,
   createEngineEndpoint,
@@ -308,6 +309,40 @@ export function emitMidi(deviceName: string): void {
     learning: null,
     slots: [0.25, 0.5, 0.75],
   } as never);
+}
+
+/**
+ * A fixed engine HUD for the Header's failure chips (UI10): `failed` names the disabled passes
+ * ('' = none: then only "Last good not restored" shows). Passed to `<Header hud>`; nothing is
+ * emitted, so the other screens keep their no-HUD look.
+ */
+export function hudFixture(failed: string): EngineHud {
+  return {
+    fps: 60,
+    frames: 3600,
+    particleCount: 0,
+    computeRevision: null,
+    host: {
+      ticks: 3600,
+      rendered: 3600,
+      skipped: 0,
+      steps: 3600,
+      droppedSteps: 0,
+      divisor: 1,
+      fixedDt: 1 / 60,
+      render: {} as never,
+      recovery: { state: 'idle', count: 0, lastMs: null, lastReason: null } as never,
+      panic: 'off',
+      postFallback: false,
+      failedPasses: failed ? [failed] : [],
+      viewFrames: {},
+      timings: {} as never,
+      time: 0,
+    },
+    post: {},
+    lastGood: { state: 'skipped', skipped: ['functions/acceleration.glsl'] },
+    reseeds: 0,
+  };
 }
 
 export type Fixtures = { ids: SceneFixtureIds };

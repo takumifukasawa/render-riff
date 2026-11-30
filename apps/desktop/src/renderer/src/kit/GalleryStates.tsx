@@ -11,8 +11,11 @@ import {
   Checkbox,
   Chip,
   IconButton,
+  ListBox,
+  ListRow,
   Select,
   Slider,
+  Spinbutton,
   Tabs,
   TextField,
   Toggle,
@@ -326,6 +329,203 @@ const ROWS: Row[] = [
             ]}
           />
         </Forced>
+      ),
+    },
+  },
+  {
+    part: 'ListRow',
+    cells: {
+      default: (
+        <ListBox aria-label="Default row">
+          <ListRow variant="row" role="option" className="rr-list-item">
+            Row
+          </ListRow>
+        </ListBox>
+      ),
+      hover: (
+        <ListBox aria-label="Hover row">
+          <Forced state="hover">
+            <ListRow variant="row" role="option" className="rr-list-item">
+              Row
+            </ListRow>
+          </Forced>
+        </ListBox>
+      ),
+      'focus-visible': (
+        <ListBox aria-label="Focus row">
+          <Forced state="focus-visible">
+            <ListRow variant="row" role="option" tabIndex={0} className="rr-list-item">
+              Row
+            </ListRow>
+          </Forced>
+        </ListBox>
+      ),
+      pressed: (
+        <ListBox aria-label="Selected row">
+          <ListRow variant="row" role="option" selected className="rr-list-item">
+            Selected
+          </ListRow>
+        </ListBox>
+      ),
+      disabled: (
+        <ListBox aria-label="Greyed row">
+          <ListRow variant="row" role="option" inert aria-disabled className="rr-list-item">
+            Greyed
+          </ListRow>
+        </ListBox>
+      ),
+      empty: (
+        <ListBox aria-label="Empty row">
+          <ListRow variant="row" role="option" className="rr-list-item">
+            <span className="rr-truncate" />
+          </ListRow>
+        </ListBox>
+      ),
+    },
+  },
+  {
+    part: 'Spinbutton',
+    cells: {
+      default: (
+        <Spinbutton aria-label="Default" value={1}>
+          1.000
+        </Spinbutton>
+      ),
+      hover: (
+        <Forced state="hover">
+          <Spinbutton aria-label="Hover" value={1}>
+            1.000
+          </Spinbutton>
+        </Forced>
+      ),
+      'focus-visible': (
+        <Forced state="focus-visible">
+          <Spinbutton aria-label="Focus" value={1}>
+            1.000
+          </Spinbutton>
+        </Forced>
+      ),
+      disabled: (
+        <Spinbutton aria-label="Locked" value={1} disabled>
+          1.000
+        </Spinbutton>
+      ),
+      empty: (
+        <Spinbutton aria-label="Zero" value={0}>
+          0.000
+        </Spinbutton>
+      ),
+    },
+  },
+  {
+    part: 'Button link caption card',
+    cells: {
+      default: (
+        <>
+          <Button variant="link">link</Button>
+          <Button variant="card">
+            <span>card</span>
+          </Button>
+        </>
+      ),
+      hover: (
+        <>
+          <Forced state="hover">
+            <Button variant="link">link</Button>
+          </Forced>
+          <Forced state="hover">
+            <Button variant="card">
+              <span>card</span>
+            </Button>
+          </Forced>
+        </>
+      ),
+      'focus-visible': (
+        <>
+          <Forced state="focus-visible">
+            <Button variant="link">link</Button>
+          </Forced>
+          <Forced state="focus-visible">
+            <Button variant="card">
+              <span>card</span>
+            </Button>
+          </Forced>
+        </>
+      ),
+      pressed: (
+        <Button variant="card" aria-pressed="true" data-learning>
+          <span>learning</span>
+        </Button>
+      ),
+      disabled: (
+        <Button variant="card" disabled>
+          <span>card</span>
+        </Button>
+      ),
+    },
+  },
+  {
+    part: 'Tabs strip',
+    cells: {
+      default: (
+        <Tabs
+          aria-label="Strip default"
+          variant="strip"
+          value="a"
+          onChange={noop}
+          tabs={[
+            { id: 'a', label: 'One' },
+            { id: 'b', label: 'Two' },
+          ]}
+        />
+      ),
+      hover: (
+        <Forced state="hover" target=".rr-tab[aria-selected='false']">
+          <Tabs
+            aria-label="Strip hover"
+            variant="strip"
+            value="a"
+            onChange={noop}
+            tabs={[
+              { id: 'a', label: 'One' },
+              { id: 'b', label: 'Two' },
+            ]}
+          />
+        </Forced>
+      ),
+      'focus-visible': (
+        <Forced state="focus-visible" target=".rr-tab[aria-selected='true']">
+          <Tabs
+            aria-label="Strip focus"
+            variant="strip"
+            value="a"
+            onChange={noop}
+            tabs={[
+              { id: 'a', label: 'One' },
+              { id: 'b', label: 'Two' },
+            ]}
+          />
+        </Forced>
+      ),
+      error: (
+        <Tabs
+          aria-label="Strip error"
+          variant="strip"
+          value="a"
+          onChange={noop}
+          tabs={[
+            { id: 'a', label: 'One' },
+            {
+              id: 'b',
+              label: 'Two',
+              marks: (
+                <span aria-hidden="true" className="rr-tab-mark-error">
+                  !
+                </span>
+              ),
+            },
+          ]}
+        />
       ),
     },
   },

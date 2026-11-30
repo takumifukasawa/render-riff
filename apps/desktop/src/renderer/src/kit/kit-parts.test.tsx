@@ -336,3 +336,143 @@ describe('Dialog (UI04)', () => {
     expect(document.activeElement).toBe(opener);
   });
 });
+
+describe('UI10 parts: Tabs overflow, ListRow / ListBox, Spinbutton, Menu reason', () => {
+  const OVERFLOW_TABS = ['a', 'b', 'c', 'd'].map((id) => ({
+    id,
+    label: id.toUpperCase(),
+    data: { 'data-function-id': id },
+  }));
+  // jsdom has no layout: every tab is 50 px wide and the strip 120 px (the More button 40 px)
+  beforeEach(() => {
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+    };
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const w = this.classList.contains('rr-tab-more') ? 40 : 50;
+      return { width: w, height: 28, x: 0, y: 0, top: 0, left: 0, right: w, bottom: 28 } as DOMRect;
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 120 });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+  });
+
+  it('Tabs overflow: the tabs that do not fit go into the More menu; the selected one stays', () => {
+    const onChange = vi.fn();
+    render(
+      <Tabs
+        aria-label="F"
+        variant="strip"
+        overflow
+        slot="s"
+        moreLabel="More F"
+        tabs={OVERFLOW_TABS}
+        value="d"
+        onChange={onChange}
+      />,
+    );
+    const shown = [...document.querySelectorAll('[role="tablist"] [role="tab"]')].map((t) =>
+      t.getAttribute('data-function-id'),
+    );
+    expect(shown).toEqual(['d']); // 80 px budget: the selected tab replaces the fitting ones
+    const more = q('[data-slot="s-more"]');
+    expect(more.getAttribute('aria-label')).toBe('More F (3)');
+    act(() => more.click());
+    const menu = q('[role="menu"]');
+    expect(menu.getAttribute('aria-label')).toBe('More F');
+    const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items.map((i) => i.getAttribute('data-function-id'))).toEqual(['a', 'b', 'c']);
+    act(() => items[2]!.click());
+    expect(onChange).toHaveBeenCalledWith('c');
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('Tabs overflow: a shorter tab list in the next render does not read a stale fit', () => {
+    const props = { 'aria-label': 'F', overflow: true, slot: 's', onChange: () => {} } as const;
+    render(<Tabs {...props} tabs={OVERFLOW_TABS} value="a" />);
+    expect(() =>
+      render(<Tabs {...props} tabs={OVERFLOW_TABS.slice(0, 1)} value="a" />),
+    ).not.toThrow();
+    expect(document.querySelectorAll('[role="tab"]')).toHaveLength(1);
+  });
+
+  it('ListRow: option / current / inert semantics, a status button, a ListBox with a role', async () => {
+    const { ListBox, ListRow } = await import('./index');
+    render(
+      <>
+        <ListBox aria-label="Rows">
+          <ListRow role="option" variant="row" selected data-testid="r1">
+            One
+          </ListRow>
+          <ListRow role="option" variant="row" current inert data-testid="r2">
+            Two
+          </ListRow>
+        </ListBox>
+        <ListBox aria-label="Tree" role="tree">
+          <ListRow role="treeitem" aria-level={1} data-testid="t1">
+            Node
+          </ListRow>
+        </ListBox>
+        <ListRow as="button" variant="status" data-testid="st">
+          Status
+        </ListRow>
+      </>,
+    );
+    expect(q('[data-testid="r1"]').getAttribute('aria-selected')).toBe('true');
+    expect(q('[data-testid="r2"]').getAttribute('aria-selected')).toBe('false');
+    expect(q('[data-testid="r2"]').getAttribute('aria-current')).toBe('true');
+    expect(q('[data-testid="r2"]').hasAttribute('data-inert')).toBe(true);
+    expect(q('[role="listbox"]').getAttribute('aria-label')).toBe('Rows');
+    expect(q('[role="tree"] [role="treeitem"]').getAttribute('aria-selected')).toBe('false');
+    expect(q('[data-testid="st"]').tagName).toBe('BUTTON');
+    expect(q('[data-testid="st"]').getAttribute('type')).toBe('button');
+  });
+
+  it('Spinbutton: role, value and read-only state; Menu: a reason keeps the item a keyboard stop', async () => {
+    const { Spinbutton, Menu } = await import('./index');
+    render(
+      <>
+        <Spinbutton aria-label="Scale" value={1.5} data-testid="sp">
+          1.500
+        </Spinbutton>
+        <Spinbutton aria-label="Locked" value={0} disabled data-testid="sp2">
+          0
+        </Spinbutton>
+      </>,
+    );
+    expect(q('[data-testid="sp"]').getAttribute('aria-valuenow')).toBe('1.5');
+    expect(q('[data-testid="sp"]').tabIndex).toBe(0);
+    expect(q('[data-testid="sp2"]').getAttribute('aria-disabled')).toBe('true');
+    expect(q('[data-testid="sp2"]').tabIndex).toBe(-1);
+
+    const onRun = vi.fn();
+    render(
+      <Menu
+        aria-label="File actions"
+        testId="m"
+        x={0}
+        y={0}
+        items={[
+          { id: 'ok', label: 'Rename' },
+          { id: 'no', label: 'Delete', enabled: false, reason: 'The folder is not empty' },
+        ]}
+        onRun={onRun}
+        onClose={() => {}}
+      />,
+    );
+    const no = q('[data-testid="m-no"]');
+    expect(no.getAttribute('aria-disabled')).toBe('true');
+    expect(no.hasAttribute('disabled')).toBe(false);
+    expect(no.getAttribute('aria-description')).toBe('The folder is not empty');
+    key(q('[data-testid="m-ok"]'), 'ArrowDown'); // the disabled item with a reason is a stop
+    expect(document.activeElement).toBe(no);
+    expect(q('[data-testid="m-reason"]').textContent).toBe('The folder is not empty');
+    act(() => no.click());
+    expect(onRun).not.toHaveBeenCalled();
+  });
+});

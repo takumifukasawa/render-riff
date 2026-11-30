@@ -553,6 +553,94 @@ input.rr-text.rr-number {
   color: var(--vj-panel-fg-inert);
   cursor: not-allowed;
 }
+/* a tab with marks (a dirty dot, an error bang) lays out as a row */
+.rr-tab[data-marks] {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-1);
+}
+/* tabs with an overflow (More) menu: the wrapper is the strip's box */
+.rr-tabs-wrap {
+  position: relative;
+  flex: none;
+  height: var(--vj-control-h);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+  background: var(--vj-panel-header);
+}
+.rr-tabs-wrap[data-tall] {
+  height: calc(var(--vj-size-control-lg) + 1px);
+}
+.rr-tabs-strip {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.rr-tabs-strip > .rr-tabs {
+  height: 100%;
+  min-width: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+.rr-tabs-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 100%;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+.rr-tabs-measure-row {
+  display: flex;
+  width: max-content;
+  height: 100%;
+}
+.rr-tab-more {
+  margin-left: auto;
+}
+.rr-tab-mark-error {
+  /* colour + underline (a bold face would widen the tab and move the ones after it) */
+  color: var(--vj-error-underline);
+  text-decoration: underline;
+}
+/* the dense strip of the editor (function tabs): a divider after each tab, the active tab is the
+   panel colour with an inset underline (never a different border width) */
+:where(.rr-tabs[data-variant='strip']) {
+  height: var(--vj-control-h);
+}
+:is(.rr-tabs, .rr-tabs-wrap)[data-variant='strip'] .rr-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-1);
+  min-height: 0;
+  height: 100%;
+  border-bottom: 0;
+  border-right: var(--vj-border-w) solid var(--vj-panel-border);
+  border-radius: 0;
+}
+:is(.rr-tabs, .rr-tabs-wrap)[data-variant='strip'] .rr-tab {
+  max-width: none;
+}
+:is(.rr-tabs, .rr-tabs-wrap)[data-variant='strip']
+  .rr-tab:is(:hover, [data-force~='hover']):not(:disabled) {
+  background: transparent;
+  color: var(--vj-panel-fg);
+}
+:is(.rr-tabs, .rr-tabs-wrap)[data-variant='strip'] .rr-tab[aria-selected='true'] {
+  background: var(--vj-panel);
+  color: var(--vj-fg);
+  box-shadow: inset 0 calc(var(--vj-border-w-strong) * -1) 0 var(--vj-control-border);
+}
+.rr-tabs-wrap[data-variant='strip'] .rr-tab-more {
+  border-right: 0;
+  border-left: var(--vj-border-w) solid var(--vj-panel-border);
+  color: var(--vj-panel-fg);
+}
+.rr-tabs-wrap[data-variant='strip'] .rr-tab-more:is(:hover, [data-force~='hover']) {
+  color: var(--vj-fg);
+}
 
 /* field row (label + control; the Details layout) and section (replaces <details>) */
 .rr-field {
@@ -1260,117 +1348,6 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   gap: var(--vj-space-1);
 }
 
-/* function tabs (above the code editor) */
-.rr-ftabs {
-  position: relative;
-  flex: none;
-  height: var(--vj-control-h);
-  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
-  background: var(--vj-panel-header);
-}
-.rr-ftabs-tall {
-  height: calc(var(--vj-size-control-lg) + 1px);
-}
-.rr-ftabs-strip {
-  display: flex;
-  height: 100%;
-  min-width: 0;
-  overflow: hidden;
-}
-.rr-ftabs-list {
-  display: flex;
-  height: 100%;
-  min-width: 0;
-}
-.rr-ftab {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--vj-space-1);
-  height: 100%;
-  padding: 0 var(--vj-space-2);
-  border: 0;
-  border-right: var(--vj-border-w) solid var(--vj-panel-border);
-  background: transparent;
-  font: inherit;
-  font-size: var(--vj-text-size);
-  white-space: nowrap;
-}
-button.rr-ftab {
-  cursor: pointer;
-}
-.rr-ftab-idle {
-  color: var(--vj-panel-fg-muted);
-}
-.rr-ftab-idle:is(:hover, [data-force~='hover']) {
-  color: var(--vj-panel-fg);
-}
-.rr-ftab-active {
-  background: var(--vj-panel);
-  color: var(--vj-fg);
-  box-shadow: inset 0 calc(var(--vj-border-w-strong) * -1) 0 var(--vj-control-border);
-}
-.rr-ftab-error {
-  /* colour + underline (a bold face would widen the tab and move the ones after it) */
-  color: var(--vj-error-underline);
-  text-decoration: underline;
-}
-.rr-ftab-more {
-  margin-left: auto;
-  border-left: var(--vj-border-w) solid var(--vj-panel-border);
-  color: var(--vj-panel-fg);
-}
-.rr-ftab-more:is(:hover, [data-force~='hover']) {
-  color: var(--vj-fg);
-}
-.rr-ftab-more-measure {
-  border-left: var(--vj-border-w) solid var(--vj-panel-border);
-}
-.rr-ftabs-measure {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 0;
-  height: 100%;
-  overflow: hidden;
-  visibility: hidden;
-  pointer-events: none;
-}
-.rr-ftabs-measure-row {
-  display: flex;
-  width: max-content;
-  height: 100%;
-}
-.rr-ftabs-menu {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  min-width: 12rem;
-  padding: var(--vj-space-1) 0;
-  border: var(--vj-border-w) solid var(--vj-control-border);
-  background: var(--vj-panel);
-  font-size: var(--vj-text-size);
-}
-.rr-ftabs-item {
-  display: flex;
-  align-items: center;
-  gap: var(--vj-space-1);
-  padding: var(--vj-space-1) var(--vj-space-3);
-  border: 0;
-  background: transparent;
-  color: var(--vj-panel-fg);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.rr-ftabs-item:is(:hover, [data-force~='hover']),
-.rr-ftabs-item:focus {
-  background: var(--vj-panel-header);
-  outline: none;
-}
 .rr-tip-anchor {
   display: inline-flex;
 }
@@ -1499,19 +1476,40 @@ button.rr-ftab {
   vertical-align: middle;
 }
 
-/* a text-link button (a function id that jumps to the Code tab): underlined, state-ok-neutral text */
-.rr-link {
+/* Button variant `link`: a text-link button (a function id that jumps to the Code tab) */
+.rr-btn[data-variant='link'] {
+  min-height: 0;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--vj-focus-ring);
-  font: inherit;
   text-align: left;
   text-decoration: underline;
-  cursor: pointer;
+  justify-content: flex-start;
 }
-.rr-link:is(:hover, [data-force~='hover']) {
+.rr-btn[data-variant='link']:is(:hover, [data-force~='hover']):not(:disabled) {
+  background: transparent;
   color: var(--vj-panel-fg);
+}
+/* Button variant `caption`: a window caption button of the designed title bar */
+.rr-btn[data-variant='caption'] {
+  width: var(--vj-size-caption);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--vj-panel-fg);
+  cursor: default;
+}
+.rr-btn[data-variant='caption']:is(:hover, [data-force~='hover']):not(:disabled) {
+  background: var(--vj-control-hover);
+}
+.rr-btn[data-variant='caption'][data-kind='close']:is(:hover, [data-force~='hover']):not(
+    :disabled
+  ) {
+  background: var(--vj-control-danger-hover);
+  color: var(--vj-control-on-fg);
 }
 /* a compact slider slot in a toolbar (the Frame Debugger's exposure) */
 .rr-slider-compact {
@@ -1578,6 +1576,58 @@ button.rr-ftab {
 .rr-selected-edge[data-force~='focus-visible'] {
   outline: var(--vj-ring-w) solid var(--vj-focus-ring);
   outline-offset: calc(-1 * var(--vj-ring-w));
+}
+
+/* ListRow (UI10): selection / current / hover / inert of a row, tile or status line */
+.rr-lrow {
+  user-select: none;
+}
+button.rr-lrow {
+  cursor: pointer;
+}
+.rr-lrow:is(:hover, [data-force~='hover']):not(
+    [aria-disabled='true'],
+    [data-variant='status'],
+    [data-variant='plain']
+  ) {
+  background: var(--vj-panel-header);
+}
+.rr-lrow:not([data-variant='plain'])[aria-current='true'],
+.rr-lrow:not([data-variant='plain'])[aria-selected='true'] {
+  background: var(--vj-panel-header);
+  color: var(--vj-fg);
+}
+.rr-lrow[aria-selected='true']:not([data-variant='tree'], [data-variant='plain']) {
+  outline: var(--vj-border-w) solid var(--vj-control-border);
+  outline-offset: calc(-1 * var(--vj-border-w));
+}
+.rr-lrow:focus-visible,
+.rr-lrow[data-force~='focus-visible'] {
+  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
+  outline-offset: calc(-1 * var(--vj-ring-w));
+}
+.rr-lrow:not([data-variant='plain'])[data-inert] {
+  color: var(--vj-panel-fg-inert);
+}
+/* the one-line status button (the Console line under the dock) */
+.rr-lrow[data-variant='status'] {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--vj-size-control-sm);
+  padding: 0 var(--vj-space-2);
+  border-top: var(--vj-border-w) solid var(--vj-panel-border);
+  background: var(--vj-panel);
+  color: var(--vj-panel-fg);
+  font-size: var(--vj-type-size-sm);
+  text-align: left;
+}
+.rr-lrow[data-variant='status']:is(:hover, [data-force~='hover']) {
+  background: var(--vj-control-hover);
 }
 
 /* Project panel: tiles / list rows, folder pane, breadcrumb, strips (UI03) */
@@ -1741,29 +1791,34 @@ button.rr-tree-toggle {
 }
 
 /* Show deck: fader cards, bank grids, the reserved places (UI03) */
-.rr-fader {
+/* Button variant `card`: a bordered card that is one button (a Show deck fader) */
+.rr-btn[data-variant='card'] {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
   gap: var(--vj-space-1);
-  box-sizing: border-box;
   min-width: 0;
   min-height: var(--vj-size-control-lg);
   padding: var(--vj-space-2);
-  border: var(--vj-border-w) solid var(--vj-control-border);
-  border-radius: var(--vj-radius-control);
-  background: var(--vj-control-bg);
   color: inherit;
-  font: inherit;
+  font-size: inherit;
+  line-height: inherit;
   text-align: left;
+  white-space: normal;
   cursor: default;
 }
-.rr-fader:not(:disabled) {
+.rr-btn[data-variant='card']:not(:disabled) {
   cursor: pointer;
 }
-.rr-fader:not(:disabled):is(:hover, [data-force~='hover']) {
+.rr-btn[data-variant='card'][aria-pressed='true'] {
+  background: var(--vj-control-bg);
+  color: inherit;
+}
+.rr-btn[data-variant='card'][aria-pressed='true']:is(:hover, [data-force~='hover']):not(:disabled) {
   background: var(--vj-control-hover);
 }
-.rr-fader[data-learning] {
+.rr-btn[data-variant='card'][data-learning] {
   border-color: var(--vj-state-warn-border);
 }
 .rr-fader-meter {

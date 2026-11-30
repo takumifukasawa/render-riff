@@ -39,6 +39,7 @@ import {
   emitMidi,
   FOLDER_START,
   getFixtureIds,
+  hudFixture,
   recapture,
   setFolderText,
   setPassText,
@@ -179,6 +180,20 @@ export const SCREEN_BLOCKS: StableBlock[] = [
     force: BUTTONS,
     render: (c) => <Header layout={layout} projectName={c.text} />,
   })),
+  {
+    // UI10: the hud.tick failure chips (a disabled pass named by the text; '' = only "Last good
+    // not restored") next to the other chips and the layout switch
+    id: 'screen-header-failure',
+    title: 'Header: failure chips',
+    frame: 'strip',
+    texts: ['bloom', '', TEXT_LONG, TEXT_UNBROKEN, TEXT_JAPANESE],
+    states: POINTER,
+    items: '.rr-header > *, .rr-header-end > *, .rr-header [role="status"] > *',
+    force: BUTTONS,
+    render: (c) => (
+      <Header layout="production" projectName="Fixture project" hud={hudFixture(c.text)} />
+    ),
+  },
   ...(['error', 'ask'] as const).map((kind): StableBlock => ({
     id: `screen-notice-${kind}`,
     title: `Notice strip: ${kind}`,
