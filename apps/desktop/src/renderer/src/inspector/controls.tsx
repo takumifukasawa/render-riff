@@ -14,8 +14,8 @@ export type Tone = 'on' | 'danger';
 export function buttonClass(on = false, tone: Tone = 'on'): string {
   const fill = on
     ? tone === 'danger'
-      ? 'bg-vj-control-danger text-white'
-      : 'bg-vj-control-on text-white'
+      ? 'bg-vj-control-danger text-vj-control-on-fg'
+      : 'bg-vj-control-on text-vj-control-on-fg'
     : 'bg-vj-control-bg text-vj-control-fg hover:brightness-125';
   return `inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded border border-vj-control-border px-2 text-xs ${fill} disabled:cursor-not-allowed disabled:opacity-50`;
 }
@@ -25,7 +25,7 @@ export const FIELD_CLASS =
   'h-7 min-w-0 rounded border border-vj-control-border bg-vj-control-bg px-1.5 text-xs text-vj-control-fg';
 
 /** Class of a range input (28 px hit area). */
-export const RANGE_CLASS = 'h-7 min-w-0 flex-1 accent-emerald-500';
+export const RANGE_CLASS = 'h-7 min-w-0 flex-1 accent-vj-meter';
 
 /** One inspector row: label column + control column (the kit FieldRow). */
 export function Row(p: {

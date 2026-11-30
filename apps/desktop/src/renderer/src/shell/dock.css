@@ -6,8 +6,8 @@
 .rr-dock {
   --dv-group-view-background-color: var(--vj-panel);
   --dv-tabs-and-actions-container-background-color: var(--vj-panel-header);
-  --dv-tabs-and-actions-container-height: 26px;
-  --dv-tabs-and-actions-container-font-size: 12px;
+  --dv-tabs-and-actions-container-height: var(--vj-size-tab);
+  --dv-tabs-and-actions-container-font-size: var(--vj-type-size-sm);
   --dv-activegroup-visiblepanel-tab-background-color: var(--vj-panel);
   --dv-activegroup-hiddenpanel-tab-background-color: var(--vj-panel-header);
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--vj-panel);
@@ -20,18 +20,18 @@
   --dv-separator-border: var(--vj-control-border);
   --dv-paneview-header-border-color: var(--vj-control-border);
   --dv-active-sash-color: var(--vj-control-border);
-  --dv-drag-over-background-color: rgb(107 114 128 / 0.35);
+  --dv-drag-over-background-color: var(--vj-surface-drop);
   --dv-drag-over-border-color: var(--vj-control-border);
   font-family: var(--vj-font-ui);
 }
 /* V01: Show targets are at least 32 px (decision 0013); the Code and Deck tabs have no close x */
 [data-ui-layout='show'] .rr-dock {
-  --dv-tabs-and-actions-container-height: 32px;
+  --dv-tabs-and-actions-container-height: var(--vj-size-control-lg);
 }
 /* U08: a closable tab in Show (e.g. Source opened from Window > Panels) has a 32 px close target */
 [data-ui-layout='show'] .rr-dock .dv-default-tab-action {
-  min-width: 32px;
-  min-height: 32px;
+  min-width: var(--vj-size-control-lg);
+  min-height: var(--vj-size-control-lg);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -46,5 +46,5 @@
   background-color: var(--vj-play-tint);
 }
 [data-playing='true'] .rr-dock .dv-groupview {
-  box-shadow: inset 0 0 0 2px var(--vj-play-frame);
+  box-shadow: inset 0 0 0 var(--vj-border-w-strong) var(--vj-play-frame);
 }

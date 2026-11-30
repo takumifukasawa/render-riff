@@ -274,7 +274,7 @@ function PaletteRow(p: {
   const tone = p.selected
     ? disabled
       ? 'bg-vj-control-bg text-vj-panel-fg-muted border-vj-control-border'
-      : 'bg-vj-control-on text-white border-transparent'
+      : 'bg-vj-control-on text-vj-control-on-fg border-transparent'
     : disabled
       ? 'text-vj-panel-fg-muted border-transparent'
       : 'text-vj-panel-fg border-transparent';

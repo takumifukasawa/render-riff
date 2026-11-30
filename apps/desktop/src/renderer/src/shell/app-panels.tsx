@@ -32,7 +32,7 @@ export function placeholderPanel(label: string): ComponentType {
   function PlaceholderPanel() {
     return (
       <div
-        className="bg-vj-panel flex h-full items-center justify-center p-3 text-xs text-neutral-400"
+        className="bg-vj-panel flex h-full items-center justify-center p-3 text-xs text-vj-panel-fg-muted"
         data-slot="panel-placeholder"
       >
         {label}

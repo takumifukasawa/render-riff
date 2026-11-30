@@ -94,7 +94,7 @@ test('Project panel review fixes (PF03): Code tab forward, reasons by keyboard, 
       const cs = getComputedStyle(el);
       return { color: cs.color, opacity: cs.opacity };
     });
-    expect(look).toEqual({ color: 'rgb(139, 139, 148)', opacity: '1' });
+    expect(look).toEqual({ color: 'rgb(146, 146, 155)', opacity: '1' });
     await notes.click();
     await editor.keyboard.press('Enter');
     await expect(status).toHaveText('notes.txt: not a file type the app uses');

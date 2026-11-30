@@ -174,6 +174,7 @@ function rings(g: CanvasRenderingContext2D, rot: RotateLayout, o: OverlayScene) 
   }
   g.beginPath();
   g.arc(rot.origin.x, rot.origin.y, 3, 0, Math.PI * 2);
+  // token-exempt: gizmo handle colour on a canvas (GIZMO_COLORS family; drawn, not CSS)
   g.fillStyle = '#ffffff';
   g.strokeStyle = GIZMO_COLORS.outline;
   g.lineWidth = 2;
@@ -220,7 +221,8 @@ function arrowHead(g: CanvasRenderingContext2D, from: V2, tip: V2, color: string
 /** C402: the locked gizmo's note, centred under its origin, on a dark plate. */
 function lockedNote(g: CanvasRenderingContext2D, at: V2, text: string) {
   g.save();
-  g.font = "12px RenderRiffSans, 'Hiragino Sans', 'Yu Gothic UI', sans-serif";
+  // token-exempt: a canvas 2D font string (cannot read CSS tokens), same stack as --vj-font-ui
+  g.font = "12px RenderRiffSans, RenderRiffSansJP, 'Hiragino Sans', 'Yu Gothic UI', sans-serif";
   g.textAlign = 'center';
   g.textBaseline = 'top';
   const w = g.measureText(text).width + 12;
@@ -308,6 +310,7 @@ export function drawOverlay(
   // the origin
   g.beginPath();
   g.arc(gz.origin.x, gz.origin.y, 2.5, 0, Math.PI * 2);
+  // token-exempt: gizmo handle colour on a canvas (GIZMO_COLORS family; drawn, not CSS)
   g.fillStyle = '#ffffff';
   g.strokeStyle = GIZMO_COLORS.outline;
   g.lineWidth = 2;

@@ -12,7 +12,7 @@ export type ChipProps = {
   tone?: ChipTone;
   tip?: string;
   testId?: string;
-  size?: 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg';
   onClick?: () => void;
   children: ReactNode;
 };
@@ -30,7 +30,7 @@ export function Chip({ tone = 'idle', tip, testId, size = 'md', onClick, childre
       {children}
     </button>
   ) : (
-    <span className="rr-chip" data-tone={tone} data-testid={testId}>
+    <span className="rr-chip" data-tone={tone} data-size={size} data-testid={testId}>
       {children}
     </span>
   );

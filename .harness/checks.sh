@@ -59,3 +59,6 @@ check fast "project skills mirrored" "for s in worktree-task dev-run; do diff -r
 
 # --- render-riff (UI01, decision 0017): no OS-native controls outside renderer/src/kit/ (allow-list shrinks in UI02 / UI03) ---
 check fast "native controls only in the kit" "node scripts/check-native-controls.mjs || { echo 'kit/ の外にネイティブコントロール（<select>・checkbox/radio/range/number・title=・<details>・window.confirm 等）が増えた。上の行の「->」にある kit の部品（renderer/src/kit/）に置き換える。scripts/native-controls-allowlist.json の数字を上げて通さない（リストは縮む一方）。docs/decisions/0017-designed-ui-kit.md'; exit 1; }"
+
+# --- render-riff (UI05, decision 0017 addendum Q132): no raw colours / px sizes / palette classes outside the tokens and the kit (allow-list shrinks in UI03) ---
+check fast "no raw colours / px sizes outside the tokens" "node scripts/check-raw-values.mjs || { echo 'トークンと kit/ の外に生の色（#hex・rgb()・Tailwind の text-red-400 や bg-[#..]）か px サイズが増えた。上の行の「->」に従い、styles/vj-tokens.css のトークン（var(--vj-...) / bg-vj-* 等）か kit の rr-* クラスに置き換える。足りない役割はトークンを足す。見た目ではなくデータ（値から作るスウォッチ色等）なら同じ行か前の行に token-exempt: 理由 のコメント。scripts/raw-values-allowlist.json の数字を上げて通さない（縮む一方）。docs/decisions/0017-designed-ui-kit.md'; exit 1; }"

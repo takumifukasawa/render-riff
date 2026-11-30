@@ -4,7 +4,7 @@
   flex: none;
   align-items: center;
   box-sizing: border-box;
-  height: var(--vj-titlebar-h);
+  height: var(--vj-size-titlebar);
   border-bottom: 1px solid var(--vj-panel-border);
   background: var(--vj-panel-header);
   color: var(--vj-panel-fg);
@@ -41,7 +41,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--vj-caption-w);
+  width: var(--vj-size-caption);
   border: 0;
   background: transparent;
   color: var(--vj-panel-fg);
@@ -51,6 +51,6 @@
   background: var(--vj-control-hover);
 }
 .rr-caption[data-kind='close']:hover {
-  background: var(--vj-caption-close-hover);
+  background: var(--vj-control-danger-hover);
   color: var(--vj-control-on-fg);
 }

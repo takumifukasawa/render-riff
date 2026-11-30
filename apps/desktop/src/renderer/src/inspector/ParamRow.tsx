@@ -128,7 +128,8 @@ function VectorControl({ row, value }: { row: ParamRowSpec; value: unknown }) {
   const { min, max, step } = sliderRange(d);
   const swatch =
     d.type === 'color'
-      ? `rgb(${shown.map((c) => Math.round(Math.min(1, c / Math.max(1, max)) * 255)).join(' ')})`
+      ? // token-exempt: a swatch colour computed from the value (data, not look)
+        `rgb(${shown.map((c) => Math.round(Math.min(1, c / Math.max(1, max)) * 255)).join(' ')})`
       : null;
   return (
     <div className="rr-vector">

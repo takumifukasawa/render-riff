@@ -50,6 +50,7 @@ export function openMonitorWindow(name: MonitorName, o: OpenMonitorOptions): Mon
   const doc = w.document;
   doc.title = monitorTitle(name);
   const body = doc.body ?? doc.documentElement.appendChild(doc.createElement('body'));
+  // token-exempt: the monitor window loads no stylesheet (a bare black page)
   body.style.cssText = 'margin:0;background:#000;overflow:hidden;';
   body.replaceChildren();
   const canvas = doc.createElement('canvas');

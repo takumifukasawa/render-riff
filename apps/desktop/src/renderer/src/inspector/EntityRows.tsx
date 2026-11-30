@@ -322,6 +322,7 @@ function colorCss(c: readonly number[]): string {
     const x = Math.min(1, Math.max(0, v));
     return Math.round((x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055) * 255);
   };
+  // token-exempt: a swatch colour computed from the value (data, not look)
   return `rgb(${enc(c[0] ?? 0)} ${enc(c[1] ?? 0)} ${enc(c[2] ?? 0)})`;
 }
 
