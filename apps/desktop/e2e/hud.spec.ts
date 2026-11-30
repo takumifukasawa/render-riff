@@ -98,7 +98,7 @@ test('toggle a lane from the HUD: alive count rises; slider = the shared throttl
     await expect(hint).toHaveCount(0);
 
     const toggle = editor.getByTestId('lane-toggle-pointcloud');
-    const slider = editor.getByTestId('lane-throttle-pointcloud');
+    const slider = editor.getByTestId('lane-throttle-pointcloud-slider');
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
     expect((await stats(page)).find((s) => s.id === 'pointcloud')?.alive ?? 0).toBe(0);
 
@@ -109,10 +109,11 @@ test('toggle a lane from the HUD: alive count rises; slider = the shared throttl
         timeout: 45_000,
       })
       .toBeGreaterThan(0);
-    await expect(slider).toHaveValue('1');
+    await expect(slider).toHaveAttribute('aria-valuenow', '1');
 
     // The slider writes the same param (a MIDI knob would write it too: last writer wins).
-    await slider.fill('0.5');
+    await slider.focus();
+    for (let i = 0; i < 5; i++) await slider.press('Shift+ArrowLeft');
     await expect
       .poll(async () => (await stats(page)).find((s) => s.id === 'pointcloud')?.throttle)
       .toBe(0.5);

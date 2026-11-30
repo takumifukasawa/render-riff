@@ -6,7 +6,7 @@
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { activateTab, clearSelection } from './ui';
+import { activateTab, chooseOption, clearSelection } from './ui';
 import { BASE_GLSL, UNDEFINED_VAR_GLSL, expect, test, type Hook } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
@@ -61,7 +61,7 @@ async function resetPanel(panel: Panel, treeWas: boolean): Promise<void> {
   const search = panel.getByTestId('project-search');
   if ((await search.count()) === 0) return;
   if ((await search.inputValue()) !== '') await search.fill('');
-  await panel.getByTestId('project-type-filter').selectOption('all');
+  await chooseOption(panel.page(), 'project-type-filter', 'all');
   await panel.locator('[data-crumb-path=""]').click();
   const tiles = panel.getByTestId('project-view-tiles');
   if ((await tiles.getAttribute('aria-pressed')) !== 'true') await tiles.click();
@@ -110,7 +110,7 @@ test('Project panel: folder tree + contents + breadcrumb; double-clicking a shad
     const scene = contents.locator('[data-file-path="scenes/main.scene.json"]');
     await expect(scene).toContainText('open');
     // RV01 (review try-out F6): an item that does nothing says why in its tooltip
-    await expect(scene).toHaveAttribute('title', /scene open in the editor/);
+    await expect(scene).toHaveAttribute('data-tip', /scene open in the editor/);
     await crumbs.locator('[data-crumb-path=""]').click();
     await expect(contents).toHaveAttribute('data-folder', '');
     // a folder item in the contents opens on a double-click (PB04, UE5); a click only selects it
@@ -245,14 +245,13 @@ test('Project panel: tree folders collapse, the view and the collapsed state are
     await expect(hit).toContainText('pb01-nest/inner');
     await expect(contents.getByRole('option')).toHaveCount(1);
     // the type filter: another type hides it, its own type keeps it
-    const filter = panel.getByTestId('project-type-filter');
-    await filter.selectOption('shader');
+    await chooseOption(panel.page(), 'project-type-filter', 'shader');
     await expect(contents.getByRole('option')).toHaveCount(0);
     await expect(contents.locator('[data-slot="project-empty"]')).toHaveText('no matches');
-    await filter.selectOption('lut');
+    await chooseOption(panel.page(), 'project-type-filter', 'lut');
     await expect(hit).toBeVisible();
     // a deeper .cube does not load as the grade LUT: greyed, the tooltip says why (RV01)
-    await expect(hit).toHaveAttribute('title', /one folder under the project/);
+    await expect(hit).toHaveAttribute('data-tip', /one folder under the project/);
 
     // the list view: name / type / modified; the choice is saved per viewer
     await panel.getByTestId('project-view-list').click();
