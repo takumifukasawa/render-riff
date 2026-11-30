@@ -144,6 +144,20 @@ export function applySceneDoc(
   return list;
 }
 
+/**
+ * Apply scene-layer ops that stay OUT of the undo history (PB07, decision 0016 Q131: a Project
+ * panel Rename rewrites references; Undo does not revert them, like UE5). All or nothing (throws
+ * `SceneOpError`, nothing changes); the undo / redo stacks are not touched. Refused while a
+ * transaction is open (the caller checks `doc.open` first). Returns the ops as applied.
+ */
+export function applySceneDocUntracked(doc: SceneDoc, ops: readonly SceneOp[]): SceneOp[] {
+  if (doc.open) throw new Error('applySceneDocUntracked: a transaction is open');
+  const list = ops.map(cloneSceneOp);
+  if (list.length === 0) return [];
+  applyLayer(doc, 'scene', list);
+  return list;
+}
+
 function pushUndo(doc: SceneDoc, tx: SceneTx): void {
   doc.undo.push(tx);
   if (doc.undo.length > doc.limit) doc.undo.splice(0, doc.undo.length - doc.limit);

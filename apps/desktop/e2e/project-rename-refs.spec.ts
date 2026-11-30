@@ -1,11 +1,13 @@
 // PB06 (decision 0016 Q124 rewrite): a Rename in the Project panel rewrites the references to the
 // renamed file, real mouse / keyboard input against the built app, in its own temp project.
 // - an SDF map used by the open scene AND by a second saved scene: both point to the new name (the
-//   open one as one undoable edit, saved by the autosave; the other by main), the object keeps
-//   the user's code under the new name (its Code tab shows it, nothing is re-created under the
-//   old name), Undo puts the open scene's reference back;
-// - a lane file with its Code tab open: the tab shows the new name and Save writes the new file
-//   (no refused Save, no re-created old file);
+//   open one saved by the autosave, NOT an undo step (PB07, Q131); the other by main), the object
+//   keeps the user's code under the new name (its Code tab shows it, nothing is re-created under
+//   the old name), the engine keeps the code it APPLIED (never saved) under the new name (PB07),
+//   Undo after the rename undoes the earlier edit only and keeps the new reference;
+// - a lane file with its Code tab open: no question (PB07: the project remembers the new file),
+//   the tab shows the new name and Save writes the new file (no refused Save, no re-created old
+//   file); the restart half is project-rename-follow.spec.ts;
 // - a rename a reference could not load (a space in a map name) is refused inline, nothing moves;
 // - a scene file that cannot be switched over is named in the panel (the partial-failure path is
 //   covered in vitest: main/project-files-rename.test.ts).
@@ -16,7 +18,7 @@ import type { Page } from '@playwright/test';
 import { defaultScene, serializeSceneFile, type Entity, type Scene } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
-import { expect, launchApp, test, type Launched } from './fixtures';
+import { expect, lastGoodFileOf, launchApp, test, type Launched } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, toLayout } from './ui';
 
@@ -30,7 +32,7 @@ const mapOfScene = (text: string) =>
     (e) => (e.actor.data as { map?: string }).map,
   );
 
-test('Rename rewrites references: an SDF map in the open and a second saved scene (Undo restores the open one), a lane file with its Code tab open', async () => {
+test('Rename rewrites references: an SDF map in the open and a second saved scene (not undoable, the applied code moves), a lane file with its Code tab open', async () => {
   test.setTimeout(300_000);
   const tmp = mkdtempSync(join(tmpdir(), 'rr-e2e-pb06-'));
   const root = seedSketchRoot(join(tmp, 'show'));
@@ -81,6 +83,23 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
       )
       .toBe(1);
     const depth0 = (await state(editor)).undoDepth ?? 0;
+    // PB07: code applied to the engine and never saved (Cmd+Enter without Cmd+S)
+    const APPLIED = `${MAP}// pb07-applied-unsaved\n`;
+    expect(
+      (
+        await editor.evaluate(([id, t]) => window.__renderRiffTest!.functions!.apply(id!, t!), [
+          'sdf.pb06-map',
+          APPLIED,
+        ] as const)
+      ).status,
+    ).toBe('applied');
+    const lastGood = lastGoodFileOf(userData, root);
+    const lastGoodSources = () =>
+      existsSync(lastGood)
+        ? (JSON.parse(readFileSync(lastGood, 'utf8')) as { sources: Record<string, string> })
+            .sources
+        : {};
+    await expect.poll(() => lastGoodSources()['sdf.pb06-map'], { timeout: 15_000 }).toBe(APPLIED);
     // the SDF pass draws it (stage 3 view on)
     await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
@@ -115,10 +134,10 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
     expect(
       mapOfScene(readFileSync(join(root, 'scenes', 'pb06-second.scene.json'), 'utf8')),
     ).toEqual(['pb06-renamed.glsl']);
-    // the open scene: in memory as ONE undo step, then written by the autosave
+    // the open scene: in memory but NOT an undo step (PB07, Q131), then written by the autosave
     const open = (await state(editor)).scene.entities.find((e) => e.actor.type === 'sdf')!;
     expect(open.actor.data['map']).toBe('pb06-renamed.glsl');
-    expect((await state(editor)).undoDepth).toBe(depth0 + 1);
+    expect((await state(editor)).undoDepth).toBe(depth0);
     await expect
       .poll(() => mapOfScene(readFileSync(join(root, 'scenes', 'main.scene.json'), 'utf8')), {
         timeout: 15_000,
@@ -147,12 +166,31 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
     await editor.waitForTimeout(1500); // a fallback re-creation of the old name would show by now
     expect(existsSync(join(root, 'sdf', 'pb06-map.glsl'))).toBe(false);
 
-    // Undo puts the open scene's reference back (one step; the file stays renamed)
+    // PB07: the engine keeps the code it APPLIED (never saved) under the new name; the old slot's
+    // code is gone (last-good is keyed by function id)
+    await expect
+      .poll(() => lastGoodSources()['sdf.pb06-renamed'], { timeout: 15_000 })
+      .toBe(APPLIED);
+    expect(lastGoodSources()['sdf.pb06-map']).toBeUndefined();
+    // PB07 (Q131): Undo after the rename keeps the new reference. An edit made AFTER the rename
+    // is undone; the reference rewrite is not in the history.
+    await editor.evaluate(
+      (id) =>
+        window.__renderRiffTest!.scene!.apply!([
+          { op: 'set', id, path: ['transform', 't', 0], value: 3 },
+        ]),
+      open.id,
+    );
+    expect((await state(editor)).undoDepth).toBe(depth0 + 1);
     await undo(editor);
-    expect(
-      (await state(editor)).scene.entities.find((e) => e.id === open.id)!.actor.data['map'],
-    ).toBe('pb06-map.glsl');
+    const afterUndo = (await state(editor)).scene.entities.find((e) => e.id === open.id)!;
+    expect(afterUndo.transform.t[0]).toBe(0);
+    expect(afterUndo.actor.data['map']).toBe('pb06-renamed.glsl');
     expect((await state(editor)).undoDepth).toBe(depth0);
+    await expect
+      .poll(async () => (await page.evaluate(() => window.__renderRiffStage3!.sdf())).maps)
+      .toEqual(['pb06-renamed.glsl']);
+    expect(existsSync(join(root, 'sdf', 'pb06-map.glsl'))).toBe(false);
 
     // ---- a lane file with its Code tab open: the tab follows the new name, Save writes it ----
     await editor.evaluate(() =>
@@ -171,10 +209,9 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
     await editor.keyboard.press('F2');
     await input.fill('step.glsl');
     await input.press('Enter');
-    // the one honest question: a fixed function follows for this session only
-    await expect(confirm).toContainText('follows the new name in this session only');
-    await panel.getByTestId('project-confirm-ok').click();
+    // PB07 (Q130): no question any more (the project remembers the file), no session-only warning
     await expect(input).toHaveCount(0);
+    await expect(confirm).toHaveCount(0);
     await expect(status).toContainText(
       'Renamed vfx-pointcloud/update.glsl to vfx-pointcloud/step.glsl',
     );

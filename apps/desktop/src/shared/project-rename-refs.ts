@@ -55,6 +55,9 @@ export function sdfMapOfPath(path: string): string | null {
   return isSdfMapFile(file) ? file : null;
 }
 
+/** The stage-1 free-particles function (renderer app-functions.ts): its file cannot move. */
+const FREE_PARTICLES_FILE_ID = 'free-particles.acceleration';
+
 /** One scene value that follows the rename. */
 export type RefChange = {
   /** The entity (`id`) and its name (for messages). */
@@ -158,6 +161,12 @@ export type RenameRefsReport = {
   failed: { scene: string; reason: string }[];
   /** Scenes that could not be read (so maybe still refer to the item), or the scan limits hit. */
   notChecked: string | null;
+  /**
+   * PB07 (Q130): the fixed functions (lane / field / post / material) whose file the rename moved,
+   * written to `project.json` (`settings.functionFiles`) so they keep using it after a restart;
+   * `problem` = the map could not be written (they then follow for this session only).
+   */
+  functionFiles: { moved: string[]; problem: string | null };
 };
 
 export type ProjectRenameResult =
@@ -169,6 +178,7 @@ export const noRenameRefs = (): RenameRefsReport => ({
   openReferrers: [],
   failed: [],
   notChecked: null,
+  functionFiles: { moved: [], problem: null },
 });
 
 /**
@@ -184,7 +194,12 @@ export function functionRenameProblem(
     const path = `${f.sketch}/${f.file}`;
     const to = renamedPath(path, item);
     if (to === null) continue;
-    const ok = f.id.startsWith('sdf.') ? sdfMapOfPath(to) !== null : isSketchFilePath(to);
+    // PB07: the free-particles function's file is not in the project's function file map
+    if (f.id === FREE_PARTICLES_FILE_ID)
+      return `${path} is the file of ${f.label}: it cannot be renamed (the app always reads it there)`;
+    const ok = f.id.startsWith('sdf.')
+      ? sdfMapOfPath(to) !== null
+      : isSketchFilePath(to) && to.endsWith('.glsl');
     if (!ok)
       return (
         `${path} is the file of ${f.label}: its new path ${to} could not be loaded ` +

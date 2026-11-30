@@ -553,8 +553,8 @@ describe('renameFileRefs (PB06: the open scene follows a Project panel rename)',
   const mapOf = (s: Scene, id: string) => (byId(s, id).actor.data as { map: string }).map;
   const item = { from: 'sdf/a.glsl', to: 'sdf/b.glsl' };
 
-  it('rewrites every reference as ONE undo step; Undo puts the old name back', () => {
-    const { store } = make(
+  it('PB07 (Q131): rewrites every reference OUTSIDE the undo history; Undo / Redo do not touch it', () => {
+    const { store, changes } = make(
       scene(
         sdfEntity('x', 'X', 'a.glsl'),
         sdfEntity('y', 'Y', 'a.glsl'),
@@ -567,12 +567,24 @@ describe('renameFileRefs (PB06: the open scene follows a Project panel rename)',
       mapOf(store.doc.scene, 'y'),
       mapOf(store.doc.scene, 'z'),
     ]).toEqual(['b.glsl', 'b.glsl', 'c.glsl']);
-    expect(undoEditorScene(store)).not.toBeNull();
-    expect([mapOf(store.doc.scene, 'x'), mapOf(store.doc.scene, 'y')]).toEqual([
-      'a.glsl',
-      'a.glsl',
-    ]);
+    // no undo step, no redo; the output and the autosave still hear about it
+    expect(store.doc.undo).toHaveLength(0);
     expect(canUndoEditorScene(store)).toBe(false);
+    expect(undoEditorScene(store)).toBe(false);
+    expect(changes.map((c) => c.kind)).toEqual(['ops', 'commit']);
+    expect(mapOf(store.doc.scene, 'x')).toBe('b.glsl');
+  });
+
+  it('PB07: earlier edits stay undoable and keep their history; undoing them leaves the reference alone', () => {
+    const { store } = make(scene(sdfEntity('x', 'X', 'a.glsl')));
+    expect(setEntityValue(store, 'x', ['transform', 't', 0], 5)).toBe(true);
+    expect(renameFileRefs(store, item)).toEqual({ ok: true, count: 1 });
+    expect(store.doc.undo).toHaveLength(1); // the position edit only
+    expect(undoEditorScene(store)).toBe(true);
+    expect(byId(store.doc.scene, 'x').transform.t[0]).toBe(0);
+    expect(mapOf(store.doc.scene, 'x')).toBe('b.glsl');
+    expect(redoEditorScene(store)).toBe(true);
+    expect(mapOf(store.doc.scene, 'x')).toBe('b.glsl');
   });
 
   it('nothing refers to it: no edit, no undo step', () => {

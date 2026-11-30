@@ -50,11 +50,17 @@ import type {
 } from 'react';
 import { PANEL_IDS } from '../../../shared/panels';
 import { isWithin, joinPath, parentPath } from '../../../shared/project-files';
-import { functionRenameProblem, type RenamedItem } from '../../../shared/project-rename-refs';
+import {
+  functionRenameProblem,
+  sdfMapOfPath,
+  type RenamedItem,
+} from '../../../shared/project-rename-refs';
 import type { ProjectTreeListing } from '../../../shared/project-tree';
 import { getSourceStore, refreshRecordingsSourceStore, useSource } from '../capture/source-store';
+import { getEngineClient } from '../host/engine-client';
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import {
+  fixedFunctionFiles,
   followRenamedFunctions,
   getFunctionRegistry,
   getFunctionSessions,
@@ -603,7 +609,7 @@ export function ProjectPanel({
       runOp(async () => {
         // the open scene's file is written first, so what main reads and switches is current
         await flushEditorScene();
-        const r = await files.rename(ed.path, ed.value);
+        const r = await files.rename(ed.path, ed.value, fixedFunctionFiles(getFunctionRegistry()));
         if (!r.ok) {
           setEditing({ ...ed, problem: r.reason });
           renameRef.current?.focus();
@@ -615,12 +621,29 @@ export function ProjectPanel({
         const open = store ? renameFileRefs(store, to) : { ok: true as const, count: 0 };
         if (open.ok && open.count > 0) await flushEditorScene();
         // the Code tabs follow the new file name (no refused Save, nothing re-created)
-        for (const f of followRenamedFunctions(getFunctionRegistry(), getFunctionSessions(), to))
+        const followed = followRenamedFunctions(getFunctionRegistry(), getFunctionSessions(), to);
+        for (const f of followed)
           appendConsoleLog(getConsoleLog(), {
             level: 'info',
             source: 'file',
             message: `${f.label}: follows ${f.from} -> ${f.to}`,
           });
+        // PB07: an SDF map the engine runs moves to its new slot with the text it APPLIED (saved
+        // or not), and the old slot is freed (MAX_SDF_MAP_FILES); the scene's references went first
+        for (const f of followed) {
+          const from = sdfMapOfPath(f.from);
+          const next = sdfMapOfPath(f.to);
+          if (from !== null && next !== null && from !== next)
+            await getEngineClient()
+              .request('sdf.rename', { from, to: next })
+              .catch((e: unknown) =>
+                appendConsoleLog(getConsoleLog(), {
+                  level: 'warn',
+                  source: 'file',
+                  message: `${f.label}: the engine could not move its applied code (${String(e)})`,
+                }),
+              );
+        }
         const out = renameOutcome({
           from: to.from,
           to: to.to,

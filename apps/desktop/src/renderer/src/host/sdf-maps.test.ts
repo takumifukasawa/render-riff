@@ -9,6 +9,7 @@ import {
   applySdfMaps,
   createSdfMaps,
   disposeSdfMaps,
+  releaseSdfMap,
   statsSdfMaps,
   swapSdfMaps,
   syncSdfMaps,
@@ -75,6 +76,7 @@ function setup(
       }
       return `// ${file}\nfloat map(vec3 p) { return length(p) - 0.5; }\n`;
     },
+    functionFiles: async () => ({}),
     save: async () => {},
     onExternalChange: () => () => {},
   };
@@ -164,6 +166,22 @@ describe('SDF map files: limit and retries (R411, review 4b A3 / F4)', () => {
     expect(() => applySdfMaps(t.maps, 'sdf.extra', 'float map(vec3 p) { return 1.0; }')).toThrow(
       /too many SDF map files/,
     );
+  });
+
+  it('PB07: a long session of renames never fills the slots (releaseSdfMap frees the old one)', async () => {
+    const t = setup({ loadCap: MAX_SDF_MAP_FILES });
+    let current = 'r0.glsl';
+    syncSdfMaps(t.maps, [current]);
+    await vi.waitFor(() => expect(t.compiled).toHaveLength(1));
+    for (let i = 1; i <= MAX_SDF_MAP_FILES * 2; i++) {
+      expect(releaseSdfMap(t.maps, current)).toBe(true);
+      current = `r${i}.glsl`;
+      syncSdfMaps(t.maps, [current]);
+    }
+    await tick();
+    expect(statsSdfMaps(t.maps).files.map((f) => f.file)).toEqual([current]);
+    expect(statsSdfMaps(t.maps).overLimit).toEqual([]);
+    expect(releaseSdfMap(t.maps, 'nothing.glsl')).toBe(false);
   });
 
   it('a file read error is reported on the function and retried after a backoff, not on every scene change', async () => {

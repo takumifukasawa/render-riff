@@ -3,6 +3,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { setFunctionFiles } from './editor/functions/app-functions';
 import { bootEditor } from './host/editor-boot';
 import { getEngineClient } from './host/engine-client';
 import { bootEditorScene } from './scene/scene-boot';
@@ -28,8 +29,17 @@ bootGameTab();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');
-createRoot(root).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+// PB07 (Q130): the project's function file map is in place before the functions are built (the
+// App creates the registry on its first render)
+void (async () => {
+  try {
+    setFunctionFiles(await window.api?.sketch.functionFiles());
+  } catch (e) {
+    console.warn('[functions] cannot read the project function file map:', e);
+  }
+  createRoot(root).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+})();

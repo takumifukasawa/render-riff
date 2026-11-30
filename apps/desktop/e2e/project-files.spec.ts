@@ -45,6 +45,9 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
   const { editor } = hook;
   const root = hook.sketchRoot;
   const work = join(root, 'pb02');
+  // PB07: a lane-file rename writes project.json (the function file map); the shared sample
+  // project's file is put back at the end (project-folder.spec.ts expects it untouched)
+  const projectJson = readFileSync(join(root, 'project.json'), 'utf8');
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work);
   writeFileSync(join(work, 'notes.txt'), 'x');
@@ -175,17 +178,25 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
     await expect(menu.getByTestId('project-menu-reveal')).toBeEnabled();
     await editor.keyboard.press('Escape');
 
-    // a file a lane uses: Rename asks once (PB06: the Code tab follows for this session only);
-    // Cancel renames nothing
+    // a file a lane uses: PB07 (Q130): Rename asks nothing (the project remembers the new file
+    // name in project.json); rename it back so the shared app is left as it was
     await tree.locator('[data-tree-path="vfx-pointcloud"]').click();
     await item('vfx-pointcloud/update.glsl').focus();
     await editor.keyboard.press('F2');
     await input.fill('renamed.glsl');
     await input.press('Enter');
-    await expect(confirm).toContainText('follows the new name in this session only');
-    await panel.getByTestId('project-confirm-cancel').click();
-    await expect(input).toBeFocused();
-    await input.press('Escape');
+    await expect(input).toHaveCount(0);
+    await expect(confirm).toHaveCount(0);
+    await expect(panel.locator('[data-slot="project-op-status"]')).toContainText(
+      'Renamed vfx-pointcloud/update.glsl to vfx-pointcloud/renamed.glsl',
+    );
+    expect(existsSync(join(root, 'vfx-pointcloud', 'update.glsl'))).toBe(false);
+    expect(existsSync(join(root, 'vfx-pointcloud', 'renamed.glsl'))).toBe(true);
+    await item('vfx-pointcloud/renamed.glsl').focus();
+    await editor.keyboard.press('F2');
+    await input.fill('update.glsl');
+    await input.press('Enter');
+    await expect(input).toHaveCount(0);
     expect(existsSync(join(root, 'vfx-pointcloud', 'update.glsl'))).toBe(true);
     expect(existsSync(join(root, 'vfx-pointcloud', 'renamed.glsl'))).toBe(false);
 
@@ -215,6 +226,7 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
     rmSync(sdfRenamed, { force: true });
     rmSync(otherScene, { force: true });
     if (sdfDirMade) rmSync(join(root, 'sdf'), { recursive: true, force: true });
+    writeFileSync(join(root, 'project.json'), projectJson);
     if ((await menu.count()) > 0) await editor.keyboard.press('Escape');
     if ((await input.count()) > 0) await input.press('Escape');
     rmSync(work, { recursive: true, force: true });

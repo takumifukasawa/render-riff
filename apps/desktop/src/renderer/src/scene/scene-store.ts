@@ -10,6 +10,7 @@
 import {
   adoptPlaySceneDoc,
   applySceneDoc,
+  applySceneDocUntracked,
   beginPlaySceneDoc,
   beginSceneTx,
   cancelSceneTx,
@@ -80,6 +81,20 @@ export function applyEditorScene(
   const applied = applySceneDoc(s.doc, ops, layer, label);
   if (applied.length > 0) emit(s, { kind: 'ops', layer, ops: applied });
   if (layer === 'scene' && !s.doc.open && applied.length > 0) emit(s, { kind: 'commit' });
+  return applied;
+}
+
+/**
+ * PB07 (Q131): apply scene-layer ops outside the undo history (a Project panel Rename's reference
+ * rewrite). The output window gets the ops and the autosave a commit, like any edit; Undo / Redo
+ * stay as they were. Throws `SceneOpError` (nothing changes) or when a transaction is open.
+ */
+export function applyEditorSceneUntracked(s: EditorScene, ops: readonly SceneOp[]): SceneOp[] {
+  const applied = applySceneDocUntracked(s.doc, ops);
+  if (applied.length > 0) {
+    emit(s, { kind: 'ops', layer: 'scene', ops: applied });
+    emit(s, { kind: 'commit' });
+  }
   return applied;
 }
 

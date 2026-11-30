@@ -898,6 +898,41 @@ describe('engine service last-good restore (R401)', () => {
     expect(lg.saved.at(-1)!.restoring).toBeUndefined();
   });
 
+  it('PB07: sdf.rename frees the old slot once the scene stopped using the file; the new file loads', async () => {
+    const lg = deferredLastGood({ version: 1, sources: {}, params: {}, scene: sdfScene });
+    const sk = sdfSketch();
+    const s = setup({ ok: true, lastGood: lg.api, sketch: sk.api });
+    lg.release();
+    ready(s);
+    await s.service.restored;
+    frame(s);
+    await vi.waitFor(() => expect(sk.loads).toEqual(['sdf/sphere.glsl']));
+    // the scene still uses the file: nothing moves (the editor rewrites the references first)
+    expect(await s.client.request('sdf.rename', { from: 'sphere.glsl', to: 'ball.glsl' })).toEqual({
+      moved: false,
+    });
+    expect(s.service.sdfMaps()?.files.map((f) => f.file)).toEqual(['sphere.glsl']);
+    const renamed = structuredClone(sdfScene.scene) as unknown as {
+      entities: { actor: { data: { map: string } } }[];
+    };
+    renamed.entities[0]!.actor.data.map = 'ball.glsl';
+    s.client.send({
+      type: 'sceneDoc.snapshot',
+      name: 'main',
+      seq: 0,
+      scene: renamed as never,
+      runtime: { version: 4, entities: [] } as never,
+    });
+    await tick();
+    await s.client.request('sdf.rename', { from: 'sphere.glsl', to: 'ball.glsl' });
+    frame(s);
+    await vi.waitFor(() => expect(sk.loads).toEqual(['sdf/sphere.glsl', 'sdf/ball.glsl']));
+    // the old slot is gone (MAX_SDF_MAP_FILES), the old file is never read again
+    expect(s.service.sdfMaps()?.files.map((f) => f.file)).toEqual(['ball.glsl']);
+    for (let i = 0; i < 5; i++) await tick();
+    expect(sk.loads).toEqual(['sdf/sphere.glsl', 'sdf/ball.glsl']);
+  });
+
   it('a restore that never ran (engine not ready in time) does not block the SDF auto-load', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {

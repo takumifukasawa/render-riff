@@ -44,8 +44,13 @@ export function createProjectFilesApi(ipc: IpcRenderer): ProjectFilesApi {
   return {
     newFolder: (parent) => ipc.invoke(CHANNELS.projectFilesNewFolder, parent) as R,
     newShader: (parent) => ipc.invoke(CHANNELS.projectFilesNewShader, parent) as R,
-    rename: (path, name) =>
-      ipc.invoke(CHANNELS.projectFilesRename, path, name) as Promise<ProjectRenameResult>,
+    rename: (path, name, functions) =>
+      ipc.invoke(
+        CHANNELS.projectFilesRename,
+        path,
+        name,
+        functions,
+      ) as Promise<ProjectRenameResult>,
     trash: (paths) => ipc.invoke(CHANNELS.projectFilesTrash, paths) as Promise<ProjectTrashResult>,
     reveal: (target) => ipc.invoke(CHANNELS.projectFilesReveal, target) as R,
     copyPath: (target, absolute) =>

@@ -36,6 +36,7 @@ import {
 } from '@render-riff/render-graph/standard';
 import { isSdfMapFile, SDF_MAP_SKETCH } from '@render-riff/scene';
 import { effectForLane } from '@render-riff/vfx';
+import { sanitizeFunctionFiles, type FunctionFiles } from '../../../../shared/function-files';
 import {
   renamedPath,
   sdfMapOfPath,
@@ -272,16 +273,89 @@ export function followRenamedFunctions(
   return out;
 }
 
-/** One function per configured lane. */
+/**
+ * PB07 (Q130): the project's function file map (`settings.functionFiles`, read by main). A fixed
+ * function (lane / field / post / material) listed here uses that file instead of its built-in
+ * path. Set once per window before the functions are built (the editor's boot, the stage-3
+ * loaders); a function without an entry keeps its default, so an older project is unchanged.
+ */
+let functionFiles: FunctionFiles = {};
+
+export function setFunctionFiles(raw: unknown): void {
+  functionFiles = sanitizeFunctionFiles(raw);
+}
+
+/** `fn` reading / writing the file the project map gives it (`fn` itself when the map has no usable entry for it). */
+export function mappedFunction(fn: EditableFunction): EditableFunction {
+  const path = functionFiles[fn.id];
+  if (path === undefined) return fn;
+  const [sketch, file] = path.split('/');
+  return sketch === undefined || file === undefined ? fn : { ...fn, sketch, file };
+}
+
+/** Register the fixed function with its mapped file; a clash with another file falls back to the default. */
+function registerFixed(registry: FunctionRegistry, fn: EditableFunction): void {
+  try {
+    registerFunctionRegistry(registry, mappedFunction(fn));
+  } catch (e) {
+    if (mappedFunction(fn) === fn) throw e;
+    console.warn(
+      `[functions] ${fn.id}: the project's file map is not usable, using the default`,
+      e,
+    );
+    registerFunctionRegistry(registry, fn);
+  }
+}
+
+/**
+ * The path each fixed function (lane / field / post / material) uses now, `<sketch>/<file>`: what
+ * a Rename sends main so it can write the moved ones into the map. The SDF map functions (their
+ * file is their identity) and the free-particles function (no map) are not in it.
+ */
+export function fixedFunctionFiles(registry: FunctionRegistry): FunctionFiles {
+  const out: FunctionFiles = {};
+  for (const f of registry.fns)
+    if (!f.id.startsWith('sdf.') && f.id !== FREE_PARTICLES_FUNCTION_ID)
+      out[f.id] = `${f.sketch}/${f.file}`;
+  return out;
+}
+
+/** One function per configured lane (with its mapped file). */
 export function laneFunctions(config = appLaneConfig(), route?: FunctionRoute): EditableFunction[] {
   return config.lanes.map((entry) => {
     const e = effectForLane(entry);
-    return laneFunction(e.def.id, e.def.name, e.def.update.source, route);
+    return mappedFunction(laneFunction(e.def.id, e.def.name, e.def.update.source, route));
   });
 }
 
 let registry: FunctionRegistry | null = null;
 let sessions: FunctionSessions | null = null;
+
+type FreeFunction = {
+  apply?: (text: string) => Promise<ApplyOutcome> | undefined;
+  defaultText: () => string;
+  route?: FunctionRoute;
+};
+
+/** A new registry holding every fixed function (the app-wide one is `getFunctionRegistry`). */
+export function createAppFunctionRegistry(free: FreeFunction): FunctionRegistry {
+  const route = free.route;
+  const fresh = createFunctionRegistry();
+  const freeFn = freeParticlesFunction(free.apply ?? (() => undefined), free.defaultText);
+  registerFunctionRegistry(
+    fresh,
+    route ? { ...freeFn, apply: (text) => route(FREE_PARTICLES_FUNCTION_ID, text) } : freeFn,
+  );
+  for (const entry of appLaneConfig().lanes) {
+    const e = effectForLane(entry);
+    registerFixed(fresh, laneFunction(e.def.id, e.def.name, e.def.update.source, route));
+  }
+  registerFixed(fresh, fieldFunction(undefined, route));
+  registerFixed(fresh, postGradeFunction(route));
+  registerFixed(fresh, postFullPassFunction(route));
+  registerFixed(fresh, sceneSurfaceFunction(route));
+  return fresh;
+}
 
 /**
  * The app-wide registry. First use registers the stage-1 function (`free.apply` = the Engine's
@@ -289,25 +363,10 @@ let sessions: FunctionSessions | null = null;
  * `free.route` EVERY function applies through it instead (the UI: the engine-side dispatch over
  * the protocol, host/engine-service.ts).
  */
-export function getFunctionRegistry(free?: {
-  apply?: (text: string) => Promise<ApplyOutcome> | undefined;
-  defaultText: () => string;
-  route?: FunctionRoute;
-}): FunctionRegistry {
+export function getFunctionRegistry(free?: FreeFunction): FunctionRegistry {
   if (!registry) {
     if (!free) throw new Error('getFunctionRegistry: first call must supply the stage-1 function');
-    const route = free.route;
-    registry = createFunctionRegistry();
-    const freeFn = freeParticlesFunction(free.apply ?? (() => undefined), free.defaultText);
-    registerFunctionRegistry(
-      registry,
-      route ? { ...freeFn, apply: (text) => route(FREE_PARTICLES_FUNCTION_ID, text) } : freeFn,
-    );
-    for (const fn of laneFunctions(undefined, route)) registerFunctionRegistry(registry, fn);
-    registerFunctionRegistry(registry, fieldFunction(undefined, route));
-    registerFunctionRegistry(registry, postGradeFunction(route));
-    registerFunctionRegistry(registry, postFullPassFunction(route));
-    registerFunctionRegistry(registry, sceneSurfaceFunction(route));
+    registry = createAppFunctionRegistry(free);
   }
   return registry;
 }

@@ -283,20 +283,18 @@ export function renameProblem(
 }
 
 /**
- * PB06 (Q124 rewrite): the question asked before a Rename, or null when the rename can simply
- * run (references are rewritten: that is reported afterwards, not asked). Asked only when
- * something is NOT certain: the editable function files (lanes, field, post, material) follow
- * the new name for this session only (the app does not remember the new file name of a fixed
- * function yet: after a restart it reads the old path again), and a scene that could not be
- * read (`incomplete`) may still use the old name. The question names the references it updates.
+ * PB06 / PB07 (Q124 rewrite, Q130): the question asked before a Rename, or null when the rename
+ * can simply run (references are rewritten and the editable functions' files follow, persisted in
+ * project.json: that is reported afterwards, not asked). Asked only when something is NOT
+ * certain: a scene that could not be read (`incomplete`) may still use the old name. The question
+ * names the references it updates.
  */
 export function renameWarning(
   path: string,
   refs: readonly FileRef[],
   incomplete: string | null = null,
 ): string | null {
-  const fns = refs.filter((r) => r.function === true && isWithin(r.path, path));
-  if (fns.length === 0 && incomplete === null) return null;
+  if (incomplete === null) return null;
   const by = referencesTo(
     path,
     refs.filter((r) => r.function !== true),
@@ -306,14 +304,9 @@ export function renameWarning(
     parts.push(
       `${by.length} reference${by.length === 1 ? '' : 's'} to ${path} will be updated: ${by.join(', ')}.`,
     );
-  if (fns.length > 0)
-    parts.push(
-      `${[...new Set(fns.map((f) => f.by.replace(/ \(function\)$/, '')))].join(', ')} follow${fns.length === 1 ? 's' : ''} the new name in this session only: after the app restarts ${fns.length === 1 ? 'it reads' : 'they read'} ${[...new Set(fns.map((f) => f.path))].join(', ')} again.`,
-    );
-  if (incomplete !== null)
-    parts.push(
-      `Not every scene could be checked (${incomplete}): a scene that was not read keeps the old name.`,
-    );
+  parts.push(
+    `Not every scene could be checked (${incomplete}): a scene that was not read keeps the old name.`,
+  );
   return parts.join(' ');
 }
 
@@ -355,6 +348,10 @@ export function renameOutcome(i: {
       problems.push(
         `scene "${n}" uses ${i.from} but is not the scene this editor has open: it was not updated.`,
       );
+  if (r?.functionFiles.problem)
+    problems.push(
+      `The project's function file map could not be written (${r.functionFiles.problem}): the renamed function file follows the new name for this session only.`,
+    );
   if (r?.notChecked)
     problems.push(
       `Not every scene could be checked (${r.notChecked}): one that was not read keeps the old name.`,
