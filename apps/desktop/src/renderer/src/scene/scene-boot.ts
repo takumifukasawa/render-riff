@@ -11,11 +11,15 @@ import {
   createSceneAutosave,
   disposeSceneAutosave,
   flushSceneAutosave,
+  sceneAutosaveFailed,
   type SceneAutosave,
 } from './scene-autosave';
+import { showSceneError } from './scene-notice';
 import {
+  cancelEditorScene,
   clearRuntimeEditorScene,
   createEditorScene,
+  editorSceneBusy,
   loadEditorScene,
   type EditorScene,
 } from './scene-store';
@@ -102,21 +106,57 @@ function reportLoad(loaded: SceneLoadResult): void {
   if (loaded.problem)
     console.warn(`[scene] ${loaded.name}: ${loaded.problem}; started from ${loaded.origin}`);
   const entry = sceneLoadEntry(loaded);
-  if (entry) appendConsoleLog(getConsoleLog(), entry);
+  if (!entry) return;
+  appendConsoleLog(getConsoleLog(), entry);
+  // PF02 F3: edits that will not be saved are said in the editor, not only in the Console
+  if (entry.level === 'error') showSceneError(entry.message);
 }
 
 /**
- * PB03: put another loaded scene into the page (scene-open.ts runs the order before this: Play
- * stopped, the old scene flushed). The store resets (undo history and runtime layer cleared; the
- * sync sends the output a snapshot of the new name), the old autosave is dropped and the new
- * scene gets its own (none for an unreadable file, like at boot). False before the page's scene
- * loaded.
+ * PF02 C2: save the page scene's pending edits now; true when the write succeeded (or nothing was
+ * pending, or this page has no autosave). An edit made while the write was in flight is NOT a
+ * failure: it is saved by the next flush (the switch flushes again, `openLoadedEditorScene`).
+ */
+export async function flushEditorScene(): Promise<boolean> {
+  const a = current?.autosave;
+  if (!a) return true;
+  await flushSceneAutosave(a);
+  return !sceneAutosaveFailed(a);
+}
+
+/**
+ * PF02 C1: the old scene's last flush right before the switch (the save IPC leaves synchronously,
+ * so an edit made while `scene:load` ran reaches the old file; main serialises per file). A drag
+ * opened meanwhile goes dead with the switch: it is cancelled first, never saved half-way (C3).
+ * A failure here is said in the editor: the old scene is gone from the page by then.
+ */
+function retireAutosave(rt: EditorSceneRuntime): void {
+  const old = rt.autosave;
+  if (editorSceneBusy(rt.store)) cancelEditorScene(rt.store);
+  rt.autosave = null; // the reset below must not arm the old one
+  if (!old) return;
+  const name = old.store.name;
+  const last = old.pending ? flushSceneAutosave(old) : null;
+  disposeSceneAutosave(old);
+  void last?.then(() => {
+    if (!sceneAutosaveFailed(old)) return;
+    const message = `the last edits of scene ${name} could not be saved (see the Console)`;
+    appendConsoleLog(getConsoleLog(), { level: 'error', source: 'file', message });
+    showSceneError(message);
+  });
+}
+
+/**
+ * PB03: put another loaded scene into the page (scene-open.ts runs the order before this: the
+ * old scene flushed, Play stopped). The old autosave saves what was edited since (PF02 C1) and is
+ * dropped; the store resets (undo history and runtime layer cleared; the sync sends the output a
+ * snapshot of the new name) and the new scene gets its own autosave (none for an unreadable file,
+ * like at boot). False before the page's scene loaded.
  */
 export function openLoadedEditorScene(loaded: SceneLoadResult): boolean {
   const rt = current;
   if (!rt) return false;
-  if (rt.autosave) disposeSceneAutosave(rt.autosave);
-  rt.autosave = null; // the reset below must not arm the old one
+  retireAutosave(rt);
   reportLoad(loaded);
   loadEditorScene(rt.store, loaded.name, loaded.scene);
   rt.autosave = autosaveFor(rt.store, loaded);

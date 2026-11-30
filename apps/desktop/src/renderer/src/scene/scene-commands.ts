@@ -13,22 +13,37 @@ import { getPlayController } from '../play/play-boot';
 import { runPlayController } from '../play/play-controller';
 import { isPlaying } from '../play/play-mode';
 import { getAppSelection, setSelection } from '../selection/selection';
-import { flushSceneAutosave } from './scene-autosave';
-import { getEditorScene, openLoadedEditorScene } from './scene-boot';
+import { openPalette, subscribePalette, getPaletteState } from '../palette/palette-host';
+import { SCENE_MENU_COMMANDS } from '../../../shared/project-switch';
+import { flushEditorScene, getEditorScene, openLoadedEditorScene } from './scene-boot';
+import { askScene, clearSceneError, getSceneNotices, showSceneError } from './scene-notice';
 import {
   createSceneFlowGuard,
   newSceneNameProblem,
   runNewScene,
   runSceneOpen,
+  sceneFlowTarget,
   scenePathOfName,
+  subscribeSceneFlow,
   type SceneOpenDeps,
   type SceneOpenResult,
 } from './scene-open';
+import { BUSY_REASON } from './scene-refusals';
+import { editorSceneBusy } from './scene-store';
 import { useEditorScene } from './use-editor-scene';
 
-export const SCENE_COMMANDS = { open: 'scene.open', new: 'scene.new' } as const;
+/** PF02 F8: the File menu runs these too (shared with main). */
+export const SCENE_COMMANDS = SCENE_MENU_COMMANDS;
 
 const pageGuard = createSceneFlowGuard();
+
+/**
+ * PF02 C6: the scene this page is opening now (null: none). The Project panel can mark the item /
+ * ignore repeats with it; `subscribeSceneOpenInFlight` hears every start and end.
+ */
+export const sceneOpenInFlight = (): string | null => sceneFlowTarget(pageGuard);
+export const subscribeSceneOpenInFlight = (cb: () => void): (() => void) =>
+  subscribeSceneFlow(pageGuard, cb);
 
 /** The page's real Play controller, scene autosave and store behind the open flow. */
 export function pageSceneOpenDeps(): SceneOpenDeps {
@@ -39,15 +54,16 @@ export function pageSceneOpenDeps(): SceneOpenDeps {
   };
   return {
     current: () => getEditorScene()?.store.name ?? null,
-    playing: () => isPlaying(getPlayController().state),
-    stop: () => void runPlayController(getPlayController(), 'stop'),
-    flushScene: async () => {
-      const a = getEditorScene()?.autosave;
-      if (!a) return true;
-      await flushSceneAutosave(a);
-      return !a.pending; // a failed write leaves it pending
+    busy: () => {
+      const s = getEditorScene()?.store;
+      return s && editorSceneBusy(s) ? BUSY_REASON : null;
     },
-    confirm: (m) => window.confirm(m),
+    playing: () => isPlaying(getPlayController().state),
+    // C4: the snapshot of the other scene restarts the output (once)
+    stop: () => void runPlayController(getPlayController(), 'stop', { restartOutput: false }),
+    flushScene: flushEditorScene,
+    confirm: askScene, // F3: in the editor, never window.confirm
+    list: () => api().list(),
     load: (name) => api().load(name),
     apply: (loaded) => {
       setSelection(getAppSelection(), []); // the old scene's entities are gone
@@ -62,6 +78,7 @@ export function pageSceneOpenDeps(): SceneOpenDeps {
 const sceneListeners = new Set<() => void>();
 
 function report(r: SceneOpenResult, what: string): SceneOpenResult {
+  if (r.quiet) return r; // C6: a repeat of the open in flight
   if (r.ok) {
     for (const cb of [...sceneListeners]) cb();
     appendConsoleLog(getConsoleLog(), {
@@ -69,13 +86,17 @@ function report(r: SceneOpenResult, what: string): SceneOpenResult {
       source: 'file',
       message: `Opened scene ${scenePathOfName(r.name)}`,
     });
-  } else
-    appendConsoleLog(getConsoleLog(), {
-      level: 'error',
-      source: 'file',
-      message: `${what} failed: ${r.reason}`,
-    });
+  } else {
+    const message = `${what} failed: ${r.reason}`;
+    appendConsoleLog(getConsoleLog(), { level: 'error', source: 'file', message });
+    showSceneError(message); // F3: said in the editor, not only in the Console
+  }
   return r;
+}
+
+/** A new attempt clears the notice of the last one (not while a flow runs: its question stays). */
+function startAttempt(): void {
+  if (!pageGuard.running) clearSceneError(getSceneNotices());
 }
 
 /**
@@ -84,6 +105,7 @@ function report(r: SceneOpenResult, what: string): SceneOpenResult {
  */
 export async function openScene(relPath: string): Promise<SceneOpenResult> {
   const before = getEditorScene()?.store.name ?? null;
+  startAttempt();
   const r = await runSceneOpen(pageSceneOpenDeps(), relPath);
   if (r.ok && r.name === before) return r; // already open: nothing to say
   return report(r, 'Open scene');
@@ -94,10 +116,17 @@ export async function newScene(
   name: string,
   existing: readonly string[],
 ): Promise<SceneOpenResult> {
+  startAttempt();
   return report(await runNewScene(pageSceneOpenDeps(), name, existing), 'New scene');
 }
 
 const argText = (args: unknown): string | null => (typeof args === 'string' ? args : null);
+
+/**
+ * F8: a command run without its argument (the File menu) opens the palette on it, so the user
+ * picks the scene / types the name there.
+ */
+const askInPalette = (id: string) => openPalette({ query: `${id} ` });
 
 /** Registers `scene.open` / `scene.new` and keeps their scene list current. */
 export function useSceneFileCommands(): void {
@@ -108,9 +137,18 @@ export function useSceneFileCommands(): void {
     const bump = () => setTick((t) => t + 1);
     sceneListeners.add(bump);
     const off = window.api?.sketch?.onExternalChange(bump);
+    // F5: the list is read again whenever the palette opens (a rename / delete in the Project
+    // panel or in Finder / Explorer has no watcher event)
+    let wasOpen = getPaletteState().open;
+    const offPalette = subscribePalette(() => {
+      const isOpen = getPaletteState().open;
+      if (isOpen && !wasOpen) bump();
+      wasOpen = isOpen;
+    });
     return () => {
       sceneListeners.delete(bump);
       off?.();
+      offPalette();
     };
   }, []);
   useEffect(() => {
@@ -132,7 +170,9 @@ export function useSceneFileCommands(): void {
       run: (args) => {
         const p = argText(args);
         if (p) void openScene(p);
+        else if (args === undefined) askInPalette(SCENE_COMMANDS.open);
       },
+      // F5: a name off the (re-read) list may still be typed: the flow says why it cannot open
       enabled: (args) =>
         args === undefined ? paths.length > 0 : paths.includes(argText(args) ?? ''),
       arg: { values: paths, toArgs: (v) => v, required: true },
@@ -143,6 +183,7 @@ export function useSceneFileCommands(): void {
       run: (args) => {
         const n = argText(args);
         if (n !== null) void newScene(n, names);
+        else if (args === undefined) askInPalette(SCENE_COMMANDS.new);
       },
       enabled: (args) =>
         args === undefined || newSceneNameProblem(argText(args) ?? '', names) === null,

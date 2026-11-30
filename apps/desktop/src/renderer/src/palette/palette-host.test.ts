@@ -102,6 +102,15 @@ describe('open state', () => {
     expect(document.activeElement).toBe(code);
     expect(getPaletteState().open).toBe(false);
   });
+  it('PF02 F8: opens with a query (a File menu item names its command); closing forgets it', () => {
+    openPalette({ query: 'scene.open ' });
+    expect(getPaletteState().query).toBe('scene.open ');
+    closePalette();
+    expect(getPaletteState().query).toBe('');
+    openPalette();
+    expect(getPaletteState().query).toBe('');
+    closePalette();
+  });
   it('toggle opens then closes', () => {
     togglePalette();
     expect(getPaletteState().open).toBe(true);

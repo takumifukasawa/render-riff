@@ -69,6 +69,16 @@ describe('Play controller (P404)', () => {
     expect(sent.at(-1)).toEqual({ type: 'play.set', playing: false, restart: true });
   });
 
+  it('PF02 C4: a Stop for a scene open does not restart the output; the load after it sends nothing more', () => {
+    const { c, store, sent } = setup();
+    runPlayController(c, 'standalone');
+    sent.length = 0;
+    runPlayController(c, 'stop', { restartOutput: false });
+    loadEditorScene(store, 'two', scene(ent('b')));
+    // one play.set, no restart: the snapshot of 'two' restarts the output (engine-service)
+    expect(sent).toEqual([{ type: 'play.set', playing: false, restart: false }]);
+  });
+
   it('Standalone shows the output window; from PIE it does not restart (one world)', () => {
     const { c, sent, showOutput } = setup();
     runPlayController(c, 'toggle');

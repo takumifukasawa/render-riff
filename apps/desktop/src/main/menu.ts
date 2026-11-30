@@ -22,12 +22,16 @@
  * chords are displayed only (`registerAccelerator: false`, like the stage-3 item): the editor's
  * keymap performs them. Open Recent lists projects.json's recent folders (a missing one is greyed)
  * with "Remove Missing Projects" and "Clear Recent".
+ *
+ * PF02 F8: File > New Scene... / Open Scene... (after the project items) run the editor's
+ * `scene.new` / `scene.open` the same way; the editor opens its palette on them.
  */
 import type { MenuItemConstructorOptions } from 'electron';
 import { PANELS, type PanelId } from '../shared/panels';
 import {
   PROJECT_COMMANDS,
   PROJECT_KEYS,
+  SCENE_MENU_COMMANDS,
   type ProjectMenuRequest,
   type RecentProject,
 } from '../shared/project-switch';
@@ -46,6 +50,8 @@ export const PROJECT_RECENT_ITEM_ID = 'project-recent';
 export const PROJECT_REMOVE_MISSING_ITEM_ID = 'project-remove-missing';
 export const PROJECT_CLEAR_RECENT_ITEM_ID = 'project-clear-recent';
 export const projectRecentItemId = (i: number): string => `project-recent:${i}`;
+export const SCENE_NEW_ITEM_ID = 'scene-new';
+export const SCENE_OPEN_ITEM_ID = 'scene-open';
 
 /** File > project items: the recent list and what a click does (main/index.ts wires these). */
 export type ProjectMenu = {
@@ -100,6 +106,17 @@ function fileMenu(isMac: boolean, project: ProjectMenu): MenuItemConstructorOpti
             click: project.onClearRecent,
           },
         ],
+      },
+      { type: 'separator' },
+      {
+        id: SCENE_NEW_ITEM_ID,
+        label: 'New Scene...',
+        click: () => project.onCommand({ command: SCENE_MENU_COMMANDS.new }),
+      },
+      {
+        id: SCENE_OPEN_ITEM_ID,
+        label: 'Open Scene...',
+        click: () => project.onCommand({ command: SCENE_MENU_COMMANDS.open }),
       },
       ...(isMac ? [] : ([{ type: 'separator' }, { role: 'quit' }] as MenuItemConstructorOptions[])),
     ],

@@ -107,14 +107,22 @@ function withRunning(c: PlayController, body: () => void): void {
   }
 }
 
-/** Run one action (header / command / `play.request`); returns the new state. */
-export function runPlayController(c: PlayController, action: PlayRequest): PlayState {
+/**
+ * Run one action (header / command / `play.request`); returns the new state. PF02 C4:
+ * `restartOutput: false` ends Play without the output's restart (a scene open: the snapshot of
+ * the other scene, sent right after, restarts it once).
+ */
+export function runPlayController(
+  c: PlayController,
+  action: PlayRequest,
+  opts: { restartOutput?: boolean } = {},
+): PlayState {
   const { state, effects } = stepPlay(c.state, action);
   c.state = state;
   const store = c.deps.store();
   c.running = true;
   try {
-    runEffects(c, effects, store);
+    runEffects(c, effects, store, opts.restartOutput ?? true);
   } finally {
     c.running = false;
   }
@@ -126,13 +134,14 @@ function runEffects(
   c: PlayController,
   effects: readonly PlayEffect[],
   store: EditorScene | null,
+  restartOutput: boolean,
 ): void {
   // RV02: Restart (Stop + Play) sends ONE play.set: the output restarts once (C403: one frame)
   const restarting = effects.includes('endPlay') && effects.includes('beginPlay');
   for (const e of effects) {
     if (e === 'endPlay') {
       if (store) endPlayEditorScene(store);
-      if (!restarting) c.deps.send({ type: 'play.set', playing: false, restart: true });
+      if (!restarting) c.deps.send({ type: 'play.set', playing: false, restart: restartOutput });
     } else if (e === 'beginPlay') {
       // the snapshot of the (still identical) scene goes first, then Play from the start
       if (store) beginPlayEditorScene(store);

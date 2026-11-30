@@ -34,6 +34,12 @@ export type SceneAutosave = {
   chain: Promise<void>;
   /** Saves started (tests). */
   saves: number;
+  /**
+   * PF02 C2: the newest save that failed / succeeded (by `saves` number). `pending` alone cannot
+   * tell a failed write from an edit made while the write was in flight.
+   */
+  failedSave: number;
+  okSave: number;
   unsubscribe: () => void;
 };
 
@@ -45,6 +51,8 @@ export function createSceneAutosave(store: EditorScene, deps: SceneAutosaveDeps)
     timer: null,
     chain: Promise.resolve(),
     saves: 0,
+    failedSave: 0,
+    okSave: 0,
     unsubscribe: () => {},
   };
   a.unsubscribe = subscribeEditorScene(store, (c) => {
@@ -84,20 +92,32 @@ export function flushSceneAutosave(a: SceneAutosave): Promise<void> {
   a.pending = false;
   const name = a.store.name;
   const scene = authoredEditorScene(a.store); // P404: never the Play override
-  a.saves++;
+  const seq = ++a.saves;
   let sent: Promise<void>;
   try {
     sent = a.deps.save(name, scene); // now, not after the previous save answered
   } catch (e) {
     sent = Promise.reject(e);
   }
-  const settled = sent.catch((e: unknown) => {
-    a.pending = true; // try again with the next change / flush
-    (a.deps.onError ?? ((x) => console.warn('[scene] autosave failed', x)))(e);
-  });
+  const settled = sent.then(
+    () => {
+      a.okSave = Math.max(a.okSave, seq);
+    },
+    (e: unknown) => {
+      a.failedSave = Math.max(a.failedSave, seq);
+      a.pending = true; // try again with the next change / flush
+      (a.deps.onError ?? ((x) => console.warn('[scene] autosave failed', x)))(e);
+    },
+  );
   a.chain = Promise.all([a.chain, settled]).then(() => {});
   return a.chain;
 }
+
+/**
+ * PF02 C2: the last write failed (a newer save has not succeeded since). Read it after the
+ * flush's promise settled; an edit made meanwhile only sets `pending` again.
+ */
+export const sceneAutosaveFailed = (a: SceneAutosave): boolean => a.failedSave > a.okSave;
 
 export function disposeSceneAutosave(a: SceneAutosave): void {
   cancelTimer(a);

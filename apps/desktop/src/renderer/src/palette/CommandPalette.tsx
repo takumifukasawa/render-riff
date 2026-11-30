@@ -41,7 +41,7 @@ export function CommandPalette() {
 
 function PaletteBody() {
   const tick = useEngineEvent('hud.tick');
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => getPaletteState().query);
   const [sel, setSel] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [recents] = useState(loadRecents);
