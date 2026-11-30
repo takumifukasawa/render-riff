@@ -47,7 +47,6 @@ import {
   LookLineBgControl,
   LookLineHeightControl,
   LookOpacityControl,
-  LookPresetControl,
   LookShadowControl,
   LookStartControl,
   type LookProps,
@@ -119,7 +118,6 @@ export const CUSTOM_ROWS: Readonly<Record<string, (ctx: Ctx) => ReactNode>> = {
   'look-line-bg-alpha': (c) => <LookLineBgAlphaControl {...c.look} />,
   'look-text-shadow': (c) => <LookShadowControl {...c.look} />,
   'look-opacity': (c) => <LookOpacityControl {...c.look} />,
-  'look-preset': (c) => <LookPresetControl {...c.look} />,
   'look-layout': (c) => <LookLayoutControl {...c.look} />,
 };
 

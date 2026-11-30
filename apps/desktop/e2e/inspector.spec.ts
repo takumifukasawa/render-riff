@@ -59,7 +59,6 @@ const INSPECTOR_CONTROLS = [
   'midi-reset',
   'midi-bindable',
   // Editor look (was the Preset select + the "Layout: overlay / split" button)
-  ...['project', 'clear', 'dense', 'glow', 'hidden'].map((id) => `look-preset-${id}`),
   // UI06: the project's own look (Details rows) and Start from
   ...['clear', 'dense', 'glow'].map((id) => `look-start-${id}`),
   'look-fg',
@@ -76,9 +75,8 @@ const INSPECTOR_CONTROLS = [
 /** The latching panics: the header's, in both layouts (U04; U06 removed the inspector copy). */
 const HEADER_CONTROLS = ['panic-bypass', 'panic-black'];
 
-/** The Show layout's performance deck (U06): editor looks, MIDI bank A + switch + Learn, output. */
+/** The Show layout's performance deck (U06): MIDI bank A + switch + Learn, output. */
 const DECK_CONTROLS = [
-  ...['clear', 'dense', 'glow', 'hidden', 'project'].map((id) => `deck-look-${id}`),
   'deck-bank-A',
   'deck-bank-B',
   'deck-learn',

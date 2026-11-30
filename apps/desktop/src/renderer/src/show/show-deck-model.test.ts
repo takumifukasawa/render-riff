@@ -2,12 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { MidiStateEvent } from '../host/protocol';
 import { MIDI_SLOTS, defaultNanoKontrol2Mapping } from '../midi/mapping';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
-import { PRESETS } from '../look/presets';
 import {
   BANK_SIZE,
   DECK_BANKS,
   RESERVED_DECK_ITEMS,
-  deckLooks,
   faderBank,
   faderValueText,
   midiParamLabel,
@@ -86,14 +84,7 @@ describe('show deck faders (U06, decision 0013: generated from the params MIDI b
   });
 });
 
-describe('show deck editor looks and reserved places', () => {
-  it('one button per editor look, Cmd/Ctrl+1..9 by position (command look.preset)', () => {
-    const looks = deckLooks();
-    expect(looks.map((l) => l.id)).toEqual([...PRESETS.map((p) => p.id), 'project']);
-    expect(looks.at(-1)).toMatchObject({ index: -1, key: null }); // the project's own look
-    expect(looks[1]).toMatchObject({ index: 1, key: 'Cmd/Ctrl+2' });
-  });
-
+describe('show deck reserved places', () => {
   it('reserved: set list + Go, BPM / Tap, audio level, elapsed time, each labelled', () => {
     expect(RESERVED_DECK_ITEMS.map((r) => r.id)).toEqual(['setlist', 'bpm', 'audio', 'elapsed']);
     for (const r of RESERVED_DECK_ITEMS) {

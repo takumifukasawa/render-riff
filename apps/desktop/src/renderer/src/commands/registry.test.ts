@@ -12,26 +12,26 @@ describe('command registry (U01)', () => {
   it('runs a registered command by id with its args', () => {
     const reg = createCommandRegistry();
     const run = vi.fn();
-    registerCommand(reg, { id: 'look.preset', title: 'Editor look', run });
-    expect(execCommand(reg, 'look.preset', { index: 2 })).toBe(true);
+    registerCommand(reg, { id: 'test.pick', title: 'Editor look', run });
+    expect(execCommand(reg, 'test.pick', { index: 2 })).toBe(true);
     expect(run).toHaveBeenCalledWith({ index: 2 });
-    expect(findCommand(reg, 'look.preset')?.title).toBe('Editor look');
-    expect(listCommands(reg).map((c) => c.id)).toEqual(['look.preset']);
+    expect(findCommand(reg, 'test.pick')?.title).toBe('Editor look');
+    expect(listCommands(reg).map((c) => c.id)).toEqual(['test.pick']);
   });
 
   it('unknown or disabled commands do not run and report false', () => {
     const reg = createCommandRegistry();
     const run = vi.fn();
     registerCommand(reg, {
-      id: 'look.preset',
+      id: 'test.pick',
       title: 'Editor look',
       run,
       enabled: (a) => (a as { index: number }).index < 2,
     });
     expect(execCommand(reg, 'nope')).toBe(false);
-    expect(execCommand(reg, 'look.preset', { index: 5 })).toBe(false);
-    expect(isEnabledCommand(reg, 'look.preset', { index: 5 })).toBe(false);
-    expect(isEnabledCommand(reg, 'look.preset', { index: 1 })).toBe(true);
+    expect(execCommand(reg, 'test.pick', { index: 5 })).toBe(false);
+    expect(isEnabledCommand(reg, 'test.pick', { index: 5 })).toBe(false);
+    expect(isEnabledCommand(reg, 'test.pick', { index: 1 })).toBe(true);
     expect(isEnabledCommand(reg, 'nope')).toBe(false);
     expect(run).not.toHaveBeenCalled();
   });

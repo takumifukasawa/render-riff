@@ -25,12 +25,10 @@ import { FOLDER_START, installFixtures, type Fixtures } from './fixtures';
 
 const noop = () => {};
 const LOOK = {
-  presetId: 'project',
   look: { ...DEFAULT_LOOK },
   onEdit: noop,
   onStartFrom: noop,
   saveProblem: null,
-  onPreset: noop,
   mode: 'overlay' as const,
   onToggleLayout: noop,
 };
@@ -210,7 +208,7 @@ export const SCREENS: Screen[] = [
     title: 'Show deck',
     note: 'MIDI faders and the output state.',
     size: 'wide',
-    render: () => <ShowDeck presetId="project" active />,
+    render: () => <ShowDeck active />,
   },
   {
     id: 'folder-picker',

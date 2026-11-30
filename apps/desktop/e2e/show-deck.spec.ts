@@ -1,6 +1,6 @@
 // U06 (decision 0013 "Show"): the Show layout's performance deck under the stage, in place of the
 // inspector strip. MIDI fader banks A / B generated from the params MIDI bindings (+ Learn through
-// the existing `midi.learn` path), editor look buttons (the same command as Cmd/Ctrl+1..9), the
+// the existing `midi.learn` path), the
 // output state, and reserved (disabled, labelled) places for later stages. Show sizes: targets
 // >= 32 px, text >= 12 px; the deck never overflows horizontally (1440 and 760 px editor width).
 import { join } from 'node:path';
@@ -125,31 +125,11 @@ test('V02: leaving Show cancels Learn (armed deck and the slot being learnt)', a
   }
 });
 
-test('an editor look button changes the look like Cmd/Ctrl+2 (command look.preset)', async ({
-  hook,
-}) => {
+test('the deck has no Look buttons (UI09: no show cues)', async ({ hook }) => {
   const { editor } = hook;
-  const fontSize = () =>
-    editor.evaluate(() => document.documentElement.style.getPropertyValue('--vj-font-size'));
-  const dense = deck(editor).getByTestId('deck-look-dense');
-  const clear = deck(editor).getByTestId('deck-look-clear');
-  const project = deck(editor).getByTestId('deck-look-project');
-  await expect(dense).toHaveAttribute('data-tip', /Cmd\/Ctrl\+2/);
-  await clear.click();
-  await expect.poll(fontSize).toBe('16px');
-  try {
-    await dense.click();
-    await expect.poll(fontSize).toBe('12px'); // the Dense preset, as Cmd/Ctrl+2 sets it
-    await expect(dense).toHaveAttribute('aria-pressed', 'true');
-    await expect(clear).toHaveAttribute('aria-pressed', 'false');
-    // and the key drives the same state the buttons show
-    await editor.keyboard.press('ControlOrMeta+1');
-    await expect(clear).toHaveAttribute('aria-pressed', 'true');
-  } finally {
-    await project.click(); // UI06: back to the project's own look (the presets are session cues)
-  }
-  await expect.poll(fontSize).toBe('12px'); // the project's look is Dense unless edited
-  await expect(project).toHaveAttribute('aria-pressed', 'true');
+  await expect(deck(editor)).toBeVisible();
+  await expect(deck(editor).getByTestId('deck-looks')).toHaveCount(0);
+  await expect(deck(editor).locator('[data-testid^="deck-look-"]')).toHaveCount(0);
 });
 
 test('reserved places (set list / Go, BPM / Tap, audio level, elapsed) are disabled and labelled', async ({

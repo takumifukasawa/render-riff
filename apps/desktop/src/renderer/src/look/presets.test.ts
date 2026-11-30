@@ -1,30 +1,16 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_LOOK, lookToVars, sanitizeLook } from '../../../shared/project-look';
-import {
-  PRESETS,
-  START_PRESETS,
-  applyLook,
-  applyPreset,
-  lookToCssVars,
-  presetToCssVars,
-  type Preset,
-} from './presets';
+import { PRESETS, applyLook, lookToCssVars, presetToCssVars, type Preset } from './presets';
 
-describe('presets (starting points and show cues)', () => {
+describe('presets (starting points)', () => {
   beforeEach(() => {
     document.documentElement.removeAttribute('style');
   });
 
-  it('has Clear / Dense / Glow / Hidden with unique ids; Dense is the project default', () => {
-    expect(PRESETS.map((p) => p.id)).toEqual(['clear', 'dense', 'glow', 'hidden']);
+  it('has Clear / Dense / Glow with unique ids (no Hidden: UI09); Dense is the project default', () => {
+    expect(PRESETS.map((p) => p.id)).toEqual(['clear', 'dense', 'glow']);
     expect(PRESETS.find((p) => p.id === 'dense')?.look).toEqual(DEFAULT_LOOK);
-    const hidden = PRESETS.find((p) => p.id === 'hidden') as Preset;
-    expect(presetToCssVars(hidden)['--vj-editor-opacity']).toBe('0');
-  });
-
-  it('"Start from" offers Clear / Dense / Glow (Hidden is a cue only)', () => {
-    expect(START_PRESETS.map((p) => p.id)).toEqual(['clear', 'dense', 'glow']);
   });
 
   it('every preset is a valid look (it survives the project.json sanitiser unchanged)', () => {
@@ -58,9 +44,9 @@ describe('presets (starting points and show cues)', () => {
     );
   });
 
-  it('applyPreset / applyLook write the vars onto the root style', () => {
+  it('applyLook writes the vars onto the root style', () => {
     const glow = PRESETS.find((p) => p.id === 'glow') as Preset;
-    applyPreset(document.documentElement, glow);
+    applyLook(document.documentElement, glow.look);
     for (const [k, v] of Object.entries(presetToCssVars(glow)))
       expect(document.documentElement.style.getPropertyValue(k)).toBe(v);
     applyLook(document.documentElement, { ...DEFAULT_LOOK, fontSize: 33 });

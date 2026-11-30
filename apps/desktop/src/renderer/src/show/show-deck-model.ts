@@ -5,7 +5,6 @@
  * - Faders: the 16 MIDI slots in two banks of 8 (A = slots 1-8, B = 9-16), GENERATED from the
  *   params MIDI bindings: the slot's target param (midi/targets.config.json), that param's declared
  *   label, the slot's current value (`midi.state`) and the CC bound to it.
- * - Editor looks: one button per look preset (command `look.preset`, Cmd/Ctrl+1..9).
  * - Reserved places (disabled, labelled) for what later stages add.
  */
 import { FIELD_PARAMS } from '@render-riff/field';
@@ -15,8 +14,6 @@ import { panicName } from '../../../shared/panic-keys';
 import { POST_PARAM_SOURCES } from '../inspector/inspector-model';
 import type { MidiStateEvent } from '../host/protocol';
 import { PANIC_PARAMS } from '../host/panic';
-import { PRESETS } from '../look/presets';
-import { PROJECT_LOOK } from '../look/useLook';
 import { MIDI_SLOTS } from '../midi/mapping';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { BACKGROUND_PARAMS } from '../stage3/background/params';
@@ -106,22 +103,6 @@ export function faderBank(
       learning: midi?.learning === slot,
     };
   });
-}
-
-export type DeckLook = { id: string; name: string; index: number; key: string | null };
-
-/** The editor look buttons (same order and keys as Cmd/Ctrl+1..9). */
-export function deckLooks(): DeckLook[] {
-  return [
-    ...PRESETS.map((p, index) => ({
-      id: p.id,
-      name: p.name,
-      index,
-      key: index < 9 ? `Cmd/Ctrl+${index + 1}` : null,
-    })),
-    // UI06: back to the project's own look (the presets are show cues on top of it); no key
-    { id: PROJECT_LOOK, name: 'Project', index: -1, key: null },
-  ];
 }
 
 export type ReservedDeckItem = { id: string; label: string; title: string };
