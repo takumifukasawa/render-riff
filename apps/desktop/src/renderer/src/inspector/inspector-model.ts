@@ -29,7 +29,7 @@ import { LIGHTING_PARAMS } from '../stage3/scene/lighting-params';
 import { SHADOW_PARAMS } from '../stage3/scene/shadow-params';
 import { SDF_PARAMS } from '../stage3/scene/sdf-params';
 import { MIDI_SLOTS } from '../midi/mapping';
-import { PRESETS } from '../look/presets';
+import { PRESETS, START_PRESETS } from '../look/presets';
 import type { SelectionItem } from '../selection/selection';
 
 /** A row generated from a param declaration. */
@@ -237,8 +237,17 @@ export function globalSections(): SectionSpec[] {
       id: 'look',
       title: 'Editor look',
       rows: [
-        // 0013: "Presets" is renamed "Editor look" (the row says Look; "preset" still finds it)
-        custom('look-preset', 'Look', ['preset', ...PRESETS.map((p) => p.name)]),
+        // UI06: the project's own look (Dense by default), one row per value; "Start from" copies
+        // a preset into it; the preset buttons are show cues for this session only
+        custom('look-start', 'Start from', ['preset', ...START_PRESETS.map((p) => p.name)]),
+        custom('look-fg', 'Text colour', ['color', 'foreground']),
+        custom('look-font-size', 'Font size', ['text']),
+        custom('look-line-height', 'Line height', ['leading']),
+        custom('look-line-bg', 'Line background', ['color', 'backdrop']),
+        custom('look-line-bg-alpha', 'Line background opacity', ['alpha', 'backdrop']),
+        custom('look-text-shadow', 'Text shadow', ['outline', 'glow']),
+        custom('look-opacity', 'Code opacity', ['hidden', 'alpha']),
+        custom('look-preset', 'Show cue', ['look', 'preset', ...PRESETS.map((p) => p.name)]),
         custom('look-layout', 'Code layout', ['overlay', 'split']),
       ],
     },

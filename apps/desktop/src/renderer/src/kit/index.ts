@@ -4,6 +4,7 @@ export { TextField, type TextFieldProps } from './TextField';
 export { Select, type SelectProps } from './Select';
 export type { SelectOption } from './select-model';
 export { Checkbox, Toggle, type CheckboxProps } from './Checkbox';
+export { ColorField, parseHexColor, type ColorFieldProps } from './ColorField';
 export { Slider, type SliderProps } from './Slider';
 export { Tooltip, type TooltipProps } from './Tooltip';
 export { Menu, DropdownMenu, type MenuItem, type MenuProps, type DropdownMenuProps } from './Menu';

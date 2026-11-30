@@ -7,6 +7,7 @@ import type {
   ProjectRefsResult,
   ProjectTrashResult,
 } from '../shared/project-files';
+import type { Look } from '../shared/project-look';
 import type { ProjectRenameResult } from '../shared/project-rename-refs';
 import {
   isRecentProjectList,
@@ -50,6 +51,14 @@ export function createProjectApi(ipc: IpcRenderer): ProjectApi {
       };
     },
     files: createProjectFilesApi(ipc),
+    look: {
+      get: () => ipc.invoke(CHANNELS.projectLookGet) as Promise<Look>,
+      set: (look) =>
+        ipc.invoke(CHANNELS.projectLookSet, look) as Promise<{
+          look: Look;
+          problem: string | null;
+        }>,
+    },
   };
 }
 

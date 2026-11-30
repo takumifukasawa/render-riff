@@ -1,5 +1,6 @@
 import type { PanelId } from './panels';
 import type { FunctionFiles } from './function-files';
+import type { Look } from './project-look';
 import type { ProjectRenameResult } from './project-rename-refs';
 import type {
   CaptureCandidate,
@@ -129,6 +130,11 @@ export interface MenuApi {
 }
 
 /** PJ02 (decision 0016): which project is open and how to switch. Editor window only. */
+export interface ProjectLookApi {
+  get(): Promise<Look>;
+  set(look: Look): Promise<{ look: Look; problem: string | null }>;
+}
+
 export interface ProjectApi {
   info(): Promise<ProjectInfo>;
   recent(): Promise<RecentProject[]>;
@@ -160,6 +166,11 @@ export interface ProjectApi {
   onRecentChanged(cb: (recent: RecentProject[]) => void): () => void;
   /** PB02: the Project panel's file operations (main writes; paths relative to the project). */
   files: ProjectFilesApi;
+  /**
+   * UI06: the project's code overlay look (`settings.look` of project.json; Dense when absent).
+   * `set` sanitises in main, writes project.json and resolves the stored look, or the problem.
+   */
+  look: ProjectLookApi;
 }
 
 /**

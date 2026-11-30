@@ -41,10 +41,6 @@
     "apps/desktop/src/renderer/src/index.css": {
       "px": 2
     },
-    "apps/desktop/src/renderer/src/look/presets.ts": {
-      "colour": 12,
-      "px": 6
-    },
     "apps/desktop/src/renderer/src/project/ProjectPanel.tsx": {
       "px": 12
     },
@@ -79,9 +75,6 @@
     "apps/desktop/src/renderer/src/stage3/vfx/VfxHud.tsx": {
       "palette": 13,
       "px": 2
-    },
-    "apps/desktop/src/renderer/src/stage3/view/editor-palette.ts": {
-      "colour": 19
     },
     "apps/desktop/src/renderer/src/ui/FailureControl.tsx": {
       "palette": 1

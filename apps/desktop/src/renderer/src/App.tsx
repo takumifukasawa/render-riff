@@ -433,6 +433,10 @@ export function App() {
       <Inspector
         look={{
           presetId: look.presetId,
+          look: look.look,
+          onEdit: look.editLook,
+          onStartFrom: look.startFrom,
+          saveProblem: look.saveProblem,
           onPreset: (id) => void execCommand(getWindowCommands(), 'look.preset', { id }),
           mode: look.mode,
           onToggleLayout: runCommand('layout.toggle'),

@@ -86,8 +86,8 @@ test('Cmd+2 switches the look preset (CSS vars on the document root change)', as
   await expect.poll(fontSize).toBe('16px');
   await page.keyboard.press('Meta+2');
   await expect.poll(fontSize).toBe('12px');
-  await page.keyboard.press('Meta+1'); // leave the persisted preset at the default
-  await expect.poll(fontSize).toBe('16px');
+  // UI06: the keys are show cues (this session, not saved); Dense is the project's default look
+  await expect.poll(fontSize).toBe('12px');
 });
 
 test('after the compiler crash cap, "Restart compiler" recovers the apply path', async ({
