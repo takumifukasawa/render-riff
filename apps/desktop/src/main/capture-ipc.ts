@@ -19,7 +19,7 @@ import { installQuitFinalizer } from './capture-quit';
 import { guardedHandle, senderHasRole, trustedOrigins } from './ipc-guard';
 import { isTrustedSenderUrl } from '../shared/ipc-validation';
 
-function recordingsDir(): string {
+export function recordingsDir(): string {
   return join(app.getPath('userData'), 'recordings');
 }
 

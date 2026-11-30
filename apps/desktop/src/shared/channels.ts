@@ -77,6 +77,16 @@ export const CHANNELS = {
   projectChooseImport: 'project:choose-import',
   /** RV01: main -> editor, the recent list changed (File menu Remove Missing / Clear Recent, ...). */
   projectRecentChanged: 'project:recent-changed',
+  /**
+   * PB02 (decision 0016 Q124): editor -> main, the Project panel's file operations (main writes,
+   * every path through projectPath + the realpath guard; main/project-files.ts). Editor only.
+   */
+  projectFilesNewFolder: 'project:files-new-folder',
+  projectFilesNewShader: 'project:files-new-shader',
+  projectFilesRename: 'project:files-rename',
+  projectFilesTrash: 'project:files-trash',
+  projectFilesReveal: 'project:files-reveal',
+  projectFilesCopyPath: 'project:files-copy-path',
   /** PJ02: main -> editor, File > New Project / Open Project / Open Recent was chosen. */
   menuProject: 'menu:project',
 } as const;

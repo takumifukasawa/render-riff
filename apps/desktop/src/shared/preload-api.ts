@@ -12,6 +12,7 @@ import type { CompileRequest, CompileResponse } from './compiler-protocol';
 import type { LastGood, LastGoodParam } from './last-good';
 import type { PlacementSettings, PlacementState } from './output-placement';
 import type { PlaySettings } from './play-settings';
+import type { ProjectFileResult, ProjectFileTarget, ProjectTrashResult } from './project-files';
 import type { ProjectTreeListing } from './project-tree';
 import type { UiLayoutState } from './ui-layout';
 import type {
@@ -134,6 +135,28 @@ export interface ProjectApi {
   removeRecent(path: string): Promise<RecentProject[]>;
   /** RV01: the recent list changed in main (menu Remove Missing / Clear Recent). Returns unsubscribe. */
   onRecentChanged(cb: (recent: RecentProject[]) => void): () => void;
+  /** PB02: the Project panel's file operations (main writes; paths relative to the project). */
+  files: ProjectFilesApi;
+}
+
+/**
+ * PB02 (decision 0016 Q124): file operations in the open project. Every write is main's (rooted
+ * by projectPath + the realpath guard). A refusal resolves `{ ok: false, reason }` (shown inline);
+ * a malformed payload rejects.
+ */
+export interface ProjectFilesApi {
+  /** A new folder `new-folder[-n]` in `parent` (`''` = the project root); resolves its path. */
+  newFolder(parent: string): Promise<ProjectFileResult>;
+  /** A new `new-shader[-n].glsl` from the shader template in `parent`. */
+  newShader(parent: string): Promise<ProjectFileResult>;
+  /** Rename in place (never over an existing item; project.json refused). Resolves the new path. */
+  rename(path: string, name: string): Promise<ProjectFileResult>;
+  /** Move to the OS trash (never deleted). */
+  trash(paths: string[]): Promise<ProjectTrashResult>;
+  /** Show in Finder / Explorer. */
+  reveal(target: ProjectFileTarget): Promise<ProjectFileResult>;
+  /** Copy the project-relative (a recording: its file name) or the absolute path. */
+  copyPath(target: ProjectFileTarget, absolute: boolean): Promise<ProjectFileResult>;
 }
 
 /** The editor <-> output protocol port (T411). */

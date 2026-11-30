@@ -1,6 +1,7 @@
 import type { IpcRenderer } from 'electron';
 import { CHANNELS } from '../shared/channels';
-import type { ProjectApi } from '../shared/preload-api';
+import type { ProjectApi, ProjectFilesApi } from '../shared/preload-api';
+import type { ProjectFileResult, ProjectTrashResult } from '../shared/project-files';
 import {
   isRecentProjectList,
   type ProjectImportAnswer,
@@ -28,5 +29,20 @@ export function createProjectApi(ipc: IpcRenderer): ProjectApi {
         ipc.removeListener(CHANNELS.projectRecentChanged, listener);
       };
     },
+    files: createProjectFilesApi(ipc),
+  };
+}
+
+/** PB02: the Project panel's file operations (editor only; main checks the role and every path). */
+export function createProjectFilesApi(ipc: IpcRenderer): ProjectFilesApi {
+  type R = Promise<ProjectFileResult>;
+  return {
+    newFolder: (parent) => ipc.invoke(CHANNELS.projectFilesNewFolder, parent) as R,
+    newShader: (parent) => ipc.invoke(CHANNELS.projectFilesNewShader, parent) as R,
+    rename: (path, name) => ipc.invoke(CHANNELS.projectFilesRename, path, name) as R,
+    trash: (paths) => ipc.invoke(CHANNELS.projectFilesTrash, paths) as Promise<ProjectTrashResult>,
+    reveal: (target) => ipc.invoke(CHANNELS.projectFilesReveal, target) as R,
+    copyPath: (target, absolute) =>
+      ipc.invoke(CHANNELS.projectFilesCopyPath, target, absolute) as R,
   };
 }
