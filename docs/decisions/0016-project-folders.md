@@ -1,7 +1,7 @@
 # 0016: Project folders (projects live outside the app)
 
 - Date: 2026-11-29
-- Status: adopted (user grilling Q101-Q105); PJ01 (data + root resolution + IPC rooting), PJ02 (File menu, picker, header name) and PJ03 (Project panel tree, Assets merged) and PJ04 (import the current work) implemented; PB03 (open another scene of the project) implemented; PB04 (double-click and drag and drop) implemented; PF01 (review fixes: files and references) implemented; PF02 (scene open review fixes) implemented; PF03 (Project panel UX review fixes) implemented
+- Status: adopted (user grilling Q101-Q105); PJ01 (data + root resolution + IPC rooting), PJ02 (File menu, picker, header name) and PJ03 (Project panel tree, Assets merged) and PJ04 (import the current work) implemented; PB03 (open another scene of the project) implemented; PB04 (double-click and drag and drop) implemented; PF01 (review fixes: files and references) implemented; PF02 (scene open review fixes) implemented; PF03 (Project panel UX review fixes) implemented; PF04 (project switch flush) implemented; Q124 rewrite adopted (PB06)
 - Related: 0013 (Project / Assets panels), 0014 (scene files), 0015 (Q76-Q85 start state; settings vs saved work)
 
 ## Context
@@ -138,6 +138,12 @@ Findings of the PB final review (concurrency C1-C6, completeness F3 F4 F5 F8). T
 
 ## Review fixes PF04 (2026-11-30): project switch flush
 - **The project switch like the scene open (PF02 C2, F3)**: `prepareProjectSwitch` (projects/switch-flow.ts) flushes with `flushEditorScene()` (a failed write is what the autosave recorded, so an edit made during the flush round trip no longer raises "could not be saved") and flushes once more after its questions, right before `project:switch` (an edit made meanwhile is saved first; the pagehide flush stays the backstop); the "could not be saved" question is asked at most once per switch. Its three questions (an active recording, a failed scene write, unsaved shader text) are asked in the editor's notice strip (`askScene`, header/SceneNoticeStrip.tsx; an asking strip sits above the first-start picker's overlay), never `window.confirm`. Tests: vitest `projects/switch-flush.test.ts` (real autosave), `switch-flow.test.ts`; e2e `project-switch-recording.spec.ts` answers the strip and asserts no native dialog. Rejected: a separate project notice store (one strip, one question at a time, is what the user sees).
+
+## Addendum 2026-11-30: Q124 references follow a rename (adopted by the user)
+- **Adopted**: a Rename in the Project panel rewrites the references to the item, UE5 style (UE5 keeps a redirector; here the reference itself is rewritten, since scene files are small and read on demand). Covered: SDF objects' map files and Post Process Volumes' LUTs in every `scenes/*.scene.json` (written by main, same bounds as `project:files-references`) and in the open scene (one undoable edit through the scene document, so the autosave writes it), plus the editable functions' files (lane / field / post / material): the function session and its Code tab follow the new name. A folder rename rewrites every reference under it.
+- **Q128 / Q129 after this**: the fallback re-creation under the old name (Q128) and the refused next Save of the Code tab (Q129) stay only for Delete, where there is nothing to follow. A Rename no longer leaves the old name in use.
+- **Rejected**: keeping the warning only (the user wants UE5-like use); redirector files left under the old name (extra files in the project for a tool without packaging; a direct rewrite of a few small JSON files is simpler).
+- Task: PB06.
 
 ## Rejected
 - Keep one global `sketches/` folder (in the repo for dev, in userData when packaged): mixes the tool and the work, and dev runs dirty the repo.
