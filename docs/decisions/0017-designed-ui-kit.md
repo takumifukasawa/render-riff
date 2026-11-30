@@ -40,6 +40,12 @@ Survey of the renderer at e91af2a (non-test files): `<select>` 7 files, `<input 
 ## Addendum 2026-11-30: no Look show cues (user)
 - The show cues that switch the code overlay look during a show (Cmd/Ctrl+1..9, the Show deck Look buttons, `look.preset`, the Hidden / Project cue) are removed (user: "その機能はいらないような気がします（おそらく、プロジェクトで1つのデザインを使うので）"). A project uses one look, edited in Details; Clear / Dense / Glow stay only as "Start from" starting points. May come back later (user: "後からその追加する可能性はあります"); if so, start from UI06's session-only design (a cue never writes project.json). Task UI09.
 
+## Addendum 2026-11-30: Q133-Q135 (adopted by the user, may be tuned after a look)
+- **Q133** Scene view toolbar Snap / View selects stay a fixed 4.5rem (`--vj-size-select-narrow`); wider would wrap the toolbar over the viewport icons.
+- **Q134** Header project / scene names are fixed 6rem slots (`--vj-size-slot-name`), ellipsis + tooltip, so the header stays one line at 1280 px.
+- **Q135** The scene notice strip overlays the editor under the header (no reserved band, nothing is pushed).
+- User: "確認しつつ、修正してもらうかもです": these are token / kit values, so a later change is a token edit plus new baselines.
+
 ## Rejected
 - Keeping the OS folder picker (`dialog.showOpenDialog`) for opening / creating a project: it can be replaced by an in-app folder browser, and the user accepts only what cannot be replaced.
 - Styling the native controls with CSS only (`appearance: none` + pseudo elements): select popups, range thumbs and tooltips still differ per OS / Chromium version, which is what the user wants to remove.
