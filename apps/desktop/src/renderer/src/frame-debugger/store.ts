@@ -156,10 +156,10 @@ export async function fullSizeFrameDebugger(s: FrameDebuggerStore): Promise<void
 let store: FrameDebuggerStore | null = null;
 
 /** The page's store (created on first use with `request`; later calls return it). */
-export function getFrameDebugger(request?: CaptureFn): FrameDebuggerStore {
+export function getFrameDebugger(request?: CaptureFn, now?: () => number): FrameDebuggerStore {
   if (!store) {
     if (!request) throw new Error('getFrameDebugger: first call must supply the request');
-    store = createFrameDebuggerStore(request);
+    store = createFrameDebuggerStore(request, now);
   }
   return store;
 }

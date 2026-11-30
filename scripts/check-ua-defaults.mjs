@@ -15,10 +15,12 @@
 //               <datalist>, <progress>, <meter>, <dialog>, <video|audio controls>
 //   contextmenu an onContextMenu / addEventListener('contextmenu') handler whose body never calls
 //               preventDefault (the OS menu would open); and a window entry (App.tsx, OutputApp.tsx,
-//               kit/gallery-main.tsx) that does not mount <TextContextMenu />, which cancels every
+//               design-ref/design-ref-main.tsx) that does not mount <TextContextMenu />, which cancels every
 //               other context menu and shows the kit's Cut / Copy / Paste / Select All in text fields
 //   dragpreview draggable={true} / `draggable: true` in a file that never calls setDragPreview /
 //               setDragImage (the OS ghost image of the element would be the drag preview)
+//   dockdrag    a file that mounts <DockviewReact> without installDockDragPreview(): dockview's own tab
+//               ghost (a clone of the tab) / "Multiple Panels" pill would be the drag preview (UI07)
 //   globalLayer kit/kit.css lacks the global layer these rules rely on (:focus-visible ring,
 //               ::selection, ::-webkit-scrollbar, caret-color, textarea resize: none)
 // Data / unavoidable cases carry `ua-exempt: <reason>` on the same line or the line above. There is
@@ -34,7 +36,7 @@ export const SRC_DIR = 'apps/desktop/src/renderer/src';
 export const MARKER = 'ua-exempt:';
 export const TOKEN_FILES = new Set(['styles/vj-tokens.css', 'styles/fonts.css']);
 /** Window entries that must mount the global context-menu guard. */
-export const GUARD_FILES = ['App.tsx', 'OutputApp.tsx', 'kit/gallery-main.tsx'];
+export const GUARD_FILES = ['App.tsx', 'OutputApp.tsx', 'design-ref/design-ref-main.tsx'];
 /** What kit/kit.css must contain (the global layer the other rules rely on). */
 export const GLOBAL_LAYER = [
   [/:focus-visible\s*\{/, 'a global `:focus-visible` ring'],
@@ -61,6 +63,8 @@ export const RULES = {
     'a context-menu path that can show the OS menu: the handler must call preventDefault (open a kit Menu or nothing), and every window entry mounts <TextContextMenu /> (kit/TextContextMenu.tsx)',
   dragpreview:
     'a draggable element without a designed drag preview: call setDragPreview(e, name) (kit/drag-preview.ts) in its dragstart handler',
+  dockdrag:
+    'a dockview dock without the designed tab drag preview: call installDockDragPreview() (shell/dock-drag-preview.ts) where <DockviewReact> is mounted',
   globalLayer:
     'kit/kit.css lost a global layer the UA-defaults rules rely on: restore it (focus ring, ::selection, scrollbar, caret, textarea resize)',
 };
@@ -227,6 +231,10 @@ export function scanSource(file, text) {
   };
   visit(sf);
   if (draggable && !/\bsetDragPreview\b|\bsetDragImage\b/.test(text)) at(draggable, 'dragpreview');
+  // UI07: dockview's tab ghost is built by the library; the page replaces it (shell/dock-drag-preview.ts)
+  const dock = /<DockviewReact\b/.exec(text);
+  if (dock && !/\binstallDockDragPreview\b/.test(text))
+    out.push({ rule: 'dockdrag', line: text.slice(0, dock.index).split('\n').length });
   return out.filter((o) => !exempt(lines, o.line));
 }
 

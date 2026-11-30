@@ -74,9 +74,9 @@ export const askScene = (message: string, ok: string): Promise<boolean> =>
   askSceneIn(page, message, ok);
 
 /** The page's notice (re-renders on change). */
-export function useSceneNotice(): SceneNotice | null {
+export function useSceneNotice(n: SceneNotices = page): SceneNotice | null {
   return useSyncExternalStore(
-    (cb) => subscribeSceneNotices(page, cb),
-    () => page.current,
+    (cb) => subscribeSceneNotices(n, cb),
+    () => n.current,
   );
 }

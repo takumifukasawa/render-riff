@@ -9,19 +9,16 @@
 // A value that is DATA, not look (a swatch colour, a canvas palette that is the user's content) is
 // allowed by a marker comment with a reason on the same line or the line above:
 //   // token-exempt: <reason>        (TS / TSX)        /* token-exempt: <reason> */   (CSS)
-// Today's offenders are listed per file and rule in scripts/raw-values-allowlist.json; the check
-// passes while no file has MORE of a rule than listed (a new offender fails); a count below the
-// list is reported as stale (lower it). The list only shrinks.
-// Usage: node scripts/check-raw-values.mjs [repoRoot] [--write-allowlist]
+// There is no allow-list (UI07): the check fails on any offender, like check-native-controls.mjs.
+// Usage: node scripts/check-raw-values.mjs [repoRoot]
 import console from 'node:console';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 export const SRC_DIR = 'apps/desktop/src/renderer/src';
-export const ALLOWLIST = 'scripts/raw-values-allowlist.json';
 /** Files that may hold raw values: the token sheets (kit/ is skipped as a folder). */
 export const TOKEN_FILES = new Set(['styles/vj-tokens.css', 'styles/fonts.css']);
 export const MARKER = 'token-exempt:';
@@ -117,60 +114,34 @@ export function scanTree(root) {
   return found;
 }
 
-/** Compare the scan with the allow-list: { fresh: [...], stale: [...] } (lines of text). */
-export function compare(found, allowed, linesOf = () => '') {
-  const fresh = [];
-  const stale = [];
+/** The failure lines for a scan: one per file and rule, with the repair hint (empty = clean). */
+export function offenders(found, linesOf = () => '') {
+  const out = [];
   for (const [file, rules] of Object.entries(found))
-    for (const [rule, n] of Object.entries(rules)) {
-      const ok = allowed[file]?.[rule] ?? 0;
-      if (n > ok)
-        fresh.push(
-          `${file}: ${n - ok} new ${rule} offender(s) (${n} found, ${ok} allowed)${linesOf(file, rule)}\n  -> ${RULES[rule]}`,
-        );
-    }
-  for (const [file, rules] of Object.entries(allowed))
-    for (const [rule, ok] of Object.entries(rules)) {
-      const n = found[file]?.[rule] ?? 0;
-      if (n < ok) stale.push(`${file}: ${rule} ${ok} -> ${n}`);
-    }
-  return { fresh, stale };
+    for (const [rule, n] of Object.entries(rules))
+      out.push(`${file}: ${n} ${rule} offender(s)${linesOf(file, rule)}\n  -> ${RULES[rule]}`);
+  return out;
 }
 
 function main() {
   const args = process.argv.slice(2);
   const root = resolve(args.find((a) => !a.startsWith('--')) ?? '.');
   const found = scanTree(root);
-  const listPath = join(root, ALLOWLIST);
-  if (args.includes('--write-allowlist')) {
-    const sorted = Object.fromEntries(Object.entries(found).sort(([a], [b]) => a.localeCompare(b)));
-    writeFileSync(listPath, `${JSON.stringify({ version: 1, allowed: sorted }, null, 2)}\n`);
-    console.log(`wrote ${relative(root, listPath)} (${Object.keys(sorted).length} files)`);
-    return 0;
-  }
-  const allowed = JSON.parse(readFileSync(listPath, 'utf8')).allowed ?? {};
   const where = (file, rule) => {
     const lines = scanSource(file, readFileSync(join(root, file), 'utf8'))
       .filter((o) => o.rule === rule)
       .map((o) => o.line);
     return ` at line ${lines.join(', ')}`;
   };
-  const { fresh, stale } = compare(found, allowed, where);
-  const total = Object.values(found).reduce(
-    (s, r) => s + Object.values(r).reduce((a, b) => a + b, 0),
-    0,
-  );
-  for (const s of stale) console.log(`raw-values: stale allow-list entry (lower it): ${s}`);
+  const fresh = offenders(found, where);
   if (fresh.length > 0) {
     for (const f of fresh) console.error(f);
     console.error(
-      `raw-values: ${fresh.length} new offender(s). Use a token / kit part named after "->" (docs/decisions/0017-designed-ui-kit.md, "Implemented (UI05)"). Do NOT raise the numbers in ${ALLOWLIST}: the list only shrinks. Data (not look) gets a "${MARKER} <reason>" comment.`,
+      `raw-values: ${fresh.length} offender(s). Use a token / kit part named after "->" (docs/decisions/0017-designed-ui-kit.md, "Implemented (UI05)"). There is no allow-list: fix the code. Data (not look) gets a "${MARKER} <reason>" comment.`,
     );
     return 1;
   }
-  console.log(
-    `raw-values: ok (${total} allow-listed offenders left in ${Object.keys(found).length} files)`,
-  );
+  console.log('raw-values: ok (no offenders)');
   return 0;
 }
 

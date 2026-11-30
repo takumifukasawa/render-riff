@@ -1,7 +1,7 @@
 // UI05: the raw-values check finds colours, palette utilities and px sizes in strings and CSS,
-// ignores comments, honours the `token-exempt:` marker, and compares against the allow-list.
+// ignores comments, honours the `token-exempt:` marker, and fails on any offender (no allow-list).
 import { describe, expect, it } from 'vitest';
-import { compare, scanSource, scanTree } from './check-raw-values.mjs';
+import { offenders, scanSource, scanTree } from './check-raw-values.mjs';
 
 const rules = (src, file = 'x.tsx') => scanSource(file, src).map((o) => o.rule);
 
@@ -50,15 +50,15 @@ describe('scanSource (CSS)', () => {
   });
 });
 
-describe('compare', () => {
-  it('fails on new offenders, reports stale entries', () => {
-    const found = { 'a.tsx': { colour: 2 } };
-    expect(compare(found, { 'a.tsx': { colour: 2 } })).toEqual({ fresh: [], stale: [] });
-    expect(compare(found, { 'a.tsx': { colour: 1 } }).fresh).toHaveLength(1);
-    expect(compare(found, { 'a.tsx': { colour: 3 } }).stale).toEqual(['a.tsx: colour 3 -> 2']);
-    expect(compare(found, { 'a.tsx': { colour: 2 } }).fresh).toEqual([]);
+describe('offenders', () => {
+  it('names every file and rule with the repair hint, nothing for a clean scan', () => {
+    expect(offenders({})).toEqual([]);
+    const out = offenders({ 'a.tsx': { colour: 2, px: 1 } }, () => ' at line 3');
+    expect(out).toHaveLength(2);
+    expect(out[0]).toContain('a.tsx: 2 colour offender(s) at line 3');
+    expect(out[0]).toContain('-> a raw colour');
   });
-  it('the repository is clean against its own allow-list', () => {
-    expect(scanTree('.')).toBeTypeOf('object');
+  it('the repository has no offender (the allow-list is gone)', () => {
+    expect(scanTree('.')).toEqual({});
   });
 });

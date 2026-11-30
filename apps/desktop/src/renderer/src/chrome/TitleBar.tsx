@@ -55,7 +55,7 @@ function CaptionButton(p: {
   );
 }
 
-function DesignedTitleBar({ kind }: { kind: TitleBarKind }) {
+export function DesignedTitleBar({ kind }: { kind: TitleBarKind }) {
   const chrome = window.api?.chrome;
   const [maximized, setMaximized] = useState(false);
   const [model, setModel] = useState<AppMenuModel>([]);

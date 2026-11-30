@@ -1,0 +1,275 @@
+/**
+ * Screens (UI07): every editor panel / screen of the design reference page, drawn by the REAL
+ * component fed with fixture data (fixtures.ts), at a fixed frame size so its baseline does not
+ * depend on the window. A screen is `{ id, title, size, render }`: `render` gets the fixture ids
+ * and returns the element, so UI08's layout checks render the same screens with injected text.
+ */
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { DEFAULT_LOOK } from '../../../shared/project-look';
+import { DesignedTitleBar } from '../chrome/TitleBar';
+import { ConsolePanel } from '../console/ConsolePanel';
+import { FrameDebuggerPanel } from '../frame-debugger/FrameDebuggerPanel';
+import { Header } from '../header/Header';
+import { SceneNoticeStrip } from '../header/SceneNoticeStrip';
+import { HierarchyPanel } from '../hierarchy/HierarchyPanel';
+import { Inspector } from '../inspector/Inspector';
+import { DialogContainer } from '../kit';
+import { FolderPicker } from '../projects/FolderPicker';
+import { ProjectPanel } from '../project/ProjectPanel';
+import { SceneViewToolbar } from '../scene-view/SceneViewPanel';
+import { DEFAULT_GIZMO_SETTINGS } from '../scene-view/gizmo-settings';
+import { askSceneIn, createSceneNotices, showSceneErrorIn } from '../scene/scene-notice';
+import { createSelection, setSelection } from '../selection/selection';
+import { ShowDeck } from '../show/ShowDeck';
+import { FOLDER_START, installFixtures, type Fixtures } from './fixtures';
+
+const noop = () => {};
+const LOOK = {
+  look: { ...DEFAULT_LOOK },
+  onEdit: noop,
+  onStartFrom: noop,
+  saveProblem: null,
+  mode: 'overlay' as const,
+  onToggleLayout: noop,
+};
+
+/** An Inspector showing `id` (its own selection: the screens do not share the window's). */
+function Details({ id }: { id: string | null }) {
+  const selection = useMemo(() => {
+    const s = createSelection();
+    if (id) setSelection(s, [{ kind: 'entity', id }]);
+    return s;
+  }, [id]);
+  return <Inspector look={LOOK} selection={selection} />;
+}
+
+/** Scene notices in a state of their own (an error / a question), not the page's. */
+function Notices({ kind }: { kind: 'error' | 'ask' }) {
+  const notices = useMemo(() => {
+    const n = createSceneNotices();
+    if (kind === 'error') showSceneErrorIn(n, 'Could not open scenes/missing.scene.json.');
+    else void askSceneIn(n, 'Open another scene? Its edits could not be saved.', 'Open anyway');
+    return n;
+  }, [kind]);
+  return <SceneNoticeStrip large={false} notices={notices} />;
+}
+
+const noPilot = {
+  piloting: null,
+  check: { ok: true as const, fov: 50 },
+  canAlign: true,
+  lock: null,
+};
+
+export type Screen = {
+  id: string;
+  title: string;
+  note: string;
+  size: 'bar' | 'strip' | 'panel' | 'wide' | 'dialog';
+  render: (f: Fixtures) => ReactNode;
+  /** The screen draws a dialog: it needs its frame as the dialog's container. */
+  dialog?: boolean;
+};
+
+export const SCREENS: Screen[] = [
+  {
+    id: 'title-bar',
+    title: 'Title bar (Windows / Linux)',
+    note: 'Designed caption buttons and in-window menu (macOS keeps the OS traffic lights).',
+    size: 'bar',
+    render: () => <DesignedTitleBar kind="win" />,
+  },
+  {
+    id: 'header-production',
+    title: 'Header: Production layout',
+    note: 'Layout switch, Play, status chips.',
+    size: 'strip',
+    render: () => <Header layout="production" projectName="Fixture project" />,
+  },
+  {
+    id: 'header-show',
+    title: 'Header: Show layout',
+    note: 'Large targets, project name.',
+    size: 'strip',
+    render: () => <Header layout="show" projectName="Fixture project" />,
+  },
+  {
+    id: 'notice-error',
+    title: 'Notice strip: error',
+    note: 'A failed scene open: message and Dismiss.',
+    size: 'bar',
+    render: () => <Notices kind="error" />,
+  },
+  {
+    id: 'notice-ask',
+    title: 'Notice strip: question',
+    note: 'The confirm strip with its two actions.',
+    size: 'bar',
+    render: () => <Notices kind="ask" />,
+  },
+  {
+    id: 'scene-toolbar',
+    title: 'Scene view toolbar',
+    note: 'Tool, axes, snap, gizmos, view mode, pilot, show flags.',
+    size: 'bar',
+    render: () => (
+      <SceneViewToolbar
+        tool={DEFAULT_GIZMO_SETTINGS.tool}
+        pilot={noPilot}
+        space={DEFAULT_GIZMO_SETTINGS.space}
+        snap={DEFAULT_GIZMO_SETTINGS.snap}
+        gizmos={DEFAULT_GIZMO_SETTINGS.gizmos}
+        viewMode={DEFAULT_GIZMO_SETTINGS.viewMode}
+        flags={DEFAULT_GIZMO_SETTINGS.flags}
+      />
+    ),
+  },
+  {
+    id: 'hierarchy',
+    title: 'Hierarchy',
+    note: 'The scene tree with icons, nesting and the Add menu.',
+    size: 'panel',
+    render: () => <HierarchyPanel />,
+  },
+  {
+    id: 'details-camera',
+    title: 'Details: Camera',
+    note: 'Actor with the camera sections.',
+    size: 'panel',
+    render: (f) => <Details id={f.ids.camera} />,
+  },
+  {
+    id: 'details-light',
+    title: 'Details: Directional Light',
+    note: 'Light sections (colour, intensity, shadows).',
+    size: 'panel',
+    render: (f) => <Details id={f.ids.sun} />,
+  },
+  {
+    id: 'details-mesh',
+    title: 'Details: Cube',
+    note: 'Mesh actor with the Transform section.',
+    size: 'panel',
+    render: (f) => <Details id={f.ids.cube} />,
+  },
+  {
+    id: 'details-sdf',
+    title: 'Details: SDF Object',
+    note: 'SDF actor.',
+    size: 'panel',
+    render: (f) => <Details id={f.ids.sdf} />,
+  },
+  {
+    id: 'details-particles',
+    title: 'Details: Particles',
+    note: 'Particle lane actor.',
+    size: 'panel',
+    render: (f) => <Details id={f.ids.particles} />,
+  },
+  {
+    id: 'details-post',
+    title: 'Details: Post Process Volume',
+    note: 'Post / Grade rows with sliders and the LUT field.',
+    size: 'panel',
+    render: (f) => <Details id={f.ids.post} />,
+  },
+  {
+    id: 'details-empty',
+    title: 'Details: nothing selected',
+    note: 'The empty state of the editor (Render, Output, MIDI, Editor look).',
+    size: 'panel',
+    render: () => <Details id={null} />,
+  },
+  {
+    id: 'project',
+    title: 'Project',
+    note: 'Folder tree, toolbar, search, type filter, tiles.',
+    size: 'wide',
+    render: () => (
+      <ProjectPanel functions={[]} activeId="" dirtyIds={[]} errorIds={[]} onSelect={noop} />
+    ),
+  },
+  {
+    id: 'console',
+    title: 'Console',
+    note: 'Info, warning and error lines with source and time.',
+    size: 'wide',
+    render: () => <ConsolePanel />,
+  },
+  {
+    id: 'frame-debugger',
+    title: 'Frame Debugger',
+    note: 'A captured frame: pass list, reads / writes, counters.',
+    size: 'wide',
+    render: () => <FrameDebuggerPanel />,
+  },
+  {
+    id: 'show-deck',
+    title: 'Show deck',
+    note: 'MIDI faders and the output state.',
+    size: 'wide',
+    render: () => <ShowDeck active />,
+  },
+  {
+    id: 'folder-picker',
+    title: 'Folder picker',
+    note: 'The in-app browser for Open / New Project (a modal Dialog, drawn inside its frame).',
+    size: 'dialog',
+    dialog: true,
+    render: () => (
+      <FolderPicker
+        kind="open"
+        start={FOLDER_START}
+        places={[
+          { name: 'Home', path: '/work' },
+          { name: 'Projects', path: FOLDER_START },
+        ]}
+        confirm={async (path) => ({ ok: true, path })}
+        onDone={noop}
+      />
+    ),
+  },
+];
+
+function Frame({ screen, fixtures }: { screen: Screen; fixtures: Fixtures }) {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  return (
+    <section
+      className="rr-gallery-screen"
+      aria-label={screen.title}
+      data-testid={`screen-${screen.id}`}
+    >
+      <h2>{screen.title}</h2>
+      <p>{screen.note}</p>
+      <div
+        ref={setEl}
+        className="rr-gallery-frame"
+        data-size={screen.size}
+        data-testid={`screen-${screen.id}-frame`}
+      >
+        {(!screen.dialog || el) && (
+          <DialogContainer.Provider value={el}>{screen.render(fixtures)}</DialogContainer.Provider>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function Screens() {
+  const [fixtures, setFixtures] = useState<Fixtures | null>(null);
+  useEffect(() => {
+    let live = true;
+    void installFixtures().then((f) => live && setFixtures(f));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!fixtures) return <p className="rr-note">Loading fixtures…</p>;
+  return (
+    <div className="rr-gallery-screens" data-testid="screens" data-ready="true">
+      {SCREENS.map((s) => (
+        <Frame key={s.id} screen={s} fixtures={fixtures} />
+      ))}
+    </div>
+  );
+}

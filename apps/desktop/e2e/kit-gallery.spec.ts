@@ -1,32 +1,15 @@
 // UI01 (decision 0017): the designed kit in the real app. The gallery (kit/Gallery.tsx) is opened
 // in its own hidden window (`?kit=1`, honoured by e2e builds only; never shown, never focused) and
 // Select, Checkbox, Slider, Menu and Tooltip are driven by the keyboard alone. The window is
-// closed afterwards: the shared app instance stays as it was.
+// closed afterwards: the shared app instance stays as it was. UI07: the gallery is the Parts /
+// Tokens sections of the design reference page (e2e/design-ref-page.ts opens it).
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import type { Hook } from './fixtures';
+import { closeDesignRef, gotoSection, openDesignRef } from './design-ref-page';
 
-async function openGallery(hook: Hook): Promise<Page> {
-  const base = hook.editor.url().split('?')[0]!;
-  const opened = hook.app.waitForEvent('window');
-  await hook.app.evaluate(({ BrowserWindow }, url) => {
-    const w = new BrowserWindow({
-      show: false,
-      width: 1100,
-      height: 900,
-      webPreferences: { sandbox: true, contextIsolation: true },
-    });
-    void w.loadURL(url);
-  }, `${base}?kit=1`);
-  const page = await opened;
-  await expect(page.getByTestId('kit-gallery')).toBeVisible();
-  return page;
-}
-
-async function closeGallery(hook: Hook, page: Page): Promise<void> {
-  await page.close();
-  void hook;
-}
+const openGallery = (hook: Hook) => openDesignRef(hook, 'parts');
+const closeGallery = (_hook: Hook, page: Page) => closeDesignRef(page);
 
 test('kit gallery: Select, Checkbox, Slider, Menu, Tooltip by keyboard', async ({ hook }) => {
   const g = await openGallery(hook);
@@ -175,15 +158,17 @@ test('kit gallery: variants follow the tokens, the token sheet is live, Japanese
     expect(dens[2]).toBeGreaterThan(dens[1]!);
 
     // the token sheet lists names from the source and reads live values: a runtime change shows
+    await gotoSection(g, 'tokens');
     const sheet = g.getByTestId('token-sheet');
     await expect(sheet.locator('[data-token="--vj-panel"]')).toBeVisible();
     await expect(g.getByTestId('token-group-type')).toContainText('--vj-type-size-sm');
     await g.evaluate(() =>
       document.documentElement.style.setProperty('--vj-size-control-md', '40px'),
     );
-    await expect(g.locator('[aria-label="Select md"]')).toHaveCSS('min-height', '40px');
     await expect(sheet.locator('[data-token="--vj-size-control-md"]')).toContainText('40px');
+    await gotoSection(g, 'parts');
+    await expect(g.locator('[aria-label="Select md"]')).toHaveCSS('min-height', '40px');
   } finally {
-    await g.close();
+    await closeDesignRef(g);
   }
 });

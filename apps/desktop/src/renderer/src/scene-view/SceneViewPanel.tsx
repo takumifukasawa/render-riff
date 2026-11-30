@@ -235,7 +235,7 @@ export function SceneViewPanel() {
         style={{ visibility: overlay ? 'hidden' : 'visible' }}
       />
       {!overlay && (
-        <Toolbar
+        <SceneViewToolbar
           tool={gizmo.tool}
           pilot={pilot}
           space={gizmo.space}
@@ -261,7 +261,7 @@ const run = (id: string) => void execCommand(getWindowCommands(), id);
  * Top left: the tool (Move W / Rotate E), the gizmo axes (World / Local, X), the Cmd-snap step,
  * the Gizmos toggle, View / Show, Pilot and Align to View (G401).
  */
-function Toolbar({
+export function SceneViewToolbar({
   tool,
   pilot,
   space,
