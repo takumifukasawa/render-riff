@@ -51,6 +51,16 @@ The app and the work are not separated. Dev runs keep the work in the repo's `sk
 - A packaged `<userData>/sketches` also holds files the app created itself (the autosaved scene, per-lane shader files); per-lane files are listed as work too (harmless: the user can uncheck the box). RV01: a `scenes/*.scene.json` that is the untouched default scene (`isUntouchedDefaultScene`: parses to exactly `defaultScene()`) is not user work, so a first New Project from a fresh packaged userData does not offer to import the app-written scene alone. The packaged smoke checks `Resources/sample-project/project.json` and the app's own `checkSampleProjectDir` (`sample=ok`).
 - Test hook: `__renderRiffProjectDialogs.import` (`true` default / `false` / `null` = cancel). `e2e/project-import.spec.ts`, `main/project-import.test.ts`.
 
+## Addendum 2026-11-30: Project panel like UE5's Content Browser (Q120-Q125, adopted by the user)
+- PJ02 follow-up: the "open the sample project" command stays in the command palette only (not in the File menu).
+- **Q120 layout**: left = folder tree (folders only, collapsible when the panel is narrow), right = the selected folder's contents, top = breadcrumb (`<project> > sketches > stage1`, each part clickable) + search (name, whole project) + a type filter. Rejected: today's single mixed tree (fine for a few files, not for a project that grows).
+- **Q121 items**: tiles or a list (name / type / modified), toggle kept per viewer. Each asset shows its type icon and a thin type-colour strip under it (UE5's asset colour bar): shader `.glsl`, SDF map `sdf/*.glsl`, scene `.scene.json`, recording `.rrclip`, LUT `.cube`, image, other. Content thumbnails are later (type icons only now).
+- **Q122 double-click**: shader -> Code tab (as now); scene -> open that scene (new: switching scenes inside a project); recording -> becomes the capture source's playback clip; LUT -> applied to the selected Post Process (or the only one). A row that cannot act keeps its tooltip reason (RV01).
+- **Q123 drag**: onto the Scene view / Hierarchy = place it in the scene (SDF map -> an SDF actor with that `map`; recording -> a Capture Source playing it; LUT -> a Post Process using it); onto a matching Details field = set that field (LUT field, SDF map field, clip field). Wrong-type drops show a no-drop cursor and do nothing. This is the UE5 behaviour that earns its place.
+- **Q124 context menu**: New Folder, New Shader (from the template), Rename, Delete (to the OS trash, never unlink), Reveal in Finder / Explorer, Copy Path. All writes through main, rooted by `projectPath` (realpath guard). Whether Rename also rewrites scene references is decided in a later round (until then a rename of a referenced file warns).
+- **Q125 not now**: Collections, favourites, filters beyond type + search, source-control marks.
+- Tasks PB01-PB04 in `docs/plans/active/stage4-render-pipeline.md`.
+
 ## Rejected
 - Keep one global `sketches/` folder (in the repo for dev, in userData when packaged): mixes the tool and the work, and dev runs dirty the repo.
 - Switch projects in place: a show could change project by one click; a relaunch is cheap.
