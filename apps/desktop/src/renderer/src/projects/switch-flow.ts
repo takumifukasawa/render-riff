@@ -2,10 +2,13 @@
  * Switching projects from the editor (PJ02, decision 0016). Main relaunches the app on a switch, so
  * nothing the editor holds survives: BEFORE it asks main, the editor stops Play (P404: the Play-time
  * edits are a throw-away override, the authored scene is what is saved) and flushes the scene
- * autosave, so no authored edit is lost. A confirm dialog appears only for what cannot be saved
- * for the user: a scene write that failed, or edited shader text that was not saved to its file
- * (Cmd/Ctrl+S saves a shader; it is never auto-saved). Plain data + functions; the page's real
- * controllers are wired in `useProjectCommands` (project-commands.ts).
+ * autosave, so no authored edit is lost. A question appears only for what cannot be saved for the
+ * user: a scene write that failed, or edited shader text that was not saved to its file
+ * (Cmd/Ctrl+S saves a shader; it is never auto-saved). PF04: the questions are asked in the
+ * editor's notice strip (scene/scene-notice.ts), never a native dialog (background mode: nothing
+ * may come to the front); "the write failed" is what the autosave recorded (`flushEditorScene`),
+ * not `pending` (an edit made during the flush's round trip set it again). Plain data +
+ * functions; the page's real controllers are wired in `useProjectCommands` (project-commands.ts).
  */
 import type { ProjectApi } from '../../../shared/preload-api';
 import { PROJECT_COMMANDS, type ProjectChoice } from '../../../shared/project-switch';
@@ -13,7 +16,7 @@ import { PROJECT_COMMANDS, type ProjectChoice } from '../../../shared/project-sw
 export type SwitchPrepDeps = {
   playing(): boolean;
   stop(): void;
-  /** Save the pending scene edits now; true when nothing is left unsaved. */
+  /** Save the pending scene edits now; false when the write failed (PF04: not "still pending"). */
   flushScene(): Promise<boolean>;
   /** Names of the shader functions with unsaved text. */
   unsavedCode(): readonly string[];
@@ -21,35 +24,41 @@ export type SwitchPrepDeps = {
   recording(): boolean;
   /** RV01: stop the recording and wait until its file is finalized. */
   stopRecording(): Promise<void>;
-  confirm(message: string): boolean;
+  /** PF04: ask in the editor (the notice strip); resolves true for `ok`, false for Cancel. */
+  ask(message: string, ok: string): Promise<boolean>;
 };
+
+const askLoss = (d: SwitchPrepDeps): Promise<boolean> =>
+  d.ask(
+    'The scene could not be saved. Switch project anyway and lose the unsaved scene edits?',
+    'Switch anyway',
+  );
 
 /** Make the switch safe; false = the user chose to stay (nothing to relaunch). */
 export async function prepareProjectSwitch(d: SwitchPrepDeps): Promise<boolean> {
   // RV01: asked before anything stops (no = nothing changed); main's quit also finalizes it
   if (d.recording()) {
-    const ok = d.confirm(
+    const ok = await d.ask(
       'A recording is running. Stop and save the recording, then switch project?',
+      'Stop recording and switch',
     );
     if (!ok) return false;
     await d.stopRecording().catch(() => {}); // main's before-quit finalizer is the backstop
   }
   if (d.playing()) d.stop();
   const saved = await d.flushScene().catch(() => false);
-  if (!saved) {
-    const ok = d.confirm(
-      'The scene could not be saved. Switch project anyway and lose the unsaved scene edits?',
-    );
-    if (!ok) return false;
-  }
+  if (!saved && !(await askLoss(d))) return false;
   const code = d.unsavedCode();
   if (code.length > 0) {
-    const ok = d.confirm(
+    const ok = await d.ask(
       `Unsaved shader edits (${code.join(', ')}) will be lost when the project switches. Switch anyway?`,
+      'Switch anyway',
     );
     if (!ok) return false;
   }
-  return true;
+  // PF04: an edit made while the flush's write or a question was open is saved now, before main
+  // switches (a pagehide flush stays the backstop for one made during this last round trip)
+  return (await d.flushScene().catch(() => false)) || !saved || askLoss(d);
 }
 
 /**

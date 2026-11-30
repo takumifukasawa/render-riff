@@ -22,9 +22,9 @@ const prep = (over: Partial<SwitchPrepDeps> = {}) => {
       calls.push('stop-recording');
       return Promise.resolve();
     },
-    confirm: (m) => {
-      calls.push(`confirm:${m.slice(0, 12)}`);
-      return true;
+    ask: (m) => {
+      calls.push(`ask:${m.slice(0, 12)}`);
+      return Promise.resolve(true);
     },
     ...over,
   };
@@ -32,35 +32,49 @@ const prep = (over: Partial<SwitchPrepDeps> = {}) => {
 };
 
 describe('prepareProjectSwitch (PJ02)', () => {
-  it('flushes the scene without a question when everything saves', async () => {
+  it('flushes the scene without a question when everything saves (PF04: once more at the end)', async () => {
     const { deps, calls } = prep();
     expect(await prepareProjectSwitch(deps)).toBe(true);
-    expect(calls).toEqual(['flush']);
+    expect(calls).toEqual(['flush', 'flush']);
   });
 
   it('stops Play first, then flushes (the authored scene is what is saved)', async () => {
     const { deps, calls } = prep({ playing: () => true });
     expect(await prepareProjectSwitch(deps)).toBe(true);
-    expect(calls).toEqual(['stop', 'flush']);
+    expect(calls).toEqual(['stop', 'flush', 'flush']);
   });
 
   it('asks only when the scene cannot be saved; no = stay', async () => {
     const { deps, calls } = prep({
       flushScene: () => Promise.resolve(false),
-      confirm: () => false,
+      ask: () => Promise.resolve(false),
     });
     expect(await prepareProjectSwitch(deps)).toBe(false);
     expect(calls).toEqual([]);
+    // a yes is asked once: the last flush failing again does not ask a second time
     const thrown = prep({ flushScene: () => Promise.reject(new Error('disk')) });
-    expect(await prepareProjectSwitch(thrown.deps)).toBe(true); // confirm says yes
-    expect(thrown.calls).toEqual(['confirm:The scene co']);
+    expect(await prepareProjectSwitch(thrown.deps)).toBe(true); // the question says yes
+    expect(thrown.calls).toEqual(['ask:The scene co']);
+  });
+
+  it('PF04: the last flush failing after a good first one asks (no = stay)', async () => {
+    let n = 0;
+    const { deps, calls } = prep({
+      flushScene: () => Promise.resolve(n++ === 0),
+      ask: (m) => {
+        calls.push(`ask:${m.slice(0, 12)}`);
+        return Promise.resolve(false);
+      },
+    });
+    expect(await prepareProjectSwitch(deps)).toBe(false);
+    expect(calls).toEqual(['ask:The scene co']);
   });
 
   it('asks about shader text that was never saved to its file', async () => {
     const yes = prep({ unsavedCode: () => ['free-particles'] });
     expect(await prepareProjectSwitch(yes.deps)).toBe(true);
-    expect(yes.calls).toEqual(['flush', 'confirm:Unsaved shad']);
-    const no = prep({ unsavedCode: () => ['a'], confirm: () => false });
+    expect(yes.calls).toEqual(['flush', 'ask:Unsaved shad', 'flush']);
+    const no = prep({ unsavedCode: () => ['a'], ask: () => Promise.resolve(false) });
     expect(await prepareProjectSwitch(no.deps)).toBe(false);
   });
 });
@@ -69,14 +83,14 @@ describe('prepareProjectSwitch: an active recording (RV01, review try-out F3)', 
   it('asks first; yes = stop and finalize the recording before Play stops and the scene flushes', async () => {
     const { deps, calls } = prep({ recording: () => true, playing: () => true });
     expect(await prepareProjectSwitch(deps)).toBe(true);
-    expect(calls).toEqual(['confirm:A recording ', 'stop-recording', 'stop', 'flush']);
+    expect(calls).toEqual(['ask:A recording ', 'stop-recording', 'stop', 'flush', 'flush']);
   });
 
   it('no = stay: nothing is stopped', async () => {
     const { deps, calls } = prep({
       recording: () => true,
       playing: () => true,
-      confirm: () => false,
+      ask: () => Promise.resolve(false),
     });
     expect(await prepareProjectSwitch(deps)).toBe(false);
     expect(calls).toEqual([]);
@@ -88,7 +102,7 @@ describe('prepareProjectSwitch: an active recording (RV01, review try-out F3)', 
       stopRecording: () => Promise.reject(new Error('utility gone')),
     });
     expect(await prepareProjectSwitch(deps)).toBe(true);
-    expect(calls).toEqual(['confirm:A recording ', 'flush']);
+    expect(calls).toEqual(['ask:A recording ', 'flush', 'flush']);
   });
 });
 

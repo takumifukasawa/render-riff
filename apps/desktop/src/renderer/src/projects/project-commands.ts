@@ -15,9 +15,9 @@ import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { getPlayController } from '../play/play-boot';
 import { runPlayController } from '../play/play-controller';
 import { isPlaying } from '../play/play-mode';
-import { flushSceneAutosave } from '../scene/scene-autosave';
 import { pageFlowErrors, setFlowError } from './flow-error';
-import { getEditorScene } from '../scene/scene-boot';
+import { flushEditorScene } from '../scene/scene-boot';
+import { askScene } from '../scene/scene-notice';
 import {
   createProjectFlowGuard,
   prepareProjectSwitch,
@@ -31,19 +31,16 @@ export function pageSwitchDeps(unsavedCode: () => readonly string[]): SwitchPrep
   return {
     playing: () => isPlaying(getPlayController().state),
     stop: () => void runPlayController(getPlayController(), 'stop'),
-    flushScene: async () => {
-      const a = getEditorScene()?.autosave;
-      if (!a) return true; // no autosave in this page: nothing is pending
-      await flushSceneAutosave(a);
-      return !a.pending; // a failed write leaves it pending
-    },
+    // PF04: the autosave records a failed write (an edit made meanwhile is no failure)
+    flushScene: flushEditorScene,
     unsavedCode,
     // RV01: the window's capture status (useProjectCommands keeps the store subscribed)
     recording: () => getSourceStore().snapshot.status?.recording?.active === true,
     stopRecording: async () => {
       await window.api?.capture?.stopRecording();
     },
-    confirm: (m) => window.confirm(m),
+    // PF04: asked in the editor's notice strip, never a native dialog (background mode)
+    ask: askScene,
   };
 }
 
