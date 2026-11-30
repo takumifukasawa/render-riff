@@ -4,9 +4,15 @@
  * calls `onClose`; the focus goes to `[data-autofocus]` (else the first control) and returns to the
  * opener on close. Drawn in a portal above the page, under popups (select list, menu, tooltip).
  */
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { trapIndex } from './dialog-model';
+
+/**
+ * Where dialogs are drawn (default: `document.body`, over the whole window). The design reference
+ * page (UI07) gives each screen frame its own element, so a dialog shows INSIDE its frame.
+ */
+export const DialogContainer = createContext<HTMLElement | null>(null);
 
 export type DialogProps = {
   title: string;
@@ -25,6 +31,7 @@ const FOCUSABLE =
 export function Dialog({ title, children, footer, onClose, size = 'md', testId }: DialogProps) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
+  const container = useContext(DialogContainer);
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const el = ref.current;
@@ -35,6 +42,7 @@ export function Dialog({ title, children, footer, onClose, size = 'md', testId }
   return createPortal(
     <div
       className="rr-dialog-backdrop"
+      data-contained={container ? 'true' : undefined}
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -75,6 +83,6 @@ export function Dialog({ title, children, footer, onClose, size = 'md', testId }
         {footer && <div className="rr-dialog-footer">{footer}</div>}
       </div>
     </div>,
-    document.body,
+    container ?? document.body,
   );
 }

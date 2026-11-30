@@ -1,7 +1,8 @@
 /**
- * Kit gallery (UI01, dev only): every kit part in its states on one page, for a look with
- * `RENDER_RIFF_KIT_GALLERY=1 npm run dev` (the editor window shows it instead of the editor) and
- * for the e2e. Not part of any production menu: reachable only through kit-gallery-flag.ts.
+ * Kit parts (UI01, dev only): every kit part with its behaviour on one section of the design
+ * reference page (design-ref/DesignRef.tsx), for a look with `RENDER_RIFF_KIT_GALLERY=1 npm run
+ * dev` and for the e2e. Each card is a screenshot block (`gallery-card-<slug>`). Not part of any
+ * production menu: reachable only through gallery-flag.ts.
  */
 import { useState, type ReactNode } from 'react';
 import {
@@ -24,7 +25,6 @@ import {
   Tooltip,
 } from './index';
 import { GalleryVariants } from './GalleryVariants';
-import { TokenSheet } from './TokenSheet';
 
 const OPTIONS = [
   { value: 'none', label: 'None' },
@@ -40,9 +40,20 @@ const MENU = [
   { id: 'reveal', label: 'Reveal' },
 ];
 
+const slug = (title: string) =>
+  title
+    .toLowerCase()
+    .replace(/\(.*\)/, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rr-gallery-card" aria-label={title}>
+    <section
+      className="rr-gallery-card"
+      aria-label={title}
+      data-testid={`gallery-card-${slug(title)}`}
+    >
       <h2>{title}</h2>
       <div className="rr-gallery-body">{children}</div>
     </section>
@@ -52,7 +63,7 @@ const Row = ({ children }: { children: ReactNode }) => (
   <div className="rr-gallery-row">{children}</div>
 );
 
-export function Gallery() {
+export function PartsGallery() {
   const [effect, setEffect] = useState('bloom');
   const [checked, setChecked] = useState(true);
   const [mixed, setMixed] = useState(true);
@@ -65,8 +76,7 @@ export function Gallery() {
   const [notice, setNotice] = useState<'ask' | 'error' | null>('ask');
   const [dialog, setDialog] = useState(false);
   return (
-    <main className="rr-gallery" data-testid="kit-gallery">
-      <h1>UI kit gallery</h1>
+    <>
       <div className="rr-gallery-grid">
         <Card title="Button">
           <Row>
@@ -333,7 +343,6 @@ export function Gallery() {
         </Card>
       </div>
       <GalleryVariants />
-      <TokenSheet />
-    </main>
+    </>
   );
 }

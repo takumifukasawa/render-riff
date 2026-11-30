@@ -9,7 +9,7 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { useEngineEvent } from '../host/engine-client';
-import { useSelection, type SelectionItem } from '../selection/selection';
+import { useSelection, type Selection, type SelectionItem } from '../selection/selection';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
 import { entitySectionSpecs } from './entity-sections';
 import { EntityRow, getComponentSections, type EntityRowCtx } from './EntityRows';
@@ -55,9 +55,13 @@ import {
 import { MidiBindableList, MidiDeviceControl, MidiResetControl, MidiSlotControl } from './MidiRows';
 import { ParamRow } from './ParamRow';
 
-export type InspectorProps = { look: LookProps };
+export type InspectorProps = {
+  look: LookProps;
+  /** The selection shown (default: the window's; the design reference page gives each screen its own). */
+  selection?: Selection;
+};
 
-type Ctx = InspectorProps & { scene: EditorSceneView | null };
+type Ctx = { look: LookProps; scene: EditorSceneView | null };
 
 /** The entity behind a selected item (authored first, then the runtime layer; read-only). */
 function entityOf(view: EditorSceneView | null, item: SelectionItem) {
@@ -171,8 +175,8 @@ function EntityEntityRow(p: { section: SectionSpec; rowKey: string; label: strin
   return ctx ? <EntityRow section={p.section} rowKey={p.rowKey} label={p.label} ctx={ctx} /> : null;
 }
 
-export function Inspector({ look }: InspectorProps) {
-  const selection = useSelection();
+export function Inspector({ look, selection: own }: InspectorProps) {
+  const selection = useSelection(own);
   const scene = useEditorScene();
   const sections = useMemo(
     () => inspectorSections(selection, entitySectionsOf(scene)),

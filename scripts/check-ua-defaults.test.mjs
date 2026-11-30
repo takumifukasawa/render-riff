@@ -60,6 +60,13 @@ describe('scanSource (TSX)', () => {
     expect(rules('const p = { draggable: true }; setDragPreview(e, "n");')).toEqual([]);
     expect(rules('const a = <li draggable={false} />;')).toEqual([]);
   });
+  it('wants the designed tab drag preview where the dock is mounted', () => {
+    expect(rules('const a = <DockviewReact onReady={f} />;')).toEqual(['dockdrag']);
+    expect(
+      rules('useEffect(() => installDockDragPreview(), []);\nconst a = <DockviewReact />;'),
+    ).toEqual([]);
+    expect(rules('const a = <div />;')).toEqual([]);
+  });
   it('honours the ua-exempt marker', () => {
     expect(
       rules('// ua-exempt: a third-party widget\nconst a = <div className="outline-none" />;'),

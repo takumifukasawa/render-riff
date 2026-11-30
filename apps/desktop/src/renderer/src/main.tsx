@@ -29,7 +29,7 @@ const probes =
 // Module-level, called once: not inside a React effect (StrictMode would double-init).
 void probes.then(() =>
   gallery
-    ? import('./kit/gallery-main')
+    ? import('./design-ref/design-ref-main')
     : role === 'output'
       ? import('./output-main')
       : import('./editor-main'),

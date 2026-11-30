@@ -75,6 +75,7 @@ import {
   usesRail,
 } from './narrow';
 import { findPanel, listPanels, type PanelRegistry } from './panels';
+import { installDockDragPreview } from './dock-drag-preview';
 import { attachSpringTabs } from './spring-tabs';
 import { createViewKeeper, restoreViewKeeper, type ViewKeeper } from './view-keeper';
 
@@ -546,6 +547,9 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
       reveal(id);
     }
   }, [layout, rail]);
+
+  // UI07: a tab / group drag shows the kit drag chip, not dockview's own ghost
+  useEffect(() => installDockDragPreview(), []);
 
   // PB05 (0016 Q127): a Project panel drag hovering a tab header ~500 ms activates that tab
   useEffect(() => {

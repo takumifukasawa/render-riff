@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import type { Plugin } from 'vite';
 import { stripBuildFlags } from './src/shared/build-flags';
+import { buildUsageMap } from '../../scripts/usage-map.mjs';
 
 /**
  * Dev check for the capture path (VITE_CAPTURE_LOG=1): adds the frame logger
@@ -22,6 +23,25 @@ function captureDevLog(): Plugin {
           '  <script type="module" src="/src/capture/dev-log.ts"></script>\n  </body>',
         );
       },
+    },
+  };
+}
+
+/**
+ * UI07: `virtual:usage-map` = the design reference page's usage map (scripts/usage-map.mjs),
+ * computed from the renderer sources when the module is loaded (a build, or a dev page load after
+ * a source change). Only the dev page (design-ref/UsageMap.tsx) imports it.
+ */
+function usageMap(): Plugin {
+  const id = '\0virtual:usage-map';
+  return {
+    name: 'usage-map',
+    resolveId: (source) => (source === 'virtual:usage-map' ? id : null),
+    load: (loaded) =>
+      loaded === id ? `export default ${JSON.stringify(buildUsageMap(resolve('../..')))};` : null,
+    handleHotUpdate({ server }) {
+      const mod = server.moduleGraph.getModuleById(id);
+      if (mod) server.moduleGraph.invalidateModule(mod);
     },
   };
 }
@@ -55,7 +75,7 @@ export default defineConfig(({ command, mode }) => {
     },
     renderer: {
       resolve: { alias: { '@shared': resolve('src/shared') } },
-      plugins: [react(), tailwindcss(), captureDevLog()],
+      plugins: [react(), tailwindcss(), captureDevLog(), usageMap()],
     },
   };
 });

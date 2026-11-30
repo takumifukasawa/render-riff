@@ -14,7 +14,7 @@ export { Tabs, type TabItem, type TabsProps } from './Tabs';
 export { ScrollArea, type ScrollAreaProps } from './ScrollArea';
 export { FieldRow, type FieldIds, type FieldRowProps } from './FieldRow';
 export { Section, type SectionProps } from './Section';
-export { Dialog, type DialogProps } from './Dialog';
+export { Dialog, DialogContainer, type DialogProps } from './Dialog';
 export { Chip, type ChipProps, type ChipTone } from './Chip';
 export { rectOf, useOutsidePress, usePopupPosition } from './use-popup';
 export { pointRect } from './position';

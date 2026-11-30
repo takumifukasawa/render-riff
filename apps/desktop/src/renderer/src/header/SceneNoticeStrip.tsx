@@ -6,10 +6,22 @@
 // (the same look as the Project panel's confirm strip). The strip takes the room only while it
 // shows something.
 import { Notice } from '../kit/Notice';
-import { dismissSceneNotice, getSceneNotices, useSceneNotice } from '../scene/scene-notice';
+import {
+  dismissSceneNotice,
+  getSceneNotices,
+  useSceneNotice,
+  type SceneNotices,
+} from '../scene/scene-notice';
 
-export function SceneNoticeStrip({ large }: { large: boolean }) {
-  const notice = useSceneNotice();
+/** `notices`: the store shown (default: the page's; the design reference page gives each screen its own). */
+export function SceneNoticeStrip({
+  large,
+  notices = getSceneNotices(),
+}: {
+  large: boolean;
+  notices?: SceneNotices;
+}) {
+  const notice = useSceneNotice(notices);
   if (!notice) return null;
   const ask = notice.kind === 'ask' ? notice : null;
   return (
@@ -24,7 +36,7 @@ export function SceneNoticeStrip({ large }: { large: boolean }) {
       // PF04: a question stays above the first-start project picker's overlay (z-50), which
       // runs the project switch and its questions too
       raised={!!ask}
-      onEscape={() => dismissSceneNotice(getSceneNotices())}
+      onEscape={() => dismissSceneNotice(notices)}
       actions={
         ask
           ? [
@@ -35,7 +47,7 @@ export function SceneNoticeStrip({ large }: { large: boolean }) {
               {
                 label: 'Dismiss',
                 testId: 'scene-notice-dismiss',
-                onClick: () => dismissSceneNotice(getSceneNotices()),
+                onClick: () => dismissSceneNotice(notices),
               },
             ]
       }
