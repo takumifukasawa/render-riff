@@ -53,7 +53,7 @@ import {
   useRenaming,
 } from './hierarchy-state';
 import { ActorIcon } from './actor-icons';
-import { isContextMenuKey } from './row-menu';
+import { isContextMenuKey } from '../kit/menu-model';
 import { dropProject, leaveProjectDrop, overProjectDrop } from '../project/project-dnd';
 import type { ProjectDropTarget } from '../project/project-drop';
 import { RowMenu } from './RowMenu';

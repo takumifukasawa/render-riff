@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import './styles/vj-tokens.css';
+@import './kit/kit.css';
 
 html,
 body,

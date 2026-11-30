@@ -182,10 +182,13 @@ function createAppWindow(role: AppRole): BrowserWindow {
   const url = process.env['ELECTRON_RENDERER_URL'];
   // the editor page makes room for the system buttons of the merged title bar (U11)
   const titlebar = output ? 'none' : editorFrame.kind;
-  if (url) void win.loadURL(`${url}?role=${role}&titlebar=${titlebar}`);
+  // UI01: RENDER_RIFF_KIT_GALLERY=1 (unpackaged only) shows the kit gallery in the editor window
+  // (the renderer honours `kit=1` in dev / e2e builds only, kit/gallery-flag.ts)
+  const kit = !output && !app.isPackaged && process.env['RENDER_RIFF_KIT_GALLERY'] === '1';
+  if (url) void win.loadURL(`${url}?role=${role}&titlebar=${titlebar}${kit ? '&kit=1' : ''}`);
   else
     void win.loadFile(join(import.meta.dirname, '../renderer/index.html'), {
-      query: { role, titlebar },
+      query: { role, titlebar, ...(kit ? { kit: '1' } : {}) },
     });
   return win;
 }

@@ -1,0 +1,285 @@
+/**
+ * Kit gallery (UI01, dev only): every kit part in its states on one page, for a look with
+ * `RENDER_RIFF_KIT_GALLERY=1 npm run dev` (the editor window shows it instead of the editor) and
+ * for the e2e. Not part of any production menu: reachable only through kit-gallery-flag.ts.
+ */
+import { useState, type ReactNode } from 'react';
+import {
+  Button,
+  Checkbox,
+  DropdownMenu,
+  FieldRow,
+  IconButton,
+  Menu,
+  Notice,
+  ScrollArea,
+  Section,
+  Select,
+  Slider,
+  Tabs,
+  TextField,
+  Toggle,
+  Tooltip,
+} from './index';
+
+const OPTIONS = [
+  { value: 'none', label: 'None' },
+  { value: 'bloom', label: 'Bloom' },
+  { value: 'blur', label: 'Blur' },
+  { value: 'grain', label: 'Film grain (disabled)', disabled: true },
+  { value: 'vignette', label: 'Vignette' },
+];
+const MENU = [
+  { id: 'rename', label: 'Rename', shortcut: 'F2' },
+  { id: 'duplicate', label: 'Duplicate' },
+  { id: 'delete', label: 'Delete (disabled)', enabled: false },
+  { id: 'reveal', label: 'Reveal' },
+];
+
+function Card({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="rr-gallery-card" aria-label={title}>
+      <h2>{title}</h2>
+      <div className="rr-gallery-body">{children}</div>
+    </section>
+  );
+}
+const Row = ({ children }: { children: ReactNode }) => (
+  <div className="rr-gallery-row">{children}</div>
+);
+
+export function Gallery() {
+  const [effect, setEffect] = useState('bloom');
+  const [checked, setChecked] = useState(true);
+  const [mixed, setMixed] = useState(true);
+  const [on, setOn] = useState(false);
+  const [gain, setGain] = useState(0.5);
+  const [tab, setTab] = useState('a');
+  const [text, setText] = useState('Hello');
+  const [ran, setRan] = useState('');
+  const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
+  const [notice, setNotice] = useState<'ask' | 'error' | null>('ask');
+  return (
+    <main className="rr-gallery" data-testid="kit-gallery">
+      <h1>UI kit gallery</h1>
+      <div className="rr-gallery-grid">
+        <Card title="Button">
+          <Row>
+            <Button>Default</Button>
+            <Button variant="primary">Primary</Button>
+            <Button variant="danger">Danger</Button>
+            <Button variant="ghost">Ghost</Button>
+            <Button disabled>Disabled</Button>
+            <Button aria-pressed="true">Pressed</Button>
+            <Button size="lg">Large</Button>
+          </Row>
+          <Row>
+            <IconButton label="Refresh" data-testid="gallery-icon-button">
+              <span aria-hidden="true">{'↻'}</span>
+            </IconButton>
+            <IconButton label="Add" variant="ghost">
+              <span aria-hidden="true">+</span>
+            </IconButton>
+          </Row>
+        </Card>
+        <Card title="Tooltip">
+          <Row>
+            <Tooltip text="Reloads the project tree">
+              <Button data-testid="gallery-tooltip-target">Hover or focus me</Button>
+            </Tooltip>
+          </Row>
+        </Card>
+        <Card title="TextField">
+          <FieldRow label="Name">
+            {({ controlId }) => (
+              <TextField id={controlId} value={text} onChange={(e) => setText(e.target.value)} />
+            )}
+          </FieldRow>
+          <FieldRow label="Invalid">
+            {({ controlId }) => <TextField id={controlId} defaultValue="bad value" invalid />}
+          </FieldRow>
+          <FieldRow label="Disabled">
+            {({ controlId }) => <TextField id={controlId} defaultValue="locked" disabled />}
+          </FieldRow>
+        </Card>
+        <Card title="Select">
+          <FieldRow label="Effect">
+            {({ labelId }) => (
+              <Select
+                aria-labelledby={labelId}
+                options={OPTIONS}
+                value={effect}
+                onChange={setEffect}
+                testId="gallery-select"
+              />
+            )}
+          </FieldRow>
+          <FieldRow label="Empty">
+            {({ labelId }) => (
+              <Select
+                aria-labelledby={labelId}
+                options={OPTIONS}
+                value={null}
+                placeholder="Choose..."
+                onChange={() => {}}
+              />
+            )}
+          </FieldRow>
+          <FieldRow label="Disabled">
+            {({ labelId }) => (
+              <Select
+                aria-labelledby={labelId}
+                options={OPTIONS}
+                value="blur"
+                disabled
+                onChange={() => {}}
+              />
+            )}
+          </FieldRow>
+          <div data-testid="gallery-select-value">{effect}</div>
+        </Card>
+        <Card title="Checkbox / Toggle">
+          <Checkbox checked={checked} onChange={setChecked} data-testid="gallery-checkbox">
+            Show grid
+          </Checkbox>
+          <Checkbox checked={false} mixed={mixed} onChange={() => setMixed(false)}>
+            Some children
+          </Checkbox>
+          <Checkbox checked disabled onChange={() => {}}>
+            Disabled
+          </Checkbox>
+          <Toggle checked={on} onChange={setOn} data-testid="gallery-toggle">
+            Blackout
+          </Toggle>
+        </Card>
+        <Card title="Slider">
+          <FieldRow label="Gain">
+            {() => (
+              <Slider
+                label="Gain"
+                min={0}
+                max={1}
+                step={0.05}
+                value={gain}
+                onChange={setGain}
+                testId="gallery-slider"
+              />
+            )}
+          </FieldRow>
+          <FieldRow label="Disabled">
+            {() => (
+              <Slider
+                label="Locked"
+                min={0}
+                max={10}
+                step={1}
+                value={4}
+                disabled
+                onChange={() => {}}
+              />
+            )}
+          </FieldRow>
+        </Card>
+        <Card title="Menu">
+          <Row>
+            <DropdownMenu
+              items={MENU}
+              menuLabel="Actions"
+              menuTestId="gallery-menu"
+              data-testid="gallery-menu-button"
+              onRun={setRan}
+            >
+              Actions
+            </DropdownMenu>
+            <div
+              tabIndex={0}
+              role="button"
+              aria-label="Context menu area"
+              data-testid="gallery-context-area"
+              className="rr-btn"
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setCtx({ x: e.clientX, y: e.clientY });
+              }}
+            >
+              Right-click me
+            </div>
+          </Row>
+          <div data-testid="gallery-menu-ran">{ran}</div>
+          {ctx && (
+            <Menu
+              items={MENU}
+              x={ctx.x}
+              y={ctx.y}
+              aria-label="Context actions"
+              testId="gallery-context-menu"
+              onRun={(id) => {
+                setCtx(null);
+                setRan(id);
+              }}
+              onClose={() => setCtx(null)}
+            />
+          )}
+        </Card>
+        <Card title="Tabs">
+          <Tabs
+            aria-label="Gallery tabs"
+            tabs={[
+              { id: 'a', label: 'Alpha' },
+              { id: 'b', label: 'Beta' },
+              { id: 'c', label: 'Gamma (disabled)', disabled: true },
+              { id: 'd', label: 'Delta' },
+            ]}
+            value={tab}
+            onChange={setTab}
+            renderPanel={(id) => <p>Panel {id}</p>}
+          />
+        </Card>
+        <Card title="Section / FieldRow">
+          <Section title="Open section">
+            <FieldRow label="Position X" hint="Metres">
+              {({ controlId }) => <TextField id={controlId} numeric defaultValue="0.00" />}
+            </FieldRow>
+          </Section>
+          <Section title="Closed section" defaultOpen={false}>
+            <p>Hidden until opened.</p>
+          </Section>
+        </Card>
+        <Card title="Notice / Confirm strip">
+          <Row>
+            <Button onClick={() => setNotice('ask')}>Ask</Button>
+            <Button onClick={() => setNotice('error')}>Error</Button>
+          </Row>
+          {notice && (
+            <Notice
+              tone={notice}
+              label={notice === 'ask' ? 'Confirm' : 'Scene'}
+              slot="gallery-notice"
+              message={
+                notice === 'ask'
+                  ? 'Open another scene? Unsaved edits are kept in memory only.'
+                  : 'Could not open scenes/missing.scene.json.'
+              }
+              onEscape={() => setNotice(null)}
+              actions={
+                notice === 'ask'
+                  ? [
+                      { label: 'Open', onClick: () => setNotice(null) },
+                      { label: 'Cancel', onClick: () => setNotice(null) },
+                    ]
+                  : [{ label: 'Dismiss', onClick: () => setNotice(null) }]
+              }
+            />
+          )}
+        </Card>
+        <Card title="ScrollArea (designed scrollbar)">
+          <ScrollArea style={{ height: '6rem' }} aria-label="Scrolling list" tabIndex={0}>
+            {Array.from({ length: 30 }, (_, i) => (
+              <div key={i}>Row {i + 1}</div>
+            ))}
+          </ScrollArea>
+        </Card>
+      </div>
+    </main>
+  );
+}

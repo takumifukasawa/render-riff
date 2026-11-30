@@ -1,10 +1,14 @@
 /**
  * The Hierarchy row's context menu (SC06, decision 0014 addendum), the pure part: its items (each
- * runs an existing scene command), which are enabled for a row, the keyboard focus movement inside
- * the open menu, and which keys open it from the tree (the context-menu key, Shift+F10).
+ * runs an existing scene command) and which are enabled for a row. The keyboard focus movement
+ * inside the open menu and the opening keys live in kit/menu-model.ts (UI01).
  */
 import { formatChord, parseChord, type Platform } from '../commands/chord';
 import { keymapFor } from '../commands/keymap';
+
+// Moved to the kit in UI01; re-exported because the Project panel's menu still imports them from
+// here (UI03 moves that import, then this line goes).
+export { isContextMenuKey, menuFocusIndex } from '../kit/menu-model';
 
 export type RowMenuItem = {
   /** Test id suffix (`hierarchy-menu-<action>`). */
@@ -29,49 +33,4 @@ export function rowMenuItems(authored: boolean): { item: RowMenuItem; enabled: b
 export function commandShortcut(command: string, platform: Platform): string {
   const e = keymapFor('editor').find((k) => k.command === command);
   return e ? formatChord(parseChord(e.key), platform) : '';
-}
-
-/**
- * The item index to focus after `key` in a menu whose items are `enabled` and whose focused item
- * is `from` (-1 = none): Down / Up = next / previous enabled one (wrapping), Home / End = first /
- * last enabled one. Null = not a movement key, or no enabled item.
- */
-export function menuFocusIndex(
-  enabled: readonly boolean[],
-  from: number,
-  key: string,
-): number | null {
-  const n = enabled.length;
-  const live = enabled.map((on, i) => (on ? i : -1)).filter((i) => i >= 0);
-  if (live.length === 0) return null;
-  switch (key) {
-    case 'Home':
-      return live[0]!;
-    case 'End':
-      return live[live.length - 1]!;
-    case 'ArrowDown':
-    case 'ArrowUp': {
-      const d = key === 'ArrowDown' ? 1 : -1;
-      let i = from < 0 ? (d > 0 ? -1 : n) : from;
-      for (let k = 0; k < n; k++) {
-        i = (i + d + n) % n;
-        if (enabled[i]) return i;
-      }
-      return null;
-    }
-    default:
-      return null;
-  }
-}
-
-/** Whether a key opens the context menu of the focused row (the menu key, Shift+F10). */
-export function isContextMenuKey(e: {
-  key: string;
-  shiftKey: boolean;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  altKey: boolean;
-}): boolean {
-  if (e.ctrlKey || e.metaKey || e.altKey) return false;
-  return e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey);
 }

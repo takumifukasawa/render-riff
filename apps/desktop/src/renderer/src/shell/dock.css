@@ -22,7 +22,7 @@
   --dv-active-sash-color: var(--vj-control-border);
   --dv-drag-over-background-color: rgb(107 114 128 / 0.35);
   --dv-drag-over-border-color: var(--vj-control-border);
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--vj-font-ui);
 }
 /* V01: Show targets are at least 32 px (decision 0013); the Code and Deck tabs have no close x */
 [data-ui-layout='show'] .rr-dock {

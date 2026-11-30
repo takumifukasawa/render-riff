@@ -38,13 +38,17 @@ describe('operator UI contrast (decision 0013)', () => {
     ['panel-fg-inert', 'panel-header'],
     ['panel-fg-inert', 'control-bg'],
     ['panel-fg-inert', 'play-tint'],
+    // UI01 kit: hovered control / menu item / tab, the notice strip's error tone
+    ['control-fg', 'control-hover'],
+    ['panel-fg', 'control-hover'],
+    ['notice-error-fg', 'notice-error-bg'],
   ];
   it.each(text)('text --vj-%s on --vj-%s >= 4.5:1', (fg, bg) => {
     expect(contrast(token(fg), token(bg))).toBeGreaterThanOrEqual(4.5);
   });
 
   it.each(['control-on', 'control-danger'])('white text on --vj-%s >= 4.5:1', (bg) => {
-    expect(contrast('#ffffff', token(bg))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token('control-on-fg'), token(bg))).toBeGreaterThanOrEqual(4.5);
   });
 
   it.each(['panel', 'control-bg', 'panel-header'])('control border on --vj-%s >= 3:1', (bg) => {
@@ -74,5 +78,21 @@ describe('operator UI contrast (decision 0013)', () => {
 
   it.each(['control-bg', 'panel'])('U06 fader bar --vj-meter on --vj-%s >= 3:1', (bg) => {
     expect(contrast(token('meter'), token(bg))).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(['panel', 'panel-header', 'control-bg', 'control-hover'])(
+    'UI01 focus ring on --vj-%s >= 3:1',
+    (bg) => {
+      expect(contrast(token('focus-ring'), token(bg))).toBeGreaterThanOrEqual(3);
+    },
+  );
+  it('UI01 control border on the hover fill >= 3:1', () => {
+    expect(contrast(token('control-border'), token('control-hover'))).toBeGreaterThanOrEqual(3);
+  });
+  it('UI01 notice error border on --vj-panel and its own fill >= 3:1', () => {
+    expect(contrast(token('notice-error-border'), token('panel'))).toBeGreaterThanOrEqual(3);
+    expect(contrast(token('notice-error-border'), token('notice-error-bg'))).toBeGreaterThanOrEqual(
+      3,
+    );
   });
 });

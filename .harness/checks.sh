@@ -56,3 +56,6 @@ check fast "leak-audit: staged" "sh .githooks/leak-audit.sh pre-commit || { echo
 
 # --- render-riff (2026-11-29): project skills live in .agents/skills (Codex) and .claude/skills (Claude) with the same content ---
 check fast "project skills mirrored" "for s in worktree-task dev-run; do diff -r .agents/skills/\$s .claude/skills/\$s || { echo \"スキル \$s の 2 つの写しが食い違う。.agents/skills/\$s を正として cp -R .agents/skills/\$s/. .claude/skills/\$s/ で揃える（新しいプロジェクトのスキルを足したらこの検査の一覧にも足す）。\"; exit 1; }; done"
+
+# --- render-riff (UI01, decision 0017): no OS-native controls outside renderer/src/kit/ (allow-list shrinks in UI02 / UI03) ---
+check fast "native controls only in the kit" "node scripts/check-native-controls.mjs || { echo 'kit/ の外にネイティブコントロール（<select>・checkbox/radio/range/number・title=・<details>・window.confirm 等）が増えた。上の行の「->」にある kit の部品（renderer/src/kit/）に置き換える。scripts/native-controls-allowlist.json の数字を上げて通さない（リストは縮む一方）。docs/decisions/0017-designed-ui-kit.md'; exit 1; }"
