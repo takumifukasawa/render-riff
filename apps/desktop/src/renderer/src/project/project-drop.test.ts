@@ -8,7 +8,10 @@ import {
   dropPlan,
   dropPoint,
   encodeDragPayload,
+  lutApplyPlan,
   lutApplyTarget,
+  payloadProblem,
+  placePlan,
   type ProjectDragPayload,
 } from './project-drop';
 import type { ProjectItem } from './project-model';
@@ -200,5 +203,72 @@ describe('lutApplyTarget (double-click a LUT, Q122)', () => {
       ok: false,
       reason: expect.stringMatching(/select the one/),
     });
+  });
+});
+
+describe('PF03 (authz F3): the payload is validated (kind known, the right path shape)', () => {
+  it('decode refuses paths that are not project-relative, or the wrong shape for the kind', () => {
+    for (const bad of [
+      { kind: 'lut', path: '../x.cube' },
+      { kind: 'lut', path: '/x.cube' },
+      { kind: 'lut', path: 'a/../x.cube' },
+      { kind: 'sdf', path: 'sdf/../x.glsl' },
+      { kind: 'shader', path: 'C:/x.glsl' },
+      { kind: 'other', path: 'a\\b' },
+      { kind: 'recording', path: '/recordings/../x.rrclip' },
+      { kind: 'recording', path: '/etc/x.rrclip' },
+      { kind: 'lut', path: '' },
+    ])
+      expect(decodeDragPayload(JSON.stringify(bad)), JSON.stringify(bad)).toBeNull();
+    expect(decodeDragPayload(encodeDragPayload(rec))).toEqual(rec);
+    expect(decodeDragPayload(encodeDragPayload(shader))).toEqual(shader);
+    expect(
+      decodeDragPayload(JSON.stringify({ kind: 'recording', path: 'clips/a.rrclip' })),
+    ).toEqual({ kind: 'recording', path: 'clips/a.rrclip' });
+  });
+  it('dropPlan refuses an invalid payload even when handed one directly', () => {
+    for (const path of ['../x.cube', '/x.cube'])
+      expect(
+        dropPlan({ kind: 'lut', path }, { kind: 'hierarchy', parent: null }, empty, empty).ok,
+      ).toBe(false);
+    expect(payloadProblem({ kind: 'lut', path: '../x.cube' })).toMatch(/not a project path/);
+    expect(payloadProblem(lut)).toBeNull();
+  });
+});
+
+describe('PF03 (completeness F7): Place in Scene = the Hierarchy-root drop, without a scene', () => {
+  it('SDF map / LUT -> the same add plan as a drop on the Hierarchy empty space', () => {
+    for (const p of [sdf, lut])
+      expect(placePlan(p)).toEqual(dropPlan(p, { kind: 'hierarchy', parent: null }, empty, empty));
+    expect(placePlan(sdf)).toMatchObject({ ok: true, kind: 'add', preset: 'sdf', parent: null });
+  });
+  it('anything else says why', () => {
+    expect(placePlan(shader)).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/cannot be placed/),
+    });
+    expect(placePlan(rec).ok).toBe(false);
+    expect(placePlan({ kind: 'lut', path: 'a/b/c.cube' }).ok).toBe(false);
+  });
+});
+
+describe('PF03 (C6 remainder): a repeated LUT double-click adds no second undo step', () => {
+  it('the target already using the LUT = same (nothing to edit)', () => {
+    const v = entity('v1', POST_PROCESS_ACTOR);
+    const using: Entity = {
+      ...v,
+      actor: { type: POST_PROCESS_ACTOR, data: { grade: { lut: { path: 'luts/warm.cube' } } } },
+    };
+    expect(lutApplyPlan(sceneOf(v), [], appSceneRegistry, 'luts/warm.cube')).toEqual({
+      ok: true,
+      id: 'v1',
+      same: false,
+    });
+    expect(lutApplyPlan(sceneOf(using), [], appSceneRegistry, 'luts/warm.cube')).toEqual({
+      ok: true,
+      id: 'v1',
+      same: true,
+    });
+    expect(lutApplyPlan(empty, [], appSceneRegistry, 'luts/warm.cube').ok).toBe(false);
   });
 });
