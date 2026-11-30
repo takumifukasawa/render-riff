@@ -171,15 +171,20 @@ describe('folderItems (PB01 contents of the selected folder)', () => {
     expect(item('sdf/unused.glsl').functionId).toBeUndefined();
   });
 
-  it('marks the open scene; other scenes and project.json open nothing; project.json shows the name', () => {
+  it('marks the open scene; another scene of scenes/ opens (PB04); project.json opens nothing and shows the name', () => {
     expect(item('scenes/main.scene.json')).toMatchObject({
       kind: 'scene',
       assetType: 'scene',
       open: true,
       inert: true,
     });
-    expect(item('scenes/other.scene.json')).toMatchObject({ open: false, inert: true });
-    expect(item('scenes/other.scene.json').reason).toMatch(/another scene is not available yet/);
+    expect(item('scenes/main.scene.json').reason).toMatch(/open in the editor/);
+    expect(item('scenes/other.scene.json')).toMatchObject({
+      open: false,
+      inert: false,
+      scenePath: 'scenes/other.scene.json',
+    });
+    expect(item('scenes/other.scene.json').reason).toBeUndefined();
     expect(item('project.json')).toMatchObject({
       kind: 'project',
       assetType: 'other',
@@ -222,9 +227,10 @@ describe('folderItems (PB01 contents of the selected folder)', () => {
       recordingFile: 'a.rrclip',
       detail: 'Recording, 1.0 s',
       mtimeMs: 42,
-      inert: true,
+      inert: false,
     });
-    expect(items[0]!.reason).toBeTruthy();
+    // PB04: a double-click makes it the capture playback clip
+    expect(items[0]!.reason).toBeUndefined();
   });
 
   it('an entry whose parent is not listed hangs off the root', () => {
@@ -306,8 +312,8 @@ describe('breadcrumb / resolveFolder', () => {
   });
 });
 
-describe('itemAction (the one activation seam: click / Enter now, double-click / drag later)', () => {
-  it('folder = open it, editable shader = show its function, loadable LUT = load it, the rest = nothing', () => {
+describe('itemAction (the one activation seam: double-click / Enter, PB04)', () => {
+  it('folder = open it, editable shader = show its function, loadable LUT = apply it, scene = open it, recording = play it, the rest = nothing', () => {
     expect(itemAction(item('default'))).toEqual({ kind: 'open-folder', path: 'default' });
     expect(itemAction(item('sdf/sphere.glsl'))).toEqual({ kind: 'select-function', id: 's' });
     expect(itemAction(item('luts/warm.cube'))).toEqual({
@@ -315,8 +321,17 @@ describe('itemAction (the one activation seam: click / Enter now, double-click /
       path: 'luts/warm.cube',
     });
     expect(itemAction(item('Zed/inner/deep.cube'))).toBeNull();
-    expect(itemAction(item('scenes/main.scene.json'))).toBeNull();
-    expect(itemAction(recordingItems([rec('a.rrclip')])[0]!)).toBeNull();
+    expect(itemAction(item('scenes/main.scene.json'))).toBeNull(); // already open
+    expect(itemAction(item('scenes/other.scene.json'))).toEqual({
+      kind: 'open-scene',
+      path: 'scenes/other.scene.json',
+    });
+    expect(itemAction(recordingItems([rec('a.rrclip')])[0]!)).toEqual({
+      kind: 'play-recording',
+      file: 'a.rrclip',
+    });
+    expect(itemAction(item('default/take.rrclip'))).toBeNull(); // a project recording: not playable
+    expect(itemAction(item('project.json'))).toBeNull();
   });
 });
 

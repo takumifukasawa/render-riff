@@ -26,7 +26,16 @@ function assertSceneName(name: unknown): asserts name is string {
  * main/editor-ipc-roles.test.ts). A save validates the scene before the disk is touched and writes
  * the serialized envelope, never the raw payload; saves to one file are serialized.
  */
-export function registerSceneIpc(root: () => string): void {
+export type SceneIpc = {
+  /**
+   * PB04: the scene the editor has open (`scenes/<name>.scene.json`): the last one it recorded
+   * (`scene:remember`) or was told to open (`scene:open-name`), else the one it would open (the
+   * remembered scene while its file exists, else main). Rename / trash refuse it in main.
+   */
+  openScene(): Promise<string>;
+};
+
+export function registerSceneIpc(root: () => string): SceneIpc {
   const queues = new Map<string, Promise<unknown>>();
   // RV01: this project's last-good only (another project's scene is never a fallback here)
   const lastGood = async () => readLastGood(await lastGoodFile(app.getPath('userData'), root()));
@@ -84,10 +93,17 @@ export function registerSceneIpc(root: () => string): void {
     },
     ['editor'],
   );
+  let known: string | null = null;
+  const resolveOpen = async () =>
+    resolveOpenScene(root(), (await readProjectViewState(statePath())).openScene);
   guardedHandle(
     ipcMain,
     CHANNELS.sceneOpenName,
-    async () => resolveOpenScene(root(), (await readProjectViewState(statePath())).openScene),
+    async () => {
+      const r = await resolveOpen();
+      known = r.name;
+      return r;
+    },
     ['editor'],
   );
   let remembering: Promise<unknown> = Promise.resolve();
@@ -96,6 +112,7 @@ export function registerSceneIpc(root: () => string): void {
     CHANNELS.sceneRemember,
     (_e, name: unknown) => {
       assertSceneName(name);
+      known = name;
       const next = remembering
         .catch(() => {})
         .then(() => writeProjectViewState(statePath(), { openScene: name }));
@@ -114,4 +131,7 @@ export function registerSceneIpc(root: () => string): void {
     },
     ['editor'],
   );
+  return {
+    openScene: async () => known ?? (await resolveOpen()).name,
+  };
 }

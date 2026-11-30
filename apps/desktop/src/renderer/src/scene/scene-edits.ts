@@ -20,6 +20,7 @@ import {
   nextLive,
   SceneOpError,
   switchedSubActor,
+  type JsonObject,
   type Scene,
   type SceneOp,
   type ScenePath,
@@ -93,9 +94,34 @@ function transact<T>(
  * "<Label>" (or "<Label> 1", ... unique among the scene's names). A preset with a default entity
  * (lights, grid, particles, iPhone source) takes that default's reserved id back when it is free,
  * so a deleted default comes back as it was; otherwise a fresh id (never a reserved one). One
- * undo step; returns the id.
+ * undo step; returns the id. PB04: `opts` (a Project panel drop) sets the first member's position
+ * and data values in the same step (a value the actor refuses = nothing added, reported).
  */
-export function addEntity(s: EditorScene, kind: string, parent: string | null): string | null {
+export type AddEntityOptions = {
+  /** PB04: the new entity's position (`transform.t`; default: the preset's). */
+  position?: readonly [number, number, number];
+  /** PB04: values set in the first member's `actor.data` (path inside the data), e.g. an SDF map. */
+  data?: readonly { path: ScenePath; value: unknown }[];
+};
+
+/** A copy of `data` with `value` at `path` (objects created on the way). */
+function withValue(data: JsonObject, path: ScenePath, value: unknown): JsonObject {
+  const [head, ...rest] = path;
+  if (head === undefined) return data;
+  const key = String(head);
+  const inner = data[key];
+  return {
+    ...data,
+    [key]: rest.length === 0 ? value : withValue(isPlainObject(inner) ? inner : {}, rest, value),
+  };
+}
+
+export function addEntity(
+  s: EditorScene,
+  kind: string,
+  parent: string | null,
+  opts: AddEntityOptions = {},
+): string | null {
   if (!isAddPreset(kind)) return null;
   const p = parent !== null && isAuthored(s.doc.scene, parent) ? parent : null;
   const preset = presetOf(kind)!;
@@ -112,6 +138,10 @@ export function addEntity(s: EditorScene, kind: string, parent: string | null): 
     names.push(name);
     return entityOfPreset(m, id, name, p);
   });
+  const first = entities[0]!;
+  if (opts.position) first.transform = { ...first.transform, t: [...opts.position] };
+  for (const d of opts.data ?? [])
+    first.actor = { ...first.actor, data: withValue(first.actor.data, d.path, d.value) };
   const base = baseNameOf(kind);
   return transact(s, `Add ${base}`, null, () => {
     applyEditorScene(s, { op: 'add', entities });

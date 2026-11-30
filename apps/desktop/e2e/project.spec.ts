@@ -1,4 +1,4 @@
-// U05 / PJ03 / PB01: the Project panel (a Content Browser: folder tree, contents, breadcrumb,
+// U05 / PJ03 / PB01 / PB04: the Project panel (a Content Browser: folder tree, contents, breadcrumb,
 // search, type filter, tiles / list; shader files with error marks, the open scene, project.json,
 // LUT items that load through grade.lut, the Recordings virtual folder) and the function tabs above the code
 // editor (overflow menu at a narrow width, keyboard, the function-switch keys). Real mouse /
@@ -77,7 +77,7 @@ async function openProjectPanel(editor: Page): Promise<Panel> {
   return panel;
 }
 
-test('Project panel: folder tree + contents + breadcrumb; clicking a shader switches the code editor; a compile error is marked', async ({
+test('Project panel: folder tree + contents + breadcrumb; double-clicking a shader switches the code editor (a click selects); a compile error is marked', async ({
   hook,
 }) => {
   const { editor } = hook;
@@ -113,8 +113,12 @@ test('Project panel: folder tree + contents + breadcrumb; clicking a shader swit
     await expect(scene).toHaveAttribute('title', /scene open in the editor/);
     await crumbs.locator('[data-crumb-path=""]').click();
     await expect(contents).toHaveAttribute('data-folder', '');
-    // a folder item in the contents opens too
-    await contents.locator('[data-item-folder="vfx-pointcloud"]').click();
+    // a folder item in the contents opens on a double-click (PB04, UE5); a click only selects it
+    const vfxFolder = contents.locator('[data-item-folder="vfx-pointcloud"]');
+    await vfxFolder.click();
+    await expect(vfxFolder).toHaveAttribute('aria-selected', 'true');
+    await expect(contents).toHaveAttribute('data-folder', '');
+    await vfxFolder.dblclick();
     await expect(contents).toHaveAttribute('data-folder', 'vfx-pointcloud');
     await expect(panel.getByRole('option', { name: /vfx-pointcloud\/update\.glsl/ })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Set list — later' })).toBeDisabled();
@@ -125,7 +129,16 @@ test('Project panel: folder tree + contents + breadcrumb; clicking a shader swit
     await expect(contents).toHaveAttribute('data-searching', 'true');
     await expect(panel.getByRole('option', { name: /default\/acceleration\.glsl/ })).toBeVisible();
     await expect(panel.getByRole('option', { name: /vfx-pointcloud\/update\.glsl/ })).toBeVisible();
+    // PB04: a click selects; the double-click shows the function
+    await editor.evaluate((id) => window.__renderRiffTest!.functions!.select(id), FREE);
+    await expect.poll(() => active(editor)).toBe(FREE);
     await panel.locator(`[data-function-id="${LANE}"]`).click();
+    await expect(panel.locator(`[data-function-id="${LANE}"]`)).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(await active(editor)).toBe(FREE);
+    await panel.locator(`[data-function-id="${LANE}"]`).dblclick();
     await expect.poll(() => active(editor)).toBe(LANE);
     await expect(editor.locator('.cm-content')).toContainText('vec3 update(', { timeout: 10_000 });
     await expect(panel.locator(`[data-function-id="${LANE}"]`)).toHaveAttribute(
@@ -142,7 +155,7 @@ test('Project panel: folder tree + contents + breadcrumb; clicking a shader swit
         .getByRole('tablist', { name: 'Editable functions' })
         .getByRole('tab', { selected: true }),
     ).toHaveAttribute('data-function-id', LANE);
-    await panel.locator(`[data-function-id="${FREE}"]`).click();
+    await panel.locator(`[data-function-id="${FREE}"]`).dblclick();
     await expect.poll(() => active(editor)).toBe(FREE);
 
     // keyboard: Home / arrows move the selection inside the contents, Enter = the click action
@@ -164,12 +177,12 @@ test('Project panel: folder tree + contents + breadcrumb; clicking a shader swit
     await expect(first).toBeFocused();
     const firstFn = await first.getAttribute('data-function-id');
     expect(firstFn).toBeTruthy(); // ".glsl" sorted by name: an editable shader comes first
-    await panel.locator(`[data-function-id="${LANE}"]`).click();
+    await panel.locator(`[data-function-id="${LANE}"]`).dblclick();
     await expect.poll(() => active(editor)).toBe(LANE);
     await first.focus();
     await editor.keyboard.press('Enter');
     await expect.poll(() => active(editor)).toBe(firstFn);
-    await panel.locator(`[data-function-id="${FREE}"]`).click();
+    await panel.locator(`[data-function-id="${FREE}"]`).dblclick();
     await expect.poll(() => active(editor)).toBe(FREE);
 
     // a failed apply marks the file (and its tab); a good apply clears the mark
@@ -293,7 +306,8 @@ test('Project panel: LUTs are items that load as the grade LUT; the Recordings (
 
     if (shot) await editor.screenshot({ path: join(shot, 'u05-project-lut.png') });
     await editor.getByTestId('inspector-post-volume-select').click();
-    await lut.click();
+    // PB04 (Q122): a double-click applies it to the selected Post Process Volume
+    await lut.dblclick();
     // P401: the volume's LUT file is set (a scene edit); the engine loads it: the volume's LUT
     // field and the item both show it
     await expect(lutField).toHaveValue('u05-looks/identity.cube', { timeout: 20_000 });

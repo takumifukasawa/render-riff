@@ -6,8 +6,8 @@
  * - the items of the selected folder (folders first, then files, each by name), or the search
  *   results across the whole project (name match) and the type filter,
  * - the breadcrumb, the keyboard moves within the contents and the one activation seam
- *   (`itemAction`: what a click / Enter does today; PB02 / PB04 hang double-click, drag and the
- *   context menu on the same item data).
+ *   (`itemAction`: what a double-click / Enter does, PB04; drag = project-drop.ts, the context
+ *   menu = file-ops-model.ts, on the same item data).
  * Each file is classified (shader / SDF map / scene / recording / LUT / image / project.json /
  * other); shader items carry the editable function they are (editor/functions/registry.ts) with
  * its active / unsaved / compile-error marks; an item that does nothing says why (RV01 `reason`).
@@ -15,6 +15,7 @@
  */
 import type { RecordingInfo } from '../../../shared/capture';
 import type { ProjectTreeEntry } from '../../../shared/project-tree';
+import { isSceneName } from '@render-riff/scene';
 import type { EditableFunction } from '../editor/functions/registry';
 
 /** The asset types of the filter, the icons and the colour strips (asset-types.tsx). */
@@ -56,6 +57,8 @@ export type ProjectItem = {
   lutPath?: string;
   /** Scene items: this is the scene the editor has open. */
   open?: boolean;
+  /** PB04: scene items another scene of `scenes/` the editor can open (`scenes/<name>.scene.json`). */
+  scenePath?: string;
   /** project.json item: the project's name. */
   projectName?: string;
   /** Recordings of the virtual folder: the file name in the app's recordings folder. */
@@ -123,18 +126,28 @@ function fileItem(entry: ProjectTreeEntry, folder: string, ctx: ItemContext): Pr
     };
   if (name.endsWith(SCENE_SUFFIX)) {
     const sceneName = name.slice(0, -SCENE_SUFFIX.length);
-    const open = segments.length === 2 && segments[0] === 'scenes' && sceneName === ctx.sceneName;
-    return {
-      ...base,
-      kind: 'scene',
-      assetType: 'scene',
-      // opening another scene is not offered yet (the editor loads `main` at start)
-      inert: true,
-      open,
-      reason: open
-        ? 'the scene open in the editor'
-        : 'opening another scene is not available yet (the editor opens scenes/main at start)',
-    };
+    // PB03 / PB04: the scene IPC knows `scenes/<name>.scene.json` only
+    const openable = segments.length === 2 && segments[0] === 'scenes' && isSceneName(sceneName);
+    const open = openable && sceneName === ctx.sceneName;
+    if (open)
+      return {
+        ...base,
+        kind: 'scene',
+        assetType: 'scene',
+        inert: true,
+        open,
+        reason: 'the scene open in the editor',
+      };
+    return openable
+      ? { ...base, kind: 'scene', assetType: 'scene', inert: false, open, scenePath: path }
+      : {
+          ...base,
+          kind: 'scene',
+          assetType: 'scene',
+          inert: true,
+          open,
+          reason: 'not openable: scenes open from scenes/<name>.scene.json',
+        };
   }
   if (name.endsWith('.cube')) {
     // `grade.lut` loads `<folder>/<name>.cube`, one level under the project root
@@ -227,8 +240,8 @@ export function recordingItems(recordings: readonly RecordingInfo[]): ProjectIte
       folder: RECORDINGS_FOLDER,
       kind: 'recording',
       assetType: 'recording',
-      inert: true,
-      reason: 'recordings play from the Source panel (they live in the app data, not the project)',
+      // PB04: a double-click makes it the capture playback clip (the Source panel plays it)
+      inert: false,
       mtimeMs: r.modifiedAt,
       detail: `Recording, ${(r.durationMs / 1000).toFixed(1)} s`,
       recordingFile: r.file,
@@ -366,13 +379,23 @@ export function resolveFolder(entries: readonly ProjectTreeEntry[], folder: stri
 export type ItemActionKind =
   | { kind: 'open-folder'; path: string }
   | { kind: 'select-function'; id: string }
-  | { kind: 'load-lut'; path: string };
+  | { kind: 'load-lut'; path: string }
+  | { kind: 'open-scene'; path: string }
+  | { kind: 'play-recording'; file: string };
 
-/** What activating an item does today (click / Enter); null = nothing (the tooltip says why). */
+/**
+ * What activating an item does (PB04, UE5: double-click / Enter; a single click only selects);
+ * null = nothing (the tooltip says why). Q122: folder = open it, shader = its function in the
+ * Code tab, LUT = applied to a Post Process Volume, scene = open it (PB03), app recording = the
+ * capture playback clip.
+ */
 export function itemAction(item: ProjectItem): ItemActionKind | null {
   if (item.kind === 'dir') return { kind: 'open-folder', path: item.path };
   if (item.functionId !== undefined) return { kind: 'select-function', id: item.functionId };
   if (item.lutPath !== undefined) return { kind: 'load-lut', path: item.lutPath };
+  if (item.scenePath !== undefined && !item.open)
+    return { kind: 'open-scene', path: item.scenePath };
+  if (item.recordingFile !== undefined) return { kind: 'play-recording', file: item.recordingFile };
   return null;
 }
 

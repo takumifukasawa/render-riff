@@ -29,9 +29,11 @@ import {
 import { cubeEntity } from './scene-tree';
 import {
   applyEditorScene,
+  beginPlayEditorScene,
   canUndoEditorScene,
   createEditorScene,
   editorSceneBusy,
+  endPlayEditorScene,
   loadEditorScene,
   redoEditorScene,
   subscribeEditorScene,
@@ -283,6 +285,43 @@ describe('scene edits (SC03)', () => {
     expect(e.actor).toMatchObject({ type: 'light', sub: 'spot' });
     expect(e.transform.t[1]).toBeGreaterThan(0);
     expect(validateScene(store.doc.scene).ok).toBe(true);
+  });
+
+  it('PB04: a Project panel drop adds a preset with data values and a position in ONE undo step', () => {
+    const { store } = make(scene(cubeEntity('a', 'A', null)));
+    const id = addEntity(store, 'sdf', null, {
+      position: [1, 0, -2],
+      data: [{ path: ['map'], value: 'blob.glsl' }],
+    })!;
+    const e = byId(store.doc.scene, id);
+    expect(e.actor).toMatchObject({ type: 'sdf', data: { map: 'blob.glsl' } });
+    expect(e.transform.t).toEqual([1, 0, -2]);
+    expect(store.doc.undo).toHaveLength(1);
+    const v = addEntity(store, 'post-process-volume', 'a', {
+      data: [{ path: ['grade', 'lut', 'path'], value: 'luts/warm.cube' }],
+    })!;
+    const vol = byId(store.doc.scene, v);
+    expect(vol.parent).toBe('a');
+    expect((vol.actor.data['grade'] as { lut: { path: string } }).lut.path).toBe('luts/warm.cube');
+    expect(store.doc.undo).toHaveLength(2);
+    undoEditorScene(store);
+    undoEditorScene(store);
+    expect(ids(store.doc.scene)).toEqual(['a']);
+    // a value the actor refuses: nothing is added, nothing recorded
+    warn();
+    expect(
+      addEntity(store, 'sdf', null, { data: [{ path: ['map'], value: 'no/slash' }] }),
+    ).toBeNull();
+    expect(ids(store.doc.scene)).toEqual(['a']);
+  });
+
+  it('PB04: a drop while playing goes into the Play override; Stop discards it (P404)', () => {
+    const { store } = make(scene(cubeEntity('a', 'A', null)));
+    beginPlayEditorScene(store);
+    const id = addEntity(store, 'sdf', null, { data: [{ path: ['map'], value: 'blob.glsl' }] })!;
+    expect(ids(store.doc.scene)).toContain(id);
+    endPlayEditorScene(store);
+    expect(ids(store.doc.scene)).toEqual(['a']);
   });
 
   it('Add > Point Light: a point light above the origin; under a parent when given', () => {

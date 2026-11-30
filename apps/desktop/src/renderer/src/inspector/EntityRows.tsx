@@ -51,6 +51,7 @@ import {
 import { eulerDegToQuat } from '../scene/rotation';
 import { sdfMapRefusalOf, useSceneRefusal } from '../scene/scene-refusals';
 import type { EditorScene } from '../scene/scene-store';
+import { fieldDropProps } from '../project/project-dnd';
 import { buttonClass, FIELD_CLASS, Row, Toggle } from './controls';
 import {
   ADD_COMPONENT_ROW,
@@ -260,6 +261,12 @@ function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
           className={`${FIELD_CLASS} min-w-0 flex-1 font-mono`}
           value={text}
           readOnly={ctx.readOnly}
+          title="An SDF map file of sdf/ (<name>.glsl): type it, or drag one from the Project panel"
+          // PB04 (0016 Q123): an SDF map dragged from the Project panel sets it (one undo step)
+          {...fieldDropProps(
+            { kind: 'field', field: 'sdf-map', entity: ctx.entity.id, readOnly: ctx.readOnly },
+            ctx.store,
+          )}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur();

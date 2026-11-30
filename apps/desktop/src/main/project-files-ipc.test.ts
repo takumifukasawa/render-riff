@@ -50,10 +50,16 @@ beforeAll(async () => {
   delete process.env['RENDER_RIFF_E2E'];
   mkdirSync(join(root, 'sdf'), { recursive: true });
   writeFileSync(join(root, 'sdf', 'sphere.glsl'), 'x');
+  mkdirSync(join(root, 'scenes'), { recursive: true });
+  writeFileSync(join(root, 'scenes', 'main.scene.json'), '{}');
   registerSenderRole(editor, 'editor');
   registerSenderRole(output, 'output');
   const { registerProjectFilesIpc } = await import('./project-files-ipc');
-  registerProjectFilesIpc(() => join(userData, 'recordings'));
+  // PB04: the scene the editor has open (scene-ipc.ts in the app)
+  registerProjectFilesIpc(
+    () => join(userData, 'recordings'),
+    async () => 'main',
+  );
 });
 afterAll(() => rmSync(userData, { recursive: true, force: true }));
 
@@ -105,5 +111,16 @@ describe('project file channels (PB02)', () => {
     await expect(
       call(CHANNELS.projectFilesCopyPath, editor, { scope: 'project', path: 'sdf' }, 'yes'),
     ).rejects.toThrow(/invalid/);
+  });
+
+  it('PB04: the open scene (and the folder holding it) is refused in main', async () => {
+    expect(
+      await call(CHANNELS.projectFilesRename, editor, 'scenes/main.scene.json', 'x.scene.json'),
+    ).toMatchObject({ ok: false, reason: expect.stringMatching(/open in the editor/) });
+    expect(await call(CHANNELS.projectFilesTrash, editor, ['scenes'])).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/open in the editor/),
+    });
+    expect(existsSync(join(root, 'scenes', 'main.scene.json'))).toBe(true);
   });
 });
