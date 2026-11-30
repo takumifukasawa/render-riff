@@ -20,6 +20,10 @@
  * - Drag a row: onto the middle of a row = make it the last child; the top / bottom quarter =
  *   before / after that row among its siblings; the empty area below = last root. A drop into the
  *   entity's own subtree is refused (shown in red, a status line says why). Escape cancels a drag.
+ * - PB04 (decision 0016 Q123): a Project panel item dropped on a row adds it as that row's child,
+ *   on the empty area at the root (SDF map -> SDF Object, LUT -> Post Process Volume; one undo
+ *   step, selected; project/project-dnd.ts). Other files show the no-drop cursor; the status line
+ *   says why.
  * - Keys: Up / Down, Home / End, Right (expand / first child), Left (collapse / parent).
  * Every edit is one transaction (scene/scene-edits.ts).
  */
@@ -29,6 +33,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { buildIndex, presetGroups, type Scene } from '@render-riff/scene';
@@ -49,6 +54,8 @@ import {
 } from './hierarchy-state';
 import { ActorIcon } from './actor-icons';
 import { isContextMenuKey } from './row-menu';
+import { dropProject, leaveProjectDrop, overProjectDrop } from '../project/project-dnd';
+import type { ProjectDropTarget } from '../project/project-drop';
 import { RowMenu } from './RowMenu';
 import {
   collapsedIds,
@@ -146,6 +153,8 @@ export function HierarchyPanel() {
   const [rowMenu, setRowMenu] = useState<Menu | null>(null);
   const emptyPress = useRef(-Infinity);
   const [status, setStatus] = useState<string | null>(null);
+  // PB04: a Project panel item hovering the tree (the row it would become a child of, or null)
+  const [fileOver, setFileOver] = useState<{ row: string | null; ok: boolean } | null>(null);
   const tree = useRef<HTMLDivElement>(null);
   // the pointer handlers read the drag from the ref (several moves can come before a render)
   const dragRef = useRef<Drag | null>(null);
@@ -281,6 +290,29 @@ export function HierarchyPanel() {
     if (r.ok && d.over.target.parent !== null) toggle(d.over.target.parent, true);
   };
 
+  /** PB04: the Project panel drop target under a drag event (a row = its child; else the root). */
+  const fileTarget = (target: EventTarget | null): ProjectDropTarget => {
+    const rowEl =
+      target instanceof Element ? target.closest<HTMLElement>('[data-entity-id]') : null;
+    return { kind: 'hierarchy', parent: rowEl?.dataset['entityId'] ?? null };
+  };
+  const onFileOver = (e: ReactDragEvent<HTMLDivElement>) => {
+    const t = fileTarget(e.target);
+    const plan = overProjectDrop(e, t, view?.store ?? null);
+    if (!plan) return;
+    const row = t.kind === 'hierarchy' ? t.parent : null;
+    if (fileOver?.row !== row || fileOver.ok !== plan.ok) setFileOver({ row, ok: plan.ok });
+  };
+  const onFileDrop = (e: ReactDragEvent<HTMLDivElement>) => {
+    setFileOver(null);
+    const t = fileTarget(e.target);
+    const plan = dropProject(e, t, view?.store ?? null);
+    if (!plan) return;
+    if (!plan.ok) return setStatus(plan.reason);
+    if (t.kind === 'hierarchy' && t.parent !== null) toggle(t.parent, true);
+    focusTree();
+  };
+
   const onTreeKey = (e: ReactKeyboardEvent) => {
     if (e.target !== e.currentTarget) return; // the rename field handles its own keys
     if (isContextMenuKey(e)) {
@@ -376,8 +408,19 @@ export function HierarchyPanel() {
         data-testid="hierarchy-tree"
         className="relative min-h-0 flex-1 overflow-auto py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-[var(--vj-control-border)]"
         style={
-          drag?.active && drag.over?.zone === 'end' ? dropStyle('into', drag.over.ok) : undefined
+          drag?.active && drag.over?.zone === 'end'
+            ? dropStyle('into', drag.over.ok)
+            : fileOver && fileOver.row === null
+              ? dropStyle('into', fileOver.ok)
+              : undefined
         }
+        onDragOver={onFileOver}
+        onDragEnter={onFileOver}
+        onDragLeave={(e) => {
+          leaveProjectDrop(e);
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFileOver(null);
+        }}
+        onDrop={onFileDrop}
         onKeyDown={onTreeKey}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -424,7 +467,12 @@ export function HierarchyPanel() {
         {rows.map((r) => {
           const isSel = selected.has(r.id);
           const runtime = r.layer === 'runtime';
-          const over = drag?.active && drag.over?.row === r.id ? drag.over : null;
+          const over =
+            drag?.active && drag.over?.row === r.id
+              ? drag.over
+              : fileOver?.row === r.id
+                ? { zone: 'into' as const, ok: fileOver.ok }
+                : null;
           return (
             <div
               key={`${r.layer}:${r.id}`}

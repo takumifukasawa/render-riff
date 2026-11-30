@@ -8,15 +8,18 @@
  * view toggle, Refresh. The folder collapse state, the view and the hidden tree are kept in this
  * browser's storage (per-viewer conveniences).
  *
- * Items: a type icon and a thin type-colour strip (project/asset-types.tsx). A click selects an
- * item and activates it (`activate`, the one seam PB02 / PB04 add double-click, drag and the
- * context menu to): a folder opens; a shader / SDF map with an editable function shows it in the
- * code editor (unsaved and compile-error marks from the function sessions); a `.cube` LUT one
- * level under the root loads as the grade LUT (P401: sets the winning Post Process Volume's LUT
- * file, one undo step; with no volume it loads it live through `grade.lut`); the open scene is
- * marked (opening another is PB03's); `project.json` shows the project's name; the rest is
- * greyed and its tooltip says why (RV01). Arrow keys move the selection inside the contents,
- * Enter activates it. The listing comes from main (read-only, bounded); it is read again on
+ * Items: a type icon and a thin type-colour strip (project/asset-types.tsx). PB04 (UE5 Content
+ * Browser, 0016 Q122): a click selects an item; a double-click (or Enter) activates it
+ * (`activate`, `itemAction`): a folder opens; a shader / SDF map with an editable function shows
+ * it in the code editor (unsaved and compile-error marks from the function sessions); another
+ * scene of `scenes/` opens (PB03 `openScene`; the open one is marked); an app recording becomes
+ * the capture playback clip (plays it, looped, like the Source panel's double-click); a `.cube`
+ * LUT one level under the root becomes the LUT file of the selected Post Process Volume, else of
+ * the only one (one undo step), else the reason is shown; `project.json` shows the project's name;
+ * the rest is greyed and its tooltip says why (RV01). PB04 (Q123): files drag (HTML5, custom MIME
+ * type, project-dnd.ts) onto the Scene view / the Hierarchy (placed in the scene) and onto the
+ * matching Details fields (SDF map, LUT file). Arrow keys move the selection inside the contents.
+ * The listing comes from main (read-only, bounded); it is read again on
  * demand, when a sketch file changes on disk, or the function / scene set changes: no polling.
  * The set list has a disabled placeholder.
  *
@@ -32,17 +35,24 @@
  * item is selected and focused.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
+import type {
+  DragEvent as ReactDragEvent,
+  KeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+} from 'react';
 import { isWithin, parentPath } from '../../../shared/project-files';
 import type { ProjectTreeListing } from '../../../shared/project-tree';
 import { getSourceStore, refreshRecordingsSourceStore, useSource } from '../capture/source-store';
 import { currentPlatform } from '../commands/window-commands';
 import { isContextMenuKey } from '../hierarchy/row-menu';
 import type { EditableFunction } from '../editor/functions/registry';
-import { getEngineClient, useEngineEvent } from '../host/engine-client';
-import { POST_LUT_PATH_ID, postFieldPath, winningPostVolume } from '@render-riff/scene';
+import { useEngineEvent } from '../host/engine-client';
+import { POST_LUT_PATH_ID, postFieldPath } from '@render-riff/scene';
+import { selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
+import { openScene } from '../scene/scene-commands';
 import { setEntityValue } from '../scene/scene-edits';
+import { getAppSelection, getSelection } from '../selection/selection';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
 import { ASSET_TYPES, AssetIcon, FOLDER_COLOR, assetTypeInfo } from './asset-types';
 import {
@@ -59,6 +69,8 @@ import {
   type MenuTarget,
 } from './file-ops-model';
 import { ProjectFileMenu } from './ProjectFileMenu';
+import { endProjectDrag, startProjectDrag } from './project-dnd';
+import { dragPayloadOf, lutApplyTarget } from './project-drop';
 import {
   RECORDINGS_FOLDER,
   RECORDINGS_FOLDER_NAME,
@@ -82,14 +94,19 @@ export type ProjectPanelProps = {
   onSelect: (id: string) => void;
 };
 
-/** P401: the winning volume's LUT file (scene edit), else the live `grade.lut` command. */
-function chooseLut(view: EditorSceneView | null, path: string): void {
-  const vol = view ? winningPostVolume(view.scene, appSceneRegistry) : null;
-  if (view && vol) {
-    const at = ['actor', 'data', ...postFieldPath(POST_LUT_PATH_ID)];
-    if (setEntityValue(view.store, vol.id, at, path, 'Set LUT file')) return;
-  }
-  getEngineClient().send({ type: 'grade.lut', path });
+/**
+ * PB04 (Q122): a double-clicked LUT is the LUT file of the selected Post Process Volume, else of
+ * the only one (one undo step); null = done, else why not.
+ */
+function applyLut(view: EditorSceneView | null, path: string): string | null {
+  if (!view) return 'the scene is still loading';
+  const selected = selectedEntityIds(getSelection(getAppSelection()));
+  const t = lutApplyTarget(view.scene, selected, appSceneRegistry);
+  if (!t.ok) return t.reason;
+  const at = ['actor', 'data', ...postFieldPath(POST_LUT_PATH_ID)];
+  return setEntityValue(view.store, t.id, at, path, 'Set LUT file')
+    ? null
+    : 'the scene refused the LUT file (see Console)';
 }
 
 const COLLAPSED_KEY = 'render-riff.project-panel.collapsed';
@@ -164,7 +181,15 @@ const typeLabel = (item: ProjectItem) =>
       : assetTypeInfo(item.assetType ?? 'other').label;
 
 function itemTitle(item: ProjectItem): string {
-  if (item.lutPath !== undefined) return `Use ${item.lutPath} as the Post Process Volume's LUT`;
+  // PB04 (UE5): a click selects, a double-click (or Enter) acts, a drag places it
+  if (item.lutPath !== undefined)
+    return `${item.lutPath}: double-click to use it as the selected (or the only) Post Process Volume's LUT; drag it into the scene, the Hierarchy or a LUT field`;
+  if (item.scenePath !== undefined && !item.open)
+    return `${item.scenePath}: double-click to open this scene`;
+  if (item.recordingFile !== undefined)
+    return `${item.name}: double-click to make it the capture playback clip (plays it)`;
+  if (item.kind === 'sdf')
+    return `${item.path}${item.reason ? `: ${item.reason}` : ''}; drag it into the scene, the Hierarchy or an SDF map field`;
   const where = item.folder === RECORDINGS_FOLDER ? item.name : item.path;
   // RV01 (review try-out F6): an item that does nothing says why
   return item.reason ? `${where}: ${item.reason}` : where;
@@ -333,13 +358,31 @@ export function ProjectPanel({
     setSelected(null);
   };
 
-  /** The one activation seam (click / Enter today; PB02 / PB04 add double-click, drag, menu). */
+  /** The one activation seam (PB04, UE5: double-click / Enter; a click only selects). */
   const activate = (item: ProjectItem) => {
     const a = itemAction(item);
     if (!a) return;
+    setOpError(null);
     if (a.kind === 'open-folder') openFolder(a.path);
     else if (a.kind === 'select-function') onSelect(a.id);
-    else chooseLut(sceneView, a.path);
+    else if (a.kind === 'load-lut') {
+      const why = applyLut(sceneView, a.path);
+      if (why) setOpError(`${item.name}: ${why}`);
+    } else if (a.kind === 'open-scene')
+      void openScene(a.path).then((r) => {
+        if (!r.ok) setOpError(`${item.name}: ${r.reason}`);
+      });
+    else {
+      const api = window.api?.capture;
+      if (!api) return setOpError('capture is not available in this window');
+      // the Source panel's double-click does the same (looped, as its Loop default)
+      void api
+        .play({ file: a.file, loop: true })
+        .then(() => setOpStatus(`Playing ${a.file}`))
+        .catch((e: unknown) =>
+          setOpError(`play ${a.file} failed: ${e instanceof Error ? e.message : String(e)}`),
+        );
+    }
   };
 
   const select = (item: ProjectItem, focus: boolean) => {
@@ -627,6 +670,7 @@ export function ProjectPanel({
     const color =
       item.kind === 'dir' ? FOLDER_COLOR : assetTypeInfo(item.assetType ?? 'other').color;
     const where = searching ? folderLabel(item.folder, projectName) : null;
+    const payload = dragPayloadOf(item);
     const attrs = {
       ref: (el: HTMLDivElement | null) => {
         if (el) optionRefs.current.set(item.path, el);
@@ -654,10 +698,24 @@ export function ProjectPanel({
         : {}),
       // focus and selection are one (Tab / a click / the arrow keys): Enter acts on what has focus
       onFocus: () => setSelected(item.path),
-      onClick: () => {
+      // PB04 (UE5 Content Browser): a click selects, a double-click acts
+      onClick: () => select(item, false),
+      onDoubleClick: () => {
         select(item, false);
         activate(item);
       },
+      // PB04 (Q123): files drag onto the Scene view / Hierarchy / Details fields (project-dnd.ts)
+      ...(payload && editing?.path !== item.path
+        ? {
+            draggable: true,
+            'data-draggable': '',
+            onDragStart: (e: ReactDragEvent<HTMLDivElement>) => {
+              select(item, false);
+              startProjectDrag(e, payload);
+            },
+            onDragEnd: () => endProjectDrag(),
+          }
+        : {}),
     };
     const tone = `${grey ? `${MUTED} opacity-60` : ''} ${
       isSel

@@ -21,8 +21,20 @@
  *   while the tab has focus (SC06 hook; hierarchy/hierarchy-state.ts).
  * - States: output not running (no link), stage-3 view closed (with an Open button), waiting for
  *   the first frame.
+ * - PB04 (decision 0016 Q123): a Project panel item dropped on the tab is placed in the scene at
+ *   the drop point on the ground plane (y = 0) when the ray under the cursor hits it, else in
+ *   front of the camera (project/project-drop.ts `dropPoint`; SDF map -> SDF Object, LUT -> Post
+ *   Process Volume; one undo step, selected). Other files show the no-drop cursor.
  */
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type DragEvent as ReactDragEvent,
+  type ReactNode,
+} from 'react';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import { useEngineEvent } from '../host/engine-client';
@@ -45,6 +57,10 @@ import {
   useGizmoSettings,
   type GizmoTool,
 } from './gizmo-settings';
+import { dropProject, leaveProjectDrop, overProjectDrop } from '../project/project-dnd';
+import { dropPoint, type ProjectDropTarget } from '../project/project-drop';
+import { useEditorScene } from '../scene/use-editor-scene';
+import { gizmoView, rayAt } from './gizmo-view';
 import { getSceneTabClient } from './scene-tab-boot';
 import {
   attachCanvasSceneTabClient,
@@ -75,6 +91,28 @@ export function SceneViewPanel() {
   const stage3Open = useEngineEvent('stage3.open')?.open ?? false;
   useSceneViewCommands(c);
   const pilot = usePilotUi();
+  const sceneView = useEditorScene();
+  const [dropNote, setDropNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!dropNote) return;
+    const t = setTimeout(() => setDropNote(null), 4000);
+    return () => clearTimeout(t);
+  }, [dropNote]);
+
+  /** PB04: the Scene view drop target under a drag event (the ground point under the cursor). */
+  const dropAt = (e: { clientX: number; clientY: number }): ProjectDropTarget => {
+    const r = gizmoView.rect;
+    const ray = r ? rayAt(gizmoView, e.clientX - r.left, e.clientY - r.top) : null;
+    return { kind: 'scene-view', point: dropPoint(ray) };
+  };
+  const onFileOver = (e: ReactDragEvent<HTMLDivElement>) =>
+    void overProjectDrop(e, dropAt(e), sceneView?.store ?? null);
+  const onFileDrop = (e: ReactDragEvent<HTMLDivElement>) => {
+    const plan = dropProject(e, dropAt(e), sceneView?.store ?? null);
+    if (!plan) return;
+    if (!plan.ok) setDropNote(plan.reason);
+    else rootRef.current?.focus({ preventScroll: true });
+  };
 
   useLayoutEffect(() => {
     attachCanvasSceneTabClient(c, canvasRef.current);
@@ -177,6 +215,10 @@ export function SceneViewPanel() {
       data-testid="scene-view"
       data-status={stage3Open || status === 'unlinked' ? status : 'stage3-closed'}
       {...sceneEditScopeProps('scene-view')}
+      onDragEnter={onFileOver}
+      onDragOver={onFileOver}
+      onDragLeave={leaveProjectDrop}
+      onDrop={onFileDrop}
       className="relative h-full w-full touch-none overflow-hidden bg-black outline-none select-none focus-visible:ring-1 focus-visible:ring-vj-control-border focus-visible:ring-inset"
     >
       <canvas
@@ -204,6 +246,15 @@ export function SceneViewPanel() {
         />
       )}
       {overlay}
+      {dropNote && (
+        <div
+          role="status"
+          data-testid="scene-view-drop-note"
+          className="absolute right-1.5 bottom-1.5 max-w-[80%] rounded bg-black/80 px-2 py-1 text-xs text-neutral-200"
+        >
+          {dropNote}
+        </div>
+      )}
     </div>
   );
 }

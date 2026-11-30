@@ -48,6 +48,7 @@ import {
 } from './entity-sections';
 import { paramKey, sliderRange } from './inspector-model';
 import { NumberField } from './NumberField';
+import { fieldDropProps } from '../project/project-dnd';
 import type { EntityRowCtx, EntityRowRender } from './EntityRows';
 
 type Ctx = EntityRowCtx;
@@ -251,9 +252,14 @@ function LutPathRow({ ctx }: { ctx: Ctx }) {
         data-testid="inspector-post-grade-lut-path"
         aria-label="LUT file"
         placeholder="sketch/file.cube"
-        title="Path of a .cube LUT under the sketches root; Enter sets it (a scene edit), empty clears"
+        title="Path of a .cube LUT under the project (<folder>/<name>.cube); Enter sets it (a scene edit), empty clears; or drag a LUT from the Project panel"
         value={draft ?? authored}
         disabled={ctx.readOnly}
+        // PB04 (0016 Q123): a LUT dragged from the Project panel sets it (one undo step)
+        {...fieldDropProps(
+          { kind: 'field', field: 'lut', entity: ctx.entity.id, readOnly: ctx.readOnly },
+          ctx.store,
+        )}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => setDraft(null)}
         className={`${FIELD_CLASS} w-full`}
