@@ -23,5 +23,10 @@ export function createSceneApi(ipc: IpcRenderer): SceneApi {
   return {
     load: (name) => ipc.invoke(CHANNELS.sceneLoad, name) as Promise<SceneLoadResult>,
     save: (name, scene) => ipc.invoke(CHANNELS.sceneSave, name, scene) as Promise<void>,
+    list: () => ipc.invoke(CHANNELS.sceneList) as Promise<string[]>,
+    openName: () =>
+      ipc.invoke(CHANNELS.sceneOpenName) as Promise<{ name: string; problem?: string }>,
+    remember: (name) => ipc.invoke(CHANNELS.sceneRemember, name) as Promise<void>,
+    create: (name) => ipc.invoke(CHANNELS.sceneCreate, name) as Promise<void>,
   };
 }

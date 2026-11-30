@@ -6,6 +6,7 @@
 import type { SceneTestHook } from '../live/test-hooks';
 import { flushSceneAutosave } from './scene-autosave';
 import { getEditorScene } from './scene-boot';
+import { openScene } from './scene-commands';
 import {
   applyEditorScene,
   beginEditorScene,
@@ -47,5 +48,6 @@ export function editorSceneTestHook(): SceneTestHook {
       const a = need().autosave;
       if (a) await flushSceneAutosave(a);
     },
+    open: (relPath) => openScene(relPath),
   };
 }

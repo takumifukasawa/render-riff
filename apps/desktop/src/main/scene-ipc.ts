@@ -5,7 +5,15 @@ import type { SceneLoadResult } from '../shared/preload-api';
 import { guardedHandle } from './ipc-guard';
 import { lastGoodFile, readLastGood } from './last-good-file';
 import { assertRealInside } from './project-root';
-import { readSceneFile, scenePath, writeSceneFile } from './scene-file';
+import {
+  createSceneFile,
+  listSceneNames,
+  readSceneFile,
+  resolveOpenScene,
+  scenePath,
+  writeSceneFile,
+} from './scene-file';
+import { projectStatePath, readProjectViewState, writeProjectViewState } from './scene-state';
 
 function assertSceneName(name: unknown): asserts name is string {
   if (!isSceneName(name)) throw new Error('invalid scene name');
@@ -62,6 +70,47 @@ export function registerSceneIpc(root: () => string): void {
         () => queues.get(path) === next && queues.delete(path),
       );
       return next;
+    },
+    ['editor'],
+  );
+  // PB03: the open scene of the project, remembered per project on this machine (userData)
+  const statePath = () => projectStatePath(app.getPath('userData'), root());
+  guardedHandle(
+    ipcMain,
+    CHANNELS.sceneList,
+    async () => {
+      await assertRealInside(root(), scenePath(root(), 'main'));
+      return listSceneNames(root());
+    },
+    ['editor'],
+  );
+  guardedHandle(
+    ipcMain,
+    CHANNELS.sceneOpenName,
+    async () => resolveOpenScene(root(), (await readProjectViewState(statePath())).openScene),
+    ['editor'],
+  );
+  let remembering: Promise<unknown> = Promise.resolve();
+  guardedHandle(
+    ipcMain,
+    CHANNELS.sceneRemember,
+    (_e, name: unknown) => {
+      assertSceneName(name);
+      const next = remembering
+        .catch(() => {})
+        .then(() => writeProjectViewState(statePath(), { openScene: name }));
+      remembering = next;
+      return next;
+    },
+    ['editor'],
+  );
+  guardedHandle(
+    ipcMain,
+    CHANNELS.sceneCreate,
+    async (_e, name: unknown) => {
+      assertSceneName(name);
+      await assertRealInside(root(), scenePath(root(), name));
+      await createSceneFile(root(), name);
     },
     ['editor'],
   );

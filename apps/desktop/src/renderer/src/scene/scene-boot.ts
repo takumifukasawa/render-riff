@@ -7,8 +7,18 @@ import { DEFAULT_SCENE_NAME, emptyScene } from '@render-riff/scene';
 import type { SceneApi, SceneLoadResult } from '../../../shared/preload-api';
 import { appendConsoleLog, getConsoleLog, type ConsoleEntry } from '../console/console-log';
 import type { EngineClient } from '../host/transport';
-import { createSceneAutosave, flushSceneAutosave, type SceneAutosave } from './scene-autosave';
-import { clearRuntimeEditorScene, createEditorScene, type EditorScene } from './scene-store';
+import {
+  createSceneAutosave,
+  disposeSceneAutosave,
+  flushSceneAutosave,
+  type SceneAutosave,
+} from './scene-autosave';
+import {
+  clearRuntimeEditorScene,
+  createEditorScene,
+  loadEditorScene,
+  type EditorScene,
+} from './scene-store';
 import {
   createSceneSync,
   linkSceneSync,
@@ -25,6 +35,7 @@ export type EditorSceneRuntime = {
 };
 
 let current: EditorSceneRuntime | null = null;
+let sceneApi: SceneApi | undefined;
 let booting: Promise<EditorSceneRuntime | null> | null = null;
 const readyListeners = new Set<() => void>();
 
@@ -73,6 +84,63 @@ export function onEditorSceneReady(cb: () => void): () => void {
   return () => void readyListeners.delete(cb);
 }
 
+/** The autosave of a freshly loaded scene (null when this load must not be saved over). */
+function autosaveFor(store: EditorScene, loaded: SceneLoadResult): SceneAutosave | null {
+  const api = sceneApi;
+  const autosave =
+    api && autosavesScene(loaded)
+      ? createSceneAutosave(store, { save: (n, s) => api.save(n, s) })
+      : null;
+  if (autosave && resavesOnBoot(loaded)) {
+    autosave.pending = true;
+    void flushSceneAutosave(autosave);
+  }
+  return autosave;
+}
+
+function reportLoad(loaded: SceneLoadResult): void {
+  if (loaded.problem)
+    console.warn(`[scene] ${loaded.name}: ${loaded.problem}; started from ${loaded.origin}`);
+  const entry = sceneLoadEntry(loaded);
+  if (entry) appendConsoleLog(getConsoleLog(), entry);
+}
+
+/**
+ * PB03: put another loaded scene into the page (scene-open.ts runs the order before this: Play
+ * stopped, the old scene flushed). The store resets (undo history and runtime layer cleared; the
+ * sync sends the output a snapshot of the new name), the old autosave is dropped and the new
+ * scene gets its own (none for an unreadable file, like at boot). False before the page's scene
+ * loaded.
+ */
+export function openLoadedEditorScene(loaded: SceneLoadResult): boolean {
+  const rt = current;
+  if (!rt) return false;
+  if (rt.autosave) disposeSceneAutosave(rt.autosave);
+  rt.autosave = null; // the reset below must not arm the old one
+  reportLoad(loaded);
+  loadEditorScene(rt.store, loaded.name, loaded.scene);
+  rt.autosave = autosaveFor(rt.store, loaded);
+  rt.loaded = loaded;
+  return true;
+}
+
+/** PB03: the scene the page opens on: `deps.name`, else the project's remembered one, else main. */
+async function bootSceneName(api: SceneApi | undefined, name: string | undefined): Promise<string> {
+  if (name !== undefined) return name;
+  if (!api?.openName) return DEFAULT_SCENE_NAME;
+  try {
+    const open = await api.openName();
+    if (open.problem) {
+      console.warn(`[scene] ${open.problem}`);
+      appendConsoleLog(getConsoleLog(), { level: 'warn', source: 'file', message: open.problem });
+    }
+    return open.name;
+  } catch (e) {
+    console.warn('[scene] could not read the open scene; opening main', e);
+    return DEFAULT_SCENE_NAME;
+  }
+}
+
 export function bootEditorScene(deps: {
   api: SceneApi | undefined;
   client: EngineClient;
@@ -87,7 +155,8 @@ export function bootEditorScene(deps: {
 }): Promise<EditorSceneRuntime | null> {
   if (booting) return booting;
   booting = (async () => {
-    const name = deps.name ?? DEFAULT_SCENE_NAME;
+    sceneApi = deps.api;
+    const name = await bootSceneName(deps.api, deps.name);
     let loaded: SceneLoadResult;
     try {
       loaded = deps.api
@@ -97,29 +166,20 @@ export function bootEditorScene(deps: {
       console.warn('[scene] could not load the scene; starting empty (not saved)', e);
       loaded = { name, scene: emptyScene(), origin: 'empty', problem: String(e) };
     }
-    if (loaded.problem)
-      console.warn(`[scene] ${name}: ${loaded.problem}; started from ${loaded.origin}`);
-    const entry = sceneLoadEntry(loaded);
-    if (entry) appendConsoleLog(getConsoleLog(), entry);
+    reportLoad(loaded);
     const store = createEditorScene(loaded.name, loaded.scene);
-    const api = deps.api;
-    const autosave =
-      api && autosavesScene(loaded)
-        ? createSceneAutosave(store, { save: (n, s) => api.save(n, s) })
-        : null;
-    if (autosave && resavesOnBoot(loaded)) {
-      autosave.pending = true;
-      void flushSceneAutosave(autosave);
-    }
+    const autosave = autosaveFor(store, loaded);
     const sync = createSceneSync(store, { send: (cmd) => deps.client.send(cmd) });
     deps.client.on('sceneDoc.resync', (e) => onResyncSceneSync(sync, e.seq));
     // C403: the output restarted (any source: key, palette, header, MIDI): the runtime layer goes
     deps.client.on('scene.restarted', () => clearRuntimeEditorScene(store));
     deps.prepare?.(store);
     deps.onLink((up) => (up ? linkSceneSync(sync) : unlinkSceneSync(sync)));
-    if (autosave)
+    // PB03: the autosave of whichever scene is open when the page goes away
+    if (deps.api)
       window.addEventListener('pagehide', () => {
-        void flushSceneAutosave(autosave);
+        const a = current?.autosave;
+        if (a) void flushSceneAutosave(a);
       });
     current = { store, autosave, sync, loaded };
     for (const cb of [...readyListeners]) cb();

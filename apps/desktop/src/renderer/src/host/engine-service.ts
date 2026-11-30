@@ -661,8 +661,18 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   let resyncAsked = false;
   endpoint.onCommand('sceneDoc.snapshot', (snap) => {
     resyncAsked = false; // (a refused snapshot too: the next refused batch may ask again)
+    // PB03: the editor opened another scene (a snapshot of a new name after the editor's own
+    // one): the output starts it like the app starts, from its authored values (C403 restart:
+    // time 0, particles re-seeded, live values dropped). The last-good restore before the
+    // editor's first snapshot, a re-link or a resync of the same scene keep the live values.
+    const before = sceneMirror.source === 'editor' ? sceneMirror.name : null;
     if (!snapshotSceneMirror(sceneMirror, snap))
       console.warn('[engine] scene snapshot refused (does not validate)');
+    else if (before !== null && sceneMirror.name !== before) {
+      restart(`scene.open ${String(sceneMirror.name)}`);
+      tryResumeSession();
+      return;
+    }
     syncPost();
     tryResumeSession();
   });

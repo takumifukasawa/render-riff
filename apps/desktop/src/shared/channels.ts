@@ -67,6 +67,15 @@ export const CHANNELS = {
    */
   sceneLoad: 'scene:load',
   sceneSave: 'scene:save',
+  /**
+   * PB03 (decision 0016): editor -> main, the project's scenes (`scene:list`), the scene it opens
+   * on (`scene:open-name`, remembered per project in userData), recording the open scene
+   * (`scene:remember`) and New Scene (`scene:create`). Editor only.
+   */
+  sceneList: 'scene:list',
+  sceneOpenName: 'scene:open-name',
+  sceneRemember: 'scene:remember',
+  sceneCreate: 'scene:create',
   /** PJ02 (decision 0016): editor -> main, which project is open / switching. Editor only. */
   projectInfo: 'project:info',
   projectRecent: 'project:recent',

@@ -67,6 +67,7 @@ import {
 import { FunctionTabs } from './editor/functions/FunctionTabs';
 import { ProjectPanel } from './project/ProjectPanel';
 import { useProjectCommands, runPageProjectFlow } from './projects/project-commands';
+import { useSceneFileCommands } from './scene/scene-commands';
 import { ProjectPicker } from './projects/ProjectPicker';
 import { useProject } from './projects/use-project';
 
@@ -167,6 +168,7 @@ export function App() {
   const sessions = getFunctionSessions();
   // PJ02: File > New / Open / Open Recent (decision 0016); unsaved shader text asks before a switch
   useProjectCommands(() => dirtyIdsFunctionSessions(sessions), project.recent);
+  useSceneFileCommands(); // PB03: Open Scene... / New Scene... (switch scenes inside the project)
   const [functions, setFunctions] = useState<readonly EditableFunction[]>(() =>
     listFunctionRegistry(registry),
   );

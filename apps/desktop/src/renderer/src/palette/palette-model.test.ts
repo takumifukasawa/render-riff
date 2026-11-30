@@ -185,6 +185,23 @@ describe('argChoices', () => {
     const ch = argChoices(e, '', (a) => (a as { index: number }).index === 0);
     expect(ch.map((c) => c.blocked)).toEqual([null, 'not available now']);
   });
+  it('PB03: a free-text argument offers the typed word, blocked by its problem', () => {
+    const e = cmd('scene.new', 'New Scene...', {
+      arg: {
+        values: [],
+        toArgs: (v) => v,
+        required: true,
+        free: (t) => (t === '' ? 'type a scene name' : t === 'main' ? 'exists' : null),
+      },
+    });
+    expect(argChoices(e, '')).toEqual([
+      { completion: '', label: '', note: null, blocked: 'type a scene name', payload: '' },
+    ]);
+    expect(argChoices(e, 'fresh')).toEqual([
+      { completion: 'fresh', label: 'fresh', note: null, blocked: null, payload: 'fresh' },
+    ]);
+    expect(argChoices(e, 'main')[0]!.blocked).toBe('exists');
+  });
   it('a command without an argument blocks one', () => {
     expect(argChoices(cmd('editor.apply', 'Apply'), 'x')[0]!.blocked).toBe('takes no argument');
   });
