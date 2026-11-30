@@ -226,6 +226,14 @@ export interface SceneApi {
   load(name: string): Promise<SceneLoadResult>;
   /** Atomically replace the file (main validates the scene first). */
   save(name: string, scene: Scene): Promise<void>;
+  /** PB03: the project's scene names (`scenes/<name>.scene.json`), `main` first. */
+  list(): Promise<string[]>;
+  /** PB03: the scene this project opens on (remembered per project; `problem` = fell back to main). */
+  openName(): Promise<{ name: string; problem?: string }>;
+  /** PB03: remember the open scene of this project (userData, not project.json). */
+  remember(name: string): Promise<void>;
+  /** PB03 New Scene: create `scenes/<name>.scene.json` from the default scene (never overwrites). */
+  create(name: string): Promise<void>;
 }
 
 export interface PreloadApi {

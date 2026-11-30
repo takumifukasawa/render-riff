@@ -13,11 +13,15 @@
  * and never saves over (scene-boot.ts).
  */
 import { constants as fsConstants } from 'node:fs';
-import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
+  DEFAULT_SCENE_NAME,
   MAX_SCENE_FILE_BYTES,
+  SCENES_DIR,
+  SCENE_FILE_SUFFIX,
   defaultScene,
+  isSceneName,
   parseSceneFile,
   sceneFileName,
   serializeSceneFile,
@@ -116,6 +120,57 @@ export async function writeSceneFile(path: string, scene: Scene): Promise<void> 
     await rename(tmp, path);
   } catch (e) {
     await rm(tmp, { force: true });
+    throw e;
+  }
+}
+
+/**
+ * PB03: the scene names of a project (`scenes/<name>.scene.json` files with a valid name), `main`
+ * first, the rest by name. A missing `scenes/` folder lists nothing.
+ */
+export async function listSceneNames(root: string): Promise<string[]> {
+  const dir = projectPath(root, SCENES_DIR);
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  const names = entries
+    .filter((e) => e.isFile() && e.name.endsWith(SCENE_FILE_SUFFIX))
+    .map((e) => e.name.slice(0, -SCENE_FILE_SUFFIX.length))
+    .filter((n) => isSceneName(n))
+    .sort((a, b) => a.localeCompare(b));
+  return names.includes(DEFAULT_SCENE_NAME)
+    ? [DEFAULT_SCENE_NAME, ...names.filter((n) => n !== DEFAULT_SCENE_NAME)]
+    : names;
+}
+
+export type OpenSceneChoice = { name: string; problem?: string };
+
+/**
+ * PB03: the scene a project opens on: the remembered one while its file exists, else `main`
+ * (with the reason, for the Console). `main` itself is created on load when missing (SC02).
+ */
+export async function resolveOpenScene(
+  root: string,
+  remembered: string | null,
+): Promise<OpenSceneChoice> {
+  if (remembered === null || remembered === DEFAULT_SCENE_NAME || !isSceneName(remembered))
+    return { name: DEFAULT_SCENE_NAME };
+  const found = await stat(scenePath(root, remembered)).catch(() => null);
+  if (found?.isFile()) return { name: remembered };
+  return {
+    name: DEFAULT_SCENE_NAME,
+    problem: `scene file ${sceneFileName(remembered)} is missing: opened ${sceneFileName(DEFAULT_SCENE_NAME)}`,
+  };
+}
+
+/** PB03 New Scene: `scenes/<name>.scene.json` with the default scene; an existing file is refused. */
+export async function createSceneFile(root: string, name: string): Promise<void> {
+  if (!isSceneName(name)) throw new Error(`invalid scene name: ${String(name)}`);
+  const path = scenePath(root, name);
+  await mkdir(dirname(path), { recursive: true });
+  try {
+    await writeFile(path, serializeSceneFile(defaultScene()), { encoding: 'utf8', flag: 'wx' });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST')
+      throw new Error(`a scene named ${name} already exists`, { cause: e });
     throw e;
   }
 }

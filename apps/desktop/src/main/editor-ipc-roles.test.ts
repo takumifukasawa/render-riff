@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -57,6 +57,10 @@ describe('editor-only channels (V03)', () => {
     CHANNELS.projectListTree,
     CHANNELS.sceneLoad,
     CHANNELS.sceneSave,
+    CHANNELS.sceneList,
+    CHANNELS.sceneOpenName,
+    CHANNELS.sceneRemember,
+    CHANNELS.sceneCreate,
     CHANNELS.playSettingsGet,
     CHANNELS.playSettingsSet,
   ]) {
@@ -125,5 +129,20 @@ describe('editor-only channels (V03)', () => {
     ).toThrow(/invalid scene/);
     expect(() => call(CHANNELS.sceneSave, editor, '../evil', scene)).toThrow(/invalid scene name/);
     await expect(call(CHANNELS.sceneLoad, editor, 'a/b')).rejects.toThrow(/invalid scene name/);
+  });
+
+  it('PB03: the editor lists / creates scenes and remembers the open one per project (userData)', async () => {
+    await call(CHANNELS.sceneLoad, editor, 'main');
+    expect(await call(CHANNELS.sceneOpenName, editor)).toEqual({ name: 'main' });
+    await call(CHANNELS.sceneCreate, editor, 'second');
+    await expect(call(CHANNELS.sceneCreate, editor, 'second')).rejects.toThrow(/already exists/);
+    await expect(call(CHANNELS.sceneCreate, editor, '../x')).rejects.toThrow(/invalid scene name/);
+    expect(await call(CHANNELS.sceneList, editor)).toEqual(['main', 'second']);
+    await call(CHANNELS.sceneRemember, editor, 'second');
+    expect(await call(CHANNELS.sceneOpenName, editor)).toEqual({ name: 'second' });
+    expect(() => call(CHANNELS.sceneRemember, editor, 'a/b')).toThrow(/invalid scene name/);
+    // kept in userData, never in the project folder
+    expect(readdirSync(join(userData, 'sketches'))).toEqual(['scenes']);
+    expect(readdirSync(join(userData, 'project-state'))).toHaveLength(1);
   });
 });
