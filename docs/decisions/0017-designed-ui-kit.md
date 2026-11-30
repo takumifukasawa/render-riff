@@ -20,6 +20,10 @@ Survey of the renderer at e91af2a (non-test files): `<select>` 7 files, `<input 
 - **Q132 Japanese font bundled**: Noto Sans JP (OFL) is shipped with the app as the Japanese fallback of the UI font, the whole face (not a subset: users type scene names and other text). A few MB more is acceptable for a desktop app. Rejected: the OS Japanese face (Hiragino / Yu Gothic / Meiryo differ per OS, against the point of 0017); a subset (typed text falls back to the OS face).
 - **The look will be tuned a lot** (user: "そもそもデザインを色々調整したいという前提でいて欲しい"): every visual value (colour, size, radius, spacing, font size / weight, shadow, motion) lives in the tokens, in one place, named by role (not by panel); kit parts expose variants (size, tone, density), never per-use overrides; panels never set visual values themselves (the native-controls check is joined by a check for raw colours / px sizes outside the tokens and kit). The kit gallery shows every part in every variant and state and is the place to review a change; in dev a token change shows up without a restart. Changing the look should be a token edit, rarely a component edit.
 
+## Addendum 2026-11-30: the code overlay look (user)
+- The Look presets (`look/presets.ts`: the code shown over the image in a show, Clear / Dense / Glow) are show content, not editor UI: they are not UI tokens and do not follow the UI theme. Their colours / sizes are data and carry a `token-exempt` marker in the raw-values check.
+- **Default is Dense** (user: "denseでいいかなと思います。あとで編集する前提で"), and the look is **edited per project** ("プロジェクトごとに必ず調整が入りそう"): the project stores its own look values (starting from Dense) and the editor edits them (Details Look rows); the built-in presets stay only as starting points. Task UI06.
+
 ## Rejected
 - Keeping the OS folder picker (`dialog.showOpenDialog`) for opening / creating a project: it can be replaced by an in-app folder browser, and the user accepts only what cannot be replaced.
 - Styling the native controls with CSS only (`appearance: none` + pseudo elements): select popups, range thumbs and tooltips still differ per OS / Chromium version, which is what the user wants to remove.
