@@ -25,6 +25,11 @@ import {
   type SceneOp,
   type ScenePath,
 } from '@render-riff/scene';
+import {
+  renameRefChanges,
+  renameRefOps,
+  type RenamedItem,
+} from '../../../shared/project-rename-refs';
 import { appSceneRegistry } from './app-registry';
 import {
   applyEditorScene,
@@ -377,4 +382,29 @@ export function beginValueDrag(
       cancelEditorScene(s);
     },
   };
+}
+
+/**
+ * PB06 (Q124 rewrite): the open scene's references to a renamed project file / folder follow the
+ * rename, as ONE undo step (SDF objects' maps, Post Process Volumes' LUTs; the same ops main
+ * applies to the saved scenes, shared/project-rename-refs.ts). The autosave then writes the file.
+ * Undo puts the old reference back (the file itself stays renamed). `count` 0 = nothing referred
+ * to the item. Refused (a reason, nothing recorded): playing (the authored scene is kept aside
+ * and comes back on Stop), a drag in progress (R412), or the scene refusing the new value.
+ */
+export function renameFileRefs(
+  s: EditorScene,
+  item: RenamedItem,
+): { ok: true; count: number } | { ok: false; reason: string } {
+  const { changes, problem } = renameRefChanges(s.doc.scene, item);
+  if (problem !== null) return { ok: false, reason: problem };
+  if (changes.length === 0) return { ok: true, count: 0 };
+  if (s.play !== null) return { ok: false, reason: 'the scene is playing: stop Play first' };
+  const done = transact(s, `Rename ${item.from}`, null, () => {
+    applyEditorScene(s, renameRefOps(changes));
+    return true;
+  });
+  return done
+    ? { ok: true, count: changes.length }
+    : { ok: false, reason: 'an edit is in progress or the scene refused the new name' };
 }

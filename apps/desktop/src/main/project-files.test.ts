@@ -101,17 +101,17 @@ describe('New Folder / New Shader', () => {
 
 describe('Rename', () => {
   it('renames a file and a folder in place', async () => {
-    expect(await renameItem(host, 'sdf/sphere.glsl', 'ball.glsl')).toEqual({
+    expect(await renameItem(host, 'sdf/sphere.glsl', 'ball.glsl')).toMatchObject({
       ok: true,
       path: 'sdf/ball.glsl',
     });
     expect(existsSync(join(root, 'sdf', 'ball.glsl'))).toBe(true);
-    expect(await renameItem(host, 'sdf', 'maps')).toEqual({ ok: true, path: 'maps' });
+    expect(await renameItem(host, 'sdf', 'maps')).toMatchObject({ ok: true, path: 'maps' });
     expect(existsSync(join(root, 'maps', 'ball.glsl'))).toBe(true);
   });
 
   it('a case-only rename is not an overwrite', async () => {
-    expect(await renameItem(host, 'sdf/sphere.glsl', 'Sphere.glsl')).toEqual({
+    expect(await renameItem(host, 'sdf/sphere.glsl', 'Sphere.glsl')).toMatchObject({
       ok: true,
       path: 'sdf/Sphere.glsl',
     });
@@ -119,7 +119,7 @@ describe('Rename', () => {
 
   it('never overwrites an existing item', async () => {
     writeFileSync(join(root, 'sdf', 'box.glsl'), 'box');
-    expect(await renameItem(host, 'sdf/sphere.glsl', 'box.glsl')).toEqual({
+    expect(await renameItem(host, 'sdf/sphere.glsl', 'box.glsl')).toMatchObject({
       ok: false,
       reason: '"box.glsl" already exists in sdf',
     });
@@ -135,7 +135,7 @@ describe('Rename', () => {
   });
 
   it('refuses project.json (either way) and paths outside the project', async () => {
-    expect(await renameItem(host, 'project.json', 'p.json')).toEqual({
+    expect(await renameItem(host, 'project.json', 'p.json')).toMatchObject({
       ok: false,
       reason: 'the project file cannot be renamed',
     });
@@ -158,7 +158,7 @@ describe('Rename', () => {
 
   it('PF01: project.json is refused under any case and as a Windows alias', async () => {
     for (const p of ['Project.json', 'PROJECT.JSON'])
-      expect(await renameItem(host, p, 'p.json')).toEqual({
+      expect(await renameItem(host, p, 'p.json')).toMatchObject({
         ok: false,
         reason: 'the project file cannot be renamed',
       });
@@ -170,7 +170,7 @@ describe('Rename', () => {
 
   it('PF01: a hard link to project.json is the project file too', async () => {
     linkSync(join(root, 'project.json'), join(root, 'other.json'));
-    expect(await renameItem(host, 'other.json', 'p.json')).toEqual({
+    expect(await renameItem(host, 'other.json', 'p.json')).toMatchObject({
       ok: false,
       reason: 'the project file cannot be renamed',
     });
@@ -178,7 +178,7 @@ describe('Rename', () => {
   });
 
   it('a missing source is a reason, not a throw', async () => {
-    expect(await renameItem(host, 'sdf/gone.glsl', 'x.glsl')).toEqual({
+    expect(await renameItem(host, 'sdf/gone.glsl', 'x.glsl')).toMatchObject({
       ok: false,
       reason: 'sdf/gone.glsl does not exist any more',
     });
@@ -237,11 +237,11 @@ describe('the open scene (PB04: refused in main too, not only in the renderer)',
   });
 
   it('the open scene file and the folders holding it cannot be renamed', async () => {
-    expect(await renameItem(host, 'scenes/main.scene.json', 'x.scene.json')).toEqual({
+    expect(await renameItem(host, 'scenes/main.scene.json', 'x.scene.json')).toMatchObject({
       ok: false,
       reason: expect.stringMatching(/open in the editor/),
     });
-    expect(await renameItem(host, 'scenes', 'stages')).toEqual({
+    expect(await renameItem(host, 'scenes', 'stages')).toMatchObject({
       ok: false,
       reason: expect.stringMatching(/holds the scene open in the editor/),
     });
@@ -251,7 +251,7 @@ describe('the open scene (PB04: refused in main too, not only in the renderer)',
     });
     expect(existsSync(join(root, 'scenes', 'main.scene.json'))).toBe(true);
     // another scene is renamed
-    expect(await renameItem(host, 'scenes/other.scene.json', 'b.scene.json')).toEqual({
+    expect(await renameItem(host, 'scenes/other.scene.json', 'b.scene.json')).toMatchObject({
       ok: true,
       path: 'scenes/b.scene.json',
     });

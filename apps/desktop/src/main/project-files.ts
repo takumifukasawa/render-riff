@@ -30,6 +30,8 @@ import {
   type ProjectFileTarget,
   type ProjectTrashResult,
 } from '../shared/project-files';
+import { noRenameRefs, type ProjectRenameResult } from '../shared/project-rename-refs';
+import { commitSceneRewrites, discard, planSceneRewrites } from './project-files-rename';
 import { assertRealInside, projectPath } from './project-root';
 
 export type FileOpsHost = {
@@ -52,6 +54,8 @@ export type FileOpsHost = {
    * scene open. Rename / trash refuse those files and the folders holding them.
    */
   sceneGuard<T>(fn: (openScenes: readonly string[]) => Promise<T>): Promise<T>;
+  /** Tests: the move of a staged scene file over its scene (PB06; default `fs.rename`). */
+  commitFile?(tmp: string, dest: string): Promise<void>;
 };
 
 const fail = (reason: string) => ({ ok: false as const, reason });
@@ -151,7 +155,7 @@ export async function renameItem(
   host: FileOpsHost,
   path: unknown,
   name: unknown,
-): Promise<ProjectFileResult> {
+): Promise<ProjectRenameResult> {
   if (!isProjectRelPath(path)) throw new Error('invalid project path');
   if (typeof name !== 'string') throw new Error('invalid name');
   if (isProjectFilePath(path)) return fail(RENAME_PROJECT_FILE);
@@ -163,14 +167,14 @@ async function renameUnguarded(
   openScenes: readonly string[],
   path: string,
   name: string,
-): Promise<ProjectFileResult> {
+): Promise<ProjectRenameResult> {
   const open = openSceneProblem(openScenes, path);
   if (open) return fail(open);
   const problem = nameProblem(name);
   if (problem) return fail(problem);
   const parent = parentPath(path);
   const to = joinPath(parent, name);
-  if (to === path) return { ok: true, path };
+  if (to === path) return { ok: true, path, refs: noRenameRefs() };
   if (to.toLowerCase() === PROTECTED_PROJECT_FILE)
     return fail(`"${PROTECTED_PROJECT_FILE}" is the project file's name`);
   const from = await resolveRel(host.root, path);
@@ -184,12 +188,19 @@ async function renameUnguarded(
   // the same entry under another case (a case-insensitive file system) is a case-only rename
   if (there && !(there.ino === st.ino && there.dev === st.dev))
     return fail(`"${name}" already exists in ${parent === '' ? 'the project folder' : parent}`);
+  // PB06 (Q124 rewrite): the saved scenes that refer to the item are prepared first (a refusal
+  // here leaves everything as it was), the item is renamed, then each scene is switched over
+  const item = { from: path, to };
+  const plan = await planSceneRewrites(host.root, openScenes, item);
+  if ('reason' in plan) return fail(plan.reason);
   try {
     await rename(from, dest);
   } catch (e) {
+    await discard(plan.staged);
     return fail(errText(e));
   }
-  return { ok: true, path: to };
+  const refs = await commitSceneRewrites(host.root, plan, item, host.commitFile);
+  return { ok: true, path: to, refs };
 }
 
 /** Move items to the OS trash; an item inside another one of the list goes with its folder. */

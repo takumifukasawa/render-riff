@@ -195,6 +195,33 @@ export function clearGoneFunctionSessions(self: FunctionSessions, id: string): v
   if (self.gone.delete(id)) emitFunctionSessions(self);
 }
 
+/**
+ * PB06: function `from` is now `to` (an SDF map file renamed in the Project panel: its id comes
+ * from the file name). Its editor state (text, unsaved edits, diagnostics) and its place as the
+ * active function move with it.
+ */
+export function renamedFunctionSessions(self: FunctionSessions, from: string, to: string): void {
+  if (from === to) return;
+  const s = self.by.get(from);
+  if (s) {
+    self.by.set(to, s);
+    self.by.delete(from);
+  }
+  if (self.loadedIds.delete(from)) self.loadedIds.add(to);
+  const live = self.pendingLive.get(from);
+  if (live !== undefined) {
+    self.pendingLive.set(to, live);
+    self.pendingLive.delete(from);
+  }
+  const gone = self.gone.get(from);
+  if (gone !== undefined) {
+    self.gone.set(to, gone);
+    self.gone.delete(from);
+  }
+  if (self.activeId === from) self.activeId = to;
+  emitFunctionSessions(self);
+}
+
 export function subscribeFunctionSessions(self: FunctionSessions, cb: () => void): () => void {
   self.listeners.add(cb);
   return () => void self.listeners.delete(cb);

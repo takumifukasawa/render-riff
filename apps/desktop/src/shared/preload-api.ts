@@ -1,4 +1,5 @@
 import type { PanelId } from './panels';
+import type { ProjectRenameResult } from './project-rename-refs';
 import type {
   CaptureCandidate,
   CaptureStatus,
@@ -154,8 +155,11 @@ export interface ProjectFilesApi {
   newFolder(parent: string): Promise<ProjectFileResult>;
   /** A new `new-shader[-n].glsl` from the shader template in `parent`. */
   newShader(parent: string): Promise<ProjectFileResult>;
-  /** Rename in place (never over an existing item; project.json refused). Resolves the new path. */
-  rename(path: string, name: string): Promise<ProjectFileResult>;
+  /**
+   * Rename in place (never over an existing item; project.json refused). Resolves the new path.
+   * PB06: main also rewrites the references in the saved scenes it may write (`refs`).
+   */
+  rename(path: string, name: string): Promise<ProjectRenameResult>;
   /** Move to the OS trash (never deleted). */
   trash(paths: string[]): Promise<ProjectTrashResult>;
   /** Show in Finder / Explorer. */

@@ -6,6 +6,7 @@ import type {
   ProjectRefsResult,
   ProjectTrashResult,
 } from '../shared/project-files';
+import type { ProjectRenameResult } from '../shared/project-rename-refs';
 import {
   isRecentProjectList,
   type ProjectImportAnswer,
@@ -43,7 +44,8 @@ export function createProjectFilesApi(ipc: IpcRenderer): ProjectFilesApi {
   return {
     newFolder: (parent) => ipc.invoke(CHANNELS.projectFilesNewFolder, parent) as R,
     newShader: (parent) => ipc.invoke(CHANNELS.projectFilesNewShader, parent) as R,
-    rename: (path, name) => ipc.invoke(CHANNELS.projectFilesRename, path, name) as R,
+    rename: (path, name) =>
+      ipc.invoke(CHANNELS.projectFilesRename, path, name) as Promise<ProjectRenameResult>,
     trash: (paths) => ipc.invoke(CHANNELS.projectFilesTrash, paths) as Promise<ProjectTrashResult>,
     reveal: (target) => ipc.invoke(CHANNELS.projectFilesReveal, target) as R,
     copyPath: (target, absolute) =>
