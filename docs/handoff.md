@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-4b / 4c のあとのユーザー試用 2 回で出た作業（decision 0015 Q40-Q119、0016 プロジェクトフォルダ）と、その最終レビュー（4 観点、high 1 / medium 8）の修正 RV01-RV04 まで `stage4` に merge 済み（2026-11-30）。push は 9b4f64b まで済み、それ以降は未 push（ユーザーの確認待ち。手元にユーザーの未コミット変更があり、push の関門の記録が残らない）。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)。
+4b / 4c のあとのユーザー試用 2 回で出た作業（decision 0015 Q40-Q119、0016 プロジェクトフォルダ）と、その最終レビュー（4 観点、high 1 / medium 8）の修正 RV01-RV04 まで `stage4` に merge 済み（2026-11-30）。push は 9b4f64b まで済み、それ以降は未 push（ユーザーの確認待ち）。ユーザーの手元の変更（worktree-task / dev-run スキル、scripts/agent/）と保留していた learnings は 2026-11-30 にコミット済み。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)。
 
 ## 状態
 
@@ -19,7 +19,7 @@
 
 1. ユーザーの確認: Q118（Play 中に出力だけ再読込 = 直前の値で続ける）、Q119（エディター再読込で Play に再接続、Game view は前に出さない）。PJ02 の質問（最初の画面のスキップ → RV01 で「プロジェクトなしで続ける」を追加済み、project.sample を残すか）。
 2. ユーザーの目視: U11 のタイトルバー（信号機の位置、ダブルクリック）、Windows でメニューバーが隠れていないか。新しいシーンの最初の絵（Orbit の位置）。
-3. ユーザーの未コミット変更（AGENTS.md、.harness/checks.sh、docs/README.md、docs/learnings.md、scripts/agent/、.agents/、.claude/skills/）のコミット。その後、保留中の learnings 追記（統括の scratchpad の pending-learnings.md と f410-learnings.diff）を足す。
+3. （済み 2026-11-30）ユーザーの未コミット変更のコミットと、保留していた learnings の追記。
 4. `harness check --full` → `push-gate.sh --stamp` → push（ユーザーの確認後）。
 5. 残り: frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、T408（LiMixer とのルック比較）、プロジェクターでの配置の確認。
 6. 後で決める: HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ（要検討）。
