@@ -69,3 +69,6 @@ Entries below use one heading per item (date + title).
 
 ## 2026-11-29 The free particles keep their spawn on the CPU (C403)
 - `FreeParticlesGpu.spawn` holds the seed uploaded at creation (32 MB for the default 1M particles) so `particles.reset` / Restart re-upload it in ~2 ms instead of seeding again (~27 ms, 3+ vsyncs at 120 Hz). If memory matters (a larger count, several systems), move the spawn to a GPU-side copy source buffer (0 CPU per reset, the same 32 MB in VRAM) or seed in a compute pass.
+
+## 2026-11-30 The e2e trash folder is left behind (PB02)
+- e2e builds replace `shell.trashItem` with a move into `rr-e2e-trash-*` under the OS temp folder; the folder is not removed when the app quits. Small: remove it on quit in e2e builds (`main/project-files-ipc.ts`).
