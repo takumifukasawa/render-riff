@@ -14,6 +14,15 @@ export const PROJECT_COMMANDS = {
 
 export type ProjectCommandId = (typeof PROJECT_COMMANDS)[keyof typeof PROJECT_COMMANDS];
 
+/**
+ * PF02 F8: File > New Scene... / Open Scene... run these editor commands (renderer/src/scene/
+ * scene-commands.ts) over the same menu channel; without an argument the editor opens the palette
+ * on them (pick the scene / type the name).
+ */
+export const SCENE_MENU_COMMANDS = { open: 'scene.open', new: 'scene.new' } as const;
+
+export type SceneMenuCommandId = (typeof SCENE_MENU_COMMANDS)[keyof typeof SCENE_MENU_COMMANDS];
+
 /** Chords of the commands (Mod = Cmd on macOS, Ctrl elsewhere); keymap.test.ts checks clashes. */
 export const PROJECT_KEYS = {
   new: 'Mod+Shift+N',
@@ -21,12 +30,15 @@ export const PROJECT_KEYS = {
 } as const;
 
 /** main -> editor (File menu click): which command to run. */
-export type ProjectMenuRequest = { command: ProjectCommandId; path?: string };
+export type ProjectMenuRequest = { command: ProjectCommandId | SceneMenuCommandId; path?: string };
 
 export function isProjectMenuRequest(v: unknown): v is ProjectMenuRequest {
   if (typeof v !== 'object' || v === null) return false;
   const o = v as Record<string, unknown>;
-  const ids: readonly unknown[] = Object.values(PROJECT_COMMANDS);
+  const ids: readonly unknown[] = [
+    ...Object.values(PROJECT_COMMANDS),
+    ...Object.values(SCENE_MENU_COMMANDS),
+  ];
   if (!ids.includes(o['command'])) return false;
   if (o['command'] === PROJECT_COMMANDS.openRecent)
     return typeof o['path'] === 'string' && o['path'] !== '';

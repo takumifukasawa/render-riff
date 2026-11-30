@@ -11,6 +11,8 @@ import {
   PROJECT_REMOVE_MISSING_ITEM_ID,
   projectRecentItemId,
   SCENE_MONITOR_ITEM_ID,
+  SCENE_NEW_ITEM_ID,
+  SCENE_OPEN_ITEM_ID,
   STAGE3_ACCELERATOR,
 } from './menu';
 
@@ -108,6 +110,18 @@ describe('application menu', () => {
       o?.click?.();
       expect(onCommand).toHaveBeenNthCalledWith(1, { command: 'project.new' });
       expect(onCommand).toHaveBeenNthCalledWith(2, { command: 'project.open' });
+    });
+
+    it('PF02 F8: New Scene... / Open Scene... ask the editor to run the scene commands', () => {
+      const { items, onCommand } = build();
+      const n = items.find((i) => i.id === SCENE_NEW_ITEM_ID);
+      const o = items.find((i) => i.id === SCENE_OPEN_ITEM_ID);
+      expect(n?.label).toBe('New Scene...');
+      expect(o?.label).toBe('Open Scene...');
+      n?.click?.();
+      o?.click?.();
+      expect(onCommand).toHaveBeenNthCalledWith(1, { command: 'scene.new' });
+      expect(onCommand).toHaveBeenNthCalledWith(2, { command: 'scene.open' });
     });
 
     it('Open Recent lists the folders (a missing one is greyed) with Remove Missing / Clear', () => {

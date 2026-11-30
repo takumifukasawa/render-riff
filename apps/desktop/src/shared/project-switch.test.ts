@@ -18,6 +18,12 @@ describe('project switch vocabulary (PJ02)', () => {
     expect(isProjectMenuRequest({ command: 'project.new', path: '/p' })).toBe(false);
     expect(isProjectMenuRequest({ command: 'layout.toggle' })).toBe(false);
     expect(isProjectMenuRequest(null)).toBe(false);
+    // PF02 F8: File > New Scene... / Open Scene... (no argument: the editor asks in its palette)
+    expect(isProjectMenuRequest({ command: 'scene.new' })).toBe(true);
+    expect(isProjectMenuRequest({ command: 'scene.open' })).toBe(true);
+    expect(isProjectMenuRequest({ command: 'scene.open', path: 'scenes/x.scene.json' })).toBe(
+      false,
+    );
   });
 
   it('validates a switch target', () => {

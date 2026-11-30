@@ -109,9 +109,11 @@ export type PaletteState = {
   open: boolean;
   /** The element that had the focus when the palette opened (Escape gives it back). */
   returnTo: Element | null;
+  /** PF02 F8: the text the palette opens with (a File menu item: `scene.open `). */
+  query: string;
 };
 
-let state: PaletteState = { open: false, returnTo: null };
+let state: PaletteState = { open: false, returnTo: null, query: '' };
 const listeners = new Set<() => void>();
 
 export const getPaletteState = (): PaletteState => state;
@@ -124,16 +126,20 @@ const set = (s: PaletteState) => {
   for (const cb of [...listeners]) cb();
 };
 
-export function openPalette(): void {
+export function openPalette(opts: { query?: string } = {}): void {
   if (state.open) return;
-  set({ open: true, returnTo: typeof document === 'undefined' ? null : document.activeElement });
+  set({
+    open: true,
+    returnTo: typeof document === 'undefined' ? null : document.activeElement,
+    query: opts.query ?? '',
+  });
 }
 
 /** Closes and gives the focus back to where it was. Returns the element that got it. */
 export function closePalette(): Element | null {
   if (!state.open) return null;
   const el = state.returnTo;
-  set({ open: false, returnTo: null });
+  set({ open: false, returnTo: null, query: '' });
   if (el instanceof HTMLElement) el.focus({ preventScroll: true });
   return el;
 }
