@@ -175,17 +175,25 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
     await expect(menu.getByTestId('project-menu-reveal')).toBeEnabled();
     await editor.keyboard.press('Escape');
 
-    // a file a lane uses: Rename asks once (PB06: the Code tab follows for this session only);
-    // Cancel renames nothing
+    // a file a lane uses: PB07 (Q130): Rename asks nothing (the project remembers the new file
+    // name in project.json); rename it back so the shared app is left as it was
     await tree.locator('[data-tree-path="vfx-pointcloud"]').click();
     await item('vfx-pointcloud/update.glsl').focus();
     await editor.keyboard.press('F2');
     await input.fill('renamed.glsl');
     await input.press('Enter');
-    await expect(confirm).toContainText('follows the new name in this session only');
-    await panel.getByTestId('project-confirm-cancel').click();
-    await expect(input).toBeFocused();
-    await input.press('Escape');
+    await expect(input).toHaveCount(0);
+    await expect(confirm).toHaveCount(0);
+    await expect(panel.locator('[data-slot="project-op-status"]')).toContainText(
+      'Renamed vfx-pointcloud/update.glsl to vfx-pointcloud/renamed.glsl',
+    );
+    expect(existsSync(join(root, 'vfx-pointcloud', 'update.glsl'))).toBe(false);
+    expect(existsSync(join(root, 'vfx-pointcloud', 'renamed.glsl'))).toBe(true);
+    await item('vfx-pointcloud/renamed.glsl').focus();
+    await editor.keyboard.press('F2');
+    await input.fill('update.glsl');
+    await input.press('Enter');
+    await expect(input).toHaveCount(0);
     expect(existsSync(join(root, 'vfx-pointcloud', 'update.glsl'))).toBe(true);
     expect(existsSync(join(root, 'vfx-pointcloud', 'renamed.glsl'))).toBe(false);
 
