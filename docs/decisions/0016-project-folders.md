@@ -41,7 +41,7 @@ The app and the work are not separated. Dev runs keep the work in the repo's `sk
 - (Import of the current work: PJ04 below.)
 
 ## RV01 (try-out final review fixes, 2026-11-30)
-- Project panel (PJ03): a row that does nothing says why in its tooltip (`TreeRow.reason`, `renderer/src/project/project-model.ts`): a deeper `.cube` (the grade LUT loads only `<folder>/<name>.cube`), another scene (opening one is not available yet), an SDF map the scene does not use, a `.glsl` no lane / scene uses, a file type the app does not use.
+- Project panel (PJ03): a row that does nothing says why in its tooltip (`ProjectItem.reason` since PB01, `renderer/src/project/project-model.ts`): a deeper `.cube` (the grade LUT loads only `<folder>/<name>.cube`), another scene (opening one is not available yet), an SDF map the scene does not use, a `.glsl` no lane / scene uses, a file type the app does not use.
 - The other RV01 fixes are noted where they apply above and in `docs/architecture.md` (per-project last-good, quit through before-quit + recording check, picker error / dismiss, recent push + async probes, import bounds + untouched default scene, switch path from the dialog / recent list only, realpath check of project paths).
 
 ## Implemented (PJ04)
