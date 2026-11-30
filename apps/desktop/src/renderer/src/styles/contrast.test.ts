@@ -59,6 +59,14 @@ describe('operator UI contrast (decision 0013)', () => {
     expect(contrast(token('play-frame'), token(bg))).toBeGreaterThanOrEqual(3);
   });
 
+  const assets = ['shader', 'sdf', 'scene', 'recording', 'lut', 'image', 'other', 'folder'];
+  it.each(assets.flatMap((a) => ['panel', 'panel-header', 'control-bg'].map((bg) => [a, bg])))(
+    'PB01 asset colour --vj-asset-%s on --vj-%s >= 3:1',
+    (a, bg) => {
+      expect(contrast(token(`asset-${a}`), token(bg!))).toBeGreaterThanOrEqual(3);
+    },
+  );
+
   it.each(['control-bg', 'panel'])('U06 fader bar --vj-meter on --vj-%s >= 3:1', (bg) => {
     expect(contrast(token('meter'), token(bg))).toBeGreaterThanOrEqual(3);
   });
