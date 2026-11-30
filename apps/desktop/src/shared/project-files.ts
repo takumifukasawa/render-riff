@@ -14,6 +14,14 @@ export type ProjectFileTarget =
 export type ProjectFileResult = { ok: true; path: string } | { ok: false; reason: string };
 export type ProjectTrashResult = { ok: true; paths: string[] } | { ok: false; reason: string };
 
+/**
+ * PF01 (review spec F1): a file a saved scene of the project uses (an SDF object's map, a Post
+ * Process Volume's LUT), found by main's scan of every `scenes/*.scene.json`; `by` names the user
+ * and its scene. `incomplete` says why not every scene was read (null = all were).
+ */
+export type ProjectFileRef = { path: string; by: string; scene: string };
+export type ProjectRefsResult = { refs: ProjectFileRef[]; incomplete: string | null };
+
 /** The project file: never renamed, moved to the trash or overwritten from the panel. */
 export const PROTECTED_PROJECT_FILE = 'project.json';
 export const MAX_NAME_LENGTH = 128;
@@ -48,17 +56,35 @@ export function nameProblem(name: unknown): string | null {
   return null;
 }
 
+/** PF01: `path` is the project file, compared ignoring case (macOS / Windows disks). */
+export const isProjectFilePath = (path: string): boolean =>
+  path.toLowerCase() === PROTECTED_PROJECT_FILE;
+
 /**
  * A project-relative path of an existing item: `/`-separated, no empty / `.` / `..` / dot-file
- * segment, no `\`, not absolute. `''` (the project root) only when `root` is allowed. Main still
- * resolves it through `projectPath` + the realpath guard; this only rejects bad payloads early.
+ * segment, no `\`, not absolute. `''` (the project root) only when `root` is allowed. PF01: no
+ * segment Windows resolves to another name (a trailing `.` or space: `project.json.` opens
+ * `project.json`) and no `:` (an NTFS alternate data stream), so a string compare against
+ * project.json / the open scene cannot be bypassed. Main still resolves it through `projectPath` +
+ * the realpath guard; this only rejects bad payloads early.
  */
 export function isProjectRelPath(v: unknown, opts: { root?: boolean } = {}): v is string {
   if (typeof v !== 'string' || v.length > MAX_PATH_LENGTH) return false;
   if (v === '') return opts.root === true;
   if (v.includes('\\') || v.includes('\0') || v.startsWith('/') || /^[A-Za-z]:/.test(v))
     return false;
-  return v.split('/').every((s) => s !== '' && s !== '.' && s !== '..' && !s.startsWith('.'));
+  return v
+    .split('/')
+    .every(
+      (s) =>
+        s !== '' &&
+        s !== '.' &&
+        s !== '..' &&
+        !s.startsWith('.') &&
+        !s.endsWith('.') &&
+        !s.endsWith(' ') &&
+        !s.includes(':'),
+    );
 }
 
 export function isProjectFileTarget(v: unknown): v is ProjectFileTarget {

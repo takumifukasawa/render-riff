@@ -4,7 +4,8 @@
  * there (an entry that does not apply is disabled with its reason, never hidden), where New Folder /
  * New Shader create, what a Rename / Delete is refused for (the open scene, the folder holding it,
  * project.json), and who references a file (the open scene's SDF objects and Post Process
- * Volumes, the editable functions = lanes / field / post / material files) so a Rename warns first.
+ * Volumes, the editable functions = lanes / field / post / material files; PF01: plus every other
+ * saved scene, scanned by main) so a Rename / Delete warns first, saying what really happens.
  * References are NOT rewritten (Q124: decided later). The writes are main's
  * (main/project-files.ts, reached through `window.api.project.files`). Vitest: file-ops-model.test.ts.
  */
@@ -18,11 +19,13 @@ import {
 } from '@render-riff/scene';
 import {
   PROTECTED_PROJECT_FILE,
+  isProjectFilePath,
   isWithin,
   joinPath,
   nameProblem,
   parentPath,
   type ProjectFileTarget,
+  type ProjectRefsResult,
 } from '../../../shared/project-files';
 import type { ProjectTreeEntry } from '../../../shared/project-tree';
 import type { Platform } from '../commands/chord';
@@ -62,10 +65,12 @@ export const openSceneFile = (sceneName: string | null): string | null =>
 /** Why the item at `path` may not be renamed / moved to the trash (null = it may). */
 export function protectedReason(path: string, sceneName: string | null): string | null {
   if (path === '') return 'the project folder itself';
-  if (path === PROTECTED_PROJECT_FILE) return 'the project file (project.json) stays as it is';
-  const scene = openSceneFile(sceneName);
-  if (scene !== null && path === scene) return 'the scene open in the editor';
-  if (scene !== null && isWithin(scene, path)) return 'it holds the scene open in the editor';
+  // PF01: ignoring case (macOS / Windows disks are case-insensitive; main checks the same way)
+  if (isProjectFilePath(path)) return 'the project file (project.json) stays as it is';
+  const scene = openSceneFile(sceneName)?.toLowerCase() ?? null;
+  const p = path.toLowerCase();
+  if (scene !== null && p === scene) return 'the scene open in the editor';
+  if (scene !== null && isWithin(scene, p)) return 'it holds the scene open in the editor';
   return null;
 }
 
@@ -173,6 +178,54 @@ export function referencesTo(path: string, refs: readonly FileRef[]): string[] {
   return [...new Set(by)];
 }
 
+/**
+ * PF01 (review spec F1): the references a Rename / Delete warns about: `local` (the open scene in
+ * memory, with unsaved edits, and the editable functions) plus main's scan of the saved scenes
+ * (`scanned`), leaving out the open scene's saved file (stale: `local` has it). `incomplete` says
+ * why the check is partial (`scanned` null = the scan failed).
+ */
+export function mergeFileRefs(
+  local: readonly FileRef[],
+  scanned: ProjectRefsResult | null,
+  openScene: string | null,
+): { refs: FileRef[]; incomplete: string | null } {
+  if (scanned === null)
+    return { refs: [...local], incomplete: 'the saved scenes could not be checked' };
+  const open = openScene?.toLowerCase() ?? null;
+  const others = scanned.refs
+    .filter((r) => r.scene.toLowerCase() !== open)
+    .map((r) => ({ path: r.path, by: r.by }));
+  return { refs: [...local, ...others], incomplete: scanned.incomplete };
+}
+
+/**
+ * PF01 (review completeness F1): what really happens to the referenced files under `path` once
+ * the item is renamed / trashed: a shader (`.glsl`: SDF maps, lanes) is written again under the
+ * old name with the default text the next time it is loaded (sketch-files' fallback), so the
+ * user's code goes unused; anything else (a LUT) is simply missing.
+ */
+function consequence(path: string, refs: readonly FileRef[], op: 'rename' | 'trash'): string {
+  const files = [...new Set(refs.filter((r) => isWithin(r.path, path)).map((r) => r.path))];
+  const glsl = files.filter((f) => f.toLowerCase().endsWith('.glsl'));
+  const other = files.filter((f) => !f.toLowerCase().endsWith('.glsl'));
+  const one = (list: string[]) => list.length === 1;
+  const parts: string[] = [];
+  if (glsl.length > 0)
+    parts.push(
+      `${glsl.join(', ')} ${one(glsl) ? 'is' : 'are'} created again with the default text the ` +
+        `next time ${one(glsl) ? 'it is' : 'they are'} loaded (${
+          op === 'rename'
+            ? 'your code stays under the new name, unused'
+            : 'the code in the trash is not used'
+        })`,
+    );
+  if (other.length > 0) parts.push(`${other.join(', ')} will be missing`);
+  return `References are not updated: ${parts.join('; ')}.`;
+}
+
+const partial = (incomplete: string | null) =>
+  incomplete === null ? '' : ` Not every scene could be checked (${incomplete}).`;
+
 /** Why `name` cannot be the new name of the item at `path` (null = it can; main checks again). */
 export function renameProblem(
   path: string,
@@ -191,24 +244,67 @@ export function renameProblem(
   return null;
 }
 
-/** The rename warning ("one confirm naming what references it"), or null when nothing does. */
-export function renameWarning(path: string, refs: readonly FileRef[]): string | null {
+/**
+ * The rename warning ("one confirm naming what references it", PF01: and what really happens), or
+ * null when nothing does and every scene was checked.
+ */
+export function renameWarning(
+  path: string,
+  refs: readonly FileRef[],
+  incomplete: string | null = null,
+): string | null {
   const by = referencesTo(path, refs);
-  if (by.length === 0) return null;
-  return `${by.join(', ')} ${by.length === 1 ? 'uses' : 'use'} ${path}. Renaming does not update the reference, so it will point at a missing file.`;
+  if (by.length === 0)
+    return incomplete === null
+      ? null
+      : `Not every scene could be checked for references to ${path} (${incomplete}).`;
+  return `${by.join(', ')} ${by.length === 1 ? 'uses' : 'use'} ${path}. ${consequence(path, refs, 'rename')}${partial(incomplete)}`;
 }
 
 /** The delete question: asked for a folder, several items, or a referenced file (else null). */
 export function deleteQuestion(
   items: readonly { path: string; dir: boolean }[],
   refs: readonly FileRef[],
+  incomplete: string | null = null,
 ): string | null {
   const by = [...new Set(items.flatMap((i) => referencesTo(i.path, refs)))];
   const what =
     items.length === 1
       ? `${items[0]!.path}${items[0]!.dir ? ' and everything in it' : ''}`
       : `${items.length} items`;
-  if (items.length === 1 && !items[0]!.dir && by.length === 0) return null;
-  const used = by.length > 0 ? ` ${by.join(', ')} ${by.length === 1 ? 'uses' : 'use'} it.` : '';
-  return `Move ${what} to the trash?${used}`;
+  if (items.length === 1 && !items[0]!.dir && by.length === 0 && incomplete === null) return null;
+  const effects = items
+    .filter((i) => referencesTo(i.path, refs).length > 0)
+    .map((i) => consequence(i.path, refs, 'trash'));
+  const used =
+    by.length > 0
+      ? ` ${by.join(', ')} ${by.length === 1 ? 'uses' : 'use'} it. ${[...new Set(effects)].join(' ')}`
+      : '';
+  return `Move ${what} to the trash?${used}${partial(incomplete)}`;
+}
+
+/** A Code tab (editable function) whose file a Rename / Delete takes away, and what happened. */
+export type GoneFunctionFile = { id: string; label: string; note: string };
+
+/**
+ * PF01 (review completeness F1): the editable functions whose file is `path` or inside it, after
+ * it was renamed to `to` (null = moved to the trash). Their Code tab is marked so its next Save
+ * says so instead of silently writing the old path back.
+ */
+export function goneFunctionFiles(
+  path: string,
+  to: string | null,
+  functions: readonly Pick<EditableFunction, 'id' | 'label' | 'sketch' | 'file'>[],
+): GoneFunctionFile[] {
+  const out: GoneFunctionFile[] = [];
+  for (const f of functions) {
+    const file = `${f.sketch}/${f.file}`;
+    if (!isWithin(file, path)) continue;
+    const note =
+      to === null
+        ? `${file} was moved to the trash`
+        : `${file} was renamed to ${to}${file.slice(path.length)}`;
+    out.push({ id: f.id, label: f.label, note });
+  }
+  return out;
 }

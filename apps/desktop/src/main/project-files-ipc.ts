@@ -20,6 +20,7 @@ import { DEFAULT_SDF_MAP_GLSL } from '@render-riff/render-graph/standard';
 import { CHANNELS } from '../shared/channels';
 import { isProjectFileTarget } from '../shared/project-files';
 import { guardedHandle } from './ipc-guard';
+import { scanSceneRefs } from './project-files-refs';
 import { projectRoot } from './project';
 import {
   copyItemPath,
@@ -45,13 +46,13 @@ let e2eTrashSeq = 0;
 /** The OS side: the real trash / Finder / clipboard, or (e2e builds) a record of each call. */
 export function fileOpsHost(
   recordingsDir: string,
-  openScene: () => Promise<string | null>,
+  sceneGuard: FileOpsHost['sceneGuard'],
 ): FileOpsHost {
   const base = {
     root: projectRoot(),
     recordingsDir,
     shaderTemplate: DEFAULT_SDF_MAP_GLSL,
-    openScene,
+    sceneGuard,
   };
   if (!e2e())
     return {
@@ -75,14 +76,17 @@ export function fileOpsHost(
   };
 }
 
-/** `openScene` (PB04): the scene the editor has open (scene-ipc.ts), refused by Rename / Delete. */
+/**
+ * `sceneGuard` (PB04 / PF01, scene-ipc.ts): runs Rename / Delete with the open scenes, which they
+ * refuse, in the queue scene loads use.
+ */
 export function registerProjectFilesIpc(
   recordingsDir: () => string,
-  openScene: () => Promise<string | null>,
+  sceneGuard: FileOpsHost['sceneGuard'],
 ): void {
   const editor = ['editor'] as const;
   let host: FileOpsHost | null = null;
-  const h = () => (host ??= fileOpsHost(recordingsDir(), openScene));
+  const h = () => (host ??= fileOpsHost(recordingsDir(), sceneGuard));
   guardedHandle(
     ipcMain,
     CHANNELS.projectFilesNewFolder,
@@ -126,4 +130,6 @@ export function registerProjectFilesIpc(
     },
     editor,
   );
+  // PF01: read-only, no arguments (the scan is bounded: project-files-refs.ts)
+  guardedHandle(ipcMain, CHANNELS.projectFilesReferences, () => scanSceneRefs(h().root), editor);
 }

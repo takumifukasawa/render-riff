@@ -1,0 +1,95 @@
+/**
+ * PF01 (review spec F1, decision 0016 Q124): who uses a file, over every saved scene of the
+ * project (`scenes/*.scene.json`), so the Project panel's Rename / Delete warning names users in
+ * any scene, not only the open one. Read-only and on demand (the panel asks when Rename / Delete
+ * runs); bounded: at most `maxScenes` files, each under the scene file cap, within `deadlineMs`. What
+ * was not read is said in `incomplete` (the panel then warns that the check is partial).
+ * The renderer adds the open scene's in-memory references (unsaved edits) and the editable
+ * functions' files itself. References are never rewritten here (Q124 is still open).
+ */
+import { readFile, stat } from 'node:fs/promises';
+import {
+  MAX_SCENE_FILE_BYTES,
+  POST_LUT_PATH_ID,
+  POST_PROCESS_ACTOR,
+  parseSceneFile,
+  postFieldRaw,
+  type JsonObject,
+  type Scene,
+} from '@render-riff/scene';
+import type { ProjectFileRef, ProjectRefsResult } from '../shared/project-files';
+import { assertRealInside } from './project-root';
+import { listSceneNames, scenePath } from './scene-file';
+
+export const MAX_SCANNED_SCENES = 200;
+export const SCAN_DEADLINE_MS = 2000;
+
+export type ScanOptions = {
+  maxScenes?: number;
+  deadlineMs?: number;
+  /** Clock (tests). */
+  now?: () => number;
+};
+
+/** The files `scene` uses: SDF objects' maps (`sdf/<map>`), Post Process Volumes' LUTs. */
+export function sceneRefsOf(scene: Scene, sceneName: string): ProjectFileRef[] {
+  const out: ProjectFileRef[] = [];
+  const where = ` in scene "${sceneName}"`;
+  for (const e of scene.entities) {
+    const data = e.actor.data as JsonObject;
+    if (e.actor.type === 'sdf' && typeof data['map'] === 'string')
+      out.push({
+        path: `sdf/${data['map']}`,
+        by: `SDF object "${e.name}"${where}`,
+        scene: sceneName,
+      });
+    if (e.actor.type === POST_PROCESS_ACTOR) {
+      const lut = postFieldRaw(data, POST_LUT_PATH_ID);
+      if (typeof lut === 'string' && lut !== '')
+        out.push({ path: lut, by: `Post Process Volume "${e.name}"${where}`, scene: sceneName });
+    }
+  }
+  return out;
+}
+
+async function readScene(root: string, name: string): Promise<Scene | string> {
+  const path = scenePath(root, name);
+  try {
+    await assertRealInside(root, path);
+    const { size } = await stat(path);
+    if (size > MAX_SCENE_FILE_BYTES) return 'too large';
+    const r = parseSceneFile(await readFile(path, 'utf8'));
+    return r.ok ? r.scene : r.problem;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+}
+
+export async function scanSceneRefs(
+  root: string,
+  opts: ScanOptions = {},
+): Promise<ProjectRefsResult> {
+  const max = opts.maxScenes ?? MAX_SCANNED_SCENES;
+  const deadlineMs = opts.deadlineMs ?? SCAN_DEADLINE_MS;
+  const now = opts.now ?? Date.now;
+  const start = now();
+  const names = await listSceneNames(root);
+  const refs: ProjectFileRef[] = [];
+  const unread: string[] = [];
+  const todo = names.slice(0, max);
+  let notes: string[] = [];
+  if (names.length > max)
+    notes.push(`only the first ${max} of ${names.length} scenes were checked`);
+  for (let i = 0; i < todo.length; i++) {
+    if (now() - start > deadlineMs) {
+      notes.push(`checking the scenes took too long (${todo.length - i} not checked)`);
+      break;
+    }
+    const name = todo[i]!;
+    const scene = await readScene(root, name);
+    if (typeof scene === 'string') unread.push(`scenes/${name}.scene.json (${scene})`);
+    else refs.push(...sceneRefsOf(scene, name));
+  }
+  if (unread.length > 0) notes = [`could not read ${unread.join(', ')}`, ...notes];
+  return { refs, incomplete: notes.length > 0 ? notes.join('; ') : null };
+}

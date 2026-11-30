@@ -5,7 +5,9 @@ import {
   adoptedFunctionSessions,
   loadedFunctionSessions,
   baselineIsFunctionSessions,
+  clearGoneFunctionSessions,
   editedFunctionSessions,
+  goneFunctionSessions,
 } from '../editor/functions/sessions';
 
 export interface Notice {
@@ -159,6 +161,17 @@ export function useSketchFile(
     (text: string) => {
       if (!api) {
         flash({ kind: 'error', text: 'Save failed: preload API missing' });
+        return;
+      }
+      // PF01: the file was renamed / trashed in the Project panel: say so once instead of
+      // silently writing the old path back; a second Save writes it (an explicit choice)
+      const gone = sessions && fnId ? goneFunctionSessions(sessions, fnId) : null;
+      if (gone !== null && sessions && fnId) {
+        clearGoneFunctionSessions(sessions, fnId);
+        flash({
+          kind: 'error',
+          text: `Not saved: ${gone} in the Project panel. Save again to write ${name}/${file} back.`,
+        });
         return;
       }
       (file === DEFAULT_FILE ? api.save(name, text) : api.save(name, text, file)).then(

@@ -13,6 +13,8 @@ import {
   isDirtyFunctionSessions,
   dirtyIdsFunctionSessions,
   baselineFunctionSessions,
+  fileGoneFunctionSessions,
+  goneFunctionSessions,
 } from '../editor/functions/sessions';
 import { useSketchFile } from './useSketchFile';
 
@@ -149,5 +151,28 @@ describe('useSketchFile with editable functions', () => {
     expect(probe.current.conflict).toBe(true);
     expect(baselineFunctionSessions(sessions, 'a')).toBe('disk A');
     disk['a'] = 'disk A';
+  });
+
+  it('PF01: the file was renamed / trashed in the Project panel: the first Save asks, the next writes', async () => {
+    const { api, sessions } = await mount();
+    fileGoneFunctionSessions(
+      sessions,
+      'a',
+      'default/acceleration.glsl was renamed to default/x.glsl',
+    );
+    const file = probe.current as unknown as {
+      save: (t: string) => void;
+      notice: { kind: string; text: string } | null;
+    };
+    await act(async () => file.save('mine'));
+    expect(api.save).not.toHaveBeenCalled();
+    const n = (probe.current as unknown as { notice: { kind: string; text: string } }).notice;
+    expect(n.kind).toBe('error');
+    expect(n.text).toMatch(
+      /Not saved: default\/acceleration\.glsl was renamed to default\/x\.glsl.*Save again/,
+    );
+    expect(goneFunctionSessions(sessions, 'a')).toBeNull();
+    await act(async () => file.save('mine'));
+    expect(api.save).toHaveBeenLastCalledWith('default', 'mine');
   });
 });

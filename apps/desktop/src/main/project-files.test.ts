@@ -1,5 +1,6 @@
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -50,7 +51,7 @@ beforeEach(() => {
     },
     reveal: (abs) => void revealed.push(abs),
     copy: (t) => void copied.push(t),
-    openScene: async () => null,
+    sceneGuard: (fn) => fn([]),
     trashed,
     revealed,
     copied,
@@ -155,6 +156,27 @@ describe('Rename', () => {
     expect(existsSync(join(outside, 'secret.txt'))).toBe(true);
   });
 
+  it('PF01: project.json is refused under any case and as a Windows alias', async () => {
+    for (const p of ['Project.json', 'PROJECT.JSON'])
+      expect(await renameItem(host, p, 'p.json')).toEqual({
+        ok: false,
+        reason: 'the project file cannot be renamed',
+      });
+    for (const p of ['project.json.', 'project.json ', 'project.json:s'])
+      await expect(renameItem(host, p, 'p.json')).rejects.toThrow(/invalid/);
+    expect(existsSync(join(root, 'project.json'))).toBe(true);
+    expect(existsSync(join(root, 'p.json'))).toBe(false);
+  });
+
+  it('PF01: a hard link to project.json is the project file too', async () => {
+    linkSync(join(root, 'project.json'), join(root, 'other.json'));
+    expect(await renameItem(host, 'other.json', 'p.json')).toEqual({
+      ok: false,
+      reason: 'the project file cannot be renamed',
+    });
+    expect(await trashItems(host, ['other.json'])).toMatchObject({ ok: false });
+  });
+
   it('a missing source is a reason, not a throw', async () => {
     expect(await renameItem(host, 'sdf/gone.glsl', 'x.glsl')).toEqual({
       ok: false,
@@ -184,6 +206,17 @@ describe('Delete (to the trash)', () => {
     expect(host.trashed).toEqual([]);
   });
 
+  it('PF01: project.json is refused under any case and as a Windows alias', async () => {
+    expect(await trashItems(host, ['PROJECT.JSON'])).toEqual({
+      ok: false,
+      reason: 'the project file cannot be moved to the trash',
+    });
+    expect(await trashItems(host, ['sdf', 'Project.json'])).toMatchObject({ ok: false });
+    await expect(trashItems(host, ['project.json.'])).rejects.toThrow(/invalid/);
+    await expect(trashItems(host, ['project.json '])).rejects.toThrow(/invalid/);
+    expect(host.trashed).toEqual([]);
+  });
+
   it('reports a failed trash with what was already moved', async () => {
     host.trash = async (abs) => {
       if (abs.endsWith('scenes')) throw new Error('no trash here');
@@ -200,7 +233,7 @@ describe('Delete (to the trash)', () => {
 describe('the open scene (PB04: refused in main too, not only in the renderer)', () => {
   beforeEach(() => {
     writeFileSync(join(root, 'scenes', 'other.scene.json'), '{}');
-    host.openScene = async () => 'main';
+    host.sceneGuard = (fn) => fn(['main']);
   });
 
   it('the open scene file and the folders holding it cannot be renamed', async () => {
@@ -237,8 +270,17 @@ describe('the open scene (PB04: refused in main too, not only in the renderer)',
     });
   });
 
+  it('PF01: every scene the guard names is protected (served and confirmed)', async () => {
+    host.sceneGuard = (fn) => fn(['main', 'other']);
+    expect(await renameItem(host, 'scenes/other.scene.json', 'b.scene.json')).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/open in the editor/),
+    });
+    expect(await trashItems(host, ['scenes/other.scene.json'])).toMatchObject({ ok: false });
+  });
+
   it('no open scene known: nothing is protected by it', async () => {
-    host.openScene = async () => null;
+    host.sceneGuard = (fn) => fn([]);
     expect(await renameItem(host, 'scenes/main.scene.json', 'x.scene.json')).toMatchObject({
       ok: true,
     });
@@ -259,6 +301,25 @@ describe('Reveal / Copy Path', () => {
     ]);
     expect(await revealItem(host, { scope: 'project', path: 'gone' })).toMatchObject({ ok: false });
     await expect(revealItem(host, { scope: 'project', path: '../outside' })).rejects.toThrow();
+  });
+
+  it('PF01: a recording that is a link (or leads out of the recordings folder) is refused', async () => {
+    mkdirSync(host.recordingsDir);
+    symlinkSync(join(outside, 'secret.txt'), join(host.recordingsDir, 'link.rrclip'));
+    const target = { scope: 'recordings' as const, file: 'link.rrclip' };
+    expect(await revealItem(host, target)).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/link/),
+    });
+    expect(await copyItemPath(host, target, true)).toMatchObject({ ok: false });
+    expect(await copyItemPath(host, target, false)).toMatchObject({ ok: false });
+    expect(host.revealed).toEqual([]);
+    expect(host.copied).toEqual([]);
+    // an ordinary recording still works
+    writeFileSync(join(host.recordingsDir, 'take.rrclip'), '');
+    expect(await revealItem(host, { scope: 'recordings', file: 'take.rrclip' })).toMatchObject({
+      ok: true,
+    });
   });
 
   it('copies the project-relative or the absolute path', async () => {

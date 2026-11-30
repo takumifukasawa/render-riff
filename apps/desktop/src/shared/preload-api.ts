@@ -12,7 +12,12 @@ import type { CompileRequest, CompileResponse } from './compiler-protocol';
 import type { LastGood, LastGoodParam } from './last-good';
 import type { PlacementSettings, PlacementState } from './output-placement';
 import type { PlaySettings } from './play-settings';
-import type { ProjectFileResult, ProjectFileTarget, ProjectTrashResult } from './project-files';
+import type {
+  ProjectFileResult,
+  ProjectFileTarget,
+  ProjectRefsResult,
+  ProjectTrashResult,
+} from './project-files';
 import type { ProjectTreeListing } from './project-tree';
 import type { UiLayoutState } from './ui-layout';
 import type {
@@ -157,6 +162,11 @@ export interface ProjectFilesApi {
   reveal(target: ProjectFileTarget): Promise<ProjectFileResult>;
   /** Copy the project-relative (a recording: its file name) or the absolute path. */
   copyPath(target: ProjectFileTarget, absolute: boolean): Promise<ProjectFileResult>;
+  /**
+   * PF01: the files the project's saved scenes (`scenes/*.scene.json`) use, read now (bounded;
+   * `incomplete` says what was not read). The open scene's unsaved edits are the renderer's.
+   */
+  references(): Promise<ProjectRefsResult>;
 }
 
 /** The editor <-> output protocol port (T411). */

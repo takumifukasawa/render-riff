@@ -43,6 +43,9 @@ import type {
 import { isWithin, parentPath } from '../../../shared/project-files';
 import type { ProjectTreeListing } from '../../../shared/project-tree';
 import { getSourceStore, refreshRecordingsSourceStore, useSource } from '../capture/source-store';
+import { appendConsoleLog, getConsoleLog } from '../console/console-log';
+import { getFunctionSessions } from '../editor/functions/app-functions';
+import { fileGoneFunctionSessions } from '../editor/functions/sessions';
 import { currentPlatform } from '../commands/window-commands';
 import { isContextMenuKey } from '../hierarchy/row-menu';
 import type { EditableFunction } from '../editor/functions/registry';
@@ -61,6 +64,8 @@ import {
   fileMenuEntries,
   fileTarget,
   functionFileRefs,
+  goneFunctionFiles,
+  mergeFileRefs,
   newItemFolder,
   renameProblem,
   renameWarning,
@@ -451,6 +456,22 @@ export function ProjectPanel({
     [sceneView, functions],
   );
   const files = window.api?.project?.files;
+  /** PF01: the open scene + functions (in memory) and every other saved scene (main's scan). */
+  const allRefs = async () => {
+    const scanned = files?.references ? await files.references().catch(() => null) : null;
+    return mergeFileRefs(refs, scanned, sceneName);
+  };
+  /** PF01: tell the Code tabs whose file `path` took away (their next Save says so). */
+  const markGoneFunctions = (path: string, to: string | null) => {
+    for (const g of goneFunctionFiles(path, to, functions)) {
+      fileGoneFunctionSessions(getFunctionSessions(), g.id, g.note);
+      appendConsoleLog(getConsoleLog(), {
+        level: 'warn',
+        source: 'file',
+        message: `${g.label}: ${g.note}; its Code tab asks again before saving to the old name`,
+      });
+    }
+  };
   const menuCtx = { sceneName, platform: currentPlatform(), isWindows: isWindowsPlatform() };
 
   /** Run one file operation at a time; a thrown error (a refused payload) is shown like a reason. */
@@ -519,18 +540,21 @@ export function ProjectPanel({
           return;
         }
         setEditing(null);
+        markGoneFunctions(ed.path, r.path);
         // the folder shown (or one above it) was renamed: follow it
         if (isWithin(chosenFolder, ed.path))
           setChosenFolder(r.path + chosenFolder.slice(ed.path.length));
         await settle(r.path, { edit: false, show: !searching });
       });
-    const warning = renameWarning(ed.path, refs);
-    if (!warning) return void run();
-    ask({
-      message: warning,
-      ok: 'Rename anyway',
-      run,
-      cancel: () => renameRef.current?.focus(),
+    void allRefs().then((all) => {
+      const warning = renameWarning(ed.path, all.refs, all.incomplete);
+      if (!warning) return void run();
+      ask({
+        message: warning,
+        ok: 'Rename anyway',
+        run,
+        cancel: () => renameRef.current?.focus(),
+      });
     });
   };
 
@@ -541,13 +565,16 @@ export function ProjectPanel({
       runOp(async () => {
         const r = await files.trash([path]);
         if (!r.ok) return setOpError(r.reason);
+        markGoneFunctions(path, null);
         setSelected(null);
         setOpStatus(`Moved ${path} to the trash`);
         await refresh();
       });
-    const question = deleteQuestion([{ path, dir }], refs);
-    if (!question) return void run();
-    ask({ message: question, ok: 'Move to Trash', run, cancel: () => undefined });
+    void allRefs().then((all) => {
+      const question = deleteQuestion([{ path, dir }], all.refs, all.incomplete);
+      if (!question) return void run();
+      ask({ message: question, ok: 'Move to Trash', run, cancel: () => undefined });
+    });
   };
 
   const runMenu = (target: MenuTarget, action: FileMenuAction, alt: boolean) => {

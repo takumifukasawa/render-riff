@@ -4,6 +4,12 @@ import { CHANNELS } from '../shared/channels';
 import type { SceneLoadResult } from '../shared/preload-api';
 import { guardedHandle } from './ipc-guard';
 import { lastGoodFile, readLastGood } from './last-good-file';
+import {
+  createOpenSceneGuard,
+  exclusiveOpenSceneGuard,
+  loadOpenSceneGuard,
+  rememberOpenSceneGuard,
+} from './project-files-open-scene';
 import { assertRealInside } from './project-root';
 import {
   createSceneFile,
@@ -28,15 +34,17 @@ function assertSceneName(name: unknown): asserts name is string {
  */
 export type SceneIpc = {
   /**
-   * PB04: the scene the editor has open (`scenes/<name>.scene.json`): the last one it recorded
-   * (`scene:remember`) or was told to open (`scene:open-name`), else the one it would open (the
-   * remembered scene while its file exists, else main). Rename / trash refuse it in main.
+   * PB04 / PF01: run a Project panel Rename / Delete with the scenes it must not touch: the one
+   * `scene:load` last served (main's own record), the one the editor confirmed (`scene:remember`,
+   * `scene:open-name`), else the one the project would open. Runs in the queue scene loads use
+   * (project-files-open-scene.ts), so it cannot interleave with a scene open.
    */
-  openScene(): Promise<string>;
+  sceneGuard<T>(fn: (openScenes: readonly string[]) => Promise<T>): Promise<T>;
 };
 
 export function registerSceneIpc(root: () => string): SceneIpc {
   const queues = new Map<string, Promise<unknown>>();
+  const guard = createOpenSceneGuard();
   // RV01: this project's last-good only (another project's scene is never a fallback here)
   const lastGood = async () => readLastGood(await lastGoodFile(app.getPath('userData'), root()));
   const lastGoodScene = (name: string) => async (): Promise<Scene | null> => {
@@ -49,13 +57,17 @@ export function registerSceneIpc(root: () => string): SceneIpc {
     async (_e, name: unknown): Promise<SceneLoadResult> => {
       assertSceneName(name);
       const path = scenePath(root(), name);
-      // a load waits for the saves already queued for that file
-      await (queues.get(path) ?? Promise.resolve()).catch(() => {});
-      await assertRealInside(root(), path); // RV01: a linked scenes/ may not lead out
-      // P401: a v3 file gets a Post Process Volume holding the post values the app had
-      return readSceneFile(path, name, lastGoodScene(name), undefined, async () => ({
-        postValues: (await lastGood())?.params ?? {},
-      }));
+      // PF01: in the open-scene queue (never interleaved with a Rename / Delete); `name` is the
+      // scene main served once the read resolves
+      return loadOpenSceneGuard(guard, name, async () => {
+        // a load waits for the saves already queued for that file
+        await (queues.get(path) ?? Promise.resolve()).catch(() => {});
+        await assertRealInside(root(), path); // RV01: a linked scenes/ may not lead out
+        // P401: a v3 file gets a Post Process Volume holding the post values the app had
+        return readSceneFile(path, name, lastGoodScene(name), undefined, async () => ({
+          postValues: (await lastGood())?.params ?? {},
+        }));
+      });
     },
     ['editor'],
   );
@@ -93,7 +105,6 @@ export function registerSceneIpc(root: () => string): SceneIpc {
     },
     ['editor'],
   );
-  let known: string | null = null;
   const resolveOpen = async () =>
     resolveOpenScene(root(), (await readProjectViewState(statePath())).openScene);
   guardedHandle(
@@ -101,7 +112,7 @@ export function registerSceneIpc(root: () => string): SceneIpc {
     CHANNELS.sceneOpenName,
     async () => {
       const r = await resolveOpen();
-      known = r.name;
+      rememberOpenSceneGuard(guard, r.name);
       return r;
     },
     ['editor'],
@@ -112,7 +123,7 @@ export function registerSceneIpc(root: () => string): SceneIpc {
     CHANNELS.sceneRemember,
     (_e, name: unknown) => {
       assertSceneName(name);
-      known = name;
+      rememberOpenSceneGuard(guard, name); // adds protection only (PF01: main trusts what it served)
       const next = remembering
         .catch(() => {})
         .then(() => writeProjectViewState(statePath(), { openScene: name }));
@@ -132,6 +143,6 @@ export function registerSceneIpc(root: () => string): SceneIpc {
     ['editor'],
   );
   return {
-    openScene: async () => known ?? (await resolveOpen()).name,
+    sceneGuard: (fn) => exclusiveOpenSceneGuard(guard, async () => (await resolveOpen()).name, fn),
   };
 }

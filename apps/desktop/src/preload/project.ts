@@ -1,7 +1,11 @@
 import type { IpcRenderer } from 'electron';
 import { CHANNELS } from '../shared/channels';
 import type { ProjectApi, ProjectFilesApi } from '../shared/preload-api';
-import type { ProjectFileResult, ProjectTrashResult } from '../shared/project-files';
+import type {
+  ProjectFileResult,
+  ProjectRefsResult,
+  ProjectTrashResult,
+} from '../shared/project-files';
 import {
   isRecentProjectList,
   type ProjectImportAnswer,
@@ -44,5 +48,6 @@ export function createProjectFilesApi(ipc: IpcRenderer): ProjectFilesApi {
     reveal: (target) => ipc.invoke(CHANNELS.projectFilesReveal, target) as R,
     copyPath: (target, absolute) =>
       ipc.invoke(CHANNELS.projectFilesCopyPath, target, absolute) as R,
+    references: () => ipc.invoke(CHANNELS.projectFilesReferences) as Promise<ProjectRefsResult>,
   };
 }

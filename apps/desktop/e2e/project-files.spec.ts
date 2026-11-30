@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
+import { defaultScene, serializeSceneFile, type Entity, type Scene } from '@render-riff/scene';
 import { expect, test, type Hook } from './fixtures';
 
 test.describe.configure({ mode: 'serial' });
@@ -58,6 +59,18 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
   const menu = editor.getByTestId('project-menu');
   const input = panel.getByTestId('project-rename-input');
   const item = (path: string) => contents.locator(`[data-item-path="${path}"]`);
+  const sdfFile = join(root, 'sdf', 'pf01-only-b.glsl');
+  const otherScene = join(root, 'scenes', 'pf01-b.scene.json');
+  const blob: Entity = {
+    id: 'pf01-blob',
+    name: 'PF01 Blob',
+    parent: null,
+    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    actor: { type: 'sdf', data: { map: 'pf01-only-b.glsl', size: [1, 1, 1], color: [1, 1, 1] } },
+    components: {},
+  };
+  const otherSceneDoc: Scene = { ...defaultScene(), entities: [blob] };
+  let sdfDirMade = false;
   try {
     await panel.getByRole('button', { name: 'Refresh' }).click();
     if (!treeWas) await toggle.click();
@@ -168,13 +181,35 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
     await input.fill('renamed.glsl');
     await input.press('Enter');
     await expect(confirm).toContainText('update (function)');
-    await expect(confirm).toContainText('does not update the reference');
+    // PF01 (completeness F1): the warning says what really happens to the old name
+    await expect(confirm).toContainText('created again with the default text');
     await panel.getByTestId('project-confirm-cancel').click();
     await expect(input).toBeFocused();
     await input.press('Escape');
     expect(existsSync(join(root, 'vfx-pointcloud', 'update.glsl'))).toBe(true);
     expect(existsSync(join(root, 'vfx-pointcloud', 'renamed.glsl'))).toBe(false);
+
+    // PF01 (spec F1): a file only a saved scene that is NOT open uses warns too, naming the scene
+    sdfDirMade = !existsSync(join(root, 'sdf'));
+    mkdirSync(join(root, 'sdf'), { recursive: true });
+    writeFileSync(sdfFile, 'float map(vec3 p) { return length(p) - 1.0; }\n');
+    writeFileSync(otherScene, serializeSceneFile(otherSceneDoc));
+    await panel.getByRole('button', { name: 'Refresh' }).click();
+    await tree.locator('[data-tree-path="sdf"]').click();
+    await item('sdf/pf01-only-b.glsl').focus();
+    await editor.keyboard.press('F2');
+    await input.fill('pf01-renamed.glsl');
+    await input.press('Enter');
+    await expect(confirm).toContainText('SDF object "PF01 Blob" in scene "pf01-b"');
+    await expect(confirm).toContainText('created again with the default text');
+    await panel.getByTestId('project-confirm-cancel').click();
+    await expect(input).toBeFocused();
+    await input.press('Escape');
+    expect(existsSync(sdfFile)).toBe(true);
   } finally {
+    rmSync(sdfFile, { force: true });
+    rmSync(otherScene, { force: true });
+    if (sdfDirMade) rmSync(join(root, 'sdf'), { recursive: true, force: true });
     if ((await menu.count()) > 0) await editor.keyboard.press('Escape');
     if ((await input.count()) > 0) await input.press('Escape');
     rmSync(work, { recursive: true, force: true });

@@ -9,6 +9,7 @@
  * (`FileOpsHost`), so tests and e2e builds record it instead of touching the user's trash / Finder /
  * clipboard. Plain data + functions; the IPC wiring is project-files-ipc.ts.
  */
+import type { Stats } from 'node:fs';
 import { lstat, mkdir, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -18,6 +19,7 @@ import {
   PROTECTED_PROJECT_FILE,
   SHADER_EXTENSION,
   depthProblem,
+  isProjectFilePath,
   isProjectRelPath,
   isWithin,
   joinPath,
@@ -44,25 +46,39 @@ export type FileOpsHost = {
   /** Put text on the clipboard. */
   copy(text: string): void;
   /**
-   * PB04: the name of the scene the editor has open (`scenes/<name>.scene.json`, PB03 records it
-   * in main), null when unknown. Rename / trash refuse that file and the folders holding it.
+   * PB04 / PF01: run a Rename / Delete with the names of the scenes it must not touch
+   * (`scenes/<name>.scene.json`: the one main served the editor, the one the editor confirmed;
+   * project-files-open-scene.ts), in the queue scene loads use, so neither interleaves with a
+   * scene open. Rename / trash refuse those files and the folders holding them.
    */
-  openScene(): Promise<string | null>;
+  sceneGuard<T>(fn: (openScenes: readonly string[]) => Promise<T>): Promise<T>;
 };
 
 const fail = (reason: string) => ({ ok: false as const, reason });
+const RENAME_PROJECT_FILE = 'the project file cannot be renamed';
+const TRASH_PROJECT_FILE = 'the project file cannot be moved to the trash';
 
 /**
- * PB04: why `path` may not be renamed / trashed because of the open scene (the file itself or a
+ * PF01: `st` (an lstat result) is the project's own project.json, whatever the path spelled
+ * (another case, a hard link): the same inode on the same device. The string checks catch the
+ * usual spellings first with a clearer reason; this is the backstop.
+ */
+async function isProjectFileEntry(root: string, st: Stats): Promise<boolean> {
+  const pj = await lstat(join(root, PROTECTED_PROJECT_FILE)).catch(() => null);
+  return pj !== null && pj.ino === st.ino && pj.dev === st.dev;
+}
+
+/**
+ * PB04: why `path` may not be renamed / trashed because of an open scene (the file itself or a
  * folder holding it; compared ignoring case: macOS / Windows disks are case-insensitive), or null.
  */
-async function openSceneProblem(host: FileOpsHost, path: string): Promise<string | null> {
-  const name = await host.openScene();
-  if (name === null) return null;
-  const file = `scenes/${name}.scene.json`.toLowerCase();
+function openSceneProblem(openScenes: readonly string[], path: string): string | null {
   const p = path.toLowerCase();
-  if (file === p) return `${path} is the scene open in the editor`;
-  if (isWithin(file, p)) return `${path} holds the scene open in the editor (${file})`;
+  for (const name of openScenes) {
+    const file = `scenes/${name}.scene.json`.toLowerCase();
+    if (file === p) return `${path} is the scene open in the editor`;
+    if (isWithin(file, p)) return `${path} holds the scene open in the editor (${file})`;
+  }
   return null;
 }
 const segs = (rel: string) => (rel === '' ? [] : rel.split('/'));
@@ -138,8 +154,17 @@ export async function renameItem(
 ): Promise<ProjectFileResult> {
   if (!isProjectRelPath(path)) throw new Error('invalid project path');
   if (typeof name !== 'string') throw new Error('invalid name');
-  if (path === PROTECTED_PROJECT_FILE) return fail('the project file cannot be renamed');
-  const open = await openSceneProblem(host, path);
+  if (isProjectFilePath(path)) return fail(RENAME_PROJECT_FILE);
+  return host.sceneGuard((open) => renameUnguarded(host, open, path, name));
+}
+
+async function renameUnguarded(
+  host: FileOpsHost,
+  openScenes: readonly string[],
+  path: string,
+  name: string,
+): Promise<ProjectFileResult> {
+  const open = openSceneProblem(openScenes, path);
   if (open) return fail(open);
   const problem = nameProblem(name);
   if (problem) return fail(problem);
@@ -152,6 +177,7 @@ export async function renameItem(
   const st = await lstat(from).catch(() => null);
   if (!st) return fail(`${path} does not exist any more`);
   if (st.isSymbolicLink()) return fail(`${path} is a link (not listed in the project)`);
+  if (await isProjectFileEntry(host.root, st)) return fail(RENAME_PROJECT_FILE);
   const dest = projectPath(host.root, ...segs(to));
   await assertRealInside(host.root, dest);
   const there = await lstat(dest).catch(() => null);
@@ -176,10 +202,17 @@ export async function trashItems(host: FileOpsHost, paths: unknown): Promise<Pro
   )
     throw new Error('invalid project paths');
   const list = [...new Set(paths as string[])];
-  if (list.some((p) => p === PROTECTED_PROJECT_FILE))
-    return fail('the project file cannot be moved to the trash');
+  if (list.some((p) => isProjectFilePath(p))) return fail(TRASH_PROJECT_FILE);
+  return host.sceneGuard((open) => trashUnguarded(host, open, list));
+}
+
+async function trashUnguarded(
+  host: FileOpsHost,
+  openScenes: readonly string[],
+  list: string[],
+): Promise<ProjectTrashResult> {
   for (const p of list) {
-    const open = await openSceneProblem(host, p);
+    const open = openSceneProblem(openScenes, p);
     if (open) return fail(open);
   }
   const top = list.filter((p) => !list.some((q) => q !== p && isWithin(p, q)));
@@ -188,6 +221,7 @@ export async function trashItems(host: FileOpsHost, paths: unknown): Promise<Pro
     const a = await resolveRel(host.root, p);
     const st = await lstat(a).catch(() => null);
     if (!st) return fail(`${p} does not exist any more`);
+    if (await isProjectFileEntry(host.root, st)) return fail(TRASH_PROJECT_FILE);
     abs.push(a);
   }
   const done: string[] = [];
@@ -203,20 +237,35 @@ export async function trashItems(host: FileOpsHost, paths: unknown): Promise<Pro
   return { ok: true, paths: done };
 }
 
-/** Absolute path of a target (a project item / the root, the recordings folder / a recording). */
-async function targetPath(host: FileOpsHost, target: ProjectFileTarget): Promise<string> {
-  if (target.scope === 'project') return resolveRel(host.root, target.path);
-  return target.file === undefined ? host.recordingsDir : join(host.recordingsDir, target.file);
+/**
+ * Absolute path of a target (a project item / the root, the recordings folder / a recording), or
+ * why it is refused. PF01: a recording goes through the same guard as a project item: not a
+ * symbolic link, and really inside the recordings folder (Finder / the clipboard would otherwise
+ * follow a link planted there).
+ */
+async function targetPath(
+  host: FileOpsHost,
+  target: ProjectFileTarget,
+): Promise<{ abs: string } | { reason: string }> {
+  if (target.scope === 'project') return { abs: await resolveRel(host.root, target.path) };
+  if (target.file === undefined) return { abs: host.recordingsDir };
+  const abs = join(host.recordingsDir, target.file);
+  const st = await lstat(abs).catch(() => null);
+  if (st?.isSymbolicLink())
+    return { reason: `${target.file} is a link (not listed as a recording)` };
+  await assertRealInside(host.recordingsDir, abs);
+  return { abs };
 }
 
 export async function revealItem(
   host: FileOpsHost,
   target: ProjectFileTarget,
 ): Promise<ProjectFileResult> {
-  const abs = await targetPath(host, target);
-  if (!(await lstat(abs).catch(() => null))) return fail('it does not exist any more');
-  host.reveal(abs);
-  return { ok: true, path: abs };
+  const t = await targetPath(host, target);
+  if ('reason' in t) return fail(t.reason);
+  if (!(await lstat(t.abs).catch(() => null))) return fail('it does not exist any more');
+  host.reveal(t.abs);
+  return { ok: true, path: t.abs };
 }
 
 /**
@@ -229,10 +278,11 @@ export async function copyItemPath(
   absolute: boolean,
 ): Promise<ProjectFileResult> {
   let text: string;
-  if (absolute) text = await targetPath(host, target);
+  const t = await targetPath(host, target);
+  if ('reason' in t) return fail(t.reason);
+  if (absolute) text = t.abs;
   else if (target.scope === 'project') {
     if (target.path === '') return fail('the project folder has no project-relative path');
-    await resolveRel(host.root, target.path);
     text = target.path;
   } else {
     if (target.file === undefined) return fail('the recordings folder is not in the project');

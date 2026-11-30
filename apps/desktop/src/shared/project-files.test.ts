@@ -40,6 +40,20 @@ describe('isProjectRelPath / isProjectFileTarget', () => {
     for (const bad of ['../x', 'a/../b', '/etc', 'C:/x', 'a\\b', 'a//b', './a', 'a/.git', 3])
       expect(isProjectRelPath(bad)).toBe(false);
   });
+  it('PF01: refuses segments Windows resolves to another name (trailing dot / space, : streams)', () => {
+    for (const bad of [
+      'project.json.',
+      'project.json ',
+      'scenes./main.scene.json',
+      'scenes /main.scene.json',
+      'sdf/a.glsl:s',
+      'a:b',
+      'project.json::$DATA',
+    ])
+      expect(isProjectRelPath(bad)).toBe(false);
+    expect(isProjectRelPath('sdf/a.b.glsl')).toBe(true);
+    expect(isProjectRelPath('New Folder/x y.glsl')).toBe(true);
+  });
   it('targets', () => {
     expect(isProjectFileTarget({ scope: 'project', path: '' })).toBe(true);
     expect(isProjectFileTarget({ scope: 'recordings' })).toBe(true);
