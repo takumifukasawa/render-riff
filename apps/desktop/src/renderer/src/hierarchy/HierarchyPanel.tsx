@@ -445,10 +445,8 @@ export function HierarchyPanel() {
                 data-layer={r.layer}
                 data-testid={rowDomId(r.id)}
                 data-missing={r.missing || undefined}
-                className={`rr-tree-row ${
-                  isSel ? 'bg-vj-control-on text-vj-control-on-fg' : 'hover:bg-vj-panel-header'
-                } ${runtime && !isSel ? 'text-vj-panel-fg-muted italic' : ''} ${
-                  r.missing && !isSel ? 'text-vj-panel-fg-muted' : ''
+                className={`rr-tree-row ${runtime ? 'italic' : ''} ${
+                  (runtime || r.missing) && !isSel ? 'text-vj-panel-fg-muted' : ''
                 } ${drag?.active && drag.id === r.id ? 'rr-dragging' : ''}`}
                 style={{ '--rr-depth': r.depth } as CSSProperties}
                 {...dropAttrs(over?.zone ?? null, over?.ok ?? true)}
@@ -473,9 +471,7 @@ export function HierarchyPanel() {
               >
                 <span
                   aria-hidden
-                  className={`text-vj-panel-fg-muted rr-tree-toggle ${
-                    isSel ? 'text-vj-control-on-fg' : ''
-                  }`}
+                  className="rr-lrow-sub rr-tree-toggle"
                   data-testid={r.hasChildren ? `hierarchy-toggle-${r.id}` : undefined}
                   onPointerDown={(e) => {
                     if (!r.hasChildren) return;
@@ -503,16 +499,14 @@ export function HierarchyPanel() {
                 )}
                 {r.missing && (
                   <span
-                    className={`ml-auto min-w-0 shrink truncate ${isSel ? 'text-vj-control-on-fg' : 'text-vj-panel-fg-muted'}`}
+                    className="rr-lrow-sub ml-auto min-w-0 shrink truncate"
                     data-testid={`hierarchy-missing-${r.id}`}
                   >
                     {r.typeLabel}
                   </span>
                 )}
                 {runtime && (
-                  <span
-                    className={`${r.missing ? '' : 'ml-auto'} shrink-0 not-italic ${isSel ? 'text-vj-control-on-fg' : 'text-vj-panel-fg-muted'}`}
-                  >
+                  <span className={`rr-lrow-sub ${r.missing ? '' : 'ml-auto'} shrink-0 not-italic`}>
                     runtime
                   </span>
                 )}

@@ -194,6 +194,7 @@ function PaletteBody() {
           id="palette-list"
           ref={listRef}
           aria-label="Commands and parameters"
+          data-list-active=""
           className="max-h-[50vh] overflow-y-auto py-1"
         >
           {rows.length === 0 && (
@@ -269,23 +270,17 @@ function PaletteRow(p: {
       : entry.kind === 'param' && entry.current !== undefined
         ? formatParamValue(entry.current)
         : null;
-  const tone = p.selected
-    ? disabled
-      ? 'bg-vj-control-bg text-vj-panel-fg-muted border-vj-control-border'
-      : 'bg-vj-control-on text-vj-control-on-fg border-transparent'
-    : disabled
-      ? 'text-vj-panel-fg-muted border-transparent'
-      : 'text-vj-panel-fg border-transparent';
   return (
     <ListRow
       id={`palette-row-${p.index}`}
       role="option"
       selected={p.selected}
+      inert={disabled}
       aria-disabled={disabled}
       data-testid="palette-row"
       data-id={entry.id}
       data-disabled={disabled}
-      className={`flex min-h-8 cursor-pointer flex-wrap items-center gap-x-3 border-l-2 px-3 py-1 text-sm ${tone}`}
+      className={`flex min-h-8 cursor-pointer flex-wrap items-center gap-x-3 px-3 py-1 text-sm`}
       onMouseMove={p.onHover}
       onMouseDown={(e) => e.preventDefault()}
       onClick={p.onRun}

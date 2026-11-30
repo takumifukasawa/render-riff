@@ -124,6 +124,27 @@
   --vj-state-ok-fg: #d1fae5;
   --vj-state-ok-border: #059669;
 
+  /* ---- colour: list / tree / tile row states (UI11, decision 0017 Q136: ONE selection look) ----
+     Defined once, drawn only by the kit ListRow (kit.css); no screen restyles them. Edit a value
+     here to retune the look. fg >= 4.5:1 on its bg (styles/contrast.test.ts). */
+  /* hovered row */
+  --vj-state-hover-bg: var(--vj-panel-header);
+  /* selected, list has the focus (the accent fill, UE5 outliner / content browser) */
+  --vj-state-selected-bg: var(--vj-control-on);
+  --vj-state-selected-fg: var(--vj-control-on-fg);
+  /* selected, list not focused (a quieter fill: the selection stays visible) */
+  --vj-state-selected-idle-bg: #334155;
+  --vj-state-selected-idle-fg: var(--vj-control-fg);
+  /* current = the open / active item (not the selection): a tint and an inset bar */
+  --vj-state-current-bg: #0f2a23;
+  --vj-state-current-fg: var(--vj-panel-fg);
+  --vj-state-current-bar: var(--vj-meter);
+  /* greyed (shown, cannot be acted on) */
+  --vj-state-inert-fg: var(--vj-panel-fg-inert);
+  /* drop target: where a drop would go, and when it would not be accepted */
+  --vj-state-drop-ok: var(--vj-meter);
+  --vj-state-drop-bad: var(--vj-state-danger-border);
+
   /* ---- size: control heights (the active one is --vj-control-h, set by density below), icons ---- */
   --vj-size-control-sm: 24px;
   --vj-size-control-md: 28px;

@@ -210,7 +210,6 @@ const MOVE_KEYS: readonly string[] = [
 
 const MUTED = 'text-vj-panel-fg-muted';
 /** PF03 F9: greyed (inert) item text: its own token, >= 4.5:1 on the panel (no opacity on top). */
-const INERT = 'text-vj-panel-fg-inert';
 
 /** PB02: the open context menu (where it was opened, so a keyboard close returns there). */
 type OpenMenu = { target: MenuTarget; x: number; y: number; returnTo: HTMLElement | null };
@@ -259,12 +258,12 @@ function Marks({ item }: { item: ProjectItem }) {
   return (
     <>
       {item.projectName !== undefined && (
-        <span className={MUTED} data-mark="project-name">
+        <span className="rr-lrow-sub" data-mark="project-name">
           {item.projectName}
         </span>
       )}
       {item.open && (
-        <span className={MUTED} data-mark="open">
+        <span className="rr-lrow-sub" data-mark="open">
           open
         </span>
       )}
@@ -899,7 +898,7 @@ export function ProjectPanel({
         : {}),
     };
     // PF03 F9: greyed = the inert token (>= 4.5:1), the strip / icon keep their own colours
-    const sub = grey ? INERT : MUTED;
+    const sub = grey ? 'rr-lrow-sub rr-lrow-sub-inert' : 'rr-lrow-sub';
     if (view === 'tiles')
       return (
         <Tooltip key={item.path} text={itemTitle(item)}>
@@ -1096,7 +1095,7 @@ export function ProjectPanel({
             id="project-folders"
             aria-label="Folders"
             data-slot="project-folders"
-            className={`rr-folder-pane ${narrow ? 'rr-folder-pane-narrow' : ''}`}
+            className={`rr-folder-pane rr-list-scope ${narrow ? 'rr-folder-pane-narrow' : ''}`}
           >
             <ul>
               {folders.map((f) => (

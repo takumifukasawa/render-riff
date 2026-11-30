@@ -2,7 +2,7 @@
  * ListRow / ListBox (UI10): the one part for every selectable row, tile and status line of a
  * panel (Hierarchy-like trees, Project tiles / list rows / folder rows, Console status line,
  * palette items, folder picker entries, Frame Debugger pass rows). It owns the semantics
- * (`role`, `aria-selected`, `aria-current`), the selection / current / hover / inert look and the
+ * (`role`, `aria-selected`, `aria-current`), the selection / current / hover / inert / drop look (role tokens `--vj-state-*`, drawn in kit.css; no screen restyles them) and the
  * focus ring (inset: a row inside a scroller would clip the global ring). Keyboard models stay with
  * the list that owns them (the arrows move a roving tabindex, or an `aria-activedescendant`
  * on the list's own focus): the row only reports `onClick` / `onFocus`.
@@ -19,11 +19,11 @@ export type ListRowProps = Omit<HTMLAttributes<HTMLElement>, 'title' | 'role'> &
   as?: 'div' | 'button';
   role?: 'option' | 'row' | 'treeitem' | 'listitem' | 'button';
   /** `row` / `tile` = Project items, `tree` = a folder-tree row, `status` = the one-line status
-   * button (Console line under the dock), `plain` = layout by the caller's class. */
-  variant?: 'row' | 'tile' | 'tree' | 'status' | 'plain';
-  /** aria-selected (role option / row / treeitem): the filled row with an edge. */
+   * button (Console line under the dock). Every variant shares the one selection look. */
+  variant?: 'row' | 'tile' | 'tree' | 'status';
+  /** aria-selected (role option / row / treeitem): the accent fill (the one selection look). */
   selected?: boolean;
-  /** aria-current: the open / active item (filled, no edge). */
+  /** aria-current: the open / active item (a tint and a bar, not the selection). */
   current?: boolean;
   /** Greyed (an item the app shows but cannot act on). */
   inert?: boolean;
@@ -40,7 +40,7 @@ export type ListRowProps = Omit<HTMLAttributes<HTMLElement>, 'title' | 'role'> &
 export const ListRow = forwardRef<HTMLDivElement, ListRowProps>(function ListRow(
   {
     as = 'div',
-    variant = 'plain',
+    variant = 'row',
     selected,
     current,
     inert,

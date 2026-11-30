@@ -16,7 +16,7 @@ import { getWindowCommands } from '../commands/window-commands';
 import { getFunctionSessions } from '../editor/functions/app-functions';
 import { selectFunctionSessions } from '../editor/functions/sessions';
 import { getEngineClient } from '../host/engine-client';
-import { Button, Select, Slider, Tooltip } from '../kit';
+import { Button, ListRow, Select, Slider, Tooltip } from '../kit';
 import { PANEL_IDS } from '../../../shared/panels';
 import {
   CHANNEL_LABELS,
@@ -56,17 +56,21 @@ function PassList(p: {
   onPick: (i: number) => void;
 }) {
   return (
-    <div className="flex min-h-0 flex-col overflow-y-auto" data-testid="frame-debugger-passes">
+    <div
+      className="rr-list-scope flex min-h-0 flex-col overflow-y-auto"
+      data-testid="frame-debugger-passes"
+    >
       {groupByQueue(p.capture).map((g, gi) => (
         <div key={`${g.queue}-${gi}`} data-queue-group={g.queue}>
           <div className="text-vj-panel-fg-muted bg-vj-panel-header sticky top-0 text-vj-xs px-2 py-0.5 uppercase">
             {g.queue}
           </div>
           {g.passes.map((pass) => (
-            <Button
+            <ListRow
+              as="button"
               key={pass.name}
-              variant={p.selected === pass.index ? 'primary' : 'ghost'}
-              className="rr-list-row"
+              selected={p.selected === pass.index}
+              className="rr-lrow-line"
               data-testid="frame-debugger-pass"
               data-pass={pass.name}
               data-queue={pass.queue}
@@ -81,7 +85,7 @@ function PassList(p: {
               <span className="text-vj-xs shrink-0 font-mono">
                 {pass.gpuMs === null ? '' : pass.gpuMs.toFixed(2)}
               </span>
-            </Button>
+            </ListRow>
           ))}
         </div>
       ))}

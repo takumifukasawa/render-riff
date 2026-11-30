@@ -198,6 +198,23 @@ textarea {
   flex: 0 1 auto;
   min-width: 0;
 }
+/* a pressed-only row (ListRow as a button: the Source recordings, the Frame Debugger passes) */
+.rr-lrow-line {
+  display: flex;
+  align-items: center;
+  gap: var(--vj-space-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--vj-size-control-md);
+  padding: var(--vj-space-0) var(--vj-space-2);
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
 .rr-btn.rr-list-row {
   flex: 0 1 auto;
   width: 100%;
@@ -1387,6 +1404,18 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
 .rr-gallery-cell {
   min-width: 0;
 }
+.rr-gallery-rowstates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--vj-space-3);
+  padding: var(--vj-space-1) 0;
+}
+.rr-gallery-rowstates > .rr-gallery-cell > b {
+  display: block;
+  margin-bottom: var(--vj-space-1);
+  color: var(--vj-panel-fg-muted);
+  font-weight: var(--vj-type-weight-regular);
+}
 .rr-gallery-na {
   color: var(--vj-panel-fg-muted);
 }
@@ -1548,10 +1577,10 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   opacity: var(--vj-opacity-dragging);
 }
 [data-drop] {
-  --vj-drop-color: var(--vj-meter);
+  --vj-drop-color: var(--vj-state-drop-ok);
 }
 [data-drop][data-drop-ok='false'] {
-  --vj-drop-color: var(--vj-state-danger-border);
+  --vj-drop-color: var(--vj-state-drop-bad);
 }
 [data-drop='into'] {
   box-shadow: inset 0 0 0 var(--vj-ring-w) var(--vj-drop-color);
@@ -1568,17 +1597,11 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
 .rr-inset[data-force~='focus-visible'] {
   outline-offset: calc(-1 * var(--vj-ring-w));
 }
-.rr-selected-edge {
-  outline: var(--vj-border-w) solid var(--vj-control-border);
-  outline-offset: calc(-1 * var(--vj-border-w));
-}
-.rr-selected-edge:focus-visible,
-.rr-selected-edge[data-force~='focus-visible'] {
-  outline: var(--vj-ring-w) solid var(--vj-focus-ring);
-  outline-offset: calc(-1 * var(--vj-ring-w));
-}
 
-/* ListRow (UI10): selection / current / hover / inert of a row, tile or status line */
+/* ListRow (UI10, UI11): hover / selected / current / inert of a row, tile or tree row. The ONE
+   look of every list: only role tokens (--vj-state-*), no box change (colour / inset shadow only).
+   A list is "focused" when it holds the focus, or says so with data-list-active (the palette keeps
+   the focus in its input). */
 .rr-lrow {
   user-select: none;
 }
@@ -1588,26 +1611,48 @@ button.rr-lrow {
 .rr-lrow:is(:hover, [data-force~='hover']):not(
     [aria-disabled='true'],
     [data-variant='status'],
-    [data-variant='plain']
+    [data-selected],
+    [aria-current='true']
   ) {
-  background: var(--vj-panel-header);
+  background: var(--vj-state-hover-bg);
 }
-.rr-lrow:not([data-variant='plain'])[aria-current='true'],
-.rr-lrow:not([data-variant='plain'])[aria-selected='true'] {
-  background: var(--vj-panel-header);
-  color: var(--vj-fg);
+.rr-lrow[data-inert]:not([data-selected]) {
+  color: var(--vj-state-inert-fg);
 }
-.rr-lrow[aria-selected='true']:not([data-variant='tree'], [data-variant='plain']) {
-  outline: var(--vj-border-w) solid var(--vj-control-border);
-  outline-offset: calc(-1 * var(--vj-border-w));
+.rr-lrow[aria-current='true']:not([data-selected], [data-variant='tree']) {
+  background: var(--vj-state-current-bg);
+  color: var(--vj-state-current-fg);
+  box-shadow: inset var(--vj-border-w-strong) 0 0 var(--vj-state-current-bar);
+}
+/* selected, list not focused */
+.rr-lrow[data-selected],
+.rr-lrow[data-variant='tree'][aria-current='true'] {
+  background: var(--vj-state-selected-idle-bg);
+  color: var(--vj-state-selected-idle-fg);
+}
+/* selected, list focused */
+:is(.rr-listbox, .rr-list-scope, [role='listbox'], [role='tree']):is(
+    :focus-within,
+    [data-list-active]
+  )
+  .rr-lrow:is([data-selected], [data-variant='tree'][aria-current='true']) {
+  background: var(--vj-state-selected-bg);
+  color: var(--vj-state-selected-fg);
+}
+/* a muted slot of a row (type, detail): keeps the row's own colour once the row is selected */
+.rr-lrow-sub {
+  color: var(--vj-panel-fg-muted);
+}
+.rr-lrow-sub-inert {
+  color: var(--vj-state-inert-fg);
+}
+.rr-lrow[data-selected] .rr-lrow-sub {
+  color: inherit;
 }
 .rr-lrow:focus-visible,
 .rr-lrow[data-force~='focus-visible'] {
   outline: var(--vj-ring-w) solid var(--vj-focus-ring);
   outline-offset: calc(-1 * var(--vj-ring-w));
-}
-.rr-lrow:not([data-variant='plain'])[data-inert] {
-  color: var(--vj-panel-fg-inert);
 }
 /* the one-line status button (the Console line under the dock) */
 .rr-lrow[data-variant='status'] {

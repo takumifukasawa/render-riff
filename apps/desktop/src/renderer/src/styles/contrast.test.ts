@@ -8,9 +8,12 @@ import { describe, expect, it } from 'vitest';
 const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'vj-tokens.css'), 'utf8');
 
 function token(name: string): string {
-  const m = new RegExp(`--vj-${name}:\\s*(#[0-9a-fA-F]{6})\\s*;`).exec(css);
+  // a hex value, or an alias `var(--vj-other)` (UI11 state tokens) followed to its hex
+  const m = new RegExp(`--vj-${name}:\\s*(#[0-9a-fA-F]{6}|var\\(--vj-([a-z0-9-]+)\\))\\s*;`).exec(
+    css,
+  );
   if (!m) throw new Error(`no hex token --vj-${name}`);
-  return m[1]!;
+  return m[2] ? token(m[2]) : m[1]!;
 }
 
 function luminance(hex: string): number {
@@ -45,6 +48,14 @@ describe('operator UI contrast (decision 0013)', () => {
     // UI02: the warn tone and the ok chip
     ['state-warn-fg', 'state-warn-bg'],
     ['state-ok-fg', 'panel'],
+    // UI11: the one selection look: selected (list focused / not focused), current, hover, inert
+    ['state-selected-fg', 'state-selected-bg'],
+    ['state-selected-idle-fg', 'state-selected-idle-bg'],
+    ['state-current-fg', 'state-current-bg'],
+    ['panel-fg', 'state-hover-bg'],
+    ['panel-fg-muted', 'state-hover-bg'],
+    ['state-inert-fg', 'state-hover-bg'],
+    ['state-inert-fg', 'state-current-bg'],
     // UI03: text over the output picture's dark scrim
     ['overlay-fg', 'overlay-bg-solid'],
     // UI03: selected text in a field / panel

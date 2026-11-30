@@ -220,9 +220,9 @@ export function FolderPicker({ kind, start, places, confirm, onDone }: FolderPic
               {en.project ? '◆' : '▸'}
             </span>
             <span className="rr-fp-name">{en.name}</span>
-            {en.link && <span className="rr-fp-badge">link</span>}
+            {en.link && <span className="rr-fp-badge rr-lrow-sub">link</span>}
             {en.project && (
-              <span className="rr-fp-badge" data-kind="project">
+              <span className="rr-fp-badge rr-lrow-sub" data-kind="project">
                 project
               </span>
             )}
