@@ -1,6 +1,7 @@
 // RV01 (review try-out F3): a project switch while a capture recording runs. The switch asks
 // first (no = nothing happens, the recording goes on); yes = the recording is stopped and its
 // file finalized (not "recovered") before the app switches. Fake iPhone sender, as capture.spec.
+// PF04: the question is the editor's notice strip (scene-notice), never a native dialog.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, connect as netConnect } from 'node:net';
@@ -107,24 +108,29 @@ test('switching project during a recording asks, then stops and finalizes the cl
       .toBe(true);
 
     // no = stay: no switch, still recording
-    const messages: string[] = [];
-    let accept = false;
+    const dialogs: string[] = []; // PF04: a native dialog would come to the front: none may open
     editor.on('dialog', (d) => {
-      messages.push(d.message());
-      void (accept ? d.accept() : d.dismiss());
+      dialogs.push(d.message());
+      void d.dismiss();
     });
+    const notice = editor.locator('[data-slot="scene-notice"]');
     await answer(hook, { open: other });
     await clickMenu(hook, 'project-open');
-    await expect.poll(() => messages.length).toBe(1);
-    expect(messages[0]).toContain('A recording is running');
+    await expect(notice).toHaveAttribute('data-kind', 'ask');
+    await expect(notice).toContainText('A recording is running');
+    await expect(editor.getByTestId('scene-notice-ok')).toBeFocused();
+    await editor.getByTestId('scene-notice-cancel').click();
+    await expect(notice).toHaveCount(0);
     await editor.waitForTimeout(500);
     expect(await switches(hook)).toEqual([]);
     const before = await recording(editor);
 
     // yes = stop + finalize, then switch
-    accept = true;
     await clickMenu(hook, 'project-open');
+    await expect(notice).toContainText('A recording is running');
+    await editor.getByTestId('scene-notice-ok').click();
     await expect.poll(() => switches(hook), { timeout: 30_000 }).toEqual([other]);
+    expect(dialogs).toEqual([]);
     const clips = await recording(editor);
     const clip = clips.find((c) => c.file === rec.file);
     expect(clip, JSON.stringify({ before, clips })).toBeTruthy();
