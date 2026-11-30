@@ -1,0 +1,68 @@
+---
+name: worktree-task
+description: render-riff の統括が、実装役 1 体ぶんの作業を Orca worktree で回す定型（作成 → 実装役への指示 → マージ → 削除）。スクリプト scripts/agent/wt-new.sh / wt-setup.sh / wt-merge.sh を使い、手で orca / git merge を組み立てない。発火例 - "このタスクを worktree で実装させて", "並列で実装役を起こして", "実装役のブランチをマージして", "worktree を片付けて", "T123 をマージ", "マージが競合した", task-orchestrate の §2 で実装役を起動・取り込むとき。
+---
+
+# worktree-task — 1 タスク = 1 worktree を作って、取り込んで、消す
+
+task-orchestrate（管理ファイル）の §2 を、このリポジトリの道具立て（Orca、Electron、WASM、harness）で具体化したもの。
+統括は main checkout（`git rev-parse --show-toplevel` が main のリポジトリ）から動かす。**統括は実装しない**のは task-orchestrate と同じ。
+
+## 1. 起こす前に（並列にするとき）
+
+- 各タスクが触るファイルを並べる。`apps/desktop/src/renderer/src/host/*` や同じ e2e spec を 2 タスクが同時に作り替えるなら並列にしない（docs/learnings.md「Parallel tasks that all edit the render host re-conflict」）。
+- 負荷を見る: `uptime` の load average が論理コア数を大きく超えるなら、並列数を減らす（検査が時間切れで落ちる。learnings「Checks flake under machine load」）。
+
+## 2. 作る
+
+```bash
+bash scripts/agent/wt-new.sh <name> <TASK_ID> [base-branch]   # base の既定は今のブランチ
+# → harness task start <TASK_ID> も叩く。最後の行: path=... branch=... start_commit=...
+```
+
+`stages.json` の該当タスクを `in_progress` にし、`start_commit` を書く（task-orchestrate §2.1）。
+
+## 3. 実装役への指示
+
+共通規則は `.harness/state/instructions/<plan>-common.txt`（gitignore。スクラッチパッドは再起動で消えるので、ここが正本。learnings「Implementer instruction files in the scratchpad vanish」）に置き、指示文はそれを読ませる + タスク固有の欄だけにする。雛形: [prompt-template.md](prompt-template.md)。
+
+- 機械識別子（端末 UDID・チーム ID・端末名・LAN IP）と claude.ai のリンクを指示文に書かない。
+- 実装役は `subagent_type: implementer`、1 タスク 1 体、毎回新しく起こす。
+
+## 4. 取り込む
+
+戻ってきたら、task-orchestrate §2.3 の完了判定（検査・git・状態を自分で見る）をしてから:
+
+```bash
+bash scripts/agent/wt-merge.sh <name> <TASK_ID> "<マージの題: 何が入ったか 1 行>"
+```
+
+スクリプトがやること（手で組み立てない理由もここ）:
+- 拒否して止まる: main checkout に未コミットの変更がある（ユーザーや Codex のものかもしれない。**動かす前にユーザーに聞く**。stash / checkout / reset で消さない）、worktree に未コミットの変更がある、取り込むコミットが無い、マージが既に開いている。
+- 実装役の report を worktree から main の `.harness/state/reports/` へ写す（無ければ）。
+- `git merge --no-ff`（`Merge <TASK_ID>: <題>` + Co-Authored-By。別のモデル名にするなら `RR_COAUTHOR="..."`）。
+- **マージが成功して MERGE_HEAD が無いときだけ**、`package-lock.json` が変わっていれば `npm install`、Electron 本体の確認、`orca worktree rm --force --delete-branch`、`harness task done`。マージとワークツリー削除を 1 行に繋がない（learnings「Do not chain merge and remove」）。
+
+終了コード: 0 = 取り込み・片付け済み / 2 = 競合（worktree とブランチは残してある）/ 1 = 取り込む前に拒否（理由を表示）。
+
+0 のあと `bash .harness/bin/harness check` を回して結果を自分で見る。計画ファイル（`docs/plans/active/<slug>.md`）の進捗にマージを追記してコミットする。
+
+## 5. 競合したら（終了コード 2）
+
+| 競合したファイル | やること |
+|---|---|
+| `docs/**`（plans / tech-debt / architecture / decisions など） | 統括が解く。両側の追記を残す（片方を捨てない）。削除同士の競合は両方の削除を反映 |
+| `package-lock.json` | `git checkout --ours package-lock.json`、`package.json` を解いてから `npm install --no-audit --no-fund` で作り直す |
+| コード・テスト | 統括は解かない。`git merge --abort` し、新しい実装役に「worktree `<path>` で `<今のブランチ>` を取り込み、競合を解き、`harness check --since <start_commit>` を通す」を渡す。戻ったら `wt-merge.sh` をやり直す |
+
+解いてコミットしたら:
+
+```bash
+grep -rn '^<<<<<<<\|^>>>>>>>' <解いたファイル>   # 印が残っていない
+bash scripts/agent/wt-merge.sh --finish <name> <TASK_ID>
+```
+
+## 6. 片付けで迷ったら
+
+- worktree で `git stash` を使わせない（stash は全 worktree で共有。learnings「git stash inside a worktree」）。汚れた worktree は作り直す: `orca worktree rm --worktree path:<path> --force --delete-branch` → `wt-new.sh`。
+- 残骸の確認: `orca worktree list --repo path:$PWD --json`、`git worktree list`、`git branch --list '*<name>*'`。

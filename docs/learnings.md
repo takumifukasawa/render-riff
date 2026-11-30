@@ -26,7 +26,7 @@
 
 ## 2026-11-25 Parallel implementers in git worktrees need setup
 - Symptom: in a fresh `.claude/worktrees/*` worktree, `harness check` fails `doctor` (harness distribution files are gitignored) and the WASM build is missing.
-- Fix: in the worktree run `npm ci`, `node node_modules/electron/install.js`, symlink `.tools` and `target` to the main repo, and copy `.harness/bin` + `.harness/scripts` (or run `harness install`). Judge `doctor` in the main tree after merging.
+- Fix: in the worktree run `npm ci`, `node node_modules/electron/install.js`, symlink `.tools` and `target` to the main repo, and copy `.harness/bin` + `.harness/scripts` (or run `harness install`). Judge `doctor` in the main tree after merging. (2026-11-29: `bash scripts/agent/wt-setup.sh` does all of this; `target` is now the worktree's own, see below.)
 
 ## 2026-11-25 Agents/tests must launch Electron in background mode
 - Symptom: every `npm run dev` by agents/self-tests/E2E activates the app and steals the user's focus.
@@ -116,7 +116,7 @@ The stash list is shared by every worktree of the repo. An implementer ran `git 
 
 ## 2026-11-27 Do not chain "merge" and "remove the worktree" in one command
 
-The orchestrator ran `git merge ... | grep CONFLICT; orca worktree rm --delete-branch ...` in one shell line. The merge stopped on a conflict (two fix tasks both deleted different entries of `docs/tech-debt.md`), the pipe hid the exit status, and the branch was deleted while the merge was still open (it could still be finished because MERGE_HEAD keeps the commit). If it happens again, first check `git rev-parse -q --verify MERGE_HEAD` and `git status`; resolve and commit the merge before anything else. Remove a worktree only after `git merge` has exited 0 and MERGE_HEAD is gone.
+The orchestrator ran `git merge ... | grep CONFLICT; orca worktree rm --delete-branch ...` in one shell line. The merge stopped on a conflict (two fix tasks both deleted different entries of `docs/tech-debt.md`), the pipe hid the exit status, and the branch was deleted while the merge was still open (it could still be finished because MERGE_HEAD keeps the commit). If it happens again, first check `git rev-parse -q --verify MERGE_HEAD` and `git status`; resolve and commit the merge before anything else. Remove a worktree only after `git merge` has exited 0 and MERGE_HEAD is gone. `scripts/agent/wt-merge.sh` enforces this (2026-11-29).
 
 ## 2026-11-27 Electron update can change what Tint rejects (and naga never tells)
 - Symptom: a GLSL shader compiles through naga but `createShaderModule` fails with "must only be called from uniform control flow" (or, the other way round, a workaround stops working after an Electron bump). A std140 `float[]` / `vec2[]` uniform block compiles everywhere and silently reads wrong values.

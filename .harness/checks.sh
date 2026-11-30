@@ -53,3 +53,6 @@ check on "packages/frame-format-swift/ packages/frame-format/" "swift test (Fram
 
 # --- leak-audit (2026-11-26): private terms / secrets in staged changes. Terms in gitignored .public-check.local (per machine). ---
 check fast "leak-audit: staged" "sh .githooks/leak-audit.sh pre-commit || { echo 'leak-audit が非公開の語や秘密を検出した。上の行を置き換える（端末 ID・チーム ID・端末名・手元の IP は env や <placeholder> に）。誤検知なら .leak-audit-allow に公開テキストの正規表現を足す。'; exit 1; }"
+
+# --- render-riff (2026-11-29): project skills live in .agents/skills (Codex) and .claude/skills (Claude) with the same content ---
+check fast "project skills mirrored" "for s in worktree-task dev-run; do diff -r .agents/skills/\$s .claude/skills/\$s || { echo \"スキル \$s の 2 つの写しが食い違う。.agents/skills/\$s を正として cp -R .agents/skills/\$s/. .claude/skills/\$s/ で揃える（新しいプロジェクトのスキルを足したらこの検査の一覧にも足す）。\"; exit 1; }; done"
