@@ -27,8 +27,9 @@
  * (right-click, or the context-menu key / Shift+F10 on the focused item / folder;
  * ProjectFileMenu.tsx, entries in file-ops-model.ts): New Folder / New Shader (created by main
  * under a free default name, then selected and put into rename), Rename (inline in the contents;
- * F2 on the selected item or a tree folder; a referenced file asks once, naming what uses it, and
- * the references are NOT rewritten), Delete (to the OS trash; asks for a folder, several items or
+ * F2 on the selected item or a tree folder; PB06: the references to it are rewritten, in the saved
+ * scenes (main) and the open scene (one undo step), and the Code tabs follow the new file name;
+ * it asks only where that is not certain, see `renameWarning`), Delete (to the OS trash; asks for a folder, several items or
  * a referenced file), Reveal in Finder / Explorer, Copy Path (project-relative; Alt or the second
  * entry = absolute). Refusals (bad names, an existing item, the open scene, project.json) show
  * their reason in the panel. After an operation the listing is read again and the new / renamed
@@ -48,11 +49,16 @@ import type {
   MouseEvent as ReactMouseEvent,
 } from 'react';
 import { PANEL_IDS } from '../../../shared/panels';
-import { isWithin, parentPath } from '../../../shared/project-files';
+import { isWithin, joinPath, parentPath } from '../../../shared/project-files';
+import { functionRenameProblem, type RenamedItem } from '../../../shared/project-rename-refs';
 import type { ProjectTreeListing } from '../../../shared/project-tree';
 import { getSourceStore, refreshRecordingsSourceStore, useSource } from '../capture/source-store';
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
-import { getFunctionSessions } from '../editor/functions/app-functions';
+import {
+  followRenamedFunctions,
+  getFunctionRegistry,
+  getFunctionSessions,
+} from '../editor/functions/app-functions';
 import { fileGoneFunctionSessions } from '../editor/functions/sessions';
 import { execCommand } from '../commands/registry';
 import { currentPlatform, getWindowCommands } from '../commands/window-commands';
@@ -64,7 +70,8 @@ import { selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
 import { SCENE_COMMANDS, openScene } from '../scene/scene-commands';
 import { newSceneNameProblem } from '../scene/scene-open';
-import { setEntityValue } from '../scene/scene-edits';
+import { renameFileRefs, renameFileRefsProblem, setEntityValue } from '../scene/scene-edits';
+import { flushEditorScene } from '../scene/scene-boot';
 import { getAppSelection, getSelection } from '../selection/selection';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
 import { ASSET_TYPES, AssetIcon, FOLDER_COLOR, assetTypeInfo } from './asset-types';
@@ -77,6 +84,7 @@ import {
   goneFunctionFiles,
   mergeFileRefs,
   newItemFolder,
+  renameOutcome,
   renameProblem,
   renameWarning,
   sceneFileRefs,
@@ -487,7 +495,7 @@ export function ProjectPanel({
     const scanned = files?.references ? await files.references().catch(() => null) : null;
     return mergeFileRefs(refs, scanned, sceneName);
   };
-  /** PF01: tell the Code tabs whose file `path` took away (their next Save says so). */
+  /** PF01: tell the Code tabs whose file `path` took away (their next Save says so): Delete only. */
   const markGoneFunctions = (path: string, to: string | null) => {
     for (const g of goneFunctionFiles(path, to, functions)) {
       fileGoneFunctionSessions(getFunctionSessions(), g.id, g.note);
@@ -584,8 +592,17 @@ export function ProjectPanel({
     if (ed.value === baseOf(ed.path)) return cancelRename(true);
     const problem = renameProblem(ed.path, ed.value, entries);
     if (problem) return setEditing({ ...ed, problem });
+    const item: RenamedItem = { from: ed.path, to: joinPath(parentPath(ed.path), ed.value) };
+    // PB06: a new name a reference (an SDF map, a LUT) or a function's file could not load, or
+    // an open scene that cannot take the edit now, is refused before anything is renamed
+    const store = sceneView?.store ?? null;
+    const blocked =
+      functionRenameProblem(item, functions) ?? (store ? renameFileRefsProblem(store, item) : null);
+    if (blocked) return setEditing({ ...ed, problem: blocked });
     const run = () =>
       runOp(async () => {
+        // the open scene's file is written first, so what main reads and switches is current
+        await flushEditorScene();
         const r = await files.rename(ed.path, ed.value);
         if (!r.ok) {
           setEditing({ ...ed, problem: r.reason });
@@ -593,18 +610,46 @@ export function ProjectPanel({
           return;
         }
         setEditing(null);
-        markGoneFunctions(ed.path, r.path);
+        const to = { from: ed.path, to: r.path };
+        // the open scene follows in memory: one undo step, saved by the autosave (flushed now)
+        const open = store ? renameFileRefs(store, to) : { ok: true as const, count: 0 };
+        if (open.ok && open.count > 0) await flushEditorScene();
+        // the Code tabs follow the new file name (no refused Save, nothing re-created)
+        for (const f of followRenamedFunctions(getFunctionRegistry(), getFunctionSessions(), to))
+          appendConsoleLog(getConsoleLog(), {
+            level: 'info',
+            source: 'file',
+            message: `${f.label}: follows ${f.from} -> ${f.to}`,
+          });
+        const out = renameOutcome({
+          from: to.from,
+          to: to.to,
+          openCount: open.ok ? open.count : 0,
+          openProblem: open.ok ? null : open.reason,
+          refs: r.refs ?? null,
+          sceneName,
+        });
+        appendConsoleLog(getConsoleLog(), {
+          level: 'info',
+          source: 'file',
+          message: out.status,
+        });
+        for (const m of out.problems)
+          appendConsoleLog(getConsoleLog(), { level: 'warn', source: 'file', message: m });
         // the folder shown (or one above it) was renamed: follow it
         if (isWithin(chosenFolder, ed.path))
           setChosenFolder(r.path + chosenFolder.slice(ed.path.length));
         await settle(r.path, { edit: false, show: !searching });
+        // after settle: it must not clear what the Rename says
+        setOpStatus(out.status);
+        if (out.problems.length > 0) setOpError(out.problems.join(' '));
       });
     void allRefs().then((all) => {
       const warning = renameWarning(ed.path, all.refs, all.incomplete);
       if (!warning) return void run();
       ask({
         message: warning,
-        ok: 'Rename anyway',
+        ok: 'Rename',
         run,
         cancel: () => renameRef.current?.focus(),
       });

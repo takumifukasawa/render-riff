@@ -1,7 +1,7 @@
 // PB02 (decision 0016 Q124): the Project panel's file operations through its context menu, real
 // mouse / keyboard input against the built app: New Folder, New Shader (from the template), inline
-// Rename (F2, refused names shown inline, a referenced file warns first and is not renamed on
-// Cancel), the open scene refused, Delete (to the "trash": in e2e builds main moves the item into
+// Rename (F2, refused names shown inline, a lane file asks first and is not renamed on Cancel;
+// PB06: scene references are rewritten with the rename, no question), the open scene refused, Delete (to the "trash": in e2e builds main moves the item into
 // a temp folder and records it in `globalThis.__renderRiffTrashed`, never the user's trash), Copy
 // Path (recorded in `__renderRiffClipboard`), Reveal (`__renderRiffRevealed`), Shift+F10. Works in
 // its own `pb02` folder of the shared app's temp project; the folder and the panel are put back.
@@ -60,6 +60,7 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
   const input = panel.getByTestId('project-rename-input');
   const item = (path: string) => contents.locator(`[data-item-path="${path}"]`);
   const sdfFile = join(root, 'sdf', 'pf01-only-b.glsl');
+  const sdfRenamed = join(root, 'sdf', 'pf01-renamed.glsl');
   const otherScene = join(root, 'scenes', 'pf01-b.scene.json');
   const blob: Entity = {
     id: 'pf01-blob',
@@ -174,22 +175,22 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
     await expect(menu.getByTestId('project-menu-reveal')).toBeEnabled();
     await editor.keyboard.press('Escape');
 
-    // a file a lane uses: Rename warns once, naming the user; Cancel renames nothing
+    // a file a lane uses: Rename asks once (PB06: the Code tab follows for this session only);
+    // Cancel renames nothing
     await tree.locator('[data-tree-path="vfx-pointcloud"]').click();
     await item('vfx-pointcloud/update.glsl').focus();
     await editor.keyboard.press('F2');
     await input.fill('renamed.glsl');
     await input.press('Enter');
-    await expect(confirm).toContainText('update (function)');
-    // PF01 (completeness F1): the warning says what really happens to the old name
-    await expect(confirm).toContainText('created again with the default text');
+    await expect(confirm).toContainText('follows the new name in this session only');
     await panel.getByTestId('project-confirm-cancel').click();
     await expect(input).toBeFocused();
     await input.press('Escape');
     expect(existsSync(join(root, 'vfx-pointcloud', 'update.glsl'))).toBe(true);
     expect(existsSync(join(root, 'vfx-pointcloud', 'renamed.glsl'))).toBe(false);
 
-    // PF01 (spec F1): a file only a saved scene that is NOT open uses warns too, naming the scene
+    // PB06 (was PF01 spec F1): a file only a saved scene that is NOT open uses is renamed without
+    // a question, and that scene (a file on disk, written by main) follows the new name
     sdfDirMade = !existsSync(join(root, 'sdf'));
     mkdirSync(join(root, 'sdf'), { recursive: true });
     writeFileSync(sdfFile, 'float map(vec3 p) { return length(p) - 1.0; }\n');
@@ -200,14 +201,18 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
     await editor.keyboard.press('F2');
     await input.fill('pf01-renamed.glsl');
     await input.press('Enter');
-    await expect(confirm).toContainText('SDF object "PF01 Blob" in scene "pf01-b"');
-    await expect(confirm).toContainText('created again with the default text');
-    await panel.getByTestId('project-confirm-cancel').click();
-    await expect(input).toBeFocused();
-    await input.press('Escape');
-    expect(existsSync(sdfFile)).toBe(true);
+    await expect(input).toHaveCount(0);
+    await expect(confirm).toHaveCount(0);
+    await expect(panel.locator('[data-slot="project-op-status"]')).toContainText(
+      '1 reference updated (scene pf01-b)',
+    );
+    expect(existsSync(sdfFile)).toBe(false);
+    expect(existsSync(sdfRenamed)).toBe(true);
+    expect(readFileSync(otherScene, 'utf8')).toContain('pf01-renamed.glsl');
+    expect(readFileSync(otherScene, 'utf8')).not.toContain('pf01-only-b.glsl');
   } finally {
     rmSync(sdfFile, { force: true });
+    rmSync(sdfRenamed, { force: true });
     rmSync(otherScene, { force: true });
     if (sdfDirMade) rmSync(join(root, 'sdf'), { recursive: true, force: true });
     if ((await menu.count()) > 0) await editor.keyboard.press('Escape');
