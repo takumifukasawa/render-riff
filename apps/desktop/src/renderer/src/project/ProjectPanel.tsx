@@ -360,6 +360,8 @@ export function ProjectPanel({
             'aria-label': `${item.path}${item.dirty ? ', unsaved' : ''}${item.error ? ', compile error' : ''}`,
           }
         : {}),
+      // focus and selection are one (Tab / a click / the arrow keys): Enter acts on what has focus
+      onFocus: () => setSelected(item.path),
       onClick: () => {
         select(item, false);
         activate(item);
