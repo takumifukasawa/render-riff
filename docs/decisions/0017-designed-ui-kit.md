@@ -30,6 +30,9 @@ Survey of the renderer at e91af2a (non-test files): `<select>` 7 files, `<input 
 - **Everything designed, nothing from the OS** (user: "input から、focus から、スクロールから、何から何まで"): text inputs (caret colour, selection colour, placeholder, autofill / spellcheck styling off), focus (one designed focus ring, `:focus-visible`, never the UA outline), scrolling (designed scrollbars everywhere, incl. Monaco / code editor and popups), text selection highlight, context menus (no native menu on right-click anywhere, incl. text fields), tooltips, drag previews, resize handles, number spinners / date pickers (none native). The remaining exceptions stay those listed above (macOS menu bar, IME candidate window, caret shape, traffic lights) and the mouse cursor shapes. A check refuses UA defaults left on (outline / appearance / scrollbar / spellcheck) outside the kit's global layer.
 - Tasks UI07 (design reference page + screenshot baselines + usage map), UI08 (layout stability rule + e2e), and the "everything designed" sweep folded into UI03.
 
+## Addendum 2026-11-30: no Look show cues (user)
+- The show cues that switch the code overlay look during a show (Cmd/Ctrl+1..9, the Show deck Look buttons, `look.preset`, the Hidden / Project cue) are removed (user: "その機能はいらないような気がします（おそらく、プロジェクトで1つのデザインを使うので）"). A project uses one look, edited in Details; Clear / Dense / Glow stay only as "Start from" starting points. May come back later (user: "後からその追加する可能性はあります"); if so, start from UI06's session-only design (a cue never writes project.json). Task UI09.
+
 ## Rejected
 - Keeping the OS folder picker (`dialog.showOpenDialog`) for opening / creating a project: it can be replaced by an in-app folder browser, and the user accepts only what cannot be replaced.
 - Styling the native controls with CSS only (`appearance: none` + pseudo elements): select popups, range thumbs and tooltips still differ per OS / Chromium version, which is what the user wants to remove.
