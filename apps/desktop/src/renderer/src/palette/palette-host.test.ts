@@ -7,6 +7,7 @@ import {
   disabledReasonOf,
   getPaletteState,
   openPalette,
+  loadRecents,
   togglePalette,
   withFocusAt,
 } from './palette-host';
@@ -50,7 +51,7 @@ describe('buildEntries', () => {
   registerCommand(reg, { id: 'layout.toggle', title: 'Toggle layout', run: () => {} });
   registerCommand(reg, { id: 'palette.toggle', title: 'Command palette', run: () => {} });
   registerCommand(reg, {
-    id: 'look.preset',
+    id: 'test.pick',
     title: 'Editor look',
     run: () => {},
     enabled: (a) => (a as { id: string }).id === 'b',
@@ -69,7 +70,7 @@ describe('buildEntries', () => {
     expect(e.find((x) => x.id === 'editor.apply')?.disabled).toMatch(/code editor/);
   });
   it('a command with an argument is enabled when any value is', () => {
-    expect(buildEntries(reg, undefined, false).find((x) => x.id === 'look.preset')?.disabled).toBe(
+    expect(buildEntries(reg, undefined, false).find((x) => x.id === 'test.pick')?.disabled).toBe(
       null,
     );
   });
@@ -116,5 +117,20 @@ describe('open state', () => {
     expect(getPaletteState().open).toBe(true);
     togglePalette();
     expect(getPaletteState().open).toBe(false);
+  });
+});
+
+describe('loadRecents (UI09)', () => {
+  it('drops the removed look.preset command from the saved recents and logs once', () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    localStorage.setItem(
+      'rr.palette.recent',
+      JSON.stringify(['layout.toggle', 'look.preset', 'look.preset clear', 'panic.set']),
+    );
+    expect(loadRecents()).toEqual(['layout.toggle', 'panic.set']);
+    expect(loadRecents()).toEqual(['layout.toggle', 'panic.set']);
+    expect(info).toHaveBeenCalledTimes(1);
+    info.mockRestore();
+    localStorage.clear();
   });
 });

@@ -145,15 +145,15 @@ describe('inspector search', () => {
     expect(rowKeys(r[0])).toEqual(['output-display']);
   });
 
-  it('the preset buttons are the "Show cue" row, not "Preset"; "preset" still finds it (0013 rename, V03; UI06)', () => {
+  it('the look section has Start from but no Show cue row (UI09); "preset" finds Start from only', () => {
     const look = all.find((s) => s.id === 'look');
-    const row = look?.rows.find((x) => x.key === 'look-preset');
-    expect(row).toMatchObject({ label: 'Show cue' });
+    expect(look?.rows.some((x) => x.key === 'look-preset')).toBe(false);
     const labels = all.flatMap((s) => s.rows.map((x) => (x.kind === 'custom' ? x.label : '')));
     expect(labels).not.toContain('Preset');
+    expect(labels).not.toContain('Show cue');
     const r = filterSections(all, 'preset');
     expect(ids(r)).toEqual(['look']);
-    expect(rowKeys(r[0])).toEqual(['look-start', 'look-preset']); // Start from + the show cue
+    expect(rowKeys(r[0])).toEqual(['look-start']);
   });
 
   it('the panics are not in the inspector (U06: header only)', () => {

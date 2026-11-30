@@ -6,7 +6,6 @@ import { execCommand } from '../commands/registry';
 import { getWindowCommands, useKeymap } from '../commands/window-commands';
 import { Stage } from '../layout/Stage';
 import { DEFAULT_LOOK, type Look } from '../../../shared/project-look';
-import { PRESETS, presetToCssVars } from './presets';
 import { SAVE_DELAY_MS, useLook } from './useLook';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -37,7 +36,7 @@ describe('useLook (commands, keys through the editor keymap)', () => {
     localStorage.clear();
   });
 
-  it('Cmd/Ctrl+Shift+L toggles layout; Cmd/Ctrl+N switches preset live', () => {
+  it('Cmd/Ctrl+Shift+L toggles layout; Cmd/Ctrl+1..9 are unbound (UI09: no show cues)', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const root = createRoot(host);
@@ -49,13 +48,12 @@ describe('useLook (commands, keys through the editor keymap)', () => {
     key({ key: 'l', ctrlKey: true, shiftKey: true });
     expect(layout()).toBe('overlay');
 
+    // Cmd/Ctrl+1..9 do nothing now (they were the look show cues)
+    const before = document.documentElement.getAttribute('style');
     key({ key: '2', metaKey: true });
-    const second = PRESETS[1];
-    expect(second).toBeDefined();
-    if (!second) return;
-    expect(document.documentElement.style.getPropertyValue('--vj-font-size')).toBe(
-      presetToCssVars(second)['--vj-font-size'],
-    );
+    key({ key: '9', ctrlKey: true });
+    expect(document.documentElement.getAttribute('style')).toBe(before);
+    expect(execCommand(getWindowCommands(), 'look.preset', { id: 'clear' })).toBe(false);
     // the keys work while the code editor (a contenteditable) has focus: capture phase
     const cm = document.createElement('div');
     cm.contentEditable = 'true';
@@ -74,25 +72,6 @@ describe('useLook (commands, keys through the editor keymap)', () => {
       );
     });
     expect(layout()).toBe('split');
-    act(() => root.unmount());
-  });
-
-  it('V02: look.preset also takes { id } (the inspector picker runs the same command as the keys)', () => {
-    const host = document.createElement('div');
-    document.body.append(host);
-    const root = createRoot(host);
-    act(() => root.render(createElement(Probe)));
-    const third = PRESETS[2]!;
-    let ran = false;
-    act(() => {
-      ran = execCommand(getWindowCommands(), 'look.preset', { id: third.id });
-    });
-    expect(ran).toBe(true);
-    expect(document.documentElement.style.getPropertyValue('--vj-font-size')).toBe(
-      presetToCssVars(third)['--vj-font-size'],
-    );
-    // an unknown id is a disabled command (nothing runs)
-    expect(execCommand(getWindowCommands(), 'look.preset', { id: 'nope' })).toBe(false);
     act(() => root.unmount());
   });
 });
@@ -146,7 +125,6 @@ describe("useLook: the look is the project's (UI06)", () => {
     await settle();
     expect(fontSize()).toBe('12px');
     expect(hook?.look).toEqual(DEFAULT_LOOK);
-    expect(hook?.presetId).toBe('project');
   });
 
   it('shows the stored look of the project', async () => {
@@ -190,30 +168,5 @@ describe("useLook: the look is the project's (UI06)", () => {
       vi.advanceTimersByTime(SAVE_DELAY_MS + 1);
     });
     expect(saved[0]).toMatchObject({ fg: '#d6fff0', fontSize: 20, textShadow: 'glow' });
-  });
-
-  it('a preset command is a show cue: shown, never saved; "project" and edits drop it', async () => {
-    vi.useFakeTimers();
-    const { saved } = mount({ ...DEFAULT_LOOK, fontSize: 30 });
-    await settle();
-    act(() => {
-      execCommand(getWindowCommands(), 'look.preset', { id: 'clear' });
-    });
-    expect(fontSize()).toBe('16px');
-    expect(hook?.presetId).toBe('clear');
-    await act(async () => {
-      vi.advanceTimersByTime(SAVE_DELAY_MS * 4);
-    });
-    expect(saved).toHaveLength(0);
-    act(() => {
-      execCommand(getWindowCommands(), 'look.preset', { id: 'project' });
-    });
-    expect(fontSize()).toBe('30px');
-    act(() => {
-      execCommand(getWindowCommands(), 'look.preset', { id: 'glow' });
-    });
-    act(() => hook?.editLook({ fontSize: 31 }));
-    expect(hook?.presetId).toBe('project');
-    expect(fontSize()).toBe('31px');
   });
 });

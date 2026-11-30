@@ -84,10 +84,21 @@ export function withFocusAt<T>(el: Element | null, fn: () => T): T {
 
 const RECENT_KEY = 'rr.palette.recent';
 
+/** UI09: `look.preset` (a removed show cue) in saved recents is dropped, logged once per window. */
+let loggedStaleRecents = false;
+const isRemovedCommandKey = (k: string) => /^look\.preset(?:\s|$)/.test(k);
+
 export function loadRecents(): string[] {
   try {
     const raw = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as unknown;
-    return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string') : [];
+    if (!Array.isArray(raw)) return [];
+    const keys = raw.filter((k): k is string => typeof k === 'string');
+    const kept = keys.filter((k) => !isRemovedCommandKey(k));
+    if (kept.length !== keys.length && !loggedStaleRecents) {
+      loggedStaleRecents = true;
+      console.info('palette: dropped the removed command look.preset from the saved recents');
+    }
+    return kept;
   } catch {
     return [];
   }

@@ -1,6 +1,6 @@
 /**
  * The Show layout's performance deck (U06, decision 0013 "Show"), under the stage in place of the
- * inspector strip: editor look buttons, the MIDI fader banks A / B (generated from the params MIDI
+ * inspector strip: the MIDI fader banks A / B (generated from the params MIDI
  * bindings, show/show-deck-model.ts) with Learn, the output state, and reserved (disabled,
  * labelled) places for the set list / Go, BPM / tap, audio level and elapsed time. The panics are
  * in the header (not repeated here); there are no developer readouts.
@@ -9,8 +9,6 @@
  * The deck is its own dock panel (opaque `--vj-panel`), never drawn over the image.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { execCommand } from '../commands/registry';
-import { getWindowCommands } from '../commands/window-commands';
 import { Button, Tooltip } from '../kit';
 import { outputChip } from '../header/header-model';
 import { usePlacement } from '../header/use-placement';
@@ -18,14 +16,12 @@ import { getEngineClient, latestEvent, useEngineEvent } from '../host/engine-cli
 import {
   DECK_BANKS,
   RESERVED_DECK_ITEMS,
-  deckLooks,
   faderBank,
   type DeckBank,
   type FaderSpec,
 } from './show-deck-model';
 
 export type ShowDeckProps = {
-  presetId: string;
   /** The Show layout is the active one (the deck stays mounted, kept alive, in Production). */
   active: boolean;
 };
@@ -94,7 +90,7 @@ function Fader({ f, armed }: { f: FaderSpec; armed: boolean }) {
   );
 }
 
-export function ShowDeck({ presetId, active }: ShowDeckProps) {
+export function ShowDeck({ active }: ShowDeckProps) {
   const midi = useEngineEvent('midi.state');
   const hud = useEngineEvent('hud.tick')?.engine;
   const placement = usePlacement();
@@ -168,29 +164,6 @@ export function ShowDeck({ presetId, active }: ShowDeckProps) {
         </div>
       </Group>
       <div className="rr-deck-side">
-        <Group title="Editor look" testId="deck-looks">
-          <div className="flex flex-wrap gap-1">
-            {deckLooks().map((l) => (
-              <Button
-                key={l.id}
-                size="lg"
-                variant={presetId === l.id ? 'primary' : 'default'}
-                data-testid={`deck-look-${l.id}`}
-                aria-pressed={presetId === l.id}
-                tip={l.key ? `Editor look ${l.name} (${l.key})` : `Editor look ${l.name}`}
-                onClick={() =>
-                  void execCommand(
-                    getWindowCommands(),
-                    'look.preset',
-                    l.index < 0 ? { id: l.id } : { index: l.index },
-                  )
-                }
-              >
-                {l.name}
-              </Button>
-            ))}
-          </div>
-        </Group>
         <Group title="Output" testId="deck-output">
           <Tooltip text={output.detail || output.text}>
             <div

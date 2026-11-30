@@ -78,16 +78,16 @@ test('Cmd+Shift+L toggles the layout', async ({ hook }) => {
   await expect.poll(layout).toBe(start);
 });
 
-test('Cmd+2 switches the look preset (CSS vars on the document root change)', async ({ hook }) => {
+test('Cmd/Ctrl+1..9 do not switch the look any more (UI09: no show cues)', async ({ hook }) => {
   const { editor: page } = hook;
   const fontSize = () =>
     page.evaluate(() => document.documentElement.style.getPropertyValue('--vj-font-size'));
+  await expect.poll(fontSize).toBe('12px'); // Dense: the project's default look
   await page.keyboard.press('Meta+1');
-  await expect.poll(fontSize).toBe('16px');
-  await page.keyboard.press('Meta+2');
-  await expect.poll(fontSize).toBe('12px');
-  // UI06: the keys are show cues (this session, not saved); Dense is the project's default look
-  await expect.poll(fontSize).toBe('12px');
+  await page.keyboard.press('Meta+3');
+  await page.keyboard.press('Control+1');
+  await page.waitForTimeout(300);
+  expect(await fontSize()).toBe('12px');
 });
 
 test('after the compiler crash cap, "Restart compiler" recovers the apply path', async ({

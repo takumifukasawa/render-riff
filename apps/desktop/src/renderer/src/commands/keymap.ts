@@ -37,13 +37,6 @@ export type KeymapEntry = {
 const up = (k: string) => k.toUpperCase();
 
 export const KEYMAP: readonly KeymapEntry[] = [
-  // Editor look presets (Cmd/Ctrl+1..9 -> preset 0..8)
-  ...Array.from({ length: 9 }, (_, i): KeymapEntry => ({
-    key: `Mod+${i + 1}`,
-    command: 'look.preset',
-    args: { index: i },
-    windows: ['editor'],
-  })),
   { key: 'Mod+Shift+L', command: 'layout.toggle', windows: ['editor'] },
   // U02: the named dock layouts (decision 0013); Mod+Shift+L stays the stage's overlay / split
   { key: 'F5', command: 'layout.toggleShowProduction', windows: ['editor'] },
