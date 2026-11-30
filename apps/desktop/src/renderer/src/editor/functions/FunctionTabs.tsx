@@ -10,6 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import type { EditableFunction } from './registry';
 import { functionPath } from './registry';
 import { fitTabs } from './tab-fit';
+import { Tooltip } from '../../kit';
 
 export type FunctionTabsProps = {
   functions: readonly EditableFunction[];
@@ -23,12 +24,8 @@ export type FunctionTabsProps = {
   tall?: boolean;
 };
 
-const TAB =
-  'flex h-full shrink-0 items-center gap-1 whitespace-nowrap border-r border-[var(--vj-panel-border)] px-2 text-xs';
-const tabState = (active: boolean) =>
-  active
-    ? 'bg-[var(--vj-panel)] text-[var(--vj-fg)] shadow-[inset_0_-2px_0_var(--vj-control-border)]'
-    : 'text-[var(--vj-panel-fg-muted)] hover:text-[var(--vj-panel-fg)]';
+const TAB = 'rr-ftab';
+const tabState = (active: boolean) => (active ? 'rr-ftab-active' : 'rr-ftab-idle');
 
 function accessibleName(f: EditableFunction, dirty: boolean, error: boolean): string {
   return `${f.label}${dirty ? ', unsaved' : ''}${error ? ', compile error' : ''}`;
@@ -38,19 +35,18 @@ function TabMarks({ dirty, error }: { dirty: boolean; error: boolean }) {
   return (
     <>
       {dirty && (
-        <span aria-hidden="true" title="Unsaved edits" data-mark="dirty">
-          ●
-        </span>
+        <Tooltip text="Unsaved edits">
+          <span aria-hidden="true" data-mark="dirty">
+            ●
+          </span>
+        </Tooltip>
       )}
       {error && (
-        <span
-          aria-hidden="true"
-          title="Compile error"
-          data-mark="error"
-          className="font-bold text-[color:var(--vj-error-underline)]"
-        >
-          !
-        </span>
+        <Tooltip text="Compile error">
+          <span aria-hidden="true" data-mark="error" className="rr-ftab-error">
+            !
+          </span>
+        </Tooltip>
       )}
     </>
   );
@@ -172,37 +168,34 @@ export function FunctionTabs({
         </span>
       );
     return (
-      <button
-        key={f.id}
-        type="button"
-        role="tab"
-        aria-selected={active}
-        aria-label={accessibleName(f, dirty, error)}
-        tabIndex={active ? 0 : -1}
-        data-function-id={f.id}
-        data-error={error || undefined}
-        title={`${functionPath(f)} (Ctrl+Tab or Cmd/Ctrl+Shift+F: next)`}
-        ref={(el) => {
-          if (el) tabRefs.current.set(f.id, el);
-          else tabRefs.current.delete(f.id);
-        }}
-        className={`${TAB} ${tabState(active)} focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--vj-control-border)]`}
-        onClick={() => onSelect(f.id)}
-        onKeyDown={onTabKey}
-      >
-        {f.label}
-        <TabMarks dirty={dirty} error={error} />
-      </button>
+      <Tooltip key={f.id} text={`${functionPath(f)} (Ctrl+Tab or Cmd/Ctrl+Shift+F: next)`}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={active}
+          aria-label={accessibleName(f, dirty, error)}
+          tabIndex={active ? 0 : -1}
+          data-function-id={f.id}
+          data-error={error || undefined}
+          ref={(el) => {
+            if (el) tabRefs.current.set(f.id, el);
+            else tabRefs.current.delete(f.id);
+          }}
+          className={`${TAB} ${tabState(active)}`}
+          onClick={() => onSelect(f.id)}
+          onKeyDown={onTabKey}
+        >
+          {f.label}
+          <TabMarks dirty={dirty} error={error} />
+        </button>
+      </Tooltip>
     );
   };
 
   return (
-    <div
-      className={`relative ${tall ? 'h-[33px]' : 'h-7'} shrink-0 border-b border-[var(--vj-panel-border)] bg-[var(--vj-panel-header)]`}
-      data-slot="function-tabs"
-    >
-      <div ref={stripRef} className="flex h-full min-w-0 overflow-hidden">
-        <div role="tablist" aria-label="Editable functions" className="flex h-full min-w-0">
+    <div className={`rr-ftabs${tall ? ' rr-ftabs-tall' : ''}`} data-slot="function-tabs">
+      <div ref={stripRef} className="rr-ftabs-strip">
+        <div role="tablist" aria-label="Editable functions" className="rr-ftabs-list">
           {visible.map((i) => tabButton(functions[i]!, false))}
         </div>
         {hidden.length > 0 && (
@@ -213,7 +206,7 @@ export function FunctionTabs({
             aria-expanded={menuOpen}
             aria-label={`More functions (${hidden.length})`}
             data-slot="function-tabs-more"
-            className={`${TAB} ml-auto border-l text-[var(--vj-panel-fg)] hover:text-[var(--vj-fg)]`}
+            className={`${TAB} rr-ftab-more`}
             onClick={() => setMenuOpen((o) => !o)}
           >
             More ({hidden.length}) ▾
@@ -222,10 +215,10 @@ export function FunctionTabs({
       </div>
       {/* invisible copy of every tab + the More button, for measuring (in a zero-size clip so it
           never widens the strip) */}
-      <div className="pointer-events-none invisible absolute top-0 left-0 h-full w-0 overflow-hidden">
-        <div ref={measureRef} aria-hidden="true" className="flex h-full w-max">
+      <div className="rr-ftabs-measure">
+        <div ref={measureRef} aria-hidden="true" className="rr-ftabs-measure-row">
           {functions.map((f) => tabButton(f, true))}
-          <span className={`${TAB} border-l`}>More ({functions.length}) ▾</span>
+          <span className={`${TAB} rr-ftab-more-measure`}>More ({functions.length}) ▾</span>
         </div>
       </div>
       {menuOpen && hidden.length > 0 && (
@@ -234,7 +227,7 @@ export function FunctionTabs({
           role="menu"
           aria-label="More functions"
           data-slot="function-tabs-menu"
-          className="absolute top-full right-0 z-20 flex min-w-48 flex-col border border-[var(--vj-control-border)] bg-[var(--vj-panel)] py-1 text-xs"
+          className="rr-ftabs-menu"
           onKeyDown={onMenuKey}
         >
           {hidden.map((i) => {
@@ -242,22 +235,22 @@ export function FunctionTabs({
             const dirty = dirtyIds.includes(f.id);
             const error = errorIds.includes(f.id);
             return (
-              <button
-                key={f.id}
-                type="button"
-                role="menuitem"
-                aria-label={accessibleName(f, dirty, error)}
-                data-function-id={f.id}
-                title={functionPath(f)}
-                className="flex items-center gap-1 px-3 py-1 text-left text-[var(--vj-panel-fg)] hover:bg-[var(--vj-panel-header)] focus:bg-[var(--vj-panel-header)] focus:outline-none"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onSelect(f.id);
-                }}
-              >
-                {f.label}
-                <TabMarks dirty={dirty} error={error} />
-              </button>
+              <Tooltip key={f.id} text={functionPath(f)}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-label={accessibleName(f, dirty, error)}
+                  data-function-id={f.id}
+                  className="rr-ftabs-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onSelect(f.id);
+                  }}
+                >
+                  {f.label}
+                  <TabMarks dirty={dirty} error={error} />
+                </button>
+              </Tooltip>
             );
           })}
         </div>

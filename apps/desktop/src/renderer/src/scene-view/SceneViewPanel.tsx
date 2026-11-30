@@ -35,6 +35,7 @@ import {
   type DragEvent as ReactDragEvent,
   type ReactNode,
 } from 'react';
+import { Button, Checkbox, Select, Tooltip, useOutsidePress } from '../kit';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import { useEngineEvent } from '../host/engine-client';
@@ -193,14 +194,13 @@ export function SceneViewPanel() {
         title="Stage-3 view is closed"
         detail="Meshes, lights, shadows and SDF objects are drawn by the stage-3 view: the output shows the stage-1 picture until it is open."
       >
-        <button
-          type="button"
+        <Button
+          className="rr-spaced"
           data-testid="scene-view-open-stage3"
-          className="border-vj-control-border bg-vj-control-bg text-vj-control-fg mt-2 inline-flex min-h-6 items-center rounded border px-2 text-xs hover:brightness-125"
           onClick={() => sendStage3({ type: 'stage3.setOpen', open: true })}
         >
           Open stage 3
-        </button>
+        </Button>
       </Notice>
     ) : status !== 'live' ? (
       <Notice title="Waiting for output…" />
@@ -219,19 +219,19 @@ export function SceneViewPanel() {
       onDragOver={onFileOver}
       onDragLeave={leaveProjectDrop}
       onDrop={onFileDrop}
-      className="relative h-full w-full touch-none overflow-hidden bg-black outline-none select-none focus-visible:ring-1 focus-visible:ring-vj-control-border focus-visible:ring-inset"
+      className="rr-viewport rr-viewport-scene"
     >
       <canvas
         ref={canvasRef}
         data-testid="scene-view-canvas"
-        className="block h-full w-full"
+        className="rr-viewport-canvas"
         style={{ visibility: overlay ? 'hidden' : 'visible' }}
       />
       <canvas
         ref={overlayRef}
         data-testid="scene-view-overlay"
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 block h-full w-full"
+        className="rr-viewport-canvas rr-viewport-overlay"
         style={{ visibility: overlay ? 'hidden' : 'visible' }}
       />
       {!overlay && (
@@ -247,20 +247,13 @@ export function SceneViewPanel() {
       )}
       {overlay}
       {dropNote && (
-        <div
-          role="status"
-          data-testid="scene-view-drop-note"
-          className="absolute right-1.5 bottom-1.5 max-w-[80%] rounded bg-black/80 px-2 py-1 text-xs text-neutral-200"
-        >
+        <div role="status" data-testid="scene-view-drop-note" className="rr-overlay-note">
           {dropNote}
         </div>
       )}
     </div>
   );
 }
-
-const TOOL_BUTTON =
-  'border-vj-control-border inline-flex min-h-6 items-center rounded border px-2 text-xs hover:brightness-125';
 
 const run = (id: string) => void execCommand(getWindowCommands(), id);
 
@@ -287,101 +280,69 @@ function Toolbar({
 }) {
   const store = getGizmoSettingsStore();
   return (
-    <div
-      data-scene-toolbar=""
-      data-testid="scene-view-toolbar"
-      className="absolute top-1.5 left-1.5 flex flex-wrap items-center gap-1"
-    >
-      <button
-        type="button"
+    <div data-scene-toolbar="" data-testid="scene-view-toolbar" className="rr-scene-toolbar">
+      <Button
         aria-pressed={tool === 'move'}
-        title="Move tool (W)"
+        tip="Move tool (W)"
         data-testid="scene-view-tool-move"
-        className={`${TOOL_BUTTON} ${tool === 'move' ? 'bg-vj-control-on text-white' : 'bg-vj-control-bg text-vj-control-fg'}`}
         onClick={() => run(MOVE_TOOL_COMMAND)}
       >
         Move
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button
         aria-pressed={tool === 'rotate'}
-        title="Rotate tool (E): drag a ring; Cmd / Ctrl snaps to 15 degrees"
+        tip="Rotate tool (E): drag a ring; Cmd / Ctrl snaps to 15 degrees"
         data-testid="scene-view-tool-rotate"
-        className={`${TOOL_BUTTON} ${tool === 'rotate' ? 'bg-vj-control-on text-white' : 'bg-vj-control-bg text-vj-control-fg'}`}
         onClick={() => run(ROTATE_TOOL_COMMAND)}
       >
         Rotate
-      </button>
-      <button
-        type="button"
-        title="Gizmo axes: world / local (X)"
+      </Button>
+      <Button
+        tip="Gizmo axes: world / local (X)"
         data-testid="scene-view-space"
         data-space={space}
-        className={`${TOOL_BUTTON} bg-vj-control-bg text-vj-control-fg`}
         onClick={() => setGizmoSettings(store, { space: space === 'world' ? 'local' : 'world' })}
       >
         {space === 'world' ? 'World' : 'Local'}
-      </button>
-      <label
-        className="border-vj-control-border bg-vj-control-bg text-vj-control-fg inline-flex min-h-6 items-center gap-1 rounded border px-1.5 text-xs"
-        title="Snap step while Cmd / Ctrl is held during a gizmo drag"
-      >
-        Snap
-        <select
-          data-testid="scene-view-snap"
-          value={String(snap)}
-          className="bg-vj-control-bg text-vj-control-fg text-xs outline-none"
-          onChange={(e) => setGizmoSettings(store, { snap: Number(e.target.value) })}
-        >
-          {SNAP_STEPS.map((v) => (
-            <option key={v} value={String(v)}>
-              {v}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button
-        type="button"
+      </Button>
+      <Tooltip text="Snap step while Cmd / Ctrl is held during a gizmo drag">
+        <span className="rr-toolbar-field">
+          <span id="scene-view-snap-label">Snap</span>
+          <Select
+            testId="scene-view-snap"
+            aria-labelledby="scene-view-snap-label"
+            options={SNAP_STEPS.map((v) => ({ value: String(v), label: String(v) }))}
+            value={String(snap)}
+            onChange={(v) => setGizmoSettings(store, { snap: Number(v) })}
+          />
+        </span>
+      </Tooltip>
+      <Button
         aria-pressed={gizmos}
-        title="Gizmos: editor-only helpers (grid, axes, capture frustum) and the transform gizmo"
+        tip="Gizmos: editor-only helpers (grid, axes, capture frustum) and the transform gizmo"
         data-testid="scene-view-gizmos"
-        className={`${TOOL_BUTTON} ${gizmos ? 'bg-vj-control-on text-white' : 'bg-vj-control-bg text-vj-control-fg'}`}
         onClick={() => setGizmoSettings(store, { gizmos: !gizmos })}
       >
         Gizmos
-      </button>
-      <label
-        className="border-vj-control-border bg-vj-control-bg text-vj-control-fg inline-flex min-h-6 items-center gap-1 rounded border px-1.5 text-xs"
-        title="View Mode (Scene view only): Lit, Unlit, Wireframe, Buffer Visualization"
-      >
-        View
-        <select
-          data-testid="scene-view-mode"
-          value={viewMode}
-          className="bg-vj-control-bg text-vj-control-fg text-xs outline-none"
-          onChange={(e) => {
-            if (isViewMode(e.target.value)) setGizmoSettings(store, { viewMode: e.target.value });
-          }}
-        >
-          {(['lit', 'unlit', 'wireframe'] as const).map((m) => (
-            <option key={m} value={m}>
-              {VIEW_MODE_LABELS[m]}
-            </option>
-          ))}
-          <optgroup label="Buffer Visualization">
-            {BUFFER_VIEW_MODES.map((m) => (
-              <option key={m} value={m}>
-                {VIEW_MODE_LABELS[m]}
-              </option>
-            ))}
-          </optgroup>
-        </select>
-      </label>
-      <button
-        type="button"
+      </Button>
+      <Tooltip text="View Mode (Scene view only): Lit, Unlit, Wireframe, Buffer Visualization">
+        <span className="rr-toolbar-field">
+          <span id="scene-view-mode-label">View</span>
+          <Select
+            testId="scene-view-mode"
+            aria-labelledby="scene-view-mode-label"
+            options={VIEW_MODE_OPTIONS}
+            value={viewMode}
+            onChange={(v) => {
+              if (isViewMode(v)) setGizmoSettings(store, { viewMode: v });
+            }}
+          />
+        </span>
+      </Tooltip>
+      <Button
         aria-pressed={pilot.piloting !== null}
         disabled={pilot.piloting === null && !pilot.check.ok}
-        title={
+        tip={
           pilot.piloting !== null
             ? 'Piloting: navigation moves the actor. Click or Escape to leave'
             : pilot.check.ok
@@ -390,47 +351,87 @@ function Toolbar({
         }
         data-testid="scene-view-pilot"
         data-piloting={pilot.piloting ?? ''}
-        className={`${TOOL_BUTTON} ${pilot.piloting !== null ? 'bg-vj-control-on text-white' : 'bg-vj-control-bg text-vj-control-fg'} disabled:cursor-not-allowed disabled:opacity-60`}
         onClick={() => run(PILOT_COMMAND)}
       >
         Pilot
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button
         disabled={!pilot.canAlign}
-        title={
+        tip={
           pilot.canAlign
             ? 'Align to View: the selected actor takes the Scene view camera pose'
             : (pilot.lock ?? 'Select an actor (not the runtime-driven iPhone Camera)')
         }
         data-testid="scene-view-align"
-        className={`${TOOL_BUTTON} bg-vj-control-bg text-vj-control-fg disabled:cursor-not-allowed disabled:opacity-60`}
         onClick={() => run(ALIGN_TO_VIEW_COMMAND)}
       >
         Align to View
-      </button>
-      <details data-testid="scene-view-flags" className="relative">
-        <summary
-          className={`${TOOL_BUTTON} bg-vj-control-bg text-vj-control-fg cursor-pointer list-none`}
-          title="Show Flags (Scene view only)"
-        >
-          Show
-        </summary>
-        <div className="border-vj-control-border bg-vj-control-bg text-vj-control-fg absolute top-7 left-0 z-10 flex min-w-28 flex-col gap-1 rounded border p-1.5 text-xs">
-          {SHOW_FLAG_NAMES.map((k) => (
-            <label key={k} className="flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                data-testid={`scene-view-flag-${k}`}
-                checked={flags[k]}
-                onChange={(e) => setGizmoSettings(store, { flags: { [k]: e.target.checked } })}
-              />
-              {SHOW_FLAG_LABELS[k]}
-            </label>
-          ))}
-        </div>
-      </details>
+      </Button>
+      <ShowFlagsMenu flags={flags} />
     </div>
+  );
+}
+
+/** The View Mode options: Lit / Unlit / Wireframe, then the buffer visualisations. */
+const VIEW_MODE_OPTIONS = [
+  ...(['lit', 'unlit', 'wireframe'] as const).map((m) => ({
+    value: m as string,
+    label: VIEW_MODE_LABELS[m],
+  })),
+  ...BUFFER_VIEW_MODES.map((m) => ({
+    value: m as string,
+    label: VIEW_MODE_LABELS[m],
+  })),
+];
+
+/**
+ * Show Flags: a button that opens a small panel of checkboxes. The panel stays in the DOM while
+ * closed (hidden), so the flags' states can be read at any time (as the old <details> did).
+ */
+function ShowFlagsMenu({ flags }: { flags: ShowFlags }) {
+  const store = getGizmoSettingsStore();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  useOutsidePress([root], () => setOpen(false), open);
+  return (
+    <span
+      ref={root}
+      className="rr-toolbar-popover-anchor"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && open) {
+          e.stopPropagation();
+          setOpen(false);
+        }
+      }}
+    >
+      <Button
+        data-testid="scene-view-flags"
+        aria-haspopup="true"
+        aria-expanded={open}
+        tip="Show Flags (Scene view only)"
+        onClick={() => setOpen((o) => !o)}
+      >
+        Show
+      </Button>
+      <div
+        role="group"
+        aria-label="Show Flags"
+        className="rr-popup rr-popover"
+        hidden={!open}
+        data-testid="scene-view-flags-panel"
+      >
+        {SHOW_FLAG_NAMES.map((k) => (
+          <Checkbox
+            key={k}
+            data-testid={`scene-view-flag-${k}`}
+            checked={flags[k]}
+            onChange={(on) => setGizmoSettings(store, { flags: { [k]: on } })}
+          >
+            {SHOW_FLAG_LABELS[k]}
+          </Checkbox>
+        ))}
+      </div>
+    </span>
   );
 }
 
@@ -444,9 +445,9 @@ function Notice({
   children?: ReactNode;
 }) {
   return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center p-3 text-center">
-      <div className="text-xs text-neutral-200">{title}</div>
-      {detail && <div className="mt-0.5 text-[11px] text-neutral-400">{detail}</div>}
+    <div className="rr-viewport-center rr-viewport-stack">
+      <div className="rr-readout">{title}</div>
+      {detail && <div className="rr-readout rr-readout-muted">{detail}</div>}
       {children}
     </div>
   );

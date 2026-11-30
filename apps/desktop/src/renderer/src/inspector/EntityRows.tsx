@@ -52,7 +52,8 @@ import { eulerDegToQuat } from '../scene/rotation';
 import { sdfMapRefusalOf, useSceneRefusal } from '../scene/scene-refusals';
 import type { EditorScene } from '../scene/scene-store';
 import { fieldDropProps } from '../project/project-dnd';
-import { buttonClass, FIELD_CLASS, Row, Toggle } from './controls';
+import { Button, DropdownMenu, Select, TextField, Tooltip, type SelectOption } from '../kit';
+import { Note, Readout, Row, Toggle } from './controls';
 import {
   ADD_COMPONENT_ROW,
   CAMERA_WARNINGS_ROW,
@@ -121,13 +122,13 @@ function SceneNumber(p: {
 const AXES = ['x', 'y', 'z'] as const;
 
 function Axes(p: { children: ReactNode }) {
-  return <div className="grid w-full min-w-0 grid-cols-3 gap-1">{p.children}</div>;
+  return <div className="rr-axes">{p.children}</div>;
 }
 
 function Axis(p: { name: string; children: ReactNode }) {
   return (
-    <label className="flex min-w-0 items-center gap-1">
-      <span className="text-vj-panel-fg-muted w-2.5 shrink-0 text-xs">{p.name}</span>
+    <label className="rr-row">
+      <span className="rr-vector-name">{p.name}</span>
       {p.children}
     </label>
   );
@@ -205,11 +206,9 @@ function NameRow({ ctx }: { ctx: EntityRowCtx }) {
   }
   const cancelled = useRef(false);
   return (
-    <input
-      type="text"
+    <TextField
       aria-label="Entity name"
       data-testid="inspector-entity-name"
-      className={`${FIELD_CLASS} w-full`}
       value={text}
       readOnly={ctx.readOnly}
       onChange={(e) => setText(e.target.value)}
@@ -252,49 +251,52 @@ function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
   }
   const cancelled = useRef(false);
   return (
-    <div className="flex w-full min-w-0 flex-col gap-1">
-      <div className="flex w-full min-w-0 items-center gap-1">
-        <input
-          type="text"
-          aria-label="SDF map file"
-          data-testid="inspector-sdf-map"
-          className={`${FIELD_CLASS} min-w-0 flex-1 font-mono`}
-          value={text}
-          readOnly={ctx.readOnly}
-          title="An SDF map file of sdf/ (<name>.glsl): type it, or drag one from the Project panel"
-          // PB04 (0016 Q123): an SDF map dragged from the Project panel sets it (one undo step)
-          {...fieldDropProps(
-            { kind: 'field', field: 'sdf-map', entity: ctx.entity.id, readOnly: ctx.readOnly },
-            ctx.store,
-          )}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur();
-            else if (e.key === 'Escape') {
-              e.preventDefault();
-              cancelled.current = true;
-              setText(map);
-              e.currentTarget.blur();
-            }
-          }}
-          onBlur={() => {
-            const t = text.trim();
-            if (cancelled.current || ctx.readOnly || t === map || !isSdfMapFile(t)) {
-              cancelled.current = false;
-              setText(map);
-              return;
-            }
-            if (
-              !setEntityValue(ctx.store, ctx.entity.id, ['actor', 'data', 'map'], t, 'Set SDF map')
-            )
-              setText(map);
-          }}
-        />
-        <button
-          type="button"
-          className={buttonClass(false)}
+    <div className="rr-stack">
+      <div className="rr-row">
+        <Tooltip text="An SDF map file of sdf/ (<name>.glsl): type it, or drag one from the Project panel">
+          <TextField
+            aria-label="SDF map file"
+            data-testid="inspector-sdf-map"
+            value={text}
+            readOnly={ctx.readOnly}
+            // PB04 (0016 Q123): an SDF map dragged from the Project panel sets it (one undo step)
+            {...fieldDropProps(
+              { kind: 'field', field: 'sdf-map', entity: ctx.entity.id, readOnly: ctx.readOnly },
+              ctx.store,
+            )}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur();
+              else if (e.key === 'Escape') {
+                e.preventDefault();
+                cancelled.current = true;
+                setText(map);
+                e.currentTarget.blur();
+              }
+            }}
+            onBlur={() => {
+              const t = text.trim();
+              if (cancelled.current || ctx.readOnly || t === map || !isSdfMapFile(t)) {
+                cancelled.current = false;
+                setText(map);
+                return;
+              }
+              if (
+                !setEntityValue(
+                  ctx.store,
+                  ctx.entity.id,
+                  ['actor', 'data', 'map'],
+                  t,
+                  'Set SDF map',
+                )
+              )
+                setText(map);
+            }}
+          />
+        </Tooltip>
+        <Button
           data-testid="inspector-sdf-edit"
-          title={`Edit sketches/sdf/${map} in the code editor`}
+          tip={`Edit sketches/sdf/${map} in the code editor`}
           disabled={!isSdfMapFile(map)}
           onClick={() => {
             // R412: bring the Code tab to the front too (it shares a group with the Scene view)
@@ -303,16 +305,12 @@ function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
           }}
         >
           Edit
-        </button>
+        </Button>
       </div>
       {refused && (
-        <p
-          role="status"
-          data-testid="inspector-sdf-refused"
-          className="bg-amber-950 px-1 py-0.5 text-xs text-amber-100"
-        >
+        <Note testId="inspector-sdf-refused">
           {refused.label} was not applied: {refused.reason}.
-        </p>
+        </Note>
       )}
     </div>
   );
@@ -339,29 +337,24 @@ function TypeRow({ ctx }: { ctx: EntityRowCtx }) {
   const missing = isMissingActor(appSceneRegistry, e);
   const subs = def?.subTypes ?? [];
   return (
-    <div className="flex w-full min-w-0 items-center gap-1.5" data-testid="inspector-actor-header">
+    <div className="rr-row" data-testid="inspector-actor-header">
       <ActorIcon icon={actorIcon(appSceneRegistry, e)} testId="inspector-actor-icon" />
       <span
-        className={`min-w-0 truncate ${missing ? 'text-vj-panel-fg-muted' : ''}`}
+        className={`rr-truncate ${missing ? 'rr-readout-muted' : ''}`}
         data-testid="inspector-actor-type"
       >
         {missing ? actorLabel(appSceneRegistry, e) : def!.label}
       </span>
       {subs.length > 1 && (
-        <select
+        <Select
           aria-label={`${def!.label} type`}
-          data-testid="inspector-actor-sub"
-          className={`${FIELD_CLASS} ml-auto`}
+          testId="inspector-actor-sub"
+          className="rr-push-end"
+          options={subs.map((s) => ({ value: s.id, label: s.label }))}
           value={e.actor.sub ?? ''}
           disabled={ctx.readOnly}
-          onChange={(ev) => void setActorSubType(ctx.store, e.id, ev.target.value)}
-        >
-          {subs.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.label}
-            </option>
-          ))}
-        </select>
+          onChange={(v) => void setActorSubType(ctx.store, e.id, v)}
+        />
       )}
     </div>
   );
@@ -372,60 +365,36 @@ function TypeRow({ ctx }: { ctx: EntityRowCtx }) {
  * undo step each); an empty state while none exist (Orbit / Follow come with C401).
  */
 function AddComponentRow({ ctx }: { ctx: EntityRowCtx }) {
-  const [open, setOpen] = useState(false);
   const addable = [...appSceneRegistry.components.values()].filter(
     (c) => c.addable && !(c.id in ctx.entity.components),
   );
   return (
-    <div className="relative">
-      <button
-        type="button"
-        className={buttonClass(open)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        data-testid="inspector-add-component"
-        disabled={ctx.readOnly}
-        onClick={() => setOpen((o) => !o)}
-      >
-        Add Component ▾
-      </button>
-      {open && (
-        <div
-          role="menu"
-          className="bg-vj-control-bg border-vj-control-border absolute top-full left-0 z-20 mt-1 min-w-40 rounded border py-1 shadow-lg"
-          onKeyDown={(ev) => {
-            if (ev.key === 'Escape') setOpen(false);
-          }}
-        >
-          {addable.length === 0 ? (
-            <div
-              className="text-vj-panel-fg-muted px-2 py-1 text-xs"
-              data-testid="inspector-add-component-empty"
-            >
-              No components to add yet
-            </div>
-          ) : (
-            addable.map((c, i) => (
-              <button
-                key={c.id}
-                type="button"
-                role="menuitem"
-                autoFocus={i === 0}
-                className="text-vj-control-fg hover:bg-vj-panel-header flex h-7 w-full items-center gap-1.5 px-2 text-left text-xs"
-                data-testid={`inspector-add-component-${c.id}`}
-                onClick={() => {
-                  setOpen(false);
-                  addComponent(ctx.store, ctx.entity.id, c.id);
-                }}
-              >
-                {c.icon && <ActorIcon icon={c.icon} />}
-                {c.label}
-              </button>
-            ))
-          )}
-        </div>
-      )}
-    </div>
+    <DropdownMenu
+      data-testid="inspector-add-component"
+      disabled={ctx.readOnly}
+      menuLabel="Add Component"
+      menuTestId="inspector-add-component-menu"
+      items={
+        addable.length === 0
+          ? [
+              {
+                id: 'none',
+                label: 'No components to add yet',
+                enabled: false,
+                testId: 'inspector-add-component-empty',
+              },
+            ]
+          : addable.map((c) => ({
+              id: c.id,
+              label: c.label,
+              icon: c.icon ? <ActorIcon icon={c.icon} /> : undefined,
+              testId: `inspector-add-component-${c.id}`,
+            }))
+      }
+      onRun={(id) => addComponent(ctx.store, ctx.entity.id, id)}
+    >
+      Add Component ▾
+    </DropdownMenu>
   );
 }
 
@@ -537,31 +506,29 @@ function EntityPick(p: {
 }) {
   const v = typeof p.value === 'string' ? p.value : '';
   const known = v === '' || p.options.some((e) => e.id === v);
+  const options: SelectOption[] = [
+    { value: '', label: p.none },
+    ...(known ? [] : [{ value: v, label: `${v} (not in the scene)` }]),
+    ...p.options.map((e) => ({ value: e.id, label: e.name })),
+  ];
   return (
-    <select
+    <Select
       aria-label={p.label}
-      data-testid={p.testId}
-      className={`${FIELD_CLASS} w-full min-w-0`}
+      testId={p.testId}
+      className="rr-grow-line"
+      options={options}
       value={v}
       disabled={p.ctx.readOnly}
-      onChange={(ev) =>
+      onChange={(next) =>
         void setEntityValue(
           p.ctx.store,
           p.ctx.entity.id,
           p.path,
-          ev.target.value === '' ? null : ev.target.value,
+          next === '' ? null : next,
           `Set ${p.label}`,
         )
       }
-    >
-      <option value="">{p.none}</option>
-      {!known && <option value={v}>{`${v} (not in the scene)`}</option>}
-      {p.options.map((e) => (
-        <option key={e.id} value={e.id}>
-          {e.name}
-        </option>
-      ))}
-    </select>
+    />
   );
 }
 
@@ -582,13 +549,13 @@ function DataNumber(p: {
   const base: ScenePath = p.component ? ['components', p.component] : ['actor', 'data'];
   if (typeof v === 'object' && v !== null && typeof (v as { param?: unknown }).param === 'string')
     return (
-      <span
-        className="text-vj-panel-fg min-w-0 truncate font-mono text-xs"
-        data-testid={`${p.testId}-param`}
-        title="Driven by this param (MIDI / mouse / palette)"
+      <Readout
+        truncate
+        testId={`${p.testId}-param`}
+        tip="Driven by this param (MIDI / mouse / palette)"
       >
         {`param ${(v as { param: string }).param}`}
-      </span>
+      </Readout>
     );
   return (
     <SceneNumber
@@ -612,21 +579,19 @@ function BlendInRow({ ctx }: { ctx: EntityRowCtx }) {
   const path: ScenePath = ['actor', 'data', 'blendIn'];
   if (typeof v !== 'number')
     return (
-      <button
-        type="button"
-        className={buttonClass(false)}
+      <Button
         data-testid="inspector-camera-blend-in-default"
-        title="Uses the Camera's blend; click to set this camera's own"
+        tip="Uses the Camera's blend; click to set this camera's own"
         disabled={ctx.readOnly}
         onClick={() =>
           void setEntityValue(ctx.store, ctx.entity.id, path, fallback, 'Set blend-in')
         }
       >
         {`Camera's (${fallback} s)`}
-      </button>
+      </Button>
     );
   return (
-    <div className="flex w-full min-w-0 items-center gap-1">
+    <div className="rr-row">
       <SceneNumber
         ctx={ctx}
         path={path}
@@ -636,16 +601,14 @@ function BlendInRow({ ctx }: { ctx: EntityRowCtx }) {
         label="Blend-in seconds"
         testId="inspector-camera-blend-in"
       />
-      <button
-        type="button"
-        className={buttonClass(false)}
+      <Button
         data-testid="inspector-camera-blend-in-reset"
-        title="Use the Camera's blend"
+        tip="Use the Camera's blend"
         disabled={ctx.readOnly}
         onClick={() => void setEntityValue(ctx.store, ctx.entity.id, path, null, 'Reset blend-in')}
       >
         Camera's
-      </button>
+      </Button>
     </div>
   );
 }
@@ -777,19 +740,17 @@ function registerCameraSections(r: ComponentSectionRegistry<EntityRowRender>): v
         label: 'Switch',
         keywords: ['next', 'previous', 'cycle', 'virtual camera'],
         render: (ctx) => (
-          <span className="flex w-full min-w-0 items-center gap-2">
+          <span className="rr-row rr-row-loose">
             {(['previous', 'next'] as const).map((which) => (
-              <button
+              <Button
                 key={which}
-                type="button"
-                className={buttonClass(false)}
                 data-testid={`inspector-camera-${which}`}
                 disabled={ctx.readOnly}
-                title={`camera.${which} (cycles none + the enabled shots, hierarchy order)`}
+                tip={`camera.${which} (cycles none + the enabled shots, hierarchy order)`}
                 onClick={() => execCommand(getWindowCommands(), `camera.${which}`)}
               >
                 {which === 'next' ? 'Next' : 'Previous'}
-              </button>
+              </Button>
             ))}
           </span>
         ),
@@ -835,9 +796,9 @@ function registerCameraSections(r: ComponentSectionRegistry<EntityRowRender>): v
         label: 'Lens',
         keywords: ['fov', 'intrinsics'],
         render: () => (
-          <span className="text-vj-panel-fg-muted text-xs" data-testid="inspector-capture-lens">
+          <Readout muted testId="inspector-capture-lens">
             From the capture (the phone's intrinsics)
-          </span>
+          </Readout>
         ),
       },
     ],
@@ -882,45 +843,37 @@ function registerCameraSections(r: ComponentSectionRegistry<EntityRowRender>): v
 /** C401: "Driven by capture": the transform is the runtime pose (not saved, not editable). */
 function DrivenRow({ by }: { by: string }) {
   return (
-    <span className="text-vj-panel-fg-muted text-xs" data-testid="inspector-transform-driven">
+    <Readout muted testId="inspector-transform-driven">
       {`Driven by ${by} (runtime pose, not saved)`}
-    </span>
+    </Readout>
   );
 }
 
 /** C402: "Live: <name> drives the camera" + Clear Live (one undo step; the gizmo frees up). */
 function LiveLockRow({ note, ctx }: { note: string; ctx: EntityRowCtx }) {
   return (
-    <span className="flex w-full min-w-0 items-center gap-2">
-      <span
-        className="text-vj-panel-fg-muted min-w-0 flex-1 truncate text-xs"
-        data-testid="inspector-transform-live-lock"
-        title={note}
-      >
+    <span className="rr-row rr-row-loose">
+      <Readout muted truncate testId="inspector-transform-live-lock" tip={note}>
         {note}
-      </span>
-      <button
-        type="button"
-        className={buttonClass(false)}
+      </Readout>
+      <Button
         data-testid="inspector-clear-live"
         disabled={ctx.readOnly}
         onClick={() => void clearCameraLive(ctx.store)}
       >
         Clear Live
-      </button>
+      </Button>
     </span>
   );
 }
 
 function CameraWarnings({ warnings }: { warnings: readonly string[] }) {
   return (
-    <ul className="flex w-full min-w-0 flex-col gap-0.5" data-testid="inspector-camera-warnings">
+    <div className="rr-note-list" data-testid="inspector-camera-warnings">
       {warnings.map((w) => (
-        <li key={w} role="status" className="bg-amber-950 px-1 py-0.5 text-xs text-amber-100">
-          {w}
-        </li>
+        <Note key={w}>{w}</Note>
       ))}
-    </ul>
+    </div>
   );
 }
 
@@ -945,7 +898,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         render: (ctx) => {
           const color = (ctx.entity.actor.data['color'] ?? [0, 0, 0]) as readonly number[];
           return (
-            <div className="flex w-full min-w-0 items-center gap-1">
+            <div className="rr-row">
               <VecRow
                 ctx={ctx}
                 base={['actor', 'data', 'color']}
@@ -957,7 +910,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
                 precision={3}
               />
               <span
-                className="border-vj-control-border h-4 w-4 shrink-0 rounded-sm border"
+                className="rr-swatch"
                 style={{ background: colorCss(color) }}
                 data-testid="inspector-mesh-swatch"
                 aria-hidden
@@ -980,7 +933,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         render: (ctx) => {
           const color = (ctx.entity.actor.data['color'] ?? [1, 1, 1]) as readonly number[];
           return (
-            <div className="flex w-full min-w-0 items-center gap-1">
+            <div className="rr-row">
               <VecRow
                 ctx={ctx}
                 base={['actor', 'data', 'color']}
@@ -991,11 +944,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
                 step={0.005}
                 precision={3}
               />
-              <span
-                className="border-vj-control-border h-4 w-4 shrink-0 rounded-sm border"
-                style={{ background: colorCss(color) }}
-                aria-hidden
-              />
+              <span className="rr-swatch" style={{ background: colorCss(color) }} aria-hidden />
             </div>
           );
         },
@@ -1008,12 +957,9 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
           const i = ctx.entity.actor.data['intensity'] as number | { param: string } | undefined;
           if (typeof i === 'object' && i !== null)
             return (
-              <span
-                className="text-vj-panel-fg min-w-0 truncate font-mono text-xs"
-                data-testid="inspector-light-intensity-param"
-              >
+              <Readout truncate testId="inspector-light-intensity-param">
                 {`param ${i.param}`}
-              </span>
+              </Readout>
             );
           return (
             <SceneNumber
@@ -1127,7 +1073,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         render: (ctx) => {
           const color = (ctx.entity.actor.data['color'] ?? [1, 1, 1]) as readonly number[];
           return (
-            <div className="flex w-full min-w-0 items-center gap-1">
+            <div className="rr-row">
               <VecRow
                 ctx={ctx}
                 base={['actor', 'data', 'color']}
@@ -1138,11 +1084,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
                 step={0.005}
                 precision={3}
               />
-              <span
-                className="border-vj-control-border h-4 w-4 shrink-0 rounded-sm border"
-                style={{ background: colorCss(color) }}
-                aria-hidden
-              />
+              <span className="rr-swatch" style={{ background: colorCss(color) }} aria-hidden />
             </div>
           );
         },
@@ -1164,12 +1106,9 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         label: 'Lane',
         keywords: ['particles', 'vfx'],
         render: (ctx) => (
-          <span
-            className="text-vj-panel-fg min-w-0 truncate font-mono text-xs"
-            data-testid="inspector-particles-lane"
-          >
+          <Readout truncate testId="inspector-particles-lane">
             {String(ctx.entity.actor.data['lane'] ?? '')}
-          </span>
+          </Readout>
         ),
       },
       enabledRow('particles'),
@@ -1183,15 +1122,14 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
 /** A401: a component's Remove (one undo step); required components get no Remove row. */
 function RemoveComponentRow({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
   return (
-    <button
-      type="button"
-      className={buttonClass(false, 'danger')}
+    <Button
+      variant="danger"
       data-testid={`inspector-remove-component-${type}`}
       disabled={ctx.readOnly}
       onClick={() => void removeComponent(ctx.store, ctx.entity.id, type)}
     >
       Remove
-    </button>
+    </Button>
   );
 }
 
@@ -1218,13 +1156,13 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
     const type = b.component ?? b.actor ?? '';
     const v = b.component !== null ? ctx.entity.components[b.component] : ctx.entity.actor;
     return (
-      <span
-        className="text-vj-panel-fg min-w-0 truncate font-mono text-xs"
-        data-testid={`inspector-${b.component !== null ? 'component' : 'actor'}-summary-${type}`}
-        title={componentSummary(v, 2000)}
+      <Readout
+        truncate
+        testId={`inspector-${b.component !== null ? 'component' : 'actor'}-summary-${type}`}
+        tip={componentSummary(v, 2000)}
       >
         {componentSummary(v)}
-      </span>
+      </Readout>
     );
   }
   const def = getComponentSections().sections.get(b.sectionType ?? b.component ?? b.actor ?? '');

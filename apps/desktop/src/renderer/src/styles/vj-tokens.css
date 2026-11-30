@@ -87,10 +87,17 @@
   --vj-notice-error-bg: #450a0a;
   --vj-notice-error-fg: #fee2e2;
   --vj-notice-error-border: #ef4444;
+  /* UI02: the warn tone (a note / chip / strip that needs attention) and the ok chip tone */
+  --vj-viewport-bg: #000000;
+  --vj-notice-warn-bg: #451a03;
+  --vj-notice-warn-fg: #fef3c7;
+  --vj-notice-warn-border: #f59e0b;
+  --vj-chip-ok-fg: #d1fae5;
+  --vj-chip-ok-border: #059669;
   /* sizes, radii, spacing */
   --vj-radius: 4px;
   --vj-radius-lg: 6px;
-  --vj-control-h: 24px;
+  --vj-control-h: 28px;
   --vj-control-h-lg: 32px;
   --vj-space-1: 4px;
   --vj-space-2: 8px;

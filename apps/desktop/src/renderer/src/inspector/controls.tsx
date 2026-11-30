@@ -1,9 +1,12 @@
 /**
- * Small operator controls shared by the inspector and the developer panel (U03). Dense, dark
- * tokens (styles/vj-tokens.css; contrast checked by styles/contrast.test.ts): every control is at
- * least 28 px high (decision 0013, Production), text 12 px, borders `--vj-control-border`.
+ * Small operator controls shared by the inspector and the developer panel (U03). UI02: Row /
+ * Toggle / Segmented / Readout / Note are built on the kit parts (kit/, decision 0017: tokens in
+ * styles/vj-tokens.css, contrast checked by styles/contrast.test.ts; controls are
+ * `--vj-control-h` = 28 px, decision 0013). `buttonClass` / `FIELD_CLASS` / `RANGE_CLASS` stay
+ * only for the panels UI03 migrates (Hierarchy, Frame Debugger, output chrome) and go with it.
  */
 import type { ReactNode } from 'react';
+import { Button, FieldRow, Tooltip } from '../kit';
 
 export type Tone = 'on' | 'danger';
 
@@ -24,7 +27,7 @@ export const FIELD_CLASS =
 /** Class of a range input (28 px hit area). */
 export const RANGE_CLASS = 'h-7 min-w-0 flex-1 accent-emerald-500';
 
-/** One inspector row: label column + control column. */
+/** One inspector row: label column + control column (the kit FieldRow). */
 export function Row(p: {
   label: ReactNode;
   title?: string;
@@ -33,17 +36,41 @@ export function Row(p: {
   rowKey?: string;
 }) {
   return (
-    <div
-      className="grid min-h-8 grid-cols-[minmax(6.5rem,38%)_1fr] items-center gap-2 px-2 py-0.5"
-      data-row={p.rowKey}
-      title={p.title}
-    >
-      <div className="text-vj-panel-fg-muted min-w-0 truncate text-xs">{p.label}</div>
-      <div className="flex min-w-0 flex-wrap items-center gap-1">{p.children}</div>
-    </div>
+    <FieldRow label={p.label} tip={p.title} rowKey={p.rowKey}>
+      {p.children}
+    </FieldRow>
   );
 }
 
+/** Read-only text of a row; `tip` is its tooltip. */
+export function Readout(p: {
+  children: ReactNode;
+  tip?: string;
+  muted?: boolean;
+  truncate?: boolean;
+  testId?: string;
+}) {
+  const el = (
+    <span
+      className={`rr-readout${p.muted ? ' rr-readout-muted' : ''}${p.truncate ? ' rr-truncate' : ''}`}
+      data-testid={p.testId}
+    >
+      {p.children}
+    </span>
+  );
+  return p.tip ? <Tooltip text={p.tip}>{el}</Tooltip> : el;
+}
+
+/** An inline status note under a field (kit tokens; role status). */
+export function Note(p: { children: ReactNode; tone?: 'warn' | 'error'; testId?: string }) {
+  return (
+    <p role="status" className="rr-note" data-tone={p.tone ?? 'warn'} data-testid={p.testId}>
+      {p.children}
+    </p>
+  );
+}
+
+/** A pressed / unpressed toggle button (`aria-pressed`): the kit Button. `title` is its tooltip. */
 export function Toggle(p: {
   on: boolean;
   onClick: () => void;
@@ -54,17 +81,16 @@ export function Toggle(p: {
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
+    <Button
       data-testid={p.testId}
       aria-pressed={p.on}
-      title={p.title}
+      tip={p.title}
       disabled={p.disabled}
+      variant={p.tone === 'danger' ? 'danger' : 'default'}
       onClick={p.onClick}
-      className={buttonClass(p.on, p.tone)}
     >
       {p.children}
-    </button>
+    </Button>
   );
 }
 

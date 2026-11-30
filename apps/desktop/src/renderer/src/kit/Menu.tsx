@@ -27,6 +27,8 @@ export type MenuItem = {
   /** Key hint at the right ("F2"). */
   shortcut?: string;
   testId?: string;
+  /** A leading icon (decorative). */
+  icon?: ReactNode;
 };
 
 export type MenuProps = {
@@ -121,6 +123,7 @@ export function Menu(p: MenuProps) {
             className="rr-menu-item"
             onClick={() => p.onRun(item.id)}
           >
+            {item.icon}
             <span className="rr-menu-label">{item.label}</span>
             {item.shortcut && <span className="rr-menu-key">{item.shortcut}</span>}
           </button>

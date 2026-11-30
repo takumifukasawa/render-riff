@@ -30,7 +30,8 @@ import {
   StartStandaloneControl,
 } from '../ui/OutputPlacementControl';
 import { RenderResolutionControl } from '../ui/RenderResolutionControl';
-import { FIELD_CLASS, Row } from './controls';
+import { Section, TextField, Tooltip } from '../kit';
+import { Row } from './controls';
 import {
   filterSections,
   inspectorSections,
@@ -98,7 +99,7 @@ export const CUSTOM_ROWS: Readonly<Record<string, (ctx: Ctx) => ReactNode>> = {
   'look-layout': (c) => <LookLayoutControl {...c.look} />,
 };
 
-function Section(p: {
+function InspectorSection(p: {
   section: SectionSpec;
   open: boolean;
   onToggle: () => void;
@@ -106,63 +107,42 @@ function Section(p: {
   ctx: Ctx;
 }) {
   const s = p.section;
-  const head =
-    'flex h-8 w-full items-center gap-1.5 px-2 text-left text-xs font-semibold text-vj-panel-fg';
   if (s.reserved)
     return (
       <section
-        className="border-vj-panel-border break-inside-avoid border-b"
+        className="rr-section"
         data-testid={`inspector-section-${s.id}`}
         data-reserved="true"
       >
-        <button
-          type="button"
-          disabled
-          aria-disabled="true"
-          className={`${head} cursor-not-allowed opacity-80`}
-          title="Reserved: filled by a later stage"
-        >
-          <span aria-hidden className="text-vj-panel-fg-muted w-3">
-            ·
-          </span>
-          {s.reserved}
-        </button>
+        <Tooltip text="Reserved: filled by a later stage">
+          <div className="rr-section-reserved" aria-disabled="true">
+            <span aria-hidden>·</span>
+            {s.reserved}
+          </div>
+        </Tooltip>
       </section>
     );
   return (
-    <section
-      className="border-vj-panel-border break-inside-avoid border-b"
-      data-testid={`inspector-section-${s.id}`}
-      data-open={p.open}
+    <Section
+      title={s.title}
+      open={p.open}
+      onOpenChange={() => p.onToggle()}
+      testId={`inspector-section-${s.id}`}
+      headTestId={`inspector-toggle-${s.id}`}
     >
-      <button
-        type="button"
-        className={`${head} hover:bg-vj-panel-header`}
-        aria-expanded={p.open}
-        data-testid={`inspector-toggle-${s.id}`}
-        onClick={p.onToggle}
-      >
-        <span aria-hidden className="text-vj-panel-fg-muted w-3">
-          {p.open ? '▾' : '▸'}
-        </span>
-        {s.title}
-      </button>
-      {p.open && (
-        <div className="pb-1">
-          {s.rows.map((r) =>
-            s.entity ? (
-              <EntityEntityRow key={r.key} section={s} rowKey={r.key} label={r.label} ctx={p.ctx} />
-            ) : r.kind === 'param' ? (
-              <ParamRow key={r.key} row={r} value={p.post?.[r.id]} />
-            ) : (
-              <Row key={r.key} label={r.label} rowKey={r.key}>
-                {CUSTOM_ROWS[r.key]?.(p.ctx) ?? null}
-              </Row>
-            ),
-          )}
-        </div>
-      )}
-    </section>
+      {p.open &&
+        s.rows.map((r) =>
+          s.entity ? (
+            <EntityEntityRow key={r.key} section={s} rowKey={r.key} label={r.label} ctx={p.ctx} />
+          ) : r.kind === 'param' ? (
+            <ParamRow key={r.key} row={r} value={p.post?.[r.id]} />
+          ) : (
+            <Row key={r.key} label={r.label} rowKey={r.key}>
+              {CUSTOM_ROWS[r.key]?.(p.ctx) ?? null}
+            </Row>
+          ),
+        )}
+    </Section>
   );
 }
 
@@ -195,9 +175,7 @@ export function Inspector({ look }: InspectorProps) {
   return (
     <div className="bg-vj-panel text-vj-panel-fg min-h-full text-xs" data-slot="inspector">
       <div className="bg-vj-panel border-vj-panel-border sticky top-0 z-10 border-b p-1.5">
-        <input
-          type="search"
-          className={`${FIELD_CLASS} w-full`}
+        <TextField
           placeholder="Search"
           aria-label="Search the inspector"
           data-testid="inspector-search"
@@ -213,9 +191,9 @@ export function Inspector({ look }: InspectorProps) {
           Nothing matches “{query.trim()}”
         </div>
       ) : (
-        <div className="columns-[20rem] gap-0">
+        <div className="rr-columns">
           {shown.map((s) => (
-            <Section
+            <InspectorSection
               key={s.id}
               section={s}
               open={searching || isSectionOpen(state, s.id)}

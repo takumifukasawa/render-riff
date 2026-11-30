@@ -11,24 +11,17 @@
 // mine) and the short file notices (Saved, Reloaded from disk, ...). Solid backgrounds: never bare
 // text on the image.
 import { useState } from 'react';
+import { Button, Tooltip } from '../kit';
 import { DiagnosticsPanel } from './DiagnosticsPanel';
 import { isCompilerUnavailable, type EditorDiagnostic } from './diagnostics';
 import { errorStripSummary, type OtherFailing } from './error-strip-model';
 import type { Notice } from '../ui/useSketchFile';
 
-/** Buttons on the red line (#6b7280 border on red-950: 3.34:1). */
-const BTN =
-  'shrink-0 rounded border border-[var(--vj-control-border)] bg-neutral-800 px-2 hover:bg-neutral-700';
-/** Buttons on the amber part (V01: the grey border is 1.88:1 on amber-900; amber-300 is >= 3:1). */
-const BTN_AMBER =
-  'shrink-0 rounded border border-amber-300 bg-amber-950 px-2 text-amber-50 hover:bg-amber-800';
-/** Show (decision 0013: targets >= 32 px) or the dense Production size. */
-const size = (large: boolean) => (large ? 'min-h-8 py-1' : 'py-0');
 /**
  * The line's fixed height (U08): the same with and without an error, so the dock never moves.
- * Show: 36 px (its buttons are 32 px); Production: 28 px.
+ * Show: 36 px (its buttons are 32 px); Production: 32 px (UI02: its kit buttons are 28 px).
  */
-export const errorLineHeight = (large: boolean) => (large ? 'h-9' : 'h-7');
+export const errorLineHeight = (large: boolean) => (large ? 'h-9' : 'h-8');
 
 export type ErrorStripProps = {
   diagnostics: readonly EditorDiagnostic[];
@@ -64,7 +57,7 @@ export function ErrorStrip({
   const [open, setOpen] = useState(false);
   const summary = errorStripSummary(diagnostics, text);
   const failing = apiMissing || summary !== null || others !== null;
-  const btn = `${BTN} ${size(large)}`;
+  const size = large ? 'lg' : 'md';
   const restart = onRestartCompiler && isCompilerUnavailable(diagnostics);
   return (
     <div
@@ -74,11 +67,8 @@ export function ErrorStrip({
       data-state={failing ? 'error' : 'ok'}
     >
       <div
-        className={`flex ${errorLineHeight(large)} min-w-0 items-center gap-2 overflow-hidden border-b px-2 whitespace-nowrap ${
-          failing
-            ? 'border-red-500 bg-red-950 text-red-50'
-            : 'border-vj-panel-border bg-vj-panel text-vj-panel-fg'
-        }`}
+        className={`rr-errline flex ${errorLineHeight(large)} min-w-0 items-center gap-2 overflow-hidden px-2 whitespace-nowrap`}
+        data-failing={failing}
       >
         {apiMissing ? (
           <span role="alert" className="min-w-0 truncate font-semibold">
@@ -87,111 +77,102 @@ export function ErrorStrip({
         ) : (
           !summary &&
           !others && (
-            <span
-              className="text-vj-panel-fg-muted shrink-0"
-              data-testid="error-line-ok"
-              title="No errors: every function's last apply succeeded"
-            >
-              OK
-            </span>
+            <Tooltip text="No errors: every function's last apply succeeded">
+              <span className="text-vj-panel-fg-muted shrink-0" data-testid="error-line-ok">
+                OK
+              </span>
+            </Tooltip>
           )
         )}
         {!apiMissing && summary && (
-          <div
-            role="alert"
-            className="flex min-w-[8rem] flex-1 items-center gap-2"
-            data-testid="error-strip"
-          >
+          <div role="alert" className="rr-errline-main" data-testid="error-strip">
             <span className="shrink-0 font-bold">ERROR</span>
-            <span className="shrink-0 rounded bg-red-900 px-1">{summary.stage}</span>
+            <span className="rr-tag shrink-0" data-tone="error">
+              {summary.stage}
+            </span>
             <span className="min-w-0 flex-1 truncate font-mono" data-testid="error-strip-message">
               {summary.location} {summary.message}
               {summary.more > 0 ? ` (+${summary.more} more)` : ''}
             </span>
-            <span className="shrink-0 text-red-100" data-testid="error-strip-last-good">
+            <span className="shrink-0" data-testid="error-strip-last-good">
               last good still running
             </span>
             {restart && (
-              <button
-                type="button"
-                className={btn}
+              <Button
+                size={size}
+                className="shrink-0"
                 data-slot="restart-compiler"
                 onClick={onRestartCompiler}
               >
                 Restart compiler
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              className={btn}
+            <Button
+              size={size}
+              className="shrink-0"
               aria-expanded={open}
               data-testid="error-strip-details"
-              title="Every diagnostic and the generated WGSL, over the code"
+              tip="Every diagnostic and the generated WGSL, over the code"
               onClick={() => setOpen((o) => !o)}
             >
               {open ? 'Hide details' : 'Details'}
-            </button>
+            </Button>
           </div>
         )}
         {!apiMissing && others && (
           <div
             role="alert"
-            className={`flex min-w-[9rem] items-center gap-2 ${summary ? 'max-w-[45%] shrink' : 'flex-1'}`}
+            className={`rr-errline-others${summary ? ' rr-errline-others-narrow' : ''}`}
             data-testid="error-strip-others"
           >
             {!summary && <span className="shrink-0 font-bold">ERROR</span>}
-            <span className="min-w-0 flex-1 truncate" title={others.text}>
-              {others.text}
-            </span>
-            {!summary && <span className="shrink-0 text-red-100">last good still running</span>}
+            <Tooltip text={others.text}>
+              <span className="min-w-0 flex-1 truncate">{others.text}</span>
+            </Tooltip>
+            {!summary && <span className="shrink-0">last good still running</span>}
             {onShowFunction && (
-              <button
-                type="button"
-                className={`${btn} max-w-[10rem] truncate`}
+              <Button
+                size={size}
+                className="rr-errline-show-other"
                 data-testid="error-strip-show-other"
                 onClick={() => onShowFunction(others.firstId)}
               >
                 Show {others.firstLabel}
-              </button>
+              </Button>
             )}
           </div>
         )}
         {notice && (
-          <span
-            role="status"
-            className={`ml-auto min-w-0 shrink truncate rounded px-2 ${
-              notice.kind === 'error'
-                ? 'bg-red-900 text-red-100'
-                : 'bg-neutral-800 text-neutral-200'
-            }`}
-            data-slot="notice"
-            title={notice.text}
-          >
-            {notice.text}
-          </span>
+          <Tooltip text={notice.text}>
+            <span
+              role="status"
+              className="rr-tag rr-errline-notice"
+              data-tone={notice.kind === 'error' ? 'error' : undefined}
+              data-slot="notice"
+            >
+              {notice.text}
+            </span>
+          </Tooltip>
         )}
         {conflict && (
           <div
             role="alert"
-            className={`${notice ? '' : 'ml-auto'} flex shrink-0 items-center gap-1 rounded border border-amber-300 bg-amber-900 px-2 text-amber-100`}
+            className={`rr-errline-warn${notice ? '' : ' rr-push-end'}`}
             data-slot="conflict"
           >
             File changed on disk
-            <button type="button" className={`${BTN_AMBER} ${size(large)}`} onClick={onReload}>
+            <Button size={size} onClick={onReload}>
               Reload
-            </button>
-            <button type="button" className={`${BTN_AMBER} ${size(large)}`} onClick={onKeepMine}>
+            </Button>
+            <Button size={size} onClick={onKeepMine}>
               Keep mine
-            </button>
+            </Button>
           </div>
         )}
       </div>
       {summary && open && (
         // over the dock (absolute): opening the details never moves the code
-        <div
-          className="absolute inset-x-0 top-full max-h-[50vh] overflow-auto border-b border-red-500 shadow-lg"
-          data-testid="error-strip-details-panel"
-        >
+        <div className="rr-errline-details absolute" data-testid="error-strip-details-panel">
           <DiagnosticsPanel diagnostics={diagnostics} large={large} />
         </div>
       )}

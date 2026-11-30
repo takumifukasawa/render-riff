@@ -9,7 +9,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ParamValue } from '@render-riff/params';
 import { getEngineClient } from '../host/engine-client';
-import { RANGE_CLASS, Row, Segmented, Toggle } from './controls';
+import { Slider } from '../kit';
+import { Row, Segmented, Toggle } from './controls';
 import {
   changedHeld,
   expiredHeld,
@@ -42,9 +43,7 @@ function Label({ row }: { row: ParamRowSpec }) {
   return (
     <>
       {row.decl.label}
-      {row.midiSlot !== null && (
-        <span className="text-vj-panel-fg ml-1 font-mono text-[11px]">M{row.midiSlot + 1}</span>
-      )}
+      {row.midiSlot !== null && <span className="rr-slot-badge">M{row.midiSlot + 1}</span>}
     </>
   );
 }
@@ -98,27 +97,20 @@ function NumberControl({ row, value }: { row: ParamRowSpec; value: unknown }) {
   const { shown, change, handlers } = useHeldValue(value, typeof value === 'number' ? value : def);
   const { min, max, step } = sliderRange(d);
   return (
-    <>
-      <input
-        type="range"
-        data-testid={`param-${paramKey(row.id)}`}
-        aria-label={d.label}
-        min={min}
-        max={max}
-        step={step}
-        value={shown}
-        className={RANGE_CLASS}
-        onChange={(e) => {
-          const v = Number(e.target.value);
-          change(v);
-          send(row.id, v);
-        }}
-        {...handlers}
-      />
-      <span className="text-vj-panel-fg w-16 shrink-0 text-right font-mono text-xs tabular-nums">
-        {formatValue(shown, d)}
-      </span>
-    </>
+    <Slider
+      testId={`param-${paramKey(row.id)}`}
+      label={d.label}
+      min={min}
+      max={max}
+      step={step}
+      value={shown}
+      valueText={(v) => formatValue(v, d)}
+      rootProps={handlers}
+      onChange={(v) => {
+        change(v);
+        send(row.id, v);
+      }}
+    />
   );
 }
 
@@ -139,37 +131,28 @@ function VectorControl({ row, value }: { row: ParamRowSpec; value: unknown }) {
       ? `rgb(${shown.map((c) => Math.round(Math.min(1, c / Math.max(1, max)) * 255)).join(' ')})`
       : null;
   return (
-    <div className="flex w-full min-w-0 flex-col">
+    <div className="rr-vector">
       {names.map((c, i) => (
-        <label key={c} className="flex min-w-0 items-center gap-1">
-          <span className="text-vj-panel-fg-muted w-3 text-xs">{c}</span>
-          <input
-            type="range"
-            data-testid={`param-${paramKey(row.id)}-${c}`}
-            aria-label={`${d.label} ${c}`}
+        <div key={c} className="rr-vector-line">
+          <span className="rr-vector-name">{c}</span>
+          <Slider
+            testId={`param-${paramKey(row.id)}-${c}`}
+            label={`${d.label} ${c}`}
             min={min}
             max={max}
             step={step}
-            value={shown[i]}
-            className={RANGE_CLASS}
-            onChange={(e) => {
-              const next = withComponent(shown, i, Number(e.target.value));
+            value={shown[i]!}
+            rootProps={handlers}
+            onChange={(v) => {
+              const next = withComponent(shown, i, v);
               change(next);
               send(row.id, next);
             }}
-            {...handlers}
           />
-          <span className="text-vj-panel-fg w-10 shrink-0 text-right font-mono text-xs tabular-nums">
-            {shown[i]!.toFixed(2)}
-          </span>
           {swatch && i === 0 && (
-            <span
-              className="border-vj-control-border h-4 w-4 shrink-0 rounded-sm border"
-              style={{ background: swatch }}
-              aria-hidden
-            />
+            <span className="rr-swatch" style={{ background: swatch }} aria-hidden />
           )}
-        </label>
+        </div>
       ))}
     </div>
   );

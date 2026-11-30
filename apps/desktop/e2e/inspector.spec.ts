@@ -238,7 +238,7 @@ test('inspector controls are at least 28 px high (decision 0013, Production)', a
     const small = await ins.evaluate((root) =>
       [
         ...root.querySelectorAll<HTMLElement>(
-          'button, input[type="range"], select, input[type="search"], input[type="text"]',
+          'button, [role="slider"], [role="combobox"], input[type="text"]',
         ),
       ]
         .filter((el) => el.offsetParent !== null)
