@@ -23,7 +23,7 @@ export function OutputApp() {
   const [stage3Open] = useStage3Toggle();
   const [debugOpen] = useDebugViewToggle();
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-black" data-slot="output">
+    <main className="relative h-screen w-screen overflow-hidden bg-vj-viewport" data-slot="output">
       <EngineCanvas />
       <OutputDragStrip state={placement} />
       <Stage3Output open={stage3Open} />

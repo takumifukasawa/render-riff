@@ -31,7 +31,7 @@ export function Stage({ mode, visual, editor }: StageProps) {
         data-slot="editor"
         className={
           split
-            ? 'order-1 h-full min-w-0 flex-1 bg-neutral-950'
+            ? 'order-1 h-full min-w-0 flex-1 bg-vj-viewport'
             : 'absolute inset-0 z-10 overflow-hidden'
         }
       >

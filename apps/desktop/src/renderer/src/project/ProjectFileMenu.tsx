@@ -131,7 +131,7 @@ export function ProjectFileMenu(p: ProjectFileMenuProps) {
         <p
           role="status"
           data-testid="project-menu-reason"
-          className="text-vj-panel-fg-muted mx-2 mt-1 max-w-64 border-t border-[var(--vj-panel-border)] pt-1 text-[11px]"
+          className="text-vj-panel-fg-muted mx-2 mt-1 max-w-64 border-t border-[var(--vj-panel-border)] pt-1 text-vj-xs"
         >
           {shownReason}
         </p>

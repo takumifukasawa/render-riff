@@ -41,10 +41,10 @@ describe('operator UI contrast (decision 0013)', () => {
     // UI01 kit: hovered control / menu item / tab, the notice strip's error tone
     ['control-fg', 'control-hover'],
     ['panel-fg', 'control-hover'],
-    ['notice-error-fg', 'notice-error-bg'],
+    ['state-danger-fg', 'state-danger-bg'],
     // UI02: the warn tone and the ok chip
-    ['notice-warn-fg', 'notice-warn-bg'],
-    ['chip-ok-fg', 'panel'],
+    ['state-warn-fg', 'state-warn-bg'],
+    ['state-ok-fg', 'panel'],
   ];
   it.each(text)('text --vj-%s on --vj-%s >= 4.5:1', (fg, bg) => {
     expect(contrast(token(fg), token(bg))).toBeGreaterThanOrEqual(4.5);
@@ -93,9 +93,44 @@ describe('operator UI contrast (decision 0013)', () => {
     expect(contrast(token('control-border'), token('control-hover'))).toBeGreaterThanOrEqual(3);
   });
   it('UI01 notice error border on --vj-panel and its own fill >= 3:1', () => {
-    expect(contrast(token('notice-error-border'), token('panel'))).toBeGreaterThanOrEqual(3);
-    expect(contrast(token('notice-error-border'), token('notice-error-bg'))).toBeGreaterThanOrEqual(
+    expect(contrast(token('state-danger-border'), token('panel'))).toBeGreaterThanOrEqual(3);
+    expect(contrast(token('state-danger-border'), token('state-danger-bg'))).toBeGreaterThanOrEqual(
       3,
     );
+  });
+
+  // UI05: every text level on every surface it can sit on, and every state tone (matrix)
+  const surfaces = ['panel', 'panel-header', 'control-bg', 'control-hover', 'play-tint'];
+  it.each(
+    ['panel-fg', 'panel-fg-muted', 'control-fg'].flatMap((fg) => surfaces.map((bg) => [fg, bg])),
+  )('UI05 text --vj-%s on --vj-%s >= 4.5:1', (fg, bg) => {
+    expect(contrast(token(fg!), token(bg!))).toBeGreaterThanOrEqual(4.5);
+  });
+  it.each(['panel', 'panel-header', 'control-bg', 'control-hover'].map((bg) => [bg]))(
+    'UI05 inert text on --vj-%s >= 4.5:1 (disabled controls, greyed items)',
+    (bg) => {
+      expect(contrast(token('panel-fg-inert'), token(bg!))).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+  const tones = ['danger', 'warn', 'ok'];
+  it.each(tones.map((t) => [t]))('UI05 state %s: fg on its bg >= 4.5:1', (t) => {
+    expect(contrast(token(`state-${t}-fg`), token(`state-${t}-bg`))).toBeGreaterThanOrEqual(4.5);
+  });
+  it.each(tones.flatMap((t) => ['panel', 'panel-header', `state-${t}-bg`].map((bg) => [t, bg])))(
+    'UI05 state %s: border on --vj-%s >= 3:1',
+    (t, bg) => {
+      expect(contrast(token(`state-${t}-border`), token(bg!))).toBeGreaterThanOrEqual(3);
+    },
+  );
+  // a note / chip / toolbar line shows tone text straight on the panel (no fill)
+  it.each(tones.flatMap((t) => ['panel', 'panel-header'].map((bg) => [t, bg])))(
+    'UI05 state %s: fg on --vj-%s >= 4.5:1',
+    (t, bg) => {
+      expect(contrast(token(`state-${t}-fg`), token(bg!))).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+  it('UI05 the viewport backdrop and the control-on text', () => {
+    expect(contrast(token('panel-fg'), token('surface-viewport'))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token('control-on-fg'), token('control-on'))).toBeGreaterThanOrEqual(4.5);
   });
 });

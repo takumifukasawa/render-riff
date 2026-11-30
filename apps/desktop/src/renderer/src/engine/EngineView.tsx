@@ -39,7 +39,7 @@ export function EngineStatusLine({ show = false }: { show?: boolean } = {}) {
     <div
       data-slot="engine-status"
       // U04 (decision 0013): text over the image gets a backing
-      className={`pointer-events-none absolute bottom-2 left-2 rounded bg-black/75 px-1.5 py-0.5 font-mono text-xs ${bad ? 'text-red-300' : 'text-neutral-300'}`}
+      className={`pointer-events-none absolute bottom-2 left-2 rounded bg-vj-viewport/75 px-1.5 py-0.5 font-mono text-xs ${bad ? 'text-vj-state-danger-fg' : 'text-vj-panel-fg'}`}
     >
       {describeStatus(status)}
       {!show && (

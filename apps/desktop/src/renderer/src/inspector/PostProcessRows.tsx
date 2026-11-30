@@ -205,6 +205,7 @@ function PostField({ ctx, id, decl }: { ctx: Ctx; id: string; decl: ParamDecl })
         <span
           className="rr-swatch"
           style={{
+            // token-exempt: a swatch colour computed from the value (data, not look)
             background: `rgb(${c.map((x) => Math.round(Math.min(1, x / Math.max(1, max)) * 255)).join(' ')})`,
           }}
           aria-hidden

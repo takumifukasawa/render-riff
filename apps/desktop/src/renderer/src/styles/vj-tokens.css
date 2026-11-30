@@ -1,5 +1,5 @@
 /*
- * Single source of visual values (ADR 0003). Read by:
+ * Single source of visual values (ADR 0003, decision 0017 "Implemented (UI05)"). Read by:
  *  - Tailwind v4 `@theme` below (operator UI utilities such as `bg-vj-panel`)
  *  - the CodeMirror theme (editor/theme.ts, audience layer) via var(--vj-*)
  * Presets (look/presets.ts) override these on documentElement at runtime.
@@ -9,11 +9,11 @@
   --vj-font:
     'RenderRiffMono', ui-monospace, 'SF Mono', Menlo, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
     monospace;
-  /* UI sans (UI01, decision 0017): the bundled Inter (Latin) first, then the OS Japanese faces
-     (Japanese is not bundled; see assets/fonts/README.md) */
+  /* UI sans: the bundled Inter (Latin), then the bundled Noto Sans JP (the whole face), then the
+     OS faces only as a last resort (@font-face: styles/fonts.css, provenance: assets/fonts/README.md) */
   --vj-font-ui:
-    'RenderRiffSans', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Meiryo',
-    sans-serif;
+    'RenderRiffSans', 'RenderRiffSansJP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
+    'Yu Gothic UI', 'Meiryo', sans-serif;
   --vj-font-size: 16px;
   --vj-line-height: 1.5;
   /* text */
@@ -47,7 +47,7 @@
   /* PF03 (review F9): greyed (inert) Project panel item text: dimmer than muted, still >= 4.5:1 on
      --vj-panel, --vj-panel-header, --vj-control-bg and the Play tint (styles/contrast.test.ts);
      used without opacity on top */
-  --vj-panel-fg-inert: #8b8b94;
+  --vj-panel-fg-inert: #92929b;
   --vj-control-border: #6b7280;
   /* U03 inspector controls (decision 0013): fill of a control, an "on" toggle, a latched panic.
      White text on the two "on" fills >= 4.5:1; the border (--vj-control-border) >= 3:1 on both
@@ -76,36 +76,100 @@
   --vj-asset-other: #9ca3af;
   --vj-asset-folder: #d6b370;
 
-  /* UI01 designed kit (decision 0017; renderer/src/kit). Contrast: styles/contrast.test.ts. */
+  /* ================= operator UI scheme (UI05) =================
+     Naming rule: --vj-<category>-<role>[-<variant>]; the role says what the value is FOR (never
+     which panel uses it). Categories: colour (surface / text / border / control / state / asset),
+     size, radius, space, type, shadow, motion. To change the look edit a value here, not a
+     component; to add a look variant add a token and a kit variant. Kit parts and panels use only
+     these (scripts/check-raw-values.mjs refuses raw colours / px elsewhere). Contrast of every
+     text / control pair: styles/contrast.test.ts. The gallery's token sheet shows them all. */
+
+  /* ---- colour: the "on" / "danger" control fills, hover, focus ---- */
   /* text on the --vj-control-on / --vj-control-danger fills (>= 4.5:1, contrast.test.ts) */
   --vj-control-on-fg: #ffffff;
   /* hover fill of a control / menu item / tab (control-fg text >= 4.5:1) */
   --vj-control-hover: #232831;
   /* the focus ring (>= 3:1 on --vj-panel, --vj-panel-header, --vj-control-bg) */
   --vj-focus-ring: #93c5fd;
-  /* the notice strip's error tone (message text >= 4.5:1; border >= 3:1 on --vj-panel) */
-  --vj-notice-error-bg: #450a0a;
-  --vj-notice-error-fg: #fee2e2;
-  --vj-notice-error-border: #ef4444;
-  /* UI02: the warn tone (a note / chip / strip that needs attention) and the ok chip tone */
-  --vj-viewport-bg: #000000;
-  --vj-notice-warn-bg: #451a03;
-  --vj-notice-warn-fg: #fef3c7;
-  --vj-notice-warn-border: #f59e0b;
-  --vj-chip-ok-fg: #d1fae5;
-  --vj-chip-ok-border: #059669;
-  /* sizes, radii, spacing */
-  --vj-radius: 4px;
-  --vj-radius-lg: 6px;
-  --vj-control-h: 28px;
-  --vj-control-h-lg: 32px;
+
+  /* ---- colour: surfaces beyond the panel / header / control fills above ---- */
+  /* the Scene / Game view's backdrop behind the rendered image */
+  --vj-surface-viewport: #000000;
+  /* the dock's drop-target overlay (dragging a panel / tab) */
+  --vj-surface-drop: rgb(107 114 128 / 0.35);
+
+  /* ---- colour: states (one trio per tone: bg, fg >= 4.5:1 on bg, border >= 3:1 on --vj-panel) ---- */
+  --vj-state-danger-bg: #450a0a;
+  --vj-state-danger-fg: #fee2e2;
+  --vj-state-danger-border: #ef4444;
+  --vj-state-warn-bg: #451a03;
+  --vj-state-warn-fg: #fef3c7;
+  --vj-state-warn-border: #f59e0b;
+  --vj-state-ok-bg: #022c22;
+  --vj-state-ok-fg: #d1fae5;
+  --vj-state-ok-border: #059669;
+
+  /* ---- size: control heights (the active one is --vj-control-h, set by density below), icons ---- */
+  --vj-size-control-sm: 24px;
+  --vj-size-control-md: 28px;
+  --vj-size-control-lg: 32px;
+  --vj-size-icon-sm: 12px;
+  --vj-size-icon-md: 14px;
+  --vj-size-icon-lg: 16px;
+  --vj-size-tab: 26px;
+  --vj-size-check: 16px;
+  --vj-size-slider-track: 4px;
+  --vj-size-slider-thumb: 12px;
+  --vj-size-field-label: minmax(6.5rem, 38%);
+  --vj-size-scrollbar: 10px;
+  --vj-border-w: 1px;
+  --vj-border-w-strong: 2px;
+  --vj-ring-w: 2px;
+
+  /* ---- radius ---- */
+  --vj-radius-sm: 2px;
+  --vj-radius-control: 4px;
+  --vj-radius-popup: 6px;
+  --vj-radius-pill: 999px;
+
+  /* ---- space (the scale; 1 = 4px) ---- */
+  --vj-space-0: 2px;
   --vj-space-1: 4px;
   --vj-space-2: 8px;
   --vj-space-3: 12px;
-  --vj-text-size: 12px;
-  --vj-field-label-w: minmax(6.5rem, 38%);
-  --vj-scrollbar-w: 10px;
-  --vj-shadow-pop: 0 4px 12px rgb(0 0 0 / 0.5);
+  --vj-space-4: 16px;
+  --vj-space-5: 24px;
+
+  /* ---- type scale: sizes (never under 11 px), weights, line heights ---- */
+  --vj-type-size-xs: 11px;
+  --vj-type-size-sm: 12px;
+  --vj-type-size-md: 14px;
+  --vj-type-size-lg: 16px;
+  --vj-type-weight-regular: 400;
+  --vj-type-weight-medium: 500;
+  --vj-type-weight-semibold: 600;
+  --vj-type-weight-bold: 700;
+  --vj-type-leading-none: 1;
+  --vj-type-leading-tight: 1.2;
+  --vj-type-leading-normal: 1.5;
+  /* the size / weight a kit part's body text uses */
+  --vj-text-size: var(--vj-type-size-sm);
+
+  /* ---- shadow / elevation ---- */
+  --vj-shadow-raised: 0 1px 3px rgb(0 0 0 / 0.4);
+  --vj-shadow-popup: 0 4px 12px rgb(0 0 0 / 0.5);
+  --vj-shadow-overlay: 0 12px 32px rgb(0 0 0 / 0.6);
+
+  /* ---- motion ---- */
+  --vj-motion-fast: 80ms;
+  --vj-motion-base: 140ms;
+  --vj-motion-slow: 240ms;
+  --vj-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --vj-ease-out: cubic-bezier(0, 0, 0.2, 1);
+
+  /* ---- density: the active control height. `comfortable` (the Show layout, a touch target) uses
+     the large size; any ancestor can opt in with data-density="comfortable" / "compact" ---- */
+  --vj-control-h: var(--vj-size-control-md);
 }
 
 @theme inline {
@@ -125,30 +189,25 @@
   --color-vj-meter: var(--vj-meter);
   --color-vj-control-hover: var(--vj-control-hover);
   --font-vj-ui: var(--vj-font-ui);
+  --color-vj-viewport: var(--vj-surface-viewport);
+  --color-vj-control-on-fg: var(--vj-control-on-fg);
+  --color-vj-panel-fg-inert: var(--vj-panel-fg-inert);
+  --text-vj-xs: var(--vj-type-size-xs);
+  --text-vj-sm: var(--vj-type-size-sm);
+  --text-vj-md: var(--vj-type-size-md);
+  --text-vj-lg: var(--vj-type-size-lg);
+  --color-vj-state-danger-fg: var(--vj-state-danger-fg);
+  --color-vj-state-warn-fg: var(--vj-state-warn-fg);
+  --color-vj-state-ok-fg: var(--vj-state-ok-fg);
 }
 
-/* Bundled UI sans (UI01): Inter, SIL OFL 1.1, see assets/fonts/README.md. Two unicode-range
-   subsets of the variable (weight 100-900) font; the browser loads only the ones the text needs. */
-@font-face {
-  font-family: 'RenderRiffSans';
-  src: url('../assets/fonts/Inter-latin-wght.woff2') format('woff2');
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: block;
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
-    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+/* density: any subtree can re-point the active control height (kit.css also lifts the Show
+   layout's controls to the large size) */
+[data-density='compact'] {
+  --vj-control-h: var(--vj-size-control-sm);
 }
-@font-face {
-  font-family: 'RenderRiffSans';
-  src: url('../assets/fonts/Inter-latin-ext-wght.woff2') format('woff2');
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: block;
-  unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
-    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
-    U+A720-A7FF;
+[data-density='comfortable'] {
+  --vj-control-h: var(--vj-size-control-lg);
 }
 
 /* Bundled mono slot: uncomment after adding assets/fonts/RenderRiffMono.woff2 (see README there).

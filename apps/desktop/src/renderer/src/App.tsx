@@ -381,7 +381,7 @@ export function App() {
     // U04: the function tabs above the code (V01: the error strip is under the header), then the stage: code over the
     // image (overlay) or side by side (split, Cmd/Ctrl+Shift+L), with the capture bar under it (U03)
     [PANEL_IDS.code]: (
-      <div className="flex h-full w-full flex-col bg-black">
+      <div className="flex h-full w-full flex-col bg-vj-viewport">
         <FunctionTabs
           tall={show}
           functions={functions}
@@ -396,7 +396,7 @@ export function App() {
             visual={
               // The frames are drawn in the output window (T411); here: the status line and, while
               // the stage-3 view is open, its input pad + HUD.
-              <div className="absolute inset-0 bg-black" data-slot="editor-visual">
+              <div className="absolute inset-0 bg-vj-viewport" data-slot="editor-visual">
                 <EngineStatusLine show={show} />
                 <Stage3Layer open={stage3Open} readouts={show} />
               </div>
@@ -448,7 +448,7 @@ export function App() {
   };
   return (
     <main
-      className="flex h-screen flex-col bg-black"
+      className="flex h-screen flex-col bg-vj-viewport"
       data-ui-layout={ui.state?.active ?? 'loading'}
       // P404 (decision 0015 Q112): tinted header + panel frames while playing (dock.css)
       data-playing={playing ? 'true' : 'false'}

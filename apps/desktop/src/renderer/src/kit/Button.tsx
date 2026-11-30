@@ -2,12 +2,12 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Tooltip } from './Tooltip';
 
-export type ButtonVariant = 'default' | 'primary' | 'danger' | 'ghost';
+export type ButtonVariant = 'default' | 'primary' | 'danger' | 'ok' | 'warn' | 'ghost';
 
 export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> & {
   variant?: ButtonVariant;
-  /** `lg` = the 32 px Show / touch target. */
-  size?: 'md' | 'lg';
+  /** `sm` / `md` / `lg` = --vj-size-control-*; `lg` is the Show / touch target. */
+  size?: 'sm' | 'md' | 'lg';
   /** Tooltip text (replaces `title=`). */
   tip?: string;
 };

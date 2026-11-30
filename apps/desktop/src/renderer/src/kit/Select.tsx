@@ -22,7 +22,7 @@ export type SelectProps = {
   /** Shown when no option matches `value`. */
   placeholder?: string;
   disabled?: boolean;
-  size?: 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg';
   className?: string;
   /** `data-testid` of the trigger; the list is `<id>-list`, an option `<id>-option-<value>`. */
   testId?: string;

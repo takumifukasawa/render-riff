@@ -22,6 +22,8 @@ import {
   Toggle,
   Tooltip,
 } from './index';
+import { GalleryVariants } from './GalleryVariants';
+import { TokenSheet } from './TokenSheet';
 
 const OPTIONS = [
   { value: 'none', label: 'None' },
@@ -304,6 +306,8 @@ export function Gallery() {
           </ScrollArea>
         </Card>
       </div>
+      <GalleryVariants />
+      <TokenSheet />
     </main>
   );
 }

@@ -131,3 +131,59 @@ test('kit gallery: Select, Checkbox, Slider, Menu, Tooltip by keyboard', async (
     await closeGallery(hook, g);
   }
 });
+
+test('kit gallery: variants follow the tokens, the token sheet is live, Japanese uses the bundled face', async ({
+  hook,
+}) => {
+  const g = await openGallery(hook);
+  try {
+    // Noto Sans JP is bundled: the whole face loads for Japanese text, no OS fallback
+    const jp = await g.evaluate(async () => {
+      await document.fonts.load('12px RenderRiffSansJP', 'あ漢');
+      return document.fonts.check('12px RenderRiffSansJP', 'あ漢');
+    });
+    expect(jp).toBe(true);
+
+    // size variants are driven by --vj-size-control-*
+    const heights = await g.evaluate(() => {
+      const root = getComputedStyle(document.documentElement);
+      const px = (n: string) => parseFloat(root.getPropertyValue(n));
+      const h = (label: string) =>
+        document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.getBoundingClientRect()
+          .height;
+      return {
+        tokens: [
+          px('--vj-size-control-sm'),
+          px('--vj-size-control-md'),
+          px('--vj-size-control-lg'),
+        ],
+        sel: [h('Select sm'), h('Select md'), h('Select lg')],
+        text: [h('Text sm'), h('Text md'), h('Text lg')],
+      };
+    });
+    expect(heights.sel).toEqual(heights.tokens);
+    expect(heights.text).toEqual(heights.tokens);
+
+    // density re-points the active height for a subtree
+    const dens = await g.evaluate(() => {
+      const h = (label: string) =>
+        document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.getBoundingClientRect()
+          .height;
+      return [h('Text compact'), h('Text default'), h('Text comfortable')];
+    });
+    expect(dens[0]).toBeLessThan(dens[1]!);
+    expect(dens[2]).toBeGreaterThan(dens[1]!);
+
+    // the token sheet lists names from the source and reads live values: a runtime change shows
+    const sheet = g.getByTestId('token-sheet');
+    await expect(sheet.locator('[data-token="--vj-panel"]')).toBeVisible();
+    await expect(g.getByTestId('token-group-type')).toContainText('--vj-type-size-sm');
+    await g.evaluate(() =>
+      document.documentElement.style.setProperty('--vj-size-control-md', '40px'),
+    );
+    await expect(g.locator('[aria-label="Select md"]')).toHaveCSS('min-height', '40px');
+    await expect(sheet.locator('[data-token="--vj-size-control-md"]')).toContainText('40px');
+  } finally {
+    await g.close();
+  }
+});

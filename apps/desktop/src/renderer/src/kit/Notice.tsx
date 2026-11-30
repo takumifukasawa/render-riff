@@ -9,7 +9,7 @@ import { Button } from './Button';
 export type NoticeAction = { label: string; onClick: () => void; testId?: string };
 
 export type NoticeProps = {
-  tone: 'error' | 'ask';
+  tone: 'error' | 'warn' | 'ask';
   message: ReactNode;
   actions: readonly NoticeAction[];
   /** The strip's accessible name ('Confirm' for a question). */
