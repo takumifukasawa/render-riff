@@ -1,0 +1,88 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  defaultScene,
+  postProcessData,
+  serializeSceneFile,
+  type Entity,
+  type Scene,
+} from '@render-riff/scene';
+import { scanSceneRefs } from './project-files-refs';
+
+/** PF01 (review spec F1): who uses a file, over every scenes/*.scene.json of the project. */
+let tmp: string;
+let root: string;
+const sdf = (id: string, name: string, map: string): Entity => ({
+  id,
+  name,
+  parent: null,
+  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: { type: 'sdf', data: { map, size: [1, 1, 1], color: [1, 1, 1] } },
+  components: {},
+});
+const post = (id: string, name: string, lut: string): Entity => ({
+  ...sdf(id, name, 'x.glsl'),
+  actor: { type: 'postProcess', data: postProcessData({ 'grade.lut.path': lut }) },
+});
+const writeScene = (name: string, entities: Entity[]) => {
+  const scene: Scene = { ...defaultScene(), entities };
+  writeFileSync(join(root, 'scenes', `${name}.scene.json`), serializeSceneFile(scene));
+};
+
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), 'rr-pf01-refs-'));
+  root = join(tmp, 'proj');
+  mkdirSync(join(root, 'scenes'), { recursive: true });
+});
+afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+
+describe('scanSceneRefs', () => {
+  it('lists SDF maps and LUTs of every scene, naming the scene', async () => {
+    writeScene('main', [sdf('a', 'Ball', 'sphere.glsl')]);
+    writeScene('b', [sdf('b1', 'Blob', 'blob.glsl'), post('pp', 'Grade', 'luts/warm.cube')]);
+    const r = await scanSceneRefs(root);
+    expect(r.incomplete).toBeNull();
+    expect(r.refs).toEqual([
+      { path: 'sdf/sphere.glsl', by: 'SDF object "Ball" in scene "main"', scene: 'main' },
+      { path: 'sdf/blob.glsl', by: 'SDF object "Blob" in scene "b"', scene: 'b' },
+      { path: 'luts/warm.cube', by: 'Post Process Volume "Grade" in scene "b"', scene: 'b' },
+    ]);
+  });
+
+  it('a scene that cannot be read is named in `incomplete`, the others still count', async () => {
+    writeScene('main', [sdf('a', 'Ball', 'sphere.glsl')]);
+    writeFileSync(join(root, 'scenes', 'broken.scene.json'), '{ not json');
+    const r = await scanSceneRefs(root);
+    expect(r.refs.map((x) => x.scene)).toEqual(['main']);
+    expect(r.incomplete).toMatch(/broken/);
+  });
+
+  it('no scenes folder: nothing, complete', async () => {
+    rmSync(join(root, 'scenes'), { recursive: true });
+    expect(await scanSceneRefs(root)).toEqual({ refs: [], incomplete: null });
+  });
+
+  it('stops at the scene cap and at the deadline, saying so', async () => {
+    for (const n of ['a', 'b', 'c']) writeScene(n, [sdf(n, n, `${n}.glsl`)]);
+    const capped = await scanSceneRefs(root, { maxScenes: 2 });
+    expect(capped.refs).toHaveLength(2);
+    expect(capped.incomplete).toMatch(/only the first 2 of 3 scenes/);
+    let t = 0;
+    const late = await scanSceneRefs(root, { deadlineMs: 10, now: () => (t += 20) });
+    expect(late.incomplete).toMatch(/took too long/);
+  });
+
+  it('a scene file that is a link out of the project is not read', async () => {
+    const outside = join(tmp, 'outside');
+    mkdirSync(outside);
+    writeFileSync(
+      join(outside, 'x.scene.json'),
+      serializeSceneFile({ ...defaultScene(), entities: [sdf('s', 'Secret', 'secret.glsl')] }),
+    );
+    symlinkSync(join(outside, 'x.scene.json'), join(root, 'scenes', 'x.scene.json'));
+    const r = await scanSceneRefs(root);
+    expect(r.refs).toEqual([]);
+  });
+});

@@ -14,6 +14,14 @@ export type ProjectFileTarget =
 export type ProjectFileResult = { ok: true; path: string } | { ok: false; reason: string };
 export type ProjectTrashResult = { ok: true; paths: string[] } | { ok: false; reason: string };
 
+/**
+ * PF01 (review spec F1): a file a saved scene of the project uses (an SDF object's map, a Post
+ * Process Volume's LUT), found by main's scan of every `scenes/*.scene.json`; `by` names the user
+ * and its scene. `incomplete` says why not every scene was read (null = all were).
+ */
+export type ProjectFileRef = { path: string; by: string; scene: string };
+export type ProjectRefsResult = { refs: ProjectFileRef[]; incomplete: string | null };
+
 /** The project file: never renamed, moved to the trash or overwritten from the panel. */
 export const PROTECTED_PROJECT_FILE = 'project.json';
 export const MAX_NAME_LENGTH = 128;

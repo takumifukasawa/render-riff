@@ -13,6 +13,8 @@ import {
   renameProblem,
   renameWarning,
   sceneFileRefs,
+  goneFunctionFiles,
+  mergeFileRefs,
   type MenuTarget,
 } from './file-ops-model';
 import { RECORDINGS_FOLDER, type ProjectItem } from './project-model';
@@ -159,8 +161,14 @@ describe('references (Q124: warn, do not rewrite)', () => {
       'PointCloud · update (function)',
     ]);
     expect(referencesTo('sdf/box.glsl', refs)).toEqual([]);
-    expect(renameWarning('sdf/sphere.glsl', refs)).toMatch(
-      /SDF object "Blob" uses sdf\/sphere\.glsl.*does not update/,
+    // PF01 (completeness F1): says what really happens (the old name comes back as the default)
+    expect(renameWarning('sdf/sphere.glsl', refs)).toBe(
+      'SDF object "Blob" uses sdf/sphere.glsl. References are not updated: sdf/sphere.glsl is ' +
+        'created again with the default text the next time it is loaded (your code stays under ' +
+        'the new name, unused).',
+    );
+    expect(renameWarning('luts/warm.cube', refs)).toMatch(
+      /Grade" uses luts\/warm\.cube\. References are not updated: luts\/warm\.cube will be missing\./,
     );
     expect(renameWarning('sdf/box.glsl', refs)).toBeNull();
   });
@@ -180,6 +188,74 @@ describe('references (Q124: warn, do not rewrite)', () => {
       ),
     ).toMatch(/2 items/);
     expect(deleteQuestion([{ path: 'sdf/sphere.glsl', dir: false }], refs)).toMatch(/Blob/);
+    expect(deleteQuestion([{ path: 'sdf/sphere.glsl', dir: false }], refs)).toMatch(
+      /created again with the default text the next time it is loaded \(the code in the trash is not used\)/,
+    );
+  });
+
+  it('PF01 (spec F1): saved scenes other than the open one count; the open one is in memory', () => {
+    const scanned = {
+      refs: [
+        { path: 'sdf/old.glsl', by: 'SDF object "Old" in scene "main"', scene: 'main' },
+        { path: 'sdf/x.glsl', by: 'SDF object "X" in scene "b"', scene: 'b' },
+      ],
+      incomplete: null,
+    };
+    const all = mergeFileRefs(refs, scanned, 'Main');
+    expect(referencesTo('sdf/x.glsl', all.refs)).toEqual(['SDF object "X" in scene "b"']);
+    // the open scene's saved file is stale: its in-memory refs (refs) are the ones that count
+    expect(referencesTo('sdf/old.glsl', all.refs)).toEqual([]);
+    expect(renameWarning('sdf/x.glsl', all.refs)).toMatch(/^SDF object "X" in scene "b" uses/);
+    expect(all.incomplete).toBeNull();
+  });
+
+  it('PF01: a partial scan always asks and says why', () => {
+    const all = mergeFileRefs(
+      refs,
+      { refs: [], incomplete: 'could not read scenes/c.scene.json' },
+      'main',
+    );
+    expect(renameWarning('sdf/box.glsl', all.refs, all.incomplete)).toBe(
+      'Not every scene could be checked for references to sdf/box.glsl (could not read scenes/c.scene.json).',
+    );
+    expect(renameWarning('sdf/sphere.glsl', all.refs, all.incomplete)).toMatch(
+      /unused\)\. Not every scene could be checked \(could not read/,
+    );
+    expect(deleteQuestion([{ path: 'a.txt', dir: false }], all.refs, all.incomplete)).toMatch(
+      /Move a\.txt to the trash\? Not every scene could be checked/,
+    );
+    const failed = mergeFileRefs(refs, null, 'main');
+    expect(failed.incomplete).toMatch(/saved scenes could not be checked/);
+  });
+
+  it('PF01 (completeness F1): which Code tabs a rename / delete leaves without their file', () => {
+    const fns = [
+      {
+        id: 'vfx.pointcloud.update',
+        label: 'PointCloud · update',
+        sketch: 'vfx-pointcloud',
+        file: 'update.glsl',
+      },
+      { id: 'sdf.sphere', label: 'SDF · sphere', sketch: 'sdf', file: 'sphere.glsl' },
+    ];
+    expect(goneFunctionFiles('sdf/sphere.glsl', 'sdf/ball.glsl', fns)).toEqual([
+      {
+        id: 'sdf.sphere',
+        label: 'SDF · sphere',
+        note: 'sdf/sphere.glsl was renamed to sdf/ball.glsl',
+      },
+    ]);
+    expect(goneFunctionFiles('vfx-pointcloud', 'vfx-pc', fns)).toEqual([
+      {
+        id: 'vfx.pointcloud.update',
+        label: 'PointCloud · update',
+        note: 'vfx-pointcloud/update.glsl was renamed to vfx-pc/update.glsl',
+      },
+    ]);
+    expect(goneFunctionFiles('sdf', null, fns)).toEqual([
+      { id: 'sdf.sphere', label: 'SDF · sphere', note: 'sdf/sphere.glsl was moved to the trash' },
+    ]);
+    expect(goneFunctionFiles('luts', null, fns)).toEqual([]);
   });
 });
 

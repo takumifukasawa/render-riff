@@ -96,6 +96,8 @@ export const CHANNELS = {
   projectFilesTrash: 'project:files-trash',
   projectFilesReveal: 'project:files-reveal',
   projectFilesCopyPath: 'project:files-copy-path',
+  /** PF01: who uses a file, over every saved scene of the project (read-only). */
+  projectFilesReferences: 'project:files-references',
   /** PJ02: main -> editor, File > New Project / Open Project / Open Recent was chosen. */
   menuProject: 'menu:project',
 } as const;

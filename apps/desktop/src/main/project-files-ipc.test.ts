@@ -42,6 +42,7 @@ const FILE_CHANNELS = [
   CHANNELS.projectFilesTrash,
   CHANNELS.projectFilesReveal,
   CHANNELS.projectFilesCopyPath,
+  CHANNELS.projectFilesReferences,
 ];
 
 beforeAll(async () => {
@@ -124,6 +125,10 @@ describe('project file channels (PB02)', () => {
       reason: expect.stringMatching(/open in the editor/),
     });
     expect(existsSync(join(root, 'scenes', 'main.scene.json'))).toBe(true);
+  });
+
+  it('PF01: references come from every saved scene of the project', async () => {
+    expect(await call(CHANNELS.projectFilesReferences, editor)).toMatchObject({ refs: [] });
   });
 
   it('PF01: the scene main served stays refused whatever scene:remember claims (authz F5)', async () => {

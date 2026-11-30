@@ -31,6 +31,12 @@ export type FunctionSessions = {
   readonly loadedIds: Set<string>;
   /** Running code (T411 `sources.current`) for functions not loaded yet: shown at their load. */
   readonly pendingLive: Map<string, string>;
+  /**
+   * PF01: functions whose file was renamed / moved to the trash from the Project panel, with what
+   * happened (`sdf/a.glsl was renamed to sdf/b.glsl`). The next Save of such a function is refused
+   * once with that note, so it never silently writes the old path back.
+   */
+  readonly gone: Map<string, string>;
   activeId: string;
 };
 
@@ -40,6 +46,7 @@ export function createFunctionSessions(initialActive: string): FunctionSessions 
     listeners: new Set<() => void>(),
     loadedIds: new Set<string>(),
     pendingLive: new Map<string, string>(),
+    gone: new Map<string, string>(),
     activeId: initialActive,
   };
   return self;
@@ -170,6 +177,22 @@ export function diagnosticsFunctionSessions(
 /** U05: those of `ids` whose current diagnostics are not empty (Project panel / tab error marks). */
 export function errorIdsFunctionSessions(self: FunctionSessions, ids: readonly string[]): string[] {
   return ids.filter((id) => (self.by.get(id)?.diagnostics.length ?? 0) > 0);
+}
+
+/** PF01: `id`'s file was renamed / trashed in the Project panel (`note` says how). */
+export function fileGoneFunctionSessions(self: FunctionSessions, id: string, note: string): void {
+  self.gone.set(id, note);
+  emitFunctionSessions(self);
+}
+
+/** PF01: what happened to `id`'s file, or null. */
+export function goneFunctionSessions(self: FunctionSessions, id: string): string | null {
+  return self.gone.get(id) ?? null;
+}
+
+/** PF01: the user was told (a Save was refused once); the next Save writes. */
+export function clearGoneFunctionSessions(self: FunctionSessions, id: string): void {
+  if (self.gone.delete(id)) emitFunctionSessions(self);
 }
 
 export function subscribeFunctionSessions(self: FunctionSessions, cb: () => void): () => void {

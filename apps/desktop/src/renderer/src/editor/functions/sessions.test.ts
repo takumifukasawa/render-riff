@@ -16,6 +16,9 @@ import {
   offerLiveFunctionSessions,
   baselineFunctionSessions,
   errorIdsFunctionSessions,
+  fileGoneFunctionSessions,
+  goneFunctionSessions,
+  clearGoneFunctionSessions,
 } from './sessions';
 
 const diag = (message: string): EditorDiagnostic => ({
@@ -147,5 +150,19 @@ describe('FunctionSessions', () => {
       text: 'same',
       baseline: 'same',
     });
+  });
+});
+
+describe('PF01: a function whose file was renamed / trashed in the Project panel', () => {
+  it('is marked until cleared; the mark notifies', () => {
+    const s = createFunctionSessions('a');
+    let calls = 0;
+    subscribeFunctionSessions(s, () => calls++);
+    expect(goneFunctionSessions(s, 'a')).toBeNull();
+    fileGoneFunctionSessions(s, 'a', 'x.glsl was moved to the trash');
+    expect(goneFunctionSessions(s, 'a')).toBe('x.glsl was moved to the trash');
+    expect(calls).toBe(1);
+    clearGoneFunctionSessions(s, 'a');
+    expect(goneFunctionSessions(s, 'a')).toBeNull();
   });
 });

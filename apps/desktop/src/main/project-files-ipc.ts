@@ -20,6 +20,7 @@ import { DEFAULT_SDF_MAP_GLSL } from '@render-riff/render-graph/standard';
 import { CHANNELS } from '../shared/channels';
 import { isProjectFileTarget } from '../shared/project-files';
 import { guardedHandle } from './ipc-guard';
+import { scanSceneRefs } from './project-files-refs';
 import { projectRoot } from './project';
 import {
   copyItemPath,
@@ -129,4 +130,6 @@ export function registerProjectFilesIpc(
     },
     editor,
   );
+  // PF01: read-only, no arguments (the scan is bounded: project-files-refs.ts)
+  guardedHandle(ipcMain, CHANNELS.projectFilesReferences, () => scanSceneRefs(h().root), editor);
 }
