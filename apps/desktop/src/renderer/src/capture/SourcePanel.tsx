@@ -9,7 +9,7 @@
  * under the code.
  */
 import { useState } from 'react';
-import { Button, Checkbox, Slider, Tooltip } from '../kit';
+import { Button, Checkbox, ListRow, Slider, Tooltip } from '../kit';
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { clampSeekIndex, clipLabel, summarizeConnection } from './controls-model';
 import {
@@ -193,15 +193,20 @@ export function SourcePanel() {
           none yet: record one in the capture bar under the code
         </p>
       ) : (
-        <ul aria-label="Recordings" data-testid="source-clips" className="flex flex-col gap-0.5">
+        <ul
+          aria-label="Recordings"
+          data-testid="source-clips"
+          className="rr-list-scope flex flex-col gap-0.5"
+        >
           {recordings.map((c) => {
             const isChosen = c.file === chosen;
             const isPlaying = playing && c.file === p.file;
             return (
               <li key={c.file}>
-                <Button
-                  className="rr-list-row"
-                  variant={isChosen ? 'primary' : 'default'}
+                <ListRow
+                  as="button"
+                  className="rr-lrow-line"
+                  selected={isChosen}
                   data-file={c.file}
                   aria-pressed={isChosen}
                   tip={`${c.file}: choose it, then Play (double-click plays it)`}
@@ -216,7 +221,7 @@ export function SourcePanel() {
                     {isPlaying ? '▶ ' : ''}
                     {clipLabel(c)}
                   </span>
-                </Button>
+                </ListRow>
               </li>
             );
           })}

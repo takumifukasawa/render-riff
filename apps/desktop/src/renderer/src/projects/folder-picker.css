@@ -39,14 +39,6 @@
   color: var(--vj-control-fg);
   cursor: default;
 }
-.rr-fp-entry:hover {
-  background: var(--vj-control-hover);
-}
-.rr-fp-entry[aria-selected='true'] {
-  background: var(--vj-panel-header);
-  outline: var(--vj-border-w) solid var(--vj-focus-ring);
-  outline-offset: calc(-1 * var(--vj-border-w));
-}
 .rr-fp-icon {
   color: var(--vj-asset-folder);
 }

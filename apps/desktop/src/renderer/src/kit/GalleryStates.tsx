@@ -531,6 +531,66 @@ const ROWS: Row[] = [
   },
 ];
 
+/**
+ * UI11 (decision 0017 Q136): the ONE selection look of every list / tree / tile, one cell per row
+ * state, for a plain row and a tile (the tree row is the same look). Forced: `data-list-active`
+ * stands for a list that holds the focus, `data-drop` for a drag over the row. The same cells are
+ * what the Project, Hierarchy, palette, folder picker, Source and Frame Debugger rows draw.
+ */
+const ROW_STATES: { id: string; label: string; active: boolean; row: Record<string, unknown> }[] = [
+  { id: 'default', label: 'default', active: false, row: {} },
+  { id: 'hover', label: 'hover', active: false, row: { 'data-force': 'hover' } },
+  { id: 'focus', label: 'keyboard focus', active: true, row: { 'data-force': 'focus-visible' } },
+  {
+    id: 'selected-focused',
+    label: 'selected (list focused)',
+    active: true,
+    row: { selected: true },
+  },
+  {
+    id: 'selected-idle',
+    label: 'selected (list not focused)',
+    active: false,
+    row: { selected: true },
+  },
+  { id: 'current', label: 'current (open / active)', active: false, row: { current: true } },
+  { id: 'inert', label: 'inert (greyed)', active: false, row: { inert: true } },
+  { id: 'drop', label: 'drop target', active: false, row: { 'data-drop': 'into' } },
+  {
+    id: 'drop-bad',
+    label: 'drop refused',
+    active: false,
+    row: { 'data-drop': 'into', 'data-drop-ok': 'false' },
+  },
+];
+
+function SelectionStates() {
+  return (
+    <div data-testid="gallery-states-listrow-selection" className="rr-gallery-rowstates">
+      {ROW_STATES.map((s) => (
+        <div key={s.id} className="rr-gallery-cell" data-state={s.id}>
+          <b>{s.label}</b>
+          <ListBox aria-label={s.label} {...(s.active ? { 'data-list-active': '' } : {})}>
+            <ListRow
+              variant="row"
+              role="option"
+              tabIndex={s.id === 'focus' ? 0 : undefined}
+              className="rr-list-item"
+              {...(s.row as object)}
+            >
+              <span className="rr-truncate">Row</span>
+              <span className="rr-lrow-sub">detail</span>
+            </ListRow>
+            <ListRow variant="tile" role="option" className="rr-tile" {...(s.row as object)}>
+              Tile
+            </ListRow>
+          </ListBox>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function GalleryStates() {
   return (
     <section aria-label="States" data-testid="gallery-states">
@@ -557,6 +617,8 @@ export function GalleryStates() {
           </div>
         ))}
       </div>
+      <h2 className="rr-gallery-section">Row states: one look for every list, tree and tile</h2>
+      <SelectionStates />
     </section>
   );
 }

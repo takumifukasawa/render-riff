@@ -433,6 +433,59 @@ describe('UI10 parts: Tabs overflow, ListRow / ListBox, Spinbutton, Menu reason'
     expect(q('[data-testid="st"]').getAttribute('type')).toBe('button');
   });
 
+  it('ListRow (UI11): the states are drawn only from --vj-state-* tokens, in the kit, once', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const dir = join(import.meta.dirname, '..');
+    const kit = readFileSync(join(dir, 'kit/kit.css'), 'utf8');
+    const tokens = readFileSync(join(dir, 'styles/vj-tokens.css'), 'utf8');
+    const block = (sel: string) => {
+      const at = kit.indexOf(sel);
+      expect(at, sel).toBeGreaterThan(-1);
+      return kit.slice(at, kit.indexOf('}', at));
+    };
+    const want: [string, string[]][] = [
+      ['.rr-lrow[data-inert]:not([data-selected]) {', ['--vj-state-inert-fg']],
+      [
+        ".rr-lrow[aria-current='true']:not([data-selected], [data-variant='tree']) {",
+        ['--vj-state-current-bg', '--vj-state-current-fg', '--vj-state-current-bar'],
+      ],
+      [
+        ".rr-lrow[data-selected],\n.rr-lrow[data-variant='tree'][aria-current='true'] {",
+        ['--vj-state-selected-idle-bg', '--vj-state-selected-idle-fg'],
+      ],
+      [
+        ".rr-lrow:is([data-selected], [data-variant='tree'][aria-current='true']) {",
+        ['--vj-state-selected-bg', '--vj-state-selected-fg'],
+      ],
+      ['[data-drop] {', ['--vj-state-drop-ok']],
+      ["[data-drop][data-drop-ok='false'] {", ['--vj-state-drop-bad']],
+    ];
+    for (const [sel, vars] of want)
+      for (const v of vars) {
+        expect(block(sel), `${sel} uses ${v}`).toContain(`var(${v})`);
+        expect(tokens, `${v} is defined`).toMatch(new RegExp(`${v}:`));
+      }
+    // no state of the one look carries a literal colour in the kit, and no screen file restyles it
+    expect(kit).not.toMatch(/\.rr-lrow[^{]*\{[^}]*#[0-9a-f]{3,6}/i);
+    // the own-tone variant is gone
+    expect(kit).not.toContain("data-variant='plain'");
+    const { ListBox, ListRow } = await import('./index');
+    render(
+      <ListBox aria-label="L" data-list-active="">
+        <ListRow role="option" selected data-testid="a">
+          A
+        </ListRow>
+        <ListRow role="option" current data-testid="b" data-drop="into">
+          B
+        </ListRow>
+      </ListBox>,
+    );
+    expect(q('[data-testid="a"]').getAttribute('data-variant')).toBe('row');
+    expect(q('[data-testid="a"]').hasAttribute('data-selected')).toBe(true);
+    expect(q('[data-testid="b"]').getAttribute('aria-current')).toBe('true');
+  });
+
   it('Spinbutton: role, value and read-only state; Menu: a reason keeps the item a keyboard stop', async () => {
     const { Spinbutton, Menu } = await import('./index');
     render(
