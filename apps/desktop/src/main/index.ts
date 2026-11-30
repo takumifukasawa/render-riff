@@ -1,6 +1,6 @@
 import { app, BrowserWindow, Menu, MessageChannelMain, screen, session } from 'electron';
 import { join } from 'node:path';
-import { setupCapture } from './capture-ipc';
+import { recordingsDir, setupCapture } from './capture-ipc';
 import { setupCompiler } from './compiler-ipc';
 import {
   installDevScreenshot,
@@ -30,6 +30,7 @@ import { openProjectAtStart, projectRoot, sampleDir } from './project';
 import { checkSampleProjectDir } from './project-new';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
 import { registerSceneIpc } from './scene-ipc';
+import { registerProjectFilesIpc } from './project-files-ipc';
 import {
   readRecentProjects,
   registerProjectIpc,
@@ -60,6 +61,8 @@ registerSceneIpc(projectRoot);
 registerPlaySettingsIpc();
 // PJ02: File > New / Open / Open Recent and the first-start picker (the menu is rebuilt when the recent list changes)
 registerProjectIpc(() => recentChanged());
+// PB02: the Project panel's file operations (New Folder / Shader, Rename, Delete to the trash, ...)
+registerProjectFilesIpc(recordingsDir);
 
 // Background launch (agents/tests): no activation, no Dock icon, no focus steal.
 if (isBackgroundMode(process.env) && process.platform === 'darwin') {
