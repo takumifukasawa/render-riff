@@ -42,7 +42,7 @@ export function LookStartControl(p: LookProps) {
   const name = PRESETS.find((x) => x.id === ask)?.name ?? '';
   return (
     <div className="rr-stack">
-      <div className="rr-row">
+      <div className="rr-row rr-row-wrap">
         {PRESETS.map((s) => (
           <Button key={s.id} data-testid={`look-start-${s.id}`} onClick={() => pick(s.id)}>
             {s.name}
