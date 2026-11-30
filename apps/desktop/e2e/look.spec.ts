@@ -4,7 +4,7 @@
 //  - changing the font size and the line background in Details changes the overlay at once and
 //    project.json holds the values; a restart on the same project shows the same look;
 //  - "Start from: Glow" (after the question) replaces the values; Cancel changes nothing;
-//  - a preset key / deck button is a show cue: shown, never written to project.json.
+//  - UI09: there are no show cues: Cmd/Ctrl+1 changes nothing and project.json is not touched.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -52,10 +52,7 @@ test('a new project is Dense; edits show at once, land in project.json and survi
       expect(stored(root)).toBeUndefined();
       await expect(editor.getByTestId('look-fontSize-input')).toHaveValue('12');
       await expect(editor.getByTestId('look-line-bg')).toHaveValue('#000000');
-      await expect(editor.getByTestId('look-preset-project')).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
+      await expect(editor.getByTestId('look-preset-project')).toHaveCount(0); // UI09
       await expect.poll(() => line(editor)).toMatchObject({ fontSize: '12px' });
 
       // font size + line background colour (and its opacity)
@@ -75,12 +72,11 @@ test('a new project is Dense; edits show at once, land in project.json and survi
       await type(editor, 'look-line-bg', 'not a colour');
       await expect(editor.getByTestId('look-line-bg')).toHaveValue('#112233');
 
-      // a preset key is a show cue: shown, never written
+      // UI09: Cmd/Ctrl+1 is unbound: the look and project.json stay as they are
       await editor.keyboard.press('Meta+1');
-      await expect.poll(() => rootVar(editor, '--vj-font-size')).toBe('16px');
+      await editor.keyboard.press('Control+1');
+      expect(await rootVar(editor, '--vj-font-size')).toBe('30px');
       expect(stored(root)).toMatchObject({ fontSize: 30 });
-      await editor.getByTestId('look-preset-project').click();
-      await expect.poll(() => rootVar(editor, '--vj-font-size')).toBe('30px');
     } finally {
       await first.close().catch(() => {});
     }

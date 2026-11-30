@@ -1,10 +1,8 @@
 /**
- * Look presets (UI06, decision 0017 addendum "the code overlay look"). The look of the code over
- * the image is edited per project (project.json `settings.look`, shared/project-look.ts: Dense
- * when absent); a preset here is
- *  - a STARTING POINT: Details > Look "Start from" copies its values into the project's look, and
- *  - a SHOW CUE: Cmd/Ctrl+1..9 and the deck buttons (command `look.preset`) apply it on top of the
- *    project's look for this session only (nothing is written to project.json), see useLook.ts.
+ * Look presets (UI06, UI09; decision 0017 addendum "the code overlay look"). The look of the code
+ * over the image is edited per project (project.json `settings.look`, shared/project-look.ts:
+ * Dense when absent); a preset here is a STARTING POINT only: Details > Look "Start from" copies
+ * its values into the project's look. (There are no show cues that switch the look live: UI09.)
  * Colours here are show content (what the audience sees), not editor UI: they carry
  * `token-exempt` markers for the raw-values check and do not follow the UI theme.
  * `presetToCssVars` / `lookToCssVars` are pure so another window can receive a look (over IPC) and
@@ -40,11 +38,7 @@ export const PRESETS: readonly Preset[] = [
       textShadow: 'glow',
     },
   },
-  { id: 'hidden', name: 'Hidden', look: { ...CLEAR, opacity: 0 } },
 ];
-
-/** The presets "Start from" offers (Hidden is a show cue only). */
-export const START_PRESETS: readonly Preset[] = PRESETS.filter((p) => p.id !== 'hidden');
 
 /** Fixed code-editor colours that are not part of the editable look. */
 const FIXED_VARS: Readonly<Record<string, string>> = {
@@ -71,8 +65,4 @@ export function applyCssVars(root: HTMLElement, vars: Readonly<Record<string, st
 
 export function applyLook(root: HTMLElement, look: Look): void {
   applyCssVars(root, lookToCssVars(look));
-}
-
-export function applyPreset(root: HTMLElement, preset: Preset): void {
-  applyCssVars(root, presetToCssVars(preset));
 }

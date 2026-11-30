@@ -432,21 +432,17 @@ export function App() {
     [PANEL_IDS.inspector]: (
       <Inspector
         look={{
-          presetId: look.presetId,
           look: look.look,
           onEdit: look.editLook,
           onStartFrom: look.startFrom,
           saveProblem: look.saveProblem,
-          onPreset: (id) => void execCommand(getWindowCommands(), 'look.preset', { id }),
           mode: look.mode,
           onToggleLayout: runCommand('layout.toggle'),
         }}
       />
     ),
     // U06: the Show layout's performance deck (editor looks, MIDI faders, output state)
-    [PANEL_IDS.showDeck]: (
-      <ShowDeck presetId={look.presetId} active={ui.state?.active === 'show'} />
-    ),
+    [PANEL_IDS.showDeck]: <ShowDeck active={ui.state?.active === 'show'} />,
     // U03: capture debug, GPU timings, apply metrics, failure details (Production only)
     [PANEL_IDS.developer]: (
       <DeveloperPanel debugOpen={debugOpen} onToggleDebug={toggleDebug} samples={samples} />

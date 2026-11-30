@@ -21,7 +21,7 @@ const ev = (key: string, m = '', code?: string) => ({
 });
 
 /** A registry with every keymap command recording its runs. */
-function recorder(opts: { presets?: number } = {}) {
+function recorder() {
   const reg = createCommandRegistry();
   const runs: { id: string; args: unknown }[] = [];
   for (const id of new Set(KEYMAP.map((e) => e.command))) {
@@ -29,9 +29,6 @@ function recorder(opts: { presets?: number } = {}) {
       id,
       title: id,
       run: (args) => runs.push({ id, args }),
-      ...(id === 'look.preset'
-        ? { enabled: (a) => (a as { index: number }).index < (opts.presets ?? 9) }
-        : {}),
     });
   }
   return { reg, runs };
@@ -102,8 +99,6 @@ describe('dispatchKey', () => {
     const cases: [ReturnType<typeof ev>, string, unknown?][] = [
       [ev('L', 'MS'), 'layout.toggle'],
       [ev('l', 'CS'), 'layout.toggle'],
-      [ev('2', 'M'), 'look.preset', { index: 1 }],
-      [ev('9', 'C'), 'look.preset', { index: 8 }],
       [ev('D', 'MS'), 'captureDebug.toggle'],
       [ev('C', 'MS'), 'stage3.toggle'],
       [ev('P', 'CS'), 'panic.bypass'],
@@ -195,11 +190,16 @@ describe('dispatchKey', () => {
     expect(runs).toEqual([]);
   });
 
-  it('a disabled command does not consume the key (Cmd+9 with fewer presets)', () => {
-    const { reg, runs } = recorder({ presets: 3 });
-    const e = ev('9', 'M');
-    expect(dispatchKey(reg, entries('editor'), e, 'mac')).toBeNull();
-    expect(e.preventDefault).not.toHaveBeenCalled();
+  it('Cmd/Ctrl+1..9 are unbound (UI09: the look show cues were removed)', () => {
+    const { reg, runs } = recorder();
+    for (const d of ['1', '2', '9'])
+      for (const [e, plat] of [
+        [ev(d, 'M'), 'mac'],
+        [ev(d, 'C'), 'other'],
+      ] as const) {
+        expect(dispatchKey(reg, entries('editor'), e, plat)).toBeNull();
+        expect(e.preventDefault).not.toHaveBeenCalled();
+      }
     expect(runs).toEqual([]);
   });
 

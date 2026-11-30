@@ -179,7 +179,7 @@ describe('argChoices', () => {
     expect(argChoices(e, 'zz')).toEqual([]);
   });
   it('a command value that is not enabled is blocked', () => {
-    const e = cmd('look.preset', 'Editor look', {
+    const e = cmd('test.pick', 'Editor look', {
       arg: { values: ['1', '2'], toArgs: (v) => ({ index: Number(v) - 1 }) },
     });
     const ch = argChoices(e, '', (a) => (a as { index: number }).index === 0);
