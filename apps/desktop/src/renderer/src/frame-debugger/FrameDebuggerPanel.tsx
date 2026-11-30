@@ -335,15 +335,15 @@ function Details(p: { pass: CapturePass | null }) {
             ))}
             {(pass.source.functions ?? []).map((id) => (
               <Tooltip key={id} text="Show this function in the Code tab">
-                <button
-                  type="button"
+                <Button
+                  variant="link"
                   data-testid="frame-debugger-fn"
                   data-fn={id}
-                  className="rr-link block font-mono"
+                  className="block font-mono"
                   onClick={() => openFunction(id)}
                 >
                   {id}
-                </button>
+                </Button>
               </Tooltip>
             ))}
           </span>

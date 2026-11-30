@@ -45,8 +45,8 @@ function Fader({ f, armed }: { f: FaderSpec; armed: boolean }) {
           : `${f.slotLabel} -> ${f.param ?? 'unbound'} (${f.cc}). Press Learn to rebind.`
       }
     >
-      <button
-        type="button"
+      <Button
+        variant="card"
         data-testid={`deck-fader-${f.slot}`}
         data-param={f.param ?? ''}
         aria-pressed={f.learning}
@@ -85,7 +85,7 @@ function Fader({ f, armed }: { f: FaderSpec; armed: boolean }) {
           <span className="truncate">{f.learning ? 'learning…' : f.cc}</span>
           <span className="shrink-0">{f.valueText}</span>
         </span>
-      </button>
+      </Button>
     </Tooltip>
   );
 }

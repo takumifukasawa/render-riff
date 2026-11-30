@@ -11,7 +11,7 @@ import type { ParamValue } from '@render-riff/params';
 import { execCommand, findCommand } from '../commands/registry';
 import { getWindowCommands, useCommand } from '../commands/window-commands';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
-import { TextField } from '../kit';
+import { ListBox, ListRow, TextField } from '../kit';
 import {
   buildEntries,
   closePalette,
@@ -47,7 +47,7 @@ function PaletteBody() {
   const [message, setMessage] = useState<string | null>(null);
   const [recents] = useState(loadRecents);
   const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [returnTo] = useState(() => getPaletteState().returnTo);
 
   useEffect(() => inputRef.current?.focus(), []);
@@ -190,16 +190,16 @@ function PaletteBody() {
             {hint && ` (${hint})`}
           </div>
         )}
-        <ul
+        <ListBox
           id="palette-list"
           ref={listRef}
-          role="listbox"
+          aria-label="Commands and parameters"
           className="max-h-[50vh] overflow-y-auto py-1"
         >
           {rows.length === 0 && (
-            <li className="text-vj-panel-fg-muted min-h-8 px-3 py-1.5 text-sm">
+            <div className="text-vj-panel-fg-muted min-h-8 px-3 py-1.5 text-sm">
               Nothing matches “{text.trim()}”
-            </li>
+            </div>
           )}
           {rows.map((row, i) => (
             <PaletteRow
@@ -211,7 +211,7 @@ function PaletteBody() {
               onRun={() => run(row)}
             />
           ))}
-        </ul>
+        </ListBox>
         <div
           className="text-vj-panel-fg-muted border-vj-panel-border min-h-7 border-t px-3 py-1 text-xs"
           role="status"
@@ -277,10 +277,10 @@ function PaletteRow(p: {
       ? 'text-vj-panel-fg-muted border-transparent'
       : 'text-vj-panel-fg border-transparent';
   return (
-    <li
+    <ListRow
       id={`palette-row-${p.index}`}
       role="option"
-      aria-selected={p.selected}
+      selected={p.selected}
       aria-disabled={disabled}
       data-testid="palette-row"
       data-id={entry.id}
@@ -298,6 +298,6 @@ function PaletteRow(p: {
       {side && (
         <span className={`ml-auto min-w-0 text-xs ${disabled ? '' : 'font-mono'}`}>{side}</span>
       )}
-    </li>
+    </ListRow>
   );
 }

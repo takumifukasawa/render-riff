@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { entriesAt, type AppMenuModel } from '../../../shared/app-menu';
 import { isDesignedTitleBar, type TitleBarKind } from '../../../shared/title-bar';
-import { Button, Menu, rectOf, type MenuProps } from '../kit';
+import { Button, IconButton, Menu, rectOf, type MenuProps } from '../kit';
 import { chooseMenuItem, kindFromDataset, menuItemsFor, neighbourMenu } from './title-bar-model';
 import './chrome.css';
 
@@ -40,9 +40,9 @@ function CaptionButton(p: {
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={p.label}
+    <IconButton
+      variant="caption"
+      label={p.label}
       data-testid={p.testId}
       data-kind={p.danger ? 'close' : undefined}
       className="rr-caption"
@@ -51,7 +51,7 @@ function CaptionButton(p: {
       <svg {...GLYPH} aria-hidden="true">
         {p.children}
       </svg>
-    </button>
+    </IconButton>
   );
 }
 

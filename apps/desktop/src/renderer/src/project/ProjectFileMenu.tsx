@@ -4,17 +4,14 @@
  * key / Shift+F10 on the focused item / folder. Like the Hierarchy's row menu (RowMenu.tsx): the
  * first enabled entry is focused, Up / Down / Home / End move, Enter / Space run it, Escape / Tab
  * close it and return the focus, a pointer press elsewhere closes it. An entry that does not apply
- * is disabled (its tooltip says why), never hidden. Drawn in a portal at a fixed position kept
- * inside the window. Alt+click on Copy Path copies the absolute path.
+ * is disabled (its tooltip says why), never hidden. Alt+click on Copy Path copies the absolute path.
  *
- * PF03 (review completeness F6): a disabled entry stays reachable by the keyboard (aria-disabled,
- * not `disabled`: Up / Down stop on it) and carries its reason as its accessible description;
- * while one has the focus (or is clicked / Enter), the reason is shown in a status line at the
- * bottom of the menu. The focus still starts on the first enabled entry.
+ * UI10: this is the kit Menu (keyboard model, popup placement, outside press); an entry's reason
+ * is the kit item `reason` (PF03 F6: aria-disabled but still a keyboard stop, the reason as its
+ * accessible description, tooltip and a status line while it has the focus).
  */
-import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { menuFocusIndex, pointRect, Tooltip, useOutsidePress, usePopupPosition } from '../kit';
+import { useMemo } from 'react';
+import { Menu, type MenuItem } from '../kit';
 import type { FileMenuAction, FileMenuEntry } from './file-ops-model';
 
 export type ProjectFileMenuProps = {
@@ -29,86 +26,30 @@ export type ProjectFileMenuProps = {
 };
 
 export function ProjectFileMenu(p: ProjectFileMenuProps) {
-  const enabled = p.entries.map((e) => e.enabled);
-  /** PF03 F6: every entry is a keyboard stop (a disabled one says why). */
-  const stops = p.entries.map(() => true);
-  const [reasonOf, setReasonOf] = useState<number | null>(null);
-  const shownReason = reasonOf === null ? undefined : p.entries[reasonOf]?.reason;
-  const ref = useRef<HTMLDivElement>(null);
-  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-  // UI03: the kit's popup placement and outside-press (kept inside the window), and its menu look
-  const pos = usePopupPosition(ref, pointRect(p.x, p.y));
-  useOutsidePress([ref], () => p.onClose(false));
-
-  useEffect(() => {
-    const first = menuFocusIndex(enabled, -1, 'ArrowDown');
-    (first === null ? ref.current : buttons.current[first])?.focus({ preventScroll: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening (keyed by target)
-  }, []);
-
-  return createPortal(
-    <div
-      ref={ref}
-      role="menu"
-      tabIndex={-1}
+  const items = useMemo(
+    () =>
+      p.entries.flatMap<MenuItem>((e) => [
+        ...(e.separated ? [{ id: `sep-${e.action}`, label: '', separator: true }] : []),
+        {
+          id: e.action,
+          label: e.label,
+          enabled: e.enabled,
+          reason: e.reason,
+          shortcut: e.shortcut,
+        },
+      ]),
+    [p.entries],
+  );
+  return (
+    <Menu
+      items={items}
+      x={p.x}
+      y={p.y}
       aria-label="File actions"
-      data-testid="project-menu"
-      data-menu-for={p.forPath}
-      className="rr-popup rr-menu"
-      style={{ left: pos.left, top: pos.top }}
-      onContextMenu={(e) => e.preventDefault()}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' || e.key === 'Tab') {
-          e.preventDefault();
-          e.stopPropagation();
-          p.onClose(true);
-          return;
-        }
-        const from = buttons.current.findIndex((b) => b === document.activeElement);
-        const next = menuFocusIndex(stops, from, e.key);
-        if (next === null) return;
-        e.preventDefault();
-        e.stopPropagation();
-        buttons.current[next]?.focus({ preventScroll: true });
-      }}
-    >
-      {p.entries.map((entry, i) => {
-        const item = (
-          <button
-            ref={(el) => {
-              buttons.current[i] = el;
-            }}
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            aria-disabled={!entry.enabled || undefined}
-            aria-description={entry.reason}
-            data-testid={`project-menu-${entry.action}`}
-            className="rr-menu-item"
-            data-inert={!entry.enabled || undefined}
-            onFocus={() => setReasonOf(entry.enabled ? null : i)}
-            onClick={(e) => {
-              if (entry.enabled) p.onRun(entry.action, e.altKey);
-              else setReasonOf(i);
-            }}
-          >
-            <span className="rr-menu-label">{entry.label}</span>
-            {entry.shortcut && <span className="rr-menu-key">{entry.shortcut}</span>}
-          </button>
-        );
-        return (
-          <div key={entry.action}>
-            {entry.separated && <div role="separator" className="rr-menu-sep" />}
-            {entry.reason ? <Tooltip text={entry.reason}>{item}</Tooltip> : item}
-          </div>
-        );
-      })}
-      {shownReason && (
-        <p role="status" data-testid="project-menu-reason" className="rr-menu-reason">
-          {shownReason}
-        </p>
-      )}
-    </div>,
-    document.body,
+      testId="project-menu"
+      data={{ 'data-menu-for': p.forPath }}
+      onRun={(id, mods) => p.onRun(id as FileMenuAction, mods?.alt ?? false)}
+      onClose={p.onClose}
+    />
   );
 }

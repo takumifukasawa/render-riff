@@ -20,6 +20,7 @@ import { getWindowCommands } from '../commands/window-commands';
 import { sourceChip } from '../capture/source-model';
 import { useSource } from '../capture/source-store';
 import { useEngineEvent } from '../host/engine-client';
+import type { EngineHud } from '../host/protocol';
 import { Button, Chip as KitChip, Tooltip } from '../kit';
 import {
   captureChip,
@@ -57,9 +58,9 @@ function ChipText({ text }: { text: string }) {
 // the full text stays in the tooltip when a very narrow bar truncates the chip (U07)
 const chipTip = (chip: Chip) => (chip.detail ? `${chip.text} (${chip.detail})` : chip.text);
 
-function ChipView({ chip, testId }: { chip: Chip; testId: string }) {
+function ChipView({ chip, testId, wide }: { chip: Chip; testId: string; wide?: boolean }) {
   return (
-    <KitChip tone={chip.tone} tip={chipTip(chip)} testId={testId}>
+    <KitChip tone={chip.tone} tip={chipTip(chip)} testId={testId} wide={wide}>
       <ChipText text={chip.text} />
     </KitChip>
   );
@@ -100,14 +101,17 @@ export type HeaderProps = {
   layout: UiLayoutName;
   /** Shown in Production: the open project's name (PJ02: project.json's). */
   projectName: string;
+  /** The design reference page feeds a fixed HUD (failure chips); live code leaves it unset. */
+  hud?: EngineHud;
 };
 
-export function Header({ layout, projectName }: HeaderProps) {
+export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
   const show = layout === 'show';
   const { status: capture, recordings } = useSource();
   const placement = usePlacement();
   const midi = useEngineEvent('midi.state');
-  const hud = useEngineEvent('hud.tick')?.engine;
+  const live = useEngineEvent('hud.tick')?.engine;
+  const hud = hudOverride ?? live;
   const panic = usePanicMode();
   const play = usePlayState();
   const playing = isPlaying(play);
@@ -164,7 +168,8 @@ export function Header({ layout, projectName }: HeaderProps) {
           <ChipView chip={captureChip(capture)} testId="chip-iphone" />
           <ChipView chip={midiChip(midi)} testId="chip-midi" />
           <ChipView chip={outputChip(placement, hud ? hud.fps : null)} testId="chip-output" />
-          {gpu && <ChipView chip={gpu} testId="chip-gpu" />}
+          {/* data text (the disabled pass names): a fixed slot, the full text is the tooltip */}
+          {gpu && <ChipView chip={gpu} testId="chip-gpu" wide />}
           {/* P404: the Play state in text (the tint is not the only cue) */}
           <ChipView
             chip={{ text: playLabel(play), tone: playing ? 'ok' : 'idle' }}

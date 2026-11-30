@@ -2,7 +2,8 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Tooltip } from './Tooltip';
 
-export type ButtonVariant = 'default' | 'primary' | 'danger' | 'ok' | 'warn' | 'ghost';
+export type ButtonVariant =
+  'default' | 'primary' | 'danger' | 'ok' | 'warn' | 'ghost' | 'link' | 'caption' | 'card';
 
 export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> & {
   variant?: ButtonVariant;

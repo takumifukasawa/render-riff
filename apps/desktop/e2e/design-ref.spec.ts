@@ -86,7 +86,7 @@ test('design reference: popups (Select list, Menu, Tooltip, Dialog) match their 
     const select = g.getByTestId('gallery-select');
     await select.focus();
     await g.keyboard.press('ArrowDown');
-    const list = g.getByRole('listbox').first();
+    const list = g.locator('.rr-popup[role="listbox"]');
     await expect(list).toBeVisible();
     await expect(list).toHaveScreenshot('popup-select-list.png', SHOT);
     await g.keyboard.press('Escape');
@@ -167,10 +167,13 @@ test('design reference: usage map comes from the source (panel -> kit parts, own
     await expect(row('hierarchy')).toBeVisible();
     await expect(row('hierarchy').locator('td[data-used]').first()).toBeVisible();
     await expect(g.locator('[data-testid="usage-table"] tr[data-panel="kit"]')).toHaveCount(0);
-    // the places that still draw their own control are listed with file:line
+    // UI10: no place draws its own control any more (scripts/check-handmade-controls.mjs keeps it
+    // so); a place that did would be listed here with file:line
     const outside = g.getByTestId('usage-outside');
-    await expect(outside.locator('li').first()).toContainText(/\.tsx:\d+/);
-    expect(await outside.locator('li').count()).toBeGreaterThan(0);
+    await expect(outside).toHaveAttribute('data-count', '0');
+    await expect(outside.locator('li')).toHaveText(['None']);
+    await expect(g.getByTestId('usage-exempt')).toHaveAttribute('data-count', '0');
+    await expect(g.locator('[data-testid="usage-table"] td[data-own]')).toHaveCount(0);
   } finally {
     await closeDesignRef(g);
   }

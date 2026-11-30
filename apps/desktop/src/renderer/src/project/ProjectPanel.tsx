@@ -76,7 +76,16 @@ import {
 import { fileGoneFunctionSessions } from '../editor/functions/sessions';
 import { execCommand } from '../commands/registry';
 import { currentPlatform, getWindowCommands } from '../commands/window-commands';
-import { Button, isContextMenuKey, Select, setDragPreview, TextField, Tooltip } from '../kit';
+import {
+  Button,
+  isContextMenuKey,
+  ListBox,
+  ListRow,
+  Select,
+  setDragPreview,
+  TextField,
+  Tooltip,
+} from '../kit';
 import type { EditableFunction } from '../editor/functions/registry';
 import { useEngineEvent } from '../host/engine-client';
 import { POST_LUT_PATH_ID, postFieldPath } from '@render-riff/scene';
@@ -845,9 +854,10 @@ export function ProjectPanel({
         if (el) optionRefs.current.set(item.path, el);
         else optionRefs.current.delete(item.path);
       },
-      role: 'option',
-      'aria-selected': isSel,
-      'aria-current': current ? ('true' as const) : undefined,
+      role: 'option' as const,
+      selected: isSel,
+      current,
+      inert: grey,
       tabIndex: tabbable ? 0 : -1,
       'data-item-path': item.path,
       'data-kind': item.kind,
@@ -890,17 +900,10 @@ export function ProjectPanel({
     };
     // PF03 F9: greyed = the inert token (>= 4.5:1), the strip / icon keep their own colours
     const sub = grey ? INERT : MUTED;
-    const tone = `${grey ? INERT : ''} ${
-      isSel
-        ? 'bg-vj-panel-header text-vj-fg rr-selected-edge'
-        : current
-          ? 'bg-vj-panel-header text-vj-fg'
-          : 'hover:bg-vj-panel-header'
-    }`;
     if (view === 'tiles')
       return (
         <Tooltip key={item.path} text={itemTitle(item)}>
-          <div {...attrs} className={`rr-tile rr-inset ${tone}`}>
+          <ListRow {...attrs} variant="tile" className="rr-tile rr-inset">
             <div className="flex h-9 items-center justify-center">
               <AssetIcon
                 type={item.kind === 'dir' ? 'folder' : (item.assetType ?? 'other')}
@@ -916,13 +919,13 @@ export function ProjectPanel({
             <span className="text-vj-xs flex justify-center gap-1 empty:hidden">
               <Marks item={item} />
             </span>
-          </div>
+          </ListRow>
         </Tooltip>
       );
     const modified = formatModified(item.mtimeMs);
     return (
       <Tooltip key={item.path} text={itemTitle(item)}>
-        <div {...attrs} className={`rr-list-item rr-inset ${tone}`}>
+        <ListRow {...attrs} variant="row" className="rr-list-item rr-inset">
           <div className="rr-strip-v" style={{ background: color }} data-strip="" />
           <AssetIcon type={item.kind === 'dir' ? 'folder' : (item.assetType ?? 'other')} />
           {narrow ? (
@@ -948,7 +951,7 @@ export function ProjectPanel({
               <span className={`w-28 flex-none truncate tabular-nums ${sub}`}>{modified}</span>
             </>
           )}
-        </div>
+        </ListRow>
       </Tooltip>
     );
   };
@@ -1103,8 +1106,8 @@ export function ProjectPanel({
                   style={{ '--rr-depth': f.depth } as CSSProperties}
                 >
                   {f.hasChildren && f.path !== '' ? (
-                    <button
-                      type="button"
+                    <ListRow
+                      as="button"
                       data-folder-path={f.path}
                       aria-expanded={f.expanded}
                       aria-label={`${f.expanded ? 'Collapse' : 'Expand'} ${f.path}`}
@@ -1112,7 +1115,7 @@ export function ProjectPanel({
                       onClick={() => toggleCollapsed(f.path)}
                     >
                       <span aria-hidden="true">{f.expanded ? '▾' : '▸'}</span>
-                    </button>
+                    </ListRow>
                   ) : (
                     <span className="rr-tree-toggle" />
                   )}
@@ -1123,15 +1126,12 @@ export function ProjectPanel({
                         : f.path || f.name
                     }
                   >
-                    <button
-                      type="button"
+                    <ListRow
+                      as="button"
+                      variant="tree"
                       data-tree-path={f.path}
-                      aria-current={!searching && f.path === folder ? 'true' : undefined}
-                      className={`rr-folder-row rr-inset ${
-                        !searching && f.path === folder
-                          ? 'bg-vj-panel-header text-vj-fg'
-                          : 'hover:bg-vj-panel-header'
-                      } ${f.virtual ? 'mt-1' : ''}`}
+                      current={!searching && f.path === folder}
+                      className={`rr-folder-row rr-inset ${f.virtual ? 'mt-1' : ''}`}
                       onClick={() => openFolder(f.path)}
                       onContextMenu={(e) => {
                         e.preventDefault();
@@ -1158,7 +1158,7 @@ export function ProjectPanel({
                     >
                       <AssetIcon type={f.virtual ? 'recording' : 'folder'} size={14} />
                       <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                    </button>
+                    </ListRow>
                   </Tooltip>
                 </li>
               ))}
@@ -1188,8 +1188,7 @@ export function ProjectPanel({
                   <span className="w-28">Modified</span>
                 </div>
               )}
-              <div
-                role="listbox"
+              <ListBox
                 aria-label={
                   searching ? 'Search results' : `Contents of ${folderLabel(folder, projectName)}`
                 }
@@ -1200,7 +1199,7 @@ export function ProjectPanel({
                 onKeyDown={onContentsKey}
               >
                 {items.map(renderItem)}
-              </div>
+              </ListBox>
             </>
           )}
           {listing?.truncated && (

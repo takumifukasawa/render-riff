@@ -37,20 +37,3 @@
   display: flex;
   align-self: stretch;
 }
-.rr-caption {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--vj-size-caption);
-  border: 0;
-  background: transparent;
-  color: var(--vj-panel-fg);
-  cursor: default;
-}
-.rr-caption:hover {
-  background: var(--vj-control-hover);
-}
-.rr-caption[data-kind='close']:hover {
-  background: var(--vj-control-danger-hover);
-  color: var(--vj-control-on-fg);
-}
