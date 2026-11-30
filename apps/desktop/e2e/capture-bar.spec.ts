@@ -30,7 +30,9 @@ function measure(p: Page, root: Locator = bar(p)) {
     };
     const barBg = rgb(getComputedStyle(root).backgroundColor);
     const out: { name: string; border: number | null; height: number }[] = [];
-    for (const el of root.querySelectorAll<HTMLElement>('button, select, input[type="range"]')) {
+    for (const el of root.querySelectorAll<HTMLElement>(
+      'button:not([role="checkbox"]), select, input[type="range"]',
+    )) {
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) continue;
       const cs = getComputedStyle(el);

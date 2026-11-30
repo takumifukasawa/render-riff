@@ -125,8 +125,11 @@ textarea {
   --vj-control-h: var(--vj-size-control-sm);
 }
 :is(.rr-btn, .rr-select, .rr-text, .rr-icon-btn, .rr-chip)[data-size='lg'],
-[data-ui-layout='show'] :is(.rr-btn, .rr-select, .rr-text, .rr-icon-btn) {
+[data-ui-layout='show'] :is(.rr-btn, .rr-select, .rr-text, .rr-icon-btn, .rr-check) {
   --vj-control-h: var(--vj-size-control-lg);
+}
+[data-ui-layout='show'] .rr-check {
+  min-width: var(--vj-control-h);
 }
 
 .rr-btn {
@@ -876,7 +879,9 @@ input.rr-text.rr-number {
   width: var(--vj-size-slot-wide);
   max-width: 100%;
   flex: none;
+  height: var(--vj-size-control-sm);
   overflow: hidden;
+  line-height: var(--vj-size-control-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1624,6 +1629,9 @@ button.rr-tree-toggle {
   min-height: var(--vj-size-control-md);
   justify-content: flex-start;
   padding: 0 var(--vj-space-1);
+  /* a long panel name wraps inside the rail instead of widening it */
+  white-space: normal;
+  text-align: left;
 }
 .rr-drawer-head {
   display: flex;

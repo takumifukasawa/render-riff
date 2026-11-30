@@ -65,7 +65,12 @@ describe('raw Tailwind class contrast (decision 0013, V03)', () => {
       1,
       1,
     );
-    expect(uses.length).toBeGreaterThan(20); // the scan finds the classes
+    // UI03 moved every panel to role tokens, so the tree has (almost) no raw palette class left:
+    // the scan is proven on a sample instead of a count of the tree
+    expect(
+      rawClassUses('x.tsx', 'const a = <div className="text-neutral-500 bg-neutral-800" />;')
+        .length,
+    ).toBeGreaterThan(0);
   });
 
   it('finds the fill of the same class string, and template alternatives', () => {
