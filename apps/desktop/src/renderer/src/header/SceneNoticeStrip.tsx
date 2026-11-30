@@ -2,8 +2,8 @@
 // layout. A failed Open / New Scene, a scene whose edits are not saved, and the question before
 // opening another scene over edits that could not be saved are said here, in the editor (the
 // Console keeps the line too), never in a native dialog (background mode: nothing may come to
-// the front). Same look as the Project panel's confirm strip (PB02). The strip takes the room
-// only while it shows something.
+// the front). PF04: the project switch asks its questions here too. Same look as the Project
+// panel's confirm strip (PB02). The strip takes the room only while it shows something.
 import { useEffect, useRef } from 'react';
 import { dismissSceneNotice, getSceneNotices, useSceneNotice } from '../scene/scene-notice';
 
@@ -29,7 +29,9 @@ export function SceneNoticeStrip({ large }: { large: boolean }) {
       aria-describedby="scene-notice-text"
       className={`flex shrink-0 flex-wrap items-center gap-2 border-b px-2 py-1 text-xs ${
         ask
-          ? 'border-[var(--vj-control-border)] bg-[var(--vj-panel-header)]'
+          ? // PF04: a question stays above the first-start project picker's overlay (z-50), which
+            // runs the project switch and its questions too
+            'relative z-[60] border-[var(--vj-control-border)] bg-[var(--vj-panel-header)]'
           : 'border-red-500 bg-red-950 text-red-100'
       }`}
       onKeyDown={(e) => {
