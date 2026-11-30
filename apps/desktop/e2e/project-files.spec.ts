@@ -45,6 +45,9 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
   const { editor } = hook;
   const root = hook.sketchRoot;
   const work = join(root, 'pb02');
+  // PB07: a lane-file rename writes project.json (the function file map); the shared sample
+  // project's file is put back at the end (project-folder.spec.ts expects it untouched)
+  const projectJson = readFileSync(join(root, 'project.json'), 'utf8');
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work);
   writeFileSync(join(work, 'notes.txt'), 'x');
@@ -223,6 +226,7 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
     rmSync(sdfRenamed, { force: true });
     rmSync(otherScene, { force: true });
     if (sdfDirMade) rmSync(join(root, 'sdf'), { recursive: true, force: true });
+    writeFileSync(join(root, 'project.json'), projectJson);
     if ((await menu.count()) > 0) await editor.keyboard.press('Escape');
     if ((await input.count()) > 0) await input.press('Escape');
     rmSync(work, { recursive: true, force: true });
