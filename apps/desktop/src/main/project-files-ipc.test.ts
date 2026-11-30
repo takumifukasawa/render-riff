@@ -55,10 +55,12 @@ beforeAll(async () => {
   registerSenderRole(editor, 'editor');
   registerSenderRole(output, 'output');
   const { registerProjectFilesIpc } = await import('./project-files-ipc');
-  // PB04: the scene the editor has open (scene-ipc.ts in the app)
+  const { registerSceneIpc } = await import('./scene-ipc');
+  // PB04 / PF01: the open scene comes from the real scene IPC, as in main/index.ts
+  const sceneIpc = registerSceneIpc(() => root);
   registerProjectFilesIpc(
     () => join(userData, 'recordings'),
-    async () => 'main',
+    (fn) => sceneIpc.sceneGuard(fn),
   );
 });
 afterAll(() => rmSync(userData, { recursive: true, force: true }));
@@ -122,5 +124,27 @@ describe('project file channels (PB02)', () => {
       reason: expect.stringMatching(/open in the editor/),
     });
     expect(existsSync(join(root, 'scenes', 'main.scene.json'))).toBe(true);
+  });
+
+  it('PF01: the scene main served stays refused whatever scene:remember claims (authz F5)', async () => {
+    writeFileSync(join(root, 'scenes', 'other.scene.json'), '{}');
+    await call(CHANNELS.sceneLoad, editor, 'main');
+    await call(CHANNELS.sceneRemember, editor, 'other');
+    expect(
+      await call(CHANNELS.projectFilesTrash, editor, ['scenes/main.scene.json']),
+    ).toMatchObject({ ok: false, reason: expect.stringMatching(/open in the editor/) });
+    expect(existsSync(join(root, 'scenes', 'main.scene.json'))).toBe(true);
+  });
+
+  it('PF01: a Rename asked while a scene load is in flight waits and refuses that scene (C7)', async () => {
+    writeFileSync(join(root, 'scenes', 'b.scene.json'), '{}');
+    const load = call(CHANNELS.sceneLoad, editor, 'b') as Promise<unknown>;
+    const rename = call(CHANNELS.projectFilesRename, editor, 'scenes/b.scene.json', 'c.scene.json');
+    await load;
+    expect(await rename).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/open in the editor/),
+    });
+    expect(existsSync(join(root, 'scenes', 'b.scene.json'))).toBe(true);
   });
 });

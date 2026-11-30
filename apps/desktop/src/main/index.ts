@@ -63,7 +63,7 @@ registerPlaySettingsIpc();
 registerProjectIpc(() => recentChanged());
 // PB02: the Project panel's file operations (New Folder / Shader, Rename, Delete to the trash, ...)
 // PB04: Rename / Delete refuse the scene the editor has open (also in main, not only the renderer)
-registerProjectFilesIpc(recordingsDir, () => sceneIpc.openScene());
+registerProjectFilesIpc(recordingsDir, (fn) => sceneIpc.sceneGuard(fn));
 
 // Background launch (agents/tests): no activation, no Dock icon, no focus steal.
 if (isBackgroundMode(process.env) && process.platform === 'darwin') {

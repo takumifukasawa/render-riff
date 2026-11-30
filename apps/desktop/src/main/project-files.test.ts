@@ -51,7 +51,7 @@ beforeEach(() => {
     },
     reveal: (abs) => void revealed.push(abs),
     copy: (t) => void copied.push(t),
-    openScene: async () => null,
+    sceneGuard: (fn) => fn([]),
     trashed,
     revealed,
     copied,
@@ -233,7 +233,7 @@ describe('Delete (to the trash)', () => {
 describe('the open scene (PB04: refused in main too, not only in the renderer)', () => {
   beforeEach(() => {
     writeFileSync(join(root, 'scenes', 'other.scene.json'), '{}');
-    host.openScene = async () => 'main';
+    host.sceneGuard = (fn) => fn(['main']);
   });
 
   it('the open scene file and the folders holding it cannot be renamed', async () => {
@@ -270,8 +270,17 @@ describe('the open scene (PB04: refused in main too, not only in the renderer)',
     });
   });
 
+  it('PF01: every scene the guard names is protected (served and confirmed)', async () => {
+    host.sceneGuard = (fn) => fn(['main', 'other']);
+    expect(await renameItem(host, 'scenes/other.scene.json', 'b.scene.json')).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/open in the editor/),
+    });
+    expect(await trashItems(host, ['scenes/other.scene.json'])).toMatchObject({ ok: false });
+  });
+
   it('no open scene known: nothing is protected by it', async () => {
-    host.openScene = async () => null;
+    host.sceneGuard = (fn) => fn([]);
     expect(await renameItem(host, 'scenes/main.scene.json', 'x.scene.json')).toMatchObject({
       ok: true,
     });
