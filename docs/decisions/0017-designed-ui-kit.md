@@ -46,6 +46,9 @@ Survey of the renderer at e91af2a (non-test files): `<select>` 7 files, `<input 
 - **Q135** The scene notice strip overlays the editor under the header (no reserved band, nothing is pushed).
 - User: "確認しつつ、修正してもらうかもです": these are token / kit values, so a later change is a token edit plus new baselines.
 
+## Addendum 2026-12-01: Q136 one selection look (user)
+- Every list / tree / tile selection uses ONE look, defined once in the kit ListRow and its tokens (user: "揃える、で"). Chosen: the accent fill used by Hierarchy and the palette (UE5's outliner / content browser convention); Project's header-fill + edge goes away. Current (focused) vs selected-unfocused, inert and drop-target states are part of that one definition. Rejected: two looks by panel (the point of 0017 is one look per part). Task UI11.
+
 ## Rejected
 - Keeping the OS folder picker (`dialog.showOpenDialog`) for opening / creating a project: it can be replaced by an in-app folder browser, and the user accepts only what cannot be replaced.
 - Styling the native controls with CSS only (`appearance: none` + pseudo elements): select popups, range thumbs and tooltips still differ per OS / Chromium version, which is what the user wants to remove.
