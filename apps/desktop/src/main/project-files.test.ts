@@ -294,6 +294,25 @@ describe('Reveal / Copy Path', () => {
     await expect(revealItem(host, { scope: 'project', path: '../outside' })).rejects.toThrow();
   });
 
+  it('PF01: a recording that is a link (or leads out of the recordings folder) is refused', async () => {
+    mkdirSync(host.recordingsDir);
+    symlinkSync(join(outside, 'secret.txt'), join(host.recordingsDir, 'link.rrclip'));
+    const target = { scope: 'recordings' as const, file: 'link.rrclip' };
+    expect(await revealItem(host, target)).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/link/),
+    });
+    expect(await copyItemPath(host, target, true)).toMatchObject({ ok: false });
+    expect(await copyItemPath(host, target, false)).toMatchObject({ ok: false });
+    expect(host.revealed).toEqual([]);
+    expect(host.copied).toEqual([]);
+    // an ordinary recording still works
+    writeFileSync(join(host.recordingsDir, 'take.rrclip'), '');
+    expect(await revealItem(host, { scope: 'recordings', file: 'take.rrclip' })).toMatchObject({
+      ok: true,
+    });
+  });
+
   it('copies the project-relative or the absolute path', async () => {
     await copyItemPath(host, { scope: 'project', path: 'sdf/sphere.glsl' }, false);
     await copyItemPath(host, { scope: 'project', path: 'sdf/sphere.glsl' }, true);

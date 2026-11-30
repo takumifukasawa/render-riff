@@ -218,20 +218,35 @@ export async function trashItems(host: FileOpsHost, paths: unknown): Promise<Pro
   return { ok: true, paths: done };
 }
 
-/** Absolute path of a target (a project item / the root, the recordings folder / a recording). */
-async function targetPath(host: FileOpsHost, target: ProjectFileTarget): Promise<string> {
-  if (target.scope === 'project') return resolveRel(host.root, target.path);
-  return target.file === undefined ? host.recordingsDir : join(host.recordingsDir, target.file);
+/**
+ * Absolute path of a target (a project item / the root, the recordings folder / a recording), or
+ * why it is refused. PF01: a recording goes through the same guard as a project item: not a
+ * symbolic link, and really inside the recordings folder (Finder / the clipboard would otherwise
+ * follow a link planted there).
+ */
+async function targetPath(
+  host: FileOpsHost,
+  target: ProjectFileTarget,
+): Promise<{ abs: string } | { reason: string }> {
+  if (target.scope === 'project') return { abs: await resolveRel(host.root, target.path) };
+  if (target.file === undefined) return { abs: host.recordingsDir };
+  const abs = join(host.recordingsDir, target.file);
+  const st = await lstat(abs).catch(() => null);
+  if (st?.isSymbolicLink())
+    return { reason: `${target.file} is a link (not listed as a recording)` };
+  await assertRealInside(host.recordingsDir, abs);
+  return { abs };
 }
 
 export async function revealItem(
   host: FileOpsHost,
   target: ProjectFileTarget,
 ): Promise<ProjectFileResult> {
-  const abs = await targetPath(host, target);
-  if (!(await lstat(abs).catch(() => null))) return fail('it does not exist any more');
-  host.reveal(abs);
-  return { ok: true, path: abs };
+  const t = await targetPath(host, target);
+  if ('reason' in t) return fail(t.reason);
+  if (!(await lstat(t.abs).catch(() => null))) return fail('it does not exist any more');
+  host.reveal(t.abs);
+  return { ok: true, path: t.abs };
 }
 
 /**
@@ -244,10 +259,11 @@ export async function copyItemPath(
   absolute: boolean,
 ): Promise<ProjectFileResult> {
   let text: string;
-  if (absolute) text = await targetPath(host, target);
+  const t = await targetPath(host, target);
+  if ('reason' in t) return fail(t.reason);
+  if (absolute) text = t.abs;
   else if (target.scope === 'project') {
     if (target.path === '') return fail('the project folder has no project-relative path');
-    await resolveRel(host.root, target.path);
     text = target.path;
   } else {
     if (target.file === undefined) return fail('the recordings folder is not in the project');
