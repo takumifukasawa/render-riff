@@ -70,6 +70,8 @@ export interface SceneTestHook {
   redo?(): boolean;
   /** EDITOR only: save now (resolves when written). */
   flush?(): Promise<void>;
+  /** EDITOR only (PB03): open `scenes/<name>.scene.json` like a Project panel double-click. */
+  open?(relPath: string): Promise<{ ok: true; name: string } | { ok: false; reason: string }>;
 }
 
 /** One frame as delivered to the renderer (decoded by the shared input adapter). */

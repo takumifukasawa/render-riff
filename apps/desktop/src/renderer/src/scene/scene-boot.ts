@@ -130,8 +130,10 @@ async function bootSceneName(api: SceneApi | undefined, name: string | undefined
   if (!api?.openName) return DEFAULT_SCENE_NAME;
   try {
     const open = await api.openName();
-    if (open.problem)
+    if (open.problem) {
+      console.warn(`[scene] ${open.problem}`);
       appendConsoleLog(getConsoleLog(), { level: 'warn', source: 'file', message: open.problem });
+    }
     return open.name;
   } catch (e) {
     console.warn('[scene] could not read the open scene; opening main', e);
