@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import type { RecordingInfo } from '../../../shared/capture';
 import type { ProjectTreeEntry } from '../../../shared/project-tree';
-import { projectTreeRows, recordingRows, type TreeContext } from './project-model';
+import {
+  RECORDINGS_FOLDER,
+  breadcrumb,
+  folderItems,
+  folderRows,
+  formatModified,
+  itemAction,
+  moveSelection,
+  recordingItems,
+  resolveFolder,
+  visibleItems,
+  type ItemContext,
+} from './project-model';
 
 const fn = (id: string, sketch: string, file: string) => ({
   id,
@@ -8,10 +21,15 @@ const fn = (id: string, sketch: string, file: string) => ({
   sketch,
   file,
 });
-const dir = (path: string): ProjectTreeEntry => ({ path, kind: 'dir', bytes: 0 });
-const file = (path: string): ProjectTreeEntry => ({ path, kind: 'file', bytes: 1 });
+const dir = (path: string): ProjectTreeEntry => ({ path, kind: 'dir', bytes: 0, mtimeMs: 5 });
+const file = (path: string, mtimeMs = 7): ProjectTreeEntry => ({
+  path,
+  kind: 'file',
+  bytes: 1,
+  mtimeMs,
+});
 
-const ctx = (over: Partial<TreeContext> = {}): TreeContext => ({
+const ctx = (over: Partial<ItemContext> = {}): ItemContext => ({
   functions: [
     fn('a', 'default', 'acceleration.glsl'),
     fn('b', 'vfx-pointcloud', 'update.glsl'),
@@ -22,8 +40,16 @@ const ctx = (over: Partial<TreeContext> = {}): TreeContext => ({
   errorIds: ['b'],
   sceneName: 'main',
   projectName: 'Sample',
-  collapsed: new Set(),
   ...over,
+});
+
+const rec = (name: string, durationMs = 2500): RecordingInfo => ({
+  file: name,
+  bytes: 1,
+  frames: 3,
+  durationMs,
+  modifiedAt: 42,
+  recovered: false,
 });
 
 const entries: ProjectTreeEntry[] = [
@@ -32,6 +58,9 @@ const entries: ProjectTreeEntry[] = [
   dir('default'),
   file('default/acceleration.glsl'),
   dir('Zed'),
+  dir('Zed/inner'),
+  dir('Zed/inner/deepest'),
+  file('Zed/inner/pic.PNG'),
   dir('vfx-pointcloud'),
   file('vfx-pointcloud/update.glsl'),
   dir('scenes'),
@@ -42,115 +71,278 @@ const entries: ProjectTreeEntry[] = [
   file('sdf/unused.glsl'),
   dir('luts'),
   file('luts/warm.cube'),
-  file('default/deep.cube'),
+  file('Zed/inner/deep.cube'),
+  file('default/take.rrclip'),
   file('Readme.md'),
 ];
 
-describe('projectTreeRows (PJ03 Project panel)', () => {
-  it('sorts folders first then files, each by name ignoring case, nested by depth', () => {
-    const rows = projectTreeRows(entries, ctx());
+const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+const item = (path: string) =>
+  folderItems(entries, parentOf(path), ctx(), []).find((r) => r.path === path)!;
+
+describe('folderRows (PB01 folder tree)', () => {
+  it('the project root, then folders only (no files), nested and sorted by name ignoring case, then the Recordings virtual folder', () => {
+    const rows = folderRows(entries, { projectName: 'Sample', collapsed: new Set() });
     expect(rows.map((r) => `${r.depth}:${r.path}`)).toEqual([
-      '0:default',
-      '1:default/acceleration.glsl',
-      '1:default/deep.cube',
-      '0:luts',
-      '1:luts/warm.cube',
-      '0:scenes',
-      '1:scenes/main.scene.json',
-      '1:scenes/other.scene.json',
-      '0:sdf',
-      '1:sdf/sphere.glsl',
-      '1:sdf/unused.glsl',
-      '0:vfx-pointcloud',
-      '1:vfx-pointcloud/update.glsl',
-      '0:Zed',
-      '0:notes.txt',
-      '0:project.json',
-      '0:Readme.md',
+      '0:',
+      '1:default',
+      '1:luts',
+      '1:scenes',
+      '1:sdf',
+      '1:vfx-pointcloud',
+      '1:Zed',
+      '2:Zed/inner',
+      '3:Zed/inner/deepest',
+      `0:${RECORDINGS_FOLDER}`,
     ]);
+    expect(rows[0]).toMatchObject({ name: 'Sample', hasChildren: true, expanded: true });
+    expect(rows.find((r) => r.path === 'default')).toMatchObject({ hasChildren: false });
+    expect(rows.find((r) => r.path === 'Zed')).toMatchObject({ hasChildren: true, expanded: true });
+    expect(rows.at(-1)).toMatchObject({ name: 'Recordings (app data)', virtual: true });
   });
 
-  it('shader rows carry their function with active, unsaved and compile-error marks', () => {
-    const rows = projectTreeRows(entries, ctx());
-    const by = (p: string) => rows.find((r) => r.path === p)!;
-    expect(by('default/acceleration.glsl')).toMatchObject({
+  it('a collapsed folder hides its subfolders and says so; the root without a name is "Project"', () => {
+    const rows = folderRows(entries, { projectName: null, collapsed: new Set(['Zed']) });
+    expect(rows[0]!.name).toBe('Project');
+    expect(rows.find((r) => r.path === 'Zed')).toMatchObject({ expanded: false });
+    expect(rows.some((r) => r.path.startsWith('Zed/'))).toBe(false);
+  });
+
+  it('a folder whose parent is not listed (a cap cut it) hangs off the root', () => {
+    const rows = folderRows([dir('gone/x')], { projectName: 'P', collapsed: new Set() });
+    expect(rows.map((r) => r.path)).toEqual(['', 'gone/x', RECORDINGS_FOLDER]);
+  });
+});
+
+describe('folderItems (PB01 contents of the selected folder)', () => {
+  it('direct children only: folders first, then files, each by name ignoring case', () => {
+    expect(folderItems(entries, '', ctx(), []).map((r) => r.path)).toEqual([
+      'default',
+      'luts',
+      'scenes',
+      'sdf',
+      'vfx-pointcloud',
+      'Zed',
+      'notes.txt',
+      'project.json',
+      'Readme.md',
+    ]);
+    expect(folderItems(entries, 'default', ctx(), []).map((r) => r.name)).toEqual([
+      'acceleration.glsl',
+      'take.rrclip',
+    ]);
+    expect(folderItems(entries, 'Zed', ctx(), []).map((r) => r.path)).toEqual(['Zed/inner']);
+  });
+
+  it('items carry kind, path, folder, type and the modified time', () => {
+    expect(item('default')).toMatchObject({ kind: 'dir', folder: '', inert: false, mtimeMs: 5 });
+    expect(item('notes.txt')).toMatchObject({
+      kind: 'other',
+      assetType: 'other',
+      folder: '',
+      mtimeMs: 7,
+    });
+  });
+
+  it('shader items carry their function with active, unsaved and compile-error marks', () => {
+    expect(item('default/acceleration.glsl')).toMatchObject({
       kind: 'shader',
+      assetType: 'shader',
       functionId: 'a',
       active: false,
       dirty: true,
       error: false,
       inert: false,
     });
-    expect(by('vfx-pointcloud/update.glsl')).toMatchObject({
+    expect(item('vfx-pointcloud/update.glsl')).toMatchObject({
       functionId: 'b',
       active: true,
       dirty: false,
       error: true,
     });
-    expect(by('sdf/sphere.glsl')).toMatchObject({ kind: 'sdf', functionId: 's', label: 'SDF' });
+    expect(item('sdf/sphere.glsl')).toMatchObject({
+      kind: 'sdf',
+      assetType: 'sdf',
+      functionId: 's',
+    });
     // an SDF file no scene uses has no editable function: listed, greyed
-    expect(by('sdf/unused.glsl')).toMatchObject({ kind: 'sdf', inert: true });
-    expect(by('sdf/unused.glsl').reason).toMatch(/does not use/); // RV01: the tooltip says why
-    expect(by('sdf/unused.glsl').functionId).toBeUndefined();
+    expect(item('sdf/unused.glsl')).toMatchObject({ kind: 'sdf', inert: true });
+    expect(item('sdf/unused.glsl').reason).toMatch(/does not use/); // RV01: the tooltip says why
+    expect(item('sdf/unused.glsl').functionId).toBeUndefined();
   });
 
   it('marks the open scene; other scenes and project.json open nothing; project.json shows the name', () => {
-    const rows = projectTreeRows(entries, ctx());
-    const by = (p: string) => rows.find((r) => r.path === p)!;
-    expect(by('scenes/main.scene.json')).toMatchObject({ kind: 'scene', open: true, inert: true });
-    expect(by('scenes/other.scene.json')).toMatchObject({ open: false, inert: true });
-    expect(by('scenes/other.scene.json').reason).toMatch(/another scene is not available yet/);
-    expect(by('project.json')).toMatchObject({
+    expect(item('scenes/main.scene.json')).toMatchObject({
+      kind: 'scene',
+      assetType: 'scene',
+      open: true,
+      inert: true,
+    });
+    expect(item('scenes/other.scene.json')).toMatchObject({ open: false, inert: true });
+    expect(item('scenes/other.scene.json').reason).toMatch(/another scene is not available yet/);
+    expect(item('project.json')).toMatchObject({
       kind: 'project',
+      assetType: 'other',
       projectName: 'Sample',
       inert: true,
     });
   });
 
-  it('LUTs load only one level under the root (the path grade.lut accepts); others are greyed; unknown files are greyed', () => {
-    const rows = projectTreeRows(entries, ctx());
-    const by = (p: string) => rows.find((r) => r.path === p)!;
-    expect(by('luts/warm.cube')).toMatchObject({
+  it('LUTs load only one level under the root; deeper ones, images, project recordings and unknown files are greyed with a reason', () => {
+    expect(item('luts/warm.cube')).toMatchObject({
       kind: 'lut',
+      assetType: 'lut',
       lutPath: 'luts/warm.cube',
       inert: false,
     });
-    expect(by('notes.txt')).toMatchObject({ kind: 'other', inert: true });
-    expect(by('notes.txt').reason).toBeTruthy();
-    const deep = projectTreeRows([dir('a'), dir('a/b'), file('a/b/x.cube')], ctx()).find(
-      (r) => r.path === 'a/b/x.cube',
-    );
-    expect(deep).toMatchObject({ kind: 'lut', inert: true });
-    expect(deep!.reason).toMatch(/one folder under the project/); // RV01
+    expect(item('Zed/inner/deep.cube')).toMatchObject({ kind: 'lut', inert: true });
+    expect(item('Zed/inner/deep.cube').reason).toMatch(/one folder under the project/); // RV01
+    expect(item('Zed/inner/pic.PNG')).toMatchObject({
+      kind: 'image',
+      assetType: 'image',
+      inert: true,
+    });
+    expect(item('Zed/inner/pic.PNG').reason).toBeTruthy();
+    expect(item('default/take.rrclip')).toMatchObject({ kind: 'recording', inert: true });
+    expect(item('default/take.rrclip').reason).toBeTruthy();
+    expect(item('notes.txt')).toMatchObject({ kind: 'other', inert: true });
+    expect(item('notes.txt').reason).toBeTruthy();
   });
 
-  it('a collapsed folder hides its children and says so', () => {
-    const rows = projectTreeRows(entries, ctx({ collapsed: new Set(['default', 'sdf']) }));
-    expect(rows.find((r) => r.path === 'default')).toMatchObject({ kind: 'dir', expanded: false });
-    expect(rows.some((r) => r.path.startsWith('default/') || r.path.startsWith('sdf/'))).toBe(
-      false,
-    );
-    expect(rows.find((r) => r.path === 'luts')?.expanded).toBe(true);
+  it('the Recordings virtual folder lists the app-data recordings', () => {
+    const items = folderItems(entries, RECORDINGS_FOLDER, ctx(), [
+      rec('b.rrclip'),
+      rec('a.rrclip', 1000),
+    ]);
+    expect(items.map((r) => r.name)).toEqual(['a.rrclip', 'b.rrclip']);
+    expect(items[0]).toMatchObject({
+      kind: 'recording',
+      assetType: 'recording',
+      folder: RECORDINGS_FOLDER,
+      recordingFile: 'a.rrclip',
+      detail: 'Recording, 1.0 s',
+      mtimeMs: 42,
+      inert: true,
+    });
+    expect(items[0]!.reason).toBeTruthy();
   });
 
-  it('an entry whose parent is not listed (a cap cut it) hangs off the root', () => {
-    expect(projectTreeRows([file('gone/x.txt')], ctx()).map((r) => r.path)).toEqual(['gone/x.txt']);
+  it('an entry whose parent is not listed hangs off the root', () => {
+    expect(folderItems([file('gone/x.txt')], '', ctx(), []).map((r) => r.path)).toEqual([
+      'gone/x.txt',
+    ]);
   });
 });
 
-describe('recordingRows', () => {
-  it('rows carry the file and the length', () => {
+describe('visibleItems (PB01 search + type filter)', () => {
+  it('no query, no filter = the folder contents', () => {
+    expect(visibleItems(entries, { folder: 'sdf', query: '', filter: 'all' }, ctx(), [])).toEqual(
+      folderItems(entries, 'sdf', ctx(), []),
+    );
+  });
+
+  it('a type filter alone keeps the folder but only that type (folders hidden)', () => {
+    const r = visibleItems(entries, { folder: 'Zed/inner', query: '', filter: 'lut' }, ctx(), []);
+    expect(r.map((x) => x.path)).toEqual(['Zed/inner/deep.cube']);
     expect(
-      recordingRows([
-        {
-          file: 'r.rrclip',
-          bytes: 1,
-          frames: 3,
-          durationMs: 2500,
-          modifiedAt: 0,
-          recovered: false,
-        },
-      ]),
-    ).toEqual([{ name: 'r.rrclip', kind: 'Recording, 2.5 s', value: 'r.rrclip' }]);
+      visibleItems(entries, { folder: '', query: '', filter: 'other' }, ctx(), []).map(
+        (x) => x.path,
+      ),
+    ).toEqual(['notes.txt', 'project.json', 'Readme.md']);
+  });
+
+  it('a query searches names across the whole project and the recordings, ignoring case; results keep their folder', () => {
+    const r = visibleItems(entries, { folder: 'luts', query: '  DEEP ', filter: 'all' }, ctx(), [
+      rec('deep-take.rrclip'),
+    ]);
+    // folders and files whose name contains "deep", sorted by name, then by folder
+    expect(r.map((x) => x.path)).toEqual([
+      `${RECORDINGS_FOLDER}/deep-take.rrclip`,
+      'Zed/inner/deep.cube',
+      'Zed/inner/deepest',
+    ]);
+    expect(r.map((x) => x.folder)).toEqual([RECORDINGS_FOLDER, 'Zed/inner', 'Zed/inner']);
+    const same = visibleItems(entries, { folder: '', query: 'update', filter: 'all' }, ctx(), []);
+    expect(same.map((x) => x.path)).toEqual(['vfx-pointcloud/update.glsl']);
+  });
+
+  it('query + filter: only that type, folders left out', () => {
+    const r = visibleItems(entries, { folder: '', query: 'glsl', filter: 'shader' }, ctx(), []);
+    expect(r.map((x) => x.path)).toEqual([
+      'default/acceleration.glsl',
+      'vfx-pointcloud/update.glsl',
+    ]);
+    const recs = visibleItems(entries, { folder: '', query: 'take', filter: 'recording' }, ctx(), [
+      rec('take2.rrclip'),
+    ]);
+    expect(recs.map((x) => x.name)).toEqual(['take.rrclip', 'take2.rrclip']);
+    expect(
+      visibleItems(entries, { folder: '', query: 'e', filter: 'scene' }, ctx(), []).map(
+        (x) => x.path,
+      ),
+    ).toEqual(['scenes/main.scene.json', 'scenes/other.scene.json']);
+  });
+});
+
+describe('breadcrumb / resolveFolder', () => {
+  it('the project, then each folder segment, each with its own path', () => {
+    expect(breadcrumb('Zed/inner/deepest', 'Sample')).toEqual([
+      { path: '', name: 'Sample' },
+      { path: 'Zed', name: 'Zed' },
+      { path: 'Zed/inner', name: 'inner' },
+      { path: 'Zed/inner/deepest', name: 'deepest' },
+    ]);
+    expect(breadcrumb('', null)).toEqual([{ path: '', name: 'Project' }]);
+    expect(breadcrumb(RECORDINGS_FOLDER, 'Sample')).toEqual([
+      { path: RECORDINGS_FOLDER, name: 'Recordings (app data)' },
+    ]);
+  });
+
+  it('a folder that is no longer listed falls back to the nearest listed parent', () => {
+    expect(resolveFolder(entries, 'Zed/inner')).toBe('Zed/inner');
+    expect(resolveFolder(entries, 'Zed/gone/deeper')).toBe('Zed');
+    expect(resolveFolder(entries, 'nope')).toBe('');
+    expect(resolveFolder(entries, RECORDINGS_FOLDER)).toBe(RECORDINGS_FOLDER);
+  });
+});
+
+describe('itemAction (the one activation seam: click / Enter now, double-click / drag later)', () => {
+  it('folder = open it, editable shader = show its function, loadable LUT = load it, the rest = nothing', () => {
+    expect(itemAction(item('default'))).toEqual({ kind: 'open-folder', path: 'default' });
+    expect(itemAction(item('sdf/sphere.glsl'))).toEqual({ kind: 'select-function', id: 's' });
+    expect(itemAction(item('luts/warm.cube'))).toEqual({
+      kind: 'load-lut',
+      path: 'luts/warm.cube',
+    });
+    expect(itemAction(item('Zed/inner/deep.cube'))).toBeNull();
+    expect(itemAction(item('scenes/main.scene.json'))).toBeNull();
+    expect(itemAction(recordingItems([rec('a.rrclip')])[0]!)).toBeNull();
+  });
+});
+
+describe('moveSelection (keyboard in the contents)', () => {
+  it('left / right step by one, up / down by a row of tiles, clamped; nothing selected starts at the first', () => {
+    expect(moveSelection(-1, 'ArrowDown', 3, 7)).toBe(0);
+    expect(moveSelection(-1, 'ArrowRight', 3, 7)).toBe(0);
+    expect(moveSelection(1, 'ArrowRight', 3, 7)).toBe(2);
+    expect(moveSelection(1, 'ArrowLeft', 3, 7)).toBe(0);
+    expect(moveSelection(0, 'ArrowLeft', 3, 7)).toBe(0);
+    expect(moveSelection(1, 'ArrowDown', 3, 7)).toBe(4);
+    expect(moveSelection(5, 'ArrowDown', 3, 7)).toBe(6);
+    expect(moveSelection(4, 'ArrowUp', 3, 7)).toBe(1);
+    expect(moveSelection(1, 'ArrowUp', 3, 7)).toBe(0);
+    expect(moveSelection(6, 'ArrowRight', 3, 7)).toBe(6);
+    expect(moveSelection(2, 'Home', 3, 7)).toBe(0);
+    expect(moveSelection(2, 'End', 3, 7)).toBe(6);
+    // the list view is one column
+    expect(moveSelection(2, 'ArrowDown', 1, 7)).toBe(3);
+    expect(moveSelection(0, 'ArrowDown', 3, 0)).toBe(-1);
+  });
+});
+
+describe('formatModified', () => {
+  it('local date and minutes', () => {
+    expect(formatModified(new Date(2026, 10, 30, 9, 5).getTime())).toBe('2026-11-30 09:05');
+    expect(formatModified(undefined)).toBe('');
   });
 });

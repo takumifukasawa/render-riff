@@ -54,6 +54,18 @@
      --vj-panel and --vj-panel-header (styles/contrast.test.ts) */
   --vj-play-tint: #10233a;
   --vj-play-frame: #3b82f6;
+
+  /* PB01: Project panel asset type colours (the icon and the thin strip under it; UE5's asset
+     colour bar). Non-text, >= 3:1 on --vj-panel, --vj-panel-header and --vj-control-bg
+     (styles/contrast.test.ts). One place maps type -> colour / icon: project/asset-types.tsx. */
+  --vj-asset-shader: #60a5fa;
+  --vj-asset-sdf: #2dd4bf;
+  --vj-asset-scene: #fbbf24;
+  --vj-asset-recording: #f87171;
+  --vj-asset-lut: #c084fc;
+  --vj-asset-image: #a3e635;
+  --vj-asset-other: #9ca3af;
+  --vj-asset-folder: #d6b370;
 }
 
 @theme inline {
