@@ -181,7 +181,8 @@ test('fallback blit: a post pass that throws is disabled and the chain still pro
   const chip = hook.editor.getByTestId('header').getByTestId('chip-gpu');
   for (const name of ['show', 'production'] as const)
     await withLayout(hook.editor, name, async () => {
-      await expect(chip, name).toHaveText('Pass disabled: grade');
+      // UI12: the chip may be shortened to "Pass disabled" in a narrow header; the tooltip has the full text
+      await expect(chip, name).toHaveAttribute('data-tip', /^Pass disabled: grade/);
       await expect(chip, name).toHaveAttribute('data-tone', 'error');
       await expect(chip, name).toHaveAttribute('data-tip', /fallback blit/);
     });

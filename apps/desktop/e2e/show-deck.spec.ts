@@ -270,8 +270,9 @@ test('V02: no developer readouts in Show; Production keeps them', async ({ hook 
   // what a performer needs stays: recording (start / stop, elapsed) here, the iPhone link in the header
   await expect(bar.getByRole('button', { name: /^(Record|Stop rec)$/ })).toBeVisible();
   await expect(bar.locator('[data-slot="rec-elapsed"]')).toBeVisible();
-  await expect(editor.getByTestId('chip-iphone')).toHaveText(/^iPhone: /);
-  await expect(editor.getByTestId('chip-source')).toHaveText(/^Source: /);
+  // UI12: a narrow header shortens a chip to its label; the full text is its tooltip
+  await expect(editor.getByTestId('chip-iphone')).toHaveAttribute('data-tip', /^iPhone: /);
+  await expect(editor.getByTestId('chip-source')).toHaveAttribute('data-tip', /^Source: /);
   await toLayout(editor, 'production');
   try {
     await expect(status).toHaveText(/fps · [\d,]+ particles/);

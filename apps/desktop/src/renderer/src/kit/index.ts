@@ -17,6 +17,7 @@ export { Section, type SectionProps } from './Section';
 export { ListRow, ListBox, type ListRowProps, type ListBoxProps } from './ListRow';
 export { Spinbutton, type SpinbuttonProps } from './Spinbutton';
 export { Dialog, DialogContainer, type DialogProps } from './Dialog';
+export { ChipRow, type ChipRowItem, type ChipRowProps } from './ChipRow';
 export { Chip, type ChipProps, type ChipTone } from './Chip';
 export { rectOf, useOutsidePress, usePopupPosition } from './use-popup';
 export { pointRect } from './position';

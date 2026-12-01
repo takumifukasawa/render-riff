@@ -49,7 +49,7 @@ export type StableBlock = {
   /** Where `data-force` goes for hover / focus-visible (default: the items). */
   force?: string;
   /** A frame size of a screen block (`rr-gallery-frame[data-size]`); parts use the part frame. */
-  frame?: 'bar' | 'strip' | 'panel' | 'wide' | 'dialog';
+  frame?: 'bar' | 'strip' | 'tight' | 'narrow' | 'panel' | 'wide' | 'dialog';
   /** Puts `text` into a store the real panel reads (screens); runs before the measure. */
   apply?: (text: string, state: StableState) => void | Promise<void>;
   /** A dialog block needs its frame as the dialog container. */

@@ -11,6 +11,24 @@ import { failureStatus } from '../ui/FailureControl';
 export type ChipTone = 'idle' | 'ok' | 'warn' | 'error';
 export type Chip = { text: string; tone: ChipTone; detail?: string };
 
+/**
+ * UI12: the chip shortened to its label, for a header too narrow for the full text (the state
+ * colour stays; the full text is the tooltip). "MIDI: unavailable" -> "MIDI", "Output: beside
+ * editor · windowed · 120 fps" -> "Output", "Pass disabled: bloom" -> "Pass disabled", a text with
+ * no label ("Edit", "Last good not restored") stays whole.
+ */
+export function shortChipText(text: string): string {
+  const i = text.indexOf(': ');
+  return i > 0 ? text.slice(0, i) : text;
+}
+
+/** Hide order of the chips when even the short labels do not fit: a fault stays longest, then by
+ * importance during a show (what plays, the source, MIDI, the output, the phone). */
+export const CHIP_RANK = { play: 5, source: 4, midi: 3, output: 2, iphone: 1, gpu: 6 } as const;
+const TONE_RANK: Record<ChipTone, number> = { idle: 0, ok: 0, warn: 1, error: 2 };
+export const chipRank = (id: keyof typeof CHIP_RANK, tone: ChipTone): number =>
+  TONE_RANK[tone] * 10 + CHIP_RANK[id];
+
 /** A piece of a chip's text; `rate` = the digits of a "N fps" rate (they tick with the HUD). */
 export type ChipPart = { text: string; rate: boolean };
 

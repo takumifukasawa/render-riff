@@ -170,6 +170,10 @@
   --vj-size-select: 10rem;
   --vj-size-select-narrow: 4.5rem;
   --vj-size-slot-name: 6rem;
+  /* the room a ChipRow keeps at least: its More button */
+  --vj-size-chip-row-min: 5rem;
+  /* ... and the room it asks for first: the shortened chips of the header */
+  --vj-size-chip-row: 17rem;
   --vj-size-tile-h: 6rem;
   --vj-size-tab-max: 12rem;
   --vj-size-slot-time: 11rem;

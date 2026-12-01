@@ -143,6 +143,9 @@ test('design reference: every editor screen (real component, fixture data) match
       'notice-ask',
       'show-deck',
       'header-show',
+      'header-tight',
+      'header-narrow',
+      'header-narrow-failure',
     ])
       expect(frames, must).toContain(`screen-${must}-frame`);
     await blurPage(g);

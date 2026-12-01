@@ -194,6 +194,29 @@ export const SCREEN_BLOCKS: StableBlock[] = [
       <Header layout="production" projectName="Fixture project" hud={hudFixture(c.text)} />
     ),
   },
+  ...(['tight', 'narrow'] as const).map((frame): StableBlock => ({
+    // UI12: the same text changes in a header that has to shorten its chips / move them into More
+    id: `screen-header-${frame}`,
+    title: `Header: ${frame} frame`,
+    frame,
+    texts: [TEXT_SHORT, ...NAMES.slice(1)],
+    states: POINTER,
+    items: '.rr-header > *, .rr-header-end > *, .rr-header [role="status"] > *',
+    force: BUTTONS,
+    render: (c) => <Header layout="production" projectName={c.text} />,
+  })),
+  {
+    id: 'screen-header-narrow-failure',
+    title: 'Header: narrow frame, failure chips',
+    frame: 'narrow',
+    texts: ['bloom', '', TEXT_LONG, TEXT_UNBROKEN, TEXT_JAPANESE],
+    states: POINTER,
+    items: '.rr-header > *, .rr-header-end > *, .rr-header [role="status"] > *',
+    force: BUTTONS,
+    render: (c) => (
+      <Header layout="production" projectName="Fixture project" hud={hudFixture(c.text)} />
+    ),
+  },
   ...(['error', 'ask'] as const).map((kind): StableBlock => ({
     id: `screen-notice-${kind}`,
     title: `Notice strip: ${kind}`,

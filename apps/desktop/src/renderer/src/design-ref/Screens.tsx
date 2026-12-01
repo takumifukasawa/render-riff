@@ -65,7 +65,7 @@ export type Screen = {
   id: string;
   title: string;
   note: string;
-  size: 'bar' | 'strip' | 'panel' | 'wide' | 'dialog';
+  size: 'bar' | 'strip' | 'tight' | 'narrow' | 'panel' | 'wide' | 'dialog';
   render: (f: Fixtures) => ReactNode;
   /** The screen draws a dialog: it needs its frame as the dialog's container. */
   dialog?: boolean;
@@ -101,6 +101,29 @@ export const SCREENS: Screen[] = [
     note: 'Large targets, project name.',
     size: 'strip',
     render: () => <Header layout="show" projectName="Fixture project" />,
+  },
+  {
+    id: 'header-tight',
+    title: 'Header: 992 px wide',
+    note: 'UI12: the chips shorten to their label (state colour, full text in the tooltip); the header stays one row.',
+    size: 'tight',
+    render: () => <Header layout="production" projectName="Fixture project" />,
+  },
+  {
+    id: 'header-narrow',
+    title: 'Header: 760 px wide',
+    note: 'UI12: the chips that do not fit are in the More menu; the transport stays.',
+    size: 'narrow',
+    render: () => <Header layout="production" projectName="Fixture project" />,
+  },
+  {
+    id: 'header-narrow-failure',
+    title: 'Header: 760 px wide, failure chips',
+    note: 'UI12: a fault stays visible, the rest is in More (the button takes the worst tone).',
+    size: 'narrow',
+    render: () => (
+      <Header layout="production" projectName="Fixture project" hud={hudFixture('bloom')} />
+    ),
   },
   {
     id: 'notice-error',
