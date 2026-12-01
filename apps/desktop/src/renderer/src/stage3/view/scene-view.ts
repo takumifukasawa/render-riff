@@ -185,6 +185,8 @@ export function lookFreeCamera(
 export function sceneFrameCamera(
   cam: CameraFrame,
   cameras?: SceneFrameCameraView[],
+  docSeq?: number | null,
+  inputSeq?: number | null,
 ): SceneFrameCamera {
   const out: SceneFrameCamera = {
     view: Array.from(cam.view),
@@ -193,6 +195,8 @@ export function sceneFrameCamera(
     height: cam.outputHeight,
   };
   if (cameras) out.cameras = cameras;
+  if (typeof docSeq === 'number') out.docSeq = docSeq;
+  if (typeof inputSeq === 'number') out.inputSeq = inputSeq;
   return out;
 }
 
@@ -226,6 +230,14 @@ export function createSceneCamera(): SceneCamera {
   return { free: createFreeCamera(defaultSceneCameraState()), framed: false };
 }
 
+/**
+ * RF02: after an edit of the scene document or a camera input, the view renders every frame (rate
+ * divisor 1) for this long, so a gizmo drag / orbit shows each step on the next frame instead of
+ * the next frame of the divisor's cadence (default 2: on a 60 Hz output the picture came every
+ * 33 ms while the editor's gizmo overlay moved at once). Idle, the view is back at its divisor.
+ */
+export const SCENE_BOOST_MS = 400;
+
 export interface SceneViewDeps {
   host: RenderHost;
   surfaces: SceneSurfaces;
@@ -238,6 +250,12 @@ export interface SceneViewDeps {
   settings?: Partial<SceneViewSettings>;
   /** G401: the scene's cameras of this frame (sent with each tab frame). */
   cameras?: () => SceneFrameCameraView[];
+  /** RF02: the editor's scene batch applied now (sent with each tab frame; null = none yet). */
+  docSeq?: () => number | null;
+  /** RF02: editor `scene.input` messages handled so far (sent with each tab frame; null = unknown). */
+  inputSeq?: () => number | null;
+  /** Wall clock for the boost (ms; default performance.now; tests pass a fake). */
+  now?: () => number;
 }
 
 export interface SceneView {
@@ -246,6 +264,10 @@ export interface SceneView {
   setSettings(patch: Partial<SceneViewSettings>): SceneViewSettings;
   /** Camera input from the scene tab / monitor (protocol `scene.input`). */
   input(i: Stage3Input): void;
+  /** RF02: render every frame for SCENE_BOOST_MS (the scene document or the camera changed). */
+  boost(): void;
+  /** RF02: the rate divisor in force now (the setting, or 1 while boosted). */
+  divisor(): number;
   /** SC08: the tab / monitor surfaces changed (both null = the caller disposes instead). */
   setSurfaces(surfaces: SceneSurfaces): void;
   /** V402: what the View Mode + Show Flags make this view run (cached per settings change). */
@@ -281,7 +303,14 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     /** Tab only: base resolution (tab aspect fitted into the preset) and render size (x scale). */
     tabResolution: { width: 1, height: 1 } as Size,
     tabRender: { width: 1, height: 1 } as Size,
+    /** RF02: boosted (divisor 1) until this `now()`. */
+    boostUntil: -Infinity,
   };
+  const now = d.now ?? (() => performance.now());
+  const boost = () => {
+    s.boostUntil = now() + SCENE_BOOST_MS;
+  };
+  const divisorNow = () => (now() < s.boostUntil ? 1 : s.settings.divisor);
   const camera = d.camera ?? createSceneCamera();
   const free = camera.free;
 
@@ -376,13 +405,15 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     // the monitor too while the tab is the main target (letterboxed present, no second render)
     monitor: () => (s.mirror && s.inputs ? canvasTargetTexture(s.mirror, d.host) : null),
     afterSubmit: () =>
-      s.surfaces.tab?.onFrame(s.cam ? sceneFrameCamera(s.cam, d.cameras?.()) : null),
+      s.surfaces.tab?.onFrame(
+        s.cam ? sceneFrameCamera(s.cam, d.cameras?.(), d.docSeq?.(), d.inputSeq?.()) : null,
+      ),
     camera: () => s.inputs,
     get scale() {
       return s.settings.scale;
     },
     get divisor() {
-      return s.settings.divisor;
+      return divisorNow();
     },
     // V402: View Mode + Show Flags (the game view never reads these)
     get exclude() {
@@ -416,7 +447,10 @@ export function createSceneView(d: SceneViewDeps): SceneView {
       return s.settings;
     },
     plan,
+    boost,
+    divisor: divisorNow,
     input: (i) => {
+      boost();
       if (i.kind === 'look') lookFreeCamera(free, i);
       else applyFreeCameraInput(free, i, () => void frame());
     },

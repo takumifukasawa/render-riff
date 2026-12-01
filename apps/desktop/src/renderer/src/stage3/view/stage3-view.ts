@@ -257,6 +257,8 @@ export interface Stage3ViewOptions {
    * (scene/scene-systems.ts). Absent = no meshes, every system on.
    */
   scene?: () => SceneSystemsSource | null;
+  /** RF02: editor `scene.input` messages handled so far (the Scene view tab frames carry it). */
+  sceneInputs?: () => number;
   /** T414: the applied `surface()` pipeline on a device (null / absent = built-in material). */
   surface?: (device: GPUDevice) => GPURenderPipeline | null;
   /** T414: a light intensity given as `{ param }` (absent / undefined = 1). */
@@ -695,6 +697,8 @@ export function setSceneSurfacesStage3View(
     game: () => self.inputs,
     capturePose: () => capturePoseCameraRig(self.rig),
     settings,
+    docSeq: () => self.o.scene?.()?.seq ?? null,
+    inputSeq: () => self.o.sceneInputs?.() ?? null,
     cameras: () => {
       const out: SceneFrameCameraView[] = [...self.cameras.views].map(([id, v]) => ({
         id,

@@ -29,6 +29,8 @@ export interface SceneSystemsSource {
   scene: Scene;
   runtime: Scene;
   revision: number;
+  /** RF02: the last editor batch applied (null / absent: none yet). */
+  seq?: number | null;
   /** `none` = no scene received yet (everything on). */
   source: string;
 }

@@ -188,6 +188,36 @@ describe('pilot (G401)', () => {
     vi.useRealTimers();
   });
 
+  it('RF02: a gesture commits on a frame that handled its last input, not on an earlier one', () => {
+    const { store, pilot } = setup();
+    let sentCount = 0;
+    pilot.deps.sent = () => sentCount; // (Required<PilotDeps>: replaced in place)
+    startPilot(pilot, 'vc');
+    const undo0 = store.doc.undo.length;
+    navPilot(pilot, 'press');
+    sentCount = 5; // five drag steps sent
+    framePilot(pilot, { ...camAt([0.3, 1, 4], [0.3, 1, 0]), inputSeq: 3 });
+    navPilot(pilot, 'release');
+    // a frame rendered after the release but before inputs 4 and 5 arrived: shown, not committed
+    framePilot(pilot, { ...camAt([0.4, 1, 4], [0.4, 1, 0]), inputSeq: 4 });
+    expect(editorSceneBusy(store)).toBe(true);
+    expect(r6(tOf(store, 'vc').t)).toEqual([0.4, 1, 4]);
+    framePilot(pilot, { ...camAt([0.5, 1, 4], [0.5, 1, 0]), inputSeq: 5 });
+    expect(editorSceneBusy(store)).toBe(false);
+    expect(store.doc.undo.length).toBe(undo0 + 1);
+    expect(r6(tOf(store, 'vc').t)).toEqual([0.5, 1, 4]);
+    // an output that never catches up (reloaded: its count restarted): the timeout commits
+    navPilot(pilot, 'press');
+    sentCount = 9;
+    framePilot(pilot, { ...camAt([0.7, 1, 4], [0.7, 1, 0]), inputSeq: 1 });
+    navPilot(pilot, 'release');
+    framePilot(pilot, { ...camAt([0.8, 1, 4], [0.8, 1, 0]), inputSeq: 2 });
+    expect(editorSceneBusy(store)).toBe(true);
+    vi.advanceTimersByTime(600);
+    expect(store.doc.undo.length).toBe(undo0 + 2);
+    vi.useRealTimers();
+  });
+
   it('wheel steps form one gesture ended by the quiet time; an unchanged pose records nothing', () => {
     const { store, pilot } = setup();
     startPilot(pilot, 'vc');

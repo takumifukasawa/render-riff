@@ -301,6 +301,10 @@ describe('scene tab stream (SC08)', () => {
     expect(readSceneFrameCamera({ ...cam, width: 0 })).toBeNull();
     expect(readSceneFrameCamera('x')).toBeNull();
     expect(readSceneFrameCamera(cam)).toEqual(cam);
+    // RF02: the batch the frame shows (an integer; anything else is dropped, the frame stays)
+    expect(readSceneFrameCamera({ ...cam, docSeq: 12 })).toEqual({ ...cam, docSeq: 12 });
+    expect(readSceneFrameCamera({ ...cam, docSeq: 1.5 })).toEqual(cam);
+    expect(readSceneFrameCamera({ ...cam, docSeq: '3' })).toEqual(cam);
     // G401: the cameras of the frame; a malformed entry is dropped, the frame stays
     const v = { id: 'vc', c2w: id, proj: id, live: true };
     expect(

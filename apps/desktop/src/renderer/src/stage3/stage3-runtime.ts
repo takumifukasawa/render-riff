@@ -117,6 +117,8 @@ export interface Stage3RuntimeDeps {
   sceneSettings?: () => SceneViewSettings;
   /** SC02: the scene this window renders (the engine service's scene mirror). */
   scene?: () => SceneSystemsSource | null;
+  /** RF02: `scene.input` messages the editor sent that were handled so far (sent with each tab frame). */
+  sceneInputs?: () => number;
   /** T414: the applied `surface()` pipeline on a device (null = built-in material). */
   surface?: (device: GPUDevice) => GPURenderPipeline | null;
   /** T416: the applied `map(p)` pipeline of an SDF map file (null = not compiled yet). */
@@ -148,6 +150,8 @@ export interface Stage3Runtime {
   /** Input from the scene tab / monitor (protocol `scene.input`): its camera, and C / B / O. */
   sceneInput(i: Stage3Input): void;
   setSceneSettings(s: SceneViewSettings): void;
+  /** RF02: the scene document changed: the Scene view renders every frame for a moment. */
+  boostScene(): void;
   setOrientationMode(m: OrientationMode): void;
   fieldAction(a: FieldAction): void;
   reanchorFree(): void;
@@ -193,6 +197,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     // Input arrives as `stage3.input` messages (the UI binds the DOM, see attachStage3Input).
     domInput: false,
     scene: d.scene,
+    sceneInputs: d.sceneInputs,
     surface: d.surface,
     sdfPipeline: d.sdfPipeline,
     // T414: a light intensity given as `{ param }` reads this view's registry (C401: the Orbit
@@ -342,6 +347,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       else sceneStage3View(c)?.input(i);
     },
     setSceneSettings: (s) => void sceneStage3View(c)?.setSettings(s),
+    boostScene: () => sceneStage3View(c)?.boost(),
     setOrientationMode: (m) => {
       setOrientationModeStage3View(c, m);
     },
