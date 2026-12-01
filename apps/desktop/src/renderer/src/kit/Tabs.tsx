@@ -5,13 +5,14 @@
  * every tab, also the ones in the menu. `variant="strip"` is the dense editor strip (function
  * tabs), `tall` the 32 px Show target.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Menu, type MenuItem } from './Menu';
 import { rectOf } from './use-popup';
 import type { Rect } from './position';
 import { tabFocusIndex } from './tabs-model';
 import { fitTabs, type TabFit } from './tab-fit';
 import { Tooltip } from './Tooltip';
+import { useFit } from './use-fit';
 
 export type TabItem = {
   id: string;
@@ -61,36 +62,24 @@ export function Tabs(p: TabsProps) {
   const stripRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
-  const [fit, setFit] = useState<TabFit | null>(null);
   const [menu, setMenu] = useState<Rect | null>(null);
   const focusPending = useRef<string | null>(null);
   const marksKey = p.tabs.map((t) => `${t.id}:${t.label}:${t.marks ? 1 : 0}`).join('|');
 
   // measure every tab (the invisible copy) and fit them into the strip's width
-  useLayoutEffect(() => {
-    if (!p.overflow) return;
-    const el = stripRef.current;
-    const measure = measureRef.current;
-    if (!el || !measure) return;
-    const run = () => {
+  const fit = useFit<TabFit>(
+    !!p.overflow,
+    stripRef,
+    measureRef,
+    (measure, available) => {
       const kids = [...measure.children] as HTMLElement[];
       const widths = kids.slice(0, p.tabs.length).map((k) => k.getBoundingClientRect().width);
       const more = kids[p.tabs.length]?.getBoundingClientRect().width ?? 0;
-      const next = fitTabs(widths, el.clientWidth, more, selected);
-      setFit((cur) =>
-        cur &&
-        cur.visible.join() === next.visible.join() &&
-        cur.hidden.join() === next.hidden.join()
-          ? cur
-          : next,
-      );
-    };
-    run();
-    const ro = new ResizeObserver(run);
-    ro.observe(el);
-    return () => ro.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the tab list is keyed by marksKey
-  }, [p.overflow, marksKey, selected]);
+      return fitTabs(widths, available, more, selected);
+    },
+    (a, b) => a.visible.join() === b.visible.join() && a.hidden.join() === b.hidden.join(),
+    [marksKey, selected],
+  );
 
   // after a keyboard selection, the focus follows the (possibly newly shown) selected tab
   useEffect(() => {

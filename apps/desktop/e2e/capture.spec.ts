@@ -163,7 +163,11 @@ test('U08: Source Play with no recordings says so in the panel and the console (
   // the input switch says the same for "Recorded clip"
   await sourceBtn('input-clip').click();
   await expect(sourcePanel().getByTestId('source-position')).toHaveText('stopped');
-  await expect(editor.getByTestId('chip-source')).toHaveText('Source: none');
+  // UI12: the chip may be shortened to "Source" in a narrow header: its tooltip has the full text
+  await expect(editor.getByTestId('chip-source')).toHaveAttribute(
+    'data-tip',
+    /^Source: none(\.| \()/,
+  );
   expect((await status())?.playback?.active ?? false).toBe(false);
 });
 
@@ -334,12 +338,18 @@ test('T317: capture controls keep their layout when playback starts', async () =
     await page.evaluate((f) => window.api!.capture.play({ file: f, loop: true }), file);
     await expect(targets.position).toContainText('playing');
     await expect(targets.seek).toBeEnabled();
-    await expect(editor.getByTestId('chip-source')).toHaveText(/^Source: Clip ▶ \d+:\d\d$/);
+    await expect(editor.getByTestId('chip-source')).toHaveAttribute(
+      'data-tip',
+      /^Source: Clip ▶ \d+:\d\d(\.| \()/,
+    );
     const playing = await measure();
     if (shot) await bar.screenshot({ path: `${shot}-playing.png` });
     await page.evaluate(() => window.api!.capture.pausePlayback(true));
     await expect(targets.position).toContainText('paused');
-    await expect(editor.getByTestId('chip-source')).toHaveText(/^Source: Clip paused \d+:\d\d$/);
+    await expect(editor.getByTestId('chip-source')).toHaveAttribute(
+      'data-tip',
+      /^Source: Clip paused \d+:\d\d(\.| \()/,
+    );
     const paused = await measure();
 
     for (const state of [playing, paused]) {
@@ -435,7 +445,7 @@ test('U08: Source panel: Play starts the NEWEST clip looped, Pause / Resume, Sto
     await showSource();
     const chip = editor.getByTestId('chip-source');
     const position = sourcePanel().getByTestId('source-position');
-    await expect(chip).toHaveText('Source: Live');
+    await expect(chip).toHaveAttribute('data-tip', /^Source: Live(\.| \()/);
     await expect(sourceBtn('input-live')).toHaveAttribute('aria-pressed', 'true');
     // the Source panel and the Project panel's Recordings section list the same recordings (one shared list)
     await expect(sourcePanel().locator(`[data-file="${newer}"]`)).toHaveCount(1);
@@ -445,7 +455,7 @@ test('U08: Source panel: Play starts the NEWEST clip looped, Pause / Resume, Sto
     await expect.poll(async () => (await status())?.playback?.file).toBe(newer);
     expect((await status())!.playback!.loop).toBe(true);
     await expect(position).toContainText('playing');
-    await expect(chip).toHaveText(/^Source: Clip ▶ /);
+    await expect(chip).toHaveAttribute('data-tip', /^Source: Clip ▶ /);
     await expect(sourceBtn('input-clip')).toHaveAttribute('aria-pressed', 'true');
     await expect(sourceBtn('play')).toBeDisabled();
 
@@ -460,7 +470,7 @@ test('U08: Source panel: Play starts the NEWEST clip looped, Pause / Resume, Sto
     await sourceBtn('stop').click();
     await expect.poll(async () => (await status())?.playback?.active).toBe(false);
     await expect(position).toHaveText('stopped');
-    await expect(chip).toHaveText('Source: Live');
+    await expect(chip).toHaveAttribute('data-tip', /^Source: Live(\.| \()/);
 
     // the input switch: a chosen older clip, back to live, then none (drops the link)
     await sourcePanel().locator(`[data-file="${older}"]`).click();
@@ -468,10 +478,10 @@ test('U08: Source panel: Play starts the NEWEST clip looped, Pause / Resume, Sto
     await expect.poll(async () => (await status())?.playback?.file).toBe(older);
     await sourceBtn('input-live').click();
     await expect.poll(async () => (await status())?.playback?.active).toBe(false);
-    await expect(chip).toHaveText('Source: Live');
+    await expect(chip).toHaveAttribute('data-tip', /^Source: Live(\.| \()/);
     await sourceBtn('input-none').click();
     await expect.poll(async () => (await status())?.state).toBe('idle');
-    await expect(chip).toHaveText('Source: none');
+    await expect(chip).toHaveAttribute('data-tip', /^Source: none(\.| \()/);
     await expect(sourceBtn('input-none')).toHaveAttribute('aria-pressed', 'true');
   } finally {
     // disconnect before the sender goes away: otherwise the link retries it and the reconnect

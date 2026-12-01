@@ -6,6 +6,8 @@ import type { HostStats } from '../host/render-host';
 import {
   captureChip,
   chipParts,
+  chipRank,
+  shortChipText,
   failureChip,
   midiChip,
   outputChip,
@@ -190,5 +192,21 @@ describe('chipParts (F411: a ticking rate gets a fixed-width slot)', () => {
           .map((p) => p.text)
           .join(''),
       ).toBe(t);
+  });
+});
+
+describe('shortened chips (UI12)', () => {
+  it('keeps the label before the colon; a text without a label stays whole', () => {
+    expect(shortChipText('MIDI: unavailable')).toBe('MIDI');
+    expect(shortChipText('Output: beside editor · windowed · 120 fps')).toBe('Output');
+    expect(shortChipText('Pass disabled: bloom')).toBe('Pass disabled');
+    expect(shortChipText('Last good not restored')).toBe('Last good not restored');
+    expect(shortChipText('Edit')).toBe('Edit');
+  });
+  it('a chip in a fault state outranks every healthy chip', () => {
+    expect(chipRank('iphone', 'error')).toBeGreaterThan(chipRank('play', 'ok'));
+    expect(chipRank('iphone', 'warn')).toBeGreaterThan(chipRank('play', 'idle'));
+    expect(chipRank('iphone', 'error')).toBeGreaterThan(chipRank('play', 'warn'));
+    expect(chipRank('play', 'ok')).toBeGreaterThan(chipRank('iphone', 'ok'));
   });
 });

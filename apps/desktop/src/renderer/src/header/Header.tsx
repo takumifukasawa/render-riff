@@ -21,10 +21,13 @@ import { sourceChip } from '../capture/source-model';
 import { useSource } from '../capture/source-store';
 import { useEngineEvent } from '../host/engine-client';
 import type { EngineHud } from '../host/protocol';
-import { Button, Chip as KitChip, Tooltip } from '../kit';
+import { Button, Chip as KitChip, ChipRow, Tooltip } from '../kit';
 import {
+  CHIP_RANK,
   captureChip,
   chipParts,
+  chipRank,
+  shortChipText,
   failureChip,
   midiChip,
   outputChip,
@@ -55,44 +58,40 @@ function ChipText({ text }: { text: string }) {
   );
 }
 
-// the full text stays in the tooltip when a very narrow bar truncates the chip (U07)
+// the full text (and the detail) is the chip's tooltip, always: a shortened chip says all of it there
 const chipTip = (chip: Chip) => (chip.detail ? `${chip.text} (${chip.detail})` : chip.text);
 
-function ChipView({ chip, testId, wide }: { chip: Chip; testId: string; wide?: boolean }) {
-  return (
-    <KitChip tone={chip.tone} tip={chipTip(chip)} testId={testId} wide={wide}>
-      <ChipText text={chip.text} />
-    </KitChip>
-  );
-}
-
-/**
- * U09: a chip that opens its panel (the source chip opens the Source panel). Same look as a chip,
- * plus a hover / focus state.
- */
-function ChipButton({
-  chip,
-  testId,
-  large,
-  action,
-  onClick,
-}: {
+type ChipSpec = {
+  id: keyof typeof CHIP_RANK;
   chip: Chip;
   testId: string;
-  large: boolean;
-  /** What a click does, appended to the tooltip. */
-  action: string;
-  onClick: () => void;
-}) {
+  /** A fixed data slot (the failure chip's pass names): not in the short form. */
+  wide?: boolean;
+  /** A chip that opens its panel (U09). */
+  action?: { label: string; run: () => void };
+};
+
+/**
+ * One status chip for the ChipRow: the full text, or just its label (UI12) with the state colour;
+ * the invisible copy (`measuring`) has no test id, tooltip or action.
+ */
+function renderChip(c: ChipSpec, large: boolean, short: boolean, measuring: boolean) {
+  const text = short ? shortChipText(c.chip.text) : c.chip.text;
+  const tip = measuring
+    ? undefined
+    : c.action
+      ? `${chipTip(c.chip)}. ${c.action.label}`
+      : chipTip(c.chip);
   return (
     <KitChip
-      tone={chip.tone}
-      tip={`${chipTip(chip)}. ${action}`}
-      testId={testId}
-      size={large ? 'lg' : 'md'}
-      onClick={onClick}
+      tone={c.chip.tone}
+      tip={tip}
+      testId={measuring ? undefined : c.testId}
+      size={large && c.action ? 'lg' : 'md'}
+      wide={c.wide && !short}
+      onClick={measuring ? undefined : c.action?.run}
     >
-      <ChipText text={chip.text} />
+      <ChipText text={text} />
     </KitChip>
   );
 }
@@ -123,10 +122,33 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
   const size = show ? 'lg' : 'md';
   const bypass = panic === 'bypass';
   const black = panic === 'blackout';
-  // U07: the bar wraps onto a second row when it does not fit (760 px narrow window) instead of
-  // scrolling or running the chips under the layout switch
+  // UI12 (decision 0017 Q137): the bar never wraps and its height is fixed; the status chips
+  // shorten, then go into a More menu (kit ChipRow) when the transport buttons leave too little room
+  // (title / project / scene name truncate last)
+  // U08: what feeds the frames (picked in the Source panel); U09: opens that panel
+  // (data text: a fixed slot for the disabled pass names; P404: the Play state in text)
+  const chips: ChipSpec[] = [
+    {
+      id: 'source',
+      chip: sourceChip(capture, recordings),
+      testId: 'chip-source',
+      action: {
+        label: 'Open the Source panel',
+        run: () => void execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.source }),
+      },
+    },
+    { id: 'iphone', chip: captureChip(capture), testId: 'chip-iphone' },
+    { id: 'midi', chip: midiChip(midi), testId: 'chip-midi' },
+    { id: 'output', chip: outputChip(placement, hud ? hud.fps : null), testId: 'chip-output' },
+    ...(gpu ? [{ id: 'gpu' as const, chip: gpu, testId: 'chip-gpu', wide: true }] : []),
+    {
+      id: 'play',
+      chip: { text: playLabel(play), tone: playing ? ('ok' as const) : ('idle' as const) },
+      testId: 'chip-play',
+    },
+  ];
   // U11: one row is TITLE_BAR_HEIGHT (40 px = min-h-10) in both layouts, the height the system buttons are centred in
-  const h = 'min-h-10';
+  const h = 'h-10';
   return (
     <>
       <header
@@ -154,28 +176,20 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
             </span>
           </Tooltip>
         )}
-        <div className="rr-row rr-row-wrap" role="status" aria-label="Status">
-          {/* U08: what feeds the frames (picked in the Source panel); U09: opens that panel */}
-          <ChipButton
-            chip={sourceChip(capture, recordings)}
-            testId="chip-source"
-            large={show}
-            action="Open the Source panel"
-            onClick={() =>
-              void execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.source })
-            }
-          />
-          <ChipView chip={captureChip(capture)} testId="chip-iphone" />
-          <ChipView chip={midiChip(midi)} testId="chip-midi" />
-          <ChipView chip={outputChip(placement, hud ? hud.fps : null)} testId="chip-output" />
-          {/* data text (the disabled pass names): a fixed slot, the full text is the tooltip */}
-          {gpu && <ChipView chip={gpu} testId="chip-gpu" wide />}
-          {/* P404: the Play state in text (the tint is not the only cue) */}
-          <ChipView
-            chip={{ text: playLabel(play), tone: playing ? 'ok' : 'idle' }}
-            testId="chip-play"
-          />
-        </div>
+        <ChipRow
+          aria-label="Status"
+          moreLabel="More status"
+          slot="header-status"
+          size={size}
+          items={chips.map((c) => ({
+            id: c.testId,
+            tone: c.chip.tone,
+            rank: chipRank(c.id, c.chip.tone),
+            label: c.chip.text,
+            onRun: c.action?.run,
+            render: (short, measuring) => renderChip(c, show, short, measuring),
+          }))}
+        />
         <div className="rr-header-end">
           <Button
             size={size}
