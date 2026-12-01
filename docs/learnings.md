@@ -211,3 +211,8 @@ A power loss cleared `/private/tmp/...` (the session scratchpad), so a later imp
 - A slot next to text whose length changes needs `flex: none`, or the text pushes it (layout-stability check). A kit part that measures its own size (Tabs overflow fit) goes stale when its input shrinks: re-measure on input change. When an e2e blanks the renderer, check `pageerror` first.
 - jsdom has no `scrollIntoView`: guard it in kit code that unit tests reach.
 - A harness check sent to the background keeps its per-tree lock: a second check in the same tree waits.
+
+## 2026-12-01 The Scene view drew late behind its gizmo (RF02)
+- Cause: not IPC (pointer -> output mirror < 1 ms) but the Scene view's rate divisor (`DEFAULT_SCENE_SETTINGS.divisor = 2`): the first frame after an edit waited for the next due tick. Fixed by a 400 ms boost (divisor 1) after `sceneDoc.ops` / `scene.input`.
+- If the Scene view looks late again: first check the divisor / boost (`__renderRiffTest.sceneTab.stats()`: scene frames per output tick) and measure with `SceneFrameCamera.docSeq` + `__renderRiffSceneTab.latencyLog()`.
+- Anything the editor derives from a shown frame (the Pilot's pose commit) must be tied to the inputs that frame has seen (`inputSeq`); "the first frame after the event" is a race that gets worse when frames get faster.
