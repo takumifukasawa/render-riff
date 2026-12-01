@@ -1,7 +1,7 @@
 # 0018: One engine, several views (Scene view rendered by the editor-side engine)
 
 - Date: 2026-12-01
-- Status: **proposed** (draft from spike SV01; the user's answers to Q143-Q152 decide it)
+- Status: **adopted, implementation on hold** (user 2026-12-01: Q143-Q152 "おすすめでokです。一旦"; "実装はちょっと待ってもらいたいので、メモだけ"). Do not start SV02+ until the user says so.
 - Related: 0011 #2 / #4 / #12 / #14 / #15, 0012 (PaleGL porting), 0013, 0014 (SC07 / SC08, RF02-RF04, addenda "target is Unity / UE responsiveness" and "Q142"), 0015 (editor helpers), references/one-engine-views-spike.md (SV01), references/multiwindow-webgpu-spike.md (S401)
 
 ## Context
@@ -108,3 +108,8 @@ Rejected outright:
 - A as the final layout: editor long tasks drop output frames (spike SV01: 80 fps, 50 intervals over 2 vsync with 50 ms long tasks), and the same for 7 ms React commits at 60 Hz pacing in one run.
 - Two engines / a second device in the editor: S401 (unfair GPU sharing, divergence, no capture / user shaders / post).
 - Shared textures across processes: not available in WebGPU / Electron.
+
+## Addendum 2026-12-01: answers (user)
+- Q143-Q152: the recommended answers are adopted for now ("おすすめでokです。一旦"). Implementation (SV02 onward) waits for the user ("実装はちょっと待ってもらいたい").
+- Q153 (RF04: Inspector / Hierarchy / Project update at most every 50 ms during a drag) and Q154 (Inspector multi-column layout kept; switch to one column if it feels heavy): recommended answers adopted.
+- Open spec question raised by the user the same day: moving the view rendering to native wgpu (see the discussion recorded under "wgpu" when it is decided).
