@@ -41,6 +41,7 @@ import {
 import { clearRecentProjects } from './projects-file';
 import type { RecentProject } from '../shared/project-switch';
 import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
+import { installSpikeOneEngine, isSpikeOneEngine } from './spike-one-engine';
 import {
   backgroundSwitches,
   isBackgroundMode,
@@ -248,6 +249,9 @@ function createEditorWindow(): void {
   win.once('ready-to-show', () => placer?.place(false));
   // children: none (monitor windows belong to the output page)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // SPIKE SV01 (dev-only, unpackaged + RENDER_RIFF_SPIKE_ONEENGINE=1): one output child window
+  if (isSpikeOneEngine(process.env, app.isPackaged))
+    installSpikeOneEngine(win, process.env, () => live('output'));
 }
 
 function createWindows(): void {

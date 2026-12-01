@@ -28,6 +28,7 @@ export const BUILD_TIME_FLAGS = [
   'VITE_VFX_DEV_EDIT_MS',
   'VITE_FIELD_DEBUG',
   'VITE_FIELD_DEMO',
+  'VITE_SPIKE_ONEENGINE',
 ] as const;
 
 /**

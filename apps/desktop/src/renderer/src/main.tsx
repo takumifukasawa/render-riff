@@ -22,15 +22,20 @@ const TEST_HOOKS =
   import.meta.env.VITE_RENDER_RIFF_SELFTEST === '1';
 // UI01: the kit gallery (dev / e2e builds with `?kit=1` only) replaces the page; no engine, no editor
 const gallery = kitGalleryRequested(location.search);
+// SPIKE SV01 (dev / e2e builds with VITE_SPIKE_ONEENGINE=1 only): the one-engine-several-views
+// experiment replaces the app in both windows (docs/references/one-engine-views-spike.md).
+const spikeSv01 = import.meta.env.VITE_SPIKE_ONEENGINE === '1';
 const probes =
-  TEST_HOOKS && !gallery
+  TEST_HOOKS && !gallery && !spikeSv01
     ? import('./live/soak-probes').then((m) => m.installSoakProbes())
     : Promise.resolve();
 // Module-level, called once: not inside a React effect (StrictMode would double-init).
-void probes.then(() =>
-  gallery
-    ? import('./design-ref/design-ref-main')
-    : role === 'output'
-      ? import('./output-main')
-      : import('./editor-main'),
-);
+if (spikeSv01) void import('./spike/sv01').then((m) => m.startSv01Spike(role));
+else
+  void probes.then(() =>
+    gallery
+      ? import('./design-ref/design-ref-main')
+      : role === 'output'
+        ? import('./output-main')
+        : import('./editor-main'),
+  );

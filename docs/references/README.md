@@ -20,5 +20,6 @@
 | [tint-probes.md](tint-probes.md) | 自前（T401, `e2e/tint-probes.ts` + `.spec.ts`、Electron 45.5 / Chromium 156 の Tint） | 2026-11-27 | naga は通すが Tint が弾く GLSL の形と回避策の一覧、実パスでの e2e、Electron 更新後の再実行手順（`npm run test:tint-probes`） |
 
 | [output-placement-checklist.md](output-placement-checklist.md) | 自前（T412、実機の投影先ディスプレイで人間が確認する手順） | 2026-11-27 | 出力ウィンドウを外部ディスプレイ / プロジェクターに載せたときの確認項目（メニューバー、前面順、抜き差し、fps、Spaces）と結果の記入欄（段階4 受け入れ A9） |
+| [one-engine-views-spike.md](one-engine-views-spike.md) | 自前計測（spike SV01, `e2e/spike-one-engine.spike.ts`、Electron 45.5） | 2026-12-01 | 1 エンジン複数ビュー: エンジンをエディターのメインスレッド / worker / 今の出力プロセスに置いたときの出力フレームの安定（エディター負荷下）、入力から描画までの遅延、2 つ目のビューの代償、リロード・クラッシュ・出力ウィンドウ再オープン時の挙動、worker での WebGPU と子ウィンドウの canvas 転送の可否（決定 0018 の入力） |
 - 元 URL と取得日を必ず書く（腐敗の検知に使う）。
 - 全文コピーではなく、このプロジェクトが依存している部分の抜粋にする。
