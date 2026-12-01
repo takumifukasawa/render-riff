@@ -172,3 +172,7 @@ The usage map's "drawn outside the kit" list is empty and a failing check keeps 
 - **Layout stability.** fps rates stay in fixed-width slots (F411), so the 4 Hz tick moves nothing; a chip text change only changes that chip's own width inside the ChipRow.
 - **Design reference.** Screens: Header at 992 px (`header-tight`), 760 px (`header-narrow`) and 760 px with failure chips; Stability blocks for the same frames (text x state). Baselines updated in the same commit.
 - **Tests.** vitest `fitChips`, `shortChipText` / `chipRank`; e2e `header-fit.spec.ts` (1800 / 1290 / 1000 / 800 / 760 px, both layouts: height constant and one row, transport visible and inside the window, no overflow, short step and More; chip tooltip and More menu; header box and button positions constant over the 4 Hz tick).
+
+## Addendum 2026-12-01: Q140 / Q141 header at narrow widths (user, may change later)
+- **Q140**: at ~760 px only the More button fits beside the transport and the names shrink to nothing; accepted as is (shows run on wide screens). Smaller icon-only transport buttons stay an option.
+- **Q141**: hide order when healthy: iPhone, Output, MIDI, Source; a fault always ranks above healthy chips. Accepted for now (user: "一旦これでokです。変えるかもしれません").
