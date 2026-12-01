@@ -21,6 +21,7 @@ import { liveLockNote, type Mat4 } from '@render-riff/scene';
 import { entityItems, selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
+import { shownDocOf } from './shown-doc';
 import { subscribeEditorSceneView } from '../scene/use-editor-scene';
 import {
   getAppSelection,
@@ -105,7 +106,10 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     const helpers: HelperLine[] = [];
     const id = selectedId();
     if (s && vc && settings.state.gizmos) {
-      const { scene, runtime } = s.doc;
+      // RF03: drawn from the document the shown picture was rendered from, so the handle and the
+      // object move together (the picture trails the editor by a frame or two); input below
+      // (drag math, picks) stays on the current document
+      const { scene, runtime } = shownDocOf(s.doc, getEditorScene()?.sync, c.camera?.docSeq, id);
       const worlds = sceneWorlds(scene, runtime);
       const piloted = pilot.id;
       const t = gizmoTargetOf(scene, worlds, id === piloted ? null : id, settings.state.space);

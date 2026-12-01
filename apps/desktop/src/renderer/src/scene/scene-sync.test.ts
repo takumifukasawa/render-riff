@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { EngineCommand } from '../host/protocol';
 import { applyEditorScene, createEditorScene, loadEditorScene } from './scene-store';
-import { createSceneSync, linkSceneSync, onResyncSceneSync } from './scene-sync';
+import {
+  SCENE_SYNC_POSE_RING,
+  createSceneSync,
+  docAtSeqSceneSync,
+  linkSceneSync,
+  onResyncSceneSync,
+} from './scene-sync';
 
 const cube = (id: string) => ({
   id,
@@ -56,5 +62,37 @@ describe('scene sync resync requests (R413, review 4b F5)', () => {
     applyEditorScene(store, { op: 'add', entities: [cube('c')] as never }); // seq 3
     onResyncSceneSync(sync, 2);
     expect(snapshots()).toBe(4);
+  });
+});
+
+describe('document per batch (RF03)', () => {
+  it('keeps the document after each batch, replaced by a snapshot', () => {
+    const { store, sync } = synced();
+    linkSceneSync(sync); // snapshot at seq 0
+    const d0 = store.doc.scene;
+    expect(docAtSeqSceneSync(sync, 0)?.scene).toBe(d0);
+    applyEditorScene(store, { op: 'add', entities: [cube('a')] as never }); // 1
+    const d1 = store.doc.scene;
+    applyEditorScene(store, { op: 'add', entities: [cube('b')] as never }); // 2
+    expect(docAtSeqSceneSync(sync, 1)?.scene).toBe(d1);
+    expect(docAtSeqSceneSync(sync, 1)?.scene.entities.map((e) => e.id)).toEqual(['a']);
+    expect(docAtSeqSceneSync(sync, 2)?.scene).toBe(store.doc.scene);
+    expect(docAtSeqSceneSync(sync, 3)).toBeNull();
+    expect(docAtSeqSceneSync(sync, null)).toBeNull();
+    expect(docAtSeqSceneSync(sync, undefined)).toBeNull();
+    // a snapshot (scene load) drops the older poses
+    loadEditorScene(store, 'other', { version: 4, entities: [] });
+    expect(docAtSeqSceneSync(sync, 1)).toBeNull();
+    expect(docAtSeqSceneSync(sync, 2)?.scene).toBe(store.doc.scene);
+  });
+
+  it('forgets batches older than the ring', () => {
+    const { store, sync } = synced();
+    linkSceneSync(sync);
+    for (let i = 0; i < SCENE_SYNC_POSE_RING + 5; i++)
+      applyEditorScene(store, { op: 'add', entities: [cube(`e${i}`)] as never });
+    expect(sync.recent.length).toBe(SCENE_SYNC_POSE_RING);
+    expect(docAtSeqSceneSync(sync, 1)).toBeNull();
+    expect(docAtSeqSceneSync(sync, sync.seq)).not.toBeNull();
   });
 });
