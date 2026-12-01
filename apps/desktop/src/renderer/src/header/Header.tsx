@@ -39,7 +39,7 @@ import { SCENE_RESTART_COMMAND, SCENE_RESTART_LABEL } from '../ui/restart-comman
 import { PLAY_COMMANDS, PLAY_LABELS, PLAY_TITLES, usePlayState } from '../play/play-commands';
 import { isPlaying, playLabel } from '../play/play-mode';
 import { scenePathOfName } from '../scene/scene-open';
-import { useEditorScene } from '../scene/use-editor-scene';
+import { useEditorSceneName } from '../scene/use-editor-scene';
 import { SceneNoticeStrip } from './SceneNoticeStrip';
 
 /**
@@ -114,7 +114,7 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
   const panic = usePanicMode();
   const play = usePlayState();
   const playing = isPlaying(play);
-  const sceneName = useEditorScene()?.store.name ?? null;
+  const sceneName = useEditorSceneName();
   // V02: GPU loss / disabled passes / last good not restored, in both layouts (only when wrong)
   const gpu = failureChip(hud?.host, hud?.lastGood);
   const run = (id: string) => () => void execCommand(getWindowCommands(), id);

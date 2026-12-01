@@ -12,6 +12,11 @@ import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
 
+// RF04: latency / frame-rate budgets: run in a worker of their own, so the shared worker app of the
+// earlier spec files is closed and does not render (GPU) next to this spec's app (RF02 failed once
+// in a full run while passing alone: the output dropped frames under that load)
+test.use({ app: 'latency' });
+
 type Vec3 = [number, number, number];
 
 const state = (p: Page) =>

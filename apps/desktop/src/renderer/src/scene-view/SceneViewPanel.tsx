@@ -60,7 +60,7 @@ import {
 } from './gizmo-settings';
 import { dropProject, leaveProjectDrop, overProjectDrop } from '../project/project-dnd';
 import { dropPoint, type ProjectDropTarget } from '../project/project-drop';
-import { useEditorScene } from '../scene/use-editor-scene';
+import { useEditorSceneStore } from '../scene/use-editor-scene';
 import { gizmoView, rayAt } from './gizmo-view';
 import { getSceneTabClient } from './scene-tab-boot';
 import {
@@ -92,7 +92,7 @@ export function SceneViewPanel() {
   const stage3Open = useEngineEvent('stage3.open')?.open ?? false;
   useSceneViewCommands(c);
   const pilot = usePilotUi();
-  const sceneView = useEditorScene();
+  const sceneStore = useEditorSceneStore();
   const [dropNote, setDropNote] = useState<string | null>(null);
   useEffect(() => {
     if (!dropNote) return;
@@ -107,9 +107,9 @@ export function SceneViewPanel() {
     return { kind: 'scene-view', point: dropPoint(ray) };
   };
   const onFileOver = (e: ReactDragEvent<HTMLDivElement>) =>
-    void overProjectDrop(e, dropAt(e), sceneView?.store ?? null);
+    void overProjectDrop(e, dropAt(e), sceneStore);
   const onFileDrop = (e: ReactDragEvent<HTMLDivElement>) => {
-    const plan = dropProject(e, dropAt(e), sceneView?.store ?? null);
+    const plan = dropProject(e, dropAt(e), sceneStore);
     if (!plan) return;
     if (!plan.ok) setDropNote(plan.reason);
     else rootRef.current?.focus({ preventScroll: true });

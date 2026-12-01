@@ -131,7 +131,14 @@ export interface RenderRiffTestHook {
    * T411 (A11 / A12): host frame timestamps (rAF time of every host tick, ms) over the next `ms`,
    * as intervals between consecutive ticks.
    */
-  timing: { intervals(ms: number): Promise<number[]> };
+  timing: {
+    intervals(ms: number): Promise<number[]>;
+    /**
+     * RF04: the host's render divisor (TimeSkipper; 1 = every display tick). 2 on a 120 Hz
+     * display = the output renders at 60 /s, as on the user's 60 Hz output display.
+     */
+    setDivisor(n: number): void;
+  };
   /** SC01: scene document (editor) / scene mirror (output). */
   scene?: SceneTestHook;
   /**

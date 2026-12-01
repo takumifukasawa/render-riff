@@ -30,7 +30,7 @@ import {
 } from './scene-open';
 import { BUSY_REASON } from './scene-refusals';
 import { editorSceneBusy } from './scene-store';
-import { useEditorScene } from './use-editor-scene';
+import { useEditorSceneName } from './use-editor-scene';
 
 /** PF02 F8: the File menu runs these too (shared with main). */
 export const SCENE_COMMANDS = SCENE_MENU_COMMANDS;
@@ -131,7 +131,7 @@ const askInPalette = (id: string) => openPalette({ query: `${id} ` });
 /** Registers `scene.open` / `scene.new` and keeps their scene list current. */
 export function useSceneFileCommands(): void {
   const [names, setNames] = useState<readonly string[]>([]);
-  const open = useEditorScene()?.store.name ?? null;
+  const open = useEditorSceneName();
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const bump = () => setTick((t) => t + 1);

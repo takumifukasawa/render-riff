@@ -7,7 +7,8 @@
 // Asserts, with the real mouse on the X arrow:
 //  - the frames carry the editor batch they show (`docSeq`), and each batch sent during the drag
 //    is on screen within 2 output vsyncs (median) / 3 (p90) of being sent (steady state);
-//  - the view renders (nearly) every output frame while dragging, and is back at its divisor after
+//  - the view renders (nearly) every output frame while dragging (counted against the frames the
+//    output rendered, RF04), and is back at its divisor after
 //    the boost window (a still scene does not cost every frame);
 //  - one drag is one undo step.
 import type { Page } from '@playwright/test';
@@ -18,6 +19,11 @@ import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
+
+// RF04: latency / frame-rate budgets: run in a worker of their own, so the shared worker app of the
+// earlier spec files is closed and does not render (GPU) next to this spec's app (RF02 failed once
+// in a full run while passing alone: the output dropped frames under that load)
+test.use({ app: 'latency' });
 
 type Vec3 = [number, number, number];
 
@@ -123,6 +129,8 @@ test('RF02: the drawn object follows the gizmo within a frame budget; one drag =
       () => window.__renderRiffSceneTab!.latencyLog().ops.length,
     );
     const s0 = await sentOf(output);
+    const rendered = () => output.evaluate(() => window.__renderRiffTest!.graph.stats().rendered);
+    const h0 = await rendered();
     const t0 = await output.evaluate(() => performance.now());
     await editor.mouse.move(handle.x, handle.y);
     await editor.mouse.down();
@@ -133,6 +141,11 @@ test('RF02: the drawn object follows the gizmo within a frame budget; one drag =
     }
     const dragFrames = (await sentOf(output)) - s0;
     const dragMs = (await output.evaluate(() => performance.now())) - t0;
+    // RF04: the output frames actually rendered meanwhile (a loaded machine drops some: the shared
+    // worker app of the earlier spec files keeps rendering while this spec's app runs)
+    const hostFrames = (await rendered()) - h0;
+    const dropped = (await output.evaluate(() => window.__renderRiffTest!.sceneTab!.stats()))
+      .dropped;
     await editor.waitForTimeout(200);
     await editor.mouse.up();
     await editor.waitForTimeout(300);
@@ -148,10 +161,14 @@ test('RF02: the drawn object follows the gizmo within a frame budget; one drag =
     }
     const p50 = quantile(lat, 0.5);
     const p90 = quantile(lat, 0.9);
-    const perFrame = dragFrames / (dragMs / vsync);
+    // per output frame RENDERED (RF04: not per vsync of wall time, which counts the frames a loaded
+    // output dropped against the scene view)
+    const perFrame = dragFrames / Math.max(1, hostFrames);
+    const perVsync = dragFrames / (dragMs / vsync);
     console.log(
       `[rf02] vsync ${vsync.toFixed(1)} ms; batch -> drawn p50 ${p50.toFixed(1)} p90 ${p90.toFixed(1)} ms ` +
-        `(${(p50 / vsync).toFixed(2)} / ${(p90 / vsync).toFixed(2)} vsync); scene frames per vsync ${perFrame.toFixed(2)}`,
+        `(${(p50 / vsync).toFixed(2)} / ${(p90 / vsync).toFixed(2)} vsync); scene frames per output frame ${perFrame.toFixed(2)} ` +
+        `(${dragFrames} / ${hostFrames}; per vsync of wall time ${perVsync.toFixed(2)}; ${dropped} frames dropped in flight so far)`,
     );
     expect(p50).toBeLessThanOrEqual(2 * vsync);
     expect(p90).toBeLessThanOrEqual(3 * vsync + 4);

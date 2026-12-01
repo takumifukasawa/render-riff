@@ -171,7 +171,13 @@ export interface Launched {
  * project: last-good is per project folder.
  */
 export async function launchApp(
-  opts: { userData?: string; sketchRoot?: string; env?: Record<string, string> } = {},
+  opts: {
+    userData?: string;
+    sketchRoot?: string;
+    env?: Record<string, string>;
+    /** RF04: extra Chromium / Electron switches (e.g. `--force-device-scale-factor=2`). */
+    args?: string[];
+  } = {},
 ): Promise<Launched> {
   // The app's sketch root is a temp copy of the tracked sketches/, so a run never writes the
   // repo tree (RENDER_RIFF_SKETCH_ROOT is honoured by unpackaged builds only).
@@ -189,7 +195,7 @@ export async function launchApp(
         : seedSketchRoot(sameProject)
       : seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sketches-'))));
   const app = await electron.launch({
-    args: e2eLaunchArgs(userData),
+    args: [...e2eLaunchArgs(userData), ...(opts.args ?? [])],
     cwd: appDir,
     executablePath: electronBgExecutable({ quiet: true }) ?? undefined,
     env: {

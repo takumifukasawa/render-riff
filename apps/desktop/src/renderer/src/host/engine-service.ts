@@ -132,6 +132,7 @@ import {
   linkSceneTabOutput,
   setSceneTabOutput,
   statsSceneTabOutput,
+  noteOpSceneTabOutput,
   type SceneTabOutputOptions,
   type SceneTabOutputStats,
 } from './scene-tab-output';
@@ -678,6 +679,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     tryResumeSession();
   });
   endpoint.onCommand('sceneDoc.ops', (msg) => {
+    noteOpSceneTabOutput(sceneTab, msg.seq);
     const r = opsSceneMirror(sceneMirror, msg);
     runtime?.boostScene(); // RF02: show the edit on the next frame, not the next divisor tick
     syncPost();
