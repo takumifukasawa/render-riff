@@ -9,6 +9,7 @@ import { getEngineClient, latestEvent } from '../host/engine-client';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
 import { subscribeEditorScene } from '../scene/scene-store';
 import { getGizmoSettingsStore, type GizmoTool } from './gizmo-settings';
+import type { V2 } from './gizmo-math';
 import { clientHandles, clientIcons, clientPoint, gizmoView, type ToolHandle } from './gizmo-view';
 import type { HelperStyle } from './helper-gizmos';
 import { getAppPilot } from './pilot-boot';
@@ -81,9 +82,10 @@ export type SceneTabTestHook = {
    * RF02: how far behind the picture is. `frames` = each frame drawn (wall ms, the editor batch
    * seq it shows, null before any); `ops` = each batch sent to the output (wall ms, seq). A
    * batch's latency = the first frame with `docSeq >= seq` minus its send time. Last 600 of each.
+   * RF03: `handle` = the move gizmo's origin in client CSS px as drawn with that frame (null: none).
    */
   latencyLog(): {
-    frames: { at: number; docSeq: number | null }[];
+    frames: { at: number; docSeq: number | null; handle: { x: number; y: number } | null }[];
     ops: { at: number; seq: number }[];
   };
   /** SC04: a world point in client CSS px through the shown frame's camera (null: off / none). */
@@ -138,7 +140,11 @@ export function bootSceneTab(): void {
 
 const LATENCY_LOG_MAX = 600;
 const latencyLog = {
-  frames: [] as { at: number; docSeq: number | null }[],
+  frames: [] as {
+    at: number;
+    docSeq: number | null;
+    handle: { x: number; y: number } | null;
+  }[],
   ops: [] as { at: number; seq: number }[],
 };
 
@@ -149,9 +155,14 @@ function watchLatencyLog(c: SceneTabClient): void {
     a.push(v);
     if (a.length > LATENCY_LOG_MAX) a.splice(0, a.length - LATENCY_LOG_MAX);
   };
-  subscribeFramesSceneTabClient(c, () =>
-    keep(latencyLog.frames, { at: wall(), docSeq: c.camera?.docSeq ?? null }),
-  );
+  subscribeFramesSceneTabClient(c, () => {
+    const f = { at: wall(), docSeq: c.camera?.docSeq ?? null, handle: null as null | V2 };
+    keep(latencyLog.frames, f);
+    // the overlay redraws from this frame after this listener: read what it drew afterwards
+    queueMicrotask(() => {
+      f.handle = clientHandles(gizmoView)?.screen ?? null;
+    });
+  });
   const watch = () => {
     const scene = getEditorScene();
     if (!scene) return;

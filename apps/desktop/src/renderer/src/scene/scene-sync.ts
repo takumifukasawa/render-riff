@@ -10,7 +10,14 @@
  * next link carries the current state. The output never edits the authored scene.
  */
 import type { EngineCommand } from '../host/protocol';
+import type { Scene } from '@render-riff/scene';
 import { subscribeEditorScene, type EditorScene } from './scene-store';
+
+/** RF03: how many batches' poses are kept (the frames in flight are a handful; 256 is ~2 s). */
+export const SCENE_SYNC_POSE_RING = 256;
+
+/** The document as it was after batch `seq` (documents are immutable: this is two references). */
+export type SyncedDoc = { seq: number; scene: Scene; runtime: Scene };
 
 export interface SceneSyncDeps {
   send(cmd: EngineCommand): boolean;
@@ -24,6 +31,8 @@ export type SceneSync = {
   /** `seq` carried by the last snapshot sent (null: none on this link yet). */
   snapshotSeq: number | null;
   linked: boolean;
+  /** RF03: the document after each recent batch (oldest first), for `docAtSeqSceneSync`. */
+  recent: SyncedDoc[];
   unsubscribe: () => void;
 };
 
@@ -34,6 +43,7 @@ export function createSceneSync(store: EditorScene, deps: SceneSyncDeps): SceneS
     seq: 0,
     snapshotSeq: null,
     linked: false,
+    recent: [],
     unsubscribe: () => {},
   };
   s.unsubscribe = subscribeEditorScene(store, (c) => {
@@ -42,6 +52,9 @@ export function createSceneSync(store: EditorScene, deps: SceneSyncDeps): SceneS
     if (c.kind === 'reset' || c.kind === 'play') sendSnapshotSceneSync(s);
     else if (c.kind === 'ops') {
       s.seq++;
+      s.recent.push({ seq: s.seq, scene: store.doc.scene, runtime: store.doc.runtime });
+      if (s.recent.length > SCENE_SYNC_POSE_RING)
+        s.recent.splice(0, s.recent.length - SCENE_SYNC_POSE_RING);
       if (!deps.send({ type: 'sceneDoc.ops', seq: s.seq, layer: c.layer, ops: c.ops }))
         s.linked = false; // refused: the next link sends a snapshot
     }
@@ -51,6 +64,8 @@ export function createSceneSync(store: EditorScene, deps: SceneSyncDeps): SceneS
 
 export function sendSnapshotSceneSync(s: SceneSync): void {
   const { doc, name } = s.store;
+  // RF03: a snapshot replaces the state wholesale (load / Play / Stop): older poses are another scene
+  s.recent = [{ seq: s.seq, scene: doc.scene, runtime: doc.runtime }];
   const ok = s.deps.send({
     type: 'sceneDoc.snapshot',
     name,
@@ -60,6 +75,22 @@ export function sendSnapshotSceneSync(s: SceneSync): void {
   });
   if (!ok) s.linked = false;
   else s.snapshotSeq = s.seq;
+}
+
+/**
+ * RF03: the document the output had applied through batch `seq` (what a frame with that `docSeq`
+ * was rendered from); null when that batch is not kept (older than the ring, or none).
+ */
+export function docAtSeqSceneSync(s: SceneSync, seq: number | null | undefined): SyncedDoc | null {
+  if (typeof seq !== 'number') return null;
+  const r = s.recent;
+  // newest first: the shown frame is almost always among the last few
+  for (let i = r.length - 1; i >= 0; i--) {
+    const d = r[i]!;
+    if (d.seq === seq) return d;
+    if (d.seq < seq) return null;
+  }
+  return null;
 }
 
 /** A new link to the output window: start with a snapshot. */
