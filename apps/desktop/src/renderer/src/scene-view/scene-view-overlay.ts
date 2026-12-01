@@ -28,7 +28,6 @@ import {
   setSelection,
   subscribeSelection,
 } from '../selection/selection';
-import { sendStage3 } from '../stage3/stage3-shell';
 import { drawOverlay } from './gizmo-draw';
 import {
   boxCorners,
@@ -55,6 +54,7 @@ import { isPlaying } from '../play/play-mode';
 import { framePilot, navPilot, scenePilot, stopPilot, subscribePilot } from './pilot';
 import { getAppPilot } from './pilot-boot';
 import { hitRing, isRingHandle, rotateLayout } from './rotate-math';
+import { sendSceneInput } from './scene-input';
 import { hitIcon, iconLayouts, sceneIconsOf } from './scene-icons';
 import type { SceneTabClient } from './scene-tab-client';
 import {
@@ -177,7 +177,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
   const input = attachSceneViewInput({
     canvas,
     root: el,
-    send: (i) => sendStage3({ type: 'scene.input', input: i }),
+    send: sendSceneInput,
     hit: (at) => {
       if (gizmoView.locked) return null; // C402: a press goes to the icons / meshes
       if (gizmoView.rotate) return hitRing(gizmoView.rotate, at);

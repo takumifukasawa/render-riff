@@ -679,6 +679,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
   endpoint.onCommand('sceneDoc.ops', (msg) => {
     const r = opsSceneMirror(sceneMirror, msg);
+    runtime?.boostScene(); // RF02: show the edit on the next frame, not the next divisor tick
     syncPost();
     if (r !== 'resync' || resyncAsked) return;
     resyncAsked = true;
@@ -915,6 +916,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     if (isPlayRequest(action)) requestPlay(action, 'command');
   });
   let sceneSettings: SceneViewSettings = { ...DEFAULT_SCENE_SETTINGS };
+  /** RF02: `scene.input` messages of the editor handled (counted in order, after the input). */
+  let sceneInputs = 0;
   const MONITOR_SURFACE: Record<MonitorName, SurfaceName> = {
     game: 'gameMonitor',
     scene: 'sceneMonitor',
@@ -949,6 +952,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         sceneSettings: () => sceneSettings,
         // SC02: the stage-3 views render the mirror's entities
         scene: () => sceneMirror,
+        sceneInputs: () => sceneInputs,
         // T414: the applied surface() material
         surface: (dev) => surfaceSlot.current(dev),
         // T416: the applied map(p) pipeline of each SDF map file
@@ -1175,7 +1179,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   };
   emitMonitors();
   endpoint.onCommand('monitor.setOpen', ({ monitor, open }) => setMonitorOpen(monitor, open));
-  endpoint.onCommand('scene.input', ({ input }) => runtime?.sceneInput(input));
+  endpoint.onCommand('scene.input', ({ input }) => {
+    runtime?.sceneInput(input);
+    sceneInputs++;
+  });
   endpoint.onCommand('sceneTab.set', ({ open, width, height }) => {
     if (setSceneTabOutput(sceneTab, open, width, height)) syncScene();
   });

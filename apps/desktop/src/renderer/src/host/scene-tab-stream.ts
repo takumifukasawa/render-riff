@@ -53,6 +53,18 @@ export type SceneFrameCamera = {
    * aspect), for the Scene view's frustums and camera icons. Absent from an older sender.
    */
   cameras?: SceneFrameCameraView[];
+  /**
+   * RF02: the editor's scene batch (`sceneDoc.ops` seq) the output had applied when it rendered
+   * this frame, so the editor can tell how far behind the picture is (absent: no editor snapshot
+   * yet, or an older sender).
+   */
+  docSeq?: number;
+  /**
+   * RF02: how many of the editor's `scene.input` messages (camera drags, keys, wheel, Pilot looks)
+   * the output had handled when it rendered this frame: a frame with the count of the last input
+   * sent shows that input's camera (the Pilot commits a gesture on such a frame, not on a stale one).
+   */
+  inputSeq?: number;
 };
 
 /** One camera of a frame (G401): column-major camera-to-world and projection, `live` = blended to. */
@@ -97,6 +109,8 @@ export function readSceneFrameCamera(v: unknown): SceneFrameCamera | null {
     width: c.width,
     height: c.height,
   };
+  if (typeof c.docSeq === 'number' && Number.isInteger(c.docSeq)) out.docSeq = c.docSeq;
+  if (typeof c.inputSeq === 'number' && Number.isInteger(c.inputSeq)) out.inputSeq = c.inputSeq;
   if (Array.isArray(c.cameras)) {
     // a malformed entry is dropped, the frame stays usable
     out.cameras = [];

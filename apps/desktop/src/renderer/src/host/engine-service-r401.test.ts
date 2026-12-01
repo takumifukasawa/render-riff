@@ -31,6 +31,7 @@ vi.mock('../stage3/stage3-runtime', () => ({
       setSceneSurfaces: () => {},
       sceneInput: () => {},
       setSceneSettings: () => {},
+      boostScene: () => {},
       setOrientationMode: () => {},
       fieldAction: () => {},
       reanchorFree: () => {},

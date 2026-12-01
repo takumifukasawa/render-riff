@@ -123,6 +123,12 @@ export type PilotDeps = {
   store: () => EditorScene | null;
   registry: SceneRegistry;
   send: (i: Stage3Input) => void;
+  /**
+   * RF02: `scene.input` messages sent so far (scene-input.ts). A gesture that ended commits with
+   * the first frame whose `inputSeq` has caught up with this count (a frame rendered before the
+   * last drag step reached the output would commit a stale pose). Default: no wait.
+   */
+  sent?: () => number;
   setTimer?: (cb: () => void, ms: number) => unknown;
   clearTimer?: (h: unknown) => void;
 };
@@ -133,8 +139,10 @@ type Gesture = {
   presses: number;
   wheel: boolean;
   wheelTimer: unknown;
-  /** Ended: commit with the next frame (or at the timeout). */
+  /** Ended: commit with the next frame that shows the last input (or at the timeout). */
   ending: boolean;
+  /** `sent()` when it ended: the frame's `inputSeq` must reach it. */
+  endSeq: number;
   endTimer: unknown;
   moved: boolean;
 };
@@ -153,6 +161,7 @@ export function createPilot(d: PilotDeps): Pilot {
   return {
     deps: {
       ...d,
+      sent: d.sent ?? (() => 0),
       setTimer: d.setTimer ?? ((cb, ms) => setTimeout(cb, ms)),
       clearTimer: d.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>)),
     },
@@ -233,6 +242,7 @@ function openGesture(p: Pilot): Gesture | null {
     wheel: false,
     wheelTimer: null,
     ending: false,
+    endSeq: 0,
     endTimer: null,
     moved: false,
   };
@@ -243,6 +253,7 @@ function maybeEnd(p: Pilot): void {
   const g = p.gesture;
   if (!g || g.presses > 0 || g.wheel) return;
   g.ending = true;
+  g.endSeq = p.deps.sent();
   p.deps.clearTimer(g.endTimer);
   g.endTimer = p.deps.setTimer(() => {
     if (p.gesture === g) finishGesture(p, true);
@@ -293,7 +304,8 @@ export function framePilot(p: Pilot, cam: SceneFrameCamera | null): void {
       g.vd.update(tr);
     }
   }
-  if (g.ending) finishGesture(p, true);
+  // RF02: not on a frame rendered before the last input reached the output (absent = old sender)
+  if (g.ending && (cam.inputSeq === undefined || cam.inputSeq >= g.endSeq)) finishGesture(p, true);
 }
 
 /**

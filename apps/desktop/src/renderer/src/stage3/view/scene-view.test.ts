@@ -34,6 +34,7 @@ import { CAMERA_UNIFORM_BYTES } from '../camera/uniforms';
 import {
   createSceneCamera,
   createSceneView,
+  SCENE_BOOST_MS,
   DEFAULT_SCENE_SETTINGS,
   defaultSceneCameraState,
   mergeSceneSettings,
@@ -158,11 +159,13 @@ describe('scene view (T421)', () => {
     const gameCam = gameFrame(rig, 1920, 1080);
     const gameBuf = { label: 'game camera' } as unknown as GPUBuffer;
     let game: { cam: typeof gameCam; cameraBuffer: GPUBuffer; capture: never } | null = null;
+    let clock = 0;
     const sv = createSceneView({
       host,
       surfaces: { tab: null, monitor: canvas },
       game: () => game,
       capturePose: () => null,
+      now: () => clock,
     });
     expect(passes[0]!.at).toEqual({ after: 'stage3-clear' });
     expect(passes[0]!.pass).toMatchObject({ name: SCENE_CAMERA_PASS, views: [SCENE_VIEW] });
@@ -192,8 +195,22 @@ describe('scene view (T421)', () => {
     const before = cameraToWorldFreeCamera(sv.free);
     sv.input({ kind: 'wheel', deltaY: 300 });
     expect(cameraToWorldFreeCamera(sv.free)).not.toEqual(before);
+    // RF02: the input boosted the view (every frame) for SCENE_BOOST_MS, then the setting again
+    expect(v.divisor).toBe(1);
+    clock += SCENE_BOOST_MS;
+    expect(v.divisor).toBe(2);
     sv.setSettings({ post: false, divisor: 3 });
     expect([v.divisor, v.queues?.includes('post')]).toEqual([3, false]);
+    // RF02: a scene document edit boosts too (engine-service on `sceneDoc.ops`); a second one
+    // while boosted extends the window from its own time
+    sv.boost();
+    expect([v.divisor, sv.divisor()]).toEqual([1, 1]);
+    clock += SCENE_BOOST_MS - 1;
+    sv.boost();
+    clock += SCENE_BOOST_MS - 1;
+    expect(v.divisor).toBe(1);
+    clock += 1;
+    expect(v.divisor).toBe(3);
     // V402: View Mode + Show Flags are read live by the host (exclude / queues / bloom)
     sv.setSettings({
       post: true,
@@ -283,6 +300,8 @@ describe('scene view (T421)', () => {
     expect(sent.view).toEqual(Array.from(last.view));
     expect(sent.proj).toEqual(Array.from(last.proj));
     expect([sent.width, sent.height]).toEqual([960, 540]);
+    // RF02: the editor batch the frame shows rides along (absent without a source)
+    expect('docSeq' in sent).toBe(false);
     // a tall, small tab: its own aspect, below the preset box
     tabSize = { width: 400, height: 800 };
     v.output();
@@ -461,5 +480,16 @@ describe('G402 pilot in place (roll kept)', () => {
     // dx 5 px = 0.02 rad: the forward moved by that much, not levelled to 85 deg
     expect(-m[9]!).toBeCloseTo(-Math.cos(0.02), 6);
     expect(m[13]).toBeCloseTo(3, 12);
+  });
+});
+
+describe('RF02 frame camera', () => {
+  it('carries the editor batch the frame shows', async () => {
+    const { sceneFrameCamera } = await import('./scene-view');
+    const cam = sceneCameraFrame(createFreeCamera(), gameFrame(createCameraRig(), 64, 64), 64, 64);
+    expect(sceneFrameCamera(cam).docSeq).toBeUndefined();
+    expect(sceneFrameCamera(cam, undefined, null).docSeq).toBeUndefined();
+    expect(sceneFrameCamera(cam, undefined, 7).docSeq).toBe(7);
+    expect(sceneFrameCamera(cam, undefined, 0).docSeq).toBe(0);
   });
 });

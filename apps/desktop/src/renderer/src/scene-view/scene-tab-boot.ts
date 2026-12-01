@@ -16,6 +16,7 @@ import {
   createSceneTabClient,
   linkSceneTabClient,
   statsSceneTabClient,
+  subscribeFramesSceneTabClient,
   type SceneTabClient,
   type SceneTabClientStats,
 } from './scene-tab-client';
@@ -76,6 +77,15 @@ export type SceneTabTestHook = {
   }[];
   /** G401: the piloted actor (null: not piloting). */
   pilot(): string | null;
+  /**
+   * RF02: how far behind the picture is. `frames` = each frame drawn (wall ms, the editor batch
+   * seq it shows, null before any); `ops` = each batch sent to the output (wall ms, seq). A
+   * batch's latency = the first frame with `docSeq >= seq` minus its send time. Last 600 of each.
+   */
+  latencyLog(): {
+    frames: { at: number; docSeq: number | null }[];
+    ops: { at: number; seq: number }[];
+  };
   /** SC04: a world point in client CSS px through the shown frame's camera (null: off / none). */
   clientPoint(world: [number, number, number]): { x: number; y: number } | null;
 };
@@ -120,7 +130,38 @@ export function bootSceneTab(): void {
   };
   if (getEditorScene()) watchScene();
   else onEditorSceneReady(watchScene);
-  if (TEST_HOOKS) window.__renderRiffSceneTab = sceneTabTestHook(c);
+  if (TEST_HOOKS) {
+    window.__renderRiffSceneTab = sceneTabTestHook(c);
+    watchLatencyLog(c);
+  }
+}
+
+const LATENCY_LOG_MAX = 600;
+const latencyLog = {
+  frames: [] as { at: number; docSeq: number | null }[],
+  ops: [] as { at: number; seq: number }[],
+};
+
+/** Test builds: stamp every drawn frame and every batch sent (see `latencyLog`). */
+function watchLatencyLog(c: SceneTabClient): void {
+  const wall = () => performance.timeOrigin + performance.now();
+  const keep = <T>(a: T[], v: T) => {
+    a.push(v);
+    if (a.length > LATENCY_LOG_MAX) a.splice(0, a.length - LATENCY_LOG_MAX);
+  };
+  subscribeFramesSceneTabClient(c, () =>
+    keep(latencyLog.frames, { at: wall(), docSeq: c.camera?.docSeq ?? null }),
+  );
+  const watch = () => {
+    const scene = getEditorScene();
+    if (!scene) return;
+    // subscribed after the sync's own subscriber: `sync.seq` is already this batch's number
+    subscribeEditorScene(scene.store, (ch) => {
+      if (ch.kind === 'ops') keep(latencyLog.ops, { at: wall(), seq: scene.sync.seq });
+    });
+  };
+  if (getEditorScene()) watch();
+  else onEditorSceneReady(watch);
 }
 
 function sceneTabTestHook(c: SceneTabClient): SceneTabTestHook {
@@ -159,6 +200,7 @@ function sceneTabTestHook(c: SceneTabClient): SceneTabTestHook {
       gizmoView.helpers
         .filter((l) => l.style === style)
         .map((l) => ({ a: [...l.a], b: [...l.b], dashed: l.dashed === true })),
+    latencyLog: () => ({ frames: latencyLog.frames.slice(), ops: latencyLog.ops.slice() }),
     pilot: () => getAppPilot().id,
     clientPoint: (w) => clientPoint(gizmoView, w),
     sample: (u, v, box = 9) => {
