@@ -2,6 +2,7 @@
 // live/test-hooks.ts for the member list and the editor window's half). Only the output page
 // imports this module (the editor must not reach the engine side: host/window-split.test.ts).
 import { getEngineService } from '../host/output-boot';
+import { setTimeSkipperDivisor } from '../host/time-skipper';
 import { graphTestHook } from '../host/graph-test-hook';
 import { getCaptureSource } from '../capture/shared-sources';
 import type { CaptureLogEntry, RenderRiffTestHook } from './test-hooks';
@@ -79,7 +80,10 @@ export function installOutputTestHooks(): RenderRiffTestHook | null {
       },
     },
     lastGood: { restored: () => service.restored },
-    timing: { intervals: (ms) => frameIntervals(engine.host.requestFrame, ms) },
+    timing: {
+      intervals: (ms) => frameIntervals(engine.host.requestFrame, ms),
+      setDivisor: (n) => setTimeSkipperDivisor(engine.host.skipper, n),
+    },
     scene: {
       state: () => {
         const m = service.scene;

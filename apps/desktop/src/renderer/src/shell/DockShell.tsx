@@ -79,6 +79,14 @@ import { installDockDragPreview } from './dock-drag-preview';
 import { attachSpringTabs } from './spring-tabs';
 import { createViewKeeper, restoreViewKeeper, type ViewKeeper } from './view-keeper';
 
+/**
+ * RF04: one function for every render. DockviewReact compares its option props by identity after
+ * each render and calls `updateOptions` for a changed one, which lays the whole dock out again
+ * (`_syncFloatingOverlayHost` -> getBoundingClientRect = a forced layout of the editor): an inline
+ * `() => []` cost ~8 ms of editor main thread on EVERY re-render, i.e. on every gizmo drag step.
+ */
+const NO_TAB_MENU_ITEMS = (): [] => [];
+
 const THEME: DockviewTheme = {
   name: 'render-riff',
   className: 'dockview-theme-dark rr-dock',
@@ -593,7 +601,7 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
             defaultTabComponent={Tab}
             onReady={onReady}
             disableFloatingGroups
-            getTabContextMenuItems={() => []}
+            getTabContextMenuItems={NO_TAB_MENU_ITEMS}
           />
         </div>
       </div>

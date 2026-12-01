@@ -21,6 +21,7 @@ import {
   type FrameSender,
   type FrameSenderOptions,
   type PortLike,
+  SCENE_TAB_SAMPLES,
 } from './scene-tab-stream';
 
 export type SceneTabOutput = {
@@ -31,7 +32,30 @@ export type SceneTabOutput = {
   surface: SceneTabSurface | null;
   readonly sender: FrameSender;
   readonly createCanvas: () => HTMLCanvasElement | null;
+  /**
+   * RF04: wall-clock stamps of the edit path on this side (last SCENE_TAB_SAMPLES each): every
+   * `sceneDoc.ops` batch received (`noteOpSceneTabOutput`) and every frame offered right after its
+   * submit, with the batch it shows. The e2e splits op -> picture into its stages with these.
+   */
+  readonly trace: SceneTabTrace;
 };
+
+/** RF04: see `SceneTabOutput.trace` (wall ms = performance.timeOrigin + now()). */
+export type SceneTabTrace = {
+  ops: { at: number; seq: number }[];
+  frames: { at: number; docSeq: number | null }[];
+};
+
+const traceNow = () => performance.timeOrigin + performance.now();
+const keep = <T>(ring: T[], v: T) => {
+  ring.push(v);
+  if (ring.length > SCENE_TAB_SAMPLES) ring.splice(0, ring.length - SCENE_TAB_SAMPLES);
+};
+
+/** RF04: a `sceneDoc.ops` batch `seq` arrived (stamped for the trace). */
+export function noteOpSceneTabOutput(t: SceneTabOutput, seq: number): void {
+  keep(t.trace.ops, { at: traceNow(), seq });
+}
 
 export type SceneTabOutputOptions = FrameSenderOptions & {
   /** Default: `document.createElement('canvas')` of this page (null without a document). */
@@ -44,6 +68,7 @@ export function createSceneTabOutput(o: SceneTabOutputOptions = {}): SceneTabOut
     size: { width: 1, height: 1 },
     surface: null,
     sender: createFrameSender(o),
+    trace: { ops: [], frames: [] },
     createCanvas:
       o.createCanvas ??
       (() => (typeof document === 'undefined' ? null : document.createElement('canvas'))),
@@ -80,7 +105,9 @@ export function setSceneTabOutput(
     canvas,
     size: () => t.size,
     onFrame: (cam) => {
-      if (t.surface === surface) offerFrameSender(t.sender, canvas, cam);
+      if (t.surface !== surface) return;
+      keep(t.trace.frames, { at: traceNow(), docSeq: cam?.docSeq ?? null });
+      offerFrameSender(t.sender, canvas, cam);
     },
   };
   t.surface = surface;
@@ -109,6 +136,8 @@ export type SceneTabOutputStats = {
   errors: number;
   createMs: number[];
   postMs: number[];
+  /** RF04: the edit path's stamps (copies). */
+  trace: SceneTabTrace;
 };
 
 export function statsSceneTabOutput(t: SceneTabOutput): SceneTabOutputStats {
@@ -125,5 +154,6 @@ export function statsSceneTabOutput(t: SceneTabOutput): SceneTabOutputStats {
     errors: st.errors,
     createMs: st.createMs.slice(),
     postMs: st.postMs.slice(),
+    trace: { ops: t.trace.ops.slice(), frames: t.trace.frames.slice() },
   };
 }

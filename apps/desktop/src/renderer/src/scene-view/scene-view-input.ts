@@ -30,6 +30,43 @@ import { sceneViewKey } from './scene-view-keys';
 /** A press that moves less than this (CSS px) before release is a click (pick), not an orbit. */
 export const CLICK_SLOP_PX = 4;
 
+/**
+ * RF04: during a press (gizmo drag, camera drag) the pointer is read from `pointerrawupdate` too.
+ * Chromium dispatches `pointermove` aligned to the page's next frame (measured 5-6 ms after the OS
+ * event at 120 Hz), so each edit reached the output just after the output's own frame tick had
+ * started and waited almost a whole output frame (7.9 ms of 8.3); a raw update is dispatched when
+ * the OS event arrives. Raw updates closer than this (ms) to the last one used are skipped (a
+ * 1 kHz mouse must not send 1000 edits / s); the frame-aligned `pointermove` still brings the
+ * latest point every frame.
+ */
+export const RAW_MIN_INTERVAL_MS = 4;
+
+/** RF04: which pointer samples of a press are used (see RAW_MIN_INTERVAL_MS). Plain data. */
+export type PressGate = { x: number; y: number; rawAt: number };
+
+export function createPressGate(x: number, y: number): PressGate {
+  return { x, y, rawAt: -Infinity };
+}
+
+/**
+ * Use this sample? Not when it is the point already used (a `pointermove` repeating a raw
+ * update), nor a raw update within RAW_MIN_INTERVAL_MS of the last raw one used.
+ */
+export function admitPressGate(
+  g: PressGate,
+  raw: boolean,
+  x: number,
+  y: number,
+  t: number,
+): boolean {
+  if (x === g.x && y === g.y) return false;
+  if (raw && t - g.rawAt < RAW_MIN_INTERVAL_MS) return false;
+  if (raw) g.rawAt = t;
+  g.x = x;
+  g.y = y;
+  return true;
+}
+
 export type SceneViewInputDeps = {
   /** The picture (pointer events; it captures the pointer). */
   canvas: HTMLElement;
@@ -70,6 +107,8 @@ export type SceneViewInput = {
 export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
   const { canvas, root } = d;
   let press: Press | null = null;
+  /** RF04: the samples of the current press already used (raw updates + frame-aligned moves). */
+  let gate: PressGate | null = null;
   let rmb = false;
   let hover: ToolHandle | null = null;
 
@@ -108,6 +147,7 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
 
   const onDown = (e: PointerEvent) => {
     if (press) return; // a second button during a press: ignored
+    gate = createPressGate(e.clientX, e.clientY);
     const at = local(e);
     if (e.button === 2) rmb = true;
     if (e.button === 0 && !e.shiftKey) {
@@ -156,10 +196,15 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
   const onMove = (e: PointerEvent) => {
     const p = press;
     if (!p) {
-      setHover(d.hit(local(e)));
+      if (e.type === 'pointermove') setHover(d.hit(local(e)));
       return;
     }
     if (e.pointerId !== p.id) return;
+    if (
+      gate &&
+      !admitPressGate(gate, e.type === 'pointerrawupdate', e.clientX, e.clientY, e.timeStamp)
+    )
+      return;
     if (p.kind === 'move') {
       if (p.cancelled) return;
       const at = local(e);
@@ -252,6 +297,8 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
 
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
+  // RF04: not frame-aligned (see RAW_MIN_INTERVAL_MS); absent outside secure contexts / old engines
+  canvas.addEventListener('pointerrawupdate', onMove as EventListener);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointercancel', onCancel);
   canvas.addEventListener('lostpointercapture', onLost);
@@ -269,6 +316,7 @@ export function attachSceneViewInput(d: SceneViewInputDeps): SceneViewInput {
       press = null;
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerrawupdate', onMove as EventListener);
       canvas.removeEventListener('pointerup', onUp);
       canvas.removeEventListener('pointercancel', onCancel);
       canvas.removeEventListener('lostpointercapture', onLost);
