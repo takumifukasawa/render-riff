@@ -2,7 +2,9 @@
  * Editor-only helpers (V401, decision 0015 Q40): the helper grid, the world axes and the capture
  * frustum; SV02b (decision 0018 addendum "SV02 look and rollout"): + the light / camera helpers
  * and ghost frustums of the editor's Scene view parts (development flag RENDER_RIFF_ENGINE_GIZMOS,
- * scene-view/scene-view-parts.ts, computed with the camera about to be used). Drawn ONLY in the
+ * scene-view/scene-view-parts.ts, computed with the camera about to be used); SV02c: + the actor
+ * icons (icon-billboard.ts: atlas quads at the editor's icon layout, constant size, on top of
+ * everything the pass draws, never depth-tested: the G401 pick rule). Drawn ONLY in the
  * Scene view, AFTER post and encode (graph queue `hud`, straight into the display-referred
  * `encoded` target), so bloom / tonemap / grade never touch them and the Game view / output never
  * show them. Every line goes through the anti-aliased line renderer (line-renderer.ts: screen-space
@@ -33,7 +35,16 @@ import {
   type LineSegment,
   type LineV3,
 } from './line-renderer';
-import { AA_LINES_WGSL } from './shaders';
+import {
+  createIconAtlasLayout,
+  expandIcons,
+  iconAtlasScale,
+  ICON_VERTEX_FLOATS,
+  rasterizeIconAtlas,
+  type IconAtlasLayout,
+  type IconBillboard,
+} from './icon-billboard';
+import { AA_LINES_WGSL, ICONS_WGSL } from './shaders';
 
 export const HELPER_PASS = 'scene-helpers';
 /** The graph queue after `encode`: depth-less HUD queue; this pass reads `depth` anyway. */
@@ -138,12 +149,16 @@ export function sceneViewLineSegment(l: SceneViewLine): LineSegment {
   };
 }
 
-/** What the Scene view adds to a frame drawn with a camera (SV02b). */
+/** What the Scene view adds to a frame drawn with a camera (SV02b / SV02c). */
 export type HelperFrame = {
   /** Render px per CSS px of the picture (line widths are CSS px). */
   pxPerCss: number;
   /** The editor's helpers (light / camera helpers, ghost frustums); empty with the flag off. */
   lines: readonly SceneViewLine[];
+  /** SV02c: the actor icons at the editor's layout (far to near); empty with the flag off. */
+  icons?: readonly IconBillboard[];
+  /** SV02c: the picture's CSS size the icon layouts are measured in (null: unknown, no icons). */
+  viewport?: { width: number; height: number } | null;
 };
 
 export type HelperPassInputs = {
@@ -175,6 +190,15 @@ const BLEND: GPUBlendState = {
   alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
 };
 
+/** SV02c: the icon atlas on a device, rebuilt when the picture's px per CSS px changes. */
+type IconGpu = {
+  layout: IconAtlasLayout;
+  texture: GPUTexture;
+  /** The bind group and the pipeline it was made for (`layout: 'auto'` layouts are per pipeline). */
+  bind: GPUBindGroup | null;
+  bindFor: GPURenderPipeline | null;
+};
+
 export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<CameraFrame> | null> {
   const s = {
     device: null as GPUDevice | null,
@@ -183,10 +207,21 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
     cpu: new Float32Array(0) as Float32Array<ArrayBuffer>,
     tested: 0,
     always: 0,
+    // SV02c: the icons
+    icon: null as IconGpu | null,
+    iconSampler: null as GPUSampler | null,
+    iconBuf: null as GPUBuffer | null,
+    iconCpu: new Float32Array(0) as Float32Array<ArrayBuffer>,
+    icons: 0,
   };
   const reset = (device: GPUDevice | null) => {
     s.buf?.destroy();
     s.buf = null;
+    s.iconBuf?.destroy();
+    s.iconBuf = null;
+    s.icon?.texture.destroy();
+    s.icon = null;
+    s.iconSampler = null;
     s.pipelines.clear();
     s.device = device;
   };
@@ -232,6 +267,58 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
     s.pipelines.set(key, p);
     return p;
   };
+  /** SV02c: the icon quads' pipeline (always on top: the G401 pick rule). */
+  const iconPipelineOf = (
+    device: GPUDevice,
+    color: GPUTextureFormat,
+    depth: GPUTextureFormat,
+  ): GPURenderPipeline => {
+    const key = `${color}/${depth}/icons`;
+    let p = s.pipelines.get(key);
+    if (p) return p;
+    const mod = device.createShaderModule({ label: 'scene icons', code: ICONS_WGSL });
+    p = device.createRenderPipeline({
+      label: 'scene icons',
+      layout: 'auto',
+      vertex: {
+        module: mod,
+        entryPoint: 'vs',
+        buffers: [
+          {
+            arrayStride: ICON_VERTEX_FLOATS * 4,
+            attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x4' }],
+          },
+        ],
+      },
+      fragment: { module: mod, entryPoint: 'fs', targets: [{ format: color, blend: BLEND }] },
+      primitive: { topology: 'triangle-list' },
+      depthStencil: { format: depth, depthWriteEnabled: false, depthCompare: 'always' },
+    });
+    s.pipelines.set(key, p);
+    return p;
+  };
+  /** The atlas for `pxPerCss` (rasterised again only when the quantised scale changes). */
+  const iconAtlasOf = (device: GPUDevice, pxPerCss: number): IconGpu => {
+    if (s.icon && s.icon.layout.scale === iconAtlasScale(pxPerCss)) return s.icon;
+    s.icon?.texture.destroy();
+    const layout = createIconAtlasLayout(pxPerCss);
+    const texture = device.createTexture({
+      label: 'scene icon atlas',
+      size: [layout.width, layout.height],
+      format: 'rgba8unorm',
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_DST |
+        GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+    device.queue.copyExternalImageToTexture(
+      { source: rasterizeIconAtlas(layout) },
+      { texture, premultipliedAlpha: true },
+      [layout.width, layout.height],
+    );
+    s.icon = { layout, texture, bind: null, bindFor: null };
+    return s.icon;
+  };
   type Ctx = PassContext<Stage3Inputs<CameraFrame> | null>;
   return {
     name: HELPER_PASS,
@@ -242,6 +329,7 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
     prepare(ctx: Ctx) {
       s.tested = 0;
       s.always = 0;
+      s.icons = 0;
       const cam = ctx.view.camera?.cam;
       if (!cam) return;
       if (s.device !== ctx.device) reset(ctx.device);
@@ -257,34 +345,56 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
         },
         f?.lines ?? [],
       );
-      if (segments.length === 0) return;
-      const r = expandLines(
-        segments,
-        {
-          viewProj: cam.viewProj,
-          width: cam.outputWidth,
-          height: cam.outputHeight,
-          pxPerCss: f?.pxPerCss ?? 1,
-        },
-        s.cpu,
-      );
-      s.cpu = r.data;
-      const floats = (r.tested + r.always) * LINE_QUAD_FLOATS;
-      if (floats === 0) return;
-      if (!s.buf || s.buf.size < floats * 4) {
-        s.buf?.destroy();
-        s.buf = ctx.device.createBuffer({
-          label: 'scene helpers',
-          size: s.cpu.byteLength,
-          usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-        });
+      if (segments.length > 0) {
+        const r = expandLines(
+          segments,
+          {
+            viewProj: cam.viewProj,
+            width: cam.outputWidth,
+            height: cam.outputHeight,
+            pxPerCss: f?.pxPerCss ?? 1,
+          },
+          s.cpu,
+        );
+        s.cpu = r.data;
+        const floats = (r.tested + r.always) * LINE_QUAD_FLOATS;
+        if (floats > 0) {
+          if (!s.buf || s.buf.size < floats * 4) {
+            s.buf?.destroy();
+            s.buf = ctx.device.createBuffer({
+              label: 'scene helpers',
+              size: s.cpu.byteLength,
+              usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+            });
+          }
+          ctx.device.queue.writeBuffer(s.buf, 0, s.cpu, 0, floats);
+          s.tested = r.tested;
+          s.always = r.always;
+        }
       }
-      ctx.device.queue.writeBuffer(s.buf, 0, s.cpu, 0, floats);
-      s.tested = r.tested;
-      s.always = r.always;
+      // SV02c: the actor icons (flag on), over the lines, at the editor's layout
+      const icons = f?.icons ?? [];
+      if (icons.length > 0 && f?.viewport) {
+        const atlas = iconAtlasOf(ctx.device, f.pxPerCss);
+        const q = expandIcons(icons, f.viewport, atlas.layout, s.iconCpu);
+        s.iconCpu = q.data;
+        const floats = q.vertices * ICON_VERTEX_FLOATS;
+        if (floats > 0) {
+          if (!s.iconBuf || s.iconBuf.size < floats * 4) {
+            s.iconBuf?.destroy();
+            s.iconBuf = ctx.device.createBuffer({
+              label: 'scene icons',
+              size: s.iconCpu.byteLength,
+              usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+            });
+          }
+          ctx.device.queue.writeBuffer(s.iconBuf, 0, s.iconCpu, 0, floats);
+          s.icons = q.vertices;
+        }
+      }
     },
     encode(encoder, ctx: Ctx) {
-      if (!ctx.view.camera || s.tested + s.always === 0 || !s.buf) return;
+      if (!ctx.view.camera || s.tested + s.always + s.icons === 0) return;
       const color = ctx.resources.texture(GRAPH_ENCODED);
       const depth = ctx.resources.texture(GRAPH_DEPTH);
       const rp = encoder.beginRenderPass({
@@ -292,14 +402,39 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
         colorAttachments: [{ view: color.mip(0), loadOp: 'load', storeOp: 'store' }],
         depthStencilAttachment: { view: depth.mip(0), depthReadOnly: true },
       });
-      rp.setVertexBuffer(0, s.buf);
-      if (s.tested > 0) {
-        rp.setPipeline(pipelineOf(ctx.device, color.format, depth.format, true));
-        rp.draw(s.tested);
+      if (s.buf && s.tested + s.always > 0) {
+        rp.setVertexBuffer(0, s.buf);
+        if (s.tested > 0) {
+          rp.setPipeline(pipelineOf(ctx.device, color.format, depth.format, true));
+          rp.draw(s.tested);
+        }
+        if (s.always > 0) {
+          rp.setPipeline(pipelineOf(ctx.device, color.format, depth.format, false));
+          rp.draw(s.always, 1, s.tested);
+        }
       }
-      if (s.always > 0) {
-        rp.setPipeline(pipelineOf(ctx.device, color.format, depth.format, false));
-        rp.draw(s.always, 1, s.tested);
+      if (s.icons > 0 && s.iconBuf && s.icon) {
+        const p = iconPipelineOf(ctx.device, color.format, depth.format);
+        s.iconSampler ??= ctx.device.createSampler({
+          label: 'scene icons',
+          magFilter: 'linear',
+          minFilter: 'linear',
+        });
+        if (s.icon.bindFor !== p) {
+          s.icon.bindFor = p;
+          s.icon.bind = ctx.device.createBindGroup({
+            label: 'scene icons',
+            layout: p.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: s.icon.texture.createView() },
+              { binding: 1, resource: s.iconSampler },
+            ],
+          });
+        }
+        rp.setPipeline(p);
+        rp.setBindGroup(0, s.icon.bind!);
+        rp.setVertexBuffer(0, s.iconBuf);
+        rp.draw(s.icons);
       }
       rp.end();
     },

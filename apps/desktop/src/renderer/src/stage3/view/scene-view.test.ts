@@ -377,7 +377,14 @@ describe('scene view (T421)', () => {
       parts: (cam: () => SceneFrameCamera) => {
         if (!viewport) return null;
         asked.push(cam());
-        return { lines: [line] } as never;
+        return {
+          lines: [line],
+          iconLayouts: [
+            { id: 'c', icon: 'camera', x: 40, y: 30, w: 2 },
+            { id: 'l', icon: 'light-point', x: 50, y: 60, w: 1, ghost: true },
+          ],
+          selected: ['l'],
+        } as never;
       },
       viewportCss: () => viewport,
     };
@@ -395,11 +402,25 @@ describe('scene view (T421)', () => {
     expect([cam.outputWidth, cam.outputHeight]).toEqual([960, 540]);
     // no editor state (flag off): no editor lines, the width from the tab size x this page's dpr
     const dpr = globalThis.devicePixelRatio || 1;
-    expect(sv.helperFrame(cam)).toEqual({ pxPerCss: (960 / 3200) * dpr, lines: [] });
+    expect(sv.helperFrame(cam)).toEqual({
+      pxPerCss: (960 / 3200) * dpr,
+      lines: [],
+      icons: [],
+      viewport: null,
+    });
     expect(asked).toEqual([]);
     // the editor sent its state: its lines, computed with this frame's camera (+ the cameras)
     viewport = { width: 1600, height: 900 };
-    expect(sv.helperFrame(cam)).toEqual({ pxPerCss: 960 / 1600, lines: [line] });
+    // SV02c: + the icons at the editor's layout (CSS px of its viewport), the first selected tinted
+    expect(sv.helperFrame(cam)).toEqual({
+      pxPerCss: 960 / 1600,
+      lines: [line],
+      icons: [
+        { id: 'c', icon: 'camera', x: 40, y: 30, selected: false, ghost: false },
+        { id: 'l', icon: 'light-point', x: 50, y: 60, selected: true, ghost: true },
+      ],
+      viewport: { width: 1600, height: 900 },
+    });
     expect(asked[0]!.view).toEqual(Array.from(cam.view));
     expect(asked[0]!.cameras?.map((c) => c.id)).toEqual(['c']);
     sv.dispose();

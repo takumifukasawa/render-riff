@@ -48,6 +48,7 @@ import type { SceneFrameCamera, SceneFrameCameraView } from '../../host/scene-ta
 import type { SceneViewParts } from '../../scene-view/scene-view-parts';
 import type { CameraFrame } from '../camera/camera-rig';
 import type { HelperFrame } from './helper-pass';
+import { iconBillboardsOf } from './icon-billboard';
 import { linePxPerCss } from './line-renderer';
 import {
   FREE_FOV_DEG,
@@ -488,7 +489,10 @@ export function createSceneView(d: SceneViewDeps): SceneView {
       const parts = tab?.parts?.(() =>
         sceneFrameCamera(cam, d.cameras?.(), d.docSeq?.(), d.inputSeq?.()),
       );
-      return { pxPerCss, lines: parts?.lines ?? [] };
+      // SV02c: the icons at the editor's layout (CSS px of `viewport`), the first selected tinted
+      const icons =
+        parts && viewport ? iconBillboardsOf(parts.iconLayouts, parts.selected[0] ?? null) : [];
+      return { pxPerCss, lines: parts?.lines ?? [], icons, viewport };
     },
     dispose: () => {
       if (s.disposed) return;
