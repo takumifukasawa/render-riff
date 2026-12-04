@@ -131,3 +131,34 @@ struct Out {
   return vec4f(clamp(i.color.rgb, vec3f(0.0), vec3f(1.0)) * a, a);
 }
 `;
+
+/**
+ * SV02c: the engine-drawn actor icons (icon-billboard.ts): screen-aligned quads in clip space
+ * (always on top, z 0) sampling the icon atlas. The atlas was rasterised by a 2D canvas in sRGB
+ * and uploaded premultiplied, so its texels are written as they are (the target is already
+ * sRGB-encoded; premultiplied blend).
+ */
+export const ICONS_WGSL = /* wgsl */ `
+@group(0) @binding(0) var atlas: texture_2d<f32>;
+@group(0) @binding(1) var atlasSampler: sampler;
+
+struct Out {
+  @builtin(position) pos: vec4f,
+  @location(0) uv: vec2f,
+};
+
+@vertex fn vs(@location(0) v: vec4f) -> Out {
+  var o: Out;
+  o.pos = vec4f(v.xy, 0.0, 1.0);
+  o.uv = v.zw;
+  return o;
+}
+
+@fragment fn fs(i: Out) -> @location(0) vec4f {
+  let c = textureSample(atlas, atlasSampler, i.uv);
+  if (c.a <= 0.0) {
+    discard;
+  }
+  return c;
+}
+`;
