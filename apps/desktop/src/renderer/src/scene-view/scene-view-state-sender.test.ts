@@ -1,0 +1,78 @@
+// SV02a: the editor sends its Scene view state to the output on change only (not every frame),
+// and again on every new link.
+import { describe, expect, it } from 'vitest';
+import type { EngineCommand } from '../host/protocol';
+import type { SceneViewEditorState } from './scene-view-parts';
+import { createSceneViewStateSender, offerSceneViewStateSender } from './scene-view-state-sender';
+
+const state = (o: Partial<SceneViewEditorState> = {}): SceneViewEditorState => ({
+  selected: ['a'],
+  tool: 'move',
+  space: 'world',
+  gizmos: true,
+  hover: null,
+  active: null,
+  piloted: null,
+  viewport: { width: 640, height: 360 },
+  ...o,
+});
+
+function setup() {
+  const sent: EngineCommand[] = [];
+  const s = createSceneViewStateSender((cmd) => sent.push(cmd));
+  return { s, sent };
+}
+
+describe('scene view state sender (SV02a)', () => {
+  it('sends the first state, then nothing while it stays the same (one offer per frame)', () => {
+    const { s, sent } = setup();
+    for (let i = 0; i < 120; i++) offerSceneViewStateSender(s, state(), 1);
+    expect(sent).toEqual([{ type: 'sceneView.state', state: state() }]);
+  });
+
+  it('sends each change once: selection, tool, space, gizmos, hover, active, pilot, viewport', () => {
+    const { s, sent } = setup();
+    const steps: Partial<SceneViewEditorState>[] = [
+      {},
+      { selected: ['a', 'b'] },
+      { selected: ['b', 'a'] },
+      { tool: 'rotate' },
+      { space: 'local' },
+      { gizmos: false },
+      { hover: 'x' },
+      { active: 'x' },
+      { piloted: 'cam' },
+      { viewport: { width: 641, height: 360 } },
+    ];
+    let cur = state();
+    for (const st of steps) {
+      cur = { ...cur, ...st };
+      offerSceneViewStateSender(s, cur, 1);
+      offerSceneViewStateSender(s, { ...cur, selected: [...cur.selected] }, 1); // same again
+    }
+    expect(sent).toHaveLength(steps.length);
+    expect(sent.at(-1)).toEqual({ type: 'sceneView.state', state: cur });
+    expect(s.sent).toBe(steps.length);
+  });
+
+  it('sends a copy (a later mutation of the caller state is a change, not a silent edit)', () => {
+    const { s, sent } = setup();
+    const st = state();
+    offerSceneViewStateSender(s, st, 1);
+    st.selected.push('z');
+    expect((sent[0] as { state: SceneViewEditorState }).state.selected).toEqual(['a']);
+    expect(offerSceneViewStateSender(s, st, 1)).toBe(true);
+  });
+
+  it('nothing while unlinked; the same state again on a new link', () => {
+    const { s, sent } = setup();
+    expect(offerSceneViewStateSender(s, state(), null)).toBe(false);
+    expect(sent).toHaveLength(0);
+    offerSceneViewStateSender(s, state(), 1);
+    offerSceneViewStateSender(s, state(), 2); // a reload of either window: a new link
+    expect(sent).toHaveLength(2);
+    offerSceneViewStateSender(s, state(), null);
+    offerSceneViewStateSender(s, state(), 2);
+    expect(sent).toHaveLength(3);
+  });
+});
