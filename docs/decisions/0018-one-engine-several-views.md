@@ -127,3 +127,15 @@ Rejected outright:
   - Q147 (picking on the editor's main thread) and Q148 (line renderer + scene-view-only passes) still hold.
 - SV03-SV07 are dropped. Native wgpu (Q155 / Q157) is handled in a separate session and is not part of this decision.
 - Rejected: B (worker in the editor page). It met the latency and "one engine" goals but lets an editor crash or reload take the output down.
+
+## Addendum 2026-12-04: SV02 look and rollout (user)
+- **SV02-Q1 Lines.** PaleGL has no thick-line renderer (only `GL_LINES`, 1 px); the engine's own lines (grid, axes) are 1 px `line-list`. The user asked for "Unity / UE-like". So the line renderer is **new code** (not a port): screen-space quads, anti-aliased, about 1.5 px, optional dash and alpha.
+- **SV02-Q2 Look (agreed reading of "Unity / UE-like"):**
+  1. Move arrows and rotate rings are **solid 3D meshes** (cylinder + cone, torus), unlit, constant screen size; the held / hovered axis turns yellow (as today).
+  2. Light / camera helpers, grid and ghost frustums use the anti-aliased thin lines.
+  3. Icons are camera-facing quads of constant size.
+  4. Behind real geometry: the gizmo always shows; helpers and the grid are hidden.
+- **SV02-Q3 Selection.** A **shape-following orange outline** (UE / Unity): selected meshes and SDF objects go into a mask, an edge pass draws the outline, and the occluded part is drawn faint. Actors without a shape (particles, lights, cameras) are shown by their highlighted icon / helper (as today) instead of the bounds box.
+- **SV02-Q4 Rollout.** Build the engine-drawn passes behind a development flag; the 2D overlay stays the default until all parts exist. The last task switches the default and deletes the 2D drawing code (input and hit-testing stay on the editor's main thread, Q147).
+- Pass placement: all editor-only parts go in the Scene view's `hud` queue after encode, depth-tested against the view's `depth` where needed (as V401's `helper-pass.ts`). So bloom / tonemap never touch them. This replaces "depth-tested parts before bloom" above.
+- Rejected: porting PaleGL lines (there are none); 1 px lines (thin, no outline, unlike Unity / UE); per-part switch-over without a flag (mixed 2D / engine look in between).

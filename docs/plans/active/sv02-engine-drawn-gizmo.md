@@ -1,0 +1,30 @@
+# SV02: the engine draws the Scene view's editor parts
+
+- Started: 2026-12-04. Decision: [0018](../../decisions/0018-one-engine-several-views.md) (K, addenda 2026-12-04).
+- State: `.harness/state/` (task-orchestrate). Branch `stage4`.
+
+## Goal
+The gizmo, selection outline, light / camera helpers, grid and icons are drawn by the engine in the output process, in the same frame as the scene, Unity / UE-like. The editor keeps only input and hit-testing. The output process layout does not change (0018 K).
+
+## Acceptance (whole plan)
+- With the flag on, every part the 2D overlay draws today is drawn by the engine in the Scene view only (never in the Game view tab or the output).
+- The drawn gizmo and the editor's hit-testing agree (a click on a drawn handle hits that handle).
+- Gizmo and object are in the same frame during a drag (no `docSeq` matching needed for engine-drawn parts).
+- The last task makes it the default, deletes the 2D drawing, and the full check passes. Output frame budget rows (A6 / A11) unchanged.
+
+## Tasks
+| id | what | depends | model | status |
+|---|---|---|---|---|
+| SV02a | Editor -> engine view data (selection, tool, hot / active handle, pilot, Live lock) + dev flag; the output computes the part lists (helpers, icons, ghosts, gizmo target) from its scene doc. Pure modules shared, no drawing yet | - | opus | todo |
+| SV02b | Anti-aliased line renderer (screen-space quads, width, dash, alpha, depth-tested or not) in the `hud` queue; existing helper-pass grid / axes / frustum move onto it; light / camera helpers and ghost frustums drawn from SV02a | SV02a | opus | todo |
+| SV02c | Icons: atlas rasterised from `actorIconShapes`, camera-facing constant-size quads, ghost alpha, selected tint | SV02a | opus | todo |
+| SV02d | Solid gizmo: move arrows (cylinder + cone), plane handles, screen-plane handle, rotate tori + view ring; constant screen size; hot yellow; Live lock grey; always on top. Mesh layout matches `gizmo-math` hit-testing | SV02b | opus | todo |
+| SV02e | Selection outline: mask of selected meshes / SDF objects, edge pass, occluded part faint; shape-less actors via icon / helper highlight | SV02a | opus | todo |
+| SV02f | Switch the default, delete the 2D drawing (keep input), e2e / latency spec updates, architecture.md + 0018 notes | SV02b-e | opus | todo |
+
+Run one at a time (they share `host-graph.ts` and the `hud` queue). The user checks the look after SV02b, SV02d and SV02e.
+
+## Decision log
+- 2026-12-04 SV02-Q1..Q4 answered (0018 addendum): new AA line renderer, UE-style solid gizmo, shape-following outline, flag then one switch-over.
+
+## Progress
