@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-段階4 の試用後の作業（UI 再設計 UI03-UI12、エディターの応答性 RF01-RF04、1 エンジン複数ビューの spike SV01）まで `stage4` に merge 済み（2026-12-01）。decision 0018 は Q156 の回答（2026-12-04「ok」）で **K に確定**（今の別プロセス出力を残し、SV02 のエンジンが描くギズモだけ。SV03-SV07 は取りやめ）。SV02 の着手はユーザーの合図待ち。2026-12-04 に harness を 2.3.1 に更新（0d4796e）。push は未（`origin/stage4` より先のコミットがある）。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)、[plans/active/ui-redesign.md](plans/active/ui-redesign.md)。
+段階4 の試用後の作業（UI 再設計 UI03-UI12、エディターの応答性 RF01-RF04、1 エンジン複数ビューの spike SV01）まで `stage4` に merge 済み（2026-12-01）。decision 0018 は Q156 の回答（2026-12-04「ok」）で **K に確定**（今の別プロセス出力を残し、SV02 のエンジンが描くギズモだけ。SV03-SV07 は取りやめ）。SV02 の着手はユーザーの合図待ち。2026-12-04 に harness を 2.3.1 に更新（0d4796e）。2026-12-04 に push 済み（daed55d）。不要な worktree（`webgpu-webgl2`、`agent-a798…`）は片付けた。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)、[plans/active/ui-redesign.md](plans/active/ui-redesign.md)。
 
 ## 状態
 
@@ -14,17 +14,15 @@
 |---|---|---|
 | 段階1〜3 | 完了・push 済み（main） | plans/completed/ |
 | 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）、SV02（着手の合図待ち） | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
-| 未 push のコミット | あり | `git log --oneline origin/stage4..HEAD` |
+| push | `stage4` を push 済み（daed55d、2026-12-04、full check 24/24） | `git log --oneline origin/stage4..HEAD` |
 | harness | 2.3.1。pre-commit の入口をコミット済み。実装後の検査は `harness check --since auto` | `bash .harness/bin/harness status` / `doctor` |
 | プロジェクトのスキル | `worktree-task` / `dev-run`（`scripts/agent/`）。汎用版は agent-skills の PR #2（`parallel-worktree-task` / `skill-candidates-from-logs`、レビュー待ち） | `.agents/skills/`、docs/README.md |
 
 ## NEXT（依存順）
 
 1. **SV02**（0018 K）: エンジンがギズモ・グリッド・選択の輪郭・ヘルパー・アイコンを今の配置のまま Scene view の絵に描く。ユーザーの「実装してよい」の合図で着手。
-2. push: `harness check --full` → `push-gate.sh --stamp`（ユーザーが確認）→ ユーザーが `! git push`。エージェント自身の stamp は分類器に拒否される。
-3. 既存の worktree（`webgpu-webgl2`、ロック中の `.claude/worktrees/agent-a798…`）は harness 2.0.0 より前の分岐。使い続けるなら `stage4` を取り込んでから各 worktree で `harness install`。要らなければユーザーに確認して片付ける。
-4. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
-5. 後で決める: HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ。native wgpu は別セッションで扱う。
+2. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
+3. 後で決める: HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ。native wgpu は別セッションで扱う。
 
 ## 未確定事項（人間の判断待ち）
 
