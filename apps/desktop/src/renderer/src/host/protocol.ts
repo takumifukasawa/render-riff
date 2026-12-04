@@ -32,6 +32,7 @@ import type { MonitorName } from '../../../shared/monitors';
 import type { MidiBinding } from '../midi/mapping';
 import type { Stage3Action } from '../stage3/view/input';
 import type { SceneViewSettings } from './scene-settings';
+import type { SceneViewEditorState } from '../scene-view/scene-view-parts';
 import type { Stage3ViewState } from '../stage3/view/stage3-view';
 import type { PanicMode } from './panic';
 import type { PlayRequest, PlayTarget } from '../play/play-mode';
@@ -159,6 +160,14 @@ export type EngineCommand =
   | { type: 'gameTab.set'; open: boolean; width: number; height: number }
   /** Scene view: post on / off, resolution scale, rate divisor (invalid values are ignored). */
   | { type: 'scene.settings'; settings: Partial<SceneViewSettings> }
+  /**
+   * SV02a (decision 0018 addendum "SV02 look and rollout"; development flag
+   * `RENDER_RIFF_ENGINE_GIZMOS=1`): the Scene view state only the editor knows (selection, tool,
+   * hovered / dragged gizmo handle, piloted actor, gizmo settings, the picture's CSS size). Sent
+   * on change only and on every new link; the output computes the Scene view's editor parts
+   * (helpers, icons, gizmo) from it, its scene mirror and each frame's camera.
+   */
+  | { type: 'sceneView.state'; state: SceneViewEditorState }
   /** `npm run measure` (VITE_RENDER_RIFF_MEASURE=N): run the scripted applies on the engine side. */
   | { type: 'dev.measure'; count: number }
   /**

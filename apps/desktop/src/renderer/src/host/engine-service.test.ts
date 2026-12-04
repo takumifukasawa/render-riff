@@ -252,6 +252,29 @@ describe('engine service (engine side of the protocol)', () => {
     expect(s.events.at(-1)).toEqual({ type: 'engine.status', status: { state: 'running' } });
   });
 
+  it('SV02a: sceneView.state is kept for the Scene view frames (a malformed one is refused)', async () => {
+    const s = setup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const state = {
+      selected: ['a'],
+      tool: 'move' as const,
+      space: 'world' as const,
+      gizmos: true,
+      hover: null,
+      active: null,
+      piloted: null,
+      viewport: { width: 640, height: 360 },
+    };
+    s.client.send({ type: 'sceneView.state', state });
+    await tick();
+    expect(s.service.sceneTab()).toMatchObject({ partsStates: 1, partsFrames: 0, parts: null });
+    s.client.send({ type: 'sceneView.state', state: { ...state, tool: 'scale' as never } });
+    await tick();
+    expect(s.service.sceneTab().partsStates).toBe(1);
+    expect(warn).toHaveBeenCalledWith('[engine] sceneView.state refused (malformed)');
+    warn.mockRestore();
+  });
+
   it('stage3.setOpen sets the open state (engine-side truth) and emits it once per change', async () => {
     const s = setup();
     s.client.send({ type: 'stage3.setOpen', open: true });

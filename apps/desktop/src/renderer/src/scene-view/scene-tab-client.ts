@@ -37,6 +37,8 @@ export type SceneTabClient = {
   sent: Size | null;
   timer: unknown;
   linked: boolean;
+  /** SV02a: links so far (each new link a new number: what is sent per link is sent again). */
+  links: number;
   /** The tab's canvas (bitmaprenderer) while mounted. */
   canvas: HTMLCanvasElement | null;
   context: ImageBitmapRenderingContext | null;
@@ -68,6 +70,7 @@ export function createSceneTabClient(o: SceneTabClientOptions): SceneTabClient {
     sent: null,
     timer: null,
     linked: false,
+    links: 0,
     canvas: null,
     context: null,
     receiver: createFrameReceiver({
@@ -144,6 +147,7 @@ export function linkSceneTabClient(c: SceneTabClient, port: PortLike | null): vo
   setPortFrameReceiver(c.receiver, port);
   c.camera = null;
   c.linked = port !== null;
+  if (c.linked) c.links++;
   c.sent = null;
   if (c.linked) flush(c);
   else cancelTimer(c);

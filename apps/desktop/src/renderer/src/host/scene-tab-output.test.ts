@@ -5,6 +5,7 @@ import {
   setSceneTabOutput,
   statsSceneTabOutput,
 } from './scene-tab-output';
+import type { Scene } from '@render-riff/scene';
 import type { PortLike } from './scene-tab-stream';
 
 const fakeCanvas = () => ({ width: 300, height: 150, dataset: {} }) as unknown as HTMLCanvasElement;
@@ -90,5 +91,65 @@ describe('scene tab output (SC08)', () => {
     expect(one.close).toHaveBeenCalled();
     expect(t.surface).toBeNull();
     expect(statsSceneTabOutput(t)).toMatchObject({ open: false, inFlight: 0, canvas: null });
+  });
+});
+
+describe('scene tab output: editor parts per frame (SV02a)', () => {
+  const view: number[] = Array.from({ length: 16 }, (_, i) => (i % 5 === 0 ? 1 : 0));
+  view[14] = -5; // camera 5 m back along +Z, looking down -Z
+  const proj = [1, 0, 0, 0, 0, 1.78, 0, 0, 0, 0, -1, -1, 0, 0, -0.1, 0];
+  const cam = { view, proj, width: 640, height: 360 };
+  const doc = {
+    scene: {
+      version: 4,
+      entities: [
+        {
+          id: 'bulb',
+          name: 'bulb',
+          parent: null,
+          transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+          actor: {
+            type: 'light',
+            sub: 'point',
+            data: { color: [1, 1, 1], intensity: 1, range: 2 },
+          },
+          components: {},
+        },
+      ],
+    },
+    runtime: { version: 4, entities: [] },
+  } as unknown as { scene: Scene; runtime: Scene };
+  const state = {
+    selected: ['bulb'],
+    tool: 'move',
+    space: 'world',
+    gizmos: true,
+    hover: null,
+    active: null,
+    piloted: null,
+    viewport: { width: 640, height: 360 },
+  };
+
+  it('computed for each frame once the editor sent its state; a new link clears it', async () => {
+    const { appSceneRegistry } = await import('../scene/app-registry');
+    const { setStateSceneViewPartsOutput } = await import('./scene-view-parts-output');
+    const t = createSceneTabOutput({
+      createCanvas: () => fakeCanvas(),
+      partsSource: () => ({ doc, registry: appSceneRegistry, playing: false }),
+    });
+    setSceneTabOutput(t, true, 640, 360);
+    t.surface!.onFrame(cam);
+    // no state yet (flag off): nothing computed
+    expect(statsSceneTabOutput(t)).toMatchObject({ parts: null, partsFrames: 0 });
+    expect(setStateSceneViewPartsOutput(t.parts, state)).toBe(true);
+    t.surface!.onFrame(cam);
+    const st = statsSceneTabOutput(t);
+    expect(st.partsFrames).toBe(1);
+    expect(st.parts?.gizmo?.target).toBe('bulb');
+    expect(st.parts?.icons.map((i) => i.id)).toEqual(['bulb']);
+    expect(st.parts?.lines.length).toBeGreaterThan(0);
+    linkSceneTabOutput(t, null);
+    expect(statsSceneTabOutput(t).parts).toBeNull();
+    expect(t.parts.state).toBeNull();
   });
 });

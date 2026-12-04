@@ -21,6 +21,7 @@ import type { ToolHandle } from './gizmo-view';
 import { projectSegment, type HelperLine, type HelperStyle } from './helper-gizmos';
 import type { RotateLayout } from './rotate-math';
 import { SCENE_ICON, type IconLayout } from './scene-icons';
+import { GHOST_ALPHA } from './scene-view-parts';
 
 /**
  * The overlay's colours, from the shared editor palette (`stage3/view/editor-palette.ts`, UE5
@@ -52,8 +53,8 @@ export const GIZMO_COLORS = {
   /** C403: the ghost of a behaviour-driven actor's authored pose (icon ring, dashed frustum). */
   ghost: EDITOR_PALETTE.ghost,
 } as const;
-/** C403: the ghost is drawn at this opacity (it reads as "not where it renders from"). */
-export const GHOST_ALPHA = 0.6;
+/** C403: the ghost opacity (shared with the engine-drawn parts, scene-view-parts.ts). */
+export { GHOST_ALPHA };
 
 const HELPER_COLOR: Record<HelperStyle, string> = {
   light: GIZMO_COLORS.light,

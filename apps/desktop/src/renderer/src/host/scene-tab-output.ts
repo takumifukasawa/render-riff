@@ -12,7 +12,15 @@
  * Plain data + functions (no class).
  */
 import type { SceneTabSurface } from '../stage3/view/scene-view';
+import type { SceneViewParts } from '../scene-view/scene-view-parts';
 import type { Size } from './render-resolution';
+import {
+  createSceneViewPartsOutput,
+  frameSceneViewPartsOutput,
+  linkSceneViewPartsOutput,
+  type SceneViewPartsFrame,
+  type SceneViewPartsOutput,
+} from './scene-view-parts-output';
 import {
   clampSceneTabSize,
   createFrameSender,
@@ -38,6 +46,13 @@ export type SceneTabOutput = {
    * submit, with the batch it shows. The e2e splits op -> picture into its stages with these.
    */
   readonly trace: SceneTabTrace;
+  /**
+   * SV02a (development flag): the editor's Scene view state and the part lists computed for each
+   * frame (scene-view-parts-output.ts; nothing without a state).
+   */
+  readonly parts: SceneViewPartsOutput;
+  /** What a frame's parts are computed from besides its camera (null: never computed). */
+  readonly partsSource: (() => Omit<SceneViewPartsFrame, 'camera'>) | null;
 };
 
 /** RF04: see `SceneTabOutput.trace` (wall ms = performance.timeOrigin + now()). */
@@ -60,6 +75,8 @@ export function noteOpSceneTabOutput(t: SceneTabOutput, seq: number): void {
 export type SceneTabOutputOptions = FrameSenderOptions & {
   /** Default: `document.createElement('canvas')` of this page (null without a document). */
   createCanvas?: () => HTMLCanvasElement | null;
+  /** SV02a: the scene mirror / registry / Play state a frame's editor parts are computed from. */
+  partsSource?: () => Omit<SceneViewPartsFrame, 'camera'>;
 };
 
 export function createSceneTabOutput(o: SceneTabOutputOptions = {}): SceneTabOutput {
@@ -69,6 +86,8 @@ export function createSceneTabOutput(o: SceneTabOutputOptions = {}): SceneTabOut
     surface: null,
     sender: createFrameSender(o),
     trace: { ops: [], frames: [] },
+    parts: createSceneViewPartsOutput(),
+    partsSource: o.partsSource ?? null,
     createCanvas:
       o.createCanvas ??
       (() => (typeof document === 'undefined' ? null : document.createElement('canvas'))),
@@ -108,6 +127,9 @@ export function setSceneTabOutput(
       if (t.surface !== surface) return;
       keep(t.trace.frames, { at: traceNow(), docSeq: cam?.docSeq ?? null });
       offerFrameSender(t.sender, canvas, cam);
+      // SV02a: the editor parts of this frame (only once the editor sent its state: flag on)
+      if (t.partsSource && t.parts.state)
+        frameSceneViewPartsOutput(t.parts, { ...t.partsSource(), camera: cam ?? null });
     },
   };
   t.surface = surface;
@@ -120,6 +142,7 @@ export function setSceneTabOutput(
  */
 export function linkSceneTabOutput(t: SceneTabOutput, port: PortLike | null): boolean {
   setPortFrameSender(t.sender, port);
+  linkSceneViewPartsOutput(t.parts);
   return setSceneTabOutput(t, false, null, null);
 }
 
@@ -138,6 +161,13 @@ export type SceneTabOutputStats = {
   postMs: number[];
   /** RF04: the edit path's stamps (copies). */
   trace: SceneTabTrace;
+  /**
+   * SV02a: the latest editor parts computed for a frame (null: none, e.g. the flag is off) and
+   * how many editor states / frames were handled on this page.
+   */
+  parts: SceneViewParts | null;
+  partsStates: number;
+  partsFrames: number;
 };
 
 export function statsSceneTabOutput(t: SceneTabOutput): SceneTabOutputStats {
@@ -155,5 +185,8 @@ export function statsSceneTabOutput(t: SceneTabOutput): SceneTabOutputStats {
     createMs: st.createMs.slice(),
     postMs: st.postMs.slice(),
     trace: { ops: t.trace.ops.slice(), frames: t.trace.frames.slice() },
+    parts: t.parts.parts,
+    partsStates: t.parts.states,
+    partsFrames: t.parts.frames,
   };
 }
