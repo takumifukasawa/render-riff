@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { addAxes, addEditorGrid, createLineBuilder, toFloat32LineBuilder } from './geometry';
 import { EDITOR_PALETTE, GRID, hexBytes, rgbaOf, type PaletteKey } from './editor-palette';
-import { buildHelperLines, helperVertexColors } from './helper-pass';
+import { helperSegments, helperVertexColors } from './helper-pass';
 
 function luminance(hex: string): number {
   const c = hexBytes(hex).map((v) => v / 255);
@@ -95,13 +95,12 @@ describe('editor palette (G403)', () => {
   });
 
   it('the helper pass carries the palette: axes in their colours, no old colours', () => {
-    const { data } = buildHelperLines({
+    const cols = helperSegments({
       gizmos: true,
       capture: false,
       pose: null,
       intrinsics: null,
-    });
-    const cols = helperVertexColors(data);
+    }).map((sg) => sg.color.map((v) => Math.fround(v)));
     for (const k of ['x', 'y', 'z'] as const) expect(cols.some((c) => same(c, k))).toBe(true);
   });
 });

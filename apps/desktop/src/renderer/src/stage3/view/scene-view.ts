@@ -45,7 +45,10 @@ import {
 import type { Stage3Input } from '../../host/protocol';
 import type { Size } from '../../host/render-resolution';
 import type { SceneFrameCamera, SceneFrameCameraView } from '../../host/scene-tab-stream';
+import type { SceneViewParts } from '../../scene-view/scene-view-parts';
 import type { CameraFrame } from '../camera/camera-rig';
+import type { HelperFrame } from './helper-pass';
+import { linePxPerCss } from './line-renderer';
 import {
   FREE_FOV_DEG,
   FreeCamera,
@@ -214,6 +217,14 @@ export type SceneTabSurface = {
    * camera it was rendered with (SC04: sent with the frame, the editor's gizmo hit-tests on it).
    */
   onFrame: (cam: SceneFrameCamera | null) => void;
+  /**
+   * SV02b (development flag RENDER_RIFF_ENGINE_GIZMOS): the editor parts of the frame about to be
+   * drawn with `cam()` (asked by the helper pass's prepare, before the submit); null: none (no
+   * editor state on this link).
+   */
+  parts?: (cam: () => SceneFrameCamera) => SceneViewParts | null;
+  /** SV02b: the picture's size in CSS px as the editor last sent it (null: not known). */
+  viewportCss?: () => Size | null;
 };
 
 /** Where the scene view draws; at least one is set while it is open. */
@@ -276,6 +287,11 @@ export interface SceneView {
   renderSize(): Size;
   /** Camera of the last rendered frame (test hooks). */
   lastCam(): CameraFrame | null;
+  /**
+   * SV02b: the editor-only lines of the frame being drawn with `cam` (this view's camera of this
+   * frame) and the render px per CSS px of the picture (line widths are CSS px).
+   */
+  helperFrame(cam: CameraFrame): HelperFrame;
   dispose(): void;
 }
 
@@ -459,6 +475,21 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     },
     renderSize: () => ({ ...s.size }),
     lastCam: () => s.cam,
+    helperFrame: (cam) => {
+      const tab = s.surfaces.tab;
+      const viewport = tab?.viewportCss?.() ?? null;
+      const pxPerCss = linePxPerCss({
+        renderWidth: cam.outputWidth,
+        viewportCssWidth: viewport?.width ?? null,
+        tabPxWidth: tab ? tab.size().width : null,
+        scale: s.settings.scale,
+        dpr: globalThis.devicePixelRatio || 1,
+      });
+      const parts = tab?.parts?.(() =>
+        sceneFrameCamera(cam, d.cameras?.(), d.docSeq?.(), d.inputSeq?.()),
+      );
+      return { pxPerCss, lines: parts?.lines ?? [] };
+    },
     dispose: () => {
       if (s.disposed) return;
       s.disposed = true;

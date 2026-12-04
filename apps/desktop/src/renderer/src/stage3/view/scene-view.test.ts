@@ -332,6 +332,78 @@ describe('scene view (T421)', () => {
     });
     expect(cameraToWorldFreeCamera(camera.free)).toEqual(moved);
   });
+
+  it('SV02b: the helper frame asks the tab for the parts with the camera being drawn; widths in CSS px', () => {
+    const device = {
+      createBuffer: vi.fn(() => ({ destroy: vi.fn() })),
+      queue: { writeBuffer: () => {} },
+      limits: { maxTextureDimension2D: 8192 },
+    };
+    let view: HostView | null = null;
+    const host = {
+      device,
+      preset: '1080p',
+      configureCanvas: vi.fn(() => ({
+        context: { getCurrentTexture: () => ({}), unconfigure: vi.fn() },
+        format: 'bgra8unorm',
+      })),
+      viewRenderSize: (c: { width: number; height: number }, scale: number) => ({
+        width: c.width * scale,
+        height: c.height * scale,
+      }),
+      addPass: () => () => {},
+      addView: (v: HostView) => {
+        view = v;
+        return () => void (view = null);
+      },
+    } as unknown as RenderHost;
+    const tabCanvas = { width: 300, height: 150 } as unknown as HTMLCanvasElement;
+    const line = {
+      a: [0, 0, 0],
+      b: [1, 0, 0],
+      color: 'camera',
+      dashed: false,
+      arrow: false,
+      ghost: false,
+      alpha: 1,
+      depth: 'test',
+    } as const;
+    let viewport: { width: number; height: number } | null = null;
+    const asked: SceneFrameCamera[] = [];
+    const tab = {
+      canvas: tabCanvas,
+      size: () => ({ width: 3200, height: 1800 }),
+      onFrame: vi.fn(),
+      parts: (cam: () => SceneFrameCamera) => {
+        if (!viewport) return null;
+        asked.push(cam());
+        return { lines: [line] } as never;
+      },
+      viewportCss: () => viewport,
+    };
+    const rig = createCameraRig();
+    const game = { cam: gameFrame(rig, 1920, 1080), cameraBuffer: {} as GPUBuffer, capture: {} };
+    const sv = createSceneView({
+      host,
+      surfaces: { tab, monitor: null },
+      game: () => game as never,
+      capturePose: () => null,
+      cameras: () => [{ id: 'c', c2w: [], proj: [], live: false }],
+    });
+    (view as HostView | null)!.output();
+    const cam = sv.lastCam()!;
+    expect([cam.outputWidth, cam.outputHeight]).toEqual([960, 540]);
+    // no editor state (flag off): no editor lines, the width from the tab size x this page's dpr
+    const dpr = globalThis.devicePixelRatio || 1;
+    expect(sv.helperFrame(cam)).toEqual({ pxPerCss: (960 / 3200) * dpr, lines: [] });
+    expect(asked).toEqual([]);
+    // the editor sent its state: its lines, computed with this frame's camera (+ the cameras)
+    viewport = { width: 1600, height: 900 };
+    expect(sv.helperFrame(cam)).toEqual({ pxPerCss: 960 / 1600, lines: [line] });
+    expect(asked[0]!.view).toEqual(Array.from(cam.view));
+    expect(asked[0]!.cameras?.map((c) => c.id)).toEqual(['c']);
+    sv.dispose();
+  });
 });
 
 describe('G401 pilot look', () => {
