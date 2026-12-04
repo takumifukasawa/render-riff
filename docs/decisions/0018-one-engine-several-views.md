@@ -1,7 +1,7 @@
 # 0018: One engine, several views (Scene view rendered by the editor-side engine)
 
 - Date: 2026-12-01
-- Status: **adopted, implementation on hold** (user 2026-12-01: Q143-Q152 "おすすめでokです。一旦"; "実装はちょっと待ってもらいたいので、メモだけ"). Do not start SV02+ until the user says so.
+- Status: **adopted as K (Q156, 2026-12-04)**: keep today's separate output process; the engine draws the editor-only passes (SV02 only). B / SV03-SV07 are dropped. Q143-Q152 were first answered with B (2026-12-01); Q156 replaces that. SV02 implementation waits for the user's go.
 - Related: 0011 #2 / #4 / #12 / #14 / #15, 0012 (PaleGL porting), 0013, 0014 (SC07 / SC08, RF02-RF04, addenda "target is Unity / UE responsiveness" and "Q142"), 0015 (editor helpers), references/one-engine-views-spike.md (SV01), references/multiwindow-webgpu-spike.md (S401)
 
 ## Context
@@ -114,3 +114,16 @@ Rejected outright:
 - Q153 (RF04: Inspector / Hierarchy / Project update at most every 50 ms during a drag) and Q154 (Inspector multi-column layout kept; switch to one column if it feels heavy): recommended answers adopted.
 - Open spec question raised by the user the same day: moving the view rendering to native wgpu (see the discussion recorded under "wgpu" when it is decided).
 - **Q155 (wgpu for the Game view / output, spec consultation)**: the user's reason is (e) robustness — keep the output isolated from Electron / the editor so it does not go down. This conflicts with B (an editor renderer crash takes the output down, Q144). Open: Q156 whether to keep today's separate output process + engine-drawn gizmo (SV02 only) instead of B. Native wgpu is not needed for isolation from the editor (a separate renderer process already gives it); it would add isolation only from an Electron main-process crash, at the cost of a second engine.
+
+## Addendum 2026-12-04: Q156 answered (user: "ok")
+- **Adopted: K.** Keep today's separate output renderer process (0011 #2 stays) and do SV02 only: the engine draws the gizmo, grid, selection outline, helpers and icons into the streamed Scene view frame.
+- Reason: output robustness (Q155 reason e). An editor reload or renderer crash must not stop the output; B gives that up (Q144).
+- Consequences for the 2026-12-01 answers:
+  - Q143 (B) is replaced by K. Q144 / Q145 (crash / reload handling under B) no longer apply.
+  - Q146: MIDI stays in the output page.
+  - Q150: the Game view tab stays an ImageBitmap stream.
+  - Q152: monitor windows stay children of the output page.
+  - Q151 (late encode) and B's latency gain are dropped. The Scene view keeps today's ~1.4-vsync round trip, but the gizmo and the object are drawn in the same frame.
+  - Q147 (picking on the editor's main thread) and Q148 (line renderer + scene-view-only passes) still hold.
+- SV03-SV07 are dropped. Native wgpu (Q155 / Q157) is handled in a separate session and is not part of this decision.
+- Rejected: B (worker in the editor page). It met the latency and "one engine" goals but lets an editor crash or reload take the output down.
