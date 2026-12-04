@@ -15,7 +15,7 @@ The gizmo, selection outline, light / camera helpers, grid and icons are drawn b
 ## Tasks
 | id | what | depends | model | status |
 |---|---|---|---|---|
-| SV02a | Editor -> engine view data (selection, tool, hot / active handle, pilot, Live lock) + dev flag; the output computes the part lists (helpers, icons, ghosts, gizmo target) from its scene doc. Pure modules shared, no drawing yet | - | opus | todo |
+| SV02a | Editor -> engine view data (selection, tool, hot / active handle, pilot, Live lock) + dev flag; the output computes the part lists (helpers, icons, ghosts, gizmo target) from its scene doc. Pure modules shared, no drawing yet | - | opus | done (587f7fa) |
 | SV02b | Anti-aliased line renderer (screen-space quads, width, dash, alpha, depth-tested or not) in the `hud` queue; existing helper-pass grid / axes / frustum move onto it; light / camera helpers and ghost frustums drawn from SV02a | SV02a | opus | todo |
 | SV02c | Icons: atlas rasterised from `actorIconShapes`, camera-facing constant-size quads, ghost alpha, selected tint | SV02a | opus | todo |
 | SV02d | Solid gizmo: move arrows (cylinder + cone), plane handles, screen-plane handle, rotate tori + view ring; constant screen size; hot yellow; Live lock grey; always on top. Mesh layout matches `gizmo-math` hit-testing | SV02b | opus | todo |
@@ -28,3 +28,4 @@ Run one at a time (they share `host-graph.ts` and the `hud` queue). The user che
 - 2026-12-04 SV02-Q1..Q4 answered (0018 addendum): new AA line renderer, UE-style solid gizmo, shape-following outline, flag then one switch-over.
 
 ## Progress
+- 2026-12-04 SV02a merged (587f7fa): `sceneViewPartsOf` (scene-view/scene-view-parts.ts) gives the output world-space lines / icons / gizmo / selected ids from its scene doc + the editor's `sceneView.state` (sent on change). Flag `RENDER_RIFF_ENGINE_GIZMOS=1` (page `?engineGizmos=1`, `engineGizmosOn()`). The Live-lock note and the Play state are derived in the output with the same pure functions, not sent (same values). Task check: 19 pass, 1 e2e fail = window-split A11 (vsync budget, tech-debt watch list), 3/3 alone. For SV02b: compute the parts inside the scene view render with the camera about to be used (today they are computed after the frame, for the test hook).
