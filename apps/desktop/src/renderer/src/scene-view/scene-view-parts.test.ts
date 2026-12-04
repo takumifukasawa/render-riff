@@ -1,0 +1,290 @@
+// SV02a (decision 0018 addendum "SV02 look and rollout"): the Scene view's editor parts as plain
+// data. The output computes them from its scene mirror + the editor's state (off the port) + the
+// frame camera, and gets exactly the lists the editor's 2D overlay draws for the same scene.
+import { describe, expect, it } from 'vitest';
+import { defaultScene, DEFAULT_ENTITY_IDS, type Entity, type Scene } from '@render-riff/scene';
+import { appSceneRegistry } from '../scene/app-registry';
+import { createSceneMirror, snapshotSceneMirror } from '../scene/scene-mirror';
+import type { SceneFrameCamera, SceneFrameCameraView } from '../host/scene-tab-stream';
+import {
+  createSceneViewPartsOutput,
+  frameSceneViewPartsOutput,
+  linkSceneViewPartsOutput,
+  setStateSceneViewPartsOutput,
+} from '../host/scene-view-parts-output';
+import { perspectiveFov } from '../stage3/camera/conventions';
+import { invert, lookAtCameraToWorld } from '../stage3/camera/mat4';
+import type { V3 } from './gizmo-math';
+import { viewCameraOf } from './gizmo-view';
+import {
+  GHOST_ALPHA,
+  readSceneViewEditorState,
+  sceneViewPartsOf,
+  type SceneViewEditorState,
+} from './scene-view-parts';
+
+const ids = DEFAULT_ENTITY_IDS;
+const r = appSceneRegistry;
+const W = 800;
+const H = 450;
+const EMPTY: Scene = { version: defaultScene().version, entities: [] };
+
+const actor = (
+  id: string,
+  type: string,
+  data: Record<string, unknown>,
+  t: V3,
+  components = {},
+  sub?: string,
+): Entity => ({
+  id,
+  name: id,
+  parent: null,
+  transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: sub ? { type, sub, data } : { type, data },
+  components,
+});
+const edit = (scene: Scene, id: string, f: (e: Entity) => Entity): Scene => ({
+  ...scene,
+  entities: scene.entities.map((e) => (e.id === id ? f(e) : e)),
+});
+
+/** The default scene + a cube, a point light, a spot light and a plain virtual camera. */
+function testScene(): Scene {
+  const d = defaultScene();
+  return {
+    ...d,
+    entities: [
+      ...d.entities,
+      actor('cube', 'mesh', { color: [1, 1, 1] }, [0, 0.5, 0], {}, 'cube'),
+      actor('bulb', 'light', { color: [1, 1, 1], intensity: 4, range: 0 }, [2, 1, 0], {}, 'point'),
+      actor(
+        'spot',
+        'light',
+        { color: [1, 1, 1], intensity: 4, range: 5, innerAngle: 0.3, outerAngle: 0.5 },
+        [-2, 2, 0],
+        {},
+        'spot',
+      ),
+      actor(
+        'vc',
+        'virtualCamera',
+        { enabled: true, fov: 50, near: 0.05, far: 100, blendIn: 1 },
+        [0, 1, 6],
+      ),
+    ],
+  };
+}
+
+const camView = (id: string, eye: V3, extra: Partial<SceneFrameCameraView> = {}) => ({
+  id,
+  c2w: Array.from(lookAtCameraToWorld(eye, [0, 0, 0])),
+  proj: Array.from(perspectiveFov(50, 16 / 9, 0.05, 100)),
+  live: false,
+  ...extra,
+});
+
+/** A frame camera as the output sends it, with the Game view's cameras of that frame. */
+function frame(): SceneFrameCamera {
+  return {
+    view: Array.from(invert(lookAtCameraToWorld([6, 5, 9], [0, 0, 0]))),
+    proj: Array.from(perspectiveFov(40, W / H, 0.05, 200)),
+    width: W,
+    height: H,
+    cameras: [
+      camView(ids.mainCamera, [3, 2, 4], { main: true }),
+      camView(ids.mainCamera, [3, 2, 4], { live: true }),
+      camView('vc', [0, 1, 6]),
+    ],
+  };
+}
+
+const state = (o: Partial<SceneViewEditorState> = {}): SceneViewEditorState => ({
+  selected: ['bulb'],
+  tool: 'move',
+  space: 'world',
+  gizmos: true,
+  hover: 'x',
+  active: null,
+  piloted: null,
+  viewport: { width: W, height: H },
+  ...o,
+});
+
+/** The editor side: its own document, its view camera over the picture box (gizmo-view.ts). */
+function editorParts(scene: Scene, s: SceneViewEditorState, playing: boolean) {
+  const cam = frame();
+  const rect = { left: 10, top: 20, width: s.viewport.width, height: s.viewport.height };
+  return sceneViewPartsOf({
+    scene,
+    runtime: EMPTY,
+    registry: r,
+    state: s,
+    playing,
+    camera: cam,
+    vc: viewCameraOf(cam, rect),
+  });
+}
+
+/** The output side: the mirror from a snapshot, the state off the port (cloned), the frame. */
+function outputParts(scene: Scene, s: SceneViewEditorState, playing: boolean) {
+  const mirror = createSceneMirror();
+  expect(
+    snapshotSceneMirror(mirror, {
+      name: 'main',
+      seq: 1,
+      scene: structuredClone(scene),
+      runtime: EMPTY,
+    }),
+  ).toBe(true);
+  const o = createSceneViewPartsOutput();
+  expect(setStateSceneViewPartsOutput(o, structuredClone(s))).toBe(true);
+  return frameSceneViewPartsOutput(o, {
+    doc: mirror,
+    registry: r,
+    playing,
+    camera: structuredClone(frame()),
+  });
+}
+
+describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () => {
+  it('Edit, a point light selected: helpers, icons and the move gizmo match', () => {
+    const scene = testScene();
+    const s = state();
+    const ed = editorParts(scene, s, false);
+    const out = outputParts(scene, s, false);
+    expect(out).toEqual(ed);
+    // and they are not trivially empty
+    expect(ed.gizmo).toMatchObject({ target: 'bulb', tool: 'move', hover: 'x', locked: null });
+    expect(ed.layout).not.toBeNull();
+    expect(ed.lines.filter((l) => l.color === 'lightSelected').length).toBeGreaterThan(64);
+    expect(ed.lines.some((l) => l.color === 'cameraMain')).toBe(true);
+    expect(ed.lines.some((l) => l.color === 'camera')).toBe(true);
+    expect(ed.icons.find((i) => i.id === 'bulb')).toMatchObject({ selected: true, ghost: false });
+    expect(ed.icons.some((i) => i.id === 'cube')).toBe(false); // meshes have no icon
+    expect(ed.ghosts).toEqual([]);
+    expect(ed.selected).toEqual(['bulb']);
+  });
+
+  it('Play: the Orbit-driven Main Camera gets a ghost frustum + icon; the rotate gizmo sits on it', () => {
+    const scene = testScene();
+    const s = state({
+      selected: [ids.mainCamera, 'cube'],
+      tool: 'rotate',
+      hover: null,
+      active: 'ry',
+    });
+    const ed = editorParts(scene, s, true);
+    expect(outputParts(scene, s, true)).toEqual(ed);
+    expect(ed.ghosts).toEqual([ids.mainCamera]);
+    const ghostLines = ed.lines.filter((l) => l.ghost);
+    expect(ghostLines.length).toBeGreaterThan(0);
+    expect(ghostLines.every((l) => l.dashed && l.alpha === GHOST_ALPHA)).toBe(true);
+    expect(ed.icons.filter((i) => i.id === ids.mainCamera).map((i) => i.ghost)).toEqual([
+      false,
+      true,
+    ]);
+    expect(ed.gizmo).toMatchObject({
+      target: ids.mainCamera,
+      tool: 'rotate',
+      ghost: true,
+      active: 'ry',
+    });
+    expect(ed.rotate).not.toBeNull();
+    expect(ed.layout).toBeNull();
+    expect(ed.selected).toEqual([ids.mainCamera, 'cube']);
+  });
+
+  it('the piloted actor gets no frustum, icon, helper or gizmo', () => {
+    const scene = testScene();
+    const s = state({ selected: ['vc'], piloted: 'vc' });
+    const ed = editorParts(scene, s, false);
+    expect(outputParts(scene, s, false)).toEqual(ed);
+    expect(ed.gizmo).toBeNull();
+    expect(ed.icons.some((i) => i.id === 'vc')).toBe(false);
+    expect(ed.lines.some((l) => l.color === 'camera')).toBe(false);
+    const piloted = state({ selected: ['bulb'], piloted: 'bulb' });
+    const p = editorParts(scene, piloted, false);
+    expect(p.lines.some((l) => l.color === 'lightSelected')).toBe(false);
+  });
+
+  it('C402: the Main Camera under a Live shot: the gizmo is locked with the note, no hover', () => {
+    const scene = edit(testScene(), ids.mainCamera, (e) => ({
+      ...e,
+      actor: { ...e.actor, data: { ...e.actor.data, live: 'vc' } },
+    }));
+    const s = state({ selected: [ids.mainCamera], hover: 'y' });
+    const ed = editorParts(scene, s, false);
+    expect(outputParts(scene, s, false)).toEqual(ed);
+    expect(ed.gizmo?.locked).toMatch(/^Live: .* drives the camera$/);
+    expect(ed.gizmo?.hover).toBeNull();
+  });
+
+  it('Gizmos off or no frame camera: no parts (the selection is still carried)', () => {
+    const scene = testScene();
+    const off = outputParts(scene, state({ gizmos: false }), false);
+    expect(off).toMatchObject({ lines: [], icons: [], gizmo: null, selected: ['bulb'] });
+    const none = sceneViewPartsOf({
+      scene,
+      runtime: EMPTY,
+      registry: r,
+      state: state(),
+      playing: false,
+      camera: null,
+    });
+    expect(none).toMatchObject({ lines: [], icons: [], gizmo: null, helpers: [] });
+  });
+
+  it('helper lines are depth-tested; every line carries world endpoints and a colour key', () => {
+    const ed = editorParts(testScene(), state(), false);
+    for (const l of ed.lines) {
+      expect(l.depth).toBe('test');
+      expect(l.a).toHaveLength(3);
+      expect(l.b).toHaveLength(3);
+      expect(typeof l.color).toBe('string');
+    }
+    // the screen-space helpers the overlay draws are the same segments
+    expect(ed.helpers.map((h) => [h.a, h.b])).toEqual(ed.lines.map((l) => [l.a, l.b]));
+  });
+});
+
+describe('the output without a state computes nothing', () => {
+  it('no state (flag off) / a new link: null', () => {
+    const o = createSceneViewPartsOutput();
+    const f = {
+      doc: { scene: testScene(), runtime: EMPTY },
+      registry: r,
+      playing: false,
+      camera: frame(),
+    };
+    expect(frameSceneViewPartsOutput(o, f)).toBeNull();
+    setStateSceneViewPartsOutput(o, state());
+    expect(frameSceneViewPartsOutput(o, f)).not.toBeNull();
+    linkSceneViewPartsOutput(o);
+    expect(o.parts).toBeNull();
+    expect(frameSceneViewPartsOutput(o, f)).toBeNull();
+  });
+});
+
+describe('readSceneViewEditorState (off the port)', () => {
+  it('keeps a well-formed state, drops unknown handles / empty ids', () => {
+    expect(readSceneViewEditorState(state())).toEqual(state());
+    expect(readSceneViewEditorState({ ...state(), hover: 'nope', piloted: '' })).toEqual(
+      state({ hover: null, piloted: null }),
+    );
+  });
+
+  it('refuses a malformed one', () => {
+    for (const bad of [
+      null,
+      1,
+      { ...state(), selected: [1] },
+      { ...state(), tool: 'scale' },
+      { ...state(), space: 'screen' },
+      { ...state(), gizmos: 'yes' },
+      { ...state(), viewport: { width: Number.NaN, height: 1 } },
+      { ...state(), viewport: null },
+    ])
+      expect(readSceneViewEditorState(bad)).toBeNull();
+  });
+});
