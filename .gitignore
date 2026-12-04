@@ -31,7 +31,6 @@
 /.agents/skills/role-reviewer/SKILL.md
 /.codex/hooks.json
 /.harness/scripts/codex-deny.sh
-/.githooks/pre-commit
 # <<< agent-harness managed
 
 # Node / build outputs
