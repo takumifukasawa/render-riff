@@ -2,30 +2,33 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-11-30
+最終更新: 2026-12-04
 
 ## いま何をしているか（1〜3 行）
 
-4b / 4c のあとのユーザー試用 2 回で出た作業（decision 0015 Q40-Q119、0016 プロジェクトフォルダ）と、その最終レビュー（4 観点、high 1 / medium 8）の修正 RV01-RV04 まで `stage4` に merge 済み（2026-11-30）。push は 9b4f64b まで済み、それ以降は未 push（ユーザーの確認待ち）。ユーザーの手元の変更（worktree-task / dev-run スキル、scripts/agent/）と保留していた learnings は 2026-11-30 にコミット済み。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)。
+段階4 の試用後の作業（UI 再設計 UI03-UI12、エディターの応答性 RF01-RF04、1 エンジン複数ビューの spike SV01）まで `stage4` に merge 済み（2026-12-01）。decision 0018 は採用だが**実装は保留**（ユーザー 2026-12-01「実装はちょっと待って」）、Q156 が未回答。2026-12-04 に harness を 2.3.1 に更新（0d4796e）。push は未（`origin/stage4` より先のコミットがある）。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)、[plans/active/ui-redesign.md](plans/active/ui-redesign.md)。
 
 ## 状態
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
 | 段階1〜3 | 完了・push 済み（main） | plans/completed/ |
-| 段階4 | 4a / 4b / 4c + 試用後の作業（アクター型、カメラ、Play / Stop と PIE / Standalone、Restart、Frame Debugger、コマンドパレット、表示モード、Post Process Volume、スポット、ギズモ（回転・Pilot・UE5 配色）、タイトルバー、プロジェクトフォルダ（New / Open / Recent、Project パネル、取り込み）、粒子の再シード）と最終レビュー修正がすべて `stage4` に merge 済み。予算は RV03 で再計測し全行 PASS（docs/references/stage4-budget.md） | decisions/0011・0012・0014・0015・0016、計画の決定ログ |
+| 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）、SV02-SV07（保留） | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
+| 未 push のコミット | あり | `git log --oneline origin/stage4..HEAD` |
+| harness | 2.3.1。pre-commit の入口をコミット済み。実装後の検査は `harness check --since auto` | `bash .harness/bin/harness status` / `doctor` |
+| プロジェクトのスキル | `worktree-task` / `dev-run`（`scripts/agent/`）。汎用版は agent-skills の PR #2（`parallel-worktree-task` / `skill-candidates-from-logs`、レビュー待ち） | `.agents/skills/`、docs/README.md |
 
 ## NEXT（依存順）
 
-1. （済み 2026-11-30）Q118 / Q119 / PJ02 はユーザーが採用。Project パネルを UE5 の Content Browser 風に（0016 追記 Q120-Q125）、タスク PB01-PB04 を計画に追加。 PB01-PB04 は 2026-11-30 に merge 済み。ユーザーが採用（2026-11-30）: Q126（録画を Scene view / Hierarchy に落としたら Capture Source を置くか。今は 1 本の再生クリップがアプリ全体のもので、アクターに clip 欄が無い）、Q127（Production のレイアウトでは Project と Hierarchy が同じグループのタブなので、ドラッグ中にタブの上で止まったらタブを切り替えるか）。
-1b. PB 最終レビュー（4 観点、high 0）の修正 PF01-PF04 を merge 済み（2026-11-30、stage4 は 6e0a44f まで push 済み）。Q124 の参照の書き換え（名前を変えたらシーン・Code タブの参照も追う、UE5 式）はユーザーが採用（0016 追記）、タスク PB06。Q128 / Q129 は Delete だけに残す。
-2. （済み 2026-11-30）ユーザーの目視は「一旦大丈夫そう」。Windows のメニューバーは未確認。
-3. （済み 2026-11-30）ユーザーの未コミット変更のコミットと、保留していた learnings の追記。
-4. `harness check --full` → `push-gate.sh --stamp` → push（ユーザーの確認後）。
-5. 残り: frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、T408（LiMixer とのルック比較）、プロジェクターでの配置の確認。
-6. 後で決める: HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ（要検討）。
+1. **Q156 の回答待ち**（0018 の追補）: 出力を守る（Q155 の理由 e）ために、B（エディターのレンダラーが落ちると出力も落ちる）をやめて今の別プロセス出力 + エンジンが描くギズモ（SV02 だけ）にするか。回答と「実装してよい」の合図が来るまで SV02 以降に手を付けない。
+2. push: `harness check --full` → `push-gate.sh --stamp`（ユーザーが確認）→ ユーザーが `! git push`。エージェント自身の stamp は分類器に拒否される。
+3. 既存の worktree（`webgpu-webgl2`、ロック中の `.claude/worktrees/agent-a798…`）は harness 2.0.0 より前の分岐。使い続けるなら `stage4` を取り込んでから各 worktree で `harness install`。要らなければユーザーに確認して片付ける。
+4. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
+5. 後で決める: HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ、native wgpu（0018 Q155）。
 
 ## 未確定事項（人間の判断待ち）
+
+- Q156（0018）: 上の NEXT 1。SV02 以降の実装開始もユーザーの合図待ち。
 
 - Q34（2026-11-28 回答: 一旦 ok）: エディターと同じディスプレイでも手動の全画面を許す（戻すのは出力をクリックして Cmd+Shift+F）。decision 0011 #5 に記録。
 - 同梱フォント（保留と決定済み。テーマ作成時に選ぶ）。
@@ -38,5 +41,6 @@
 - 裏起動（`npm run dev:bg`、e2e など）のウィンドウは画面外に置かれる（T318）。ユーザーに画面を見てもらうときだけ `RENDER_RIFF_BACKGROUND=0 npm run dev` で通常起動する（前面に出るので、頼まれたときだけ）。
 - worktree の中で `git stash` を使わない（stash の一覧は共有。learnings 参照）。
 - clone 直後の手順はリポジトリ直下の README.md。
-- 並行作業の worktree は Orca CLI で作成・削除する（`orca worktree create/rm`）。
+- 並行作業の worktree は `worktree-task` スキル（`scripts/agent/wt-new.sh` / `wt-setup.sh` / `wt-merge.sh`）で作成・取り込み・削除する。アプリを起動して確かめるのは `dev-run` スキル（`scripts/agent/dev-run.sh`）。
+- コミットのたびに速い検査が約 1 分かかる（typecheck が最長）。遅すぎるなら checks.sh で fast から外すか相談する（未決）。
 - 本体の作業ツリーで、ユーザーが Codex で作業していることがある。見覚えのない変更は退避する前に確認する。
