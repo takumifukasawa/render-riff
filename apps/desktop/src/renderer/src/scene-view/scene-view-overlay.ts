@@ -153,7 +153,8 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
       box,
       gizmo: layout,
       rotate,
-      helpers,
+      // SV02b: with the development flag the engine draws the light / camera helpers
+      helpers: engineGizmos ? [] : helpers,
       icons,
       selected: id,
       hover: gizmoView.hover,

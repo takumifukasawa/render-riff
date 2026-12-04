@@ -138,12 +138,19 @@ describe('scene tab output: editor parts per frame (SV02a)', () => {
       partsSource: () => ({ doc, registry: appSceneRegistry, playing: false }),
     });
     setSceneTabOutput(t, true, 640, 360);
+    // SV02b: asked by the helper pass with the camera the frame is drawn with (not after it)
     t.surface!.onFrame(cam);
+    expect(t.surface!.parts!(() => cam)).toBeNull();
+    expect(t.surface!.viewportCss!()).toBeNull();
     // no state yet (flag off): nothing computed
     expect(statsSceneTabOutput(t)).toMatchObject({ parts: null, partsFrames: 0 });
     expect(setStateSceneViewPartsOutput(t.parts, state)).toBe(true);
     t.surface!.onFrame(cam);
+    expect(statsSceneTabOutput(t).partsFrames).toBe(0); // the frame callback computes nothing
+    const parts = t.surface!.parts!(() => cam);
+    expect(t.surface!.viewportCss!()).toEqual({ width: 640, height: 360 });
     const st = statsSceneTabOutput(t);
+    expect(st.parts).toBe(parts);
     expect(st.partsFrames).toBe(1);
     expect(st.parts?.gizmo?.target).toBe('bulb');
     expect(st.parts?.icons.map((i) => i.id)).toEqual(['bulb']);

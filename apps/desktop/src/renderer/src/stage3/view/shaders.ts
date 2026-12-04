@@ -78,25 +78,56 @@ struct Out { @builtin(position) pos: vec4f, @location(0) color: vec4f };
 `;
 
 /**
- * The same world-space lines for a display-referred target (V401, queue `hud` after `encode`:
- * editor-only helpers in the scene view): vertex colours are sRGB-authored and the target is
- * already sRGB-encoded, so they are written as they are (premultiplied), no bloom / tonemap /
- * grade ever touches them.
+ * SV02b: the anti-aliased line renderer (line-renderer.ts) for a display-referred target (queue
+ * `hud` after `encode`). The quads arrive already expanded in clip space (the CPU did the camera
+ * work), so there is no binding: the shader turns the across / along pixel coordinates (screen
+ * linear: `@interpolate(linear)`) into coverage (edge, square caps, dash) and writes the
+ * sRGB-authored colour premultiplied, as it is (the target is already sRGB-encoded).
  */
-export const LINES_SRGB_WGSL = /* wgsl */ `
-${CAMERA_WGSL}
-@group(0) @binding(0) var<uniform> cam: Camera;
+export const AA_LINES_WGSL = /* wgsl */ `
+struct In {
+  @location(0) clip: vec4f,
+  @location(1) color: vec4f,
+  // across px, along px, length px, half width px
+  @location(2) shape: vec4f,
+  // dash on px, dash period px (0 = solid), alpha scale (thin lines), unused
+  @location(3) dash: vec4f,
+};
 
-struct Out { @builtin(position) pos: vec4f, @location(0) color: vec4f };
+struct Out {
+  @builtin(position) pos: vec4f,
+  @location(0) color: vec4f,
+  @location(1) @interpolate(linear) shape: vec4f,
+  @location(2) @interpolate(linear) dash: vec4f,
+};
 
-@vertex fn vs(@location(0) p: vec3f, @location(1) color: vec4f) -> Out {
+@vertex fn vs(i: In) -> Out {
   var o: Out;
-  o.pos = cam.viewProj * vec4f(p, 1.0);
-  o.color = color;
+  o.pos = i.clip;
+  o.color = i.color;
+  o.shape = i.shape;
+  o.dash = i.dash;
   return o;
 }
 
 @fragment fn fs(i: Out) -> @location(0) vec4f {
-  return vec4f(clamp(i.color.rgb, vec3f(0.0), vec3f(1.0)) * i.color.a, i.color.a);
+  let hw = i.shape.w;
+  // the edge: full inside the half width, a one-pixel ramp outside it
+  var cov = clamp(hw + 0.5 - abs(i.shape.x), 0.0, 1.0);
+  // square caps past each end, with the same ramp
+  let outside = max(max(-i.shape.y, i.shape.y - i.shape.z), 0.0);
+  cov = cov * clamp(hw + 0.5 - outside, 0.0, 1.0);
+  let period = i.dash.y;
+  if (period > 0.0) {
+    let on = i.dash.x;
+    let m = i.shape.y - period * floor(i.shape.y / period);
+    let inside = select(-min(m - on, period - m), min(m, on - m), m < on);
+    cov = cov * clamp(inside + 0.5, 0.0, 1.0);
+  }
+  let a = clamp(i.color.a, 0.0, 1.0) * cov * i.dash.z;
+  if (a <= 0.0) {
+    discard;
+  }
+  return vec4f(clamp(i.color.rgb, vec3f(0.0), vec3f(1.0)) * a, a);
 }
 `;

@@ -8,6 +8,7 @@ import { GBUFFER_WGSL } from '@render-riff/gpu-pass';
 import { FRAGMENT_VERTEX_WGSL, SDF_VERTEX_WGSL } from '@render-riff/render-graph/standard';
 import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
 import { MESH_FRAGMENT_WGSL, MESH_VERTEX_WGSL } from '../renderer/src/stage3/scene/mesh-pass';
+import { AA_LINES_WGSL } from '../renderer/src/stage3/view/shaders';
 
 const sc = loadShaderCompiler();
 
@@ -29,6 +30,7 @@ describe('library WGSL validates with naga (T416)', () => {
       `${GBUFFER_WGSL}\n@fragment fn main() -> GBufferOut { return gbufferUnlit(vec3f(0.0)); }\n`,
     );
   });
+  it('the anti-aliased line renderer (SV02b)', () => check('AA_LINES_WGSL', AA_LINES_WGSL));
   it('a reserved word is caught at its place (the T415 failure shape)', () => {
     const src = 'fn f() -> f32 { let target = 1.0; return target; }\n';
     const r = sc.validateWgsl(src);

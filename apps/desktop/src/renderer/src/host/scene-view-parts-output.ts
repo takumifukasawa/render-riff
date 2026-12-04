@@ -3,8 +3,10 @@
  * rollout"): the editor state the editor sends (`sceneView.state`, development flag
  * `RENDER_RIFF_ENGINE_GIZMOS=1`) and, for every Scene view tab frame, the part lists computed from
  * this window's scene mirror + that state + the frame's camera with the same pure function the
- * editor's 2D overlay uses (scene-view/scene-view-parts.ts). Nothing draws them yet (later SV02
- * tasks); the latest lists are readable through the tab's stats (`__renderRiffTest.sceneTab`).
+ * editor's 2D overlay uses (scene-view/scene-view-parts.ts). SV02b: computed inside the Scene
+ * view's render (the helper pass's prepare, with the camera about to be used) and its `lines`
+ * drawn there (stage3/view/helper-pass.ts); icons / gizmo / outline follow in later SV02 tasks.
+ * The latest lists are readable through the tab's stats (`__renderRiffTest.sceneTab`).
  * No state (flag off, or a new link before the editor sent one) = nothing is computed.
  *
  * Plain data + functions.
@@ -54,7 +56,7 @@ export type SceneViewPartsFrame = {
   camera: SceneFrameCamera | null;
 };
 
-/** A Scene view frame was rendered with `f.camera`: compute its parts (null without a state). */
+/** A Scene view frame is drawn with `f.camera`: compute its parts (null without a state). */
 export function frameSceneViewPartsOutput(
   o: SceneViewPartsOutput,
   f: SceneViewPartsFrame,

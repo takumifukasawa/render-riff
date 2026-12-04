@@ -48,7 +48,8 @@ export type SceneTabOutput = {
   readonly trace: SceneTabTrace;
   /**
    * SV02a (development flag): the editor's Scene view state and the part lists computed for each
-   * frame (scene-view-parts-output.ts; nothing without a state).
+   * frame (scene-view-parts-output.ts; nothing without a state). SV02b: computed by the Scene
+   * view's helper pass with the camera about to be used (`SceneTabSurface.parts`).
    */
   readonly parts: SceneViewPartsOutput;
   /** What a frame's parts are computed from besides its camera (null: never computed). */
@@ -127,10 +128,14 @@ export function setSceneTabOutput(
       if (t.surface !== surface) return;
       keep(t.trace.frames, { at: traceNow(), docSeq: cam?.docSeq ?? null });
       offerFrameSender(t.sender, canvas, cam);
-      // SV02a: the editor parts of this frame (only once the editor sent its state: flag on)
-      if (t.partsSource && t.parts.state)
-        frameSceneViewPartsOutput(t.parts, { ...t.partsSource(), camera: cam ?? null });
     },
+    // SV02b: the editor parts of a frame, asked by the helper pass with the camera it is about
+    // to be drawn with (only once the editor sent its state: flag on)
+    parts: (camOf) =>
+      t.surface === surface && t.partsSource && t.parts.state
+        ? frameSceneViewPartsOutput(t.parts, { ...t.partsSource(), camera: camOf() })
+        : null,
+    viewportCss: () => (t.parts.state ? { ...t.parts.state.viewport } : null),
   };
   t.surface = surface;
   return true;
