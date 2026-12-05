@@ -29,15 +29,18 @@
     "measure": "node scripts/measure.mjs",
     "measure:budget": "node scripts/measure-budget.mjs",
     "package:dir": "npm run build:wasm && npm run package:dir -w @render-riff/desktop",
-    "smoke:packaged": "bash scripts/smoke-packaged.sh"
+    "smoke:packaged": "bash scripts/smoke-packaged.sh",
+    "gen:scene-schema": "node scripts/gen-scene-schema.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "ajv": "^8.20.0",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.14.0",
     "prettier": "^3.10.1",
+    "ts-json-schema-generator": "^2.10.0",
     "tsx": "^4.23.15",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.74.0",

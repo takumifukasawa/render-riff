@@ -335,7 +335,7 @@ describe('migration v1 -> v2 (A401)', () => {
     expect(r.ok && r.migratedFrom).toBe(1);
     if (!r.ok) return;
     const text = serializeSceneFile(r.scene);
-    expect(JSON.parse(text)).toMatchObject({ version: 2, scene: { version: 4 } });
+    expect(JSON.parse(text)).toMatchObject({ version: 3, scene: { version: 4 } });
     expect(parseSceneFile(text)).toEqual({ ok: true, scene: r.scene });
   });
 

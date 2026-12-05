@@ -1,6 +1,6 @@
 // A401 (decision 0015 "Actor types" / "Unknown types"): a version-1 scene file on disk migrates
-// on load (rows show the actor type icons and labels, the file is rewritten as version 2 with the
-// old one kept as `.v1`, and a restart loads the v2 file as it is); a scene with an actor type /
+// on load (rows show the actor type icons and labels, the file is rewritten as the current envelope version (3) with the
+// old one kept as `.v1`, and a restart loads the rewritten file as it is); a scene with an actor type /
 // component this build does not know shows them greyed as Missing, renders nothing for them, and
 // an edit elsewhere saves the unknown data back unchanged.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -34,7 +34,7 @@ const sketchWithScene = (prefix: string): { root: string; path: string } => {
   return { root, path: join(root, 'scenes', 'main.scene.json') };
 };
 
-test('a version-1 scene file migrates: icons / labels, rewritten as v2 (old kept), restart loads v2', async () => {
+test('a version-1 scene file migrates: icons / labels, rewritten as the current envelope (3; old kept as .v1), restart loads it', async () => {
   test.setTimeout(240_000);
   const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-a401-v1-'));
   const v1Cube = {
@@ -91,17 +91,17 @@ test('a version-1 scene file migrates: icons / labels, rewritten as v2 (old kept
         'data-icon',
         'light-directional',
       );
-      // the file is saved back as version 2 at once; the v1 file is kept beside it
+      // the file is saved back as envelope version 3 at once (AI06); the v1 file is kept beside it
       await expect
         .poll(async () => (JSON.parse(await readFile(file, 'utf8')) as { version: number }).version)
-        .toBe(2);
+        .toBe(3);
       migrated = (JSON.parse(await readFile(file, 'utf8')) as { scene: unknown }).scene;
       expect(migrated).toEqual(s.scene);
       expect(await readFile(`${file}.v1`, 'utf8')).toBe(v1Text);
     } finally {
       await app.close();
     }
-    // restart: the v2 file loads as it is (no migration)
+    // restart: the envelope-3 file loads as it is (no migration)
     const again = await launchApp({ userData, sketchRoot });
     try {
       await expect.poll(async () => (await state(again.hook.editor))?.origin).toBe('file');

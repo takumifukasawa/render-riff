@@ -196,7 +196,7 @@ describe('scene file envelope', () => {
     const s = scene(ent('a'), ent('b', 'a'));
     const text = serializeSceneFile(s);
     expect(text.endsWith('\n')).toBe(true);
-    expect(JSON.parse(text)).toEqual({ kind: 'render-riff.scene', version: 2, scene: s });
+    expect(JSON.parse(text)).toEqual({ kind: 'render-riff.scene', version: 3, scene: s });
     expect(parseSceneFile(text)).toEqual({ ok: true, scene: s });
   });
   it.each<[string, string, RegExp]>([
@@ -204,14 +204,14 @@ describe('scene file envelope', () => {
     ['a foreign file', JSON.stringify({ version: 2, entities: [] }), /not a scene file/],
     [
       'a newer version',
-      JSON.stringify({ kind: 'render-riff.scene', version: 3, scene: emptyScene() }),
+      JSON.stringify({ kind: 'render-riff.scene', version: 4, scene: emptyScene() }),
       /newer/,
     ],
     [
       'a newer scene state in a current envelope',
       JSON.stringify({
         kind: 'render-riff.scene',
-        version: 2,
+        version: 3,
         scene: { version: 5, entities: [] },
       }),
       /newer scene version 5/,
@@ -225,6 +225,87 @@ describe('scene file envelope', () => {
     const r = parseSceneFile(text);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.problem).toMatch(problem);
+  });
+  it('writes numeric arrays on one line and everything else as 2-space JSON', () => {
+    const a = ent('a');
+    a.actor = { type: 'light', sub: 'point', data: { color: [1, 0.5, 0], intensity: 2 } };
+    const text = serializeSceneFile(scene(a));
+    expect(text).toBe(
+      [
+        '{',
+        '  "kind": "render-riff.scene",',
+        '  "version": 3,',
+        '  "scene": {',
+        '    "version": 4,',
+        '    "entities": [',
+        '      {',
+        '        "id": "a",',
+        '        "name": "a",',
+        '        "parent": null,',
+        '        "transform": {',
+        '          "t": [0, 0, 0],',
+        '          "r": [0, 0, 0, 1],',
+        '          "s": [1, 1, 1]',
+        '        },',
+        '        "actor": {',
+        '          "type": "light",',
+        '          "sub": "point",',
+        '          "data": {',
+        '            "color": [1, 0.5, 0],',
+        '            "intensity": 2',
+        '          }',
+        '        },',
+        '        "components": {}',
+        '      }',
+        '    ]',
+        '  }',
+        '}',
+        '',
+      ].join('\n'),
+    );
+  });
+  it('writes the same bytes whatever the key insertion order was', () => {
+    const e = ent('a');
+    const shuffled = {
+      components: {},
+      actor: { data: { z: 1, a: [1, 2] }, type: 'empty' },
+      transform: { s: [1, 1, 1], t: [0, 0, 0], r: [0, 0, 0, 1] },
+      parent: null,
+      name: 'a',
+      id: 'a',
+    } as unknown as Entity;
+    e.actor = { type: 'empty', data: { a: [1, 2], z: 1 } };
+    expect(serializeSceneFile(scene(shuffled))).toBe(serializeSceneFile(scene(e)));
+  });
+  it('reads a file of the previous envelope version (2: pretty arrays) and rewrites it as 3', () => {
+    const s = scene(ent('a'), ent('b', 'a'));
+    const v2 = JSON.stringify({ kind: 'render-riff.scene', version: 2, scene: s }, null, 2);
+    expect(v2).toContain('"t": [\n'); // pre-bump layout: one number per line
+    const r = parseSceneFile(v2);
+    expect(r).toEqual({ ok: true, scene: s });
+    if (r.ok) expect(JSON.parse(serializeSceneFile(r.scene))['version']).toBe(3);
+  });
+  it('names the file and the JSON path of a problem', () => {
+    const bad = scene(ent('a'), {
+      ...ent('b'),
+      transform: { t: [0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    } as unknown as Entity);
+    const text = serializeSceneFile(bad);
+    const r = parseSceneFile(text, {}, 'scenes/main.scene.json');
+    expect(r.ok).toBe(false);
+    if (!r.ok)
+      expect(r.problem).toMatch(
+        /^scenes\/main\.scene\.json: \$\.scene\.entities\[1\]\.transform\.t: invalid scene: /,
+      );
+    const light = scene({
+      ...ent('l'),
+      actor: { type: 'light', sub: 'point', data: { color: [1, 1], intensity: 1 } },
+    });
+    const r2 = parseSceneFile(serializeSceneFile(light), {}, 'x.scene.json');
+    if (!r2.ok) expect(r2.problem).toContain('$.scene.entities[0].actor.data.color');
+    const r3 = parseSceneFile('{', {}, 'x.scene.json');
+    if (!r3.ok) expect(r3.problem).toMatch(/^x\.scene\.json: \$: not JSON/);
+    expect(r2.ok || r3.ok).toBe(false);
   });
   it('names files scenes/<name>.scene.json and refuses path tricks', () => {
     expect(sceneFileName('main')).toBe('scenes/main.scene.json');

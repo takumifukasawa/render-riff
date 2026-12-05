@@ -65,7 +65,7 @@ test('editor edits reach the output; the scene survives a restart; a bad file fa
       await expect.poll(async () => (await state(editor))?.origin).toBe('created');
       expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({
         kind: 'render-riff.scene',
-        version: 2,
+        version: 3,
         // SC02: the default scene holds the particles / grid / capture source entities
         scene: defaultScene(),
       });
