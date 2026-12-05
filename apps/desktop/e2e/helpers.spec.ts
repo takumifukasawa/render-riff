@@ -116,6 +116,49 @@ async function nearestAlong(
   return { best, seen };
 }
 
+/**
+ * A point of the capture frustum (stage3/view/geometry.ts `addFrustum`): image (u, v) (0..1,
+ * top-left) at `depth` m in front of the camera, from the game view's camera-to-world and
+ * viewProj while it renders through the iPhone Camera (blend 1). SV02R2: the frustum is sampled
+ * here, not at its apex: since SV02f the engine draws the actor icons over the lines
+ * (helper-pass.ts "the actor icons over the lines"), and the iPhone Camera's icon sits on the apex.
+ */
+function capturePoint(
+  pose: number[],
+  viewProj: number[],
+  u: number,
+  v: number,
+  depth: number,
+): Vec3 {
+  // camera -> clip (column-major)
+  const P = Array.from({ length: 16 }, (_, i) => {
+    const c = Math.floor(i / 4);
+    const r = i % 4;
+    let v = 0;
+    for (let k = 0; k < 4; k++) v += viewProj[k * 4 + r]! * pose[c * 4 + k]!;
+    return v;
+  });
+  const z = -depth; // the camera looks down -Z
+  const nx = 2 * u - 1;
+  const ny = 1 - 2 * v; // image v (top-left, down) -> NDC y (up)
+  // rows: clip.x - nx * clip.w = 0, clip.y - ny * clip.w = 0, linear in (x, y)
+  const row = (r: number, n: number) => [
+    P[r]! - n * P[3]!,
+    P[4 + r]! - n * P[7]!,
+    -((P[8 + r]! - n * P[11]!) * z + (P[12 + r]! - n * P[15]!)),
+  ];
+  const [a, b, e] = row(0, nx);
+  const [c, d, f] = row(1, ny);
+  const det = a! * d! - b! * c!;
+  const x = (e! * d! - b! * f!) / det;
+  const y = (a! * f! - e! * c!) / det;
+  return [
+    pose[0]! * x + pose[4]! * y + pose[8]! * z + pose[12]!,
+    pose[1]! * x + pose[5]! * y + pose[9]! * z + pose[13]!,
+    pose[2]! * x + pose[6]! * y + pose[10]! * z + pose[14]!,
+  ];
+}
+
 test.describe.configure({ mode: 'serial' });
 
 test('V401: helpers only in the scene view, after post (bloom does not touch them), depth-tested, Gizmos toggle', async () => {
@@ -216,13 +259,16 @@ test('V401: helpers only in the scene view, after post (bloom does not touch the
       .toBe(1);
     const pose = (await page.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
     const apex: Vec3 = [pose[12]!, pose[13]!, pose[14]!];
+    const vp = (await page.evaluate(() => window.__renderRiffStage3!.gameViewProj()))!;
+    // the middle of the far rectangle's bottom side: only the capture frustum has a line there
+    const farBottom = capturePoint(pose, vp, 0.5, 1, 0.35);
     const alongX: Vec3 = [1, 0, 0];
     const alongZ: Vec3 = [0, 0, 1];
 
     // --- the scene view: axes + frustum at their line colours although bloom is at its maximum --
     const sx = await nearestAlong(page, 'scene', alongX, AXIS_X);
     const sz = await nearestAlong(page, 'scene', alongZ, AXIS_Z);
-    const sf = await nearest(page, 'scene', apex, FRUSTUM, 8);
+    const sf = await nearest(page, 'scene', farBottom, FRUSTUM, 8);
     console.log(`[v401] scene x ${JSON.stringify(sx)} z ${JSON.stringify(sz)} frustum ${sf}`);
     expect(sx.seen).toBeGreaterThan(0);
     expect(sx.best!).toBeLessThan(TOL);
