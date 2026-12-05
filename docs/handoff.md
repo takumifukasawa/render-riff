@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-`stage4` で段階4 の本体と試用後の作業（UI 再設計、応答性、SV02 のエンジンが描くギズモ、SM01 / RS01 / GV01）まで merge 済み・ユーザー目視済み（2026-12-06）。進行中のタスクは無い。段階5 の範囲を決めた（2026-12-06）。次は順序を決めて最初の機能の設計に入る。ロードマップ: [plans/active/stage5-roadmap.md](plans/active/stage5-roadmap.md)。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)（残り T408 と backlog）、[plans/completed/ui-redesign.md](plans/completed/ui-redesign.md)。
+`stage4` で段階4 の本体と試用後の作業（UI 再設計、応答性、SV02 のエンジンが描くギズモ、SM01 / RS01 / GV01）まで merge 済み・ユーザー目視済み（2026-12-06）。進行中のタスクは無い。段階5 の範囲を決めた（2026-12-06）。順序も合意し、F7 の設計から入る。ロードマップ: [plans/active/stage5-roadmap.md](plans/active/stage5-roadmap.md)。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)（残り T408 と backlog）、[plans/completed/ui-redesign.md](plans/completed/ui-redesign.md)。
 
 ## 状態
 
@@ -21,7 +21,7 @@
 
 ## NEXT（依存順）
 
-1. 段階5 のロードマップ（plans/active/stage5-roadmap.md）: スクリプト・タイムライン・レンダーグラフ表示・ノードグラフ・iPhone からの操作・書き出し（中間層のメモ付き）。順序は提案のみで未合意。最初の機能を決めて設計（grilling → decision → plan）に入る。
+1. 段階5 のロードマップ（plans/active/stage5-roadmap.md）: スクリプト・タイムライン・レンダーグラフ表示・ノードグラフ・iPhone からの操作・書き出し（中間層のメモ付き）。順序は合意済み（F7 の最小 slice → F1 スクリプト → …）。次は F7（AI から操作する核の API + MCP）の設計（grilling → decision → plan）。
 2. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
 3. 後で決める: 見た目の調整（ユーザー 2026-12-05: 後でやる。Storybook は入れず、0017 の design reference page + `vj-tokens.css` で値を詰める）、拡張の付け外し（F5 と一緒に設計）。native wgpu は別セッションで扱う。
 
