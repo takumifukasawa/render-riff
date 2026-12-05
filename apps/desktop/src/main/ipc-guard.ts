@@ -51,3 +51,22 @@ export function guardedHandle(
     return (fn as (e: IpcMainInvokeEvent, ...a: unknown[]) => unknown)(e, ...args);
   });
 }
+
+/**
+ * `ipcMain.on` (fire-and-forget messages) for the app windows only: a message from any other frame
+ * or an unregistered sender is dropped; `fn` gets the sender's window role (AI01: the external
+ * API's replies are matched to the window the call went to).
+ */
+export function guardedOn(
+  ipc: Pick<IpcMain, 'on'>,
+  channel: string,
+  fn: (role: AppRole, ...args: unknown[]) => void,
+): void {
+  ipc.on(channel, (e, ...args) => {
+    const url = e.senderFrame?.url ?? '';
+    if (!isTrustedSenderUrl(url, trustedOrigins())) return;
+    const role = senderRoles.get(e.sender);
+    if (role === undefined) return;
+    fn(role, ...args);
+  });
+}

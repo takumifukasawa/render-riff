@@ -5,6 +5,7 @@
  * old one. Nothing here touches the GPU: the editor has no device (import-graph check,
  * host/window-split.test.ts).
  */
+import { bootEditorApi } from '../api/editor/boot';
 import { setEngineClient } from './engine-client';
 import { onEnginePort } from './engine-port';
 import { createEngineClient, type EngineClient } from './transport';
@@ -81,4 +82,6 @@ export function bootEditor(): void {
       setLinked(false);
     },
   );
+  // AI01 (decision 0021): answer the external API's calls routed to this window
+  bootEditorApi();
 }

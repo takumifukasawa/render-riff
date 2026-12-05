@@ -7,6 +7,7 @@
  *   previous editor port, so an editor reload / crash never stops this page);
  * - this page's own small UI (stage-3 canvas shell, capture debug view) over in-process ports.
  */
+import { bootOutputApi } from '../api/output/boot';
 import { getEngine } from '../engine';
 import { getMidi } from '../midi';
 import { AUTOSHOW as CAPTURE_DEBUG_AUTOSHOW } from '../capture/view/shortcut';
@@ -57,6 +58,14 @@ export function bootOutput(): void {
     (port, frames, game) => editor.link(port, frames, game),
     () => editor.down(),
   );
+  // AI01 (decision 0021): answer the external API's calls routed to this window
+  const engine = getEngine();
+  const host = getAppHost();
+  bootOutputApi({
+    engine: () => engine.status,
+    playing: () => service?.playing() ?? false,
+    panic: () => host.panic.mode(),
+  });
 }
 
 /** Engine-side handle for the output page's dev / test hooks (not for UI code). */

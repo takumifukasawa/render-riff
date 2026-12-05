@@ -34,6 +34,7 @@ import type {
   RecentProject,
 } from './project-switch';
 import type { Scene } from '@render-riff/scene';
+import type { ApiCall, ApiReply } from './api/protocol';
 
 /** Shape of `window.api` exposed by the preload script. Later tasks extend it. */
 export interface SketchApi {
@@ -352,4 +353,17 @@ export interface PreloadApi {
   project?: ProjectApi;
   /** Editor window only (UI04): the designed title bar's window buttons and menu. */
   chrome?: ChromeApi;
+  /** AI01: both windows, the external API's calls routed to this window (renderer/src/api/). */
+  control?: ControlApi;
+}
+
+/**
+ * AI01 (decision 0021 A1): the external API's calls main routes to this window. The page answers
+ * every call with `reply` (same id) and says `ready` once its handlers are registered.
+ */
+export interface ControlApi {
+  /** Calls from main (only well-formed ones arrive). Returns unsubscribe. */
+  onCall(cb: (call: ApiCall) => void): () => void;
+  reply(reply: ApiReply): void;
+  ready(): void;
 }

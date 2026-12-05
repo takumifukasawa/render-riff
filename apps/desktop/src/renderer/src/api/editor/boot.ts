@@ -1,0 +1,32 @@
+/**
+ * The editor window's external-API handlers (AI01, decision 0021 A1): the page's registry, the
+ * core handlers (`rr.status.editor`), connected to main (`window.api.control`). Booted by
+ * host/editor-boot.ts. Later modules (AI02 commands, AI03 document reads / writes) register on
+ * `getEditorApiRegistry()`.
+ */
+import { API_INTERNAL } from '../../../../shared/api/methods-core';
+import type { ControlApi } from '../../../../shared/preload-api';
+import {
+  connectApiHandlerRegistry,
+  createApiHandlerRegistry,
+  registerApiHandler,
+  type ApiHandlerRegistry,
+} from '../registry';
+import { editorStatusPart, pageEditorStatusSources } from './status';
+
+let registry: ApiHandlerRegistry | null = null;
+let booted = false;
+
+export function getEditorApiRegistry(): ApiHandlerRegistry {
+  registry ??= createApiHandlerRegistry('editor');
+  return registry;
+}
+
+export function bootEditorApi(control: ControlApi | undefined = window.api?.control): void {
+  if (booted) return;
+  booted = true;
+  const reg = getEditorApiRegistry();
+  const sources = pageEditorStatusSources();
+  registerApiHandler(reg, API_INTERNAL.editorStatus, () => editorStatusPart(sources));
+  connectApiHandlerRegistry(reg, control);
+}

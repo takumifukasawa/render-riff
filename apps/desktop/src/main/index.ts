@@ -42,6 +42,7 @@ import { clearRecentProjects } from './projects-file';
 import type { RecentProject } from '../shared/project-switch';
 import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
 import { installSpikeOneEngine, isSpikeOneEngine } from './spike-one-engine';
+import { setupExternalApi, type ExternalApi } from './api/setup';
 import {
   backgroundSwitches,
   isBackgroundMode,
@@ -78,6 +79,8 @@ if (isBackgroundMode(process.env) && process.platform === 'darwin') {
 for (const sw of backgroundSwitches(process.env)) app.commandLine.appendSwitch(sw);
 
 let capture: ReturnType<typeof setupCapture> | null = null;
+/** AI01 (decision 0021): the external API (null = off: packaged / e2e unless asked). */
+let externalApi: ExternalApi | null = null;
 
 /**
  * The two app windows (T411, decision 0011 #2): `output` = render host / GPU / Engine / capture /
@@ -170,10 +173,14 @@ function createAppWindow(role: AppRole): BrowserWindow {
   // window keeps running meanwhile; the output restores itself from last-good).
   win.webContents.on('did-finish-load', () => linker.loaded(role));
   // a reload (Cmd+R, crash reload) drops the page's old port: the other window must know at once
-  win.webContents.on('did-start-loading', () => linker.gone(role));
+  win.webContents.on('did-start-loading', () => {
+    linker.gone(role);
+    externalApi?.windowGone(role); // AI01: API calls get noEditor / noOutput until it is ready
+  });
   const mayReload = createReloadGuard();
   win.webContents.on('render-process-gone', (_e, details) => {
     linker.gone(role);
+    externalApi?.windowGone(role);
     console.log(`[windows] ${role} renderer gone (${details.reason})`);
     if (details.reason === 'clean-exit' || win.isDestroyed()) return;
     if (mayReload()) win.webContents.reload();
@@ -181,6 +188,7 @@ function createAppWindow(role: AppRole): BrowserWindow {
   });
   win.on('closed', () => {
     linker.gone(role);
+    externalApi?.windowGone(role);
     if (wins[role] === win) wins[role] = null;
   });
   const url = process.env['ELECTRON_RENDERER_URL'];
@@ -344,6 +352,8 @@ void app.whenReady().then(() => {
   recentChanged(); // RV01: the menu's Open Recent fills in once the folders are probed
   installMidiPermission(session.defaultSession, process.env['ELECTRON_RENDERER_URL']);
   capture = setupCapture();
+  // AI01: before the windows, so their `api:ready` is heard
+  externalApi = setupExternalApi({ live, projectRoot, log: (l) => console.log(l) });
   createWindows();
   // macOS: clicking the Dock icon brings back a closed editor / output window
   app.on('activate', () => createWindows());

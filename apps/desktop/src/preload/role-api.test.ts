@@ -18,6 +18,7 @@ const full = {
   playSettings: {},
   project: {},
   chrome: {},
+  control: {},
 } as unknown as PreloadApi;
 
 describe('apiForRole', () => {
@@ -31,6 +32,7 @@ describe('apiForRole', () => {
         'assets',
         'capture',
         'chrome',
+        'control',
         'engine',
         'menu',
         'placement',

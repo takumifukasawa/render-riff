@@ -124,4 +124,12 @@ export const CHANNELS = {
   chromeMaximizedChanged: 'chrome:maximized-changed',
   /** PJ02: main -> editor, File > New Project / Open Project / Open Recent was chosen. */
   menuProject: 'menu:project',
+  /**
+   * AI01 (decision 0021 A1): the external API's calls routed to a window. main -> window
+   * `api:call` (an ApiCall), window -> main `api:reply` (its ApiReply) and `api:ready` (the page
+   * registered its handlers: calls go through until it reloads / closes). Both windows.
+   */
+  apiCall: 'api:call',
+  apiReply: 'api:reply',
+  apiReady: 'api:ready',
 } as const;
