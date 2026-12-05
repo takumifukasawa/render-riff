@@ -21,7 +21,7 @@
 
 ## NEXT（依存順）
 
-1. **SV02**（0018 K、2026-12-04 着手）: エンジンがギズモ・グリッド・選択の輪郭・ヘルパー・アイコンを今の配置のまま Scene view の絵に描く。計画 [plans/active/sv02-engine-drawn-gizmo.md](plans/active/sv02-engine-drawn-gizmo.md)（SV02a-f、task-orchestrate、`.harness/state/`）。SV02a-d 済み（2026-12-05）。ユーザーの目視（SV02d）待ち。順番は SV02h（視錐台の見た目）→ SV02g（Scale ツール）→ SV02e → SV02f。ユーザーの「続けて」で起こす。SV02b / d / e の後にユーザーの目視。指示の共通部分は `.harness/state/instructions/sv02-common.txt`。
+1. **SV02**（0018 K、2026-12-04 着手）: エンジンがギズモ・グリッド・選択の輪郭・ヘルパー・アイコンを今の配置のまま Scene view の絵に描く。計画 [plans/active/sv02-engine-drawn-gizmo.md](plans/active/sv02-engine-drawn-gizmo.md)（SV02a-f、task-orchestrate、`.harness/state/`）。SV02a-d 済み・目視済み（2026-12-05）。順番は SV02h（視錐台）→ SV02g（Scale）→ SV02i（自由回転、着手前に確認）→ SV02e → SV02f。WS01（ヘッダーのレイアウトのタブ + Scene view が隠れたあと戻らない不具合の修正）と PNL01 は取り込み済み。header.spec の失敗（tech-debt 2026-12-05）は HDR01 で直す。ユーザーの「続けて」で起こす。SV02b / d / e の後にユーザーの目視。指示の共通部分は `.harness/state/instructions/sv02-common.txt`。
 2. push: SV02 の区切り（または頼まれたとき）に `harness check --full` → ユーザーが `push-gate.sh --stamp` → `! git push`。
 3. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
 4. 後で決める: HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ。native wgpu は別セッションで扱う。
