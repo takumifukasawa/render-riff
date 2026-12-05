@@ -1349,6 +1349,11 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   .rr-header-btn-icon[data-narrow] {
     display: inline;
   }
+  /* an icon-only button is at least square (the Show targets stay >= 32 px) */
+  .rr-btn:has(> .rr-header-btn-name) {
+    justify-content: center;
+    min-width: var(--vj-control-h);
+  }
 }
 .rr-header-title {
   flex: none;
