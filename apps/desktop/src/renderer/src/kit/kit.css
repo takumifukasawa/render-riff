@@ -1354,6 +1354,26 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   gap: var(--vj-space-1);
   margin-left: auto;
 }
+/* WS01: the layout tabs (Blender's workspace tabs): a fixed slot, the control height (32 px in
+   Show), the active one in the control colour with the focus-ring underline */
+.rr-header-layouts {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.rr-header-layouts[data-size='lg'] {
+  --vj-control-h: var(--vj-size-control-lg);
+}
+.rr-header-layouts > .rr-tabs {
+  border-bottom: 0;
+  background: transparent;
+}
+.rr-header-layouts .rr-tab {
+  border-radius: var(--vj-radius-control) var(--vj-radius-control) 0 0;
+}
+.rr-header-layouts .rr-tab[aria-selected='true'] {
+  background: var(--vj-control-bg);
+}
 
 /* viewports (Scene / Game view) */
 .rr-viewport {

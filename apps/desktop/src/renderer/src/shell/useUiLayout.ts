@@ -2,13 +2,16 @@
  * The editor's UI layout state (U02): which named layout is shown and each layout's docking state.
  * Loaded from main at start (app-wide, `window.api.uiLayout`), saved back (debounced) on every
  * change, and at once on pagehide (V01: quit / reload inside the debounce). Command
- * `layout.toggleShowProduction` (F5, commands/keymap.ts) switches the layout.
+ * `layout.toggleShowProduction` (F5, commands/keymap.ts) switches the layout; WS01: command
+ * `layout.set {name}` (the header's layout tabs, the palette) shows a named one.
  * Without the preload API (plain browser / tests) it runs on the default and saves nothing.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   defaultUiLayoutState,
+  isUiLayoutName,
   nextUiLayoutName,
+  UI_LAYOUT_NAMES,
   type DockJson,
   type UiLayoutName,
   type UiLayoutState,
@@ -90,6 +93,16 @@ export function useUiLayout(api: UiLayoutApi | undefined = window.api?.uiLayout)
     [update],
   );
   useCommand('layout.toggleShowProduction', 'Switch layout (Show / Production)', toggle);
+  useCommand(
+    'layout.set',
+    'Show layout',
+    (args) => {
+      const name = (args as { name?: unknown } | undefined)?.name;
+      if (isUiLayoutName(name)) setLayout(name);
+    },
+    undefined,
+    { arg: { values: UI_LAYOUT_NAMES, toArgs: (name) => ({ name }), required: true } },
+  );
 
   return { state, toggle, onDockChange, setLayout };
 }

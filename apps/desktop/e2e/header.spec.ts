@@ -39,14 +39,14 @@ const meanCanvas = async (h: Hook) =>
 async function inProduction(editor: Page, body: () => Promise<void>) {
   const start = await uiLayout(editor);
   if (start !== 'production') {
-    await editor.locator('[data-testid="header-layout"]').click();
+    await editor.locator('[data-testid="header-layout-production"]').click();
     await expect.poll(() => uiLayout(editor)).toBe('production');
   }
   try {
     await body();
   } finally {
     if (start !== 'production') {
-      await editor.locator('[data-testid="header-layout"]').click();
+      await editor.locator(`[data-testid="header-layout-${start}"]`).click();
       await expect.poll(() => uiLayout(editor)).toBe(start);
     }
   }

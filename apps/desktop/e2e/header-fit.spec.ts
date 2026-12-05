@@ -108,9 +108,11 @@ for (const layout of ['production', 'show'] as const) {
         expect(b.x + b.w, `${id} inside the window at ${width}`).toBeLessThanOrEqual(width + 0.5);
         await expect(header.getByTestId(id)).toBeVisible();
       }
-      // the chips stay in their row, left of the transport
+      // the chips stay in their row, right of the layout tabs (WS01) and left of the transport
       const status = l.boxes['status']!;
-      expect(status.x + status.w).toBeLessThanOrEqual(l.boxes['header-layout']!.x + 0.5);
+      const tabs = l.boxes['header-layout']!;
+      expect(status.x).toBeGreaterThanOrEqual(tabs.x + tabs.w - 0.5);
+      expect(status.x + status.w).toBeLessThanOrEqual(l.boxes['header-play']!.x + 0.5);
     }
     expect([...heights], 'the header height never changes').toHaveLength(1);
     expect(seen[1800]!.height).toBeCloseTo(40, 0);

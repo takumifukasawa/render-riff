@@ -73,16 +73,19 @@ for (const layout of ['production', 'show'] as const) {
       for (const o of first) expect(o.l, o.id).toBeGreaterThanOrEqual(78);
       expect(await region(editor, 'header')).toBe('drag');
       for (const id of [
-        'header-layout',
+        'header-layout-production',
+        'header-layout-show',
         'header-restart',
         'panic-bypass',
         'panic-black',
         'chip-source',
       ])
         expect(await region(editor, id), id).toBe('no-drag');
-      // a click on a control still works (the layout switch toggles)
+      // a click on a control still works (the other layout's tab switches, WS01)
       const before = await editor.locator('[data-ui-layout]').getAttribute('data-ui-layout');
-      await editor.getByTestId('header-layout').click();
+      await editor
+        .getByTestId(`header-layout-${before === 'show' ? 'production' : 'show'}`)
+        .click();
       await expect
         .poll(() => editor.locator('[data-ui-layout]').getAttribute('data-ui-layout'))
         .not.toBe(before);

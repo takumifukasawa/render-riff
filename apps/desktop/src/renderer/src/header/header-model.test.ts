@@ -9,6 +9,8 @@ import {
   chipRank,
   shortChipText,
   failureChip,
+  LAYOUT_SET_COMMAND,
+  layoutTabs,
   midiChip,
   outputChip,
   outputDescription,
@@ -208,5 +210,17 @@ describe('shortened chips (UI12)', () => {
     expect(chipRank('iphone', 'warn')).toBeGreaterThan(chipRank('play', 'idle'));
     expect(chipRank('iphone', 'error')).toBeGreaterThan(chipRank('play', 'warn'));
     expect(chipRank('play', 'ok')).toBeGreaterThan(chipRank('iphone', 'ok'));
+  });
+});
+
+describe('layout tabs (WS01, decision 0013 addendum 2026-12-05)', () => {
+  it('one tab per layout in order, named like the layouts, the switch key in the tooltip', () => {
+    const tabs = layoutTabs();
+    expect(tabs.map((t) => [t.id, t.label, t.testId])).toEqual([
+      ['production', 'Production', 'header-layout-production'],
+      ['show', 'Show', 'header-layout-show'],
+    ]);
+    for (const t of tabs) expect(t.tip).toMatch(new RegExp(`^${t.label} layout .*F5`));
+    expect(LAYOUT_SET_COMMAND).toBe('layout.set');
   });
 });
