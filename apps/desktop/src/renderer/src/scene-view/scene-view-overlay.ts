@@ -155,7 +155,8 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     // V401: Gizmos off = no transform gizmo / selection box / helpers / icons either
     drawOverlay(g, vc, {
-      box,
+      // SV02e: with the development flag the engine draws the selection outline instead
+      box: engineGizmos ? null : box,
       // SV02d: with the development flag the engine draws the transform gizmo (hit-testing and
       // input above stay here, on `gizmoView.layout` / `rotate`)
       gizmo: engineGizmos ? null : layout,

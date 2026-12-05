@@ -11,14 +11,16 @@
  * Scene view, AFTER post and encode (graph queue `hud`, straight into the display-referred
  * `encoded` target), so bloom / tonemap / grade never touch them and the Game view / output never
  * show them. SV02h: + the camera frustums' faint near / far plane fills (helper-fills.ts),
- * depth-tested like the helper lines and drawn under them. Every line goes through the
+ * depth-tested like the helper lines and drawn under them. SV02e: + the selection outline
+ * (selection-outline.ts: a mask of the selected meshes / SDF objects and an edge pass, faint
+ * where hidden), after the lines and under the icons and the gizmo. Every line goes through the
  * anti-aliased line renderer (line-renderer.ts: screen-space quads, width in CSS px); depth-tested lines (no write) are hidden by the view's own `depth`
  * (real foreground), the always-on-top ones are drawn over it. Switched off by the scene view's
  * Gizmos setting. Plain data + functions.
  */
 import { GRAPH_DEPTH, GRAPH_ENCODED } from '../../host/host-graph';
 import type { GraphPass, PassContext, TextureHandle } from '@render-riff/render-graph';
-import type { Stage3Inputs } from '@render-riff/render-graph/standard';
+import type { SdfObjectInput, Stage3Inputs } from '@render-riff/render-graph/standard';
 import type { SceneViewFill, SceneViewLine } from '../../scene-view/scene-view-parts';
 import type { Intrinsics } from '../camera/conventions';
 import type { CameraFrame } from '../camera/camera-rig';
@@ -56,6 +58,14 @@ import {
   type GizmoMesh,
 } from './gizmo-mesh';
 import { expandHelperFills, HELPER_FILL_VERTEX_FLOATS } from './helper-fills';
+import {
+  createOutlineGpu,
+  destroyOutlineGpu,
+  encodeOutlineGpu,
+  prepareOutlineGpu,
+  type OutlineGpu,
+  type SelectionOutlineShapes,
+} from './selection-outline';
 import { AA_LINES_WGSL, GIZMO_COMPOSITE_WGSL, GIZMO_SOLID_WGSL, ICONS_WGSL } from './shaders';
 
 export const HELPER_PASS = 'scene-helpers';
@@ -178,6 +188,22 @@ export type HelperFrame = {
   viewport?: { width: number; height: number } | null;
   /** SV02d: the transform gizmo (empty with the flag off / no target). */
   gizmo?: GizmoMesh;
+  /** SV02e: every selected entity id (the selection outline); empty / absent with the flag off. */
+  selected?: readonly string[];
+};
+
+/** SV02e: what the selection outline needs from the stage-3 view. */
+export type HelperOutlineSource = {
+  /** The selected meshes / SDF objects of this frame. */
+  shapes(selected: readonly string[]): SelectionOutlineShapes;
+  /** Adds the picked SDF objects to the open mask pass (render-graph `drawDepthSdfPass`). */
+  drawSdf(
+    rp: GPURenderPassEncoder,
+    camera: GPUBuffer,
+    device: GPUDevice,
+    frameIndex: number,
+    pick: (o: SdfObjectInput) => boolean,
+  ): number;
 };
 
 /** SV02d: the gizmo layer's samples (MSAA: the thin solids' edges stay smooth). */
@@ -196,6 +222,8 @@ export type HelperPassInputs = {
    * of this frame). Absent: no editor helpers, 1 render px per CSS px.
    */
   frame?: (cam: CameraFrame) => HelperFrame;
+  /** SV02e: the selection outline's shapes (absent: no outline). */
+  outline?: HelperOutlineSource;
 };
 
 /** Every line of one Scene view frame: the pass's own (grid, axes, frustum) + the editor's. */
@@ -250,6 +278,9 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
     gizmoLineCpu: new Float32Array(0) as Float32Array<ArrayBuffer>,
     gizmoLines: 0,
     layer: null as GizmoLayer | null,
+    // SV02e: the selection outline
+    outline: null as OutlineGpu | null,
+    outlineShapes: null as SelectionOutlineShapes | null,
   };
   const reset = (device: GPUDevice | null) => {
     s.buf?.destroy();
@@ -267,6 +298,9 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
     s.gizmoLineBuf = null;
     destroyLayer(s.layer);
     s.layer = null;
+    destroyOutlineGpu(s.outline);
+    s.outline = null;
+    s.outlineShapes = null;
     s.pipelines.clear();
     s.device = device;
   };
@@ -473,6 +507,7 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
       s.gizmoSolid = 0;
       s.gizmoFill = 0;
       s.gizmoLines = 0;
+      s.outlineShapes = null;
       const cam = ctx.view.camera?.cam;
       if (!cam) return;
       if (s.device !== ctx.device) reset(ctx.device);
@@ -525,6 +560,16 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
           s.fillBuf = fitBuffer(ctx.device, s.fillBuf, 'scene helper fills', s.fillCpu.byteLength);
           ctx.device.queue.writeBuffer(s.fillBuf, 0, s.fillCpu, 0, floats);
           s.fills = q.vertices;
+        }
+      }
+      // SV02e: the selection outline (flag on, something with a shape selected)
+      const selected = f?.selected ?? [];
+      if (selected.length > 0 && o.outline) {
+        const shapes = o.outline.shapes(selected);
+        if (shapes.meshes + shapes.sdf.size > 0) {
+          s.outline ??= createOutlineGpu(ctx.device);
+          prepareOutlineGpu(s.outline, shapes, f?.pxPerCss ?? 1);
+          s.outlineShapes = shapes;
         }
       }
       // SV02c: the actor icons (flag on), over the lines, at the editor's layout
@@ -588,11 +633,30 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
     },
     encode(encoder, ctx: Ctx) {
       const gizmo = s.gizmoSolid + s.gizmoFill + s.gizmoLines;
-      const flat = s.fills + s.tested + s.always + s.icons;
-      if (!ctx.view.camera || flat + gizmo === 0) return;
+      const lines = s.fills + s.tested + s.always;
+      const shapes = s.outlineShapes;
+      const cam = ctx.view.camera;
+      if (!cam || (lines + s.icons + gizmo === 0 && !shapes)) return;
       const color = ctx.resources.texture(GRAPH_ENCODED);
       const depth = ctx.resources.texture(GRAPH_DEPTH);
-      if (flat > 0) encodeLinesAndIcons(encoder, ctx, color, depth);
+      if (!shapes) {
+        // one pass for the lines and the icons (nothing selected: no extra pass)
+        if (lines + s.icons > 0) encodeLinesAndIcons(encoder, ctx, color, depth, true, true);
+      } else {
+        if (lines > 0) encodeLinesAndIcons(encoder, ctx, color, depth, true, false);
+        const src = o.outline!;
+        const pick = (x: SdfObjectInput) => shapes.sdf.has(x);
+        encodeOutlineGpu(s.outline!, encoder, {
+          camera: cam.cameraBuffer,
+          color,
+          depth,
+          drawSdf: (rp) =>
+            shapes.sdf.size > 0
+              ? src.drawSdf(rp, cam.cameraBuffer, ctx.device, ctx.frame.frameIndex, pick)
+              : 0,
+        });
+        if (s.icons > 0) encodeLinesAndIcons(encoder, ctx, color, depth, false, true);
+      }
       if (gizmo > 0) encodeGizmo(encoder, ctx, color);
     },
     destroy() {
@@ -604,18 +668,20 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
     ctx: Ctx,
     color: TextureHandle,
     depth: TextureHandle,
+    withLines: boolean,
+    withIcons: boolean,
   ) {
     const rp = encoder.beginRenderPass({
-      label: 'scene helpers',
+      label: withLines ? 'scene helpers' : 'scene icons',
       colorAttachments: [{ view: color.mip(0), loadOp: 'load', storeOp: 'store' }],
       depthStencilAttachment: { view: depth.mip(0), depthReadOnly: true },
     });
-    if (s.fillBuf && s.fills > 0) {
+    if (withLines && s.fillBuf && s.fills > 0) {
       rp.setPipeline(fillPipelineOf(ctx.device, color.format, depth.format));
       rp.setVertexBuffer(0, s.fillBuf);
       rp.draw(s.fills);
     }
-    if (s.buf && s.tested + s.always > 0) {
+    if (withLines && s.buf && s.tested + s.always > 0) {
       rp.setVertexBuffer(0, s.buf);
       if (s.tested > 0) {
         rp.setPipeline(pipelineOf(ctx.device, color.format, depth.format, true));
@@ -626,7 +692,7 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
         rp.draw(s.always, 1, s.tested);
       }
     }
-    if (s.icons > 0 && s.iconBuf && s.icon) {
+    if (withIcons && s.icons > 0 && s.iconBuf && s.icon) {
       const p = iconPipelineOf(ctx.device, color.format, depth.format);
       s.iconSampler ??= ctx.device.createSampler({
         label: 'scene icons',
