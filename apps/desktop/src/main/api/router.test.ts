@@ -1,0 +1,203 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { AppRole } from '../../shared/app-windows';
+import { API_METHODS } from '../../shared/api/methods';
+import { API_INTERNAL } from '../../shared/api/methods-core';
+import type { ApiCall, ApiMethodSpec } from '../../shared/api/protocol';
+import { helloResult, readStatus, registerCoreHandlers } from './core-handlers';
+import {
+  createApiRouter,
+  methodList,
+  registerMainApiHandler,
+  routeApiCall,
+  schemaHash,
+  stableJson,
+} from './router';
+import {
+  callWindowBridge,
+  createWindowBridge,
+  goneWindowBridge,
+  readyWindowBridge,
+  replyWindowBridge,
+} from './window-bridge';
+
+const spec = (name: string, target: ApiMethodSpec['target']): ApiMethodSpec => ({
+  name,
+  target,
+  summary: name,
+  params: { type: 'object' },
+  result: { type: 'object' },
+});
+
+const codeOf = async (p: Promise<unknown>) => {
+  try {
+    await p;
+    return 'resolved';
+  } catch (e) {
+    return (e as { apiError?: { code: string } }).apiError?.code ?? String(e);
+  }
+};
+
+function bridgeWithLog() {
+  const sent: { role: AppRole; call: ApiCall }[] = [];
+  const timers: (() => void)[] = [];
+  const b = createWindowBridge({
+    send: (role, call) => {
+      sent.push({ role, call });
+      return true;
+    },
+    setTimer: (cb) => timers.push(cb),
+    clearTimer: () => {},
+  });
+  return { b, sent, timers };
+}
+
+describe('window bridge (AI01): IPC request / response with timeout', () => {
+  it('refuses a window that is not ready: noEditor / noOutput', async () => {
+    const { b, sent } = bridgeWithLog();
+    expect(await codeOf(callWindowBridge(b, 'editor', 'x', {}))).toBe('noEditor');
+    expect(await codeOf(callWindowBridge(b, 'output', 'x', {}))).toBe('noOutput');
+    expect(sent).toEqual([]);
+  });
+
+  it('resolves with the reply of the same window', async () => {
+    const { b, sent } = bridgeWithLog();
+    readyWindowBridge(b, 'editor');
+    const p = callWindowBridge(b, 'editor', 'm', { a: 1 });
+    const { id } = sent[0]!.call;
+    expect(sent[0]).toEqual({ role: 'editor', call: { id, method: 'm', params: { a: 1 } } });
+    replyWindowBridge(b, 'output', { id, ok: true, result: 'wrong window' }); // ignored
+    replyWindowBridge(b, 'editor', { id, ok: true, result: 42 });
+    await expect(p).resolves.toBe(42);
+  });
+
+  it('error replies keep their code and data', async () => {
+    const { b, sent } = bridgeWithLog();
+    readyWindowBridge(b, 'output');
+    const p = callWindowBridge(b, 'output', 'm', null);
+    replyWindowBridge(b, 'output', {
+      id: sent[0]!.call.id,
+      ok: false,
+      error: { code: 'busy', message: 'drag', data: { why: 'x' } },
+    });
+    await expect(p).rejects.toMatchObject({ apiError: { code: 'busy', data: { why: 'x' } } });
+  });
+
+  it('times out', async () => {
+    const { b, timers } = bridgeWithLog();
+    readyWindowBridge(b, 'editor');
+    const p = callWindowBridge(b, 'editor', 'slow', null, 5);
+    timers[0]!();
+    expect(await codeOf(p)).toBe('timeout');
+    expect(b.pending.size).toBe(0);
+  });
+
+  it('a window reloading fails its calls in flight and refuses new ones until ready again', async () => {
+    const { b } = bridgeWithLog();
+    readyWindowBridge(b, 'editor');
+    readyWindowBridge(b, 'output');
+    const e = callWindowBridge(b, 'editor', 'm', null);
+    const o = callWindowBridge(b, 'output', 'm', null);
+    goneWindowBridge(b, 'editor');
+    expect(await codeOf(e)).toBe('noEditor');
+    expect(b.pending.size).toBe(1); // the output call is still waiting
+    expect(await codeOf(callWindowBridge(b, 'editor', 'm', null))).toBe('noEditor');
+    readyWindowBridge(b, 'editor');
+    void o;
+  });
+
+  it('a send that fails (no window) is noEditor at once', async () => {
+    const b = createWindowBridge({ send: () => false });
+    readyWindowBridge(b, 'editor');
+    expect(await codeOf(callWindowBridge(b, 'editor', 'm', null))).toBe('noEditor');
+    expect(b.ready.editor).toBe(false);
+  });
+});
+
+describe('routing table (AI01, decision 0021 A1)', () => {
+  it('sends each method to its target', async () => {
+    const callWindow = vi.fn(async (role: AppRole, m: string) => `${role}:${m}`);
+    const r = createApiRouter({
+      methods: [spec('a.editor', 'editor'), spec('a.output', 'output'), spec('a.main', 'main')],
+      callWindow,
+    });
+    registerMainApiHandler(r, 'a.main', (p) => ({ main: p }));
+    await expect(routeApiCall(r, 'a.editor', 1)).resolves.toBe('editor:a.editor');
+    await expect(routeApiCall(r, 'a.output', 1)).resolves.toBe('output:a.output');
+    await expect(routeApiCall(r, 'a.main', 7)).resolves.toEqual({ main: 7 });
+    expect(await codeOf(routeApiCall(r, 'nope', null))).toBe('unknownMethod');
+    // internal window methods are not public
+    expect(await codeOf(routeApiCall(r, API_INTERNAL.editorStatus, null))).toBe('unknownMethod');
+  });
+
+  it('main handlers only for catalogue methods routed to main, once', () => {
+    const r = createApiRouter({
+      methods: [spec('e', 'editor'), spec('m', 'main')],
+      callWindow: vi.fn(),
+    });
+    expect(() => registerMainApiHandler(r, 'x', () => 0)).toThrow(/catalogue/);
+    expect(() => registerMainApiHandler(r, 'e', () => 0)).toThrow(/routed to editor/);
+    registerMainApiHandler(r, 'm', () => 0);
+    expect(() => registerMainApiHandler(r, 'm', () => 0)).toThrow(/twice/);
+  });
+
+  it('schema hashes are stable across key order and change with the schema', () => {
+    expect(stableJson({ b: 1, a: [{ d: 1, c: 2 }] })).toBe('{"a":[{"c":2,"d":1}],"b":1}');
+    const a = spec('x', 'main');
+    const b = { ...a, params: { type: 'object' } };
+    expect(schemaHash(a)).toBe(schemaHash(b));
+    expect(schemaHash({ ...a, result: { type: 'string' } })).not.toBe(schemaHash(a));
+    expect(schemaHash(a)).toMatch(/^[0-9a-f]{16}$/);
+  });
+});
+
+describe('core methods (AI01): rr.hello / rr.status', () => {
+  const deps = { appVersion: '1.2.3', mode: 'dev' as const, projectRoot: () => '/work/my-proj' };
+
+  it('rr.hello lists every public method with its hash', () => {
+    const r = createApiRouter({ methods: API_METHODS, callWindow: vi.fn() });
+    const hello = helloResult(r, deps);
+    expect(hello.app).toEqual({ name: 'render-riff', version: '1.2.3', mode: 'dev' });
+    expect(hello.apiVersion).toBe(1);
+    expect(hello.methods.map((m) => m.name)).toEqual(['rr.hello', 'rr.status']);
+    expect(hello.methods).toEqual(methodList(r));
+  });
+
+  it('rr.status joins main, editor and output parts', async () => {
+    const r = createApiRouter({
+      methods: API_METHODS,
+      callWindow: async (role) =>
+        role === 'editor'
+          ? { scene: 'main', playing: true, errors: 2 }
+          : { engine: { state: 'running' }, playing: true, panic: 'off' },
+    });
+    registerCoreHandlers(r, deps);
+    await expect(routeApiCall(r, 'rr.status', {})).resolves.toEqual({
+      app: { version: '1.2.3', mode: 'dev' },
+      project: { root: '/work/my-proj', name: 'my-proj' },
+      scene: { name: 'main' },
+      engine: { state: 'running' },
+      playing: true,
+      errors: 2,
+      panic: 'off',
+      windows: { editor: 'up', output: 'up' },
+    });
+  });
+
+  it('rr.status with a window down: its fields are null', async () => {
+    const r = createApiRouter({
+      methods: API_METHODS,
+      callWindow: async (role) => {
+        if (role === 'editor') throw new Error('noEditor');
+        return { engine: { state: 'error', message: 'x' }, playing: false, panic: 'blackout' };
+      },
+    });
+    const s = await readStatus(r, deps);
+    expect(s).toMatchObject({
+      scene: null,
+      errors: null,
+      playing: false,
+      panic: 'blackout',
+      windows: { editor: 'down', output: 'up' },
+    });
+  });
+});
