@@ -6,7 +6,8 @@
 //    Camera keeps its roll, a straight-down light stays straight down after a small yaw), keys
 //    move along its axes, one undo step per gesture;
 //  - the Main Camera frustum: near / far plane corners where the pose + lens put them, far plane
-//    dashed, hidden with Gizmos off.
+//    dashed, hidden with Gizmos off; SV02h: with the Scene view close, the far side is drawn at
+//    1.5 x the Scene view's distance to the camera (corners on the real edges).
 import type { Page } from '@playwright/test';
 import {
   actorDefaultData,
@@ -354,7 +355,7 @@ test('G402: Pilot looks in place and keeps the roll (rolled camera, straight-dow
   }
 });
 
-test('G402: the Main Camera frustum (near / far plane corners, dashed far, Gizmos off hides)', async () => {
+test('G402: the Main Camera frustum (near / far plane corners, dashed far, SV02h far cap, Gizmos off hides)', async () => {
   test.setTimeout(300_000);
   const app = await launchApp();
   try {
@@ -384,6 +385,18 @@ test('G402: the Main Camera frustum (near / far plane corners, dashed far, Gizmo
       })
       .toBeLessThan(1e-3);
     await expect.poll(async () => (await helpers(editor)).cameraMain, { timeout: 15_000 }).toBe(14);
+    // SV02h: the drawn far side is capped by the Scene view's distance to the camera (1.5 x it);
+    // from 40 m away the cap (60 m) is past the real far, so the real planes are drawn
+    await output.evaluate(
+      (t) =>
+        window.__renderRiffStage3!.setViewCamera('scene', {
+          target: t,
+          yaw: 0.8,
+          pitch: 0.4,
+          distance: 40,
+        }),
+      eye,
+    );
     const aspect = await output.evaluate(() => {
       const s = window
         .__renderRiffTest!.graph.json()!
@@ -435,6 +448,29 @@ test('G402: the Main Camera frustum (near / far plane corners, dashed far, Gizmo
         ),
       )
       .toBe(true);
+
+    // SV02h: the Scene view 4 m from the camera: the far side is drawn at 1.5 x 4 = 6 m, its
+    // corners on the real edges, still dashed; the near plane stays the real one
+    await output.evaluate(
+      (t) =>
+        window.__renderRiffStage3!.setViewCamera('scene', {
+          target: t,
+          yaw: 0.8,
+          pitch: 0.4,
+          distance: 4,
+        }),
+      eye,
+    );
+    const CAP = 1.5 * 4;
+    await expect
+      .poll(async () => (await readLines()).some((l) => Math.abs(l.a[2] - (eye[2] - CAP)) < 1e-2))
+      .toBe(true);
+    const capped = await readLines();
+    const hasC = (p: readonly number[]) =>
+      capped.some((l) => near(l.a, p, 2e-3) || near(l.b, p, 2e-3));
+    for (const c of [...nearC, ...corners(eye[2] - CAP, CAP)])
+      expect(hasC(c), JSON.stringify(c)).toBe(true);
+    expect(capped.filter((l) => l.dashed)).toHaveLength(4);
 
     // Gizmos off hides it
     await editor.getByTestId('scene-view-gizmos').click();

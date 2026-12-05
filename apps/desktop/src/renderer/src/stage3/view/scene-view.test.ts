@@ -371,6 +371,18 @@ describe('scene view (T421)', () => {
       alpha: 1,
       depth: 'test',
     } as const;
+    // SV02h: a frustum plane fill
+    const fill = {
+      points: [
+        [0, 0, 0],
+        [1, 0, 0],
+        [1, 1, 0],
+      ],
+      color: 'camera',
+      ghost: false,
+      alpha: 0.08,
+      depth: 'test',
+    } as const;
     let viewport: { width: number; height: number } | null = null;
     let gizmoParts: Record<string, unknown> = {};
     const asked: SceneFrameCamera[] = [];
@@ -383,6 +395,7 @@ describe('scene view (T421)', () => {
         asked.push(cam());
         return {
           lines: [line],
+          fills: [fill],
           iconLayouts: [
             { id: 'c', icon: 'camera', x: 40, y: 30, w: 2 },
             { id: 'l', icon: 'light-point', x: 50, y: 60, w: 1, ghost: true },
@@ -410,6 +423,7 @@ describe('scene view (T421)', () => {
     expect(sv.helperFrame(cam)).toEqual({
       pxPerCss: (960 / 3200) * dpr,
       lines: [],
+      fills: [],
       icons: [],
       viewport: null,
       gizmo: EMPTY_GIZMO_MESH,
@@ -421,6 +435,7 @@ describe('scene view (T421)', () => {
     expect(sv.helperFrame(cam)).toEqual({
       pxPerCss: 960 / 1600,
       lines: [line],
+      fills: [fill],
       icons: [
         { id: 'c', icon: 'camera', x: 40, y: 30, selected: false, ghost: false },
         { id: 'l', icon: 'light-point', x: 50, y: 60, selected: true, ghost: true },

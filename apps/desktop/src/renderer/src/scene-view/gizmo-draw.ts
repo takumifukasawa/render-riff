@@ -18,7 +18,14 @@ import {
   type ViewCamera,
 } from './gizmo-math';
 import type { ToolHandle } from './gizmo-view';
-import { projectSegment, type HelperLine, type HelperStyle } from './helper-gizmos';
+import {
+  HELPER_FILL_ALPHA,
+  projectPolygon,
+  projectSegment,
+  type HelperFill,
+  type HelperLine,
+  type HelperStyle,
+} from './helper-gizmos';
 import type { RotateLayout } from './rotate-math';
 import { SCENE_ICON, type IconLayout } from './scene-icons';
 import { GHOST_ALPHA } from './scene-view-parts';
@@ -81,6 +88,8 @@ export type OverlayScene = {
   rotate?: RotateLayout | null;
   /** G401: light / camera helper lines (world). */
   helpers?: readonly HelperLine[];
+  /** SV02h: the frustums' near / far plane fills (world), under the helper lines. */
+  fills?: readonly HelperFill[];
   /** G401: actor icons (far to near) and the selected one. */
   icons?: readonly IconLayout[];
   selected?: string | null;
@@ -108,6 +117,22 @@ function helperLines(g: CanvasRenderingContext2D, vc: ViewCamera, lines: readonl
     line(g, s[0], s[1], c, w);
     g.setLineDash([]);
     if (l.arrow) arrowHead(g, s[0], s[1], c);
+  }
+  g.globalAlpha = 1;
+}
+
+/** SV02h: faint translucent polygons (frustum planes) in their helper colour, no outline. */
+function helperFills(g: CanvasRenderingContext2D, vc: ViewCamera, fills: readonly HelperFill[]) {
+  for (const f of fills) {
+    const s = projectPolygon(vc, f.points);
+    if (!s) continue;
+    g.beginPath();
+    g.moveTo(s[0]!.x, s[0]!.y);
+    for (const p of s.slice(1)) g.lineTo(p.x, p.y);
+    g.closePath();
+    g.globalAlpha = HELPER_FILL_ALPHA * (f.style === 'ghost' ? GHOST_ALPHA : 1);
+    g.fillStyle = HELPER_COLOR[f.style];
+    g.fill();
   }
   g.globalAlpha = 1;
 }
@@ -245,6 +270,7 @@ export function drawOverlay(
 ): void {
   g.clearRect(0, 0, vc?.width ?? g.canvas.width, vc?.height ?? g.canvas.height);
   if (!vc) return;
+  if (o.fills?.length) helperFills(g, vc, o.fills);
   if (o.helpers?.length) helperLines(g, vc, o.helpers);
   if (o.box) {
     const p = o.box.map((c) => projectPoint(vc, c));
