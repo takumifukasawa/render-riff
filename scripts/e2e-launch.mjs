@@ -4,6 +4,8 @@
 // paths the main process derives from app.getAppPath() are passed explicitly:
 //   RENDER_RIFF_WASM_ENTRY  the shader-compiler WASM (honoured by unpackaged builds only)
 //   RENDER_RIFF_SKETCH_ROOT the sketch folder (only when the caller did not set one)
+// and the external API endpoint (AI01, decision 0021 F) is kept off (RENDER_RIFF_API_ENDPOINT=0)
+// even when the caller's shell has it on: a test that wants it passes its own env on top.
 import process from 'node:process';
 import { join, resolve } from 'node:path';
 import { E2E_MAIN } from './e2e-build-marker.mjs';
@@ -21,5 +23,6 @@ export function e2eLaunchEnv(appDir, env = process.env) {
       env['RENDER_RIFF_WASM_ENTRY'] ??
       join(repo, 'packages', 'shader-compiler-wasm', 'dist', 'shader_compiler_wasm.js'),
     RENDER_RIFF_SKETCH_ROOT: env['RENDER_RIFF_SKETCH_ROOT'] ?? join(repo, 'sketches'),
+    RENDER_RIFF_API_ENDPOINT: '0',
   };
 }

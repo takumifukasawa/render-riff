@@ -1,0 +1,25 @@
+/**
+ * The public method catalogue of the external API (decision 0021 C): main routes by it (each
+ * method's `target`), `rr.hello` lists it, the MCP bridge (AI05) can read the schemas from it.
+ *
+ * Adding a module (AI02 commands, AI03 document reads / writes, AI04 capture): a
+ * `methods-<module>.ts` beside this file exporting its `ApiMethodSpec[]`, one entry in the list
+ * below, and the handlers registered in the target window's registry (renderer/src/api/) or in
+ * main's (main/api/main-handlers.ts). Nothing in the endpoint / router changes.
+ */
+import { CORE_API_METHODS } from './methods-core';
+import type { ApiMethodSpec } from './protocol';
+
+export const API_METHOD_MODULES: readonly (readonly ApiMethodSpec[])[] = [CORE_API_METHODS];
+
+export const API_METHODS: readonly ApiMethodSpec[] = API_METHOD_MODULES.flat();
+
+/** The catalogue as a lookup table; a duplicate name is a programming error (throws). */
+export function methodTable(methods: readonly ApiMethodSpec[]): ReadonlyMap<string, ApiMethodSpec> {
+  const table = new Map<string, ApiMethodSpec>();
+  for (const m of methods) {
+    if (table.has(m.name)) throw new Error(`API method ${m.name} declared twice`);
+    table.set(m.name, m);
+  }
+  return table;
+}

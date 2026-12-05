@@ -1,0 +1,84 @@
+/**
+ * The routing table of the external API (decision 0021 A1): every public method has a target
+ * (`editor` | `output` | `main`, from the catalogue in shared/api/methods.ts). Window methods go
+ * over IPC (window-bridge.ts); main methods run the handler registered here. The method list of
+ * `rr.hello` (name + schema hash) comes from the same table. Plain Node, no Electron.
+ */
+import { createHash } from 'node:crypto';
+import type { AppRole } from '../../shared/app-windows';
+import { methodTable } from '../../shared/api/methods';
+import { createApiError, type ApiMethodSpec } from '../../shared/api/protocol';
+
+export type MainApiHandler = (params: unknown) => unknown;
+
+export type ApiRouterDeps = {
+  methods: readonly ApiMethodSpec[];
+  callWindow: (
+    role: AppRole,
+    method: string,
+    params: unknown,
+    timeoutMs?: number,
+  ) => Promise<unknown>;
+};
+
+export type ApiRouter = {
+  readonly table: ReadonlyMap<string, ApiMethodSpec>;
+  readonly main: Map<string, MainApiHandler>;
+  readonly callWindow: ApiRouterDeps['callWindow'];
+};
+
+export function createApiRouter(deps: ApiRouterDeps): ApiRouter {
+  return { table: methodTable(deps.methods), main: new Map(), callWindow: deps.callWindow };
+}
+
+/** Register the handler of a `target: 'main'` method of the catalogue. */
+export function registerMainApiHandler(r: ApiRouter, name: string, fn: MainApiHandler): void {
+  const spec = r.table.get(name);
+  if (!spec) throw new Error(`API method ${name} is not in the catalogue`);
+  if (spec.target !== 'main') throw new Error(`API method ${name} is routed to ${spec.target}`);
+  if (r.main.has(name)) throw new Error(`API method ${name} registered twice`);
+  r.main.set(name, fn);
+}
+
+/** Run one public method where its route says; rejects with ApiErrors. */
+export async function routeApiCall(
+  r: ApiRouter,
+  method: string,
+  params: unknown,
+): Promise<unknown> {
+  const spec = r.table.get(method);
+  if (!spec) throw createApiError('unknownMethod', `unknown method ${method}`);
+  if (spec.target === 'main') {
+    const fn = r.main.get(method);
+    if (!fn) throw createApiError('unknownMethod', `method ${method} has no handler in main`);
+    return fn(params);
+  }
+  return r.callWindow(spec.target, method, params, spec.timeoutMs);
+}
+
+/** JSON with sorted object keys (stable across key order in the source). */
+export function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .sort()
+      .filter((k) => o[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(v);
+}
+
+/** Hash of a method's params / result schemas (what `rr.hello` lists). */
+export function schemaHash(spec: ApiMethodSpec): string {
+  return createHash('sha256')
+    .update(stableJson({ params: spec.params, result: spec.result }))
+    .digest('hex')
+    .slice(0, 16);
+}
+
+/** `rr.hello`'s method list. */
+export function methodList(r: ApiRouter): { name: string; hash: string }[] {
+  return [...r.table.values()].map((m) => ({ name: m.name, hash: schemaHash(m) }));
+}

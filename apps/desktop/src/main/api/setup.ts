@@ -1,0 +1,134 @@
+/**
+ * The external API in the running app (F7, decision 0021 A / F / G): opens the local endpoint when
+ * enabled (enable.ts), writes this instance's discovery file, routes calls to the windows over IPC
+ * (`api:call` / `api:reply` / `api:ready`) and cleans up on quit. index.ts tells it when a window
+ * reloads / crashes / closes (`windowGone`).
+ *
+ * Main-side methods of later modules register on `router` (`registerMainApiHandler`); window-side
+ * ones in the window's registry (renderer/src/api/).
+ */
+import { app, ipcMain, type BrowserWindow } from 'electron';
+import type { AppRole } from '../../shared/app-windows';
+import { API_METHODS } from '../../shared/api/methods';
+import { API_VERSION, isApiReply } from '../../shared/api/protocol';
+import { CHANNELS } from '../../shared/channels';
+import { guardedOn } from '../ipc-guard';
+import { helloResult, registerCoreHandlers, type CoreHandlerDeps } from './core-handlers';
+import {
+  apiSocketPath,
+  createApiToken,
+  discoveryDir,
+  findWorktreeRoot,
+  removeApiInstance,
+  writeApiInstance,
+} from './discovery';
+import { apiEndpointEnabled, apiMode } from './enable';
+import {
+  removeSocketFileSync,
+  startApiEndpoint,
+  stopApiEndpoint,
+  type ApiEndpoint,
+} from './endpoint';
+import { createApiRouter, routeApiCall, type ApiRouter } from './router';
+import {
+  callWindowBridge,
+  createWindowBridge,
+  goneWindowBridge,
+  readyWindowBridge,
+  replyWindowBridge,
+} from './window-bridge';
+
+export type ExternalApi = {
+  readonly router: ApiRouter;
+  /** A window began reloading / crashed / closed: its calls fail with noEditor / noOutput. */
+  windowGone(role: AppRole): void;
+};
+
+export type ExternalApiDeps = {
+  live: (role: AppRole) => BrowserWindow | null;
+  projectRoot: () => string;
+  log: (line: string) => void;
+};
+
+/** Set up the API if enabled (null = off: nothing listens, no discovery file). */
+export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
+  if (!apiEndpointEnabled(process.env, process.argv, app.isPackaged)) return null;
+  const bridge = createWindowBridge({
+    send: (role, call) => {
+      const w = deps.live(role);
+      if (!w || w.webContents.isDestroyed()) return false;
+      w.webContents.send(CHANNELS.apiCall, call);
+      return true;
+    },
+  });
+  const router = createApiRouter({
+    methods: API_METHODS,
+    callWindow: (role, method, params, timeoutMs) =>
+      callWindowBridge(bridge, role, method, params, timeoutMs),
+  });
+  const core: CoreHandlerDeps = {
+    appVersion: app.getVersion(),
+    mode: apiMode(app.isPackaged),
+    projectRoot: deps.projectRoot,
+  };
+  registerCoreHandlers(router, core);
+  guardedOn(ipcMain, CHANNELS.apiReply, (role, reply) => {
+    if (isApiReply(reply)) replyWindowBridge(bridge, role, reply);
+  });
+  guardedOn(ipcMain, CHANNELS.apiReady, (role) => readyWindowBridge(bridge, role));
+
+  const token = createApiToken();
+  const path = apiSocketPath(process.pid);
+  const dir = discoveryDir();
+  let endpoint: ApiEndpoint | null = null;
+  let file: string | null = null;
+  let quitting = false;
+
+  void startApiEndpoint({
+    path,
+    token,
+    hello: () => helloResult(router, core),
+    dispatch: (method, params) => routeApiCall(router, method, params),
+    log: deps.log,
+  }).then(
+    (ep) => {
+      if (quitting) {
+        void stopApiEndpoint(ep);
+        return;
+      }
+      endpoint = ep;
+      file = writeApiInstance(dir, {
+        kind: 'render-riff-instance',
+        version: 1,
+        pid: process.pid,
+        socket: path,
+        token,
+        projectRoot: deps.projectRoot(),
+        worktreeRoot: app.isPackaged ? null : findWorktreeRoot(app.getAppPath()),
+        appVersion: core.appVersion,
+        apiVersion: API_VERSION,
+        mode: core.mode,
+        startedAt: Date.now(),
+      });
+      // never the token: only where the instance is described
+      deps.log(`[api] listening (discovery ${file})`);
+    },
+    (e: unknown) => deps.log(`[api] endpoint failed to start: ${String(e)}`),
+  );
+
+  const cleanupSync = () => {
+    if (file) removeApiInstance(file);
+    file = null;
+    removeSocketFileSync(path);
+  };
+  app.on('will-quit', () => {
+    quitting = true;
+    if (file) removeApiInstance(file);
+    file = null;
+    if (endpoint) void stopApiEndpoint(endpoint);
+    endpoint = null;
+  });
+  process.on('exit', cleanupSync);
+
+  return { router, windowGone: (role) => goneWindowBridge(bridge, role) };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { guardedHandle, registerSenderRole } from './ipc-guard';
+import { guardedHandle, guardedOn, registerSenderRole } from './ipc-guard';
 
 const PAGE = 'http://localhost:5173/?role=editor';
 
@@ -44,5 +44,25 @@ describe('guardedHandle roles', () => {
     expect(call('sketch:load', editor)).toBe('ok');
     expect(call('sketch:load', output)).toBe('ok');
     expect(() => call('sketch:load', editor, 'https://evil.example/')).toThrow(/untrusted sender/);
+  });
+});
+
+describe('guardedOn (AI01)', () => {
+  process.env['ELECTRON_RENDERER_URL'] = 'http://localhost:5173';
+  const editor = {};
+  registerSenderRole(editor, 'editor');
+
+  it('passes the registered role; drops strangers and foreign pages', () => {
+    let listener: ((e: unknown, ...a: unknown[]) => void) | null = null;
+    const got: unknown[] = [];
+    guardedOn(
+      { on: (_ch: string, fn: never) => void (listener = fn) } as never,
+      'api:reply',
+      (role, v) => got.push([role, v]),
+    );
+    listener!({ sender: editor, senderFrame: { url: PAGE } }, 1);
+    listener!({ sender: {}, senderFrame: { url: PAGE } }, 2);
+    listener!({ sender: editor, senderFrame: { url: 'https://evil.example/' } }, 3);
+    expect(got).toEqual([['editor', 1]]);
   });
 });

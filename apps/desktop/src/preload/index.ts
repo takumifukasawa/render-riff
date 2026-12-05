@@ -11,6 +11,7 @@ import type { PreloadApi } from '../shared/preload-api';
 import { ENGINE_LINK_DOWN_TAG, ENGINE_PORT_TAG, roleFromSearch } from '../shared/app-windows';
 import { apiForRole } from './role-api';
 import { createCaptureApi } from './capture';
+import { createControlApi } from './control';
 import { createEnginePortApi } from './engine-port';
 import { createLastGoodApi } from './last-good';
 import { createSessionValuesApi } from './session-values';
@@ -121,6 +122,8 @@ const full: PreloadApi = {
     // Hand the port to the main world (contextBridge cannot carry MessagePorts).
     window.postMessage({ type: CAPTURE_PORT_TAG }, '*', [port]);
   }),
+  // AI01: the external API's calls routed to this window (both roles)
+  control: createControlApi(ipcRenderer),
 };
 
 contextBridge.exposeInMainWorld('api', apiForRole(roleFromSearch(location.search), full));
