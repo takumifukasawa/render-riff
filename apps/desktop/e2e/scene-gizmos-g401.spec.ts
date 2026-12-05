@@ -150,8 +150,10 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
     ]);
     await output.evaluate(() => {
       window.__renderRiffStage3!.setLighting({ ambient: 0 });
+      // SV02g: aimed a little higher than before (0.6) so the sun's icon stays below the tab's
+      // toolbar, which wraps to a second row in this 700 px tab since the Scale button was added
       window.__renderRiffStage3!.setViewCamera('scene', {
-        target: [0, 0.6, 0],
+        target: [0, 1, 0],
         yaw: 0.6,
         pitch: 0.35,
         distance: 6,
@@ -170,6 +172,9 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
 
     // --- click the light's icon: selects it (the gizmo is on it) --------------------------------
     const sunIcon = (await icons(editor))['g-sun']!;
+    // not under the toolbar (a click there would press a button, not the icon)
+    const bar = (await editor.getByTestId('scene-view-toolbar').boundingBox())!;
+    expect(sunIcon.y > bar.y + bar.height + 8 || sunIcon.x > bar.x + bar.width + 8).toBe(true);
     await editor.mouse.click(sunIcon.x, sunIcon.y);
     await expect.poll(async () => (await gizmo(editor)).target).toBe('g-sun');
     await expect(editor.getByTestId('scene-view')).toBeFocused();
