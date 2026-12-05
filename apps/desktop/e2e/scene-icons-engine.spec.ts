@@ -1,5 +1,5 @@
-// SV02c (decision 0018 addendum "SV02 look and rollout", SV02-Q2.3): with the development flag
-// RENDER_RIFF_ENGINE_GIZMOS=1 the actor icons are drawn by the engine as constant-size,
+// SV02c (decision 0018 addendum "SV02 look and rollout", SV02-Q2.3; the default since SV02f): the
+// actor icons are drawn by the engine as constant-size,
 // camera-facing quads from the icon atlas, in the Scene view only:
 //  - each icon sits where the editor hit-tests it (the editor's icon layout -> the Scene view's
 //    `encoded` target), at the overlay's size; the selected one in the selection colour;
@@ -95,9 +95,9 @@ async function find(
   );
 }
 
-test('SV02c: engine-drawn icons at the editor layout, Scene view only, Gizmos toggle (flag on)', async () => {
+test('SV02c: engine-drawn icons at the editor layout, Scene view only, Gizmos toggle', async () => {
   test.setTimeout(240_000);
-  const app = await launchApp({ env: { RENDER_RIFF_ENGINE_GIZMOS: '1' } });
+  const app = await launchApp();
   try {
     const { editor, page } = app.hook;
     await expect
@@ -131,7 +131,7 @@ test('SV02c: engine-drawn icons at the editor layout, Scene view only, Gizmos to
     await activateTab(editor, 'Scene view');
     const look = { target: [0, 1.2, 0] as Vec3, yaw: 0.4, pitch: 0.35, distance: 5 };
     await page.evaluate((s) => window.__renderRiffStage3!.setViewCamera('scene', s), look);
-    // the output computed the icons for its frames (the flag sent the editor's state)
+    // the output computed the icons for its frames (from the editor's state)
     await expect
       .poll(
         async () =>

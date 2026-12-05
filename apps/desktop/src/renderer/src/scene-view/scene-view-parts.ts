@@ -4,15 +4,13 @@
  * state only the editor knows (`SceneViewEditorState`: selection, tool, hovered / dragged handle,
  * piloted actor, gizmo settings, the picture's CSS size) and the frame's camera. Pure.
  *
- * Both windows run the same function: the editor's 2D overlay (scene-view-overlay.ts) draws and
- * hit-tests the screen-space half (`helpers`, `layout`, `rotate`, `iconLayouts`, `box`); the output
- * (host/scene-view-parts-output.ts, development flag `engine-gizmos-flag.ts`) computes the same
- * lists from its scene mirror for the engine-drawn parts of later SV02 tasks, which read the
- * world-space half:
+ * Both windows run the same function: the editor (scene-view-overlay.ts) hit-tests the
+ * screen-space half (`layout`, `rotate`, `scale`, `iconLayouts`) and draws nothing (SV02f); the
+ * output (host/scene-view-parts-output.ts) computes the same lists from its scene mirror and the
+ * engine draws the world-space half in the Scene view (stage3/view/helper-pass.ts):
  *
  * - `lines`: light / camera helper segments (world endpoints, colour key, dashed, ghost alpha,
  *   depth-tested: helpers hide behind real geometry, 0018 SV02-Q2.4);
- * - `fills`: SV02h, the frustums' faint near / far plane fills (depth-tested like the lines);
  * - `icons`: actor icons (world position, icon id, ghost, selected);
  * - `gizmo`: the transform gizmo (tool, origin + basis, hover / active handle, Live lock note);
  * - `selected`: every selected entity id (the shape outline, SV02e).
@@ -44,11 +42,9 @@ import {
   frustumHelpers,
   frustumStyle,
   ghostFrustumHelpers,
-  HELPER_FILL_ALPHA,
   lightHelpers,
   viewEye,
   type FrustumHelpers,
-  type HelperFill,
   type HelperLine,
   type HelperStyle,
 } from './helper-gizmos';
@@ -84,7 +80,7 @@ export type SceneViewEditorState = {
 export type SceneViewLine = {
   a: V3;
   b: V3;
-  /** Colour key (gizmo-draw.ts `GIZMO_COLORS` / editor-palette.ts). */
+  /** Colour key (stage3/view/editor-palette.ts). */
   color: HelperStyle;
   dashed: boolean;
   /** An arrow head at `b` (the light direction arrows). */
@@ -95,19 +91,6 @@ export type SceneViewLine = {
   alpha: number;
   /** `test`: hidden behind real geometry (helpers); `always`: drawn over it. */
   depth: 'test' | 'always';
-};
-
-/**
- * SV02h: a translucent helper polygon (a frustum's near / far plane) for the engine's helper pass:
- * world corners (convex), colour key, opacity (`HELPER_FILL_ALPHA`, x `GHOST_ALPHA` for a ghost),
- * depth-tested like the helper lines.
- */
-export type SceneViewFill = {
-  points: V3[];
-  color: HelperStyle;
-  ghost: boolean;
-  alpha: number;
-  depth: 'test';
 };
 
 /** An actor icon for the engine's billboard pass (SV02c). */
@@ -143,18 +126,14 @@ export type SceneViewGizmo = {
 export type SceneViewParts = {
   // --- world space (the engine-drawn parts) ---
   lines: SceneViewLine[];
-  /** SV02h: the frustum plane fills (drawn under `lines`). */
-  fills: SceneViewFill[];
   icons: SceneViewIcon[];
   gizmo: SceneViewGizmo | null;
   /** Every selected entity id (the selection outline). */
   selected: string[];
   /** C403: the actors drawn as a ghost of their authored pose this frame. */
   ghosts: string[];
-  // --- screen space (CSS px of the viewport: the 2D overlay draws and hit-tests these) ---
+  // --- screen space (CSS px of the viewport: the editor hit-tests these) ---
   helpers: HelperLine[];
-  /** SV02h: the frustum plane fills (world corners; the overlay projects and fills them). */
-  helperFills: HelperFill[];
   layout: GizmoLayout | null;
   rotate: RotateLayout | null;
   /** SV02g: the Scale tool's handles. */
@@ -184,13 +163,11 @@ export type SceneViewPartsInput = {
 
 export const EMPTY_SCENE_VIEW_PARTS: Readonly<SceneViewParts> = Object.freeze({
   lines: [],
-  fills: [],
   icons: [],
   gizmo: null,
   selected: [],
   ghosts: [],
   helpers: [],
-  helperFills: [],
   layout: null,
   rotate: null,
   scale: null,
@@ -209,18 +186,6 @@ export function sceneViewLineOf(l: HelperLine): SceneViewLine {
     arrow: l.arrow === true,
     ghost,
     alpha: ghost ? GHOST_ALPHA : 1,
-    depth: 'test',
-  };
-}
-
-/** SV02h: a frustum plane fill as the engine draws it. */
-export function sceneViewFillOf(f: HelperFill): SceneViewFill {
-  const ghost = f.style === 'ghost';
-  return {
-    points: f.points,
-    color: f.style,
-    ghost,
-    alpha: HELPER_FILL_ALPHA * (ghost ? GHOST_ALPHA : 1),
     depth: 'test',
   };
 }
@@ -265,12 +230,10 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
     : [];
   const ghostIds = ghosts.map((gh) => gh.id);
   const helpers: HelperLine[] = [];
-  const helperFills: HelperFill[] = [];
   // SV02h: every frustum's far side is capped relative to the Scene view camera's distance
   const eye = viewEye(vc);
   const frustum = (h: FrustumHelpers) => {
     helpers.push(...h.lines);
-    helperFills.push(...h.fills);
   };
   // the cameras where the Game view has them this frame (runtime poses)
   const at = new Map<string, V3>();
@@ -301,7 +264,6 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
   const all = [...live, ...ghostIcons];
   return {
     lines: helpers.map(sceneViewLineOf),
-    fills: helperFills.map(sceneViewFillOf),
     icons: all.map((x) => ({
       id: x.id,
       icon: x.icon,
@@ -326,7 +288,6 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
     selected,
     ghosts: ghostIds,
     helpers,
-    helperFills,
     layout,
     rotate,
     scale: scaleL,

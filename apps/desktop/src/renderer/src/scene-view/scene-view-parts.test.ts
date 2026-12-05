@@ -1,6 +1,6 @@
 // SV02a (decision 0018 addendum "SV02 look and rollout"): the Scene view's editor parts as plain
 // data. The output computes them from its scene mirror + the editor's state (off the port) + the
-// frame camera, and gets exactly the lists the editor's 2D overlay draws for the same scene.
+// frame camera, and gets exactly the lists the editor hit-tests for the same scene.
 import { describe, expect, it } from 'vitest';
 import { defaultScene, DEFAULT_ENTITY_IDS, type Entity, type Scene } from '@render-riff/scene';
 import { appSceneRegistry } from '../scene/app-registry';
@@ -16,7 +16,7 @@ import { perspectiveFov } from '../stage3/camera/conventions';
 import { invert, lookAtCameraToWorld } from '../stage3/camera/mat4';
 import type { V3 } from './gizmo-math';
 import { viewCameraOf } from './gizmo-view';
-import { FRUSTUM_CAP, HELPER_FILL_ALPHA } from './helper-gizmos';
+import { FRUSTUM_CAP } from './helper-gizmos';
 import {
   GHOST_ALPHA,
   readSceneViewEditorState,
@@ -187,22 +187,19 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     expect(readSceneViewEditorState(s)).toEqual(s);
   });
 
-  it('SV02h: every frustum gets a near / far plane fill; the far side capped by the view distance', () => {
+  it('SV02h / SV02f: frustums are lines only (no plane fills); the far side capped by the view distance', () => {
     const scene = testScene();
     const s = state();
     const ed = editorParts(scene, s, false);
     expect(outputParts(scene, s, false)).toEqual(ed);
-    // 3 frustums (Main Camera's rendered view, its live camera, `vc`) x 2 planes
-    expect(ed.fills).toHaveLength(6);
-    expect(ed.helperFills).toHaveLength(6);
-    expect(ed.fills.map((f) => f.color).sort()).toEqual(
-      ['camera', 'camera', 'cameraLive', 'cameraLive', 'cameraMain', 'cameraMain'].sort(),
-    );
-    expect(ed.fills.every((f) => f.alpha === HELPER_FILL_ALPHA && f.depth === 'test')).toBe(true);
+    expect('fills' in ed).toBe(false);
+    expect('helperFills' in ed).toBe(false);
     // `vc` at [0, 1, 6] looks at the origin with far 100; the Scene view eye is at [6, 5, 9]
     const d = Math.hypot(6, 4, 3);
-    const vcFar = ed.fills.filter((f) => f.color === 'camera')[1]!;
-    const centre = vcFar.points.reduce<V3>(
+    // the far rectangle's corners: every third line from the second (frustumHelpers order)
+    const camLines = ed.lines.filter((l) => l.color === 'camera');
+    const vcFar = [1, 4, 7, 10].map((k) => camLines[k]!.a);
+    const centre = vcFar.reduce<V3>(
       (c, p) => [c[0] + p[0] / 4, c[1] + p[1] / 4, c[2] + p[2] / 4],
       [0, 0, 0],
     );
@@ -226,10 +223,6 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     const ghostLines = ed.lines.filter((l) => l.ghost);
     expect(ghostLines.length).toBeGreaterThan(0);
     expect(ghostLines.every((l) => l.dashed && l.alpha === GHOST_ALPHA)).toBe(true);
-    // SV02h: the ghost frustum's plane fills are translucent too
-    const ghostFills = ed.fills.filter((f) => f.ghost);
-    expect(ghostFills).toHaveLength(2);
-    expect(ghostFills.every((f) => f.alpha === HELPER_FILL_ALPHA * GHOST_ALPHA)).toBe(true);
     expect(ed.icons.filter((i) => i.id === ids.mainCamera).map((i) => i.ghost)).toEqual([
       false,
       true,

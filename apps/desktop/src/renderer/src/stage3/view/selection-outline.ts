@@ -1,6 +1,6 @@
 /**
  * The selection outline (SV02e, decision 0018 addendum "SV02 look and rollout", SV02-Q3: a
- * shape-following orange outline, Unity / UE-like; development flag RENDER_RIFF_ENGINE_GIZMOS).
+ * shape-following orange outline, Unity / UE-like).
  * Drawn by the helper pass (helper-pass.ts) in the Scene view only, after the helper lines and
  * before the icons and the gizmo (so it sits under both):
  *

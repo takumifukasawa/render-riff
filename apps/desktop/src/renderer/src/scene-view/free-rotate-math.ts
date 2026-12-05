@@ -6,7 +6,7 @@
  * - Sphere: centred on the entity, the world radius of the axis rings (`ROTATE.radiusPx` on
  *   screen), so the axis rings lie on it. Its screen outline (`silhouette`) is found per direction
  *   round the projected centre where the pointer ray just grazes the sphere (works for any
- *   projection); the same outline is drawn (2D overlay and engine mesh) and hit-tested.
+ *   projection); the same outline is drawn (engine mesh) and hit-tested.
  * - Hit: inside the outline (`hitFree`). The rings keep priority: the caller tests them first.
  * - Drag (arcball, Shoemake): each pointer ray maps to a unit vector from the centre: where it
  *   meets the sphere's front, or, outside the outline, towards the ray's closest approach (the rim).

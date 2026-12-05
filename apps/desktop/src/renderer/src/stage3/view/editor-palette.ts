@@ -1,7 +1,7 @@
 /**
  * The editor helper palette (G403, decision 0015 Q113): every colour of the Scene view's gizmos
- * and helpers in ONE place, used by the editor's 2D overlay (`scene-view/gizmo-draw.ts`) and by
- * the WGSL helper lines (`geometry.ts` -> `scene-helpers` pass), so the two always agree.
+ * and helpers in ONE place, used by everything the engine draws in the Scene view (helper lines,
+ * icons, gizmo meshes, outline: `scene-helpers` pass), so they always agree.
  *
  * The palette follows the Unreal Engine 5 editor's convention (X red, Y green, Z blue by axis
  * name, a hovered / dragged handle yellow, selection orange, a light-grey screen-space circle,

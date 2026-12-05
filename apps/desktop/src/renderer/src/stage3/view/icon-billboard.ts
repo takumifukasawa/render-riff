@@ -1,13 +1,13 @@
 /**
  * Engine-drawn actor icons (SV02c, decision 0018 addendum "SV02 look and rollout", SV02-Q2.3):
  * camera-facing quads of a constant screen size, drawn by the Scene view's helper pass
- * (helper-pass.ts, development flag RENDER_RIFF_ENGINE_GIZMOS) over the picture, always on top
+ * (helper-pass.ts) over the picture, always on top
  * (the G401 pick rule: an occluded icon is still drawn and pickable).
  *
  * - **Atlas**: one cell per icon id of the shared set (hierarchy/actor-icon-shapes.ts, the SAME
- *   data the hierarchy's SVG and the editor's 2D overlay draw) + the fallback box, in four looks
- *   (plain, selected, ghost, selected ghost). Each cell is the whole icon as the 2D overlay draws it
- *   (scene-view/gizmo-draw.ts `icon`): dark disc, ring, the 16 x 16 drawing scaled to 14 px; the
+ *   data the hierarchy's SVG draws) + the fallback box, in four looks
+ *   (plain, selected, ghost, selected ghost). Each cell is the whole icon as the old 2D overlay drew it
+ *   (G401): dark disc, ring, the 16 x 16 drawing scaled to 14 px; the
  *   selected look in the selection colour (ring 2 px), the ghost look translucent with a dashed
  *   ring. Rasterised on a 2D canvas at the picture's render px per CSS px, so a cell maps 1:1 to
  *   the pixels it covers.
@@ -149,8 +149,8 @@ export type IconCanvas2D = Pick<
 >;
 
 /**
- * One icon on a 2D canvas, centred at (0, 0) in CSS px, exactly as the 2D overlay draws it
- * (scene-view/gizmo-draw.ts `icon`): the disc, the ring, the drawing.
+ * One icon on a 2D canvas, centred at (0, 0) in CSS px, exactly as the old 2D overlay drew it
+ * (G401): the disc, the ring, the drawing.
  */
 export function drawIconLook(
   g: IconCanvas2D,
@@ -252,7 +252,7 @@ export type IconBillboard = {
 
 /**
  * The icons of a frame from its parts: the editor's layouts (far to near: the draw order), the
- * selected one (the first selected id, as the 2D overlay) tinted.
+ * selected one (the first selected id) tinted.
  */
 export function iconBillboardsOf(
   layouts: readonly IconLayout[],

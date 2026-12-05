@@ -294,6 +294,10 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
     await selectInHierarchy(editor, 'main-camera');
     const note = 'Live: iPhone Camera drives the camera';
     await expect.poll(async () => (await gizmo(editor)).locked).toBe(note);
+    // SV02f: the engine draws the greyed gizmo; the note is editor UI text under its origin
+    const lockNote = editor.getByTestId('scene-view-live-lock');
+    await expect(lockNote).toHaveText(note);
+    await expect(lockNote).not.toHaveAttribute('hidden');
     // C403: a Main Camera driven by a Live shot keeps the C402 lock, no ghost
     expect((await gizmo(editor)).ghost).toBe(false);
     const before = (await mainCamera(editor)).transform.t;
@@ -325,6 +329,7 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
     // the gizmo is free again
     await activateTab(editor, 'Scene view');
     await expect.poll(async () => (await gizmo(editor)).locked).toBeNull();
+    await expect(editor.getByTestId('scene-view-live-lock')).toHaveAttribute('hidden');
     await expect(editor.getByTestId('scene-view-pilot')).toBeEnabled();
     // one undo step brings the Live back
     await editor.keyboard.press('ControlOrMeta+Z');

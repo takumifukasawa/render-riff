@@ -40,7 +40,6 @@ import {
 } from './project-ipc';
 import { clearRecentProjects } from './projects-file';
 import type { RecentProject } from '../shared/project-switch';
-import { engineGizmosQuery } from './engine-gizmos-flag';
 import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
 import { installSpikeOneEngine, isSpikeOneEngine } from './spike-one-engine';
 import {
@@ -190,12 +189,10 @@ function createAppWindow(role: AppRole): BrowserWindow {
   // UI01: RENDER_RIFF_KIT_GALLERY=1 (unpackaged only) shows the kit gallery in the editor window
   // (the renderer honours `kit=1` in dev / e2e builds only, kit/gallery-flag.ts)
   const kit = !output && !app.isPackaged && process.env['RENDER_RIFF_KIT_GALLERY'] === '1';
-  // SV02: RENDER_RIFF_ENGINE_GIZMOS=1 (unpackaged only) = engine-drawn Scene view parts (both pages)
   const query: Record<string, string> = {
     role,
     titlebar,
     ...(kit ? { kit: '1' } : {}),
-    ...engineGizmosQuery(process.env, app.isPackaged),
   };
   if (url) void win.loadURL(`${url}?${new URLSearchParams(query).toString()}`);
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'), { query });

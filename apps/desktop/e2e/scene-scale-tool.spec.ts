@@ -1,7 +1,7 @@
-// SV02g: the Scale tool in the editor's Scene view tab, with the real mouse (development flag off:
-// the 2D overlay draws the handles):
+// SV02g: the Scale tool in the editor's Scene view tab, with the real mouse (SV02f: the engine
+// draws the handles in the Scene view picture):
 //  - R (in the focused tab) = Scale tool (the toolbar's Scale is pressed); W / E switch back;
-//  - the overlay draws the X / Y / Z cube-tipped handles in red / green / blue and the centre
+//  - the engine draws the X / Y / Z cube-tipped handles in red / green / blue and the centre
 //    cube in light grey where the editor hit-tests them; the hovered handle turns yellow;
 //  - dragging the Y handle outwards scales y only (the OUTPUT's scene state: x / z exactly
 //    unchanged, position kept), one Cmd/Ctrl+Z restores it;
@@ -13,7 +13,8 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
-import { EDITOR_PALETTE, hexBytes } from '../src/renderer/src/stage3/view/editor-palette';
+import type { PaletteKey } from '../src/renderer/src/stage3/view/editor-palette';
+import { paletteRgb, scenePxDistance } from './scene-pixels';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
 
@@ -33,26 +34,12 @@ const clientPoint = (p: Page, w: Vec3) =>
   p.evaluate((x) => window.__renderRiffSceneTab!.clientPoint(x), w);
 const sceneCam = (p: Page) => p.evaluate(() => window.__renderRiffStage3!.sceneCamera());
 
-/** RGBA of the gizmo overlay canvas at a client point. */
-const overlayPx = (p: Page, pt: Pt) =>
-  p.evaluate(({ x, y }) => {
-    const c = document.querySelector<HTMLCanvasElement>('[data-testid="scene-view-overlay"]')!;
-    const r = c.getBoundingClientRect();
-    const k = c.width / r.width;
-    const d = c
-      .getContext('2d')!
-      .getImageData(Math.round((x - r.left) * k), Math.round((y - r.top) * k), 1, 1).data;
-    return [...d];
-  }, pt);
-
-/** A pixel of the 3 x 3 around `pt` on the overlay is exactly `hex` (opaque). */
-async function hasColor(p: Page, pt: Pt, hex: string): Promise<boolean> {
-  for (const dx of [0, 1, -1])
-    for (const dy of [0, 1, -1]) {
-      const px = await overlayPx(p, { x: pt.x + dx, y: pt.y + dy });
-      if (px[3] === 255 && px.slice(0, 3).join() === hexBytes(hex).join()) return true;
-    }
-  return false;
+/**
+ * SV02f: the Scene view picture within 1.5 CSS px of `pt` has `key`'s palette colour (within 0.02,
+ * ~5 / 255: the encode's rounding; the unlit solids are drawn as the palette colour).
+ */
+async function hasColor(editor: Page, output: Page, pt: Pt, key: PaletteKey): Promise<boolean> {
+  return ((await scenePxDistance(editor, output, pt, paletteRgb(key))) ?? Infinity) < 0.02;
 }
 
 /** 3 m along the camera's forward axis (-Z column of cameraToWorld). */
@@ -81,7 +68,7 @@ function along(origin: Pt, handle: Pt, px: number): Pt {
   return { x: handle.x + (dx / l) * px, y: handle.y + (dy / l) * px };
 }
 
-test('SV02g: Scale tool: R, cube handles on the overlay, axis / uniform drag with undo, Escape', async () => {
+test('SV02g: Scale tool: R, engine-drawn cube handles, axis / uniform drag with undo, Escape', async () => {
   test.setTimeout(240_000);
   const app = await launchApp();
   try {
@@ -132,7 +119,9 @@ test('SV02g: Scale tool: R, cube handles on the overlay, axis / uniform drag wit
     await expect.poll(async () => (await gizmo(editor)).tool).toBe('scale');
     await expect.poll(async () => (await gizmo(editor)).handles?.sy ?? null).not.toBeNull();
 
-    // --- drawn on the overlay where it hit-tests: X / Y / Z in their colours, the centre grey ----
+    // --- drawn by the engine where it hit-tests: X / Y / Z in their colours, the centre grey ----
+    await expect.poll(async () => (await gizmo(editor)).handles?.su ?? null).not.toBeNull();
+    await output.waitForTimeout(500);
     let g = await gizmo(editor);
     const o = (await clientPoint(editor, at))!;
     const shaft = (h: Pt): Pt => ({
@@ -140,23 +129,21 @@ test('SV02g: Scale tool: R, cube handles on the overlay, axis / uniform drag wit
       y: o.y + ((h.y - o.y) * 0.6) / 0.75,
     });
     const tip = (h: Pt): Pt => ({ x: o.x + (h.x - o.x) / 0.75, y: o.y + (h.y - o.y) / 0.75 });
-    for (const [h, hex] of [
-      ['sx', EDITOR_PALETTE.x],
-      ['sy', EDITOR_PALETTE.y],
-      ['sz', EDITOR_PALETTE.z],
+    for (const [h, key] of [
+      ['sx', 'x'],
+      ['sy', 'y'],
+      ['sz', 'z'],
     ] as const) {
       const pt = g.handles![h];
       if (!pt) continue; // seen end-on: not drawn, not hit
-      expect(await hasColor(editor, shaft(pt), hex), `${h} shaft`).toBe(true);
-      expect(await hasColor(editor, tip(pt), hex), `${h} cube tip`).toBe(true);
+      expect(await hasColor(editor, output, shaft(pt), key), `${h} shaft`).toBe(true);
+      expect(await hasColor(editor, output, tip(pt), key), `${h} cube tip`).toBe(true);
     }
-    expect(await hasColor(editor, g.handles!.su!, EDITOR_PALETTE.screen)).toBe(true);
+    expect(await hasColor(editor, output, g.handles!.su!, 'screen')).toBe(true);
     // hover: the Y handle turns yellow
     await editor.mouse.move(g.handles!.sy!.x, g.handles!.sy!.y);
     await expect.poll(async () => (await gizmo(editor)).hover).toBe('sy');
-    await expect
-      .poll(() => hasColor(editor, tip(g.handles!.sy!), EDITOR_PALETTE.active))
-      .toBe(true);
+    await expect.poll(() => hasColor(editor, output, tip(g.handles!.sy!), 'active')).toBe(true);
 
     // --- Y handle drag outwards: y grows, x / z exactly unchanged, position kept; one undo step --
     const depth0 = await undoDepth(editor);

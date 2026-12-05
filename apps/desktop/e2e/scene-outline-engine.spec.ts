@@ -1,10 +1,9 @@
-// SV02e (decision 0018 addendum "SV02 look and rollout", SV02-Q3): with the development flag
-// RENDER_RIFF_ENGINE_GIZMOS=1 the selection is a shape-following orange outline drawn by the
-// engine in the Scene view only:
+// SV02e (decision 0018 addendum "SV02 look and rollout", SV02-Q3; the default since SV02f): the
+// selection is a shape-following orange outline drawn by the engine in the Scene view only:
 //  - a selected mesh gets the selection colour around its silhouette (no 2D bounds box);
 //  - nothing selected = no outline; the Game view (= Game view tab and output) never shows it;
-//  - the part hidden behind other geometry is drawn faint (no full-strength orange then);
-//  - flag off: the engine draws no outline (the 2D overlay keeps its box).
+//  - the part hidden behind other geometry is drawn faint (no full-strength orange then).
+// (SV02f removed the flag-off case: there is no flag and no 2D bounds box any more.)
 import type { Page } from '@playwright/test';
 import type { Entity, SceneOp } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
@@ -74,8 +73,8 @@ async function orange(page: Page, view: 'game' | 'scene', c: Pt, r: number) {
   );
 }
 
-async function openScene(flag: boolean) {
-  const app = await launchApp({ env: flag ? { RENDER_RIFF_ENGINE_GIZMOS: '1' } : {} });
+async function openScene() {
+  const app = await launchApp();
   const { editor, page } = app.hook;
   await expect
     .poll(async () => (await sceneState(editor))?.origin, { timeout: 30_000 })
@@ -119,9 +118,9 @@ async function centre(page: Page, view: 'game' | 'scene'): Promise<Pt | null> {
   return { x: p.u * size.width, y: p.v * size.height };
 }
 
-test('SV02e: engine-drawn selection outline follows the selected mesh, Scene view only, faint when hidden (flag on)', async () => {
+test('SV02e: engine-drawn selection outline follows the selected mesh, Scene view only, faint when hidden', async () => {
   test.setTimeout(240_000);
-  const app = await openScene(true);
+  const app = await openScene();
   try {
     const { editor, page } = app.hook;
     await selectCube(app, 'sv02e-cube');
@@ -249,26 +248,6 @@ test('SV02e: engine-drawn selection outline follows the selected mesh, Scene vie
       `[sv02e] sdf: ${JSON.stringify(sphere)}, radius ${rpx}, corner ${JSON.stringify(atCorner)}`,
     );
     expect(atCorner.strong).toBe(0);
-  } finally {
-    await app.close();
-  }
-});
-
-test('SV02e: flag off, the engine draws no selection outline', async () => {
-  test.setTimeout(180_000);
-  const app = await openScene(false);
-  try {
-    const { page } = app.hook;
-    await selectCube(app, 'sv02e-off');
-    await page.waitForTimeout(800);
-    const size = await page.evaluate(
-      () =>
-        window.__renderRiffTest!.graph.json()!.views.find((v) => v.name === 'scene')!.renderSize,
-    );
-    const c = (await centre(page, 'scene'))!;
-    const o = (await orange(page, 'scene', c, Math.round(size.height * 0.22)))!;
-    console.log(`[sv02e] flag off: ${JSON.stringify(o)}`);
-    expect(o.strong).toBe(0);
   } finally {
     await app.close();
   }
