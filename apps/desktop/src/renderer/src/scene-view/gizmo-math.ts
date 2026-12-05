@@ -252,9 +252,17 @@ export const isAxisHandle = (h: Handle): h is 'x' | 'y' | 'z' =>
 const isPlaneHandle = (h: Handle): h is 'xy' | 'yz' | 'xz' => h in PLANE_AXES;
 
 export type AxisLayout = { handle: 'x' | 'y' | 'z'; dir: V3; end: V2; visible: boolean };
-export type PlaneLayout = { handle: 'xy' | 'yz' | 'xz'; quad: [V2, V2, V2, V2]; visible: boolean };
+export type PlaneLayout = {
+  handle: 'xy' | 'yz' | 'xz';
+  quad: [V2, V2, V2, V2];
+  /** SV02d: the world corners `quad` is the projection of (the engine draws these). */
+  world: [V3, V3, V3, V3];
+  visible: boolean;
+};
 export type GizmoLayout = {
   origin: V2;
+  /** SV02d: unit vector from the origin towards the camera (null: degenerate). */
+  toEye: V3 | null;
   /** World length of an axis arrow (constant screen size). */
   worldLength: number;
   basis: Basis;
@@ -283,19 +291,24 @@ export function gizmoLayout(vc: ViewCamera, origin: V3, basis: Basis): GizmoLayo
     const [i, j] = PLANE_AXES[handle];
     const a = scale(basis[i], toEye && dot(basis[i], toEye) < 0 ? -L : L);
     const b = scale(basis[j], toEye && dot(basis[j], toEye) < 0 ? -L : L);
-    const corner = (u: number, v: number) =>
-      projectPoint(vc, add(origin, add(scale(a, u), scale(b, v))));
+    const corner = (u: number, v: number): V3 => add(origin, add(scale(a, u), scale(b, v)));
     const f = GIZMO.planeFrom;
     const t = GIZMO.planeTo;
-    const q = [corner(f, f), corner(t, f), corner(t, t), corner(f, t)];
+    const world: [V3, V3, V3, V3] = [corner(f, f), corner(t, f), corner(t, t), corner(f, t)];
+    const q = world.map((w) => projectPoint(vc, w));
     if (q.some((p) => !p)) {
-      planes.push({ handle, quad: [o, o, o, o], visible: false });
+      planes.push({ handle, quad: [o, o, o, o], world, visible: false });
       continue;
     }
     const quad = q.map((p) => ({ x: p!.x, y: p!.y })) as [V2, V2, V2, V2];
-    planes.push({ handle, quad, visible: Math.abs(polygonArea(quad)) >= GIZMO.minPlaneAreaPx });
+    planes.push({
+      handle,
+      quad,
+      world,
+      visible: Math.abs(polygonArea(quad)) >= GIZMO.minPlaneAreaPx,
+    });
   }
-  return { origin: { x: o.x, y: o.y }, worldLength: L, basis, axes, planes };
+  return { origin: { x: o.x, y: o.y }, toEye, worldLength: L, basis, axes, planes };
 }
 
 /** Unit vector from `p` towards the camera (null if degenerate). */
