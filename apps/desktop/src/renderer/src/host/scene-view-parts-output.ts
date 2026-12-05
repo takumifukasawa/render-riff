@@ -43,6 +43,20 @@ export function setStateSceneViewPartsOutput(o: SceneViewPartsOutput, v: unknown
   return true;
 }
 
+/**
+ * SV02R: the Gizmos toggle reaches the output only inside `sceneView.state` (one source): the
+ * scene setting `gizmos` (grid / axes / helper pass gate) follows the state the moment it
+ * arrives, so the two never disagree for a frame. The patch to apply, or null when they agree
+ * (or there is no state yet).
+ */
+export function gizmosSettingSceneViewPartsOutput(
+  o: SceneViewPartsOutput,
+  current: { gizmos: boolean },
+): { gizmos: boolean } | null {
+  if (!o.state || o.state.gizmos === current.gizmos) return null;
+  return { gizmos: o.state.gizmos };
+}
+
 /** A new link: the (new) editor sends its state again; until then nothing is computed. */
 export function linkSceneViewPartsOutput(o: SceneViewPartsOutput): void {
   o.state = null;

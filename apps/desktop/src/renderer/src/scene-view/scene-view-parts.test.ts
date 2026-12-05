@@ -9,6 +9,7 @@ import type { SceneFrameCamera, SceneFrameCameraView } from '../host/scene-tab-s
 import {
   createSceneViewPartsOutput,
   frameSceneViewPartsOutput,
+  gizmosSettingSceneViewPartsOutput,
   linkSceneViewPartsOutput,
   setStateSceneViewPartsOutput,
 } from '../host/scene-view-parts-output';
@@ -357,5 +358,17 @@ describe('readSceneViewEditorState (off the port)', () => {
       { ...state(), selected: ['x'.repeat(SCENE_VIEW_MAX_ID_LENGTH + 1)] },
     ])
       expect(readSceneViewEditorState(bad)).toBeNull();
+  });
+});
+
+describe('Gizmos has one source: the editor state (SV02R)', () => {
+  it('the scene setting follows the state as it arrives; nothing before a state', () => {
+    const o = createSceneViewPartsOutput();
+    expect(gizmosSettingSceneViewPartsOutput(o, { gizmos: true })).toBeNull();
+    setStateSceneViewPartsOutput(o, state({ gizmos: false }));
+    expect(gizmosSettingSceneViewPartsOutput(o, { gizmos: true })).toEqual({ gizmos: false });
+    expect(gizmosSettingSceneViewPartsOutput(o, { gizmos: false })).toBeNull();
+    setStateSceneViewPartsOutput(o, state({ gizmos: true }));
+    expect(gizmosSettingSceneViewPartsOutput(o, { gizmos: false })).toEqual({ gizmos: true });
   });
 });
