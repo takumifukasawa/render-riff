@@ -1,7 +1,7 @@
 # F7: AI / external control interface (minimal slice)
 
 - Started: 2026-12-06
-- State: planned (not started)
+- State: in progress (task-orchestrate; models: opus AI01 / AI02 / AI04, sonnet AI03 / AI05 / AI06, user ok 2026-12-06)
 - Related: decisions/0021, plans/active/stage5-roadmap.md (F7, X2)
 
 ## Goal
