@@ -47,8 +47,11 @@ export const SCALE = {
   centerHitPx: 11,
   /** Pointer distance to a shaft that still hits it. */
   hitPx: GIZMO.hitPx,
-  /** Pointer distance to a tip cube's centre that hits it (covers its silhouette). */
-  tipHitPx: 9,
+  /**
+   * Pointer distance to a tip cube's centre that hits it: covers its silhouette (half diagonal
+   * 5 x sqrt 3 = 8.7 px) plus the perspective growth of a tip nearer the camera than the origin.
+   */
+  tipHitPx: 11,
   /** The smallest scale magnitude a drag gives (never 0, never flipped). */
   min: 0.001,
   /** Cmd snap step of the scale factor. */

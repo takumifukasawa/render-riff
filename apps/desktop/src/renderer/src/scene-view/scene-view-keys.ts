@@ -2,8 +2,9 @@
  * EDITOR window, Scene view tab (SC04): the keys the focused tab reads, as data + one pure
  * predicate (Unity's scene view):
  *
- * - W = Move tool (`sceneView.moveTool`), E = Rotate tool (`sceneView.rotateTool`, G401; scale
- *   stays stage 5), X = gizmo axes world / local.
+ * - W = Move tool (`sceneView.moveTool`), E = Rotate tool (`sceneView.rotateTool`, G401), R =
+ *   Scale tool (`sceneView.scaleTool`, SV02g; Unity / UE's key: plain R is in no keymap row and no
+ *   stage-3 key, Mod+Alt+R Restart is a different chord), X = gizmo axes world / local.
  * - While the RIGHT mouse button is held on the picture: W / S = fly forward / back, A / D =
  *   turn left / right, Q / E = down / up (the free-camera keys; key repeat keeps it going): the
  *   fly keys win over the tool keys while the button is held (Unity). Without the right button,
@@ -29,7 +30,7 @@ export type SceneViewKeyAction =
   | { kind: 'toggleSpace' }
   /** A `scene.input` message (camera keys, stage-3 actions). */
   | { kind: 'input'; input: Stage3Input }
-  /** A command of the window (V = `camera.next`, C401; W / E = the tools, G401). */
+  /** A command of the window (V = `camera.next`, C401; W / E / R = the tools, G401 / SV02g). */
   | { kind: 'command'; command: string }
   /** Ours, but nothing to do now (A / S / D / Q without the right button). */
   | { kind: 'swallow' };
@@ -40,6 +41,7 @@ export type SceneViewKeyRow = { key: string; when: string; action: string };
 export const SCENE_VIEW_KEYS: readonly SceneViewKeyRow[] = [
   { key: 'w', when: 'always', action: 'Move tool (sceneView.moveTool)' },
   { key: 'e', when: 'always', action: 'Rotate tool (sceneView.rotateTool)' },
+  { key: 'r', when: 'always', action: 'Scale tool (sceneView.scaleTool)' },
   { key: 'x', when: 'always', action: 'gizmo axes: world / local' },
   { key: 'w', when: 'right mouse held', action: 'fly forward' },
   { key: 's', when: 'right mouse held', action: 'fly back' },
@@ -57,6 +59,7 @@ export const SCENE_VIEW_KEYS: readonly SceneViewKeyRow[] = [
 
 export const MOVE_TOOL_COMMAND = 'sceneView.moveTool';
 export const ROTATE_TOOL_COMMAND = 'sceneView.rotateTool';
+export const SCALE_TOOL_COMMAND = 'sceneView.scaleTool';
 
 const FLY = new Set(['w', 'a', 's', 'd', 'q', 'e']);
 
@@ -80,6 +83,7 @@ export function sceneViewKey(
   }
   if (e.shiftKey) return null;
   if (k === 'x') return { kind: 'toggleSpace' };
+  if (k === 'r') return { kind: 'command', command: SCALE_TOOL_COMMAND };
   if (k === 'f') return { kind: 'input', input: { kind: 'cameraKey', reframe: true } };
   return null;
 }

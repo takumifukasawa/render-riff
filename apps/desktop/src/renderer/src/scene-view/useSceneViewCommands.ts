@@ -2,7 +2,8 @@
  * EDITOR window, Scene view tab (G401): the tab's commands (decision 0013: every action is a
  * command; keys and buttons only invoke them) and the toolbar's Pilot state.
  *
- * - `sceneView.moveTool` (W in the tab) / `sceneView.rotateTool` (E in the tab): the transform tool.
+ * - `sceneView.moveTool` (W in the tab) / `sceneView.rotateTool` (E in the tab) /
+ *   `sceneView.scaleTool` (R in the tab, SV02g): the transform tool.
  * - `sceneView.pilot` (toolbar Pilot): look through the selected camera / light, or leave
  *   (Escape in the tab leaves too). Disabled without a pilotable selection (the iPhone Camera is
  *   runtime-driven: disabled with that reason; C402: so is the Main Camera while a Live shot
@@ -32,7 +33,7 @@ import {
 } from './pilot';
 import { getAppPilot } from './pilot-boot';
 import type { SceneTabClient } from './scene-tab-client';
-import { MOVE_TOOL_COMMAND, ROTATE_TOOL_COMMAND } from './scene-view-keys';
+import { MOVE_TOOL_COMMAND, ROTATE_TOOL_COMMAND, SCALE_TOOL_COMMAND } from './scene-view-keys';
 
 export const PILOT_COMMAND = 'sceneView.pilot';
 export const ALIGN_TO_VIEW_COMMAND = 'sceneView.alignToView';
@@ -101,6 +102,9 @@ export function useSceneViewCommands(client: SceneTabClient): void {
   );
   useCommand(ROTATE_TOOL_COMMAND, 'Scene view: Rotate tool', () =>
     setGizmoSettings(settings, { tool: 'rotate' }),
+  );
+  useCommand(SCALE_TOOL_COMMAND, 'Scene view: Scale tool', () =>
+    setGizmoSettings(settings, { tool: 'scale' }),
   );
   useCommand(
     PILOT_COMMAND,

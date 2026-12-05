@@ -69,6 +69,13 @@ describe('scale gizmo layout / hit (SV02g)', () => {
     expect(hitScale(l, { x: l.origin.x + 300, y: l.origin.y + 150 })).toBeNull();
   });
 
+  it('the drawn cubes stay inside their hit reach (2D squares and the 3D cube silhouettes)', () => {
+    expect(SCALE.cubePx * Math.SQRT2).toBeLessThanOrEqual(SCALE.tipHitPx);
+    expect(SCALE.cubePx * Math.sqrt(3)).toBeLessThanOrEqual(SCALE.tipHitPx);
+    expect(SCALE.centerPx * Math.SQRT2).toBeLessThanOrEqual(SCALE.centerHitPx);
+    expect(SCALE.centerPx * Math.sqrt(3)).toBeLessThanOrEqual(SCALE.centerHitPx);
+  });
+
   it('an axis seen end-on is hidden and not hit (nor grabbed)', () => {
     const l = scaleLayout(vcOf([0, 6, 0.001]), [0, 0, 0], WORLD_BASIS)!;
     expect(axis(l, 'sy').visible).toBe(false);

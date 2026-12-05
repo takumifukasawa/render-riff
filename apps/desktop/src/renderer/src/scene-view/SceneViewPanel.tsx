@@ -70,7 +70,7 @@ import {
   subscribeSceneTabClient,
 } from './scene-tab-client';
 import { attachSceneViewOverlay } from './scene-view-overlay';
-import { MOVE_TOOL_COMMAND, ROTATE_TOOL_COMMAND } from './scene-view-keys';
+import { MOVE_TOOL_COMMAND, ROTATE_TOOL_COMMAND, SCALE_TOOL_COMMAND } from './scene-view-keys';
 import {
   ALIGN_TO_VIEW_COMMAND,
   PILOT_COMMAND,
@@ -258,7 +258,7 @@ export function SceneViewPanel() {
 const run = (id: string) => void execCommand(getWindowCommands(), id);
 
 /**
- * Top left: the tool (Move W / Rotate E), the gizmo axes (World / Local, X), the Cmd-snap step,
+ * Top left: the tool (Move W / Rotate E / Scale R), the gizmo axes (World / Local, X), the Cmd-snap step,
  * the Gizmos toggle, View / Show, Pilot and Align to View (G401).
  */
 export function SceneViewToolbar({
@@ -296,6 +296,14 @@ export function SceneViewToolbar({
         onClick={() => run(ROTATE_TOOL_COMMAND)}
       >
         Rotate
+      </Button>
+      <Button
+        aria-pressed={tool === 'scale'}
+        tip="Scale tool (R): drag a cube along its axis, the centre cube for all three; Cmd / Ctrl snaps to 0.1"
+        data-testid="scene-view-tool-scale"
+        onClick={() => run(SCALE_TOOL_COMMAND)}
+      >
+        Scale
       </Button>
       <Button
         tip="Gizmo axes: world / local (X)"

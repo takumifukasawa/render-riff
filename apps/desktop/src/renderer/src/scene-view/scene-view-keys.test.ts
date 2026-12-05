@@ -41,6 +41,21 @@ describe('scene view keys (SC04)', () => {
     expect(sceneViewKey(key('e'), true, false)).toBeNull(); // a text field
   });
 
+  it('SV02g: R = Scale tool; not with a modifier (Mod+Alt+R = Restart), Shift or in a text field', () => {
+    expect(sceneViewKey(key('r'), false, false)).toEqual({
+      kind: 'command',
+      command: 'sceneView.scaleTool',
+    });
+    expect(sceneViewKey(key('r'), false, true)).toEqual({
+      kind: 'command',
+      command: 'sceneView.scaleTool',
+    });
+    expect(sceneViewKey(key('r', { meta: true, alt: true }), false, false)).toBeNull();
+    expect(sceneViewKey(key('r', { meta: true }), false, false)).toBeNull();
+    expect(sceneViewKey(key('r', { shift: true }), false, false)).toBeNull();
+    expect(sceneViewKey(key('r'), true, false)).toBeNull();
+  });
+
   it('X toggles world / local; F / V / C / B / O keep their stage-3 meaning', () => {
     expect(sceneViewKey(key('x'), false, false)).toEqual({ kind: 'toggleSpace' });
     expect(sceneViewKey(key('f'), false, false)).toEqual({

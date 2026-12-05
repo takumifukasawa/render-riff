@@ -5,10 +5,10 @@
  *
  * - the light / camera helpers (helper-gizmos.ts; cameras at their runtime pose sent with the
  *   frame, the piloted actor's own frustum hidden), the selection box, the actor icons
- *   (scene-icons.ts), and the transform gizmo of the tool (move arrows / rotate rings) on the
- *   selected authored entity (not on the piloted one). Gizmos off = none of them. C402: on the
- *   Main Camera while a Live shot drives it the gizmo is greyed, not draggable, with the note
- *   "Live: <name> drives the camera". C403: an actor a behaviour drives this frame (Orbit /
+ *   (scene-icons.ts), and the transform gizmo of the tool (move arrows / rotate rings / SV02g
+ *   scale handles) on the selected authored entity (not on the piloted one). Gizmos off = none
+ *   of them. C402: on the Main Camera while a Live shot drives it the gizmo is greyed, not
+ *   draggable, with the note "Live: <name> drives the camera". C403: an actor a behaviour drives this frame (Orbit /
  *   Follow / iPhone Camera, ghosts.ts) is drawn twice: its live pose normally (icon + frustum
  *   where it renders from) and its authored pose as a ghost (translucent icon, dashed frustum);
  *   the gizmo (always on the authored transform) and a ghost-icon click work on the ghost.
@@ -40,6 +40,7 @@ import { hitGizmo, pickEntity } from './gizmo-math';
 import {
   beginGizmoMove,
   beginGizmoRotate,
+  beginGizmoScale,
   gizmoTargetOf,
   pickablesOf,
   sceneWorlds,
@@ -51,6 +52,7 @@ import { isPlaying } from '../play/play-mode';
 import { framePilot, navPilot, scenePilot, stopPilot, subscribePilot } from './pilot';
 import { getAppPilot } from './pilot-boot';
 import { hitRing, isRingHandle } from './rotate-math';
+import { hitScale, isScaleHandle } from './scale-math';
 import { sendSceneInput } from './scene-input';
 import { hitIcon } from './scene-icons';
 import type { SceneTabClient } from './scene-tab-client';
@@ -133,13 +135,14 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
             vc,
           })
         : EMPTY_SCENE_VIEW_PARTS;
-    const { layout, rotate, box, helpers } = parts;
+    const { layout, rotate, scale, box, helpers } = parts;
     const icons = parts.iconLayouts;
     const target = parts.gizmo?.target ?? null;
     const locked = parts.gizmo?.locked ?? null;
     const ghostIds = parts.ghosts;
     gizmoView.layout = layout;
     gizmoView.rotate = rotate;
+    gizmoView.scale = scale;
     gizmoView.icons = icons;
     gizmoView.helpers = helpers;
     gizmoView.target = target;
@@ -155,6 +158,8 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
       // input above stay here, on `gizmoView.layout` / `rotate`)
       gizmo: engineGizmos ? null : layout,
       rotate: engineGizmos ? null : rotate,
+      // SV02g: the Scale tool's handles (the engine draws them with the flag on)
+      scale: engineGizmos ? null : scale,
       // SV02b: with the development flag the engine draws the light / camera helpers
       helpers: engineGizmos ? [] : helpers,
       // SV02h: the frustums' plane fills (the engine draws them with the flag on)
@@ -175,6 +180,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     hit: (at) => {
       if (gizmoView.locked) return null; // C402: a press goes to the icons / meshes
       if (gizmoView.rotate) return hitRing(gizmoView.rotate, at);
+      if (gizmoView.scale) return hitScale(gizmoView.scale, at);
       return gizmoView.layout ? hitGizmo(gizmoView.layout, at) : null;
     },
     ray: (x, y) => rayAt(gizmoView, x, y),
@@ -187,6 +193,8 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
       if (id !== null && liveLockNote(s.doc.scene, appSceneRegistry, id) !== null) return null;
       const t = gizmoTargetOf(s.doc.scene, worlds, id, settings.state.space);
       if (!t) return null;
+      if (isScaleHandle(handle))
+        return gizmoView.scale ? beginGizmoScale(s, t, gizmoView.scale, handle, at) : null;
       if (!isRingHandle(handle)) return beginGizmoMove(s, t, handle, ray, worlds);
       const ring = gizmoView.rotate?.rings.find((x) => x.handle === handle);
       return ring && gizmoView.vc
@@ -251,6 +259,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     gizmoView.vc = null;
     gizmoView.layout = null;
     gizmoView.rotate = null;
+    gizmoView.scale = null;
     gizmoView.icons = [];
     gizmoView.helpers = [];
     gizmoView.target = null;

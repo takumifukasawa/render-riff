@@ -18,10 +18,12 @@ import {
 } from '../../scene-view/gizmo-math';
 import type { ToolHandle } from '../../scene-view/gizmo-view';
 import { hitRing, ringDistance, ROTATE, rotateLayout } from '../../scene-view/rotate-math';
+import { hitScale, SCALE, scaleLayout } from '../../scene-view/scale-math';
 import type { SceneViewGizmo } from '../../scene-view/scene-view-parts';
 import { rgbaOf } from './editor-palette';
 import { GIZMO_COMPOSITE_WGSL, GIZMO_SOLID_WGSL } from './shaders';
 import {
+  addBox,
   expandGizmoMesh,
   GIZMO_MESH,
   GIZMO_VERTEX_FLOATS,
@@ -198,6 +200,152 @@ describe('SV02d gizmo mesh: the drawn handles agree with the editor hit-test', (
     expect(partOf(mesh, 'xy')).toEqual([]);
     expect(partOf(mesh, 'yz')).toEqual([]);
     expect(partOf(mesh, 'xz').length).toBeGreaterThan(0);
+  });
+});
+
+function scaleMeshFor(vc: ViewCamera, g: SceneViewGizmo, basis: Basis = WORLD_BASIS) {
+  const scale = scaleLayout(vc, g.origin, basis)!;
+  return { scale, mesh: gizmoMeshOf({ gizmo: g, layout: null, rotate: null, scale }) };
+}
+
+describe('SV02g scale gizmo mesh: the drawn handles agree with the editor hit-test', () => {
+  const eyes: V3[] = [
+    [4, 3, 5],
+    [-3, 2.5, 4],
+    [2, -1.5, -4],
+    [40, 30, 50],
+  ];
+  const c = Math.SQRT1_2;
+  const local: Basis = [
+    [c, 0, -c],
+    [0, 1, 0],
+    [c, 0, c],
+  ];
+
+  it('axes: every vertex is within the hit reach of the shaft or the tip; centroids hit the axis', () => {
+    for (const eye of eyes)
+      for (const basis of [WORLD_BASIS, local]) {
+        const vc = vcOf(eye);
+        const { scale, mesh } = scaleMeshFor(vc, gizmoOf({ tool: 'scale', basis }), basis);
+        for (const ax of scale.axes) {
+          const parts = partOf(mesh, ax.handle);
+          expect(parts.length).toBe(ax.visible ? 1 : 0);
+          if (!ax.visible) continue;
+          for (const p of vertices(vc, parts[0]!)) {
+            const shaft = distanceToSegment(p, scale.origin, ax.end);
+            const tip = Math.hypot(p.x - ax.end.x, p.y - ax.end.y);
+            expect(shaft <= SCALE.hitPx || tip <= SCALE.tipHitPx).toBe(true);
+          }
+          // a centroid hits the axis, unless the centre cube (checked first) owns that pixel
+          let own = 0;
+          for (const p of centroids(vc, parts[0]!)) {
+            const h = hitScale(scale, p);
+            if (h === ax.handle) own++;
+            else expect(['su', 'sx', 'sy', 'sz']).toContain(h);
+          }
+          expect(own).toBeGreaterThan(0);
+        }
+      }
+  });
+
+  it('the cube tip is centred on the hit-tested axis end; constant screen size near and far', () => {
+    for (const eye of [eyes[0]!, eyes[3]!]) {
+      const vc = vcOf(eye);
+      const { scale, mesh } = scaleMeshFor(vc, gizmoOf({ tool: 'scale' }));
+      for (const ax of scale.axes) {
+        const pts = vertices(vc, partOf(mesh, ax.handle)[0]!);
+        // the farthest drawn point from the origin is a corner of the tip cube
+        const far = pts.reduce((b, p) =>
+          Math.hypot(p.x - scale.origin.x, p.y - scale.origin.y) >
+          Math.hypot(b.x - scale.origin.x, b.y - scale.origin.y)
+            ? p
+            : b,
+        );
+        expect(Math.hypot(far.x - ax.end.x, far.y - ax.end.y)).toBeLessThanOrEqual(SCALE.tipHitPx);
+      }
+    }
+  });
+
+  it('the centre cube: every vertex within the centre hit radius, every centroid hits it', () => {
+    for (const eye of eyes) {
+      const vc = vcOf(eye);
+      const { scale, mesh } = scaleMeshFor(vc, gizmoOf({ tool: 'scale', basis: local }), local);
+      const centre = partOf(mesh, 'su');
+      expect(centre.length).toBe(1);
+      for (const p of vertices(vc, centre[0]!))
+        expect(Math.hypot(p.x - scale.origin.x, p.y - scale.origin.y)).toBeLessThanOrEqual(
+          SCALE.centerHitPx,
+        );
+      for (const p of centroids(vc, centre[0]!)) expect(hitScale(scale, p)).toBe('su');
+    }
+  });
+
+  it('addBox: 12 outward-wound triangles, corners at the half extents', () => {
+    const tris: V3[] = [];
+    addBox(tris, [1, 2, 3], WORLD_BASIS, 0.5);
+    expect(tris.length).toBe(36);
+    for (let k = 0; k < 36; k += 3) {
+      const [a, b, cc] = [tris[k]!, tris[k + 1]!, tris[k + 2]!];
+      const u = [0, 1, 2].map((i) => b[i]! - a[i]!);
+      const v = [0, 1, 2].map((i) => cc[i]! - a[i]!);
+      const n = [
+        u[1]! * v[2]! - u[2]! * v[1]!,
+        u[2]! * v[0]! - u[0]! * v[2]!,
+        u[0]! * v[1]! - u[1]! * v[0]!,
+      ];
+      const m = [0, 1, 2].map((i) => (a[i]! + b[i]! + cc[i]!) / 3 - [1, 2, 3][i]!);
+      expect(n[0]! * m[0]! + n[1]! * m[1]! + n[2]! * m[2]!).toBeGreaterThan(0);
+      for (const p of [a, b, cc])
+        for (let i = 0; i < 3; i++) expect(Math.abs(p[i]! - [1, 2, 3][i]!)).toBeCloseTo(0.5, 12);
+    }
+  });
+});
+
+describe('SV02g scale gizmo mesh: colours and states', () => {
+  const vc = vcOf([4, 3, 5]);
+
+  it('X / Y / Z red / green / blue, the centre cube grey, hovered yellow', () => {
+    const { mesh } = scaleMeshFor(vc, gizmoOf({ tool: 'scale' }));
+    expect(rgb(partOf(mesh, 'sx')[0]!.color)).toEqual(rgb(rgbaOf('x')));
+    expect(rgb(partOf(mesh, 'sy')[0]!.color)).toEqual(rgb(rgbaOf('y')));
+    expect(rgb(partOf(mesh, 'sz')[0]!.color)).toEqual(rgb(rgbaOf('z')));
+    expect(rgb(partOf(mesh, 'su')[0]!.color)).toEqual(rgb(rgbaOf('screen')));
+    expect(mesh.lines).toEqual([]);
+    expect(mesh.parts.every((p) => p.layer === 'solid')).toBe(true);
+    const hov = scaleMeshFor(vc, gizmoOf({ tool: 'scale', hover: 'sy' })).mesh;
+    expect(rgb(partOf(hov, 'sy')[0]!.color)).toEqual(rgb(rgbaOf('active')));
+    expect(rgb(partOf(hov, 'sx')[0]!.color)).toEqual(rgb(rgbaOf('x')));
+    const hu = scaleMeshFor(vc, gizmoOf({ tool: 'scale', hover: 'su' })).mesh;
+    expect(rgb(partOf(hu, 'su')[0]!.color)).toEqual(rgb(rgbaOf('active')));
+  });
+
+  it('an axis drag hides the other axes (centre kept); a centre drag keeps every handle', () => {
+    const ax = scaleMeshFor(vc, gizmoOf({ tool: 'scale', hover: 'sy', active: 'sx' })).mesh;
+    expect(new Set(ax.parts.map((p) => p.handle))).toEqual(new Set(['sx', 'su']));
+    expect(rgb(partOf(ax, 'sx')[0]!.color)).toEqual(rgb(rgbaOf('active')));
+    const u = scaleMeshFor(vc, gizmoOf({ tool: 'scale', active: 'su' })).mesh;
+    expect(new Set(u.parts.map((p) => p.handle))).toEqual(new Set(['sx', 'sy', 'sz', 'su']));
+    expect(rgb(partOf(u, 'su')[0]!.color)).toEqual(rgb(rgbaOf('active')));
+  });
+
+  it('a Live lock greys every handle; no scale layout = nothing', () => {
+    const { mesh } = scaleMeshFor(
+      vc,
+      gizmoOf({ tool: 'scale', locked: 'Live: Shot', hover: 'sx' }),
+    );
+    for (const p of mesh.parts) expect(rgb(p.color)).toEqual(rgb(rgbaOf('locked')));
+    const layout = gizmoLayout(vc, [0, 0, 0], WORLD_BASIS);
+    expect(gizmoMeshOf({ gizmo: gizmoOf({ tool: 'scale' }), layout, rotate: null }).parts).toEqual(
+      [],
+    );
+  });
+
+  it('an axis seen end-on is not drawn', () => {
+    const v = vcOf([0, 6, 0.001]);
+    const { scale, mesh } = scaleMeshFor(v, gizmoOf({ tool: 'scale', origin: [0, 0, 0] }));
+    expect(scale.axes.find((a) => a.handle === 'sy')!.visible).toBe(false);
+    expect(partOf(mesh, 'sy')).toEqual([]);
+    expect(partOf(mesh, 'sx').length).toBe(1);
   });
 });
 

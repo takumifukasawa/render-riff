@@ -28,6 +28,7 @@ import { ghostsOf } from './ghosts';
 import {
   boxCorners,
   createViewCamera,
+  gizmoBasis,
   gizmoLayout,
   translationOf,
   type Basis,
@@ -36,7 +37,7 @@ import {
   type V3,
   type ViewCamera,
 } from './gizmo-math';
-import type { GizmoTool } from './gizmo-settings';
+import { isGizmoTool, type GizmoTool } from './gizmo-settings';
 import { gizmoTargetOf, highlightOf, sceneWorlds } from './gizmo-target';
 import type { ToolHandle } from './gizmo-view';
 import {
@@ -52,6 +53,7 @@ import {
   type HelperStyle,
 } from './helper-gizmos';
 import { rotateLayout, type RotateLayout } from './rotate-math';
+import { SCALE_HANDLES, scaleLayout, type ScaleLayout } from './scale-math';
 import { iconLayouts, sceneIconsOf, type IconLayout, type SceneIcon } from './scene-icons';
 
 /** C403: the ghost is drawn at this opacity (it reads as "not where it renders from"). */
@@ -124,7 +126,7 @@ export type SceneViewGizmo = {
   tool: GizmoTool;
   space: GizmoSpace;
   origin: V3;
-  /** Its axes (unit, world space). */
+  /** Its axes (unit, world space; SV02g: the Scale tool always uses the entity's own axes). */
   basis: Basis;
   /** Hovered / dragged handle (hover is null while locked). */
   hover: ToolHandle | null;
@@ -154,6 +156,8 @@ export type SceneViewParts = {
   helperFills: HelperFill[];
   layout: GizmoLayout | null;
   rotate: RotateLayout | null;
+  /** SV02g: the Scale tool's handles. */
+  scale: ScaleLayout | null;
   /** The icons in front of the camera, far to near. */
   iconLayouts: IconLayout[];
   /** The selection box corners (world), else null. */
@@ -188,6 +192,7 @@ export const EMPTY_SCENE_VIEW_PARTS: Readonly<SceneViewParts> = Object.freeze({
   helperFills: [],
   layout: null,
   rotate: null,
+  scale: null,
   iconLayouts: [],
   box: null,
 });
@@ -240,7 +245,11 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
   const box = hl ? boxCorners(hl) : null;
   let layout: GizmoLayout | null = null;
   let rotate: RotateLayout | null = null;
+  let scaleL: ScaleLayout | null = null;
+  // SV02g: a scale is always along the entity's own axes (Unity / UE), whatever World / Local says
+  const basis = t && state.tool === 'scale' ? gizmoBasis(t.world, 'local') : t?.basis;
   if (t && state.tool === 'rotate') rotate = rotateLayout(vc, t.position, t.basis);
+  else if (t && state.tool === 'scale') scaleL = scaleLayout(vc, t.position, basis!);
   else if (t) layout = gizmoLayout(vc, t.position, t.basis);
   // C402: the Main Camera while a Live shot drives it: greyed, not draggable, with the note
   const locked = t ? liveLockNote(scene, registry, t.id) : null;
@@ -302,7 +311,7 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
           tool: state.tool,
           space: state.space,
           origin: t.position,
-          basis: t.basis,
+          basis: basis!,
           hover: locked ? null : state.hover,
           active: state.active,
           locked,
@@ -316,6 +325,7 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
     helperFills,
     layout,
     rotate,
+    scale: scaleL,
     iconLayouts: iconLayouts(vc, all),
     box,
   };
@@ -333,6 +343,7 @@ const HANDLES: ReadonlySet<string> = new Set([
   'ry',
   'rz',
   'rv',
+  ...SCALE_HANDLES,
 ]);
 const handleOf = (v: unknown): ToolHandle | null =>
   typeof v === 'string' && HANDLES.has(v) ? (v as ToolHandle) : null;
@@ -343,7 +354,7 @@ export function readSceneViewEditorState(v: unknown): SceneViewEditorState | nul
   const s = v as Partial<SceneViewEditorState> | null;
   if (!s || typeof s !== 'object') return null;
   if (!Array.isArray(s.selected) || !s.selected.every((x) => typeof x === 'string')) return null;
-  if (s.tool !== 'move' && s.tool !== 'rotate') return null;
+  if (!isGizmoTool(s.tool)) return null;
   if (s.space !== 'world' && s.space !== 'local') return null;
   if (typeof s.gizmos !== 'boolean') return null;
   const vp = s.viewport as Partial<SceneViewEditorState['viewport']> | undefined;

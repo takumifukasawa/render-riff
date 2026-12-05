@@ -167,6 +167,26 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     expect(ed.selected).toEqual(['bulb']);
   });
 
+  it('SV02g: the Scale tool on a rotated cube: handles along its own axes (World ignored); output = editor', () => {
+    const c = Math.SQRT1_2;
+    const scene = edit(testScene(), 'cube', (e) => ({
+      ...e,
+      transform: { ...e.transform, r: [0, c, 0, c] }, // 90 deg about +y
+    }));
+    const s = state({ selected: ['cube'], tool: 'scale', space: 'world', hover: 'sx' });
+    const ed = editorParts(scene, s, false);
+    expect(outputParts(scene, s, false)).toEqual(ed);
+    expect(ed.layout).toBeNull();
+    expect(ed.rotate).toBeNull();
+    expect(ed.scale).not.toBeNull();
+    expect(ed.gizmo).toMatchObject({ target: 'cube', tool: 'scale', hover: 'sx' });
+    // the cube's own x axis = world -z
+    const sx = ed.scale!.axes.find((a) => a.handle === 'sx')!;
+    expect(sx.dir.map((v) => +v.toFixed(6) + 0)).toEqual([0, 0, -1]);
+    expect(ed.gizmo!.basis[0].map((v) => +v.toFixed(6) + 0)).toEqual([0, 0, -1]);
+    expect(readSceneViewEditorState(s)).toEqual(s);
+  });
+
   it('SV02h: every frustum gets a near / far plane fill; the far side capped by the view distance', () => {
     const scene = testScene();
     const s = state();
@@ -309,7 +329,7 @@ describe('readSceneViewEditorState (off the port)', () => {
       null,
       1,
       { ...state(), selected: [1] },
-      { ...state(), tool: 'scale' },
+      { ...state(), tool: 'shear' },
       { ...state(), space: 'screen' },
       { ...state(), gizmos: 'yes' },
       { ...state(), viewport: { width: Number.NaN, height: 1 } },
