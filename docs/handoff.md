@@ -14,15 +14,14 @@
 |---|---|---|
 | 段階1〜3 | 完了・push 済み（main） | plans/completed/ |
 | 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）、SV02（進行中） | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
-| push | daed55d まで push 済み。SV02 一式は未 push（`--full` は 42f173b で 22 pass / 2 fail = 未追跡の tasks.json と SC04 の不安定、tech-debt） | `git log --oneline origin/stage4..HEAD` |
+| push | f539cb9 まで push 済み。SM01 と docs は未 push | `git log --oneline origin/stage4..HEAD` |
 | SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/completed/sv02-engine-drawn-gizmo.md |
 | harness | 2.3.1。pre-commit の入口をコミット済み。実装後の検査は `harness check --since auto` | `bash .harness/bin/harness status` / `doctor` |
 | プロジェクトのスキル | `worktree-task` / `dev-run`（`scripts/agent/`）。汎用版は agent-skills の PR #2（`parallel-worktree-task` / `skill-candidates-from-logs`、レビュー待ち） | `.agents/skills/`、docs/README.md |
 
 ## NEXT（依存順）
 
-1. **push**: ユーザーが `push-gate.sh --stamp` → `! git push`。その後、計画を `plans/completed/` へ移す。
-2. **SV02 の後始末（1 タスク）**: Window > Scene Monitor Window を消す（ユーザー 2026-12-05、0018 Q152 改訂）＋ビューポートだけの変更で `selected` を送り直さない（tech-debt）。
+1. **push**: SV02 は push 済み（f539cb9）。その後の SM01（Scene Monitor Window の削除＋ビューポートだけの変更で `selected` を送らない、c8df33b）と docs は未 push。区切りで `harness check --full` → ユーザーが stamp → push。
 3. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
 4. 後で決める: 見た目の調整（ユーザー 2026-12-05: 後でやる。Storybook は入れず、0017 の design reference page + `vj-tokens.css` で値を詰める）、HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ。native wgpu は別セッションで扱う。
 
