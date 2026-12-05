@@ -23,6 +23,7 @@
 | [0018](0018-one-engine-several-views.md) | One engine, several views (Scene view rendered by the editor-side engine; layouts A / B / keep, measured in SV01) | proposed | 2026-12-01 |
 | [0019](0019-orchestrator-light-recheck.md) | The orchestrator does not re-run the implementer's full task check (fast checks only on an unchanged commit; --full before push) | adopted | 2026-12-05 |
 | [0020](0020-game-view-resolution.md) | Game view: aspect / resolution menu (Free Aspect, fixed, iPhone kept) and scale slider, preview only (the real output keeps its size) | adopted | 2026-12-05 |
+| [0021](0021-ai-control-interface.md) | AI / external control interface (F7 slice: socket in main + routing, JSON-RPC, MCP bridge) and AI-friendly data formats | adopted | 2026-12-06 |
 
 ## テンプレート
 

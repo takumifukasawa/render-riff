@@ -1,7 +1,7 @@
 # Stage 5 roadmap: features after stage 4
 
 - Started: 2026-12-06
-- State: planning (scope and order agreed; F7 design next)
+- State: in progress (F7 designed: decision 0021, plan f7-ai-control.md)
 - Related: spec/lidar-livecoding.md "段階5", decisions/0007, 0008, 0014 (Q33), 0015 (Q55, Q72-Q75)
 
 This is the umbrella list. Each feature gets its own design round (grilling -> decision -> its own plan in `active/`) before implementation, like stage 4.
@@ -67,6 +67,7 @@ Filled in per feature by its own plan.
 ## Progress log
 
 - 2026-12-06: roadmap created.
+- 2026-12-06: F7 designed (0021 adopted), plan f7-ai-control.md.
 
 ## Open questions
 

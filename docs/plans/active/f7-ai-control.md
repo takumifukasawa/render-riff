@@ -1,0 +1,39 @@
+# F7: AI / external control interface (minimal slice)
+
+- Started: 2026-12-06
+- State: planned (not started)
+- Related: decisions/0021, plans/active/stage5-roadmap.md (F7, X2)
+
+## Goal
+
+An AI agent (Claude Code / Codex through MCP, or a shell through `--call`) can, against a running dev app: read status, scene (authored / runtime), selection, console and structured diagnostics; list and run commands; apply scene ops as undo steps; capture the game / scene frame or the editor window after its edit was drawn. The scene file follows the AI-friendly format rule (0021 H).
+
+## Acceptance
+
+- [ ] e2e: the app started by the e2e fixture (background mode, never `npx electron`) opens the endpoint when the test asks; the MCP bridge (`--call`) runs `rr.hello`, `scene.apply` -> `capture {afterSeq}` and the PNG shows the change (pixel probe); `console.read` / `diagnostics.get` report a broken GLSL file with file:line.
+- [ ] Refusals come back as error codes (`busy` during a drag, `disabled`, `invalid` + path, effect `output` refused, `noEditor` during an editor reload).
+- [ ] Discovery: two instances (main tree + a worktree) are told apart by cwd; a stale file (dead pid) is ignored; token required.
+- [ ] Packaged app: endpoint off unless the env / flag turns it on (packaged smoke).
+- [ ] Scene file: compact numeric arrays, version bumped, old files load (migration test), JSON Schema generated from `packages/scene` types and checked in tests.
+- [ ] `harness check --full` passes.
+
+## Tasks (dependency order)
+
+| # | Task | Depends | Status |
+|---|---|---|---|
+| AI01 | Core: main-side endpoint (Unix socket short path / named pipe), discovery files in a fixed per-user dir + `RENDER_RIFF_API`, token, NDJSON JSON-RPC framing, error codes, routing table (editor / output / main) over IPC to both renderers, `rr.hello` / `rr.status`; on in dev, off in packaged unless env / flag | - | todo |
+| AI02 | Commands: `effects` + JSON Schema args (new + document commands; palette enum derived from schema), document commands registered at window level, `commands.list` / `commands.run` across both windows (async results, `relaunch` answered first), policy refusing `output` / unasked `relaunch` | AI01 | todo |
+| AI03 | Document reads / writes: `scene.get {layer}` (runtime from the output mirror), `scene.apply` with `seq`, refusals returned (busy / invalid / cap), `discardedOnStop` in Play, `selection.get`, `console.read {after}` + `dropped`, `diagnostics.get`, Console log of every external call (source `api`) | AI01 | todo |
+| AI04 | Capture: output-side readback of game / scene frames to PNG, `editorWindow` via `capturePage`, `afterSeq` wait on the output's rendered revision, temp dir with a cap, optional inline | AI01, AI03 (seq) | todo |
+| AI05 | MCP bridge: Node stdio server in the repo, tools 1:1 with methods, capture as MCP image, instance choice by cwd / `--instance`, `--call`; never launches Electron; README / agent docs on wiring it into Claude Code / Codex; acceptance e2e | AI02, AI03, AI04 | todo |
+| AI06 | Scene file format: compact numeric arrays, version bump + migration, JSON Schema generated from types, test | - | todo |
+
+AI02 / AI03 / AI06 can run in parallel after AI01 (AI06 even before). Files overlap: AI02 and AI03 both touch the editor-side API handler; split by method module.
+
+## Decision log
+
+- 2026-12-06: plan created from 0021.
+
+## Progress log
+
+## Open questions
