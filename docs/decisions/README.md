@@ -22,6 +22,7 @@
 | [0016](0016-project-folders.md) | Project folders outside the app (project.json, sample project = repo sketches/, File > New / Open, Project panel = whole folder) | adopted | 2026-11-29 |
 | [0018](0018-one-engine-several-views.md) | One engine, several views (Scene view rendered by the editor-side engine; layouts A / B / keep, measured in SV01) | proposed | 2026-12-01 |
 | [0019](0019-orchestrator-light-recheck.md) | The orchestrator does not re-run the implementer's full task check (fast checks only on an unchanged commit; --full before push) | adopted | 2026-12-05 |
+| [0020](0020-game-view-resolution.md) | Game view: aspect / resolution menu (Free Aspect, fixed, iPhone kept) and scale slider, preview only (the real output keeps its size) | adopted | 2026-12-05 |
 
 ## テンプレート
 
