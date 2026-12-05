@@ -53,7 +53,10 @@ export type SceneTabTestHook = {
     locked: string | null;
     /** C403: the gizmo sits on the ghost of the target's authored pose (behaviour-driven). */
     ghost: boolean;
-    /** G401: rotate tool = the rings (`rx`, `ry`, `rz`, `rv`: a point on each drawn half). */
+    /**
+     * G401: rotate tool = the rings (`rx`, `ry`, `rz`, `rv`: a point on each drawn half). SV02g:
+     * scale tool = `sx`, `sy`, `sz` (75 % along each visible shaft) and `su` (the centre cube).
+     */
     handles: Partial<Record<ToolHandle, { x: number; y: number }>> | null;
     hover: ToolHandle | null;
     active: ToolHandle | null;

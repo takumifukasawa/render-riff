@@ -5,6 +5,9 @@
 //    view's `encoded` target), X / Y / Z red / green / blue, the hovered one yellow; the 2D
 //    overlay no longer draws it;
 //  - the Rotate tool's rings likewise (+ the light-grey view ring);
+//  - SV02g: the Scale tool's cube-tipped axis handles and centre cube likewise (the cube tips at
+//    the hit-tested axis ends, hovered yellow), and an axis drag scales that axis only, one undo
+//    step;
 //  - the game view (= Game view tab and output) never shows it;
 //  - during a drag the gizmo and the object are in the same frame (one read of the picture: the
 //    gizmo's origin ball stays on the cube's centre while both move).
@@ -308,6 +311,72 @@ test('SV02d: engine-drawn solid gizmo where the editor hit-tests, Scene view onl
       expect(d!).toBeLessThan(TOL);
       expect((await overlayPx(editor, pt))[3]).toBe(0);
     }
+
+    // --- SV02g scale tool: cube tips + centre cube where the editor hit-tests them --------------
+    await editor.getByTestId('scene-view-tool-scale').click();
+    await expect(editor.getByTestId('scene-view-tool-scale')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect.poll(async () => (await gizmo(editor)).handles?.su ?? null).not.toBeNull();
+    await expect
+      .poll(
+        async () =>
+          (await page.evaluate(() => window.__renderRiffTest!.sceneTab!.stats().parts))?.gizmo
+            ?.tool ?? null,
+        { timeout: 15_000 },
+      )
+      .toBe('scale');
+    await page.waitForTimeout(500);
+    h = (await gizmo(editor)).handles!;
+    for (const [handle, key] of [
+      ['sx', 'x'],
+      ['sy', 'y'],
+      ['sz', 'z'],
+      ['su', 'screen'],
+    ] as const) {
+      const pt = h[handle]!;
+      const d = await nearest(page, 'scene', toRender(pt), r, colour(key));
+      console.log(`[sv02g] ${handle} at ${JSON.stringify(pt)}: ${d}`);
+      expect(d!).toBeLessThan(TOL);
+      expect((await overlayPx(editor, pt))[3]).toBe(0);
+      if (handle === 'su') continue;
+      // the cube tip on the hit-tested axis end (the grab point is 75 % along the shaft)
+      const end = {
+        x: h.su!.x + (pt.x - h.su!.x) / 0.75,
+        y: h.su!.y + (pt.y - h.su!.y) / 0.75,
+      };
+      const e = await nearest(page, 'scene', toRender(end), r, colour(key));
+      console.log(`[sv02g] ${handle} tip at ${JSON.stringify(end)}: ${e}`);
+      expect(e!).toBeLessThan(TOL);
+    }
+    // hover: the hovered cube handle turns yellow
+    await editor.mouse.move(h.sy!.x, h.sy!.y);
+    await expect.poll(async () => (await gizmo(editor)).hover).toBe('sy');
+    await expect
+      .poll(async () => (await nearest(page, 'scene', toRender(h.sy!), r, colour('active')))!, {
+        timeout: 15_000,
+      })
+      .toBeLessThan(TOL);
+    // drag the X handle outwards: s.x grows, y / z kept, one undo step (undo restores)
+    const depth0 = (await sceneState(editor))!.undoDepth!;
+    const sOf = async () =>
+      (await sceneState(editor))!.scene.entities.find((e) => e.id === 'sv02d-cube')!.transform.s;
+    const sg = h.sx!;
+    const sd = { x: sg.x - h.su!.x, y: sg.y - h.su!.y };
+    const sl = Math.hypot(sd.x, sd.y);
+    await editor.mouse.move(sg.x, sg.y);
+    await editor.mouse.down();
+    for (let i = 1; i <= 6; i++)
+      await editor.mouse.move(sg.x + (sd.x / sl) * 8 * i, sg.y + (sd.y / sl) * 8 * i);
+    await editor.mouse.up();
+    await expect.poll(async () => (await sOf())[0]).toBeGreaterThan(1.5);
+    const s1 = await sOf();
+    console.log(`[sv02g] scale after the X drag ${JSON.stringify(s1)}`);
+    expect(s1.slice(1)).toEqual([1.2, 1.2]);
+    expect((await sceneState(editor))!.undoDepth).toBe(depth0 + 1);
+    expect(await editor.evaluate(() => window.__renderRiffTest!.scene!.undo!())).toBe(true);
+    await expect.poll(sOf).toEqual([1.2, 1.2, 1.2]);
     await editor.getByTestId('scene-view-tool-move').click();
   } finally {
     await app.close();
