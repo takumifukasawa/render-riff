@@ -158,7 +158,10 @@ describe('core methods (AI01): rr.hello / rr.status', () => {
     const hello = helloResult(r, deps);
     expect(hello.app).toEqual({ name: 'render-riff', version: '1.2.3', mode: 'dev' });
     expect(hello.apiVersion).toBe(1);
-    expect(hello.methods.map((m) => m.name)).toEqual(['rr.hello', 'rr.status']);
+    expect(hello.methods.map((m) => m.name)).toEqual(API_METHODS.map((m) => m.name));
+    expect(hello.methods.map((m) => m.name)).toEqual(
+      expect.arrayContaining(['rr.hello', 'rr.status']),
+    );
     expect(hello.methods).toEqual(methodList(r));
   });
 

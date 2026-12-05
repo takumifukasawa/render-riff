@@ -1,0 +1,32 @@
+/**
+ * The editor window's document handlers of the external API (AI03, decision 0021 C): the
+ * authored half of `scene.get`, `scene.apply`, `selection.get`, `console.read`, `diagnostics.get`
+ * and `api.log`, registered on the page's registry with the page's sources.
+ */
+import { DOCUMENT_INTERNAL } from '../../../../shared/api/methods-document';
+import type { SelectionGetResult } from '../../../../shared/api/methods-document';
+import { getConsoleLog } from '../../console/console-log';
+import { getFunctionSessions, peekFunctionRegistry } from '../../editor/functions/app-functions';
+import { getEditorScene } from '../../scene/scene-boot';
+import { getAppSelection } from '../../selection/selection';
+import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
+import { apiLog, consoleRead } from './console';
+import { diagnosticsGet } from './diagnostics';
+import { sceneApply, sceneGetAuthored } from './scene';
+
+export function selectionGet(items: readonly { kind: string; id: string }[]): SelectionGetResult {
+  return { items: items.map((i) => ({ kind: i.kind, id: i.id })) };
+}
+
+export function registerEditorDocumentHandlers(reg: ApiHandlerRegistry): void {
+  registerApiHandler(reg, DOCUMENT_INTERNAL.sceneGetAuthored, () =>
+    sceneGetAuthored(getEditorScene()),
+  );
+  registerApiHandler(reg, 'scene.apply', (p) => sceneApply(getEditorScene(), p));
+  registerApiHandler(reg, 'selection.get', () => selectionGet(getAppSelection().items));
+  registerApiHandler(reg, 'console.read', (p) => consoleRead(getConsoleLog(), p));
+  registerApiHandler(reg, 'diagnostics.get', () =>
+    diagnosticsGet(peekFunctionRegistry(), getFunctionSessions()),
+  );
+  registerApiHandler(reg, DOCUMENT_INTERNAL.apiLog, (p) => apiLog(getConsoleLog(), p));
+}

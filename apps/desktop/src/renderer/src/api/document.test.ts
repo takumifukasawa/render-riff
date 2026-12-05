@@ -1,0 +1,373 @@
+// AI03 (decision 0021 C): the document methods, one test group per method, against a real editor
+// scene store + sync (no window, no socket; the socket is the e2e).
+import { describe, expect, it, vi } from 'vitest';
+import { MAX_SDF_MAP_FILES, type Entity, type Scene } from '@render-riff/scene';
+import { createApiError, isApiError, type ApiErrorBody } from '../../../shared/api/protocol';
+import { appendConsoleLog, createConsoleLog } from '../console/console-log';
+import {
+  createFunctionRegistry,
+  registerFunctionRegistry,
+  type EditableFunction,
+} from '../editor/functions/registry';
+import {
+  createFunctionSessions,
+  setDiagnosticsFunctionSessions,
+} from '../editor/functions/sessions';
+import type { EditorSceneRuntime } from '../scene/scene-boot';
+import { setSceneRefusalsLog } from '../scene/scene-refusals';
+import {
+  beginEditorScene,
+  beginPlayEditorScene,
+  canUndoEditorScene,
+  createEditorScene,
+  endPlayEditorScene,
+  undoEditorScene,
+} from '../scene/scene-store';
+import { createSceneSync, linkSceneSync } from '../scene/scene-sync';
+import { createSceneMirror, snapshotSceneMirror } from '../scene/scene-mirror';
+import { apiLog, consoleRead } from './editor/console';
+import { diagnosticsGet, lineColAt } from './editor/diagnostics';
+import { selectionGet } from './editor/document';
+import { parseSceneApplyParams, sceneApply, sceneGetAuthored } from './editor/scene';
+import { sceneGetRuntime, appliedSceneSeq } from './output/scene';
+
+const cube = (id: string, extra: Partial<Entity> = {}): Entity => ({
+  id,
+  name: id,
+  parent: null,
+  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
+  components: {},
+  ...extra,
+});
+const sdf = (id: string, map: string): Entity => ({
+  ...cube(id),
+  actor: { type: 'sdf', data: { map, size: [0.5, 0.5, 0.5], color: [1, 1, 1] } },
+});
+
+function make(entities: Entity[] = [cube('a')]) {
+  const store = createEditorScene('main', { version: 4, entities } as Scene);
+  const log = createConsoleLog();
+  setSceneRefusalsLog(store, log);
+  const sent: unknown[] = [];
+  const sync = createSceneSync(store, {
+    send: (c) => {
+      sent.push(c);
+      return true;
+    },
+  });
+  const rt = { store, sync, autosave: null, loaded: {} } as unknown as EditorSceneRuntime;
+  return { store, sync, rt, log, sent };
+}
+
+function refusal(fn: () => unknown): ApiErrorBody {
+  try {
+    fn();
+  } catch (e) {
+    expect(isApiError(e)).toBe(true);
+    return (e as { apiError: ApiErrorBody }).apiError;
+  }
+  throw new Error('expected a refusal');
+}
+
+describe('scene.get (AI03)', () => {
+  it('authored: the saved scene, its revision, the name', () => {
+    const { rt, sync, store } = make();
+    expect(sceneGetAuthored(rt)).toMatchObject({
+      layer: 'authored',
+      seq: 0,
+      name: 'main',
+      playing: false,
+    });
+    sceneApply(rt, { ops: [{ op: 'remove', id: 'a' }] });
+    const r = sceneGetAuthored(rt);
+    expect(r.scene.entities).toEqual([]);
+    expect(r.seq).toBe(sync.seq);
+    expect(store.doc.scene.entities).toEqual([]);
+  });
+
+  it('authored while playing shows the authored scene under the override', () => {
+    const { rt, store } = make();
+    beginPlayEditorScene(store);
+    sceneApply(rt, { ops: [{ op: 'remove', id: 'a' }] });
+    const r = sceneGetAuthored(rt);
+    expect(r.playing).toBe(true);
+    expect(r.scene.entities.map((e) => e.id)).toEqual(['a']);
+  });
+
+  it('is noEditor until the scene is loaded', () => {
+    expect(refusal(() => sceneGetAuthored(null)).code).toBe('noEditor');
+  });
+
+  it('runtime: the output mirror runtime layer and the revision it applied', () => {
+    const mirror = createSceneMirror();
+    expect(() => sceneGetRuntime(null, false)).toThrow();
+    expect(sceneGetRuntime(mirror, false)).toMatchObject({
+      layer: 'runtime',
+      seq: null,
+      name: null,
+      playing: false,
+    });
+    expect(appliedSceneSeq(mirror)).toBeNull();
+    snapshotSceneMirror(mirror, {
+      type: 'sceneDoc.snapshot',
+      name: 'main',
+      seq: 5,
+      scene: { version: 4, entities: [] },
+      runtime: { version: 4, entities: [cube('r1')] },
+    } as never);
+    const r = sceneGetRuntime(mirror, true);
+    expect(r).toMatchObject({ seq: 5, name: 'main', playing: true });
+    expect(r.scene.entities.map((e) => e.id)).toEqual(['r1']);
+    expect(appliedSceneSeq(mirror)).toBe(5);
+  });
+});
+
+describe('scene.apply (AI03)', () => {
+  it('applies the ops as ONE undo step and returns the revision sent to the output', () => {
+    const { rt, store, sync, sent } = make();
+    linkSceneSync(sync);
+    const r = sceneApply(rt, {
+      ops: [
+        { op: 'add', entities: [cube('b')] },
+        { op: 'set', id: 'a', path: ['name'], value: 'renamed' },
+      ],
+      label: 'AI edit',
+    });
+    expect(r).toEqual({ seq: sync.seq, discardedOnStop: false });
+    expect(store.doc.scene.entities.map((e) => e.name)).toEqual(['renamed', 'b']);
+    // the revision is the one the editor sent to the output with the ops
+    const batch = sent.find((c) => (c as { type: string }).type === 'sceneDoc.ops') as {
+      seq: number;
+    };
+    expect(batch.seq).toBe(r.seq);
+    // one undo step
+    expect(undoEditorScene(store)).toBe(true);
+    expect(store.doc.scene.entities.map((e) => e.name)).toEqual(['a']);
+    expect(canUndoEditorScene(store)).toBe(false);
+  });
+
+  it('each apply is a new revision, also while the output is not linked', () => {
+    const { rt } = make();
+    const a = sceneApply(rt, { ops: [{ op: 'set', id: 'a', path: ['name'], value: 'x' }] });
+    const b = sceneApply(rt, { ops: [{ op: 'set', id: 'a', path: ['name'], value: 'y' }] });
+    expect(b.seq).toBe(a.seq + 1);
+  });
+
+  it('is refused with busy during a drag (returned, and one Console line)', () => {
+    const { rt, store, log } = make();
+    beginEditorScene(store, 'drag', { coalesce: true });
+    const e = refusal(() => sceneApply(rt, { ops: [{ op: 'remove', id: 'a' }], label: 'Delete' }));
+    expect(e.code).toBe('busy');
+    expect(e.message).toContain('drag');
+    expect(store.doc.scene.entities).toHaveLength(1);
+    expect(log.lines.filter((l) => l.source === 'scene')).toHaveLength(1);
+    // again: still returned, the Console line stays one per drag
+    expect(refusal(() => sceneApply(rt, { ops: [{ op: 'remove', id: 'a' }] })).code).toBe('busy');
+    expect(log.lines.filter((l) => l.source === 'scene')).toHaveLength(1);
+  });
+
+  it('is refused with invalid + the path of the op the applier refuses', () => {
+    const { rt, store, log } = make();
+    const e = refusal(() =>
+      sceneApply(rt, {
+        ops: [
+          { op: 'set', id: 'a', path: ['name'], value: 'ok' },
+          { op: 'remove', id: 'nope' },
+        ],
+      }),
+    );
+    expect(e).toMatchObject({ code: 'invalid', data: { path: 'ops[1]', refusal: 'invalid' } });
+    // nothing changed (all or nothing), no undo step, one Console line
+    expect(store.doc.scene.entities[0]!.name).toBe('a');
+    expect(canUndoEditorScene(store)).toBe(false);
+    expect(log.lines.filter((l) => l.source === 'scene')).toHaveLength(1);
+  });
+
+  it('shape problems are invalid with their path, before anything is applied', () => {
+    const { rt, store } = make();
+    expect(refusal(() => sceneApply(rt, {})).data).toMatchObject({ path: 'ops' });
+    expect(refusal(() => sceneApply(rt, { ops: [{ op: 'zap' }] })).data).toMatchObject({
+      path: 'ops[0].op',
+    });
+    expect(
+      refusal(() => sceneApply(rt, { ops: [{ op: 'remove', id: 'a' }], label: '' })).data,
+    ).toMatchObject({ path: 'label' });
+    expect(store.doc.scene.entities).toHaveLength(1);
+  });
+
+  it('the SDF map file cap is returned with its refusal kind', () => {
+    const maps = Array.from({ length: MAX_SDF_MAP_FILES }, (_, i) => sdf(`s${i}`, `m${i}.glsl`));
+    const { rt } = make(maps);
+    const e = refusal(() =>
+      sceneApply(rt, { ops: [{ op: 'add', entities: [sdf('extra', 'one-more.glsl')] }] }),
+    );
+    expect(e).toMatchObject({ code: 'invalid', data: { refusal: 'sdf-map-cap', path: 'ops[0]' } });
+    expect(e.message).toContain('SDF map files');
+  });
+
+  it('in Play the result says discardedOnStop; Stop brings the authored scene back', () => {
+    const { rt, store } = make();
+    beginPlayEditorScene(store);
+    const r = sceneApply(rt, { ops: [{ op: 'set', id: 'a', path: ['name'], value: 'tmp' }] });
+    expect(r.discardedOnStop).toBe(true);
+    expect(store.doc.scene.entities[0]!.name).toBe('tmp');
+    endPlayEditorScene(store);
+    expect(store.doc.scene.entities[0]!.name).toBe('a');
+  });
+
+  it('parseSceneApplyParams defaults the label', () => {
+    expect(parseSceneApplyParams({ ops: [{ op: 'remove', id: 'a' }] }).label).toBe('API edit');
+  });
+});
+
+describe('selection.get (AI03)', () => {
+  it('lists kind + id in selection order and nothing else', () => {
+    expect(
+      selectionGet([
+        { kind: 'entity', id: 'b' },
+        { kind: 'entity', id: 'a' },
+      ]),
+    ).toEqual({
+      items: [
+        { kind: 'entity', id: 'b' },
+        { kind: 'entity', id: 'a' },
+      ],
+    });
+    expect(selectionGet([])).toEqual({ items: [] });
+  });
+});
+
+describe('console.read (AI03)', () => {
+  const fill = (n: number, capacity = 500) => {
+    const log = createConsoleLog(capacity);
+    for (let i = 1; i <= n; i++)
+      appendConsoleLog(log, {
+        level: i % 3 === 0 ? 'error' : i % 2 === 0 ? 'warn' : 'info',
+        source: 'compile',
+        message: `m${i}`,
+      });
+    return log;
+  };
+
+  it('reads everything without a cursor, then only what is new after `next`', () => {
+    const log = fill(4);
+    const first = consoleRead(log, {});
+    expect(first.lines.map((l) => l.message)).toEqual(['m1', 'm2', 'm3', 'm4']);
+    expect(first).toMatchObject({ next: 4, dropped: 0 });
+    appendConsoleLog(log, { level: 'info', source: 'api', message: 'new' });
+    const again = consoleRead(log, { after: first.next });
+    expect(again.lines.map((l) => l.message)).toEqual(['new']);
+    expect(again).toMatchObject({ next: 5, dropped: 0 });
+    expect(consoleRead(log, { after: 5 })).toEqual({ lines: [], next: 5, dropped: 0 });
+  });
+
+  it('level is a minimum severity; the cursor still moves on past hidden lines', () => {
+    const log = fill(4);
+    const r = consoleRead(log, { level: 'warn' });
+    expect(r.lines.map((l) => l.message)).toEqual(['m2', 'm3', 'm4']);
+    expect(r.next).toBe(4);
+    expect(consoleRead(log, { level: 'error' }).lines.map((l) => l.message)).toEqual(['m3']);
+  });
+
+  it('says how many lines fell out of the window since the cursor', () => {
+    const log = fill(12, 5); // ids 8..12 kept
+    expect(consoleRead(log, { after: 3 })).toMatchObject({ dropped: 4 }); // 4..7 are gone
+    expect(consoleRead(log, { after: 3 }).lines.map((l) => l.id)).toEqual([8, 9, 10, 11, 12]);
+    expect(consoleRead(log, { after: 7 }).dropped).toBe(0);
+    expect(consoleRead(log, {}).dropped).toBe(0);
+  });
+
+  it('an emptied log reports what was lost', () => {
+    const log = fill(3);
+    log.lines = [];
+    expect(consoleRead(log, { after: 1 })).toEqual({ lines: [], next: 3, dropped: 2 });
+  });
+
+  it('refuses a bad cursor or level with its path', () => {
+    const log = fill(1);
+    expect(refusal(() => consoleRead(log, { after: -1 })).data).toEqual({ path: 'after' });
+    expect(refusal(() => consoleRead(log, { after: 1.5 })).data).toEqual({ path: 'after' });
+    expect(refusal(() => consoleRead(log, { level: 'debug' })).data).toEqual({ path: 'level' });
+  });
+});
+
+describe('api.log: every external call is one Console line (AI03)', () => {
+  it('writes source api, method + outcome; a failure is a warning', () => {
+    const log = createConsoleLog();
+    apiLog(log, { method: 'scene.apply', outcome: 'ok', ok: true });
+    apiLog(log, { method: 'scene.apply', outcome: 'busy', ok: false });
+    expect(log.lines.map((l) => [l.level, l.source, l.message])).toEqual([
+      ['info', 'api', 'scene.apply: ok'],
+      ['warn', 'api', 'scene.apply: busy'],
+    ]);
+    expect(() => apiLog(log, { nope: 1 })).toThrow();
+  });
+});
+
+describe('diagnostics.get (AI03)', () => {
+  const fn = (id: string, file: string): EditableFunction => ({
+    id,
+    label: id,
+    group: 'g',
+    sketch: 'default',
+    file,
+    defaultText: () => '',
+    apply: vi.fn(),
+  });
+
+  it('lineColAt: 1-based, clamped', () => {
+    expect(lineColAt('ab\ncd\nef', 0)).toEqual({ line: 1, col: 1 });
+    expect(lineColAt('ab\ncd\nef', 4)).toEqual({ line: 2, col: 2 });
+    expect(lineColAt('ab\ncd\nef', 6)).toEqual({ line: 3, col: 1 });
+    expect(lineColAt('ab', 99)).toEqual({ line: 1, col: 3 });
+  });
+
+  it('lists each function error with file, line, col, message, stage', () => {
+    const registry = createFunctionRegistry();
+    registerFunctionRegistry(registry, fn('f.a', 'a.glsl'));
+    registerFunctionRegistry(registry, fn('f.b', 'b.glsl'));
+    const sessions = createFunctionSessions('f.a');
+    const text = 'vec3 f() {\n  return nope;\n}\n';
+    setDiagnosticsFunctionSessions(sessions, 'f.b', [
+      {
+        path: 'sketches/default/b.glsl',
+        stage: 'Validate',
+        message: 'unknown identifier nope',
+        range: { from: text.indexOf('nope'), to: text.indexOf('nope') + 4 },
+      },
+      { path: 'sketches/default/b.glsl', stage: 'Pipeline', message: 'no position', range: null },
+    ]);
+    sessions.by.get('f.b')!.text = text;
+    expect(diagnosticsGet(registry, sessions)).toEqual({
+      diagnostics: [
+        {
+          function: 'f.b',
+          file: 'sketches/default/b.glsl',
+          line: 2,
+          col: 10,
+          message: 'unknown identifier nope',
+          stage: 'Validate',
+        },
+        {
+          function: 'f.b',
+          file: 'sketches/default/b.glsl',
+          line: null,
+          col: null,
+          message: 'no position',
+          stage: 'Pipeline',
+        },
+      ],
+    });
+  });
+
+  it('is empty when nothing failed, also before the registry exists', () => {
+    expect(diagnosticsGet(null, createFunctionSessions('x'))).toEqual({ diagnostics: [] });
+  });
+});
+
+describe('error helper', () => {
+  it('createApiError carries data (sanity for the refusals above)', () => {
+    expect(createApiError('busy', 'm', { reason: 'r' }).apiError.data).toEqual({ reason: 'r' });
+  });
+});

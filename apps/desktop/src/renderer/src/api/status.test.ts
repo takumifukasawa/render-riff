@@ -35,13 +35,15 @@ describe('rr.status window parts (AI01)', () => {
         engine: () => ({ state: 'running' }),
         playing: () => false,
         panic: () => 'off',
+        sceneSeq: () => 7,
       }),
-    ).toEqual({ engine: { state: 'running' }, playing: false, panic: 'off' });
+    ).toEqual({ engine: { state: 'running' }, playing: false, panic: 'off', sceneSeq: 7 });
     expect(
       outputStatusPart({
         engine: () => ({ state: 'error', message: 'bad' }),
         playing: () => true,
         panic: () => 'blackout',
+        sceneSeq: () => null,
       }).engine,
     ).toEqual({ state: 'error', message: 'bad' });
   });

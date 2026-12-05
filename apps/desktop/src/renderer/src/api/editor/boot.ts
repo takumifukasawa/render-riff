@@ -12,6 +12,7 @@ import {
   registerApiHandler,
   type ApiHandlerRegistry,
 } from '../registry';
+import { registerEditorDocumentHandlers } from './document';
 import { editorStatusPart, pageEditorStatusSources } from './status';
 
 let registry: ApiHandlerRegistry | null = null;
@@ -28,5 +29,6 @@ export function bootEditorApi(control: ControlApi | undefined = window.api?.cont
   const reg = getEditorApiRegistry();
   const sources = pageEditorStatusSources();
   registerApiHandler(reg, API_INTERNAL.editorStatus, () => editorStatusPart(sources));
+  registerEditorDocumentHandlers(reg);
   connectApiHandlerRegistry(reg, control);
 }

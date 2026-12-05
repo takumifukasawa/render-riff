@@ -1,0 +1,256 @@
+/**
+ * The document methods of the external API (AI03, decision 0021 C / I): scene reads / writes,
+ * the selection, the Console and the GLSL diagnostics. Op and scene types come from
+ * `@render-riff/scene` only: no renderer / host type appears in these schemas.
+ *
+ * Routing: `scene.get` is answered by main, which asks the window that owns the layer
+ * (`authored`: the editor's document; `runtime`: the output's scene mirror) through the internal
+ * methods below (not in the catalogue: a client calling them gets `unknownMethod`). The rest go
+ * to the editor.
+ */
+import type { Scene, SceneOp } from '@render-riff/scene';
+import type { ApiMethodSpec } from './protocol';
+
+export type SceneGetParams = { layer: 'authored' | 'runtime' };
+
+export type SceneGetResult = {
+  layer: 'authored' | 'runtime';
+  /** The scene revision this document is at (see `SceneApplyResult.seq`); null before any. */
+  seq: number | null;
+  name: string | null;
+  /** Authored: the saved scene (while playing: the authored one under the Play override). */
+  scene: Scene;
+  playing: boolean;
+};
+
+export type SceneApplyParams = { ops: SceneOp[]; label?: string };
+
+export type SceneApplyResult = {
+  /**
+   * The scene revision after this edit: the `seq` of the batch the editor sends to the output
+   * (`sceneDoc.ops`); the output reports the last one it applied (`rr.status`-side `sceneSeq`).
+   */
+  seq: number;
+  /** Play is on: the edit is a temporary override, discarded on Stop (P404). */
+  discardedOnStop: boolean;
+};
+
+export type SelectionGetResult = { items: { kind: string; id: string }[] };
+
+export type ConsoleReadParams = { after?: number; level?: 'info' | 'warn' | 'error' };
+
+export type ConsoleReadLine = {
+  id: number;
+  /** ms since epoch. */
+  time: number;
+  level: 'info' | 'warn' | 'error';
+  source: string;
+  message: string;
+};
+
+export type ConsoleReadResult = {
+  lines: ConsoleReadLine[];
+  /** Pass this as `after` next time (the newest id in the log, also when `level` hid it). */
+  next: number;
+  /** Lines the 500-line window already dropped between `after` and the oldest one kept. */
+  dropped: number;
+};
+
+export type GlslDiagnostic = {
+  /** The editable function (`free-particles.acceleration`, `vfx.pointcloud.update`, ...). */
+  function: string;
+  /** Project-relative file, e.g. `sketches/default/acceleration.glsl`. */
+  file: string;
+  /** 1-based; null when the compiler gave no position in the user's code. */
+  line: number | null;
+  col: number | null;
+  message: string;
+  stage: string;
+};
+
+export type DiagnosticsGetResult = { diagnostics: GlslDiagnostic[] };
+
+/** Internal window methods behind `scene.get` and the Console log of external calls. */
+export const DOCUMENT_INTERNAL = {
+  sceneGetAuthored: 'scene.get.authored',
+  sceneGetRuntime: 'scene.get.runtime',
+  apiLog: 'api.log',
+} as const;
+
+/** The Console line `api.log` writes for one external call. */
+export type ApiLogParams = { method: string; outcome: string; ok: boolean };
+
+const SCENE_SCHEMA = {
+  type: 'object',
+  description: 'A scene document (packages/scene: version + entities).',
+  required: ['version', 'entities'],
+  properties: { version: { type: 'integer' }, entities: { type: 'array' } },
+} as const;
+
+const OP_SCHEMA = {
+  oneOf: [
+    {
+      type: 'object',
+      required: ['op', 'id', 'path'],
+      properties: {
+        op: { const: 'set' },
+        id: { type: 'string' },
+        path: { type: 'array', minItems: 1, items: { type: ['string', 'integer'] } },
+        value: { description: 'JSON; absent deletes the key' },
+      },
+    },
+    {
+      type: 'object',
+      required: ['op', 'entities'],
+      properties: {
+        op: { const: 'add' },
+        entities: { type: 'array', minItems: 1, items: { type: 'object' } },
+        at: { type: 'array', items: { type: 'integer' } },
+      },
+    },
+    {
+      type: 'object',
+      required: ['op', 'id'],
+      properties: { op: { const: 'remove' }, id: { type: 'string' } },
+    },
+    {
+      type: 'object',
+      required: ['op', 'id', 'parent'],
+      properties: {
+        op: { const: 'reparent' },
+        id: { type: 'string' },
+        parent: { type: ['string', 'null'] },
+        index: { type: 'integer' },
+      },
+    },
+  ],
+} as const;
+
+const LEVEL = { enum: ['info', 'warn', 'error'] } as const;
+
+export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
+  {
+    name: 'scene.get',
+    target: 'main',
+    summary:
+      'The scene: layer authored (the editor document) or runtime (behaviour-created entities, from the output).',
+    params: {
+      type: 'object',
+      required: ['layer'],
+      properties: { layer: { enum: ['authored', 'runtime'] } },
+      additionalProperties: false,
+    },
+    result: {
+      type: 'object',
+      required: ['layer', 'seq', 'name', 'scene', 'playing'],
+      properties: {
+        layer: { enum: ['authored', 'runtime'] },
+        seq: { type: ['integer', 'null'] },
+        name: { type: ['string', 'null'] },
+        scene: SCENE_SCHEMA,
+        playing: { type: 'boolean' },
+      },
+    },
+  },
+  {
+    name: 'scene.apply',
+    target: 'editor',
+    summary:
+      'Apply scene ops as ONE undo step (same validation as the inspector); refused with busy (a drag is open), invalid (+ data.path) or a cap. Returns the scene revision seq.',
+    params: {
+      type: 'object',
+      required: ['ops'],
+      properties: {
+        ops: { type: 'array', minItems: 1, items: OP_SCHEMA },
+        label: { type: 'string', description: 'The undo step name.' },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: 'object',
+      required: ['seq', 'discardedOnStop'],
+      properties: { seq: { type: 'integer' }, discardedOnStop: { type: 'boolean' } },
+    },
+  },
+  {
+    name: 'selection.get',
+    target: 'editor',
+    summary: 'The editor selection (kind + entity id, in selection order).',
+    params: { type: 'object', properties: {}, additionalProperties: false },
+    result: {
+      type: 'object',
+      required: ['items'],
+      properties: {
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['kind', 'id'],
+            properties: { kind: { type: 'string' }, id: { type: 'string' } },
+          },
+        },
+      },
+    },
+  },
+  {
+    name: 'console.read',
+    target: 'editor',
+    summary:
+      'Console lines newer than the cursor `after` (a line id), at least `level`; `dropped` counts lines that fell out of the 500-line window.',
+    params: {
+      type: 'object',
+      properties: { after: { type: 'integer', minimum: 0 }, level: LEVEL },
+      additionalProperties: false,
+    },
+    result: {
+      type: 'object',
+      required: ['lines', 'next', 'dropped'],
+      properties: {
+        lines: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['id', 'time', 'level', 'source', 'message'],
+            properties: {
+              id: { type: 'integer' },
+              time: { type: 'number' },
+              level: LEVEL,
+              source: { type: 'string' },
+              message: { type: 'string' },
+            },
+          },
+        },
+        next: { type: 'integer' },
+        dropped: { type: 'integer' },
+      },
+    },
+  },
+  {
+    name: 'diagnostics.get',
+    target: 'editor',
+    summary:
+      'Structured GLSL errors per editable function (function, file, line, col, message, stage).',
+    params: { type: 'object', properties: {}, additionalProperties: false },
+    result: {
+      type: 'object',
+      required: ['diagnostics'],
+      properties: {
+        diagnostics: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['function', 'file', 'line', 'col', 'message', 'stage'],
+            properties: {
+              function: { type: 'string' },
+              file: { type: 'string' },
+              line: { type: ['integer', 'null'] },
+              col: { type: ['integer', 'null'] },
+              message: { type: 'string' },
+              stage: { type: 'string' },
+            },
+          },
+        },
+      },
+    },
+  },
+];

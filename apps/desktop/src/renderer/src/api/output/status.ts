@@ -9,6 +9,8 @@ export type OutputStatusSources = {
   engine: () => EngineStatus;
   playing: () => boolean;
   panic: () => string;
+  /** The scene revision last applied to the output's mirror (null: none yet). */
+  sceneSeq: () => number | null;
 };
 
 export function outputStatusPart(src: OutputStatusSources): OutputStatusPart {
@@ -17,5 +19,6 @@ export function outputStatusPart(src: OutputStatusSources): OutputStatusPart {
     engine: 'message' in s ? { state: s.state, message: s.message } : { state: s.state },
     playing: src.playing(),
     panic: src.panic(),
+    sceneSeq: src.sceneSeq(),
   };
 }
