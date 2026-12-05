@@ -130,6 +130,9 @@ export function setViewSceneTabClient(c: SceneTabClient, size: Size | null): voi
   c.view = size ? { ...size } : null;
   if (!was || !size) {
     flush(c);
+    // WS01: shown <-> hidden changes the status; frames only notify when their size changes, so a
+    // tab shown again at the same size would otherwise keep showing "Waiting for output..."
+    notify(c);
     return;
   }
   cancelTimer(c);

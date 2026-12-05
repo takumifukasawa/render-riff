@@ -8,6 +8,7 @@ import {
   setViewSceneTabClient,
   statusSceneTabClient,
   subscribeFramesSceneTabClient,
+  subscribeSceneTabClient,
 } from './scene-tab-client';
 
 function setup() {
@@ -131,6 +132,30 @@ describe('scene tab client (SC08)', () => {
     const lost = two.frame(2, 320, 180);
     expect(lost.close).toHaveBeenCalled();
     expect(two.posted.at(-1)).toEqual({ type: 'ack', seq: 2 });
+  });
+});
+
+describe('status listeners (WS01)', () => {
+  it('a tab hidden and shown again at the same size tells its listeners (the status is live again)', () => {
+    // WS01: the tab's status (useSyncExternalStore) depends on the view; frames notify only when
+    // their size changes, so a tab hidden (another tab in front, a layout switch) and shown again
+    // at the same size stayed "hidden" ("Waiting for output...") although frames were arriving
+    const { c } = setup();
+    const port = fakePort();
+    linkSceneTabClient(c, port as unknown as PortLike);
+    setViewSceneTabClient(c, { width: 640, height: 360 });
+    port.frame(1, 640, 360);
+    expect(statusSceneTabClient(c)).toBe('live');
+    const seen: string[] = [];
+    subscribeSceneTabClient(c, () => seen.push(statusSceneTabClient(c)));
+    setViewSceneTabClient(c, null);
+    expect(seen).toEqual(['hidden']);
+    setViewSceneTabClient(c, { width: 640, height: 360 });
+    port.frame(2, 640, 360);
+    expect(seen).toEqual(['hidden', 'live']);
+    // a resize while shown changes no status: no extra notification
+    setViewSceneTabClient(c, { width: 700, height: 360 });
+    expect(seen).toEqual(['hidden', 'live']);
   });
 });
 

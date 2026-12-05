@@ -4,9 +4,28 @@
  */
 import type { CaptureStatus } from '../../../shared/capture';
 import type { PlacementState } from '../../../shared/output-placement';
+import { UI_LAYOUT_NAMES, UI_LAYOUT_TITLES, type UiLayoutName } from '../../../shared/ui-layout';
 import type { EngineHud, MidiStateEvent } from '../host/protocol';
 import type { HostStats } from '../host/render-host';
 import { failureStatus } from '../ui/FailureControl';
+
+/** WS01: switches to a named layout (absolute, decision 0013: latching actions send the state). */
+export const LAYOUT_SET_COMMAND = 'layout.set';
+
+export type LayoutTab = { id: UiLayoutName; label: string; testId: string; tip: string };
+
+/**
+ * WS01 (decision 0013 addendum 2026-12-05): the layouts as header tabs (Blender's workspace tabs),
+ * one per layout in order; a future layout is one more tab.
+ */
+export function layoutTabs(): LayoutTab[] {
+  return UI_LAYOUT_NAMES.map((id) => ({
+    id,
+    label: UI_LAYOUT_TITLES[id],
+    testId: `header-layout-${id}`,
+    tip: `${UI_LAYOUT_TITLES[id]} layout (F5 switches Show / Production)`,
+  }));
+}
 
 export type ChipTone = 'idle' | 'ok' | 'warn' | 'error';
 export type Chip = { text: string; tone: ChipTone; detail?: string };

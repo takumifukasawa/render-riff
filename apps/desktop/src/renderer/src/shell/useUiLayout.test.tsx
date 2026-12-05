@@ -6,6 +6,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultUiLayoutState, type UiLayoutState } from '../../../shared/ui-layout';
 import type { UiLayoutApi } from '../../../shared/preload-api';
+import { execCommand } from '../commands/registry';
+import { getWindowCommands } from '../commands/window-commands';
 import { createLayoutSaver, flushLayoutSaver, scheduleLayoutSaver } from './layout-saver';
 import { useUiLayout } from './useUiLayout';
 
@@ -75,5 +77,30 @@ describe('useUiLayout (V01)', () => {
     expect(save.mock.calls[0]![0].active).not.toBe(defaultUiLayoutState().active);
     act(() => vi.advanceTimersByTime(1000));
     expect(save).toHaveBeenCalledTimes(1); // not saved twice
+  });
+
+  it('WS01: command layout.set switches to the named layout (absolute: again = no change)', async () => {
+    const save = vi.fn<(s: UiLayoutState) => Promise<void>>(() => Promise.resolve());
+    const api: UiLayoutApi = { load: () => Promise.resolve(defaultUiLayoutState()), save };
+    let active = '';
+    function Probe() {
+      active = useUiLayout(api).state?.active ?? '';
+      return null;
+    }
+    await act(async () => root.render(createElement(Probe)));
+    await act(async () => {});
+    expect(active).toBe('production');
+    const set = (name: unknown) =>
+      act(() => void execCommand(getWindowCommands(), 'layout.set', { name }));
+    set('show');
+    expect(active).toBe('show');
+    set('show');
+    expect(active).toBe('show');
+    set('nope');
+    expect(active).toBe('show');
+    set('production');
+    expect(active).toBe('production');
+    const cmd = getWindowCommands().commands.get('layout.set')!;
+    expect(cmd.arg?.values).toEqual(['production', 'show']);
   });
 });

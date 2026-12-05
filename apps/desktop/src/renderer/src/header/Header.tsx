@@ -1,5 +1,6 @@
 // The editor window's header bar (U04, decision 0013): above the dock in both layouts, slimmer in
-// Show. Project name (Production), the open scene's name (PF02 F4: both layouts), status chips (text, not colour only), the layout switch, Restart (C403) and
+// Show. The layout tabs (WS01, Blender's workspace tabs: Production | Show, the active one
+// highlighted), project name (Production), the open scene's name (PF02 F4: both layouts), status chips (text, not colour only), Restart (C403) and
 // the two latching panics, Safe and Blackout (U08 names). The layout switch and the panics run their named commands
 // (the same as F5 / the panic keys, decision 0013 addendum). U08: the transport moved into the
 // Source panel (playback is part of the input); the header keeps a source chip (U09: a button that
@@ -21,7 +22,7 @@ import { sourceChip } from '../capture/source-model';
 import { useSource } from '../capture/source-store';
 import { useEngineEvent } from '../host/engine-client';
 import type { EngineHud } from '../host/protocol';
-import { Button, Chip as KitChip, ChipRow, Tooltip } from '../kit';
+import { Button, Chip as KitChip, ChipRow, Tabs, Tooltip } from '../kit';
 import {
   CHIP_RANK,
   captureChip,
@@ -29,6 +30,8 @@ import {
   chipRank,
   shortChipText,
   failureChip,
+  LAYOUT_SET_COMMAND,
+  layoutTabs,
   midiChip,
   outputChip,
   type Chip,
@@ -161,6 +164,17 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
         <span className="rr-header-title" data-testid="header-title">
           render-riff
         </span>
+        {/* WS01 (decision 0013 addendum 2026-12-05): the layouts as tabs, always visible, one
+            click switches (command layout.set, absolute); F5 / the menu still toggle */}
+        <div className="rr-header-layouts" data-size={size}>
+          <Tabs
+            tabs={layoutTabs()}
+            value={layout}
+            aria-label="Layout"
+            testId="header-layout"
+            onChange={(name) => void execCommand(getWindowCommands(), LAYOUT_SET_COMMAND, { name })}
+          />
+        </div>
         {!show && (
           <Tooltip text={projectName} ifTruncated>
             <span className="rr-header-muted rr-truncate" data-testid="header-project">
@@ -191,14 +205,6 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
           }))}
         />
         <div className="rr-header-end">
-          <Button
-            size={size}
-            data-testid="header-layout"
-            tip="Switch layout: Show / Production (F5)"
-            onClick={run('layout.toggleShowProduction')}
-          >
-            {show ? 'Show' : 'Production'} layout
-          </Button>
           {/* P404 (decision 0015 Q110): Play (PIE: the Game view tab) / Standalone (the output
             window) / Stop / Restart = Stop + Play; the same commands as the keys / palette / MIDI */}
           <Button
