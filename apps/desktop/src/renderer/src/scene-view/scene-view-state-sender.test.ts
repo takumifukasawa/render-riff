@@ -19,7 +19,9 @@ const state = (o: Partial<SceneViewEditorState> = {}): SceneViewEditorState => (
 
 function setup() {
   const sent: EngineCommand[] = [];
-  const s = createSceneViewStateSender((cmd) => sent.push(cmd));
+  const s = createSceneViewStateSender((cmd) => {
+    sent.push(cmd);
+  });
   return { s, sent };
 }
 
@@ -74,5 +76,20 @@ describe('scene view state sender (SV02a)', () => {
     offerSceneViewStateSender(s, state(), null);
     offerSceneViewStateSender(s, state(), 2);
     expect(sent).toHaveLength(3);
+  });
+
+  it('a refused send (false) is not marked sent: the same state is offered again next frame', () => {
+    const sent: EngineCommand[] = [];
+    let up = false;
+    const s = createSceneViewStateSender((cmd) => {
+      if (!up) return false;
+      sent.push(cmd);
+      return true;
+    });
+    expect(offerSceneViewStateSender(s, state(), 1)).toBe(false);
+    expect(s.sent).toBe(0);
+    up = true;
+    expect(offerSceneViewStateSender(s, state(), 1)).toBe(true);
+    expect(sent).toHaveLength(1);
   });
 });

@@ -293,14 +293,6 @@ export function ghostFrustumHelpers(
   return frustumHelpers(c2w, proj, 'ghost', { dashed: true, eye });
 }
 
-export function ghostFrustumLines(
-  c2w: ArrayLike<number>,
-  proj: ArrayLike<number>,
-  eye: V3 | null = null,
-): HelperLine[] {
-  return ghostFrustumHelpers(c2w, proj, eye).lines;
-}
-
 /** The Scene view camera's position (perspective: the point every view ray starts from). */
 export function viewEye(vc: ViewCamera): V3 | null {
   const [x, y, z, w] = xform4(vc.invViewProj, 0, 0, 1, 0);

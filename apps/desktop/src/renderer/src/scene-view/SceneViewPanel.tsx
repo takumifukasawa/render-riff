@@ -145,12 +145,8 @@ export function SceneViewPanel() {
     };
   }, [c]);
 
-  // V401: the output draws the editor-only helpers (grid, axes, frustum) while Gizmos is on;
-  // sent on every change and again whenever the link (re)comes up
-  useEffect(() => {
-    if (status === 'unlinked') return;
-    sendStage3({ type: 'scene.settings', settings: { gizmos: gizmo.gizmos } });
-  }, [gizmo.gizmos, status]);
+  // V401 / SV02R: Gizmos reaches the output only inside `sceneView.state` (scene-view-overlay.ts,
+  // sent on change and on every link); the output's scene setting follows it (one source)
 
   // V402: View Mode + Show Flags (Scene view only), sent on every change and when the link comes up
   useEffect(() => {

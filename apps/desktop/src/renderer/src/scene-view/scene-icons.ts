@@ -1,9 +1,10 @@
 /**
  * EDITOR window, Scene view tab (G401, decision 0015 "Lights in the Scene view"): one icon per
  * non-mesh actor (lights, cameras, iPhone Source, Grid, Particles, Empty, ...: every actor type
- * except Mesh and SDF Object, which are seen and picked by their own surface), drawn on the tab's
- * overlay canvas with the hierarchy's icon set (hierarchy/actor-icon-shapes.ts) at a constant
- * screen size, from the camera of the frame on screen (like the move gizmo).
+ * except Mesh and SDF Object, which are seen and picked by their own surface), laid out here at a
+ * constant screen size from the camera of the frame on screen (like the move gizmo) and drawn by
+ * the engine (SV02c: stage3/view/icon-billboard.ts) with the hierarchy's icon set
+ * (hierarchy/actor-icon-shapes.ts).
  *
  * Picking rule (documented in decision 0015 "Implemented (G401)"): icons are drawn over the
  * picture without a depth test, so an icon behind a mesh is still drawn and still pickable. A

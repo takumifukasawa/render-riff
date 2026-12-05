@@ -542,19 +542,3 @@ export function boxCorners(world: M4): V3[] {
       for (const z of [-0.5, 0.5]) out.push(xformPoint(world, [x, y, z]));
   return out;
 }
-
-/** Edges of `boxCorners` (index pairs). */
-export const BOX_EDGES: readonly [number, number][] = [
-  [0, 1],
-  [2, 3],
-  [4, 5],
-  [6, 7],
-  [0, 2],
-  [1, 3],
-  [4, 6],
-  [5, 7],
-  [0, 4],
-  [1, 5],
-  [2, 6],
-  [3, 7],
-];

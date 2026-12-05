@@ -582,7 +582,7 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
         // C401: the capture frustum is the iPhone Camera's (drawn while one is enabled)
         capture: () => self.systems.capture && self.cameras.captureCamera,
         intrinsics: () => captureIntrinsicsCameraRig(self.rig),
-        // SV02b / SV02c: the editor's helpers + icons (flag on) for the camera this Scene view
+        // SV02b / SV02c: the editor's helpers + icons for the camera this Scene view
         // frame is drawn with
         frame: (cam) => self.scene_?.helperFrame(cam) ?? { pxPerCss: 1, lines: [] },
         // SV02e: the selected meshes / SDF objects for the selection outline's mask

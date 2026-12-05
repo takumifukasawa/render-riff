@@ -137,7 +137,10 @@ import {
   type SceneTabOutputStats,
 } from './scene-tab-output';
 import { resetFrameSender, type FrameSenderOptions, type PortLike } from './scene-tab-stream';
-import { setStateSceneViewPartsOutput } from './scene-view-parts-output';
+import {
+  gizmosSettingSceneViewPartsOutput,
+  setStateSceneViewPartsOutput,
+} from './scene-view-parts-output';
 import { appSceneRegistry } from '../scene/app-registry';
 import type {
   EngineCommand,
@@ -1194,10 +1197,19 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   endpoint.onCommand('sceneTab.set', ({ open, width, height }) => {
     if (setSceneTabOutput(sceneTab, open, width, height)) syncScene();
   });
-  // SV02a (development flag): the editor's Scene view state (selection, tool, handles, pilot)
+  // SV02a: the editor's Scene view state (selection, tool, handles, pilot, Gizmos)
   endpoint.onCommand('sceneView.state', ({ state }) => {
-    if (!setStateSceneViewPartsOutput(sceneTab.parts, state))
+    if (!setStateSceneViewPartsOutput(sceneTab.parts, state)) {
       console.warn('[engine] sceneView.state refused (malformed)');
+      return;
+    }
+    // SV02R: the state is the one source of Gizmos; the scene setting follows it at once
+    const patch = gizmosSettingSceneViewPartsOutput(sceneTab.parts, sceneSettings);
+    if (patch) {
+      sceneSettings = mergeSceneSettings(sceneSettings, patch);
+      runtime?.setSceneSettings(sceneSettings);
+      emitMonitors();
+    }
   });
   // P404 PIE: the Game view tab streams the picture the output renders anyway (stage 3 when open)
   const gameTab = createGameTabOutput(d.gameTab);

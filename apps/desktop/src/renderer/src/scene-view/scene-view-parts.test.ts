@@ -9,6 +9,7 @@ import type { SceneFrameCamera, SceneFrameCameraView } from '../host/scene-tab-s
 import {
   createSceneViewPartsOutput,
   frameSceneViewPartsOutput,
+  gizmosSettingSceneViewPartsOutput,
   linkSceneViewPartsOutput,
   setStateSceneViewPartsOutput,
 } from '../host/scene-view-parts-output';
@@ -20,6 +21,9 @@ import { FRUSTUM_CAP } from './helper-gizmos';
 import {
   GHOST_ALPHA,
   readSceneViewEditorState,
+  SCENE_VIEW_MAX_ID_LENGTH,
+  SCENE_VIEW_MAX_SELECTED,
+  SCENE_VIEW_MAX_VIEWPORT,
   sceneViewPartsOf,
   type SceneViewEditorState,
 } from './scene-view-parts';
@@ -296,13 +300,13 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
       expect(l.b).toHaveLength(3);
       expect(typeof l.color).toBe('string');
     }
-    // the screen-space helpers the overlay draws are the same segments
+    // the screen-space helpers the editor hit-tests are the same segments
     expect(ed.helpers.map((h) => [h.a, h.b])).toEqual(ed.lines.map((l) => [l.a, l.b]));
   });
 });
 
 describe('the output without a state computes nothing', () => {
-  it('no state (flag off) / a new link: null', () => {
+  it('no state yet / a new link: null', () => {
     const o = createSceneViewPartsOutput();
     const f = {
       doc: { scene: testScene(), runtime: EMPTY },
@@ -327,6 +331,14 @@ describe('readSceneViewEditorState (off the port)', () => {
     );
   });
 
+  it('keeps the largest allowed sizes', () => {
+    const big = state({
+      selected: Array.from({ length: SCENE_VIEW_MAX_SELECTED }, (_, k) => `e${k}`),
+      viewport: { width: SCENE_VIEW_MAX_VIEWPORT, height: SCENE_VIEW_MAX_VIEWPORT },
+    });
+    expect(readSceneViewEditorState(big)).toEqual(big);
+  });
+
   it('refuses a malformed one', () => {
     for (const bad of [
       null,
@@ -337,7 +349,48 @@ describe('readSceneViewEditorState (off the port)', () => {
       { ...state(), gizmos: 'yes' },
       { ...state(), viewport: { width: Number.NaN, height: 1 } },
       { ...state(), viewport: null },
+      { ...state(), viewport: { width: 1e9, height: 1 } },
+      { ...state(), viewport: { width: 1, height: Number.POSITIVE_INFINITY } },
+      {
+        ...state(),
+        selected: Array.from({ length: SCENE_VIEW_MAX_SELECTED + 1 }, (_, k) => `e${k}`),
+      },
+      { ...state(), selected: ['x'.repeat(SCENE_VIEW_MAX_ID_LENGTH + 1)] },
     ])
       expect(readSceneViewEditorState(bad)).toBeNull();
+  });
+});
+
+describe('Gizmos has one source: the editor state (SV02R)', () => {
+  it('the scene setting follows the state as it arrives; nothing before a state', () => {
+    const o = createSceneViewPartsOutput();
+    expect(gizmosSettingSceneViewPartsOutput(o, { gizmos: true })).toBeNull();
+    setStateSceneViewPartsOutput(o, state({ gizmos: false }));
+    expect(gizmosSettingSceneViewPartsOutput(o, { gizmos: true })).toEqual({ gizmos: false });
+    expect(gizmosSettingSceneViewPartsOutput(o, { gizmos: false })).toBeNull();
+    setStateSceneViewPartsOutput(o, state({ gizmos: true }));
+    expect(gizmosSettingSceneViewPartsOutput(o, { gizmos: false })).toEqual({ gizmos: true });
+  });
+});
+
+describe('the output reuses a still frame (SV02R)', () => {
+  it('same state, document, Play state and camera: the last lists, not recomputed', () => {
+    const o = createSceneViewPartsOutput();
+    const doc = { scene: testScene(), runtime: EMPTY, revision: 1 };
+    setStateSceneViewPartsOutput(o, state());
+    const f = () => ({ doc, registry: r, playing: false, camera: structuredClone(frame()) });
+    const first = frameSceneViewPartsOutput(o, f());
+    expect(frameSceneViewPartsOutput(o, f())).toBe(first);
+    expect(o.frames).toBe(1);
+    expect(o.reused).toBe(1);
+    // a moved camera, a document change, a new state: recomputed
+    const moved = f();
+    moved.camera.view = moved.camera.view.map((x, k) => (k === 12 ? x + 1 : x));
+    expect(frameSceneViewPartsOutput(o, moved)).not.toBe(first);
+    doc.revision = 2;
+    frameSceneViewPartsOutput(o, moved);
+    setStateSceneViewPartsOutput(o, state({ tool: 'rotate' }));
+    frameSceneViewPartsOutput(o, moved);
+    expect(o.frames).toBe(4);
   });
 });

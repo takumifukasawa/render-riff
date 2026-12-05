@@ -47,7 +47,7 @@ export type SceneTabOutput = {
    */
   readonly trace: SceneTabTrace;
   /**
-   * SV02a (development flag): the editor's Scene view state and the part lists computed for each
+   * SV02a: the editor's Scene view state and the part lists computed for each
    * frame (scene-view-parts-output.ts; nothing without a state). SV02b: computed by the Scene
    * view's helper pass with the camera about to be used (`SceneTabSurface.parts`).
    */
@@ -130,7 +130,7 @@ export function setSceneTabOutput(
       offerFrameSender(t.sender, canvas, cam);
     },
     // SV02b: the editor parts of a frame, asked by the helper pass with the camera it is about
-    // to be drawn with (only once the editor sent its state: flag on)
+    // to be drawn with (only once the editor sent its state on this link)
     parts: (camOf) =>
       t.surface === surface && t.partsSource && t.parts.state
         ? frameSceneViewPartsOutput(t.parts, { ...t.partsSource(), camera: camOf() })
