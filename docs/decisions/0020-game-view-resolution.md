@@ -15,3 +15,8 @@ The user wants the Game view tab sized like Unity's Game view. Today the tab sho
 ## Rejected
 - Apply the Game view resolution to the real output too (Unity-like): a change in the editor could alter the live output by mistake during a performance.
 - Scale slider only, or menu only: the user asked for both (as in Unity).
+
+## Addendum (user, 2026-12-05): how the preview renders
+- The Game view tab is a copy of the output's canvas (host/game-tab-output.ts). When the chosen size has the output's aspect (the default iPhone entry), keep that copy: no extra cost.
+- Otherwise, while the tab is visible, the engine renders the Main Camera a second time into an off-screen surface at the chosen size (like the Scene view tab's surface, stage3/view). The output frame-budget rows (A6 / A11) are measured with the default entry and keep their thresholds.
+- Rejected: crop the output's frame (no Free Aspect, no wider aspects than the output).
