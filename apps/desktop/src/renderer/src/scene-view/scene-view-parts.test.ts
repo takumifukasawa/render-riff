@@ -20,6 +20,9 @@ import { FRUSTUM_CAP } from './helper-gizmos';
 import {
   GHOST_ALPHA,
   readSceneViewEditorState,
+  SCENE_VIEW_MAX_ID_LENGTH,
+  SCENE_VIEW_MAX_SELECTED,
+  SCENE_VIEW_MAX_VIEWPORT,
   sceneViewPartsOf,
   type SceneViewEditorState,
 } from './scene-view-parts';
@@ -327,6 +330,14 @@ describe('readSceneViewEditorState (off the port)', () => {
     );
   });
 
+  it('keeps the largest allowed sizes', () => {
+    const big = state({
+      selected: Array.from({ length: SCENE_VIEW_MAX_SELECTED }, (_, k) => `e${k}`),
+      viewport: { width: SCENE_VIEW_MAX_VIEWPORT, height: SCENE_VIEW_MAX_VIEWPORT },
+    });
+    expect(readSceneViewEditorState(big)).toEqual(big);
+  });
+
   it('refuses a malformed one', () => {
     for (const bad of [
       null,
@@ -337,6 +348,13 @@ describe('readSceneViewEditorState (off the port)', () => {
       { ...state(), gizmos: 'yes' },
       { ...state(), viewport: { width: Number.NaN, height: 1 } },
       { ...state(), viewport: null },
+      { ...state(), viewport: { width: 1e9, height: 1 } },
+      { ...state(), viewport: { width: 1, height: Number.POSITIVE_INFINITY } },
+      {
+        ...state(),
+        selected: Array.from({ length: SCENE_VIEW_MAX_SELECTED + 1 }, (_, k) => `e${k}`),
+      },
+      { ...state(), selected: ['x'.repeat(SCENE_VIEW_MAX_ID_LENGTH + 1)] },
     ])
       expect(readSceneViewEditorState(bad)).toBeNull();
   });

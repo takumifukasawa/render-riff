@@ -305,17 +305,27 @@ const handleOf = (v: unknown): ToolHandle | null =>
   typeof v === 'string' && HANDLES.has(v) ? (v as ToolHandle) : null;
 const idOf = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 
-/** Off the port (untrusted): a well-formed editor state or null. */
+/** Off the port: at most this many selected ids (a whole scene's worth; more is refused). */
+export const SCENE_VIEW_MAX_SELECTED = 10_000;
+/** Off the port: the longest entity id accepted. */
+export const SCENE_VIEW_MAX_ID_LENGTH = 1024;
+/** Off the port: the largest viewport side in CSS px (well above any display). */
+export const SCENE_VIEW_MAX_VIEWPORT = 16_384;
+
+/** Off the port (untrusted): a well-formed editor state of bounded size, or null. */
 export function readSceneViewEditorState(v: unknown): SceneViewEditorState | null {
   const s = v as Partial<SceneViewEditorState> | null;
   if (!s || typeof s !== 'object') return null;
-  if (!Array.isArray(s.selected) || !s.selected.every((x) => typeof x === 'string')) return null;
+  if (!Array.isArray(s.selected) || s.selected.length > SCENE_VIEW_MAX_SELECTED) return null;
+  if (!s.selected.every((x) => typeof x === 'string' && x.length <= SCENE_VIEW_MAX_ID_LENGTH))
+    return null;
   if (!isGizmoTool(s.tool)) return null;
   if (s.space !== 'world' && s.space !== 'local') return null;
   if (typeof s.gizmos !== 'boolean') return null;
   const vp = s.viewport as Partial<SceneViewEditorState['viewport']> | undefined;
   if (!vp || typeof vp !== 'object') return null;
-  const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+  const ok = (n: unknown): n is number =>
+    typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= SCENE_VIEW_MAX_VIEWPORT;
   if (!ok(vp.width) || !ok(vp.height)) return null;
   return {
     selected: s.selected.slice(),
