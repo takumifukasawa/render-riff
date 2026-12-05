@@ -24,7 +24,6 @@ import { liveLockNote, type Mat4, type Scene, type SceneRegistry } from '@render
 import type { SceneFrameCamera, SceneFrameCameraView } from '../host/scene-tab-stream';
 import { ghostsOf } from './ghosts';
 import {
-  boxCorners,
   createViewCamera,
   gizmoBasis,
   gizmoLayout,
@@ -36,7 +35,7 @@ import {
   type ViewCamera,
 } from './gizmo-math';
 import { isGizmoTool, type GizmoTool } from './gizmo-settings';
-import { gizmoTargetOf, highlightOf, sceneWorlds } from './gizmo-target';
+import { gizmoTargetOf, sceneWorlds } from './gizmo-target';
 import type { ToolHandle } from './gizmo-view';
 import {
   frustumHelpers,
@@ -119,8 +118,6 @@ export type SceneViewGizmo = {
   locked: string | null;
   /** C403: it sits on the ghost of the target's authored pose. */
   ghost: boolean;
-  /** The target has a bounds box (a mesh / SDF object). */
-  box: boolean;
 };
 
 export type SceneViewParts = {
@@ -140,8 +137,6 @@ export type SceneViewParts = {
   scale: ScaleLayout | null;
   /** The icons in front of the camera, far to near. */
   iconLayouts: IconLayout[];
-  /** The selection box corners (world), else null. */
-  box: V3[] | null;
 };
 
 export type SceneViewPartsInput = {
@@ -172,7 +167,6 @@ export const EMPTY_SCENE_VIEW_PARTS: Readonly<SceneViewParts> = Object.freeze({
   rotate: null,
   scale: null,
   iconLayouts: [],
-  box: null,
 });
 
 /** A helper as the engine draws it. */
@@ -207,8 +201,6 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
   const piloted = state.piloted;
   const worlds = sceneWorlds(scene, runtime);
   const t = gizmoTargetOf(scene, worlds, id === piloted ? null : id, state.space);
-  const hl = highlightOf(scene, runtime, worlds, id);
-  const box = hl ? boxCorners(hl) : null;
   let layout: GizmoLayout | null = null;
   let rotate: RotateLayout | null = null;
   let scaleL: ScaleLayout | null = null;
@@ -282,7 +274,6 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
           active: state.active,
           locked,
           ghost: ghostIds.includes(t.id),
-          box: t.box,
         }
       : null,
     selected,
@@ -292,7 +283,6 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
     rotate,
     scale: scaleL,
     iconLayouts: iconLayouts(vc, all),
-    box,
   };
 }
 

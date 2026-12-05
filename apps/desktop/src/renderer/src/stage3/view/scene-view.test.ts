@@ -445,7 +445,6 @@ describe('scene view (T421)', () => {
       active: null,
       locked: null,
       ghost: false,
-      box: false,
     };
     gizmoParts = { gizmo, layout, rotate: null };
     const withGizmo = sv.helperFrame(cam).gizmo!;
