@@ -97,3 +97,9 @@ Entries below use one heading per item (date + title).
 ## 2026-12-05 The Scene view state resends `selected` on viewport-only changes — 返済済 (SM01)
 - scene-view-state-sender.ts sends the whole editor state (incl. the `selected` array) on every ResizeObserver tick. Small today; fix with the Scene Monitor removal task (user 2026-12-05).
 - Repaid by SM01 (2026-12-05): `sceneView.state` carries `selected` only when it changed on the link; the output keeps the previous selection when it is absent (refused before a first full state).
+
+## 2026-12-05 narrow.spec "narrow Production: labelled rail" is intermittent
+- Failed once in GV01's task check (2bd80b4), passed when re-run alone. Next time: keep the error-context and compare with the header changes (HDR01) and the Game view toolbar.
+
+## 2026-12-05 Game view toolbar labels may be cut off
+- GV01's aspect menu sits in a narrow Select slot; long entries (e.g. "1920x1080") may truncate at small tab widths. Look-tuning item (0017).
