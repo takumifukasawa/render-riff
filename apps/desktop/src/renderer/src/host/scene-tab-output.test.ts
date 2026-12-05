@@ -142,7 +142,7 @@ describe('scene tab output: editor parts per frame (SV02a)', () => {
     t.surface!.onFrame(cam);
     expect(t.surface!.parts!(() => cam)).toBeNull();
     expect(t.surface!.viewportCss!()).toBeNull();
-    // no state yet (flag off): nothing computed
+    // no state yet: nothing computed
     expect(statsSceneTabOutput(t)).toMatchObject({ parts: null, partsFrames: 0 });
     expect(setStateSceneViewPartsOutput(t.parts, state)).toBe(true);
     t.surface!.onFrame(cam);

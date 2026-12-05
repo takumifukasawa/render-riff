@@ -300,13 +300,13 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
       expect(l.b).toHaveLength(3);
       expect(typeof l.color).toBe('string');
     }
-    // the screen-space helpers the overlay draws are the same segments
+    // the screen-space helpers the editor hit-tests are the same segments
     expect(ed.helpers.map((h) => [h.a, h.b])).toEqual(ed.lines.map((l) => [l.a, l.b]));
   });
 });
 
 describe('the output without a state computes nothing', () => {
-  it('no state (flag off) / a new link: null', () => {
+  it('no state yet / a new link: null', () => {
     const o = createSceneViewPartsOutput();
     const f = {
       doc: { scene: testScene(), runtime: EMPTY },
