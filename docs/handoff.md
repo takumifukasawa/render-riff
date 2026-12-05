@@ -2,7 +2,7 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-05
+最終更新: 2026-12-06
 
 ## いま何をしているか（1〜3 行）
 
@@ -14,14 +14,14 @@
 |---|---|---|
 | 段階1〜3 | 完了・push 済み（main） | plans/completed/ |
 | 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）、SV02（進行中） | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
-| push | f539cb9 まで push 済み。SM01 と docs は未 push | `git log --oneline origin/stage4..HEAD` |
+| push | 73e6cc0 まで push 済み（2026-12-06。`--full` 23 pass / 1 fail = restart.spec の vsync、tech-debt 既知） | `git log --oneline origin/stage4..HEAD` |
 | SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/completed/sv02-engine-drawn-gizmo.md |
 | harness | 2.3.1。pre-commit の入口をコミット済み。実装後の検査は `harness check --since auto` | `bash .harness/bin/harness status` / `doctor` |
 | プロジェクトのスキル | `worktree-task` / `dev-run`（`scripts/agent/`）。汎用版は agent-skills の PR #2（`parallel-worktree-task` / `skill-candidates-from-logs`、レビュー待ち） | `.agents/skills/`、docs/README.md |
 
 ## NEXT（依存順）
 
-1. **push**: SV02 は push 済み（f539cb9）。その後の SM01（Scene Monitor Window の削除＋ビューポートだけの変更で `selected` を送らない、c8df33b）と docs は未 push。区切りで `harness check --full` → ユーザーが stamp → push。
+1. 2026-12-05〜06 に済んだもの: SM01（Scene Monitor Window 削除）、RS01（パネルの大きさを変えても Scene view が伸びない）、GV01（Game view の比率・解像度メニューと拡大縮小、プレビューのみ、決定 0020）。ユーザー目視済み。次の作業はユーザーと決める。
 3. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
 4. 後で決める: 見た目の調整（ユーザー 2026-12-05: 後でやる。Storybook は入れず、0017 の design reference page + `vj-tokens.css` で値を詰める）、HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ。native wgpu は別セッションで扱う。
 
