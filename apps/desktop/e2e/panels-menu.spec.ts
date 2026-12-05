@@ -12,7 +12,7 @@ import { activateTab, dockShown, dockTab, menuShowPanel, toLayout, uiLayout } fr
 
 test.describe.configure({ mode: 'serial' });
 
-type Dock = { grid: { root: { data: { data: unknown }[] } }; panels: Record<string, unknown> };
+type Dock = { grid: { root: unknown }; panels: Record<string, unknown> };
 type State = {
   version: number;
   active: string;
@@ -100,16 +100,36 @@ test('PNL01: Window > Panels > Scene view / Game view from any saved layout', as
     });
 
     // a saved grid whose group with the tabs is hidden: shown
-    const prod = structuredClone(read().docks.production!);
-    const centre = prod.grid.root.data[1]!.data as { data: unknown }[];
-    centre[0]!.data = { views: ['code'], activeView: 'code', id: '1' };
-    centre.splice(1, 0, {
+    // (from the first run's Production dock: step 3's dock is re-saved only on a later change)
+    const prod = structuredClone(fresh.docks.production!);
+    type Node = { type: string; data: unknown; size?: number; visible?: boolean };
+    const codeBranch = (n: Node): Node[] | null => {
+      if (n.type !== 'branch') return null;
+      const kids = n.data as Node[];
+      if (
+        kids.some(
+          (k) => k.type === 'leaf' && (k.data as { views: string[] }).views.includes('code'),
+        )
+      )
+        return kids;
+      for (const k of kids) {
+        const r = codeBranch(k);
+        if (r) return r;
+      }
+      return null;
+    };
+    const column = codeBranch(prod.grid.root as unknown as Node)!;
+    const at = column.findIndex(
+      (k) => k.type === 'leaf' && (k.data as { views: string[] }).views.includes('code'),
+    );
+    column[at]!.data = { views: ['code'], activeView: 'code', id: '1' };
+    column.splice(at + 1, 0, {
       type: 'leaf',
       data: { views: ['scene-view', 'game-view'], activeView: 'scene-view', id: '9' },
       size: 0,
       visible: false,
-    } as { data: unknown });
-    seed({ ...read(), active: 'show', docks: { ...read().docks, production: prod }, closed: {} });
+    });
+    seed({ ...fresh, active: 'show', docks: { ...fresh.docks, production: prod }, closed: {} });
     await withApp(async (app) => {
       await expectMenuShows(app, 'scene-view', 'Scene view');
       await expectMenuShows(app, 'game-view', 'Game view');
