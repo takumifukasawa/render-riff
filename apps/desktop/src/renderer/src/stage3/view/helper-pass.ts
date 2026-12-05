@@ -10,15 +10,16 @@
  * solids hide each other but never hide behind the scene, then composited). Drawn ONLY in the
  * Scene view, AFTER post and encode (graph queue `hud`, straight into the display-referred
  * `encoded` target), so bloom / tonemap / grade never touch them and the Game view / output never
- * show them. Every line goes through the anti-aliased line renderer (line-renderer.ts: screen-space
- * quads, width in CSS px); depth-tested lines (no write) are hidden by the view's own `depth`
+ * show them. SV02h: + the camera frustums' faint near / far plane fills (helper-fills.ts),
+ * depth-tested like the helper lines and drawn under them. Every line goes through the
+ * anti-aliased line renderer (line-renderer.ts: screen-space quads, width in CSS px); depth-tested lines (no write) are hidden by the view's own `depth`
  * (real foreground), the always-on-top ones are drawn over it. Switched off by the scene view's
  * Gizmos setting. Plain data + functions.
  */
 import { GRAPH_DEPTH, GRAPH_ENCODED } from '../../host/host-graph';
 import type { GraphPass, PassContext, TextureHandle } from '@render-riff/render-graph';
 import type { Stage3Inputs } from '@render-riff/render-graph/standard';
-import type { SceneViewLine } from '../../scene-view/scene-view-parts';
+import type { SceneViewFill, SceneViewLine } from '../../scene-view/scene-view-parts';
 import type { Intrinsics } from '../camera/conventions';
 import type { CameraFrame } from '../camera/camera-rig';
 import type { Mat4 } from '../camera/mat4';
@@ -54,6 +55,7 @@ import {
   GIZMO_VERTEX_FLOATS,
   type GizmoMesh,
 } from './gizmo-mesh';
+import { expandHelperFills, HELPER_FILL_VERTEX_FLOATS } from './helper-fills';
 import { AA_LINES_WGSL, GIZMO_COMPOSITE_WGSL, GIZMO_SOLID_WGSL, ICONS_WGSL } from './shaders';
 
 export const HELPER_PASS = 'scene-helpers';
@@ -165,6 +167,11 @@ export type HelperFrame = {
   pxPerCss: number;
   /** The editor's helpers (light / camera helpers, ghost frustums); empty with the flag off. */
   lines: readonly SceneViewLine[];
+  /**
+   * SV02h: the frustums' faint near / far plane fills (depth-tested, under the lines); empty /
+   * absent with the flag off.
+   */
+  fills?: readonly SceneViewFill[];
   /** SV02c: the actor icons at the editor's layout (far to near); empty with the flag off. */
   icons?: readonly IconBillboard[];
   /** SV02c: the picture's CSS size the icon layouts are measured in (null: unknown, no icons). */
@@ -224,6 +231,10 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
     cpu: new Float32Array(0) as Float32Array<ArrayBuffer>,
     tested: 0,
     always: 0,
+    // SV02h: the helper fills (frustum planes), depth-tested, drawn before the lines
+    fillBuf: null as GPUBuffer | null,
+    fillCpu: new Float32Array(0) as Float32Array<ArrayBuffer>,
+    fills: 0,
     // SV02c: the icons
     icon: null as IconGpu | null,
     iconSampler: null as GPUSampler | null,
@@ -243,6 +254,8 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
   const reset = (device: GPUDevice | null) => {
     s.buf?.destroy();
     s.buf = null;
+    s.fillBuf?.destroy();
+    s.fillBuf = null;
     s.iconBuf?.destroy();
     s.iconBuf = null;
     s.icon?.texture.destroy();
@@ -297,6 +310,36 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
         depthCompare: test ? 'less' : 'always',
       },
       multisample: { count: samples },
+    });
+    s.pipelines.set(key, p);
+    return p;
+  };
+  /** SV02h: the helper fills over the picture, depth-tested against the view (no write). */
+  const fillPipelineOf = (device: GPUDevice, color: GPUTextureFormat, depth: GPUTextureFormat) => {
+    const key = `${color}/${depth}/fills`;
+    let p = s.pipelines.get(key);
+    if (p) return p;
+    const mod = device.createShaderModule({ label: 'scene helper fills', code: GIZMO_SOLID_WGSL });
+    p = device.createRenderPipeline({
+      label: 'scene helper fills (depth-tested)',
+      layout: 'auto',
+      vertex: {
+        module: mod,
+        entryPoint: 'vs',
+        buffers: [
+          {
+            arrayStride: HELPER_FILL_VERTEX_FLOATS * 4,
+            attributes: [0, 1].map((k) => ({
+              shaderLocation: k,
+              offset: k * 16,
+              format: 'float32x4' as const,
+            })),
+          },
+        ],
+      },
+      fragment: { module: mod, entryPoint: 'fs', targets: [{ format: color, blend: BLEND }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      depthStencil: { format: depth, depthWriteEnabled: false, depthCompare: 'less' },
     });
     s.pipelines.set(key, p);
     return p;
@@ -425,6 +468,7 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
     prepare(ctx: Ctx) {
       s.tested = 0;
       s.always = 0;
+      s.fills = 0;
       s.icons = 0;
       s.gizmoSolid = 0;
       s.gizmoFill = 0;
@@ -469,6 +513,18 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
           ctx.device.queue.writeBuffer(s.buf, 0, s.cpu, 0, floats);
           s.tested = r.tested;
           s.always = r.always;
+        }
+      }
+      // SV02h: the frustum plane fills (flag on), under the lines, depth-tested
+      const fills = f?.fills ?? [];
+      if (fills.length > 0) {
+        const q = expandHelperFills(fills, cam.viewProj, s.fillCpu);
+        s.fillCpu = q.data;
+        const floats = q.vertices * HELPER_FILL_VERTEX_FLOATS;
+        if (floats > 0) {
+          s.fillBuf = fitBuffer(ctx.device, s.fillBuf, 'scene helper fills', s.fillCpu.byteLength);
+          ctx.device.queue.writeBuffer(s.fillBuf, 0, s.fillCpu, 0, floats);
+          s.fills = q.vertices;
         }
       }
       // SV02c: the actor icons (flag on), over the lines, at the editor's layout
@@ -532,10 +588,11 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
     },
     encode(encoder, ctx: Ctx) {
       const gizmo = s.gizmoSolid + s.gizmoFill + s.gizmoLines;
-      if (!ctx.view.camera || s.tested + s.always + s.icons + gizmo === 0) return;
+      const flat = s.fills + s.tested + s.always + s.icons;
+      if (!ctx.view.camera || flat + gizmo === 0) return;
       const color = ctx.resources.texture(GRAPH_ENCODED);
       const depth = ctx.resources.texture(GRAPH_DEPTH);
-      if (s.tested + s.always + s.icons > 0) encodeLinesAndIcons(encoder, ctx, color, depth);
+      if (flat > 0) encodeLinesAndIcons(encoder, ctx, color, depth);
       if (gizmo > 0) encodeGizmo(encoder, ctx, color);
     },
     destroy() {
@@ -553,6 +610,11 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
       colorAttachments: [{ view: color.mip(0), loadOp: 'load', storeOp: 'store' }],
       depthStencilAttachment: { view: depth.mip(0), depthReadOnly: true },
     });
+    if (s.fillBuf && s.fills > 0) {
+      rp.setPipeline(fillPipelineOf(ctx.device, color.format, depth.format));
+      rp.setVertexBuffer(0, s.fillBuf);
+      rp.draw(s.fills);
+    }
     if (s.buf && s.tested + s.always > 0) {
       rp.setVertexBuffer(0, s.buf);
       if (s.tested > 0) {

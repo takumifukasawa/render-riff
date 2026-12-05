@@ -500,7 +500,9 @@ export function createSceneView(d: SceneViewDeps): SceneView {
         layout: parts?.layout ?? null,
         rotate: parts?.rotate ?? null,
       });
-      return { pxPerCss, lines: parts?.lines ?? [], icons, viewport, gizmo };
+      // SV02h: the frustums' plane fills
+      const fills = parts?.fills ?? [];
+      return { pxPerCss, lines: parts?.lines ?? [], fills, icons, viewport, gizmo };
     },
     dispose: () => {
       if (s.disposed) return;
