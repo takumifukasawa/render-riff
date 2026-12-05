@@ -291,7 +291,7 @@ export function SceneViewToolbar({
       </Button>
       <Button
         aria-pressed={tool === 'rotate'}
-        tip="Rotate tool (E): drag a ring; Cmd / Ctrl snaps to 15 degrees"
+        tip="Rotate tool (E): drag a ring (Cmd / Ctrl snaps to 15 degrees), or the sphere inside the rings to rotate freely"
         data-testid="scene-view-tool-rotate"
         onClick={() => run(ROTATE_TOOL_COMMAND)}
       >

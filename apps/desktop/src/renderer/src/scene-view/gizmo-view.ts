@@ -16,12 +16,13 @@ import {
 } from './gizmo-math';
 import type { SceneFrameCamera } from '../host/scene-tab-stream';
 import { ringGrabPoint, type RingHandle, type RotateLayout } from './rotate-math';
+import { freeGrabPoint, type FreeHandle } from './free-rotate-math';
 import { scaleGrabPoints, type ScaleHandle, type ScaleLayout } from './scale-math';
 import type { IconLayout } from './scene-icons';
 import type { HelperLine } from './helper-gizmos';
 
 /** A handle of the move (axes / planes), the rotate (rings) or the scale gizmo (SV02g). */
-export type ToolHandle = Handle | RingHandle | ScaleHandle;
+export type ToolHandle = Handle | RingHandle | FreeHandle | ScaleHandle;
 
 export type GizmoView = {
   /** The picture's box in client CSS px (null: not mounted). */
@@ -93,6 +94,9 @@ export function clientHandles(v: GizmoView): Partial<Record<ToolHandle, V2>> | n
       const p = ringGrabPoint(ring);
       if (p) out[ring.handle] = { x: r.left + p.x, y: r.top + p.y };
     }
+    // SV02i: a point on the free-rotate sphere clear of the rings
+    const f = freeGrabPoint(v.rotate);
+    if (f) out.rf = { x: r.left + f.x, y: r.top + f.y };
     return out;
   }
   if (r && v.scale) {

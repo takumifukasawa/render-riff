@@ -32,6 +32,7 @@ import {
   type V3,
 } from '../../scene-view/gizmo-math';
 import type { ToolHandle } from '../../scene-view/gizmo-view';
+import { FREE_ROTATE } from '../../scene-view/free-rotate-math';
 import { ROTATE, type RotateLayout } from '../../scene-view/rotate-math';
 import { SCALE, type ScaleLayout } from '../../scene-view/scale-math';
 import type { SceneViewGizmo } from '../../scene-view/scene-view-parts';
@@ -362,6 +363,18 @@ function rotateMesh(g: SceneViewGizmo, r: RotateLayout): GizmoMesh {
   const parts: GizmoPart[] = [];
   const lines: GizmoLine[] = [];
   const wpp = r.worldRadius / ROTATE.radiusPx;
+  // SV02i: the faint free-rotate disc: a fan from the centre to the sphere's outline (the same
+  // world points the editor hit-tests), translucent over the solids; hidden while a ring drags
+  const s = r.sphere;
+  if (s && (!g.active || g.active === 'rf')) {
+    const hot = isHot(g, 'rf');
+    const key: PaletteKey = g.locked ? 'locked' : hot ? 'active' : 'screen';
+    const tris: V3[] = [];
+    const n = s.world.length;
+    for (let k = 0; k < n; k++) tris.push(s.center, s.world[k]!, s.world[(k + 1) % n]!);
+    const color = rgbaOf(key, hot ? FREE_ROTATE.fillHot : FREE_ROTATE.fill);
+    parts.push({ handle: 'rf', layer: 'fill', color, tris });
+  }
   for (const ring of r.rings) {
     if (g.active && g.active !== ring.handle) continue;
     const color = gizmoHandleColor(g, ring.handle, RING_KEY[ring.handle]);

@@ -18,6 +18,7 @@ import {
 } from '../../scene-view/gizmo-math';
 import type { ToolHandle } from '../../scene-view/gizmo-view';
 import { hitRing, ringDistance, ROTATE, rotateLayout } from '../../scene-view/rotate-math';
+import { hitFree, hitRotate, withFreeSphere } from '../../scene-view/free-rotate-math';
 import { hitScale, SCALE, scaleLayout } from '../../scene-view/scale-math';
 import type { SceneViewGizmo } from '../../scene-view/scene-view-parts';
 import { rgbaOf } from './editor-palette';
@@ -189,6 +190,31 @@ describe('SV02d gizmo mesh: the drawn handles agree with the editor hit-test', (
         const own = pts.filter((p) => hitRing(rotate, p) === ring.handle).length;
         expect(own / pts.length).toBeGreaterThan(0.9);
       }
+    }
+  });
+
+  it('SV02i: the free-rotate disc covers the hit sphere: its outline projects onto it, centroids hit', () => {
+    for (const eye of eyes) {
+      const vc = vcOf(eye);
+      const g = gizmoOf({ tool: 'rotate' });
+      const rotate = withFreeSphere(vc, rotateLayout(vc, g.origin, WORLD_BASIS)!, g.origin);
+      const mesh = gizmoMeshOf({ gizmo: g, layout: null, rotate });
+      const disc = partOf(mesh, 'rf');
+      expect(disc.length).toBe(1);
+      expect(disc[0]!.layer).toBe('fill');
+      const s = rotate.sphere!;
+      s.world.forEach((w, k) => {
+        const p = projectPoint(vc, w)!;
+        expect(Math.hypot(p.x - s.outline[k]!.x, p.y - s.outline[k]!.y)).toBeLessThan(0.5);
+      });
+      const pts = centroids(vc, disc[0]!);
+      expect(pts.every((p) => hitFree(s, p))).toBe(true);
+      // hot when hovered; hidden while a ring drags
+      const hot = gizmoMeshOf({ gizmo: { ...g, hover: 'rf' }, layout: null, rotate });
+      expect(partOf(hot, 'rf')[0]!.color[3]).toBeGreaterThan(disc[0]!.color[3]);
+      const ringDrag = gizmoMeshOf({ gizmo: { ...g, active: 'rx' }, layout: null, rotate });
+      expect(partOf(ringDrag, 'rf')).toEqual([]);
+      expect(hitRotate(rotate, s.origin)).toBe('rf');
     }
   });
 
