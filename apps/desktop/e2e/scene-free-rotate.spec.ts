@@ -1,8 +1,8 @@
-// SV02i: free (trackball) rotate in the editor's Scene view tab, with the real mouse (development
-// flag off: the 2D overlay draws the hint):
-//  - with the Rotate tool a faint disc fills the sphere inside the axis rings (translucent on the
-//    overlay where the editor hit-tests `rf`), brighter (yellow) when hovered; the rings keep
-//    priority (a ring's grab point still hovers that ring);
+// SV02i: free (trackball) rotate in the editor's Scene view tab, with the real mouse (SV02f: the
+// engine draws the hint in the Scene view picture):
+//  - with the Rotate tool a faint disc fills the sphere inside the axis rings (translucent in the
+//    picture where the editor hit-tests `rf`), yellower when hovered; the rings keep priority (a
+//    ring's grab point still hovers that ring);
 //  - dragging on the disc rotates the actor freely (the OUTPUT's scene state: position and scale
 //    kept, the rotation changes about more than one axis for a diagonal drag), one Cmd/Ctrl+Z
 //    restores it;
@@ -15,6 +15,7 @@ import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
+import { paletteRgb, rgbDistance, scenePxColor, scenePxDistance } from './scene-pixels';
 
 type Vec3 = [number, number, number];
 type Pt = { x: number; y: number };
@@ -31,18 +32,6 @@ const gizmo = (p: Page) => p.evaluate(() => window.__renderRiffSceneTab!.gizmo()
 const clientPoint = (p: Page, w: Vec3) =>
   p.evaluate((x) => window.__renderRiffSceneTab!.clientPoint(x), w);
 const sceneCam = (p: Page) => p.evaluate(() => window.__renderRiffStage3!.sceneCamera());
-
-/** RGBA of the gizmo overlay canvas at a client point. */
-const overlayPx = (p: Page, pt: Pt) =>
-  p.evaluate(({ x, y }) => {
-    const c = document.querySelector<HTMLCanvasElement>('[data-testid="scene-view-overlay"]')!;
-    const r = c.getBoundingClientRect();
-    const k = c.width / r.width;
-    const d = c
-      .getContext('2d')!
-      .getImageData(Math.round((x - r.left) * k), Math.round((y - r.top) * k), 1, 1).data;
-    return [...d];
-  }, pt);
 
 /** 3 m along the camera's forward axis (-Z column of cameraToWorld). */
 const ahead = (c2w: number[], d = 3): Vec3 => [
@@ -107,16 +96,33 @@ test('SV02i: free rotate: faint sphere disc, ring priority, trackball drag with 
     let g = await gizmo(editor);
     const rf = g.handles!.rf!;
 
-    // --- the faint disc on the overlay where `rf` hit-tests; brighter when hovered -------------------
+    // --- the faint disc in the picture where `rf` hits; yellower when hovered ----------------------
+    // faint = the picture under it changes, but by less than the old overlay's alpha bound (80 / 255)
     await editor.mouse.move(centre.x + 300, centre.y + 200);
     await expect.poll(async () => (await gizmo(editor)).hover).toBeNull();
-    const a0 = (await overlayPx(editor, rf))[3]!;
-    console.log(`[sv02i] disc alpha ${a0}`);
+    await output.waitForTimeout(500);
+    const withDisc = (await scenePxColor(editor, output, rf))!;
+    const toggle = editor.getByTestId('scene-view-gizmos');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await output.waitForTimeout(800);
+    const noDisc = (await scenePxColor(editor, output, rf))!;
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => (await gizmo(editor)).handles?.rf ?? null).not.toBeNull();
+    const a0 = rgbDistance(withDisc, noDisc);
+    console.log(
+      `[sv02i] disc ${JSON.stringify(withDisc)} vs none ${JSON.stringify(noDisc)}: ${a0}`,
+    );
     expect(a0).toBeGreaterThan(0);
-    expect(a0).toBeLessThan(80);
+    expect(a0).toBeLessThan(80 / 255);
+    await output.waitForTimeout(500);
+    const cold = (await scenePxDistance(editor, output, rf, paletteRgb('active'), 0))!;
     await editor.mouse.move(rf.x, rf.y);
     await expect.poll(async () => (await gizmo(editor)).hover).toBe('rf');
-    await expect.poll(async () => (await overlayPx(editor, rf))[3]!).toBeGreaterThan(a0);
+    await expect
+      .poll(async () => (await scenePxDistance(editor, output, rf, paletteRgb('active'), 0))!)
+      .toBeLessThan(cold);
     // the rings keep priority
     await editor.mouse.move(g.handles!.ry!.x, g.handles!.ry!.y);
     await expect.poll(async () => (await gizmo(editor)).hover).toBe('ry');

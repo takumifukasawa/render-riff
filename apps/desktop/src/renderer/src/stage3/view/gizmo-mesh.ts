@@ -10,7 +10,7 @@
  *   world length / radius per px), so the meshes keep the hit-test's perspective too.
  * - Colours: the shared editor palette (X red, Y green, Z blue, hovered / dragged yellow, the
  *   screen circle / view ring light grey, a Live lock grey), drawn as they are (unlit, sRGB).
- * - While a handle is dragged, the others are hidden (as the 2D overlay: an axis stays with its
+ * - While a handle is dragged, the others are hidden (an axis stays with its
  *   plane square).
  * - The thin parts (plane square edges, screen circle, view ring) are anti-aliased lines
  *   (line-renderer.ts) over a dark outline; the solids are triangles (world space) the helper pass

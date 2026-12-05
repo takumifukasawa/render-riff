@@ -1,14 +1,13 @@
-// SV02b (decision 0018 addendum "SV02 look and rollout"): with the development flag
-// RENDER_RIFF_ENGINE_GIZMOS=1 the light / camera helpers are drawn by the engine's anti-aliased
-// line renderer in the Scene view only:
+// SV02b (decision 0018 addendum "SV02 look and rollout"; the default since SV02f): the light /
+// camera helpers are drawn by the engine's anti-aliased line renderer in the Scene view only:
 //  - a selected point light's range circles are in the Scene view's `encoded` target at the
 //    selection colour (computed in the output from its scene mirror + the editor's state, with
 //    the camera the frame is drawn with);
 //  - the game view (= Game view tab and output) never plans the helper pass;
 //  - a real object in front hides them (depth test against the view's depth);
 //  - the toolbar's Gizmos toggle hides them.
-// SV02h: a camera frustum's near / far planes get a faint fill (in the Scene view's `encoded`,
-// hidden behind a real object: depth-tested), the far side capped by the Scene view's distance.
+// SV02h: a camera frustum's far side is capped by the Scene view's distance; SV02f: no near / far
+// plane fills (user 2026-12-05): the far plane's centre is unchanged by the camera.
 import type { Page } from '@playwright/test';
 import { actorDefaultData, sceneRegistry, type Entity, type SceneOp } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
@@ -94,9 +93,9 @@ async function circles(page: Page, view: 'game' | 'scene', at: Vec3, r: number) 
   return { best, seen };
 }
 
-test('SV02b: engine-drawn light helpers in the Scene view only, depth-tested, Gizmos toggle (flag on)', async () => {
+test('SV02b: engine-drawn light helpers in the Scene view only, depth-tested, Gizmos toggle', async () => {
   test.setTimeout(240_000);
-  const app = await launchApp({ env: { RENDER_RIFF_ENGINE_GIZMOS: '1' } });
+  const app = await launchApp();
   try {
     const { editor, page } = app.hook;
     await expect
@@ -127,7 +126,7 @@ test('SV02b: engine-drawn light helpers in the Scene view only, depth-tested, Gi
     await activateTab(editor, 'Hierarchy');
     await editor.getByTestId('hierarchy-row-sv02b-bulb').click();
     await activateTab(editor, 'Scene view');
-    // the output computed the editor parts for its frames (the flag sent the editor's state)
+    // the output computed the editor parts for its frames (from the editor's state)
     await expect
       .poll(
         async () =>
@@ -230,9 +229,9 @@ async function meanAt(page: Page, world: Vec3, r = 2): Promise<Rgb | null> {
 }
 const diff = (a: Rgb, b: Rgb) => Math.max(...a.map((v, k) => Math.abs(v - b[k]!)));
 
-test('SV02h: engine-drawn frustum plane fills, far side capped, depth-tested (flag on)', async () => {
+test('SV02h / SV02f: engine-drawn frustum lines, far side capped, no plane fills', async () => {
   test.setTimeout(240_000);
-  const app = await launchApp({ env: { RENDER_RIFF_ENGINE_GIZMOS: '1' } });
+  const app = await launchApp();
   try {
     const { editor, page } = app.hook;
     await expect
@@ -275,64 +274,50 @@ test('SV02h: engine-drawn frustum plane fills, far side capped, depth-tested (fl
       components: {},
     };
     await apply(editor, [{ op: 'add', entities: [vcam] }]);
-    // the output's parts: the camera's near / far fills, the far one capped at 1.5 x the distance
+    // the output's parts: the camera's frustum lines, the far rectangle capped at 1.5 x the
+    // distance (SV02h); no plane fills any more (SV02f, user 2026-12-05)
     const CAP = 1.5 * Math.hypot(eye[0] - camAt[0], eye[1] - camAt[1], eye[2] - camAt[2]);
     const farCentre: Vec3 = [camAt[0], camAt[1], camAt[2] - CAP];
-    const vcamFills = async () =>
-      (
-        (await page.evaluate(() => window.__renderRiffTest!.sceneTab!.stats().parts))?.fills ?? []
-      ).filter((f) => f.color === 'camera');
-    await expect
-      .poll(
-        async () =>
-          (await vcamFills()).some((f) =>
-            f.points.every((q) => Math.abs(q[2] - farCentre[2]) < 1e-2),
-          ),
-        { timeout: 15_000 },
-      )
-      .toBe(true);
+    const parts = () => page.evaluate(() => window.__renderRiffTest!.sceneTab!.stats().parts);
+    const farEdges = async () =>
+      ((await parts())?.lines ?? []).filter(
+        (l) =>
+          l.color === 'camera' &&
+          Math.abs(l.a[2] - farCentre[2]) < 1e-2 &&
+          Math.abs(l.b[2] - farCentre[2]) < 1e-2,
+      );
+    await expect.poll(async () => (await farEdges()).length, { timeout: 15_000 }).toBe(4);
+    expect(Object.keys((await parts()) ?? {})).not.toContain('fills');
     await page.waitForTimeout(500);
 
-    // --- the far plane's fill is in the picture: brighter than without the camera --------------
+    // --- the capped far side is drawn: a far edge's midpoint (one on screen) in the camera colour
+    const CAMERA = rgbaOf('camera').slice(0, 3) as unknown as Rgb;
+    const mids: Vec3[] = (await farEdges()).map((l) => [
+      (l.a[0] + l.b[0]) / 2,
+      (l.a[1] + l.b[1]) / 2,
+      (l.a[2] + l.b[2]) / 2,
+    ]);
+    const bestFarEdge = async () => {
+      let best: number | null = null;
+      for (const m of mids) {
+        const d = await nearest(page, 'scene', m, CAMERA);
+        if (d !== null) best = best === null ? d : Math.min(best, d);
+      }
+      return best ?? Infinity;
+    };
+    await expect.poll(bestFarEdge, { timeout: 15_000 }).toBeLessThan(TOL);
+
+    // --- no plane fill: the far plane's centre looks the same with and without the camera ------
     const withCam = await meanAt(page, farCentre);
     expect(withCam).not.toBeNull();
     await apply(editor, [{ op: 'remove', id: 'sv02h-vcam' }]);
-    await expect.poll(async () => (await vcamFills()).length, { timeout: 15_000 }).toBe(0);
+    await expect.poll(async () => (await farEdges()).length, { timeout: 15_000 }).toBe(0);
     await page.waitForTimeout(500);
     const without = (await meanAt(page, farCentre))!;
     console.log(
-      `[sv02h] far centre with ${JSON.stringify(withCam)} without ${JSON.stringify(without)}`,
+      `[sv02f] far centre with ${JSON.stringify(withCam)} without ${JSON.stringify(without)}`,
     );
-    expect(diff(withCam!, without)).toBeGreaterThan(0.025);
-    expect(diff(withCam!, without)).toBeLessThan(0.2); // faint, not opaque
-
-    // --- depth test: a real object between the Scene view and the fill hides it ----------------
-    // (behind the camera, on the ray from the Scene view eye to the far centre: no frustum there)
-    const t = (eye[2] - 0.5) / (eye[2] - farCentre[2]);
-    const blocker: Vec3 = [
-      eye[0] + (farCentre[0] - eye[0]) * t,
-      eye[1] + (farCentre[1] - eye[1]) * t,
-      eye[2] + (farCentre[2] - eye[2]) * t,
-    ];
-    const cube: Entity = {
-      id: 'sv02h-cube',
-      name: 'SV02h cube',
-      parent: null,
-      transform: { t: blocker, r: [0, 0, 0, 1], s: [0.6, 0.6, 0.6] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [0.2, 0.2, 0.8] } },
-      components: {},
-    };
-    await apply(editor, [{ op: 'add', entities: [cube] }]);
-    await page.waitForTimeout(800);
-    const cubeOnly = (await meanAt(page, farCentre))!;
-    await apply(editor, [{ op: 'add', entities: [vcam] }]);
-    await expect.poll(async () => (await vcamFills()).length, { timeout: 15_000 }).toBe(2);
-    await page.waitForTimeout(800);
-    const cubeAndCam = (await meanAt(page, farCentre))!;
-    console.log(
-      `[sv02h] behind the cube: without ${JSON.stringify(cubeOnly)} with ${JSON.stringify(cubeAndCam)}`,
-    );
-    expect(diff(cubeAndCam, cubeOnly)).toBeLessThan(0.01);
+    expect(diff(withCam!, without)).toBeLessThan(0.01);
   } finally {
     await app.close();
   }

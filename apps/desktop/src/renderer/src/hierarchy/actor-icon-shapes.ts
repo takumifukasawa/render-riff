@@ -1,8 +1,8 @@
 /**
  * A401 / G401: the actor-type icon set as plain data (decision 0015 "Lights in the Scene view"),
  * keyed by the registry's icon ids. One set, two renderers: the hierarchy / inspector draw it as
- * inline SVG (actor-icons.tsx), the Scene view's icon overlay draws it on its 2D canvas
- * (scene-view/gizmo-draw.ts). Coordinates are the SVG's 16 x 16 viewBox, stroked (no fill) with a
+ * inline SVG (actor-icons.tsx), the Scene view's engine-drawn icons rasterise it into an atlas
+ * (stage3/view/icon-billboard.ts). Coordinates are the SVG's 16 x 16 viewBox, stroked (no fill) with a
  * 1.5 px round stroke. An id without a drawing (an extension's own) falls back to the generic box.
  */
 

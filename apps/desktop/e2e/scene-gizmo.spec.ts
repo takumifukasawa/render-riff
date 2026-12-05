@@ -15,7 +15,7 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
-import { EDITOR_PALETTE, hexBytes } from '../src/renderer/src/stage3/view/editor-palette';
+import { paletteRgb, scenePxDistance, type Rgb } from './scene-pixels';
 import { expect, launchApp, test } from './fixtures';
 import { activateTab, toLayout } from './ui';
 
@@ -32,18 +32,6 @@ const gizmo = (p: Page) => p.evaluate(() => window.__renderRiffSceneTab!.gizmo()
 const clientPoint = (p: Page, w: Vec3) =>
   p.evaluate((x) => window.__renderRiffSceneTab!.clientPoint(x), w);
 const sceneCam = (p: Page) => p.evaluate(() => window.__renderRiffStage3!.sceneCamera());
-
-/** RGBA of the gizmo overlay canvas at a client point. */
-const overlayPx = (p: Page, pt: Pt) =>
-  p.evaluate(({ x, y }) => {
-    const c = document.querySelector<HTMLCanvasElement>('[data-testid="scene-view-overlay"]')!;
-    const r = c.getBoundingClientRect();
-    const k = c.width / r.width;
-    const d = c
-      .getContext('2d')!
-      .getImageData(Math.round((x - r.left) * k), Math.round((y - r.top) * k), 1, 1).data;
-    return [...d];
-  }, pt);
 
 /** The scene camera once it stopped changing (the orbit's last inputs reached the output). */
 async function stableCam(p: Page): Promise<number[] | null> {
@@ -133,33 +121,20 @@ test('SC04: move gizmo: pick, axis / plane drag with undo, Escape, snap, orbit, 
     let g = await gizmo(editor);
     await editor.mouse.move(g.handles!.x!.x, g.handles!.x!.y);
     await expect.poll(async () => (await gizmo(editor)).hover).toBe('x');
-    // drawn on the overlay: the hovered X arrow in the active yellow, the Y arrow green
-    // G403: asserted against the shared palette, exact bytes; a pixel of the 3 x 3 around the shaft
-    // point (the arrow is 2.5 px wide, so the point itself can land on an anti-aliased edge)
-    const hasColor = async (pt: Pt, hex: string) => {
-      for (const [dx, dy] of [
-        [0, 0],
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-        [1, 1],
-        [-1, -1],
-        [1, -1],
-        [-1, 1],
-      ] as const) {
-        const px = await overlayPx(editor, { x: pt.x + dx, y: pt.y + dy });
-        if (px[3] === 255 && px.slice(0, 3).join() === hexBytes(hex).join()) return true;
-      }
-      return false;
-    };
+    // SV02f: drawn by the engine in the Scene view picture: the hovered X arrow in the active
+    // yellow, the Y arrow green. G403: against the shared palette; the unlit solid shaft is drawn
+    // as the palette colour, so within 0.02 (~5 / 255: the encode's rounding) in the 3 x 3 CSS px
+    // around the shaft point (the shaft's edge pixels are anti-aliased)
+    const PX_TOL = 0.02;
+    const hasColor = async (pt: Pt, rgb: Rgb) =>
+      ((await scenePxDistance(editor, output, pt, rgb)) ?? Infinity) < PX_TOL;
     const shaft = (h: Pt): Pt => ({
       x: gOrigin.x + ((h.x - gOrigin.x) * 0.6) / 0.75,
       y: gOrigin.y + ((h.y - gOrigin.y) * 0.6) / 0.75,
     });
     const gOrigin = (await clientPoint(editor, at))!;
-    await expect.poll(() => hasColor(shaft(g.handles!.x!), EDITOR_PALETTE.active)).toBe(true);
-    expect(await hasColor(shaft(g.handles!.y!), EDITOR_PALETTE.y)).toBe(true);
+    await expect.poll(() => hasColor(shaft(g.handles!.x!), paletteRgb('active'))).toBe(true);
+    expect(await hasColor(shaft(g.handles!.y!), paletteRgb('y'))).toBe(true);
 
     // --- X arrow drag: x changes, y / z exactly unchanged; one Cmd+Z restores -----------------
     const originPt = (await clientPoint(editor, at))!;

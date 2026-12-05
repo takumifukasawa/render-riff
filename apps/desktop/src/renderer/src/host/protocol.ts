@@ -161,8 +161,7 @@ export type EngineCommand =
   /** Scene view: post on / off, resolution scale, rate divisor (invalid values are ignored). */
   | { type: 'scene.settings'; settings: Partial<SceneViewSettings> }
   /**
-   * SV02a (decision 0018 addendum "SV02 look and rollout"; development flag
-   * `RENDER_RIFF_ENGINE_GIZMOS=1`): the Scene view state only the editor knows (selection, tool,
+   * SV02a (decision 0018 addendum "SV02 look and rollout"): the Scene view state only the editor knows (selection, tool,
    * hovered / dragged gizmo handle, piloted actor, gizmo settings, the picture's CSS size). Sent
    * on change only and on every new link; the output computes the Scene view's editor parts
    * (helpers, icons, gizmo) from it, its scene mirror and each frame's camera.

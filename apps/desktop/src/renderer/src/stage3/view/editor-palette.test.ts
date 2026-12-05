@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { addAxes, addEditorGrid, createLineBuilder, toFloat32LineBuilder } from './geometry';
 import { EDITOR_PALETTE, GRID, hexBytes, rgbaOf, type PaletteKey } from './editor-palette';
 import { helperSegments, helperVertexColors } from './helper-pass';
+import { GHOST_ALPHA } from '../../scene-view/scene-view-parts';
 
 function luminance(hex: string): number {
   const c = hexBytes(hex).map((v) => v / 255);
@@ -43,7 +44,7 @@ describe('editor palette (G403)', () => {
     expect(contrast(c, DARKER)).toBeGreaterThanOrEqual(3);
     expect(contrast(c, EDITOR_PALETTE.gridMajor)).toBeGreaterThanOrEqual(3);
     expect(contrast(c, EDITOR_PALETTE.gridMinor)).toBeGreaterThanOrEqual(3);
-    // the 2D overlay strokes sit on a black outline
+    // strokes on a black outline (engine-drawn gizmo edges, icon rings)
     expect(contrast(c, EDITOR_PALETTE.outline)).toBeGreaterThanOrEqual(3);
   });
 
@@ -103,4 +104,33 @@ describe('editor palette (G403)', () => {
     }).map((sg) => sg.color.map((v) => Math.fround(v)));
     for (const k of ['x', 'y', 'z'] as const) expect(cols.some((c) => same(c, k))).toBe(true);
   });
+
+  // SV02f: moved from the deleted 2D overlay's gizmo-draw.test.ts (SC04 / G401 / C403)
+  it('G401: the icon on its disc >= 3:1 (selected: the active colour too); the disc on a mid object', () => {
+    expect(contrast(EDITOR_PALETTE.icon, EDITOR_PALETTE.iconBg)).toBeGreaterThanOrEqual(3);
+    expect(contrast(EDITOR_PALETTE.active, EDITOR_PALETTE.iconBg)).toBeGreaterThanOrEqual(3);
+    expect(contrast(EDITOR_PALETTE.iconBg, '#808080')).toBeGreaterThanOrEqual(3);
+  });
+
+  it('C403: the ghost (drawn translucent) >= 3:1 on the dark backgrounds as blended', () => {
+    const blend = (fg: string, bg: string, a: number) =>
+      '#' +
+      hexBytes(fg)
+        .map((v, i) => Math.round(a * v + (1 - a) * hexBytes(bg)[i]!))
+        .map((v) => v.toString(16).padStart(2, '0'))
+        .join('');
+    for (const bg of ['#1c1919', DARKER]) {
+      expect(contrast(blend(EDITOR_PALETTE.ghost, bg, GHOST_ALPHA), bg), bg).toBeGreaterThanOrEqual(
+        3,
+      );
+    }
+    expect(GHOST_ALPHA).toBeLessThan(1); // translucent: reads as "not the live pose"
+  });
+
+  it.each(['#808080', '#cccccc', '#ffffff'])(
+    'SC04: the outline >= 3:1 on a light object %s',
+    (bg) => {
+      expect(contrast(EDITOR_PALETTE.outline, bg)).toBeGreaterThanOrEqual(3);
+    },
+  );
 });

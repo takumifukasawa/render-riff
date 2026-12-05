@@ -1,9 +1,8 @@
-// SV02d (decision 0018 addendum "SV02 look and rollout", SV02-Q2.1): with the development flag
-// RENDER_RIFF_ENGINE_GIZMOS=1 the transform gizmo is drawn by the engine as solid unlit meshes in
-// the Scene view only:
+// SV02d (decision 0018 addendum "SV02 look and rollout", SV02-Q2.1; the default since SV02f): the
+// transform gizmo is drawn by the engine as solid unlit meshes in the Scene view only:
 //  - each handle is drawn where the editor hit-tests it (the editor's handle points -> the Scene
-//    view's `encoded` target), X / Y / Z red / green / blue, the hovered one yellow; the 2D
-//    overlay no longer draws it;
+//    view's `encoded` target), X / Y / Z red / green / blue, the hovered one yellow; SV02f: there
+//    is no 2D overlay canvas any more;
 //  - the Rotate tool's rings likewise (+ the light-grey view ring);
 //  - SV02g: the Scale tool's cube-tipped axis handles and centre cube likewise (the cube tips at
 //    the hit-tested axis ends, hovered yellow), and an axis drag scales that axis only, one undo
@@ -147,21 +146,9 @@ async function cubeAndBall(page: Page, c: Pt, r: number) {
   );
 }
 
-/** RGBA of the 2D overlay canvas at a client point. */
-const overlayPx = (p: Page, pt: Pt) =>
-  p.evaluate(({ x, y }) => {
-    const c = document.querySelector<HTMLCanvasElement>('[data-testid="scene-view-overlay"]')!;
-    const r = c.getBoundingClientRect();
-    const k = c.width / r.width;
-    const d = c
-      .getContext('2d')!
-      .getImageData(Math.round((x - r.left) * k), Math.round((y - r.top) * k), 1, 1).data;
-    return [...d];
-  }, pt);
-
-test('SV02d: engine-drawn solid gizmo where the editor hit-tests, Scene view only, same frame as the object (flag on)', async () => {
+test('SV02d: engine-drawn solid gizmo where the editor hit-tests, Scene view only, same frame as the object', async () => {
   test.setTimeout(240_000);
-  const app = await launchApp({ env: { RENDER_RIFF_ENGINE_GIZMOS: '1' } });
+  const app = await launchApp();
   try {
     const { editor, page } = app.hook;
     await expect
@@ -194,7 +181,7 @@ test('SV02d: engine-drawn solid gizmo where the editor hit-tests, Scene view onl
     await activateTab(editor, 'Scene view');
     const look = { target: at, yaw: 0.5, pitch: 0.3, distance: 6 };
     await page.evaluate((s) => window.__renderRiffStage3!.setViewCamera('scene', s), look);
-    // the output computed the gizmo for its frames (the flag sent the editor's state)
+    // the output computed the gizmo for its frames (from the editor's state)
     await expect
       .poll(
         async () =>
@@ -216,7 +203,9 @@ test('SV02d: engine-drawn solid gizmo where the editor hit-tests, Scene view onl
     const r = Math.ceil(2 * k);
     console.log(`[sv02d] render ${size.width}x${size.height}, css ${box.width}, k ${k}`);
 
-    // --- move tool: each arrow drawn in its colour at the editor's hit point; not in the 2D overlay
+    // SV02f: the editor has no 2D overlay canvas (the engine is the only drawing)
+    await expect(editor.getByTestId('scene-view-overlay')).toHaveCount(0);
+    // --- move tool: each arrow drawn in its colour at the editor's hit point (no 2D overlay)
     let h = (await gizmo(editor)).handles!;
     for (const [handle, key] of [
       ['x', 'x'],
@@ -227,7 +216,6 @@ test('SV02d: engine-drawn solid gizmo where the editor hit-tests, Scene view onl
       const d = await nearest(page, 'scene', toRender(pt), r, colour(key));
       console.log(`[sv02d] ${handle} at ${JSON.stringify(pt)}: ${d}`);
       expect(d!).toBeLessThan(TOL);
-      expect((await overlayPx(editor, pt))[3]).toBe(0);
     }
     // the origin ball (white) on the screen-plane handle
     expect((await nearest(page, 'scene', toRender(h.screen!), r, [1, 1, 1]))!).toBeLessThan(TOL);
@@ -311,13 +299,11 @@ test('SV02d: engine-drawn solid gizmo where the editor hit-tests, Scene view onl
       const d = await nearest(page, 'scene', toRender(pt), r, colour(key));
       console.log(`[sv02d] ${handle} at ${JSON.stringify(pt)}: ${d}`);
       expect(d!).toBeLessThan(TOL);
-      expect((await overlayPx(editor, pt))[3]).toBe(0);
     }
 
     // --- SV02i free rotate: the faint disc inside the rings, yellower when hovered; a drag on it
     // rotates (one undo step) -----------------------------------------------------------------------
     const rf = h.rf!;
-    expect((await overlayPx(editor, rf))[3]).toBe(0);
     await editor.mouse.move(rf.x + 400, rf.y + 250);
     await expect.poll(async () => (await gizmo(editor)).hover).toBeNull();
     await page.waitForTimeout(500);
@@ -370,7 +356,6 @@ test('SV02d: engine-drawn solid gizmo where the editor hit-tests, Scene view onl
       const d = await nearest(page, 'scene', toRender(pt), r, colour(key));
       console.log(`[sv02g] ${handle} at ${JSON.stringify(pt)}: ${d}`);
       expect(d!).toBeLessThan(TOL);
-      expect((await overlayPx(editor, pt))[3]).toBe(0);
       if (handle === 'su') continue;
       // the cube tip on the hit-tested axis end (the grab point is 75 % along the shaft)
       const end = {

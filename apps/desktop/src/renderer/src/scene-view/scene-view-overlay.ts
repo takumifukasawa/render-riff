@@ -1,25 +1,28 @@
 /**
- * EDITOR window, Scene view tab (SC04, G401): the overlay over the streamed picture and its input,
- * attached by the panel (SceneViewPanel.tsx). On every frame / scene / selection / settings /
- * pilot change it redraws, from the camera of the frame on screen:
+ * EDITOR window, Scene view tab (SC04, G401): the input over the streamed picture, attached by the
+ * panel (SceneViewPanel.tsx). SV02f: the engine draws every editor part in the Scene view's own
+ * frame (stage3/view/helper-pass.ts); this module draws nothing. On every frame / scene /
+ * selection / settings / pilot change it recomputes, from the camera of the frame on screen, the
+ * hit-test layouts of what the engine draws:
  *
  * - the light / camera helpers (helper-gizmos.ts; cameras at their runtime pose sent with the
  *   frame, the piloted actor's own frustum hidden), the selection box, the actor icons
  *   (scene-icons.ts), and the transform gizmo of the tool (move arrows / rotate rings / SV02g
  *   scale handles) on the selected authored entity (not on the piloted one). Gizmos off = none
  *   of them. C402: on the Main Camera while a Live shot drives it the gizmo is greyed, not
- *   draggable, with the note "Live: <name> drives the camera". C403: an actor a behaviour drives this frame (Orbit /
+ *   draggable, with the note "Live: <name> drives the camera" (editor UI text under the gizmo
+ *   origin, live-lock-note.ts). C403: an actor a behaviour drives this frame (Orbit /
  *   Follow / iPhone Camera, ghosts.ts) is drawn twice: its live pose normally (icon + frustum
  *   where it renders from) and its authored pose as a ghost (translucent icon, dashed frustum);
  *   the gizmo (always on the authored transform) and a ghost-icon click work on the ghost.
  * - input (scene-view-input.ts): gizmo handles first, then icons (a click selects), then the
  *   meshes; Pilot (pilot.ts) gets the navigation gestures and each frame; Escape leaves it.
  *
- * SV02a: what is drawn comes from `sceneViewPartsOf` (scene-view-parts.ts), the pure function the
- * output runs too; with the development flag (engine-gizmos-flag.ts) the editor state it needs is
- * sent to the output on change (`sceneView.state`), and the output computes the same lists.
+ * SV02a: the layouts come from `sceneViewPartsOf` (scene-view-parts.ts), the pure function the
+ * output runs too; the editor state it needs is sent to the output on change (`sceneView.state`),
+ * and the output computes the same lists and draws them.
  *
- * Plain functions; `gizmoView` keeps what was drawn (input + test hook).
+ * Plain functions; `gizmoView` keeps what is on screen (input + test hook).
  */
 import { liveLockNote } from '@render-riff/scene';
 import { getEngineClient } from '../host/engine-client';
@@ -34,8 +37,6 @@ import {
   setSelection,
   subscribeSelection,
 } from '../selection/selection';
-import { engineGizmosOn } from './engine-gizmos-flag';
-import { drawOverlay } from './gizmo-draw';
 import { hitGizmo, pickEntity } from './gizmo-math';
 import {
   beginGizmoMove,
@@ -55,6 +56,7 @@ import { getAppPilot } from './pilot-boot';
 import { isRingHandle } from './rotate-math';
 import { hitRotate, isFreeHandle } from './free-rotate-math';
 import { hitScale, isScaleHandle } from './scale-math';
+import { liveLockNotePlacement } from './live-lock-note';
 import { sendSceneInput } from './scene-input';
 import { hitIcon } from './scene-icons';
 import type { SceneTabClient } from './scene-tab-client';
@@ -72,7 +74,7 @@ import {
 import { createSceneViewStateSender, offerSceneViewStateSender } from './scene-view-state-sender';
 
 /**
- * SV02a: the page's sender of `sceneView.state` (development flag only; one per page, so a
+ * SV02a: the page's sender of `sceneView.state` (one per page, so a
  * remount of the tab does not resend an unchanged state on the same link).
  */
 const stateSender = createSceneViewStateSender((cmd) => getEngineClient().send(cmd));
@@ -83,18 +85,17 @@ export type SceneViewOverlayDeps = {
   root: HTMLElement;
   /** The picture (pointer events). */
   canvas: HTMLCanvasElement;
-  /** The 2D overlay canvas over it. */
-  overlay: HTMLCanvasElement;
+  /** C402: the Live-lock note label over the picture (positioned and filled here). */
+  note: HTMLElement;
 };
 
 export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
-  const { client: c, root: el, canvas, overlay: over } = d;
+  const { client: c, root: el, canvas, note } = d;
   const settings = getGizmoSettingsStore();
   const sel = getAppSelection();
   const pilot = getAppPilot();
   const store = () => getEditorScene()?.store ?? null;
   const selectedId = () => selectedEntityIds(getSelection(sel))[0] ?? null;
-  const engineGizmos = engineGizmosOn();
 
   const redraw = () => {
     const r = canvas.getBoundingClientRect();
@@ -102,12 +103,6 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     const live = statusSceneTabClient(c) === 'live';
     const vc = live ? viewCameraOf(c.camera, gizmoView.rect) : null;
     gizmoView.vc = vc;
-    const dpr = window.devicePixelRatio || 1;
-    const pw = Math.max(1, Math.round(r.width * dpr));
-    const ph = Math.max(1, Math.round(r.height * dpr));
-    if (over.width !== pw) over.width = pw;
-    if (over.height !== ph) over.height = ph;
-    const g = over.getContext('2d');
     const s = store();
     const ids = selectedEntityIds(getSelection(sel));
     const id = ids[0] ?? null;
@@ -121,10 +116,10 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
       piloted: pilot.id,
       viewport: { width: r.width, height: r.height },
     };
-    // SV02a (development flag): the output computes the same parts from this state (on change)
-    if (engineGizmos) offerSceneViewStateSender(stateSender, view, c.linked ? c.links : null);
-    // RF03: drawn from the document the shown picture was rendered from, so the handle and the
-    // object move together (the picture trails the editor by a frame or two); input below
+    // SV02a: the output computes the same parts from this state (on change) and draws them
+    offerSceneViewStateSender(stateSender, view, c.linked ? c.links : null);
+    // RF03: laid out from the document the shown picture was rendered from, so the hit-tested
+    // handle matches the drawn one (the picture trails the editor by a frame or two); input below
     // (drag math, picks) stays on the current document
     const parts =
       s && vc
@@ -137,7 +132,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
             vc,
           })
         : EMPTY_SCENE_VIEW_PARTS;
-    const { layout, rotate, scale, box, helpers } = parts;
+    const { layout, rotate, scale, helpers } = parts;
     const icons = parts.iconLayouts;
     const target = parts.gizmo?.target ?? null;
     const locked = parts.gizmo?.locked ?? null;
@@ -151,29 +146,14 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     gizmoView.locked = locked;
     gizmoView.ghosts = ghostIds;
     if (locked) gizmoView.hover = null;
-    if (!g) return;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // V401: Gizmos off = no transform gizmo / selection box / helpers / icons either
-    drawOverlay(g, vc, {
-      // SV02e: with the development flag the engine draws the selection outline instead
-      box: engineGizmos ? null : box,
-      // SV02d: with the development flag the engine draws the transform gizmo (hit-testing and
-      // input above stay here, on `gizmoView.layout` / `rotate`)
-      gizmo: engineGizmos ? null : layout,
-      rotate: engineGizmos ? null : rotate,
-      // SV02g: the Scale tool's handles (the engine draws them with the flag on)
-      scale: engineGizmos ? null : scale,
-      // SV02b: with the development flag the engine draws the light / camera helpers
-      helpers: engineGizmos ? [] : helpers,
-      // SV02h: the frustums' plane fills (the engine draws them with the flag on)
-      fills: engineGizmos ? [] : parts.helperFills,
-      // SV02c: with the development flag the engine draws the icons (hit-testing stays here)
-      icons: engineGizmos ? [] : icons,
-      selected: id,
-      hover: gizmoView.hover,
-      active: gizmoView.active,
-      locked,
-    });
+    // C402: the Live-lock note (editor UI text; the engine draws the greyed gizmo)
+    const n = liveLockNotePlacement({ locked, layout, rotate, scale });
+    note.hidden = n === null;
+    if (n) {
+      if (note.textContent !== n.text) note.textContent = n.text;
+      note.style.left = `${n.x}px`;
+      note.style.top = `${n.y}px`;
+    }
   };
 
   const input = attachSceneViewInput({

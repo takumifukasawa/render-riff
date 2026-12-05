@@ -6,10 +6,10 @@
  *
  * - Size / visibility: a ResizeObserver on the tab (0 x 0 = hidden: another tab in front, panel
  *   closed, a layout without it) and the page's visibility; the client debounces resizes.
- * - SC04 / G401 overlay (scene-view-overlay.ts): a 2D canvas over the picture draws the light /
- *   camera helpers, the actor icons, the selected entity's bounds box and the transform gizmo of
- *   the tool (move arrows / rotate rings) with the camera that came with the frame on screen, so
- *   the drawing and the hit-tests match the picture; no output round trip. Input
+ * - SC04 / G401 / SV02f (scene-view-overlay.ts): the engine draws the light / camera helpers, the
+ *   actor icons, the selection outline and the transform gizmo into the Scene view frame itself;
+ *   the editor hit-tests the same layouts with the camera that came with the frame on screen, and
+ *   shows only the C402 Live-lock note as UI text under a locked gizmo. Input
  *   (scene-view-input.ts): handles first, then icons / meshes (click = select / clear), drag =
  *   orbit; keys in scene-view-keys.ts (W Move, E Rotate, X world / local, WASDQE fly while the
  *   right button is held, Escape cancels a drag or leaves Pilot). The toolbar (top left) shows the
@@ -83,7 +83,7 @@ export function SceneViewPanel() {
   const c = getSceneTabClient();
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const overlayRef = useRef<HTMLCanvasElement>(null);
+  const noteRef = useRef<HTMLDivElement>(null);
   const gizmo = useGizmoSettings();
   const status = useSyncExternalStore(
     (cb) => subscribeSceneTabClient(c, cb),
@@ -161,13 +161,13 @@ export function SceneViewPanel() {
     });
   }, [gizmo.viewMode, gizmo.flags, status]);
 
-  // SC04 / G401: the overlay (helpers, icons, gizmo) + input, keys on the focused tab
+  // SC04 / G401: input + hit-testing (the engine draws the parts), keys on the focused tab
   useEffect(() => {
     const el = rootRef.current;
     const canvas = canvasRef.current;
-    const over = overlayRef.current;
-    if (!el || !canvas || !over) return;
-    const detach = attachSceneViewOverlay({ client: c, root: el, canvas, overlay: over });
+    const note = noteRef.current;
+    if (!el || !canvas || !note) return;
+    const detach = attachSceneViewOverlay({ client: c, root: el, canvas, note });
     // a key the scene view used is not also a game-view key (the stage-3 pad listens on window)
     const stop = (e: KeyboardEvent) => {
       if (e.defaultPrevented) e.stopPropagation();
@@ -227,12 +227,21 @@ export function SceneViewPanel() {
         className="rr-viewport-canvas"
         style={{ visibility: overlay ? 'hidden' : 'visible' }}
       />
-      <canvas
-        ref={overlayRef}
-        data-testid="scene-view-overlay"
-        aria-hidden="true"
-        className="rr-viewport-canvas rr-viewport-overlay"
-        style={{ visibility: overlay ? 'hidden' : 'visible' }}
+      {/* C402: the Live-lock note under a locked gizmo (placed by scene-view-overlay.ts) */}
+      <div
+        ref={noteRef}
+        hidden
+        role="status"
+        data-testid="scene-view-live-lock"
+        className="rr-overlay-note"
+        style={{
+          right: 'auto',
+          bottom: 'auto',
+          transform: 'translateX(-50%)',
+          whiteSpace: 'nowrap',
+          pointerEvents: 'none',
+          visibility: overlay ? 'hidden' : 'visible',
+        }}
       />
       {!overlay && (
         <SceneViewToolbar

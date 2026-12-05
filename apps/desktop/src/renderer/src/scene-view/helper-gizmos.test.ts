@@ -22,12 +22,9 @@ import {
   frustumLines,
   ghostFrustumHelpers,
   HELPER,
-  HELPER_FILL_ALPHA,
   lightHelpers,
   pointRange,
   POINT_RANGE_IRRADIANCE,
-  projectPolygon,
-  projectSegment,
   viewEye,
 } from './helper-gizmos';
 
@@ -209,19 +206,13 @@ describe('far side capped for display (SV02h)', () => {
     // frustumLines with the same eye gives the same lines
     expect(frustumLines(c2w, proj, false, false, eye)).toEqual(h.lines);
   });
-  it('the near and far rectangles get a faint fill in the frustum style', () => {
+  it('SV02f: lines only (the near / far plane fills were removed)', () => {
     const h = frustumHelpers(c2w, proj, 'cameraLive', { eye: [0, 4, 5] });
-    expect(h.fills).toHaveLength(2);
-    expect(h.fills.every((f) => f.style === 'cameraLive' && f.points.length === 4)).toBe(true);
-    expect(h.fills[0]!.points[0]![2]).toBeCloseTo(4.5, 6);
-    expect(h.fills[1]!.points[0]![2]).toBeCloseTo(5 - h.farDepth, 5);
-    expect(HELPER_FILL_ALPHA).toBeGreaterThan(0);
-    expect(HELPER_FILL_ALPHA).toBeLessThan(0.25);
+    expect(Object.keys(h).sort()).toEqual(['capped', 'farDepth', 'lines']);
   });
-  it('ghost frustums follow the same rule (all dashed, ghost fills)', () => {
+  it('ghost frustums follow the same rule (all dashed)', () => {
     const g = ghostFrustumHelpers(c2w, proj, [0, 4, 5]);
     expect(g.lines.every((l) => l.style === 'ghost' && l.dashed)).toBe(true);
-    expect(g.fills.map((f) => f.style)).toEqual(['ghost', 'ghost']);
     expect(g.lines[1]!.a[2]).toBeCloseTo(5 - FRUSTUM_CAP.viewMul * 4, 5);
   });
   it('the Main Camera keeps its dashed far side when capped', () => {
@@ -234,56 +225,5 @@ describe('far side capped for display (SV02h)', () => {
     expect(e[0]).toBeCloseTo(1, 4);
     expect(e[1]).toBeCloseTo(2, 4);
     expect(e[2]).toBeCloseTo(7, 4);
-  });
-});
-
-describe('projectPolygon (SV02h)', () => {
-  const vc = vcOf([0, 0, 5]);
-  it('in front: every corner as projectPoint', () => {
-    const q: V3[] = [
-      [0, 0, 0],
-      [1, 0, 0],
-      [1, 1, 0],
-      [0, 1, 0],
-    ];
-    const s = projectPolygon(vc, q)!;
-    expect(s).toHaveLength(4);
-    const p = projectPoint(vc, [1, 1, 0])!;
-    expect(s[2]!.x).toBeCloseTo(p.x, 6);
-    expect(s[2]!.y).toBeCloseTo(p.y, 6);
-  });
-  it('crossing the eye plane: clipped (finite points); wholly behind: null', () => {
-    const q: V3[] = [
-      [-1, -1, 0],
-      [1, -1, 0],
-      [1, -1, 10],
-      [-1, -1, 10],
-    ];
-    const s = projectPolygon(vc, q)!;
-    expect(s.length).toBeGreaterThanOrEqual(3);
-    expect(s.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true);
-    expect(
-      projectPolygon(vc, [
-        [0, 0, 6],
-        [1, 0, 6],
-        [1, 1, 8],
-      ]),
-    ).toBeNull();
-  });
-});
-
-describe('projectSegment (G401)', () => {
-  const vc = vcOf([0, 0, 5]);
-  it('in front: both ends as projectPoint', () => {
-    const s = projectSegment(vc, [0, 0, 0], [1, 0, 0])!;
-    const p = projectPoint(vc, [1, 0, 0])!;
-    expect(s[1].x).toBeCloseTo(p.x, 6);
-    expect(s[1].y).toBeCloseTo(p.y, 6);
-  });
-  it('crossing the eye plane: clipped (finite); wholly behind: null', () => {
-    const s = projectSegment(vc, [0, -1, 0], [0, -1, 10])!;
-    expect(s).not.toBeNull();
-    expect(Number.isFinite(s[1].x) && Number.isFinite(s[1].y)).toBe(true);
-    expect(projectSegment(vc, [0, 0, 6], [1, 0, 8])).toBeNull();
   });
 });

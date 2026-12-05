@@ -220,7 +220,7 @@ export type SceneTabSurface = {
    */
   onFrame: (cam: SceneFrameCamera | null) => void;
   /**
-   * SV02b (development flag RENDER_RIFF_ENGINE_GIZMOS): the editor parts of the frame about to be
+   * SV02b: the editor parts of the frame about to be
    * drawn with `cam()` (asked by the helper pass's prepare, before the submit); null: none (no
    * editor state on this link).
    */
@@ -501,11 +501,9 @@ export function createSceneView(d: SceneViewDeps): SceneView {
         rotate: parts?.rotate ?? null,
         scale: parts?.scale ?? null,
       });
-      // SV02h: the frustums' plane fills
-      const fills = parts?.fills ?? [];
       // SV02e: the selection outline's ids
       const selected = parts?.selected ?? [];
-      return { pxPerCss, lines: parts?.lines ?? [], fills, icons, viewport, gizmo, selected };
+      return { pxPerCss, lines: parts?.lines ?? [], icons, viewport, gizmo, selected };
     },
     dispose: () => {
       if (s.disposed) return;

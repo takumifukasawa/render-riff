@@ -1,6 +1,6 @@
 // SV02c (decision 0018 addendum "SV02 look and rollout", SV02-Q2.3): the engine-drawn actor icons.
 // The atlas is rasterised from the shared icon set (one set, same ids, fallback box); the quads sit
-// where the editor's 2D overlay draws and hit-tests the icons, at the same on-screen size.
+// where the editor hit-tests the icons, at the same on-screen size.
 import { describe, expect, it } from 'vitest';
 import { defaultScene, type Entity, type Scene } from '@render-riff/scene';
 import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
