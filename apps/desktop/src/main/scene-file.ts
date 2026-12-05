@@ -91,10 +91,11 @@ export async function readSceneFile(
     }
     return fallback(`could not be read (${String(e)})`, false);
   }
-  let r = parseSceneFile(text);
+  const file = sceneFileName(name);
+  let r = parseSceneFile(text, {}, file);
   // P401: an older file is parsed again with what its migration needs (read only then)
   if (r.ok && r.migratedFrom !== undefined)
-    r = parseSceneFile(text, await migration().catch(() => ({})));
+    r = parseSceneFile(text, await migration().catch(() => ({})), file);
   if (!r.ok) return fallback(`is unusable: ${r.problem}`, true);
   if (r.migratedFrom === undefined) return { name, scene: r.scene, origin: 'file' };
   // A401: an older version, migrated; the editor saves it back as the current version, so keep

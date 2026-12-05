@@ -1,0 +1,156 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/SceneFile",
+  "definitions": {
+    "SceneFile": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "render-riff.scene"
+        },
+        "version": {
+          "type": "number",
+          "const": 3
+        },
+        "scene": {
+          "$ref": "#/definitions/Scene"
+        }
+      },
+      "required": [
+        "kind",
+        "version",
+        "scene"
+      ],
+      "additionalProperties": false
+    },
+    "Scene": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 4
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Entity"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "entities"
+      ],
+      "additionalProperties": false
+    },
+    "Entity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Parent entity id, or null for a root."
+        },
+        "transform": {
+          "$ref": "#/definitions/Transform"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "components": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/JsonObject"
+          },
+          "description": "Extra components by type id (plain JSON objects)."
+        },
+        "source": {
+          "type": "string",
+          "description": "Where the entity was instantiated from (a prefab, decision 0014). Reserved: nothing sets or reads it yet; absent = authored directly."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "parent",
+        "transform",
+        "actor",
+        "components"
+      ],
+      "additionalProperties": false
+    },
+    "Transform": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "$ref": "#/definitions/Vec3"
+        },
+        "r": {
+          "$ref": "#/definitions/Quat"
+        },
+        "s": {
+          "$ref": "#/definitions/Vec3"
+        }
+      },
+      "required": [
+        "t",
+        "r",
+        "s"
+      ],
+      "additionalProperties": false
+    },
+    "Vec3": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "Quat": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "Quaternion x, y, z, w."
+    },
+    "Actor": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "sub": {
+          "type": "string",
+          "description": "Present exactly when the type has sub-types (e.g. light `directional`)."
+        },
+        "data": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "type",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "An entity's actor: its type, optional sub-type and the type's data."
+    },
+    "JsonObject": {
+      "type": "object",
+      "additionalProperties": {},
+      "description": "A plain JSON object (actor data, a component)."
+    }
+  },
+  "title": "render-riff scene file"
+}
