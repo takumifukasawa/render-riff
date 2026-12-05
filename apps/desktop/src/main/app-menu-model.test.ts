@@ -82,7 +82,6 @@ describe('menu model for the in-window menu (UI04)', () => {
       'render-riff',
       () => {},
       () => {},
-      () => {},
       { recent: [], onCommand, onRemoveMissing: () => {}, onClearRecent: () => {} },
     ]);
     expect(runMenuPath(menu, [0, 0], null, null)).toBe(true);

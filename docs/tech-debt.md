@@ -94,5 +94,6 @@ Entries below use one heading per item (date + title).
 ## 2026-12-05 SC04 move-gizmo e2e is intermittent
 - Failed in `harness check --full` on 42f173b and once run alone, then passed 3 times alone (`npx playwright test e2e/scene-gizmo.spec.ts -g SC04`, load ~7). Error: `expect(received).not.toBe(expected)`. Next time it fails, keep the error-context and look at which step (pick / drag / snap / orbit) reads a stale value.
 
-## 2026-12-05 The Scene view state resends `selected` on viewport-only changes
+## 2026-12-05 The Scene view state resends `selected` on viewport-only changes — 返済済 (SM01)
 - scene-view-state-sender.ts sends the whole editor state (incl. the `selected` array) on every ResizeObserver tick. Small today; fix with the Scene Monitor removal task (user 2026-12-05).
+- Repaid by SM01 (2026-12-05): `sceneView.state` carries `selected` only when it changed on the link; the output keeps the previous selection when it is absent (refused before a first full state).

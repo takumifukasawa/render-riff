@@ -123,8 +123,6 @@ export interface MenuApi {
   onStage3Toggle(cb: () => void): () => void;
   /** U07: Window > Panels > <panel> was chosen (only known panel ids arrive). Returns unsubscribe. */
   onShowPanel(cb: (id: PanelId) => void): () => void;
-  /** SC08: Window > Scene Monitor Window was chosen. Returns unsubscribe. */
-  onSceneMonitorToggle(cb: () => void): () => void;
   /** PJ02: File > New Project / Open Project / Open Recent was chosen. Returns unsubscribe. */
   onProject(cb: (req: ProjectMenuRequest) => void): () => void;
 }

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { SceneOp } from '@render-riff/scene';
 import {
   createStage3ClosedNotice,
-  monitorWaitsEntry,
   noteSceneOpsStage3ClosedNotice,
   noteStage3OpenStage3ClosedNotice,
 } from './stage3-closed-notice';
@@ -48,9 +47,5 @@ describe('stage-3 closed notice (R413, review 4b F1)', () => {
         { op: 'set', id: 'e1', path: ['transform', 't', 0], value: 1 } as SceneOp,
       ]),
     ).toBeNull();
-  });
-
-  it('a monitor window asked for while the view is closed: the line says it waits', () => {
-    expect(monitorWaitsEntry('scene').message).toMatch(/opens with the stage-3 view/);
   });
 });

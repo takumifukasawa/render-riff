@@ -212,7 +212,7 @@ export function globalSections(): SectionSpec[] {
       title: 'Render',
       rows: [
         custom('render-resolution', 'Resolution', ['720p', '1080p', '4k', 'native']),
-        custom('monitor-windows', 'Monitor windows', ['game', 'scene']),
+        custom('monitor-windows', 'Monitor windows', ['game']),
         custom('scene-post', 'Scene view post'),
         custom('scene-scale', 'Scene view resolution', ['scale']),
         custom('scene-rate', 'Scene view rate', ['divisor', 'fps']),

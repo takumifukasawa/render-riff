@@ -8,7 +8,6 @@
  * Plain data + functions (no class).
  */
 import type { SceneOp } from '@render-riff/scene';
-import type { MonitorName } from '../../../shared/monitors';
 import type { ConsoleEntry } from '../console/console-log';
 
 /** Actor types only the stage-3 view draws. */
@@ -45,14 +44,5 @@ export function noteSceneOpsStage3ClosedNotice(
     source: 'output',
     message:
       'the stage-3 view is closed: meshes, lights and SDF objects show on the output once it is open (Cmd/Ctrl+Shift+C or View menu)',
-  };
-}
-
-/** A monitor window asked for while the view is closed (the output opens it with the view). */
-export function monitorWaitsEntry(m: MonitorName): ConsoleEntry {
-  return {
-    level: 'info',
-    source: 'output',
-    message: `the ${m} monitor window opens with the stage-3 view (Cmd/Ctrl+Shift+C or View menu)`,
   };
 }

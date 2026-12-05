@@ -142,9 +142,9 @@ export type EngineCommand =
    * cannot invert it; ui/panic-request.ts). Unknown modes are ignored.
    */
   | { type: 'panic.set'; mode: PanicMode }
-  /** Open / close a monitor window (T421): `game` shows the game view, `scene` the scene view. */
+  /** Open / close a monitor window (T421): `game` shows the game view (SM01: no `scene` monitor). */
   | { type: 'monitor.setOpen'; monitor: MonitorName; open: boolean }
-  /** Scene-view camera input (the editor's Scene view tab or the scene monitor window; same shapes as `stage3.input`). */
+  /** Scene-view camera input (the editor's Scene view tab; same shapes as `stage3.input`). */
   | { type: 'scene.input'; input: Stage3Input }
   /**
    * SC08: the editor's Scene view tab is shown (`open`) at `width` x `height` pixels (CSS x dpr),

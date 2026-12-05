@@ -6,7 +6,7 @@
  * goes away. The monitor surfaces (T421) are canvases in monitor windows the engine side opens
  * itself (host/monitor-windows.ts).
  */
-export type SurfaceName = 'stage1' | 'stage3' | 'gameMonitor' | 'sceneMonitor';
+export type SurfaceName = 'stage1' | 'stage3' | 'gameMonitor';
 
 type Listener = (name: SurfaceName, canvas: HTMLCanvasElement | null) => void;
 export type OutputSurfaces = {

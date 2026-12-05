@@ -42,8 +42,6 @@ export function bootOutput(): void {
     sessionValues: window.api?.sessionValues,
     midi: getMidi(),
     captureDebugOpen: CAPTURE_DEBUG_AUTOSHOW,
-    // the scene monitor's input travels as protocol messages, like the editor's
-    sendCommand: (cmd) => local.send(cmd),
   });
   endpoint.connect(engineSide);
   setEngineClient(local);

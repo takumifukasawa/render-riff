@@ -7,7 +7,7 @@ import type { Engine, EngineStatus } from '../engine/engine';
 import { resetActiveField } from '../stage3/field/active-field';
 import { resetActiveVfxLayer } from '../stage3/vfx/active-layer';
 import type { MonitorName } from '../../../shared/monitors';
-import type { EngineCommand, EngineEvent } from './protocol';
+import type { EngineEvent } from './protocol';
 import { createRenderHost, statsRenderHost } from './render-host';
 import {
   AUTO_LOAD_STABLE_FRAMES,
@@ -144,7 +144,6 @@ function fakeMidiSource() {
 
 function setup(
   o: {
-    sendCommand?: (cmd: EngineCommand) => void;
     ok?: boolean;
     lastGood?: PreloadApi['lastGood'];
     sessionValues?: PreloadApi['sessionValues'];
@@ -194,7 +193,6 @@ function setup(
     lastGood: o.lastGood,
     sessionValues: o.sessionValues,
     setInterval: (cb) => void (hudTick = cb),
-    sendCommand: o.sendCommand,
     midi: o.midi ?? defaultMidi.source,
     openMonitor: (name, mo) => {
       const f = fakeMonitor(name, mo.onClosed);
@@ -575,20 +573,18 @@ describe('engine service (engine side of the protocol)', () => {
   });
 
   it('T421: monitor windows open / close by message or by themselves; the canvas is an output surface', async () => {
-    const sent: EngineCommand[] = [];
     // the monitors are views of the stage-3 runtime: only with the stage-3 view open (R401)
-    const s = setup({ sendCommand: (cmd) => sent.push(cmd), stage3Open: true });
+    const s = setup({ stage3Open: true });
     const state = () =>
       s.events.filter((e) => e.type === 'monitor.state').at(-1) as Extract<
         EngineEvent,
         { type: 'monitor.state' }
       >;
-    s.client.send({ type: 'monitor.setOpen', monitor: 'scene', open: true });
-    s.client.send({ type: 'monitor.setOpen', monitor: 'scene', open: true }); // already open
     s.client.send({ type: 'monitor.setOpen', monitor: 'game', open: true });
+    s.client.send({ type: 'monitor.setOpen', monitor: 'game', open: true }); // already open
     await tick();
-    expect(s.monitors.map((m) => m.m.name)).toEqual(['scene', 'game']);
-    expect(state().open).toEqual({ game: true, scene: true });
+    expect(s.monitors.map((m) => m.m.name)).toEqual(['game']);
+    expect(state().open).toEqual({ game: true });
     expect(state().scene).toEqual({
       post: true,
       scale: 0.5,
@@ -597,31 +593,19 @@ describe('engine service (engine side of the protocol)', () => {
       viewMode: 'lit',
       flags: { bloom: true, shadows: true, lighting: true, sdf: true, particles: true },
     });
-    expect(canvasOutputSurfaces(s.surfaces, 'sceneMonitor')).toBe(s.monitors[0]!.m.canvas);
-    expect(canvasOutputSurfaces(s.surfaces, 'gameMonitor')).toBe(s.monitors[1]!.m.canvas);
-    // scene monitor DOM input -> `scene.input` protocol messages (free camera, keys on its window)
-    const sc = s.monitors[0]!;
-    sc.win.fire('keydown', {
-      key: 'w',
-      target: null,
-      preventDefault: () => {},
-      metaKey: false,
-      ctrlKey: false,
-      shiftKey: false,
-      altKey: false,
-    });
-    expect(sent).toEqual([{ type: 'scene.input', input: { kind: 'cameraKey', dolly: 0.15 } }]);
+    expect(canvasOutputSurfaces(s.surfaces, 'gameMonitor')).toBe(s.monitors[0]!.m.canvas);
     // the window's own close button
-    sc.onClosed();
+    s.monitors[0]!.onClosed();
     await tick();
-    expect(state().open).toEqual({ game: true, scene: false });
-    expect(canvasOutputSurfaces(s.surfaces, 'sceneMonitor')).toBeNull();
-    expect(sc.win.listeners.get('keydown')?.size ?? 0).toBe(0);
+    expect(state().open).toEqual({ game: false });
+    expect(canvasOutputSurfaces(s.surfaces, 'gameMonitor')).toBeNull();
+    s.client.send({ type: 'monitor.setOpen', monitor: 'game', open: true });
+    await tick();
     s.client.send({ type: 'monitor.setOpen', monitor: 'game', open: false });
     s.client.send({ type: 'scene.settings', settings: { post: false, scale: 0.25, divisor: 0 } });
     await tick();
     expect(s.monitors[1]!.close).toHaveBeenCalled();
-    expect(state().open).toEqual({ game: false, scene: false });
+    expect(state().open).toEqual({ game: false });
     // divisor 0 is invalid: kept at 2
     expect(state().scene).toEqual({
       post: false,
@@ -631,6 +615,18 @@ describe('engine service (engine side of the protocol)', () => {
       viewMode: 'lit',
       flags: { bloom: true, shadows: true, lighting: true, sdf: true, particles: true },
     });
+  });
+
+  it('SM01: an old editor asking for the removed scene monitor is ignored (no window, no error)', async () => {
+    const s = setup({ stage3Open: true });
+    s.client.send({ type: 'monitor.setOpen', monitor: 'scene' as never, open: true });
+    await tick();
+    expect(s.monitors).toHaveLength(0);
+    const last = s.events.filter((e) => e.type === 'monitor.state').at(-1) as Extract<
+      EngineEvent,
+      { type: 'monitor.state' }
+    >;
+    expect(last.open).toEqual({ game: false });
   });
 
   it('R401: monitors cannot be opened while the stage-3 view is closed and close with it', async () => {
@@ -647,16 +643,15 @@ describe('engine service (engine side of the protocol)', () => {
     expect(s.monitors).toHaveLength(0);
     // the refusal is reported (the editor's button goes back to closed)
     expect(s.events.filter((e) => e.type === 'monitor.state').length).toBe(before + 1);
-    expect(state().open).toEqual({ game: false, scene: false });
+    expect(state().open).toEqual({ game: false });
     s.client.send({ type: 'stage3.setOpen', open: true });
     s.client.send({ type: 'monitor.setOpen', monitor: 'game', open: true });
-    s.client.send({ type: 'monitor.setOpen', monitor: 'scene', open: true });
     await tick();
-    expect(state().open).toEqual({ game: true, scene: true });
+    expect(state().open).toEqual({ game: true });
     s.client.send({ type: 'stage3.setOpen', open: false });
     await tick();
     expect(s.monitors.every((m) => m.close.mock.calls.length === 1)).toBe(true);
-    expect(state().open).toEqual({ game: false, scene: false });
+    expect(state().open).toEqual({ game: false });
     expect(canvasOutputSurfaces(s.surfaces, 'gameMonitor')).toBeNull();
   });
 });

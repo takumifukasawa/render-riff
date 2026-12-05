@@ -294,8 +294,6 @@ function installMenu(): void {
         undefined,
         // U07: Window > Panels: the editor window shows the panel (command `panel.show`)
         (id) => live('editor')?.webContents.send(CHANNELS.menuShowPanel, id),
-        // SC08: the separate scene monitor window (the scene view itself is a dock tab)
-        () => live('editor')?.webContents.send(CHANNELS.menuSceneMonitor),
         // P404: Window > Output Window shows / hides the output window (main owns it)
         () => {
           const out = live('output');

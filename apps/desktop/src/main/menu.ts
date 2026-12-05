@@ -12,9 +12,8 @@
  * window to show it (command `panel.show`: re-added to its default group when closed, else its tab
  * is activated). Item ids are `panel:<id>` (e2e clicks them through `Menu.getMenuItemById`).
  *
- * SC08: the scene view is a dock tab now (Panels > Scene view); Window > Scene Monitor Window
- * (id `scene-monitor`) still opens / closes the separate scene monitor window (the editor sends
- * `monitor.setOpen` with the flipped state).
+ * SC08: the scene view is a dock tab (Panels > Scene view). SM01 removed Window > Scene Monitor
+ * Window (decision 0018 Q152, 2026-12-05): it only duplicated the tab.
  *
  * PJ02: File > New Project... / Open Project... / Open Recent (decision 0016). A click does not
  * act in main: it tells the editor to run the command (`project.new` ...), because the editor
@@ -40,7 +39,6 @@ import { STAGE3_TOGGLE_ACCELERATOR } from '../shared/stage3-toggle';
 export const STAGE3_ACCELERATOR = STAGE3_TOGGLE_ACCELERATOR;
 
 export const panelMenuItemId = (id: PanelId): string => `panel:${id}`;
-export const SCENE_MONITOR_ITEM_ID = 'scene-monitor';
 /** P404: Window > Output Window (show / hide the output window; it keeps rendering hidden). */
 export const OUTPUT_WINDOW_ITEM_ID = 'output-window';
 
@@ -128,7 +126,6 @@ export function buildMenuTemplate(
   onToggleStage3: () => void,
   appName = 'render-riff',
   onShowPanel: (id: PanelId) => void = () => {},
-  onSceneMonitor: () => void = () => {},
   onOutputWindow: () => void = () => {},
   project: ProjectMenu = {
     recent: [],
@@ -186,7 +183,6 @@ export function buildMenuTemplate(
           click: () => onShowPanel(p.id),
         })),
       },
-      { id: SCENE_MONITOR_ITEM_ID, label: 'Scene Monitor Window', click: onSceneMonitor },
       { id: OUTPUT_WINDOW_ITEM_ID, label: 'Output Window', click: onOutputWindow },
       { type: 'separator' },
       ...(isMac

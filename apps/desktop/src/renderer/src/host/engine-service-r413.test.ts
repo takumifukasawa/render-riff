@@ -1,6 +1,6 @@
 // R413 (review 4b completeness F1): the stage-3 view's open state survives a restart (last-good),
 // its reopen at start runs under the crash-loop marker, and what the editor asks for while the
-// view is closed (Lighting / Shadow / SDF params, the scene monitor window) waits for the view
+// view is closed (Lighting / Shadow / SDF params, a monitor window) waits for the view
 // instead of being dropped. A fake stage-3 runtime (no GPU) records what it was given.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CompileRequest } from '../../../shared/compiler-protocol';
@@ -244,22 +244,22 @@ describe('edits while the stage-3 view is closed (R413, review 4b F1)', () => {
     expect(ambient).toBeLessThan(99);
   });
 
-  it('the scene monitor window asked for while the view is closed opens with the view', async () => {
+  it('a monitor window asked for while the view is closed opens with the view', async () => {
     const s = setup();
-    s.client.send({ type: 'monitor.setOpen', monitor: 'scene', open: true });
+    s.client.send({ type: 'monitor.setOpen', monitor: 'game', open: true });
     await tick();
     expect(s.opened).toEqual([]);
-    expect(s.monitorsOpen()).toEqual({ game: false, scene: false });
+    expect(s.monitorsOpen()).toEqual({ game: false });
     s.client.send({ type: 'stage3.setOpen', open: true });
     await tick();
-    expect(s.opened).toEqual(['scene']);
-    expect(s.monitorsOpen()).toEqual({ game: false, scene: true });
+    expect(s.opened).toEqual(['game']);
+    expect(s.monitorsOpen()).toEqual({ game: true });
   });
 
   it('a monitor request withdrawn before the view opens is not opened', async () => {
     const s = setup();
-    s.client.send({ type: 'monitor.setOpen', monitor: 'scene', open: true });
-    s.client.send({ type: 'monitor.setOpen', monitor: 'scene', open: false });
+    s.client.send({ type: 'monitor.setOpen', monitor: 'game', open: true });
+    s.client.send({ type: 'monitor.setOpen', monitor: 'game', open: false });
     await tick();
     s.client.send({ type: 'stage3.setOpen', open: true });
     await tick();
