@@ -16,7 +16,9 @@ const toggleFullscreen = () => void window.api?.placement.toggleFullscreen().cat
  * window, commands/keymap.ts).
  */
 export function useFullscreenKey(): void {
-  useCommand('output.toggleFullscreen', 'Output: toggle fullscreen', toggleFullscreen);
+  useCommand('output.toggleFullscreen', 'Output: toggle fullscreen', toggleFullscreen, undefined, {
+    effects: ['output'],
+  });
 }
 
 export function usePlacementState(): PlacementState | null {

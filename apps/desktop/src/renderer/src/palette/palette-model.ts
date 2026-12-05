@@ -9,7 +9,7 @@
  * (`panic.set safe`).
  */
 import { coerce, type ParamDecl, type ParamValue } from '@render-riff/params';
-import type { CommandArg } from '../commands/registry';
+import type { PaletteArg } from '../commands/args-schema';
 
 export type CommandEntry = {
   kind: 'command';
@@ -17,7 +17,8 @@ export type CommandEntry = {
   key: string;
   id: string;
   title: string;
-  arg?: CommandArg;
+  /** Derived from the command's args schema (commands/args-schema.ts `paletteArgOf`). */
+  arg?: PaletteArg;
   /** Null = enabled now; else the text for the greyed row. */
   disabled: string | null;
 };

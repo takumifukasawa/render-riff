@@ -10,6 +10,7 @@ import { bootEditorScene } from './scene/scene-boot';
 import { bootSceneTab } from './scene-view/scene-tab-boot';
 import { bootPlay, onPlayLink, preparePlayStore } from './play/play-boot';
 import { bootGameTab } from './game-view/game-tab-boot';
+import { startEditorDocumentCommands } from './editor-commands';
 
 bootEditor();
 // SC01: the editor owns the scene document (load, autosave, patches to the output window)
@@ -26,6 +27,9 @@ bootSceneTab();
 bootPlay();
 // P404 PIE: the Game view tab's link to the output (size requests, frame port)
 bootGameTab();
+// AI02 (decision 0021 D): the document commands (scene / play / project) live as long as the page,
+// so the external API's commands.list does not depend on React or on the open panels
+startEditorDocumentCommands();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');

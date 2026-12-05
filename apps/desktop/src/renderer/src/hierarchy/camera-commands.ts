@@ -17,9 +17,8 @@
  * Dev: VITE_CAMERA_VIEW_AUTOSWITCH_MS=N runs `camera.next` every N ms (screenshots of both
  * cameras; was the rig's phone / free toggle).
  */
-import { useEffect } from 'react';
-import { execCommand } from '../commands/registry';
-import { getWindowCommands, useCommand } from '../commands/window-commands';
+import { objectArgSchema } from '../commands/args-schema';
+import { execCommand, registerCommands, type CommandRegistry } from '../commands/registry';
 import { getEditorScene } from '../scene/scene-boot';
 import { stepCameraLive } from '../scene/scene-edits';
 import { editorSceneBusy } from '../scene/scene-store';
@@ -37,47 +36,49 @@ const nameOf = (args: unknown): string | null => {
   return typeof n === 'string' && n.length > 0 ? n : null;
 };
 
-export function useCameraCommands(): void {
-  useCommand(
-    'camera.next',
-    'Next camera',
-    () => {
-      const s = idle();
-      if (s) stepCameraLive(s, { step: 1 });
+/** Registers the camera commands (window level, AI02) and their triggers. Returns stop. */
+export function startCameraCommands(reg: CommandRegistry): () => void {
+  const offCommands = registerCommands(reg, [
+    {
+      id: 'camera.next',
+      title: 'Next camera',
+      run: () => {
+        const s = idle();
+        if (s) stepCameraLive(s, { step: 1 });
+      },
+      enabled: () => idle() !== null,
     },
-    () => idle() !== null,
-  );
-  useCommand(
-    'camera.previous',
-    'Previous camera',
-    () => {
-      const s = idle();
-      if (s) stepCameraLive(s, { step: -1 });
+    {
+      id: 'camera.previous',
+      title: 'Previous camera',
+      run: () => {
+        const s = idle();
+        if (s) stepCameraLive(s, { step: -1 });
+      },
+      enabled: () => idle() !== null,
     },
-    () => idle() !== null,
-  );
-  useCommand(
-    'camera.live',
-    'Live camera',
-    (args) => {
-      const s = idle();
-      const name = nameOf(args);
-      if (s && name) stepCameraLive(s, { name });
+    {
+      id: 'camera.live',
+      title: 'Live camera',
+      run: (args) => {
+        const s = idle();
+        const name = nameOf(args);
+        if (s && name) stepCameraLive(s, { name });
+      },
+      enabled: (args) => idle() !== null && nameOf(args) !== null,
+      // an entity name, else id, or `none` (free text: the palette offers the typed word)
+      args: { schema: objectArgSchema('name', { type: 'string', minLength: 1 }) },
     },
-    (args) => idle() !== null && nameOf(args) !== null,
-  );
+  ]);
   // RV04: the output's MIDI triggers (`camera.switch.next` / `.previous`) arrive as events
-  useEffect(
-    () =>
-      getEngineClient().on('camera.request', (e) => {
-        if (e.action === 'next' || e.action === 'previous')
-          execCommand(getWindowCommands(), `camera.${e.action}`);
-      }),
-    [],
-  );
-  useEffect(() => {
-    if (!(AUTOSWITCH_MS > 0)) return;
-    const t = setInterval(() => execCommand(getWindowCommands(), 'camera.next'), AUTOSWITCH_MS);
-    return () => clearInterval(t);
-  }, []);
+  const offTriggers = getEngineClient().on('camera.request', (e) => {
+    if (e.action === 'next' || e.action === 'previous') execCommand(reg, `camera.${e.action}`);
+  });
+  const timer =
+    AUTOSWITCH_MS > 0 ? setInterval(() => execCommand(reg, 'camera.next'), AUTOSWITCH_MS) : null;
+  return () => {
+    offCommands();
+    offTriggers();
+    if (timer) clearInterval(timer);
+  };
 }

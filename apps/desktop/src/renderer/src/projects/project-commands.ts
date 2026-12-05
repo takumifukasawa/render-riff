@@ -4,12 +4,16 @@
  * command registry (the palette lists them; Mod+Shift+N / Mod+O in commands/keymap.ts), and the
  * File menu in main runs the same commands through `menu.onProject`. Every one ends in a project
  * switch, which relaunches the app, so each stops Play and flushes the scene first
- * (projects/switch-flow.ts).
+ * (projects/switch-flow.ts). Effects (AI02): `relaunch` (+ `dialog` for new / open).
  */
-import { useEffect, useRef } from 'react';
 import { PROJECT_COMMANDS, type RecentProject } from '../../../shared/project-switch';
-import { execCommand, registerCommand } from '../commands/registry';
-import { getWindowCommands, useCommand } from '../commands/window-commands';
+import { enumArgSchema } from '../commands/args-schema';
+import {
+  execCommand,
+  registerCommands,
+  type CommandEffect,
+  type CommandRegistry,
+} from '../commands/registry';
 import { getSourceStore, startSourceStore } from '../capture/source-store';
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { getPlayController } from '../play/play-boot';
@@ -82,25 +86,43 @@ export function runPageProjectFlow(
 const pathArg = (args: unknown): string | null =>
   typeof args === 'string' && args !== '' ? args : null;
 
-/** Registers the project commands and routes the File menu's clicks to them. */
-export function useProjectCommands(
+/** Every project command relaunches the app; new / open first ask for a folder (native dialog). */
+const SWITCH_EFFECTS: readonly CommandEffect[] = ['relaunch'];
+const DIALOG_SWITCH_EFFECTS: readonly CommandEffect[] = ['dialog', 'relaunch'];
+
+/**
+ * Registers the project commands (window level, AI02: editor-main.tsx) and routes the File menu's
+ * clicks to them. `project.openRecent`'s folder list follows main's recent list. Returns stop.
+ */
+export function startProjectCommands(
+  reg: CommandRegistry,
   unsavedCode: () => readonly string[],
-  recent: readonly RecentProject[],
-): void {
-  const unsaved = useRef(unsavedCode);
-  useEffect(() => {
-    unsaved.current = unsavedCode;
-  });
-  const run = (flow: ProjectFlow) => void runPageProjectFlow(flow, () => unsaved.current());
-  useCommand('project.new', 'New Project...', () => run({ command: PROJECT_COMMANDS.new }));
-  useCommand('project.open', 'Open Project...', () => run({ command: PROJECT_COMMANDS.open }));
-  useCommand('project.sample', 'Open the Sample Project', () => run({ command: 'project.sample' }));
+): () => void {
+  const run = (flow: ProjectFlow) => void runPageProjectFlow(flow, unsavedCode);
+  const offFixed = registerCommands(reg, [
+    {
+      id: 'project.new',
+      title: 'New Project...',
+      run: () => run({ command: PROJECT_COMMANDS.new }),
+      effects: DIALOG_SWITCH_EFFECTS,
+    },
+    {
+      id: 'project.open',
+      title: 'Open Project...',
+      run: () => run({ command: PROJECT_COMMANDS.open }),
+      effects: DIALOG_SWITCH_EFFECTS,
+    },
+    {
+      id: 'project.sample',
+      title: 'Open the Sample Project',
+      run: () => run({ command: 'project.sample' }),
+      effects: SWITCH_EFFECTS,
+    },
+  ]);
   // Open Recent takes the folder as its argument: the palette completes it from the recent list
-  const existing = recent.filter((r) => r.exists).map((r) => r.path);
-  const key = existing.join('\n');
-  useEffect(
-    () =>
-      registerCommand(getWindowCommands(), {
+  const recentCommand = (existing: readonly string[]) =>
+    registerCommands(reg, [
+      {
         id: PROJECT_COMMANDS.openRecent,
         title: 'Open Recent Project',
         run: (args) => {
@@ -109,19 +131,35 @@ export function useProjectCommands(
         },
         enabled: (args) =>
           args === undefined ? existing.length > 0 : existing.includes(pathArg(args) ?? ''),
-        arg: { values: existing, toArgs: (v) => v, required: true },
-      }),
-    // `run` only reads refs; the command is re-registered when the recent list changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key],
-  );
+        disabledReason: 'No such folder in the recent projects',
+        effects: SWITCH_EFFECTS,
+        args: { schema: enumArgSchema(existing) },
+      },
+    ]);
+  let existing: readonly string[] = [];
+  let offRecent = recentCommand(existing);
+  let live = true;
+  const setRecent = (recent: readonly RecentProject[]) => {
+    const next = recent.filter((r) => r.exists).map((r) => r.path);
+    if (!live || next.join('\n') === existing.join('\n')) return;
+    existing = next;
+    offRecent();
+    offRecent = recentCommand(existing); // re-registered when the recent list changes
+  };
+  const api = window.api?.project;
+  void api?.recent().then(setRecent, () => {});
+  // RV01: the File menu's Remove Missing / Clear Recent change the list in main
+  const offRecentChanged = api?.onRecentChanged?.(setRecent);
   // RV01: the switch flow asks about an active recording: keep this window's capture status live
-  useEffect(() => startSourceStore(getSourceStore()), []);
-  useEffect(
-    () =>
-      window.api?.menu.onProject((req) => {
-        execCommand(getWindowCommands(), req.command, req.path);
-      }),
-    [],
-  );
+  startSourceStore(getSourceStore());
+  const offMenu = window.api?.menu.onProject((req) => {
+    execCommand(reg, req.command, req.path);
+  });
+  return () => {
+    live = false;
+    offFixed();
+    offRecent();
+    offRecentChanged?.();
+    offMenu?.();
+  };
 }

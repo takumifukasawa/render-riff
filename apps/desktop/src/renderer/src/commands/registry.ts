@@ -4,33 +4,46 @@
  * (commands/window-commands.ts); plain data + functions.
  */
 
+import { paletteArgOf, type CommandArgs } from './args-schema';
+
+/**
+ * What running a command does beyond its window (AI02, decision 0021 D). The external API refuses
+ * `output` and, unless the call says `allowRelaunch`, `relaunch` (0021 G).
+ * - `relaunch`: the app relaunches (project switch: open / new / sample / recent).
+ * - `dialog`: it may ask the user (a native dialog or the editor's notice question).
+ * - `output`: it changes the live output (panic, output placement / visibility, fullscreen).
+ * - `destructive`: it removes something the user made (undo may bring it back).
+ */
+export type CommandEffect = 'relaunch' | 'dialog' | 'output' | 'destructive';
+
+export const COMMAND_EFFECTS: readonly CommandEffect[] = [
+  'relaunch',
+  'dialog',
+  'output',
+  'destructive',
+];
+
 export type Command = {
   /** Stable id, `<area>.<action>` (e.g. `layout.toggle`). */
   id: string;
   /** Human-readable name (menus, palette, tooltips). */
   title: string;
-  run: (args?: unknown) => void;
+  /**
+   * Runs the command. The return value (a promise is awaited) is the result the external API's
+   * `commands.run` returns (plain JSON data, or nothing); keys, buttons and the palette ignore it.
+   */
+  run: (args?: unknown) => unknown;
   /** False = the command does nothing for these args (a key bound to it is left to the page). */
   enabled?: (args?: unknown) => boolean;
   /** Why the command is not available (the palette shows it on a greyed row). */
   disabledReason?: string;
+  /** AI02: what it does beyond its window (none = only window / document state). */
+  effects?: readonly CommandEffect[];
   /**
-   * K401: a command that takes one word as its argument (palette: `panic.set safe`). `toArgs` turns
-   * the chosen value into the `args` of `run` / `enabled`. `required`: the palette completes the
-   * argument instead of running without one.
+   * AI02 (decision 0021 D): the JSON Schema of `args` (none = takes no args). The palette's
+   * one-word argument is derived from it (args-schema.ts `paletteArgOf`).
    */
-  arg?: CommandArg;
-};
-
-export type CommandArg = {
-  values: readonly string[];
-  toArgs: (value: string) => unknown;
-  required?: boolean;
-  /**
-   * PB03: the argument is free text (`scene.new stage2`): the typed word is offered as a choice
-   * too, blocked by the returned problem (null = it can run).
-   */
-  free?: (text: string) => string | null;
+  args?: CommandArgs;
 };
 
 export type CommandRegistry = {
@@ -47,6 +60,14 @@ export function registerCommand(reg: CommandRegistry, cmd: Command): () => void 
   reg.commands.set(cmd.id, cmd);
   return () => {
     if (reg.commands.get(cmd.id) === cmd) reg.commands.delete(cmd.id);
+  };
+}
+
+/** Adds several commands (window-level registration, AI02). Returns one unregister function. */
+export function registerCommands(reg: CommandRegistry, cmds: readonly Command[]): () => void {
+  const offs = cmds.map((c) => registerCommand(reg, c));
+  return () => {
+    for (const off of offs) off();
   };
 }
 
@@ -70,4 +91,15 @@ export function execCommand(reg: CommandRegistry, id: string, args?: unknown): b
   if (!cmd || (cmd.enabled && !cmd.enabled(args))) return false;
   cmd.run(args);
   return true;
+}
+
+/**
+ * Is the command available now: for some value of its enum argument, or without args (the
+ * palette's greyed rows and `commands.list`'s `enabled`). Reads the focus like `enabled` does.
+ */
+export function commandIsEnabled(cmd: Command): boolean {
+  if (!cmd.enabled) return true;
+  const arg = paletteArgOf(cmd.args);
+  if (arg && arg.values.length > 0) return arg.values.some((v) => cmd.enabled!(arg.toArgs(v)));
+  return cmd.enabled(undefined);
 }

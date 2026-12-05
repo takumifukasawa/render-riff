@@ -4,8 +4,9 @@
  * Plain data + functions.
  */
 import type { ParamValue } from '@render-riff/params';
+import { paletteArgOf } from '../commands/args-schema';
 import type { Command, CommandRegistry } from '../commands/registry';
-import { listCommands } from '../commands/registry';
+import { commandIsEnabled, listCommands } from '../commands/registry';
 import { GLOBAL_PARAM_SOURCES, paramRows } from '../inspector/inspector-model';
 import { commandKey, paramKey, pushRecent, type Entry } from './palette-model';
 
@@ -23,14 +24,6 @@ export function disabledReasonOf(cmd: Pick<Command, 'id' | 'disabledReason'>): s
   return FALLBACK_REASON;
 }
 
-/** Is the command available for the first value of its argument, or for no argument? */
-export function commandIsEnabled(cmd: Command): boolean {
-  if (!cmd.enabled) return true;
-  const arg = cmd.arg;
-  if (arg && arg.values.length > 0) return arg.values.some((v) => cmd.enabled!(arg.toArgs(v)));
-  return cmd.enabled(undefined);
-}
-
 /**
  * Every command and param as palette entries. Call inside `withFocusAt(returnTo, ...)`: a command's
  * `enabled` reads the focus, and the palette's own input has it while it is open.
@@ -42,14 +35,17 @@ export function buildEntries(
 ): Entry[] {
   const commands = listCommands(reg)
     .filter((c) => c.id !== PALETTE_COMMAND)
-    .map((c): Entry => ({
-      kind: 'command',
-      key: commandKey(c.id),
-      id: c.id,
-      title: c.title,
-      ...(c.arg ? { arg: c.arg } : {}),
-      disabled: commandIsEnabled(c) ? null : disabledReasonOf(c),
-    }));
+    .map((c): Entry => {
+      const arg = paletteArgOf(c.args);
+      return {
+        kind: 'command',
+        key: commandKey(c.id),
+        id: c.id,
+        title: c.title,
+        ...(arg ? { arg } : {}),
+        disabled: commandIsEnabled(c) ? null : disabledReasonOf(c),
+      };
+    });
   const params = paramRows(GLOBAL_PARAM_SOURCES, []).map((r): Entry => {
     const needsStage3 = STAGE3_NAMESPACES.some((p) => r.id.startsWith(p));
     return {

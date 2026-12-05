@@ -8,7 +8,7 @@
  * editor's notice strip (scene/scene-notice.ts), never a native dialog (background mode: nothing
  * may come to the front); "the write failed" is what the autosave recorded (`flushEditorScene`),
  * not `pending` (an edit made during the flush's round trip set it again). Plain data +
- * functions; the page's real controllers are wired in `useProjectCommands` (project-commands.ts).
+ * functions; the page's real controllers are wired in `startProjectCommands` (project-commands.ts).
  */
 import type { BrowseResult, FolderPlace } from '../../../shared/folder-browse';
 import type { ProjectApi } from '../../../shared/preload-api';
