@@ -15,13 +15,20 @@ import {
   type ViewCamera,
 } from './gizmo-math';
 import {
+  displayFarDepth,
   forwardOf,
+  FRUSTUM_CAP,
+  frustumHelpers,
   frustumLines,
+  ghostFrustumHelpers,
   HELPER,
+  HELPER_FILL_ALPHA,
   lightHelpers,
   pointRange,
   POINT_RANGE_IRRADIANCE,
+  projectPolygon,
   projectSegment,
+  viewEye,
 } from './helper-gizmos';
 
 const W = 800;
@@ -164,6 +171,104 @@ describe('Main Camera frustum (G402)', () => {
     expect(frustumLines(c2w, proj, true).every((s) => s.style === 'cameraLive' && !s.dashed)).toBe(
       true,
     );
+  });
+});
+
+describe('far side capped for display (SV02h)', () => {
+  it('displayFarDepth: the real far when it is within the cap', () => {
+    expect(displayFarDepth(0.5, 10, 20)).toBe(10);
+    expect(displayFarDepth(0.5, 100, null)).toBe(100);
+    expect(displayFarDepth(0.5, 100, Number.NaN)).toBe(100);
+  });
+  it('displayFarDepth: capped at viewMul x the view distance, never closer than nearMul x near', () => {
+    expect(displayFarDepth(0.5, 1000, 10)).toBeCloseTo(FRUSTUM_CAP.viewMul * 10, 9);
+    expect(displayFarDepth(0.5, 1000, 0)).toBeCloseTo(FRUSTUM_CAP.nearMul * 0.5, 9);
+    // the cap never pushes past the real far, never in front of the near plane
+    expect(displayFarDepth(0.5, 1, 0)).toBe(1);
+    expect(displayFarDepth(2, 1000, 0)).toBeGreaterThan(2);
+  });
+
+  const c2w = lookAtCameraToWorld([0, 0, 5], [0, 0, 0]);
+  const proj = perspectiveFov(60, 2, 0.5, 1000);
+  it('a far eye: the real far plane; a near eye: the far rectangle at the capped depth', () => {
+    const real = frustumHelpers(c2w, proj, 'camera', { eye: [0, 0, 5000] });
+    expect(real.farDepth).toBeCloseTo(1000, 3);
+    expect(real.capped).toBe(false);
+    const eye: V3 = [0, 4, 5]; // 4 m from the camera
+    const h = frustumHelpers(c2w, proj, 'camera', { eye });
+    expect(h.capped).toBe(true);
+    expect(h.farDepth).toBeCloseTo(FRUSTUM_CAP.viewMul * 4, 6);
+    const far = [1, 4, 7, 10].map((i) => h.lines[i]!);
+    for (const s of far) expect(s.a[2]).toBeCloseTo(5 - h.farDepth, 5);
+    // the near rectangle is the real one; the capped far corners stay on the real edges
+    const near = [0, 3, 6, 9].map((i) => h.lines[i]!.a);
+    for (const a of near) expect(a[2]).toBeCloseTo(4.5, 6);
+    const th = Math.tan(Math.PI / 6);
+    expect(Math.abs(h.lines[1]!.a[1])).toBeCloseTo(h.farDepth * th, 5);
+    expect(Math.abs(h.lines[1]!.a[0])).toBeCloseTo(h.farDepth * th * 2, 5);
+    // frustumLines with the same eye gives the same lines
+    expect(frustumLines(c2w, proj, false, false, eye)).toEqual(h.lines);
+  });
+  it('the near and far rectangles get a faint fill in the frustum style', () => {
+    const h = frustumHelpers(c2w, proj, 'cameraLive', { eye: [0, 4, 5] });
+    expect(h.fills).toHaveLength(2);
+    expect(h.fills.every((f) => f.style === 'cameraLive' && f.points.length === 4)).toBe(true);
+    expect(h.fills[0]!.points[0]![2]).toBeCloseTo(4.5, 6);
+    expect(h.fills[1]!.points[0]![2]).toBeCloseTo(5 - h.farDepth, 5);
+    expect(HELPER_FILL_ALPHA).toBeGreaterThan(0);
+    expect(HELPER_FILL_ALPHA).toBeLessThan(0.25);
+  });
+  it('ghost frustums follow the same rule (all dashed, ghost fills)', () => {
+    const g = ghostFrustumHelpers(c2w, proj, [0, 4, 5]);
+    expect(g.lines.every((l) => l.style === 'ghost' && l.dashed)).toBe(true);
+    expect(g.fills.map((f) => f.style)).toEqual(['ghost', 'ghost']);
+    expect(g.lines[1]!.a[2]).toBeCloseTo(5 - FRUSTUM_CAP.viewMul * 4, 5);
+  });
+  it('the Main Camera keeps its dashed far side when capped', () => {
+    const l = frustumLines(c2w, proj, false, true, [0, 4, 5]);
+    expect(l.filter((s) => s.dashed)).toHaveLength(4);
+    expect([1, 4, 7, 10].every((i) => l[i]!.dashed)).toBe(true);
+  });
+  it('viewEye: the Scene view camera position', () => {
+    const e = viewEye(vcOf([1, 2, 7]))!;
+    expect(e[0]).toBeCloseTo(1, 4);
+    expect(e[1]).toBeCloseTo(2, 4);
+    expect(e[2]).toBeCloseTo(7, 4);
+  });
+});
+
+describe('projectPolygon (SV02h)', () => {
+  const vc = vcOf([0, 0, 5]);
+  it('in front: every corner as projectPoint', () => {
+    const q: V3[] = [
+      [0, 0, 0],
+      [1, 0, 0],
+      [1, 1, 0],
+      [0, 1, 0],
+    ];
+    const s = projectPolygon(vc, q)!;
+    expect(s).toHaveLength(4);
+    const p = projectPoint(vc, [1, 1, 0])!;
+    expect(s[2]!.x).toBeCloseTo(p.x, 6);
+    expect(s[2]!.y).toBeCloseTo(p.y, 6);
+  });
+  it('crossing the eye plane: clipped (finite points); wholly behind: null', () => {
+    const q: V3[] = [
+      [-1, -1, 0],
+      [1, -1, 0],
+      [1, -1, 10],
+      [-1, -1, 10],
+    ];
+    const s = projectPolygon(vc, q)!;
+    expect(s.length).toBeGreaterThanOrEqual(3);
+    expect(s.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true);
+    expect(
+      projectPolygon(vc, [
+        [0, 0, 6],
+        [1, 0, 6],
+        [1, 1, 8],
+      ]),
+    ).toBeNull();
   });
 });
 

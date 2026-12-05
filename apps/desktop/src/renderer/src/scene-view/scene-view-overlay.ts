@@ -157,6 +157,8 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
       rotate: engineGizmos ? null : rotate,
       // SV02b: with the development flag the engine draws the light / camera helpers
       helpers: engineGizmos ? [] : helpers,
+      // SV02h: the frustums' plane fills (the engine draws them with the flag on)
+      fills: engineGizmos ? [] : parts.helperFills,
       // SV02c: with the development flag the engine draws the icons (hit-testing stays here)
       icons: engineGizmos ? [] : icons,
       selected: id,
