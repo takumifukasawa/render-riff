@@ -158,6 +158,16 @@ export type EngineCommand =
    * frame port (the SC08 transport). Sent on every change and on every new link.
    */
   | { type: 'gameTab.set'; open: boolean; width: number; height: number }
+  /**
+   * GV01 (decision 0020 + addendum): the Game view tab's size menu. `render` null = the default
+   * entry (the output's frame is copied); otherwise, while the tab is open, the output renders the
+   * Main Camera a second time at this size (`exact`: exactly; else this aspect within the
+   * render preset) for the tab only. Sent on change and on every new link.
+   */
+  | {
+      type: 'gameTab.preview';
+      render: { width: number; height: number; exact: boolean } | null;
+    }
   /** Scene view: post on / off, resolution scale, rate divisor (invalid values are ignored). */
   | { type: 'scene.settings'; settings: Partial<SceneViewSettings> }
   /**

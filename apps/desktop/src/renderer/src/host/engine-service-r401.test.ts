@@ -29,6 +29,7 @@ vi.mock('../stage3/stage3-runtime', () => ({
       input: () => {},
       setGameMonitor: () => {},
       setSceneSurfaces: () => {},
+      setGameTabSurface: () => {},
       sceneInput: () => {},
       setSceneSettings: () => {},
       boostScene: () => {},

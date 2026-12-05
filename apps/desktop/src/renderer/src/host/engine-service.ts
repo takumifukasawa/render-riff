@@ -91,6 +91,8 @@ import {
   linkGameTabOutput,
   offerGameTabOutput,
   setGameTabOutput,
+  setPreviewGameTabOutput,
+  type GameTabOutputOptions,
   statsGameTabOutput,
   type GameTabOutputStats,
 } from './game-tab-output';
@@ -135,7 +137,7 @@ import {
   type SceneTabOutputOptions,
   type SceneTabOutputStats,
 } from './scene-tab-output';
-import { resetFrameSender, type FrameSenderOptions, type PortLike } from './scene-tab-stream';
+import { resetFrameSender, type PortLike } from './scene-tab-stream';
 import {
   gizmosSettingSceneViewPartsOutput,
   setStateSceneViewPartsOutput,
@@ -229,7 +231,7 @@ export interface EngineServiceDeps {
   /** SC08: scene tab canvas / snapshot (tests); default this page's document, createImageBitmap. */
   sceneTab?: SceneTabOutputOptions;
   /** P404: Game view tab snapshot (tests); default createImageBitmap. */
-  gameTab?: FrameSenderOptions;
+  gameTab?: GameTabOutputOptions;
   /** Monitor window opener (tests); default host/monitor-windows.ts on this page. */
   openMonitor?: (
     name: MonitorName,
@@ -929,9 +931,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     partsSource: () => ({ doc: sceneMirror, registry: appSceneRegistry, playing }),
   });
   const syncScene = () => runtime?.setSceneSurfaces({ tab: sceneTab.surface });
+  // GV01: set once the Game view tab output exists (below)
+  let syncGameTab: () => void = () => {};
   const syncMonitors = () => {
     runtime?.setGameMonitor(canvasOutputSurfaces(d.surfaces, 'gameMonitor'));
     syncScene();
+    syncGameTab();
   };
   const syncStage3 = () => {
     const canvas = canvasOutputSurfaces(d.surfaces, 'stage3');
@@ -1185,10 +1190,15 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     }
   });
   // P404 PIE: the Game view tab streams the picture the output renders anyway (stage 3 when open)
+  // GV01: a Game view size of another aspect = a second Main Camera render while the tab is open
   const gameTab = createGameTabOutput(d.gameTab);
-  endpoint.onCommand('gameTab.set', ({ open, width, height }) =>
-    setGameTabOutput(gameTab, open, width, height),
-  );
+  syncGameTab = () => runtime?.setGameTabSurface(gameTab.surface);
+  endpoint.onCommand('gameTab.set', ({ open, width, height }) => {
+    if (setGameTabOutput(gameTab, open, width, height)) syncGameTab();
+  });
+  endpoint.onCommand('gameTab.preview', ({ render }) => {
+    if (setPreviewGameTabOutput(gameTab, render)) syncGameTab();
+  });
   onEveryGraphFrameRenderHost(d.host, () => {
     if (!gameTab.open) return;
     offerGameTabOutput(
@@ -1387,7 +1397,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
     playing: () => playing,
-    linkGameTab: (port) => linkGameTabOutput(gameTab, port),
+    linkGameTab: (port) => {
+      if (linkGameTabOutput(gameTab, port)) syncGameTab();
+    },
     gameTab: () => statsGameTabOutput(gameTab),
     sceneTab: () => statsSceneTabOutput(sceneTab),
     sdfMaps: () => (sdfMaps ? statsSdfMaps(sdfMaps) : null),

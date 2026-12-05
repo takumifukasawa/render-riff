@@ -69,6 +69,7 @@ import {
 import { createAppVfxLayer } from './vfx/vfx-layer';
 import { applyStage3Input } from './view/input';
 import type { SceneSurfaces, SceneViewSettings } from './view/scene-view';
+import type { GameTabSurface } from './view/game-tab-view';
 import {
   createStage3View,
   orientationModeStage3View,
@@ -76,6 +77,7 @@ import {
   startStage3View,
   setMonitorCanvasStage3View,
   setSceneSurfacesStage3View,
+  setGameTabSurfaceStage3View,
   actStage3View,
   gameInputStage3View,
   sceneStage3View,
@@ -147,6 +149,11 @@ export interface Stage3Runtime {
    * monitor window); none = closed (removed from the graph).
    */
   setSceneSurfaces(surfaces: SceneSurfaces): void;
+  /**
+   * GV01: the Game view tab's preview surface (a second Main Camera render at the tab's chosen
+   * size, decision 0020 addendum); null = none (the tab copies the output canvas).
+   */
+  setGameTabSurface(surface: GameTabSurface | null): void;
   /** Input from the scene tab / monitor (protocol `scene.input`): its camera, and C / B / O. */
   sceneInput(i: Stage3Input): void;
   setSceneSettings(s: SceneViewSettings): void;
@@ -342,6 +349,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       ),
     setGameMonitor: (canvas) => setMonitorCanvasStage3View(c, canvas),
     setSceneSurfaces: (surfaces) => setSceneSurfacesStage3View(c, surfaces, d.sceneSettings?.()),
+    setGameTabSurface: (surface) => setGameTabSurfaceStage3View(c, surface),
     sceneInput: (i) => {
       if (i.kind === 'action') actStage3View(c, i.action);
       else sceneStage3View(c)?.input(i);
