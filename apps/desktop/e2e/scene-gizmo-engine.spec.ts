@@ -8,6 +8,8 @@
 //  - SV02g: the Scale tool's cube-tipped axis handles and centre cube likewise (the cube tips at
 //    the hit-tested axis ends, hovered yellow), and an axis drag scales that axis only, one undo
 //    step;
+//  - SV02i: the Rotate tool's faint free-rotate disc inside the rings (yellower when hovered); a
+//    drag on it rotates, one undo step;
 //  - the game view (= Game view tab and output) never shows it;
 //  - during a drag the gizmo and the object are in the same frame (one read of the picture: the
 //    gizmo's origin ball stays on the cube's centre while both move).
@@ -311,6 +313,35 @@ test('SV02d: engine-drawn solid gizmo where the editor hit-tests, Scene view onl
       expect(d!).toBeLessThan(TOL);
       expect((await overlayPx(editor, pt))[3]).toBe(0);
     }
+
+    // --- SV02i free rotate: the faint disc inside the rings, yellower when hovered; a drag on it
+    // rotates (one undo step) -----------------------------------------------------------------------
+    const rf = h.rf!;
+    expect((await overlayPx(editor, rf))[3]).toBe(0);
+    await editor.mouse.move(rf.x + 400, rf.y + 250);
+    await expect.poll(async () => (await gizmo(editor)).hover).toBeNull();
+    await page.waitForTimeout(500);
+    const cold = (await nearest(page, 'scene', toRender(rf), r, colour('active')))!;
+    await editor.mouse.move(rf.x, rf.y);
+    await expect.poll(async () => (await gizmo(editor)).hover).toBe('rf');
+    await expect
+      .poll(async () => (await nearest(page, 'scene', toRender(rf), r, colour('active')))!, {
+        timeout: 15_000,
+      })
+      .toBeLessThan(cold - 0.02);
+    console.log(`[sv02i] disc yellow distance cold ${cold}`);
+    const rOf = async () =>
+      (await sceneState(editor))!.scene.entities.find((e) => e.id === 'sv02d-cube')!.transform.r;
+    const rStart = await rOf();
+    const rDepth = (await sceneState(editor))!.undoDepth!;
+    await editor.mouse.down();
+    for (let i = 1; i <= 6; i++) await editor.mouse.move(rf.x + 6 * i, rf.y + 5 * i);
+    await editor.mouse.up();
+    await expect.poll(rOf).not.toEqual(rStart);
+    console.log(`[sv02i] r after the free drag ${JSON.stringify(await rOf())}`);
+    expect((await sceneState(editor))!.undoDepth).toBe(rDepth + 1);
+    expect(await editor.evaluate(() => window.__renderRiffTest!.scene!.undo!())).toBe(true);
+    await expect.poll(rOf).toEqual(rStart);
 
     // --- SV02g scale tool: cube tips + centre cube where the editor hit-tests them --------------
     await editor.getByTestId('scene-view-tool-scale').click();
