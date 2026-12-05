@@ -28,10 +28,24 @@ export type SceneViewPartsOutput = {
   /** States received / frames computed (tests, hooks). */
   states: number;
   frames: number;
+  /** SV02R: frames that reused the last lists (nothing they depend on changed). */
+  reused: number;
+  /** What `parts` was computed from (null: nothing yet). */
+  key: PartsKey | null;
+};
+
+type PartsKey = {
+  state: SceneViewEditorState;
+  scene: Scene;
+  runtime: Scene;
+  revision: number | undefined;
+  registry: SceneRegistry;
+  playing: boolean;
+  camera: SceneFrameCamera | null;
 };
 
 export function createSceneViewPartsOutput(): SceneViewPartsOutput {
-  return { state: null, parts: null, states: 0, frames: 0 };
+  return { state: null, parts: null, states: 0, frames: 0, reused: 0, key: null };
 }
 
 /** `sceneView.state` off the port (untrusted). Returns false when it was refused. */
@@ -61,10 +75,12 @@ export function gizmosSettingSceneViewPartsOutput(
 export function linkSceneViewPartsOutput(o: SceneViewPartsOutput): void {
   o.state = null;
   o.parts = null;
+  o.key = null;
 }
 
 export type SceneViewPartsFrame = {
-  doc: { scene: Scene; runtime: Scene };
+  /** `revision` (scene-mirror.ts): bumped on every change (the memo key with the two layers). */
+  doc: { scene: Scene; runtime: Scene; revision?: number };
   registry: SceneRegistry;
   playing: boolean;
   camera: SceneFrameCamera | null;
@@ -76,6 +92,31 @@ export function frameSceneViewPartsOutput(
   f: SceneViewPartsFrame,
 ): SceneViewParts | null {
   if (!o.state) return null;
+  // SV02R: a still frame (same state, document, Play state and camera) reuses the last lists
+  const k = o.key;
+  if (
+    o.parts &&
+    k &&
+    k.state === o.state &&
+    k.scene === f.doc.scene &&
+    k.runtime === f.doc.runtime &&
+    k.revision === f.doc.revision &&
+    k.registry === f.registry &&
+    k.playing === f.playing &&
+    sameFrameCamera(k.camera, f.camera)
+  ) {
+    o.reused++;
+    return o.parts;
+  }
+  o.key = {
+    state: o.state,
+    scene: f.doc.scene,
+    runtime: f.doc.runtime,
+    revision: f.doc.revision,
+    registry: f.registry,
+    playing: f.playing,
+    camera: f.camera,
+  };
   o.parts = sceneViewPartsOf({
     scene: f.doc.scene,
     runtime: f.doc.runtime,
@@ -86,4 +127,30 @@ export function frameSceneViewPartsOutput(
   });
   o.frames++;
   return o.parts;
+}
+
+const sameNums = (a: readonly number[], b: readonly number[]): boolean =>
+  a.length === b.length && a.every((x, k) => x === b[k]);
+
+/** Same picture camera and same virtual cameras (the seq counters do not change the parts). */
+export function sameFrameCamera(a: SceneFrameCamera | null, b: SceneFrameCamera | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.width !== b.width || a.height !== b.height) return false;
+  if (!sameNums(a.view, b.view) || !sameNums(a.proj, b.proj)) return false;
+  const ca = a.cameras ?? [];
+  const cb = b.cameras ?? [];
+  return (
+    ca.length === cb.length &&
+    ca.every((x, k) => {
+      const y = cb[k]!;
+      return (
+        x.id === y.id &&
+        x.live === y.live &&
+        x.main === y.main &&
+        sameNums(x.c2w, y.c2w) &&
+        sameNums(x.proj, y.proj)
+      );
+    })
+  );
 }

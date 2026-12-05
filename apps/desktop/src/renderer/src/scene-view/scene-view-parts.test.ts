@@ -372,3 +372,25 @@ describe('Gizmos has one source: the editor state (SV02R)', () => {
     expect(gizmosSettingSceneViewPartsOutput(o, { gizmos: false })).toEqual({ gizmos: true });
   });
 });
+
+describe('the output reuses a still frame (SV02R)', () => {
+  it('same state, document, Play state and camera: the last lists, not recomputed', () => {
+    const o = createSceneViewPartsOutput();
+    const doc = { scene: testScene(), runtime: EMPTY, revision: 1 };
+    setStateSceneViewPartsOutput(o, state());
+    const f = () => ({ doc, registry: r, playing: false, camera: structuredClone(frame()) });
+    const first = frameSceneViewPartsOutput(o, f());
+    expect(frameSceneViewPartsOutput(o, f())).toBe(first);
+    expect(o.frames).toBe(1);
+    expect(o.reused).toBe(1);
+    // a moved camera, a document change, a new state: recomputed
+    const moved = f();
+    moved.camera.view = moved.camera.view.map((x, k) => (k === 12 ? x + 1 : x));
+    expect(frameSceneViewPartsOutput(o, moved)).not.toBe(first);
+    doc.revision = 2;
+    frameSceneViewPartsOutput(o, moved);
+    setStateSceneViewPartsOutput(o, state({ tool: 'rotate' }));
+    frameSceneViewPartsOutput(o, moved);
+    expect(o.frames).toBe(4);
+  });
+});
