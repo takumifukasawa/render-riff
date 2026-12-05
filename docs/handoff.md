@@ -24,7 +24,7 @@
 1. **push**: ユーザーが `push-gate.sh --stamp` → `! git push`。その後、計画を `plans/completed/` へ移す。
 2. **SV02 の後始末（1 タスク）**: Window > Scene Monitor Window を消す（ユーザー 2026-12-05、0018 Q152 改訂）＋ビューポートだけの変更で `selected` を送り直さない（tech-debt）。
 3. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
-4. 後で決める: HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ。native wgpu は別セッションで扱う。
+4. 後で決める: 見た目の調整（ユーザー 2026-12-05: 後でやる。Storybook は入れず、0017 の design reference page + `vj-tokens.css` で値を詰める）、HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ。native wgpu は別セッションで扱う。
 
 ## 未確定事項（人間の判断待ち）
 
