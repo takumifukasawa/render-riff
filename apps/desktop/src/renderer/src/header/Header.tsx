@@ -75,6 +75,32 @@ type ChipSpec = {
 };
 
 /**
+ * HDR01 (decision 0013 addendum 2026-12-05): a Play / Standalone / Stop label that shrinks to its
+ * icon in a narrow header (kit.css container query). A label that starts with a glyph ("▶ Play")
+ * keeps it as the icon; one without ("Standalone") gets `icon`, shown only when narrow.
+ */
+function PlayButtonLabel({ label, icon }: { label: string; icon?: string }) {
+  const m = /^(\S)\s+(.+)$/u.exec(label);
+  if (m && !icon)
+    return (
+      <>
+        <span className="rr-header-btn-icon" aria-hidden>
+          {m[1]}
+        </span>
+        <span className="rr-header-btn-name">{` ${m[2]}`}</span>
+      </>
+    );
+  return (
+    <>
+      <span className="rr-header-btn-icon" data-narrow aria-hidden>
+        {icon}
+      </span>
+      <span className="rr-header-btn-name">{label}</span>
+    </>
+  );
+}
+
+/**
  * One status chip for the ChipRow: the full text, or just its label (UI12) with the state colour;
  * the invisible copy (`measuring`) has no test id, tooltip or action.
  */
@@ -127,7 +153,7 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
   const black = panic === 'blackout';
   // UI12 (decision 0017 Q137): the bar never wraps and its height is fixed; the status chips
   // shorten, then go into a More menu (kit ChipRow) when the transport buttons leave too little room
-  // (title / project / scene name truncate last)
+  // (HDR01: the project / scene names give way first; Play / Standalone / Stop shrink to icons)
   // U08: what feeds the frames (picked in the Source panel); U09: opens that panel
   // (data text: a fixed slot for the disabled pass names; P404: the Play state in text)
   const chips: ChipSpec[] = [
@@ -210,29 +236,32 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
           <Button
             size={size}
             data-testid="header-play"
+            aria-label={PLAY_LABELS.play}
             aria-pressed={playing && play.target === 'pie'}
             tip={`${PLAY_TITLES.toggle} (Cmd/Ctrl+P)`}
             onClick={run(playing ? PLAY_COMMANDS.stop : PLAY_COMMANDS.toggle)}
           >
-            {PLAY_LABELS.play}
+            <PlayButtonLabel label={PLAY_LABELS.play} />
           </Button>
           <Button
             size={size}
             data-testid="header-standalone"
+            aria-label={PLAY_LABELS.standalone}
             aria-pressed={playing && play.target === 'standalone'}
             tip={`${PLAY_TITLES.standalone} (Cmd/Ctrl+Alt+P)`}
             onClick={run(PLAY_COMMANDS.standalone)}
           >
-            {PLAY_LABELS.standalone}
+            <PlayButtonLabel label={PLAY_LABELS.standalone} icon="⧉" />
           </Button>
           <Button
             size={size}
             data-testid="header-stop"
+            aria-label={PLAY_LABELS.stop}
             disabled={!playing}
             tip={`${PLAY_TITLES.stop} (Cmd/Ctrl+P)`}
             onClick={run(PLAY_COMMANDS.stop)}
           >
-            {PLAY_LABELS.stop}
+            <PlayButtonLabel label={PLAY_LABELS.stop} />
           </Button>
           {/* C403: Restart (decision 0015 Q97), the same command as Mod+Alt+R / the palette / MIDI */}
           <Button
