@@ -79,7 +79,8 @@ Entries below use one heading per item (date + title).
 - 2026-12-04 (SV02a task check, load average 6-10, nothing else rendering by `ps`): window-split A11 (200 ms editor long task) failed once in the full e2e and passed 3/3 alone. Same category; no app change.
 - Not individually reproduced (passed in the quiet full run, no isolation leak found by reading): scene-gizmos G401 / G402, frame-debugger D401, sdf T416, stage3 T421, stage3-panel, grade A7, hud "toggle a lane", project-picker. They stay on the watch list; classify with `ps -axo command | grep user-data-dir=` first.
 
-## 2026-12-01 Gizmo handle leads the drawn object by about one frame (RF02)
+## 2026-12-01 Gizmo handle leads the drawn object by about one frame (RF02) — 返済済 (SV02)
+- Repaid by SV02 (2026-12-05): the engine draws the gizmo and the object in the same Scene view frame (the output computes the parts in the helper pass's prepare with the frame's own camera and scene mirror, `host/scene-view-parts-output.ts`; the editor's 2D overlay was removed in SV02f). The boost note below (behaviour-driven actors at the divisor) is still open.
 - After RF02 the Scene view renders every frame during an edit, so the object follows the gizmo within ~1.4 output vsyncs (11.5 ms at 120 Hz). The editor's overlay is still positioned from the doc, the picture is the output's last frame: at a fast drag they differ by that frame. Option (not done, wait for the user's look): position the handle from the pose the shown frame has (`SceneFrameCamera.docSeq` is already on every frame). Also open: boost covers `sceneDoc.ops` and `scene.input` only; a behaviour-driven actor still moves at the divisor.
 
 ## 2026-12-01 Editor panels during a drag (RF04)
