@@ -2,7 +2,7 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-04
+最終更新: 2026-12-05
 
 ## いま何をしているか（1〜3 行）
 
@@ -14,15 +14,15 @@
 |---|---|---|
 | 段階1〜3 | 完了・push 済み（main） | plans/completed/ |
 | 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）、SV02（進行中） | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
-| push | daed55d まで push 済み。その後の SV02 計画・SV02a・docs は未 push | `git log --oneline origin/stage4..HEAD` |
-| SV02 | SV02a 済み（587f7fa、フラグ `RENDER_RIFF_ENGINE_GIZMOS=1`、まだ何も描かない）。次は SV02b（ユーザーの合図待ち） | plans/active/sv02-engine-drawn-gizmo.md、`bash .harness/bin/harness eta`、`.harness/state/progress.json` |
+| push | daed55d まで push 済み。SV02 一式は未 push（`--full` は 42f173b で 22 pass / 2 fail = 未追跡の tasks.json と SC04 の不安定、tech-debt） | `git log --oneline origin/stage4..HEAD` |
+| SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/active/sv02-engine-drawn-gizmo.md |
 | harness | 2.3.1。pre-commit の入口をコミット済み。実装後の検査は `harness check --since auto` | `bash .harness/bin/harness status` / `doctor` |
 | プロジェクトのスキル | `worktree-task` / `dev-run`（`scripts/agent/`）。汎用版は agent-skills の PR #2（`parallel-worktree-task` / `skill-candidates-from-logs`、レビュー待ち） | `.agents/skills/`、docs/README.md |
 
 ## NEXT（依存順）
 
-1. **SV02**（0018 K、2026-12-04 着手）: エンジンがギズモ・グリッド・選択の輪郭・ヘルパー・アイコンを今の配置のまま Scene view の絵に描く。計画 [plans/active/sv02-engine-drawn-gizmo.md](plans/active/sv02-engine-drawn-gizmo.md)（SV02a-f、task-orchestrate、`.harness/state/`）。SV02a-d 済み・目視済み（2026-12-05）。順番は SV02h（視錐台）→ SV02g（Scale）→ SV02i（自由回転、着手前に確認）→ SV02e → SV02f。WS01（ヘッダーのレイアウトのタブ + Scene view が隠れたあと戻らない不具合の修正）と PNL01 は取り込み済み。header.spec の失敗（tech-debt 2026-12-05）は HDR01 で直す。ユーザーの「続けて」で起こす。SV02b / d / e の後にユーザーの目視。指示の共通部分は `.harness/state/instructions/sv02-common.txt`。
-2. push: SV02 の区切り（または頼まれたとき）に `harness check --full` → ユーザーが `push-gate.sh --stamp` → `! git push`。
+1. **push**: ユーザーが `push-gate.sh --stamp` → `! git push`。その後、計画を `plans/completed/` へ移す。
+2. **SV02 の後始末（1 タスク）**: Window > Scene Monitor Window を消す（ユーザー 2026-12-05、0018 Q152 改訂）＋ビューポートだけの変更で `selected` を送り直さない（tech-debt）。
 3. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
 4. 後で決める: HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ。native wgpu は別セッションで扱う。
 

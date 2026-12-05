@@ -90,3 +90,9 @@ Entries below use one heading per item (date + title).
 
 ## 2026-12-05 header.spec "status chips show text in both layouts" fails (found in the WS01 check) — 返済済 (HDR01)
 - Fails run alone at ee98394, before WS01 (2026-12-05, `npm run test:e2e -w @render-riff/desktop -- header.spec.ts`), and in WS01's full task check: at the e2e window width (1280 px) the header already shortens the status chips, so `toHaveText` misses. It went unseen because the per-task `--since` runs select related e2e specs and no recent task touched the header. U09 / F411 reportedly also fail alone (WS01 report, not re-run by the orchestrator). WS01's layout tabs take more header width, so this has to be fixed in the header layout, not by widening the test window or loosening the expectation unless the user decides the chips may shorten at 1280 px. Task HDR01 (next after the SV02 look checks).
+
+## 2026-12-05 SC04 move-gizmo e2e is intermittent
+- Failed in `harness check --full` on 42f173b and once run alone, then passed 3 times alone (`npx playwright test e2e/scene-gizmo.spec.ts -g SC04`, load ~7). Error: `expect(received).not.toBe(expected)`. Next time it fails, keep the error-context and look at which step (pick / drag / snap / orbit) reads a stale value.
+
+## 2026-12-05 The Scene view state resends `selected` on viewport-only changes
+- scene-view-state-sender.ts sends the whole editor state (incl. the `selected` array) on every ResizeObserver tick. Small today; fix with the Scene Monitor removal task (user 2026-12-05).

@@ -18,3 +18,5 @@ In task-orchestrate the orchestrator judges "done" from its own check run, not f
 
 ## Revisit when
 An implementer's reported e2e result turns out wrong (a failure the orchestrator would have caught): then go back to the full re-run.
+
+Upstreamed to agent-harness as its decision 0018 (PR #13, merged 2026-12-05); render-riff runs it via `harness update` (c621b7f).

@@ -102,7 +102,7 @@ Rejected outright:
 - **Q149 Order.** Recommended: **SV02 (engine-drawn passes in today's layout) first**, then the worker inside the output window (SV03), then the move (SV04). Each step is shippable and measurable.
 - **Q150 Game view tab.** Recommended: **a direct view canvas of the same engine** (no stream), like the Scene view.
 - **Q151 Late encode.** B is one frame behind the mouse as measured; encoding a few ms after the tick brings it to about 1.2 vsync, at the cost of GPU slack. Make it automatic (from the last frames' GPU time) with a setting to turn it off? Recommended: **automatic, default on for the Scene view only while dragging / piloting**. The output keeps encoding at the tick.
-- **Q152 Monitor windows.** Recommended: **keep Window > Scene Monitor Window**, as a child window of the editor rendered by the engine worker.
+- **Q152 Monitor windows.** Recommended: **keep Window > Scene Monitor Window**, as a child window of the editor rendered by the engine worker. **Superseded (user, 2026-12-05): remove the Scene Monitor Window.** It predates the Scene view dock tab (0011 #4, SC08) and only duplicates it; after SV02 it also mirrors the tab's gizmo / outline only while the tab is open. Rejected: keep it (a second-display view is its only unique use, not needed now).
 
 ## Rejected (so far)
 - A as the final layout: editor long tasks drop output frames (spike SV01: 80 fps, 50 intervals over 2 vsync with 50 ms long tasks), and the same for 7 ms React commits at 60 Hz pacing in one run.
