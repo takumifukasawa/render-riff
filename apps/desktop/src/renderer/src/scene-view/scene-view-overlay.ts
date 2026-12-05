@@ -39,6 +39,7 @@ import { drawOverlay } from './gizmo-draw';
 import { hitGizmo, pickEntity } from './gizmo-math';
 import {
   beginGizmoMove,
+  beginGizmoFreeRotate,
   beginGizmoRotate,
   beginGizmoScale,
   gizmoTargetOf,
@@ -51,7 +52,8 @@ import { getPlayController } from '../play/play-boot';
 import { isPlaying } from '../play/play-mode';
 import { framePilot, navPilot, scenePilot, stopPilot, subscribePilot } from './pilot';
 import { getAppPilot } from './pilot-boot';
-import { hitRing, isRingHandle } from './rotate-math';
+import { isRingHandle } from './rotate-math';
+import { hitRotate, isFreeHandle } from './free-rotate-math';
 import { hitScale, isScaleHandle } from './scale-math';
 import { sendSceneInput } from './scene-input';
 import { hitIcon } from './scene-icons';
@@ -179,7 +181,7 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     send: sendSceneInput,
     hit: (at) => {
       if (gizmoView.locked) return null; // C402: a press goes to the icons / meshes
-      if (gizmoView.rotate) return hitRing(gizmoView.rotate, at);
+      if (gizmoView.rotate) return hitRotate(gizmoView.rotate, at);
       if (gizmoView.scale) return hitScale(gizmoView.scale, at);
       return gizmoView.layout ? hitGizmo(gizmoView.layout, at) : null;
     },
@@ -195,6 +197,10 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
       if (!t) return null;
       if (isScaleHandle(handle))
         return gizmoView.scale ? beginGizmoScale(s, t, gizmoView.scale, handle, at) : null;
+      if (isFreeHandle(handle)) {
+        const sp = gizmoView.rotate?.sphere;
+        return sp ? beginGizmoFreeRotate(s, t, sp, ray, worlds) : null;
+      }
       if (!isRingHandle(handle)) return beginGizmoMove(s, t, handle, ray, worlds);
       const ring = gizmoView.rotate?.rings.find((x) => x.handle === handle);
       return ring && gizmoView.vc

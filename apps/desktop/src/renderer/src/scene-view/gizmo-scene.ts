@@ -33,6 +33,12 @@ import {
   type RingLayout,
 } from './rotate-math';
 
+import {
+  beginFreeRotate,
+  dragFreeRotate,
+  type FreeHandle,
+  type FreeSphere,
+} from './free-rotate-math';
 import { beginScaleDrag, dragScale, type ScaleHandle, type ScaleLayout } from './scale-math';
 
 export {
@@ -70,7 +76,7 @@ export function localMove(
 }
 
 export type GizmoMove = {
-  readonly handle: Handle | RingHandle | ScaleHandle;
+  readonly handle: Handle | RingHandle | FreeHandle | ScaleHandle;
   /**
    * A new pointer ray (+ its screen point): moves / rotates the entity live (no-op when the ray
    * misses the axis / plane / ring plane). `snap` non-null = Cmd held.
@@ -185,6 +191,41 @@ export function beginGizmoScale(
       if (!moved && s.every((v, i) => Math.abs(v - startLocal[i]!) < 1e-12)) return;
       moved = true;
       vd.update(s);
+    },
+    end: () => (moved ? vd.end() : vd.cancel()),
+    cancel: () => vd.cancel(),
+  };
+}
+
+/**
+ * SV02i: start a free (trackball) rotate of `target` from the sphere inside the axis rings (null:
+ * degenerate ray, or the entity is not authored). Same transaction as a ring drag (`transform.r`,
+ * one undo step on release, Escape restores); the rotation is about the entity's origin. No snap.
+ */
+export function beginGizmoFreeRotate(
+  store: EditorScene,
+  target: GizmoTarget,
+  sphere: FreeSphere,
+  ray: Ray,
+  worlds: Map<string, Mat4>,
+): GizmoMove | null {
+  const e = store.doc.scene.entities.find((x) => x.id === target.id);
+  if (!e) return null;
+  const drag = beginFreeRotate(target.position, sphere.radius, ray);
+  if (!drag) return null;
+  const parentWorld = e.parent === null ? null : (worlds.get(e.parent) ?? null);
+  const startLocal = [...e.transform.r];
+  const vd = beginValueDrag(store, target.id, ['transform', 'r'], 'Rotate');
+  if (!vd) return null;
+  let moved = false;
+  return {
+    handle: 'rf',
+    update: (r) => {
+      const q = dragFreeRotate(drag, r);
+      if (!q || q.some((v) => !Number.isFinite(v))) return;
+      if (!moved && Math.abs(q[3]) > 1 - 1e-15) return;
+      moved = true;
+      vd.update(rotateLocal(parentWorld, startLocal, q));
     },
     end: () => (moved ? vd.end() : vd.cancel()),
     cancel: () => vd.cancel(),

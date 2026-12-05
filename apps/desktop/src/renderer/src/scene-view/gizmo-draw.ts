@@ -28,6 +28,7 @@ import {
   type HelperStyle,
 } from './helper-gizmos';
 import type { RotateLayout } from './rotate-math';
+import { FREE_ROTATE } from './free-rotate-math';
 import { SCALE, type ScaleLayout } from './scale-math';
 import { SCENE_ICON, type IconLayout } from './scene-icons';
 import { GHOST_ALPHA } from './scene-view-parts';
@@ -189,7 +190,23 @@ function icon(g: CanvasRenderingContext2D, l: IconLayout, selected: boolean) {
   g.restore();
 }
 
+/** SV02i: the faint free-rotate disc (the sphere's outline, as hit-tested), brighter when hot. */
+function freeSphereHint(g: CanvasRenderingContext2D, rot: RotateLayout, o: OverlayScene) {
+  const s = rot.sphere;
+  if (!s || (o.active && o.active !== 'rf')) return;
+  const hot = !o.locked && (o.active === 'rf' || (o.active === null && o.hover === 'rf'));
+  g.save();
+  g.globalAlpha = hot ? FREE_ROTATE.fillHot : FREE_ROTATE.fill;
+  g.fillStyle = o.locked ? GIZMO_COLORS.locked : hot ? GIZMO_COLORS.active : GIZMO_COLORS.view;
+  g.beginPath();
+  s.outline.forEach((p, i) => (i === 0 ? g.moveTo(p.x, p.y) : g.lineTo(p.x, p.y)));
+  g.closePath();
+  g.fill();
+  g.restore();
+}
+
 function rings(g: CanvasRenderingContext2D, rot: RotateLayout, o: OverlayScene) {
+  freeSphereHint(g, rot, o);
   for (const r of rot.rings) {
     if (o.active && o.active !== r.handle) continue;
     const hot = o.active === r.handle || (o.active === null && o.hover === r.handle);

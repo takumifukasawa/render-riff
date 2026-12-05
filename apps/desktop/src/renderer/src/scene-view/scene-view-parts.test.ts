@@ -245,6 +245,16 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     expect(ed.selected).toEqual([ids.mainCamera, 'cube']);
   });
 
+  it('SV02i: the Rotate tool carries the free-rotate sphere; hover rf survives the port', () => {
+    const scene = testScene();
+    const s = state({ selected: ['cube'], tool: 'rotate', hover: 'rf', active: null });
+    expect(readSceneViewEditorState(s)).toEqual(s);
+    const ed = editorParts(scene, s, false);
+    expect(outputParts(scene, s, false)).toEqual(ed);
+    expect(ed.gizmo).toMatchObject({ tool: 'rotate', hover: 'rf' });
+    expect(ed.rotate?.sphere?.outline.length).toBeGreaterThan(0);
+  });
+
   it('the piloted actor gets no frustum, icon, helper or gizmo', () => {
     const scene = testScene();
     const s = state({ selected: ['vc'], piloted: 'vc' });

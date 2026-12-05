@@ -53,6 +53,7 @@ import {
   type HelperStyle,
 } from './helper-gizmos';
 import { rotateLayout, type RotateLayout } from './rotate-math';
+import { FREE_HANDLE, withFreeSphere } from './free-rotate-math';
 import { SCALE_HANDLES, scaleLayout, type ScaleLayout } from './scale-math';
 import { iconLayouts, sceneIconsOf, type IconLayout, type SceneIcon } from './scene-icons';
 
@@ -248,8 +249,11 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
   let scaleL: ScaleLayout | null = null;
   // SV02g: a scale is always along the entity's own axes (Unity / UE), whatever World / Local says
   const basis = t && state.tool === 'scale' ? gizmoBasis(t.world, 'local') : t?.basis;
-  if (t && state.tool === 'rotate') rotate = rotateLayout(vc, t.position, t.basis);
-  else if (t && state.tool === 'scale') scaleL = scaleLayout(vc, t.position, basis!);
+  if (t && state.tool === 'rotate') {
+    const r = rotateLayout(vc, t.position, t.basis);
+    // SV02i: + the free-rotate sphere inside the axis rings
+    rotate = r && withFreeSphere(vc, r, t.position);
+  } else if (t && state.tool === 'scale') scaleL = scaleLayout(vc, t.position, basis!);
   else if (t) layout = gizmoLayout(vc, t.position, t.basis);
   // C402: the Main Camera while a Live shot drives it: greyed, not draggable, with the note
   const locked = t ? liveLockNote(scene, registry, t.id) : null;
@@ -343,6 +347,7 @@ const HANDLES: ReadonlySet<string> = new Set([
   'ry',
   'rz',
   'rv',
+  FREE_HANDLE,
   ...SCALE_HANDLES,
 ]);
 const handleOf = (v: unknown): ToolHandle | null =>

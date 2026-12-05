@@ -35,6 +35,7 @@ import {
   type V3,
   type ViewCamera,
 } from './gizmo-math';
+import type { FreeSphere } from './free-rotate-math';
 
 export type RingHandle = 'rx' | 'ry' | 'rz' | 'rv';
 export const RING_HANDLES: readonly RingHandle[] = ['rx', 'ry', 'rz', 'rv'];
@@ -73,6 +74,8 @@ export type RotateLayout = {
   /** World radius of the axis rings. */
   worldRadius: number;
   rings: RingLayout[];
+  /** SV02i: the free-rotate sphere inside the axis rings (free-rotate-math.ts `withFreeSphere`). */
+  sphere?: FreeSphere | null;
 };
 
 function perpendiculars(d: V3): [V3, V3] {

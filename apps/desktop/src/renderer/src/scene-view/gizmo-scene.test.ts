@@ -7,7 +7,10 @@ import { applyEditorScene, createEditorScene, undoEditorScene } from '../scene/s
 import { cubeEntity, sdfEntity } from '../scene/scene-tree';
 import { pickEntity, WORLD_BASIS, xformPoint, type Ray, type V3 } from './gizmo-math';
 import { SCALE, type ScaleLayout } from './scale-math';
+import { quatAxisAngle, quatMul } from './rotate-math';
+import type { FreeSphere } from './free-rotate-math';
 import {
+  beginGizmoFreeRotate,
   beginGizmoMove,
   beginGizmoScale,
   gizmoTargetOf,
@@ -215,6 +218,42 @@ describe('gizmo on the scene document (SC04)', () => {
     expect(store.doc.open).toBeFalsy();
     // a hidden (end-on) axis does not start a drag
     expect(beginGizmoScale(store, t, scaleL, 'sz', { x: 100, y: 100 })).toBeNull();
+    expect(store.doc.open).toBeFalsy();
+  });
+
+  it('SV02i free rotate: one undo step, rotation about the origin, Escape restores, no move = no step', () => {
+    const { store } = setup();
+    const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);
+    const t = gizmoTargetOf(store.doc.scene, worlds, 'p', 'world')!;
+    const sphere: FreeSphere = {
+      center: t.position,
+      radius: 1,
+      origin: { x: 0, y: 0 },
+      outline: [],
+      world: [],
+    };
+    const undo0 = store.doc.undo.length;
+    const m = beginGizmoFreeRotate(store, t, sphere, down(1, 0), worlds)!;
+    expect(m.handle).toBe('rf');
+    m.update(down(1.25, 0), null);
+    m.update(down(1.5, 0), null); // the top point (0, 1, 0) goes to (0.5, sqrt(0.75), 0): 30 deg about -z
+    m.end();
+    expect(store.doc.undo.length).toBe(undo0 + 1);
+    const p = store.doc.scene.entities[0]!.transform;
+    const want = quatMul(quatAxisAngle([0, 0, -1], Math.PI / 6), [0, q, 0, q]);
+    p.r.forEach((v, i) => expect(v).toBeCloseTo(want[i]!, 9));
+    expect(p.t).toEqual([1, 0, 0]);
+    expect(p.s).toEqual([2, 2, 2]);
+    undoEditorScene(store);
+    expect(store.doc.scene.entities[0]!.transform.r).toEqual([0, q, 0, q]);
+    const c = beginGizmoFreeRotate(store, t, sphere, down(1, 0), worlds)!;
+    c.update(down(1.4, 0.2), null);
+    c.cancel();
+    expect(store.doc.scene.entities[0]!.transform.r).toEqual([0, q, 0, q]);
+    const still = beginGizmoFreeRotate(store, t, sphere, down(1, 0), worlds)!;
+    still.update(down(1, 0), null);
+    still.end();
+    expect(store.doc.undo.length).toBe(undo0);
     expect(store.doc.open).toBeFalsy();
   });
 });
