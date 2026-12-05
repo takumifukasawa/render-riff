@@ -263,7 +263,8 @@ function buildTree(api: DockviewApi, tree: LayoutTree, reg: PanelRegistry): void
 
 /**
  * U07: shows panel `id` in the dock: activates its tab, or adds it back where `tree` places it
- * (layouts.ts `reAddPosition`) when it was closed.
+ * (layouts.ts `reAddPosition`) when it was closed. PNL01: a tab in a group a saved grid keeps
+ * hidden, or behind another maximized group, is shown too (the menu never leaves it unreachable).
  */
 export function revealInDock(
   api: DockviewApi,
@@ -273,6 +274,9 @@ export function revealInDock(
 ): void {
   const open = api.getPanel(id);
   if (open) {
+    const group = open.group.api;
+    if (api.hasMaximizedGroup() && !group.isMaximized()) api.exitMaximizedGroup();
+    if (!group.isVisible) group.setVisible(true);
     open.api.setActive();
     return;
   }
