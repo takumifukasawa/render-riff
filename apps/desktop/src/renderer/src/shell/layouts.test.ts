@@ -144,6 +144,19 @@ describe('default layouts (U02, decision 0013)', () => {
     expect(closedPanels(prod, noCode)).toEqual([]);
   });
 
+  it("PNL01: a dock holding the other layout's always-there panel (the Deck in Production) is that layout's dock: not loaded", () => {
+    const known = (id: string) => (Object.values(PANEL_IDS) as string[]).includes(id);
+    const prod = DEFAULT_LAYOUTS.production;
+    // a Show dock (code over the deck) stored as Production, every Production panel listed closed
+    const closed = closedPanels(prod, ['code', 'show-deck']);
+    expect(closed).toContain('scene-view');
+    expect(savedDockUsable(['code', 'show-deck'], prod, known, closed)).toBe(false);
+    expect(savedDockUsable([...panelIdsOf(prod), 'show-deck'], prod, known)).toBe(false);
+    // the code is in both layouts; closable panels of the other layout are not checked here
+    expect(savedDockUsable(['code', 'show-deck'], DEFAULT_LAYOUTS.show, known)).toBe(true);
+    expect(savedDockUsable(panelIdsOf(prod), prod, known)).toBe(true);
+  });
+
   it('the Panels menu shows a panel in the layout that places it (U07)', () => {
     expect(layoutForPanel('production', 'console')).toBe('production');
     expect(layoutForPanel('show', 'code')).toBe('show');

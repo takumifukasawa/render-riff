@@ -96,6 +96,11 @@ export function panelIdsOf(tree: LayoutTree): string[] {
  * user closed (`closed`, U07: recorded when the dock was saved). A panel missing without being
  * closed means the state predates that panel (e.g. a Show layout saved before the show deck, U06):
  * it starts from the default instead.
+ *
+ * PNL01: nor may it hold an always-there panel (not closable, V01) the layout's default does not
+ * place: the Deck in Production. Such a dock is the other layout's (a Show dock stored as
+ * Production: code over the deck, every Production panel listed closed); loaded, Production looked
+ * like Show and its centre group held only the code. It starts from the default instead.
  */
 export function savedDockUsable(
   ids: readonly string[] | null,
@@ -104,9 +109,9 @@ export function savedDockUsable(
   closed: readonly string[] = [],
 ): boolean {
   if (!ids || ids.length === 0 || !ids.every(isRegistered)) return false;
-  return panelIdsOf(tree).every(
-    (id) => ids.includes(id) || (closed.includes(id) && isClosablePanel(id)),
-  );
+  const placed = panelIdsOf(tree);
+  if (ids.some((id) => !isClosablePanel(id) && !placed.includes(id))) return false;
+  return placed.every((id) => ids.includes(id) || (closed.includes(id) && isClosablePanel(id)));
 }
 
 /** The panels of `tree` a dock holding `ids` lacks (closed by the user; saved with the dock). */
