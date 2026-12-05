@@ -5,8 +5,8 @@
  */
 import type { ParamValue } from '@render-riff/params';
 import { paletteArgOf } from '../commands/args-schema';
-import type { Command, CommandRegistry } from '../commands/registry';
-import { commandIsEnabled, listCommands } from '../commands/registry';
+import type { CommandRegistry } from '../commands/registry';
+import { commandIsEnabled, disabledReasonOf, listCommands } from '../commands/registry';
 import { GLOBAL_PARAM_SOURCES, paramRows } from '../inspector/inspector-model';
 import { commandKey, paramKey, pushRecent, type Entry } from './palette-model';
 
@@ -16,13 +16,8 @@ export const PALETTE_COMMAND = 'palette.toggle';
 /** Params of these namespaces exist in the engine only while the stage-3 view is open. */
 const STAGE3_NAMESPACES = ['lighting.', 'shadow.', 'sdf.'];
 
-/** Shown when a command declares no `disabledReason` of its own (the command registers its reason). */
-const FALLBACK_REASON = 'Not available now (depends on the focus or the current state)';
-
-export function disabledReasonOf(cmd: Pick<Command, 'id' | 'disabledReason'>): string {
-  if (cmd.disabledReason) return cmd.disabledReason;
-  return FALLBACK_REASON;
-}
+/** The greyed row's text (commands/registry.ts: shared with the external API's list). */
+export { disabledReasonOf };
 
 /**
  * Every command and param as palette entries. Call inside `withFocusAt(returnTo, ...)`: a command's

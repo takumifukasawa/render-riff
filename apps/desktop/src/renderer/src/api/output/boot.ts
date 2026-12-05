@@ -6,6 +6,8 @@
  */
 import { API_INTERNAL } from '../../../../shared/api/methods-core';
 import type { ControlApi } from '../../../../shared/preload-api';
+import { getWindowCommands } from '../../commands/window-commands';
+import { registerCommandApiHandlers } from '../commands-api';
 import {
   connectApiHandlerRegistry,
   createApiHandlerRegistry,
@@ -30,5 +32,6 @@ export function bootOutputApi(
   booted = true;
   const reg = getOutputApiRegistry();
   registerApiHandler(reg, API_INTERNAL.outputStatus, () => outputStatusPart(status));
+  registerCommandApiHandlers(reg, getWindowCommands(), 'output'); // AI02 commands.list / run
   connectApiHandlerRegistry(reg, control);
 }

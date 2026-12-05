@@ -103,3 +103,12 @@ export function commandIsEnabled(cmd: Command): boolean {
   if (arg && arg.values.length > 0) return arg.values.some((v) => cmd.enabled!(arg.toArgs(v)));
   return cmd.enabled(undefined);
 }
+
+/** Shown when a command declares no `disabledReason` of its own. */
+const FALLBACK_REASON = 'Not available now (depends on the focus or the current state)';
+
+/** Why the command is not available (its own reason, else the fallback). */
+export function disabledReasonOf(cmd: Pick<Command, 'id' | 'disabledReason'>): string {
+  if (cmd.disabledReason) return cmd.disabledReason;
+  return FALLBACK_REASON;
+}

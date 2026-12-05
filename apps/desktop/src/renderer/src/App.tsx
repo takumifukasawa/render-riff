@@ -24,6 +24,7 @@ import {
 } from './editor/functions/registry';
 import defaultAccelerationGlsl from './fixtures/acceleration-default.glsl?raw';
 import { useDebugViewToggle } from './capture/view/shortcut';
+import type { CommandArgs } from './commands/args-schema';
 import { execCommand } from './commands/registry';
 import { getWindowCommands, useCommand, useKeymap } from './commands/window-commands';
 import { DeveloperPanel } from './developer/DeveloperPanel';
@@ -145,6 +146,16 @@ function logApply(id: string, status: Parameters<typeof applyEntry>[1]): void {
 
 /** V02 (decision 0013 addendum): a keyed action's buttons run the same command as its key. */
 const runCommand = (id: string) => () => void execCommand(getWindowCommands(), id);
+
+/** AI02: `editor.apply` / `editor.save` take an optional `{ text }` (else the active text). */
+const EDITOR_TEXT_ARGS: CommandArgs = {
+  schema: {
+    type: 'object',
+    properties: { text: { type: 'string' } },
+    additionalProperties: false,
+  },
+  optional: true,
+};
 
 /** `{ text }` of an editor command (`editor.apply` / `editor.save`), or null. */
 const textArg = (args: unknown): string | null => {
@@ -288,14 +299,26 @@ export function App() {
   // Cmd/Ctrl+Enter / Cmd/Ctrl+S in the code editor (commands/keymap.ts, `when: 'editorFocus'`).
   // Without `{ text }`: the active function's current text.
   const commandText = (args: unknown) => textArg(args) ?? textFunctionSessions(sessions, active.id);
-  useCommand('editor.apply', 'Apply', (args) => {
-    const text = commandText(args);
-    if (text !== null) void applyActive(active, text);
-  });
-  useCommand('editor.save', 'Save', (args) => {
-    const text = commandText(args);
-    if (text !== null) file.save(text);
-  });
+  useCommand(
+    'editor.apply',
+    'Apply',
+    (args) => {
+      const text = commandText(args);
+      if (text !== null) void applyActive(active, text);
+    },
+    undefined,
+    { args: EDITOR_TEXT_ARGS },
+  );
+  useCommand(
+    'editor.save',
+    'Save',
+    (args) => {
+      const text = commandText(args);
+      if (text !== null) file.save(text);
+    },
+    undefined,
+    { args: EDITOR_TEXT_ARGS },
+  );
 
   const loaded = doc !== null;
   // The hook must not be re-installed when the shown function (and so `adopt`) changes: tests
