@@ -32,6 +32,29 @@ declare global {
 }
 
 let client: SceneTabClient | null = null;
+/** GV01: the preview size last chosen (sent again on every new link). */
+type PreviewRender = { width: number; height: number; exact: boolean } | null;
+let preview: PreviewRender = null;
+let previewSent = false;
+
+const sendPreview = () =>
+  getEngineClient().send({ type: 'gameTab.preview', render: preview ? { ...preview } : null });
+
+/** GV01: what the output renders for the tab (null = the output's frame); sent on change. */
+export function setGameTabPreview(render: PreviewRender): void {
+  const same =
+    previewSent &&
+    (preview === render ||
+      (preview !== null &&
+        render !== null &&
+        preview.width === render.width &&
+        preview.height === render.height &&
+        preview.exact === render.exact));
+  if (same) return;
+  preview = render ? { ...render } : null;
+  previewSent = true;
+  sendPreview();
+}
 
 export function getGameTabClient(): SceneTabClient {
   client ??= createSceneTabClient({
@@ -43,7 +66,10 @@ export function getGameTabClient(): SceneTabClient {
 
 export function bootGameTab(): void {
   const c = getGameTabClient();
-  onGameFramePort((port) => linkSceneTabClient(c, port));
+  onGameFramePort((port) => {
+    linkSceneTabClient(c, port);
+    if (port && previewSent) sendPreview();
+  });
   if (TEST_HOOKS) window.__renderRiffGameTab = gameTabTestHook(c);
 }
 

@@ -156,6 +156,12 @@ import {
   type SceneView,
   type SceneViewSettings,
 } from './scene-view';
+import {
+  createGameTabView,
+  GAME_TAB_VIEW,
+  type GameTabSurface,
+  type GameTabView,
+} from './game-tab-view';
 import { gatePass } from '../pipeline/gate-pass';
 import { createMeshPass, type MeshPass } from '../scene/mesh-pass';
 import { meshInstanceBounds, syncMeshInstances } from '../scene/mesh-instances';
@@ -305,6 +311,8 @@ export type Stage3View = {
   /** The game monitor window's canvas (T421): the game view is presented into it too. */
   monitor: CanvasTarget | null;
   scene_: SceneView | null;
+  /** GV01: the Game view tab's preview render (null = none: the tab copies the output canvas). */
+  gameTab_: GameTabView | null;
   /** SC08: the scene camera, kept while the scene view closes and opens again (tab hide / show). */
   readonly sceneCamera: SceneCamera;
   /** Background params (frontFill / backFill / minConfidence / depthMinWeight / debug), namespace `background`. */
@@ -380,7 +388,7 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
           depth: GRAPH_DEPTH,
           // T414: opaque / background writers fill the G-buffer (deferred lighting)
           gbuffer: p.slot === 'opaque' || p.slot === 'background',
-          views: o.scene ? [GAME_VIEW, SCENE_VIEW] : [GAME_VIEW],
+          views: o.scene ? [GAME_VIEW, SCENE_VIEW, GAME_TAB_VIEW] : [GAME_VIEW],
           // compute nodes (lanes, field) simulate once per frame with the GAME camera
           frameInputs: () => self.inputs,
           inputs: (ctx) => ctx.view.camera as Stage3Inputs<CameraFrame>,
@@ -418,6 +426,7 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     },
     monitor: null,
     scene_: null,
+    gameTab_: null,
     sceneCamera: createSceneCamera(),
     background: createBackgroundParams(o.background),
     cubePass: createCubePass(),
@@ -449,7 +458,7 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     sdfParams: createSdfParams(),
     sdfNow: { ...DEFAULT_SDF },
     sdfPass: createSdfPass<unknown>({
-      views: [GAME_VIEW, SCENE_VIEW],
+      views: [GAME_VIEW, SCENE_VIEW, GAME_TAB_VIEW],
       objects: () => {
         syncSdfObjects(self.sdfObjects, o.scene?.() ?? null);
         return self.sdfObjects.list;
@@ -510,13 +519,13 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
         name: 'stage3-clear',
         color: GRAPH_SCENE,
         depth: GRAPH_DEPTH,
-        views: [GAME_VIEW, SCENE_VIEW],
+        views: [GAME_VIEW, SCENE_VIEW, GAME_TAB_VIEW],
         clearColor: STAGE3_CLEAR_LINEAR,
       }),
     ),
   );
   self.removers.push(
-    addPassRenderHost(o.host, gbufferClearPass({ views: [GAME_VIEW, SCENE_VIEW] })),
+    addPassRenderHost(o.host, gbufferClearPass({ views: [GAME_VIEW, SCENE_VIEW, GAME_TAB_VIEW] })),
   );
   self.passes.add(self.cubePass, { scene: true });
   self.passes.add(self.meshPass, { scene: true });
@@ -533,7 +542,7 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     addPassRenderHost(
       o.host,
       createLightingPass({
-        views: [GAME_VIEW, SCENE_VIEW],
+        views: [GAME_VIEW, SCENE_VIEW, GAME_TAB_VIEW],
         camera: (ctx) =>
           (ctx.view.camera as Stage3Inputs<CameraFrame> | null)?.cameraBuffer ?? null,
         lights: () => self.lights.list,
@@ -734,6 +743,36 @@ export function setSceneSurfacesStage3View(
   });
 }
 
+/**
+ * GV01: render the Main Camera a second time into the Game view tab's surface (decision 0020
+ * addendum: only while the tab is visible at a size of another aspect), or stop (null).
+ */
+export function setGameTabSurfaceStage3View(
+  self: Stage3View,
+  surface: GameTabSurface | null,
+): void {
+  if (!surface || !self.started) {
+    self.gameTab_?.dispose();
+    self.gameTab_ = null;
+    return;
+  }
+  if (self.gameTab_) {
+    self.gameTab_.setSurface(surface);
+    return;
+  }
+  self.gameTab_ = createGameTabView({
+    host: self.o.host,
+    surface,
+    game: () => self.inputs,
+    fit: (w, h) => captureViewCameraRig(self.rig, performance.now(), w, h).fit,
+  });
+}
+
+/** GV01: the Game view tab's preview render (null = none). */
+export function gameTabStage3View(self: Stage3View): GameTabView | null {
+  return self.gameTab_;
+}
+
 function setErrorStage3View(self: Stage3View, message: string | null): void {
   self.state.error = message;
 }
@@ -838,6 +877,7 @@ export function startStage3View(self: Stage3View): void {
 
 export function stopStage3View(self: Stage3View): void {
   setSceneSurfacesStage3View(self, { tab: null });
+  setGameTabSurfaceStage3View(self, null);
   setMonitorCanvasStage3View(self, null);
   self.started = false;
   removeClientRenderHost(self.o.host, self.client);
