@@ -16,11 +16,12 @@ import {
 } from './gizmo-math';
 import type { SceneFrameCamera } from '../host/scene-tab-stream';
 import { ringGrabPoint, type RingHandle, type RotateLayout } from './rotate-math';
+import { scaleGrabPoints, type ScaleHandle, type ScaleLayout } from './scale-math';
 import type { IconLayout } from './scene-icons';
 import type { HelperLine } from './helper-gizmos';
 
-/** A handle of the move (axes / planes) or the rotate gizmo (rings). */
-export type ToolHandle = Handle | RingHandle;
+/** A handle of the move (axes / planes), the rotate (rings) or the scale gizmo (SV02g). */
+export type ToolHandle = Handle | RingHandle | ScaleHandle;
 
 export type GizmoView = {
   /** The picture's box in client CSS px (null: not mounted). */
@@ -29,6 +30,8 @@ export type GizmoView = {
   layout: GizmoLayout | null;
   /** G401: the rotate gizmo (the Rotate tool), else null. */
   rotate: RotateLayout | null;
+  /** SV02g: the scale gizmo (the Scale tool), else null. */
+  scale: ScaleLayout | null;
   /** G401: the actor icons drawn (far to near). */
   icons: IconLayout[];
   /** G401: the light / camera helper lines drawn. */
@@ -51,6 +54,7 @@ export const gizmoView: GizmoView = {
   vc: null,
   layout: null,
   rotate: null,
+  scale: null,
   icons: [],
   helpers: [],
   target: null,
@@ -89,6 +93,13 @@ export function clientHandles(v: GizmoView): Partial<Record<ToolHandle, V2>> | n
       const p = ringGrabPoint(ring);
       if (p) out[ring.handle] = { x: r.left + p.x, y: r.top + p.y };
     }
+    return out;
+  }
+  if (r && v.scale) {
+    // SV02g: 75 % along each visible shaft, and the centre cube
+    const out: Partial<Record<ToolHandle, V2>> = {};
+    for (const [h, p] of Object.entries(scaleGrabPoints(v.scale)))
+      out[h as ScaleHandle] = { x: r.left + p.x, y: r.top + p.y };
     return out;
   }
   const g = v.layout;

@@ -33,6 +33,8 @@ import {
   type RingLayout,
 } from './rotate-math';
 
+import { beginScaleDrag, dragScale, type ScaleHandle, type ScaleLayout } from './scale-math';
+
 export {
   boundsOf,
   gizmoTargetOf,
@@ -68,7 +70,7 @@ export function localMove(
 }
 
 export type GizmoMove = {
-  readonly handle: Handle | RingHandle;
+  readonly handle: Handle | RingHandle | ScaleHandle;
   /**
    * A new pointer ray (+ its screen point): moves / rotates the entity live (no-op when the ray
    * misses the axis / plane / ring plane). `snap` non-null = Cmd held.
@@ -147,6 +149,42 @@ export function beginGizmoRotate(
       if (!moved && Math.abs(angle) < 1e-12) return;
       moved = true;
       vd.update(rotateLocal(parentWorld, startLocal, quatAxisAngle(ring.axis, angle)));
+    },
+    end: () => (moved ? vd.end() : vd.cancel()),
+    cancel: () => vd.cancel(),
+  };
+}
+
+/**
+ * SV02g: start scaling `target` with a Scale tool handle pressed at `at` (screen px of `layout`;
+ * null: a hidden handle, or the entity is not authored). One coalescing transaction on
+ * `transform.s` (live `set` ops while dragging, one undo step on release, Escape restores); the
+ * scale is the entity's own (local) one, so its position and rotation do not change.
+ */
+export function beginGizmoScale(
+  store: EditorScene,
+  target: GizmoTarget,
+  layout: ScaleLayout,
+  handle: ScaleHandle,
+  at: V2,
+): GizmoMove | null {
+  const e = store.doc.scene.entities.find((x) => x.id === target.id);
+  if (!e) return null;
+  const drag = beginScaleDrag(layout, handle, e.transform.s, at);
+  if (!drag) return null;
+  const startLocal = drag.start;
+  const vd = beginValueDrag(store, target.id, ['transform', 's'], 'Scale');
+  if (!vd) return null;
+  let moved = false;
+  return {
+    handle,
+    update: (_r, snap, p) => {
+      if (!p) return;
+      const s = dragScale(drag, p, snap !== null);
+      if (s.some((v) => !Number.isFinite(v))) return;
+      if (!moved && s.every((v, i) => Math.abs(v - startLocal[i]!) < 1e-12)) return;
+      moved = true;
+      vd.update(s);
     },
     end: () => (moved ? vd.end() : vd.cancel()),
     cancel: () => vd.cancel(),

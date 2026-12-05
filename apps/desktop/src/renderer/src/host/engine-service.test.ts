@@ -268,7 +268,7 @@ describe('engine service (engine side of the protocol)', () => {
     s.client.send({ type: 'sceneView.state', state });
     await tick();
     expect(s.service.sceneTab()).toMatchObject({ partsStates: 1, partsFrames: 0, parts: null });
-    s.client.send({ type: 'sceneView.state', state: { ...state, tool: 'scale' as never } });
+    s.client.send({ type: 'sceneView.state', state: { ...state, tool: 'shear' as never } });
     await tick();
     expect(s.service.sceneTab().partsStates).toBe(1);
     expect(warn).toHaveBeenCalledWith('[engine] sceneView.state refused (malformed)');

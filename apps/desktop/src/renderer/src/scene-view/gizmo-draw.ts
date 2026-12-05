@@ -2,7 +2,8 @@
  * EDITOR window, Scene view tab (SC04): draws the move gizmo and the selection's bounds box on
  * the tab's 2D overlay canvas (over the streamed picture, same CSS box; no output round trip).
  * G401: + the light / camera helpers (under everything), the actor icons (the hierarchy's icon
- * set on a dark disc, constant size, far to near) and the rotate gizmo's rings.
+ * set on a dark disc, constant size, far to near) and the rotate gizmo's rings. SV02g: + the
+ * Scale tool's cube-tipped handles and centre cube.
  * Every stroke has a dark outline under it, so the colours stand out on light objects as well as
  * on the dark background (gizmo-draw.test.ts checks >= 3:1 both ways, decision 0013 non-text).
  */
@@ -27,6 +28,7 @@ import {
   type HelperStyle,
 } from './helper-gizmos';
 import type { RotateLayout } from './rotate-math';
+import { SCALE, type ScaleLayout } from './scale-math';
 import { SCENE_ICON, type IconLayout } from './scene-icons';
 import { GHOST_ALPHA } from './scene-view-parts';
 
@@ -86,6 +88,8 @@ export type OverlayScene = {
   gizmo: GizmoLayout | null;
   /** G401: the rotate gizmo (instead of `gizmo` with the Rotate tool). */
   rotate?: RotateLayout | null;
+  /** SV02g: the Scale tool's handles (instead of `gizmo`). */
+  scale?: ScaleLayout | null;
   /** G401: light / camera helper lines (world). */
   helpers?: readonly HelperLine[];
   /** SV02h: the frustums' near / far plane fills (world), under the helper lines. */
@@ -208,6 +212,42 @@ function rings(g: CanvasRenderingContext2D, rot: RotateLayout, o: OverlayScene) 
   g.fill();
 }
 
+const SCALE_AXIS_COLOR = { sx: 'x', sy: 'y', sz: 'z' } as const;
+
+/** A screen-aligned filled square of half edge `half` over a dark outline (a cube handle). */
+function square(g: CanvasRenderingContext2D, c: V2, half: number, color: string) {
+  g.beginPath();
+  g.rect(c.x - half, c.y - half, half * 2, half * 2);
+  g.lineJoin = 'round';
+  g.strokeStyle = GIZMO_COLORS.outline;
+  g.lineWidth = 2.5;
+  g.stroke();
+  g.fillStyle = color;
+  g.fill();
+}
+
+/**
+ * SV02g: the Scale tool: a shaft per axis ending in a cube (a square here), the centre cube
+ * (uniform) in the screen-circle grey. While an axis is dragged the others are hidden; while the
+ * centre is dragged every handle shows (all three axes scale).
+ */
+function scaleHandles(g: CanvasRenderingContext2D, l: ScaleLayout, o: OverlayScene) {
+  const colorOf = (h: ToolHandle, base: string) =>
+    o.locked
+      ? GIZMO_COLORS.locked
+      : o.active === h || (o.active === null && o.hover === h)
+        ? GIZMO_COLORS.active
+        : base;
+  for (const ax of l.axes) {
+    if (!ax.visible) continue;
+    if (o.active && o.active !== 'su' && o.active !== ax.handle) continue;
+    const c = colorOf(ax.handle, GIZMO_COLORS[SCALE_AXIS_COLOR[ax.handle]]);
+    line(g, l.origin, ax.end, c, 2.5);
+    square(g, ax.end, SCALE.cubePx, c);
+  }
+  square(g, l.origin, SCALE.centerPx, colorOf('su', GIZMO_COLORS.view));
+}
+
 function line(g: CanvasRenderingContext2D, a: V2, b: V2, color: string, width: number) {
   g.beginPath();
   g.moveTo(a.x, a.y);
@@ -282,7 +322,8 @@ export function drawOverlay(
   }
   for (const l of o.icons ?? []) icon(g, l, l.id === o.selected);
   if (o.rotate) rings(g, o.rotate, o);
-  const origin = o.rotate?.origin ?? o.gizmo?.origin;
+  if (o.scale) scaleHandles(g, o.scale, o);
+  const origin = o.rotate?.origin ?? o.scale?.origin ?? o.gizmo?.origin;
   if (o.locked && origin) lockedNote(g, origin, o.locked);
   const gz = o.gizmo;
   if (!gz) return;

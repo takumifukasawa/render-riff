@@ -70,10 +70,12 @@ describe('gizmo settings (SC04)', () => {
     expect(createGizmoSettingsStore(storage).state.space).toBe('local');
   });
 
-  it('G401: the tool (W Move / E Rotate): move by default, persisted, a bad value falls back', () => {
+  it('G401: the tool (W Move / E Rotate / R Scale): move by default, persisted, a bad value falls back', () => {
     expect(DEFAULT_GIZMO_SETTINGS.tool).toBe('move');
     expect(parseGizmoSettings('{"version":1,"tool":"rotate"}').tool).toBe('rotate');
-    expect(parseGizmoSettings('{"version":1,"tool":"scale"}').tool).toBe('move');
+    // SV02g: the Scale tool
+    expect(parseGizmoSettings('{"version":1,"tool":"scale"}').tool).toBe('scale');
+    expect(parseGizmoSettings('{"version":1,"tool":"shear"}').tool).toBe('move');
     const data = new Map<string, string>();
     const storage = {
       getItem: (k: string) => data.get(k) ?? null,
@@ -81,6 +83,8 @@ describe('gizmo settings (SC04)', () => {
     };
     setGizmoSettings(createGizmoSettingsStore(storage), { tool: 'rotate' });
     expect(createGizmoSettingsStore(storage).state.tool).toBe('rotate');
+    setGizmoSettings(createGizmoSettingsStore(storage), { tool: 'scale' });
+    expect(createGizmoSettingsStore(storage).state.tool).toBe('scale');
   });
 
   it('V402: viewMode + Show Flags default to Lit / all on, persist, bad values fall back', () => {

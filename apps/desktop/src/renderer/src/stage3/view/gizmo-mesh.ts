@@ -16,8 +16,8 @@
  *   (line-renderer.ts) over a dark outline; the solids are triangles (world space) the helper pass
  *   draws on top of everything, depth-tested only among themselves.
  *
- * Extending: an axis handle's end is an `AxisTip` (`cone` for Move); another tool (the Scale
- * tool's cube tips, SV02g) adds a tip kind and a primitive (`addBox`) without touching the rest.
+ * SV02g: + the Scale tool's cube-tipped axis handles (`AxisTip` `cube`, `addBox`) and its centre
+ * cube, from scene-view/scale-math.ts `scaleLayout` (the entity's own axes).
  *
  * New code, not a port. Plain data + functions.
  */
@@ -33,6 +33,7 @@ import {
 } from '../../scene-view/gizmo-math';
 import type { ToolHandle } from '../../scene-view/gizmo-view';
 import { ROTATE, type RotateLayout } from '../../scene-view/rotate-math';
+import { SCALE, type ScaleLayout } from '../../scene-view/scale-math';
 import type { SceneViewGizmo } from '../../scene-view/scene-view-parts';
 import { rgbaOf, type PaletteKey } from './editor-palette';
 import type { LineSegment } from './line-renderer';
@@ -88,12 +89,14 @@ export type GizmoMeshInput = {
   gizmo: SceneViewGizmo | null;
   layout: GizmoLayout | null;
   rotate: RotateLayout | null;
+  /** SV02g: the Scale tool's layout (default none). */
+  scale?: ScaleLayout | null;
 };
 
 export const EMPTY_GIZMO_MESH: Readonly<GizmoMesh> = Object.freeze({ parts: [], lines: [] });
 
-/** How an axis handle ends (SV02g adds `cube` for the Scale tool). */
-export type AxisTip = 'cone';
+/** How an axis handle ends: `cone` (Move), `cube` (Scale, SV02g). */
+export type AxisTip = 'cone' | 'cube';
 
 // --- primitives (world space) ---------------------------------------------------------------------
 
@@ -134,6 +137,26 @@ export function addCone(tris: V3[], base: V3, tip: V3, r: number, n: number = GI
     const p1 = circleAt(base, u, v, r, k + 1, n);
     tris.push(p0, tip, p1, base, p1, p0);
   }
+}
+
+/**
+ * SV02g: a box centred at `c` with half extents `half` along the unit axes `axes` (12 triangles,
+ * outward winding for a right-handed basis).
+ */
+export function addBox(tris: V3[], c: V3, axes: readonly [V3, V3, V3], half: number) {
+  const [ex, ey, ez] = axes.map((a) => scale(a, half)) as [V3, V3, V3];
+  const p = (sx: number, sy: number, sz: number): V3 =>
+    add(c, add(scale(ex, sx), add(scale(ey, sy), scale(ez, sz))));
+  // each face: its corners counter-clockwise seen from outside
+  const faces: [V3, V3, V3, V3][] = [
+    [p(1, -1, -1), p(1, 1, -1), p(1, 1, 1), p(1, -1, 1)],
+    [p(-1, -1, 1), p(-1, 1, 1), p(-1, 1, -1), p(-1, -1, -1)],
+    [p(-1, 1, -1), p(-1, 1, 1), p(1, 1, 1), p(1, 1, -1)],
+    [p(-1, -1, 1), p(-1, -1, -1), p(1, -1, -1), p(1, -1, 1)],
+    [p(-1, -1, 1), p(1, -1, 1), p(1, 1, 1), p(-1, 1, 1)],
+    [p(1, -1, -1), p(-1, -1, -1), p(-1, 1, -1), p(1, 1, -1)],
+  ];
+  for (const [a, b, cc, d] of faces) tris.push(a, b, cc, a, cc, d);
 }
 
 /** A small ball (latitude / longitude). */
@@ -234,8 +257,48 @@ function addAxisHandle(
       addCone(tris, base, end, GIZMO_MESH.coneRadiusPx * wpp);
       break;
     }
+    case 'cube': {
+      // SV02g: the shaft stops at the cube, centred on the hit-tested axis end
+      const half = SCALE.cubePx * wpp;
+      addCylinder(tris, origin, add(origin, scale(dir, L - half)), GIZMO_MESH.shaftPx * wpp);
+      addBox(tris, end, cubeAxes(dir), half);
+      break;
+    }
   }
   out.push({ handle, layer: 'solid', color, tris });
+}
+
+/** A right-handed frame whose first axis is `d` (a tip cube faces along its axis). */
+function cubeAxes(d: V3): [V3, V3, V3] {
+  const [u, v] = frameOf(d);
+  return [d, u, v];
+}
+
+const SCALE_AXIS_KEY = { sx: 'x', sy: 'y', sz: 'z' } as const;
+
+/**
+ * SV02g: the Scale tool: a shaft + cube per visible axis (the entity's own axes), the centre cube
+ * (uniform, screen-circle grey). An axis being dragged hides the others; the centre being dragged
+ * keeps every handle (all three scale).
+ */
+function scaleMesh(g: SceneViewGizmo, l: ScaleLayout): GizmoMesh {
+  const parts: GizmoPart[] = [];
+  const wpp = l.worldLength / SCALE.axisPx;
+  const a = g.active;
+  for (const ax of l.axes) {
+    if (!ax.visible || (a && a !== 'su' && a !== ax.handle)) continue;
+    const color = gizmoHandleColor(g, ax.handle, SCALE_AXIS_KEY[ax.handle]);
+    addAxisHandle(parts, ax.handle, g.origin, ax.dir, l.worldLength, wpp, 'cube', color);
+  }
+  const centre: V3[] = [];
+  addBox(centre, g.origin, l.basis, SCALE.centerPx * wpp);
+  parts.push({
+    handle: 'su',
+    layer: 'solid',
+    color: gizmoHandleColor(g, 'su', 'screen'),
+    tris: centre,
+  });
+  return { parts, lines: [] };
 }
 
 function moveMesh(g: SceneViewGizmo, l: GizmoLayout): GizmoMesh {
@@ -326,6 +389,7 @@ export function gizmoMeshOf(i: GizmoMeshInput): GizmoMesh {
   const g = i.gizmo;
   if (!g) return EMPTY_GIZMO_MESH;
   if (g.tool === 'rotate') return i.rotate ? rotateMesh(g, i.rotate) : EMPTY_GIZMO_MESH;
+  if (g.tool === 'scale') return i.scale ? scaleMesh(g, i.scale) : EMPTY_GIZMO_MESH;
   return i.layout ? moveMesh(g, i.layout) : EMPTY_GIZMO_MESH;
 }
 

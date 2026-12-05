@@ -499,6 +499,7 @@ export function createSceneView(d: SceneViewDeps): SceneView {
         gizmo: parts?.gizmo ?? null,
         layout: parts?.layout ?? null,
         rotate: parts?.rotate ?? null,
+        scale: parts?.scale ?? null,
       });
       // SV02h: the frustums' plane fills
       const fills = parts?.fills ?? [];

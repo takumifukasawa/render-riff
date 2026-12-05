@@ -6,8 +6,10 @@ import type { Entity, Scene } from '@render-riff/scene';
 import { applyEditorScene, createEditorScene, undoEditorScene } from '../scene/scene-store';
 import { cubeEntity, sdfEntity } from '../scene/scene-tree';
 import { pickEntity, WORLD_BASIS, xformPoint, type Ray, type V3 } from './gizmo-math';
+import { SCALE, type ScaleLayout } from './scale-math';
 import {
   beginGizmoMove,
+  beginGizmoScale,
   gizmoTargetOf,
   highlightOf,
   pickablesOf,
@@ -162,5 +164,57 @@ describe('gizmo on the scene document (SC04)', () => {
     expect(p[0]).toBeCloseTo(0.6, 12);
     expect(p[1]).toBe(2.0449162800700025);
     expect(p[2]).toBe(1.364475283693962);
+  });
+
+  // SV02g: a hand-made screen layout (x handle to the right, 96 px; y up; z hidden end-on)
+  const scaleL: ScaleLayout = {
+    origin: { x: 100, y: 100 },
+    worldLength: 1,
+    basis: WORLD_BASIS,
+    axes: [
+      { handle: 'sx', dir: [1, 0, 0], end: { x: 196, y: 100 }, visible: true },
+      { handle: 'sy', dir: [0, 1, 0], end: { x: 100, y: 4 }, visible: true },
+      { handle: 'sz', dir: [0, 0, 1], end: { x: 100, y: 100 }, visible: false },
+    ],
+  };
+
+  it('SV02g scale: an axis drag writes transform.s of that axis only (one undo step); position / rotation kept', () => {
+    const { store } = setup();
+    const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);
+    const t = gizmoTargetOf(store.doc.scene, worlds, 'p', 'local')!;
+    const undo0 = store.doc.undo.length;
+    const m = beginGizmoScale(store, t, scaleL, 'sx', { x: 172, y: 100 })!;
+    m.update(down(0, 0), null, { x: 200, y: 100 });
+    m.update(down(0, 0), null, { x: 220, y: 100 }); // +48 px = +0.5
+    m.end();
+    expect(store.doc.undo.length).toBe(undo0 + 1);
+    const p = store.doc.scene.entities[0]!.transform;
+    expect(p.s).toEqual([3, 2, 2]);
+    expect(p.t).toEqual([1, 0, 0]);
+    expect(p.r).toEqual([0, q, 0, q]);
+    undoEditorScene(store);
+    expect(store.doc.scene.entities[0]!.transform.s).toEqual([2, 2, 2]);
+  });
+
+  it('SV02g scale: uniform from the centre, the minimum scale, Escape restores, no move = no step', () => {
+    const { store } = setup();
+    const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);
+    const t = gizmoTargetOf(store.doc.scene, worlds, 'c', 'local')!;
+    const undo0 = store.doc.undo.length;
+    const m = beginGizmoScale(store, t, scaleL, 'su', { x: 100, y: 100 })!;
+    m.update(down(0, 0), null, { x: 100 - 500, y: 100 + 500 }); // far left / down
+    const c = () => store.doc.scene.entities.find((e) => e.id === 'c')!.transform.s;
+    expect(c()).toEqual([SCALE.min, SCALE.min, SCALE.min]);
+    m.cancel();
+    expect(c()).toEqual([1, 1, 1]);
+    expect(store.doc.undo.length).toBe(undo0);
+    const still = beginGizmoScale(store, t, scaleL, 'su', { x: 100, y: 100 })!;
+    still.update(down(0, 0), null, { x: 100, y: 100 });
+    still.end();
+    expect(store.doc.undo.length).toBe(undo0);
+    expect(store.doc.open).toBeFalsy();
+    // a hidden (end-on) axis does not start a drag
+    expect(beginGizmoScale(store, t, scaleL, 'sz', { x: 100, y: 100 })).toBeNull();
+    expect(store.doc.open).toBeFalsy();
   });
 });
