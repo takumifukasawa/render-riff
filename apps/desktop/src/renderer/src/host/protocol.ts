@@ -32,7 +32,7 @@ import type { MonitorName } from '../../../shared/monitors';
 import type { MidiBinding } from '../midi/mapping';
 import type { Stage3Action } from '../stage3/view/input';
 import type { SceneViewSettings } from './scene-settings';
-import type { SceneViewEditorState } from '../scene-view/scene-view-parts';
+import type { SceneViewStateMessage } from '../scene-view/scene-view-parts';
 import type { Stage3ViewState } from '../stage3/view/stage3-view';
 import type { PanicMode } from './panic';
 import type { PlayRequest, PlayTarget } from '../play/play-mode';
@@ -166,7 +166,7 @@ export type EngineCommand =
    * on change only and on every new link; the output computes the Scene view's editor parts
    * (helpers, icons, gizmo) from it, its scene mirror and each frame's camera.
    */
-  | { type: 'sceneView.state'; state: SceneViewEditorState }
+  | { type: 'sceneView.state'; state: SceneViewStateMessage }
   /** `npm run measure` (VITE_RENDER_RIFF_MEASURE=N): run the scripted applies on the engine side. */
   | { type: 'dev.measure'; count: number }
   /**

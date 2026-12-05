@@ -75,6 +75,15 @@ export type SceneViewEditorState = {
   viewport: { width: number; height: number };
 };
 
+/**
+ * SM01: the `sceneView.state` message body. `selected` is left out when it did not change since
+ * the last message on the link (a viewport-only change sends no array); the output keeps the one
+ * it has.
+ */
+export type SceneViewStateMessage = Omit<SceneViewEditorState, 'selected'> & {
+  selected?: string[];
+};
+
 /** A helper segment for the engine's line renderer (SV02b). */
 export type SceneViewLine = {
   a: V3;
@@ -313,11 +322,20 @@ export const SCENE_VIEW_MAX_ID_LENGTH = 1024;
 export const SCENE_VIEW_MAX_VIEWPORT = 16_384;
 
 /** Off the port (untrusted): a well-formed editor state of bounded size, or null. */
-export function readSceneViewEditorState(v: unknown): SceneViewEditorState | null {
+export function readSceneViewEditorState(
+  v: unknown,
+  prev: SceneViewEditorState | null = null,
+): SceneViewEditorState | null {
   const s = v as Partial<SceneViewEditorState> | null;
   if (!s || typeof s !== 'object') return null;
-  if (!Array.isArray(s.selected) || s.selected.length > SCENE_VIEW_MAX_SELECTED) return null;
-  if (!s.selected.every((x) => typeof x === 'string' && x.length <= SCENE_VIEW_MAX_ID_LENGTH))
+  // SM01: no `selected` = unchanged since the last message (refused when there is none)
+  let selected: readonly unknown[];
+  if (s.selected === undefined) {
+    if (!prev) return null;
+    selected = prev.selected;
+  } else selected = s.selected;
+  if (!Array.isArray(selected) || selected.length > SCENE_VIEW_MAX_SELECTED) return null;
+  if (!selected.every((x) => typeof x === 'string' && x.length <= SCENE_VIEW_MAX_ID_LENGTH))
     return null;
   if (!isGizmoTool(s.tool)) return null;
   if (s.space !== 'world' && s.space !== 'local') return null;
@@ -328,7 +346,7 @@ export function readSceneViewEditorState(v: unknown): SceneViewEditorState | nul
     typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= SCENE_VIEW_MAX_VIEWPORT;
   if (!ok(vp.width) || !ok(vp.height)) return null;
   return {
-    selected: s.selected.slice(),
+    selected: (selected as string[]).slice(),
     tool: s.tool,
     space: s.space,
     gizmos: s.gizmos,
