@@ -825,7 +825,7 @@ test('T421: the Scene view tab shows the same graph from its own camera at half 
     // decision 0011 #16: a capturePage "not black" smoke for every window (output, editor, monitors)
     const shots = await captureWindows(app);
     console.log(`[stage3] T421 capturePage ${JSON.stringify(shots)}`);
-    expect(shots.length).toBeGreaterThanOrEqual(4);
+    expect(shots.length).toBeGreaterThanOrEqual(3); // SM01: no scene monitor window
     for (const sh of shots) expect(sh.mean, `window ${sh.url}`).toBeGreaterThan(0.3);
     // T411: output + editor + the game monitor window (SM01: no scene monitor)
     expect(wins.length).toBe(3);
