@@ -144,3 +144,7 @@ Every stage added its controls to one operator row under the editor (`layout/Ope
 - **Why:** the user could not tell which layout was active nor reach Production's Scene view: F5 needs fn on Mac keyboards, and Window > Panels > Scene view did not bring the tab forward on their machine (PNL01 fixed two saved-dock shapes, the report persists with a healthy-looking saved file, under investigation in the same task).
 - **Rejected:** keep F5 + menu only (invisible state, fn key); a dropdown (one more click, the state is still hidden).
 - **Outcome (WS01, 6083e36):** tabs built from the kit `Tabs` in the header, command `layout.set {name}`. The Scene view report's cause was not the layout: a Scene / Game view tab shown again at the same size stayed "Waiting for output…" (the scene tab client did not notify on show / hide); fixed in the same task.
+
+## Addendum (user, 2026-12-05): header at 1280 px (HDR01)
+- **Adopted (tentative, "一旦ok"):** at narrow header widths the Play / Standalone / Stop buttons show icons only (names in tooltips), and the project / scene name slots give way before the status chips (reverses UI12's "names truncate last"). Reason: full chips need 641 px at 1280 px; the row had 514 (Show) / 410 (Production) after P404's play buttons and the layout tabs.
+- **Rejected for now:** move the play buttons out of the header or merge them into one toggle; one-letter layout tabs; accept shortened chips.
