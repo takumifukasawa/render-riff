@@ -8,7 +8,7 @@
 In task-orchestrate the orchestrator judges "done" from its own check run, not from the implementer's word. In practice that meant running `harness check --since <start_commit>` twice per task on the same commit: once by the implementer, once by the orchestrator, ~12-14 min each (the e2e suite is ~11-13 of them). On 2026-12-05 a task took 33-78 min, a quarter of it this duplicate run.
 
 ## Decision
-- When the worktree HEAD is the commit the implementer reports and the tree is clean, the orchestrator runs only the fast checks (`harness check --since <start_commit>` minus the e2e / packaged-smoke checks; in practice the `fast` set) and takes the e2e result from the implementer's report (pass counts and the failures, each failure classified: known pre-existing in tech-debt, a vsync flake re-run alone, or the task's own).
+- When the worktree HEAD is the commit the implementer reports and the tree is clean, the orchestrator runs only `harness check --fast` (the pre-commit set: typecheck, unit tests, syntax, kit checks; `--fast` cannot be combined with `--since`. The diff-scoped lint / format already ran on each implementer commit through the pre-commit hook) and takes the e2e result from the implementer's report (pass counts and the failures, each failure classified: known pre-existing in tech-debt, a vsync flake re-run alone, or the task's own).
 - The orchestrator still runs the full task check itself when: the implementer's report has no check output, HEAD moved after its check, an e2e failure is not classified, or the task changed e2e infrastructure (fixtures, run-check.sh, checks.sh).
 - `harness check --full` before every push and before the final review stays as it is: that is where every e2e runs on the merged tree.
 
