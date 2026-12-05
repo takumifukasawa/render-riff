@@ -141,6 +141,13 @@ test('SV02c: engine-drawn icons at the editor layout, Scene view only, Gizmos to
         { timeout: 15_000 },
       )
       .toBe(true);
+    // SV02d: the engine also draws the transform gizmo on A, over its icon (the move tool's origin
+    // ball and screen circle sit on the icon); the Rotate tool's rings leave the icon clear
+    await editor.getByTestId('scene-view-tool-rotate').click();
+    await expect(editor.getByTestId('scene-view-tool-rotate')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await page.waitForTimeout(500);
 
     // where the editor hit-tests the icons (client px) -> render px of the Scene view

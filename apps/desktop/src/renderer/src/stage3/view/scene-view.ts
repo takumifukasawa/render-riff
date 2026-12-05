@@ -48,6 +48,7 @@ import type { SceneFrameCamera, SceneFrameCameraView } from '../../host/scene-ta
 import type { SceneViewParts } from '../../scene-view/scene-view-parts';
 import type { CameraFrame } from '../camera/camera-rig';
 import type { HelperFrame } from './helper-pass';
+import { gizmoMeshOf } from './gizmo-mesh';
 import { iconBillboardsOf } from './icon-billboard';
 import { linePxPerCss } from './line-renderer';
 import {
@@ -290,7 +291,8 @@ export interface SceneView {
   lastCam(): CameraFrame | null;
   /**
    * SV02b: the editor-only lines of the frame being drawn with `cam` (this view's camera of this
-   * frame) and the render px per CSS px of the picture (line widths are CSS px).
+   * frame) and the render px per CSS px of the picture (line widths are CSS px); SV02c / SV02d:
+   * + the icons and the transform gizmo.
    */
   helperFrame(cam: CameraFrame): HelperFrame;
   dispose(): void;
@@ -492,7 +494,13 @@ export function createSceneView(d: SceneViewDeps): SceneView {
       // SV02c: the icons at the editor's layout (CSS px of `viewport`), the first selected tinted
       const icons =
         parts && viewport ? iconBillboardsOf(parts.iconLayouts, parts.selected[0] ?? null) : [];
-      return { pxPerCss, lines: parts?.lines ?? [], icons, viewport };
+      // SV02d: the transform gizmo from the same parts (the layouts the editor hit-tests)
+      const gizmo = gizmoMeshOf({
+        gizmo: parts?.gizmo ?? null,
+        layout: parts?.layout ?? null,
+        rotate: parts?.rotate ?? null,
+      });
+      return { pxPerCss, lines: parts?.lines ?? [], icons, viewport, gizmo };
     },
     dispose: () => {
       if (s.disposed) return;

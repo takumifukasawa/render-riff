@@ -134,6 +134,19 @@ describe('gizmo math: layout + hit-test', () => {
     expect(top.planes.find((p) => p.handle === 'xz')!.visible).toBe(true);
   });
 
+  it('SV02d: the world corners of each plane square project to its screen quad; toEye faces the eye', () => {
+    for (const pl of g.planes) {
+      pl.world.forEach((w, k) => {
+        const s = projectPoint(vc, w)!;
+        expect(s.x).toBeCloseTo(pl.quad[k]!.x, 6);
+        expect(s.y).toBeCloseTo(pl.quad[k]!.y, 6);
+      });
+    }
+    const eye: V3 = [4, 3, 5];
+    const n = Math.hypot(...eye);
+    close3(g.toEye, [eye[0] / n, eye[1] / n, eye[2] / n], 6);
+  });
+
   it('behind the camera: no gizmo', () => {
     expect(gizmoLayout(vc, [8, 6, 10], WORLD_BASIS)).toBeNull();
   });
