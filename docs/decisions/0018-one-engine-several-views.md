@@ -139,3 +139,9 @@ Rejected outright:
 - **SV02-Q4 Rollout.** Build the engine-drawn passes behind a development flag; the 2D overlay stays the default until all parts exist. The last task switches the default and deletes the 2D drawing code (input and hit-testing stay on the editor's main thread, Q147).
 - Pass placement: all editor-only parts go in the Scene view's `hud` queue after encode, depth-tested against the view's `depth` where needed (as V401's `helper-pass.ts`). So bloom / tonemap never touch them. This replaces "depth-tested parts before bloom" above.
 - Rejected: porting PaleGL lines (there are none); 1 px lines (thin, no outline, unlike Unity / UE); per-part switch-over without a flag (mixed 2D / engine look in between).
+
+## Addendum 2026-12-05: SV02f, the engine-drawn parts are the default (implemented)
+- The engine draws every Scene view editor part (helpers, ghost frustums, icons, selection outline, transform gizmo for Move / Rotate / Scale incl. the free-rotate disc) in the output's Scene view frame (`hud` queue, `stage3/view/helper-pass.ts`). The development flag (`RENDER_RIFF_ENGINE_GIZMOS`, `?engineGizmos=1`) and the editor's 2D overlay drawing (`gizmo-draw.ts`, the overlay canvas) are deleted.
+- The editor keeps input and hit-testing (same pure `sceneViewPartsOf` as the output, from the shown frame's camera) and one piece of UI text: the C402 Live-lock note, a DOM label under the locked gizmo (chosen over drawing text in the engine: simplest, and the note is editor UI, not part of the frame).
+- The SV02h near / far plane fills are removed (user 2026-12-05 after the SV02e look check: the pink far fill is not wanted, nor a near fill); the capped frustum lines stay.
+- Rejected: keeping the 2D overlay canvas for the note only (a canvas for one label); drawing the note text in the engine (needs a text atlas for one string).
