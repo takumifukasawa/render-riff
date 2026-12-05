@@ -28,12 +28,12 @@ Today:
 
 ### B. Protocol
 - **B1 (recommended)**: JSON-RPC 2.0, newline-delimited. Methods carry a JSON Schema for params / result. `rr.hello {token}` returns app version, API version and the method list as `name + schema hash`, so later features add methods without a version bump. Notifications (events) can be added later on the same wire.
-- **Errors**: stable codes in `error.data.code`: `busy`, `invalid` (+ `data.path`), `disabled` (+ reason), `unknownMethod`, `unknownCommand`, `noEditor` / `noOutput` (window reloading / crashed), `timeout`, `relaunching`.
+- **Errors**: stable codes in `error.data.code`: `busy`, `invalid` (+ `data.path`), `disabled` (+ reason), `unknownMethod`, `unknownCommand`, `noEditor` / `noOutput` (window reloading / crashed), `timeout`, `relaunching`. Added in AI01 (orchestrator, 2026-12-06): `unauthorized` (no / wrong token), `parse`, `invalidRequest`, `internal` (JSON-RPC framing / unexpected failures).
 - **Ordering**: a write returns a revision (`seq`); reads and captures accept `afterSeq` and wait until the output has rendered at least one frame with that revision. This gives the agent's loop "edit -> applied -> drawn -> capture" without sleeps.
 - B2 (rejected in the draft): expose `host/protocol.ts` messages directly. Internal, change often, bypass the document / undo.
 
 ### C. Minimal method set
-- `rr.hello`, `rr.status` (app / project / scene, engine status, `playing`, error count, panic state, read-only).
+- `rr.hello`, `rr.status` (app / project / scene, engine status, `playing`, error count, panic state, read-only). `rr.status` never fails because one window is down: that window's fields are null and `windows.<role>` is `down` (AI01).
 - `commands.list` (id, title, window, enabled, disabledReason, effects, arg schema), `commands.run {id, args}` -> result (may be async; a relaunching command answers `{relaunch: true}` before the socket closes).
 - `scene.get {layer: authored | runtime}`: authored from the editor document, runtime from the output's mirror.
 - `scene.apply {ops, label}`: one transaction = one undo step, the same validation as the inspector; result `{seq}`; refused with `busy` during a drag (returned, not only logged); during Play the result says `discardedOnStop: true`.

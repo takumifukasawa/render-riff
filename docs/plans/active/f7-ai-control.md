@@ -21,7 +21,7 @@ An AI agent (Claude Code / Codex through MCP, or a shell through `--call`) can, 
 
 | # | Task | Depends | Status |
 |---|---|---|---|
-| AI01 | Core: main-side endpoint (Unix socket short path / named pipe), discovery files in a fixed per-user dir + `RENDER_RIFF_API`, token, NDJSON JSON-RPC framing, error codes, routing table (editor / output / main) over IPC to both renderers, `rr.hello` / `rr.status`; on in dev, off in packaged unless env / flag | - | todo |
+| AI01 | Core: main-side endpoint (Unix socket short path / named pipe), discovery files in a fixed per-user dir + `RENDER_RIFF_API`, token, NDJSON JSON-RPC framing, error codes, routing table (editor / output / main) over IPC to both renderers, `rr.hello` / `rr.status`; on in dev, off in packaged unless env / flag | - | done (merge 9e64a32) |
 | AI02 | Commands: `effects` + JSON Schema args (new + document commands; palette enum derived from schema), document commands registered at window level, `commands.list` / `commands.run` across both windows (async results, `relaunch` answered first), policy refusing `output` / unasked `relaunch` | AI01 | todo |
 | AI03 | Document reads / writes: `scene.get {layer}` (runtime from the output mirror), `scene.apply` with `seq`, refusals returned (busy / invalid / cap), `discardedOnStop` in Play, `selection.get`, `console.read {after}` + `dropped`, `diagnostics.get`, Console log of every external call (source `api`) | AI01 | todo |
 | AI04 | Capture: output-side readback of game / scene frames to PNG, `editorWindow` via `capturePage`, `afterSeq` wait on the output's rendered revision, temp dir with a cap, optional inline | AI01, AI03 (seq) | todo |
@@ -33,7 +33,11 @@ AI02 / AI03 / AI06 can run in parallel after AI01 (AI06 even before). Files over
 ## Decision log
 
 - 2026-12-06: plan created from 0021.
+- 2026-12-06 AI01 (orchestrator answers to its questions): the discovery reader stays in `apps/desktop/src/main/api/discovery.ts` (node:* imports only, test-guarded; `src/shared` has no node types), the MCP bridge imports it from there; extra error codes `unauthorized` / `parse` / `invalidRequest` / `internal` added to 0021 B; `rr.status` returns nulls + `windows.<role> = down` instead of failing.
+- How later tasks add methods (AI01): a spec list in `shared/api/methods-<module>.ts` + one line in `shared/api/methods.ts`; window handlers via `registerApiHandler(getEditorApiRegistry() / getOutputApiRegistry(), name, fn)` (`renderer/src/api`); main handlers via `registerMainApiHandler(router, ...)`; `createApiError(code, msg, data)`. e2e: endpoint on only with env `RENDER_RIFF_API_ENDPOINT=1` + `RENDER_RIFF_API=<tmp dir>` (raw client in `e2e/api.spec.ts`).
 
 ## Progress log
+
+- 2026-12-06: AI01 merged (9e64a32). Check 19 pass / 1 fail (restart.spec, tech-debt known, passed alone).
 
 ## Open questions
