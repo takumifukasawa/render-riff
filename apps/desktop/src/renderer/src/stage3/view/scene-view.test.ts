@@ -29,6 +29,9 @@ import {
 } from '../camera/camera-rig';
 import { perspectiveFov } from '../camera/conventions';
 import { identity } from '../camera/mat4';
+import { createViewCamera, gizmoLayout, WORLD_BASIS } from '../../scene-view/gizmo-math';
+import { EMPTY_GIZMO_MESH, gizmoMeshOf } from './gizmo-mesh';
+import type { SceneViewGizmo } from '../../scene-view/scene-view-parts';
 import { createFreeCamera, cameraToWorldFreeCamera } from '../camera/free-camera';
 import { CAMERA_UNIFORM_BYTES } from '../camera/uniforms';
 import {
@@ -369,6 +372,7 @@ describe('scene view (T421)', () => {
       depth: 'test',
     } as const;
     let viewport: { width: number; height: number } | null = null;
+    let gizmoParts: Record<string, unknown> = {};
     const asked: SceneFrameCamera[] = [];
     const tab = {
       canvas: tabCanvas,
@@ -384,6 +388,7 @@ describe('scene view (T421)', () => {
             { id: 'l', icon: 'light-point', x: 50, y: 60, w: 1, ghost: true },
           ],
           selected: ['l'],
+          ...gizmoParts,
         } as never;
       },
       viewportCss: () => viewport,
@@ -407,6 +412,7 @@ describe('scene view (T421)', () => {
       lines: [],
       icons: [],
       viewport: null,
+      gizmo: EMPTY_GIZMO_MESH,
     });
     expect(asked).toEqual([]);
     // the editor sent its state: its lines, computed with this frame's camera (+ the cameras)
@@ -420,7 +426,27 @@ describe('scene view (T421)', () => {
         { id: 'l', icon: 'light-point', x: 50, y: 60, selected: true, ghost: true },
       ],
       viewport: { width: 1600, height: 900 },
+      gizmo: EMPTY_GIZMO_MESH,
     });
+    // SV02d: a gizmo target + its move layout -> the solid gizmo mesh of those parts
+    const vc = createViewCamera(asked[0]!, 1600, 900)!;
+    const layout = gizmoLayout(vc, [0, 0, 0], WORLD_BASIS);
+    const gizmo: SceneViewGizmo = {
+      target: 'c',
+      tool: 'move',
+      space: 'world',
+      origin: [0, 0, 0],
+      basis: WORLD_BASIS,
+      hover: 'x',
+      active: null,
+      locked: null,
+      ghost: false,
+      box: false,
+    };
+    gizmoParts = { gizmo, layout, rotate: null };
+    const withGizmo = sv.helperFrame(cam).gizmo!;
+    expect(withGizmo).toEqual(gizmoMeshOf({ gizmo, layout, rotate: null }));
+    expect(withGizmo.parts.length).toBeGreaterThan(0);
     expect(asked[0]!.view).toEqual(Array.from(cam.view));
     expect(asked[0]!.cameras?.map((c) => c.id)).toEqual(['c']);
     sv.dispose();

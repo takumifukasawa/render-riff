@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
 import { perspectiveFov } from '../camera/conventions';
 import { invert, lookAtCameraToWorld } from '../camera/mat4';
 import type { SceneFrameCamera } from '../../host/scene-tab-stream';
@@ -19,6 +20,7 @@ import type { ToolHandle } from '../../scene-view/gizmo-view';
 import { hitRing, ringDistance, ROTATE, rotateLayout } from '../../scene-view/rotate-math';
 import type { SceneViewGizmo } from '../../scene-view/scene-view-parts';
 import { rgbaOf } from './editor-palette';
+import { GIZMO_COMPOSITE_WGSL, GIZMO_SOLID_WGSL } from './shaders';
 import {
   expandGizmoMesh,
   GIZMO_MESH,
@@ -296,6 +298,16 @@ describe('SV02d gizmo mesh: GPU data', () => {
     for (let k = 0; k < half; k++) {
       expect(rgb(segs[k]!.color)).toEqual(rgb(rgbaOf('outline')));
       expect(segs[k]!.widthPx).toBeCloseTo(segs[k + half]!.widthPx! + GIZMO_MESH.outlinePx, 9);
+    }
+  });
+});
+
+describe('SV02d gizmo shaders', () => {
+  it('validate with naga; unlit and display-referred (no linearisation)', () => {
+    for (const code of [GIZMO_SOLID_WGSL, GIZMO_COMPOSITE_WGSL]) {
+      const r = loadShaderCompiler().validateWgsl(code);
+      expect(r.ok, r.message ?? '').toBe(true);
+      expect(code).not.toContain('srgbToLinear');
     }
   });
 });

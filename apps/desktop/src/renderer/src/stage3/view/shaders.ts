@@ -162,3 +162,47 @@ struct Out {
   return c;
 }
 `;
+
+/**
+ * SV02d: the engine-drawn transform gizmo's triangles (gizmo-mesh.ts): clip position + sRGB colour
+ * per vertex, unlit (written as they are into the display-referred layer), premultiplied.
+ */
+export const GIZMO_SOLID_WGSL = /* wgsl */ `
+struct Out {
+  @builtin(position) pos: vec4f,
+  @location(0) color: vec4f,
+};
+
+@vertex fn vs(@location(0) clip: vec4f, @location(1) color: vec4f) -> Out {
+  var o: Out;
+  o.pos = clip;
+  o.color = color;
+  return o;
+}
+
+@fragment fn fs(i: Out) -> @location(0) vec4f {
+  let a = clamp(i.color.a, 0.0, 1.0);
+  return vec4f(clamp(i.color.rgb, vec3f(0.0), vec3f(1.0)) * a, a);
+}
+`;
+
+/**
+ * SV02d: the resolved gizmo layer (premultiplied, same size as the target) over the picture: one
+ * full-screen triangle, a texel per pixel.
+ */
+export const GIZMO_COMPOSITE_WGSL = /* wgsl */ `
+@group(0) @binding(0) var layer: texture_2d<f32>;
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  var p = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+  return vec4f(p[i], 0.0, 1.0);
+}
+
+@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  let c = textureLoad(layer, vec2i(at.xy), 0);
+  if (c.a <= 0.0) {
+    discard;
+  }
+  return c;
+}
+`;

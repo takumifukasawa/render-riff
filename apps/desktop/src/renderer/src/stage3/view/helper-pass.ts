@@ -4,7 +4,10 @@
  * and ghost frustums of the editor's Scene view parts (development flag RENDER_RIFF_ENGINE_GIZMOS,
  * scene-view/scene-view-parts.ts, computed with the camera about to be used); SV02c: + the actor
  * icons (icon-billboard.ts: atlas quads at the editor's icon layout, constant size, on top of
- * everything the pass draws, never depth-tested: the G401 pick rule). Drawn ONLY in the
+ * everything the pass draws, never depth-tested: the G401 pick rule); SV02d: + the transform gizmo
+ * (gizmo-mesh.ts: solid unlit meshes from the editor's hit-tested layout, over everything, the
+ * icons included; rendered with 4x MSAA into the pass's own layer with its own depth, so the
+ * solids hide each other but never hide behind the scene, then composited). Drawn ONLY in the
  * Scene view, AFTER post and encode (graph queue `hud`, straight into the display-referred
  * `encoded` target), so bloom / tonemap / grade never touch them and the Game view / output never
  * show them. Every line goes through the anti-aliased line renderer (line-renderer.ts: screen-space
@@ -13,7 +16,7 @@
  * Gizmos setting. Plain data + functions.
  */
 import { GRAPH_DEPTH, GRAPH_ENCODED } from '../../host/host-graph';
-import type { GraphPass, PassContext } from '@render-riff/render-graph';
+import type { GraphPass, PassContext, TextureHandle } from '@render-riff/render-graph';
 import type { Stage3Inputs } from '@render-riff/render-graph/standard';
 import type { SceneViewLine } from '../../scene-view/scene-view-parts';
 import type { Intrinsics } from '../camera/conventions';
@@ -44,7 +47,14 @@ import {
   type IconAtlasLayout,
   type IconBillboard,
 } from './icon-billboard';
-import { AA_LINES_WGSL, ICONS_WGSL } from './shaders';
+import {
+  EMPTY_GIZMO_MESH,
+  expandGizmoMesh,
+  gizmoLineSegments,
+  GIZMO_VERTEX_FLOATS,
+  type GizmoMesh,
+} from './gizmo-mesh';
+import { AA_LINES_WGSL, GIZMO_COMPOSITE_WGSL, GIZMO_SOLID_WGSL, ICONS_WGSL } from './shaders';
 
 export const HELPER_PASS = 'scene-helpers';
 /** The graph queue after `encode`: depth-less HUD queue; this pass reads `depth` anyway. */
@@ -159,7 +169,14 @@ export type HelperFrame = {
   icons?: readonly IconBillboard[];
   /** SV02c: the picture's CSS size the icon layouts are measured in (null: unknown, no icons). */
   viewport?: { width: number; height: number } | null;
+  /** SV02d: the transform gizmo (empty with the flag off / no target). */
+  gizmo?: GizmoMesh;
 };
+
+/** SV02d: the gizmo layer's samples (MSAA: the thin solids' edges stay smooth). */
+export const GIZMO_SAMPLES = 4;
+/** SV02d: the gizmo layer's own depth (its solids hide each other, never behind the scene). */
+export const GIZMO_DEPTH_FORMAT: GPUTextureFormat = 'depth24plus';
 
 export type HelperPassInputs = {
   /** Scene view name(s) the pass runs in. */
@@ -213,6 +230,15 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
     iconBuf: null as GPUBuffer | null,
     iconCpu: new Float32Array(0) as Float32Array<ArrayBuffer>,
     icons: 0,
+    // SV02d: the gizmo (solids, translucent fills, thin lines) and its layer
+    gizmoBuf: null as GPUBuffer | null,
+    gizmoCpu: new Float32Array(0) as Float32Array<ArrayBuffer>,
+    gizmoSolid: 0,
+    gizmoFill: 0,
+    gizmoLineBuf: null as GPUBuffer | null,
+    gizmoLineCpu: new Float32Array(0) as Float32Array<ArrayBuffer>,
+    gizmoLines: 0,
+    layer: null as GizmoLayer | null,
   };
   const reset = (device: GPUDevice | null) => {
     s.buf?.destroy();
@@ -222,6 +248,12 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
     s.icon?.texture.destroy();
     s.icon = null;
     s.iconSampler = null;
+    s.gizmoBuf?.destroy();
+    s.gizmoBuf = null;
+    s.gizmoLineBuf?.destroy();
+    s.gizmoLineBuf = null;
+    destroyLayer(s.layer);
+    s.layer = null;
     s.pipelines.clear();
     s.device = device;
   };
@@ -230,8 +262,9 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
     color: GPUTextureFormat,
     depth: GPUTextureFormat,
     test: boolean,
+    samples = 1,
   ): GPURenderPipeline => {
-    const key = `${color}/${depth}/${test ? 'test' : 'always'}`;
+    const key = `${color}/${depth}/${test ? 'test' : 'always'}/${samples}`;
     let p = s.pipelines.get(key);
     if (p) return p;
     const mod = device.createShaderModule({ label: 'scene helpers', code: AA_LINES_WGSL });
@@ -263,9 +296,72 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
         depthWriteEnabled: false,
         depthCompare: test ? 'less' : 'always',
       },
+      multisample: { count: samples },
     });
     s.pipelines.set(key, p);
     return p;
+  };
+  /** SV02d: the gizmo's triangles in its MSAA layer (solid: depth write; fill: test only). */
+  const gizmoPipelineOf = (device: GPUDevice, color: GPUTextureFormat, fill: boolean) => {
+    const key = `${color}/gizmo/${fill ? 'fill' : 'solid'}`;
+    let p = s.pipelines.get(key);
+    if (p) return p;
+    const mod = device.createShaderModule({ label: 'scene gizmo', code: GIZMO_SOLID_WGSL });
+    p = device.createRenderPipeline({
+      label: `scene gizmo (${fill ? 'fill' : 'solid'})`,
+      layout: 'auto',
+      vertex: {
+        module: mod,
+        entryPoint: 'vs',
+        buffers: [
+          {
+            arrayStride: GIZMO_VERTEX_FLOATS * 4,
+            attributes: [0, 1].map((k) => ({
+              shaderLocation: k,
+              offset: k * 16,
+              format: 'float32x4' as const,
+            })),
+          },
+        ],
+      },
+      fragment: { module: mod, entryPoint: 'fs', targets: [{ format: color, blend: BLEND }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      depthStencil: {
+        format: GIZMO_DEPTH_FORMAT,
+        depthWriteEnabled: !fill,
+        depthCompare: 'less',
+      },
+      multisample: { count: GIZMO_SAMPLES },
+    });
+    s.pipelines.set(key, p);
+    return p;
+  };
+  /** SV02d: the resolved gizmo layer over the picture (premultiplied). */
+  const compositePipelineOf = (device: GPUDevice, color: GPUTextureFormat) => {
+    const key = `${color}/gizmo-composite`;
+    let p = s.pipelines.get(key);
+    if (p) return p;
+    const mod = device.createShaderModule({
+      label: 'scene gizmo composite',
+      code: GIZMO_COMPOSITE_WGSL,
+    });
+    p = device.createRenderPipeline({
+      label: 'scene gizmo composite',
+      layout: 'auto',
+      vertex: { module: mod, entryPoint: 'vs' },
+      fragment: { module: mod, entryPoint: 'fs', targets: [{ format: color, blend: BLEND }] },
+      primitive: { topology: 'triangle-list' },
+    });
+    s.pipelines.set(key, p);
+    return p;
+  };
+  /** SV02d: the gizmo layer's textures for a target size / format (reused while they match). */
+  const layerOf = (device: GPUDevice, w: number, h: number, format: GPUTextureFormat) => {
+    const l = s.layer;
+    if (l && l.width === w && l.height === h && l.format === format) return l;
+    destroyLayer(l);
+    s.layer = createGizmoLayer(device, w, h, format);
+    return s.layer;
   };
   /** SV02c: the icon quads' pipeline (always on top: the G401 pick rule). */
   const iconPipelineOf = (
@@ -330,6 +426,9 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
       s.tested = 0;
       s.always = 0;
       s.icons = 0;
+      s.gizmoSolid = 0;
+      s.gizmoFill = 0;
+      s.gizmoLines = 0;
       const cam = ctx.view.camera?.cam;
       if (!cam) return;
       if (s.device !== ctx.device) reset(ctx.device);
@@ -392,54 +491,234 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
           s.icons = q.vertices;
         }
       }
+      // SV02d: the transform gizmo (flag on), over everything, from the same parts
+      const gizmo = f?.gizmo ?? EMPTY_GIZMO_MESH;
+      if (gizmo.parts.length + gizmo.lines.length > 0) {
+        const m = expandGizmoMesh(gizmo, cam.viewProj, s.gizmoCpu);
+        s.gizmoCpu = m.data;
+        const floats = (m.solid + m.fill) * GIZMO_VERTEX_FLOATS;
+        if (floats > 0) {
+          s.gizmoBuf = fitBuffer(ctx.device, s.gizmoBuf, 'scene gizmo', s.gizmoCpu.byteLength);
+          ctx.device.queue.writeBuffer(s.gizmoBuf, 0, s.gizmoCpu, 0, floats);
+          s.gizmoSolid = m.solid;
+          s.gizmoFill = m.fill;
+        }
+        const segs = gizmoLineSegments(gizmo);
+        if (segs.length > 0) {
+          const r = expandLines(
+            segs,
+            {
+              viewProj: cam.viewProj,
+              width: cam.outputWidth,
+              height: cam.outputHeight,
+              pxPerCss: f?.pxPerCss ?? 1,
+            },
+            s.gizmoLineCpu,
+          );
+          s.gizmoLineCpu = r.data;
+          const lf = r.always * LINE_QUAD_FLOATS;
+          if (lf > 0) {
+            s.gizmoLineBuf = fitBuffer(
+              ctx.device,
+              s.gizmoLineBuf,
+              'scene gizmo lines',
+              s.gizmoLineCpu.byteLength,
+            );
+            ctx.device.queue.writeBuffer(s.gizmoLineBuf, 0, s.gizmoLineCpu, 0, lf);
+            s.gizmoLines = r.always;
+          }
+        }
+      }
     },
     encode(encoder, ctx: Ctx) {
-      if (!ctx.view.camera || s.tested + s.always + s.icons === 0) return;
+      const gizmo = s.gizmoSolid + s.gizmoFill + s.gizmoLines;
+      if (!ctx.view.camera || s.tested + s.always + s.icons + gizmo === 0) return;
       const color = ctx.resources.texture(GRAPH_ENCODED);
       const depth = ctx.resources.texture(GRAPH_DEPTH);
-      const rp = encoder.beginRenderPass({
-        label: 'scene helpers',
-        colorAttachments: [{ view: color.mip(0), loadOp: 'load', storeOp: 'store' }],
-        depthStencilAttachment: { view: depth.mip(0), depthReadOnly: true },
-      });
-      if (s.buf && s.tested + s.always > 0) {
-        rp.setVertexBuffer(0, s.buf);
-        if (s.tested > 0) {
-          rp.setPipeline(pipelineOf(ctx.device, color.format, depth.format, true));
-          rp.draw(s.tested);
-        }
-        if (s.always > 0) {
-          rp.setPipeline(pipelineOf(ctx.device, color.format, depth.format, false));
-          rp.draw(s.always, 1, s.tested);
-        }
-      }
-      if (s.icons > 0 && s.iconBuf && s.icon) {
-        const p = iconPipelineOf(ctx.device, color.format, depth.format);
-        s.iconSampler ??= ctx.device.createSampler({
-          label: 'scene icons',
-          magFilter: 'linear',
-          minFilter: 'linear',
-        });
-        if (s.icon.bindFor !== p) {
-          s.icon.bindFor = p;
-          s.icon.bind = ctx.device.createBindGroup({
-            label: 'scene icons',
-            layout: p.getBindGroupLayout(0),
-            entries: [
-              { binding: 0, resource: s.icon.texture.createView() },
-              { binding: 1, resource: s.iconSampler },
-            ],
-          });
-        }
-        rp.setPipeline(p);
-        rp.setBindGroup(0, s.icon.bind!);
-        rp.setVertexBuffer(0, s.iconBuf);
-        rp.draw(s.icons);
-      }
-      rp.end();
+      if (s.tested + s.always + s.icons > 0) encodeLinesAndIcons(encoder, ctx, color, depth);
+      if (gizmo > 0) encodeGizmo(encoder, ctx, color);
     },
     destroy() {
       reset(null);
     },
   };
+  function encodeLinesAndIcons(
+    encoder: GPUCommandEncoder,
+    ctx: Ctx,
+    color: TextureHandle,
+    depth: TextureHandle,
+  ) {
+    const rp = encoder.beginRenderPass({
+      label: 'scene helpers',
+      colorAttachments: [{ view: color.mip(0), loadOp: 'load', storeOp: 'store' }],
+      depthStencilAttachment: { view: depth.mip(0), depthReadOnly: true },
+    });
+    if (s.buf && s.tested + s.always > 0) {
+      rp.setVertexBuffer(0, s.buf);
+      if (s.tested > 0) {
+        rp.setPipeline(pipelineOf(ctx.device, color.format, depth.format, true));
+        rp.draw(s.tested);
+      }
+      if (s.always > 0) {
+        rp.setPipeline(pipelineOf(ctx.device, color.format, depth.format, false));
+        rp.draw(s.always, 1, s.tested);
+      }
+    }
+    if (s.icons > 0 && s.iconBuf && s.icon) {
+      const p = iconPipelineOf(ctx.device, color.format, depth.format);
+      s.iconSampler ??= ctx.device.createSampler({
+        label: 'scene icons',
+        magFilter: 'linear',
+        minFilter: 'linear',
+      });
+      if (s.icon.bindFor !== p) {
+        s.icon.bindFor = p;
+        s.icon.bind = ctx.device.createBindGroup({
+          label: 'scene icons',
+          layout: p.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: s.icon.texture.createView() },
+            { binding: 1, resource: s.iconSampler },
+          ],
+        });
+      }
+      rp.setPipeline(p);
+      rp.setBindGroup(0, s.icon.bind!);
+      rp.setVertexBuffer(0, s.iconBuf);
+      rp.draw(s.icons);
+    }
+    rp.end();
+  }
+  /** SV02d: the gizmo into its MSAA layer (own depth), resolved, then over the picture. */
+  function encodeGizmo(encoder: GPUCommandEncoder, ctx: Ctx, color: TextureHandle) {
+    const l = layerOf(ctx.device, color.width, color.height, color.format);
+    const rp = encoder.beginRenderPass({
+      label: 'scene gizmo',
+      colorAttachments: [
+        {
+          view: l.msaaView,
+          resolveTarget: l.resolveView,
+          clearValue: [0, 0, 0, 0],
+          loadOp: 'clear',
+          storeOp: 'discard',
+        },
+      ],
+      depthStencilAttachment: {
+        view: l.depthView,
+        depthClearValue: 1,
+        depthLoadOp: 'clear',
+        depthStoreOp: 'discard',
+      },
+    });
+    if (s.gizmoBuf && s.gizmoSolid + s.gizmoFill > 0) {
+      rp.setVertexBuffer(0, s.gizmoBuf);
+      if (s.gizmoSolid > 0) {
+        rp.setPipeline(gizmoPipelineOf(ctx.device, color.format, false));
+        rp.draw(s.gizmoSolid);
+      }
+      if (s.gizmoFill > 0) {
+        rp.setPipeline(gizmoPipelineOf(ctx.device, color.format, true));
+        rp.draw(s.gizmoFill, 1, s.gizmoSolid);
+      }
+    }
+    if (s.gizmoLineBuf && s.gizmoLines > 0) {
+      rp.setPipeline(
+        pipelineOf(ctx.device, color.format, GIZMO_DEPTH_FORMAT, false, GIZMO_SAMPLES),
+      );
+      rp.setVertexBuffer(0, s.gizmoLineBuf);
+      rp.draw(s.gizmoLines);
+    }
+    rp.end();
+    const p = compositePipelineOf(ctx.device, color.format);
+    if (l.bindFor !== p) {
+      l.bindFor = p;
+      l.bind = ctx.device.createBindGroup({
+        label: 'scene gizmo composite',
+        layout: p.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: l.resolveView }],
+      });
+    }
+    const cp = encoder.beginRenderPass({
+      label: 'scene gizmo composite',
+      colorAttachments: [{ view: color.mip(0), loadOp: 'load', storeOp: 'store' }],
+    });
+    cp.setPipeline(p);
+    cp.setBindGroup(0, l.bind!);
+    cp.draw(3);
+    cp.end();
+  }
+}
+
+/** SV02d: the gizmo layer (MSAA colour + depth, resolved into a sampled texture). */
+type GizmoLayer = {
+  width: number;
+  height: number;
+  format: GPUTextureFormat;
+  msaa: GPUTexture;
+  msaaView: GPUTextureView;
+  depth: GPUTexture;
+  depthView: GPUTextureView;
+  resolve: GPUTexture;
+  resolveView: GPUTextureView;
+  bind: GPUBindGroup | null;
+  bindFor: GPURenderPipeline | null;
+};
+
+function createGizmoLayer(
+  device: GPUDevice,
+  width: number,
+  height: number,
+  format: GPUTextureFormat,
+): GizmoLayer {
+  const size = [Math.max(1, width), Math.max(1, height)];
+  const msaa = device.createTexture({
+    label: 'scene gizmo msaa',
+    size,
+    format,
+    sampleCount: GIZMO_SAMPLES,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT,
+  });
+  const depth = device.createTexture({
+    label: 'scene gizmo depth',
+    size,
+    format: GIZMO_DEPTH_FORMAT,
+    sampleCount: GIZMO_SAMPLES,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT,
+  });
+  const resolve = device.createTexture({
+    label: 'scene gizmo layer',
+    size,
+    format,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+  });
+  return {
+    width,
+    height,
+    format,
+    msaa,
+    msaaView: msaa.createView(),
+    depth,
+    depthView: depth.createView(),
+    resolve,
+    resolveView: resolve.createView(),
+    bind: null,
+    bindFor: null,
+  };
+}
+
+function destroyLayer(l: GizmoLayer | null): void {
+  l?.msaa.destroy();
+  l?.depth.destroy();
+  l?.resolve.destroy();
+}
+
+/** A vertex buffer of at least `bytes` (the old one when it is big enough). */
+function fitBuffer(device: GPUDevice, buf: GPUBuffer | null, label: string, bytes: number) {
+  if (buf && buf.size >= bytes) return buf;
+  buf?.destroy();
+  return device.createBuffer({
+    label,
+    size: bytes,
+    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+  });
 }
