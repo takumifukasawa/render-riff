@@ -26,7 +26,7 @@ An AI agent (Claude Code / Codex through MCP, or a shell through `--call`) can, 
 | AI03 | Document reads / writes: `scene.get {layer}` (runtime from the output mirror), `scene.apply` with `seq`, refusals returned (busy / invalid / cap), `discardedOnStop` in Play, `selection.get`, `console.read {after}` + `dropped`, `diagnostics.get`, Console log of every external call (source `api`) | AI01 | todo |
 | AI04 | Capture: output-side readback of game / scene frames to PNG, `editorWindow` via `capturePage`, `afterSeq` wait on the output's rendered revision, temp dir with a cap, optional inline | AI01, AI03 (seq) | todo |
 | AI05 | MCP bridge: Node stdio server in the repo, tools 1:1 with methods, capture as MCP image, instance choice by cwd / `--instance`, `--call`; never launches Electron; README / agent docs on wiring it into Claude Code / Codex; acceptance e2e | AI02, AI03, AI04 | todo |
-| AI06 | Scene file format: compact numeric arrays, version bump + migration, JSON Schema generated from types, test | - | todo |
+| AI06 | Scene file format: compact numeric arrays, version bump + migration, JSON Schema generated from types, test | - | done |
 
 AI02 / AI03 / AI06 can run in parallel after AI01 (AI06 even before). Files overlap: AI02 and AI03 both touch the editor-side API handler; split by method module.
 
@@ -39,5 +39,6 @@ AI02 / AI03 / AI06 can run in parallel after AI01 (AI06 even before). Files over
 ## Progress log
 
 - 2026-12-06: AI01 merged (9e64a32). Check 19 pass / 1 fail (restart.spec, tech-debt known, passed alone).
+- 2026-12-06: AI06 merged (retry 1: actors.spec now asserts envelope 3; the other 4 e2e failures of attempt 1 passed alone = load). Scene file envelope 3, `npm run gen:scene-schema` regenerates `schemas/scene-file.schema.json` (staleness test); actor data / components stay free-form in the schema.
 
 ## Open questions
