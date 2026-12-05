@@ -5,11 +5,17 @@
  * a new link (either window reloaded) sends it again. The output computes the engine-drawn parts
  * from it. A refused send (`send` returned false: the client is down) is not marked sent, so the
  * next offer tries again (as scene-sync.ts does).
+ * SM01: `selected` goes out only when it changed on this link; a viewport-only change (every
+ * ResizeObserver tick) sends the rest without the array.
  *
  * Plain data + functions.
  */
 import type { EngineCommand } from '../host/protocol';
-import { sameSceneViewEditorState, type SceneViewEditorState } from './scene-view-parts';
+import {
+  sameSceneViewEditorState,
+  type SceneViewEditorState,
+  type SceneViewStateMessage,
+} from './scene-view-parts';
 
 export type SceneViewStateSender = {
   /** False: refused (the client is down); anything else: sent. */
@@ -48,7 +54,14 @@ export function offerSceneViewStateSender(
     selected: state.selected.slice(),
     viewport: { ...state.viewport },
   };
-  if (s.send({ type: 'sceneView.state', state: copy }) === false) {
+  const sameSelection =
+    s.link === link &&
+    s.last !== null &&
+    s.last.selected.length === state.selected.length &&
+    s.last.selected.every((x, k) => x === state.selected[k]);
+  const msg: SceneViewStateMessage = { ...copy };
+  if (sameSelection) delete msg.selected;
+  if (s.send({ type: 'sceneView.state', state: msg }) === false) {
     s.last = null;
     s.link = null;
     return false;

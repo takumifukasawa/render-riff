@@ -46,13 +46,6 @@ function createMenuApi(): PreloadApi['menu'] {
         ipcRenderer.removeListener(CHANNELS.menuProject, listener);
       };
     },
-    onSceneMonitorToggle: (cb) => {
-      const listener = () => cb();
-      ipcRenderer.on(CHANNELS.menuSceneMonitor, listener);
-      return () => {
-        ipcRenderer.removeListener(CHANNELS.menuSceneMonitor, listener);
-      };
-    },
   };
 }
 

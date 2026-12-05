@@ -10,9 +10,8 @@
  *
  * Surfaces (SC08, decision 0014 Q16): the editor's Scene view tab = an off-screen canvas in the
  * output page at the tab's pixel size, whose frames go to the editor as transferred ImageBitmaps
- * (`tab.onFrame` right after the submit; host/scene-tab-output.ts); and / or the scene monitor
- * window's canvas. With both, the view renders into the tab's canvas and is also presented into
- * the monitor (`HostView.monitor`, letterboxed, like the game monitor). The free camera can be
+ * (`tab.onFrame` right after the submit; host/scene-tab-output.ts). SM01 removed the scene monitor
+ * window (decision 0018 Q152): the tab is the only surface. The free camera can be
  * handed in so it survives the view being closed and opened again (tab hidden / shown).
  *
  * Camera: the stage-3 passes bind the game view's Camera uniform buffer in `prepare` (bind
@@ -229,11 +228,9 @@ export type SceneTabSurface = {
   viewportCss?: () => Size | null;
 };
 
-/** Where the scene view draws; at least one is set while it is open. */
+/** Where the scene view draws; set while it is open (null = the caller disposes instead). */
 export type SceneSurfaces = {
   tab: SceneTabSurface | null;
-  /** The scene monitor window's canvas (configured on the host device on the first frame). */
-  monitor: HTMLCanvasElement | null;
 };
 
 /** The scene camera kept across scene views (tab hidden / shown keeps where the user looked). */
@@ -275,13 +272,13 @@ export interface SceneView {
   readonly free: FreeCamera;
   settings(): SceneViewSettings;
   setSettings(patch: Partial<SceneViewSettings>): SceneViewSettings;
-  /** Camera input from the scene tab / monitor (protocol `scene.input`). */
+  /** Camera input from the scene tab (protocol `scene.input`). */
   input(i: Stage3Input): void;
   /** RF02: render every frame for SCENE_BOOST_MS (the scene document or the camera changed). */
   boost(): void;
   /** RF02: the rate divisor in force now (the setting, or 1 while boosted). */
   divisor(): number;
-  /** SC08: the tab / monitor surfaces changed (both null = the caller disposes instead). */
+  /** SC08: the tab surface changed (null = the caller disposes instead). */
   setSurfaces(surfaces: SceneSurfaces): void;
   /** V402: what the View Mode + Show Flags make this view run (cached per settings change). */
   plan(): ViewModePlan;
@@ -315,10 +312,8 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     plan: null as ViewModePlan | null,
     disposed: false,
     surfaces: d.surfaces,
-    /** The tab's canvas when there is a tab, else the monitor's. */
+    /** The tab's canvas. */
     target: null as CanvasTarget | null,
-    /** The monitor's canvas while the tab is the main target. */
-    mirror: null as CanvasTarget | null,
     /** Tab only: base resolution (tab aspect fitted into the preset) and render size (x scale). */
     tabResolution: { width: 1, height: 1 } as Size,
     tabRender: { width: 1, height: 1 } as Size,
@@ -335,15 +330,10 @@ export function createSceneView(d: SceneViewDeps): SceneView {
 
   const setTargets = (next: SceneSurfaces) => {
     s.surfaces = next;
-    const main = next.tab?.canvas ?? next.monitor;
-    const mirror = next.tab ? next.monitor : null;
+    const main = next.tab?.canvas ?? null;
     if (s.target?.canvas !== main) {
       if (s.target) releaseCanvasTarget(s.target);
-      s.target = main ? createCanvasTarget(main, next.tab ? () => s.tabRender : null) : null;
-    }
-    if (s.mirror?.canvas !== mirror) {
-      if (s.mirror) releaseCanvasTarget(s.mirror);
-      s.mirror = mirror ? createCanvasTarget(mirror) : null;
+      s.target = main ? createCanvasTarget(main, () => s.tabRender) : null;
     }
   };
   setTargets(d.surfaces);
@@ -375,7 +365,6 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     s.inputs = null;
     s.copy = null;
     if (s.target) releaseCanvasTarget(s.target);
-    if (s.mirror) releaseCanvasTarget(s.mirror);
     g?.buf.destroy();
   };
 
@@ -421,8 +410,6 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     canvasSize: () => (s.target ? canvasTargetSize(s.target) : { width: 1, height: 1 }),
     output,
     resolution: () => (s.surfaces.tab ? s.tabResolution : null),
-    // the monitor too while the tab is the main target (letterboxed present, no second render)
-    monitor: () => (s.mirror && s.inputs ? canvasTargetTexture(s.mirror, d.host) : null),
     afterSubmit: () =>
       s.surfaces.tab?.onFrame(
         s.cam ? sceneFrameCamera(s.cam, d.cameras?.(), d.docSeq?.(), d.inputSeq?.()) : null,

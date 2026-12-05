@@ -53,8 +53,35 @@ describe('scene view state sender (SV02a)', () => {
       offerSceneViewStateSender(s, { ...cur, selected: [...cur.selected] }, 1); // same again
     }
     expect(sent).toHaveLength(steps.length);
-    expect(sent.at(-1)).toEqual({ type: 'sceneView.state', state: cur });
+    const noSelection: Partial<SceneViewEditorState> = { ...cur };
+    delete noSelection.selected;
+    expect(sent.at(-1)).toEqual({ type: 'sceneView.state', state: noSelection });
     expect(s.sent).toBe(steps.length);
+  });
+
+  it('SM01: sends `selected` only when it changed; a viewport-only change has no array', () => {
+    const { s, sent } = setup();
+    offerSceneViewStateSender(s, state(), 1);
+    offerSceneViewStateSender(s, state({ viewport: { width: 800, height: 450 } }), 1);
+    offerSceneViewStateSender(s, state({ viewport: { width: 801, height: 450 } }), 1);
+    offerSceneViewStateSender(
+      s,
+      state({ selected: ['b'], viewport: { width: 801, height: 450 } }),
+      1,
+    );
+    const states = sent.map((c) => (c as { state: Record<string, unknown> }).state);
+    expect(states[0]!['selected']).toEqual(['a']);
+    expect('selected' in states[1]!).toBe(false);
+    expect(states[1]!['viewport']).toEqual({ width: 800, height: 450 });
+    expect('selected' in states[2]!).toBe(false);
+    expect(states[3]!['selected']).toEqual(['b']);
+    // a new link starts over with the array
+    offerSceneViewStateSender(
+      s,
+      state({ selected: ['b'], viewport: { width: 801, height: 450 } }),
+      2,
+    );
+    expect((sent.at(-1) as { state: Record<string, unknown> }).state['selected']).toEqual(['b']);
   });
 
   it('sends a copy (a later mutation of the caller state is a change, not a silent edit)', () => {

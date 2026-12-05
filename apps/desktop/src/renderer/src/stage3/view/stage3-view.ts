@@ -684,8 +684,8 @@ export function sceneStage3View(self: Stage3View): SceneView | null {
 }
 
 /**
- * Open the scene view into its surfaces (SC08: the editor tab's off-screen canvas and / or the
- * scene monitor window), update them, or close it (none). Its passes are this view's
+ * Open the scene view into its surface (SC08: the editor tab's off-screen canvas), update it, or
+ * close it (none). Its passes are this view's
  * `{ scene: true }` passes; it lives while this view is started. The camera survives a close.
  */
 export function setSceneSurfacesStage3View(
@@ -693,7 +693,7 @@ export function setSceneSurfacesStage3View(
   surfaces: SceneSurfaces,
   settings?: Partial<SceneViewSettings>,
 ): void {
-  if ((!surfaces.tab && !surfaces.monitor) || !self.started) {
+  if (!surfaces.tab || !self.started) {
     self.scene_?.dispose();
     self.scene_ = null;
     return;
@@ -837,7 +837,7 @@ export function startStage3View(self: Stage3View): void {
 }
 
 export function stopStage3View(self: Stage3View): void {
-  setSceneSurfacesStage3View(self, { tab: null, monitor: null });
+  setSceneSurfacesStage3View(self, { tab: null });
   setMonitorCanvasStage3View(self, null);
   self.started = false;
   removeClientRenderHost(self.o.host, self.client);

@@ -5,7 +5,7 @@
  * MIDI slot mirror (+ param bindings), the stage-3 runtime (open state, input, params, HUD) and the
  * 4 Hz HUD tick. Everything arrives as protocol messages on `endpoint`; nothing here imports React.
  */
-import type { MonitorName } from '../../../shared/monitors';
+import { isMonitorName, type MonitorName } from '../../../shared/monitors';
 import type { PreloadApi, SketchApi } from '../../../shared/preload-api';
 import {
   cleanSessionValues,
@@ -120,7 +120,6 @@ import {
   type LutStatus,
   type UserPassApply,
 } from './user-passes';
-import { attachStage3Input } from '../stage3/view/input';
 import {
   DEFAULT_SCENE_SETTINGS,
   mergeSceneSettings,
@@ -143,7 +142,6 @@ import {
 } from './scene-view-parts-output';
 import { appSceneRegistry } from '../scene/app-registry';
 import type {
-  EngineCommand,
   FunctionApplied,
   LastGoodRestoreState,
   MidiStateEvent,
@@ -218,11 +216,6 @@ export interface EngineServiceDeps {
   /** Stage-3 view open at start (dev flag VITE_CAMERA_VIEW). */
   stage3Open?: boolean;
   setInterval?: (cb: () => void, ms: number) => unknown;
-  /**
-   * Posts a command through the transport as the UI would (boot: the client's `send`). The scene
-   * monitor's DOM input goes this way, as `scene.input` messages. Default: handled in place.
-   */
-  sendCommand?: (cmd: EngineCommand) => void;
   /**
    * The output side's MIDI input (T411: Web MIDI is read in the output window). Its slots drive
    * the mirror the Engine reads; its state goes to the editor as `midi.state`.
@@ -927,20 +920,15 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   let sceneInputs = 0;
   const MONITOR_SURFACE: Record<MonitorName, SurfaceName> = {
     game: 'gameMonitor',
-    scene: 'sceneMonitor',
   };
-  // SC08: the editor's Scene view tab (off-screen canvas + frame port); with the scene monitor,
-  // the scene view's surfaces
+  // SC08: the editor's Scene view tab (off-screen canvas + frame port), the scene view's only
+  // surface (SM01 removed the scene monitor window)
   const sceneTab = createSceneTabOutput({
     ...d.sceneTab,
     // SV02a: a Scene view frame's editor parts come from the mirror it was rendered from
     partsSource: () => ({ doc: sceneMirror, registry: appSceneRegistry, playing }),
   });
-  const syncScene = () =>
-    runtime?.setSceneSurfaces({
-      tab: sceneTab.surface,
-      monitor: canvasOutputSurfaces(d.surfaces, 'sceneMonitor'),
-    });
+  const syncScene = () => runtime?.setSceneSurfaces({ tab: sceneTab.surface });
   const syncMonitors = () => {
     runtime?.setGameMonitor(canvasOutputSurfaces(d.surfaces, 'gameMonitor'));
     syncScene();
@@ -1058,7 +1046,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   subscribeOutputSurfaces(d.surfaces, (name, canvas) => {
     if (name === 'stage1') attachStage1(canvas);
     else if (name === 'gameMonitor') runtime?.setGameMonitor(canvas);
-    else if (name === 'sceneMonitor') syncScene();
     else syncStage3();
   });
   const s1 = canvasOutputSurfaces(d.surfaces, 'stage1');
@@ -1132,13 +1119,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const emitMonitors = () =>
     endpoint.emit({
       type: 'monitor.state',
-      open: { game: monitors.has('game'), scene: monitors.has('scene') },
+      open: { game: monitors.has('game') },
       scene: { ...sceneSettings },
-    });
-  const sendCommand =
-    d.sendCommand ??
-    ((cmd: EngineCommand) => {
-      if (cmd.type === 'scene.input') runtime?.sceneInput(cmd.input);
     });
   const openMonitor = d.openMonitor ?? ((name, o) => openMonitorWindow(name, o));
   const closeMonitor = (m: MonitorName, closeWindow: boolean) => {
@@ -1168,28 +1150,19 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       console.warn(`[engine] monitor ${m}: window.open refused`);
       return;
     }
-    const unInput =
-      m === 'scene'
-        ? attachStage3Input(
-            win.canvas,
-            (input) => sendCommand({ type: 'scene.input', input }),
-            () => 'free',
-            () => {}, // V (camera.next) is an editor command: nothing in the scene monitor
-            win.window,
-          )
-        : () => {};
     const unSurface = attachOutputSurfaces(d.surfaces, MONITOR_SURFACE[m], win.canvas);
-    monitors.set(m, {
-      win,
-      detach: () => {
-        unInput();
-        unSurface();
-      },
-    });
+    monitors.set(m, { win, detach: unSurface });
     emitMonitors();
   };
   emitMonitors();
-  endpoint.onCommand('monitor.setOpen', ({ monitor, open }) => setMonitorOpen(monitor, open));
+  endpoint.onCommand('monitor.setOpen', ({ monitor, open }) => {
+    // SM01: an editor from before the scene monitor's removal may still ask for `scene`: ignored
+    if (!isMonitorName(monitor)) {
+      console.warn(`[engine] monitor.setOpen: no monitor ${String(monitor)} (ignored)`);
+      return;
+    }
+    setMonitorOpen(monitor, open === true);
+  });
   endpoint.onCommand('scene.input', ({ input }) => {
     runtime?.sceneInput(input);
     sceneInputs++;

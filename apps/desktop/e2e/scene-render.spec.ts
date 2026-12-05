@@ -1,6 +1,6 @@
 // SC02 (decision 0014 Q21): the output window renders the scene it mirrors. Cubes added through
 // the editor's scene test hook (the same store functions the UI uses) are drawn by the
-// `scene-meshes` pass in the game view and in the scene view (scene monitor open), a colour edit
+// `scene-meshes` pass in the game view and in the scene view (Scene view tab shown), a colour edit
 // shows, a remove takes them away again; turning the default `Grid` entity off in the inspector
 // (SC05: its on / off toggle, one undo step per click) hides the grid; Capture Source and
 // Particles switch their systems the same way.
@@ -60,7 +60,7 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
       'post-process', // P401: the Post Process Volume
     ]);
 
-    // open the stage-3 view (game) and the scene monitor (scene view)
+    // open the stage-3 view (game) and the Scene view tab (scene view)
     await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
       timeout: 30_000,
@@ -71,8 +71,8 @@ test('SC02: scene cubes render in the game and scene views (colour edits, remove
     await addIphone(editor, page);
     await expect.poll(systems).toMatchObject({ particles: true, capture: true, grids: 1 });
     await toLayout(editor, 'production');
-    await editor.getByTestId('monitor-scene').click();
-    await expect(editor.getByTestId('monitor-scene')).toHaveAttribute('aria-pressed', 'true');
+    // SM01: the Scene view dock tab (the scene monitor window is gone)
+    await activateTab(editor, 'Scene view');
     await expect
       .poll(
         async () =>

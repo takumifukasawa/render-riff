@@ -50,7 +50,7 @@ export function createSceneViewPartsOutput(): SceneViewPartsOutput {
 
 /** `sceneView.state` off the port (untrusted). Returns false when it was refused. */
 export function setStateSceneViewPartsOutput(o: SceneViewPartsOutput, v: unknown): boolean {
-  const s = readSceneViewEditorState(v);
+  const s = readSceneViewEditorState(v, o.state);
   if (!s) return false;
   o.state = s;
   o.states++;

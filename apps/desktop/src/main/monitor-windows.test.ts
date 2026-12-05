@@ -9,7 +9,7 @@ const BG = { RENDER_RIFF_BACKGROUND: '1' };
 
 describe('monitor windows (main process, T421)', () => {
   it('allows only about:blank with a monitor frame name', () => {
-    const ok = { url: 'about:blank', frameName: monitorFrameName('scene') };
+    const ok = { url: 'about:blank', frameName: monitorFrameName('game') };
     expect(decideMonitorOpen(ok, {}, [LAPTOP]).action).toBe('allow');
     expect(decideMonitorOpen({ ...ok, url: '' }, {}, [LAPTOP]).action).toBe('allow');
     expect(decideMonitorOpen({ ...ok, url: 'https://example.com' }, {}, [LAPTOP]).action).toBe(
@@ -21,6 +21,12 @@ describe('monitor windows (main process, T421)', () => {
     expect(
       decideMonitorOpen({ url: 'about:blank', frameName: 'render-riff-monitor-x' }, {}, [LAPTOP])
         .action,
+    ).toBe('deny');
+    // SM01: the scene monitor is gone (decision 0018 Q152): its frame name is refused
+    expect(
+      decideMonitorOpen({ url: 'about:blank', frameName: 'render-riff-monitor-scene' }, {}, [
+        LAPTOP,
+      ]).action,
     ).toBe('deny');
   });
 
@@ -50,7 +56,7 @@ describe('monitor windows (main process, T421)', () => {
 
   it('foreground: still created hidden (shown inactive by the main process), OS-placed, focusable', () => {
     const o = monitorWindowOptions(
-      { url: 'about:blank', frameName: monitorFrameName('scene') },
+      { url: 'about:blank', frameName: monitorFrameName('game') },
       {},
       [LAPTOP],
     )!.options;

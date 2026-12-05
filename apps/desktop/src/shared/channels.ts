@@ -33,8 +33,6 @@ export const CHANNELS = {
   menuStage3Toggle: 'menu:stage3-toggle',
   /** main -> editor (U07): Window > Panels > <panel> was chosen; payload = the panel id. */
   menuShowPanel: 'menu:show-panel',
-  /** main -> editor (SC08): Window > Scene Monitor Window was chosen (the editor flips it). */
-  menuSceneMonitor: 'menu:scene-monitor',
   captureRequestPort: 'capture:request-port',
   /** main -> preload (both app windows): one end of the editor <-> output MessageChannelMain (T411). */
   enginePort: 'engine:port',

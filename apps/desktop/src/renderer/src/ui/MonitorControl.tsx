@@ -1,5 +1,5 @@
 // Monitor windows + scene view controls (T421, decision 0011 #4; inspector Render section since
-// U03): open / close the Game and Scene monitor windows, and the scene view's post toggle,
+// U03): open / close the Game monitor window (SM01 removed the Scene one), and the scene view's post toggle,
 // resolution scale and rate divisor. Every action is a protocol message (`monitor.setOpen`,
 // `scene.settings`); the state shown is the engine side's (`monitor.state`). The monitors are
 // views of the stage-3 runtime: their buttons are disabled while the stage-3 view is closed (the
@@ -12,10 +12,10 @@ import { Segmented, Toggle } from '../inspector/controls';
 
 const send = (cmd: EngineCommand) => getEngineClient().send(cmd);
 
-const LABEL = { game: 'Game', scene: 'Scene' } as const;
+const LABEL = { game: 'Game' } as const;
 const T = 'monitor';
 
-/** Game / Scene monitor window open toggles. */
+/** Monitor window open toggles (Game). */
 export function MonitorWindowsControl() {
   const s = useEngineEvent('monitor.state');
   const stage3Open = useEngineEvent('stage3.open')?.open ?? false;

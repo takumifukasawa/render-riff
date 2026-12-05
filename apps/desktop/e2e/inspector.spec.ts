@@ -44,7 +44,6 @@ const INSPECTOR_CONTROLS = [
   // Render (was RenderResolutionControl + MonitorControl)
   ...['720p', '1080p', '4k', 'native'].map((p) => `render-resolution-${p}`),
   'monitor-game',
-  'monitor-scene',
   'monitor-scene-post',
   ...[0.25, 0.5, 1].map((v) => `monitor-scene-scale-${v}`),
   ...[1, 2, 3, 4].map((v) => `monitor-scene-rate-${v}`),

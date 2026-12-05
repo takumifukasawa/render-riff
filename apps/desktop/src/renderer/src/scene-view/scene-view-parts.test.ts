@@ -191,6 +191,16 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     expect(readSceneViewEditorState(s)).toEqual(s);
   });
 
+  it('SM01: a state without `selected` keeps the previous selection; refused with none', () => {
+    const prev = state({ selected: ['cube', 'b'] });
+    const rest: Partial<SceneViewEditorState> = state({ viewport: { width: 10, height: 20 } });
+    delete rest.selected;
+    expect(readSceneViewEditorState(rest)).toBeNull();
+    expect(readSceneViewEditorState(rest, prev)).toEqual({ ...rest, selected: ['cube', 'b'] });
+    expect(readSceneViewEditorState({ ...rest, selected: 'x' }, prev)).toBeNull();
+    expect(readSceneViewEditorState({ ...rest, selected: [1] }, prev)).toBeNull();
+  });
+
   it('SV02h / SV02f: frustums are lines only (no plane fills); the far side capped by the view distance', () => {
     const scene = testScene();
     const s = state();

@@ -10,7 +10,6 @@ import {
   PROJECT_RECENT_ITEM_ID,
   PROJECT_REMOVE_MISSING_ITEM_ID,
   projectRecentItemId,
-  SCENE_MONITOR_ITEM_ID,
   SCENE_NEW_ITEM_ID,
   SCENE_OPEN_ITEM_ID,
   STAGE3_ACCELERATOR,
@@ -50,20 +49,14 @@ describe('application menu', () => {
     }
   });
 
-  it('SC08: Window > Scene Monitor Window asks the editor to flip the scene monitor', () => {
-    const monitor = vi.fn();
-    const win = buildMenuTemplate(
-      true,
-      () => {},
-      'render-riff',
-      () => {},
-      monitor,
-    ).find((m) => m.role === 'window');
-    const sub = win?.submenu as { id?: string; label?: string; click?: () => void }[];
-    const item = sub.find((i) => i.id === SCENE_MONITOR_ITEM_ID);
-    expect(item?.label).toBe('Scene Monitor Window');
-    item?.click?.();
-    expect(monitor).toHaveBeenCalledTimes(1);
+  it('SM01: Window has no Scene Monitor Window (removed, decision 0018 Q152)', () => {
+    for (const mac of [true, false]) {
+      const win = buildMenuTemplate(mac, () => {}).find((m) => m.role === 'window');
+      const sub = win?.submenu as { id?: string; label?: string }[];
+      expect(sub.some((i) => i.id === 'scene-monitor' || /Scene Monitor/.test(i.label ?? ''))).toBe(
+        false,
+      );
+    }
   });
 
   describe('PJ02: File > projects', () => {
@@ -88,7 +81,6 @@ describe('application menu', () => {
         mac,
         () => {},
         'render-riff',
-        () => {},
         () => {},
         () => {},
         { recent: r, onCommand, onRemoveMissing, onClearRecent },
