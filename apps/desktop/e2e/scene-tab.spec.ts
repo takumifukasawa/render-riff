@@ -109,7 +109,11 @@ test('SC08: the scene view tab streams the scene, follows resize, stops when hid
     const cam = await page.evaluate(() => window.__renderRiffStage3!.sceneCamera());
     expect(cam).not.toBeNull();
     const at = ahead(cam!);
-    const uv = await page.evaluate((w) => window.__renderRiffStage3!.project(w, 'scene'), at);
+    // SV02f: sampled 0.25 m right of the cube's centre: the engine now draws the actor icons into
+    // the picture, and the scene camera looks at the origin where several icons sit
+    const c2w = cam!;
+    const probe: Vec3 = [at[0] + 0.25 * c2w[0]!, at[1] + 0.25 * c2w[1]!, at[2] + 0.25 * c2w[2]!];
+    const uv = await page.evaluate((w) => window.__renderRiffStage3!.project(w, 'scene'), probe);
     expect(uv).not.toBeNull();
     const sample = () =>
       editor.evaluate(([u, v]) => window.__renderRiffSceneTab!.sample(u!, v!), [
