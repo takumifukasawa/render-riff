@@ -514,6 +514,8 @@ export type SdfPass<V = unknown> = GraphPass<V> & {
   data: Float32Array<ArrayBuffer>;
   /** Per drawn record: its pipeline (index = record = instance index). */
   draws: GPURenderPipeline[];
+  /** Per drawn record: the input it was packed from (same index as `draws`). */
+  inputs: SdfObjectInput[];
   readonly camBinds: Map<GPUBuffer, GPUBindGroup>;
   /** Group 2 per depth-copy texture (or the far dummy), rebuilt when the objects buffer grows. */
   readonly objectBinds: Map<GPUTextureView, GPUBindGroup>;
@@ -540,6 +542,7 @@ export function createSdfPass<V = unknown>(o: SdfPassOptions<V>): SdfPass<V> {
     frameData: new Float32Array(FRAME_FLOAT_COUNT),
     data: new Float32Array(SDF_OBJECT_FLOATS * 4),
     draws: [],
+    inputs: [],
     camBinds: new Map(),
     objectBinds: new Map(),
     objectBindsFor: null,
@@ -576,6 +579,7 @@ export function prepareFrameSdfPass<V>(
   const s = self.o.settings?.() ?? DEFAULT_SDF;
   self.settingsNow = s;
   self.draws = [];
+  self.inputs = [];
   self.stats.drawn = 0;
   self.stats.skipped = 0;
   self.stats.maps = [];
@@ -590,6 +594,7 @@ export function prepareFrameSdfPass<V>(
       continue;
     }
     self.draws.push(p);
+    self.inputs.push(obj);
     maps.add(obj.map);
   }
   self.stats.maps = [...maps];
@@ -751,6 +756,42 @@ export function drawShadowSdfPass<V>(
   if (drew) self.stats.shadowDraws++;
 }
 
+/**
+ * Generic depth hook (SV02e, the Scene view's selection mask): the drawn records whose input
+ * `pick` accepts, depth-only (the shadow twin pipelines: same `map(p)`, no colour) with `camera`
+ * into the depth32float attachment of the caller's open render pass `rp` (`SDF_SHADOW_FORMAT`).
+ * Only when the objects were packed THIS frame. Leaves `rp` with the SDF bind groups / pipeline
+ * set (the caller sets its own again). Returns the number of draws recorded.
+ */
+export function drawDepthSdfPass<V>(
+  self: SdfPass<V>,
+  rp: GPURenderPassEncoder,
+  camera: GPUBuffer,
+  device: GPUDevice,
+  frameIndex: number,
+  pick: (input: SdfObjectInput) => boolean,
+): number {
+  const n = self.draws.length;
+  if (n === 0 || self.stats.frame !== frameIndex) return 0;
+  if (self.device !== device || !self.objects || !self.frameBind) return 0;
+  let drawn = 0;
+  for (let i = 0; i < n; i++) {
+    if (!pick(self.inputs[i]!)) continue;
+    const p = sdfShadowPipeline(self.draws[i]!);
+    if (!p) continue;
+    if (drawn === 0) {
+      rp.setBindGroup(SDF_CAMERA_GROUP, camBind(self, device, camera));
+      rp.setBindGroup(SDF_FRAME_GROUP, self.frameBind);
+      rp.setBindGroup(SDF_OBJECT_GROUP, objectBind(self, device, sdfShared(device).far));
+      rp.setVertexBuffer(0, sdfShared(device).cube);
+    }
+    rp.setPipeline(p);
+    rp.draw(SDF_PROXY_VERTEX_COUNT, 1, 0, i);
+    drawn++;
+  }
+  return drawn;
+}
+
 export function statsSdfPass<V>(self: SdfPass<V>): SdfPassStats {
   return { ...self.stats, maps: [...self.stats.maps] };
 }
@@ -763,6 +804,7 @@ export function destroySdfPass<V>(self: SdfPass<V>): void {
   self.frameBind = null;
   self.capacity = 0;
   self.draws = [];
+  self.inputs = [];
   self.camBinds.clear();
   self.objectBinds.clear();
   self.objectBindsFor = null;

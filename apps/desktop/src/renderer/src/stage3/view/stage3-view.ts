@@ -93,6 +93,7 @@ import type { UvAffine } from '../camera/projection';
 import { CAMERA_UNIFORM_BYTES, packCamera } from '../camera/uniforms';
 import {
   createSdfPass,
+  drawDepthSdfPass,
   drawShadowSdfPass,
   sdfObjectsBounds,
   DEFAULT_SDF,
@@ -120,6 +121,7 @@ import { attachInput, type Stage3Action } from './input';
 import type { Stage3Input } from '../../host/protocol';
 import type { SceneFrameCameraView } from '../../host/scene-tab-stream';
 import { createHelperPass } from './helper-pass';
+import { selectionOutlineShapes } from './selection-outline';
 import { createModePass } from './mode-pass';
 import { createOverlayPass } from './overlay-pass';
 import {
@@ -583,6 +585,13 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
         // SV02b / SV02c: the editor's helpers + icons (flag on) for the camera this Scene view
         // frame is drawn with
         frame: (cam) => self.scene_?.helperFrame(cam) ?? { pxPerCss: 1, lines: [] },
+        // SV02e: the selected meshes / SDF objects for the selection outline's mask
+        outline: {
+          shapes: (selected) =>
+            selectionOutlineShapes(o.scene?.() ?? null, selected, self.sdfObjects.list),
+          drawSdf: (rp, camera, device, frameIndex, pick) =>
+            drawDepthSdfPass(self.sdfPass, rp, camera, device, frameIndex, pick),
+        },
       }),
     ),
   );

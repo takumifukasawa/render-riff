@@ -427,6 +427,8 @@ describe('scene view (T421)', () => {
       icons: [],
       viewport: null,
       gizmo: EMPTY_GIZMO_MESH,
+      // SV02e: no editor state = nothing selected (no outline)
+      selected: [],
     });
     expect(asked).toEqual([]);
     // the editor sent its state: its lines, computed with this frame's camera (+ the cameras)
@@ -442,6 +444,8 @@ describe('scene view (T421)', () => {
       ],
       viewport: { width: 1600, height: 900 },
       gizmo: EMPTY_GIZMO_MESH,
+      // SV02e: the editor's selection (the outline's mask ids)
+      selected: ['l'],
     });
     // SV02d: a gizmo target + its move layout -> the solid gizmo mesh of those parts
     const vc = createViewCamera(asked[0]!, 1600, 900)!;

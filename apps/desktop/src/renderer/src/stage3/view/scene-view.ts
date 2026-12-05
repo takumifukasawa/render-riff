@@ -503,7 +503,9 @@ export function createSceneView(d: SceneViewDeps): SceneView {
       });
       // SV02h: the frustums' plane fills
       const fills = parts?.fills ?? [];
-      return { pxPerCss, lines: parts?.lines ?? [], fills, icons, viewport, gizmo };
+      // SV02e: the selection outline's ids
+      const selected = parts?.selected ?? [];
+      return { pxPerCss, lines: parts?.lines ?? [], fills, icons, viewport, gizmo, selected };
     },
     dispose: () => {
       if (s.disposed) return;
