@@ -2,7 +2,7 @@
 
 - Date: 2026-11-28
 - Status: adopted (design provisional: revisit after the user tries the shell, before 4b)
-- Related: 0003, 0011, plans/active/ui-redesign.md, spec 段階5
+- Related: 0003, 0011, plans/completed/ui-redesign.md, spec 段階5
 
 ## Context
 Every stage added its controls to one operator row under the editor (`layout/OperatorPanel.tsx`). After 4a the row ran off screen. The user also widened the scope (2026-11-28): besides live coding the app is for everyday video production and interactive demos, and needs a hierarchy, a scene view with gizmos and an inspector (Unity / UE5 direction). 4b adds lights / shadows, 4c SDF params.

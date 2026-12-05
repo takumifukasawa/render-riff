@@ -6,14 +6,14 @@
 
 ## いま何をしているか（1〜3 行）
 
-段階4 の試用後の作業（UI 再設計 UI03-UI12、エディターの応答性 RF01-RF04、1 エンジン複数ビューの spike SV01）まで `stage4` に merge 済み（2026-12-01）。decision 0018 は Q156 の回答（2026-12-04「ok」）で **K に確定**（今の別プロセス出力を残し、SV02 のエンジンが描くギズモだけ。SV03-SV07 は取りやめ）。SV02 を 2026-12-04 に着手（見た目は Unity / UE 寄り、0018 追補）。2026-12-04 に harness を 2.3.1 に更新（0d4796e）。2026-12-04 に daed55d まで push 済み。SV02a まで取り込み済み（未 push）。不要な worktree（`webgpu-webgl2`、`agent-a798…`）は片付けた。計画: [plans/completed/sv02-engine-drawn-gizmo.md](plans/completed/sv02-engine-drawn-gizmo.md)、[plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)、[plans/active/ui-redesign.md](plans/active/ui-redesign.md)。
+`stage4` で段階4 の本体と試用後の作業（UI 再設計、応答性、SV02 のエンジンが描くギズモ、SM01 / RS01 / GV01）まで merge 済み・ユーザー目視済み（2026-12-06）。進行中のタスクは無い。次の大きな機能を整理する段階。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)（残り T408 と backlog）、[plans/completed/ui-redesign.md](plans/completed/ui-redesign.md)。
 
 ## 状態
 
 | 項目 | 状態 | 出典 |
 |---|---|---|
 | 段階1〜3 | 完了・push 済み（main） | plans/completed/ |
-| 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）、SV02（進行中） | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
+| 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）。SV02 も完了 | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
 | push | 73e6cc0 まで push 済み（2026-12-06。`--full` 23 pass / 1 fail = restart.spec の vsync、tech-debt 既知） | `git log --oneline origin/stage4..HEAD` |
 | SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/completed/sv02-engine-drawn-gizmo.md |
 | harness | 2.3.1。pre-commit の入口をコミット済み。実装後の検査は `harness check --since auto` | `bash .harness/bin/harness status` / `doctor` |
@@ -22,8 +22,8 @@
 ## NEXT（依存順）
 
 1. 2026-12-05〜06 に済んだもの: SM01（Scene Monitor Window 削除）、RS01（パネルの大きさを変えても Scene view が伸びない）、GV01（Game view の比率・解像度メニューと拡大縮小、プレビューのみ、決定 0020）。ユーザー目視済み。次の作業はユーザーと決める。
-3. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
-4. 後で決める: 見た目の調整（ユーザー 2026-12-05: 後でやる。Storybook は入れず、0017 の design reference page + `vj-tokens.css` で値を詰める）、HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ。native wgpu は別セッションで扱う。
+2. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
+3. 後で決める: 見た目の調整（ユーザー 2026-12-05: 後でやる。Storybook は入れず、0017 の design reference page + `vj-tokens.css` で値を詰める）、HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ。native wgpu は別セッションで扱う。
 
 ## 未確定事項（人間の判断待ち）
 

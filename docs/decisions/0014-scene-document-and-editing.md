@@ -2,7 +2,7 @@
 
 - Date: 2026-11-28
 - Status: adopted (Q17 confirmed by the user 2026-11-28: "the output is just a renderer")
-- Related: 0011 #21 (entity model, `packages/scene`), 0011 #4 (scene view monitor window), 0013, plans/active/ui-redesign.md
+- Related: 0011 #21 (entity model, `packages/scene`), 0011 #4 (scene view monitor window), 0013, plans/completed/ui-redesign.md
 
 ## Context
 `packages/scene` defines a flat entity list (id, name, parent, transform, components; `Animatable<T>` param refs; behaviours registered on the output side, never serialized), but nothing owns, edits or saves a scene yet. The user wants Unity / UE5-like scene editing (hierarchy, inspector, gizmo, undo), scenes that do not depend on the set list, and, later, behaviours that create / destroy objects at run time (their earlier engine did that in actor behaviours).
