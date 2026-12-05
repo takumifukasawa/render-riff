@@ -222,3 +222,14 @@ A power loss cleared `/private/tmp/...` (the session scratchpad), so a later imp
 - Cause: the editor's main thread spent ~10.7 ms per edit (whole-App re-render via `useEditorScene`, an inline DockviewReact option prop forcing a relayout per render, the Inspector multi-column re-balance), so the editor ran at ~40 fps and dropped Scene view frames. The e2e missed it because `page.mouse.move` + wait sends only ~40 moves / s.
 - If a drag feels slow but the e2e looks fine: first check how many moves / s the spec sends (drive CDP `Input.dispatchMouseEvent` at 8 ms without awaiting each); trace the editor and look for ForcedStyleAndLayout under dockview `updateOptions`; a component needing only the scene name / store must use `useEditorSceneName` / `useEditorSceneStore`, never `useEditorScene`.
 - Frame-budget asserts divide by output frames actually rendered (not wall clock / vsync) and run in their own worker (`test.use({ app: 'latency' })`). Before measuring, count every render-riff Electron process from any worktree.
+
+## 2026-12-05 e2e pixel samples hit the engine-drawn icons (SC08, V401)
+- Since SV02f the engine draws actor icons (22 CSS px), the gizmo and the outline into the Scene view picture. A sample at an actor's position (the world origin, a camera apex, a selected object's centre) reads the icon, not the thing under it.
+- If a Scene view pixel e2e fails after an editor-parts change: first check whether the sample point sits under an icon / gizmo; move it off (same tolerance), never loosen it.
+
+## 2026-12-05 Untracked files fail the pre-commit format check
+- Prettier's check covers untracked files too (a tool wrote a one-line `tasks.json` at the repo root): every commit stopped although the file was never staged.
+- If format fails on a file nobody staged: look at `git status --short` for untracked files; ask the owner before formatting, moving or ignoring it.
+
+## 2026-12-05 `harness check --fast` cannot take `--since` [harness候補]
+- `--fast` (the pre-commit set) and `--since` (task-scoped) are exclusive; the orchestrator's light re-check (0019) is plain `harness check --fast`.
