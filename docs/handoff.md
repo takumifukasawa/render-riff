@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-`stage4` で段階4 の本体と試用後の作業（UI 再設計、応答性、SV02 のエンジンが描くギズモ、SM01 / RS01 / GV01）まで merge 済み・ユーザー目視済み（2026-12-06）。進行中のタスクは無い。次の大きな機能を整理する段階。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)（残り T408 と backlog）、[plans/completed/ui-redesign.md](plans/completed/ui-redesign.md)。
+`stage4` で段階4 の本体と試用後の作業（UI 再設計、応答性、SV02 のエンジンが描くギズモ、SM01 / RS01 / GV01）まで merge 済み・ユーザー目視済み（2026-12-06）。進行中のタスクは無い。段階5 の範囲を決めた（2026-12-06）。次は順序を決めて最初の機能の設計に入る。ロードマップ: [plans/active/stage5-roadmap.md](plans/active/stage5-roadmap.md)。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)（残り T408 と backlog）、[plans/completed/ui-redesign.md](plans/completed/ui-redesign.md)。
 
 ## 状態
 
@@ -21,9 +21,9 @@
 
 ## NEXT（依存順）
 
-1. 2026-12-05〜06 に済んだもの: SM01（Scene Monitor Window 削除）、RS01（パネルの大きさを変えても Scene view が伸びない）、GV01（Game view の比率・解像度メニューと拡大縮小、プレビューのみ、決定 0020）。ユーザー目視済み。次の作業はユーザーと決める。
+1. 段階5 のロードマップ（plans/active/stage5-roadmap.md）: スクリプト・タイムライン・レンダーグラフ表示・ノードグラフ・iPhone からの操作・書き出し（中間層のメモ付き）。順序は提案のみで未合意。最初の機能を決めて設計（grilling → decision → plan）に入る。
 2. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
-3. 後で決める: 見た目の調整（ユーザー 2026-12-05: 後でやる。Storybook は入れず、0017 の design reference page + `vj-tokens.css` で値を詰める）、HTML デモ / Web Player（0015 Open、Q72-Q75）、スクリプト（Q55）、拡張の付け外し、タイムライン、Niagara 風 / マテリアルのノードグラフ。native wgpu は別セッションで扱う。
+3. 後で決める: 見た目の調整（ユーザー 2026-12-05: 後でやる。Storybook は入れず、0017 の design reference page + `vj-tokens.css` で値を詰める）、拡張の付け外し（F5 と一緒に設計）。native wgpu は別セッションで扱う。
 
 ## 未確定事項（人間の判断待ち）
 
