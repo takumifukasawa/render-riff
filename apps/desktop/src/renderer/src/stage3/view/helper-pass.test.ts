@@ -1,7 +1,7 @@
 // V401: editor-only helpers (axes, capture frustum, helper grid) are their own pass in queue
 // `hud` (after encode), scene view only; the in-scene overlay pass keeps content (grid entities,
 // depth test points).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { rgbaOf } from './editor-palette';
 import {
   createHelperPass,
@@ -19,6 +19,14 @@ import { AA_LINES_WGSL, LINES_WGSL } from './shaders';
 import { HOST_QUEUES } from '../../host/host-graph';
 import { addGraphPass, createRenderGraph, planGraphView } from '@render-riff/render-graph';
 import type { SceneViewLine } from '../../scene-view/scene-view-parts';
+import { gizmoLayout, WORLD_BASIS, createViewCamera } from '../../scene-view/gizmo-math';
+import { gizmoMeshOf } from './gizmo-mesh';
+
+// SV02R: the icon atlas is rasterised on a canvas (none under the unit tests): a stand-in source
+vi.mock('./icon-billboard', async (orig) => ({
+  ...(await orig<typeof import('./icon-billboard')>()),
+  rasterizeIconAtlas: () => ({}),
+}));
 
 const K = { fx: 500, fy: 500, cx: 320, cy: 240, referenceWidth: 640, referenceHeight: 480 };
 const POSE = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, 1.2, 0, 1]);
@@ -155,5 +163,136 @@ describe('editor-only helpers (V401)', () => {
     expect(AA_LINES_WGSL).not.toContain('srgbToLinear');
     // SV02b: screen-linear pixel coordinates (the AA edge and the dash are measured on screen)
     expect(AA_LINES_WGSL).toContain('@interpolate(linear)');
+  });
+});
+
+// --- SV02R: a device change / reset releases every SV02b-e resource and recreates it ------------
+
+describe('the helper pass on a device change (SV02R)', () => {
+  vi.stubGlobal('GPUBufferUsage', { VERTEX: 32, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 });
+  vi.stubGlobal('GPUTextureUsage', { RENDER_ATTACHMENT: 16, TEXTURE_BINDING: 4, COPY_DST: 2 });
+
+  type Res = { device: string; label: string; destroyed: boolean };
+  function fakeDevice(name: string, all: Res[]) {
+    const res = (d: { label?: string }) => {
+      const r = { device: name, label: d.label ?? '?', destroyed: false };
+      all.push(r);
+      return Object.assign(r, {
+        destroy: () => {
+          r.destroyed = true;
+        },
+      });
+    };
+    const obj = () => ({ createView: () => ({}), getBindGroupLayout: () => ({}) });
+    return {
+      queue: { writeBuffer() {}, copyExternalImageToTexture() {} },
+      createBuffer: (d: { label?: string; size: number }) =>
+        Object.assign(res(d), {
+          size: d.size,
+        }),
+      createTexture: (d: { label?: string; size: number[] }) =>
+        Object.assign(res(d), obj(), {
+          width: d.size[0],
+          height: d.size[1],
+        }),
+      createShaderModule: obj,
+      createRenderPipeline: obj,
+      createBindGroup: obj,
+      createSampler: obj,
+    } as unknown as GPUDevice;
+  }
+
+  it('every buffer / texture of device A is destroyed, the same set is made on device B', () => {
+    const W = 64;
+    const H = 32;
+    const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const vc = createViewCamera({ view: I, proj: I, width: W, height: H }, W, H)!;
+    const layout = gizmoLayout(vc, [0, 0, 0], WORLD_BASIS)!;
+    const gizmo = gizmoMeshOf({
+      gizmo: {
+        target: 'a',
+        tool: 'move',
+        space: 'world',
+        origin: [0, 0, 0],
+        basis: WORLD_BASIS,
+        hover: null,
+        active: null,
+        locked: null,
+        ghost: false,
+      },
+      layout,
+      rotate: null,
+    });
+    const line: SceneViewLine = {
+      a: [0, 0, 0],
+      b: [0.5, 0, 0],
+      color: 'light',
+      dashed: false,
+      arrow: false,
+      ghost: false,
+      alpha: 1,
+      depth: 'test',
+    };
+    const p = createHelperPass({
+      views: ['scene'],
+      gizmos: () => true,
+      capture: () => false,
+      intrinsics: () => null,
+      frame: () => ({
+        pxPerCss: 1,
+        lines: [line],
+        icons: [{ id: 'a', icon: 'camera', x: 10, y: 10, selected: true, ghost: false }],
+        viewport: { width: W, height: H },
+        gizmo,
+        selected: ['a'],
+      }),
+      outline: {
+        shapes: () => ({ models: new Float32Array(16), meshes: 1, sdf: new Set() }),
+        drawSdf: () => 0,
+      },
+    });
+    const all: Res[] = [];
+    const rp = new Proxy({}, { get: () => () => {} });
+    const encoder = { beginRenderPass: () => rp } as unknown as GPUCommandEncoder;
+    const tex = { format: 'bgra8unorm', width: W, height: H, version: 0, mip: () => ({}) };
+    const cam = { viewProj: I, outputWidth: W, outputHeight: H, hasCapture: false };
+    const frameOn = (device: GPUDevice) => {
+      const ctx = {
+        device,
+        view: { name: 'scene', camera: { cam, cameraBuffer: {} } },
+        frame: { frameIndex: 1 },
+        resources: { texture: () => tex },
+      };
+      p.prepare!(ctx as never);
+      p.encode!(encoder, ctx as never);
+    };
+    const labels = (d: string) =>
+      all
+        .filter((r) => r.device === d)
+        .map((r) => r.label)
+        .sort();
+
+    frameOn(fakeDevice('A', all));
+    const onA = labels('A');
+    // lines, icons (buffer + atlas), gizmo (solids + lines + layer), outline (cube / params / models)
+    for (const l of [
+      'scene helpers',
+      'scene icons',
+      'scene icon atlas',
+      'scene gizmo',
+      'scene gizmo lines',
+      'scene gizmo msaa',
+      'selection outline cube',
+      'selection outline params',
+    ])
+      expect(onA).toContain(l);
+    expect(all.every((r) => !r.destroyed)).toBe(true);
+
+    frameOn(fakeDevice('B', all)); // a device loss / reset: a new device
+    expect(all.filter((r) => r.device === 'A' && !r.destroyed)).toEqual([]);
+    expect(labels('B')).toEqual(onA);
+
+    p.destroy!();
+    expect(all.filter((r) => !r.destroyed)).toEqual([]);
   });
 });
