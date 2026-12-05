@@ -1279,9 +1279,9 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
 .rr-chip-row {
   position: relative;
   display: flex;
-  /* wants the room of the shortened chips; it gives way after the names (their shrink factor is
-     high), never below its More button */
-  flex: 1 1 var(--vj-size-chip-row);
+  /* wants the room of its full chips once measured (HDR01: the names give way first, their shrink
+     factor is high), then shortens, never below its More button */
+  flex: 1 1 var(--rr-chip-row-full, var(--vj-size-chip-row));
   align-items: center;
   min-width: var(--vj-size-chip-row-min);
 }
@@ -1333,6 +1333,28 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   color: var(--vj-panel-fg);
   font-size: var(--vj-text-size);
 }
+.rr-header {
+  /* HDR01: the narrow-header rules below query the bar's own width */
+  container: rr-header / inline-size;
+}
+/* HDR01 (decision 0013 addendum 2026-12-05): Play / Standalone / Stop show icons only in a narrow
+   header; the name is the tooltip and the accessible name */
+.rr-header-btn-icon[data-narrow] {
+  display: none;
+}
+@container rr-header (max-width: 1439px) {
+  .rr-header-btn-name {
+    display: none;
+  }
+  .rr-header-btn-icon[data-narrow] {
+    display: inline;
+  }
+  /* an icon-only button is at least square (the Show targets stay >= 32 px) */
+  .rr-btn:has(> .rr-header-btn-name) {
+    justify-content: center;
+    min-width: var(--vj-control-h);
+  }
+}
 .rr-header-title {
   flex: none;
   font-weight: var(--vj-type-weight-semibold);
@@ -1340,8 +1362,9 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
 .rr-header-muted,
 .rr-header-scene {
   /* fixed slots: a longer project / scene name truncates, the chips and buttons stay put; in a
-     narrow header the slot gives way to the chips, down to an ellipsis (UI12) */
-  flex: 0 8 var(--vj-size-slot-name);
+     narrow header the slot gives way before the chips shorten, down to an ellipsis (HDR01,
+     reverses UI12's names-last) */
+  flex: 0 1000 var(--vj-size-slot-name);
   box-sizing: border-box;
   min-width: 0;
   width: var(--vj-size-slot-name);

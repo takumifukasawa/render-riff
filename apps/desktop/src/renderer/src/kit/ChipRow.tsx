@@ -7,7 +7,7 @@
  * takes the tone of the worst chip inside it, so a fault is never out of sight. Changing a chip's
  * text re-measures; a chip's own width is the only thing that moves.
  */
-import { useRef, type ReactNode } from 'react';
+import { useRef, type CSSProperties, type ReactNode } from 'react';
 import { DropdownMenu, type MenuItem } from './Menu';
 import { fitChips, type ChipFit } from './tab-fit';
 import { useFit } from './use-fit';
@@ -50,7 +50,9 @@ export function ChipRow(p: ChipRowProps) {
   const n = p.items.length;
   const rank = p.items.map((i) => i.rank);
   const key = p.items.map((i) => `${i.id}:${i.rank}`).join('|');
-  const fit = useFit<ChipFit>(
+  // HDR01: the row also reports the width of its full chips, its flex basis: the header's name
+  // slots (high shrink factor) give way before the chips shorten
+  const fit = useFit<ChipFit & { full: number }>(
     true,
     stripRef,
     measureRef,
@@ -60,9 +62,12 @@ export function ChipRow(p: ChipRowProps) {
       const w = (row: HTMLElement | undefined, count: number) =>
         [...(row?.children ?? [])].slice(0, count).map((k) => k.getBoundingClientRect().width);
       const more = shortRow?.children[n]?.getBoundingClientRect().width ?? 0;
-      return fitChips(w(fullRow, n), w(shortRow, n), available, more, rank, gapOf(fullRow!));
+      const fullW = w(fullRow, n);
+      const gap = gapOf(fullRow!);
+      const full = Math.ceil(fullW.reduce((s, x) => s + x, 0) + gap * Math.max(0, n - 1));
+      return { ...fitChips(fullW, w(shortRow, n), available, more, rank, gap), full };
     },
-    (a, b) => a.short === b.short && a.hidden.join() === b.hidden.join(),
+    (a, b) => a.short === b.short && a.hidden.join() === b.hidden.join() && a.full === b.full,
     [key],
   );
   // a fit measured for another chip list is stale for one render (the layout effect re-measures
@@ -91,6 +96,7 @@ export function ChipRow(p: ChipRowProps) {
       aria-label={p['aria-label']}
       data-testid={p.testId}
       data-short={short || undefined}
+      style={fit ? ({ '--rr-chip-row-full': `${fit.full}px` } as CSSProperties) : undefined}
     >
       <div ref={stripRef} className="rr-chip-row-strip">
         {shown.map((i) => (
