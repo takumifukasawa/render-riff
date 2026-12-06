@@ -74,7 +74,7 @@ test('V402: View Mode + Show Flags change the scene view only', async () => {
       parent: null,
       transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [0.8, 0.8, 0.8] },
       actor: { type: 'mesh', sub: 'cube', data: { color: CUBE_COLOR } },
-      components: {},
+      components: [],
     };
     const sdf: Entity = {
       id: 'vm-sdf',
@@ -85,7 +85,7 @@ test('V402: View Mode + Show Flags change the scene view only', async () => {
         type: 'sdf',
         data: { map: 'sphere.glsl', size: [0.5, 0.5, 0.5], color: [0.9, 0.5, 0.2] },
       },
-      components: {},
+      components: [],
     };
     await apply(editor, [{ op: 'add', entities: [cube, sdf] }]);
     await expect

@@ -5,9 +5,9 @@
  * `ParamRegistry`) as plain strings.
  *
  * A401 (scene version 2): every entity is an ACTOR of one type (and, for some types, a sub-type,
- * as in PaleGL: Light = Directional / Point) with that type's data in `actor.data`, plus a map
- * of extra components (`components`, any actor). The types this build knows are in the registry
- * (`registry.ts`; core types in `core.ts`, extensions register more); a type or component the
+ * as in PaleGL: Light = Directional / Point) with that type's data in `actor.data`, plus extra
+ * components (`components`, any actor; SA01: a list of `{id, type, data}`). The types this build
+ * knows are in the registry (`registry.ts`; core types in `core.ts`, extensions register more); a type or component the
  * registry does not know is a Missing one: kept as-is, never rendered or edited (0015 "Unknown
  * types"). Version-1 scenes migrate on load (`migrate.ts`).
  *
@@ -21,7 +21,13 @@
  * (`postProcess`, post-process.ts) holds the Post / Grade settings. Version-3 scenes migrate on
  * load: a volume holding the values the app had (the last-good params) is appended.
  */
-export const SCENE_VERSION = 4 as const;
+/*
+ * SA01 (scene version 5, decision 0022 A): `components` is a flat list of items `{id, type, data}`
+ * with stable ids (unique within the entity); several components of one type are allowed. Op paths
+ * address an item by its id (`['components', '<id>', 'data', ...]`, ops.ts). Version-4 scenes
+ * migrate on load: each map entry becomes an item with the id `c-<type>` (`migrate.ts`).
+ */
+export const SCENE_VERSION = 5 as const;
 
 export type Vec3 = [number, number, number];
 /** Quaternion x, y, z, w. */
@@ -149,6 +155,16 @@ export interface Actor {
 // --- components (any actor; extra to the actor's own data) -----------------------------------
 
 /**
+ * SA01: one component of an entity. `id` is stable (unique within the entity; op paths address
+ * the item by it), `type` a component type id (registry), `data` its plain JSON fields.
+ */
+export interface ComponentItem {
+  id: string;
+  type: string;
+  data: JsonObject;
+}
+
+/**
  * C401 `orbit` (SpringArm-like): the entity's world pose orbits the target entity's world
  * position (null = the world origin) at `distance` metres, `yaw` degrees around +Y (0 = on the
  * target's +Z side) and `pitch` degrees above it, looking at the target. `yaw` / `pitch` /
@@ -213,8 +229,8 @@ export interface Entity {
   parent: string | null;
   transform: Transform;
   actor: Actor;
-  /** Extra components by type id (plain JSON objects). */
-  components: { [type: string]: JsonObject };
+  /** Extra components, in order (several of one type allowed; ids unique within the entity). */
+  components: ComponentItem[];
   /**
    * Where the entity was instantiated from (a prefab, decision 0014). Reserved: nothing sets or
    * reads it yet; absent = authored directly.

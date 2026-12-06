@@ -16,6 +16,7 @@
  * hierarchy-order lists, the commands' next / previous / by-name choice, which cameras composite
  * with the real image, and the inspector warnings.
  */
+import { findComponent, hasComponent } from './components';
 import { buildIndex, componentEnabled, traverse } from './hierarchy';
 import type { SceneRegistry } from './registry';
 import type { Entity, JsonObject, Scene } from './types';
@@ -174,8 +175,8 @@ export function captureDriven(scene: Scene, r: SceneRegistry, id: string): boole
   while (cur && !seen.has(cur.id)) {
     seen.add(cur.id);
     if (cameraKindOf(r, cur) === 'capture') return true;
-    if (ORBIT_COMPONENT in cur.components) return false;
-    const follow = cur.components[FOLLOW_COMPONENT];
+    if (hasComponent(cur, ORBIT_COMPONENT)) return false;
+    const follow = findComponent(cur, FOLLOW_COMPONENT)?.data as JsonObject | undefined;
     if (!follow || !componentEnabled(follow)) return false;
     const t = targetOf(follow);
     cur = t === null ? undefined : byId.get(t);
@@ -195,14 +196,14 @@ export function cameraWarnings(scene: Scene, r: SceneRegistry, id: string): stri
   const driven = drivenBy(r, e);
   if (driven !== undefined) {
     for (const c of [ORBIT_COMPONENT, FOLLOW_COMPONENT])
-      if (c in e.components)
+      if (hasComponent(e, c))
         out.push(
           `${r.components.get(c)?.label ?? c} is ignored: the transform is driven by ${driven}.`,
         );
     return out;
   }
-  const follow = e.components[FOLLOW_COMPONENT];
-  if (!follow || !componentEnabled(follow) || ORBIT_COMPONENT in e.components) return out;
+  const follow = findComponent(e, FOLLOW_COMPONENT)?.data as JsonObject | undefined;
+  if (!follow || !componentEnabled(follow) || hasComponent(e, ORBIT_COMPONENT)) return out;
   const t = targetOf(follow);
   if (t === null || !captureDriven(scene, r, t)) return out;
   const lag = (k: string) => {

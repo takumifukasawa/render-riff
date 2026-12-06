@@ -124,7 +124,7 @@ test('an unknown actor type / component shows Missing, renders nothing and survi
     parent: null,
     transform: { t: [0, 1, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
     actor: { type: 'hologram', sub: 'v3', data: { beams: [1, 2, 3], mode: { glow: null } } },
-    components: { wobble: { amount: 0.5 } },
+    components: [{ id: 'c-wobble', type: 'wobble', data: { amount: 0.5 } }],
   };
   const cube: Entity = {
     id: 'cube',
@@ -132,9 +132,9 @@ test('an unknown actor type / component shows Missing, renders nothing and survi
     parent: null,
     transform: { t: [0, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
     actor: { type: 'mesh', sub: 'cube', data: { color: [0, 1, 0] } },
-    components: { sparkle: { rate: 3 } },
+    components: [{ id: 'c-sparkle', type: 'sparkle', data: { rate: 3 } }],
   };
-  const scene = { version: 4, entities: [...defaultScene().entities, holo, cube] };
+  const scene = { version: 5, entities: [...defaultScene().entities, holo, cube] };
   const { root: sketchRoot, path: file } = sketchWithScene('rr-e2e-a401-missing-sk-');
   await writeFile(
     file,

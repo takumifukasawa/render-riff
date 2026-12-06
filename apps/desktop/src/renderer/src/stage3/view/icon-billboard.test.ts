@@ -51,8 +51,8 @@ const actor = (
     parent: null,
     transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
     actor: sub ? { type, sub, data } : { type, data },
-    components: {},
-  }) as Entity;
+    components: [],
+  }) as unknown as Entity;
 
 function testScene(): Scene {
   const d = defaultScene();

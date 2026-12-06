@@ -179,7 +179,7 @@ describe('references (Q124: a Rename rewrites them, PB06)', () => {
     parent: null,
     transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
     actor: { type: 'sdf', data: { map: 'sphere.glsl', size: [1, 1, 1], color: [1, 1, 1] } },
-    components: {},
+    components: [],
   };
   const post: Entity = {
     ...sdf,

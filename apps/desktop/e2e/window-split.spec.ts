@@ -218,7 +218,7 @@ const RV02_CUBE: Entity = {
   parent: null,
   transform: { t: [1, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0.2, 0.2] } },
-  components: {},
+  components: [],
 };
 const cubeT = async (p: Page) =>
   (await sceneState(p))?.scene.entities.find((e) => e.id === RV02_CUBE.id)?.transform.t ?? null;

@@ -2,7 +2,7 @@
 // type; an unregistered type = a read-only summary) and the number field's pure part.
 import { legacyDefaultScene } from '@render-riff/scene/src/fixtures-v1';
 import { describe, expect, it } from 'vitest';
-import { defaultScene, type Entity } from '@render-riff/scene';
+import { componentList, defaultScene, type Entity } from '@render-riff/scene';
 import { appSceneRegistry } from '../scene/app-registry';
 import { cubeEntity } from '../scene/scene-tree';
 import {
@@ -123,7 +123,10 @@ describe('entitySectionSpecs', () => {
     const lagged: Entity = {
       ...by('orbit-camera'),
       id: 'lagged',
-      components: { follow: { target: 'iphone-camera', positionLag: 0.2, rotationLag: 0 } },
+      components: componentList([
+        'follow',
+        { target: 'iphone-camera', positionLag: 0.2, rotationLag: 0 },
+      ]),
     };
     const s2 = { ...s, entities: [...s.entities, lagged] };
     const w = entitySectionSpecs(lagged, r, appSceneRegistry, s2);
@@ -163,7 +166,10 @@ describe('entitySectionSpecs', () => {
   });
 
   it('Entity (type header, name, Add Component), Transform, the actor, then components', () => {
-    const e = { ...cube, components: { output: { camera: null, resolution: '1080p', scale: 1 } } };
+    const e = {
+      ...cube,
+      components: componentList(['output', { camera: null, resolution: '1080p', scale: 1 }]),
+    };
     const specs = entitySectionSpecs(e, reg(), appSceneRegistry);
     expect(specs.map((s) => [s.id, s.title])).toEqual([
       ['entity', 'Entity'],
@@ -181,6 +187,22 @@ describe('entitySectionSpecs', () => {
     expect(specs[2]!.entity).toEqual({ id: 'c', component: null, actor: 'mesh' });
     // a component that is not required has a Remove row
     expect(specs[3]!.rows.map((r) => r.key)).toEqual([SUMMARY_ROW, 'component-remove']);
+  });
+
+  it('SA01: one section per component item; a second of one type gets its own id', () => {
+    const follow = { target: null, positionLag: 0, rotationLag: 0 };
+    const e = {
+      ...cube,
+      components: [
+        { id: 'c-a', type: 'follow', data: follow },
+        { id: 'c-b', type: 'follow', data: { ...follow, positionLag: 1 } },
+      ],
+    };
+    const specs = entitySectionSpecs(e, reg(), appSceneRegistry).slice(3);
+    expect(specs.map((s) => [s.id, s.entity.componentId])).toEqual([
+      ['entity-c-follow', 'c-a'],
+      ['entity-c-follow-2', 'c-b'],
+    ]);
   });
 
   it('A402: the Light section shows range / cone rows for a spot only', () => {
@@ -205,7 +227,7 @@ describe('entitySectionSpecs', () => {
     const e = {
       ...cube,
       actor: { type: 'hologram', data: { beams: 2 } },
-      components: { wobble: { size: [4, 4], spacing: 1 } },
+      components: componentList(['wobble', { size: [4, 4], spacing: 1 }]),
     } as unknown as Entity;
     const specs = entitySectionSpecs(e, reg(), appSceneRegistry);
     const actor = specs.find((s) => s.id === 'entity-a-hologram')!;
@@ -213,7 +235,13 @@ describe('entitySectionSpecs', () => {
     expect(actor.entity).toMatchObject({ actor: 'hologram', unknown: true, missing: true });
     const wobble = specs.find((s) => s.id === 'entity-c-wobble')!;
     expect(wobble.title).toBe('Missing: wobble (extension not loaded)');
-    expect(wobble.entity).toEqual({ id: 'c', component: 'wobble', unknown: true, missing: true });
+    expect(wobble.entity).toEqual({
+      id: 'c',
+      component: 'wobble',
+      componentId: 'c-wobble',
+      unknown: true,
+      missing: true,
+    });
     expect(wobble.rows.map((r) => r.key)).toEqual([SUMMARY_ROW, 'component-remove']);
     expect(specs[0]!.entity.missing).toBe(true);
     expect(componentSummary({ size: [4, 4], spacing: 1 })).toBe('{"size":[4,4],"spacing":1}');

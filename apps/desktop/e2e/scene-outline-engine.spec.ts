@@ -31,7 +31,7 @@ const cubeEntity = (id: string, t: Vec3, s: number, color: Vec3): Entity => ({
   parent: null,
   transform: { t, r: [0, 0, 0, 1], s: [s, s, s] },
   actor: { type: 'mesh', sub: 'cube', data: { color } },
-  components: {},
+  components: [],
 });
 
 /**
@@ -214,7 +214,7 @@ test('SV02e: engine-drawn selection outline follows the selected mesh, Scene vie
               type: 'sdf',
               data: { map: 'sphere.glsl', size: [0.5, 0.5, 0.5], color: [0.2, 0.4, 0.9] },
             },
-            components: {},
+            components: [],
           },
         ],
       },

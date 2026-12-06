@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 const cube: Scene = {
-  version: 4,
+  version: 5,
   entities: [
     {
       id: 'cube-1',
@@ -41,7 +41,7 @@ const cube: Scene = {
       parent: null,
       transform: { t: [0, 1, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
       actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
-      components: {},
+      components: [],
     },
   ],
 };
@@ -144,7 +144,7 @@ describe('scene file (SC01)', () => {
       JSON.stringify({
         kind: 'render-riff.scene',
         version: 2,
-        scene: { version: 4, entities: [{ ...cube.entities[0], parent: 'cube-1' }] },
+        scene: { version: 5, entities: [{ ...cube.entities[0], parent: 'cube-1' }] },
       }),
     ],
   ])('a %s file is kept as .bad and the editor starts from last-good', async (_what, text) => {

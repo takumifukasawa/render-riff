@@ -46,9 +46,9 @@ const ent = (
   parent,
   transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor,
-  components: {},
+  components: [],
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 /** The registry's default data of a type (sub-type), so every op validates. */
 const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
   ({ ...actorDefaultData(appSceneRegistry, type, sub), ...extra }) as Entity['actor']['data'];

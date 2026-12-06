@@ -19,7 +19,7 @@ const base = (id: string, actor: Entity['actor'], extra: Partial<Entity> = {}): 
   parent: null,
   transform: { t: [1, 2, 3], r: [0, 0, 0, 1], s: [2, 2, 2] },
   actor,
-  components: {},
+  components: [],
   ...extra,
 });
 const cube = (id: string, extra: Partial<Entity> = {}) =>
@@ -40,7 +40,7 @@ const light = (id: string) =>
     sub: 'point',
     data: { color: [1, 1, 1], intensity: 5, range: 10 },
   } as unknown as Entity['actor']);
-const scene = (entities: Entity[]): Scene => ({ version: 4, entities });
+const scene = (entities: Entity[]): Scene => ({ version: 5, entities });
 
 const SRC = {
   scene: scene([cube('a'), cube('b'), sdf('s1'), sdf('off', false), sdf('s2'), light('l')]),

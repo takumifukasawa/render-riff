@@ -6,7 +6,7 @@
  *   addable components; empty state when there are none).
  * - Transform (position, rotation in Euler degrees, scale).
  * - The actor's own section (its data; title = the type label), then one section per extra
- *   component in the entity's key order, each with a Remove row unless the actor type requires
+ *   component in the entity's list order (SA01: one section per item), each with a Remove row unless the actor type requires
  *   it. Sections come from a small registry keyed by type id (actor and component types share one
  *   id space): a type registers its section (title + rows; the React side renders each row by
  *   key). A registered type without a section shows a read-only summary row.
@@ -90,6 +90,8 @@ export type EntitySectionBinding = {
   id: string;
   /** The component type of a component section; null for the fixed and the actor sections. */
   component: string | null;
+  /** SA01: the component item of a component section (its stable id). */
+  componentId?: string;
   /** The actor type of the actor section. */
   actor?: string;
   /** The type has no registered section: rows = one read-only summary. */
@@ -121,7 +123,12 @@ export const LIVE_LOCK_ROW = 'transform-live-lock';
 /** C401: the section key of a capture camera type without its own (the iPhone Camera). */
 export const CAPTURE_CAMERA_SECTION = 'camera:capture';
 export const actorSectionId = (type: string) => `entity-a-${type}`;
-export const componentSectionId = (type: string) => `entity-c-${type}`;
+/**
+ * SA01: the section id of the `n`th (0-based) component of `type` on an entity: the first keeps
+ * `entity-c-<type>`, further ones of the same type get `-2`, `-3`...
+ */
+export const componentSectionId = (type: string, n = 0) =>
+  n === 0 ? `entity-c-${type}` : `entity-c-${type}-${n + 1}`;
 /** Row keys of the Entity section's header / Add Component and a component's Remove. */
 export const TYPE_ROW = 'entity-type';
 export const ADD_COMPONENT_ROW = 'entity-add-component';
@@ -239,23 +246,30 @@ export function entitySectionSpecs<R>(
       },
     });
   const required = new Set(registry.actors.get(type)?.requiredComponents ?? []);
-  for (const ctype of Object.keys(entity.components)) {
+  const seen = new Map<string, number>();
+  for (const item of entity.components) {
+    const ctype = item.type;
+    const n = seen.get(ctype) ?? 0;
+    seen.set(ctype, n + 1);
     const known = registry.components.has(ctype);
     const def = known ? findComponentSection(reg, ctype) : undefined;
-    const remove = required.has(ctype) ? [] : [row(REMOVE_COMPONENT_ROW, 'Remove', ['delete'])];
+    // a required type: its first item cannot be removed (further ones can)
+    const remove =
+      required.has(ctype) && n === 0 ? [] : [row(REMOVE_COMPONENT_ROW, 'Remove', ['delete'])];
+    const bind = { id: entity.id, component: ctype, componentId: item.id, ...m };
     out.push(
       def
         ? {
-            id: componentSectionId(ctype),
+            id: componentSectionId(ctype, n),
             title: def.title,
             rows: [...def.rows.map((r) => row(r.key, r.label, r.keywords)), ...remove],
-            entity: { id: entity.id, component: ctype, ...m },
+            entity: bind,
           }
         : {
-            id: componentSectionId(ctype),
+            id: componentSectionId(ctype, n),
             title: known ? (registry.components.get(ctype)?.label ?? ctype) : missingLabel(ctype),
             rows: [row(SUMMARY_ROW, ctype), ...remove],
-            entity: { id: entity.id, component: ctype, unknown: true, ...m },
+            entity: { ...bind, unknown: true },
           },
     );
   }

@@ -62,7 +62,7 @@ const sdfEntity = (id: string, t: Vec3, scale: number, map = 'sphere.glsl'): Ent
   parent: null,
   transform: { t, r: [0, 0, 0, 1], s: [scale, scale, scale] },
   actor: { type: 'sdf', data: { map, size: [0.5, 0.5, 0.5], color: [0.9, 0.5, 0.2] } },
-  components: {},
+  components: [],
 });
 
 /** Nearest t >= 0 where `o + d t` (d unit) meets the sphere, or null. */
@@ -399,7 +399,7 @@ test('T416: the SDF casts into the shadow map (CPU mask IoU), map(p) apply + a f
       parent: null,
       transform: { t: [centre[0], groundTop - 0.05, centre[2]], r: [0, 0, 0, 1], s: [8, 0.1, 8] },
       actor: { type: 'mesh', sub: 'cube', data: { color: [0.7, 0.7, 0.7] } },
-      components: {},
+      components: [],
     };
     const toLight = norm(add(add([0, 1, 0], [-fwd[0], 0, -fwd[2]], 0.2), right, 0.8));
     await apply(editor, [

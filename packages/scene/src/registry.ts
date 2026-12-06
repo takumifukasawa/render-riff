@@ -9,7 +9,8 @@
  * Actor types and component types share one id space (a behaviour, the inspector and the
  * validation messages name them by id): registering an id taken by the other kind throws.
  */
-import type { Entity, JsonObject, Transform } from './types';
+import { componentIdFor, componentList } from './components';
+import type { ComponentItem, Entity, JsonObject, Transform } from './types';
 
 /** Why `data` is not this type's (message without the entity, e.g. `color must be ...`), or null. */
 export type DataProblem = (data: JsonObject, sub: string | undefined) => string | null;
@@ -161,9 +162,12 @@ export function isMissingActor(r: SceneRegistry, e: Entity): boolean {
   return !r.actors.has(e.actor.type);
 }
 
-/** Component types on `e` that are not registered (Missing). */
+/** Component types on `e` that are not registered (Missing), each once, in list order. */
 export function missingComponents(r: SceneRegistry, e: Entity): string[] {
-  return Object.keys(e.components).filter((t) => !r.components.has(t));
+  const out: string[] = [];
+  for (const c of e.components)
+    if (!r.components.has(c.type) && !out.includes(c.type)) out.push(c.type);
+  return out;
 }
 
 /** Icon id of an entity's actor (the sub-type's when it has one); `missing` when unknown. */
@@ -194,15 +198,15 @@ export function actorDefaultData(
   return actorSubTypeDef(r, type, sub)?.defaultData?.() ?? def.defaultData(sub);
 }
 
-/** The default components of a new actor of `type` (its required components). */
+/** The default components of a new actor of `type` (its required components, ids `c-<type>`). */
 export function requiredComponentsData(r: SceneRegistry, type: string): Entity['components'] {
-  const out: Entity['components'] = {};
+  const pairs: [string, JsonObject][] = [];
   for (const c of r.actors.get(type)?.requiredComponents ?? []) {
     const def = r.components.get(c);
     if (!def) throw new Error(`registry: ${type} requires unknown component ${c}`);
-    out[c] = def.defaultData();
+    pairs.push([c, def.defaultData()]);
   }
-  return out;
+  return componentList(...pairs);
 }
 
 /** Presets grouped for the Add menu, groups in first-registered order. */
@@ -218,6 +222,27 @@ export function presetGroups(r: SceneRegistry): { group: string; presets: AddPre
 
 export function findPreset(r: SceneRegistry, id: string): AddPreset | undefined {
   return r.presets.find((p) => p.id === id);
+}
+
+/**
+ * `base` plus `extra`: an extra item of a type `base` already holds replaces that item (keeping its
+ * id: a preset's `make` overrides a required component's data), others are appended with an id
+ * made unique within the list.
+ */
+function withComponents(base: ComponentItem[], extra: readonly ComponentItem[]): ComponentItem[] {
+  const out = base.slice();
+  for (const c of extra) {
+    const i = out.findIndex((x) => x.type === c.type);
+    if (i >= 0) out[i] = { ...c, id: out[i]!.id };
+    else
+      out.push({
+        ...c,
+        id: out.some((x) => x.id === c.id)
+          ? componentIdFor(c.type, (x) => out.some((y) => y.id === x))
+          : c.id,
+      });
+  }
+  return out;
 }
 
 const identity = (): Transform => ({ t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] });
@@ -241,7 +266,7 @@ export function presetEntity(
       preset.sub === undefined
         ? { type: preset.actor, data }
         : { type: preset.actor, sub: preset.sub, data },
-    components: { ...requiredComponentsData(r, preset.actor), ...made.components },
+    components: withComponents(requiredComponentsData(r, preset.actor), made.components ?? []),
   };
 }
 

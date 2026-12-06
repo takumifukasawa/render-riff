@@ -35,7 +35,7 @@ const cube = (id: string, t: Vec3): Entity => ({
   parent: null,
   transform: { t, r: [0, 0, 0, 1], s: [0.8, 0.8, 0.8] },
   actor: { type: 'mesh', sub: 'cube', data: { color: [0.8, 0.7, 0.6] } },
-  components: {},
+  components: [],
 });
 
 const GLOW_PLUS_X = `Surface surface(Surface s) {

@@ -31,9 +31,9 @@ const ent = (id: string, actor: Entity['actor'], t: V3, parent: string | null = 
   parent,
   transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor,
-  components: {},
+  components: [],
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 
 describe('scene view icons (G401)', () => {
   const sun = ent('sun', { type: 'light', sub: 'directional', data: {} }, [0, 2, 0]);

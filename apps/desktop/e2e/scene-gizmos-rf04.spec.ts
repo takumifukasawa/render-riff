@@ -348,7 +348,7 @@ test('RF04: gizmo drag in real-like conditions (large view, DPR 2, 120 and 60 /s
       parent: null,
       transform: { t: at, r: [0, 0, 0, 1], s: [0.6, 0.6, 0.6] },
       actor: { type: 'mesh', sub: 'cube', data: { color: [0.8, 0.8, 0.8] } },
-      components: {},
+      components: [],
     };
     await editor.evaluate(
       (c) => window.__renderRiffTest!.scene!.apply!([{ op: 'add', entities: [c] }]),

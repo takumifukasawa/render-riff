@@ -19,7 +19,7 @@ const entity = (
   t: [number, number, number],
   r: Quat = [0, 0, 0, 1],
   s: [number, number, number] = [1, 1, 1],
-): Entity => ({ id, name: id, parent: null, transform: { t, r, s }, actor, components: {} });
+): Entity => ({ id, name: id, parent: null, transform: { t, r, s }, actor, components: [] });
 const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
   ({ ...actorDefaultData(sceneRegistry, type, sub), ...extra }) as Entity['actor']['data'];
 const icons = (p: Page) => p.evaluate(() => window.__renderRiffSceneTab!.icons());

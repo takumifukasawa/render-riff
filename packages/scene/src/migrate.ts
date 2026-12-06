@@ -33,6 +33,12 @@
  * without a `postProcess` actor gets one appended at the root (id `post-process`, made unique),
  * holding `input.postValues` (the values the app had: main passes the last-good params; a missing
  * or ill-typed value is the default), so the migrated scene renders the look it had. Pure.
+ *
+ * SA01: version 4 -> version 5 (decision 0022 A, the component list): each entity's component map
+ * `{[type]: data}` becomes the list `[{id, type, data}]` in the map's key order, ids `c-<type>`
+ * (`componentIdFor`; deterministic like the entity ids above, so a file reads the same each time).
+ * An entity whose `components` is not a map is left alone (an array already is v5: the default
+ * entities the earlier steps append; anything else: validation reports it).
  */
 import { isPlainObject } from './checks';
 import {
@@ -51,6 +57,7 @@ import {
   DEFAULT_ENTITY_IDS,
   IPHONE_SOURCE_ACTOR,
 } from './defaults';
+import { componentIdFor } from './components';
 import { POST_PROCESS_ACTOR, POST_PROCESS_ENTITY_ID } from './post-process';
 import { SCENE_VERSION } from './types';
 
@@ -239,15 +246,39 @@ export function migrateSceneV3(
   };
 }
 
+/** v4 scene -> v5 scene: component maps -> component lists (see the header). */
+export function migrateSceneV4(raw: Record<string, unknown>): Record<string, unknown> {
+  const entities = raw['entities'];
+  if (!Array.isArray(entities)) return { ...raw, version: 5 };
+  const out = entities.map((e: unknown) => {
+    if (!isPlainObject(e) || !isPlainObject(e['components'])) return e;
+    const list: { id: string; type: string; data: unknown }[] = [];
+    for (const [type, data] of Object.entries(e['components']))
+      list.push({
+        id: componentIdFor(type, (x) => list.some((c) => c.id === x)),
+        type,
+        data: clone(data),
+      });
+    return { ...e, components: list };
+  });
+  return { ...raw, version: 5, entities: out };
+}
+
 /** `raw` brought to `SCENE_VERSION` (unchanged when it is already), or why it cannot be. */
 export function migrateScene(raw: unknown, input: SceneMigrationInput = {}): SceneMigration {
   if (!isPlainObject(raw)) return { ok: false, problem: 'scene is not an object' };
   const from = raw['version'];
   if (from === SCENE_VERSION) return { ok: true, scene: raw, from };
+  const to5 = (s: Record<string, unknown>) => migrateSceneV4(s);
   if (from === 1)
-    return { ok: true, scene: migrateSceneV3(migrateSceneV2(migrateSceneV1(raw)), input), from };
-  if (from === 2) return { ok: true, scene: migrateSceneV3(migrateSceneV2(raw), input), from };
-  if (from === 3) return { ok: true, scene: migrateSceneV3(raw, input), from };
+    return {
+      ok: true,
+      scene: to5(migrateSceneV3(migrateSceneV2(migrateSceneV1(raw)), input)),
+      from,
+    };
+  if (from === 2) return { ok: true, scene: to5(migrateSceneV3(migrateSceneV2(raw), input)), from };
+  if (from === 3) return { ok: true, scene: to5(migrateSceneV3(raw, input)), from };
+  if (from === 4) return { ok: true, scene: to5(raw), from };
   if (typeof from === 'number' && from > SCENE_VERSION)
     return {
       ok: false,

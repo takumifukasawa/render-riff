@@ -29,7 +29,7 @@ export function legacyDefaultScene(): Scene {
     parent: null,
     transform: identityTransform(),
     actor: { type: IPHONE_SOURCE_ACTOR, data: { enabled: true } },
-    components: {},
+    components: [],
   });
   // the C401 rig (Main Camera live on the iPhone Camera, iPhone Camera, Orbit Camera) in place of
   // C402's Main Camera with Orbit

@@ -67,7 +67,7 @@ describe('last-good document', () => {
 
   it('SC01: keeps a valid scene, drops an invalid one or a bad name', () => {
     const scene = {
-      version: 4,
+      version: 5,
       entities: [
         {
           id: 'a',
@@ -75,7 +75,7 @@ describe('last-good document', () => {
           parent: null,
           transform: { t: [0, 1, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
           actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
-          components: {},
+          components: [],
         },
       ],
     };
@@ -83,7 +83,7 @@ describe('last-good document', () => {
       name: 'main',
       scene,
     });
-    const cyclic = { version: 4, entities: [{ ...scene.entities[0], parent: 'a' }] };
+    const cyclic = { version: 5, entities: [{ ...scene.entities[0], parent: 'a' }] };
     expect(parseLastGood({ version: 1, scene: { name: 'main', scene: cyclic } })?.scene).toBe(
       undefined,
     );
@@ -92,7 +92,7 @@ describe('last-good document', () => {
 
   // R411 (review 4b A4)
   const bigScene = (bytes: number) => ({
-    version: 4,
+    version: 5,
     entities: [
       {
         id: 'a',
@@ -100,7 +100,7 @@ describe('last-good document', () => {
         parent: null,
         transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
         actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1], blob: 'x'.repeat(bytes) } },
-        components: {},
+        components: [],
       },
     ],
   });

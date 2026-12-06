@@ -31,6 +31,7 @@ import {
   POST_PROCESS_LABEL,
   postProcessData,
 } from './post-process';
+import { componentList } from './components';
 import { SCENE_VERSION, type Entity, type Quat, type Scene, type Transform } from './types';
 
 /**
@@ -133,7 +134,7 @@ export function defaultCameraEntities(
     parent: null,
     transform: identityTransform(),
     actor,
-    components: {},
+    components: [],
   });
   return [
     root(ids.main, 'Main Camera', { type: CAMERA_ACTOR, data: defaultCameraData(ids.iphone) }),
@@ -146,7 +147,7 @@ export function defaultCameraEntities(
         type: VIRTUAL_CAMERA_ACTOR,
         data: defaultVirtualCameraData(ORBIT_CAMERA_BLEND_IN),
       }),
-      components: { [ORBIT_COMPONENT]: defaultOrbitCameraOrbit() },
+      components: componentList([ORBIT_COMPONENT, defaultOrbitCameraOrbit()]),
     },
   ];
 }
@@ -165,7 +166,7 @@ export function defaultPostProcessEntity(
     parent: null,
     transform: identityTransform(),
     actor: { type: POST_PROCESS_ACTOR, data: postProcessData(values) },
-    components: {},
+    components: [],
   };
 }
 
@@ -205,7 +206,7 @@ export function defaultSceneCameras(): Entity[] {
       ...main!,
       transform: defaultOrbitStartTransform(),
       actor: { type: CAMERA_ACTOR, data: defaultCameraData(null) },
-      components: { [ORBIT_COMPONENT]: defaultOrbitCameraOrbit() },
+      components: componentList([ORBIT_COMPONENT, defaultOrbitCameraOrbit()]),
     },
   ];
 }
@@ -217,7 +218,7 @@ export function defaultScene(): Scene {
     parent: null,
     transform: identityTransform(),
     actor,
-    components: {},
+    components: [],
   });
   return {
     version: SCENE_VERSION,

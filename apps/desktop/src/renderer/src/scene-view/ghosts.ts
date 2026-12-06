@@ -23,9 +23,11 @@
 import {
   componentEnabled,
   drivenBy,
+  findComponent,
   FOLLOW_COMPONENT,
   liveLockNote,
   ORBIT_COMPONENT,
+  type JsonObject,
   type Mat4,
   type Scene,
   type SceneRegistry,
@@ -44,9 +46,9 @@ export function behaviourDriverOf(scene: Scene, r: SceneRegistry, id: string): G
   const e = scene.entities.find((x) => x.id === id);
   if (!e || liveLockNote(scene, r, id) !== null) return null;
   if (drivenBy(r, e) === 'capture') return 'capture';
-  const orbit = e.components[ORBIT_COMPONENT];
+  const orbit = findComponent(e, ORBIT_COMPONENT)?.data as JsonObject | undefined;
   if (orbit && componentEnabled(orbit)) return 'orbit';
-  const follow = e.components[FOLLOW_COMPONENT];
+  const follow = findComponent(e, FOLLOW_COMPONENT)?.data as JsonObject | undefined;
   const target = follow?.['target'];
   if (
     follow &&

@@ -24,6 +24,7 @@ import {
   FREE_PARTICLES_LANE,
   rotationFromZ,
 } from './defaults';
+import { componentList } from './components';
 import { registerPostProcessType } from './post-process';
 import {
   createSceneRegistry,
@@ -369,7 +370,7 @@ export function registerCoreTypes(r: SceneRegistry): void {
     defaultId: DEFAULT_ENTITY_IDS.orbitCamera,
     make: () => ({
       data: defaultVirtualCameraData(ORBIT_CAMERA_BLEND_IN),
-      components: { [ORBIT_COMPONENT]: defaultOrbitCameraOrbit() },
+      components: componentList([ORBIT_COMPONENT, defaultOrbitCameraOrbit()]),
     }),
   });
   registerAddPreset(r, {

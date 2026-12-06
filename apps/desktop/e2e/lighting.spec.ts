@@ -44,7 +44,7 @@ const cube = (id: string, t: Vec3): Entity => ({
   parent: null,
   transform: { t, r: [0, 0, 0, 1], s: [0.8, 0.8, 0.8] },
   actor: { type: 'mesh', sub: 'cube', data: { color: CUBE_COLOR } },
-  components: {},
+  components: [],
 });
 
 test.describe.configure({ mode: 'serial' });

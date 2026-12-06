@@ -27,7 +27,7 @@ const cube: Entity = {
   parent: null,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0.5, 0] } },
-  components: {},
+  components: [],
 };
 
 const writeProjects = (userData: string, last: string | null, recent: string[]) =>

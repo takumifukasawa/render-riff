@@ -48,7 +48,7 @@ const floor = (): Entity => ({
   // top face at y = 0 (a 12 x 0.1 x 12 slab; the cube is unit-sized before scaling)
   transform: { t: [0, -0.05, 0], r: [0, 0, 0, 1], s: [12, 0.1, 12] },
   actor: { type: 'mesh', sub: 'cube', data: { color: FLOOR_COLOR } },
-  components: {},
+  components: [],
 });
 
 const spotEntity = (id: string, t: Vec3): Entity => ({
@@ -58,7 +58,7 @@ const spotEntity = (id: string, t: Vec3): Entity => ({
   // shines along local -Z: the +Z axis points to the light, so aim +Z up to shine down
   transform: { t, r: rotationFromZ([0, 1, 0]), s: [1, 1, 1] },
   actor: { type: 'light', sub: 'spot', data: { ...SPOT, castShadows: false } },
-  components: {},
+  components: [],
 });
 
 test.describe.configure({ mode: 'serial' });

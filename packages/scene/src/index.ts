@@ -1,6 +1,7 @@
 export * from './types';
 export * from './math';
 export * from './hierarchy';
+export * from './components';
 export * from './behaviour';
 export * from './validate';
 export * from './ops';

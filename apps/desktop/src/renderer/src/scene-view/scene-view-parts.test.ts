@@ -2,7 +2,14 @@
 // data. The output computes them from its scene mirror + the editor's state (off the port) + the
 // frame camera, and gets exactly the lists the editor hit-tests for the same scene.
 import { describe, expect, it } from 'vitest';
-import { defaultScene, DEFAULT_ENTITY_IDS, type Entity, type Scene } from '@render-riff/scene';
+import {
+  type JsonObject,
+  componentList,
+  defaultScene,
+  DEFAULT_ENTITY_IDS,
+  type Entity,
+  type Scene,
+} from '@render-riff/scene';
 import { appSceneRegistry } from '../scene/app-registry';
 import { createSceneMirror, snapshotSceneMirror } from '../scene/scene-mirror';
 import type { SceneFrameCamera, SceneFrameCameraView } from '../host/scene-tab-stream';
@@ -39,7 +46,7 @@ const actor = (
   type: string,
   data: Record<string, unknown>,
   t: V3,
-  components = {},
+  components: Record<string, JsonObject> = {},
   sub?: string,
 ): Entity => ({
   id,
@@ -47,7 +54,7 @@ const actor = (
   parent: null,
   transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: sub ? { type, sub, data } : { type, data },
-  components,
+  components: componentList(...Object.entries(components)),
 });
 const edit = (scene: Scene, id: string, f: (e: Entity) => Entity): Scene => ({
   ...scene,

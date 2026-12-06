@@ -173,7 +173,7 @@ test('SV02d: engine-drawn solid gizmo where the editor hit-tests, Scene view onl
       parent: null,
       transform: { t: at, r: [0, 0, 0, 1], s: [1.2, 1.2, 1.2] },
       actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 1] } },
-      components: {},
+      components: [],
     };
     await apply(editor, [{ op: 'add', entities: [cube] }]);
     await activateTab(editor, 'Hierarchy');

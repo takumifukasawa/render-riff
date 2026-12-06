@@ -16,9 +16,9 @@ const ent = (id: string, parent: string | null = null): Entity => ({
   parent,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'empty', data: {} },
-  components: {},
+  components: [],
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 const ids = (s: Scene) => s.entities.map((e) => `${e.id}<${e.parent ?? '-'}`);
 /** Apply `op`, then its inverse: back to `s` (deep equal), and `s` itself never mutated. */
 const roundTrip = (s: Scene, op: SceneOp): Scene => {
@@ -38,21 +38,19 @@ describe('set', () => {
     // untouched entities keep their identity (structural sharing)
     expect(s.entities[0]).toBe(base.entities[0]);
   });
-  it('adds a component (new key) and removes it (value undefined)', () => {
+  it('adds a component (new item id) and removes it (value undefined)', () => {
     const add: SceneOp = {
       op: 'set',
       id: 'a',
-      path: ['components', 'follow'],
-      value: { target: 'b', positionLag: 0.1, rotationLag: 0 },
+      path: ['components', 'c-f'],
+      value: { id: 'c-f', type: 'follow', data: { target: 'b', positionLag: 0.1, rotationLag: 0 } },
     };
     const s = roundTrip(base, add);
-    expect(s.entities[0]!.components['follow']).toEqual({
-      target: 'b',
-      positionLag: 0.1,
-      rotationLag: 0,
-    });
-    const removed = roundTrip(s, { op: 'set', id: 'a', path: ['components', 'follow'] });
-    expect('follow' in removed.entities[0]!.components).toBe(false);
+    expect(s.entities[0]!.components).toEqual([
+      { id: 'c-f', type: 'follow', data: { target: 'b', positionLag: 0.1, rotationLag: 0 } },
+    ]);
+    const removed = roundTrip(s, { op: 'set', id: 'a', path: ['components', 'c-f'] });
+    expect(removed.entities[0]!.components).toEqual([]);
   });
   it('A401: switches the actor (type / sub-type / data) with one set and inverts it', () => {
     const s = roundTrip(base, {

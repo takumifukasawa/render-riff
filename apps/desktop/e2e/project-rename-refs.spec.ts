@@ -45,7 +45,7 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
     parent: null,
     transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
     actor: { type: 'sdf', data: { map: 'pb06-map.glsl', size: [1, 1, 1], color: [1, 1, 1] } },
-    components: {},
+    components: [],
   };
   const second: Scene = { ...defaultScene(), entities: [blob] };
   writeFileSync(join(root, 'scenes', 'pb06-second.scene.json'), serializeSceneFile(second));

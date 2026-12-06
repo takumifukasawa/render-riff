@@ -12,14 +12,19 @@
  * (the drag owns the scene until the mouse is released).
  */
 import {
+  componentById,
   componentEnabled,
   componentTypeDef,
+  hasComponent,
   isMissingActor,
   isPlainObject,
   LIVE_NONE,
+  newComponentId,
   nextLive,
   SceneOpError,
   switchedSubActor,
+  takenComponentIds,
+  type ComponentItem,
   type JsonObject,
   type Scene,
   type SceneOp,
@@ -259,22 +264,25 @@ export function setActorEnabled(s: EditorScene, id: string, enabled: boolean): b
   );
 }
 
-/** Switch a component on / off (`components.<type>.enabled`): one step, as `setActorEnabled`. */
+/**
+ * Switch a component on / off (`components.<componentId>.data.enabled`): one step, as
+ * `setActorEnabled`.
+ */
 export function setComponentEnabled(
   s: EditorScene,
   id: string,
-  type: string,
+  componentId: string,
   enabled: boolean,
 ): boolean {
   const e = s.doc.scene.entities.find((x) => x.id === id);
-  const c = e?.components[type];
-  if (!isPlainObject(c) || componentEnabled(c) === enabled) return false;
+  const c = e ? componentById(e, componentId) : undefined;
+  if (!c || !isPlainObject(c.data) || componentEnabled(c.data) === enabled) return false;
   return setEntityValue(
     s,
     id,
-    ['components', type, 'enabled'],
+    ['components', componentId, 'data', 'enabled'],
     enabled,
-    `${enabled ? 'Enable' : 'Disable'} ${type}`,
+    `${enabled ? 'Enable' : 'Disable'} ${c.type}`,
   );
 }
 
@@ -317,19 +325,29 @@ export function clearCameraLive(s: EditorScene): boolean {
   return stepCameraLive(s, { name: LIVE_NONE });
 }
 
-/** A401: add a registered component (its default data) to an authored entity: one step. */
+/**
+ * A401: add a registered component (its default data) to an authored entity: one step. SA01: the
+ * item gets a fresh id (`newComponentId`) and is appended (`set ['components', <new id>]`). The
+ * Add Component menu still offers only types the entity does not carry (one per type in the UI).
+ */
 export function addComponent(s: EditorScene, id: string, type: string): boolean {
   const def = componentTypeDef(appSceneRegistry, type);
   const e = s.doc.scene.entities.find((x) => x.id === id);
-  if (!def || !e || type in e.components) return false;
-  return setEntityValue(s, id, ['components', type], def.defaultData(), `Add ${def.label}`);
+  if (!def || !e || hasComponent(e, type)) return false;
+  const cid = newComponentId(takenComponentIds(e));
+  const item: ComponentItem = { id: cid, type, data: def.defaultData() };
+  return setEntityValue(s, id, ['components', cid], item, `Add ${def.label}`);
 }
 
-/** A401: remove a component (one step); the applier refuses a required one (reported). */
-export function removeComponent(s: EditorScene, id: string, type: string): boolean {
+/**
+ * A401: remove component `componentId` (one step; SA01: by its item id); the applier refuses a
+ * required one (reported).
+ */
+export function removeComponent(s: EditorScene, id: string, componentId: string): boolean {
   const e = s.doc.scene.entities.find((x) => x.id === id);
-  if (!e || !(type in e.components)) return false;
-  return setEntityValue(s, id, ['components', type], undefined, `Remove ${type}`);
+  const c = e ? componentById(e, componentId) : undefined;
+  if (!c) return false;
+  return setEntityValue(s, id, ['components', componentId], undefined, `Remove ${c.type}`);
 }
 
 /**

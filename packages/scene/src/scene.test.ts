@@ -26,9 +26,9 @@ const ent = (
   parent,
   transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'empty', data: {} },
-  components: {},
+  components: [],
 });
-const scene = (entities: Entity[]): Scene => ({ version: 4, entities });
+const scene = (entities: Entity[]): Scene => ({ version: 5, entities });
 
 describe('hierarchy', () => {
   it('indexes children and orders parents first', () => {
@@ -64,14 +64,22 @@ describe('hierarchy', () => {
       data: { color: [1, 1, 1], intensity: { param: 'scene.lightGain' } },
     };
     const b = ent('b', null);
-    b.components['camera'] = { fov: 1, near: 0.1, far: 100, role: 'game' };
+    b.components.push({
+      id: 'c-camera',
+      type: 'camera',
+      data: { fov: 1, near: 0.1, far: 100, role: 'game' },
+    });
     const found = findByActor(scene([a, b]), 'light');
     expect(found.map((f) => [f.entity.id, f.sub])).toEqual([['a', 'point']]);
     expect(findByComponent(scene([a, b]), 'camera').map((f) => f.entity.id)).toEqual(['b']);
   });
   it('scene state round-trips through JSON', () => {
     const a = ent('a', null);
-    a.components['camera'] = { fov: 1, near: 0.1, far: 100, role: 'game' };
+    a.components.push({
+      id: 'c-camera',
+      type: 'camera',
+      data: { fov: 1, near: 0.1, far: 100, role: 'game' },
+    });
     const s = scene([a]);
     expect(JSON.parse(JSON.stringify(s))).toEqual(s);
   });
@@ -91,7 +99,7 @@ describe('behaviour runner', () => {
     });
     const a = ent('a', null);
     a.actor = { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } };
-    a.components['spin'] = { rate: 2 };
+    a.components.push({ id: 'c-spin', type: 'spin', data: { rate: 2 } });
     const b = ent('b', null); // an empty actor: no behaviour
     const r = createBehaviourRunner(reg, scene([a, b]), { tag: 'x' });
     fixedUpdateBehaviours(r, 0.5);

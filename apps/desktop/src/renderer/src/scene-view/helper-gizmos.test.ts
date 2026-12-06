@@ -47,7 +47,7 @@ const light = (sub: string, data: Record<string, unknown>): Entity => ({
   parent: null,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'light', sub, data: { color: [1, 1, 1], ...data } },
-  components: {},
+  components: [],
 });
 
 describe('light helpers (G401)', () => {

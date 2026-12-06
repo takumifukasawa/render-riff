@@ -37,9 +37,9 @@ const ent = (id: string, actor: Entity['actor'], parent: string | null = null): 
   parent,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor,
-  components: {},
+  components: [],
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 
 describe('registry (A401)', () => {
   it('core registers Empty, Mesh (Cube), SDF Object, Light (Directional / Point), Grid, Particles, cameras', () => {
@@ -142,23 +142,23 @@ describe('registry (A401)', () => {
       actor: 'rigCamera',
     });
     const e = presetEntity(r, findPreset(r, 'vcam')!, 'v', 'V', null);
-    expect(e.components).toEqual({ arm: { distance: 3 } });
+    expect(e.components).toEqual([{ id: 'c-arm', type: 'arm', data: { distance: 3 } }]);
     const s = scene(e);
     expect(validateScene(s, r).ok).toBe(true);
     // removing a required component is refused; a bad component field too
     expect(() =>
-      applySceneOp(s, { op: 'set', id: 'v', path: ['components', 'arm'] }, { registry: r }),
+      applySceneOp(s, { op: 'set', id: 'v', path: ['components', 'c-arm'] }, { registry: r }),
     ).toThrow(/requires component arm/);
     expect(() =>
       applySceneOp(
         s,
-        { op: 'set', id: 'v', path: ['components', 'arm', 'distance'], value: 'far' },
+        { op: 'set', id: 'v', path: ['components', 'c-arm', 'data', 'distance'], value: 'far' },
         { registry: r },
       ),
     ).toThrow(/arm\.distance/);
     // and adding without it
     expect(() =>
-      applySceneOp(scene(), { op: 'add', entities: [{ ...e, components: {} }] }, { registry: r }),
+      applySceneOp(scene(), { op: 'add', entities: [{ ...e, components: [] }] }, { registry: r }),
     ).toThrow(SceneOpError);
   });
 
@@ -306,7 +306,7 @@ describe('migration v1 -> v2 (A401)', () => {
       parent: 'group',
       transform: { s: [2, 2, 2] },
       actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
-      components: {},
+      components: [],
     });
     expect(by.get('lamp')!.actor).toEqual({
       type: 'light',
@@ -317,7 +317,7 @@ describe('migration v1 -> v2 (A401)', () => {
     expect(by.get('blob')!.actor.data['enabled']).toBe(false);
     // C401 (v2 -> v3): the legacy game camera became the Camera actor; output stays
     expect(by.get('cam')!.actor.type).toBe('camera');
-    expect(Object.keys(by.get('cam')!.components)).toEqual(['output']);
+    expect(by.get('cam')!.components.map((c) => c.type)).toEqual(['output']);
     // two actor-like components: the cube stays, the light is a child at the same place
     expect(by.get('lit-cube')!.actor.type).toBe('mesh');
     expect(by.get('lit-cube-light')!).toMatchObject({
@@ -335,13 +335,13 @@ describe('migration v1 -> v2 (A401)', () => {
     expect(r.ok && r.migratedFrom).toBe(1);
     if (!r.ok) return;
     const text = serializeSceneFile(r.scene);
-    expect(JSON.parse(text)).toMatchObject({ version: 3, scene: { version: 4 } });
+    expect(JSON.parse(text)).toMatchObject({ version: 3, scene: { version: 5 } });
     expect(parseSceneFile(text)).toEqual({ ok: true, scene: r.scene });
   });
 
   it('a current scene passes through unchanged (same object); others are refused', () => {
     const s = defaultScene();
-    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 4 });
+    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 5 });
     expect(migrateScene({ version: 9, entities: [] }).ok).toBe(false);
     expect(migrateScene({ version: 0, entities: [] }).ok).toBe(false);
     expect(readScene({ version: 1, entities: [{ id: 'x' }] }).ok).toBe(false);
@@ -354,9 +354,9 @@ describe('Missing actors / components (A401, decision 0015 "Unknown types")', ()
     sub: 'v3',
     data: { beams: [1, 2], mode: { a: null } },
   });
-  future.components['wobble'] = { amount: 0.5 };
+  future.components.push({ id: 'c-wobble', type: 'wobble', data: { amount: 0.5 } });
   const cube = ent('c', { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } });
-  cube.components['sparkle'] = { rate: 3 };
+  cube.components.push({ id: 'c-sparkle', type: 'sparkle', data: { rate: 3 } });
   const s = scene(future, cube, ent('g', { type: 'empty', data: {} }));
 
   it('validates, is reported Missing and round-trips through the file byte for byte', () => {
@@ -385,7 +385,7 @@ describe('Missing actors / components (A401, decision 0015 "Unknown types")', ()
       ['transform', 't', 0],
       ['actor', 'data', 'mode'],
       ['actor', 'sub'],
-      ['components', 'wobble', 'amount'],
+      ['components', 'c-wobble', 'data', 'amount'],
     ])
       expect(() => applySceneOp(s, { op: 'set', id: 'f', path, value: 1 }), path.join('.')).toThrow(
         /Missing actor/,
@@ -394,10 +394,15 @@ describe('Missing actors / components (A401, decision 0015 "Unknown types")', ()
 
   it('a Missing component on a known actor can be removed (and undone) but not edited', () => {
     expect(() =>
-      applySceneOp(s, { op: 'set', id: 'c', path: ['components', 'sparkle', 'rate'], value: 1 }),
+      applySceneOp(s, {
+        op: 'set',
+        id: 'c',
+        path: ['components', 'c-sparkle', 'data', 'rate'],
+        value: 1,
+      }),
     ).toThrow(/Missing/);
-    const r = applySceneOp(s, { op: 'set', id: 'c', path: ['components', 'sparkle'] });
-    expect(r.scene.entities[1]!.components).toEqual({});
+    const r = applySceneOp(s, { op: 'set', id: 'c', path: ['components', 'c-sparkle'] });
+    expect(r.scene.entities[1]!.components).toEqual([]);
     expect(applySceneOps(r.scene, r.inverse).scene).toEqual(s);
     // the known actor stays editable
     expect(() =>

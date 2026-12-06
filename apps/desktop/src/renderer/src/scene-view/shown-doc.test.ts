@@ -9,11 +9,11 @@ const cube = (id: string, x: number) => ({
   parent: null,
   transform: { t: [x, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
-  components: {},
+  components: [],
 });
 
 function setup() {
-  const store = createEditorScene('main', { version: 4, entities: [] });
+  const store = createEditorScene('main', { version: 5, entities: [] });
   const sync = createSceneSync(store, { send: () => true });
   linkSceneSync(sync);
   applyEditorScene(store, { op: 'add', entities: [cube('a', 0)] as never }); // 1

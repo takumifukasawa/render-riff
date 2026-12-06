@@ -29,7 +29,7 @@
       "properties": {
         "version": {
           "type": "number",
-          "const": 4
+          "const": 5
         },
         "entities": {
           "type": "array",
@@ -67,11 +67,11 @@
           "$ref": "#/definitions/Actor"
         },
         "components": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/definitions/JsonObject"
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ComponentItem"
           },
-          "description": "Extra components by type id (plain JSON objects)."
+          "description": "Extra components, in order (several of one type allowed; ids unique within the entity)."
         },
         "source": {
           "type": "string",
@@ -150,6 +150,27 @@
       "type": "object",
       "additionalProperties": {},
       "description": "A plain JSON object (actor data, a component)."
+    },
+    "ComponentItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/definitions/JsonObject"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "SA01: one component of an entity. `id` is stable (unique within the entity; op paths address the item by it), `type` a component type id (registry), `data` its plain JSON fields."
     }
   },
   "title": "render-riff scene file"

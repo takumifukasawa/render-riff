@@ -19,7 +19,7 @@ import {
   sceneWorlds,
 } from './gizmo-scene';
 
-const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 const down = (x: number, z: number): Ray => ({ o: [x, 10, z], d: [0, -1, 0] });
 const q = Math.SQRT1_2;
 
@@ -38,7 +38,7 @@ function setup() {
     parent: null,
     transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
     actor: { type: 'grid', data: { enabled: true } },
-    components: {},
+    components: [],
   };
   const store = createEditorScene('main', scene(parent, child, empty));
   return { store };

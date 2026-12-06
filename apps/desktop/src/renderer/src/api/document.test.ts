@@ -38,7 +38,7 @@ const cube = (id: string, extra: Partial<Entity> = {}): Entity => ({
   parent: null,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
-  components: {},
+  components: [],
   ...extra,
 });
 const sdf = (id: string, map: string): Entity => ({
@@ -47,7 +47,7 @@ const sdf = (id: string, map: string): Entity => ({
 });
 
 function make(entities: Entity[] = [cube('a')]) {
-  const store = createEditorScene('main', { version: 4, entities } as Scene);
+  const store = createEditorScene('main', { version: 5, entities } as Scene);
   const log = createConsoleLog();
   setSceneRefusalsLog(store, log);
   const sent: unknown[] = [];
@@ -114,8 +114,8 @@ describe('scene.get (AI03)', () => {
       type: 'sceneDoc.snapshot',
       name: 'main',
       seq: 5,
-      scene: { version: 4, entities: [] },
-      runtime: { version: 4, entities: [cube('r1')] },
+      scene: { version: 5, entities: [] },
+      runtime: { version: 5, entities: [cube('r1')] },
     } as never);
     const r = sceneGetRuntime(mirror, true);
     expect(r).toMatchObject({ seq: 5, name: 'main', playing: true });

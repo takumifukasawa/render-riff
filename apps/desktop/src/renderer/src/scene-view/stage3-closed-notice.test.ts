@@ -17,7 +17,7 @@ const add = (components: Record<string, unknown>): SceneOp =>
         parent: null,
         transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
         actor: { type: Object.keys(components)[0] ?? 'empty', data: {} },
-        components: {},
+        components: [],
       },
     ],
   }) as unknown as SceneOp;

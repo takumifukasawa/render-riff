@@ -7,14 +7,14 @@ import type { EngineClient } from '../host/transport';
 import type { SceneOpenDeps } from './scene-open';
 
 const scene = (...ids: string[]): Scene => ({
-  version: 4,
+  version: 5,
   entities: ids.map((id) => ({
     id,
     name: id,
     parent: null,
     transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
     actor: { type: 'empty', data: {} },
-    components: {},
+    components: [],
   })),
 });
 

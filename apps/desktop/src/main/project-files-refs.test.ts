@@ -20,7 +20,7 @@ const sdf = (id: string, name: string, map: string): Entity => ({
   parent: null,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'sdf', data: { map, size: [1, 1, 1], color: [1, 1, 1] } },
-  components: {},
+  components: [],
 });
 const post = (id: string, name: string, lut: string): Entity => ({
   ...sdf(id, name, 'x.glsl'),

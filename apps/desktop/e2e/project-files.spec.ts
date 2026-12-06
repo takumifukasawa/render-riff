@@ -71,7 +71,7 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
     parent: null,
     transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
     actor: { type: 'sdf', data: { map: 'pf01-only-b.glsl', size: [1, 1, 1], color: [1, 1, 1] } },
-    components: {},
+    components: [],
   };
   const otherSceneDoc: Scene = { ...defaultScene(), entities: [blob] };
   let sdfDirMade = false;

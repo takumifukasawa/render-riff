@@ -27,11 +27,11 @@ const sdf = (id: string, map: string): Entity => ({
   parent: null,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'sdf', data: { map, size: [0.5, 0.5, 0.5], color: [1, 1, 1] } },
-  components: {},
+  components: [],
 });
 /** `n` SDF objects, each with its own map file (none of them the default sphere). */
 const sdfScene = (n: number): Scene => ({
-  version: 4,
+  version: 5,
   entities: Array.from({ length: n }, (_, i) => sdf(`s${i}`, `m${i}.glsl`)),
 });
 const make = (s: Scene): { store: EditorScene; log: ConsoleLog } => {
@@ -119,7 +119,7 @@ describe('refused scene edits (R415)', () => {
 
   it('any other validation failure is a Console line too (the reason quoted)', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { store, log } = make({ version: 4, entities: [cubeEntity('a', 'A', null)] });
+    const { store, log } = make({ version: 5, entities: [cubeEntity('a', 'A', null)] });
     expect(setEntityValue(store, 'a', ['actor', 'sub'], 'nope')).toBe(false);
     expect(log.lines).toHaveLength(1);
     expect(log.lines[0]!.message).toMatch(/^Edit was not applied: the scene would not be valid \(/);
@@ -129,7 +129,7 @@ describe('refused scene edits (R415)', () => {
 
   it('edits while a drag is open: refused, one Console line per drag', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { store, log } = make({ version: 4, entities: [cubeEntity('a', 'A', null)] });
+    const { store, log } = make({ version: 5, entities: [cubeEntity('a', 'A', null)] });
     const drag = beginValueDrag(store, 'a', ['transform', 't', 0], 'Drag x')!;
     expect(drag).not.toBeNull();
     drag.update(1);

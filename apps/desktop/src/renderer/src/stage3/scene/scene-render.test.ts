@@ -36,7 +36,7 @@ const cube = (
   parent,
   transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'mesh', sub: 'cube', data: { color } },
-  components: {},
+  components: [],
 });
 
 type Mirror = SceneSystemsSource & MeshSceneSource;
@@ -46,7 +46,7 @@ const mirror = (scene: Scene, runtime: Scene = emptyScene(), revision = 1): Mirr
   revision,
   source: 'editor',
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 
 describe('mesh instances (SC02)', () => {
   it('packs world matrix + linear colour per mesh entity, authored layer then runtime', () => {
@@ -54,7 +54,7 @@ describe('mesh instances (SC02)', () => {
     const s = scene(cube('a', [1, 2, 3]), cube('b', [0, 1, 0], [0, 0, 1], 'a'), {
       ...cube('nomesh'),
       actor: { type: 'empty', data: {} },
-      components: {},
+      components: [],
     });
     const rt = scene(cube('r', [5, 0, 0], [0.5, 0.5, 0.5]));
     expect(syncMeshInstances(m, mirror(s, rt))).toBe(true);

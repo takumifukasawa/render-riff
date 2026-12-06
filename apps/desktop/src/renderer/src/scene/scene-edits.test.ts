@@ -4,6 +4,7 @@
 import { legacyDefaultScene } from '@render-riff/scene/src/fixtures-v1';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  componentList,
   DEFAULT_ENTITY_IDS,
   defaultScene,
   validateScene,
@@ -43,7 +44,7 @@ import {
 } from './scene-store';
 import { editorSceneKey, subscribeEditorSceneView } from './use-editor-scene';
 
-const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 const make = (s: Scene = scene()) => {
   const store = createEditorScene('main', s);
   const changes: SceneChange[] = [];
@@ -103,11 +104,26 @@ describe('scene edits (SC03)', () => {
     expect(sun()).toEqual(before);
     // C401: Orbit / Follow are addable components (any actor)
     expect(addComponent(store, 'grid', 'follow')).toBe(true);
-    expect(Object.keys(byId(store.doc.scene, 'grid').components)).toEqual(['follow']);
-    expect(removeComponent(store, 'grid', 'follow')).toBe(true);
-    expect(byId(store.doc.scene, 'grid').components).toEqual({});
+    expect(byId(store.doc.scene, 'grid').components.map((c) => c.type)).toEqual(['follow']);
+    // SA01: the new item has a fresh id; Enabled / Remove address it by that id
+    const cid = byId(store.doc.scene, 'grid').components[0]!.id;
+    expect(cid).toMatch(/^c-[0-9a-z]{10}$/);
+    expect(addComponent(store, 'grid', 'follow')).toBe(false); // one per type in the UI
+    expect(setComponentEnabled(store, 'grid', cid, false)).toBe(true);
+    expect(byId(store.doc.scene, 'grid').components[0]!.data['enabled']).toBe(false);
+    expect(removeComponent(store, 'grid', 'follow')).toBe(false); // a type, not an item id
+    expect(removeComponent(store, 'grid', cid)).toBe(true);
+    expect(byId(store.doc.scene, 'grid').components).toEqual([]);
     expect(addComponent(store, 'grid', 'nope')).toBe(false);
-    expect(store.doc.undo).toHaveLength(2);
+    expect(store.doc.undo).toHaveLength(3);
+    undoEditorScene(store); // the removal: the item comes back with its id and data
+    expect(byId(store.doc.scene, 'grid').components).toEqual([
+      {
+        id: cid,
+        type: 'follow',
+        data: { target: null, positionLag: 0, rotationLag: 0, enabled: false },
+      },
+    ]);
   });
 
   it('A401: a Missing actor is renamed / moved / deleted only (duplicate skips it)', () => {
@@ -118,7 +134,7 @@ describe('scene edits (SC03)', () => {
       parent: null,
       transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
       actor: { type: 'hologram', data: { beams: 3 } },
-      components: { wobble: { amount: 1 } },
+      components: componentList(['wobble', { amount: 1 }]),
     };
     const { store } = make(scene(holo, cubeEntity('a', 'A', null)));
     expect(setEntityValue(store, 'h', ['transform', 't', 0], 1)).toBe(false);
@@ -548,7 +564,7 @@ describe('renameFileRefs (PB06: the open scene follows a Project panel rename)',
     parent: null,
     transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
     actor: { type: 'sdf', data: { map, size: [1, 1, 1], color: [1, 1, 1] } },
-    components: {},
+    components: [],
   });
   const mapOf = (s: Scene, id: string) => (byId(s, id).actor.data as { map: string }).map;
   const item = { from: 'sdf/a.glsl', to: 'sdf/b.glsl' };

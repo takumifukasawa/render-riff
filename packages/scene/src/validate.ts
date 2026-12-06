@@ -61,22 +61,44 @@ export function entityProblem(
   if (!finiteTuple(t['r'], 4)) return `${at}: transform.r must be 4 finite numbers`;
   if (!finiteTuple(t['s'], 3)) return `${at}: transform.s must be 3 finite numbers`;
   const c = e['components'];
-  if (!isPlainObject(c)) return `${at}: components must be an object`;
-  for (const [type, v] of Object.entries(c)) {
-    if (!isId(type)) return `${at}: component type ids must be non-empty strings`;
+  const p = componentsProblem(at, c, registry);
+  if (p) return p;
+  return actorProblem(at, e['actor'], c as Entity['components'], registry);
+}
+
+const COMPONENT_KEYS: ReadonlySet<string> = new Set(['id', 'type', 'data']);
+
+/**
+ * SA01: the component list: items `{id, type, data}`, ids unique within the entity, a type that is
+ * not an actor type, data plain JSON (and valid for a registered type).
+ */
+function componentsProblem(at: string, c: unknown, registry: SceneRegistry): string | null {
+  if (!Array.isArray(c)) return `${at}: components must be an array of {id, type, data}`;
+  const ids = new Set<string>();
+  for (const item of c) {
+    if (!isPlainObject(item)) return `${at}: a component must be an object {id, type, data}`;
+    if (!isId(item['id'])) return `${at}: component id must be a non-empty string up to 128 chars`;
+    const id = item['id'];
+    for (const k of Object.keys(item))
+      if (!COMPONENT_KEYS.has(k)) return `${at}: unknown component key ${k} (component ${id})`;
+    if (ids.has(id)) return `${at}: duplicate component id ${id}`;
+    ids.add(id);
+    const type = item['type'];
+    if (!isId(type)) return `${at}: component ${id}: type must be a non-empty string`;
     if (registry.actors.has(type)) return `${at}: ${type} is an actor type, not a component`;
-    if (!isPlainObject(v)) return `${at}: component ${type} must be an object`;
-    if (!isJson(v, 0)) return `${at}: component ${type} must be plain JSON`;
+    const v = item['data'];
+    if (!isPlainObject(v)) return `${at}: component ${type} data must be an object`;
+    if (!isJson(v, 0)) return `${at}: component ${type} data must be plain JSON`;
     const p = registry.components.get(type)?.validate?.(v);
     if (p) return `${at}: ${type}.${p}`;
   }
-  return actorProblem(at, e['actor'], c, registry);
+  return null;
 }
 
 function actorProblem(
   at: string,
   a: unknown,
-  components: Record<string, unknown>,
+  components: Entity['components'],
   registry: SceneRegistry,
 ): string | null {
   if (!isPlainObject(a)) return `${at}: actor must be an object {type, sub?, data}`;
@@ -97,7 +119,7 @@ function actorProblem(
   const p = def.validate?.(data, sub as string | undefined);
   if (p) return `${at}: ${type}.${p}`;
   for (const req of def.requiredComponents ?? [])
-    if (!(req in components)) return `${at}: ${type} requires component ${req}`;
+    if (!components.some((x) => x.type === req)) return `${at}: ${type} requires component ${req}`;
   return null;
 }
 

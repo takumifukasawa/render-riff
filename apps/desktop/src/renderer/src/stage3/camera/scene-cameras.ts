@@ -39,6 +39,7 @@ import {
   DEFAULT_CAMERA_NEAR,
   DEFAULT_ORBIT,
   drivenBy,
+  findComponent,
   FOLLOW_COMPONENT,
   localMatrix,
   ORBIT_COMPONENT,
@@ -312,8 +313,9 @@ export function poseOf(
   if (visiting.has(id)) return authored;
   visiting.add(id);
   let m: Mat4 | null = null;
-  const orbit = e.components[ORBIT_COMPONENT];
-  const follow = e.components[FOLLOW_COMPONENT];
+  // SA01: the first Orbit / Follow of the entity drives it
+  const orbit = findComponent(e, ORBIT_COMPONENT)?.data as JsonObject | undefined;
+  const follow = findComponent(e, FOLLOW_COMPONENT)?.data as JsonObject | undefined;
   if (f.paused)
     m = null; // P404 Edit: the authored pose
   else if (drivenByCapture(s, e)) m = f.capture.pose;
@@ -466,7 +468,7 @@ export function liveOrbitParams(
 ): { yaw: string | null; pitch: string | null; distance: string | null } | null {
   const id = s.blend.to === SELF_VIEW ? (s.camera?.id ?? null) : s.blend.to;
   const e = id === null ? undefined : s.byId.get(id);
-  const c = e?.components[ORBIT_COMPONENT];
+  const c = e ? (findComponent(e, ORBIT_COMPONENT)?.data as JsonObject | undefined) : undefined;
   if (!c || !componentEnabled(c)) return null;
   const ref = (k: string): string | null => {
     const p = (c[k] as { param?: unknown } | null)?.param;

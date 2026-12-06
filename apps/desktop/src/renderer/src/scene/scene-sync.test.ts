@@ -21,12 +21,12 @@ const cube = (id: string) => ({
   parent: null,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
-  components: {},
+  components: [],
 });
 
 function synced() {
   const sent: EngineCommand[] = [];
-  const store = createEditorScene('main', { version: 4, entities: [] });
+  const store = createEditorScene('main', { version: 5, entities: [] });
   const sync = createSceneSync(store, {
     send: (c) => {
       sent.push(c);
@@ -61,7 +61,7 @@ describe('scene sync resync requests (R413, review 4b F5)', () => {
     expect(snapshots()).toBe(2);
     // a scene reload sends a snapshot too (a new revision, R703 C5): requests from before it are
     // answered by it
-    loadEditorScene(store, 'other', { version: 4, entities: [] }); // seq 3
+    loadEditorScene(store, 'other', { version: 5, entities: [] }); // seq 3
     expect(snapshots()).toBe(3);
     onResyncSceneSync(sync, 1);
     expect(snapshots()).toBe(3);
@@ -88,7 +88,7 @@ describe('document per batch (RF03)', () => {
     expect(docAtSeqSceneSync(sync, null)).toBeNull();
     expect(docAtSeqSceneSync(sync, undefined)).toBeNull();
     // a snapshot (scene load) drops the older poses
-    loadEditorScene(store, 'other', { version: 4, entities: [] });
+    loadEditorScene(store, 'other', { version: 5, entities: [] });
     expect(docAtSeqSceneSync(sync, 1)).toBeNull();
     expect(docAtSeqSceneSync(sync, 3)?.scene).toBe(store.doc.scene);
   });
@@ -124,7 +124,7 @@ describe('seq of Play / Stop / reset and the epoch (R703)', () => {
     linkSceneSync(sync);
     applyEditorScene(store, { op: 'add', entities: [cube('a')] as never }); // 1
     expect(sync.seq).toBe(1);
-    loadEditorScene(store, 'other', { version: 4, entities: [] });
+    loadEditorScene(store, 'other', { version: 5, entities: [] });
     expect(sync.seq).toBe(2);
     const last = sent.filter((c) => c.type === 'sceneDoc.snapshot').at(-1);
     expect(last).toMatchObject({ seq: 2 });
@@ -143,12 +143,12 @@ describe('seq of Play / Stop / reset and the epoch (R703)', () => {
 
   it('counts while unlinked too (the next snapshot carries it)', () => {
     const { store, sync } = synced();
-    loadEditorScene(store, 'other', { version: 4, entities: [] });
+    loadEditorScene(store, 'other', { version: 5, entities: [] });
     expect(sync.seq).toBe(1);
   });
 
   it('starts at the page base (an editor reload starts a higher epoch)', () => {
-    const store = createEditorScene('main', { version: 4, entities: [] });
+    const store = createEditorScene('main', { version: 5, entities: [] });
     const sync = createSceneSync(store, { send: () => true }, 5 * 16_777_216);
     applyEditorScene(store, { op: 'add', entities: [cube('a')] as never });
     expect(sync.seq).toBe(5 * 16_777_216 + 1);

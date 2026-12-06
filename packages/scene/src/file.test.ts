@@ -16,9 +16,9 @@ const ent = (id: string, parent: string | null = null): Entity => ({
   parent,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'empty', data: {} },
-  components: {},
+  components: [],
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 
 describe('validateScene', () => {
   it('accepts a good scene (with components and source)', () => {
@@ -28,7 +28,11 @@ describe('validateScene', () => {
       sub: 'point',
       data: { color: [1, 1, 1], intensity: { param: 'x.y' } },
     };
-    a.components['follow'] = { target: 'b', positionLag: 0, rotationLag: 0.5 };
+    a.components.push({
+      id: 'c-follow',
+      type: 'follow',
+      data: { target: 'b', positionLag: 0, rotationLag: 0.5 },
+    });
     a.source = 'prefab:lamp';
     expect(validateScene(scene(a, ent('b', 'a')))).toEqual({
       ok: true,
@@ -38,7 +42,7 @@ describe('validateScene', () => {
   it.each<[string, unknown, RegExp]>([
     ['not an object', 3, /not an object/],
     ['a wrong version', { version: 1, entities: [] }, /version/],
-    ['entities not an array', { version: 4, entities: {} }, /array/],
+    ['entities not an array', { version: 5, entities: {} }, /array/],
     ['a duplicate id', scene(ent('a'), ent('a')), /duplicate/],
     ['a missing parent', scene(ent('a', 'x')), /does not exist/],
     ['a parent cycle', scene(ent('a', 'b'), ent('b', 'a')), /cycle/],
@@ -54,12 +58,15 @@ describe('validateScene', () => {
     ['an unknown key', scene({ ...ent('a'), extra: 1 } as unknown as Entity), /unknown key/],
     [
       'a component that is not an object',
-      scene({ ...ent('a'), components: { blob: 3 } } as unknown as Entity),
-      /component blob must be an object/,
+      scene({ ...ent('a'), components: [{ id: 'c', type: 'blob', data: 3 }] } as unknown as Entity),
+      /component blob data must be an object/,
     ],
     [
       'an actor type used as a component',
-      scene({ ...ent('a'), components: { mesh: { color: [1, 1, 1] } } } as unknown as Entity),
+      scene({
+        ...ent('a'),
+        components: [{ id: 'c', type: 'mesh', data: { color: [1, 1, 1] } }],
+      } as unknown as Entity),
       /actor type, not a component/,
     ],
     [
@@ -92,10 +99,10 @@ describe('validateScene', () => {
     vfxLane: ['particles', undefined],
   };
   const withComponents = (components: Record<string, unknown>): unknown => {
-    const e: Record<string, unknown> = { ...ent('a'), components: {} };
+    const e: Record<string, unknown> = { ...ent('a'), components: [] };
     for (const [k, v] of Object.entries(components)) {
       const actor = ACTORS[k];
-      if (!actor) (e['components'] as Record<string, unknown>)[k] = v;
+      if (!actor) (e['components'] as unknown[]).push({ id: `c-${k}`, type: k, data: v });
       else {
         const { kind, ...data } = v as Record<string, unknown>;
         e['actor'] =
@@ -204,7 +211,7 @@ describe('scene file envelope', () => {
     ['a foreign file', JSON.stringify({ version: 2, entities: [] }), /not a scene file/],
     [
       'a newer version',
-      JSON.stringify({ kind: 'render-riff.scene', version: 4, scene: emptyScene() }),
+      JSON.stringify({ kind: 'render-riff.scene', version: 5, scene: emptyScene() }),
       /newer/,
     ],
     [
@@ -212,9 +219,9 @@ describe('scene file envelope', () => {
       JSON.stringify({
         kind: 'render-riff.scene',
         version: 3,
-        scene: { version: 5, entities: [] },
+        scene: { version: 6, entities: [] },
       }),
-      /newer scene version 5/,
+      /newer scene version 6/,
     ],
     [
       'an invalid scene',
@@ -236,7 +243,7 @@ describe('scene file envelope', () => {
         '  "kind": "render-riff.scene",',
         '  "version": 3,',
         '  "scene": {',
-        '    "version": 4,',
+        '    "version": 5,',
         '    "entities": [',
         '      {',
         '        "id": "a",',
@@ -255,7 +262,7 @@ describe('scene file envelope', () => {
         '            "intensity": 2',
         '          }',
         '        },',
-        '        "components": {}',
+        '        "components": []',
         '      }',
         '    ]',
         '  }',
@@ -267,7 +274,7 @@ describe('scene file envelope', () => {
   it('writes the same bytes whatever the key insertion order was', () => {
     const e = ent('a');
     const shuffled = {
-      components: {},
+      components: [],
       actor: { data: { z: 1, a: [1, 2] }, type: 'empty' },
       transform: { s: [1, 1, 1], t: [0, 0, 0], r: [0, 0, 0, 1] },
       parent: null,

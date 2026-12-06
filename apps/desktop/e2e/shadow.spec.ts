@@ -43,7 +43,7 @@ const box = (id: string, t: Vec3, s: Vec3, color: Vec3): Entity => ({
   parent: null,
   transform: { t, r: [0, 0, 0, 1], s },
   actor: { type: 'mesh', sub: 'cube', data: { color } },
-  components: {},
+  components: [],
 });
 
 const add = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];

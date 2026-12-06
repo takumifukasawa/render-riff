@@ -24,7 +24,10 @@ import {
   serializeSceneFile,
   validateScene,
   VIRTUAL_CAMERA_ACTOR,
+  componentList,
+  findComponent,
   type Entity,
+  type JsonObject,
   type Scene,
   type SceneRegistry,
 } from './index';
@@ -47,16 +50,17 @@ function registry(): SceneRegistry {
 const ent = (
   id: string,
   actor: Entity['actor'],
-  o: Partial<Pick<Entity, 'parent' | 'components' | 'name'>> = {},
+  // components as a `{type: data}` map, made a list with ids `c-<type>` (SA01)
+  o: Partial<Pick<Entity, 'parent' | 'name'>> & { components?: Record<string, JsonObject> } = {},
 ): Entity => ({
   id,
   name: o.name ?? id,
   parent: o.parent ?? null,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor,
-  components: o.components ?? {},
+  components: componentList(...Object.entries(o.components ?? {})),
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 const vcam = (id: string, o: Parameters<typeof ent>[2] = {}, data: object = {}) =>
   ent(
     id,
@@ -89,7 +93,7 @@ describe('camera types (C401)', () => {
     expect(g.presets.map((p) => p.id)).toEqual(['camera', 'virtual-camera', 'orbit-camera']);
     const orbit = presetEntity(r, findPreset(r, 'orbit-camera')!, 'o', 'Orbit Camera', null);
     expect(orbit.actor).toMatchObject({ type: VIRTUAL_CAMERA_ACTOR, data: { blendIn: 2 } });
-    expect(orbit.components['orbit']).toEqual({
+    expect(findComponent(orbit, 'orbit')?.data).toEqual({
       target: null,
       distance: { param: ORBIT_PARAM_IDS.distance },
       yaw: { param: ORBIT_PARAM_IDS.yaw },
@@ -133,7 +137,7 @@ describe('camera types (C401)', () => {
     const { cameras, virtuals } = sceneCameraList(s, r);
     expect(cameras.map((e) => e.id)).toEqual([DEFAULT_ENTITY_IDS.mainCamera]);
     expect(cameras[0]!.actor.data['live']).toBeNull();
-    expect(Object.keys(cameras[0]!.components)).toEqual(['orbit']);
+    expect(cameras[0]!.components.map((c) => c.type)).toEqual(['orbit']);
     expect(virtuals).toEqual([]);
   });
 });
@@ -232,7 +236,10 @@ describe('composited cameras and warnings (C401)', () => {
     const s = scene(
       {
         ...phone(),
-        components: { orbit: { target: null, distance: 1, yaw: 0, pitch: 0, lag: 0 } },
+        components: componentList([
+          'orbit',
+          { target: null, distance: 1, yaw: 0, pitch: 0, lag: 0 },
+        ]),
       },
       vcam('lag', {
         components: { follow: { target: 'phone', positionLag: 0.3, rotationLag: 0 } },
@@ -300,7 +307,7 @@ describe('migration v2 -> v3 (C401)', () => {
     expect(cam0.actor.type).toBe(CAMERA_ACTOR);
     expect(cam0.actor.data).toMatchObject({ near: 0.1, far: 50, blend: 1 });
     expect(cam0.actor.data['fov']).toBeCloseTo(60, 9);
-    expect(Object.keys(cam0.components)).toEqual(['output']);
+    expect(cam0.components.map((c) => c.type)).toEqual(['output']);
     // no virtual camera in the file: the default iPhone + Orbit cameras come, live on the phone
     expect(cam0.actor.data['live']).toBe(DEFAULT_ENTITY_IDS.iphoneCamera);
     expect(r.scene.entities.map((e) => e.id)).toEqual([
@@ -320,7 +327,7 @@ describe('migration v2 -> v3 (C401)', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     const by = new Map(r.scene.entities.map((e) => [e.id, e]));
-    expect(by.get('cube')!.components).toEqual({});
+    expect(by.get('cube')!.components).toEqual([]);
     expect(by.get('cube-camera')).toMatchObject({
       parent: 'cube',
       actor: { type: VIRTUAL_CAMERA_ACTOR, data: { fov: 40, near: 0.1, far: 9 } },
@@ -340,9 +347,9 @@ describe('migration v2 -> v3 (C401)', () => {
     if (!r.ok) return;
     expect(r.scene.entities.find((e) => e.id === 'cam')!.actor.type).toBe(CAMERA_ACTOR);
     const text = serializeSceneFile(r.scene);
-    expect(JSON.parse(text)).toMatchObject({ version: 3, scene: { version: 4 } });
+    expect(JSON.parse(text)).toMatchObject({ version: 3, scene: { version: 5 } });
     expect(parseSceneFile(text)).toEqual({ ok: true, scene: r.scene });
     const s = defaultScene();
-    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 4 });
+    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 5 });
   });
 });

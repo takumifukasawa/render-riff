@@ -3,6 +3,7 @@
  * id space, registry.ts). A behaviour registered for an actor type runs for every actor of that
  * type with its `actor.data`; one registered for a component runs with that component's data.
  */
+import { findComponent } from './components';
 import type { Entity, JsonObject, Scene } from './types';
 
 type ComponentType = string;
@@ -108,7 +109,7 @@ function eachBehaviour<S>(
     for (const type of behaviourKeys(e)) {
       const b = getBehaviour(r.registry, type);
       if (!b) continue;
-      const c = (type === e.actor.type ? e.actor.data : e.components[type])!;
+      const c = (type === e.actor.type ? e.actor.data : findComponent(e, type)?.data)!;
       const key = `${e.id}\0${type}`;
       if (!r.started.has(key)) {
         r.started.add(key);
@@ -119,7 +120,12 @@ function eachBehaviour<S>(
   }
 }
 
-/** The actor type, then the component types (the ids a behaviour may be registered for). */
+/**
+ * The actor type, then the component types (the ids a behaviour may be registered for). SA01: an
+ * entity with several components of one type runs that type's behaviour once, with the first.
+ */
 function behaviourKeys(e: Entity): string[] {
-  return [e.actor.type, ...Object.keys(e.components).filter((t) => t !== e.actor.type)];
+  const out = [e.actor.type];
+  for (const c of e.components) if (!out.includes(c.type)) out.push(c.type);
+  return out;
 }

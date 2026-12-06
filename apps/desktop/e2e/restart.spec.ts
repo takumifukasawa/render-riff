@@ -62,7 +62,7 @@ const spark: Entity = {
   parent: null,
   transform: { t: [0, 1, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'empty', data: {} },
-  components: {},
+  components: [],
 };
 
 test('Restart: time ~0, particles at spawn, bloom authored, runtime layer empty, a scene edit stays', async ({

@@ -9,7 +9,7 @@
  * deterministic key order; `serializeSceneFile`); envelope 2 files read as they are (valid JSON of the
  * same shape) and are rewritten as 3 by the next save. A401:
  * both are 2 (actors, decision 0015); C401: the state is 3 (cameras), the envelope stays 2; P401:
- * the state is 4 (Post Process Volume). Older
+ * the state is 4 (Post Process Volume); SA01: the state is 5 (component list). Older
  * states (envelope 1 + scene 1, scene 2) are read and migrated (`readScene`, `migratedFrom`) and
  * written back as the current version by the next save. A file of a
  * newer envelope / scene version, a foreign / corrupt file or a scene that does not validate is a
@@ -52,13 +52,14 @@ const KEY_ORDER: Record<string, readonly string[]> = {
   scene: ['version', 'entities'],
   entity: ['id', 'name', 'parent', 'transform', 'actor', 'components', 'source'],
   transform: ['t', 'r', 's'],
+  component: ['id', 'type', 'data'],
   actor: ['type', 'sub', 'data'],
 };
 /** The layout role of a child, by parent role + key (`[]` = every element of the array). */
 const CHILD_ROLE: Record<string, Record<string, string>> = {
   envelope: { scene: 'scene' },
   scene: { entities: 'entity' },
-  entity: { transform: 'transform', actor: 'actor' },
+  entity: { transform: 'transform', actor: 'actor', components: 'component' },
 };
 
 const isNumberArray = (v: unknown[]): v is number[] => v.every((x) => typeof x === 'number');
@@ -124,7 +125,9 @@ export function problemPath(raw: unknown, problem: string): string {
   const e = entities[i] as Record<string, unknown>;
   const rest = m[2]!;
   const actorType = isPlainObject(e['actor']) ? e['actor']['type'] : undefined;
-  const comps = isPlainObject(e['components']) ? e['components'] : {};
+  const comps: unknown[] = Array.isArray(e['components']) ? e['components'] : [];
+  const compAt = (key: 'type' | 'id', v: string | undefined): number =>
+    comps.findIndex((c) => isPlainObject(c) && c[key] === v);
   const head = /^(?:component )?([A-Za-z0-9_-]+)(?:\.([A-Za-z0-9_]+))?/.exec(rest);
   if (!head) return at;
   const [, a, b] = head;
@@ -132,7 +135,10 @@ export function problemPath(raw: unknown, problem: string): string {
   if (a === 'actor') return b ? `${at}.actor.${b}` : `${at}.actor`;
   if (a === 'name' || a === 'parent' || a === 'source' || a === 'id') return `${at}.${a}`;
   if (a === 'components') return `${at}.components`;
-  if (a !== undefined && a in comps) return `${at}.components.${a}${b ? `.${b}` : ''}`;
+  const byType = compAt('type', a);
+  if (byType >= 0) return `${at}.components[${byType}]${b ? `.data.${b}` : ''}`;
+  const byId = compAt('id', a);
+  if (byId >= 0) return `${at}.components[${byId}]`;
   if (a !== undefined && a === actorType) return `${at}.actor.data${b ? `.${b}` : ''}`;
   return at;
 }

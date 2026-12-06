@@ -28,7 +28,7 @@ const entity = (id: string, type: string, parent: string | null = null): Entity 
   parent,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type, data: {} },
-  components: {},
+  components: [],
 });
 const sceneOf = (...entities: Entity[]): Scene => ({ ...defaultScene(), entities });
 const empty: Scene = { ...defaultScene(), entities: [] };

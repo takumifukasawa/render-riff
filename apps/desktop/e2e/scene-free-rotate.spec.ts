@@ -79,7 +79,7 @@ test('SV02i: free rotate: faint sphere disc, ring priority, trackball drag with 
       parent: null,
       transform: { t: at, r: r0, s: s0 },
       actor: { type: 'mesh', sub: 'cube', data: { color: [0.8, 0.8, 0.8] } },
-      components: {},
+      components: [],
     };
     await editor.evaluate(
       (c) => window.__renderRiffTest!.scene!.apply!([{ op: 'add', entities: [c] }]),

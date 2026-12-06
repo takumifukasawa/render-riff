@@ -34,7 +34,7 @@ const base: Entity = {
   parent: null,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'sdf', data: {} },
-  components: {},
+  components: [],
 };
 const sdf = (id: string, name: string, map: string): Entity => ({
   ...base,

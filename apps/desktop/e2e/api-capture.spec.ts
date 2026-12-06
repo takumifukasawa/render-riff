@@ -64,7 +64,7 @@ test('capture: game after a scene.apply (pixel probe), scene view, editor window
       parent: null,
       transform: { t: at, r: [0, 0, 0, 1], s: [1, 1, 1] },
       actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
-      components: {},
+      components: [],
     };
     const applied = await client.result<SceneApplyResult>('scene.apply', {
       ops: [{ op: 'add', entities: [cube] }],

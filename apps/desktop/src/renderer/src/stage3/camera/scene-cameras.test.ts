@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { legacyDefaultScene } from '@render-riff/scene/src/fixtures-v1';
 import {
+  findComponent,
+  componentList,
   defaultScene,
   DEFAULT_ENTITY_IDS,
   ORBIT_PARAM_IDS,
@@ -57,7 +59,7 @@ let revision = 0;
 function load(s: SceneCameras, scene: Scene): void {
   syncSceneCameras(
     s,
-    { scene, runtime: { version: 4, entities: [] }, revision: ++revision, source: 'editor' },
+    { scene, runtime: { version: 5, entities: [] }, revision: ++revision, source: 'editor' },
     appSceneRegistry,
   );
 }
@@ -89,7 +91,7 @@ const shot = (id: string, t: [number, number, number], blendIn: number | null = 
     type: 'virtualCamera',
     data: { enabled: true, fov: 50, near: 0.05, far: 100, blendIn },
   },
-  components: {},
+  components: [],
 });
 const plus = (scene: Scene, ...e: Entity[]): Scene => ({
   ...scene,
@@ -133,7 +135,7 @@ describe('scene cameras: the Main Camera is the camera (C402)', () => {
       edit(moved(defaultScene()), ids.mainCamera, (e) => ({
         ...e,
         actor: { ...e.actor, data: { ...e.actor.data, fov: 60, near: 0.5, far: 20 } },
-        components: {},
+        components: [],
       })),
     );
     const r = step(plain);
@@ -142,7 +144,7 @@ describe('scene cameras: the Main Camera is the camera (C402)', () => {
     expect(Array.from(r.view.proj)).toEqual(Array.from(perspectiveFov(60, 16 / 9, 0.5, 20)));
     // no Camera actor at all: the fixed default view
     const none = createSceneCameras();
-    load(none, { version: 4, entities: [] });
+    load(none, { version: 5, entities: [] });
     step(none);
     expect(none.blend.to).toBe(DEFAULT_VIEW);
   });
@@ -311,7 +313,10 @@ describe('scene cameras: iPhone Camera shots (C401 / C402)', () => {
     const s = createSceneCameras();
     const scene = edit(withLive(legacyDefaultScene(), null), ids.mainCamera, (e) => ({
       ...e,
-      components: { follow: { target: ids.iphoneCamera, positionLag: 0, rotationLag: 0 } },
+      components: componentList([
+        'follow',
+        { target: ids.iphoneCamera, positionLag: 0, rotationLag: 0 },
+      ]),
     }));
     load(s, scene);
     const r = step(s);
@@ -327,7 +332,7 @@ describe('scene cameras: Orbit / Follow runtime poses (C401)', () => {
     const s = createSceneCameras();
     const scene = edit(withLive(legacyDefaultScene(), ids.orbitCamera), ids.orbitCamera, (e) => ({
       ...e,
-      components: { orbit: { ...e.components['orbit']!, lag: 1 } },
+      components: componentList(['orbit', { ...findComponent(e, 'orbit')!.data, lag: 1 }]),
     }));
     load(s, scene);
     step(s, { captureOn: false });
@@ -361,7 +366,10 @@ describe('scene cameras: Orbit / Follow runtime poses (C401)', () => {
         type: 'virtualCamera',
         data: { enabled: true, fov: 50, near: 0.05, far: 100, blendIn: 0 },
       },
-      components: { follow: { target: ids.iphoneCamera, positionLag: 0, rotationLag: 0 } },
+      components: componentList([
+        'follow',
+        { target: ids.iphoneCamera, positionLag: 0, rotationLag: 0 },
+      ]),
     };
     const scene = withLive(
       { ...legacyDefaultScene(), entities: [...legacyDefaultScene().entities, follower] },
@@ -381,7 +389,7 @@ describe('scene cameras: Restart (C403)', () => {
     const s = createSceneCameras();
     const lagged = edit(defaultScene(), ids.mainCamera, (e) => ({
       ...e,
-      components: { orbit: { ...e.components['orbit']!, lag: 1 } },
+      components: componentList(['orbit', { ...findComponent(e, 'orbit')!.data, lag: 1 }]),
     }));
     const base = plus(lagged, shot('shot', [0, 5, 0], 2));
     load(s, base);

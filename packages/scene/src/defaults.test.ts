@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applySceneOp,
   componentEnabled,
+  findComponent,
   defaultScene,
   DEFAULT_ENTITY_IDS,
   DEFAULT_SUN_FROM,
@@ -24,9 +25,9 @@ const ent = (actor: Record<string, unknown>): Entity =>
     parent: null,
     transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
     actor,
-    components: {},
+    components: [],
   }) as unknown as Entity;
-const scene = (e: Entity): Scene => ({ version: 4, entities: [e] });
+const scene = (e: Entity): Scene => ({ version: 5, entities: [e] });
 
 describe('default scene (SC02, A401 actors)', () => {
   it('validates and holds the particles, grid, (T414) light, (C401) cameras and no iPhone (S401)', () => {
@@ -54,7 +55,7 @@ describe('default scene (SC02, A401 actors)', () => {
     // C402: Live empty (the Main Camera's own view), an Orbit on the Main Camera itself
     const main = s.entities.find((e) => e.id === DEFAULT_ENTITY_IDS.mainCamera)!;
     expect(main.actor.data['live']).toBeNull();
-    expect(main.components['orbit']).toEqual({
+    expect(findComponent(main, 'orbit')?.data).toEqual({
       target: null,
       distance: { param: 'camera.orbitDistance' },
       yaw: { param: 'camera.orbitYaw' },
@@ -133,7 +134,7 @@ describe('default light (T414)', () => {
     for (const d of [DEFAULT_SUN_FROM, [0, 0, 1], [1, 0, 0], [0, -1, 0.2]] as const) {
       const q = rotationFromZ(d);
       const s: Scene = {
-        version: 4,
+        version: 5,
         entities: [
           {
             id: 'l',
@@ -141,7 +142,7 @@ describe('default light (T414)', () => {
             parent: null,
             transform: { t: [0, 0, 0], r: q, s: [1, 1, 1] },
             actor: { type: 'empty', data: {} },
-            components: {},
+            components: [],
           },
         ],
       };
@@ -154,7 +155,7 @@ describe('default light (T414)', () => {
 
 describe('light castShadows (T415)', () => {
   const withLight = (light: unknown): unknown => ({
-    version: 4,
+    version: 5,
     entities: [
       {
         id: 'l',
@@ -162,7 +163,7 @@ describe('light castShadows (T415)', () => {
         parent: null,
         transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
         actor: { type: 'light', sub: 'directional', data: light },
-        components: {},
+        components: [],
       },
     ],
   });
@@ -182,7 +183,7 @@ describe('light castShadows (T415)', () => {
 
 describe('sdf actor (T416)', () => {
   const withSdf = (sdf: unknown): unknown => ({
-    version: 4,
+    version: 5,
     entities: [
       {
         id: 's',
@@ -190,7 +191,7 @@ describe('sdf actor (T416)', () => {
         parent: null,
         transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
         actor: { type: 'sdf', data: sdf },
-        components: {},
+        components: [],
       },
     ],
   });

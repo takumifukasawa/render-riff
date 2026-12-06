@@ -120,7 +120,7 @@ test('SV02b: engine-drawn light helpers in the Scene view only, depth-tested, Gi
       parent: null,
       transform: { t: at, r: [0, 0, 0, 1], s: [1, 1, 1] },
       actor: { type: 'light', sub: 'point', data: { color: [1, 1, 1], intensity: 1, range: 1 } },
-      components: {},
+      components: [],
     };
     await apply(editor, [{ op: 'add', entities: [bulb] }]);
     await activateTab(editor, 'Hierarchy');
@@ -171,7 +171,7 @@ test('SV02b: engine-drawn light helpers in the Scene view only, depth-tested, Gi
       parent: null,
       transform: { t: front, r: [0, 0, 0, 1], s: [0.5, 0.5, 0.5] },
       actor: { type: 'mesh', sub: 'cube', data: { color: [0, 0, 1] } },
-      components: {},
+      components: [],
     };
     await apply(editor, [{ op: 'add', entities: [cube] }]);
     await expect
@@ -271,7 +271,7 @@ test('SV02h / SV02f: engine-drawn frustum lines, far side capped, no plane fills
           far: 500,
         } as Entity['actor']['data'],
       },
-      components: {},
+      components: [],
     };
     await apply(editor, [{ op: 'add', entities: [vcam] }]);
     // the output's parts: the camera's frustum lines, the far rectangle capped at 1.5 x the

@@ -123,7 +123,7 @@ test('SV02c: engine-drawn icons at the editor layout, Scene view only, Gizmos to
       parent: null,
       transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
       actor: { type: 'empty', data: {} },
-      components: {},
+      components: [],
     });
     await apply(editor, [{ op: 'add', entities: [empty('sv02c-a', a), empty('sv02c-b', b)] }]);
     await activateTab(editor, 'Hierarchy');

@@ -32,13 +32,13 @@ const vol = (id: string, data: object = {}, parent: string | null = null): Entit
   parent,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: POST_PROCESS_ACTOR, data: { ...postProcessData(), ...data } },
-  components: {},
+  components: [],
 });
 const empty = (id: string, parent: string | null = null): Entity => ({
   ...vol(id, {}, parent),
   actor: { type: 'empty', data: {} },
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 4, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 
 /** The default scene as P401 found it (scene version 3: no volume). */
 function defaultSceneV3(): Record<string, unknown> {
@@ -123,13 +123,13 @@ describe('migration v3 -> v4 (P401)', () => {
     expect(JSON.stringify(v)).not.toContain('lighting');
   });
 
-  it('v1 and v2 scenes migrate through to v4; a taken id is made unique; files read too', () => {
+  it('v1 and v2 scenes migrate through to v5; a taken id is made unique; files read too', () => {
     const v2 = { version: 2, entities: [{ ...empty(DEFAULT_ENTITY_IDS.postProcess) }] };
     const m = migrateScene(v2, { postValues: { 'grade.blackout': 0.5 } });
     expect(m.ok).toBe(true);
     if (!m.ok) return;
     const s = m.scene as Scene;
-    expect(s.version).toBe(4);
+    expect(s.version).toBe(5);
     const v = s.entities.find((e) => e.actor.type === POST_PROCESS_ACTOR)!;
     expect(v.id).toBe(`${DEFAULT_ENTITY_IDS.postProcess}-2`);
     expect(postVolumeValues(v).values['grade.blackout']).toBe(0.5);

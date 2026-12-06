@@ -84,7 +84,8 @@ export type ApiLogParams = { method: string; outcome: string; ok: boolean };
 
 const SCENE_SCHEMA = {
   type: 'object',
-  description: 'A scene document (packages/scene: version + entities).',
+  description:
+    'A scene document (packages/scene: version + entities). Entity components are a list [{id, type, data}] (ids unique within the entity).',
   required: ['version', 'entities'],
   properties: { version: { type: 'integer' }, entities: { type: 'array' } },
 } as const;
@@ -97,8 +98,17 @@ const OP_SCHEMA = {
       properties: {
         op: { const: 'set' },
         id: { type: 'string' },
-        path: { type: 'array', minItems: 1, items: { type: ['string', 'integer'] } },
-        value: { description: 'JSON; absent deletes the key' },
+        path: {
+          type: 'array',
+          minItems: 1,
+          items: { type: ['string', 'integer'] },
+          description:
+            'Keys from the entity root. A string key into an array picks the item whose id is that string (components: ["components", "<component id from scene.get>", "data", "<field>"]); an integer is an index.',
+        },
+        value: {
+          description:
+            'JSON; absent deletes the key. ["components", "<new id>"] + {id, type, data} adds a component; absent removes it.',
+        },
       },
     },
     {

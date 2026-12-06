@@ -1,7 +1,14 @@
 // C403 (decision 0015 Q97): which actors the Scene view draws as a ghost of the authored pose
 // (behaviour-driven this frame) and where the ghost / live pose sit.
 import { describe, expect, it } from 'vitest';
-import { defaultScene, DEFAULT_ENTITY_IDS, type Entity, type Scene } from '@render-riff/scene';
+import {
+  type JsonObject,
+  componentList,
+  defaultScene,
+  DEFAULT_ENTITY_IDS,
+  type Entity,
+  type Scene,
+} from '@render-riff/scene';
 import { legacyDefaultScene } from '@render-riff/scene/src/fixtures-v1';
 import { appSceneRegistry } from '../scene/app-registry';
 import type { SceneFrameCameraView } from '../host/scene-tab-stream';
@@ -22,14 +29,14 @@ const actor = (
   id: string,
   type: string,
   data: Record<string, unknown>,
-  components = {},
+  components: Record<string, JsonObject> = {},
 ): Entity => ({
   id,
   name: id,
   parent: null,
   transform: { t: [1, 2, 3], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type, data },
-  components,
+  components: componentList(...Object.entries(components)),
 });
 const vcam = (id: string, components = {}) =>
   actor(
@@ -99,7 +106,7 @@ describe('ghostsOf (C403)', () => {
       ids.mainCamera,
       (e) => ({ ...e, transform: { ...e.transform, t: [7, 8, 9], s: [2, 2, 2] } }),
     );
-    const worlds = sceneWorlds(scene, { version: 4, entities: [] });
+    const worlds = sceneWorlds(scene, { version: 5, entities: [] });
     const g = ghostsOf(scene, r, worlds, [view(ids.mainCamera, true), view('plain')]);
     // 'orbiter' is driven but the frame carries no pose for it (not shown this frame): no ghost
     expect(g.map((x) => x.id)).toEqual([ids.mainCamera]);

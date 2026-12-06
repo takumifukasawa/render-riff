@@ -49,7 +49,7 @@ const entity = (id: string, actor: Entity['actor'], t: Vec3, r: Quat = [0, 0, 0,
   parent: null,
   transform: { t, r, s: [1, 1, 1] },
   actor,
-  components: {},
+  components: [],
 });
 const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
   ({ ...actorDefaultData(sceneRegistry, type, sub), ...extra }) as Entity['actor']['data'];

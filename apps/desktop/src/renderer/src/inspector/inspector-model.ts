@@ -70,6 +70,8 @@ export type SectionSpec = {
   entity?: {
     id: string;
     component: string | null;
+    /** SA01: the component item of a component section (its stable id). */
+    componentId?: string;
     actor?: string;
     unknown?: boolean;
     missing?: boolean;

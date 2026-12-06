@@ -29,7 +29,7 @@ const sdfEntity = (id: string, map: string, x: number): Entity => ({
   parent: null,
   transform: { t: [x, 0, -4], r: [0, 0, 0, 1], s: [0.2, 0.2, 0.2] },
   actor: { type: 'sdf', data: { map, size: [0.5, 0.5, 0.5], color: [0.9, 0.5, 0.2] } },
-  components: {},
+  components: [],
 });
 
 const CAP_REASON =

@@ -30,7 +30,7 @@ const cube = (id: string, t: Vec3, color: Rgb): Entity => ({
   parent: null,
   transform: { t, r: [0, 0, 0, 1], s: [0.6, 0.6, 0.6] },
   actor: { type: 'mesh', sub: 'cube', data: { color } },
-  components: {},
+  components: [],
 });
 
 /** 3 m along the camera's forward axis (-Z column of cameraToWorld). */

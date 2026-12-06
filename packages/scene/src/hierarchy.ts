@@ -1,5 +1,6 @@
 import { localMatrix, multiply, type Mat4 } from './math';
-import type { ActorDataMap, ComponentDataMap, Entity, JsonObject, Scene } from './types';
+import { componentsOfType, type ComponentOf } from './components';
+import type { ActorDataMap, Entity, JsonObject, Scene } from './types';
 
 export interface SceneIndex {
   byId: Map<string, Entity>;
@@ -74,20 +75,17 @@ export function actorData<K extends keyof ActorDataMap>(
   return e.actor.type === type ? (e.actor.data as unknown as ActorDataMap[K]) : undefined;
 }
 
-/** Every entity carrying component `type` (extra components, not actors), in scene order. */
+/**
+ * Every component of `type` (extra components, not actors) with its entity, in scene order then
+ * list order (SA01: an entity may carry several of one type: one entry each).
+ */
 export function findByComponent<K extends string>(
   scene: Scene,
   type: K,
-): {
-  entity: Entity;
-  component: K extends keyof ComponentDataMap ? ComponentDataMap[K] : JsonObject;
-}[] {
-  type C = K extends keyof ComponentDataMap ? ComponentDataMap[K] : JsonObject;
-  const out: { entity: Entity; component: C }[] = [];
-  for (const entity of scene.entities) {
-    const component = entity.components[type];
-    if (component !== undefined) out.push({ entity, component: component as unknown as C });
-  }
+): { entity: Entity; component: ComponentOf<K> }[] {
+  const out: { entity: Entity; component: ComponentOf<K> }[] = [];
+  for (const entity of scene.entities)
+    for (const component of componentsOfType(entity, type)) out.push({ entity, component });
   return out;
 }
 

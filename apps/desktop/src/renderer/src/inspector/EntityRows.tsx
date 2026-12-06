@@ -20,12 +20,16 @@ import { useRef, useState, type ReactNode } from 'react';
 import {
   actorLabel,
   actorIcon,
+  componentById,
   componentEnabled,
   DEFAULT_CAMERA_BLEND,
+  findComponent,
+  hasComponent,
   isMissingActor,
   isSdfMapFile,
   mainCamera,
   sceneCameraList,
+  type ComponentItem,
   type Entity,
   type JsonObject,
   type ScenePath,
@@ -74,7 +78,21 @@ import { getEulerHints, setEulerHint, shownEuler } from './euler-hint';
 import { NumberField } from './NumberField';
 import { registerPostProcessSections } from './PostProcessRows';
 
-export type EntityRowCtx = { entity: Entity; store: EditorScene; readOnly: boolean };
+export type EntityRowCtx = {
+  entity: Entity;
+  store: EditorScene;
+  readOnly: boolean;
+  /** SA01: the component item a component section's rows edit (its stable id). */
+  componentId?: string;
+};
+
+/**
+ * SA01: the component item of type `type` a row edits: the section's item (`ctx.componentId`),
+ * else the first of that type.
+ */
+const rowComponent = (ctx: EntityRowCtx, type: string): ComponentItem | undefined =>
+  (ctx.componentId !== undefined ? componentById(ctx.entity, ctx.componentId) : undefined) ??
+  findComponent(ctx.entity, type);
 export type EntityRowRender = (ctx: EntityRowCtx) => ReactNode;
 
 /** One number of an entity at `path`, stored as `encode(v)` (default: the number itself). */
@@ -367,7 +385,7 @@ function TypeRow({ ctx }: { ctx: EntityRowCtx }) {
  */
 function AddComponentRow({ ctx }: { ctx: EntityRowCtx }) {
   const addable = [...appSceneRegistry.components.values()].filter(
-    (c) => c.addable && !(c.id in ctx.entity.components),
+    (c) => c.addable && !hasComponent(ctx.entity, c.id),
   );
   return (
     <DropdownMenu
@@ -544,10 +562,10 @@ function DataNumber(p: {
   label: string;
   testId: string;
 }) {
-  const data = (p.component ? p.ctx.entity.components[p.component] : p.ctx.entity.actor.data) as
-    JsonObject | undefined;
+  const item = p.component ? rowComponent(p.ctx, p.component) : undefined;
+  const data: JsonObject | undefined = p.component ? item?.data : p.ctx.entity.actor.data;
   const v = data?.[p.field];
-  const base: ScenePath = p.component ? ['components', p.component] : ['actor', 'data'];
+  const base: ScenePath = p.component ? ['components', item?.id ?? '', 'data'] : ['actor', 'data'];
   if (typeof v === 'object' && v !== null && typeof (v as { param?: unknown }).param === 'string')
     return (
       <Readout
@@ -680,8 +698,8 @@ const targetRow = (component: string, none: string) => ({
   render: (ctx: EntityRowCtx) => (
     <EntityPick
       ctx={ctx}
-      path={['components', component, 'target']}
-      value={ctx.entity.components[component]?.['target']}
+      path={['components', rowComponent(ctx, component)?.id ?? '', 'data', 'target']}
+      value={rowComponent(ctx, component)?.data['target']}
       options={ctx.store.doc.scene.entities.filter((e) => e.id !== ctx.entity.id)}
       none={none}
       label={`${component} target`}
@@ -1122,12 +1140,13 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
 
 /** A401: a component's Remove (one undo step); required components get no Remove row. */
 function RemoveComponentRow({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
+  const id = rowComponent(ctx, type)?.id;
   return (
     <Button
       variant="danger"
       data-testid={`inspector-remove-component-${type}`}
-      disabled={ctx.readOnly}
-      onClick={() => void removeComponent(ctx.store, ctx.entity.id, type)}
+      disabled={ctx.readOnly || id === undefined}
+      onClick={() => void (id !== undefined && removeComponent(ctx.store, ctx.entity.id, id))}
     >
       Remove
     </Button>
@@ -1141,10 +1160,11 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
   // A401: a Missing actor (0015) can only be renamed (and moved / deleted in the Hierarchy)
   // C401: a driven transform (the iPhone Camera) is read-only: the runtime pose drives it
   // C402: so is the Main Camera's while a Live shot drives it (the note row clears the Live)
-  const ctx =
+  const ctx1 =
     (b.missing && key !== 'entity-name') || b.driven !== undefined || b.lock !== undefined
       ? { ...ctx0, readOnly: true }
       : ctx0;
+  const ctx = b.componentId !== undefined ? { ...ctx1, componentId: b.componentId } : ctx1;
   if (key === DRIVEN_ROW && b.driven !== undefined) return <DrivenRow by={b.driven} />;
   if (key === LIVE_LOCK_ROW && b.lock !== undefined)
     return <LiveLockRow note={b.lock} ctx={ctx0} />;
@@ -1155,7 +1175,7 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
   if (b.autoEnabled && b.actor !== undefined) return <EnabledToggle ctx={ctx} type={b.actor} />;
   if (b.unknown || key === SUMMARY_ROW) {
     const type = b.component ?? b.actor ?? '';
-    const v = b.component !== null ? ctx.entity.components[b.component] : ctx.entity.actor;
+    const v = b.component !== null ? rowComponent(ctx, b.component)?.data : ctx.entity.actor;
     return (
       <Readout
         truncate

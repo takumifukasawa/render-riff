@@ -76,7 +76,7 @@ const cube: Entity = {
   parent: null,
   transform: { t: [1, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
   actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0.2, 0.2] } },
-  components: {},
+  components: [],
 };
 
 test('the app starts in Edit with the output window hidden; Edit pauses the Orbit, Play runs it', async ({

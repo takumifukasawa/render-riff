@@ -25,14 +25,21 @@ import {
   sdfMapOf,
 } from './validate';
 
-/** Keys from the entity root, e.g. `['transform', 't', 1]`, `['components', 'mesh', 'color']`. */
+/**
+ * Keys from the entity root, e.g. `['transform', 't', 1]`, `['components', 'c-abc', 'data',
+ * 'distance']`. SA01: a string key into an array addresses the item whose `id` is that string (a
+ * component by its stable id: the path survives reordering); a number is an index.
+ */
 export type ScenePath = readonly (string | number)[];
 
 export type SceneOp =
   /**
-   * Set the value at `path` inside entity `id` (a new key may be created in an object, e.g. a
-   * component; array elements only replaced). `value` absent / undefined = delete the key (remove
-   * a component, clear `source`). `id` and `parent` cannot be set (reparent moves).
+   * Set the value at `path` inside entity `id` (a new key may be created in an object; array
+   * elements by index only replaced). `value` absent / undefined = delete the key (clear
+   * `source`). `id` and `parent` cannot be set (reparent moves). SA01, list items by id: a last
+   * key that is an id no item of the array has appends `value` (an object whose `id` is that key:
+   * add a component, `['components', 'c-new']`); with no value it removes that item (remove a
+   * component); its inverse puts the whole list back (the item in its place).
    */
   | { op: 'set'; id: string; path: ScenePath; value?: unknown }
   /**
@@ -100,6 +107,10 @@ function checkKey(key: string | number): void {
   if (typeof key === 'string' && FORBIDDEN_KEYS.has(key)) fail(`forbidden key ${key}`);
 }
 
+/** The index of the item whose `id` is `id` in `arr`, or -1 (SA01 id addressing). */
+const itemIndex = (arr: readonly unknown[], id: string): number =>
+  arr.findIndex((x) => isPlainObject(x) && x['id'] === id);
+
 /** The value at `path` (undefined when the LAST key is absent; throws on a missing container). */
 function getIn(node: unknown, path: ScenePath): unknown {
   let cur = node;
@@ -107,9 +118,18 @@ function getIn(node: unknown, path: ScenePath): unknown {
     const key = path[i]!;
     checkKey(key);
     if (Array.isArray(cur)) {
-      if (typeof key !== 'number' || !Number.isInteger(key) || key < 0 || key >= cur.length)
+      if (typeof key === 'string') {
+        const k = itemIndex(cur, key);
+        if (k < 0) {
+          if (i === path.length - 1) return undefined;
+          fail(`no item with id ${key} at ${path.slice(0, i).join('.')}`);
+        }
+        cur = cur[k];
+        continue;
+      }
+      if (!Number.isInteger(key) || key < 0 || key >= cur.length)
         fail(`index ${String(key)} out of range at ${path.slice(0, i).join('.')}`);
-      cur = cur[key as number];
+      cur = cur[key];
     } else if (isPlainObject(cur)) {
       if (typeof key !== 'string') fail(`numeric key into an object at ${path.join('.')}`);
       if (!Object.prototype.hasOwnProperty.call(cur, key)) {
@@ -127,9 +147,24 @@ function setIn(node: unknown, path: ScenePath, i: number, value: unknown): unkno
   const key = path[i]!;
   const last = i === path.length - 1;
   if (Array.isArray(node)) {
-    if (last && value === undefined) fail('array elements cannot be deleted');
     const copy = node.slice();
-    copy[key as number] = last ? value : setIn(node[key as number], path, i + 1, value);
+    if (typeof key === 'string') {
+      const k = itemIndex(node, key);
+      if (last) {
+        if (value === undefined) {
+          if (k < 0) fail(`no item with id ${key} at ${path.slice(0, i).join('.')}`);
+          copy.splice(k, 1);
+        } else {
+          if (!isPlainObject(value) || value['id'] !== key)
+            fail(`the item set at ${path.join('.')} must be an object with id ${key}`);
+          if (k < 0) copy.push(value);
+          else copy[k] = value;
+        }
+      } else copy[k] = setIn(node[k], path, i + 1, value);
+      return copy;
+    }
+    if (last && value === undefined) fail('array elements cannot be deleted by index');
+    copy[key] = last ? value : setIn(node[key], path, i + 1, value);
     return copy;
   }
   const obj = node as Record<string, unknown>;
@@ -144,8 +179,8 @@ function setIn(node: unknown, path: ScenePath, i: number, value: unknown): unkno
 /**
  * A401 (decision 0015 "Unknown types"): a Missing actor (type not registered) is only renamed
  * (`set ['name']`), reparented or removed; a Missing component is only removed or put back whole
- * (`set ['components', <type>]`, what undo of its removal does), never edited inside; and no set
- * turns a known actor into a Missing one.
+ * (`set ['components', <id>]`, or the whole list as undo of its removal does), never edited
+ * inside; and no set turns a known actor into a Missing one.
  */
 function missingProblem(
   before: Entity,
@@ -160,8 +195,30 @@ function missingProblem(
   if (!isPlainObject(next.actor)) return null; // entityProblem reports it
   if (!registry.actors.has(next.actor.type))
     return `actor type ${String(next.actor.type)} is not registered`;
-  if (path[0] === 'components' && path.length > 2 && !registry.components.has(String(path[1])))
-    return `component ${String(path[1])} is Missing (extension not loaded): it can only be removed`;
+  if (path[0] !== 'components') return null;
+  const missing = (c: unknown): string | null =>
+    isPlainObject(c) && typeof c['type'] === 'string' && !registry.components.has(c['type'])
+      ? c['type']
+      : null;
+  const prevList: unknown[] = Array.isArray(before.components) ? before.components : [];
+  if (path.length > 2) {
+    const key = path[1]!;
+    const item = typeof key === 'string' ? prevList[itemIndex(prevList, key)] : prevList[key];
+    const type = missing(item);
+    if (type !== null)
+      return `component ${type} is Missing (extension not loaded): it can only be removed`;
+    return null;
+  }
+  // a whole item / the whole list: a Missing item may go, come (back) whole or stay unchanged
+  const nextList: unknown[] = Array.isArray(next.components) ? next.components : [];
+  for (const item of nextList) {
+    const type = missing(item);
+    if (type === null) continue;
+    const was = prevList[itemIndex(prevList, String((item as { id?: unknown }).id))];
+    const known = path.length === 2 && path[1] === (item as { id?: unknown }).id;
+    if (was !== undefined && !known && JSON.stringify(was) !== JSON.stringify(item))
+      return `component ${type} is Missing (extension not loaded): it can only be removed`;
+  }
   return null;
 }
 
@@ -189,8 +246,16 @@ function applySet(
     const maps = sdfMapFilesProblem(entities);
     if (maps) fail(`set ${path.join('.')}: ${maps}`);
   }
-  const inverse: SceneOp =
-    prev === undefined
+  // SA01: removing a list item by id is undone by putting the whole list back (the item in place)
+  const parentPath = path.slice(0, -1);
+  const removedItem =
+    value === undefined &&
+    prev !== undefined &&
+    typeof path[path.length - 1] === 'string' &&
+    Array.isArray(getIn(before, parentPath));
+  const inverse: SceneOp = removedItem
+    ? { op: 'set', id, path: parentPath, value: cloneJson(getIn(before, parentPath)) }
+    : prev === undefined
       ? { op: 'set', id, path: [...path] }
       : { op: 'set', id, path: [...path], value: cloneJson(prev) };
   return { scene: { ...scene, entities }, inverse: [inverse] };
