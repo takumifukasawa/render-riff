@@ -6,7 +6,7 @@
  * editor (icons, Add menu, inspector header) and the renderers all read the registry, so a type
  * that is not registered is Missing everywhere (kept, not rendered, not editable).
  *
- * Actor types and component types share one id space (a behaviour, the inspector and the
+ * Actor types and component types share one id space (a script, the inspector and the
  * validation messages name them by id): registering an id taken by the other kind throws.
  */
 import { componentIdFor, componentList } from './components';

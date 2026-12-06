@@ -8,12 +8,6 @@ import {
   worldMatrices,
   type Entity,
   type Scene,
-  createBehaviourRegistry,
-  registerBehaviour,
-  createBehaviourRunner,
-  fixedUpdateBehaviours,
-  updateBehaviours,
-  setBehaviourScene,
 } from './index';
 
 const ent = (
@@ -82,48 +76,5 @@ describe('hierarchy', () => {
     });
     const s = scene([a]);
     expect(JSON.parse(JSON.stringify(s))).toEqual(s);
-  });
-});
-
-describe('behaviour runner', () => {
-  it('start once, fixedUpdate per step, update per frame; for the actor type and components', () => {
-    const calls: string[] = [];
-    const reg = createBehaviourRegistry<{ tag: string }>();
-    registerBehaviour(reg, 'mesh', {
-      start: (c, e) => calls.push(`start ${e.id} ${c.services.tag}`),
-      fixedUpdate: (_c, e, _m, dt) => calls.push(`fixed ${e.id} ${dt}`),
-      update: (_c, e, _m, t, d) => calls.push(`update ${e.id} ${t} ${d}`),
-    });
-    registerBehaviour(reg, 'spin', {
-      update: (_c, e, d) => calls.push(`spin ${e.id} ${String(d['rate'])}`),
-    });
-    const a = ent('a', null);
-    a.actor = { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } };
-    a.components.push({ id: 'c-spin', type: 'spin', data: { rate: 2 } });
-    const b = ent('b', null); // an empty actor: no behaviour
-    const r = createBehaviourRunner(reg, scene([a, b]), { tag: 'x' });
-    fixedUpdateBehaviours(r, 0.5);
-    fixedUpdateBehaviours(r, 0.5);
-    updateBehaviours(r, 1, 0.1);
-    expect(calls).toEqual([
-      'start a x',
-      'fixed a 0.5',
-      'fixed a 0.5',
-      'update a 1 0.1',
-      'spin a 2',
-    ]);
-  });
-  it('re-starts an entity that was removed and added again', () => {
-    const calls: string[] = [];
-    const reg = createBehaviourRegistry();
-    registerBehaviour(reg, 'mesh', { start: (_c, e) => calls.push(e.id) });
-    const a = ent('a', null);
-    a.actor = { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } };
-    const r = createBehaviourRunner(reg, scene([a]), undefined);
-    updateBehaviours(r, 0, 0);
-    setBehaviourScene(r, scene([]));
-    setBehaviourScene(r, scene([a]));
-    updateBehaviours(r, 0, 0);
-    expect(calls).toEqual(['a', 'a']);
   });
 });
