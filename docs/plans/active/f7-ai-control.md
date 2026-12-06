@@ -24,7 +24,7 @@ An AI agent (Claude Code / Codex through MCP, or a shell through `--call`) can, 
 | AI01 | Core: main-side endpoint (Unix socket short path / named pipe), discovery files in a fixed per-user dir + `RENDER_RIFF_API`, token, NDJSON JSON-RPC framing, error codes, routing table (editor / output / main) over IPC to both renderers, `rr.hello` / `rr.status`; on in dev, off in packaged unless env / flag | - | done (merge 9e64a32) |
 | AI02 | Commands: `effects` + JSON Schema args (new + document commands; palette enum derived from schema), document commands registered at window level, `commands.list` / `commands.run` across both windows (async results, `relaunch` answered first), policy refusing `output` / unasked `relaunch` | AI01 | done |
 | AI03 | Document reads / writes: `scene.get {layer}` (runtime from the output mirror), `scene.apply` with `seq`, refusals returned (busy / invalid / cap), `discardedOnStop` in Play, `selection.get`, `console.read {after}` + `dropped`, `diagnostics.get`, Console log of every external call (source `api`) | AI01 | done |
-| AI04 | Capture: output-side readback of game / scene frames to PNG, `editorWindow` via `capturePage`, `afterSeq` wait on the output's rendered revision, temp dir with a cap, optional inline | AI01, AI03 (seq) | todo |
+| AI04 | Capture: output-side readback of game / scene frames to PNG, `editorWindow` via `capturePage`, `afterSeq` wait on the output's rendered revision, temp dir with a cap, optional inline | AI01, AI03 (seq) | done |
 | AI05 | MCP bridge: Node stdio server in the repo, tools 1:1 with methods, capture as MCP image, instance choice by cwd / `--instance`, `--call`; never launches Electron; README / agent docs on wiring it into Claude Code / Codex; acceptance e2e | AI02, AI03, AI04 | todo |
 | AI06 | Scene file format: compact numeric arrays, version bump + migration, JSON Schema generated from types, test | - | done |
 
@@ -37,6 +37,8 @@ AI02 / AI03 / AI06 can run in parallel after AI01 (AI06 even before). Files over
 - How later tasks add methods (AI01): a spec list in `shared/api/methods-<module>.ts` + one line in `shared/api/methods.ts`; window handlers via `registerApiHandler(getEditorApiRegistry() / getOutputApiRegistry(), name, fn)` (`renderer/src/api`); main handlers via `registerMainApiHandler(router, ...)`; `createApiError(code, msg, data)`. e2e: endpoint on only with env `RENDER_RIFF_API_ENDPOINT=1` + `RENDER_RIFF_API=<tmp dir>` (raw client in `e2e/api.spec.ts`).
 
 ## Progress log
+
+- 2026-12-06: AI04 merged (8557166, after a merge task with AI02; capture `data.path` as segments). Merge-task check 20 pass / 0 fail.
 
 - 2026-12-06: AI02 merged (053f57a, after a merge task brought AI03 in and unified `data.path` to segments). Merge-task check 18 pass / 2 fail: vitest gen-scene-schema (dependency missing in that worktree's node_modules, passed after install), e2e SC04 (passed alone).
 
