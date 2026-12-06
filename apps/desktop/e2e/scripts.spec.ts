@@ -6,11 +6,18 @@
 //  - An instance that throws is turned off alone; the editor's Console shows an error line
 //    naming the component type.
 //  - Stop: onDisable / onDestroy once, then nothing runs.
+// SA04 (decision 0022 C): script writes go to the output-local override patch.
+//  - A built-in test component (`testMover`) moves a mesh in Play: the output renders the
+//    effective pose (the mesh pass's packed instances) while the authored scene is unchanged; the
+//    inspector shows "Driven by script"; a Play-time edit of the authored pose loses to the
+//    script; Stop restores the authored pose.
 import type { Page } from '@playwright/test';
+import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
+import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRiffStage3 typing
 import type { Entity } from '@render-riff/scene';
 import type {} from '../src/renderer/src/play/play-boot';
 import { expect, test, type Hook } from './fixtures';
-import { toLayout } from './ui';
+import { activateTab, toLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ app: 'scripts' });
@@ -101,4 +108,72 @@ test('a built-in test component runs in Play only; a throwing instance is off al
   await hook.waitFrames(30);
   expect((await probe(hook))['sa03-probe/ok']!.update).toBe(stopped['sa03-probe/ok']!.update);
   expect((await status(hook)).instances).toEqual([]);
+});
+
+const cube: Entity = {
+  id: 'sa04-cube',
+  name: 'Mover Cube',
+  parent: null,
+  transform: { t: [0, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: { type: 'mesh', sub: 'cube', data: { color: [0.8, 0.3, 0.2] } },
+  components: [{ id: 'mv', type: 'testMover', data: { offset: [0, 1, 0], amplitude: 0 } }],
+};
+
+/** The centre of the mesh instances' world box as the output's mesh pass packed it. */
+const meshCentre = (h: Hook) =>
+  h.page.evaluate(() => {
+    const b = window.__renderRiffStage3!.meshBounds();
+    return b ? b.min.map((v, k) => +((v + b.max[k]!) / 2).toFixed(4) + 0) : null;
+  });
+
+test('a script moves a mesh in Play through the override patch; Stop restores the authored pose', async ({
+  hook,
+}) => {
+  test.setTimeout(120_000);
+  const { editor } = hook;
+  await expect
+    .poll(() => editor.evaluate(() => window.__renderRiffTest!.scene?.state()?.origin ?? null), {
+      timeout: 30_000,
+    })
+    .toBeTruthy();
+  if (!(await hook.page.evaluate(() => window.__renderRiffStage3 !== undefined)))
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await hook.page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+    timeout: 30_000,
+  });
+  await apply(editor, [{ op: 'add', entities: [cube] }]);
+  await expect.poll(() => meshCentre(hook), { timeout: 10_000 }).toEqual([0, 0.5, 0]);
+  await toLayout(editor, 'production');
+  await activateTab(editor, 'Hierarchy');
+  await editor.getByTestId('hierarchy-row-sa04-cube').click();
+  await expect(editor.getByTestId('inspector-section-entity-transform')).toBeVisible();
+  await expect(editor.getByTestId('inspector-script-driven')).toHaveCount(0);
+
+  // Play: the mover writes start pose + offset; the mirror's authored pose is unchanged
+  await editor.getByTestId('header-play').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(true);
+  await expect.poll(() => meshCentre(hook), { timeout: 15_000 }).toEqual([0, 1.5, 0]);
+  const authored = () =>
+    hook.page.evaluate(
+      () =>
+        window.__renderRiffTest!.scene!.state()?.scene.entities.find((e) => e.id === 'sa04-cube')
+          ?.transform.t ?? null,
+    );
+  expect(await authored()).toEqual([0, 0.5, 0]);
+  const driven = editor.getByTestId('inspector-script-driven');
+  await expect(driven).toHaveText('Driven by script: position', { timeout: 10_000 });
+
+  // a Play-time edit of the authored pose (what a gizmo drag sends) loses to the script
+  await apply(editor, [
+    { op: 'set', id: 'sa04-cube', path: ['transform', 't'], value: [2, 0.5, 0] },
+  ]);
+  await expect.poll(authored).toEqual([2, 0.5, 0]);
+  await hook.waitFrames(10);
+  expect(await meshCentre(hook)).toEqual([0, 1.5, 0]);
+
+  // Stop: the patch and the Play edit are gone, the authored pose renders again
+  await editor.getByTestId('header-stop').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(false);
+  await expect.poll(() => meshCentre(hook), { timeout: 10_000 }).toEqual([0, 0.5, 0]);
+  await expect(driven).toHaveCount(0);
 });
