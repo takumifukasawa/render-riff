@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-`stage4` で段階4 の本体と試用後の作業（UI 再設計、応答性、SV02 のエンジンが描くギズモ、SM01 / RS01 / GV01）まで merge 済み・ユーザー目視済み（2026-12-06）。進行中のタスクは無い。段階5 の範囲を決めた（2026-12-06）。順序も合意し、F7 の設計まで済んだ（0021）。次は F7 の実装。ロードマップ: [plans/active/stage5-roadmap.md](plans/active/stage5-roadmap.md)。計画: [plans/active/stage4-render-pipeline.md](plans/active/stage4-render-pipeline.md)（残り T408 と backlog）、[plans/completed/ui-redesign.md](plans/completed/ui-redesign.md)。
+段階5 のロードマップ（[plans/active/stage5-roadmap.md](plans/active/stage5-roadmap.md)）の最初の F7（AI から操作する外部 API + MCP ブリッジ、決定 0021）を 2026-12-06 に実装し終えた（AI01-AI06、最終レビュー、修正 R701-R704。計画 [plans/active/f7-ai-control.md](plans/active/f7-ai-control.md)）。push はしていない。次はユーザーの試用、その後 F1 スクリプトの設計。
 
 ## 状態
 
@@ -21,7 +21,7 @@
 
 ## NEXT（依存順）
 
-1. 段階5 のロードマップ（plans/active/stage5-roadmap.md）: スクリプト・タイムライン・レンダーグラフ表示・ノードグラフ・iPhone からの操作・書き出し（中間層のメモ付き）。順序は合意済み（F7 の最小 slice → F1 スクリプト → …）。F7 は設計済み（decision 0021 adopted、計画 plans/active/f7-ai-control.md、AI01-AI06）。次は F7 の実装（task-orchestrate、AI01 から。AI06 は並行可）。
+1. F7 の試用: `.mcp.json` を Claude Code に読ませ、`npm run dev:bg` で起動したアプリを MCP から操作する（rr.hello / scene.apply / capture / GLSL を書いて `editor.apply` → `diagnostics.get`）。問題なければ `plans/active/f7-ai-control.md` を completed へ移し、push（`harness check --full` は 2026-12-06 に 23 pass / 1 fail = vitest の負荷起因、単独で 3074 pass）。その後 F1 スクリプトの設計（grilling → decision → plan）。
 2. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
 3. 後で決める: 見た目の調整（ユーザー 2026-12-05: 後でやる。Storybook は入れず、0017 の design reference page + `vj-tokens.css` で値を詰める）、拡張の付け外し（F5 と一緒に設計）。native wgpu は別セッションで扱う。
 

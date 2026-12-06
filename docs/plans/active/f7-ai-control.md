@@ -1,7 +1,7 @@
 # F7: AI / external control interface (minimal slice)
 
 - Started: 2026-12-06
-- State: in progress (task-orchestrate; models: opus AI01 / AI02 / AI04, sonnet AI03 / AI05 / AI06, user ok 2026-12-06)
+- State: done 2026-12-06, awaiting the user's try-out (task-orchestrate; models: opus AI01 / AI02 / AI04, sonnet AI03 / AI05 / AI06, user ok 2026-12-06)
 - Related: decisions/0021, plans/active/stage5-roadmap.md (F7, X2)
 
 ## Goal
@@ -58,5 +58,9 @@ AI02 / AI03 / AI06 can run in parallel after AI01 (AI06 even before). Files over
 - 2026-12-06: R701 merged (b030797; retry 1 limited the bridge's resend to calls not yet written or read-only methods: `isReadOnlyMethod` in tools/rr-mcp/src/bridge.ts, names + `*.get` / `*.list`; a new read-only method outside the pattern goes into `READ_ONLY_NAMES`). The workspace `bin` makes `npm ci` chmod `cli.ts`, so 100755 is committed. Gap: the e2e check does not run on tools/-only changes -> R704 adds tools/ to its `on` list. `--full` on 67cdce3 (before the fixes): 24 pass / 0 fail.
 - 2026-12-06: R702 merged (051a320). Check 20 pass / 0 fail, e2e 260, packaged smoke asserts api=off. Limits: 16 connections, 5 s rr.hello deadline, 4 KiB pre-auth line, 8 in-flight per connection (then busy). The router rejects unknown params for every method with additionalProperties:false. Open: an editor reload through in-page location.reload() left the editor unbooted in an e2e attempt (page.reload() works) -> R703 checks.
 - 2026-12-06: R703 merged (8ac6250). Check 20 pass / 0 fail. Seq base per editor page = (100 ms steps since 2026-01-01) x 2^20 (`shared/api/seq.ts`); an afterSeq from before a reload -> `invalid` + `staleSeq`; afterSeq 0 = any revision. Real bug fixed: an in-page `location.reload()` of the editor was cancelled by the will-navigate guard after main had marked the window gone (API stuck at noEditor); same-URL navigation now passes. Other blocked navigations still leave noEditor -> R704.
+- 2026-12-06: R704 merged (37cb1e7). Check 23 pass / 1 fail (e2e; the spec name was cut from the tail, a separate full Playwright run of the same tree gave 263 passed). `editor.apply {functionId?}` waits for the outcome; a non-active function is read from disk and refused with `disabled` if it has unsaved editor edits. `GlslDiagnostic.path` = `<project root>/<sketch>/<file>` (absolute). `relaunching` documented as reserved in 0021 B. The e2e check now also runs on tools/.
+- 2026-12-06: final `--full` on 37cb1e7: 23 pass / 1 fail (vitest: worker start-up failures under load, as R702 saw); `npx vitest run` again: 3074 passed, 0 failed. e2e, packaged smoke (api=off), doctor all pass. F7 done; not pushed.
 
 ## Open questions
+
+- The user's try-out: wire `.mcp.json` into Claude Code and drive a `npm run dev:bg` app (rr.hello, scene.apply, capture).

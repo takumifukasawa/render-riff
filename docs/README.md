@@ -27,4 +27,5 @@
 | スキル | 何をするか | スクリプト |
 |---|---|---|
 | `worktree-task`（`.agents/skills/` と `.claude/skills/` に同じ内容。検査 "project skills mirrored"） | 実装役 1 体ぶんの Orca worktree を作る・準備する・取り込む・消す。競合時の分担 | `scripts/agent/wt-new.sh`, `wt-setup.sh`, `wt-merge.sh` |
+| MCP ブリッジ（F7、決定 0021） | 起動中のアプリを AI から操作する（`.mcp.json` から使う。シェルからは `node --import tsx tools/rr-mcp/src/cli.ts --call <method> [json]`）。アプリは起動しない | `tools/rr-mcp/` |
 | `dev-run` | アプリを背景モードで起動し、ログの印まで待って確かめ、自分のプロセスだけ止める。フォーカス奪取も見る | `scripts/agent/dev-run.sh` |
