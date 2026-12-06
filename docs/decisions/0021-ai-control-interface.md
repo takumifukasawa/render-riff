@@ -85,4 +85,4 @@ Today:
 - E: MCP first (with `--call` for shells); the in-editor terminal panel later.
 - H: compact numeric arrays on one line in scene files, adopted now with a version bump in one go.
 
-Implementation plan: plans/active/f7-ai-control.md.
+Implementation plan: plans/completed/f7-ai-control.md.

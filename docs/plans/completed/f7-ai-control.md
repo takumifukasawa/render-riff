@@ -61,6 +61,8 @@ AI02 / AI03 / AI06 can run in parallel after AI01 (AI06 even before). Files over
 - 2026-12-06: R704 merged (37cb1e7). Check 23 pass / 1 fail (e2e; the spec name was cut from the tail, a separate full Playwright run of the same tree gave 263 passed). `editor.apply {functionId?}` waits for the outcome; a non-active function is read from disk and refused with `disabled` if it has unsaved editor edits. `GlslDiagnostic.path` = `<project root>/<sketch>/<file>` (absolute). `relaunching` documented as reserved in 0021 B. The e2e check now also runs on tools/.
 - 2026-12-06: final `--full` on 37cb1e7: 23 pass / 1 fail (vitest: worker start-up failures under load, as R702 saw); `npx vitest run` again: 3074 passed, 0 failed. e2e, packaged smoke (api=off), doctor all pass. F7 done; not pushed.
 
+- 2026-12-06: try-out through `.mcp.json` against a `npm run dev:bg` app on the sketches project: rr.status, scene.get, scene.apply + capture afterSeq (the SDF colour changed in the picture), scene.undo via commands.run, commands.list, file written -> editor.apply -> diagnostics.get (8:24), no focus steal. One bug: `editor.apply {function, text}` mapped the error offsets onto the editor text (1:1 for a never-loaded function, wrong line otherwise); fixed in c9bc8ff (`Session.applied`, regression test). `harness check`: 23 pass / 1 fail (vitest only inside the full check; alone 3075 passed; tech-debt). F7 done.
+
 ## Open questions
 
-- The user's try-out: wire `.mcp.json` into Claude Code and drive a `npm run dev:bg` app (rr.hello, scene.apply, capture).
+- None (the try-out is done, 2026-12-06).

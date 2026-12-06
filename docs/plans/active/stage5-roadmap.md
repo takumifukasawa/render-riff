@@ -1,7 +1,7 @@
 # Stage 5 roadmap: features after stage 4
 
 - Started: 2026-12-06
-- State: in progress (F7 minimal slice done 2026-12-06: decision 0021, plan f7-ai-control.md; next F1 scripts)
+- State: in progress (F7 minimal slice done 2026-12-06: decision 0021, plan completed/f7-ai-control.md, tried out through MCP; next F1 scripts)
 - Related: spec/lidar-livecoding.md "段階5", decisions/0007, 0008, 0014 (Q33), 0015 (Q55, Q72-Q75)
 
 This is the umbrella list. Each feature gets its own design round (grilling -> decision -> its own plan in `active/`) before implementation, like stage 4.
@@ -69,6 +69,7 @@ Filled in per feature by its own plan.
 - 2026-12-06: roadmap created.
 - 2026-12-06: F7 designed (0021 adopted), plan f7-ai-control.md.
 - 2026-12-06: F7 slice done (AI01-AI06 + review fixes R701-R704), not pushed.
+- 2026-12-06: F7 tried out through `.mcp.json` (one diagnostics-position bug fixed, c9bc8ff); plan moved to completed/.
 
 ## Open questions
 
