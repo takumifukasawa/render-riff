@@ -305,6 +305,20 @@ export interface MidiStateEvent {
   slots: number[];
 }
 
+/** SA03: what `script.error` carries (the runner's report without the thrown value). */
+export type ScriptErrorEvent =
+  | {
+      kind: 'component';
+      /** The component type id. */
+      componentType: string;
+      entity: string;
+      entityName: string;
+      component: string;
+      stage: string;
+      message: string;
+    }
+  | { kind: 'system'; module: string; stage: string; order: string; message: string };
+
 export type EngineEvent =
   /** Engine lifecycle (status line). */
   | { type: 'engine.status'; status: EngineStatus }
@@ -348,7 +362,12 @@ export type EngineEvent =
    */
   | { type: 'camera.request'; action: 'next' | 'previous' }
   /** P404: the Play state the output runs in (after every `play.set`). */
-  | { type: 'play.state'; playing: boolean };
+  | { type: 'play.state'; playing: boolean }
+  /**
+   * SA03 (decision 0022 E): a script threw on the output side; the runner disabled that component
+   * instance (or skipped that module system) until Restart. The editor's Console shows it.
+   */
+  | ({ type: 'script.error' } & ScriptErrorEvent);
 export type EngineEventType = EngineEvent['type'];
 export type EventOf<T extends EngineEventType> = Extract<EngineEvent, { type: T }>;
 export type CommandOf<T extends EngineCommand['type']> = Extract<EngineCommand, { type: T }>;

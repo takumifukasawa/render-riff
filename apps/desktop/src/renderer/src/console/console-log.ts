@@ -23,7 +23,9 @@ export type ConsoleSource =
   /** R416: particles re-seeded (non-finite / beyond the bound), console/feeds.ts. */
   | 'particles'
   /** AI03: one external API call (method + outcome), written by `api.log`. */
-  | 'api';
+  | 'api'
+  /** SA03: a script (component instance / module system) threw on the output side. */
+  | 'script';
 
 export type ConsoleEntry = { level: ConsoleLevel; source: ConsoleSource; message: string };
 

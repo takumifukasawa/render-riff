@@ -1,0 +1,100 @@
+/**
+ * SA03: a built-in test component (`testProbe`, module `render-riff/test`) for the e2e: it counts
+ * its hook calls per instance (`<entity>/<component>`) and keeps the last clocks and random value
+ * it saw. Its `throwIn` prop makes one hook throw (exception isolation). Registered into the
+ * app-wide module registry only by the output window's test hooks (VITE_RENDER_RIFF_TEST_HOOKS);
+ * the shipped app never has it.
+ */
+import {
+  COMPONENT_HOOKS,
+  defineComponent,
+  defineModule,
+  moduleRegistry,
+  prop,
+  registerModule,
+  type ComponentHookName,
+  type ModuleRegistry,
+} from '@render-riff/scene';
+
+export const TEST_MODULE = 'render-riff/test';
+export const TEST_PROBE_COMPONENT = 'testProbe';
+
+export type ProbeRecord = Record<ComponentHookName, number> & {
+  time: number;
+  dt: number;
+  fixedDt: number;
+  timelineTime: number;
+  random: number | null;
+};
+
+const records = new Map<string, ProbeRecord>();
+
+const THROW_IN = ['none', 'start', 'fixedUpdate', 'update', 'lateUpdate'] as const;
+
+function hook(name: ComponentHookName) {
+  return (
+    self: { id: string; entity: { id: string }; props: { throwIn: string } },
+    ctx: {
+      time: number;
+      dt: number;
+      fixedDt: number;
+      timeline: { time: number };
+      random: () => number;
+    },
+  ): void => {
+    const key = `${self.entity.id}/${self.id}`;
+    let r = records.get(key);
+    if (!r) {
+      r = {
+        ...(Object.fromEntries(COMPONENT_HOOKS.map((h) => [h, 0])) as Record<
+          ComponentHookName,
+          number
+        >),
+        time: 0,
+        dt: 0,
+        fixedDt: 0,
+        timelineTime: 0,
+        random: null,
+      };
+      records.set(key, r);
+    }
+    r[name]++;
+    if (name === 'update') {
+      r.time = ctx.time;
+      r.dt = ctx.dt;
+      r.fixedDt = ctx.fixedDt;
+      r.timelineTime = ctx.timeline.time;
+      r.random = ctx.random();
+    }
+    if (self.props.throwIn === name) throw new Error(`testProbe: thrown in ${name} (throwIn)`);
+  };
+}
+
+export const testProbe = defineComponent({
+  id: TEST_PROBE_COMPONENT,
+  props: { throwIn: prop.enum(THROW_IN) },
+  onEnable: hook('onEnable'),
+  start: hook('start'),
+  fixedUpdate: hook('fixedUpdate'),
+  update: hook('update'),
+  lateUpdate: hook('lateUpdate'),
+  onDisable: hook('onDisable'),
+  onDestroy: hook('onDestroy'),
+});
+
+export const testModule = defineModule({ name: TEST_MODULE, components: [testProbe] });
+
+/** Registers `render-riff/test` once (a second call does nothing). */
+export function registerTestModule(r: ModuleRegistry = moduleRegistry): void {
+  if (r.modules.has(TEST_MODULE)) return;
+  registerModule(r, testModule, { builtin: true });
+}
+
+/** Every probe instance's counts so far (copies). */
+export function probeRecords(): Record<string, ProbeRecord> {
+  return Object.fromEntries([...records].map(([k, v]) => [k, { ...v }]));
+}
+
+export function clearProbeRecords(): void {
+  records.clear();
+}

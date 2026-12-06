@@ -43,6 +43,7 @@ vi.mock('../stage3/stage3-runtime', () => ({
       resetParticles: () => {},
       restart: () => {},
       setParam: set as unknown as Stage3Runtime['setParam'],
+      readParam: () => undefined,
       snapshot: () =>
         ({ params: { ...params } }) as unknown as ReturnType<Stage3Runtime['snapshot']>,
       dispose: () => void (r.disposed = true),

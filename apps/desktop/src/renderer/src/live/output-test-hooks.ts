@@ -8,6 +8,7 @@ import { getCaptureSource } from '../capture/shared-sources';
 import type { CaptureLogEntry, RenderRiffTestHook } from './test-hooks';
 import { samplesApplyMetrics } from './apply-metrics';
 import { getStatsEngine, readParticlesEngine } from '../engine/engine';
+import { probeRecords, registerTestModule } from '../scripts/test-probe';
 
 const CAPTURE_LOG_MAX = 20_000;
 
@@ -33,6 +34,8 @@ export function installOutputTestHooks(): RenderRiffTestHook | null {
   const service = getEngineService();
   const ctl = service?.controller;
   if (!service || !ctl) return null;
+  // SA03: the built-in test component (`testProbe`) exists in test builds only
+  registerTestModule();
   const engine = service.engine;
   const log: CaptureLogEntry[] = [];
   const unsubs: Array<() => void> = [];
@@ -99,6 +102,7 @@ export function installOutputTestHooks(): RenderRiffTestHook | null {
     sceneTab: { stats: () => service.sceneTab() },
     gameTab: { stats: () => service.gameTab() },
     play: { playing: () => service.playing() },
+    scripts: { status: () => service.scripts(), probe: () => probeRecords() },
     // editor-only members do not exist here (they belong to the editor window's hook)
     underlines: () => {
       throw new Error('underlines(): evaluate it in the editor window (T411)');

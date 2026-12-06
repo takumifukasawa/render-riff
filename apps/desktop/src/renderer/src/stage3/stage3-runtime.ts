@@ -173,6 +173,8 @@ export interface Stage3Runtime {
   restart(): void;
   /** Set a registry param by global id; false when unknown. */
   setParam(id: string, value: ParamValue): boolean;
+  /** SA03: a registry param's value by global id (undefined when unknown). */
+  readParam(id: string): ParamValue | undefined;
   snapshot(): Stage3Hud;
   dispose(): void;
 }
@@ -373,6 +375,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
       restartSceneCameras(c.cameras);
     },
     setParam: setParamById,
+    readParam,
     snapshot: () => {
       const values: Record<string, ParamValue> = {};
       for (const id of hudParamIds) {

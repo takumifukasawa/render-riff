@@ -59,7 +59,8 @@ import {
 import type { Engine } from '../engine/engine';
 import { createUserFragment } from '@render-riff/render-graph/standard';
 import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';
-import { isSdfMapFile, sdfMapFiles, type Scene } from '@render-riff/scene';
+import { isSdfMapFile, sdfMapFiles, type Scene, type ScriptRunnerStatus } from '@render-riff/scene';
+import { createScriptOutput } from './script-output';
 import {
   applySdfMaps,
   createSdfMaps,
@@ -291,6 +292,8 @@ export interface EngineService {
   sdfMaps(): SdfMapsStats | null;
   /** P404: the Play state mirrored from the editor (false = Edit: behaviours paused). */
   playing(): boolean;
+  /** SA03: the script runner's instances (test hooks, `scripts.status` later). */
+  scripts(): ScriptRunnerStatus;
   /** P404: a new editor link's Game view tab frame port (null = none: the tab counts as closed). */
   linkGameTab(port: PortLike | null): void;
   /** P404: the Game view tab stream's state (test hooks). */
@@ -817,6 +820,16 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const pendingMonitors = new Set<MonitorName>();
   const monitors = new Map<MonitorName, { win: MonitorWindow; detach: () => void }>();
   let runtime: Stage3Runtime | null = null;
+  // SA03 (decision 0022 B / E): the component scripts run here, in Play only, on the scene mirror
+  const scripts = createScriptOutput({
+    addClient: (c) => addClientRenderHost(d.host, c),
+    scene: () => (sceneMirror.source === 'none' ? null : sceneMirror.scene),
+    resolveParam: (id) => {
+      const v = runtime?.readParam(id) ?? d.host.post.values()[id];
+      return typeof v === 'number' ? v : undefined;
+    },
+    emit: (e) => endpoint.emit({ type: 'script.error', ...e }),
+  });
   // R416 `particles.reset`: the free particles back to their spawn, every VFX lane respawned
   const particlesReset = createParticlesResetTrigger();
   const resetParticles = (from: string) => {
@@ -840,6 +853,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const restart = (from: string) => {
     const t0 = performance.now();
     restartClockRenderHost(d.host);
+    scripts.restart(); // SA03: every instance torn down, ctx.random back to its seed
     resetParticles('restart');
     for (const set of d.host.post.sets) resetParams(set);
     runtime?.restart();
@@ -907,6 +921,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     if (!next) authoredMirror = null;
     playTarget = next ? (isPlayTarget(target) ? target : (playTarget ?? 'pie')) : null;
     playing = next;
+    scripts.setPlaying(next); // SA03: Stop tears the instances down, Play starts them fresh
     if (r === true) restart(next ? 'play' : 'stop');
     console.info(`[engine] play.set: ${next ? 'Play' : 'Edit'}${r === true ? ' (restarted)' : ''}`);
     endpoint.emit({ type: 'play.state', playing });
@@ -1405,6 +1420,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (linkSceneTabOutput(sceneTab, port)) syncScene();
     },
     playing: () => playing,
+    scripts: () => scripts.status(),
     linkGameTab: (port) => {
       if (linkGameTabOutput(gameTab, port)) syncGameTab();
     },

@@ -31,13 +31,14 @@
 // protocol (host/protocol.ts): the output one reaches the engine side directly
 // (host/output-boot.ts getEngineService) so the e2e can race applies (`afterEngineCall`) and
 // read particles.
+import type { ProbeRecord } from '../scripts/test-probe';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import type { EngineStats } from '../engine';
 import type { GraphTestHook } from '../host/graph-test-hook';
 import type { ApplyOptions, ApplyOutcome } from './apply-controller';
 import type { ApplySample } from './apply-metrics';
 import type { CaptureInputKind } from '../../../shared/capture';
-import type { Scene, SceneLayer, SceneOp } from '@render-riff/scene';
+import type { Scene, SceneLayer, SceneOp, ScriptRunnerStatus } from '@render-riff/scene';
 import type { SceneTabOutputStats } from '../host/scene-tab-output';
 import type { GameTabOutputStats } from '../host/game-tab-output';
 
@@ -151,6 +152,11 @@ export interface RenderRiffTestHook {
   gameTab?: { stats(): GameTabOutputStats };
   /** P404, OUTPUT window: the Play state it runs in (mirrored from the editor). */
   play?: { playing(): boolean };
+  /**
+   * SA03, OUTPUT window: the script runner's instances and the built-in `testProbe` component's
+   * per-instance hook counts (`<entity>/<component>`; registered with the test hooks only).
+   */
+  scripts?: { status(): ScriptRunnerStatus; probe(): Record<string, ProbeRecord> };
 }
 
 /** What the EDITOR window installs as `window.__renderRiffTest` (T411). */

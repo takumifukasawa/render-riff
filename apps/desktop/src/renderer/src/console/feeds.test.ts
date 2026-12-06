@@ -284,6 +284,36 @@ describe('startConsoleFeeds (U04)', () => {
     expect(placementCb).toBeNull();
   });
 
+  it('SA03: a script error is an error line naming the component type, the entity and the stage', () => {
+    const log = createConsoleLog();
+    const engine = fakeEngine();
+    startConsoleFeeds(log, {
+      engine: engine as unknown as NonNullable<ConsoleFeedDeps['engine']>,
+    });
+    engine.emit('script.error', {
+      type: 'script.error',
+      kind: 'component',
+      componentType: 'spin',
+      entity: 'e1',
+      entityName: 'Cube',
+      component: 'c-1',
+      stage: 'update',
+      message: 'x is not defined',
+    });
+    engine.emit('script.error', {
+      type: 'script.error',
+      kind: 'system',
+      module: 'project',
+      stage: 'fixedUpdate',
+      order: 'after',
+      message: 'boom',
+    });
+    expect(linesConsoleLog(log).map((l) => `${l.level}|${l.source}|${l.message}`)).toEqual([
+      'error|script|spin on Cube: update threw: x is not defined (this component is off until Restart)',
+      'error|script|project system (fixedUpdate, after) threw: boom (skipped until Restart)',
+    ]);
+  });
+
   it('V02: a placement push before the get() reply is not undone by the older reply', async () => {
     const log = createConsoleLog();
     let placementCb: ((s: PlacementState) => void) | null = null;

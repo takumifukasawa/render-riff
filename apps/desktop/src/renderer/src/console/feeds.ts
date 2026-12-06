@@ -9,7 +9,7 @@ import type { PlacementState } from '../../../shared/output-placement';
 import { PANIC_DESCRIPTIONS, PANIC_NAMES } from '../../../shared/panic-keys';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import { errorStripSummary } from '../editor/error-strip-model';
-import type { EngineHud, EventOf, MidiStateEvent } from '../host/protocol';
+import type { EngineHud, EventOf, MidiStateEvent, ScriptErrorEvent } from '../host/protocol';
 import type { PanicMode } from '../host/panic';
 import type { FunctionApplied } from '../host/protocol';
 import { outputDescription } from '../header/header-model';
@@ -184,9 +184,21 @@ export function reseedEntry(
   };
 }
 
+/** SA03: a script threw on the output side (the runner turned that instance / system off). */
+export function scriptErrorEntry(e: ScriptErrorEvent): ConsoleEntry {
+  return {
+    level: 'error',
+    source: 'script',
+    message:
+      e.kind === 'component'
+        ? `${e.componentType} on ${e.entityName}: ${e.stage} threw: ${e.message} (this component is off until Restart)`
+        : `${e.module} system (${e.stage}, ${e.order}) threw: ${e.message} (skipped until Restart)`,
+  };
+}
+
 export type ConsoleFeedDeps = {
   engine?: {
-    on<T extends 'function.diagnostics' | 'midi.state' | 'hud.tick'>(
+    on<T extends 'function.diagnostics' | 'midi.state' | 'hud.tick' | 'script.error'>(
       type: T,
       h: (e: EventOf<T>) => void,
     ): () => void;
@@ -227,6 +239,7 @@ export function startConsoleFeeds(log: ConsoleLog, deps: ConsoleFeedDeps): () =>
         midi = m;
       }),
     );
+    offs.push(e.on('script.error', (x) => add(scriptErrorEntry(x))));
     let panic: PanicMode = 'off';
     let lastGood: EngineHud['lastGood'] | null = null;
     let failure: string | null = null;
