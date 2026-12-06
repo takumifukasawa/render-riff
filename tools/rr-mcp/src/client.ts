@@ -12,7 +12,12 @@ export function createRpcError(code: string, message: string, data: Record<strin
 }
 
 export function isRpcError(e: unknown): e is RpcError {
-  return e instanceof Error && typeof (e as { code?: unknown }).code === 'string';
+  // Node system errors also carry a string `code` (ENOENT, ECONNREFUSED): RPC errors carry `data`
+  return (
+    e instanceof Error &&
+    typeof (e as { code?: unknown }).code === 'string' &&
+    typeof (e as { data?: unknown }).data === 'object'
+  );
 }
 
 export type HelloResult = {
