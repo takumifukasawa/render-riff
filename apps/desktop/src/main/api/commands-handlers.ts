@@ -102,6 +102,9 @@ export async function runCommandApi(r: ApiRouter, params: unknown): Promise<Comm
       // failure or a timeout of the command itself is the answer
       if (code === 'unknownCommand') continue;
       if (code === 'noEditor' || code === 'noOutput') {
+        // the window went away while the command ran: it may have run, never run it elsewhere
+        if (isRecord((e as ApiError).apiError.data) && (e as ApiError).apiError.data?.['inFlight'])
+          throw e;
         down ??= e as ApiError;
         continue;
       }

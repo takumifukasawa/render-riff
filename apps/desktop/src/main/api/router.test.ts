@@ -105,6 +105,16 @@ describe('window bridge (AI01): IPC request / response with timeout', () => {
     void o;
   });
 
+  it('the in-flight loss is marked, the pre-call refusal is not (R702 C6)', async () => {
+    const { b } = bridgeWithLog();
+    readyWindowBridge(b, 'editor');
+    const e = callWindowBridge(b, 'editor', 'm', null);
+    goneWindowBridge(b, 'editor');
+    await expect(e).rejects.toMatchObject({ apiError: { data: { inFlight: true } } });
+    const pre = await callWindowBridge(b, 'editor', 'm', null).catch((x: unknown) => x);
+    expect((pre as { apiError: { data?: unknown } }).apiError.data).toBeUndefined();
+  });
+
   it('a send that fails (no window) is noEditor at once', async () => {
     const b = createWindowBridge({ send: () => false });
     readyWindowBridge(b, 'editor');
@@ -201,5 +211,33 @@ describe('core methods (AI01): rr.hello / rr.status', () => {
       panic: 'blackout',
       windows: { editor: 'down', output: 'up' },
     });
+  });
+});
+
+describe('unknown params (R702 S5)', () => {
+  const r = createApiRouter({
+    methods: API_METHODS,
+    callWindow: async () => 'window',
+  });
+
+  it('are rejected with invalid + path for every schema that says additionalProperties:false', async () => {
+    await expect(
+      routeApiCall(r, 'scene.get', { layer: 'authored', afterseq: 1 }),
+    ).rejects.toMatchObject({ apiError: { code: 'invalid', data: { path: ['afterseq'] } } });
+    await expect(routeApiCall(r, 'console.read', { levl: 'error' })).rejects.toMatchObject({
+      apiError: { code: 'invalid', data: { path: ['levl'] } },
+    });
+  });
+
+  it('known keys and absent params pass', async () => {
+    expect(await routeApiCall(r, 'console.read', { level: 'error' })).toBe('window');
+    expect(await routeApiCall(r, 'console.read', undefined)).toBe('window');
+  });
+
+  it('every catalogue schema either lists its keys or is open on purpose', () => {
+    for (const m of API_METHODS) {
+      const sch = m.params as { additionalProperties?: unknown; properties?: unknown };
+      if (sch.additionalProperties === false) expect(typeof sch.properties).toBe('object');
+    }
   });
 });

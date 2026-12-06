@@ -40,6 +40,19 @@ export function registerMainApiHandler(r: ApiRouter, name: string, fn: MainApiHa
   r.main.set(name, fn);
 }
 
+/**
+ * The first key of `params` the method's schema does not list, when the schema says
+ * `additionalProperties: false` (a typo like `afterseq` must not be a silent no-op).
+ */
+export function unknownParamKey(spec: ApiMethodSpec, params: unknown): string | null {
+  const schema = spec.params as { additionalProperties?: unknown; properties?: unknown };
+  if (schema.additionalProperties !== false) return null;
+  if (typeof params !== 'object' || params === null || Array.isArray(params)) return null;
+  const known =
+    typeof schema.properties === 'object' && schema.properties !== null ? schema.properties : {};
+  return Object.keys(params).find((k) => !Object.hasOwn(known, k)) ?? null;
+}
+
 /** Run one public method where its route says; rejects with ApiErrors. */
 export async function routeApiCall(
   r: ApiRouter,
@@ -48,6 +61,8 @@ export async function routeApiCall(
 ): Promise<unknown> {
   const spec = r.table.get(method);
   if (!spec) throw createApiError('unknownMethod', `unknown method ${method}`);
+  const extra = unknownParamKey(spec, params);
+  if (extra !== null) throw createApiError('invalid', `unknown param ${extra}`, { path: [extra] });
   if (spec.target === 'main') {
     const fn = r.main.get(method);
     if (!fn) throw createApiError('unknownMethod', `method ${method} has no handler in main`);

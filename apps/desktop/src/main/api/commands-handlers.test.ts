@@ -129,6 +129,25 @@ describe('commands.run (AI02): routing', () => {
     ).toMatchObject({ code: 'noEditor' });
   });
 
+  it('an editor that went away mid-command is the answer: the output is not tried (R702 C6)', async () => {
+    const { r, calls } = routerWith({
+      editor: {
+        ids: ['panic.set'],
+        run: () => {
+          throw createApiError('noEditor', 'editor window went away during x', { inFlight: true });
+        },
+      },
+      output: { ids: ['panic.set'] },
+    });
+    expect(await errOf(routeApiCall(r, 'commands.run', { id: 'panic.set' }))).toMatchObject({
+      code: 'noEditor',
+      data: { inFlight: true },
+    });
+    expect(
+      calls.filter((c) => c.role === 'output' && c.method === API_COMMANDS_INTERNAL.run),
+    ).toEqual([]);
+  });
+
   it('a refusal of the owning window is the answer (no fallback)', async () => {
     const { r, calls } = routerWith({
       editor: {
