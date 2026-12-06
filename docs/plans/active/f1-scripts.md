@@ -26,8 +26,8 @@ Slice A: foundation, no user code
 
 | # | Task | State | Notes |
 |---|---|---|---|
-| SA01 | Scene v5: components as a list `[{id, type, data}]`, migration v4 -> v5, validation, ops address list items by id; editor (inspector, hierarchy, Add menu), API schema follow | todo | `ops.ts` `set` replaces array elements only (Fable): add id addressing |
-| SA02 | `defineComponent` / `defineModule` + module registry (enabled state, dependencies) in `packages/scene`, replacing `behaviour.ts`; props schema builders (`number()`, `ref()`, ...), `events` reserved | todo | pure + unit tests |
+| SA01 | Scene v5: components as a list `[{id, type, data}]`, migration v4 -> v5, validation, ops address list items by id; editor (inspector, hierarchy, Add menu), API schema follow | done (0c78e04) | `ops.ts` `set` replaces array elements only (Fable): add id addressing |
+| SA02 | `defineComponent` / `defineModule` + module registry (enabled state, dependencies) in `packages/scene`, replacing `behaviour.ts`; props schema builders (`number()`, `ref()`, ...), `events` reserved | done (e497d29) | pure + unit tests |
 | SA03 | Runner: stages, systems with `order`, frame order of 0022 B on `HostFrame` (`time`, `dt`, `steps`, `fixedDt`); `ctx.time / dt / fixedDt / timeline.time`, seeded `ctx.random` reset by Restart; per-instance exception isolation; Play only | todo | timeline stages are no-ops until F2 |
 | SA04 | Override patch (`effective = authored ⊕ patch` in `packages/scene`), per-frame effective values for transforms and actor data (mesh / light / SDF, today only cameras), cleared on Stop / Restart; inspector "Driven by script" + ghost; script wins over a Play gizmo drag | todo | |
 | SA05 | Access API: `getComponent / getComponents / findEntity / getChildren`, `ref()` resolution, Animatable props read every frame | todo | |
@@ -78,6 +78,7 @@ Slice D: spawn (decided after A-C are tried)
 - 2026-12-06: design draft, Fable review, grilling rounds 1-10; decision 0022 adopted.
 - 2026-12-06: slice A started through task-orchestrate (SA01 first).
 - 2026-12-06: SA01 done (0c78e04): scene v5, components `[{id, type, data}]`, migration with deterministic ids `c-<type>` (editor-added components get random `c-` ids), op paths address list items by id, `set ['components', <new id>]` adds and a set without value removes; helpers in `packages/scene/src/components.ts`.
+- 2026-12-07: SA02 done (9430050..e497d29): `defineComponent` + props schema builders (type tests via tsc), `defineModule` + module registry in `packages/scene/src/modules.ts` (unknown deps / cycles refused, a module is disabled when a dependency is), built-in `render-riff` / `render-riff/vfx` always on, `behaviour.ts` removed. Ref props store an entity id or null; number props store `Animatable<number>`.
 
 ## Open questions
 
