@@ -76,6 +76,7 @@ Slice D: spawn (decided after A-C are tried)
 ## Progress log
 
 - 2026-12-06: design draft, Fable review, grilling rounds 1-10; decision 0022 adopted.
+- 2026-12-06: slice A started through task-orchestrate (SA01 first).
 
 ## Open questions
 
@@ -188,3 +189,4 @@ Scope summary additions (rounds 8-10):
 - Props are Animatable (params-bindable) in F1, reachable by name from an outside timeline format.
 
 - 2026-12-06 Q58 ok: shared understanding reached; decision 0022 written, plan rewritten as tasks.
+- 2026-12-06 slice A breakdown (SA01-SA08) and models agreed (user ok). SA01 detail agreed: in an op path, a string segment into an array addresses the item whose `id` equals it (numeric index still works), so paths survive reordering and an AI can write ids it reads from `scene.get`.
