@@ -12,6 +12,8 @@ import {
   encodeLine,
   execLineApiSession,
   feedLineDecoder,
+  MAX_LINE_CHARS,
+  MAX_PREAUTH_LINE_CHARS,
   rpcError,
   type ApiSessionDeps,
 } from './rpc';
@@ -22,30 +24,63 @@ export type ApiEndpoint = {
   readonly sockets: Set<Socket>;
 };
 
-export type ApiEndpointOptions = Pick<ApiSessionDeps, 'token' | 'hello' | 'dispatch' | 'log'> & {
+export type ApiEndpointOptions = Pick<
+  ApiSessionDeps,
+  'token' | 'hello' | 'dispatch' | 'log' | 'audit' | 'maxInFlight'
+> & {
   path: string;
+  /** Simultaneous connections (default API_MAX_CONNECTIONS); beyond it a connection is refused. */
+  maxConnections?: number;
+  /** An unauthenticated connection is closed after this long (default API_HELLO_TIMEOUT_MS). */
+  helloTimeoutMs?: number;
 };
+
+export const API_MAX_CONNECTIONS = 16;
+export const API_HELLO_TIMEOUT_MS = 5_000;
 
 const isPipe = (path: string) => path.startsWith('\\\\.\\pipe\\');
 
 /** Listen on `path` (a stale socket file at the same path is replaced). */
 export function startApiEndpoint(opts: ApiEndpointOptions): Promise<ApiEndpoint> {
   const sockets = new Set<Socket>();
+  const maxConnections = opts.maxConnections ?? API_MAX_CONNECTIONS;
+  const helloTimeoutMs = opts.helloTimeoutMs ?? API_HELLO_TIMEOUT_MS;
   const server = createServer((socket) => {
+    socket.on('error', () => {});
+    if (sockets.size >= maxConnections) {
+      opts.log?.('[api] connection refused (too many connections)');
+      socket.end(encodeLine(rpcError(null, { code: 'busy', message: 'too many connections' })));
+      return;
+    }
     sockets.add(socket);
     socket.setEncoding('utf8');
-    const decoder = createLineDecoder();
+    const decoder = createLineDecoder(MAX_PREAUTH_LINE_CHARS);
     const session = createApiSession({
       token: opts.token,
       hello: opts.hello,
       dispatch: opts.dispatch,
       log: opts.log,
+      ...(opts.audit ? { audit: opts.audit } : {}),
+      ...(opts.maxInFlight !== undefined ? { maxInFlight: opts.maxInFlight } : {}),
       send: (line) => {
         if (!socket.destroyed) socket.write(line);
       },
       close: () => socket.end(),
     });
+    // an idle unauthenticated connection does not live forever
+    const helloTimer = setTimeout(() => {
+      if (session.authed || session.closed) return;
+      opts.log?.('[api] connection closed (no rr.hello in time)');
+      if (!socket.destroyed)
+        socket.write(
+          encodeLine(rpcError(null, { code: 'unauthorized', message: 'rr.hello deadline passed' })),
+        );
+      closeApiSession(session);
+    }, helloTimeoutMs);
+    helloTimer.unref();
     socket.on('data', (chunk: string) => {
+      if (session.closed) return;
+      decoder.maxLine = session.authed ? MAX_LINE_CHARS : MAX_PREAUTH_LINE_CHARS;
       const lines = feedLineDecoder(decoder, chunk);
       if (lines === 'overflow') {
         socket.write(encodeLine(rpcError(null, { code: 'parse', message: 'line too long' })));
@@ -54,14 +89,21 @@ export function startApiEndpoint(opts: ApiEndpointOptions): Promise<ApiEndpoint>
       }
       for (const line of lines) void execLineApiSession(session, line);
     });
-    socket.on('error', () => {});
     socket.on('close', () => {
+      clearTimeout(helloTimer);
       session.closed = true;
       sockets.delete(socket);
     });
   });
-  if (!isPipe(opts.path)) rmSync(opts.path, { force: true });
   return new Promise((resolve, reject) => {
+    // a stale socket file at the path is replaced; one that cannot be removed (someone else's)
+    // rejects instead of throwing out of the caller (the endpoint stays off, the app goes on)
+    try {
+      if (!isPipe(opts.path)) rmSync(opts.path, { force: true });
+    } catch (e) {
+      reject(e);
+      return;
+    }
     server.once('error', reject);
     server.listen(opts.path, () => {
       server.off('error', reject);

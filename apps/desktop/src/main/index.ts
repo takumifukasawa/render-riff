@@ -42,6 +42,7 @@ import { clearRecentProjects } from './projects-file';
 import type { RecentProject } from '../shared/project-switch';
 import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
 import { installSpikeOneEngine, isSpikeOneEngine } from './spike-one-engine';
+import { apiEndpointEnabled } from './api/enable';
 import { setupExternalApi, type ExternalApi } from './api/setup';
 import {
   backgroundSwitches,
@@ -337,6 +338,8 @@ void app.whenReady().then(() => {
       log: (l) => console.log(l),
       // RV01: the sample project a first New Project copies is in the build
       checkSampleProject: () => checkSampleProjectDir(sampleDir()),
+      // R702: the packaged app must not open the endpoint unless asked
+      apiEndpoint: apiEndpointEnabled(process.env, process.argv, app.isPackaged),
     })
       .catch((e: unknown) => {
         console.log(`[smoke] ok=false error=${String(e)}`);

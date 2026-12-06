@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,7 +17,10 @@ import {
   discoveryDir,
   findWorktreeRoot,
   listApiInstances,
+  pruneDeadSockets,
+  pruneStaleApiInstances,
   removeApiInstance,
+  socketAnswers,
   writeApiInstance,
   type ApiInstance,
 } from './discovery';
@@ -100,6 +112,59 @@ describe('discovery files (AI01, decision 0021 F)', () => {
     writeApiInstance(dir, inst(11, 9));
     expect(listApiInstances(dir, { alive: () => true }).map((i) => i.pid)).toEqual([11, 10]);
     expect(listApiInstances(join(dir, 'missing'))).toEqual([]);
+  });
+
+  it('prunes stale instances at startup: dead pid, or a reused pid whose socket does not answer (R702 C4)', async () => {
+    const dir = tempDir();
+    const sockDir = tempDir();
+    const mk = (pid: number) => {
+      const socket = join(sockDir, `rr-${pid}.sock`);
+      writeFileSync(socket, '');
+      writeApiInstance(dir, { ...inst(pid, pid), socket });
+      return socket;
+    };
+    const dead = mk(111);
+    const reused = mk(222);
+    const live = mk(333);
+    const self = mk(444);
+    const removed = await pruneStaleApiInstances(dir, {
+      self: 444,
+      alive: (pid) => pid !== 111,
+      answers: async (s) => s === live,
+    });
+    expect(removed.sort()).toEqual([111, 222]);
+    expect(existsSync(join(dir, '111.json'))).toBe(false);
+    expect(existsSync(join(dir, '222.json'))).toBe(false);
+    expect(existsSync(dead)).toBe(false);
+    expect(existsSync(reused)).toBe(false);
+    expect(existsSync(join(dir, '333.json'))).toBe(true);
+    expect(existsSync(live)).toBe(true);
+    expect(existsSync(join(dir, '444.json'))).toBe(true); // ourselves
+    expect(existsSync(self)).toBe(true);
+  });
+
+  it('socketAnswers tells a listener from a stale socket file', async () => {
+    const dir = tempDir();
+    const path = join(dir, 'rr-1.sock');
+    const server = createServer();
+    await new Promise<void>((r) => server.listen(path, r));
+    expect(await socketAnswers(path)).toBe(true);
+    await new Promise<void>((r) => server.close(() => r()));
+    writeFileSync(join(dir, 'rr-2.sock'), ''); // a file, nobody listens
+    expect(await socketAnswers(join(dir, 'rr-2.sock'))).toBe(false);
+    expect(await socketAnswers(join(dir, 'missing.sock'))).toBe(false);
+  });
+
+  it('removes rr-<pid>.sock files of dead processes only', () => {
+    const dir = tempDir();
+    for (const n of ['rr-5.sock', 'rr-6.sock', 'rr-7.sock', 'other.sock'])
+      writeFileSync(join(dir, n), '');
+    const removed = pruneDeadSockets([dir], { self: 7, alive: (p) => p === 6 });
+    if (process.platform === 'win32') return expect(removed).toEqual([]);
+    expect(removed).toEqual([join(dir, 'rr-5.sock')]);
+    expect(existsSync(join(dir, 'rr-6.sock'))).toBe(true);
+    expect(existsSync(join(dir, 'rr-7.sock'))).toBe(true);
+    expect(existsSync(join(dir, 'other.sock'))).toBe(true);
   });
 
   it('finds the worktree root by its .git (file or folder)', () => {

@@ -1,4 +1,6 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { connect, type Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApiError } from '../../shared/api/protocol';
@@ -93,6 +95,68 @@ describe('API endpoint over a real local socket (AI01)', () => {
       error: { data: { code: 'unauthorized' } },
     });
     await c.closed;
+  });
+});
+
+describe('API endpoint limits (R702 C7 / A4 / A1)', () => {
+  it('refuses connections beyond the cap', async () => {
+    const path = apiSocketPath(pid);
+    ep = await startApiEndpoint({
+      path,
+      token: 'tok',
+      hello: () => 1,
+      dispatch: async () => 1,
+      maxConnections: 2,
+    });
+    const a = await client(path);
+    const b = await client(path);
+    const c = await client(path);
+    await c.closed;
+    expect(a.socket.destroyed).toBe(false);
+    expect(b.socket.destroyed).toBe(false);
+    a.socket.destroy();
+    b.socket.destroy();
+  });
+
+  it('closes an unauthenticated connection after the hello deadline, keeps an authenticated one', async () => {
+    const path = apiSocketPath(pid);
+    ep = await startApiEndpoint({
+      path,
+      token: 'tok',
+      hello: () => 1,
+      dispatch: async () => 1,
+      helloTimeoutMs: 80,
+    });
+    const idle = await client(path);
+    const good = await client(path);
+    await good.call({ id: 1, method: 'rr.hello', params: { token: 'tok' } });
+    await idle.closed;
+    expect(good.socket.destroyed).toBe(false);
+    expect(await good.call({ id: 2, method: 'x' })).toMatchObject({ result: 1 });
+    good.socket.destroy();
+  });
+
+  it('closes an unauthenticated connection that sends a line over the small pre-auth limit', async () => {
+    const path = apiSocketPath(pid);
+    ep = await startApiEndpoint({ path, token: 'tok', hello: () => 1, dispatch: async () => 1 });
+    const c = await client(path);
+    c.socket.write('x'.repeat(5000));
+    await c.closed;
+  });
+
+  it('a socket path that cannot be removed rejects instead of throwing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rr-ep-'));
+    try {
+      // a non-empty directory at the path: rmSync (no recursive) fails with ENOTEMPTY / EISDIR
+      const path = join(dir, 'rr-1.sock');
+      mkdirSync(path);
+      writeFileSync(join(path, 'f'), '');
+      await expect(
+        startApiEndpoint({ path, token: 'tok', hello: () => 1, dispatch: async () => 1 }),
+      ).rejects.toBeInstanceOf(Error);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -7,6 +7,8 @@
  * Main-side methods of later modules register on `router` (`registerMainApiHandler`); window-side
  * ones in the window's registry (renderer/src/api/).
  */
+import { tmpdir } from 'node:os';
+import { dirname } from 'node:path';
 import { app, ipcMain, type BrowserWindow } from 'electron';
 import type { AppRole } from '../../shared/app-windows';
 import { API_METHODS } from '../../shared/api/methods';
@@ -15,13 +17,15 @@ import { CHANNELS } from '../../shared/channels';
 import { guardedOn } from '../ipc-guard';
 import { registerCaptureHandlers } from './capture-handlers';
 import { registerCommandsHandlers } from './commands-handlers';
-import { registerDocumentHandlers, withApiCallLog } from './document-handlers';
+import { createApiCallLog, registerDocumentHandlers, withApiCallLog } from './document-handlers';
 import { helloResult, registerCoreHandlers, type CoreHandlerDeps } from './core-handlers';
 import {
   apiSocketPath,
   createApiToken,
   discoveryDir,
   findWorktreeRoot,
+  pruneDeadSockets,
+  pruneStaleApiInstances,
   removeApiInstance,
   writeApiInstance,
 } from './discovery';
@@ -107,13 +111,26 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
   let file: string | null = null;
   let quitting = false;
 
-  void startApiEndpoint({
-    path,
-    token,
-    hello: () => helloResult(router, core),
-    dispatch: withApiCallLog(router, (method, params) => routeApiCall(router, method, params)),
-    log: deps.log,
-  }).then(
+  // housekeeping first (0021 F): files / sockets of crashed instances; best effort, never fatal.
+  // Then listen: a path that cannot be prepared rejects here (endpoint off, the app goes on).
+  void (async () => {
+    try {
+      const gone = await pruneStaleApiInstances(dir, { self: process.pid });
+      const socks = pruneDeadSockets([dirname(path), tmpdir(), '/tmp'], { self: process.pid });
+      if (gone.length + socks.length > 0)
+        deps.log(`[api] removed ${gone.length} stale instance(s), ${socks.length} stale socket(s)`);
+    } catch (e) {
+      deps.log(`[api] stale instance cleanup failed: ${String(e)}`);
+    }
+    return startApiEndpoint({
+      path,
+      token,
+      hello: () => helloResult(router, core),
+      dispatch: withApiCallLog(router, (method, params) => routeApiCall(router, method, params)),
+      log: deps.log,
+      audit: createApiCallLog(router),
+    });
+  })().then(
     (ep) => {
       if (quitting) {
         void stopApiEndpoint(ep);

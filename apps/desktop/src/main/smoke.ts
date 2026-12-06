@@ -26,6 +26,11 @@ export interface SmokeDeps {
    * usable, else the problem. Logged as `sample=ok|missing`; a problem fails the smoke.
    */
   checkSampleProject?(): Promise<string | null>;
+  /**
+   * R702 (S6): whether the external API endpoint would open in this run (the same decision main
+   * makes at startup). Logged as `api=on|off`; the packaged smoke asserts `api=off` by default.
+   */
+  apiEndpoint?: boolean;
 }
 
 /**
@@ -67,6 +72,7 @@ export async function runSmoke(deps: SmokeDeps): Promise<number> {
     ok &&= problem === null;
     templates.push(problem === null ? 'sample=ok' : `sample=missing(${problem})`);
   }
+  if (deps.apiEndpoint !== undefined) templates.push(`api=${deps.apiEndpoint ? 'on' : 'off'}`);
   deps.log(
     `[smoke] ok=${String(ok)} wgslLen=${res.result?.wgsl?.length ?? 0} wasmLoads=${res.wasmLoads} ` +
       `hostError=${String(res.hostError)} packaged=${String(deps.isPackaged)} wasm=${deps.wasmEntry} ` +

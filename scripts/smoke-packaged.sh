@@ -40,7 +40,8 @@ plutil -replace LSUIElement -bool YES "$BG/RenderRiff.app/Contents/Info.plist"
 codesign --force --deep -s - "$BG/RenderRiff.app" >/dev/null 2>&1 || { echo "ad-hoc re-sign of the LSUIElement clone failed"; exit 1; }
 BIN="$BG/RenderRiff.app/Contents/MacOS/RenderRiff"
 
-RENDER_RIFF_BACKGROUND=1 RENDER_RIFF_SMOKE=1 "$BIN" --user-data-dir="$UD" >"$LOG" 2>&1 &
+# env -u: the default run, whatever this shell exports (R702 S6: the endpoint is off by default)
+env -u RENDER_RIFF_API_ENDPOINT -u ELECTRON_RENDERER_URL RENDER_RIFF_BACKGROUND=1 RENDER_RIFF_SMOKE=1 "$BIN" --user-data-dir="$UD" >"$LOG" 2>&1 &
 PID=$!
 for _ in $(seq 1 60); do kill -0 "$PID" 2>/dev/null || break; sleep 0.5; done
 if kill -0 "$PID" 2>/dev/null; then kill "$PID" 2>/dev/null || true; echo "smoke timed out"; cat "$LOG"; exit 1; fi
@@ -61,4 +62,6 @@ test -f "$UD/sketches/default/acceleration.glsl" || { echo "default sketch not c
 # extraResources) with its project.json; the app checked it too (main/project-new.ts checkSampleProjectDir)
 test -f "$APP/Contents/Resources/sample-project/project.json" || { echo "Resources/sample-project/project.json missing from the build"; exit 1; }
 echo "$LINE" | grep -q ' sample=ok' || { echo "packaged app found no usable sample project. full log:"; cat "$LOG"; exit 1; }
+# R702 (S6, 0021 G): the external API endpoint is off in the packaged app unless env / switch asks
+echo "$LINE" | grep -q ' api=off' || { echo "packaged app would open the external API endpoint by default (expected api=off). full log:"; cat "$LOG"; exit 1; }
 echo "smoke-packaged: OK"

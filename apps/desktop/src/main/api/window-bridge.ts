@@ -4,7 +4,8 @@
  *
  * A window counts as reachable only between its `ready` (the page booted its handler registry) and
  * the next reload / crash / close (`gone`): a call meanwhile is refused at once with `noEditor` /
- * `noOutput`, and the calls in flight when it goes are rejected the same way. Pure (IPC and timers
+ * `noOutput`, and the calls in flight when it goes are rejected the same way, marked `data.inFlight` (the command may
+ * have run: callers must not retry it elsewhere). Pure (IPC and timers
  * injected).
  */
 import type { AppRole } from '../../shared/app-windows';
@@ -41,10 +42,10 @@ export function createWindowBridge(deps: WindowBridgeDeps): WindowBridge {
   return { deps, nextId: 1, pending: new Map(), ready: { editor: false, output: false } };
 }
 
-const downError = (role: AppRole, why: string) =>
+const downError = (role: AppRole, why: string, data?: Record<string, unknown>) =>
   role === 'editor'
-    ? createApiError('noEditor', `editor window ${why}`)
-    : createApiError('noOutput', `output window ${why}`);
+    ? createApiError('noEditor', `editor window ${why}`, data)
+    : createApiError('noOutput', `output window ${why}`, data);
 
 const setT = (b: WindowBridge, cb: () => void, ms: number) =>
   (b.deps.setTimer ?? ((f, t) => setTimeout(f, t)))(cb, ms);
@@ -104,6 +105,6 @@ export function goneWindowBridge(b: WindowBridge, role: AppRole): void {
     if (p.role !== role) continue;
     b.pending.delete(id);
     clearT(b, p.timer);
-    p.reject(downError(role, `went away during ${p.method}`));
+    p.reject(downError(role, `went away during ${p.method}`, { inFlight: true }));
   }
 }
