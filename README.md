@@ -50,14 +50,15 @@ Individual commands: `npm test` (vitest), `npm run typecheck`, `npm run lint`, `
 
 The app can be controlled from outside through a local socket (decision [0021](docs/decisions/0021-ai-control-interface.md)). It is on in dev runs (`npm run dev:bg`), off in the packaged app. The bridge `tools/rr-mcp` connects to it and never starts Electron: with no app running it says so and suggests `npm run dev:bg`.
 
-- **Claude Code**: the repo's `.mcp.json` already registers the `render-riff` server (`npx tsx tools/rr-mcp/src/cli.ts`); start `npm run dev:bg` in another terminal, then `/mcp` in Claude Code. Each API method is one tool (`rr_status`, `scene_apply`, `capture` (returns the PNG as an image plus its path), `diagnostics_get`, ...); new methods of the app appear without changing the bridge.
+- **Claude Code**: the repo's `.mcp.json` already registers the `render-riff` server (`node --import tsx tools/rr-mcp/src/cli.ts`, no `npx` so it also runs on Windows); start `npm run dev:bg` in another terminal, then `/mcp` in Claude Code. Each API method is one tool (`rr_status`, `scene_apply`, `capture` (returns the PNG as an image plus its path), `diagnostics_get`, ...); new methods of the app appear without changing the bridge.
 - **Codex**: add the same command to `~/.codex/config.toml`, with the absolute repo path:
   ```toml
   [mcp_servers.render-riff]
-  command = "npx"
-  args = ["tsx", "/path/to/render-riff/tools/rr-mcp/src/cli.ts"]
+  command = "node"
+  args = ["--import", "tsx", "/path/to/render-riff/tools/rr-mcp/src/cli.ts"]
   ```
-- **Shell**: `npx tsx tools/rr-mcp/src/cli.ts --call rr.status`, `... --call capture '{"target":"game"}'`. Prints the JSON result; on an error it prints `error <code>: <message>` to stderr and exits 1 (2 for bad arguments). `--instances` lists the running apps.
+  Run it with the repo as the working directory (or set `cwd`) so `tsx` resolves from the repo's `node_modules`; on Windows use forward slashes or escaped backslashes in the path.
+- **Shell**: `node --import tsx tools/rr-mcp/src/cli.ts --call rr.status`, `... --call capture '{"target":"game"}'`. Prints the JSON result; on an error it prints `error <code>: <message>` to stderr and exits 1 (2 for bad arguments). `--instances` lists the running apps.
 - **Which app**: `--instance <pid|path>` wins; otherwise the app whose worktree / project root contains the current directory, else the only running one, else an error listing them. Env `RENDER_RIFF_API=<dir>` replaces the discovery directory (`~/.render-riff/instances`; `%LOCALAPPDATA%\render-riff\instances` on Windows).
 - **Editing GLSL from outside**: write the file in the project folder (the editor reloads it), run `editor.apply` (`commands_run {"id": "editor.apply"}`), read `diagnostics_get`.
 
