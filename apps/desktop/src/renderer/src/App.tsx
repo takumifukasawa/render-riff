@@ -24,11 +24,11 @@ import {
 } from './editor/functions/registry';
 import defaultAccelerationGlsl from './fixtures/acceleration-default.glsl?raw';
 import { useDebugViewToggle } from './capture/view/shortcut';
+import type { CommandArgs } from './commands/args-schema';
 import { execCommand } from './commands/registry';
 import { getWindowCommands, useCommand, useKeymap } from './commands/window-commands';
 import { DeveloperPanel } from './developer/DeveloperPanel';
 import { Inspector } from './inspector/Inspector';
-import { useSceneCommands } from './hierarchy/useSceneCommands';
 import { ShowDeck } from './show/ShowDeck';
 import { createAppPanels, PanelSlotsContext } from './shell/app-panels';
 import { DockShell } from './shell/DockShell';
@@ -45,7 +45,7 @@ import { Stage3Layer, useStage3Toggle } from './stage3/Stage3View';
 import { useLook } from './look/useLook';
 import { usePanicKeys } from './ui/FailureControl';
 import { useParticlesCommands } from './ui/particles-commands';
-import { usePlayCommands, usePlayState } from './play/play-commands';
+import { usePlayState } from './play/play-commands';
 import { isPlaying } from './play/play-mode';
 import { LoadScreen } from './ui/LoadScreen';
 import { appendConsoleLog, getConsoleLog } from './console/console-log';
@@ -67,8 +67,7 @@ import {
 } from './editor/functions/sessions';
 import { FunctionTabs } from './editor/functions/FunctionTabs';
 import { ProjectPanel } from './project/ProjectPanel';
-import { useProjectCommands, runPageProjectFlow } from './projects/project-commands';
-import { useSceneFileCommands } from './scene/scene-commands';
+import { runPageProjectFlow } from './projects/project-commands';
 import { ProjectPicker } from './projects/ProjectPicker';
 import { ProjectDialogs } from './projects/ProjectDialogs';
 import { useProject } from './projects/use-project';
@@ -148,6 +147,16 @@ function logApply(id: string, status: Parameters<typeof applyEntry>[1]): void {
 /** V02 (decision 0013 addendum): a keyed action's buttons run the same command as its key. */
 const runCommand = (id: string) => () => void execCommand(getWindowCommands(), id);
 
+/** AI02: `editor.apply` / `editor.save` take an optional `{ text }` (else the active text). */
+const EDITOR_TEXT_ARGS: CommandArgs = {
+  schema: {
+    type: 'object',
+    properties: { text: { type: 'string' } },
+    additionalProperties: false,
+  },
+  optional: true,
+};
+
 /** `{ text }` of an editor command (`editor.apply` / `editor.save`), or null. */
 const textArg = (args: unknown): string | null => {
   const t = (args as { text?: unknown } | undefined)?.text;
@@ -160,7 +169,6 @@ export function App() {
   const look = useLook();
   usePanicKeys();
   useParticlesCommands(); // R416
-  usePlayCommands(); // P404 (C403's Restart = Stop + Play)
   const project = useProject(); // PJ02: header name, first-start picker, recent list
   const playing = isPlaying(usePlayState());
   const [debugOpen] = useDebugViewToggle();
@@ -169,9 +177,8 @@ export function App() {
   const ui = useUiLayout();
   const registry = appRegistry();
   const sessions = getFunctionSessions();
-  // PJ02: File > New / Open / Open Recent (decision 0016); unsaved shader text asks before a switch
-  useProjectCommands(() => dirtyIdsFunctionSessions(sessions), project.recent);
-  useSceneFileCommands(); // PB03: Open Scene... / New Scene... (switch scenes inside the project)
+  // AI02: the document commands (scene / play / project, scene files) are registered at window
+  // level by editor-main.tsx (startEditorDocumentCommands)
   const [functions, setFunctions] = useState<readonly EditableFunction[]>(() =>
     listFunctionRegistry(registry),
   );
@@ -244,8 +251,6 @@ export function App() {
   // Cmd/Ctrl+Shift+F (+Alt: previous), commands/keymap.ts
   useCommand('function.next', 'Next editable function', () => cycleFunction(1));
   useCommand('function.previous', 'Previous editable function', () => cycleFunction(-1));
-  // SC03: scene undo / redo, delete, duplicate, rename, add (commands/keymap.ts)
-  useSceneCommands();
 
   // U04: the console's feeds (compile errors, capture link, MIDI, panics, last good, output), once
   useEffect(
@@ -294,14 +299,26 @@ export function App() {
   // Cmd/Ctrl+Enter / Cmd/Ctrl+S in the code editor (commands/keymap.ts, `when: 'editorFocus'`).
   // Without `{ text }`: the active function's current text.
   const commandText = (args: unknown) => textArg(args) ?? textFunctionSessions(sessions, active.id);
-  useCommand('editor.apply', 'Apply', (args) => {
-    const text = commandText(args);
-    if (text !== null) void applyActive(active, text);
-  });
-  useCommand('editor.save', 'Save', (args) => {
-    const text = commandText(args);
-    if (text !== null) file.save(text);
-  });
+  useCommand(
+    'editor.apply',
+    'Apply',
+    (args) => {
+      const text = commandText(args);
+      if (text !== null) void applyActive(active, text);
+    },
+    undefined,
+    { args: EDITOR_TEXT_ARGS },
+  );
+  useCommand(
+    'editor.save',
+    'Save',
+    (args) => {
+      const text = commandText(args);
+      if (text !== null) file.save(text);
+    },
+    undefined,
+    { args: EDITOR_TEXT_ARGS },
+  );
 
   const loaded = doc !== null;
   // The hook must not be re-installed when the shown function (and so `adopt`) changes: tests

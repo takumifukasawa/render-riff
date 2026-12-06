@@ -13,6 +13,7 @@ import { API_METHODS } from '../../shared/api/methods';
 import { API_VERSION, isApiReply } from '../../shared/api/protocol';
 import { CHANNELS } from '../../shared/channels';
 import { guardedOn } from '../ipc-guard';
+import { registerCommandsHandlers } from './commands-handlers';
 import { registerDocumentHandlers, withApiCallLog } from './document-handlers';
 import { helloResult, registerCoreHandlers, type CoreHandlerDeps } from './core-handlers';
 import {
@@ -73,6 +74,7 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
     projectRoot: deps.projectRoot,
   };
   registerCoreHandlers(router, core);
+  registerCommandsHandlers(router);
   registerDocumentHandlers(router);
   guardedOn(ipcMain, CHANNELS.apiReply, (role, reply) => {
     if (isApiReply(reply)) replyWindowBridge(bridge, role, reply);

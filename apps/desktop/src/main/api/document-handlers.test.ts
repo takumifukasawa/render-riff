@@ -50,7 +50,7 @@ describe('scene.get routing (AI03)', () => {
   it('a bad layer is invalid + path, nothing is asked', async () => {
     const { router, calls } = setup();
     await expect(routeApiCall(router, 'scene.get', { layer: 'x' })).rejects.toMatchObject({
-      apiError: { code: 'invalid', data: { path: 'layer' } },
+      apiError: { code: 'invalid', data: { path: ['layer'] } },
     });
     await expect(routeApiCall(router, 'scene.get', null)).rejects.toMatchObject({
       apiError: { code: 'invalid' },
@@ -76,7 +76,7 @@ describe('Console log of external calls (AI03)', () => {
   it('logs one line per call: ok, or the error code (+ path)', async () => {
     const { router, calls } = setup();
     const dispatch = withApiCallLog(router, async (m) => {
-      if (m === 'scene.apply') throw createApiError('invalid', 'x', { path: 'ops[1]' });
+      if (m === 'scene.apply') throw createApiError('invalid', 'x', { path: ['ops', 1] });
       return null;
     });
     await dispatch('scene.get', {}).catch(() => undefined);

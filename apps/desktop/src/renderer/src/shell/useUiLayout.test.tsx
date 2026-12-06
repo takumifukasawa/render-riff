@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultUiLayoutState, type UiLayoutState } from '../../../shared/ui-layout';
 import type { UiLayoutApi } from '../../../shared/preload-api';
+import { paletteArgOf } from '../commands/args-schema';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import { createLayoutSaver, flushLayoutSaver, scheduleLayoutSaver } from './layout-saver';
@@ -101,6 +102,6 @@ describe('useUiLayout (V01)', () => {
     set('production');
     expect(active).toBe('production');
     const cmd = getWindowCommands().commands.get('layout.set')!;
-    expect(cmd.arg?.values).toEqual(['production', 'show']);
+    expect(paletteArgOf(cmd.args)?.values).toEqual(['production', 'show']);
   });
 });

@@ -334,17 +334,20 @@ export function applySceneOps(
 }
 
 export type SceneOpsProblem = {
-  /** Where the problem is, e.g. `ops[2].path` (the external API reports it as `data.path`). */
-  path: string;
+  /**
+   * Where the problem is, as segments rooted at the params, e.g. `['ops', 2, 'path']` (the
+   * external API reports it as `data.path`; numbers are indexes).
+   */
+  path: (string | number)[];
   message: string;
 };
 
 const isPathKey = (k: unknown): boolean =>
   typeof k === 'string' || (typeof k === 'number' && Number.isInteger(k) && k >= 0);
 
-function opShapeProblem(op: unknown, at: string): SceneOpsProblem | null {
+function opShapeProblem(op: unknown, at: (string | number)[]): SceneOpsProblem | null {
   const bad = (sub: string, message: string): SceneOpsProblem => ({
-    path: sub ? `${at}.${sub}` : at,
+    path: sub ? [...at, sub] : at,
     message,
   });
   if (!isPlainObject(op)) return bad('', 'an op must be an object');
@@ -387,10 +390,10 @@ function opShapeProblem(op: unknown, at: string): SceneOpsProblem | null {
  * applier's call (`applySceneOps` throws `SceneOpError`). Null when the shape is fine.
  */
 export function sceneOpsShapeProblem(ops: unknown): SceneOpsProblem | null {
-  if (!Array.isArray(ops)) return { path: 'ops', message: 'ops must be an array' };
-  if (ops.length === 0) return { path: 'ops', message: 'ops must not be empty' };
+  if (!Array.isArray(ops)) return { path: ['ops'], message: 'ops must be an array' };
+  if (ops.length === 0) return { path: ['ops'], message: 'ops must not be empty' };
   for (let i = 0; i < ops.length; i++) {
-    const p = opShapeProblem(ops[i], `ops[${i}]`);
+    const p = opShapeProblem(ops[i], ['ops', i]);
     if (p) return p;
   }
   return null;

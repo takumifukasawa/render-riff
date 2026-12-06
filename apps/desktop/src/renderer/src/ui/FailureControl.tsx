@@ -4,6 +4,7 @@
 // was disabled (fallback blit) (developer panel since U03).
 import { useSyncExternalStore } from 'react';
 import { PANIC_DESCRIPTIONS, PANIC_NAMES } from '../../../shared/panic-keys';
+import { enumArgSchema, objectArgSchema } from '../commands/args-schema';
 import { useCommand } from '../commands/window-commands';
 import { getEngineClient, latestEvent, useEngineEvent } from '../host/engine-client';
 import type { PanicMode } from '../host/panic';
@@ -53,11 +54,8 @@ export function usePanicKeys(): void {
     setPanicMode,
     (args) => (args as { word?: unknown } | undefined)?.word !== undefined,
     {
-      arg: {
-        values: Object.keys(PANIC_WORDS),
-        toArgs: (word) => ({ word }),
-        required: true,
-      },
+      args: { schema: objectArgSchema('word', enumArgSchema(Object.keys(PANIC_WORDS))) },
+      effects: ['output'],
     },
   );
   // U08: the UI names (Safe / Blackout); the command ids stay
@@ -65,11 +63,15 @@ export function usePanicKeys(): void {
     'panic.bypass',
     `Panic: ${PANIC_NAMES.bypass} (${PANIC_DESCRIPTIONS.bypass})`,
     pressBypass,
+    undefined,
+    { effects: ['output'] },
   );
   useCommand(
     'panic.blackout',
     `Panic: ${PANIC_NAMES.blackout} (${PANIC_DESCRIPTIONS.blackout})`,
     pressBlackout,
+    undefined,
+    { effects: ['output'] },
   );
 }
 

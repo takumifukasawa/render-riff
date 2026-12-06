@@ -15,17 +15,26 @@ export function registerDocumentHandlers(r: ApiRouter): void {
   registerMainApiHandler(r, 'scene.get', async (params) => {
     const layer = (params as { layer?: unknown } | null)?.layer;
     if (layer !== 'authored' && layer !== 'runtime')
-      throw createApiError('invalid', 'layer must be authored or runtime', { path: 'layer' });
+      throw createApiError('invalid', 'layer must be authored or runtime', { path: ['layer'] });
     return (await (layer === 'authored'
       ? r.callWindow('editor', DOCUMENT_INTERNAL.sceneGetAuthored, null)
       : r.callWindow('output', DOCUMENT_INTERNAL.sceneGetRuntime, null))) as SceneGetResult;
   });
 }
 
+/** `['ops', 1, 'path']` -> `ops[1].path` (the Console line's wording). */
+function formatApiPath(segments: readonly unknown[]): string {
+  return segments
+    .map((s, i) => (typeof s === 'number' ? `[${s}]` : i === 0 ? String(s) : `.${String(s)}`))
+    .join('');
+}
+
 /** The short outcome of one call for the Console line: `ok` or the error code (+ path). */
 export function apiOutcome(e: unknown): string {
   const b = toApiErrorBody(e);
-  const path = typeof b.data?.['path'] === 'string' ? ` at ${b.data['path']}` : '';
+  const segments = b.data?.['path'];
+  const path =
+    Array.isArray(segments) && segments.length > 0 ? ` at ${formatApiPath(segments)}` : '';
   return `${b.code}${path}`;
 }
 

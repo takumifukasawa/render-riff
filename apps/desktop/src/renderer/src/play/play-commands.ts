@@ -4,9 +4,12 @@
  * its Play controller (it owns the state); the OUTPUT window (keys while it has focus) sends
  * `play.request` / `scene.restart` to its engine service, which passes them on to the editor.
  * MIDI triggers: `play.*` / `scene.restart` (host/play-triggers.ts, host/scene-restart.ts).
+ *
+ * AI02: registered at window level (editor-main.tsx / output-main.tsx) for the page's life.
+ * `play.standalone` shows the output window: effect `output` (refused from the external API).
  */
 import { useSyncExternalStore } from 'react';
-import { useCommand } from '../commands/window-commands';
+import { registerCommands, type Command, type CommandRegistry } from '../commands/registry';
 import { getEngineClient } from '../host/engine-client';
 import { SCENE_RESTART_DESCRIPTION } from '../ui/restart-commands';
 import { runPlayController, subscribePlayController } from './play-controller';
@@ -44,25 +47,49 @@ export function usePlayState(): PlayState {
   );
 }
 
-/** EDITOR: the four commands, through the Play controller. */
-export function usePlayCommands(): void {
+/** The four commands with `run(action)` behind them (literal ids: keymap.test.ts finds them). */
+function playCommands(
+  run: (a: PlayAction) => () => unknown,
+  stopEnabled?: () => boolean,
+): Command[] {
+  return [
+    { id: 'play.toggle', title: PLAY_TITLES.toggle, run: run('toggle') },
+    {
+      id: 'play.standalone',
+      title: PLAY_TITLES.standalone,
+      run: run('standalone'),
+      effects: ['output'],
+    },
+    {
+      id: 'play.stop',
+      title: PLAY_TITLES.stop,
+      run: run('stop'),
+      ...(stopEnabled ? { enabled: stopEnabled, disabledReason: 'Not playing' } : {}),
+    },
+    { id: 'scene.restart', title: PLAY_TITLES.restart, run: run('restart') },
+  ];
+}
+
+/** EDITOR: the four commands, through the Play controller. Returns the unregister function. */
+export function registerPlayCommands(reg: CommandRegistry): () => void {
   const c = getPlayController();
-  const run = (a: PlayAction) => () => void runPlayController(c, a);
-  // literal ids: keymap.test.ts finds each keyed command's registration
-  useCommand('play.toggle', PLAY_TITLES.toggle, run('toggle'));
-  useCommand('play.standalone', PLAY_TITLES.standalone, run('standalone'));
-  useCommand('play.stop', PLAY_TITLES.stop, run('stop'), () => isPlaying(c.state));
-  useCommand('scene.restart', PLAY_TITLES.restart, run('restart'));
+  return registerCommands(
+    reg,
+    playCommands(
+      (a) => () => ({ playing: isPlaying(runPlayController(c, a)) }),
+      () => isPlaying(c.state),
+    ),
+  );
 }
 
 /** OUTPUT window: the same commands, passed on to the editor (`scene.restart` as before). */
-export function useOutputPlayCommands(): void {
-  const send = (a: PlayAction) => () =>
-    void getEngineClient().send(
-      a === 'restart' ? { type: 'scene.restart' } : { type: 'play.request', action: a },
-    );
-  useCommand('play.toggle', PLAY_TITLES.toggle, send('toggle'));
-  useCommand('play.standalone', PLAY_TITLES.standalone, send('standalone'));
-  useCommand('play.stop', PLAY_TITLES.stop, send('stop'));
-  useCommand('scene.restart', PLAY_TITLES.restart, send('restart'));
+export function registerOutputPlayCommands(reg: CommandRegistry): () => void {
+  return registerCommands(
+    reg,
+    playCommands((a) => () => {
+      getEngineClient().send(
+        a === 'restart' ? { type: 'scene.restart' } : { type: 'play.request', action: a },
+      );
+    }),
+  );
 }

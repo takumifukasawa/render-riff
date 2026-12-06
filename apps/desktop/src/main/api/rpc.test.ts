@@ -112,14 +112,14 @@ describe('API session: JSON-RPC errors (AI01, decision 0021 B)', () => {
 
   it('stable codes travel in error.data.code with their extra fields', async () => {
     const t = await authed(async () => {
-      throw createApiError('invalid', 'bad op', { path: '/ops/0' });
+      throw createApiError('invalid', 'bad op', { path: ['ops', 0] });
     });
     await execLineApiSession(t.session, req(5, 'scene.apply'));
     expect(t.out).toEqual([
       {
         jsonrpc: '2.0',
         id: 5,
-        error: { code: -32602, message: 'bad op', data: { code: 'invalid', path: '/ops/0' } },
+        error: { code: -32602, message: 'bad op', data: { code: 'invalid', path: ['ops', 0] } },
       },
     ]);
   });

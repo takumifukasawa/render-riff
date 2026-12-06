@@ -13,6 +13,9 @@ export const AUTOSHOW = import.meta.env['VITE_CAPTURE_DEBUG_AUTOSHOW'] === '1';
 export function useDebugViewToggle(): [boolean, () => void] {
   const open = useEngineEvent('captureDebug.open')?.open ?? AUTOSHOW;
   const toggle = useCallback(() => getEngineClient().send({ type: 'captureDebug.toggle' }), []);
-  useCommand('captureDebug.toggle', 'Capture debug view', toggle);
+  // AI02: drawn over the output window's picture: effect `output` (refused from the external API)
+  useCommand('captureDebug.toggle', 'Capture debug view', toggle, undefined, {
+    effects: ['output'],
+  });
   return [open, toggle];
 }

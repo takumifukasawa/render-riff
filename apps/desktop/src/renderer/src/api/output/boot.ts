@@ -7,6 +7,8 @@
 import { API_INTERNAL } from '../../../../shared/api/methods-core';
 import { DOCUMENT_INTERNAL } from '../../../../shared/api/methods-document';
 import type { ControlApi } from '../../../../shared/preload-api';
+import { getWindowCommands } from '../../commands/window-commands';
+import { registerCommandApiHandlers } from '../commands-api';
 import {
   connectApiHandlerRegistry,
   createApiHandlerRegistry,
@@ -37,6 +39,7 @@ export function bootOutputApi(
   booted = true;
   const reg = getOutputApiRegistry();
   registerApiHandler(reg, API_INTERNAL.outputStatus, () => outputStatusPart(status));
+  registerCommandApiHandlers(reg, getWindowCommands(), 'output'); // AI02 commands.list / run
   registerApiHandler(reg, DOCUMENT_INTERNAL.sceneGetRuntime, () =>
     sceneGetRuntime(doc.mirror(), status.playing()),
   );
