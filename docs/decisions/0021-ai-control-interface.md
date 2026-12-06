@@ -38,7 +38,8 @@ Today:
 - `scene.get {layer: authored | runtime}`: authored from the editor document, runtime from the output's mirror.
 - `scene.apply {ops, label}`: one transaction = one undo step, the same validation as the inspector; result `{seq}`; refused with `busy` during a drag (returned, not only logged); during Play the result says `discardedOnStop: true`.
 - `selection.get`.
-- `console.read {after?: id, level?}` -> lines + `dropped` when the cursor fell out of the 500-line window.
+- `console.read {after?: id, level?}` -> lines + `dropped` when the cursor fell out of the 500-line window. `level` is a minimum severity. `console.read` itself is not logged to the Console (a polling reader would fill the window with its own lines; AI03).
+- Cap refusals use code `invalid` with `data.refusal` (e.g. `sdf-map-cap`) and `data.detail` (AI03).
 - `diagnostics.get`: structured errors per function (function id, file, line, col, message, stage).
 - `capture {target: game | scene | editorWindow, width?, height?, afterSeq?}`: `game` / `scene` read back the engine's frame on the output side; `editorWindow` uses `capturePage` (UI checks). PNG written to `<temp>/render-riff/captures/` (outside the project: no watcher / git noise; capped count), path returned; optional `inline: true` (base64).
 - Not in the slice: `selection.set`, function apply through the API (the AI edits files; the watcher applies; `diagnostics.get` reports), Frame Debugger data, MIDI, subscriptions.
