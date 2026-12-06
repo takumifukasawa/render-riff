@@ -12,7 +12,12 @@ export function createRpcError(code: string, message: string, data: Record<strin
 }
 
 export function isRpcError(e: unknown): e is RpcError {
-  return e instanceof Error && typeof (e as { code?: unknown }).code === 'string';
+  // Node system errors also carry a string `code` (ENOENT, ECONNREFUSED): RPC errors carry `data`
+  return (
+    e instanceof Error &&
+    typeof (e as { code?: unknown }).code === 'string' &&
+    typeof (e as { data?: unknown }).data === 'object'
+  );
 }
 
 export type HelloResult = {
@@ -81,7 +86,8 @@ export function openRpc(socketPath: string): Promise<RpcClient> {
 }
 
 export function callRpc(c: RpcClient, method: string, params?: unknown): Promise<unknown> {
-  if (c.closed) return Promise.reject(createRpcError('internal', 'connection to the app closed'));
+  // `notSent`: nothing was written, so the app cannot have run the call (safe to resend)
+  if (c.closed) return Promise.reject(createRpcError('notSent', 'connection to the app closed'));
   return new Promise((resolve, reject) => {
     const id = c.next++;
     c.pending.set(id, { resolve, reject });
