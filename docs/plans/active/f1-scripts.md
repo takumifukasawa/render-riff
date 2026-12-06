@@ -1,0 +1,190 @@
+# F1 Scripts
+
+- Started: 2026-12-06
+- State: designed (decision 0022 adopted 2026-12-06); next: slice A
+- Related: decisions/0022 (the design), plans/active/stage5-roadmap.md (F1, F2, F5, X1, X2), decisions 0011 #12 (time), 0014 (layers, ops), 0015 (components, extensions, P404 Play / Stop), 0021 (AI API)
+
+## Goal
+
+Users write behaviour as TypeScript component types in `scripts/` with an outside editor, attach them to entities like built-in components, tune their props in the inspector while running, and reach other components, VFX and plugin inputs (iPhone, MIDI) through typed modules. Built-in Orbit / Follow run on the same runner. Scripts run in Play only, never rewrite the saved scene (except "keep this value"), and code changes apply on Restart.
+
+## Acceptance criteria
+
+- [ ] Existing scenes load (migrated to the component list) and Orbit / Follow behave as before on the new runner (existing e2e unchanged).
+- [ ] A user writes `scripts/spin.ts`, adds the Spin component from the inspector, Play moves the entity; a props edit in the inspector takes effect at once; Stop restores the authored pose; "keep this value" bakes a chosen value.
+- [ ] VS Code shows type errors for a wrong prop, a missing script import and a disabled plugin import (generated `.render-riff/types/` + `tsconfig.json`); the same errors appear at Play in `diagnostics.get` (stage `Script`, file / line / col) and the Console.
+- [ ] Use case 1: MIDI (debug keymap virtual device) / params drive motion.
+- [ ] Use case 2: a script drives another component through `ref(Orbit)` and fires a VFX burst.
+- [ ] Use case 3: a script reads the iPhone pose (`render-riff/iphone`) and moves another entity (fake sender in e2e).
+- [ ] A throwing script disables only its instance; a hung output is recovered by the watchdog without scripts; the trust prompt appears once per project per machine.
+- [ ] `scene.get {layer: 'live'}`, `scripts.status`, `project.writeTypes` work through the MCP bridge.
+- [ ] `harness check --since auto` passes; `--full` before push. No focus steal (`scripts/frontmost-watch.sh` around the e2e).
+
+## Tasks (in dependency order)
+
+Slice A: foundation, no user code
+
+| # | Task | State | Notes |
+|---|---|---|---|
+| SA01 | Scene v5: components as a list `[{id, type, data}]`, migration v4 -> v5, validation, ops address list items by id; editor (inspector, hierarchy, Add menu), API schema follow | todo | `ops.ts` `set` replaces array elements only (Fable): add id addressing |
+| SA02 | `defineComponent` / `defineModule` + module registry (enabled state, dependencies) in `packages/scene`, replacing `behaviour.ts`; props schema builders (`number()`, `ref()`, ...), `events` reserved | todo | pure + unit tests |
+| SA03 | Runner: stages, systems with `order`, frame order of 0022 B on `HostFrame` (`time`, `dt`, `steps`, `fixedDt`); `ctx.time / dt / fixedDt / timeline.time`, seeded `ctx.random` reset by Restart; per-instance exception isolation; Play only | todo | timeline stages are no-ops until F2 |
+| SA04 | Override patch (`effective = authored ⊕ patch` in `packages/scene`), per-frame effective values for transforms and actor data (mesh / light / SDF, today only cameras), cleared on Stop / Restart; inspector "Driven by script" + ghost; script wins over a Play gizmo drag | todo | |
+| SA05 | Access API: `getComponent / getComponents / findEntity / getChildren`, `ref()` resolution, Animatable props read every frame | todo | |
+| SA06 | Orbit / Follow rewritten with `defineComponent` on the runner; hand-written code leaves `scene-cameras.ts` | todo | e2e for Orbit / Follow unchanged |
+| SA07 | "Keep this value": choose values during Play, written to the authored scene on Stop (command + inspector action + API) | todo | |
+| SA08 | API: `scene.get {layer: 'live'}` | todo | |
+
+Slice B: user scripts
+
+| # | Task | State | Notes |
+|---|---|---|---|
+| SB01 | Spike: privileged scheme + CORS, CSP of the shared `index.html`, generation in the path, specifier rewriting, `stripTypeScriptTypes` in main; record the result | todo | gate for SB02 |
+| SB02 | Loader: `project` module from `scripts/**` (recursive watch), import at Play / Restart, Edit import for the props schema only, "changed: Restart to apply", load / syntax / disabled-plugin diagnostics | todo | |
+| SB03 | Props schema to the editor; inspector controls for props, `ref()` pickers filtered by component; Add Component lists project components; missing file / type shown like Missing | todo | |
+| SB04 | Types: `.render-riff/types/*.d.ts` (core + enabled modules), `tsconfig.json` when absent, gitignore hint, `project.writeTypes`; rewritten on open / plugin change | todo | |
+| SB05 | Safety: main-side watchdog (reload without scripts), crash-loop breaker, Panic Safe stops scripts, trust prompt (lists the output preload powers), output reload restarts scripts fresh | todo | |
+| SB06 | Diagnostics stage `Script`, Console lines, `scripts.status`; inspector "Open in editor" | todo | |
+
+Slice C: plugins
+
+| # | Task | State | Notes |
+|---|---|---|---|
+| SC01 | iPhone plugin module: `iphoneCamera` driving as a behaviour of the iphone module, `render-riff/iphone` exports (pose, ...), disabled handling | todo | |
+| SC02 | MIDI plugin module: `render-riff/midi` (CC values, note events); panel / mapping UI unchanged | todo | |
+| SC03 | MIDI debug keymap: virtual device in the editor and dev builds (Game view focus), keymap JSON in the MIDI plugin settings, on / off in the MIDI panel (off by default) | todo | |
+| SC04 | Module list with dependencies (read-only) and the enabled state in `project.json` (hand-edited until F5's toggle UI) | todo | |
+| SC05 | Demo scene in `sketches/` + e2e for the three use cases | todo | |
+
+Slice D: spawn (decided after A-C are tried)
+
+| # | Task | State | Notes |
+|---|---|---|---|
+| SD01 | spawn / destroy / prefabs; runtime-layer ownership moves to the output (Fable: snapshots, `seq`, `beginPlay` / `endPlay`, `play.link` carry it today) | todo | maybe its own plan |
+
+## Facts for implementers (verified 2026-12-06, Fable review)
+
+- One `renderer/index.html` with a static CSP `<meta>` serves both windows; no custom protocol exists; windows are `sandbox: true`; origin `http://localhost` (dev) / `file://` (packaged): `import()` of a custom scheme is a cross-origin module fetch (privileged scheme registered before ready: standard, secure, corsEnabled; JS MIME; CORS header).
+- Bare `'render-riff'` cannot resolve under this CSP (no import map): main rewrites specifiers (`'render-riff/x'` -> the API module URL, `./util` -> `./util.ts`), shifting columns on that line only. Use a generation in the path, not `?v=`.
+- The project watcher is per directory + file and reloads editor text only; `scripts/**` needs a recursive watch.
+- The editor owns both scene layers today (snapshots carry `runtime`, one `seq`, `beginPlay` / `endPlay` / `adoptPlaySceneDoc`, `play.link`); only camera poses are output-local; lights / systems repack on `mirror.revision` only.
+- Q118 output reload keeps params only.
+- `stripTypeScriptTypes` (Node 24 in Electron 45) keeps positions; erasable syntax only.
+- Time: `host/time-skipper.ts` (update side), `host/time-accumulator.ts` (fixed side, 1/120 s, max 2 steps), `HostFrame` in `host/render-host.ts`.
+- MIDI: `renderer/src/midi/` (output-window singleton -> `midi[16]` uniform, slot -> param bindings, `midi.state`), permission `main/midi-permission.ts`.
+
+## Progress log
+
+- 2026-12-06: design draft, Fable review, grilling rounds 1-10; decision 0022 adopted.
+
+## Open questions
+
+None blocking slice A. Later: in-app editor, hot reload (revisit after use), audio plugins, F2 / F5 items listed in 0022 "Consequences".
+
+## Decision log
+
+- 2026-12-06 grilling round 1 (user: all ok, as recommended): Q1 two slices (slice 1 = load / run / props / hot reload / overrides of existing entities; slice 2 = spawn / destroy + runtime-layer ownership, MIDI / capture inputs, Animatable props). Q2 same realm + main-side watchdog in slice 1. Q3 script wins over a Play-time gizmo drag (ghost + "Driven by script"). Q4 modules are imported in Edit too to publish the props schema (top-level code runs in Edit). Q5 explicit apply by default (Code tab key, `editor.apply`), auto-reload on save as a setting. Q6 `ctx.state` is plain JSON, kept in the session store across output reload and hot reload. Q7 strip-types (no enum / namespace / parameter properties), `.d.ts` for VS Code, no in-app type check, no npm, relative imports; protocol / CSP / CORS spike first. Q8 one prompt the first time a project's scripts run on this machine. Q9 Orbit / Follow stay built-in.
+- 2026-12-06: the user asked to re-define the scope of what scripts can do from the start before going further (round 2). The round-1 answers stand unless the scope changes them.
+
+### 2026-12-06 user's principles for scripts (round 2, brainstorm; not yet decisions)
+
+- Scripts are written in an outside editor (VS Code etc.). Editing inside the app would be nice but is undecided.
+- No hot reload of script code while running (scripts get complicated; VFX may want it). But a property edited in the inspector must take effect while running.
+- The lifecycle follows actors / components: update and fixedUpdate (physics step) are separate, like the existing `behaviour.ts` (start / fixedUpdate / update).
+- A script can reach other components and VFX (the PaleGL actor + component structure).
+- Aside: UE6 drops Blueprint for Verse, so being AI-friendly (text) matters a lot; how material / Niagara-like graphs fit is an open swing-back question (F4).
+
+Facts checked: `behaviour.ts` has start / fixedUpdate / update keyed by actor or component type, but the app runs none of it; no physics engine in the app (correction, round 9: a fixed-step loop DOES exist, see round 9); Orbit / Follow are components whose per-frame code is hand-written in `scene-cameras.ts`.
+
+### 2026-12-06 round 2 answers (user)
+
+- Q13 (a): a script defines a component type (id declared in the script, not the file name); built-in Orbit / Follow move onto the same runner. Plugins should use a real module / namespace system (like UE5 modules): which APIs exist depends on which plugins are enabled, and that must be visible. This may make an in-app editor more important (open: how hard it is to give VS Code the same view).
+- Q14 ok: one component type per file (default export); shared code under e.g. `scripts/lib/`, relative imports.
+- Q15 ok (c): Play edits are dropped on Stop by default; a "keep this value" action bakes chosen values (props or anything else).
+- Q16 ok: no physics engine in F1. But plugging in an own engine or any physics engine is a likely use case: that is what the fixed step is for.
+- Q17 ok: onEnable / start / fixedUpdate / update / built-in / lateUpdate / onDisable / onDestroy; no awake (UE has none; clearer without).
+- Q18 open: the user remembers getActor / getComponent-like methods. Fact: render-riff has none; PaleGL has `getActorComponent` (returns the first component, ignores the type), `findActorByName`, `findActorInSceneByName`; PaleGL lifecycle = start / fixedUpdate / beforeUpdate / update / lastUpdate (+ processPropertyBinder, postProcessTimeline), no awake.
+- Q19 open: tied to the module question in Q13.
+- Q20: forget Q10-Q12 for now; ask again later.
+
+### 2026-12-06 round 3 answers (user)
+
+- Q21 ok: modules by import path (`render-riff`, `render-riff/vfx`, `render-riff/ext/<plugin>`); a disabled plugin = a type error in VS Code + a diagnostic at Play.
+- Q22 asked: is ignoring `.render-riff/types/` safe? (answered in round 4)
+- Q23: external editor, but errors must really show there, including references to scripts the user added.
+- Q24 ok (getComponent / findEntity / getChildren), but propose a better shape if there is one.
+- Q25: changing the actor / component mechanism is allowed. The physics engine only runs in fixedUpdate; actors / components do not depend on which physics engine it is.
+- Q26: left to Claude; fewer lifecycle stages are clearer. Fact (PaleGL `core/engine.ts`): beforeUpdate / lastUpdate exist at engine level (global hooks around the actor traversal); lastUpdate also per actor, after every update and before the transform update (camera follow).
+- Q27 ok: project `scripts/` is the `project` module, same shape as a plugin; F1 builds `project` + built-in modules; loading outside plugins comes with F5.
+
+### 2026-12-06 round 4 answers (user)
+
+- Q22: answered: ignore is fine (types depend only on app version + enabled plugins; rewritten on open; an API call can write them too).
+- Q28: likes `getComponent<T>`-style or `getComponent(self.entity, Spin)` with inference (TS assumed). (round 5: generics are erased at run time, so a value argument is needed.)
+- Q29 ok: `ref(Entity)` / `ref(<component>)` props.
+- Q30: unsure whether two of the same script are needed, but better to assume yes (UE5 allows several components; there they form a hierarchy).
+- Q31: too many before / late stages? but maybe unavoidable; PaleGL may depend on them.
+- Q32 ok: Orbit / Follow rewritten with `defineComponent`. Moving iPhone camera driving now (not F5) may be worth it: a clear cut of an existing plugin, and another use case.
+
+### 2026-12-06 round 5 answers (user)
+
+- Q33 ok: `getComponent(e, Spin)` (inferred) is the main form; `getComponents(e, Spin)` returns all.
+- Q34 ok: components are a flat list per entity; hierarchy stays on entities (UE's "child actor" idea).
+- Q35 ok: module systems name an entity stage + `order: 'before' | 'after'`; lateUpdate stays.
+- Q36 ok: iPhone becomes the first plugin module in F1 (camera driving as an `iphoneCamera` behaviour, `render-riff/ext/iphone`, disabled = no types + Play diagnostic); toggle UI and outside plugins stay in F5. Another easy plugin trial is welcome if one exists.
+- Q37 ok: inputs as modules; the user reads them as more or less plugins (iPhone especially).
+
+Facts (2026-12-06, for Q37 / Q36): MIDI input exists and runs in the output window (`renderer/src/midi/`: Web MIDI singleton -> `midi[16]` uniform, slot -> param bindings, `midi.state` to the editor's MIDI panel; permission in `main/midi-permission.ts`). Audio input does not exist: the `audio[8]` uniform is always 0 (spec stage 1 note). VFX is `packages/vfx`.
+
+### 2026-12-06 round 6 answers (user)
+
+- Q38: asked why iPhone sat under `ext/` (answered in round 7: no strong reason; decision 0015 calls inputs "Extensions" and the code lives in `renderer/src/extensions/iphone`).
+- Q39 ok: MIDI becomes the second plugin module in F1 (`render-riff/midi`, CC values + note events; panel / mapping UI unchanged). FFT / audio analysis will be a plugin of its own later.
+- Q40 ok: a save during Play changes nothing until Restart / next Play ("changed: Restart to apply"); a save in Edit re-imports for the props schema only.
+- Q41 ok: round-1 Q2 / Q3 / Q7 / Q8 stand; Q5 / Q6 withdrawn (Restart resets state).
+- Q42 ok, plus: MIDI wants a debug keymap (keyboard -> MIDI CC / notes, to test without hardware). Fact: none exists in `renderer/src/midi/`.
+
+### 2026-12-06 round 7 answers (user)
+
+- Q43 ok: `render-riff/<name>` is reserved for modules shipped with the app (core, built-in modules, built-in plugins: `render-riff/iphone`, `render-riff/midi`); outside plugins (F5+) import under their own name (`@someone/foo`).
+- Q44: the MIDI debug keymap should work in the editor and in dev builds (a development aid, not a performance feature).
+- Q45 ok: `render-riff/audio-in` + `render-riff/audio-fft` (depends on audio-in) reserved, built after F1; module definitions carry dependencies from F1, and dependencies between plugins must be easy to see (fft requires audio-in).
+
+(The scope summary drafted here is now decision 0022.)
+
+### 2026-12-06 round 8 (user asked what a slice is; timeline: time-dependent things should follow the timeline, as in the user's megademo)
+
+Facts from the megademo (`SESSIONS2025/SESSIONS2025Dev`, PaleGL `Player/player.ts`, `Marionetter/`):
+- Timeline time comes from the sound's current time while it plays (else accumulated deltaTime), snapped to 1/60 and clamped; seek and loop set it directly.
+- In the engine's beforeUpdate, `marionetterTimeline.execute({time})` sets actor values from the time (absolute, so seeking works), then the actor updates run.
+- Components receive timeline values through `onProcessPropertyBinder(actor, model, key, value)` (e.g. `createTimelineMaterialPropertyBinderController('uPrimaryColor', 'pc')` writes a uniform) and the time through `onPostProcessTimeline(actor, model, timelineTime)`; shaders get `timelineTime` / `timelineDeltaTime` uniforms.
+- So time-dependent behaviour is a function of timeline time (seekable); free-running update logic is the exception.
+
+### 2026-12-06 round 8 answers (user)
+
+- Q46 ok: slices A (foundation, no user code) / B (user scripts) / C (iPhone + MIDI plugins) / D (spawn / destroy, decided after A-C).
+- Q48: the user remembers time already being split in two.
+- Q49 / Q50: features equal to the existing (megademo / PaleGL) timeline mechanisms are needed.
+- Q51 ok: `onSeek` is needed.
+
+Facts (round 9): the output's render host already has both Unity-style sides (decision 0011 #12): `TimeSkipper` (update side: `HostFrame.time` = real seconds since the first tick, reset by C403 Restart, `dt`) and `TimeAccumulator` (fixedUpdate side: `fixedDt` 1/120 s, at most 2 steps a frame, vsync snap; VFX lanes / field / free particles step on it). `HostFrame` carries `time, dt, steps, fixedDt, simDt`. No timeline clock exists; the Timeline panel id exists in `shared/panels.ts` as a placeholder.
+
+### 2026-12-06 round 9 answers (user)
+
+- Q52 ok (`ctx.time` / `ctx.dt` = HostFrame, `ctx.fixedDt` = TimeAccumulator, `ctx.timeline.time` named in F1, real in F2); asked how UE5 does it.
+- Q53: unsure whether onTimeline should come after fixedUpdate.
+- Q54: the megademo exported Unity Timeline to JSON (Marionetter). Facts (`Marionetter/types/index.ts`, `timeline.ts`): tracks = Animation, LightControl, ActivationControl, Marker (signal emitters: name + time), ObjectMoveAndLookAt; animation curves with known names set transform / FOV / base color, any other property name (e.g. `pc`, `foo.r`) is collected and handed to components as key / value (`processActorPropertyBinder`). The key / value binder exists because Unity exports field names without web-side types.
+
+### 2026-12-06 round 10 answers (user)
+
+- Q55 ok: timeline evaluation (writes props / params) and `onTimeline` run before fixedUpdate, like UE5 Sequencer and the megademo; only when the scene has a timeline. Making a timeline-written transform win over scripts is an F2 rule.
+- Q56 ok: timeline events call component functions declared in `defineComponent({events: {...}})`; built in F2, the `events` field reserved in F1.
+- Q57: no more Unity Timeline exporting. The Marionetter JSON is fairly general, so F2's timeline format should fit its shape where it is general (tracks: animation curves by property name, activation, light, markers / signal emitters; property names map to component props). Note for F2: X2 wants readable long keys, Marionetter shortens them (`NeedsShorten`), so fit the structure, not the short keys.
+
+Scope summary additions (rounds 8-10):
+- Clocks: `ctx.time` / `ctx.dt` (render host TimeSkipper), `ctx.fixedDt` (TimeAccumulator, 1/120 s), `ctx.timeline.time` (named in F1; until F2 equal to `ctx.time`).
+- Lifecycle stages reserved for F2: `onTimeline(self, t)` (after the timeline writes values, before fixedUpdate, also while scrubbing in Edit), `onSeek(self, t)`, `events`.
+- Frame (with a timeline): update-before systems -> timeline evaluation -> onTimeline -> (fixedUpdate systems / entities)x0..n -> update -> built-in -> lateUpdate -> transforms -> render.
+- Props are Animatable (params-bindable) in F1, reachable by name from an outside timeline format.
+
+- 2026-12-06 Q58 ok: shared understanding reached; decision 0022 written, plan rewritten as tasks.

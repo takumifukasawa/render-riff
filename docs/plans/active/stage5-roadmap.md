@@ -1,7 +1,7 @@
 # Stage 5 roadmap: features after stage 4
 
 - Started: 2026-12-06
-- State: in progress (F7 minimal slice done 2026-12-06: decision 0021, plan completed/f7-ai-control.md, tried out through MCP; next F1 scripts)
+- State: in progress (F7 done 2026-12-06: decision 0021, plan completed/f7-ai-control.md; F1 designed 2026-12-06: decision 0022, plan active/f1-scripts.md; next F1 slice A)
 - Related: spec/lidar-livecoding.md "段階5", decisions/0007, 0008, 0014 (Q33), 0015 (Q55, Q72-Q75)
 
 This is the umbrella list. Each feature gets its own design round (grilling -> decision -> its own plan in `active/`) before implementation, like stage 4.
@@ -14,8 +14,8 @@ The editor covers the user's production loop: scripted behaviour, timeline, node
 
 | # | Feature | Notes | Source |
 |---|---|---|---|
-| F1 | Scripts | Script component, `scripts/<name>.ts`, hot reload, runs on the output side, writes only the runtime layer (draft in 0015). Runtime create / destroy and prefabs follow from it | 0015 Q55 |
-| F2 | Timeline (E5) | Timeline asset per scene (0014 Q33). Split of roles with scripts to be designed | spec 段階5 |
+| F1 | Scripts | Designed in 0022: a script is a user-defined component type (`scripts/<name>.ts`), modules / plugins by import path (iPhone, MIDI become plugins), lifecycle + systems, no hot reload, Play only. Spawn / prefabs in slice D | 0015 Q55, 0022 |
+| F2 | Timeline (E5) | Timeline asset per scene (0014 Q33). From 0022: timeline clock (sound position), tracks write props / params by name before fixedUpdate, `onTimeline` / `onSeek` / event tracks; Marionetter JSON shape as a reference | spec 段階5 |
 | F3 | Render graph view (E3) | Show passes and resources of the graph; Frame Debugger already shows one frame per pass | spec 段階5 |
 | F4 | Node graph (E4) | Niagara-like VFX graph and material graph (0008) | spec 段階5 |
 | F5 | Control from the iPhone | Mac -> iPhone control channel; lanes, Throttle, presets from the iPhone screen like Rcam4; designed together with extensions (0007) | spec 段階3 out of scope |
@@ -70,6 +70,7 @@ Filled in per feature by its own plan.
 - 2026-12-06: F7 designed (0021 adopted), plan f7-ai-control.md.
 - 2026-12-06: F7 slice done (AI01-AI06 + review fixes R701-R704), not pushed.
 - 2026-12-06: F7 tried out through `.mcp.json` (one diagnostics-position bug fixed, c9bc8ff); plan moved to completed/.
+- 2026-12-06: F1 designed (grilling rounds 1-10, scope re-defined from the user's principles), 0022 adopted, plan f1-scripts.md (slices A-D).
 
 ## Open questions
 

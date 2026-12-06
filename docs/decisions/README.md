@@ -24,6 +24,7 @@
 | [0019](0019-orchestrator-light-recheck.md) | The orchestrator does not re-run the implementer's full task check (fast checks only on an unchanged commit; --full before push) | adopted | 2026-12-05 |
 | [0020](0020-game-view-resolution.md) | Game view: aspect / resolution menu (Free Aspect, fixed, iPhone kept) and scale slider, preview only (the real output keeps its size) | adopted | 2026-12-05 |
 | [0021](0021-ai-control-interface.md) | AI / external control interface (F7 slice: socket in main + routing, JSON-RPC, MCP bridge) and AI-friendly data formats | adopted | 2026-12-06 |
+| [0022](0022-scripts-components-modules.md) | F1 Scripts: scripts are user-defined component types (component list per entity), modules / plugins by import path, lifecycle + systems, no hot reload | adopted | 2026-12-06 |
 
 ## テンプレート
 
