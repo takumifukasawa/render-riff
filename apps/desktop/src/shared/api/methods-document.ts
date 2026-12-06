@@ -59,8 +59,10 @@ export type ConsoleReadResult = {
 export type GlslDiagnostic = {
   /** The editable function (`free-particles.acceleration`, `vfx.pointcloud.update`, ...). */
   function: string;
-  /** Project-relative file, e.g. `sketches/default/acceleration.glsl`. */
+  /** The compiler's label of the file, e.g. `sketches/default/acceleration.glsl` (not a real path: see `path`). */
   file: string;
+  /** R704: the absolute path of that file (open it, edit it); `file` is the label only. */
+  path: string;
   /** 1-based; null when the compiler gave no position in the user's code. */
   line: number | null;
   col: number | null;
@@ -232,7 +234,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'diagnostics.get',
     target: 'editor',
     summary:
-      'Structured GLSL errors per editable function (function, file, line, col, message, stage).',
+      'Structured GLSL errors per editable function (function, file, path, line, col, message, stage).',
     params: { type: 'object', properties: {}, additionalProperties: false },
     result: {
       type: 'object',
@@ -242,10 +244,11 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
           type: 'array',
           items: {
             type: 'object',
-            required: ['function', 'file', 'line', 'col', 'message', 'stage'],
+            required: ['function', 'file', 'path', 'line', 'col', 'message', 'stage'],
             properties: {
               function: { type: 'string' },
               file: { type: 'string' },
+              path: { type: 'string' },
               line: { type: ['integer', 'null'] },
               col: { type: ['integer', 'null'] },
               message: { type: 'string' },

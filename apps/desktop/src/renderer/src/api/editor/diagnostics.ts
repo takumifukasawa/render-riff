@@ -25,15 +25,31 @@ export function lineColAt(text: string, at: number): { line: number; col: number
   return { line, col: end - lineStart + 1 };
 }
 
+/**
+ * The absolute path of a compiler label (`sketches/<sketch>/<file>`, `/`-separated) under the
+ * project folder `root`: the folder IS the sketches root (`<root>/<sketch>/<file>`), so the
+ * label's `sketches/` is dropped. The folder's own separator is used; an unknown root or an
+ * absolute label stays as it is.
+ */
+export function absoluteFile(root: string | null, label: string): string {
+  if (root === null || label.startsWith('/') || /^[A-Za-z]:[\\/]/.test(label)) return label;
+  const file = label.replace(/^sketches\//, '');
+  const sep = root.includes('\\') && !root.includes('/') ? '\\' : '/';
+  const rel = sep === '/' ? file : file.replaceAll('/', sep);
+  return root.endsWith(sep) ? `${root}${rel}` : `${root}${sep}${rel}`;
+}
+
 export function toGlslDiagnostic(
   fn: string,
   d: EditorDiagnostic,
   text: string | null,
+  root: string | null = null,
 ): GlslDiagnostic {
   const pos = d.range && text !== null ? lineColAt(text, d.range.from) : null;
   return {
     function: fn,
     file: d.path,
+    path: absoluteFile(root, d.path),
     line: pos?.line ?? null,
     col: pos?.col ?? null,
     message: d.message,
@@ -45,6 +61,7 @@ export function toGlslDiagnostic(
 export function diagnosticsGet(
   registry: FunctionRegistry | null,
   sessions: FunctionSessions,
+  root: string | null = null,
 ): DiagnosticsGetResult {
   const ids = [...(registry?.fns.map((f) => f.id) ?? [])];
   for (const id of sessions.by.keys()) if (!ids.includes(id)) ids.push(id);
@@ -52,7 +69,7 @@ export function diagnosticsGet(
   for (const id of ids) {
     const text = textFunctionSessions(sessions, id);
     for (const d of diagnosticsFunctionSessions(sessions, id))
-      out.push(toGlslDiagnostic(id, d, text));
+      out.push(toGlslDiagnostic(id, d, text, root));
   }
   return { diagnostics: out };
 }

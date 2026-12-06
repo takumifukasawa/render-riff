@@ -27,7 +27,7 @@ import {
 import { createSceneSync, linkSceneSync } from '../scene/scene-sync';
 import { createSceneMirror, snapshotSceneMirror } from '../scene/scene-mirror';
 import { apiLog, consoleRead } from './editor/console';
-import { diagnosticsGet, lineColAt } from './editor/diagnostics';
+import { absoluteFile, diagnosticsGet, lineColAt } from './editor/diagnostics';
 import { selectionGet } from './editor/document';
 import { parseSceneApplyParams, sceneApply, sceneGetAuthored } from './editor/scene';
 import { sceneGetRuntime, appliedSceneSeq } from './output/scene';
@@ -343,11 +343,12 @@ describe('diagnostics.get (AI03)', () => {
       { path: 'sketches/default/b.glsl', stage: 'Pipeline', message: 'no position', range: null },
     ]);
     sessions.by.get('f.b')!.text = text;
-    expect(diagnosticsGet(registry, sessions)).toEqual({
+    expect(diagnosticsGet(registry, sessions, '/work/proj')).toEqual({
       diagnostics: [
         {
           function: 'f.b',
           file: 'sketches/default/b.glsl',
+          path: '/work/proj/default/b.glsl',
           line: 2,
           col: 10,
           message: 'unknown identifier nope',
@@ -356,6 +357,7 @@ describe('diagnostics.get (AI03)', () => {
         {
           function: 'f.b',
           file: 'sketches/default/b.glsl',
+          path: '/work/proj/default/b.glsl',
           line: null,
           col: null,
           message: 'no position',
@@ -363,6 +365,14 @@ describe('diagnostics.get (AI03)', () => {
         },
       ],
     });
+  });
+
+  it("absolute paths: the project folder + the file (the label's sketches/ is the folder itself), with the folder's own separator (R704)", () => {
+    expect(absoluteFile('/w/p', 'sketches/post/a.glsl')).toBe('/w/p/post/a.glsl');
+    expect(absoluteFile('/w/p/', 'sketches/post/a.glsl')).toBe('/w/p/post/a.glsl');
+    expect(absoluteFile('C:\\w\\p', 'sketches/post/a.glsl')).toBe('C:\\w\\p\\post\\a.glsl');
+    expect(absoluteFile(null, 'sketches/a.glsl')).toBe('sketches/a.glsl');
+    expect(absoluteFile('/w/p', '/already/abs.glsl')).toBe('/already/abs.glsl');
   });
 
   it('is empty when nothing failed, also before the registry exists', () => {

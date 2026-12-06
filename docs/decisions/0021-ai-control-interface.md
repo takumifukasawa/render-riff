@@ -28,7 +28,7 @@ Today:
 
 ### B. Protocol
 - **B1 (recommended)**: JSON-RPC 2.0, newline-delimited. Methods carry a JSON Schema for params / result. `rr.hello {token}` returns app version, API version and the method list as `name + schema hash`, so later features add methods without a version bump. Notifications (events) can be added later on the same wire.
-- **Errors**: stable codes in `error.data.code`: `busy`, `invalid` (+ `data.path`), `disabled` (+ reason), `unknownMethod`, `unknownCommand`, `noEditor` / `noOutput` (window reloading / crashed), `timeout`, `relaunching`. Added in AI01 (orchestrator, 2026-12-06): `unauthorized` (no / wrong token), `parse`, `invalidRequest`, `internal` (JSON-RPC framing / unexpected failures).
+- **Errors**: stable codes in `error.data.code`: `busy`, `invalid` (+ `data.path`), `disabled` (+ reason), `unknownMethod`, `unknownCommand`, `noEditor` / `noOutput` (window reloading / crashed), `timeout`, `relaunching` (reserved, not emitted: a `{relaunch: true}` answer is given only once the switch is going ahead, after which further calls end in `noEditor` / `noOutput` or a closed socket; R704). Added in AI01 (orchestrator, 2026-12-06): `unauthorized` (no / wrong token), `parse`, `invalidRequest`, `internal` (JSON-RPC framing / unexpected failures).
 - `data.path` is an array of segments rooted at params (numbers for indexes).
 - **Ordering**: a write returns a revision (`seq`); reads and captures accept `afterSeq` and wait until the output has rendered at least one frame with that revision. This gives the agent's loop "edit -> applied -> drawn -> capture" without sleeps.
 - B2 (rejected in the draft): expose `host/protocol.ts` messages directly. Internal, change often, bypass the document / undo.

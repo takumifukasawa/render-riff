@@ -11,6 +11,7 @@ import {
   isEnabledCommand,
   registerCommand,
   type Command,
+  type CommandSource,
   type CommandRegistry,
 } from './registry';
 
@@ -88,8 +89,8 @@ export function useKeymap(kind: WindowKind): void {
 export function useCommand(
   id: string,
   title: string,
-  run: (args?: unknown) => unknown,
-  enabled?: (args?: unknown) => boolean,
+  run: (args?: unknown, source?: CommandSource) => unknown,
+  enabled?: (args?: unknown, source?: CommandSource) => boolean,
   extra?: Pick<Command, 'args' | 'disabledReason' | 'effects'>,
 ): void {
   const latest = useRef({ run, enabled });
@@ -103,8 +104,8 @@ export function useCommand(
       registerCommand(getWindowCommands(), {
         id,
         title,
-        run: (args) => latest.current.run(args),
-        enabled: (args) => latest.current.enabled?.(args) ?? true,
+        run: (args, source) => latest.current.run(args, source),
+        enabled: (args, source) => latest.current.enabled?.(args, source) ?? true,
         ...extraLatest.current,
       }),
     [id, title],

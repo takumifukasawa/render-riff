@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { STAGE3_TOGGLE_LABEL } from '../../shared/stage3-toggle';
 import { CaptureControls } from './capture/CaptureControls';
 import type { EditorDiagnostic } from './editor/diagnostics';
+import { applyEditableFunction, onEditorApplyQueued } from './editor/apply-command';
 import { EditorView } from './editor/EditorView';
 import { ErrorStrip } from './editor/ErrorStrip';
 import { otherFailingFunctions } from './editor/error-strip-model';
@@ -147,7 +148,7 @@ function logApply(id: string, status: Parameters<typeof applyEntry>[1]): void {
 /** V02 (decision 0013 addendum): a keyed action's buttons run the same command as its key. */
 const runCommand = (id: string) => () => void execCommand(getWindowCommands(), id);
 
-/** AI02: `editor.apply` / `editor.save` take an optional `{ text }` (else the active text). */
+/** AI02: `editor.save` takes an optional `{ text }` (else the active text). */
 const EDITOR_TEXT_ARGS: CommandArgs = {
   schema: {
     type: 'object',
@@ -157,7 +158,7 @@ const EDITOR_TEXT_ARGS: CommandArgs = {
   optional: true,
 };
 
-/** `{ text }` of an editor command (`editor.apply` / `editor.save`), or null. */
+/** `{ text }` of `editor.save`, or null. */
 const textArg = (args: unknown): string | null => {
   const t = (args as { text?: unknown } | undefined)?.text;
   return typeof t === 'string' ? t : null;
@@ -279,36 +280,29 @@ export function App() {
 
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(noticeTimer.current), []);
-  const applyActive = useCallback(
-    async (fn: EditableFunction, text: string) => {
-      const r = await fn.apply(text);
-      if (r.status === 'queued') {
+  // `editor.apply` is a window-level command (editor/apply-command.ts); a queued apply (the target
+  // is not running) shows its note here
+  useEffect(
+    () =>
+      onEditorApplyQueued((fn) => {
         clearTimeout(noticeTimer.current);
         setFnNotice({
           kind: 'info',
           text: `${fn.label}: not running, applied when it starts (open the stage-3 view: ${STAGE3_TOGGLE_LABEL})`,
         });
         noticeTimer.current = setTimeout(() => setFnNotice(null), NOTICE_MS * 2);
-      } else if (r.diagnostics) {
-        setDiagnosticsFunctionSessions(sessions, fn.id, r.diagnostics);
-      }
-    },
+      }),
+    [],
+  );
+  const applyActive = useCallback(
+    (fn: EditableFunction, text: string) =>
+      void applyEditableFunction({ sessions: () => sessions }, fn, text),
     [sessions],
   );
 
   // Cmd/Ctrl+Enter / Cmd/Ctrl+S in the code editor (commands/keymap.ts, `when: 'editorFocus'`).
   // Without `{ text }`: the active function's current text.
   const commandText = (args: unknown) => textArg(args) ?? textFunctionSessions(sessions, active.id);
-  useCommand(
-    'editor.apply',
-    'Apply',
-    (args) => {
-      const text = commandText(args);
-      if (text !== null) void applyActive(active, text);
-    },
-    undefined,
-    { args: EDITOR_TEXT_ARGS },
-  );
   useCommand(
     'editor.save',
     'Save',

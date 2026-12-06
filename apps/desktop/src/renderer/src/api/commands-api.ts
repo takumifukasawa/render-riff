@@ -6,8 +6,11 @@
  * both pages' API registries (editor/boot.ts, output/boot.ts). Plain data + functions.
  *
  * Policy (0021 G): effect `output` is refused (`disabled`); effect `relaunch` is refused unless the
- * call says `allowRelaunch`, and then answers `{relaunch: true}` before the command runs, so the
- * answer leaves before the app relaunches.
+ * call says `allowRelaunch`. A relaunching command answers `{relaunch: true}` only once the switch
+ * is really going ahead (after its folder browser and questions; R704): it resolves
+ * `{relaunch: true}` itself, after waiting a moment so the answer leaves first. A cancelled switch
+ * answers a plain result (null), a failed one an error. `enabled` / `run` get source `api` (no
+ * focus: the focus-dependent checks do not apply).
  */
 import {
   API_COMMANDS_INTERNAL,
@@ -39,7 +42,7 @@ export function apiRefusal(cmd: Pick<Command, 'effects'>, allowRelaunch: boolean
 }
 
 export function commandInfo(cmd: Command, window: ApiCommandWindow): ApiCommandInfo {
-  const enabled = commandIsEnabled(cmd);
+  const enabled = commandIsEnabled(cmd, 'api');
   return {
     id: cmd.id,
     title: cmd.title,
@@ -71,21 +74,10 @@ export function jsonResult(v: unknown): unknown {
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-export type CommandRunDeps = {
-  /** Runs `fn` after the answer has left (the relaunch path); default: a short timer. */
-  later?: (fn: () => void) => void;
-};
-
-/** How long a relaunch command waits after its answer went out. */
-export const RELAUNCH_RUN_DELAY_MS = 50;
-
-const defaultLater = (fn: () => void) => void setTimeout(fn, RELAUNCH_RUN_DELAY_MS);
-
 /** `commands.run.window`: rejects with ApiErrors (unknownCommand, disabled + reason, invalid + path). */
 export async function runCommandFromApi(
   reg: CommandRegistry,
   params: unknown,
-  deps: CommandRunDeps = {},
 ): Promise<WindowCommandRunResult> {
   if (!isRecord(params) || typeof params['id'] !== 'string')
     throw createApiError('invalid', 'expected {id, args?, allowRelaunch}', { path: ['id'] });
@@ -99,21 +91,16 @@ export async function runCommandFromApi(
     throw createApiError('invalid', `${p.id}: args ${problem.message}`, {
       path: ['args', ...problem.path],
     });
-  if (cmd.enabled && !cmd.enabled(p.args)) {
+  if (cmd.enabled && !cmd.enabled(p.args, 'api')) {
     const reason = disabledReasonOf(cmd);
     throw createApiError('disabled', `${p.id}: ${reason}`, { reason });
   }
-  if (cmd.effects?.includes('relaunch')) {
-    // the answer goes out first: the switch flow relaunches the app (0021 C)
-    (deps.later ?? defaultLater)(() => {
-      // a failed switch reports itself (Console line, the editor's notice)
-      void Promise.resolve()
-        .then(() => cmd.run(p.args))
-        .catch(() => {});
-    });
+  const out = await cmd.run(p.args, 'api');
+  // R704: a relaunching command answers `{relaunch: true}` once the switch is really going ahead
+  // (the command resolves it after its dialogs and questions); a cancelled one is a plain result
+  if (cmd.effects?.includes('relaunch') && isRecord(out) && out['relaunch'] === true)
     return { relaunch: true };
-  }
-  return { result: jsonResult(await cmd.run(p.args)) };
+  return { result: jsonResult(out) };
 }
 
 /** Registers the two internal command methods on a page's API registry. Returns unregister. */
@@ -121,13 +108,12 @@ export function registerCommandApiHandlers(
   api: ApiHandlerRegistry,
   reg: CommandRegistry,
   window: ApiCommandWindow,
-  deps: CommandRunDeps = {},
 ): () => void {
   const offList = registerApiHandler(api, API_COMMANDS_INTERNAL.list, () =>
     listCommandInfos(reg, window),
   );
   const offRun = registerApiHandler(api, API_COMMANDS_INTERNAL.run, (params) =>
-    runCommandFromApi(reg, params, deps),
+    runCommandFromApi(reg, params),
   );
   return () => {
     offList();

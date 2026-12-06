@@ -23,6 +23,13 @@ export const COMMAND_EFFECTS: readonly CommandEffect[] = [
   'destructive',
 ];
 
+/**
+ * Who runs a command (`enabled`'s second argument). `api` = the external API (0021): nothing is
+ * focused for it, so focus-dependent checks (which text field has the focus) do not apply; the
+ * state checks still do. Keys, buttons and the palette pass nothing (the user's window).
+ */
+export type CommandSource = 'api';
+
 export type Command = {
   /** Stable id, `<area>.<action>` (e.g. `layout.toggle`). */
   id: string;
@@ -32,9 +39,9 @@ export type Command = {
    * Runs the command. The return value (a promise is awaited) is the result the external API's
    * `commands.run` returns (plain JSON data, or nothing); keys, buttons and the palette ignore it.
    */
-  run: (args?: unknown) => unknown;
+  run: (args?: unknown, source?: CommandSource) => unknown;
   /** False = the command does nothing for these args (a key bound to it is left to the page). */
-  enabled?: (args?: unknown) => boolean;
+  enabled?: (args?: unknown, source?: CommandSource) => boolean;
   /** Why the command is not available (the palette shows it on a greyed row). */
   disabledReason?: string;
   /** AI02: what it does beyond its window (none = only window / document state). */
@@ -89,7 +96,9 @@ export function isEnabledCommand(reg: CommandRegistry, id: string, args?: unknow
 export function execCommand(reg: CommandRegistry, id: string, args?: unknown): boolean {
   const cmd = reg.commands.get(id);
   if (!cmd || (cmd.enabled && !cmd.enabled(args))) return false;
-  cmd.run(args);
+  const out = cmd.run(args);
+  // keys / buttons ignore the result, but a rejected one must not go unhandled
+  if (out instanceof Promise) out.catch((e: unknown) => console.warn(`[command ${id}]`, e));
   return true;
 }
 
@@ -97,11 +106,12 @@ export function execCommand(reg: CommandRegistry, id: string, args?: unknown): b
  * Is the command available now: for some value of its enum argument, or without args (the
  * palette's greyed rows and `commands.list`'s `enabled`). Reads the focus like `enabled` does.
  */
-export function commandIsEnabled(cmd: Command): boolean {
+export function commandIsEnabled(cmd: Command, source?: CommandSource): boolean {
   if (!cmd.enabled) return true;
   const arg = paletteArgOf(cmd.args);
-  if (arg && arg.values.length > 0) return arg.values.some((v) => cmd.enabled!(arg.toArgs(v)));
-  return cmd.enabled(undefined);
+  if (arg && arg.values.length > 0)
+    return arg.values.some((v) => cmd.enabled!(arg.toArgs(v), source));
+  return cmd.enabled(undefined, source);
 }
 
 /** Shown when a command declares no `disabledReason` of its own. */

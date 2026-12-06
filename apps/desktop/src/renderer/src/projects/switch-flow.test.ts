@@ -139,6 +139,36 @@ describe('runProjectFlow (PJ02)', () => {
     expect(m.api.switchTo).toHaveBeenCalledWith({ kind: 'new', path: '/x/New', importWork: false });
   });
 
+  it('R704: onProceed fires after the dialog and prepare, right before switchTo; never on cancel', async () => {
+    const order: string[] = [];
+    const m = make('/x/Open');
+    m.prepare.mockImplementation(() => {
+      order.push('prepare');
+      return Promise.resolve(true);
+    });
+    m.api.switchTo.mockImplementation(() => {
+      order.push('switch');
+      return Promise.resolve();
+    });
+    await runProjectFlow(
+      {
+        ...m.deps,
+        onProceed: () => {
+          order.push('proceed');
+        },
+      },
+      { command: 'project.open' },
+    );
+    expect(order).toEqual(['prepare', 'proceed', 'switch']);
+    const cancelled = vi.fn();
+    const c = make(null); // the folder browser was cancelled
+    await runProjectFlow({ ...c.deps, onProceed: cancelled }, { command: 'project.open' });
+    const declined = make('/x/Open', false); // the unsaved-code question was declined
+    await runProjectFlow({ ...declined.deps, onProceed: cancelled }, { command: 'project.open' });
+    expect(cancelled).not.toHaveBeenCalled();
+    expect(c.api.switchTo).not.toHaveBeenCalled();
+  });
+
   it('New (PJ04): the import answer is passed on; cancelling it changes nothing', async () => {
     const yes = make('/x/New', true, { import: true });
     await runProjectFlow(yes.deps, { command: 'project.new' });

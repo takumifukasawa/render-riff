@@ -6,6 +6,7 @@
  * commands (palette, tools, layout, panels) stay with their components.
  */
 import { getWindowCommands } from './commands/window-commands';
+import { startEditorApplyCommand } from './editor/apply-command';
 import { getFunctionSessions } from './editor/functions/app-functions';
 import { dirtyIdsFunctionSessions } from './editor/functions/sessions';
 import { startSceneEditCommands } from './hierarchy/scene-edit-commands';
@@ -26,6 +27,8 @@ export function startEditorDocumentCommands(): () => void {
     registerPlayCommands(reg),
     // PJ02: File > New / Open / Open Recent (decision 0016); unsaved shader text asks before a switch
     startProjectCommands(reg, () => dirtyIdsFunctionSessions(getFunctionSessions())),
+    // R704: editor.apply {function?, text?} (Cmd/Ctrl+Enter, the Apply button, the API)
+    startEditorApplyCommand(reg),
     // PB03: Open Scene... / New Scene... (switch scenes inside the project)
     startSceneFileCommands(reg),
   ];

@@ -2,6 +2,7 @@
 // answer `noEditor` (never hang, never run in the other window), a `commands.run` of an editor
 // command is not retried in the output window, and the API works again once the page booted.
 import { rmSync } from 'node:fs';
+import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
 
@@ -45,6 +46,54 @@ test('noEditor while the editor reloads; commands.run does not fall through; rec
           return r['error'] === undefined;
         },
         { timeout: 30_000 },
+      )
+      .toBe(true);
+  } finally {
+    client.socket.destroy();
+    await app.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// R704 (review: main): did-start-loading marks the window gone before the will-navigate guard
+// cancels a navigation (a link click in the editor), which used to leave the API at noEditor for
+// good. The page never unloaded: the API must work again at once, and the engine link too.
+test('a blocked navigation (link click) does not leave the API at noEditor', async () => {
+  test.setTimeout(120_000);
+  const { app, client, dir } = await launchApiApp();
+  try {
+    const url = app.hook.editor.url();
+    await app.hook.editor.evaluate(() => {
+      const a = document.createElement('a');
+      a.id = 'rr-blocked-link';
+      a.href = 'https://example.invalid/away';
+      document.body.append(a);
+      a.click();
+    });
+    await expect
+      .poll(
+        async () => {
+          const r = await client.call('scene.get', { layer: 'authored' });
+          return r['error'] === undefined;
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+    expect(app.hook.editor.url()).toBe(url); // still the app page
+    // the editor and the output are linked again (a scene edit reaches the output)
+    const added = await client.result<{ result: { id: string } }>('commands.run', {
+      id: 'scene.addCube',
+    });
+    const id = added.result.id;
+    await expect
+      .poll(
+        async () =>
+          (
+            (await app.hook.page.evaluate(
+              () => window.__renderRiffTest!.scene?.state() ?? null,
+            )) as SceneStateView | null
+          )?.scene.entities.some((e) => e.id === id) ?? false,
+        { timeout: 20_000 },
       )
       .toBe(true);
   } finally {

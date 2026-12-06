@@ -49,6 +49,8 @@ export type ExternalApi = {
   readonly router: ApiRouter;
   /** A window began reloading / crashed / closed: its calls fail with noEditor / noOutput. */
   windowGone(role: AppRole): void;
+  /** R704: a navigation that made the window "gone" was cancelled: it is the same live page. */
+  windowRestored(role: AppRole): void;
 };
 
 export type ExternalApiDeps = {
@@ -170,5 +172,9 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
   });
   process.on('exit', cleanupSync);
 
-  return { router, windowGone: (role) => goneWindowBridge(bridge, role) };
+  return {
+    router,
+    windowGone: (role) => goneWindowBridge(bridge, role),
+    windowRestored: (role) => readyWindowBridge(bridge, role),
+  };
 }

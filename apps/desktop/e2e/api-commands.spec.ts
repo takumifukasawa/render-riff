@@ -53,6 +53,61 @@ function rawClient(path: string): Promise<Client> {
   });
 }
 
+const EXPECTED_EFFECTS: Record<string, string> = {
+  'editor:camera.live': '',
+  'editor:camera.next': '',
+  'editor:camera.previous': '',
+  'editor:captureDebug.toggle': 'output',
+  'editor:editor.apply': '',
+  'editor:editor.save': '',
+  'editor:function.next': '',
+  'editor:function.previous': '',
+  'editor:layout.set': '',
+  'editor:layout.toggle': '',
+  'editor:layout.toggleShowProduction': '',
+  'editor:palette.toggle': '',
+  'editor:panel.show': '',
+  'editor:panic.blackout': 'output',
+  'editor:panic.bypass': 'output',
+  'editor:panic.set': 'output',
+  'editor:particles.reset': '',
+  'editor:play.standalone': 'output',
+  'editor:play.stop': '',
+  'editor:play.toggle': '',
+  'editor:project.new': 'dialog,relaunch',
+  'editor:project.open': 'dialog,relaunch',
+  'editor:project.openRecent': 'relaunch',
+  'editor:project.sample': 'relaunch',
+  'editor:scene.add': '',
+  'editor:scene.addCube': '',
+  'editor:scene.addCubeChild': '',
+  'editor:scene.addSdf': '',
+  'editor:scene.delete': 'destructive',
+  'editor:scene.duplicate': '',
+  'editor:scene.new': 'dialog',
+  'editor:scene.open': 'dialog',
+  'editor:scene.redo': '',
+  'editor:scene.rename': '',
+  'editor:scene.restart': '',
+  'editor:scene.undo': '',
+  'editor:sceneView.alignToView': '',
+  'editor:sceneView.moveTool': '',
+  'editor:sceneView.pilot': '',
+  'editor:sceneView.rotateTool': '',
+  'editor:sceneView.scaleTool': '',
+  'editor:stage3.toggle': '',
+  'output:captureDebug.toggle': 'output',
+  'output:output.toggleFullscreen': 'output',
+  'output:panic.blackout': 'output',
+  'output:panic.bypass': 'output',
+  'output:panic.set': 'output',
+  'output:play.standalone': 'output',
+  'output:play.stop': '',
+  'output:play.toggle': '',
+  'output:scene.restart': '',
+  'output:stage3.toggle': '',
+};
+
 const outputEntityIds = async (p: Page): Promise<string[]> => {
   const s = (await p.evaluate(
     () => window.__renderRiffTest!.scene?.state() ?? null,
@@ -109,6 +164,12 @@ test('commands.list / commands.run over the external API (opt-in app)', async ()
     });
     expect(find('output', 'play.toggle')).toBeTruthy();
 
+    // R704 (A3): EVERY command's effects, as a table: a new command (or a missing `output` tag on
+    // one that draws on / changes the live output) fails here until someone decides its effects.
+    // particles.reset / stage3.toggle stay untagged on purpose (editing / preview actions, 0021 G).
+    expect(
+      Object.fromEntries(list.commands.map((x) => [`${x.window}:${x.id}`, x.effects.join(',')])),
+    ).toEqual(EXPECTED_EFFECTS);
     // ---- commands.run of a scene command changes the scene
     const before = await outputEntityIds(app.hook.page);
     const ran = await c.call('commands.run', { id: 'scene.addCube' });

@@ -31,6 +31,7 @@ import { isSmokeMode, runSmoke } from './smoke';
 import { registerLastGoodIpc } from './last-good-ipc';
 import { registerSessionValuesIpc } from './session-values-ipc';
 import { registerSketchIpc } from './sketch-files-ipc';
+import { createNavigationTracker } from './api/navigation';
 import { openProjectAtStart, projectRoot, sampleDir } from './project';
 import { checkSampleProjectDir } from './project-new';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
@@ -158,8 +159,22 @@ function createAppWindow(role: AppRole): BrowserWindow {
   wins[role] = win;
   registerSenderRole(win.webContents, role); // IPC role checks use this, not the page URL
   // Never navigate away from the app page (a reload of itself is fine: see mayNavigateSelf).
+  // R704: did-start-loading comes first, so a cancelled navigation brings the page back
+  const nav = createNavigationTracker({
+    gone: () => {
+      linker.gone(role);
+      externalApi?.windowGone(role); // AI01: API calls get noEditor / noOutput until it is ready
+    },
+    restore: () => {
+      linker.loaded(role); // the same live page: link it again (the pages replace their end)
+      externalApi?.windowRestored(role);
+    },
+    isLoading: () => !win.isDestroyed() && win.webContents.isLoading(),
+  });
   win.webContents.on('will-navigate', (e, url) => {
-    if (!mayNavigateSelf(win.webContents.getURL(), url)) e.preventDefault();
+    if (mayNavigateSelf(win.webContents.getURL(), url)) return;
+    e.preventDefault();
+    nav.blocked();
   });
   if (output || opts.showInactiveOnReady)
     win.once('ready-to-show', () => {
@@ -179,12 +194,13 @@ function createAppWindow(role: AppRole): BrowserWindow {
     });
   // A new link on every (re)load of either page; a crashed page is reloaded (A12: the other
   // window keeps running meanwhile; the output restores itself from last-good).
-  win.webContents.on('did-finish-load', () => linker.loaded(role));
-  // a reload (Cmd+R, crash reload) drops the page's old port: the other window must know at once
-  win.webContents.on('did-start-loading', () => {
-    linker.gone(role);
-    externalApi?.windowGone(role); // AI01: API calls get noEditor / noOutput until it is ready
+  win.webContents.on('did-finish-load', () => {
+    nav.finished();
+    linker.loaded(role);
   });
+  // a reload (Cmd+R, crash reload) drops the page's old port: the other window must know at once
+  win.webContents.on('did-start-loading', () => nav.start());
+  win.webContents.on('did-stop-loading', () => nav.stop());
   const mayReload = createReloadGuard();
   win.webContents.on('render-process-gone', (_e, details) => {
     linker.gone(role);
