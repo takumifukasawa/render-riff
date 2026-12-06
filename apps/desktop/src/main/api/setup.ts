@@ -13,6 +13,7 @@ import { API_METHODS } from '../../shared/api/methods';
 import { API_VERSION, isApiReply } from '../../shared/api/protocol';
 import { CHANNELS } from '../../shared/channels';
 import { guardedOn } from '../ipc-guard';
+import { registerCaptureHandlers } from './capture-handlers';
 import { registerDocumentHandlers, withApiCallLog } from './document-handlers';
 import { helloResult, registerCoreHandlers, type CoreHandlerDeps } from './core-handlers';
 import {
@@ -51,6 +52,21 @@ export type ExternalApiDeps = {
   log: (line: string) => void;
 };
 
+/**
+ * AI04: a PNG of the editor window (`capturePage` works on the off-screen background-mode window;
+ * it never shows or focuses it), scaled when a size is asked.
+ */
+async function captureEditorPage(
+  w: BrowserWindow | null,
+  size: { width?: number; height?: number },
+): Promise<Uint8Array | null> {
+  if (!w || w.isDestroyed() || w.webContents.isDestroyed()) return null;
+  let img = await w.webContents.capturePage();
+  if (size.width !== undefined || size.height !== undefined)
+    img = img.resize({ ...size, quality: 'good' });
+  return img.toPNG();
+}
+
 /** Set up the API if enabled (null = off: nothing listens, no discovery file). */
 export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
   if (!apiEndpointEnabled(process.env, process.argv, app.isPackaged)) return null;
@@ -74,6 +90,9 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
   };
   registerCoreHandlers(router, core);
   registerDocumentHandlers(router);
+  registerCaptureHandlers(router, {
+    capturePage: (size) => captureEditorPage(deps.live('editor'), size),
+  });
   guardedOn(ipcMain, CHANNELS.apiReply, (role, reply) => {
     if (isApiReply(reply)) replyWindowBridge(bridge, role, reply);
   });

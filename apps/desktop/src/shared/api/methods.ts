@@ -7,6 +7,7 @@
  * below, and the handlers registered in the target window's registry (renderer/src/api/) or in
  * main's (main/api/main-handlers.ts). Nothing in the endpoint / router changes.
  */
+import { CAPTURE_API_METHODS } from './methods-capture';
 import { CORE_API_METHODS } from './methods-core';
 import { DOCUMENT_API_METHODS } from './methods-document';
 import type { ApiMethodSpec } from './protocol';
@@ -14,6 +15,7 @@ import type { ApiMethodSpec } from './protocol';
 export const API_METHOD_MODULES: readonly (readonly ApiMethodSpec[])[] = [
   CORE_API_METHODS,
   DOCUMENT_API_METHODS,
+  CAPTURE_API_METHODS,
 ];
 
 export const API_METHODS: readonly ApiMethodSpec[] = API_METHOD_MODULES.flat();
