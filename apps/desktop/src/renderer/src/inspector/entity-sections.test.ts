@@ -11,6 +11,7 @@ import {
   entitySectionSpecs,
   findComponentSection,
   registerComponentSection,
+  SCRIPT_DRIVEN_ROW,
   SUMMARY_ROW,
 } from './entity-sections';
 import { filterSections, globalSections, inspectorSections } from './inspector-model';
@@ -67,6 +68,27 @@ describe('component section registry', () => {
 
 describe('entitySectionSpecs', () => {
   const cube = cubeEntity('c', 'Cube', null);
+
+  it('SA04: "Driven by script" first in Transform / the actor section for overridden fields', () => {
+    const plain = entitySectionSpecs(cube, reg(), appSceneRegistry);
+    expect(plain.flatMap((s) => s.rows.map((x) => x.key))).not.toContain(SCRIPT_DRIVEN_ROW);
+    const t = entitySectionSpecs(cube, reg(), appSceneRegistry, undefined, {
+      scriptFields: ['transform.t'],
+    });
+    const tr = t.find((s) => s.id === 'entity-transform')!;
+    expect(tr.rows[0]!.key).toBe(SCRIPT_DRIVEN_ROW);
+    expect(tr.entity.script).toEqual(['transform.t']);
+    // the authored rows stay editable (the drag edits the authored pose, the ghost)
+    expect(tr.entity.driven).toBeUndefined();
+    expect(t.find((s) => s.id === 'entity-a-mesh')!.rows[0]!.key).toBe('mesh-color');
+    const a = entitySectionSpecs(cube, reg(), appSceneRegistry, undefined, {
+      scriptFields: ['actor.data.color'],
+    });
+    expect(a.find((s) => s.id === 'entity-transform')!.rows[0]!.key).not.toBe(SCRIPT_DRIVEN_ROW);
+    const mesh = a.find((s) => s.id === 'entity-a-mesh')!;
+    expect(mesh.rows.map((x) => x.key)).toEqual([SCRIPT_DRIVEN_ROW, 'mesh-color']);
+    expect(mesh.entity.script).toEqual(['color']);
+  });
 
   it('C401: cameras: sections, driven transform (iPhone Camera), Orbit / Follow, warnings', () => {
     const r = getComponentSections();

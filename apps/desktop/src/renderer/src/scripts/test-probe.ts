@@ -4,6 +4,10 @@
  * it saw. Its `throwIn` prop makes one hook throw (exception isolation). Registered into the
  * app-wide module registry only by the output window's test hooks (VITE_RENDER_RIFF_TEST_HOOKS);
  * the shipped app never has it.
+ *
+ * SA04: `testMover` (same module) writes its entity's position through the override patch every
+ * update: the pose at `start` + `offset` + `amplitude * sin(speed * time)` along x. Amplitude 0
+ * gives a fixed pose (the e2e); the defaults move it visibly (a manual look in a test build).
  */
 import {
   COMPONENT_HOOKS,
@@ -18,6 +22,7 @@ import {
 
 export const TEST_MODULE = 'render-riff/test';
 export const TEST_PROBE_COMPONENT = 'testProbe';
+export const TEST_MOVER_COMPONENT = 'testMover';
 
 export type ProbeRecord = Record<ComponentHookName, number> & {
   time: number;
@@ -82,7 +87,33 @@ export const testProbe = defineComponent({
   onDestroy: hook('onDestroy'),
 });
 
-export const testModule = defineModule({ name: TEST_MODULE, components: [testProbe] });
+/** The start pose of each mover instance (`<entity>/<component>`): the base it moves around. */
+const moverBase = new Map<string, [number, number, number]>();
+
+export const testMover = defineComponent({
+  id: TEST_MOVER_COMPONENT,
+  props: {
+    offset: prop.vec3({ default: [0, 1, 0] }),
+    amplitude: prop.number({ default: 1 }),
+    speed: prop.number({ default: 1 }),
+  },
+  start: (self) => {
+    const t = self.entity.transform.t;
+    moverBase.set(`${self.entity.id}/${self.id}`, [t[0], t[1], t[2]]);
+  },
+  update: (self, ctx) => {
+    const b = moverBase.get(`${self.entity.id}/${self.id}`) ?? self.entity.transform.t;
+    const { offset: o, amplitude, speed } = self.props;
+    const x = amplitude * Math.sin(speed * ctx.time);
+    ctx.write(self.entity, ['transform', 't'], [b[0] + o[0] + x, b[1] + o[1], b[2] + o[2]]);
+  },
+  onDestroy: (self) => void moverBase.delete(`${self.entity.id}/${self.id}`),
+});
+
+export const testModule = defineModule({
+  name: TEST_MODULE,
+  components: [testProbe, testMover],
+});
 
 /** Registers `render-riff/test` once (a second call does nothing). */
 export function registerTestModule(r: ModuleRegistry = moduleRegistry): void {

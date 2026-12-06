@@ -20,6 +20,10 @@
  *   generic `CAPTURE_CAMERA_SECTION` one (the core never names the extension). With the scene
  *   given, an entity whose camera settings break the line-up with the real image gets a "Camera
  *   warnings" section right after Entity (`cameraWarnings`, packages/scene).
+ * - SA04: in Play, fields the scripts' override patch holds (`scriptFields`, from the output's
+ *   `script.overrides`) put a "Driven by script" row first in Transform (transform fields) and in
+ *   the actor section (actor data keys). The rows stay editable: they show / edit the authored
+ *   value (the Scene view draws it as a ghost); the script's value wins where it renders.
  *
  * Section ids: `entity`, `entity-camera-warnings`, `entity-transform`, `entity-a-<type>`,
  * `entity-c-<type>` (the inspector remembers open / closed per id, so it is the same for every
@@ -111,6 +115,11 @@ export type EntitySectionBinding = {
   sectionType?: string;
   /** C401: the section shows these camera warnings (row `CAMERA_WARNINGS_ROW`). */
   warnings?: readonly string[];
+  /**
+   * SA04: the fields of this section a script overrides (Transform: `transform.t|r|s`; the actor
+   * section: data keys), row `SCRIPT_DRIVEN_ROW`.
+   */
+  script?: readonly string[];
 };
 
 export const ENTITY_SECTION = 'entity';
@@ -118,6 +127,8 @@ export const TRANSFORM_SECTION = 'entity-transform';
 export const CAMERA_WARNINGS_SECTION = 'entity-camera-warnings';
 export const CAMERA_WARNINGS_ROW = 'camera-warnings';
 export const DRIVEN_ROW = 'transform-driven';
+/** SA04: "Driven by script" (Transform / the actor section). */
+export const SCRIPT_DRIVEN_ROW = 'script-driven';
 /** C402: the Transform section's Live note (+ Clear Live) on the Main Camera under a Live shot. */
 export const LIVE_LOCK_ROW = 'transform-live-lock';
 /** C401: the section key of a capture camera type without its own (the iPhone Camera). */
@@ -162,8 +173,14 @@ export function entitySectionSpecs<R>(
   reg: ComponentSectionRegistry<R>,
   registry: SceneRegistry,
   scene?: Scene,
+  o: { scriptFields?: readonly string[] } = {},
 ): (SectionSpec & { entity: EntitySectionBinding })[] {
   const missing = isMissingActor(registry, entity);
+  const scriptT = (o.scriptFields ?? []).filter((f) => f.startsWith('transform.'));
+  const scriptA = (o.scriptFields ?? [])
+    .filter((f) => f.startsWith('actor.data.'))
+    .map((f) => f.slice('actor.data.'.length));
+  const scriptRow = row(SCRIPT_DRIVEN_ROW, 'Driven by script', ['script', 'override', 'play']);
   const m = missing ? { missing: true } : {};
   const driven = missing ? undefined : drivenBy(registry, entity);
   const warnings = scene ? cameraWarnings(scene, registry, entity.id) : [];
@@ -193,6 +210,7 @@ export function entitySectionSpecs<R>(
       id: TRANSFORM_SECTION,
       title: 'Transform',
       rows: [
+        ...(scriptT.length > 0 ? [scriptRow] : []),
         ...(driven !== undefined ? [row(DRIVEN_ROW, 'Driven by', ['runtime', 'read-only'])] : []),
         ...(lock !== null ? [row(LIVE_LOCK_ROW, 'Live', ['clear live', 'read-only', 'shot'])] : []),
         row('transform-position', 'Position', ['translate', 'move']),
@@ -205,6 +223,7 @@ export function entitySectionSpecs<R>(
         ...m,
         ...(driven !== undefined ? { driven } : {}),
         ...(lock !== null ? { lock } : {}),
+        ...(scriptT.length > 0 ? { script: scriptT } : {}),
       },
     },
   ];
@@ -245,6 +264,12 @@ export function entitySectionSpecs<R>(
         ...(sectionType ? { sectionType } : {}),
       },
     });
+  // SA04: the actor section (the last one pushed, if any) shows the script-driven data keys
+  const actorSection = out.at(-1);
+  if (scriptA.length > 0 && actorSection && actorSection.id === actorSectionId(type)) {
+    actorSection.rows = [scriptRow, ...actorSection.rows];
+    actorSection.entity = { ...actorSection.entity, script: scriptA };
+  }
   const required = new Set(registry.actors.get(type)?.requiredComponents ?? []);
   const seen = new Map<string, number>();
   for (const item of entity.components) {

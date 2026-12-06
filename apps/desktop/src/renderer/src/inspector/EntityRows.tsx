@@ -63,6 +63,7 @@ import {
   CAMERA_WARNINGS_ROW,
   CAPTURE_CAMERA_SECTION,
   DRIVEN_ROW,
+  SCRIPT_DRIVEN_ROW,
   LIVE_LOCK_ROW,
   componentSummary,
   createComponentSections,
@@ -868,6 +869,30 @@ function DrivenRow({ by }: { by: string }) {
   );
 }
 
+const SCRIPT_FIELD_LABELS: Readonly<Record<string, string>> = {
+  'transform.t': 'position',
+  'transform.r': 'rotation',
+  'transform.s': 'scale',
+};
+
+/**
+ * SA04: "Driven by script": in Play a script's override patch sets these fields where the actor
+ * renders; the rows below show / edit the authored value (the Scene view's ghost).
+ */
+function ScriptDrivenRow({ fields }: { fields: readonly string[] }) {
+  const names = fields.map((f) => SCRIPT_FIELD_LABELS[f] ?? f).join(', ');
+  return (
+    <Readout
+      muted
+      truncate
+      testId="inspector-script-driven"
+      tip="A script writes these values while playing (not saved; Stop restores the authored values). The rows below are the authored values."
+    >
+      {`Driven by script: ${names}`}
+    </Readout>
+  );
+}
+
 /** C402: "Live: <name> drives the camera" + Clear Live (one undo step; the gizmo frees up). */
 function LiveLockRow({ note, ctx }: { note: string; ctx: EntityRowCtx }) {
   return (
@@ -1166,6 +1191,7 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
       : ctx0;
   const ctx = b.componentId !== undefined ? { ...ctx1, componentId: b.componentId } : ctx1;
   if (key === DRIVEN_ROW && b.driven !== undefined) return <DrivenRow by={b.driven} />;
+  if (key === SCRIPT_DRIVEN_ROW && b.script) return <ScriptDrivenRow fields={b.script} />;
   if (key === LIVE_LOCK_ROW && b.lock !== undefined)
     return <LiveLockRow note={b.lock} ctx={ctx0} />;
   if (key === CAMERA_WARNINGS_ROW && b.warnings) return <CameraWarnings warnings={b.warnings} />;

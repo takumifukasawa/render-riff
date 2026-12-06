@@ -829,6 +829,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       return typeof v === 'number' ? v : undefined;
     },
     emit: (e) => endpoint.emit({ type: 'script.error', ...e }),
+    // SA04: the overridden fields ("Driven by script", ghosts), on change only
+    emitOverrides: (e) => endpoint.emit({ type: 'script.overrides', ...e }),
   });
   // R416 `particles.reset`: the free particles back to their spawn, every VFX lane respawned
   const particlesReset = createParticlesResetTrigger();
@@ -951,7 +953,13 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const sceneTab = createSceneTabOutput({
     ...d.sceneTab,
     // SV02a: a Scene view frame's editor parts come from the mirror it was rendered from
-    partsSource: () => ({ doc: sceneMirror, registry: appSceneRegistry, playing }),
+    // SA04: from the AUTHORED mirror (the gizmo edits it); the script-driven ones get a ghost
+    partsSource: () => ({
+      doc: sceneMirror,
+      registry: appSceneRegistry,
+      playing,
+      scriptDriven: scripts.transformDriven(),
+    }),
   });
   const syncScene = () => runtime?.setSceneSurfaces({ tab: sceneTab.surface });
   // GV01: set once the Game view tab output exists (below)
@@ -977,8 +985,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         },
         onDiagnostics: emitDiagnostics,
         sceneSettings: () => sceneSettings,
-        // SC02: the stage-3 views render the mirror's entities
-        scene: () => sceneMirror,
+        // SC02: the stage-3 views render the mirror's entities; SA04: with the scripts' override
+        // patch applied (the effective scene, its own revision: no op crosses the port)
+        scene: () => scripts.view(sceneMirror),
         sceneInputs: () => sceneInputs,
         // T414: the applied surface() material
         surface: (dev) => surfaceSlot.current(dev),
@@ -1292,6 +1301,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     emitMidi();
     emitSources();
     endpoint.emit({ type: 'captureDebug.open', open: captureDebugOpen });
+    scripts.resendOverrides(); // SA04
   });
 
   // --- HUD tick ------------------------------------------------------------------------------

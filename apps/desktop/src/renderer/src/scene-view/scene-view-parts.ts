@@ -19,6 +19,10 @@
  * is on and a frame camera exists; the piloted actor gets no frustum, icon, helper or gizmo; in
  * Play a behaviour-driven actor also gets a ghost (dashed frustum + translucent icon) at its
  * authored pose, where the gizmo sits; the Main Camera under a Live shot is locked (greyed).
+ * SA04: in Play an actor whose transform a script's override patch drives (`scriptDriven`) gets a
+ * ghost of its authored pose too (a camera: the dashed frustum; a mesh / SDF object: a dashed box;
+ * its icon translucent), and the gizmo sits on it (dragging edits the authored pose; the script
+ * still wins where it renders).
  */
 import { liveLockNote, type Mat4, type Scene, type SceneRegistry } from '@render-riff/scene';
 import type { SceneFrameCamera, SceneFrameCameraView } from '../host/scene-tab-stream';
@@ -35,11 +39,12 @@ import {
   type ViewCamera,
 } from './gizmo-math';
 import { isGizmoTool, type GizmoTool } from './gizmo-settings';
-import { gizmoTargetOf, sceneWorlds } from './gizmo-target';
+import { boundsOf, gizmoTargetOf, sceneWorlds } from './gizmo-target';
 import type { ToolHandle } from './gizmo-view';
 import {
   frustumHelpers,
   frustumStyle,
+  ghostBoxHelpers,
   ghostFrustumHelpers,
   lightHelpers,
   viewEye,
@@ -156,6 +161,8 @@ export type SceneViewPartsInput = {
   state: SceneViewEditorState;
   /** P404: Play (Edit pauses the behaviours: no ghosts). */
   playing: boolean;
+  /** SA04: entities whose transform the scripts' override patch drives (Play only). */
+  scriptDriven?: readonly string[];
   /** The frame's camera (null: no frame yet). */
   camera: SceneFrameCamera | null;
   /**
@@ -226,10 +233,21 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
   // C403: the behaviour-driven actors of this frame get a ghost at their authored pose
   const frameCameras: readonly SceneFrameCameraView[] = i.camera?.cameras ?? [];
   // P404: in Edit the behaviours are paused (every actor at its authored pose): no ghosts
+  const scripted = new Set(i.playing ? (i.scriptDriven ?? []) : []);
   const ghosts = i.playing
-    ? ghostsOf(scene, registry, worlds, frameCameras).filter((gh) => gh.id !== piloted)
+    ? ghostsOf(scene, registry, worlds, frameCameras, scripted).filter((gh) => gh.id !== piloted)
     : [];
-  const ghostIds = ghosts.map((gh) => gh.id);
+  // SA04: script-driven actors without a live camera pose in the frame: their authored pose is
+  // where the scene document has them (icon translucent, a mesh / SDF object's box dashed)
+  const scriptGhosts = scene.entities.filter(
+    (e) =>
+      scripted.has(e.id) &&
+      e.id !== piloted &&
+      worlds.has(e.id) &&
+      !ghosts.some((gh) => gh.id === e.id),
+  );
+  const ghostIds = [...ghosts.map((gh) => gh.id), ...scriptGhosts.map((e) => e.id)];
+  const iconGhost = new Set(scriptGhosts.map((e) => e.id));
   const helpers: HelperLine[] = [];
   // SV02h: every frustum's far side is capped relative to the Scene view camera's distance
   const eye = viewEye(vc);
@@ -249,6 +267,10 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
     if (v.id !== piloted) frustum(frustumHelpers(v.c2w, v.proj, frustumStyle(v.live), { eye }));
   }
   for (const gh of ghosts) frustum(ghostFrustumHelpers(gh.authored, gh.proj, eye));
+  for (const e of scriptGhosts) {
+    const box = boundsOf(e, worlds.get(e.id)!);
+    if (box) helpers.push(...ghostBoxHelpers(box));
+  }
   // G402: the Main Camera frustum last (on top of a settled live camera's)
   for (const v of frameCameras)
     if (v.main && v.id !== piloted)
@@ -269,7 +291,7 @@ export function sceneViewPartsOf(i: SceneViewPartsInput): SceneViewParts {
       id: x.id,
       icon: x.icon,
       world: x.world,
-      ghost: x.ghost === true,
+      ghost: x.ghost === true || iconGhost.has(x.id),
       selected: x.id === id,
     })),
     gizmo: t

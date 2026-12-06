@@ -25,7 +25,8 @@
  * Plain functions; `gizmoView` keeps what is on screen (input + test hook).
  */
 import { liveLockNote } from '@render-riff/scene';
-import { getEngineClient } from '../host/engine-client';
+import { getEngineClient, latestEvent } from '../host/engine-client';
+import { transformDrivenIds } from '../scripts/script-overrides';
 import { entityItems, selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
@@ -128,6 +129,8 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
             registry: appSceneRegistry,
             state: view,
             playing: isPlaying(getPlayController().state),
+            // SA04: the scripts' transform overrides (ghosts; the output draws the same)
+            scriptDriven: transformDrivenIds(latestEvent('script.overrides')),
             camera: c.camera,
             vc,
           })

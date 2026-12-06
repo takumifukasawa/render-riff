@@ -9,6 +9,8 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { useEngineEvent } from '../host/engine-client';
+import type { ScriptOverridesEvent } from '../host/protocol';
+import { scriptFieldsOf } from '../scripts/script-overrides';
 import { useSelection, type Selection, type SelectionItem } from '../selection/selection';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
 import { entitySectionSpecs } from './entity-sections';
@@ -72,12 +74,18 @@ function entityOf(view: EditorSceneView | null, item: SelectionItem) {
 }
 
 /** SC03: a selected scene entity's sections (Entity, Transform, its components). */
-function entitySectionsOf(view: EditorSceneView | null): SelectionSectionsOf {
+function entitySectionsOf(
+  view: EditorSceneView | null,
+  overrides: ScriptOverridesEvent | null,
+): SelectionSectionsOf {
   return (item) => {
     const found = entityOf(view, item);
     // C401: with the scene, so a camera that breaks the real-image line-up shows its warnings
+    // SA04: with the fields the scripts override ("Driven by script")
     return found && view
-      ? entitySectionSpecs(found.entity, getComponentSections(), appSceneRegistry, view.scene)
+      ? entitySectionSpecs(found.entity, getComponentSections(), appSceneRegistry, view.scene, {
+          scriptFields: scriptFieldsOf(overrides, found.entity.id),
+        })
       : [];
   };
 }
@@ -176,9 +184,10 @@ function EntityEntityRow(p: { section: SectionSpec; rowKey: string; label: strin
 export function Inspector({ look, selection: own }: InspectorProps) {
   const selection = useSelection(own);
   const scene = useEditorScene();
+  const overrides = useEngineEvent('script.overrides');
   const sections = useMemo(
-    () => inspectorSections(selection, entitySectionsOf(scene)),
-    [selection, scene],
+    () => inspectorSections(selection, entitySectionsOf(scene, overrides)),
+    [selection, scene, overrides],
   );
   const [query, setQuery] = useState('');
   const shown = useMemo(() => filterSections(sections, query), [sections, query]);

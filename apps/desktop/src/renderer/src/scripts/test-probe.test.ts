@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createBuiltinModuleRegistry,
   createScriptRunner,
+  effectiveScriptRunner,
   execScriptRunner,
   setPlayingScriptRunner,
   statusScriptRunner,
@@ -12,6 +13,7 @@ import {
   probeRecords,
   registerTestModule,
   TEST_MODULE,
+  TEST_MOVER_COMPONENT,
   TEST_PROBE_COMPONENT,
 } from './test-probe';
 
@@ -75,5 +77,40 @@ describe('testProbe (SA03 e2e component)', () => {
     });
     expect(probeRecords()['e/p']!.update).toBe(1);
     expect(statusScriptRunner(runner).instances[0]!.state).toBe('failed');
+  });
+});
+
+describe('testMover (SA04 e2e component)', () => {
+  const moverScene = (t: [number, number, number], data: Record<string, unknown>): Scene => ({
+    version: 5,
+    entities: [
+      {
+        id: 'm',
+        name: 'M',
+        parent: null,
+        transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
+        actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
+        components: [{ id: 'mv', type: TEST_MOVER_COMPONENT, data }],
+      },
+    ],
+  });
+  const f = (time: number) => ({ time, dt: 0.02, steps: 0, fixedDt: 0.01 });
+
+  it('moves its entity to the start pose + offset + a sine along x (override patch); Stop restores', () => {
+    const r = createBuiltinModuleRegistry();
+    registerTestModule(r);
+    const runner = createScriptRunner({ registry: r });
+    setPlayingScriptRunner(runner, true);
+    const s = moverScene([1, 2, 3], { offset: [0, 1, 0], amplitude: 2, speed: Math.PI });
+    execScriptRunner(runner, s, f(0.5));
+    expect(effectiveScriptRunner(runner, s).entities[0]!.transform.t).toEqual([3, 3, 3]);
+    // the next frame keeps the START pose as its base (not the moved one)
+    execScriptRunner(runner, s, f(1));
+    const t = effectiveScriptRunner(runner, s).entities[0]!.transform.t;
+    expect(t[0]).toBeCloseTo(1, 9);
+    expect(t.slice(1)).toEqual([3, 3]);
+    expect(s.entities[0]!.transform.t).toEqual([1, 2, 3]);
+    setPlayingScriptRunner(runner, false);
+    expect(effectiveScriptRunner(runner, s)).toBe(s);
   });
 });

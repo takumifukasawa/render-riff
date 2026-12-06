@@ -82,6 +82,8 @@ export type SectionSpec = {
     warnings?: readonly string[];
     /** C402: the Main Camera's Live note (Transform read-only, Clear Live). */
     lock?: string;
+    /** SA04: the fields a script overrides ("Driven by script"). */
+    script?: readonly string[];
   };
 };
 

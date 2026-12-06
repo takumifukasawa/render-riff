@@ -124,7 +124,12 @@ const state = (o: Partial<SceneViewEditorState> = {}): SceneViewEditorState => (
 });
 
 /** The editor side: its own document, its view camera over the picture box (gizmo-view.ts). */
-function editorParts(scene: Scene, s: SceneViewEditorState, playing: boolean) {
+function editorParts(
+  scene: Scene,
+  s: SceneViewEditorState,
+  playing: boolean,
+  scriptDriven?: readonly string[],
+) {
   const cam = frame();
   const rect = { left: 10, top: 20, width: s.viewport.width, height: s.viewport.height };
   return sceneViewPartsOf({
@@ -133,13 +138,19 @@ function editorParts(scene: Scene, s: SceneViewEditorState, playing: boolean) {
     registry: r,
     state: s,
     playing,
+    ...(scriptDriven ? { scriptDriven } : {}),
     camera: cam,
     vc: viewCameraOf(cam, rect),
   });
 }
 
 /** The output side: the mirror from a snapshot, the state off the port (cloned), the frame. */
-function outputParts(scene: Scene, s: SceneViewEditorState, playing: boolean) {
+function outputParts(
+  scene: Scene,
+  s: SceneViewEditorState,
+  playing: boolean,
+  scriptDriven?: readonly string[],
+) {
   const mirror = createSceneMirror();
   expect(
     snapshotSceneMirror(mirror, {
@@ -155,6 +166,7 @@ function outputParts(scene: Scene, s: SceneViewEditorState, playing: boolean) {
     doc: mirror,
     registry: r,
     playing,
+    ...(scriptDriven ? { scriptDriven } : {}),
     camera: structuredClone(frame()),
   });
 }
@@ -228,6 +240,27 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
       FRUSTUM_CAP.viewMul * d,
       4,
     );
+  });
+
+  it('SA04 Play: a script-driven cube / light / camera get ghosts of their authored pose; the gizmo sits on it', () => {
+    const scene = testScene();
+    const s = state({ selected: ['cube'], hover: null });
+    const driven = ['cube', 'bulb', 'vc'];
+    const ed = editorParts(scene, s, true, driven);
+    expect(outputParts(scene, s, true, driven)).toEqual(ed);
+    expect([...ed.ghosts].sort()).toEqual(['bulb', 'cube', 'vc', ids.mainCamera].sort());
+    // the cube: a dashed ghost box (12 edges) around its authored box ([0, 0.5, 0], unit size)
+    const box = ed.lines.filter((l) => l.ghost && l.color === 'ghost' && !l.arrow);
+    expect(box.length).toBeGreaterThanOrEqual(12);
+    const pts = box.flatMap((l) => [l.a, l.b]);
+    expect(pts.some((p) => p.every((v, k) => Math.abs(v - [0.5, 1, 0.5][k]!) < 1e-6))).toBe(true);
+    expect(box.every((l) => l.dashed && l.alpha === GHOST_ALPHA)).toBe(true);
+    // the light's icon is drawn as a ghost (at the authored pose); the camera keeps a live icon
+    expect(ed.icons.filter((i) => i.id === 'bulb').map((i) => i.ghost)).toEqual([true]);
+    expect(ed.icons.filter((i) => i.id === 'vc').map((i) => i.ghost)).toEqual([false, true]);
+    expect(ed.gizmo).toMatchObject({ target: 'cube', ghost: true });
+    // Edit: no ghosts even if a stale list arrives
+    expect(editorParts(scene, s, false, driven).ghosts).toEqual([]);
   });
 
   it('Play: the Orbit-driven Main Camera gets a ghost frustum + icon; the rotate gizmo sits on it', () => {

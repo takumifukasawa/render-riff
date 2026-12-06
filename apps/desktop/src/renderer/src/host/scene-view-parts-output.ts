@@ -41,6 +41,7 @@ type PartsKey = {
   revision: number | undefined;
   registry: SceneRegistry;
   playing: boolean;
+  scriptDriven: readonly string[] | undefined;
   camera: SceneFrameCamera | null;
 };
 
@@ -83,6 +84,8 @@ export type SceneViewPartsFrame = {
   doc: { scene: Scene; runtime: Scene; revision?: number };
   registry: SceneRegistry;
   playing: boolean;
+  /** SA04: entities whose transform the scripts' override patch drives (a ghost each). */
+  scriptDriven?: readonly string[];
   camera: SceneFrameCamera | null;
 };
 
@@ -103,6 +106,7 @@ export function frameSceneViewPartsOutput(
     k.revision === f.doc.revision &&
     k.registry === f.registry &&
     k.playing === f.playing &&
+    k.scriptDriven === f.scriptDriven &&
     sameFrameCamera(k.camera, f.camera)
   ) {
     o.reused++;
@@ -115,6 +119,7 @@ export function frameSceneViewPartsOutput(
     revision: f.doc.revision,
     registry: f.registry,
     playing: f.playing,
+    scriptDriven: f.scriptDriven,
     camera: f.camera,
   };
   o.parts = sceneViewPartsOf({
@@ -123,6 +128,7 @@ export function frameSceneViewPartsOutput(
     registry: f.registry,
     state: o.state,
     playing: f.playing,
+    ...(f.scriptDriven ? { scriptDriven: f.scriptDriven } : {}),
     camera: f.camera,
   });
   o.frames++;

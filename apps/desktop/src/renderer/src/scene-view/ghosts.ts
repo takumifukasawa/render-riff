@@ -18,6 +18,10 @@
  * Empty is not evaluated by the output today, so it gets no ghost: the authored pose is where it
  * renders. The Main Camera while a Live shot drives it keeps C402's greyed gizmo + note instead.
  *
+ * SA04: a script's override patch driving an actor's transform (`scriptDriven`, from the output's
+ * `script.overrides`) is a driver too (`script`, after the behaviours): a camera gets the dashed
+ * frustum here; the other actors get their ghost in scene-view-parts.ts (icon, mesh / SDF box).
+ *
  * Pure.
  */
 import {
@@ -35,7 +39,7 @@ import {
 import type { SceneFrameCameraView } from '../host/scene-tab-stream';
 
 /** What moves the actor at run time. */
-export type GhostDriver = 'orbit' | 'follow' | 'capture';
+export type GhostDriver = 'orbit' | 'follow' | 'capture' | 'script';
 
 /**
  * The behaviour that drives `id`'s pose from the authored scene, or null (none, or the Main
@@ -90,6 +94,7 @@ export function ghostsOf(
   r: SceneRegistry,
   worlds: ReadonlyMap<string, Mat4>,
   cameras: readonly SceneFrameCameraView[],
+  scriptDriven: ReadonlySet<string> = new Set(),
 ): Ghost[] {
   const out: Ghost[] = [];
   const seen = new Set<string>();
@@ -97,7 +102,8 @@ export function ghostsOf(
   const ordered = [...cameras.filter((c) => c.main), ...cameras.filter((c) => !c.main)];
   for (const v of ordered) {
     if (seen.has(v.id)) continue;
-    const driver = behaviourDriverOf(scene, r, v.id);
+    const driver: GhostDriver | null =
+      behaviourDriverOf(scene, r, v.id) ?? (scriptDriven.has(v.id) ? 'script' : null);
     const w = worlds.get(v.id);
     if (!driver || !w) continue;
     seen.add(v.id);

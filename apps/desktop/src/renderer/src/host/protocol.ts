@@ -319,6 +319,13 @@ export type ScriptErrorEvent =
     }
   | { kind: 'system'; module: string; stage: string; order: string; message: string };
 
+/**
+ * SA04: the fields the scripts' override patch holds (output-local, decision 0022 C), per entity:
+ * `transform.t|r|s`, `actor.data.<key>`. Sent when the set changes (never per frame: no values),
+ * on every new editor link and after Stop / Restart (empty).
+ */
+export type ScriptOverridesEvent = { entities: { id: string; fields: string[] }[] };
+
 export type EngineEvent =
   /** Engine lifecycle (status line). */
   | { type: 'engine.status'; status: EngineStatus }
@@ -367,7 +374,9 @@ export type EngineEvent =
    * SA03 (decision 0022 E): a script threw on the output side; the runner disabled that component
    * instance (or skipped that module system) until Restart. The editor's Console shows it.
    */
-  | ({ type: 'script.error' } & ScriptErrorEvent);
+  | ({ type: 'script.error' } & ScriptErrorEvent)
+  /** SA04: the overridden fields changed (the inspector's "Driven by script", the Scene view ghosts). */
+  | ({ type: 'script.overrides' } & ScriptOverridesEvent);
 export type EngineEventType = EngineEvent['type'];
 export type EventOf<T extends EngineEventType> = Extract<EngineEvent, { type: T }>;
 export type CommandOf<T extends EngineCommand['type']> = Extract<EngineCommand, { type: T }>;

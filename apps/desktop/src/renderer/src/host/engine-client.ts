@@ -20,6 +20,7 @@ const CACHED = [
   'midi.state',
   'sources.current',
   'captureDebug.open',
+  'script.overrides',
 ] as const;
 type CachedType = (typeof CACHED)[number];
 

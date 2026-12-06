@@ -15,6 +15,7 @@
  *     sceneCamera()        the scene view's camera-to-world (T421), null while closed
  *     gameCamera()         the game view's camera-to-world of its last frame (SC02)
  *     meshes()             SC02 scene mesh pass stats (instances, rebuilds, uploads, capacity)
+ *     meshBounds()         SA04 the world box of the mesh instances as packed (null = none)
  *     systems()            SC02 systems the rendered scene turns on (particles, capture, grid count)
  *     lights()             T414 the lighting pass's light list (count, rebuilds, packed floats)
  *     setLighting(v)       T414 `lighting.*` params (enabled / direct / ambient)
@@ -43,6 +44,7 @@ import {
   sceneStage3View,
 } from './view/stage3-view';
 import { statsMeshPass, type MeshPassStats } from './scene/mesh-pass';
+import { meshInstanceBounds, type MeshBounds } from './scene/mesh-instances';
 import {
   statsSdfPass,
   type DirectionalShadowStats,
@@ -105,6 +107,8 @@ export interface Stage3TestHook {
   /** The game view's camera (cameraToWorld of its last frame), null before the first (SC02). */
   gameCamera(): number[] | null;
   meshes(): MeshPassStats;
+  /** SA04: the world box of the mesh instances as the pass packed them (the effective scene). */
+  meshBounds(): MeshBounds | null;
   systems(): { particles: boolean; capture: boolean; grids: number; revision: number };
   lights(): { count: number; rebuilds: number; data: number[] };
   setLighting(v: { enabled?: boolean; direct?: number; ambient?: number }): void;
@@ -264,6 +268,7 @@ export function installStage3TestHook(
     },
     gameCamera: () => (view.lastCam ? Array.from(view.lastCam.invView) : null),
     meshes: () => statsMeshPass(view.meshPass),
+    meshBounds: () => meshInstanceBounds(view.meshPass.instances),
     lights: () => ({
       count: view.lights.list.count,
       rebuilds: view.lights.rebuilds,

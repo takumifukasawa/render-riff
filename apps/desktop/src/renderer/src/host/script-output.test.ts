@@ -9,7 +9,7 @@ import {
   type Scene,
 } from '@render-riff/scene';
 import type { HostClient, HostFrame } from './render-host';
-import type { ScriptErrorEvent } from './protocol';
+import type { ScriptErrorEvent, ScriptOverridesEvent } from './protocol';
 import { createScriptOutput } from './script-output';
 
 const scene = (components: Entity['components']): Scene => ({
@@ -44,6 +44,7 @@ function setup() {
     update: (self, ctx) => {
       calls.push(`update ${self.props.speed} t=${ctx.time}`);
       if (self.props.speed < 0) throw new Error('negative');
+      if (self.props.speed === 3) ctx.write(self.entity, ['transform', 't'], [ctx.time, 0, 0]);
     },
     onDestroy: () => void calls.push('destroy'),
   });
@@ -52,6 +53,7 @@ function setup() {
   let client: HostClient | null = null;
   const removed = vi.fn();
   const errors: ScriptErrorEvent[] = [];
+  const overrides: ScriptOverridesEvent[] = [];
   const logged: string[] = [];
   let current = scene([{ id: 'c', type: 'spin', data: { speed: { param: 'p.speed' } } }]);
   const out = createScriptOutput({
@@ -63,12 +65,14 @@ function setup() {
     scene: () => current,
     resolveParam: (id) => (id === 'p.speed' ? 2 : undefined),
     emit: (e) => errors.push(e),
+    emitOverrides: (e) => overrides.push(e),
     logError: (m) => logged.push(m),
   });
   return {
     out,
     calls,
     errors,
+    overrides,
     logged,
     removed,
     frame: (f?: Partial<HostFrame>) => client!.frame(hostFrame(f)),
@@ -134,5 +138,65 @@ describe('script output (SA03)', () => {
     t.out.setPlaying(true);
     expect(() => t.frame()).not.toThrow();
     expect(t.calls).toEqual([]);
+  });
+});
+
+describe('script output: the override patch (SA04)', () => {
+  const mirror = (s: Scene, revision = 1) => ({
+    scene: s,
+    runtime: { version: 5 as const, entities: [] },
+    revision,
+    source: 'editor',
+  });
+  const writer = () => scene([{ id: 'c', type: 'spin', data: { speed: 3 } }]);
+
+  it('the view renders the effective scene with its own revision, bumped on a patch change only', () => {
+    const t = setup();
+    const authored = writer();
+    t.setScene(authored);
+    const m = mirror(authored);
+    const v0 = t.out.view(m);
+    expect(v0.scene).toBe(authored);
+    expect(t.out.view(m)).toBe(v0);
+    t.out.setPlaying(true);
+    t.frame({ time: 0.25 });
+    const v1 = t.out.view(m);
+    expect(v1.revision).not.toBe(v0.revision);
+    expect(v1.scene.entities[0]!.transform.t).toEqual([0.25, 0, 0]);
+    expect(v1.source).toBe('editor');
+    // the authored mirror is untouched
+    expect(authored.entities[0]!.transform.t).toEqual([0, 0, 0]);
+    // the same value written again: no new revision
+    t.frame({ time: 0.25 });
+    expect(t.out.view(m)).toBe(v1);
+    // a mirror change: a new revision
+    const m2 = mirror(authored, 2);
+    expect(t.out.view(m2).revision).not.toBe(v1.revision);
+  });
+
+  it('sends the overridden fields when they change (not per frame); Stop sends none', () => {
+    const t = setup();
+    t.setScene(writer());
+    t.out.setPlaying(true);
+    t.frame({ time: 0.1 });
+    t.frame({ time: 0.2 });
+    expect(t.overrides).toEqual([{ entities: [{ id: 'e', fields: ['transform.t'] }] }]);
+    expect(t.out.fields()).toEqual([{ id: 'e', fields: ['transform.t'] }]);
+    t.out.setPlaying(false);
+    expect(t.overrides.at(-1)).toEqual({ entities: [] });
+    expect(t.out.view(mirror(writer())).scene.entities[0]!.transform.t).toEqual([0, 0, 0]);
+    // a new editor link gets the current set again
+    t.out.resendOverrides();
+    expect(t.overrides).toHaveLength(3);
+  });
+
+  it('Restart drops the patch', () => {
+    const t = setup();
+    t.setScene(writer());
+    t.out.setPlaying(true);
+    t.frame({ time: 0.5 });
+    t.out.restart();
+    expect(t.out.fields()).toEqual([]);
+    expect(t.overrides.at(-1)).toEqual({ entities: [] });
   });
 });
