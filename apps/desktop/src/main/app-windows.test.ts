@@ -5,6 +5,7 @@ import {
   createPortLinker,
   createReloadGuard,
   linkDownNotified,
+  mayNavigateSelf,
 } from './app-windows';
 
 function linker(sendOk = () => true, down?: (r: string) => void) {
@@ -114,5 +115,15 @@ describe('reload guard', () => {
     expect([ok(), ok(), ok()]).toEqual([true, true, false]);
     t = 1500;
     expect(ok()).toBe(true);
+  });
+});
+
+describe('mayNavigateSelf (R703)', () => {
+  it('lets a page reload itself, blocks every other navigation', () => {
+    const page = 'file:///app/index.html?role=editor&titlebar=none';
+    expect(mayNavigateSelf(page, page)).toBe(true);
+    expect(mayNavigateSelf(page, 'https://example.com/')).toBe(false);
+    expect(mayNavigateSelf(page, 'file:///app/index.html?role=output')).toBe(false);
+    expect(mayNavigateSelf('', '')).toBe(false);
   });
 });

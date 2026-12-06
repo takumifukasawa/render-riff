@@ -13,7 +13,12 @@ import { buildMenuTemplate } from './menu';
 import { CHANNELS } from '../shared/channels';
 import { ROLE_TITLE, type AppRole } from '../shared/app-windows';
 import { registerSenderRole } from './ipc-guard';
-import { createPortLinker, createReloadGuard, linkDownNotified } from './app-windows';
+import {
+  createPortLinker,
+  createReloadGuard,
+  linkDownNotified,
+  mayNavigateSelf,
+} from './app-windows';
 import { createOutputPlacer, type OutputPlacer } from './output-placement';
 import {
   loadPlacementSettings,
@@ -152,8 +157,10 @@ function createAppWindow(role: AppRole): BrowserWindow {
   });
   wins[role] = win;
   registerSenderRole(win.webContents, role); // IPC role checks use this, not the page URL
-  // Never navigate away from the app page.
-  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  // Never navigate away from the app page (a reload of itself is fine: see mayNavigateSelf).
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!mayNavigateSelf(win.webContents.getURL(), url)) e.preventDefault();
+  });
   if (output || opts.showInactiveOnReady)
     win.once('ready-to-show', () => {
       // placement (output): off-screen in background mode, else beside the editor / on the chosen
