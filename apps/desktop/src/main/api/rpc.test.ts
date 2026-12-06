@@ -24,6 +24,24 @@ describe('NDJSON framing (AI01)', () => {
   });
 });
 
+describe('NDJSON framing: linear splitting (R702 C7 / A4)', () => {
+  it('a dribbled long line is checked without re-splitting the buffer', () => {
+    const d = createLineDecoder(1_000_000);
+    const t0 = performance.now();
+    for (let i = 0; i < 20_000; i++) expect(feedLineDecoder(d, 'x'.repeat(40))).toEqual([]);
+    expect(d.buf.length).toBe(800_000);
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(feedLineDecoder(d, '\nnext')).toHaveLength(1);
+    expect(d.buf).toBe('next');
+  });
+
+  it('several lines in one chunk, a CRLF split across chunks', () => {
+    const d = createLineDecoder();
+    expect(feedLineDecoder(d, 'a\r')).toEqual([]);
+    expect(feedLineDecoder(d, '\nb\nc\n')).toEqual(['a', 'b', 'c']);
+  });
+});
+
 type Sent = { session: ApiSession; out: unknown[]; closed: () => boolean };
 
 function session(dispatch = async (m: string, p: unknown): Promise<unknown> => ({ m, p })): Sent {
@@ -133,5 +151,54 @@ describe('API session: JSON-RPC errors (AI01, decision 0021 B)', () => {
     await execLineApiSession(t.session, JSON.stringify({ jsonrpc: '2.0', method: 'rr.status' }));
     expect(calls).toEqual(['rr.status']);
     expect(t.out).toEqual([]);
+  });
+});
+
+describe('API session: limits and audit (R702 C7 / S3)', () => {
+  it('refuses requests beyond the in-flight cap with busy, and frees the slot afterwards', async () => {
+    const gates: (() => void)[] = [];
+    const out: unknown[] = [];
+    const s = createApiSession({
+      token: 'tok',
+      hello: () => 1,
+      dispatch: () => new Promise((r) => gates.push(() => r('done'))),
+      send: (l) => out.push(JSON.parse(l)),
+      close: () => {},
+      maxInFlight: 2,
+    });
+    await execLineApiSession(s, req(0, 'rr.hello', { token: 'tok' }));
+    const a = execLineApiSession(s, req(1, 'm'));
+    const b = execLineApiSession(s, req(2, 'm'));
+    await execLineApiSession(s, req(3, 'm'));
+    expect(out.at(-1)).toMatchObject({ id: 3, error: { data: { code: 'busy' } } });
+    gates.forEach((g) => g());
+    await Promise.all([a, b]);
+    const c = execLineApiSession(s, req(4, 'm'));
+    expect(s.inFlight).toBe(1);
+    gates.at(-1)!();
+    await c;
+    expect(out.at(-1)).toMatchObject({ id: 4, result: 'done' });
+  });
+
+  it('audits rr.hello (ok and refused) and unauthenticated calls, never the token', async () => {
+    const calls: string[] = [];
+    const mk = () =>
+      createApiSession({
+        token: 'secret-token',
+        hello: () => 1,
+        dispatch: async () => 1,
+        send: () => {},
+        close: () => {},
+        audit: (m, o, ok) => calls.push(`${m}:${o}:${ok}`),
+      });
+    await execLineApiSession(mk(), req(1, 'rr.hello', { token: 'secret-token' }));
+    await execLineApiSession(mk(), req(1, 'rr.hello', { token: 'wrong' }));
+    await execLineApiSession(mk(), req(1, 'scene.get', { layer: 'authored' }));
+    expect(calls).toEqual([
+      'rr.hello:ok:true',
+      'rr.hello:unauthorized:false',
+      'scene.get:unauthorized:false',
+    ]);
+    expect(calls.join()).not.toContain('secret-token');
   });
 });

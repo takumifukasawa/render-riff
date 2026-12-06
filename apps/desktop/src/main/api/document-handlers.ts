@@ -39,14 +39,13 @@ export function apiOutcome(e: unknown): string {
 }
 
 /**
- * Wrap the endpoint's dispatch: after each call (not `UNLOGGED_API_METHODS`), tell the editor to
- * log it. Best effort: a down editor or a failed log never changes the call's answer.
+ * The Console logger: tells the editor to log one call (source `api`). Best effort: a down editor
+ * or a failed log never changes the call's answer. Never gets params or the token.
  */
-export function withApiCallLog(
+export function createApiCallLog(
   r: ApiRouter,
-  dispatch: (method: string, params: unknown) => Promise<unknown>,
-): (method: string, params: unknown) => Promise<unknown> {
-  const log = (method: string, outcome: string, ok: boolean) => {
+): (method: string, outcome: string, ok: boolean) => void {
+  return (method, outcome, ok) => {
     if (UNLOGGED_API_METHODS.has(method)) return;
     // the name comes from outside: keep the line short
     const shown = method.length > 60 ? `${method.slice(0, 57)}...` : method;
@@ -54,6 +53,14 @@ export function withApiCallLog(
       .callWindow('editor', DOCUMENT_INTERNAL.apiLog, { method: shown, outcome, ok })
       .catch(() => undefined);
   };
+}
+
+/** Wrap the endpoint's dispatch: after each call (not `UNLOGGED_API_METHODS`), log it. */
+export function withApiCallLog(
+  r: ApiRouter,
+  dispatch: (method: string, params: unknown) => Promise<unknown>,
+): (method: string, params: unknown) => Promise<unknown> {
+  const log = createApiCallLog(r);
   return async (method, params) => {
     try {
       const result = await dispatch(method, params);

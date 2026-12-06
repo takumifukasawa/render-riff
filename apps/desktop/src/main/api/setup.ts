@@ -15,7 +15,7 @@ import { CHANNELS } from '../../shared/channels';
 import { guardedOn } from '../ipc-guard';
 import { registerCaptureHandlers } from './capture-handlers';
 import { registerCommandsHandlers } from './commands-handlers';
-import { registerDocumentHandlers, withApiCallLog } from './document-handlers';
+import { createApiCallLog, registerDocumentHandlers, withApiCallLog } from './document-handlers';
 import { helloResult, registerCoreHandlers, type CoreHandlerDeps } from './core-handlers';
 import {
   apiSocketPath,
@@ -113,6 +113,7 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
     hello: () => helloResult(router, core),
     dispatch: withApiCallLog(router, (method, params) => routeApiCall(router, method, params)),
     log: deps.log,
+    audit: createApiCallLog(router),
   }).then(
     (ep) => {
       if (quitting) {

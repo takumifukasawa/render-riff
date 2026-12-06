@@ -14,8 +14,12 @@ import {
 
 /** Longest accepted line (a request; scene ops can be large, captures are answers, not requests). */
 export const MAX_LINE_CHARS = 4 * 1024 * 1024;
+/** Longest line before `rr.hello` succeeded (a hello is tiny; an unauthenticated peer buffers little). */
+export const MAX_PREAUTH_LINE_CHARS = 4 * 1024;
+/** Requests of one connection running at once (each `capture` allocates a frame). */
+export const MAX_INFLIGHT_PER_CONNECTION = 8;
 
-export type LineDecoder = { buf: string; readonly maxLine: number };
+export type LineDecoder = { buf: string; maxLine: number };
 
 export function createLineDecoder(maxLine = MAX_LINE_CHARS): LineDecoder {
   return { buf: '', maxLine };
@@ -26,15 +30,20 @@ export function createLineDecoder(maxLine = MAX_LINE_CHARS): LineDecoder {
  * when a line grew beyond the limit (the caller closes the connection).
  */
 export function feedLineDecoder(d: LineDecoder, chunk: string): string[] | 'overflow' {
-  d.buf += chunk;
-  const parts = d.buf.split('\n');
-  d.buf = parts.pop() ?? '';
-  if (d.buf.length > d.maxLine) return 'overflow';
+  // linear: only the new chunk is searched for `\n` (the kept tail has none)
   const lines: string[] = [];
-  for (const p of parts) {
-    if (p.length > d.maxLine) return 'overflow';
-    lines.push(p.endsWith('\r') ? p.slice(0, -1) : p);
+  let start = 0;
+  for (;;) {
+    const nl = chunk.indexOf('\n', start);
+    if (nl < 0) break;
+    const line = d.buf + chunk.slice(start, nl);
+    d.buf = '';
+    if (line.length > d.maxLine) return 'overflow';
+    lines.push(line.endsWith('\r') ? line.slice(0, -1) : line);
+    start = nl + 1;
   }
+  d.buf += chunk.slice(start);
+  if (d.buf.length > d.maxLine) return 'overflow';
   return lines;
 }
 
@@ -79,12 +88,19 @@ export type ApiSessionDeps = {
   close: () => void;
   /** One line per call (method + outcome; never params or the token). */
   log?: (line: string) => void;
+  /**
+   * Called for the calls `dispatch` never sees (`rr.hello`, refused unauthenticated calls), so the
+   * editor Console can show them (0021 G). Never gets params or the token.
+   */
+  audit?: (method: string, outcome: string, ok: boolean) => void;
+  /** Concurrent dispatches allowed (default MAX_INFLIGHT_PER_CONNECTION); beyond it: `busy`. */
+  maxInFlight?: number;
 };
 
-export type ApiSession = ApiSessionDeps & { authed: boolean; closed: boolean };
+export type ApiSession = ApiSessionDeps & { authed: boolean; closed: boolean; inFlight: number };
 
 export function createApiSession(deps: ApiSessionDeps): ApiSession {
-  return { ...deps, authed: false, closed: false };
+  return { ...deps, authed: false, closed: false, inFlight: 0 };
 }
 
 function isRpcId(v: unknown): v is RpcId {
@@ -138,12 +154,14 @@ export async function execLineApiSession(s: ApiSession, line: string): Promise<v
     const token = (params as { token?: unknown } | undefined)?.token;
     if (!tokensEqual(s.token, token)) {
       s.log?.('[api] rr.hello refused (wrong token)');
+      s.audit?.('rr.hello', 'unauthorized', false);
       answer(rpcError(id, { code: 'unauthorized', message: 'wrong token' }));
       closeApiSession(s);
       return;
     }
     s.authed = true;
     s.log?.('[api] rr.hello ok');
+    s.audit?.('rr.hello', 'ok', true);
     try {
       answer(rpcResult(id, await s.hello()));
     } catch (e) {
@@ -152,6 +170,7 @@ export async function execLineApiSession(s: ApiSession, line: string): Promise<v
     return;
   }
   if (!s.authed) {
+    s.audit?.(method.length > 60 ? `${method.slice(0, 57)}...` : method, 'unauthorized', false);
     answer(
       rpcError(id, {
         code: 'unauthorized',
@@ -160,6 +179,14 @@ export async function execLineApiSession(s: ApiSession, line: string): Promise<v
     );
     return;
   }
+  if (s.inFlight >= (s.maxInFlight ?? MAX_INFLIGHT_PER_CONNECTION)) {
+    s.log?.(`[api] ${method} refused (too many requests in flight)`);
+    answer(
+      rpcError(id, { code: 'busy', message: 'too many requests in flight on this connection' }),
+    );
+    return;
+  }
+  s.inFlight++;
   try {
     const result = await s.dispatch(method, params);
     s.log?.(`[api] ${method} ok`);
@@ -168,6 +195,8 @@ export async function execLineApiSession(s: ApiSession, line: string): Promise<v
     const body = toApiErrorBody(e);
     s.log?.(`[api] ${method} failed (${body.code})`);
     answer(rpcError(id, body));
+  } finally {
+    s.inFlight--;
   }
 }
 
