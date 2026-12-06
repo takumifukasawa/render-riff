@@ -16,6 +16,23 @@ function resp(over: Partial<CompileResponse>): CompileResponse {
 }
 
 describe('smoke', () => {
+  it('reports whether the API endpoint would open (R702 S6)', async () => {
+    const run = async (apiEndpoint: boolean) => {
+      const log = vi.fn();
+      await runSmoke({
+        compile: () => Promise.resolve(resp({})),
+        loadDefaultSketch: () => Promise.resolve(''),
+        wasmEntry: 'x',
+        isPackaged: true,
+        log,
+        apiEndpoint,
+      });
+      return String(log.mock.calls[0]?.[0]);
+    };
+    expect(await run(false)).toContain(' api=off');
+    expect(await run(true)).toContain(' api=on');
+  });
+
   it('is opt-in via env', () => {
     expect(isSmokeMode({ RENDER_RIFF_SMOKE: '1' })).toBe(true);
     expect(isSmokeMode({})).toBe(false);
