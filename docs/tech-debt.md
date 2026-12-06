@@ -103,3 +103,7 @@ Entries below use one heading per item (date + title).
 
 ## 2026-12-05 Game view toolbar labels may be cut off
 - GV01's aspect menu sits in a narrow Select slot; long entries (e.g. "1920x1080") may truncate at small tab widths. Look-tuning item (0017).
+
+## 2026-12-06 External API: a timed-out call is not cancelled (F7 review C3)
+
+`main/api/window-bridge.ts` rejects a request after its timeout, but the renderer still runs it when it gets to it (a blocked editor runs a late `scene.apply` / `commands.run`). A client that retries after `timeout` can apply twice. Fix needs a cancel message + idempotency keys; not worth it for the slice. Re-check first: clients should re-read state (`scene.get`) after a `timeout` before retrying.
