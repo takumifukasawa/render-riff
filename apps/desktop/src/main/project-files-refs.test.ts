@@ -56,7 +56,8 @@ describe('scanSceneRefs', () => {
     writeFileSync(join(root, 'scenes', 'broken.scene.json'), '{ not json');
     const r = await scanSceneRefs(root);
     expect(r.refs.map((x) => x.scene)).toEqual(['main']);
-    expect(r.incomplete).toMatch(/broken/);
+    expect(r.incomplete).toMatch(/scenes\/broken\.scene\.json/); // the file is named (R702 S8)
+    expect(String(r.incomplete).match(/broken\.scene\.json/g)).toHaveLength(1); // once
   });
 
   it('no scenes folder: nothing, complete', async () => {

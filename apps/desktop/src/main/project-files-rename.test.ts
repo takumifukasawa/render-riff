@@ -150,7 +150,8 @@ describe('Rename rewrites the saved scenes', () => {
     writeFileSync(join(root, 'scenes', 'broken.scene.json'), '{ not json');
     const r = await renameItem(host, 'sdf/sphere.glsl', 'ball.glsl');
     expect(r).toMatchObject({ ok: true, refs: { updated: [{ scene: 'b', count: 1 }] } });
-    expect(r.ok && r.refs.notChecked).toMatch(/broken/);
+    expect(r.ok && r.refs.notChecked).toMatch(/scenes\/broken\.scene\.json/); // the file is named (R702 S8)
+    expect(String(r.ok && r.refs.notChecked).match(/broken\.scene\.json/g)).toHaveLength(1); // once
     expect(mapOf('b')).toBe('ball.glsl');
   });
 

@@ -93,9 +93,9 @@ export async function planSceneRewrites(
       unread.push(`${file} (${errText(e)})`);
       continue;
     }
-    const parsed = parseSceneFile(text);
+    const parsed = parseSceneFile(text, {}, file);
     if (!parsed.ok) {
-      unread.push(`${file} (${parsed.problem})`);
+      unread.push(parsed.problem); // already starts with the file name
       continue;
     }
     const { changes, problem } = renameRefChanges(parsed.scene, item);

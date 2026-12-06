@@ -120,11 +120,15 @@ async function differs(a: string, b: string, sizeA: number): Promise<boolean> {
  * folder had none (the default scene, never edited) is not the user's work, so a first New
  * Project from a fresh `<userData>/sketches` does not offer to import it alone.
  */
-export async function isUntouchedDefaultScene(path: string, size: number): Promise<boolean> {
+export async function isUntouchedDefaultScene(
+  path: string,
+  size: number,
+  file?: string,
+): Promise<boolean> {
   if (size > MAX_SCENE_FILE_BYTES) return false;
   const text = await readFile(path, 'utf8').catch(() => null);
   if (text === null) return false;
-  const r = parseSceneFile(text);
+  const r = parseSceneFile(text, {}, file);
   return r.ok && serializeSceneFile(r.scene) === serializeSceneFile(defaultScene());
 }
 
@@ -162,7 +166,10 @@ export async function findUserWork(opts: {
     const path = join(opts.root, f.rel);
     if (opts.mode === 'compare' && !(await differs(path, join(opts.sampleDir, f.rel), f.size)))
       continue;
-    if (/^scenes\/[^/]+\.scene\.json$/.test(f.rel) && (await isUntouchedDefaultScene(path, f.size)))
+    if (
+      /^scenes\/[^/]+\.scene\.json$/.test(f.rel) &&
+      (await isUntouchedDefaultScene(path, f.size, f.rel))
+    )
       continue;
     if (work.files.length >= limits.files) {
       work.capped ??= 'files';

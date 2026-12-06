@@ -13,6 +13,7 @@ import {
   POST_LUT_PATH_ID,
   POST_PROCESS_ACTOR,
   parseSceneFile,
+  sceneFileName,
   postFieldRaw,
   type JsonObject,
   type Scene,
@@ -58,7 +59,7 @@ async function readScene(root: string, name: string): Promise<Scene | string> {
     await assertRealInside(root, path);
     const { size } = await stat(path);
     if (size > MAX_SCENE_FILE_BYTES) return 'too large';
-    const r = parseSceneFile(await readFile(path, 'utf8'));
+    const r = parseSceneFile(await readFile(path, 'utf8'), {}, sceneFileName(name));
     return r.ok ? r.scene : r.problem;
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
@@ -87,8 +88,10 @@ export async function scanSceneRefs(
     }
     const name = todo[i]!;
     const scene = await readScene(root, name);
-    if (typeof scene === 'string') unread.push(`scenes/${name}.scene.json (${scene})`);
-    else refs.push(...sceneRefsOf(scene, name));
+    if (typeof scene === 'string') {
+      const file = sceneFileName(name);
+      unread.push(scene.startsWith(`${file}: `) ? scene : `${file} (${scene})`);
+    } else refs.push(...sceneRefsOf(scene, name));
   }
   if (unread.length > 0) notes = [`could not read ${unread.join(', ')}`, ...notes];
   return { refs, incomplete: notes.length > 0 ? notes.join('; ') : null };
