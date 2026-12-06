@@ -24,8 +24,9 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { connect } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 export const DISCOVERY_KIND = 'render-riff-instance';
 export const DISCOVERY_VERSION = 1;
@@ -169,6 +170,108 @@ export function listApiInstances(
     out.push(inst);
   }
   return out.sort((a, b) => b.startedAt - a.startedAt);
+}
+
+/** Whether something accepts connections at `socket` (a refused / missing one: no). */
+export function socketAnswers(socket: string, timeoutMs = 1000): Promise<boolean> {
+  return new Promise((resolveAnswer) => {
+    const c = connect(socket);
+    const done = (v: boolean) => {
+      clearTimeout(timer);
+      c.destroy();
+      resolveAnswer(v);
+    };
+    // a connect that hangs is a busy listener, not a stale file
+    const timer = setTimeout(() => done(true), timeoutMs);
+    c.once('connect', () => done(true));
+    c.once('error', () => done(false));
+  });
+}
+
+const OWN_SOCKET = /^rr-\d+\.sock$/;
+
+/**
+ * Startup housekeeping (0021 F): remove the discovery files (and their socket files) of instances
+ * that are gone. Stale = the pid is dead, OR it is alive but nothing answers on the socket (the
+ * pid was reused by an unrelated process after a crash). `self` is never touched. Returns the pids
+ * removed. A file that cannot be removed is skipped (the bridge skips unanswering sockets too).
+ */
+export async function pruneStaleApiInstances(
+  dir: string = discoveryDir(),
+  opts: {
+    self?: number;
+    alive?: (pid: number) => boolean;
+    answers?: (socket: string) => Promise<boolean>;
+  } = {},
+): Promise<number[]> {
+  const alive = opts.alive ?? pidAlive;
+  const answers = opts.answers ?? socketAnswers;
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const removed: number[] = [];
+  for (const name of names) {
+    if (!/^\d+\.json$/.test(name)) continue;
+    const file = join(dir, name);
+    let inst: unknown;
+    try {
+      inst = JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!isApiInstance(inst) || inst.pid === opts.self) continue;
+    if (alive(inst.pid) && (await answers(inst.socket))) continue;
+    try {
+      removeApiInstance(file);
+      removeStaleSocketFile(inst.socket);
+      removed.push(inst.pid);
+    } catch {
+      // someone else's / read-only: leave it
+    }
+  }
+  return removed;
+}
+
+/** Remove a socket file we named (`rr-<pid>.sock`); named pipes and other names are left alone. */
+function removeStaleSocketFile(socket: string): void {
+  if (socket.startsWith('\\\\.\\pipe\\') || !OWN_SOCKET.test(basename(socket))) return;
+  rmSync(socket, { force: true });
+}
+
+/**
+ * `rr-<pid>.sock` files of dead processes left in the temp directories (a crash before the
+ * discovery file was written leaves one nobody lists). Returns the files removed.
+ */
+export function pruneDeadSockets(
+  dirs: readonly string[] = [tmpdir(), '/tmp'],
+  opts: { self?: number; alive?: (pid: number) => boolean } = {},
+): string[] {
+  if (process.platform === 'win32') return [];
+  const alive = opts.alive ?? pidAlive;
+  const removed: string[] = [];
+  for (const dir of new Set(dirs)) {
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (!OWN_SOCKET.test(name)) continue;
+      const pid = Number(name.slice(3, -5));
+      if (pid === opts.self || alive(pid)) continue;
+      try {
+        rmSync(join(dir, name), { force: true });
+        removed.push(join(dir, name));
+      } catch {
+        // someone else's file in a shared temp dir
+      }
+    }
+  }
+  return removed;
 }
 
 /** The git worktree containing `start` (a `.git` file or folder), or null. */
