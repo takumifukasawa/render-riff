@@ -77,6 +77,7 @@ Slice D: spawn (decided after A-C are tried)
 
 - 2026-12-06: design draft, Fable review, grilling rounds 1-10; decision 0022 adopted.
 - 2026-12-06: slice A started through task-orchestrate (SA01 first).
+- 2026-12-06: SA01 done (0c78e04): scene v5, components `[{id, type, data}]`, migration with deterministic ids `c-<type>` (editor-added components get random `c-` ids), op paths address list items by id, `set ['components', <new id>]` adds and a set without value removes; helpers in `packages/scene/src/components.ts`.
 
 ## Open questions
 
