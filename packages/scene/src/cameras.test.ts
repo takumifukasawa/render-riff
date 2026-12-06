@@ -340,7 +340,7 @@ describe('migration v2 -> v3 (C401)', () => {
     if (!r.ok) return;
     expect(r.scene.entities.find((e) => e.id === 'cam')!.actor.type).toBe(CAMERA_ACTOR);
     const text = serializeSceneFile(r.scene);
-    expect(JSON.parse(text)).toMatchObject({ version: 2, scene: { version: 4 } });
+    expect(JSON.parse(text)).toMatchObject({ version: 3, scene: { version: 4 } });
     expect(parseSceneFile(text)).toEqual({ ok: true, scene: r.scene });
     const s = defaultScene();
     expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 4 });

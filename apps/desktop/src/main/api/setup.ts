@@ -14,6 +14,7 @@ import { API_VERSION, isApiReply } from '../../shared/api/protocol';
 import { CHANNELS } from '../../shared/channels';
 import { guardedOn } from '../ipc-guard';
 import { registerCommandsHandlers } from './commands-handlers';
+import { registerDocumentHandlers, withApiCallLog } from './document-handlers';
 import { helloResult, registerCoreHandlers, type CoreHandlerDeps } from './core-handlers';
 import {
   apiSocketPath,
@@ -74,6 +75,7 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
   };
   registerCoreHandlers(router, core);
   registerCommandsHandlers(router);
+  registerDocumentHandlers(router);
   guardedOn(ipcMain, CHANNELS.apiReply, (role, reply) => {
     if (isApiReply(reply)) replyWindowBridge(bridge, role, reply);
   });
@@ -90,7 +92,7 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
     path,
     token,
     hello: () => helloResult(router, core),
-    dispatch: (method, params) => routeApiCall(router, method, params),
+    dispatch: withApiCallLog(router, (method, params) => routeApiCall(router, method, params)),
     log: deps.log,
   }).then(
     (ep) => {

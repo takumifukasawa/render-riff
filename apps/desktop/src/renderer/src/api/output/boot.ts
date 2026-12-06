@@ -5,6 +5,7 @@
  * capture) register on `getOutputApiRegistry()`.
  */
 import { API_INTERNAL } from '../../../../shared/api/methods-core';
+import { DOCUMENT_INTERNAL } from '../../../../shared/api/methods-document';
 import type { ControlApi } from '../../../../shared/preload-api';
 import { getWindowCommands } from '../../commands/window-commands';
 import { registerCommandApiHandlers } from '../commands-api';
@@ -14,6 +15,8 @@ import {
   registerApiHandler,
   type ApiHandlerRegistry,
 } from '../registry';
+import type { SceneMirror } from '../../scene/scene-mirror';
+import { sceneGetRuntime } from './scene';
 import { outputStatusPart, type OutputStatusSources } from './status';
 
 let registry: ApiHandlerRegistry | null = null;
@@ -24,8 +27,12 @@ export function getOutputApiRegistry(): ApiHandlerRegistry {
   return registry;
 }
 
+/** What the output's document handlers read (the engine service's scene mirror). */
+export type OutputDocumentSources = { mirror: () => SceneMirror | null };
+
 export function bootOutputApi(
   status: OutputStatusSources,
+  doc: OutputDocumentSources,
   control: ControlApi | undefined = window.api?.control,
 ): void {
   if (booted) return;
@@ -33,5 +40,8 @@ export function bootOutputApi(
   const reg = getOutputApiRegistry();
   registerApiHandler(reg, API_INTERNAL.outputStatus, () => outputStatusPart(status));
   registerCommandApiHandlers(reg, getWindowCommands(), 'output'); // AI02 commands.list / run
+  registerApiHandler(reg, DOCUMENT_INTERNAL.sceneGetRuntime, () =>
+    sceneGetRuntime(doc.mirror(), status.playing()),
+  );
   connectApiHandlerRegistry(reg, control);
 }

@@ -371,6 +371,11 @@ export function getFunctionRegistry(free?: FreeFunction): FunctionRegistry {
   return registry;
 }
 
+/** The app-wide registry when the page has built it already (null before: nothing to list). */
+export function peekFunctionRegistry(): FunctionRegistry | null {
+  return registry;
+}
+
 export function getFunctionSessions(): FunctionSessions {
   sessions ??= createFunctionSessions(FREE_PARTICLES_FUNCTION_ID);
   return sessions;

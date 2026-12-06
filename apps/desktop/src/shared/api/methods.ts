@@ -9,11 +9,13 @@
  */
 import { COMMANDS_API_METHODS } from './methods-commands';
 import { CORE_API_METHODS } from './methods-core';
+import { DOCUMENT_API_METHODS } from './methods-document';
 import type { ApiMethodSpec } from './protocol';
 
 export const API_METHOD_MODULES: readonly (readonly ApiMethodSpec[])[] = [
   CORE_API_METHODS,
   COMMANDS_API_METHODS,
+  DOCUMENT_API_METHODS,
 ];
 
 export const API_METHODS: readonly ApiMethodSpec[] = API_METHOD_MODULES.flat();

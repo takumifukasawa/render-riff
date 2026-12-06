@@ -32,6 +32,11 @@ export type OutputStatusPart = {
   /** The Play state the output runs in (mirrored from the editor). */
   playing: boolean;
   panic: string;
+  /**
+   * AI03: the last scene revision (the editor's `seq`, `scene.apply`'s result) the output applied
+   * to the scene it renders; null before the editor's first snapshot.
+   */
+  sceneSeq: number | null;
 };
 
 /** `rr.status` (read-only). A field from a window that is down is null. */

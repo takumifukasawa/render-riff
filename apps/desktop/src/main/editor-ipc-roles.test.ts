@@ -133,7 +133,7 @@ describe('editor-only channels (V03)', () => {
     const file = join(userData, 'sketches', 'scenes', 'main.scene.json');
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
       kind: 'render-riff.scene',
-      version: 2,
+      version: 3,
       scene,
     });
     expect(() =>
