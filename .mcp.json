@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "render-riff": {
+      "command": "npx",
+      "args": ["tsx", "tools/rr-mcp/src/cli.ts"]
+    }
+  }
+}
