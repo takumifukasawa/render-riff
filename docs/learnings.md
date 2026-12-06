@@ -233,3 +233,9 @@ A power loss cleared `/private/tmp/...` (the session scratchpad), so a later imp
 
 ## 2026-12-05 `harness check --fast` cannot take `--since` [harness候補]
 - `--fast` (the pre-commit set) and `--since` (task-scoped) are exclusive; the orchestrator's light re-check (0019) is plain `harness check --fast`.
+
+## 2026-12-06 `npm ci` leaves a mode change on tools/rr-mcp/src/cli.ts
+Symptom: a worktree / the main tree shows `100644 -> 100755` on `cli.ts` after setup, and `wt-merge.sh` refuses (uncommitted change). Cause: `package.json` `bin` points at it and npm chmods bin targets. 100755 is committed since R701; if it reappears on an old base, `git checkout -- tools/rr-mcp/src/cli.ts` (never commit a mode-only change by accident).
+
+## 2026-12-06 Checks flake when Spotlight / Defender index dev folders
+Symptom: load average ~60 on 12 cores, e2e timing specs and whole-run vitest (worker start-up) fail, then pass alone. Cause: Spotlight re-indexing node_modules / target / e2e outputs on every build (plus Defender scanning). The user excluded ~/Documents/developer, ~/Documents/working and ~/orca/workspaces from Spotlight (load ~13 after). If it recurs: `uptime`, `ps -Ao pcpu,comm -r | head`, and `mdfind 'kMDItemFSContentChangeDate >= $time.now(-3600)'` to see what is being re-indexed.
