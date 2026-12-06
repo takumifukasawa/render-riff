@@ -160,25 +160,45 @@ describe('commands.run.window', () => {
     });
   });
 
-  it('relaunch: refused without allowRelaunch; else {relaunch: true} first, then the run', async () => {
+  it('relaunch: refused without allowRelaunch; {relaunch: true} only when the command says it goes ahead (R704)', async () => {
     const { reg, switched } = fixture();
     expect(await errOf(runCommandFromApi(reg, { id: 'project.sample' }))).toMatchObject({
       code: 'disabled',
       data: { reason: API_REFUSED_RELAUNCH },
     });
-    const later: (() => void)[] = [];
+    // a cancelled switch (the command resolved nothing) is a plain result, not {relaunch: true}
     await expect(
-      runCommandFromApi(
-        reg,
-        { id: 'project.sample', allowRelaunch: true },
-        { later: (fn) => later.push(fn) },
-      ),
-    ).resolves.toEqual({ relaunch: true });
-    expect(switched).not.toHaveBeenCalled();
-    later[0]!();
-    await Promise.resolve();
-    await Promise.resolve();
+      runCommandFromApi(reg, { id: 'project.sample', allowRelaunch: true }),
+    ).resolves.toEqual({ result: null });
     expect(switched).toHaveBeenCalledTimes(1);
+    expect(switched).toHaveBeenCalledWith(undefined, 'api');
+    // a switch that goes ahead resolves {relaunch: true}
+    switched.mockResolvedValueOnce({ relaunch: true });
+    await expect(
+      runCommandFromApi(reg, { id: 'project.sample', allowRelaunch: true }),
+    ).resolves.toEqual({ relaunch: true });
+    // a failed switch is an error
+    switched.mockRejectedValueOnce(new Error('project switch failed: no space'));
+    expect(
+      await errOf(runCommandFromApi(reg, { id: 'project.sample', allowRelaunch: true })),
+    ).toBeDefined();
+  });
+
+  it('focus-dependent checks do not apply to an API run (R704, F2)', async () => {
+    const reg = createCommandRegistry();
+    const run = vi.fn(() => 'undone');
+    registerCommand(reg, {
+      id: 'scene.undo',
+      title: 'Undo (scene)',
+      run,
+      enabled: (_a, source) => source === 'api', // "the code editor has the focus" for every other run
+      disabledReason: 'focus outside text fields',
+    });
+    expect(listCommandInfos(reg, 'editor')[0]).toMatchObject({ enabled: true });
+    await expect(runCommandFromApi(reg, { id: 'scene.undo' })).resolves.toEqual({
+      result: 'undone',
+    });
+    expect(reg.commands.get('scene.undo')!.enabled!()).toBe(false);
   });
 
   it('results become JSON data', () => {

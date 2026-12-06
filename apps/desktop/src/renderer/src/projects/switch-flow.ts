@@ -101,6 +101,12 @@ export type ProjectFlowDeps = {
   prepare(): Promise<boolean>;
   onError(message: string): void;
   guard: ProjectFlowGuard;
+  /**
+   * R704: called once the switch is really going ahead (the folder chosen, the questions
+   * answered, Play stopped, the scene flushed), right before main switches and relaunches. The
+   * external API answers `{relaunch: true}` here (awaited, so the answer can leave first).
+   */
+  onProceed?(): Promise<void> | void;
 };
 
 export type ProjectFlow =
@@ -152,6 +158,7 @@ export async function runProjectFlow(
       importWork = a.import;
     }
     if (!(await d.prepare())) return null;
+    await d.onProceed?.();
     if (flow.command === 'project.sample') await d.api.switchTo({ kind: 'sample' });
     else if (path !== null && choice === 'new')
       await d.api.switchTo({ kind: 'new', path, importWork });

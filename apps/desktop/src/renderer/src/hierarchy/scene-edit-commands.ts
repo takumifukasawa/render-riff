@@ -28,7 +28,7 @@
  * AI02 (decision 0021 D): registered at window level by editor-main.tsx (`startSceneEditCommands`)
  * for the page's life, so the external API's `commands.list` does not depend on the open panels.
  */
-import { registerCommands, type CommandRegistry } from '../commands/registry';
+import { registerCommands, type CommandRegistry, type CommandSource } from '../commands/registry';
 import { enumArgSchema, objectArgSchema } from '../commands/args-schema';
 import { appSceneRegistry } from '../scene/app-registry';
 import { startCameraCommands } from './camera-commands';
@@ -66,7 +66,9 @@ const idle = () => {
   return s && !editorSceneBusy(s) ? s : null;
 };
 const scope = () => focusScope(typeof document === 'undefined' ? null : document.activeElement);
-const outsideText = () => {
+/** Keys and buttons: not while a text field has the focus; the API has no focus (source `api`). */
+const outsideText = (source?: CommandSource) => {
+  if (source === 'api') return true;
   const s = scope();
   return s !== 'code' && s !== 'text';
 };
@@ -80,12 +82,14 @@ function selectedAuthored(): string[] {
   );
 }
 
-const inSceneEditWithSelection = () =>
+const inSceneEditWithSelection = (_args?: unknown, source?: CommandSource) =>
   idle() !== null &&
-  entityKeysEnabled(
-    typeof document === 'undefined' ? null : document.activeElement,
-    selectedAuthored().length > 0,
-  );
+  (source === 'api'
+    ? selectedAuthored().length > 0
+    : entityKeysEnabled(
+        typeof document === 'undefined' ? null : document.activeElement,
+        selectedAuthored().length > 0,
+      ));
 
 const DRAG_REASON = 'Not while a drag or another scene edit is open';
 const SCOPE_REASON =
@@ -103,9 +107,9 @@ export function startSceneEditCommands(reg: CommandRegistry): () => void {
         const s = store();
         if (s) undoEditorScene(s);
       },
-      enabled: () => {
+      enabled: (_args, source) => {
         const s = store();
-        return !!s && outsideText() && canUndoEditorScene(s);
+        return !!s && outsideText(source) && canUndoEditorScene(s);
       },
       disabledReason: 'Nothing to undo here; focus outside text fields',
     },
@@ -116,9 +120,9 @@ export function startSceneEditCommands(reg: CommandRegistry): () => void {
         const s = store();
         if (s) redoEditorScene(s);
       },
-      enabled: () => {
+      enabled: (_args, source) => {
         const s = store();
-        return !!s && outsideText() && canRedoEditorScene(s);
+        return !!s && outsideText(source) && canRedoEditorScene(s);
       },
       disabledReason: 'Nothing to redo here; focus outside text fields',
     },

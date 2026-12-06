@@ -7,12 +7,14 @@
  * (projects/switch-flow.ts). Effects (AI02): `relaunch` (+ `dialog` for new / open).
  */
 import { PROJECT_COMMANDS, type RecentProject } from '../../../shared/project-switch';
+import { createApiError } from '../../../shared/api/protocol';
 import { enumArgSchema } from '../commands/args-schema';
 import {
   execCommand,
   registerCommands,
   type CommandEffect,
   type CommandRegistry,
+  type CommandSource,
 } from '../commands/registry';
 import { getSourceStore, startSourceStore } from '../capture/source-store';
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
@@ -59,6 +61,7 @@ const flowGuard = createProjectFlowGuard();
 export function runPageProjectFlow(
   flow: ProjectFlow,
   unsavedCode: () => readonly string[],
+  onProceed?: () => Promise<void> | void,
 ): Promise<string | null> {
   const api = window.api?.project;
   if (!api) return Promise.resolve(null);
@@ -69,6 +72,7 @@ export function runPageProjectFlow(
       ui: projectFlowUi(pageProjectDialogs),
       guard: flowGuard,
       prepare: () => prepareProjectSwitch(pageSwitchDeps(unsavedCode)),
+      ...(onProceed ? { onProceed } : {}),
       onError: (message) => {
         // RV01: the picker shows it inline; the Console keeps the line too
         setFlowError(pageFlowErrors, message);
@@ -81,6 +85,40 @@ export function runPageProjectFlow(
     },
     flow,
   );
+}
+
+/** How long an API-run switch waits after its answer went out (it relaunches right after). */
+export const RELAUNCH_ANSWER_DELAY_MS = 50;
+
+/**
+ * An external `commands.run` of a project command (R704, decision 0021 C): resolves
+ * `{relaunch: true}` only once the switch is really going ahead (after the folder browser and the
+ * questions), then waits a moment so the answer leaves before the app relaunches. A cancelled
+ * flow resolves null (nothing happened); a failed one rejects with its message.
+ */
+export function runProjectFlowFromApi(
+  flow: ProjectFlow,
+  unsavedCode: () => readonly string[],
+  delayMs = RELAUNCH_ANSWER_DELAY_MS,
+): Promise<{ relaunch: true } | null> {
+  if (flowGuard.running)
+    return Promise.reject(createApiError('busy', 'another project switch is in progress'));
+  return new Promise((resolve, reject) => {
+    let proceeded = false;
+    void runPageProjectFlow(
+      flow,
+      unsavedCode,
+      () =>
+        new Promise<void>((go) => {
+          proceeded = true;
+          resolve({ relaunch: true });
+          setTimeout(go, delayMs);
+        }),
+    ).then((error) => {
+      if (error !== null) reject(new Error(`project switch failed: ${error}`));
+      else if (!proceeded) resolve(null);
+    });
+  });
 }
 
 const pathArg = (args: unknown): string | null =>
@@ -98,24 +136,27 @@ export function startProjectCommands(
   reg: CommandRegistry,
   unsavedCode: () => readonly string[],
 ): () => void {
-  const run = (flow: ProjectFlow) => void runPageProjectFlow(flow, unsavedCode);
+  const run = (flow: ProjectFlow, source?: CommandSource) =>
+    source === 'api'
+      ? runProjectFlowFromApi(flow, unsavedCode)
+      : void runPageProjectFlow(flow, unsavedCode);
   const offFixed = registerCommands(reg, [
     {
       id: 'project.new',
       title: 'New Project...',
-      run: () => run({ command: PROJECT_COMMANDS.new }),
+      run: (_a, source) => run({ command: PROJECT_COMMANDS.new }, source),
       effects: DIALOG_SWITCH_EFFECTS,
     },
     {
       id: 'project.open',
       title: 'Open Project...',
-      run: () => run({ command: PROJECT_COMMANDS.open }),
+      run: (_a, source) => run({ command: PROJECT_COMMANDS.open }, source),
       effects: DIALOG_SWITCH_EFFECTS,
     },
     {
       id: 'project.sample',
       title: 'Open the Sample Project',
-      run: () => run({ command: 'project.sample' }),
+      run: (_a, source) => run({ command: 'project.sample' }, source),
       effects: SWITCH_EFFECTS,
     },
   ]);
@@ -125,9 +166,10 @@ export function startProjectCommands(
       {
         id: PROJECT_COMMANDS.openRecent,
         title: 'Open Recent Project',
-        run: (args) => {
+        run: (args, source) => {
           const path = pathArg(args);
-          if (path) run({ command: PROJECT_COMMANDS.openRecent, path });
+          if (path) return run({ command: PROJECT_COMMANDS.openRecent, path }, source);
+          return undefined;
         },
         enabled: (args) =>
           args === undefined ? existing.length > 0 : existing.includes(pathArg(args) ?? ''),
