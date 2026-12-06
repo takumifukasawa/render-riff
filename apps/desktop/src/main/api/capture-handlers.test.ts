@@ -1,4 +1,14 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
@@ -96,6 +106,67 @@ describe('capture store (AI04)', () => {
   });
 });
 
+describe('capture store: per instance, private, exclusive (R702 C8 / A2)', () => {
+  const posix = process.platform !== 'win32';
+
+  it('instances sharing the folder do not share the cap, and a dead instance is cleaned up', () => {
+    const dir = join(tmp(), 'captures');
+    const live = new Set([100, 200]);
+    const a = createCaptureStore({ dir, keep: 2, pid: 100, alive: (p) => live.has(p) });
+    const b = createCaptureStore({ dir, keep: 2, pid: 200, alive: (p) => live.has(p) });
+    const dead = createCaptureStore({ dir, keep: 2, pid: 300, alive: () => false });
+    writeCaptureStore(dead, new Uint8Array([9]), 'game');
+    const pa = [1, 2].map((n) => writeCaptureStore(a, new Uint8Array([n]), 'game'));
+    const pb = [3, 4].map((n) => writeCaptureStore(b, new Uint8Array([n]), 'game'));
+    writeCaptureStore(a, new Uint8Array([5]), 'game');
+    const left = readdirSync(dir);
+    expect(left.filter((f) => f.startsWith('capture-100-'))).toHaveLength(2);
+    expect(left.filter((f) => f.startsWith('capture-200-'))).toHaveLength(2);
+    expect(left.filter((f) => f.startsWith('capture-300-'))).toHaveLength(0);
+    expect(readdirSync(dir)).not.toContain(pa[0]!.slice(dir.length + 1));
+    expect([...readFileSync(pb[0]!)]).toEqual([3]);
+  });
+
+  it.runIf(posix)('creates the folder 0700 and files 0600', () => {
+    const dir = join(tmp(), 'captures');
+    const p = writeCaptureStore(createCaptureStore({ dir }), new Uint8Array([1]), 'game');
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+    expect(statSync(p).mode & 0o777).toBe(0o600);
+  });
+
+  it.runIf(posix)('tightens a folder that already exists with wider modes', () => {
+    const dir = join(tmp(), 'captures');
+    mkdirSync(dir, { mode: 0o755 });
+    chmodSync(dir, 0o755);
+    writeCaptureStore(createCaptureStore({ dir }), new Uint8Array([1]), 'game');
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+  });
+
+  it.runIf(posix)('refuses a symlinked folder', () => {
+    const real = join(tmp(), 'real');
+    mkdirSync(real);
+    const dir = join(tmp(), 'link');
+    symlinkSync(real, dir);
+    expect(() =>
+      writeCaptureStore(createCaptureStore({ dir }), new Uint8Array([1]), 'game'),
+    ).toThrow(/not a plain directory/);
+  });
+
+  it.runIf(posix)('never follows a pre-planted symlink at the file name', () => {
+    const dir = join(tmp(), 'captures');
+    mkdirSync(dir, { mode: 0o700 });
+    const victim = join(tmp(), 'victim.txt');
+    writeFileSync(victim, 'keep');
+    const s = createCaptureStore({ dir, now: () => 5, pid: 7 });
+    // the first name the store will try
+    symlinkSync(victim, join(dir, 'capture-7-0000000000005-0001-game.png'));
+    const p = writeCaptureStore(s, new Uint8Array([1]), 'game');
+    expect(readFileSync(victim, 'utf8')).toBe('keep');
+    expect(p).toContain('-0002-game.png');
+    expect([...readFileSync(p)]).toEqual([1]);
+  });
+});
+
 type Call = { role: AppRole; method: string; params: unknown; timeoutMs?: number };
 
 function setup(o: { answer?: (c: Call) => unknown; page?: Uint8Array | null; keep?: number }) {
@@ -128,6 +199,20 @@ const frame = (w: number, h: number, seq: number | null) => ({
 });
 
 describe('capture (AI04)', () => {
+  it('editorWindow capture that never settles fails with timeout (R702 C8)', async () => {
+    const router = createApiRouter({ methods: API_METHODS, callWindow: async () => undefined });
+    registerCaptureHandlers(router, {
+      capturePage: () => new Promise(() => {}),
+      store: createCaptureStore({ dir: join(tmp(), 'captures') }),
+      capturePageTimeoutMs: 30,
+    });
+    await expect(routeApiCall(router, 'capture', { target: 'editorWindow' })).rejects.toMatchObject(
+      {
+        apiError: { code: 'timeout' },
+      },
+    );
+  });
+
   it('is in the catalogue as a main method', () => {
     expect(API_METHODS.find((m) => m.name === 'capture')?.target).toBe('main');
     expect(API_METHODS.some((m) => m.name === CAPTURE_INTERNAL.frame)).toBe(false);

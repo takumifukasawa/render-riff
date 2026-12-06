@@ -33,7 +33,32 @@ export type CaptureHandlerDeps = {
   store?: CaptureStore;
   /** The output's wait for a frame (default CAPTURE_WAIT_MS). */
   waitMs?: number;
+  /** How long `capturePage` may take before the call fails with `timeout` (default 10 s). */
+  capturePageTimeoutMs?: number;
 };
+
+/** `capturePage` can stay pending while the page reloads: bound it. */
+async function capturePageBounded(
+  deps: CaptureHandlerDeps,
+  size: { width?: number; height?: number },
+): Promise<Uint8Array | null> {
+  const ms = deps.capturePageTimeoutMs ?? 10_000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      deps.capturePage(size),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(createApiError('timeout', `editor window capture took longer than ${ms} ms`)),
+          ms,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const side = (v: unknown, path: string): number | undefined => {
   if (v === undefined) return undefined;
@@ -132,7 +157,7 @@ export async function runCapture(
     const size: { width?: number; height?: number } = {};
     if (p.width !== undefined) size.width = p.width;
     if (p.height !== undefined) size.height = p.height;
-    const page = await deps.capturePage(size);
+    const page = await capturePageBounded(deps, size);
     if (!page) throw createApiError('noEditor', 'no editor window to capture');
     const dims = pngSize(page);
     if (!dims || page.length === 0)
