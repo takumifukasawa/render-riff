@@ -5,9 +5,8 @@
  * autosave and scene store. `openScene(relPath)` is the entry point the Project panel's
  * double-click uses (PB04): same flow, the result says ok / why not.
  */
-import { useEffect, useState } from 'react';
-import { registerCommand } from '../commands/registry';
-import { getWindowCommands } from '../commands/window-commands';
+import { enumArgSchema } from '../commands/args-schema';
+import { registerCommands, type CommandRegistry } from '../commands/registry';
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { getPlayController } from '../play/play-boot';
 import { runPlayController } from '../play/play-controller';
@@ -15,7 +14,12 @@ import { isPlaying } from '../play/play-mode';
 import { getAppSelection, setSelection } from '../selection/selection';
 import { openPalette, subscribePalette, getPaletteState } from '../palette/palette-host';
 import { SCENE_MENU_COMMANDS } from '../../../shared/project-switch';
-import { flushEditorScene, getEditorScene, openLoadedEditorScene } from './scene-boot';
+import {
+  flushEditorScene,
+  getEditorScene,
+  onEditorSceneReady,
+  openLoadedEditorScene,
+} from './scene-boot';
 import { askScene, clearSceneError, getSceneNotices, showSceneError } from './scene-notice';
 import {
   createSceneFlowGuard,
@@ -30,7 +34,7 @@ import {
 } from './scene-open';
 import { BUSY_REASON } from './scene-refusals';
 import { editorSceneBusy } from './scene-store';
-import { useEditorSceneName } from './use-editor-scene';
+import { subscribeEditorSceneView } from './use-editor-scene';
 
 /** PF02 F8: the File menu runs these too (shared with main). */
 export const SCENE_COMMANDS = SCENE_MENU_COMMANDS;
@@ -128,77 +132,98 @@ const argText = (args: unknown): string | null => (typeof args === 'string' ? ar
  */
 const askInPalette = (id: string) => openPalette({ query: `${id} ` });
 
-/** Registers `scene.open` / `scene.new` and keeps their scene list current. */
-export function useSceneFileCommands(): void {
-  const [names, setNames] = useState<readonly string[]>([]);
-  const open = useEditorSceneName();
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const bump = () => setTick((t) => t + 1);
-    sceneListeners.add(bump);
-    const off = window.api?.sketch?.onExternalChange(bump);
-    // F5: the list is read again whenever the palette opens (a rename / delete in the Project
-    // panel or in Finder / Explorer has no watcher event)
-    let wasOpen = getPaletteState().open;
-    const offPalette = subscribePalette(() => {
-      const isOpen = getPaletteState().open;
-      if (isOpen && !wasOpen) bump();
-      wasOpen = isOpen;
-    });
-    return () => {
-      sceneListeners.delete(bump);
-      off?.();
-      offPalette();
-    };
-  }, []);
-  useEffect(() => {
-    let live = true;
+/**
+ * Registers `scene.open` / `scene.new` (window level, AI02: editor-main.tsx) and keeps their scene
+ * list current: read again when the open scene changes, after a scene flow, on a sketch-folder
+ * change and whenever the palette opens. Returns stop.
+ */
+export function startSceneFileCommands(reg: CommandRegistry): () => void {
+  let names: readonly string[] = [];
+  let offCommands = registerSceneFileCommands(reg, names);
+  let live = true;
+  let readSeq = 0;
+  const refresh = () => {
+    const seq = ++readSeq;
     void window.api?.scene?.list().then(
-      (l) => live && setNames(l),
+      (l) => {
+        if (!live || seq !== readSeq || l.join('\n') === names.join('\n')) return;
+        names = l;
+        offCommands();
+        offCommands = registerSceneFileCommands(reg, names); // re-registered with the new list
+      },
       () => {},
     );
-    return () => {
-      live = false;
-    };
-  }, [open, tick]);
-  const key = names.join('\n');
-  useEffect(() => {
-    const paths = names.map(scenePathOfName);
-    const offOpen = registerCommand(getWindowCommands(), {
+  };
+  sceneListeners.add(refresh);
+  const offExternal = window.api?.sketch?.onExternalChange(refresh);
+  // F5: the list is read again whenever the palette opens (a rename / delete in the Project
+  // panel or in Finder / Explorer has no watcher event)
+  let wasOpen = getPaletteState().open;
+  const offPalette = subscribePalette(() => {
+    const isOpen = getPaletteState().open;
+    if (isOpen && !wasOpen) refresh();
+    wasOpen = isOpen;
+  });
+  let openName = getEditorScene()?.store.name ?? null;
+  const offScene = subscribeEditorSceneView(
+    () => getEditorScene()?.store ?? null,
+    onEditorSceneReady,
+    () => {
+      const n = getEditorScene()?.store.name ?? null;
+      if (n === openName) return;
+      openName = n;
+      refresh();
+    },
+  );
+  refresh();
+  return () => {
+    live = false;
+    sceneListeners.delete(refresh);
+    offExternal?.();
+    offPalette();
+    offScene();
+    offCommands();
+  };
+}
+
+function registerSceneFileCommands(reg: CommandRegistry, names: readonly string[]): () => void {
+  const paths = names.map(scenePathOfName);
+  return registerCommands(reg, [
+    {
       id: SCENE_COMMANDS.open,
       title: 'Open Scene...',
       run: (args) => {
         const p = argText(args);
-        if (p) void openScene(p);
-        else if (args === undefined) askInPalette(SCENE_COMMANDS.open);
+        if (p) return openScene(p);
+        if (args === undefined) askInPalette(SCENE_COMMANDS.open);
+        return null;
       },
       // F5: a name off the (re-read) list may still be typed: the flow says why it cannot open
       enabled: (args) =>
         args === undefined ? paths.length > 0 : paths.includes(argText(args) ?? ''),
-      arg: { values: paths, toArgs: (v) => v, required: true },
-    });
-    const offNew = registerCommand(getWindowCommands(), {
+      disabledReason: 'No such scene in the project',
+      effects: ['dialog'],
+      // without args (the File menu: execCommand) it opens the palette on itself; the palette and
+      // the API pass the path
+      args: { schema: enumArgSchema(paths) },
+    },
+    {
       id: SCENE_COMMANDS.new,
       title: 'New Scene...',
       run: (args) => {
         const n = argText(args);
-        if (n !== null) void newScene(n, names);
-        else if (args === undefined) askInPalette(SCENE_COMMANDS.new);
+        if (n !== null) return newScene(n, names);
+        if (args === undefined) askInPalette(SCENE_COMMANDS.new);
+        return null;
       },
       enabled: (args) =>
         args === undefined || newSceneNameProblem(argText(args) ?? '', names) === null,
-      arg: {
-        values: [],
-        toArgs: (v) => v,
-        required: true,
-        free: (t) => newSceneNameProblem(t, names),
+      disabledReason: 'Type a new scene name (letters, digits, - and _)',
+      effects: ['dialog'],
+      args: {
+        schema: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' },
+        check: (a) => newSceneNameProblem(argText(a) ?? '', names),
       },
-    });
-    return () => {
-      offOpen();
-      offNew();
-    };
-    // re-registered when the scene list changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+    },
+  ]);
 }

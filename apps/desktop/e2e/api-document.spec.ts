@@ -39,7 +39,7 @@ test('document methods: apply / get / undo, refusals, Console log, diagnostics',
     expect(await client.result('selection.get')).toEqual({ items: expect.any(Array) });
     expect(await client.refused('scene.get', { layer: 'nope' })).toMatchObject({
       code: 'invalid',
-      path: 'layer',
+      path: ['layer'],
     });
 
     // scene.apply: one transaction, the revision comes back, the output reports having applied it
@@ -82,10 +82,10 @@ test('document methods: apply / get / undo, refusals, Console log, diagnostics',
     // refusals come back as errors
     expect(
       await client.refused('scene.apply', { ops: [{ op: 'remove', id: 'no-such-entity' }] }),
-    ).toMatchObject({ code: 'invalid', path: 'ops[0]' });
+    ).toMatchObject({ code: 'invalid', path: ['ops', 0] });
     expect(await client.refused('scene.apply', { ops: [{ op: 'zap' }] })).toMatchObject({
       code: 'invalid',
-      path: 'ops[0].op',
+      path: ['ops', 0, 'op'],
     });
     await editor.evaluate(() => window.__renderRiffTest!.scene!.begin!('drag', true));
     expect(

@@ -17,6 +17,7 @@ import {
   type UiLayoutState,
 } from '../../../shared/ui-layout';
 import type { UiLayoutApi } from '../../../shared/preload-api';
+import { enumArgSchema, objectArgSchema } from '../commands/args-schema';
 import { useCommand } from '../commands/window-commands';
 import { createLayoutSaver, flushLayoutSaver, scheduleLayoutSaver } from './layout-saver';
 
@@ -101,7 +102,7 @@ export function useUiLayout(api: UiLayoutApi | undefined = window.api?.uiLayout)
       if (isUiLayoutName(name)) setLayout(name);
     },
     undefined,
-    { arg: { values: UI_LAYOUT_NAMES, toArgs: (name) => ({ name }), required: true } },
+    { args: { schema: objectArgSchema('name', enumArgSchema(UI_LAYOUT_NAMES)) } },
   );
 
   return { state, toggle, onDockChange, setLayout };

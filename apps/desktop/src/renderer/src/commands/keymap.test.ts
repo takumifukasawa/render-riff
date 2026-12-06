@@ -90,7 +90,8 @@ describe('keymap table (U01)', () => {
     walk(root);
     const all = src.join('\n');
     for (const id of new Set(KEYMAP.map((e) => e.command)))
-      expect(all, id).toMatch(new RegExp(`useCommand\\(\\s*'${id.replace('.', '\\.')}'`));
+      // a hook (`useCommand('id'`) or a window-level registration (`id: 'id'`, AI02)
+      expect(all, id).toMatch(new RegExp(`(useCommand\\(\\s*|\\bid: )'${id.replace('.', '\\.')}'`));
   });
 });
 

@@ -88,9 +88,9 @@ export function useKeymap(kind: WindowKind): void {
 export function useCommand(
   id: string,
   title: string,
-  run: (args?: unknown) => void,
+  run: (args?: unknown) => unknown,
   enabled?: (args?: unknown) => boolean,
-  extra?: Pick<Command, 'arg' | 'disabledReason'>,
+  extra?: Pick<Command, 'args' | 'disabledReason' | 'effects'>,
 ): void {
   const latest = useRef({ run, enabled });
   const extraLatest = useRef(extra);

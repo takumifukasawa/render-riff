@@ -46,7 +46,7 @@ export const KEYMAP: readonly KeymapEntry[] = [
   // system app switcher); Mod+Shift+F stays as the older chord
   { key: 'Ctrl+Tab', command: 'function.next', windows: ['editor'] },
   { key: 'Ctrl+Shift+Tab', command: 'function.previous', windows: ['editor'] },
-  // SC03: the scene document (hierarchy/useSceneCommands.ts). Each command is disabled where the
+  // SC03: the scene document (hierarchy/scene-edit-commands.ts). Each command is disabled where the
   // key means something else, so the key is left to the page: undo / redo in the code editor
   // (CodeMirror's own history) and in text fields; delete / duplicate / rename outside the
   // Hierarchy panel (Mod+D = CodeMirror's select-next, Backspace in a field).
@@ -60,7 +60,7 @@ export const KEYMAP: readonly KeymapEntry[] = [
   { key: 'Backspace', command: 'scene.delete', windows: ['editor'] },
   { key: 'Mod+D', command: 'scene.duplicate', windows: ['editor'] },
   { key: 'F2', command: 'scene.rename', windows: ['editor'] },
-  // C401: the Main Camera's live camera (hierarchy/useCameraCommands.ts; plain V is the stage-3
+  // C401: the Main Camera's live camera (hierarchy/camera-commands.ts; plain V is the stage-3
   // view's own key, stage3/view/input.ts). Was the phone / free switch (`stage3.input` viewSwitch).
   { key: 'Mod+Shift+V', command: 'camera.next', windows: ['editor'] },
   { key: 'Mod+Alt+Shift+V', command: 'camera.previous', windows: ['editor'] },

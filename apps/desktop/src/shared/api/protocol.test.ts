@@ -11,12 +11,12 @@ import {
 
 describe('external API protocol (AI01)', () => {
   it('an ApiError carries its stable code through toApiErrorBody', () => {
-    const e = createApiError('invalid', 'bad op', { path: '/ops/0' });
+    const e = createApiError('invalid', 'bad op', { path: ['ops', 0] });
     expect(isApiError(e)).toBe(true);
     expect(toApiErrorBody(e)).toEqual({
       code: 'invalid',
       message: 'bad op',
-      data: { path: '/ops/0' },
+      data: { path: ['ops', 0] },
     });
   });
 

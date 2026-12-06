@@ -8,12 +8,14 @@
  * main's (main/api/main-handlers.ts). Nothing in the endpoint / router changes.
  */
 import { CAPTURE_API_METHODS } from './methods-capture';
+import { COMMANDS_API_METHODS } from './methods-commands';
 import { CORE_API_METHODS } from './methods-core';
 import { DOCUMENT_API_METHODS } from './methods-document';
 import type { ApiMethodSpec } from './protocol';
 
 export const API_METHOD_MODULES: readonly (readonly ApiMethodSpec[])[] = [
   CORE_API_METHODS,
+  COMMANDS_API_METHODS,
   DOCUMENT_API_METHODS,
   CAPTURE_API_METHODS,
 ];

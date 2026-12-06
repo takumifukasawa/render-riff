@@ -38,22 +38,24 @@ export type CaptureHandlerDeps = {
 const side = (v: unknown, path: string): number | undefined => {
   if (v === undefined) return undefined;
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > CAPTURE_MAX_SIDE)
-    throw createApiError('invalid', `${path} must be an integer 1..${CAPTURE_MAX_SIDE}`, { path });
+    throw createApiError('invalid', `${path} must be an integer 1..${CAPTURE_MAX_SIDE}`, {
+      path: [path],
+    });
   return v;
 };
 
 /** Shape-check `capture`'s params (code `invalid` + `data.path`). */
 export function parseCaptureParams(p: unknown): CaptureParams {
   if (!p || typeof p !== 'object' || Array.isArray(p))
-    throw createApiError('invalid', 'params must be an object', { path: '' });
+    throw createApiError('invalid', 'params must be an object', { path: [] });
   const r = p as Record<string, unknown>;
   for (const k of Object.keys(r))
     if (!['target', 'width', 'height', 'afterSeq', 'inline'].includes(k))
-      throw createApiError('invalid', `unknown param ${k}`, { path: k });
+      throw createApiError('invalid', `unknown param ${k}`, { path: [k] });
   const target = r['target'];
   if (target !== 'game' && target !== 'scene' && target !== 'editorWindow')
     throw createApiError('invalid', 'target must be game, scene or editorWindow', {
-      path: 'target',
+      path: ['target'],
     });
   const out: CaptureParams = { target };
   const width = side(r['width'], 'width');
@@ -63,12 +65,12 @@ export function parseCaptureParams(p: unknown): CaptureParams {
   const after = r['afterSeq'];
   if (after !== undefined) {
     if (typeof after !== 'number' || !Number.isInteger(after) || after < 0)
-      throw createApiError('invalid', 'afterSeq must be an integer >= 0', { path: 'afterSeq' });
+      throw createApiError('invalid', 'afterSeq must be an integer >= 0', { path: ['afterSeq'] });
     out.afterSeq = after;
   }
   if (r['inline'] !== undefined) {
     if (typeof r['inline'] !== 'boolean')
-      throw createApiError('invalid', 'inline must be a boolean', { path: 'inline' });
+      throw createApiError('invalid', 'inline must be a boolean', { path: ['inline'] });
     out.inline = r['inline'];
   }
   return out;

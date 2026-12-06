@@ -6,6 +6,8 @@
  */
 import { API_INTERNAL } from '../../../../shared/api/methods-core';
 import type { ControlApi } from '../../../../shared/preload-api';
+import { getWindowCommands } from '../../commands/window-commands';
+import { registerCommandApiHandlers } from '../commands-api';
 import {
   connectApiHandlerRegistry,
   createApiHandlerRegistry,
@@ -29,6 +31,7 @@ export function bootEditorApi(control: ControlApi | undefined = window.api?.cont
   const reg = getEditorApiRegistry();
   const sources = pageEditorStatusSources();
   registerApiHandler(reg, API_INTERNAL.editorStatus, () => editorStatusPart(sources));
+  registerCommandApiHandlers(reg, getWindowCommands(), 'editor'); // AI02 commands.list / run
   registerEditorDocumentHandlers(reg);
   connectApiHandlerRegistry(reg, control);
 }

@@ -14,6 +14,7 @@ import { API_VERSION, isApiReply } from '../../shared/api/protocol';
 import { CHANNELS } from '../../shared/channels';
 import { guardedOn } from '../ipc-guard';
 import { registerCaptureHandlers } from './capture-handlers';
+import { registerCommandsHandlers } from './commands-handlers';
 import { registerDocumentHandlers, withApiCallLog } from './document-handlers';
 import { helloResult, registerCoreHandlers, type CoreHandlerDeps } from './core-handlers';
 import {
@@ -89,6 +90,7 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
     projectRoot: deps.projectRoot,
   };
   registerCoreHandlers(router, core);
+  registerCommandsHandlers(router);
   registerDocumentHandlers(router);
   registerCaptureHandlers(router, {
     capturePage: (size) => captureEditorPage(deps.live('editor'), size),

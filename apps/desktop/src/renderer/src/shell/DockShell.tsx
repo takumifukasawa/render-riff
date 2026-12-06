@@ -50,6 +50,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { DockJson, UiLayoutName } from '../../../shared/ui-layout';
+import { enumArgSchema } from '../commands/args-schema';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands, useCommand } from '../commands/window-commands';
 import { ConsoleLine } from '../console/ConsoleLine';
@@ -517,10 +518,16 @@ export function DockShell({ registry, layout, docks, closed, onChange, onLayout 
     undefined,
     // K401: `panel.show <id>` in the command palette
     {
-      arg: {
-        values: listPanels(registry).map((p) => p.id),
-        toArgs: (id) => ({ id }),
-        required: true,
+      args: {
+        schema: {
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: enumArgSchema(listPanels(registry).map((p) => p.id)),
+            keepLayout: { type: 'boolean' },
+          },
+          additionalProperties: false,
+        },
       },
     },
   );

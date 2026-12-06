@@ -177,7 +177,7 @@ describe('scene.apply (AI03)', () => {
         ],
       }),
     );
-    expect(e).toMatchObject({ code: 'invalid', data: { path: 'ops[1]', refusal: 'invalid' } });
+    expect(e).toMatchObject({ code: 'invalid', data: { path: ['ops', 1], refusal: 'invalid' } });
     // nothing changed (all or nothing), no undo step, one Console line
     expect(store.doc.scene.entities[0]!.name).toBe('a');
     expect(canUndoEditorScene(store)).toBe(false);
@@ -186,13 +186,13 @@ describe('scene.apply (AI03)', () => {
 
   it('shape problems are invalid with their path, before anything is applied', () => {
     const { rt, store } = make();
-    expect(refusal(() => sceneApply(rt, {})).data).toMatchObject({ path: 'ops' });
+    expect(refusal(() => sceneApply(rt, {})).data).toMatchObject({ path: ['ops'] });
     expect(refusal(() => sceneApply(rt, { ops: [{ op: 'zap' }] })).data).toMatchObject({
-      path: 'ops[0].op',
+      path: ['ops', 0, 'op'],
     });
     expect(
       refusal(() => sceneApply(rt, { ops: [{ op: 'remove', id: 'a' }], label: '' })).data,
-    ).toMatchObject({ path: 'label' });
+    ).toMatchObject({ path: ['label'] });
     expect(store.doc.scene.entities).toHaveLength(1);
   });
 
@@ -202,7 +202,10 @@ describe('scene.apply (AI03)', () => {
     const e = refusal(() =>
       sceneApply(rt, { ops: [{ op: 'add', entities: [sdf('extra', 'one-more.glsl')] }] }),
     );
-    expect(e).toMatchObject({ code: 'invalid', data: { refusal: 'sdf-map-cap', path: 'ops[0]' } });
+    expect(e).toMatchObject({
+      code: 'invalid',
+      data: { refusal: 'sdf-map-cap', path: ['ops', 0] },
+    });
     expect(e.message).toContain('SDF map files');
   });
 
@@ -286,9 +289,9 @@ describe('console.read (AI03)', () => {
 
   it('refuses a bad cursor or level with its path', () => {
     const log = fill(1);
-    expect(refusal(() => consoleRead(log, { after: -1 })).data).toEqual({ path: 'after' });
-    expect(refusal(() => consoleRead(log, { after: 1.5 })).data).toEqual({ path: 'after' });
-    expect(refusal(() => consoleRead(log, { level: 'debug' })).data).toEqual({ path: 'level' });
+    expect(refusal(() => consoleRead(log, { after: -1 })).data).toEqual({ path: ['after'] });
+    expect(refusal(() => consoleRead(log, { after: 1.5 })).data).toEqual({ path: ['after'] });
+    expect(refusal(() => consoleRead(log, { level: 'debug' })).data).toEqual({ path: ['level'] });
   });
 });
 

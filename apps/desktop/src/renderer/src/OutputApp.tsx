@@ -11,14 +11,12 @@ import { EngineCanvas } from './engine/EngineView';
 import { Stage3Output } from './stage3/Stage3Output';
 import { useStage3Toggle } from './stage3/stage3-shell';
 import { usePanicKeys } from './ui/FailureControl';
-import { useOutputPlayCommands } from './play/play-commands';
 import { TextContextMenu } from './kit';
 import { OutputDragStrip, useFullscreenKey, usePlacementState } from './ui/OutputChrome';
 
 export function OutputApp() {
   useKeymap('output');
   usePanicKeys();
-  useOutputPlayCommands(); // P404 (+ C403 Restart): the keys work with the output focused too
   useFullscreenKey();
   const placement = usePlacementState();
   const [stage3Open] = useStage3Toggle();

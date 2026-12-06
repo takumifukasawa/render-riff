@@ -61,7 +61,7 @@ const SCENE_REASON: Record<Exclude<CaptureViewState, 'open'>, string> = {
 function parse(p: unknown): CaptureFrameParams {
   const r = (p ?? {}) as Partial<CaptureFrameParams>;
   if (r.target !== 'game' && r.target !== 'scene')
-    throw createApiError('invalid', 'target must be game or scene', { path: 'target' });
+    throw createApiError('invalid', 'target must be game or scene', { path: ['target'] });
   return {
     ...r,
     target: r.target,

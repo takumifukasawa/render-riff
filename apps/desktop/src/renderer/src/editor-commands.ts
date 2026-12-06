@@ -1,0 +1,37 @@
+/**
+ * EDITOR window: the document commands at window level (AI02, decision 0021 D). The scene edit +
+ * camera commands, Play, the project commands and the scene file commands are registered once when
+ * the page boots (editor-main.tsx), not by React components, so the external API's
+ * `commands.list` is the same whatever panels are open and before the App has rendered. UI-state
+ * commands (palette, tools, layout, panels) stay with their components.
+ */
+import { getWindowCommands } from './commands/window-commands';
+import { getFunctionSessions } from './editor/functions/app-functions';
+import { dirtyIdsFunctionSessions } from './editor/functions/sessions';
+import { startSceneEditCommands } from './hierarchy/scene-edit-commands';
+import { registerPlayCommands } from './play/play-commands';
+import { startProjectCommands } from './projects/project-commands';
+import { startSceneFileCommands } from './scene/scene-commands';
+
+let stop: (() => void) | null = null;
+
+/** Registers them once (idempotent). Returns the function that removes them (tests). */
+export function startEditorDocumentCommands(): () => void {
+  if (stop) return stop;
+  const reg = getWindowCommands();
+  const offs = [
+    // SC03: scene undo / redo, delete, duplicate, rename, add; C401 cameras (commands/keymap.ts)
+    startSceneEditCommands(reg),
+    // P404 (C403's Restart = Stop + Play)
+    registerPlayCommands(reg),
+    // PJ02: File > New / Open / Open Recent (decision 0016); unsaved shader text asks before a switch
+    startProjectCommands(reg, () => dirtyIdsFunctionSessions(getFunctionSessions())),
+    // PB03: Open Scene... / New Scene... (switch scenes inside the project)
+    startSceneFileCommands(reg),
+  ];
+  stop = () => {
+    for (const off of offs) off();
+    stop = null;
+  };
+  return stop;
+}

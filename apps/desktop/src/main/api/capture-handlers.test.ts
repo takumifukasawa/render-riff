@@ -217,7 +217,7 @@ describe('capture (AI04)', () => {
     ];
     for (const [p, path] of bad)
       await expect(routeApiCall(router, 'capture', p)).rejects.toMatchObject({
-        apiError: { code: 'invalid', data: { path } },
+        apiError: { code: 'invalid', data: { path: [path] } },
       });
     expect(calls).toEqual([]);
   });

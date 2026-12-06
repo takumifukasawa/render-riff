@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCommandRegistry, registerCommand } from '../commands/registry';
+import { enumArgSchema, objectArgSchema } from '../commands/args-schema';
 import {
   buildEntries,
   closePalette,
@@ -55,7 +56,7 @@ describe('buildEntries', () => {
     title: 'Editor look',
     run: () => {},
     enabled: (a) => (a as { id: string }).id === 'b',
-    arg: { values: ['a', 'b'], toArgs: (id) => ({ id }) },
+    args: { schema: objectArgSchema('id', enumArgSchema(['a', 'b'])) },
   });
 
   it('lists commands (not the palette itself) and the declared params', () => {
