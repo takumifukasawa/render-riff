@@ -1,0 +1,84 @@
+/**
+ * MCP tools generated from the method catalogue (decision 0021 E1): one tool per method of
+ * `rr.hello`'s list (so a method added in the app appears without editing the bridge). The
+ * catalogue in the repo supplies the schema and summary when it knows the method; an unknown
+ * (newer) method gets a pass-through tool. Tool names replace `.` with `_` (the model APIs'
+ * tool-name charset has no dot): `scene.apply` -> `scene_apply`.
+ */
+import { readFileSync } from 'node:fs';
+import { API_METHODS } from '../../../apps/desktop/src/shared/api/methods';
+
+export type ToolDef = {
+  name: string;
+  method: string;
+  description: string;
+  inputSchema: { type: 'object'; [key: string]: unknown };
+};
+
+export type ToolContent =
+  { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
+
+/** `rr.hello` is the bridge's own handshake, not a tool. */
+const NOT_TOOLS = new Set(['rr.hello']);
+
+export const toolName = (method: string): string => method.replace(/\./g, '_');
+
+export function buildTools(
+  methods: readonly string[],
+  catalogue: readonly {
+    name: string;
+    summary: string;
+    params: { readonly [key: string]: unknown };
+  }[] = API_METHODS,
+): ToolDef[] {
+  const known = new Map(catalogue.map((m) => [m.name, m]));
+  return methods
+    .filter((m) => !NOT_TOOLS.has(m))
+    .map((method) => {
+      const spec = known.get(method);
+      const schema = spec?.params ?? { type: 'object', additionalProperties: true };
+      return {
+        name: toolName(method),
+        method,
+        description: spec ? `${method}: ${spec.summary}` : `${method} (Render Riff API method)`,
+        inputSchema: { ...schema, type: 'object' as const },
+      };
+    });
+}
+
+/** The method behind a tool name (null when it is not one of `tools`). */
+export function methodOfTool(tools: readonly ToolDef[], name: string): string | null {
+  return tools.find((t) => t.name === name)?.method ?? null;
+}
+
+/**
+ * The MCP content of a successful call. `capture` returns the PNG as an image (read from the path
+ * main wrote) plus the JSON text with the path; a base64 `png` (inline) is not repeated in text.
+ */
+export function formatResult(
+  method: string,
+  result: unknown,
+  readFile: (path: string) => Buffer = readFileSync,
+): ToolContent[] {
+  if (method === 'capture' && typeof result === 'object' && result !== null) {
+    const { png, ...rest } = result as { path?: unknown; png?: unknown };
+    const out: ToolContent[] = [];
+    let data: string | null = typeof png === 'string' ? png : null;
+    if (data === null && typeof rest.path === 'string') {
+      try {
+        data = readFile(rest.path).toString('base64');
+      } catch {
+        data = null;
+      }
+    }
+    if (data !== null) out.push({ type: 'image', data, mimeType: 'image/png' });
+    out.push({ type: 'text', text: JSON.stringify(rest, null, 2) });
+    return out;
+  }
+  return [{ type: 'text', text: JSON.stringify(result ?? null, null, 2) }];
+}
+
+export function formatError(code: string, message: string, data: Record<string, unknown>): string {
+  const extra = Object.keys(data).length > 0 ? `\n${JSON.stringify(data)}` : '';
+  return `error ${code}: ${message}${extra}`;
+}
