@@ -3,10 +3,19 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bridgeCall, closeBridge, createBridge } from './bridge';
+import { bridgeCall, closeBridge, createBridge, isReadOnlyMethod } from './bridge';
+import { API_METHODS } from '../../../apps/desktop/src/shared/api/methods';
 import type { ApiInstance } from '../../../apps/desktop/src/main/api/discovery';
 
-type Fake = { server: Server; sockets: Set<Socket>; connections: number };
+type Fake = {
+  server: Server;
+  sockets: Set<Socket>;
+  connections: number;
+  /** methods received, in order */
+  seen: string[];
+  /** methods answered by killing the connection instead of replying */
+  dropOn: Set<string>;
+};
 
 let dir = '';
 let fakes: Fake[] = [];
@@ -28,7 +37,13 @@ const sockPath = () =>
 
 /** A fake app: hello + echo, counting connections. */
 function listen(path: string): Promise<Fake> {
-  const f: Fake = { server: createServer(), sockets: new Set(), connections: 0 };
+  const f: Fake = {
+    server: createServer(),
+    sockets: new Set(),
+    connections: 0,
+    seen: [],
+    dropOn: new Set(),
+  };
   f.server.on('connection', (s) => {
     f.connections++;
     f.sockets.add(s);
@@ -40,6 +55,12 @@ function listen(path: string): Promise<Fake> {
       while ((i = buf.indexOf('\n')) >= 0) {
         const req = JSON.parse(buf.slice(0, i));
         buf = buf.slice(i + 1);
+        f.seen.push(req.method);
+        if (f.dropOn.has(req.method)) {
+          f.dropOn.delete(req.method); // only the first time
+          s.destroy();
+          return;
+        }
         const result =
           req.method === 'rr.hello'
             ? {
@@ -150,5 +171,78 @@ describe('bridge', () => {
     const err = (await bridgeCall(b, 'echo', {}).catch((e: Error) => e)) as Error;
     expect(err).toMatchObject({ code: 'noInstance' });
     expect(err.message).toContain(`pid ${process.pid}`);
+  });
+});
+
+describe('resend after a dropped connection', () => {
+  async function setup() {
+    dir = mkdtempSync(join(tmpdir(), 'rr-mcp-b-'));
+    const path = sockPath();
+    const app = await listen(path);
+    publish(describeInstance(process.pid, path, 1));
+    const b = bridge();
+    await bridgeCall(b, 'echo', {}); // connect
+    return { app, b };
+  }
+
+  it('a read-only call dropped mid-flight is resent on a new connection', async () => {
+    const { app, b } = await setup();
+    app.dropOn.add('scene.get');
+    expect(await bridgeCall(b, 'scene.get', { x: 1 })).toEqual({ x: 1 });
+    expect(app.seen.filter((m) => m === 'scene.get')).toHaveLength(2);
+    expect(app.connections).toBe(2);
+    closeBridge(b);
+  });
+
+  it('scene.apply dropped mid-flight is NOT resent: it says it may have run', async () => {
+    const { app, b } = await setup();
+    app.dropOn.add('scene.apply');
+    const err = (await bridgeCall(b, 'scene.apply', { x: 1 }).catch((e: Error) => e)) as Error;
+    expect(err.message).toMatch(/may or may not have run/);
+    expect(err.message).toMatch(/scene\.get/);
+    expect(app.seen.filter((m) => m === 'scene.apply')).toHaveLength(1);
+    // the next call reconnects
+    expect(await bridgeCall(b, 'scene.apply', { x: 2 })).toEqual({ x: 2 });
+    expect(app.seen.filter((m) => m === 'scene.apply')).toHaveLength(2);
+    expect(app.connections).toBe(2);
+    closeBridge(b);
+  });
+
+  it('a call whose connection was already closed before writing is resent (never reached the app)', async () => {
+    const { app, b } = await setup();
+    // the client noticed the close, but the bridge still holds it: nothing is written
+    b.client!.socket.destroy();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(b.client!.closed).toBe(true);
+    // ensure() would reconnect first; force the stale client through callRpc directly
+    const { callRpc } = await import('./client');
+    const err = (await callRpc(b.client!, 'scene.apply', {}).catch((e: Error) => e)) as Error & {
+      code: string;
+    };
+    expect(err.code).toBe('notSent');
+    // through the bridge a non-idempotent call just reconnects and runs once
+    expect(await bridgeCall(b, 'scene.apply', { y: 1 })).toEqual({ y: 1 });
+    expect(app.seen.filter((m) => m === 'scene.apply')).toHaveLength(1);
+    closeBridge(b);
+  });
+});
+
+describe('isReadOnlyMethod', () => {
+  it('classifies the catalogue', () => {
+    const ro = API_METHODS.filter((m) => isReadOnlyMethod(m.name)).map((m) => m.name);
+    expect(ro.sort()).toEqual(
+      [
+        'capture',
+        'commands.list',
+        'console.read',
+        'diagnostics.get',
+        'rr.hello',
+        'rr.status',
+        'scene.get',
+        'selection.get',
+      ].sort(),
+    );
+    expect(isReadOnlyMethod('scene.apply')).toBe(false);
+    expect(isReadOnlyMethod('commands.run')).toBe(false);
   });
 });

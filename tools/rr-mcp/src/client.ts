@@ -86,7 +86,8 @@ export function openRpc(socketPath: string): Promise<RpcClient> {
 }
 
 export function callRpc(c: RpcClient, method: string, params?: unknown): Promise<unknown> {
-  if (c.closed) return Promise.reject(createRpcError('internal', 'connection to the app closed'));
+  // `notSent`: nothing was written, so the app cannot have run the call (safe to resend)
+  if (c.closed) return Promise.reject(createRpcError('notSent', 'connection to the app closed'));
   return new Promise((resolve, reject) => {
     const id = c.next++;
     c.pending.set(id, { resolve, reject });

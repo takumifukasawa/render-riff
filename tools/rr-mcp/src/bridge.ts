@@ -97,7 +97,30 @@ export async function bridgeHello(b: Bridge): Promise<HelloResult> {
 const RECOVER =
   'The app went away during the call (restarted?). Check it is running (`npm run dev:bg`) and retry the call.';
 
-/** A call, reconnecting once within it when the connection died (the app restarted). */
+const READ_ONLY_NAMES: ReadonlySet<string> = new Set([
+  'rr.hello',
+  'rr.status',
+  'console.read',
+  'diagnostics.get',
+  'capture',
+]);
+
+/** Methods that only read: running one twice is harmless, so it may be resent after a drop. */
+export const isReadOnlyMethod = (method: string): boolean =>
+  READ_ONLY_NAMES.has(method) || /\.(get|list)$/.test(method);
+
+const maybeRan = (method: string) =>
+  createRpcError(
+    'connectionLost',
+    `The connection to the app dropped while \`${method}\` was in flight: it may or may not have run. ` +
+      'Re-read the state (e.g. `scene.get`) before retrying. The next call reconnects.',
+  );
+
+/**
+ * A call. When the connection died it reconnects within the call and resends only if the request
+ * was never written (`notSent`) or the method is read-only; otherwise a call that may have run
+ * (scene.apply, commands.run, ...) fails instead of running twice.
+ */
 export async function bridgeCall(b: Bridge, method: string, params?: unknown): Promise<unknown> {
   let c = await ensure(b);
   try {
@@ -105,6 +128,8 @@ export async function bridgeCall(b: Bridge, method: string, params?: unknown): P
   } catch (e) {
     if (!c.closed) throw e; // an app error: not a connection problem
     b.client = null;
+    const notSent = isRpcError(e) && e.code === 'notSent';
+    if (!notSent && !isReadOnlyMethod(method)) throw maybeRan(method);
     try {
       c = await ensure(b);
       return await callRpc(c, method, params);
