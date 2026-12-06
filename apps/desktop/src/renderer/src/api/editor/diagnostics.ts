@@ -25,15 +25,25 @@ export function lineColAt(text: string, at: number): { line: number; col: number
   return { line, col: end - lineStart + 1 };
 }
 
+/** `file` (project-relative, `/`) under the project folder `root` (the folder's own separator). */
+export function absoluteFile(root: string | null, file: string): string {
+  if (root === null || file.startsWith('/') || /^[A-Za-z]:[\\/]/.test(file)) return file;
+  const sep = root.includes('\\') && !root.includes('/') ? '\\' : '/';
+  const rel = sep === '/' ? file : file.replaceAll('/', sep);
+  return root.endsWith(sep) ? `${root}${rel}` : `${root}${sep}${rel}`;
+}
+
 export function toGlslDiagnostic(
   fn: string,
   d: EditorDiagnostic,
   text: string | null,
+  root: string | null = null,
 ): GlslDiagnostic {
   const pos = d.range && text !== null ? lineColAt(text, d.range.from) : null;
   return {
     function: fn,
     file: d.path,
+    path: absoluteFile(root, d.path),
     line: pos?.line ?? null,
     col: pos?.col ?? null,
     message: d.message,
@@ -45,6 +55,7 @@ export function toGlslDiagnostic(
 export function diagnosticsGet(
   registry: FunctionRegistry | null,
   sessions: FunctionSessions,
+  root: string | null = null,
 ): DiagnosticsGetResult {
   const ids = [...(registry?.fns.map((f) => f.id) ?? [])];
   for (const id of sessions.by.keys()) if (!ids.includes(id)) ids.push(id);
@@ -52,7 +63,7 @@ export function diagnosticsGet(
   for (const id of ids) {
     const text = textFunctionSessions(sessions, id);
     for (const d of diagnosticsFunctionSessions(sessions, id))
-      out.push(toGlslDiagnostic(id, d, text));
+      out.push(toGlslDiagnostic(id, d, text, root));
   }
   return { diagnostics: out };
 }

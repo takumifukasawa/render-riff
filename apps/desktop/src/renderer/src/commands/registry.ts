@@ -96,7 +96,9 @@ export function isEnabledCommand(reg: CommandRegistry, id: string, args?: unknow
 export function execCommand(reg: CommandRegistry, id: string, args?: unknown): boolean {
   const cmd = reg.commands.get(id);
   if (!cmd || (cmd.enabled && !cmd.enabled(args))) return false;
-  cmd.run(args);
+  const out = cmd.run(args);
+  // keys / buttons ignore the result, but a rejected one must not go unhandled
+  if (out instanceof Promise) out.catch((e: unknown) => console.warn(`[command ${id}]`, e));
   return true;
 }
 

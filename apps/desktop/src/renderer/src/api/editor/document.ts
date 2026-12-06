@@ -14,6 +14,15 @@ import { apiLog, consoleRead } from './console';
 import { diagnosticsGet } from './diagnostics';
 import { sceneApply, sceneGetAuthored } from './scene';
 
+/** The open project's folder (R704: absolute diagnostics paths); null when unknown. */
+async function projectRoot(): Promise<string | null> {
+  try {
+    return (await window.api?.project?.info())?.root ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function selectionGet(items: readonly { kind: string; id: string }[]): SelectionGetResult {
   return { items: items.map((i) => ({ kind: i.kind, id: i.id })) };
 }
@@ -25,8 +34,8 @@ export function registerEditorDocumentHandlers(reg: ApiHandlerRegistry): void {
   registerApiHandler(reg, 'scene.apply', (p) => sceneApply(getEditorScene(), p));
   registerApiHandler(reg, 'selection.get', () => selectionGet(getAppSelection().items));
   registerApiHandler(reg, 'console.read', (p) => consoleRead(getConsoleLog(), p));
-  registerApiHandler(reg, 'diagnostics.get', () =>
-    diagnosticsGet(peekFunctionRegistry(), getFunctionSessions()),
+  registerApiHandler(reg, 'diagnostics.get', async () =>
+    diagnosticsGet(peekFunctionRegistry(), getFunctionSessions(), await projectRoot()),
   );
   registerApiHandler(reg, DOCUMENT_INTERNAL.apiLog, (p) => apiLog(getConsoleLog(), p));
 }
