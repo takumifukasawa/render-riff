@@ -2,7 +2,7 @@
  * The output window's external-API handlers (AI01, decision 0021 A1): the page's registry, the
  * core handlers (`rr.status.output`), connected to main (`window.api.control`). Booted by
  * host/output-boot.ts with the engine-side sources. Later modules (AI03 runtime reads, AI04
- * capture) register on `getOutputApiRegistry()`.
+ * capture: `capture.frame`) register on `getOutputApiRegistry()`.
  */
 import { API_INTERNAL } from '../../../../shared/api/methods-core';
 import { DOCUMENT_INTERNAL } from '../../../../shared/api/methods-document';
@@ -14,6 +14,8 @@ import {
   type ApiHandlerRegistry,
 } from '../registry';
 import type { SceneMirror } from '../../scene/scene-mirror';
+import { CAPTURE_INTERNAL } from '../../../../shared/api/methods-capture';
+import { captureOutputFrame, type OutputCaptureSources } from './capture';
 import { sceneGetRuntime } from './scene';
 import { outputStatusPart, type OutputStatusSources } from './status';
 
@@ -31,6 +33,7 @@ export type OutputDocumentSources = { mirror: () => SceneMirror | null };
 export function bootOutputApi(
   status: OutputStatusSources,
   doc: OutputDocumentSources,
+  capture: OutputCaptureSources | null = null,
   control: ControlApi | undefined = window.api?.control,
 ): void {
   if (booted) return;
@@ -40,5 +43,7 @@ export function bootOutputApi(
   registerApiHandler(reg, DOCUMENT_INTERNAL.sceneGetRuntime, () =>
     sceneGetRuntime(doc.mirror(), status.playing()),
   );
+  if (capture)
+    registerApiHandler(reg, CAPTURE_INTERNAL.frame, (p) => captureOutputFrame(capture, p));
   connectApiHandlerRegistry(reg, control);
 }

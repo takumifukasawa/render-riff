@@ -54,6 +54,11 @@ export type SceneTabOutput = {
   readonly parts: SceneViewPartsOutput;
   /** What a frame's parts are computed from besides its camera (null: never computed). */
   readonly partsSource: (() => Omit<SceneViewPartsFrame, 'camera'>) | null;
+  /**
+   * AI04: called with the tab's canvas right after each frame the scene view rendered into it
+   * (same task: the canvas holds that frame). Empty unless an API capture is pending.
+   */
+  readonly taps: Set<(canvas: HTMLCanvasElement) => void>;
 };
 
 /** RF04: see `SceneTabOutput.trace` (wall ms = performance.timeOrigin + now()). */
@@ -89,6 +94,7 @@ export function createSceneTabOutput(o: SceneTabOutputOptions = {}): SceneTabOut
     trace: { ops: [], frames: [] },
     parts: createSceneViewPartsOutput(),
     partsSource: o.partsSource ?? null,
+    taps: new Set(),
     createCanvas:
       o.createCanvas ??
       (() => (typeof document === 'undefined' ? null : document.createElement('canvas'))),
@@ -128,6 +134,7 @@ export function setSceneTabOutput(
       if (t.surface !== surface) return;
       keep(t.trace.frames, { at: traceNow(), docSeq: cam?.docSeq ?? null });
       offerFrameSender(t.sender, canvas, cam);
+      if (t.taps.size > 0) for (const tap of [...t.taps]) tap(canvas);
     },
     // SV02b: the editor parts of a frame, asked by the helper pass with the camera it is about
     // to be drawn with (only once the editor sent its state on this link)

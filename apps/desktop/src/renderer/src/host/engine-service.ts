@@ -295,6 +295,14 @@ export interface EngineService {
   linkGameTab(port: PortLike | null): void;
   /** P404: the Game view tab stream's state (test hooks). */
   gameTab(): GameTabOutputStats;
+  /**
+   * AI04: `cb` right after every rendered frame of the game view (its canvas: stage 3 when open,
+   * else stage 1) or of the Scene view tab, until the returned remover runs. Registered only
+   * while an API capture is pending.
+   */
+  captureTap(target: 'game' | 'scene', cb: (canvas: HTMLCanvasElement | null) => void): () => void;
+  /** AI04: whether the Scene view tab renders (open tab and the stage-3 view). */
+  sceneViewState(): 'open' | 'stage3Closed' | 'tabClosed';
 }
 
 /** Wait (bounded) until the engine has a running / ready GPU state (init done). */
@@ -1402,6 +1410,18 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     },
     gameTab: () => statsGameTabOutput(gameTab),
     sceneTab: () => statsSceneTabOutput(sceneTab),
+    captureTap: (target, cb) => {
+      if (target === 'scene') {
+        const tap = (c: HTMLCanvasElement) => cb(c);
+        sceneTab.taps.add(tap);
+        return () => void sceneTab.taps.delete(tap);
+      }
+      return onEveryGraphFrameRenderHost(d.host, () =>
+        cb(canvasOutputSurfaces(d.surfaces, runtime ? 'stage3' : 'stage1')),
+      );
+    },
+    sceneViewState: () =>
+      !sceneTab.open || !sceneTab.surface ? 'tabClosed' : runtime ? 'open' : 'stage3Closed',
     sdfMaps: () => (sdfMaps ? statsSdfMaps(sdfMaps) : null),
   };
 }
