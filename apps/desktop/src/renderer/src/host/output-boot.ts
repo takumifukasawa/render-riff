@@ -8,6 +8,7 @@
  * - this page's own small UI (stage-3 canvas shell, capture debug view) over in-process ports.
  */
 import { bootOutputApi } from '../api/output/boot';
+import { readbackCanvas } from '../api/output/capture';
 import { appliedSceneSeq } from '../api/output/scene';
 import { getEngine } from '../engine';
 import { getMidi } from '../midi';
@@ -70,6 +71,13 @@ export function bootOutput(): void {
       sceneSeq: () => appliedSceneSeq(service?.scene ?? null),
     },
     { mirror: () => service?.scene ?? null },
+    // AI04: capture taps exist only while a capture is pending
+    {
+      appliedSeq: () => appliedSceneSeq(service?.scene ?? null),
+      onFrame: (target, cb) => service?.captureTap(target, cb) ?? (() => {}),
+      sceneView: () => service?.sceneViewState() ?? 'tabClosed',
+      readback: readbackCanvas,
+    },
   );
 }
 
