@@ -1,0 +1,169 @@
+/**
+ * SA04 (decision 0022 C): the output-local override patch. `effective(authored, patch)` is the
+ * scene the renderer draws; ownership per (instance, field); owners / entities dropped clear
+ * their fields.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  clearOverrides,
+  createOverrides,
+  dropOwnerOverrides,
+  effective,
+  overrideFields,
+  pruneOverrides,
+  writeOverride,
+  type Entity,
+  type OverridePatch,
+  type Scene,
+} from './index';
+
+const mesh = (id: string, t: [number, number, number] = [0, 0, 0]): Entity => ({
+  id,
+  name: id,
+  parent: null,
+  transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
+  components: [],
+});
+const light = (id: string): Entity => ({
+  id,
+  name: id,
+  parent: null,
+  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: { type: 'light', sub: 'point', data: { color: [1, 1, 1], intensity: { param: 'x.y' } } },
+  components: [],
+});
+const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
+
+describe('effective(authored, patch)', () => {
+  it('an empty patch returns the authored scene itself', () => {
+    const s = scene(mesh('a'));
+    expect(effective(s, {})).toBe(s);
+  });
+
+  it('merges transform fields and actor data keys over the authored entity', () => {
+    const s = scene(mesh('a', [1, 2, 3]), mesh('b'));
+    const patch: OverridePatch = {
+      a: { transform: { t: [9, 9, 9] }, actor: { data: { color: [0, 1, 0] } } },
+    };
+    const e = effective(s, patch);
+    expect(e).not.toBe(s);
+    expect(e.entities[0]!.transform).toEqual({ t: [9, 9, 9], r: [0, 0, 0, 1], s: [1, 1, 1] });
+    expect(e.entities[0]!.actor).toEqual({ type: 'mesh', sub: 'cube', data: { color: [0, 1, 0] } });
+    // untouched entities are shared; the authored scene is not mutated
+    expect(e.entities[1]).toBe(s.entities[1]);
+    expect(s.entities[0]!.transform.t).toEqual([1, 2, 3]);
+    expect(s.entities[0]!.actor.data['color']).toEqual([1, 1, 1]);
+  });
+
+  it('ignores entries for entities the scene does not have', () => {
+    const s = scene(mesh('a'));
+    expect(effective(s, { gone: { transform: { t: [1, 1, 1] } } })).toBe(s);
+  });
+
+  it('a transform-only entry keeps the actor object; an actor-only entry keeps the transform', () => {
+    const s = scene(mesh('a'));
+    const e1 = effective(s, { a: { transform: { s: [2, 2, 2] } } });
+    expect(e1.entities[0]!.actor).toBe(s.entities[0]!.actor);
+    const e2 = effective(s, { a: { actor: { data: { color: [0, 0, 0] } } } });
+    expect(e2.entities[0]!.transform).toBe(s.entities[0]!.transform);
+  });
+});
+
+describe('override state (ownership per instance and field)', () => {
+  it('writes fields, bumps the revision only on a change, lists the fields', () => {
+    const s = scene(mesh('a'), light('l'));
+    const o = createOverrides();
+    writeOverride(o, 'i1', s.entities[0]!, ['transform', 't'], [1, 2, 3]);
+    const r1 = o.revision;
+    expect(r1).toBeGreaterThan(0);
+    writeOverride(o, 'i1', s.entities[0]!, ['transform', 't'], [1, 2, 3]);
+    expect(o.revision).toBe(r1);
+    writeOverride(o, 'i1', s.entities[1]!, ['actor', 'data', 'intensity'], 4);
+    expect(o.patch).toEqual({
+      a: { transform: { t: [1, 2, 3] } },
+      l: { actor: { data: { intensity: 4 } } },
+    });
+    expect(overrideFields(o)).toEqual([
+      { id: 'a', fields: ['transform.t'] },
+      { id: 'l', fields: ['actor.data.intensity'] },
+    ]);
+  });
+
+  it('writing the whole transform owns t, r and s', () => {
+    const s = scene(mesh('a'));
+    const o = createOverrides();
+    writeOverride(o, 'i1', s.entities[0]!, ['transform'], {
+      t: [1, 0, 0],
+      r: [0, 0, 0, 1],
+      s: [2, 2, 2],
+    });
+    expect(overrideFields(o)).toEqual([
+      { id: 'a', fields: ['transform.t', 'transform.r', 'transform.s'] },
+    ]);
+  });
+
+  it('copies written values (a later mutation by the script does not leak in)', () => {
+    const s = scene(mesh('a'));
+    const o = createOverrides();
+    const v: [number, number, number] = [1, 2, 3];
+    writeOverride(o, 'i1', s.entities[0]!, ['transform', 't'], v);
+    v[0] = 100;
+    expect(o.patch['a']!.transform!.t).toEqual([1, 2, 3]);
+  });
+
+  it('the last writer of a field owns it; dropping an owner clears only its fields', () => {
+    const s = scene(mesh('a'));
+    const o = createOverrides();
+    writeOverride(o, 'i1', s.entities[0]!, ['transform', 't'], [1, 0, 0]);
+    writeOverride(o, 'i1', s.entities[0]!, ['transform', 's'], [2, 2, 2]);
+    writeOverride(o, 'i2', s.entities[0]!, ['transform', 't'], [5, 0, 0]);
+    dropOwnerOverrides(o, 'i1');
+    expect(o.patch).toEqual({ a: { transform: { t: [5, 0, 0] } } });
+    const r = o.revision;
+    dropOwnerOverrides(o, 'nobody');
+    expect(o.revision).toBe(r);
+    dropOwnerOverrides(o, 'i2');
+    expect(o.patch).toEqual({});
+    expect(overrideFields(o)).toEqual([]);
+  });
+
+  it('pruning drops the entities that are gone; clear drops everything', () => {
+    const s = scene(mesh('a'), mesh('b'));
+    const o = createOverrides();
+    writeOverride(o, 'i1', s.entities[0]!, ['transform', 't'], [1, 0, 0]);
+    writeOverride(o, 'i1', s.entities[1]!, ['transform', 't'], [1, 0, 0]);
+    pruneOverrides(o, (id) => id === 'b');
+    expect(Object.keys(o.patch)).toEqual(['b']);
+    expect(overrideFields(o)).toEqual([{ id: 'b', fields: ['transform.t'] }]);
+    clearOverrides(o);
+    expect(o.patch).toEqual({});
+    expect(overrideFields(o)).toEqual([]);
+    // the dropped owner entries are gone too: dropping i1 now changes nothing
+    const r = o.revision;
+    dropOwnerOverrides(o, 'i1');
+    expect(o.revision).toBe(r);
+  });
+
+  it('refuses paths outside transform / actor data and values of the wrong shape', () => {
+    const s = scene(mesh('a'), light('l'));
+    const o = createOverrides();
+    const a = s.entities[0]!;
+    expect(() => writeOverride(o, 'i', a, ['name'] as never, 'x')).toThrow(/path/);
+    expect(() => writeOverride(o, 'i', a, ['transform', 'q'] as never, [0, 0, 0])).toThrow(/path/);
+    expect(() => writeOverride(o, 'i', a, ['transform', 't'], [0, 0])).toThrow(/3 finite/);
+    expect(() => writeOverride(o, 'i', a, ['transform', 't'], [0, NaN, 0])).toThrow(/3 finite/);
+    expect(() => writeOverride(o, 'i', a, ['transform', 'r'], [0, 0, 0])).toThrow(/4 finite/);
+    expect(() => writeOverride(o, 'i', a, ['actor', 'data', 'color'], 'red')).toThrow(/color/);
+    expect(() => writeOverride(o, 'i', a, ['actor', 'data', 'color'], [1, 1])).toThrow(/color/);
+    // a param ref authored: a number (or a param ref) may override it
+    writeOverride(o, 'i', s.entities[1]!, ['actor', 'data', 'intensity'], 3);
+    expect(() =>
+      writeOverride(o, 'i', s.entities[1]!, ['actor', 'data', 'intensity'], 'bright'),
+    ).toThrow(/intensity/);
+    // a key the authored data lacks: plain values only
+    writeOverride(o, 'i', a, ['actor', 'data', 'extra'], true);
+    expect(() => writeOverride(o, 'i', a, ['actor', 'data', 'obj'], { a: 1 })).toThrow(/obj/);
+    expect(o.patch['a']!.transform).toBeUndefined();
+  });
+});

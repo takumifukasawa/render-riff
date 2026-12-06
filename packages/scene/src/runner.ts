@@ -19,6 +19,11 @@
  * - Props are resolved every frame from the item's data (an inspector edit takes effect while
  *   running): number param refs through `resolveParam` (unknown = the prop default), ref props to
  *   the entity / to the referenced component's instance (null when absent).
+ * - Writes (SA04, `ctx.write`): to the output-local override patch (`override.ts`), owned by the
+ *   writing instance (`<entity>\0<component>\0<type>`) or system; `ctx.scene` / `self.entity` /
+ *   ref props are the effective scene at the frame's start (authored + patch). A destroyed /
+ *   removed instance's fields are dropped, so are a removed entity's; Stop and Restart clear the
+ *   patch. `effectiveScriptRunner(r, scene)` is what the output renders.
  * - An exception in a hook disables only that instance (no further hooks, not even onDisable;
  *   Restart / Stop + Play give it a fresh try) and is reported through `onError`; a throwing
  *   system is skipped until Restart.
@@ -27,6 +32,15 @@
  */
 import { componentEnabled } from './hierarchy';
 import { activeModules, moduleRegistry, type ModuleRegistry, type SystemDef } from './modules';
+import {
+  clearOverrides,
+  createOverrides,
+  dropOwnerOverrides,
+  effective,
+  pruneOverrides,
+  writeOverride,
+  type Overrides,
+} from './override';
 import type {
   AnyComponentDefinition,
   ComponentHookName,
@@ -111,6 +125,12 @@ export type ScriptRunner = {
   readonly random: () => number;
   /** The last frame's context (teardown hooks on Stop / Restart see it). */
   lastCtx: ScriptContext | null;
+  /** SA04: the override patch the scripts write (cleared by Stop / Restart). */
+  readonly overrides: Overrides;
+  /** Who `ctx.write` writes as right now (an instance / system key; null = outside a hook). */
+  owner: string | null;
+  /** The frame's authored entities by id (`ctx.write` checks a value against these). */
+  byId: Map<string, Entity>;
 };
 
 export type ScriptRunnerStatus = {
@@ -133,6 +153,9 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     rng: seed,
     random: () => nextRandom(r),
     lastCtx: null,
+    overrides: createOverrides(),
+    owner: null,
+    byId: new Map(),
   };
   return r;
 }
@@ -173,11 +196,31 @@ function teardownScriptRunner(r: ScriptRunner): void {
   const ctx = r.lastCtx ?? makeCtx(r, EMPTY_SCENE, { time: 0, dt: 0, steps: 0, fixedDt: 0 });
   for (const inst of r.instances.values()) destroyInstance(r, inst, ctx);
   r.instances.clear();
+  clearOverrides(r.overrides);
+}
+
+/** SA04: the scene as it renders (the override patch over `authored`). */
+export function effectiveScriptRunner(r: ScriptRunner, authored: Scene): Scene {
+  return effective(authored, r.overrides.patch);
+}
+
+function writeScriptRunner(
+  r: ScriptRunner,
+  target: Entity | string,
+  path: Parameters<ScriptContext['write']>[1],
+  value: unknown,
+): void {
+  if (r.owner === null) throw new Error('ctx.write: only inside a hook or a system');
+  const id = typeof target === 'string' ? target : (target as Entity | null)?.id;
+  const e = typeof id === 'string' ? r.byId.get(id) : undefined;
+  if (!e) throw new Error(`ctx.write: no entity ${String(id)} in the scene`);
+  writeOverride(r.overrides, r.owner, e, path, value);
 }
 
 function makeCtx(r: ScriptRunner, scene: Scene, f: RunnerFrame): ScriptContext {
   return {
     scene,
+    write: (target, path, value) => writeScriptRunner(r, target, path, value),
     time: f.time,
     dt: f.dt,
     fixedDt: f.fixedDt,
@@ -189,18 +232,23 @@ function makeCtx(r: ScriptRunner, scene: Scene, f: RunnerFrame): ScriptContext {
 /** One host frame. Does nothing in Edit. */
 export function execScriptRunner(r: ScriptRunner, scene: Scene, f: RunnerFrame): void {
   if (!r.playing) return;
-  const ctx = makeCtx(r, scene, f);
+  r.byId = new Map(scene.entities.map((e) => [e.id, e]));
+  pruneOverrides(r.overrides, (id) => r.byId.has(id));
+  // the scripts see the effective scene (their own writes of the previous frames)
+  const view = effectiveScriptRunner(r, scene);
+  const ctx = makeCtx(r, view, f);
   r.lastCtx = ctx;
   const modules = activeModules(r.registry);
   const defs = new Map<string, AnyComponentDefinition>();
   for (const m of modules) for (const c of m.components) defs.set(c.id, c);
-  const order = syncInstances(r, scene, defs, ctx);
-  for (const inst of order) resolveProps(r, inst, scene);
+  const order = syncInstances(r, view, defs, ctx);
+  for (const inst of order) resolveProps(r, inst, view);
 
   const runSystems = (stage: SystemDef['stage'], o: SystemDef['order']): void => {
     for (const m of modules) {
-      for (const s of m.systems) {
+      for (const [k, s] of m.systems.entries()) {
         if (s.stage !== stage || s.order !== o || r.failedSystems.has(s)) continue;
+        r.owner = `system\u0000${m.name}\u0000${k}`;
         try {
           s.run(ctx);
         } catch (error) {
@@ -213,6 +261,8 @@ export function execScriptRunner(r: ScriptRunner, scene: Scene, f: RunnerFrame):
             message: messageOf(error),
             error,
           });
+        } finally {
+          r.owner = null;
         }
       }
     }
@@ -307,8 +357,9 @@ function syncInstances(
 function destroyInstance(r: ScriptRunner, inst: Instance, ctx: ScriptContext): void {
   if (inst.state === 'enabled') callHook(r, inst, 'onDisable', ctx);
   // a failed instance (now or before) gets no further hooks
-  if (inst.state === 'failed') return;
-  if (inst.awake) callHook(r, inst, 'onDestroy', ctx);
+  if (inst.state !== 'failed' && inst.awake) callHook(r, inst, 'onDestroy', ctx);
+  // SA04: its fields go back to the authored values
+  dropOwnerOverrides(r.overrides, inst.key);
 }
 
 function callHook(
@@ -319,6 +370,7 @@ function callHook(
 ): void {
   const fn = inst.def[hook];
   if (!fn) return;
+  r.owner = inst.key;
   try {
     fn(inst.self as unknown as ComponentSelf<PropsSchema>, ctx);
   } catch (error) {
@@ -333,6 +385,8 @@ function callHook(
       message: messageOf(error),
       error,
     });
+  } finally {
+    r.owner = null;
   }
 }
 

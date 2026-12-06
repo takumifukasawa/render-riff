@@ -17,6 +17,8 @@ import {
   setModuleEnabled,
   setPlayingScriptRunner,
   statusScriptRunner,
+  effectiveScriptRunner,
+  overrideFields,
   type ComponentSelf,
   type Entity as SceneEntity,
   type ModuleRegistry,
@@ -436,5 +438,141 @@ describe('script runner: exceptions', () => {
     restartScriptRunner(runner);
     execScriptRunner(runner, s, frame({ steps: 0 }));
     expect(n).toBe(2);
+  });
+});
+
+describe('script runner: writes go to the override patch (SA04)', () => {
+  /** A component that sets its entity's position to `[x, 0, 0]` every update. */
+  function moverSetup(o: { onStart?: boolean; system?: boolean } = {}) {
+    const seen: number[][] = [];
+    const Mover = defineComponent({
+      id: 'mover',
+      props: { x: prop.number({ default: 5 }) },
+      start: (self, ctx) => {
+        if (o.onStart) ctx.write(self.entity, ['transform', 't'], [-1, 0, 0]);
+      },
+      update: (self, ctx) => {
+        seen.push([...self.entity.transform.t]);
+        ctx.write(self.entity, ['transform', 't'], [self.props.x, 0, 0]);
+      },
+    });
+    const Bad = defineComponent({
+      id: 'bad',
+      update: (self, ctx) => ctx.write(self.entity, ['transform', 't'], [Number.NaN, 0, 0]),
+    });
+    const r = createModuleRegistry();
+    registerModule(
+      r,
+      defineModule({
+        name: 'project',
+        components: [Mover, Bad],
+        systems: o.system
+          ? [
+              {
+                stage: 'lateUpdate',
+                order: 'after',
+                run: (ctx) => ctx.write('sys-target', ['actor', 'data', 'color'], [0, 1, 0]),
+              },
+            ]
+          : [],
+      }),
+    );
+    const errors: ScriptErrorReport[] = [];
+    const runner = createScriptRunner({ registry: r, onError: (e) => errors.push(e) });
+    return { runner, errors, seen };
+  }
+  const mover = (id = 'm', data: Record<string, unknown> = {}) => ({ id, type: 'mover', data });
+  const meshEnt = (id: string, components: SceneEntity['components'] = []): SceneEntity => ({
+    ...ent(id, components),
+    actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
+  });
+
+  it('a write never touches the authored scene; effective() shows it; the next frame reads it', () => {
+    const { runner, seen } = moverSetup();
+    const s = scene(ent('a', [mover()]));
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    expect(s.entities[0]!.transform.t).toEqual([0, 0, 0]);
+    expect(effectiveScriptRunner(runner, s).entities[0]!.transform.t).toEqual([5, 0, 0]);
+    execScriptRunner(runner, s, frame());
+    // self.entity is the effective entity (last frame's write)
+    expect(seen).toEqual([
+      [0, 0, 0],
+      [5, 0, 0],
+    ]);
+    expect(overrideFields(runner.overrides)).toEqual([{ id: 'a', fields: ['transform.t'] }]);
+  });
+
+  it('a script write wins over an authored edit (a Play-time gizmo drag)', () => {
+    const { runner } = moverSetup();
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, scene(ent('a', [mover()])), frame());
+    const dragged = scene({
+      ...ent('a', [mover()]),
+      transform: { t: [3, 3, 3], r: [0, 0, 0, 1], s: [2, 2, 2] },
+    });
+    execScriptRunner(runner, dragged, frame());
+    const e = effectiveScriptRunner(runner, dragged).entities[0]!;
+    expect(e.transform.t).toEqual([5, 0, 0]);
+    // fields the script does not write follow the authored edit
+    expect(e.transform.s).toEqual([2, 2, 2]);
+  });
+
+  it('Stop and Restart drop the patch', () => {
+    const { runner } = moverSetup();
+    const s = scene(ent('a', [mover()]));
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    restartScriptRunner(runner);
+    expect(runner.overrides.patch).toEqual({});
+    expect(effectiveScriptRunner(runner, s)).toBe(s);
+    execScriptRunner(runner, s, frame());
+    expect(runner.overrides.patch).not.toEqual({});
+    setPlayingScriptRunner(runner, false);
+    expect(runner.overrides.patch).toEqual({});
+  });
+
+  it("removing the component or the entity drops that instance's fields", () => {
+    const { runner } = moverSetup();
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, scene(ent('a', [mover()]), ent('b', [mover()])), frame());
+    execScriptRunner(runner, scene(ent('a'), ent('b', [mover()])), frame());
+    expect(overrideFields(runner.overrides)).toEqual([{ id: 'b', fields: ['transform.t'] }]);
+    execScriptRunner(runner, scene(ent('a')), frame());
+    expect(runner.overrides.patch).toEqual({});
+  });
+
+  it('a write from start() shows in the same frame; a system can write any entity', () => {
+    const { runner } = moverSetup({ onStart: true, system: true });
+    const s = scene(ent('a', [mover('m', { x: 2 })]), meshEnt('sys-target'));
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    const e = effectiveScriptRunner(runner, s);
+    expect(e.entities[0]!.transform.t).toEqual([2, 0, 0]);
+    expect(e.entities[1]!.actor.data['color']).toEqual([0, 1, 0]);
+  });
+
+  it('a refused write is an exception of the hook (that instance turns off, nothing written)', () => {
+    const { runner, errors } = moverSetup();
+    const s = scene(ent('a', [{ id: 'x', type: 'bad', data: {} }]));
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    expect(errors).toEqual([
+      expect.objectContaining({
+        kind: 'component',
+        stage: 'update',
+        message: expect.stringMatching(/transform\.t/),
+      }),
+    ]);
+    expect(runner.overrides.patch).toEqual({});
+  });
+
+  it('a write to an unknown entity throws', () => {
+    const { runner, errors } = moverSetup({ system: true });
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, scene(ent('a')), frame());
+    expect(errors).toEqual([
+      expect.objectContaining({ kind: 'system', message: expect.stringMatching(/sys-target/) }),
+    ]);
   });
 });

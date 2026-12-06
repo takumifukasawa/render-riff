@@ -10,6 +10,7 @@
  */
 import { finiteTuple, isAnimatableNumber, isId, isPlainObject } from './checks';
 import type { ComponentTypeDef } from './registry';
+import type { OverridePath } from './override';
 import type { Animatable, Entity, EntityToken, JsonObject, Scene, Vec3 } from './types';
 
 // --- props schema ------------------------------------------------------------------------------
@@ -155,9 +156,16 @@ export type PropsData<P extends PropsSchema> = { [K in keyof P]: PropDataValue<P
  * Passed to every hook and system (decision 0022 B). `time` / `dt` = the host frame, `fixedDt` =
  * the fixed step, `timeline.time` = the timeline clock (F2; equal to `time` until then),
  * `random` = seeded, reset by Restart. Filled by the runner (SA03).
+ *
+ * SA04: `scene` is the EFFECTIVE scene at the start of the frame (authored + the override patch:
+ * what renders); `write` sets a transform field or an actor data key of an entity in the
+ * output-local override patch (never the authored scene; Stop / Restart drop it). The writing
+ * instance owns the field until it is destroyed or another instance writes it. A path that cannot
+ * be written or a value of the wrong shape throws (the hook's instance turns off).
  */
 export type ScriptContext = {
   readonly scene: Scene;
+  readonly write: (target: Entity | string, path: OverridePath, value: unknown) => void;
   readonly time: number;
   readonly dt: number;
   readonly fixedDt: number;

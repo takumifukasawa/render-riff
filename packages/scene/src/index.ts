@@ -5,6 +5,7 @@ export * from './components';
 export * from './script';
 export * from './modules';
 export * from './runner';
+export * from './override';
 export * from './validate';
 export * from './ops';
 export * from './history';
