@@ -5,6 +5,7 @@
  * Plain Node, no Electron.
  */
 import { DOCUMENT_INTERNAL, type SceneGetResult } from '../../shared/api/methods-document';
+import { CAPTURE_WAIT_MS } from '../../shared/api/methods-capture';
 import { createApiError, toApiErrorBody } from '../../shared/api/protocol';
 import { registerMainApiHandler, type ApiRouter } from './router';
 
@@ -13,12 +14,34 @@ export const UNLOGGED_API_METHODS: ReadonlySet<string> = new Set(['console.read'
 
 export function registerDocumentHandlers(r: ApiRouter): void {
   registerMainApiHandler(r, 'scene.get', async (params) => {
-    const layer = (params as { layer?: unknown } | null)?.layer;
+    const p = (params ?? {}) as { layer?: unknown; afterSeq?: unknown };
+    const layer = p.layer;
     if (layer !== 'authored' && layer !== 'runtime')
       throw createApiError('invalid', 'layer must be authored or runtime', { path: ['layer'] });
-    return (await (layer === 'authored'
-      ? r.callWindow('editor', DOCUMENT_INTERNAL.sceneGetAuthored, null)
-      : r.callWindow('output', DOCUMENT_INTERNAL.sceneGetRuntime, null))) as SceneGetResult;
+    const after = p.afterSeq;
+    if (after !== undefined) {
+      if (typeof after !== 'number' || !Number.isInteger(after) || after < 0)
+        throw createApiError('invalid', 'afterSeq must be an integer >= 0', {
+          path: ['afterSeq'],
+        });
+      if (layer !== 'runtime')
+        throw createApiError('invalid', 'afterSeq applies to layer runtime only', {
+          path: ['afterSeq'],
+        });
+    }
+    if (layer === 'authored')
+      return (await r.callWindow(
+        'editor',
+        DOCUMENT_INTERNAL.sceneGetAuthored,
+        null,
+      )) as SceneGetResult;
+    // R703 (S1): the output waits for the revision; the bridge's wait covers it
+    return (await r.callWindow(
+      'output',
+      DOCUMENT_INTERNAL.sceneGetRuntime,
+      after === undefined ? null : { afterSeq: after, waitMs: CAPTURE_WAIT_MS },
+      after === undefined ? undefined : CAPTURE_WAIT_MS + 5_000,
+    )) as SceneGetResult;
   });
 }
 

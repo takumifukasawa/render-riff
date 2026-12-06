@@ -114,3 +114,13 @@ export function createReloadGuard(max = 3, windowMs = 60_000, now: () => number 
     return true;
   };
 }
+
+/**
+ * R703: whether a renderer-initiated navigation (`will-navigate`) may go on. Only a reload of the
+ * page itself (same URL, e.g. `location.reload()`) does: `did-start-loading` has already told the
+ * port linker and the API bridge that the page is gone, so cancelling it would leave a live page
+ * that nothing ever links again (API stuck at `noEditor`). Everything else stays blocked.
+ */
+export function mayNavigateSelf(current: string, target: string): boolean {
+  return current !== '' && current === target;
+}

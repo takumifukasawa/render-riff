@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   captureOutputFrame,
   captureSize,
+  tapCaptureService,
   type CaptureCanvas,
   type CaptureViewState,
   type OutputCaptureSources,
@@ -150,5 +151,47 @@ describe('captureOutputFrame (AI04)', () => {
     f.frame('game');
     f.frame('scene');
     expect((await p).width).toBe(40);
+  });
+});
+
+describe('afterSeq across an editor reload (R703, C2)', () => {
+  const OLD = 10 * 16_777_216 + 57;
+  const NEW = 20 * 16_777_216;
+  it('an afterSeq of the old session fails at once once the new document is shown', async () => {
+    const f = fake({ seq: NEW + 1 });
+    await expect(
+      captureOutputFrame(f.src, { target: 'game', afterSeq: OLD }),
+    ).rejects.toMatchObject({ apiError: { code: 'invalid', data: { reason: 'staleSeq' } } });
+    expect(f.taps.size).toBe(0);
+  });
+
+  it('fails when the reload lands while waiting', async () => {
+    const f = fake({ seq: OLD - 1 });
+    const p = captureOutputFrame(f.src, { target: 'game', afterSeq: OLD });
+    f.setSeq(NEW + 1);
+    f.frame();
+    await expect(p).rejects.toMatchObject({ apiError: { data: { reason: 'staleSeq' } } });
+    expect(f.taps.size).toBe(0);
+  });
+
+  it('a new-session afterSeq is not satisfied by the old mirror', async () => {
+    const f = fake({ seq: OLD });
+    const p = captureOutputFrame(f.src, { target: 'game', afterSeq: NEW + 1 });
+    f.frame();
+    f.frame();
+    f.setSeq(NEW + 1);
+    f.frame(); // armed by this one
+    f.frame();
+    await expect(p).resolves.toMatchObject({ seq: NEW + 1 });
+  });
+});
+
+describe('capture without an engine service (R703, C9)', () => {
+  it('fails at once with noOutput instead of waiting waitMs', async () => {
+    const f = fake({ seq: 1 });
+    f.src.onFrame = (t, cb) => tapCaptureService(null, t, cb);
+    await expect(captureOutputFrame(f.src, { target: 'game' })).rejects.toMatchObject({
+      apiError: { code: 'noOutput', data: { reason: 'noEngineService' } },
+    });
   });
 });

@@ -16,6 +16,8 @@ import {
   type CaptureFrameResult,
 } from '../../../../shared/api/methods-capture';
 import { createApiError } from '../../../../shared/api/protocol';
+import { afterSeqState } from '../../../../shared/api/seq';
+import { staleSeqError } from './scene';
 
 /** A canvas a frame tap hands over (snapshot it in the same task: it holds that frame). */
 export type CaptureCanvas = CanvasImageSource & { width: number; height: number };
@@ -57,6 +59,22 @@ const SCENE_REASON: Record<Exclude<CaptureViewState, 'open'>, string> = {
   stage3Closed: 'the stage-3 view is closed, so the Scene view tab renders nothing',
 };
 
+/**
+ * The frame tap of the engine service. R703 (C9): with no service (still starting, or failed) the
+ * capture fails now with `noOutput` (data.reason `noEngineService`) instead of waiting `waitMs`.
+ */
+export function tapCaptureService(
+  service: { captureTap: OutputCaptureSources['onFrame'] } | null | undefined,
+  target: 'game' | 'scene',
+  cb: (canvas: CaptureCanvas | null) => void,
+): () => void {
+  if (!service)
+    throw createApiError('noOutput', 'the engine is not running in the output window yet', {
+      reason: 'noEngineService',
+    });
+  return service.captureTap(target, cb);
+}
+
 /** Parse the internal call's params (main already checked the public ones). */
 function parse(p: unknown): CaptureFrameParams {
   const r = (p ?? {}) as Partial<CaptureFrameParams>;
@@ -92,10 +110,10 @@ export function captureOutputFrame(
   const setT = src.setTimeout ?? ((fn, ms) => globalThis.setTimeout(fn, ms));
   const clearT = src.clearTimeout ?? ((h) => globalThis.clearTimeout(h as number));
   const after = p.afterSeq;
-  const applied = () => {
-    const s = src.appliedSeq();
-    return after === undefined || (s !== null && s >= after);
-  };
+  // R703 (C2): an afterSeq of an older editor session can never be reached: fail at once
+  const stale = () => after !== undefined && afterSeqState(after, src.appliedSeq()) === 'stale';
+  const applied = () => after === undefined || afterSeqState(after, src.appliedSeq()) === 'ready';
+  if (stale()) return Promise.reject(staleSeqError(after!, src.appliedSeq()));
   return new Promise<CaptureFrameResult>((resolve, reject) => {
     // seen applied before the next frame started: that frame shows it
     let armed = applied();
@@ -107,6 +125,12 @@ export function captureOutputFrame(
     };
     const off = src.onFrame(p.target, (canvas) => {
       if (done) return;
+      if (stale()) {
+        // the editor reloaded while waiting: its new document restarted the numbering
+        finish();
+        reject(staleSeqError(after!, src.appliedSeq()));
+        return;
+      }
       if (!armed) {
         armed = applied(); // applied by now: the NEXT frame of this view started after it
         return;
