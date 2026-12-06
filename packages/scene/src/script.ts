@@ -1,0 +1,341 @@
+/**
+ * SA02 (decision 0022 A / B): a script is a user-defined component type. `defineComponent` returns
+ * a plain definition value (id, props schema, lifecycle hooks, events); the props schema builders
+ * (`prop.number`, ...) give the defaults, the inspector metadata and the inferred TS types.
+ * Definitions only: the runner that calls the hooks is SA03, the override patch SA04.
+ *
+ * Stored data (the scene's component item `data`) is plain JSON: a number prop may be a param ref
+ * (`Animatable<number>`, props are Animatable), a ref prop holds an entity id or null. Scripts see
+ * the resolved values (`Props<P>`): numbers, the referenced entity, or the referenced component.
+ */
+import { finiteTuple, isAnimatableNumber, isId, isPlainObject } from './checks';
+import type { ComponentTypeDef } from './registry';
+import type { Animatable, Entity, EntityToken, JsonObject, Scene, Vec3 } from './types';
+
+// --- props schema ------------------------------------------------------------------------------
+
+type PropMetaBase = {
+  /** Inspector label; absent = the key. */
+  label?: string;
+  /** Inspector tooltip. */
+  hint?: string;
+};
+
+export type NumberProp = PropMetaBase & {
+  kind: 'number';
+  default: number;
+  min?: number;
+  max?: number;
+  step?: number;
+};
+export type BooleanProp = PropMetaBase & { kind: 'boolean'; default: boolean };
+export type StringProp = PropMetaBase & { kind: 'string'; default: string };
+/** sRGB-authored 0..1, like the core actors' `color`. */
+export type ColorProp = PropMetaBase & { kind: 'color'; default: Vec3 };
+export type Vec3Prop = PropMetaBase & { kind: 'vec3'; default: Vec3 };
+export type EnumProp<O extends string = string> = PropMetaBase & {
+  kind: 'enum';
+  options: readonly O[];
+  default: O;
+};
+/** What a ref prop picks: an entity, or an entity carrying a component of that definition. */
+export type RefTarget = EntityToken | AnyComponentDefinition;
+export type RefProp<T extends RefTarget = RefTarget> = PropMetaBase & {
+  kind: 'ref';
+  target: T;
+  default: null;
+};
+
+export type PropSchema =
+  NumberProp | BooleanProp | StringProp | ColorProp | Vec3Prop | EnumProp | RefProp;
+export type PropsSchema = { readonly [key: string]: PropSchema };
+type NoProps = Record<never, never>;
+
+type Opts<P extends PropSchema> = Partial<Omit<P, 'kind'>>;
+
+function checkedNumber(o: Opts<NumberProp>): NumberProp {
+  const p: NumberProp = { ...o, kind: 'number', default: o.default ?? 0 };
+  if (!Number.isFinite(p.default)) throw new Error('prop.number: default must be a finite number');
+  if (!numberInRange(p, p.default))
+    throw new Error(`prop.number: default ${p.default} is outside [${p.min}, ${p.max}]`);
+  return p;
+}
+
+function checkedTuple(kind: 'color' | 'vec3', v: Vec3): Vec3 {
+  if (!finiteTuple(v, 3)) throw new Error(`prop.${kind}: default must be 3 finite numbers`);
+  return [v[0], v[1], v[2]];
+}
+
+/** The props schema builders (one per prop kind). Every option is optional. */
+export const prop = {
+  number: (o: Opts<NumberProp> = {}): NumberProp => checkedNumber(o),
+  boolean: (o: Opts<BooleanProp> = {}): BooleanProp => ({
+    ...o,
+    kind: 'boolean',
+    default: o.default ?? false,
+  }),
+  string: (o: Opts<StringProp> = {}): StringProp => ({
+    ...o,
+    kind: 'string',
+    default: o.default ?? '',
+  }),
+  color: (o: Opts<ColorProp> = {}): ColorProp => ({
+    ...o,
+    kind: 'color',
+    default: checkedTuple('color', o.default ?? [1, 1, 1]),
+  }),
+  vec3: (o: Opts<Vec3Prop> = {}): Vec3Prop => ({
+    ...o,
+    kind: 'vec3',
+    default: checkedTuple('vec3', o.default ?? [0, 0, 0]),
+  }),
+  /** The first option is the default unless `default` names another. */
+  enum: <const O extends string>(
+    options: readonly O[],
+    o: PropMetaBase & { default?: NoInfer<O> } = {},
+  ): EnumProp<O> => {
+    if (options.length === 0) throw new Error('prop.enum: needs at least one option');
+    if (new Set(options).size !== options.length)
+      throw new Error('prop.enum: options must be unique');
+    const def = o.default ?? options[0]!;
+    if (!options.includes(def)) throw new Error(`prop.enum: default ${def} is not an option`);
+    return { ...o, kind: 'enum', options: [...options], default: def };
+  },
+  /** `ref(Entity)` or `ref(<definition>)`; stored as an entity id (null = none). */
+  ref: <T extends RefTarget>(target: T, o: PropMetaBase = {}): RefProp<T> => ({
+    ...o,
+    kind: 'ref',
+    target,
+    default: null,
+  }),
+};
+
+function numberInRange(p: NumberProp, v: number): boolean {
+  return (p.min === undefined || v >= p.min) && (p.max === undefined || v <= p.max);
+}
+
+// --- inferred types ----------------------------------------------------------------------------
+
+type RefValue<T> = T extends EntityToken
+  ? Entity
+  : T extends ComponentDefinition<infer Q>
+    ? ComponentSelf<Q>
+    : never;
+
+/** What a script sees for one prop. */
+export type PropValue<P> = P extends NumberProp
+  ? number
+  : P extends BooleanProp
+    ? boolean
+    : P extends StringProp
+      ? string
+      : P extends ColorProp | Vec3Prop
+        ? Vec3
+        : P extends EnumProp<infer O>
+          ? O
+          : P extends RefProp<infer T>
+            ? RefValue<T> | null
+            : never;
+
+/** What the scene stores for one prop (plain JSON). */
+export type PropDataValue<P> = P extends NumberProp
+  ? Animatable<number>
+  : P extends RefProp
+    ? string | null
+    : PropValue<P>;
+
+/** The resolved props a script reads (`self.props`). */
+export type Props<P extends PropsSchema> = { [K in keyof P]: PropValue<P[K]> };
+/** The component item's stored `data`. */
+export type PropsData<P extends PropsSchema> = { [K in keyof P]: PropDataValue<P[K]> };
+
+// --- definitions -------------------------------------------------------------------------------
+
+/**
+ * Passed to every hook and system (decision 0022 B). `time` / `dt` = the host frame, `fixedDt` =
+ * the fixed step, `timeline.time` = the timeline clock (F2; equal to `time` until then),
+ * `random` = seeded, reset by Restart. Filled by the runner (SA03).
+ */
+export type ScriptContext = {
+  readonly scene: Scene;
+  readonly time: number;
+  readonly dt: number;
+  readonly fixedDt: number;
+  readonly timeline: { readonly time: number };
+  readonly random: () => number;
+};
+
+/** One component instance as a hook sees it. */
+export type ComponentSelf<P extends PropsSchema = PropsSchema> = {
+  /** The component item id (stable within the entity). */
+  readonly id: string;
+  readonly type: string;
+  readonly entity: Entity;
+  readonly props: Props<P>;
+};
+
+export type ComponentHook<P extends PropsSchema> = (
+  self: ComponentSelf<P>,
+  ctx: ScriptContext,
+) => void;
+/** A function a timeline event track may call (F2). */
+export type ComponentEvent<P extends PropsSchema> = (
+  self: ComponentSelf<P>,
+  ctx: ScriptContext,
+  arg?: unknown,
+) => void;
+
+/** The stages of decision 0022 B (no `awake`, no per-entity `beforeUpdate`). */
+export const COMPONENT_HOOKS = [
+  'onEnable',
+  'start',
+  'fixedUpdate',
+  'update',
+  'lateUpdate',
+  'onDisable',
+  'onDestroy',
+] as const;
+export type ComponentHookName = (typeof COMPONENT_HOOKS)[number];
+
+export type ComponentSpec<P extends PropsSchema> = {
+  /** The component type id, stored in scenes (not the file name: renaming the file keeps it). */
+  id: string;
+  props?: P;
+  onEnable?: ComponentHook<P>;
+  start?: ComponentHook<P>;
+  fixedUpdate?: ComponentHook<P>;
+  update?: ComponentHook<P>;
+  lateUpdate?: ComponentHook<P>;
+  onDisable?: ComponentHook<P>;
+  onDestroy?: ComponentHook<P>;
+  /** Reserved for F2: right after the timeline writes values (also while scrubbing in Edit). */
+  onTimeline?: (self: ComponentSelf<P>, t: number) => void;
+  /** Reserved for F2: the timeline jumped to `t`. */
+  onSeek?: (self: ComponentSelf<P>, t: number) => void;
+  /** Functions timeline event tracks call (F2). Stored, not called in F1. */
+  events?: { readonly [name: string]: ComponentEvent<P> };
+};
+
+export type ComponentDefinition<P extends PropsSchema = PropsSchema> = Readonly<
+  Omit<ComponentSpec<P>, 'props'> & { kind: 'component'; props: P }
+>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- any definition, whatever its props
+export type AnyComponentDefinition = ComponentDefinition<any>;
+
+export function defineComponent<const P extends PropsSchema = NoProps>(
+  spec: ComponentSpec<P>,
+): ComponentDefinition<P> {
+  if (!isId(spec.id)) throw new Error('defineComponent: id must be a non-empty string');
+  const props = (spec.props ?? {}) as P;
+  for (const [key, p] of Object.entries(props)) {
+    const problem = defaultProblem(p);
+    if (problem) throw new Error(`defineComponent ${spec.id}: ${key} ${problem}`);
+  }
+  return Object.freeze({ ...spec, kind: 'component' as const, props });
+}
+
+export function isComponentDefinition(v: unknown): v is AnyComponentDefinition {
+  return (
+    isPlainObject(v) && v['kind'] === 'component' && isId(v['id']) && isPlainObject(v['props'])
+  );
+}
+
+/** A hand-built schema (not from `prop.*`) may carry a default the builder would refuse. */
+function defaultProblem(p: PropSchema): string | null {
+  if (p.kind === 'ref') return p.default === null ? null : 'default must be null';
+  return valueProblem(p, p.default);
+}
+
+function valueProblem(p: PropSchema, v: unknown): string | null {
+  switch (p.kind) {
+    case 'number':
+      if (!isAnimatableNumber(v)) return 'must be a finite number or a param ref';
+      return typeof v === 'number' && !numberInRange(p, v)
+        ? `must be within [${p.min ?? '-inf'}, ${p.max ?? 'inf'}]`
+        : null;
+    case 'boolean':
+      return typeof v === 'boolean' ? null : 'must be a boolean';
+    case 'string':
+      return typeof v === 'string' ? null : 'must be a string';
+    case 'color':
+    case 'vec3':
+      return finiteTuple(v, 3) ? null : 'must be 3 finite numbers';
+    case 'enum':
+      return typeof v === 'string' && p.options.includes(v)
+        ? null
+        : `must be one of ${p.options.join(', ')}`;
+    case 'ref':
+      return v === null || isId(v) ? null : 'must be an entity id or null';
+  }
+}
+
+// --- helpers -----------------------------------------------------------------------------------
+
+/** The data of a new component of this type (fresh copies). */
+export function defaultProps<P extends PropsSchema>(def: ComponentDefinition<P>): PropsData<P> {
+  const out: Record<string, unknown> = {};
+  for (const [key, p] of Object.entries(def.props)) {
+    out[key] = Array.isArray(p.default) ? [...(p.default as Vec3)] : p.default;
+  }
+  return out as PropsData<P>;
+}
+
+/** What the inspector needs to draw one prop row. */
+export type PropMeta = {
+  key: string;
+  kind: PropSchema['kind'];
+  label: string;
+  hint?: string;
+  default: unknown;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: readonly string[];
+  /** Ref props: what the picker offers (entities, or entities having that component type). */
+  target?: { kind: 'entity' } | { kind: 'component'; type: string };
+};
+
+/** The props in declaration order, for the inspector. */
+export function propsMeta(def: AnyComponentDefinition): PropMeta[] {
+  return Object.entries(def.props as PropsSchema).map(([key, p]) => {
+    const m: PropMeta = { key, kind: p.kind, label: p.label ?? key, default: p.default };
+    if (p.hint !== undefined) m.hint = p.hint;
+    if (p.kind === 'number') {
+      if (p.min !== undefined) m.min = p.min;
+      if (p.max !== undefined) m.max = p.max;
+      if (p.step !== undefined) m.step = p.step;
+    }
+    if (p.kind === 'enum') m.options = p.options;
+    if (p.kind === 'ref')
+      m.target =
+        p.target.kind === 'entity' ? { kind: 'entity' } : { kind: 'component', type: p.target.id };
+    return m;
+  });
+}
+
+/** Why stored `data` does not fit the schema (`<key> must be ...`), or null. Absent keys are fine. */
+export function propsProblem(def: AnyComponentDefinition, data: JsonObject): string | null {
+  for (const [key, p] of Object.entries(def.props as PropsSchema)) {
+    if (!(key in data)) continue;
+    const problem = valueProblem(p, data[key]);
+    if (problem) return `${key} ${problem}`;
+  }
+  return null;
+}
+
+/** The scene registry entry for a defined component (inspector, validation, Add Component). */
+export function toComponentTypeDef(
+  def: AnyComponentDefinition,
+  o: { owner: string; label?: string; icon?: string; addable?: boolean },
+): ComponentTypeDef {
+  const t: ComponentTypeDef = {
+    id: def.id,
+    label: o.label ?? def.id,
+    owner: o.owner,
+    addable: o.addable ?? true,
+    defaultData: () => defaultProps(def) as JsonObject,
+    validate: (data) => propsProblem(def, data),
+  };
+  if (o.icon !== undefined) t.icon = o.icon;
+  return t;
+}

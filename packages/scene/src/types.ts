@@ -1,6 +1,6 @@
 /**
  * Scene state (decision 0011 #21, 0015 "Actor types"): a flat, plain-JSON entity list. No
- * functions, no GPU objects. Behaviour lives in `behaviour.ts` and is never serialized. Values
+ * functions, no GPU objects. Scripts (component definitions, modules: `script.ts`, `modules.ts`) are never serialized. Values
  * that animate / are tweakable are referenced by `<namespace>.<id>` param ids (packages/params
  * `ParamRegistry`) as plain strings.
  *
@@ -237,6 +237,13 @@ export interface Entity {
    */
   source?: string;
 }
+
+/**
+ * SA02: the `prop.ref(Entity)` target (script.ts), a prop that picks an entity. A value sharing
+ * its name with the `Entity` type, so a script reads `ref(Entity)`.
+ */
+export type EntityToken = { readonly kind: 'entity' };
+export const Entity: EntityToken = Object.freeze({ kind: 'entity' as const });
 
 export interface Scene {
   version: typeof SCENE_VERSION;
