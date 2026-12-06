@@ -133,11 +133,14 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'scene.get',
     target: 'main',
     summary:
-      'The scene: layer authored (the editor document) or runtime (behaviour-created entities, from the output).',
+      'The scene: layer authored (the editor document) or runtime (behaviour-created entities, from the output). runtime accepts afterSeq: wait until the output applied that revision (scene.apply seq), as capture does; an afterSeq from before an editor reload fails at once (invalid, data.reason staleSeq); never reached: timeout.',
     params: {
       type: 'object',
       required: ['layer'],
-      properties: { layer: { enum: ['authored', 'runtime'] } },
+      properties: {
+        layer: { enum: ['authored', 'runtime'] },
+        afterSeq: { type: 'integer', minimum: 0, description: 'runtime only.' },
+      },
       additionalProperties: false,
     },
     result: {

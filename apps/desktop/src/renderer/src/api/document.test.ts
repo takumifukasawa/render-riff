@@ -14,6 +14,7 @@ import {
   setDiagnosticsFunctionSessions,
 } from '../editor/functions/sessions';
 import type { EditorSceneRuntime } from '../scene/scene-boot';
+import { sceneGetRuntimeAfter } from './output/scene';
 import { setSceneRefusalsLog } from '../scene/scene-refusals';
 import {
   beginEditorScene,
@@ -372,5 +373,48 @@ describe('diagnostics.get (AI03)', () => {
 describe('error helper', () => {
   it('createApiError carries data (sanity for the refusals above)', () => {
     expect(createApiError('busy', 'm', { reason: 'r' }).apiError.data).toEqual({ reason: 'r' });
+  });
+});
+
+describe('scene.get runtime afterSeq (R703, S1)', () => {
+  const mk = (seq: number | null) => {
+    const m = createSceneMirror();
+    m.seq = seq;
+    return m;
+  };
+  it('waits for the revision, then reads', async () => {
+    const m = mk(3);
+    let t = 0;
+    const d = {
+      mirror: () => m,
+      playing: () => false,
+      now: () => t,
+      sleep: async (ms: number) => {
+        t += ms;
+        if (t >= 60) m.seq = 5;
+      },
+    };
+    const r = await sceneGetRuntimeAfter(d, { afterSeq: 5 });
+    expect(r.seq).toBe(5);
+    expect(t).toBeGreaterThanOrEqual(60);
+  });
+
+  it('answers at once without afterSeq, times out, and rejects a stale afterSeq', async () => {
+    const m = mk(3);
+    let t = 0;
+    const d = {
+      mirror: () => m,
+      playing: () => true,
+      now: () => t,
+      sleep: async (ms: number) => void (t += ms),
+    };
+    expect((await sceneGetRuntimeAfter(d, {})).seq).toBe(3);
+    await expect(sceneGetRuntimeAfter(d, { afterSeq: 9, waitMs: 100 })).rejects.toMatchObject({
+      apiError: { code: 'timeout' },
+    });
+    m.seq = 20 * 16_777_216 + 1;
+    await expect(sceneGetRuntimeAfter(d, { afterSeq: 10 * 16_777_216 + 5 })).rejects.toMatchObject({
+      apiError: { data: { reason: 'staleSeq' } },
+    });
   });
 });

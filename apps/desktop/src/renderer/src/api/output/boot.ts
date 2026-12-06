@@ -18,7 +18,7 @@ import {
 import type { SceneMirror } from '../../scene/scene-mirror';
 import { CAPTURE_INTERNAL } from '../../../../shared/api/methods-capture';
 import { captureOutputFrame, type OutputCaptureSources } from './capture';
-import { sceneGetRuntime } from './scene';
+import { sceneGetRuntimeAfter } from './scene';
 import { outputStatusPart, type OutputStatusSources } from './status';
 
 let registry: ApiHandlerRegistry | null = null;
@@ -43,8 +43,8 @@ export function bootOutputApi(
   const reg = getOutputApiRegistry();
   registerApiHandler(reg, API_INTERNAL.outputStatus, () => outputStatusPart(status));
   registerCommandApiHandlers(reg, getWindowCommands(), 'output'); // AI02 commands.list / run
-  registerApiHandler(reg, DOCUMENT_INTERNAL.sceneGetRuntime, () =>
-    sceneGetRuntime(doc.mirror(), status.playing()),
+  registerApiHandler(reg, DOCUMENT_INTERNAL.sceneGetRuntime, (p) =>
+    sceneGetRuntimeAfter({ mirror: doc.mirror, playing: status.playing }, p),
   );
   if (capture)
     registerApiHandler(reg, CAPTURE_INTERNAL.frame, (p) => captureOutputFrame(capture, p));

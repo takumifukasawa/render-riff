@@ -4,7 +4,8 @@
  *
  * - `sceneDoc.snapshot {name, seq, scene, runtime}` on every new link (either window reloaded),
  *   on a scene (re)load, and when the output asks (`sceneDoc.resync`);
- * - `sceneDoc.ops {seq, layer, ops}` for every change after it, `seq` = previous + 1.
+ * - `sceneDoc.ops {seq, layer, ops}` for every change after it, `seq` = previous + 1. Play / Stop
+ *   / a scene reset are revisions too (the snapshot they send carries the new seq).
  *
  * While the link is down nothing is sent (the client would refuse it anyway); the snapshot at the
  * next link carries the current state. The output never edits the authored scene.
@@ -36,11 +37,15 @@ export type SceneSync = {
   unsubscribe: () => void;
 };
 
-export function createSceneSync(store: EditorScene, deps: SceneSyncDeps): SceneSync {
+/**
+ * `base`: the page's seq base (`newSeqBase()` in the app: an editor reload starts a higher epoch,
+ * R703 C2); 0 keeps small numbers (tests).
+ */
+export function createSceneSync(store: EditorScene, deps: SceneSyncDeps, base = 0): SceneSync {
   const s: SceneSync = {
     store,
     deps,
-    seq: 0,
+    seq: base,
     snapshotSeq: null,
     linked: false,
     recent: [],
@@ -60,9 +65,12 @@ export function createSceneSync(store: EditorScene, deps: SceneSyncDeps): SceneS
         s.linked = false; // refused: the next link sends a snapshot
       return;
     }
-    if (!s.linked) return;
-    // P404: Play / Stop swap the whole scene (override in, authored back): a snapshot
-    if (c.kind === 'reset' || c.kind === 'play') sendSnapshotSceneSync(s);
+    // P404: Play / Stop swap the whole scene (override in, authored back): a snapshot. R703 (C5):
+    // a new revision too, so `afterSeq` can wait for the swap (the snapshot may carry any seq)
+    if (c.kind === 'reset' || c.kind === 'play') {
+      s.seq++;
+      if (s.linked) sendSnapshotSceneSync(s);
+    }
   });
   return s;
 }

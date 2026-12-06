@@ -7,6 +7,7 @@ import { DEFAULT_SCENE_NAME, emptyScene } from '@render-riff/scene';
 import type { SceneApi, SceneLoadResult } from '../../../shared/preload-api';
 import { appendConsoleLog, getConsoleLog, type ConsoleEntry } from '../console/console-log';
 import type { EngineClient } from '../host/transport';
+import { newSeqBase } from '../../../shared/api/seq';
 import {
   createSceneAutosave,
   disposeSceneAutosave,
@@ -210,7 +211,7 @@ export function bootEditorScene(deps: {
     reportLoad(loaded);
     const store = createEditorScene(loaded.name, loaded.scene);
     const autosave = autosaveFor(store, loaded);
-    const sync = createSceneSync(store, { send: (cmd) => deps.client.send(cmd) });
+    const sync = createSceneSync(store, { send: (cmd) => deps.client.send(cmd) }, newSeqBase());
     deps.client.on('sceneDoc.resync', (e) => onResyncSceneSync(sync, e.seq));
     // C403: the output restarted (any source: key, palette, header, MIDI): the runtime layer goes
     deps.client.on('scene.restarted', () => clearRuntimeEditorScene(store));
