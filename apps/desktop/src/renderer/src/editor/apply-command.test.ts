@@ -21,6 +21,7 @@ import {
   selectFunctionSessions,
   textFunctionSessions,
 } from './functions/sessions';
+import { diagnosticsGet } from '../api/editor/diagnostics';
 
 const fn = (id: string, apply: EditableFunction['apply']): EditableFunction => ({
   id,
@@ -91,6 +92,53 @@ describe('editor.apply (R704, F1 / S2)', () => {
     await expect(runEditorApply({ function: 'b' }, deps)).rejects.toMatchObject({
       apiError: { code: 'disabled' },
     });
+  });
+
+  it('{function, text}: diagnostics.get reads line / column from the applied text, not the editor text', async () => {
+    const registry = createFunctionRegistry();
+    const text = '// one\n// two\nvoid a() {\n  nope;\n}\n';
+    const from = text.indexOf('nope');
+    registerFunctionRegistry(
+      registry,
+      fn('a', async () => ({
+        status: 'compile-failed',
+        diagnostics: [
+          {
+            path: 'sketches/sk/a.glsl',
+            stage: 'Parse',
+            message: 'nope',
+            range: { from, to: from + 4 },
+          },
+        ],
+      })),
+    );
+    registerFunctionRegistry(
+      registry,
+      fn('b', async () => ({
+        status: 'compile-failed',
+        diagnostics: [
+          {
+            path: 'sketches/sk/b.glsl',
+            stage: 'Parse',
+            message: 'nope',
+            range: { from, to: from + 4 },
+          },
+        ],
+      })),
+    );
+    const sessions = createFunctionSessions('a');
+    // the editor holds another (longer first line) text for a; b was never loaded
+    loadedFunctionSessions(sessions, 'a', `// ${'x'.repeat(80)}\nvoid a() {}\n`);
+    const deps = { registry: () => registry, sessions: () => sessions, sketch: () => undefined };
+    await runEditorApply({ function: 'a', text }, deps);
+    await runEditorApply({ function: 'b', text }, deps);
+    const at = { line: 4, col: 3 };
+    expect(diagnosticsGet(registry, sessions).diagnostics).toEqual([
+      expect.objectContaining({ function: 'a', ...at }),
+      expect.objectContaining({ function: 'b', ...at }),
+    ]);
+    // the editor text is not replaced by an API text
+    expect(textFunctionSessions(sessions, 'a')).toBe(`// ${'x'.repeat(80)}\nvoid a() {}\n`);
   });
 
   it('a queued apply tells the UI', async () => {

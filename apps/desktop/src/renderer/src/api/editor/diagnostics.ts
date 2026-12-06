@@ -1,15 +1,15 @@
 /**
  * The editor window's `diagnostics.get` (AI03, decision 0021 C): the structured GLSL errors of
  * every editable function, from the function sessions the Code panel reads. Positions are
- * 1-based line / column (UTF-16 units) inside the function's file text; null when the compiler
- * gave no position in the user's code.
+ * 1-based line / column (UTF-16 units) inside the text the last editor apply compiled (the
+ * editor text when none); null when the compiler gave no position in the user's code.
  */
 import type { DiagnosticsGetResult, GlslDiagnostic } from '../../../../shared/api/methods-document';
 import type { EditorDiagnostic } from '../../editor/diagnostics';
 import type { FunctionRegistry } from '../../editor/functions/registry';
 import {
   diagnosticsFunctionSessions,
-  textFunctionSessions,
+  diagnosticsTextFunctionSessions,
   type FunctionSessions,
 } from '../../editor/functions/sessions';
 
@@ -67,7 +67,8 @@ export function diagnosticsGet(
   for (const id of sessions.by.keys()) if (!ids.includes(id)) ids.push(id);
   const out: GlslDiagnostic[] = [];
   for (const id of ids) {
-    const text = textFunctionSessions(sessions, id);
+    // the text that was compiled (an API `text` may differ from the editor's)
+    const text = diagnosticsTextFunctionSessions(sessions, id);
     for (const d of diagnosticsFunctionSessions(sessions, id))
       out.push(toGlslDiagnostic(id, d, text, root));
   }

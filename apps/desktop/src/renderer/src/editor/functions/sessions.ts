@@ -14,6 +14,12 @@ interface Session {
   /** What the editor holds for this function. */
   text: string;
   diagnostics: readonly EditorDiagnostic[];
+  /**
+   * The text the editor last sent to the compiler for this function (`editor.apply`, with or
+   * without the API's `text`), or null. Diagnostics ranges are offsets into the compiled text, so
+   * `diagnostics.get` reads line / column from this, not from the editor text, which may differ.
+   */
+  applied?: string;
 }
 
 /** What to show when a function's file has just been (re)read from disk. */
@@ -134,8 +140,21 @@ export function baselineIsFunctionSessions(self: FunctionSessions, id: string, t
 /** Replace both text and baseline (taking the disk version, test hooks). */
 export function adoptedFunctionSessions(self: FunctionSessions, id: string, text: string): void {
   const s = self.by.get(id);
-  self.by.set(id, { baseline: text, text, diagnostics: s?.diagnostics ?? NONE });
+  self.by.set(id, { ...s, baseline: text, text, diagnostics: s?.diagnostics ?? NONE });
   emitFunctionSessions(self);
+}
+
+/** `id`'s text is being applied (compiled): its diagnostics' ranges point into `text`. */
+export function applyingFunctionSessions(self: FunctionSessions, id: string, text: string): void {
+  const s = self.by.get(id);
+  if (s) s.applied = text;
+  else self.by.set(id, { baseline: '', text: '', diagnostics: NONE, applied: text });
+}
+
+/** The text the last editor apply of `id` compiled (see `Session.applied`), else its editor text. */
+export function diagnosticsTextFunctionSessions(self: FunctionSessions, id: string): string | null {
+  const s = self.by.get(id);
+  return s?.applied ?? s?.text ?? null;
 }
 
 export function textFunctionSessions(self: FunctionSessions, id: string): string | null {

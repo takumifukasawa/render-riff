@@ -107,3 +107,7 @@ Entries below use one heading per item (date + title).
 ## 2026-12-06 External API: a timed-out call is not cancelled (F7 review C3)
 
 `main/api/window-bridge.ts` rejects a request after its timeout, but the renderer still runs it when it gets to it (a blocked editor runs a late `scene.apply` / `commands.run`). A client that retries after `timeout` can apply twice. Fix needs a cancel message + idempotency keys; not worth it for the slice. Re-check first: clients should re-read state (`scene.get`) after a `timeout` before retrying.
+
+## 2026-12-06 The vitest check fails inside `harness check` but passes alone (F7)
+- In the full `harness check` (vitest runs right after / beside the 12-min e2e) the `vitest (>0 tests)` check failed twice on 2026-12-06 (after F7, and after the F7 trial fix); `npx vitest run` alone passed both times (3074, then 3075 tests). The check runs vitest with `--reporter=json` into a temp file and throws it away, so WHICH test failed is not known.
+- Treat as known when `npx vitest run` alone passes. Fix: make the check print the failing test names (read `testResults[].assertionResults` with status `failed` from the JSON before deleting it), then look at that test's timeouts.

@@ -26,6 +26,7 @@ import {
 import {
   activeFunctionSessions,
   adoptedFunctionSessions,
+  applyingFunctionSessions,
   isDirtyFunctionSessions,
   setDiagnosticsFunctionSessions,
   textFunctionSessions,
@@ -80,6 +81,7 @@ export async function applyEditableFunction(
   fn: EditableFunction,
   text: string,
 ): Promise<EditorApplyResult> {
+  applyingFunctionSessions(deps.sessions(), fn.id, text);
   const r = await fn.apply(text);
   if (r.status === 'queued') for (const l of [...queuedListeners]) l(fn);
   else if (r.diagnostics) setDiagnosticsFunctionSessions(deps.sessions(), fn.id, r.diagnostics);
