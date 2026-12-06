@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import { API_METHODS } from '../../../apps/desktop/src/shared/api/methods';
+import { buildTools, formatError, formatResult, methodOfTool, toolName } from './tools';
+
+describe('buildTools', () => {
+  it('one tool per method of the list, none for rr.hello', () => {
+    const names = API_METHODS.map((m) => m.name);
+    const tools = buildTools(['rr.hello', ...names]);
+    expect(tools.map((t) => t.method)).toEqual(names.filter((n) => n !== 'rr.hello'));
+    expect(names).toContain('capture');
+    expect(tools.every((t) => /^[a-zA-Z0-9_-]{1,64}$/.test(t.name))).toBe(true);
+  });
+
+  it('takes schema and summary from the catalogue', () => {
+    const t = buildTools(['capture']).find((x) => x.method === 'capture')!;
+    expect(t.inputSchema.type).toBe('object');
+    expect(t.inputSchema['required']).toEqual(['target']);
+    expect(t.description).toContain('capture');
+  });
+
+  it('a method the repo does not know yet still becomes a pass-through tool', () => {
+    const [t] = buildTools(['future.thing']);
+    expect(t).toMatchObject({ name: 'future_thing', method: 'future.thing' });
+    expect(t!.inputSchema).toMatchObject({ type: 'object', additionalProperties: true });
+  });
+
+  it('maps tool names back to methods', () => {
+    const tools = buildTools(['scene.apply', 'rr.status']);
+    expect(toolName('scene.apply')).toBe('scene_apply');
+    expect(methodOfTool(tools, 'scene_apply')).toBe('scene.apply');
+    expect(methodOfTool(tools, 'nope')).toBeNull();
+  });
+});
+
+describe('formatResult', () => {
+  it('plain methods: JSON text', () => {
+    expect(formatResult('rr.status', { a: 1 })).toEqual([
+      { type: 'text', text: JSON.stringify({ a: 1 }, null, 2) },
+    ]);
+  });
+
+  it('capture: image content read from the path, plus the path as text', () => {
+    const out = formatResult(
+      'capture',
+      { path: '/tmp/x.png', width: 2, height: 2, seq: 1 },
+      (p) => {
+        expect(p).toBe('/tmp/x.png');
+        return Buffer.from([1, 2, 3]);
+      },
+    );
+    expect(out[0]).toEqual({
+      type: 'image',
+      data: Buffer.from([1, 2, 3]).toString('base64'),
+      mimeType: 'image/png',
+    });
+    expect(out[1]!.type === 'text' && JSON.parse(out[1]!.text).path).toBe('/tmp/x.png');
+  });
+
+  it('capture with inline png: uses it, does not repeat it in the text', () => {
+    const out = formatResult('capture', { path: '/p.png', png: 'QUJD' }, () => {
+      throw new Error('should not read');
+    });
+    expect(out[0]).toMatchObject({ type: 'image', data: 'QUJD' });
+    expect(out[1]!.type === 'text' && out[1]!.text).not.toContain('QUJD');
+  });
+
+  it('capture whose file cannot be read: text only', () => {
+    const out = formatResult('capture', { path: '/gone.png' }, () => {
+      throw new Error('ENOENT');
+    });
+    expect(out.map((c) => c.type)).toEqual(['text']);
+  });
+});
+
+describe('formatError', () => {
+  it('shows the code first', () => {
+    expect(formatError('invalid', 'bad', { path: ['ops', 0] })).toBe(
+      'error invalid: bad\n{"path":["ops",0]}',
+    );
+    expect(formatError('busy', 'drag', {})).toBe('error busy: drag');
+  });
+});
