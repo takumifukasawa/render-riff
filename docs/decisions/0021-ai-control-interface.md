@@ -43,7 +43,7 @@ Today:
 - Cap refusals use code `invalid` with `data.refusal` (e.g. `sdf-map-cap`) and `data.detail` (AI03).
 - `diagnostics.get`: structured errors per function (function id, file, line, col, message, stage).
 - `capture {target: game | scene | editorWindow, width?, height?, afterSeq?}`: `game` / `scene` read back the engine's frame on the output side; `editorWindow` uses `capturePage` (UI checks). PNG written to `<temp>/render-riff/captures/` (outside the project: no watcher / git noise; capped count), path returned; optional `inline: true` (base64). With the Scene view closed, `scene` is refused with `disabled` + `data.reason` (`sceneViewClosed` / `stage3Closed`) instead of opening UI (AI04).
-- Not in the slice: `selection.set`, function apply through the API (the AI edits files; the watcher applies; `diagnostics.get` reports), Frame Debugger data, MIDI, subscriptions.
+- Not in the slice: `selection.set`, a dedicated function-apply method (the AI edits files; the watcher reloads the editor text but applying stays explicit, as for a human editing outside the app: the AI runs `commands.run {id: 'editor.apply'}`, then `diagnostics.get` reports; AI05), Frame Debugger data, MIDI, subscriptions.
 
 ### D. Commands seen from outside
 - Every command is listed (no opt-in flag that leaks as commands grow). Each command declares **effects**: `relaunch`, `dialog`, `output` (affects the live output: panic, placement, fullscreen), `destructive`. A policy refuses some effects from the API (G).

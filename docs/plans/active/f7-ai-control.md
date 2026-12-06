@@ -25,7 +25,7 @@ An AI agent (Claude Code / Codex through MCP, or a shell through `--call`) can, 
 | AI02 | Commands: `effects` + JSON Schema args (new + document commands; palette enum derived from schema), document commands registered at window level, `commands.list` / `commands.run` across both windows (async results, `relaunch` answered first), policy refusing `output` / unasked `relaunch` | AI01 | done |
 | AI03 | Document reads / writes: `scene.get {layer}` (runtime from the output mirror), `scene.apply` with `seq`, refusals returned (busy / invalid / cap), `discardedOnStop` in Play, `selection.get`, `console.read {after}` + `dropped`, `diagnostics.get`, Console log of every external call (source `api`) | AI01 | done |
 | AI04 | Capture: output-side readback of game / scene frames to PNG, `editorWindow` via `capturePage`, `afterSeq` wait on the output's rendered revision, temp dir with a cap, optional inline | AI01, AI03 (seq) | done |
-| AI05 | MCP bridge: Node stdio server in the repo, tools 1:1 with methods, capture as MCP image, instance choice by cwd / `--instance`, `--call`; never launches Electron; README / agent docs on wiring it into Claude Code / Codex; acceptance e2e | AI02, AI03, AI04 | todo |
+| AI05 | MCP bridge: Node stdio server in the repo, tools 1:1 with methods, capture as MCP image, instance choice by cwd / `--instance`, `--call`; never launches Electron; README / agent docs on wiring it into Claude Code / Codex; acceptance e2e | AI02, AI03, AI04 | done |
 | AI06 | Scene file format: compact numeric arrays, version bump + migration, JSON Schema generated from types, test | - | done |
 
 AI02 / AI03 / AI06 can run in parallel after AI01 (AI06 even before). Files overlap: AI02 and AI03 both touch the editor-side API handler; split by method module.
@@ -37,6 +37,9 @@ AI02 / AI03 / AI06 can run in parallel after AI01 (AI06 even before). Files over
 - How later tasks add methods (AI01): a spec list in `shared/api/methods-<module>.ts` + one line in `shared/api/methods.ts`; window handlers via `registerApiHandler(getEditorApiRegistry() / getOutputApiRegistry(), name, fn)` (`renderer/src/api`); main handlers via `registerMainApiHandler(router, ...)`; `createApiError(code, msg, data)`. e2e: endpoint on only with env `RENDER_RIFF_API_ENDPOINT=1` + `RENDER_RIFF_API=<tmp dir>` (raw client in `e2e/api.spec.ts`).
 
 ## Progress log
+
+- 2026-12-06: AI05 merged (7705e61): bridge `tools/rr-mcp` (tsx; tools from rr.hello's list, `.` -> `_`), `--call`, `.mcp.json`, README. Check 19 pass / 1 fail (hud.spec, passed alone). Finding: a GLSL file written to disk only reloads the editor text (apply stays explicit, as for humans since stage 1); an agent runs `commands.run {id: 'editor.apply'}` before `diagnostics.get`. Kept (orchestrator: same rule as for a human editing outside the app). Open: `diagnostics.get` `file` is the compiler label (`sketches/...`), not an absolute path.
+- 2026-12-06: all 6 tasks done; final review started.
 
 - 2026-12-06: AI04 merged (8557166, after a merge task with AI02; capture `data.path` as segments). Merge-task check 20 pass / 0 fail.
 
