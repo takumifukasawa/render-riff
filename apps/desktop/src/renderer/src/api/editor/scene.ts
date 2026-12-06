@@ -52,7 +52,7 @@ export function parseSceneApplyParams(params: unknown): { ops: SceneOp[]; label:
   if (problem) throw createApiError('invalid', problem.message, { path: problem.path });
   const label = p['label'];
   if (label !== undefined && (typeof label !== 'string' || label.trim() === ''))
-    throw createApiError('invalid', 'label must be a non-empty string', { path: 'label' });
+    throw createApiError('invalid', 'label must be a non-empty string', { path: ['label'] });
   return {
     ops: p['ops'] as SceneOp[],
     label: typeof label === 'string' ? label : DEFAULT_API_EDIT_LABEL,
@@ -92,7 +92,7 @@ export function sceneApply(rt: EditorSceneRuntime | null, params: unknown): Scen
     if (!(e instanceof SceneOpError)) throw e;
     const r = reportOpRefusal(store, label, e.message, null);
     throw createApiError('invalid', `${label} was not applied: ${r.reason}`, {
-      path: `ops[${refusedOpIndex(store, ops)}]`,
+      path: ['ops', refusedOpIndex(store, ops)],
       // 'sdf-map-cap' for the SDF map file cap, else 'invalid'
       refusal: r.kind,
       detail: e.message,

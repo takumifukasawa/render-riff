@@ -21,11 +21,11 @@ function parseReadParams(params: unknown): { after: number | null; level: Consol
   const after = p['after'];
   if (after !== undefined && (!Number.isInteger(after) || (after as number) < 0))
     throw createApiError('invalid', 'after must be a line id (a non-negative integer)', {
-      path: 'after',
+      path: ['after'],
     });
   const level = p['level'];
   if (level !== undefined && !(typeof level === 'string' && level in RANK))
-    throw createApiError('invalid', 'level must be info, warn or error', { path: 'level' });
+    throw createApiError('invalid', 'level must be info, warn or error', { path: ['level'] });
   return {
     after: (after as number | undefined) ?? null,
     level: (level as ConsoleLevel | undefined) ?? null,
@@ -54,7 +54,7 @@ export function consoleRead(log: ConsoleLog, params: unknown): ConsoleReadResult
 export function apiLog(log: ConsoleLog, params: unknown): null {
   const p = params as Partial<ApiLogParams> | null;
   if (!p || typeof p.method !== 'string' || typeof p.outcome !== 'string')
-    throw createApiError('invalid', 'api.log needs method and outcome', { path: 'method' });
+    throw createApiError('invalid', 'api.log needs method and outcome', { path: ['method'] });
   appendConsoleLog(log, {
     level: p.ok === false ? 'warn' : 'info',
     source: 'api',

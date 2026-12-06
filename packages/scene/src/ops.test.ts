@@ -249,21 +249,23 @@ describe('sceneOpsShapeProblem (AI03)', () => {
   });
 
   it('names the path of the first problem', () => {
-    expect(sceneOpsShapeProblem('x')).toEqual({ path: 'ops', message: 'ops must be an array' });
-    expect(sceneOpsShapeProblem([])).toMatchObject({ path: 'ops' });
-    expect(sceneOpsShapeProblem([{ op: 'remove', id: 'a' }, 3])).toMatchObject({ path: 'ops[1]' });
-    expect(sceneOpsShapeProblem([{ op: 'nope' }])).toMatchObject({ path: 'ops[0].op' });
+    expect(sceneOpsShapeProblem('x')).toEqual({ path: ['ops'], message: 'ops must be an array' });
+    expect(sceneOpsShapeProblem([])).toMatchObject({ path: ['ops'] });
+    expect(sceneOpsShapeProblem([{ op: 'remove', id: 'a' }, 3])).toMatchObject({
+      path: ['ops', 1],
+    });
+    expect(sceneOpsShapeProblem([{ op: 'nope' }])).toMatchObject({ path: ['ops', 0, 'op'] });
     expect(sceneOpsShapeProblem([{ op: 'set', id: 'a', path: [] }])).toMatchObject({
-      path: 'ops[0].path',
+      path: ['ops', 0, 'path'],
     });
     expect(sceneOpsShapeProblem([{ op: 'set', id: 'a', path: [1.5] }])).toMatchObject({
-      path: 'ops[0].path',
+      path: ['ops', 0, 'path'],
     });
     expect(sceneOpsShapeProblem([{ op: 'reparent', id: 'a', parent: 4 }])).toMatchObject({
-      path: 'ops[0].parent',
+      path: ['ops', 0, 'parent'],
     });
     expect(sceneOpsShapeProblem([{ op: 'add', entities: [] }])).toMatchObject({
-      path: 'ops[0].entities',
+      path: ['ops', 0, 'entities'],
     });
   });
 });
