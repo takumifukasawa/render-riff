@@ -59,9 +59,9 @@ export type ConsoleReadResult = {
 export type GlslDiagnostic = {
   /** The editable function (`free-particles.acceleration`, `vfx.pointcloud.update`, ...). */
   function: string;
-  /** The compiler's label of the file: project-relative, e.g. `sketches/default/acceleration.glsl`. */
+  /** The compiler's label of the file, e.g. `sketches/default/acceleration.glsl` (not a real path: see `path`). */
   file: string;
-  /** R704: the absolute path of that file (the project folder + `file`; open it, edit it). */
+  /** R704: the absolute path of that file (open it, edit it); `file` is the label only. */
   path: string;
   /** 1-based; null when the compiler gave no position in the user's code. */
   line: number | null;

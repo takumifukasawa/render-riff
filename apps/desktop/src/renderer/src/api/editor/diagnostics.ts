@@ -25,9 +25,15 @@ export function lineColAt(text: string, at: number): { line: number; col: number
   return { line, col: end - lineStart + 1 };
 }
 
-/** `file` (project-relative, `/`) under the project folder `root` (the folder's own separator). */
-export function absoluteFile(root: string | null, file: string): string {
-  if (root === null || file.startsWith('/') || /^[A-Za-z]:[\\/]/.test(file)) return file;
+/**
+ * The absolute path of a compiler label (`sketches/<sketch>/<file>`, `/`-separated) under the
+ * project folder `root`: the folder IS the sketches root (`<root>/<sketch>/<file>`), so the
+ * label's `sketches/` is dropped. The folder's own separator is used; an unknown root or an
+ * absolute label stays as it is.
+ */
+export function absoluteFile(root: string | null, label: string): string {
+  if (root === null || label.startsWith('/') || /^[A-Za-z]:[\\/]/.test(label)) return label;
+  const file = label.replace(/^sketches\//, '');
   const sep = root.includes('\\') && !root.includes('/') ? '\\' : '/';
   const rel = sep === '/' ? file : file.replaceAll('/', sep);
   return root.endsWith(sep) ? `${root}${rel}` : `${root}${sep}${rel}`;
