@@ -332,3 +332,66 @@ export function applySceneOps(
     .flatMap((e) => e.inverse);
   return { scene: cur, inverse, entries };
 }
+
+export type SceneOpsProblem = {
+  /** Where the problem is, e.g. `ops[2].path` (the external API reports it as `data.path`). */
+  path: string;
+  message: string;
+};
+
+const isPathKey = (k: unknown): boolean =>
+  typeof k === 'string' || (typeof k === 'number' && Number.isInteger(k) && k >= 0);
+
+function opShapeProblem(op: unknown, at: string): SceneOpsProblem | null {
+  const bad = (sub: string, message: string): SceneOpsProblem => ({
+    path: sub ? `${at}.${sub}` : at,
+    message,
+  });
+  if (!isPlainObject(op)) return bad('', 'an op must be an object');
+  const o = op as Record<string, unknown>;
+  switch (o['op']) {
+    case 'set':
+      if (typeof o['id'] !== 'string') return bad('id', 'id must be a string');
+      if (!Array.isArray(o['path']) || o['path'].length === 0 || !o['path'].every(isPathKey))
+        return bad(
+          'path',
+          'path must be a non-empty array of keys (strings / non-negative integers)',
+        );
+      return null;
+    case 'add':
+      if (!Array.isArray(o['entities']) || o['entities'].length === 0)
+        return bad('entities', 'entities must be a non-empty array');
+      if (
+        o['at'] !== undefined &&
+        (!Array.isArray(o['at']) || !o['at'].every((x) => Number.isInteger(x)))
+      )
+        return bad('at', 'at must be an array of integers');
+      return null;
+    case 'remove':
+      return typeof o['id'] === 'string' ? null : bad('id', 'id must be a string');
+    case 'reparent':
+      if (typeof o['id'] !== 'string') return bad('id', 'id must be a string');
+      if (o['parent'] !== null && typeof o['parent'] !== 'string')
+        return bad('parent', 'parent must be an entity id or null');
+      if (o['index'] !== undefined && !Number.isInteger(o['index']))
+        return bad('index', 'index must be an integer');
+      return null;
+    default:
+      return bad('op', `unknown op ${JSON.stringify(o['op'])} (set / add / remove / reparent)`);
+  }
+}
+
+/**
+ * The shape of an op list that came from outside (the external API): a non-empty array of
+ * well-formed ops. Whether the ops apply to a scene (known ids, valid values, caps) is the
+ * applier's call (`applySceneOps` throws `SceneOpError`). Null when the shape is fine.
+ */
+export function sceneOpsShapeProblem(ops: unknown): SceneOpsProblem | null {
+  if (!Array.isArray(ops)) return { path: 'ops', message: 'ops must be an array' };
+  if (ops.length === 0) return { path: 'ops', message: 'ops must not be empty' };
+  for (let i = 0; i < ops.length; i++) {
+    const p = opShapeProblem(ops[i], `ops[${i}]`);
+    if (p) return p;
+  }
+  return null;
+}

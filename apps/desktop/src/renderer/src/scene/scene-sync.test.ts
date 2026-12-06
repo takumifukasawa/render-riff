@@ -96,3 +96,17 @@ describe('document per batch (RF03)', () => {
     expect(docAtSeqSceneSync(sync, sync.seq)).not.toBeNull();
   });
 });
+
+describe('scene revision (AI03: scene.apply hands `seq` to the caller)', () => {
+  it('counts every change of the document, linked or not; the next snapshot carries it', () => {
+    const { store, sync, sent } = synced();
+    applyEditorScene(store, { op: 'add', entities: [cube('a')] as never });
+    applyEditorScene(store, { op: 'add', entities: [cube('b')] as never });
+    expect(sync.seq).toBe(2);
+    expect(sent).toEqual([]); // not linked: nothing sent
+    linkSceneSync(sync);
+    expect(sent[0]).toMatchObject({ type: 'sceneDoc.snapshot', seq: 2 });
+    applyEditorScene(store, { op: 'add', entities: [cube('c')] as never });
+    expect(sent[1]).toMatchObject({ type: 'sceneDoc.ops', seq: 3 });
+  });
+});

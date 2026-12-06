@@ -47,17 +47,22 @@ export function createSceneSync(store: EditorScene, deps: SceneSyncDeps): SceneS
     unsubscribe: () => {},
   };
   s.unsubscribe = subscribeEditorScene(store, (c) => {
-    if (!s.linked) return;
-    // P404: Play / Stop swap the whole scene (override in, authored back): a snapshot
-    if (c.kind === 'reset' || c.kind === 'play') sendSnapshotSceneSync(s);
-    else if (c.kind === 'ops') {
+    // AI03: every change of the document is a new revision, linked or not (`scene.apply` hands
+    // `seq` to the caller, who waits for the output to report it); the snapshot of the next
+    // link carries the latest one
+    if (c.kind === 'ops') {
       s.seq++;
+      if (!s.linked) return;
       s.recent.push({ seq: s.seq, scene: store.doc.scene, runtime: store.doc.runtime });
       if (s.recent.length > SCENE_SYNC_POSE_RING)
         s.recent.splice(0, s.recent.length - SCENE_SYNC_POSE_RING);
       if (!deps.send({ type: 'sceneDoc.ops', seq: s.seq, layer: c.layer, ops: c.ops }))
         s.linked = false; // refused: the next link sends a snapshot
+      return;
     }
+    if (!s.linked) return;
+    // P404: Play / Stop swap the whole scene (override in, authored back): a snapshot
+    if (c.kind === 'reset' || c.kind === 'play') sendSnapshotSceneSync(s);
   });
   return s;
 }

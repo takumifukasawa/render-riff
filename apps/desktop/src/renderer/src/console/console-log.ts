@@ -21,7 +21,9 @@ export type ConsoleSource =
   /** R415: a refused scene edit (scene/scene-refusals.ts). */
   | 'scene'
   /** R416: particles re-seeded (non-finite / beyond the bound), console/feeds.ts. */
-  | 'particles';
+  | 'particles'
+  /** AI03: one external API call (method + outcome), written by `api.log`. */
+  | 'api';
 
 export type ConsoleEntry = { level: ConsoleLevel; source: ConsoleSource; message: string };
 
