@@ -217,3 +217,128 @@ describe('SA04b: the patch off the port (the editor reads the effective values)'
       expect(readOverridePatch(bad)).toBeNull();
   });
 });
+
+describe('SA05c: component props in the patch (components[id].data[key])', () => {
+  const holder = (id = 'h'): Entity => ({
+    ...mesh(id),
+    components: [
+      { id: 'sp', type: 'spin', data: { speed: 1, mode: 'loop', gain: { param: 'p.g' } } },
+      { id: 'o', type: 'orbit', data: { distance: 3 } },
+    ],
+  });
+
+  it('effective merges component data keys; other items and the authored scene are untouched', () => {
+    const s = scene(holder(), mesh('b'));
+    const e = effective(s, { h: { components: { sp: { data: { speed: 4 } } } } });
+    const h = e.entities[0]!;
+    expect(h.components[0]).toEqual({
+      id: 'sp',
+      type: 'spin',
+      data: { speed: 4, mode: 'loop', gain: { param: 'p.g' } },
+    });
+    expect(h.components[1]).toBe(s.entities[0]!.components[1]);
+    expect(h.transform).toBe(s.entities[0]!.transform);
+    expect(h.actor).toBe(s.entities[0]!.actor);
+    expect(e.entities[1]).toBe(s.entities[1]);
+    expect(s.entities[0]!.components[0]!.data['speed']).toBe(1);
+    // an entry for a component the entity does not have changes nothing
+    const g = effective(s, { h: { components: { gone: { data: { x: 1 } } } } });
+    expect(g.entities[0]!.components).toEqual(s.entities[0]!.components);
+  });
+
+  it('writes a component data key (shape of the authored value), owned per field, listed', () => {
+    const s = scene(holder());
+    const o = createOverrides();
+    const h = s.entities[0]!;
+    writeOverride(o, 'i1', h, ['components', 'sp', 'data', 'speed'], 2);
+    const r = o.revision;
+    writeOverride(o, 'i1', h, ['components', 'sp', 'data', 'speed'], 2);
+    expect(o.revision).toBe(r);
+    // a param-bound prop: a number overrides it
+    writeOverride(o, 'i2', h, ['components', 'sp', 'data', 'gain'], 0.5);
+    writeOverride(o, 'i2', h, ['components', 'o', 'data', 'distance'], 9);
+    expect(o.patch).toEqual({
+      h: {
+        components: { sp: { data: { speed: 2, gain: 0.5 } }, o: { data: { distance: 9 } } },
+      },
+    });
+    expect(overrideFields(o)).toEqual([
+      {
+        id: 'h',
+        fields: [
+          'components.o.data.distance',
+          'components.sp.data.gain',
+          'components.sp.data.speed',
+        ],
+      },
+    ]);
+    expect(patchFields(o.patch)).toEqual(overrideFields(o));
+    // dropping an owner clears only its fields (as for transforms)
+    dropOwnerOverrides(o, 'i2');
+    expect(o.patch).toEqual({ h: { components: { sp: { data: { speed: 2 } } } } });
+    dropOwnerOverrides(o, 'i1');
+    expect(o.patch).toEqual({});
+  });
+
+  it('refuses a missing component, a value of the wrong shape; a check callback replaces the shape check', () => {
+    const s = scene(holder());
+    const o = createOverrides();
+    const h = s.entities[0]!;
+    expect(() => writeOverride(o, 'i', h, ['components', 'nope', 'data', 'x'], 1)).toThrow(
+      /no component nope/,
+    );
+    expect(() => writeOverride(o, 'i', h, ['components', 'sp', 'data', 'speed'], 'x')).toThrow(
+      /components\.sp\.data\.speed/,
+    );
+    expect(() => writeOverride(o, 'i', h, ['components', 'sp', 'data'] as never, {})).toThrow(
+      /path/,
+    );
+    const seen: unknown[] = [];
+    writeOverride(o, 'i', h, ['components', 'sp', 'data', 'mode'], 'ONCE', (key, v) => {
+      seen.push(key, v);
+      return String(v).toLowerCase();
+    });
+    expect(seen).toEqual(['mode', 'ONCE']);
+    expect(o.patch['h']!.components!['sp']!.data['mode']).toBe('once');
+    expect(() =>
+      writeOverride(o, 'i', h, ['components', 'sp', 'data', 'mode'], 1, () => {
+        throw new Error('refused by the check');
+      }),
+    ).toThrow(/refused by the check/);
+  });
+
+  it('pruning drops the fields of a component that is gone (and of a gone entity); clear drops all', () => {
+    const s = scene(holder(), holder('k'));
+    const o = createOverrides();
+    writeOverride(o, 'i', s.entities[0]!, ['components', 'sp', 'data', 'speed'], 2);
+    writeOverride(o, 'i', s.entities[0]!, ['components', 'o', 'data', 'distance'], 2);
+    writeOverride(o, 'i', s.entities[1]!, ['components', 'sp', 'data', 'speed'], 2);
+    const r = o.revision;
+    pruneOverrides(
+      o,
+      (id) => id === 'h',
+      (id, cid) => cid !== 'o',
+    );
+    expect(o.revision).toBeGreaterThan(r);
+    expect(o.patch).toEqual({ h: { components: { sp: { data: { speed: 2 } } } } });
+    expect(overrideFields(o)).toEqual([{ id: 'h', fields: ['components.sp.data.speed'] }]);
+    expect([...o.owners.keys()]).toEqual(['h\u0000components.sp.data.speed']);
+    clearOverrides(o);
+    expect(o.patch).toEqual({});
+  });
+
+  it('readOverridePatch keeps component data and refuses a bad components entry', () => {
+    const p: OverridePatch = {
+      h: { components: { sp: { data: { speed: 2, axis: [0, 1, 0], ref: null } } } },
+    };
+    expect(readOverridePatch(JSON.parse(JSON.stringify(p)))).toEqual(p);
+    for (const bad of [
+      { h: { components: [] } },
+      { h: { components: { sp: null } } },
+      { h: { components: { sp: { data: [] } } } },
+      { h: { components: { sp: { data: {}, x: 1 } } } },
+      { h: { components: { '': { data: {} } } } },
+    ])
+      expect(readOverridePatch(bad)).toBeNull();
+  });
+});

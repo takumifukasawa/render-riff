@@ -716,13 +716,20 @@ describe('script runner: access API (SA05)', () => {
     expect(seen).toEqual([4, 6, 0.5]);
   });
 
-  it('props are read-only (frozen): writes go through the entity', () => {
+  it("SA05c: a component's own props are its authored inputs: writing them is refused", () => {
     const { runner, box, errors } = accessSetup();
     box.run = (self) => {
       (self.props as Record<string, unknown>)['gain'] = 3;
     };
     execScriptRunner(runner, world(), frame());
-    expect(errors).toEqual([expect.objectContaining({ kind: 'component', stage: 'update' })]);
+    expect(errors).toEqual([
+      expect.objectContaining({
+        kind: 'component',
+        stage: 'update',
+        message: expect.stringMatching(/its own props/),
+      }),
+    ]);
+    expect(runner.overrides.patch).toEqual({});
   });
 
   it('entity views write to the override patch (transform, t / r / s, actor data) and read live', () => {
@@ -788,6 +795,209 @@ describe('script runner: access API (SA05)', () => {
     execScriptRunner(runner, world(), frame());
     expect(() => {
       kept!.transform.t = [1, 1, 1];
+    }).toThrow(/only inside a hook/);
+  });
+});
+
+describe("script runner: writes to other components' props (SA05c)", () => {
+  const Spin = defineComponent({
+    id: 'spin',
+    props: {
+      speed: prop.number({ default: 2, min: 0, max: 10 }),
+      gain: prop.number({ default: 1 }),
+      mode: prop.enum(['loop', 'once']),
+      axis: prop.vec3(),
+      target: prop.ref(Entity),
+    },
+  });
+  type Run = (self: ComponentSelf, ctx: ScriptContext) => void;
+  /** `driver` (first on 'd') runs `box.run`; `spin` on 's' logs what it reads in its update. */
+  function driveSetup(o: { resolveParam?: (id: string) => number | undefined } = {}) {
+    const box: { run: Run } = { run: () => {} };
+    const reads: unknown[] = [];
+    const Driver = defineComponent({
+      id: 'driver',
+      update: (self, ctx) => box.run(self as unknown as ComponentSelf, ctx),
+    });
+    const Reader = defineComponent({
+      id: 'spin',
+      props: Spin.props,
+      update: (self) => void reads.push(self.props.speed),
+    });
+    const r = createModuleRegistry();
+    registerModule(r, defineModule({ name: 'project', components: [Driver, Reader] }));
+    const errors: ScriptErrorReport[] = [];
+    const runner = createScriptRunner({
+      registry: r,
+      onError: (e) => errors.push(e),
+      resolveParam: o.resolveParam,
+    });
+    setPlayingScriptRunner(runner, true);
+    return { runner, errors, box, reads };
+  }
+  const world = (spinData: Record<string, unknown> = { speed: 5 }) =>
+    scene(
+      ent('d', [{ id: 'dc', type: 'driver', data: {} }]),
+      ent('s', [
+        { id: 's1', type: 'spin', data: spinData as SceneEntity['components'][0]['data'] },
+        { id: 'o', type: 'orbit', data: { distance: 3 } },
+      ]),
+    );
+
+  it('getComponent results are writable: the patch holds it, the other component reads it the same frame', () => {
+    const { runner, box, errors, reads } = driveSetup();
+    const seen: unknown[] = [];
+    box.run = (_self, ctx) => {
+      const spin = ctx.getComponent('s', Spin)!;
+      spin.props.speed = 7;
+      // reads are live: the write shows at once
+      seen.push(spin.props.speed);
+    };
+    const s = world();
+    execScriptRunner(runner, s, frame());
+    expect(errors).toEqual([]);
+    expect(seen).toEqual([7]);
+    // spin runs after the driver in scene order: it read 7 in the same frame
+    expect(reads).toEqual([7]);
+    expect(runner.overrides.patch).toEqual({ s: { components: { s1: { data: { speed: 7 } } } } });
+    expect(overrideFields(runner.overrides)).toEqual([
+      { id: 's', fields: ['components.s1.data.speed'] },
+    ]);
+    expect(runner.overrides.owners.get('s\u0000components.s1.data.speed')).toBe(
+      'd\u0000dc\u0000driver',
+    );
+    // what renders: the effective component data; the authored scene is untouched
+    expect(effectiveScriptRunner(runner, s).entities[1]!.components[0]!.data['speed']).toBe(7);
+    expect(s.entities[1]!.components[0]!.data['speed']).toBe(5);
+    // the next frame: still 7 (the patch wins over the authored 5)
+    box.run = () => {};
+    execScriptRunner(runner, s, frame());
+    expect(reads).toEqual([7, 7]);
+  });
+
+  it('getComponents / ref(<definition>) / string type ids give the same writable props', () => {
+    const { runner, box, errors } = driveSetup();
+    box.run = (_self, ctx) => {
+      ctx.getComponents('s', Spin)[0]!.props.mode = 'once';
+      (ctx.getComponent('s', 'spin')!.props as Record<string, unknown>)['gain'] = 3;
+      // a non-script component (no definition active): its data view writes the patch too
+      (ctx.getComponent('s', 'orbit')!.props as Record<string, unknown>)['distance'] = 8;
+    };
+    const s = world();
+    execScriptRunner(runner, s, frame());
+    expect(errors).toEqual([]);
+    expect(runner.overrides.patch).toEqual({
+      s: {
+        components: { s1: { data: { mode: 'once', gain: 3 } }, o: { data: { distance: 8 } } },
+      },
+    });
+    // the data view reads the effective data
+    const seen: unknown[] = [];
+    box.run = (_self, ctx) => seen.push(ctx.getComponent('s', 'orbit')!.props['distance']);
+    execScriptRunner(runner, s, frame());
+    expect(seen).toEqual([8]);
+  });
+
+  it('values are checked against the prop schema (range, enum, tuple, unknown key); a refusal turns the writer off', () => {
+    for (const [key, v, msg] of [
+      ['speed', 11, /speed/],
+      ['speed', 'fast', /speed/],
+      ['mode', 'bounce', /mode/],
+      ['axis', [0, 1], /axis/],
+      // a key outside the schema: the props object takes no new keys
+      ['nope', 1, /nope/],
+    ] as const) {
+      const { runner, box, errors } = driveSetup();
+      box.run = (_self, ctx) => {
+        (ctx.getComponent('s', Spin)!.props as Record<string, unknown>)[key] = v;
+      };
+      execScriptRunner(runner, world(), frame());
+      expect(errors).toEqual([
+        expect.objectContaining({
+          kind: 'component',
+          type: 'driver',
+          message: expect.stringMatching(msg),
+        }),
+      ]);
+      expect(runner.overrides.patch).toEqual({});
+    }
+  });
+
+  it('a ref prop takes an entity view, an id or null (stored as the entity id)', () => {
+    const { runner, box, errors } = driveSetup();
+    const seen: unknown[] = [];
+    box.run = (_self, ctx) => {
+      const spin = ctx.getComponent('s', Spin)!;
+      spin.props.target = ctx.findEntity('d');
+      seen.push(spin.props.target?.id);
+      (spin.props as Record<string, unknown>)['target'] = 's';
+      seen.push(spin.props.target?.id);
+      spin.props.target = null;
+      seen.push(spin.props.target);
+    };
+    execScriptRunner(runner, world({ target: 's' }), frame());
+    expect(errors).toEqual([]);
+    expect(seen).toEqual(['d', 's', null]);
+    expect(runner.overrides.patch['s']!.components!['s1']!.data['target']).toBeNull();
+  });
+
+  it('a param-bound prop: the script value wins while written; the binding is back once the writer goes', () => {
+    const { runner, box, errors, reads } = driveSetup({
+      resolveParam: (id) => (id === 'p' ? 4 : undefined),
+    });
+    box.run = (_self, ctx) => {
+      ctx.getComponent('s', Spin)!.props.speed = 9;
+    };
+    const s = world({ speed: { param: 'p' } });
+    execScriptRunner(runner, s, frame());
+    expect(reads).toEqual([9]);
+    // the driver component is removed: its fields go, the param drives the prop again
+    const without = scene({ ...s.entities[0]!, components: [] }, s.entities[1]!);
+    execScriptRunner(runner, without, frame());
+    expect(errors).toEqual([]);
+    expect(reads).toEqual([9, 4]);
+    expect(runner.overrides.patch).toEqual({});
+  });
+
+  it('the driven component removed from its entity drops its fields; Stop and Restart clear the patch', () => {
+    const { runner, box } = driveSetup();
+    box.run = (_self, ctx) => {
+      const spin = ctx.getComponent('s', Spin);
+      if (spin) spin.props.speed = 7;
+    };
+    const s = world();
+    execScriptRunner(runner, s, frame());
+    expect(Object.keys(runner.overrides.patch)).toEqual(['s']);
+    execScriptRunner(runner, scene(s.entities[0]!, { ...s.entities[1]!, components: [] }), frame());
+    expect(runner.overrides.patch).toEqual({});
+    execScriptRunner(runner, s, frame());
+    expect(Object.keys(runner.overrides.patch)).toEqual(['s']);
+    restartScriptRunner(runner);
+    expect(runner.overrides.patch).toEqual({});
+    execScriptRunner(runner, s, frame());
+    expect(Object.keys(runner.overrides.patch)).toEqual(['s']);
+    setPlayingScriptRunner(runner, false);
+    expect(runner.overrides.patch).toEqual({});
+  });
+
+  it('ctx.write takes the components path too; an inspector edit of a driven prop does not show while driven', () => {
+    const { runner, box, errors, reads } = driveSetup();
+    box.run = (_self, ctx) => ctx.write('s', ['components', 's1', 'data', 'speed'], 3);
+    execScriptRunner(runner, world({ speed: 5 }), frame());
+    execScriptRunner(runner, world({ speed: 6 }), frame());
+    expect(errors).toEqual([]);
+    expect(reads).toEqual([3, 3]);
+  });
+
+  it('props kept outside a hook cannot write', () => {
+    const { runner, box } = driveSetup();
+    let kept: { speed: number } | null = null;
+    box.run = (_self, ctx) => {
+      kept = ctx.getComponent('s', Spin)!.props;
+    };
+    execScriptRunner(runner, world(), frame());
+    expect(() => {
+      kept!.speed = 1;
     }).toThrow(/only inside a hook/);
   });
 });

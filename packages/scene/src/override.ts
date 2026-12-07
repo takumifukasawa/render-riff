@@ -4,12 +4,15 @@
  * Entity shape, and what renders is `effective(authored, patch)`. The same function serves the
  * renderer, the API and X1 players. Stop / Restart drop the patch (the runner clears it).
  *
- * - Patch: entity id -> `{ transform?: {t?, r?, s?}, actor?: {data?: {<key>: value}} }` (plain
- *   JSON). Only transforms and actor data can be overridden (components are not, in F1).
- * - Fields: `transform.t` / `transform.r` / `transform.s` / `actor.data.<key>`. Each field has one
+ * - Patch: entity id -> `{ transform?: {t?, r?, s?}, actor?: {data?: {<key>: value}},
+ *   components?: {<component id>: {data: {<key>: value}}} }` (plain JSON). SA05c: component
+ *   props (a component item's data keys) can be overridden too (one component driving another).
+ * - Fields: `transform.t` / `transform.r` / `transform.s` / `actor.data.<key>` /
+ *   `components.<component id>.data.<key>` (SA05c). Each field has one
  *   owner (a component instance key or a system key): the last writer of the field owns it; when
  *   an owner goes (instance destroyed / removed) its fields are dropped and the entity shows its
- *   authored value again; when an entity goes its fields are dropped (`pruneOverrides`).
+ *   authored value again; when an entity goes its fields are dropped, so are a component's when
+ *   the component goes from its entity (`pruneOverrides`).
  * - A script write wins over an authored edit. During Play the editor shows a script-driven field
  *   read-only with its effective value (decision 0023: its gizmo handle disabled, no ghost); the
  *   output sends the patch (`readOverridePatch` reads it off the port) so the editor can apply
@@ -20,12 +23,14 @@
  * Plain data + functions.
  */
 import { finiteTuple, isAnimatableNumber, isId, isJson, isPlainObject } from './checks';
-import type { Entity, JsonObject, Quat, Scene, Transform, Vec3 } from './types';
+import type { ComponentItem, Entity, JsonObject, Quat, Scene, Transform, Vec3 } from './types';
 
 /** One entity's overridden fields (a sparse Entity). */
 export type EntityPatch = {
   transform?: Partial<Transform>;
   actor?: { data?: JsonObject };
+  /** SA05c: component id -> its overridden data keys. */
+  components?: { [componentId: string]: { data: JsonObject } };
 };
 /** Entity id -> its overridden fields. */
 export type OverridePatch = { [id: string]: EntityPatch };
@@ -34,7 +39,15 @@ export type OverridePatch = { [id: string]: EntityPatch };
 export type OverridePath =
   | readonly ['transform']
   | readonly ['transform', 't' | 'r' | 's']
-  | readonly ['actor', 'data', string];
+  | readonly ['actor', 'data', string]
+  | readonly ['components', string, 'data', string];
+
+/**
+ * SA05c: checks / converts a value written to a component data key (replaces the check against
+ * the authored value's shape; e.g. the runner checks a script component's prop schema). Returns
+ * the value to store (a copy), throws to refuse.
+ */
+export type ComponentWriteCheck = (key: string, value: unknown, item: ComponentItem) => unknown;
 
 export type Overrides = {
   patch: OverridePatch;
@@ -74,15 +87,27 @@ export function effectiveEntity(e: Entity, patch: OverridePatch): Entity {
   return p ? applyEntityPatch(e, p) : e;
 }
 
+const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+
 function applyEntityPatch(e: Entity, p: EntityPatch): Entity {
   const t = p.transform;
   const d = p.actor?.data;
+  const c = p.components;
   return {
     ...e,
     transform: t ? { ...e.transform, ...t } : e.transform,
     actor: d ? { ...e.actor, data: { ...e.actor.data, ...d } } : e.actor,
+    components: c
+      ? e.components.map((item) =>
+          hasOwn(c, item.id) ? { ...item, data: { ...item.data, ...c[item.id]!.data } } : item,
+        )
+      : e.components,
   };
 }
+
+/** SA05c: the field name of a component data key. */
+export const componentField = (componentId: string, key: string): string =>
+  `components.${componentId}.data.${key}`;
 
 const TRANSFORM_KEYS = ['t', 'r', 's'] as const;
 type TransformKey = (typeof TRANSFORM_KEYS)[number];
@@ -91,8 +116,9 @@ const fieldKey = (id: string, field: string) => `${id}\u0000${field}`;
 
 /**
  * A script write: `owner` (instance / system key) sets the field at `path` on `entity` (the
- * authored entity: the value's shape is checked against it). Throws (`overrideWriteError`) for a
- * path that cannot be overridden or a value of the wrong shape (nothing changes then).
+ * authored entity: the value's shape is checked against it; SA05c: for a component data key
+ * `check` replaces that when given). Throws (`overrideWriteError`) for a path that cannot be
+ * overridden or a value of the wrong shape (nothing changes then).
  */
 export function writeOverride(
   o: Overrides,
@@ -100,6 +126,7 @@ export function writeOverride(
   entity: Entity,
   path: OverridePath,
   value: unknown,
+  check?: ComponentWriteCheck,
 ): void {
   const id = entity.id;
   if (path[0] === 'transform' && path.length === 1) {
@@ -121,7 +148,7 @@ export function writeOverride(
     typeof path[2] === 'string'
   ) {
     const key = path[2];
-    const v = checkedActorValue(key, entity.actor.data, value);
+    const v = checkedDataValue(`actor.data.${key}`, key, entity.actor.data, value);
     const p = (o.patch[id] ??= {});
     const data = ((p.actor ??= {}).data ??= {});
     const changed = !(key in data) || !sameJson(data[key], v);
@@ -129,8 +156,28 @@ export function writeOverride(
     own(o, owner, id, `actor.data.${key}`, changed);
     return;
   }
+  if (
+    path[0] === 'components' &&
+    path[2] === 'data' &&
+    path.length === 4 &&
+    typeof path[1] === 'string' &&
+    typeof path[3] === 'string'
+  ) {
+    const [, cid, , key] = path;
+    const item = entity.components.find((c) => c.id === cid);
+    if (!item) throw overrideWriteError(`${id} has no component ${cid}`);
+    const v = check
+      ? check(key, value, item)
+      : checkedDataValue(componentField(cid, key), key, item.data, value);
+    const comps = ((o.patch[id] ??= {}).components ??= {});
+    const data = (comps[cid] ??= { data: {} }).data;
+    const changed = !hasOwn(data, key) || !sameJson(data[key], v);
+    data[key] = v as JsonObject[string];
+    own(o, owner, id, componentField(cid, key), changed);
+    return;
+  }
   throw overrideWriteError(
-    `path ${JSON.stringify(path)}: only ['transform'], ['transform', 't' | 'r' | 's'] and ['actor', 'data', <key>] can be written`,
+    `path ${JSON.stringify(path)}: only ['transform'], ['transform', 't' | 'r' | 's'], ['actor', 'data', <key>] and ['components', <component id>, 'data', <key>] can be written`,
   );
 }
 
@@ -154,10 +201,13 @@ function own(o: Overrides, owner: string, id: string, field: string, changed: bo
   if (changed) o.revision++;
 }
 
-/** The value to store for actor data `key` (a copy), or throws when its shape is wrong. */
-function checkedActorValue(key: string, authored: JsonObject, v: unknown): unknown {
-  const bad = (what: string) => overrideWriteError(`actor.data.${key}: must be ${what}`);
-  if (key in authored) {
+/**
+ * The value to store for data `key` (actor data / component data; a copy), or throws when its
+ * shape is wrong. `field` names it in the error.
+ */
+function checkedDataValue(field: string, key: string, authored: JsonObject, v: unknown): unknown {
+  const bad = (what: string) => overrideWriteError(`${field}: must be ${what}`);
+  if (hasOwn(authored, key)) {
     const a = authored[key];
     if (typeof a === 'number' || isAnimatableNumber(a)) {
       if (!isAnimatableNumber(v)) throw bad('a finite number');
@@ -213,8 +263,21 @@ function removeField(o: Overrides, id: string, field: string): boolean {
       removed = true;
       if (Object.keys(data).length === 0) delete p.actor;
     }
+  } else if (field.startsWith('components.') && p.components) {
+    for (const cid of Object.keys(p.components)) {
+      const prefix = `components.${cid}.data.`;
+      if (!field.startsWith(prefix)) continue;
+      const k = field.slice(prefix.length);
+      const data = p.components[cid]!.data;
+      if (!hasOwn(data, k)) continue;
+      delete data[k];
+      removed = true;
+      if (Object.keys(data).length === 0) delete p.components[cid];
+      if (Object.keys(p.components).length === 0) delete p.components;
+      break;
+    }
   }
-  if (!p.transform && !p.actor) delete o.patch[id];
+  if (!p.transform && !p.actor && !p.components) delete o.patch[id];
   return removed;
 }
 
@@ -229,13 +292,34 @@ export function dropOwnerOverrides(o: Overrides, owner: string): void {
   if (changed) o.revision++;
 }
 
-/** The entities `keep` refuses (gone from the scene) lose their fields. */
-export function pruneOverrides(o: Overrides, keep: (id: string) => boolean): void {
+/**
+ * The entities `keep` refuses (gone from the scene) lose their fields; SA05c: so do the
+ * components `keepComponent` refuses (gone from their entity).
+ */
+export function pruneOverrides(
+  o: Overrides,
+  keep: (id: string) => boolean,
+  keepComponent?: (id: string, componentId: string) => boolean,
+): void {
   let changed = false;
   for (const id of Object.keys(o.patch)) {
     if (keep(id)) continue;
     delete o.patch[id];
     changed = true;
+  }
+  if (keepComponent) {
+    for (const [id, p] of Object.entries(o.patch)) {
+      if (!p.components) continue;
+      for (const cid of Object.keys(p.components)) {
+        if (keepComponent(id, cid)) continue;
+        for (const key of Object.keys(p.components[cid]!.data))
+          o.owners.delete(fieldKey(id, componentField(cid, key)));
+        delete p.components[cid];
+        changed = true;
+      }
+      if (Object.keys(p.components).length === 0) delete p.components;
+      if (!p.transform && !p.actor && !p.components) delete o.patch[id];
+    }
   }
   for (const k of [...o.owners.keys()])
     if (!keep(k.slice(0, k.indexOf('\u0000')))) o.owners.delete(k);
@@ -268,6 +352,13 @@ export function patchFields(patch: OverridePatch): { id: string; fields: string[
         ...Object.keys(p.actor?.data ?? {})
           .sort()
           .map((k) => `actor.data.${k}`),
+        ...Object.keys(p.components ?? {})
+          .sort()
+          .flatMap((cid) =>
+            Object.keys(p.components![cid]!.data)
+              .sort()
+              .map((k) => componentField(cid, k)),
+          ),
       ];
       return { id, fields };
     });
@@ -278,7 +369,8 @@ export const MAX_PATCH_ENTITIES = 10_000;
 
 /**
  * SA04b: a patch off the port (untrusted, e.g. sent with a Scene view frame): a well-formed copy
- * (ids, `transform.t|r|s` finite tuples, `actor.data` plain JSON values), or null.
+ * (ids, `transform.t|r|s` finite tuples, `actor.data` / SA05c `components.<id>.data` plain JSON
+ * values), or null.
  */
 export function readOverridePatch(v: unknown): OverridePatch | null {
   if (!isPlainObject(v)) return null;
@@ -288,7 +380,8 @@ export function readOverridePatch(v: unknown): OverridePatch | null {
   for (const id of ids) {
     const p = v[id];
     if (!isId(id) || !isPlainObject(p)) return null;
-    if (Object.keys(p).some((k) => k !== 'transform' && k !== 'actor')) return null;
+    if (Object.keys(p).some((k) => k !== 'transform' && k !== 'actor' && k !== 'components'))
+      return null;
     const e: EntityPatch = {};
     if (p['transform'] !== undefined) {
       const t = p['transform'];
@@ -308,6 +401,20 @@ export function readOverridePatch(v: unknown): OverridePatch | null {
         if (!isPlainObject(d) || !isJson(d)) return null;
         e.actor = { data: JSON.parse(JSON.stringify(d)) as JsonObject };
       } else e.actor = {};
+    }
+    if (p['components'] !== undefined) {
+      const c = p['components'];
+      if (!isPlainObject(c)) return null;
+      const comps: NonNullable<EntityPatch['components']> = {};
+      for (const cid of Object.keys(c)) {
+        const item = c[cid];
+        if (!isId(cid) || !isPlainObject(item)) return null;
+        if (Object.keys(item).some((k) => k !== 'data')) return null;
+        const d = item['data'];
+        if (!isPlainObject(d) || !isJson(d)) return null;
+        comps[cid] = { data: JSON.parse(JSON.stringify(d)) as JsonObject };
+      }
+      e.components = comps;
     }
     out[id] = e;
   }

@@ -10,7 +10,7 @@
  */
 import { finiteTuple, isAnimatableNumber, isId, isPlainObject } from './checks';
 import type { ComponentTypeDef } from './registry';
-import type { OverridePath } from './override';
+import { overrideWriteError, type OverridePath } from './override';
 import type {
   Animatable,
   ComponentItem,
@@ -128,7 +128,7 @@ function numberInRange(p: NumberProp, v: number): boolean {
 type RefValue<T> = T extends EntityToken
   ? EntityView
   : T extends ComponentDefinition<infer Q>
-    ? ComponentSelf<Q>
+    ? ComponentHandle<Q>
     : never;
 
 /** What a script sees for one prop. */
@@ -154,10 +154,16 @@ export type PropDataValue<P> = P extends NumberProp
     : PropValue<P>;
 
 /**
- * The resolved props a script reads (`self.props`). Read-only (frozen at run time): a script
- * writes through entity views (SA05).
+ * The resolved props a script reads (`self.props`). Read-only: a component's own props are its
+ * authored inputs (decision 0022 C; SA05c: writing them throws at run time).
  */
 export type Props<P extends PropsSchema> = { readonly [K in keyof P]: PropValue<P[K]> };
+/**
+ * SA05c: the props of ANOTHER component (`getComponent` / `getComponents` / ref(<definition>)
+ * results): writable, a write goes to the override patch (`components.<id>.data.<key>`). A ref
+ * prop takes an entity view / a component (stored as its entity id), an id or null.
+ */
+export type PropsWrite<P extends PropsSchema> = { -readonly [K in keyof P]: PropValue<P[K]> };
 /** The component item's stored `data`. */
 export type PropsData<P extends PropsSchema> = { [K in keyof P]: PropDataValue<P[K]> };
 
@@ -187,14 +193,16 @@ export type EntityView = {
 
 /**
  * SA05: a component reached by a string type id (the untyped escape hatch). A script component's
- * id gives its instance (as `ComponentSelf`); any other component (e.g. a core `orbit`) gives a
- * read-only snapshot of its stored data as `props`.
+ * id gives its instance (as `ComponentHandle`); any other component (no active definition) gives
+ * a view of its data as `props` (reads: the stored data with the override patch, read values are
+ * frozen copies). SA05c: both write to the override patch (a non-script component's value is
+ * checked against the stored value's shape).
  */
 export type UntypedComponentView = {
   readonly id: string;
   readonly type: string;
   readonly entity: EntityView;
-  readonly props: Readonly<Record<string, unknown>>;
+  readonly props: Record<string, unknown>;
 };
 
 /**
@@ -212,7 +220,9 @@ export type UntypedComponentView = {
  * SA05 access API (decision 0022 C): `getComponent(e, Def)` = the first instance of that
  * definition's type on `e` (list order), typed by the definition, null when there is none (the
  * entity / the component is missing or the type's module is not active); `getComponents` = all of
- * them. A string type id instead of a definition is the untyped escape hatch
+ * them. SA05c: their props are writable (`spin.props.speed = 2`: the override patch, path
+ * `['components', <component id>, 'data', <key>]`, checked against the prop schema; read live, so
+ * a component running later in the same frame reads the written value). A string type id instead of a definition is the untyped escape hatch
  * (`UntypedComponentView`). `findEntity(name)` = the first entity of that name in scene order (or
  * null), `getChildren(e)` = its direct children in scene order.
  */
@@ -220,11 +230,11 @@ export type ScriptContext = {
   readonly scene: Scene;
   readonly write: (target: EntityRef, path: OverridePath, value: unknown) => void;
   readonly getComponent: {
-    <P extends PropsSchema>(e: EntityRef, def: ComponentDefinition<P>): ComponentSelf<P> | null;
+    <P extends PropsSchema>(e: EntityRef, def: ComponentDefinition<P>): ComponentHandle<P> | null;
     (e: EntityRef, type: string): UntypedComponentView | null;
   };
   readonly getComponents: {
-    <P extends PropsSchema>(e: EntityRef, def: ComponentDefinition<P>): ComponentSelf<P>[];
+    <P extends PropsSchema>(e: EntityRef, def: ComponentDefinition<P>): ComponentHandle<P>[];
     (e: EntityRef, type: string): UntypedComponentView[];
   };
   readonly findEntity: (name: string) => EntityView | null;
@@ -244,8 +254,8 @@ export type ScriptContext = {
 };
 
 /**
- * One component instance as a hook sees it (`self`, ref(<definition>) props, `getComponent`): the
- * same object for the instance's whole life; `props` resolved again every frame.
+ * One component instance as its own hooks see it (`self`): the same object for the instance's
+ * whole life; `props` read live (the stored data of this frame with the override patch).
  */
 export type ComponentSelf<P extends PropsSchema = PropsSchema> = {
   /** The component item id (stable within the entity). */
@@ -253,6 +263,18 @@ export type ComponentSelf<P extends PropsSchema = PropsSchema> = {
   readonly type: string;
   readonly entity: EntityView;
   readonly props: Props<P>;
+};
+
+/**
+ * SA05c: a component instance as OTHER scripts reach it (`getComponent`, `getComponents`,
+ * ref(<definition>) props): the same object as its `self` at run time, typed with writable props
+ * (`PropsWrite`; a write to its own props from its own hooks throws).
+ */
+export type ComponentHandle<P extends PropsSchema = PropsSchema> = {
+  readonly id: string;
+  readonly type: string;
+  readonly entity: EntityView;
+  readonly props: PropsWrite<P>;
 };
 
 export type ComponentHook<P extends PropsSchema> = (
@@ -351,6 +373,29 @@ function valueProblem(p: PropSchema, v: unknown): string | null {
 }
 
 // --- helpers -----------------------------------------------------------------------------------
+
+/**
+ * SA05c: the value stored for a script's write of prop `key` (`p`; undefined = not in the schema)
+ * of a `type` component: a copy, or throws (`overrideWriteError`). A ref prop takes an entity view
+ * or a component (stored as its entity id), an id or null.
+ */
+export function propWriteValue(
+  type: string,
+  key: string,
+  p: PropSchema | undefined,
+  v: unknown,
+): unknown {
+  if (!p) throw overrideWriteError(`${type} has no prop ${key}`);
+  let stored = v;
+  if (p.kind === 'ref' && typeof v === 'object' && v !== null) {
+    const o = v as { id?: unknown; entity?: { id?: unknown } | null };
+    stored = typeof o.entity === 'object' && o.entity !== null ? o.entity.id : o.id;
+  }
+  const problem = valueProblem(p, stored);
+  if (problem) throw overrideWriteError(`${type}.${key} ${problem}`);
+  if (Array.isArray(stored)) return stored.slice();
+  return isPlainObject(stored) ? { ...stored } : stored;
+}
 
 /** The data of a new component of this type (fresh copies). */
 export function defaultProps<P extends PropsSchema>(def: ComponentDefinition<P>): PropsData<P> {

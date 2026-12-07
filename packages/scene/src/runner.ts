@@ -16,10 +16,16 @@
  * - Clocks: `ctx.time` / `ctx.dt` = the host frame, `ctx.fixedDt` = the fixed step,
  *   `ctx.timeline.time` = `ctx.time` until F2. `ctx.random` is seeded (mulberry32) and goes back
  *   to the seed on Play and on Restart.
- * - Props are resolved every frame from the item's data (an inspector edit takes effect while
- *   running): number param refs through `resolveParam` (unknown = the prop default), ref props to
- *   the entity's view / to the referenced component's instance (null when absent). `self.props`
- *   is frozen (tuples are copies).
+ * - Props are read live from the item's data of this frame with the override patch (an inspector
+ *   edit takes effect while running; SA05c: a value another script wrote shows at once, also to a
+ *   component running later in the same frame): number param refs through `resolveParam`
+ *   (unknown = the prop default; a script-written number replaces the binding while written), ref
+ *   props to the entity's view / to the referenced component's instance (null when absent). One
+ *   `props` object per instance (no new keys; read tuples are frozen copies).
+ * - SA05c: writing another component's props (`spin.props.speed = 2`, also a non-script
+ *   component's data view and `ctx.write(e, ['components', id, 'data', key], v)`) goes to the patch,
+ *   checked against the prop schema (`propWriteValue`). A component's own props are its authored
+ *   inputs (decision 0022 C): writing them from its own hooks throws.
  * - SA05 access API (`ctx.getComponent / getComponents / findEntity / getChildren`): entity views
  *   (`EntityView`, one per id, kept while the entity exists) read live (authored entity of the
  *   frame + the patch as it is now) and write through `ctx.write`'s primitive; component lookups
@@ -43,6 +49,7 @@ import { activeModules, moduleRegistry, type ModuleRegistry, type SystemDef } fr
 import {
   clearOverrides,
   createOverrides,
+  overrideWriteError,
   dropOwnerOverrides,
   effective,
   effectiveEntity,
@@ -51,15 +58,17 @@ import {
   type OverridePath,
   type Overrides,
 } from './override';
-import type {
-  AnyComponentDefinition,
-  ComponentHookName,
-  ComponentSelf,
-  EntityRef,
-  EntityView,
-  PropsSchema,
-  ScriptContext,
-  UntypedComponentView,
+import {
+  propWriteValue,
+  type AnyComponentDefinition,
+  type ComponentHookName,
+  type ComponentSelf,
+  type EntityRef,
+  type EntityView,
+  type PropSchema,
+  type PropsSchema,
+  type ScriptContext,
+  type UntypedComponentView,
 } from './script';
 import type { ComponentItem, Entity, JsonObject, Scene, Transform } from './types';
 
@@ -155,6 +164,8 @@ export type ScriptRunner = {
   byId: Map<string, Entity>;
   /** SA05: the entity views handed out, by entity id (dropped when the entity goes / on Stop). */
   views: Map<string, ViewState>;
+  /** SA05c: the active modules' component definitions by type id (this frame's). */
+  defs: Map<string, AnyComponentDefinition>;
 };
 
 export type ScriptRunnerStatus = {
@@ -182,6 +193,7 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     owner: null,
     byId: new Map(),
     views: new Map(),
+    defs: new Map(),
   };
   return r;
 }
@@ -245,7 +257,46 @@ function writeScriptRunner(
   const id = idOf(target);
   const e = typeof id === 'string' ? r.byId.get(id) : undefined;
   if (!e) throw new Error(`ctx.write: no entity ${String(id)} in the scene`);
+  if (path[0] === 'components') {
+    const item = e.components.find((c) => c.id === path[1]);
+    // SA05c: a component's own props are its authored inputs (decision 0022 C)
+    if (item && r.owner === instanceKey(e.id, item))
+      throw overrideWriteError(
+        `${item.type}: a component cannot write its own props (they are its authored inputs, read every frame; keep state in a variable)`,
+      );
+    const def = item ? r.defs.get(item.type) : undefined;
+    if (def) {
+      const schema = def.props as PropsSchema;
+      writeOverride(r.overrides, r.owner, e, path, value, (key, v) =>
+        propWriteValue(
+          def.id,
+          key,
+          Object.prototype.hasOwnProperty.call(schema, key) ? schema[key] : undefined,
+          v,
+        ),
+      );
+      return;
+    }
+  }
   writeOverride(r.overrides, r.owner, e, path, value);
+}
+
+/** SA05c: the stored value of data `key` of component `item` on entity `id` now (patch first). */
+function componentDataNow(
+  r: ScriptRunner,
+  id: string,
+  item: ComponentItem,
+): (key: string) => { found: boolean; value?: unknown } {
+  return (key) => {
+    const p = Object.prototype.hasOwnProperty.call(r.overrides.patch, id)
+      ? r.overrides.patch[id]!.components
+      : undefined;
+    const d = p && Object.prototype.hasOwnProperty.call(p, item.id) ? p[item.id]!.data : undefined;
+    if (d && Object.prototype.hasOwnProperty.call(d, key)) return { found: true, value: d[key] };
+    if (Object.prototype.hasOwnProperty.call(item.data, key))
+      return { found: true, value: item.data[key] };
+    return { found: false };
+  };
 }
 
 /** A read value a script may keep: tuples and objects as frozen copies. */
@@ -384,11 +435,52 @@ function componentViews(
           id: item.id,
           type: item.type,
           entity: entityViewOf(r, e),
-          props: deepFrozen(JSON.parse(JSON.stringify(item.data)) as JsonObject),
+          props: componentDataView(r, e.id, item),
         }),
       );
   }
   return out;
+}
+
+/**
+ * SA05c: a non-script component's data as a script sees it (string type id): reads = the stored
+ * data with the patch (frozen copies), writes = the patch (checked against the stored shape).
+ */
+function componentDataView(r: ScriptRunner, id: string, item: ComponentItem): JsonObject {
+  const now = componentDataNow(r, id, item);
+  const keys = (): string[] => {
+    const p = r.overrides.patch[id]?.components?.[item.id]?.data;
+    return [...new Set([...Object.keys(item.data), ...Object.keys(p ?? {})])];
+  };
+  const read = (k: string | symbol) => (typeof k === 'string' ? now(k) : { found: false });
+  return new Proxy(Object.create(null) as JsonObject, {
+    get: (_t, k) => {
+      const v = read(k);
+      return v.found ? deepFrozen(JSON.parse(JSON.stringify(v.value)) as unknown) : undefined;
+    },
+    set: (_t, k, v) => {
+      if (typeof k !== 'string') return false;
+      writeScriptRunner(r, id, ['components', item.id, 'data', k], v);
+      return true;
+    },
+    has: (_t, k) => read(k).found,
+    ownKeys: () => keys(),
+    getOwnPropertyDescriptor: (_t, k) => {
+      const v = read(k);
+      return v.found
+        ? {
+            value: deepFrozen(JSON.parse(JSON.stringify(v.value)) as unknown),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          }
+        : undefined;
+    },
+    deleteProperty: () => {
+      throw new Error('component data: a script cannot delete a key');
+    },
+    defineProperty: () => false,
+  });
 }
 
 function makeCtx(r: ScriptRunner, scene: Scene, f: RunnerFrame): ScriptContext {
@@ -422,7 +514,11 @@ function makeCtx(r: ScriptRunner, scene: Scene, f: RunnerFrame): ScriptContext {
 export function execScriptRunner(r: ScriptRunner, scene: Scene, f: RunnerFrame): void {
   if (!r.playing) return;
   r.byId = new Map(scene.entities.map((e) => [e.id, e]));
-  pruneOverrides(r.overrides, (id) => r.byId.has(id));
+  pruneOverrides(
+    r.overrides,
+    (id) => r.byId.has(id),
+    (id, cid) => r.byId.get(id)?.components.some((c) => c.id === cid) ?? false,
+  );
   for (const [id, st] of r.views) {
     const e = r.byId.get(id);
     if (e) st.last = e;
@@ -435,8 +531,8 @@ export function execScriptRunner(r: ScriptRunner, scene: Scene, f: RunnerFrame):
   const modules = activeModules(r.registry);
   const defs = new Map<string, AnyComponentDefinition>();
   for (const m of modules) for (const c of m.components) defs.set(c.id, c);
+  r.defs = defs;
   const order = syncInstances(r, view, defs, ctx);
-  for (const inst of order) resolveProps(r, inst);
 
   const runSystems = (stage: SystemDef['stage'], o: SystemDef['order']): void => {
     for (const m of modules) {
@@ -520,9 +616,11 @@ function syncInstances(
         started: false,
         item: w.item,
       };
+      inst.self.props = createPropsView(r, inst);
     }
     inst.self.entity = entityViewOf(r, w.entity);
-    inst.item = w.item;
+    // the AUTHORED item of this frame (`scene` is the effective one): the props read it + the patch
+    inst.item = r.byId.get(w.entity.id)?.components.find((c) => c.id === w.item.id) ?? w.item;
     next.set(w.key, inst);
     order.push(inst);
   }
@@ -535,7 +633,6 @@ function syncInstances(
   }
   for (const inst of order) {
     if (inst.state !== 'disabled' || !componentEnabled(inst.item.data)) continue;
-    resolveProps(r, inst);
     inst.state = 'enabled';
     inst.awake = true;
     callHook(r, inst, 'onEnable', ctx);
@@ -587,35 +684,47 @@ function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** `self.props` from the item's data (absent keys = the defaults). */
-function resolveProps(r: ScriptRunner, inst: Instance): void {
-  const data = inst.item.data;
-  const out: Record<string, unknown> = {};
+/**
+ * SA05c: the instance's `props` (one object for its life): each schema key reads live (the
+ * item's data of this frame with the patch; absent = the default) and writes the patch.
+ */
+function createPropsView(r: ScriptRunner, inst: Instance): Readonly<Record<string, unknown>> {
+  const out = {};
   for (const [key, p] of Object.entries(inst.def.props as PropsSchema)) {
-    const v = key in data ? data[key] : p.default;
-    switch (p.kind) {
-      case 'number':
-        out[key] =
-          typeof v === 'number'
-            ? v
-            : typeof v === 'object' &&
-                v !== null &&
-                typeof (v as { param?: unknown }).param === 'string'
-              ? (r.resolveParam((v as { param: string }).param) ?? p.default)
-              : p.default;
-        break;
-      case 'ref': {
-        const e = typeof v === 'string' ? r.byId.get(v) : undefined;
-        if (!e) out[key] = null;
-        else if (p.target.kind === 'entity') out[key] = entityViewOf(r, e);
-        else out[key] = componentInstanceOf(r, e, p.target.id);
-        break;
-      }
-      default:
-        out[key] = frozenValue(v);
-    }
+    Object.defineProperty(out, key, {
+      enumerable: true,
+      get: () => {
+        const v = componentDataNow(r, inst.self.entity.id, inst.item)(key);
+        return resolveProp(r, p, v.found ? v.value : p.default);
+      },
+      set: (v: unknown) =>
+        writeScriptRunner(r, inst.self.entity.id, ['components', inst.self.id, 'data', key], v),
+    });
   }
-  inst.self.props = Object.freeze(out);
+  return Object.freeze(out);
+}
+
+/** One prop's stored value as a script reads it. */
+function resolveProp(r: ScriptRunner, p: PropSchema, v: unknown): unknown {
+  switch (p.kind) {
+    case 'number':
+      return typeof v === 'number'
+        ? v
+        : typeof v === 'object' &&
+            v !== null &&
+            typeof (v as { param?: unknown }).param === 'string'
+          ? (r.resolveParam((v as { param: string }).param) ?? p.default)
+          : p.default;
+    case 'ref': {
+      const e = typeof v === 'string' ? r.byId.get(v) : undefined;
+      if (!e) return null;
+      return p.target.kind === 'entity'
+        ? entityViewOf(r, e)
+        : componentInstanceOf(r, e, p.target.id);
+    }
+    default:
+      return frozenValue(v);
+  }
 }
 
 /** The first instance of component type `type` on `e` (list order), as a hook sees it. */
