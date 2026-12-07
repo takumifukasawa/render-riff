@@ -23,8 +23,11 @@ export function isJson(v: unknown, depth = 0): boolean {
 export const finiteTuple = (v: unknown, n: number): boolean =>
   Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
 
+/** Ids that would address Object.prototype when used as a key of a plain map (RV01). */
+export const RESERVED_IDS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+
 export const isId = (v: unknown): v is string =>
-  typeof v === 'string' && v.length > 0 && v.length <= MAX_SCENE_ID_LEN;
+  typeof v === 'string' && v.length > 0 && v.length <= MAX_SCENE_ID_LEN && !RESERVED_IDS.has(v);
 
 /** A literal finite number or `{ param: <id> }` (an `Animatable<number>`). */
 export function isAnimatableNumber(v: unknown): boolean {

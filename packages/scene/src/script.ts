@@ -325,10 +325,28 @@ export type ComponentDefinition<P extends PropsSchema = PropsSchema> = Readonly<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any definition, whatever its props
 export type AnyComponentDefinition = ComponentDefinition<any>;
 
+const warnedReserved = new Set<string>();
+
+/** RV01: onTimeline / onSeek / events are reserved until F2 (never called): say so once per type. */
+function warnReserved(spec: {
+  id: string;
+  onTimeline?: unknown;
+  onSeek?: unknown;
+  events?: unknown;
+}): void {
+  const used = (['onTimeline', 'onSeek', 'events'] as const).filter((k) => spec[k] !== undefined);
+  if (used.length === 0 || warnedReserved.has(spec.id)) return;
+  warnedReserved.add(spec.id);
+  (globalThis as { console?: { warn(m: string): void } }).console?.warn(
+    `defineComponent ${spec.id}: ${used.join(' / ')} reserved until F2 (timeline); they are stored but never called`,
+  );
+}
+
 export function defineComponent<const P extends PropsSchema = NoProps>(
   spec: ComponentSpec<P>,
 ): ComponentDefinition<P> {
   if (!isId(spec.id)) throw new Error('defineComponent: id must be a non-empty string');
+  warnReserved(spec);
   const props = (spec.props ?? {}) as P;
   for (const [key, p] of Object.entries(props)) {
     const problem = defaultProblem(p);

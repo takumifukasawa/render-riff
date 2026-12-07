@@ -229,6 +229,20 @@ describe('add / remove a component item with ops', () => {
     const removed = roundTrip(s, { op: 'set', id: 'a', path: ['components', 'c-w'] });
     expect(removed.entities[0]!.components).toEqual([]);
   });
+  it('RV01: a whole-item set on an existing Missing component restores only what undo needs', () => {
+    const s = scene(ent('a', [{ id: 'c-w', type: 'wobble', data: { amount: 1 } }]));
+    const set = (value: unknown) =>
+      applySceneOp(s, { op: 'set', id: 'a', path: ['components', 'c-w'], value });
+    expect(() => set({ id: 'c-w', type: 'wobble', data: { amount: 99 } })).toThrow(/Missing/);
+    expect(() => set({ id: 'c-w', type: 'orbit', data: { amount: 1 } })).toThrow();
+    expect(() => set({ id: 'c-w', type: 'wobble', data: { amount: 1, extra: 1 } })).toThrow(
+      /Missing/,
+    );
+    // the same data (with the enabled flag as its inverse leaves it) is accepted
+    expect(set({ id: 'c-w', type: 'wobble', data: { amount: 1 } }).scene).toEqual(s);
+    const off = set({ id: 'c-w', type: 'wobble', data: { amount: 1, enabled: false } });
+    expect(off.scene.entities[0]!.components[0]!.data).toEqual({ amount: 1, enabled: false });
+  });
 });
 
 describe('migration v4 -> v5', () => {

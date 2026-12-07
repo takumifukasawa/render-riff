@@ -46,7 +46,8 @@ export function entityProblem(
 ): string | null {
   if (!isPlainObject(raw)) return 'entity is not an object';
   const e = raw;
-  if (!isId(e['id'])) return 'entity id must be a non-empty string up to 128 chars';
+  if (!isId(e['id']))
+    return 'entity id must be a non-empty string up to 128 chars (not __proto__ / constructor / prototype)';
   const at = `entity ${e['id']}`;
   for (const k of Object.keys(e)) if (!ENTITY_KEYS.has(k)) return `${at}: unknown key ${k}`;
   if (typeof e['name'] !== 'string' || e['name'].length > MAX_SCENE_NAME_LEN)
@@ -77,7 +78,8 @@ function componentsProblem(at: string, c: unknown, registry: SceneRegistry): str
   const ids = new Set<string>();
   for (const item of c) {
     if (!isPlainObject(item)) return `${at}: a component must be an object {id, type, data}`;
-    if (!isId(item['id'])) return `${at}: component id must be a non-empty string up to 128 chars`;
+    if (!isId(item['id']))
+      return `${at}: component id must be a non-empty string up to 128 chars (not __proto__ / constructor / prototype)`;
     const id = item['id'];
     for (const k of Object.keys(item))
       if (!COMPONENT_KEYS.has(k)) return `${at}: unknown component key ${k} (component ${id})`;

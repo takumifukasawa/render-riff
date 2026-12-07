@@ -3,7 +3,7 @@
  * (defaults, inspector metadata, validation) and type tests (`expectTypeOf` / `@ts-expect-error`
  * are checked by `tsc` in the package typecheck).
  */
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   defaultProps,
   defineComponent,
@@ -244,5 +244,22 @@ describe('type inference', () => {
     // @ts-expect-error no awake stage (decision 0022 B)
     defineComponent({ id: 'bad2', awake: () => {} });
     expect(true).toBe(true);
+  });
+});
+
+describe('RV01: reserved hooks warn once per type', () => {
+  it('onTimeline / onSeek / events log one warning per type', () => {
+    const warn = vi
+      .spyOn((globalThis as unknown as { console: { warn(m: string): void } }).console, 'warn')
+      .mockImplementation(() => {});
+    try {
+      defineComponent({ id: 'rv01-warn', onTimeline: () => {}, events: { a: () => {} } });
+      defineComponent({ id: 'rv01-warn', onSeek: () => {} });
+      defineComponent({ id: 'rv01-plain', update: () => {} });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toMatch(/rv01-warn.*onTimeline \/ events.*F2/);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

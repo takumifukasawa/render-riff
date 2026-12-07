@@ -36,6 +36,9 @@
  *   or system; `ctx.scene` is the effective scene at the frame's start (authored + patch). A destroyed /
  *   removed instance's fields are dropped, so are a removed entity's; Stop and Restart clear the
  *   patch. `effectiveScriptRunner(r, scene)` is what the output renders.
+ * - A failed instance keeps the values it wrote (its fields stay in the patch) until it is
+ *   destroyed (Stop / Restart / its item or entity going), like a disabled one (0022 B: disabled
+ *   keeps its writes).
  * - An exception in a hook disables only that instance (no further hooks, not even onDisable;
  *   Restart / Stop + Play give it a fresh try) and is reported through `onError`; a throwing
  *   system is skipped until Restart.
@@ -267,6 +270,7 @@ function writeScriptRunner(
     const def = item ? r.defs.get(item.type) : undefined;
     if (def) {
       const schema = def.props as PropsSchema;
+      // `enabled` is not a prop: writeOverride refuses it with its own message first
       writeOverride(r.overrides, r.owner, e, path, value, (key, v) =>
         propWriteValue(
           def.id,

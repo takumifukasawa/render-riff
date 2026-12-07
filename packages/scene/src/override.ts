@@ -22,7 +22,16 @@
  *
  * Plain data + functions.
  */
-import { finiteTuple, isAnimatableNumber, isId, isJson, isPlainObject } from './checks';
+import { sceneRegistry } from './core';
+import {
+  finiteTuple,
+  isAnimatableNumber,
+  isId,
+  isJson,
+  isPlainObject,
+  RESERVED_IDS,
+} from './checks';
+import type { SceneRegistry } from './registry';
 import type { ComponentItem, Entity, JsonObject, Quat, Scene, Transform, Vec3 } from './types';
 
 /** One entity's overridden fields (a sparse Entity). */
@@ -127,8 +136,15 @@ export function writeOverride(
   path: OverridePath,
   value: unknown,
   check?: ComponentWriteCheck,
+  registry: SceneRegistry = sceneRegistry,
 ): void {
   const id = entity.id;
+  // RV01: ids / keys that name Object.prototype members never reach a plain map
+  for (const k of path.slice(1)) {
+    if (typeof k === 'string' && RESERVED_IDS.has(k))
+      throw overrideWriteError(`path ${JSON.stringify(path)}: ${k} cannot be written`);
+  }
+  if (RESERVED_IDS.has(id)) throw overrideWriteError(`entity id ${id} cannot be overridden`);
   if (path[0] === 'transform' && path.length === 1) {
     if (!isPlainObject(value)) throw overrideWriteError('transform: must be an object {t, r, s}');
     const parts = TRANSFORM_KEYS.filter((k) => k in value);
@@ -149,6 +165,10 @@ export function writeOverride(
   ) {
     const key = path[2];
     const v = checkedDataValue(`actor.data.${key}`, key, entity.actor.data, value);
+    const def = registry.actors.get(entity.actor.type);
+    const merged = { ...entity.actor.data, ...o.patch[id]?.actor?.data, [key]: v } as JsonObject;
+    const problem = def?.validate?.(merged, entity.actor.sub);
+    if (problem) throw overrideWriteError(`actor.data.${key}: ${problem}`);
     const p = (o.patch[id] ??= {});
     const data = ((p.actor ??= {}).data ??= {});
     const changed = !(key in data) || !sameJson(data[key], v);
@@ -166,9 +186,22 @@ export function writeOverride(
     const [, cid, , key] = path;
     const item = entity.components.find((c) => c.id === cid);
     if (!item) throw overrideWriteError(`${id} has no component ${cid}`);
+    if (key === 'enabled')
+      throw overrideWriteError(
+        `${componentField(cid, key)}: scripts cannot enable / disable a component (data.enabled is the editor's)`,
+      );
     const v = check
       ? check(key, value, item)
       : checkedDataValue(componentField(cid, key), key, item.data, value);
+    if (!check) {
+      const merged = {
+        ...item.data,
+        ...o.patch[id]?.components?.[cid]?.data,
+        [key]: v,
+      } as JsonObject;
+      const problem = registry.components.get(item.type)?.validate?.(merged);
+      if (problem) throw overrideWriteError(`${componentField(cid, key)}: ${problem}`);
+    }
     const comps = ((o.patch[id] ??= {}).components ??= {});
     const data = (comps[cid] ??= { data: {} }).data;
     const changed = !hasOwn(data, key) || !sameJson(data[key], v);

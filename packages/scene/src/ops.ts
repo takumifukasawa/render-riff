@@ -223,10 +223,31 @@ function missingProblem(
     if (type === null) continue;
     const was = prevList[itemIndex(prevList, String((item as { id?: unknown }).id))];
     const known = path.length === 2 && path[1] === (item as { id?: unknown }).id;
-    if (was !== undefined && !known && JSON.stringify(was) !== JSON.stringify(item))
+    if (
+      was !== undefined &&
+      JSON.stringify(was) !== JSON.stringify(item) &&
+      !(known && sameButEnabled(was, item))
+    )
       return `component ${type} is Missing (extension not loaded): it can only be removed`;
   }
   return null;
+}
+
+/**
+ * RV01: a whole-item set on an existing Missing component restores only what undo needs: the
+ * same id and type, the same data but for the `enabled` flag (what the inverse of the flag's set
+ * puts back). Anything else would edit the Missing component's data.
+ */
+function sameButEnabled(was: unknown, item: unknown): boolean {
+  if (!isPlainObject(was) || !isPlainObject(item)) return false;
+  if (was['id'] !== item['id'] || was['type'] !== item['type']) return false;
+  if (!isPlainObject(was['data']) || !isPlainObject(item['data'])) return false;
+  const strip = (d: Record<string, unknown>) => {
+    const rest = { ...d };
+    delete rest['enabled'];
+    return JSON.stringify(rest);
+  };
+  return strip(was['data']) === strip(item['data']);
 }
 
 function applySet(

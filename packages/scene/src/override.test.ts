@@ -223,7 +223,7 @@ describe('SA05c: component props in the patch (components[id].data[key])', () =>
     ...mesh(id),
     components: [
       { id: 'sp', type: 'spin', data: { speed: 1, mode: 'loop', gain: { param: 'p.g' } } },
-      { id: 'o', type: 'orbit', data: { distance: 3 } },
+      { id: 'o', type: 'orbit', data: { target: null, distance: 3, yaw: 0, pitch: 0, lag: 0 } },
     ],
   });
 
@@ -340,5 +340,61 @@ describe('SA05c: component props in the patch (components[id].data[key])', () =>
       { h: { components: { '': { data: {} } } } },
     ])
       expect(readOverridePatch(bad)).toBeNull();
+  });
+});
+
+describe('RV01: robustness of script writes', () => {
+  const orbitItem = (data: Record<string, unknown> = {}) => ({
+    id: 'o',
+    type: 'orbit',
+    data: { target: null, distance: 3, yaw: 0, pitch: 0, lag: 0, ...data },
+  });
+  const holder = (id = 'h'): Entity => ({ ...mesh(id), components: [orbitItem()] });
+
+  it('reserved ids cannot pollute Object.prototype through the patch', () => {
+    for (const bad of ['__proto__', 'constructor', 'prototype']) {
+      const o = createOverrides();
+      const e = { ...holder(), id: bad };
+      expect(() => writeOverride(o, 'i', e, ['transform', 't'], [1, 2, 3])).toThrow(/cannot/);
+      const h = holder();
+      expect(() => writeOverride(o, 'i', h, ['actor', 'data', bad], 1)).toThrow(/cannot/);
+      expect(() => writeOverride(o, 'i', h, ['components', bad, 'data', 'x'], 1)).toThrow(/cannot/);
+      expect(() => writeOverride(o, 'i', h, ['components', 'o', 'data', bad], 1)).toThrow(/cannot/);
+      expect(readOverridePatch(JSON.parse(`{"${bad}": {}}`))).toBeNull();
+    }
+    expect(({} as Record<string, unknown>)['t']).toBeUndefined();
+    expect(Object.keys(Object.prototype)).toEqual([]);
+    expect(Object.keys(o0())).toEqual([]);
+    function o0() {
+      return createOverrides().patch;
+    }
+  });
+
+  it('actor.data writes pass the registry validation of the actor type', () => {
+    const o = createOverrides();
+    const h = holder();
+    expect(() => writeOverride(o, 'i', h, ['actor', 'data', 'color'], [1, 'x', 1])).toThrow();
+    const l = light('l');
+    expect(() => writeOverride(o, 'i', l, ['actor', 'data', 'color'], [1, 1, 'a'])).toThrow();
+    expect(Object.keys(o.patch)).toEqual([]);
+  });
+
+  it('component data writes pass the registry validation (the field is named)', () => {
+    const o = createOverrides();
+    const h = holder();
+    expect(() => writeOverride(o, 'i', h, ['components', 'o', 'data', 'lag'], -1)).toThrow(
+      /components\.o\.data\.lag: .*lag/,
+    );
+    expect(() => writeOverride(o, 'i', h, ['components', 'o', 'data', 'target'], 5)).toThrow();
+    writeOverride(o, 'i', h, ['components', 'o', 'data', 'lag'], 0.5);
+    expect(o.patch['h']!.components!['o']!.data).toEqual({ lag: 0.5 });
+  });
+
+  it('a script write to data.enabled is refused', () => {
+    const o = createOverrides();
+    expect(() =>
+      writeOverride(o, 'i', holder(), ['components', 'o', 'data', 'enabled'], false),
+    ).toThrow(/cannot enable \/ disable/);
+    expect(o.patch).toEqual({});
   });
 });

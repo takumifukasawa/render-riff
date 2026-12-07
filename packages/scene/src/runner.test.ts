@@ -609,7 +609,7 @@ describe('script runner: access API (SA05)', () => {
       ent('p', [{ id: 'pc', type: 'probe', data: {} }]),
       ent('s', [
         { id: 's1', type: 'spin', data: { speed: 5 } },
-        { id: 'o', type: 'orbit', data: { distance: 3 } },
+        { id: 'o', type: 'orbit', data: { target: null, distance: 3, yaw: 0, pitch: 0, lag: 0 } },
         { id: 's2', type: 'spin', data: {} },
       ]),
       child('k1', 's'),
@@ -840,7 +840,7 @@ describe("script runner: writes to other components' props (SA05c)", () => {
       ent('d', [{ id: 'dc', type: 'driver', data: {} }]),
       ent('s', [
         { id: 's1', type: 'spin', data: spinData as SceneEntity['components'][0]['data'] },
-        { id: 'o', type: 'orbit', data: { distance: 3 } },
+        { id: 'o', type: 'orbit', data: { target: null, distance: 3, yaw: 0, pitch: 0, lag: 0 } },
       ]),
     );
 
