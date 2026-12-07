@@ -382,7 +382,7 @@ export type EngineEvent =
    * instance (or skipped that module system) until Restart. The editor's Console shows it.
    */
   | ({ type: 'script.error' } & ScriptErrorEvent)
-  /** SA04: the overridden fields changed (the inspector's "Driven by script", the Scene view ghosts). */
+  /** SA04: the overridden fields changed (the inspector's "Driven by script"). */
   | ({ type: 'script.overrides' } & ScriptOverridesEvent)
   /** SA04b: the effective values of the overridden fields (the inspector's read-only rows). */
   | ({ type: 'script.values' } & ScriptValuesEvent);

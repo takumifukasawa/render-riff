@@ -829,7 +829,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       return typeof v === 'number' ? v : undefined;
     },
     emit: (e) => endpoint.emit({ type: 'script.error', ...e }),
-    // SA04: the overridden fields ("Driven by script", ghosts), on change only
+    // SA04: the overridden fields ("Driven by script", the locked gizmo tools), on change only
     emitOverrides: (e) => endpoint.emit({ type: 'script.overrides', ...e }),
     // SA04b: their effective values (the inspector's read-only rows; throttled)
     emitValues: (e) => endpoint.emit({ type: 'script.values', ...e }),
