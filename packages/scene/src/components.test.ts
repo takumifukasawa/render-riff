@@ -210,6 +210,22 @@ describe('add / remove a component item with ops', () => {
         value: 2,
       }),
     ).toThrow(/Missing/);
+    // SA05b: but its enabled flag (a boolean) is switchable
+    const off = roundTrip(s, {
+      op: 'set',
+      id: 'a',
+      path: ['components', 'c-w', 'data', 'enabled'],
+      value: false,
+    });
+    expect(off.entities[0]!.components[0]!.data).toEqual({ amount: 1, enabled: false });
+    expect(() =>
+      applySceneOp(s, {
+        op: 'set',
+        id: 'a',
+        path: ['components', 'c-w', 'data', 'enabled'],
+        value: 'no',
+      }),
+    ).toThrow(/Missing/);
     const removed = roundTrip(s, { op: 'set', id: 'a', path: ['components', 'c-w'] });
     expect(removed.entities[0]!.components).toEqual([]);
   });

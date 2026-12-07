@@ -145,6 +145,8 @@ export const componentSectionId = (type: string, n = 0) =>
 export const TYPE_ROW = 'entity-type';
 export const ADD_COMPONENT_ROW = 'entity-add-component';
 export const REMOVE_COMPONENT_ROW = 'component-remove';
+/** SA05b: the first row of every component section: its enabled toggle (`data.enabled`, absent = on). */
+export const COMPONENT_ENABLED_ROW = 'component-enabled';
 export const ENABLED_KEYWORDS: readonly string[] = ['on', 'off', 'visible', 'show', 'hide'];
 
 const row = (key: string, label: string, keywords?: readonly string[]): CustomRowSpec => ({
@@ -288,13 +290,21 @@ export function entitySectionSpecs<R>(
         ? {
             id: componentSectionId(ctype, n),
             title: def.title,
-            rows: [...def.rows.map((r) => row(r.key, r.label, r.keywords)), ...remove],
+            rows: [
+              row(COMPONENT_ENABLED_ROW, 'Enabled', ENABLED_KEYWORDS),
+              ...def.rows.map((r) => row(r.key, r.label, r.keywords)),
+              ...remove,
+            ],
             entity: bind,
           }
         : {
             id: componentSectionId(ctype, n),
             title: known ? (registry.components.get(ctype)?.label ?? ctype) : missingLabel(ctype),
-            rows: [row(SUMMARY_ROW, ctype), ...remove],
+            rows: [
+              row(COMPONENT_ENABLED_ROW, 'Enabled', ENABLED_KEYWORDS),
+              row(SUMMARY_ROW, ctype),
+              ...remove,
+            ],
             entity: { ...bind, unknown: true },
           },
     );

@@ -49,6 +49,7 @@ import {
   removeComponent,
   renameEntity,
   setActorEnabled,
+  setComponentEnabled,
   setActorSubType,
   setEntityValue,
   type ValueDrag,
@@ -71,6 +72,7 @@ import {
   ENABLED_KEYWORDS,
   registerComponentSection,
   REMOVE_COMPONENT_ROW,
+  COMPONENT_ENABLED_ROW,
   SUMMARY_ROW,
   TYPE_ROW,
   type ComponentSectionRegistry,
@@ -1176,6 +1178,27 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
   return appSections;
 }
 
+/**
+ * SA05b: a component's enabled toggle (`components.<id>.data.enabled`, absent = on): one undo step
+ * in Edit; in Play the edit applies at once (the runner's onDisable / onEnable) and is dropped on
+ * Stop like other Play edits. Test id `inspector-component-enabled-<componentId>`.
+ */
+function ComponentEnabledToggle({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
+  const item = rowComponent(ctx, type);
+  const on = componentEnabled(item?.data ?? {});
+  return (
+    <Toggle
+      on={on}
+      testId={`inspector-component-enabled-${item?.id ?? type}`}
+      title={on ? 'On: click to turn off' : 'Off: click to turn on'}
+      disabled={ctx.readOnly || item === undefined}
+      onClick={() => void (item && setComponentEnabled(ctx.store, ctx.entity.id, item.id, !on))}
+    >
+      {on ? 'On' : 'Off'}
+    </Toggle>
+  );
+}
+
 /** A401: a component's Remove (one undo step); required components get no Remove row. */
 function RemoveComponentRow({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
   const id = rowComponent(ctx, type)?.id;
@@ -1209,6 +1232,8 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
     return <LiveLockRow note={b.lock} ctx={ctx0} />;
   if (key === CAMERA_WARNINGS_ROW && b.warnings) return <CameraWarnings warnings={b.warnings} />;
   if (b.component === null && b.actor === undefined) return FIXED_ROWS[key]?.(ctx) ?? null;
+  if (b.component !== null && key === COMPONENT_ENABLED_ROW)
+    return <ComponentEnabledToggle ctx={ctx} type={b.component} />;
   if (b.component !== null && key === REMOVE_COMPONENT_ROW)
     return <RemoveComponentRow ctx={ctx} type={b.component} />;
   if (b.autoEnabled && b.actor !== undefined) return <EnabledToggle ctx={ctx} type={b.actor} />;

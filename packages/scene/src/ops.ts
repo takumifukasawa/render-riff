@@ -180,7 +180,7 @@ function setIn(node: unknown, path: ScenePath, i: number, value: unknown): unkno
  * A401 (decision 0015 "Unknown types"): a Missing actor (type not registered) is only renamed
  * (`set ['name']`), reparented or removed; a Missing component is only removed or put back whole
  * (`set ['components', <id>]`, or the whole list as undo of its removal does), never edited
- * inside; and no set turns a known actor into a Missing one.
+ * inside (but for its `data.enabled` flag, SA05b); and no set turns a known actor into a Missing one.
  */
 function missingProblem(
   before: Entity,
@@ -205,7 +205,14 @@ function missingProblem(
     const key = path[1]!;
     const item = typeof key === 'string' ? prevList[itemIndex(prevList, key)] : prevList[key];
     const type = missing(item);
-    if (type !== null)
+    // SA05b: `data.enabled` is generic to every component (a boolean, or removed: the undo), so a Missing one is
+    // switched on / off too (the runner still runs a script the editor does not know)
+    const enabledFlag =
+      path.length === 4 && path[2] === 'data' && path[3] === 'enabled' && typeof key === 'string';
+    if (
+      type !== null &&
+      !(enabledFlag && [undefined, true, false].includes(getIn(next, path) as boolean | undefined))
+    )
       return `component ${type} is Missing (extension not loaded): it can only be removed`;
     return null;
   }

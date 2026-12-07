@@ -134,6 +134,7 @@ describe('entitySectionSpecs', () => {
       'entity-c-orbit',
     ]);
     expect(orbit[3]!.rows.map((x) => x.key)).toEqual([
+      'component-enabled',
       'orbit-target',
       'orbit-distance',
       'orbit-yaw',
@@ -155,6 +156,7 @@ describe('entitySectionSpecs', () => {
     expect(w[1]!.id).toBe('entity-camera-warnings');
     expect(w[1]!.entity.warnings).toHaveLength(2);
     expect(w.at(-1)!.rows.map((x) => x.key)).toEqual([
+      'component-enabled',
       'follow-target',
       'follow-positionLag',
       'follow-rotationLag',
@@ -208,7 +210,11 @@ describe('entitySectionSpecs', () => {
     expect(specs.every((s) => s.entity.id === 'c')).toBe(true);
     expect(specs[2]!.entity).toEqual({ id: 'c', component: null, actor: 'mesh' });
     // a component that is not required has a Remove row
-    expect(specs[3]!.rows.map((r) => r.key)).toEqual([SUMMARY_ROW, 'component-remove']);
+    expect(specs[3]!.rows.map((r) => r.key)).toEqual([
+      'component-enabled',
+      SUMMARY_ROW,
+      'component-remove',
+    ]);
   });
 
   it('SA01: one section per component item; a second of one type gets its own id', () => {
@@ -264,7 +270,11 @@ describe('entitySectionSpecs', () => {
       unknown: true,
       missing: true,
     });
-    expect(wobble.rows.map((r) => r.key)).toEqual([SUMMARY_ROW, 'component-remove']);
+    expect(wobble.rows.map((r) => r.key)).toEqual([
+      'component-enabled',
+      SUMMARY_ROW,
+      'component-remove',
+    ]);
     expect(specs[0]!.entity.missing).toBe(true);
     expect(componentSummary({ size: [4, 4], spacing: 1 })).toBe('{"size":[4,4],"spacing":1}');
     expect(componentSummary({ long: 'x'.repeat(200) }, 20)).toHaveLength(20);

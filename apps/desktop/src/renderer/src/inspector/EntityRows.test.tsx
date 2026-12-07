@@ -107,3 +107,26 @@ describe('inspector rows of script-driven fields (SA04b)', () => {
     expect(disabled('inspector-light-intensity')).toBe(false);
   });
 });
+
+describe('component enabled toggle (SA05b)', () => {
+  it('a Missing component gets a toggle bound to data.enabled (absent = on); click is one scene edit', () => {
+    const e = {
+      ...light,
+      components: [{ id: 'mv', type: 'testMover', data: { amplitude: 0 } }],
+    } as Entity;
+    const store = createEditorScene('main', { version: 5, entities: [e] } as never);
+    const ctx: EntityRowCtx = { entity: e, store, readOnly: false };
+    const sec = entitySectionSpecs(e, getComponentSections(), appSceneRegistry).find(
+      (s) => s.id === 'entity-c-testMover',
+    )!;
+    expect(sec.rows[0]!.key).toBe('component-enabled');
+    act(() =>
+      root.render(<EntityRow section={sec} rowKey="component-enabled" label="Enabled" ctx={ctx} />),
+    );
+    const t = field('inspector-component-enabled-mv');
+    expect(t.getAttribute('aria-pressed')).toBe('true');
+    act(() => t.click());
+    const stored = store.doc.scene.entities[0]!.components[0]!.data as { enabled?: boolean };
+    expect(stored.enabled).toBe(false);
+  });
+});
