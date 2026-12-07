@@ -229,6 +229,13 @@ export type ScriptContext = {
   };
   readonly findEntity: (name: string) => EntityView | null;
   readonly getChildren: (e: EntityRef) => EntityView[];
+  /**
+   * SA06: the world matrix (column-major, 16 numbers, a fresh copy) of an entity as it renders
+   * right now: the authored entity with the override patch as it is now (earlier writes of this
+   * frame show) through its parents, or the pose of whatever poses it outside the scene (the
+   * iPhone Camera's capture pose). Null when the entity does not exist.
+   */
+  readonly worldMatrix: (e: EntityRef) => Float64Array | null;
   readonly time: number;
   readonly dt: number;
   readonly fixedDt: number;

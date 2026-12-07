@@ -11,6 +11,7 @@
  * `render-riff/vfx`) cannot be disabled and depend only on always-on modules. Plain data +
  * functions; the runner (SA03) reads `activeComponentDefinitions` / `moduleSystems`.
  */
+import { Follow, Orbit } from './core-components';
 import type { AnyComponentDefinition, ScriptContext } from './script';
 
 /** The entity stages a system can attach to (decision 0022 B frame order). */
@@ -271,8 +272,12 @@ export function moduleSystems(
 export const CORE_MODULE = 'render-riff';
 export const VFX_MODULE = 'render-riff/vfx';
 
-/** Exports arrive with the runner / Orbit and Follow (SA03, SA06). */
-export const coreModule = defineModule({ name: CORE_MODULE });
+/** SA06: Orbit and Follow are the core module's components (run by the runner) and exports. */
+export const coreModule = defineModule({
+  name: CORE_MODULE,
+  components: [Orbit, Follow],
+  exports: { Orbit, Follow },
+});
 export const vfxModule = defineModule({ name: VFX_MODULE, dependencies: [CORE_MODULE] });
 
 /** The always-on modules that ship with the app. */

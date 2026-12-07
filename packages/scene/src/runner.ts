@@ -37,6 +37,8 @@
  * Plain data + functions; the host (the output window) feeds it `HostFrame`s.
  */
 import { componentEnabled } from './hierarchy';
+import { localMatrix } from './math';
+import { mat4dOf, multiplyPose } from './pose';
 import { activeModules, moduleRegistry, type ModuleRegistry, type SystemDef } from './modules';
 import {
   clearOverrides,
@@ -101,6 +103,11 @@ export type ScriptRunnerOptions = {
   onError?: (e: ScriptErrorReport) => void;
   /** A number prop's param ref -> its value (undefined = unknown: the prop default is used). */
   resolveParam?: (id: string) => number | undefined;
+  /**
+   * SA06: the world matrix of an entity posed outside the scene (the iPhone Camera's capture
+   * pose; null = the scene's own pose). What `ctx.worldMatrix` returns for it.
+   */
+  externalWorld?: (id: string) => ArrayLike<number> | null;
 };
 
 type InstanceState = 'enabled' | 'disabled' | 'failed';
@@ -131,6 +138,7 @@ export type ScriptRunner = {
   readonly seed: number;
   readonly onError: (e: ScriptErrorReport) => void;
   readonly resolveParam: (id: string) => number | undefined;
+  readonly externalWorld: (id: string) => ArrayLike<number> | null;
   playing: boolean;
   /** Scene order (entity, then component list). */
   instances: Map<string, Instance>;
@@ -163,6 +171,7 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     seed,
     onError: o.onError ?? (() => {}),
     resolveParam: o.resolveParam ?? (() => undefined),
+    externalWorld: o.externalWorld ?? (() => null),
     playing: false,
     instances: new Map(),
     failedSystems: new Set(),
@@ -333,6 +342,22 @@ function createEntityView(r: ScriptRunner, st: ViewState): EntityView {
   });
 }
 
+/** SA06: `ctx.worldMatrix`: the entity's world matrix now (patch included, parents folded in). */
+function worldMatrixOf(r: ScriptRunner, ref: EntityRef): Float64Array | null {
+  const walk = (id: string, depth: number): Float64Array | null => {
+    const ext = r.externalWorld(id);
+    if (ext) return mat4dOf(ext);
+    const e = r.byId.get(id);
+    if (!e) return null;
+    const local = mat4dOf(localMatrix(effectiveEntity(e, r.overrides.patch).transform));
+    if (e.parent === null || depth > r.byId.size) return local;
+    const parent = walk(e.parent, depth + 1);
+    return parent ? multiplyPose(parent, local) : local;
+  };
+  const id = idOf(ref);
+  return typeof id === 'string' ? walk(id, 0) : null;
+}
+
 const instanceKey = (entity: string, item: ComponentItem): string =>
   `${entity}\u0000${item.id}\u0000${item.type}`;
 
@@ -384,6 +409,7 @@ function makeCtx(r: ScriptRunner, scene: Scene, f: RunnerFrame): ScriptContext {
       for (const e of r.byId.values()) if (e.parent === id) out.push(entityViewOf(r, e));
       return out;
     },
+    worldMatrix: (e) => worldMatrixOf(r, e),
     time: f.time,
     dt: f.dt,
     fixedDt: f.fixedDt,
