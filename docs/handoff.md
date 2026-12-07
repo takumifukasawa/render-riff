@@ -32,7 +32,7 @@
 ## 未確定事項（人間の判断待ち）
 
 - タスク管理を GitHub issue と `.harness/state/stages.json` のどちらを正にするか（Orca のワークフローに載せる案。ユーザー検討中、2026-12-05）。決めたら decision に書く。公開文の検査は必須: leak-audit の `gh` 投稿 hook を `~/.claude-personal/settings.json` の PreToolUse に接続済み（2026-12-06）。
-- `tasks.json`（Orca のタスクのテストデータ、未追跡）の扱いは保留（ユーザー 2026-12-06）。それまで `.git/info/exclude` でローカルに無視する（未追跡ファイルがあると `--full` の push 用の記録が残らないため）。決まったら exclude の行を外す。
+- `.task-board/tasks.json`（Orca のタスクボードのデータ）は追跡したままにする（ユーザー 2026-12-07。SA07 の commit 89d9da9 で入り、push 済み）。中身はコミット時と push 時の leak-audit が見る。ルートの `tasks.json`（未追跡）は `.git/info/exclude` でローカルに無視したまま。
 
 - native wgpu（Q155 / Q157）は別セッションで扱うので、このリポジトリの handoff では追わない（2026-12-04 ユーザー）。
 
