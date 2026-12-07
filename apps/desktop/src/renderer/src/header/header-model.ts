@@ -109,7 +109,7 @@ export function scriptsChip(
   if (!s) return null;
   if (s.changed)
     return {
-      text: 'Scripts: changed: Restart to apply',
+      text: 'Scripts changed: Restart to apply',
       tone: 'warn',
       detail: 'a script was saved during Play; it runs from the next Restart or Play',
     };
@@ -117,7 +117,7 @@ export function scriptsChip(
   if (n === 0) return null;
   const first = s.diagnostics[0]!;
   return {
-    text: `Scripts: ${n} error${n === 1 ? '' : 's'}`,
+    text: `Script errors: ${n}`,
     tone: 'error',
     detail: `${first.file}${first.line !== null ? `:${first.line}` : ''} ${first.message}`,
   };

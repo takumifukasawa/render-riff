@@ -232,11 +232,11 @@ describe('scriptsChip (SB02)', () => {
     expect(scriptsChip(null)).toBeNull();
     expect(scriptsChip({ changed: false, diagnostics: [] })).toBeNull();
     expect(scriptsChip({ changed: true, diagnostics: [d] })).toMatchObject({
-      text: 'Scripts: changed: Restart to apply',
+      text: 'Scripts changed: Restart to apply',
       tone: 'warn',
     });
     expect(scriptsChip({ changed: false, diagnostics: [d, d] })).toEqual({
-      text: 'Scripts: 2 errors',
+      text: 'Script errors: 2',
       tone: 'error',
       detail: 'scripts/a.ts:2 syntax error: x',
     });

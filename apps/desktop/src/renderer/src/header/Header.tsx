@@ -139,7 +139,7 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
   const { status: capture, recordings } = useSource();
   const placement = usePlacement();
   const midi = useEngineEvent('midi.state');
-  // SB02: "Scripts: changed: Restart to apply" / load errors (only when there is something)
+  // SB02: "Scripts changed: Restart to apply" / load errors (only when there is something)
   const scripts = scriptsChip(useEngineEvent('scripts.state'));
   const live = useEngineEvent('hud.tick')?.engine;
   const hud = hudOverride ?? live;
