@@ -49,6 +49,8 @@ export type RegisterModuleOptions = {
   enabled?: boolean;
 };
 export declare function createModuleRegistry(): ModuleRegistry;
+/** SB05b: a module that ships with the app (only those may use a reserved name). */
+export declare const isBuiltinModuleName: (name: string) => boolean;
 /**
  * Registers a batch (any order; dependencies may be inside the batch or already registered).
  * All or nothing: throws on a duplicate name, a reserved name without `builtin`, an unknown
