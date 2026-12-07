@@ -14,6 +14,7 @@ import {
   scriptDiagnostics,
   scriptLoadDiagnostics,
 } from '../../scripts/script-errors';
+import { NO_MAIN_STATUS, scriptsStatusOf } from '../../scripts/script-status';
 import { getAppSelection } from '../../selection/selection';
 import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
 import { apiLog, consoleRead } from './console';
@@ -57,6 +58,11 @@ export function registerEditorDocumentHandlers(reg: ApiHandlerRegistry): void {
         ...scriptDiagnostics(getScriptErrors(), root),
       ],
     };
+  });
+  // SB06: where the project scripts stand (main's trust / gate + the output's last load)
+  registerApiHandler(reg, 'scripts.status', async () => {
+    const main = (await window.api?.scriptTools?.status().catch(() => null)) ?? NO_MAIN_STATUS;
+    return scriptsStatusOf(main, latestEvent('scripts.state'), getScriptErrors());
   });
   registerApiHandler(reg, DOCUMENT_INTERNAL.apiLog, (p) => apiLog(getConsoleLog(), p));
 }
