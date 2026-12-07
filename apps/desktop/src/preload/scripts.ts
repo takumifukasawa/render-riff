@@ -2,6 +2,7 @@ import type { IpcRenderer } from 'electron';
 import { CHANNELS } from '../shared/channels';
 import type { ScriptsApi } from '../shared/preload-api';
 import type { ScriptModulesInfo, ScriptsBegin } from '../shared/scripts';
+import type { ScriptToolsApi, ScriptsMainStatus } from '../shared/script-tools';
 import type { ScriptLoadPurpose, ScriptTrustApi, ScriptTrustAsk } from '../shared/script-safety';
 
 /** SB02: the output window's side of the project scripts loader (main/scripts-ipc.ts). */
@@ -50,5 +51,13 @@ export function createScriptTrustApi(ipc: IpcRenderer): ScriptTrustApi {
         allow: a.allow,
         remember: a.remember,
       }) as Promise<void>,
+  };
+}
+
+/** SB06: the editor's `scripts.status` (main's half) and "Open in editor" (main/scripts-ipc.ts). */
+export function createScriptToolsApi(ipc: IpcRenderer): ScriptToolsApi {
+  return {
+    status: () => ipc.invoke(CHANNELS.scriptsStatus) as Promise<ScriptsMainStatus>,
+    open: (file) => ipc.invoke(CHANNELS.scriptsOpen, { file }) as Promise<boolean>,
   };
 }

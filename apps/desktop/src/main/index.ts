@@ -55,6 +55,7 @@ import {
   watchdogMsFromEnv,
   type ScriptSafety,
 } from './scripts-ipc';
+import { scriptOpenHost } from './script-open-host';
 import { createScriptGate, readTrustStore } from './script-safety';
 import { smokeScript } from './script-transform';
 import { createProjectTypes, refreshProjectTypes, smokeTypes } from './script-types';
@@ -449,6 +450,7 @@ void app.whenReady().then(async () => {
       trustAll: trustAllFromEnv(process.env, app.isPackaged),
       ...(watchdogMs !== undefined ? { watchdogMs } : {}),
     },
+    scriptOpenHost(),
   ).safety;
   createWindows();
   // macOS: clicking the Dock icon brings back a closed editor / output window

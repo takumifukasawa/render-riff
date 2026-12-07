@@ -150,4 +150,10 @@ export const CHANNELS = {
   scriptsTrustSettled: 'scripts:trust-settled',
   scriptsTrustPending: 'scripts:trust-pending',
   scriptsTrustAnswer: 'scripts:trust-answer',
+  /**
+   * SB06: editor -> main (invoke): `scripts:status` (trust / gate / has scripts, for
+   * `scripts.status`) and `scripts:open` ({file}: open a project script in the default app).
+   */
+  scriptsStatus: 'scripts:status',
+  scriptsOpen: 'scripts:open',
 } as const;

@@ -15,6 +15,7 @@ import type { CompileRequest, CompileResponse } from './compiler-protocol';
 import type { LastGood, LastGoodParam } from './last-good';
 import type { ScriptModulesInfo, ScriptsBegin } from './scripts';
 import type { ScriptLoadPurpose, ScriptTrustApi } from './script-safety';
+import type { ScriptToolsApi } from './script-tools';
 import type { PlacementSettings, PlacementState } from './output-placement';
 import type { PlaySettings } from './play-settings';
 import type {
@@ -361,6 +362,8 @@ export interface PreloadApi {
   scripts?: ScriptsApi;
   /** Editor window only (SB05): the scripts' trust prompt. */
   scriptTrust?: ScriptTrustApi;
+  /** Editor window only (SB06): `scripts.status` and Open in editor. */
+  scriptTools?: ScriptToolsApi;
 }
 
 /** SB02 (decision 0022 E): the output window's side of the project scripts loader. */

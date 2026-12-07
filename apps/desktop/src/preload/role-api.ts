@@ -17,6 +17,7 @@ export function apiForRole(role: AppRole, full: PreloadApi): PreloadApi {
     delete output.project; // the editor owns opening / switching projects (PJ02)
     delete output.chrome; // the editor's own title bar (UI04)
     delete output.scriptTrust; // SB05: the editor shows the trust prompt
+    delete output.scriptTools; // SB06: the editor's status / Open in editor
     return output;
   }
   const editor = { ...full };

@@ -58,6 +58,7 @@ export const OUTPUT_POWERS = {
   control: 'Answer the external API’s calls routed to the output window',
   scripts: 'Load the project’s scripts/ folder',
   scriptTrust: null,
+  scriptTools: null,
 } as const satisfies Record<keyof PreloadApi, string | null>;
 
 /** The page itself (not the preload): what any code in the output window can use. */

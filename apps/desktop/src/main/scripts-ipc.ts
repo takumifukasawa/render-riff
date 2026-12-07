@@ -21,7 +21,9 @@ import {
   type ScriptLoadPurpose,
   type ScriptTrustAsk,
 } from '../shared/script-safety';
+import { isScriptOpenRequest, type ScriptsMainStatus } from '../shared/script-tools';
 import { guardedHandle, guardedOn } from './ipc-guard';
+import { openScriptFile } from './script-open';
 import { syncProjectTypes, takeTypesNotes, type ProjectTypes } from './script-types';
 import {
   beginScripts,
@@ -183,6 +185,8 @@ export function installScripts(
   log: (line: string) => void,
   types?: ProjectTypes,
   safety?: ScriptSafetyDeps,
+  /** SB06: hands a project script to the OS's default app (e2e builds record the path). */
+  openFile?: (abs: string) => Promise<void> | void,
 ): { server: ScriptServer; dispose: () => void; safety: ScriptSafety | null } {
   const server = createScriptServer(root);
   protocol.handle(SCRIPT_SCHEME, (req) => {
@@ -214,6 +218,29 @@ export function installScripts(
     },
     ['output'],
   );
+  // SB06: `scripts.status`' main half, and Open in editor (the path closed to <project>/scripts)
+  guardedHandle(
+    ipcMain,
+    CHANNELS.scriptsStatus,
+    async (): Promise<ScriptsMainStatus> => {
+      const hasScripts = (await listScriptFiles(root())).length > 0;
+      return control
+        ? { hasScripts, ...(await control.status()) }
+        : { hasScripts, trust: 'env', gate: { stopped: false, reason: null, until: null } };
+    },
+    ['editor'],
+  );
+  guardedHandle(
+    ipcMain,
+    CHANNELS.scriptsOpen,
+    async (_e, req: unknown): Promise<boolean> => {
+      if (!openFile || !isScriptOpenRequest(req)) return false;
+      const ok = await openScriptFile(root(), req.file, openFile);
+      if (!ok) log(`[scripts] open in editor refused: ${req.file}`);
+      return ok;
+    },
+    ['editor'],
+  );
   const dispose = watchScripts(root(), () => notifyChanged(output));
   return { server, dispose, safety: control?.safety ?? null };
 }
@@ -239,6 +266,7 @@ function createSafety(
   safety: ScriptSafety;
   admit: (purpose: ScriptLoadPurpose) => Promise<string | null>;
   began: () => void;
+  status: () => Promise<Pick<ScriptsMainStatus, 'trust' | 'gate'>>;
 } {
   const { gate, trust } = d;
   let killing = false;
@@ -353,6 +381,23 @@ function createSafety(
   return {
     safety,
     admit,
+    // SB06: trust of this project and the gate, for `scripts.status`
+    status: async () => {
+      const stop = gate.stopped;
+      const trusted = trustOf(trust, await projectKey(root()));
+      return {
+        trust: d.trustAll
+          ? 'env'
+          : pending
+            ? 'asking'
+            : trusted === 'allow'
+              ? 'allowed'
+              : trusted === 'deny'
+                ? 'denied'
+                : 'unasked',
+        gate: { stopped: stop !== null, reason: stop?.reason ?? null, until: stop?.until ?? null },
+      };
+    },
     // a load began: its top-level code runs now (the next heartbeat says more)
     began: () => {
       gate.live = true;
