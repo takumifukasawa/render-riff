@@ -8,9 +8,12 @@
 //  - Stop: onDisable / onDestroy once, then nothing runs.
 // SA04 (decision 0022 C): script writes go to the output-local override patch.
 //  - A built-in test component (`testMover`) moves a mesh in Play: the output renders the
-//    effective pose (the mesh pass's packed instances) while the authored scene is unchanged; the
-//    inspector shows "Driven by script"; a Play-time edit of the authored pose loses to the
-//    script; Stop restores the authored pose.
+//    effective pose (the mesh pass's packed instances) while the authored scene is unchanged;
+//    Stop restores the authored pose.
+//  - SA04b (decision 0023): in Play the driven field is read-only: the inspector shows "Driven by
+//    script" (value "position") and the effective position, read-only, the rotation editable;
+//    the Scene view draws no ghost, its gizmo sits on the effective pose and the Move tool is
+//    locked ("Driven by script: position") in both windows.
 import type { Page } from '@playwright/test';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRiffStage3 typing
@@ -148,6 +151,18 @@ test('a script moves a mesh in Play through the override patch; Stop restores th
   await editor.getByTestId('hierarchy-row-sa04-cube').click();
   await expect(editor.getByTestId('inspector-section-entity-transform')).toBeVisible();
   await expect(editor.getByTestId('inspector-script-driven')).toHaveCount(0);
+  await activateTab(editor, 'Scene view');
+  await expect
+    .poll(() => editor.getByTestId('scene-view').getAttribute('data-status'), { timeout: 30_000 })
+    .toBe('live');
+  const gizmo = () => editor.evaluate(() => window.__renderRiffSceneTab!.gizmo());
+  const outputGizmo = async () =>
+    (await hook.page.evaluate(() => window.__renderRiffTest!.sceneTab!.stats().parts))?.gizmo ??
+    null;
+  await expect.poll(async () => (await gizmo()).target).toBe('sa04-cube');
+  expect((await gizmo()).locked).toBeNull();
+  const posY = editor.getByTestId('inspector-transform-position-y');
+  await expect(posY).not.toHaveAttribute('aria-disabled', 'true');
 
   // Play: the mover writes start pose + offset; the mirror's authored pose is unchanged
   await editor.getByTestId('header-play').click();
@@ -160,20 +175,47 @@ test('a script moves a mesh in Play through the override patch; Stop restores th
           ?.transform.t ?? null,
     );
   expect(await authored()).toEqual([0, 0.5, 0]);
+  // the inspector: "Driven by script" once, the effective position read-only, rotation editable
   const driven = editor.getByTestId('inspector-script-driven');
-  await expect(driven).toHaveText('Driven by script: position', { timeout: 10_000 });
-
-  // a Play-time edit of the authored pose (what a gizmo drag sends) loses to the script
-  await apply(editor, [
-    { op: 'set', id: 'sa04-cube', path: ['transform', 't'], value: [2, 0.5, 0] },
-  ]);
-  await expect.poll(authored).toEqual([2, 0.5, 0]);
+  await expect(driven).toHaveText('position', { timeout: 10_000 });
+  await expect(posY).toHaveAttribute('aria-disabled', 'true');
+  await expect(posY).toHaveAttribute('aria-valuenow', '1.5', { timeout: 10_000 });
+  await expect(editor.getByTestId('inspector-transform-rotation-y')).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  // the Scene view (Play brought the Game view to the front of its group): no ghost, the Move
+  // tool locked, the gizmo on the effective pose (both windows)
+  await activateTab(editor, 'Scene view');
+  await expect
+    .poll(() => editor.getByTestId('scene-view').getAttribute('data-status'), { timeout: 30_000 })
+    .toBe('live');
+  await expect.poll(async () => (await gizmo()).locked).toBe('Driven by script: position');
+  expect((await gizmo()).ghost).toBe(false);
+  // (the default Main Camera's Orbit keeps its C403 behaviour ghost; the cube has none)
+  expect(
+    Object.keys(await editor.evaluate(() => window.__renderRiffSceneTab!.ghostIcons())),
+  ).not.toContain('sa04-cube');
+  await expect
+    .poll(async () => (await outputGizmo())?.locked ?? null)
+    .toBe('Driven by script: position');
+  const og = (await outputGizmo())!;
+  expect(og.ghost).toBe(false);
+  expect(og.origin.map((v) => +v.toFixed(4) + 0)).toEqual([0, 1.5, 0]);
+  expect(
+    (await hook.page.evaluate(() => window.__renderRiffTest!.sceneTab!.stats().parts))!.ghosts,
+  ).not.toContain('sa04-cube');
   await hook.waitFrames(10);
   expect(await meshCentre(hook)).toEqual([0, 1.5, 0]);
+  expect(await authored()).toEqual([0, 0.5, 0]);
 
-  // Stop: the patch and the Play edit are gone, the authored pose renders again
+  // Stop: the patch is gone, the authored pose renders again and is editable
   await editor.getByTestId('header-stop').click();
   await expect.poll(() => outputPlaying(hook)).toBe(false);
   await expect.poll(() => meshCentre(hook), { timeout: 10_000 }).toEqual([0, 0.5, 0]);
   await expect(driven).toHaveCount(0);
+  await expect(posY).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(posY).toHaveAttribute('aria-valuenow', '0.5');
+  await expect.poll(async () => (await gizmo()).locked).toBeNull();
+  expect(await authored()).toEqual([0, 0.5, 0]);
 });
