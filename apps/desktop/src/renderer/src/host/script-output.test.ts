@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  coreModule,
   createModuleRegistry,
   defineComponent,
   defineModule,
   prop,
   registerModule,
+  registerModules,
   type Entity,
   type Scene,
 } from '@render-riff/scene';
@@ -52,6 +54,7 @@ function setup(o: { safe?: () => boolean } = {}) {
     onDestroy: () => void calls.push('destroy'),
   });
   const registry = createModuleRegistry();
+  registerModules(registry, [coreModule], { builtin: true, alwaysOn: true });
   registerModule(registry, defineModule({ name: 'project', components: [Spin] }));
   let client: HostClient | null = null;
   const removed = vi.fn();
@@ -486,6 +489,46 @@ describe('SB02 project script loads', () => {
   });
 });
 
+describe('SB05b Panic Safe stops only the project scripts', () => {
+  it('a project component is torn down (its fields dropped) while a built-in Orbit keeps writing', () => {
+    let safe = false;
+    const t = setup({ safe: () => safe });
+    const two = (): Scene => {
+      const s = scene([{ id: 'c', type: 'spin', data: { speed: 3 } }]);
+      s.entities.push({
+        ...s.entities[0]!,
+        id: 'cam',
+        name: 'Cam',
+        components: [{ id: 'orb', type: 'orbit', data: {} }],
+      });
+      return s;
+    };
+    t.setScene(two());
+    t.out.setPlaying(true);
+    t.frame({ time: 1 });
+    expect(Object.keys(t.out.patch()).sort()).toEqual(['cam', 'e']);
+
+    safe = true;
+    t.frame({ time: 2 });
+    expect(t.calls).toEqual(['update 3 t=1', 'destroy']);
+    expect(Object.keys(t.out.patch())).toEqual(['cam']); // Orbit still drives the camera
+    expect(t.out.status().instances.map((i) => i.type)).toEqual(['orbit']);
+    expect(t.out.held()).toBe(true);
+    t.frame({ time: 3, dt: 0.5 });
+    expect(t.out.status().instances.map((i) => i.state)).toEqual(['enabled']);
+    expect(t.out.patch().cam).toBeDefined();
+
+    // Safe back off: the project scripts stay stopped; Restart brings them back
+    safe = false;
+    t.frame({ time: 4 });
+    expect(t.calls).toHaveLength(2);
+    t.out.restart();
+    t.frame({ time: 5 });
+    expect(t.calls.at(-1)).toBe('update 3 t=5');
+    expect(t.out.held()).toBe(false);
+  });
+});
+
 describe('SB05 Panic Safe stops the scripts', () => {
   it('turning Safe on tears every instance down and runs no frame until a Play / Restart with Safe off', () => {
     let safe = false;
@@ -505,7 +548,7 @@ describe('SB05 Panic Safe stops the scripts', () => {
     expect(t.out.held()).toBe(true);
     expect(t.out.running()).toBe(false);
     expect(t.out.status().instances).toEqual([]);
-    expect(t.logged.join('\n')).toMatch(/Panic Safe: the scripts are stopped/);
+    expect(t.logged.join('\n')).toMatch(/Panic Safe: the project scripts are stopped/);
 
     // leaving Safe does not start them by itself
     safe = false;

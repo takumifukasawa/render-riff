@@ -102,6 +102,7 @@ const READ_ONLY_NAMES: ReadonlySet<string> = new Set([
   'rr.status',
   'console.read',
   'diagnostics.get',
+  'scripts.status',
   'capture',
 ]);
 

@@ -239,6 +239,7 @@ describe('isReadOnlyMethod', () => {
         'rr.hello',
         'rr.status',
         'scene.get',
+        'scripts.status',
         'selection.get',
       ].sort(),
     );

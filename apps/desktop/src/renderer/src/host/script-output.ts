@@ -23,6 +23,7 @@ import {
   effectiveScriptRunner,
   execScriptRunner,
   overrideFields,
+  holdProjectScriptRunner,
   restartScriptRunner,
   setPlayingScriptRunner,
   statusScriptRunner,
@@ -72,8 +73,9 @@ export type ScriptOutputDeps = {
   reload?: (purpose: ScriptLoadPurpose) => Promise<void>;
   /**
    * SB05: Panic Safe is on (`panic.mode` bypass). Checked every frame: turning it on stops the
-   * scripts (every instance torn down, the override patch dropped, no frame runs) until the next
-   * Play / Restart made while it is off.
+   * project's scripts (SB05b: only the non built-in modules' instances and systems: torn down,
+   * their override fields dropped, no frame runs for them; the built-in Orbit / Follow keep
+   * running) until the next Play / Restart made while it is off.
    */
   safe?: () => boolean;
   /** SB02: where a thrown value came from in a project script (source line / col), or null. */
@@ -89,9 +91,9 @@ export type ScriptOutput = {
   /** SB05: `press` = the user's Play / Restart (default true); false = a re-link's resend. */
   setPlaying(playing: boolean, press?: boolean): void;
   restart(): void;
-  /** SB05: Panic Safe stopped the scripts (until the next Play / Restart). */
+  /** SB05: Panic Safe stopped the project's scripts (until the next Play / Restart). */
   held(): boolean;
-  /** SB05: the runner runs the scripts now (playing, not stopped by Panic Safe). */
+  /** SB05: the runner runs the project's scripts now (playing, not stopped by Panic Safe). */
   running(): boolean;
   /** SB02: a Play / Restart load is pending (the runner waits for it). */
   loading(): boolean;
@@ -255,26 +257,28 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     sendOverrides(false);
     sendValues(false);
   };
-  // SB05: Panic Safe stopped the scripts (cleared by a Play / Restart made while Safe is off)
+  // SB05: Panic Safe stopped the project's scripts (cleared by a Play / Restart made while Safe
+  // is off). SB05b: the runner tears the project instances down on its next frame (their fields
+  // leave the patch, like Stop); the built-in components and systems are untouched.
   let held = false;
   const hold = () => {
     held = true;
-    restartScriptRunner(runner); // every instance torn down, the override patch dropped
-    keep.clear();
+    holdProjectScriptRunner(runner, true);
     if (runner.playing)
       logError(
-        '[scripts] Panic Safe: the scripts are stopped. Play or Restart (with Safe off) runs them again.',
+        '[scripts] Panic Safe: the project scripts are stopped. Play or Restart (with Safe off) runs them again.',
       );
   };
   const release = () => {
     held = false;
+    holdProjectScriptRunner(runner, false);
   };
   const remove = d.addClient({
     order: SCRIPT_CLIENT_ORDER,
     frame: (f) => {
       if (!held && d.safe?.()) hold();
       const scene = d.scene();
-      if (scene && !gated && !held) execScriptRunner(runner, scene, f);
+      if (scene && !gated) execScriptRunner(runner, scene, f);
       sendAll();
     },
   });

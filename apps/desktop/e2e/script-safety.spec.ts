@@ -3,7 +3,8 @@
 //    the first load, listing what a script can do; "Don't Run" loads no scripts (the component is
 //    Missing, the Console and diagnostics.get say why, the answer is kept in userData);
 //    File > Run Project Scripts asks again and "Trust and Run" loads them.
-//  - Panic Safe stops the scripts (no instance, the plain scene) until a Restart with Safe off.
+//  - Panic Safe stops the project scripts (no instance, the plain scene; SB05b: the built-in Orbit
+//    keeps running) until a Restart with Safe off.
 //  - Watchdog (RENDER_RIFF_SCRIPT_WATCHDOG_MS=3000): a component that never returns hangs the
 //    output in Play; main reloads it without scripts, the editor keeps answering, the Console and
 //    the reloaded output say why, and the re-linked Play runs no script (fresh, nothing carried).
@@ -185,6 +186,18 @@ test('Panic Safe stops the scripts; the watchdog reloads a hung output without t
     hook.page.evaluate(
       () => window.__renderRiffTest!.scripts!.patch()['sb05-spin']?.transform?.t?.[1] ?? null,
     );
+  // SB05b: the built-in Orbit's pose (its patch entry) and the project instances now
+  const orbitPose = () =>
+    hook.page.evaluate(
+      () => window.__renderRiffTest!.scripts!.patch()['sb05-orbit']?.transform?.t ?? null,
+    );
+  const instanceTypes = () =>
+    hook.page.evaluate(() =>
+      window
+        .__renderRiffTest!.scripts!.status()
+        .instances.map((i) => i.type)
+        .sort(),
+    );
   try {
     await expect
       .poll(() => editor.evaluate(() => window.__renderRiffTest!.scene?.state()?.origin ?? null), {
@@ -199,25 +212,40 @@ test('Panic Safe stops the scripts; the watchdog reloads a hung output without t
         { timeout: 30_000 },
       )
       .toBe(2);
-    await addEntities(hook, [entity('sb05-spin', 'spin')]);
+    await addEntities(hook, [
+      entity('sb05-spin', 'spin'),
+      entity('sb05-orbit', 'orbit', { target: null, distance: 4, yaw: 0, pitch: 0, lag: 0 }),
+    ]);
 
     // Play: spin runs
     await editor.getByTestId('header-play').click();
     await expect.poll(spinY, { timeout: 20_000 }).toBe(1);
 
-    // Panic Safe: every instance stopped, the plain scene
+    await expect.poll(orbitPose, { timeout: 20_000 }).not.toBeNull();
+    expect(await instanceTypes()).toContain('spin');
+
+    // Panic Safe (SB05b): the project's instance is stopped (the plain scene for it), the
+    // built-in Orbit keeps driving its entity
     await editor.getByTestId('panic-bypass').click();
-    await expect
-      .poll(() => hook.page.evaluate(() => window.__renderRiffTest!.scripts!.status().instances))
-      .toEqual([]);
+    await expect.poll(async () => (await instanceTypes()).includes('spin')).toBe(false);
+    expect(await instanceTypes()).toContain('orbit');
     expect(await spinY()).toBeNull();
-    expect(hook.consoleLog.join('\n')).toContain('Panic Safe: the scripts are stopped');
+    expect(await orbitPose()).not.toBeNull();
+    await hook.waitFrames(10);
+    expect(await orbitPose()).not.toBeNull(); // still driven after more frames
+    expect(
+      (await hook.page.evaluate(() => window.__renderRiffTest!.scripts!.status())).instances.every(
+        (i) => i.state === 'enabled',
+      ),
+    ).toBe(true);
+    expect(hook.consoleLog.join('\n')).toContain('Panic Safe: the project scripts are stopped');
     // Safe off alone does not start them; Restart does
     await editor.getByTestId('panic-bypass').click();
     await hook.waitFrames(10);
     expect(await spinY()).toBeNull();
     await editor.getByTestId('header-restart').click();
     await expect.poll(spinY, { timeout: 20_000 }).toBe(1);
+    expect(await instanceTypes()).toContain('spin');
     await editor.getByTestId('header-stop').click();
 
     // a component that never returns: Play hangs the output
@@ -248,7 +276,7 @@ test('Panic Safe stops the scripts; the watchdog reloads a hung output without t
       .toContainEqual(
         expect.objectContaining({ message: expect.stringContaining('stopped answering') }),
       );
-    // the re-linked Play runs no script, nothing carried over (a fresh page, no patch)
+    // the re-linked Play runs no script, nothing carried over (a fresh page: no project script's patch; the built-in Orbit runs)
     await expect
       .poll(() => outputEval<boolean>(hook, 'window.__renderRiffTest?.play?.playing() ?? null'), {
         timeout: 30_000,
@@ -258,7 +286,7 @@ test('Panic Safe stops the scripts; the watchdog reloads a hung output without t
     expect(
       await outputEval(
         hook,
-        "Object.keys(window.__renderRiffTest.scripts.patch()).filter((k) => k.startsWith('sb05'))",
+        "Object.keys(window.__renderRiffTest.scripts.patch()).filter((k) => k === 'sb05-spin' || k === 'sb05-hang')",
       ),
     ).toEqual([]);
     expect(
