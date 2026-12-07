@@ -24,8 +24,10 @@
  *   `props` object per instance (no new keys; read tuples are frozen copies).
  * - SA05c: writing another component's props (`spin.props.speed = 2`, also a non-script
  *   component's data view and `ctx.write(e, ['components', id, 'data', key], v)`) goes to the patch,
- *   checked against the prop schema (`propWriteValue`). A component's own props are its authored
- *   inputs (decision 0022 C): writing them from its own hooks throws.
+ *   checked against the prop schema (`propWriteValue`). SB00: a component writes its own props
+ *   the same way (`self.props.x = v`, owner = that instance; decision 0022 C, as in Unity / UE).
+ * - SB00: `self.state` = the object `state()` of the definition returned when the instance was
+ *   created (`{}` without one); one per instance, dropped with it (Stop / Restart / destroy).
  * - SA05 access API (`ctx.getComponent / getComponents / findEntity / getChildren`): entity views
  *   (`EntityView`, one per id, kept while the entity exists) read live (authored entity of the
  *   frame + the patch as it is now) and write through `ctx.write`'s primitive; component lookups
@@ -52,7 +54,6 @@ import { activeModules, moduleRegistry, type ModuleRegistry, type SystemDef } fr
 import {
   clearOverrides,
   createOverrides,
-  overrideWriteError,
   dropOwnerOverrides,
   effective,
   effectiveEntity,
@@ -129,6 +130,8 @@ type MutableSelf = {
   type: string;
   entity: EntityView;
   props: Readonly<Record<string, unknown>>;
+  /** SB00: the private per-instance state. */
+  state: object;
 };
 
 /** SA05: one entity view and the authored entity it reads (updated every frame). */
@@ -262,11 +265,6 @@ function writeScriptRunner(
   if (!e) throw new Error(`ctx.write: no entity ${String(id)} in the scene`);
   if (path[0] === 'components') {
     const item = e.components.find((c) => c.id === path[1]);
-    // SA05c: a component's own props are its authored inputs (decision 0022 C)
-    if (item && r.owner === instanceKey(e.id, item))
-      throw overrideWriteError(
-        `${item.type}: a component cannot write its own props (they are its authored inputs, read every frame; keep state in a variable)`,
-      );
     const def = item ? r.defs.get(item.type) : undefined;
     if (def) {
       const schema = def.props as PropsSchema;
@@ -614,7 +612,14 @@ function syncInstances(
       inst = {
         key: w.key,
         def: w.def,
-        self: { id: w.item.id, type: w.item.type, entity: entityViewOf(r, w.entity), props: {} },
+        self: {
+          id: w.item.id,
+          type: w.item.type,
+          entity: entityViewOf(r, w.entity),
+          props: {},
+          // SB00: private state, one object per instance (dropped with it)
+          state: w.def.state ? w.def.state() : {},
+        },
         state: 'disabled',
         awake: false,
         started: false,

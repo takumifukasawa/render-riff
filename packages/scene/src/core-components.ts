@@ -19,7 +19,7 @@
  *   another mover later in scene order sees that one a frame late.
  * - A disabled instance stops writing and keeps its last pose (0022 B, disabled-keeps-writes).
  *
- * State (the lag's previous values) lives with the instance object: Stop / Restart start fresh.
+ * State (the lag's previous values) lives in the component's `state` (SB00): Stop / Restart start fresh.
  */
 import { DEFAULT_ORBIT, FOLLOW_COMPONENT, IPHONE_CAMERA_ACTOR, ORBIT_COMPONENT } from './cameras';
 import { componentEnabled } from './hierarchy';
@@ -33,13 +33,7 @@ import {
   multiplyPose,
   slerpQuat,
 } from './pose';
-import {
-  defineComponent,
-  prop,
-  type ComponentSelf,
-  type EntityView,
-  type ScriptContext,
-} from './script';
+import { defineComponent, prop, type EntityView, type ScriptContext } from './script';
 import { Entity, type Quat, type Vec3 } from './types';
 
 const ORBIT_MIN_PITCH = -85;
@@ -95,10 +89,10 @@ function writeWorldPose(ctx: ScriptContext, entity: EntityView, world: Float64Ar
 const drivenElsewhere = (e: EntityView): boolean => e.actor.type === IPHONE_CAMERA_ACTOR;
 
 type OrbitState = { yaw: number; pitch: number; distance: number; pivot: Vec3 };
-const orbitStates = new WeakMap<object, OrbitState>();
 
 export const Orbit = defineComponent({
   id: ORBIT_COMPONENT,
+  state: (): { smoothed: OrbitState | null } => ({ smoothed: null }),
   props: {
     target: prop.ref(Entity, { hint: 'What to orbit around (none: the world origin)' }),
     distance: prop.number({
@@ -126,7 +120,7 @@ export const Orbit = defineComponent({
       pitch: clamp(p.pitch, ORBIT_MIN_PITCH, ORBIT_MAX_PITCH),
       distance: clamp(p.distance, ORBIT_MIN_DISTANCE, ORBIT_MAX_DISTANCE),
     };
-    const prev = orbitStates.get(self);
+    const prev = self.state.smoothed;
     const a = prev ? smoothing(p.lag, ctx.dt) : 1;
     const st: OrbitState = prev
       ? {
@@ -141,7 +135,7 @@ export const Orbit = defineComponent({
           ],
         }
       : { ...want, pivot };
-    orbitStates.set(self, st);
+    self.state.smoothed = st;
     const y = st.yaw * DEG;
     const pi = st.pitch * DEG;
     const eye: Vec3 = [
@@ -159,9 +153,8 @@ type FollowState = {
   position?: Vec3;
   rotation?: Quat;
 };
-const followStates = new WeakMap<object, FollowState>();
 
-const ownOffset = (self: ComponentSelf): Float64Array =>
+const ownOffset = (self: { readonly entity: EntityView }): Float64Array =>
   mat4dOf(
     localMatrix({
       t: self.entity.transform.t,
@@ -172,13 +165,14 @@ const ownOffset = (self: ComponentSelf): Float64Array =>
 
 export const Follow = defineComponent({
   id: FOLLOW_COMPONENT,
+  state: (): { follow: FollowState | null } => ({ follow: null }),
   props: {
     target: prop.ref(Entity, { hint: 'What to follow' }),
     positionLag: prop.number({ default: 0, min: 0, hint: 'Smoothing seconds' }),
     rotationLag: prop.number({ default: 0, min: 0, hint: 'Smoothing seconds' }),
   },
   start(self) {
-    followStates.set(self, { offset: ownOffset(self) });
+    self.state.follow = { offset: ownOffset(self) };
   },
   lateUpdate(self, ctx) {
     const e = self.entity;
@@ -189,8 +183,7 @@ export const Follow = defineComponent({
     if (!target || leadsBack(ctx, target.id, e.id)) return;
     const tw = ctx.worldMatrix(target);
     if (!tw) return;
-    const st = followStates.get(self) ?? { offset: ownOffset(self) };
-    followStates.set(self, st);
+    const st = (self.state.follow ??= { offset: ownOffset(self) });
     const want = decomposeRigid(multiplyPose(tw, st.offset));
     const first = st.position === undefined || st.rotation === undefined;
     const ap = first ? 1 : smoothing(self.props.positionLag, ctx.dt);

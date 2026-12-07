@@ -79,7 +79,7 @@ const Accessor = defineComponent({
       s.id = 'x';
     }
     const own = self.props;
-    // @ts-expect-error a component's own props are its authored inputs (read-only)
+    // SB00: a component's own props are writable (public fields as in Unity / UE)
     own.other = null;
     const ref = self.props.spinner;
     // a ref(<definition>) prop gives a handle with writable props too
@@ -244,6 +244,37 @@ describe('type inference', () => {
     // @ts-expect-error no awake stage (decision 0022 B)
     defineComponent({ id: 'bad2', awake: () => {} });
     expect(true).toBe(true);
+  });
+});
+
+describe('SB00: self.props writable, self.state typed', () => {
+  it('types state from the initialiser; no state gives an empty object', () => {
+    defineComponent({
+      id: 'sb00',
+      props: { speed: prop.number({ default: 1 }) },
+      state: () => ({ n: 0, tag: 'a', last: null as Vec3 | null }),
+      update(self) {
+        expectTypeOf(self.state.n).toEqualTypeOf<number>();
+        expectTypeOf(self.state.last).toEqualTypeOf<Vec3 | null>();
+        self.state.n += 1;
+        self.state.tag = 'b';
+        // @ts-expect-error not the state's type
+        self.state.n = 'x';
+        // @ts-expect-error no such field
+        void self.state.nope;
+        self.props.speed = 2;
+        // @ts-expect-error the prop's type
+        self.props.speed = 'fast';
+      },
+    });
+    defineComponent({
+      id: 'sb00-plain',
+      update(self) {
+        expectTypeOf(self.state).toEqualTypeOf<Record<never, never>>();
+        // @ts-expect-error no state declared
+        void self.state.anything;
+      },
+    });
   });
 });
 

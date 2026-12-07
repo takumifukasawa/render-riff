@@ -154,16 +154,17 @@ export type PropDataValue<P> = P extends NumberProp
     : PropValue<P>;
 
 /**
- * The resolved props a script reads (`self.props`). Read-only: a component's own props are its
- * authored inputs (decision 0022 C; SA05c: writing them throws at run time).
+ * The resolved props a script reads and writes (`self.props`, and the props of another component
+ * reached with `getComponent` / `getComponents` / ref(<definition>)). Public fields as in Unity /
+ * UE (decision 0022 C, SB00): a write goes to the override patch (`components.<id>.data.<key>`,
+ * schema-checked, owned by the writing instance; 0023 applies). A ref prop takes an entity view /
+ * a component (stored as its entity id), an id or null.
  */
-export type Props<P extends PropsSchema> = { readonly [K in keyof P]: PropValue<P[K]> };
-/**
- * SA05c: the props of ANOTHER component (`getComponent` / `getComponents` / ref(<definition>)
- * results): writable, a write goes to the override patch (`components.<id>.data.<key>`). A ref
- * prop takes an entity view / a component (stored as its entity id), an id or null.
- */
-export type PropsWrite<P extends PropsSchema> = { -readonly [K in keyof P]: PropValue<P[K]> };
+export type Props<P extends PropsSchema> = { -readonly [K in keyof P]: PropValue<P[K]> };
+/** SA05c name of the same type, kept for the handles of other components. */
+export type PropsWrite<P extends PropsSchema> = Props<P>;
+/** SB00: the private per-instance state (`state: () => ({...})`); a component without one has `{}`. */
+export type NoState = Record<never, never>;
 /** The component item's stored `data`. */
 export type PropsData<P extends PropsSchema> = { [K in keyof P]: PropDataValue<P[K]> };
 
@@ -257,18 +258,24 @@ export type ScriptContext = {
  * One component instance as its own hooks see it (`self`): the same object for the instance's
  * whole life; `props` read live (the stored data of this frame with the override patch).
  */
-export type ComponentSelf<P extends PropsSchema = PropsSchema> = {
+export type ComponentSelf<P extends PropsSchema = PropsSchema, S extends object = NoState> = {
   /** The component item id (stable within the entity). */
   readonly id: string;
   readonly type: string;
   readonly entity: EntityView;
   readonly props: Props<P>;
+  /**
+   * SB00: the instance's private fields (Unity `private`): created by `state()` when the instance
+   * is created (Play / Restart / added during Play), writable, any values; dropped on Stop /
+   * destroy, never saved, never in the override patch, never in the inspector.
+   */
+  readonly state: S;
 };
 
 /**
  * SA05c: a component instance as OTHER scripts reach it (`getComponent`, `getComponents`,
  * ref(<definition>) props): the same object as its `self` at run time, typed with writable props
- * (`PropsWrite`; a write to its own props from its own hooks throws).
+ * (`PropsWrite`; the private `state` is not part of the handle).
  */
 export type ComponentHandle<P extends PropsSchema = PropsSchema> = {
   readonly id: string;
@@ -277,13 +284,13 @@ export type ComponentHandle<P extends PropsSchema = PropsSchema> = {
   readonly props: PropsWrite<P>;
 };
 
-export type ComponentHook<P extends PropsSchema> = (
-  self: ComponentSelf<P>,
+export type ComponentHook<P extends PropsSchema, S extends object = NoState> = (
+  self: ComponentSelf<P, S>,
   ctx: ScriptContext,
 ) => void;
 /** A function a timeline event track may call (F2). */
-export type ComponentEvent<P extends PropsSchema> = (
-  self: ComponentSelf<P>,
+export type ComponentEvent<P extends PropsSchema, S extends object = NoState> = (
+  self: ComponentSelf<P, S>,
   ctx: ScriptContext,
   arg?: unknown,
 ) => void;
@@ -300,28 +307,33 @@ export const COMPONENT_HOOKS = [
 ] as const;
 export type ComponentHookName = (typeof COMPONENT_HOOKS)[number];
 
-export type ComponentSpec<P extends PropsSchema> = {
+export type ComponentSpec<P extends PropsSchema, S extends object = NoState> = {
   /** The component type id, stored in scenes (not the file name: renaming the file keeps it). */
   id: string;
   props?: P;
-  onEnable?: ComponentHook<P>;
-  start?: ComponentHook<P>;
-  fixedUpdate?: ComponentHook<P>;
-  update?: ComponentHook<P>;
-  lateUpdate?: ComponentHook<P>;
-  onDisable?: ComponentHook<P>;
-  onDestroy?: ComponentHook<P>;
+  /** SB00: creates the private per-instance state (see `ComponentSelf.state`). */
+  state?: () => S;
+  onEnable?: ComponentHook<P, S>;
+  start?: ComponentHook<P, S>;
+  fixedUpdate?: ComponentHook<P, S>;
+  update?: ComponentHook<P, S>;
+  lateUpdate?: ComponentHook<P, S>;
+  onDisable?: ComponentHook<P, S>;
+  onDestroy?: ComponentHook<P, S>;
   /** Reserved for F2: right after the timeline writes values (also while scrubbing in Edit). */
-  onTimeline?: (self: ComponentSelf<P>, t: number) => void;
+  onTimeline?: (self: ComponentSelf<P, S>, t: number) => void;
   /** Reserved for F2: the timeline jumped to `t`. */
-  onSeek?: (self: ComponentSelf<P>, t: number) => void;
+  onSeek?: (self: ComponentSelf<P, S>, t: number) => void;
   /** Functions timeline event tracks call (F2). Stored, not called in F1. */
-  events?: { readonly [name: string]: ComponentEvent<P> };
+  events?: { readonly [name: string]: ComponentEvent<P, S> };
 };
 
-export type ComponentDefinition<P extends PropsSchema = PropsSchema> = Readonly<
-  Omit<ComponentSpec<P>, 'props'> & { kind: 'component'; props: P }
->;
+/** S defaults to any state, so definitions with different state stay assignable. */
+export type ComponentDefinition<
+  P extends PropsSchema = PropsSchema,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
+  S extends object = any,
+> = Readonly<Omit<ComponentSpec<P, S>, 'props'> & { kind: 'component'; props: P }>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any definition, whatever its props
 export type AnyComponentDefinition = ComponentDefinition<any>;
 
@@ -342,9 +354,9 @@ function warnReserved(spec: {
   );
 }
 
-export function defineComponent<const P extends PropsSchema = NoProps>(
-  spec: ComponentSpec<P>,
-): ComponentDefinition<P> {
+export function defineComponent<const P extends PropsSchema = NoProps, S extends object = NoState>(
+  spec: ComponentSpec<P, S>,
+): ComponentDefinition<P, S> {
   if (!isId(spec.id)) throw new Error('defineComponent: id must be a non-empty string');
   warnReserved(spec);
   const props = (spec.props ?? {}) as P;

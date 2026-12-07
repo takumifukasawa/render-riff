@@ -716,20 +716,87 @@ describe('script runner: access API (SA05)', () => {
     expect(seen).toEqual([4, 6, 0.5]);
   });
 
-  it("SA05c: a component's own props are its authored inputs: writing them is refused", () => {
+  it('SB00: a component writes its own props (override patch, read back at once, Stop / Restart drop it)', () => {
     const { runner, box, errors } = accessSetup();
+    const seen: unknown[] = [];
     box.run = (self) => {
-      (self.props as Record<string, unknown>)['gain'] = 3;
+      const p = self.props as Record<string, unknown>;
+      seen.push(p['gain']);
+      p['gain'] = 3;
+      seen.push(p['gain']);
     };
     execScriptRunner(runner, world(), frame());
-    expect(errors).toEqual([
-      expect.objectContaining({
-        kind: 'component',
-        stage: 'update',
-        message: expect.stringMatching(/its own props/),
-      }),
+    expect(errors).toEqual([]);
+    expect(seen).toEqual([1, 3]);
+    expect(runner.overrides.patch).toEqual({
+      p: { components: { pc: { data: { gain: 3 } } } },
+    });
+    expect(overrideFields(runner.overrides)).toEqual([
+      { id: 'p', fields: ['components.pc.data.gain'] },
     ]);
+    // schema-checked
+    box.run = (self) => {
+      (self.props as Record<string, unknown>)['gain'] = 'loud';
+    };
+    execScriptRunner(runner, world(), frame());
+    expect(errors).toEqual([expect.objectContaining({ stage: 'update' })]);
+    // Stop drops it
+    setPlayingScriptRunner(runner, false);
     expect(runner.overrides.patch).toEqual({});
+  });
+
+  it('SB00: state() makes one private object per instance (self.state), fresh per Play / Restart', () => {
+    const created: string[] = [];
+    const ticks: Record<string, number> = {};
+    const Counter = defineComponent({
+      id: 'counter',
+      props: { gain: prop.number({ default: 1 }) },
+      state: () => ({ n: 0, log: [] as string[] }),
+      update(self) {
+        self.state.n += 1;
+        self.state.log.push('x');
+        ticks[self.entity.id] = self.state.n;
+        if (!created.includes(self.entity.id)) created.push(self.entity.id);
+      },
+    });
+    const Plain = defineComponent({
+      id: 'plain',
+      update(self) {
+        // no `state`: an empty object
+        expect(self.state).toEqual({});
+      },
+    });
+    const r = createModuleRegistry();
+    registerModule(r, defineModule({ name: 'project', components: [Counter, Plain] }));
+    const errors: ScriptErrorReport[] = [];
+    const runner = createScriptRunner({ registry: r, onError: (e) => errors.push(e) });
+    setPlayingScriptRunner(runner, true);
+    const s = scene(
+      ent('a', [
+        { id: 'c', type: 'counter', data: {} },
+        { id: 'p', type: 'plain', data: {} },
+      ]),
+      ent('b', [{ id: 'c', type: 'counter', data: {} }]),
+    );
+    execScriptRunner(runner, s, frame());
+    execScriptRunner(runner, s, frame());
+    expect(ticks).toEqual({ a: 2, b: 2 });
+    // an instance added during Play starts its own state
+    const s2 = scene(...s.entities, ent('late', [{ id: 'c', type: 'counter', data: {} }]));
+    execScriptRunner(runner, s2, frame());
+    expect(ticks).toEqual({ a: 3, b: 3, late: 1 });
+    // never in the override patch
+    expect(runner.overrides.patch).toEqual({});
+    // Restart: fresh
+    restartScriptRunner(runner);
+    execScriptRunner(runner, s2, frame());
+    expect(ticks).toEqual({ a: 1, b: 1, late: 1 });
+    // Stop then Play: fresh
+    setPlayingScriptRunner(runner, false);
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s2, frame());
+    expect(ticks).toEqual({ a: 1, b: 1, late: 1 });
+    expect(errors).toEqual([]);
   });
 
   it('entity views write to the override patch (transform, t / r / s, actor data) and read live', () => {
