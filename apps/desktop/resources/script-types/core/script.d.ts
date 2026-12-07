@@ -353,6 +353,8 @@ export declare function toComponentTypeDef(
  * look at it): `Entity`, or a stand-in definition carrying the component type id.
  */
 export declare function propSchemaOfMeta(m: PropMeta): PropSchema;
+/** SB03b: why `v` does not fit prop `m` (`must be ...`), or null; the schema is rebuilt from `m`. */
+export declare function propMetaProblem(m: PropMeta, v: unknown): string | null;
 /**
  * SB03: the scene registry entry of a component type known only by its props metadata (the
  * editor window: the project's script components from `scripts.state`). Same defaults and data
