@@ -9,7 +9,11 @@ import { getConsoleLog } from '../../console/console-log';
 import { getEngineClient, latestEvent } from '../../host/engine-client';
 import { getFunctionSessions, peekFunctionRegistry } from '../../editor/functions/app-functions';
 import { getEditorScene } from '../../scene/scene-boot';
-import { getScriptErrors, scriptDiagnostics } from '../../scripts/script-errors';
+import {
+  getScriptErrors,
+  scriptDiagnostics,
+  scriptLoadDiagnostics,
+} from '../../scripts/script-errors';
 import { getAppSelection } from '../../selection/selection';
 import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
 import { apiLog, consoleRead } from './console';
@@ -44,8 +48,15 @@ export function registerEditorDocumentHandlers(reg: ApiHandlerRegistry): void {
   registerApiHandler(reg, 'diagnostics.get', async () => {
     const root = await projectRoot();
     const glsl = diagnosticsGet(peekFunctionRegistry(), getFunctionSessions(), root);
-    // RV02 (0022 E): the script exceptions of the current run, stage Script
-    return { diagnostics: [...glsl.diagnostics, ...scriptDiagnostics(getScriptErrors(), root)] };
+    // RV02 (0022 E): the script exceptions of the current run, stage Script; SB02: the project
+    // scripts' load problems (the generation the output loaded last)
+    return {
+      diagnostics: [
+        ...glsl.diagnostics,
+        ...scriptLoadDiagnostics(latestEvent('scripts.state'), root),
+        ...scriptDiagnostics(getScriptErrors(), root),
+      ],
+    };
   });
   registerApiHandler(reg, DOCUMENT_INTERNAL.apiLog, (p) => apiLog(getConsoleLog(), p));
 }

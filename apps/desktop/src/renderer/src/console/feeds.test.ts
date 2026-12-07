@@ -14,6 +14,8 @@ import {
   panicEntry,
   placementEntry,
   reseedEntry,
+  scriptErrorEntry,
+  scriptsStateEntries,
   createReseedWatch,
   RESEED_CONSOLE_MS,
   startConsoleFeeds,
@@ -334,5 +336,55 @@ describe('startConsoleFeeds (U04)', () => {
     expect(linesConsoleLog(log).map((l) => l.message)).toEqual([
       'output: on display 1, fullscreen',
     ]);
+  });
+});
+
+describe('SB02 project scripts in the Console', () => {
+  const state = (o: Partial<EventOf<'scripts.state'>> = {}): EventOf<'scripts.state'> => ({
+    type: 'scripts.state',
+    generation: 1,
+    loading: false,
+    changed: false,
+    components: [],
+    diagnostics: [],
+    ...o,
+  });
+  const bad = { file: 'scripts/a.ts', line: 2, col: 5, message: 'syntax error: x' };
+  it('logs the load problems of a new generation once', () => {
+    expect(scriptsStateEntries(null, state({ diagnostics: [bad] }))).toEqual([
+      { level: 'error', source: 'script', message: 'scripts/a.ts:2:5 syntax error: x' },
+    ]);
+    const s = state({ diagnostics: [bad] });
+    expect(scriptsStateEntries(s, { ...s, changed: true })).toEqual([
+      expect.objectContaining({
+        level: 'info',
+        message: expect.stringContaining('Restart to apply'),
+      }),
+    ]);
+    expect(scriptsStateEntries(s, state({ loading: true, diagnostics: [bad] }))).toEqual([]);
+    expect(
+      scriptsStateEntries(
+        state({ generation: 0, loading: true }),
+        state({ generation: 0, diagnostics: [{ ...bad, line: null, col: null }] }),
+      ),
+    ).toEqual([expect.objectContaining({ message: 'scripts/a.ts syntax error: x' })]);
+  });
+  it("names a project script's place in a runtime exception", () => {
+    expect(
+      scriptErrorEntry({
+        kind: 'component',
+        componentType: 'spin',
+        entity: 'e',
+        entityName: 'Cube',
+        component: 'c',
+        stage: 'update',
+        message: 'boom',
+        file: 'scripts/spin.ts',
+        line: 4,
+        col: 9,
+      }).message,
+    ).toBe(
+      'spin on Cube: update threw: boom at scripts/spin.ts:4:9 (this component is off until Restart)',
+    );
   });
 });

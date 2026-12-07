@@ -12,6 +12,7 @@ import {
   LAYOUT_SET_COMMAND,
   layoutTabs,
   midiChip,
+  scriptsChip,
   outputChip,
   outputDescription,
 } from './header-model';
@@ -222,5 +223,22 @@ describe('layout tabs (WS01, decision 0013 addendum 2026-12-05)', () => {
     ]);
     for (const t of tabs) expect(t.tip).toMatch(new RegExp(`^${t.label} layout .*F5`));
     expect(LAYOUT_SET_COMMAND).toBe('layout.set');
+  });
+});
+
+describe('scriptsChip (SB02)', () => {
+  const d = { file: 'scripts/a.ts', line: 2, col: 5, message: 'syntax error: x' };
+  it('shows only when a save waits for Restart or a load failed', () => {
+    expect(scriptsChip(null)).toBeNull();
+    expect(scriptsChip({ changed: false, diagnostics: [] })).toBeNull();
+    expect(scriptsChip({ changed: true, diagnostics: [d] })).toMatchObject({
+      text: 'Scripts: changed: Restart to apply',
+      tone: 'warn',
+    });
+    expect(scriptsChip({ changed: false, diagnostics: [d, d] })).toEqual({
+      text: 'Scripts: 2 errors',
+      tone: 'error',
+      detail: 'scripts/a.ts:2 syntax error: x',
+    });
   });
 });

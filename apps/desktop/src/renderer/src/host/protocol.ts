@@ -19,7 +19,8 @@
 import type { FieldStats } from '@render-riff/field';
 import type { ParamValue } from '@render-riff/params';
 import type { GraphCapture } from '@render-riff/render-graph';
-import type { OverridePatch, Scene, SceneLayer, SceneOp } from '@render-riff/scene';
+import type { OverridePatch, PropMeta, Scene, SceneLayer, SceneOp } from '@render-riff/scene';
+import type { ScriptDiagnostic } from '../../../shared/scripts';
 import type { FreeParticlesStats } from '@render-riff/vfx';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import type { EngineStatus } from '../engine/status';
@@ -326,6 +327,8 @@ export type ScriptErrorEvent =
       /** RV02: the script file (project-relative) and 1-based line, when known. */
       file?: string;
       line?: number;
+      /** SB02: the 1-based source column (the specifier rewrites' column shift undone). */
+      col?: number;
     }
   | {
       kind: 'system';
@@ -335,7 +338,34 @@ export type ScriptErrorEvent =
       message: string;
       file?: string;
       line?: number;
+      col?: number;
     };
+
+/** SB02: a component type a project script defines, with what the inspector needs (SB03). */
+export type ScriptComponentSchema = {
+  id: string;
+  /** The project-relative script that exports it (`scripts/spin.ts`). */
+  file: string;
+  /** The export's name (`Spin`). */
+  exportName: string;
+  props: PropMeta[];
+};
+
+/**
+ * SB02 (decision 0022 E): the project scripts as the output window loaded them. `generation` =
+ * the loaded generation (0: none yet), `loading` while one loads, `changed` = a script was saved
+ * during Play (nothing changes until Restart / the next Play: "changed: Restart to apply").
+ * `components` = the props schema of every loaded component type (also from an Edit save, which
+ * re-imports for this only), `diagnostics` = the load problems of that generation (Console +
+ * `diagnostics.get` stage `Script`). Sent on every change and on every new editor link.
+ */
+export type ScriptsStateEvent = {
+  generation: number;
+  loading: boolean;
+  changed: boolean;
+  components: ScriptComponentSchema[];
+  diagnostics: ScriptDiagnostic[];
+};
 
 /**
  * SA04: the fields the scripts' override patch holds (output-local, decision 0022 C), per entity:
@@ -403,7 +433,9 @@ export type EngineEvent =
   /** SA04: the overridden fields changed (the inspector's "Driven by script"). */
   | ({ type: 'script.overrides' } & ScriptOverridesEvent)
   /** SA04b: the effective values of the overridden fields (the inspector's read-only rows). */
-  | ({ type: 'script.values' } & ScriptValuesEvent);
+  | ({ type: 'script.values' } & ScriptValuesEvent)
+  /** SB02: the project scripts loaded / changed / failed to load (Console, diagnostics, Play bar). */
+  | ({ type: 'scripts.state' } & ScriptsStateEvent);
 export type EngineEventType = EngineEvent['type'];
 export type EventOf<T extends EngineEventType> = Extract<EngineEvent, { type: T }>;
 export type CommandOf<T extends EngineCommand['type']> = Extract<EngineCommand, { type: T }>;

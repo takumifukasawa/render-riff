@@ -9,7 +9,13 @@ import type { PlacementState } from '../../../shared/output-placement';
 import { PANIC_DESCRIPTIONS, PANIC_NAMES } from '../../../shared/panic-keys';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import { errorStripSummary } from '../editor/error-strip-model';
-import type { EngineHud, EventOf, MidiStateEvent, ScriptErrorEvent } from '../host/protocol';
+import type {
+  EngineHud,
+  EventOf,
+  MidiStateEvent,
+  ScriptErrorEvent,
+  ScriptsStateEvent,
+} from '../host/protocol';
 import type { PanicMode } from '../host/panic';
 import type { FunctionApplied } from '../host/protocol';
 import { outputDescription } from '../header/header-model';
@@ -186,19 +192,53 @@ export function reseedEntry(
 
 /** SA03: a script threw on the output side (the runner turned that instance / system off). */
 export function scriptErrorEntry(e: ScriptErrorEvent): ConsoleEntry {
+  // SB02: a project script's place (source line / col)
+  const at = e.file ? ` at ${e.file}${e.line ? `:${e.line}` : ''}${e.col ? `:${e.col}` : ''}` : '';
   return {
     level: 'error',
     source: 'script',
     message:
       e.kind === 'component'
-        ? `${e.componentType} on ${e.entityName}: ${e.stage} threw: ${e.message} (this component is off until Restart)`
-        : `${e.module} system (${e.stage}, ${e.order}) threw: ${e.message} (skipped until Restart)`,
+        ? `${e.componentType} on ${e.entityName}: ${e.stage} threw: ${e.message}${at} (this component is off until Restart)`
+        : `${e.module} system (${e.stage}, ${e.order}) threw: ${e.message}${at} (skipped until Restart)`,
   };
+}
+
+/**
+ * SB02: the Console lines of a `scripts.state` (only what changed since `prev`): each load
+ * problem of a newly loaded generation (`scripts/a.ts:2:5 message`), and "changed: Restart to
+ * apply" when a save during Play arrives.
+ */
+export function scriptsStateEntries(
+  prev: ScriptsStateEvent | null,
+  next: ScriptsStateEvent,
+): ConsoleEntry[] {
+  const out: ConsoleEntry[] = [];
+  const loaded = !next.loading && next.generation !== (prev?.generation ?? 0);
+  // a load that failed before a generation existed (main unreachable)
+  const failed = !next.loading && prev?.loading === true && next.generation === prev.generation;
+  if (loaded || failed)
+    for (const d of next.diagnostics)
+      out.push({
+        level: 'error',
+        source: 'script',
+        message: `${d.file}${d.line !== null ? `:${d.line}` : ''}${d.col !== null ? `:${d.col}` : ''} ${d.message}`,
+      });
+  if (next.changed && !prev?.changed)
+    out.push({
+      level: 'info',
+      source: 'script',
+      message: 'scripts changed: Restart to apply (a save during Play changes nothing until then)',
+    });
+  return out;
 }
 
 export type ConsoleFeedDeps = {
   engine?: {
-    on<T extends 'function.diagnostics' | 'midi.state' | 'hud.tick' | 'script.error'>(
+    on<
+      T extends
+        'function.diagnostics' | 'midi.state' | 'hud.tick' | 'script.error' | 'scripts.state',
+    >(
       type: T,
       h: (e: EventOf<T>) => void,
     ): () => void;
@@ -240,6 +280,13 @@ export function startConsoleFeeds(log: ConsoleLog, deps: ConsoleFeedDeps): () =>
       }),
     );
     offs.push(e.on('script.error', (x) => add(scriptErrorEntry(x))));
+    let scriptsState: ScriptsStateEvent | null = null;
+    offs.push(
+      e.on('scripts.state', (x) => {
+        for (const entry of scriptsStateEntries(scriptsState, x)) add(entry);
+        scriptsState = x;
+      }),
+    );
     let panic: PanicMode = 'off';
     let lastGood: EngineHud['lastGood'] | null = null;
     let failure: string | null = null;

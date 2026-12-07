@@ -1,0 +1,139 @@
+/**
+ * OUTPUT window (SB02, decision 0022 E): when the project's scripts are (re)loaded, and what the
+ * editor is told (`scripts.state`).
+ *
+ * - Play / Restart load a new generation before the runner runs a frame (script-output.ts gates
+ *   the runner on `reload()`): what runs is what is saved at that moment.
+ * - No hot reload: a save during Play changes nothing; `changed` turns on ("changed: Restart to
+ *   apply") until the next load.
+ * - A save in Edit (and the first load at start, and Stop after a save during Play) re-imports for
+ *   the props schema only: top-level code runs, no lifecycle runs (the runner is not playing).
+ *
+ * Loads run one after another; asking again while one is waiting gives that one.
+ *
+ * Plain data + functions.
+ */
+import type { ScriptsStateEvent } from './protocol';
+import { propsMeta, type ModuleRegistry } from '@render-riff/scene';
+import {
+  applyScriptLoad,
+  locateScriptError,
+  loadScripts,
+  type ScriptLoad,
+  type ScriptLoader,
+} from '../scripts/script-loader';
+
+export type ScriptProjectDeps = {
+  loader: ScriptLoader;
+  registry: ModuleRegistry;
+  /** The output runs Play now. */
+  playing: () => boolean;
+  emit: (e: ScriptsStateEvent) => void;
+  /** Default: console.error / console.info. */
+  log?: (level: 'error' | 'info', line: string) => void;
+};
+
+export type ScriptProject = {
+  readonly deps: ScriptProjectDeps;
+  state: ScriptsStateEvent;
+  /** The tail of the load queue. */
+  queue: Promise<void>;
+  /** A load queued but not started yet (a second ask joins it). */
+  waiting: Promise<void> | null;
+  /** A save arrived while a load ran (it may have missed it): still `changed` in Play. */
+  savedDuringLoad: boolean;
+};
+
+export function createScriptProject(deps: ScriptProjectDeps): ScriptProject {
+  return {
+    deps,
+    state: { generation: 0, loading: false, changed: false, components: [], diagnostics: [] },
+    queue: Promise.resolve(),
+    waiting: null,
+    savedDuringLoad: false,
+  };
+}
+
+const defaultLog = (level: 'error' | 'info', line: string): void =>
+  level === 'error' ? console.error(line) : console.info(line);
+
+function emitState(p: ScriptProject, next: Partial<ScriptsStateEvent>): void {
+  p.state = { ...p.state, ...next };
+  p.deps.emit(p.state);
+}
+
+/** The `scripts.state` of a load. */
+export function scriptsStateOf(load: ScriptLoad): ScriptsStateEvent {
+  return {
+    generation: load.gen,
+    loading: false,
+    changed: false,
+    components: load.components.map((c) => ({
+      id: c.def.id,
+      file: c.file,
+      exportName: c.exportName,
+      props: propsMeta(c.def),
+    })),
+    diagnostics: load.diagnostics,
+  };
+}
+
+async function runLoad(p: ScriptProject): Promise<void> {
+  p.waiting = null;
+  p.savedDuringLoad = false;
+  const log = p.deps.log ?? defaultLog;
+  try {
+    const load = await loadScripts(p.deps.loader);
+    applyScriptLoad(p.deps.registry, load);
+    for (const d of load.diagnostics)
+      log('error', `[scripts] ${d.file}:${d.line ?? '?'}:${d.col ?? '?'} ${d.message}`);
+    log(
+      'info',
+      `[scripts] generation ${load.gen}: ${load.files.length} file(s), components ${load.components.map((c) => c.def.id).join(', ') || '(none)'}`,
+    );
+    emitState(p, {
+      ...scriptsStateOf(load),
+      changed: p.savedDuringLoad && p.deps.playing(),
+    });
+  } catch (e) {
+    const message = `could not load the project scripts: ${e instanceof Error ? e.message : String(e)}`;
+    log('error', `[scripts] ${message}`);
+    emitState(p, {
+      loading: false,
+      diagnostics: [{ file: 'scripts', line: null, col: null, message }],
+    });
+  }
+}
+
+/** Load a new generation (queued after a running one; joins one that has not started). */
+export function reloadScriptProject(p: ScriptProject): Promise<void> {
+  if (p.waiting) return p.waiting;
+  if (!p.state.loading) emitState(p, { loading: true });
+  const run = p.queue.then(() => runLoad(p));
+  p.waiting = run;
+  p.queue = run;
+  return run;
+}
+
+/** A file under scripts/ changed: Play marks `changed`; Edit re-imports for the schema. */
+export function noteScriptsChanged(p: ScriptProject): void {
+  if (p.state.loading) p.savedDuringLoad = true;
+  if (p.deps.playing()) {
+    if (!p.state.changed) emitState(p, { changed: true });
+    return;
+  }
+  void reloadScriptProject(p);
+}
+
+/** Stop: a save during the Play is imported now (the schema of Edit). */
+export function stopScriptProject(p: ScriptProject): void {
+  if (p.state.changed) void reloadScriptProject(p);
+}
+
+/** Where a runtime exception of a project script happened (null: not in a project script). */
+export function locateScriptProjectError(
+  p: ScriptProject,
+  e: unknown,
+): ReturnType<typeof locateScriptError> {
+  return locateScriptError(p.deps.loader, e);
+}

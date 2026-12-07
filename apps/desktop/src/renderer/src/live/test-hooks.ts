@@ -38,7 +38,14 @@ import type { GraphTestHook } from '../host/graph-test-hook';
 import type { ApplyOptions, ApplyOutcome } from './apply-controller';
 import type { ApplySample } from './apply-metrics';
 import type { CaptureInputKind } from '../../../shared/capture';
-import type { Scene, SceneLayer, SceneOp, ScriptRunnerStatus } from '@render-riff/scene';
+import type {
+  OverridePatch,
+  Scene,
+  SceneLayer,
+  SceneOp,
+  ScriptRunnerStatus,
+} from '@render-riff/scene';
+import type { ScriptsStateEvent } from '../host/protocol';
 import type { SceneTabOutputStats } from '../host/scene-tab-output';
 import type { GameTabOutputStats } from '../host/game-tab-output';
 
@@ -156,7 +163,14 @@ export interface RenderRiffTestHook {
    * SA03, OUTPUT window: the script runner's instances and the built-in `testProbe` component's
    * per-instance hook counts (`<entity>/<component>`; registered with the test hooks only).
    */
-  scripts?: { status(): ScriptRunnerStatus; probe(): Record<string, ProbeRecord> };
+  scripts?: {
+    status(): ScriptRunnerStatus;
+    probe(): Record<string, ProbeRecord>;
+    /** SB02: the scripts' override patch now (a copy). */
+    patch(): OverridePatch;
+    /** SB02: the project scripts' load state (null without the loader). */
+    state(): ScriptsStateEvent | null;
+  };
 }
 
 /** What the EDITOR window installs as `window.__renderRiffTest` (T411). */

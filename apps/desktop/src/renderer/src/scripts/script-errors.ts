@@ -9,7 +9,7 @@
  */
 import type { GlslDiagnostic } from '../../../shared/api/methods-document';
 import { absoluteFile } from '../api/editor/diagnostics';
-import type { ScriptErrorEvent } from '../host/protocol';
+import type { ScriptErrorEvent, ScriptsStateEvent } from '../host/protocol';
 
 /** At most this many are kept (the oldest go first). */
 export const MAX_SCRIPT_ERRORS = 100;
@@ -36,7 +36,7 @@ export function scriptDiagnostics(s: ScriptErrors, root: string | null): GlslDia
       file: e.file ?? '',
       path: e.file ? absoluteFile(root, e.file) : '',
       line: e.line ?? null,
-      col: null,
+      col: e.col ?? null, // SB02: the source column of a project script
       stage: 'Script',
     };
     return e.kind === 'component'
@@ -52,6 +52,26 @@ export function scriptDiagnostics(s: ScriptErrors, root: string | null): GlslDia
           message: `${e.module} system (${e.stage}, ${e.order}) threw: ${e.message}`,
         };
   });
+}
+
+/**
+ * SB02: the load problems of the project scripts the output loaded last (`scripts.state`):
+ * strip / syntax errors, missing or refused imports, top-level throws, duplicate component ids.
+ * `function` = the script file.
+ */
+export function scriptLoadDiagnostics(
+  state: Pick<ScriptsStateEvent, 'diagnostics'> | null,
+  root: string | null,
+): GlslDiagnostic[] {
+  return (state?.diagnostics ?? []).map((d) => ({
+    function: d.file,
+    file: d.file,
+    path: absoluteFile(root, d.file),
+    line: d.line,
+    col: d.col,
+    message: d.message,
+    stage: 'Script',
+  }));
 }
 
 let page: ScriptErrors | null = null;

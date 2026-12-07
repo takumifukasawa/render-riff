@@ -43,6 +43,8 @@ export function bootOutput(): void {
     sketch: window.api?.sketch,
     lastGood: window.api?.lastGood,
     sessionValues: window.api?.sessionValues,
+    // SB02: the project scripts loader (main serves scripts/** over rr-script:)
+    scripts: window.api?.scripts,
     midi: getMidi(),
     captureDebugOpen: CAPTURE_DEBUG_AUTOSHOW,
   });

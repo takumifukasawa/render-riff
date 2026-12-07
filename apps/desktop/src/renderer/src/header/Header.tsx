@@ -34,6 +34,7 @@ import {
   layoutTabs,
   midiChip,
   outputChip,
+  scriptsChip,
   type Chip,
 } from './header-model';
 import { usePanicMode } from '../ui/FailureControl';
@@ -138,6 +139,8 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
   const { status: capture, recordings } = useSource();
   const placement = usePlacement();
   const midi = useEngineEvent('midi.state');
+  // SB02: "Scripts: changed: Restart to apply" / load errors (only when there is something)
+  const scripts = scriptsChip(useEngineEvent('scripts.state'));
   const live = useEngineEvent('hud.tick')?.engine;
   const hud = hudOverride ?? live;
   const panic = usePanicMode();
@@ -170,6 +173,18 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
     { id: 'midi', chip: midiChip(midi), testId: 'chip-midi' },
     { id: 'output', chip: outputChip(placement, hud ? hud.fps : null), testId: 'chip-output' },
     ...(gpu ? [{ id: 'gpu' as const, chip: gpu, testId: 'chip-gpu', wide: true }] : []),
+    ...(scripts
+      ? [
+          {
+            id: 'scripts' as const,
+            chip: scripts,
+            testId: 'chip-scripts',
+            ...(scripts.tone === 'warn'
+              ? { action: { label: 'Restart to apply', run: run(SCENE_RESTART_COMMAND) } }
+              : {}),
+          },
+        ]
+      : []),
     {
       id: 'play',
       chip: { text: playLabel(play), tone: playing ? ('ok' as const) : ('idle' as const) },

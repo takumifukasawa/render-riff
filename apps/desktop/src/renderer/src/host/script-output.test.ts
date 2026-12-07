@@ -363,3 +363,100 @@ describe('script output: the override patch (SA04)', () => {
     expect(t.overrides.at(-1)).toEqual({ entities: [] });
   });
 });
+
+describe('SB02 project script loads', () => {
+  function gated(
+    locate?: (
+      e: unknown,
+    ) => ReturnType<NonNullable<Parameters<typeof createScriptOutput>[0]['locate']>>,
+  ) {
+    const calls: string[] = [];
+    const registry = createModuleRegistry();
+    let resolveLoad: (() => void) | null = null;
+    const reloads: number[] = [];
+    let client: HostClient | null = null;
+    const errors: ScriptErrorEvent[] = [];
+    const logged: string[] = [];
+    const out = createScriptOutput({
+      registry,
+      addClient: (c) => {
+        client = c;
+        return () => {};
+      },
+      scene: () => scene([{ id: 'c', type: 'spin', data: {} }]),
+      resolveParam: () => undefined,
+      emit: (e) => errors.push(e),
+      logError: (m) => logged.push(m),
+      reload: () => {
+        reloads.push(reloads.length + 1);
+        return new Promise<void>((r) => {
+          resolveLoad = () => {
+            // the load puts the project module in place
+            if (!registry.modules.has('project'))
+              registerModule(
+                registry,
+                defineModule({
+                  name: 'project',
+                  components: [
+                    defineComponent({
+                      id: 'spin',
+                      update: () => {
+                        calls.push('update');
+                        throw new Error('boom');
+                      },
+                    }),
+                  ],
+                }),
+              );
+            r();
+          };
+        });
+      },
+      ...(locate ? { locate } : {}),
+    });
+    const frame = () => client!.frame(hostFrame());
+    return { out, calls, reloads, errors, logged, frame, finish: () => resolveLoad!() };
+  }
+
+  it('Play loads once (setPlaying + restart of one play.set) and the runner waits for it', async () => {
+    const t = gated();
+    t.out.setPlaying(true);
+    t.out.restart();
+    expect(t.out.loading()).toBe(true);
+    await Promise.resolve();
+    expect(t.reloads).toEqual([1]);
+    t.frame();
+    expect(t.calls).toEqual([]); // still loading: no frame runs
+    t.finish();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.out.loading()).toBe(false);
+    t.frame();
+    expect(t.calls).toEqual(['update']);
+  });
+
+  it('Restart in Edit and Stop do not load', async () => {
+    const t = gated();
+    t.out.restart();
+    t.out.setPlaying(false);
+    await Promise.resolve();
+    expect(t.reloads).toEqual([]);
+    expect(t.out.loading()).toBe(false);
+  });
+
+  it("a project script's exception carries its file / line / col", async () => {
+    const t = gated(() => ({ file: 'scripts/spin.ts', line: 4, col: 9, stack: 'mapped' }));
+    t.out.setPlaying(true);
+    await Promise.resolve();
+    t.finish();
+    await new Promise((r) => setTimeout(r, 0));
+    t.frame();
+    expect(t.errors[0]).toMatchObject({
+      kind: 'component',
+      componentType: 'spin',
+      file: 'scripts/spin.ts',
+      line: 4,
+      col: 9,
+    });
+    expect(t.logged[0]).toContain('at scripts/spin.ts:4:9');
+  });
+});

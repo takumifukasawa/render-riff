@@ -62,6 +62,15 @@ export type ScriptOutputDeps = {
   /** Wall clock for the `script.values` throttle (ms; default performance.now). */
   now?: () => number;
   logError?: (message: string) => void;
+  /**
+   * SB02: load the project's scripts (a new generation, into the registry). Play and Restart
+   * call it and the runner runs no frame until it settles (what runs is what was saved then).
+   */
+  reload?: () => Promise<void>;
+  /** SB02: where a thrown value came from in a project script (source line / col), or null. */
+  locate?: (
+    error: unknown,
+  ) => { file: string; line: number | null; col: number | null; stack: string } | null;
 };
 
 /** What `view` needs of the scene mirror (the rest is passed through). */
@@ -70,6 +79,8 @@ export type ScriptViewSource = { scene: Scene; revision: number };
 export type ScriptOutput = {
   setPlaying(playing: boolean): void;
   restart(): void;
+  /** SB02: a Play / Restart load is pending (the runner waits for it). */
+  loading(): boolean;
   status(): ScriptRunnerStatus;
   /** SA04: `m` with its authored scene replaced by the effective one (same object while unchanged). */
   view<M extends ScriptViewSource>(m: M): M;
@@ -112,7 +123,19 @@ export function isKeptField(keep: ReadonlySet<string>, id: string, field: string
   return has(`${component}.`) || has(`${component}.data.`) || has(`${component}.data`);
 }
 
-export function scriptErrorEvent(e: ScriptErrorReport): ScriptErrorEvent {
+/** SB02: the place of a project script's exception (`file` / `line` / `col`, when known). */
+type ErrorPlace = { file: string; line: number | null; col: number | null } | null;
+
+function placeFields(at: ErrorPlace): Pick<ScriptErrorEvent, 'file' | 'line' | 'col'> {
+  if (!at) return {};
+  return {
+    file: at.file,
+    ...(at.line !== null ? { line: at.line } : {}),
+    ...(at.col !== null ? { col: at.col } : {}),
+  };
+}
+
+export function scriptErrorEvent(e: ScriptErrorReport, at: ErrorPlace = null): ScriptErrorEvent {
   return e.kind === 'component'
     ? {
         kind: 'component',
@@ -122,14 +145,23 @@ export function scriptErrorEvent(e: ScriptErrorReport): ScriptErrorEvent {
         component: e.component,
         stage: e.stage,
         message: e.message,
+        ...placeFields(at),
       }
-    : { kind: 'system', module: e.module, stage: e.stage, order: e.order, message: e.message };
+    : {
+        kind: 'system',
+        module: e.module,
+        stage: e.stage,
+        order: e.order,
+        message: e.message,
+        ...placeFields(at),
+      };
 }
 
-function logLine(e: ScriptErrorReport): string {
+function logLine(e: ScriptErrorReport, at: ErrorPlace): string {
+  const where = at ? ` at ${at.file}:${at.line ?? '?'}:${at.col ?? '?'}` : '';
   return e.kind === 'component'
-    ? `[script] ${e.type} on ${e.entityName} (${e.entity}/${e.component}): ${e.stage} threw: ${e.message}; this component is off until Restart`
-    : `[script] ${e.module} system (${e.stage}, ${e.order}) threw: ${e.message}; skipped until Restart`;
+    ? `[script] ${e.type} on ${e.entityName} (${e.entity}/${e.component}): ${e.stage} threw: ${e.message}${where}; this component is off until Restart`
+    : `[script] ${e.module} system (${e.stage}, ${e.order}) threw: ${e.message}${where}; skipped until Restart`;
 }
 
 export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
@@ -139,12 +171,34 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     resolveParam: d.resolveParam,
     ...(d.externalWorld ? { externalWorld: d.externalWorld } : {}),
     onError: (e) => {
-      logError(logLine(e));
-      if (e.kind === 'component' && e.error instanceof Error && e.error.stack)
-        console.debug(e.error.stack);
-      d.emit(scriptErrorEvent(e));
+      const at = d.locate?.(e.error) ?? null;
+      logError(logLine(e, at));
+      // SB02: the stack with project-script frames as scripts/a.ts:L:C (source columns)
+      const stack = at?.stack ?? (e.error instanceof Error ? e.error.stack : undefined);
+      if (stack) console.debug(stack);
+      d.emit(scriptErrorEvent(e, at));
     },
   });
+  // SB02: the runner waits for a Play / Restart load (the token of the newest one)
+  let gated = false;
+  let loadToken = 0;
+  let scheduled = false;
+  const requestReload = () => {
+    const reload = d.reload;
+    if (!reload || scheduled) return;
+    scheduled = true;
+    gated = true;
+    // a microtask: Play's setPlaying + restart in one `play.set` ask once
+    queueMicrotask(() => {
+      scheduled = false;
+      const token = ++loadToken;
+      void reload()
+        .catch(() => {})
+        .finally(() => {
+          if (token === loadToken) gated = false;
+        });
+    });
+  };
   // the fields last sent (a key of ids + fields: the set, not the values)
   let sentKey = '[]';
   let sent: ScriptOverridesEvent['entities'] = [];
@@ -186,7 +240,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     order: SCRIPT_CLIENT_ORDER,
     frame: (f) => {
       const scene = d.scene();
-      if (scene) execScriptRunner(runner, scene, f);
+      if (scene && !gated) execScriptRunner(runner, scene, f);
       sendAll();
     },
   });
@@ -226,14 +280,17 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     },
     setPlaying: (p) => {
       keep.clear();
+      if (p && !runner.playing) requestReload(); // SB02: Play runs what is saved now
       setPlayingScriptRunner(runner, p);
       sendAll();
     },
     restart: () => {
       keep.clear();
+      if (runner.playing) requestReload(); // SB02: Restart applies the saved scripts
       restartScriptRunner(runner);
       sendAll();
     },
+    loading: () => gated,
     status: () => statusScriptRunner(runner),
     view,
     fields: () => overrideFields(runner.overrides),

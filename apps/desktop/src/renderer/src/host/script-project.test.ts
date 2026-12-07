@@ -1,0 +1,157 @@
+import {
+  activeComponentDefinitions,
+  createBuiltinModuleRegistry,
+  defineComponent,
+  prop,
+} from '@render-riff/scene';
+import { describe, expect, it } from 'vitest';
+import type { ScriptsBegin } from '../../../shared/scripts';
+import { createScriptLoader } from '../scripts/script-loader';
+import type { ScriptsStateEvent } from './protocol';
+import {
+  createScriptProject,
+  noteScriptsChanged,
+  reloadScriptProject,
+  stopScriptProject,
+} from './script-project';
+
+function setup(onBegin: () => void = () => {}) {
+  const registry = createBuiltinModuleRegistry();
+  let gen = 0;
+  let version = 1;
+  const begins: number[] = [];
+  const events: ScriptsStateEvent[] = [];
+  let playing = false;
+  const loader = createScriptLoader({
+    registry,
+    global: {},
+    api: {
+      begin: () => {
+        begins.push(++gen);
+        onBegin();
+        return Promise.resolve<ScriptsBegin>({
+          gen,
+          files: ['scripts/spin.ts'],
+          edits: {},
+          diagnostics: [],
+        });
+      },
+    },
+    importUrl: () =>
+      Promise.resolve({
+        Spin: defineComponent({
+          id: 'spin',
+          props: { v: prop.number({ default: version }) },
+        }),
+      }),
+  });
+  const p = createScriptProject({
+    loader,
+    registry,
+    playing: () => playing,
+    emit: (e) => events.push(e),
+    log: () => {},
+  });
+  return {
+    p,
+    registry,
+    begins,
+    events,
+    setPlaying: (v: boolean) => (playing = v),
+    save: (v: number) => (version = v),
+  };
+}
+
+describe('script project', () => {
+  it('a load registers the components and sends their schema', async () => {
+    const { p, registry, events } = setup();
+    await reloadScriptProject(p);
+    expect(events[0]).toMatchObject({ loading: true, generation: 0 });
+    const last = events.at(-1)!;
+    expect(last).toMatchObject({ generation: 1, loading: false, changed: false, diagnostics: [] });
+    expect(last.components).toEqual([
+      {
+        id: 'spin',
+        file: 'scripts/spin.ts',
+        exportName: 'Spin',
+        props: [expect.objectContaining({ key: 'v', kind: 'number', default: 1 })],
+      },
+    ]);
+    expect(activeComponentDefinitions(registry).map((d) => d.id)).toContain('spin');
+  });
+
+  it('asking twice before the load starts gives one load', async () => {
+    const { p, begins } = setup();
+    const a = reloadScriptProject(p);
+    const b = reloadScriptProject(p);
+    expect(a).toBe(b);
+    await a;
+    expect(begins).toEqual([1]);
+  });
+
+  it('Edit: a save re-imports for the schema', async () => {
+    const { p, events, save } = setup();
+    await reloadScriptProject(p);
+    save(2);
+    noteScriptsChanged(p);
+    await p.queue;
+    expect(events.at(-1)).toMatchObject({ generation: 2, changed: false });
+    expect(events.at(-1)!.components[0]!.props[0]!.default).toBe(2);
+  });
+
+  it('Play: a save changes nothing but `changed`; the next load clears it; Stop imports it', async () => {
+    const { p, events, begins, setPlaying } = setup();
+    await reloadScriptProject(p);
+    setPlaying(true);
+    noteScriptsChanged(p);
+    await p.queue;
+    expect(begins).toEqual([1]);
+    expect(events.at(-1)).toMatchObject({ generation: 1, changed: true });
+    await reloadScriptProject(p); // Restart
+    expect(events.at(-1)).toMatchObject({ generation: 2, changed: false });
+    noteScriptsChanged(p);
+    setPlaying(false);
+    stopScriptProject(p);
+    await p.queue;
+    expect(events.at(-1)).toMatchObject({ generation: 3, changed: false });
+    stopScriptProject(p); // nothing changed: no load
+    await p.queue;
+    expect(begins).toEqual([1, 2, 3]);
+  });
+
+  it('a save during a Play load stays `changed` (a save before it starts is in it)', async () => {
+    let during = false;
+    const { p, events, setPlaying } = setup(() => {
+      if (during) noteScriptsChanged(p);
+    });
+    setPlaying(true);
+    const first = reloadScriptProject(p);
+    noteScriptsChanged(p); // before the load started: the load reads it
+    await first;
+    expect(events.at(-1)).toMatchObject({ generation: 1, changed: false });
+    during = true;
+    await reloadScriptProject(p);
+    expect(events.at(-1)).toMatchObject({ generation: 2, changed: true });
+  });
+
+  it('a failing begin is a diagnostic, not a stuck load', async () => {
+    const registry = createBuiltinModuleRegistry();
+    const events: ScriptsStateEvent[] = [];
+    const p = createScriptProject({
+      loader: createScriptLoader({
+        registry,
+        global: {},
+        api: { begin: () => Promise.reject(new Error('no main')) },
+      }),
+      registry,
+      playing: () => false,
+      emit: (e) => events.push(e),
+      log: () => {},
+    });
+    await reloadScriptProject(p);
+    expect(events.at(-1)).toMatchObject({
+      loading: false,
+      diagnostics: [{ file: 'scripts', message: expect.stringContaining('no main') }],
+    });
+  });
+});

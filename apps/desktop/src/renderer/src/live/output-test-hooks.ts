@@ -102,7 +102,12 @@ export function installOutputTestHooks(): RenderRiffTestHook | null {
     sceneTab: { stats: () => service.sceneTab() },
     gameTab: { stats: () => service.gameTab() },
     play: { playing: () => service.playing() },
-    scripts: { status: () => service.scripts(), probe: () => probeRecords() },
+    scripts: {
+      status: () => service.scripts(),
+      probe: () => probeRecords(),
+      patch: () => service.scriptPatch(),
+      state: () => service.scriptsState(),
+    },
     // editor-only members do not exist here (they belong to the editor window's hook)
     underlines: () => {
       throw new Error('underlines(): evaluate it in the editor window (T411)');

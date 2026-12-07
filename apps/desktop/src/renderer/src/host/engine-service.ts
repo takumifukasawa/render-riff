@@ -62,11 +62,21 @@ import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';
 import {
   drivenBy,
   isSdfMapFile,
+  moduleRegistry,
   sdfMapFiles,
+  type OverridePatch,
   type Scene,
   type ScriptRunnerStatus,
 } from '@render-riff/scene';
 import { createScriptOutput, SCRIPT_CLIENT_ORDER } from './script-output';
+import {
+  createScriptProject,
+  locateScriptProjectError,
+  noteScriptsChanged,
+  reloadScriptProject,
+  stopScriptProject,
+} from './script-project';
+import { createScriptLoader } from '../scripts/script-loader';
 import {
   applySdfMaps,
   createSdfMaps,
@@ -155,6 +165,7 @@ import type {
   LastGoodRestoreState,
   MidiStateEvent,
   PlayLinkState,
+  ScriptsStateEvent,
 } from './protocol';
 import type { MidiInput } from '../midi/midi-input';
 import type { RenderHost } from './render-host';
@@ -220,6 +231,8 @@ export interface EngineServiceDeps {
    * page runs, loaded back after an output-window-only reload. Absent = no resume.
    */
   sessionValues?: PreloadApi['sessionValues'] | undefined;
+  /** SB02: the project scripts loader (absent = no project scripts: only the app's modules run). */
+  scripts?: PreloadApi['scripts'] | undefined;
   /** Capture debug view open at start (dev flag VITE_CAPTURE_DEBUG_AUTOSHOW). */
   captureDebugOpen?: boolean;
   /** Stage-3 view open at start (dev flag VITE_CAMERA_VIEW). */
@@ -300,6 +313,10 @@ export interface EngineService {
   playing(): boolean;
   /** SA03: the script runner's instances (test hooks, `scripts.status` later). */
   scripts(): ScriptRunnerStatus;
+  /** SB02: the scripts' override patch now, a copy (test hooks). */
+  scriptPatch(): OverridePatch;
+  /** SB02: the project scripts' load state (test hooks; null without the loader). */
+  scriptsState(): ScriptsStateEvent | null;
   /** SA08: the scene the output renders (the mirror's authored scene + the scripts' override patch). */
   liveScene(m: SceneMirror): Scene;
   /** P404: a new editor link's Game view tab frame port (null = none: the tab counts as closed). */
@@ -831,8 +848,23 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const pendingMonitors = new Set<MonitorName>();
   const monitors = new Map<MonitorName, { win: MonitorWindow; detach: () => void }>();
   let runtime: Stage3Runtime | null = null;
+  // SB02 (decision 0022 E): the project's scripts/** loaded into the module registry (`project`)
+  const scriptProject = d.scripts
+    ? createScriptProject({
+        loader: createScriptLoader({ api: d.scripts, registry: moduleRegistry }),
+        registry: moduleRegistry,
+        playing: () => playing,
+        emit: (e) => endpoint.emit({ type: 'scripts.state', ...e }),
+      })
+    : null;
   // SA03 (decision 0022 B / E): the component scripts run here, in Play only, on the scene mirror
   const scripts = createScriptOutput({
+    ...(scriptProject
+      ? {
+          reload: () => reloadScriptProject(scriptProject),
+          locate: (e: unknown) => locateScriptProjectError(scriptProject, e),
+        }
+      : {}),
     addClient: (c) => addClientRenderHost(d.host, c),
     scene: () => (sceneMirror.source === 'none' ? null : sceneMirror.scene),
     resolveParam: (id) => {
@@ -953,8 +985,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       authoredMirror = { name: sceneMirror.name, scene: sceneMirror.scene };
     if (!next) authoredMirror = null;
     playTarget = next ? (isPlayTarget(target) ? target : (playTarget ?? 'pie')) : null;
+    const wasPlaying = playing;
     playing = next;
     scripts.setPlaying(next); // SA03: Stop tears the instances down, Play starts them fresh
+    // SB02: Stop imports a save made during the Play (the props schema of Edit)
+    if (wasPlaying && !next && scriptProject) stopScriptProject(scriptProject);
     if (r === true) restart(next ? 'play' : 'stop');
     console.info(`[engine] play.set: ${next ? 'Play' : 'Edit'}${r === true ? ' (restarted)' : ''}`);
     endpoint.emit({ type: 'play.state', playing });
@@ -1324,6 +1359,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     endpoint.emit({ type: 'captureDebug.open', open: captureDebugOpen });
   });
 
+  // --- SB02: project scripts: the first load (props schemas, diagnostics), then every save ------
+  if (scriptProject && d.scripts) {
+    d.scripts.onChanged(() => noteScriptsChanged(scriptProject));
+    void reloadScriptProject(scriptProject);
+  }
+
   // --- connect snapshot (T411): a window that (re)connects gets the current state ---------------
   const emitSources = () =>
     endpoint.emit({ type: 'sources.current', sources: Object.fromEntries(applied) });
@@ -1337,6 +1378,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     emitSources();
     endpoint.emit({ type: 'captureDebug.open', open: captureDebugOpen });
     scripts.resendOverrides(); // SA04
+    if (scriptProject) endpoint.emit({ type: 'scripts.state', ...scriptProject.state }); // SB02
   });
 
   // --- HUD tick ------------------------------------------------------------------------------
@@ -1466,6 +1508,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     },
     playing: () => playing,
     scripts: () => scripts.status(),
+    scriptPatch: () => structuredClone(scripts.patch()),
+    scriptsState: () => (scriptProject ? structuredClone(scriptProject.state) : null),
     liveScene: (m) => scripts.view(m).scene,
     linkGameTab: (port) => {
       if (linkGameTabOutput(gameTab, port)) syncGameTab();

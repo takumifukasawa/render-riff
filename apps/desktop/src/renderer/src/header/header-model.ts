@@ -5,7 +5,7 @@
 import type { CaptureStatus } from '../../../shared/capture';
 import type { PlacementState } from '../../../shared/output-placement';
 import { UI_LAYOUT_NAMES, UI_LAYOUT_TITLES, type UiLayoutName } from '../../../shared/ui-layout';
-import type { EngineHud, MidiStateEvent } from '../host/protocol';
+import type { EngineHud, MidiStateEvent, ScriptsStateEvent } from '../host/protocol';
 import type { HostStats } from '../host/render-host';
 import { failureStatus } from '../ui/FailureControl';
 
@@ -43,7 +43,15 @@ export function shortChipText(text: string): string {
 
 /** Hide order of the chips when even the short labels do not fit: a fault stays longest, then by
  * importance during a show (what plays, the source, MIDI, the output, the phone). */
-export const CHIP_RANK = { play: 5, source: 4, midi: 3, output: 2, iphone: 1, gpu: 6 } as const;
+export const CHIP_RANK = {
+  play: 5,
+  source: 4,
+  midi: 3,
+  output: 2,
+  iphone: 1,
+  gpu: 6,
+  scripts: 7,
+} as const;
 const TONE_RANK: Record<ChipTone, number> = { idle: 0, ok: 0, warn: 1, error: 2 };
 export const chipRank = (id: keyof typeof CHIP_RANK, tone: ChipTone): number =>
   TONE_RANK[tone] * 10 + CHIP_RANK[id];
@@ -88,6 +96,31 @@ export function captureChip(s: CaptureStatus | null): Chip {
   return detail
     ? { text: 'iPhone: disconnected', tone: 'error', detail }
     : { text: 'iPhone: not connected', tone: 'idle' };
+}
+
+/**
+ * SB02 (decision 0022 E): the project scripts, only when something needs a look: a save during
+ * Play ("changed: Restart to apply"; nothing changes until Restart / the next Play) or load
+ * problems (the Console and diagnostics.get have them with file:line). Null otherwise.
+ */
+export function scriptsChip(
+  s: Pick<ScriptsStateEvent, 'changed' | 'diagnostics'> | null,
+): Chip | null {
+  if (!s) return null;
+  if (s.changed)
+    return {
+      text: 'Scripts: changed: Restart to apply',
+      tone: 'warn',
+      detail: 'a script was saved during Play; it runs from the next Restart or Play',
+    };
+  const n = s.diagnostics.length;
+  if (n === 0) return null;
+  const first = s.diagnostics[0]!;
+  return {
+    text: `Scripts: ${n} error${n === 1 ? '' : 's'}`,
+    tone: 'error',
+    detail: `${first.file}${first.line !== null ? `:${first.line}` : ''} ${first.message}`,
+  };
 }
 
 export function midiChip(m: MidiStateEvent | null): Chip {

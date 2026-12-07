@@ -5,6 +5,7 @@ import {
   createScriptErrors,
   MAX_SCRIPT_ERRORS,
   scriptDiagnostics,
+  scriptLoadDiagnostics,
 } from './script-errors';
 
 describe('script errors in diagnostics.get (RV02, 0022 E: stage Script)', () => {
@@ -69,5 +70,27 @@ describe('script errors in diagnostics.get (RV02, 0022 E: stage Script)', () => 
     const d = scriptDiagnostics(s, null);
     expect(d).toHaveLength(MAX_SCRIPT_ERRORS);
     expect(d[0]!.message).toBe('Cube (e1/c1): update threw: 5');
+  });
+});
+
+describe('SB02 project script load problems in diagnostics.get', () => {
+  it('are stage Script with file, absolute path, line and col', () => {
+    expect(
+      scriptLoadDiagnostics(
+        { diagnostics: [{ file: 'scripts/a.ts', line: 2, col: 5, message: 'syntax error: x' }] },
+        '/p',
+      ),
+    ).toEqual([
+      {
+        function: 'scripts/a.ts',
+        file: 'scripts/a.ts',
+        path: '/p/scripts/a.ts',
+        line: 2,
+        col: 5,
+        message: 'syntax error: x',
+        stage: 'Script',
+      },
+    ]);
+    expect(scriptLoadDiagnostics(null, '/p')).toEqual([]);
   });
 });
