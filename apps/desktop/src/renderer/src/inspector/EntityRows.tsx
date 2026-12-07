@@ -68,6 +68,7 @@ import {
   ColorField,
   DropdownMenu,
   Select,
+  Slider,
   TextField,
   Tooltip,
   type MenuItem,
@@ -1332,8 +1333,52 @@ function PropText(p: {
 }
 
 /**
+ * SB03b: a number prop with both bounds, as a slider (Unity's `[Range]`; the typed value is beside
+ * it). A pointer drag is one coalescing transaction (live in the output, ONE undo step at its end,
+ * like a field scrub); keyboard and typed values are one step each.
+ */
+function PropSlider(p: {
+  ctx: EntityRowCtx;
+  path: ScenePath;
+  value: number;
+  meta: PropMeta & { min: number; max: number };
+  label: string;
+  testId: string;
+}) {
+  const drag = useRef<ValueDrag | null>(null);
+  const dragging = useRef(false);
+  const { store, entity } = p.ctx;
+  const step = numberStepOf(p.meta);
+  return (
+    <Slider
+      testId={p.testId}
+      label={p.label}
+      min={p.meta.min}
+      max={p.meta.max}
+      step={step}
+      value={clampProp(p.meta, p.value)}
+      disabled={fieldReadOnly(p.ctx, p.path)}
+      onDragStart={() => {
+        dragging.current = true;
+        drag.current = beginValueDrag(store, entity.id, p.path, `Drag ${p.label}`);
+      }}
+      onDragEnd={() => {
+        dragging.current = false;
+        drag.current?.end();
+        drag.current = null;
+      }}
+      onChange={(v) => {
+        if (dragging.current) drag.current?.update(v);
+        else void setEntityValue(store, entity.id, p.path, v, `Set ${p.label}`);
+      }}
+    />
+  );
+}
+
+/**
  * SB03 (decision 0022 C): the control of one prop of a project script component, by its schema
- * kind: number (drag / type, kept within its range; a param ref shows the param), boolean, string,
+ * kind: number (a slider when it has both bounds, else drag / type, kept within its range; a param
+ * ref shows the param), boolean, string,
  * enum, vec3, colour (hex), ref (an entity, or an entity having that component). Edits go through
  * `setEntityValue` like every other row: one undo step in Edit, applied at once and dropped on Stop
  * in Play; a prop a script writes is read-only in Play (`fieldReadOnly`, decision 0023). Test ids
@@ -1364,6 +1409,17 @@ function PropControl({ ctx, type, meta }: { ctx: EntityRowCtx; type: string; met
           >
             {`param ${(v as { param: string }).param}`}
           </Readout>
+        );
+      if (meta.min !== undefined && meta.max !== undefined && meta.max > meta.min)
+        return (
+          <PropSlider
+            ctx={ctx}
+            path={path}
+            value={typeof v === 'number' ? v : meta.min}
+            meta={{ ...meta, min: meta.min, max: meta.max }}
+            label={label}
+            testId={testId}
+          />
         );
       const step = numberStepOf(meta);
       return (

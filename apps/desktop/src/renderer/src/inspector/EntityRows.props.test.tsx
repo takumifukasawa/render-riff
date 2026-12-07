@@ -109,7 +109,9 @@ describe('project component props (SB03)', () => {
     const sections = render('a');
     const s = sections.find((x) => x.id === `entity-c-${Spin.id}`)!;
     expect(s.title).toBe('Spin');
-    expect(field(`inspector-prop-${Spin.id}-speed`)?.getAttribute('aria-valuenow')).toBe('2');
+    expect(field(`inspector-prop-${Spin.id}-speed-slider`)?.getAttribute('aria-valuenow')).toBe(
+      '2',
+    );
     expect(field(`inspector-prop-${Spin.id}-on`)?.getAttribute('aria-pressed')).toBe('true');
     expect(field(`inspector-prop-${Spin.id}-mode`)).toBeTruthy();
     expect((field(`inspector-prop-${Spin.id}-tint`) as HTMLInputElement).value).toBe('#ff8000');
@@ -126,11 +128,55 @@ describe('project component props (SB03)', () => {
     expect(spinData()['on']).toBeUndefined();
   });
 
+  it('a number with both bounds is a slider: a drag is one undo step, keys and typing one each', () => {
+    render('a');
+    const track = field(`inspector-prop-${Spin.id}-speed-slider`)!;
+    track.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 10 }) as DOMRect;
+    const ptr = (type: string, x: number) =>
+      act(() => {
+        track.dispatchEvent(
+          new MouseEvent(type, { clientX: x, button: 0, bubbles: true, cancelable: true }),
+        );
+      });
+    ptr('pointerdown', 30);
+    ptr('pointermove', 60);
+    ptr('pointermove', 80);
+    expect(spinData()['speed']).toBe(8); // live while dragging
+    ptr('pointerup', 80);
+    expect(store.doc.undo).toHaveLength(1);
+    undoEditorScene(store);
+    expect(spinData()['speed']).toBe(2); // the value before the drag, in one step
+    // a key is its own step
+    act(() => {
+      track.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    });
+    expect(spinData()['speed']).toBe(10);
+    expect(store.doc.undo).toHaveLength(1);
+  });
+
+  it('a number with one bound or none stays a number field (drag / type)', () => {
+    render('a');
+    expect(field(`inspector-prop-${Spin.id}-speed-slider`)).toBeTruthy();
+    syncProjectComponents(appSceneRegistry, [
+      {
+        id: Spin.id,
+        file: 'scripts/spin.ts',
+        exportName: 'Spin',
+        props: propsMeta(
+          defineComponent({ id: Spin.id, props: { speed: prop.number({ default: 1, min: 0 }) } }),
+        ),
+      },
+    ]);
+    render('a');
+    expect(field(`inspector-prop-${Spin.id}-speed-slider`)).toBeNull();
+    expect(field(`inspector-prop-${Spin.id}-speed`)?.getAttribute('role')).toBe('spinbutton');
+  });
+
   it('Play: a prop a script writes is read-only; the others stay editable', () => {
     render('a', { scriptFields: ['components.c-spin.data.on'] });
     expect(field('inspector-script-driven')?.textContent).toBe('on');
     expect((field(`inspector-prop-${Spin.id}-on`) as HTMLButtonElement).disabled).toBe(true);
-    expect(field(`inspector-prop-${Spin.id}-speed`)?.getAttribute('aria-disabled')).not.toBe(
+    expect(field(`inspector-prop-${Spin.id}-speed-slider`)?.getAttribute('aria-disabled')).not.toBe(
       'true',
     );
   });

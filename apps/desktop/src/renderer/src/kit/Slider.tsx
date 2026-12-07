@@ -23,6 +23,13 @@ import { TextField } from './TextField';
 export type SliderProps = SliderRange & {
   value: number;
   onChange: (value: number) => void;
+  /**
+   * A pointer drag on the track: `onDragStart` before its first `onChange`, `onDragEnd` after its
+   * last (pointer up or cancel). Keyboard and typed changes are `onChange` alone. For an owner that
+   * wants one undo step per drag (SB03b).
+   */
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
   /** Accessible name (also names the typed field "<label> value"). */
   label: string;
   disabled?: boolean;
@@ -40,6 +47,11 @@ export function Slider(p: SliderProps) {
   const track = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const ratio = ratioOf(p.value, r);
+  const endDrag = () => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    p.onDragEnd?.();
+  };
 
   const at = (e: PointerEvent) => {
     const b = track.current!.getBoundingClientRect();
@@ -73,6 +85,7 @@ export function Slider(p: SliderProps) {
         onPointerDown={(e) => {
           if (p.disabled || e.button !== 0) return;
           dragging.current = true;
+          p.onDragStart?.();
           e.currentTarget.setPointerCapture?.(e.pointerId);
           e.currentTarget.focus({ preventScroll: true });
           at(e);
@@ -81,12 +94,10 @@ export function Slider(p: SliderProps) {
           if (dragging.current) at(e);
         }}
         onPointerUp={(e) => {
-          dragging.current = false;
+          endDrag();
           e.currentTarget.releasePointerCapture?.(e.pointerId);
         }}
-        onPointerCancel={() => {
-          dragging.current = false;
-        }}
+        onPointerCancel={endDrag}
       >
         <div className="rr-slider-fill" style={{ width: `${ratio * 100}%` }} />
         <div className="rr-slider-thumb" style={{ left: `${ratio * 100}%` }} />
