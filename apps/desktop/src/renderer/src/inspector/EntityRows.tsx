@@ -29,14 +29,17 @@ import {
   isSdfMapFile,
   mainCamera,
   sceneCameraList,
+  isKept,
   type ComponentItem,
   type Entity,
+  type KeepMark,
   type JsonObject,
   type ScenePath,
 } from '@render-riff/scene';
 import { ActorIcon } from '../hierarchy/actor-icons';
 import { appSceneRegistry } from '../scene/app-registry';
 import { isScriptDrivenPath } from '../scripts/script-overrides';
+import { keepPathOfRow } from './keep-paths';
 import { PANEL_IDS } from '../../../shared/panels';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
@@ -92,6 +95,11 @@ export type EntityRowCtx = {
    * `actor.data.<key>`): a control editing one is read-only (`fieldReadOnly`).
    */
   scriptFields?: readonly string[];
+  /**
+   * SA07: set in Play for an authored entity: the values marked "Keep after Stop" (a row with a
+   * path shows its Keep button; `keep-paths.ts`).
+   */
+  keep?: readonly KeepMark[];
   /** SA01: the component item a component section's rows edit (its stable id). */
   componentId?: string;
 };
@@ -1254,15 +1262,47 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
   return def?.rows.find((r) => r.key === key)?.render(ctx) ?? null;
 }
 
+/**
+ * SA07: "Keep after Stop" on a row (Play only): marks the row's value to be written to the
+ * authored scene when Play stops (the command `scene.keepAfterStop`; the mark shows pressed). Not
+ * an edit, so it is also there on a read-only row (a value a script drives is kept as it is at Stop).
+ */
+function KeepButton({ ctx, path, rowKey }: { ctx: EntityRowCtx; path: ScenePath; rowKey: string }) {
+  const mark = { id: ctx.entity.id, path };
+  const on = isKept(ctx.keep ?? [], mark);
+  return (
+    <Toggle
+      on={on}
+      testId={`inspector-keep-${rowKey}`}
+      title={
+        on
+          ? 'Kept: written to the scene when Play stops. Click to drop it'
+          : 'Keep after Stop: write this value to the scene when Play stops (otherwise it is dropped)'
+      }
+      onClick={() =>
+        execCommand(getWindowCommands(), 'scene.keepAfterStop', {
+          id: mark.id,
+          path: [...path],
+          keep: !on,
+        })
+      }
+    >
+      Keep
+    </Toggle>
+  );
+}
+
 export function EntityRow(p: {
   section: SectionSpec;
   rowKey: string;
   label: string;
   ctx: EntityRowCtx;
 }) {
+  const keepPath = p.ctx.keep ? keepPathOfRow(p.section.entity, p.rowKey) : null;
   return (
     <Row label={p.label} rowKey={p.rowKey}>
       {renderEntityRow(p.section, p.rowKey, p.ctx)}
+      {keepPath && <KeepButton ctx={p.ctx} path={keepPath} rowKey={p.rowKey} />}
     </Row>
   );
 }

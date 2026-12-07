@@ -103,12 +103,15 @@ function entityCtx(
   const found = view ? entityOf(view, { kind: 'entity', id }) : null;
   if (!found || !view) return null;
   const scriptFields = found.readOnly ? [] : scriptFieldsOf(overrides, id);
-  if (scriptFields.length === 0) return { ...found, store: view.store };
+  // SA07: in Play an authored entity's rows can be marked Keep after Stop
+  const keep = !found.readOnly && view.store.play !== null ? { keep: view.keeps } : {};
+  if (scriptFields.length === 0) return { ...found, store: view.store, ...keep };
   return {
     entity: effectiveEntityOf(found.entity, values?.patch),
     readOnly: found.readOnly,
     store: view.store,
     scriptFields,
+    ...keep,
   };
 }
 
