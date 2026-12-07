@@ -99,3 +99,14 @@ Recommended design, all tested here except where noted:
 6. **API modules.** The renderer bundle owns the API objects and puts them on a global in the OUTPUT window only (here `__sb01Api`). This global ships, so do not name it `window.__renderRiff…`: `build-flags.test.ts` treats those as test hooks. Main serves shim modules that re-export them by name. Import maps are not usable under the CSP (no inline script), and serving a separate copy of the API module would duplicate its state. The export-name list must match the API: generate it at build time from the API module (or from the `.d.ts` written for `.render-riff/types/`), so a new export cannot be forgotten.
 7. **Errors at run time.** Map stack frames `rr-script://g\d+/(scripts/...):L:C` to `scripts/...:L:C`, then apply the delta table. Missing files give only "Failed to fetch dynamically imported module: <url>": the loader should resolve the graph in main first (main can see the imports while rewriting) and report a missing import with the importing file and line.
 8. **Editor window.** It can reach the scheme because the CSP is shared, but the shim refuses there. Option: refuse requests whose `Origin` belongs to the editor role, if a role is ever added to the URL; not needed for F1.
+
+## SB02: productised (2026-12-07)
+
+The spike code (`main/spike-scripts.ts`, `renderer/src/spike/sb01-scripts.ts`, `VITE_SPIKE_SCRIPTS`, `e2e/spike-scripts.spike.ts`) is gone; the loader is product code (docs/architecture.md "Project scripts loader"). Differences from the spike:
+
+- The API global is `__rrScriptApi`; the shim export names come from the output window's API objects (sent with `scripts:begin`), not a static list in main. There is no `render-riff/math` (the spike's invention); the importable modules are the registered ones.
+- es-module-lexer replaced the regex (declared dependency of `apps/desktop`, bundled into main because the package ships no `node_modules`). Refused specifiers now have a line / col.
+- Main transforms a whole generation at `scripts:begin` and serves that snapshot (the spike transformed per request); missing imports are found then, named with the importing file and line. No `raw/` URLs.
+- CSP `script-src 'self' rr-script:` is in the source `renderer/index.html`.
+- packaged: the smoke transforms a built-in script (`script=ok`); the window-side import is covered by e2e `project-scripts.spec.ts` (`file://` origin, the same as packaged).
+
