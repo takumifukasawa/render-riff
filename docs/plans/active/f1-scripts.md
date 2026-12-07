@@ -32,7 +32,7 @@ Slice A: foundation, no user code
 | SA04 | Override patch (`effective = authored ⊕ patch` in `packages/scene`), per-frame effective values for transforms and actor data (mesh / light / SDF, today only cameras), cleared on Stop / Restart; inspector "Driven by script" + ghost; script wins over a Play gizmo drag | done (6309eb1), look check OK (2026-12-07) | |
 | SA04b | Decision 0023: in Play no ghost; gizmo / picking / outline on the effective pose; gizmo handles of script-driven fields disabled; inspector shows driven fields read-only with effective values, one "Driven by script" label | done (728b639), look check OK (2026-12-07) | from the SA04 look check |
 | SA05 | Access API: `getComponent / getComponents / findEntity / getChildren`, `ref()` resolution, Animatable props read every frame | done (b22de8d) | |
-| SA05b | Component enabled toggle in the inspector header (Unity / UE style): Edit saves `data.enabled`, Play edits drop on Stop; the runner already honours it | todo | user 2026-12-07 |
+| SA05b | Component enabled toggle in the inspector header (Unity / UE style): Edit saves `data.enabled`, Play edits drop on Stop; the runner already honours it | done (32085bd) | user 2026-12-07 |
 | SA06 | Orbit / Follow rewritten with `defineComponent` on the runner; hand-written code leaves `scene-cameras.ts` | todo | e2e for Orbit / Follow unchanged |
 | SA07 | "Keep this value": choose values during Play, written to the authored scene on Stop (command + inspector action + API) | todo | |
 | SA08 | API: `scene.get {layer: 'live'}` | todo | |
@@ -86,6 +86,7 @@ Slice D: spawn (decided after A-C are tried)
 - 2026-12-07: SA04b done (bb7fe6c..728b639): no script ghost; the Scene view gets the override patch with each tab frame, the inspector a `script.values` event (at most every 100 ms); driven fields read-only, the tool of a driven field locked. C403 ghosts of Orbit / Follow go when SA06 makes them scripts. 12 pixel / GPU e2e fail on this Mac also at 44ffac4 (tech-debt 2026-12-07).
 - 2026-12-07: user answers: SA04b look check OK; teardown policy, lateUpdate systems and disabled-keeps-writes adopted (0022 B); API refuses Play-time sets of driven fields (0023, folded into SA05); component enabled toggle -> SA05b. The pixel e2e failures likely come from today's external 1x display (the off-screen window lands right of it): the user will unplug it for a re-run; if confirmed, a fix task before the final review.
 - 2026-12-07: SA05 done (e37bac0..b22de8d): access API on `ctx` (`getComponent` / `getComponents` / `findEntity` / `getChildren`), entity views write the override patch, props frozen; `scene.apply` refuses Play-time sets of driven fields (`data.refusal: script-driven`). Its check passed the full e2e with the external display still attached, so the morning's pixel failures were transient (no unplug needed).
+- 2026-12-07: SA05b done (15c155e..32085bd): an Enabled toggle heads every component section (also Missing ones; `ops.ts` allows only `['components', id, 'data', 'enabled']` on a Missing component), undoable in Edit, dropped on Stop in Play.
 
 ## Open questions
 
