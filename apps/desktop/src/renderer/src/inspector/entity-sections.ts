@@ -40,6 +40,7 @@ import {
   liveLockNote,
   isMissingActor,
   missingLabel,
+  PROJECT_COMPONENT_OWNER,
   type Entity,
   type Scene,
   type SceneRegistry,
@@ -124,6 +125,11 @@ export type EntitySectionBinding = {
    * section: data keys; SA05c: a component section: its data keys), row `SCRIPT_DRIVEN_ROW`.
    */
   script?: readonly string[];
+  /**
+   * SB03: a component type defined by a props schema (a project script component) without its
+   * own section: one row per prop (`<type>-<prop key>`, EntityRows.tsx draws the control).
+   */
+  schema?: boolean;
 };
 
 export const ENTITY_SECTION = 'entity';
@@ -133,6 +139,10 @@ export const CAMERA_WARNINGS_ROW = 'camera-warnings';
 export const DRIVEN_ROW = 'transform-driven';
 /** SA04: "Driven by script" (Transform / the actor section). */
 export const SCRIPT_DRIVEN_ROW = 'script-driven';
+/** SB03: a project component's section while a script was saved during Play (Restart to apply). */
+export const SCRIPT_CHANGED_ROW = 'script-changed';
+/** SB03: the row key of prop `key` of a schema-defined component `type`. */
+export const propRowKey = (type: string, key: string) => `${type}-${key}`;
 /** C402: the Transform section's Live note (+ Clear Live) on the Main Camera under a Live shot. */
 export const LIVE_LOCK_ROW = 'transform-live-lock';
 /** C401: the section key of a capture camera type without its own (the iPhone Camera). */
@@ -179,7 +189,7 @@ export function entitySectionSpecs<R>(
   reg: ComponentSectionRegistry<R>,
   registry: SceneRegistry,
   scene?: Scene,
-  o: { scriptFields?: readonly string[] } = {},
+  o: { scriptFields?: readonly string[]; scriptsChanged?: boolean } = {},
 ): (SectionSpec & { entity: EntitySectionBinding })[] {
   const missing = isMissingActor(registry, entity);
   const scriptT = (o.scriptFields ?? []).filter((f) => f.startsWith('transform.'));
@@ -282,14 +292,21 @@ export function entitySectionSpecs<R>(
     const ctype = item.type;
     const n = seen.get(ctype) ?? 0;
     seen.set(ctype, n + 1);
-    const known = registry.components.has(ctype);
+    const typeDef = registry.components.get(ctype);
+    const known = typeDef !== undefined;
     const def = known ? findComponentSection(reg, ctype) : undefined;
+    // SB03: a project component: "changed: Restart to apply" after a save during Play
+    const project = typeDef?.owner === PROJECT_COMPONENT_OWNER;
+    const changedFirst =
+      project && o.scriptsChanged
+        ? [row(SCRIPT_CHANGED_ROW, 'Script', ['changed', 'restart', 'saved'])]
+        : [];
     // a required type: its first item cannot be removed (further ones can)
     const remove =
       required.has(ctype) && n === 0 ? [] : [row(REMOVE_COMPONENT_ROW, 'Remove', ['delete'])];
     // SA05c: the props of this component a script writes
     const scriptC = componentFieldKeys(o.scriptFields ?? [], item.id);
-    const scriptFirst = scriptC.length > 0 ? [scriptRow] : [];
+    const scriptFirst = [...changedFirst, ...(scriptC.length > 0 ? [scriptRow] : [])];
     const bind = {
       id: entity.id,
       component: ctype,
@@ -297,6 +314,24 @@ export function entitySectionSpecs<R>(
       ...m,
       ...(scriptC.length > 0 ? { script: scriptC } : {}),
     };
+    const props = !def && typeDef?.props ? typeDef.props : null;
+    if (props) {
+      out.push({
+        id: componentSectionId(ctype, n),
+        title: typeDef!.label,
+        rows: [
+          ...scriptFirst,
+          row(COMPONENT_ENABLED_ROW, 'Enabled', ENABLED_KEYWORDS),
+          // `enabled` is the generic Enabled row above
+          ...props
+            .filter((m) => m.key !== 'enabled')
+            .map((m) => row(propRowKey(ctype, m.key), m.label, [m.key, m.kind])),
+          ...remove,
+        ],
+        entity: { ...bind, schema: true },
+      });
+      continue;
+    }
     out.push(
       def
         ? {

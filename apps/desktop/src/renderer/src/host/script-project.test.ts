@@ -1,6 +1,7 @@
 import {
   activeComponentDefinitions,
   createBuiltinModuleRegistry,
+  createCoreRegistry,
   defineComponent,
   prop,
 } from '@render-riff/scene';
@@ -17,6 +18,8 @@ import {
 
 function setup(onBegin: () => void = () => {}) {
   const registry = createBuiltinModuleRegistry();
+  const sceneRegistry = createCoreRegistry();
+  let files = ['scripts/spin.ts'];
   let gen = 0;
   let version = 1;
   const begins: number[] = [];
@@ -31,23 +34,28 @@ function setup(onBegin: () => void = () => {}) {
         onBegin();
         return Promise.resolve<ScriptsBegin>({
           gen,
-          files: ['scripts/spin.ts'],
+          files,
           edits: {},
           diagnostics: [],
         });
       },
     },
-    importUrl: () =>
-      Promise.resolve({
-        Spin: defineComponent({
-          id: 'spin',
-          props: { v: prop.number({ default: version }) },
-        }),
-      }),
+    importUrl: (url) =>
+      Promise.resolve(
+        url.includes('gone')
+          ? {}
+          : {
+              Spin: defineComponent({
+                id: 'spin',
+                props: { v: prop.number({ default: version }) },
+              }),
+            },
+      ),
   });
   const p = createScriptProject({
     loader,
     registry,
+    sceneRegistry,
     playing: () => playing,
     emit: (e) => events.push(e),
     log: () => {},
@@ -55,6 +63,8 @@ function setup(onBegin: () => void = () => {}) {
   return {
     p,
     registry,
+    sceneRegistry,
+    setFiles: (f: string[]) => (files = f),
     begins,
     events,
     setPlaying: (v: boolean) => (playing = v),
@@ -63,6 +73,17 @@ function setup(onBegin: () => void = () => {}) {
 }
 
 describe('script project', () => {
+  it('SB03: a load registers the component types in the scene registry (Missing when gone)', async () => {
+    const { p, sceneRegistry, setFiles } = setup();
+    await reloadScriptProject(p);
+    const t = sceneRegistry.components.get('spin');
+    expect(t).toMatchObject({ owner: 'project', label: 'Spin' });
+    expect(t?.props?.map((m) => m.key)).toEqual(['v']);
+    setFiles(['scripts/gone.ts']);
+    await reloadScriptProject(p);
+    expect(sceneRegistry.components.has('spin')).toBe(false);
+  });
+
   it('a load registers the components and sends their schema', async () => {
     const { p, registry, events } = setup();
     await reloadScriptProject(p);

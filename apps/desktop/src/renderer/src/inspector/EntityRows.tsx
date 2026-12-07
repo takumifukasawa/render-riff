@@ -30,10 +30,12 @@ import {
   mainCamera,
   sceneCameraList,
   isKept,
+  PROJECT_COMPONENT_OWNER,
   type ComponentItem,
   type Entity,
   type KeepMark,
   type JsonObject,
+  type PropMeta,
   type ScenePath,
 } from '@render-riff/scene';
 import { ActorIcon } from '../hierarchy/actor-icons';
@@ -61,7 +63,19 @@ import { eulerDegToQuat } from '../scene/rotation';
 import { sdfMapRefusalOf, useSceneRefusal } from '../scene/scene-refusals';
 import type { EditorScene } from '../scene/scene-store';
 import { fieldDropProps } from '../project/project-dnd';
-import { Button, DropdownMenu, Select, TextField, Tooltip, type SelectOption } from '../kit';
+import {
+  Button,
+  ColorField,
+  DropdownMenu,
+  Select,
+  TextField,
+  Tooltip,
+  type MenuItem,
+  type SelectOption,
+} from '../kit';
+import { SCENE_RESTART_COMMAND } from '../ui/restart-commands';
+import { decimalsOf } from './number-field-model';
+import { clampProp, colorOfHex, hexOfColor, numberStepOf, refOptions } from './prop-values';
 import { Note, Readout, Row, Toggle } from './controls';
 import {
   ADD_COMPONENT_ROW,
@@ -69,6 +83,8 @@ import {
   CAPTURE_CAMERA_SECTION,
   DRIVEN_ROW,
   SCRIPT_DRIVEN_ROW,
+  SCRIPT_CHANGED_ROW,
+  propRowKey,
   LIVE_LOCK_ROW,
   componentSummary,
   createComponentSections,
@@ -411,6 +427,34 @@ function AddComponentRow({ ctx }: { ctx: EntityRowCtx }) {
   const addable = [...appSceneRegistry.components.values()].filter(
     (c) => c.addable && !hasComponent(ctx.entity, c.id),
   );
+  // SB03: the project's script components in their own group after the built-in ones
+  const item = (c: (typeof addable)[number]): MenuItem => ({
+    id: c.id,
+    label: c.label,
+    icon: c.icon ? <ActorIcon icon={c.icon} /> : undefined,
+    testId: `inspector-add-component-${c.id}`,
+  });
+  const builtIn = addable.filter((c) => c.owner !== PROJECT_COMPONENT_OWNER);
+  const project = addable.filter((c) => c.owner === PROJECT_COMPONENT_OWNER);
+  const groups: MenuItem[] =
+    project.length === 0
+      ? builtIn.map(item)
+      : [
+          ...(builtIn.length > 0
+            ? [
+                { id: 'h-built-in', label: 'Built-in', heading: true },
+                ...builtIn.map(item),
+                { id: 's-project', label: '', separator: true },
+              ]
+            : []),
+          {
+            id: 'h-project',
+            label: 'Project scripts',
+            heading: true,
+            testId: 'inspector-add-component-project',
+          },
+          ...project.map(item),
+        ];
   return (
     <DropdownMenu
       data-testid="inspector-add-component"
@@ -427,12 +471,7 @@ function AddComponentRow({ ctx }: { ctx: EntityRowCtx }) {
                 testId: 'inspector-add-component-empty',
               },
             ]
-          : addable.map((c) => ({
-              id: c.id,
-              label: c.label,
-              icon: c.icon ? <ActorIcon icon={c.icon} /> : undefined,
-              testId: `inspector-add-component-${c.id}`,
-            }))
+          : groups
       }
       onRun={(id) => addComponent(ctx.store, ctx.entity.id, id)}
     >
@@ -1222,6 +1261,198 @@ function RemoveComponentRow({ ctx, type }: { ctx: EntityRowCtx; type: string }) 
   );
 }
 
+/**
+ * SB03: "changed: Restart to apply" on a project component's section (a script was saved during
+ * Play; nothing changes until Restart / the next Play, decision 0022 E) + Restart.
+ */
+function ScriptChangedRow() {
+  return (
+    <span className="rr-row rr-row-loose">
+      <Readout
+        muted
+        truncate
+        testId="inspector-script-changed"
+        tip="A script was saved during Play: it runs from the next Restart or Play"
+      >
+        changed: Restart to apply
+      </Readout>
+      <Button
+        data-testid="inspector-script-restart"
+        onClick={() => void execCommand(getWindowCommands(), SCENE_RESTART_COMMAND)}
+      >
+        Restart
+      </Button>
+    </span>
+  );
+}
+
+/** SB03: a string prop: typed, Enter / blur sets it (one undo step), Escape reverts. */
+function PropText(p: {
+  ctx: EntityRowCtx;
+  path: ScenePath;
+  value: string;
+  label: string;
+  testId: string;
+}) {
+  const [text, setText] = useState(p.value);
+  const [prev, setPrev] = useState(p.value);
+  if (p.value !== prev) {
+    setPrev(p.value);
+    setText(p.value);
+  }
+  const cancelled = useRef(false);
+  const readOnly = fieldReadOnly(p.ctx, p.path);
+  return (
+    <TextField
+      aria-label={p.label}
+      data-testid={p.testId}
+      value={text}
+      readOnly={readOnly}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+        else if (e.key === 'Escape') {
+          e.preventDefault();
+          cancelled.current = true;
+          setText(p.value);
+          e.currentTarget.blur();
+        }
+      }}
+      onBlur={() => {
+        if (cancelled.current || readOnly || text === p.value) {
+          cancelled.current = false;
+          setText(p.value);
+          return;
+        }
+        if (!setEntityValue(p.ctx.store, p.ctx.entity.id, p.path, text, `Set ${p.label}`))
+          setText(p.value);
+      }}
+    />
+  );
+}
+
+/**
+ * SB03 (decision 0022 C): the control of one prop of a project script component, by its schema
+ * kind: number (drag / type, kept within its range; a param ref shows the param), boolean, string,
+ * enum, vec3, colour (hex), ref (an entity, or an entity having that component). Edits go through
+ * `setEntityValue` like every other row: one undo step in Edit, applied at once and dropped on Stop
+ * in Play; a prop a script writes is read-only in Play (`fieldReadOnly`, decision 0023). Test ids
+ * `inspector-prop-<type>-<key>`.
+ */
+function PropControl({ ctx, type, meta }: { ctx: EntityRowCtx; type: string; meta: PropMeta }) {
+  const item = rowComponent(ctx, type);
+  const path: ScenePath = ['components', item?.id ?? '', 'data', meta.key];
+  const stored = item?.data[meta.key];
+  const v = stored === undefined ? meta.default : stored;
+  const label = `${type} ${meta.label}`;
+  const testId = `inspector-prop-${type}-${meta.key}`;
+  const readOnly = fieldReadOnly(ctx, path) || item === undefined;
+  const set = (value: unknown) =>
+    void setEntityValue(ctx.store, ctx.entity.id, path, value, `Set ${label}`);
+  switch (meta.kind) {
+    case 'number': {
+      if (
+        typeof v === 'object' &&
+        v !== null &&
+        typeof (v as { param?: unknown }).param === 'string'
+      )
+        return (
+          <Readout
+            truncate
+            testId={`${testId}-param`}
+            tip="Driven by this param (MIDI / mouse / palette)"
+          >
+            {`param ${(v as { param: string }).param}`}
+          </Readout>
+        );
+      const step = numberStepOf(meta);
+      return (
+        <SceneNumber
+          ctx={ctx}
+          path={path}
+          value={typeof v === 'number' ? v : 0}
+          encode={(x) => clampProp(meta, x)}
+          step={step}
+          precision={Math.min(6, Math.max(2, decimalsOf(step)))}
+          label={label}
+          testId={testId}
+        />
+      );
+    }
+    case 'boolean': {
+      const on = v === true;
+      return (
+        <Toggle
+          on={on}
+          testId={testId}
+          title={on ? 'On: click to turn off' : 'Off: click to turn on'}
+          disabled={readOnly}
+          onClick={() => set(!on)}
+        >
+          {on ? 'On' : 'Off'}
+        </Toggle>
+      );
+    }
+    case 'string':
+      return (
+        <PropText
+          ctx={ctx}
+          path={path}
+          value={typeof v === 'string' ? v : ''}
+          label={label}
+          testId={testId}
+        />
+      );
+    case 'enum':
+      return (
+        <Select
+          aria-label={label}
+          testId={testId}
+          className="rr-grow-line"
+          options={(meta.options ?? []).map((o) => ({ value: o, label: o }))}
+          value={typeof v === 'string' ? v : ''}
+          disabled={readOnly}
+          onChange={(next) => set(next)}
+        />
+      );
+    case 'vec3':
+      return (
+        <VecRow
+          ctx={ctx}
+          base={path}
+          values={Array.isArray(v) ? (v as number[]) : [0, 0, 0]}
+          names={AXES}
+          label={label}
+          testId={testId}
+          step={0.01}
+          precision={3}
+        />
+      );
+    case 'color':
+      return (
+        <ColorField
+          label={label}
+          testId={testId}
+          value={hexOfColor(Array.isArray(v) ? v : [])}
+          disabled={readOnly}
+          onChange={(hex) => set(colorOfHex(hex))}
+        />
+      );
+    case 'ref':
+      return (
+        <EntityPick
+          ctx={ctx}
+          path={path}
+          value={v}
+          options={refOptions(meta, ctx.store.doc.scene.entities, ctx.entity.id)}
+          none="(none)"
+          label={label}
+          testId={testId}
+        />
+      );
+  }
+}
+
 /** The control of row `key` in entity section `section` (null when nothing renders it). */
 export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityRowCtx): ReactNode {
   const b = section.entity;
@@ -1236,6 +1467,7 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
   const ctx = b.componentId !== undefined ? { ...ctx1, componentId: b.componentId } : ctx1;
   if (key === DRIVEN_ROW && b.driven !== undefined) return <DrivenRow by={b.driven} />;
   if (key === SCRIPT_DRIVEN_ROW && b.script) return <ScriptDrivenRow fields={b.script} />;
+  if (key === SCRIPT_CHANGED_ROW) return <ScriptChangedRow />;
   if (key === LIVE_LOCK_ROW && b.lock !== undefined)
     return <LiveLockRow note={b.lock} ctx={ctx0} />;
   if (key === CAMERA_WARNINGS_ROW && b.warnings) return <CameraWarnings warnings={b.warnings} />;
@@ -1245,6 +1477,13 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
   if (b.component !== null && key === REMOVE_COMPONENT_ROW)
     return <RemoveComponentRow ctx={ctx} type={b.component} />;
   if (b.autoEnabled && b.actor !== undefined) return <EnabledToggle ctx={ctx} type={b.actor} />;
+  if (b.schema && b.component !== null) {
+    const type = b.component;
+    const meta = appSceneRegistry.components
+      .get(type)
+      ?.props?.find((m) => propRowKey(type, m.key) === key);
+    return meta ? <PropControl ctx={ctx} type={type} meta={meta} /> : null;
+  }
   if (b.unknown || key === SUMMARY_ROW) {
     const type = b.component ?? b.actor ?? '';
     const v = b.component !== null ? rowComponent(ctx, b.component)?.data : ctx.entity.actor;

@@ -9,7 +9,7 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { useEngineEvent } from '../host/engine-client';
-import type { ScriptOverridesEvent, ScriptValuesEvent } from '../host/protocol';
+import type { ScriptOverridesEvent, ScriptsStateEvent, ScriptValuesEvent } from '../host/protocol';
 import { effectiveEntityOf, scriptFieldsOf } from '../scripts/script-overrides';
 import { useSelection, type Selection, type SelectionItem } from '../selection/selection';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
@@ -77,6 +77,7 @@ function entityOf(view: EditorSceneView | null, item: SelectionItem) {
 function entitySectionsOf(
   view: EditorSceneView | null,
   overrides: ScriptOverridesEvent | null,
+  scripts: ScriptsStateEvent | null,
 ): SelectionSectionsOf {
   return (item) => {
     const found = entityOf(view, item);
@@ -85,6 +86,8 @@ function entitySectionsOf(
     return found && view
       ? entitySectionSpecs(found.entity, getComponentSections(), appSceneRegistry, view.scene, {
           scriptFields: scriptFieldsOf(overrides, found.entity.id),
+          // SB03: a script saved during Play ("changed: Restart to apply" on project components)
+          scriptsChanged: view.store.play !== null && scripts?.changed === true,
         })
       : [];
   };
@@ -211,9 +214,11 @@ export function Inspector({ look, selection: own }: InspectorProps) {
   const selection = useSelection(own);
   const scene = useEditorScene();
   const overrides = useEngineEvent('script.overrides');
+  // SB03: the project's component types come with `scripts.state` (editor-boot.ts registers them)
+  const scripts = useEngineEvent('scripts.state');
   const sections = useMemo(
-    () => inspectorSections(selection, entitySectionsOf(scene, overrides)),
-    [selection, scene, overrides],
+    () => inspectorSections(selection, entitySectionsOf(scene, overrides, scripts)),
+    [selection, scene, overrides, scripts],
   );
   const [query, setQuery] = useState('');
   const shown = useMemo(() => filterSections(sections, query), [sections, query]);

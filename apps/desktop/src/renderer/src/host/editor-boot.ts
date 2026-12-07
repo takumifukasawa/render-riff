@@ -6,6 +6,8 @@
  * host/window-split.test.ts).
  */
 import { bootEditorApi } from '../api/editor/boot';
+import { appSceneRegistry } from '../scene/app-registry';
+import { syncProjectComponents } from '../scripts/project-components';
 import { setEngineClient } from './engine-client';
 import { onEnginePort } from './engine-port';
 import { createEngineClient, type EngineClient } from './transport';
@@ -64,6 +66,8 @@ export function bootEditor(): void {
   if (client) return;
   const c = createEngineClient();
   client = c;
+  // SB03: the project's component types (their props schema) before anything renders the event
+  c.on('scripts.state', (e) => void syncProjectComponents(appSceneRegistry, e.components));
   setEngineClient(c);
   onEnginePort(
     (port, frames, game) => {

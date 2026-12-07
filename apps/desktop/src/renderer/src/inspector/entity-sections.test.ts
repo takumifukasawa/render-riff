@@ -2,7 +2,17 @@
 // type; an unregistered type = a read-only summary) and the number field's pure part.
 import { legacyDefaultScene } from '@render-riff/scene/src/fixtures-v1';
 import { describe, expect, it } from 'vitest';
-import { componentList, defaultScene, type Entity } from '@render-riff/scene';
+import {
+  componentList,
+  createCoreRegistry,
+  defaultScene,
+  defineComponent,
+  Entity as EntityToken,
+  prop,
+  propsMeta,
+  syncProjectComponentTypes,
+  type Entity,
+} from '@render-riff/scene';
 import { appSceneRegistry } from '../scene/app-registry';
 import { cubeEntity } from '../scene/scene-tree';
 import {
@@ -11,9 +21,11 @@ import {
   entitySectionSpecs,
   findComponentSection,
   registerComponentSection,
+  SCRIPT_CHANGED_ROW,
   SCRIPT_DRIVEN_ROW,
   SUMMARY_ROW,
 } from './entity-sections';
+import { keepPathOfRow } from './keep-paths';
 import { filterSections, globalSections, inspectorSections } from './inspector-model';
 import { decimalsOf, formatNumber, parseNumberText, scrubValue } from './number-field-model';
 import { getComponentSections } from './EntityRows';
@@ -268,6 +280,70 @@ describe('entitySectionSpecs', () => {
       'light-inner-angle',
       'light-outer-angle',
       'light-cast-shadows',
+    ]);
+  });
+
+  it('SB03: a project component: one row per prop; Missing again when its type goes', () => {
+    const Spin = defineComponent({
+      id: 'spin',
+      props: {
+        speed: prop.number({ default: 1, label: 'Speed' }),
+        enabled: prop.boolean({ default: true }),
+        target: prop.ref(EntityToken),
+      },
+    });
+    const registry = createCoreRegistry();
+    syncProjectComponentTypes(registry, [{ id: 'spin', label: 'Spin', props: propsMeta(Spin) }]);
+    const e = { ...cube, components: componentList(['spin', { speed: 2 }]) };
+    const spin = entitySectionSpecs(e, reg(), registry).find((s) => s.id === 'entity-c-spin')!;
+    expect(spin.title).toBe('Spin');
+    expect(spin.entity).toEqual({
+      id: 'c',
+      component: 'spin',
+      componentId: 'c-spin',
+      schema: true,
+    });
+    // `enabled` is the generic Enabled row
+    expect(spin.rows.map((r) => [r.key, r.label])).toEqual([
+      ['component-enabled', 'Enabled'],
+      ['spin-speed', 'Speed'],
+      ['spin-target', 'target'],
+      ['component-remove', 'Remove'],
+    ]);
+    expect(keepPathOfRow(spin.entity, 'spin-speed')).toEqual([
+      'components',
+      'c-spin',
+      'data',
+      'speed',
+    ]);
+    // a save during Play: the section says so first
+    const changed = entitySectionSpecs(e, reg(), registry, undefined, {
+      scriptFields: ['components.c-spin.data.speed'],
+      scriptsChanged: true,
+    }).find((s) => s.id === 'entity-c-spin')!;
+    expect(changed.rows.map((r) => r.key).slice(0, 3)).toEqual([
+      SCRIPT_CHANGED_ROW,
+      SCRIPT_DRIVEN_ROW,
+      'component-enabled',
+    ]);
+    expect(changed.entity.script).toEqual(['speed']);
+    // core components never get the changed row
+    const orbit = entitySectionSpecs(
+      { ...cube, components: componentList(['orbit', {}]) },
+      getComponentSections(),
+      registry,
+      undefined,
+      { scriptsChanged: true },
+    ).find((s) => s.id === 'entity-c-orbit')!;
+    expect(orbit.rows.map((r) => r.key)).not.toContain(SCRIPT_CHANGED_ROW);
+    // the script is gone: Missing, the summary (data kept)
+    syncProjectComponentTypes(registry, []);
+    const gone = entitySectionSpecs(e, reg(), registry).find((s) => s.id === 'entity-c-spin')!;
+    expect(gone.title).toBe('Missing: spin (type not loaded)');
+    expect(gone.rows.map((r) => r.key)).toEqual([
+      'component-enabled',
+      SUMMARY_ROW,
+      'component-remove',
     ]);
   });
 

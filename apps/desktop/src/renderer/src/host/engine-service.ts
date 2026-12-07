@@ -853,6 +853,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     ? createScriptProject({
         loader: createScriptLoader({ api: d.scripts, registry: moduleRegistry }),
         registry: moduleRegistry,
+        sceneRegistry: appSceneRegistry, // SB03
         playing: () => playing,
         emit: (e) => endpoint.emit({ type: 'scripts.state', ...e }),
       })

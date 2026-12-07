@@ -84,6 +84,8 @@ export type SectionSpec = {
     lock?: string;
     /** SA04: the fields a script overrides ("Driven by script"). */
     script?: readonly string[];
+    /** SB03: a schema-defined (project script) component: one row per prop. */
+    schema?: boolean;
   };
 };
 

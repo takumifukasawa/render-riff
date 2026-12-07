@@ -14,7 +14,8 @@
  * Plain data + functions.
  */
 import type { ScriptsStateEvent } from './protocol';
-import { propsMeta, type ModuleRegistry } from '@render-riff/scene';
+import { propsMeta, type ModuleRegistry, type SceneRegistry } from '@render-riff/scene';
+import { syncProjectComponents } from '../scripts/project-components';
 import {
   applyScriptLoad,
   locateScriptError,
@@ -26,6 +27,11 @@ import {
 export type ScriptProjectDeps = {
   loader: ScriptLoader;
   registry: ModuleRegistry;
+  /**
+   * SB03: the scene registry the project's component types go into (owner `project`), so the
+   * mirror's op applier takes edits of their props. Absent: not registered (tests).
+   */
+  sceneRegistry?: SceneRegistry;
   /** The output runs Play now. */
   playing: () => boolean;
   emit: (e: ScriptsStateEvent) => void;
@@ -85,6 +91,8 @@ async function runLoad(p: ScriptProject): Promise<void> {
   try {
     const load = await loadScripts(p.deps.loader);
     applyScriptLoad(p.deps.registry, load);
+    const state = scriptsStateOf(load);
+    if (p.deps.sceneRegistry) syncProjectComponents(p.deps.sceneRegistry, state.components);
     for (const d of load.diagnostics)
       log('error', `[scripts] ${d.file}:${d.line ?? '?'}:${d.col ?? '?'} ${d.message}`);
     log(
@@ -92,7 +100,7 @@ async function runLoad(p: ScriptProject): Promise<void> {
       `[scripts] generation ${load.gen}: ${load.files.length} file(s), components ${load.components.map((c) => c.def.id).join(', ') || '(none)'}`,
     );
     emitState(p, {
-      ...scriptsStateOf(load),
+      ...state,
       changed: p.savedDuringLoad && p.deps.playing(),
     });
   } catch (e) {
