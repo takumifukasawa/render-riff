@@ -31,7 +31,8 @@
     "measure:budget": "node scripts/measure-budget.mjs",
     "package:dir": "npm run build:wasm && npm run package:dir -w @render-riff/desktop",
     "smoke:packaged": "bash scripts/smoke-packaged.sh",
-    "gen:scene-schema": "node scripts/gen-scene-schema.mjs"
+    "gen:scene-schema": "node scripts/gen-scene-schema.mjs",
+    "gen:script-types": "node scripts/gen-script-types.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
