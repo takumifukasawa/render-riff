@@ -66,7 +66,7 @@ import {
   type Scene,
   type ScriptRunnerStatus,
 } from '@render-riff/scene';
-import { createScriptOutput } from './script-output';
+import { createScriptOutput, SCRIPT_CLIENT_ORDER } from './script-output';
 import {
   applySdfMaps,
   createSdfMaps,
@@ -527,10 +527,13 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   let lastSavedScene: { name: string; scene: Scene } | null = null;
   let savedSceneRevision = sceneMirror.revision;
   // P401: the winning Post Process Volume authors the host post params (live values stay until
-  // that field is edited); run after every mirror change
+  // that field is edited); run after every mirror change. RV02: it reads the effective scene
+  // (`scripts.view`: a script write to a volume's data counts) and also runs every host frame
+  // after the scripts (a no-op while the view's revision is unchanged)
   let postVolume = createPostVolumeOutput();
+  const postSource = () => scripts.view(sceneMirror);
   const syncPost = (): void =>
-    syncPostVolume(postVolume, sceneMirror, {
+    syncPostVolume(postVolume, postSource(), {
       set: (id, v) => void d.host.post.set(id, v as ParamValue),
       lut: (path) => void setLut(path),
     });
@@ -850,6 +853,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // SA04b: their effective values (the inspector's read-only rows; throttled)
     emitValues: (e) => endpoint.emit({ type: 'script.values', ...e }),
   });
+  // RV02: the Post Process Volume follows script writes (after the scripts, before the views)
+  addClientRenderHost(d.host, { order: SCRIPT_CLIENT_ORDER + 10, frame: () => syncPost() });
   // R416 `particles.reset`: the free particles back to their spawn, every VFX lane respawned
   const particlesReset = createParticlesResetTrigger();
   const resetParticles = (from: string) => {
@@ -885,7 +890,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // the volume pushes as at a start (only what differs from the defaults just restored)
     postVolume = createPostVolumeOutput();
     let lutPushed = false;
-    syncPostVolume(postVolume, sceneMirror, {
+    syncPostVolume(postVolume, postSource(), {
       set: (id, v) => void d.host.post.set(id, v as ParamValue),
       lut: (path) => {
         lutPushed = true;

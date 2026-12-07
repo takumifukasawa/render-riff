@@ -1,4 +1,10 @@
-import { postProcessData } from '@render-riff/scene';
+import {
+  defineComponent,
+  defineModule,
+  moduleRegistry,
+  postProcessData,
+  registerModule,
+} from '@render-riff/scene';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CompileRequest } from '../../../shared/compiler-protocol';
 import type { LastGood } from '../../../shared/last-good';
@@ -1127,6 +1133,60 @@ describe('engine service scene mirror (SC01)', () => {
     await tick();
     expect(post()['bloom.enabled']).toBe(false);
     expect(post()['tonemap.mode']).toBe('aces');
+  });
+
+  it('RV02: a script write to the volume data reaches the post params (the effective scene)', async () => {
+    const Bloom = defineComponent({
+      id: 'rv02Bloom',
+      props: {},
+      // the volume data's nested groups are not script-writable; its top-level `enabled` is
+      update: (self, ctx) => ctx.write(self.entity, ['actor', 'data', 'enabled'], false),
+    });
+    registerModule(moduleRegistry, defineModule({ name: 'rv02-post', components: [Bloom] }));
+    try {
+      const s = setup();
+      const post = () => s.host.post.values();
+      s.client.send({
+        type: 'sceneDoc.snapshot',
+        name: 'main',
+        seq: 0,
+        scene: scene({
+          ...volume({
+            bloom: { ...(postProcessData()['bloom'] as object), enabled: true, intensity: 2.5 },
+          }),
+          components: [{ id: 'b', type: 'rv02Bloom', data: {} }],
+        }),
+        runtime: scene(),
+      });
+      await tick();
+      expect(post()['bloom.intensity']).toBe(2.5);
+      s.client.send({ type: 'play.set', playing: true, restart: true });
+      await tick();
+      // the host frame's clients before the stage-3 views (the scripts, then the volume sync)
+      const runBeforeViews = () => {
+        for (const c of [...s.host.clients].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)))
+          if ((c.order ?? 0) < 0) c.frame(frame as never);
+      };
+      const frame = {
+        timestamp: 0,
+        time: 0.1,
+        dt: 1 / 60,
+        steps: 1,
+        fixedDt: 1 / 120,
+        simDt: 1 / 120,
+        index: 0,
+      };
+      runBeforeViews();
+      expect(post()['bloom.enabled']).toBe(false); // the volume off: the neutral post
+      // Stop drops the patch: the authored value again
+      s.client.send({ type: 'play.set', playing: false, restart: true });
+      await tick();
+      runBeforeViews();
+      expect(post()['bloom.enabled']).toBe(true);
+      expect(post()['bloom.intensity']).toBe(2.5);
+    } finally {
+      moduleRegistry.modules.delete('rv02-post');
+    }
   });
 
   it('P401 / P402: at start the last-good scene authors the post; the saved live params do not come back', async () => {
