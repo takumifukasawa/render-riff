@@ -11,6 +11,7 @@ import {
   emptyScene,
   entitiesProblem,
   isSceneName,
+  repairProjectProps,
   validateScene,
   type Scene,
   type SceneLayer,
@@ -43,10 +44,27 @@ export function createSceneMirror(): SceneMirror {
   };
 }
 
+/**
+ * `raw` as a validated scene, SB03b: a project component value that no longer fits its script's
+ * schema (the editor resets it a moment later) is read as the prop's default instead of refusing
+ * the whole snapshot. The editor's resets reach the mirror as ops and find the default in place.
+ */
+function validatedLayer(raw: unknown): ReturnType<typeof validateScene> {
+  const v = validateScene(raw, appSceneRegistry);
+  if (v.ok) return v;
+  // only a misfit of project props is repaired: the repaired layer must validate in full
+  try {
+    const repaired = repairProjectProps(raw as Scene, appSceneRegistry);
+    return repaired.fixes.length > 0 ? validateScene(repaired.scene, appSceneRegistry) : v;
+  } catch {
+    return v; // not even the shape of a scene
+  }
+}
+
 /** Replace the state with an editor snapshot. False (state unchanged) when it does not validate. */
 export function snapshotSceneMirror(m: SceneMirror, snap: SceneSnapshot): boolean {
-  const scene = validateScene(snap.scene, appSceneRegistry);
-  const runtime = validateScene(snap.runtime, appSceneRegistry);
+  const scene = validatedLayer(snap.scene);
+  const runtime = validatedLayer(snap.runtime);
   // R411: the name must be a scene name, or last-good would drop the scene on its next read
   if (!scene.ok || !runtime.ok || !Number.isInteger(snap.seq) || !isSceneName(snap.name))
     return false;

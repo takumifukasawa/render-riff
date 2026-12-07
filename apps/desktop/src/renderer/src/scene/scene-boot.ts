@@ -15,6 +15,7 @@ import {
   sceneAutosaveFailed,
   type SceneAutosave,
 } from './scene-autosave';
+import { bindProjectDataRepair, repairProjectData } from '../scripts/project-data-repair';
 import { showSceneError } from './scene-notice';
 import {
   cancelEditorScene,
@@ -76,6 +77,11 @@ export function sceneLoadEntry(loaded: SceneLoadResult): ConsoleEntry | null {
     source: 'file',
     message: `scene ${loaded.name}: ${loaded.problem}; showing the ${loaded.origin} scene, ${saved}`,
   };
+}
+
+/** SB03b: reset the misfit script prop values of the page's scene now (no scene yet: nothing). */
+export function repairEditorProjectData(): void {
+  if (current) repairProjectData(current.store);
 }
 
 /** The page's scene (null until loaded). */
@@ -216,6 +222,9 @@ export function bootEditorScene(deps: {
     // C403: the output restarted (any source: key, palette, header, MIDI): the runtime layer goes
     deps.client.on('scene.restarted', () => clearRuntimeEditorScene(store));
     deps.prepare?.(store);
+    // SB03b: a saved prop value that no longer fits its script's schema is reset (here: at a scene
+    // load and after Play; `scripts.state` triggers it in editor-boot.ts)
+    bindProjectDataRepair(store);
     deps.onLink((up) => (up ? linkSceneSync(sync) : unlinkSceneSync(sync)));
     // PB03: the autosave of whichever scene is open when the page goes away
     if (deps.api)
@@ -224,6 +233,7 @@ export function bootEditorScene(deps: {
         if (a) void flushSceneAutosave(a);
       });
     current = { store, autosave, sync, loaded };
+    repairProjectData(store);
     for (const cb of [...readyListeners]) cb();
     return current;
   })();

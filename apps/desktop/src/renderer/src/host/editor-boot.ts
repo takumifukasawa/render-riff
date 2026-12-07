@@ -7,6 +7,7 @@
  */
 import { bootEditorApi } from '../api/editor/boot';
 import { appSceneRegistry } from '../scene/app-registry';
+import { repairEditorProjectData } from '../scene/scene-boot';
 import { syncProjectComponents } from '../scripts/project-components';
 import { setEngineClient } from './engine-client';
 import { onEnginePort } from './engine-port';
@@ -67,7 +68,11 @@ export function bootEditor(): void {
   const c = createEngineClient();
   client = c;
   // SB03: the project's component types (their props schema) before anything renders the event
-  c.on('scripts.state', (e) => void syncProjectComponents(appSceneRegistry, e.components));
+  c.on('scripts.state', (e) => {
+    syncProjectComponents(appSceneRegistry, e.components);
+    // SB03b: saved values that no longer fit the new schema go back to the default (Edit only)
+    if (!e.loading) repairEditorProjectData();
+  });
   setEngineClient(c);
   onEnginePort(
     (port, frames, game) => {
