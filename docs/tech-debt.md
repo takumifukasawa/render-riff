@@ -97,6 +97,9 @@ Entries below use one heading per item (date + title).
 ## 2026-12-07 Scene view pixel e2e fail on this Mac, also at old commits
 - In SA04b's check (2026-12-07) 12 e2e failed: api-bridge, design-ref x3, grade, helpers V401, scene-gizmo-engine SV02d, scene-gizmo SC04, scene-helpers-engine SV02h, scene-icons-engine SV02c, scene-scale-tool SV02g, sdf A5. The orchestrator re-ran the scene-view ones on 728b639 with no other GPU app open: 6 of 7 failed. `scene-icons-engine` also fails at 44ffac4 (the last commit whose `--full` passed, 2026-12-06): `toBeLessThan(2)` received 2.69. So the machine changed, not the code. An external 1x display was attached that day, but SA05's check at b22de8d (same day, display still attached) passed the whole e2e including these specs, so the display is not the cause; treat as transient GPU / load contention (RF01) and watch them in the next `--full`.
 
+## 2026-12-07 sketch-files vitest times out under full-check load
+- `apps/desktop/src/main/sketch-files.test.ts` "does not record lastKnown when the write fails (external change still reported)" timed out in `waitFor` (line 36) in SA04b's check and in the pre-push `--full` at 27860ca; 16/16 passed run alone (3 of 3). File-watch timing under load. Next time: look at the watcher's debounce vs the test's `waitFor` budget, do not raise the budget blindly.
+
 ## 2026-12-07 api-reload e2e is intermittent
 - `api-reload.spec.ts` "noEditor while the editor reloads; commands.run does not fall through; recovers" failed once in SA02's `--since` check at e497d29 (262 passed / 1 failed) and passed run alone (`RENDER_RIFF_BACKGROUND=1 npx playwright test e2e/api-reload.spec.ts`). SA02 touched only `packages/scene`. Next time it fails, keep the error-context and look at the reload timing.
 

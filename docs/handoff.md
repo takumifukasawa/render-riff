@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-段階5 のロードマップ（[plans/active/stage5-roadmap.md](plans/active/stage5-roadmap.md)）。F7（AI から操作する外部 API + MCP ブリッジ、決定 0021）は完了・push 済み。2026-12-06 に F1 スクリプトを設計した（grilling round 1〜10、決定 [0022](decisions/0022-scripts-components-modules.md)、計画 [plans/active/f1-scripts.md](plans/active/f1-scripts.md)）。F1 の slice A（土台、SA01〜SA08）を task-orchestrate で進行中。SA01・SA02 完了。
+段階5 のロードマップ（[plans/active/stage5-roadmap.md](plans/active/stage5-roadmap.md)）。F7（AI から操作する外部 API + MCP ブリッジ、決定 0021）は完了・push 済み。2026-12-06 に F1 スクリプトを設計した（grilling round 1〜10、決定 [0022](decisions/0022-scripts-components-modules.md)、計画 [plans/active/f1-scripts.md](plans/active/f1-scripts.md)）。F1 の slice A（土台）は 2026-12-07 に完了（SA01〜SA08、追加の SA04b / SA05b / SA05c、最終レビュー修正 RV01 / RV02、決定 0022 / 0023）。次は slice B（ユーザーの script）。
 
 ## 状態
 
@@ -15,16 +15,17 @@
 | 段階1〜3 | 完了・push 済み（main） | plans/completed/ |
 | 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）。SV02 も完了 | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
 | F7 | 完了・試用済み・push 済み（2026-12-06） | plans/completed/f7-ai-control.md |
-| F1 | 設計済み（2026-12-06、決定 0022）。slice A 進行中: SA01（scene v5、component を `[{id, type, data}]` の配列に、ops の path で配列要素を id で指す）完了 0c78e04。SA02（defineComponent / defineModule / module registry、`behaviour.ts` 削除）完了 e497d29。次は SA03（runner）。slice A（土台）→ B（ユーザーのスクリプト）→ C（iPhone / MIDI のプラグイン化）→ D（spawn、A〜C の後に判断） | plans/active/f1-scripts.md |
-| push | 44ffac4 まで push 済み（2026-12-06。`--full` 24 pass / 0 fail）。その後の commit（docs と SA01）は未 push。push は slice A の最終レビュー後、ユーザーの指示で | `git log --oneline origin/stage4..HEAD` |
+| F1 | slice A 完了（ecbb3de + docs 27860ca 以降）。scene v5、defineComponent / defineModule / registry、runner、override patch（transform / actor data / component props）、Play 中の script 駆動値は読み取り専用で ghost なし（0023）、access API（`ctx.getComponent` ほか）、component の Enabled トグル、Orbit / Follow を script 化、Keep after Stop、`scene.get {layer: 'live'}`。最終レビュー: `--full` 24/24（4a76789）、4 観点のレビュー → RV01 / RV02 で修正。push 前の `--full` は 23/24（vitest sketch-files の timeout、単独 3/3 通過、tech-debt 2026-12-07） | plans/active/f1-scripts.md |
+| push | 44ffac4 まで push 済み。F1 slice A の commit（034cee1 以降）は未 push。push はユーザーの指示で。push の関門用に、push の直前に `--full` を通し直す | `git log --oneline origin/stage4..HEAD` |
 | SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/completed/sv02-engine-drawn-gizmo.md |
 | harness | 2.3.1。pre-commit の入口をコミット済み。実装後の検査は `harness check --since auto` | `bash .harness/bin/harness status` / `doctor` |
 | プロジェクトのスキル | `worktree-task` / `dev-run`（`scripts/agent/`）。汎用版は agent-skills の PR #2（`parallel-worktree-task` / `skill-candidates-from-logs`、レビュー待ち） | `.agents/skills/`、docs/README.md |
 
 ## NEXT（依存順）
 
-1. F1 slice A の続き: SA03（runner）から。task-orchestrate で `.harness/state/progress.json`（current_task）から再開する。SA04（Driven by script の表示と ghost）と SA07（Keep after Stop）の後はユーザーの目視を挟む。全タスク後に `--full` と観点別の最終レビュー。
-   - SA01 で v5 になった scene は古い版のアプリでは読めない（v4 以前は読み込み時に変換される）。
+1. F1 slice A の push（ユーザーの指示待ち）。その前に `bash .harness/bin/harness check --full` を通す。
+   - slice B の計画を f1-scripts.md の Tasks に起こす。最初のタスクに `self.state`（instance ごとの自由な状態、props は自分では読み取り専用のまま）を入れる案をユーザーに提示済み（返事待ち、2026-12-07）。slice B で埋めるもの: editor にプロジェクトの script type を登録（ユーザー script の props の Keep / Missing 表示）、script 例外の file / line、post の入れ子の値を script から書く（ユーザー合意 2026-12-07、F2 と一緒でも可）。
+   - v5 の scene は古い版のアプリでは読めない（v4 以前は読み込み時に変換）。
 2. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
 3. 後で決める: 見た目の調整（ユーザー 2026-12-05: 後でやる。Storybook は入れず、0017 の design reference page + `vj-tokens.css` で値を詰める）、拡張の付け外し（F5 と一緒に設計）。native wgpu は別セッションで扱う。
 
