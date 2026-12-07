@@ -81,9 +81,10 @@ export type ScriptOutput = {
   patch(): OverridePatch;
   /**
    * SA07: the fields marked "Keep after Stop" (`transform.t`, `actor.data.<key>`; SA05c:
-   * `components.<id>.data.<key>` or a component's whole `components.<id>.data`): a change of one
-   * goes out as `script.values` at once, so the editor's value at Stop is the last frame's.
-   * Cleared by Stop / Restart.
+   * `components.<id>.data.<key>`; RV02: a structural prefix with a trailing dot, `transform.`,
+   * `components.<id>.`, ... see `isKeptField`): a change of one goes out as `script.values` at
+   * once, so the editor's value at Stop is the last frame's; a mark on a written field flushes
+   * the values at once. Cleared by Stop / Restart (the editor re-sends them on a new link).
    */
   setKeep(fields: readonly { id: string; field: string }[]): void;
   /** SA04: send the current fields (SA04b: and values) again (a new editor link). */
@@ -93,14 +94,22 @@ export type ScriptOutput = {
 
 /**
  * SA07 / SA05c: field `field` of entity `id` is marked Keep after Stop (`keep` holds
- * `<entity>\0<field>`): the field itself, or (a component prop) its component's whole data
- * (`components.<id>.data`, the summary row's mark).
+ * `<entity>\0<field>`): the field itself, or (RV02) a structural prefix holding it, written with a
+ * trailing dot (`transform.`, `actor.`, `actor.data.`, `components.`, `components.<id>.`,
+ * `components.<id>.data.`; the legacy `components.<id>.data` too). Prefixes are cut only at
+ * structural dots: an `actor.data.<key>` key may itself contain dots.
  */
 export function isKeptField(keep: ReadonlySet<string>, id: string, field: string): boolean {
-  if (keep.has(`${id}\0${field}`)) return true;
+  const has = (f: string) => keep.has(`${id}\0${f}`);
+  if (has(field)) return true;
+  if (field.startsWith('transform.')) return has('transform.');
+  if (field.startsWith('actor.data.')) return has('actor.') || has('actor.data.');
   if (!field.startsWith('components.')) return false;
+  if (has('components.')) return true;
   const at = field.indexOf('.data.');
-  return at > 0 && keep.has(`${id}\0${field.slice(0, at + '.data'.length)}`);
+  if (at <= 0) return false;
+  const component = field.slice(0, at); // components.<id>
+  return has(`${component}.`) || has(`${component}.data.`) || has(`${component}.data`);
 }
 
 export function scriptErrorEvent(e: ScriptErrorReport): ScriptErrorEvent {
@@ -212,6 +221,8 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     setKeep: (fields) => {
       keep.clear();
       for (const f of fields) keep.add(`${f.id}\0${f.field}`);
+      // RV02: a Stop right after the mark bakes this frame's value, not one up to 100 ms old
+      if (keepWritten()) sendValues(true);
     },
     setPlaying: (p) => {
       keep.clear();

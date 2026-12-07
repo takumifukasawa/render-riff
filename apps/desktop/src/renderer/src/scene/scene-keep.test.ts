@@ -17,6 +17,7 @@ import {
   type SceneChange,
 } from './scene-store';
 import { appSceneRegistry } from './app-registry';
+import { keepFieldsOf } from './scene-keep';
 
 const ent = (id: string, x = 0): Entity => ({
   id,
@@ -125,5 +126,28 @@ describe('Keep after Stop (SA07)', () => {
     loadEditorScene(store, 'other', scene(ent('a')));
     expect(xOf(store.doc.scene, 'a')).toBe(0);
     expect(store.keeps).toEqual([]);
+  });
+});
+
+describe('keepFieldsOf (RV02: what the output unthrottles)', () => {
+  it('names driven fields, structural prefixes (trailing dot) and resolves a component index', () => {
+    const sc = {
+      version: 5,
+      entities: [{ ...ent('a'), components: [{ id: 'sp', type: 'spin', data: { speed: 1 } }] }],
+    } as Scene;
+    const f = (path: (string | number)[]) => keepFieldsOf([{ id: 'a', path }], sc);
+    expect(f(['transform', 't'])).toEqual([{ id: 'a', field: 'transform.t' }]);
+    expect(f(['transform', 't', 1])).toEqual([{ id: 'a', field: 'transform.t' }]);
+    expect(f(['transform'])).toEqual([{ id: 'a', field: 'transform.' }]);
+    expect(f(['actor'])).toEqual([{ id: 'a', field: 'actor.' }]);
+    expect(f(['actor', 'data'])).toEqual([{ id: 'a', field: 'actor.data.' }]);
+    expect(f(['components'])).toEqual([{ id: 'a', field: 'components.' }]);
+    expect(f(['components', 'sp'])).toEqual([{ id: 'a', field: 'components.sp.' }]);
+    expect(f(['components', 'sp', 'data'])).toEqual([{ id: 'a', field: 'components.sp.data.' }]);
+    expect(f(['components', 0, 'data', 'speed'])).toEqual([
+      { id: 'a', field: 'components.sp.data.speed' },
+    ]);
+    expect(f(['components', 0])).toEqual([{ id: 'a', field: 'components.sp.' }]);
+    expect(f(['name'])).toEqual([]);
   });
 });

@@ -19,9 +19,11 @@ import {
   adoptPlayEditorScene,
   beginPlayEditorScene,
   endPlayEditorScene,
+  playingEditorScene,
   subscribeEditorScene,
   type EditorScene,
 } from '../scene/scene-store';
+import { keepFieldsOf } from '../scene/scene-keep';
 import {
   EDIT_STATE,
   isPlaying,
@@ -201,5 +203,9 @@ export function adoptLinkPlayController(c: PlayController, link: PlayLinkState |
  * current state, no restart (the same Play, or Edit).
  */
 export function linkPlayController(c: PlayController): void {
-  c.deps.send(playSet(c, c.deps.store()));
+  const store = c.deps.store();
+  c.deps.send(playSet(c, store));
+  // RV02: the output's keeps went with its reload (play.set clears them): send them again
+  if (store && playingEditorScene(store) && store.keeps.length > 0)
+    c.deps.send({ type: 'script.keep', fields: keepFieldsOf(store.keeps, store.doc.scene) });
 }

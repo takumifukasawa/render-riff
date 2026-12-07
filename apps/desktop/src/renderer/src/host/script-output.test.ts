@@ -305,6 +305,54 @@ describe('script output: the override patch (SA04)', () => {
     }
   });
 
+  it('RV02: marking a written field flushes the current values at once', () => {
+    const t = setup();
+    t.setScene(writer());
+    t.out.setPlaying(true);
+    t.clock.now = 1000;
+    t.frame({ time: 0.1 });
+    t.clock.now = 1050;
+    t.frame({ time: 0.2 }); // held back by the throttle
+    expect(t.values.at(-1)).toEqual({ patch: { e: { transform: { t: [0.1, 0, 0] } } } });
+    t.out.setKeep([{ id: 'e', field: 'transform.t' }]);
+    expect(t.values.at(-1)).toEqual({ patch: { e: { transform: { t: [0.2, 0, 0] } } } });
+    // a mark on a field no script writes sends nothing
+    const n = t.values.length;
+    t.out.setKeep([{ id: 'e', field: 'transform.s' }]);
+    expect(t.values).toHaveLength(n);
+  });
+
+  it('RV02: a prefix keep (transform., components.<id>., components.) unthrottles the fields under it', () => {
+    for (const field of ['transform.', 'components.']) {
+      const t = setup();
+      t.setScene(writer());
+      t.out.setPlaying(true);
+      t.clock.now = 1000;
+      t.frame({ time: 0.1 });
+      t.out.setKeep([{ id: 'e', field }]);
+      t.clock.now = 1005;
+      t.frame({ time: 0.2 });
+      const kept = field === 'transform.';
+      expect(t.values.at(-1)!.patch['e']!.transform!.t![0]).toBe(kept ? 0.2 : 0.1);
+    }
+    const t = setup();
+    t.setScene(
+      scene([
+        { id: 'c', type: 'spin', data: { speed: 4 } },
+        { id: 'o', type: 'other', data: { distance: 1 } },
+      ]),
+    );
+    t.out.setPlaying(true);
+    t.clock.now = 1000;
+    t.frame({ time: 0.1 });
+    t.out.setKeep([{ id: 'e', field: 'components.o.' }]);
+    t.clock.now = 1005;
+    t.frame({ time: 0.2 });
+    expect(t.values.at(-1)).toEqual({
+      patch: { e: { components: { o: { data: { distance: 0.2 } } } } },
+    });
+  });
+
   it('Restart drops the patch', () => {
     const t = setup();
     t.setScene(writer());

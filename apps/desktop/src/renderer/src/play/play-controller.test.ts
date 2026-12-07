@@ -288,6 +288,21 @@ describe('Keep after Stop through the Play controller (SA07)', () => {
     expect(store.keeps).toEqual([]);
   });
 
+  it('RV02: a new link while playing re-sends the keeps after the Play state', () => {
+    const { c, store, sent } = setup();
+    runPlayController(c, 'toggle');
+    setKeepEditorScene(store, mark);
+    linkPlayController(c);
+    expect(sent.at(-2)).toMatchObject({ type: 'play.set', playing: true });
+    expect(sent.at(-1)).toEqual({
+      type: 'script.keep',
+      fields: [{ id: 'a', field: 'transform.t' }],
+    });
+    runPlayController(c, 'toggle');
+    linkPlayController(c);
+    expect(sent.at(-1)).toMatchObject({ type: 'play.set', playing: false });
+  });
+
   it('unmarked Play edits are still dropped on Stop', () => {
     const { c, store } = setup();
     runPlayController(c, 'toggle');

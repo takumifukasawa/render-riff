@@ -95,7 +95,7 @@ function overlaps(a: readonly (string | number)[], b: readonly (string | number)
  * RV02: `path` with a component addressed by index (`['components', 1, ...]`) rewritten to the
  * component's id on `scene` (the fields name components by id); unchanged otherwise.
  */
-function idAddressedPath(scene: Scene | undefined, id: string, path: ScenePath): ScenePath {
+export function idAddressedPath(scene: Scene | undefined, id: string, path: ScenePath): ScenePath {
   if (!scene || path[0] !== 'components' || typeof path[1] !== 'number') return path;
   const c = scene.entities.find((e) => e.id === id)?.components?.[path[1]] as
     { id?: unknown } | undefined;

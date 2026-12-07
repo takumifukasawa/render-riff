@@ -10,9 +10,9 @@
  *
  * Plain data + functions.
  */
-import { readEntityPath, type KeepMark } from '@render-riff/scene';
+import { readEntityPath, type KeepMark, type Scene, type ScenePath } from '@render-riff/scene';
 import type { EngineCommand } from '../host/protocol';
-import { scriptFieldOfPath } from '../scripts/script-overrides';
+import { idAddressedPath, scriptFieldOfPath } from '../scripts/script-overrides';
 import { playingEditorScene, setKeepEditorScene, type EditorScene } from './scene-store';
 
 /** Why `mark` cannot be kept now (plain words), or null. */
@@ -29,17 +29,34 @@ export function keepProblem(store: EditorScene, mark: KeepMark): string | null {
 }
 
 /**
- * The script-driven fields among `marks` (what the output unthrottles). SA05c: a component's whole
- * data (its summary row) goes as `components.<id>.data` (every prop of it).
+ * RV02: a structural path the scripts' fields lie under (`transform`, `actor`, `actor.data`,
+ * `components`, `components.<id>`, `components.<id>.data`) as the output's prefix field (trailing
+ * dot), or null.
  */
-export function keepFieldsOf(marks: readonly KeepMark[]): { id: string; field: string }[] {
+function prefixFieldOf(p: ScenePath): string | null {
+  if (p.length === 1 && (p[0] === 'transform' || p[0] === 'actor' || p[0] === 'components'))
+    return `${p[0]}.`;
+  if (p.length === 2 && p[0] === 'actor' && p[1] === 'data') return 'actor.data.';
+  if (p[0] !== 'components' || typeof p[1] !== 'string') return null;
+  if (p.length === 2) return `components.${p[1]}.`;
+  if (p.length === 3 && p[2] === 'data') return `components.${p[1]}.data.`;
+  return null;
+}
+
+/**
+ * The script-driven fields among `marks` (what the output unthrottles, script-output.ts
+ * `isKeptField`). SA05c / RV02: a mark on an object holding driven fields (a component's whole
+ * data, the transform, ...) goes as a prefix field with a trailing dot. `scene` (the Play scene)
+ * resolves a component addressed by index to its id.
+ */
+export function keepFieldsOf(
+  marks: readonly KeepMark[],
+  scene?: Scene,
+): { id: string; field: string }[] {
   const out: { id: string; field: string }[] = [];
   for (const m of marks) {
-    const p = m.path;
-    const field =
-      p.length === 3 && p[0] === 'components' && typeof p[1] === 'string' && p[2] === 'data'
-        ? `components.${p[1]}.data`
-        : scriptFieldOfPath(p);
+    const p = idAddressedPath(scene, m.id, m.path);
+    const field = prefixFieldOf(p) ?? scriptFieldOfPath(p);
     if (field) out.push({ id: m.id, field });
   }
   return out;
@@ -61,6 +78,6 @@ export function setKeepAfterStop(
   }
   const before = store.keeps;
   const after = setKeepEditorScene(store, { id: mark.id, path: [...mark.path] }, keep);
-  if (after !== before) send({ type: 'script.keep', fields: keepFieldsOf(after) });
+  if (after !== before) send({ type: 'script.keep', fields: keepFieldsOf(after, store.doc.scene) });
   return after;
 }
