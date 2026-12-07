@@ -10,7 +10,9 @@ import {
   dropOwnerOverrides,
   effective,
   overrideFields,
+  patchFields,
   pruneOverrides,
+  readOverridePatch,
   writeOverride,
   type Entity,
   type OverridePatch,
@@ -165,5 +167,44 @@ describe('override state (ownership per instance and field)', () => {
     writeOverride(o, 'i', a, ['actor', 'data', 'extra'], true);
     expect(() => writeOverride(o, 'i', a, ['actor', 'data', 'obj'], { a: 1 })).toThrow(/obj/);
     expect(o.patch['a']!.transform).toBeUndefined();
+  });
+});
+
+describe('SA04b: the patch off the port (the editor reads the effective values)', () => {
+  it('patchFields lists the fields of a bare patch like overrideFields', () => {
+    const s = scene(mesh('a'), light('l'));
+    const o = createOverrides();
+    writeOverride(o, 'i', s.entities[0]!, ['transform', 't'], [1, 2, 3]);
+    writeOverride(o, 'i', s.entities[1]!, ['actor', 'data', 'intensity'], 2);
+    expect(patchFields(o.patch)).toEqual(overrideFields(o));
+    expect(patchFields(o.patch)).toEqual([
+      { id: 'a', fields: ['transform.t'] },
+      { id: 'l', fields: ['actor.data.intensity'] },
+    ]);
+  });
+
+  it('readOverridePatch keeps a well-formed patch (a copy) and refuses anything else', () => {
+    const p: OverridePatch = {
+      a: { transform: { t: [1, 2, 3], r: [0, 0, 0, 1] } },
+      l: { actor: { data: { intensity: 2, color: [1, 0, 0], on: true, name: 'x' } } },
+    };
+    const got = readOverridePatch(JSON.parse(JSON.stringify(p)));
+    expect(got).toEqual(p);
+    expect(readOverridePatch({})).toEqual({});
+    for (const bad of [
+      null,
+      [],
+      'x',
+      { a: null },
+      { a: { transform: { t: [1, 2] } } },
+      { a: { transform: { r: [0, 0, 0] } } },
+      { a: { transform: { t: [0, NaN, 0] } } },
+      { a: { transform: { q: [0, 0, 0] } } },
+      { a: { actor: { data: { f: () => 1 } } } },
+      { a: { actor: { data: [] } } },
+      { a: { name: 'x' } },
+      { ['x'.repeat(200)]: { transform: { t: [0, 0, 0] } } },
+    ])
+      expect(readOverridePatch(bad)).toBeNull();
   });
 });

@@ -10,14 +10,16 @@
  *   owner (a component instance key or a system key): the last writer of the field owns it; when
  *   an owner goes (instance destroyed / removed) its fields are dropped and the entity shows its
  *   authored value again; when an entity goes its fields are dropped (`pruneOverrides`).
- * - A script write wins over an authored edit (a Play-time gizmo drag edits the authored copy:
- *   the patch sits on top, the editor shows the authored pose as a ghost).
+ * - A script write wins over an authored edit. During Play the editor shows a script-driven field
+ *   read-only with its effective value (decision 0023: its gizmo handle disabled, no ghost); the
+ *   output sends the patch (`readOverridePatch` reads it off the port) so the editor can apply
+ *   `effective` too.
  * - Written values are checked against the authored value's shape (a bad value would break the
  *   renderers) and copied (a later mutation of the script's array does not leak in).
  *
  * Plain data + functions.
  */
-import { finiteTuple, isAnimatableNumber, isPlainObject } from './checks';
+import { finiteTuple, isAnimatableNumber, isId, isJson, isPlainObject } from './checks';
 import type { Entity, JsonObject, Quat, Scene, Transform, Vec3 } from './types';
 
 /** One entity's overridden fields (a sparse Entity). */
@@ -244,10 +246,15 @@ export function clearOverrides(o: Overrides): void {
 
 /** The overridden fields per entity (entities by id, fields in a fixed order). */
 export function overrideFields(o: Overrides): { id: string; fields: string[] }[] {
-  return Object.keys(o.patch)
+  return patchFields(o.patch);
+}
+
+/** SA04b: the fields of a bare patch (as `overrideFields`; e.g. one read off the port). */
+export function patchFields(patch: OverridePatch): { id: string; fields: string[] }[] {
+  return Object.keys(patch)
     .sort()
     .map((id) => {
-      const p = o.patch[id]!;
+      const p = patch[id]!;
       const fields = [
         ...TRANSFORM_KEYS.filter((k) => p.transform && k in p.transform).map(
           (k) => `transform.${k}`,
@@ -258,4 +265,45 @@ export function overrideFields(o: Overrides): { id: string; fields: string[] }[]
       ];
       return { id, fields };
     });
+}
+
+/** SA04b: at most this many entities in a patch read off the port. */
+export const MAX_PATCH_ENTITIES = 10_000;
+
+/**
+ * SA04b: a patch off the port (untrusted, e.g. sent with a Scene view frame): a well-formed copy
+ * (ids, `transform.t|r|s` finite tuples, `actor.data` plain JSON values), or null.
+ */
+export function readOverridePatch(v: unknown): OverridePatch | null {
+  if (!isPlainObject(v)) return null;
+  const ids = Object.keys(v);
+  if (ids.length > MAX_PATCH_ENTITIES) return null;
+  const out: OverridePatch = {};
+  for (const id of ids) {
+    const p = v[id];
+    if (!isId(id) || !isPlainObject(p)) return null;
+    if (Object.keys(p).some((k) => k !== 'transform' && k !== 'actor')) return null;
+    const e: EntityPatch = {};
+    if (p['transform'] !== undefined) {
+      const t = p['transform'];
+      if (!isPlainObject(t)) return null;
+      const tr: Partial<Transform> = {};
+      for (const k of Object.keys(t)) {
+        if (!isTransformKey(k) || !finiteTuple(t[k], k === 'r' ? 4 : 3)) return null;
+        (tr as Record<TransformKey, Vec3 | Quat>)[k] = (t[k] as number[]).slice() as Vec3 | Quat;
+      }
+      e.transform = tr;
+    }
+    if (p['actor'] !== undefined) {
+      const a = p['actor'];
+      if (!isPlainObject(a) || Object.keys(a).some((k) => k !== 'data')) return null;
+      const d = a['data'];
+      if (d !== undefined) {
+        if (!isPlainObject(d) || !isJson(d)) return null;
+        e.actor = { data: JSON.parse(JSON.stringify(d)) as JsonObject };
+      } else e.actor = {};
+    }
+    out[id] = e;
+  }
+  return out;
 }
