@@ -27,6 +27,10 @@
  *   read-only (EntityRows.tsx `fieldReadOnly`); the other rows stay editable. SA05c: a component
  *   section gets the row too for its props a script writes (`components.<id>.data.<key>`; its
  *   summary shows the effective data).
+ * - SB03: a component type defined by a props schema (a project script component, registered
+ *   from `scripts.state`) without its own section gets one row per prop (`propRowKey`; binding
+ *   `schema`); while a script was saved during Play (`scriptsChanged`) its section starts with
+ *   "changed: Restart to apply". When its type is gone it is Missing like any other.
  *
  * Section ids: `entity`, `entity-camera-warnings`, `entity-transform`, `entity-a-<type>`,
  * `entity-c-<type>` (the inspector remembers open / closed per id, so it is the same for every
