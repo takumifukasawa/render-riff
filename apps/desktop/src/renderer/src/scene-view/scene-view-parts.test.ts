@@ -10,6 +10,7 @@ import {
   type Entity,
   type Scene,
 } from '@render-riff/scene';
+import { legacyDefaultScene } from '@render-riff/scene/src/fixtures-v1';
 import { appSceneRegistry } from '../scene/app-registry';
 import { createSceneMirror, snapshotSceneMirror } from '../scene/scene-mirror';
 import type { SceneFrameCamera, SceneFrameCameraView } from '../host/scene-tab-stream';
@@ -98,7 +99,7 @@ const camView = (id: string, eye: V3, extra: Partial<SceneFrameCameraView> = {})
 });
 
 /** A frame camera as the output sends it, with the Game view's cameras of that frame. */
-function frame(): SceneFrameCamera {
+function frame(extra: SceneFrameCameraView[] = []): SceneFrameCamera {
   return {
     view: Array.from(invert(lookAtCameraToWorld([6, 5, 9], [0, 0, 0]))),
     proj: Array.from(perspectiveFov(40, W / H, 0.05, 200)),
@@ -108,6 +109,7 @@ function frame(): SceneFrameCamera {
       camView(ids.mainCamera, [3, 2, 4], { main: true }),
       camView(ids.mainCamera, [3, 2, 4], { live: true }),
       camView('vc', [0, 1, 6]),
+      ...extra,
     ],
   };
 }
@@ -130,8 +132,9 @@ function editorParts(
   s: SceneViewEditorState,
   playing: boolean,
   scriptDriven?: ScriptDrivenFields,
+  extraCameras: SceneFrameCameraView[] = [],
 ) {
-  const cam = frame();
+  const cam = frame(extraCameras);
   const rect = { left: 10, top: 20, width: s.viewport.width, height: s.viewport.height };
   return sceneViewPartsOf({
     scene,
@@ -151,6 +154,7 @@ function outputParts(
   s: SceneViewEditorState,
   playing: boolean,
   scriptDriven?: ScriptDrivenFields,
+  extraCameras: SceneFrameCameraView[] = [],
 ) {
   const mirror = createSceneMirror();
   expect(
@@ -168,7 +172,7 @@ function outputParts(
     registry: r,
     playing,
     ...(scriptDriven ? { scriptDriven } : {}),
-    camera: structuredClone(frame()),
+    camera: structuredClone(frame(extraCameras)),
   });
 }
 
@@ -260,8 +264,8 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     const s = state({ selected: ['cube'], hover: 'x' });
     const ed = editorParts(scene, s, true, driven);
     expect(outputParts(scene, s, true, driven)).toEqual(ed);
-    // only the C403 behaviour ghost (the Orbit-driven Main Camera) is left
-    expect(ed.ghosts).toEqual([ids.mainCamera]);
+    // SA06: Orbit is a script too: the Orbit-driven Main Camera has no ghost either
+    expect(ed.ghosts).toEqual([]);
     expect(ed.icons.filter((i) => i.id === 'bulb').map((i) => i.ghost)).toEqual([false]);
     expect(ed.icons.filter((i) => i.id === 'vc').map((i) => i.ghost)).toEqual([false]);
     expect(ed.icons.find((i) => i.id === 'bulb')!.world).toEqual([2, 2, 0]);
@@ -299,33 +303,42 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     expect(editorParts(scene, s, false, driven).ghosts).toEqual([]);
   });
 
-  it('Play: the Orbit-driven Main Camera gets a ghost frustum + icon; the rotate gizmo sits on it', () => {
-    const scene = testScene();
+  it('Play: the capture-driven iPhone Camera gets a ghost frustum + icon; the rotate gizmo sits on it', () => {
+    const base = testScene();
+    const iphone = legacyDefaultScene().entities.find((e) => e.id === ids.iphoneCamera)!;
+    const scene: Scene = {
+      ...base,
+      entities: [...base.entities, iphone],
+    };
     const s = state({
-      selected: [ids.mainCamera, 'cube'],
+      selected: [ids.iphoneCamera, 'cube'],
       tool: 'rotate',
       hover: null,
       active: 'ry',
     });
-    const ed = editorParts(scene, s, true);
-    expect(outputParts(scene, s, true)).toEqual(ed);
-    expect(ed.ghosts).toEqual([ids.mainCamera]);
+    const phone = [camView(ids.iphoneCamera, [1, 1, 5])];
+    const ed = editorParts(scene, s, true, undefined, phone);
+    expect(outputParts(scene, s, true, undefined, phone)).toEqual(ed);
+    // the default Main Camera's Orbit is a script (no ghost); only the capture-driven actor has one
+    expect(ed.ghosts).toEqual([ids.iphoneCamera]);
     const ghostLines = ed.lines.filter((l) => l.ghost);
     expect(ghostLines.length).toBeGreaterThan(0);
     expect(ghostLines.every((l) => l.dashed && l.alpha === GHOST_ALPHA)).toBe(true);
-    expect(ed.icons.filter((i) => i.id === ids.mainCamera).map((i) => i.ghost)).toEqual([
+    expect(ed.icons.filter((i) => i.id === ids.iphoneCamera).map((i) => i.ghost)).toEqual([
       false,
       true,
     ]);
     expect(ed.gizmo).toMatchObject({
-      target: ids.mainCamera,
+      target: ids.iphoneCamera,
       tool: 'rotate',
       ghost: true,
       active: 'ry',
     });
     expect(ed.rotate).not.toBeNull();
     expect(ed.layout).toBeNull();
-    expect(ed.selected).toEqual([ids.mainCamera, 'cube']);
+    expect(ed.selected).toEqual([ids.iphoneCamera, 'cube']);
+    // Edit: no ghost
+    expect(editorParts(scene, s, false, undefined, phone).ghosts).toEqual([]);
   });
 
   it('SV02i: the Rotate tool carries the free-rotate sphere; hover rf survives the port', () => {

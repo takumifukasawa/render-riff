@@ -54,35 +54,19 @@ const view = (id: string, main = false): SceneFrameCameraView => ({
   ...(main ? { main: true } : {}),
 });
 
-describe('behaviour-driven actors (C403 ghost rule)', () => {
-  it('the default Main Camera (Orbit, Live empty) is Orbit-driven', () => {
-    expect(behaviourDriverOf(defaultScene(), r, ids.mainCamera)).toBe('orbit');
-  });
-
-  it('Orbit / Follow on any actor, the iPhone Camera (capture); a disabled Orbit or a Follow without a target is not', () => {
+describe('behaviour-driven actors (C403 ghost rule, SA06)', () => {
+  it('Orbit / Follow are scripts now: no ghost driver for the default Main Camera or any Orbit / Follow', () => {
+    expect(behaviourDriverOf(defaultScene(), r, ids.mainCamera)).toBeNull();
     const scene = plus(
       defaultScene(),
       vcam('orbiter', { orbit: { target: null, distance: 4, yaw: 0, pitch: 0, lag: 0 } }),
       vcam('follower', { follow: { target: 'orbiter', positionLag: 0, rotationLag: 0 } }),
-      vcam('lost', { follow: { target: null, positionLag: 0, rotationLag: 0 } }),
-      vcam('off', {
-        orbit: { target: null, distance: 4, yaw: 0, pitch: 0, lag: 0, enabled: false },
-      }),
-      vcam('plain'),
-      actor(
-        'lamp',
-        'light',
-        { color: [1, 1, 1], intensity: 1 },
-        {
-          orbit: { target: null, distance: 4, yaw: 0, pitch: 0, lag: 0 },
-        },
-      ),
     );
-    expect(behaviourDriverOf(scene, r, 'orbiter')).toBe('orbit');
-    expect(behaviourDriverOf(scene, r, 'follower')).toBe('follow');
-    expect(behaviourDriverOf(scene, r, 'lamp')).toBe('orbit');
-    for (const id of ['lost', 'off', 'plain', 'nope'])
+    for (const id of ['orbiter', 'follower', 'nope'])
       expect(behaviourDriverOf(scene, r, id)).toBeNull();
+  });
+
+  it('the iPhone Camera (capture-driven) keeps its ghost driver', () => {
     expect(behaviourDriverOf(legacyDefaultScene(), r, ids.iphoneCamera)).toBe('capture');
   });
 
@@ -96,26 +80,22 @@ describe('behaviour-driven actors (C403 ghost rule)', () => {
 });
 
 describe('ghostsOf (C403)', () => {
-  it('a ghost only for a driven actor the frame has a live pose for; authored world + live pose', () => {
-    const scene = edit(
-      plus(
-        defaultScene(),
-        vcam('orbiter', { orbit: { target: null, distance: 4, yaw: 0, pitch: 0, lag: 0 } }),
-        vcam('plain'),
-      ),
-      ids.mainCamera,
-      (e) => ({ ...e, transform: { ...e.transform, t: [7, 8, 9], s: [2, 2, 2] } }),
-    );
+  it('a ghost only for a capture-driven actor the frame has a live pose for; authored world + live pose', () => {
+    const scene = edit(plus(legacyDefaultScene(), vcam('plain')), ids.iphoneCamera, (e) => ({
+      ...e,
+      transform: { ...e.transform, t: [7, 8, 9], s: [2, 2, 2] },
+    }));
     const worlds = sceneWorlds(scene, { version: 5, entities: [] });
-    const g = ghostsOf(scene, r, worlds, [view(ids.mainCamera, true), view('plain')]);
-    // 'orbiter' is driven but the frame carries no pose for it (not shown this frame): no ghost
-    expect(g.map((x) => x.id)).toEqual([ids.mainCamera]);
+    const g = ghostsOf(scene, r, worlds, [view(ids.iphoneCamera), view('plain')]);
+    // 'plain' is not driven: no ghost
+    expect(g.map((x) => x.id)).toEqual([ids.iphoneCamera]);
     const m = g[0]!;
-    expect(m.driver).toBe('orbit');
-    expect(m.main).toBe(true);
+    expect(m.driver).toBe('capture');
     expect([m.authored[12], m.authored[13], m.authored[14]]).toEqual([7, 8, 9]);
     // the authored pose as a camera-to-world: the scale stripped
     expect(Math.hypot(m.authored[0]!, m.authored[1]!, m.authored[2]!)).toBeCloseTo(1, 9);
     expect(m.live).toEqual(EYE);
+    // no frame pose for the iPhone Camera (capture off): no ghost
+    expect(ghostsOf(scene, r, worlds, [view('plain')])).toEqual([]);
   });
 });

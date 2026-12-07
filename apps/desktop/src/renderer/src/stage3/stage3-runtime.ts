@@ -52,7 +52,7 @@ import type { RenderHost } from '../host/render-host';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
 import { BACKGROUND_DEBUG_MODES } from './background/params';
 import { bindCameraParams } from './camera/camera-params';
-import { capturePoseCameraRig } from './camera/camera-rig';
+import { capturePoseCameraRig, sampleCapturePoseCameraRig } from './camera/camera-rig';
 import { restartSceneCameras } from './camera/scene-cameras';
 import { identity } from './camera/mat4';
 import type { OrientationMode } from './camera/pose-orientation';
@@ -178,6 +178,8 @@ export interface Stage3Runtime {
   setParam(id: string, value: ParamValue): boolean;
   /** SA03: a registry param's value by global id (undefined when unknown). */
   readParam(id: string): ParamValue | undefined;
+  /** SA06: the iPhone Camera's pose now (the one the Game view renders from; null: no pose yet). */
+  capturePose(): ArrayLike<number> | null;
   snapshot(): Stage3Hud;
   dispose(): void;
 }
@@ -380,6 +382,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     },
     setParam: setParamById,
     readParam,
+    capturePose: () => sampleCapturePoseCameraRig(c.rig, performance.now()),
     snapshot: () => {
       const values: Record<string, ParamValue> = {};
       for (const id of hudParamIds) {

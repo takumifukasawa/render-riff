@@ -3,11 +3,17 @@ import { legacyDefaultScene } from '@render-riff/scene/src/fixtures-v1';
 import {
   findComponent,
   componentList,
+  createScriptRunner,
   defaultScene,
   DEFAULT_ENTITY_IDS,
+  effectiveScriptRunner,
+  execScriptRunner,
   ORBIT_PARAM_IDS,
+  restartScriptRunner,
+  setPlayingScriptRunner,
   type Entity,
   type Scene,
+  type ScriptRunner,
 } from '@render-riff/scene';
 import { appSceneRegistry } from '../../scene/app-registry';
 import { smoothstep, type CaptureView } from './camera-rig';
@@ -55,16 +61,64 @@ const frame = (o: Partial<SceneCamerasFrame> = {}): SceneCamerasFrame => ({
   ...o,
 });
 
+// SA06: Orbit / Follow are core-module components run by the script runner (Play only), which
+// writes their pose into the scene the cameras read. The helpers below do what the output does
+// per frame: run the runner on the authored scene, hand the cameras the effective one.
+type Rig = {
+  runner: ScriptRunner;
+  scene: Scene;
+  resolve: (id: string) => number | undefined;
+  captureWorld: (id: string) => number[] | null;
+};
+const rigs = new WeakMap<SceneCameras, Rig>();
+const rigOf = (s: SceneCameras): Rig => {
+  let r = rigs.get(s);
+  if (!r) {
+    const rig: Rig = {
+      runner: createScriptRunner({
+        resolveParam: (id) => rig.resolve(id),
+        externalWorld: (id) => rig.captureWorld(id),
+      }),
+      scene: defaultScene(),
+      resolve: (id) => params[id],
+      captureWorld: () => null,
+    };
+    rigs.set(s, (r = rig));
+  }
+  return r;
+};
+
 let revision = 0;
-function load(s: SceneCameras, scene: Scene): void {
+function sync(s: SceneCameras, scene: Scene): void {
   syncSceneCameras(
     s,
     { scene, runtime: { version: 5, entities: [] }, revision: ++revision, source: 'editor' },
     appSceneRegistry,
   );
 }
-const step = (s: SceneCameras, f: Partial<SceneCamerasFrame> = {}) =>
-  updateSceneCameras(s, frame(f), appSceneRegistry);
+function load(s: SceneCameras, scene: Scene): void {
+  rigOf(s).scene = scene;
+  sync(s, scene);
+}
+const restart = (s: SceneCameras) => {
+  restartScriptRunner(rigOf(s).runner);
+  restartSceneCameras(s);
+};
+function step(s: SceneCameras, o: Partial<SceneCamerasFrame> = {}) {
+  const f = frame(o);
+  const rig = rigOf(s);
+  rig.resolve = f.resolveParam;
+  // the iPhone Camera's capture pose, as the output feeds the runner
+  rig.captureWorld = (id) =>
+    id === DEFAULT_ENTITY_IDS.iphoneCamera && !f.paused && f.capture.pose
+      ? Array.from(f.capture.pose)
+      : null;
+  setPlayingScriptRunner(rig.runner, !f.paused);
+  if (!f.paused)
+    execScriptRunner(rig.runner, rig.scene, { time: 0, dt: f.dt, steps: 0, fixedDt: 1 / 120 });
+  sync(s, effectiveScriptRunner(rig.runner, rig.scene));
+  return updateSceneCameras(s, f, appSceneRegistry);
+}
 
 const ids = DEFAULT_ENTITY_IDS;
 const withLive = (scene: Scene, live: string | null): Scene => ({
@@ -321,7 +375,8 @@ describe('scene cameras: iPhone Camera shots (C401 / C402)', () => {
     load(s, scene);
     const r = step(s);
     expect(s.blend.to).toBe(SELF_VIEW);
-    expect(pos(r.view.cameraToWorld)).toEqual([0.5, 1.4, 2]);
+    // the pose now travels through the scene's float32 world matrices (SA06)
+    near(pos(r.view.cameraToWorld), [0.5, 1.4, 2]);
     expect(r.view.background).toBe(1);
     expect(r.mode).toBe('phone');
   });
@@ -337,15 +392,11 @@ describe('scene cameras: Orbit / Follow runtime poses (C401)', () => {
     load(s, scene);
     step(s, { captureOn: false });
     const local = { ...params };
-    const r = updateSceneCameras(
-      s,
-      frame({
-        captureOn: false,
-        dt: 1,
-        resolveParam: (id) => (id.endsWith('Distance') ? 8 : local[id]),
-      }),
-      appSceneRegistry,
-    );
+    const r = step(s, {
+      captureOn: false,
+      dt: 1,
+      resolveParam: (id) => (id.endsWith('Distance') ? 8 : local[id]),
+    });
     const d = Math.hypot(...pos(r.view.cameraToWorld));
     expect(d).toBeCloseTo(4 + 4 * (1 - Math.exp(-1)), 6);
     expect(liveOrbitParams(s)).toEqual({
@@ -378,7 +429,7 @@ describe('scene cameras: Orbit / Follow runtime poses (C401)', () => {
     load(s, scene);
     const r = step(s);
     expect(s.live).toBe('f');
-    expect(pos(r.view.cameraToWorld)).toEqual([0.5, 1.4, 3]);
+    near(pos(r.view.cameraToWorld), [0.5, 1.4, 3]);
     expect(r.view.background).toBe(1);
     expect(r.mode).toBe('phone');
   });
@@ -402,7 +453,7 @@ describe('scene cameras: Restart (C403)', () => {
     load(s, base); // Live cleared again: blending back
     step(s, { dt: 0.1 });
     expect(s.blend.w).toBeLessThan(1);
-    restartSceneCameras(s);
+    restart(s);
     const r = step(s, { dt: 1 / 60, ...far });
     // no blend in flight, the Orbit at its target value at once (no lag from the old state)
     expect(s.blend.w).toBe(1);

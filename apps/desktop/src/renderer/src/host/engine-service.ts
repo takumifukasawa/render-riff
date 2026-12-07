@@ -59,7 +59,13 @@ import {
 import type { Engine } from '../engine/engine';
 import { createUserFragment } from '@render-riff/render-graph/standard';
 import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';
-import { isSdfMapFile, sdfMapFiles, type Scene, type ScriptRunnerStatus } from '@render-riff/scene';
+import {
+  drivenBy,
+  isSdfMapFile,
+  sdfMapFiles,
+  type Scene,
+  type ScriptRunnerStatus,
+} from '@render-riff/scene';
 import { createScriptOutput } from './script-output';
 import {
   applySdfMaps,
@@ -827,6 +833,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     resolveParam: (id) => {
       const v = runtime?.readParam(id) ?? d.host.post.values()[id];
       return typeof v === 'number' ? v : undefined;
+    },
+    // SA06: the iPhone Camera's pose is the capture pose, not a scene value: a Follow of it
+    // (the Orbit / Follow components run here as scripts) reads it through `ctx.worldMatrix`
+    externalWorld: (id) => {
+      const e = sceneMirror.scene.entities.find((x) => x.id === id);
+      return e && drivenBy(appSceneRegistry, e) === 'capture'
+        ? (runtime?.capturePose() ?? null)
+        : null;
     },
     emit: (e) => endpoint.emit({ type: 'script.error', ...e }),
     // SA04: the overridden fields ("Driven by script", the locked gizmo tools), on change only

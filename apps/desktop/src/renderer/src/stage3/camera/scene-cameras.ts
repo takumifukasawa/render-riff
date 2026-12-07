@@ -14,11 +14,11 @@
  *   CAPTURE_STALE_MS). So a stopped clip / disabled source never leaves the game camera frozen.
  * - **Runtime poses** (the output's runtime transforms; never saved, never in the editor's
  *   document, decision 0014 Q31): a `driven: 'capture'` actor (iPhone Camera) takes the capture
- *   pose; an Orbit component orbits its target's position (null = the world origin, C403 / Q90) at
- *   distance / yaw / pitch (numbers or params) with `lag` smoothing; the actor's authored transform
- *   is unused while the Orbit drives it (the base once the Orbit is removed); a Follow component takes the target's pose x
- *   the entity's own local transform (offset) with position / rotation lag. Others: the authored
- *   world matrix (scale stripped). A target cycle falls back to the authored pose.
+ *   pose; every other actor's pose is its world matrix in the scene this module is given (scale
+ *   stripped). SA06: that scene is the EFFECTIVE one (authored + the script override patch), so
+ *   an Orbit / Follow (core-module components run by the script runner,
+ *   `packages/scene/src/core-components.ts`) has already written its pose into the transform;
+ *   nothing here moves an actor but the capture.
  * - **Blend**: switching to X blends from the current view over X's `blendIn` (null = the
  *   Camera's `blend`; back to the Camera's own view: the Camera's `blend`) with smoothstep(weight) (camera-rig.ts `blendCameraViews`). Back to the camera
  *   it came from mid-way reverses (weight 1 - w, at the new camera's rate, as the old phone / free
@@ -40,8 +40,6 @@ import {
   DEFAULT_ORBIT,
   drivenBy,
   findComponent,
-  FOLLOW_COMPONENT,
-  localMatrix,
   ORBIT_COMPONENT,
   sceneCameraList,
   worldMatrices,
@@ -59,10 +57,7 @@ import {
   decomposeRigid,
   lookAtCameraToWorld,
   mat4,
-  multiply,
-  slerp,
   type Mat4,
-  type Quat,
   type Vec3,
 } from './mat4';
 
@@ -80,8 +75,6 @@ const DEG = Math.PI / 180;
 export type SceneCamerasSource = { scene: Scene; runtime: Scene; revision: number; source: string };
 
 type Virtual = { entity: Entity; kind: CameraKind; composited: boolean };
-type OrbitState = { yaw: number; pitch: number; distance: number; pivot: [number, number, number] };
-type FollowState = { position: [number, number, number]; rotation: Quat };
 type Ref = { id: string } | { frozen: CameraView };
 
 export type SceneCameras = {
@@ -96,9 +89,7 @@ export type SceneCameras = {
   world: Map<string, Mat4>;
   /** An enabled capture camera exists (the Scene view draws the capture frustum for it). */
   captureCamera: boolean;
-  orbit: Map<string, OrbitState>;
-  follow: Map<string, FollowState>;
-  /** This frame's runtime poses of the entities evaluated (driven / moved / plain). */
+  /** This frame's runtime poses of the entities evaluated (capture-driven / plain). */
   poses: Map<string, Mat4>;
   /**
    * G401: this frame's view of each virtual camera that can show one (a capture camera only with
@@ -124,8 +115,6 @@ export function createSceneCameras(): SceneCameras {
     byId: new Map(),
     world: new Map(),
     captureCamera: false,
-    orbit: new Map(),
-    follow: new Map(),
     poses: new Map(),
     views: new Map(),
     blend: { from: null, to: null, w: 1 },
@@ -136,13 +125,11 @@ export function createSceneCameras(): SceneCameras {
 }
 
 /**
- * C403 Restart: forget the runtime state the movers and the blend carry (Orbit / Follow lag
- * smoothing, a blend in flight): the next update starts like the first frame after a start (the
- * live view at once, every Orbit / Follow at its target). The scene's authored data is unchanged.
+ * C403 Restart: forget the blend in flight: the next update starts like the first frame after a
+ * start (the live view at once). SA06: the Orbit / Follow lag state lives with the script
+ * instances (the runner's Restart). The scene's authored data is unchanged.
  */
 export function restartSceneCameras(s: SceneCameras): void {
-  s.orbit.clear();
-  s.follow.clear();
   s.blend = { from: null, to: null, w: 1 };
   s.fromView = null;
 }
@@ -180,8 +167,6 @@ export function syncSceneCameras(
   s.captureCamera = s.virtuals.some(
     (v) => v.kind === 'capture' && componentEnabled(v.entity.actor.data),
   );
-  for (const id of [...s.orbit.keys()]) if (!s.byId.has(id)) s.orbit.delete(id);
-  for (const id of [...s.follow.keys()]) if (!s.byId.has(id)) s.follow.delete(id);
   s.registry = registry;
   s.revision = revision;
 }
@@ -193,135 +178,27 @@ export type SceneCamerasFrame = {
   /** Seconds since the last frame (lags and blends advance by it). */
   dt: number;
   /**
-   * P404 Edit (decision 0015 Q110): behaviours are paused: no Orbit, no Follow, no capture driving;
-   * every camera sits at its authored pose. Absent / false = Play (they run).
+   * P404 Edit (decision 0015 Q110): behaviours are paused: no capture driving (SA06: the script
+   * runner, Play only, runs Orbit / Follow); every camera sits at its authored pose. Absent /
+   * false = Play.
    */
   paused?: boolean;
   aspect: number;
   resolveParam: (id: string) => number | undefined;
 };
 
-const smoothing = (lag: number, dt: number): number =>
-  lag > 0 && dt >= 0 ? 1 - Math.exp(-dt / lag) : 1;
-
-/** A number or `{ param }` of `c[key]` (unresolved param = `d`). */
-function animatable(
-  c: JsonObject,
-  key: string,
-  d: number,
-  resolve: (id: string) => number | undefined,
-): number {
-  const v = c[key];
-  if (typeof v === 'number') return num(v, d);
-  const id = (v as { param?: unknown } | null)?.param;
-  return typeof id === 'string' ? num(resolve(id), d) : d;
-}
-
-function orbitPose(
-  s: SceneCameras,
-  e: Entity,
-  c: JsonObject,
-  f: SceneCamerasFrame,
-  visiting: Set<string>,
-): Mat4 {
-  const target = typeof c['target'] === 'string' ? poseOf(s, c['target'], f, visiting) : null;
-  // C403 (Q90): no target = around the world origin (C402's own-position rule reverted); the
-  // actor's authored transform is not used while the Orbit drives it (it is the base without it)
-  const pivot: [number, number, number] = target
-    ? [target[12]!, target[13]!, target[14]!]
-    : [0, 0, 0];
-  const want = {
-    yaw: animatable(c, 'yaw', DEFAULT_ORBIT.yaw, f.resolveParam),
-    pitch: Math.max(
-      ORBIT_MIN_PITCH,
-      Math.min(ORBIT_MAX_PITCH, animatable(c, 'pitch', DEFAULT_ORBIT.pitch, f.resolveParam)),
-    ),
-    distance: Math.max(
-      ORBIT_MIN_DISTANCE,
-      Math.min(
-        ORBIT_MAX_DISTANCE,
-        animatable(c, 'distance', DEFAULT_ORBIT.distance, f.resolveParam),
-      ),
-    ),
-  };
-  const prev = s.orbit.get(e.id);
-  const a = prev ? smoothing(num(c['lag'], 0), f.dt) : 1;
-  const st: OrbitState = prev
-    ? {
-        // shortest way round for the yaw
-        yaw: prev.yaw + (((((want.yaw - prev.yaw) % 360) + 540) % 360) - 180) * a,
-        pitch: prev.pitch + (want.pitch - prev.pitch) * a,
-        distance: prev.distance + (want.distance - prev.distance) * a,
-        pivot: [0, 1, 2].map((k) => prev.pivot[k]! + (pivot[k]! - prev.pivot[k]!) * a) as [
-          number,
-          number,
-          number,
-        ],
-      }
-    : { ...want, pivot };
-  s.orbit.set(e.id, st);
-  const y = st.yaw * DEG;
-  const p = st.pitch * DEG;
-  const eye: Vec3 = [
-    st.pivot[0] + st.distance * Math.cos(p) * Math.sin(y),
-    st.pivot[1] + st.distance * Math.sin(p),
-    st.pivot[2] + st.distance * Math.cos(p) * Math.cos(y),
-  ];
-  return lookAtCameraToWorld(eye, st.pivot);
-}
-
-function followPose(
-  s: SceneCameras,
-  e: Entity,
-  c: JsonObject,
-  f: SceneCamerasFrame,
-  visiting: Set<string>,
-): Mat4 | null {
-  const target = typeof c['target'] === 'string' ? poseOf(s, c['target'], f, visiting) : null;
-  if (!target) return null;
-  const want = decomposeRigid(multiply(target, toMat(localMatrix(e.transform))));
-  const prev = s.follow.get(e.id);
-  const ap = prev ? smoothing(num(c['positionLag'], 0), f.dt) : 1;
-  const ar = prev ? smoothing(num(c['rotationLag'], 0), f.dt) : 1;
-  const st: FollowState = prev
-    ? {
-        position: [0, 1, 2].map(
-          (k) => prev.position[k]! + (want.position[k]! - prev.position[k]!) * ap,
-        ) as [number, number, number],
-        rotation: slerp(prev.rotation, want.rotation, ar),
-      }
-    : { position: [...want.position] as [number, number, number], rotation: want.rotation };
-  s.follow.set(e.id, st);
-  return composeRigid(st.rotation, st.position);
-}
-
 /**
- * The runtime pose of entity `id` this frame (memoised per frame; a target cycle falls back to the
- * authored pose). Null when there is no such entity.
+ * The runtime pose of entity `id` this frame (memoised per frame): the capture pose of a
+ * capture-driven actor, else its world pose in the scene (scale stripped). Null when there is no
+ * such entity.
  */
-export function poseOf(
-  s: SceneCameras,
-  id: string,
-  f: SceneCamerasFrame,
-  visiting = new Set<string>(),
-): Mat4 | null {
+export function poseOf(s: SceneCameras, id: string, f: SceneCamerasFrame): Mat4 | null {
   const done = s.poses.get(id);
   if (done) return done;
   const e = s.byId.get(id);
   if (!e) return null;
   const authored = rigid(s.world.get(id) ?? mat4());
-  if (visiting.has(id)) return authored;
-  visiting.add(id);
-  let m: Mat4 | null = null;
-  // SA01: the first Orbit / Follow of the entity drives it
-  const orbit = findComponent(e, ORBIT_COMPONENT)?.data as JsonObject | undefined;
-  const follow = findComponent(e, FOLLOW_COMPONENT)?.data as JsonObject | undefined;
-  if (f.paused)
-    m = null; // P404 Edit: the authored pose
-  else if (drivenByCapture(s, e)) m = f.capture.pose;
-  else if (orbit && componentEnabled(orbit)) m = orbitPose(s, e, orbit, f, visiting);
-  else if (follow && componentEnabled(follow)) m = followPose(s, e, follow, f, visiting);
-  visiting.delete(id);
+  const m = !f.paused && drivenByCapture(s, e) ? f.capture.pose : null;
   const out = m ?? authored;
   s.poses.set(id, out);
   return out;
@@ -408,7 +285,7 @@ export function updateSceneCameras(
   s.registry = registry;
   s.poses = new Map();
   s.views = new Map();
-  // movers update once per frame, also when their camera is not the live one (lag continuity)
+  // poses once per frame, also for cameras that are not the live one
   if (s.camera) poseOf(s, s.camera.id, f);
   for (const v of s.virtuals) poseOf(s, v.entity.id, f);
   for (const v of s.virtuals) {

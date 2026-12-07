@@ -132,6 +132,14 @@ export function capturePoseCameraRig(self: CameraRig): Mat4 | null {
   return self.latestCapture ? self.latestCapture.cameraToWorld.slice() : null;
 }
 
+/**
+ * SA06: the iPhone Camera's pose at `nowMs` (the interpolated one the Game view renders from;
+ * null before a pose arrived): what scripts see as its world matrix (`ctx.worldMatrix`).
+ */
+export function sampleCapturePoseCameraRig(self: CameraRig, nowMs: number): Mat4 | null {
+  return samplePoseInterpolator(self.poses, nowMs)?.cameraToWorld ?? null;
+}
+
 export function pushCaptureCameraRig(self: CameraRig, f: CaptureFramePose): void {
   const c2w = cameraToWorldFromArkit(f.cameraToWorld);
   pushPoseInterpolator(self.poses, { time: f.time, localMs: f.localMs, cameraToWorld: c2w });
