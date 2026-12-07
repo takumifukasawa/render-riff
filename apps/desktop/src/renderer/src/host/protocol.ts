@@ -323,8 +323,19 @@ export type ScriptErrorEvent =
       component: string;
       stage: string;
       message: string;
+      /** RV02: the script file (project-relative) and 1-based line, when known. */
+      file?: string;
+      line?: number;
     }
-  | { kind: 'system'; module: string; stage: string; order: string; message: string };
+  | {
+      kind: 'system';
+      module: string;
+      stage: string;
+      order: string;
+      message: string;
+      file?: string;
+      line?: number;
+    };
 
 /**
  * SA04: the fields the scripts' override patch holds (output-local, decision 0022 C), per entity:

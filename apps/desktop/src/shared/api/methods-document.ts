@@ -74,7 +74,13 @@ export type GlslDiagnostic = {
   line: number | null;
   col: number | null;
   message: string;
+  /** The compiler stage; `Script` for a script exception (RV02, decision 0022 E). */
   stage: string;
+  /**
+   * RV02, stage `Script`: the component type whose instance threw (`function` names it too; a
+   * system's exception has `<module> system` there and no `componentType`).
+   */
+  componentType?: string;
 };
 
 export type DiagnosticsGetResult = { diagnostics: GlslDiagnostic[] };
@@ -285,7 +291,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'diagnostics.get',
     target: 'editor',
     summary:
-      'Structured GLSL errors per editable function (function, file, path, line, col, message, stage).',
+      'Structured GLSL errors per editable function (function, file, path, line, col, message, stage), then the script exceptions of the current run (stage Script: componentType, message, file / line when known, else empty file / null line).',
     params: { type: 'object', properties: {}, additionalProperties: false },
     result: {
       type: 'object',
@@ -304,6 +310,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
               col: { type: ['integer', 'null'] },
               message: { type: 'string' },
               stage: { type: 'string' },
+              componentType: { type: 'string' },
             },
           },
         },

@@ -9,6 +9,7 @@ import { getConsoleLog } from '../../console/console-log';
 import { getEngineClient, latestEvent } from '../../host/engine-client';
 import { getFunctionSessions, peekFunctionRegistry } from '../../editor/functions/app-functions';
 import { getEditorScene } from '../../scene/scene-boot';
+import { getScriptErrors, scriptDiagnostics } from '../../scripts/script-errors';
 import { getAppSelection } from '../../selection/selection';
 import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
 import { apiLog, consoleRead } from './console';
@@ -40,8 +41,11 @@ export function registerEditorDocumentHandlers(reg: ApiHandlerRegistry): void {
   );
   registerApiHandler(reg, 'selection.get', () => selectionGet(getAppSelection().items));
   registerApiHandler(reg, 'console.read', (p) => consoleRead(getConsoleLog(), p));
-  registerApiHandler(reg, 'diagnostics.get', async () =>
-    diagnosticsGet(peekFunctionRegistry(), getFunctionSessions(), await projectRoot()),
-  );
+  registerApiHandler(reg, 'diagnostics.get', async () => {
+    const root = await projectRoot();
+    const glsl = diagnosticsGet(peekFunctionRegistry(), getFunctionSessions(), root);
+    // RV02 (0022 E): the script exceptions of the current run, stage Script
+    return { diagnostics: [...glsl.diagnostics, ...scriptDiagnostics(getScriptErrors(), root)] };
+  });
   registerApiHandler(reg, DOCUMENT_INTERNAL.apiLog, (p) => apiLog(getConsoleLog(), p));
 }

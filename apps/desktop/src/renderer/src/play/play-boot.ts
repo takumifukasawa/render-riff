@@ -29,6 +29,7 @@ import {
 } from './play-controller';
 import { isPlayRequest, type PlayAction, type PlayState } from './play-mode';
 import { clearScriptCachesOnPlayEnd } from './script-caches';
+import { addScriptError, clearScriptErrors, getScriptErrors } from '../scripts/script-errors';
 
 const TEST_HOOKS =
   import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
@@ -52,7 +53,12 @@ let controller: PlayController | null = null;
 export function getPlayController(): PlayController {
   controller ??= createPlayController({
     store: () => getEditorScene()?.store ?? null,
-    send: (cmd) => void getEngineClient().send(cmd),
+    send: (cmd) => {
+      // RV02: a Play / Restart starts a new run: its script exceptions start empty
+      if (cmd.type === 'play.set' && cmd.playing && cmd.restart)
+        clearScriptErrors(getScriptErrors());
+      void getEngineClient().send(cmd);
+    },
     scriptPatch: () => latestEvent('script.values')?.patch ?? null,
     showOutput: () => void window.api?.placement?.show?.().catch(() => {}),
     showGameTab: () =>
@@ -114,6 +120,8 @@ export function bootPlay(): void {
   getEngineClient().on('play.request', (e) => {
     if (isPlayRequest(e.action)) runPlayController(c, e.action);
   });
+  // RV02 (0022 E): the run's script exceptions for diagnostics.get (stage Script)
+  getEngineClient().on('script.error', (e) => addScriptError(getScriptErrors(), e));
   let linkGen = 0;
   let firstLink: ((l: PlayLinkState | null) => void) | null = null;
   const firstAnswer = new Promise<PlayLinkState | null>((r) => (firstLink = r));
