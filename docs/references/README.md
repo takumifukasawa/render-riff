@@ -21,5 +21,6 @@
 
 | [output-placement-checklist.md](output-placement-checklist.md) | 自前（T412、実機の投影先ディスプレイで人間が確認する手順） | 2026-11-27 | 出力ウィンドウを外部ディスプレイ / プロジェクターに載せたときの確認項目（メニューバー、前面順、抜き差し、fps、Spaces）と結果の記入欄（段階4 受け入れ A9） |
 | [one-engine-views-spike.md](one-engine-views-spike.md) | 自前計測（spike SV01, `e2e/spike-one-engine.spike.ts`、Electron 45.5） | 2026-12-01 | 1 エンジン複数ビュー: エンジンをエディターのメインスレッド / worker / 今の出力プロセスに置いたときの出力フレームの安定（エディター負荷下）、入力から描画までの遅延、2 つ目のビューの代償、リロード・クラッシュ・出力ウィンドウ再オープン時の挙動、worker での WebGPU と子ウィンドウの canvas 転送の可否（決定 0018 の入力） |
+| [scripts-loading-spike.md](scripts-loading-spike.md) | 自前計測（spike SB01, `e2e/spike-scripts.spike.ts`、Electron 45.5 / Node 24.22 / Chromium 156） | 2026-12-07 | project の `scripts/**/*.ts` を出力ウィンドウに import する方式: privileged scheme・CSP（`script-src` に `rr-script:`）・CORS・generation をパスに入れた再 import・specifier の書き換えと列のずれ・`stripTypeScriptTypes` の位置保持とエラー位置の取り方・packaged の扱い、SB02 への go と推奨設計 |
 - 元 URL と取得日を必ず書く（腐敗の検知に使う）。
 - 全文コピーではなく、このプロジェクトが依存している部分の抜粋にする。
