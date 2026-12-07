@@ -36,7 +36,7 @@ Slice A: foundation, no user code
 | SA06 | Orbit / Follow rewritten with `defineComponent` on the runner; hand-written code leaves `scene-cameras.ts` | done (4240e63) | e2e for Orbit / Follow unchanged except the C403 ghost (0023) |
 | SA07 | "Keep this value": choose values during Play, written to the authored scene on Stop (command + inspector action + API) | done (b91a4b2), look check OK (2026-12-07) | |
 | SA05c | Scripts write other components' props: the override patch covers `components[id].data[key]`, writes through `getComponent` results, inspector "Driven by script" / read-only for driven props, API refusal, Keep after Stop bakes them | done (5dc80cb) | user 2026-12-07; before SA08 so `live` includes props |
-| SA08 | API: `scene.get {layer: 'live'}` | todo | |
+| SA08 | API: `scene.get {layer: 'live'}` | done (df169b2) | |
 
 Slice B: user scripts
 
@@ -91,6 +91,7 @@ Slice D: spawn (decided after A-C are tried)
 - 2026-12-07: SA06 done (11265c6..4240e63, see the entry above). SA07 done (ec5bf1b..b91a4b2): Keep after Stop marks in the editor store, baked on Stop / Restart as one undo step (driven fields bake the effective value at Stop), inspector Keep button, command `scene.keepAfterStop`, API `scene.keep`. Look check pending.
 - 2026-12-07: SA07 look check OK; Restart baking kept values like Stop is OK (user). The user wants scripts to write other components' props (0022 C changed) -> SA05c before SA08.
 - 2026-12-07: SA05c done (415ca7e..5dc80cb): component props in the override patch, writable `ComponentHandle`s, own `self.props` refused, driven props in the inspector / API refusal / Keep. Limits: Keep skips props of USER script components (the editor shows them Missing until slice B registers project types in the editor); a `scene.apply` path that picks a component by integer index is not refused (final review).
+- 2026-12-07: SA08 done (df169b2): `scene.get {layer: live}` from the output (`scripts.view(sceneMirror).scene`), `afterSeq` waits as `runtime`, e2e `api-live.spec.ts`. All slice A tasks done; next `--full` and the final review.
 - 2026-12-07: SA06 done: `packages/scene/src/core-components.ts` (`Orbit`, `Follow`, `lateUpdate`, state per instance in a WeakMap, exported by the core module `render-riff`), `pose.ts` (double-precision pose math), `ctx.worldMatrix(e)` (effective world matrix now; runner option `externalWorld` = the iPhone capture pose, fed by the engine service from `Stage3Runtime.capturePose()`). `scene-cameras.ts` keeps only capture driving, the blend and the Game view mouse input (it reads the EFFECTIVE scene, so the script-written pose is the camera pose). The C403 ghost driver is only `capture` now (iPhone Camera, until slice C). Known differences: a disabled Orbit / Follow keeps its last pose (0022 B disabled-keeps-writes; it used to return to the authored pose); a mover whose target is moved by a later mover (scene order) sees it a frame late; poses go through the scene's float32 world matrices (about 1e-7).
 
 ## Open questions
