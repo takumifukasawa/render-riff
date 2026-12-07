@@ -292,3 +292,78 @@ test('the inspector toggle switches a component in Play: disabled freezes its la
   await editor.keyboard.press('ControlOrMeta+z');
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 });
+
+// SA07 (decision 0022 C "Keep this value", 0023): values chosen in Play are written to the
+// authored scene on Stop as one undo step; the others are dropped as before.
+const keeper: Entity = {
+  ...cube,
+  id: 'sa07-cube',
+  name: 'Keeper',
+  transform: { t: [0, 0.5, -4], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  components: [{ id: 'mv', type: 'testMover', data: { offset: [0, 1, 0], amplitude: 0 } }],
+};
+
+test('Keep after Stop: a script-driven position and an edited colour are written on Stop (one undo step); an unmarked edit is dropped', async ({
+  hook,
+}) => {
+  test.setTimeout(120_000);
+  const { editor } = hook;
+  await apply(editor, [{ op: 'add', entities: [keeper] }]);
+  await toLayout(editor, 'production');
+  await activateTab(editor, 'Hierarchy');
+  await editor.getByTestId('hierarchy-row-sa07-cube').click();
+  const keepPos = editor.getByTestId('inspector-keep-transform-position');
+  const keepColor = editor.getByTestId('inspector-keep-mesh-color');
+  const authored = () =>
+    hook.page.evaluate(() => {
+      const e = window
+        .__renderRiffTest!.scene!.state()
+        ?.scene.entities.find((x) => x.id === 'sa07-cube');
+      return e ? { t: e.transform.t, s: e.transform.s, color: e.actor.data['color'] } : null;
+    });
+  const start = { t: [0, 0.5, -4], s: [1, 1, 1], color: [0.8, 0.3, 0.2] };
+  await expect.poll(authored).toEqual(start);
+
+  // Edit: nothing to keep
+  await expect(editor.getByTestId('inspector-section-entity-transform')).toBeVisible();
+  await expect(keepPos).toHaveCount(0);
+
+  // Play: the mover drives the position (read-only); Keep is there all the same
+  await editor.getByTestId('header-play').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(true);
+  const posY = editor.getByTestId('inspector-transform-position-y');
+  await expect(posY).toHaveAttribute('aria-disabled', 'true', { timeout: 10_000 });
+  await expect(posY).toHaveAttribute('aria-valuenow', '1.5', { timeout: 10_000 });
+  await expect(keepPos).toHaveAttribute('aria-pressed', 'false');
+  await expect(editor.getByTestId('inspector-keep-transform-scale')).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  // Play-time edits: the colour (kept) and the scale (not kept)
+  await apply(editor, [
+    { op: 'set', id: 'sa07-cube', path: ['actor', 'data', 'color'], value: [0, 1, 0] },
+    { op: 'set', id: 'sa07-cube', path: ['transform', 's'], value: [2, 2, 2] },
+  ]);
+  await keepPos.click();
+  await keepColor.click();
+  await expect(keepPos).toHaveAttribute('aria-pressed', 'true');
+  await expect(keepColor).toHaveAttribute('aria-pressed', 'true');
+  // a mark can be taken back
+  await keepColor.click();
+  await expect(keepColor).toHaveAttribute('aria-pressed', 'false');
+  await keepColor.click();
+  await expect(keepColor).toHaveAttribute('aria-pressed', 'true');
+
+  // Stop: kept values are in the authored scene, the unmarked scale edit is not
+  await editor.getByTestId('header-stop').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(false);
+  await expect
+    .poll(authored, { timeout: 10_000 })
+    .toEqual({ t: [0, 1.5, -4], s: [1, 1, 1], color: [0, 1, 0] });
+  await expect(editor.getByTestId('inspector-keep-transform-position')).toHaveCount(0);
+  await expect(posY).toHaveAttribute('aria-valuenow', '1.5');
+
+  // one undo step brings both back
+  await editor.keyboard.press('ControlOrMeta+z');
+  await expect.poll(authored, { timeout: 10_000 }).toEqual(start);
+});
