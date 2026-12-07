@@ -27,7 +27,13 @@ export type ConsoleSource =
   /** SA03: a script (component instance / module system) threw on the output side. */
   | 'script';
 
-export type ConsoleEntry = { level: ConsoleLevel; source: ConsoleSource; message: string };
+export type ConsoleEntry = {
+  level: ConsoleLevel;
+  source: ConsoleSource;
+  message: string;
+  /** SB06: the project script (project-relative) the line is about: the Console offers Open. */
+  file?: string;
+};
 
 export type ConsoleLine = ConsoleEntry & {
   /** Unique per log (React key). */

@@ -305,6 +305,7 @@ describe('entitySectionSpecs', () => {
     });
     // `enabled` is the generic Enabled row
     expect(spin.rows.map((r) => [r.key, r.label])).toEqual([
+      ['script-open', 'Script'], // SB06: Open in editor
       ['component-enabled', 'Enabled'],
       ['spin-speed', 'Speed'],
       ['spin-target', 'target'],
@@ -321,7 +322,8 @@ describe('entitySectionSpecs', () => {
       scriptFields: ['components.c-spin.data.speed'],
       scriptsChanged: true,
     }).find((s) => s.id === 'entity-c-spin')!;
-    expect(changed.rows.map((r) => r.key).slice(0, 3)).toEqual([
+    expect(changed.rows.map((r) => r.key).slice(0, 4)).toEqual([
+      'script-open',
       SCRIPT_CHANGED_ROW,
       SCRIPT_DRIVEN_ROW,
       'component-enabled',

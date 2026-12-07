@@ -145,6 +145,8 @@ export const DRIVEN_ROW = 'transform-driven';
 export const SCRIPT_DRIVEN_ROW = 'script-driven';
 /** SB03: a project component's section while a script was saved during Play (Restart to apply). */
 export const SCRIPT_CHANGED_ROW = 'script-changed';
+/** SB06: a project component's "Open in editor" row (its script file in the OS's default app). */
+export const SCRIPT_OPEN_ROW = 'script-open';
 /** SB03: the row key of prop `key` of a schema-defined component `type`. */
 export const propRowKey = (type: string, key: string) => `${type}-${key}`;
 /** C402: the Transform section's Live note (+ Clear Live) on the Main Camera under a Live shot. */
@@ -310,7 +312,8 @@ export function entitySectionSpecs<R>(
       required.has(ctype) && n === 0 ? [] : [row(REMOVE_COMPONENT_ROW, 'Remove', ['delete'])];
     // SA05c: the props of this component a script writes
     const scriptC = componentFieldKeys(o.scriptFields ?? [], item.id);
-    const scriptFirst = [...changedFirst, ...(scriptC.length > 0 ? [scriptRow] : [])];
+    const openFirst = project ? [row(SCRIPT_OPEN_ROW, 'Script', ['open', 'editor', 'file'])] : [];
+    const scriptFirst = [...openFirst, ...changedFirst, ...(scriptC.length > 0 ? [scriptRow] : [])];
     const bind = {
       id: entity.id,
       component: ctype,

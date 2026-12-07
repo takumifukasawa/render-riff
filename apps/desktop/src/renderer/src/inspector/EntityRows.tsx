@@ -40,6 +40,8 @@ import {
 } from '@render-riff/scene';
 import { ActorIcon } from '../hierarchy/actor-icons';
 import { appSceneRegistry } from '../scene/app-registry';
+import { useEngineEvent } from '../host/engine-client';
+import { openScriptInEditor } from '../scripts/open-script';
 import { isScriptDrivenPath } from '../scripts/script-overrides';
 import { keepPathOfRow } from './keep-paths';
 import { PANEL_IDS } from '../../../shared/panels';
@@ -85,6 +87,7 @@ import {
   DRIVEN_ROW,
   SCRIPT_DRIVEN_ROW,
   SCRIPT_CHANGED_ROW,
+  SCRIPT_OPEN_ROW,
   propRowKey,
   LIVE_LOCK_ROW,
   componentSummary,
@@ -1266,6 +1269,25 @@ function RemoveComponentRow({ ctx, type }: { ctx: EntityRowCtx; type: string }) 
  * SB03: "changed: Restart to apply" on a project component's section (a script was saved during
  * Play; nothing changes until Restart / the next Play, decision 0022 E) + Restart.
  */
+/** SB06: where a project component's script is, and a button that opens it in the default app. */
+function ScriptOpenRow({ type }: { type: string }) {
+  const file = useEngineEvent('scripts.state')?.components.find((c) => c.id === type)?.file ?? null;
+  return (
+    <span className="rr-row rr-row-loose">
+      <Readout muted truncate testId="inspector-script-file" tip={file ?? 'script file unknown'}>
+        {file ?? 'no script file'}
+      </Readout>
+      <Button
+        data-testid="inspector-script-open"
+        disabled={file === null}
+        onClick={() => file !== null && void openScriptInEditor(file)}
+      >
+        Open in editor
+      </Button>
+    </span>
+  );
+}
+
 function ScriptChangedRow() {
   return (
     <span className="rr-row rr-row-loose">
@@ -1524,6 +1546,7 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
   if (key === DRIVEN_ROW && b.driven !== undefined) return <DrivenRow by={b.driven} />;
   if (key === SCRIPT_DRIVEN_ROW && b.script) return <ScriptDrivenRow fields={b.script} />;
   if (key === SCRIPT_CHANGED_ROW) return <ScriptChangedRow />;
+  if (key === SCRIPT_OPEN_ROW && b.component !== null) return <ScriptOpenRow type={b.component} />;
   if (key === LIVE_LOCK_ROW && b.lock !== undefined)
     return <LiveLockRow note={b.lock} ctx={ctx0} />;
   if (key === CAMERA_WARNINGS_ROW && b.warnings) return <CameraWarnings warnings={b.warnings} />;

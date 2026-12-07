@@ -3,6 +3,7 @@
 // only); a Clear button. Follows the newest line while scrolled to the bottom.
 import { useLayoutEffect, useRef } from 'react';
 import { Button } from '../kit';
+import { openScriptInEditor } from '../scripts/open-script';
 import {
   clearConsoleLog,
   formatConsoleTime,
@@ -72,6 +73,17 @@ export function ConsolePanel() {
               {LEVEL[l.level]}
             </span>
             <span className="min-w-0 break-words whitespace-pre-wrap">{l.message}</span>
+            {l.file !== undefined && (
+              <Button
+                size="sm"
+                className="ml-auto shrink-0"
+                data-testid="console-line-open"
+                tip={`Open ${l.file} in the default editor`}
+                onClick={() => void openScriptInEditor(l.file!)}
+              >
+                Open
+              </Button>
+            )}
           </div>
         ))}
       </div>

@@ -5,7 +5,8 @@
 // their own group, and the component is Missing again when its type goes.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setEngineClient } from '../host/engine-client';
 import {
   defineComponent,
   Entity as EntityToken,
@@ -184,6 +185,25 @@ describe('project component props (SB03)', () => {
   it('a save during Play: "changed: Restart to apply" on the section', () => {
     render('a', { scriptsChanged: true });
     expect(field('inspector-script-changed')?.textContent).toBe('changed: Restart to apply');
+  });
+
+  it('SB06: Open in editor hands the script file of the component to main', () => {
+    const open = vi.fn(async () => true);
+    (window as unknown as { api: unknown }).api = { scriptTools: { open } };
+    const subs: Record<string, (e: unknown) => void> = {};
+    setEngineClient({ on: (t: string, cb: (e: unknown) => void) => (subs[t] = cb) } as never);
+    subs['scripts.state']!({
+      type: 'scripts.state',
+      generation: 1,
+      loading: false,
+      changed: false,
+      components: [{ id: Spin.id, file: 'scripts/spin.ts', exportName: 'Spin', props: [] }],
+      diagnostics: [],
+    });
+    render('a');
+    expect(field('inspector-script-file')?.textContent).toBe('scripts/spin.ts');
+    act(() => field('inspector-script-open')!.click());
+    expect(open).toHaveBeenCalledWith('scripts/spin.ts');
   });
 
   it('ref(<component>): the picker offers the entities having that component', () => {

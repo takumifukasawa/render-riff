@@ -197,6 +197,7 @@ export function scriptErrorEntry(e: ScriptErrorEvent): ConsoleEntry {
   return {
     level: 'error',
     source: 'script',
+    ...(e.file ? { file: e.file } : {}),
     message:
       e.kind === 'component'
         ? `${e.componentType} on ${e.entityName}: ${e.stage} threw: ${e.message}${at} (this component is off until Restart)`
@@ -222,6 +223,7 @@ export function scriptsStateEntries(
       out.push({
         level: 'error',
         source: 'script',
+        ...(d.file ? { file: d.file } : {}),
         message: `${d.file}${d.line !== null ? `:${d.line}` : ''}${d.col !== null ? `:${d.col}` : ''} ${d.message}`,
       });
   // notes main sent once (the output keeps them in the state for an editor that links late)

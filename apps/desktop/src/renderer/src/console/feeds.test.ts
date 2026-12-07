@@ -337,6 +337,39 @@ describe('startConsoleFeeds (U04)', () => {
     ]);
   });
 
+  it('SB06: an exception of a project script carries file / line / col in the line and the file to open', () => {
+    expect(
+      scriptErrorEntry({
+        kind: 'component',
+        componentType: 'boom',
+        entity: 'e1',
+        entityName: 'Cube',
+        component: 'c',
+        stage: 'update',
+        message: 'boom 2',
+        file: 'scripts/boom.ts',
+        line: 2,
+        col: 31,
+      }),
+    ).toEqual({
+      level: 'error',
+      source: 'script',
+      file: 'scripts/boom.ts',
+      message:
+        'boom on Cube: update threw: boom 2 at scripts/boom.ts:2:31 (this component is off until Restart)',
+    });
+    // a built-in component: no file, no Open
+    expect(
+      scriptErrorEntry({
+        kind: 'system',
+        module: 'orbit',
+        stage: 'update',
+        order: 'after',
+        message: 'x',
+      }),
+    ).not.toHaveProperty('file');
+  });
+
   it('V02: a placement push before the get() reply is not undone by the older reply', async () => {
     const log = createConsoleLog();
     let placementCb: ((s: PlacementState) => void) | null = null;
@@ -373,7 +406,12 @@ describe('SB02 project scripts in the Console', () => {
   const bad = { file: 'scripts/a.ts', line: 2, col: 5, message: 'syntax error: x' };
   it('logs the load problems of a new generation once', () => {
     expect(scriptsStateEntries(null, state({ diagnostics: [bad] }))).toEqual([
-      { level: 'error', source: 'script', message: 'scripts/a.ts:2:5 syntax error: x' },
+      {
+        level: 'error',
+        source: 'script',
+        file: 'scripts/a.ts',
+        message: 'scripts/a.ts:2:5 syntax error: x',
+      },
     ]);
     const s = state({ diagnostics: [bad] });
     expect(scriptsStateEntries(s, { ...s, changed: true })).toEqual([
