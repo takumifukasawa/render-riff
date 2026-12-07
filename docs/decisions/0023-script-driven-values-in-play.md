@@ -10,7 +10,7 @@ SA04 shipped 0022 C as written: during Play the Scene view drew a ghost of the a
 
 ## Decision
 
-- **Adopted: one pose, script-driven values are read-only in Play.** In Play the Scene view gizmo, picking and selection outline all follow the effective (rendered) pose; no ghost is drawn. A gizmo handle that would change a script-driven field is disabled. The inspector shows "Driven by script" for those fields and their effective values, read-only. Entities and fields no script writes stay editable in Play as before (dropped on Stop, P404); Edit is unchanged.
+- **Adopted: one pose, script-driven values are read-only in Play.** In Play the Scene view gizmo, picking and selection outline all follow the effective (rendered) pose; no ghost is drawn. A gizmo handle that would change a script-driven field is disabled. The inspector shows "Driven by script" for those fields and their effective values, read-only. Entities and fields no script writes stay editable in Play as before (dropped on Stop, P404); Edit is unchanged. The API follows the same rule: `scene.apply` that sets a script-driven field during Play is refused with `invalid` (user 2026-12-07).
 - Rejected: **ghost of the authored pose** (SA04 as shipped). Two things on screen for one entity and the gizmo away from the object; the benefit (moving the base a relative script swings around) is rare during a performance and available in Edit.
 - Rejected: **gizmo on the effective pose, a drag adds its delta to the authored value**. No ghost, but it keeps a Play-time authored edit path for driven fields that the user does not need, and with an absolute script the drag has no visible effect.
 
