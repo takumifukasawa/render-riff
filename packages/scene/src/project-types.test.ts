@@ -16,6 +16,9 @@ import {
   prop,
   PROJECT_COMPONENT_OWNER,
   projectComponentTypes,
+  projectPropFixes,
+  repairProjectProps,
+  fixedComponents,
   propsMeta,
   SceneOpError,
   syncProjectComponentTypes,
@@ -161,5 +164,56 @@ describe('unregisterComponentType', () => {
     expect(r.components.has('follow')).toBe(false);
     expect(unregisterComponentType(r, 'follow')).toBe(false);
     expect(unregisterComponentType(r, 'mesh')).toBe(false);
+  });
+});
+
+describe('projectPropFixes / repairProjectProps (SB03b)', () => {
+  const reg = () => {
+    const r = createCoreRegistry();
+    syncProjectComponentTypes(r, [schema(Spin, 'Spin')]);
+    return r;
+  };
+
+  it('finds values that no longer fit (range, enum, type) with the default', () => {
+    const fixes = projectPropFixes(
+      scene({ speed: 50, mode: 'gone', tag: 3, axis: [0, 1, 0] }),
+      reg(),
+    );
+    expect(fixes.map((f) => [f.key, f.from, f.to])).toEqual([
+      ['speed', 50, 1],
+      ['mode', 'gone', 'loop'],
+      ['tag', 3, ''],
+    ]);
+    expect(fixes[0]).toMatchObject({ entityName: 'Cube', label: 'Spin', type: 'spin' });
+  });
+
+  it('leaves a fitting scene, absent keys, unknown keys and a Missing type alone', () => {
+    expect(projectPropFixes(scene({ speed: 2, other: 'x' }), reg())).toEqual([]);
+    expect(projectPropFixes(scene({ speed: 99 }), createCoreRegistry())).toEqual([]);
+    const s = scene({ speed: 2 });
+    expect(repairProjectProps(s, reg()).scene).toBe(s);
+  });
+
+  it('repairs a scene so it validates, and one set op per entity applies with two misfits (not undoable)', () => {
+    const r = reg();
+    const bad = scene({ speed: 50, mode: 'gone' });
+    expect(validateScene(bad, r).ok).toBe(false);
+    const { scene: fixed, fixes } = repairProjectProps(bad, r);
+    expect(fixes).toHaveLength(2);
+    expect(validateScene(fixed, r).ok).toBe(true);
+    expect(fixed.entities[0]!.components[0]!.data).toMatchObject({ speed: 1, mode: 'loop' });
+    // the op the editor applies: validated after the one op, with another misfit in it
+    const comps = fixedComponents(bad, 'e1', fixes)!;
+    const res = applySceneOp(
+      bad,
+      { op: 'set', id: 'e1', path: ['components'], value: comps },
+      {
+        registry: r,
+      },
+    );
+    expect(validateScene(res.scene, r).ok).toBe(true);
+    // its inverse would restore the misfit, which the applier refuses: the editor applies the repair
+    // outside the undo history
+    expect(() => applySceneOp(res.scene, res.inverse[0]!, { registry: r })).toThrow(SceneOpError);
   });
 });

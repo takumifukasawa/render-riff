@@ -8,13 +8,14 @@
  *
  * Plain data + functions.
  */
-import { componentTypeDefOfMeta, type PropMeta } from './script';
+import { componentTypeDefOfMeta, propMetaProblem, type PropMeta } from './script';
 import {
   registerComponentType,
   unregisterComponentType,
   type ComponentTypeDef,
   type SceneRegistry,
 } from './registry';
+import type { ComponentItem, JsonObject, Scene } from './types';
 
 /** The registry owner of the project's script component types. */
 export const PROJECT_COMPONENT_OWNER = 'project';
@@ -71,4 +72,93 @@ export function syncProjectComponentTypes(
       changed = true;
     }
   return { changed, skipped };
+}
+
+/** One stored prop value that no longer fits its component type's schema (SB03b). */
+export type PropFix = {
+  entityId: string;
+  entityName: string;
+  componentId: string;
+  /** The component type id; `label` is what the user sees (the export name). */
+  type: string;
+  label: string;
+  key: string;
+  from: unknown;
+  to: unknown;
+  /** Why it does not fit (`must be ...`). */
+  problem: string;
+};
+
+const copyValue = (v: unknown): unknown => (Array.isArray(v) ? [...(v as unknown[])] : v);
+
+/**
+ * SB03b (decision 0022 C): the stored prop values of the project's components that do not fit the
+ * registered schema (a number that became an enum, one outside a new range, an enum value that is
+ * gone), each with the prop's default. Keys the schema does not know and keys that are absent are
+ * left alone; a type that is not registered (Missing) is never touched.
+ */
+export function projectPropFixes(scene: Scene, r: SceneRegistry): PropFix[] {
+  const out: PropFix[] = [];
+  for (const e of scene.entities)
+    for (const c of e.components) {
+      const def = r.components.get(c.type);
+      if (def?.owner !== PROJECT_COMPONENT_OWNER || !def.props) continue;
+      for (const m of def.props) {
+        if (!(m.key in c.data)) continue;
+        const problem = propMetaProblem(m, c.data[m.key]);
+        if (problem)
+          out.push({
+            entityId: e.id,
+            entityName: e.name,
+            componentId: c.id,
+            type: c.type,
+            label: def.label,
+            key: m.key,
+            from: c.data[m.key],
+            to: copyValue(m.default),
+            problem,
+          });
+      }
+    }
+  return out;
+}
+
+/**
+ * The components list of entity `id` with `fixes` applied (their values replaced by the defaults).
+ * One `set ['components']` per entity is how a repair is applied: the op applier checks the whole
+ * entity after each op, so fixing component by component would fail on the next misfit.
+ */
+export function fixedComponents(
+  scene: Scene,
+  id: string,
+  fixes: readonly PropFix[],
+): ComponentItem[] | null {
+  const e = scene.entities.find((x) => x.id === id);
+  if (!e) return null;
+  return e.components.map((c) => {
+    const mine = fixes.filter((f) => f.entityId === id && f.componentId === c.id);
+    if (mine.length === 0) return c;
+    const data: JsonObject = { ...c.data };
+    for (const f of mine) data[f.key] = f.to;
+    return { ...c, data };
+  });
+}
+
+/** `scene` with every misfit prop value reset (pure; the same scene when nothing misfits). */
+export function repairProjectProps(
+  scene: Scene,
+  r: SceneRegistry,
+): { scene: Scene; fixes: PropFix[] } {
+  const fixes = projectPropFixes(scene, r);
+  if (fixes.length === 0) return { scene, fixes };
+  const ids = new Set(fixes.map((f) => f.entityId));
+  return {
+    scene: {
+      ...scene,
+      entities: scene.entities.map((e) =>
+        ids.has(e.id) ? { ...e, components: fixedComponents(scene, e.id, fixes)! } : e,
+      ),
+    },
+    fixes,
+  };
 }

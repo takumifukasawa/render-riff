@@ -539,6 +539,11 @@ export function propSchemaOfMeta(m: PropMeta): PropSchema {
   }
 }
 
+/** SB03b: why `v` does not fit prop `m` (`must be ...`), or null; the schema is rebuilt from `m`. */
+export function propMetaProblem(m: PropMeta, v: unknown): string | null {
+  return valueProblem(propSchemaOfMeta(m), v);
+}
+
 /** A fresh copy of a default (tuples are copied). */
 const copyDefault = (v: unknown): unknown => (Array.isArray(v) ? [...(v as unknown[])] : v);
 
