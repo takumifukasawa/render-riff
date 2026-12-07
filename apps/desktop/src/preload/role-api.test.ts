@@ -19,6 +19,7 @@ const full = {
   project: {},
   chrome: {},
   control: {},
+  scripts: {},
 } as unknown as PreloadApi;
 
 describe('apiForRole', () => {
@@ -27,6 +28,7 @@ describe('apiForRole', () => {
     expect('compiler' in editor).toBe(false);
     expect('lastGood' in editor).toBe(false);
     expect('sessionValues' in editor).toBe(false);
+    expect('scripts' in editor).toBe(false); // SB02: the output window loads the scripts
     expect(Object.keys(editor).sort()).toEqual(
       [
         'assets',

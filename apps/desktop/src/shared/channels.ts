@@ -132,4 +132,11 @@ export const CHANNELS = {
   apiCall: 'api:call',
   apiReply: 'api:reply',
   apiReady: 'api:ready',
+  /**
+   * SB02 (decision 0022 E): the project scripts loader. output -> main `scripts:begin` (invoke):
+   * a new generation of `<project>/scripts/**` (main lists, strips and rewrites every file; served
+   * over `rr-script:`). main -> output `scripts:changed`: a file under scripts/ changed. Output only.
+   */
+  scriptsBegin: 'scripts:begin',
+  scriptsChanged: 'scripts:changed',
 } as const;

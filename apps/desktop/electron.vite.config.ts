@@ -55,6 +55,9 @@ export default defineConfig(({ command, mode }) => {
   return {
     main: {
       build: {
+        // SB02: the packaged app ships no node_modules (electron-builder.yml), so main bundles
+        // the one runtime dependency it imports (the project scripts loader's lexer)
+        externalizeDeps: { exclude: ['es-module-lexer'] },
         rollupOptions: {
           // Main-side entries: the app main and the utility processes (compiler, capture).
           input: {

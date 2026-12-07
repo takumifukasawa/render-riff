@@ -192,6 +192,19 @@ function topoOrder(batch: Map<string, ModuleDefinition>): ModuleDefinition[] {
   return out;
 }
 
+/**
+ * SB02: removes module `name` (the project's `project` module is replaced on every script
+ * generation). Throws when it is unknown, always on, or another registered module depends on it.
+ */
+export function unregisterModule(r: ModuleRegistry, name: string): void {
+  const e = entryOf(r, name);
+  if (e.alwaysOn) throw new Error(`modules: ${name} is always on`);
+  for (const [n, other] of r.modules)
+    if (other.module.dependencies.includes(name))
+      throw new Error(`modules: ${n} depends on ${name}`);
+  r.modules.delete(name);
+}
+
 function entryOf(r: ModuleRegistry, name: string): ModuleEntry {
   const e = r.modules.get(name);
   if (!e) throw new Error(`modules: unknown module ${name}`);

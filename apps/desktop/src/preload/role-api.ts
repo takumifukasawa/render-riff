@@ -22,5 +22,6 @@ export function apiForRole(role: AppRole, full: PreloadApi): PreloadApi {
   delete editor.compiler;
   delete editor.lastGood;
   delete editor.sessionValues;
+  delete editor.scripts; // SB02: project scripts load into the output window only
   return editor;
 }

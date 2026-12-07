@@ -48,7 +48,7 @@ import { clearRecentProjects } from './projects-file';
 import type { RecentProject } from '../shared/project-switch';
 import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
 import { installSpikeOneEngine, isSpikeOneEngine } from './spike-one-engine';
-import { installSpikeScripts, isSpikeScripts, registerSpikeScriptsScheme } from './spike-scripts';
+import { installScripts, registerScriptScheme } from './scripts-ipc';
 import { apiEndpointEnabled } from './api/enable';
 import { setupExternalApi, type ExternalApi } from './api/setup';
 import {
@@ -61,10 +61,8 @@ import {
 } from './window-options';
 
 let placer: OutputPlacer | null = null;
-// SPIKE SB01 (dev-only, unpackaged + RENDER_RIFF_SPIKE_SCRIPTS=1): the scripts scheme is
-// registered before ready (docs/references/scripts-loading-spike.md)
-const spikeScripts = isSpikeScripts(process.env, app.isPackaged);
-if (spikeScripts) registerSpikeScriptsScheme();
+// SB02 (decision 0022 E): the project scripts scheme must be registered before ready
+registerScriptScheme();
 // PJ01: every project-file IPC below is rooted at projectRoot() (main/project.ts)
 void openProjectAtStart();
 const sketchIpc = registerSketchIpc();
@@ -385,7 +383,12 @@ void app.whenReady().then(() => {
   capture = setupCapture();
   // AI01: before the windows, so their `api:ready` is heard
   externalApi = setupExternalApi({ live, projectRoot, log: (l) => console.log(l) });
-  if (spikeScripts) installSpikeScripts(projectRoot, (l) => console.log(l));
+  // SB02: the project's scripts/** served to the output window over rr-script:
+  installScripts(
+    projectRoot,
+    () => live('output'),
+    (l) => console.log(l),
+  );
   createWindows();
   // macOS: clicking the Dock icon brings back a closed editor / output window
   app.on('activate', () => createWindows());

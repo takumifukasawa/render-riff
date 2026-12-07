@@ -13,6 +13,7 @@ import type {
 } from './capture';
 import type { CompileRequest, CompileResponse } from './compiler-protocol';
 import type { LastGood, LastGoodParam } from './last-good';
+import type { ScriptModulesInfo, ScriptsBegin } from './scripts';
 import type { PlacementSettings, PlacementState } from './output-placement';
 import type { PlaySettings } from './play-settings';
 import type {
@@ -355,6 +356,16 @@ export interface PreloadApi {
   chrome?: ChromeApi;
   /** AI01: both windows, the external API's calls routed to this window (renderer/src/api/). */
   control?: ControlApi;
+  /** Output window only (SB02): the project scripts loader. */
+  scripts?: ScriptsApi;
+}
+
+/** SB02 (decision 0022 E): the output window's side of the project scripts loader. */
+export interface ScriptsApi {
+  /** A new generation: main lists, strips and rewrites `<project>/scripts/**` now. */
+  begin(modules: ScriptModulesInfo): Promise<ScriptsBegin>;
+  /** A file under `<project>/scripts` changed (debounced). Returns unsubscribe. */
+  onChanged(cb: () => void): () => void;
 }
 
 /**

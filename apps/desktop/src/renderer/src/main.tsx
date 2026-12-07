@@ -29,11 +29,6 @@ const probes =
   TEST_HOOKS && !gallery && !spikeSv01
     ? import('./live/soak-probes').then((m) => m.installSoakProbes())
     : Promise.resolve();
-// SPIKE SB01 (dev / e2e builds with VITE_SPIKE_SCRIPTS=1 only): project scripts loaded into the
-// output window over the main process's scheme, next to the normal output page
-// (docs/references/scripts-loading-spike.md).
-if (import.meta.env.VITE_SPIKE_SCRIPTS === '1' && role === 'output')
-  void import('./spike/sb01-scripts').then((m) => m.startSb01Spike());
 // Module-level, called once: not inside a React effect (StrictMode would double-init).
 if (spikeSv01) void import('./spike/sv01').then((m) => m.startSv01Spike(role));
 else

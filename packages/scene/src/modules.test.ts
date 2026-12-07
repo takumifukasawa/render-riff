@@ -20,6 +20,7 @@ import {
   registerModule,
   registerModules,
   setModuleEnabled,
+  unregisterModule,
   VFX_MODULE,
   type ModuleDefinition,
 } from './index';
@@ -80,6 +81,25 @@ describe('module registry', () => {
     expect(moduleState(r, 'c')).toEqual({ state: 'enabled' });
     expect(activeModules(r).map((m) => m.name)).toEqual(['a', 'b', 'c']);
     expect(moduleDependents(r, 'a')).toEqual(['b', 'c']);
+  });
+
+  it('SB02: unregisters a module nothing depends on (it can come back, its component ids free)', () => {
+    const r = createBuiltinModuleRegistry();
+    const spin = defineComponent({ id: 'spin' });
+    const project = defineModule({ name: 'project', components: [spin] });
+    registerModule(r, project);
+    expect(activeComponentDefinitions(r)).toContain(spin);
+    unregisterModule(r, 'project');
+    expect(r.modules.has('project')).toBe(false);
+    expect(activeComponentDefinitions(r)).not.toContain(spin);
+    registerModule(
+      r,
+      defineModule({ name: 'project', components: [defineComponent({ id: 'spin' })] }),
+    );
+    expect(() => unregisterModule(r, CORE_MODULE)).toThrow(/always on/);
+    expect(() => unregisterModule(r, 'nope')).toThrow(/unknown module/);
+    registerModules(r, [a, b]);
+    expect(() => unregisterModule(r, 'a')).toThrow(/b depends on a/);
   });
 
   it('refuses an unknown dependency, a duplicate name and cycles (nothing registered)', () => {

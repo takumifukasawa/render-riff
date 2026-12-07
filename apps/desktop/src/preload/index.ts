@@ -15,6 +15,7 @@ import { createControlApi } from './control';
 import { createEnginePortApi } from './engine-port';
 import { createLastGoodApi } from './last-good';
 import { createSessionValuesApi } from './session-values';
+import { createScriptsApi } from './scripts';
 import { createSketchApi } from './sketch';
 import { createAssetsApi, createSceneApi, createUiLayoutApi } from './ui-layout';
 import type { PlacementState } from '../shared/output-placement';
@@ -124,6 +125,8 @@ const full: PreloadApi = {
   }),
   // AI01: the external API's calls routed to this window (both roles)
   control: createControlApi(ipcRenderer),
+  // SB02: the project scripts loader (output window only)
+  scripts: createScriptsApi(ipcRenderer),
 };
 
 contextBridge.exposeInMainWorld('api', apiForRole(roleFromSearch(location.search), full));
