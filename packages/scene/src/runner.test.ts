@@ -689,7 +689,7 @@ describe('script runner: access API (SA05)', () => {
     execScriptRunner(runner, s, frame());
     seen.push('|');
     box.run = (self) => seen.push((self.props as { spin: unknown }).spin);
-    // 'k1' has no spin; a gone entity; 'spin' absent from the scene entirely
+    // 'k1' has no spin (the type is absent there); a gone entity
     for (const id of ['k1', 'gone']) {
       s.entities[0]!.components[0]!.data = { spin: id };
       execScriptRunner(runner, s, frame());
