@@ -50,6 +50,18 @@ export function latestEvent<T extends CachedType>(type: T): EventOf<T> | null {
   return (latest.get(type) as EventOf<T> | undefined) ?? null;
 }
 
+/**
+ * RV02: forget the cached events of `types` (listeners are told): the editor drops
+ * `script.overrides` / `script.values` when Play ends or the output is gone, so Edit shows no
+ * "Driven by script" rows and a later Play cannot bake a previous patch.
+ */
+export function clearLatestEvents(types: readonly CachedType[]): void {
+  for (const type of types) {
+    if (!latest.delete(type)) continue;
+    for (const l of [...(listeners.get(type) ?? [])]) l();
+  }
+}
+
 function subscribeLatest(type: CachedType, cb: () => void): () => void {
   let set = listeners.get(type);
   if (!set) listeners.set(type, (set = new Set()));

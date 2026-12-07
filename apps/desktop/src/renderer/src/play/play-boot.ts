@@ -15,7 +15,7 @@ import type { PlaySettings } from '../../../shared/play-settings';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import { onEngineLink } from '../host/editor-boot';
-import { getEngineClient, latestEvent } from '../host/engine-client';
+import { clearLatestEvents, getEngineClient, latestEvent } from '../host/engine-client';
 import type { PlayLinkState } from '../host/protocol';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
 import type { EditorScene } from '../scene/scene-store';
@@ -28,6 +28,7 @@ import {
   type PlayController,
 } from './play-controller';
 import { isPlayRequest, type PlayAction, type PlayState } from './play-mode';
+import { clearScriptCachesOnPlayEnd } from './script-caches';
 
 const TEST_HOOKS =
   import.meta.env.VITE_RENDER_RIFF_TEST_HOOKS === '1' ||
@@ -135,6 +136,10 @@ export function bootPlay(): void {
     const s = getEditorScene();
     if (s) watchStorePlayController(c, s.store);
   });
+  // RV02: the script caches belong to one Play (and one output)
+  clearScriptCachesOnPlayEnd(c, onEngineLink, () =>
+    clearLatestEvents(['script.overrides', 'script.values']),
+  );
   // a show machine: start in Play Standalone (the app's first editor link only)
   void window.api?.playSettings
     ?.get()

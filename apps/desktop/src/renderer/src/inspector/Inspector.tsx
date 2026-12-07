@@ -102,7 +102,9 @@ function entityCtx(
 ): EntityRowCtx | null {
   const found = view ? entityOf(view, { kind: 'entity', id }) : null;
   if (!found || !view) return null;
-  const scriptFields = found.readOnly ? [] : scriptFieldsOf(overrides, id);
+  // RV02: only during Play (a late script.overrides never marks an Edit row)
+  const scriptFields =
+    found.readOnly || view.store.play === null ? [] : scriptFieldsOf(overrides, id);
   // SA07: in Play an authored entity's rows can be marked Keep after Stop
   const keep = !found.readOnly && view.store.play !== null ? { keep: view.keeps } : {};
   if (scriptFields.length === 0) return { ...found, store: view.store, ...keep };
