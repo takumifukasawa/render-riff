@@ -1,0 +1,16 @@
+/* SB05: the scripts' trust prompt (ScriptTrustPrompt.tsx). Tokens only. */
+.rr-trust-text {
+  margin: 0;
+}
+.rr-trust-muted {
+  margin: 0;
+  color: var(--vj-panel-fg-muted);
+  overflow-wrap: anywhere;
+}
+.rr-trust-list {
+  margin: 0;
+  padding-left: var(--vj-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-space-1);
+}

@@ -71,6 +71,7 @@ import { ProjectPanel } from './project/ProjectPanel';
 import { runPageProjectFlow } from './projects/project-commands';
 import { ProjectPicker } from './projects/ProjectPicker';
 import { ProjectDialogs } from './projects/ProjectDialogs';
+import { ScriptTrustPrompt } from './scripts/ScriptTrustPrompt';
 import { useProject } from './projects/use-project';
 import { TextContextMenu } from './kit';
 
@@ -481,6 +482,8 @@ export function App() {
       )}
       {/* UI04: the in-app folder browser and the import question (no OS dialogs) */}
       <ProjectDialogs />
+      {/* SB05: "Run this project's scripts?" (asked by main before the first load) */}
+      <ScriptTrustPrompt />
       <TextContextMenu />
       <ErrorStrip
         diagnostics={diagnostics}
