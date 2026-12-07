@@ -16,6 +16,7 @@ export function apiForRole(role: AppRole, full: PreloadApi): PreloadApi {
     delete output.playSettings; // the editor owns the Play state (P404)
     delete output.project; // the editor owns opening / switching projects (PJ02)
     delete output.chrome; // the editor's own title bar (UI04)
+    delete output.scriptTrust; // SB05: the editor shows the trust prompt
     return output;
   }
   const editor = { ...full };

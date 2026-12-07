@@ -10,18 +10,42 @@
  */
 import { ipcMain, protocol, type BrowserWindow } from 'electron';
 import { watch, type FSWatcher } from 'node:fs';
-import { join } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { CHANNELS } from '../shared/channels';
 import { SCRIPT_SCHEME, SCRIPTS_DIR, type ScriptModulesInfo } from '../shared/scripts';
-import { guardedHandle } from './ipc-guard';
+import {
+  isScriptLoadPurpose,
+  isScriptTrustAnswer,
+  scriptTrustPowers,
+  type ScriptLoadPurpose,
+  type ScriptTrustAsk,
+} from '../shared/script-safety';
+import { guardedHandle, guardedOn } from './ipc-guard';
 import { syncProjectTypes, takeTypesNotes, type ProjectTypes } from './script-types';
 import {
   beginScripts,
+  beginWithoutScripts,
   createScriptServer,
+  listScriptFiles,
   SCRIPT_HEADERS,
   serveScript,
   type ScriptServer,
 } from './script-scheme';
+import {
+  admitScriptGate,
+  beatWatchdog,
+  createWatchdog,
+  disarmWatchdog,
+  fireWatchdog,
+  noteScriptGate,
+  resumeScriptGate,
+  setTrust,
+  trustOf,
+  type ScriptGate,
+  type TrustStore,
+  type Watchdog,
+} from './script-safety';
 
 /** A burst of saves (an editor writing a temp file, then renaming) is one change. */
 export const SCRIPTS_CHANGE_DEBOUNCE_MS = 120;
@@ -98,27 +122,87 @@ export function watchScripts(root: string, onChange: () => void): () => void {
   };
 }
 
+/** SB05: what `installScripts` needs for the trust prompt, the watchdog and the breaker. */
+export type ScriptSafetyDeps = {
+  trust: TrustStore;
+  gate: ScriptGate;
+  editor: () => BrowserWindow | null;
+  /** No prompt: every project is trusted (e2e / test builds; `RENDER_RIFF_SCRIPT_TRUST`). */
+  trustAll: boolean;
+  /** The watchdog's timeout (ms; default `WATCHDOG_TIMEOUT_MS`). */
+  watchdogMs?: number;
+};
+
+/** SB05: main's side of the safety net (index.ts calls these from the output window's events). */
+export type ScriptSafety = {
+  /** The output renderer went away. True = handled here (the watchdog's own kill: no reload). */
+  outputGone(reason: string): boolean;
+  /** The output page started loading (a reload): nothing to watch until it beats again. */
+  outputLoading(): void;
+  /** Electron's `unresponsive` on the output window. */
+  outputUnresponsive(): void;
+  /** File > Run Project Scripts: ask for trust if not given, clear every stop, load again. */
+  resume(): Promise<void>;
+  watchdog: Watchdog;
+};
+
+const PROMPT_DENIED =
+  'Project scripts are off: they are not trusted on this machine. File > Run Project Scripts... asks again.';
+
+async function projectKey(root: string): Promise<string> {
+  try {
+    return await realpath(root);
+  } catch {
+    return root;
+  }
+}
+
+/** Unpackaged builds only: `RENDER_RIFF_SCRIPT_TRUST=allow` trusts every project, `ask` prompts. */
+export function trustAllFromEnv(env: NodeJS.ProcessEnv, isPackaged: boolean): boolean {
+  if (isPackaged) return false;
+  const v = env['RENDER_RIFF_SCRIPT_TRUST'];
+  if (v === 'allow') return true;
+  if (v === 'ask') return false;
+  return env['RENDER_RIFF_E2E'] === '1'; // e2e: no prompt unless a test asks for it
+}
+
+/** Unpackaged builds only: `RENDER_RIFF_SCRIPT_WATCHDOG_MS` (e2e: a short timeout). */
+export function watchdogMsFromEnv(env: NodeJS.ProcessEnv, isPackaged: boolean): number | undefined {
+  if (isPackaged) return undefined;
+  const n = Number(env['RENDER_RIFF_SCRIPT_WATCHDOG_MS']);
+  return Number.isFinite(n) && n >= 500 ? n : undefined;
+}
+
 /** After ready: the scheme handler, `scripts:begin` and the watcher. `output()` = the window. */
 export function installScripts(
   root: () => string,
   output: () => BrowserWindow | null,
   log: (line: string) => void,
   types?: ProjectTypes,
-): { server: ScriptServer; dispose: () => void } {
+  safety?: ScriptSafetyDeps,
+): { server: ScriptServer; dispose: () => void; safety: ScriptSafety | null } {
   const server = createScriptServer(root);
   protocol.handle(SCRIPT_SCHEME, (req) => {
     const r = serveScript(server, req.url);
     if (r.status !== 200) log(`[scripts] ${req.url}: ${r.status} ${r.body}`);
     return new Response(r.body, { status: r.status, headers: SCRIPT_HEADERS });
   });
+  const control = safety ? createSafety(safety, root, output, log) : null;
   guardedHandle(
     ipcMain,
     CHANNELS.scriptsBegin,
-    async (_e, modules: unknown) => {
+    async (_e, modules: unknown, purpose: unknown) => {
       const info = cleanModulesInfo(modules);
       // SB04: the enabled modules decide which `.d.ts` exist (rewritten when the set changed)
       if (types) await syncProjectTypes(types, Object.keys(info.active));
-      const b = await beginScripts(server, info);
+      // SB05: the trust prompt and the stops (watchdog, breaker) come first
+      const refused = control
+        ? await control.admit(isScriptLoadPurpose(purpose) ? purpose : 'schema')
+        : null;
+      const b = refused
+        ? beginWithoutScripts(server, info, refused)
+        : await beginScripts(server, info);
+      if (control && !refused && b.files.length > 0) control.began();
       const notes = types ? takeTypesNotes(types) : [];
       if (notes.length > 0) b.notes = notes;
       for (const d of b.diagnostics)
@@ -127,9 +211,148 @@ export function installScripts(
     },
     ['output'],
   );
-  const dispose = watchScripts(root(), () => {
-    const w = output();
-    if (w && !w.webContents.isDestroyed()) w.webContents.send(CHANNELS.scriptsChanged);
+  const dispose = watchScripts(root(), () => notifyChanged(output));
+  return { server, dispose, safety: control?.safety ?? null };
+}
+
+function notifyChanged(output: () => BrowserWindow | null): void {
+  const w = output();
+  if (w && !w.webContents.isDestroyed()) w.webContents.send(CHANNELS.scriptsChanged);
+}
+
+type PendingTrust = {
+  ask: ScriptTrustAsk;
+  key: string;
+  done: Promise<boolean>;
+  settle: (allow: boolean) => void;
+};
+
+function createSafety(
+  d: ScriptSafetyDeps,
+  root: () => string,
+  output: () => BrowserWindow | null,
+  log: (line: string) => void,
+): {
+  safety: ScriptSafety;
+  admit: (purpose: ScriptLoadPurpose) => Promise<string | null>;
+  began: () => void;
+} {
+  const { gate, trust } = d;
+  let killing = false;
+  let nextAsk = 1;
+  let pending: PendingTrust | null = null;
+  const sendEditor = (channel: string, payload: unknown) => {
+    const w = d.editor();
+    if (w && !w.webContents.isDestroyed()) w.webContents.send(channel, payload);
+  };
+  const watchdog = createWatchdog({
+    ...(d.watchdogMs !== undefined ? { timeoutMs: d.watchdogMs } : {}),
+    onHang: () => {
+      const w = output();
+      if (!w || w.webContents.isDestroyed()) return;
+      // a breakpoint in the output's DevTools stops the page too: not a hang
+      if (w.webContents.isDevToolsOpened()) {
+        log(
+          '[scripts] watchdog: the output window is not answering, its DevTools are open: left alone',
+        );
+        return;
+      }
+      const r = noteScriptGate(gate, { kind: 'hang', timeoutMs: watchdog.timeoutMs });
+      if (r.message) log(r.message);
+      if (r.action !== 'reload') return;
+      // a hung page cannot unload: end its process, then load the page again in a new one
+      killing = true;
+      disarmWatchdog(watchdog);
+      w.webContents.forcefullyCrashRenderer();
+      w.webContents.reload();
+    },
   });
-  return { server, dispose };
+  /** The prompt for project folder `key` (one at a time; a second load waits for the same one). */
+  const askTrust = (key: string, files: number): Promise<boolean> => {
+    if (pending?.key === key) return pending.done;
+    let settle: (allow: boolean) => void = () => {};
+    const done = new Promise<boolean>((r) => (settle = r));
+    const ask: ScriptTrustAsk = {
+      id: nextAsk++,
+      project: basename(key),
+      root: key,
+      files,
+      powers: scriptTrustPowers(),
+    };
+    pending = { ask, key, done, settle };
+    log(`[scripts] asking whether to run the scripts of ${key} (${files} file(s))`);
+    sendEditor(CHANNELS.scriptsTrustAsk, ask);
+    return done;
+  };
+  guardedHandle(ipcMain, CHANNELS.scriptsTrustPending, () => pending?.ask ?? null, ['editor']);
+  guardedHandle(
+    ipcMain,
+    CHANNELS.scriptsTrustAnswer,
+    async (_e, a: unknown) => {
+      if (!isScriptTrustAnswer(a) || !pending || pending.ask.id !== a.id) return;
+      const p = pending;
+      pending = null;
+      await setTrust(trust, p.key, a.allow ? 'allow' : 'deny', a.remember);
+      log(
+        `[scripts] ${p.key}: scripts ${a.allow ? 'allowed' : 'not allowed'}${a.remember ? '' : ' (this session)'}`,
+      );
+      sendEditor(CHANNELS.scriptsTrustSettled, p.ask.id);
+      p.settle(a.allow);
+    },
+    ['editor'],
+  );
+  guardedOn(ipcMain, CHANNELS.scriptsHeartbeat, (role, hb) => {
+    if (role !== 'output') return;
+    gate.live = (hb as { live?: unknown } | null)?.live === true;
+    beatWatchdog(watchdog);
+  });
+  const admit = async (purpose: ScriptLoadPurpose): Promise<string | null> => {
+    const r = root();
+    const files = await listScriptFiles(r);
+    if (files.length === 0) return null; // nothing to run: no prompt, no stop to report
+    if (!d.trustAll) {
+      const key = await projectKey(r);
+      const t = trustOf(trust, key) ?? ((await askTrust(key, files.length)) ? 'allow' : 'deny');
+      if (t === 'deny') return PROMPT_DENIED;
+    }
+    return admitScriptGate(gate, purpose);
+  };
+  const safety: ScriptSafety = {
+    watchdog,
+    outputGone: (reason) => {
+      disarmWatchdog(watchdog);
+      if (killing) {
+        killing = false;
+        return true;
+      }
+      if (reason === 'clean-exit') return false;
+      const r = noteScriptGate(gate, { kind: 'crash', reason });
+      if (r.message) log(r.message);
+      return false;
+    },
+    outputLoading: () => {
+      disarmWatchdog(watchdog);
+      gate.live = false;
+    },
+    outputUnresponsive: () => fireWatchdog(watchdog),
+    resume: async () => {
+      const key = await projectKey(root());
+      if (trustOf(trust, key) !== 'allow') {
+        const files = (await listScriptFiles(root())).length;
+        if (files > 0 && !d.trustAll && !(await askTrust(key, files))) return;
+      }
+      resumeScriptGate(gate);
+      log('[scripts] project scripts resumed (File > Run Project Scripts)');
+      notifyChanged(output);
+    },
+  };
+  return {
+    safety,
+    admit,
+    // a load began: its top-level code runs now (the next heartbeat says more)
+    began: () => {
+      gate.live = true;
+      beatWatchdog(watchdog);
+    },
+  };
 }

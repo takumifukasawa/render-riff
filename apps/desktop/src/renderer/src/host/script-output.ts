@@ -32,6 +32,7 @@ import {
   type ScriptErrorReport,
   type ScriptRunnerStatus,
 } from '@render-riff/scene';
+import type { ScriptLoadPurpose } from '../../../shared/script-safety';
 import type { ScriptErrorEvent, ScriptOverridesEvent, ScriptValuesEvent } from './protocol';
 import type { HostClient } from './render-host';
 
@@ -65,8 +66,16 @@ export type ScriptOutputDeps = {
   /**
    * SB02: load the project's scripts (a new generation, into the registry). Play and Restart
    * call it and the runner runs no frame until it settles (what runs is what was saved then).
+   * SB05: `purpose` `play` = a press (Restart, or Play with a restart), `resume` = the output
+   * re-entered Play without one (a re-link): main's gate restarts stopped scripts on `play` only.
    */
-  reload?: () => Promise<void>;
+  reload?: (purpose: ScriptLoadPurpose) => Promise<void>;
+  /**
+   * SB05: Panic Safe is on (`panic.mode` bypass). Checked every frame: turning it on stops the
+   * scripts (every instance torn down, the override patch dropped, no frame runs) until the next
+   * Play / Restart made while it is off.
+   */
+  safe?: () => boolean;
   /** SB02: where a thrown value came from in a project script (source line / col), or null. */
   locate?: (
     error: unknown,
@@ -77,8 +86,13 @@ export type ScriptOutputDeps = {
 export type ScriptViewSource = { scene: Scene; revision: number };
 
 export type ScriptOutput = {
-  setPlaying(playing: boolean): void;
+  /** SB05: `press` = the user's Play / Restart (default true); false = a re-link's resend. */
+  setPlaying(playing: boolean, press?: boolean): void;
   restart(): void;
+  /** SB05: Panic Safe stopped the scripts (until the next Play / Restart). */
+  held(): boolean;
+  /** SB05: the runner runs the scripts now (playing, not stopped by Panic Safe). */
+  running(): boolean;
   /** SB02: a Play / Restart load is pending (the runner waits for it). */
   loading(): boolean;
   status(): ScriptRunnerStatus;
@@ -183,16 +197,21 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
   let gated = false;
   let loadToken = 0;
   let scheduled = false;
-  const requestReload = () => {
+  let purpose: ScriptLoadPurpose = 'resume';
+  const requestReload = (why: ScriptLoadPurpose) => {
     const reload = d.reload;
-    if (!reload || scheduled) return;
+    if (!reload) return;
+    if (why === 'play') purpose = 'play';
+    if (scheduled) return;
     scheduled = true;
     gated = true;
-    // a microtask: Play's setPlaying + restart in one `play.set` ask once
+    // a microtask: Play's setPlaying + restart in one `play.set` ask once (the stronger purpose)
     queueMicrotask(() => {
       scheduled = false;
       const token = ++loadToken;
-      void reload()
+      const p = purpose;
+      purpose = 'resume';
+      void reload(p)
         .catch(() => {})
         .finally(() => {
           if (token === loadToken) gated = false;
@@ -236,11 +255,26 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     sendOverrides(false);
     sendValues(false);
   };
+  // SB05: Panic Safe stopped the scripts (cleared by a Play / Restart made while Safe is off)
+  let held = false;
+  const hold = () => {
+    held = true;
+    restartScriptRunner(runner); // every instance torn down, the override patch dropped
+    keep.clear();
+    if (runner.playing)
+      logError(
+        '[scripts] Panic Safe: the scripts are stopped. Play or Restart (with Safe off) runs them again.',
+      );
+  };
+  const release = () => {
+    held = false;
+  };
   const remove = d.addClient({
     order: SCRIPT_CLIENT_ORDER,
     frame: (f) => {
+      if (!held && d.safe?.()) hold();
       const scene = d.scene();
-      if (scene && !gated) execScriptRunner(runner, scene, f);
+      if (scene && !gated && !held) execScriptRunner(runner, scene, f);
       sendAll();
     },
   });
@@ -278,18 +312,26 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
       // RV02: a Stop right after the mark bakes this frame's value, not one up to 100 ms old
       if (keepWritten()) sendValues(true);
     },
-    setPlaying: (p) => {
+    setPlaying: (p, press = true) => {
       keep.clear();
-      if (p && !runner.playing) requestReload(); // SB02: Play runs what is saved now
+      if (p && !runner.playing) {
+        if (press) release();
+        requestReload(press ? 'play' : 'resume'); // SB02: Play runs what is saved now
+      }
       setPlayingScriptRunner(runner, p);
       sendAll();
     },
     restart: () => {
       keep.clear();
-      if (runner.playing) requestReload(); // SB02: Restart applies the saved scripts
+      if (runner.playing) {
+        release();
+        requestReload('play'); // SB02: Restart applies the saved scripts
+      }
       restartScriptRunner(runner);
       sendAll();
     },
+    held: () => held,
+    running: () => runner.playing && !held,
     loading: () => gated,
     status: () => statusScriptRunner(runner),
     view,

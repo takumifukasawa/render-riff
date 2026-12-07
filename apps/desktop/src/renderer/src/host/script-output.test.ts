@@ -36,7 +36,7 @@ const hostFrame = (o: Partial<HostFrame> = {}): HostFrame => ({
   ...o,
 });
 
-function setup() {
+function setup(o: { safe?: () => boolean } = {}) {
   const calls: string[] = [];
   const Spin = defineComponent({
     id: 'spin',
@@ -74,6 +74,7 @@ function setup() {
     emitValues: (e) => values.push(e),
     now: () => clock.now,
     logError: (m) => logged.push(m),
+    ...(o.safe ? { safe: o.safe } : {}),
   });
   return {
     out,
@@ -374,6 +375,7 @@ describe('SB02 project script loads', () => {
     const registry = createModuleRegistry();
     let resolveLoad: (() => void) | null = null;
     const reloads: number[] = [];
+    const purposes: string[] = [];
     let client: HostClient | null = null;
     const errors: ScriptErrorEvent[] = [];
     const logged: string[] = [];
@@ -387,8 +389,9 @@ describe('SB02 project script loads', () => {
       resolveParam: () => undefined,
       emit: (e) => errors.push(e),
       logError: (m) => logged.push(m),
-      reload: () => {
+      reload: (purpose) => {
         reloads.push(reloads.length + 1);
+        purposes.push(purpose);
         return new Promise<void>((r) => {
           resolveLoad = () => {
             // the load puts the project module in place
@@ -415,8 +418,30 @@ describe('SB02 project script loads', () => {
       ...(locate ? { locate } : {}),
     });
     const frame = () => client!.frame(hostFrame());
-    return { out, calls, reloads, errors, logged, frame, finish: () => resolveLoad!() };
+    return {
+      out,
+      calls,
+      reloads,
+      purposes,
+      errors,
+      logged,
+      frame,
+      finish: () => resolveLoad!(),
+    };
   }
+
+  it('SB05: a press loads for `play`; a re-link resend (no press) for `resume`', async () => {
+    const t = gated();
+    t.out.setPlaying(true);
+    t.out.restart();
+    await Promise.resolve();
+    t.finish();
+    await new Promise((r) => setTimeout(r, 0));
+    t.out.setPlaying(false);
+    t.out.setPlaying(true, false);
+    await Promise.resolve();
+    expect(t.purposes).toEqual(['play', 'resume']);
+  });
 
   it('Play loads once (setPlaying + restart of one play.set) and the runner waits for it', async () => {
     const t = gated();
@@ -458,5 +483,44 @@ describe('SB02 project script loads', () => {
       col: 9,
     });
     expect(t.logged[0]).toContain('at scripts/spin.ts:4:9');
+  });
+});
+
+describe('SB05 Panic Safe stops the scripts', () => {
+  it('turning Safe on tears every instance down and runs no frame until a Play / Restart with Safe off', () => {
+    let safe = false;
+    const t = setup({ safe: () => safe });
+    t.setScene(scene([{ id: 'c', type: 'spin', data: { speed: 3 } }]));
+    t.out.setPlaying(true);
+    t.frame({ time: 1 });
+    expect(t.calls).toEqual(['update 3 t=1']);
+    expect(Object.keys(t.out.patch())).toEqual(['e']);
+    expect(t.out.running()).toBe(true);
+
+    safe = true;
+    t.frame({ time: 2 });
+    t.frame({ time: 3 });
+    expect(t.calls).toEqual(['update 3 t=1', 'destroy']);
+    expect(t.out.patch()).toEqual({}); // the plain scene
+    expect(t.out.held()).toBe(true);
+    expect(t.out.running()).toBe(false);
+    expect(t.out.status().instances).toEqual([]);
+    expect(t.logged.join('\n')).toMatch(/Panic Safe: the scripts are stopped/);
+
+    // leaving Safe does not start them by itself
+    safe = false;
+    t.frame({ time: 4 });
+    expect(t.calls).toHaveLength(2);
+    // Restart while Safe is on: still stopped
+    safe = true;
+    t.out.restart();
+    t.frame({ time: 5 });
+    expect(t.calls).toHaveLength(2);
+    // Restart with Safe off: fresh instances
+    safe = false;
+    t.out.restart();
+    t.frame({ time: 6 });
+    expect(t.calls.at(-1)).toBe('update 3 t=6');
+    expect(t.out.held()).toBe(false);
   });
 });

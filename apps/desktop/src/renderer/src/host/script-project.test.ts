@@ -13,6 +13,7 @@ import {
   createScriptProject,
   noteScriptsChanged,
   reloadScriptProject,
+  scriptProjectLive,
   stopScriptProject,
 } from './script-project';
 
@@ -23,6 +24,7 @@ function setup(onBegin: () => void = () => {}) {
   let gen = 0;
   let version = 1;
   const begins: number[] = [];
+  const purposes: (string | undefined)[] = [];
   const events: ScriptsStateEvent[] = [];
   let playing = false;
   let notes: string[] | undefined;
@@ -30,8 +32,9 @@ function setup(onBegin: () => void = () => {}) {
     registry,
     global: {},
     api: {
-      begin: () => {
+      begin: (_m, purpose) => {
         begins.push(++gen);
+        purposes.push(purpose);
         onBegin();
         return Promise.resolve<ScriptsBegin>({
           gen,
@@ -68,6 +71,7 @@ function setup(onBegin: () => void = () => {}) {
     sceneRegistry,
     setFiles: (f: string[]) => (files = f),
     begins,
+    purposes,
     events,
     setPlaying: (v: boolean) => (playing = v),
     setNotes: (n: string[] | undefined) => (notes = n),
@@ -186,5 +190,29 @@ describe('script project', () => {
       loading: false,
       diagnostics: [{ file: 'scripts', message: expect.stringContaining('no main') }],
     });
+  });
+});
+
+describe('SB05: load purpose and liveness', () => {
+  it('a queued load keeps the strongest purpose that joined it', async () => {
+    const { p, purposes } = setup();
+    await reloadScriptProject(p); // schema
+    void reloadScriptProject(p, 'schema'); // waits
+    void reloadScriptProject(p, 'play'); // joins: play wins
+    await reloadScriptProject(p, 'resume'); // joins: still play
+    expect(purposes).toEqual(['schema', 'play']);
+  });
+
+  it('live while a load runs, or while running with files loaded', async () => {
+    const { p, setFiles } = setup();
+    expect(scriptProjectLive(p, true)).toBe(false); // nothing loaded yet
+    const run = reloadScriptProject(p);
+    expect(scriptProjectLive(p, false)).toBe(true); // top-level code may run
+    await run;
+    expect(scriptProjectLive(p, false)).toBe(false);
+    expect(scriptProjectLive(p, true)).toBe(true);
+    setFiles([]);
+    await reloadScriptProject(p);
+    expect(scriptProjectLive(p, true)).toBe(false); // no project code
   });
 });

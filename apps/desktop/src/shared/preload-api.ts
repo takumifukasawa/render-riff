@@ -14,6 +14,7 @@ import type {
 import type { CompileRequest, CompileResponse } from './compiler-protocol';
 import type { LastGood, LastGoodParam } from './last-good';
 import type { ScriptModulesInfo, ScriptsBegin } from './scripts';
+import type { ScriptLoadPurpose, ScriptTrustApi } from './script-safety';
 import type { PlacementSettings, PlacementState } from './output-placement';
 import type { PlaySettings } from './play-settings';
 import type {
@@ -358,12 +359,20 @@ export interface PreloadApi {
   control?: ControlApi;
   /** Output window only (SB02): the project scripts loader. */
   scripts?: ScriptsApi;
+  /** Editor window only (SB05): the scripts' trust prompt. */
+  scriptTrust?: ScriptTrustApi;
 }
 
 /** SB02 (decision 0022 E): the output window's side of the project scripts loader. */
 export interface ScriptsApi {
-  /** A new generation: main lists, strips and rewrites `<project>/scripts/**` now. */
-  begin(modules: ScriptModulesInfo): Promise<ScriptsBegin>;
+  /**
+   * A new generation: main lists, strips and rewrites `<project>/scripts/**` now. SB05: `purpose`
+   * (default `schema`) lets main's gate restart stopped scripts on Play only; a project not
+   * trusted / stopped answers a generation with no files and the reason as its diagnostic.
+   */
+  begin(modules: ScriptModulesInfo, purpose?: ScriptLoadPurpose): Promise<ScriptsBegin>;
+  /** SB05: the watchdog's heartbeat (every second; `live` = project scripts may be running). */
+  heartbeat(live: boolean): void;
   /** A file under `<project>/scripts` changed (debounced). Returns unsubscribe. */
   onChanged(cb: () => void): () => void;
 }

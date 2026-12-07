@@ -139,4 +139,15 @@ export const CHANNELS = {
    */
   scriptsBegin: 'scripts:begin',
   scriptsChanged: 'scripts:changed',
+  /**
+   * SB05: output -> main `scripts:heartbeat` (send, every second: `{live}`, main's watchdog).
+   * The trust prompt: main -> editor `scripts:trust-ask` (show it) / `scripts:trust-settled` (an
+   * answer arrived: hide it); editor -> main `scripts:trust-pending` (invoke: the prompt waiting
+   * now) / `scripts:trust-answer` (invoke). Editor only, except the heartbeat.
+   */
+  scriptsHeartbeat: 'scripts:heartbeat',
+  scriptsTrustAsk: 'scripts:trust-ask',
+  scriptsTrustSettled: 'scripts:trust-settled',
+  scriptsTrustPending: 'scripts:trust-pending',
+  scriptsTrustAnswer: 'scripts:trust-answer',
 } as const;

@@ -48,7 +48,14 @@ import { clearRecentProjects } from './projects-file';
 import type { RecentProject } from '../shared/project-switch';
 import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
 import { installSpikeOneEngine, isSpikeOneEngine } from './spike-one-engine';
-import { installScripts, registerScriptScheme } from './scripts-ipc';
+import {
+  installScripts,
+  registerScriptScheme,
+  trustAllFromEnv,
+  watchdogMsFromEnv,
+  type ScriptSafety,
+} from './scripts-ipc';
+import { createScriptGate, readTrustStore } from './script-safety';
 import { smokeScript } from './script-transform';
 import { createProjectTypes, refreshProjectTypes, smokeTypes } from './script-types';
 import { activeModules, createBuiltinModuleRegistry } from '@render-riff/scene';
@@ -102,6 +109,8 @@ if (isBackgroundMode(process.env) && process.platform === 'darwin') {
 for (const sw of backgroundSwitches(process.env)) app.commandLine.appendSwitch(sw);
 
 let capture: ReturnType<typeof setupCapture> | null = null;
+/** SB05: the project scripts' trust prompt, watchdog and crash-loop breaker (after ready). */
+let scriptSafety: ScriptSafety | null = null;
 /** AI01 (decision 0021): the external API (null = off: packaged / e2e unless asked). */
 let externalApi: ExternalApi | null = null;
 
@@ -215,13 +224,20 @@ function createAppWindow(role: AppRole): BrowserWindow {
     linker.loaded(role);
   });
   // a reload (Cmd+R, crash reload) drops the page's old port: the other window must know at once
-  win.webContents.on('did-start-loading', () => nav.start());
+  win.webContents.on('did-start-loading', () => {
+    nav.start();
+    if (output) scriptSafety?.outputLoading(); // SB05: a new page: watched once it beats
+  });
+  // SB05: Chromium's hang monitor (input not handled): the scripts' watchdog decides
+  if (output) win.webContents.on('unresponsive', () => scriptSafety?.outputUnresponsive());
   win.webContents.on('did-stop-loading', () => nav.stop());
   const mayReload = createReloadGuard();
   win.webContents.on('render-process-gone', (_e, details) => {
     linker.gone(role);
     externalApi?.windowGone(role);
     console.log(`[windows] ${role} renderer gone (${details.reason})`);
+    // SB05: the scripts' watchdog ended a hung output itself (and reloads it without scripts)
+    if (output && scriptSafety?.outputGone(details.reason)) return;
     if (details.reason === 'clean-exit' || win.isDestroyed()) return;
     if (mayReload()) win.webContents.reload();
     else console.log(`[windows] ${role}: crashed too often, not reloading`);
@@ -355,13 +371,14 @@ function installMenu(): void {
           onCommand: (req) => live('editor')?.webContents.send(CHANNELS.menuProject, req),
           onRemoveMissing: () => void removeMissingRecent().then(() => recentChanged()),
           onClearRecent: () => void updateProjects(clearRecentProjects).then(() => recentChanged()),
+          onRunScripts: () => void scriptSafety?.resume(),
         },
       ),
     ),
   );
 }
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   const compiler = setupCompiler();
   if (isSmokeMode(process.env)) {
     // Packaged-app smoke: one compile through the real utility, then quit. No window.
@@ -417,12 +434,22 @@ void app.whenReady().then(() => {
     log: (l) => console.log(l),
   });
   // SB02: the project's scripts/** served to the output window over rr-script:
-  installScripts(
+  // SB05: behind the trust prompt (answers in userData), the watchdog and the crash-loop breaker
+  const trust = await readTrustStore(join(app.getPath('userData'), 'script-trust.json'));
+  const watchdogMs = watchdogMsFromEnv(process.env, app.isPackaged);
+  scriptSafety = installScripts(
     projectRoot,
     () => live('output'),
     (l) => console.log(l),
     projectTypes,
-  );
+    {
+      trust,
+      gate: createScriptGate(),
+      editor: () => live('editor'),
+      trustAll: trustAllFromEnv(process.env, app.isPackaged),
+      ...(watchdogMs !== undefined ? { watchdogMs } : {}),
+    },
+  ).safety;
   createWindows();
   // macOS: clicking the Dock icon brings back a closed editor / output window
   app.on('activate', () => createWindows());

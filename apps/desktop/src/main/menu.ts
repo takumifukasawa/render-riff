@@ -24,6 +24,9 @@
  *
  * PF02 F8: File > New Scene... / Open Scene... (after the project items) run the editor's
  * `scene.new` / `scene.open` the same way; the editor opens its palette on them.
+ *
+ * SB05: File > Run Project Scripts... acts in main (scripts-ipc.ts `resume`): asks for trust when
+ * the project's scripts are not trusted, clears a watchdog / crash-loop stop, loads them again.
  */
 import type { MenuItemConstructorOptions } from 'electron';
 import { PANELS, type PanelId } from '../shared/panels';
@@ -50,6 +53,8 @@ export const PROJECT_CLEAR_RECENT_ITEM_ID = 'project-clear-recent';
 export const projectRecentItemId = (i: number): string => `project-recent:${i}`;
 export const SCENE_NEW_ITEM_ID = 'scene-new';
 export const SCENE_OPEN_ITEM_ID = 'scene-open';
+/** SB05: File > Run Project Scripts... (trust them if not yet, clear a watchdog / breaker stop). */
+export const SCRIPTS_RUN_ITEM_ID = 'scripts-run';
 
 /** File > project items: the recent list and what a click does (main/index.ts wires these). */
 export type ProjectMenu = {
@@ -57,6 +62,8 @@ export type ProjectMenu = {
   onCommand: (req: ProjectMenuRequest) => void;
   onRemoveMissing: () => void;
   onClearRecent: () => void;
+  /** SB05: File > Run Project Scripts... (absent: no item). */
+  onRunScripts?: () => void;
 };
 
 const accel = (chord: string): string => chord.replace(/^Mod\+/, 'CmdOrCtrl+');
@@ -116,6 +123,16 @@ function fileMenu(isMac: boolean, project: ProjectMenu): MenuItemConstructorOpti
         label: 'Open Scene...',
         click: () => project.onCommand({ command: SCENE_MENU_COMMANDS.open }),
       },
+      ...(project.onRunScripts
+        ? ([
+            { type: 'separator' },
+            {
+              id: SCRIPTS_RUN_ITEM_ID,
+              label: 'Run Project Scripts...',
+              click: project.onRunScripts,
+            },
+          ] satisfies MenuItemConstructorOptions[])
+        : []),
       ...(isMac ? [] : ([{ type: 'separator' }, { role: 'quit' }] as MenuItemConstructorOptions[])),
     ],
   };

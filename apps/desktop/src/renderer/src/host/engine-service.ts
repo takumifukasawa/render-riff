@@ -74,8 +74,10 @@ import {
   locateScriptProjectError,
   noteScriptsChanged,
   reloadScriptProject,
+  scriptProjectLive,
   stopScriptProject,
 } from './script-project';
+import { SCRIPT_HEARTBEAT_MS, type ScriptLoadPurpose } from '../../../shared/script-safety';
 import { createScriptLoader } from '../scripts/script-loader';
 import {
   applySdfMaps,
@@ -862,7 +864,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const scripts = createScriptOutput({
     ...(scriptProject
       ? {
-          reload: () => reloadScriptProject(scriptProject),
+          reload: (purpose: ScriptLoadPurpose) => reloadScriptProject(scriptProject, purpose),
           locate: (e: unknown) => locateScriptProjectError(scriptProject, e),
         }
       : {}),
@@ -885,6 +887,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     emitOverrides: (e) => endpoint.emit({ type: 'script.overrides', ...e }),
     // SA04b: their effective values (the inspector's read-only rows; throttled)
     emitValues: (e) => endpoint.emit({ type: 'script.values', ...e }),
+    // SB05: Panic Safe stops the scripts (until a Play / Restart made with Safe off)
+    safe: () => d.host.panic.mode() === 'bypass',
   });
   // RV02: the Post Process Volume follows script writes (after the scripts, before the views)
   addClientRenderHost(d.host, { order: SCRIPT_CLIENT_ORDER + 10, frame: () => syncPost() });
@@ -988,7 +992,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     playTarget = next ? (isPlayTarget(target) ? target : (playTarget ?? 'pie')) : null;
     const wasPlaying = playing;
     playing = next;
-    scripts.setPlaying(next); // SA03: Stop tears the instances down, Play starts them fresh
+    // SA03: Stop tears the instances down, Play starts them fresh. SB05: a Play without a
+    // restart is a re-link's resend (the output reloaded), not a press: stopped scripts stay off
+    scripts.setPlaying(next, r === true);
     // SB02: Stop imports a save made during the Play (the props schema of Edit)
     if (wasPlaying && !next && scriptProject) stopScriptProject(scriptProject);
     if (r === true) restart(next ? 'play' : 'stop');
@@ -1363,6 +1369,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // --- SB02: project scripts: the first load (props schemas, diagnostics), then every save ------
   if (scriptProject && d.scripts) {
     d.scripts.onChanged(() => noteScriptsChanged(scriptProject));
+    // SB05: main's watchdog hears this page every second (before the first load: its top-level
+    // code may hang the page); `live` = project code may be running now
+    const scriptsApi = d.scripts;
+    const beat = () => scriptsApi.heartbeat(scriptProjectLive(scriptProject, scripts.running()));
+    beat();
+    (d.setInterval ?? ((cb, ms) => setInterval(cb, ms)))(beat, SCRIPT_HEARTBEAT_MS);
     void reloadScriptProject(scriptProject);
   }
 

@@ -15,7 +15,7 @@ import { createControlApi } from './control';
 import { createEnginePortApi } from './engine-port';
 import { createLastGoodApi } from './last-good';
 import { createSessionValuesApi } from './session-values';
-import { createScriptsApi } from './scripts';
+import { createScriptsApi, createScriptTrustApi } from './scripts';
 import { createSketchApi } from './sketch';
 import { createAssetsApi, createSceneApi, createUiLayoutApi } from './ui-layout';
 import type { PlacementState } from '../shared/output-placement';
@@ -127,6 +127,8 @@ const full: PreloadApi = {
   control: createControlApi(ipcRenderer),
   // SB02: the project scripts loader (output window only)
   scripts: createScriptsApi(ipcRenderer),
+  // SB05: the scripts' trust prompt (editor window only)
+  scriptTrust: createScriptTrustApi(ipcRenderer),
 };
 
 contextBridge.exposeInMainWorld('api', apiForRole(roleFromSearch(location.search), full));

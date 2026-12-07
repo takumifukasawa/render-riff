@@ -33,6 +33,7 @@ import {
   type ScriptEdits,
   type ScriptPlace,
 } from '../../../shared/scripts';
+import type { ScriptLoadPurpose } from '../../../shared/script-safety';
 import { installScriptApi, PROJECT_MODULE, scriptApiOf, scriptModulesInfo } from './script-api';
 
 /** Edit tables kept for mapping stacks (the running generation and a few before it). */
@@ -102,12 +103,18 @@ export function importDiagnostic(l: ScriptLoader, file: string, e: unknown): Scr
   return { file, line: null, col: null, message: `could not load ${file}: ${message}` };
 }
 
-/** Loads a new generation (nothing is registered yet: `applyScriptLoad`). */
-export async function loadScripts(l: ScriptLoader): Promise<ScriptLoad> {
+/**
+ * Loads a new generation (nothing is registered yet: `applyScriptLoad`). SB05: `purpose` goes to
+ * main's gate (a stopped project runs again on `play` only).
+ */
+export async function loadScripts(
+  l: ScriptLoader,
+  purpose: ScriptLoadPurpose = 'schema',
+): Promise<ScriptLoad> {
   const { registry } = l.deps;
   const api = scriptApiOf(registry);
   installScriptApi(api, l.deps.global);
-  const begin = await l.deps.api.begin(scriptModulesInfo(registry, api));
+  const begin = await l.deps.api.begin(scriptModulesInfo(registry, api), purpose);
   l.edits.set(begin.gen, begin.edits);
   for (const g of [...l.edits.keys()].sort((a, b) => a - b).slice(0, -KEPT_EDIT_TABLES))
     l.edits.delete(g);

@@ -154,6 +154,27 @@ export async function beginScripts(
   return begin;
 }
 
+/**
+ * SB05: a generation with no files (the scripts are not trusted / stopped): `message` says why,
+ * as the one diagnostic (the Console and `diagnostics.get` stage `Script` show it).
+ */
+export function beginWithoutScripts(
+  s: ScriptServer,
+  modules: ScriptModulesInfo,
+  message: string,
+): ScriptsBegin {
+  s.modules = modules;
+  const gen = s.nextGen++;
+  s.gens.push({ gen, files: new Map() });
+  if (s.gens.length > KEPT_GENERATIONS) s.gens.splice(0, s.gens.length - KEPT_GENERATIONS);
+  return {
+    gen,
+    files: [],
+    edits: {},
+    diagnostics: [{ file: SCRIPTS_DIR, line: null, col: null, message }],
+  };
+}
+
 export type ScriptResponse = { status: number; body: string };
 
 /** The answer to one scheme request (headers: `SCRIPT_HEADERS`). */

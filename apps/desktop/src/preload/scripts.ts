@@ -2,15 +2,18 @@ import type { IpcRenderer } from 'electron';
 import { CHANNELS } from '../shared/channels';
 import type { ScriptsApi } from '../shared/preload-api';
 import type { ScriptModulesInfo, ScriptsBegin } from '../shared/scripts';
+import type { ScriptLoadPurpose, ScriptTrustApi, ScriptTrustAsk } from '../shared/script-safety';
 
 /** SB02: the output window's side of the project scripts loader (main/scripts-ipc.ts). */
 export function createScriptsApi(ipc: IpcRenderer): ScriptsApi {
   return {
-    begin: (modules: ScriptModulesInfo) =>
-      ipc.invoke(CHANNELS.scriptsBegin, {
-        active: modules.active,
-        inactive: modules.inactive,
-      }) as Promise<ScriptsBegin>,
+    begin: (modules: ScriptModulesInfo, purpose: ScriptLoadPurpose = 'schema') =>
+      ipc.invoke(
+        CHANNELS.scriptsBegin,
+        { active: modules.active, inactive: modules.inactive },
+        purpose,
+      ) as Promise<ScriptsBegin>,
+    heartbeat: (live: boolean) => ipc.send(CHANNELS.scriptsHeartbeat, { live: live === true }),
     onChanged: (cb) => {
       const listener = () => cb();
       ipc.on(CHANNELS.scriptsChanged, listener);
@@ -18,5 +21,34 @@ export function createScriptsApi(ipc: IpcRenderer): ScriptsApi {
         ipc.removeListener(CHANNELS.scriptsChanged, listener);
       };
     },
+  };
+}
+
+/** SB05: the editor's side of the scripts' trust prompt (main/scripts-ipc.ts). */
+export function createScriptTrustApi(ipc: IpcRenderer): ScriptTrustApi {
+  return {
+    pending: () => ipc.invoke(CHANNELS.scriptsTrustPending) as Promise<ScriptTrustAsk | null>,
+    onAsk: (cb) => {
+      const listener = (_e: unknown, ask: ScriptTrustAsk) => cb(ask);
+      ipc.on(CHANNELS.scriptsTrustAsk, listener);
+      return () => {
+        ipc.removeListener(CHANNELS.scriptsTrustAsk, listener);
+      };
+    },
+    onSettled: (cb) => {
+      const listener = (_e: unknown, id: unknown) => {
+        if (typeof id === 'number') cb(id);
+      };
+      ipc.on(CHANNELS.scriptsTrustSettled, listener);
+      return () => {
+        ipc.removeListener(CHANNELS.scriptsTrustSettled, listener);
+      };
+    },
+    answer: (a) =>
+      ipc.invoke(CHANNELS.scriptsTrustAnswer, {
+        id: a.id,
+        allow: a.allow,
+        remember: a.remember,
+      }) as Promise<void>,
   };
 }

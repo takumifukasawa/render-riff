@@ -14,6 +14,7 @@
  * Plain data + functions.
  */
 import type { ScriptsStateEvent } from './protocol';
+import { strongerPurpose, type ScriptLoadPurpose } from '../../../shared/script-safety';
 import { propsMeta, type ModuleRegistry, type SceneRegistry } from '@render-riff/scene';
 import { syncProjectComponents } from '../scripts/project-components';
 import {
@@ -48,6 +49,10 @@ export type ScriptProject = {
   waiting: Promise<void> | null;
   /** A save arrived while a load ran (it may have missed it): still `changed` in Play. */
   savedDuringLoad: boolean;
+  /** SB05: what the waiting load is for (the strongest ask that joined it). */
+  waitingPurpose: ScriptLoadPurpose;
+  /** SB05: files of the last load (0 = no project code can run: the watchdog has nothing to do). */
+  files: number;
 };
 
 export function createScriptProject(deps: ScriptProjectDeps): ScriptProject {
@@ -57,6 +62,8 @@ export function createScriptProject(deps: ScriptProjectDeps): ScriptProject {
     queue: Promise.resolve(),
     waiting: null,
     savedDuringLoad: false,
+    waitingPurpose: 'schema',
+    files: 0,
   };
 }
 
@@ -86,11 +93,14 @@ export function scriptsStateOf(load: ScriptLoad): ScriptsStateEvent {
 }
 
 async function runLoad(p: ScriptProject): Promise<void> {
+  const purpose = p.waitingPurpose;
   p.waiting = null;
+  p.waitingPurpose = 'schema';
   p.savedDuringLoad = false;
   const log = p.deps.log ?? defaultLog;
   try {
-    const load = await loadScripts(p.deps.loader);
+    const load = await loadScripts(p.deps.loader, purpose);
+    p.files = load.files.length;
     applyScriptLoad(p.deps.registry, load);
     const state = scriptsStateOf(load);
     if (p.deps.sceneRegistry) syncProjectComponents(p.deps.sceneRegistry, state.components);
@@ -116,8 +126,15 @@ async function runLoad(p: ScriptProject): Promise<void> {
   }
 }
 
-/** Load a new generation (queued after a running one; joins one that has not started). */
-export function reloadScriptProject(p: ScriptProject): Promise<void> {
+/**
+ * Load a new generation (queued after a running one; joins one that has not started). SB05:
+ * `purpose` = why (main's gate restarts stopped scripts on `play` only); a join keeps the stronger.
+ */
+export function reloadScriptProject(
+  p: ScriptProject,
+  purpose: ScriptLoadPurpose = 'schema',
+): Promise<void> {
+  p.waitingPurpose = strongerPurpose(p.waitingPurpose, purpose);
   if (p.waiting) return p.waiting;
   if (!p.state.loading) emitState(p, { loading: true });
   const run = p.queue.then(() => runLoad(p));
@@ -134,6 +151,14 @@ export function noteScriptsChanged(p: ScriptProject): void {
     return;
   }
   void reloadScriptProject(p);
+}
+
+/**
+ * SB05: project code may be running now: a load is under way (top-level code) or the last load
+ * has files and `running` (the runner plays them). Main's watchdog acts on a hang only then.
+ */
+export function scriptProjectLive(p: ScriptProject, running: boolean): boolean {
+  return p.state.loading || (running && p.files > 0);
 }
 
 /** Stop: a save during the Play is imported now (the schema of Edit). */
