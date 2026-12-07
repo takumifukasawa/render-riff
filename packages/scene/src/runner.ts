@@ -41,6 +41,8 @@
  * - A failed instance keeps the values it wrote (its fields stay in the patch) until it is
  *   destroyed (Stop / Restart / its item or entity going), like a disabled one (0022 B: disabled
  *   keeps its writes).
+ * - SB05b: `holdProjectScriptRunner(r, true)` (Panic Safe) tears down the instances of non built-in
+ *   modules on the next frame (their fields dropped) and skips their systems; `render-riff` ones run on.
  * - An exception in a hook disables only that instance (no further hooks, not even onDisable;
  *   Restart / Stop + Play give it a fresh try) and is reported through `onError`; a throwing
  *   system is skipped until Restart.
@@ -50,7 +52,13 @@
 import { componentEnabled } from './hierarchy';
 import { localMatrix } from './math';
 import { mat4dOf, multiplyPose } from './pose';
-import { activeModules, moduleRegistry, type ModuleRegistry, type SystemDef } from './modules';
+import {
+  activeModules,
+  isBuiltinModuleName,
+  moduleRegistry,
+  type ModuleRegistry,
+  type SystemDef,
+} from './modules';
 import {
   clearOverrides,
   createOverrides,
@@ -155,6 +163,12 @@ export type ScriptRunner = {
   readonly resolveParam: (id: string) => number | undefined;
   readonly externalWorld: (id: string) => ArrayLike<number> | null;
   playing: boolean;
+  /**
+   * SB05b: the project's (non built-in) modules are held (Panic Safe): their instances are torn
+   * down on the next frame (onDisable / onDestroy, their patch fields dropped) and neither they
+   * nor their systems run; built-in modules (`render-riff`, ...) keep running.
+   */
+  holdProject: boolean;
   /** Scene order (entity, then component list). */
   instances: Map<string, Instance>;
   failedSystems: Set<SystemDef>;
@@ -190,6 +204,7 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     resolveParam: o.resolveParam ?? (() => undefined),
     externalWorld: o.externalWorld ?? (() => null),
     playing: false,
+    holdProject: false,
     instances: new Map(),
     failedSystems: new Set(),
     rng: seed,
@@ -223,6 +238,11 @@ export function setPlayingScriptRunner(r: ScriptRunner, playing: boolean): void 
     teardownScriptRunner(r);
     r.playing = false;
   }
+}
+
+/** SB05b: hold / release the project's (non built-in) modules; see `ScriptRunner.holdProject`. */
+export function holdProjectScriptRunner(r: ScriptRunner, hold: boolean): void {
+  r.holdProject = hold;
 }
 
 /** Restart: every instance torn down (they start again on the next frame), random reseeded. */
@@ -530,7 +550,9 @@ export function execScriptRunner(r: ScriptRunner, scene: Scene, f: RunnerFrame):
   const view = effectiveScriptRunner(r, scene);
   const ctx = makeCtx(r, view, f);
   r.lastCtx = ctx;
-  const modules = activeModules(r.registry);
+  const modules = activeModules(r.registry).filter(
+    (m) => !r.holdProject || isBuiltinModuleName(m.name),
+  );
   const defs = new Map<string, AnyComponentDefinition>();
   for (const m of modules) for (const c of m.components) defs.set(c.id, c);
   r.defs = defs;

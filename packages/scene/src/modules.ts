@@ -112,6 +112,9 @@ export function createModuleRegistry(): ModuleRegistry {
 const isReservedName = (name: string): boolean =>
   name === 'render-riff' || name.startsWith('render-riff/');
 
+/** SB05b: a module that ships with the app (only those may use a reserved name). */
+export const isBuiltinModuleName = isReservedName;
+
 /**
  * Registers a batch (any order; dependencies may be inside the batch or already registered).
  * All or nothing: throws on a duplicate name, a reserved name without `builtin`, an unknown

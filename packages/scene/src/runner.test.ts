@@ -11,6 +11,9 @@ import {
   defineModule,
   Entity,
   execScriptRunner,
+  holdProjectScriptRunner,
+  registerModules,
+  coreModule,
   prop,
   registerModule,
   restartScriptRunner,
@@ -1066,5 +1069,56 @@ describe("script runner: writes to other components' props (SA05c)", () => {
     expect(() => {
       kept!.speed = 1;
     }).toThrow(/only inside a hook/);
+  });
+});
+
+describe('SB05b: holding the project modules (Panic Safe)', () => {
+  it('tears down project instances and skips project systems; built-in ones keep running', () => {
+    const log: string[] = [];
+    const Mine = defineComponent({
+      id: 'mine',
+      update: (self, ctx) => {
+        ctx.write(self.entity, ['transform', 't'], [9, 0, 0]);
+        log.push('mine');
+      },
+      onDestroy: () => void log.push('mine destroyed'),
+    });
+    const r = createModuleRegistry();
+    registerModules(r, [coreModule], { builtin: true, alwaysOn: true });
+    registerModule(
+      r,
+      defineModule({
+        name: 'project',
+        components: [Mine],
+        systems: [{ stage: 'update', order: 'before', run: () => void log.push('system') }],
+      }),
+    );
+    const runner = createScriptRunner({ registry: r });
+    const s = scene(
+      ent('a', [{ id: 'm', type: 'mine', data: {} }]),
+      ent('o', [{ id: 'orb', type: 'orbit', data: {} }]),
+    );
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    expect(log).toEqual(['system', 'mine']);
+    expect(
+      statusScriptRunner(runner)
+        .instances.map((i) => i.type)
+        .sort(),
+    ).toEqual(['mine', 'orbit']);
+    expect(overrideFields(runner.overrides).some((e) => e.id === 'a')).toBe(true);
+
+    log.length = 0;
+    holdProjectScriptRunner(runner, true);
+    execScriptRunner(runner, s, frame());
+    execScriptRunner(runner, s, frame());
+    expect(log).toEqual(['mine destroyed']);
+    expect(statusScriptRunner(runner).instances.map((i) => i.type)).toEqual(['orbit']);
+    expect(overrideFields(runner.overrides).some((e) => e.id === 'a')).toBe(false); // plain scene
+    expect(overrideFields(runner.overrides).some((e) => e.id === 'o')).toBe(true); // Orbit writes on
+
+    holdProjectScriptRunner(runner, false);
+    execScriptRunner(runner, s, frame());
+    expect(log).toContain('mine');
   });
 });
