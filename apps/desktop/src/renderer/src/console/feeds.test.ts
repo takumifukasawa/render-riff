@@ -231,6 +231,27 @@ describe('startConsoleFeeds (U04)', () => {
       },
     }) as unknown as EventOf<'hud.tick'>;
 
+  it('SB04: logs the scripts.state the page got before the feeds mounted, once per state', () => {
+    const early = {
+      type: 'scripts.state',
+      generation: 1,
+      loading: false,
+      changed: false,
+      components: [],
+      diagnostics: [{ file: 'scripts/a.ts', line: 1, col: 2, message: 'bad' }],
+      notes: ['a note'],
+    } as unknown as EventOf<'scripts.state'>;
+    const log = createConsoleLog();
+    const deps = {
+      engine: fakeEngine() as unknown as NonNullable<ConsoleFeedDeps['engine']>,
+      scriptsState: () => early,
+    };
+    startConsoleFeeds(log, deps)();
+    expect(linesConsoleLog(log).map((e) => e.message)).toEqual(['scripts/a.ts:1:2 bad', 'a note']);
+    startConsoleFeeds(log, deps)(); // a remount
+    expect(linesConsoleLog(log)).toHaveLength(2);
+  });
+
   it('feeds compile, MIDI, panic, last-good, capture and placement events into the log; stop detaches', async () => {
     const log = createConsoleLog();
     const engine = fakeEngine();
@@ -376,7 +397,9 @@ describe('SB02 project scripts in the Console', () => {
     ]);
     const s = state({ notes: [note] });
     expect(scriptsStateEntries(s, { ...s, changed: true })).toHaveLength(1); // only "Restart to apply"
-    expect(scriptsStateEntries(s, state({ generation: 2 }))).toEqual([]);
+    expect(scriptsStateEntries(s, state({ generation: 2, notes: [note] }))).toEqual([]); // kept
+    // an editor linking late sees the note in the first state it gets
+    expect(scriptsStateEntries(null, state({ generation: 2, notes: [note] }))).toHaveLength(1);
   });
   it("names a project script's place in a runtime exception", () => {
     expect(

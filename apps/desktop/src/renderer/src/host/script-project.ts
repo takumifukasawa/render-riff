@@ -102,6 +102,8 @@ async function runLoad(p: ScriptProject): Promise<void> {
     );
     emitState(p, {
       ...state,
+      // main sends a note once, with one generation: keep it for an editor that links later
+      notes: [...new Set([...(p.state.notes ?? []), ...load.notes])],
       changed: p.savedDuringLoad && p.deps.playing(),
     });
   } catch (e) {

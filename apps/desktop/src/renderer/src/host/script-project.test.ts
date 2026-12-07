@@ -25,6 +25,7 @@ function setup(onBegin: () => void = () => {}) {
   const begins: number[] = [];
   const events: ScriptsStateEvent[] = [];
   let playing = false;
+  let notes: string[] | undefined;
   const loader = createScriptLoader({
     registry,
     global: {},
@@ -37,6 +38,7 @@ function setup(onBegin: () => void = () => {}) {
           files,
           edits: {},
           diagnostics: [],
+          ...(notes ? { notes } : {}),
         });
       },
     },
@@ -68,6 +70,7 @@ function setup(onBegin: () => void = () => {}) {
     begins,
     events,
     setPlaying: (v: boolean) => (playing = v),
+    setNotes: (n: string[] | undefined) => (notes = n),
     save: (v: number) => (version = v),
   };
 }
@@ -82,6 +85,15 @@ describe('script project', () => {
     setFiles(['scripts/gone.ts']);
     await reloadScriptProject(p);
     expect(sceneRegistry.components.has('spin')).toBe(false);
+  });
+
+  it('SB04: a note main sends once stays in the state of the later generations', async () => {
+    const { p, events, setNotes } = setup();
+    setNotes(['hint']);
+    await reloadScriptProject(p);
+    setNotes(undefined);
+    await reloadScriptProject(p);
+    expect(events.at(-1)).toMatchObject({ generation: 2, notes: ['hint'] });
   });
 
   it('a load registers the components and sends their schema', async () => {

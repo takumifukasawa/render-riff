@@ -36,7 +36,7 @@ import { DockShell } from './shell/DockShell';
 import { PANEL_IDS } from './shell/layouts';
 import { useUiLayout } from './shell/useUiLayout';
 import { EngineStatusLine } from './engine/EngineView';
-import { getEngineClient, useEngineEvent } from './host/engine-client';
+import { getEngineClient, latestEvent, useEngineEvent } from './host/engine-client';
 import { MEASURE_COUNT } from './live/measure';
 import type { ApplySample } from './live/apply-metrics';
 import type {} from './live/test-hooks'; // Window.__renderRiffTest typing only (erased)
@@ -258,6 +258,7 @@ export function App() {
     () =>
       startConsoleFeeds(getConsoleLog(), {
         engine: getEngineClient(),
+        scriptsState: () => latestEvent('scripts.state'),
         capture: window.api?.capture,
         placement: window.api?.placement,
         functionInfo: (id) => {

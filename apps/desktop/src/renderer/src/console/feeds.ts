@@ -224,8 +224,9 @@ export function scriptsStateEntries(
         source: 'script',
         message: `${d.file}${d.line !== null ? `:${d.line}` : ''}${d.col !== null ? `:${d.col}` : ''} ${d.message}`,
       });
-  if (loaded)
-    for (const message of next.notes ?? []) out.push({ level: 'info', source: 'script', message });
+  // notes main sent once (the output keeps them in the state for an editor that links late)
+  for (const message of next.notes ?? [])
+    if (!prev?.notes?.includes(message)) out.push({ level: 'info', source: 'script', message });
   if (next.changed && !prev?.changed)
     out.push({
       level: 'info',
@@ -250,10 +251,18 @@ export type ConsoleFeedDeps = {
     get(): Promise<PlacementState>;
     onChange(cb: (s: PlacementState) => void): () => void;
   };
+  /**
+   * SB04: the latest `scripts.state` the page already has (the editor links to the output before
+   * React mounts the feeds, so its first state arrives with nobody listening).
+   */
+  scriptsState?: () => ScriptsStateEvent | null;
   /** Label + current editor text of an editable function (for file:line), null when unknown. */
   functionInfo?: (id: string) => { label: string; text: string | null } | null;
   now?: () => number;
 };
+
+/** The state `startConsoleFeeds` last logged from the page's cache (see `ConsoleFeedDeps`). */
+let seededScriptsState: ScriptsStateEvent | null = null;
 
 /** Subscribes the feeds; returns the function that detaches them all. */
 export function startConsoleFeeds(log: ConsoleLog, deps: ConsoleFeedDeps): () => void {
@@ -283,6 +292,12 @@ export function startConsoleFeeds(log: ConsoleLog, deps: ConsoleFeedDeps): () =>
     );
     offs.push(e.on('script.error', (x) => add(scriptErrorEntry(x))));
     let scriptsState: ScriptsStateEvent | null = null;
+    const early = deps.scriptsState?.() ?? null;
+    if (early && early !== seededScriptsState) {
+      seededScriptsState = early; // a remount of the feeds does not log it twice
+      for (const entry of scriptsStateEntries(null, early)) add(entry);
+      scriptsState = early;
+    }
     offs.push(
       e.on('scripts.state', (x) => {
         for (const entry of scriptsStateEntries(scriptsState, x)) add(entry);

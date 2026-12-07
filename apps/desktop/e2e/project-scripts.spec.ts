@@ -106,6 +106,30 @@ test('project scripts: spin.ts runs in Play, a save applies on Restart, errors c
       expect.objectContaining({ key: 'speed', kind: 'number', default: 90 }),
     ]);
 
+    // SB04: the types for VS Code were written on open (no .gitignore here: the Console says so),
+    // `project.writeTypes` writes them again and never replaces the tsconfig
+    const typesDir = join(root, '.render-riff', 'types');
+    expect(readFileSync(join(typesDir, 'core', 'index.d.ts'), 'utf8')).toContain('defineComponent');
+    expect(
+      JSON.parse(readFileSync(join(root, 'tsconfig.json'), 'utf8')).compilerOptions.strict,
+    ).toBe(true);
+    await expect
+      .poll(
+        async () =>
+          (await client.result<{ lines: { message: string }[] }>('console.read', {})).lines.some(
+            (l) => l.message.includes('.render-riff/'),
+          ),
+        { timeout: 15_000 },
+      )
+      .toBe(true);
+    rmSync(join(typesDir, 'modules', 'vfx.d.ts'));
+    const written = await client.result<{ tsconfig: string; modules: string[] }>(
+      'project.writeTypes',
+      {},
+    );
+    expect(written).toMatchObject({ tsconfig: 'kept', modules: ['render-riff/vfx'] });
+    expect(readFileSync(join(typesDir, 'modules', 'vfx.d.ts'), 'utf8')).toContain('export');
+
     // the component on an entity: nothing runs in Edit
     await expect
       .poll(() => editor.evaluate(() => window.__renderRiffTest!.scene?.state()?.origin ?? null), {
