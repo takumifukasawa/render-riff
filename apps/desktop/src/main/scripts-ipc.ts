@@ -135,7 +135,10 @@ export type ScriptSafetyDeps = {
 
 /** SB05: main's side of the safety net (index.ts calls these from the output window's events). */
 export type ScriptSafety = {
-  /** The output renderer went away. True = handled here (the watchdog's own kill: no reload). */
+  /**
+   * The output renderer went away. True = handled here: the watchdog's own kill, reloaded here
+   * (not counted by the crash reload guard).
+   */
   outputGone(reason: string): boolean;
   /** The output page started loading (a reload): nothing to watch until it beats again. */
   outputLoading(): void;
@@ -260,11 +263,10 @@ function createSafety(
       const r = noteScriptGate(gate, { kind: 'hang', timeoutMs: watchdog.timeoutMs });
       if (r.message) log(r.message);
       if (r.action !== 'reload') return;
-      // a hung page cannot unload: end its process, then load the page again in a new one
+      // a hung page cannot unload: end its process; `outputGone` loads the page again in a new one
       killing = true;
       disarmWatchdog(watchdog);
       w.webContents.forcefullyCrashRenderer();
-      w.webContents.reload();
     },
   });
   /** The prompt for project folder `key` (one at a time; a second load waits for the same one). */
@@ -323,6 +325,8 @@ function createSafety(
       disarmWatchdog(watchdog);
       if (killing) {
         killing = false;
+        const w = output();
+        if (w && !w.webContents.isDestroyed()) w.webContents.reload();
         return true;
       }
       if (reason === 'clean-exit') return false;

@@ -168,9 +168,10 @@ describe('SB05 watchdog', () => {
       vi.advanceTimersByTime(900);
       expect(outputCalls).toEqual([]);
       vi.advanceTimersByTime(200);
-      expect(outputCalls).toEqual(['crash', 'reload']);
-      // its own kill is not a crash to reload again
+      expect(outputCalls).toEqual(['crash']);
+      // its own kill: reloaded here, not by the crash reload
       expect(safety.outputGone('killed')).toBe(true);
+      expect(outputCalls).toEqual(['crash', 'reload']);
     } finally {
       vi.useRealTimers();
     }
