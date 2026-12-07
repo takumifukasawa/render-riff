@@ -8,6 +8,7 @@ import { applySceneOp, sceneOpsShapeProblem, SceneOpError, type SceneOp } from '
 import type { SceneApplyResult, SceneGetResult } from '../../../../shared/api/methods-document';
 import { createApiError } from '../../../../shared/api/protocol';
 import { appSceneRegistry } from '../../scene/app-registry';
+import { scriptDrivenOpIndex } from '../../scripts/script-overrides';
 import type { EditorSceneRuntime } from '../../scene/scene-boot';
 import {
   BUSY_REASON,
@@ -76,8 +77,19 @@ function refusedOpIndex(store: EditorScene, ops: readonly SceneOp[]): number {
   return 0;
 }
 
-/** `scene.apply`: all ops as ONE undo step; refusals come back as ApiErrors. */
-export function sceneApply(rt: EditorSceneRuntime | null, params: unknown): SceneApplyResult {
+/** SA05: which fields the scripts write now (the output's `script.overrides` entities). */
+export type ScriptDrivenFields = () => readonly { id: string; fields: readonly string[] }[];
+
+/**
+ * `scene.apply`: all ops as ONE undo step; refusals come back as ApiErrors. SA05 (decision 0023):
+ * during Play a `set` of a field a script writes (`driven`) is refused with `invalid`
+ * (`data.path` = the op, `data.refusal: 'script-driven'`); nothing of the list applies.
+ */
+export function sceneApply(
+  rt: EditorSceneRuntime | null,
+  params: unknown,
+  driven: ScriptDrivenFields = () => [],
+): SceneApplyResult {
   const { store, sync } = loaded(rt);
   const { ops, label } = parseSceneApplyParams(params);
   if (editorSceneBusy(store)) {
@@ -85,6 +97,19 @@ export function sceneApply(rt: EditorSceneRuntime | null, params: unknown): Scen
     throw createApiError('busy', `${label} was not applied: ${BUSY_REASON}`, {
       reason: BUSY_REASON,
     });
+  }
+  if (playingEditorScene(store)) {
+    const i = scriptDrivenOpIndex(ops, driven());
+    if (i >= 0) {
+      const op = ops[i] as Extract<SceneOp, { op: 'set' }>;
+      const detail = `${op.id} ${op.path.join('.')} is driven by a script (read-only in Play)`;
+      reportOpRefusal(store, label, detail, op.id);
+      throw createApiError('invalid', `${label} was not applied: ${detail}`, {
+        path: ['ops', i],
+        refusal: 'script-driven',
+        detail,
+      });
+    }
   }
   try {
     applyEditorScene(store, ops, 'scene', label);

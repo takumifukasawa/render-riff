@@ -220,6 +220,47 @@ describe('scene.apply (AI03)', () => {
     expect(store.doc.scene.entities[0]!.name).toBe('a');
   });
 
+  it('in Play a set of a script-driven field is refused with invalid + the op (decision 0023)', () => {
+    const { rt, store, log } = make();
+    const driven = () => [{ id: 'a', fields: ['transform.t'] }];
+    beginPlayEditorScene(store);
+    const e = refusal(() =>
+      sceneApply(
+        rt,
+        {
+          ops: [
+            { op: 'set', id: 'a', path: ['transform', 's'], value: [2, 2, 2] },
+            { op: 'set', id: 'a', path: ['transform', 't'], value: [1, 2, 3] },
+          ],
+        },
+        driven,
+      ),
+    );
+    expect(e).toMatchObject({
+      code: 'invalid',
+      data: { path: ['ops', 1], refusal: 'script-driven' },
+    });
+    expect(e.message).toContain('script');
+    // all or nothing: the undriven scale did not apply either; one Console line
+    expect(store.doc.scene.entities[0]!.transform.s).toEqual([1, 1, 1]);
+    expect(log.lines.filter((l) => l.source === 'scene')).toHaveLength(1);
+    // fields no script writes still apply in Play
+    sceneApply(
+      rt,
+      { ops: [{ op: 'set', id: 'a', path: ['transform', 's'], value: [2, 2, 2] }] },
+      driven,
+    );
+    expect(store.doc.scene.entities[0]!.transform.s).toEqual([2, 2, 2]);
+    // in Edit nothing runs, so nothing is driven: the set applies
+    endPlayEditorScene(store);
+    sceneApply(
+      rt,
+      { ops: [{ op: 'set', id: 'a', path: ['transform', 't'], value: [1, 2, 3] }] },
+      driven,
+    );
+    expect(store.doc.scene.entities[0]!.transform.t).toEqual([1, 2, 3]);
+  });
+
   it('parseSceneApplyParams defaults the label', () => {
     expect(parseSceneApplyParams({ ops: [{ op: 'remove', id: 'a' }] }).label).toBe('API edit');
   });

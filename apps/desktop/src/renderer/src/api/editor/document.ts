@@ -6,6 +6,7 @@
 import { DOCUMENT_INTERNAL } from '../../../../shared/api/methods-document';
 import type { SelectionGetResult } from '../../../../shared/api/methods-document';
 import { getConsoleLog } from '../../console/console-log';
+import { latestEvent } from '../../host/engine-client';
 import { getFunctionSessions, peekFunctionRegistry } from '../../editor/functions/app-functions';
 import { getEditorScene } from '../../scene/scene-boot';
 import { getAppSelection } from '../../selection/selection';
@@ -31,7 +32,9 @@ export function registerEditorDocumentHandlers(reg: ApiHandlerRegistry): void {
   registerApiHandler(reg, DOCUMENT_INTERNAL.sceneGetAuthored, () =>
     sceneGetAuthored(getEditorScene()),
   );
-  registerApiHandler(reg, 'scene.apply', (p) => sceneApply(getEditorScene(), p));
+  registerApiHandler(reg, 'scene.apply', (p) =>
+    sceneApply(getEditorScene(), p, () => latestEvent('script.overrides')?.entities ?? []),
+  );
   registerApiHandler(reg, 'selection.get', () => selectionGet(getAppSelection().items));
   registerApiHandler(reg, 'console.read', (p) => consoleRead(getConsoleLog(), p));
   registerApiHandler(reg, 'diagnostics.get', async () =>

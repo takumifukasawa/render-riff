@@ -4,7 +4,7 @@
  * entities are overridden; SA04b: their effective values come as `script.values` (the inspector)
  * and with each Scene view frame (scene-view/shown-doc.ts `playDocOf`). Pure.
  */
-import { effectiveEntity, type Entity, type OverridePatch } from '@render-riff/scene';
+import { effectiveEntity, type Entity, type OverridePatch, type SceneOp } from '@render-riff/scene';
 import type { ScriptOverridesEvent } from '../host/protocol';
 
 const EMPTY: readonly string[] = Object.freeze([]);
@@ -42,4 +42,41 @@ export function isScriptDrivenPath(
   if (!fields || fields.length === 0) return false;
   const f = scriptFieldOfPath(path);
   return f !== null && fields.includes(f);
+}
+
+/** SA05: a field name (`transform.t`, `actor.data.<key>`) as a scene path. */
+function pathOfScriptField(field: string): readonly string[] | null {
+  if (field.startsWith('transform.')) return ['transform', field.slice('transform.'.length)];
+  if (field.startsWith('actor.data.')) return ['actor', 'data', field.slice('actor.data.'.length)];
+  return null;
+}
+
+/** One path is the other or lies inside it. */
+function overlaps(a: readonly (string | number)[], b: readonly (string | number)[]): boolean {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * SA05 (decision 0023): the index of the first `set` op that would change a script-driven field
+ * (the field itself, a part of it or an object holding it), or -1. `driven` = the output's
+ * `script.overrides` entities. The API refuses such an op during Play.
+ */
+export function scriptDrivenOpIndex(
+  ops: readonly SceneOp[],
+  driven: readonly { id: string; fields: readonly string[] }[],
+): number {
+  if (driven.length === 0) return -1;
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i]!;
+    if (op.op !== 'set') continue;
+    const fields = driven.find((d) => d.id === op.id)?.fields;
+    if (!fields) continue;
+    for (const f of fields) {
+      const p = pathOfScriptField(f);
+      if (p && overlaps(p, op.path)) return i;
+    }
+  }
+  return -1;
 }

@@ -4,6 +4,7 @@ import {
   effectiveEntityOf,
   isScriptDrivenPath,
   scriptFieldOfPath,
+  scriptDrivenOpIndex,
   scriptFieldsOf,
 } from './script-overrides';
 
@@ -51,5 +52,36 @@ describe('script overrides (editor side, SA04 / SA04b)', () => {
     expect(isScriptDrivenPath(fields, ['actor', 'data', 'intensity'])).toBe(true);
     expect(isScriptDrivenPath(fields, ['actor', 'data', 'range'])).toBe(false);
     expect(isScriptDrivenPath(undefined, ['transform', 't'])).toBe(false);
+  });
+});
+
+describe('scriptDrivenOpIndex (decision 0023: the API refuses Play-time sets of driven fields)', () => {
+  const driven = [
+    { id: 'a', fields: ['transform.t'] },
+    { id: 'b', fields: ['actor.data.color', 'actor.data.my.key'] },
+  ];
+  const set = (id: string, path: (string | number)[]) => ({
+    op: 'set' as const,
+    id,
+    path,
+    value: 1,
+  });
+  it('finds the first set op on a driven field, its parent or a part of it', () => {
+    expect(scriptDrivenOpIndex([set('a', ['transform', 't'])], driven)).toBe(0);
+    expect(scriptDrivenOpIndex([set('a', ['name']), set('a', ['transform', 't', 1])], driven)).toBe(
+      1,
+    );
+    expect(scriptDrivenOpIndex([set('a', ['transform'])], driven)).toBe(0);
+    expect(scriptDrivenOpIndex([set('b', ['actor', 'data', 'color'])], driven)).toBe(0);
+    expect(scriptDrivenOpIndex([set('b', ['actor', 'data', 'my.key'])], driven)).toBe(0);
+    expect(scriptDrivenOpIndex([set('b', ['actor'])], driven)).toBe(0);
+  });
+  it('lets through fields no script writes, other entities and other ops', () => {
+    expect(scriptDrivenOpIndex([set('a', ['transform', 's'])], driven)).toBe(-1);
+    expect(scriptDrivenOpIndex([set('a', ['actor', 'data', 'color'])], driven)).toBe(-1);
+    expect(scriptDrivenOpIndex([set('b', ['actor', 'data', 'my'])], driven)).toBe(-1);
+    expect(scriptDrivenOpIndex([set('c', ['transform', 't'])], driven)).toBe(-1);
+    expect(scriptDrivenOpIndex([{ op: 'remove', id: 'a' }], driven)).toBe(-1);
+    expect(scriptDrivenOpIndex([set('a', ['transform', 't'])], [])).toBe(-1);
   });
 });
