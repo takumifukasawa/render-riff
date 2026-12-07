@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Entity } from '@render-riff/scene';
+import type { Entity, Scene } from '@render-riff/scene';
 import {
   effectiveEntityOf,
   isScriptDrivenPath,
@@ -116,5 +116,29 @@ describe('scriptDrivenOpIndex (decision 0023: the API refuses Play-time sets of 
     );
     expect(scriptDrivenOpIndex([{ op: 'remove', id: 'a' }], driven)).toBe(-1);
     expect(scriptDrivenOpIndex([set('a', ['transform', 't'])], [])).toBe(-1);
+  });
+});
+
+describe('scriptDrivenOpIndex: a component addressed by index (RV02)', () => {
+  const driven = [{ id: 'c', fields: ['components.sp.data.speed'] }];
+  const scene = {
+    entities: [
+      {
+        id: 'c',
+        components: [
+          { id: 'other', type: 'x', data: {} },
+          { id: 'sp', type: 'spin', data: { speed: 1 } },
+        ],
+      },
+    ],
+  } as unknown as Scene;
+  const set = (path: (string | number)[]) => ({ op: 'set' as const, id: 'c', path, value: 1 });
+  it('resolves the index to the component id on the Play scene', () => {
+    expect(scriptDrivenOpIndex([set(['components', 1, 'data', 'speed'])], driven, scene)).toBe(0);
+    expect(scriptDrivenOpIndex([set(['components', 1, 'data'])], driven, scene)).toBe(0);
+    expect(scriptDrivenOpIndex([set(['components', 1])], driven, scene)).toBe(0);
+    expect(scriptDrivenOpIndex([set(['components', 0, 'data', 'speed'])], driven, scene)).toBe(-1);
+    expect(scriptDrivenOpIndex([set(['components', 1, 'data', 'gain'])], driven, scene)).toBe(-1);
+    expect(scriptDrivenOpIndex([set(['components', 5, 'data', 'speed'])], driven, scene)).toBe(-1);
   });
 });

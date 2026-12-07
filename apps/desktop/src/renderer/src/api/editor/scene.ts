@@ -111,7 +111,7 @@ export function sceneApply(
     });
   }
   if (playingEditorScene(store)) {
-    const i = scriptDrivenOpIndex(ops, driven());
+    const i = scriptDrivenOpIndex(ops, driven(), store.doc.scene);
     if (i >= 0) {
       const op = ops[i] as Extract<SceneOp, { op: 'set' }>;
       const detail = `${op.id} ${op.path.join('.')} is driven by a script (read-only in Play)`;
