@@ -13,6 +13,7 @@ import {
   probeRecords,
   registerTestModule,
   TEST_MODULE,
+  TEST_DRIVER_COMPONENT,
   TEST_MOVER_COMPONENT,
   TEST_PROBE_COMPONENT,
 } from './test-probe';
@@ -112,5 +113,42 @@ describe('testMover (SA04 e2e component)', () => {
     expect(s.entities[0]!.transform.t).toEqual([1, 2, 3]);
     setPlayingScriptRunner(runner, false);
     expect(effectiveScriptRunner(runner, s)).toBe(s);
+  });
+});
+
+describe('testDriver (SA05c e2e component)', () => {
+  it("writes its distance into the Orbit on its entity; the Orbit reads it in the same frame's lateUpdate", () => {
+    const r = createBuiltinModuleRegistry();
+    registerTestModule(r);
+    const runner = createScriptRunner({ registry: r });
+    setPlayingScriptRunner(runner, true);
+    const s: Scene = {
+      version: 5,
+      entities: [
+        {
+          id: 'e',
+          name: 'E',
+          parent: null,
+          transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+          actor: { type: 'empty', data: {} },
+          components: [
+            { id: 'd', type: TEST_DRIVER_COMPONENT, data: { distance: 10 } },
+            {
+              id: 'o',
+              type: 'orbit',
+              data: { target: null, distance: 4, yaw: 0, pitch: 0, lag: 0 },
+            },
+          ],
+        },
+      ],
+    };
+    execScriptRunner(runner, s, { time: 0, dt: 0.02, steps: 1, fixedDt: 0.01 });
+    expect(runner.overrides.patch['e']!.components).toEqual({ o: { data: { distance: 10 } } });
+    const t = effectiveScriptRunner(runner, s).entities[0]!.transform.t;
+    expect(t.map((v) => +v.toFixed(6) + 0)).toEqual([0, 0, 10]);
+    expect(statusScriptRunner(runner).instances.map((i) => i.state)).toEqual([
+      'enabled',
+      'enabled',
+    ]);
   });
 });

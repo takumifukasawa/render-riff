@@ -9,10 +9,15 @@
  * update: the pose at `start` + `offset` + `amplitude * sin(speed * time)` along x. Amplitude 0
  * gives a fixed pose (the e2e); the defaults move it visibly (a manual look in a test build).
  * SA05: it writes through its entity view (`self.entity.transform.t = ...`).
+ *
+ * SA05c: `testDriver` (same module) drives ANOTHER component's prop: every update it writes its
+ * `distance` into the Orbit on its entity (`ctx.getComponent(self.entity, Orbit).props.distance`),
+ * which the Orbit reads in the same frame's lateUpdate.
  */
 import {
   COMPONENT_HOOKS,
   defineComponent,
+  Orbit,
   defineModule,
   moduleRegistry,
   prop,
@@ -24,6 +29,7 @@ import {
 export const TEST_MODULE = 'render-riff/test';
 export const TEST_PROBE_COMPONENT = 'testProbe';
 export const TEST_MOVER_COMPONENT = 'testMover';
+export const TEST_DRIVER_COMPONENT = 'testDriver';
 
 export type ProbeRecord = Record<ComponentHookName, number> & {
   time: number;
@@ -112,9 +118,19 @@ export const testMover = defineComponent({
   onDestroy: (self) => void moverBase.delete(`${self.entity.id}/${self.id}`),
 });
 
+export const testDriver = defineComponent({
+  id: TEST_DRIVER_COMPONENT,
+  props: { distance: prop.number({ default: 6, min: 0.2, max: 50 }) },
+  update: (self, ctx) => {
+    // SA05c: another component's props are writable (the override patch)
+    const orbit = ctx.getComponent(self.entity, Orbit);
+    if (orbit) orbit.props.distance = self.props.distance;
+  },
+});
+
 export const testModule = defineModule({
   name: TEST_MODULE,
-  components: [testProbe, testMover],
+  components: [testProbe, testMover, testDriver],
 });
 
 /** Registers `render-riff/test` once (a second call does nothing). */

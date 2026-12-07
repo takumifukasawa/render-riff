@@ -14,6 +14,9 @@
 //    script" (value "position") and the effective position, read-only, the rotation editable;
 //    the Scene view draws no ghost, its gizmo sits on the effective pose and the Move tool is
 //    locked ("Driven by script: position") in both windows.
+// SA05c: a script drives another component's prop (`testDriver` -> the Orbit's distance): the
+//    Orbit section shows "Driven by script" and the effective distance read-only; Stop restores
+//    the authored value; Keep after Stop bakes the effective one.
 import type { Page } from '@playwright/test';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook'; // Window.__renderRiffStage3 typing
@@ -366,4 +369,96 @@ test('Keep after Stop: a script-driven position and an edited colour are written
   // one undo step brings both back
   await editor.keyboard.press('ControlOrMeta+z');
   await expect.poll(authored, { timeout: 10_000 }).toEqual(start);
+});
+
+// SA05c (decision 0022 C, 0023): a script drives ANOTHER component's prop through the override
+// patch. `testDriver` writes its `distance` into the Orbit on its entity (getComponent(e, Orbit)
+// .props.distance); the Orbit reads it in the same frame. In Play the Orbit's distance row is
+// "Driven by script", read-only with the effective value; Stop restores the authored value;
+// Keep after Stop bakes the effective value (one undo step).
+const orbited: Entity = {
+  ...cube,
+  id: 'sa05c-cube',
+  name: 'Orbited',
+  transform: { t: [0, 0.5, -8], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  components: [
+    { id: 'dr', type: 'testDriver', data: { distance: 10 } },
+    { id: 'ob', type: 'orbit', data: { target: null, distance: 4, yaw: 0, pitch: 0, lag: 0 } },
+  ],
+};
+
+test("a script drives another component's prop in Play (read-only, effective value); Stop restores it; Keep after Stop bakes it", async ({
+  hook,
+}) => {
+  test.setTimeout(120_000);
+  const { editor } = hook;
+  if (!(await hook.page.evaluate(() => window.__renderRiffStage3 !== undefined)))
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await hook.page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+    timeout: 30_000,
+  });
+  await apply(editor, [{ op: 'add', entities: [orbited] }]);
+  await toLayout(editor, 'production');
+  await activateTab(editor, 'Hierarchy');
+  await editor.getByTestId('hierarchy-row-sa05c-cube').click();
+  // the far end (+z) of the packed mesh box: the orbited cube sits at z = distance in Play
+  // (yaw 0, pitch 0 around the origin); every other cube of this file stays within z < 5
+  const maxZ = () =>
+    hook.page.evaluate(() => {
+      const b = window.__renderRiffStage3!.meshBounds();
+      return b ? +b.max[2]!.toFixed(3) + 0 : null;
+    });
+  const authoredDistance = () =>
+    hook.page.evaluate(
+      () =>
+        window
+          .__renderRiffTest!.scene!.state()
+          ?.scene.entities.find((e) => e.id === 'sa05c-cube')
+          ?.components.find((c) => c.id === 'ob')?.data['distance'] ?? null,
+    );
+  const section = editor.getByTestId('inspector-section-entity-c-orbit');
+  const distance = section.getByTestId('inspector-orbit-distance');
+  const driven = section.getByTestId('inspector-script-driven');
+  await expect(distance).toHaveAttribute('aria-valuenow', '4', { timeout: 10_000 });
+  await expect(distance).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(driven).toHaveCount(0);
+  expect(await maxZ()).toBeLessThan(10);
+
+  // Play: the driver writes 10 into the Orbit; the cube orbits at 10 m; the authored value stays 4
+  await editor.getByTestId('header-play').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(true);
+  await expect.poll(maxZ, { timeout: 15_000 }).toBe(10.5);
+  await expect(driven).toHaveText('distance', { timeout: 10_000 });
+  await expect(distance).toHaveAttribute('aria-disabled', 'true');
+  await expect(distance).toHaveAttribute('aria-valuenow', '10', { timeout: 10_000 });
+  await expect(section.getByTestId('inspector-orbit-yaw')).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  expect(await authoredDistance()).toBe(4);
+
+  // Stop: the patch is gone, the authored distance is back and editable
+  await editor.getByTestId('header-stop').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(false);
+  await expect(driven).toHaveCount(0, { timeout: 10_000 });
+  await expect(distance).toHaveAttribute('aria-valuenow', '4');
+  await expect(distance).not.toHaveAttribute('aria-disabled', 'true');
+  expect(await authoredDistance()).toBe(4);
+  await expect.poll(maxZ, { timeout: 10_000 }).toBeLessThan(10);
+
+  // Play again, Keep after Stop on the driven distance: Stop writes the effective 10
+  await editor.getByTestId('header-play').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(true);
+  await expect(distance).toHaveAttribute('aria-valuenow', '10', { timeout: 15_000 });
+  const keep = section.getByTestId('inspector-keep-orbit-distance');
+  await keep.click();
+  await expect(keep).toHaveAttribute('aria-pressed', 'true');
+  await editor.getByTestId('header-stop').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(false);
+  await expect.poll(authoredDistance, { timeout: 10_000 }).toBe(10);
+  await expect(distance).toHaveAttribute('aria-valuenow', '10');
+  await expect(distance).not.toHaveAttribute('aria-disabled', 'true');
+  // one undo step brings it back
+  await editor.keyboard.press('ControlOrMeta+z');
+  await expect.poll(authoredDistance, { timeout: 10_000 }).toBe(4);
 });
