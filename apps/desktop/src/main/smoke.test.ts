@@ -53,6 +53,26 @@ describe('smoke', () => {
     });
   });
 
+  it('SB04: reports the type definitions check and fails on a problem', async () => {
+    const run = async (problem: string | null) => {
+      const log = vi.fn();
+      const code = await runSmoke({
+        compile: () => Promise.resolve(resp({})),
+        loadDefaultSketch: () => Promise.resolve(''),
+        wasmEntry: 'x',
+        isPackaged: true,
+        log,
+        checkTypes: () => Promise.resolve(problem),
+      });
+      return { code, line: String(log.mock.calls[0]?.[0]) };
+    };
+    expect(await run(null)).toMatchObject({ code: 0, line: expect.stringContaining(' types=ok') });
+    expect(await run('missing')).toMatchObject({
+      code: 1,
+      line: expect.stringContaining(' types=failed(missing)'),
+    });
+  });
+
   it('is opt-in via env', () => {
     expect(isSmokeMode({ RENDER_RIFF_SMOKE: '1' })).toBe(true);
     expect(isSmokeMode({})).toBe(false);

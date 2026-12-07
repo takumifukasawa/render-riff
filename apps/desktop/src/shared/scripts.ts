@@ -137,6 +137,8 @@ export type ScriptsBegin = {
   edits: ScriptEdits;
   /** Strip / syntax / import problems (the files answer with a module that throws them). */
   diagnostics: ScriptDiagnostic[];
+  /** SB04: info lines for the editor's Console (e.g. the `.gitignore` hint), each sent once. */
+  notes?: string[];
 };
 
 /** Valid JS identifier (an export name a shim can re-export with `export const { a } = m`). */

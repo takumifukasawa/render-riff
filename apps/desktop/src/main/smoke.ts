@@ -37,6 +37,11 @@ export interface SmokeDeps {
    * `script=ok|failed`; a problem fails the smoke (the packaged app bundles the lexer).
    */
   checkScript?(): Promise<string | null>;
+  /**
+   * SB04: write the project type definitions from the shipped bundle (a temp project): null =
+   * written, else the problem. Logged as `types=ok|failed`; a problem fails the smoke.
+   */
+  checkTypes?(): Promise<string | null>;
 }
 
 /**
@@ -83,6 +88,11 @@ export async function runSmoke(deps: SmokeDeps): Promise<number> {
     const problem = await deps.checkScript().catch((e: unknown) => String(e));
     ok &&= problem === null;
     templates.push(problem === null ? 'script=ok' : `script=failed(${problem})`);
+  }
+  if (deps.checkTypes) {
+    const problem = await deps.checkTypes().catch((e: unknown) => String(e));
+    ok &&= problem === null;
+    templates.push(problem === null ? 'types=ok' : `types=failed(${problem})`);
   }
   deps.log(
     `[smoke] ok=${String(ok)} wgslLen=${res.result?.wgsl?.length ?? 0} wasmLoads=${res.wasmLoads} ` +

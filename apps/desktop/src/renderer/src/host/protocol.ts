@@ -365,6 +365,8 @@ export type ScriptsStateEvent = {
   changed: boolean;
   components: ScriptComponentSchema[];
   diagnostics: ScriptDiagnostic[];
+  /** SB04: info lines main wants in the Console once (e.g. the `.gitignore` hint). */
+  notes?: string[];
 };
 
 /**

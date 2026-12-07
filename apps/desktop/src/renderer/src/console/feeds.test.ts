@@ -369,6 +369,15 @@ describe('SB02 project scripts in the Console', () => {
       ),
     ).toEqual([expect.objectContaining({ message: 'scripts/a.ts syntax error: x' })]);
   });
+  it('SB04: shows the notes main sent with a newly loaded generation', () => {
+    const note = 'scripts: .render-riff/ holds generated type definitions; add it to .gitignore';
+    expect(scriptsStateEntries(null, state({ notes: [note] }))).toEqual([
+      { level: 'info', source: 'script', message: note },
+    ]);
+    const s = state({ notes: [note] });
+    expect(scriptsStateEntries(s, { ...s, changed: true })).toHaveLength(1); // only "Restart to apply"
+    expect(scriptsStateEntries(s, state({ generation: 2 }))).toEqual([]);
+  });
   it("names a project script's place in a runtime exception", () => {
     expect(
       scriptErrorEntry({

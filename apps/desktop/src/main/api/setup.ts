@@ -12,11 +12,13 @@ import { dirname } from 'node:path';
 import { app, ipcMain, type BrowserWindow } from 'electron';
 import type { AppRole } from '../../shared/app-windows';
 import { API_METHODS } from '../../shared/api/methods';
+import type { ProjectWriteTypesResult } from '../../shared/api/methods-project';
 import { API_VERSION, isApiReply } from '../../shared/api/protocol';
 import { CHANNELS } from '../../shared/channels';
 import { guardedOn } from '../ipc-guard';
 import { registerCaptureHandlers } from './capture-handlers';
 import { registerCommandsHandlers } from './commands-handlers';
+import { registerProjectHandlers } from './project-handlers';
 import { createApiCallLog, registerDocumentHandlers, withApiCallLog } from './document-handlers';
 import { helloResult, registerCoreHandlers, type CoreHandlerDeps } from './core-handlers';
 import {
@@ -56,6 +58,8 @@ export type ExternalApi = {
 export type ExternalApiDeps = {
   live: (role: AppRole) => BrowserWindow | null;
   projectRoot: () => string;
+  /** SB04: rewrite the project's type definitions (`project.writeTypes`). */
+  writeTypes: () => Promise<ProjectWriteTypesResult>;
   log: (line: string) => void;
 };
 
@@ -98,6 +102,7 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
   registerCoreHandlers(router, core);
   registerCommandsHandlers(router);
   registerDocumentHandlers(router);
+  registerProjectHandlers(router, { writeTypes: deps.writeTypes });
   registerCaptureHandlers(router, {
     capturePage: (size) => captureEditorPage(deps.live('editor'), size),
   });

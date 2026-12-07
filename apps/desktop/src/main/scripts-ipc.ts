@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { CHANNELS } from '../shared/channels';
 import { SCRIPT_SCHEME, SCRIPTS_DIR, type ScriptModulesInfo } from '../shared/scripts';
 import { guardedHandle } from './ipc-guard';
+import { syncProjectTypes, takeTypesNotes, type ProjectTypes } from './script-types';
 import {
   beginScripts,
   createScriptServer,
@@ -102,6 +103,7 @@ export function installScripts(
   root: () => string,
   output: () => BrowserWindow | null,
   log: (line: string) => void,
+  types?: ProjectTypes,
 ): { server: ScriptServer; dispose: () => void } {
   const server = createScriptServer(root);
   protocol.handle(SCRIPT_SCHEME, (req) => {
@@ -113,7 +115,12 @@ export function installScripts(
     ipcMain,
     CHANNELS.scriptsBegin,
     async (_e, modules: unknown) => {
-      const b = await beginScripts(server, cleanModulesInfo(modules));
+      const info = cleanModulesInfo(modules);
+      // SB04: the enabled modules decide which `.d.ts` exist (rewritten when the set changed)
+      if (types) await syncProjectTypes(types, Object.keys(info.active));
+      const b = await beginScripts(server, info);
+      const notes = types ? takeTypesNotes(types) : [];
+      if (notes.length > 0) b.notes = notes;
       for (const d of b.diagnostics)
         log(`[scripts] ${d.file}:${d.line ?? '?'}:${d.col ?? '?'} ${d.message}`);
       return b;

@@ -4,6 +4,11 @@ import { dirname, join } from 'node:path';
 import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  createProjectTypes,
+  refreshProjectTypes,
+  syncProjectTypes,
+  takeTypesNotes,
+  smokeTypes,
   GITIGNORE_HINT,
   gitignoreHint,
   projectTsconfigText,
@@ -88,6 +93,59 @@ describe('writeProjectTypes', () => {
     await expect(
       writeProjectTypes({ root, sourceDir: join(root, 'nope'), active: [] }),
     ).rejects.toThrow(/script types/);
+  });
+});
+
+describe('the app writer (project open, module changes, project.writeTypes)', () => {
+  const make = (log: string[] = []) =>
+    createProjectTypes({
+      root: () => root,
+      sourceDir: () => sourceDir,
+      defaultActive: () => ['render-riff/vfx'],
+      log: (l) => log.push(l),
+    });
+
+  it('writes the default modules, keeps the .gitignore hint for the Console once', async () => {
+    const p = make();
+    const r = await refreshProjectTypes(p);
+    expect(r.modules).toEqual(['render-riff/vfx']);
+    expect(r.gitignoreHint).toBe(GITIGNORE_HINT);
+    expect(takeTypesNotes(p)).toEqual([GITIGNORE_HINT]);
+    await refreshProjectTypes(p);
+    expect(takeTypesNotes(p)).toEqual([]);
+    expect((await refreshProjectTypes(p)).gitignoreHint).toBe(GITIGNORE_HINT); // the API still says it
+  });
+
+  it('is quiet when .gitignore already ignores .render-riff', async () => {
+    put('.gitignore', '.render-riff/\n');
+    const p = make();
+    expect((await refreshProjectTypes(p)).gitignoreHint).toBeNull();
+    expect(takeTypesNotes(p)).toEqual([]);
+  });
+
+  it('rewrites only when the set of enabled modules changed; a failure is logged, not thrown', async () => {
+    const log: string[] = [];
+    const p = make(log);
+    await refreshProjectTypes(p);
+    rmSync(join(root, TYPES_DIR, 'modules', 'vfx.d.ts'));
+    await syncProjectTypes(p, ['render-riff', 'render-riff/vfx']); // same set (the core is implied)
+    expect(existsSync(join(root, TYPES_DIR, 'modules', 'vfx.d.ts'))).toBe(false);
+    await syncProjectTypes(p, ['render-riff']);
+    await syncProjectTypes(p, ['render-riff', 'render-riff/vfx']);
+    expect(existsSync(join(root, TYPES_DIR, 'modules', 'vfx.d.ts'))).toBe(true);
+    const broken = createProjectTypes({
+      root: () => root,
+      sourceDir: () => join(root, 'nope'),
+      defaultActive: () => [],
+      log: (l) => log.push(l),
+    });
+    await expect(syncProjectTypes(broken, [])).resolves.toBeUndefined();
+    expect(log.join('\n')).toMatch(/could not write the type definitions/);
+  });
+
+  it('smokeTypes passes on the shipped bundle and names a missing one', async () => {
+    expect(await smokeTypes(sourceDir, ['render-riff/vfx'])).toBeNull();
+    await expect(smokeTypes(join(root, 'nope'), [])).rejects.toThrow(/script types/);
   });
 });
 

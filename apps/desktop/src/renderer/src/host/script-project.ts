@@ -81,6 +81,7 @@ export function scriptsStateOf(load: ScriptLoad): ScriptsStateEvent {
       props: propsMeta(c.def),
     })),
     diagnostics: load.diagnostics,
+    notes: load.notes,
   };
 }
 

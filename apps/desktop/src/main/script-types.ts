@@ -12,7 +12,18 @@
  * Plain Node, no Electron; plain data + functions.
  */
 import { readFileSync } from 'node:fs';
-import { mkdir, readdir, readFile, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  rmdir,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 /** Where the types go, relative to the project root. */
@@ -125,9 +136,7 @@ async function bundleFiles(
     if (f.startsWith('core/')) files.set(f, await readFile(join(sourceDir, f), 'utf8'));
   const modules: string[] = [];
   const skipped: string[] = [];
-  const names = [...new Set(active)].filter(
-    (n) => n !== CORE_MODULE_NAME && n !== PROJECT_MODULE_NAME,
-  );
+  const names = moduleSet(active);
   for (const name of names) {
     const rel = name.startsWith(MODULE_PREFIX)
       ? `modules/${name.slice(MODULE_PREFIX.length)}.d.ts`
@@ -139,6 +148,10 @@ async function bundleFiles(
   }
   return { files, modules, skipped };
 }
+
+/** The module names that decide which `.d.ts` exist (not the core / project): sorted, unique. */
+const moduleSet = (names: readonly string[]): string[] =>
+  [...new Set(names)].filter((n) => n !== CORE_MODULE_NAME && n !== PROJECT_MODULE_NAME).sort();
 
 /** Writes the types folder (only the files that changed; stale ones go) and the tsconfig. */
 export async function writeProjectTypes(o: WriteTypesOptions): Promise<TypesWriteResult> {
@@ -173,4 +186,95 @@ export async function writeProjectTypes(o: WriteTypesOptions): Promise<TypesWrit
     if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
   }
   return { dir, modules, skipped, files: await listFiles(dir), tsconfig };
+}
+
+// --- the app's one writer (project open, module changes, `project.writeTypes`) -----------------
+
+export type ProjectTypesDeps = {
+  root: () => string;
+  /** The generated bundle (dev: `apps/desktop/resources/script-types`; packaged: a resource). */
+  sourceDir: () => string;
+  /** The enabled modules before the output window has said (the app's always-on ones). */
+  defaultActive: () => readonly string[];
+  log: (line: string) => void;
+};
+
+export type ProjectTypes = {
+  readonly deps: ProjectTypesDeps;
+  /** The module set the folder was last written for (null: never). */
+  active: string[] | null;
+  /** The `.gitignore` hint was shown once already. */
+  hinted: boolean;
+  /** Lines for the editor's Console not delivered yet (`scripts:begin` carries them). */
+  notes: string[];
+};
+
+export type ProjectTypesResult = TypesWriteResult & {
+  /** Set while `.gitignore` does not ignore `.render-riff` (the call does not touch it). */
+  gitignoreHint: string | null;
+};
+
+export function createProjectTypes(deps: ProjectTypesDeps): ProjectTypes {
+  return { deps, active: null, hinted: false, notes: [] };
+}
+
+/**
+ * Writes the project's types for `active` (default: the last set, else the app's always-on
+ * modules). The first time `.gitignore` lacks `.render-riff` a Console line is queued (once).
+ */
+export async function refreshProjectTypes(
+  p: ProjectTypes,
+  active: readonly string[] = p.active ?? p.deps.defaultActive(),
+): Promise<ProjectTypesResult> {
+  const root = p.deps.root();
+  const r = await writeProjectTypes({ root, sourceDir: p.deps.sourceDir(), active });
+  p.active = moduleSet(active);
+  if (r.skipped.length > 0)
+    p.deps.log(`[scripts] no type definitions for module(s): ${r.skipped.join(', ')}`);
+  const hint = gitignoreHint(root);
+  if (hint !== null && !p.hinted) {
+    p.hinted = true;
+    p.notes.push(hint);
+  }
+  return { ...r, gitignoreHint: hint };
+}
+
+/**
+ * The output window loaded scripts with `active` modules on: rewrite the types when that set
+ * changed since the last write (a module was switched on / off). Never throws (a failed write is
+ * logged; the load goes on).
+ */
+export async function syncProjectTypes(p: ProjectTypes, active: readonly string[]): Promise<void> {
+  const next = moduleSet(active);
+  if (p.active !== null && next.join('\n') === p.active.join('\n')) return;
+  try {
+    await refreshProjectTypes(p, active);
+  } catch (e) {
+    p.deps.log(`[scripts] could not write the type definitions: ${String(e)}`);
+  }
+}
+
+/** The queued Console lines (each is delivered once). */
+export function takeTypesNotes(p: ProjectTypes): string[] {
+  return p.notes.splice(0);
+}
+
+/**
+ * `RENDER_RIFF_SMOKE`: writes the types of the always-on modules into a temp project from the
+ * bundle this build ships. Null = as expected, else the problem.
+ */
+export async function smokeTypes(
+  sourceDir: string,
+  active: readonly string[],
+): Promise<string | null> {
+  const root = await mkdtemp(join(tmpdir(), 'rr-types-smoke-'));
+  try {
+    const r = await writeProjectTypes({ root, sourceDir, active });
+    if (r.tsconfig !== 'created') return 'no tsconfig.json written';
+    if (!r.files.includes('core/index.d.ts')) return 'core/index.d.ts missing';
+    if (r.skipped.length > 0) return `no types for ${r.skipped.join(', ')}`;
+    return null;
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 }

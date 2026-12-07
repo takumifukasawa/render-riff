@@ -50,6 +50,8 @@ import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
 import { installSpikeOneEngine, isSpikeOneEngine } from './spike-one-engine';
 import { installScripts, registerScriptScheme } from './scripts-ipc';
 import { smokeScript } from './script-transform';
+import { createProjectTypes, refreshProjectTypes, smokeTypes } from './script-types';
+import { activeModules, createBuiltinModuleRegistry } from '@render-riff/scene';
 import { apiEndpointEnabled } from './api/enable';
 import { setupExternalApi, type ExternalApi } from './api/setup';
 import {
@@ -60,6 +62,16 @@ import {
   windowOptionsFor,
   editorFrameOptions,
 } from './window-options';
+
+/** SB04: the generated `.d.ts` bundle (dev / e2e: `apps/desktop/resources`; packaged: a resource). */
+function scriptTypesSourceDir(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, 'script-types')
+    : join(import.meta.dirname, '..', '..', 'resources', 'script-types');
+}
+/** The modules that are on before the output window says (the always-on ones). */
+const defaultActiveModules = (): string[] =>
+  activeModules(createBuiltinModuleRegistry()).map((m) => m.name);
 
 let placer: OutputPlacer | null = null;
 // SB02 (decision 0022 E): the project scripts scheme must be registered before ready
@@ -369,6 +381,8 @@ void app.whenReady().then(() => {
       apiEndpoint: apiEndpointEnabled(process.env, process.argv, app.isPackaged),
       // SB02: the project scripts loader's main side works in this build (lexer bundled)
       checkScript: smokeScript,
+      // SB04: the shipped type definitions can be written into a project
+      checkTypes: () => smokeTypes(scriptTypesSourceDir(), defaultActiveModules()),
     })
       .catch((e: unknown) => {
         console.log(`[smoke] ok=false error=${String(e)}`);
@@ -384,13 +398,30 @@ void app.whenReady().then(() => {
   recentChanged(); // RV01: the menu's Open Recent fills in once the folders are probed
   installMidiPermission(session.defaultSession, process.env['ELECTRON_RENDERER_URL']);
   capture = setupCapture();
+  // SB04: the project's type definitions (`.render-riff/types`, tsconfig.json): written on open,
+  // when the enabled modules change (`scripts:begin`) and by `project.writeTypes`
+  const projectTypes = createProjectTypes({
+    root: projectRoot,
+    sourceDir: scriptTypesSourceDir,
+    defaultActive: defaultActiveModules,
+    log: (l) => console.log(l),
+  });
+  void refreshProjectTypes(projectTypes).catch((e: unknown) =>
+    console.log(`[scripts] could not write the type definitions: ${String(e)}`),
+  );
   // AI01: before the windows, so their `api:ready` is heard
-  externalApi = setupExternalApi({ live, projectRoot, log: (l) => console.log(l) });
+  externalApi = setupExternalApi({
+    live,
+    projectRoot,
+    writeTypes: () => refreshProjectTypes(projectTypes),
+    log: (l) => console.log(l),
+  });
   // SB02: the project's scripts/** served to the output window over rr-script:
   installScripts(
     projectRoot,
     () => live('output'),
     (l) => console.log(l),
+    projectTypes,
   );
   createWindows();
   // macOS: clicking the Dock icon brings back a closed editor / output window

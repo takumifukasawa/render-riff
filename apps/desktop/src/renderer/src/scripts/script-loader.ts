@@ -50,6 +50,8 @@ export type ScriptLoad = {
   files: string[];
   components: LoadedComponent[];
   diagnostics: ScriptDiagnostic[];
+  /** SB04: info lines for the Console (from main, each sent once). */
+  notes: string[];
 };
 
 export type ScriptLoaderDeps = {
@@ -145,7 +147,7 @@ export async function loadScripts(l: ScriptLoader): Promise<ScriptLoad> {
       });
     else components.push(c);
   }
-  return { gen: begin.gen, files: begin.files, components, diagnostics };
+  return { gen: begin.gen, files: begin.files, components, diagnostics, notes: begin.notes ?? [] };
 }
 
 /** The `project` module of the registry becomes `load`'s components. */

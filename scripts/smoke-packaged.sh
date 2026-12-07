@@ -69,4 +69,7 @@ echo "$LINE" | grep -q ' api=off' || { echo "packaged app would open the externa
 # es-module-lexer) transformed a script the way main serves one (main/script-transform.ts smokeScript).
 # The output window's import over rr-script: needs a window: the e2e (e2e/project-scripts.spec.ts) covers it.
 echo "$LINE" | grep -q ' script=ok' || { echo "packaged app could not transform a project script (expected script=ok). full log:"; cat "$LOG"; exit 1; }
+# SB04 (decision 0022 E): the type definitions the app writes into a project (.render-riff/types, from
+# the script-types resource) can be written from this build.
+echo "$LINE" | grep -q ' types=ok' || { echo "packaged app could not write the project type definitions (expected types=ok). full log:"; cat "$LOG"; exit 1; }
 echo "smoke-packaged: OK"

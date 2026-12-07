@@ -224,6 +224,8 @@ export function scriptsStateEntries(
         source: 'script',
         message: `${d.file}${d.line !== null ? `:${d.line}` : ''}${d.col !== null ? `:${d.col}` : ''} ${d.message}`,
       });
+  if (loaded)
+    for (const message of next.notes ?? []) out.push({ level: 'info', source: 'script', message });
   if (next.changed && !prev?.changed)
     out.push({
       level: 'info',
