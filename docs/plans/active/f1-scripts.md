@@ -1,7 +1,7 @@
 # F1 Scripts
 
 - Started: 2026-12-06
-- State: designed (decision 0022 adopted 2026-12-06); next: slice A
+- State: slice A done 2026-12-07 (SA01-SA08, SA04b / SA05b / SA05c, final review fixes RV01 / RV02; decisions 0022, 0023); next: slice B
 - Related: decisions/0022 (the design), plans/active/stage5-roadmap.md (F1, F2, F5, X1, X2), decisions 0011 #12 (time), 0014 (layers, ops), 0015 (components, extensions, P404 Play / Stop), 0021 (AI API)
 
 ## Goal
@@ -28,7 +28,7 @@ Slice A: foundation, no user code
 |---|---|---|---|
 | SA01 | Scene v5: components as a list `[{id, type, data}]`, migration v4 -> v5, validation, ops address list items by id; editor (inspector, hierarchy, Add menu), API schema follow | done (0c78e04) | `ops.ts` `set` replaces array elements only (Fable): add id addressing |
 | SA02 | `defineComponent` / `defineModule` + module registry (enabled state, dependencies) in `packages/scene`, replacing `behaviour.ts`; props schema builders (`number()`, `ref()`, ...), `events` reserved | done (e497d29) | pure + unit tests |
-| SA03 | Runner: stages, systems with `order`, frame order of 0022 B on `HostFrame` (`time`, `dt`, `steps`, `fixedDt`); `ctx.time / dt / fixedDt / timeline.time`, seeded `ctx.random` reset by Restart; per-instance exception isolation; Play only | todo | timeline stages are no-ops until F2; done (84c1ea9) |
+| SA03 | Runner: stages, systems with `order`, frame order of 0022 B on `HostFrame` (`time`, `dt`, `steps`, `fixedDt`); `ctx.time / dt / fixedDt / timeline.time`, seeded `ctx.random` reset by Restart; per-instance exception isolation; Play only | timeline stages are no-ops until F2; done (84c1ea9) |
 | SA04 | Override patch (`effective = authored ⊕ patch` in `packages/scene`), per-frame effective values for transforms and actor data (mesh / light / SDF, today only cameras), cleared on Stop / Restart; inspector "Driven by script" + ghost; script wins over a Play gizmo drag | done (6309eb1), look check OK (2026-12-07) | |
 | SA04b | Decision 0023: in Play no ghost; gizmo / picking / outline on the effective pose; gizmo handles of script-driven fields disabled; inspector shows driven fields read-only with effective values, one "Driven by script" label | done (728b639), look check OK (2026-12-07) | from the SA04 look check |
 | SA05 | Access API: `getComponent / getComponents / findEntity / getChildren`, `ref()` resolution, Animatable props read every frame | done (b22de8d) | |
@@ -92,6 +92,7 @@ Slice D: spawn (decided after A-C are tried)
 - 2026-12-07: SA07 look check OK; Restart baking kept values like Stop is OK (user). The user wants scripts to write other components' props (0022 C changed) -> SA05c before SA08.
 - 2026-12-07: SA05c done (415ca7e..5dc80cb): component props in the override patch, writable `ComponentHandle`s, own `self.props` refused, driven props in the inspector / API refusal / Keep. Limits: Keep skips props of USER script components (the editor shows them Missing until slice B registers project types in the editor); a `scene.apply` path that picks a component by integer index is not refused (final review).
 - 2026-12-07: SA08 done (df169b2): `scene.get {layer: live}` from the output (`scripts.view(sceneMirror).scene`), `afterSeq` waits as `runtime`, e2e `api-live.spec.ts`. All slice A tasks done; next `--full` and the final review.
+- 2026-12-07: final review: `--full` pass=24 fail=0 at 4a76789; 4 reviewers (spec / concurrency / authz / completeness) -> RV01 (ce738e9: reserved ids, registry-checked script writes, no script `data.enabled`, Missing whole-item set limited, reserved hook warning) and RV02 (ecbb3de: index-addressed refusal, Keep flush / prefix keeps / resend on relink, editor caches cleared when Play ends, Post Process Volume on the effective scene, `diagnostics.get` stage `Script`, docs and "type not loaded" wording). Accepted limits: the API refusal can miss a set in the same frame as a script's first write; Keep on user script props and script error file / line wait for slice B. Open: own `self.props` writes (refused now), nested post fields from scripts.
 - 2026-12-07: SA06 done: `packages/scene/src/core-components.ts` (`Orbit`, `Follow`, `lateUpdate`, state per instance in a WeakMap, exported by the core module `render-riff`), `pose.ts` (double-precision pose math), `ctx.worldMatrix(e)` (effective world matrix now; runner option `externalWorld` = the iPhone capture pose, fed by the engine service from `Stage3Runtime.capturePose()`). `scene-cameras.ts` keeps only capture driving, the blend and the Game view mouse input (it reads the EFFECTIVE scene, so the script-written pose is the camera pose). The C403 ghost driver is only `capture` now (iPhone Camera, until slice C). Known differences: a disabled Orbit / Follow keeps its last pose (0022 B disabled-keeps-writes; it used to return to the authored pose); a mover whose target is moved by a later mover (scene order) sees it a frame late; poses go through the scene's float32 world matrices (about 1e-7).
 
 ## Open questions
