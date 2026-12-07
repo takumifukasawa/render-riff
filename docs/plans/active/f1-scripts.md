@@ -34,7 +34,8 @@ Slice A: foundation, no user code
 | SA05 | Access API: `getComponent / getComponents / findEntity / getChildren`, `ref()` resolution, Animatable props read every frame | done (b22de8d) | |
 | SA05b | Component enabled toggle in the inspector header (Unity / UE style): Edit saves `data.enabled`, Play edits drop on Stop; the runner already honours it | done (32085bd) | user 2026-12-07 |
 | SA06 | Orbit / Follow rewritten with `defineComponent` on the runner; hand-written code leaves `scene-cameras.ts` | done (4240e63) | e2e for Orbit / Follow unchanged except the C403 ghost (0023) |
-| SA07 | "Keep this value": choose values during Play, written to the authored scene on Stop (command + inspector action + API) | done (b91a4b2), look check pending | |
+| SA07 | "Keep this value": choose values during Play, written to the authored scene on Stop (command + inspector action + API) | done (b91a4b2), look check OK (2026-12-07) | |
+| SA05c | Scripts write other components' props: the override patch covers `components[id].data[key]`, writes through `getComponent` results, inspector "Driven by script" / read-only for driven props, API refusal, Keep after Stop bakes them | todo | user 2026-12-07; before SA08 so `live` includes props |
 | SA08 | API: `scene.get {layer: 'live'}` | todo | |
 
 Slice B: user scripts
@@ -88,6 +89,7 @@ Slice D: spawn (decided after A-C are tried)
 - 2026-12-07: SA05 done (e37bac0..b22de8d): access API on `ctx` (`getComponent` / `getComponents` / `findEntity` / `getChildren`), entity views write the override patch, props frozen; `scene.apply` refuses Play-time sets of driven fields (`data.refusal: script-driven`). Its check passed the full e2e with the external display still attached, so the morning's pixel failures were transient (no unplug needed).
 - 2026-12-07: SA05b done (15c155e..32085bd): an Enabled toggle heads every component section (also Missing ones; `ops.ts` allows only `['components', id, 'data', 'enabled']` on a Missing component), undoable in Edit, dropped on Stop in Play.
 - 2026-12-07: SA06 done (11265c6..4240e63, see the entry above). SA07 done (ec5bf1b..b91a4b2): Keep after Stop marks in the editor store, baked on Stop / Restart as one undo step (driven fields bake the effective value at Stop), inspector Keep button, command `scene.keepAfterStop`, API `scene.keep`. Look check pending.
+- 2026-12-07: SA07 look check OK; Restart baking kept values like Stop is OK (user). The user wants scripts to write other components' props (0022 C changed) -> SA05c before SA08.
 - 2026-12-07: SA06 done: `packages/scene/src/core-components.ts` (`Orbit`, `Follow`, `lateUpdate`, state per instance in a WeakMap, exported by the core module `render-riff`), `pose.ts` (double-precision pose math), `ctx.worldMatrix(e)` (effective world matrix now; runner option `externalWorld` = the iPhone capture pose, fed by the engine service from `Stage3Runtime.capturePose()`). `scene-cameras.ts` keeps only capture driving, the blend and the Game view mouse input (it reads the EFFECTIVE scene, so the script-written pose is the camera pose). The C403 ghost driver is only `capture` now (iPhone Camera, until slice C). Known differences: a disabled Orbit / Follow keeps its last pose (0022 B disabled-keeps-writes; it used to return to the authored pose); a mover whose target is moved by a later mover (scene order) sees it a frame late; poses go through the scene's float32 world matrices (about 1e-7).
 
 ## Open questions
