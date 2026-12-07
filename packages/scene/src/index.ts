@@ -8,6 +8,7 @@ export * from './core-components';
 export * from './modules';
 export * from './runner';
 export * from './override';
+export * from './keep';
 export * from './validate';
 export * from './ops';
 export * from './history';
