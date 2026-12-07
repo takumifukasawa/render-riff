@@ -2,7 +2,8 @@
 # Packaged-app smoke (T11, spec acceptance 8): build the unsigned arm64 .app (dir target),
 # launch its binary in background mode with RENDER_RIFF_SMOKE=1 (compiles through the real
 # utility process using the WASM under Resources/: the default sketch, then the default surface()
-# and SDF map(p) templates; checks the shipped sample project (RV01); then quit) and assert ok=true.
+# and SDF map(p) templates; checks the shipped sample project (RV01); transforms a project script
+# the way the scripts loader's main side serves it (SB02); then quit) and assert ok=true.
 # Uses a throwaway userData dir so the user's real sketches are never touched.
 # Never uses `open`: the binary is run directly with RENDER_RIFF_BACKGROUND=1, and from an APFS
 # clone of the built .app whose Info.plist has LSUIElement=true (re-signed ad-hoc), so macOS
@@ -64,4 +65,8 @@ test -f "$APP/Contents/Resources/sample-project/project.json" || { echo "Resourc
 echo "$LINE" | grep -q ' sample=ok' || { echo "packaged app found no usable sample project. full log:"; cat "$LOG"; exit 1; }
 # R702 (S6, 0021 G): the external API endpoint is off in the packaged app unless env / switch asks
 echo "$LINE" | grep -q ' api=off' || { echo "packaged app would open the external API endpoint by default (expected api=off). full log:"; cat "$LOG"; exit 1; }
+# SB02 (decision 0022 E): the project scripts loader's main side (stripTypeScriptTypes + the bundled
+# es-module-lexer) transformed a script the way main serves one (main/script-transform.ts smokeScript).
+# The output window's import over rr-script: needs a window: the e2e (e2e/project-scripts.spec.ts) covers it.
+echo "$LINE" | grep -q ' script=ok' || { echo "packaged app could not transform a project script (expected script=ok). full log:"; cat "$LOG"; exit 1; }
 echo "smoke-packaged: OK"

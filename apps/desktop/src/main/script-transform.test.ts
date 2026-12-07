@@ -5,6 +5,7 @@ import {
   lexerReady,
   positionOf,
   resolveSpecifier,
+  smokeScript,
   stripErrorPosition,
   transformScript,
   type TransformContext,
@@ -161,5 +162,11 @@ describe('errorModule', () => {
     expect(err).toBeInstanceOf(SyntaxError);
     expect(err.message).toBe('scripts/a.ts:2:3 bad');
     expect(err.rrScript).toEqual({ file: 'scripts/a.ts', line: 2, col: 3, message: 'bad' });
+  });
+});
+
+describe('smokeScript (the packaged smoke)', () => {
+  it('passes in this build', async () => {
+    expect(await smokeScript()).toBeNull();
   });
 });

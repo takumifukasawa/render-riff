@@ -31,6 +31,12 @@ export interface SmokeDeps {
    * makes at startup). Logged as `api=on|off`; the packaged smoke asserts `api=off` by default.
    */
   apiEndpoint?: boolean;
+  /**
+   * SB02: transform one built-in project script through the loader's main side (strip types,
+   * es-module-lexer rewrite): null = served as expected, else the problem. Logged as
+   * `script=ok|failed`; a problem fails the smoke (the packaged app bundles the lexer).
+   */
+  checkScript?(): Promise<string | null>;
 }
 
 /**
@@ -73,6 +79,11 @@ export async function runSmoke(deps: SmokeDeps): Promise<number> {
     templates.push(problem === null ? 'sample=ok' : `sample=missing(${problem})`);
   }
   if (deps.apiEndpoint !== undefined) templates.push(`api=${deps.apiEndpoint ? 'on' : 'off'}`);
+  if (deps.checkScript) {
+    const problem = await deps.checkScript().catch((e: unknown) => String(e));
+    ok &&= problem === null;
+    templates.push(problem === null ? 'script=ok' : `script=failed(${problem})`);
+  }
   deps.log(
     `[smoke] ok=${String(ok)} wgslLen=${res.result?.wgsl?.length ?? 0} wasmLoads=${res.wasmLoads} ` +
       `hostError=${String(res.hostError)} packaged=${String(deps.isPackaged)} wasm=${deps.wasmEntry} ` +

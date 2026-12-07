@@ -49,6 +49,7 @@ import type { RecentProject } from '../shared/project-switch';
 import { loadPlaySettings, registerPlaySettingsIpc } from './play-settings-ipc';
 import { installSpikeOneEngine, isSpikeOneEngine } from './spike-one-engine';
 import { installScripts, registerScriptScheme } from './scripts-ipc';
+import { smokeScript } from './script-transform';
 import { apiEndpointEnabled } from './api/enable';
 import { setupExternalApi, type ExternalApi } from './api/setup';
 import {
@@ -366,6 +367,8 @@ void app.whenReady().then(() => {
       checkSampleProject: () => checkSampleProjectDir(sampleDir()),
       // R702: the packaged app must not open the endpoint unless asked
       apiEndpoint: apiEndpointEnabled(process.env, process.argv, app.isPackaged),
+      // SB02: the project scripts loader's main side works in this build (lexer bundled)
+      checkScript: smokeScript,
     })
       .catch((e: unknown) => {
         console.log(`[smoke] ok=false error=${String(e)}`);

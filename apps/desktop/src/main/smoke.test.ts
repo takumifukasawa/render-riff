@@ -33,6 +33,26 @@ describe('smoke', () => {
     expect(await run(true)).toContain(' api=on');
   });
 
+  it('SB02: reports the project script check and fails on a problem', async () => {
+    const run = async (problem: string | null) => {
+      const log = vi.fn();
+      const code = await runSmoke({
+        compile: () => Promise.resolve(resp({})),
+        loadDefaultSketch: () => Promise.resolve(''),
+        wasmEntry: 'x',
+        isPackaged: true,
+        log,
+        checkScript: () => Promise.resolve(problem),
+      });
+      return { code, line: String(log.mock.calls[0]?.[0]) };
+    };
+    expect(await run(null)).toMatchObject({ code: 0, line: expect.stringContaining(' script=ok') });
+    expect(await run('no lexer')).toMatchObject({
+      code: 1,
+      line: expect.stringContaining(' script=failed(no lexer)'),
+    });
+  });
+
   it('is opt-in via env', () => {
     expect(isSmokeMode({ RENDER_RIFF_SMOKE: '1' })).toBe(true);
     expect(isSmokeMode({})).toBe(false);

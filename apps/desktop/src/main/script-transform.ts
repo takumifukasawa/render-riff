@@ -186,3 +186,29 @@ export function transformScript(
   if (problems.length > 0) return fail(problems);
   return { code: out + code.slice(last), edits, problems };
 }
+
+/** The script the packaged smoke transforms (`smokeScript`). */
+const SMOKE_SCRIPT = [
+  "import { defineComponent, prop, type Props } from 'render-riff';",
+  "import { K } from './util';",
+  'export const Spin = defineComponent({ id: "spin", props: { speed: prop.number() } });',
+  'const n: number = K;',
+  '',
+].join('\n');
+
+/**
+ * SB02, `RENDER_RIFF_SMOKE`: one built-in script through strip + lexer + rewrite, the way main
+ * serves a project script. Null = as expected, else the problem.
+ */
+export async function smokeScript(): Promise<string | null> {
+  await lexerReady;
+  const t = transformScript('scripts/spin.ts', SMOKE_SCRIPT, {
+    files: new Set(['scripts/spin.ts', 'scripts/util.ts']),
+    modules: { active: { 'render-riff': ['defineComponent', 'prop'] }, inactive: [] },
+  });
+  if (t.problems.length > 0) return t.problems[0]!.message;
+  if (!t.code.includes("from 'rr-script://api/render-riff.js'") || !t.code.includes("'./util.ts'"))
+    return 'specifiers not rewritten';
+  if (t.code.includes(': number')) return 'types not stripped';
+  return null;
+}
