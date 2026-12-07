@@ -40,7 +40,7 @@ Facts that shaped the decision:
 ### C. Access and writes
 - `getComponent(e, Spin)` / `getComponents(e, Spin)`: the imported definition is the key, so the result type is inferred and a missing file / wrong name / wrong prop type is a plain TS error in VS Code. String type ids only as an untyped escape hatch. `findEntity(name)` (helper), `getChildren(e)`.
 - Props `ref(Entity)` / `ref(<component>)`: picked in the inspector (filtered to entities having that component); the script gets the component directly.
-- Writes go to an output-local **override patch** (`effective = authored ⊕ patch`, a `packages/scene` function shared by the renderer, the API and X1 players); Stop / Restart drop it. A script write wins over a Play-time gizmo drag (ghost + "Driven by script").
+- Writes go to an output-local **override patch** (`effective = authored ⊕ patch`, a `packages/scene` function shared by the renderer, the API and X1 players); Stop / Restart drop it. During Play a script-driven value is read-only: inspector "Driven by script" with the effective value, its gizmo handle disabled, no ghost (changed by 0023).
 - **Keep this value**: Play edits are dropped on Stop by default; chosen values (props or anything else) can be baked into the scene.
 - Props are read every frame (an inspector edit takes effect while running) and are Animatable (params-bindable; F2 timeline tracks write them by name).
 - Actions that data cannot express are module functions (`burst(vfx, n)`).
