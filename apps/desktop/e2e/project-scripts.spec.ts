@@ -463,3 +463,112 @@ test('prop controls follow the definition (slider = one undo step); a changed sc
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// SB06 (decision 0022 E): a hook exception of a project script has file / line / col in
+// diagnostics.get and the Console; `scripts.status` says where the scripts stand; Open in editor
+// (the inspector's button and the Console line's) hands the script's path to main, which in e2e
+// builds records it (`__renderRiffScriptOpened`) instead of opening an app.
+test('script diagnostics: exception place, scripts.status, Open in editor', async () => {
+  test.setTimeout(240_000);
+  const root = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sb06-')));
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  writeFileSync(join(root, 'scripts', 'boom.ts'), BOOM);
+  writeFileSync(join(root, 'scripts', 'util.ts'), 'export const K: number = 2;\n');
+  const dir = mkdtempSync(join(tmpdir(), 'rr-e2e-sb06-api-'));
+  const launched = await launchApp({
+    sketchRoot: root,
+    env: { RENDER_RIFF_API_ENDPOINT: '1', RENDER_RIFF_API: dir },
+  });
+  const { hook } = launched;
+  const { editor } = hook;
+  const pid = hook.app.process().pid!;
+  await expect.poll(() => readdirSync(dir), { timeout: 30_000 }).toContain(`${pid}.json`);
+  const inst = JSON.parse(readFileSync(discoveryFile(dir, pid), 'utf8')) as ApiInstance;
+  const client = await rawClient(inst.socket);
+  const opened = () =>
+    hook.app.evaluate(
+      () => (globalThis as { __renderRiffScriptOpened?: string[] }).__renderRiffScriptOpened ?? [],
+    );
+  const status = () =>
+    client.result<{
+      hasScripts: boolean;
+      trust: string;
+      gate: { stopped: boolean; reason: string | null; until: string | null };
+      generation: number;
+      loading: boolean;
+      changed: boolean;
+      components: { id: string; file: string }[];
+      diagnostics: { load: number; runtime: number };
+    }>('scripts.status');
+  try {
+    await client.result('rr.hello', { token: inst.token });
+    await expect
+      .poll(async () => (await scriptsState(hook))?.generation ?? 0, { timeout: 30_000 })
+      .toBeGreaterThan(0);
+
+    // before Play: loaded, no problems
+    expect(await status()).toMatchObject({
+      hasScripts: true,
+      trust: 'env', // e2e builds trust every project
+      gate: { stopped: false, reason: null, until: null },
+      loading: false,
+      changed: false,
+      components: [{ id: 'boom', file: 'scripts/boom.ts' }],
+      diagnostics: { load: 0, runtime: 0 },
+    });
+    expect((await status()).generation).toBeGreaterThan(0);
+
+    await expect
+      .poll(() => editor.evaluate(() => window.__renderRiffTest!.scene?.state()?.origin ?? null), {
+        timeout: 30_000,
+      })
+      .toBeTruthy();
+    await editor.evaluate(
+      (o) => window.__renderRiffTest!.scene!.apply!(o as never),
+      [{ op: 'add', entities: [entity('sb06-boom', 'boom')] }],
+    );
+    await toLayout(editor, 'production');
+    await activateTab(editor, 'Hierarchy');
+    await editor.getByTestId('hierarchy-row-sb06-boom').click();
+
+    // Open in editor from the inspector: the script's own path, nothing else
+    await editor.getByTestId('inspector-script-open').click();
+    await expect.poll(opened).toHaveLength(1);
+    expect((await opened())[0]!.endsWith(join('scripts', 'boom.ts'))).toBe(true);
+
+    // Play: the hook throws; diagnostics.get, scripts.status and the Console all say where
+    await editor.getByTestId('header-play').click();
+    const col = BOOM_LINE.indexOf('new Error') + 1;
+    await expect
+      .poll(async () => (await status()).diagnostics.runtime, { timeout: 20_000 })
+      .toBeGreaterThan(0);
+    const diags = (await client.result<{ diagnostics: Diag[] }>('diagnostics.get')).diagnostics;
+    expect(diags).toContainEqual(
+      expect.objectContaining({
+        file: 'scripts/boom.ts',
+        line: 2,
+        col,
+        stage: 'Script',
+        componentType: 'boom',
+      }),
+    );
+    const log = await client.result<{ lines: { message: string; source: string }[] }>(
+      'console.read',
+      {},
+    );
+    expect(log.lines.map((l) => l.message)).toContainEqual(
+      expect.stringContaining(`at scripts/boom.ts:2:${col}`),
+    );
+
+    // Open from the Console line
+    await activateTab(editor, 'Console');
+    await editor.getByTestId('console-line-open').last().click();
+    await expect.poll(opened).toHaveLength(2);
+    expect((await opened())[1]).toBe((await opened())[0]);
+  } finally {
+    client.socket.destroy();
+    await launched.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

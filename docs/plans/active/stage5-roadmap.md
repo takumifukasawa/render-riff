@@ -77,3 +77,4 @@ Filled in per feature by its own plan.
 - Whether the middle layer is a scope item of its own or part of F6.
 - Shader graph: in scope or not (user unsure).
 - F7 front(s): CLI, MCP, terminal panel.
+- VJ features as a plugin (user 2026-12-08, idea): many projects only build a scene and export it, so the live / VJ side (Show layout, panic, MIDI decks, ...) could be an optional plugin. Revisit with the extension toggles (F5 / 0022 D).
