@@ -4,10 +4,22 @@
  * `scene.get`. A refusal is RETURNED as an error (busy / invalid + path / cap) and reported in
  * the Console like any refused edit (scene-refusals.ts).
  */
-import { applySceneOp, sceneOpsShapeProblem, SceneOpError, type SceneOp } from '@render-riff/scene';
-import type { SceneApplyResult, SceneGetResult } from '../../../../shared/api/methods-document';
+import {
+  applySceneOp,
+  sceneOpsShapeProblem,
+  SceneOpError,
+  type KeepMark,
+  type SceneOp,
+} from '@render-riff/scene';
+import type { EngineCommand } from '../../host/protocol';
+import type {
+  SceneApplyResult,
+  SceneGetResult,
+  SceneKeepResult,
+} from '../../../../shared/api/methods-document';
 import { createApiError } from '../../../../shared/api/protocol';
 import { appSceneRegistry } from '../../scene/app-registry';
+import { keepProblem, setKeepAfterStop } from '../../scene/scene-keep';
 import { scriptDrivenOpIndex } from '../../scripts/script-overrides';
 import type { EditorSceneRuntime } from '../../scene/scene-boot';
 import {
@@ -125,4 +137,43 @@ export function sceneApply(
   }
   clearSceneRefusal(store, null);
   return { seq: sync.seq, discardedOnStop: playingEditorScene(store) };
+}
+
+/**
+ * SA07 `scene.keep {id, path, keep?}`: mark (default) or unmark a value to be written to the
+ * authored scene when Play stops (the inspector's "Keep after Stop"; one undo step on Stop).
+ * Play only; the entity and path must exist in the Play scene. Returns the marks now held.
+ */
+export function sceneKeep(
+  rt: EditorSceneRuntime | null,
+  params: unknown,
+  send: (cmd: EngineCommand) => void = () => {},
+): SceneKeepResult {
+  const { store } = loaded(rt);
+  const p = (typeof params === 'object' && params !== null ? params : {}) as Record<
+    string,
+    unknown
+  >;
+  const id = p['id'];
+  if (typeof id !== 'string' || id === '')
+    throw createApiError('invalid', 'id must be a non-empty string', { path: ['id'] });
+  const path = p['path'];
+  if (
+    !Array.isArray(path) ||
+    path.length === 0 ||
+    !path.every((k) => typeof k === 'string' || (typeof k === 'number' && Number.isInteger(k)))
+  )
+    throw createApiError('invalid', 'path must be a non-empty list of keys / indices', {
+      path: ['path'],
+    });
+  const keep = p['keep'];
+  if (keep !== undefined && typeof keep !== 'boolean')
+    throw createApiError('invalid', 'keep must be a boolean', { path: ['keep'] });
+  const mark: KeepMark = { id, path: path as KeepMark['path'] };
+  if (keep !== false) {
+    const problem = keepProblem(store, mark);
+    if (problem) throw createApiError('invalid', problem, { path: ['path'], refusal: 'keep' });
+  }
+  const keeps = setKeepAfterStop(store, mark, keep !== false, send);
+  return { keeps: keeps.map((m) => ({ id: m.id, path: [...m.path] })) };
 }

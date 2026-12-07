@@ -127,6 +127,12 @@ export type EngineCommand =
    * service passes it on to the editor as the `play.request` event (MIDI triggers end there too).
    */
   | { type: 'play.request'; action: PlayRequest }
+  /**
+   * SA07: the script-driven fields marked "Keep after Stop" in the editor (`transform.t|r|s`,
+   * `actor.data.<key>`): a change of one is reported as `script.values` at once, not held back
+   * to the 100 ms interval. The full set each time; ends with Stop / Restart.
+   */
+  | { type: 'script.keep'; fields: { id: string; field: string }[] }
   /** Load a 3D LUT for the grade (`<sketch>/<name>.cube`, under the sketches root); '' clears it. */
   | { type: 'grade.lut'; path: string }
   /** Render resolution preset of every view (decision 0011 #13): reallocates the targets once. */

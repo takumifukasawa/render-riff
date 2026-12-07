@@ -23,16 +23,22 @@
  * inspector field scrub holds its transaction; Cmd is also the gizmo's snap key, so Cmd+Z mid-drag
  * is a real case): the drag stays one undo step and its Escape still restores.
  *
+ * SA07: `scene.keepAfterStop` (args `{id, path, keep?}`): mark a value to be written to the authored
+ * scene on Stop (Play only; scene-keep.ts).
+ *
  * C401: also the camera commands (camera-commands.ts: camera.next / previous / live).
  *
  * AI02 (decision 0021 D): registered at window level by editor-main.tsx (`startSceneEditCommands`)
  * for the page's life, so the external API's `commands.list` does not depend on the open panels.
  */
+import type { KeepMark, ScenePath } from '@render-riff/scene';
 import { registerCommands, type CommandRegistry, type CommandSource } from '../commands/registry';
 import { enumArgSchema, objectArgSchema } from '../commands/args-schema';
 import { appSceneRegistry } from '../scene/app-registry';
 import { startCameraCommands } from './camera-commands';
+import { getEngineClient } from '../host/engine-client';
 import { getEditorScene } from '../scene/scene-boot';
+import { keepProblem, setKeepAfterStop } from '../scene/scene-keep';
 import { isAddPreset } from '../scene/scene-tree';
 import {
   addCube,
@@ -46,6 +52,7 @@ import {
   canRedoEditorScene,
   canUndoEditorScene,
   editorSceneBusy,
+  playingEditorScene,
   redoEditorScene,
   undoEditorScene,
 } from '../scene/scene-store';
@@ -90,6 +97,12 @@ const inSceneEditWithSelection = (_args?: unknown, source?: CommandSource) =>
         typeof document === 'undefined' ? null : document.activeElement,
         selectedAuthored().length > 0,
       ));
+
+/** SA07: the `{id, path, keep?}` args of `scene.keepAfterStop` (shape checked by its schema). */
+const keepArgs = (args: unknown): { mark: KeepMark; keep: boolean } => {
+  const a = (args ?? {}) as { id?: string; path?: ScenePath; keep?: boolean };
+  return { mark: { id: a.id ?? '', path: a.path ?? [] }, keep: a.keep !== false };
+};
 
 const DRAG_REASON = 'Not while a drag or another scene edit is open';
 const SCOPE_REASON =
@@ -202,6 +215,39 @@ export function startSceneEditCommands(reg: CommandRegistry): () => void {
       // the Hierarchy's Add menu: every preset of the app registry (core + extensions)
       args: {
         schema: objectArgSchema('kind', enumArgSchema(appSceneRegistry.presets.map((p) => p.id))),
+      },
+    },
+    {
+      // SA07 (decision 0022 C): the inspector's "Keep after Stop" on a value, as a command
+      id: 'scene.keepAfterStop',
+      title: 'Keep value after Stop',
+      run: (args) => {
+        const s = store();
+        if (!s) return null;
+        const { mark, keep } = keepArgs(args);
+        return { keeps: setKeepAfterStop(s, mark, keep, (c) => void getEngineClient().send(c)) };
+      },
+      enabled: () => {
+        const s = store();
+        return !!s && playingEditorScene(s);
+      },
+      disabledReason: 'Keep after Stop works during Play only',
+      args: {
+        schema: {
+          type: 'object',
+          required: ['id', 'path'],
+          properties: {
+            id: { type: 'string', minLength: 1 },
+            path: { type: 'array', minItems: 1, items: { type: ['string', 'integer'] } },
+            keep: { type: 'boolean' },
+          },
+          additionalProperties: false,
+        },
+        check: (args) => {
+          const s = store();
+          const { mark, keep } = keepArgs(args);
+          return s && keep ? keepProblem(s, mark) : null;
+        },
       },
     },
     {

@@ -25,7 +25,13 @@ describe('document methods in the catalogue (AI03)', () => {
   it('names them, routes scene.get through main and the rest to the editor', () => {
     const by = new Map(API_METHODS.map((m) => [m.name, m.target]));
     expect(by.get('scene.get')).toBe('main');
-    for (const n of ['scene.apply', 'selection.get', 'console.read', 'diagnostics.get'])
+    for (const n of [
+      'scene.apply',
+      'scene.keep',
+      'selection.get',
+      'console.read',
+      'diagnostics.get',
+    ])
       expect(by.get(n)).toBe('editor');
     // the internal window methods are not public
     for (const n of Object.values(DOCUMENT_INTERNAL)) expect(by.has(n)).toBe(false);

@@ -29,7 +29,7 @@ import { createSceneMirror, snapshotSceneMirror } from '../scene/scene-mirror';
 import { apiLog, consoleRead } from './editor/console';
 import { absoluteFile, diagnosticsGet, lineColAt } from './editor/diagnostics';
 import { selectionGet } from './editor/document';
-import { parseSceneApplyParams, sceneApply, sceneGetAuthored } from './editor/scene';
+import { parseSceneApplyParams, sceneApply, sceneGetAuthored, sceneKeep } from './editor/scene';
 import { sceneGetRuntime, appliedSceneSeq } from './output/scene';
 
 const cube = (id: string, extra: Partial<Entity> = {}): Entity => ({
@@ -263,6 +263,68 @@ describe('scene.apply (AI03)', () => {
 
   it('parseSceneApplyParams defaults the label', () => {
     expect(parseSceneApplyParams({ ops: [{ op: 'remove', id: 'a' }] }).label).toBe('API edit');
+  });
+});
+
+describe('scene.keep (SA07)', () => {
+  const setT = (x: number) => ({
+    ops: [{ op: 'set', id: 'a', path: ['transform', 't'], value: [x, 0, 0] }],
+  });
+
+  it('marks a value in Play; Stop writes it as one undo step, other Play edits are dropped', () => {
+    const { rt, store } = make([cube('a'), cube('b')]);
+    const sent: unknown[] = [];
+    beginPlayEditorScene(store);
+    sceneApply(rt, setT(4));
+    sceneApply(rt, {
+      ops: [{ op: 'set', id: 'b', path: ['transform', 't'], value: [7, 0, 0] }],
+    });
+    const r = sceneKeep(rt, { id: 'a', path: ['transform', 't'] }, (c) => void sent.push(c));
+    expect(r.keeps).toEqual([{ id: 'a', path: ['transform', 't'] }]);
+    // a script-driven field is told to the output
+    expect(sent).toEqual([{ type: 'script.keep', fields: [{ id: 'a', field: 'transform.t' }] }]);
+    endPlayEditorScene(store);
+    expect(store.doc.scene.entities[0]!.transform.t).toEqual([4, 0, 0]);
+    expect(store.doc.scene.entities[1]!.transform.t).toEqual([0, 0, 0]);
+    expect(undoEditorScene(store)).toBe(true);
+    expect(store.doc.scene.entities[0]!.transform.t).toEqual([0, 0, 0]);
+  });
+
+  it('keep: false unmarks', () => {
+    const { rt, store } = make();
+    beginPlayEditorScene(store);
+    sceneKeep(rt, { id: 'a', path: ['actor', 'data', 'color'] });
+    expect(sceneKeep(rt, { id: 'a', path: ['actor', 'data', 'color'], keep: false }).keeps).toEqual(
+      [],
+    );
+    sceneApply(rt, {
+      ops: [{ op: 'set', id: 'a', path: ['actor', 'data', 'color'], value: [0, 1, 0] }],
+    });
+    endPlayEditorScene(store);
+    expect(store.doc.scene.entities[0]!.actor.data['color']).toEqual([1, 1, 1]);
+  });
+
+  it('refuses with invalid outside Play, for a missing entity / value and bad params', () => {
+    const { rt, store } = make();
+    expect(refusal(() => sceneKeep(rt, { id: 'a', path: ['transform', 't'] })).message).toMatch(
+      /Play/,
+    );
+    beginPlayEditorScene(store);
+    expect(refusal(() => sceneKeep(rt, { id: 'zz', path: ['transform', 't'] }))).toMatchObject({
+      code: 'invalid',
+      data: { path: ['path'] },
+    });
+    expect(refusal(() => sceneKeep(rt, { id: 'a', path: ['transform', 'nope'] })).code).toBe(
+      'invalid',
+    );
+    expect(refusal(() => sceneKeep(rt, { id: 'a', path: [] }))).toMatchObject({
+      code: 'invalid',
+      data: { path: ['path'] },
+    });
+    expect(refusal(() => sceneKeep(rt, { path: ['transform'] }))).toMatchObject({
+      data: { path: ['id'] },
+    });
+    expect(refusal(() => sceneKeep(null, {})).code).toBe('noEditor');
   });
 });
 

@@ -243,6 +243,37 @@ describe('script output: the override patch (SA04)', () => {
     expect(t.values).toHaveLength(n + 1);
   });
 
+  it('SA07: a field marked Keep after Stop is sent at once (no 100 ms hold), the mark ends with Play', () => {
+    const t = setup();
+    t.setScene(writer());
+    t.out.setPlaying(true);
+    t.clock.now = 1000;
+    t.frame({ time: 0.1 });
+    t.out.setKeep([{ id: 'e', field: 'transform.t' }]);
+    t.clock.now = 1005; // 5 ms later: normally held back
+    t.frame({ time: 0.2 });
+    expect(t.values.at(-1)).toEqual({ patch: { e: { transform: { t: [0.2, 0, 0] } } } });
+    t.clock.now = 1006;
+    t.frame({ time: 0.3 });
+    expect(t.values.at(-1)).toEqual({ patch: { e: { transform: { t: [0.3, 0, 0] } } } });
+    // another field of the entity / another entity kept: the throttle stays
+    t.out.setKeep([{ id: 'e', field: 'transform.s' }]);
+    const n = t.values.length;
+    t.clock.now = 1010;
+    t.frame({ time: 0.4 });
+    expect(t.values).toHaveLength(n);
+    // Stop ends the marks
+    t.out.setKeep([{ id: 'e', field: 'transform.t' }]);
+    t.out.setPlaying(false);
+    t.out.setPlaying(true);
+    t.clock.now = 2000;
+    t.frame({ time: 0.1 });
+    const m = t.values.length;
+    t.clock.now = 2005;
+    t.frame({ time: 0.2 });
+    expect(t.values).toHaveLength(m);
+  });
+
   it('Restart drops the patch', () => {
     const t = setup();
     t.setScene(writer());

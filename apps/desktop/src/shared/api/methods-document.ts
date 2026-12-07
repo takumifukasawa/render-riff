@@ -35,6 +35,13 @@ export type SceneApplyResult = {
   discardedOnStop: boolean;
 };
 
+export type SceneKeepParams = { id: string; path: (string | number)[]; keep?: boolean };
+
+export type SceneKeepResult = {
+  /** Every value now marked "Keep after Stop" (entity id + scene path). */
+  keeps: { id: string; path: (string | number)[] }[];
+};
+
 export type SelectionGetResult = { items: { kind: string; id: string }[] };
 
 export type ConsoleReadParams = { after?: number; level?: 'info' | 'warn' | 'error' };
@@ -185,6 +192,39 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
       type: 'object',
       required: ['seq', 'discardedOnStop'],
       properties: { seq: { type: 'integer' }, discardedOnStop: { type: 'boolean' } },
+    },
+  },
+  {
+    name: 'scene.keep',
+    target: 'editor',
+    summary:
+      'Play only: mark (default) or unmark (keep: false) a value to be written to the authored scene when Play stops, as one undo step "Keep after Stop"; other Play edits are dropped as always. A script-driven value is kept at its value at Stop. id + path as a scene.apply set op (e.g. ["transform","t"], ["actor","data","color"], ["components","<component id>","data"]). invalid (+ data.path) when not playing or the value does not exist. Returns every mark held.',
+    params: {
+      type: 'object',
+      required: ['id', 'path'],
+      properties: {
+        id: { type: 'string', minLength: 1 },
+        path: { type: 'array', minItems: 1, items: { type: ['string', 'integer'] } },
+        keep: { type: 'boolean', description: 'false unmarks (default true).' },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: 'object',
+      required: ['keeps'],
+      properties: {
+        keeps: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['id', 'path'],
+            properties: {
+              id: { type: 'string' },
+              path: { type: 'array', items: { type: ['string', 'integer'] } },
+            },
+          },
+        },
+      },
     },
   },
   {

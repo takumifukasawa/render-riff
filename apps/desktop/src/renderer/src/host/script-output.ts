@@ -79,6 +79,12 @@ export type ScriptOutput = {
   drivenFields(): ScriptOverridesEvent['entities'];
   /** SA04b: the override patch now (the runner's own object: copy it before keeping it). */
   patch(): OverridePatch;
+  /**
+   * SA07: the fields marked "Keep after Stop" (`transform.t`, `actor.data.<key>`): a change of one
+   * goes out as `script.values` at once, so the editor's value at Stop is the last frame's.
+   * Cleared by Stop / Restart.
+   */
+  setKeep(fields: readonly { id: string; field: string }[]): void;
   /** SA04: send the current fields (SA04b: and values) again (a new editor link). */
   resendOverrides(): void;
   dispose(): void;
@@ -133,13 +139,18 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
   let valuesRevision = -1;
   let valuesEmpty = true;
   let valuesAt = -Infinity;
+  // SA07: `<entity>\0<field>` of the fields marked Keep after Stop
+  const keep = new Set<string>();
+  const keepWritten = () =>
+    keep.size > 0 &&
+    overrideFields(runner.overrides).some((e) => e.fields.some((f) => keep.has(`${e.id}\0${f}`)));
   const sendValues = (force: boolean) => {
     if (!d.emitValues) return;
     const o = runner.overrides;
     const empty = Object.keys(o.patch).length === 0;
     if (!force && (o.revision === valuesRevision || (empty && valuesEmpty))) return;
     const t = now();
-    if (!force && !empty && t - valuesAt < SCRIPT_VALUES_INTERVAL_MS) return;
+    if (!force && !empty && t - valuesAt < SCRIPT_VALUES_INTERVAL_MS && !keepWritten()) return;
     valuesRevision = o.revision;
     valuesEmpty = empty;
     valuesAt = t;
@@ -185,11 +196,17 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
     return out;
   };
   return {
+    setKeep: (fields) => {
+      keep.clear();
+      for (const f of fields) keep.add(`${f.id}\0${f.field}`);
+    },
     setPlaying: (p) => {
+      keep.clear();
       setPlayingScriptRunner(runner, p);
       sendAll();
     },
     restart: () => {
+      keep.clear();
       restartScriptRunner(runner);
       sendAll();
     },

@@ -927,6 +927,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     if (action === 'restart') restart(from);
     else console.warn(`[engine] play.${action} (${from}): no editor linked, ignored`);
   };
+  // SA07: the editor's "Keep after Stop" marks on script-driven fields (their values go out unthrottled)
+  endpoint.onCommand('script.keep', ({ fields }) => {
+    scripts.setKeep(
+      Array.isArray(fields)
+        ? fields.filter((f) => typeof f?.id === 'string' && typeof f.field === 'string')
+        : [],
+    );
+  });
   endpoint.onCommand('play.set', ({ playing: p, restart: r, target, authored }) => {
     const next = p === true;
     // RV02: the editor sends the authored scene; without it only a fresh Play (restart: its

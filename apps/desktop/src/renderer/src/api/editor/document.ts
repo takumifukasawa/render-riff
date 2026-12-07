@@ -6,14 +6,14 @@
 import { DOCUMENT_INTERNAL } from '../../../../shared/api/methods-document';
 import type { SelectionGetResult } from '../../../../shared/api/methods-document';
 import { getConsoleLog } from '../../console/console-log';
-import { latestEvent } from '../../host/engine-client';
+import { getEngineClient, latestEvent } from '../../host/engine-client';
 import { getFunctionSessions, peekFunctionRegistry } from '../../editor/functions/app-functions';
 import { getEditorScene } from '../../scene/scene-boot';
 import { getAppSelection } from '../../selection/selection';
 import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
 import { apiLog, consoleRead } from './console';
 import { diagnosticsGet } from './diagnostics';
-import { sceneApply, sceneGetAuthored } from './scene';
+import { sceneApply, sceneGetAuthored, sceneKeep } from './scene';
 
 /** The open project's folder (R704: absolute diagnostics paths); null when unknown. */
 async function projectRoot(): Promise<string | null> {
@@ -34,6 +34,9 @@ export function registerEditorDocumentHandlers(reg: ApiHandlerRegistry): void {
   );
   registerApiHandler(reg, 'scene.apply', (p) =>
     sceneApply(getEditorScene(), p, () => latestEvent('script.overrides')?.entities ?? []),
+  );
+  registerApiHandler(reg, 'scene.keep', (p) =>
+    sceneKeep(getEditorScene(), p, (c) => void getEngineClient().send(c)),
   );
   registerApiHandler(reg, 'selection.get', () => selectionGet(getAppSelection().items));
   registerApiHandler(reg, 'console.read', (p) => consoleRead(getConsoleLog(), p));
