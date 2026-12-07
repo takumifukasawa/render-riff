@@ -33,7 +33,7 @@ Slice A: foundation, no user code
 | SA04b | Decision 0023: in Play no ghost; gizmo / picking / outline on the effective pose; gizmo handles of script-driven fields disabled; inspector shows driven fields read-only with effective values, one "Driven by script" label | done (728b639), look check OK (2026-12-07) | from the SA04 look check |
 | SA05 | Access API: `getComponent / getComponents / findEntity / getChildren`, `ref()` resolution, Animatable props read every frame | done (b22de8d) | |
 | SA05b | Component enabled toggle in the inspector header (Unity / UE style): Edit saves `data.enabled`, Play edits drop on Stop; the runner already honours it | done (32085bd) | user 2026-12-07 |
-| SA06 | Orbit / Follow rewritten with `defineComponent` on the runner; hand-written code leaves `scene-cameras.ts` | done | e2e for Orbit / Follow unchanged except the C403 ghost (0023) |
+| SA06 | Orbit / Follow rewritten with `defineComponent` on the runner; hand-written code leaves `scene-cameras.ts` | done (4240e63) | e2e for Orbit / Follow unchanged except the C403 ghost (0023) |
 | SA07 | "Keep this value": choose values during Play, written to the authored scene on Stop (command + inspector action + API) | todo | |
 | SA08 | API: `scene.get {layer: 'live'}` | todo | |
 
