@@ -15,6 +15,8 @@ import {
   toComponentTypeDef,
   type Animatable,
   type ComponentSelf,
+  type EntityView,
+  type UntypedComponentView,
   type Props,
   type PropsData,
   type ScriptContext,
@@ -47,6 +49,48 @@ const Follower = defineComponent({
     if (s) expectTypeOf(s.props.mode).toEqualTypeOf<'loop' | 'once' | 'pingpong'>();
   },
 });
+
+// SA05: the access API's types (checked by tsc; the runtime is in runner.test.ts)
+const Accessor = defineComponent({
+  id: 'accessor',
+  props: { other: prop.ref(Entity), spinner: prop.ref(Spin) },
+  update(self, ctx) {
+    // the definition is the key: the result is typed by it
+    const s = ctx.getComponent(self.entity, Spin);
+    expectTypeOf(s).toEqualTypeOf<ComponentSelf<typeof Spin.props> | null>();
+    if (s) {
+      expectTypeOf(s.props.speed).toEqualTypeOf<number>();
+      expectTypeOf(s.props.mode).toEqualTypeOf<'loop' | 'once' | 'pingpong'>();
+      expectTypeOf(s.entity).toEqualTypeOf<EntityView>();
+      // @ts-expect-error props are read-only (writes go through the entity)
+      s.props.speed = 2;
+      // @ts-expect-error no such prop
+      void s.props.nope;
+    }
+    expectTypeOf(ctx.getComponents('id', Spin)).toEqualTypeOf<ComponentSelf<typeof Spin.props>[]>();
+    // string type ids: untyped
+    expectTypeOf(
+      ctx.getComponent(self.entity, 'orbit'),
+    ).toEqualTypeOf<UntypedComponentView | null>();
+    expectTypeOf(ctx.getComponents(self.entity, 'orbit')).toEqualTypeOf<UntypedComponentView[]>();
+    expectTypeOf(ctx.findEntity('Main Camera')).toEqualTypeOf<EntityView | null>();
+    expectTypeOf(ctx.getChildren(self.entity)).toEqualTypeOf<EntityView[]>();
+    // ref props: the entity view / the component
+    expectTypeOf(self.props.other).toEqualTypeOf<EntityView | null>();
+    expectTypeOf(self.props.spinner).toEqualTypeOf<ComponentSelf<typeof Spin.props> | null>();
+    // writes: whole tuples, the whole transform, actor data keys
+    self.entity.transform.t = [0, 1, 0];
+    self.entity.transform = { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] };
+    self.entity.actor.data['intensity'] = 2;
+    // @ts-expect-error a position is 3 numbers
+    self.entity.transform.t = [0, 1];
+    // @ts-expect-error the id is not writable
+    self.entity.id = 'x';
+    // @ts-expect-error not a definition nor a type id
+    ctx.getComponent(self.entity, 3);
+  },
+});
+void Accessor;
 
 describe('defineComponent', () => {
   it('returns a typed definition value keeping the hooks and events', () => {
@@ -151,7 +195,7 @@ describe('type inference', () => {
     expectTypeOf<P['tag']>().toEqualTypeOf<string>();
     expectTypeOf<P['tint']>().toEqualTypeOf<Vec3>();
     expectTypeOf<P['mode']>().toEqualTypeOf<'loop' | 'once' | 'pingpong'>();
-    expectTypeOf<P['target']>().toEqualTypeOf<import('./types').Entity | null>();
+    expectTypeOf<P['target']>().toEqualTypeOf<EntityView | null>();
     type F = Props<typeof Follower.props>;
     expectTypeOf<F['spinner']>().toEqualTypeOf<ComponentSelf<typeof Spin.props> | null>();
 

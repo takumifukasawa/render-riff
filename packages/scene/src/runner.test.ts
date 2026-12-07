@@ -24,6 +24,7 @@ import {
   type ModuleRegistry,
   type RunnerFrame,
   type Scene,
+  type ScriptContext,
   type ScriptErrorReport,
   type SystemDef,
 } from './index';
@@ -574,5 +575,219 @@ describe('script runner: writes go to the override patch (SA04)', () => {
     expect(errors).toEqual([
       expect.objectContaining({ kind: 'system', message: expect.stringMatching(/sys-target/) }),
     ]);
+  });
+});
+
+describe('script runner: access API (SA05)', () => {
+  const Spin = defineComponent({ id: 'spin', props: { speed: prop.number({ default: 2 }) } });
+  type Probe = (self: ComponentSelf, ctx: ScriptContext) => void;
+  /** A `probe` component whose update runs the test's function (`run`). */
+  function accessSetup(o: { resolveParam?: (id: string) => number | undefined } = {}) {
+    const box: { run: Probe } = { run: () => {} };
+    const Probe = defineComponent({
+      id: 'probe',
+      props: { target: prop.ref(Entity), spin: prop.ref(Spin), gain: prop.number({ default: 1 }) },
+      update: (self, ctx) => box.run(self as unknown as ComponentSelf, ctx),
+    });
+    const r = createModuleRegistry();
+    registerModule(r, defineModule({ name: 'project', components: [Spin, Probe] }));
+    const errors: ScriptErrorReport[] = [];
+    const runner = createScriptRunner({
+      registry: r,
+      onError: (e) => errors.push(e),
+      resolveParam: o.resolveParam,
+    });
+    setPlayingScriptRunner(runner, true);
+    return { runner, errors, box };
+  }
+  const child = (id: string, parent: string, components: SceneEntity['components'] = []) => ({
+    ...ent(id, components),
+    parent,
+  });
+  const world = () =>
+    scene(
+      ent('p', [{ id: 'pc', type: 'probe', data: {} }]),
+      ent('s', [
+        { id: 's1', type: 'spin', data: { speed: 5 } },
+        { id: 'o', type: 'orbit', data: { distance: 3 } },
+        { id: 's2', type: 'spin', data: {} },
+      ]),
+      child('k1', 's'),
+      { ...child('k2', 's'), name: 'Named' },
+      child('g', 'k1'),
+    );
+
+  it('getComponent / getComponents by definition give the live instances (list order)', () => {
+    const { runner, box, errors } = accessSetup();
+    const seen: unknown[] = [];
+    box.run = (_self, ctx) => {
+      const one = ctx.getComponent('s', Spin);
+      const all = ctx.getComponents(ctx.findEntity('s')!, Spin);
+      seen.push(
+        one?.id,
+        one?.props.speed,
+        all.map((c) => `${c.id}:${c.props.speed}`),
+      );
+      seen.push(
+        ctx.getComponent('p', Spin),
+        ctx.getComponents('k1', Spin),
+        ctx.getComponent('nope', Spin),
+      );
+      // the same object as the instance's own self (the hooks of 'spin' see it)
+      seen.push(one === ctx.getComponent({ id: 's' }, Spin));
+    };
+    execScriptRunner(runner, world(), frame());
+    expect(errors).toEqual([]);
+    expect(seen).toEqual(['s1', 5, ['s1:5', 's2:2'], null, [], null, true]);
+  });
+
+  it('string type ids are the untyped escape hatch (non-script components as a data view)', () => {
+    const { runner, box } = accessSetup();
+    const seen: unknown[] = [];
+    box.run = (_self, ctx) => {
+      const o = ctx.getComponent('s', 'orbit');
+      seen.push(o?.id, o?.type, o?.entity.id, o?.props['distance']);
+      seen.push(ctx.getComponents('s', 'spin').map((c) => c.props['speed']));
+      seen.push(ctx.getComponent('s', 'nope'));
+      expect(() => {
+        (o!.props as Record<string, unknown>)['distance'] = 9;
+      }).toThrow();
+    };
+    execScriptRunner(runner, world(), frame());
+    expect(seen).toEqual(['o', 'orbit', 's', 3, [5, 2], null]);
+  });
+
+  it('findEntity(name) / getChildren(e) in scene order; views are the same object every frame', () => {
+    const { runner, box } = accessSetup();
+    const seen: unknown[] = [];
+    const views: unknown[] = [];
+    box.run = (self, ctx) => {
+      seen.push(ctx.findEntity('Named')?.id, ctx.findEntity('missing'));
+      seen.push(
+        ctx.getChildren('s').map((e) => e.id),
+        ctx.getChildren(ctx.findEntity('k1')!).map((e) => e.id),
+      );
+      seen.push(ctx.getChildren('g'));
+      views.push(self.entity, ctx.findEntity('p'));
+    };
+    execScriptRunner(runner, world(), frame());
+    execScriptRunner(runner, world(), frame());
+    expect(seen.slice(0, 5)).toEqual(['k2', null, ['k1', 'k2'], ['g'], []]);
+    expect(views[0]).toBe(views[1]);
+    expect(views[0]).toBe(views[2]);
+  });
+
+  it('ref props resolve to the entity view / the component (null when missing or the type is absent)', () => {
+    const { runner, box } = accessSetup();
+    const seen: unknown[] = [];
+    box.run = (self, ctx) => {
+      const p = self.props as { target: unknown; spin: unknown };
+      seen.push(p.target === ctx.findEntity('k1'), p.spin === ctx.getComponent('s', Spin));
+    };
+    const s = world();
+    s.entities[0]!.components[0]!.data = { target: 'k1', spin: 's' };
+    execScriptRunner(runner, s, frame());
+    seen.push('|');
+    box.run = (self) => seen.push((self.props as { spin: unknown }).spin);
+    // 'k1' has no spin; a gone entity; 'spin' absent from the scene entirely
+    for (const id of ['k1', 'gone']) {
+      s.entities[0]!.components[0]!.data = { spin: id };
+      execScriptRunner(runner, s, frame());
+    }
+    expect(seen).toEqual([true, true, '|', null, null]);
+  });
+
+  it('props are read every frame and may be param-bound (Animatable)', () => {
+    let v = 4;
+    const { runner, box } = accessSetup({ resolveParam: (id) => (id === 'g' ? v : undefined) });
+    const seen: unknown[] = [];
+    box.run = (self) => seen.push((self.props as { gain: number }).gain);
+    const s = world();
+    s.entities[0]!.components[0]!.data = { gain: { param: 'g' } };
+    execScriptRunner(runner, s, frame());
+    v = 6;
+    execScriptRunner(runner, s, frame());
+    // an inspector edit during Play (a new scene from the editor) takes effect at once
+    execScriptRunner(
+      runner,
+      scene({ ...s.entities[0]!, components: [{ id: 'pc', type: 'probe', data: { gain: 0.5 } }] }),
+      frame(),
+    );
+    expect(seen).toEqual([4, 6, 0.5]);
+  });
+
+  it('props are read-only (frozen): writes go through the entity', () => {
+    const { runner, box, errors } = accessSetup();
+    box.run = (self) => {
+      (self.props as Record<string, unknown>)['gain'] = 3;
+    };
+    execScriptRunner(runner, world(), frame());
+    expect(errors).toEqual([expect.objectContaining({ kind: 'component', stage: 'update' })]);
+  });
+
+  it('entity views write to the override patch (transform, t / r / s, actor data) and read live', () => {
+    const { runner, box, errors } = accessSetup();
+    const seen: unknown[] = [];
+    box.run = (self, ctx) => {
+      const me = self.entity;
+      me.transform.t = [1, 2, 3];
+      seen.push([...me.transform.t]);
+      const k = ctx.findEntity('k1')!;
+      k.transform = { t: [0, 1, 0], r: [0, 0, 0, 1], s: [2, 2, 2] };
+      ctx.getComponent('s', Spin)!.entity.actor.data['color'] = [0, 1, 0];
+      seen.push(
+        ctx.findEntity('s')!.actor.data['color'],
+        Object.keys(ctx.findEntity('s')!.actor.data),
+      );
+      // ctx.scene stays the frame's start
+      seen.push(ctx.scene.entities[0]!.transform.t);
+      // in-place mutation of a read value is refused (frozen copy)
+      expect(() => {
+        (me.transform.t as number[])[0] = 9;
+      }).toThrow();
+    };
+    const s = world();
+    s.entities[1]!.actor = { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } };
+    execScriptRunner(runner, s, frame());
+    expect(errors).toEqual([]);
+    expect(seen).toEqual([[1, 2, 3], [0, 1, 0], ['color'], [0, 0, 0]]);
+    const e = effectiveScriptRunner(runner, s).entities;
+    expect(e[0]!.transform.t).toEqual([1, 2, 3]);
+    expect(e[2]!.transform.s).toEqual([2, 2, 2]);
+    expect(e[1]!.actor.data['color']).toEqual([0, 1, 0]);
+    // the authored scene is untouched
+    expect(s.entities[0]!.transform.t).toEqual([0, 0, 0]);
+    expect(overrideFields(runner.overrides)).toEqual([
+      { id: 'k1', fields: ['transform.t', 'transform.r', 'transform.s'] },
+      { id: 'p', fields: ['transform.t'] },
+      { id: 's', fields: ['actor.data.color'] },
+    ]);
+  });
+
+  it('a bad value through a view is refused like ctx.write (the instance turns off)', () => {
+    const { runner, box, errors } = accessSetup();
+    box.run = (self) => {
+      self.entity.transform.t = [Number.NaN, 0, 0];
+    };
+    execScriptRunner(runner, world(), frame());
+    expect(errors).toEqual([
+      expect.objectContaining({
+        kind: 'component',
+        message: expect.stringMatching(/transform\.t/),
+      }),
+    ]);
+    expect(runner.overrides.patch).toEqual({});
+  });
+
+  it('a view kept outside a hook cannot write', () => {
+    const { runner, box } = accessSetup();
+    let kept: ComponentSelf['entity'] | null = null;
+    box.run = (self) => {
+      kept = self.entity;
+    };
+    execScriptRunner(runner, world(), frame());
+    expect(() => {
+      kept!.transform.t = [1, 1, 1];
+    }).toThrow(/only inside a hook/);
   });
 });

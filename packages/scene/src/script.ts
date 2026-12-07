@@ -11,7 +11,15 @@
 import { finiteTuple, isAnimatableNumber, isId, isPlainObject } from './checks';
 import type { ComponentTypeDef } from './registry';
 import type { OverridePath } from './override';
-import type { Animatable, Entity, EntityToken, JsonObject, Scene, Vec3 } from './types';
+import type {
+  Animatable,
+  ComponentItem,
+  EntityToken,
+  JsonObject,
+  Scene,
+  Transform,
+  Vec3,
+} from './types';
 
 // --- props schema ------------------------------------------------------------------------------
 
@@ -118,7 +126,7 @@ function numberInRange(p: NumberProp, v: number): boolean {
 // --- inferred types ----------------------------------------------------------------------------
 
 type RefValue<T> = T extends EntityToken
-  ? Entity
+  ? EntityView
   : T extends ComponentDefinition<infer Q>
     ? ComponentSelf<Q>
     : never;
@@ -145,12 +153,49 @@ export type PropDataValue<P> = P extends NumberProp
     ? string | null
     : PropValue<P>;
 
-/** The resolved props a script reads (`self.props`). */
-export type Props<P extends PropsSchema> = { [K in keyof P]: PropValue<P[K]> };
+/**
+ * The resolved props a script reads (`self.props`). Read-only (frozen at run time): a script
+ * writes through entity views (SA05).
+ */
+export type Props<P extends PropsSchema> = { readonly [K in keyof P]: PropValue<P[K]> };
 /** The component item's stored `data`. */
 export type PropsData<P extends PropsSchema> = { [K in keyof P]: PropDataValue<P[K]> };
 
 // --- definitions -------------------------------------------------------------------------------
+
+/** SA05: an entity given by its view, a scene entity or its id. */
+export type EntityRef = { readonly id: string } | string;
+
+/**
+ * SA05: an entity as a script sees it (`self.entity`, ref(Entity) props, `findEntity`, ...). One
+ * object per entity id for the whole Play. Reads are LIVE: the authored entity of this frame with
+ * the override patch as it is now (a write earlier in the frame shows at once); read tuples are
+ * frozen copies (assign a whole tuple, do not mutate one in place). Writes go to the override
+ * patch, through the same primitive as `ctx.write` (owned by the writing instance / system; only
+ * inside a hook or a system; a value of the wrong shape throws):
+ * `e.transform = {t, r, s}`, `e.transform.t | r | s = [...]`, `e.actor.data[key] = value`.
+ * `components` are the authored items (the scripts' views: `ctx.getComponent`).
+ */
+export type EntityView = {
+  readonly id: string;
+  readonly name: string;
+  readonly parent: string | null;
+  transform: Transform;
+  readonly actor: { readonly type: string; readonly sub?: string; readonly data: JsonObject };
+  readonly components: readonly ComponentItem[];
+};
+
+/**
+ * SA05: a component reached by a string type id (the untyped escape hatch). A script component's
+ * id gives its instance (as `ComponentSelf`); any other component (e.g. a core `orbit`) gives a
+ * read-only snapshot of its stored data as `props`.
+ */
+export type UntypedComponentView = {
+  readonly id: string;
+  readonly type: string;
+  readonly entity: EntityView;
+  readonly props: Readonly<Record<string, unknown>>;
+};
 
 /**
  * Passed to every hook and system (decision 0022 B). `time` / `dt` = the host frame, `fixedDt` =
@@ -158,14 +203,32 @@ export type PropsData<P extends PropsSchema> = { [K in keyof P]: PropDataValue<P
  * `random` = seeded, reset by Restart. Filled by the runner (SA03).
  *
  * SA04: `scene` is the EFFECTIVE scene at the start of the frame (authored + the override patch:
- * what renders); `write` sets a transform field or an actor data key of an entity in the
- * output-local override patch (never the authored scene; Stop / Restart drop it). The writing
- * instance owns the field until it is destroyed or another instance writes it. A path that cannot
- * be written or a value of the wrong shape throws (the hook's instance turns off).
+ * what renders). `write` is the one write primitive: it sets a transform field or an actor data
+ * key of an entity in the output-local override patch (never the authored scene; Stop / Restart
+ * drop it). The writing instance owns the field until it is destroyed or another instance writes
+ * it. A path that cannot be written or a value of the wrong shape throws (the hook's instance
+ * turns off). SA05: scripts normally write through entity views (`EntityView`), which call it.
+ *
+ * SA05 access API (decision 0022 C): `getComponent(e, Def)` = the first instance of that
+ * definition's type on `e` (list order), typed by the definition, null when there is none (the
+ * entity / the component is missing or the type's module is not active); `getComponents` = all of
+ * them. A string type id instead of a definition is the untyped escape hatch
+ * (`UntypedComponentView`). `findEntity(name)` = the first entity of that name in scene order (or
+ * null), `getChildren(e)` = its direct children in scene order.
  */
 export type ScriptContext = {
   readonly scene: Scene;
-  readonly write: (target: Entity | string, path: OverridePath, value: unknown) => void;
+  readonly write: (target: EntityRef, path: OverridePath, value: unknown) => void;
+  readonly getComponent: {
+    <P extends PropsSchema>(e: EntityRef, def: ComponentDefinition<P>): ComponentSelf<P> | null;
+    (e: EntityRef, type: string): UntypedComponentView | null;
+  };
+  readonly getComponents: {
+    <P extends PropsSchema>(e: EntityRef, def: ComponentDefinition<P>): ComponentSelf<P>[];
+    (e: EntityRef, type: string): UntypedComponentView[];
+  };
+  readonly findEntity: (name: string) => EntityView | null;
+  readonly getChildren: (e: EntityRef) => EntityView[];
   readonly time: number;
   readonly dt: number;
   readonly fixedDt: number;
@@ -173,12 +236,15 @@ export type ScriptContext = {
   readonly random: () => number;
 };
 
-/** One component instance as a hook sees it. */
+/**
+ * One component instance as a hook sees it (`self`, ref(<definition>) props, `getComponent`): the
+ * same object for the instance's whole life; `props` resolved again every frame.
+ */
 export type ComponentSelf<P extends PropsSchema = PropsSchema> = {
   /** The component item id (stable within the entity). */
   readonly id: string;
   readonly type: string;
-  readonly entity: Entity;
+  readonly entity: EntityView;
   readonly props: Props<P>;
 };
 

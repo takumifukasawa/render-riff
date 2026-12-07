@@ -8,6 +8,7 @@
  * SA04: `testMover` (same module) writes its entity's position through the override patch every
  * update: the pose at `start` + `offset` + `amplitude * sin(speed * time)` along x. Amplitude 0
  * gives a fixed pose (the e2e); the defaults move it visibly (a manual look in a test build).
+ * SA05: it writes through its entity view (`self.entity.transform.t = ...`).
  */
 import {
   COMPONENT_HOOKS,
@@ -105,7 +106,8 @@ export const testMover = defineComponent({
     const b = moverBase.get(`${self.entity.id}/${self.id}`) ?? self.entity.transform.t;
     const { offset: o, amplitude, speed } = self.props;
     const x = amplitude * Math.sin(speed * ctx.time);
-    ctx.write(self.entity, ['transform', 't'], [b[0] + o[0] + x, b[1] + o[1], b[2] + o[2]]);
+    // SA05: written through the entity view (the override patch, like ctx.write)
+    self.entity.transform.t = [b[0] + o[0] + x, b[1] + o[1], b[2] + o[2]];
   },
   onDestroy: (self) => void moverBase.delete(`${self.entity.id}/${self.id}`),
 });
