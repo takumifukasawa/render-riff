@@ -128,13 +128,19 @@ function TypedValue(p: {
   // the text being typed, valid only while the value it was typed against is unchanged
   const [typed, setTyped] = useState<{ text: string; base: string } | null>(null);
   const draft = typed && typed.base === shown ? typed.text : null;
-  const setDraft = (text: string | null) => setTyped(text === null ? null : { text, base: shown });
+  // the draft as of now: Enter commits and then blurs, and that blur's commit runs before the
+  // re-render, so it must not see (and commit) the same text a second time
+  const live = useRef<string | null>(null);
+  const setDraft = (text: string | null) => {
+    live.current = text;
+    setTyped(text === null ? null : { text, base: shown });
+  };
   const commit = () => {
-    if (draft !== null) {
-      const v = parseTypedValue(draft, p.range);
-      if (v !== null && v !== p.value) p.onCommit(v);
-    }
+    const text = live.current !== null && draft !== null ? draft : null;
     setDraft(null);
+    if (text === null) return;
+    const v = parseTypedValue(text, p.range);
+    if (v !== null && v !== p.value) p.onCommit(v);
   };
   return (
     <TextField

@@ -247,8 +247,10 @@ test('project components in the editor: Add Component, props, Play, Keep after S
     hook.page.evaluate(
       () => window.__renderRiffTest!.scripts!.patch()['sb03-cube']?.transform?.t ?? null,
     );
+  // SB03b: a number with both bounds is a slider; its typed value is the `-input` field
   const typeNumber = async (testId: string, v: string) => {
-    await editor.getByTestId(testId).click();
+    await editor.getByTestId(`${testId}-input`).click();
+    await editor.keyboard.press('ControlOrMeta+a');
     await editor.keyboard.type(v);
     await editor.keyboard.press('Enter');
   };
@@ -278,7 +280,7 @@ test('project components in the editor: Add Component, props, Play, Keep after S
     await editor.getByTestId('inspector-add-component-spin').click();
     const section = editor.getByTestId('inspector-section-entity-c-spin');
     await expect(editor.getByTestId('inspector-toggle-entity-c-spin')).toContainText('Spin');
-    const speed = section.getByTestId('inspector-prop-spin-speed');
+    const speed = section.getByTestId('inspector-prop-spin-speed-slider');
     await expect(speed).toHaveAttribute('aria-valuenow', '1');
     await expect.poll(spinData).toEqual({ speed: 1, mode: 'a' });
 
@@ -336,6 +338,124 @@ test('project components in the editor: Add Component, props, Play, Keep after S
       '"speed":7',
     );
     expect(await spinData()).toMatchObject({ speed: 7, mode: 'a' });
+  } finally {
+    client.socket.destroy();
+    await launched.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const SB03B_SPIN = (modeProp: string, max: number) =>
+  [
+    "import { defineComponent, prop } from 'render-riff';",
+    '',
+    'export const Spin = defineComponent({',
+    "  id: 'spin',",
+    `  props: { speed: prop.number({ default: 1, min: 0, max: ${max} }), mode: ${modeProp} },`,
+    '});',
+    '',
+  ].join('\n');
+
+test('prop controls follow the definition (slider = one undo step); a changed schema resets saved values', async () => {
+  test.setTimeout(240_000);
+  const root = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sb03b-')));
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  writeFileSync(join(root, 'scripts', 'spin.ts'), SB03B_SPIN('prop.number({ default: 5 })', 20));
+  const dir = mkdtempSync(join(tmpdir(), 'rr-e2e-sb03b-api-'));
+  const launched = await launchApp({
+    sketchRoot: root,
+    env: { RENDER_RIFF_API_ENDPOINT: '1', RENDER_RIFF_API: dir },
+  });
+  const { hook } = launched;
+  const { editor } = hook;
+  const pid = hook.app.process().pid!;
+  await expect.poll(() => readdirSync(dir), { timeout: 30_000 }).toContain(`${pid}.json`);
+  const inst = JSON.parse(readFileSync(discoveryFile(dir, pid), 'utf8')) as ApiInstance;
+  const client = await rawClient(inst.socket);
+  const spinData = () =>
+    hook.page.evaluate(
+      () =>
+        window
+          .__renderRiffTest!.scene!.state()
+          ?.scene.entities.find((e) => e.id === 'sb03b-cube')
+          ?.components.find((c) => c.type === 'spin')?.data ?? null,
+    );
+  try {
+    await client.result('rr.hello', { token: inst.token });
+    await expect
+      .poll(async () => (await scriptsState(hook))?.generation ?? 0, { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    await expect
+      .poll(() => editor.evaluate(() => window.__renderRiffTest!.scene?.state()?.origin ?? null), {
+        timeout: 30_000,
+      })
+      .toBeTruthy();
+    await editor.evaluate(
+      (o) => window.__renderRiffTest!.scene!.apply!(o as never),
+      [
+        {
+          op: 'add',
+          entities: [
+            {
+              ...entity('sb03b-cube', 'spin'),
+              components: [{ id: 'c-spin', type: 'spin', data: { speed: 2, mode: 4 } }],
+            },
+          ],
+        },
+      ],
+    );
+    await toLayout(editor, 'production');
+    await activateTab(editor, 'Hierarchy');
+    await editor.getByTestId('hierarchy-row-sb03b-cube').click();
+
+    // both bounds: a slider with its typed value; one bound or none (mode): a number field
+    const track = editor.getByTestId('inspector-prop-spin-speed-slider');
+    await expect(track).toHaveAttribute('aria-valuenow', '2');
+    await expect(editor.getByTestId('inspector-prop-spin-speed-input')).toHaveValue('2.0');
+    await expect(editor.getByTestId('inspector-prop-spin-mode')).toHaveAttribute(
+      'role',
+      'spinbutton',
+    );
+
+    // a drag is live and ONE undo step
+    const box = (await track.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await editor.mouse.move(box.x + box.width * 0.2, y);
+    await editor.mouse.down();
+    await editor.mouse.move(box.x + box.width * 0.5, y, { steps: 5 });
+    await editor.mouse.move(box.x + box.width * 0.9, y, { steps: 5 });
+    await editor.mouse.up();
+    await expect
+      .poll(async () => ((await spinData()) as { speed: number }).speed)
+      .toBeGreaterThan(15);
+    await editor.keyboard.press('ControlOrMeta+z');
+    await expect.poll(spinData).toMatchObject({ speed: 2 });
+
+    // the schema changes (saved in Edit): mode becomes an enum, speed's range shrinks
+    await editor.mouse.move(box.x + box.width * 0.2, y);
+    await editor.mouse.down();
+    await editor.mouse.move(box.x + box.width * 0.9, y, { steps: 5 });
+    await editor.mouse.up();
+    await expect
+      .poll(async () => ((await spinData()) as { speed: number }).speed)
+      .toBeGreaterThan(15);
+    writeFileSync(join(root, 'scripts', 'spin.ts'), SB03B_SPIN("prop.enum(['a', 'b'])", 10));
+    await expect.poll(spinData, { timeout: 20_000 }).toEqual({ speed: 1, mode: 'a' });
+    await expect
+      .poll(
+        async () =>
+          (await client.result<{ lines: { message: string }[] }>('console.read', {})).lines
+            .map((l) => l.message)
+            .filter((m) => m.includes('no longer fits')),
+        { timeout: 15_000 },
+      )
+      .toEqual([
+        expect.stringMatching(/^sb03b-cube: Spin\.speed 1\d(\.\d+)? -> 1 /),
+        expect.stringMatching(/^sb03b-cube: Spin\.mode 4 -> "a" /),
+      ]);
+    // the output took the repaired data (it never stalled on the misfit snapshot)
+    await expect(editor.getByTestId('inspector-prop-spin-mode')).toBeVisible();
   } finally {
     client.socket.destroy();
     await launched.close();

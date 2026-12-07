@@ -167,6 +167,61 @@ describe('Slider', () => {
   });
 });
 
+describe('Slider (SB03b)', () => {
+  it('Enter commits a typed value once (its blur does not commit it again)', () => {
+    const calls: number[] = [];
+    render(
+      <Slider
+        label="Gain"
+        min={0}
+        max={1}
+        step={0.1}
+        value={0.5}
+        onChange={(v) => calls.push(v)}
+        testId="g"
+      />,
+    );
+    const input = q<HTMLInputElement>('[data-testid="g-input"]');
+    act(() => input.focus());
+    act(() => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      set.call(input, '0.9');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    key(input, 'Enter');
+    expect(calls).toEqual([0.9]);
+  });
+  it('a pointer drag is bracketed by onDragStart / onDragEnd; keys are not', () => {
+    const log: string[] = [];
+    render(
+      <Slider
+        label="Gain"
+        min={0}
+        max={1}
+        step={0.1}
+        value={0.5}
+        onChange={(v) => log.push(`c${v}`)}
+        onDragStart={() => log.push('start')}
+        onDragEnd={() => log.push('end')}
+        testId="g"
+      />,
+    );
+    const track = q('[role="slider"]');
+    track.getBoundingClientRect = () => ({ left: 0, width: 100 }) as DOMRect;
+    const ptr = (type: string, x: number) =>
+      act(() => {
+        track.dispatchEvent(new MouseEvent(type, { clientX: x, button: 0, bubbles: true }));
+      });
+    ptr('pointerdown', 20);
+    ptr('pointermove', 80);
+    ptr('pointerup', 80);
+    ptr('pointerup', 80);
+    expect(log).toEqual(['start', 'c0.2', 'c0.8', 'end']);
+    key(track, 'End');
+    expect(log.at(-1)).toBe('c1');
+  });
+});
+
 describe('DropdownMenu', () => {
   it('opens on click / ArrowDown, focuses the first enabled item, runs it, Escape returns focus', () => {
     const ran: string[] = [];
