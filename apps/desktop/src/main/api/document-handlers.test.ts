@@ -47,10 +47,25 @@ describe('scene.get routing (AI03)', () => {
     expect(await routeApiCall(router, 'scene.get', { layer: 'runtime' })).toEqual({
       layer: 'output',
     });
+    expect(await routeApiCall(router, 'scene.get', { layer: 'live' })).toEqual({
+      layer: 'output',
+    });
     expect(calls.map((c) => [c.role, c.method])).toEqual([
       ['editor', DOCUMENT_INTERNAL.sceneGetAuthored],
       ['output', DOCUMENT_INTERNAL.sceneGetRuntime],
+      ['output', DOCUMENT_INTERNAL.sceneGetLive],
     ]);
+  });
+
+  it('afterSeq: live waits like runtime; authored refuses it', async () => {
+    const { router, calls } = setup(({ role }) => ({ layer: role }));
+    await routeApiCall(router, 'scene.get', { layer: 'live', afterSeq: 3 });
+    expect(calls.map((c) => [c.role, c.method])).toEqual([
+      ['output', DOCUMENT_INTERNAL.sceneGetLive],
+    ]);
+    await expect(
+      routeApiCall(router, 'scene.get', { layer: 'authored', afterSeq: 3 }),
+    ).rejects.toMatchObject({ apiError: { code: 'invalid', data: { path: ['afterSeq'] } } });
   });
 
   it('a bad layer is invalid + path, nothing is asked', async () => {

@@ -15,10 +15,11 @@ import {
   registerApiHandler,
   type ApiHandlerRegistry,
 } from '../registry';
+import type { Scene } from '@render-riff/scene';
 import type { SceneMirror } from '../../scene/scene-mirror';
 import { CAPTURE_INTERNAL } from '../../../../shared/api/methods-capture';
 import { captureOutputFrame, type OutputCaptureSources } from './capture';
-import { sceneGetRuntimeAfter } from './scene';
+import { sceneGetLiveAfter, sceneGetRuntimeAfter } from './scene';
 import { outputStatusPart, type OutputStatusSources } from './status';
 
 let registry: ApiHandlerRegistry | null = null;
@@ -30,7 +31,11 @@ export function getOutputApiRegistry(): ApiHandlerRegistry {
 }
 
 /** What the output's document handlers read (the engine service's scene mirror). */
-export type OutputDocumentSources = { mirror: () => SceneMirror | null };
+export type OutputDocumentSources = {
+  mirror: () => SceneMirror | null;
+  /** SA08: the effective scene (authored + the scripts' override patch) of the mirror. */
+  effective: (m: SceneMirror) => Scene;
+};
 
 export function bootOutputApi(
   status: OutputStatusSources,
@@ -45,6 +50,9 @@ export function bootOutputApi(
   registerCommandApiHandlers(reg, getWindowCommands(), 'output'); // AI02 commands.list / run
   registerApiHandler(reg, DOCUMENT_INTERNAL.sceneGetRuntime, (p) =>
     sceneGetRuntimeAfter({ mirror: doc.mirror, playing: status.playing }, p),
+  );
+  registerApiHandler(reg, DOCUMENT_INTERNAL.sceneGetLive, (p) =>
+    sceneGetLiveAfter({ mirror: doc.mirror, playing: status.playing, effective: doc.effective }, p),
   );
   if (capture)
     registerApiHandler(reg, CAPTURE_INTERNAL.frame, (p) => captureOutputFrame(capture, p));

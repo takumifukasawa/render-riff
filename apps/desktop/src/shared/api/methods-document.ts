@@ -11,10 +11,10 @@
 import type { Scene, SceneOp } from '@render-riff/scene';
 import type { ApiMethodSpec } from './protocol';
 
-export type SceneGetParams = { layer: 'authored' | 'runtime' };
+export type SceneGetParams = { layer: 'authored' | 'runtime' | 'live' };
 
 export type SceneGetResult = {
-  layer: 'authored' | 'runtime';
+  layer: 'authored' | 'runtime' | 'live';
   /** The scene revision this document is at (see `SceneApplyResult.seq`); null before any. */
   seq: number | null;
   name: string | null;
@@ -83,6 +83,7 @@ export type DiagnosticsGetResult = { diagnostics: GlslDiagnostic[] };
 export const DOCUMENT_INTERNAL = {
   sceneGetAuthored: 'scene.get.authored',
   sceneGetRuntime: 'scene.get.runtime',
+  sceneGetLive: 'scene.get.live',
   apiLog: 'api.log',
 } as const;
 
@@ -152,13 +153,13 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'scene.get',
     target: 'main',
     summary:
-      'The scene: layer authored (the editor document) or runtime (behaviour-created entities, from the output). runtime accepts afterSeq: wait until the output applied that revision (scene.apply seq), as capture does; an afterSeq from before an editor reload fails at once (invalid, data.reason staleSeq); never reached: timeout.',
+      'The scene: layer authored (the editor document), runtime (behaviour-created entities, from the output) or live (the effective entities the output renders: authored + the script override patch, so a script-driven transform / actor.data / component prop shows its current value; equals authored in Edit). runtime and live accept afterSeq: wait until the output applied that revision (scene.apply seq), as capture does; an afterSeq from before an editor reload fails at once (invalid, data.reason staleSeq); never reached: timeout.',
     params: {
       type: 'object',
       required: ['layer'],
       properties: {
-        layer: { enum: ['authored', 'runtime'] },
-        afterSeq: { type: 'integer', minimum: 0, description: 'runtime only.' },
+        layer: { enum: ['authored', 'runtime', 'live'] },
+        afterSeq: { type: 'integer', minimum: 0, description: 'runtime and live only.' },
       },
       additionalProperties: false,
     },
@@ -166,7 +167,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
       type: 'object',
       required: ['layer', 'seq', 'name', 'scene', 'playing'],
       properties: {
-        layer: { enum: ['authored', 'runtime'] },
+        layer: { enum: ['authored', 'runtime', 'live'] },
         seq: { type: ['integer', 'null'] },
         name: { type: ['string', 'null'] },
         scene: SCENE_SCHEMA,

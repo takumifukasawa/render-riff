@@ -14,7 +14,7 @@ import {
   setDiagnosticsFunctionSessions,
 } from '../editor/functions/sessions';
 import type { EditorSceneRuntime } from '../scene/scene-boot';
-import { sceneGetRuntimeAfter } from './output/scene';
+import { sceneGetRuntimeAfter, sceneGetLiveAfter, sceneGetLive } from './output/scene';
 import { setSceneRefusalsLog } from '../scene/scene-refusals';
 import {
   beginEditorScene,
@@ -528,6 +528,29 @@ describe('scene.get runtime afterSeq (R703, S1)', () => {
     const r = await sceneGetRuntimeAfter(d, { afterSeq: 5 });
     expect(r.seq).toBe(5);
     expect(t).toBeGreaterThanOrEqual(60);
+  });
+
+  it('live: the effective scene (not the authored one), with the same afterSeq wait', async () => {
+    const m = mk(3);
+    const eff = { version: 1, entities: [cube('eff')] } as never;
+    expect(() => sceneGetLive(null, false, () => eff)).toThrow();
+    let t = 0;
+    const d = {
+      mirror: () => m,
+      playing: () => true,
+      effective: () => eff,
+      now: () => t,
+      sleep: async (ms: number) => {
+        t += ms;
+        if (t >= 40) m.seq = 4;
+      },
+    };
+    const now = await sceneGetLiveAfter(d, {});
+    expect(now).toMatchObject({ layer: 'live', seq: 3, playing: true });
+    expect(now.scene.entities.map((e) => e.id)).toEqual(['eff']);
+    expect((await sceneGetLiveAfter(d, { afterSeq: 4 })).seq).toBe(4);
+    // no effective source: the authored scene (Edit)
+    expect((await sceneGetLiveAfter({ ...d, effective: undefined }, {})).scene).toBe(m.scene);
   });
 
   it('answers at once without afterSeq, times out, and rejects a stale afterSeq', async () => {

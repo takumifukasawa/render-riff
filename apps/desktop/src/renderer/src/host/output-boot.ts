@@ -70,7 +70,7 @@ export function bootOutput(): void {
       panic: () => host.panic.mode(),
       sceneSeq: () => appliedSceneSeq(service?.scene ?? null),
     },
-    { mirror: () => service?.scene ?? null },
+    { mirror: () => service?.scene ?? null, effective: (m) => service?.liveScene(m) ?? m.scene },
     // AI04: capture taps exist only while a capture is pending
     {
       appliedSeq: () => appliedSceneSeq(service?.scene ?? null),

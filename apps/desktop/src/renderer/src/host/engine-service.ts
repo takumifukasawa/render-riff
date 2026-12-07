@@ -300,6 +300,8 @@ export interface EngineService {
   playing(): boolean;
   /** SA03: the script runner's instances (test hooks, `scripts.status` later). */
   scripts(): ScriptRunnerStatus;
+  /** SA08: the scene the output renders (the mirror's authored scene + the scripts' override patch). */
+  liveScene(m: SceneMirror): Scene;
   /** P404: a new editor link's Game view tab frame port (null = none: the tab counts as closed). */
   linkGameTab(port: PortLike | null): void;
   /** P404: the Game view tab stream's state (test hooks). */
@@ -1459,6 +1461,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     },
     playing: () => playing,
     scripts: () => scripts.status(),
+    liveScene: (m) => scripts.view(m).scene,
     linkGameTab: (port) => {
       if (linkGameTabOutput(gameTab, port)) syncGameTab();
     },

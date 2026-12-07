@@ -16,16 +16,18 @@ export function registerDocumentHandlers(r: ApiRouter): void {
   registerMainApiHandler(r, 'scene.get', async (params) => {
     const p = (params ?? {}) as { layer?: unknown; afterSeq?: unknown };
     const layer = p.layer;
-    if (layer !== 'authored' && layer !== 'runtime')
-      throw createApiError('invalid', 'layer must be authored or runtime', { path: ['layer'] });
+    if (layer !== 'authored' && layer !== 'runtime' && layer !== 'live')
+      throw createApiError('invalid', 'layer must be authored, runtime or live', {
+        path: ['layer'],
+      });
     const after = p.afterSeq;
     if (after !== undefined) {
       if (typeof after !== 'number' || !Number.isInteger(after) || after < 0)
         throw createApiError('invalid', 'afterSeq must be an integer >= 0', {
           path: ['afterSeq'],
         });
-      if (layer !== 'runtime')
-        throw createApiError('invalid', 'afterSeq applies to layer runtime only', {
+      if (layer === 'authored')
+        throw createApiError('invalid', 'afterSeq applies to layers runtime and live only', {
           path: ['afterSeq'],
         });
     }
@@ -38,7 +40,7 @@ export function registerDocumentHandlers(r: ApiRouter): void {
     // R703 (S1): the output waits for the revision; the bridge's wait covers it
     return (await r.callWindow(
       'output',
-      DOCUMENT_INTERNAL.sceneGetRuntime,
+      layer === 'live' ? DOCUMENT_INTERNAL.sceneGetLive : DOCUMENT_INTERNAL.sceneGetRuntime,
       after === undefined ? null : { afterSeq: after, waitMs: CAPTURE_WAIT_MS },
       after === undefined ? undefined : CAPTURE_WAIT_MS + 5_000,
     )) as SceneGetResult;
