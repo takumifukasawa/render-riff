@@ -6,7 +6,7 @@
  */
 import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { changePanelThrottle, createPanelThrottle, disposePanelThrottle } from './panel-throttle';
-import type { Scene } from '@render-riff/scene';
+import type { KeepMark, Scene } from '@render-riff/scene';
 import { getEditorScene, onEditorSceneReady } from './scene-boot';
 import {
   canRedoEditorScene,
@@ -22,13 +22,15 @@ export type EditorSceneView = {
   revision: number;
   canUndo: boolean;
   canRedo: boolean;
+  /** SA07: the values marked "Keep after Stop" (Play only). */
+  keeps: readonly KeepMark[];
 };
 
 /** A snapshot key that changes whenever anything the view shows changes. */
 export function editorSceneKey(store: EditorScene | null): string {
   if (!store) return 'none';
   const d = store.doc;
-  return `${d.revision}:${d.open ? 1 : 0}:${d.undo.length}:${d.redo.length}`;
+  return `${d.revision}:${d.open ? 1 : 0}:${d.undo.length}:${d.redo.length}:${store.keepRev}`;
 }
 
 export function subscribeEditorSceneView(
@@ -87,6 +89,7 @@ export function useEditorScene(): EditorSceneView | null {
       revision: store.doc.revision,
       canUndo: canUndoEditorScene(store),
       canRedo: canRedoEditorScene(store),
+      keeps: store.keeps,
     };
     // `key` is the snapshot: the view is rebuilt whenever it changes
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Entity, Scene, SceneOp } from '@render-riff/scene';
+import type { Entity, OverridePatch, Scene, SceneOp } from '@render-riff/scene';
 import type { EngineCommand } from '../host/protocol';
 import {
   applyEditorScene,
   createEditorScene,
   loadEditorScene,
   playingEditorScene,
+  setKeepEditorScene,
 } from '../scene/scene-store';
 import {
   adoptLinkPlayController,
@@ -36,14 +37,23 @@ function setup() {
   const sent: EngineCommand[] = [];
   const showOutput = vi.fn();
   const showGameTab = vi.fn();
+  let patch: OverridePatch | null = null;
   const c = createPlayController({
     store: () => store,
     send: (cmd) => void sent.push(cmd),
     showOutput,
     showGameTab,
+    scriptPatch: () => patch,
   });
   watchStorePlayController(c, store);
-  return { c, store, sent, showOutput, showGameTab };
+  return {
+    c,
+    store,
+    sent,
+    showOutput,
+    showGameTab,
+    setPatch: (p: OverridePatch | null) => void (patch = p),
+  };
 }
 
 describe('Play controller (P404)', () => {
@@ -244,5 +254,46 @@ describe('Play controller (P404)', () => {
     runPlayController(c, 'play'); // a second source asking the same: no Stop
     expect(c.state).toEqual({ mode: 'play', target: 'pie' });
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe('Keep after Stop through the Play controller (SA07)', () => {
+  const mark = { id: 'a', path: ['transform', 't'] };
+
+  it('Stop writes the kept Play edit; a driven value comes from the last script patch', () => {
+    const { c, store, setPatch } = setup();
+    runPlayController(c, 'toggle');
+    applyEditorScene(store, setX(3));
+    setKeepEditorScene(store, mark);
+    setKeepEditorScene(store, { id: 'a', path: ['transform', 's'] });
+    setPatch({ a: { transform: { s: [2, 2, 2] } } });
+    runPlayController(c, 'toggle'); // Stop
+    expect(playingEditorScene(store)).toBe(false);
+    const a = store.doc.scene.entities[0]!;
+    expect(a.transform.t[0]).toBe(3);
+    expect(a.transform.s).toEqual([2, 2, 2]);
+    expect(store.doc.undo).toHaveLength(1); // one transaction
+    expect(store.keeps).toEqual([]);
+  });
+
+  it('Restart keeps too, and the new Play starts with no marks', () => {
+    const { c, store } = setup();
+    runPlayController(c, 'toggle');
+    applyEditorScene(store, setX(5));
+    setKeepEditorScene(store, mark);
+    runPlayController(c, 'restart');
+    expect(playingEditorScene(store)).toBe(true);
+    expect(store.play!.authored.entities[0]!.transform.t[0]).toBe(5);
+    expect(store.doc.scene.entities[0]!.transform.t[0]).toBe(5);
+    expect(store.keeps).toEqual([]);
+  });
+
+  it('unmarked Play edits are still dropped on Stop', () => {
+    const { c, store } = setup();
+    runPlayController(c, 'toggle');
+    applyEditorScene(store, setX(5));
+    runPlayController(c, 'toggle');
+    expect(store.doc.scene.entities[0]!.transform.t[0]).toBe(0);
+    expect(store.doc.undo).toHaveLength(0);
   });
 });

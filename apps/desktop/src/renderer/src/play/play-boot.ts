@@ -15,7 +15,7 @@ import type { PlaySettings } from '../../../shared/play-settings';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import { onEngineLink } from '../host/editor-boot';
-import { getEngineClient } from '../host/engine-client';
+import { getEngineClient, latestEvent } from '../host/engine-client';
 import type { PlayLinkState } from '../host/protocol';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
 import type { EditorScene } from '../scene/scene-store';
@@ -52,6 +52,7 @@ export function getPlayController(): PlayController {
   controller ??= createPlayController({
     store: () => getEditorScene()?.store ?? null,
     send: (cmd) => void getEngineClient().send(cmd),
+    scriptPatch: () => latestEvent('script.values')?.patch ?? null,
     showOutput: () => void window.api?.placement?.show?.().catch(() => {}),
     showGameTab: () =>
       void execCommand(getWindowCommands(), 'panel.show', {

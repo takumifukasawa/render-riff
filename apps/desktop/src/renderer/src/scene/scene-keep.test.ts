@@ -1,0 +1,108 @@
+/**
+ * SA07: "Keep after Stop": marks chosen during Play are written to the authored scene on Stop as
+ * one undoable transaction; every other Play edit is dropped as before (P404).
+ */
+import { describe, expect, it } from 'vitest';
+import type { Entity, Scene, SceneOp } from '@render-riff/scene';
+import {
+  applyEditorScene,
+  beginPlayEditorScene,
+  canUndoEditorScene,
+  createEditorScene,
+  endPlayEditorScene,
+  loadEditorScene,
+  setKeepEditorScene,
+  subscribeEditorScene,
+  undoEditorScene,
+  type SceneChange,
+} from './scene-store';
+
+const ent = (id: string, x = 0): Entity => ({
+  id,
+  name: id,
+  parent: null,
+  transform: { t: [x, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
+  components: [],
+});
+const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
+const setX = (id: string, x: number): SceneOp => ({
+  op: 'set',
+  id,
+  path: ['transform', 't'],
+  value: [x, 0, 0],
+});
+const color = (id: string, c: number[]): SceneOp => ({
+  op: 'set',
+  id,
+  path: ['actor', 'data', 'color'],
+  value: c,
+});
+const xOf = (s: Scene, id: string) => s.entities.find((e) => e.id === id)!.transform.t[0];
+
+describe('Keep after Stop (SA07)', () => {
+  it('Stop writes the marked Play edits, drops the others, as one undo step', () => {
+    const store = createEditorScene('main', scene(ent('a'), ent('b')));
+    beginPlayEditorScene(store);
+    applyEditorScene(store, [setX('a', 4), setX('b', 7), color('a', [0, 1, 0])]);
+    setKeepEditorScene(store, { id: 'a', path: ['transform', 't'] });
+    expect(store.keeps).toHaveLength(1);
+    const r = endPlayEditorScene(store);
+    expect(r).toEqual({ kept: 1, skipped: [] });
+    expect(xOf(store.doc.scene, 'a')).toBe(4); // kept
+    expect(xOf(store.doc.scene, 'b')).toBe(0); // dropped
+    expect(store.doc.scene.entities[0]!.actor.data['color']).toEqual([1, 1, 1]); // dropped
+    expect(store.keeps).toEqual([]);
+    // one undoable step, labelled
+    expect(store.doc.undo).toHaveLength(1);
+    expect(store.doc.undo[0]!.label).toBe('Keep after Stop');
+    expect(undoEditorScene(store)).toBe(true);
+    expect(xOf(store.doc.scene, 'a')).toBe(0);
+    expect(canUndoEditorScene(store)).toBe(false);
+  });
+
+  it('a script-driven value is the effective one (the patch), not the Play copy', () => {
+    const store = createEditorScene('main', scene(ent('a', 1)));
+    beginPlayEditorScene(store);
+    setKeepEditorScene(store, { id: 'a', path: ['transform', 't'] });
+    endPlayEditorScene(store, { patch: { a: { transform: { t: [9, 8, 7] } } } });
+    expect(store.doc.scene.entities[0]!.transform.t).toEqual([9, 8, 7]);
+  });
+
+  it('marks toggle, work in Play only and are emitted', () => {
+    const store = createEditorScene('main', scene(ent('a')));
+    const seen: SceneChange[] = [];
+    subscribeEditorScene(store, (c) => seen.push(c));
+    const m = { id: 'a', path: ['transform', 't'] };
+    expect(setKeepEditorScene(store, m)).toEqual([]); // Edit: nothing to keep
+    beginPlayEditorScene(store);
+    expect(setKeepEditorScene(store, m)).toHaveLength(1);
+    expect(setKeepEditorScene(store, m)).toEqual([]); // flipped off
+    expect(seen.filter((c) => c.kind === 'keep')).toHaveLength(2);
+    setKeepEditorScene(store, m, true);
+    endPlayEditorScene(store); // nothing changed: nothing written, marks gone
+    expect(store.doc.undo).toHaveLength(0);
+    expect(store.keeps).toEqual([]);
+  });
+
+  it('a mark of an entity that is gone is skipped and reported', () => {
+    const store = createEditorScene('main', scene(ent('a')));
+    beginPlayEditorScene(store);
+    applyEditorScene(store, { op: 'add', entities: [ent('n', 2)] });
+    setKeepEditorScene(store, { id: 'n', path: ['transform', 't'] });
+    const r = endPlayEditorScene(store);
+    expect(r?.kept).toBe(0);
+    expect(r?.skipped.map((m) => m.id)).toEqual(['n']);
+    expect(store.doc.scene.entities.map((e) => e.id)).toEqual(['a']);
+  });
+
+  it('a scene load while playing drops the marks (another scene)', () => {
+    const store = createEditorScene('main', scene(ent('a')));
+    beginPlayEditorScene(store);
+    applyEditorScene(store, setX('a', 5));
+    setKeepEditorScene(store, { id: 'a', path: ['transform', 't'] });
+    loadEditorScene(store, 'other', scene(ent('a')));
+    expect(xOf(store.doc.scene, 'a')).toBe(0);
+    expect(store.keeps).toEqual([]);
+  });
+});

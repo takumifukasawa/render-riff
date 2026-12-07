@@ -13,6 +13,7 @@
  *
  * Plain data + functions (no class).
  */
+import type { OverridePatch } from '@render-riff/scene';
 import type { EngineCommand, PlayLinkState } from '../host/protocol';
 import {
   adoptPlayEditorScene,
@@ -38,6 +39,11 @@ export type PlayControllerDeps = {
   showOutput: () => void;
   /** Bring the Game view tab forward. */
   showGameTab: () => void;
+  /**
+   * SA07: the scripts' override patch as the output last reported it (`script.values`): the
+   * effective value of a script-driven field marked "Keep after Stop" at Stop (null: none).
+   */
+  scriptPatch?: () => OverridePatch | null;
 };
 
 export type PlayController = {
@@ -140,7 +146,15 @@ function runEffects(
   const restarting = effects.includes('endPlay') && effects.includes('beginPlay');
   for (const e of effects) {
     if (e === 'endPlay') {
-      if (store) endPlayEditorScene(store);
+      // SA07: the values marked "Keep after Stop" are written to the authored scene here (Restart
+      // = Stop + Play: also on Restart)
+      const kept = store
+        ? endPlayEditorScene(store, { patch: c.deps.scriptPatch?.() ?? null })
+        : null;
+      if (kept && kept.skipped.length > 0)
+        console.warn(
+          `[scene] Keep after Stop: ${kept.skipped.length} value(s) not kept (the entity or component was added or removed in Play)`,
+        );
       if (!restarting) c.deps.send({ type: 'play.set', playing: false, restart: restartOutput });
     } else if (e === 'beginPlay') {
       // the snapshot of the (still identical) scene goes first, then Play from the start

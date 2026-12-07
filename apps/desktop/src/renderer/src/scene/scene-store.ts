@@ -9,6 +9,9 @@
  */
 import {
   adoptPlaySceneDoc,
+  effective,
+  keptOps,
+  withKeepMark,
   applySceneDoc,
   applySceneDocUntracked,
   beginPlaySceneDoc,
@@ -24,6 +27,8 @@ import {
   redoSceneDoc,
   undoSceneDoc,
   validateScene,
+  type KeepMark,
+  type OverridePatch,
   type Scene,
   type SceneDoc,
   type SceneLayer,
@@ -41,13 +46,21 @@ export type SceneChange =
    * P404: Play began (`doc.scene` is now a temporary override) or ended (the authored scene is
    * back in `doc.scene`). The sync sends a snapshot; the autosave saves only the authored scene.
    */
-  | { kind: 'play'; playing: boolean };
+  | { kind: 'play'; playing: boolean }
+  /** SA07: the "Keep after Stop" marks changed (`EditorScene.keeps`). */
+  | { kind: 'keep' };
 
 export type EditorScene = {
   name: string;
   doc: SceneDoc;
   /** P404: set while playing (the authored scene + Edit history kept aside), else null. */
   play: ScenePlayState | null;
+  /**
+   * SA07 (decision 0022 C): the values chosen during Play to be written to the authored scene on
+   * Stop (empty in Edit; replaced, never mutated). `keepRev` counts changes (the inspector's key).
+   */
+  keeps: readonly KeepMark[];
+  keepRev: number;
   readonly listeners: Set<(c: SceneChange) => void>;
 };
 
@@ -56,7 +69,14 @@ export function createEditorScene(
   scene: Scene,
   opts: { limit?: number } = {},
 ): EditorScene {
-  return { name, doc: createSceneDoc(scene, opts), play: null, listeners: new Set() };
+  return {
+    name,
+    doc: createSceneDoc(scene, opts),
+    play: null,
+    keeps: [],
+    keepRev: 0,
+    listeners: new Set(),
+  };
 }
 
 export function subscribeEditorScene(
@@ -169,19 +189,74 @@ export function clearRuntimeEditorScene(s: EditorScene): void {
 export function beginPlayEditorScene(s: EditorScene): void {
   if (s.play) return;
   s.play = beginPlaySceneDoc(s.doc);
+  clearKeeps(s);
   emit(s, { kind: 'play', playing: true });
 }
+
+/** What a Stop wrote of the "Keep after Stop" marks (SA07). */
+export type KeepResult = {
+  /** Marks whose value was written (changed the authored scene). */
+  kept: number;
+  /** Marks that did not apply (the entity / component was added or removed in Play). */
+  skipped: KeepMark[];
+};
 
 /**
  * P404 Stop: the override, the runtime layer and the Play-time undo history are discarded; the
  * authored scene and the Edit history are back (the output gets a snapshot). No-op in Edit.
+ *
+ * SA07: the values marked "Keep after Stop" are then written to the authored scene as ONE undoable
+ * transaction ("Keep after Stop"; the output gets the ops after the snapshot, the autosave saves
+ * them). Their value is the Play copy with `patch` (the scripts' override patch, the output's
+ * last `script.values`) applied: a script-driven value is what was shown at Stop, any other the
+ * Play-time edit. `bake: false` drops the marks instead (a scene load: another scene).
+ * Returns what was written (null when Play was not on).
  */
-export function endPlayEditorScene(s: EditorScene): void {
+export function endPlayEditorScene(
+  s: EditorScene,
+  opts: { patch?: OverridePatch | null; bake?: boolean } = {},
+): KeepResult | null {
   const play = s.play;
-  if (!play) return;
+  if (!play) return null;
+  const marks = s.keeps;
+  const kept =
+    marks.length > 0 && opts.bake !== false
+      ? keptOps(play.authored, effective(s.doc.scene, opts.patch ?? {}), marks, {
+          registry: appSceneRegistry,
+        })
+      : null;
   s.play = null;
   endPlaySceneDoc(s.doc, play);
+  clearKeeps(s);
   emit(s, { kind: 'play', playing: false });
+  if (!kept) return { kept: 0, skipped: [] };
+  if (kept.ops.length > 0) applyEditorScene(s, kept.ops, 'scene', 'Keep after Stop');
+  return { kept: kept.ops.length, skipped: kept.skipped };
+}
+
+function clearKeeps(s: EditorScene): void {
+  if (s.keeps.length === 0) return;
+  s.keeps = [];
+  s.keepRev++;
+  emit(s, { kind: 'keep' });
+}
+
+/**
+ * SA07: mark (`keep` true), unmark (false) or flip (absent) a value to keep after Stop. Only while
+ * playing (Edit has nothing to keep: its edits are the scene). Returns the marks after.
+ */
+export function setKeepEditorScene(
+  s: EditorScene,
+  mark: KeepMark,
+  keep?: boolean,
+): readonly KeepMark[] {
+  if (!s.play) return s.keeps;
+  const next = withKeepMark(s.keeps, mark, keep);
+  if (next === s.keeps) return s.keeps;
+  s.keeps = next;
+  s.keepRev++;
+  emit(s, { kind: 'keep' });
+  return next;
 }
 
 function adoptedLayers(
@@ -210,6 +285,7 @@ export function adoptPlayEditorScene(
 ): void {
   if (s.play) return;
   s.play = adoptedLayers(s, running) ?? beginPlaySceneDoc(s.doc);
+  clearKeeps(s);
   emit(s, { kind: 'play', playing: true });
 }
 
@@ -223,7 +299,7 @@ export const authoredEditorScene = (s: EditorScene): Scene => s.play?.authored ?
  * P404: a load while playing ends Play first (the loaded scene is the authored one).
  */
 export function loadEditorScene(s: EditorScene, name: string, scene: Scene): void {
-  endPlayEditorScene(s);
+  endPlayEditorScene(s, { bake: false });
   s.name = name;
   loadSceneDoc(s.doc, scene);
   emit(s, { kind: 'reset' });
