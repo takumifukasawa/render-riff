@@ -15,6 +15,7 @@ export * from './history';
 export * from './file';
 export * from './defaults';
 export * from './registry';
+export * from './project-types';
 export * from './core';
 export * from './migrate';
 export * from './checks';

@@ -10,6 +10,7 @@
  * validation messages name them by id): registering an id taken by the other kind throws.
  */
 import { componentIdFor, componentList } from './components';
+import type { PropMeta } from './script';
 import type { ComponentItem, Entity, JsonObject, Transform } from './types';
 
 /** Why `data` is not this type's (message without the entity, e.g. `color must be ...`), or null. */
@@ -67,6 +68,12 @@ export type ComponentTypeDef = {
   addable: boolean;
   defaultData: () => JsonObject;
   validate?: (data: JsonObject) => string | null;
+  /**
+   * SB03: a type defined by a props schema (a script component: `defineComponent`): its props in
+   * declaration order. The inspector draws one control per prop from it when the type has no
+   * section of its own.
+   */
+  props?: readonly PropMeta[];
 };
 
 /** An Add-menu item: inserts an actor of `actor` (+ `sub`) with its required components. */
@@ -133,6 +140,11 @@ export function registerActorSubType(r: SceneRegistry, type: string, sub: ActorS
 export function registerComponentType(r: SceneRegistry, def: ComponentTypeDef): void {
   assertFreeId(r, def.id);
   r.components.set(def.id, def);
+}
+
+/** SB03: removes component type `id` (false when it is not a registered component type). */
+export function unregisterComponentType(r: SceneRegistry, id: string): boolean {
+  return r.components.delete(id);
 }
 
 export function registerAddPreset(r: SceneRegistry, preset: AddPreset): void {

@@ -493,5 +493,83 @@ export function toComponentTypeDef(
     validate: (data) => propsProblem(def, data),
   };
   if (o.icon !== undefined) t.icon = o.icon;
+  t.props = propsMeta(def);
+  return t;
+}
+
+/**
+ * SB03: the props schema back from its inspector metadata (`propsMeta`; what the output window
+ * sends the editor in `scripts.state`). A ref prop's target is only named (validation does not
+ * look at it): `Entity`, or a stand-in definition carrying the component type id.
+ */
+export function propSchemaOfMeta(m: PropMeta): PropSchema {
+  const base: PropMetaBase = {
+    ...(m.label !== m.key ? { label: m.label } : {}),
+    ...(m.hint !== undefined ? { hint: m.hint } : {}),
+  };
+  switch (m.kind) {
+    case 'number': {
+      const p: NumberProp = { ...base, kind: 'number', default: m.default as number };
+      if (m.min !== undefined) p.min = m.min;
+      if (m.max !== undefined) p.max = m.max;
+      if (m.step !== undefined) p.step = m.step;
+      return p;
+    }
+    case 'boolean':
+      return { ...base, kind: 'boolean', default: m.default as boolean };
+    case 'string':
+      return { ...base, kind: 'string', default: m.default as string };
+    case 'color':
+    case 'vec3':
+      return { ...base, kind: m.kind, default: m.default as Vec3 };
+    case 'enum':
+      return {
+        ...base,
+        kind: 'enum',
+        options: [...(m.options ?? [])],
+        default: m.default as string,
+      };
+    case 'ref': {
+      const target: RefTarget =
+        m.target?.kind === 'component'
+          ? ({ kind: 'component', id: m.target.type, props: {} } as AnyComponentDefinition)
+          : { kind: 'entity' };
+      return { ...base, kind: 'ref', target, default: null };
+    }
+  }
+}
+
+/** A fresh copy of a default (tuples are copied). */
+const copyDefault = (v: unknown): unknown => (Array.isArray(v) ? [...(v as unknown[])] : v);
+
+/**
+ * SB03: the scene registry entry of a component type known only by its props metadata (the
+ * editor window: the project's script components from `scripts.state`). Same defaults and data
+ * checks as `toComponentTypeDef` of the definition itself.
+ */
+export function componentTypeDefOfMeta(
+  id: string,
+  props: readonly PropMeta[],
+  o: { owner: string; label?: string; icon?: string; addable?: boolean },
+): ComponentTypeDef {
+  const schema = Object.fromEntries(props.map((m) => [m.key, propSchemaOfMeta(m)]));
+  const meta = props.map((m) => ({ ...m }));
+  const t: ComponentTypeDef = {
+    id,
+    label: o.label ?? id,
+    owner: o.owner,
+    addable: o.addable ?? true,
+    defaultData: () => Object.fromEntries(meta.map((m) => [m.key, copyDefault(m.default)])),
+    validate: (data) => {
+      for (const [key, p] of Object.entries(schema)) {
+        if (!(key in data)) continue;
+        const problem = valueProblem(p, data[key]);
+        if (problem) return `${key} ${problem}`;
+      }
+      return null;
+    },
+    props: meta,
+  };
+  if (o.icon !== undefined) t.icon = o.icon;
   return t;
 }
