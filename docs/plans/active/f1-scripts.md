@@ -42,12 +42,14 @@ Slice B: user scripts
 
 | # | Task | State | Notes |
 |---|---|---|---|
+| SB00 | Component fields as in Unity / UE (0022 C): a component writes its own props (to the override patch, 0023 rules); `state: () => ({...})` private per-instance fields; Orbit / Follow move their WeakMap state to `state` | todo | user 2026-12-07; `packages/scene` runner + types |
 | SB01 | Spike: privileged scheme + CORS, CSP of the shared `index.html`, generation in the path, specifier rewriting, `stripTypeScriptTypes` in main; record the result | todo | gate for SB02 |
 | SB02 | Loader: `project` module from `scripts/**` (recursive watch), import at Play / Restart, Edit import for the props schema only, "changed: Restart to apply", load / syntax / disabled-plugin diagnostics | todo | |
-| SB03 | Props schema to the editor; inspector controls for props, `ref()` pickers filtered by component; Add Component lists project components; missing file / type shown like Missing | todo | |
+| SB03 | Props schema to the editor; inspector controls for props, `ref()` pickers filtered by component; Add Component lists project components; missing file / type shown like Missing; editor registry knows project types (Keep after Stop of user script props, no Missing) | todo | |
 | SB04 | Types: `.render-riff/types/*.d.ts` (core + enabled modules), `tsconfig.json` when absent, gitignore hint, `project.writeTypes`; rewritten on open / plugin change | todo | |
 | SB05 | Safety: main-side watchdog (reload without scripts), crash-loop breaker, Panic Safe stops scripts, trust prompt (lists the output preload powers), output reload restarts scripts fresh | todo | |
-| SB06 | Diagnostics stage `Script`, Console lines, `scripts.status`; inspector "Open in editor" | todo | |
+| SB06 | Diagnostics stage `Script`, Console lines, `scripts.status`; inspector "Open in editor"; script exceptions carry file / line | todo | |
+| SB07 | Scripts write nested Post Process Volume fields (patch paths below `components.<id>.data.<key>`) | todo | user 2026-12-07; may move to F2 |
 
 Slice C: plugins
 

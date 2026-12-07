@@ -44,6 +44,7 @@ Facts that shaped the decision:
 - Writes go to an output-local **override patch** (`effective = authored ⊕ patch`, a `packages/scene` function shared by the renderer, the API and X1 players); Stop / Restart drop it. During Play a script-driven value is read-only: inspector "Driven by script" with the effective value, its gizmo handle disabled, no ghost (changed by 0023).
 - **Keep this value**: Play edits are dropped on Stop by default; chosen values (props or anything else) can be baked into the scene.
 - Props are read every frame (an inspector edit takes effect while running) and are Animatable (params-bindable; F2 timeline tracks write them by name).
+- **Props and state, as in Unity / UE** (user 2026-12-07, task SB00): a component has public fields (`props`: declared with the schema builders, shown in the inspector, saved, Animatable) and private fields (`state: () => ({...})`: any values, created fresh per instance at Play / Restart, not saved, not shown). A component writes both: `self.props.x = v` goes to the override patch like any script write (0023: read-only "Driven by script" in Play, Stop / Restart drop it, Keep after Stop bakes it); `self.state.x = v` is a plain write. Unity: `public` / `[SerializeField]` field = props, `private` field = state; UE: `UPROPERTY(EditAnywhere)` = props, a member without `UPROPERTY` = state. This replaces SA05c's refusal of own props writes.
 - Actions that data cannot express are module functions (`burst(vfx, n)`).
 
 ### D. Modules and plugins
@@ -82,6 +83,8 @@ Facts that shaped the decision:
 - **Committing generated types**: diffs on plugin toggles and app updates, stale types; they depend only on app version + enabled plugins.
 - **In-app editor in F1 (CodeMirror or Monaco)**: with generated types VS Code already shows module availability; deferred.
 - **A physics engine in F1**: widens the scope; the fixed step and systems leave room for any engine.
+- **Own props read-only, working values in module variables / a WeakMap** (SA05c, React's props / state split): in Unity and UE a component writes its own fields; a script that cannot write its own fields is odd (user 2026-12-07). A WeakMap per definition (as Orbit did) is boilerplate and module variables are shared by every instance.
+- **One field list with a `.private()` mark** (`fields: {speed: number(1), timer: number(0).private()}`): closer to Unity's single field list, but the mark repeats on every working value and arrays / maps would need a schema builder; a separate `state` initialiser is shorter (user 2026-12-07).
 - **Worker isolation**: async, a frame late, every call a message; the watchdog covers hangs (round 1 Q2).
 
 ## Consequences / when to revisit
