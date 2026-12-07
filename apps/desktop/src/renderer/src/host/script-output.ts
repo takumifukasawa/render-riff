@@ -80,7 +80,8 @@ export type ScriptOutput = {
   /** SA04b: the override patch now (the runner's own object: copy it before keeping it). */
   patch(): OverridePatch;
   /**
-   * SA07: the fields marked "Keep after Stop" (`transform.t`, `actor.data.<key>`): a change of one
+   * SA07: the fields marked "Keep after Stop" (`transform.t`, `actor.data.<key>`; SA05c:
+   * `components.<id>.data.<key>` or a component's whole `components.<id>.data`): a change of one
    * goes out as `script.values` at once, so the editor's value at Stop is the last frame's.
    * Cleared by Stop / Restart.
    */
@@ -89,6 +90,18 @@ export type ScriptOutput = {
   resendOverrides(): void;
   dispose(): void;
 };
+
+/**
+ * SA07 / SA05c: field `field` of entity `id` is marked Keep after Stop (`keep` holds
+ * `<entity>\0<field>`): the field itself, or (a component prop) its component's whole data
+ * (`components.<id>.data`, the summary row's mark).
+ */
+export function isKeptField(keep: ReadonlySet<string>, id: string, field: string): boolean {
+  if (keep.has(`${id}\0${field}`)) return true;
+  if (!field.startsWith('components.')) return false;
+  const at = field.indexOf('.data.');
+  return at > 0 && keep.has(`${id}\0${field.slice(0, at + '.data'.length)}`);
+}
 
 export function scriptErrorEvent(e: ScriptErrorReport): ScriptErrorEvent {
   return e.kind === 'component'
@@ -143,7 +156,7 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
   const keep = new Set<string>();
   const keepWritten = () =>
     keep.size > 0 &&
-    overrideFields(runner.overrides).some((e) => e.fields.some((f) => keep.has(`${e.id}\0${f}`)));
+    overrideFields(runner.overrides).some((e) => e.fields.some((f) => isKeptField(keep, e.id, f)));
   const sendValues = (force: boolean) => {
     if (!d.emitValues) return;
     const o = runner.overrides;

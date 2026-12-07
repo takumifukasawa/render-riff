@@ -261,6 +261,24 @@ describe('scene.apply (AI03)', () => {
     expect(store.doc.scene.entities[0]!.transform.t).toEqual([1, 2, 3]);
   });
 
+  it('SA05c: in Play a set of a script-driven component prop (or its whole data) is refused', () => {
+    const { rt, store } = make();
+    const driven = () => [{ id: 'a', fields: ['components.sp.data.speed'] }];
+    beginPlayEditorScene(store);
+    for (const path of [
+      ['components', 'sp', 'data', 'speed'],
+      ['components', 'sp', 'data'],
+    ]) {
+      const e = refusal(() =>
+        sceneApply(rt, { ops: [{ op: 'set', id: 'a', path, value: 1 }] }, driven),
+      );
+      expect(e).toMatchObject({
+        code: 'invalid',
+        data: { path: ['ops', 0], refusal: 'script-driven' },
+      });
+    }
+  });
+
   it('parseSceneApplyParams defaults the label', () => {
     expect(parseSceneApplyParams({ ops: [{ op: 'remove', id: 'a' }] }).label).toBe('API edit');
   });

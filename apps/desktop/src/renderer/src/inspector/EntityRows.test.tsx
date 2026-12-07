@@ -108,6 +108,58 @@ describe('inspector rows of script-driven fields (SA04b)', () => {
   });
 });
 
+describe('inspector rows of script-driven component props (SA05c)', () => {
+  it('a driven prop of a component with rows is read-only with its effective value; a summary shows the effective data', () => {
+    const orbit = appSceneRegistry.components.get('orbit')!.defaultData();
+    const e: Entity = {
+      ...light,
+      components: [
+        { id: 'ob', type: 'orbit', data: { ...orbit, distance: 4, yaw: 0 } },
+        { id: 'sx', type: 'nope.script', data: { speed: 1 } },
+      ],
+    };
+    const store = createEditorScene('main', { version: 5, entities: [e] } as never);
+    const fields = ['components.ob.data.distance', 'components.sx.data.speed'];
+    const patch = {
+      l: { components: { ob: { data: { distance: 7 } }, sx: { data: { speed: 3 } } } },
+    };
+    const ctx: EntityRowCtx = {
+      entity: effectiveEntityOf(e, patch),
+      store,
+      readOnly: false,
+      scriptFields: fields,
+    };
+    const sections = entitySectionSpecs(e, getComponentSections(), appSceneRegistry, undefined, {
+      scriptFields: fields,
+    }).filter((s) => s.entity.componentId !== undefined);
+    act(() =>
+      root.render(
+        <>
+          {sections.flatMap((s) =>
+            s.rows.map((r) => (
+              <EntityRow
+                key={`${s.id}/${r.key}`}
+                section={s}
+                rowKey={r.key}
+                label={r.label}
+                ctx={ctx}
+              />
+            )),
+          )}
+        </>,
+      ),
+    );
+    const labels = [...host.querySelectorAll('[data-testid="inspector-script-driven"]')].map(
+      (x) => x.textContent,
+    );
+    expect(labels).toEqual(['distance', 'speed']);
+    expect(disabled('inspector-orbit-distance')).toBe(true);
+    expect(field('inspector-orbit-distance').getAttribute('aria-valuenow')).toBe('7');
+    expect(disabled('inspector-orbit-yaw')).toBe(false);
+    expect(field('inspector-component-summary-nope.script').textContent).toBe('{"speed":3}');
+  });
+});
+
 describe('component enabled toggle (SA05b)', () => {
   it('a Missing component gets a toggle bound to data.enabled (absent = on); click is one scene edit', () => {
     const e = {

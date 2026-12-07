@@ -129,7 +129,8 @@ export type EngineCommand =
   | { type: 'play.request'; action: PlayRequest }
   /**
    * SA07: the script-driven fields marked "Keep after Stop" in the editor (`transform.t|r|s`,
-   * `actor.data.<key>`): a change of one is reported as `script.values` at once, not held back
+   * `actor.data.<key>`; SA05c: `components.<id>.data.<key>`, or `components.<id>.data` for all
+   * props of a component): a change of one is reported as `script.values` at once, not held back
    * to the 100 ms interval. The full set each time; ends with Stop / Restart.
    */
   | { type: 'script.keep'; fields: { id: string; field: string }[] }
@@ -327,8 +328,8 @@ export type ScriptErrorEvent =
 
 /**
  * SA04: the fields the scripts' override patch holds (output-local, decision 0022 C), per entity:
- * `transform.t|r|s`, `actor.data.<key>`. Sent when the set changes (never per frame: no values),
- * on every new editor link and after Stop / Restart (empty).
+ * `transform.t|r|s`, `actor.data.<key>`, SA05c `components.<id>.data.<key>`. Sent when the set
+ * changes (never per frame: no values), on every new editor link and after Stop / Restart (empty).
  */
 export type ScriptOverridesEvent = { entities: { id: string; fields: string[] }[] };
 

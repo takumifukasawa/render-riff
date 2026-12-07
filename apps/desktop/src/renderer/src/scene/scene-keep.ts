@@ -3,7 +3,8 @@
  * one value during Play. The inspector's row button, the command `scene.keepAfterStop` and the
  * API method `scene.keep` all end here. A mark is an entity id + a scene path; on Stop the store
  * writes the marked values to the authored scene (scene-store.ts `endPlayEditorScene`). A mark on
- * a script-driven field (`transform.t|r|s`, `actor.data.<key>`) is also told to the output
+ * a script-driven field (`transform.t|r|s`, `actor.data.<key>`, SA05c `components.<id>.data.<key>`
+ * or a component's whole data) is also told to the output
  * (`script.keep`) so that field's value reaches the editor unthrottled: the value at Stop is the
  * last frame's, not up to 100 ms old.
  *
@@ -27,11 +28,18 @@ export function keepProblem(store: EditorScene, mark: KeepMark): string | null {
   return null;
 }
 
-/** The script-driven fields among `marks` (what the output unthrottles). */
+/**
+ * The script-driven fields among `marks` (what the output unthrottles). SA05c: a component's whole
+ * data (its summary row) goes as `components.<id>.data` (every prop of it).
+ */
 export function keepFieldsOf(marks: readonly KeepMark[]): { id: string; field: string }[] {
   const out: { id: string; field: string }[] = [];
   for (const m of marks) {
-    const field = scriptFieldOfPath(m.path);
+    const p = m.path;
+    const field =
+      p.length === 3 && p[0] === 'components' && typeof p[1] === 'string' && p[2] === 'data'
+        ? `components.${p[1]}.data`
+        : scriptFieldOfPath(p);
     if (field) out.push({ id: m.id, field });
   }
   return out;

@@ -16,6 +16,7 @@ import {
   undoEditorScene,
   type SceneChange,
 } from './scene-store';
+import { appSceneRegistry } from './app-registry';
 
 const ent = (id: string, x = 0): Entity => ({
   id,
@@ -67,6 +68,26 @@ describe('Keep after Stop (SA07)', () => {
     setKeepEditorScene(store, { id: 'a', path: ['transform', 't'] });
     endPlayEditorScene(store, { patch: { a: { transform: { t: [9, 8, 7] } } } });
     expect(store.doc.scene.entities[0]!.transform.t).toEqual([9, 8, 7]);
+  });
+
+  it('SA05c: a script-driven component prop (one key or the whole data) is kept with its effective value', () => {
+    // a registered component type (the kept ops are validated against the registry)
+    const orbit = appSceneRegistry.components.get('orbit')!.defaultData();
+    const withSpin = (): Entity => ({
+      ...ent('a'),
+      components: [{ id: 'sp', type: 'orbit', data: orbit }],
+    });
+    const patch = { a: { components: { sp: { data: { distance: 7 } } } } };
+    for (const path of [
+      ['components', 'sp', 'data', 'distance'],
+      ['components', 'sp', 'data'],
+    ]) {
+      const store = createEditorScene('main', scene(withSpin()));
+      beginPlayEditorScene(store);
+      setKeepEditorScene(store, { id: 'a', path });
+      expect(endPlayEditorScene(store, { patch })).toEqual({ kept: 1, skipped: [] });
+      expect(store.doc.scene.entities[0]!.components[0]!.data).toEqual({ ...orbit, distance: 7 });
+    }
   });
 
   it('marks toggle, work in Play only and are emitted', () => {

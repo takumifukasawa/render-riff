@@ -24,7 +24,9 @@
  *   `script.overrides`) put a "Driven by script" row first in Transform (transform fields) and in
  *   the actor section (actor data keys). SA04b (decision 0023): the row is labelled "Driven by
  *   script" and its value names the fields; the rows of those fields show the effective values,
- *   read-only (EntityRows.tsx `fieldReadOnly`); the other rows stay editable.
+ *   read-only (EntityRows.tsx `fieldReadOnly`); the other rows stay editable. SA05c: a component
+ *   section gets the row too for its props a script writes (`components.<id>.data.<key>`; its
+ *   summary shows the effective data).
  *
  * Section ids: `entity`, `entity-camera-warnings`, `entity-transform`, `entity-a-<type>`,
  * `entity-c-<type>` (the inspector remembers open / closed per id, so it is the same for every
@@ -43,6 +45,7 @@ import {
   type SceneRegistry,
 } from '@render-riff/scene';
 import type { CustomRowSpec, SectionSpec } from './inspector-model';
+import { componentFieldKeys } from '../scripts/script-overrides';
 
 export type EntityRowDef<R> = {
   key: string;
@@ -118,7 +121,7 @@ export type EntitySectionBinding = {
   warnings?: readonly string[];
   /**
    * SA04: the fields of this section a script overrides (Transform: `transform.t|r|s`; the actor
-   * section: data keys), row `SCRIPT_DRIVEN_ROW`.
+   * section: data keys; SA05c: a component section: its data keys), row `SCRIPT_DRIVEN_ROW`.
    */
   script?: readonly string[];
 };
@@ -284,13 +287,23 @@ export function entitySectionSpecs<R>(
     // a required type: its first item cannot be removed (further ones can)
     const remove =
       required.has(ctype) && n === 0 ? [] : [row(REMOVE_COMPONENT_ROW, 'Remove', ['delete'])];
-    const bind = { id: entity.id, component: ctype, componentId: item.id, ...m };
+    // SA05c: the props of this component a script writes
+    const scriptC = componentFieldKeys(o.scriptFields ?? [], item.id);
+    const scriptFirst = scriptC.length > 0 ? [scriptRow] : [];
+    const bind = {
+      id: entity.id,
+      component: ctype,
+      componentId: item.id,
+      ...m,
+      ...(scriptC.length > 0 ? { script: scriptC } : {}),
+    };
     out.push(
       def
         ? {
             id: componentSectionId(ctype, n),
             title: def.title,
             rows: [
+              ...scriptFirst,
               row(COMPONENT_ENABLED_ROW, 'Enabled', ENABLED_KEYWORDS),
               ...def.rows.map((r) => row(r.key, r.label, r.keywords)),
               ...remove,
@@ -301,6 +314,7 @@ export function entitySectionSpecs<R>(
             id: componentSectionId(ctype, n),
             title: known ? (registry.components.get(ctype)?.label ?? ctype) : missingLabel(ctype),
             rows: [
+              ...scriptFirst,
               row(COMPONENT_ENABLED_ROW, 'Enabled', ENABLED_KEYWORDS),
               row(SUMMARY_ROW, ctype),
               ...remove,

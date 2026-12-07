@@ -45,13 +45,37 @@ describe('script overrides (editor side, SA04 / SA04b)', () => {
     expect(scriptFieldOfPath(['transform', 'r'])).toBe('transform.r');
     expect(scriptFieldOfPath(['actor', 'data', 'color', 0])).toBe('actor.data.color');
     expect(scriptFieldOfPath(['name'])).toBeNull();
-    expect(scriptFieldOfPath(['components', 'c1', 'data', 'speed'])).toBeNull();
+    // SA05c: a component data key
+    expect(scriptFieldOfPath(['components', 'c1', 'data', 'speed'])).toBe(
+      'components.c1.data.speed',
+    );
+    expect(scriptFieldOfPath(['components', 'c1', 'data', 'axis', 1])).toBe(
+      'components.c1.data.axis',
+    );
+    expect(scriptFieldOfPath(['components', 'c1', 'data'])).toBeNull();
+    expect(scriptFieldOfPath(['components', 0, 'data', 'speed'])).toBeNull();
     const fields = ['transform.t', 'actor.data.intensity'];
     expect(isScriptDrivenPath(fields, ['transform', 't', 0])).toBe(true);
     expect(isScriptDrivenPath(fields, ['transform', 'r'])).toBe(false);
     expect(isScriptDrivenPath(fields, ['actor', 'data', 'intensity'])).toBe(true);
     expect(isScriptDrivenPath(fields, ['actor', 'data', 'range'])).toBe(false);
     expect(isScriptDrivenPath(undefined, ['transform', 't'])).toBe(false);
+    expect(
+      isScriptDrivenPath(['components.o.data.distance'], ['components', 'o', 'data', 'distance']),
+    ).toBe(true);
+    expect(
+      isScriptDrivenPath(['components.o.data.distance'], ['components', 'o', 'data', 'yaw']),
+    ).toBe(false);
+  });
+
+  it('SA05c: the effective values of overridden component props', () => {
+    const e2: Entity = {
+      ...cube,
+      components: [{ id: 'sp', type: 'spin', data: { speed: 1, on: true } }],
+    };
+    const out = effectiveEntityOf(e2, { a: { components: { sp: { data: { speed: 4 } } } } });
+    expect(out.components[0]!.data).toEqual({ speed: 4, on: true });
+    expect(e2.components[0]!.data['speed']).toBe(1);
   });
 });
 
@@ -59,6 +83,7 @@ describe('scriptDrivenOpIndex (decision 0023: the API refuses Play-time sets of 
   const driven = [
     { id: 'a', fields: ['transform.t'] },
     { id: 'b', fields: ['actor.data.color', 'actor.data.my.key'] },
+    { id: 'c', fields: ['components.sp.data.speed'] },
   ];
   const set = (id: string, path: (string | number)[]) => ({
     op: 'set' as const,
@@ -75,12 +100,20 @@ describe('scriptDrivenOpIndex (decision 0023: the API refuses Play-time sets of 
     expect(scriptDrivenOpIndex([set('b', ['actor', 'data', 'color'])], driven)).toBe(0);
     expect(scriptDrivenOpIndex([set('b', ['actor', 'data', 'my.key'])], driven)).toBe(0);
     expect(scriptDrivenOpIndex([set('b', ['actor'])], driven)).toBe(0);
+    // SA05c: a driven component prop, its component's whole data, the component list
+    expect(scriptDrivenOpIndex([set('c', ['components', 'sp', 'data', 'speed'])], driven)).toBe(0);
+    expect(scriptDrivenOpIndex([set('c', ['components', 'sp', 'data'])], driven)).toBe(0);
+    expect(scriptDrivenOpIndex([set('c', ['components'])], driven)).toBe(0);
   });
   it('lets through fields no script writes, other entities and other ops', () => {
     expect(scriptDrivenOpIndex([set('a', ['transform', 's'])], driven)).toBe(-1);
     expect(scriptDrivenOpIndex([set('a', ['actor', 'data', 'color'])], driven)).toBe(-1);
     expect(scriptDrivenOpIndex([set('b', ['actor', 'data', 'my'])], driven)).toBe(-1);
     expect(scriptDrivenOpIndex([set('c', ['transform', 't'])], driven)).toBe(-1);
+    expect(scriptDrivenOpIndex([set('c', ['components', 'sp', 'data', 'gain'])], driven)).toBe(-1);
+    expect(scriptDrivenOpIndex([set('c', ['components', 'other', 'data', 'speed'])], driven)).toBe(
+      -1,
+    );
     expect(scriptDrivenOpIndex([{ op: 'remove', id: 'a' }], driven)).toBe(-1);
     expect(scriptDrivenOpIndex([set('a', ['transform', 't'])], [])).toBe(-1);
   });

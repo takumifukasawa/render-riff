@@ -4,7 +4,13 @@
  * entities are overridden; SA04b: their effective values come as `script.values` (the inspector)
  * and with each Scene view frame (scene-view/shown-doc.ts `playDocOf`). Pure.
  */
-import { effectiveEntity, type Entity, type OverridePatch, type SceneOp } from '@render-riff/scene';
+import {
+  componentField,
+  effectiveEntity,
+  type Entity,
+  type OverridePatch,
+  type SceneOp,
+} from '@render-riff/scene';
 import type { ScriptOverridesEvent } from '../host/protocol';
 
 const EMPTY: readonly string[] = Object.freeze([]);
@@ -23,15 +29,31 @@ export function effectiveEntityOf(entity: Entity, patch: OverridePatch | null | 
 }
 
 /**
- * SA04b: the scene field a path edits (`transform.t|r|s`, `actor.data.<key>`), or null (a path
- * no script can override).
+ * SA04b: the scene field a path edits (`transform.t|r|s`, `actor.data.<key>`; SA05c:
+ * `components.<component id>.data.<key>`), or null (a path no script can override).
  */
 export function scriptFieldOfPath(path: readonly (string | number)[]): string | null {
   if (path[0] === 'transform' && (path[1] === 't' || path[1] === 'r' || path[1] === 's'))
     return `transform.${path[1]}`;
   if (path[0] === 'actor' && path[1] === 'data' && typeof path[2] === 'string')
     return `actor.data.${path[2]}`;
+  if (
+    path[0] === 'components' &&
+    typeof path[1] === 'string' &&
+    path[2] === 'data' &&
+    typeof path[3] === 'string'
+  )
+    return componentField(path[1], path[3]);
   return null;
+}
+
+/**
+ * SA05c: the overridden prop keys of component `componentId` among an entity's fields
+ * (`components.<id>.data.<key>`), in field order.
+ */
+export function componentFieldKeys(fields: readonly string[], componentId: string): string[] {
+  const prefix = `components.${componentId}.data.`;
+  return fields.filter((f) => f.startsWith(prefix)).map((f) => f.slice(prefix.length));
 }
 
 /** SA04b: a script writes the field `path` edits (the row is read-only in Play). */
@@ -44,10 +66,19 @@ export function isScriptDrivenPath(
   return f !== null && fields.includes(f);
 }
 
-/** SA05: a field name (`transform.t`, `actor.data.<key>`) as a scene path. */
+/**
+ * SA05: a field name (`transform.t`, `actor.data.<key>`; SA05c: `components.<id>.data.<key>`,
+ * split at the first `.data.`) as a scene path.
+ */
 function pathOfScriptField(field: string): readonly string[] | null {
   if (field.startsWith('transform.')) return ['transform', field.slice('transform.'.length)];
   if (field.startsWith('actor.data.')) return ['actor', 'data', field.slice('actor.data.'.length)];
+  if (field.startsWith('components.')) {
+    const rest = field.slice('components.'.length);
+    const at = rest.indexOf('.data.');
+    if (at <= 0) return null;
+    return ['components', rest.slice(0, at), 'data', rest.slice(at + '.data.'.length)];
+  }
   return null;
 }
 

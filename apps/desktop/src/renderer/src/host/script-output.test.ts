@@ -45,6 +45,9 @@ function setup() {
       calls.push(`update ${self.props.speed} t=${ctx.time}`);
       if (self.props.speed < 0) throw new Error('negative');
       if (self.props.speed === 3) ctx.write(self.entity, ['transform', 't'], [ctx.time, 0, 0]);
+      // SA05c: another component's data
+      if (self.props.speed === 4)
+        ctx.write(self.entity, ['components', 'o', 'data', 'distance'], ctx.time);
     },
     onDestroy: () => void calls.push('destroy'),
   });
@@ -272,6 +275,34 @@ describe('script output: the override patch (SA04)', () => {
     t.clock.now = 2005;
     t.frame({ time: 0.2 });
     expect(t.values).toHaveLength(m);
+  });
+
+  it('SA05c: a kept component (whole data or one prop) is sent at once; the fields name the prop', () => {
+    for (const field of ['components.o.data', 'components.o.data.distance']) {
+      const t = setup();
+      t.setScene(
+        scene([
+          { id: 'c', type: 'spin', data: { speed: 4 } },
+          { id: 'o', type: 'other', data: { distance: 1 } },
+        ]),
+      );
+      t.out.setPlaying(true);
+      t.clock.now = 1000;
+      t.frame({ time: 0.1 });
+      expect(t.out.drivenFields()).toEqual([{ id: 'e', fields: ['components.o.data.distance'] }]);
+      t.out.setKeep([{ id: 'e', field }]);
+      t.clock.now = 1005;
+      t.frame({ time: 0.2 });
+      expect(t.values.at(-1)).toEqual({
+        patch: { e: { components: { o: { data: { distance: 0.2 } } } } },
+      });
+      // another component kept: the throttle stays
+      t.out.setKeep([{ id: 'e', field: 'components.c.data' }]);
+      const n = t.values.length;
+      t.clock.now = 1010;
+      t.frame({ time: 0.3 });
+      expect(t.values).toHaveLength(n);
+    }
   });
 
   it('Restart drops the patch', () => {

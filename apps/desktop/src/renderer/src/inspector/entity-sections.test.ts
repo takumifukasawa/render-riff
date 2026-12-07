@@ -90,6 +90,26 @@ describe('entitySectionSpecs', () => {
     expect(mesh.entity.script).toEqual(['color']);
   });
 
+  it('SA05c: "Driven by script" first in a component section for its overridden props', () => {
+    const e: Entity = {
+      ...cube,
+      components: [
+        { id: 'x1', type: 'nope.script', data: { speed: 1 } },
+        { id: 'x2', type: 'nope.script', data: { speed: 1 } },
+      ],
+    };
+    const specs = entitySectionSpecs(e, reg(), appSceneRegistry, undefined, {
+      scriptFields: ['components.x2.data.speed', 'components.x2.data.axis', 'transform.t'],
+    });
+    const first = specs.find((s) => s.entity.componentId === 'x1')!;
+    const second = specs.find((s) => s.entity.componentId === 'x2')!;
+    expect(first.rows.map((x) => x.key)).not.toContain(SCRIPT_DRIVEN_ROW);
+    expect(first.entity.script).toBeUndefined();
+    expect(second.rows[0]!.key).toBe(SCRIPT_DRIVEN_ROW);
+    expect(second.entity.script).toEqual(['speed', 'axis']);
+    expect(specs.find((s) => s.id === 'entity-transform')!.entity.script).toEqual(['transform.t']);
+  });
+
   it('C401: cameras: sections, driven transform (iPhone Camera), Orbit / Follow, warnings', () => {
     const r = getComponentSections();
     const s = legacyDefaultScene(); // S401: the default has no iPhone; the iPhone Camera is in this one
