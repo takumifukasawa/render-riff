@@ -7,6 +7,11 @@
 //  - A runtime exception of a project script lands in diagnostics.get (stage Script) at its source
 //    line / col (the column shift of the rewritten './util' specifier on that line undone).
 //  - A syntax error saved in Edit shows in diagnostics.get (stage Script) with file / line / col.
+// SB03 (decision 0022 C / E): a project component in the editor: Add Component lists it (group
+//    "Project scripts"), the inspector edits its props (authored, undoable), Play uses the value,
+//    a Play edit marked Keep after Stop is written on Stop, a save during Play shows "changed:
+//    Restart to apply" on its section, scene.apply checks its props against the schema, and with
+//    its file deleted it is Missing (data kept).
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +20,7 @@ import { discoveryFile, type ApiInstance } from '../src/main/api/discovery';
 import { rawClient } from './api-client';
 import { expect, launchApp, test, type Hook } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
+import { activateTab, toLayout } from './ui';
 
 const SPIN = (version: number) =>
   [
@@ -165,6 +171,147 @@ test('project scripts: spin.ts runs in Play, a save applies on Restart, errors c
       'data-tip',
       /Script errors: 1/,
     );
+  } finally {
+    client.socket.destroy();
+    await launched.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const SB03_SPIN = (tag: string) =>
+  [
+    "import { defineComponent, prop } from 'render-riff';",
+    '',
+    `// ${tag}`,
+    'export const Spin = defineComponent({',
+    "  id: 'spin',",
+    "  props: { speed: prop.number({ default: 1, min: 0, max: 20 }), mode: prop.enum(['a', 'b']) },",
+    '  update(self) {',
+    '    self.entity.transform.t = [self.props.speed, 0, 0];',
+    '  },',
+    '});',
+    '',
+  ].join('\n');
+
+test('project components in the editor: Add Component, props, Play, Keep after Stop, Missing', async () => {
+  test.setTimeout(240_000);
+  const root = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sb03-')));
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  writeFileSync(join(root, 'scripts', 'spin.ts'), SB03_SPIN('v1'));
+  const dir = mkdtempSync(join(tmpdir(), 'rr-e2e-sb03-api-'));
+  const launched = await launchApp({
+    sketchRoot: root,
+    env: { RENDER_RIFF_API_ENDPOINT: '1', RENDER_RIFF_API: dir },
+  });
+  const { hook } = launched;
+  const { editor } = hook;
+  const pid = hook.app.process().pid!;
+  await expect.poll(() => readdirSync(dir), { timeout: 30_000 }).toContain(`${pid}.json`);
+  const inst = JSON.parse(readFileSync(discoveryFile(dir, pid), 'utf8')) as ApiInstance;
+  const client = await rawClient(inst.socket);
+  const playing = () => hook.page.evaluate(() => window.__renderRiffTest!.play!.playing());
+  const spinData = () =>
+    hook.page.evaluate(
+      () =>
+        window
+          .__renderRiffTest!.scene!.state()
+          ?.scene.entities.find((e) => e.id === 'sb03-cube')
+          ?.components.find((c) => c.type === 'spin')?.data ?? null,
+    );
+  const cubeT = () =>
+    hook.page.evaluate(
+      () => window.__renderRiffTest!.scripts!.patch()['sb03-cube']?.transform?.t ?? null,
+    );
+  const typeNumber = async (testId: string, v: string) => {
+    await editor.getByTestId(testId).click();
+    await editor.keyboard.type(v);
+    await editor.keyboard.press('Enter');
+  };
+  try {
+    await client.result('rr.hello', { token: inst.token });
+    await expect
+      .poll(async () => (await scriptsState(hook))?.generation ?? 0, { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    await expect
+      .poll(() => editor.evaluate(() => window.__renderRiffTest!.scene?.state()?.origin ?? null), {
+        timeout: 30_000,
+      })
+      .toBeTruthy();
+    await editor.evaluate(
+      (o) => window.__renderRiffTest!.scene!.apply!(o as never),
+      [{ op: 'add', entities: [{ ...entity('sb03-cube', 'spin'), components: [] }] }],
+    );
+    await toLayout(editor, 'production');
+    await activateTab(editor, 'Hierarchy');
+    await editor.getByTestId('hierarchy-row-sb03-cube').click();
+
+    // Add Component: the project's components in their own group
+    await editor.getByTestId('inspector-add-component').click();
+    await expect(editor.getByTestId('inspector-add-component-project')).toHaveText(
+      'Project scripts',
+    );
+    await editor.getByTestId('inspector-add-component-spin').click();
+    const section = editor.getByTestId('inspector-section-entity-c-spin');
+    await expect(editor.getByTestId('inspector-toggle-entity-c-spin')).toContainText('Spin');
+    const speed = section.getByTestId('inspector-prop-spin-speed');
+    await expect(speed).toHaveAttribute('aria-valuenow', '1');
+    await expect.poll(spinData).toEqual({ speed: 1, mode: 'a' });
+
+    // Edit: an authored, undoable prop edit (kept within the range)
+    await typeNumber('inspector-prop-spin-speed', '3');
+    await expect.poll(spinData).toMatchObject({ speed: 3 });
+    await typeNumber('inspector-prop-spin-speed', '99');
+    await expect.poll(spinData).toMatchObject({ speed: 20 });
+    await editor.keyboard.press('ControlOrMeta+z');
+    await expect.poll(spinData).toMatchObject({ speed: 3 });
+
+    // the API: the schema checks scene.apply (out of range refused)
+    const refused = await client.refused('scene.apply', {
+      ops: [
+        {
+          op: 'set',
+          id: 'sb03-cube',
+          path: ['components', 'c-spin', 'data', 'speed'],
+          value: 50,
+        },
+      ],
+    });
+    expect(refused.code).toBe('invalid');
+
+    // Play: the script reads the prop; a Play edit applies at once
+    await editor.getByTestId('header-play').click();
+    await expect.poll(playing).toBe(true);
+    await expect.poll(cubeT, { timeout: 20_000 }).toEqual([3, 0, 0]);
+    await typeNumber('inspector-prop-spin-speed', '7');
+    await expect.poll(cubeT, { timeout: 10_000 }).toEqual([7, 0, 0]);
+    const keep = section.getByTestId('inspector-keep-spin-speed');
+    await keep.click();
+    await expect(keep).toHaveAttribute('aria-pressed', 'true');
+
+    // a save during Play: the section says so
+    writeFileSync(join(root, 'scripts', 'spin.ts'), SB03_SPIN('v2'));
+    await expect(section.getByTestId('inspector-script-changed')).toHaveText(
+      'changed: Restart to apply',
+      { timeout: 15_000 },
+    );
+
+    // Stop: the kept speed is in the authored scene (SA05c skipped it)
+    await editor.getByTestId('header-stop').click();
+    await expect.poll(playing).toBe(false);
+    await expect.poll(spinData, { timeout: 10_000 }).toMatchObject({ speed: 7 });
+    await expect(section.getByTestId('inspector-script-changed')).toHaveCount(0);
+
+    // the file is deleted: Missing, the data kept
+    rmSync(join(root, 'scripts', 'spin.ts'));
+    await expect(editor.getByTestId('inspector-toggle-entity-c-spin')).toContainText(
+      'Missing: spin (type not loaded)',
+      { timeout: 15_000 },
+    );
+    await expect(section.getByTestId('inspector-component-summary-spin')).toContainText(
+      '"speed":7',
+    );
+    expect(await spinData()).toMatchObject({ speed: 7, mode: 'a' });
   } finally {
     client.socket.destroy();
     await launched.close();
