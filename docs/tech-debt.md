@@ -94,6 +94,9 @@ Entries below use one heading per item (date + title).
 ## 2026-12-05 SC04 move-gizmo e2e is intermittent
 - Failed in `harness check --full` on 42f173b and once run alone, then passed 3 times alone (`npx playwright test e2e/scene-gizmo.spec.ts -g SC04`, load ~7). Error: `expect(received).not.toBe(expected)`. Next time it fails, keep the error-context and look at which step (pick / drag / snap / orbit) reads a stale value.
 
+## 2026-12-07 Scene view pixel e2e fail on this Mac, also at old commits
+- In SA04b's check (2026-12-07) 12 e2e failed: api-bridge, design-ref x3, grade, helpers V401, scene-gizmo-engine SV02d, scene-gizmo SC04, scene-helpers-engine SV02h, scene-icons-engine SV02c, scene-scale-tool SV02g, sdf A5. The orchestrator re-ran the scene-view ones on 728b639 with no other GPU app open: 6 of 7 failed. `scene-icons-engine` also fails at 44ffac4 (the last commit whose `--full` passed, 2026-12-06): `toBeLessThan(2)` received 2.69. So the machine changed, not the code. Next: ask whether the display setup changed (external display, scale, colour profile), then re-run.
+
 ## 2026-12-07 api-reload e2e is intermittent
 - `api-reload.spec.ts` "noEditor while the editor reloads; commands.run does not fall through; recovers" failed once in SA02's `--since` check at e497d29 (262 passed / 1 failed) and passed run alone (`RENDER_RIFF_BACKGROUND=1 npx playwright test e2e/api-reload.spec.ts`). SA02 touched only `packages/scene`. Next time it fails, keep the error-context and look at the reload timing.
 
