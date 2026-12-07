@@ -21,6 +21,7 @@ const CACHED = [
   'sources.current',
   'captureDebug.open',
   'script.overrides',
+  'script.values',
 ] as const;
 type CachedType = (typeof CACHED)[number];
 

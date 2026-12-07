@@ -9,6 +9,7 @@ import {
   createOverrides,
   dropOwnerOverrides,
   effective,
+  effectiveEntity,
   overrideFields,
   patchFields,
   pruneOverrides,
@@ -171,6 +172,14 @@ describe('override state (ownership per instance and field)', () => {
 });
 
 describe('SA04b: the patch off the port (the editor reads the effective values)', () => {
+  it('effectiveEntity applies the patch to one entity (itself when it has nothing)', () => {
+    const a = mesh('a');
+    const p: OverridePatch = { a: { transform: { t: [1, 2, 3] } } };
+    expect(effectiveEntity(a, p).transform.t).toEqual([1, 2, 3]);
+    expect(effectiveEntity(a, p)).toEqual(effective(scene(a), p).entities[0]);
+    expect(effectiveEntity(a, {})).toBe(a);
+  });
+
   it('patchFields lists the fields of a bare patch like overrideFields', () => {
     const s = scene(mesh('a'), light('l'));
     const o = createOverrides();

@@ -15,6 +15,9 @@
  *   Follow / iPhone Camera, ghosts.ts) is drawn twice: its live pose normally (icon + frustum
  *   where it renders from) and its authored pose as a ghost (translucent icon, dashed frustum);
  *   the gizmo (always on the authored transform) and a ghost-icon click work on the ghost.
+ *   SA04b (decision 0023): a SCRIPT-driven actor gets no ghost: in Play the layouts, picks and
+ *   drags use the document with the frame's override patch applied (`playDocOf`: the pose the
+ *   picture shows), and a tool whose field a script writes is locked ("Driven by script: <field>").
  * - input (scene-view-input.ts): gizmo handles first, then icons (a click selects), then the
  *   meshes; Pilot (pilot.ts) gets the navigation gestures and each frame; Escape leaves it.
  *
@@ -24,13 +27,12 @@
  *
  * Plain functions; `gizmoView` keeps what is on screen (input + test hook).
  */
-import { liveLockNote } from '@render-riff/scene';
-import { getEngineClient, latestEvent } from '../host/engine-client';
-import { transformDrivenIds } from '../scripts/script-overrides';
+import { liveLockNote, patchFields, type Scene } from '@render-riff/scene';
+import { getEngineClient } from '../host/engine-client';
 import { entityItems, selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
-import { shownDocOf } from './shown-doc';
+import { playDocOf, shownDocOf } from './shown-doc';
 import { subscribeEditorSceneView } from '../scene/use-editor-scene';
 import {
   getAppSelection,
@@ -97,6 +99,10 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
   const pilot = getAppPilot();
   const store = () => getEditorScene()?.store ?? null;
   const selectedId = () => selectedEntityIds(getSelection(sel))[0] ?? null;
+  const playing = () => isPlaying(getPlayController().state);
+  // SA04b: the document as the picture shows it (Play: the frame's override patch applied)
+  const asShown = <D extends { scene: Scene; runtime: Scene }>(doc: D) =>
+    playDocOf(doc, playing(), c.camera?.overrides);
 
   const redraw = () => {
     const r = canvas.getBoundingClientRect();
@@ -122,15 +128,16 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     // RF03: laid out from the document the shown picture was rendered from, so the hit-tested
     // handle matches the drawn one (the picture trails the editor by a frame or two); input below
     // (drag math, picks) stays on the current document
+    // SA04b: in Play on the effective pose (the frame's override patch; the output does the same)
+    const overrides = c.camera?.overrides;
     const parts =
       s && vc
         ? sceneViewPartsOf({
-            ...shownDocOf(s.doc, getEditorScene()?.sync, c.camera?.docSeq, id),
+            ...asShown(shownDocOf(s.doc, getEditorScene()?.sync, c.camera?.docSeq, id)),
             registry: appSceneRegistry,
             state: view,
-            playing: isPlaying(getPlayController().state),
-            // SA04: the scripts' transform overrides (ghosts; the output draws the same)
-            scriptDriven: transformDrivenIds(latestEvent('script.overrides')),
+            playing: playing(),
+            ...(overrides ? { scriptDriven: patchFields(overrides) } : {}),
             camera: c.camera,
             vc,
           })
@@ -173,11 +180,13 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
     beginMove: (handle, ray, at) => {
       const s = store();
       if (!s) return null;
-      const worlds = sceneWorlds(s.doc.scene, s.doc.runtime);
+      // SA04b: the pose the picture shows (the drag edits a field no script writes)
+      const shown = asShown(s.doc);
+      const worlds = sceneWorlds(shown.scene, shown.runtime);
       const id = selectedId();
       if (id === pilot.id) return null;
       if (id !== null && liveLockNote(s.doc.scene, appSceneRegistry, id) !== null) return null;
-      const t = gizmoTargetOf(s.doc.scene, worlds, id, settings.state.space);
+      const t = gizmoTargetOf(shown.scene, worlds, id, settings.state.space);
       if (!t) return null;
       if (isScaleHandle(handle))
         return gizmoView.scale ? beginGizmoScale(s, t, gizmoView.scale, handle, at) : null;
@@ -201,8 +210,9 @@ export function attachSceneViewOverlay(d: SceneViewOverlayDeps): () => void {
         return;
       }
       if (!ray) return;
-      const worlds = sceneWorlds(s.doc.scene, s.doc.runtime);
-      const hit = pickEntity(ray, pickablesOf(s.doc.scene, s.doc.runtime, worlds));
+      const shown = asShown(s.doc); // SA04b: pick what the picture shows
+      const worlds = sceneWorlds(shown.scene, shown.runtime);
+      const hit = pickEntity(ray, pickablesOf(shown.scene, shown.runtime, worlds));
       // Unity: a click on empty space clears the selection
       setSelection(sel, hit ? entityItems([hit.id]) : []);
     },

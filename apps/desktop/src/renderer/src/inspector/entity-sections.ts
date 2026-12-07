@@ -22,8 +22,9 @@
  *   warnings" section right after Entity (`cameraWarnings`, packages/scene).
  * - SA04: in Play, fields the scripts' override patch holds (`scriptFields`, from the output's
  *   `script.overrides`) put a "Driven by script" row first in Transform (transform fields) and in
- *   the actor section (actor data keys). The rows stay editable: they show / edit the authored
- *   value (the Scene view draws it as a ghost); the script's value wins where it renders.
+ *   the actor section (actor data keys). SA04b (decision 0023): the row is labelled "Driven by
+ *   script" and its value names the fields; the rows of those fields show the effective values,
+ *   read-only (EntityRows.tsx `fieldReadOnly`); the other rows stay editable.
  *
  * Section ids: `entity`, `entity-camera-warnings`, `entity-transform`, `entity-a-<type>`,
  * `entity-c-<type>` (the inspector remembers open / closed per id, so it is the same for every

@@ -78,7 +78,7 @@ describe('entitySectionSpecs', () => {
     const tr = t.find((s) => s.id === 'entity-transform')!;
     expect(tr.rows[0]!.key).toBe(SCRIPT_DRIVEN_ROW);
     expect(tr.entity.script).toEqual(['transform.t']);
-    // the authored rows stay editable (the drag edits the authored pose, the ghost)
+    // not the C401 "Driven by" lock: only the driven fields' rows are read-only (EntityRows.tsx)
     expect(tr.entity.driven).toBeUndefined();
     expect(t.find((s) => s.id === 'entity-a-mesh')!.rows[0]!.key).toBe('mesh-color');
     const a = entitySectionSpecs(cube, reg(), appSceneRegistry, undefined, {

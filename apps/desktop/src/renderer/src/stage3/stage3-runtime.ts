@@ -5,6 +5,7 @@
  * engine service (host/engine-service.ts) through protocol messages. The React shell only mounts
  * the canvas surface and renders the HUD from `hud.tick` events.
  */
+import type { OverridePatch } from '@render-riff/scene';
 import {
   type ParamValue,
   type ParamSet,
@@ -121,6 +122,8 @@ export interface Stage3RuntimeDeps {
   scene?: () => SceneSystemsSource | null;
   /** RF02: `scene.input` messages the editor sent that were handled so far (sent with each tab frame). */
   sceneInputs?: () => number;
+  /** SA04b: the scripts' override patch the scene renders with (sent with each tab frame). */
+  sceneOverrides?: () => OverridePatch | null;
   /** T414: the applied `surface()` pipeline on a device (null = built-in material). */
   surface?: (device: GPUDevice) => GPURenderPipeline | null;
   /** T416: the applied `map(p)` pipeline of an SDF map file (null = not compiled yet). */
@@ -207,6 +210,7 @@ export function createStage3Runtime(d: Stage3RuntimeDeps): Stage3Runtime {
     domInput: false,
     scene: d.scene,
     sceneInputs: d.sceneInputs,
+    sceneOverrides: d.sceneOverrides,
     surface: d.surface,
     sdfPipeline: d.sdfPipeline,
     // T414: a light intensity given as `{ param }` reads this view's registry (C401: the Orbit

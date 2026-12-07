@@ -33,6 +33,7 @@ import {
   SCENE_VIEW_MAX_VIEWPORT,
   sceneViewPartsOf,
   type SceneViewEditorState,
+  type ScriptDrivenFields,
 } from './scene-view-parts';
 
 const ids = DEFAULT_ENTITY_IDS;
@@ -128,7 +129,7 @@ function editorParts(
   scene: Scene,
   s: SceneViewEditorState,
   playing: boolean,
-  scriptDriven?: readonly string[],
+  scriptDriven?: ScriptDrivenFields,
 ) {
   const cam = frame();
   const rect = { left: 10, top: 20, width: s.viewport.width, height: s.viewport.height };
@@ -149,7 +150,7 @@ function outputParts(
   scene: Scene,
   s: SceneViewEditorState,
   playing: boolean,
-  scriptDriven?: readonly string[],
+  scriptDriven?: ScriptDrivenFields,
 ) {
   const mirror = createSceneMirror();
   expect(
@@ -242,24 +243,59 @@ describe('Scene view parts: output-side lists = editor-side lists (SV02a)', () =
     );
   });
 
-  it('SA04 Play: a script-driven cube / light / camera get ghosts of their authored pose; the gizmo sits on it', () => {
-    const scene = testScene();
-    const s = state({ selected: ['cube'], hover: null });
-    const driven = ['cube', 'bulb', 'vc'];
+  it('SA04b Play: no ghost for script-driven actors; the gizmo on the effective pose; a driven field locks its tool', () => {
+    // the scene as it renders: the scripts moved the cube up by 1 and the light / camera too
+    const moved = (sc: Scene, id: string, t: V3) =>
+      edit(sc, id, (e) => ({ ...e, transform: { ...e.transform, t } }));
+    const scene = moved(
+      moved(moved(testScene(), 'cube', [0, 1.5, 0]), 'bulb', [2, 2, 0]),
+      'vc',
+      [0, 2, 6],
+    );
+    const driven: ScriptDrivenFields = [
+      { id: 'bulb', fields: ['transform.t'] },
+      { id: 'cube', fields: ['transform.t', 'actor.data.color'] },
+      { id: 'vc', fields: ['transform.t'] },
+    ];
+    const s = state({ selected: ['cube'], hover: 'x' });
     const ed = editorParts(scene, s, true, driven);
     expect(outputParts(scene, s, true, driven)).toEqual(ed);
-    expect([...ed.ghosts].sort()).toEqual(['bulb', 'cube', 'vc', ids.mainCamera].sort());
-    // the cube: a dashed ghost box (12 edges) around its authored box ([0, 0.5, 0], unit size)
-    const box = ed.lines.filter((l) => l.ghost && l.color === 'ghost' && !l.arrow);
-    expect(box.length).toBeGreaterThanOrEqual(12);
-    const pts = box.flatMap((l) => [l.a, l.b]);
-    expect(pts.some((p) => p.every((v, k) => Math.abs(v - [0.5, 1, 0.5][k]!) < 1e-6))).toBe(true);
-    expect(box.every((l) => l.dashed && l.alpha === GHOST_ALPHA)).toBe(true);
-    // the light's icon is drawn as a ghost (at the authored pose); the camera keeps a live icon
-    expect(ed.icons.filter((i) => i.id === 'bulb').map((i) => i.ghost)).toEqual([true]);
-    expect(ed.icons.filter((i) => i.id === 'vc').map((i) => i.ghost)).toEqual([false, true]);
-    expect(ed.gizmo).toMatchObject({ target: 'cube', ghost: true });
-    // Edit: no ghosts even if a stale list arrives
+    // only the C403 behaviour ghost (the Orbit-driven Main Camera) is left
+    expect(ed.ghosts).toEqual([ids.mainCamera]);
+    expect(ed.icons.filter((i) => i.id === 'bulb').map((i) => i.ghost)).toEqual([false]);
+    expect(ed.icons.filter((i) => i.id === 'vc').map((i) => i.ghost)).toEqual([false]);
+    expect(ed.icons.find((i) => i.id === 'bulb')!.world).toEqual([2, 2, 0]);
+    // no dashed ghost box around the cube
+    const box = ed.lines.filter((l) => l.color === 'ghost');
+    expect(box.every((l) => !l.a.every((v, k) => Math.abs(v - [0.5, 1, 0.5][k]!) < 1e-6))).toBe(
+      true,
+    );
+    // the gizmo sits where the cube renders; Move changes the driven position: locked
+    expect(ed.gizmo).toMatchObject({
+      target: 'cube',
+      ghost: false,
+      origin: [0, 1.5, 0],
+      locked: 'Driven by script: position',
+      hover: null,
+    });
+    // Rotate / Scale change fields no script writes: they work
+    for (const tool of ['rotate', 'scale'] as const) {
+      const p = editorParts(scene, state({ selected: ['cube'], tool, hover: null }), true, driven);
+      expect(
+        outputParts(scene, state({ selected: ['cube'], tool, hover: null }), true, driven),
+      ).toEqual(p);
+      expect(p.gizmo).toMatchObject({ target: 'cube', locked: null, origin: [0, 1.5, 0] });
+    }
+    // a driven rotation locks Rotate (and only it)
+    const rot: ScriptDrivenFields = [{ id: 'cube', fields: ['transform.r'] }];
+    const rs = state({ selected: ['cube'], tool: 'rotate', hover: null });
+    expect(editorParts(scene, rs, true, rot).gizmo!.locked).toBe('Driven by script: rotation');
+    expect(editorParts(scene, s, true, rot).gizmo!.locked).toBeNull();
+    const sc: ScriptDrivenFields = [{ id: 'cube', fields: ['transform.s'] }];
+    const ss = state({ selected: ['cube'], tool: 'scale', hover: null });
+    expect(editorParts(scene, ss, true, sc).gizmo!.locked).toBe('Driven by script: scale');
+    // Edit: nothing is locked even if a stale list arrives
+    expect(editorParts(scene, s, false, driven).gizmo!.locked).toBeNull();
     expect(editorParts(scene, s, false, driven).ghosts).toEqual([]);
   });
 

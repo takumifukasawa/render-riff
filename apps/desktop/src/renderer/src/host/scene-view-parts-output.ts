@@ -17,6 +17,7 @@ import {
   sceneViewPartsOf,
   type SceneViewEditorState,
   type SceneViewParts,
+  type ScriptDrivenFields,
 } from '../scene-view/scene-view-parts';
 import type { SceneFrameCamera } from './scene-tab-stream';
 
@@ -41,7 +42,7 @@ type PartsKey = {
   revision: number | undefined;
   registry: SceneRegistry;
   playing: boolean;
-  scriptDriven: readonly string[] | undefined;
+  scriptDriven: ScriptDrivenFields | undefined;
   camera: SceneFrameCamera | null;
 };
 
@@ -84,8 +85,11 @@ export type SceneViewPartsFrame = {
   doc: { scene: Scene; runtime: Scene; revision?: number };
   registry: SceneRegistry;
   playing: boolean;
-  /** SA04: entities whose transform the scripts' override patch drives (a ghost each). */
-  scriptDriven?: readonly string[];
+  /**
+   * SA04b: the fields the scripts' override patch holds (a tool changing one is locked in Play).
+   * `doc` is then the effective scene (the script output's view of the mirror).
+   */
+  scriptDriven?: ScriptDrivenFields;
   camera: SceneFrameCamera | null;
 };
 

@@ -25,6 +25,7 @@
  * confidence are uploaded and the pose is pushed to the rig, so pose, RGB and depth of one frame
  * id go live together. `stop()` releases every GPU resource and the subscription.
  */
+import type { OverridePatch } from '@render-riff/scene';
 import {
   sectionAsFloat32,
   type DecodedSection,
@@ -267,6 +268,11 @@ export interface Stage3ViewOptions {
   scene?: () => SceneSystemsSource | null;
   /** RF02: editor `scene.input` messages handled so far (the Scene view tab frames carry it). */
   sceneInputs?: () => number;
+  /**
+   * SA04b: the scripts' override patch the scene was rendered with (the Scene view tab frames
+   * carry it; null / absent = none).
+   */
+  sceneOverrides?: () => OverridePatch | null;
   /** T414: the applied `surface()` pipeline on a device (null / absent = built-in material). */
   surface?: (device: GPUDevice) => GPURenderPipeline | null;
   /** T414: a light intensity given as `{ param }` (absent / undefined = 1). */
@@ -720,6 +726,7 @@ export function setSceneSurfacesStage3View(
     settings,
     docSeq: () => self.o.scene?.()?.seq ?? null,
     inputSeq: () => self.o.sceneInputs?.() ?? null,
+    overrides: () => self.o.sceneOverrides?.() ?? null,
     cameras: () => {
       const out: SceneFrameCameraView[] = [...self.cameras.views].map(([id, v]) => ({
         id,

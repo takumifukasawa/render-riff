@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { Scene } from '@render-riff/scene';
 import { applyEditorScene, createEditorScene } from '../scene/scene-store';
 import { createSceneSync, linkSceneSync } from '../scene/scene-sync';
-import { shownDocOf } from './shown-doc';
+import { playDocOf, shownDocOf } from './shown-doc';
 
 const cube = (id: string, x: number) => ({
   id,
@@ -50,5 +51,26 @@ describe('shownDocOf (RF03)', () => {
     expect(shownDocOf(store.doc, null, 2, 'a')).toBe(store.doc);
     // the selected entity is not in the shown document yet (just added)
     expect(shownDocOf(store.doc, sync, 0, 'a')).toBe(store.doc);
+  });
+});
+
+describe('playDocOf (SA04b)', () => {
+  const doc = {
+    scene: { version: 5, entities: [cube('a', 0), cube('b', 3)] } as unknown as Scene,
+    runtime: { version: 5, entities: [] } as unknown as Scene,
+  };
+  it("applies the frame's override patch in Play (the effective pose the picture shows)", () => {
+    const out = playDocOf(doc, true, { a: { transform: { t: [0, 1.5, 0] } } });
+    expect(out.scene.entities[0]!.transform.t).toEqual([0, 1.5, 0]);
+    expect(out.scene.entities[1]).toBe(doc.scene.entities[1]);
+    expect(out.runtime).toBe(doc.runtime);
+    // the document itself is untouched
+    expect(doc.scene.entities[0]!.transform.t).toEqual([0, 0, 0]);
+  });
+  it('is the document itself in Edit, without a patch, or with an empty one', () => {
+    const p = { a: { transform: { t: [0, 1.5, 0] as [number, number, number] } } };
+    expect(playDocOf(doc, false, p)).toBe(doc);
+    expect(playDocOf(doc, true, undefined)).toBe(doc);
+    expect(playDocOf(doc, true, {})).toBe(doc);
   });
 });

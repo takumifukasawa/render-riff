@@ -9,7 +9,7 @@ import {
   type Scene,
 } from '@render-riff/scene';
 import type { HostClient, HostFrame } from './render-host';
-import type { ScriptErrorEvent, ScriptOverridesEvent } from './protocol';
+import type { ScriptErrorEvent, ScriptOverridesEvent, ScriptValuesEvent } from './protocol';
 import { createScriptOutput } from './script-output';
 
 const scene = (components: Entity['components']): Scene => ({
@@ -54,6 +54,8 @@ function setup() {
   const removed = vi.fn();
   const errors: ScriptErrorEvent[] = [];
   const overrides: ScriptOverridesEvent[] = [];
+  const values: ScriptValuesEvent[] = [];
+  const clock = { now: 0 };
   const logged: string[] = [];
   let current = scene([{ id: 'c', type: 'spin', data: { speed: { param: 'p.speed' } } }]);
   const out = createScriptOutput({
@@ -66,6 +68,8 @@ function setup() {
     resolveParam: (id) => (id === 'p.speed' ? 2 : undefined),
     emit: (e) => errors.push(e),
     emitOverrides: (e) => overrides.push(e),
+    emitValues: (e) => values.push(e),
+    now: () => clock.now,
     logError: (m) => logged.push(m),
   });
   return {
@@ -73,6 +77,8 @@ function setup() {
     calls,
     errors,
     overrides,
+    values,
+    clock,
     logged,
     removed,
     frame: (f?: Partial<HostFrame>) => client!.frame(hostFrame(f)),
@@ -188,6 +194,53 @@ describe('script output: the override patch (SA04)', () => {
     // a new editor link gets the current set again
     t.out.resendOverrides();
     expect(t.overrides).toHaveLength(3);
+  });
+
+  it('SA04b: the patch and the driven fields are readable (same objects while unchanged)', () => {
+    const t = setup();
+    t.setScene(writer());
+    expect(t.out.patch()).toEqual({});
+    t.out.setPlaying(true);
+    t.frame({ time: 0.1 });
+    expect(t.out.patch()).toEqual({ e: { transform: { t: [0.1, 0, 0] } } });
+    const d = t.out.drivenFields();
+    expect(d).toEqual([{ id: 'e', fields: ['transform.t'] }]);
+    t.frame({ time: 0.2 });
+    expect(t.out.drivenFields()).toBe(d);
+    t.out.setPlaying(false);
+    expect(t.out.drivenFields()).toEqual([]);
+  });
+
+  it('SA04b: sends the effective values (script.values) on change, at most every 100 ms; Stop sends none', () => {
+    const t = setup();
+    t.setScene(writer());
+    t.out.setPlaying(true);
+    t.clock.now = 1000;
+    t.frame({ time: 0.1 });
+    expect(t.values).toEqual([{ patch: { e: { transform: { t: [0.1, 0, 0] } } } }]);
+    // changed again within 100 ms: held back, sent on the first frame after
+    t.clock.now = 1050;
+    t.frame({ time: 0.2 });
+    expect(t.values).toHaveLength(1);
+    t.clock.now = 1101;
+    t.frame({ time: 0.2 });
+    expect(t.values.at(-1)).toEqual({ patch: { e: { transform: { t: [0.2, 0, 0] } } } });
+    // unchanged: nothing more
+    t.clock.now = 1300;
+    t.frame({ time: 0.2 });
+    expect(t.values).toHaveLength(2);
+    // the sent patch is a copy (the runner mutates its own)
+    t.clock.now = 1500;
+    t.frame({ time: 0.3 });
+    expect(t.values[1]!.patch['e']!.transform!.t).toEqual([0.2, 0, 0]);
+    // Stop: an empty patch at once
+    t.clock.now = 1510;
+    t.out.setPlaying(false);
+    expect(t.values.at(-1)).toEqual({ patch: {} });
+    // a new editor link gets the current values again
+    const n = t.values.length;
+    t.out.resendOverrides();
+    expect(t.values).toHaveLength(n + 1);
   });
 
   it('Restart drops the patch', () => {

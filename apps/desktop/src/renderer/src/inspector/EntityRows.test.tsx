@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+// SA04b (decision 0023): in Play a field a script writes is shown read-only with its effective
+// value; the other rows of the same entity stay editable; "Driven by script" is the row label,
+// its value names the fields.
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Entity } from '@render-riff/scene';
+import { appSceneRegistry } from '../scene/app-registry';
+import { createEditorScene } from '../scene/scene-store';
+import { effectiveEntityOf } from '../scripts/script-overrides';
+import { entitySectionSpecs, SCRIPT_DRIVEN_ROW } from './entity-sections';
+import { EntityRow, getComponentSections, type EntityRowCtx } from './EntityRows';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let host: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+const light: Entity = {
+  id: 'l',
+  name: 'Lamp',
+  parent: null,
+  transform: { t: [0, 0.5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  actor: { type: 'light', sub: 'point', data: { color: [1, 1, 1], intensity: 4, range: 0 } },
+  components: [],
+};
+
+/** Every row of the entity's Transform and actor sections, as the inspector renders them. */
+function renderRows(scriptFields: readonly string[]) {
+  const store = createEditorScene('main', { version: 5, entities: [light] } as never);
+  const patch = {
+    l: {
+      transform: { t: [0, 1.5, 0] as [number, number, number] },
+      actor: { data: { intensity: 9 } },
+    },
+  };
+  const ctx: EntityRowCtx = {
+    entity: scriptFields.length > 0 ? effectiveEntityOf(light, patch) : light,
+    store,
+    readOnly: false,
+    ...(scriptFields.length > 0 ? { scriptFields } : {}),
+  };
+  const sections = entitySectionSpecs(light, getComponentSections(), appSceneRegistry, undefined, {
+    scriptFields,
+  }).filter((s) => s.id === 'entity-transform' || s.id === 'entity-a-light');
+  act(() =>
+    root.render(
+      <>
+        {sections.flatMap((s) =>
+          s.rows.map((r) => (
+            <EntityRow
+              key={`${s.id}/${r.key}`}
+              section={s}
+              rowKey={r.key}
+              label={r.label}
+              ctx={ctx}
+            />
+          )),
+        )}
+      </>,
+    ),
+  );
+  return sections;
+}
+
+const field = (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+const disabled = (id: string) => field(id).getAttribute('aria-disabled') === 'true';
+
+describe('inspector rows of script-driven fields (SA04b)', () => {
+  it('Play: driven fields read-only with their effective values; the others editable', () => {
+    const sections = renderRows(['transform.t', 'actor.data.intensity']);
+    const tr = sections.find((s) => s.id === 'entity-transform')!;
+    expect(tr.rows[0]).toMatchObject({ key: SCRIPT_DRIVEN_ROW, label: 'Driven by script' });
+    const labels = [...host.querySelectorAll('[data-testid="inspector-script-driven"]')].map(
+      (x) => x.textContent,
+    );
+    // the label once per section, the value = the fields (not "Driven by script: ...")
+    expect(labels).toEqual(['position', 'intensity']);
+    for (const n of ['x', 'y', 'z'])
+      expect(disabled(`inspector-transform-position-${n}`)).toBe(true);
+    expect(field('inspector-transform-position-y').getAttribute('aria-valuenow')).toBe('1.5');
+    for (const n of ['x', 'y', 'z']) {
+      expect(disabled(`inspector-transform-rotation-${n}`)).toBe(false);
+      expect(disabled(`inspector-transform-scale-${n}`)).toBe(false);
+    }
+    expect(disabled('inspector-light-intensity')).toBe(true);
+    expect(field('inspector-light-intensity').getAttribute('aria-valuenow')).toBe('9');
+    expect(disabled('inspector-light-range')).toBe(false);
+    expect(disabled('inspector-light-color-r')).toBe(false);
+  });
+
+  it('Edit (nothing driven): every row editable, no "Driven by script"', () => {
+    renderRows([]);
+    expect(host.querySelector('[data-testid="inspector-script-driven"]')).toBeNull();
+    expect(disabled('inspector-transform-position-y')).toBe(false);
+    expect(field('inspector-transform-position-y').getAttribute('aria-valuenow')).toBe('0.5');
+    expect(disabled('inspector-light-intensity')).toBe(false);
+  });
+});

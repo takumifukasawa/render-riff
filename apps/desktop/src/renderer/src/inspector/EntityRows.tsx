@@ -36,6 +36,7 @@ import {
 } from '@render-riff/scene';
 import { ActorIcon } from '../hierarchy/actor-icons';
 import { appSceneRegistry } from '../scene/app-registry';
+import { isScriptDrivenPath } from '../scripts/script-overrides';
 import { PANEL_IDS } from '../../../shared/panels';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
@@ -80,9 +81,15 @@ import { NumberField } from './NumberField';
 import { registerPostProcessSections } from './PostProcessRows';
 
 export type EntityRowCtx = {
+  /** SA04b: in Play with the scripts' effective values of its overridden fields. */
   entity: Entity;
   store: EditorScene;
   readOnly: boolean;
+  /**
+   * SA04b (decision 0023): the fields of this entity a script writes now (Play; `transform.t`,
+   * `actor.data.<key>`): a control editing one is read-only (`fieldReadOnly`).
+   */
+  scriptFields?: readonly string[];
   /** SA01: the component item a component section's rows edit (its stable id). */
   componentId?: string;
 };
@@ -95,6 +102,10 @@ const rowComponent = (ctx: EntityRowCtx, type: string): ComponentItem | undefine
   (ctx.componentId !== undefined ? componentById(ctx.entity, ctx.componentId) : undefined) ??
   findComponent(ctx.entity, type);
 export type EntityRowRender = (ctx: EntityRowCtx) => ReactNode;
+
+/** SA04b: a control editing `path` is read-only (the row, or a script writes that field). */
+export const fieldReadOnly = (ctx: EntityRowCtx, path: ScenePath): boolean =>
+  ctx.readOnly || isScriptDrivenPath(ctx.scriptFields, path);
 
 /** One number of an entity at `path`, stored as `encode(v)` (default: the number itself). */
 function SceneNumber(p: {
@@ -110,7 +121,8 @@ function SceneNumber(p: {
 }) {
   const drag = useRef<ValueDrag | null>(null);
   const encodeAtStart = useRef<(v: number) => unknown>((v) => v);
-  const { store, entity, readOnly } = p.ctx;
+  const { store, entity } = p.ctx;
+  const readOnly = fieldReadOnly(p.ctx, p.path);
   const encode = p.encode ?? ((v: number) => v);
   return (
     <NumberField
@@ -269,6 +281,7 @@ function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
     setText(map);
   }
   const cancelled = useRef(false);
+  const readOnly = fieldReadOnly(ctx, ['actor', 'data', 'map']);
   return (
     <div className="rr-stack">
       <div className="rr-row">
@@ -277,10 +290,10 @@ function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
             aria-label="SDF map file"
             data-testid="inspector-sdf-map"
             value={text}
-            readOnly={ctx.readOnly}
+            readOnly={readOnly}
             // PB04 (0016 Q123): an SDF map dragged from the Project panel sets it (one undo step)
             {...fieldDropProps(
-              { kind: 'field', field: 'sdf-map', entity: ctx.entity.id, readOnly: ctx.readOnly },
+              { kind: 'field', field: 'sdf-map', entity: ctx.entity.id, readOnly },
               ctx.store,
             )}
             onChange={(e) => setText(e.target.value)}
@@ -295,7 +308,7 @@ function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
             }}
             onBlur={() => {
               const t = text.trim();
-              if (cancelled.current || ctx.readOnly || t === map || !isSdfMapFile(t)) {
+              if (cancelled.current || readOnly || t === map || !isSdfMapFile(t)) {
                 cancelled.current = false;
                 setText(map);
                 return;
@@ -461,7 +474,7 @@ function EnabledToggle({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
       on={on}
       testId={`inspector-${type}-enabled`}
       title={on ? 'On: click to turn off' : 'Off: click to turn on'}
-      disabled={ctx.readOnly}
+      disabled={fieldReadOnly(ctx, ['actor', 'data', 'enabled'])}
       onClick={() => void setActorEnabled(ctx.store, ctx.entity.id, !on)}
     >
       {on ? 'On' : 'Off'}
@@ -488,7 +501,7 @@ function CastShadowsToggle({ ctx }: { ctx: EntityRowCtx }) {
             ? 'Casts the shadow map: click to turn off'
             : 'No shadow: click to cast'
       }
-      disabled={ctx.readOnly || point}
+      disabled={fieldReadOnly(ctx, ['actor', 'data', 'castShadows']) || point}
       onClick={() =>
         void setEntityValue(
           ctx.store,
@@ -538,7 +551,7 @@ function EntityPick(p: {
       className="rr-grow-line"
       options={options}
       value={v}
-      disabled={p.ctx.readOnly}
+      disabled={fieldReadOnly(p.ctx, p.path)}
       onChange={(next) =>
         void setEntityValue(
           p.ctx.store,
@@ -602,7 +615,7 @@ function BlendInRow({ ctx }: { ctx: EntityRowCtx }) {
       <Button
         data-testid="inspector-camera-blend-in-default"
         tip="Uses the Camera's blend; click to set this camera's own"
-        disabled={ctx.readOnly}
+        disabled={fieldReadOnly(ctx, path)}
         onClick={() =>
           void setEntityValue(ctx.store, ctx.entity.id, path, fallback, 'Set blend-in')
         }
@@ -624,7 +637,7 @@ function BlendInRow({ ctx }: { ctx: EntityRowCtx }) {
       <Button
         data-testid="inspector-camera-blend-in-reset"
         tip="Use the Camera's blend"
-        disabled={ctx.readOnly}
+        disabled={fieldReadOnly(ctx, path)}
         onClick={() => void setEntityValue(ctx.store, ctx.entity.id, path, null, 'Reset blend-in')}
       >
         Camera's
@@ -876,8 +889,8 @@ const SCRIPT_FIELD_LABELS: Readonly<Record<string, string>> = {
 };
 
 /**
- * SA04: "Driven by script": in Play a script's override patch sets these fields where the actor
- * renders; the rows below show / edit the authored value (the Scene view's ghost).
+ * SA04: the "Driven by script" row (its label), the value = which fields. SA04b (decision 0023):
+ * the rows of those fields show the effective values, read-only, while playing.
  */
 function ScriptDrivenRow({ fields }: { fields: readonly string[] }) {
   const names = fields.map((f) => SCRIPT_FIELD_LABELS[f] ?? f).join(', ');
@@ -886,9 +899,9 @@ function ScriptDrivenRow({ fields }: { fields: readonly string[] }) {
       muted
       truncate
       testId="inspector-script-driven"
-      tip="A script writes these values while playing (not saved; Stop restores the authored values). The rows below are the authored values."
+      tip="A script writes these values while playing: shown as they render, read-only (not saved; Stop restores the authored values)."
     >
-      {`Driven by script: ${names}`}
+      {names}
     </Readout>
   );
 }

@@ -23,6 +23,7 @@
  *
  * Plain data + functions (no class).
  */
+import type { OverridePatch } from '@render-riff/scene';
 import type { GraphPass } from '@render-riff/render-graph';
 import type { Stage3Inputs } from '@render-riff/render-graph/standard';
 import {
@@ -191,6 +192,7 @@ export function sceneFrameCamera(
   cameras?: SceneFrameCameraView[],
   docSeq?: number | null,
   inputSeq?: number | null,
+  overrides?: OverridePatch | null,
 ): SceneFrameCamera {
   const out: SceneFrameCamera = {
     view: Array.from(cam.view),
@@ -201,6 +203,9 @@ export function sceneFrameCamera(
   if (cameras) out.cameras = cameras;
   if (typeof docSeq === 'number') out.docSeq = docSeq;
   if (typeof inputSeq === 'number') out.inputSeq = inputSeq;
+  // SA04b: the override patch (a copy: the runner mutates its own; posted with the frame)
+  if (overrides && Object.keys(overrides).length > 0)
+    out.overrides = JSON.parse(JSON.stringify(overrides)) as OverridePatch;
   return out;
 }
 
@@ -264,6 +269,8 @@ export interface SceneViewDeps {
   docSeq?: () => number | null;
   /** RF02: editor `scene.input` messages handled so far (sent with each tab frame; null = unknown). */
   inputSeq?: () => number | null;
+  /** SA04b: the scripts' override patch now (sent with each tab frame; null = none). */
+  overrides?: () => OverridePatch | null;
   /** Wall clock for the boost (ms; default performance.now; tests pass a fake). */
   now?: () => number;
 }
@@ -412,7 +419,9 @@ export function createSceneView(d: SceneViewDeps): SceneView {
     resolution: () => (s.surfaces.tab ? s.tabResolution : null),
     afterSubmit: () =>
       s.surfaces.tab?.onFrame(
-        s.cam ? sceneFrameCamera(s.cam, d.cameras?.(), d.docSeq?.(), d.inputSeq?.()) : null,
+        s.cam
+          ? sceneFrameCamera(s.cam, d.cameras?.(), d.docSeq?.(), d.inputSeq?.(), d.overrides?.())
+          : null,
       ),
     camera: () => s.inputs,
     get scale() {
@@ -476,7 +485,7 @@ export function createSceneView(d: SceneViewDeps): SceneView {
         dpr: globalThis.devicePixelRatio || 1,
       });
       const parts = tab?.parts?.(() =>
-        sceneFrameCamera(cam, d.cameras?.(), d.docSeq?.(), d.inputSeq?.()),
+        sceneFrameCamera(cam, d.cameras?.(), d.docSeq?.(), d.inputSeq?.(), d.overrides?.()),
       );
       // SV02c: the icons at the editor's layout (CSS px of `viewport`), the first selected tinted
       const icons =

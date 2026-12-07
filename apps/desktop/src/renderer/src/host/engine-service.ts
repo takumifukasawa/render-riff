@@ -831,6 +831,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     emit: (e) => endpoint.emit({ type: 'script.error', ...e }),
     // SA04: the overridden fields ("Driven by script", ghosts), on change only
     emitOverrides: (e) => endpoint.emit({ type: 'script.overrides', ...e }),
+    // SA04b: their effective values (the inspector's read-only rows; throttled)
+    emitValues: (e) => endpoint.emit({ type: 'script.values', ...e }),
   });
   // R416 `particles.reset`: the free particles back to their spawn, every VFX lane respawned
   const particlesReset = createParticlesResetTrigger();
@@ -953,12 +955,13 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const sceneTab = createSceneTabOutput({
     ...d.sceneTab,
     // SV02a: a Scene view frame's editor parts come from the mirror it was rendered from
-    // SA04: from the AUTHORED mirror (the gizmo edits it); the script-driven ones get a ghost
+    // SA04b (decision 0023): from the EFFECTIVE scene (the pose the picture shows, no ghost); a
+    // tool whose field a script writes is locked
     partsSource: () => ({
-      doc: sceneMirror,
+      doc: scripts.view(sceneMirror),
       registry: appSceneRegistry,
       playing,
-      scriptDriven: scripts.transformDriven(),
+      scriptDriven: scripts.drivenFields(),
     }),
   });
   const syncScene = () => runtime?.setSceneSurfaces({ tab: sceneTab.surface });
@@ -988,6 +991,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         // SC02: the stage-3 views render the mirror's entities; SA04: with the scripts' override
         // patch applied (the effective scene, its own revision: no op crosses the port)
         scene: () => scripts.view(sceneMirror),
+        // SA04b: the patch rides on each Scene view tab frame (the editor lays its hit-tests out
+        // on the effective pose of the picture it shows)
+        sceneOverrides: () => scripts.patch(),
         sceneInputs: () => sceneInputs,
         // T414: the applied surface() material
         surface: (dev) => surfaceSlot.current(dev),

@@ -68,6 +68,12 @@ export function effective(authored: Scene, patch: OverridePatch): Scene {
   return out ? { ...authored, entities: out } : authored;
 }
 
+/** SA04b: one entity with the patch applied (`e` itself when the patch has nothing for it). */
+export function effectiveEntity(e: Entity, patch: OverridePatch): Entity {
+  const p = Object.prototype.hasOwnProperty.call(patch, e.id) ? patch[e.id] : undefined;
+  return p ? applyEntityPatch(e, p) : e;
+}
+
 function applyEntityPatch(e: Entity, p: EntityPatch): Entity {
   const t = p.transform;
   const d = p.actor?.data;

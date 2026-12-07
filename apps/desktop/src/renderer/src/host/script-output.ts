@@ -10,7 +10,13 @@
  * bumped when the mirror or the patch changes), handed to the stage-3 views instead of the mirror,
  * so meshes / lights / SDF objects / cameras follow script writes every frame without any op
  * crossing the port. The overridden fields go to the editor as `script.overrides` when the set
- * changes ("Driven by script", the Scene view ghosts). Stop / Restart drop the patch.
+ * changes ("Driven by script", the locked gizmo tools). Stop / Restart drop the patch.
+ *
+ * SA04b (decision 0023): the editor shows script-driven values read-only with their EFFECTIVE
+ * values. The Scene view gets the patch with each tab frame (`patch()`, stage3-view's
+ * `sceneOverrides`: in step with the picture); the inspector gets `script.values` (the patch, a
+ * copy) when it changed, at most every `SCRIPT_VALUES_INTERVAL_MS` (a readout, not a stream of
+ * scene ops), and an empty one at once on Stop / Restart.
  */
 import {
   createScriptRunner,
@@ -21,12 +27,16 @@ import {
   setPlayingScriptRunner,
   statusScriptRunner,
   type ModuleRegistry,
+  type OverridePatch,
   type Scene,
   type ScriptErrorReport,
   type ScriptRunnerStatus,
 } from '@render-riff/scene';
-import type { ScriptErrorEvent, ScriptOverridesEvent } from './protocol';
+import type { ScriptErrorEvent, ScriptOverridesEvent, ScriptValuesEvent } from './protocol';
 import type { HostClient } from './render-host';
+
+/** SA04b: `script.values` goes out at most this often (ms) while the values change. */
+export const SCRIPT_VALUES_INTERVAL_MS = 100;
 
 /** Before the stage-3 view (order 0), after the engine service's own client (-100). */
 export const SCRIPT_CLIENT_ORDER = -50;
@@ -41,6 +51,10 @@ export type ScriptOutputDeps = {
   emit: (e: ScriptErrorEvent) => void;
   /** SA04: the overridden fields changed (or `resendOverrides`). */
   emitOverrides?: (e: ScriptOverridesEvent) => void;
+  /** SA04b: the effective values of the overridden fields (throttled; or `resendOverrides`). */
+  emitValues?: (e: ScriptValuesEvent) => void;
+  /** Wall clock for the `script.values` throttle (ms; default performance.now). */
+  now?: () => number;
   logError?: (message: string) => void;
 };
 
@@ -55,9 +69,11 @@ export type ScriptOutput = {
   view<M extends ScriptViewSource>(m: M): M;
   /** SA04: the overridden fields per entity now. */
   fields(): ScriptOverridesEvent['entities'];
-  /** SA04: the entities whose transform the patch overrides (same array while unchanged). */
-  transformDriven(): readonly string[];
-  /** SA04: send the current fields again (a new editor link). */
+  /** SA04b: the overridden fields as last sent (the same array while the set is unchanged). */
+  drivenFields(): ScriptOverridesEvent['entities'];
+  /** SA04b: the override patch now (the runner's own object: copy it before keeping it). */
+  patch(): OverridePatch;
+  /** SA04: send the current fields (SA04b: and values) again (a new editor link). */
   resendOverrides(): void;
   dispose(): void;
 };
@@ -97,25 +113,41 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
   // the fields last sent (a key of ids + fields: the set, not the values)
   let sentKey = '[]';
   let sent: ScriptOverridesEvent['entities'] = [];
-  let driven: readonly string[] = [];
   const sendOverrides = (force: boolean) => {
     const entities = overrideFields(runner.overrides);
     const key = JSON.stringify(entities);
     if (!force && key === sentKey) return;
-    if (key !== sentKey)
-      driven = entities
-        .filter((e) => e.fields.some((f) => f.startsWith('transform.')))
-        .map((e) => e.id);
     sentKey = key;
     sent = entities;
     d.emitOverrides?.({ entities: sent });
+  };
+  // SA04b: the values last sent (by patch revision; an empty patch goes out at once)
+  const now = d.now ?? (() => performance.now());
+  let valuesRevision = -1;
+  let valuesEmpty = true;
+  let valuesAt = -Infinity;
+  const sendValues = (force: boolean) => {
+    if (!d.emitValues) return;
+    const o = runner.overrides;
+    const empty = Object.keys(o.patch).length === 0;
+    if (!force && (o.revision === valuesRevision || (empty && valuesEmpty))) return;
+    const t = now();
+    if (!force && !empty && t - valuesAt < SCRIPT_VALUES_INTERVAL_MS) return;
+    valuesRevision = o.revision;
+    valuesEmpty = empty;
+    valuesAt = t;
+    d.emitValues({ patch: JSON.parse(JSON.stringify(o.patch)) as OverridePatch });
+  };
+  const sendAll = () => {
+    sendOverrides(false);
+    sendValues(false);
   };
   const remove = d.addClient({
     order: SCRIPT_CLIENT_ORDER,
     frame: (f) => {
       const scene = d.scene();
       if (scene) execScriptRunner(runner, scene, f);
-      sendOverrides(false);
+      sendAll();
     },
   });
   // the view: rebuilt when the mirror (object / scene / revision) or the patch changes
@@ -148,17 +180,21 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
   return {
     setPlaying: (p) => {
       setPlayingScriptRunner(runner, p);
-      sendOverrides(false);
+      sendAll();
     },
     restart: () => {
       restartScriptRunner(runner);
-      sendOverrides(false);
+      sendAll();
     },
     status: () => statusScriptRunner(runner),
     view,
     fields: () => overrideFields(runner.overrides),
-    transformDriven: () => driven,
-    resendOverrides: () => sendOverrides(true),
+    drivenFields: () => sent,
+    patch: () => runner.overrides.patch,
+    resendOverrides: () => {
+      sendOverrides(true);
+      sendValues(true);
+    },
     dispose: () => {
       setPlayingScriptRunner(runner, false);
       remove();

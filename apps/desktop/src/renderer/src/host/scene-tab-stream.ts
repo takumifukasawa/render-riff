@@ -21,6 +21,7 @@
  *
  * Plain data + functions (no class).
  */
+import { readOverridePatch, type OverridePatch } from '@render-riff/scene';
 import type { Size } from './render-resolution';
 
 /** Unacknowledged frames allowed on the port (SC07: 2 kept every frame, 0 drops at 60 /s). */
@@ -65,6 +66,13 @@ export type SceneFrameCamera = {
    * sent shows that input's camera (the Pilot commits a gesture on such a frame, not on a stale one).
    */
   inputSeq?: number;
+  /**
+   * SA04b (decision 0023): the scripts' override patch this frame was rendered with (Play only,
+   * absent when empty), so the editor lays the gizmo / icons / picking out on the effective pose
+   * the picture shows (`effective(scene, overrides)`). Rides on the frame it belongs to: no op
+   * crosses the scene port.
+   */
+  overrides?: OverridePatch;
 };
 
 /** One camera of a frame (G401): column-major camera-to-world and projection, `live` = blended to. */
@@ -111,6 +119,10 @@ export function readSceneFrameCamera(v: unknown): SceneFrameCamera | null {
   };
   if (typeof c.docSeq === 'number' && Number.isInteger(c.docSeq)) out.docSeq = c.docSeq;
   if (typeof c.inputSeq === 'number' && Number.isInteger(c.inputSeq)) out.inputSeq = c.inputSeq;
+  if (c.overrides !== undefined) {
+    const p = readOverridePatch(c.overrides);
+    if (p) out.overrides = p;
+  }
   if (Array.isArray(c.cameras)) {
     // a malformed entry is dropped, the frame stays usable
     out.cameras = [];

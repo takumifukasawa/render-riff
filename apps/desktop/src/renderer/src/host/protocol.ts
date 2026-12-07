@@ -19,7 +19,7 @@
 import type { FieldStats } from '@render-riff/field';
 import type { ParamValue } from '@render-riff/params';
 import type { GraphCapture } from '@render-riff/render-graph';
-import type { Scene, SceneLayer, SceneOp } from '@render-riff/scene';
+import type { OverridePatch, Scene, SceneLayer, SceneOp } from '@render-riff/scene';
 import type { FreeParticlesStats } from '@render-riff/vfx';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import type { EngineStatus } from '../engine/status';
@@ -326,6 +326,13 @@ export type ScriptErrorEvent =
  */
 export type ScriptOverridesEvent = { entities: { id: string; fields: string[] }[] };
 
+/**
+ * SA04b (decision 0023): the effective values of the overridden fields (the patch, plain JSON),
+ * for the inspector's read-only rows. Sent when they changed, at most every 100 ms, an empty
+ * patch at once after Stop / Restart, and on every new editor link.
+ */
+export type ScriptValuesEvent = { patch: OverridePatch };
+
 export type EngineEvent =
   /** Engine lifecycle (status line). */
   | { type: 'engine.status'; status: EngineStatus }
@@ -376,7 +383,9 @@ export type EngineEvent =
    */
   | ({ type: 'script.error' } & ScriptErrorEvent)
   /** SA04: the overridden fields changed (the inspector's "Driven by script", the Scene view ghosts). */
-  | ({ type: 'script.overrides' } & ScriptOverridesEvent);
+  | ({ type: 'script.overrides' } & ScriptOverridesEvent)
+  /** SA04b: the effective values of the overridden fields (the inspector's read-only rows). */
+  | ({ type: 'script.values' } & ScriptValuesEvent);
 export type EngineEventType = EngineEvent['type'];
 export type EventOf<T extends EngineEventType> = Extract<EngineEvent, { type: T }>;
 export type CommandOf<T extends EngineCommand['type']> = Extract<EngineCommand, { type: T }>;

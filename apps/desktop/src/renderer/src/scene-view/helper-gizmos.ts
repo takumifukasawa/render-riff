@@ -293,20 +293,6 @@ export function ghostFrustumHelpers(
   return frustumHelpers(c2w, proj, 'ghost', { dashed: true, eye });
 }
 
-/**
- * SA04: the dashed ghost box of a script-driven mesh / SDF object at its authored pose: the 12
- * edges of the unit cube (-0.5..0.5) under `box` (gizmo-target.ts `boundsOf`).
- */
-export function ghostBoxHelpers(box: Mat4): HelperLine[] {
-  const c = (i: number): V3 =>
-    xformPoint(box, [i & 1 ? 0.5 : -0.5, i & 2 ? 0.5 : -0.5, i & 4 ? 0.5 : -0.5]);
-  const out: HelperLine[] = [];
-  for (let i = 0; i < 8; i++)
-    for (const bit of [1, 2, 4])
-      if (!(i & bit)) out.push({ a: c(i), b: c(i | bit), style: 'ghost', dashed: true });
-  return out;
-}
-
 /** The Scene view camera's position (perspective: the point every view ray starts from). */
 export function viewEye(vc: ViewCamera): V3 | null {
   const [x, y, z, w] = xform4(vc.invViewProj, 0, 0, 1, 0);

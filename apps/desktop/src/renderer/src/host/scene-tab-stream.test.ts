@@ -313,5 +313,11 @@ describe('scene tab stream (SC08)', () => {
     // G402: the Main Camera entry keeps its flag
     const m = { id: 'main', c2w: id, proj: id, live: false, main: true };
     expect(readSceneFrameCamera({ ...cam, cameras: [m] })).toEqual({ ...cam, cameras: [m] });
+    // SA04b: the scripts' override patch the frame rendered with; a malformed one is dropped
+    const overrides = { cube: { transform: { t: [0, 1.5, 0] } } };
+    expect(readSceneFrameCamera({ ...cam, overrides })).toEqual({ ...cam, overrides });
+    expect(
+      readSceneFrameCamera({ ...cam, overrides: { cube: { transform: { t: [0] } } } }),
+    ).toEqual(cam);
   });
 });

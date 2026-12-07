@@ -9,8 +9,8 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { useEngineEvent } from '../host/engine-client';
-import type { ScriptOverridesEvent } from '../host/protocol';
-import { scriptFieldsOf } from '../scripts/script-overrides';
+import type { ScriptOverridesEvent, ScriptValuesEvent } from '../host/protocol';
+import { effectiveEntityOf, scriptFieldsOf } from '../scripts/script-overrides';
 import { useSelection, type Selection, type SelectionItem } from '../selection/selection';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
 import { entitySectionSpecs } from './entity-sections';
@@ -90,9 +90,26 @@ function entitySectionsOf(
   };
 }
 
-function entityCtx(view: EditorSceneView | null, id: string): EntityRowCtx | null {
+/**
+ * SA04b (decision 0023): in Play a row shows the scripts' effective values (`script.values`) and
+ * the fields a script writes (`script.overrides`) are read-only.
+ */
+function entityCtx(
+  view: EditorSceneView | null,
+  id: string,
+  overrides: ScriptOverridesEvent | null,
+  values: ScriptValuesEvent | null,
+): EntityRowCtx | null {
   const found = view ? entityOf(view, { kind: 'entity', id }) : null;
-  return found && view ? { ...found, store: view.store } : null;
+  if (!found || !view) return null;
+  const scriptFields = found.readOnly ? [] : scriptFieldsOf(overrides, id);
+  if (scriptFields.length === 0) return { ...found, store: view.store };
+  return {
+    entity: effectiveEntityOf(found.entity, values?.patch),
+    readOnly: found.readOnly,
+    store: view.store,
+    scriptFields,
+  };
 }
 
 /** Non-param rows by key (inspector-model.ts names them; a missing key is a test failure). */
@@ -177,7 +194,11 @@ function InspectorSection(p: {
 }
 
 function EntityEntityRow(p: { section: SectionSpec; rowKey: string; label: string; ctx: Ctx }) {
-  const ctx = p.section.entity ? entityCtx(p.ctx.scene, p.section.entity.id) : null;
+  const overrides = useEngineEvent('script.overrides');
+  const values = useEngineEvent('script.values');
+  const ctx = p.section.entity
+    ? entityCtx(p.ctx.scene, p.section.entity.id, overrides, values)
+    : null;
   return ctx ? <EntityRow section={p.section} rowKey={p.rowKey} label={p.label} ctx={ctx} /> : null;
 }
 
