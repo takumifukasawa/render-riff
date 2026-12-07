@@ -219,3 +219,74 @@ test('a script moves a mesh in Play through the override patch; Stop restores th
   await expect.poll(async () => (await gizmo()).locked).toBeNull();
   expect(await authored()).toEqual([0, 0.5, 0]);
 });
+
+// SA05b (decision 0022 B): the component's enabled toggle in the inspector.
+const swinger: Entity = {
+  ...cube,
+  id: 'sa05b-cube',
+  name: 'Swinger',
+  transform: { t: [0, 0.5, 4], r: [0, 0, 0, 1], s: [1, 1, 1] },
+  components: [{ id: 'sw', type: 'testMover', data: { offset: [0, 0, 0], amplitude: 2 } }],
+};
+
+test('the inspector toggle switches a component in Play: disabled freezes its last writes, enabled resumes; Stop drops the edit', async ({
+  hook,
+}) => {
+  test.setTimeout(120_000);
+  const { editor } = hook;
+  if (!(await hook.page.evaluate(() => window.__renderRiffStage3 !== undefined)))
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await hook.page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+    timeout: 30_000,
+  });
+  await apply(editor, [{ op: 'add', entities: [swinger] }]);
+  await toLayout(editor, 'production');
+  await activateTab(editor, 'Hierarchy');
+  await editor.getByTestId('hierarchy-row-sa05b-cube').click();
+  const toggle = editor.getByTestId('inspector-component-enabled-sw');
+  await expect(toggle).toBeVisible({ timeout: 10_000 });
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  // the swinger's world-box centre along x (the other cubes sit elsewhere in z)
+  const swingX = () =>
+    hook.page.evaluate(() => {
+      const b = window.__renderRiffStage3!.meshBounds();
+      return b ? (b.min[0]! + b.max[0]!) / 2 : null;
+    });
+  const authoredEnabled = () =>
+    hook.page.evaluate(
+      () =>
+        window.__renderRiffTest!.scene!.state()?.scene.entities.find((e) => e.id === 'sa05b-cube')
+          ?.components[0]?.data['enabled'] ?? null,
+    );
+
+  await editor.getByTestId('header-play').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(true);
+  // it swings: the box centre keeps changing
+  const a = await swingX();
+  await expect.poll(async () => (await swingX()) !== a, { timeout: 15_000 }).toBe(true);
+  // disable: frozen at its last write
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await hook.waitFrames(5);
+  const frozen = await swingX();
+  await hook.waitFrames(40);
+  expect(await swingX()).toBe(frozen);
+  // enable: resumes
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await swingX()) !== frozen, { timeout: 15_000 }).toBe(true);
+  // disable again, then Stop: the Play edit is dropped (the authored component is enabled again)
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await editor.getByTestId('header-stop').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(false);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
+  expect(await authoredEnabled()).toBeNull();
+
+  // Edit: a normal undoable scene edit
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  expect(await authoredEnabled()).toBe(false);
+  await editor.keyboard.press('ControlOrMeta+z');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+});
