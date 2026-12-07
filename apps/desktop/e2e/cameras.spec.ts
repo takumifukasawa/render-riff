@@ -3,10 +3,10 @@
 // iPhone Camera) takes over with a blend.
 //  - C402: a fresh scene is the Main Camera + its Orbit, Live empty, no Orbit Camera actor. The
 //    Game view mouse drag writes the Main Camera's Orbit params.
-//  - C403: the Orbit pivots on the world origin (Q90); the Orbit-driven Main Camera shows a ghost
-//    at its authored pose (ghost icon at the actor, the live icon where it renders from) and the
-//    move gizmo on the ghost drags the authored transform (one undo step) without moving the
-//    Game view.
+//  - C403: the Orbit pivots on the world origin (Q90). SA06 / 0023: Orbit is a script (a core
+//    module component on the runner): in Play the Orbit-driven Main Camera has one pose (no
+//    ghost), its gizmo move tool is locked ("Driven by script: position") and a drag changes
+//    nothing.
 //  - Live = the iPhone Camera with a clip playing: the Main Camera blends to the phone pose,
 //    composited (background 1); its gizmo is greyed, not draggable, with the note "Live: iPhone
 //    Camera drives the camera" (inspector: the note + Clear Live; Pilot disabled with it). Clear
@@ -222,7 +222,7 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
     expect(Math.hypot(...(await gameEye(page)))).toBeCloseTo(DEFAULT_ORBIT.distance, 3);
     const dragged = await gameEye(page);
 
-    // --- C403: the Orbit-driven Main Camera: a ghost at the authored pose carries the gizmo ------
+    // --- SA06 / 0023: the Orbit is a script: one pose, no ghost, the driven transform read-only --
     await page.evaluate(() =>
       window.__renderRiffStage3!.setViewCamera('scene', {
         target: [0, 0, 0],
@@ -235,24 +235,25 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
     await selectInHierarchy(editor, 'main-camera');
     await expect.poll(async () => (await gizmo(editor)).target).toBe('main-camera');
     await expect.poll(async () => (await gizmo(editor)).handles?.x ?? null).not.toBeNull();
-    expect((await gizmo(editor)).locked).toBeNull();
-    await expect.poll(async () => (await gizmo(editor)).ghost).toBe(true);
+    // the Orbit writes the transform: the move tool is locked, nothing is drawn as a ghost
+    await expect.poll(async () => (await gizmo(editor)).locked).toBe('Driven by script: position');
+    expect((await gizmo(editor)).ghost).toBe(false);
     const ghostIcons = () => editor.evaluate(() => window.__renderRiffSceneTab!.ghostIcons());
     const liveIcons = () => editor.evaluate(() => window.__renderRiffSceneTab!.icons());
     const at = (w: Vec3) => editor.evaluate((x) => window.__renderRiffSceneTab!.clientPoint(x), w);
-    // the ghost icon at the authored position (P404: the default Main Camera sits at the Orbit's
-    // start eye), the live icon at the (dragged) orbit eye
     const t0 = main0.transform.t as Vec3;
-    await expect.poll(async () => (await ghostIcons())['main-camera'] ?? null).not.toBeNull();
+    expect((await ghostIcons())['main-camera'] ?? null).toBeNull();
     const px = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
-    expect(px((await ghostIcons())['main-camera']!, (await at(t0))!)).toBeLessThan(2);
+    // the icon where the Game view renders from (the effective pose)
     await expect
       .poll(async () => px((await liveIcons())['main-camera']!, (await at(await gameEye(page)))!))
       .toBeLessThan(2);
-    expect((await editor.evaluate(() => window.__renderRiffSceneTab!.helpers())).ghost).toBe(14);
-    const undo0 = (await sceneState(editor))!.undoDepth!;
-    // the gizmo's origin = the authored position
-    const origin = (await editor.evaluate((w) => window.__renderRiffSceneTab!.clientPoint(w), t0))!;
+    expect((await editor.evaluate(() => window.__renderRiffSceneTab!.helpers())).ghost).toBe(0);
+    // a drag of the locked handle changes nothing: no authored edit, the Game view stays
+    const origin = (await editor.evaluate(
+      (w) => window.__renderRiffSceneTab!.clientPoint(w),
+      await gameEye(page),
+    ))!;
     const hx = (await gizmo(editor)).handles!.x!;
     const l = Math.hypot(hx.x - origin.x, hx.y - origin.y) || 1;
     const pushX = (h: Pt): Pt => ({
@@ -260,19 +261,10 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
       y: h.y + ((hx.y - origin.y) / l) * 80,
     });
     await drag(editor, hx, pushX(hx));
-    await expect
-      .poll(async () => (await mainCamera(editor)).transform.t[0])
-      .toBeGreaterThan(t0[0] + 0.2);
-    const t1 = (await mainCamera(editor)).transform.t as Vec3;
-    expect(t1[1]).toBe(t0[1]);
-    expect(t1[2]).toBe(t0[2]);
-    expect((await sceneState(editor))!.undoDepth).toBe(undo0 + 1); // one transaction per drag
-    // the ghost followed the authored transform; the Game view did not move (Q90: the Orbit
-    // pivots on the world origin, the authored pose is the base only without the Orbit)
-    await expect
-      .poll(async () => px((await ghostIcons())['main-camera']!, (await at(t1))!))
-      .toBeLessThan(2);
     await editor.waitForTimeout(300);
+    expect((await mainCamera(editor)).transform.t).toEqual(t0);
+    expect((await mainCamera(editor)).transform).toEqual(main0.transform);
+    expect((await gizmo(editor)).active).toBeNull();
     expect(dist(await gameEye(page), dragged)).toBeLessThan(1e-3);
 
     // --- Live = the iPhone Camera, a clip plays: the Main Camera blends to the phone ------------
@@ -326,10 +318,12 @@ test('C402 / C403: the Main Camera is the camera: Game view drag, gizmo on the g
     const back = await gameEye(page);
     expect(dist(back, dragged)).toBeLessThan(1e-3); // the Orbit around the origin again
     await expect(editor.getByTestId('inspector-transform-live-lock')).toHaveCount(0);
-    // the gizmo is free again
+    // the Live lock is gone (the Orbit script still drives the transform in Play: SA06)
     await activateTab(editor, 'Scene view');
-    await expect.poll(async () => (await gizmo(editor)).locked).toBeNull();
-    await expect(editor.getByTestId('scene-view-live-lock')).toHaveAttribute('hidden');
+    await expect.poll(async () => (await gizmo(editor)).locked).toBe('Driven by script: position');
+    await expect(editor.getByTestId('scene-view-live-lock')).toHaveText(
+      'Driven by script: position',
+    );
     await expect(editor.getByTestId('scene-view-pilot')).toBeEnabled();
     // one undo step brings the Live back
     await editor.keyboard.press('ControlOrMeta+Z');

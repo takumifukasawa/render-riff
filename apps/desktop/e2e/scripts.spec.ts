@@ -89,7 +89,9 @@ test('a built-in test component runs in Play only; a throwing instance is off al
   // the throwing one ran update once, then was turned off; the other keeps running
   const bad = (await probe(hook))['sa03-probe/bad']!;
   expect(bad).toMatchObject({ onEnable: 1, start: 1, update: 1, lateUpdate: 0 });
+  // (SA06: the default Main Camera's Orbit is an instance of the core module too)
   expect((await status(hook)).instances).toEqual([
+    { entity: 'main-camera', component: 'c-orbit', type: 'orbit', state: 'enabled' },
     { entity: 'sa03-probe', component: 'ok', type: 'testProbe', state: 'enabled' },
     { entity: 'sa03-probe', component: 'bad', type: 'testProbe', state: 'failed' },
   ]);
@@ -192,10 +194,10 @@ test('a script moves a mesh in Play through the override patch; Stop restores th
     .toBe('live');
   await expect.poll(async () => (await gizmo()).locked).toBe('Driven by script: position');
   expect((await gizmo()).ghost).toBe(false);
-  // (the default Main Camera's Orbit keeps its C403 behaviour ghost; the cube has none)
+  // (SA06: the default Main Camera's Orbit is a script too: no ghost anywhere)
   expect(
     Object.keys(await editor.evaluate(() => window.__renderRiffSceneTab!.ghostIcons())),
-  ).not.toContain('sa04-cube');
+  ).toEqual([]);
   await expect
     .poll(async () => (await outputGizmo())?.locked ?? null)
     .toBe('Driven by script: position');
