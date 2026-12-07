@@ -362,7 +362,7 @@ describe('Missing actors / components (A401, decision 0015 "Unknown types")', ()
   it('validates, is reported Missing and round-trips through the file byte for byte', () => {
     expect(validateScene(s).ok).toBe(true);
     expect(isMissingActor(sceneRegistry, future)).toBe(true);
-    expect(actorLabel(sceneRegistry, future)).toBe('Missing: hologram (extension not loaded)');
+    expect(actorLabel(sceneRegistry, future)).toBe('Missing: hologram (type not loaded)');
     expect(actorIcon(sceneRegistry, future)).toBe('missing');
     expect(missingComponents(sceneRegistry, cube)).toEqual(['sparkle']);
     const text = serializeSceneFile(s);

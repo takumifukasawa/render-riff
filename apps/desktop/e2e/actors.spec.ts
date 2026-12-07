@@ -155,17 +155,17 @@ test('an unknown actor type / component shows Missing, renders nothing and survi
       await expect(row(editor, 'holo')).toHaveAttribute('data-missing', 'true');
       await expect(icon(editor, 'holo')).toHaveAttribute('data-icon', 'missing');
       await expect(editor.getByTestId('hierarchy-missing-holo')).toHaveText(
-        'Missing: hologram (extension not loaded)',
+        'Missing: hologram (type not loaded)',
       );
       // inspector: Missing header, read-only transform, the name still editable
       await row(editor, 'holo').click();
       await expect(editor.getByTestId('inspector-actor-type')).toHaveText(
-        'Missing: hologram (extension not loaded)',
+        'Missing: hologram (type not loaded)',
       );
       await expect(editor.getByTestId('inspector-section-entity-a-hologram')).toBeVisible();
       await expect(editor.getByTestId('inspector-transform-position-x')).toBeDisabled();
       await expect(editor.getByTestId('inspector-section-entity-c-wobble')).toContainText(
-        'Missing: wobble (extension not loaded)',
+        'Missing: wobble (type not loaded)',
       );
       // the cube with an unknown component: still drawn (one mesh instance), the Missing one is not
       await expect

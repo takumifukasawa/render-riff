@@ -191,7 +191,7 @@ function missingProblem(
   if (!registry.actors.has(before.actor.type))
     return path.length === 1 && path[0] === 'name'
       ? null
-      : `${before.id} is a Missing actor (${before.actor.type}, extension not loaded): only rename, reparent and delete`;
+      : `${before.id} is a Missing actor (${before.actor.type}, type not loaded): only rename, reparent and delete`;
   if (!isPlainObject(next.actor)) return null; // entityProblem reports it
   if (!registry.actors.has(next.actor.type))
     return `actor type ${String(next.actor.type)} is not registered`;
@@ -213,7 +213,7 @@ function missingProblem(
       type !== null &&
       !(enabledFlag && [undefined, true, false].includes(getIn(next, path) as boolean | undefined))
     )
-      return `component ${type} is Missing (extension not loaded): it can only be removed`;
+      return `component ${type} is Missing (type not loaded): it can only be removed`;
     return null;
   }
   // a whole item / the whole list: a Missing item may go, come (back) whole or stay unchanged
@@ -228,7 +228,7 @@ function missingProblem(
       JSON.stringify(was) !== JSON.stringify(item) &&
       !(known && sameButEnabled(was, item))
     )
-      return `component ${type} is Missing (extension not loaded): it can only be removed`;
+      return `component ${type} is Missing (type not loaded): it can only be removed`;
   }
   return null;
 }

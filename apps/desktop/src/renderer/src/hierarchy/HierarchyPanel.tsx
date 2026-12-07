@@ -10,8 +10,8 @@
  *   second grid draws a second grid, a second particles / iPhone source changes nothing visible
  *   (those systems are on while any such actor is enabled).
  * - A401: every row shows its actor type's icon (actor-icons.tsx; title = the type label). A
- *   Missing actor type (0015: a file from a newer build / an extension not loaded) is greyed with
- *   "Missing: <type> (extension not loaded)"; it can be renamed, moved and deleted only.
+ *   Missing actor type (0015: a file from a newer build / a type not loaded) is greyed with
+ *   "Missing: <type> (type not loaded)"; it can be renamed, moved and deleted only.
  * - Row context menu (RowMenu.tsx; right-click, or the context-menu key / Shift+F10 on the focused
  *   tree): Add Cube as child, Rename, Duplicate, Delete = the scene commands.
  * - Delete / Backspace, Mod+D, F2 (commands, keymap.ts) while the focus is in this panel.

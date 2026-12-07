@@ -159,7 +159,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'scene.get',
     target: 'main',
     summary:
-      'The scene: layer authored (the editor document), runtime (behaviour-created entities, from the output) or live (the effective entities the output renders: authored + the script override patch, so a script-driven transform / actor.data / component prop shows its current value; equals authored in Edit). runtime and live accept afterSeq: wait until the output applied that revision (scene.apply seq), as capture does; an afterSeq from before an editor reload fails at once (invalid, data.reason staleSeq); never reached: timeout.',
+      'The scene: layer authored (the editor document), runtime (the runtime layer: entities that are not saved with the scene, from the output) or live (the effective entities the output renders: authored + the script override patch, so a script-driven transform / actor.data / component prop shows its current value; equals authored in Edit). runtime and live accept afterSeq: wait until the output applied that revision (scene.apply seq), as capture does; an afterSeq from before an editor reload fails at once (invalid, data.reason staleSeq); never reached: timeout.',
     params: {
       type: 'object',
       required: ['layer'],

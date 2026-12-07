@@ -87,7 +87,7 @@ describe('treeRows icons and Missing (A401)', () => {
       ['orbit-camera', 'virtual-camera', 'Virtual Camera', false],
       ['post-process', 'post-process', 'Post Process Volume', false], // P401
       ['c', 'cube', 'Cube Mesh', false],
-      ['h', 'missing', 'Missing: hologram (extension not loaded)', true],
+      ['h', 'missing', 'Missing: hologram (type not loaded)', true],
     ]);
   });
 });

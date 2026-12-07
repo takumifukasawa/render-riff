@@ -11,7 +11,7 @@
  *   id space): a type registers its section (title + rows; the React side renders each row by
  *   key). A registered type without a section shows a read-only summary row.
  * - A Missing actor type / component (not registered, 0015 "Unknown types"): titled
- *   "Missing: <type> (extension not loaded)", a read-only summary; a Missing actor's other rows are
+ *   "Missing: <type> (type not loaded)", a read-only summary; a Missing actor's other rows are
  *   read-only except the name (`EntitySectionBinding.missing`).
  *
  * - C401 cameras: an actor type that is `driven` (the iPhone Camera, `driven: 'capture'`) gets a

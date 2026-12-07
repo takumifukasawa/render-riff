@@ -372,7 +372,7 @@ function colorCss(c: readonly number[]): string {
  * A401: the inspector header: the actor type's icon + label and, when the type has more than one
  * sub-type (Light), a dropdown that switches it in one undo step (`setActorSubType`: id,
  * transform and components stay; shared values kept, the rest reset). A Missing type shows
- * "Missing: <type> (extension not loaded)".
+ * "Missing: <type> (type not loaded)".
  */
 function TypeRow({ ctx }: { ctx: EntityRowCtx }) {
   const e = ctx.entity;

@@ -279,10 +279,10 @@ describe('entitySectionSpecs', () => {
     } as unknown as Entity;
     const specs = entitySectionSpecs(e, reg(), appSceneRegistry);
     const actor = specs.find((s) => s.id === 'entity-a-hologram')!;
-    expect(actor.title).toBe('Missing: hologram (extension not loaded)');
+    expect(actor.title).toBe('Missing: hologram (type not loaded)');
     expect(actor.entity).toMatchObject({ actor: 'hologram', unknown: true, missing: true });
     const wobble = specs.find((s) => s.id === 'entity-c-wobble')!;
-    expect(wobble.title).toBe('Missing: wobble (extension not loaded)');
+    expect(wobble.title).toBe('Missing: wobble (type not loaded)');
     expect(wobble.entity).toEqual({
       id: 'c',
       component: 'wobble',

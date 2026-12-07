@@ -177,7 +177,7 @@ export function actorIcon(r: SceneRegistry, e: Entity): string {
   return actorSubTypeDef(r, e.actor.type, e.actor.sub)?.icon ?? def.icon;
 }
 
-/** Display label: `Light` / `Directional Light`, or `Missing: <type> (extension not loaded)`. */
+/** Display label: `Light` / `Directional Light`, or `Missing: <type> (type not loaded)`. */
 export function actorLabel(r: SceneRegistry, e: Entity): string {
   const def = r.actors.get(e.actor.type);
   if (!def) return missingLabel(e.actor.type);
@@ -185,7 +185,7 @@ export function actorLabel(r: SceneRegistry, e: Entity): string {
   return sub ? `${sub.label} ${def.label}` : def.label;
 }
 
-export const missingLabel = (type: string): string => `Missing: ${type} (extension not loaded)`;
+export const missingLabel = (type: string): string => `Missing: ${type} (type not loaded)`;
 
 /** The data of a new actor of `type` / `sub` (sub-type default, else the type's). */
 export function actorDefaultData(
