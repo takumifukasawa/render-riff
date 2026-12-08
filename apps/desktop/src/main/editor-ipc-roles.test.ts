@@ -95,6 +95,17 @@ describe('editor-only channels (V03)', () => {
     expect(JSON.parse(text)).toEqual(defaultUiLayoutState());
   });
 
+  it('CS03: a load right after a save (reload in the save) reads the saved layout', async () => {
+    // pagehide flushes the save and the reloaded page loads at once: the load must not read the
+    // file before the queued write lands (stage3-panel "stay expanded after a reload", flaky)
+    const show = { ...defaultUiLayoutState(), active: 'show' as const };
+    const saved = call(CHANNELS.uiLayoutSave, editor, show) as Promise<void>;
+    const loaded = (await call(CHANNELS.uiLayoutLoad, editor)) as { active: string };
+    await saved;
+    expect(loaded.active).toBe('show');
+    await call(CHANNELS.uiLayoutSave, editor, defaultUiLayoutState());
+  });
+
   it('P404: the editor reads / writes the Play settings (persisted); a bad value is refused', async () => {
     expect(await call(CHANNELS.playSettingsGet, editor)).toEqual({ startStandalone: false });
     expect(await call(CHANNELS.playSettingsSet, editor, { startStandalone: true })).toEqual({
