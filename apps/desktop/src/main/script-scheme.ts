@@ -14,6 +14,7 @@ import {
   isExportName,
   SCRIPT_API_GLOBAL,
   SCRIPTS_DIR,
+  type ScriptDiagnostic,
   type ScriptModulesInfo,
   type ScriptsBegin,
 } from '../shared/scripts';
@@ -65,10 +66,35 @@ export function scriptFile(root: string, path: string): string | null {
 }
 
 const isScript = (name: string): boolean => name.endsWith('.ts') && !name.endsWith('.d.ts');
+/** RB01: files that look like scripts but are not loaded (only `.ts` is a project script). */
+const OTHER_SCRIPT = /\.(js|mjs|cjs|mts|cts|tsx|jsx)$/;
 
-/** Project-relative `scripts/**\/*.ts` (no `.d.ts`, no dot folders, no symlinks), sorted. */
-export async function listScriptFiles(root: string): Promise<string[]> {
-  const out: string[] = [];
+/** After the limit, the walk goes on counting this many more entries at most (then stops). */
+const SCAN_PAST_LIMIT = 20_000;
+
+/** RB01: what the walk of `<project>/scripts` found. */
+export type ScriptScan = {
+  /** Project-relative `scripts/**\/*.ts` (no `.d.ts`), sorted, at most `max`. */
+  files: string[];
+  /** Script-like files that are not loaded (`.js`, `.mts`, `.tsx`, ...), sorted. */
+  ignored: string[];
+  /** `.ts` files past the limit (not loaded; counted up to a bound). */
+  over: number;
+  max: number;
+};
+
+/**
+ * Walks `<project>/scripts` (no dot folders, no `node_modules`, no symlinks): the `.ts` files to
+ * load (at most `max`: a runaway folder must not stall main), and what is left out.
+ */
+export async function scanScriptFiles(
+  root: string,
+  max: number = MAX_SCRIPT_FILES,
+): Promise<ScriptScan> {
+  const files: string[] = [];
+  const ignored: string[] = [];
+  let over = 0;
+  let seen = 0;
   const walk = async (dir: string, rel: string): Promise<void> => {
     let entries;
     try {
@@ -77,15 +103,57 @@ export async function listScriptFiles(root: string): Promise<string[]> {
       return;
     }
     for (const e of entries) {
-      if (out.length >= MAX_SCRIPT_FILES) return;
+      if (files.length >= max && ++seen > SCAN_PAST_LIMIT) return;
       if (e.name.startsWith('.') || e.name === 'node_modules') continue;
       const r = `${rel}/${e.name}`;
       if (e.isDirectory()) await walk(join(dir, e.name), r);
-      else if (e.isFile() && isScript(e.name)) out.push(r);
+      else if (!e.isFile()) continue;
+      else if (isScript(e.name)) {
+        if (files.length < max) files.push(r);
+        else over++;
+      } else if (OTHER_SCRIPT.test(e.name) && ignored.length < SCAN_PAST_LIMIT) ignored.push(r);
     }
   };
   await walk(join(root, SCRIPTS_DIR), SCRIPTS_DIR);
-  return out.sort();
+  return { files: files.sort(), ignored: ignored.sort(), over, max };
+}
+
+/** Project-relative `scripts/**\/*.ts` (no `.d.ts`, no dot folders, no symlinks), sorted. */
+export async function listScriptFiles(root: string): Promise<string[]> {
+  return (await scanScriptFiles(root)).files;
+}
+
+/** Ignored files named one by one, up to this many (then one line with the count of the rest). */
+const IGNORED_NAMED = 20;
+
+/**
+ * RB01: the lines (Console + `diagnostics.get` stage `Script`) for what a scan left out: one per
+ * ignored file, one for the files past the limit.
+ */
+export function scriptScanDiagnostics(s: ScriptScan): ScriptDiagnostic[] {
+  const out: ScriptDiagnostic[] = s.ignored.slice(0, IGNORED_NAMED).map((file) => ({
+    file,
+    line: null,
+    col: null,
+    message:
+      'is not loaded: project scripts are .ts files (.js / .mjs / .cjs / .mts / .cts / .tsx / .jsx are ignored)',
+  }));
+  const rest = s.ignored.length - IGNORED_NAMED;
+  if (rest > 0)
+    out.push({
+      file: SCRIPTS_DIR,
+      line: null,
+      col: null,
+      message: `${rest} more non-.ts script file(s) are not loaded (project scripts are .ts files)`,
+    });
+  if (s.over > 0)
+    out.push({
+      file: SCRIPTS_DIR,
+      line: null,
+      col: null,
+      message: `${s.over} more .ts file(s) are not loaded: a project loads at most ${s.max} script files`,
+    });
+  return out;
 }
 
 /** The shim module of app module `name`: its exports, read from the window's API object. */
@@ -127,7 +195,8 @@ export async function beginScripts(
   s.modules = modules;
   const gen = s.nextGen++;
   const root = s.root();
-  const paths = await listScriptFiles(root);
+  const scan = await scanScriptFiles(root);
+  const paths = scan.files;
   const sources = await Promise.all(
     paths.map(async (p) => {
       const file = scriptFile(root, p);
@@ -149,6 +218,7 @@ export async function beginScripts(
     if (t.edits.length > 0) begin.edits[p] = t.edits;
     begin.diagnostics.push(...t.problems);
   }
+  begin.diagnostics.push(...scriptScanDiagnostics(scan));
   s.gens.push({ gen, files });
   if (s.gens.length > KEPT_GENERATIONS) s.gens.splice(0, s.gens.length - KEPT_GENERATIONS);
   return begin;

@@ -8,7 +8,10 @@ import {
   createScriptServer,
   KEPT_GENERATIONS,
   listScriptFiles,
+  MAX_SCRIPT_FILES,
   parseScriptUrl,
+  scanScriptFiles,
+  scriptScanDiagnostics,
   scriptFile,
   serveScript,
 } from './script-scheme';
@@ -72,6 +75,72 @@ describe('listScriptFiles', () => {
   });
   it('is empty without a scripts folder', async () => {
     expect(await listScriptFiles(root)).toEqual([]);
+  });
+});
+
+// RB01 (review B completeness C1): what is not loaded is said, never dropped in silence
+describe('scanScriptFiles (RB01)', () => {
+  it('names the script-like files that are not .ts (they are not loaded)', async () => {
+    put('scripts/spin.ts', '');
+    for (const ext of ['js', 'mjs', 'mts', 'cts', 'tsx', 'jsx']) put(`scripts/sub/a.${ext}`, '');
+    put('scripts/notes.md', '');
+    put('scripts/types.d.ts', '');
+    put('scripts/.hidden/x.js', '');
+    const s = await scanScriptFiles(root);
+    expect(s.files).toEqual(['scripts/spin.ts']);
+    expect(s.ignored).toEqual(
+      ['cts', 'js', 'jsx', 'mjs', 'mts', 'tsx'].map((e) => `scripts/sub/a.${e}`),
+    );
+    expect(s.over).toBe(0);
+  });
+
+  it('counts the .ts files past the limit', async () => {
+    for (let i = 0; i < 5; i++) put(`scripts/s${i}.ts`, '');
+    const s = await scanScriptFiles(root, 3);
+    expect(s.files).toHaveLength(3);
+    expect(s.over).toBe(2);
+    expect(await listScriptFiles(root)).toHaveLength(5); // the real limit is far higher
+    expect(MAX_SCRIPT_FILES).toBe(2000);
+  });
+
+  it('one diagnostic per ignored file, one for the files past the limit', () => {
+    const d = scriptScanDiagnostics({
+      files: [],
+      ignored: ['scripts/spin.js'],
+      over: 7,
+      max: 2000,
+    });
+    expect(d).toEqual([
+      {
+        file: 'scripts/spin.js',
+        line: null,
+        col: null,
+        message: expect.stringMatching(/not loaded.*\.ts/),
+      },
+      {
+        file: 'scripts',
+        line: null,
+        col: null,
+        message: expect.stringMatching(/7 more .*2000/),
+      },
+    ]);
+  });
+
+  it('a long list of ignored files is cut, with the count of the rest', () => {
+    const ignored = Array.from({ length: 30 }, (_, i) => `scripts/f${i}.js`);
+    const d = scriptScanDiagnostics({ files: [], ignored, over: 0, max: 2000 });
+    expect(d.length).toBeLessThan(30);
+    expect(d.at(-1)!.message).toMatch(/\d+ more/);
+  });
+
+  it('beginScripts reports them even when no .ts file is there', async () => {
+    put('scripts/spin.js', 'export {};');
+    const b = await beginScripts(
+      createScriptServer(() => root),
+      modules,
+    );
+    expect(b.files).toEqual([]);
+    expect(b.diagnostics).toEqual([expect.objectContaining({ file: 'scripts/spin.js' })]);
   });
 });
 
