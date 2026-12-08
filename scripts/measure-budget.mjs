@@ -404,10 +404,20 @@ try {
                   id: 'budget-sdf',
                   name: 'budget SDF',
                   parent: null,
-                  transform: { t: pos, r: [0, 0, 0, 1], s: [2, 2, 2] },
-                  components: {
-                    sdf: { map: 'sphere.glsl', size: [0.5, 0.5, 0.5], color: [0.9, 0.5, 0.2] },
-                  },
+                  // scene v7 (decision 0024): rotation in Euler degrees, the role = the primary
+                  // `sdf` component
+                  transform: { t: pos, r: [0, 0, 0], s: [2, 2, 2] },
+                  components: [
+                    {
+                      id: 'c-sdf',
+                      type: 'sdf',
+                      data: {
+                        map: 'sphere.glsl',
+                        size: [0.5, 0.5, 0.5],
+                        color: [0.9, 0.5, 0.2],
+                      },
+                    },
+                  ],
                 },
               ],
             },

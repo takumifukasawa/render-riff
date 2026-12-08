@@ -4,20 +4,25 @@
  * that animate / are tweakable are referenced by `<namespace>.<id>` param ids (packages/params
  * `ParamRegistry`) as plain strings.
  *
- * A401 (scene version 2): every entity is an ACTOR of one type (and, for some types, a sub-type,
- * as in PaleGL: Light = Directional / Point) with that type's data in `actor.data`, plus extra
- * components (`components`, any actor; SA01: a list of `{id, type, data}`). The types this build
- * knows are in the registry (`registry.ts`; core types in `core.ts`, extensions register more); a type or component the
- * registry does not know is a Missing one: kept as-is, never rendered or edited (0015 "Unknown
- * types"). Version-1 scenes migrate on load (`migrate.ts`).
+ * Now (scene version 7, decision 0024): an entity is a transform + a list of components
+ * `{id, type, data}`; its role (Mesh, Light, Camera, ...) is its PRIMARY component, a kind is
+ * that component's `data.kind`, and `transform.r` is Euler degrees (YXZ). The component types
+ * this build knows are in the registry (`registry.ts`; core types in `core.ts`, extensions
+ * register more); a component type the registry does not know is a Missing one: kept as-is,
+ * never rendered, its data never edited (0015 "Unknown types", 0024 A "Missing types").
  *
- * C401 (scene version 3, decision 0015 "Cameras"): the camera actors (`camera`, `virtualCamera`;
+ * History (older files migrate on load, `migrate.ts`):
+ * A401 (scene version 2): every entity was an ACTOR of one type (and, for some types, a sub-type,
+ * as in PaleGL: Light = Directional / Point) with that type's data, plus extra components.
+ * Version-1 scenes migrate on load.
+ *
+ * C401 (scene version 3, decision 0015 "Cameras"): the camera types (`camera`, `virtualCamera`;
  * the iPhone extension's `iphoneCamera`) and the Orbit / Follow components. Version-2 scenes
- * migrate on load: the legacy `camera` component becomes a camera actor, and a scene without
- * cameras gets the default Main Camera + iPhone Camera + Orbit Camera (`migrate.ts`).
+ * migrate on load: the legacy `camera` component becomes a Camera, and a scene without
+ * cameras gets the default Main Camera + iPhone Camera + Orbit Camera.
  */
 /*
- * P401 (scene version 4, decision 0015 addendum Q68): the Post Process Volume actor
+ * P401 (scene version 4, decision 0015 addendum Q68): the Post Process Volume
  * (`postProcess`, post-process.ts) holds the Post / Grade settings. Version-3 scenes migrate on
  * load: a volume holding the values the app had (the last-good params) is appended.
  */

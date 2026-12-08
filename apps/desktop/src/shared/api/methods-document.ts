@@ -99,7 +99,7 @@ export type ApiLogParams = { method: string; outcome: string; ok: boolean };
 const SCENE_SCHEMA = {
   type: 'object',
   description:
-    'A scene document (packages/scene: version + entities). Entity components are a list [{id, type, data}] (ids unique within the entity). Scene version 6: an entity has no actor; its role (Mesh, Light, Camera, ...) is its primary component (the first of a primary type; at most one), its kind is data.kind, and any component may carry data.enabled (absent = on).',
+    'A scene document (packages/scene: version + entities). Entity components are a list [{id, type, data}] (ids unique within the entity). Scene version 7: an entity has no actor (since 6); its role (Mesh, Light, Camera, ...) is its primary component (the first of a primary type; at most one), its kind is data.kind, and any component may carry data.enabled (absent = on).',
   required: ['version', 'entities'],
   properties: { version: { type: 'integer' }, entities: { type: 'array' } },
 } as const;

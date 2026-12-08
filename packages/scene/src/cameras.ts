@@ -1,15 +1,16 @@
 /**
- * C401 (decision 0015 "Cameras", Cinemachine-like): the camera actors' data as scene facts, pure.
+ * C401 (decision 0015 "Cameras", Cinemachine-like): the camera components' data as scene facts,
+ * pure. V604: each camera is an entity whose primary component is a camera type.
  *
- * - The **Camera** actor (`camera`, default "Main Camera") renders the Game view. C402: from its
+ * - The **Camera** (`camera`, default "Main Camera") renders the Game view. C402: from its
  *   own pose (Orbit / Follow on it drive that at run time) + lens while `live` is null; while
  *   `live` names a shot (a virtual camera) it blends to that shot. The rendering camera is the
- *   first Camera actor in hierarchy order.
- * - A **virtual camera** is an actor whose registered type has `camera` set: the core's Virtual
- *   Camera (`virtual`: its transform + lens data) or the iPhone extension's iPhone Camera
+ *   first Camera in hierarchy order.
+ * - A **virtual camera** is an entity whose primary component type has `camera` set: the core's
+ *   Virtual Camera (`virtual`: its transform + lens data) or the iPhone extension's iPhone Camera
  *   (`capture`: pose + lens from the capture). The core never names the extension: it reads the
- *   registry (`ActorTypeDef.camera`).
- * - **Orbit** / **Follow** components move any actor at run time (output side, never saved).
+ *   registry (`ComponentTypeDef.camera`).
+ * - **Orbit** / **Follow** components move any entity at run time (output side, never saved).
  *
  * The per-frame evaluation (poses, lags, live fallback, blend) is the output's
  * (apps/desktop `stage3/camera/scene-cameras.ts`); this module holds what both windows need: the

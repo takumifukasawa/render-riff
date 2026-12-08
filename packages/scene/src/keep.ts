@@ -1,7 +1,7 @@
 /**
  * SA07 (decision 0022 C "Keep this value", decision 0023): values chosen during Play that are
  * written to the AUTHORED scene when Play stops. A mark is an entity id + a scene path (the path of
- * a `set` op: a transform tuple, an actor data key, a component's data key or its whole data).
+ * a `set` op: a transform tuple, a component's data key (the primary's too) or its whole data).
  * On Stop `keptOps` reads each marked value from the scene as it was shown last (the Play copy
  * with the scripts' override patch applied: for a script-driven value the effective value, for
  * any other the Play-time edit) and returns `set` ops against the authored scene; the editor
