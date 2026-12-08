@@ -1,7 +1,7 @@
 import { localMatrix, multiply, type Mat4 } from './math';
 import { componentsOfType, type ComponentOf } from './components';
-import { findByPrimary, primaryData } from './role';
-import type { ActorDataMap, Entity, JsonObject, Scene } from './types';
+import { findByPrimary } from './role';
+import type { Entity, Scene } from './types';
 
 export interface SceneIndex {
   byId: Map<string, Entity>;
@@ -49,26 +49,6 @@ export function worldMatrices(
     out.set(e.id, parent ? multiply(parent, local) : local);
   }
   return out;
-}
-
-/** A401: every entity whose actor is of `type` (V601: a wrapper of `findByPrimary`). */
-export function findByActor<K extends string>(
-  scene: Scene,
-  type: K,
-): {
-  entity: Entity;
-  data: K extends keyof ActorDataMap ? ActorDataMap[K] : JsonObject;
-  sub: string | undefined;
-}[] {
-  return findByPrimary(scene, type);
-}
-
-/** The actor data of `e` when its actor is of `type`, else undefined (V601: `primaryData`). */
-export function actorData<K extends keyof ActorDataMap>(
-  e: Entity,
-  type: K,
-): ActorDataMap[K] | undefined {
-  return primaryData(e, type) as ActorDataMap[K] | undefined;
 }
 
 /**

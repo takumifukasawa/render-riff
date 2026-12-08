@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildIndex,
   composeTRS,
-  findByActor,
   findByComponent,
+  findByPrimary,
   traverse,
   worldMatrices,
   type Entity,
@@ -63,7 +63,7 @@ describe('hierarchy', () => {
       type: 'camera',
       data: { fov: 1, near: 0.1, far: 100, role: 'game' },
     });
-    const found = findByActor(scene([a, b]), 'light');
+    const found = findByPrimary(scene([a, b]), 'light');
     expect(found.map((f) => [f.entity.id, f.sub])).toEqual([['a', 'point']]);
     expect(findByComponent(scene([a, b]), 'camera').map((f) => f.entity.id)).toEqual(['b']);
   });

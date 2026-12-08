@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  actorData,
   composeTRS,
   createCoreRegistry,
-  findByActor,
   findByPrimary,
   localMatrix,
   primaryData,
@@ -96,11 +94,6 @@ describe('findByPrimary', () => {
     ]);
     expect(findByPrimary(scene, 'alienThing').map((x) => x.entity.id)).toEqual(['alien']);
     expect(findByPrimary(scene, 'empty')).toEqual([]);
-  });
-  it('the old names stay as thin wrappers', () => {
-    expect(findByActor(scene, 'mesh')).toEqual(findByPrimary(scene, 'mesh'));
-    expect(actorData(sun, 'light')).toBe(primaryData(sun, 'light'));
-    expect(actorData(sun, 'mesh')).toBeUndefined();
   });
 });
 
