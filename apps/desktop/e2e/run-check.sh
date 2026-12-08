@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Harness entry for the E2E check: build with test hooks, run Playwright (Electron, background
 # mode), fail when 0 tests ran. Run from the repo root.
+#
+# Without arguments (harness check --full, a plain harness check): every spec.
+# With arguments (harness check --since: the `related` command in .harness/checks.sh passes the
+# changed files, repo-relative): only the specs scripts/e2e-select.mjs picks from them (changed specs
+# + apps/desktop/e2e/areas.json + smoke; unmapped app code or e2e infra -> every spec). CS02,
+# docs/decisions/0025-e2e-related-selection.md.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
@@ -10,6 +16,21 @@ fail() {
   echo "ローカル実行: npm run test:e2e -w @render-riff/desktop （WebGPU が使える Mac が必要。CI/ヘッドレスでは動かない）"
   exit 1
 }
+
+# Which specs (before the build, so a bad map fails fast).
+spec_args=()
+selected=""
+if [ $# -gt 0 ]; then
+  sel=$(node ../../scripts/e2e-select.mjs --root ../.. "$@") || fail 'e2e の spec 選択に失敗した。node scripts/e2e-select.mjs <変わったファイル> の出力を見る。対応表は apps/desktop/e2e/areas.json。'
+  echo "$sel" | sed -n 2p
+  if [ "$(echo "$sel" | sed -n 1p)" = SUBSET ]; then
+    selected=$(echo "$sel" | sed -n '3,$p')
+    while IFS= read -r s; do [ -n "$s" ] && spec_args+=("$s"); done <<EOF_SEL
+$selected
+EOF_SEL
+    [ "${#spec_args[@]}" -gt 0 ] || fail 'e2e の spec 選択が 0 本（smoke も無い）。apps/desktop/e2e/areas.json の smoke を確認する。'
+  fi
+fi
 
 # macOS: build the LSUIElement Electron copy the fixtures launch (scripts/electron-bg.mjs) up front.
 node ../../scripts/electron-bg.mjs --strict >/dev/null || fail 'LSUIElement Electron コピーの作成失敗。node scripts/electron-bg.mjs の出力を見る。'
@@ -33,8 +54,10 @@ sketch_snapshot() {
 sketches_before=$(sketch_snapshot)
 
 report=$(mktemp)
-RENDER_RIFF_BACKGROUND=1 npx playwright test --reporter=json >"$report" 2>/dev/null
+RENDER_RIFF_BACKGROUND=1 npx playwright test --reporter=json ${spec_args[@]+"${spec_args[@]}"} >"$report" 2>/dev/null
 rc=$?
+# Keep the last report (gitignored) for per-spec timings, e.g. to tune the smoke set in areas.json.
+mkdir -p e2e/.results && cp "$report" e2e/.results/last-report.json 2>/dev/null
 counts=$(node -e '
 try {
   const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).stats;
@@ -62,6 +85,21 @@ try {
 sketches_after=$(sketch_snapshot)
 passed=${counts% *}
 bad=${counts#* }
+
+# A selected run must have run exactly the selected spec files (Playwright's file filters are
+# patterns; a filter that matched more or fewer files would make the subset silently wrong).
+if [ -n "$selected" ]; then
+  ran=$(node -e '
+try {
+  const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+  const files = new Set((r.suites ?? []).map((s) => "e2e/" + require("path").basename(s.file ?? s.title)));
+  console.log([...files].sort().join("\n"));
+} catch { console.log(""); }' "$report")
+  [ "$ran" = "$(echo "$selected" | sort)" ] || fail "E2E が選んだ spec と違うファイルを回した。
+選んだ: $(echo "$selected" | tr '\n' ' ')
+回った: $(echo "$ran" | tr '\n' ' ')
+scripts/e2e-select.mjs の出力と Playwright のファイル指定（run-check.sh の spec_args）を確かめる。"
+fi
 
 [ "$passed" -gt 0 ] || [ "$bad" -gt 0 ] || fail 'E2E が 0 件、または実行不能。0 件 green は不合格。npm run test:e2e -w @render-riff/desktop で原因を見る。'
 { [ "$rc" -eq 0 ] && [ "$bad" -eq 0 ]; } || fail "E2E 失敗 (passed=$passed failed=$bad)。失敗/flaky のテスト:

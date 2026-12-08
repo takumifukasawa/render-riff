@@ -1,0 +1,616 @@
+{
+  "$comment": [
+    "CS02 (docs/decisions/0025-e2e-related-selection.md): which e2e specs `harness check --since` runs.",
+    "Read by scripts/e2e-select.mjs. Paths are globs relative to the repo (** spans folders, * does not, {a,b}).",
+    "smoke: always run. all: a change runs every spec. neutral: never selects anything (docs, Swift side).",
+    "appCode: app code; a non-test file here that no area's paths match runs every spec (safe side).",
+    "areas: a changed file matching an area's paths selects that area's specs. A new spec must appear in an area or in smoke",
+    "(scripts/e2e-select.test.mjs fails otherwise). harness check --full and run-check.sh without arguments run every spec."
+  ],
+  "smoke": ["scene-render.spec.ts", "hierarchy.spec.ts", "scene-doc.spec.ts"],
+  "all": [
+    "apps/desktop/e2e/fixtures.ts",
+    "apps/desktop/e2e/run-check.sh",
+    "apps/desktop/playwright.config.ts",
+    "apps/desktop/electron.vite.config.ts",
+    "apps/desktop/package.json",
+    "apps/desktop/tsconfig*.json",
+    "apps/desktop/src/renderer/index.html",
+    "apps/desktop/src/renderer/*.html",
+    "package.json",
+    "package-lock.json",
+    "tsconfig.base.json",
+    "scripts/e2e-launch.mjs",
+    "scripts/electron-bg.mjs",
+    "scripts/e2e-build-marker.mjs",
+    "scripts/e2e-lock.sh",
+    "scripts/e2e-select.mjs",
+    "scripts/ensure-wasm.sh",
+    "scripts/build-wasm.sh",
+    "sketches/**",
+    "Cargo.toml",
+    "Cargo.lock"
+  ],
+  "neutral": ["**/*.md", "packages/frame-format-swift/**", "packages/*/examples/**"],
+  "appCode": ["apps/desktop/**", "packages/**", "crates/**", "tools/**"],
+  "areas": [
+    {
+      "name": "inspector",
+      "paths": [
+        "apps/desktop/src/renderer/src/inspector/**",
+        "apps/desktop/src/renderer/src/developer/**"
+      ],
+      "specs": [
+        "inspector.spec.ts",
+        "p401.spec.ts",
+        "hierarchy.spec.ts",
+        "hierarchy-ux.spec.ts",
+        "actors.spec.ts",
+        "cameras.spec.ts",
+        "scene-gizmos-g402.spec.ts",
+        "scene-refused.spec.ts",
+        "spot-light.spec.ts",
+        "narrow.spec.ts",
+        "project-dnd.spec.ts",
+        "scripts.spec.ts",
+        "sdf.spec.ts",
+        "show-deck.spec.ts"
+      ]
+    },
+    {
+      "name": "hierarchy",
+      "paths": [
+        "apps/desktop/src/renderer/src/hierarchy/**",
+        "apps/desktop/src/renderer/src/selection/**"
+      ],
+      "specs": [
+        "hierarchy.spec.ts",
+        "hierarchy-ux.spec.ts",
+        "selection-look.spec.ts",
+        "actors.spec.ts",
+        "scene-refused.spec.ts",
+        "inspector.spec.ts",
+        "p401.spec.ts",
+        "cameras.spec.ts",
+        "scene-gizmos-g401.spec.ts",
+        "scene-gizmo.spec.ts",
+        "project-dnd.spec.ts",
+        "project-ux.spec.ts",
+        "scene-render.spec.ts"
+      ]
+    },
+    {
+      "name": "scene view / gizmo",
+      "paths": [
+        "apps/desktop/src/renderer/src/scene-view/**",
+        "apps/desktop/src/renderer/src/host/scene-tab-*.ts",
+        "apps/desktop/src/renderer/src/host/scene-view-parts-output.ts",
+        "apps/desktop/src/renderer/src/stage3/view/{gizmo-mesh,helper-pass,icon-billboard,selection-outline,line-renderer,mode-pass,view-mode,editor-palette,input,shortcut-table,overlay-pass}.ts"
+      ],
+      "specs": [
+        "scene-gizmo.spec.ts",
+        "scene-gizmo-engine.spec.ts",
+        "scene-gizmos-g401.spec.ts",
+        "scene-gizmos-g402.spec.ts",
+        "scene-gizmos-rf02.spec.ts",
+        "scene-gizmos-rf03.spec.ts",
+        "scene-gizmos-rf04.spec.ts",
+        "scene-free-rotate.spec.ts",
+        "scene-scale-tool.spec.ts",
+        "scene-helpers-engine.spec.ts",
+        "scene-icons-engine.spec.ts",
+        "scene-outline-engine.spec.ts",
+        "scene-tab.spec.ts",
+        "scene-view-fit.spec.ts",
+        "scene-render.spec.ts",
+        "viewmodes.spec.ts",
+        "helpers.spec.ts",
+        "user-layout-scene-view.spec.ts",
+        "panels-menu.spec.ts",
+        "g403-shots.spec.ts",
+        "cameras.spec.ts",
+        "play.spec.ts",
+        "scripts.spec.ts",
+        "sdf.spec.ts",
+        "spot-light.spec.ts",
+        "stage3.spec.ts"
+      ]
+    },
+    {
+      "name": "scene ops / packages/scene",
+      "paths": [
+        "packages/scene/**",
+        "apps/desktop/src/renderer/src/scene/**",
+        "apps/desktop/src/main/scene-*.ts",
+        "apps/desktop/src/shared/api/methods-document.ts"
+      ],
+      "specs": [
+        "scene-doc.spec.ts",
+        "scene-render.spec.ts",
+        "scene-open.spec.ts",
+        "scene-refused.spec.ts",
+        "actors.spec.ts",
+        "cameras.spec.ts",
+        "hierarchy.spec.ts",
+        "hierarchy-ux.spec.ts",
+        "inspector.spec.ts",
+        "lighting.spec.ts",
+        "spot-light.spec.ts",
+        "p401.spec.ts",
+        "sdf.spec.ts",
+        "shadow.spec.ts",
+        "play.spec.ts",
+        "restart.spec.ts",
+        "api-document.spec.ts",
+        "api-live.spec.ts",
+        "api-seq.spec.ts",
+        "scripts.spec.ts",
+        "project-scripts.spec.ts",
+        "project-rename-refs.spec.ts",
+        "project-dnd.spec.ts",
+        "project-ux.spec.ts",
+        "scene-gizmo.spec.ts",
+        "scene-gizmos-g401.spec.ts",
+        "scene-gizmos-g402.spec.ts",
+        "scene-gizmos-rf03.spec.ts",
+        "viewmodes.spec.ts",
+        "game-view-size.spec.ts",
+        "session-resume.spec.ts"
+      ]
+    },
+    {
+      "name": "scripts runner",
+      "paths": [
+        "apps/desktop/src/renderer/src/scripts/**",
+        "apps/desktop/src/main/script-*.ts",
+        "apps/desktop/src/main/scripts-ipc.ts",
+        "apps/desktop/src/shared/scripts.ts",
+        "apps/desktop/src/shared/script-*.ts",
+        "apps/desktop/src/shared/api/methods-scripts.ts",
+        "apps/desktop/src/preload/scripts.ts",
+        "apps/desktop/src/renderer/src/host/script-*.ts",
+        "apps/desktop/src/renderer/src/play/script-caches.ts"
+      ],
+      "specs": [
+        "scripts.spec.ts",
+        "project-scripts.spec.ts",
+        "script-safety.spec.ts",
+        "api-live.spec.ts",
+        "play.spec.ts",
+        "restart.spec.ts"
+      ]
+    },
+    {
+      "name": "post / grade",
+      "paths": [
+        "packages/render-graph/src/standard/{bloom,grade,grade-math,lut,post,post-math,tonemap}.ts",
+        "apps/desktop/src/renderer/src/host/post-*.ts",
+        "apps/desktop/src/renderer/src/inspector/PostProcessRows.tsx",
+        "packages/scene/src/post-process.ts"
+      ],
+      "specs": [
+        "post.spec.ts",
+        "grade.spec.ts",
+        "p401.spec.ts",
+        "restart.spec.ts",
+        "session-resume.spec.ts",
+        "project-dnd.spec.ts",
+        "project.spec.ts",
+        "frame-debugger.spec.ts",
+        "palette.spec.ts",
+        "graph.spec.ts"
+      ]
+    },
+    {
+      "name": "sdf / lighting / shadow renderer",
+      "paths": [
+        "packages/render-graph/src/standard/{lighting,lights,ambient,brdf,sdf,shadow,shadow-fit}.ts",
+        "apps/desktop/src/renderer/src/stage3/scene/{lighting-params,scene-lights,sdf-objects,sdf-params,shadow-params}.ts",
+        "apps/desktop/src/renderer/src/host/sdf-maps.ts",
+        "apps/desktop/src/renderer/src/host/gbuffer-probe.ts"
+      ],
+      "specs": [
+        "lighting.spec.ts",
+        "spot-light.spec.ts",
+        "shadow.spec.ts",
+        "sdf.spec.ts",
+        "scene-refused.spec.ts",
+        "scene-render.spec.ts",
+        "viewmodes.spec.ts",
+        "actors.spec.ts",
+        "scene-gizmos-g402.spec.ts",
+        "scene-helpers-engine.spec.ts",
+        "project-dnd.spec.ts",
+        "project-rename-refs.spec.ts",
+        "scene-open.spec.ts",
+        "cameras.spec.ts",
+        "graph.spec.ts"
+      ]
+    },
+    {
+      "name": "render graph debug tap",
+      "paths": [
+        "apps/desktop/src/renderer/src/host/graph-test-hook.ts",
+        "apps/desktop/src/renderer/src/host/render-resolution.ts",
+        "apps/desktop/src/renderer/src/ui/RenderResolutionControl.tsx"
+      ],
+      "specs": [
+        "graph.spec.ts",
+        "post.spec.ts",
+        "grade.spec.ts",
+        "lighting.spec.ts",
+        "spot-light.spec.ts",
+        "shadow.spec.ts",
+        "sdf.spec.ts",
+        "helpers.spec.ts",
+        "viewmodes.spec.ts"
+      ]
+    },
+    {
+      "name": "frame-debugger",
+      "paths": [
+        "apps/desktop/src/renderer/src/frame-debugger/**",
+        "packages/render-graph/src/capture.ts",
+        "apps/desktop/src/renderer/src/host/frame-capture.ts"
+      ],
+      "specs": ["frame-debugger.spec.ts"]
+    },
+    {
+      "name": "capture / iPhone",
+      "paths": [
+        "apps/desktop/src/renderer/src/capture/**",
+        "apps/desktop/src/utility/capture/**",
+        "apps/desktop/src/utility/capture.ts",
+        "apps/desktop/src/main/capture-*.ts",
+        "apps/desktop/src/shared/capture.ts",
+        "apps/desktop/src/preload/capture.ts",
+        "apps/desktop/src/shared/extensions/**",
+        "packages/frame-format/**",
+        "scripts/fake-sender.mjs",
+        "scripts/gen-demo-clip.mjs"
+      ],
+      "specs": [
+        "capture.spec.ts",
+        "capture-bar.spec.ts",
+        "hud.spec.ts",
+        "project-switch-recording.spec.ts",
+        "stage3.spec.ts",
+        "stage3-panel.spec.ts",
+        "cameras.spec.ts",
+        "header.spec.ts"
+      ]
+    },
+    {
+      "name": "hud / stage-3 vfx lanes",
+      "paths": [
+        "apps/desktop/src/renderer/src/stage3/vfx/**",
+        "apps/desktop/src/renderer/src/stage3/field/**",
+        "packages/vfx/**",
+        "packages/field/**",
+        "apps/desktop/src/renderer/src/ui/particles-commands.ts",
+        "apps/desktop/src/renderer/src/host/particles-reset.ts"
+      ],
+      "specs": [
+        "hud.spec.ts",
+        "stage3.spec.ts",
+        "stage3-panel.spec.ts",
+        "show-deck.spec.ts",
+        "particles.spec.ts",
+        "functions.spec.ts",
+        "stage1.spec.ts",
+        "restart.spec.ts",
+        "failure.spec.ts",
+        "window-split.spec.ts"
+      ]
+    },
+    {
+      "name": "stage-3 panel / readouts",
+      "paths": [
+        "apps/desktop/src/renderer/src/stage3/{Stage3View,Stage3Readouts,Stage3Output}.tsx",
+        "apps/desktop/src/renderer/src/stage3/{readouts-state,stage3-shell,test-hook}.ts",
+        "apps/desktop/src/shared/stage3-toggle.ts",
+        "apps/desktop/src/shared/orientation.ts"
+      ],
+      "specs": [
+        "stage3.spec.ts",
+        "stage3-panel.spec.ts",
+        "hud.spec.ts",
+        "failure.spec.ts",
+        "cameras.spec.ts"
+      ]
+    },
+    {
+      "name": "palette / commands",
+      "paths": [
+        "apps/desktop/src/renderer/src/palette/**",
+        "apps/desktop/src/renderer/src/commands/**",
+        "apps/desktop/src/renderer/src/editor-commands.ts"
+      ],
+      "specs": [
+        "palette.spec.ts",
+        "api-commands.spec.ts",
+        "restart.spec.ts",
+        "particles.spec.ts",
+        "session-resume.spec.ts",
+        "scene-open.spec.ts",
+        "header-layout-tabs.spec.ts",
+        "play.spec.ts",
+        "panels-menu.spec.ts",
+        "ui-layout.spec.ts",
+        "stage1-ux.spec.ts",
+        "header.spec.ts",
+        "scene-scale-tool.spec.ts",
+        "hierarchy-ux.spec.ts",
+        "narrow.spec.ts"
+      ]
+    },
+    {
+      "name": "window split / layout",
+      "paths": [
+        "apps/desktop/src/renderer/src/shell/**",
+        "apps/desktop/src/renderer/src/layout/**",
+        "apps/desktop/src/main/ui-layout-*.ts",
+        "apps/desktop/src/shared/ui-layout.ts",
+        "apps/desktop/src/shared/panels.ts",
+        "apps/desktop/src/preload/ui-layout.ts"
+      ],
+      "specs": [
+        "ui-layout.spec.ts",
+        "narrow.spec.ts",
+        "panels-menu.spec.ts",
+        "user-layout-scene-view.spec.ts",
+        "header-layout-tabs.spec.ts",
+        "stage3-panel.spec.ts",
+        "window-split.spec.ts",
+        "design-stable.spec.ts",
+        "project.spec.ts",
+        "scene-tab.spec.ts",
+        "header-fit.spec.ts"
+      ]
+    },
+    {
+      "name": "project / files",
+      "paths": [
+        "apps/desktop/src/renderer/src/project/**",
+        "apps/desktop/src/renderer/src/projects/**",
+        "apps/desktop/src/main/project*.ts",
+        "apps/desktop/src/main/sketch-*.ts",
+        "apps/desktop/src/main/folder-browse.ts",
+        "apps/desktop/src/main/last-good*.ts",
+        "apps/desktop/src/main/api/project-handlers.ts",
+        "apps/desktop/src/shared/project*.ts",
+        "apps/desktop/src/shared/folder-browse.ts",
+        "apps/desktop/src/shared/last-good.ts",
+        "apps/desktop/src/shared/function-files.ts",
+        "apps/desktop/src/shared/api/methods-project.ts",
+        "apps/desktop/src/preload/project.ts",
+        "apps/desktop/src/preload/sketch.ts",
+        "apps/desktop/src/preload/last-good.ts",
+        "apps/desktop/src/renderer/src/ui/useSketchFile.ts"
+      ],
+      "specs": [
+        "project.spec.ts",
+        "project-dnd.spec.ts",
+        "project-files.spec.ts",
+        "project-folder.spec.ts",
+        "project-import.spec.ts",
+        "project-last-good.spec.ts",
+        "project-open.spec.ts",
+        "project-picker.spec.ts",
+        "project-rename-follow.spec.ts",
+        "project-rename-refs.spec.ts",
+        "project-scripts.spec.ts",
+        "project-switch-recording.spec.ts",
+        "project-ux.spec.ts",
+        "look.spec.ts",
+        "scene-open.spec.ts",
+        "stage1-ux.spec.ts",
+        "functions.spec.ts",
+        "failure.spec.ts",
+        "selection-look.spec.ts"
+      ]
+    },
+    {
+      "name": "play / restart",
+      "paths": [
+        "apps/desktop/src/renderer/src/play/**",
+        "apps/desktop/src/main/play-settings-ipc.ts",
+        "apps/desktop/src/shared/play-settings.ts",
+        "apps/desktop/src/main/session-values-ipc.ts",
+        "apps/desktop/src/shared/session-values.ts",
+        "apps/desktop/src/preload/session-values.ts",
+        "apps/desktop/src/renderer/src/host/play-triggers.ts",
+        "apps/desktop/src/renderer/src/host/scene-restart.ts",
+        "apps/desktop/src/renderer/src/host/camera-triggers.ts",
+        "apps/desktop/src/renderer/src/ui/restart-commands.ts"
+      ],
+      "specs": [
+        "play.spec.ts",
+        "restart.spec.ts",
+        "session-resume.spec.ts",
+        "api-seq.spec.ts",
+        "scripts.spec.ts",
+        "cameras.spec.ts",
+        "header.spec.ts",
+        "game-view-size.spec.ts",
+        "particles.spec.ts"
+      ]
+    },
+    {
+      "name": "game view",
+      "paths": [
+        "apps/desktop/src/renderer/src/game-view/**",
+        "apps/desktop/src/renderer/src/host/game-tab-output.ts",
+        "apps/desktop/src/renderer/src/stage3/view/game-tab-view.ts"
+      ],
+      "specs": [
+        "game-view-size.spec.ts",
+        "play.spec.ts",
+        "cameras.spec.ts",
+        "panels-menu.spec.ts",
+        "user-layout-scene-view.spec.ts"
+      ]
+    },
+    {
+      "name": "show deck / midi",
+      "paths": [
+        "apps/desktop/src/renderer/src/show/**",
+        "apps/desktop/src/renderer/src/midi/**",
+        "apps/desktop/src/main/midi-permission.ts"
+      ],
+      "specs": [
+        "show-deck.spec.ts",
+        "hud.spec.ts",
+        "inspector.spec.ts",
+        "header.spec.ts",
+        "session-resume.spec.ts",
+        "header-fit.spec.ts"
+      ]
+    },
+    {
+      "name": "MCP / API",
+      "paths": [
+        "apps/desktop/src/main/api/**",
+        "apps/desktop/src/shared/api/**",
+        "apps/desktop/src/renderer/src/api/**",
+        "tools/rr-mcp/**"
+      ],
+      "specs": [
+        "api.spec.ts",
+        "api-bridge.spec.ts",
+        "api-capture.spec.ts",
+        "api-commands.spec.ts",
+        "api-document.spec.ts",
+        "api-live.spec.ts",
+        "api-reload.spec.ts",
+        "api-seq.spec.ts"
+      ]
+    },
+    {
+      "name": "header / window chrome",
+      "paths": [
+        "apps/desktop/src/renderer/src/header/**",
+        "apps/desktop/src/renderer/src/chrome/**",
+        "apps/desktop/src/shared/title-bar.ts",
+        "apps/desktop/src/main/chrome-ipc.ts",
+        "apps/desktop/src/preload/chrome.ts",
+        "apps/desktop/src/shared/app-menu.ts",
+        "apps/desktop/src/main/app-menu-model.ts",
+        "apps/desktop/src/main/menu.ts"
+      ],
+      "specs": [
+        "header.spec.ts",
+        "header-fit.spec.ts",
+        "header-layout-tabs.spec.ts",
+        "titlebar.spec.ts",
+        "window-chrome.spec.ts",
+        "capture-bar.spec.ts",
+        "failure.spec.ts",
+        "project-open.spec.ts",
+        "design-stable.spec.ts",
+        "panels-menu.spec.ts",
+        "narrow.spec.ts"
+      ]
+    },
+    {
+      "name": "console",
+      "paths": ["apps/desktop/src/renderer/src/console/**"],
+      "specs": [
+        "header.spec.ts",
+        "scene-refused.spec.ts",
+        "scripts.spec.ts",
+        "project-scripts.spec.ts",
+        "script-safety.spec.ts",
+        "narrow.spec.ts",
+        "particles.spec.ts",
+        "stage3-panel.spec.ts",
+        "api-document.spec.ts"
+      ]
+    },
+    {
+      "name": "design reference",
+      "paths": [
+        "apps/desktop/src/renderer/src/design-ref/**",
+        "scripts/usage-map.mjs",
+        "apps/desktop/src/renderer/src/kit/Gallery.tsx"
+      ],
+      "specs": ["design-ref.spec.ts", "design-stable.spec.ts", "kit-gallery.spec.ts"]
+    },
+    {
+      "name": "look",
+      "paths": [
+        "apps/desktop/src/renderer/src/look/**",
+        "apps/desktop/src/main/project-look.ts",
+        "apps/desktop/src/shared/project-look.ts"
+      ],
+      "specs": ["look.spec.ts", "design-ref.spec.ts"]
+    },
+    {
+      "name": "code editor",
+      "paths": ["apps/desktop/src/renderer/src/editor/**"],
+      "specs": [
+        "functions.spec.ts",
+        "stage1.spec.ts",
+        "stage1-ux.spec.ts",
+        "ua-defaults.spec.ts",
+        "project.spec.ts",
+        "palette.spec.ts",
+        "narrow.spec.ts",
+        "ui-layout.spec.ts",
+        "project-rename-follow.spec.ts",
+        "project-last-good.spec.ts",
+        "header.spec.ts",
+        "particles.spec.ts",
+        "window-split.spec.ts"
+      ]
+    },
+    {
+      "name": "shader compiler",
+      "paths": [
+        "apps/desktop/src/main/compiler-*.ts",
+        "apps/desktop/src/utility/compile-service.ts",
+        "apps/desktop/src/utility/compiler.ts",
+        "apps/desktop/src/renderer/src/compiler-client.ts",
+        "apps/desktop/src/shared/compiler-protocol.ts",
+        "apps/desktop/src/shared/revision-gate.ts"
+      ],
+      "specs": [
+        "tint-probes.spec.ts",
+        "stage1.spec.ts",
+        "functions.spec.ts",
+        "failure.spec.ts",
+        "grade.spec.ts",
+        "particles.spec.ts",
+        "project.spec.ts",
+        "header.spec.ts"
+      ]
+    },
+    {
+      "name": "output placement",
+      "paths": [
+        "apps/desktop/src/main/output-placement.ts",
+        "apps/desktop/src/main/placement-ipc.ts",
+        "apps/desktop/src/main/monitor-windows.ts",
+        "apps/desktop/src/shared/output-placement.ts",
+        "apps/desktop/src/shared/monitors.ts",
+        "apps/desktop/src/renderer/src/ui/{OutputChrome,OutputPlacementControl,MonitorControl}.tsx",
+        "apps/desktop/src/renderer/src/ui/output-placement-model.ts",
+        "apps/desktop/src/renderer/src/host/monitor-windows.ts"
+      ],
+      "specs": ["output-placement.spec.ts", "header.spec.ts"]
+    },
+    {
+      "name": "failure / panic",
+      "paths": [
+        "apps/desktop/src/renderer/src/ui/FailureControl.tsx",
+        "apps/desktop/src/renderer/src/ui/panic-request.ts",
+        "apps/desktop/src/renderer/src/host/panic.ts",
+        "apps/desktop/src/shared/panic-keys.ts",
+        "apps/desktop/src/shared/fullscreen-key.ts",
+        "apps/desktop/src/renderer/src/ui/TimingsControl.tsx",
+        "apps/desktop/src/renderer/src/ui/timings-model.ts"
+      ],
+      "specs": ["failure.spec.ts", "header.spec.ts", "api-commands.spec.ts", "window-split.spec.ts"]
+    }
+  ]
+}
