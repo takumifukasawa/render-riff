@@ -22,6 +22,12 @@ import {
   type LaneState,
   type ParamAccess,
 } from './lane-controls';
+import {
+  createParamOverlay,
+  readParamOverlay,
+  tickParamOverlay,
+  writeParamOverlay,
+} from './param-overlay';
 
 export interface VfxHudSources {
   /** The VfxLayer's lanes. */
@@ -76,26 +82,27 @@ export function collectRows(src: VfxHudSources): Row[] {
 }
 
 /**
- * The HUD's params: the tick's values with this HUD's own writes laid over them until the next
- * tick arrives (so a click shows at once); writes go to the engine as `param.set`.
+ * The HUD's params: the tick's values with this HUD's own writes laid over them until a tick
+ * carries them (param-overlay.ts: a stale tick must not undo a click / key press); writes go to
+ * the engine as `param.set`.
  */
 function useParamAccess(
   values: Record<string, ParamValue>,
   send: (c: EngineCommand) => void,
 ): ParamAccess {
-  const [local, setLocal] = useState<{
-    base: Record<string, ParamValue>;
-    over: Map<string, ParamValue>;
-  }>(() => ({ base: values, over: new Map() }));
-  const over = local.base === values ? local.over : null;
+  const [stored, setStored] = useState(() => createParamOverlay(values));
+  // a new tick: fold it in during render (React's "adjust state on a prop change" pattern)
+  let overlay = stored;
+  if (stored.base !== values) {
+    overlay = tickParamOverlay(stored, values);
+    setStored(overlay);
+  }
   return {
-    get: (id) => (over?.has(id) ? over.get(id) : values[id]),
+    get: (id) => readParamOverlay(overlay, id),
     set: (id, value) => {
-      setLocal((prev) => {
-        const next = new Map(prev.base === values ? prev.over : []);
-        next.set(id, value);
-        return { base: values, over: next };
-      });
+      setStored((prev) =>
+        writeParamOverlay(prev.base === values ? prev : tickParamOverlay(prev, values), id, value),
+      );
       send({ type: 'param.set', id, value });
     },
   };
