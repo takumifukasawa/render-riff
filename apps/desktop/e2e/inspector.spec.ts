@@ -7,7 +7,7 @@
 import type { Page } from '@playwright/test';
 import { MIDI_SLOTS } from '../src/renderer/src/midi/mapping';
 import { expect, test } from './fixtures';
-import { toLayout, withDeveloper, withLayout } from './ui';
+import { activateTab, toLayout, withDeveloper, withLayout } from './ui';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -258,4 +258,58 @@ test('inspector controls are at least 28 px high (decision 0013, Production)', a
   } finally {
     await toLayout(editor, 'show');
   }
+});
+
+test('V6R01: Add Component gives an Empty a primary (Light); Remove on the primary makes it an Empty; undo', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  const types = () =>
+    editor.evaluate(
+      () =>
+        window
+          .__renderRiffTest!.scene!.state()!
+          .scene.entities.find((e) => e.id === 'v6r01-empty')
+          ?.components.map((c) => c.type) ?? null,
+    );
+  const undo = () => editor.evaluate(() => window.__renderRiffTest!.scene!.undo!());
+  await editor.evaluate(() =>
+    window.__renderRiffTest!.scene!.apply!([
+      {
+        op: 'add',
+        entities: [
+          {
+            id: 'v6r01-empty',
+            name: 'V6R01 Empty',
+            parent: null,
+            transform: { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] },
+            components: [],
+          },
+        ],
+      },
+    ]),
+  );
+  await withLayout(editor, 'production', async () => {
+    await activateTab(editor, 'Hierarchy');
+    await editor.getByTestId('hierarchy-row-v6r01-empty').click();
+    await expect(editor.getByTestId('inspector-actor-type')).toHaveText('Empty');
+    // Add Component lists primary types only while the entity is an Empty
+    await editor.getByTestId('inspector-add-component').click();
+    await editor.getByTestId('inspector-add-component-light').click();
+    await expect.poll(types).toEqual(['light']);
+    await expect(editor.getByTestId('inspector-actor-type')).toHaveText('Light');
+    // Remove on the primary: back to an Empty
+    await editor.getByTestId('inspector-remove-component-light').click();
+    await expect.poll(types).toEqual([]);
+    await expect(editor.getByTestId('inspector-actor-type')).toHaveText('Empty');
+    // undo: the Light comes back; again: the Empty without it
+    expect(await undo()).toBe(true);
+    await expect.poll(types).toEqual(['light']);
+    await expect(editor.getByTestId('inspector-actor-type')).toHaveText('Light');
+    expect(await undo()).toBe(true);
+    await expect.poll(types).toEqual([]);
+  });
+  await editor.evaluate(() =>
+    window.__renderRiffTest!.scene!.apply!([{ op: 'remove', id: 'v6r01-empty' }]),
+  );
 });
