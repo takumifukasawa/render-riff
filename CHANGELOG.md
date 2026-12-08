@@ -12,6 +12,8 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 - Scene version 6 (decision 0024 A, V604): an entity has no `actor` any more. Its role (Mesh, Light, Camera, ...) is its primary component, the first component of a registered `primary` type (at most one per entity; none = Empty). A sub-type is the component's `data.kind` (Light `directional` / `point` / `spot`, Mesh `cube`); switching it replaces the whole data, and `kind` alone cannot be written.
 - Every value has one path form: `components.<id>.data.<key>...`, in `scene.apply` ops, `scene.keep`, the F7 API and the script override patch. A path starting `actor`, or an added entity with an `actor` key, is refused with "use components.<id>.data...; the role is the primary component". There is no compatibility alias.
 - Scripts: `EntityView.actor` is removed. Reach the role like any component: `ctx.getComponent(e, 'light')` (untyped view; its `props` write to the override patch). Regenerated script types (`render-riff` d.ts) follow on project open.
+- A `set` that gives a known component an unregistered type (e.g. `components.<id>.type`) is refused ("would become Missing"), and a script cannot write the data of a Missing component (only the editor removes it). Scene files and saves are checked in main with the built-in extensions' types too, so a file with two primary components (e.g. Mesh + iPhone Source) is refused there as in the windows.
+- During Play, a component a script drives (any field of it) cannot have its kind switched or be removed in the inspector; when a component's stored kind changes, the scripts' override fields on it are dropped.
 
 ### Added
 
