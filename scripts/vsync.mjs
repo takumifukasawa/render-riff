@@ -27,3 +27,97 @@ export function classifyVsyncs(intervals, vsync = medianOf(intervals)) {
     twoVsync: intervals.filter((x) => x > TWO_VSYNC_FACTOR * vsync && x <= OVER_FACTOR * vsync),
   };
 }
+
+// Decision 0026 (CS05): an interval spanning 3+ vsyncs fails a frame-budget e2e only when it
+// overlaps the measured action's own time; the others happen with no action at all (display /
+// compositor of a desktop Mac) and are only recorded, with their distance from the nearest action,
+// for the idle-drop investigation (CS06). Intervals and actions must be on ONE clock (wall-clock ms:
+// performance.timeOrigin + performance.now() of one page, or another page's times shifted by
+// `clockOffset`).
+
+/**
+ * @param {number[]} ticks ascending timestamps (ms)
+ * @returns {Array<{ start: number, end: number, ms: number }>}
+ */
+export function intervalsOfTicks(ticks) {
+  const out = [];
+  for (let i = 1; i < ticks.length; i++)
+    out.push({ start: ticks[i - 1], end: ticks[i], ms: ticks[i] - ticks[i - 1] });
+  return out;
+}
+
+/**
+ * The tick `n` frames after the first tick at or after `at` (n = 0: that tick). Infinity when the
+ * ticks run out or `at` is unknown, so an action whose end cannot be found runs to the end of the
+ * window (stricter, never looser).
+ * @param {number[]} ticks ascending
+ * @param {number | null | undefined} at
+ * @param {number} n
+ */
+export function tickAfter(ticks, at, n) {
+  if (at == null || !Number.isFinite(at)) return Infinity;
+  const i = ticks.findIndex((t) => t >= at);
+  if (i < 0) return Infinity;
+  return ticks[i + n] ?? Infinity;
+}
+
+/**
+ * Offset of another clock from this one (other = this + offset), from round trips sampled as
+ * { before, other, after } (this clock before / after reading the other). Takes the sample with the
+ * shortest round trip; `err` (half of it) bounds the offset's error: widen the shifted times by it.
+ * @param {Array<{ before: number, other: number, after: number }>} samples
+ * @returns {{ offset: number, err: number }}
+ */
+export function clockOffset(samples) {
+  if (samples.length === 0) throw new Error('clockOffset: no samples (clocks not aligned)');
+  const best = samples.reduce((b, s) => (s.after - s.before < b.after - b.before ? s : b));
+  return {
+    offset: best.other - (best.before + best.after) / 2,
+    err: (best.after - best.before) / 2,
+  };
+}
+
+/**
+ * @typedef {{ start: number, end: number, ms: number, action: number | null, fromAction: number | null }} AttributedInterval
+ *   action: index of the overlapping action, else of the nearest one (null with no actions);
+ *   fromAction: 0 when it overlaps (or only touches an edge); < 0 = ends that many ms before the action starts; > 0 = starts
+ *   that many ms after it ends.
+ */
+
+/**
+ * Splits the intervals spanning 3+ vsyncs (> OVER_FACTOR x vsync, as `classifyVsyncs`) into those
+ * overlapping an action (failing) and the rest (outside: recorded only). Overlap is strict: an
+ * interval that only touches an action's edge is outside.
+ * @param {Array<{ start: number, end: number, ms?: number }>} intervals
+ * @param {Array<[number, number]>} actions [start, end] on the intervals' clock
+ * @param {number} vsync ms
+ * @returns {{ failing: AttributedInterval[], outside: AttributedInterval[] }}
+ */
+export function attributeOverVsyncs(intervals, actions, vsync) {
+  const failing = [];
+  const outside = [];
+  for (const iv of intervals) {
+    const ms = iv.ms ?? iv.end - iv.start;
+    if (!(ms > OVER_FACTOR * vsync)) continue;
+    let action = null;
+    let fromAction = null;
+    let inside = false;
+    for (let k = 0; k < actions.length; k++) {
+      const [a0, a1] = actions[k];
+      if (iv.start < a1 && iv.end > a0) {
+        action = k;
+        fromAction = 0;
+        inside = true;
+        break;
+      }
+      const d = iv.end <= a0 ? iv.end - a0 : iv.start - a1;
+      if (fromAction === null || Math.abs(d) < Math.abs(fromAction)) {
+        action = k;
+        fromAction = d;
+      }
+    }
+    const r = { start: iv.start, end: iv.end, ms, action, fromAction };
+    (inside ? failing : outside).push(r);
+  }
+  return { failing, outside };
+}
