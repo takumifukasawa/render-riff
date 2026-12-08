@@ -28,3 +28,5 @@ their e2e runs queue instead of contending).
 - 2026-12-09 user: "やれるだけやりたい" / "GO" — per-task e2e may run a subset; `--full` before review and push stays the full run.
 
 ## Progress
+- 2026-12-09 CS01 c0a4622: e2e machine-wide lock (scripts/e2e-lock.sh); check 20/0, e2e 277.
+- 2026-12-09 CS02 f74f1f7..ad04d35: e2e related selection (scripts/e2e-select.mjs, areas.json 27 areas, smoke 5 specs), decision 0025; check 24/0 (full, checks.sh changed), docs-only e2e 30 s vs 725 s full.
