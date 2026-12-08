@@ -7,7 +7,7 @@
  */
 import { srgbToLinear } from '@render-riff/gpu-pass';
 import type { SdfObjectInput } from '@render-riff/render-graph/standard';
-import { componentEnabled, findByActor, worldMatrices, type Scene } from '@render-riff/scene';
+import { componentEnabled, findByPrimary, worldMatrices, type Scene } from '@render-riff/scene';
 import type { MeshSceneSource } from './mesh-instances';
 
 export type SdfObjects = {
@@ -26,7 +26,7 @@ export function createSdfObjects(): SdfObjects {
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 function packLayer(out: SdfObjectInput[], scene: Scene): void {
-  const found = findByActor(scene, 'sdf');
+  const found = findByPrimary(scene, 'sdf');
   if (found.length === 0) return;
   const world = worldMatrices(scene);
   for (const { entity, data: component } of found) {

@@ -7,7 +7,7 @@
  * functions (`longName`, `fixtureScene`, `consoleFixture`).
  */
 import type { CapturePass, GraphCapture } from '@render-riff/render-graph';
-import { defaultScene, type Scene } from '@render-riff/scene';
+import { defaultScene, findByPrimary, type Scene } from '@render-riff/scene';
 import type { FolderListing } from '../../../shared/folder-browse';
 import type { PreloadApi } from '../../../shared/preload-api';
 import type { ProjectTreeListing } from '../../../shared/project-tree';
@@ -71,8 +71,7 @@ export function fixtureScene(opts: SceneFixtureOptions = {}): {
   const sdf = add('sdf', null, n.sdf);
   const point = add('point-light', null, n.point);
   const spot = add('spot-light', null, n.spot);
-  const e = store.doc.scene.entities;
-  const byType = (type: string) => e.find((x) => x.actor.type === type)!.id;
+  const byType = (type: string) => findByPrimary(store.doc.scene, type)[0]!.entity.id;
   return {
     scene: store.doc.scene,
     ids: {
@@ -82,7 +81,7 @@ export function fixtureScene(opts: SceneFixtureOptions = {}): {
       spot,
       group,
       child,
-      sun: e.find((x) => x.actor.type === 'light' && x.actor.sub === 'directional')!.id,
+      sun: findByPrimary(store.doc.scene, 'light').find((x) => x.sub === 'directional')!.entity.id,
       camera: byType('camera'),
       particles: byType('particles'),
       post: byType('postProcess'),

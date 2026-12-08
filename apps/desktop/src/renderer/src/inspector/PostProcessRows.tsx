@@ -52,7 +52,13 @@ import {
 import { paramKey, sliderRange } from './inspector-model';
 import { NumberField } from './NumberField';
 import { fieldDropProps } from '../project/project-dnd';
-import { fieldReadOnly, type EntityRowCtx, type EntityRowRender } from './EntityRows';
+import {
+  fieldReadOnly,
+  roleData,
+  rolePath,
+  type EntityRowCtx,
+  type EntityRowRender,
+} from './EntityRows';
 
 type Ctx = EntityRowCtx;
 
@@ -64,7 +70,7 @@ export const POST_VOLUME_DECLS: readonly { id: string; decl: ParamDecl }[] = [
 ];
 
 const testIdOf = (id: string) => `inspector-post-${paramKey(id)}`;
-const dataPath = (id: string): ScenePath => ['actor', 'data', ...postFieldPath(id)];
+const dataPath = (ctx: Ctx, id: string): ScenePath => rolePath(ctx, ...postFieldPath(id));
 
 const sameValue = (a: unknown, b: unknown): boolean =>
   Array.isArray(a) && Array.isArray(b)
@@ -145,7 +151,7 @@ function PostField({ ctx, id, decl }: { ctx: Ctx; id: string; decl: ParamDecl })
   const tick = useEngineEvent('hud.tick');
   const live = tick?.engine.post?.[id];
   const def = postFieldDef(id)!;
-  const raw = postFieldRaw(ctx.entity.actor.data, id);
+  const raw = postFieldRaw(roleData(ctx), id);
   const testId = testIdOf(id);
   const isRef = isOwnParamRef(id, raw);
   const value: PostValue = isPostFieldValue(def, raw) ? raw : def.default;
@@ -160,7 +166,7 @@ function PostField({ ctx, id, decl }: { ctx: Ctx; id: string; decl: ParamDecl })
         {`param ${id}${live !== undefined ? ` = ${liveText(live, decl)}` : ''}`}
       </Readout>
     );
-  const path = dataPath(id);
+  const path = dataPath(ctx, id);
   const readOnly = fieldReadOnly(ctx, path);
   const set = (v: unknown, label: string) =>
     !readOnly && void setEntityValue(ctx.store, ctx.entity.id, path, v, label);
@@ -247,9 +253,9 @@ function PostField({ ctx, id, decl }: { ctx: Ctx; id: string; decl: ParamDecl })
 
 /** The volume's LUT file (`grade.lut.path`): a scene edit on Enter (empty clears). */
 function LutPathRow({ ctx }: { ctx: Ctx }) {
-  const raw = postFieldRaw(ctx.entity.actor.data, POST_LUT_PATH_ID);
+  const raw = postFieldRaw(roleData(ctx), POST_LUT_PATH_ID);
   const authored = typeof raw === 'string' ? raw : '';
-  const readOnly = fieldReadOnly(ctx, dataPath(POST_LUT_PATH_ID));
+  const readOnly = fieldReadOnly(ctx, dataPath(ctx, POST_LUT_PATH_ID));
   const err = useEngineEvent('hud.tick')?.engine.post?.['grade.lut.error'];
   const [draft, setDraft] = useState<string | null>(null);
   return (
@@ -275,7 +281,7 @@ function LutPathRow({ ctx }: { ctx: Ctx }) {
                 void setEntityValue(
                   ctx.store,
                   ctx.entity.id,
-                  dataPath(POST_LUT_PATH_ID),
+                  dataPath(ctx, POST_LUT_PATH_ID),
                   v,
                   'Set LUT file',
                 );
@@ -295,13 +301,13 @@ function LutPathRow({ ctx }: { ctx: Ctx }) {
 }
 
 function EnabledRow({ ctx }: { ctx: Ctx }) {
-  const on = ctx.entity.actor.data['enabled'] !== false;
+  const on = roleData(ctx)['enabled'] !== false;
   return (
     <Toggle
       on={on}
       testId={`inspector-${POST_PROCESS_ACTOR}-enabled`}
       title={on ? 'On: click to turn off' : 'Off: click to turn on'}
-      disabled={fieldReadOnly(ctx, ['actor', 'data', 'enabled'])}
+      disabled={fieldReadOnly(ctx, rolePath(ctx, 'enabled'))}
       onClick={() => void setActorEnabled(ctx.store, ctx.entity.id, !on)}
     >
       {on ? 'On' : 'Off'}

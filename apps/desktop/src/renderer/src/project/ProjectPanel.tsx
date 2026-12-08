@@ -88,7 +88,7 @@ import {
 } from '../kit';
 import type { EditableFunction } from '../editor/functions/registry';
 import { useEngineEvent } from '../host/engine-client';
-import { POST_LUT_PATH_ID, postFieldPath } from '@render-riff/scene';
+import { POST_LUT_PATH_ID, postFieldPath, primaryDataPath } from '@render-riff/scene';
 import { selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
 import { SCENE_COMMANDS, openScene } from '../scene/scene-commands';
@@ -153,7 +153,9 @@ function applyLut(view: EditorSceneView | null, path: string): null | 'same' | {
   const t = lutApplyPlan(view.scene, selected, appSceneRegistry, path);
   if (!t.ok) return { reason: t.reason };
   if (t.same) return 'same';
-  const at = ['actor', 'data', ...postFieldPath(POST_LUT_PATH_ID)];
+  const e = view.scene.entities.find((x) => x.id === t.id);
+  if (!e) return { reason: 'the scene refused the LUT file (see Console)' };
+  const at = primaryDataPath(e, ...postFieldPath(POST_LUT_PATH_ID));
   return setEntityValue(view.store, t.id, at, path, 'Set LUT file')
     ? null
     : { reason: 'the scene refused the LUT file (see Console)' };

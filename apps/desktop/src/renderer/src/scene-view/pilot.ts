@@ -28,18 +28,23 @@ import {
   DEFAULT_CAMERA_FOV,
   drivenBy,
   liveLockNote,
+  primaryData,
+  primaryType,
+  rotationFromQuat,
   type Entity,
   type Mat4,
   type Scene,
   type SceneRegistry,
+  type Transform,
 } from '@render-riff/scene';
 import type { Stage3Input } from '../host/protocol';
 import type { SceneFrameCamera } from '../host/scene-tab-stream';
 import { beginValueDrag, isAuthored, setEntityValue, type ValueDrag } from '../scene/scene-edits';
+import { roleTypeDef } from '../scene/role-def';
 import type { EditorScene } from '../scene/scene-store';
 import { inv4, mul4, translationOf, type V3 } from './gizmo-math';
 import { sceneWorlds } from './gizmo-scene';
-import { quatFromMatrix, type Quat } from './rotate-math';
+import { quatFromMatrix } from './rotate-math';
 
 /** A piloted light's fov (vertical degrees). */
 export const PILOT_LIGHT_FOV = 60;
@@ -64,15 +69,15 @@ export function pilotTargetOf(
 ): PilotCheck {
   const e = id === null ? undefined : scene.entities.find((x) => x.id === id);
   if (!e) return { ok: false, reason: PILOT_REASON_NONE };
-  const isCamera =
-    registry.actors.get(e.actor.type)?.camera !== undefined || e.actor.type === 'camera';
-  if (!isCamera && e.actor.type !== 'light') return { ok: false, reason: PILOT_REASON_NONE };
+  const type = primaryType(e);
+  const isCamera = roleTypeDef(registry, e)?.camera !== undefined || type === 'camera';
+  if (!isCamera && type !== 'light') return { ok: false, reason: PILOT_REASON_NONE };
   if (drivenBy(registry, e) !== undefined) return { ok: false, reason: PILOT_REASON_DRIVEN };
   // C402: while a Live shot drives the Main Camera, piloting it would move nothing on screen
   const lock = liveLockNote(scene, registry, e.id);
   if (lock !== null) return { ok: false, reason: lock };
-  if (e.actor.type === 'light') return { ok: true, fov: PILOT_LIGHT_FOV };
-  const fov = e.actor.data['fov'];
+  if (type === 'light') return { ok: true, fov: PILOT_LIGHT_FOV };
+  const fov = primaryData(e)?.['fov'];
   return {
     ok: true,
     fov: typeof fov === 'number' && Number.isFinite(fov) ? fov : DEFAULT_CAMERA_FOV,
@@ -106,7 +111,7 @@ export function transformForPose(
   e: Entity,
   parentWorld: ArrayLike<number> | null,
   c2w: ArrayLike<number>,
-): { t: [number, number, number]; r: Quat; s: [number, number, number] } | null {
+): { t: [number, number, number]; r: Transform['r']; s: [number, number, number] } | null {
   let m: ArrayLike<number> = c2w;
   if (parentWorld) {
     const inv = inv4(parentWorld);
@@ -114,9 +119,14 @@ export function transformForPose(
     m = mul4(inv, c2w);
   }
   const t = translationOf(m);
-  const r = quatFromMatrix(m);
-  if (![...t, ...r].every(Number.isFinite)) return null;
-  return { t, r, s: [...e.transform.s] as [number, number, number] };
+  const q = quatFromMatrix(m);
+  if (![...t, ...q].every(Number.isFinite)) return null;
+  // the stored value as `near`: a pilot drag continues past +-180 (V605)
+  return {
+    t,
+    r: rotationFromQuat(q, e.transform.r),
+    s: [...e.transform.s] as [number, number, number],
+  };
 }
 
 export type PilotDeps = {

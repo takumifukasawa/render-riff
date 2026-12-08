@@ -9,6 +9,7 @@
  */
 import type { SceneOp } from '@render-riff/scene';
 import type { ConsoleEntry } from '../console/console-log';
+import { roleTypeId } from '../scene/role-def';
 
 /** Actor types only the stage-3 view draws. */
 const STAGE3_DRAWN: readonly string[] = ['mesh', 'light', 'sdf'];
@@ -30,7 +31,7 @@ export function noteStage3OpenStage3ClosedNotice(n: Stage3ClosedNotice, open: bo
 }
 
 const drawnByStage3 = (op: SceneOp): boolean =>
-  op.op === 'add' && op.entities.some((e) => STAGE3_DRAWN.includes(e.actor.type));
+  op.op === 'add' && op.entities.some((e) => STAGE3_DRAWN.includes(roleTypeId(e)));
 
 /** The line to show for authored ops (null = nothing to say). */
 export function noteSceneOpsStage3ClosedNotice(

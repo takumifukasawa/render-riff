@@ -45,12 +45,14 @@ import {
   isMissingActor,
   missingLabel,
   PROJECT_COMPONENT_OWNER,
+  primaryData,
   type Entity,
   type Scene,
   type SceneRegistry,
 } from '@render-riff/scene';
 import type { CustomRowSpec, SectionSpec } from './inspector-model';
 import { componentFieldKeys } from '../scripts/script-overrides';
+import { roleSub, roleTypeId } from '../scene/role-def';
 
 export type EntityRowDef<R> = {
   key: string;
@@ -249,14 +251,15 @@ export function entitySectionSpecs<R>(
       },
     },
   ];
-  const type = entity.actor.type;
+  const type = roleTypeId(entity);
+  const sub = roleSub(entity);
   const ownDef = findComponentSection(reg, type);
   const sectionType =
     !ownDef && !missing && cameraKindOf(registry, entity) === 'capture'
       ? CAPTURE_CAMERA_SECTION
       : undefined;
   const actorDef = ownDef ?? (sectionType ? findComponentSection(reg, sectionType) : undefined);
-  if (!missing && !actorDef && typeof entity.actor.data['enabled'] === 'boolean')
+  if (!missing && !actorDef && typeof primaryData(entity)?.['enabled'] === 'boolean')
     out.push({
       id: actorSectionId(type),
       title: actorLabel(registry, entity),
@@ -275,9 +278,7 @@ export function entitySectionSpecs<R>(
       id: actorSectionId(type),
       title: sectionType ? actorLabel(registry, entity) : actorDef.title,
       rows: actorDef.rows
-        .filter(
-          (r) => !r.subs || (entity.actor.sub !== undefined && r.subs.includes(entity.actor.sub)),
-        )
+        .filter((r) => !r.subs || (sub !== undefined && r.subs.includes(sub)))
         .map((r) => row(r.key, r.label, r.keywords)),
       entity: {
         id: entity.id,

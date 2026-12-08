@@ -24,7 +24,8 @@
  *   (`displayFarDepth`), so the box shape still reads when the real far is far outside the view.
  *   Lines only: SV02h's near / far plane fills were removed in SV02f (user 2026-12-05).
  */
-import type { Entity, Mat4 } from '@render-riff/scene';
+import { primaryData, type Entity, type Mat4 } from '@render-riff/scene';
+import { roleSub } from '../scene/role-def';
 import {
   add,
   cross,
@@ -134,10 +135,11 @@ export function lightHelpers(
   selected: boolean,
   vc: ViewCamera,
 ): HelperLine[] {
-  if (e.actor.type !== 'light') return [];
-  const d = e.actor.data as Readonly<Record<string, unknown>>;
+  const light = primaryData(e, 'light');
+  if (!light) return [];
+  const d = light as unknown as Readonly<Record<string, unknown>>;
   const p = translationOf(world);
-  const kind = e.actor.sub;
+  const kind = roleSub(e);
   const out: HelperLine[] = [];
   const dir = forwardOf(world);
   if ((kind === 'directional' || kind === 'spot') && dir) {

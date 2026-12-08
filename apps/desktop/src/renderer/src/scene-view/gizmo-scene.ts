@@ -9,7 +9,7 @@
  *
  * Plain data + functions.
  */
-import type { Mat4 } from '@render-riff/scene';
+import { rotationFromQuat, rotationQuat, type Mat4 } from '@render-riff/scene';
 import { beginValueDrag } from '../scene/scene-edits';
 import type { EditorScene } from '../scene/scene-store';
 import {
@@ -143,7 +143,8 @@ export function beginGizmoRotate(
   const drag = beginRotateDrag(vc, ring, target.position, ray, at);
   if (!drag) return null;
   const parentWorld = e.parent === null ? null : (worlds.get(e.parent) ?? null);
-  const startLocal = [...e.transform.r];
+  const startLocal = rotationQuat(e.transform);
+  let last = e.transform.r; // V605: each write is the triple nearest the one written before
   const vd = beginValueDrag(store, target.id, ['transform', 'r'], 'Rotate');
   if (!vd) return null;
   let moved = false;
@@ -154,7 +155,11 @@ export function beginGizmoRotate(
       if (angle === null || !Number.isFinite(angle)) return;
       if (!moved && Math.abs(angle) < 1e-12) return;
       moved = true;
-      vd.update(rotateLocal(parentWorld, startLocal, quatAxisAngle(ring.axis, angle)));
+      last = rotationFromQuat(
+        rotateLocal(parentWorld, startLocal, quatAxisAngle(ring.axis, angle)),
+        last,
+      );
+      vd.update(last);
     },
     end: () => (moved ? vd.end() : vd.cancel()),
     cancel: () => vd.cancel(),
@@ -214,7 +219,8 @@ export function beginGizmoFreeRotate(
   const drag = beginFreeRotate(target.position, sphere.radius, ray);
   if (!drag) return null;
   const parentWorld = e.parent === null ? null : (worlds.get(e.parent) ?? null);
-  const startLocal = [...e.transform.r];
+  const startLocal = rotationQuat(e.transform);
+  let last = e.transform.r; // V605: each write is the triple nearest the one written before
   const vd = beginValueDrag(store, target.id, ['transform', 'r'], 'Rotate');
   if (!vd) return null;
   let moved = false;
@@ -225,7 +231,8 @@ export function beginGizmoFreeRotate(
       if (!q || q.some((v) => !Number.isFinite(v))) return;
       if (!moved && Math.abs(q[3]) > 1 - 1e-15) return;
       moved = true;
-      vd.update(rotateLocal(parentWorld, startLocal, q));
+      last = rotationFromQuat(rotateLocal(parentWorld, startLocal, q), last);
+      vd.update(last);
     },
     end: () => (moved ? vd.end() : vd.cancel()),
     cancel: () => vd.cancel(),

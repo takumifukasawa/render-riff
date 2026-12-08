@@ -21,6 +21,8 @@ import {
   LIVE_NONE,
   newComponentId,
   nextLive,
+  primaryData,
+  primaryDataPath,
   SceneOpError,
   switchedSubActor,
   takenComponentIds,
@@ -36,6 +38,7 @@ import {
   type RenamedItem,
 } from '../../../shared/project-rename-refs';
 import { appSceneRegistry } from './app-registry';
+import { roleSub, roleTypeId } from './role-def';
 import {
   applyEditorScene,
   applyEditorSceneUntracked,
@@ -254,13 +257,13 @@ export function setEntityValue(
  */
 export function setActorEnabled(s: EditorScene, id: string, enabled: boolean): boolean {
   const e = s.doc.scene.entities.find((x) => x.id === id);
-  if (!e || componentEnabled(e.actor.data) === enabled) return false;
+  if (!e || componentEnabled(primaryData(e) ?? {}) === enabled) return false;
   return setEntityValue(
     s,
     id,
-    ['actor', 'data', 'enabled'],
+    primaryDataPath(e, 'enabled'),
     enabled,
-    `${enabled ? 'Enable' : 'Disable'} ${e.actor.type}`,
+    `${enabled ? 'Enable' : 'Disable'} ${roleTypeId(e)}`,
   );
 }
 
@@ -293,7 +296,7 @@ export function setComponentEnabled(
  */
 export function setActorSubType(s: EditorScene, id: string, sub: string): boolean {
   const e = s.doc.scene.entities.find((x) => x.id === id);
-  if (!e || e.actor.sub === sub || isMissingActor(appSceneRegistry, e)) return false;
+  if (!e || roleSub(e) === sub || isMissingActor(appSceneRegistry, e)) return false;
   let actor;
   try {
     actor = switchedSubActor(appSceneRegistry, e, sub);
@@ -317,7 +320,9 @@ export function stepCameraLive(s: EditorScene, how: { step: 1 | -1 } | { name: s
     r.live === null
       ? LIVE_NONE
       : (s.doc.scene.entities.find((e) => e.id === r.live)?.name ?? r.live);
-  return setEntityValue(s, r.camera, ['actor', 'data', 'live'], r.live, `Live: ${name}`);
+  const camera = s.doc.scene.entities.find((e) => e.id === r.camera);
+  if (!camera) return false;
+  return setEntityValue(s, r.camera, primaryDataPath(camera, 'live'), r.live, `Live: ${name}`);
 }
 
 /** C402: clear the rendering Camera's Live (inspector "Clear Live"): one step; false if empty. */

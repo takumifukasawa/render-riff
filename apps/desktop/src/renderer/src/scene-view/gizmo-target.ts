@@ -6,9 +6,10 @@
  * part lists from its scene mirror (scene-view-parts.ts).
  */
 import {
-  actorData,
   buildIndex,
   componentEnabled,
+  primaryData,
+  primaryType,
   worldMatrices,
   type Entity,
   type Mat4,
@@ -38,8 +39,8 @@ export function sceneWorlds(scene: Scene, runtime: Scene): Map<string, Mat4> {
  * extents) (as the SDF pass marches it; not drawn when `enabled: false` = no box). Else null.
  */
 export function boundsOf(e: Entity, world: Mat4): Mat4 | null {
-  if (e.actor.type === 'mesh') return world;
-  const sdf = actorData(e, 'sdf');
+  if (primaryType(e) === 'mesh') return world;
+  const sdf = primaryData(e, 'sdf');
   if (!sdf || !componentEnabled(sdf)) return null;
   const out: Mat4 = new Float32Array(world);
   for (let c = 0; c < 3; c++)

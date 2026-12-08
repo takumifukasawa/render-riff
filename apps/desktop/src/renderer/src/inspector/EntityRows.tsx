@@ -31,6 +31,10 @@ import {
   sceneCameraList,
   isKept,
   PROJECT_COMPONENT_OWNER,
+  primaryData,
+  primaryDataPath,
+  rotationFromQuat,
+  rotationQuat,
   type ComponentItem,
   type Entity,
   type KeepMark,
@@ -61,6 +65,7 @@ import {
   setEntityValue,
   type ValueDrag,
 } from '../scene/scene-edits';
+import { roleSub, roleTypeDef } from '../scene/role-def';
 import { eulerDegToQuat } from '../scene/rotation';
 import { sdfMapRefusalOf, useSceneRefusal } from '../scene/scene-refusals';
 import type { EditorScene } from '../scene/scene-store';
@@ -136,6 +141,13 @@ export type EntityRowRender = (ctx: EntityRowCtx) => ReactNode;
 /** SA04b: a control editing `path` is read-only (the row, or a script writes that field). */
 export const fieldReadOnly = (ctx: EntityRowCtx, path: ScenePath): boolean =>
   ctx.readOnly || isScriptDrivenPath(ctx.scriptFields, path);
+
+const NO_DATA: JsonObject = {};
+/** V602: the row entity's role data (decision 0024 accessors; `{}` for an Empty). */
+export const roleData = (ctx: EntityRowCtx): JsonObject => primaryData(ctx.entity) ?? NO_DATA;
+/** V602: the path to `keys` inside the row entity's role data. */
+export const rolePath = (ctx: EntityRowCtx, ...keys: string[]): ScenePath =>
+  primaryDataPath(ctx.entity, ...keys);
 
 /** One number of an entity at `path`, stored as `encode(v)` (default: the number itself). */
 function SceneNumber(p: {
@@ -231,7 +243,7 @@ function VecRow(p: {
 function RotationRow({ ctx }: { ctx: EntityRowCtx }) {
   const hints = getEulerHints();
   const id = ctx.entity.id;
-  const euler = shownEuler(hints, id, ctx.entity.transform.r);
+  const euler = shownEuler(hints, id, rotationQuat(ctx.entity.transform));
   return (
     <Axes>
       {AXES.map((n, i) => (
@@ -244,7 +256,7 @@ function RotationRow({ ctx }: { ctx: EntityRowCtx }) {
               const e = [...euler];
               e[i] = v;
               setEulerHint(hints, id, e);
-              return eulerDegToQuat(e);
+              return rotationFromQuat(eulerDegToQuat(e), ctx.entity.transform.r);
             }}
             step={0.5}
             precision={2}
@@ -302,7 +314,7 @@ function NameRow({ ctx }: { ctx: EntityRowCtx }) {
  * this entity that goes through.
  */
 function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
-  const map = String(ctx.entity.actor.data['map'] ?? '');
+  const map = String(roleData(ctx)['map'] ?? '');
   const refused = sdfMapRefusalOf(useSceneRefusal(ctx.store), ctx.entity.id);
   const [text, setText] = useState(map);
   const [prev, setPrev] = useState(map);
@@ -311,7 +323,7 @@ function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
     setText(map);
   }
   const cancelled = useRef(false);
-  const readOnly = fieldReadOnly(ctx, ['actor', 'data', 'map']);
+  const readOnly = fieldReadOnly(ctx, rolePath(ctx, 'map'));
   return (
     <div className="rr-stack">
       <div className="rr-row">
@@ -343,15 +355,7 @@ function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
                 setText(map);
                 return;
               }
-              if (
-                !setEntityValue(
-                  ctx.store,
-                  ctx.entity.id,
-                  ['actor', 'data', 'map'],
-                  t,
-                  'Set SDF map',
-                )
-              )
+              if (!setEntityValue(ctx.store, ctx.entity.id, rolePath(ctx, 'map'), t, 'Set SDF map'))
                 setText(map);
             }}
           />
@@ -396,7 +400,7 @@ function colorCss(c: readonly number[]): string {
  */
 function TypeRow({ ctx }: { ctx: EntityRowCtx }) {
   const e = ctx.entity;
-  const def = appSceneRegistry.actors.get(e.actor.type);
+  const def = roleTypeDef(appSceneRegistry, e);
   const missing = isMissingActor(appSceneRegistry, e);
   const subs = def?.subTypes ?? [];
   return (
@@ -414,7 +418,7 @@ function TypeRow({ ctx }: { ctx: EntityRowCtx }) {
           testId="inspector-actor-sub"
           className="rr-push-end"
           options={subs.map((s) => ({ value: s.id, label: s.label }))}
-          value={e.actor.sub ?? ''}
+          value={roleSub(e) ?? ''}
           disabled={ctx.readOnly}
           onChange={(v) => void setActorSubType(ctx.store, e.id, v)}
         />
@@ -521,13 +525,13 @@ const FIXED_ROWS: Readonly<Record<string, EntityRowRender>> = {
  * (`setActorEnabled`). Test id `inspector-<type>-enabled` (`aria-pressed`).
  */
 function EnabledToggle({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
-  const on = componentEnabled(ctx.entity.actor.data);
+  const on = componentEnabled(roleData(ctx));
   return (
     <Toggle
       on={on}
       testId={`inspector-${type}-enabled`}
       title={on ? 'On: click to turn off' : 'Off: click to turn on'}
-      disabled={fieldReadOnly(ctx, ['actor', 'data', 'enabled'])}
+      disabled={fieldReadOnly(ctx, rolePath(ctx, 'enabled'))}
       onClick={() => void setActorEnabled(ctx.store, ctx.entity.id, !on)}
     >
       {on ? 'On' : 'Off'}
@@ -540,8 +544,9 @@ function EnabledToggle({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
  * shadow yet: shown off and disabled. Test id `inspector-light-cast-shadows` (`aria-pressed`).
  */
 function CastShadowsToggle({ ctx }: { ctx: EntityRowCtx }) {
-  const light = ctx.entity.actor.data;
-  const point = ctx.entity.actor.sub === 'point' || ctx.entity.actor.sub === 'spot';
+  const light = roleData(ctx);
+  const sub = roleSub(ctx.entity);
+  const point = sub === 'point' || sub === 'spot';
   const on = !point && light['castShadows'] !== false;
   return (
     <Toggle
@@ -549,17 +554,17 @@ function CastShadowsToggle({ ctx }: { ctx: EntityRowCtx }) {
       testId="inspector-light-cast-shadows"
       title={
         point
-          ? `${ctx.entity.actor.sub === 'spot' ? 'Spot' : 'Point'} lights cast no shadow yet (directional only)`
+          ? `${sub === 'spot' ? 'Spot' : 'Point'} lights cast no shadow yet (directional only)`
           : on
             ? 'Casts the shadow map: click to turn off'
             : 'No shadow: click to cast'
       }
-      disabled={fieldReadOnly(ctx, ['actor', 'data', 'castShadows']) || point}
+      disabled={fieldReadOnly(ctx, rolePath(ctx, 'castShadows')) || point}
       onClick={() =>
         void setEntityValue(
           ctx.store,
           ctx.entity.id,
-          ['actor', 'data', 'castShadows'],
+          rolePath(ctx, 'castShadows'),
           !on,
           on ? 'Light: no shadows' : 'Light: cast shadows',
         )
@@ -630,9 +635,9 @@ function DataNumber(p: {
   testId: string;
 }) {
   const item = p.component ? rowComponent(p.ctx, p.component) : undefined;
-  const data: JsonObject | undefined = p.component ? item?.data : p.ctx.entity.actor.data;
+  const data: JsonObject | undefined = p.component ? item?.data : roleData(p.ctx);
   const v = data?.[p.field];
-  const base: ScenePath = p.component ? ['components', item?.id ?? '', 'data'] : ['actor', 'data'];
+  const base: ScenePath = p.component ? ['components', item?.id ?? '', 'data'] : rolePath(p.ctx);
   if (typeof v === 'object' && v !== null && typeof (v as { param?: unknown }).param === 'string')
     return (
       <Readout
@@ -658,11 +663,11 @@ function DataNumber(p: {
 
 /** C401: a virtual camera's blend-in seconds, or "the Camera's" (null). */
 function BlendInRow({ ctx }: { ctx: EntityRowCtx }) {
-  const v = ctx.entity.actor.data['blendIn'];
+  const v = roleData(ctx)['blendIn'];
   const cam = mainCamera(ctx.store.doc.scene, appSceneRegistry);
-  const camBlend = cam?.actor.data['blend'];
+  const camBlend = cam ? primaryData(cam)?.['blend'] : undefined;
   const fallback = typeof camBlend === 'number' ? camBlend : DEFAULT_CAMERA_BLEND;
-  const path: ScenePath = ['actor', 'data', 'blendIn'];
+  const path: ScenePath = rolePath(ctx, 'blendIn');
   if (typeof v !== 'number')
     return (
       <Button
@@ -810,8 +815,8 @@ function registerCameraSections(r: ComponentSectionRegistry<EntityRowRender>): v
         render: (ctx) => (
           <EntityPick
             ctx={ctx}
-            path={['actor', 'data', 'live']}
-            value={ctx.entity.actor.data['live']}
+            path={rolePath(ctx, 'live')}
+            value={roleData(ctx)['live']}
             options={sceneCameraList(ctx.store.doc.scene, appSceneRegistry).virtuals.map(
               (v) => v.entity,
             )}
@@ -1006,12 +1011,12 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         label: 'Colour',
         keywords: ['color', 'albedo', 'rgb'],
         render: (ctx) => {
-          const color = (ctx.entity.actor.data['color'] ?? [0, 0, 0]) as readonly number[];
+          const color = (roleData(ctx)['color'] ?? [0, 0, 0]) as readonly number[];
           return (
             <div className="rr-row">
               <VecRow
                 ctx={ctx}
-                base={['actor', 'data', 'color']}
+                base={rolePath(ctx, 'color')}
                 values={color}
                 names={['r', 'g', 'b']}
                 label="Colour"
@@ -1041,12 +1046,12 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         label: 'Colour',
         keywords: ['color', 'rgb'],
         render: (ctx) => {
-          const color = (ctx.entity.actor.data['color'] ?? [1, 1, 1]) as readonly number[];
+          const color = (roleData(ctx)['color'] ?? [1, 1, 1]) as readonly number[];
           return (
             <div className="rr-row">
               <VecRow
                 ctx={ctx}
-                base={['actor', 'data', 'color']}
+                base={rolePath(ctx, 'color')}
                 values={color}
                 names={['r', 'g', 'b']}
                 label="Light colour"
@@ -1064,7 +1069,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         label: 'Intensity',
         keywords: ['brightness', 'strength'],
         render: (ctx) => {
-          const i = ctx.entity.actor.data['intensity'] as number | { param: string } | undefined;
+          const i = roleData(ctx)['intensity'] as number | { param: string } | undefined;
           if (typeof i === 'object' && i !== null)
             return (
               <Readout truncate testId="inspector-light-intensity-param">
@@ -1074,7 +1079,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
           return (
             <SceneNumber
               ctx={ctx}
-              path={['actor', 'data', 'intensity']}
+              path={rolePath(ctx, 'intensity')}
               value={typeof i === 'number' ? i : 1}
               step={0.05}
               precision={2}
@@ -1094,8 +1099,8 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         render: (ctx) => (
           <SceneNumber
             ctx={ctx}
-            path={['actor', 'data', 'range']}
-            value={numOr(ctx.entity.actor.data['range'], 0)}
+            path={rolePath(ctx, 'range')}
+            value={numOr(roleData(ctx)['range'], 0)}
             step={0.1}
             precision={2}
             label="Light range"
@@ -1111,8 +1116,8 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         render: (ctx) => (
           <SceneNumber
             ctx={ctx}
-            path={['actor', 'data', 'innerAngle']}
-            value={numOr(ctx.entity.actor.data['innerAngle'], 0) * RAD_TO_DEG}
+            path={rolePath(ctx, 'innerAngle')}
+            value={numOr(roleData(ctx)['innerAngle'], 0) * RAD_TO_DEG}
             encode={(v) => v / RAD_TO_DEG}
             step={0.5}
             precision={1}
@@ -1129,8 +1134,8 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         render: (ctx) => (
           <SceneNumber
             ctx={ctx}
-            path={['actor', 'data', 'outerAngle']}
-            value={numOr(ctx.entity.actor.data['outerAngle'], 0) * RAD_TO_DEG}
+            path={rolePath(ctx, 'outerAngle')}
+            value={numOr(roleData(ctx)['outerAngle'], 0) * RAD_TO_DEG}
             encode={(v) => v / RAD_TO_DEG}
             step={0.5}
             precision={1}
@@ -1166,8 +1171,8 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         render: (ctx) => (
           <VecRow
             ctx={ctx}
-            base={['actor', 'data', 'size']}
-            values={(ctx.entity.actor.data['size'] ?? [0.5, 0.5, 0.5]) as readonly number[]}
+            base={rolePath(ctx, 'size')}
+            values={(roleData(ctx)['size'] ?? [0.5, 0.5, 0.5]) as readonly number[]}
             names={AXES}
             label="SDF size"
             testId="inspector-sdf-size"
@@ -1181,12 +1186,12 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         label: 'Colour',
         keywords: ['color', 'albedo', 'rgb'],
         render: (ctx) => {
-          const color = (ctx.entity.actor.data['color'] ?? [1, 1, 1]) as readonly number[];
+          const color = (roleData(ctx)['color'] ?? [1, 1, 1]) as readonly number[];
           return (
             <div className="rr-row">
               <VecRow
                 ctx={ctx}
-                base={['actor', 'data', 'color']}
+                base={rolePath(ctx, 'color')}
                 values={color}
                 names={['r', 'g', 'b']}
                 label="SDF colour"
@@ -1217,7 +1222,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         keywords: ['particles', 'vfx'],
         render: (ctx) => (
           <Readout truncate testId="inspector-particles-lane">
-            {String(ctx.entity.actor.data['lane'] ?? '')}
+            {String(roleData(ctx)['lane'] ?? '')}
           </Readout>
         ),
       },
@@ -1616,7 +1621,7 @@ export function EntityRow(p: {
   label: string;
   ctx: EntityRowCtx;
 }) {
-  const keepPath = p.ctx.keep ? keepPathOfRow(p.section.entity, p.rowKey) : null;
+  const keepPath = p.ctx.keep ? keepPathOfRow(p.section.entity, p.rowKey, p.ctx.entity) : null;
   return (
     <Row label={p.label} rowKey={p.rowKey}>
       {renderEntityRow(p.section, p.rowKey, p.ctx)}

@@ -13,7 +13,7 @@
  * is literal), so there is no param resolution here.
  */
 import { srgbToLinear } from '@render-riff/gpu-pass';
-import { findByActor, worldMatrices, type Scene } from '@render-riff/scene';
+import { findByPrimary, worldMatrices, type Scene } from '@render-riff/scene';
 
 /** f32 per instance: mat4 (16) + colour rgba (4). */
 export const MESH_INSTANCE_FLOATS = 20;
@@ -50,7 +50,7 @@ export function createMeshInstances(capacity = 16): MeshInstances {
 
 /** Instances in one layer, packed at `at` (grows `m.data` when needed). Returns the next index. */
 function packLayer(m: MeshInstances, scene: Scene, at: number): number {
-  const meshes = findByActor(scene, 'mesh');
+  const meshes = findByPrimary(scene, 'mesh');
   if (meshes.length === 0) return at;
   const world = worldMatrices(scene);
   let i = at;

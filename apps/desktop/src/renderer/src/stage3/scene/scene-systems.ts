@@ -18,12 +18,15 @@
 import {
   componentEnabled,
   FREE_PARTICLES_LANE,
+  primaryData,
+  primaryType,
   worldMatrices,
   type Mat4,
   type Scene,
   type SceneRegistry,
 } from '@render-riff/scene';
 import { appSceneRegistry } from '../../scene/app-registry';
+import { roleTypeDef } from '../../scene/role-def';
 
 export interface SceneSystemsSource {
   scene: Scene;
@@ -73,10 +76,11 @@ export function syncSceneSystems(
   for (const layer of [src.scene, src.runtime]) {
     let world: Map<string, Mat4> | null = null;
     for (const e of layer.entities) {
-      const { type, data } = e.actor;
-      if (!componentEnabled(data)) continue;
+      const type = primaryType(e);
+      const data = primaryData(e);
+      if (!data || !componentEnabled(data)) continue;
       if (type === 'particles' && data['lane'] === FREE_PARTICLES_LANE) particles = true;
-      if (registry.actors.get(type)?.systems?.includes('capture')) capture = true;
+      if (roleTypeDef(registry, e)?.systems?.includes('capture')) capture = true;
       if (type === 'grid') {
         world ??= worldMatrices(layer);
         const w = world.get(e.id);

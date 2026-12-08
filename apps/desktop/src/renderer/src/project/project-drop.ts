@@ -25,6 +25,9 @@ import {
   postFieldPath,
   postFieldRaw,
   postVolumes,
+  primaryData,
+  primaryDataPath,
+  primaryType,
   type Scene,
   type ScenePath,
   type SceneRegistry,
@@ -161,26 +164,26 @@ export function dropPlan(
       );
     if (!e || target.readOnly) return refuse('this field cannot be edited');
     if (target.field === 'lut') {
-      if (e.actor.type !== POST_PROCESS_ACTOR) return refuse('not a Post Process Volume');
+      if (primaryType(e) !== POST_PROCESS_ACTOR) return refuse('not a Post Process Volume');
       const l = lutPathOf(p);
       if ('reason' in l) return refuse(l.reason);
       return {
         ok: true,
         kind: 'set',
         entity: e.id,
-        path: ['actor', 'data', ...LUT_DATA_PATH],
+        path: primaryDataPath(e, ...postFieldPath(POST_LUT_PATH_ID)),
         value: l.lut,
         label: 'Set LUT file',
       };
     }
-    if (e.actor.type !== 'sdf') return refuse('not an SDF Object');
+    if (primaryType(e) !== 'sdf') return refuse('not an SDF Object');
     const m = sdfMapOf(p);
     if ('reason' in m) return refuse(m.reason);
     return {
       ok: true,
       kind: 'set',
       entity: e.id,
-      path: ['actor', 'data', 'map'],
+      path: primaryDataPath(e, 'map'),
       value: m.map,
       label: 'Set SDF map',
     };
@@ -300,6 +303,7 @@ export function lutApplyPlan(
   const t = lutApplyTarget(scene, selected, r);
   if (!t.ok) return t;
   const e = scene.entities.find((x) => x.id === t.id);
-  const now = e ? postFieldRaw(e.actor.data, POST_LUT_PATH_ID) : undefined;
+  const data = e && primaryData(e);
+  const now = data ? postFieldRaw(data, POST_LUT_PATH_ID) : undefined;
   return { ok: true, id: t.id, same: now === path };
 }

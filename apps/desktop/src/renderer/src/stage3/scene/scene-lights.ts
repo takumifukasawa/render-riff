@@ -30,7 +30,7 @@ import {
   type LightList,
   type LightRecord,
 } from '@render-riff/render-graph/standard';
-import { findByActor, worldMatrices, type Scene } from '@render-riff/scene';
+import { findByPrimary, worldMatrices, type Scene } from '@render-riff/scene';
 import type { MeshSceneSource } from './mesh-instances';
 
 export type SceneLights = {
@@ -84,7 +84,7 @@ function layerLights(
   out: LightRecord[],
   bad: BadLight | undefined,
 ): boolean {
-  const lights = findByActor(scene, 'light');
+  const lights = findByPrimary(scene, 'light');
   if (lights.length === 0) return false;
   const world = worldMatrices(scene);
   let animated = false;

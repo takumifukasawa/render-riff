@@ -15,6 +15,8 @@ import {
   parseSceneFile,
   sceneFileName,
   postFieldRaw,
+  primaryData,
+  primaryType,
   type JsonObject,
   type Scene,
 } from '@render-riff/scene';
@@ -37,14 +39,15 @@ export function sceneRefsOf(scene: Scene, sceneName: string): ProjectFileRef[] {
   const out: ProjectFileRef[] = [];
   const where = ` in scene "${sceneName}"`;
   for (const e of scene.entities) {
-    const data = e.actor.data as JsonObject;
-    if (e.actor.type === 'sdf' && typeof data['map'] === 'string')
+    const type = primaryType(e);
+    const data: JsonObject = primaryData(e) ?? {};
+    if (type === 'sdf' && typeof data['map'] === 'string')
       out.push({
         path: `sdf/${data['map']}`,
         by: `SDF object "${e.name}"${where}`,
         scene: sceneName,
       });
-    if (e.actor.type === POST_PROCESS_ACTOR) {
+    if (type === POST_PROCESS_ACTOR) {
       const lut = postFieldRaw(data, POST_LUT_PATH_ID);
       if (typeof lut === 'string' && lut !== '')
         out.push({ path: lut, by: `Post Process Volume "${e.name}"${where}`, scene: sceneName });

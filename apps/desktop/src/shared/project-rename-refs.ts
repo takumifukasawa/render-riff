@@ -19,6 +19,9 @@ import {
   isSdfMapFile,
   postFieldPath,
   postFieldRaw,
+  primaryData,
+  primaryDataPath,
+  primaryType,
   type JsonObject,
   type Scene,
   type SceneOp,
@@ -64,7 +67,7 @@ export type RefChange = {
   id: string;
   name: string;
   kind: 'SDF object' | 'Post Process Volume';
-  /** Where in the entity (`['actor','data','map']`). */
+  /** Where in the entity (`primaryDataPath(e, 'map')`). */
   path: ScenePath;
   /** Project-relative file path before / after (`sdf/a.glsl`, `luts/warm.cube`). */
   from: string;
@@ -80,17 +83,15 @@ export type RefChanges = {
   problem: string | null;
 };
 
-const MAP_PATH: ScenePath = ['actor', 'data', 'map'];
-const LUT_PATH: ScenePath = ['actor', 'data', ...postFieldPath(POST_LUT_PATH_ID)];
-
 /** The references in `scene` that `item` moves (authored entities), and any that cannot follow. */
 export function renameRefChanges(scene: Scene, item: RenamedItem): RefChanges {
   const changes: RefChange[] = [];
   let problem: string | null = null;
   const note = (p: string) => (problem ??= p);
   for (const e of scene.entities) {
-    const data = e.actor.data as JsonObject;
-    if (e.actor.type === 'sdf' && typeof data['map'] === 'string') {
+    const type = primaryType(e);
+    const data: JsonObject = primaryData(e) ?? {};
+    if (type === 'sdf' && typeof data['map'] === 'string') {
       const from = `${SDF_MAP_SKETCH}/${data['map']}`;
       const to = renamedPath(from, item);
       if (to === null) continue;
@@ -105,14 +106,14 @@ export function renameRefChanges(scene: Scene, item: RenamedItem): RefChanges {
           id: e.id,
           name: e.name,
           kind: 'SDF object',
-          path: MAP_PATH,
+          path: primaryDataPath(e, 'map'),
           from,
           to,
           oldValue: data['map'],
           newValue: map,
         });
     }
-    if (e.actor.type === POST_PROCESS_ACTOR) {
+    if (type === POST_PROCESS_ACTOR) {
       const lut = postFieldRaw(data, POST_LUT_PATH_ID);
       if (typeof lut !== 'string' || lut === '') continue;
       const to = renamedPath(lut, item);
@@ -127,7 +128,7 @@ export function renameRefChanges(scene: Scene, item: RenamedItem): RefChanges {
           id: e.id,
           name: e.name,
           kind: 'Post Process Volume',
-          path: LUT_PATH,
+          path: primaryDataPath(e, ...postFieldPath(POST_LUT_PATH_ID)),
           from: lut,
           to,
           oldValue: lut,

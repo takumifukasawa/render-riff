@@ -11,7 +11,8 @@
  */
 import {
   POST_LUT_PATH_ID,
-  findByActor,
+  findByPrimary,
+  primaryData,
   postFieldRaw,
   postVolumes,
   type Scene,
@@ -192,11 +193,11 @@ export type FileRef = {
 export function sceneFileRefs(layers: readonly Scene[], registry: SceneRegistry): FileRef[] {
   const out: FileRef[] = [];
   for (const scene of layers) {
-    for (const { entity, data } of findByActor(scene, 'sdf'))
+    for (const { entity, data } of findByPrimary(scene, 'sdf'))
       if (typeof data.map === 'string')
         out.push({ path: `sdf/${data.map}`, by: `SDF object "${entity.name}"` });
     for (const v of postVolumes(scene, registry)) {
-      const lut = postFieldRaw(v.actor.data, POST_LUT_PATH_ID);
+      const lut = postFieldRaw(primaryData(v) ?? {}, POST_LUT_PATH_ID);
       if (typeof lut === 'string' && lut !== '')
         out.push({ path: lut, by: `Post Process Volume "${v.name}"` });
     }

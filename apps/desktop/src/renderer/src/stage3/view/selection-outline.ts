@@ -24,7 +24,7 @@ import {
   SDF_PROXY_VERTEX_COUNT,
   type SdfObjectInput,
 } from '@render-riff/render-graph/standard';
-import { componentEnabled, findByActor, worldMatrices, type Scene } from '@render-riff/scene';
+import { componentEnabled, findByPrimary, worldMatrices, type Scene } from '@render-riff/scene';
 import type { MeshSceneSource } from '../scene/mesh-instances';
 import { rgbaOf } from './editor-palette';
 
@@ -56,7 +56,7 @@ export function outlineRadiusPx(pxPerCss: number): number {
 }
 
 function sdfIdsOf(out: string[], scene: Scene): void {
-  const found = findByActor(scene, 'sdf');
+  const found = findByPrimary(scene, 'sdf');
   if (found.length === 0) return;
   const world = worldMatrices(scene);
   for (const { entity, data } of found) {
@@ -87,7 +87,7 @@ export function selectionOutlineShapes(
   const want = new Set(selected);
   const models: number[] = [];
   for (const scene of [src.scene, src.runtime]) {
-    const meshes = findByActor(scene, 'mesh');
+    const meshes = findByPrimary(scene, 'mesh');
     if (meshes.length === 0) continue;
     let world: ReturnType<typeof worldMatrices> | null = null;
     for (const { entity } of meshes) {

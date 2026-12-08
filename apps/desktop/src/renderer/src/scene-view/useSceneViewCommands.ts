@@ -17,6 +17,7 @@ import { useCommand } from '../commands/window-commands';
 import { selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
 import { getEditorScene, onEditorSceneReady } from '../scene/scene-boot';
+import { roleTypeDef } from '../scene/role-def';
 import { isAuthored } from '../scene/scene-edits';
 import { editorSceneBusy } from '../scene/scene-store';
 import { subscribeEditorSceneView } from '../scene/use-editor-scene';
@@ -63,7 +64,7 @@ function pilotUiNow(): PilotUi {
     !!s &&
     !!e &&
     isAuthored(s.doc.scene, e.id) &&
-    appSceneRegistry.actors.get(e.actor.type)?.driven === undefined &&
+    roleTypeDef(appSceneRegistry, e)?.driven === undefined &&
     lock === null;
   return { piloting: getAppPilot().id, check, canAlign, lock };
 }

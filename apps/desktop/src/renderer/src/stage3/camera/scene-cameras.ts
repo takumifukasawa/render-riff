@@ -41,6 +41,7 @@ import {
   drivenBy,
   findComponent,
   ORBIT_COMPONENT,
+  primaryData,
   sceneCameraList,
   worldMatrices,
   type CameraKind,
@@ -165,7 +166,7 @@ export function syncSceneCameras(
   s.world = new Map();
   for (const [id, m] of worldMatrices(scene, buildIndex(scene))) s.world.set(id, toMat(m));
   s.captureCamera = s.virtuals.some(
-    (v) => v.kind === 'capture' && componentEnabled(v.entity.actor.data),
+    (v) => v.kind === 'capture' && componentEnabled(dataOf(v.entity)),
   );
   s.registry = registry;
   s.revision = revision;
@@ -204,11 +205,15 @@ export function poseOf(s: SceneCameras, id: string, f: SceneCamerasFrame): Mat4 
   return out;
 }
 
+const NO_DATA: JsonObject = {};
+/** V602: a camera's role data (decision 0024 accessors). */
+const dataOf = (e: Entity): JsonObject => primaryData(e) ?? NO_DATA;
+
 const drivenByCapture = (s: SceneCameras, e: Entity): boolean =>
   s.registry !== null && drivenBy(s.registry, e) === 'capture';
 
 function usable(v: Virtual, f: SceneCamerasFrame): boolean {
-  if (!componentEnabled(v.entity.actor.data)) return false;
+  if (!componentEnabled(dataOf(v.entity))) return false;
   if (v.kind !== 'capture') return true;
   return f.captureOn && f.capture.pose !== null && f.capture.fresh;
 }
@@ -251,7 +256,7 @@ function viewOf(s: SceneCameras, id: string, f: SceneCamerasFrame): CameraView |
   if (id === SELF_VIEW) {
     if (!s.camera) return defaultView(f.aspect);
     const pose = poseOf(s, s.camera.id, f)!;
-    return lensView(pose, s.camera.actor.data, f.aspect, s.cameraComposited ? 1 : 0);
+    return lensView(pose, dataOf(s.camera), f.aspect, s.cameraComposited ? 1 : 0);
   }
   const v = s.virtuals.find((x) => x.entity.id === id);
   if (!v) return null;
@@ -262,14 +267,14 @@ function viewOf(s: SceneCameras, id: string, f: SceneCamerasFrame): CameraView |
       ? { cameraToWorld: pose, proj, near: f.capture.near, far: f.capture.far, background: 1 }
       : lensView(pose, {}, f.aspect, 1);
   }
-  return lensView(pose, v.entity.actor.data, f.aspect, v.composited ? 1 : 0);
+  return lensView(pose, dataOf(v.entity), f.aspect, v.composited ? 1 : 0);
 }
 
 /** Seconds to blend to `id` (its `blendIn`; null / absent / the Camera's own = the Camera's). */
 function blendSeconds(s: SceneCameras, id: string): number {
-  const camBlend = num(s.camera?.actor.data['blend'], DEFAULT_CAMERA_BLEND);
+  const camBlend = num(s.camera ? dataOf(s.camera)['blend'] : undefined, DEFAULT_CAMERA_BLEND);
   const v = s.virtuals.find((x) => x.entity.id === id);
-  const b = v?.entity.actor.data['blendIn'];
+  const b = v ? dataOf(v.entity)['blendIn'] : undefined;
   return Math.max(0, typeof b === 'number' && Number.isFinite(b) ? b : camBlend);
 }
 
