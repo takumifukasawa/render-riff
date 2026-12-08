@@ -152,7 +152,9 @@ test('hierarchy UX: root add, row menu, key scope, Euler hint, saved collapse', 
       expect((await added(editor)).length).toBe(3);
       await expect(row(editor, a)).toHaveAttribute('aria-selected', 'true');
 
-      // 5) rotation typed near |y| = 90 stays as typed; undo / redo shows the quaternion's degrees
+      // 5) rotation typed near the lock stays as typed; undo / redo shows the stored rotation's
+      // degrees. V605: the order is the scene's YXZ, so the lock is at |x| = 90, and the stored
+      // value is degrees (compared in principal form: the same rotation)
       const typeRot = async (n: string, v: string) => {
         const f = editor.getByTestId(`inspector-transform-rotation-${n}`);
         await f.click();
@@ -161,24 +163,25 @@ test('hierarchy UX: root add, row menu, key scope, Euler hint, saved collapse', 
         await editor.keyboard.press('Enter');
         await expect(f).not.toHaveAttribute('data-typing', 'true');
       };
-      await typeRot('y', '90');
-      await typeRot('x', '30');
+      await typeRot('x', '90');
+      await typeRot('y', '30');
       await typeRot('z', '20');
-      const want = eulerDegToQuat([30, 90, 20]);
+      const principal = (r: readonly number[]) => quatToEulerDeg(eulerDegToQuat(r));
+      const want = principal([90, 30, 20]);
       await expect
-        .poll(async () => (await entity(output, a))?.transform.r.map((v) => +v.toFixed(5)))
-        .toEqual(want.map((v) => +v.toFixed(5)));
-      expect(await shownRotation(editor)).toEqual([30, 90, 20]);
-      // without the hint the same quaternion shows other degrees (the jump the hint avoids)
-      expect(quatToEulerDeg((await entity(editor, a))!.transform.r)).not.toEqual([30, 90, 20]);
+        .poll(async () => principal((await entity(output, a))?.transform.r ?? [0, 0, 0]))
+        .toEqual(want);
+      expect(await shownRotation(editor)).toEqual([90, 30, 20]);
+      // without the hint the same rotation shows other degrees (the jump the hint avoids)
+      expect(principal((await entity(editor, a))!.transform.r)).not.toEqual([90, 30, 20]);
       await row(editor, a).click();
       await editor.keyboard.press('Control+z');
       await expect.poll(async () => (await shownRotation(editor))[2]).not.toBe(20);
       await editor.keyboard.press('Control+Shift+z');
       await expect
-        .poll(async () => (await entity(editor, a))?.transform.r.map((v) => +v.toFixed(5)))
-        .toEqual(want.map((v) => +v.toFixed(5)));
-      const recomputed = quatToEulerDeg((await entity(editor, a))!.transform.r);
+        .poll(async () => principal((await entity(editor, a))?.transform.r ?? [0, 0, 0]))
+        .toEqual(want);
+      const recomputed = principal((await entity(editor, a))!.transform.r);
       const shown = await shownRotation(editor);
       for (const [i, v] of recomputed.entries()) expect(shown[i]).toBeCloseTo(v, 4);
 

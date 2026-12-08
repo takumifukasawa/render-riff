@@ -8,6 +8,8 @@
  * hint; one that leaves the rotation alone keeps it.
  *
  * In memory only (one per editor page): not saved, not in the scene. Plain data + functions.
+ * V605: the conversion is the scene's YXZ pair (lock at |x| = 90) and the stored value is
+ * degrees (read through `rotationQuat`); decision 0024 B removes this hint in V606.
  */
 import type { Quat, Vec3 } from '@render-riff/scene';
 import { eulerDegToQuat, quatToEulerDeg } from '../scene/rotation';

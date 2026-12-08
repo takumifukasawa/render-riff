@@ -314,7 +314,7 @@ describe('navigateTree', () => {
   });
 });
 
-describe('rotation: Euler degrees <-> quaternion (XYZ)', () => {
+describe('rotation: Euler degrees <-> quaternion (V605: YXZ, from @render-riff/scene)', () => {
   const close = (a: readonly number[], b: readonly number[], eps = 1e-6) =>
     a.every((v, i) => Math.abs(v - b[i]!) < eps);
 
@@ -325,11 +325,11 @@ describe('rotation: Euler degrees <-> quaternion (XYZ)', () => {
     expect(close(eulerDegToQuat([0, 0, 90]), [0, 0, Math.SQRT1_2, Math.SQRT1_2])).toBe(true);
   });
 
-  it('euler -> quat -> euler round trip (|y| < 90)', () => {
+  it('euler -> quat -> euler round trip (|x| < 90)', () => {
     let seed = 7;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
     for (let i = 0; i < 500; i++) {
-      const e3 = [rnd() * 179, rnd() * 89, rnd() * 179];
+      const e3 = [rnd() * 89, rnd() * 179, rnd() * 179];
       expect(close(quatToEulerDeg(eulerDegToQuat(e3)), e3, 1e-6), JSON.stringify(e3)).toBe(true);
     }
   });
@@ -348,8 +348,8 @@ describe('rotation: Euler degrees <-> quaternion (XYZ)', () => {
       expect(same(eulerDegToQuat(quatToEulerDeg(u)), u)).toBe(true);
     }
     for (const g of [
-      [30, 90, 0],
-      [-40, -90, 0],
+      [90, 30, 0],
+      [-90, -40, 0],
     ]) {
       const q = eulerDegToQuat(g);
       expect(same(eulerDegToQuat(quatToEulerDeg(q)), q)).toBe(true);

@@ -13,19 +13,20 @@ describe('Euler display hint', () => {
   });
 
   it.each([
-    [30, 90, 20],
-    [-45, -90, 60],
-    [12.5, 89.9999, -7],
-    [0, 90, 45],
-    [170, 90.0001, -170],
-  ])('typed [%d, %d, %d] near |y| = 90 stays as typed', (x, y, z) => {
+    // V605: the order is YXZ (the scene's), so the lock is at |x| = 90
+    [90, 30, 20],
+    [-90, -45, 60],
+    [89.9999, 12.5, -7],
+    [90, 0, 45],
+    [90.0001, 170, -170],
+  ])('typed [%d, %d, %d] near |x| = 90 stays as typed', (x, y, z) => {
     const h = createEulerHints();
     const typed = [x, y, z];
     const q = eulerDegToQuat(typed);
     setEulerHint(h, 'a', typed);
     expect(shownEuler(h, 'a', q)).toEqual(typed);
     // the quaternion alone would show other degrees (the jump the hint avoids) for exact lock
-    if (Math.abs(y) === 90) expect(quatToEulerDeg(q)).not.toEqual(typed);
+    if (Math.abs(x) === 90) expect(quatToEulerDeg(q)).not.toEqual(typed);
     // and again (a re-render keeps it)
     expect(shownEuler(h, 'a', q)).toEqual(typed);
   });
