@@ -6,6 +6,8 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed (breaking)
 
+- Scene version 7 (decision 0024 B, V605): `transform.r` is Euler degrees `[x, y, z]`, not a quaternion, in scene files, `scene.apply` ops, the F7 API, the script override patch and scripts. Order YXZ: roll around Z first, then pitch around X, then yaw around Y (R = Ry * Rx * Rz; the composition of Unity's Z, X, Y and three.js `'YXZ'`), with this scene's right-handed signs (+x looks up, +y turns left, +z rolls counter-clockwise seen from behind; Unity's pitch / yaw and UE's yaw / roll have the opposite sign). Values are kept as given (720 stays 720), each |v| <= 1e6. A 4-number `r` is refused with "rotation is Euler degrees (YXZ); convert a quaternion with fromQuat".
+- Scripts: `e.transform.r = [x, y, z]` (degrees) replaces the whole tuple; there is no per-axis write. A quaternion goes through `fromQuat(q)` / `toQuat(r)`, exported from `render-riff` (in the regenerated script types).
 - Scene version 6 (decision 0024 A, V604): an entity has no `actor` any more. Its role (Mesh, Light, Camera, ...) is its primary component, the first component of a registered `primary` type (at most one per entity; none = Empty). A sub-type is the component's `data.kind` (Light `directional` / `point` / `spot`, Mesh `cube`); switching it replaces the whole data, and `kind` alone cannot be written.
 - Every value has one path form: `components.<id>.data.<key>...`, in `scene.apply` ops, `scene.keep`, the F7 API and the script override patch. A path starting `actor`, or an added entity with an `actor` key, is refused with "use components.<id>.data...; the role is the primary component". There is no compatibility alias.
 - Scripts: `EntityView.actor` is removed. Reach the role like any component: `ctx.getComponent(e, 'light')` (untyped view; its `props` write to the override patch). Regenerated script types (`render-riff` d.ts) follow on project open.
@@ -17,4 +19,4 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Project side
 
-- None: scene files of version 1..5 migrate on open (the actor becomes the first component). Scripts or API clients that used `actor` paths or `e.actor` must move to `components.<id>.data...` / `ctx.getComponent`.
+- None: scene files of version 1..6 migrate on open (the actor becomes the first component; v6 -> v7: each quaternion becomes the principal YXZ triple, x in [-90, 90], y / z in (-180, 180], rounded to 1e-6; at pitch +-90, z = 0 with the roll folded into y). Scripts or API clients that write `transform.r` as a quaternion must convert it (`fromQuat`). Scripts or API clients that used `actor` paths or `e.actor` must move to `components.<id>.data...` / `ctx.getComponent`.
