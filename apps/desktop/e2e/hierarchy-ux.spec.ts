@@ -4,7 +4,8 @@
 //   Escape closes it with the focus back on the tree.
 // - The entity keys (Delete / Backspace, Mod+D, F2) never act from the inspector (number fields
 //   focused or being typed into).
-// - Rotation typed near |y| = 90 stays as typed; an undo / redo of it shows the quaternion's degrees.
+// - V606: the rotation fields show and write the stored degrees as they are (90 / 30 / 20 at the
+//   lock, 720); undo / redo show the stored value.
 // - A collapsed row stays collapsed after a restart (localStorage `rr.hierarchy`, pruned of ids
 //   that are no longer in the scene).
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -13,7 +14,6 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { Entity } from '@render-riff/scene';
 import { defaultScene } from '../../../packages/scene/src/defaults';
-import { eulerDegToQuat, quatToEulerDeg } from '../src/renderer/src/scene/rotation';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, toLayout } from './ui';
@@ -49,7 +49,7 @@ const shownRotation = async (p: Page) =>
     ),
   );
 
-test('hierarchy UX: root add, row menu, key scope, Euler hint, saved collapse', async () => {
+test('hierarchy UX: root add, row menu, key scope, stored rotation degrees, saved collapse', async () => {
   test.setTimeout(300_000);
   const userData = mkdtempSync(join(tmpdir(), 'rr-e2e-sc06-'));
   const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-sc06-sketches-')));
@@ -152,9 +152,8 @@ test('hierarchy UX: root add, row menu, key scope, Euler hint, saved collapse', 
       expect((await added(editor)).length).toBe(3);
       await expect(row(editor, a)).toHaveAttribute('aria-selected', 'true');
 
-      // 5) rotation typed near the lock stays as typed; undo / redo shows the stored rotation's
-      // degrees. V605: the order is the scene's YXZ, so the lock is at |x| = 90, and the stored
-      // value is degrees (compared in principal form: the same rotation)
+      // 5) V606 (decision 0024 B): the rotation fields show the stored degrees as they are and
+      // write what is typed as is, also at the lock (|x| = 90); undo / redo show the stored value
       const typeRot = async (n: string, v: string) => {
         const f = editor.getByTestId(`inspector-transform-rotation-${n}`);
         await f.click();
@@ -166,24 +165,19 @@ test('hierarchy UX: root add, row menu, key scope, Euler hint, saved collapse', 
       await typeRot('x', '90');
       await typeRot('y', '30');
       await typeRot('z', '20');
-      const principal = (r: readonly number[]) => quatToEulerDeg(eulerDegToQuat(r));
-      const want = principal([90, 30, 20]);
-      await expect
-        .poll(async () => principal((await entity(output, a))?.transform.r ?? [0, 0, 0]))
-        .toEqual(want);
+      await expect.poll(async () => (await entity(output, a))?.transform.r).toEqual([90, 30, 20]);
+      expect((await entity(editor, a))!.transform.r).toEqual([90, 30, 20]);
       expect(await shownRotation(editor)).toEqual([90, 30, 20]);
-      // without the hint the same rotation shows other degrees (the jump the hint avoids)
-      expect(principal((await entity(editor, a))!.transform.r)).not.toEqual([90, 30, 20]);
       await row(editor, a).click();
       await editor.keyboard.press('Control+z');
-      await expect.poll(async () => (await shownRotation(editor))[2]).not.toBe(20);
+      await expect.poll(async () => shownRotation(editor)).toEqual([90, 30, 0]);
+      expect((await entity(editor, a))!.transform.r).toEqual([90, 30, 0]);
       await editor.keyboard.press('Control+Shift+z');
-      await expect
-        .poll(async () => principal((await entity(editor, a))?.transform.r ?? [0, 0, 0]))
-        .toEqual(want);
-      const recomputed = principal((await entity(editor, a))!.transform.r);
-      const shown = await shownRotation(editor);
-      for (const [i, v] of recomputed.entries()) expect(shown[i]).toBeCloseTo(v, 4);
+      await expect.poll(async () => shownRotation(editor)).toEqual([90, 30, 20]);
+      // a multi-turn value is kept and shown as typed (no wrap)
+      await typeRot('y', '720');
+      await expect.poll(async () => (await entity(output, a))?.transform.r).toEqual([90, 720, 20]);
+      expect(await shownRotation(editor)).toEqual([90, 720, 20]);
 
       // 6) collapse A: saved per scene name; a stale id is pruned on the next start
       await editor.getByTestId(`hierarchy-toggle-${a}`).click();

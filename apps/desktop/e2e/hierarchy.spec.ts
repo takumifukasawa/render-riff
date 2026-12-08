@@ -116,7 +116,7 @@ test('hierarchy + inspector: add, edit, undo / redo, rename, reparent, duplicate
       const scrubbed = (await entity(output, boxId))!.transform.t[1];
       await scrub(editor, py, -80, true);
       await expect.poll(async () => (await entity(output, boxId))?.transform.t[1]).toBe(scrubbed);
-      // rotation is shown in degrees and stored as a quaternion
+      // rotation is shown and stored in degrees (V606: as typed)
       const rx = editor.getByTestId('inspector-transform-rotation-x');
       await rx.click();
       await editor.keyboard.type('90');

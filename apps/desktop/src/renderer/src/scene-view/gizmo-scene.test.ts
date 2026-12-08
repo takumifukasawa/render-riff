@@ -9,9 +9,12 @@ import { pickEntity, WORLD_BASIS, xformPoint, type Ray, type V3 } from './gizmo-
 import { SCALE, type ScaleLayout } from './scale-math';
 import { quatAxisAngle, quatMul } from './rotate-math';
 import type { FreeSphere } from './free-rotate-math';
+import type { ViewCamera } from './gizmo-math';
+import type { RingLayout } from './rotate-math';
 import {
   beginGizmoFreeRotate,
   beginGizmoMove,
+  beginGizmoRotate,
   beginGizmoScale,
   gizmoTargetOf,
   highlightOf,
@@ -266,5 +269,96 @@ describe('gizmo on the scene document (SC04)', () => {
     still.end();
     expect(store.doc.undo.length).toBe(undo0);
     expect(store.doc.open).toBeFalsy();
+  });
+});
+
+describe('rotate writes the nearest triple (V606, decision 0024 B Writers)', () => {
+  const r6 = (a: readonly number[]) => a.map((v) => +v.toFixed(4) + 0);
+  const DEG = Math.PI / 180;
+  // a ring seen face-on is dragged in its plane (rotate-math: plane mode), which does not read
+  // the view camera
+  const noCamera = {} as ViewCamera;
+  const ring = (handle: 'rx' | 'ry', axis: V3): RingLayout => ({
+    handle,
+    axis,
+    points: [],
+    front: [],
+    world: [],
+  });
+  const store1 = (r: [number, number, number]) =>
+    createEditorScene(
+      'main',
+      scene({ ...cubeEntity('a', 'A', null), transform: { t: [0, 0, 0], r, s: [1, 1, 1] } }),
+    );
+  const rOf = (s: ReturnType<typeof store1>) => s.doc.scene.entities[0]!.transform.r;
+
+  it('a Y ring drag through 180 continues to 190 (not -170); undo restores the stored degrees', () => {
+    const store = store1([0, 170, 0]);
+    const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);
+    const t = gizmoTargetOf(store.doc.scene, worlds, 'a', 'world')!;
+    // looking down -y; the point (cos a, 0, -sin a) of the ring plane is a turn of +a about +y
+    const at = (a: number): Ray => ({ o: [Math.cos(a), 10, -Math.sin(a)], d: [0, -1, 0] });
+    const p0 = { x: 0, y: 0 };
+    const m = beginGizmoRotate(store, t, ring('ry', [0, 1, 0]), noCamera, at(0), p0, worlds)!;
+    for (let d = 2; d <= 20; d += 2) m.update(at(d * DEG), null, p0);
+    m.end();
+    expect(r6(rOf(store))).toEqual([0, 190, 0]);
+    undoEditorScene(store);
+    expect(rOf(store)).toEqual([0, 170, 0]);
+  });
+
+  it('a snapped drag through 180 lands on the 15 deg step past it; Escape restores the stored triple', () => {
+    const store = store1([0, 170, 0]);
+    const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);
+    const t = gizmoTargetOf(store.doc.scene, worlds, 'a', 'world')!;
+    const at = (a: number): Ray => ({ o: [Math.cos(a), 10, -Math.sin(a)], d: [0, -1, 0] });
+    const p0 = { x: 0, y: 0 };
+    const snap = { step: 0.25, space: 'world' as const };
+    const m = beginGizmoRotate(store, t, ring('ry', [0, 1, 0]), noCamera, at(0), p0, worlds)!;
+    for (let d = 2; d <= 28; d += 2) m.update(at(d * DEG), snap, p0);
+    expect(r6(rOf(store))).toEqual([0, 200, 0]); // 28 deg snaps to 30: 170 + 30
+    m.cancel();
+    expect(rOf(store)).toEqual([0, 170, 0]);
+    expect(store.doc.open).toBeFalsy();
+  });
+
+  it('an X ring drag through pitch 90 keeps z (no jump at the lock); written past 90', () => {
+    const store = store1([80, 0, 20]);
+    const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);
+    const t = gizmoTargetOf(store.doc.scene, worlds, 'a', 'world')!;
+    // looking down -x; the point (0, -sin a, cos a) is a turn of +a about +x
+    const at = (a: number): Ray => ({ o: [10, -Math.sin(a), Math.cos(a)], d: [-1, 0, 0] });
+    const p0 = { x: 0, y: 0 };
+    const m = beginGizmoRotate(store, t, ring('rx', [1, 0, 0]), noCamera, at(0), p0, worlds)!;
+    const zs: number[] = [];
+    for (let d = 1; d <= 20; d += 1) {
+      m.update(at(d * DEG), null, p0);
+      zs.push(rOf(store)[2]);
+    }
+    m.end();
+    for (const z of zs) expect(z).toBeCloseTo(20, 4);
+    expect(r6(rOf(store))).toEqual([100, 0, 20]);
+    undoEditorScene(store);
+    expect(rOf(store)).toEqual([80, 0, 20]);
+  });
+
+  it('a free rotate starts from the stored multi-turn value (720 stays near 720)', () => {
+    const store = store1([0, 720, 0]);
+    const worlds = sceneWorlds(store.doc.scene, store.doc.runtime);
+    const t = gizmoTargetOf(store.doc.scene, worlds, 'a', 'world')!;
+    const sphere: FreeSphere = {
+      center: t.position,
+      radius: 1,
+      origin: { x: 0, y: 0 },
+      outline: [],
+      world: [],
+    };
+    const m = beginGizmoFreeRotate(store, t, sphere, down(0, 0.0001), worlds)!;
+    m.update(down(0.1, 0.0001), null);
+    m.end();
+    const r = rOf(store);
+    expect(Math.abs(r[1] - 720)).toBeLessThan(10);
+    undoEditorScene(store);
+    expect(rOf(store)).toEqual([0, 720, 0]);
   });
 });

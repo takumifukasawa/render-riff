@@ -9,6 +9,8 @@
 //  - Pilot a Virtual Camera: the Scene view looks through it, an orbit drag / a wheel run moves it
 //    (one undo step per gesture), Escape leaves; the iPhone Camera cannot be piloted;
 //  - Align to View puts the selected actor at the Scene view camera (one undo step).
+//  - V606: a ring drag that crosses 180 is stored past 180 (190, not -170); the inspector shows
+//    and writes the stored degrees, and 720 typed there is kept and lights the scene like 0.
 import type { Page } from '@playwright/test';
 import {
   componentDefaultData,
@@ -240,6 +242,35 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
     await editor.mouse.up();
     await expect.poll(async () => (await entityOf(output, 'g-sun'))!.transform.r).toEqual(r0);
     expect(await undoDepth(editor)).toBe(depth0);
+    // --- V606: a drag through 180 continues past it (the triple nearest the last one written) -----
+    // the same drag turns the yaw by `turn` again (world Y ring: Ry(t) * Ry(y) Rx Rz = yaw + t);
+    // start 5 deg short of 180 on the side the drag goes, so it crosses 180
+    const side = Math.sign(turn);
+    const rStart: Vec3 = [r0[0]!, side * 175, r0[2]!];
+    await apply(editor, [{ op: 'set', id: 'g-sun', path: ['transform', 'r'], value: rStart }]);
+    await expect.poll(async () => (await entityOf(output, 'g-sun'))!.transform.r).toEqual(rStart);
+    const depth1 = await undoDepth(editor);
+    const ry3 = (await gizmo(editor)).handles!.ry!;
+    await editor.keyboard.down('ControlOrMeta');
+    await drag(editor, ry3, { x: ry3.x + 140, y: ry3.y + 10 }, { steps: 14 });
+    await editor.keyboard.up('ControlOrMeta');
+    await expect
+      .poll(async () => (await entityOf(output, 'g-sun'))!.transform.r)
+      .not.toEqual(rStart);
+    const rPast = (await entityOf(output, 'g-sun'))!.transform.r;
+    console.log(`[g401] drag through 180: ${JSON.stringify(rStart)} -> ${JSON.stringify(rPast)}`);
+    // e.g. 175 + 15 = 190, not -170: written on the same side, past 180
+    expect(rPast[1]! * side).toBeGreaterThan(180);
+    expect(rPast[1]!).toBeCloseTo(side * 175 + turn, 3);
+    expect(rPast[0]!).toBeCloseTo(rStart[0], 3);
+    expect(rPast[2]!).toBeCloseTo(rStart[2], 3);
+    expect(await undoDepth(editor)).toBe(depth1 + 1);
+    // undo restores the stored degrees exactly; then the set itself
+    expect(await undo(editor)).toBe(true);
+    await expect.poll(async () => (await entityOf(output, 'g-sun'))!.transform.r).toEqual(rStart);
+    expect(await undo(editor)).toBe(true);
+    await expect.poll(async () => (await entityOf(output, 'g-sun'))!.transform.r).toEqual(r0);
+
     // W = back to the Move tool
     await editor.keyboard.press('w');
     await expect(editor.getByTestId('scene-view-tool-move')).toHaveAttribute(
@@ -390,6 +421,51 @@ test('G401: icons select, rotate gizmo on a light (one undo step), spot cone, Pi
     await expect
       .poll(async () => (await entityOf(output, 'g-cube'))!.transform.t)
       .toEqual([0, 0.75, 0]);
+
+    // --- V606: the inspector shows and writes the stored degrees; 720 renders like 0 -----------
+    await activateTab(editor, 'Hierarchy');
+    await editor.getByTestId('hierarchy-row-g-sun').click();
+    const typeRotY = async (v: string) => {
+      const f = editor.getByTestId('inspector-transform-rotation-y');
+      await f.click();
+      await expect(f).toHaveAttribute('data-typing', 'true');
+      await editor.keyboard.type(v);
+      await editor.keyboard.press('Enter');
+      await expect(f).not.toHaveAttribute('data-typing', 'true');
+    };
+    const lightData = async () =>
+      (await output.evaluate(() => window.__renderRiffStage3!.lights())).data;
+    const sunR = async () => (await entityOf(output, 'g-sun'))!.transform.r;
+    const id0 = await undoDepth(editor);
+    const close4 = (a: readonly number[], b: readonly number[]) =>
+      a.length === b.length && a.every((v, i) => Math.abs(v - b[i]!) < 1e-4);
+    await typeRotY('30');
+    await expect.poll(sunR).toEqual([r0[0], 30, r0[2]]);
+    await output.waitForTimeout(300);
+    const at30 = await lightData();
+    await typeRotY('0');
+    await expect.poll(sunR).toEqual([r0[0], 0, r0[2]]);
+    await expect.poll(async () => close4(await lightData(), at30)).toBe(false);
+    await output.waitForTimeout(300);
+    const at0 = await lightData();
+    await typeRotY('720');
+    await expect.poll(sunR).toEqual([r0[0], 720, r0[2]]);
+    await expect(editor.getByTestId('inspector-transform-rotation-y')).toHaveAttribute(
+      'aria-valuenow',
+      '720',
+    );
+    expect(await undoDepth(editor)).toBe(id0 + 3);
+    await output.waitForTimeout(300);
+    const at720 = await lightData();
+    console.log(`[g401] light at 0: ${JSON.stringify(at0)}; at 720: ${JSON.stringify(at720)}`);
+    expect(close4(at720, at0)).toBe(true);
+    // undo restores the stored degrees exactly
+    expect(await undo(editor)).toBe(true);
+    await expect.poll(sunR).toEqual([r0[0], 0, r0[2]]);
+    expect(await undo(editor)).toBe(true);
+    await expect.poll(sunR).toEqual([r0[0], 30, r0[2]]);
+    expect(await undo(editor)).toBe(true);
+    await expect.poll(sunR).toEqual(r0);
   } finally {
     await app.close();
   }

@@ -1,7 +1,7 @@
 /**
  * The rows of a selected scene entity's inspector sections (SC03; specs in entity-sections.ts):
  * Entity (A401: the type header = icon + type label + sub-type dropdown, the name, Add
- * Component), Transform (position, rotation as Euler degrees stored as a quaternion, scale), the
+ * Component), Transform (position, rotation as the stored Euler degrees, scale), the
  * actor's section and the component sections of the app's registry (`getComponentSections()`,
  * keyed by actor / component type id; mesh = colour, light = colour / intensity (T414), cast
  * shadows (T415); the light's kind is its sub-type, switched in the header). A type registers its
@@ -32,11 +32,10 @@ import {
   PROJECT_COMPONENT_OWNER,
   primaryData,
   primaryDataPath,
-  rotationFromQuat,
-  rotationQuat,
   type ComponentItem,
   type Entity,
   type KeepMark,
+  type Vec3,
   type JsonObject,
   type PropMeta,
   type ScenePath,
@@ -65,7 +64,6 @@ import {
   type ValueDrag,
 } from '../scene/scene-edits';
 import { roleSub, roleTypeDef } from '../scene/role-def';
-import { eulerDegToQuat } from '../scene/rotation';
 import { sdfMapRefusalOf, useSceneRefusal } from '../scene/scene-refusals';
 import type { EditorScene } from '../scene/scene-store';
 import { fieldDropProps } from '../project/project-dnd';
@@ -106,7 +104,6 @@ import {
   type ComponentSectionRegistry,
 } from './entity-sections';
 import type { SectionSpec } from './inspector-model';
-import { getEulerHints, setEulerHint, shownEuler } from './euler-hint';
 import { NumberField } from './NumberField';
 import { registerPostProcessSections } from './PostProcessRows';
 
@@ -237,13 +234,18 @@ function VecRow(p: {
 }
 
 /**
- * Rotation in Euler degrees: the entity's last typed / dragged degrees while they still give the
- * stored quaternion (euler-hint.ts; so values near |y| = 90 stay as typed), else computed from it.
+ * `r` with axis `i` set to `v` (V606, decision 0024 B): what is typed / dragged is written as is,
+ * no wrap and no re-derivation through a quaternion.
  */
+export function rotationWithAxis(r: readonly number[], i: number, v: number): Vec3 {
+  const out: Vec3 = [r[0]!, r[1]!, r[2]!];
+  out[i] = v;
+  return out;
+}
+
+/** Rotation in Euler degrees (YXZ): the stored triple as it is (720 shows 720). */
 function RotationRow({ ctx }: { ctx: EntityRowCtx }) {
-  const hints = getEulerHints();
-  const id = ctx.entity.id;
-  const euler = shownEuler(hints, id, rotationQuat(ctx.entity.transform));
+  const r = ctx.entity.transform.r;
   return (
     <Axes>
       {AXES.map((n, i) => (
@@ -251,13 +253,8 @@ function RotationRow({ ctx }: { ctx: EntityRowCtx }) {
           <SceneNumber
             ctx={ctx}
             path={['transform', 'r']}
-            value={euler[i]!}
-            encode={(v) => {
-              const e = [...euler];
-              e[i] = v;
-              setEulerHint(hints, id, e);
-              return rotationFromQuat(eulerDegToQuat(e), ctx.entity.transform.r);
-            }}
+            value={r[i]!}
+            encode={(v) => rotationWithAxis(ctx.entity.transform.r, i, v)}
             step={0.5}
             precision={2}
             label={`Rotation ${n}`}

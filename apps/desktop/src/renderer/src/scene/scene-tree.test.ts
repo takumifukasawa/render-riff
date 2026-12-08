@@ -11,7 +11,7 @@ import {
   type Entity,
   type Scene,
 } from '@render-riff/scene';
-import { quatToEulerDeg, eulerDegToQuat } from './rotation';
+import { quatToEulerDeg, eulerDegToQuat } from '@render-riff/scene';
 import {
   cubeEntity,
   DEFAULT_CUBE_COLOR,

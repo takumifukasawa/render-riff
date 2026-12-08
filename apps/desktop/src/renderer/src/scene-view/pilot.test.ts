@@ -293,6 +293,66 @@ describe('pilot (G401)', () => {
   });
 });
 
+describe('Pilot / Align to View write the nearest triple (V606, decision 0024 B Writers)', () => {
+  const DEG = Math.PI / 180;
+  /** A camera at `eye` looking along yaw `deg` (forward -Z turned about +Y). */
+  const camYaw = (eye: V3, deg: number) =>
+    camAt(eye, [eye[0] - Math.sin(deg * DEG), eye[1], eye[2] - Math.cos(deg * DEG)]);
+  const r4 = (a: readonly number[]) => a.map((v) => +v.toFixed(4) + 0);
+
+  it('a Pilot gesture through 180 continues to 200 (not -160); undo restores the stored degrees', () => {
+    const { store, pilot } = setup();
+    setEntityValue(store, 'vc', ['transform', 'r'], [0, 170, 0]);
+    startPilot(pilot, 'vc');
+    navPilot(pilot, 'press');
+    for (let y = 172; y <= 200; y += 2) framePilot(pilot, camYaw([0, 1, 4], y));
+    expect(r4(tOf(store, 'vc').r)).toEqual([0, 200, 0]);
+    navPilot(pilot, 'release');
+    framePilot(pilot, camYaw([0, 1, 4], 200));
+    expect(editorSceneBusy(store)).toBe(false);
+    expect(r4(tOf(store, 'vc').r)).toEqual([0, 200, 0]);
+    undoEditorScene(store);
+    expect(tOf(store, 'vc').r).toEqual([0, 170, 0]);
+    vi.useRealTimers();
+  });
+
+  it('a piloted child is written in its parent space, continuing past 180 there', () => {
+    const { store, pilot } = setup();
+    // the parent 'p' is turned 90 deg about +y: a child yaw of 170 looks along world yaw 260
+    setEntityValue(store, 'child', ['transform', 'r'], [0, 170, 0]);
+    startPilot(pilot, 'child');
+    navPilot(pilot, 'press');
+    const eye: V3 = [3, 0, 0]; // the child's world position: (2, 0, 0) + R(90 y) (0, 0, 1)
+    for (let y = 262; y <= 290; y += 2) framePilot(pilot, camYaw(eye, y));
+    expect(r4(tOf(store, 'child').r)).toEqual([0, 200, 0]);
+    navPilot(pilot, 'release');
+    vi.advanceTimersByTime(600);
+    expect(r4(tOf(store, 'child').r)).toEqual([0, 200, 0]);
+    vi.useRealTimers();
+  });
+
+  it('a second Align to View starts from the value the first one stored (370 -> 380)', () => {
+    const { store } = setup();
+    setEntityValue(store, 'cube', ['transform', 'r'], [0, 350, 0]);
+    expect(alignToView(store, appSceneRegistry, 'cube', camYaw([1, 2, 3], 10))).toBe(true);
+    expect(alignToView(store, appSceneRegistry, 'cube', camYaw([1, 2, 3], 20))).toBe(true);
+    expect(r4(tOf(store, 'cube').r)).toEqual([0, 380, 0]);
+    undoEditorScene(store);
+    expect(r4(tOf(store, 'cube').r)).toEqual([0, 370, 0]);
+    vi.useRealTimers();
+  });
+
+  it('Align to View writes the triple nearest the stored one (350 -> 370 for a yaw of 10)', () => {
+    const { store } = setup();
+    setEntityValue(store, 'cube', ['transform', 'r'], [0, 350, 0]);
+    expect(alignToView(store, appSceneRegistry, 'cube', camYaw([1, 2, 3], 10))).toBe(true);
+    expect(r4(tOf(store, 'cube').r)).toEqual([0, 370, 0]);
+    undoEditorScene(store);
+    expect(tOf(store, 'cube').r).toEqual([0, 350, 0]);
+    vi.useRealTimers();
+  });
+});
+
 describe('Main Camera Live lock (C402)', () => {
   it('Live names a shot: no Pilot / Align to View on the Main Camera (the note); Live empty: both work', () => {
     const { store, pilot } = setup();

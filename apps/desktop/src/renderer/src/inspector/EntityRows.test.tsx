@@ -10,7 +10,7 @@ import { appSceneRegistry } from '../scene/app-registry';
 import { createEditorScene } from '../scene/scene-store';
 import { effectiveEntityOf } from '../scripts/script-overrides';
 import { entitySectionSpecs, SCRIPT_DRIVEN_ROW } from './entity-sections';
-import { EntityRow, getComponentSections, type EntityRowCtx } from './EntityRows';
+import { EntityRow, getComponentSections, rotationWithAxis, type EntityRowCtx } from './EntityRows';
 import {
   roleFieldOf,
   rolePatchOf,
@@ -34,7 +34,7 @@ afterEach(() => {
   host.remove();
 });
 
-const light: Entity = testEntity({
+const lamp: Entity = testEntity({
   id: 'l',
   name: 'Lamp',
   parent: null,
@@ -46,7 +46,7 @@ const light: Entity = testEntity({
 });
 
 /** Every row of the entity's Transform and actor sections, as the inspector renders them. */
-function renderRows(scriptFields: readonly string[]) {
+function renderRows(scriptFields: readonly string[], light: Entity = lamp) {
   const store = createEditorScene('main', { version: 7, entities: [light] } as never);
   const patch = {
     l: {
@@ -88,7 +88,7 @@ const disabled = (id: string) => field(id).getAttribute('aria-disabled') === 'tr
 
 describe('inspector rows of script-driven fields (SA04b)', () => {
   it('Play: driven fields read-only with their effective values; the others editable', () => {
-    const sections = renderRows(['transform.t', roleFieldOf(light, 'intensity')]);
+    const sections = renderRows(['transform.t', roleFieldOf(lamp, 'intensity')]);
     const tr = sections.find((s) => s.id === 'entity-transform')!;
     expect(tr.rows[0]).toMatchObject({ key: SCRIPT_DRIVEN_ROW, label: 'Driven by script' });
     const labels = [...host.querySelectorAll('[data-testid="inspector-script-driven"]')].map(
@@ -122,7 +122,7 @@ describe('inspector rows of script-driven component props (SA05c)', () => {
   it('a driven prop of a component with rows is read-only with its effective value; a summary shows the effective data', () => {
     const orbit = appSceneRegistry.components.get('orbit')!.defaultData();
     const e: Entity = {
-      ...light,
+      ...lamp,
       components: [
         { id: 'ob', type: 'orbit', data: { ...orbit, distance: 4, yaw: 0 } },
         { id: 'sx', type: 'nope.script', data: { speed: 1 } },
@@ -173,7 +173,7 @@ describe('inspector rows of script-driven component props (SA05c)', () => {
 describe('component enabled toggle (SA05b)', () => {
   it('a Missing component gets a toggle bound to data.enabled (absent = on); click is one scene edit', () => {
     const e = {
-      ...light,
+      ...lamp,
       components: [{ id: 'mv', type: 'testMover', data: { amplitude: 0 } }],
     } as Entity;
     const store = createEditorScene('main', { version: 7, entities: [e] } as never);
@@ -196,7 +196,7 @@ describe('component enabled toggle (SA05b)', () => {
 describe('inspector rows of script-driven nested fields (SB07: Post Process Volume)', () => {
   it('a driven nested field is read-only with its effective value; its siblings stay editable', () => {
     const v: Entity = withRole(
-      { ...light, id: 'v' },
+      { ...lamp, id: 'v' },
       roleSpec(POST_PROCESS_ACTOR, undefined, postProcessData({ 'bloom.intensity': 2 })),
     );
     const store = createEditorScene('main', { version: 7, entities: [v] } as never);
@@ -233,5 +233,29 @@ describe('inspector rows of script-driven nested fields (SB07: Post Process Volu
     expect(field('inspector-post-bloom-intensity').getAttribute('aria-valuenow')).toBe('7');
     expect(disabled('inspector-post-bloom-threshold')).toBe(false);
     expect(disabled('inspector-post-tonemap-exposure')).toBe(false);
+  });
+});
+
+describe('rotation fields (V606, decision 0024 B): the stored degrees as they are', () => {
+  it('shows the stored triple without wrapping or re-deriving it (720 stays 720)', () => {
+    renderRows([], { ...lamp, transform: { ...lamp.transform, r: [720, 200, -30] } });
+    const shown = ['x', 'y', 'z'].map((n) =>
+      field(`inspector-transform-rotation-${n}`).getAttribute('aria-valuenow'),
+    );
+    expect(shown).toEqual(['720', '200', '-30']);
+  });
+
+  it('shows a triple at the lock (x = 90) as stored, not folded', () => {
+    renderRows([], { ...lamp, transform: { ...lamp.transform, r: [90, 30, 20] } });
+    const shown = ['x', 'y', 'z'].map((n) =>
+      field(`inspector-transform-rotation-${n}`).getAttribute('aria-valuenow'),
+    );
+    expect(shown).toEqual(['90', '30', '20']);
+  });
+
+  it('a typed / dragged axis value is written as is; the other axes are kept', () => {
+    expect(rotationWithAxis([10, 20, 30], 0, 720)).toEqual([720, 20, 30]);
+    expect(rotationWithAxis([90, 30, 20], 2, -400)).toEqual([90, 30, -400]);
+    expect(rotationWithAxis([0, 179, 0], 1, 181)).toEqual([0, 181, 0]);
   });
 });
