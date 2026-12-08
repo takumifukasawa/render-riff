@@ -45,7 +45,7 @@ check      "cargo clippy" "cargo clippy --workspace -- -D warnings || { echo 'cl
 # CS02 (decision 0025): with --since, related passes the changed files and run-check.sh runs only the
 # specs scripts/e2e-select.mjs picks (changed specs + apps/desktop/e2e/areas.json + smoke; unmapped app
 # code / e2e infra -> every spec). --full (before review / push) and a plain check run every spec.
-check serial on "apps/desktop/ crates/ packages/ scripts/ tools/ sketches/" related "bash apps/desktop/e2e/run-check.sh" "e2e (electron, real WebGPU; incl. capture spec with fake sender)" "bash apps/desktop/e2e/run-check.sh"
+check serial on "apps/desktop/ crates/ packages/ scripts/ tools/ sketches/ package.json package-lock.json tsconfig.base.json Cargo.toml Cargo.lock" related "bash apps/desktop/e2e/run-check.sh" "e2e (electron, real WebGPU; incl. capture spec with fake sender)" "bash apps/desktop/e2e/run-check.sh"
 # --- render-riff (T11): packaged app ---
 check serial on "apps/desktop/ crates/ packages/ scripts/" "packaged app compiles (smoke)" "bash scripts/smoke-packaged.sh || { echo 'パッケージ版のスモーク失敗。bash scripts/smoke-packaged.sh の出力を見る。WASM は Resources/shader-compiler-wasm（asar 外）、docs/architecture.md の Packaging 節。'; exit 1; }"
 # --- render-riff (S01): iOS app ---

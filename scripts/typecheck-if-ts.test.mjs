@@ -28,6 +28,12 @@ describe('typecheck-if-ts.sh', () => {
     'vite.config.ts',
     'apps/x/vitest.config.mjs',
     'apps/ios/vite.config.js',
+    'sketches/a.json',
+    'schemas/scene.schema.json',
+    'crates/x/src/lib.rs',
+    'Cargo.toml',
+    'crates/x/Cargo.toml',
+    'Cargo.lock',
   ])('runs the typecheck for %s', (f) => {
     const r = run([f]);
     expect(r.stdout).toContain('RAN');
@@ -35,7 +41,7 @@ describe('typecheck-if-ts.sh', () => {
   });
 
   it('skips with a message when no type-relevant file is given', () => {
-    const r = run(['docs/a.md', 'scripts/x.mjs', 'sketches/a.json', 'Cargo.toml']);
+    const r = run(['docs/a.md', 'scripts/x.mjs', 'README.md']);
     expect(r.stdout).not.toContain('RAN');
     expect(r.stdout).toContain('型に関わるファイルなし');
     expect(r.status).toBe(0);
