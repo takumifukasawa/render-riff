@@ -13,18 +13,21 @@
  */
 import {
   componentById,
+  componentDefaultData,
   componentEnabled,
   componentTypeDef,
   hasComponent,
-  isMissingActor,
+  isMissingRole,
   isPlainObject,
   LIVE_NONE,
   newComponentId,
   nextLive,
+  primaryComponent,
   primaryData,
   primaryDataPath,
+  requiredComponentsOf,
   SceneOpError,
-  switchedSubActor,
+  switchedKindData,
   takenComponentIds,
   type ComponentItem,
   type JsonObject,
@@ -114,7 +117,7 @@ function transact<T>(
 export type AddEntityOptions = {
   /** PB04: the new entity's position (`transform.t`; default: the preset's). */
   position?: readonly [number, number, number];
-  /** PB04: values set in the first member's `actor.data` (path inside the data), e.g. an SDF map. */
+  /** PB04: values set in the first member's primary data (path inside the data), e.g. an SDF map. */
   data?: readonly { path: ScenePath; value: unknown }[];
 };
 
@@ -154,8 +157,9 @@ export function addEntity(
   });
   const first = entities[0]!;
   if (opts.position) first.transform = { ...first.transform, t: [...opts.position] };
-  for (const d of opts.data ?? [])
-    first.actor = { ...first.actor, data: withValue(first.actor.data, d.path, d.value) };
+  const primary = primaryComponent(first, appSceneRegistry);
+  if (primary)
+    for (const d of opts.data ?? []) primary.data = withValue(primary.data, d.path, d.value);
   const base = baseNameOf(kind);
   return transact(s, `Add ${base}`, null, () => {
     applyEditorScene(s, { op: 'add', entities });
@@ -193,7 +197,7 @@ export function deleteEntities(s: EditorScene, ids: readonly string[]): boolean 
 export function duplicateEntities(s: EditorScene, ids: readonly string[]): string[] | null {
   const top = topLevelIds(s.doc.scene, ids).filter((id) => {
     const e = s.doc.scene.entities.find((x) => x.id === id);
-    return e !== undefined && !isMissingActor(appSceneRegistry, e);
+    return e !== undefined && !isMissingRole(appSceneRegistry, e);
   });
   if (top.length === 0) return null;
   return transact(s, 'Duplicate', null, () => {
@@ -290,20 +294,21 @@ export function setComponentEnabled(
 }
 
 /**
- * A401: switch the actor's sub-type (inspector header, e.g. Light Directional -> Point): ONE set
- * of `actor` (one undo step); the id, transform and components stay, the data keeps the values
- * both sub-types share and takes the new sub-type's defaults for the rest (`switchedSubActor`).
+ * A401 / V604: switch the primary's kind (inspector header, e.g. Light Directional -> Point): ONE
+ * set of the primary component's whole data (one undo step; decision 0024 A "Kinds": the kind is
+ * never written alone); the id, transform and components stay, the data keeps the values both
+ * kinds share and takes the new kind's defaults for the rest (`switchedKindData`).
  */
 export function setActorSubType(s: EditorScene, id: string, sub: string): boolean {
   const e = s.doc.scene.entities.find((x) => x.id === id);
-  if (!e || roleSub(e) === sub || isMissingActor(appSceneRegistry, e)) return false;
-  let actor;
+  if (!e || roleSub(e) === sub || isMissingRole(appSceneRegistry, e)) return false;
+  let data;
   try {
-    actor = switchedSubActor(appSceneRegistry, e, sub);
+    data = switchedKindData(appSceneRegistry, e, sub);
   } catch {
     return false;
   }
-  return setEntityValue(s, id, ['actor'], actor, 'Set type');
+  return setEntityValue(s, id, primaryDataPath(e), data, 'Set type');
 }
 
 /**
@@ -334,13 +339,27 @@ export function clearCameraLive(s: EditorScene): boolean {
  * A401: add a registered component (its default data) to an authored entity: one step. SA01: the
  * item gets a fresh id (`newComponentId`) and is appended (`set ['components', <new id>]`). The
  * Add Component menu still offers only types the entity does not carry (one per type in the UI).
+ * V604 (decision 0024 Open 4): a primary type too, while the entity has none (Empty -> Light;
+ * its default kind's data; the applier refuses it next to a Missing component); one that requires
+ * components brings them in the same set.
  */
 export function addComponent(s: EditorScene, id: string, type: string): boolean {
   const def = componentTypeDef(appSceneRegistry, type);
   const e = s.doc.scene.entities.find((x) => x.id === id);
   if (!def || !e || hasComponent(e, type)) return false;
   const cid = newComponentId(takenComponentIds(e));
-  const item: ComponentItem = { id: cid, type, data: def.defaultData() };
+  const item: ComponentItem = { id: cid, type, data: componentDefaultData(appSceneRegistry, type) };
+  const required = requiredComponentsOf(appSceneRegistry, type, [...e.components, item]).filter(
+    (c) => !hasComponent(e, c.type),
+  );
+  if (required.length > 0)
+    return setEntityValue(
+      s,
+      id,
+      ['components'],
+      [...e.components, item, ...required],
+      `Add ${def.label}`,
+    );
   return setEntityValue(s, id, ['components', cid], item, `Add ${def.label}`);
 }
 

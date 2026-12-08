@@ -83,7 +83,14 @@ import {
   type ScriptContext,
   type UntypedComponentView,
 } from './script';
-import type { ComponentItem, Entity, JsonObject, Scene, Transform } from './types';
+import {
+  SCENE_VERSION,
+  type ComponentItem,
+  type Entity,
+  type JsonObject,
+  type Scene,
+  type Transform,
+} from './types';
 
 /** What one host frame gives the runner (a subset of the app's `HostFrame`). */
 export type RunnerFrame = {
@@ -194,7 +201,7 @@ export type ScriptRunnerStatus = {
   instances: { entity: string; component: string; type: string; state: InstanceState }[];
 };
 
-const EMPTY_SCENE: Scene = { version: 5, entities: [] };
+const EMPTY_SCENE: Scene = { version: SCENE_VERSION, entities: [] };
 
 export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
   const seed = (o.seed ?? 1) >>> 0;
@@ -361,21 +368,6 @@ function createEntityView(r: ScriptRunner, st: ViewState): EntityView {
     });
   }
   Object.freeze(transform);
-  // SB07: nested data is a view too (`e.actor.data.bloom.intensity = 2` goes to the patch)
-  const data = dataView(
-    () => cur().actor.data,
-    (keys, v) => write(['actor', 'data', ...keys] as unknown as OverridePath, v),
-    'actor data',
-  );
-  const actor = Object.freeze({
-    get type() {
-      return st.last.actor.type;
-    },
-    get sub() {
-      return st.last.actor.sub;
-    },
-    data,
-  });
   return Object.freeze({
     id,
     get name() {
@@ -390,7 +382,6 @@ function createEntityView(r: ScriptRunner, st: ViewState): EntityView {
     set transform(v: Transform) {
       write(['transform'], v);
     },
-    actor,
     get components() {
       return st.last.components;
     },

@@ -4,7 +4,7 @@
 // and the rotate gizmo against the document (one undo step, Escape restores).
 import { describe, expect, it, vi } from 'vitest';
 import {
-  actorDefaultData,
+  componentDefaultData,
   composeTRS,
   rotationFromZ,
   type Entity,
@@ -58,10 +58,10 @@ const ent = (
     role: actor,
     components: [],
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
 /** The registry's default data of a type (sub-type), so every op validates. */
 const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
-  ({ ...actorDefaultData(appSceneRegistry, type, sub), ...extra }) as JsonObject;
+  ({ ...componentDefaultData(appSceneRegistry, type, sub), ...extra }) as JsonObject;
 const camAt = (eye: V3, target: V3): SceneFrameCamera => ({
   view: Array.from(invert(lookAtCameraToWorld(eye, target))),
   proj: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -1, 0, 0, -0.1, 0],
@@ -80,7 +80,7 @@ function setup() {
   const iph = ent('iph', roleSpec('iphoneCamera', undefined, data('iphoneCamera')));
   const cube = ent('cube', roleSpec('mesh', 'cube', data('mesh', 'cube')));
   const parent: Entity = {
-    ...ent('p', roleSpec('empty', undefined, data('empty'))),
+    ...ent('p', roleSpec('empty')),
     transform: { t: [2, 0, 0], r: rotQuat(0, Math.SQRT1_2, 0, Math.SQRT1_2), s: [1, 1, 1] },
   };
   const child = ent(

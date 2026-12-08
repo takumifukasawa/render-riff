@@ -56,7 +56,7 @@ const mirror = (scene: Scene, runtime: Scene = emptyScene(), revision = 1): Mirr
   revision,
   source: 'editor',
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
 
 describe('mesh instances (SC02)', () => {
   it('packs world matrix + linear colour per mesh entity, authored layer then runtime', () => {
@@ -82,6 +82,16 @@ describe('mesh instances (SC02)', () => {
     // runtime entity after the authored ones
     expect(at(2).slice(12, 15)).toEqual([5, 0, 0]);
     expect(MESH_INSTANCE_FLOATS).toBe(20);
+  });
+
+  it('V604: a mesh switched off (enabled: false) is not drawn', () => {
+    const m = createMeshInstances();
+    const off = withRole(
+      cube('off'),
+      roleSpec('mesh', 'cube', { color: [1, 1, 1], enabled: false }),
+    );
+    syncMeshInstances(m, mirror(scene(cube('a'), off, cube('b', [0, 1, 0]))));
+    expect(m.count).toBe(2);
   });
 
   it('rebuilds only when the revision changes; reuses the array while it fits', () => {

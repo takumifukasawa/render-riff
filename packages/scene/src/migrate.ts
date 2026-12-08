@@ -39,27 +39,158 @@
  * (`componentIdFor`; deterministic like the entity ids above, so a file reads the same each time).
  * An entity whose `components` is not a map is left alone (an array already is v5: the default
  * entities the earlier steps append; anything else: validation reports it).
+ *
+ * V604: version 5 -> version 6 (decision 0024 A / C, the actor becomes the primary component):
+ * each entity's actor `{type, sub, data}` becomes the FIRST component `{id, type, data}`, id
+ * `componentIdFor(type, taken)` (`c-<type>`, `c-<type>-2`, ... when taken). `sub` goes into
+ * `data.kind`: it overwrites a `kind` key only when the type is registered with kinds; a Missing
+ * type keeps its data as-is and gets the sub only when `kind` is free. `empty` becomes no
+ * component (its data, normally `{}`, is dropped). A Missing actor becomes a Missing component in
+ * the same place. Two registered primaries on one entity are refused by validation.
+ *
+ * V604 (decision 0024 C "Earlier steps"): the v1 -> v4 steps do not call `defaults.ts`; the
+ * default entities they append (Main Camera, iPhone / Orbit Camera, Post Process Volume) are the
+ * frozen v5-shaped copies below, so a later change to the defaults cannot change an old step.
  */
 import { isPlainObject } from './checks';
-import {
-  CAMERA_ACTOR,
-  DEFAULT_CAMERA_FAR,
-  DEFAULT_CAMERA_FOV,
-  DEFAULT_CAMERA_NEAR,
-  IPHONE_CAMERA_ACTOR,
-  VIRTUAL_CAMERA_ACTOR,
-} from './cameras';
-import {
-  defaultCameraData,
-  defaultCameraEntities,
-  defaultPostProcessEntity,
-  defaultVirtualCameraData,
-  DEFAULT_ENTITY_IDS,
-  IPHONE_SOURCE_ACTOR,
-} from './defaults';
 import { componentIdFor } from './components';
-import { POST_PROCESS_ACTOR, POST_PROCESS_ENTITY_ID } from './post-process';
+import { sceneRegistry } from './core';
+import { KIND_KEY, type SceneRegistry } from './registry';
 import { SCENE_VERSION } from './types';
+
+// --- frozen v5-shaped defaults of the v1 -> v4 steps (decision 0024 C) -------------------------
+
+const CAMERA_ACTOR = 'camera';
+const VIRTUAL_CAMERA_ACTOR = 'virtualCamera';
+const IPHONE_CAMERA_ACTOR = 'iphoneCamera';
+const IPHONE_SOURCE_ACTOR = 'iphoneSource';
+const POST_PROCESS_ACTOR = 'postProcess';
+const POST_PROCESS_ENTITY_ID = 'post-process';
+const V3_DEFAULT_IDS = { main: 'main-camera', iphone: 'iphone-camera', orbit: 'orbit-camera' };
+const V3_LENS = { fov: 40, near: 0.05, far: 100 } as const;
+
+const v3CameraData = (live: string | null = null) => ({ live, blend: 1, ...V3_LENS });
+const v3VirtualCameraData = (blendIn: number | null = null) => ({
+  enabled: true,
+  ...V3_LENS,
+  blendIn,
+});
+const v3Identity = () => ({ t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] });
+
+/** C401's default cameras as v2 -> v3 appended them (v5 shape: the component list). */
+function v3DefaultCameraEntities(ids: typeof V3_DEFAULT_IDS): Record<string, unknown>[] {
+  const root = (id: string, name: string, actor: unknown) => ({
+    id,
+    name,
+    parent: null,
+    transform: v3Identity(),
+    actor,
+    components: [] as unknown[],
+  });
+  return [
+    root(ids.main, 'Main Camera', { type: CAMERA_ACTOR, data: v3CameraData(ids.iphone) }),
+    root(ids.iphone, 'iPhone Camera', {
+      type: IPHONE_CAMERA_ACTOR,
+      data: { enabled: true, blendIn: 0.5 },
+    }),
+    {
+      ...root(ids.orbit, 'Orbit Camera', {
+        type: VIRTUAL_CAMERA_ACTOR,
+        data: v3VirtualCameraData(2),
+      }),
+      components: [
+        {
+          id: 'c-orbit',
+          type: 'orbit',
+          data: {
+            target: null,
+            distance: { param: 'camera.orbitDistance' },
+            yaw: { param: 'camera.orbitYaw' },
+            pitch: { param: 'camera.orbitPitch' },
+            lag: 0,
+          },
+        },
+      ],
+    },
+  ];
+}
+
+type V4PostField = { id: string; kind: 'bool' | 'float' | 'int' | 'enum' | 'color'; def: unknown };
+const V4_TONEMAP_MODES = ['aces', 'narkowicz', 'neutral', 'none'];
+/** P401's Post Process Volume fields as v3 -> v4 wrote them (id, kind, default). */
+const V4_POST_FIELDS: readonly V4PostField[] = [
+  ['bloom.enabled', 'bool', true],
+  ['bloom.threshold', 'float', 1],
+  ['bloom.knee', 'float', 0.5],
+  ['bloom.intensity', 'float', 1],
+  ['bloom.spread', 'float', 0.7],
+  ['bloom.tint', 'color', [1, 1, 1]],
+  ['bloom.levels', 'int', 7],
+  ['tonemap.mode', 'enum', 'aces'],
+  ['tonemap.exposure', 'float', 0],
+  ['grade.recolor.enabled', 'bool', false],
+  ['grade.recolor.amount', 'float', 1],
+  ['grade.recolor.dark', 'color', [0.02, 0.02, 0.08]],
+  ['grade.recolor.mid', 'color', [0.6, 0.15, 0.35]],
+  ['grade.recolor.light', 'color', [1, 0.9, 0.6]],
+  ['grade.blackout', 'float', 0],
+  ['grade.vignette.intensity', 'float', 0],
+  ['grade.vignette.smoothness', 'float', 0.6],
+  ['grade.ca.amount', 'float', 0],
+  ['grade.ca.radial', 'float', 1],
+  ['grade.lut.strength', 'float', 0],
+  ['grade.user0', 'float', 0],
+  ['grade.user1', 'float', 0],
+  ['grade.user2', 'float', 0],
+  ['grade.user3', 'float', 0],
+].map(([id, kind, def]) => ({ id, kind, def }) as V4PostField);
+
+function v4PostValueOk(f: V4PostField, v: unknown): boolean {
+  switch (f.kind) {
+    case 'bool':
+      return typeof v === 'boolean';
+    case 'float':
+      return typeof v === 'number' && Number.isFinite(v);
+    case 'int':
+      return typeof v === 'number' && Number.isInteger(v);
+    case 'enum':
+      return typeof v === 'string' && V4_TONEMAP_MODES.includes(v);
+    case 'color':
+      return (
+        Array.isArray(v) &&
+        v.length === 3 &&
+        v.every((x) => typeof x === 'number' && Number.isFinite(x))
+      );
+  }
+}
+
+/** P401's volume as v3 -> v4 appended it (v5 shape), holding `values` (by param id). */
+function v4PostProcessEntity(
+  id: string,
+  values: Readonly<Record<string, unknown>> = {},
+): Record<string, unknown> {
+  const data: Record<string, unknown> = { enabled: true };
+  const put = (path: string, v: unknown) => {
+    const keys = path.split('.');
+    let cur = data;
+    for (const k of keys.slice(0, -1)) {
+      if (!isPlainObject(cur[k])) cur[k] = {};
+      cur = cur[k] as Record<string, unknown>;
+    }
+    cur[keys[keys.length - 1]!] = clone(v);
+  };
+  for (const f of V4_POST_FIELDS) put(f.id, v4PostValueOk(f, values[f.id]) ? values[f.id] : f.def);
+  const lut = values['grade.lut.path'];
+  put('grade.lut.path', typeof lut === 'string' && lut.length <= 512 ? lut : '');
+  return {
+    id,
+    name: 'Post Process Volume',
+    parent: null,
+    transform: v3Identity(),
+    actor: { type: POST_PROCESS_ACTOR, data },
+    components: [],
+  };
+}
 
 /** What a migration may need from outside the file (all optional). */
 export type SceneMigrationInput = {
@@ -148,13 +279,13 @@ function cameraActorFromLegacy(c: unknown): Record<string, unknown> {
   const fov =
     typeof fovRad === 'number' && fovRad > 0 && fovRad < Math.PI
       ? (fovRad * 180) / Math.PI
-      : DEFAULT_CAMERA_FOV;
-  const near = finitePos(v['near'], DEFAULT_CAMERA_NEAR);
-  const farRaw = finitePos(v['far'], DEFAULT_CAMERA_FAR);
+      : V3_LENS.fov;
+  const near = finitePos(v['near'], V3_LENS.near);
+  const farRaw = finitePos(v['far'], V3_LENS.far);
   const lens = { fov, near, far: farRaw > near ? farRaw : near * 1000 };
   return v['role'] === 'scene'
-    ? { type: VIRTUAL_CAMERA_ACTOR, data: { ...defaultVirtualCameraData(), ...lens } }
-    : { type: CAMERA_ACTOR, data: { ...defaultCameraData(), ...lens } };
+    ? { type: VIRTUAL_CAMERA_ACTOR, data: { ...v3VirtualCameraData(), ...lens } }
+    : { type: CAMERA_ACTOR, data: { ...v3CameraData(), ...lens } };
 }
 
 const VIRTUAL_TYPES: ReadonlySet<string> = new Set([VIRTUAL_CAMERA_ACTOR, IPHONE_CAMERA_ACTOR]);
@@ -204,14 +335,14 @@ export function migrateSceneV2(raw: Record<string, unknown>): Record<string, unk
   const hasVirtual = out.some((e) => VIRTUAL_TYPES.has(actorTypeOf(e) as string));
   if (!hasCamera || !hasVirtual) {
     const ids = {
-      main: unique(DEFAULT_ENTITY_IDS.mainCamera),
-      iphone: unique(DEFAULT_ENTITY_IDS.iphoneCamera),
-      orbit: unique(DEFAULT_ENTITY_IDS.orbitCamera),
+      main: unique(V3_DEFAULT_IDS.main),
+      iphone: unique(V3_DEFAULT_IDS.iphone),
+      orbit: unique(V3_DEFAULT_IDS.orbit),
     };
-    const [main, iphone, orbit] = defaultCameraEntities(ids);
+    const [main, iphone, orbit] = v3DefaultCameraEntities(ids);
     if (!hasCamera)
       out.push(
-        hasVirtual ? { ...main!, actor: { type: CAMERA_ACTOR, data: defaultCameraData() } } : main,
+        hasVirtual ? { ...main!, actor: { type: CAMERA_ACTOR, data: v3CameraData() } } : main,
       );
     if (!hasVirtual) {
       out.push(iphone, orbit);
@@ -242,7 +373,7 @@ export function migrateSceneV3(
   return {
     ...raw,
     version: 4,
-    entities: [...entities, defaultPostProcessEntity(id, input.postValues)],
+    entities: [...entities, v4PostProcessEntity(id, input.postValues)],
   };
 }
 
@@ -264,21 +395,58 @@ export function migrateSceneV4(raw: Record<string, unknown>): Record<string, unk
   return { ...raw, version: 5, entities: out };
 }
 
-/** `raw` brought to `SCENE_VERSION` (unchanged when it is already), or why it cannot be. */
-export function migrateScene(raw: unknown, input: SceneMigrationInput = {}): SceneMigration {
+/** One v5 entity -> its v6 entity (the actor becomes the first component; see the header). */
+function migrateEntityV5(e: unknown, registry: SceneRegistry): unknown {
+  if (!isPlainObject(e) || !('actor' in e)) return e; // validation reports it
+  const { actor, ...rest } = e;
+  if (!Array.isArray(e['components'])) return e;
+  if (!isPlainObject(actor) || typeof actor['type'] !== 'string') return e;
+  const list = clone(e['components']) as unknown[];
+  const type = actor['type'];
+  if (type === 'empty') return { ...clone(rest), components: list };
+  const data: Record<string, unknown> = isPlainObject(actor['data']) ? clone(actor['data']) : {};
+  const sub = actor['sub'];
+  if (sub !== undefined) {
+    const kinded = (registry.components.get(type)?.kinds.length ?? 0) > 0;
+    if (kinded || !(KIND_KEY in data)) data[KIND_KEY] = sub;
+  }
+  const taken = (id: string) => list.some((c) => isPlainObject(c) && c['id'] === id);
+  return { ...clone(rest), components: [{ id: componentIdFor(type, taken), type, data }, ...list] };
+}
+
+/** v5 scene -> v6 scene: the actor becomes the primary component (see the header). */
+export function migrateSceneV5(
+  raw: Record<string, unknown>,
+  registry: SceneRegistry = sceneRegistry,
+): Record<string, unknown> {
+  const entities = raw['entities'];
+  if (!Array.isArray(entities)) return { ...raw, version: 6 };
+  return { ...raw, version: 6, entities: entities.map((e) => migrateEntityV5(e, registry)) };
+}
+
+/**
+ * `raw` brought to `SCENE_VERSION` (unchanged when it is already), or why it cannot be.
+ * `registry`: the types this build knows (v5 -> v6 puts a sub into `kind` by them).
+ */
+export function migrateScene(
+  raw: unknown,
+  input: SceneMigrationInput = {},
+  registry: SceneRegistry = sceneRegistry,
+): SceneMigration {
   if (!isPlainObject(raw)) return { ok: false, problem: 'scene is not an object' };
   const from = raw['version'];
   if (from === SCENE_VERSION) return { ok: true, scene: raw, from };
-  const to5 = (s: Record<string, unknown>) => migrateSceneV4(s);
+  const to6 = (s: Record<string, unknown>) => migrateSceneV5(migrateSceneV4(s), registry);
+  if (from === 5) return { ok: true, scene: migrateSceneV5(raw, registry), from };
   if (from === 1)
     return {
       ok: true,
-      scene: to5(migrateSceneV3(migrateSceneV2(migrateSceneV1(raw)), input)),
+      scene: to6(migrateSceneV3(migrateSceneV2(migrateSceneV1(raw)), input)),
       from,
     };
-  if (from === 2) return { ok: true, scene: to5(migrateSceneV3(migrateSceneV2(raw), input)), from };
-  if (from === 3) return { ok: true, scene: to5(migrateSceneV3(raw, input)), from };
-  if (from === 4) return { ok: true, scene: to5(raw), from };
+  if (from === 2) return { ok: true, scene: to6(migrateSceneV3(migrateSceneV2(raw), input)), from };
+  if (from === 3) return { ok: true, scene: to6(migrateSceneV3(raw, input)), from };
+  if (from === 4) return { ok: true, scene: to6(raw), from };
   if (typeof from === 'number' && from > SCENE_VERSION)
     return {
       ok: false,

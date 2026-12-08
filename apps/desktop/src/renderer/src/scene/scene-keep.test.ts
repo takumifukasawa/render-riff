@@ -31,7 +31,7 @@ const ent = (id: string, x = 0): Entity =>
     data: { color: [1, 1, 1] },
     components: [],
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
 const setX = (id: string, x: number): SceneOp => ({
   op: 'set',
   id,
@@ -136,15 +136,15 @@ describe('Keep after Stop (SA07)', () => {
 describe('keepFieldsOf (RV02: what the output unthrottles)', () => {
   it('names driven fields, structural prefixes (trailing dot) and resolves a component index', () => {
     const sc = {
-      version: 5,
+      version: 6,
       entities: [{ ...ent('a'), components: [{ id: 'sp', type: 'spin', data: { speed: 1 } }] }],
     } as Scene;
     const f = (path: (string | number)[]) => keepFieldsOf([{ id: 'a', path }], sc);
     expect(f(['transform', 't'])).toEqual([{ id: 'a', field: 'transform.t' }]);
     expect(f(['transform', 't', 1])).toEqual([{ id: 'a', field: 'transform.t' }]);
     expect(f(['transform'])).toEqual([{ id: 'a', field: 'transform.' }]);
-    expect(f(['actor'])).toEqual([{ id: 'a', field: 'actor.' }]);
-    expect(f(rolePathOf('mesh'))).toEqual([{ id: 'a', field: 'actor.data.' }]);
+    expect(f(['actor'])).toEqual([]); // V604: no `actor` (the role is a component)
+    expect(f(rolePathOf('mesh'))).toEqual([{ id: 'a', field: 'components.c-mesh.data.' }]);
     expect(f(['components'])).toEqual([{ id: 'a', field: 'components.' }]);
     expect(f(['components', 'sp'])).toEqual([{ id: 'a', field: 'components.sp.' }]);
     expect(f(['components', 'sp', 'data'])).toEqual([{ id: 'a', field: 'components.sp.data.' }]);
@@ -155,9 +155,11 @@ describe('keepFieldsOf (RV02: what the output unthrottles)', () => {
     expect(f(['name'])).toEqual([]);
     // SB07: nested data: a leaf or a group (the group's driven fields lie under it)
     expect(f(rolePathOf('postProcess', 'bloom', 'intensity'))).toEqual([
-      { id: 'a', field: 'actor.data.bloom.intensity' },
+      { id: 'a', field: 'components.c-postProcess.data.bloom.intensity' },
     ]);
-    expect(f(rolePathOf('postProcess', 'bloom'))).toEqual([{ id: 'a', field: 'actor.data.bloom' }]);
+    expect(f(rolePathOf('postProcess', 'bloom'))).toEqual([
+      { id: 'a', field: 'components.c-postProcess.data.bloom' },
+    ]);
     expect(f(['components', 'sp', 'data', 'cfg', 'size'])).toEqual([
       { id: 'a', field: 'components.sp.data.cfg.size' },
     ]);

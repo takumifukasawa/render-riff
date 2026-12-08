@@ -4,12 +4,13 @@
  * Entity shape, and what renders is `effective(authored, patch)`. The same function serves the
  * renderer, the API and X1 players. Stop / Restart drop the patch (the runner clears it).
  *
- * - Patch: entity id -> `{ transform?: {t?, r?, s?}, actor?: {data?: {<key>: value}},
- *   components?: {<component id>: {data: {<key>: value}}} }` (plain JSON). SA05c: component
- *   props (a component item's data keys) can be overridden too (one component driving another).
- * - Fields: `transform.t` / `transform.r` / `transform.s` / `actor.data.<key>` /
- *   `components.<component id>.data.<key>` (SA05c). SB07: a data field may be nested to any
- *   depth (`actor.data.bloom.intensity`, `components.<id>.data.<key>.<sub>`): the field name is
+ * - Patch: entity id -> `{ transform?: {t?, r?, s?}, components?: {<component id>: {data:
+ *   {<key>: value}}} }` (plain JSON). SA05c: component props (a component item's data keys) can
+ *   be overridden (one component driving another). V604 (decision 0024 A): the role is the
+ *   primary component, so its data is a component's too; an `actor` path / patch is refused.
+ * - Fields: `transform.t` / `transform.r` / `transform.s` / `components.<component id>.data.<key>`
+ *   (SA05c). SB07: a data field may be nested to any depth
+ *   (`components.<id>.data.bloom.intensity`): the field name is
  *   the scene path joined with dots (data keys never contain a dot). The patch's data mirrors the
  *   nesting (`{bloom: {intensity: 2}}`) and holds LEAVES only (a plain object that is not a
  *   `{param}` binding is a group); `effective` merges groups key by key. Whether a path is a
@@ -39,13 +40,13 @@ import {
   isPlainObject,
   RESERVED_IDS,
 } from './checks';
-import type { SceneRegistry } from './registry';
+import { componentDataProblem, KIND_KEY, type SceneRegistry } from './registry';
+import { ACTOR_GONE } from './validate';
 import type { ComponentItem, Entity, JsonObject, Quat, Scene, Transform, Vec3 } from './types';
 
 /** One entity's overridden fields (a sparse Entity). */
 export type EntityPatch = {
   transform?: Partial<Transform>;
-  actor?: { data?: JsonObject };
   /** SA05c: component id -> its overridden data keys. */
   components?: { [componentId: string]: { data: JsonObject } };
 };
@@ -54,12 +55,11 @@ export type OverridePatch = { [id: string]: EntityPatch };
 
 /**
  * Where a script writes. `['transform']` = t, r and s at once. SB07: data paths may go deeper
- * than one key (`['actor', 'data', 'bloom', 'intensity']`).
+ * than one key (`['components', <id>, 'data', 'bloom', 'intensity']`).
  */
 export type OverridePath =
   | readonly ['transform']
   | readonly ['transform', 't' | 'r' | 's']
-  | readonly ['actor', 'data', string, ...string[]]
   | readonly ['components', string, 'data', string, ...string[]];
 
 /**
@@ -130,12 +130,10 @@ export function mergeOverrideData(authored: JsonObject, patch: JsonObject): Json
 
 function applyEntityPatch(e: Entity, p: EntityPatch): Entity {
   const t = p.transform;
-  const d = p.actor?.data;
   const c = p.components;
   return {
     ...e,
     transform: t ? { ...e.transform, ...t } : e.transform,
-    actor: d ? { ...e.actor, data: mergeOverrideData(e.actor.data, d) } : e.actor,
     components: c
       ? e.components.map((item) =>
           hasOwn(c, item.id)
@@ -155,15 +153,13 @@ const isDataKey = (k: unknown): k is string =>
   typeof k === 'string' && k.length > 0 && !k.includes('.') && !RESERVED_IDS.has(k);
 
 /**
- * SB07: the override field a scene path names (`transform.t|r|s`, `actor.data.<key>...`,
+ * SB07: the override field a scene path names (`transform.t|r|s`,
  * `components.<component id>.data.<key>...`: the path joined with dots), or null (a path no
  * script field is: a tuple element, a whole data object, a component addressed by index).
  */
 export function overrideFieldOfPath(path: readonly (string | number)[]): string | null {
   if (path[0] === 'transform')
     return path.length === 2 && isTransformKey(path[1]) ? `transform.${path[1]}` : null;
-  if (path[0] === 'actor' && path[1] === 'data' && path.length >= 3)
-    return path.slice(2).every(isDataKey) ? path.join('.') : null;
   if (path[0] === 'components' && path[2] === 'data' && path.length >= 4 && isId(path[1]))
     return path.slice(3).every(isDataKey) ? path.join('.') : null;
   return null;
@@ -215,19 +211,8 @@ export function writeOverride(
     setTransform(o, owner, id, path[1], value as number[]);
     return;
   }
-  if (path[0] === 'actor' && path[1] === 'data' && path.length >= 3) {
-    const keys = dataKeys(path, 2);
-    const leaves = dataLeaves('actor.data', entity.actor.data, keys, value);
-    const current = o.patch[id]?.actor?.data ?? {};
-    const def = registry.actors.get(entity.actor.type);
-    const merged = mergeOverrideData(entity.actor.data, withLeaves(current, leaves));
-    const problem = def?.validate?.(merged, entity.actor.sub);
-    if (problem) throw overrideWriteError(`${['actor', 'data', ...keys].join('.')}: ${problem}`);
-    const p = (o.patch[id] ??= {});
-    const data = ((p.actor ??= {}).data ??= {});
-    commitLeaves(o, owner, id, 'actor.data', data, leaves);
-    return;
-  }
+  if ((path[0] as string) === 'actor')
+    throw overrideWriteError(`path ${JSON.stringify(path)}: ${ACTOR_GONE}`);
   if (
     path[0] === 'components' &&
     path[2] === 'data' &&
@@ -238,9 +223,16 @@ export function writeOverride(
     const keys = dataKeys(path, 3);
     const item = entity.components.find((c) => c.id === cid);
     if (!item) throw overrideWriteError(`${id} has no component ${cid}`);
-    if (keys[0] === 'enabled')
+    const def = registry.components.get(item.type);
+    // decision 0024 Open 3: scripts may switch a non-script component on / off (Play only: the
+    // patch); a script component's own `enabled` stays the editor's (onEnable / onDisable, later)
+    if (keys[0] === 'enabled' && (check || !def || def.props !== undefined))
       throw overrideWriteError(
-        `${componentField(cid, 'enabled')}: scripts cannot enable / disable a component (data.enabled is the editor's)`,
+        `${componentField(cid, 'enabled')}: scripts cannot enable / disable a script component (its data.enabled is the editor's)`,
+      );
+    if (keys[0] === KIND_KEY && def && def.kinds.length > 0)
+      throw overrideWriteError(
+        `${componentField(cid, KIND_KEY)}: scripts cannot switch the kind (it replaces the whole component data)`,
       );
     const base = `components.${cid}.data`;
     // SA05c: a script component's props are checked against their schema (one level: no prop
@@ -250,10 +242,13 @@ export function writeOverride(
         ? [{ keys, value: check(keys[0]!, value, item) }]
         : dataLeaves(base, item.data, keys, value);
     const current = o.patch[id]?.components?.[cid]?.data ?? {};
-    if (!check) {
+    if (!check && def) {
       const merged = mergeOverrideData(item.data, withLeaves(current, leaves));
-      const problem = registry.components.get(item.type)?.validate?.(merged);
-      if (problem) throw overrideWriteError(`${[base, ...keys].join('.')}: ${problem}`);
+      const problem = componentDataProblem(def, merged);
+      if (problem)
+        throw overrideWriteError(
+          `${[base, ...keys].join('.')}: ${problem.slice(problem.indexOf('.') + 1)}`,
+        );
     }
     const comps = ((o.patch[id] ??= {}).components ??= {});
     const data = (comps[cid] ??= { data: {} }).data;
@@ -261,7 +256,7 @@ export function writeOverride(
     return;
   }
   throw overrideWriteError(
-    `path ${JSON.stringify(path)}: only ['transform'], ['transform', 't' | 'r' | 's'], ['actor', 'data', <key>, ...] and ['components', <component id>, 'data', <key>, ...] can be written`,
+    `path ${JSON.stringify(path)}: only ['transform'], ['transform', 't' | 'r' | 's'] and ['components', <component id>, 'data', <key>, ...] can be written`,
   );
 }
 
@@ -453,12 +448,6 @@ function removeField(o: Overrides, id: string, field: string): boolean {
       removed = true;
       if (Object.keys(p.transform).length === 0) delete p.transform;
     }
-  } else if (path[0] === 'actor') {
-    const data = p.actor?.data;
-    if (data && deleteLeaf(data, path.slice(2))) {
-      removed = true;
-      if (Object.keys(data).length === 0) delete p.actor;
-    }
   } else if (p.components) {
     const cid = path[1]!;
     const data = hasOwn(p.components, cid) ? p.components[cid]!.data : undefined;
@@ -468,7 +457,7 @@ function removeField(o: Overrides, id: string, field: string): boolean {
       if (Object.keys(p.components).length === 0) delete p.components;
     }
   }
-  if (!p.transform && !p.actor && !p.components) delete o.patch[id];
+  if (!p.transform && !p.components) delete o.patch[id];
   return removed;
 }
 
@@ -520,7 +509,7 @@ export function pruneOverrides(
         changed = true;
       }
       if (Object.keys(p.components).length === 0) delete p.components;
-      if (!p.transform && !p.actor && !p.components) delete o.patch[id];
+      if (!p.transform && !p.components) delete o.patch[id];
     }
   }
   for (const k of [...o.owners.keys()])
@@ -551,7 +540,6 @@ export function patchFields(patch: OverridePatch): { id: string; fields: string[
         ...TRANSFORM_KEYS.filter((k) => p.transform && k in p.transform).map(
           (k) => `transform.${k}`,
         ),
-        ...leafFields('actor.data.', p.actor?.data ?? {}),
         ...Object.keys(p.components ?? {})
           .sort()
           .flatMap((cid) => leafFields(`components.${cid}.data.`, p.components![cid]!.data)),
@@ -565,8 +553,8 @@ export const MAX_PATCH_ENTITIES = 10_000;
 
 /**
  * SA04b: a patch off the port (untrusted, e.g. sent with a Scene view frame): a well-formed copy
- * (ids, `transform.t|r|s` finite tuples, `actor.data` / SA05c `components.<id>.data` plain JSON
- * values), or null.
+ * (ids, `transform.t|r|s` finite tuples, SA05c `components.<id>.data` plain JSON values), or
+ * null. V604: an `actor` entry (the v5 form) makes it null.
  */
 export function readOverridePatch(v: unknown): OverridePatch | null {
   if (!isPlainObject(v)) return null;
@@ -576,8 +564,7 @@ export function readOverridePatch(v: unknown): OverridePatch | null {
   for (const id of ids) {
     const p = v[id];
     if (!isId(id) || !isPlainObject(p)) return null;
-    if (Object.keys(p).some((k) => k !== 'transform' && k !== 'actor' && k !== 'components'))
-      return null;
+    if (Object.keys(p).some((k) => k !== 'transform' && k !== 'components')) return null;
     const e: EntityPatch = {};
     if (p['transform'] !== undefined) {
       const t = p['transform'];
@@ -588,15 +575,6 @@ export function readOverridePatch(v: unknown): OverridePatch | null {
         (tr as Record<TransformKey, Vec3 | Quat>)[k] = (t[k] as number[]).slice() as Vec3 | Quat;
       }
       e.transform = tr;
-    }
-    if (p['actor'] !== undefined) {
-      const a = p['actor'];
-      if (!isPlainObject(a) || Object.keys(a).some((k) => k !== 'data')) return null;
-      const d = a['data'];
-      if (d !== undefined) {
-        if (!isPlainObject(d) || !isJson(d)) return null;
-        e.actor = { data: JSON.parse(JSON.stringify(d)) as JsonObject };
-      } else e.actor = {};
     }
     if (p['components'] !== undefined) {
       const c = p['components'];

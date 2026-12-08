@@ -9,7 +9,8 @@
  * deterministic key order; `serializeSceneFile`); envelope 2 files read as they are (valid JSON of the
  * same shape) and are rewritten as 3 by the next save. A401:
  * both are 2 (actors, decision 0015); C401: the state is 3 (cameras), the envelope stays 2; P401:
- * the state is 4 (Post Process Volume); SA01: the state is 5 (component list). Older
+ * the state is 4 (Post Process Volume); SA01: the state is 5 (component list); V604: the state is
+ * 6 (no actor: the role is the primary component, decision 0024). Older
  * states (envelope 1 + scene 1, scene 2) are read and migrated (`readScene`, `migratedFrom`) and
  * written back as the current version by the next save. A file of a
  * newer envelope / scene version, a foreign / corrupt file or a scene that does not validate is a
@@ -50,16 +51,18 @@ export function sceneFileName(name: string): string {
 const KEY_ORDER: Record<string, readonly string[]> = {
   envelope: ['kind', 'version', 'scene'],
   scene: ['version', 'entities'],
-  entity: ['id', 'name', 'parent', 'transform', 'actor', 'components', 'source'],
+  entity: ['id', 'name', 'parent', 'transform', 'components', 'source'],
   transform: ['t', 'r', 's'],
   component: ['id', 'type', 'data'],
-  actor: ['type', 'sub', 'data'],
+  // V604: a component's kind and on / off flag first (the rest of its data sorted)
+  data: ['kind', 'enabled'],
 };
 /** The layout role of a child, by parent role + key (`[]` = every element of the array). */
 const CHILD_ROLE: Record<string, Record<string, string>> = {
   envelope: { scene: 'scene' },
   scene: { entities: 'entity' },
-  entity: { transform: 'transform', actor: 'actor', components: 'component' },
+  entity: { transform: 'transform', components: 'component' },
+  component: { data: 'data' },
 };
 
 const isNumberArray = (v: unknown[]): v is number[] => v.every((x) => typeof x === 'number');
@@ -124,7 +127,6 @@ export function problemPath(raw: unknown, problem: string): string {
   const at = `$.scene.entities[${i}]`;
   const e = entities[i] as Record<string, unknown>;
   const rest = m[2]!;
-  const actorType = isPlainObject(e['actor']) ? e['actor']['type'] : undefined;
   const comps: unknown[] = Array.isArray(e['components']) ? e['components'] : [];
   const compAt = (key: 'type' | 'id', v: string | undefined): number =>
     comps.findIndex((c) => isPlainObject(c) && c[key] === v);
@@ -132,14 +134,13 @@ export function problemPath(raw: unknown, problem: string): string {
   if (!head) return at;
   const [, a, b] = head;
   if (a === 'transform') return b ? `${at}.transform.${b}` : `${at}.transform`;
-  if (a === 'actor') return b ? `${at}.actor.${b}` : `${at}.actor`;
+  if (a === 'actor') return `${at}.actor`; // V604: the v5 field (refused with the new form)
   if (a === 'name' || a === 'parent' || a === 'source' || a === 'id') return `${at}.${a}`;
   if (a === 'components') return `${at}.components`;
   const byType = compAt('type', a);
   if (byType >= 0) return `${at}.components[${byType}]${b ? `.data.${b}` : ''}`;
   const byId = compAt('id', a);
   if (byId >= 0) return `${at}.components[${byId}]`;
-  if (a !== undefined && a === actorType) return `${at}.actor.data${b ? `.${b}` : ''}`;
   return at;
 }
 

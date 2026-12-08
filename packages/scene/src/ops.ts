@@ -13,10 +13,11 @@
  * order), so positions are final indices in `scene.entities`.
  */
 import { sceneRegistry } from './core';
-import { isMissingActor, type SceneRegistry } from './registry';
-import { roleOf } from './role';
+import { KIND_KEY, type SceneRegistry } from './registry';
+import { primaryComponent } from './role';
 import type { Entity, Scene } from './types';
 import {
+  ACTOR_GONE,
   entitiesProblem,
   entityProblem,
   isJson,
@@ -178,10 +179,12 @@ function setIn(node: unknown, path: ScenePath, i: number, value: unknown): unkno
 }
 
 /**
- * A401 (decision 0015 "Unknown types"): a Missing actor (type not registered) is only renamed
- * (`set ['name']`), reparented or removed; a Missing component is only removed or put back whole
- * (`set ['components', <id>]`, or the whole list as undo of its removal does), never edited
- * inside (but for its `data.enabled` flag, SA05b); and no set turns a known actor into a Missing one.
+ * A401 / V604 (decisions 0015 "Unknown types", 0024 A "Missing types"): a Missing component (type
+ * not registered) is only removed or put back whole (`set ['components', <id>]`, or the whole list
+ * as undo of its removal does), never edited inside (but for its `data.enabled` flag, SA05b); and
+ * a primary component is not added to an entity that holds a Missing one (the extension may load
+ * later and the entity would have two roles). V604 "Kinds": a component's `kind` is never written
+ * alone (switching the kind replaces the whole data: each kind has its own required keys).
  */
 function missingProblem(
   before: Entity,
@@ -189,16 +192,22 @@ function missingProblem(
   path: ScenePath,
   registry: SceneRegistry,
 ): string | null {
-  if (isMissingActor(registry, before)) {
-    const role = roleOf(before, registry);
-    return path.length === 1 && path[0] === 'name'
-      ? null
-      : `${before.id} is a Missing actor (${role.kind === 'missing' ? role.type : 'empty'}, type not loaded): only rename, reparent and delete`;
-  }
-  if (!isPlainObject(next.actor)) return null; // entityProblem reports it
-  if (!registry.actors.has(next.actor.type))
-    return `actor type ${String(next.actor.type)} is not registered`;
   if (path[0] !== 'components') return null;
+  if (
+    Array.isArray(next.components) &&
+    Array.isArray(before.components) &&
+    next.components.every((c) => isPlainObject(c))
+  ) {
+    // the primary comes or goes (the undo of a removal too, so a remove is refused as well)
+    const had = primaryComponent(before, registry) !== undefined;
+    const has = primaryComponent(next, registry) !== undefined;
+    const missingType =
+      had !== has
+        ? (has ? next : before).components.find((c) => !registry.components.has(c.type))?.type
+        : undefined;
+    if (missingType !== undefined)
+      return `${before.id} has a Missing component ${missingType} (type not loaded): remove it before ${has ? 'adding' : 'removing'} a primary component`;
+  }
   const missing = (c: unknown): string | null =>
     isPlainObject(c) && typeof c['type'] === 'string' && !registry.components.has(c['type'])
       ? c['type']
@@ -207,6 +216,12 @@ function missingProblem(
   if (path.length > 2) {
     const key = path[1]!;
     const item = typeof key === 'string' ? prevList[itemIndex(prevList, key)] : prevList[key];
+    const kinded =
+      isPlainObject(item) &&
+      typeof item['type'] === 'string' &&
+      (registry.components.get(item['type'])?.kinds.length ?? 0) > 0;
+    if (kinded && path.length === 4 && path[2] === 'data' && path[3] === KIND_KEY)
+      return `${String(key)}.data.kind cannot be written alone: switching the kind replaces the whole component data (set components.${String(key)}.data)`;
     const type = missing(item);
     // SA05b: `data.enabled` is generic to every component (a boolean, or removed: the undo), so a Missing one is
     // switched on / off too (the runner still runs a script the editor does not know)
@@ -263,6 +278,7 @@ function applySet(
   if (!Array.isArray(path) || path.length === 0) fail('set: empty path');
   if (path[0] === 'id' || path[0] === 'parent')
     fail(`set: ${String(path[0])} cannot be set (reparent moves an entity)`);
+  if (path[0] === 'actor') fail(`set ${path.join('.')}: ${ACTOR_GONE}`);
   const i = indexOfEntity(scene, id);
   const before = scene.entities[i]!;
   const prev = getIn(before, path);

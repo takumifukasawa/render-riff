@@ -36,14 +36,14 @@ export const projectModule = defineModule({
 });
 
 export const exampleScene: Scene = {
-  version: 5,
+  version: 6,
   entities: [
     {
       id: 'rig',
       name: 'Rig',
       parent: null,
       transform: { t: [0, 1, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: { type: 'empty', data: {} },
+      // an Empty: no primary component (a group / pivot)
       components: [],
     },
     {
@@ -51,8 +51,8 @@ export const exampleScene: Scene = {
       name: 'Cube',
       parent: 'rig',
       transform: { t: [2, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [1, 0.5, 0.2] } },
-      components: [],
+      // the role is the primary component (scene version 6): a Mesh of kind cube
+      components: [{ id: 'c-mesh', type: 'mesh', data: { kind: 'cube', color: [1, 0.5, 0.2] } }],
     },
   ],
 };

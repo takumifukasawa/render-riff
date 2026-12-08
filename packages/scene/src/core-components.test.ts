@@ -19,18 +19,19 @@ import {
   type JsonObject,
   type Scene,
 } from './index';
-import { roleSpec, rot, rotQuat } from './test-builders';
+import { roleSpec, rot, rotQuat, testEntity, type RoleSpec } from './test-builders';
 
-const ent = (id: string, o: Partial<Entity> = {}): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
-  actor: roleSpec('virtualCamera', undefined, { enabled: true }),
-  components: [],
-  ...o,
-});
-const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
+const ent = (id: string, o: Partial<Entity> & { role?: RoleSpec } = {}): Entity => {
+  const { role, ...rest } = o;
+  const e = testEntity({
+    id,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: role ?? roleSpec('virtualCamera', undefined, { enabled: true }),
+    components: rest.components ?? [],
+  });
+  return { ...e, ...rest, components: e.components };
+};
+const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
 const orbit = (o: JsonObject = {}) =>
   componentList([
     'orbit',
@@ -150,7 +151,7 @@ describe('Orbit', () => {
     const s = frame(
       scene(
         ent('ph', {
-          actor: roleSpec('iphoneCamera', undefined, { enabled: true }),
+          role: roleSpec('iphoneCamera', undefined, { enabled: true }),
           components: orbit(),
         }),
       ),
@@ -194,7 +195,7 @@ describe('Follow', () => {
     const { frame } = play({}, (id) => (id === 'ph' ? phone : null));
     const s = frame(
       scene(
-        ent('ph', { actor: roleSpec('iphoneCamera', undefined, { enabled: true }) }),
+        ent('ph', { role: roleSpec('iphoneCamera', undefined, { enabled: true }) }),
         ent('f', {
           transform: { t: [0, 0, 1], r: rot(), s: [1, 1, 1] },
           components: follow('ph'),

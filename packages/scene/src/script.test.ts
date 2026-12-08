@@ -98,10 +98,11 @@ const Accessor = defineComponent({
     // ref props: the entity view / the component
     expectTypeOf(self.props.other).toEqualTypeOf<EntityView | null>();
     expectTypeOf(self.props.spinner).toEqualTypeOf<ComponentHandle<typeof Spin.props> | null>();
-    // writes: whole tuples, the whole transform, actor data keys
+    // writes: whole tuples, the whole transform (V604: no actor; the primary via getComponent)
     self.entity.transform.t = [0, 1, 0];
     self.entity.transform = { t: [0, 0, 0], r: rot(), s: [1, 1, 1] };
-    self.entity.actor.data['intensity'] = 2;
+    // @ts-expect-error V604: the view has no actor (the role is the primary component)
+    expectTypeOf(self.entity.actor).toBeUnknown();
     // @ts-expect-error a position is 3 numbers
     self.entity.transform.t = [0, 1];
     // @ts-expect-error the id is not writable

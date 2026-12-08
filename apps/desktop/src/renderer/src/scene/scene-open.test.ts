@@ -14,7 +14,7 @@ import {
 
 const loaded = (name: string): SceneLoadResult => ({
   name,
-  scene: { version: 5, entities: [] },
+  scene: { version: 6, entities: [] },
   origin: 'file',
 });
 

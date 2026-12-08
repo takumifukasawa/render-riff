@@ -18,7 +18,7 @@ const Spin = defineComponent({
   props: { speed: prop.number({ default: 1, max: 5 }) },
 });
 const scene = (speed: unknown): Scene => ({
-  version: 5,
+  version: 6,
   entities: [
     testEntity({
       id: 'e1',
@@ -32,7 +32,7 @@ const scene = (speed: unknown): Scene => ({
     }),
   ],
 });
-const empty: Scene = { version: 5, entities: [] };
+const empty: Scene = { version: 6, entities: [] };
 
 afterEach(() => void syncProjectComponentTypes(appSceneRegistry, []));
 
@@ -43,8 +43,8 @@ describe('scene mirror with a misfit project value (SB03b)', () => {
     expect(snapshotSceneMirror(m, { name: 'main', seq: 1, scene: scene(9), runtime: empty })).toBe(
       true,
     );
-    expect(m.scene.entities[0]!.components[0]!.data).toEqual({ speed: 1 });
-    const id = m.scene.entities[0]!.components[0]!.id;
+    expect(m.scene.entities[0]!.components.at(-1)!.data).toEqual({ speed: 1 });
+    const id = m.scene.entities[0]!.components.at(-1)!.id;
     const op = {
       op: 'set' as const,
       id: 'e1',

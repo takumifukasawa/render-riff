@@ -20,7 +20,7 @@ import {
 } from './gizmo-scene';
 import { roleSpec, rot, rotQuat, testEntity, withRole } from '@render-riff/scene/src/test-builders';
 
-const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
 const down = (x: number, z: number): Ray => ({ o: [x, 10, z], d: [0, -1, 0] });
 const q = Math.SQRT1_2;
 

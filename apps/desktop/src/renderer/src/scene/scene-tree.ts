@@ -5,12 +5,12 @@
  * (cycles refused). No DOM, no store: `scene-edits.ts` applies these through the scene store.
  */
 import {
-  actorIcon,
-  actorLabel,
+  roleIcon,
+  roleLabel,
   buildIndex,
   DEFAULT_ENTITY_IDS,
   findPreset,
-  isMissingActor,
+  isMissingRole,
   presetEntity,
   subtreeIds,
   type AddPreset,
@@ -64,9 +64,9 @@ function layerRows(
     out.push({
       id: e.id,
       name: e.name,
-      icon: actorIcon(registry, e),
-      typeLabel: actorLabel(registry, e),
-      missing: isMissingActor(registry, e),
+      icon: roleIcon(registry, e),
+      typeLabel: roleLabel(registry, e),
+      missing: isMissingRole(registry, e),
       depth,
       parent: e.parent,
       layer,

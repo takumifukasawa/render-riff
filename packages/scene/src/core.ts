@@ -3,7 +3,8 @@
  * registered into the app-wide `sceneRegistry`. Each type's data is checked here (R411: every
  * field a renderer reads; extra keys stay allowed as plain JSON). C401: Camera / Virtual Camera
  * and the Orbit / Follow components (cameras.ts); A402: Light Spot is added to the Light type through
- * `registerActorSubType`.
+ * `registerComponentKind`. V604 (decision 0024 A): the v5 actor types are component types marked
+ * `primary` (the Empty is no type: an entity without a primary component).
  */
 import { finiteTuple, isAnimatableNumber, isId, optionalBool } from './checks';
 import {
@@ -28,10 +29,10 @@ import { componentList } from './components';
 import { registerPostProcessType } from './post-process';
 import {
   createSceneRegistry,
-  registerActorSubType,
-  registerActorType,
+  registerComponentKind,
   registerAddPreset,
   registerComponentType,
+  sceneRegistry,
   type SceneRegistry,
 } from './registry';
 import { DEFAULT_SDF_MAP_FILE, isSdfMapFile, type JsonObject } from './types';
@@ -111,23 +112,20 @@ const RESOLUTIONS: ReadonlySet<unknown> = new Set(['720p', '1080p', '4K', 'nativ
 
 /** Registers the core types and presets into `r`. */
 export function registerCoreTypes(r: SceneRegistry): void {
-  registerActorType(r, {
-    id: 'empty',
-    label: 'Empty',
-    icon: 'empty',
-    owner: 'core',
-    defaultData: () => ({}),
-  });
-  registerActorType(r, {
+  registerComponentType(r, {
+    primary: true,
+    addable: true,
     id: 'mesh',
     label: 'Mesh',
     icon: 'mesh',
     owner: 'core',
-    subTypes: [{ id: 'cube', label: 'Cube', icon: 'cube' }],
+    kinds: [{ id: 'cube', label: 'Cube', icon: 'cube' }],
     defaultData: () => ({ color: [...DEFAULT_CUBE_COLOR] }),
     validate: color3,
   });
-  registerActorType(r, {
+  registerComponentType(r, {
+    primary: true,
+    addable: true,
     id: 'sdf',
     label: 'SDF Object',
     icon: 'sdf',
@@ -145,12 +143,14 @@ export function registerCoreTypes(r: SceneRegistry): void {
       return color3(d) ?? enabledProblem(d);
     },
   });
-  registerActorType(r, {
+  registerComponentType(r, {
+    primary: true,
+    addable: true,
     id: 'light',
     label: 'Light',
     icon: 'light',
     owner: 'core',
-    subTypes: [
+    kinds: [
       {
         id: 'directional',
         label: 'Directional',
@@ -174,19 +174,19 @@ export function registerCoreTypes(r: SceneRegistry): void {
     ],
     defaultData: () => ({ color: [1, 1, 1], intensity: 1 }),
     // R411: colour / intensity are read by the output's light packing every frame
-    validate: (d, sub) => {
+    validate: (d, kind) => {
       const c = color3(d);
       if (c) return c;
       if (!isAnimatableNumber(d['intensity']))
         return 'intensity must be a finite number or {param: "<ns>.<id>"}';
       if (!optionalBool(d, 'castShadows')) return 'castShadows must be a boolean';
-      if (sub === 'point') return pointProblem(d);
-      return sub === 'spot' ? spotProblem(d) : null;
+      if (kind === 'point') return pointProblem(d);
+      return kind === 'spot' ? spotProblem(d) : null;
     },
   });
   // A402: Spot joins the Light type through the registry's extension point (`castShadows` is
   // stored but ignored: spot shadows are not implemented yet).
-  registerActorSubType(r, 'light', {
+  registerComponentKind(r, 'light', {
     id: 'spot',
     label: 'Spot',
     icon: 'light-spot',
@@ -199,7 +199,9 @@ export function registerCoreTypes(r: SceneRegistry): void {
       castShadows: false,
     }),
   });
-  registerActorType(r, {
+  registerComponentType(r, {
+    primary: true,
+    addable: true,
     id: 'grid',
     label: 'Grid',
     icon: 'grid',
@@ -207,7 +209,9 @@ export function registerCoreTypes(r: SceneRegistry): void {
     defaultData: () => ({ enabled: true }),
     validate: (d) => (typeof d['enabled'] === 'boolean' ? null : 'enabled must be a boolean'),
   });
-  registerActorType(r, {
+  registerComponentType(r, {
+    primary: true,
+    addable: true,
     id: 'particles',
     label: 'Particles',
     icon: 'particles',
@@ -217,7 +221,9 @@ export function registerCoreTypes(r: SceneRegistry): void {
   });
 
   // C401 cameras (cameras.ts). The legacy v1 `camera` component migrates into these (v2 -> v3).
-  registerActorType(r, {
+  registerComponentType(r, {
+    primary: true,
+    addable: true,
     id: CAMERA_ACTOR,
     label: 'Camera',
     icon: 'camera',
@@ -229,7 +235,9 @@ export function registerCoreTypes(r: SceneRegistry): void {
       return secondsProblem(d, 'blend', false) ?? lensProblem(d);
     },
   });
-  registerActorType(r, {
+  registerComponentType(r, {
+    primary: true,
+    addable: true,
     id: VIRTUAL_CAMERA_ACTOR,
     label: 'Virtual Camera',
     icon: 'virtual-camera',
@@ -295,23 +303,29 @@ export function registerCoreTypes(r: SceneRegistry): void {
   });
 
   const core = { owner: 'core' } as const;
-  registerAddPreset(r, { ...core, id: 'empty', label: 'Empty', group: 'Basic', actor: 'empty' });
+  registerAddPreset(r, { ...core, id: 'empty', label: 'Empty', group: 'Basic' });
   registerAddPreset(r, {
     ...core,
     id: 'cube',
     label: 'Cube',
     group: 'Mesh',
-    actor: 'mesh',
-    sub: 'cube',
+    component: 'mesh',
+    kind: 'cube',
   });
-  registerAddPreset(r, { ...core, id: 'sdf', label: 'SDF Object', group: 'Mesh', actor: 'sdf' });
+  registerAddPreset(r, {
+    ...core,
+    id: 'sdf',
+    label: 'SDF Object',
+    group: 'Mesh',
+    component: 'sdf',
+  });
   registerAddPreset(r, {
     ...core,
     id: 'directional-light',
     label: 'Directional Light',
     group: 'Light',
-    actor: 'light',
-    sub: 'directional',
+    component: 'light',
+    kind: 'directional',
     defaultId: DEFAULT_ENTITY_IDS.sun,
     make: () => ({ transform: { t: [0, 3, 0], r: rotationFromZ(DEFAULT_SUN_FROM), s: [1, 1, 1] } }),
   });
@@ -320,8 +334,8 @@ export function registerCoreTypes(r: SceneRegistry): void {
     id: 'point-light',
     label: 'Point Light',
     group: 'Light',
-    actor: 'light',
-    sub: 'point',
+    component: 'light',
+    kind: 'point',
     make: () => ({
       transform: { t: [...DEFAULT_POINT_LIGHT_POSITION], r: [0, 0, 0, 1], s: [1, 1, 1] },
     }),
@@ -331,8 +345,8 @@ export function registerCoreTypes(r: SceneRegistry): void {
     id: 'spot-light',
     label: 'Spot Light',
     group: 'Light',
-    actor: 'light',
-    sub: 'spot',
+    component: 'light',
+    kind: 'spot',
     // aimed straight down (the light shines along its local -Z)
     make: () => ({
       transform: { t: [...DEFAULT_SPOT_LIGHT_POSITION], r: rotationFromZ([0, 1, 0]), s: [1, 1, 1] },
@@ -343,7 +357,7 @@ export function registerCoreTypes(r: SceneRegistry): void {
     id: 'grid',
     label: 'Grid',
     group: 'Effects',
-    actor: 'grid',
+    component: 'grid',
     defaultId: DEFAULT_ENTITY_IDS.grid,
   });
   registerAddPreset(r, {
@@ -351,7 +365,7 @@ export function registerCoreTypes(r: SceneRegistry): void {
     id: 'camera',
     label: 'Camera',
     group: 'Camera',
-    actor: CAMERA_ACTOR,
+    component: CAMERA_ACTOR,
     defaultId: DEFAULT_ENTITY_IDS.mainCamera,
   });
   registerAddPreset(r, {
@@ -359,14 +373,14 @@ export function registerCoreTypes(r: SceneRegistry): void {
     id: 'virtual-camera',
     label: 'Virtual Camera',
     group: 'Camera',
-    actor: VIRTUAL_CAMERA_ACTOR,
+    component: VIRTUAL_CAMERA_ACTOR,
   });
   registerAddPreset(r, {
     ...core,
     id: 'orbit-camera',
     label: 'Orbit Camera',
     group: 'Camera',
-    actor: VIRTUAL_CAMERA_ACTOR,
+    component: VIRTUAL_CAMERA_ACTOR,
     defaultId: DEFAULT_ENTITY_IDS.orbitCamera,
     make: () => ({
       data: defaultVirtualCameraData(ORBIT_CAMERA_BLEND_IN),
@@ -378,7 +392,7 @@ export function registerCoreTypes(r: SceneRegistry): void {
     id: 'particles',
     label: 'Particles',
     group: 'Effects',
-    actor: 'particles',
+    component: 'particles',
     defaultId: DEFAULT_ENTITY_IDS.particles,
   });
   // P401: the Post Process Volume (post-process.ts; Add menu Effects)
@@ -392,8 +406,6 @@ export function createCoreRegistry(): SceneRegistry {
   return r;
 }
 
-/**
- * The app-wide registry: the core types, plus what the app's extensions register at start
- * (apps/desktop `extensions/`). Every function that takes a registry defaults to it.
- */
-export const sceneRegistry: SceneRegistry = createCoreRegistry();
+// The app-wide registry (registry.ts) gets the core types when this module loads.
+registerCoreTypes(sceneRegistry);
+export { sceneRegistry };

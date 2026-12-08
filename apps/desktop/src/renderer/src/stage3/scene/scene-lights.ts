@@ -30,7 +30,7 @@ import {
   type LightList,
   type LightRecord,
 } from '@render-riff/render-graph/standard';
-import { findByPrimary, worldMatrices, type Scene } from '@render-riff/scene';
+import { componentEnabled, findByPrimary, worldMatrices, type Scene } from '@render-riff/scene';
 import type { MeshSceneSource } from './mesh-instances';
 
 export type SceneLights = {
@@ -89,6 +89,7 @@ function layerLights(
   const world = worldMatrices(scene);
   let animated = false;
   for (const { entity, data: component, sub } of lights) {
+    if (!componentEnabled(component)) continue; // V604: a Light switched off gives no light
     const w = world.get(entity.id);
     if (!w) continue;
     const problem = lightProblem(component, sub);

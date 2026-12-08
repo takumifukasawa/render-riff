@@ -90,8 +90,9 @@ export function selectionOutlineShapes(
     const meshes = findByPrimary(scene, 'mesh');
     if (meshes.length === 0) continue;
     let world: ReturnType<typeof worldMatrices> | null = null;
-    for (const { entity } of meshes) {
-      if (!want.has(entity.id)) continue;
+    for (const { entity, data } of meshes) {
+      // V604: a Mesh switched off is not drawn, so it has no outline
+      if (!want.has(entity.id) || !componentEnabled(data)) continue;
       world ??= worldMatrices(scene);
       const w = world.get(entity.id);
       if (w) models.push(...w);

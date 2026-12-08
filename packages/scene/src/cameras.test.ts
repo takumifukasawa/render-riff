@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SCENE_V1, legacyDefaultScene, MIXED_SCENE_V1 } from './fixtures-v1';
+import { asV5Entity, DEFAULT_SCENE_V1, legacyDefaultScene, MIXED_SCENE_V1 } from './fixtures-v1';
 import {
   CAMERA_ACTOR,
   cameraWarnings,
@@ -19,7 +19,7 @@ import {
   presetEntity,
   presetGroups,
   readScene,
-  registerActorType,
+  registerComponentType,
   sceneCameraList,
   serializeSceneFile,
   validateScene,
@@ -44,11 +44,13 @@ import {
 /** Core + a stand-in for the iPhone extension's camera (camera kind `capture`, driven). */
 function registry(): SceneRegistry {
   const r = createCoreRegistry();
-  registerActorType(r, {
+  registerComponentType(r, {
     id: IPHONE_CAMERA_ACTOR,
     label: 'iPhone Camera',
     icon: 'iphone-camera',
     owner: 'iphone',
+    addable: true,
+    primary: true,
     camera: 'capture',
     driven: 'capture',
     defaultData: () => ({ enabled: true, blendIn: 0.5 }),
@@ -70,7 +72,7 @@ const ent = (
     role: actor,
     components: componentList(...Object.entries(o.components ?? {})),
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
 const vcam = (id: string, o: Parameters<typeof ent>[2] = {}, data: object = {}) =>
   ent(
     id,
@@ -91,10 +93,16 @@ const phone = (id = 'phone') =>
 describe('camera types (C401)', () => {
   it('core registers Camera, Virtual Camera, Orbit, Follow; Add presets in group Camera', () => {
     const r = createCoreRegistry();
-    expect(r.actors.get(CAMERA_ACTOR)).toMatchObject({ label: 'Camera', owner: 'core' });
-    expect(r.actors.get(CAMERA_ACTOR)!.camera).toBeUndefined();
-    expect(r.actors.get(VIRTUAL_CAMERA_ACTOR)).toMatchObject({ camera: 'virtual' });
-    expect([...r.components.values()].map((c) => [c.id, c.addable])).toEqual([
+    expect(r.components.get(CAMERA_ACTOR)).toMatchObject({
+      label: 'Camera',
+      owner: 'core',
+      primary: true,
+    });
+    expect(r.components.get(CAMERA_ACTOR)!.camera).toBeUndefined();
+    expect(r.components.get(VIRTUAL_CAMERA_ACTOR)).toMatchObject({ camera: 'virtual' });
+    expect(
+      [...r.components.values()].filter((c) => !c.primary).map((c) => [c.id, c.addable]),
+    ).toEqual([
       ['orbit', true],
       ['follow', true],
       ['output', false],
@@ -147,7 +155,7 @@ describe('camera types (C401)', () => {
     const { cameras, virtuals } = sceneCameraList(s, r);
     expect(cameras.map((e) => e.id)).toEqual([DEFAULT_ENTITY_IDS.mainCamera]);
     expect(roleDataOf(cameras[0]!)['live']).toBeNull();
-    expect(cameras[0]!.components.map((c) => c.type)).toEqual(['orbit']);
+    expect(cameras[0]!.components.map((c) => c.type)).toEqual([CAMERA_ACTOR, 'orbit']);
     expect(virtuals).toEqual([]);
   });
 });
@@ -246,10 +254,10 @@ describe('composited cameras and warnings (C401)', () => {
     const s = scene(
       {
         ...phone(),
-        components: componentList([
-          'orbit',
-          { target: null, distance: 1, yaw: 0, pitch: 0, lag: 0 },
-        ]),
+        components: [
+          ...phone().components,
+          ...componentList(['orbit', { target: null, distance: 1, yaw: 0, pitch: 0, lag: 0 }]),
+        ],
       },
       vcam('lag', {
         components: { follow: { target: 'phone', positionLag: 0.3, rotationLag: 0 } },
@@ -290,7 +298,10 @@ describe('migration v2 -> v3 (C401)', () => {
       scene: legacyDefaultScene(),
       migratedFrom: 1,
     });
-    const a401 = { version: 2, entities: legacyDefaultScene().entities.slice(0, 4) };
+    const a401 = {
+      version: 2,
+      entities: legacyDefaultScene().entities.slice(0, 4).map(asV5Entity),
+    };
     const before = JSON.stringify(a401);
     expect(readScene(a401, registry())).toEqual({
       ok: true,
@@ -314,12 +325,12 @@ describe('migration v2 -> v3 (C401)', () => {
     if (!r.ok) return;
     const cam0 = r.scene.entities[0]!;
     expect(cam0.transform.t).toEqual([1, 2, 3]);
-    expect(cam0.actor.type).toBe(CAMERA_ACTOR);
-    expect(cam0.actor.data).toMatchObject({ near: 0.1, far: 50, blend: 1 });
-    expect(cam0.actor.data['fov']).toBeCloseTo(60, 9);
-    expect(cam0.components.map((c) => c.type)).toEqual(['output']);
+    expect(roleSpecOf(cam0).type).toBe(CAMERA_ACTOR);
+    expect(roleDataOf(cam0)).toMatchObject({ near: 0.1, far: 50, blend: 1 });
+    expect(roleDataOf(cam0)['fov']).toBeCloseTo(60, 9);
+    expect(cam0.components.map((c) => c.type)).toEqual([CAMERA_ACTOR, 'output']);
     // no virtual camera in the file: the default iPhone + Orbit cameras come, live on the phone
-    expect(cam0.actor.data['live']).toBe(DEFAULT_ENTITY_IDS.iphoneCamera);
+    expect(roleDataOf(cam0)['live']).toBe(DEFAULT_ENTITY_IDS.iphoneCamera);
     expect(r.scene.entities.map((e) => e.id)).toEqual([
       'cam',
       DEFAULT_ENTITY_IDS.iphoneCamera,
@@ -337,29 +348,30 @@ describe('migration v2 -> v3 (C401)', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     const by = new Map(r.scene.entities.map((e) => [e.id, e]));
-    expect(by.get('cube')!.components).toEqual([]);
-    expect(by.get('cube-camera')).toMatchObject({
-      parent: 'cube',
-      actor: { type: VIRTUAL_CAMERA_ACTOR, data: { fov: 40, near: 0.1, far: 9 } },
+    expect(by.get('cube')!.components.map((c) => c.type)).toEqual(['mesh']);
+    expect(by.get('cube-camera')).toMatchObject({ parent: 'cube' });
+    expect(roleSpecOf(by.get('cube-camera'))).toMatchObject({
+      type: VIRTUAL_CAMERA_ACTOR,
+      data: { fov: 40, near: 0.1, far: 9 },
     });
     // no Camera in the file: a Main Camera with a free id (main-camera is taken), live null
     // (a virtual camera exists, so no default iPhone / Orbit cameras)
-    expect(by.get('main-camera-2')!.actor).toMatchObject({
+    expect(roleSpecOf(by.get('main-camera-2'))).toMatchObject({
       type: CAMERA_ACTOR,
       data: { live: null },
     });
     expect(by.has(DEFAULT_ENTITY_IDS.iphoneCamera)).toBe(false);
   });
 
-  it('the v1 mixed fixture migrates through both steps; files save as scene version 4', () => {
+  it('the v1 mixed fixture migrates through every step; files save as the current version', () => {
     const r = readScene(MIXED_SCENE_V1, registry());
     expect(r.ok && r.migratedFrom).toBe(1);
     if (!r.ok) return;
-    expect(r.scene.entities.find((e) => e.id === 'cam')!.actor.type).toBe(CAMERA_ACTOR);
+    expect(roleSpecOf(r.scene.entities.find((e) => e.id === 'cam')).type).toBe(CAMERA_ACTOR);
     const text = serializeSceneFile(r.scene);
-    expect(JSON.parse(text)).toMatchObject({ version: 3, scene: { version: 5 } });
+    expect(JSON.parse(text)).toMatchObject({ version: 3, scene: { version: 6 } });
     expect(parseSceneFile(text)).toEqual({ ok: true, scene: r.scene });
     const s = defaultScene();
-    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 5 });
+    expect(migrateScene(s)).toEqual({ ok: true, scene: s, from: 6 });
   });
 });

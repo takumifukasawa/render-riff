@@ -180,15 +180,15 @@ export type EntityRef = { readonly id: string } | string;
  * frozen copies (assign a whole tuple, do not mutate one in place). Writes go to the override
  * patch, through the same primitive as `ctx.write` (owned by the writing instance / system; only
  * inside a hook or a system; a value of the wrong shape throws):
- * `e.transform = {t, r, s}`, `e.transform.t | r | s = [...]`, `e.actor.data[key] = value`.
- * `components` are the authored items (the scripts' views: `ctx.getComponent`).
+ * `e.transform = {t, r, s}`, `e.transform.t | r | s = [...]`. `components` are the authored
+ * items (the scripts' views: `ctx.getComponent`). V604 (decision 0024 A): there is no `actor`;
+ * the role is the primary component, reached like any other (`ctx.getComponent(e, 'light')`).
  */
 export type EntityView = {
   readonly id: string;
   readonly name: string;
   readonly parent: string | null;
   transform: Transform;
-  readonly actor: { readonly type: string; readonly sub?: string; readonly data: JsonObject };
   readonly components: readonly ComponentItem[];
 };
 
@@ -212,8 +212,8 @@ export type UntypedComponentView = {
  * `random` = seeded, reset by Restart. Filled by the runner (SA03).
  *
  * SA04: `scene` is the EFFECTIVE scene at the start of the frame (authored + the override patch:
- * what renders). `write` is the one write primitive: it sets a transform field or an actor data
- * key of an entity in the output-local override patch (never the authored scene; Stop / Restart
+ * what renders). `write` is the one write primitive: it sets a transform field or a component
+ * data key of an entity in the output-local override patch (never the authored scene; Stop / Restart
  * drop it). The writing instance owns the field until it is destroyed or another instance writes
  * it. A path that cannot be written or a value of the wrong shape throws (the hook's instance
  * turns off). SA05: scripts normally write through entity views (`EntityView`), which call it.

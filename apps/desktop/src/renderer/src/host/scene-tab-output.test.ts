@@ -102,7 +102,7 @@ describe('scene tab output: editor parts per frame (SV02a)', () => {
   const cam = { view, proj, width: 640, height: 360 };
   const doc = {
     scene: {
-      version: 5,
+      version: 6,
       entities: [
         testEntity({
           id: 'bulb',
@@ -116,7 +116,7 @@ describe('scene tab output: editor parts per frame (SV02a)', () => {
         }),
       ],
     },
-    runtime: { version: 5, entities: [] },
+    runtime: { version: 6, entities: [] },
   } as unknown as { scene: Scene; runtime: Scene };
   const state = {
     selected: ['bulb'],

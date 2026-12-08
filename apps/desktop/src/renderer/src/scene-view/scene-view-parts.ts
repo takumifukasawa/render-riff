@@ -139,7 +139,7 @@ export type SceneViewLine = {
 /** An actor icon for the engine's billboard pass (SV02c). */
 export type SceneViewIcon = {
   id: string;
-  /** Icon id (`actorIcon`, hierarchy/actor-icon-shapes.ts). */
+  /** Icon id (`roleIcon`, hierarchy/actor-icon-shapes.ts). */
   icon: string;
   world: V3;
   ghost: boolean;

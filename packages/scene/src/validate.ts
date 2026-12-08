@@ -2,11 +2,12 @@
  * Scene validation (decision 0014): the shape of every entity, unique ids, parents that exist, no
  * parent cycles. Used on load (a bad file is kept aside and not trusted) and by every edit op (an
  * op whose result would not validate is refused), so a scene held by the editor or the output
- * window always passes. A401: every entity is an actor; a registered actor type's data and
- * sub-type are checked by its registry entry (core.ts, R411: every field a renderer reads; extra
- * keys stay allowed as plain JSON), its required components must be present, and every registered
- * component's fields are checked. An actor type / component the registry does not know (Missing,
- * decision 0015) is only checked to be plain JSON: it is kept as-is.
+ * window always passes. V604 (decision 0024 A): an entity is a transform + components; a registered
+ * component's data (its kind, the generic `enabled` flag, the type's fields) is checked by its
+ * registry entry (core.ts, R411: every field a renderer reads; extra keys stay allowed as plain
+ * JSON), its required components must be present, and an entity holds at most one registered
+ * primary component. A component the registry does not know (Missing, decision 0015) is only
+ * checked to be plain JSON: it is kept as-is.
  */
 import {
   finiteTuple,
@@ -18,7 +19,8 @@ import {
 } from './checks';
 import { sceneRegistry } from './core';
 import { migrateScene, type SceneMigrationInput } from './migrate';
-import type { SceneRegistry } from './registry';
+import { componentDataProblem, type SceneRegistry } from './registry';
+import { primaryComponent } from './role';
 import { MAX_SDF_MAP_FILES, SCENE_VERSION, type Entity, type Scene } from './types';
 
 export { isJson, isPlainObject, MAX_SCENE_ID_LEN, MAX_SCENE_NAME_LEN };
@@ -33,11 +35,12 @@ const ENTITY_KEYS: ReadonlySet<string> = new Set([
   'name',
   'parent',
   'transform',
-  'actor',
   'components',
   'source',
 ]);
-const ACTOR_KEYS: ReadonlySet<string> = new Set(['type', 'sub', 'data']);
+
+/** V604: the error that names the v6 form, for a path / entity / patch that uses `actor`. */
+export const ACTOR_GONE = 'use components.<id>.data...; the role is the primary component';
 
 /** Why `raw` is not an entity (shape only: no id uniqueness or parent checks), or null. */
 export function entityProblem(
@@ -49,6 +52,7 @@ export function entityProblem(
   if (!isId(e['id']))
     return 'entity id must be a non-empty string up to 128 chars (not __proto__ / constructor / prototype)';
   const at = `entity ${e['id']}`;
+  if ('actor' in e) return `${at}: actor: ${ACTOR_GONE}`;
   for (const k of Object.keys(e)) if (!ENTITY_KEYS.has(k)) return `${at}: unknown key ${k}`;
   if (typeof e['name'] !== 'string' || e['name'].length > MAX_SCENE_NAME_LEN)
     return `${at}: name must be a string up to ${MAX_SCENE_NAME_LEN} chars`;
@@ -62,16 +66,16 @@ export function entityProblem(
   if (!finiteTuple(t['r'], 4)) return `${at}: transform.r must be 4 finite numbers`;
   if (!finiteTuple(t['s'], 3)) return `${at}: transform.s must be 3 finite numbers`;
   const c = e['components'];
-  const p = componentsProblem(at, c, registry);
-  if (p) return p;
-  return actorProblem(at, e['actor'], c as Entity['components'], registry);
+  return (
+    componentsProblem(at, c, registry) ?? primaryProblem(at, c as Entity['components'], registry)
+  );
 }
 
 const COMPONENT_KEYS: ReadonlySet<string> = new Set(['id', 'type', 'data']);
 
 /**
- * SA01: the component list: items `{id, type, data}`, ids unique within the entity, a type that is
- * not an actor type, data plain JSON (and valid for a registered type).
+ * SA01: the component list: items `{id, type, data}`, ids unique within the entity, data plain
+ * JSON (and valid for a registered type, with its required components present).
  */
 function componentsProblem(at: string, c: unknown, registry: SceneRegistry): string | null {
   if (!Array.isArray(c)) return `${at}: components must be an array of {id, type, data}`;
@@ -87,42 +91,34 @@ function componentsProblem(at: string, c: unknown, registry: SceneRegistry): str
     ids.add(id);
     const type = item['type'];
     if (!isId(type)) return `${at}: component ${id}: type must be a non-empty string`;
-    if (registry.actors.has(type)) return `${at}: ${type} is an actor type, not a component`;
     const v = item['data'];
     if (!isPlainObject(v)) return `${at}: component ${type} data must be an object`;
     if (!isJson(v, 0)) return `${at}: component ${type} data must be plain JSON`;
-    const p = registry.components.get(type)?.validate?.(v);
-    if (p) return `${at}: ${type}.${p}`;
+    const def = registry.components.get(type);
+    const p = def ? componentDataProblem(def, v) : null;
+    if (p) return `${at}: ${p}`;
   }
+  for (const item of c as Entity['components'])
+    for (const req of registry.components.get(item.type)?.requires ?? [])
+      if (!c.some((x: Entity['components'][number]) => x.type === req))
+        return `${at}: ${item.type} requires component ${req}`;
   return null;
 }
 
-function actorProblem(
+/**
+ * V604 (decision 0024 A): at most one registered primary component per entity (the renderer,
+ * Camera Live and the icon assume one role). Two can meet only when a Missing type's extension
+ * loads: the message names both.
+ */
+function primaryProblem(
   at: string,
-  a: unknown,
-  components: Entity['components'],
+  c: Entity['components'],
   registry: SceneRegistry,
 ): string | null {
-  if (!isPlainObject(a)) return `${at}: actor must be an object {type, sub?, data}`;
-  for (const k of Object.keys(a)) if (!ACTOR_KEYS.has(k)) return `${at}: unknown actor key ${k}`;
-  const type = a['type'];
-  if (!isId(type)) return `${at}: actor.type must be a non-empty string`;
-  const sub = a['sub'];
-  if ('sub' in a && !isId(sub)) return `${at}: actor.sub must be a non-empty string`;
-  const data = a['data'];
-  if (!isPlainObject(data)) return `${at}: actor.data must be an object`;
-  if (!isJson(data, 0)) return `${at}: actor.data must be plain JSON`;
-  const def = registry.actors.get(type);
-  if (!def) return null; // Missing (0015): kept as-is
-  if (def.subTypes.length > 0) {
-    if (!def.subTypes.some((s) => s.id === sub))
-      return `${at}: ${type} sub-type must be one of ${def.subTypes.map((s) => s.id).join(', ')}`;
-  } else if (sub !== undefined) return `${at}: ${type} has no sub-types`;
-  const p = def.validate?.(data, sub as string | undefined);
-  if (p) return `${at}: ${type}.${p}`;
-  for (const req of def.requiredComponents ?? [])
-    if (!components.some((x) => x.type === req)) return `${at}: ${type} requires component ${req}`;
-  return null;
+  const primaries = c.filter((x) => registry.components.get(x.type)?.primary === true);
+  if (primaries.length < 2) return null;
+  const [a, b] = primaries as [Entity['components'][number], Entity['components'][number]];
+  return `${at}: two primary components ${a.id} (${a.type}) and ${b.id} (${b.type}); an entity has at most one (remove one)`;
 }
 
 /**
@@ -186,9 +182,10 @@ export function cycleProblem(parentOf: ReadonlyMap<string, string | null>): stri
   return null;
 }
 
-/** The `sdf` actor's map file (undefined for other actors). */
+/** The `sdf` primary's map file (undefined for other entities). */
 export function sdfMapOf(e: Entity): string | undefined {
-  return e.actor.type === 'sdf' ? (e.actor.data['map'] as string | undefined) : undefined;
+  const c = primaryComponent(e);
+  return c?.type === 'sdf' ? (c.data['map'] as string | undefined) : undefined;
 }
 
 /**
@@ -219,7 +216,7 @@ export function readScene(
   registry: SceneRegistry = sceneRegistry,
   input: SceneMigrationInput = {},
 ): SceneValidation & { migratedFrom?: number } {
-  const m = migrateScene(raw, input);
+  const m = migrateScene(raw, input, registry);
   if (!m.ok) return m;
   const v = validateScene(m.scene, registry);
   return v.ok && m.from !== SCENE_VERSION ? { ...v, migratedFrom: m.from } : v;

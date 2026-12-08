@@ -23,7 +23,7 @@ import {
 import { roleDataOf, rolePatchOf, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const scene = (data: Record<string, unknown>): Scene => ({
-  version: 5,
+  version: 6,
   entities: [
     testEntity({
       id: 'e',
@@ -88,7 +88,7 @@ describe('testProbe (SA03 e2e component)', () => {
 
 describe('testMover (SA04 e2e component)', () => {
   const moverScene = (t: [number, number, number], data: Record<string, unknown>): Scene => ({
-    version: 5,
+    version: 6,
     entities: [
       testEntity({
         id: 'm',
@@ -130,7 +130,7 @@ describe('testDriver (SA05c e2e component)', () => {
     const runner = createScriptRunner({ registry: r });
     setPlayingScriptRunner(runner, true);
     const s: Scene = {
-      version: 5,
+      version: 6,
       entities: [
         testEntity({
           id: 'e',
@@ -169,7 +169,7 @@ describe('testPostWriter (SB07 e2e component)', () => {
     setPlayingScriptRunner(runner, true);
     const data = postProcessData({ 'bloom.intensity': 1 });
     const s: Scene = {
-      version: 5,
+      version: 6,
       entities: [
         testEntity({
           id: 'v',
@@ -183,7 +183,9 @@ describe('testPostWriter (SB07 e2e component)', () => {
       ],
     };
     execScriptRunner(runner, s, { time: 0, dt: 0.02, steps: 1, fixedDt: 0.01 });
-    expect(runner.overrides.patch['v']).toEqual(rolePatchOf({ bloom: { intensity: 7 } }));
+    expect(runner.overrides.patch['v']).toEqual(
+      rolePatchOf('postProcess', { bloom: { intensity: 7 } }),
+    );
     const bloom = roleDataOf(effectiveScriptRunner(runner, s).entities[0]!)['bloom'];
     expect(bloom).toMatchObject({ intensity: 7, threshold: 1 });
     expect(statusScriptRunner(runner).instances.map((i) => i.state)).toEqual(['enabled']);

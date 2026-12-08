@@ -27,7 +27,13 @@
  * address an item by its id (`['components', '<id>', 'data', ...]`, ops.ts). Version-4 scenes
  * migrate on load: each map entry becomes an item with the id `c-<type>` (`migrate.ts`).
  */
-export const SCENE_VERSION = 5 as const;
+/*
+ * V604 (scene version 6, decision 0024 A): an entity is a transform + components. The v5 actor
+ * became the entity's PRIMARY component (a component of a type registered `primary`, `role.ts`);
+ * its sub-type is the component's `data.kind`; an Empty has no primary. Version-5 scenes migrate
+ * on load: the actor becomes the first component (`migrate.ts`).
+ */
+export const SCENE_VERSION = 6 as const;
 
 export type Vec3 = [number, number, number];
 /** Quaternion x, y, z, w. */
@@ -38,7 +44,7 @@ export type ParamRef = string;
 /** A literal or a reference to a param. */
 export type Animatable<T> = T | { param: ParamRef };
 
-/** A plain JSON object (actor data, a component). */
+/** A plain JSON object (a component's data). */
 export type JsonObject = { [key: string]: unknown };
 
 export interface Transform {
@@ -47,17 +53,21 @@ export interface Transform {
   s: Vec3;
 }
 
-// --- core actor data (actor.data per actor type; core.ts validates each) ---------------------
+// --- core primary component data (per primary type; core.ts validates each) ------------------
+// V604: every component's data may carry `enabled` (absent = on; decision 0024 Open 3), and a type
+// with kinds carries its `kind`.
 
-/** `empty`: a transform only (a group / pivot). Data `{}`. */
-export type EmptyData = JsonObject;
-/** `mesh` (sub-type `cube`; more primitives later). */
+/** `mesh` (kind `cube`; more primitives later). Off = not drawn. */
 export interface MeshData {
+  kind?: string;
+  enabled?: boolean;
   /** sRGB-authored 0..1 (like a colour picker); renderers linearise it. */
   color: [number, number, number];
 }
-/** `light` (sub-type `directional` / `point` / `spot`). Shines along its local -Z. */
+/** `light` (kind `directional` / `point` / `spot`). Shines along its local -Z. Off = no light. */
 export interface LightData {
+  kind?: LightKind;
+  enabled?: boolean;
   color: [number, number, number];
   intensity: Animatable<number>;
   /**
@@ -130,8 +140,8 @@ export interface VirtualCameraData {
   blendIn: number | null;
 }
 
-export interface ActorDataMap {
-  empty: EmptyData;
+/** The core primary types' data, by type id (typed reads: `primaryData(e, 'light')`). */
+export interface PrimaryDataMap {
   camera: CameraData;
   virtualCamera: VirtualCameraData;
   mesh: MeshData;
@@ -140,19 +150,11 @@ export interface ActorDataMap {
   grid: GridData;
   particles: ParticlesData;
 }
-/** The core actor type ids (extensions add theirs, e.g. `iphoneSource`). */
-export type CoreActorType = keyof ActorDataMap;
-export type LightSubType = 'directional' | 'point' | 'spot';
+/** The core primary type ids (extensions add theirs, e.g. `iphoneSource`). */
+export type CorePrimaryType = keyof PrimaryDataMap;
+export type LightKind = 'directional' | 'point' | 'spot';
 
-/** An entity's actor: its type, optional sub-type and the type's data. */
-export interface Actor {
-  type: string;
-  /** Present exactly when the type has sub-types (e.g. light `directional`). */
-  sub?: string;
-  data: JsonObject;
-}
-
-// --- components (any actor; extra to the actor's own data) -----------------------------------
+// --- components -------------------------------------------------------------------------------
 
 /**
  * SA01: one component of an entity. `id` is stable (unique within the entity; op paths address
@@ -228,8 +230,10 @@ export interface Entity {
   /** Parent entity id, or null for a root. */
   parent: string | null;
   transform: Transform;
-  actor: Actor;
-  /** Extra components, in order (several of one type allowed; ids unique within the entity). */
+  /**
+   * Components, in order (several of one type allowed; ids unique within the entity). V604: the
+   * first of a registered primary type is the entity's role (none = an Empty).
+   */
   components: ComponentItem[];
   /**
    * Where the entity was instantiated from (a prefab, decision 0014). Reserved: nothing sets or

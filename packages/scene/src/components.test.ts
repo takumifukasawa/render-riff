@@ -15,6 +15,7 @@ import {
   createSceneDoc,
   findComponent,
   migrateScene,
+  migrateSceneV4,
   newComponentId,
   readScene,
   SCENE_VERSION,
@@ -57,9 +58,9 @@ const roundTrip = (s: Scene, op: SceneOp): Scene => {
   return r.scene;
 };
 
-describe('scene version 5: component list', () => {
-  it('is version 5', () => {
-    expect(SCENE_VERSION).toBe(5);
+describe('component list (scene version 5; V604: version 6)', () => {
+  it('is version 6 (V604: no actor)', () => {
+    expect(SCENE_VERSION).toBe(6);
   });
   it('accepts several components of one type', () => {
     const s = scene(ent('a', [orbit('c-1'), orbit('c-2', 6), follow('c-3')]));
@@ -78,7 +79,7 @@ describe('scene version 5: component list', () => {
     ['an item without id', [{ type: 'orbit', data: {} }], /component id/],
     ['an item with an extra key', [{ ...orbit('c-1'), x: 1 }], /unknown component key x/],
     ['an item whose data is not an object', [{ id: 'c', type: 'blob', data: 3 }], /data/],
-    ['an actor type as a component', [{ id: 'c', type: 'mesh', data: {} }], /actor type/],
+    ['a primary type with bad data', [{ id: 'c', type: 'mesh', data: {} }], /mesh\.kind/],
     [
       'bad registered data',
       [{ id: 'c', type: 'orbit', data: { target: null } }],
@@ -282,27 +283,35 @@ describe('migration v4 -> v5', () => {
     ],
   };
   it('turns each component map into a list with generated ids, keeping key order', () => {
-    const m = migrateScene(v4);
-    expect(m.ok && m.from).toBe(4);
-    const s = (m as { scene: Scene }).scene;
+    const s = migrateSceneV4(v4) as unknown as { version: number; entities: Entity[] };
     expect(s.version).toBe(5);
     expect(s.entities[0]!.components).toEqual([
       { id: 'c-orbit', type: 'orbit', data: v4.entities[0]!.components.orbit },
       { id: 'c-follow', type: 'follow', data: v4.entities[0]!.components.follow },
     ]);
     expect(s.entities[1]!.components).toEqual([]);
+    // through v5 -> v6 (V604) the actor goes in front of the list
+    const m = migrateScene(v4);
+    expect(m.ok && m.from).toBe(4);
+    const s6 = (m as { scene: Scene }).scene;
+    expect(s6.version).toBe(6);
+    expect(s6.entities[0]!.components.map((c) => c.id)).toEqual([
+      'c-camera',
+      'c-orbit',
+      'c-follow',
+    ]);
     // pure: the input is unchanged
     expect(Array.isArray(v4.entities[0]!.components)).toBe(false);
   });
   it('is deterministic (the same file reads to the same scene)', () => {
     expect(migrateScene(v4)).toEqual(migrateScene(v4));
   });
-  it('a v4 scene reads (migratedFrom 4) and validates as v5', () => {
+  it('a v4 scene reads (migratedFrom 4) and validates as the current version', () => {
     const r = readScene(v4);
     expect(r.ok).toBe(true);
     expect(r.ok && r.migratedFrom).toBe(4);
   });
-  it('older versions migrate all the way to v5', () => {
+  it('older versions migrate all the way to the current version', () => {
     const v1 = {
       version: 1,
       entities: [
@@ -317,7 +326,7 @@ describe('migration v4 -> v5', () => {
     };
     const r = readScene(v1);
     expect(r.ok).toBe(true);
-    expect(r.ok && r.scene.version).toBe(5);
+    expect(r.ok && r.scene.version).toBe(6);
     expect(r.ok && r.scene.entities.every((e) => Array.isArray(e.components))).toBe(true);
   });
 });

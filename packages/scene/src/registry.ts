@@ -1,56 +1,77 @@
 /**
- * A401 (decision 0015 "Actor types" / "Extensions"): what actor types, components and Add-menu
- * presets this build knows. Plain data + functions. The core registers its types into the
+ * A401 (decision 0015) / V604 (decision 0024 A, scene version 6): what component types and
+ * Add-menu presets this build knows. Plain data + functions. The core registers its types into the
  * app-wide `sceneRegistry` (`core.ts`); an extension registers more through the same functions
  * (apps/desktop `extensions/`); nothing else knows an extension. Validation, the op applier, the
  * editor (icons, Add menu, inspector header) and the renderers all read the registry, so a type
  * that is not registered is Missing everywhere (kept, not rendered, not editable).
  *
- * Actor types and component types share one id space (a script, the inspector and the
- * validation messages name them by id): registering an id taken by the other kind throws.
+ * V604: one registry kind. A type marked `primary` gives an entity its role (Mesh, Light,
+ * Camera, ...: the v5 actor types); the entity's primary is its first component of a registered
+ * primary type (`role.ts`), at most one per entity. A primary type may have kinds (Light
+ * `directional` / `point` / `spot`), stored in its data as `kind`.
  */
-import { componentIdFor, componentList } from './components';
-import { primaryData, roleOf } from './role';
+import { componentIdFor } from './components';
+import { roleOf } from './role';
 import type { PropMeta } from './script';
 import type { ComponentItem, Entity, JsonObject, Transform } from './types';
 
-/** Why `data` is not this type's (message without the entity, e.g. `color must be ...`), or null. */
-export type DataProblem = (data: JsonObject, sub: string | undefined) => string | null;
+/** V604: the data key that holds a component's kind (a type registered with `kinds`). */
+export const KIND_KEY = 'kind';
+/** V604: the data key every component may carry (absent = on; decision 0024 Open 3). */
+export const ENABLED_KEY = 'enabled';
 
-export type ActorSubTypeDef = {
+/** Why `data` is not this type's (message without the entity, e.g. `color must be ...`), or null. */
+export type DataProblem = (data: JsonObject, kind?: string) => string | null;
+
+/** A kind of a component type (Light `point`): the Add menu, the icon, the inspector's switch. */
+export type ComponentKindDef = {
   id: string;
   label: string;
   /** Icon id (the editor's icon set); absent = the type's. */
   icon?: string;
-  /** The data of a new actor of this sub-type; absent = the type's `defaultData`. */
+  /** The data of a new component of this kind (without `kind`); absent = the type's `defaultData`. */
   defaultData?: () => JsonObject;
 };
 
-export type ActorTypeDef = {
+export type ComponentTypeDef = {
   id: string;
   label: string;
   /** Icon id (the editor's icon set, hierarchy/actor-icons.tsx). */
-  icon: string;
-  /** Who registers it: `core` or an extension id (`iphone`). */
+  icon?: string;
+  /** Who registers it: `core`, an extension id (`iphone`) or `project` (script components). */
   owner: string;
-  /** Sub-types (the first is the default). Absent / empty = the type has none. */
-  subTypes?: readonly ActorSubTypeDef[];
-  /** Components every actor of this type carries (added with it, cannot be removed). */
-  requiredComponents?: readonly string[];
-  /** The data of a new actor (a fresh object per call). */
-  defaultData: (sub: string | undefined) => JsonObject;
+  /**
+   * Listed in the inspector's Add Component menu (false: legacy / required-only components). A
+   * primary type is listed only while the entity has no primary (decision 0024 Open 4).
+   */
+  addable: boolean;
+  /** The data of a new component (a fresh object per call; without `kind`). */
+  defaultData: (kind?: string) => JsonObject;
   validate?: DataProblem;
   /**
-   * Output systems an actor of this type switches on while its data is not `enabled: false`
-   * (the stage-3 views know `capture`: the capture background + gizmo). How an extension's actor
-   * reaches a core system without the core naming the extension.
+   * SB03: a type defined by a props schema (a script component: `defineComponent`): its props in
+   * declaration order. The inspector draws one control per prop from it when the type has no
+   * section of its own.
+   */
+  props?: readonly PropMeta[];
+  /** V604: the type gives an entity its role (the v5 actor types). */
+  primary?: boolean;
+  /** V604: kinds (the first is the default), stored as `data.kind`. Absent / empty = none. */
+  kinds?: readonly ComponentKindDef[];
+  /** Components an entity with this component carries (added with it, cannot be removed). */
+  requires?: readonly string[];
+  /**
+   * Output systems an entity with this primary switches on while its data is not
+   * `enabled: false` (the stage-3 views know `capture`: the capture background + gizmo). How an
+   * extension's type reaches a core system without the core naming the extension.
    */
   systems?: readonly string[];
   /**
-   * C401: the type is a virtual camera (a candidate for the Camera actor's Live). `virtual` = its
-   * pose is its world transform (or an Orbit / Follow component) and its lens its data (`fov`,
-   * `near`, `far`); `capture` = pose and lens come from the capture (the iPhone extension's
-   * iPhone Camera: composited with the real image, usable only while the capture has a pose).
+   * C401: the type is a virtual camera (a candidate for the Camera's Live). `virtual` = its pose
+   * is its world transform (or an Orbit / Follow component) and its lens its data (`fov`, `near`,
+   * `far`); `capture` = pose and lens come from the capture (the iPhone extension's iPhone
+   * Camera: composited with the real image, usable only while the capture has a pose).
    */
   camera?: 'virtual' | 'capture';
   /**
@@ -60,24 +81,7 @@ export type ActorTypeDef = {
   driven?: string;
 };
 
-export type ComponentTypeDef = {
-  id: string;
-  label: string;
-  icon?: string;
-  owner: string;
-  /** Listed in the inspector's Add Component menu (false: legacy / required-only components). */
-  addable: boolean;
-  defaultData: () => JsonObject;
-  validate?: (data: JsonObject) => string | null;
-  /**
-   * SB03: a type defined by a props schema (a script component: `defineComponent`): its props in
-   * declaration order. The inspector draws one control per prop from it when the type has no
-   * section of its own.
-   */
-  props?: readonly PropMeta[];
-};
-
-/** An Add-menu item: inserts an actor of `actor` (+ `sub`) with its required components. */
+/** An Add-menu item: inserts an entity with a component of `component` (+ `kind`). */
 export type AddPreset = {
   /** Unique; the menu item's test id suffix (`hierarchy-add-<id>`). */
   id: string;
@@ -85,62 +89,65 @@ export type AddPreset = {
   /** Menu group (`Mesh`, `Light`, `Effects`, `Input`, ...); groups keep first-registered order. */
   group: string;
   owner: string;
-  actor: string;
-  sub?: string;
+  /** The primary component type (put first); absent = an Empty. */
+  component?: string;
+  kind?: string;
   /**
    * The default scene's entity this preset recreates (R412): a new entity takes this reserved id
    * back while it is free, so a deleted default comes back as it was.
    */
   defaultId?: string;
   /**
-   * Overrides of the new entity (transform, data, extra components); absent = identity + the
-   * type's default data + its required components (C401: Orbit Camera = Virtual Camera + Orbit).
+   * Overrides of the new entity (transform, the primary's data, extra components); absent =
+   * identity + the type's default data + its required components (C401: Orbit Camera = Virtual
+   * Camera + Orbit).
    */
   make?: () => { transform?: Transform; data?: JsonObject; components?: Entity['components'] };
   /**
    * S401: a bundle. The item adds one entity per member preset (ids of other presets, in this
    * order, each with its own name / reserved id rules) as ONE undoable step; the first member is
-   * selected. `actor` / `sub` only give the menu icon. Add > Input > iPhone = iPhone Source +
+   * selected. `component` / `kind` only give the menu icon. Add > Input > iPhone = iPhone Source +
    * iPhone Camera; neither changes the Main Camera's Live.
    */
   members?: readonly string[];
 };
 
-type ActorEntry = Omit<ActorTypeDef, 'subTypes'> & { subTypes: ActorSubTypeDef[] };
+export type ComponentTypeEntry = Omit<ComponentTypeDef, 'kinds'> & { kinds: ComponentKindDef[] };
 
 export type SceneRegistry = {
-  readonly actors: Map<string, ActorEntry>;
-  readonly components: Map<string, ComponentTypeDef>;
+  readonly components: Map<string, ComponentTypeEntry>;
   readonly presets: AddPreset[];
 };
 
 export function createSceneRegistry(): SceneRegistry {
-  return { actors: new Map(), components: new Map(), presets: [] };
+  return { components: new Map(), presets: [] };
 }
 
-function assertFreeId(r: SceneRegistry, id: string): void {
-  if (!id) throw new Error('registry: empty id');
-  if (r.actors.has(id)) throw new Error(`registry: ${id} is already an actor type`);
-  if (r.components.has(id)) throw new Error(`registry: ${id} is already a component type`);
-}
-
-export function registerActorType(r: SceneRegistry, def: ActorTypeDef): void {
-  assertFreeId(r, def.id);
-  r.actors.set(def.id, { ...def, subTypes: [...(def.subTypes ?? [])] });
-}
-
-/** Adds a sub-type to a registered actor type (the list is extendable, e.g. Light Spot). */
-export function registerActorSubType(r: SceneRegistry, type: string, sub: ActorSubTypeDef): void {
-  const a = r.actors.get(type);
-  if (!a) throw new Error(`registry: no actor type ${type}`);
-  if (a.subTypes.some((s) => s.id === sub.id))
-    throw new Error(`registry: ${type} already has sub-type ${sub.id}`);
-  a.subTypes.push(sub);
-}
+/**
+ * The app-wide registry: the core types (`core.ts` registers them when it loads; the package
+ * index loads it), plus what the app's extensions register at start (apps/desktop
+ * `extensions/`). Every function that takes a registry defaults to it. It lives here, not in
+ * `core.ts`, so `role.ts` can default to it without importing the core types (an import cycle).
+ */
+export const sceneRegistry: SceneRegistry = createSceneRegistry();
 
 export function registerComponentType(r: SceneRegistry, def: ComponentTypeDef): void {
-  assertFreeId(r, def.id);
-  r.components.set(def.id, def);
+  if (!def.id) throw new Error('registry: empty id');
+  if (r.components.has(def.id)) throw new Error(`registry: ${def.id} is already a component type`);
+  r.components.set(def.id, { ...def, kinds: [...(def.kinds ?? [])] });
+}
+
+/** Adds a kind to a registered component type (the list is extendable, e.g. Light Spot). */
+export function registerComponentKind(
+  r: SceneRegistry,
+  type: string,
+  kind: ComponentKindDef,
+): void {
+  const a = r.components.get(type);
+  if (!a) throw new Error(`registry: no component type ${type}`);
+  if (a.kinds.some((s) => s.id === kind.id))
+    throw new Error(`registry: ${type} already has kind ${kind.id}`);
+  a.kinds.push(kind);
 }
 
 /** SB03: removes component type `id` (false when it is not a registered component type). */
@@ -154,40 +161,58 @@ export function registerAddPreset(r: SceneRegistry, preset: AddPreset): void {
   r.presets.push(preset);
 }
 
-export function actorTypeDef(r: SceneRegistry, type: string): ActorEntry | undefined {
-  return r.actors.get(type);
-}
-
-export function componentTypeDef(r: SceneRegistry, type: string): ComponentTypeDef | undefined {
+export function componentTypeDef(r: SceneRegistry, type: string): ComponentTypeEntry | undefined {
   return r.components.get(type);
 }
 
-export function actorSubTypeDef(
-  r: SceneRegistry,
-  type: string,
-  sub: string | undefined,
-): ActorSubTypeDef | undefined {
-  return sub === undefined ? undefined : r.actors.get(type)?.subTypes.find((s) => s.id === sub);
+/** The registered PRIMARY type `type` (undefined when it is not registered or not primary). */
+export function primaryTypeDef(r: SceneRegistry, type: string): ComponentTypeEntry | undefined {
+  const def = r.components.get(type);
+  return def?.primary ? def : undefined;
 }
 
-/** The entity's actor type is not registered (0015 "Unknown types": Missing). */
-export function isMissingActor(r: SceneRegistry, e: Entity): boolean {
-  return roleTypeDef(r, e) === undefined;
+/** `type` is a registered primary type. */
+export const isPrimaryType = (r: SceneRegistry, type: string): boolean =>
+  r.components.get(type)?.primary === true;
+
+export function componentKindDef(
+  r: SceneRegistry,
+  type: string,
+  kind: string | undefined,
+): ComponentKindDef | undefined {
+  return kind === undefined ? undefined : r.components.get(type)?.kinds.find((s) => s.id === kind);
+}
+
+/** The kind stored in `data` of a type with kinds (undefined for a type without kinds). */
+export function kindOfData(
+  def: Pick<ComponentTypeEntry, 'kinds'> | undefined,
+  data: JsonObject,
+): string | undefined {
+  if (!def || def.kinds.length === 0) return undefined;
+  const k = data[KIND_KEY];
+  return typeof k === 'string' ? k : undefined;
 }
 
 /**
- * v5: the registered actor type of `e`'s role (the Empty is a registered actor type `empty`), with
- * its sub-type; `def` undefined when the type is not registered (Missing).
+ * Why `data` is not a valid component of the registered `def` (message without the entity,
+ * prefixed with the type: `light.color must be ...`), or null: the kind (one of the type's kinds),
+ * the generic `enabled` flag (a boolean) and the type's own check.
  */
-function roleTypeDef(
-  r: SceneRegistry,
-  e: Entity,
-): { type: string; sub: string | undefined; def: ActorEntry } | undefined {
-  const role = roleOf(e, r);
-  if (role.kind === 'missing') return undefined;
-  const type = role.kind === 'empty' ? 'empty' : role.type;
-  const def = r.actors.get(type);
-  return def && { type, sub: role.kind === 'primary' ? role.sub : undefined, def };
+export function componentDataProblem(def: ComponentTypeEntry, data: JsonObject): string | null {
+  if (def.kinds.length > 0) {
+    const k = data[KIND_KEY];
+    if (!def.kinds.some((s) => s.id === k))
+      return `${def.id}.kind must be one of ${def.kinds.map((s) => s.id).join(', ')}`;
+  }
+  if (ENABLED_KEY in data && typeof data[ENABLED_KEY] !== 'boolean')
+    return `${def.id}.enabled must be a boolean`;
+  const p = def.validate?.(data, kindOfData(def, data));
+  return p ? `${def.id}.${p}` : null;
+}
+
+/** The entity's role is Missing: no registered primary, but a Missing component (decision 0024 A). */
+export function isMissingRole(r: SceneRegistry, e: Entity): boolean {
+  return roleOf(e, r).kind === 'missing';
 }
 
 /** Component types on `e` that are not registered (Missing), each once, in list order. */
@@ -198,46 +223,61 @@ export function missingComponents(r: SceneRegistry, e: Entity): string[] {
   return out;
 }
 
-/** Icon id of an entity's actor (the sub-type's when it has one); `missing` when unknown. */
-export function actorIcon(r: SceneRegistry, e: Entity): string {
-  const t = roleTypeDef(r, e);
-  if (!t) return 'missing';
-  return actorSubTypeDef(r, t.type, t.sub)?.icon ?? t.def.icon;
+/** The empty role's icon / label (an entity with no primary component). */
+export const EMPTY_ROLE = { icon: 'empty', label: 'Empty' } as const;
+
+/** Icon id of an entity's role (the kind's when it has one); `missing` when unknown. */
+export function roleIcon(r: SceneRegistry, e: Entity): string {
+  const role = roleOf(e, r);
+  if (role.kind === 'missing') return 'missing';
+  if (role.kind === 'empty') return EMPTY_ROLE.icon;
+  const def = r.components.get(role.type);
+  return componentKindDef(r, role.type, role.sub)?.icon ?? def?.icon ?? role.type;
 }
 
-/** Display label: `Light` / `Directional Light`, or `Missing: <type> (type not loaded)`. */
-export function actorLabel(r: SceneRegistry, e: Entity): string {
-  const t = roleTypeDef(r, e);
-  if (!t) {
-    const role = roleOf(e, r);
-    return missingLabel(role.kind === 'missing' ? role.type : 'empty');
-  }
-  const sub = actorSubTypeDef(r, t.type, t.sub);
-  return sub ? `${sub.label} ${t.def.label}` : t.def.label;
+/** Display label: `Light` / `Directional Light` / `Empty`, or `Missing: <type> (type not loaded)`. */
+export function roleLabel(r: SceneRegistry, e: Entity): string {
+  const role = roleOf(e, r);
+  if (role.kind === 'missing') return missingLabel(role.type);
+  if (role.kind === 'empty') return EMPTY_ROLE.label;
+  const def = r.components.get(role.type);
+  const kind = componentKindDef(r, role.type, role.sub);
+  const label = def?.label ?? role.type;
+  return kind ? `${kind.label} ${label}` : label;
 }
 
 export const missingLabel = (type: string): string => `Missing: ${type} (type not loaded)`;
 
-/** The data of a new actor of `type` / `sub` (sub-type default, else the type's). */
-export function actorDefaultData(
-  r: SceneRegistry,
-  type: string,
-  sub: string | undefined,
-): JsonObject {
-  const def = r.actors.get(type);
-  if (!def) throw new Error(`registry: no actor type ${type}`);
-  return actorSubTypeDef(r, type, sub)?.defaultData?.() ?? def.defaultData(sub);
+/**
+ * The data of a new component of `type` / `kind` (the kind's default, else the type's), with
+ * `kind` set for a type with kinds (absent `kind` = the first kind).
+ */
+export function componentDefaultData(r: SceneRegistry, type: string, kind?: string): JsonObject {
+  const def = r.components.get(type);
+  if (!def) throw new Error(`registry: no component type ${type}`);
+  if (def.kinds.length === 0) return def.defaultData();
+  const k = kind ?? def.kinds[0]!.id;
+  const data = componentKindDef(r, type, k)?.defaultData?.() ?? def.defaultData(k);
+  return { [KIND_KEY]: k, ...data };
 }
 
-/** The default components of a new actor of `type` (its required components, ids `c-<type>`). */
-export function requiredComponentsData(r: SceneRegistry, type: string): Entity['components'] {
-  const pairs: [string, JsonObject][] = [];
-  for (const c of r.actors.get(type)?.requiredComponents ?? []) {
+/** The required components of a new `type` component (its `requires`, ids `c-<type>`, made free in `taken`). */
+export function requiredComponentsOf(
+  r: SceneRegistry,
+  type: string,
+  taken: readonly ComponentItem[] = [],
+): ComponentItem[] {
+  const out: ComponentItem[] = [];
+  for (const c of r.components.get(type)?.requires ?? []) {
     const def = r.components.get(c);
     if (!def) throw new Error(`registry: ${type} requires unknown component ${c}`);
-    pairs.push([c, def.defaultData()]);
+    out.push({
+      id: componentIdFor(c, (x) => taken.some((y) => y.id === x) || out.some((y) => y.id === x)),
+      type: c,
+      data: componentDefaultData(r, c),
+    });
   }
-  return componentList(...pairs);
+  return out;
 }
 
 /** Presets grouped for the Add menu, groups in first-registered order. */
@@ -278,7 +318,10 @@ function withComponents(base: ComponentItem[], extra: readonly ComponentItem[]):
 
 const identity = (): Transform => ({ t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] });
 
-/** A new entity from `preset`: its actor (+ sub-type) with data, required components, transform. */
+/**
+ * A new entity from `preset`: its primary component first (+ kind, with data), then the
+ * primary's required components and the preset's extra ones; its transform.
+ */
 export function presetEntity(
   r: SceneRegistry,
   preset: AddPreset,
@@ -287,35 +330,54 @@ export function presetEntity(
   parent: string | null,
 ): Entity {
   const made = preset.make?.() ?? {};
-  const data = made.data ?? actorDefaultData(r, preset.actor, preset.sub);
+  const base: ComponentItem[] = [];
+  if (preset.component !== undefined) {
+    const data = made.data
+      ? kindedData(r, preset.component, preset.kind, made.data)
+      : componentDefaultData(r, preset.component, preset.kind);
+    base.push({ id: componentIdFor(preset.component, () => false), type: preset.component, data });
+    base.push(...requiredComponentsOf(r, preset.component, base));
+  }
   return {
     id,
     name,
     parent,
     transform: made.transform ?? identity(),
-    actor:
-      preset.sub === undefined
-        ? { type: preset.actor, data }
-        : { type: preset.actor, sub: preset.sub, data },
-    components: withComponents(requiredComponentsData(r, preset.actor), made.components ?? []),
+    components: withComponents(base, made.components ?? []),
   };
 }
 
+/** `data` with the kind set for a type with kinds (a preset's own data). */
+function kindedData(
+  r: SceneRegistry,
+  type: string,
+  kind: string | undefined,
+  data: JsonObject,
+): JsonObject {
+  const def = r.components.get(type);
+  if (!def || def.kinds.length === 0) return data;
+  return { [KIND_KEY]: kind ?? def.kinds[0]!.id, ...data };
+}
+
 /**
- * The actor after switching to sub-type `sub` (inspector: one `set ['actor']` op, the entity id /
- * transform / components stay): the new sub-type's default data, with the values of the keys both
- * defaults have taken from the current data (Directional -> Point keeps colour and intensity,
- * drops `castShadows`; back again it is the default `true`).
+ * The primary's data after switching to kind `kind` (inspector: one `set ['components', <id>,
+ * 'data']` op, the entity id / transform / other components stay): the new kind's default data,
+ * with the values of the keys both defaults have taken from the current data (Directional ->
+ * Point keeps colour and intensity, drops `castShadows`; back again it is the default `true`).
+ * The kind is never written alone (decision 0024 A "Kinds").
  */
-export function switchedSubActor(r: SceneRegistry, e: Entity, sub: string): Entity['actor'] {
-  const role = roleOf(e);
-  const type = role.kind === 'empty' ? 'empty' : role.type;
-  if (!actorSubTypeDef(r, type, sub)) throw new Error(`registry: ${type} has no sub-type ${sub}`);
-  const from = actorDefaultData(r, type, role.kind === 'primary' ? role.sub : undefined);
-  const to = actorDefaultData(r, type, sub);
-  const current = primaryData(e) ?? {};
+export function switchedKindData(r: SceneRegistry, e: Entity, kind: string): JsonObject {
+  const role = roleOf(e, r);
+  if (role.kind !== 'primary') throw new Error(`registry: ${e.id} has no primary component`);
+  const type = role.type;
+  if (!componentKindDef(r, type, kind)) throw new Error(`registry: ${type} has no kind ${kind}`);
+  const from = componentDefaultData(r, type, role.sub);
+  const to = componentDefaultData(r, type, kind);
+  const current = e.components.find((c) => c.id === role.id)?.data ?? {};
   const data: JsonObject = { ...to };
   for (const k of Object.keys(to))
-    if (k in from && k in current) data[k] = JSON.parse(JSON.stringify(current[k])) as unknown;
-  return { type, sub, data };
+    if (k !== KIND_KEY && k in from && k in current)
+      data[k] = JSON.parse(JSON.stringify(current[k])) as unknown;
+  if (ENABLED_KEY in current) data[ENABLED_KEY] = current[ENABLED_KEY];
+  return data;
 }

@@ -56,7 +56,7 @@ const sdf = (id: string, map: string): Entity =>
   withRole(cube(id), roleSpec('sdf', undefined, { map, size: [0.5, 0.5, 0.5], color: [1, 1, 1] }));
 
 function make(entities: Entity[] = [cube('a')]) {
-  const store = createEditorScene('main', { version: 5, entities } as Scene);
+  const store = createEditorScene('main', { version: 6, entities } as Scene);
   const log = createConsoleLog();
   setSceneRefusalsLog(store, log);
   const sent: unknown[] = [];
@@ -123,8 +123,8 @@ describe('scene.get (AI03)', () => {
       type: 'sceneDoc.snapshot',
       name: 'main',
       seq: 5,
-      scene: { version: 5, entities: [] },
-      runtime: { version: 5, entities: [cube('r1')] },
+      scene: { version: 6, entities: [] },
+      runtime: { version: 6, entities: [cube('r1')] },
     } as never);
     const r = sceneGetRuntime(mirror, true);
     expect(r).toMatchObject({ seq: 5, name: 'main', playing: true });

@@ -9,7 +9,7 @@
 // SV02h: a camera frustum's far side is capped by the Scene view's distance; SV02f: no near / far
 // plane fills (user 2026-12-05): the far plane's centre is unchanged by the camera.
 import type { Page } from '@playwright/test';
-import { actorDefaultData, sceneRegistry, type Entity, type SceneOp } from '@render-riff/scene';
+import { componentDefaultData, sceneRegistry, type Entity, type SceneOp } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { rgbaOf } from '../src/renderer/src/stage3/view/editor-palette';
 import type {} from '../src/renderer/src/stage3/test-hook';
@@ -270,7 +270,7 @@ test('SV02h / SV02f: engine-drawn frustum lines, far side capped, no plane fills
       transform: { t: camAt, r: rot(), s: [1, 1, 1] },
       role: 'virtualCamera',
       data: {
-        ...actorDefaultData(sceneRegistry, 'virtualCamera', undefined),
+        ...componentDefaultData(sceneRegistry, 'virtualCamera', undefined),
         fov: 50,
         near: 0.3,
         far: 500,

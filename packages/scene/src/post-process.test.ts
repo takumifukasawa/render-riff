@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { asV5Entity } from './fixtures-v1';
 import {
   applySceneOp,
   createCoreRegistry,
@@ -51,20 +52,21 @@ const vol = (id: string, data: object = {}, parent: string | null = null): Entit
   });
 const empty = (id: string, parent: string | null = null): Entity =>
   withRole(vol(id, {}, parent), roleSpec('empty', undefined, {}));
-const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
 
 /** The default scene as P401 found it (scene version 3: no volume). */
 function defaultSceneV3(): Record<string, unknown> {
   const s = defaultScene();
   return {
     version: 3,
-    entities: s.entities.filter((e) => roleTypeOf(e) !== POST_PROCESS_ACTOR),
+    entities: s.entities.filter((e) => roleTypeOf(e) !== POST_PROCESS_ACTOR).map(asV5Entity),
   };
 }
 
 describe('Post Process Volume type (P401)', () => {
   it('is a core type with an Add preset in Effects; a new volume holds the defaults', () => {
-    const def = r.actors.get(POST_PROCESS_ACTOR)!;
+    const def = r.components.get(POST_PROCESS_ACTOR)!;
+    expect(def.primary).toBe(true);
     expect(def.label).toBe('Post Process Volume');
     expect(def.owner).toBe('core');
     const p = findPreset(r, 'post-process-volume')!;
@@ -136,13 +138,13 @@ describe('migration v3 -> v4 (P401)', () => {
     expect(JSON.stringify(v)).not.toContain('lighting');
   });
 
-  it('v1 and v2 scenes migrate through to v5; a taken id is made unique; files read too', () => {
-    const v2 = { version: 2, entities: [{ ...empty(DEFAULT_ENTITY_IDS.postProcess) }] };
+  it('v1 and v2 scenes migrate through to the current version; a taken id is made unique; files read too', () => {
+    const v2 = { version: 2, entities: [asV5Entity(empty(DEFAULT_ENTITY_IDS.postProcess))] };
     const m = migrateScene(v2, { postValues: { 'grade.blackout': 0.5 } });
     expect(m.ok).toBe(true);
     if (!m.ok) return;
     const s = m.scene as Scene;
-    expect(s.version).toBe(5);
+    expect(s.version).toBe(6);
     const v = s.entities.find((e) => roleTypeOf(e) === POST_PROCESS_ACTOR)!;
     expect(v.id).toBe(`${DEFAULT_ENTITY_IDS.postProcess}-2`);
     expect(postVolumeValues(v).values['grade.blackout']).toBe(0.5);

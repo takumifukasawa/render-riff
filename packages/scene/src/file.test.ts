@@ -15,19 +15,18 @@ const ent = (id: string, parent: string | null = null): Entity => ({
   name: id,
   parent,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'empty', data: {} },
   components: [],
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
+/** V604: a primary component item (`c-<type>`). */
+const primary = (type: string, data: Record<string, unknown>) => ({ id: `c-${type}`, type, data });
 
 describe('validateScene', () => {
   it('accepts a good scene (with components and source)', () => {
     const a = ent('a');
-    a.actor = {
-      type: 'light',
-      sub: 'point',
-      data: { color: [1, 1, 1], intensity: { param: 'x.y' } },
-    };
+    a.components.push(
+      primary('light', { kind: 'point', color: [1, 1, 1], intensity: { param: 'x.y' } }),
+    );
     a.components.push({
       id: 'c-follow',
       type: 'follow',
@@ -42,7 +41,7 @@ describe('validateScene', () => {
   it.each<[string, unknown, RegExp]>([
     ['not an object', 3, /not an object/],
     ['a wrong version', { version: 1, entities: [] }, /version/],
-    ['entities not an array', { version: 5, entities: {} }, /array/],
+    ['entities not an array', { version: 6, entities: {} }, /array/],
     ['a duplicate id', scene(ent('a'), ent('a')), /duplicate/],
     ['a missing parent', scene(ent('a', 'x')), /does not exist/],
     ['a parent cycle', scene(ent('a', 'b'), ent('b', 'a')), /cycle/],
@@ -62,25 +61,50 @@ describe('validateScene', () => {
       /component blob data must be an object/,
     ],
     [
-      'an actor type used as a component',
+      'a v5 actor (V604: the role is the primary component)',
       scene({
         ...ent('a'),
-        components: [{ id: 'c', type: 'mesh', data: { color: [1, 1, 1] } }],
+        actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
       } as unknown as Entity),
-      /actor type, not a component/,
+      /entity a: actor: use components\.<id>\.data\.\.\.; the role is the primary component/,
     ],
     [
-      'no actor',
-      scene({ ...ent('a'), actor: undefined } as unknown as Entity),
-      /actor must be an object/,
-    ],
-    [
-      'a bad mesh',
+      'a bad mesh kind',
       scene({
         ...ent('a'),
-        actor: { type: 'mesh', sub: 'cone', data: { color: [1, 1, 1] } },
+        components: [primary('mesh', { kind: 'cone', color: [1, 1, 1] })],
       } as unknown as Entity),
-      /mesh/,
+      /mesh\.kind must be one of cube/,
+    ],
+    [
+      'a mesh without a kind',
+      scene({ ...ent('a'), components: [primary('mesh', { color: [1, 1, 1] })] } as Entity),
+      /mesh\.kind/,
+    ],
+    [
+      'two primary components (V604)',
+      scene({
+        ...ent('a'),
+        components: [
+          primary('mesh', { kind: 'cube', color: [1, 1, 1] }),
+          primary('grid', { enabled: true }),
+        ],
+      } as Entity),
+      /entity a: two primary components c-mesh \(mesh\) and c-grid \(grid\)/,
+    ],
+    [
+      'a non-boolean enabled on any component (V604)',
+      scene({
+        ...ent('a'),
+        components: [
+          {
+            id: 'c-f',
+            type: 'follow',
+            data: { target: null, positionLag: 0, rotationLag: 0, enabled: 1 },
+          },
+        ],
+      } as Entity),
+      /follow\.enabled must be a boolean/,
     ],
     ['an empty id', scene(ent('')), /id/],
   ])('rejects %s', (_what, raw, problem) => {
@@ -91,35 +115,19 @@ describe('validateScene', () => {
 
   // R411 (review 4b A1 / M1): every field a renderer reads is checked, so a hand-edited file
   // cannot make the output's per-frame packing throw.
-  // A401: `light` / `sdf` / `grid` / `vfxLane` keys are the actor (type + data), others components
-  const ACTORS: Record<string, [string, string | undefined]> = {
-    light: ['light', undefined],
-    sdf: ['sdf', undefined],
-    grid: ['grid', undefined],
-    vfxLane: ['particles', undefined],
-  };
+  // V604: every key is a component (`vfxLane` = the `particles` type); `kind` is data
+  const TYPES: Record<string, string> = { vfxLane: 'particles' };
   const withComponents = (components: Record<string, unknown>): unknown => {
     const e: Record<string, unknown> = { ...ent('a'), components: [] };
-    for (const [k, v] of Object.entries(components)) {
-      const actor = ACTORS[k];
-      if (!actor) (e['components'] as unknown[]).push({ id: `c-${k}`, type: k, data: v });
-      else {
-        const { kind, ...data } = v as Record<string, unknown>;
-        e['actor'] =
-          kind === undefined && k === 'light'
-            ? { type: actor[0], data }
-            : k === 'light'
-              ? { type: actor[0], sub: kind, data }
-              : { type: actor[0], data: v };
-      }
-    }
+    for (const [k, v] of Object.entries(components))
+      (e['components'] as unknown[]).push({ id: `c-${k}`, type: TYPES[k] ?? k, data: v });
     return scene(e as unknown as Entity);
   };
   const light = { kind: 'directional', color: [1, 1, 1], intensity: 1 };
   it.each<[string, Record<string, unknown>, RegExp]>([
-    ['an empty light', { light: {} }, /light sub-type/],
+    ['an empty light', { light: {} }, /light\.kind must be one of directional, point, spot/],
     ['a light without colour / intensity', { light: { kind: 'directional' } }, /light\.color/],
-    ['a light with an unknown kind', { light: { ...light, kind: 'tube' } }, /light sub-type/],
+    ['a light with an unknown kind', { light: { ...light, kind: 'tube' } }, /light\.kind/],
     ['a light with a string colour', { light: { ...light, color: 'red' } }, /light\.color/],
     ['a light with 2 colour numbers', { light: { ...light, color: [1, 1] } }, /light\.color/],
     ['a light with a null intensity', { light: { ...light, intensity: null } }, /intensity/],
@@ -143,7 +151,11 @@ describe('validateScene', () => {
       { follow: { target: 'a', positionLag: -1, rotationLag: 0 } },
       /follow\.positionLag/,
     ],
-    ['a legacy camera component (C401: an actor type now)', { camera: {} }, /actor type/],
+    [
+      'a camera component without fields (C401: a primary type now)',
+      { camera: {} },
+      /camera\.live/,
+    ],
     ['an output without fields', { output: {} }, /output\.camera/],
     [
       'an output with a bad resolution',
@@ -170,7 +182,7 @@ describe('validateScene', () => {
   it('caps the distinct SDF map files of a layer (R411, review 4b A3)', () => {
     const sdf = (id: string, map: string): Entity => ({
       ...ent(id),
-      actor: { type: 'sdf', data: { map, size: [1, 1, 1], color: [1, 1, 1] } },
+      components: [primary('sdf', { map, size: [1, 1, 1], color: [1, 1, 1] })],
     });
     const n = (count: number, distinct: number) =>
       scene(...Array.from({ length: count }, (_, i) => sdf(`e${i}`, `m${i % distinct}.glsl`)));
@@ -219,9 +231,9 @@ describe('scene file envelope', () => {
       JSON.stringify({
         kind: 'render-riff.scene',
         version: 3,
-        scene: { version: 6, entities: [] },
+        scene: { version: 7, entities: [] },
       }),
-      /newer scene version 6/,
+      /newer scene version 7/,
     ],
     [
       'an invalid scene',
@@ -235,7 +247,7 @@ describe('scene file envelope', () => {
   });
   it('writes numeric arrays on one line and everything else as 2-space JSON', () => {
     const a = ent('a');
-    a.actor = { type: 'light', sub: 'point', data: { color: [1, 0.5, 0], intensity: 2 } };
+    a.components.push(primary('light', { kind: 'point', color: [1, 0.5, 0], intensity: 2 }));
     const text = serializeSceneFile(scene(a));
     expect(text).toBe(
       [
@@ -243,7 +255,7 @@ describe('scene file envelope', () => {
         '  "kind": "render-riff.scene",',
         '  "version": 3,',
         '  "scene": {',
-        '    "version": 5,',
+        '    "version": 6,',
         '    "entities": [',
         '      {',
         '        "id": "a",',
@@ -254,15 +266,17 @@ describe('scene file envelope', () => {
         '          "r": [0, 0, 0, 1],',
         '          "s": [1, 1, 1]',
         '        },',
-        '        "actor": {',
-        '          "type": "light",',
-        '          "sub": "point",',
-        '          "data": {',
-        '            "color": [1, 0.5, 0],',
-        '            "intensity": 2',
+        '        "components": [',
+        '          {',
+        '            "id": "c-light",',
+        '            "type": "light",',
+        '            "data": {',
+        '              "kind": "point",',
+        '              "color": [1, 0.5, 0],',
+        '              "intensity": 2',
+        '            }',
         '          }',
-        '        },',
-        '        "components": []',
+        '        ]',
         '      }',
         '    ]',
         '  }',
@@ -274,14 +288,13 @@ describe('scene file envelope', () => {
   it('writes the same bytes whatever the key insertion order was', () => {
     const e = ent('a');
     const shuffled = {
-      components: [],
-      actor: { data: { z: 1, a: [1, 2] }, type: 'empty' },
+      components: [{ data: { z: 1, a: [1, 2] }, type: 'blob', id: 'c-blob' }],
       transform: { s: [1, 1, 1], t: [0, 0, 0], r: [0, 0, 0, 1] },
       parent: null,
       name: 'a',
       id: 'a',
     } as unknown as Entity;
-    e.actor = { type: 'empty', data: { a: [1, 2], z: 1 } };
+    e.components.push({ id: 'c-blob', type: 'blob', data: { a: [1, 2], z: 1 } });
     expect(serializeSceneFile(scene(shuffled))).toBe(serializeSceneFile(scene(e)));
   });
   it('reads a file of the previous envelope version (2: pretty arrays) and rewrites it as 3', () => {
@@ -306,10 +319,22 @@ describe('scene file envelope', () => {
       );
     const light = scene({
       ...ent('l'),
-      actor: { type: 'light', sub: 'point', data: { color: [1, 1], intensity: 1 } },
+      components: [primary('light', { kind: 'point', color: [1, 1], intensity: 1 })],
     });
     const r2 = parseSceneFile(serializeSceneFile(light), {}, 'x.scene.json');
-    if (!r2.ok) expect(r2.problem).toContain('$.scene.entities[0].actor.data.color');
+    if (!r2.ok) expect(r2.problem).toContain('$.scene.entities[0].components[0].data.color');
+    // V604: a current-version file with a v5 actor names the field and the new form
+    const v5 = JSON.stringify({
+      kind: 'render-riff.scene',
+      version: 3,
+      scene: { version: 6, entities: [{ ...ent('x'), actor: { type: 'empty', data: {} } }] },
+    });
+    const r4 = parseSceneFile(v5, {}, 'x.scene.json');
+    expect(r4.ok).toBe(false);
+    if (!r4.ok)
+      expect(r4.problem).toMatch(
+        /\$\.scene\.entities\[0\]\.actor: invalid scene: .*the role is the primary component/,
+      );
     const r3 = parseSceneFile('{', {}, 'x.scene.json');
     if (!r3.ok) expect(r3.problem).toMatch(/^x\.scene\.json: \$: not JSON/);
     expect(r2.ok || r3.ok).toBe(false);

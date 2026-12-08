@@ -93,7 +93,7 @@ describe('ghostsOf (C403)', () => {
       ...e,
       transform: { ...e.transform, t: [7, 8, 9], s: [2, 2, 2] },
     }));
-    const worlds = sceneWorlds(scene, { version: 5, entities: [] });
+    const worlds = sceneWorlds(scene, { version: 6, entities: [] });
     const g = ghostsOf(scene, r, worlds, [view(ids.iphoneCamera), view('plain')]);
     // 'plain' is not driven: no ghost
     expect(g.map((x) => x.id)).toEqual([ids.iphoneCamera]);

@@ -34,7 +34,7 @@ const register = () =>
   ]);
 
 const sceneOf = (data: JsonObject): Scene => ({
-  version: 5,
+  version: 6,
   entities: [
     testEntity({
       id: 'e1',
@@ -48,7 +48,7 @@ const sceneOf = (data: JsonObject): Scene => ({
     }),
   ],
 });
-const dataOf = (s: { doc: { scene: Scene } }) => s.doc.scene.entities[0]!.components[0]!.data;
+const dataOf = (s: { doc: { scene: Scene } }) => s.doc.scene.entities[0]!.components.at(-1)!.data;
 
 afterEach(() => void syncProjectComponentTypes(appSceneRegistry, []));
 
@@ -81,7 +81,7 @@ describe('repairProjectData (SB03b)', () => {
       setEntityValue(
         store,
         'e1',
-        ['components', store.doc.scene.entities[0]!.components[0]!.id, 'data', 'speed'],
+        ['components', store.doc.scene.entities[0]!.components.at(-1)!.id, 'data', 'speed'],
         4,
       ),
     ).toBe(true);

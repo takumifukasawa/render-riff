@@ -48,12 +48,13 @@ import {
   rolePathOf,
   roleSpec,
   roleSpecOf,
+  roleSubOf,
   roleTypeOf,
   rot,
   testEntity,
 } from '@render-riff/scene/src/test-builders';
 
-const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
 const make = (s: Scene = scene()) => {
   const store = createEditorScene('main', s);
   const changes: SceneChange[] = [];
@@ -111,20 +112,21 @@ describe('scene edits (SC03)', () => {
     expect(sun()).toEqual(before);
     // C401: Orbit / Follow are addable components (any actor)
     expect(addComponent(store, 'grid', 'follow')).toBe(true);
-    expect(byId(store.doc.scene, 'grid').components.map((c) => c.type)).toEqual(['follow']);
+    // V604: after the primary (the role, `grid`)
+    expect(byId(store.doc.scene, 'grid').components.map((c) => c.type)).toEqual(['grid', 'follow']);
     // SA01: the new item has a fresh id; Enabled / Remove address it by that id
-    const cid = byId(store.doc.scene, 'grid').components[0]!.id;
+    const cid = byId(store.doc.scene, 'grid').components.at(-1)!.id;
     expect(cid).toMatch(/^c-[0-9a-z]{10}$/);
     expect(addComponent(store, 'grid', 'follow')).toBe(false); // one per type in the UI
     expect(setComponentEnabled(store, 'grid', cid, false)).toBe(true);
-    expect(byId(store.doc.scene, 'grid').components[0]!.data['enabled']).toBe(false);
+    expect(byId(store.doc.scene, 'grid').components.at(-1)!.data['enabled']).toBe(false);
     expect(removeComponent(store, 'grid', 'follow')).toBe(false); // a type, not an item id
     expect(removeComponent(store, 'grid', cid)).toBe(true);
-    expect(byId(store.doc.scene, 'grid').components).toEqual([]);
+    expect(byId(store.doc.scene, 'grid').components.map((c) => c.type)).toEqual(['grid']);
     expect(addComponent(store, 'grid', 'nope')).toBe(false);
     expect(store.doc.undo).toHaveLength(3);
     undoEditorScene(store); // the removal: the item comes back with its id and data
-    expect(byId(store.doc.scene, 'grid').components).toEqual([
+    expect(byId(store.doc.scene, 'grid').components.slice(1)).toEqual([
       {
         id: cid,
         type: 'follow',
@@ -133,7 +135,7 @@ describe('scene edits (SC03)', () => {
     ]);
   });
 
-  it('A401: a Missing actor is renamed / moved / deleted only (duplicate skips it)', () => {
+  it('V604: a Missing role: its data is not edited, the entity is (duplicate skips it)', () => {
     warn();
     const holo: Entity = testEntity({
       id: 'h',
@@ -145,8 +147,10 @@ describe('scene edits (SC03)', () => {
       components: componentList(['wobble', { amount: 1 }]),
     });
     const { store } = make(scene(holo, cubeEntity('a', 'A', null)));
-    expect(setEntityValue(store, 'h', ['transform', 't', 0], 1)).toBe(false);
+    // decision 0024: a Missing component locks only its own data (and a primary coming / going)
+    expect(setEntityValue(store, 'h', ['transform', 't', 0], 1)).toBe(true);
     expect(setEntityValue(store, 'h', rolePathOf('hologram', 'beams'), 4)).toBe(false);
+    expect(addComponent(store, 'h', 'light')).toBe(false); // a primary next to a Missing one
     expect(renameEntity(store, 'h', 'Hologram')).toBe(true);
     expect(moveEntity(store, 'h', { parent: 'a', before: null }).ok).toBe(true);
     expect(duplicateEntities(store, ['h'])).toBeNull();
@@ -154,6 +158,23 @@ describe('scene edits (SC03)', () => {
     undoEditorScene(store);
     expect(roleSpecOf(byId(store.doc.scene, 'h'))).toEqual(roleSpecOf(holo));
     expect(byId(store.doc.scene, 'h').components).toEqual(holo.components);
+  });
+
+  it('V604: Empty -> Light by adding the primary; removing it gives an Empty again (one step each)', () => {
+    const { store } = make(scene(cubeEntity('a', 'A', null)));
+    const id = addEntity(store, 'empty', null)!;
+    expect(roleTypeOf(byId(store.doc.scene, id))).toBe('empty');
+    expect(addComponent(store, id, 'light')).toBe(true);
+    const light = byId(store.doc.scene, id);
+    expect(roleSpecOf(light).type).toBe('light');
+    expect(roleSubOf(light)).toBe('directional'); // the first kind's data
+    expect(addComponent(store, id, 'mesh')).toBe(false); // one primary per entity
+    expect(validateScene(store.doc.scene).ok).toBe(true);
+    const primaryId = light.components[0]!.id;
+    expect(removeComponent(store, id, primaryId)).toBe(true);
+    expect(roleTypeOf(byId(store.doc.scene, id))).toBe('empty');
+    undoEditorScene(store);
+    expect(byId(store.doc.scene, id)).toEqual(light);
   });
 
   it('new ids never take a default entity id (SC05)', () => {
@@ -298,7 +319,9 @@ describe('scene edits (SC03)', () => {
     expect(store.doc.undo).toHaveLength(1);
     expect(validateScene(store.doc.scene).ok).toBe(true);
     expect(setActorSubType(store, 'sun', 'point')).toBe(true);
-    expect(roleDataOf(sun())).toEqual({ color: [1, 1, 1], intensity: 3, range: 10 });
+    expect(roleSpecOf(sun())).toEqual(
+      roleSpec('light', 'point', { color: [1, 1, 1], intensity: 3, range: 10 }),
+    );
     undoEditorScene(store);
     undoEditorScene(store);
     expect(sun()).toEqual(before);

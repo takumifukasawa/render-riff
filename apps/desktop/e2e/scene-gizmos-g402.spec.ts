@@ -10,7 +10,7 @@
 //    1.5 x the Scene view's distance to the camera (corners on the real edges).
 import type { Page } from '@playwright/test';
 import {
-  actorDefaultData,
+  componentDefaultData,
   rotationFromQuat,
   rotationFromZ,
   sceneRegistry,
@@ -65,7 +65,7 @@ const entity = (id: string, actor: RoleSpec, t: Vec3, r: Quat = rot()): Entity =
     components: [],
   });
 const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
-  ({ ...actorDefaultData(sceneRegistry, type, sub), ...extra }) as JsonObject;
+  ({ ...componentDefaultData(sceneRegistry, type, sub), ...extra }) as JsonObject;
 
 /** The first two columns of the rotation matrix of a quaternion: right (+X) and up (+Y). */
 function axesOf(q: readonly number[]): { right: Vec3; up: Vec3; forward: Vec3 } {

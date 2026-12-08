@@ -29,7 +29,7 @@
       "properties": {
         "version": {
           "type": "number",
-          "const": 5
+          "const": 6
         },
         "entities": {
           "type": "array",
@@ -63,15 +63,12 @@
         "transform": {
           "$ref": "#/definitions/Transform"
         },
-        "actor": {
-          "$ref": "#/definitions/Actor"
-        },
         "components": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/ComponentItem"
           },
-          "description": "Extra components, in order (several of one type allowed; ids unique within the entity)."
+          "description": "Components, in order (several of one type allowed; ids unique within the entity). V604: the first of a registered primary type is the entity's role (none = an Empty)."
         },
         "source": {
           "type": "string",
@@ -83,7 +80,6 @@
         "name",
         "parent",
         "transform",
-        "actor",
         "components"
       ],
       "additionalProperties": false
@@ -125,32 +121,6 @@
       "maxItems": 4,
       "description": "Quaternion x, y, z, w."
     },
-    "Actor": {
-      "type": "object",
-      "properties": {
-        "type": {
-          "type": "string"
-        },
-        "sub": {
-          "type": "string",
-          "description": "Present exactly when the type has sub-types (e.g. light `directional`)."
-        },
-        "data": {
-          "$ref": "#/definitions/JsonObject"
-        }
-      },
-      "required": [
-        "type",
-        "data"
-      ],
-      "additionalProperties": false,
-      "description": "An entity's actor: its type, optional sub-type and the type's data."
-    },
-    "JsonObject": {
-      "type": "object",
-      "additionalProperties": {},
-      "description": "A plain JSON object (actor data, a component)."
-    },
     "ComponentItem": {
       "type": "object",
       "properties": {
@@ -171,6 +141,11 @@
       ],
       "additionalProperties": false,
       "description": "SA01: one component of an entity. `id` is stable (unique within the entity; op paths address the item by it), `type` a component type id (registry), `data` its plain JSON fields."
+    },
+    "JsonObject": {
+      "type": "object",
+      "additionalProperties": {},
+      "description": "A plain JSON object (a component's data)."
     }
   },
   "title": "render-riff scene file"

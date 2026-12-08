@@ -63,7 +63,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   store = createEditorScene('main', {
-    version: 5,
+    version: 6,
     entities: [
       cube('a', 'A', [{ id: 'c-spin', type: Spin.id, data: { speed: 2 } }]),
       cube('b', 'B', [{ id: 'c-spin', type: Spin.id, data: {} }]),
@@ -107,7 +107,7 @@ function render(id: string, o: { scriptFields?: string[]; scriptsChanged?: boole
 }
 
 const field = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-const spinData = () => store.doc.scene.entities[0]!.components[0]!.data;
+const spinData = () => store.doc.scene.entities[0]!.components.at(-1)!.data;
 
 describe('project component props (SB03)', () => {
   it('one control per prop kind, with the stored value or the default', () => {

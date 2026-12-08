@@ -135,9 +135,11 @@ export const testDriver = defineComponent({
 export const testPostWriter = defineComponent({
   id: TEST_POST_WRITER_COMPONENT,
   props: { intensity: prop.number({ default: 5, min: 0, max: 10 }) },
-  update: (self) => {
+  update: (self, ctx) => {
     // SB07: a nested data object is a view: the write below goes to the override patch
-    const bloom = self.entity.actor.data['bloom'] as Record<string, unknown> | undefined;
+    // V604: the role is the primary component (`postProcess`), reached by its type id
+    const post = ctx.getComponent(self.entity, 'postProcess');
+    const bloom = post?.props['bloom'] as Record<string, unknown> | undefined;
     if (bloom) bloom['intensity'] = self.props.intensity;
   },
 });

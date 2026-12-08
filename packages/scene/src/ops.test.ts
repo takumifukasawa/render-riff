@@ -29,7 +29,7 @@ const ent = (id: string, parent: string | null = null): Entity =>
     data: {},
     components: [],
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
 const ids = (s: Scene) => s.entities.map((e) => `${e.id}<${e.parent ?? '-'}`);
 /** Apply `op`, then its inverse: back to `s` (deep equal), and `s` itself never mutated. */
 const roundTrip = (s: Scene, op: SceneOp): Scene => {
@@ -63,15 +63,27 @@ describe('set', () => {
     const removed = roundTrip(s, { op: 'set', id: 'a', path: ['components', 'c-f'] });
     expect(removed.entities[0]!.components).toEqual([]);
   });
-  it('A401: switches the actor (type / sub-type / data) with one set and inverts it', () => {
+  it('V604: gives an Empty a primary component (Empty -> Mesh) with one set and inverts it', () => {
     const s = roundTrip(base, {
       op: 'set',
       id: 'a',
-      path: ['actor'],
-      value: roleSpec('mesh', 'cube', { color: [1, 0, 0] }),
+      path: ['components', 'c-mesh'],
+      value: { id: 'c-mesh', type: 'mesh', data: { kind: 'cube', color: [1, 0, 0] } },
     });
     expect(roleTypeOf(s.entities[0]!)).toBe('mesh');
     roundTrip(s, { op: 'set', id: 'a', path: rolePathOf('mesh', 'color', 2), value: 1 });
+  });
+  it('V604: a path starting actor is refused, naming the new form', () => {
+    for (const path of [['actor'], ['actor', 'data', 'color']])
+      expect(() => applySceneOp(base, { op: 'set', id: 'a', path, value: 1 })).toThrow(
+        /use components\.<id>\.data\.\.\.; the role is the primary component/,
+      );
+  });
+  it('V604: an added entity with an actor key is refused, naming the new form', () => {
+    const v5 = { ...base.entities[0]!, id: 'n', actor: { type: 'empty', data: {} } };
+    expect(() => applySceneOp(base, { op: 'add', entities: [v5 as Entity] })).toThrow(
+      /add: entity n: actor: use components\.<id>\.data\.\.\.; the role is the primary component/,
+    );
   });
   it('sets name and source', () => {
     expect(

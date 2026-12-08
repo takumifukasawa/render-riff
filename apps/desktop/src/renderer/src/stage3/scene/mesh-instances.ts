@@ -13,7 +13,7 @@
  * is literal), so there is no param resolution here.
  */
 import { srgbToLinear } from '@render-riff/gpu-pass';
-import { findByPrimary, worldMatrices, type Scene } from '@render-riff/scene';
+import { componentEnabled, findByPrimary, worldMatrices, type Scene } from '@render-riff/scene';
 
 /** f32 per instance: mat4 (16) + colour rgba (4). */
 export const MESH_INSTANCE_FLOATS = 20;
@@ -55,6 +55,7 @@ function packLayer(m: MeshInstances, scene: Scene, at: number): number {
   const world = worldMatrices(scene);
   let i = at;
   for (const { entity, data } of meshes) {
+    if (!componentEnabled(data)) continue; // V604: a Mesh switched off is not drawn
     const w = world.get(entity.id);
     if (!w) continue; // in a parent cycle (refused by validation; never drawn)
     ensureCapacity(m, i + 1);

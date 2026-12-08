@@ -55,13 +55,13 @@ export type CameraKind = 'virtual' | 'capture';
 /** The camera kind of `e`'s actor type (undefined: not a virtual camera, or Missing). */
 export function cameraKindOf(r: SceneRegistry, e: Entity): CameraKind | undefined {
   const role = roleOf(e, r);
-  return role.kind === 'primary' ? r.actors.get(role.type)?.camera : undefined;
+  return role.kind === 'primary' ? r.components.get(role.type)?.camera : undefined;
 }
 
 /** A registered type that drives the transform at run time (`Driven by capture`), or undefined. */
 export function drivenBy(r: SceneRegistry, e: Entity): string | undefined {
   const role = roleOf(e, r);
-  return role.kind === 'primary' ? r.actors.get(role.type)?.driven : undefined;
+  return role.kind === 'primary' ? r.components.get(role.type)?.driven : undefined;
 }
 
 export type SceneCameraList = {

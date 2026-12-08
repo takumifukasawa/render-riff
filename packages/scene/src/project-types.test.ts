@@ -141,7 +141,7 @@ describe('syncProjectComponentTypes', () => {
     );
     syncProjectComponentTypes(r, [schema(Spin)]);
     const next = applySceneOp(s, { op: 'set', id: 'e1', path, value: 3 }, { registry: r }).scene;
-    expect(next.entities[0]!.components[0]!.data['speed']).toBe(3);
+    expect(next.entities[0]!.components.find((c) => c.id === 'c-spin')!.data['speed']).toBe(3);
     expect(() =>
       applySceneOp(s, { op: 'set', id: 'e1', path, value: 30 }, { registry: r }),
     ).toThrow(/speed must be within/);
@@ -166,7 +166,7 @@ describe('unregisterComponentType', () => {
     expect(unregisterComponentType(r, 'follow')).toBe(true);
     expect(r.components.has('follow')).toBe(false);
     expect(unregisterComponentType(r, 'follow')).toBe(false);
-    expect(unregisterComponentType(r, 'mesh')).toBe(false);
+    expect(unregisterComponentType(r, 'nope')).toBe(false);
   });
 });
 
@@ -204,7 +204,10 @@ describe('projectPropFixes / repairProjectProps (SB03b)', () => {
     const { scene: fixed, fixes } = repairProjectProps(bad, r);
     expect(fixes).toHaveLength(2);
     expect(validateScene(fixed, r).ok).toBe(true);
-    expect(fixed.entities[0]!.components[0]!.data).toMatchObject({ speed: 1, mode: 'loop' });
+    expect(fixed.entities[0]!.components.find((c) => c.id === 'c-spin')!.data).toMatchObject({
+      speed: 1,
+      mode: 'loop',
+    });
     // the op the editor applies: validated after the one op, with another misfit in it
     const comps = fixedComponents(bad, 'e1', fixes)!;
     const res = applySceneOp(

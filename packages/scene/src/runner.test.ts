@@ -43,7 +43,7 @@ const ent = (id: string, components: SceneEntity['components'] = []): SceneEntit
     data: {},
     components,
   });
-const scene = (...entities: SceneEntity[]): Scene => ({ version: 5, entities });
+const scene = (...entities: SceneEntity[]): Scene => ({ version: 6, entities });
 const frame = (o: Partial<RunnerFrame> = {}): RunnerFrame => ({
   time: 0,
   dt: 1 / 60,
@@ -803,7 +803,7 @@ describe('script runner: access API (SA05)', () => {
     expect(errors).toEqual([]);
   });
 
-  it('entity views write to the override patch (transform, t / r / s, actor data) and read live', () => {
+  it('entity views write to the override patch (transform, t / r / s); the primary through getComponent (V604)', () => {
     const { runner, box, errors } = accessSetup();
     const seen: unknown[] = [];
     box.run = (self, ctx) => {
@@ -812,11 +812,17 @@ describe('script runner: access API (SA05)', () => {
       seen.push([...me.transform.t]);
       const k = ctx.findEntity('k1')!;
       k.transform = { t: [0, 1, 0], r: rot(), s: [2, 2, 2] };
-      ctx.getComponent('s', Spin)!.entity.actor.data['color'] = [0, 1, 0];
-      seen.push(
-        ctx.findEntity('s')!.actor.data['color'],
-        Object.keys(ctx.findEntity('s')!.actor.data),
-      );
+      const sEntity = ctx.getComponent('s', Spin)!.entity;
+      // V604: no actor on the view; the role is the primary component, reached by its type id
+      expect('actor' in sEntity).toBe(false);
+      ctx.getComponent(sEntity, 'mesh')!.props['color'] = [0, 1, 0];
+      const mesh = ctx.getComponent('s', 'mesh')!;
+      seen.push(mesh.props['color'], Object.keys(mesh.props));
+      // a script may switch a core component off (the patch), not write its kind
+      mesh.props['enabled'] = false;
+      expect(() => {
+        mesh.props['kind'] = 'cube';
+      }).toThrow(/cannot switch the kind/);
       // ctx.scene stays the frame's start
       seen.push(ctx.scene.entities[0]!.transform.t);
       // in-place mutation of a read value is refused (frozen copy)
@@ -828,17 +834,23 @@ describe('script runner: access API (SA05)', () => {
     s.entities[1] = withRole(s.entities[1]!, roleSpec('mesh', 'cube', { color: [1, 1, 1] }));
     execScriptRunner(runner, s, frame());
     expect(errors).toEqual([]);
-    expect(seen).toEqual([[1, 2, 3], [0, 1, 0], ['color'], [0, 0, 0]]);
+    expect(seen).toEqual([
+      [1, 2, 3],
+      [0, 1, 0],
+      ['kind', 'color'],
+      [0, 0, 0],
+    ]);
     const e = effectiveScriptRunner(runner, s).entities;
     expect(e[0]!.transform.t).toEqual([1, 2, 3]);
     expect(e[2]!.transform.s).toEqual([2, 2, 2]);
     expect(roleDataOf(e[1])['color']).toEqual([0, 1, 0]);
+    expect(roleDataOf(e[1])['enabled']).toBe(false);
     // the authored scene is untouched
     expect(s.entities[0]!.transform.t).toEqual([0, 0, 0]);
     expect(overrideFields(runner.overrides)).toEqual([
       { id: 'k1', fields: ['transform.t', 'transform.r', 'transform.s'] },
       { id: 'p', fields: ['transform.t'] },
-      { id: 's', fields: ['actor.data.color'] },
+      { id: 's', fields: ['components.c-mesh.data.color', 'components.c-mesh.data.enabled'] },
     ]);
   });
 
@@ -869,19 +881,19 @@ describe('script runner: access API (SA05)', () => {
     }).toThrow(/only inside a hook/);
   });
 
-  it('SB07: nested actor data / component data are views too: a write under them goes to the patch', () => {
+  it('SB07: nested primary / component data are views too: a write under them goes to the patch', () => {
     const { runner, box, errors } = accessSetup();
     const seen: unknown[] = [];
     box.run = (_self, ctx) => {
-      const v = ctx.findEntity('s')!;
-      const look = v.actor.data['look'] as Record<string, unknown>;
+      const data = () => ctx.getComponent('s', 'mesh')!.props;
+      const look = data()['look'] as Record<string, unknown>;
       seen.push(look['gain'], Object.keys(look), 'gain' in look);
       look['gain'] = 4;
       (look['deep'] as Record<string, unknown>)['a'] = 7;
       // reads are live (the patch as it is now)
-      seen.push(look['gain'], (v.actor.data['look'] as Record<string, unknown>)['gain']);
+      seen.push(look['gain'], (data()['look'] as Record<string, unknown>)['gain']);
       // a parent write of an object writes each key it gives
-      v.actor.data['look'] = { tint: [0, 1, 0] };
+      data()['look'] = { tint: [0, 1, 0] };
       // a component's nested data through the untyped view
       const n = ctx.getComponent('s', 'nested')!.props as Record<string, Record<string, unknown>>;
       n['cfg']!['size'] = 3;
@@ -889,7 +901,7 @@ describe('script runner: access API (SA05)', () => {
       // a bad value deep down is refused like any write
       expect(() => {
         look['gain'] = 'x';
-      }).toThrow(/actor\.data\.look\.gain/);
+      }).toThrow(/components\.c-mesh\.data\.look\.gain/);
       expect(() => {
         delete look['gain'];
       }).toThrow();
@@ -917,9 +929,9 @@ describe('script runner: access API (SA05)', () => {
       {
         id: 's',
         fields: [
-          'actor.data.look.deep.a',
-          'actor.data.look.gain',
-          'actor.data.look.tint',
+          'components.c-mesh.data.look.deep.a',
+          'components.c-mesh.data.look.gain',
+          'components.c-mesh.data.look.tint',
           'components.n.data.cfg.size',
         ],
       },

@@ -2,7 +2,12 @@
 // gizmo, a selected light and a selected camera, saved as PNGs to $G403_SHOTS/<prefix>-*.png.
 // Skipped unless G403_SHOTS is set. Run before / after the palette change with a different prefix.
 import type { Page } from '@playwright/test';
-import { actorDefaultData, rotationFromZ, sceneRegistry, type Entity } from '@render-riff/scene';
+import {
+  componentDefaultData,
+  rotationFromZ,
+  sceneRegistry,
+  type Entity,
+} from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/scene-view/scene-tab-boot';
@@ -29,7 +34,7 @@ const entity = (
 ): Entity =>
   testEntity({ id, name: id, parent: null, transform: { t, r, s }, role: actor, components: [] });
 const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
-  ({ ...actorDefaultData(sceneRegistry, type, sub), ...extra }) as JsonObject;
+  ({ ...componentDefaultData(sceneRegistry, type, sub), ...extra }) as JsonObject;
 const icons = (p: Page) => p.evaluate(() => window.__renderRiffSceneTab!.icons());
 const gizmo = (p: Page) => p.evaluate(() => window.__renderRiffSceneTab!.gizmo());
 

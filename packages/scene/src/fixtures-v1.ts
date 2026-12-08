@@ -12,7 +12,27 @@ import {
   identityTransform,
   rotationFromZ,
 } from './defaults';
-import type { Scene } from './types';
+import { roleOf } from './role';
+import type { Entity, Scene } from './types';
+
+/**
+ * V604 (decision 0024 C): `e` (a current entity) in the v2..v5 shape: its primary component as
+ * the actor `{type, sub?, data}` (the kind out of the data), an Empty as `{type: 'empty'}`. For
+ * migration tests that feed an older version built from today's defaults.
+ */
+export function asV5Entity(e: Entity): Record<string, unknown> {
+  const role = roleOf(e);
+  const { components, ...rest } = e;
+  if (role.kind === 'empty') return { ...rest, actor: { type: 'empty', data: {} }, components };
+  const item = components.find((c) => c.id === role.id)!;
+  const others = components.filter((c) => c.id !== role.id);
+  if (role.kind === 'primary' && role.sub !== undefined) {
+    const data = { ...item.data };
+    delete data['kind'];
+    return { ...rest, actor: { type: item.type, sub: role.sub, data }, components: others };
+  }
+  return { ...rest, actor: { type: item.type, data: item.data }, components: others };
+}
 
 /**
  * What `defaultScene()` returned up to S401 (the iPhone Source and iPhone Camera in it, Main
@@ -28,8 +48,9 @@ export function legacyDefaultScene(): Scene {
     name: 'Capture Source',
     parent: null,
     transform: identityTransform(),
-    actor: { type: IPHONE_SOURCE_ACTOR, data: { enabled: true } },
-    components: [],
+    components: [
+      { id: `c-${IPHONE_SOURCE_ACTOR}`, type: IPHONE_SOURCE_ACTOR, data: { enabled: true } },
+    ],
   });
   // the C401 rig (Main Camera live on the iPhone Camera, iPhone Camera, Orbit Camera) in place of
   // C402's Main Camera with Orbit

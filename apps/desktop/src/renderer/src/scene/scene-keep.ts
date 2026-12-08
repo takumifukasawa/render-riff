@@ -29,14 +29,12 @@ export function keepProblem(store: EditorScene, mark: KeepMark): string | null {
 }
 
 /**
- * RV02: a structural path the scripts' fields lie under (`transform`, `actor`, `actor.data`,
- * `components`, `components.<id>`, `components.<id>.data`) as the output's prefix field (trailing
- * dot), or null.
+ * RV02: a structural path the scripts' fields lie under (`transform`, `components`,
+ * `components.<id>`, `components.<id>.data`; V604: the role is a component, no `actor`) as the
+ * output's prefix field (trailing dot), or null.
  */
 function prefixFieldOf(p: ScenePath): string | null {
-  if (p.length === 1 && (p[0] === 'transform' || p[0] === 'actor' || p[0] === 'components'))
-    return `${p[0]}.`;
-  if (p.length === 2 && p[0] === 'actor' && p[1] === 'data') return 'actor.data.';
+  if (p.length === 1 && (p[0] === 'transform' || p[0] === 'components')) return `${p[0]}.`;
   if (p[0] !== 'components' || typeof p[1] !== 'string') return null;
   if (p.length === 2) return `components.${p[1]}.`;
   if (p.length === 3 && p[2] === 'data') return `components.${p[1]}.data.`;

@@ -18,7 +18,7 @@ const cube = (id: string, x: number) =>
   });
 
 function setup() {
-  const store = createEditorScene('main', { version: 5, entities: [] });
+  const store = createEditorScene('main', { version: 6, entities: [] });
   const sync = createSceneSync(store, { send: () => true });
   linkSceneSync(sync);
   applyEditorScene(store, { op: 'add', entities: [cube('a', 0)] as never }); // 1
@@ -60,8 +60,8 @@ describe('shownDocOf (RF03)', () => {
 
 describe('playDocOf (SA04b)', () => {
   const doc = {
-    scene: { version: 5, entities: [cube('a', 0), cube('b', 3)] } as unknown as Scene,
-    runtime: { version: 5, entities: [] } as unknown as Scene,
+    scene: { version: 6, entities: [cube('a', 0), cube('b', 3)] } as unknown as Scene,
+    runtime: { version: 6, entities: [] } as unknown as Scene,
   };
   it("applies the frame's override patch in Play (the effective pose the picture shows)", () => {
     const out = playDocOf(doc, true, { a: { transform: { t: [0, 1.5, 0] } } });

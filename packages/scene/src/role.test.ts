@@ -14,86 +14,110 @@ import {
   type Scene,
 } from './index';
 
-const ent = (id: string, actor: Entity['actor']): Entity => ({
+const ent = (id: string, components: Entity['components']): Entity => ({
   id,
   name: id,
   parent: null,
   transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor,
-  components: [],
+  components,
+});
+const item = (type: string, data: Record<string, unknown>, id = `c-${type}`) => ({
+  id,
+  type,
+  data,
 });
 
 const registry = createCoreRegistry();
-const sun = ent('sun', {
-  type: 'light',
-  sub: 'directional',
-  data: { color: [1, 1, 1], intensity: 2 },
-});
-const cube = ent('cube', { type: 'mesh', sub: 'cube', data: { color: [0.5, 0.5, 0.5] } });
-const group = ent('group', { type: 'empty', data: {} });
-const alien = ent('alien', { type: 'alienThing', data: { x: 1 } });
-const scene: Scene = { version: 5, entities: [sun, group, cube, alien] };
+const orbit = item('orbit', { target: null, distance: 1, yaw: 0, pitch: 0, lag: 0 });
+const sun = ent('sun', [item('light', { kind: 'directional', color: [1, 1, 1], intensity: 2 })]);
+const cube = ent('cube', [item('mesh', { kind: 'cube', color: [0.5, 0.5, 0.5] })]);
+const group = ent('group', [orbit]);
+const alien = ent('alien', [orbit, item('alienThing', { x: 1 })]);
+const scene: Scene = { version: 6, entities: [sun, group, cube, alien] };
 
-describe('roleOf', () => {
-  it('names the primary type and its sub-type', () => {
-    expect(roleOf(sun, registry)).toEqual({ kind: 'primary', type: 'light', sub: 'directional' });
-    expect(roleOf(cube, registry)).toEqual({ kind: 'primary', type: 'mesh', sub: 'cube' });
+describe('roleOf (V604: the primary component)', () => {
+  it('names the primary type, its component id and its kind (data.kind)', () => {
+    expect(roleOf(sun, registry)).toEqual({
+      kind: 'primary',
+      type: 'light',
+      id: 'c-light',
+      sub: 'directional',
+    });
+    expect(roleOf(cube, registry)).toEqual({
+      kind: 'primary',
+      type: 'mesh',
+      id: 'c-mesh',
+      sub: 'cube',
+    });
   });
-  it('omits sub when the type has none', () => {
-    const cam = ent('cam', { type: 'camera', data: {} });
-    expect(roleOf(cam, registry)).toEqual({ kind: 'primary', type: 'camera' });
+  it('omits the kind when the type has none (a stray data.kind is not one)', () => {
+    const cam = ent('cam', [item('camera', { kind: 'x' }, 'c-1')]);
+    expect(roleOf(cam, registry)).toEqual({ kind: 'primary', type: 'camera', id: 'c-1' });
   });
-  it('reports an Empty', () => {
+  it('the primary is the first registered-primary component, wherever it is in the list', () => {
+    const e = ent('e', [orbit, item('alienThing', {}), item('grid', { enabled: true })]);
+    expect(roleOf(e, registry)).toEqual({ kind: 'primary', type: 'grid', id: 'c-grid' });
+  });
+  it('reports an Empty (no primary component; other registered components only)', () => {
     expect(roleOf(group, registry)).toEqual({ kind: 'empty' });
     expect(roleOf(group)).toEqual({ kind: 'empty' });
+    expect(roleOf(ent('bare', []))).toEqual({ kind: 'empty' });
   });
-  it('reports a type the registry does not know as Missing', () => {
-    expect(roleOf(alien, registry)).toEqual({ kind: 'missing', type: 'alienThing' });
+  it('no registered primary but a Missing component: a Missing role named by that component', () => {
+    expect(roleOf(alien, registry)).toEqual({
+      kind: 'missing',
+      type: 'alienThing',
+      id: 'c-alienThing',
+    });
   });
-  it('without a registry, counts every type as known', () => {
-    expect(roleOf(alien)).toEqual({ kind: 'primary', type: 'alienThing' });
+  it('defaults to the app-wide registry (the core types)', () => {
+    expect(roleOf(sun)).toEqual(roleOf(sun, registry));
+    expect(roleOf(alien)).toEqual({ kind: 'missing', type: 'alienThing', id: 'c-alienThing' });
   });
 });
 
 describe('primaryData / primaryDataPath', () => {
-  it('returns the role data object itself', () => {
-    expect(primaryData(sun)).toBe(sun.actor.data);
-    expect(primaryData(alien)).toBe(alien.actor.data);
+  it("returns the role data object itself (the Missing component's for a Missing role)", () => {
+    expect(primaryData(sun)).toBe(sun.components[0]!.data);
+    expect(primaryData(alien)).toBe(alien.components[1]!.data);
   });
   it('an Empty has no data', () => {
     expect(primaryData(group)).toBeUndefined();
   });
   it('with a type, returns the data only when the primary is of that type', () => {
-    expect(primaryData(sun, 'light')).toBe(sun.actor.data);
+    expect(primaryData(sun, 'light')).toBe(sun.components[0]!.data);
     expect(primaryData(sun, 'mesh')).toBeUndefined();
     expect(primaryData(sun, 'light')?.intensity).toBe(2);
   });
-  it('builds the op path to a key of the role data (v5: actor.data)', () => {
-    expect(primaryDataPath(sun, 'intensity')).toEqual(['actor', 'data', 'intensity']);
+  it('builds the op path to a key of the role data (components.<primary id>.data)', () => {
+    expect(primaryDataPath(sun, 'intensity')).toEqual([
+      'components',
+      'c-light',
+      'data',
+      'intensity',
+    ]);
     expect(primaryDataPath(sun, 'bloom', 'intensity')).toEqual([
-      'actor',
+      'components',
+      'c-light',
       'data',
       'bloom',
       'intensity',
     ]);
-    expect(primaryDataPath(sun)).toEqual(['actor', 'data']);
+    expect(primaryDataPath(sun)).toEqual(['components', 'c-light', 'data']);
+    expect(() => primaryDataPath(group, 'x')).toThrow(/no primary component/);
   });
 });
 
 describe('findByPrimary', () => {
-  it('lists entities of the primary type with data and sub, in scene order', () => {
-    const second = ent('sun2', {
-      type: 'light',
-      sub: 'point',
-      data: { color: [1, 0, 0], intensity: 1 },
-    });
-    const s: Scene = { version: 5, entities: [sun, cube, second] };
+  it('lists entities of the primary type with data and kind, in scene order', () => {
+    const second = ent('sun2', [item('light', { kind: 'point', color: [1, 0, 0], intensity: 1 })]);
+    const s: Scene = { version: 6, entities: [sun, cube, second] };
     expect(findByPrimary(s, 'light')).toEqual([
-      { entity: sun, data: sun.actor.data, sub: 'directional' },
-      { entity: second, data: second.actor.data, sub: 'point' },
+      { entity: sun, data: sun.components[0]!.data, sub: 'directional' },
+      { entity: second, data: second.components[0]!.data, sub: 'point' },
     ]);
     expect(findByPrimary(scene, 'alienThing').map((x) => x.entity.id)).toEqual(['alien']);
-    expect(findByPrimary(scene, 'empty')).toEqual([]);
+    expect(findByPrimary(scene, 'orbit')).toEqual([]);
   });
 });
 

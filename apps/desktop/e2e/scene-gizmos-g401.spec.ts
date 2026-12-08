@@ -11,7 +11,7 @@
 //  - Align to View puts the selected actor at the Scene view camera (one undo step).
 import type { Page } from '@playwright/test';
 import {
-  actorDefaultData,
+  componentDefaultData,
   rotationFromZ,
   sceneRegistry,
   type Entity,
@@ -110,7 +110,7 @@ const entity = (id: string, actor: RoleSpec, t: Vec3, r: Quat = rot()): Entity =
     components: [],
   });
 const data = (type: string, sub?: string, extra: Record<string, unknown> = {}) =>
-  ({ ...actorDefaultData(sceneRegistry, type, sub), ...extra }) as JsonObject;
+  ({ ...componentDefaultData(sceneRegistry, type, sub), ...extra }) as JsonObject;
 
 test.describe.configure({ mode: 'serial' });
 

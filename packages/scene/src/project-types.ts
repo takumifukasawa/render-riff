@@ -50,7 +50,7 @@ export function syncProjectComponentTypes(
   const wanted = new Set<string>();
   for (const s of list) {
     const cur = r.components.get(s.id);
-    if (r.actors.has(s.id) || (cur && cur.owner !== PROJECT_COMPONENT_OWNER) || wanted.has(s.id)) {
+    if ((cur && cur.owner !== PROJECT_COMPONENT_OWNER) || wanted.has(s.id)) {
       if (!skipped.includes(s.id)) skipped.push(s.id);
       continue;
     }

@@ -26,19 +26,22 @@ import {
   roleTypeOf,
   rot,
   testEntity,
+  type RoleSpec,
 } from './test-builders';
 
-// raw v5 shape on purpose: these tests feed the actor field malformed values
-const ent = (actor: Record<string, unknown>): Entity =>
-  ({
-    id: 'a',
-    name: 'a',
-    parent: null,
-    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor,
-    components: [],
-  }) as unknown as Entity;
-const scene = (e: Entity): Scene => ({ version: 5, entities: [e] });
+// V604: a role spec as the primary component, or a raw component item (malformed values)
+const ent = (role: Record<string, unknown>): Entity =>
+  'id' in role
+    ? ({
+        id: 'a',
+        name: 'a',
+        parent: null,
+        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+        components: [role],
+      } as unknown as Entity)
+    : testEntity({ id: 'a', role: role as RoleSpec });
+const scene = (e: Entity): Scene => ({ version: 6, entities: [e] });
+const item = (type: string, data: unknown) => ({ id: `c-${type}`, type, data });
 
 describe('default scene (SC02, A401 actors)', () => {
   it('validates and holds the particles, grid, (T414) light, (C401) cameras and no iPhone (S401)', () => {
@@ -78,7 +81,7 @@ describe('default scene (SC02, A401 actors)', () => {
   });
 });
 
-describe('actor data validation (SC02 fields, A401)', () => {
+describe('primary component data validation (SC02 fields, A401, V604)', () => {
   it('accepts grid / particles with and without enabled', () => {
     for (const a of [
       roleSpec('grid', undefined, { enabled: true }),
@@ -98,12 +101,11 @@ describe('actor data validation (SC02 fields, A401)', () => {
       [roleSpec('particles', undefined, { lane: '' }), /particles\.lane/],
       [roleSpec('particles', undefined, { lane: 3 }), /particles\.lane/],
       [roleSpec('particles', undefined, { lane: 'x', enabled: null }), /particles\.enabled/],
-      [roleSpec('mesh', undefined, { color: [1, 1, 1] }), /mesh sub-type/],
-      [roleSpec('mesh', 'cone', { color: [1, 1, 1] }), /mesh sub-type/],
-      [roleSpec('grid', 'x', { enabled: true }), /no sub-types/],
-      [{ type: 'grid' }, /actor\.data/],
-      [{ type: '', data: {} }, /actor\.type/],
-      [{ type: 'grid', data: { enabled: true }, extra: 1 }, /unknown actor key/],
+      [roleSpec('mesh', undefined, { color: [1, 1, 1] }), /mesh\.kind must be one of cube/],
+      [roleSpec('mesh', 'cone', { color: [1, 1, 1] }), /mesh\.kind must be one of cube/],
+      [item('grid', undefined), /component grid data must be an object/],
+      [item('', {}), /type must be a non-empty string/],
+      [{ ...item('grid', { enabled: true }), extra: 1 }, /unknown component key extra/],
     ];
     for (const [a, re] of cases) {
       const r = validateScene(scene(ent(a)));
@@ -144,7 +146,7 @@ describe('default light (T414)', () => {
     for (const d of [DEFAULT_SUN_FROM, [0, 0, 1], [1, 0, 0], [0, -1, 0.2]] as const) {
       const q = rotationFromZ(d);
       const s: Scene = {
-        version: 5,
+        version: 6,
         entities: [
           testEntity({
             id: 'l',
@@ -166,7 +168,7 @@ describe('default light (T414)', () => {
 
 describe('light castShadows (T415)', () => {
   const withLight = (light: unknown): unknown => ({
-    version: 5,
+    version: 6,
     entities: [
       testEntity({
         id: 'l',
@@ -196,7 +198,7 @@ describe('light castShadows (T415)', () => {
 
 describe('sdf actor (T416)', () => {
   const withSdf = (sdf: unknown): unknown => ({
-    version: 5,
+    version: 6,
     entities: [
       testEntity({
         id: 's',

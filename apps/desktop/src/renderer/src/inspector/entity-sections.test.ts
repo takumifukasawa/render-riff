@@ -16,6 +16,7 @@ import {
 import { appSceneRegistry } from '../scene/app-registry';
 import { cubeEntity } from '../scene/scene-tree';
 import {
+  addableComponentTypes,
   componentSummary,
   createComponentSections,
   entitySectionSpecs,
@@ -29,7 +30,12 @@ import { keepPathOfRow } from './keep-paths';
 import { filterSections, globalSections, inspectorSections } from './inspector-model';
 import { decimalsOf, formatNumber, parseNumberText, scrubValue } from './number-field-model';
 import { getComponentSections } from './EntityRows';
-import { roleSpec, roleSpecOf, withRole } from '@render-riff/scene/src/test-builders';
+import {
+  primaryAnd,
+  roleFieldOf,
+  roleSpecOf,
+  withRole,
+} from '@render-riff/scene/src/test-builders';
 
 const reg = () => {
   const r = createComponentSections<string>();
@@ -56,7 +62,7 @@ describe('component section registry', () => {
 
   it("the app's registry has the mesh section (colour)", () => {
     const mesh = findComponentSection(getComponentSections(), 'mesh');
-    expect(mesh?.rows.map((x) => x.key)).toEqual(['mesh-color']);
+    expect(mesh?.rows.map((x) => x.key)).toEqual(['mesh-enabled', 'mesh-color']); // V604: Mesh off = not drawn
   });
 
   it("the app's registry has on / off sections for the default entities' actors (SC05)", () => {
@@ -73,7 +79,8 @@ describe('component section registry', () => {
       appSceneRegistry,
     ).find((s) => s.id === 'entity-a-iphoneSource')!;
     expect(iphone.title).toBe('iPhone Source');
-    expect(iphone.rows.map((x) => x.key)).toEqual(['iphoneSource-enabled']);
+    // V604: the primary can be removed (-> Empty)
+    expect(iphone.rows.map((x) => x.key)).toEqual(['iphoneSource-enabled', 'component-remove']);
     for (const e of legacyDefaultScene().entities)
       expect(entitySectionSpecs(e, r, appSceneRegistry).some((s) => s.entity.unknown)).toBe(false);
   });
@@ -95,11 +102,15 @@ describe('entitySectionSpecs', () => {
     expect(tr.entity.driven).toBeUndefined();
     expect(t.find((s) => s.id === 'entity-a-mesh')!.rows[0]!.key).toBe('mesh-color');
     const a = entitySectionSpecs(cube, reg(), appSceneRegistry, undefined, {
-      scriptFields: ['actor.data.color'],
+      scriptFields: [roleFieldOf(cube, 'color')],
     });
     expect(a.find((s) => s.id === 'entity-transform')!.rows[0]!.key).not.toBe(SCRIPT_DRIVEN_ROW);
     const mesh = a.find((s) => s.id === 'entity-a-mesh')!;
-    expect(mesh.rows.map((x) => x.key)).toEqual([SCRIPT_DRIVEN_ROW, 'mesh-color']);
+    expect(mesh.rows.map((x) => x.key)).toEqual([
+      SCRIPT_DRIVEN_ROW,
+      'mesh-color',
+      'component-remove',
+    ]);
     expect(mesh.entity.script).toEqual(['color']);
   });
 
@@ -142,6 +153,7 @@ describe('entitySectionSpecs', () => {
       'camera-fov',
       'camera-near',
       'camera-far',
+      'component-remove',
     ]);
     // the iPhone Camera: generic capture-camera rows, a read-only transform driven by capture
     const phone = entitySectionSpecs(by('iphone-camera'), r, appSceneRegistry, s);
@@ -157,6 +169,7 @@ describe('entitySectionSpecs', () => {
       'capture-camera-enabled',
       'camera-blend-in',
       'capture-camera-lens',
+      'component-remove',
     ]);
     // the Orbit Camera: Virtual Camera + Orbit (removable)
     const orbit = entitySectionSpecs(by('orbit-camera'), r, appSceneRegistry, s);
@@ -179,10 +192,10 @@ describe('entitySectionSpecs', () => {
     const lagged: Entity = {
       ...by('orbit-camera'),
       id: 'lagged',
-      components: componentList([
-        'follow',
-        { target: 'iphone-camera', positionLag: 0.2, rotationLag: 0 },
-      ]),
+      components: primaryAnd(
+        by('orbit-camera'),
+        componentList(['follow', { target: 'iphone-camera', positionLag: 0.2, rotationLag: 0 }]),
+      ),
     };
     const s2 = { ...s, entities: [...s.entities, lagged] };
     const w = entitySectionSpecs(lagged, r, appSceneRegistry, s2);
@@ -225,7 +238,10 @@ describe('entitySectionSpecs', () => {
   it('Entity (type header, name, Add Component), Transform, the actor, then components', () => {
     const e = {
       ...cube,
-      components: componentList(['output', { camera: null, resolution: '1080p', scale: 1 }]),
+      components: primaryAnd(
+        cube,
+        componentList(['output', { camera: null, resolution: '1080p', scale: 1 }]),
+      ),
     };
     const specs = entitySectionSpecs(e, reg(), appSceneRegistry);
     expect(specs.map((s) => [s.id, s.title])).toEqual([
@@ -241,7 +257,14 @@ describe('entitySectionSpecs', () => {
     ]);
     expect(specs[1]!.rows.map((r) => r.label)).toEqual(['Position', 'Rotation', 'Scale']);
     expect(specs.every((s) => s.entity.id === 'c')).toBe(true);
-    expect(specs[2]!.entity).toEqual({ id: 'c', component: null, actor: 'mesh' });
+    expect(specs[2]!.entity).toEqual({
+      id: 'c',
+      component: null,
+      actor: 'mesh',
+      componentId: cube.components[0]!.id,
+    });
+    // V604: the primary is not listed again among the components
+    expect(specs.filter((s) => s.entity.componentId === cube.components[0]!.id)).toHaveLength(1);
     // a component that is not required has a Remove row
     expect(specs[3]!.rows.map((r) => r.key)).toEqual([
       'component-enabled',
@@ -250,14 +273,29 @@ describe('entitySectionSpecs', () => {
     ]);
   });
 
+  it('V604: Add Component offers the primary types only while the entity has no role', () => {
+    const ids = (e: Entity) => addableComponentTypes(appSceneRegistry, e).map((c) => c.id);
+    const empty: Entity = { ...cube, components: [] };
+    expect(ids(empty)).toEqual(expect.arrayContaining(['light', 'mesh', 'camera', 'orbit']));
+    expect(ids(cube)).not.toContain('light');
+    expect(ids(cube)).not.toContain('mesh');
+    expect(ids(cube)).toContain('orbit');
+    // a Missing role: no primary can be added (the applier refuses it too)
+    const missing: Entity = {
+      ...cube,
+      components: [{ id: 'h', type: 'hologram', data: {} }],
+    };
+    expect(addableComponentTypes(appSceneRegistry, missing).some((c) => c.primary)).toBe(false);
+  });
+
   it('SA01: one section per component item; a second of one type gets its own id', () => {
     const follow = { target: null, positionLag: 0, rotationLag: 0 };
     const e = {
       ...cube,
-      components: [
+      components: primaryAnd(cube, [
         { id: 'c-a', type: 'follow', data: follow },
         { id: 'c-b', type: 'follow', data: { ...follow, positionLag: 1 } },
-      ],
+      ]),
     };
     const specs = entitySectionSpecs(e, reg(), appSceneRegistry).slice(3);
     expect(specs.map((s) => [s.id, s.entity.componentId])).toEqual([
@@ -272,15 +310,24 @@ describe('entitySectionSpecs', () => {
       entitySectionSpecs(e, getComponentSections(), appSceneRegistry)
         .find((s) => s.id === 'entity-a-light')!
         .rows.map((r) => r.key);
-    expect(keys(sun)).toEqual(['light-color', 'light-intensity', 'light-cast-shadows']);
+    // V604: Light off = gives no light; the primary has a Remove (-> Empty)
+    expect(keys(sun)).toEqual([
+      'light-enabled',
+      'light-color',
+      'light-intensity',
+      'light-cast-shadows',
+      'component-remove',
+    ]);
     const spot = withRole(sun, { ...roleSpecOf(sun), sub: 'spot' });
     expect(keys(spot)).toEqual([
+      'light-enabled',
       'light-color',
       'light-intensity',
       'light-range',
       'light-inner-angle',
       'light-outer-angle',
       'light-cast-shadows',
+      'component-remove',
     ]);
   });
 
@@ -350,15 +397,19 @@ describe('entitySectionSpecs', () => {
     ]);
   });
 
-  it('A401: Missing actor / component: titled Missing, read-only summary', () => {
-    const e = withRole(
-      { ...cube, components: componentList(['wobble', { size: [4, 4], spacing: 1 }]) },
-      roleSpec('hologram', undefined, { beams: 2 }),
-    ) as unknown as Entity;
+  it('V604: a Missing role: no role section; each Missing component titled Missing, a summary', () => {
+    const e: Entity = {
+      ...cube,
+      components: [
+        { id: 'c-hologram', type: 'hologram', data: { beams: 2 } },
+        ...componentList(['wobble', { size: [4, 4], spacing: 1 }]),
+      ],
+    };
     const specs = entitySectionSpecs(e, reg(), appSceneRegistry);
-    const actor = specs.find((s) => s.id === 'entity-a-hologram')!;
-    expect(actor.title).toBe('Missing: hologram (type not loaded)');
-    expect(actor.entity).toMatchObject({ actor: 'hologram', unknown: true, missing: true });
+    expect(specs.some((s) => s.id.startsWith('entity-a-'))).toBe(false);
+    const hologram = specs.find((s) => s.id === 'entity-c-hologram')!;
+    expect(hologram.title).toBe('Missing: hologram (type not loaded)');
+    expect(hologram.entity).toMatchObject({ component: 'hologram', unknown: true });
     const wobble = specs.find((s) => s.id === 'entity-c-wobble')!;
     expect(wobble.title).toBe('Missing: wobble (type not loaded)');
     expect(wobble.entity).toEqual({
@@ -366,14 +417,14 @@ describe('entitySectionSpecs', () => {
       component: 'wobble',
       componentId: 'c-wobble',
       unknown: true,
-      missing: true,
     });
     expect(wobble.rows.map((r) => r.key)).toEqual([
       'component-enabled',
       SUMMARY_ROW,
       'component-remove',
     ]);
-    expect(specs[0]!.entity.missing).toBe(true);
+    // nothing is locked: the applier refuses what would break the Missing data
+    expect(specs[0]!.entity.missing).toBeUndefined();
     expect(componentSummary({ size: [4, 4], spacing: 1 })).toBe('{"size":[4,4],"spacing":1}');
     expect(componentSummary({ long: 'x'.repeat(200) }, 20)).toHaveLength(20);
   });

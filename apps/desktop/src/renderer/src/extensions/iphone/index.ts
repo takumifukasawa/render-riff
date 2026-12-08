@@ -18,16 +18,16 @@ import {
   DEFAULT_ENTITY_IDS,
   IPHONE_CAMERA_ACTOR,
   IPHONE_SOURCE_ACTOR,
-  registerActorType,
   registerAddPreset,
+  registerComponentType,
   type SceneRegistry,
 } from '@render-riff/scene';
 
 export const IPHONE_EXTENSION = 'iphone';
 
-/** `iphoneSource` actor data. */
+/** `iphoneSource` (primary component) data. */
 export type IphoneSourceData = { enabled: boolean };
-/** `iphoneCamera` actor data: `blendIn` = seconds the Camera takes to blend to it (null = its). */
+/** `iphoneCamera` (primary component) data: `blendIn` = seconds the Camera takes to blend to it (null = its). */
 export type IphoneCameraData = { enabled: boolean; blendIn: number | null };
 
 export function registerIphoneExtension(r: SceneRegistry): void {
@@ -38,10 +38,12 @@ export function registerIphoneExtension(r: SceneRegistry): void {
     label: 'iPhone',
     group: 'Input',
     owner: IPHONE_EXTENSION,
-    actor: IPHONE_SOURCE_ACTOR,
+    component: IPHONE_SOURCE_ACTOR,
     members: ['iphone-source', 'iphone-camera'],
   });
-  registerActorType(r, {
+  registerComponentType(r, {
+    primary: true,
+    addable: true,
     id: IPHONE_SOURCE_ACTOR,
     label: 'iPhone Source',
     icon: 'iphone',
@@ -55,10 +57,12 @@ export function registerIphoneExtension(r: SceneRegistry): void {
     label: 'iPhone Source',
     group: 'Input',
     owner: IPHONE_EXTENSION,
-    actor: IPHONE_SOURCE_ACTOR,
+    component: IPHONE_SOURCE_ACTOR,
     defaultId: DEFAULT_ENTITY_IDS.captureSource,
   });
-  registerActorType(r, {
+  registerComponentType(r, {
+    primary: true,
+    addable: true,
     id: IPHONE_CAMERA_ACTOR,
     label: 'iPhone Camera',
     icon: 'iphone-camera',
@@ -79,7 +83,7 @@ export function registerIphoneExtension(r: SceneRegistry): void {
     label: 'iPhone Camera',
     group: 'Camera',
     owner: IPHONE_EXTENSION,
-    actor: IPHONE_CAMERA_ACTOR,
+    component: IPHONE_CAMERA_ACTOR,
     defaultId: DEFAULT_ENTITY_IDS.iphoneCamera,
   });
 }

@@ -30,6 +30,7 @@ import {
 } from './transport';
 import type { MidiSource } from './engine-service';
 import {
+  primaryAnd,
   roleDataOf,
   rolePathOf,
   roleSpec,
@@ -842,7 +843,7 @@ describe('engine service last-good restore (R401)', () => {
   const sdfScene = {
     name: 'main',
     scene: {
-      version: 5 as const,
+      version: 6 as const,
       entities: [
         testEntity({
           id: 's1',
@@ -952,7 +953,7 @@ describe('engine service last-good restore (R401)', () => {
       name: 'main',
       seq: 0,
       scene: renamed as never,
-      runtime: { version: 5, entities: [] } as never,
+      runtime: { version: 6, entities: [] } as never,
     });
     await tick();
     await s.client.request('sdf.rename', { from: 'sphere.glsl', to: 'ball.glsl' });
@@ -998,7 +999,7 @@ describe('engine service scene mirror (SC01)', () => {
     data: { color: [1, 0, 0] },
     components: [],
   });
-  const scene = (...entities: unknown[]) => ({ version: 5, entities }) as never;
+  const scene = (...entities: unknown[]) => ({ version: 6, entities }) as never;
 
   it('mirrors snapshots and op batches; a gap asks for a resync', async () => {
     const s = setup();
@@ -1161,12 +1162,16 @@ describe('engine service scene mirror (SC01)', () => {
         type: 'sceneDoc.snapshot',
         name: 'main',
         seq: 0,
-        scene: scene({
-          ...volume({
-            bloom: { ...(postProcessData()['bloom'] as object), enabled: true, intensity: 2.5 },
-          }),
-          components: [{ id: 'b', type: 'rv02Bloom', data: {} }],
-        }),
+        scene: scene(
+          ((v) => ({
+            ...v,
+            components: primaryAnd(v, [{ id: 'b', type: 'rv02Bloom', data: {} }]),
+          }))(
+            volume({
+              bloom: { ...(postProcessData()['bloom'] as object), enabled: true, intensity: 2.5 },
+            }),
+          ),
+        ),
         runtime: scene(),
       });
       await tick();
@@ -1224,8 +1229,8 @@ describe('engine service session values (P403)', () => {
       type: 'sceneDoc.snapshot',
       name,
       seq: 0,
-      scene: { version: 5, entities: [] },
-      runtime: { version: 5, entities: [] },
+      scene: { version: 6, entities: [] },
+      runtime: { version: 6, entities: [] },
     }) as never;
   const api = (stored: Record<string, unknown>) => {
     const save = vi.fn(async (...a: [Record<string, unknown>]) => void a);
@@ -1295,7 +1300,7 @@ describe('engine service Restart (C403)', () => {
     roleSpec('postProcess', undefined, postProcessData({ 'bloom.intensity': 2.5 })),
   );
   const cube = ent('c1', roleSpec('mesh', 'cube', { color: [1, 0, 0] }));
-  const doc = { version: 5, entities: [volume, cube] };
+  const doc = { version: 6, entities: [volume, cube] };
   const api = () => {
     const save = vi.fn(async (...a: [Record<string, unknown>]) => void a);
     return { save, api: { load: vi.fn(async () => ({})), save } as never };
@@ -1311,7 +1316,7 @@ describe('engine service Restart (C403)', () => {
       name: 'main',
       seq: 0,
       scene: doc as never,
-      runtime: { version: 5, entities: [] },
+      runtime: { version: 6, entities: [] },
     });
     await tick();
     expect(s.host.post.values()['bloom.intensity']).toBe(2.5);
@@ -1362,8 +1367,8 @@ describe('engine service Restart (C403)', () => {
       type: 'sceneDoc.snapshot',
       name: 'main',
       seq: 0,
-      scene: { version: 5, entities: [cube] } as never,
-      runtime: { version: 5, entities: [] },
+      scene: { version: 6, entities: [cube] } as never,
+      runtime: { version: 6, entities: [] },
     });
     await tick();
     const start = s.host.post.values();
@@ -1383,8 +1388,8 @@ describe('engine service Restart (C403)', () => {
         type: 'sceneDoc.snapshot',
         name,
         seq: 0,
-        scene: { version: 5, entities } as never,
-        runtime: { version: 5, entities: [] },
+        scene: { version: 6, entities } as never,
+        runtime: { version: 6, entities: [] },
       });
     snap('main', [volume, cube]);
     await tick();
@@ -1400,8 +1405,8 @@ describe('engine service Restart (C403)', () => {
       type: 'sceneDoc.snapshot',
       name: 'second',
       seq: 0,
-      scene: { version: 5, entities: [cube] } as never,
-      runtime: { version: 5, entities: [] },
+      scene: { version: 6, entities: [cube] } as never,
+      runtime: { version: 6, entities: [] },
     });
     await tick();
     const start = ref.host.post.values();
@@ -1431,7 +1436,7 @@ describe('engine service Play / Stop (P404)', () => {
     name: 'main',
     seq: 0,
     scene: {
-      version: 5,
+      version: 6,
       entities: [
         testEntity({
           id: 'c1',
@@ -1445,7 +1450,7 @@ describe('engine service Play / Stop (P404)', () => {
         }),
       ],
     } as never,
-    runtime: { version: 5 as const, entities: [] },
+    runtime: { version: 6 as const, entities: [] },
   });
 
   it('starts in Edit; play.set mirrors the editor and runs the restart path when asked', async () => {

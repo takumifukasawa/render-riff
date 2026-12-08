@@ -17,7 +17,7 @@
  * migrate on load: the legacy `camera` component becomes a camera actor, and a scene without
  * cameras gets the default Main Camera + iPhone Camera + Orbit Camera (`migrate.ts`).
  */
-export declare const SCENE_VERSION: 5;
+export declare const SCENE_VERSION: 6;
 export type Vec3 = [number, number, number];
 /** Quaternion x, y, z, w. */
 export type Quat = [number, number, number, number];
@@ -29,7 +29,7 @@ export type Animatable<T> =
   | {
       param: ParamRef;
     };
-/** A plain JSON object (actor data, a component). */
+/** A plain JSON object (a component's data). */
 export type JsonObject = {
   [key: string]: unknown;
 };
@@ -38,15 +38,17 @@ export interface Transform {
   r: Quat;
   s: Vec3;
 }
-/** `empty`: a transform only (a group / pivot). Data `{}`. */
-export type EmptyData = JsonObject;
-/** `mesh` (sub-type `cube`; more primitives later). */
+/** `mesh` (kind `cube`; more primitives later). Off = not drawn. */
 export interface MeshData {
+  kind?: string;
+  enabled?: boolean;
   /** sRGB-authored 0..1 (like a colour picker); renderers linearise it. */
   color: [number, number, number];
 }
-/** `light` (sub-type `directional` / `point` / `spot`). Shines along its local -Z. */
+/** `light` (kind `directional` / `point` / `spot`). Shines along its local -Z. Off = no light. */
 export interface LightData {
+  kind?: LightKind;
+  enabled?: boolean;
   color: [number, number, number];
   intensity: Animatable<number>;
   /**
@@ -117,8 +119,8 @@ export interface VirtualCameraData {
   far: number;
   blendIn: number | null;
 }
-export interface ActorDataMap {
-  empty: EmptyData;
+/** The core primary types' data, by type id (typed reads: `primaryData(e, 'light')`). */
+export interface PrimaryDataMap {
   camera: CameraData;
   virtualCamera: VirtualCameraData;
   mesh: MeshData;
@@ -127,16 +129,9 @@ export interface ActorDataMap {
   grid: GridData;
   particles: ParticlesData;
 }
-/** The core actor type ids (extensions add theirs, e.g. `iphoneSource`). */
-export type CoreActorType = keyof ActorDataMap;
-export type LightSubType = 'directional' | 'point' | 'spot';
-/** An entity's actor: its type, optional sub-type and the type's data. */
-export interface Actor {
-  type: string;
-  /** Present exactly when the type has sub-types (e.g. light `directional`). */
-  sub?: string;
-  data: JsonObject;
-}
+/** The core primary type ids (extensions add theirs, e.g. `iphoneSource`). */
+export type CorePrimaryType = keyof PrimaryDataMap;
+export type LightKind = 'directional' | 'point' | 'spot';
 /**
  * SA01: one component of an entity. `id` is stable (unique within the entity; op paths address
  * the item by it), `type` a component type id (registry), `data` its plain JSON fields.
@@ -207,8 +202,10 @@ export interface Entity {
   /** Parent entity id, or null for a root. */
   parent: string | null;
   transform: Transform;
-  actor: Actor;
-  /** Extra components, in order (several of one type allowed; ids unique within the entity). */
+  /**
+   * Components, in order (several of one type allowed; ids unique within the entity). V604: the
+   * first of a registered primary type is the entity's role (none = an Empty).
+   */
   components: ComponentItem[];
   /**
    * Where the entity was instantiated from (a prefab, decision 0014). Reserved: nothing sets or

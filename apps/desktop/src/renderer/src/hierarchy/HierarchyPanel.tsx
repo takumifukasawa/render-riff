@@ -36,7 +36,7 @@ import {
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import { buildIndex, presetGroups, type Scene } from '@render-riff/scene';
+import { buildIndex, EMPTY_ROLE, presetGroups, type Scene } from '@render-riff/scene';
 import { execCommand } from '../commands/registry';
 import { getWindowCommands } from '../commands/window-commands';
 import { DropdownMenu, ListBox, ListRow, Tooltip, TextField, type MenuItem } from '../kit';
@@ -314,8 +314,12 @@ export function HierarchyPanel() {
       testId: `hierarchy-add-group-${g.group}`,
     },
     ...g.presets.map((p) => {
-      const def = appSceneRegistry.actors.get(p.actor);
-      const icon = def?.subTypes.find((x) => x.id === p.sub)?.icon ?? def?.icon ?? 'missing';
+      const def =
+        p.component === undefined ? undefined : appSceneRegistry.components.get(p.component);
+      const icon =
+        p.component === undefined
+          ? EMPTY_ROLE.icon
+          : (def?.kinds.find((x) => x.id === p.kind)?.icon ?? def?.icon ?? 'missing');
       return {
         id: p.id,
         label: p.label,

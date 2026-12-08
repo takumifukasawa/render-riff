@@ -35,7 +35,7 @@ const ent = (id: string, actor: RoleSpec, t: V3, parent: string | null = null): 
     role: actor,
     components: [],
   });
-const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
 
 describe('scene view icons (G401)', () => {
   const sun = ent('sun', roleSpec('light', 'directional', {}), [0, 2, 0]);

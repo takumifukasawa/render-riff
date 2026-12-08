@@ -86,7 +86,9 @@ function writeWorldPose(ctx: ScriptContext, entity: EntityView, world: Float64Ar
   entity.transform.r = rotationFromQuat(d.rotation);
 }
 
-const drivenElsewhere = (e: EntityView): boolean => e.actor.type === IPHONE_CAMERA_ACTOR;
+/** The iPhone Camera (its pose is the capture's): an entity with that primary component. */
+const drivenElsewhere = (e: EntityView): boolean =>
+  e.components.some((c) => c.type === IPHONE_CAMERA_ACTOR);
 
 type OrbitState = { yaw: number; pitch: number; distance: number; pivot: Vec3 };
 

@@ -21,7 +21,7 @@ const ent = (id: string, parent: string | null, t: [number, number, number] = [0
     data: {},
     components: [],
   });
-const scene = (entities: Entity[]): Scene => ({ version: 5, entities });
+const scene = (entities: Entity[]): Scene => ({ version: 6, entities });
 
 describe('hierarchy', () => {
   it('indexes children and orders parents first', () => {

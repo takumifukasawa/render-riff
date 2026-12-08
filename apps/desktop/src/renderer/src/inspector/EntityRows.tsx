@@ -18,14 +18,13 @@
  */
 import { useRef, useState, type ReactNode } from 'react';
 import {
-  actorLabel,
-  actorIcon,
+  roleLabel,
+  roleIcon,
   componentById,
   componentEnabled,
   DEFAULT_CAMERA_BLEND,
   findComponent,
-  hasComponent,
-  isMissingActor,
+  isMissingRole,
   isSdfMapFile,
   mainCamera,
   sceneCameraList,
@@ -87,6 +86,7 @@ import { clampProp, colorOfHex, hexOfColor, numberStepOf, refOptions } from './p
 import { Note, Readout, Row, Toggle } from './controls';
 import {
   ADD_COMPONENT_ROW,
+  addableComponentTypes,
   CAMERA_WARNINGS_ROW,
   CAPTURE_CAMERA_SECTION,
   DRIVEN_ROW,
@@ -117,7 +117,7 @@ export type EntityRowCtx = {
   readOnly: boolean;
   /**
    * SA04b (decision 0023): the fields of this entity a script writes now (Play; `transform.t`,
-   * `actor.data.<key>`): a control editing one is read-only (`fieldReadOnly`).
+   * `components.<id>.data.<key>`): a control editing one is read-only (`fieldReadOnly`).
    */
   scriptFields?: readonly string[];
   /**
@@ -401,16 +401,16 @@ function colorCss(c: readonly number[]): string {
 function TypeRow({ ctx }: { ctx: EntityRowCtx }) {
   const e = ctx.entity;
   const def = roleTypeDef(appSceneRegistry, e);
-  const missing = isMissingActor(appSceneRegistry, e);
-  const subs = def?.subTypes ?? [];
+  const missing = isMissingRole(appSceneRegistry, e);
+  const subs = def?.kinds ?? [];
   return (
     <div className="rr-row" data-testid="inspector-actor-header">
-      <ActorIcon icon={actorIcon(appSceneRegistry, e)} testId="inspector-actor-icon" />
+      <ActorIcon icon={roleIcon(appSceneRegistry, e)} testId="inspector-actor-icon" />
       <span
         className={`rr-truncate ${missing ? 'rr-readout-muted' : ''}`}
         data-testid="inspector-actor-type"
       >
-        {missing ? actorLabel(appSceneRegistry, e) : def!.label}
+        {missing || !def ? roleLabel(appSceneRegistry, e) : def.label}
       </span>
       {subs.length > 1 && (
         <Select
@@ -432,9 +432,7 @@ function TypeRow({ ctx }: { ctx: EntityRowCtx }) {
  * undo step each); an empty state while none exist (Orbit / Follow come with C401).
  */
 function AddComponentRow({ ctx }: { ctx: EntityRowCtx }) {
-  const addable = [...appSceneRegistry.components.values()].filter(
-    (c) => c.addable && !hasComponent(ctx.entity, c.id),
-  );
+  const addable = addableComponentTypes(appSceneRegistry, ctx.entity);
   // SB03: the project's script components in their own group after the built-in ones
   const item = (c: (typeof addable)[number]): MenuItem => ({
     id: c.id,
@@ -521,7 +519,7 @@ const FIXED_ROWS: Readonly<Record<string, EntityRowRender>> = {
 };
 
 /**
- * On / off of the actor (`actor.data.enabled`; absent = on, SC02): one transaction per click
+ * On / off of the role (the primary's `data.enabled`; absent = on, SC02): one transaction per click
  * (`setActorEnabled`). Test id `inspector-<type>-enabled` (`aria-pressed`).
  */
 function EnabledToggle({ ctx, type }: { ctx: EntityRowCtx; type: string }) {
@@ -1006,6 +1004,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
     type: 'mesh',
     title: 'Mesh',
     rows: [
+      enabledRow('mesh'),
       {
         key: 'mesh-color',
         label: 'Colour',
@@ -1041,6 +1040,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
     type: 'light',
     title: 'Light',
     rows: [
+      enabledRow('light'),
       {
         key: 'light-color',
         label: 'Colour',
@@ -1560,6 +1560,9 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
     return <ComponentEnabledToggle ctx={ctx} type={b.component} />;
   if (b.component !== null && key === REMOVE_COMPONENT_ROW)
     return <RemoveComponentRow ctx={ctx} type={b.component} />;
+  // V604: the primary's Remove (-> Empty; refused next to a Missing component)
+  if (b.actor !== undefined && b.componentId !== undefined && key === REMOVE_COMPONENT_ROW)
+    return <RemoveComponentRow ctx={ctx} type={b.actor} />;
   if (b.autoEnabled && b.actor !== undefined) return <EnabledToggle ctx={ctx} type={b.actor} />;
   if (b.schema && b.component !== null) {
     const type = b.component;
@@ -1570,7 +1573,7 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
   }
   if (b.unknown || key === SUMMARY_ROW) {
     const type = b.component ?? b.actor ?? '';
-    const v = b.component !== null ? rowComponent(ctx, b.component)?.data : ctx.entity.actor;
+    const v = rowComponent(ctx, type)?.data;
     return (
       <Readout
         truncate

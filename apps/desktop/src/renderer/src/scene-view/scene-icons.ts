@@ -13,7 +13,7 @@
  *
  * Plain data + functions.
  */
-import { actorIcon, type Mat4, type Scene, type SceneRegistry } from '@render-riff/scene';
+import { roleIcon, type Mat4, type Scene, type SceneRegistry } from '@render-riff/scene';
 import { roleTypeId } from '../scene/role-def';
 import { projectPoint, translationOf, type V2, type V3, type ViewCamera } from './gizmo-math';
 
@@ -57,7 +57,7 @@ export function sceneIconsOf(
     if (ICONLESS_ACTORS.has(roleTypeId(e)) || e.id === skip) continue;
     const w = worlds.get(e.id);
     const world = at.get(e.id) ?? (w ? translationOf(w) : null);
-    if (world) out.push({ id: e.id, icon: actorIcon(registry, e), world });
+    if (world) out.push({ id: e.id, icon: roleIcon(registry, e), world });
   }
   return out;
 }

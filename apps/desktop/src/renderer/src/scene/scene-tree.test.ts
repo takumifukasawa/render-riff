@@ -36,7 +36,7 @@ import {
 const e = (id: string, parent: string | null = null, name = id): Entity => ({
   ...cubeEntity(id, name, parent),
 });
-const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
+const scene = (...entities: Entity[]): Scene => ({ version: 6, entities });
 const empty = scene();
 
 /** Children ids of `parent` (null = roots) in sibling order. */
@@ -75,7 +75,7 @@ describe('treeRows icons and Missing (A401)', () => {
   it('each row carries its actor type icon / label; a Missing type is flagged', () => {
     const rows = treeRows(
       {
-        version: 5,
+        version: 6,
         entities: [
           ...legacyDefaultScene().entities,
           e('c'),
@@ -141,7 +141,7 @@ describe('names and ids', () => {
     expect(c.transform).toEqual({ t: [0, 0, 0], r: rot(), s: [1, 1, 1] });
     expect(roleSpecOf(c)).toEqual(roleSpec('mesh', 'cube', { color: DEFAULT_CUBE_COLOR }));
     expect(roleDataOf(c)['color']).not.toBe(DEFAULT_CUBE_COLOR); // not shared
-    expect(c.components).toEqual([]);
+    expect(c.components.map((x) => x.type)).toEqual(['mesh']); // V604: only the primary
     expect(entitiesProblem([c])).toBeNull();
   });
 });

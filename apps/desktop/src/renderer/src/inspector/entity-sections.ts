@@ -10,9 +10,13 @@
  *   it. Sections come from a small registry keyed by type id (actor and component types share one
  *   id space): a type registers its section (title + rows; the React side renders each row by
  *   key). A registered type without a section shows a read-only summary row.
- * - A Missing actor type / component (not registered, 0015 "Unknown types"): titled
- *   "Missing: <type> (type not loaded)", a read-only summary; a Missing actor's other rows are
- *   read-only except the name (`EntitySectionBinding.missing`).
+ * - A Missing component (not registered, 0015 "Unknown types"): titled "Missing: <type> (type not
+ *   loaded)", a read-only summary and Remove.
+ * - V604 (decision 0024 A): the "actor section" is the entity's PRIMARY component's (the role);
+ *   it is not listed again among the components, and it has a Remove row (-> Empty; the applier
+ *   refuses it next to a Missing component). An entity without a registered primary but with a
+ *   Missing component has a Missing role (header Missing); it has no role section, its Missing
+ *   component is listed like any other.
  *
  * - C401 cameras: an actor type that is `driven` (the iPhone Camera, `driven: 'capture'`) gets a
  *   "Driven by" row first in Transform and its transform rows are read-only
@@ -22,7 +26,7 @@
  *   warnings" section right after Entity (`cameraWarnings`, packages/scene).
  * - SA04: in Play, fields the scripts' override patch holds (`scriptFields`, from the output's
  *   `script.overrides`) put a "Driven by script" row first in Transform (transform fields) and in
- *   the actor section (actor data keys). SA04b (decision 0023): the row is labelled "Driven by
+ *   the role section (its data keys: `components.<primary id>.data.<key>`). SA04b (decision 0023): the row is labelled "Driven by
  *   script" and its value names the fields; the rows of those fields show the effective values,
  *   read-only (EntityRows.tsx `fieldReadOnly`); the other rows stay editable. SA05c: a component
  *   section gets the row too for its props a script writes (`components.<id>.data.<key>`; its
@@ -37,15 +41,16 @@
  * entity of that type).
  */
 import {
-  actorLabel,
+  roleLabel,
   cameraKindOf,
   cameraWarnings,
   drivenBy,
   liveLockNote,
-  isMissingActor,
+  isMissingRole,
   missingLabel,
   PROJECT_COMPONENT_OWNER,
-  primaryData,
+  roleOf,
+  type ComponentTypeEntry,
   type Entity,
   type Scene,
   type SceneRegistry,
@@ -111,7 +116,7 @@ export type EntitySectionBinding = {
   actor?: string;
   /** The type has no registered section: rows = one read-only summary. */
   unknown?: boolean;
-  /** The entity's actor type is Missing: every row but the name is read-only. */
+  /** Unused since V604 (a Missing role locks nothing; the applier refuses what breaks it). */
   missing?: boolean;
   /** A registered actor type without a section whose data has `enabled`: an Enabled toggle. */
   autoEnabled?: boolean;
@@ -177,6 +182,21 @@ const row = (key: string, label: string, keywords?: readonly string[]): CustomRo
   ...(keywords ? { keywords } : {}),
 });
 
+/**
+ * A401 / V604 (decision 0024 Open 4): the types "Add Component" offers `entity`, in registry
+ * order: the addable types it does not carry yet; the primary (role) types only while it has no
+ * role at all (an Empty: Empty -> Light; never next to a Missing role).
+ */
+export function addableComponentTypes(
+  registry: SceneRegistry,
+  entity: Entity,
+): ComponentTypeEntry[] {
+  const empty = roleOf(entity, registry).kind === 'empty';
+  return [...registry.components.values()].filter(
+    (c) => c.addable && (!c.primary || empty) && !entity.components.some((x) => x.type === c.id),
+  );
+}
+
 /** Short one-line text of a component value (unknown types' summary row). */
 export function componentSummary(value: unknown, max = 80): string {
   let s: string;
@@ -199,13 +219,13 @@ export function entitySectionSpecs<R>(
   scene?: Scene,
   o: { scriptFields?: readonly string[]; scriptsChanged?: boolean } = {},
 ): (SectionSpec & { entity: EntitySectionBinding })[] {
-  const missing = isMissingActor(registry, entity);
+  const missing = isMissingRole(registry, entity);
+  const role = roleOf(entity, registry);
+  const primaryId = role.kind === 'primary' ? role.id : undefined;
   const scriptT = (o.scriptFields ?? []).filter((f) => f.startsWith('transform.'));
-  const scriptA = (o.scriptFields ?? [])
-    .filter((f) => f.startsWith('actor.data.'))
-    .map((f) => f.slice('actor.data.'.length));
+  const scriptA =
+    primaryId === undefined ? [] : componentFieldKeys(o.scriptFields ?? [], primaryId);
   const scriptRow = row(SCRIPT_DRIVEN_ROW, 'Driven by script', ['script', 'override', 'play']);
-  const m = missing ? { missing: true } : {};
   const driven = missing ? undefined : drivenBy(registry, entity);
   const warnings = scene ? cameraWarnings(scene, registry, entity.id) : [];
   const lock = scene && !missing ? liveLockNote(scene, registry, entity.id) : null;
@@ -218,7 +238,7 @@ export function entitySectionSpecs<R>(
         row('entity-name', 'Name'),
         row(ADD_COMPONENT_ROW, 'Components', ['add component']),
       ],
-      entity: { id: entity.id, component: null, ...m },
+      entity: { id: entity.id, component: null },
     },
     ...(warnings.length > 0
       ? [
@@ -244,7 +264,6 @@ export function entitySectionSpecs<R>(
       entity: {
         id: entity.id,
         component: null,
-        ...m,
         ...(driven !== undefined ? { driven } : {}),
         ...(lock !== null ? { lock } : {}),
         ...(scriptT.length > 0 ? { script: scriptT } : {}),
@@ -259,33 +278,39 @@ export function entitySectionSpecs<R>(
       ? CAPTURE_CAMERA_SECTION
       : undefined;
   const actorDef = ownDef ?? (sectionType ? findComponentSection(reg, sectionType) : undefined);
-  if (!missing && !actorDef && typeof primaryData(entity)?.['enabled'] === 'boolean')
+  // V604: the primary can be removed (Light -> Empty), as in Unity (decision 0024 Open 4)
+  const removePrimary = [row(REMOVE_COMPONENT_ROW, 'Remove', ['delete'])];
+  const roleBind = { id: entity.id, component: null, actor: type, componentId: primaryId };
+  if (primaryId === undefined) {
+    // an Empty or a Missing role: no role section (a Missing component is listed below)
+  } else if (
+    !actorDef &&
+    typeof entity.components.find((c) => c.id === primaryId)?.data['enabled'] === 'boolean'
+  )
     out.push({
       id: actorSectionId(type),
-      title: actorLabel(registry, entity),
-      rows: [row(`${type}-enabled`, 'Enabled', ENABLED_KEYWORDS)],
-      entity: { id: entity.id, component: null, actor: type, autoEnabled: true },
+      title: roleLabel(registry, entity),
+      rows: [row(`${type}-enabled`, 'Enabled', ENABLED_KEYWORDS), ...removePrimary],
+      entity: { ...roleBind, autoEnabled: true },
     });
-  else if (missing || !actorDef)
+  else if (!actorDef)
     out.push({
       id: actorSectionId(type),
-      title: missing ? missingLabel(type) : actorLabel(registry, entity),
-      rows: [row(SUMMARY_ROW, type)],
-      entity: { id: entity.id, component: null, actor: type, unknown: true, ...m },
+      title: roleLabel(registry, entity),
+      rows: [row(SUMMARY_ROW, type), ...removePrimary],
+      entity: { ...roleBind, unknown: true },
     });
-  else if (actorDef.rows.length > 0)
+  else
     out.push({
       id: actorSectionId(type),
-      title: sectionType ? actorLabel(registry, entity) : actorDef.title,
-      rows: actorDef.rows
-        .filter((r) => !r.subs || (sub !== undefined && r.subs.includes(sub)))
-        .map((r) => row(r.key, r.label, r.keywords)),
-      entity: {
-        id: entity.id,
-        component: null,
-        actor: type,
-        ...(sectionType ? { sectionType } : {}),
-      },
+      title: sectionType ? roleLabel(registry, entity) : actorDef.title,
+      rows: [
+        ...actorDef.rows
+          .filter((r) => !r.subs || (sub !== undefined && r.subs.includes(sub)))
+          .map((r) => row(r.key, r.label, r.keywords)),
+        ...removePrimary,
+      ],
+      entity: { ...roleBind, ...(sectionType ? { sectionType } : {}) },
     });
   // SA04: the actor section (the last one pushed, if any) shows the script-driven data keys
   const actorSection = out.at(-1);
@@ -293,9 +318,12 @@ export function entitySectionSpecs<R>(
     actorSection.rows = [scriptRow, ...actorSection.rows];
     actorSection.entity = { ...actorSection.entity, script: scriptA };
   }
-  const required = new Set(registry.actors.get(type)?.requiredComponents ?? []);
+  const required = new Set(
+    entity.components.flatMap((c) => registry.components.get(c.type)?.requires ?? []),
+  );
   const seen = new Map<string, number>();
   for (const item of entity.components) {
+    if (item.id === primaryId) continue; // the role section above
     const ctype = item.type;
     const n = seen.get(ctype) ?? 0;
     seen.set(ctype, n + 1);
@@ -319,7 +347,6 @@ export function entitySectionSpecs<R>(
       id: entity.id,
       component: ctype,
       componentId: item.id,
-      ...m,
       ...(scriptC.length > 0 ? { script: scriptC } : {}),
     };
     const props = !def && typeDef?.props ? typeDef.props : null;

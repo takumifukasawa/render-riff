@@ -32,7 +32,14 @@ import {
   postProcessData,
 } from './post-process';
 import { componentList } from './components';
-import { SCENE_VERSION, type Entity, type Quat, type Scene, type Transform } from './types';
+import {
+  SCENE_VERSION,
+  type Entity,
+  type JsonObject,
+  type Quat,
+  type Scene,
+  type Transform,
+} from './types';
 
 /**
  * The iPhone extension's capture-source actor type (apps/desktop `extensions/iphone`). Named here
@@ -128,27 +135,28 @@ export function defaultCameraEntities(
     orbit: DEFAULT_ENTITY_IDS.orbitCamera,
   },
 ): Entity[] {
-  const root = (id: string, name: string, actor: Entity['actor']): Entity => ({
+  const root = (id: string, name: string, components: Entity['components']): Entity => ({
     id,
     name,
     parent: null,
     transform: identityTransform(),
-    actor,
-    components: [],
+    components,
   });
   return [
-    root(ids.main, 'Main Camera', { type: CAMERA_ACTOR, data: defaultCameraData(ids.iphone) }),
-    root(ids.iphone, 'iPhone Camera', {
-      type: IPHONE_CAMERA_ACTOR,
-      data: defaultIphoneCameraData(),
-    }),
-    {
-      ...root(ids.orbit, 'Orbit Camera', {
-        type: VIRTUAL_CAMERA_ACTOR,
-        data: defaultVirtualCameraData(ORBIT_CAMERA_BLEND_IN),
-      }),
-      components: componentList([ORBIT_COMPONENT, defaultOrbitCameraOrbit()]),
-    },
+    root(ids.main, 'Main Camera', componentList([CAMERA_ACTOR, defaultCameraData(ids.iphone)])),
+    root(
+      ids.iphone,
+      'iPhone Camera',
+      componentList([IPHONE_CAMERA_ACTOR, defaultIphoneCameraData()]),
+    ),
+    root(
+      ids.orbit,
+      'Orbit Camera',
+      componentList(
+        [VIRTUAL_CAMERA_ACTOR, defaultVirtualCameraData(ORBIT_CAMERA_BLEND_IN)],
+        [ORBIT_COMPONENT, defaultOrbitCameraOrbit()],
+      ),
+    ),
   ];
 }
 
@@ -165,8 +173,7 @@ export function defaultPostProcessEntity(
     name: POST_PROCESS_LABEL,
     parent: null,
     transform: identityTransform(),
-    actor: { type: POST_PROCESS_ACTOR, data: postProcessData(values) },
-    components: [],
+    components: componentList([POST_PROCESS_ACTOR, postProcessData(values)]),
   };
 }
 
@@ -205,39 +212,37 @@ export function defaultSceneCameras(): Entity[] {
     {
       ...main!,
       transform: defaultOrbitStartTransform(),
-      actor: { type: CAMERA_ACTOR, data: defaultCameraData(null) },
-      components: componentList([ORBIT_COMPONENT, defaultOrbitCameraOrbit()]),
+      components: componentList(
+        [CAMERA_ACTOR, defaultCameraData(null)],
+        [ORBIT_COMPONENT, defaultOrbitCameraOrbit()],
+      ),
     },
   ];
 }
 
 export function defaultScene(): Scene {
-  const entity = (id: string, name: string, actor: Entity['actor']): Entity => ({
+  const entity = (id: string, name: string, type: string, data: JsonObject): Entity => ({
     id,
     name,
     parent: null,
     transform: identityTransform(),
-    actor,
-    components: [],
+    components: componentList([type, data]),
   });
   return {
     version: SCENE_VERSION,
     entities: [
-      entity(DEFAULT_ENTITY_IDS.particles, 'Particles', {
-        type: 'particles',
-        data: { lane: FREE_PARTICLES_LANE, enabled: true },
+      entity(DEFAULT_ENTITY_IDS.particles, 'Particles', 'particles', {
+        lane: FREE_PARTICLES_LANE,
+        enabled: true,
       }),
-      entity(DEFAULT_ENTITY_IDS.grid, 'Grid', { type: 'grid', data: { enabled: true } }),
+      entity(DEFAULT_ENTITY_IDS.grid, 'Grid', 'grid', { enabled: true }),
       // T414: one directional light so the deferred-lit meshes look lit
       {
-        ...entity(DEFAULT_ENTITY_IDS.sun, 'Directional Light', {
-          type: 'light',
-          sub: 'directional',
-          data: {
-            color: [1, 1, 1],
-            intensity: DEFAULT_SUN_INTENSITY,
-            castShadows: true, // T415: the directional shadow map
-          },
+        ...entity(DEFAULT_ENTITY_IDS.sun, 'Directional Light', 'light', {
+          kind: 'directional',
+          color: [1, 1, 1],
+          intensity: DEFAULT_SUN_INTENSITY,
+          castShadows: true, // T415: the directional shadow map
         }),
         transform: { t: [0, 3, 0], r: rotationFromZ(DEFAULT_SUN_FROM), s: [1, 1, 1] },
       },

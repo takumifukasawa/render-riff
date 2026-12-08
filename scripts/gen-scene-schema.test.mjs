@@ -29,8 +29,12 @@ describe('schemas/scene-file.schema.json', () => {
     const bad = clone(file);
     bad.scene.entities[0].transform.t = [0, 0];
     expect(validate(bad)).toBe(false);
-    const noActor = clone(file);
-    delete noActor.scene.entities[0].actor;
-    expect(validate(noActor)).toBe(false);
+    // V604 (scene v6): the role is the primary component; an `actor` key is refused
+    const withActor = clone(file);
+    withActor.scene.entities[0].actor = { type: 'empty', data: {} };
+    expect(validate(withActor)).toBe(false);
+    const noComponents = clone(file);
+    delete noComponents.scene.entities[0].components;
+    expect(validate(noComponents)).toBe(false);
   });
 });

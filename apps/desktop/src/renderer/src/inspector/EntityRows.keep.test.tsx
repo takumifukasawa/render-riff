@@ -25,7 +25,7 @@ beforeEach(() => {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  store = createEditorScene('main', { version: 5, entities: [mesh] } as never);
+  store = createEditorScene('main', { version: 6, entities: [mesh] } as never);
   ran = [];
   off = registerCommands(getWindowCommands(), [
     {

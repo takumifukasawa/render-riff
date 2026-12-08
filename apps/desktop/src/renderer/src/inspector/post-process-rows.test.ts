@@ -21,9 +21,9 @@ describe('Post Process Volume inspector (P401)', () => {
     expect(keys[0]).toBe('postProcess-enabled');
     const fieldKeys = POST_PROCESS_FIELDS.map((f) => `post-${paramKey(f.id)}`);
     const lut = keys.indexOf('post-grade-lut-path');
-    expect(keys.filter((k) => k !== 'postProcess-enabled' && k !== 'post-grade-lut-path')).toEqual(
-      fieldKeys,
-    );
+    expect(keys.at(-1)).toBe('component-remove'); // V604: the primary can be removed
+    const skip = ['postProcess-enabled', 'post-grade-lut-path', 'component-remove'];
+    expect(keys.filter((k) => !skip.includes(k))).toEqual(fieldKeys);
     expect(keys[lut - 1]).toBe('post-grade-lut-strength');
     expect(POST_VOLUME_DECLS.map((d) => d.id)).toEqual(POST_PROCESS_FIELDS.map((f) => f.id));
     const intensity = s.rows.find((r) => r.key === 'post-bloom-intensity')!;

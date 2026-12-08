@@ -26,7 +26,7 @@
 import { isPlainObject } from './checks';
 import { buildIndex, componentEnabled, traverse } from './hierarchy';
 import { primaryData, roleOf } from './role';
-import { registerActorType, registerAddPreset, type SceneRegistry } from './registry';
+import { registerAddPreset, registerComponentType, type SceneRegistry } from './registry';
 import type { Entity, JsonObject, Scene } from './types';
 
 export const POST_PROCESS_ACTOR = 'postProcess';
@@ -192,7 +192,9 @@ export function postProcessProblem(data: JsonObject): string | null {
 
 /** Registers the Post Process Volume type and its Add preset (Effects group). */
 export function registerPostProcessType(r: SceneRegistry): void {
-  registerActorType(r, {
+  registerComponentType(r, {
+    primary: true,
+    addable: true,
     id: POST_PROCESS_ACTOR,
     label: POST_PROCESS_LABEL,
     icon: 'post-process',
@@ -205,14 +207,14 @@ export function registerPostProcessType(r: SceneRegistry): void {
     id: 'post-process-volume',
     label: POST_PROCESS_LABEL,
     group: 'Effects',
-    actor: POST_PROCESS_ACTOR,
+    component: POST_PROCESS_ACTOR,
     defaultId: POST_PROCESS_ENTITY_ID,
   });
 }
 
 /** The scene's volumes (registered `postProcess` actors) in hierarchy order. */
 export function postVolumes(scene: Scene, r: SceneRegistry): Entity[] {
-  if (!r.actors.has(POST_PROCESS_ACTOR)) return [];
+  if (!r.components.has(POST_PROCESS_ACTOR)) return [];
   return traverse(buildIndex(scene)).filter((e) => {
     const role = roleOf(e, r);
     return role.kind === 'primary' && role.type === POST_PROCESS_ACTOR;
