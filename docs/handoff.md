@@ -23,7 +23,7 @@
 
 ## NEXT（依存順）
 
-1. **slice B の push**（ユーザーの指示で）。push の直前に `--full` を通す。push 前に packaged の app で script を 1 つ手で読ませると、未検証の経路（tech-debt 2026-12-08）が埋まる（任意）。
+1. slice B は push 済み（bc507d8、2026-12-08）。packaged の app で script を 1 つ手で読ませると、未検証の経路（tech-debt 2026-12-08）が埋まる（任意）。
    - 3e927eb（SB06 の commit）には統括の docs（SB05b の行、roadmap の VJ の案）が混ざっている。内容は正しい。
 2. slice B の後、slice C の前: **scene v6**（actor を component に統合、回転をファイルに度で保存。ユーザー合意 2026-12-08。decision を Fable のレビュー込みで起こす。stage5-roadmap.md の open questions）。
 3. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
