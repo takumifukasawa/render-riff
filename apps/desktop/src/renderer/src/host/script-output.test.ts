@@ -12,7 +12,7 @@ import {
 } from '@render-riff/scene';
 import type { HostClient, HostFrame } from './render-host';
 import type { ScriptErrorEvent, ScriptOverridesEvent, ScriptValuesEvent } from './protocol';
-import { createScriptOutput } from './script-output';
+import { createScriptOutput, isKeptField } from './script-output';
 
 const scene = (components: Entity['components']): Scene => ({
   version: 5,
@@ -565,5 +565,28 @@ describe('SB05 Panic Safe stops the scripts', () => {
     t.frame({ time: 6 });
     expect(t.calls.at(-1)).toBe('update 3 t=6');
     expect(t.out.held()).toBe(false);
+  });
+});
+
+describe('isKeptField (SB07: nested data fields)', () => {
+  const keep = (...fields: string[]) => new Set(fields.map((f) => `e\0${f}`));
+  it('a leaf mark, a group mark (with or without the trailing dot) and the structural prefixes', () => {
+    const f = 'actor.data.bloom.intensity';
+    expect(isKeptField(keep(f), 'e', f)).toBe(true);
+    expect(isKeptField(keep(f), 'x', f)).toBe(false);
+    expect(isKeptField(keep('actor.data.bloom'), 'e', f)).toBe(true);
+    expect(isKeptField(keep('actor.data.bloom.'), 'e', f)).toBe(true);
+    expect(isKeptField(keep('actor.data.'), 'e', f)).toBe(true);
+    expect(isKeptField(keep('actor.'), 'e', f)).toBe(true);
+    expect(isKeptField(keep('actor.data.bloo'), 'e', f)).toBe(false);
+    expect(isKeptField(keep('actor.data.bloom.threshold'), 'e', f)).toBe(false);
+    expect(isKeptField(keep('actor.data.bloom.intensity.'), 'e', f)).toBe(false);
+    const c = 'components.n.data.cfg.size';
+    expect(isKeptField(keep('components.n.data.cfg'), 'e', c)).toBe(true);
+    expect(isKeptField(keep('components.n.data'), 'e', c)).toBe(true);
+    expect(isKeptField(keep('components.n.'), 'e', c)).toBe(true);
+    expect(isKeptField(keep('components.'), 'e', c)).toBe(true);
+    expect(isKeptField(keep('components.m.'), 'e', c)).toBe(false);
+    expect(isKeptField(keep('transform.'), 'e', 'transform.t')).toBe(true);
   });
 });

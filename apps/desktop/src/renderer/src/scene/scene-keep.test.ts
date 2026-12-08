@@ -149,5 +149,13 @@ describe('keepFieldsOf (RV02: what the output unthrottles)', () => {
     ]);
     expect(f(['components', 0])).toEqual([{ id: 'a', field: 'components.sp.' }]);
     expect(f(['name'])).toEqual([]);
+    // SB07: nested data: a leaf or a group (the group's driven fields lie under it)
+    expect(f(['actor', 'data', 'bloom', 'intensity'])).toEqual([
+      { id: 'a', field: 'actor.data.bloom.intensity' },
+    ]);
+    expect(f(['actor', 'data', 'bloom'])).toEqual([{ id: 'a', field: 'actor.data.bloom' }]);
+    expect(f(['components', 'sp', 'data', 'cfg', 'size'])).toEqual([
+      { id: 'a', field: 'components.sp.data.cfg.size' },
+    ]);
   });
 });

@@ -123,20 +123,19 @@ export type ScriptOutput = {
  * SA07 / SA05c: field `field` of entity `id` is marked Keep after Stop (`keep` holds
  * `<entity>\0<field>`): the field itself, or (RV02) a structural prefix holding it, written with a
  * trailing dot (`transform.`, `actor.`, `actor.data.`, `components.`, `components.<id>.`,
- * `components.<id>.data.`; the legacy `components.<id>.data` too). Prefixes are cut only at
- * structural dots: an `actor.data.<key>` key may itself contain dots.
+ * `components.<id>.data.`). SB07: any object holding it, with or without the trailing dot
+ * (`actor.data.bloom` holds `actor.data.bloom.intensity`; the legacy `components.<id>.data`
+ * too). Prefixes are cut at the field's dots (data keys contain none).
  */
 export function isKeptField(keep: ReadonlySet<string>, id: string, field: string): boolean {
   const has = (f: string) => keep.has(`${id}\0${f}`);
   if (has(field)) return true;
-  if (field.startsWith('transform.')) return has('transform.');
-  if (field.startsWith('actor.data.')) return has('actor.') || has('actor.data.');
-  if (!field.startsWith('components.')) return false;
-  if (has('components.')) return true;
-  const at = field.indexOf('.data.');
-  if (at <= 0) return false;
-  const component = field.slice(0, at); // components.<id>
-  return has(`${component}.`) || has(`${component}.data.`) || has(`${component}.data`);
+  const parts = field.split('.');
+  for (let n = 1; n < parts.length; n++) {
+    const prefix = parts.slice(0, n).join('.');
+    if (has(`${prefix}.`) || (n >= 2 && has(prefix))) return true;
+  }
+  return false;
 }
 
 /** SB02: the place of a project script's exception (`file` / `line` / `col`, when known). */

@@ -5,7 +5,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Entity } from '@render-riff/scene';
+import { POST_PROCESS_ACTOR, postProcessData, type Entity } from '@render-riff/scene';
 import { appSceneRegistry } from '../scene/app-registry';
 import { createEditorScene } from '../scene/scene-store';
 import { effectiveEntityOf } from '../scripts/script-overrides';
@@ -180,5 +180,49 @@ describe('component enabled toggle (SA05b)', () => {
     act(() => t.click());
     const stored = store.doc.scene.entities[0]!.components[0]!.data as { enabled?: boolean };
     expect(stored.enabled).toBe(false);
+  });
+});
+
+describe('inspector rows of script-driven nested fields (SB07: Post Process Volume)', () => {
+  it('a driven nested field is read-only with its effective value; its siblings stay editable', () => {
+    const v: Entity = {
+      ...light,
+      id: 'v',
+      actor: { type: POST_PROCESS_ACTOR, data: postProcessData({ 'bloom.intensity': 2 }) },
+    };
+    const store = createEditorScene('main', { version: 5, entities: [v] } as never);
+    const fields = ['actor.data.bloom.intensity'];
+    const patch = { v: { actor: { data: { bloom: { intensity: 7 } } } } };
+    const ctx: EntityRowCtx = {
+      entity: effectiveEntityOf(v, patch),
+      store,
+      readOnly: false,
+      scriptFields: fields,
+    };
+    const sections = entitySectionSpecs(v, getComponentSections(), appSceneRegistry, undefined, {
+      scriptFields: fields,
+    }).filter((s) => s.id === `entity-a-${POST_PROCESS_ACTOR}`);
+    expect(sections).toHaveLength(1);
+    act(() =>
+      root.render(
+        <>
+          {sections[0]!.rows.map((r) => (
+            <EntityRow
+              key={r.key}
+              section={sections[0]!}
+              rowKey={r.key}
+              label={r.label}
+              ctx={ctx}
+            />
+          ))}
+        </>,
+      ),
+    );
+    expect(sections[0]!.rows[0]).toMatchObject({ key: SCRIPT_DRIVEN_ROW });
+    expect(field('inspector-script-driven').textContent).toBe('bloom.intensity');
+    expect(disabled('inspector-post-bloom-intensity')).toBe(true);
+    expect(field('inspector-post-bloom-intensity').getAttribute('aria-valuenow')).toBe('7');
+    expect(disabled('inspector-post-bloom-threshold')).toBe(false);
+    expect(disabled('inspector-post-tonemap-exposure')).toBe(false);
   });
 });

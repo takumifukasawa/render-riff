@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   applySceneOp,
   createCoreRegistry,
+  createOverrides,
   createPostVolumeSync,
   defaultScene,
+  dropOwnerOverrides,
+  effective,
   DEFAULT_ENTITY_IDS,
   findPreset,
   migrateScene,
@@ -20,6 +23,7 @@ import {
   stepPostVolumeSync,
   validateScene,
   winningPostVolume,
+  writeOverride,
   type Entity,
   type Scene,
 } from './index';
@@ -203,6 +207,22 @@ describe('live params vs the authored values (P401 param-ref rule)', () => {
     expect(stepPostVolumeSync(sync, s, r).set).toEqual([]);
     s = intensity(s, 1); // undo-like: back to the default value
     expect(stepPostVolumeSync(sync, s, r).set).toEqual([['bloom.intensity', 1]]);
+  });
+
+  it('SB07: a script write to a nested field (the effective scene) is pushed; when the writer goes the authored value is pushed again', () => {
+    const sync = createPostVolumeSync();
+    const s = scene(vol('v'));
+    stepPostVolumeSync(sync, s, r);
+    const o = createOverrides();
+    writeOverride(o, 'w', s.entities[0]!, ['actor', 'data', 'bloom', 'intensity'], 7, undefined, r);
+    expect(stepPostVolumeSync(sync, effective(s, o.patch), r)).toEqual({
+      set: [['bloom.intensity', 7]],
+      lut: null,
+    });
+    dropOwnerOverrides(o, 'w');
+    expect(stepPostVolumeSync(sync, effective(s, o.patch), r).set).toEqual([
+      ['bloom.intensity', 1],
+    ]);
   });
 
   it('another winner (or none) pushes all its values and the LUT', () => {

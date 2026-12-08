@@ -102,6 +102,8 @@ export function Segmented<T extends string | number>(p: {
   label?: (v: T) => string;
   title?: (v: T) => string;
   testId: (v: T) => string;
+  /** SB07: every option disabled (e.g. a script-driven field in Play). */
+  disabled?: boolean;
 }) {
   return (
     <>
@@ -109,6 +111,7 @@ export function Segmented<T extends string | number>(p: {
         <Toggle
           key={String(o)}
           on={p.value === o}
+          disabled={p.disabled}
           onClick={() => p.onPick(o)}
           testId={p.testId(o)}
           {...(p.title ? { title: p.title(o) } : {})}

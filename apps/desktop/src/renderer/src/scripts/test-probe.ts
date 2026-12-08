@@ -13,6 +13,9 @@
  * SA05c: `testDriver` (same module) drives ANOTHER component's prop: every update it writes its
  * `distance` into the Orbit on its entity (`ctx.getComponent(self.entity, Orbit).props.distance`),
  * which the Orbit reads in the same frame's lateUpdate.
+ *
+ * SB07: `testPostWriter` (same module) writes its `intensity` into a nested field of its entity's
+ * actor data every update (`self.entity.actor.data.bloom.intensity`; put on a Post Process Volume).
  */
 import {
   COMPONENT_HOOKS,
@@ -30,6 +33,7 @@ export const TEST_MODULE = 'render-riff/test';
 export const TEST_PROBE_COMPONENT = 'testProbe';
 export const TEST_MOVER_COMPONENT = 'testMover';
 export const TEST_DRIVER_COMPONENT = 'testDriver';
+export const TEST_POST_WRITER_COMPONENT = 'testPostWriter';
 
 export type ProbeRecord = Record<ComponentHookName, number> & {
   time: number;
@@ -128,9 +132,19 @@ export const testDriver = defineComponent({
   },
 });
 
+export const testPostWriter = defineComponent({
+  id: TEST_POST_WRITER_COMPONENT,
+  props: { intensity: prop.number({ default: 5, min: 0, max: 10 }) },
+  update: (self) => {
+    // SB07: a nested data object is a view: the write below goes to the override patch
+    const bloom = self.entity.actor.data['bloom'] as Record<string, unknown> | undefined;
+    if (bloom) bloom['intensity'] = self.props.intensity;
+  },
+});
+
 export const testModule = defineModule({
   name: TEST_MODULE,
-  components: [testProbe, testMover, testDriver],
+  components: [testProbe, testMover, testDriver, testPostWriter],
 });
 
 /** Registers `render-riff/test` once (a second call does nothing). */

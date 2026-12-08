@@ -9,8 +9,10 @@
  * `param.set`. A field that references its param (`{ param }`) shows `param <id>` (the live value
  * is its only value). When the live param (MIDI, palette `param.set`) differs from the authored
  * value the row shows it as `live <value>` (the output pushes the authored value again only when
- * the field is edited). Test ids: `inspector-post-<param id with . -> ->` (+ `-<option>` /
- * `-r|g|b`, `-live`, `-param`).
+ * the field is edited). SB07 (decision 0023): in Play a field a script writes (a nested
+ * `actor.data.<group>.<key>` override) shows its effective value, read-only (`fieldReadOnly`); the
+ * section's "Driven by script" row names it. Test ids: `inspector-post-<param id with . -> ->`
+ * (+ `-<option>` / `-r|g|b`, `-live`, `-param`).
  */
 import { useRef, useState, type ReactNode } from 'react';
 import type { ParamDecl } from '@render-riff/params';
@@ -50,7 +52,7 @@ import {
 import { paramKey, sliderRange } from './inspector-model';
 import { NumberField } from './NumberField';
 import { fieldDropProps } from '../project/project-dnd';
-import type { EntityRowCtx, EntityRowRender } from './EntityRows';
+import { fieldReadOnly, type EntityRowCtx, type EntityRowRender } from './EntityRows';
 
 type Ctx = EntityRowCtx;
 
@@ -116,7 +118,7 @@ function PostNumber(p: {
       precision={digits(p.decl)}
       label={p.label}
       testId={p.testId}
-      disabled={p.ctx.readOnly}
+      disabled={fieldReadOnly(p.ctx, p.path)}
       onDragStart={() => {
         drag.current = beginValueDrag(p.ctx.store, p.ctx.entity.id, p.path, `Drag ${p.label}`);
       }}
@@ -159,8 +161,9 @@ function PostField({ ctx, id, decl }: { ctx: Ctx; id: string; decl: ParamDecl })
       </Readout>
     );
   const path = dataPath(id);
+  const readOnly = fieldReadOnly(ctx, path);
   const set = (v: unknown, label: string) =>
-    !ctx.readOnly && void setEntityValue(ctx.store, ctx.entity.id, path, v, label);
+    !readOnly && void setEntityValue(ctx.store, ctx.entity.id, path, v, label);
   let control: ReactNode;
   if (decl.type === 'bool') {
     const on = value === true;
@@ -169,7 +172,7 @@ function PostField({ ctx, id, decl }: { ctx: Ctx; id: string; decl: ParamDecl })
         on={on}
         testId={testId}
         title={`${decl.label} on / off`}
-        disabled={ctx.readOnly}
+        disabled={readOnly}
         onClick={() => set(!on, `${on ? 'Disable' : 'Enable'} ${decl.label}`)}
       >
         {on ? 'on' : 'off'}
@@ -183,6 +186,7 @@ function PostField({ ctx, id, decl }: { ctx: Ctx; id: string; decl: ParamDecl })
         onPick={(v) => set(v, `Set ${decl.label}`)}
         testId={(v) => `${testId}-${v}`}
         title={(v) => `${decl.label}: ${v}`}
+        disabled={readOnly}
       />
     );
   } else if (decl.type === 'color') {
@@ -245,6 +249,7 @@ function PostField({ ctx, id, decl }: { ctx: Ctx; id: string; decl: ParamDecl })
 function LutPathRow({ ctx }: { ctx: Ctx }) {
   const raw = postFieldRaw(ctx.entity.actor.data, POST_LUT_PATH_ID);
   const authored = typeof raw === 'string' ? raw : '';
+  const readOnly = fieldReadOnly(ctx, dataPath(POST_LUT_PATH_ID));
   const err = useEngineEvent('hud.tick')?.engine.post?.['grade.lut.error'];
   const [draft, setDraft] = useState<string | null>(null);
   return (
@@ -255,10 +260,10 @@ function LutPathRow({ ctx }: { ctx: Ctx }) {
           aria-label="LUT file"
           placeholder="sketch/file.cube"
           value={draft ?? authored}
-          disabled={ctx.readOnly}
+          disabled={readOnly}
           // PB04 (0016 Q123): a LUT dragged from the Project panel sets it (one undo step)
           {...fieldDropProps(
-            { kind: 'field', field: 'lut', entity: ctx.entity.id, readOnly: ctx.readOnly },
+            { kind: 'field', field: 'lut', entity: ctx.entity.id, readOnly },
             ctx.store,
           )}
           onChange={(e) => setDraft(e.target.value)}
@@ -296,7 +301,7 @@ function EnabledRow({ ctx }: { ctx: Ctx }) {
       on={on}
       testId={`inspector-${POST_PROCESS_ACTOR}-enabled`}
       title={on ? 'On: click to turn off' : 'Off: click to turn on'}
-      disabled={ctx.readOnly}
+      disabled={fieldReadOnly(ctx, ['actor', 'data', 'enabled'])}
       onClick={() => void setActorEnabled(ctx.store, ctx.entity.id, !on)}
     >
       {on ? 'On' : 'Off'}

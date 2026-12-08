@@ -68,6 +68,29 @@ describe('script overrides (editor side, SA04 / SA04b)', () => {
     ).toBe(false);
   });
 
+  it('SB07: nested data fields (the Post Process Volume): the field a row edits, driven rows', () => {
+    expect(scriptFieldOfPath(['actor', 'data', 'bloom', 'intensity'])).toBe(
+      'actor.data.bloom.intensity',
+    );
+    expect(scriptFieldOfPath(['actor', 'data', 'bloom', 'tint', 1])).toBe('actor.data.bloom.tint');
+    expect(scriptFieldOfPath(['components', 'c1', 'data', 'cfg', 'size'])).toBe(
+      'components.c1.data.cfg.size',
+    );
+    const fields = ['actor.data.bloom.intensity'];
+    expect(isScriptDrivenPath(fields, ['actor', 'data', 'bloom', 'intensity'])).toBe(true);
+    expect(isScriptDrivenPath(fields, ['actor', 'data', 'bloom', 'threshold'])).toBe(false);
+    // a control editing the object holding a driven field is read-only too
+    expect(isScriptDrivenPath(fields, ['actor', 'data', 'bloom'])).toBe(true);
+    expect(isScriptDrivenPath(fields, ['actor', 'data', 'bloomy'])).toBe(false);
+    // the effective entity merges nested values
+    const v: Entity = {
+      ...cube,
+      actor: { type: 'postProcess', data: { bloom: { intensity: 1, threshold: 1 } } },
+    };
+    const out = effectiveEntityOf(v, { a: { actor: { data: { bloom: { intensity: 6 } } } } });
+    expect(out.actor.data['bloom']).toEqual({ intensity: 6, threshold: 1 });
+  });
+
   it('SA05c: the effective values of overridden component props', () => {
     const e2: Entity = {
       ...cube,
@@ -83,6 +106,7 @@ describe('scriptDrivenOpIndex (decision 0023: the API refuses Play-time sets of 
   const driven = [
     { id: 'a', fields: ['transform.t'] },
     { id: 'b', fields: ['actor.data.color', 'actor.data.my.key'] },
+    { id: 'v', fields: ['actor.data.bloom.intensity', 'components.n.data.cfg.size'] },
     { id: 'c', fields: ['components.sp.data.speed'] },
   ];
   const set = (id: string, path: (string | number)[]) => ({
@@ -98,7 +122,15 @@ describe('scriptDrivenOpIndex (decision 0023: the API refuses Play-time sets of 
     );
     expect(scriptDrivenOpIndex([set('a', ['transform'])], driven)).toBe(0);
     expect(scriptDrivenOpIndex([set('b', ['actor', 'data', 'color'])], driven)).toBe(0);
-    expect(scriptDrivenOpIndex([set('b', ['actor', 'data', 'my.key'])], driven)).toBe(0);
+    // SB07: fields are nested (`actor.data.my.key` = my -> key): the field, and a set of the
+    // object holding it (the parent), are refused
+    expect(scriptDrivenOpIndex([set('b', ['actor', 'data', 'my', 'key'])], driven)).toBe(0);
+    expect(scriptDrivenOpIndex([set('b', ['actor', 'data', 'my'])], driven)).toBe(0);
+    expect(scriptDrivenOpIndex([set('v', ['actor', 'data', 'bloom', 'intensity'])], driven)).toBe(
+      0,
+    );
+    expect(scriptDrivenOpIndex([set('v', ['actor', 'data', 'bloom'])], driven)).toBe(0);
+    expect(scriptDrivenOpIndex([set('v', ['components', 'n', 'data', 'cfg'])], driven)).toBe(0);
     expect(scriptDrivenOpIndex([set('b', ['actor'])], driven)).toBe(0);
     // SA05c: a driven component prop, its component's whole data, the component list
     expect(scriptDrivenOpIndex([set('c', ['components', 'sp', 'data', 'speed'])], driven)).toBe(0);
@@ -108,7 +140,14 @@ describe('scriptDrivenOpIndex (decision 0023: the API refuses Play-time sets of 
   it('lets through fields no script writes, other entities and other ops', () => {
     expect(scriptDrivenOpIndex([set('a', ['transform', 's'])], driven)).toBe(-1);
     expect(scriptDrivenOpIndex([set('a', ['actor', 'data', 'color'])], driven)).toBe(-1);
-    expect(scriptDrivenOpIndex([set('b', ['actor', 'data', 'my'])], driven)).toBe(-1);
+    // SB07: a sibling of a driven nested field is not driven
+    expect(scriptDrivenOpIndex([set('v', ['actor', 'data', 'bloom', 'threshold'])], driven)).toBe(
+      -1,
+    );
+    expect(scriptDrivenOpIndex([set('v', ['actor', 'data', 'tonemap'])], driven)).toBe(-1);
+    expect(
+      scriptDrivenOpIndex([set('v', ['components', 'n', 'data', 'cfg', 'name'])], driven),
+    ).toBe(-1);
     expect(scriptDrivenOpIndex([set('c', ['transform', 't'])], driven)).toBe(-1);
     expect(scriptDrivenOpIndex([set('c', ['components', 'sp', 'data', 'gain'])], driven)).toBe(-1);
     expect(scriptDrivenOpIndex([set('c', ['components', 'other', 'data', 'speed'])], driven)).toBe(

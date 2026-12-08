@@ -6,6 +6,8 @@ import {
   execScriptRunner,
   setPlayingScriptRunner,
   statusScriptRunner,
+  POST_PROCESS_ACTOR,
+  postProcessData,
   type Scene,
 } from '@render-riff/scene';
 import {
@@ -15,6 +17,7 @@ import {
   TEST_MODULE,
   TEST_DRIVER_COMPONENT,
   TEST_MOVER_COMPONENT,
+  TEST_POST_WRITER_COMPONENT,
   TEST_PROBE_COMPONENT,
 } from './test-probe';
 
@@ -150,5 +153,35 @@ describe('testDriver (SA05c e2e component)', () => {
       'enabled',
       'enabled',
     ]);
+  });
+});
+
+describe('testPostWriter (SB07 e2e component)', () => {
+  it("writes its intensity into the Post Process Volume's nested bloom.intensity; Stop drops it", () => {
+    const r = createBuiltinModuleRegistry();
+    registerTestModule(r);
+    const runner = createScriptRunner({ registry: r });
+    setPlayingScriptRunner(runner, true);
+    const data = postProcessData({ 'bloom.intensity': 1 });
+    const s: Scene = {
+      version: 5,
+      entities: [
+        {
+          id: 'v',
+          name: 'V',
+          parent: null,
+          transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+          actor: { type: POST_PROCESS_ACTOR, data },
+          components: [{ id: 'w', type: TEST_POST_WRITER_COMPONENT, data: { intensity: 7 } }],
+        },
+      ],
+    };
+    execScriptRunner(runner, s, { time: 0, dt: 0.02, steps: 1, fixedDt: 0.01 });
+    expect(runner.overrides.patch['v']).toEqual({ actor: { data: { bloom: { intensity: 7 } } } });
+    const bloom = effectiveScriptRunner(runner, s).entities[0]!.actor.data['bloom'];
+    expect(bloom).toMatchObject({ intensity: 7, threshold: 1 });
+    expect(statusScriptRunner(runner).instances.map((i) => i.state)).toEqual(['enabled']);
+    setPlayingScriptRunner(runner, false);
+    expect(effectiveScriptRunner(runner, s)).toBe(s);
   });
 });
