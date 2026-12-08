@@ -462,3 +462,100 @@ test("a script drives another component's prop in Play (read-only, effective val
   await editor.keyboard.press('ControlOrMeta+z');
   await expect.poll(authoredDistance, { timeout: 10_000 }).toBe(4);
 });
+
+// SB07 (decision 0022 C, 0023): a script writes a NESTED data field. `testPostWriter` on the Post
+// Process Volume writes its `intensity` into `actor.data.bloom.intensity` through its entity view
+// (`self.entity.actor.data.bloom.intensity = v`). In Play the output's live bloom intensity is the
+// written value (the volume sync reads the effective scene), the volume's Bloom intensity row is
+// "Driven by script" (value `bloom.intensity`), read-only with the effective value, its siblings
+// editable; Stop restores the authored value (live and inspector); Keep after Stop bakes it.
+test('a script writes a nested Post Process Volume field (bloom.intensity): live post, driven row, Stop restores, Keep after Stop bakes', async ({
+  hook,
+}) => {
+  test.setTimeout(120_000);
+  const { editor } = hook;
+  if (!(await hook.page.evaluate(() => window.__renderRiffStage3 !== undefined)))
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+  await hook.page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+    timeout: 30_000,
+  });
+  const volumeId = await editor.evaluate(
+    () =>
+      window
+        .__renderRiffTest!.scene!.state()
+        ?.scene.entities.find((e) => e.actor.type === 'postProcess')?.id ?? null,
+  );
+  expect(volumeId).not.toBeNull();
+  const vid = volumeId!;
+  const authoredIntensity = () =>
+    editor.evaluate(
+      (id) =>
+        (
+          window.__renderRiffTest!.scene!.state()?.scene.entities.find((e) => e.id === id)?.actor
+            .data['bloom'] as Record<string, unknown> | undefined
+        )?.['intensity'] ?? null,
+      vid,
+    );
+  const live = () =>
+    hook.page.evaluate(
+      () => window.__renderRiffTest!.graph.failure.postValues()['bloom.intensity'],
+    );
+  // a known authored value, then the writer component on the volume
+  await apply(editor, [
+    { op: 'set', id: vid, path: ['actor', 'data', 'bloom', 'intensity'], value: 1.5 },
+    {
+      op: 'set',
+      id: vid,
+      path: ['components', 'sb07-writer'],
+      value: { id: 'sb07-writer', type: 'testPostWriter', data: { intensity: 7 } },
+    },
+  ]);
+  await toLayout(editor, 'production');
+  await activateTab(editor, 'Hierarchy');
+  await editor.getByTestId(`hierarchy-row-${vid}`).click();
+  const section = editor.getByTestId('inspector-section-entity-a-postProcess');
+  const intensity = section.getByTestId('inspector-post-bloom-intensity');
+  const threshold = section.getByTestId('inspector-post-bloom-threshold');
+  const driven = section.getByTestId('inspector-script-driven');
+  await expect(intensity).toHaveAttribute('aria-valuenow', '1.5', { timeout: 10_000 });
+  await expect(intensity).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(driven).toHaveCount(0);
+  await expect.poll(live, { timeout: 10_000 }).toBe(1.5);
+
+  // Play: the writer drives bloom.intensity = 7 (live post); the row is driven, read-only
+  await editor.getByTestId('header-play').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(true);
+  await expect.poll(live, { timeout: 15_000 }).toBe(7);
+  await expect(driven).toHaveText('bloom.intensity', { timeout: 10_000 });
+  await expect(intensity).toHaveAttribute('aria-disabled', 'true');
+  await expect(intensity).toHaveAttribute('aria-valuenow', '7', { timeout: 10_000 });
+  await expect(threshold).not.toHaveAttribute('aria-disabled', 'true');
+  expect(await authoredIntensity()).toBe(1.5);
+
+  // Stop: the patch is gone; the authored value is back (inspector and live post)
+  await editor.getByTestId('header-stop').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(false);
+  await expect(driven).toHaveCount(0, { timeout: 10_000 });
+  await expect(intensity).toHaveAttribute('aria-valuenow', '1.5');
+  await expect(intensity).not.toHaveAttribute('aria-disabled', 'true');
+  await expect.poll(live, { timeout: 10_000 }).toBe(1.5);
+  expect(await authoredIntensity()).toBe(1.5);
+
+  // Play again, Keep after Stop on the driven nested field: Stop writes the effective 7
+  await editor.getByTestId('header-play').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(true);
+  await expect(intensity).toHaveAttribute('aria-valuenow', '7', { timeout: 15_000 });
+  const keep = section.getByTestId('inspector-keep-post-bloom-intensity');
+  await keep.click();
+  await expect(keep).toHaveAttribute('aria-pressed', 'true');
+  await editor.getByTestId('header-stop').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(false);
+  await expect.poll(authoredIntensity, { timeout: 10_000 }).toBe(7);
+  await expect(intensity).toHaveAttribute('aria-valuenow', '7');
+  await expect(intensity).not.toHaveAttribute('aria-disabled', 'true');
+  // one undo step brings it back
+  await editor.keyboard.press('ControlOrMeta+z');
+  await expect.poll(authoredIntensity, { timeout: 10_000 }).toBe(1.5);
+  // leave the volume as it was for later files: the writer goes
+  await apply(editor, [{ op: 'set', id: vid, path: ['components', 'sb07-writer'] }]);
+});
