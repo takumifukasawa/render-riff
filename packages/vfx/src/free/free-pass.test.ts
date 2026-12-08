@@ -27,9 +27,15 @@ import { getParam, setParamAny } from '@render-riff/params';
 const mapped = { value: 0 };
 function fakeDevice() {
   const created: { size: number; label?: string }[] = [];
+  const encoders: Array<{ copyBufferToBuffer: ReturnType<typeof vi.fn> }> = [];
   const device = {
     features: new Set<string>(),
     queue: { writeBuffer: vi.fn(), submit: vi.fn() },
+    createCommandEncoder: vi.fn(() => {
+      const enc = { copyBufferToBuffer: vi.fn(), finish: vi.fn(() => ({ enc })) };
+      encoders.push(enc);
+      return enc;
+    }),
     createBuffer: vi.fn((d: GPUBufferDescriptor) => {
       created.push({ size: d.size, ...(d.label ? { label: d.label } : {}) });
       return {
@@ -47,7 +53,7 @@ function fakeDevice() {
     createShaderModule: vi.fn((d: GPUShaderModuleDescriptor) => ({ code: d.code })),
     createRenderPipeline: vi.fn(() => ({ kind: 'render' })),
   };
-  return { device: device as unknown as GPUDevice, raw: device, created };
+  return { device: device as unknown as GPUDevice, raw: device, created, encoders };
 }
 
 const targets = { colorFormat: 'bgra8unorm', depthFormat: 'depth32float' } as FrameTargets;
@@ -79,19 +85,42 @@ describe('FreeParticlesGpu', () => {
   it('allocates 32 B x count + the 112 B Params uniform and seeds the buffer', () => {
     const f = fakeDevice();
     const g = createFreeParticlesGpu(f.device, { count: 1000, format: 'bgra8unorm' });
-    expect(f.created.map((c) => c.size)).toEqual([32_000, 4, 4, 112]);
+    // particles, reseed flag + its readback, the GPU copy of the spawn (CS06), params
+    expect(f.created.map((c) => c.size)).toEqual([32_000, 4, 4, 32_000, 112]);
     expect(f.raw.queue.writeBuffer).toHaveBeenCalledTimes(1);
     expect(g.count).toBe(1000);
   });
 
-  it('R416: reset re-uploads the deterministic spawn', () => {
+  it('CS06: the spawn is uploaded once into a GPU buffer and copied into the particles', () => {
+    const f = fakeDevice();
+    const g = createFreeParticlesGpu(f.device, { count: 100, format: 'bgra8unorm' });
+    const w = f.raw.queue.writeBuffer.mock.calls;
+    expect(w).toHaveLength(1);
+    expect(w[0]![0]).toBe(g.spawn);
+    expect(w[0]![2]).toEqual(seedFreeParticles(100));
+    expect(f.encoders[0]!.copyBufferToBuffer).toHaveBeenCalledWith(
+      g.spawn,
+      0,
+      g.particles,
+      0,
+      3200,
+    );
+    expect(f.raw.queue.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('R416 / CS06: reset copies the spawn on the GPU (no CPU upload)', () => {
     const f = fakeDevice();
     const g = createFreeParticlesGpu(f.device, { count: 100, format: 'bgra8unorm' });
     resetFreeParticlesGpu(g);
-    const calls = f.raw.queue.writeBuffer.mock.calls;
-    expect(calls).toHaveLength(2);
-    expect(calls[1]![0]).toBe(g.particles);
-    expect(calls[1]![2]).toEqual(seedFreeParticles(100));
+    expect(f.raw.queue.writeBuffer).toHaveBeenCalledTimes(1); // only the creation upload
+    expect(f.encoders[1]!.copyBufferToBuffer).toHaveBeenCalledWith(
+      g.spawn,
+      0,
+      g.particles,
+      0,
+      3200,
+    );
+    expect(f.raw.queue.submit).toHaveBeenCalledTimes(2);
   });
 
   it('R416: reads the re-seed flag back (one copy in flight), clears it, counts the hits', async () => {

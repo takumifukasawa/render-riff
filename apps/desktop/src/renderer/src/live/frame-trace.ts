@@ -193,7 +193,16 @@ export function startFrameTracer(self: FrameTracer): void {
       q[k] = function (this: unknown, ...a: unknown[]) {
         const s = performance.now();
         orig.apply(this, a);
-        if (!self.cur) return;
+        if (!self.cur) {
+          // outside a host tick (a port message handler, a promise): big writes go in the log
+          const mb = writeBytes(k, a) / 1e6;
+          if (mb >= 1)
+            self.data.messages.push([
+              wall(s),
+              `${k} ${mb.toFixed(1)}MB ${(performance.now() - s).toFixed(1)}ms`,
+            ]);
+          return;
+        }
         phase(self.cur, 'write', performance.now() - s, true);
         phase(self.cur, 'writeMB', writeBytes(k, a) / 1e6, true);
       };

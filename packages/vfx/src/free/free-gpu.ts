@@ -51,11 +51,12 @@ export type FreeParticlesGpu = {
   /** R416: readbacks that found at least one re-seeded particle. */
   reseedHits: number;
   /**
-   * C403: the spawn uploaded at creation, kept for `resetFreeParticlesGpu`: seeding 1M particles
-   * costs ~27 ms of main thread in the output (3+ vsyncs at 120 Hz), a re-upload of the kept data
-   * does not (Restart must not cost more than one frame).
+   * C403 / CS06: the spawn, uploaded once at creation into this GPU buffer and copied into
+   * `particles` on the GPU by `resetFreeParticlesGpu`. Seeding 1M particles costs ~27 ms of main
+   * thread in the output; re-uploading a kept CPU copy (32 MB) still cost 3-7 ms, up to 27 ms on a
+   * loaded machine (a dropped frame inside Restart, CS06); a GPU copy costs no main thread.
    */
-  readonly spawn: Float32Array<ArrayBuffer>;
+  readonly spawn: GPUBuffer;
   params: GPUBuffer;
   computeLayout: GPUPipelineLayout;
   renderLayout: GPUPipelineLayout;
@@ -104,8 +105,14 @@ export function createFreeParticlesGpu(
     device,
     o,
   } as FreeParticlesGpu;
-  (self as { spawn: Float32Array<ArrayBuffer> }).spawn = seedFreeParticles(o.count);
-  device.queue.writeBuffer(self.particles, 0, self.spawn);
+  const spawn = device.createBuffer({
+    label: 'particle spawn',
+    size: freeParticleBytes(o.count),
+    usage: BUFFER_COPY_SRC | BUFFER_COPY_DST,
+  });
+  (self as { spawn: GPUBuffer }).spawn = spawn;
+  device.queue.writeBuffer(spawn, 0, seedFreeParticles(o.count));
+  copySpawn(self);
   self.params = device.createBuffer({
     label: 'params',
     size: FREE_LAYOUT.params.size,
@@ -309,9 +316,15 @@ export async function readParticlesFreeParticlesGpu(
   return out;
 }
 
-/** R416 `particles.reset`: every particle back to its spawn (`seedFreeParticles`, kept, C403). */
+/** R416 `particles.reset`: every particle back to its spawn (a GPU copy, C403 / CS06). */
 export function resetFreeParticlesGpu(self: FreeParticlesGpu): void {
-  self.device.queue.writeBuffer(self.particles, 0, self.spawn);
+  copySpawn(self);
+}
+
+function copySpawn(self: FreeParticlesGpu): void {
+  const encoder = self.device.createCommandEncoder({ label: 'particle spawn copy' });
+  encoder.copyBufferToBuffer(self.spawn, 0, self.particles, 0, freeParticleBytes(self.count));
+  self.device.queue.submit([encoder.finish()]);
 }
 
 /**
@@ -354,6 +367,7 @@ export function afterSubmitReseedFreeParticlesGpu(self: FreeParticlesGpu, onHit:
 /** Release the buffers (the device is the host's to destroy). */
 export function disposeFreeParticlesGpu(self: FreeParticlesGpu): void {
   self.particles.destroy();
+  self.spawn.destroy();
   self.reseeds.destroy();
   self.reseedsRead.destroy();
   self.params.destroy();

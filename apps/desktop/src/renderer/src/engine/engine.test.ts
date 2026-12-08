@@ -562,18 +562,29 @@ describe('Engine', () => {
     disposeEngine(engine);
   });
 
-  it('R416: resetParticlesEngine re-uploads the spawn into the particle buffer', async () => {
+  it('R416 / CS06: resetParticlesEngine copies the GPU spawn into the particle buffer', async () => {
     const { g, engine } = setup(1000);
     expect(resetParticlesEngine(engine)).toBe(false); // no GPU state yet
     await initEngine(engine, g.canvas);
-    const particles = g.device.createBuffer.mock.results.find(
-      (r) => (r.value as { label?: string }).label === 'particles',
-    )!.value;
-    const writes = () => g.device.queue.writeBuffer.mock.calls.filter(([b]) => b === particles);
-    expect(writes()).toHaveLength(1);
+    const byLabel = (l: string) =>
+      g.device.createBuffer.mock.results.find((r) => (r.value as { label?: string }).label === l)!
+        .value;
+    const particles = byLabel('particles');
+    const spawn = byLabel('particle spawn');
+    const copies = () =>
+      g.device.createCommandEncoder.mock.results
+        .flatMap(
+          (r) =>
+            (r.value as { copyBufferToBuffer: { mock: { calls: unknown[][] } } }).copyBufferToBuffer
+              .mock.calls,
+        )
+        .filter(([src, , dst]) => src === spawn && dst === particles);
+    const uploads = () => g.device.queue.writeBuffer.mock.calls.filter(([b]) => b === spawn);
+    expect(uploads()).toHaveLength(1);
+    expect(copies()).toHaveLength(1); // the creation
     expect(resetParticlesEngine(engine)).toBe(true);
-    expect(writes()).toHaveLength(2);
-    expect(writes()[1]![2]).toEqual(writes()[0]![2]);
+    expect(copies()).toHaveLength(2);
+    expect(uploads()).toHaveLength(1); // no CPU upload on reset
     disposeEngine(engine);
   });
 });
