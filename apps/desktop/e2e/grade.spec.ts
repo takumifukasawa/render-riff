@@ -349,17 +349,33 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
   const lat: Record<string, number[]> = { grade: [], fullpass: [] };
   const phases: Record<string, Array<Record<string, number | null>>> = { grade: [], fullpass: [] };
   const swapIntervals: number[] = [];
+  // CS03: which apply each 2+ vsync interval belongs to (kind, index, phases, offset in its window)
+  const slowSwaps: Array<Record<string, unknown>> = [];
   await setPost(page, { 'fullpass.enabled': true, 'fullpass.mode': 'scene' });
   await frames(page, 30);
   // host tick intervals sampled around each apply (300 ms: the apply takes ~15 ms, so the window covers the swap and the first frames after it)
-  const withIntervals = async (run: () => ReturnType<typeof apply>) => {
+  const withIntervals = async (kind: string, i: number, run: () => ReturnType<typeof apply>) => {
     const iv = page.evaluate(() => window.__renderRiffTest!.timing.intervals(300));
     const r = await run();
-    swapIntervals.push(...(await iv));
+    const xs = await iv;
+    swapIntervals.push(...xs);
+    let at = 0;
+    for (const x of xs) {
+      if (x > 1.5 * 8.3)
+        slowSwaps.push({
+          kind,
+          i,
+          ms: +x.toFixed(1),
+          at: +at.toFixed(0),
+          totalMs: r.totalMs,
+          phases: r.phases,
+        });
+      at += x;
+    }
     return r;
   };
   for (let i = 0; i < 20; i++) {
-    const g = await withIntervals(() =>
+    const g = await withIntervals('grade', i, () =>
       apply(
         page,
         GRADE,
@@ -369,7 +385,9 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
     expect(g.status).toBe('applied');
     lat['grade']!.push(g.totalMs);
     phases['grade']!.push(g.phases);
-    const f = await withIntervals(() => apply(page, FULL, colorShader(0.2 + i * 0.01, 0.3, 0.4)));
+    const f = await withIntervals('fullpass', i, () =>
+      apply(page, FULL, colorShader(0.2 + i * 0.01, 0.3, 0.4)),
+    );
     expect(f.status).toBe('applied');
     lat['fullpass']!.push(f.totalMs);
     phases['fullpass']!.push(f.phases);
@@ -396,6 +414,7 @@ test('apply latency of both modes over 20 applies (A7)', async ({ hook }) => {
   console.log(
     `[t409] A7 swap intervals: n ${swapIntervals.length}, vsync ${vsync.toFixed(2)} ms, max ${Math.max(...swapIntervals).toFixed(1)} ms, 2 vsync ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync ${over.length} ${JSON.stringify(over.map((x) => +x.toFixed(1)))}`,
   );
+  console.log(`[t409] A7 slow swap intervals (2+ vsync at 8.3 ms) ${JSON.stringify(slowSwaps)}`);
   expect(lat['grade']!.length).toBe(20);
   expect(lat['fullpass']!.length).toBe(20);
   expect(stats(lat['grade']!).p95).toBeLessThanOrEqual(A7_P95_MS.grade);
