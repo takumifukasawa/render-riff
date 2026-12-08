@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"${CLAUDE_PROJECT_DIR:-.}/.harness/scripts/session-start.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; else echo \"[harness] ハーネスの配布物が入っていない（clone 直後など。lockfile 方式でコミットしない）。harness install を回す。harness が無ければ: curl -fsSL https://raw.githubusercontent.com/takumifukasawa/agent-harness/main/bin/harness | bash -s -- install\"; fi; true",
+            "command": "d=\"${CLAUDE_PROJECT_DIR:-.}\"; f=\"$d/.harness/scripts/session-start.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; exit 0; fi; c=\"$(cd \"$d\" && cd \"$(git rev-parse --git-common-dir 2>/dev/null)\" 2>/dev/null && pwd -P)\"; m=\"${c%/.git}\"; if [ -n \"$c\" ] && [ \"$m\" != \"$c\" ] && [ \"$m\" != \"$(cd \"$d\" && pwd -P)\" ] && [ -f \"$m/.harness/bin/harness\" ] && o=\"$(cd \"$d\" && bash \"$m/.harness/bin/harness\" bootstrap 2>/dev/null)\" && [ -n \"$o\" ]; then printf '%s\\n' \"$o\"; else printf '%s\\n' '{\"systemMessage\": \"[harness] この作業ツリーにはハーネスの配布物（スキル・CLI・push の関門）が入っていない（lockfile 方式でコミットしない）。harness install を回す。main worktree に入っていれば、その CLI で: bash <main worktree>/.harness/bin/harness install 。どこにも無ければ: curl -fsSL https://raw.githubusercontent.com/takumifukasawa/agent-harness/main/bin/harness | bash -s -- install\", \"hookSpecificOutput\": {\"hookEventName\": \"SessionStart\", \"additionalContext\": \"[harness] この作業ツリーにはハーネスの配布物（スキル・CLI・push の関門）が入っていない（lockfile 方式でコミットしない）。harness install を回す。main worktree に入っていれば、その CLI で: bash <main worktree>/.harness/bin/harness install 。どこにも無ければ: curl -fsSL https://raw.githubusercontent.com/takumifukasawa/agent-harness/main/bin/harness | bash -s -- install\"}}'; fi; true",
             "timeout": 10
           }
         ]
