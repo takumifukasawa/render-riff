@@ -13,7 +13,10 @@ import {
 import type { HostClient, HostFrame } from './render-host';
 import type { ScriptErrorEvent, ScriptOverridesEvent, ScriptValuesEvent } from './protocol';
 import { createScriptOutput, isKeptField } from './script-output';
-import { rot, testEntity } from '@render-riff/scene/src/test-builders';
+import { registerTestComponentTypes, rot, testEntity } from '@render-riff/scene/src/test-builders';
+
+// V6R01: `other` is a registered (plain) type here: a script never writes a Missing component's data
+registerTestComponentTypes('other');
 
 const scene = (components: Entity['components']): Scene => ({
   version: 7,

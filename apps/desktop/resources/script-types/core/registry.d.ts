@@ -107,7 +107,7 @@ export declare function createSceneRegistry(): SceneRegistry;
 /**
  * The app-wide registry: the core types (`core.ts` registers them when it loads; the package
  * index loads it), plus what the app's extensions register at start (apps/desktop
- * `extensions/`). Every function that takes a registry defaults to it. It lives here, not in
+ * `shared/extensions/`, in the renderer and in main). Every function that takes a registry defaults to it. It lives here, not in
  * `core.ts`, so `role.ts` can default to it without importing the core types (an import cycle).
  */
 export declare const sceneRegistry: SceneRegistry;
