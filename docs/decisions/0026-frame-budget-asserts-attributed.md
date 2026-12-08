@@ -18,3 +18,9 @@ Status: accepted 2026-12-09 (user ok: option A, plus a separate task that invest
 
 ## Revisit when
 - A failure under A or B shows an interval inside the action window: that is an app hitch; look at the apply phases / what the editor sent (CS03 logs).
+
+## Implemented (CS05, 2026-12-09)
+- `scripts/vsync.mjs`: `attributeOverVsyncs(intervals, actions, vsync)` splits the 3+ vsync intervals (same > 2.5 x vsync threshold as `classifyVsyncs`) into `failing` (overlapping an action; strict overlap, touching an edge is outside) and `outside` (with the nearest action and the signed distance from it); `tickAfter` finds "N frames after"; `clockOffset` aligns another page's wall clock (min round trip, error bound = half of it). vitest in `scripts/vsync.test.mjs`.
+- Action times (the values above): A11 = each editor busy run + 50 ms; A7 = from the apply (output wall clock just before `userPass.apply`) to the 6th tick after `startedAt + totalMs` (the swap's first frame); restart (both host-tick tests) = from the press / key (recorded in the editor) to the 6th tick after the first output frame whose host time went back. An end that cannot be found (no reset seen, ticks run out) is Infinity: the action runs to the end of the window.
+- Clocks: the editor's times (A11 busy runs, the restart ask) are shifted to the output's wall clock with `alignClocks` (`apps/desktop/e2e/frame-attribution.ts`, 8 round trips through the test process) and the action is widened by the error bound (measured offset 0.0-0.2 ms, +-0.5-0.6 ms). A7 is on the output clock only.
+- Intervals outside the action are logged (`... over 2 vsync: in ... N, outside M [{ms, at, fromAction, action}]`) for CS06 (idle drops of the output).
