@@ -142,6 +142,12 @@ export interface RenderRiffTestHook {
   timing: {
     intervals(ms: number): Promise<number[]>;
     /**
+     * CS03: the same host ticks over the next `ms` as wall-clock times (performance.timeOrigin +
+     * rAF time, ms since the epoch), so a long interval can be lined up with events in another
+     * window (the editor's long tasks) or process.
+     */
+    ticks(ms: number): Promise<number[]>;
+    /**
      * RF04: the host's render divisor (TimeSkipper; 1 = every display tick). 2 on a 120 Hz
      * display = the output renders at 60 /s, as on the user's 60 Hz output display.
      */

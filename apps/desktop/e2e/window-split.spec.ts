@@ -64,23 +64,63 @@ test('A11: an editor long task (200 ms every 1 s, 10 s) does not stall the outpu
   const { page: output, editor } = hook;
   await hook.waitFrames(30);
   const base = await intervals(output, 10_000);
-  // the editor's main thread is blocked 200 ms out of every second
+  const streams = () =>
+    output.evaluate(() => {
+      const h = window.__renderRiffTest!;
+      const pick = (
+        s: { open: boolean; sent: number; dropped: number; acked: number } | undefined,
+      ) => (s ? { open: s.open, sent: s.sent, dropped: s.dropped, acked: s.acked } : null);
+      return { scene: pick(h.sceneTab?.stats()), game: pick(h.gameTab?.stats()) };
+    });
+  const streamsBefore = await streams();
+  // CS03: long tasks of the output's main thread over the busy window (to tell an output-side stall
+  // from a compositor / GPU one when an interval is long)
+  await output.evaluate(() => {
+    const w = window as unknown as {
+      __longTasks: Array<[number, number]>;
+      __lt?: PerformanceObserver;
+    };
+    w.__longTasks = [];
+    w.__lt = new PerformanceObserver((l) => {
+      for (const e of l.getEntries())
+        w.__longTasks.push([performance.timeOrigin + e.startTime, e.duration]);
+    });
+    w.__lt.observe({ type: 'longtask' });
+  });
+  // the editor's main thread is blocked 200 ms out of every second (each run recorded as wall-clock [start, end])
   await editor.evaluate(() => {
-    const w = window as unknown as { __busy?: ReturnType<typeof setInterval>; __busyRuns: number };
-    w.__busyRuns = 0;
+    const w = window as unknown as {
+      __busy?: ReturnType<typeof setInterval>;
+      __busyRuns: Array<[number, number]>;
+    };
+    w.__busyRuns = [];
     w.__busy = setInterval(() => {
       const t = performance.now();
       while (performance.now() - t < 200) {
         /* busy */
       }
-      w.__busyRuns++;
+      w.__busyRuns.push([performance.timeOrigin + t, performance.timeOrigin + performance.now()]);
     }, 1000);
   });
-  const busy = await intervals(output, 10_000);
-  const runs = await editor.evaluate(() => {
-    const w = window as unknown as { __busy?: ReturnType<typeof setInterval>; __busyRuns: number };
+  const busyTicks = await output.evaluate((m) => window.__renderRiffTest!.timing.ticks(m), 10_000);
+  const busy = busyTicks.slice(1).map((x, i) => x - busyTicks[i]!);
+  const busyRuns = await editor.evaluate(() => {
+    const w = window as unknown as {
+      __busy?: ReturnType<typeof setInterval>;
+      __busyRuns: Array<[number, number]>;
+    };
     clearInterval(w.__busy);
     return w.__busyRuns;
+  });
+  const runs = busyRuns.length;
+  const streamsAfter = await streams();
+  const outputLongTasks = await output.evaluate(() => {
+    const w = window as unknown as {
+      __longTasks: Array<[number, number]>;
+      __lt?: PerformanceObserver;
+    };
+    w.__lt?.disconnect();
+    return w.__longTasks;
   });
   // control: the same long task ON the output page does show up (the measurement can see a stall)
   const control = await output.evaluate(async () => {
@@ -97,6 +137,29 @@ test('A11: an editor long task (200 ms every 1 s, 10 s) does not stall the outpu
   const { over: long, twoVsync } = classifyVsyncs(busy, vsync);
   console.log(
     `[window-split] A11 vsync ${vsync.toFixed(3)} ms, editor busy runs ${runs}; base ${JSON.stringify(summary(base))} busy ${JSON.stringify(summary(busy))} p95 delta ${(pct(busy, 0.95) - pct(base, 0.95)).toFixed(3)} ms, intervals of 2 vsync: ${twoVsync.length} ${JSON.stringify(twoVsync.map((x) => +x.toFixed(1)))}, over 2 vsync (3+ spanned): ${long.length} ${JSON.stringify(long.map((x) => +x.toFixed(1)))}; control (busy on the output page) max ${Math.max(...control).toFixed(1)} ms`,
+  );
+  // CS03: where each interval of 2+ vsync sits: ms after the start of the nearest editor busy run
+  // (0..200 = inside it) and the output long tasks overlapping it
+  const t0 = busyTicks[0]!;
+  const slow = busy
+    .map((x, i) => ({ ms: +x.toFixed(1), end: busyTicks[i + 1]! }))
+    .filter((x) => x.ms > 1.5 * vsync)
+    .map(({ ms, end }) => {
+      const start = end - ms;
+      const near = busyRuns.reduce((best, r) =>
+        Math.abs(start - r[0]) < Math.abs(start - best[0]) ? r : best,
+      );
+      return {
+        ms,
+        at: +(start - t0).toFixed(0),
+        sinceBusyStart: near ? +(start - near[0]).toFixed(0) : null,
+        outputLongTasks: outputLongTasks
+          .filter(([s0, d]) => s0 < end && s0 + d > start)
+          .map(([s0, d]) => [+(s0 - start).toFixed(0), +d.toFixed(0)]),
+      };
+    });
+  console.log(
+    `[window-split] A11 slow intervals ${JSON.stringify(slow)}; editor tab streams before ${JSON.stringify(streamsBefore)} after ${JSON.stringify(streamsAfter)}; output long tasks during busy ${outputLongTasks.length} ${JSON.stringify(outputLongTasks.map(([s0, d]) => [+(s0 - t0).toFixed(0), +d.toFixed(0)]))}`,
   );
   expect(runs).toBeGreaterThanOrEqual(8);
   expect(Math.max(...control)).toBeGreaterThan(150);

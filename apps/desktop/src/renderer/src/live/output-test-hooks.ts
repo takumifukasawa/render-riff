@@ -13,7 +13,7 @@ import { probeRecords, registerTestModule } from '../scripts/test-probe';
 const CAPTURE_LOG_MAX = 20_000;
 
 /** Collect host tick timestamps for `ms` and return the intervals between them. */
-function frameIntervals(
+function frameTimes(
   requestFrame: (cb: (t: number) => void) => number,
   ms: number,
 ): Promise<number[]> {
@@ -23,10 +23,18 @@ function frameIntervals(
     const tick = (t: number) => {
       times.push(t);
       if (performance.now() - t0 < ms) requestFrame(tick);
-      else resolve(times.slice(1).map((x, i) => x - times[i]!));
+      else resolve(times);
     };
     requestFrame(tick);
   });
+}
+
+async function frameIntervals(
+  requestFrame: (cb: (t: number) => void) => number,
+  ms: number,
+): Promise<number[]> {
+  const times = await frameTimes(requestFrame, ms);
+  return times.slice(1).map((x, i) => x - times[i]!);
 }
 
 /** OUTPUT window: the engine side. Returns the hook (null without the compiler API). */
@@ -85,6 +93,8 @@ export function installOutputTestHooks(): RenderRiffTestHook | null {
     lastGood: { restored: () => service.restored },
     timing: {
       intervals: (ms) => frameIntervals(engine.host.requestFrame, ms),
+      ticks: async (ms) =>
+        (await frameTimes(engine.host.requestFrame, ms)).map((t) => performance.timeOrigin + t),
       setDivisor: (n) => setTimeSkipperDivisor(engine.host.skipper, n),
     },
     scene: {
