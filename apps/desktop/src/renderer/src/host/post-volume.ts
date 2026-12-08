@@ -6,12 +6,17 @@
  * and pushes only what the authored side changed (`stepPostVolumeSync`, packages/scene
  * post-process.ts: the param-ref rule), so a live move stays until the user edits that field and
  * the saved scene is never written from here.
+ *
+ * RB02: with `authored` (the mirror's own scene; `mirror` is then the effective view) and the
+ * sink's `get`, a script write over a `{param}` field gives the live param back when the writer
+ * goes (Stop / Restart / destroy / remove), as `stepPostVolumeSync` says.
  */
 import {
   createPostVolumeSync,
   stepPostVolumeSync,
   type PostValue,
   type PostVolumeSync,
+  type Scene,
   type SceneRegistry,
 } from '@render-riff/scene';
 import type { SceneMirror } from '../scene/scene-mirror';
@@ -28,6 +33,8 @@ export type PostVolumeSink = {
   set: (id: string, value: PostValue) => void;
   /** Load the grade LUT file ('' clears). */
   lut: (path: string) => void;
+  /** RB02: a live post param now (undefined: unknown). */
+  get?: (id: string) => PostValue | undefined;
 };
 
 /** Push the mirror's authored post values that changed since the last call (no scene yet: none). */
@@ -36,10 +43,17 @@ export function syncPostVolume(
   mirror: Pick<SceneMirror, 'scene' | 'revision' | 'source'>,
   sink: PostVolumeSink,
   registry: SceneRegistry = appSceneRegistry,
+  authored?: Scene,
 ): void {
   if (mirror.source === 'none' || mirror.revision === o.revision) return;
   o.revision = mirror.revision;
-  const push = stepPostVolumeSync(o.sync, mirror.scene, registry);
+  const get = sink.get;
+  const push = stepPostVolumeSync(
+    o.sync,
+    mirror.scene,
+    registry,
+    authored && get ? { authored, live: get } : undefined,
+  );
   for (const [id, v] of push.set) {
     try {
       sink.set(id, v);

@@ -257,6 +257,12 @@ export type PostVolumeSync = {
   winner: string | null | undefined;
   applied: Map<string, PostValue>;
   lutPath: string;
+  /**
+   * RB02: fields whose authored value is `{ param }` that a script writes now (the effective
+   * scene has a literal): the live param just before the first write, given back when the
+   * writer goes (Stop / Restart / destroy / remove).
+   */
+  scriptSaved: Map<string, PostValue>;
 };
 
 export function createPostVolumeSync(): PostVolumeSync {
@@ -264,8 +270,18 @@ export function createPostVolumeSync(): PostVolumeSync {
     winner: undefined,
     applied: new Map(POST_PROCESS_FIELDS.map((d) => [d.id, clone(d.default)])),
     lutPath: '',
+    scriptSaved: new Map(),
   };
 }
+
+/**
+ * RB02: what `stepPostVolumeSync` needs to give a `{ param }` field its live value back after a
+ * script wrote it: the authored scene (`scene` is then the effective one) and the live params.
+ */
+export type PostVolumeSyncOptions = {
+  authored: Scene;
+  live: (id: string) => PostValue | undefined;
+};
 
 export type PostVolumePush = {
   /** Params to set (param id, authored value). */
@@ -284,18 +300,41 @@ const same = (a: PostValue | undefined, b: PostValue): boolean =>
  * differ from the params' defaults. Another winning volume (or none): all of its values and the
  * LUT. The same volume: only the fields whose authored value changed since the last push, so a
  * live MIDI / palette move of any other field stays. A `{ param }` field is never pushed.
+ *
+ * RB02 (decision 0022 C): with `opts`, `scene` is the effective scene (script writes applied). A
+ * script write over a field authored as `{ param }` is pushed like any value; the live param
+ * before its first write is kept and pushed back once the field is `{ param }` again (the writer
+ * went), as Stop gives back any other written value. An authored edit (literal -> `{ param }`)
+ * still pushes nothing (P401). The field becoming a literal some other way (Keep after Stop
+ * bakes it, another winner authors it) forgets the kept value (the literal is pushed as above).
  */
 export function stepPostVolumeSync(
   s: PostVolumeSync,
   scene: Scene,
   r: SceneRegistry,
+  opts?: PostVolumeSyncOptions,
 ): PostVolumePush {
   const volume = winningPostVolume(scene, r);
   const winner = volume?.id ?? null;
   const { values, live, lutPath } = postVolumeValues(volume);
   const all = s.winner !== undefined && s.winner !== winner;
+  const authoredVolume =
+    opts && volume ? (opts.authored.entities.find((e) => e.id === volume.id) ?? null) : null;
+  const authoredRef = (id: string): boolean =>
+    authoredVolume !== null && isOwnParamRef(id, postFieldRaw(authoredVolume.actor.data, id));
   const set: [string, PostValue][] = [];
+  // RB02: a field the writer left (`{ param }` again in the effective scene): its value back
+  for (const [id, before] of [...s.scriptSaved]) {
+    if (id in values && !all && authoredRef(id)) continue; // still written
+    s.scriptSaved.delete(id);
+    if (live.includes(id)) set.push([id, before]);
+  }
   for (const [id, v] of Object.entries(values)) {
+    if (opts && !s.scriptSaved.has(id) && authoredRef(id)) {
+      // RB02: a script's first write over a `{ param }` field: keep the live value it replaces
+      const before = opts.live(id);
+      if (before !== undefined) s.scriptSaved.set(id, clone(before));
+    }
     if (all || !same(s.applied.get(id), v)) set.push([id, v]);
     s.applied.set(id, v);
   }

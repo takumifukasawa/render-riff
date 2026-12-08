@@ -468,7 +468,9 @@ test("a script drives another component's prop in Play (read-only, effective val
 // (`self.entity.actor.data.bloom.intensity = v`). In Play the output's live bloom intensity is the
 // written value (the volume sync reads the effective scene), the volume's Bloom intensity row is
 // "Driven by script" (value `bloom.intensity`), read-only with the effective value, its siblings
-// editable; Stop restores the authored value (live and inspector); Keep after Stop bakes it.
+// editable; Stop restores the authored value (live and inspector); RB02: a field bound to its
+// param gets the live value from before the write back when the writer goes (removed in Play;
+// Stop starts the output over: the param's default); Keep after Stop bakes it.
 test('a script writes a nested Post Process Volume field (bloom.intensity): live post, driven row, Stop restores, Keep after Stop bakes', async ({
   hook,
 }) => {
@@ -540,6 +542,48 @@ test('a script writes a nested Post Process Volume field (bloom.intensity): live
   await expect(intensity).not.toHaveAttribute('aria-disabled', 'true');
   await expect.poll(live, { timeout: 10_000 }).toBe(1.5);
   expect(await authoredIntensity()).toBe(1.5);
+
+  // RB02: the field bound to its param ({param}): the live value (a MIDI move, say) is its only
+  // value. In Play the live value moves (2.5), then a writer starts (7): when the writer goes
+  // (removed in Play) the live value from before its first write comes back. Stop then starts
+  // the output over from the authored state (P402: the params at their defaults).
+  const writer = {
+    op: 'set' as const,
+    id: vid,
+    path: ['components', 'sb07-writer'],
+    value: { id: 'sb07-writer', type: 'testPostWriter', data: { intensity: 7 } },
+  };
+  const noWriter = { op: 'set' as const, id: vid, path: ['components', 'sb07-writer'] };
+  const bound = {
+    op: 'set' as const,
+    id: vid,
+    path: ['actor', 'data', 'bloom', 'intensity'],
+    value: { param: 'bloom.intensity' },
+  };
+  await apply(editor, [noWriter, bound]);
+  await editor.getByTestId('header-play').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(true);
+  await hook.page.evaluate(() =>
+    window.__renderRiffTest!.graph.setPost({ 'bloom.intensity': 2.5 }),
+  );
+  await expect.poll(live, { timeout: 10_000 }).toBe(2.5);
+  await apply(editor, [writer]);
+  await expect.poll(live, { timeout: 15_000 }).toBe(7);
+  await apply(editor, [noWriter]);
+  await expect.poll(live, { timeout: 10_000 }).toBe(2.5);
+  // a writer again, then Stop: the live param is the value the Play started from
+  await apply(editor, [writer]);
+  await expect.poll(live, { timeout: 15_000 }).toBe(7);
+  await editor.getByTestId('header-stop').click();
+  await expect.poll(() => outputPlaying(hook)).toBe(false);
+  await expect.poll(live, { timeout: 10_000 }).toBe(1);
+  expect(await authoredIntensity()).toEqual({ param: 'bloom.intensity' });
+  // back to the literal 1.5 with the writer (authored changes: pushed)
+  await apply(editor, [
+    { op: 'set', id: vid, path: ['actor', 'data', 'bloom', 'intensity'], value: 1.5 },
+    writer,
+  ]);
+  await expect.poll(live, { timeout: 10_000 }).toBe(1.5);
 
   // Play again, Keep after Stop on the driven nested field: Stop writes the effective 7
   await editor.getByTestId('header-play').click();

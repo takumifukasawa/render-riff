@@ -65,6 +65,7 @@ import {
   moduleRegistry,
   sdfMapFiles,
   type OverridePatch,
+  type PostValue,
   type Scene,
   type ScriptRunnerStatus,
 } from '@render-riff/scene';
@@ -551,11 +552,20 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // after the scripts (a no-op while the view's revision is unchanged)
   let postVolume = createPostVolumeOutput();
   const postSource = () => scripts.view(sceneMirror);
+  // RB02: the live value a script write over a `{param}` field replaced comes back after Stop
+  const livePost = (id: string) => d.host.post.values()[id] as PostValue | undefined;
   const syncPost = (): void =>
-    syncPostVolume(postVolume, postSource(), {
-      set: (id, v) => void d.host.post.set(id, v as ParamValue),
-      lut: (path) => void setLut(path),
-    });
+    syncPostVolume(
+      postVolume,
+      postSource(),
+      {
+        set: (id, v) => void d.host.post.set(id, v as ParamValue),
+        lut: (path) => void setLut(path),
+        get: livePost,
+      },
+      appSceneRegistry,
+      sceneMirror.scene,
+    );
   const lastGoodApi = d.lastGood;
   // --- live values of the running app session (P403, decision 0015 Q83 / Q85) --------------------
   // P402 starts every output page from the scene's authored values; the live values (MIDI /
@@ -927,13 +937,20 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // the volume pushes as at a start (only what differs from the defaults just restored)
     postVolume = createPostVolumeOutput();
     let lutPushed = false;
-    syncPostVolume(postVolume, postSource(), {
-      set: (id, v) => void d.host.post.set(id, v as ParamValue),
-      lut: (path) => {
-        lutPushed = true;
-        void setLut(path);
+    syncPostVolume(
+      postVolume,
+      postSource(),
+      {
+        set: (id, v) => void d.host.post.set(id, v as ParamValue),
+        lut: (path) => {
+          lutPushed = true;
+          void setLut(path);
+        },
+        get: livePost,
       },
-    });
+      appSceneRegistry,
+      sceneMirror.scene,
+    );
     if (!lutPushed && lut.path !== '') void setLut('');
     // P403: the previous values are gone (a reload after a restart starts from these)
     if (!sessionResumed) sessionDropped = true;

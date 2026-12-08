@@ -225,6 +225,56 @@ describe('live params vs the authored values (P401 param-ref rule)', () => {
     ]);
   });
 
+  it('RB02: a script write over a {param} field restores the live param when the writer goes', () => {
+    const sync = createPostVolumeSync();
+    const s = intensity(scene(vol('v')), { param: 'bloom.intensity' });
+    let live = 2.5; // a MIDI move, say
+    const opts = (effectiveScene: Scene) => ({
+      authored: s,
+      live: (id: string) => (id === 'bloom.intensity' ? live : undefined),
+      scene: effectiveScene,
+    });
+    const step = (o: ReturnType<typeof opts>) => {
+      const push = stepPostVolumeSync(sync, o.scene, r, { authored: o.authored, live: o.live });
+      for (const [id, v] of push.set) if (id === 'bloom.intensity') live = v as number;
+      return push;
+    };
+    expect(step(opts(s)).set).toEqual([]);
+    const o = createOverrides();
+    writeOverride(o, 'w', s.entities[0]!, ['actor', 'data', 'bloom', 'intensity'], 7, undefined, r);
+    expect(step(opts(effective(s, o.patch))).set).toEqual([['bloom.intensity', 7]]);
+    writeOverride(o, 'w', s.entities[0]!, ['actor', 'data', 'bloom', 'intensity'], 8, undefined, r);
+    expect(step(opts(effective(s, o.patch))).set).toEqual([['bloom.intensity', 8]]);
+    // Stop / Restart / destroy: the patch is gone: the value before the first write comes back
+    dropOwnerOverrides(o, 'w');
+    expect(step(opts(effective(s, o.patch))).set).toEqual([['bloom.intensity', 2.5]]);
+    expect(live).toBe(2.5);
+    // once: nothing more to restore
+    expect(step(opts(effective(s, o.patch))).set).toEqual([]);
+  });
+
+  it('RB02: an authored edit to {param} still pushes nothing (P401), even with the reader given', () => {
+    const sync = createPostVolumeSync();
+    const lit = scene(vol('v'));
+    const ref = intensity(lit, { param: 'bloom.intensity' });
+    const live = () => 4;
+    stepPostVolumeSync(sync, intensity(lit, 3), r, { authored: intensity(lit, 3), live });
+    expect(stepPostVolumeSync(sync, ref, r, { authored: ref, live }).set).toEqual([]);
+  });
+
+  it('RB02: Keep after Stop (the authored field becomes the written literal) restores nothing', () => {
+    const sync = createPostVolumeSync();
+    const s = intensity(scene(vol('v')), { param: 'bloom.intensity' });
+    const live = () => 2.5;
+    stepPostVolumeSync(sync, s, r, { authored: s, live });
+    const o = createOverrides();
+    writeOverride(o, 'w', s.entities[0]!, ['actor', 'data', 'bloom', 'intensity'], 7, undefined, r);
+    stepPostVolumeSync(sync, effective(s, o.patch), r, { authored: s, live });
+    const kept = intensity(s, 7);
+    expect(stepPostVolumeSync(sync, kept, r, { authored: kept, live }).set).toEqual([]);
+    expect(sync.scriptSaved.size).toBe(0);
+  });
+
   it('another winner (or none) pushes all its values and the LUT', () => {
     const sync = createPostVolumeSync();
     const s = scene(
