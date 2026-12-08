@@ -26,6 +26,7 @@
 | [0021](0021-ai-control-interface.md) | AI / external control interface (F7 slice: socket in main + routing, JSON-RPC, MCP bridge) and AI-friendly data formats | adopted | 2026-12-06 |
 | [0022](0022-scripts-components-modules.md) | F1 Scripts: scripts are user-defined component types (component list per entity), modules / plugins by import path, lifecycle + systems, no hot reload | adopted | 2026-12-06 |
 | [0023](0023-script-driven-values-in-play.md) | Script-driven values during Play: no ghost, read-only (changes 0022 C) | adopted | 2026-12-07 |
+| [0024](0024-scene-v6-entities-and-rotation.md) | Scene v6 / v7: entity = transform + components (primary component), rotation stored as YXZ degrees (changes 0014, 0015, 0022 C) | adopted | 2026-12-08 |
 
 ## テンプレート
 

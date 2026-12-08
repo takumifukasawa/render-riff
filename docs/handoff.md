@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-段階5 のロードマップ（[plans/active/stage5-roadmap.md](plans/active/stage5-roadmap.md)）。F7（AI から操作する外部 API + MCP ブリッジ、決定 0021）は完了・push 済み。2026-12-06 に F1 スクリプトを設計した（grilling round 1〜10、決定 [0022](decisions/0022-scripts-components-modules.md)、計画 [plans/active/f1-scripts.md](plans/active/f1-scripts.md)）。F1 の slice A（土台）は 2026-12-07 に完了・push 済み。slice B（ユーザーの script）も 2026-12-08 に完了（SB00〜SB07、SB03b、SB05b、最終レビュー修正 RB01 / RB02）。次は scene v6（actor を component に統合、回転を度で保存）。
+段階5 のロードマップ（[plans/active/stage5-roadmap.md](plans/active/stage5-roadmap.md)）。F7（AI から操作する外部 API + MCP ブリッジ、決定 0021）は完了・push 済み。2026-12-06 に F1 スクリプトを設計した（grilling round 1〜10、決定 [0022](decisions/0022-scripts-components-modules.md)、計画 [plans/active/f1-scripts.md](plans/active/f1-scripts.md)）。F1 の slice A（土台）は 2026-12-07 に完了・push 済み。slice B（ユーザーの script）も 2026-12-08 に完了（SB00〜SB07、SB03b、SB05b、最終レビュー修正 RB01 / RB02）。scene v6 / v7（actor を primary component に統合、回転を YXZ の度で保存、決定 [0024](decisions/0024-scene-v6-entities-and-rotation.md)）も 2026-12-08 に完了（V601〜V606、最終レビュー修正 V6R01）。次は F1 slice C。
 
 ## 状態
 
@@ -25,7 +25,7 @@
 
 1. slice B は push 済み（bc507d8、2026-12-08）。packaged の app で script を 1 つ手で読ませると、未検証の経路（tech-debt 2026-12-08）が埋まる（任意）。
    - 3e927eb（SB06 の commit）には統括の docs（SB05b の行、roadmap の VJ の案）が混ざっている。内容は正しい。
-2. slice B の後、slice C の前: **scene v6**（actor を component に統合、回転をファイルに度で保存。ユーザー合意 2026-12-08。decision を Fable のレビュー込みで起こす。stage5-roadmap.md の open questions）。
+2. **F1 slice C**（SC01〜SC05、SC04b。plans/active/f1-scripts.md）。scene v6 / v7 は完了・未 push（push はユーザーの指示で。直前に `--full`）。
 3. 残り: T408（LiMixer とのルック比較、人間）、frame-debugger.spec の Q96 判定（相対ルール案）、project.ts resolveOnce の同期 stat、プロジェクターでの配置の確認、Windows のメニューバーの目視。
 4. 後で決める: 見た目の調整（ユーザー 2026-12-05: 後でやる。Storybook は入れず、0017 の design reference page + `vj-tokens.css` で値を詰める）、拡張の付け外し（F5 と一緒に設計）。native wgpu は別セッションで扱う。
 

@@ -1,7 +1,7 @@
 # F1 Scripts
 
 - Started: 2026-12-06
-- State: slice A done 2026-12-07 (pushed); slice B tasks done 2026-12-08 (SB00-SB07, SB03b, SB05b); slice B final review done 2026-12-08; next: scene v6 (actor into components) before slice C
+- State: slice A done 2026-12-07 (pushed); slice B tasks done 2026-12-08 (SB00-SB07, SB03b, SB05b); slice B final review done 2026-12-08; scene v6 / v7 done 2026-12-08 (decision 0024, plans/completed/scene-v6.md); next: slice C
 - Related: decisions/0022 (the design), plans/active/stage5-roadmap.md (F1, F2, F5, X1, X2), decisions 0011 #12 (time), 0014 (layers, ops), 0015 (components, extensions, P404 Play / Stop), 0021 (AI API)
 
 ## Goal
