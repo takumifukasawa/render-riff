@@ -19,6 +19,7 @@
 import { findComponent, hasComponent } from './components';
 import { buildIndex, componentEnabled, traverse } from './hierarchy';
 import type { SceneRegistry } from './registry';
+import { primaryData, roleOf } from './role';
 import type { Entity, JsonObject, Scene } from './types';
 
 export const CAMERA_ACTOR = 'camera';
@@ -53,12 +54,14 @@ export type CameraKind = 'virtual' | 'capture';
 
 /** The camera kind of `e`'s actor type (undefined: not a virtual camera, or Missing). */
 export function cameraKindOf(r: SceneRegistry, e: Entity): CameraKind | undefined {
-  return r.actors.get(e.actor.type)?.camera;
+  const role = roleOf(e, r);
+  return role.kind === 'primary' ? r.actors.get(role.type)?.camera : undefined;
 }
 
 /** A registered type that drives the transform at run time (`Driven by capture`), or undefined. */
 export function drivenBy(r: SceneRegistry, e: Entity): string | undefined {
-  return r.actors.get(e.actor.type)?.driven;
+  const role = roleOf(e, r);
+  return role.kind === 'primary' ? r.actors.get(role.type)?.driven : undefined;
 }
 
 export type SceneCameraList = {
@@ -73,7 +76,8 @@ export function sceneCameraList(scene: Scene, r: SceneRegistry): SceneCameraList
   const cameras: Entity[] = [];
   const virtuals: { entity: Entity; kind: CameraKind }[] = [];
   for (const e of traverse(buildIndex(scene))) {
-    if (e.actor.type === CAMERA_ACTOR && r.actors.has(CAMERA_ACTOR)) cameras.push(e);
+    const role = roleOf(e, r);
+    if (role.kind === 'primary' && role.type === CAMERA_ACTOR) cameras.push(e);
     const kind = cameraKindOf(r, e);
     if (kind) virtuals.push({ entity: e, kind });
   }
@@ -87,7 +91,7 @@ export function mainCamera(scene: Scene, r: SceneRegistry): Entity | null {
 
 /** The Camera actor's `live` (null when absent / not a string). */
 export function cameraLive(camera: Entity): string | null {
-  const v = camera.actor.data['live'];
+  const v = primaryData(camera)?.['live'];
   return typeof v === 'string' ? v : null;
 }
 
@@ -123,7 +127,7 @@ export function nextLive(
   } else {
     const list: (string | null)[] = [
       null,
-      ...virtuals.filter((v) => componentEnabled(v.entity.actor.data)).map((v) => v.entity.id),
+      ...virtuals.filter((v) => componentEnabled(primaryData(v.entity))).map((v) => v.entity.id),
     ];
     if (list.length === 1) return undefined;
     const i = Math.max(0, list.indexOf(current));
@@ -145,7 +149,7 @@ export function liveShotOf(scene: Scene, r: SceneRegistry, id: string): Entity |
   if (!cam || cam.id !== id) return null;
   const live = cameraLive(cam);
   const shot = live === null ? undefined : scene.entities.find((e) => e.id === live);
-  if (!shot || !cameraKindOf(r, shot) || !componentEnabled(shot.actor.data)) return null;
+  if (!shot || !cameraKindOf(r, shot) || !componentEnabled(primaryData(shot))) return null;
   return shot;
 }
 

@@ -23,7 +23,7 @@
  */
 import { DEFAULT_ORBIT, FOLLOW_COMPONENT, IPHONE_CAMERA_ACTOR, ORBIT_COMPONENT } from './cameras';
 import { componentEnabled } from './hierarchy';
-import { localMatrix } from './math';
+import { localMatrix, rotationFromQuat } from './math';
 import {
   composeRigid,
   decomposeRigid,
@@ -83,7 +83,7 @@ function writeWorldPose(ctx: ScriptContext, entity: EntityView, world: Float64Ar
   }
   const d = decomposeRigid(m);
   entity.transform.t = [d.position[0], d.position[1], d.position[2]];
-  entity.transform.r = [d.rotation[0], d.rotation[1], d.rotation[2], d.rotation[3]];
+  entity.transform.r = rotationFromQuat(d.rotation);
 }
 
 const drivenElsewhere = (e: EntityView): boolean => e.actor.type === IPHONE_CAMERA_ACTOR;
@@ -155,13 +155,7 @@ type FollowState = {
 };
 
 const ownOffset = (self: { readonly entity: EntityView }): Float64Array =>
-  mat4dOf(
-    localMatrix({
-      t: self.entity.transform.t,
-      r: self.entity.transform.r,
-      s: self.entity.transform.s,
-    }),
-  );
+  mat4dOf(localMatrix(self.entity.transform));
 
 export const Follow = defineComponent({
   id: FOLLOW_COMPONENT,

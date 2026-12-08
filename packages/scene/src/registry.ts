@@ -10,6 +10,7 @@
  * validation messages name them by id): registering an id taken by the other kind throws.
  */
 import { componentIdFor, componentList } from './components';
+import { primaryData, roleOf } from './role';
 import type { PropMeta } from './script';
 import type { ComponentItem, Entity, JsonObject, Transform } from './types';
 
@@ -171,7 +172,22 @@ export function actorSubTypeDef(
 
 /** The entity's actor type is not registered (0015 "Unknown types": Missing). */
 export function isMissingActor(r: SceneRegistry, e: Entity): boolean {
-  return !r.actors.has(e.actor.type);
+  return roleTypeDef(r, e) === undefined;
+}
+
+/**
+ * v5: the registered actor type of `e`'s role (the Empty is a registered actor type `empty`), with
+ * its sub-type; `def` undefined when the type is not registered (Missing).
+ */
+function roleTypeDef(
+  r: SceneRegistry,
+  e: Entity,
+): { type: string; sub: string | undefined; def: ActorEntry } | undefined {
+  const role = roleOf(e, r);
+  if (role.kind === 'missing') return undefined;
+  const type = role.kind === 'empty' ? 'empty' : role.type;
+  const def = r.actors.get(type);
+  return def && { type, sub: role.kind === 'primary' ? role.sub : undefined, def };
 }
 
 /** Component types on `e` that are not registered (Missing), each once, in list order. */
@@ -184,17 +200,20 @@ export function missingComponents(r: SceneRegistry, e: Entity): string[] {
 
 /** Icon id of an entity's actor (the sub-type's when it has one); `missing` when unknown. */
 export function actorIcon(r: SceneRegistry, e: Entity): string {
-  const def = r.actors.get(e.actor.type);
-  if (!def) return 'missing';
-  return actorSubTypeDef(r, e.actor.type, e.actor.sub)?.icon ?? def.icon;
+  const t = roleTypeDef(r, e);
+  if (!t) return 'missing';
+  return actorSubTypeDef(r, t.type, t.sub)?.icon ?? t.def.icon;
 }
 
 /** Display label: `Light` / `Directional Light`, or `Missing: <type> (type not loaded)`. */
 export function actorLabel(r: SceneRegistry, e: Entity): string {
-  const def = r.actors.get(e.actor.type);
-  if (!def) return missingLabel(e.actor.type);
-  const sub = actorSubTypeDef(r, e.actor.type, e.actor.sub);
-  return sub ? `${sub.label} ${def.label}` : def.label;
+  const t = roleTypeDef(r, e);
+  if (!t) {
+    const role = roleOf(e, r);
+    return missingLabel(role.kind === 'missing' ? role.type : 'empty');
+  }
+  const sub = actorSubTypeDef(r, t.type, t.sub);
+  return sub ? `${sub.label} ${t.def.label}` : t.def.label;
 }
 
 export const missingLabel = (type: string): string => `Missing: ${type} (type not loaded)`;
@@ -289,13 +308,14 @@ export function presetEntity(
  * drops `castShadows`; back again it is the default `true`).
  */
 export function switchedSubActor(r: SceneRegistry, e: Entity, sub: string): Entity['actor'] {
-  const type = e.actor.type;
+  const role = roleOf(e);
+  const type = role.kind === 'empty' ? 'empty' : role.type;
   if (!actorSubTypeDef(r, type, sub)) throw new Error(`registry: ${type} has no sub-type ${sub}`);
-  const from = actorDefaultData(r, type, e.actor.sub);
+  const from = actorDefaultData(r, type, role.kind === 'primary' ? role.sub : undefined);
   const to = actorDefaultData(r, type, sub);
+  const current = primaryData(e) ?? {};
   const data: JsonObject = { ...to };
   for (const k of Object.keys(to))
-    if (k in from && k in e.actor.data)
-      data[k] = JSON.parse(JSON.stringify(e.actor.data[k])) as unknown;
+    if (k in from && k in current) data[k] = JSON.parse(JSON.stringify(current[k])) as unknown;
   return { type, sub, data };
 }

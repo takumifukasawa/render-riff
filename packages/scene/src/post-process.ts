@@ -25,6 +25,7 @@
  */
 import { isPlainObject } from './checks';
 import { buildIndex, componentEnabled, traverse } from './hierarchy';
+import { primaryData, roleOf } from './role';
 import { registerActorType, registerAddPreset, type SceneRegistry } from './registry';
 import type { Entity, JsonObject, Scene } from './types';
 
@@ -212,12 +213,15 @@ export function registerPostProcessType(r: SceneRegistry): void {
 /** The scene's volumes (registered `postProcess` actors) in hierarchy order. */
 export function postVolumes(scene: Scene, r: SceneRegistry): Entity[] {
   if (!r.actors.has(POST_PROCESS_ACTOR)) return [];
-  return traverse(buildIndex(scene)).filter((e) => e.actor.type === POST_PROCESS_ACTOR);
+  return traverse(buildIndex(scene)).filter((e) => {
+    const role = roleOf(e, r);
+    return role.kind === 'primary' && role.type === POST_PROCESS_ACTOR;
+  });
 }
 
 /** The winning volume: the first enabled one in hierarchy order, or null (neutral post). */
 export function winningPostVolume(scene: Scene, r: SceneRegistry): Entity | null {
-  return postVolumes(scene, r).find((e) => componentEnabled(e.actor.data)) ?? null;
+  return postVolumes(scene, r).find((e) => componentEnabled(primaryData(e))) ?? null;
 }
 
 /** No volume: bloom off, the rest at the defaults, no LUT. */
@@ -238,14 +242,15 @@ export type PostVolumeValues = {
 /** What `volume` authors (null = the neutral post). */
 export function postVolumeValues(volume: Entity | null): PostVolumeValues {
   if (!volume) return { values: clone({ ...NEUTRAL_POST_VALUES }), live: [], lutPath: '' };
+  const data = primaryData(volume) ?? {};
   const values: Record<string, PostValue> = {};
   const live: string[] = [];
   for (const def of POST_PROCESS_FIELDS) {
-    const v = postFieldRaw(volume.actor.data, def.id);
+    const v = postFieldRaw(data, def.id);
     if (isOwnParamRef(def.id, v)) live.push(def.id);
     else values[def.id] = clone(isPostFieldValue(def, v) ? v : def.default);
   }
-  const lut = postFieldRaw(volume.actor.data, POST_LUT_PATH_ID);
+  const lut = postFieldRaw(data, POST_LUT_PATH_ID);
   return { values, live, lutPath: typeof lut === 'string' ? lut : '' };
 }
 
@@ -321,7 +326,8 @@ export function stepPostVolumeSync(
   const authoredVolume =
     opts && volume ? (opts.authored.entities.find((e) => e.id === volume.id) ?? null) : null;
   const authoredRef = (id: string): boolean =>
-    authoredVolume !== null && isOwnParamRef(id, postFieldRaw(authoredVolume.actor.data, id));
+    authoredVolume !== null &&
+    isOwnParamRef(id, postFieldRaw(primaryData(authoredVolume) ?? {}, id));
   const set: [string, PostValue][] = [];
   // RB02: a field the writer left (`{ param }` again in the effective scene): its value back
   for (const [id, before] of [...s.scriptSaved]) {

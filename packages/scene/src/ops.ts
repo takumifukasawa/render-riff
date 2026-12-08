@@ -13,7 +13,8 @@
  * order), so positions are final indices in `scene.entities`.
  */
 import { sceneRegistry } from './core';
-import type { SceneRegistry } from './registry';
+import { isMissingActor, type SceneRegistry } from './registry';
+import { roleOf } from './role';
 import type { Entity, Scene } from './types';
 import {
   entitiesProblem,
@@ -188,10 +189,12 @@ function missingProblem(
   path: ScenePath,
   registry: SceneRegistry,
 ): string | null {
-  if (!registry.actors.has(before.actor.type))
+  if (isMissingActor(registry, before)) {
+    const role = roleOf(before, registry);
     return path.length === 1 && path[0] === 'name'
       ? null
-      : `${before.id} is a Missing actor (${before.actor.type}, type not loaded): only rename, reparent and delete`;
+      : `${before.id} is a Missing actor (${role.kind === 'missing' ? role.type : 'empty'}, type not loaded): only rename, reparent and delete`;
+  }
   if (!isPlainObject(next.actor)) return null; // entityProblem reports it
   if (!registry.actors.has(next.actor.type))
     return `actor type ${String(next.actor.type)} is not registered`;
