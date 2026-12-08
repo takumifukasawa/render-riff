@@ -424,7 +424,7 @@ describe('entitySectionSpecs', () => {
       'component-remove',
     ]);
     // nothing is locked: the applier refuses what would break the Missing data
-    expect(specs[0]!.entity.missing).toBeUndefined();
+    expect('missing' in specs[0]!.entity).toBe(false);
     expect(componentSummary({ size: [4, 4], spacing: 1 })).toBe('{"size":[4,4],"spacing":1}');
     expect(componentSummary({ long: 'x'.repeat(200) }, 20)).toHaveLength(20);
   });

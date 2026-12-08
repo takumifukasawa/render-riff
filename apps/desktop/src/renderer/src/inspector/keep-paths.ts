@@ -61,7 +61,7 @@ export function keepPathOfRow(
   key: string,
   entity: Entity,
 ): ScenePath | null {
-  if (!b || b.missing) return null;
+  if (!b) return null;
   if (b.component === null && b.actor === undefined) return TRANSFORM_ROWS[key] ?? null;
   const base: ScenePath | null =
     b.component !== null

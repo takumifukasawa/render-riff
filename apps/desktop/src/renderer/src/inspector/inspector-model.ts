@@ -74,7 +74,6 @@ export type SectionSpec = {
     componentId?: string;
     actor?: string;
     unknown?: boolean;
-    missing?: boolean;
     autoEnabled?: boolean;
     /** C401 (entity-sections.ts): driven transform, the rows' section key, camera warnings. */
     driven?: string;

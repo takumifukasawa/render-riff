@@ -116,8 +116,6 @@ export type EntitySectionBinding = {
   actor?: string;
   /** The type has no registered section: rows = one read-only summary. */
   unknown?: boolean;
-  /** Unused since V604 (a Missing role locks nothing; the applier refuses what breaks it). */
-  missing?: boolean;
   /** A registered actor type without a section whose data has `enabled`: an Enabled toggle. */
   autoEnabled?: boolean;
   /** C401: what drives the transform at run time (`capture`): Transform rows are read-only. */

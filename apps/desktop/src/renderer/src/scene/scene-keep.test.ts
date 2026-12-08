@@ -17,7 +17,7 @@ import {
   type SceneChange,
 } from './scene-store';
 import { appSceneRegistry } from './app-registry';
-import { keepFieldsOf } from './scene-keep';
+import { keepFieldsOf, keepProblem } from './scene-keep';
 import { roleDataOf, rolePathOf, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const ent = (id: string, x = 0): Entity =>
@@ -163,5 +163,16 @@ describe('keepFieldsOf (RV02: what the output unthrottles)', () => {
     expect(f(['components', 'sp', 'data', 'cfg', 'size'])).toEqual([
       { id: 'a', field: 'components.sp.data.cfg.size' },
     ]);
+  });
+});
+
+describe('keepProblem (V6R01)', () => {
+  it('an actor path names the new form, as ops do', () => {
+    const store = createEditorScene('main', scene(ent('a')));
+    beginPlayEditorScene(store);
+    expect(keepProblem(store, { id: 'a', path: ['actor', 'data', 'color'] })).toBe(
+      'actor.data.color: use components.<id>.data...; the role is the primary component',
+    );
+    expect(keepProblem(store, { id: 'a', path: ['nothing'] })).toBe('a has no value at nothing');
   });
 });

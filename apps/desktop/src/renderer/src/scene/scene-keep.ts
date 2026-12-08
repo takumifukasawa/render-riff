@@ -10,7 +10,13 @@
  *
  * Plain data + functions.
  */
-import { readEntityPath, type KeepMark, type Scene, type ScenePath } from '@render-riff/scene';
+import {
+  ACTOR_GONE,
+  readEntityPath,
+  type KeepMark,
+  type Scene,
+  type ScenePath,
+} from '@render-riff/scene';
 import type { EngineCommand } from '../host/protocol';
 import { idAddressedPath, scriptFieldOfPath } from '../scripts/script-overrides';
 import { playingEditorScene, setKeepEditorScene, type EditorScene } from './scene-store';
@@ -21,6 +27,8 @@ export function keepProblem(store: EditorScene, mark: KeepMark): string | null {
   if (!Array.isArray(mark.path) || mark.path.length === 0) return 'path must not be empty';
   if (mark.path[0] === 'id' || mark.path[0] === 'parent')
     return `${String(mark.path[0])} cannot be kept`;
+  // V6R01 (decision 0024 A "One path form"): the same message as ops / the override patch
+  if (mark.path[0] === 'actor') return `${mark.path.join('.')}: ${ACTOR_GONE}`;
   const e = store.doc.scene.entities.find((x) => x.id === mark.id);
   if (!e) return `no entity ${mark.id} in the scene`;
   if (!readEntityPath(e, mark.path).found)

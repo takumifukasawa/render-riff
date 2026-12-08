@@ -8,7 +8,8 @@
  * section with `registerComponentSection(getComponentSections(), {...})`; a type without one
  * shows a read-only summary (or an Enabled toggle when its data has `enabled`). Every typed entry
  * is one transaction, every drag-scrub one coalesced transaction (Escape cancels it).
- * Runtime-layer entities are shown read-only; a Missing actor (0015) too, except its name.
+ * Runtime-layer entities are shown read-only. An entity with a Missing role stays editable (V604);
+ * only a Missing component's data is locked (its summary row is read-only).
  *
  * C401 cameras: Camera (Live = a virtual camera of the scene, default blend, lens), Virtual Camera
  * (enabled, lens, blend-in), the capture camera (the iPhone Camera: enabled, blend-in, lens from
@@ -1537,13 +1538,11 @@ function PropControl({ ctx, type, meta }: { ctx: EntityRowCtx; type: string; met
 export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityRowCtx): ReactNode {
   const b = section.entity;
   if (!b) return null;
-  // A401: a Missing actor (0015) can only be renamed (and moved / deleted in the Hierarchy)
-  // C401: a driven transform (the iPhone Camera) is read-only: the runtime pose drives it
-  // C402: so is the Main Camera's while a Live shot drives it (the note row clears the Live)
-  const ctx1 =
-    (b.missing && key !== 'entity-name') || b.driven !== undefined || b.lock !== undefined
-      ? { ...ctx0, readOnly: true }
-      : ctx0;
+  // V604: a Missing role locks nothing here (the applier refuses what would break a Missing
+  // component's data). C401: a driven transform (the iPhone Camera) is read-only: the runtime
+  // pose drives it. C402: so is the Main Camera's while a Live shot drives it (the note row
+  // clears the Live)
+  const ctx1 = b.driven !== undefined || b.lock !== undefined ? { ...ctx0, readOnly: true } : ctx0;
   const ctx = b.componentId !== undefined ? { ...ctx1, componentId: b.componentId } : ctx1;
   if (key === DRIVEN_ROW && b.driven !== undefined) return <DrivenRow by={b.driven} />;
   if (key === SCRIPT_DRIVEN_ROW && b.script) return <ScriptDrivenRow fields={b.script} />;
