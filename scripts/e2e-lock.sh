@@ -13,22 +13,49 @@
 
 _e2e_lock_dir() { echo "${RENDER_RIFF_E2E_LOCK_DIR:-${TMPDIR:-/tmp}/render-riff-e2e-lock/lock}"; }
 
+# mtime of a path in epoch seconds. GNU stat first (on macOS `stat -c` fails; on Linux `stat -f` means
+# something else, so the order matters). Empty when the path is gone.
+_e2e_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+
+# Seconds a lock dir may exist without a pid file (the window between mkdir and the pid write).
+_E2E_LOCK_PID_GRACE=10
+
 # 0 when the lock dir has a live owner (or was created moments ago and has no pid file yet).
 _e2e_lock_owner_alive() {
-  local dir=$1 pid
+  local dir=$1 pid mt
   pid=$(cat "$dir/pid" 2>/dev/null)
   if [ -z "$pid" ]; then
-    # Between mkdir and the pid write: alive unless the dir is older than 10 s (crashed in between).
-    [ -n "$(find "$dir" -maxdepth 0 -mmin -0.17 2>/dev/null)" ] && return 0
+    # Between mkdir and the pid write: alive unless the dir is older than the grace (crashed in between).
+    mt=$(_e2e_mtime "$dir")
+    [ -n "$mt" ] && [ $(($(date +%s) - mt)) -lt "$_E2E_LOCK_PID_GRACE" ] && return 0
     return 1
   fi
   kill -0 "$pid" 2>/dev/null
 }
 
+# Remove a lock whose owner is dead. Serialized by a second mkdir lock ("$dir.reap"): inside it the
+# pid is read again and must still be the one the caller saw dead, so a lock another waiter just took
+# over and re-created is never removed (a plain test-then-mv has that race).
+_e2e_lock_reap() {
+  local dir=$1 seen=$2 reap="$1.reap" mt cur
+  if ! mkdir "$reap" 2>/dev/null; then
+    # Another waiter is reaping. A reap lock left by a crashed waiter (older than 30 s) is removed.
+    mt=$(_e2e_mtime "$reap")
+    [ -n "$mt" ] && [ $(($(date +%s) - mt)) -ge 30 ] && rmdir "$reap" 2>/dev/null
+    return 1
+  fi
+  cur=$(cat "$dir/pid" 2>/dev/null)
+  if [ "$cur" = "$seen" ] && ! _e2e_lock_owner_alive "$dir"; then
+    rm -rf "$dir"
+  fi
+  rmdir "$reap" 2>/dev/null
+  return 0
+}
+
 # Acquire the lock; echo one waiting line when another live e2e holds it. Returns 1 on timeout.
 e2e_lock_acquire() {
   [ "${RENDER_RIFF_E2E_LOCK:-1}" = "0" ] && return 0
-  local dir timeout poll start=$SECONDS told=0 stale
+  local dir timeout poll start=$SECONDS told=0 seen
   dir=$(_e2e_lock_dir)
   timeout=${RENDER_RIFF_E2E_LOCK_TIMEOUT:-2700}
   poll=${RENDER_RIFF_E2E_LOCK_POLL:-2}
@@ -41,9 +68,10 @@ e2e_lock_acquire() {
       return 0
     fi
     if ! _e2e_lock_owner_alive "$dir"; then
-      # Dead owner: take over. mv is atomic, so of several waiters only one removes this lock.
-      stale="$dir.stale.$$"
-      mv "$dir" "$stale" 2>/dev/null && rm -rf "$stale"
+      # Dead owner: take over (one waiter at a time, see _e2e_lock_reap), then try the mkdir again.
+      seen=$(cat "$dir/pid" 2>/dev/null)
+      _e2e_lock_reap "$dir" "$seen" && continue
+      sleep "$poll"
       continue
     fi
     if [ "$told" = 0 ]; then

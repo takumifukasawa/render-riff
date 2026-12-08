@@ -2,7 +2,15 @@
 import process from 'node:process';
 import { setTimeout } from 'node:timers';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  existsSync,
+  rmSync,
+  utimesSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,6 +80,43 @@ describe('e2e-lock.sh', () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toContain('ok');
     expect(r.stdout).not.toContain('別の e2e');
+  });
+
+  it('waits for a fresh lock that has no pid file yet (between mkdir and the pid write)', () => {
+    mkdirSync(lockDir, { recursive: true });
+    const r = run('echo never', { RENDER_RIFF_E2E_LOCK_TIMEOUT: '1' });
+    expect(r.status).toBe(7);
+    expect(r.stdout).not.toContain('never');
+    expect(existsSync(lockDir)).toBe(true);
+  });
+
+  it('takes over a lock with no pid file once it is older than the grace', () => {
+    mkdirSync(lockDir, { recursive: true });
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lockDir, old, old);
+    const r = run('echo ok');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('ok');
+  });
+
+  it('three waiters racing for a stale lock: exactly one holds it at a time', async () => {
+    mkdirSync(lockDir, { recursive: true });
+    const dead = spawnSync('bash', ['-c', 'echo $$'], { encoding: 'utf8' }).stdout.trim();
+    writeFileSync(join(lockDir, 'pid'), dead);
+    const log = join(root, 'log');
+    writeFileSync(log, '');
+    const body = (n) => `echo "in $$" >>'${log}'; sleep 0.3; echo "out $$" >>'${log}'; : ${n}`;
+    const kids = [1, 2, 3].map((n) => {
+      const c = spawn('bash', ['-c', script(body(n))], { env: env() });
+      return new Promise((r) => c.on('exit', (code) => r(code)));
+    });
+    expect(await Promise.all(kids)).toEqual([0, 0, 0]);
+    const lines = readFileSync(log, 'utf8').trim().split('\n');
+    expect(lines).toHaveLength(6);
+    // never two "in" in a row: each holder leaves before the next enters
+    lines.forEach((l, i) => expect(l.startsWith(i % 2 === 0 ? 'in' : 'out')).toBe(true));
+    expect(existsSync(lockDir)).toBe(false);
+    expect(existsSync(lockDir + '.reap')).toBe(false);
   });
 
   it('fails with a repair message when the wait exceeds the timeout', () => {
