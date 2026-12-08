@@ -51,5 +51,6 @@ describe('typecheck-if-ts.sh', () => {
     const r = run(['docs/a.md', 'src/x.ts'], 'echo RAN; exit 3');
     expect(r.stdout).toContain('RAN');
     expect(r.status).toBe(3);
+    expect(r.stdout).toContain('型エラー。出力の file(line,col) を直す');
   });
 });

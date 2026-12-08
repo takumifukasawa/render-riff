@@ -28,3 +28,8 @@ Status: accepted (2026-12-09; the user agreed the same day that per-task checks 
 - A regression in an area whose specs were not selected is found only by the `--full` run before review / push (the cost the user accepted). If that happens often, widen the area (or leave the code unmapped).
 - New spec -> add it to `areas.json` (the test fails otherwise). New source folder -> unmapped means "run all" until an area covers it.
 - The smoke set (stage1, stage1-ux, scene-render, hierarchy, scene-doc: start, live-coding apply, draw, UI edit reaching the output, save / autosave; about 24 s of test time in the 2026-12-09 full run) was chosen from the per-spec times of a full run (`apps/desktop/e2e/.results/last-report.json`, kept by `run-check.sh`); re-check it when those specs grow.
+
+## Addendum (CS04)
+
+- The `typecheck` check uses `related "bash scripts/typecheck-if-ts.sh"`: with `--fast` / `--since` it runs the whole-project `npm run typecheck` only when a listed file can change types (`.ts/.tsx/.mts/.cts/.d.ts`, `tsconfig*.json`, `package*.json`, vite/vitest config); otherwise it is skipped. `--full` and a plain run always typecheck.
+- The e2e `on` paths include `sketches/` (the fixtures build a temp sketch root from the tracked `sketches/`).

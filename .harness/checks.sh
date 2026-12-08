@@ -29,7 +29,7 @@ check      "doctor: FAIL 0"    "bash .harness/bin/harness doctor || { echo 'doct
 
 # --- render-riff (T01) ---
 check fast related "npx eslint --no-warn-ignored" "lint" "npm run lint --silent || { echo 'ESLint 失敗。npx eslint . --fix で自動修正し、残りは指摘箇所を手で直す。'; exit 1; }"
-check fast "typecheck" "npm run typecheck --silent || { echo '型エラー。出力の file(line,col) を直す。strict を緩めない。'; exit 1; }"
+check fast related "bash scripts/typecheck-if-ts.sh" "typecheck" "npm run typecheck --silent || { echo '型エラー。出力の file(line,col) を直す。strict を緩めない。'; exit 1; }"
 check fast related "npx prettier --check --ignore-unknown" "format" "npm run format:check --silent || { echo 'Prettier 違反。npm run format で整形してから再実行。'; exit 1; }"
 check fast "scripts syntax (node --check)" "for f in scripts/*.mjs; do node --check \"\$f\" || { echo \"構文エラー: \$f。上の出力の行を直す。\"; exit 1; }; done"
 # --- render-riff (T312): packages never import apps/*; packages import only declared deps; browser packages use no node: builtins ---
@@ -45,7 +45,7 @@ check      "cargo clippy" "cargo clippy --workspace -- -D warnings || { echo 'cl
 # CS02 (decision 0025): with --since, related passes the changed files and run-check.sh runs only the
 # specs scripts/e2e-select.mjs picks (changed specs + apps/desktop/e2e/areas.json + smoke; unmapped app
 # code / e2e infra -> every spec). --full (before review / push) and a plain check run every spec.
-check serial on "apps/desktop/ crates/ packages/ scripts/ tools/" related "bash apps/desktop/e2e/run-check.sh" "e2e (electron, real WebGPU; incl. capture spec with fake sender)" "bash apps/desktop/e2e/run-check.sh"
+check serial on "apps/desktop/ crates/ packages/ scripts/ tools/ sketches/" related "bash apps/desktop/e2e/run-check.sh" "e2e (electron, real WebGPU; incl. capture spec with fake sender)" "bash apps/desktop/e2e/run-check.sh"
 # --- render-riff (T11): packaged app ---
 check serial on "apps/desktop/ crates/ packages/ scripts/" "packaged app compiles (smoke)" "bash scripts/smoke-packaged.sh || { echo 'パッケージ版のスモーク失敗。bash scripts/smoke-packaged.sh の出力を見る。WASM は Resources/shader-compiler-wasm（asar 外）、docs/architecture.md の Packaging 節。'; exit 1; }"
 # --- render-riff (S01): iOS app ---
