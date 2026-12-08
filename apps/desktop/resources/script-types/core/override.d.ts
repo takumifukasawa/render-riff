@@ -18,12 +18,15 @@ export type EntityPatch = {
 export type OverridePatch = {
   [id: string]: EntityPatch;
 };
-/** Where a script writes. `['transform']` = t, r and s at once. */
+/**
+ * Where a script writes. `['transform']` = t, r and s at once. SB07: data paths may go deeper
+ * than one key (`['actor', 'data', 'bloom', 'intensity']`).
+ */
 export type OverridePath =
   | readonly ['transform']
   | readonly ['transform', 't' | 'r' | 's']
-  | readonly ['actor', 'data', string]
-  | readonly ['components', string, 'data', string];
+  | readonly ['actor', 'data', string, ...string[]]
+  | readonly ['components', string, 'data', string, ...string[]];
 /**
  * SA05c: checks / converts a value written to a component data key (replaces the check against
  * the authored value's shape; e.g. the runner checks a script component's prop schema). Returns
@@ -44,12 +47,27 @@ export declare function createOverrides(): Overrides;
 export declare function effective(authored: Scene, patch: OverridePatch): Scene;
 /** SA04b: one entity with the patch applied (`e` itself when the patch has nothing for it). */
 export declare function effectiveEntity(e: Entity, patch: OverridePatch): Entity;
-/** SA05c: the field name of a component data key. */
+/**
+ * SB07: `authored` data with the patch's data merged over it: a group in the patch merges key by
+ * key into the authored group (a new object), a leaf replaces. Keys naming Object.prototype
+ * members are ignored (a patch read off the port is untrusted).
+ */
+export declare function mergeOverrideData(authored: JsonObject, patch: JsonObject): JsonObject;
+/** SA05c: the field name of a component data key (SB07: `key` may be a dotted nested path). */
 export declare const componentField: (componentId: string, key: string) => string;
+/**
+ * SB07: the override field a scene path names (`transform.t|r|s`, `actor.data.<key>...`,
+ * `components.<component id>.data.<key>...`: the path joined with dots), or null (a path no
+ * script field is: a tuple element, a whole data object, a component addressed by index).
+ */
+export declare function overrideFieldOfPath(path: readonly (string | number)[]): string | null;
+/** SB07: the scene path of an override field (the inverse of `overrideFieldOfPath`), or null. */
+export declare function overridePathOfField(field: string): string[] | null;
 /**
  * A script write: `owner` (instance / system key) sets the field at `path` on `entity` (the
  * authored entity: the value's shape is checked against it; SA05c: for a component data key
- * `check` replaces that when given). Throws (`overrideWriteError`) for a path that cannot be
+ * `check` replaces that when given). SB07: a data path may be nested; an object written at a
+ * group path writes each key it gives. Throws (`overrideWriteError`) for a path that cannot be
  * overridden or a value of the wrong shape (nothing changes then).
  */
 export declare function writeOverride(

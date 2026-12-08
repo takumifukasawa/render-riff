@@ -65,6 +65,7 @@ import {
   dropOwnerOverrides,
   effective,
   effectiveEntity,
+  mergeOverrideData,
   pruneOverrides,
   writeOverride,
   type OverridePath,
@@ -360,31 +361,12 @@ function createEntityView(r: ScriptRunner, st: ViewState): EntityView {
     });
   }
   Object.freeze(transform);
-  const own = (k: string | symbol): k is string =>
-    typeof k === 'string' && Object.prototype.hasOwnProperty.call(cur().actor.data, k);
-  const data = new Proxy(Object.create(null) as JsonObject, {
-    get: (_t, k) => (own(k) ? frozenValue(cur().actor.data[k]) : undefined),
-    set: (_t, k, v) => {
-      if (typeof k !== 'string') return false;
-      write(['actor', 'data', k], v);
-      return true;
-    },
-    has: (_t, k) => own(k),
-    ownKeys: () => Object.keys(cur().actor.data),
-    getOwnPropertyDescriptor: (_t, k) =>
-      own(k)
-        ? {
-            value: frozenValue(cur().actor.data[k]),
-            writable: true,
-            enumerable: true,
-            configurable: true,
-          }
-        : undefined,
-    deleteProperty: () => {
-      throw new Error('actor data: a script cannot delete a key');
-    },
-    defineProperty: () => false,
-  });
+  // SB07: nested data is a view too (`e.actor.data.bloom.intensity = 2` goes to the patch)
+  const data = dataView(
+    () => cur().actor.data,
+    (keys, v) => write(['actor', 'data', ...keys] as unknown as OverridePath, v),
+    'actor data',
+  );
   const actor = Object.freeze({
     get type() {
       return st.last.actor.type;
@@ -467,39 +449,87 @@ function componentViews(
 /**
  * SA05c: a non-script component's data as a script sees it (string type id): reads = the stored
  * data with the patch (frozen copies), writes = the patch (checked against the stored shape).
+ * SB07: nested data is a view too (`props.cfg.size = 3` writes `data.cfg.size`).
  */
 function componentDataView(r: ScriptRunner, id: string, item: ComponentItem): JsonObject {
-  const now = componentDataNow(r, id, item);
-  const keys = (): string[] => {
-    const p = r.overrides.patch[id]?.components?.[item.id]?.data;
-    return [...new Set([...Object.keys(item.data), ...Object.keys(p ?? {})])];
-  };
-  const read = (k: string | symbol) => (typeof k === 'string' ? now(k) : { found: false });
-  return new Proxy(Object.create(null) as JsonObject, {
-    get: (_t, k) => {
-      const v = read(k);
-      return v.found ? deepFrozen(JSON.parse(JSON.stringify(v.value)) as unknown) : undefined;
+  return dataView(
+    () => {
+      const p = Object.prototype.hasOwnProperty.call(r.overrides.patch, id)
+        ? r.overrides.patch[id]!.components
+        : undefined;
+      const d =
+        p && Object.prototype.hasOwnProperty.call(p, item.id) ? p[item.id]!.data : undefined;
+      return d ? mergeOverrideData(item.data, d) : item.data;
     },
+    (keys, v) =>
+      writeScriptRunner(
+        r,
+        id,
+        ['components', item.id, 'data', ...keys] as unknown as OverridePath,
+        v,
+      ),
+    'component data',
+  );
+}
+
+/** SB07: a nested data object (a plain object that is not a `{param}` binding). */
+const isDataGroup = (v: unknown): v is JsonObject =>
+  typeof v === 'object' &&
+  v !== null &&
+  !Array.isArray(v) &&
+  !(Object.keys(v).length === 1 && typeof (v as JsonObject)['param'] === 'string');
+
+/**
+ * SB07: a script's view of a data object (actor data, a non-script component's data) at `at`:
+ * reads are live (`read()` = the data with the patch now; a leaf as a frozen copy, a group as a
+ * nested view of the same kind), an assignment writes the path through `write` (the override
+ * patch: checked, owned), keys cannot be deleted or defined.
+ */
+function dataView(
+  read: () => JsonObject,
+  write: (keys: string[], v: unknown) => void,
+  label: string,
+  at: readonly string[] = [],
+): JsonObject {
+  const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+  const here = (): JsonObject | undefined => {
+    let cur: unknown = read();
+    for (const k of at) {
+      if (!isDataGroup(cur) || !hasOwn(cur, k)) return undefined;
+      cur = cur[k];
+    }
+    return isDataGroup(cur) ? cur : undefined;
+  };
+  const children = new Map<string, JsonObject>();
+  const valueOf = (k: string | symbol): { found: boolean; value?: unknown } => {
+    const h = typeof k === 'string' ? here() : undefined;
+    if (!h || !hasOwn(h, k as string)) return { found: false };
+    const v = h[k as string];
+    if (!isDataGroup(v)) return { found: true, value: deepFrozen(JSON.parse(JSON.stringify(v))) };
+    let child = children.get(k as string);
+    if (!child) {
+      child = dataView(read, write, label, [...at, k as string]);
+      children.set(k as string, child);
+    }
+    return { found: true, value: child };
+  };
+  return new Proxy(Object.create(null) as JsonObject, {
+    get: (_t, k) => valueOf(k).value,
     set: (_t, k, v) => {
       if (typeof k !== 'string') return false;
-      writeScriptRunner(r, id, ['components', item.id, 'data', k], v);
+      write([...at, k], v);
       return true;
     },
-    has: (_t, k) => read(k).found,
-    ownKeys: () => keys(),
+    has: (_t, k) => valueOf(k).found,
+    ownKeys: () => Object.keys(here() ?? {}),
     getOwnPropertyDescriptor: (_t, k) => {
-      const v = read(k);
+      const v = valueOf(k);
       return v.found
-        ? {
-            value: deepFrozen(JSON.parse(JSON.stringify(v.value)) as unknown),
-            writable: true,
-            enumerable: true,
-            configurable: true,
-          }
+        ? { value: v.value, writable: true, enumerable: true, configurable: true }
         : undefined;
     },
     deleteProperty: () => {
-      throw new Error('component data: a script cannot delete a key');
+      throw new Error(`${label}: a script cannot delete a key`);
     },
     defineProperty: () => false,
   });

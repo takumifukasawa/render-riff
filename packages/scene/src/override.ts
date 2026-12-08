@@ -8,7 +8,15 @@
  *   components?: {<component id>: {data: {<key>: value}}} }` (plain JSON). SA05c: component
  *   props (a component item's data keys) can be overridden too (one component driving another).
  * - Fields: `transform.t` / `transform.r` / `transform.s` / `actor.data.<key>` /
- *   `components.<component id>.data.<key>` (SA05c). Each field has one
+ *   `components.<component id>.data.<key>` (SA05c). SB07: a data field may be nested to any
+ *   depth (`actor.data.bloom.intensity`, `components.<id>.data.<key>.<sub>`): the field name is
+ *   the scene path joined with dots (data keys never contain a dot). The patch's data mirrors the
+ *   nesting (`{bloom: {intensity: 2}}`) and holds LEAVES only (a plain object that is not a
+ *   `{param}` binding is a group); `effective` merges groups key by key. Whether a path is a
+ *   group is the authored value's shape: a write of an object at a group path writes each key it
+ *   gives (recursively), so the writer owns every leaf it gave (a whole object = the whole
+ *   group); keys it leaves out keep their value, and a write of one leaf leaves its siblings as
+ *   they were (authored, or another owner's). Each field has one
  *   owner (a component instance key or a system key): the last writer of the field owns it; when
  *   an owner goes (instance destroyed / removed) its fields are dropped and the entity shows its
  *   authored value again; when an entity goes its fields are dropped, so are a component's when
@@ -44,12 +52,15 @@ export type EntityPatch = {
 /** Entity id -> its overridden fields. */
 export type OverridePatch = { [id: string]: EntityPatch };
 
-/** Where a script writes. `['transform']` = t, r and s at once. */
+/**
+ * Where a script writes. `['transform']` = t, r and s at once. SB07: data paths may go deeper
+ * than one key (`['actor', 'data', 'bloom', 'intensity']`).
+ */
 export type OverridePath =
   | readonly ['transform']
   | readonly ['transform', 't' | 'r' | 's']
-  | readonly ['actor', 'data', string]
-  | readonly ['components', string, 'data', string];
+  | readonly ['actor', 'data', string, ...string[]]
+  | readonly ['components', string, 'data', string, ...string[]];
 
 /**
  * SA05c: checks / converts a value written to a component data key (replaces the check against
@@ -98,6 +109,25 @@ export function effectiveEntity(e: Entity, patch: OverridePatch): Entity {
 
 const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
+/** SB07: a nested data object (a plain object that is not a `{param}` binding). */
+const isGroup = (v: unknown): v is JsonObject => isPlainObject(v) && !isAnimatableNumber(v);
+
+/**
+ * SB07: `authored` data with the patch's data merged over it: a group in the patch merges key by
+ * key into the authored group (a new object), a leaf replaces. Keys naming Object.prototype
+ * members are ignored (a patch read off the port is untrusted).
+ */
+export function mergeOverrideData(authored: JsonObject, patch: JsonObject): JsonObject {
+  const out: JsonObject = { ...authored };
+  for (const k of Object.keys(patch)) {
+    if (RESERVED_IDS.has(k)) continue;
+    const pv = patch[k];
+    const av = hasOwn(authored, k) ? authored[k] : undefined;
+    out[k] = isGroup(pv) ? mergeOverrideData(isGroup(av) ? av : {}, pv) : pv!;
+  }
+  return out;
+}
+
 function applyEntityPatch(e: Entity, p: EntityPatch): Entity {
   const t = p.transform;
   const d = p.actor?.data;
@@ -105,18 +135,45 @@ function applyEntityPatch(e: Entity, p: EntityPatch): Entity {
   return {
     ...e,
     transform: t ? { ...e.transform, ...t } : e.transform,
-    actor: d ? { ...e.actor, data: { ...e.actor.data, ...d } } : e.actor,
+    actor: d ? { ...e.actor, data: mergeOverrideData(e.actor.data, d) } : e.actor,
     components: c
       ? e.components.map((item) =>
-          hasOwn(c, item.id) ? { ...item, data: { ...item.data, ...c[item.id]!.data } } : item,
+          hasOwn(c, item.id)
+            ? { ...item, data: mergeOverrideData(item.data, c[item.id]!.data) }
+            : item,
         )
       : e.components,
   };
 }
 
-/** SA05c: the field name of a component data key. */
+/** SA05c: the field name of a component data key (SB07: `key` may be a dotted nested path). */
 export const componentField = (componentId: string, key: string): string =>
   `components.${componentId}.data.${key}`;
+
+/** SB07: a data key a field can name (no dot: dots separate the levels of a field name). */
+const isDataKey = (k: unknown): k is string =>
+  typeof k === 'string' && k.length > 0 && !k.includes('.') && !RESERVED_IDS.has(k);
+
+/**
+ * SB07: the override field a scene path names (`transform.t|r|s`, `actor.data.<key>...`,
+ * `components.<component id>.data.<key>...`: the path joined with dots), or null (a path no
+ * script field is: a tuple element, a whole data object, a component addressed by index).
+ */
+export function overrideFieldOfPath(path: readonly (string | number)[]): string | null {
+  if (path[0] === 'transform')
+    return path.length === 2 && isTransformKey(path[1]) ? `transform.${path[1]}` : null;
+  if (path[0] === 'actor' && path[1] === 'data' && path.length >= 3)
+    return path.slice(2).every(isDataKey) ? path.join('.') : null;
+  if (path[0] === 'components' && path[2] === 'data' && path.length >= 4 && isId(path[1]))
+    return path.slice(3).every(isDataKey) ? path.join('.') : null;
+  return null;
+}
+
+/** SB07: the scene path of an override field (the inverse of `overrideFieldOfPath`), or null. */
+export function overridePathOfField(field: string): string[] | null {
+  const p = field.split('.');
+  return overrideFieldOfPath(p) === null ? null : p;
+}
 
 const TRANSFORM_KEYS = ['t', 'r', 's'] as const;
 type TransformKey = (typeof TRANSFORM_KEYS)[number];
@@ -126,7 +183,8 @@ const fieldKey = (id: string, field: string) => `${id}\u0000${field}`;
 /**
  * A script write: `owner` (instance / system key) sets the field at `path` on `entity` (the
  * authored entity: the value's shape is checked against it; SA05c: for a component data key
- * `check` replaces that when given). Throws (`overrideWriteError`) for a path that cannot be
+ * `check` replaces that when given). SB07: a data path may be nested; an object written at a
+ * group path writes each key it gives. Throws (`overrideWriteError`) for a path that cannot be
  * overridden or a value of the wrong shape (nothing changes then).
  */
 export function writeOverride(
@@ -157,61 +215,153 @@ export function writeOverride(
     setTransform(o, owner, id, path[1], value as number[]);
     return;
   }
-  if (
-    path[0] === 'actor' &&
-    path[1] === 'data' &&
-    path.length === 3 &&
-    typeof path[2] === 'string'
-  ) {
-    const key = path[2];
-    const v = checkedDataValue(`actor.data.${key}`, key, entity.actor.data, value);
+  if (path[0] === 'actor' && path[1] === 'data' && path.length >= 3) {
+    const keys = dataKeys(path, 2);
+    const leaves = dataLeaves('actor.data', entity.actor.data, keys, value);
+    const current = o.patch[id]?.actor?.data ?? {};
     const def = registry.actors.get(entity.actor.type);
-    const merged = { ...entity.actor.data, ...o.patch[id]?.actor?.data, [key]: v } as JsonObject;
+    const merged = mergeOverrideData(entity.actor.data, withLeaves(current, leaves));
     const problem = def?.validate?.(merged, entity.actor.sub);
-    if (problem) throw overrideWriteError(`actor.data.${key}: ${problem}`);
+    if (problem) throw overrideWriteError(`${['actor', 'data', ...keys].join('.')}: ${problem}`);
     const p = (o.patch[id] ??= {});
     const data = ((p.actor ??= {}).data ??= {});
-    const changed = !(key in data) || !sameJson(data[key], v);
-    data[key] = v;
-    own(o, owner, id, `actor.data.${key}`, changed);
+    commitLeaves(o, owner, id, 'actor.data', data, leaves);
     return;
   }
   if (
     path[0] === 'components' &&
     path[2] === 'data' &&
-    path.length === 4 &&
-    typeof path[1] === 'string' &&
-    typeof path[3] === 'string'
+    path.length >= 4 &&
+    typeof path[1] === 'string'
   ) {
-    const [, cid, , key] = path;
+    const cid = path[1];
+    const keys = dataKeys(path, 3);
     const item = entity.components.find((c) => c.id === cid);
     if (!item) throw overrideWriteError(`${id} has no component ${cid}`);
-    if (key === 'enabled')
+    if (keys[0] === 'enabled')
       throw overrideWriteError(
-        `${componentField(cid, key)}: scripts cannot enable / disable a component (data.enabled is the editor's)`,
+        `${componentField(cid, 'enabled')}: scripts cannot enable / disable a component (data.enabled is the editor's)`,
       );
-    const v = check
-      ? check(key, value, item)
-      : checkedDataValue(componentField(cid, key), key, item.data, value);
+    const base = `components.${cid}.data`;
+    // SA05c: a script component's props are checked against their schema (one level: no prop
+    // kind is an object, so a deeper path is refused by the authored shape first)
+    const leaves =
+      check && keys.length === 1
+        ? [{ keys, value: check(keys[0]!, value, item) }]
+        : dataLeaves(base, item.data, keys, value);
+    const current = o.patch[id]?.components?.[cid]?.data ?? {};
     if (!check) {
-      const merged = {
-        ...item.data,
-        ...o.patch[id]?.components?.[cid]?.data,
-        [key]: v,
-      } as JsonObject;
+      const merged = mergeOverrideData(item.data, withLeaves(current, leaves));
       const problem = registry.components.get(item.type)?.validate?.(merged);
-      if (problem) throw overrideWriteError(`${componentField(cid, key)}: ${problem}`);
+      if (problem) throw overrideWriteError(`${[base, ...keys].join('.')}: ${problem}`);
     }
     const comps = ((o.patch[id] ??= {}).components ??= {});
     const data = (comps[cid] ??= { data: {} }).data;
-    const changed = !hasOwn(data, key) || !sameJson(data[key], v);
-    data[key] = v as JsonObject[string];
-    own(o, owner, id, componentField(cid, key), changed);
+    commitLeaves(o, owner, id, base, data, leaves);
     return;
   }
   throw overrideWriteError(
-    `path ${JSON.stringify(path)}: only ['transform'], ['transform', 't' | 'r' | 's'], ['actor', 'data', <key>] and ['components', <component id>, 'data', <key>] can be written`,
+    `path ${JSON.stringify(path)}: only ['transform'], ['transform', 't' | 'r' | 's'], ['actor', 'data', <key>, ...] and ['components', <component id>, 'data', <key>, ...] can be written`,
   );
+}
+
+/** SB07: the data keys of a write path from index `from` (each a non-empty string, no dot). */
+function dataKeys(path: readonly unknown[], from: number): string[] {
+  const keys = path.slice(from);
+  for (const k of keys) {
+    if (typeof k !== 'string' || k.length === 0)
+      throw overrideWriteError(`path ${JSON.stringify(path)}: data keys must be non-empty strings`);
+    if (k.includes('.'))
+      throw overrideWriteError(
+        `path ${JSON.stringify(path)}: a data key cannot contain a dot (give the nested keys as separate path items)`,
+      );
+  }
+  return keys as string[];
+}
+
+/** One leaf to store: its keys under the data object and its (checked, copied) value. */
+type Leaf = { keys: string[]; value: unknown };
+
+/**
+ * SB07: the leaves a write of `value` at `keys` under `authored` (a data object; `base` names it
+ * in errors) stores. Every key above the last must be a group in the authored data; at a group
+ * the value must be an object whose keys are written one by one (recursively); at a leaf the
+ * value is checked against the authored value's shape.
+ */
+function dataLeaves(base: string, authored: JsonObject, keys: string[], value: unknown): Leaf[] {
+  let cur: JsonObject = authored;
+  for (let i = 0; i < keys.length - 1; i++) {
+    const k = keys[i]!;
+    const next = hasOwn(cur, k) ? cur[k] : undefined;
+    if (!isGroup(next))
+      throw overrideWriteError(
+        `${[base, ...keys.slice(0, i + 1)].join('.')} is not an object (cannot write ${[base, ...keys].join('.')})`,
+      );
+    cur = next;
+  }
+  const out: Leaf[] = [];
+  const walk = (at: string[], container: JsonObject, v: unknown): void => {
+    const k = at[at.length - 1]!;
+    const field = [base, ...at].join('.');
+    const a = hasOwn(container, k) ? container[k] : undefined;
+    if (isGroup(a)) {
+      if (!isGroup(v))
+        throw overrideWriteError(`${field}: must be an object (its keys are written)`);
+      for (const sub of Object.keys(v)) {
+        if (!isDataKey(sub))
+          throw overrideWriteError(`${field}: key ${JSON.stringify(sub)} cannot be written`);
+        walk([...at, sub], a, v[sub]);
+      }
+      return;
+    }
+    out.push({ keys: at, value: checkedDataValue(field, k, container, v) });
+  };
+  walk(keys, cur, value);
+  return out;
+}
+
+/** SB07: a copy of the patch data `data` with `leaves` set (for the validate check). */
+function withLeaves(data: JsonObject, leaves: readonly Leaf[]): JsonObject {
+  const out = JSON.parse(JSON.stringify(data)) as JsonObject;
+  for (const l of leaves) setLeaf(out, l.keys, l.value);
+  return out;
+}
+
+function setLeaf(data: JsonObject, keys: readonly string[], value: unknown): void {
+  let cur = data;
+  for (let i = 0; i < keys.length - 1; i++) {
+    const k = keys[i]!;
+    const next = hasOwn(cur, k) ? cur[k] : undefined;
+    if (!isGroup(next)) cur[k] = {};
+    cur = cur[k] as JsonObject;
+  }
+  cur[keys[keys.length - 1]!] = value as JsonObject[string];
+}
+
+/** SB07: stores `leaves` in the patch data `data` (under field prefix `base`), owned by `owner`. */
+function commitLeaves(
+  o: Overrides,
+  owner: string,
+  id: string,
+  base: string,
+  data: JsonObject,
+  leaves: readonly Leaf[],
+): void {
+  for (const l of leaves) {
+    const before = readLeaf(data, l.keys);
+    const changed = !before.found || !sameJson(before.value, l.value);
+    setLeaf(data, l.keys, l.value);
+    own(o, owner, id, [base, ...l.keys].join('.'), changed);
+  }
+}
+
+function readLeaf(data: JsonObject, keys: readonly string[]): { found: boolean; value?: unknown } {
+  let cur: unknown = data;
+  for (const k of keys) {
+    if (!isPlainObject(cur) || !hasOwn(cur, k)) return { found: false };
+    cur = cur[k];
+  }
+  return { found: true, value: cur };
 }
 
 const isTransformKey = (k: unknown): k is TransformKey => k === 't' || k === 'r' || k === 's';
@@ -275,43 +425,62 @@ function sameJson(a: unknown, b: unknown): boolean {
   return false;
 }
 
+/** SB07: deletes the leaf at `keys` in `data` and the groups it leaves empty. True when found. */
+function deleteLeaf(data: JsonObject, keys: readonly string[]): boolean {
+  const k = keys[0]!;
+  if (!hasOwn(data, k)) return false;
+  if (keys.length === 1) {
+    delete data[k];
+    return true;
+  }
+  const next = data[k];
+  if (!isGroup(next) || !deleteLeaf(next, keys.slice(1))) return false;
+  if (Object.keys(next).length === 0) delete data[k];
+  return true;
+}
+
 /** Removes one field (id, field) from the patch. True when something was there. */
 function removeField(o: Overrides, id: string, field: string): boolean {
   o.owners.delete(fieldKey(id, field));
   const p = o.patch[id];
-  if (!p) return false;
+  const path = overridePathOfField(field);
+  if (!p || !path) return false;
   let removed = false;
-  if (field.startsWith('transform.')) {
-    const k = field.slice('transform.'.length) as TransformKey;
+  if (path[0] === 'transform') {
+    const k = path[1] as TransformKey;
     if (p.transform && k in p.transform) {
       delete p.transform[k];
       removed = true;
       if (Object.keys(p.transform).length === 0) delete p.transform;
     }
-  } else if (field.startsWith('actor.data.')) {
-    const k = field.slice('actor.data.'.length);
+  } else if (path[0] === 'actor') {
     const data = p.actor?.data;
-    if (data && k in data) {
-      delete data[k];
+    if (data && deleteLeaf(data, path.slice(2))) {
       removed = true;
       if (Object.keys(data).length === 0) delete p.actor;
     }
-  } else if (field.startsWith('components.') && p.components) {
-    for (const cid of Object.keys(p.components)) {
-      const prefix = `components.${cid}.data.`;
-      if (!field.startsWith(prefix)) continue;
-      const k = field.slice(prefix.length);
-      const data = p.components[cid]!.data;
-      if (!hasOwn(data, k)) continue;
-      delete data[k];
+  } else if (p.components) {
+    const cid = path[1]!;
+    const data = hasOwn(p.components, cid) ? p.components[cid]!.data : undefined;
+    if (data && deleteLeaf(data, path.slice(3))) {
       removed = true;
       if (Object.keys(data).length === 0) delete p.components[cid];
       if (Object.keys(p.components).length === 0) delete p.components;
-      break;
     }
   }
   if (!p.transform && !p.actor && !p.components) delete o.patch[id];
   return removed;
+}
+
+/** SB07: the leaf fields of a patch data object (`base` = its field prefix), keys sorted per level. */
+function leafFields(base: string, data: JsonObject, out: string[] = []): string[] {
+  for (const k of Object.keys(data).sort()) {
+    if (RESERVED_IDS.has(k)) continue;
+    const v = data[k];
+    if (isGroup(v)) leafFields(`${base}${k}.`, v, out);
+    else out.push(`${base}${k}`);
+  }
+  return out;
 }
 
 /** Every field `owner` owns goes (the instance was destroyed / removed). */
@@ -345,8 +514,8 @@ export function pruneOverrides(
       if (!p.components) continue;
       for (const cid of Object.keys(p.components)) {
         if (keepComponent(id, cid)) continue;
-        for (const key of Object.keys(p.components[cid]!.data))
-          o.owners.delete(fieldKey(id, componentField(cid, key)));
+        for (const field of leafFields(`components.${cid}.data.`, p.components[cid]!.data))
+          o.owners.delete(fieldKey(id, field));
         delete p.components[cid];
         changed = true;
       }
@@ -382,16 +551,10 @@ export function patchFields(patch: OverridePatch): { id: string; fields: string[
         ...TRANSFORM_KEYS.filter((k) => p.transform && k in p.transform).map(
           (k) => `transform.${k}`,
         ),
-        ...Object.keys(p.actor?.data ?? {})
-          .sort()
-          .map((k) => `actor.data.${k}`),
+        ...leafFields('actor.data.', p.actor?.data ?? {}),
         ...Object.keys(p.components ?? {})
           .sort()
-          .flatMap((cid) =>
-            Object.keys(p.components![cid]!.data)
-              .sort()
-              .map((k) => componentField(cid, k)),
-          ),
+          .flatMap((cid) => leafFields(`components.${cid}.data.`, p.components![cid]!.data)),
       ];
       return { id, fields };
     });

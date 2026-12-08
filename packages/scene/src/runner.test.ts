@@ -867,6 +867,60 @@ describe('script runner: access API (SA05)', () => {
       kept!.transform.t = [1, 1, 1];
     }).toThrow(/only inside a hook/);
   });
+
+  it('SB07: nested actor data / component data are views too: a write under them goes to the patch', () => {
+    const { runner, box, errors } = accessSetup();
+    const seen: unknown[] = [];
+    box.run = (_self, ctx) => {
+      const v = ctx.findEntity('s')!;
+      const look = v.actor.data['look'] as Record<string, unknown>;
+      seen.push(look['gain'], Object.keys(look), 'gain' in look);
+      look['gain'] = 4;
+      (look['deep'] as Record<string, unknown>)['a'] = 7;
+      // reads are live (the patch as it is now)
+      seen.push(look['gain'], (v.actor.data['look'] as Record<string, unknown>)['gain']);
+      // a parent write of an object writes each key it gives
+      v.actor.data['look'] = { tint: [0, 1, 0] };
+      // a component's nested data through the untyped view
+      const n = ctx.getComponent('s', 'nested')!.props as Record<string, Record<string, unknown>>;
+      n['cfg']!['size'] = 3;
+      seen.push(n['cfg']!['size'], n['cfg']!['name']);
+      // a bad value deep down is refused like any write
+      expect(() => {
+        look['gain'] = 'x';
+      }).toThrow(/actor\.data\.look\.gain/);
+      expect(() => {
+        delete look['gain'];
+      }).toThrow();
+    };
+    const s = world();
+    s.entities[1]!.actor = {
+      type: 'empty',
+      data: { look: { gain: 1, tint: [1, 1, 1], deep: { a: 0 } } },
+    };
+    s.entities[1]!.components.push({
+      id: 'n',
+      type: 'nested',
+      data: { cfg: { size: 1, name: 'x' } },
+    });
+    execScriptRunner(runner, s, frame());
+    expect(errors).toEqual([]);
+    expect(seen).toEqual([1, ['gain', 'tint', 'deep'], true, 4, 4, 3, 'x']);
+    const e = effectiveScriptRunner(runner, s).entities[1]!;
+    expect(e.actor.data['look']).toEqual({ gain: 4, tint: [0, 1, 0], deep: { a: 7 } });
+    expect(e.components.find((c) => c.id === 'n')!.data).toEqual({ cfg: { size: 3, name: 'x' } });
+    expect(overrideFields(runner.overrides)).toEqual([
+      {
+        id: 's',
+        fields: [
+          'actor.data.look.deep.a',
+          'actor.data.look.gain',
+          'actor.data.look.tint',
+          'components.n.data.cfg.size',
+        ],
+      },
+    ]);
+  });
 });
 
 describe("script runner: writes to other components' props (SA05c)", () => {

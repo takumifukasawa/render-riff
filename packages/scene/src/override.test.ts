@@ -10,7 +10,11 @@ import {
   dropOwnerOverrides,
   effective,
   effectiveEntity,
+  overrideFieldOfPath,
   overrideFields,
+  overridePathOfField,
+  POST_PROCESS_ACTOR,
+  postProcessData,
   patchFields,
   pruneOverrides,
   readOverridePatch,
@@ -396,5 +400,193 @@ describe('RV01: robustness of script writes', () => {
       writeOverride(o, 'i', holder(), ['components', 'o', 'data', 'enabled'], false),
     ).toThrow(/cannot enable \/ disable/);
     expect(o.patch).toEqual({});
+  });
+});
+
+// SB07: nested data fields (the Post Process Volume's `actor.data.bloom.intensity`, a
+// component's `data.<key>.<sub>`): one generic rule for actor data and component data.
+describe('nested data fields (SB07)', () => {
+  const volume = (id = 'v'): Entity => ({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    actor: { type: POST_PROCESS_ACTOR, data: postProcessData({ 'bloom.intensity': 2 }) },
+    components: [],
+  });
+  const withComp = (): Entity => ({
+    ...mesh('m'),
+    components: [
+      {
+        id: 'c1',
+        type: 'unknownThing',
+        data: { look: { gain: 1, tint: [1, 1, 1], deep: { a: 0 } } },
+      },
+    ],
+  });
+  const bloom = (e: Entity) => e.actor.data['bloom'] as Record<string, unknown>;
+
+  it('a leaf write deep inside actor data: effective sets it, siblings stay authored', () => {
+    const s = scene(volume());
+    const o = createOverrides();
+    writeOverride(o, 'i1', s.entities[0]!, ['actor', 'data', 'bloom', 'intensity'], 5);
+    expect(o.patch).toEqual({ v: { actor: { data: { bloom: { intensity: 5 } } } } });
+    expect(overrideFields(o)).toEqual([{ id: 'v', fields: ['actor.data.bloom.intensity'] }]);
+    const e = effective(s, o.patch).entities[0]!;
+    expect(bloom(e)['intensity']).toBe(5);
+    expect(bloom(e)['threshold']).toBe(1);
+    expect((e.actor.data['tonemap'] as Record<string, unknown>)['mode']).toBe('aces');
+    // the authored scene is untouched
+    expect(bloom(s.entities[0]!)['intensity']).toBe(2);
+    // three levels deep
+    writeOverride(o, 'i1', s.entities[0]!, ['actor', 'data', 'grade', 'recolor', 'amount'], 0.25);
+    const g = effective(s, o.patch).entities[0]!.actor.data['grade'] as Record<
+      string,
+      Record<string, unknown>
+    >;
+    expect(g['recolor']!['amount']).toBe(0.25);
+    expect(g['recolor']!['dark']).toEqual([0.02, 0.02, 0.08]);
+    expect(g['blackout']).toBe(0);
+  });
+
+  it('a component data path deeper than one key works the same way', () => {
+    const s = scene(withComp());
+    const o = createOverrides();
+    writeOverride(o, 'i1', s.entities[0]!, ['components', 'c1', 'data', 'look', 'deep', 'a'], 3);
+    expect(overrideFields(o)).toEqual([{ id: 'm', fields: ['components.c1.data.look.deep.a'] }]);
+    const d = effective(s, o.patch).entities[0]!.components[0]!.data;
+    expect(d['look']).toEqual({ gain: 1, tint: [1, 1, 1], deep: { a: 3 } });
+  });
+
+  it('values are checked against the authored leaf shape; a path through a leaf is refused', () => {
+    const v = volume();
+    const o = createOverrides();
+    const w = (path: string[], value: unknown) =>
+      writeOverride(o, 'i1', v, ['actor', 'data', ...path] as never, value);
+    expect(() => w(['bloom', 'intensity'], 'x')).toThrow(
+      /bloom\.intensity: must be a finite number/,
+    );
+    expect(() => w(['bloom', 'tint'], [1, 2])).toThrow(/3 finite numbers/);
+    expect(() => w(['bloom', 'intensity', 'x'], 1)).toThrow(/bloom\.intensity is not an object/);
+    expect(() => w(['nothing', 'x'], 1)).toThrow(/nothing is not an object/);
+    expect(() => w(['bloom'], 3)).toThrow(/bloom: must be an object/);
+    expect(() => w(['bloom.intensity'], 3)).toThrow(/dot/);
+    // the actor's validate runs on the merged (nested) data: a binding to another param is refused
+    expect(() => w(['bloom', 'intensity'], { param: 'tonemap.exposure' })).toThrow(/bloom/);
+    expect(o.patch).toEqual({});
+    expect(o.revision).toBe(0);
+  });
+
+  it('a parent write holds every leaf it gives; leaves it leaves out keep their value', () => {
+    const s = scene(volume());
+    const v = s.entities[0]!;
+    const o = createOverrides();
+    writeOverride(o, 'child', v, ['actor', 'data', 'bloom', 'intensity'], 5);
+    writeOverride(o, 'child', v, ['actor', 'data', 'bloom', 'knee'], 0.1);
+    writeOverride(o, 'parent', v, ['actor', 'data', 'bloom'], { intensity: 7, threshold: 2 });
+    expect(overrideFields(o)[0]!.fields).toEqual([
+      'actor.data.bloom.intensity',
+      'actor.data.bloom.knee',
+      'actor.data.bloom.threshold',
+    ]);
+    let b = bloom(effective(s, o.patch).entities[0]!);
+    expect([b['intensity'], b['threshold'], b['knee'], b['spread']]).toEqual([7, 2, 0.1, 0.7]);
+    // the parent writer took over intensity: when the child writer goes, intensity stays 7
+    dropOwnerOverrides(o, 'child');
+    b = bloom(effective(s, o.patch).entities[0]!);
+    expect([b['intensity'], b['threshold'], b['knee']]).toEqual([7, 2, 0.5]);
+    // when the parent writer goes, the whole group is authored again
+    dropOwnerOverrides(o, 'parent');
+    expect(o.patch).toEqual({});
+    // a whole object (the usual `data.bloom = {...data.bloom, intensity}`) = the whole group
+    writeOverride(o, 'parent', v, ['actor', 'data', 'bloom'], { ...bloom(v), intensity: 9 });
+    expect(overrideFields(o)[0]!.fields).toHaveLength(Object.keys(bloom(v)).length);
+    // a child written after the parent: that leaf changes owner, the rest stays the parent's
+    writeOverride(o, 'child', v, ['actor', 'data', 'bloom', 'intensity'], 4);
+    dropOwnerOverrides(o, 'child');
+    b = bloom(effective(s, o.patch).entities[0]!);
+    expect(b['intensity']).toBe(2); // authored again (the parent no longer owns it)
+    expect(b['threshold']).toBe(1); // still the parent's (same value as authored)
+    expect(overrideFields(o)[0]!.fields).not.toContain('actor.data.bloom.intensity');
+    expect(overrideFields(o)[0]!.fields).toContain('actor.data.bloom.threshold');
+  });
+
+  it('a nested {param} binding: a number wins while written, the binding is back when the writer goes', () => {
+    const v: Entity = {
+      ...volume(),
+      actor: {
+        type: POST_PROCESS_ACTOR,
+        data: postProcessData(),
+      },
+    };
+    (v.actor.data['bloom'] as Record<string, unknown>)['intensity'] = { param: 'bloom.intensity' };
+    const s = scene(v);
+    const o = createOverrides();
+    writeOverride(o, 'i1', v, ['actor', 'data', 'bloom', 'intensity'], 3);
+    expect(bloom(effective(s, o.patch).entities[0]!)['intensity']).toBe(3);
+    dropOwnerOverrides(o, 'i1');
+    expect(bloom(effective(s, o.patch).entities[0]!)['intensity']).toEqual({
+      param: 'bloom.intensity',
+    });
+  });
+
+  it('entity / component gone and Stop drop nested fields as before', () => {
+    const s = scene(volume(), withComp());
+    const o = createOverrides();
+    writeOverride(o, 'i1', s.entities[0]!, ['actor', 'data', 'bloom', 'intensity'], 5);
+    writeOverride(o, 'i1', s.entities[1]!, ['components', 'c1', 'data', 'look', 'gain'], 2);
+    pruneOverrides(
+      o,
+      () => true,
+      () => false,
+    );
+    expect(overrideFields(o)).toEqual([{ id: 'v', fields: ['actor.data.bloom.intensity'] }]);
+    expect(o.owners.size).toBe(1);
+    pruneOverrides(o, (id) => id !== 'v');
+    expect(o.patch).toEqual({});
+    expect(o.owners.size).toBe(0);
+    writeOverride(o, 'i1', s.entities[0]!, ['actor', 'data', 'bloom', 'intensity'], 5);
+    clearOverrides(o);
+    expect(o.patch).toEqual({});
+  });
+
+  it('field names and paths convert both ways', () => {
+    expect(overrideFieldOfPath(['actor', 'data', 'bloom', 'intensity'])).toBe(
+      'actor.data.bloom.intensity',
+    );
+    expect(overrideFieldOfPath(['components', 'c1', 'data', 'a', 'b'])).toBe(
+      'components.c1.data.a.b',
+    );
+    expect(overrideFieldOfPath(['transform', 't'])).toBe('transform.t');
+    expect(overrideFieldOfPath(['transform', 't', 0])).toBeNull();
+    expect(overrideFieldOfPath(['actor', 'data'])).toBeNull();
+    expect(overrideFieldOfPath(['components', 0, 'data', 'x'])).toBeNull();
+    expect(overridePathOfField('actor.data.bloom.intensity')).toEqual([
+      'actor',
+      'data',
+      'bloom',
+      'intensity',
+    ]);
+    expect(overridePathOfField('components.c1.data.a.b')).toEqual([
+      'components',
+      'c1',
+      'data',
+      'a',
+      'b',
+    ]);
+    expect(overridePathOfField('transform.r')).toEqual(['transform', 'r']);
+    expect(overridePathOfField('nope.x')).toBeNull();
+  });
+
+  it('a patch read off the port with nested data applies (prototype keys are ignored)', () => {
+    const s = scene(volume());
+    const p = readOverridePatch(
+      JSON.parse('{"v":{"actor":{"data":{"bloom":{"intensity":4,"__proto__":{"x":1}}}}}}'),
+    )!;
+    const e = effective(s, p).entities[0]!;
+    expect(bloom(e)['intensity']).toBe(4);
+    expect(bloom(e)['threshold']).toBe(1);
+    expect(Object.getPrototypeOf(bloom(e))).toBe(Object.prototype);
+    expect(patchFields(p)).toEqual([{ id: 'v', fields: ['actor.data.bloom.intensity'] }]);
   });
 });
