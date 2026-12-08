@@ -15,7 +15,7 @@ Acceptance (per task in `.harness/state/stages.json`; the whole):
 | V601 | scene: accessors (`roleOf`, `primaryDataPath`, `findByPrimary`, rotation read / write); the package's own code onto them (still v5) | done | 0a77ed2..9d1cf17 |
 | V602 | desktop src onto the accessors, no behaviour change (still v5) | done | 6bf2016..5acb271 |
 | V603 | test / e2e scene literals and paths onto builders / helpers (still v5) | done | 3af268b..abc2a30 |
-| V604 | storage v6: actor -> primary component, registry merge, Missing rule, `kind`, `enabled` on every component, migration v5 -> v6 (frozen defaults for v1..v4), schema / file / script types / API docs | todo | |
+| V604 | storage v6: actor -> primary component, registry merge, Missing rule, `kind`, `enabled` on every component, migration v5 -> v6 (frozen defaults for v1..v4), schema / file / script types / API docs | done | 2ba5566..5db4fb8 |
 | V605 | rotation v7, scene side: YXZ degree functions, `localMatrix`, validation / override, migration v6 -> v7, Orbit / Follow, defaults | todo | |
 | V606 | rotation v7, desktop side: inspector (hint removed), gizmo / Pilot / Align to View nearest-triple writes, e2e | todo | |
 
@@ -24,3 +24,4 @@ Acceptance (per task in `.harness/state/stages.json`; the whole):
 - 2026-12-08: V601 done (0a77ed2..9d1cf17): accessors in packages/scene, package code reads through them; check 20/0.
 - 2026-12-08: V602 done (6bf2016..5acb271): desktop reads roles via role-def.ts and the accessors; findByActor / actorData removed; 7 direct actor places left for V604 (listed in the report); check 19/1 (grade A7, known, passed alone).
 - 2026-12-08: V603 done (3af268b..abc2a30): tests build entities / paths / rotations through packages/scene/src/test-builders.ts (e2e imports it by relative path); keepPathOfRow takes the entity; counts unchanged (vitest 3499, e2e 278 listed); check 19/1 (window-split A11, known, passed alone).
+- 2026-12-08: V604 done (2ba5566..5db4fb8): scene v6 (no actor, primary component, kind, enabled on every component, Missing rule, actor paths refused, migration with frozen defaults, schema / script types / F7 docs / CHANGELOG.md created); design-ref baselines for the role sections regenerated (Enabled / Remove rows); check 20/0, e2e 276/276, vitest 3499 -> 3524. A Missing-role entity's transform is now editable (recorded in 0024 A).

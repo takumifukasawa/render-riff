@@ -41,6 +41,7 @@ Status: accepted (2026-12-08; Fable-reviewed, the user answered the Open items a
 - An entity that has no registered primary but has a Missing component (its extension is not loaded) has an unknown role:
   - its icon and label are Missing;
   - adding a primary component to it is refused (remove the Missing one first).
+- The entity itself stays editable (name, parent, transform, other components); only the Missing component's data is locked (V604, as Unity with a missing script).
 - This keeps today's lock on Missing actors (`ops.ts` 191-197) for the case it guards: the extension loads later and the entity would have two roles.
 
 **Kinds (sub-types)**
