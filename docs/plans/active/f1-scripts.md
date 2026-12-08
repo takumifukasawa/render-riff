@@ -1,7 +1,7 @@
 # F1 Scripts
 
 - Started: 2026-12-06
-- State: slice A done 2026-12-07 (pushed); slice B tasks done 2026-12-08 (SB00-SB07, SB03b, SB05b); next: slice B final review, then scene v6 (actor into components) before slice C
+- State: slice A done 2026-12-07 (pushed); slice B tasks done 2026-12-08 (SB00-SB07, SB03b, SB05b); slice B final review done 2026-12-08; next: scene v6 (actor into components) before slice C
 - Related: decisions/0022 (the design), plans/active/stage5-roadmap.md (F1, F2, F5, X1, X2), decisions 0011 #12 (time), 0014 (layers, ops), 0015 (components, extensions, P404 Play / Stop), 0021 (AI API)
 
 ## Goal
@@ -112,6 +112,7 @@ Slice D: spawn (decided after A-C are tried)
 - 2026-12-08: SB05b done (b740449..0b46183): Panic Safe holds only project (non built-in) modules' instances and systems; built-in Orbit / Follow keep running; held instances' override fields are dropped; `scripts.status` read-only in the rr-mcp bridge. Check 19/1: grade A7 + SC04 (known) passed alone.
 - 2026-12-08: SB07 done (b24edf5..50bb0ce, paused and resumed): override fields go below `data.<key>` at any depth for actor and component data alike; a partial object write owns the leaves it gives (other keys keep their values); post volume rows driven / read-only, `scene.apply` refusal and Keep after Stop on nested paths; the post sync reads effective nested values. Check 19/1: grade A7 (known) passed alone. Slice B tasks all done; next: `--full`, final review.
 - 2026-12-08: slice B final review: `--full` pass=24 fail=0 at a9e7ae0 (e2e 276); 4 reviewers (spec 2, concurrency 4, authz 2, completeness 6; no high) + refutation of completeness C3 (correct, low risk: packaged window import of `rr-script:` unverified, no packaged-only code path found). Fix tasks RB01 (main: symlinks in the types writer, trust write failure, serialised type writes, ignored script files diagnosed, folder diagnostics open) and RB02 (output: load timeout / gate release on Stop, `loading` flag, param-bound field restore, docs, tech-debt line for the packaged window import). Decided (orchestrator's recommendation, user said continue): trust per project path; param restore on writer gone (0022 C / E). VFX burst API moved to slice C (SC04b).
+- 2026-12-08: RB01 done (52a4b3e..f103276): types writer never writes through symlinks (refuses a symlinked `.render-riff` / `types`), one queue for type writes, a failed trust save still settles `scripts:begin`, non-`.ts` script files and files past the limit are named in the Console, Console Open only on `.ts` and open failures shown. RB02 done (577612d..bb31e28): script loads time out (`scripts:begin`, and each import after 15 s: that file becomes a diagnostic, the others load), `loading` stays on while a load is queued, Stop opens the Play gate, a `{param}` field written by a script gives the live param back when the writer goes during Play (Stop restarts the output, so params are at their defaults anyway), docs fixed, tech-debt line for the packaged window import. Slice B done.
 
 ## Open questions
 
