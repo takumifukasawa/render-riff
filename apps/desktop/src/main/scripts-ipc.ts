@@ -322,7 +322,11 @@ function createSafety(
     sendEditor(CHANNELS.scriptsTrustAsk, ask);
     return done;
   };
-  guardedHandle(ipcMain, CHANNELS.scriptsTrustPending, () => pending?.ask ?? null, ['editor']);
+  // RB02: the output asks too (a begin waiting for the prompt is not timed out)
+  guardedHandle(ipcMain, CHANNELS.scriptsTrustPending, () => pending?.ask ?? null, [
+    'editor',
+    'output',
+  ]);
   guardedHandle(
     ipcMain,
     CHANNELS.scriptsTrustAnswer,

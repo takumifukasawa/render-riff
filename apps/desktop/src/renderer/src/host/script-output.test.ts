@@ -462,6 +462,24 @@ describe('SB02 project script loads', () => {
     expect(t.calls).toEqual(['update']);
   });
 
+  it('RB02: Stop opens the gate while a load is still pending; the next Play waits for its own load', async () => {
+    const t = gated();
+    t.out.setPlaying(true);
+    await Promise.resolve();
+    expect(t.out.loading()).toBe(true); // the load never settles
+    t.out.setPlaying(false);
+    expect(t.out.loading()).toBe(false); // back to not playing
+    t.out.setPlaying(true);
+    expect(t.out.loading()).toBe(true);
+    await Promise.resolve();
+    expect(t.reloads).toEqual([1, 2]);
+    t.finish(); // the second load settles (the first stays pending)
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.out.loading()).toBe(false);
+    t.frame();
+    expect(t.calls).toEqual(['update']);
+  });
+
   it('Restart in Edit and Stop do not load', async () => {
     const t = gated();
     t.out.restart();

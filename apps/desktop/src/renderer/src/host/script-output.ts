@@ -95,7 +95,7 @@ export type ScriptOutput = {
   held(): boolean;
   /** SB05: the runner runs the project's scripts now (playing, not stopped by Panic Safe). */
   running(): boolean;
-  /** SB02: a Play / Restart load is pending (the runner waits for it). */
+  /** SB02: a Play / Restart load is pending (the runner waits for it). RB02: Stop clears it. */
   loading(): boolean;
   status(): ScriptRunnerStatus;
   /** SA04: `m` with its authored scene replaced by the effective one (same object while unchanged). */
@@ -320,6 +320,12 @@ export function createScriptOutput(d: ScriptOutputDeps): ScriptOutput {
       if (p && !runner.playing) {
         if (press) release();
         requestReload(press ? 'play' : 'resume'); // SB02: Play runs what is saved now
+      }
+      if (!p && gated) {
+        // RB02: Stop does not wait for a pending load (it may never settle before it times out):
+        // the gate opens, and that load no longer opens it (the next Play waits for its own)
+        gated = false;
+        loadToken++;
       }
       setPlayingScriptRunner(runner, p);
       sendAll();

@@ -180,3 +180,79 @@ describe('locateScriptError', () => {
     expect(locateScriptError(loader, 'str')).toBeNull();
   });
 });
+
+describe('RB02: a load that never settles times out', () => {
+  const never = <T>() => new Promise<T>(() => {});
+
+  it('a file whose top-level code never finishes is a diagnostic for that file; the others load', async () => {
+    const registry = createBuiltinModuleRegistry();
+    const loader = createScriptLoader({
+      registry,
+      global: {},
+      loadTimeoutMs: 20,
+      api: {
+        begin: () =>
+          Promise.resolve({
+            gen: 1,
+            files: ['scripts/a.ts', 'scripts/b.ts'],
+            edits: {},
+            diagnostics: [],
+          }),
+      },
+      importUrl: (url) => (url.includes('a.ts') ? never() : Promise.resolve({ Spin: spin })),
+    });
+    const load = await loadScripts(loader);
+    expect(load.components.map((c) => c.file)).toEqual(['scripts/b.ts']);
+    expect(load.diagnostics).toEqual([
+      {
+        file: 'scripts/a.ts',
+        line: null,
+        col: null,
+        message: expect.stringContaining('did not finish within'),
+      },
+    ]);
+  });
+
+  it('a scripts:begin main never answers rejects (the load fails with a diagnostic upstream)', async () => {
+    const loader = createScriptLoader({
+      registry: createBuiltinModuleRegistry(),
+      global: {},
+      loadTimeoutMs: 20,
+      api: { begin: () => never() },
+    });
+    await expect(loadScripts(loader)).rejects.toThrow(/scripts:begin.*within/);
+  });
+
+  it('the trust prompt is not a hang: begin waits while main says it is asking', async () => {
+    let asking = true;
+    let answer: ((b: ScriptsBegin) => void) | null = null;
+    const loader = createScriptLoader({
+      registry: createBuiltinModuleRegistry(),
+      global: {},
+      loadTimeoutMs: 10,
+      api: {
+        begin: () => new Promise<ScriptsBegin>((r) => (answer = r)),
+        trustAsking: () => Promise.resolve(asking),
+      },
+    });
+    const run = loadScripts(loader);
+    await new Promise((r) => setTimeout(r, 50)); // several timeouts' worth
+    asking = false;
+    answer!({ gen: 2, files: [], edits: {}, diagnostics: [] });
+    await expect(run).resolves.toMatchObject({ gen: 2 });
+  });
+
+  it('a begin still pending once the prompt is answered times out', async () => {
+    let asking = true;
+    const loader = createScriptLoader({
+      registry: createBuiltinModuleRegistry(),
+      global: {},
+      loadTimeoutMs: 10,
+      api: { begin: () => never(), trustAsking: () => Promise.resolve(asking) },
+    });
+    const run = loadScripts(loader);
+    await new Promise((r) => setTimeout(r, 30));
+    asking = false;
+    await expect(run).rejects.toThrow(/scripts:begin/);
+  });
+});

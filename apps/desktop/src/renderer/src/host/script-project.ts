@@ -9,7 +9,9 @@
  * - A save in Edit (and the first load at start, and Stop after a save during Play) re-imports for
  *   the props schema only: top-level code runs, no lifecycle runs (the runner is not playing).
  *
- * Loads run one after another; asking again while one is waiting gives that one.
+ * Loads run one after another; asking again while one is waiting gives that one. RB02: `loading`
+ * stays on until the last queued load ends (the watchdog's `live` and the editor's repair, which
+ * waits for `!loading`, see one run). A load that never settles times out (script-loader.ts).
  *
  * Plain data + functions.
  */
@@ -115,12 +117,14 @@ async function runLoad(p: ScriptProject): Promise<void> {
       // main sends a note once, with one generation: keep it for an editor that links later
       notes: [...new Set([...(p.state.notes ?? []), ...load.notes])],
       changed: p.savedDuringLoad && p.deps.playing(),
+      // RB02: another load is queued: still loading
+      loading: p.waiting !== null,
     });
   } catch (e) {
     const message = `could not load the project scripts: ${e instanceof Error ? e.message : String(e)}`;
     log('error', `[scripts] ${message}`);
     emitState(p, {
-      loading: false,
+      loading: p.waiting !== null,
       diagnostics: [{ file: 'scripts', line: null, col: null, message }],
     });
   }

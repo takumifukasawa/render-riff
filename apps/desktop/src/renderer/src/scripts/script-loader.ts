@@ -13,6 +13,12 @@
  * defined twice or taken by another module. A file that failed adds no components; the others
  * load.
  *
+ * RB02: nothing waits for ever. `scripts.begin` and each file's `import()` get
+ * `SCRIPT_LOAD_TIMEOUT_MS`: a file whose top-level code never finishes (a top-level await that
+ * never settles) is a diagnostic for that file (its pending import is abandoned, the others load);
+ * a begin main never answers rejects the load. The trust prompt is not a hang: while main says it
+ * is asking (`trustAsking`), the begin timeout starts again.
+ *
  * Plain data + functions.
  */
 import {
@@ -36,6 +42,9 @@ import {
 import type { ScriptLoadPurpose } from '../../../shared/script-safety';
 import { installScriptApi, PROJECT_MODULE, scriptApiOf, scriptModulesInfo } from './script-api';
 
+/** RB02: how long `scripts.begin` (apart from the trust prompt) and each file's import may take. */
+export const SCRIPT_LOAD_TIMEOUT_MS = 15_000;
+
 /** Edit tables kept for mapping stacks (the running generation and a few before it). */
 export const KEPT_EDIT_TABLES = 4;
 
@@ -56,12 +65,14 @@ export type ScriptLoad = {
 };
 
 export type ScriptLoaderDeps = {
-  api: Pick<ScriptsApi, 'begin'>;
+  api: Pick<ScriptsApi, 'begin' | 'trustAsking'>;
   registry: ModuleRegistry;
   /** Default: `import()`. */
   importUrl?: (url: string) => Promise<Record<string, unknown>>;
   /** Default: `globalThis` (where the API objects go). */
   global?: object;
+  /** RB02: default `SCRIPT_LOAD_TIMEOUT_MS`. */
+  loadTimeoutMs?: number;
 };
 
 export type ScriptLoader = {
@@ -82,6 +93,49 @@ const sameDiagnostic = (a: ScriptDiagnostic, b: ScriptDiagnostic): boolean =>
 
 function pushOnce(list: ScriptDiagnostic[], d: ScriptDiagnostic): void {
   if (!list.some((x) => sameDiagnostic(x, d))) list.push(d);
+}
+
+const TIMED_OUT = Symbol('timed out');
+
+/**
+ * RB02: `p`, or `TIMED_OUT` after `ms`. When the time is up `extend` is asked (answered within
+ * `ms` too); true starts the time again (the trust prompt is open).
+ */
+function settleWithin<T>(
+  p: Promise<T>,
+  ms: number,
+  extend?: () => Promise<boolean>,
+): Promise<T | typeof TIMED_OUT> {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (f: () => void) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      f();
+    };
+    const arm = () => {
+      timer = setTimeout(() => {
+        if (done) return;
+        if (!extend) return finish(() => resolve(TIMED_OUT));
+        const answer = Promise.race([
+          extend().catch(() => false),
+          new Promise<boolean>((r) => setTimeout(() => r(false), ms)),
+        ]);
+        void answer.then((more) => {
+          if (done) return;
+          if (more) arm();
+          else finish(() => resolve(TIMED_OUT));
+        });
+      }, ms);
+    };
+    arm();
+    p.then(
+      (v) => finish(() => resolve(v)),
+      (e: unknown) => finish(() => reject(e)),
+    );
+  });
 }
 
 /** The problem an `import()` of `file` rejected with, as a diagnostic. */
@@ -114,7 +168,15 @@ export async function loadScripts(
   const { registry } = l.deps;
   const api = scriptApiOf(registry);
   installScriptApi(api, l.deps.global);
-  const begin = await l.deps.api.begin(scriptModulesInfo(registry, api), purpose);
+  const ms = l.deps.loadTimeoutMs ?? SCRIPT_LOAD_TIMEOUT_MS;
+  const trustAsking = l.deps.api.trustAsking?.bind(l.deps.api);
+  const begin = await settleWithin(
+    l.deps.api.begin(scriptModulesInfo(registry, api), purpose),
+    ms,
+    trustAsking,
+  );
+  if (begin === TIMED_OUT)
+    throw new Error(`main did not answer scripts:begin within ${ms / 1000} s`);
   l.edits.set(begin.gen, begin.edits);
   for (const g of [...l.edits.keys()].sort((a, b) => a - b).slice(0, -KEPT_EDIT_TABLES))
     l.edits.delete(g);
@@ -124,11 +186,20 @@ export async function loadScripts(
   const found: LoadedComponent[] = [];
   // one at a time, in path order: a file's top-level code runs in a stable order
   for (const file of begin.files) {
-    let mod: Record<string, unknown>;
+    let mod: Record<string, unknown> | typeof TIMED_OUT;
     try {
-      mod = await importUrl(scriptUrl(begin.gen, file));
+      mod = await settleWithin(importUrl(scriptUrl(begin.gen, file)), ms);
     } catch (e) {
       pushOnce(diagnostics, importDiagnostic(l, file, e));
+      continue;
+    }
+    if (mod === TIMED_OUT) {
+      pushOnce(diagnostics, {
+        file,
+        line: null,
+        col: null,
+        message: `${file}: its top-level code did not finish within ${ms / 1000} s (a top-level await that never settles?): skipped`,
+      });
       continue;
     }
     for (const [exportName, v] of Object.entries(mod))

@@ -376,6 +376,11 @@ export interface ScriptsApi {
   begin(modules: ScriptModulesInfo, purpose?: ScriptLoadPurpose): Promise<ScriptsBegin>;
   /** SB05: the watchdog's heartbeat (every second; `live` = project scripts may be running). */
   heartbeat(live: boolean): void;
+  /**
+   * RB02: main is showing the trust prompt now (a `begin` waiting for it is not a hang: its
+   * timeout starts again). Absent / rejected = not asking.
+   */
+  trustAsking?(): Promise<boolean>;
   /** A file under `<project>/scripts` changed (debounced). Returns unsubscribe. */
   onChanged(cb: () => void): () => void;
 }

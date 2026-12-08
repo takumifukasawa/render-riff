@@ -216,3 +216,131 @@ describe('SB05: load purpose and liveness', () => {
     expect(scriptProjectLive(p, true)).toBe(false); // no project code
   });
 });
+
+describe('RB02: a load that never settles does not wedge the queue', () => {
+  it('a top-level await that never settles times out; the queued Play / Restart / Edit save loads', async () => {
+    const registry = createBuiltinModuleRegistry();
+    const events: ScriptsStateEvent[] = [];
+    const logged: string[] = [];
+    let hang = true;
+    let gen = 0;
+    const p = createScriptProject({
+      loader: createScriptLoader({
+        registry,
+        global: {},
+        loadTimeoutMs: 20,
+        api: {
+          begin: () =>
+            Promise.resolve<ScriptsBegin>({
+              gen: ++gen,
+              files: ['scripts/a.ts'],
+              edits: {},
+              diagnostics: [],
+            }),
+        },
+        importUrl: () =>
+          hang
+            ? new Promise(() => {})
+            : Promise.resolve({ Spin: defineComponent({ id: 'spin', props: {} }) }),
+      }),
+      registry,
+      playing: () => false,
+      emit: (e) => events.push(e),
+      log: (_l, line) => logged.push(line),
+    });
+    const first = reloadScriptProject(p, 'play'); // Play: a.ts hangs at load
+    await new Promise((r) => setTimeout(r, 0)); // the load has started (its import pending)
+    hang = false; // the user fixes the file
+    const restart = reloadScriptProject(p, 'play'); // Restart: queued behind it
+    await first;
+    expect(logged.join('\n')).toMatch(/scripts\/a\.ts.*did not finish within/);
+    expect(events.find((e) => e.generation === 1)?.diagnostics).toEqual([
+      expect.objectContaining({ file: 'scripts/a.ts' }),
+    ]);
+    await restart;
+    expect(p.state).toMatchObject({ generation: 2, loading: false, diagnostics: [] });
+    expect(activeComponentDefinitions(registry).map((c) => c.id)).toContain('spin');
+    // an Edit save loads too
+    noteScriptsChanged(p);
+    await p.queue;
+    expect(p.state.generation).toBe(3);
+  });
+
+  it('a scripts:begin main never answers fails the load with a diagnostic; the next load runs', async () => {
+    const registry = createBuiltinModuleRegistry();
+    let answer = false;
+    let gen = 0;
+    const p = createScriptProject({
+      loader: createScriptLoader({
+        registry,
+        global: {},
+        loadTimeoutMs: 20,
+        api: {
+          begin: () =>
+            answer
+              ? Promise.resolve<ScriptsBegin>({ gen: ++gen, files: [], edits: {}, diagnostics: [] })
+              : new Promise(() => {}),
+        },
+      }),
+      registry,
+      playing: () => false,
+      emit: () => {},
+      log: () => {},
+    });
+    await reloadScriptProject(p, 'play');
+    expect(p.state).toMatchObject({
+      loading: false,
+      diagnostics: [{ file: 'scripts', message: expect.stringContaining('scripts:begin') }],
+    });
+    answer = true;
+    await reloadScriptProject(p, 'play');
+    expect(p.state).toMatchObject({ generation: 1, diagnostics: [] });
+  });
+});
+
+describe('RB02: `loading` stays on while another load is queued', () => {
+  it('only the last load of a run turns loading off: live stays true, no loading:false in between', async () => {
+    const { p, events } = setup();
+    const first = reloadScriptProject(p);
+    await Promise.resolve(); // the first load has started
+    const second = reloadScriptProject(p, 'play'); // queued behind it
+    expect(first).not.toBe(second);
+    await first;
+    expect(p.state.loading).toBe(true);
+    expect(scriptProjectLive(p, false)).toBe(true); // the heartbeat says live
+    await second;
+    expect(p.state.loading).toBe(false);
+    // the editor (repair runs on !loading) saw loading:false only at the end
+    const offs = events.map((e, i) => (e.loading ? -1 : i)).filter((i) => i >= 0);
+    expect(offs).toEqual([events.length - 1]);
+  });
+
+  it('a failing load with another queued keeps loading on too', async () => {
+    const registry = createBuiltinModuleRegistry();
+    let n = 0;
+    const p = createScriptProject({
+      loader: createScriptLoader({
+        registry,
+        global: {},
+        api: {
+          begin: () =>
+            ++n === 1
+              ? Promise.reject(new Error('no main'))
+              : Promise.resolve<ScriptsBegin>({ gen: n, files: [], edits: {}, diagnostics: [] }),
+        },
+      }),
+      registry,
+      playing: () => false,
+      emit: () => {},
+      log: () => {},
+    });
+    const first = reloadScriptProject(p);
+    await Promise.resolve(); // the first load has started
+    const second = reloadScriptProject(p);
+    expect(first).not.toBe(second);
+    await first;
+    expect(p.state.loading).toBe(true);
+    await second;
+    expect(p.state.loading).toBe(false);
+  });
+});

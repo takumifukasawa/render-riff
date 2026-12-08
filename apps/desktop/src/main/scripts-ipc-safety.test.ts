@@ -114,6 +114,8 @@ describe('SB05 trust prompt', () => {
     expect(toEditor).toHaveLength(1);
     // an editor that loads late finds it
     expect(await invoke(CHANNELS.scriptsTrustPending, editorSender)).toEqual(ask);
+    // RB02: the output may ask whether the prompt is open (its begin timeout waits for it)
+    expect(await invoke(CHANNELS.scriptsTrustPending, outputSender)).toEqual(ask);
     // the output window cannot answer
     expect(() =>
       invoke(CHANNELS.scriptsTrustAnswer, outputSender, {
