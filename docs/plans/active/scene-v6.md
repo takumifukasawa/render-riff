@@ -12,7 +12,7 @@ Acceptance (per task in `.harness/state/stages.json`; the whole):
 
 | id | title | status | commit |
 |---|---|---|---|
-| V601 | scene: accessors (`roleOf`, `primaryDataPath`, `findByPrimary`, rotation read / write); the package's own code onto them (still v5) | todo | |
+| V601 | scene: accessors (`roleOf`, `primaryDataPath`, `findByPrimary`, rotation read / write); the package's own code onto them (still v5) | done | 0a77ed2..9d1cf17 |
 | V602 | desktop src onto the accessors, no behaviour change (still v5) | todo | |
 | V603 | test / e2e scene literals and paths onto builders / helpers (still v5) | todo | |
 | V604 | storage v6: actor -> primary component, registry merge, Missing rule, `kind`, `enabled` on every component, migration v5 -> v6 (frozen defaults for v1..v4), schema / file / script types / API docs | todo | |
@@ -21,3 +21,4 @@ Acceptance (per task in `.harness/state/stages.json`; the whole):
 
 ## Progress log
 - 2026-12-08: decision 0024 accepted (Fable review; user: YXZ = Z, X, Y applied, right-handed signs, `enabled` on every component, primary add / remove in the inspector).
+- 2026-12-08: V601 done (0a77ed2..9d1cf17): accessors in packages/scene, package code reads through them; check 20/0.
