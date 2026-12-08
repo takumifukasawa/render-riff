@@ -16,8 +16,19 @@ import {
   IPHONE_CAMERA_ACTOR,
   type Entity,
   type Scene,
+  type JsonObject,
 } from './index';
+import {
+  roleDataOf,
+  rolePathOf,
+  roleSpec,
+  roleSpecOf,
+  roleTypeOf,
+  rot,
+  testEntity,
+} from './test-builders';
 
+// raw v5 shape on purpose: these tests feed the actor field malformed values
 const ent = (actor: Record<string, unknown>): Entity =>
   ({
     id: 'a',
@@ -40,21 +51,20 @@ describe('default scene (SC02, A401 actors)', () => {
       DEFAULT_ENTITY_IDS.mainCamera, // C402: no Orbit Camera actor
       DEFAULT_ENTITY_IDS.postProcess, // P401
     ]);
-    expect(s.entities[2]!.actor).toMatchObject({ type: 'light', sub: 'directional' });
-    expect(s.entities[0]!.actor).toEqual({
-      type: 'particles',
-      data: { lane: FREE_PARTICLES_LANE, enabled: true },
-    });
-    expect(s.entities[1]!.actor).toEqual({ type: 'grid', data: { enabled: true } });
+    expect(roleSpecOf(s.entities[2]!)).toMatchObject({ type: 'light', sub: 'directional' });
+    expect(roleSpecOf(s.entities[0]!)).toEqual(
+      roleSpec('particles', undefined, { lane: FREE_PARTICLES_LANE, enabled: true }),
+    );
+    expect(roleSpecOf(s.entities[1]!)).toEqual(roleSpec('grid', undefined, { enabled: true }));
     // S401: nothing of the iPhone extension (ids or types) in the core's default scene
     for (const e of s.entities) {
-      expect(e.actor.type).not.toBe(IPHONE_SOURCE_ACTOR);
-      expect(e.actor.type).not.toBe(IPHONE_CAMERA_ACTOR);
+      expect(roleTypeOf(e)).not.toBe(IPHONE_SOURCE_ACTOR);
+      expect(roleTypeOf(e)).not.toBe(IPHONE_CAMERA_ACTOR);
     }
     expect(JSON.stringify(s)).not.toContain('iphone');
     // C402: Live empty (the Main Camera's own view), an Orbit on the Main Camera itself
     const main = s.entities.find((e) => e.id === DEFAULT_ENTITY_IDS.mainCamera)!;
-    expect(main.actor.data['live']).toBeNull();
+    expect(roleDataOf(main)['live']).toBeNull();
     expect(findComponent(main, 'orbit')?.data).toEqual({
       target: null,
       distance: { param: 'camera.orbitDistance' },
@@ -63,34 +73,34 @@ describe('default scene (SC02, A401 actors)', () => {
       lag: 0,
     });
     // fresh copies: editing one never changes the next
-    s.entities[1]!.actor.data['enabled'] = false;
-    expect(defaultScene().entities[1]!.actor.data['enabled']).toBe(true);
+    roleDataOf(s.entities[1]!)['enabled'] = false;
+    expect(roleDataOf(defaultScene().entities[1]!)['enabled']).toBe(true);
   });
 });
 
 describe('actor data validation (SC02 fields, A401)', () => {
   it('accepts grid / particles with and without enabled', () => {
     for (const a of [
-      { type: 'grid', data: { enabled: true } },
-      { type: 'grid', data: { enabled: false } },
-      { type: 'particles', data: { lane: 'pointcloud' } },
-      { type: 'particles', data: { lane: 'free-particles', enabled: false } },
-      { type: 'empty', data: {} },
-      { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
+      roleSpec('grid', undefined, { enabled: true }),
+      roleSpec('grid', undefined, { enabled: false }),
+      roleSpec('particles', undefined, { lane: 'pointcloud' }),
+      roleSpec('particles', undefined, { lane: 'free-particles', enabled: false }),
+      roleSpec('empty', undefined, {}),
+      roleSpec('mesh', 'cube', { color: [1, 1, 1] }),
     ])
       expect(validateScene(scene(ent(a))).ok, JSON.stringify(a)).toBe(true);
   });
 
   it('refuses bad fields / sub-types with a message naming them', () => {
     const cases: [Record<string, unknown>, RegExp][] = [
-      [{ type: 'grid', data: {} }, /grid\.enabled/],
-      [{ type: 'grid', data: { enabled: 1 } }, /grid\.enabled/],
-      [{ type: 'particles', data: { lane: '' } }, /particles\.lane/],
-      [{ type: 'particles', data: { lane: 3 } }, /particles\.lane/],
-      [{ type: 'particles', data: { lane: 'x', enabled: null } }, /particles\.enabled/],
-      [{ type: 'mesh', data: { color: [1, 1, 1] } }, /mesh sub-type/],
-      [{ type: 'mesh', sub: 'cone', data: { color: [1, 1, 1] } }, /mesh sub-type/],
-      [{ type: 'grid', sub: 'x', data: { enabled: true } }, /no sub-types/],
+      [roleSpec('grid', undefined, {}), /grid\.enabled/],
+      [roleSpec('grid', undefined, { enabled: 1 }), /grid\.enabled/],
+      [roleSpec('particles', undefined, { lane: '' }), /particles\.lane/],
+      [roleSpec('particles', undefined, { lane: 3 }), /particles\.lane/],
+      [roleSpec('particles', undefined, { lane: 'x', enabled: null }), /particles\.enabled/],
+      [roleSpec('mesh', undefined, { color: [1, 1, 1] }), /mesh sub-type/],
+      [roleSpec('mesh', 'cone', { color: [1, 1, 1] }), /mesh sub-type/],
+      [roleSpec('grid', 'x', { enabled: true }), /no sub-types/],
       [{ type: 'grid' }, /actor\.data/],
       [{ type: '', data: {} }, /actor\.type/],
       [{ type: 'grid', data: { enabled: true }, extra: 1 }, /unknown actor key/],
@@ -108,17 +118,17 @@ describe('actor data validation (SC02 fields, A401)', () => {
       applySceneOp(s, {
         op: 'set',
         id: DEFAULT_ENTITY_IDS.grid,
-        path: ['actor', 'data', 'enabled'],
+        path: rolePathOf('grid', 'enabled'),
         value: 'off',
       }),
     ).toThrow(SceneOpError);
     const r = applySceneOp(s, {
       op: 'set',
       id: DEFAULT_ENTITY_IDS.grid,
-      path: ['actor', 'data', 'enabled'],
+      path: rolePathOf('grid', 'enabled'),
       value: false,
     });
-    expect(r.scene.entities[1]!.actor.data['enabled']).toBe(false);
+    expect(roleDataOf(r.scene.entities[1]!)['enabled']).toBe(false);
   });
 
   it('componentEnabled: on unless enabled is false', () => {
@@ -136,14 +146,15 @@ describe('default light (T414)', () => {
       const s: Scene = {
         version: 5,
         entities: [
-          {
+          testEntity({
             id: 'l',
             name: 'l',
             parent: null,
             transform: { t: [0, 0, 0], r: q, s: [1, 1, 1] },
-            actor: { type: 'empty', data: {} },
+            role: 'empty',
+            data: {},
             components: [],
-          },
+          }),
         ],
       };
       const m = worldMatrices(s).get('l')!;
@@ -157,19 +168,21 @@ describe('light castShadows (T415)', () => {
   const withLight = (light: unknown): unknown => ({
     version: 5,
     entities: [
-      {
+      testEntity({
         id: 'l',
         name: 'l',
         parent: null,
-        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-        actor: { type: 'light', sub: 'directional', data: light },
+        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+        role: 'light',
+        sub: 'directional',
+        data: light as JsonObject,
         components: [],
-      },
+      }),
     ],
   });
   it('the default sun casts shadows', () => {
     const sun = defaultScene().entities.find((e) => e.id === DEFAULT_ENTITY_IDS.sun)!;
-    expect(sun.actor.data['castShadows']).toBe(true);
+    expect(roleDataOf(sun)['castShadows']).toBe(true);
   });
   it('castShadows is optional and must be a boolean', () => {
     const base = { color: [1, 1, 1], intensity: 1 };
@@ -185,14 +198,15 @@ describe('sdf actor (T416)', () => {
   const withSdf = (sdf: unknown): unknown => ({
     version: 5,
     entities: [
-      {
+      testEntity({
         id: 's',
         name: 's',
         parent: null,
-        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-        actor: { type: 'sdf', data: sdf },
+        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+        role: 'sdf',
+        data: sdf as JsonObject,
         components: [],
-      },
+      }),
     ],
   });
   const base = { map: 'sphere.glsl', size: [0.5, 0.5, 0.5], color: [1, 1, 1] };

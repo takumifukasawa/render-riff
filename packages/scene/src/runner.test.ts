@@ -31,15 +31,18 @@ import {
   type ScriptErrorReport,
   type SystemDef,
 } from './index';
+import { roleDataOf, rolePathOf, roleSpec, rot, testEntity, withRole } from './test-builders';
 
-const ent = (id: string, components: SceneEntity['components'] = []): SceneEntity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'empty', data: {} },
-  components,
-});
+const ent = (id: string, components: SceneEntity['components'] = []): SceneEntity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'empty',
+    data: {},
+    components,
+  });
 const scene = (...entities: SceneEntity[]): Scene => ({ version: 5, entities });
 const frame = (o: Partial<RunnerFrame> = {}): RunnerFrame => ({
   time: 0,
@@ -475,7 +478,7 @@ describe('script runner: writes go to the override patch (SA04)', () => {
               {
                 stage: 'lateUpdate',
                 order: 'after',
-                run: (ctx) => ctx.write('sys-target', ['actor', 'data', 'color'], [0, 1, 0]),
+                run: (ctx) => ctx.write('sys-target', rolePathOf('mesh', 'color'), [0, 1, 0]),
               },
             ]
           : [],
@@ -486,10 +489,8 @@ describe('script runner: writes go to the override patch (SA04)', () => {
     return { runner, errors, seen };
   }
   const mover = (id = 'm', data: Record<string, unknown> = {}) => ({ id, type: 'mover', data });
-  const meshEnt = (id: string, components: SceneEntity['components'] = []): SceneEntity => ({
-    ...ent(id, components),
-    actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
-  });
+  const meshEnt = (id: string, components: SceneEntity['components'] = []): SceneEntity =>
+    withRole(ent(id, components), roleSpec('mesh', 'cube', { color: [1, 1, 1] }));
 
   it('a write never touches the authored scene; effective() shows it; the next frame reads it', () => {
     const { runner, seen } = moverSetup();
@@ -513,7 +514,7 @@ describe('script runner: writes go to the override patch (SA04)', () => {
     execScriptRunner(runner, scene(ent('a', [mover()])), frame());
     const dragged = scene({
       ...ent('a', [mover()]),
-      transform: { t: [3, 3, 3], r: [0, 0, 0, 1], s: [2, 2, 2] },
+      transform: { t: [3, 3, 3], r: rot(), s: [2, 2, 2] },
     });
     execScriptRunner(runner, dragged, frame());
     const e = effectiveScriptRunner(runner, dragged).entities[0]!;
@@ -553,7 +554,7 @@ describe('script runner: writes go to the override patch (SA04)', () => {
     execScriptRunner(runner, s, frame());
     const e = effectiveScriptRunner(runner, s);
     expect(e.entities[0]!.transform.t).toEqual([2, 0, 0]);
-    expect(e.entities[1]!.actor.data['color']).toEqual([0, 1, 0]);
+    expect(roleDataOf(e.entities[1])['color']).toEqual([0, 1, 0]);
   });
 
   it('a refused write is an exception of the hook (that instance turns off, nothing written)', () => {
@@ -810,7 +811,7 @@ describe('script runner: access API (SA05)', () => {
       me.transform.t = [1, 2, 3];
       seen.push([...me.transform.t]);
       const k = ctx.findEntity('k1')!;
-      k.transform = { t: [0, 1, 0], r: [0, 0, 0, 1], s: [2, 2, 2] };
+      k.transform = { t: [0, 1, 0], r: rot(), s: [2, 2, 2] };
       ctx.getComponent('s', Spin)!.entity.actor.data['color'] = [0, 1, 0];
       seen.push(
         ctx.findEntity('s')!.actor.data['color'],
@@ -824,14 +825,14 @@ describe('script runner: access API (SA05)', () => {
       }).toThrow();
     };
     const s = world();
-    s.entities[1]!.actor = { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } };
+    s.entities[1] = withRole(s.entities[1]!, roleSpec('mesh', 'cube', { color: [1, 1, 1] }));
     execScriptRunner(runner, s, frame());
     expect(errors).toEqual([]);
     expect(seen).toEqual([[1, 2, 3], [0, 1, 0], ['color'], [0, 0, 0]]);
     const e = effectiveScriptRunner(runner, s).entities;
     expect(e[0]!.transform.t).toEqual([1, 2, 3]);
     expect(e[2]!.transform.s).toEqual([2, 2, 2]);
-    expect(e[1]!.actor.data['color']).toEqual([0, 1, 0]);
+    expect(roleDataOf(e[1])['color']).toEqual([0, 1, 0]);
     // the authored scene is untouched
     expect(s.entities[0]!.transform.t).toEqual([0, 0, 0]);
     expect(overrideFields(runner.overrides)).toEqual([
@@ -894,10 +895,13 @@ describe('script runner: access API (SA05)', () => {
       }).toThrow();
     };
     const s = world();
-    s.entities[1]!.actor = {
-      type: 'empty',
-      data: { look: { gain: 1, tint: [1, 1, 1], deep: { a: 0 } } },
-    };
+    s.entities[1] = withRole(
+      s.entities[1]!,
+      roleSpec('mesh', 'cube', {
+        color: [1, 1, 1],
+        look: { gain: 1, tint: [1, 1, 1], deep: { a: 0 } },
+      }),
+    );
     s.entities[1]!.components.push({
       id: 'n',
       type: 'nested',
@@ -907,7 +911,7 @@ describe('script runner: access API (SA05)', () => {
     expect(errors).toEqual([]);
     expect(seen).toEqual([1, ['gain', 'tint', 'deep'], true, 4, 4, 3, 'x']);
     const e = effectiveScriptRunner(runner, s).entities[1]!;
-    expect(e.actor.data['look']).toEqual({ gain: 4, tint: [0, 1, 0], deep: { a: 7 } });
+    expect(roleDataOf(e)['look']).toEqual({ gain: 4, tint: [0, 1, 0], deep: { a: 7 } });
     expect(e.components.find((c) => c.id === 'n')!.data).toEqual({ cfg: { size: 3, name: 'x' } });
     expect(overrideFields(runner.overrides)).toEqual([
       {

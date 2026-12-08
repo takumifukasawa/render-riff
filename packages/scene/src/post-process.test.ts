@@ -27,21 +27,30 @@ import {
   type Entity,
   type Scene,
 } from './index';
+import {
+  roleDataOf,
+  rolePathOf,
+  roleSpec,
+  roleTypeOf,
+  rot,
+  testEntity,
+  withRole,
+} from './test-builders';
 
 const r = createCoreRegistry();
 
-const vol = (id: string, data: object = {}, parent: string | null = null): Entity => ({
-  id,
-  name: id,
-  parent,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: POST_PROCESS_ACTOR, data: { ...postProcessData(), ...data } },
-  components: [],
-});
-const empty = (id: string, parent: string | null = null): Entity => ({
-  ...vol(id, {}, parent),
-  actor: { type: 'empty', data: {} },
-});
+const vol = (id: string, data: object = {}, parent: string | null = null): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: POST_PROCESS_ACTOR,
+    data: { ...postProcessData(), ...data },
+    components: [],
+  });
+const empty = (id: string, parent: string | null = null): Entity =>
+  withRole(vol(id, {}, parent), roleSpec('empty', undefined, {}));
 const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 
 /** The default scene as P401 found it (scene version 3: no volume). */
@@ -49,7 +58,7 @@ function defaultSceneV3(): Record<string, unknown> {
   const s = defaultScene();
   return {
     version: 3,
-    entities: s.entities.filter((e) => e.actor.type !== POST_PROCESS_ACTOR),
+    entities: s.entities.filter((e) => roleTypeOf(e) !== POST_PROCESS_ACTOR),
   };
 }
 
@@ -69,8 +78,8 @@ describe('Post Process Volume type (P401)', () => {
     expect(postVolumeValues(e).values).toEqual(
       Object.fromEntries(POST_PROCESS_FIELDS.map((f) => [f.id, f.default])),
     );
-    expect(postFieldRaw(e.actor.data, 'grade.lut.path')).toBe('');
-    expect(e.actor.data['enabled']).toBe(true);
+    expect(postFieldRaw(roleDataOf(e), 'grade.lut.path')).toBe('');
+    expect(roleDataOf(e)['enabled']).toBe(true);
   });
 
   it('data is nested by the param id path', () => {
@@ -134,7 +143,7 @@ describe('migration v3 -> v4 (P401)', () => {
     if (!m.ok) return;
     const s = m.scene as Scene;
     expect(s.version).toBe(5);
-    const v = s.entities.find((e) => e.actor.type === POST_PROCESS_ACTOR)!;
+    const v = s.entities.find((e) => roleTypeOf(e) === POST_PROCESS_ACTOR)!;
     expect(v.id).toBe(`${DEFAULT_ENTITY_IDS.postProcess}-2`);
     expect(postVolumeValues(v).values['grade.blackout']).toBe(0.5);
     const file = JSON.stringify({ kind: 'render-riff.scene', version: 2, scene: defaultSceneV3() });
@@ -173,7 +182,7 @@ describe('live params vs the authored values (P401 param-ref rule)', () => {
   const intensity = (s: Scene, v: unknown): Scene =>
     applySceneOp(
       s,
-      { op: 'set', id: 'v', path: ['actor', 'data', 'bloom', 'intensity'], value: v },
+      { op: 'set', id: 'v', path: rolePathOf('postProcess', 'bloom', 'intensity'), value: v },
       { registry: r },
     ).scene;
 
@@ -214,7 +223,15 @@ describe('live params vs the authored values (P401 param-ref rule)', () => {
     const s = scene(vol('v'));
     stepPostVolumeSync(sync, s, r);
     const o = createOverrides();
-    writeOverride(o, 'w', s.entities[0]!, ['actor', 'data', 'bloom', 'intensity'], 7, undefined, r);
+    writeOverride(
+      o,
+      'w',
+      s.entities[0]!,
+      rolePathOf(s.entities[0]!, 'bloom', 'intensity'),
+      7,
+      undefined,
+      r,
+    );
     expect(stepPostVolumeSync(sync, effective(s, o.patch), r)).toEqual({
       set: [['bloom.intensity', 7]],
       lut: null,
@@ -241,9 +258,25 @@ describe('live params vs the authored values (P401 param-ref rule)', () => {
     };
     expect(step(opts(s)).set).toEqual([]);
     const o = createOverrides();
-    writeOverride(o, 'w', s.entities[0]!, ['actor', 'data', 'bloom', 'intensity'], 7, undefined, r);
+    writeOverride(
+      o,
+      'w',
+      s.entities[0]!,
+      rolePathOf(s.entities[0]!, 'bloom', 'intensity'),
+      7,
+      undefined,
+      r,
+    );
     expect(step(opts(effective(s, o.patch))).set).toEqual([['bloom.intensity', 7]]);
-    writeOverride(o, 'w', s.entities[0]!, ['actor', 'data', 'bloom', 'intensity'], 8, undefined, r);
+    writeOverride(
+      o,
+      'w',
+      s.entities[0]!,
+      rolePathOf(s.entities[0]!, 'bloom', 'intensity'),
+      8,
+      undefined,
+      r,
+    );
     expect(step(opts(effective(s, o.patch))).set).toEqual([['bloom.intensity', 8]]);
     // Stop / Restart / destroy: the patch is gone: the value before the first write comes back
     dropOwnerOverrides(o, 'w');
@@ -268,7 +301,15 @@ describe('live params vs the authored values (P401 param-ref rule)', () => {
     const live = () => 2.5;
     stepPostVolumeSync(sync, s, r, { authored: s, live });
     const o = createOverrides();
-    writeOverride(o, 'w', s.entities[0]!, ['actor', 'data', 'bloom', 'intensity'], 7, undefined, r);
+    writeOverride(
+      o,
+      'w',
+      s.entities[0]!,
+      rolePathOf(s.entities[0]!, 'bloom', 'intensity'),
+      7,
+      undefined,
+      r,
+    );
     stepPostVolumeSync(sync, effective(s, o.patch), r, { authored: s, live });
     const kept = intensity(s, 7);
     expect(stepPostVolumeSync(sync, kept, r, { authored: kept, live }).set).toEqual([]);
@@ -306,7 +347,12 @@ describe('live params vs the authored values (P401 param-ref rule)', () => {
     stepPostVolumeSync(sync, s, r);
     s = applySceneOp(
       s,
-      { op: 'set', id: 'v', path: ['actor', 'data', 'grade', 'lut', 'path'], value: 'a.cube' },
+      {
+        op: 'set',
+        id: 'v',
+        path: rolePathOf('postProcess', 'grade', 'lut', 'path'),
+        value: 'a.cube',
+      },
       { registry: r },
     ).scene;
     expect(stepPostVolumeSync(sync, s, r)).toEqual({ set: [], lut: 'a.cube' });

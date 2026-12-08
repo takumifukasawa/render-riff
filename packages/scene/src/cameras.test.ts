@@ -31,6 +31,15 @@ import {
   type Scene,
   type SceneRegistry,
 } from './index';
+import {
+  roleDataOf,
+  roleSpec,
+  roleSpecOf,
+  rot,
+  testEntity,
+  type RoleSpec,
+  withRole,
+} from './test-builders';
 
 /** Core + a stand-in for the iPhone extension's camera (camera kind `capture`, driven). */
 function registry(): SceneRegistry {
@@ -49,17 +58,18 @@ function registry(): SceneRegistry {
 
 const ent = (
   id: string,
-  actor: Entity['actor'],
+  actor: RoleSpec,
   // components as a `{type: data}` map, made a list with ids `c-<type>` (SA01)
   o: Partial<Pick<Entity, 'parent' | 'name'>> & { components?: Record<string, JsonObject> } = {},
-): Entity => ({
-  id,
-  name: o.name ?? id,
-  parent: o.parent ?? null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor,
-  components: componentList(...Object.entries(o.components ?? {})),
-});
+): Entity =>
+  testEntity({
+    id,
+    name: o.name ?? id,
+    parent: o.parent ?? null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: actor,
+    components: componentList(...Object.entries(o.components ?? {})),
+  });
 const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 const vcam = (id: string, o: Parameters<typeof ent>[2] = {}, data: object = {}) =>
   ent(
@@ -92,7 +102,7 @@ describe('camera types (C401)', () => {
     const g = presetGroups(r).find((x) => x.group === 'Camera')!;
     expect(g.presets.map((p) => p.id)).toEqual(['camera', 'virtual-camera', 'orbit-camera']);
     const orbit = presetEntity(r, findPreset(r, 'orbit-camera')!, 'o', 'Orbit Camera', null);
-    expect(orbit.actor).toMatchObject({ type: VIRTUAL_CAMERA_ACTOR, data: { blendIn: 2 } });
+    expect(roleSpecOf(orbit)).toMatchObject({ type: VIRTUAL_CAMERA_ACTOR, data: { blendIn: 2 } });
     expect(findComponent(orbit, 'orbit')?.data).toEqual({
       target: null,
       distance: { param: ORBIT_PARAM_IDS.distance },
@@ -110,7 +120,7 @@ describe('camera types (C401)', () => {
     const r = createCoreRegistry();
     const bad = (e: Entity) => validateScene(scene(e), r);
     expect(bad(cam('x')).ok).toBe(true);
-    expect(bad({ ...cam(null), actor: { type: 'camera', data: { live: 3 } } }).ok).toBe(false);
+    expect(bad(withRole(cam(null), roleSpec('camera', undefined, { live: 3 }))).ok).toBe(false);
     expect(bad(vcam('v', {}, { fov: 180 })).ok).toBe(false);
     expect(bad(vcam('v', {}, { near: 0 })).ok).toBe(false);
     expect(bad(vcam('v', {}, { far: 0.01 })).ok).toBe(false);
@@ -136,7 +146,7 @@ describe('camera types (C401)', () => {
     expect(validateScene(s, r).ok).toBe(true);
     const { cameras, virtuals } = sceneCameraList(s, r);
     expect(cameras.map((e) => e.id)).toEqual([DEFAULT_ENTITY_IDS.mainCamera]);
-    expect(cameras[0]!.actor.data['live']).toBeNull();
+    expect(roleDataOf(cameras[0]!)['live']).toBeNull();
     expect(cameras[0]!.components.map((c) => c.type)).toEqual(['orbit']);
     expect(virtuals).toEqual([]);
   });
@@ -149,7 +159,7 @@ describe('live choice (C401 commands)', () => {
       vcam('b'),
       cam('a'),
       vcam('a', { parent: 'grp' }),
-      ent('grp', { type: 'empty', data: {} }),
+      ent('grp', roleSpec('empty', undefined, {})),
     );
     // `a` is a child of `grp`, which comes after `b` and `main` at the root
     expect(sceneCameraList(s, r).virtuals.map((v) => v.entity.id)).toEqual(['b', 'a']);
@@ -269,7 +279,7 @@ describe('migration v2 -> v3 (C401)', () => {
     id,
     name: id,
     parent: null,
-    transform: { t: [1, 2, 3], r: [0, 0, 0, 1], s: [1, 1, 1] },
+    transform: { t: [1, 2, 3], r: rot(), s: [1, 1, 1] },
     actor: { type: 'empty', data: {} },
     components,
   });

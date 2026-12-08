@@ -9,15 +9,26 @@ import {
   type Scene,
   type SceneOp,
 } from './index';
+import {
+  roleDataOf,
+  rolePathOf,
+  roleSpec,
+  roleTypeOf,
+  rot,
+  testEntity,
+  withRole,
+} from './test-builders';
 
-const ent = (id: string, parent: string | null = null): Entity => ({
-  id,
-  name: id,
-  parent,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'empty', data: {} },
-  components: [],
-});
+const ent = (id: string, parent: string | null = null): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'empty',
+    data: {},
+    components: [],
+  });
 const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 const ids = (s: Scene) => s.entities.map((e) => `${e.id}<${e.parent ?? '-'}`);
 /** Apply `op`, then its inverse: back to `s` (deep equal), and `s` itself never mutated. */
@@ -57,10 +68,10 @@ describe('set', () => {
       op: 'set',
       id: 'a',
       path: ['actor'],
-      value: { type: 'mesh', sub: 'cube', data: { color: [1, 0, 0] } },
+      value: roleSpec('mesh', 'cube', { color: [1, 0, 0] }),
     });
-    expect(s.entities[0]!.actor.type).toBe('mesh');
-    roundTrip(s, { op: 'set', id: 'a', path: ['actor', 'data', 'color', 2], value: 1 });
+    expect(roleTypeOf(s.entities[0]!)).toBe('mesh');
+    roundTrip(s, { op: 'set', id: 'a', path: rolePathOf('mesh', 'color', 2), value: 1 });
   });
   it('sets name and source', () => {
     expect(
@@ -106,10 +117,11 @@ describe('set', () => {
     expect(() => applySceneOp(base, op)).toThrow(SceneOpError);
   });
   it("R415: refuses a map change that would be the scene's 17th distinct SDF map file", () => {
-    const sdf = (id: string, map: string): Entity => ({
-      ...ent(id),
-      actor: { type: 'sdf', data: { map, size: [0.5, 0.5, 0.5], color: [1, 1, 1] } },
-    });
+    const sdf = (id: string, map: string): Entity =>
+      withRole(
+        ent(id),
+        roleSpec('sdf', undefined, { map, size: [0.5, 0.5, 0.5], color: [1, 1, 1] }),
+      );
     const s = scene(
       ...Array.from({ length: MAX_SDF_MAP_FILES }, (_, i) => sdf(`s${i}`, `m${i}.glsl`)),
       sdf('x', 'm0.glsl'),
@@ -117,11 +129,11 @@ describe('set', () => {
     const set = (id: string, map: string): SceneOp => ({
       op: 'set',
       id,
-      path: ['actor', 'data', 'map'],
+      path: rolePathOf('sdf', 'map'),
       value: map,
     });
     // a file in use, or replacing the only user of a file, keeps 16
-    expect(applySceneOp(s, set('x', 'm1.glsl')).scene.entities.at(-1)!.actor.data['map']).toBe(
+    expect(roleDataOf(applySceneOp(s, set('x', 'm1.glsl')).scene.entities.at(-1)!)['map']).toBe(
       'm1.glsl',
     );
     expect(() => applySceneOp(s, set('s1', 'new.glsl'))).not.toThrow();
@@ -130,7 +142,7 @@ describe('set', () => {
       applySceneOp(s, {
         op: 'set',
         id: 'x',
-        path: ['actor', 'data'],
+        path: rolePathOf('sdf'),
         value: { map: 'n.glsl', size: [1, 1, 1], color: [1, 1, 1] },
       }),
     ).toThrow(/too many SDF map files/);

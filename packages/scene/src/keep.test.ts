@@ -11,16 +11,20 @@ import {
   type Entity,
   type Scene,
 } from './index';
+import { rolePathOf, rot, testEntity } from './test-builders';
 
 const ORBIT = { target: null, distance: 1, yaw: 0, pitch: 0, lag: 0 };
-const mesh = (id: string, x = 0): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [x, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
-  components: [{ id: 'c-1', type: 'orbit', data: { ...ORBIT, enabled: false } }],
-});
+const mesh = (id: string, x = 0): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [x, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color: [1, 1, 1] },
+    components: [{ id: 'c-1', type: 'orbit', data: { ...ORBIT, enabled: false } }],
+  });
 const scene = (...e: Entity[]): Scene => ({ version: 5, entities: e });
 const set = (s: Scene, id: string, path: (string | number)[], value: unknown): Scene =>
   applySceneOp(s, { op: 'set', id, path, value }).scene;
@@ -40,12 +44,12 @@ describe('keptOps', () => {
   const authored = scene(mesh('a'), mesh('b'));
 
   it('writes a Play-time edit of a marked value, leaves unmarked edits out', () => {
-    let played = set(authored, 'a', ['actor', 'data', 'color'], [0, 1, 0]);
+    let played = set(authored, 'a', rolePathOf('mesh', 'color'), [0, 1, 0]);
     played = set(played, 'b', ['transform', 't'], [5, 0, 0]);
-    const r = keptOps(authored, played, [{ id: 'a', path: ['actor', 'data', 'color'] }]);
+    const r = keptOps(authored, played, [{ id: 'a', path: rolePathOf('mesh', 'color') }]);
     expect(r.skipped).toEqual([]);
     expect(r.ops).toEqual([
-      { op: 'set', id: 'a', path: ['actor', 'data', 'color'], value: [0, 1, 0] },
+      { op: 'set', id: 'a', path: rolePathOf('mesh', 'color'), value: [0, 1, 0] },
     ]);
   });
 

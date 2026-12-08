@@ -23,23 +23,38 @@ import {
   type OverridePatch,
   type Scene,
 } from './index';
+import {
+  roleDataOf,
+  rolePathOf,
+  roleSpec,
+  roleSpecOf,
+  rot,
+  testEntity,
+  withRole,
+} from './test-builders';
 
-const mesh = (id: string, t: [number, number, number] = [0, 0, 0]): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
-  components: [],
-});
-const light = (id: string): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'light', sub: 'point', data: { color: [1, 1, 1], intensity: { param: 'x.y' } } },
-  components: [],
-});
+const mesh = (id: string, t: [number, number, number] = [0, 0, 0]): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t, r: rot(), s: [1, 1, 1] },
+    role: 'mesh',
+    sub: 'cube',
+    data: { color: [1, 1, 1] },
+    components: [],
+  });
+const light = (id: string): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'light',
+    sub: 'point',
+    data: { color: [1, 1, 1], intensity: { param: 'x.y' } },
+    components: [],
+  });
 const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 
 describe('effective(authored, patch)', () => {
@@ -55,12 +70,12 @@ describe('effective(authored, patch)', () => {
     };
     const e = effective(s, patch);
     expect(e).not.toBe(s);
-    expect(e.entities[0]!.transform).toEqual({ t: [9, 9, 9], r: [0, 0, 0, 1], s: [1, 1, 1] });
-    expect(e.entities[0]!.actor).toEqual({ type: 'mesh', sub: 'cube', data: { color: [0, 1, 0] } });
+    expect(e.entities[0]!.transform).toEqual({ t: [9, 9, 9], r: rot(), s: [1, 1, 1] });
+    expect(roleSpecOf(e.entities[0]!)).toEqual(roleSpec('mesh', 'cube', { color: [0, 1, 0] }));
     // untouched entities are shared; the authored scene is not mutated
     expect(e.entities[1]).toBe(s.entities[1]);
     expect(s.entities[0]!.transform.t).toEqual([1, 2, 3]);
-    expect(s.entities[0]!.actor.data['color']).toEqual([1, 1, 1]);
+    expect(roleDataOf(s.entities[0]!)['color']).toEqual([1, 1, 1]);
   });
 
   it('ignores entries for entities the scene does not have', () => {
@@ -71,7 +86,7 @@ describe('effective(authored, patch)', () => {
   it('a transform-only entry keeps the actor object; an actor-only entry keeps the transform', () => {
     const s = scene(mesh('a'));
     const e1 = effective(s, { a: { transform: { s: [2, 2, 2] } } });
-    expect(e1.entities[0]!.actor).toBe(s.entities[0]!.actor);
+    expect(roleSpecOf(e1.entities[0]!)).toBe(roleSpecOf(s.entities[0]!));
     const e2 = effective(s, { a: { actor: { data: { color: [0, 0, 0] } } } });
     expect(e2.entities[0]!.transform).toBe(s.entities[0]!.transform);
   });
@@ -86,7 +101,7 @@ describe('override state (ownership per instance and field)', () => {
     expect(r1).toBeGreaterThan(0);
     writeOverride(o, 'i1', s.entities[0]!, ['transform', 't'], [1, 2, 3]);
     expect(o.revision).toBe(r1);
-    writeOverride(o, 'i1', s.entities[1]!, ['actor', 'data', 'intensity'], 4);
+    writeOverride(o, 'i1', s.entities[1]!, rolePathOf(s.entities[1]!, 'intensity'), 4);
     expect(o.patch).toEqual({
       a: { transform: { t: [1, 2, 3] } },
       l: { actor: { data: { intensity: 4 } } },
@@ -102,7 +117,7 @@ describe('override state (ownership per instance and field)', () => {
     const o = createOverrides();
     writeOverride(o, 'i1', s.entities[0]!, ['transform'], {
       t: [1, 0, 0],
-      r: [0, 0, 0, 1],
+      r: rot(),
       s: [2, 2, 2],
     });
     expect(overrideFields(o)).toEqual([
@@ -161,16 +176,16 @@ describe('override state (ownership per instance and field)', () => {
     expect(() => writeOverride(o, 'i', a, ['transform', 't'], [0, 0])).toThrow(/3 finite/);
     expect(() => writeOverride(o, 'i', a, ['transform', 't'], [0, NaN, 0])).toThrow(/3 finite/);
     expect(() => writeOverride(o, 'i', a, ['transform', 'r'], [0, 0, 0])).toThrow(/4 finite/);
-    expect(() => writeOverride(o, 'i', a, ['actor', 'data', 'color'], 'red')).toThrow(/color/);
-    expect(() => writeOverride(o, 'i', a, ['actor', 'data', 'color'], [1, 1])).toThrow(/color/);
+    expect(() => writeOverride(o, 'i', a, rolePathOf(a, 'color'), 'red')).toThrow(/color/);
+    expect(() => writeOverride(o, 'i', a, rolePathOf(a, 'color'), [1, 1])).toThrow(/color/);
     // a param ref authored: a number (or a param ref) may override it
-    writeOverride(o, 'i', s.entities[1]!, ['actor', 'data', 'intensity'], 3);
+    writeOverride(o, 'i', s.entities[1]!, rolePathOf(s.entities[1]!, 'intensity'), 3);
     expect(() =>
-      writeOverride(o, 'i', s.entities[1]!, ['actor', 'data', 'intensity'], 'bright'),
+      writeOverride(o, 'i', s.entities[1]!, rolePathOf(s.entities[1]!, 'intensity'), 'bright'),
     ).toThrow(/intensity/);
     // a key the authored data lacks: plain values only
-    writeOverride(o, 'i', a, ['actor', 'data', 'extra'], true);
-    expect(() => writeOverride(o, 'i', a, ['actor', 'data', 'obj'], { a: 1 })).toThrow(/obj/);
+    writeOverride(o, 'i', a, rolePathOf(a, 'extra'), true);
+    expect(() => writeOverride(o, 'i', a, rolePathOf(a, 'obj'), { a: 1 })).toThrow(/obj/);
     expect(o.patch['a']!.transform).toBeUndefined();
   });
 });
@@ -188,7 +203,7 @@ describe('SA04b: the patch off the port (the editor reads the effective values)'
     const s = scene(mesh('a'), light('l'));
     const o = createOverrides();
     writeOverride(o, 'i', s.entities[0]!, ['transform', 't'], [1, 2, 3]);
-    writeOverride(o, 'i', s.entities[1]!, ['actor', 'data', 'intensity'], 2);
+    writeOverride(o, 'i', s.entities[1]!, rolePathOf(s.entities[1]!, 'intensity'), 2);
     expect(patchFields(o.patch)).toEqual(overrideFields(o));
     expect(patchFields(o.patch)).toEqual([
       { id: 'a', fields: ['transform.t'] },
@@ -198,7 +213,7 @@ describe('SA04b: the patch off the port (the editor reads the effective values)'
 
   it('readOverridePatch keeps a well-formed patch (a copy) and refuses anything else', () => {
     const p: OverridePatch = {
-      a: { transform: { t: [1, 2, 3], r: [0, 0, 0, 1] } },
+      a: { transform: { t: [1, 2, 3], r: rot() } },
       l: { actor: { data: { intensity: 2, color: [1, 0, 0], on: true, name: 'x' } } },
     };
     const got = readOverridePatch(JSON.parse(JSON.stringify(p)));
@@ -242,7 +257,7 @@ describe('SA05c: component props in the patch (components[id].data[key])', () =>
     });
     expect(h.components[1]).toBe(s.entities[0]!.components[1]);
     expect(h.transform).toBe(s.entities[0]!.transform);
-    expect(h.actor).toBe(s.entities[0]!.actor);
+    expect(roleSpecOf(h)).toBe(roleSpecOf(s.entities[0]!));
     expect(e.entities[1]).toBe(s.entities[1]);
     expect(s.entities[0]!.components[0]!.data['speed']).toBe(1);
     // an entry for a component the entity does not have changes nothing
@@ -361,7 +376,7 @@ describe('RV01: robustness of script writes', () => {
       const e = { ...holder(), id: bad };
       expect(() => writeOverride(o, 'i', e, ['transform', 't'], [1, 2, 3])).toThrow(/cannot/);
       const h = holder();
-      expect(() => writeOverride(o, 'i', h, ['actor', 'data', bad], 1)).toThrow(/cannot/);
+      expect(() => writeOverride(o, 'i', h, rolePathOf(h, bad), 1)).toThrow(/cannot/);
       expect(() => writeOverride(o, 'i', h, ['components', bad, 'data', 'x'], 1)).toThrow(/cannot/);
       expect(() => writeOverride(o, 'i', h, ['components', 'o', 'data', bad], 1)).toThrow(/cannot/);
       expect(readOverridePatch(JSON.parse(`{"${bad}": {}}`))).toBeNull();
@@ -377,9 +392,9 @@ describe('RV01: robustness of script writes', () => {
   it('actor.data writes pass the registry validation of the actor type', () => {
     const o = createOverrides();
     const h = holder();
-    expect(() => writeOverride(o, 'i', h, ['actor', 'data', 'color'], [1, 'x', 1])).toThrow();
+    expect(() => writeOverride(o, 'i', h, rolePathOf(h, 'color'), [1, 'x', 1])).toThrow();
     const l = light('l');
-    expect(() => writeOverride(o, 'i', l, ['actor', 'data', 'color'], [1, 1, 'a'])).toThrow();
+    expect(() => writeOverride(o, 'i', l, rolePathOf(l, 'color'), [1, 1, 'a'])).toThrow();
     expect(Object.keys(o.patch)).toEqual([]);
   });
 
@@ -406,14 +421,16 @@ describe('RV01: robustness of script writes', () => {
 // SB07: nested data fields (the Post Process Volume's `actor.data.bloom.intensity`, a
 // component's `data.<key>.<sub>`): one generic rule for actor data and component data.
 describe('nested data fields (SB07)', () => {
-  const volume = (id = 'v'): Entity => ({
-    id,
-    name: id,
-    parent: null,
-    transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-    actor: { type: POST_PROCESS_ACTOR, data: postProcessData({ 'bloom.intensity': 2 }) },
-    components: [],
-  });
+  const volume = (id = 'v'): Entity =>
+    testEntity({
+      id,
+      name: id,
+      parent: null,
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: POST_PROCESS_ACTOR,
+      data: postProcessData({ 'bloom.intensity': 2 }),
+      components: [],
+    });
   const withComp = (): Entity => ({
     ...mesh('m'),
     components: [
@@ -424,23 +441,29 @@ describe('nested data fields (SB07)', () => {
       },
     ],
   });
-  const bloom = (e: Entity) => e.actor.data['bloom'] as Record<string, unknown>;
+  const bloom = (e: Entity) => roleDataOf(e)['bloom'] as Record<string, unknown>;
 
   it('a leaf write deep inside actor data: effective sets it, siblings stay authored', () => {
     const s = scene(volume());
     const o = createOverrides();
-    writeOverride(o, 'i1', s.entities[0]!, ['actor', 'data', 'bloom', 'intensity'], 5);
+    writeOverride(o, 'i1', s.entities[0]!, rolePathOf(s.entities[0]!, 'bloom', 'intensity'), 5);
     expect(o.patch).toEqual({ v: { actor: { data: { bloom: { intensity: 5 } } } } });
     expect(overrideFields(o)).toEqual([{ id: 'v', fields: ['actor.data.bloom.intensity'] }]);
     const e = effective(s, o.patch).entities[0]!;
     expect(bloom(e)['intensity']).toBe(5);
     expect(bloom(e)['threshold']).toBe(1);
-    expect((e.actor.data['tonemap'] as Record<string, unknown>)['mode']).toBe('aces');
+    expect((roleDataOf(e)['tonemap'] as Record<string, unknown>)['mode']).toBe('aces');
     // the authored scene is untouched
     expect(bloom(s.entities[0]!)['intensity']).toBe(2);
     // three levels deep
-    writeOverride(o, 'i1', s.entities[0]!, ['actor', 'data', 'grade', 'recolor', 'amount'], 0.25);
-    const g = effective(s, o.patch).entities[0]!.actor.data['grade'] as Record<
+    writeOverride(
+      o,
+      'i1',
+      s.entities[0]!,
+      rolePathOf(s.entities[0]!, 'grade', 'recolor', 'amount'),
+      0.25,
+    );
+    const g = roleDataOf(effective(s, o.patch).entities[0]!)['grade'] as Record<
       string,
       Record<string, unknown>
     >;
@@ -462,7 +485,7 @@ describe('nested data fields (SB07)', () => {
     const v = volume();
     const o = createOverrides();
     const w = (path: string[], value: unknown) =>
-      writeOverride(o, 'i1', v, ['actor', 'data', ...path] as never, value);
+      writeOverride(o, 'i1', v, rolePathOf(v, ...path) as never, value);
     expect(() => w(['bloom', 'intensity'], 'x')).toThrow(
       /bloom\.intensity: must be a finite number/,
     );
@@ -481,9 +504,9 @@ describe('nested data fields (SB07)', () => {
     const s = scene(volume());
     const v = s.entities[0]!;
     const o = createOverrides();
-    writeOverride(o, 'child', v, ['actor', 'data', 'bloom', 'intensity'], 5);
-    writeOverride(o, 'child', v, ['actor', 'data', 'bloom', 'knee'], 0.1);
-    writeOverride(o, 'parent', v, ['actor', 'data', 'bloom'], { intensity: 7, threshold: 2 });
+    writeOverride(o, 'child', v, rolePathOf(v, 'bloom', 'intensity'), 5);
+    writeOverride(o, 'child', v, rolePathOf(v, 'bloom', 'knee'), 0.1);
+    writeOverride(o, 'parent', v, rolePathOf(v, 'bloom'), { intensity: 7, threshold: 2 });
     expect(overrideFields(o)[0]!.fields).toEqual([
       'actor.data.bloom.intensity',
       'actor.data.bloom.knee',
@@ -499,10 +522,10 @@ describe('nested data fields (SB07)', () => {
     dropOwnerOverrides(o, 'parent');
     expect(o.patch).toEqual({});
     // a whole object (the usual `data.bloom = {...data.bloom, intensity}`) = the whole group
-    writeOverride(o, 'parent', v, ['actor', 'data', 'bloom'], { ...bloom(v), intensity: 9 });
+    writeOverride(o, 'parent', v, rolePathOf(v, 'bloom'), { ...bloom(v), intensity: 9 });
     expect(overrideFields(o)[0]!.fields).toHaveLength(Object.keys(bloom(v)).length);
     // a child written after the parent: that leaf changes owner, the rest stays the parent's
-    writeOverride(o, 'child', v, ['actor', 'data', 'bloom', 'intensity'], 4);
+    writeOverride(o, 'child', v, rolePathOf(v, 'bloom', 'intensity'), 4);
     dropOwnerOverrides(o, 'child');
     b = bloom(effective(s, o.patch).entities[0]!);
     expect(b['intensity']).toBe(2); // authored again (the parent no longer owns it)
@@ -512,17 +535,14 @@ describe('nested data fields (SB07)', () => {
   });
 
   it('a nested {param} binding: a number wins while written, the binding is back when the writer goes', () => {
-    const v: Entity = {
-      ...volume(),
-      actor: {
-        type: POST_PROCESS_ACTOR,
-        data: postProcessData(),
-      },
-    };
-    (v.actor.data['bloom'] as Record<string, unknown>)['intensity'] = { param: 'bloom.intensity' };
+    const v: Entity = withRole(
+      volume(),
+      roleSpec(POST_PROCESS_ACTOR, undefined, postProcessData()),
+    );
+    (roleDataOf(v)['bloom'] as Record<string, unknown>)['intensity'] = { param: 'bloom.intensity' };
     const s = scene(v);
     const o = createOverrides();
-    writeOverride(o, 'i1', v, ['actor', 'data', 'bloom', 'intensity'], 3);
+    writeOverride(o, 'i1', v, rolePathOf(v, 'bloom', 'intensity'), 3);
     expect(bloom(effective(s, o.patch).entities[0]!)['intensity']).toBe(3);
     dropOwnerOverrides(o, 'i1');
     expect(bloom(effective(s, o.patch).entities[0]!)['intensity']).toEqual({
@@ -533,7 +553,7 @@ describe('nested data fields (SB07)', () => {
   it('entity / component gone and Stop drop nested fields as before', () => {
     const s = scene(volume(), withComp());
     const o = createOverrides();
-    writeOverride(o, 'i1', s.entities[0]!, ['actor', 'data', 'bloom', 'intensity'], 5);
+    writeOverride(o, 'i1', s.entities[0]!, rolePathOf(s.entities[0]!, 'bloom', 'intensity'), 5);
     writeOverride(o, 'i1', s.entities[1]!, ['components', 'c1', 'data', 'look', 'gain'], 2);
     pruneOverrides(
       o,
@@ -545,7 +565,7 @@ describe('nested data fields (SB07)', () => {
     pruneOverrides(o, (id) => id !== 'v');
     expect(o.patch).toEqual({});
     expect(o.owners.size).toBe(0);
-    writeOverride(o, 'i1', s.entities[0]!, ['actor', 'data', 'bloom', 'intensity'], 5);
+    writeOverride(o, 'i1', s.entities[0]!, rolePathOf(s.entities[0]!, 'bloom', 'intensity'), 5);
     clearOverrides(o);
     expect(o.patch).toEqual({});
   });

@@ -9,19 +9,18 @@ import {
   type Entity,
   type Scene,
 } from './index';
+import { roleSpec, rot, testEntity, withRole } from './test-builders';
 
-const ent = (
-  id: string,
-  parent: string | null,
-  t: [number, number, number] = [0, 0, 0],
-): Entity => ({
-  id,
-  name: id,
-  parent,
-  transform: { t, r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'empty', data: {} },
-  components: [],
-});
+const ent = (id: string, parent: string | null, t: [number, number, number] = [0, 0, 0]): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent,
+    transform: { t, r: rot(), s: [1, 1, 1] },
+    role: 'empty',
+    data: {},
+    components: [],
+  });
 const scene = (entities: Entity[]): Scene => ({ version: 5, entities });
 
 describe('hierarchy', () => {
@@ -51,12 +50,13 @@ describe('hierarchy', () => {
     expect([m[0], m[5], m[10], m[12], m[13], m[14], m[15]]).toEqual([2, 3, 4, 1, 2, 3, 1]);
   });
   it('finds by actor type (A401) and by component type', () => {
-    const a = ent('a', null);
-    a.actor = {
-      type: 'light',
-      sub: 'point',
-      data: { color: [1, 1, 1], intensity: { param: 'scene.lightGain' } },
-    };
+    const a = withRole(
+      ent('a', null),
+      roleSpec('light', 'point', {
+        color: [1, 1, 1],
+        intensity: { param: 'scene.lightGain' },
+      }),
+    );
     const b = ent('b', null);
     b.components.push({
       id: 'c-camera',

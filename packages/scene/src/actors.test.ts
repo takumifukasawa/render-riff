@@ -30,15 +30,27 @@ import {
   type Entity,
   type Scene,
 } from './index';
+import {
+  roleDataOf,
+  rolePathOf,
+  roleSpec,
+  roleSubOf,
+  roleTypeOf,
+  rot,
+  testEntity,
+  type RoleSpec,
+  withRole,
+} from './test-builders';
 
-const ent = (id: string, actor: Entity['actor'], parent: string | null = null): Entity => ({
-  id,
-  name: id,
-  parent,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor,
-  components: [],
-});
+const ent = (id: string, actor: RoleSpec, parent: string | null = null): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: actor,
+    components: [],
+  });
 const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 
 describe('registry (A401)', () => {
@@ -77,7 +89,7 @@ describe('registry (A401)', () => {
     for (const p of r.presets) {
       const e = presetEntity(r, p, `e-${p.id}`, p.label, null);
       expect(validateScene(scene(e), r).ok, p.id).toBe(true);
-      expect(e.actor.type).toBe(p.actor);
+      expect(roleTypeOf(e)).toBe(p.actor);
     }
     expect(presetGroups(r).map((g) => g.group)).toEqual([
       'Basic',
@@ -96,7 +108,7 @@ describe('registry (A401)', () => {
       icon: 'light-spot',
       defaultData: () => ({ color: [1, 1, 1], intensity: 4 }),
     });
-    const tube = ent('s', { type: 'light', sub: 'tube', data: { color: [1, 1, 1], intensity: 4 } });
+    const tube = ent('s', roleSpec('light', 'tube', { color: [1, 1, 1], intensity: 4 }));
     expect(validateScene(scene(tube), r).ok).toBe(true);
     expect(validateScene(scene(tube)).ok).toBe(false); // the app registry has no tube
     expect(actorLabel(r, tube)).toBe('Tube Light');
@@ -165,17 +177,19 @@ describe('registry (A401)', () => {
   it('switching a light sub-type keeps shared values and resets the rest (one set)', () => {
     const r = sceneRegistry;
     const sun = defaultScene().entities.find((e) => e.id === 'sun')!;
-    const tuned = {
-      ...sun,
-      actor: { ...sun.actor, data: { ...sun.actor.data, intensity: 7, color: [1, 0, 0] } },
-    };
+    const tuned = withRole(
+      sun,
+      roleSpec(roleTypeOf(sun), roleSubOf(sun), {
+        ...roleDataOf(sun),
+        intensity: 7,
+        color: [1, 0, 0],
+      }),
+    );
     const point = switchedSubActor(r, tuned, 'point');
-    expect(point).toEqual({
-      type: 'light',
-      sub: 'point',
-      data: { color: [1, 0, 0], intensity: 7, range: 10 },
-    });
-    const back = switchedSubActor(r, { ...tuned, actor: point }, 'directional');
+    expect(point).toEqual(
+      roleSpec('light', 'point', { color: [1, 0, 0], intensity: 7, range: 10 }),
+    );
+    const back = switchedSubActor(r, withRole(tuned, point), 'directional');
     expect(back.data).toEqual({ color: [1, 0, 0], intensity: 7, castShadows: true });
     const s = scene(tuned);
     const res = applySceneOp(s, { op: 'set', id: 'sun', path: ['actor'], value: point });
@@ -195,7 +209,7 @@ describe('spot light (A402)', () => {
     ...over,
   });
   const spot = (over?: Record<string, unknown>) =>
-    ent('sp', { type: 'light', sub: 'spot', data: spotData(over) });
+    ent('sp', roleSpec('light', 'spot', spotData(over)));
 
   it('registers Spot with its defaults and an Add preset in the Light group', () => {
     const r = createCoreRegistry();
@@ -204,9 +218,7 @@ describe('spot light (A402)', () => {
       icon: 'light-spot',
     });
     const d = actorDefaultData(r, 'light', 'spot');
-    expect(validateScene(scene(ent('d', { type: 'light', sub: 'spot', data: d })), r).ok).toBe(
-      true,
-    );
+    expect(validateScene(scene(ent('d', roleSpec('light', 'spot', d))), r).ok).toBe(true);
     expect(d['innerAngle'] as number).toBeLessThanOrEqual(d['outerAngle'] as number);
     expect(r.presets.find((p) => p.id === 'spot-light')).toMatchObject({
       group: 'Light',
@@ -233,29 +245,30 @@ describe('spot light (A402)', () => {
   });
 
   it('directional / point do not need the cone fields', () => {
-    const p = ent('p', { type: 'light', sub: 'point', data: { color: [1, 1, 1], intensity: 1 } });
+    const p = ent('p', roleSpec('light', 'point', { color: [1, 1, 1], intensity: 1 }));
     expect(validateScene(scene(p)).ok).toBe(true);
   });
 
   it('switching Directional <-> Point <-> Spot keeps shared values and resets the rest', () => {
     const r = sceneRegistry;
     const sun = defaultScene().entities.find((e) => e.id === 'sun')!;
-    const tuned = {
-      ...sun,
-      actor: { ...sun.actor, data: { ...sun.actor.data, intensity: 7, color: [1, 0, 0] } },
-    };
+    const tuned = withRole(
+      sun,
+      roleSpec(roleTypeOf(sun), roleSubOf(sun), {
+        ...roleDataOf(sun),
+        intensity: 7,
+        color: [1, 0, 0],
+      }),
+    );
     const sp = switchedSubActor(r, tuned, 'spot');
     expect(sp.sub).toBe('spot');
     expect(sp.data).toMatchObject({ color: [1, 0, 0], intensity: 7 });
     expect(sp.data['range']).toBe(actorDefaultData(r, 'light', 'spot')['range']);
     expect(sp.data['outerAngle']).toBe(actorDefaultData(r, 'light', 'spot')['outerAngle']);
-    const tunedSpot = {
-      ...tuned,
-      actor: { ...sp, data: { ...sp.data, range: 3, outerAngle: 0.9 } },
-    };
+    const tunedSpot = withRole(tuned, { ...sp, data: { ...sp.data, range: 3, outerAngle: 0.9 } });
     const pt = switchedSubActor(r, tunedSpot, 'point');
     expect(pt.data).toEqual({ color: [1, 0, 0], intensity: 7, range: 3 }); // range is shared (G402)
-    const back = switchedSubActor(r, { ...tuned, actor: pt }, 'spot');
+    const back = switchedSubActor(r, withRole(tuned, pt), 'spot');
     expect(back.data['range']).toBe(3);
     const res = applySceneOp(scene(tuned), { op: 'set', id: 'sun', path: ['actor'], value: sp });
     expect(validateScene(res.scene).ok).toBe(true);
@@ -264,7 +277,7 @@ describe('spot light (A402)', () => {
 
 describe('point light range (G402)', () => {
   const point = (data: Record<string, unknown>) =>
-    ent('p', { type: 'light', sub: 'point', data: { color: [1, 1, 1], intensity: 1, ...data } });
+    ent('p', roleSpec('light', 'point', { color: [1, 1, 1], intensity: 1, ...data }));
 
   it('new point lights default to 10 m', () => {
     expect(actorDefaultData(sceneRegistry, 'light', 'point')['range']).toBe(10);
@@ -282,7 +295,7 @@ describe('point light range (G402)', () => {
     const sun = defaultScene().entities.find((e) => e.id === 'sun')!;
     const pt = switchedSubActor(r, sun, 'point');
     expect(pt.data['range']).toBe(10);
-    const tuned = { ...sun, actor: { ...pt, data: { ...pt.data, range: 4 } } };
+    const tuned = withRole(sun, { ...pt, data: { ...pt.data, range: 4 } });
     expect(switchedSubActor(r, tuned, 'spot').data['range']).toBe(4);
   });
 });
@@ -322,7 +335,7 @@ describe('migration v1 -> v2 (A401)', () => {
     expect(by.get('lit-cube')!.actor.type).toBe('mesh');
     expect(by.get('lit-cube-light')!).toMatchObject({
       parent: 'lit-cube',
-      transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
       actor: { type: 'light', sub: 'point', data: { color: [1, 1, 1], intensity: 2 } },
     });
     const ids = r.scene.entities.map((e) => e.id);
@@ -355,9 +368,9 @@ describe('Missing actors / components (A401, decision 0015 "Unknown types")', ()
     data: { beams: [1, 2], mode: { a: null } },
   });
   future.components.push({ id: 'c-wobble', type: 'wobble', data: { amount: 0.5 } });
-  const cube = ent('c', { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } });
+  const cube = ent('c', roleSpec('mesh', 'cube', { color: [1, 1, 1] }));
   cube.components.push({ id: 'c-sparkle', type: 'sparkle', data: { rate: 3 } });
-  const s = scene(future, cube, ent('g', { type: 'empty', data: {} }));
+  const s = scene(future, cube, ent('g', roleSpec('empty', undefined, {})));
 
   it('validates, is reported Missing and round-trips through the file byte for byte', () => {
     expect(validateScene(s).ok).toBe(true);
@@ -383,7 +396,7 @@ describe('Missing actors / components (A401, decision 0015 "Unknown types")', ()
     expect(applySceneOps(removed.scene, removed.inverse).scene).toEqual(s);
     for (const path of [
       ['transform', 't', 0],
-      ['actor', 'data', 'mode'],
+      rolePathOf(future, 'mode'),
       ['actor', 'sub'],
       ['components', 'c-wobble', 'data', 'amount'],
     ])
@@ -406,7 +419,12 @@ describe('Missing actors / components (A401, decision 0015 "Unknown types")', ()
     expect(applySceneOps(r.scene, r.inverse).scene).toEqual(s);
     // the known actor stays editable
     expect(() =>
-      applySceneOp(s, { op: 'set', id: 'c', path: ['actor', 'data', 'color', 0], value: 0 }),
+      applySceneOp(s, {
+        op: 'set',
+        id: 'c',
+        path: rolePathOf('mesh', 'color', 0),
+        value: 0,
+      }),
     ).not.toThrow();
   });
 });

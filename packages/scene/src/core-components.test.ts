@@ -19,13 +19,14 @@ import {
   type JsonObject,
   type Scene,
 } from './index';
+import { roleSpec, rot, rotQuat } from './test-builders';
 
 const ent = (id: string, o: Partial<Entity> = {}): Entity => ({
   id,
   name: id,
   parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'virtualCamera', data: { enabled: true } },
+  transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+  actor: roleSpec('virtualCamera', undefined, { enabled: true }),
   components: [],
   ...o,
 });
@@ -77,9 +78,9 @@ describe('Orbit', () => {
     const { frame } = play();
     const s = frame(
       scene(
-        ent('t', { transform: { t: [1, 2, 3], r: [0, 0, 0, 1], s: [1, 1, 1] } }),
+        ent('t', { transform: { t: [1, 2, 3], r: rot(), s: [1, 1, 1] } }),
         ent('cam', {
-          transform: { t: [9, 9, 9], r: [0, 0, 0, 1], s: [2, 2, 2] },
+          transform: { t: [9, 9, 9], r: rot(), s: [2, 2, 2] },
           components: orbit({ target: 't' }),
         }),
       ),
@@ -135,7 +136,9 @@ describe('Orbit', () => {
     const { frame } = play();
     const s = frame(
       scene(
-        ent('p', { transform: { t: [10, 0, 0], r: [0, 0.7071068, 0, 0.7071068], s: [1, 1, 1] } }),
+        ent('p', {
+          transform: { t: [10, 0, 0], r: rotQuat(0, 0.7071068, 0, 0.7071068), s: [1, 1, 1] },
+        }),
         ent('cam', { parent: 'p', components: orbit({ yaw: 0, distance: 4 }) }),
       ),
     );
@@ -147,7 +150,7 @@ describe('Orbit', () => {
     const s = frame(
       scene(
         ent('ph', {
-          actor: { type: 'iphoneCamera', data: { enabled: true } },
+          actor: roleSpec('iphoneCamera', undefined, { enabled: true }),
           components: orbit(),
         }),
       ),
@@ -161,9 +164,9 @@ describe('Follow', () => {
     const { frame } = play();
     const s = frame(
       scene(
-        ent('t', { transform: { t: [0.5, 1.4, 2], r: [0, 0, 0, 1], s: [1, 1, 1] } }),
+        ent('t', { transform: { t: [0.5, 1.4, 2], r: rot(), s: [1, 1, 1] } }),
         ent('f', {
-          transform: { t: [0, 0, 1], r: [0, 0, 0, 1], s: [1, 1, 1] },
+          transform: { t: [0, 0, 1], r: rot(), s: [1, 1, 1] },
           components: follow('t'),
         }),
       ),
@@ -175,9 +178,9 @@ describe('Follow', () => {
     const { frame } = play();
     const mk = (tz: number) =>
       scene(
-        ent('t', { transform: { t: [0, 0, tz], r: [0, 0, 0, 1], s: [1, 1, 1] } }),
+        ent('t', { transform: { t: [0, 0, tz], r: rot(), s: [1, 1, 1] } }),
         ent('f', {
-          transform: { t: [0, 0, 1], r: [0, 0, 0, 1], s: [1, 1, 1] },
+          transform: { t: [0, 0, 1], r: rot(), s: [1, 1, 1] },
           components: follow('t'),
         }),
       );
@@ -191,9 +194,9 @@ describe('Follow', () => {
     const { frame } = play({}, (id) => (id === 'ph' ? phone : null));
     const s = frame(
       scene(
-        ent('ph', { actor: { type: 'iphoneCamera', data: { enabled: true } } }),
+        ent('ph', { actor: roleSpec('iphoneCamera', undefined, { enabled: true }) }),
         ent('f', {
-          transform: { t: [0, 0, 1], r: [0, 0, 0, 1], s: [1, 1, 1] },
+          transform: { t: [0, 0, 1], r: rot(), s: [1, 1, 1] },
           components: follow('ph'),
         }),
       ),
@@ -205,7 +208,7 @@ describe('Follow', () => {
     const { frame } = play();
     const mk = (tz: number) =>
       scene(
-        ent('t', { transform: { t: [0, 0, tz], r: [0, 0, 0, 1], s: [1, 1, 1] } }),
+        ent('t', { transform: { t: [0, 0, tz], r: rot(), s: [1, 1, 1] } }),
         ent('f', { components: follow('t', { positionLag: 1 }) }),
       );
     frame(mk(0));
@@ -245,8 +248,8 @@ describe('Follow', () => {
 describe('world matrix helper', () => {
   it('multiplyPose / localMatrix agree with worldMatrices', () => {
     const s = scene(
-      ent('p', { transform: { t: [1, 2, 3], r: [0, 0, 0, 1], s: [1, 1, 1] } }),
-      ent('c', { parent: 'p', transform: { t: [0, 0, 1], r: [0, 0, 0, 1], s: [1, 1, 1] } }),
+      ent('p', { transform: { t: [1, 2, 3], r: rot(), s: [1, 1, 1] } }),
+      ent('c', { parent: 'p', transform: { t: [0, 0, 1], r: rot(), s: [1, 1, 1] } }),
     );
     const m = multiplyPose(
       localMatrix(s.entities[0]!.transform),

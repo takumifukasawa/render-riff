@@ -22,6 +22,7 @@ import {
   type ScriptContext,
   type Vec3,
 } from './index';
+import { rot } from './test-builders';
 
 const Spin = defineComponent({
   id: 'spin',
@@ -99,7 +100,7 @@ const Accessor = defineComponent({
     expectTypeOf(self.props.spinner).toEqualTypeOf<ComponentHandle<typeof Spin.props> | null>();
     // writes: whole tuples, the whole transform, actor data keys
     self.entity.transform.t = [0, 1, 0];
-    self.entity.transform = { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] };
+    self.entity.transform = { t: [0, 0, 0], r: rot(), s: [1, 1, 1] };
     self.entity.actor.data['intensity'] = 2;
     // @ts-expect-error a position is 3 numbers
     self.entity.transform.t = [0, 1];

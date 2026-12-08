@@ -20,15 +20,18 @@ import {
   type SceneDoc,
   type SceneOp,
 } from './index';
+import { rolePathOf, roleSpec, rot, testEntity } from './test-builders';
 
-const ent = (id: string, parent: string | null = null): Entity => ({
-  id,
-  name: id,
-  parent,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'empty', data: {} },
-  components: [],
-});
+const ent = (id: string, parent: string | null = null): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'empty',
+    data: {},
+    components: [],
+  });
 const scene = (...entities: Entity[]): Scene => ({ version: 5, entities });
 const setX = (id: string, x: number): SceneOp => ({
   op: 'set',
@@ -275,10 +278,10 @@ describe('property: random op sequences then full undo return to the start', () 
         op: 'set',
         id: any(),
         path: ['actor'],
-        value: { type: 'mesh', sub: 'cube', data: { color: [r(), r(), r()] } },
+        value: roleSpec('mesh', 'cube', { color: [r(), r(), r()] }),
       },
-      { op: 'set', id: any(), path: ['actor'], value: { type: 'empty', data: {} } },
-      { op: 'set', id: any(), path: ['actor', 'data', 'color', 1], value: r() },
+      { op: 'set', id: any(), path: ['actor'], value: roleSpec('empty', undefined, {}) },
+      { op: 'set', id: any(), path: rolePathOf('mesh', 'color', 1), value: r() },
       {
         op: 'set',
         id: any(),

@@ -28,6 +28,7 @@ import {
   type JsonObject,
   type Scene,
 } from './index';
+import { rot, testEntity } from './test-builders';
 
 const Spin = defineComponent({
   id: 'spin',
@@ -52,14 +53,16 @@ const schema = (def: typeof Spin | typeof Pulse, label = def.id) => ({
 const scene = (data: JsonObject = { speed: 2 }): Scene => ({
   version: SCENE_VERSION,
   entities: [
-    {
+    testEntity({
       id: 'e1',
       name: 'Cube',
       parent: null,
-      transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-      actor: { type: 'mesh', sub: 'cube', data: { color: [1, 1, 1] } },
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [1, 1, 1] },
       components: componentList(['spin', data]),
-    },
+    }),
   ],
 });
 

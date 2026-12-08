@@ -26,6 +26,7 @@ import {
   type Scene,
   type SceneOp,
 } from './index';
+import { rot, testEntity } from './test-builders';
 
 const orbit = (id: string, distance = 4): ComponentItem => ({
   id,
@@ -37,14 +38,16 @@ const follow = (id: string): ComponentItem => ({
   type: 'follow',
   data: { target: null, positionLag: 0, rotationLag: 0 },
 });
-const ent = (id: string, components: ComponentItem[] = []): Entity => ({
-  id,
-  name: id,
-  parent: null,
-  transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
-  actor: { type: 'empty', data: {} },
-  components,
-});
+const ent = (id: string, components: ComponentItem[] = []): Entity =>
+  testEntity({
+    id,
+    name: id,
+    parent: null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'empty',
+    data: {},
+    components,
+  });
 const scene = (...entities: Entity[]): Scene => ({ version: SCENE_VERSION, entities });
 const roundTrip = (s: Scene, op: SceneOp): Scene => {
   const before = JSON.stringify(s);
@@ -253,7 +256,7 @@ describe('migration v4 -> v5', () => {
         id: 'cam',
         name: 'Cam',
         parent: null,
-        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
         actor: { type: 'camera', data: { live: null, blend: 1, fov: 40, near: 0.1, far: 100 } },
         components: {
           orbit: { target: null, distance: 4, yaw: 0, pitch: 0, lag: 0 },
@@ -264,7 +267,7 @@ describe('migration v4 -> v5', () => {
         id: 'e',
         name: 'E',
         parent: null,
-        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
         actor: { type: 'empty', data: {} },
         components: {},
       },
@@ -272,7 +275,7 @@ describe('migration v4 -> v5', () => {
         id: 'post-process',
         name: 'Post Process Volume',
         parent: null,
-        transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
         actor: { type: 'postProcess', data: {} },
         components: {},
       },
@@ -307,7 +310,7 @@ describe('migration v4 -> v5', () => {
           id: 'm',
           name: 'M',
           parent: null,
-          transform: { t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+          transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
           components: { mesh: { primitive: 'cube', color: [1, 0, 0] } },
         },
       ],
