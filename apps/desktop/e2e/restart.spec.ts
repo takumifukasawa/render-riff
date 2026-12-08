@@ -55,25 +55,27 @@ const RESTART_AFTER_FRAMES = 6;
 
 /**
  * CS05: host ticks over `ms` (output wall clock) plus the wall-clock time of the first frame whose
- * host time went back (the restart reached the output; null if it never did).
+ * host time went back (the restart reached the output; null if it never did). Every jump is kept
+ * in `resets`: `restartFrames` takes the first one at or after the ask (a jump before it, e.g. from
+ * Play / Stop settling, is not the restart).
  */
 const ticksAndReset = (page: Page, ms: number) =>
   page.evaluate(async (m) => {
     const h = window.__renderRiffTest!;
     let prev = h.graph.stats().time;
-    let resetAt: number | null = null;
+    const resets: number[] = [];
     let on = true;
     const watch = () => {
       if (!on) return;
       const t = h.graph.stats().time;
-      if (resetAt === null && t < prev - 0.05) resetAt = performance.timeOrigin + performance.now();
+      if (t < prev - 0.05) resets.push(performance.timeOrigin + performance.now());
       prev = t;
       requestAnimationFrame(watch);
     };
     requestAnimationFrame(watch);
     const ticks = await h.timing.ticks(m);
     on = false;
-    return { ticks, resetAt };
+    return { ticks, resets };
   }, ms);
 
 /** CS05: records (editor wall clock) when the restart is asked for: a press on the button or Mod+Alt+R. */
@@ -107,7 +109,7 @@ const markRestartAsk = (editor: Page) =>
  */
 async function restartFrames(
   hook: Hook,
-  sample: { ticks: number[]; resetAt: number | null },
+  sampleIn: { ticks: number[]; resets: number[] },
   vsync: number,
   trace: FrameTrace,
 ) {
@@ -117,7 +119,14 @@ async function restartFrames(
   expect(askAt, 'the restart ask was recorded in the editor').not.toBeNull();
   const clock = await alignClocks(hook.page, hook.editor);
   const start = askAt! - clock.offset - clock.err;
+  // the restart's reset: the first jump from the ask on (the sample window may hold earlier ones)
+  const sample = {
+    ticks: sampleIn.ticks,
+    resetAt: sampleIn.resets.find((r) => r >= start) ?? null,
+  };
   const end = tickAfter(sample.ticks, sample.resetAt, RESTART_AFTER_FRAMES) + clock.err;
+  // an action that ends before it starts would make the attribution below pass without checking
+  expect(end, 'the restart action window ends at or after the ask').toBeGreaterThanOrEqual(start);
   const r = attributeOverVsyncs(intervalsOfTicks(sample.ticks), [[start, end]], vsync);
   const t0 = sample.ticks[0]!;
   const note = `ask at ${(start - t0).toFixed(0)} ms, reset at ${sample.resetAt === null ? null : (sample.resetAt - t0).toFixed(0)} ms, action end ${Number.isFinite(end) ? (end - t0).toFixed(0) : 'window end'} ms; editor clock offset ${clock.offset.toFixed(2)} ms (+-${clock.err.toFixed(2)})`;
