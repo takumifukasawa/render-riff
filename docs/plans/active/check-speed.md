@@ -19,6 +19,7 @@ Cut the per-task check time and the reruns, without weakening what `--full` chec
 | CS01 | e2e machine-wide lock: one e2e at a time across worktrees (queue, stale lock) | sonnet | - |
 | CS02 | e2e related selection for `--since` (changed specs + area map + smoke set; unmapped app source -> full); `--full` unchanged; decision 0025 | opus | CS01 |
 | CS03 | flaky e2e triage: reproduce with repeat runs, fix root causes (no budget loosening without a decision) | opus | CS02 |
+| CS04 | pre-commit: skip typecheck when no TS staged (docs-only commit spends ~30 s in typecheck) | sonnet | - |
 
 Parallel worktrees: used from F1 slice C on, for tasks whose files_scope do not overlap (CS01 makes
 their e2e runs queue instead of contending).
