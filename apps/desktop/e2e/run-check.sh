@@ -16,6 +16,15 @@ node ../../scripts/electron-bg.mjs --strict >/dev/null || fail 'LSUIElement Elec
 npm run build:e2e --silent >/dev/null 2>&1 || fail 'E2E 用ビルド失敗。npm run build:e2e -w @render-riff/desktop の出力を見る。'
 node ../../scripts/e2e-build-marker.mjs check || fail 'E2E 用ビルドの印 (out-e2e/.e2e-build) が無い。'
 
+# One e2e at a time on this machine (all worktrees): concurrent runs fight over the GPU and the vsync
+# budget specs fail (tech-debt RF01). The lock covers the Playwright run only (not the build above).
+# Released on any exit and on Ctrl-C / TERM. RENDER_RIFF_E2E_LOCK=0 skips it (see scripts/e2e-lock.sh).
+. ../../scripts/e2e-lock.sh
+trap e2e_lock_release EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+e2e_lock_acquire || fail 'e2e のロックを取れなかった（上のメッセージ参照）。'
+
 # The e2e app runs on a temp sketch root (RENDER_RIFF_SKETCH_ROOT, set by e2e/fixtures.ts). A run
 # that still touches the repo's sketches/ (modified, created or deleted files) fails the check.
 sketch_snapshot() {
