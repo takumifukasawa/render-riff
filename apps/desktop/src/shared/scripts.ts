@@ -24,6 +24,14 @@ export const SCRIPT_API_GLOBAL = '__rrScriptApi';
 /** The project folder the scripts live in (relative to the project root). */
 export const SCRIPTS_DIR = 'scripts';
 
+/**
+ * RB01: a path "Open in editor" can open: a `.ts` script under `scripts/` (not the folder itself,
+ * which folder-level diagnostics name, nor a file that is not loaded).
+ */
+export function isOpenableScript(file: string): boolean {
+  return file.startsWith(`${SCRIPTS_DIR}/`) && file.endsWith('.ts') && !file.endsWith('.d.ts');
+}
+
 /** `rr-script://g<gen>/<path>` (`path` is project-relative: `scripts/a/b.ts`). */
 export function scriptUrl(gen: number, path: string): string {
   return `${SCRIPT_SCHEME}://g${gen}/${path.split('/').map(encodeURIComponent).join('/')}`;

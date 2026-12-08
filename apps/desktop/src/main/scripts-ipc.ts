@@ -21,7 +21,11 @@ import {
   type ScriptLoadPurpose,
   type ScriptTrustAsk,
 } from '../shared/script-safety';
-import { isScriptOpenRequest, type ScriptsMainStatus } from '../shared/script-tools';
+import {
+  isScriptOpenRequest,
+  type ScriptOpenResult,
+  type ScriptsMainStatus,
+} from '../shared/script-tools';
 import { guardedHandle, guardedOn } from './ipc-guard';
 import { openScriptFile } from './script-open';
 import { syncProjectTypes, takeTypesNotes, type ProjectTypes } from './script-types';
@@ -233,11 +237,12 @@ export function installScripts(
   guardedHandle(
     ipcMain,
     CHANNELS.scriptsOpen,
-    async (_e, req: unknown): Promise<boolean> => {
-      if (!openFile || !isScriptOpenRequest(req)) return false;
-      const ok = await openScriptFile(root(), req.file, openFile);
-      if (!ok) log(`[scripts] open in editor refused: ${req.file}`);
-      return ok;
+    async (_e, req: unknown): Promise<ScriptOpenResult> => {
+      if (!openFile) return { ok: false, reason: 'Open in editor is not available in this build' };
+      if (!isScriptOpenRequest(req)) return { ok: false, reason: 'bad request' };
+      const r = await openScriptFile(root(), req.file, openFile);
+      if (!r.ok) log(`[scripts] open in editor failed: ${req.file}: ${r.reason}`);
+      return r;
     },
     ['editor'],
   );

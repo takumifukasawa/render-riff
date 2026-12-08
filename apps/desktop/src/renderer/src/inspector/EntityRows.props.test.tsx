@@ -188,7 +188,7 @@ describe('project component props (SB03)', () => {
   });
 
   it('SB06: Open in editor hands the script file of the component to main', () => {
-    const open = vi.fn(async () => true);
+    const open = vi.fn(async () => ({ ok: true }));
     (window as unknown as { api: unknown }).api = { scriptTools: { open } };
     const subs: Record<string, (e: unknown) => void> = {};
     setEngineClient({ on: (t: string, cb: (e: unknown) => void) => (subs[t] = cb) } as never);

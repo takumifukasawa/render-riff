@@ -75,9 +75,15 @@ describe('scripts:status (SB06)', () => {
 
 describe('scripts:open (SB06)', () => {
   it('opens a script of the project, refuses the rest', async () => {
-    expect(await invoke(CHANNELS.scriptsOpen, editorSender, { file: 'scripts/a.ts' })).toBe(true);
-    expect(await invoke(CHANNELS.scriptsOpen, editorSender, { file: '../x.ts' })).toBe(false);
-    expect(await invoke(CHANNELS.scriptsOpen, editorSender, 'scripts/a.ts')).toBe(false);
+    expect(await invoke(CHANNELS.scriptsOpen, editorSender, { file: 'scripts/a.ts' })).toEqual({
+      ok: true,
+    });
+    expect(await invoke(CHANNELS.scriptsOpen, editorSender, { file: '../x.ts' })).toMatchObject({
+      ok: false,
+    });
+    expect(await invoke(CHANNELS.scriptsOpen, editorSender, 'scripts/a.ts')).toMatchObject({
+      ok: false,
+    });
     expect(opened).toEqual([join(root, 'scripts', 'a.ts')]);
     expect(() => invoke(CHANNELS.scriptsOpen, outputSender, { file: 'scripts/a.ts' })).toThrow(
       /not available/,

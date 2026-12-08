@@ -3,6 +3,7 @@
 // only); a Clear button. Follows the newest line while scrolled to the bottom.
 import { useLayoutEffect, useRef } from 'react';
 import { Button } from '../kit';
+import { isOpenableScript } from '../../../shared/scripts';
 import { openScriptInEditor } from '../scripts/open-script';
 import {
   clearConsoleLog,
@@ -73,7 +74,7 @@ export function ConsolePanel() {
               {LEVEL[l.level]}
             </span>
             <span className="min-w-0 break-words whitespace-pre-wrap">{l.message}</span>
-            {l.file !== undefined && (
+            {l.file !== undefined && isOpenableScript(l.file) && (
               <Button
                 size="sm"
                 className="ml-auto shrink-0"

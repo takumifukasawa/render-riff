@@ -29,9 +29,12 @@ export function isScriptOpenRequest(v: unknown): v is ScriptOpenRequest {
   return typeof o === 'object' && o !== null && typeof o.file === 'string';
 }
 
+/** Main -> editor: the file went to the OS, or why not (RB01: the Console shows the reason). */
+export type ScriptOpenResult = { ok: true } | { ok: false; reason: string };
+
 /** The editor's side (editor window only). */
 export interface ScriptToolsApi {
   status(): Promise<ScriptsMainStatus>;
-  /** True when the file was handed to the OS (false: not a script of this project / missing). */
-  open(file: string): Promise<boolean>;
+  /** Hands the file to the OS's default app (not ok: not a script of this project, gone, or the OS failed). */
+  open(file: string): Promise<ScriptOpenResult>;
 }

@@ -13,7 +13,8 @@ export function scriptOpenHost(): (abs: string) => Promise<void> | void {
     return (abs) => void (g.__renderRiffScriptOpened ??= []).push(abs);
   }
   return async (abs) => {
+    // RB01: a failure is thrown, so the editor's Console says it (openScriptFile)
     const err = await shell.openPath(abs);
-    if (err) console.log(`[scripts] open in editor failed: ${err}`);
+    if (err) throw new Error(err);
   };
 }

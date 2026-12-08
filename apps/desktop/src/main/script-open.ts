@@ -7,6 +7,7 @@
  */
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
+import type { ScriptOpenResult } from '../shared/script-tools';
 import { SCRIPTS_DIR } from '../shared/scripts';
 
 /** The absolute path of project-relative `file`, or null when it is not a script of `root`. */
@@ -27,14 +28,28 @@ export async function resolveScriptFile(root: string, file: string): Promise<str
   }
 }
 
-/** Hands the file to the OS's default app. Returns false when `file` is not allowed. */
+/**
+ * Hands the file to the OS's default app. RB01: not ok says why (not a script of this project,
+ * gone, or the OS could not open it: `open` throws / rejects).
+ */
 export async function openScriptFile(
   root: string,
   file: string,
   open: (abs: string) => Promise<void> | void,
-): Promise<boolean> {
+): Promise<ScriptOpenResult> {
   const abs = await resolveScriptFile(root, file);
-  if (!abs) return false;
-  await open(abs);
-  return true;
+  if (!abs)
+    return {
+      ok: false,
+      reason: `not a .ts file under scripts/ of this project, or it is gone (moved / deleted)`,
+    };
+  try {
+    await open(abs);
+  } catch (e) {
+    return {
+      ok: false,
+      reason: `the OS could not open it: ${e instanceof Error ? e.message : String(e)}`,
+    };
+  }
+  return { ok: true };
 }
